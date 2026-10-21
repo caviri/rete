@@ -1448,6 +1448,10 @@ enum Command {
         /// `sparql --union-default-graph`).
         #[arg(long = "union-default-graph")]
         union_default_graph: bool,
+        /// Query limits, applied to each source's evaluation (not to the
+        /// federation as a whole).
+        #[command(flatten)]
+        limits: commands::query::LimitArgs,
     },
     /// Run a SPARQL query over HTTP, range-fetching the file (no full download).
     #[command(
@@ -2300,6 +2304,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             no_route,
             disjoint,
             union_default_graph,
+            limits,
         } => {
             let query = commands::query_text::read(query, query_file.as_deref())?;
             commands::federate::federate(
@@ -2309,6 +2314,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 !no_route,
                 disjoint,
                 union_default_graph,
+                limits.limits(),
             )
         }
         Command::Local { command } => command.run(),
@@ -2375,7 +2381,8 @@ fn generate_release_artifacts(output: &Path) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod federate_tests {
-    use crate::commands::federate::{source_predicates, MergeAcc};
+    use crate::commands::federate::source_predicates;
+    use rete_core::FederationMerge as MergeAcc;
     use rete_core::{
         build_pyramid_meta, eval_query, query_predicates, write_dataset_v05 as write_dataset,
         Binding, DictionaryBuilder, GraphIndexBuilder, QueryOutput, Rete, DEFAULT_TILE_BUDGET,

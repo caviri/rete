@@ -45,6 +45,7 @@ mod extbuild_sections;
 mod extbuild_spill;
 mod extbuild_v06;
 mod extsort;
+pub mod federate;
 #[doc(hidden)]
 pub mod file;
 #[doc(hidden)]
@@ -183,6 +184,10 @@ pub mod card {
 /// Stable SPARQL, graph-pattern, federation, and result API.
 pub mod query {
     pub use crate::bgp::{Binding, PatternTerm, TriplePattern};
+    pub use crate::federate::{
+        federate, FederateError, FederateOptions, FederatedOutput, FederationMerge,
+        FederationSource, ReteSource, SourceReport,
+    };
     pub use crate::file::TripleProvenance;
     pub use crate::results::{push_json_string, results_envelope_json};
     pub use crate::service::{
@@ -240,6 +245,10 @@ pub use block_cache::{auto_block, BlockCacheReader, DEFAULT_BLOCK, DEFAULT_CACHE
 pub use dict::{terms_decoded, DictSection, DictSectionBuilder};
 #[doc(hidden)]
 pub use dictionary::{Dictionary, DictionaryBuilder};
+pub use federate::{
+    federate, FederateError, FederateOptions, FederatedOutput, FederationMerge, FederationSource,
+    ReteSource, SourceReport,
+};
 #[doc(hidden)]
 pub use file::{
     append_sections, attach_build_info, build_pyramid_meta, build_pyramid_meta_algo,
