@@ -1275,9 +1275,58 @@ pub(crate) fn fmt_num_typed(x: f64) -> String {
         // Round to 15 significant digits before emitting the shortest form, so a
         // sum/avg of decimals that lands on a binary-float artifact (e.g.
         // 11.100000000000001) serializes as the intended "11.1".
-        let cleaned: f64 = format!("{x:.14e}").parse().unwrap_or(x);
+        let cleaned = round15(x);
         format!("\"{cleaned}\"^^<http://www.w3.org/2001/XMLSchema#decimal>")
     }
+}
+
+/// `x` rounded to 15 significant decimal digits: the `f64` nearest to that
+/// decimal, which is what `format!("{x:.14e}").parse()` gives.
+pub(crate) fn round15(x: f64) -> f64 {
+    round15_fast(x).unwrap_or_else(|| round15_exact(x))
+}
+
+/// [`round15`] through the decimal text: always right, about 140 ns.
+fn round15_exact(x: f64) -> f64 {
+    format!("{x:.14e}").parse().unwrap_or(x)
+}
+
+/// [`round15`] in arithmetic, when that is provably the same number; `None`
+/// otherwise (a magnitude outside `1e-7..1e15`, or digits too close to a tie
+/// to call), and the caller goes through the text.
+///
+/// `|x|` is scaled by a power of ten to an integer part of 15 digits. Both
+/// factors are exact, so the product is off by at most half an ulp, under
+/// 0.0625 below 2^50; a fraction further than that from one half rounds the
+/// way the exact decimal does. The rounded integer and the power of ten are
+/// exact as well, so their quotient is the `f64` nearest to the decimal.
+fn round15_fast(x: f64) -> Option<f64> {
+    const P10: [f64; 23] = [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+        1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+    ];
+    let a = x.abs();
+    if !(1e-7..1e15).contains(&a) {
+        return None;
+    }
+    // The decimal exponent; `log10` may be one off next to a power of ten.
+    let mut k = 14 - a.log10().floor() as i32;
+    let scaled = |k: i32| (0..=22).contains(&k).then(|| a * P10[k as usize]);
+    let mut y = scaled(k)?;
+    if y >= 1e15 {
+        k -= 1;
+        y = scaled(k)?;
+    } else if y < 1e14 {
+        k += 1;
+        y = scaled(k)?;
+    }
+    if !(1e14..1e15).contains(&y) {
+        return None;
+    }
+    if (y - y.floor() - 0.5).abs() < 0.1 {
+        return None;
+    }
+    Some((y.round() / P10[k as usize]).copysign(x))
 }
 
 /// Push a reverse through a path (reverses each predicate and swaps sequences).
@@ -1297,6 +1346,65 @@ mod tests {
     use crate::dictionary::DictionaryBuilder;
     use crate::index::GraphIndexBuilder;
     use crate::write_file_v05 as write_file;
+
+    /// The arithmetic rounding gives the number the decimal text gives, on
+    /// every value it accepts, and accepts most of them.
+    #[test]
+    fn round15_in_arithmetic_is_the_rounding_through_text() {
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut values: Vec<f64> = Vec::new();
+        for _ in 0..400_000 {
+            let r = next();
+            // Prices times a discount, sums of cents, and any double at all.
+            let price = (r % 10_000_000) as f64 / 100.0;
+            let disc = ((r >> 24) % 101) as f64 / 100.0;
+            values.push(price * (1.0 - disc));
+            values.push(price * disc * 1.07);
+            values.push(price / 3.0);
+            let exp = ((r >> 40) % 40) as i32 - 20;
+            values.push(((r >> 11) as f64 / (1u64 << 53) as f64) * 10f64.powi(exp));
+            values.push(f64::from_bits(r));
+            values.push(-price * 0.1);
+        }
+        for e in -9..17 {
+            let p = 10f64.powi(e);
+            for d in [
+                0.999_999_999_999_999_9,
+                1.0,
+                1.000_000_000_000_000_2,
+                9.999_999_999_999_995,
+            ] {
+                values.push(p * d);
+                values.push(-p * d);
+            }
+            values.push(p * 1.234_567_890_123_45);
+            values.push(p * 1.234_567_890_123_455);
+            values.push(p * 1.234_567_890_123_445);
+        }
+        let mut fast = 0usize;
+        let mut finite = 0usize;
+        for &x in &values {
+            if !x.is_finite() {
+                continue;
+            }
+            let exact = round15_exact(x);
+            assert_eq!(round15(x).to_bits(), exact.to_bits(), "{x:e}");
+            if (1e-7..1e15).contains(&x.abs()) {
+                finite += 1;
+                if let Some(v) = round15_fast(x) {
+                    assert_eq!(v.to_bits(), exact.to_bits(), "{x:e}");
+                    fast += 1;
+                }
+            }
+        }
+        assert!(fast * 10 > finite * 7, "{fast} of {finite} in arithmetic");
+    }
 
     fn rete_from(triples: &[(&str, &str, &str)]) -> Vec<u8> {
         let mut db = DictionaryBuilder::new();

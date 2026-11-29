@@ -742,13 +742,34 @@ impl<'a> Resolver<'a> {
 
     /// The numeric value of `v` (literal lexical form or bare number), memoized.
     pub(crate) fn num(&self, v: &Val) -> Option<f64> {
+        // A computed value (`SUM(?a * ?b)` reads one per row) is rarely seen
+        // twice, and hashing its text to look it up costs more than reading
+        // the number: 410 ns against 50 ns.
+        if let Val::Str(s) = v {
+            return crate::sparql::term_number(s);
+        }
         if let Some(&n) = self.nums.borrow().get(v) {
             return n;
         }
-        let n = self
-            .str_of(v)
-            .as_deref()
-            .and_then(crate::sparql::term_number);
+        // The number is what is kept: a node read only for its value does not
+        // go into the term memo as well (a second table and an allocation per
+        // distinct value, for a string nothing asks for again).
+        let known = match v {
+            Val::Id(id) => self.terms.borrow().get(id).cloned(),
+            Val::Str(_) => None,
+        };
+        let n = match (known, v) {
+            (Some(t), _) => t.as_deref().and_then(crate::sparql::term_number),
+            (None, Val::Id(id)) if *id >= 0 => self
+                .dict
+                .node_term_held(*id as u32, &mut self.hold.borrow_mut())
+                .as_deref()
+                .and_then(crate::sparql::term_number),
+            _ => self
+                .str_of(v)
+                .as_deref()
+                .and_then(crate::sparql::term_number),
+        };
         let add = MEMO_ENTRY_OVERHEAD
             + match v {
                 Val::Str(s) => s.len(),
