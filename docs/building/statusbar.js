@@ -1,9 +1,14 @@
 // The status bar and app.notify(message, {ms}) (transient notices, in place of toasts).
 import { app } from './app.js';
-import { $, esc, has, ui } from './shared.js';
+import { $, esc, has, ui, dn, nf } from './shared.js';
+import { t, lang, locale, fmtDate } from './i18n.js';
+import { thingName } from './queries.js';
+import { roomName } from './classes.js';
 import { icon } from './icons.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayMonth = date => (lang === 'en' ? +date.slice(8) + ' ' + MON[+date.slice(5, 7) - 1] : fmtDate(new Date(2001, +date.slice(5, 7) - 1, +date.slice(8)), { day: 'numeric', month: 'short' }));
+const groundName = c => ({ trench: t('trench'), hidden: t('hidden') }[c] || c);
 let msgT = 0, pendingMsg = null;
 app.notify = (msg, opts = {}) => {
   const el = $('stMsg'); if (!el) { pendingMsg = msg; return; }
@@ -15,15 +20,15 @@ app.notify = (msg, opts = {}) => {
 
 export function initStatusbar() {
   const bar = $('statusbar');
-  bar.innerHTML = `<span class="st" id="stHover" title="Hovered element, or the room while walking"></span>
-    <button class="st sepl" type="button" id="stSel" title="Selection: click to open the inspector"></button>
+  bar.innerHTML = `<span class="st" id="stHover" title="${t('Hovered element, or the room while walking')}"></span>
+    <button class="st sepl" type="button" id="stSel" title="${t('Selection: click to open the inspector')}"></button>
     <span class="st grow sepl" id="stMsg" aria-live="polite"></span>
-    <button class="st sepl opt-sm" type="button" id="stMode" title="Camera mode and layout"></button>
-    <button class="st sepl" type="button" id="stSun" title="Date, time and sun elevation: click to open the sun controls"></button>
+    <button class="st sepl opt-sm" type="button" id="stMode" title="${t('Camera mode and layout')}"></button>
+    <button class="st sepl" type="button" id="stSun" title="${t('Date, time and sun elevation: click to open the sun controls')}"></button>
     <span id="stInd" style="display:contents"></span>
-    <button class="st sepl opt-sm" type="button" id="stQual" title="Quality, last frame time and draw calls: click to change the quality"></button>
-    <button class="st sepl opt-sm" type="button" id="stGraph" title="The graph the queries run on: click for the console"></button>
-    <button class="st sepl opt-sm" type="button" id="stMcp" title="WebMCP: click for the agent calls in the log"></button>`;
+    <button class="st sepl opt-sm" type="button" id="stQual" title="${t('Quality, last frame time and draw calls: click to change the quality')}"></button>
+    <button class="st sepl opt-sm" type="button" id="stGraph" title="${t('The graph the queries run on: click for the console')}"></button>
+    <button class="st sepl opt-sm" type="button" id="stMcp" title="${t('WebMCP: click for the agent calls in the log')}"></button>`;
   if (pendingMsg) app.notify(pendingMsg);
   const sh = () => app.shell;
   $('stSel').onclick = () => sh().openInspector(); $('stSun').onclick = () => sh().openSide('sun');
@@ -34,33 +39,33 @@ export function initStatusbar() {
 
   const sel = () => {
     const s = app.selectedInfo && app.selectedInfo();
-    $('stSel').innerHTML = s ? `${icon('eye')}Selected: <b>${esc(s.label)}</b>` : 'Nothing selected'; $('stSel').style.opacity = s ? 1 : .75;
+    $('stSel').innerHTML = s ? `${icon('eye')}${t('Selected: {label}', { label: '<b>' + esc(thingName(s.id, s.label)) + '</b>' })}` : t('Nothing selected'); $('stSel').style.opacity = s ? 1 : .75;
   };
   const mode = () => {
     const lay = has('viewport.getLayout') ? app.viewport.getLayout() : (app.viewport && app.viewport.layout) || 'single';
     const m = has('camera.getMode') ? app.camera.getMode() : app.mode;
-    $('stMode').textContent = `${m === 'walk' ? 'First person' : m === 'fly' ? 'Fly' : 'Orbit'} · ${lay === 'quad' ? 'four views' : 'single view'}`;
+    $('stMode').textContent = `${m === 'walk' ? t('First person') : m === 'fly' ? t('Fly') : t('Orbit')} · ${lay === 'quad' ? t('four views') : t('single view')}`;
   };
-  const sun = () => { const g = app.sun && app.sun.get(); if (!g) return; $('stSun').innerHTML = `${icon('sun')}${g.timeStr} · ${+g.date.slice(8)} ${MON[+g.date.slice(5, 7) - 1]} · sun ${g.elevation >= 0 ? '+' : '−'}${Math.abs(g.elevation).toFixed(0)}°`; };
+  const sun = () => { const g = app.sun && app.sun.get(); if (!g) return; $('stSun').innerHTML = `${icon('sun')}${g.timeStr} · ${dayMonth(g.date)} · ${t('sun {elevation}', { elevation: (g.elevation >= 0 ? '+' : '−') + nf(Math.abs(g.elevation), 0) + '°' })}`; };
   const ind = () => {
     const out = [];
     const sec = has('section.get') ? app.section.get() : null;
-    if (sec) { const on = ['x', 'y', 'z'].filter(a => sec[a] && sec[a].enabled); if (on.length) out.push(['section', `Section ${on.join('').toUpperCase()}`, () => { on.forEach(a => app.section.set(a, { enabled: false })); }]); }
+    if (sec) { const on = ['x', 'y', 'z'].filter(a => sec[a] && sec[a].enabled); if (on.length) out.push(['section', t('Section {axes}', { axes: on.join('').toUpperCase() }), () => { on.forEach(a => app.section.set(a, { enabled: false })); }]); }
     const cut = has('ground.getCutaway') ? app.ground.getCutaway() : null;
-    if (cut && cut !== 'none') out.push(['cut', 'Ground: ' + cut, () => app.ground.setCutaway('none')]);
-    if (app.svc && app.svc.isXray()) out.push(['xray', 'X-ray', () => app.svc.setXray(false)]);
-    if (app.svc && app.svc.isolated) out.push(['iso', 'Isolate: ' + app.svc.isolated, () => app.svc.isolate(null)]);
+    if (cut && cut !== 'none') out.push(['cut', t('Ground: {cut}', { cut: groundName(cut) }), () => app.ground.setCutaway('none')]);
+    if (app.svc && app.svc.isXray()) out.push(['xray', t('X-ray'), () => app.svc.setXray(false)]);
+    if (app.svc && app.svc.isolated) out.push(['iso', t('Isolate: {system}', { system: dn('systems', app.svc.isolated, app.svc.isolated) }), () => app.svc.isolate(null)]);
     const box = $('stInd'); box.innerHTML = '';
-    out.forEach(([k, t, off]) => { const b = document.createElement('button'); b.className = 'st act sepl'; b.type = 'button'; b.title = 'Click to switch off'; b.textContent = t; b.onclick = () => { off(); ind(); }; box.append(b); });
+    out.forEach(([k, txt, off]) => { const b = document.createElement('button'); b.className = 'st act sepl'; b.type = 'button'; b.title = t('Click to switch off'); b.textContent = txt; b.onclick = () => { off(); ind(); }; box.append(b); });
   };
-  const qual = () => { const i = app.renderer && app.renderer.info; if (!i) return; const q = app.getQuality(); $('stQual').textContent = `${q[0].toUpperCase() + q.slice(1)} · ${app.perf.renderMs.toFixed(1)} ms · ${i.render.calls} calls`; };
-  const graph = () => { const g = app.graphInfo; $('stGraph').textContent = g ? `Graph: ${g.combined ? 'house + services' : 'house only'} · ${g.triples != null ? Number(g.triples).toLocaleString('en') + ' triples' : '…'}` : 'Graph: not loaded yet'; };
-  const mcp = () => { const w = window.reteWebMCP || { supported: false, tools: [] }; const n = (window.reteBuildingTools ? window.reteBuildingTools.list().length : 0) || w.tools.length; const last = app.lastAgentCall; $('stMcp').textContent = `WebMCP: ${w.supported ? 'on' : 'not in this browser'} · ${n} tools${last ? ' · ' + last : ''}`; };
+  const qual = () => { const i = app.renderer && app.renderer.info; if (!i) return; const q = app.getQuality(); $('stQual').textContent = t('{quality} · {ms} ms · {calls} calls', { quality: lang === 'en' ? q[0].toUpperCase() + q.slice(1) : t(q[0].toUpperCase() + q.slice(1)), ms: nf(app.perf.renderMs, 1), calls: i.render.calls }); };
+  const graph = () => { const g = app.graphInfo; $('stGraph').textContent = g ? (g.combined ? t('Graph: house + services · {triples}', { triples: g.triples != null ? t('{n} triples', { n: Number(g.triples).toLocaleString(locale) }) : '…' }) : t('Graph: house only · {triples}', { triples: g.triples != null ? t('{n} triples', { n: Number(g.triples).toLocaleString(locale) }) : '…' })) : t('Graph: not loaded yet'); };
+  const mcp = () => { const w = window.reteWebMCP || { supported: false, tools: [] }; const n = (window.reteBuildingTools ? window.reteBuildingTools.list().length : 0) || w.tools.length; const last = app.lastAgentCall; $('stMcp').textContent = `${w.supported ? t('WebMCP: on · {n} tools', { n }) : t('WebMCP: not in this browser · {n} tools', { n })}${last ? ' · ' + last : ''}`; };
   sel(); mode(); sun(); graph(); mcp(); qual(); ind();
   app.on('select', sel); app.on('mode', mode); app.on('layout', () => { mode(); }); app.on('viewport', mode); app.on('camera-mode', mode);
   app.on('time', sun); app.on('site', sun); app.on('graph', graph);
   for (const ev of ['xray', 'isolate', 'section', 'cutaway', 'viewport', 'reset', 'layout']) app.on(ev, ind);
-  app.on('hover', h => { if (app.mode === 'walk' || app.mode === 'fly') return; $('stHover').textContent = h && h.label ? 'Hover: ' + h.label + (h.pane && h.pane !== '3d' ? ' (' + h.pane + ')' : '') : ''; });
+  app.on('hover', h => { if (app.mode === 'walk' || app.mode === 'fly') return; $('stHover').textContent = h && h.label ? (h.pane && h.pane !== '3d' ? t('Hover: {label} ({pane})', { label: thingName(h.id, h.label), pane: h.pane }) : t('Hover: {label}', { label: thingName(h.id, h.label) })) : ''; });
   app.on('quality', qual); app.on('agent', mcp);
   document.addEventListener('rete:webmcp', mcp);
   // frame time and draw calls, once a second; the room while walking, a few times a second
@@ -68,7 +73,7 @@ export function initStatusbar() {
   app.on('render', () => {
     const now = performance.now();
     if (now - tq > 1000) { tq = now; qual(); app.shell && app.shell.syncTop(); }
-    if ((app.mode === 'walk' || app.mode === 'fly') && now - tr > 250) { tr = now; const w = app.walk && app.walk.info && app.walk.info(); if (w && w.active) $('stHover').textContent = 'Room: ' + (w.room || 'outside'); }
+    if ((app.mode === 'walk' || app.mode === 'fly') && now - tr > 250) { tr = now; const w = app.walk && app.walk.info && app.walk.info(); if (w && w.active) $('stHover').textContent = t('Room: {room}', { room: w.room ? roomName(w.roomId, w.room) : t('outside') }); }
   });
   // the hovered element: one ray cast per frame at most, never while a button is down
   const cv = app.renderer.domElement; let hx = 0, hy = 0, hraf = 0, last = null;
@@ -76,8 +81,8 @@ export function initStatusbar() {
     if (e.buttons || app.mode !== 'orbit' || (app.viewport && app.viewport.getLayout)) return; hx = e.clientX; hy = e.clientY;   // with the viewport module the 'hover' event says it
     if (hraf) return; hraf = setTimeout(() => {
       hraf = 0; const hit = app.pickAt && app.pickAt(hx, hy); const id = hit ? hit.id : null; if (id === last) return; last = id;
-      const t = id ? (app.nodeByGuid.get(id)?.l || (app.svc && app.svc.thingFor(id)?.d.label) || id) : '';
-      $('stHover').textContent = t ? 'Hover: ' + t : '';
+      const tx = id ? (lang === 'en' ? (app.nodeByGuid.get(id)?.l || (app.svc && app.svc.thingFor(id)?.d.label) || id) : thingName(id)) : '';
+      $('stHover').textContent = tx ? t('Hover: {label}', { label: tx }) : '';
     }, 90);
   });
   cv.addEventListener('pointerleave', () => { if (app.mode === 'orbit') { $('stHover').textContent = ''; last = null; } });

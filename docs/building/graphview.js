@@ -10,6 +10,7 @@
 //   onSelect  (iri|null) => void                a node was selected in the view (click, keyboard, search, card)
 //   onHover   (iri|null) => void                the pointer is over a node
 //   labelOf   (iri) => string|undefined         label override (else rdfs:label, skos:prefLabel, schema:name ... , else the IRI tail)
+//   literalOf (predicateIri, text, subjectIri) => string|undefined   how the side card shows a literal (a display name for an id); undefined: as stored
 //   colorOf   (iri) => string|undefined         CSS colour override for a node, a class or a group IRI
 //   stateOf   (iri) => {label, color}|undefined tints a node (live/dead, warm/cold); call updateStates() after the state changed
 //   groupings [{id, label, requires?: [predicateIri], levels: [Level]}]   host groupings, added to the built-in ones
@@ -31,6 +32,7 @@
 //                              when the node is in the view, false for an IRI that is not a typed resource (or is filtered out)
 //   select(iri|null)           alias of focus; null clears the selection
 //   highlight(iris[])          ring these nodes (a cluster shows how many of its members are highlighted); [] clears
+//   (mount option `grouping`: the grouping to start with; event 'grouping' {id})
 //   setGrouping(id)            'class' | 'namespace' | 'system' | 'storey' | 'room' | 'circuit' | a host id
 //   setFilter({predicates?, classes?, text?})
 //        predicates: array of predicate IRIs to draw (null = the defaults); classes: array of class IRIs, only nodes of
@@ -39,6 +41,36 @@
 //   setFlow(predicateIri|null) order the layout left to right along this predicate (sources left, sinks right)
 //   expand(clusterId) / collapse(clusterId)   by the ids in getState().clusters (shift-click on a cluster = expandAll)
 //   expandAll(clusterId, maxNodes=600)   expand it and everything below it down to nodes, while at most maxNodes nodes show
+//   setOptions(o) / getOptions()   how the graph looks (the "Display" pop-over has the same controls); o keys, all optional:
+//                               shape       'box' (default: rounded rectangle with the name inside, a stripe in the colour, a count badge
+//                                           on clusters) | 'circle' | 'square' (small squares, the label beside)
+//                               edges       'orthogonal' (default: right angles in the gutters between boxes, rounded corners, ports spread
+//                                           along the sides, parallel runs on tracks, a count on bundles) | 'straight' (pairs of opposite
+//                                           links bow apart) | 'curved'
+//                               layout      'grid' (default: tidy rows and columns per cluster) | 'force' (clustered) | 'layered' (block
+//                                           diagram: one layer per step along the links, edges routed in the gaps)
+//                               focus       0 (default) | 1 | 2: around the selection only: the selected node and the things within 1 or 2
+//                                           hops over the enabled edge types (first 12 / 6 per edge type, then a "+k more" stub that
+//                                           expands on click); with nothing selected a hint and the normal graph
+//                               minLegend, minCard, toolbarMin   minimised legend / details card / toolbar (saved with the others)
+//                               direction   'auto' (default: left to right in a wide view, top down in a tall one) | 'right' | 'down'
+//                               edgeLabels  false (default) | true: the predicate on each edge
+//                               labelsLow   false (default) | true: node labels at low zoom too, as many as fit (false: only when
+//                                           zoomed in or for the selection, the hover, the highlight and the neighbours)
+//                               colorBy     'group' (default) | 'class' | 'system' | 'state'
+//                               sizeByDegree true (default) | false
+//                               Returns a promise; emits 'options' with the new options. Options can also be given at mount as
+//                               `display`. The layered and grid layouts are computed once per scene (items, links, shape,
+//                               direction) and the routed edges are cached with them.
+//   (option flowAnim, default true, with options.flowOf: supply flow on the edges. Not the same as setFlow, the flow LAYOUT.
+//    flowOf(subjectIri, predicateLocalName, objectIri) -> null | {state: 'flow'|'idle'|'cut', boundary?: bool, color?: css}
+//    is asked for every edge whose predicate is feeds (subject feeds object), from (a run is fed from the object) or to (a run
+//    feeds the object); 'flow' draws dots that travel from supplier to consumer along the edge (constant speed in screen pixels,
+//    about 60 px/s, at most 30 frames/s, one requestAnimationFrame loop only while an edge flows, the view is visible, the page is
+//    not hidden and prefers-reduced-motion is not set: then static dots), 'idle' is supplied but not drawing: drawn as usual,
+//    'cut' is dimmed and dashed, with a red x on the edge where the supply stops (boundary). Between clusters an edge flows if
+//    any member edge that crosses flows; the dot density follows how many. updateFlows() asks again after something changed.)
+//   updateFlows()              ask options.flowOf again for every edge (supply changed) and repaint
 //   up()                       one step up: leave ego view, else collapse the cluster expanded last (Backspace)
 //   fit()                      fit the whole scene in the view
 //   whenIdle()                 promise: queued changes applied and the layout settled (for tests and agents)
@@ -53,7 +85,7 @@
 //   getState()                 {grouping, groupings, universe, expanded, path, clusters[{id,label,count,internal,highlight,...}],
 //                               nodes[{iri,label,cluster,...}], edges[{from,to,predicate,count,kind,sel}], counts, selected,
 //                               predicates, enabledPredicates, ego, flow, list, layout{alpha,active}, rendering, frames, ...}
-//   on(event, fn) -> off       events 'select' (iri|null), 'expand' ({id,label,count}), 'collapse' ({id,label})
+//   on(event, fn) -> off       events 'select' (iri|null), 'expand' ({id,label,count}), 'collapse' ({id,label}), 'options' (the options)
 //   destroy()
 //
 // Data model. Nodes are the typed resources (subjects with an rdf:type). Edges are triples between two nodes whose
@@ -70,7 +102,8 @@
 // Keyboard (canvas focused): arrows move to a neighbour, Enter expands (cluster) or pulls neighbours (node),
 // Backspace goes up (leaves ego view or collapses the last expanded cluster), / focuses the search, Esc clears.
 
-import { Layout, flowRanks, hash32, rng } from './graphview-layout.js';
+import { Layout, flowRanks, hash32, rng, arrange } from './graphview-layout.js';
+import { t, lang } from './i18n.js';
 
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 const SYS = 'https://w3id.org/rete/cad/sys#', BOT = 'https://w3id.org/bot#', CAD = 'https://w3id.org/rete/cad#';
@@ -83,7 +116,21 @@ const PFX = {
 };
 const GENERIC_CLASS = new Set(['http://www.w3.org/2002/07/owl#NamedIndividual', 'http://www.w3.org/2000/01/rdf-schema#Resource', 'http://www.w3.org/2002/07/owl#Thing']);
 const MAX_TOP = 32; // most clusters shown side by side; the smallest are merged into "Other (n)"
-const NONE = { k: '∅', l: '(none)' };
+const NONE = { k: '∅', l: t('(none)') };
+export const DISPLAY_DEFAULTS = { shape: 'box', edges: 'orthogonal', layout: 'grid', direction: 'auto', edgeLabels: false, labelsLow: false, colorBy: 'group', sizeByDegree: true, focus: 0, flowAnim: true, minLegend: false, minCard: false, toolbarMin: false };
+const CHOICES = { shape: ['circle', 'box', 'square'], edges: ['straight', 'curved', 'orthogonal'], layout: ['force', 'layered', 'grid'], direction: ['auto', 'right', 'down'], colorBy: ['group', 'class', 'system', 'state'] };
+const ALIAS = { layout: { clustered: 'force' }, edges: { ortho: 'orthogonal', right: 'orthogonal' } };
+const FONT = 'ui-sans-serif,system-ui,sans-serif';
+const TAU = Math.PI * 2;
+export function normDisplay(o, base = DISPLAY_DEFAULTS) {
+  const out = { ...base };
+  for (const k of Object.keys(DISPLAY_DEFAULTS)) {
+    if (!o || o[k] === undefined) continue; let v = o[k];
+    if (k === 'focus') { v = Number(v); if (v === 0 || v === 1 || v === 2) out.focus = v; continue; }
+    if (CHOICES[k]) { v = (ALIAS[k] && ALIAS[k][v]) || v; if (CHOICES[k].includes(v)) out[k] = v; } else out[k] = !!v;
+  }
+  return out;
+}
 
 // ---------- small helpers ----------
 const termIri = (t) => (t == null ? null : t[0] === '<' ? t.slice(1, -1) : t.startsWith('_:') ? t : null);
@@ -96,12 +143,12 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const trunc = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const FAM = [
-  ['flow', /^(feeds|from|to|drainsTo|supplies|connectsTo|next|flowsTo)$/i, '#5db0ff', 'supply / flow'],
-  ['control', /^(controls|thermostat|breaker|rcd|regulates|switches)$/i, '#ff9f43', 'control'],
-  ['group', /^(hasMember|member\w*|inCircuit|hasPart|partOf|belongsTo|system)$/i, '#4ade80', 'membership'],
-  ['spatial', /(contains|inStorey|hasSpace|hasStorey|adjacent|bounds|room|location|within|bearsOn|mountedOn|fillsWall|penetrates|hasElement|aggregates)/i, '#c084fc', 'spatial / structure'],
+  ['flow', /^(feeds|from|to|drainsTo|supplies|connectsTo|next|flowsTo)$/i, '#5db0ff', t('supply / flow')],
+  ['control', /^(controls|thermostat|breaker|rcd|regulates|switches)$/i, '#ff9f43', t('control')],
+  ['group', /^(hasMember|member\w*|inCircuit|hasPart|partOf|belongsTo|system)$/i, '#4ade80', t('membership')],
+  ['spatial', /(contains|inStorey|hasSpace|hasStorey|adjacent|bounds|room|location|within|bearsOn|mountedOn|fillsWall|penetrates|hasElement|aggregates)/i, '#c084fc', t('spatial / structure')],
 ];
-const FAM_OTHER = ['other', null, '#8b97ad', 'other'];
+const FAM_OTHER = ['other', null, '#8b97ad', t('other')];
 const famOf = (local) => FAM.find((f) => f[1].test(local)) || FAM_OTHER;
 const DEFAULT_ON = /^(feeds|controls|drainsTo|hasMember|containsElement|hasSpace|hasStorey|hasElement|bearsOn|mountedOn|contains|hasPart|supplies)$/i;
 
@@ -132,7 +179,21 @@ const CSS = `
 .gv-main{position:relative;flex:1;min-height:0}
 .gv-main canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
 .gv-main canvas.over{cursor:pointer}.gv-main canvas.drag{cursor:grabbing}
-.gv-pop,.gv-legend,.gv-card,.gv-tip,.gv-msg{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:7px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.gv-disp{left:6px;top:4px;z-index:5;padding:6px 8px;max-height:calc(100% - 8px);overflow:auto;width:min(310px,calc(100% - 12px))}
+.gv-disp h4{margin:7px 0 3px;font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);font-weight:600}.gv-disp h4:first-child{margin-top:0}
+.gv-disp .seg{display:flex;flex-wrap:wrap;gap:3px}.gv-disp .seg button{height:24px}
+.gv-disp label{display:flex;gap:6px;align-items:center;padding:1px 0}.gv-disp input[type=checkbox]{height:auto;width:auto}.gv-disp select{width:100%}
+.gv-disp .hint{color:var(--dim);margin-top:2px}
+.gv [hidden]{display:none!important}
+.gv-optbtn{font-weight:600}.gv-bar.min>*:not(.gv-optbtn){display:none}
+.gv-ph{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:-2px 0 4px;font-weight:600}
+.gv .gv-min{height:20px;padding:0 7px;line-height:1}
+.gv-chips{position:absolute;left:6px;bottom:6px;z-index:6;display:flex;gap:4px;flex-wrap:wrap;max-width:calc(100% - 12px)}
+.gv .gv-chip{border-radius:12px;background:var(--panel);box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.gv[data-chips] .gv-legend{bottom:38px}
+.gv-card .x.m{right:26px}
+.gv-hint{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:3;padding:4px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;color:var(--dim);pointer-events:none;white-space:nowrap}
+.gv-pop,.gv-disp,.gv-legend,.gv-card,.gv-tip,.gv-msg{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:7px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
 .gv-pop{left:6px;top:4px;z-index:5;padding:6px 8px;max-height:calc(100% - 8px);overflow:auto;min-width:230px}
 .gv-pop h4,.gv-card h4,.gv-legend h4{margin:6px 0 3px;font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);font-weight:600}
 .gv-pop label{display:flex;gap:6px;align-items:center;padding:1px 0}.gv-pop label span.n{margin-left:auto;color:var(--dim);font-variant-numeric:tabular-nums}
@@ -174,19 +235,19 @@ function h(tag, attrs, ...kids) {
 // ---------- groupings ----------
 const Q_NS = `PREFIX bot: <${BOT}> PREFIX cad: <${CAD}> PREFIX sys: <${SYS}>`;
 export const BUILTIN_GROUPINGS = [
-  { id: 'class', label: 'Class', levels: [{ type: 'classRoot', label: 'Class' }, { type: 'class', label: 'Class' }] },
-  { id: 'namespace', label: 'Namespace', levels: [{ type: 'namespace', label: 'Namespace' }, { type: 'class', label: 'Class' }] },
-  { id: 'system', label: 'System', requires: [SYS + 'system'], levels: [{ predicate: SYS + 'system', label: 'System' }, { type: 'class', label: 'Device type' }] },
-  { id: 'storey', label: 'Storey', requires: [CAD + 'inStorey'], levels: [
-    { label: 'Storey', sparql: `${Q_NS} SELECT ?n ?g WHERE { { ?n cad:inStorey ?g } UNION { ?g bot:hasSpace ?n } UNION { ?g a bot:Storey . BIND(?g AS ?n) } }` },
-    { label: 'Room', sparql: `${Q_NS} SELECT ?n ?g WHERE { { ?g bot:containsElement ?n } UNION { ?n a bot:Space . BIND(?n AS ?g) } }` },
-    { type: 'class', label: 'Class' }] },
-  { id: 'room', label: 'Room', requires: [BOT + 'containsElement'], levels: [
-    { label: 'Room', sparql: `${Q_NS} SELECT ?n ?g WHERE { { ?g bot:containsElement ?n } UNION { ?n a bot:Space . BIND(?n AS ?g) } }` },
-    { type: 'class', label: 'Class' }] },
-  { id: 'circuit', label: 'Circuit / group', requires: [SYS + 'hasMember'], levels: [
-    { label: 'Circuit', sparql: `${Q_NS} SELECT ?n ?g WHERE { { ?n sys:inCircuit ?g } UNION { ?g sys:hasMember ?n } }` },
-    { type: 'class', label: 'Class' }] },
+  { id: 'class', label: t('Class'), levels: [{ type: 'classRoot', label: t('Class') }, { type: 'class', label: t('Class') }] },
+  { id: 'namespace', label: t('Namespace'), levels: [{ type: 'namespace', label: t('Namespace') }, { type: 'class', label: t('Class') }] },
+  { id: 'system', label: t('System'), requires: [SYS + 'system'], levels: [{ predicate: SYS + 'system', label: t('System') }, { type: 'class', label: t('Device type') }] },
+  { id: 'storey', label: t('Storey'), requires: [CAD + 'inStorey'], levels: [
+    { label: t('Storey'), sparql: `${Q_NS} SELECT ?n ?g WHERE { { ?n cad:inStorey ?g } UNION { ?g bot:hasSpace ?n } UNION { ?g a bot:Storey . BIND(?g AS ?n) } }` },
+    { label: t('Room'), sparql: `${Q_NS} SELECT ?n ?g WHERE { { ?g bot:containsElement ?n } UNION { ?n a bot:Space . BIND(?n AS ?g) } }` },
+    { type: 'class', label: t('Class') }] },
+  { id: 'room', label: t('Room'), requires: [BOT + 'containsElement'], levels: [
+    { label: t('Room'), sparql: `${Q_NS} SELECT ?n ?g WHERE { { ?g bot:containsElement ?n } UNION { ?n a bot:Space . BIND(?n AS ?g) } }` },
+    { type: 'class', label: t('Class') }] },
+  { id: 'circuit', label: t('Circuit / group'), requires: [SYS + 'hasMember'], levels: [
+    { label: t('Circuit'), sparql: `${Q_NS} SELECT ?n ?g WHERE { { ?n sys:inCircuit ?g } UNION { ?g sys:hasMember ?n } }` },
+    { type: 'class', label: t('Class') }] },
 ];
 
 // ---------- the graph, as read through options.query ----------
@@ -221,8 +282,8 @@ class Store {
     // labels: prefer no language or English
     this.label = new Array(n).fill(null); const lrank = new Array(n).fill(9);
     for (const r of lb) {
-      const i = ids.get(termIri(r.s)); if (i === undefined) continue; const lang = termLang(r.l);
-      const rk = lang === '' ? 1 : lang === 'en' ? 0 : 2; if (rk < lrank[i]) { lrank[i] = rk; this.label[i] = termLit(r.l); }
+      const i = ids.get(termIri(r.s)); if (i === undefined) continue; const lg = termLang(r.l);
+      const rk = lg === lang ? 0 : lg === '' ? 1 : lg === 'en' ? 2 : 3; if (rk < lrank[i]) { lrank[i] = rk; this.label[i] = termLit(r.l); }
     }
     this.display = this.iri.map((u, i) => (labelOf && labelOf(u)) || this.label[i] || localName(u));
     // edges between nodes
@@ -263,6 +324,10 @@ class GraphView {
     this.sub = new Map(); this.q = Promise.resolve(); this.raf = 0; this.frames = 0; this.anim = null; this.pendingFit = null;
     this.colorIdx = new Map(); this.attrCache = new Map(); this.chips = []; this.dead = false; this.expandOrder = [];
     this.stepCount = 0; this.edgeGeom = [];
+    this.opt = normDisplay(this.o.display); this.min = { legend: this.opt.minLegend, edges: false, display: false, card: this.opt.minCard }; this.focusMore = new Set(); this._focusStubs = []; this._focusHop = new Map(); this._focusParent = new Map(); this._focusHidden = 0; this.focusActive = false; this.sysMap = null; this._arr = null; this.routes = null; this.posVer = 0; this._tw = new Map(); this._aspect = 0;
+    this.flowMap = null; this.flowAny = false; this._flowCounts = { edges: 0, flowing: 0, cut: 0 }; this.drawMs = 0; this._flT = 0;
+    this.rm = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+    this._vis = () => this.requestDraw(); if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this._vis);
     this._build();
     this.ready = this._init();
     this.ready.catch(() => {});
@@ -271,32 +336,39 @@ class GraphView {
   // ----- DOM -----
   _build() {
     const T = THEMES[this.theme];
-    this.root = h('section', { class: 'gv', 'data-theme': this.theme, role: 'region', 'aria-label': 'Graph view: clustered knowledge graph' });
-    this.selGroup = h('select', { 'aria-label': 'Grouping', title: 'Group the graph by' });
+    this.root = h('section', { class: 'gv', 'data-theme': this.theme, role: 'region', 'aria-label': t('Graph view: clustered knowledge graph') });
+    this.selGroup = h('select', { 'aria-label': t('Grouping'), title: t('Group the graph by') });
     this.selGroup.addEventListener('change', () => this.setGrouping(this.selGroup.value));
-    this.selFlow = h('select', { 'aria-label': 'Flow layout', title: 'Order the layout along a predicate' });
+    this.selFlow = h('select', { 'aria-label': t('Flow layout'), title: t('Order the layout along a predicate') });
     this.selFlow.addEventListener('change', () => this.setFlow(this.selFlow.value || null));
-    this.btnEdges = h('button', { type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', onclick: () => this._togglePop() }, 'Edges ▾');
-    this.inSearch = h('input', { type: 'search', placeholder: 'Search (/)', 'aria-label': 'Search nodes by label or IRI', autocomplete: 'off' });
+    this.btnBar = h('button', { type: 'button', class: 'gv-optbtn', 'aria-expanded': 'true', title: t('Show or hide the toolbar'), onclick: () => this.setOptions({ toolbarMin: !this.opt.toolbarMin }) }, t('Options'));
+    this.selFocus = h('select', { 'aria-label': t('Around the selection'), title: t('Show only the selection and the things connected to it') },
+      ...[[0, t('Around selection: off')], [1, t('Around selection: 1 hop')], [2, t('Around selection: 2 hops')]].map(([v, n]) => h('option', { value: String(v), selected: this.opt.focus === v }, n)));
+    this.selFocus.addEventListener('change', () => this.setOptions({ focus: +this.selFocus.value }));
+    this.hint = h('div', { class: 'gv-hint', hidden: true, role: 'status' }, t('Select something to see its connections'));
+    this.chipBox = h('div', { class: 'gv-chips' });
+    this.btnEdges = h('button', { type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', onclick: () => this._togglePop() }, t('Edges ▾'));
+    this.btnDisp = h('button', { type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: t('Shape, edges, layout and colours of the graph'), onclick: () => this._toggleDisp() }, t('Display ▾'));
+    this.inSearch = h('input', { type: 'search', placeholder: t('Search (/)'), 'aria-label': t('Search nodes by label or IRI'), autocomplete: 'off' });
     this.hits = h('div', { class: 'gv-hits', role: 'listbox', hidden: true });
     this.inSearch.addEventListener('input', () => this._onSearch());
     this.inSearch.addEventListener('keydown', (e) => this._searchKey(e));
     this.inSearch.addEventListener('blur', () => setTimeout(() => { this.hits.hidden = true; }, 160));
-    this.btnList = h('button', { type: 'button', 'aria-pressed': 'false', title: 'Show the current level as a table', onclick: () => this.setList(!this.listMode) }, 'List');
-    this.btnLegend = h('button', { type: 'button', 'aria-pressed': 'false', onclick: () => this._toggleLegend() }, 'Legend');
-    this.btnFit = h('button', { type: 'button', title: 'Fit to view', onclick: () => this.fit(true) }, 'Fit');
-    this.btnAll = h('button', { type: 'button', title: 'Collapse everything', onclick: () => this.collapseAll() }, 'Collapse');
-    this.bar = h('div', { class: 'gv-bar', role: 'toolbar', 'aria-label': 'Graph view controls' },
-      this.selGroup, this.selFlow, this.btnEdges,
+    this.btnList = h('button', { type: 'button', 'aria-pressed': 'false', title: t('Show the current level as a table'), onclick: () => this.setList(!this.listMode) }, t('List'));
+    this.btnLegend = h('button', { type: 'button', 'aria-pressed': 'false', onclick: () => this._toggleLegend() }, t('Legend'));
+    this.btnFit = h('button', { type: 'button', title: t('Fit to view'), onclick: () => this.fit(true) }, t('Fit'));
+    this.btnAll = h('button', { type: 'button', title: t('Collapse everything'), onclick: () => this.collapseAll() }, t('Collapse'));
+    this.bar = h('div', { class: 'gv-bar', role: 'toolbar', 'aria-label': t('Graph view controls') },
+      this.btnBar, this.selGroup, this.selFlow, this.selFocus, this.btnEdges, this.btnDisp,
       h('div', { class: 'gv-search' }, this.inSearch, this.hits), this.btnList, this.btnLegend, this.btnFit, this.btnAll);
-    this.crumbs = h('nav', { class: 'gv-crumbs', 'aria-label': 'Path' });
-    this.canvas = h('canvas', { tabindex: '0', role: 'img', 'aria-label': 'Clustered graph' });
+    this.crumbs = h('nav', { class: 'gv-crumbs', 'aria-label': t('Path') });
+    this.canvas = h('canvas', { tabindex: '0', role: 'img', 'aria-label': t('Clustered graph') });
     this.ctx = this.canvas.getContext('2d');
     this.main = h('div', { class: 'gv-main' }, this.canvas);
     this.tip = h('div', { class: 'gv-tip', hidden: true, role: 'tooltip' });
-    this.msg = h('div', { class: 'gv-msg', role: 'status' }, 'Loading the graph…');
+    this.msg = h('div', { class: 'gv-msg', role: 'status' }, t('Loading the graph…'));
     this.live = h('div', { class: 'gv-sr', 'aria-live': 'polite' });
-    this.main.append(this.tip, this.msg, this.live);
+    this.main.append(this.tip, this.msg, this.live, this.hint, this.chipBox);
     this.root.append(this.bar, this.crumbs, this.main);
     this.c.replaceChildren(this.root);
     const cv = this.canvas;
@@ -308,7 +380,7 @@ class GraphView {
     this.ptr = new Map(); this.drag = null;
     this.ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => this.resize()) : null;
     if (this.ro) this.ro.observe(this.main);
-    this._T = T;
+    this._T = T; this._applyBar();
     this.resize();
   }
 
@@ -324,25 +396,25 @@ class GraphView {
         for (const p of g.requires || []) { const rows = await S.q(`SELECT ?x WHERE { ?x <${p}> ?y } LIMIT 1`); if (!rows.length) { ok = false; break; } }
         this.avail.set(g.id, ok);
       }));
-      const first = this.groupings.find((g) => this.avail.get(g.id));
+      const first = this.groupings.find((g) => g.id === this.o.grouping && this.avail.get(g.id)) || this.groupings.find((g) => this.avail.get(g.id));
       this.grp = first || this.groupings[0];
-      this._fillSelects();
-      if (!S.n) { this.msg.textContent = 'No typed resources in this graph.'; this.msg.hidden = false; return this; }
+      this._fillSelects(); if (this.opt.colorBy === 'system') await this._ensureSysMap();
+      if (!S.n) { this.msg.textContent = t('No typed resources in this graph.'); this.msg.hidden = false; return this; }
       await this._buildRoots();
       this._scene({ initial: true });
       this.msg.hidden = true; this.fit(false);
       return this;
-    } catch (e) { this.msg.textContent = 'Could not read the graph: ' + (e && e.message || e); this.msg.hidden = false; throw e; }
+    } catch (e) { this.msg.textContent = t('Could not read the graph: {m}', { m: e && e.message || e }); this.msg.hidden = false; throw e; }
   }
 
   _fillSelects() {
-    this.selGroup.replaceChildren(...this.groupings.filter((g) => this.avail.get(g.id) !== false).map((g) => h('option', { value: g.id, selected: g === this.grp }, 'by ' + g.label)));
+    this.selGroup.replaceChildren(...this.groupings.filter((g) => this.avail.get(g.id) !== false).map((g) => h('option', { value: g.id, selected: g === this.grp }, t('by {name}', { name: g.label }))));
     this.selGroup.value = this.grp.id;
     this._fillFlow();
   }
   _fillFlow() {
     const S = this.store; const on = [...this.enabled].sort((a, b) => S.preds[b].count - S.preds[a].count);
-    this.selFlow.replaceChildren(h('option', { value: '' }, 'flow: off'), ...on.map((p) => h('option', { value: S.preds[p].iri }, 'flow: ' + S.preds[p].short)));
+    this.selFlow.replaceChildren(h('option', { value: '' }, t('flow: off')), ...on.map((p) => h('option', { value: S.preds[p].iri }, t('flow: {p}', { p: S.preds[p].short }))));
     this.selFlow.value = this.flow >= 0 && this.enabled.has(this.flow) ? S.preds[this.flow].iri : '';
   }
 
@@ -394,7 +466,7 @@ class GraphView {
         const list = [...by.values()].sort((x, y) => y.m.length - x.m.length || (x.l < y.l ? -1 : 1)).map((x) => this._mkCluster(x.k, x.l, x.m, L, parent, used));
         if (list.length <= MAX_TOP) return list;
         const rest = list.splice(MAX_TOP - 1); const all = [].concat(...rest.map((x) => x.members));
-        const other = this._mkCluster('…other', 'Other (' + rest.length + ')', all, L, parent, used); other.rest = rest; rest.forEach((x) => { x.parent = other; });
+        const other = this._mkCluster('…other', t('Other ({n})', { n: rest.length }), all, L, parent, used); other.rest = rest; rest.forEach((x) => { x.parent = other; });
         list.push(other); return list;
       }
     }
@@ -435,11 +507,118 @@ class GraphView {
     return `hsl(${(i * 137.508 + 20) % 360},${this.theme === 'dark' ? 58 : 62}%,${this.theme === 'dark' ? 60 : 46}%)`;
   }
   _clusterR(count) { return clamp(15 + 4.3 * Math.sqrt(count), 18, 74); }
-  _nodeR(id) { return 4.6 + Math.min(5.4, Math.sqrt(this.store.degree[id]) * 0.75); }
+  _nodeR(id) { return this.opt.sizeByDegree ? 4.6 + Math.min(5.4, Math.sqrt(this.store.degree[id]) * 0.75) : 6.5; }
+  _static() { return this.opt.layout !== 'force' || !!(this.ego && this.ego.auto); }
+  // "around the selection": the selected node becomes an automatic ego view over the enabled edge types
+  _syncFocus() {
+    const f = this.opt.focus, sel = this.sel;
+    if (f > 0 && sel && sel.type === 'node' && this.universe && this.universe[sel.id]) {
+      if (!this.ego || !this.ego.auto || this.ego.id !== sel.id || this.ego.hops !== f) { if (!this.ego || !this.ego.auto || this.ego.id !== sel.id) this.focusMore.clear(); this.ego = { id: sel.id, hops: f, auto: true }; }
+      this.focusActive = true;
+    } else { if (this.ego && this.ego.auto) this.ego = null; this.focusActive = false; if (!f) this.focusMore.clear(); }
+  }
+  // the node and what is within 1 or 2 hops, as individual nodes: at most 12 (hop 1) or 6 (hop 2) per edge type and direction and node,
+  // the rest as a "+k more" stub that a click expands (focusMore); 160 nodes in all
+  _focusNodes() {
+    const S = this.store, ego = this.ego, N = [12, 6], CAP = 160;
+    const hop = new Map([[ego.id, 0]]), parent = new Map(), order = [ego.id], stubs = []; let front = [ego.id], hidden = 0;
+    for (let hp = 1; hp <= ego.hops; hp++) {
+      const next = [];
+      for (const u of front) {
+        const groups = new Map();
+        for (const [list, dir] of [[S.out[u], '>'], [S.inn[u], '<']]) for (const ei of list) {
+          const e = S.edges[ei]; if (!this.enabled.has(e.p)) continue; const v = e.s === u ? e.o : e.s;
+          if (v === u || !this.universe[v] || hop.has(v)) continue;
+          const key = e.p + dir; let g = groups.get(key); if (!g) groups.set(key, g = { p: e.p, dir, ids: [] }); if (!g.ids.includes(v)) g.ids.push(v);
+        }
+        for (const [k, g] of groups) {
+          g.ids.sort((a, b) => (S.display[a] < S.display[b] ? -1 : S.display[a] > S.display[b] ? 1 : a - b));
+          const mk = u + ':' + k; let take = this.focusMore.has(mk) ? Math.min(g.ids.length, 120) : Math.min(g.ids.length, N[hp - 1]);
+          take = Math.min(take, Math.max(0, CAP - order.length)); let got = 0;
+          for (const v of g.ids.slice(0, take)) { if (hop.has(v)) continue; hop.set(v, hp); parent.set(v, u); order.push(v); next.push(v); got++; }
+          const rest = g.ids.length - got; if (rest > 0) { stubs.push({ key: mk, parent: u, p: g.p, dir: g.dir, n: rest, hop: hp }); hidden += rest; }
+        }
+      }
+      front = next;
+    }
+    this._focusHop = hop; this._focusParent = parent; this._focusStubs = stubs; this._focusHidden = hidden; return order;
+  }
+  // the selection in the middle (or the first column), hop 1 and hop 2 around it (or in the next columns)
+  _focusArrange() {
+    const items = this.items, dir = this._dir(), right = dir === 'right', layered = this.opt.layout === 'layered', a = this._area();
+    const hopOf = (it) => (it.kind === 'node' ? (this._focusHop.get(it.id) || 0) : it.cluster.stub.hop);
+    const parentKey = (it) => { const p = it.kind === 'node' ? this._focusParent.get(it.id) : it.cluster.stub.parent; return p === undefined ? -1 : p; };
+    const idOf = (it) => (it.kind === 'node' ? it.id : -2);
+    const cols = [[], [], []]; for (const it of items) cols[Math.min(2, hopOf(it))].push(it);
+    const ord = new Map(); const label = (it) => String(it.sort || '');
+    if (layered) {
+      let u = 0;
+      cols.forEach((list, ci) => {
+        if (!list.length) return;
+        if (ci > 0) list.sort((x, y) => (ord.get(parentKey(x)) ?? 0) - (ord.get(parentKey(y)) ?? 0) || (label(x) < label(y) ? -1 : 1));
+        const th = Math.max(...list.map((it) => (right ? it.w : it.h))), gap = 14, ext = (it) => (right ? it.h : it.w);
+        let tot = -gap; for (const it of list) tot += ext(it) + gap; let v = -tot / 2;
+        list.forEach((it, i) => { const c = v + ext(it) / 2; v += ext(it) + gap; if (right) { it.x = u + th / 2; it.y = c; } else { it.y = u + th / 2; it.x = c; } if (idOf(it) >= 0) ord.set(idOf(it), i); });
+        u += th + 96;
+      });
+    } else {
+      // two-sided: the selection in the middle, hop 1 split over the two sides, hop 2 outside of its parent. In a wide area the sides
+      // are columns left and right; in a tall one blocks above and below (a few boxes per row)
+      const wide = a.w >= a.h * 0.9, gap = 12, side = new Map(), ego = cols[0][0];
+      const sortBy = (list, pr) => list.sort((x, y) => (pr ? (ord.get(parentKey(x)) ?? 0) - (ord.get(parentKey(y)) ?? 0) : 0) || (label(x) < label(y) ? -1 : 1));
+      sortBy(cols[1], false).forEach((it, i) => { side.set(idOf(it), i % 2 ? -1 : 1); it._side = i % 2 ? -1 : 1; });
+      for (const it of cols[2]) it._side = side.get(parentKey(it)) || 1;
+      if (ego) { ego.x = 0; ego.y = 0; }
+      if (wide) {
+        let reach = { '-1': (ego ? ego.w : 0) / 2, '1': (ego ? ego.w : 0) / 2 };
+        for (const lvl of [1, 2]) for (const sd of [-1, 1]) {
+          const list = cols[lvl].filter((it) => it._side === sd); if (!list.length) continue;
+          if (lvl === 2) sortBy(list, true); else sortBy(list, false);
+          const cw = Math.max(...list.map((it) => it.w)), x = sd * (reach[sd] + 70 + cw / 2); reach[sd] += 70 + cw;
+          let tot = -gap; for (const it of list) tot += it.h + gap; let y = -tot / 2;
+          list.forEach((it, i) => { it.x = x; it.y = y + it.h / 2; y += it.h + gap; if (idOf(it) >= 0) ord.set(idOf(it), i); });
+        }
+      } else {
+        const bw = Math.max(60, ...items.map((it) => it.w)), nc = Math.max(1, Math.floor((a.w - 20) / (bw + 14)));
+        let reach = { '-1': (ego ? ego.h : 0) / 2, '1': (ego ? ego.h : 0) / 2 };
+        for (const lvl of [1, 2]) for (const sd of [-1, 1]) {
+          const list = cols[lvl].filter((it) => it._side === sd); if (!list.length) continue;
+          if (lvl === 2) sortBy(list, true); else sortBy(list, false);
+          const rows = Math.ceil(list.length / nc), rh = [];
+          for (let r = 0; r < rows; r++) rh.push(Math.max(...list.slice(r * nc, r * nc + nc).map((it) => it.h)));
+          let y = reach[sd] + 46; const base = y;
+          for (let r = 0; r < rows; r++) {
+            const row = list.slice(r * nc, r * nc + nc); const tw = row.reduce((acc, it) => acc + it.w + 14, -14); let x = -tw / 2;
+            row.forEach((it) => { it.x = x + it.w / 2; it.y = sd * (y + rh[r] / 2); x += it.w + 14; });
+            y += rh[r] + 12;
+          }
+          reach[sd] = y - 12 + (y > base ? 0 : 0);
+          list.forEach((it, i) => { if (idOf(it) >= 0) ord.set(idOf(it), i); });
+        }
+      }
+    }
+    this.layout.setStatic(new Map()); this.routes = null; this._arrDir = dir; this._arrAspect = a.w / Math.max(1, a.h); this.posVer++;
+    if (this.pendingFit) this._settled();
+  }
+  _dir() { const d = this.opt.direction; if (d !== 'auto') return d; const a = this._area(); return a.w >= a.h * 0.9 ? 'right' : 'down'; }
+  _textW(s, font) { const k = font + '|' + s; let w = this._tw.get(k); if (w === undefined) { this.ctx.font = font; w = this.ctx.measureText(s).width; this._tw.set(k, w); } return w; }
+  // the footprint of every item for the chosen shape (world units); r stays the radius the force layout works with
+  _measure(items) {
+    const S = this.store, shape = this.opt.shape, f = `11px ${FONT}`, fb = `600 11px ${FONT}`;
+    for (const it of items) {
+      it.shape = shape; it.sort = it.kind === 'node' ? S.display[it.id] : it.cluster.label;
+      if (shape === 'box') {
+        if (it.kind === 'node') { it.text = trunc(S.display[it.id], 26); it.w = clamp(this._textW(it.text, f) + 20, 54, 210); it.h = this.ego && this.ego.id === it.id ? 26 : 20; }
+        else { it.text = trunc(it.cluster.label, 24); it.badge = String(it.count); it.w = this._textW(it.text, fb) + this._textW(it.badge, f) + 34; it.h = 28; }
+        it.r = Math.hypot(it.w, it.h) / 2;
+      } else { it.w = it.h = it.r * 2; }
+    }
+  }
 
   _scene(o = {}) {
     const S = this.store; if (!S.n) return;
-    const items = [], owner = new Int32Array(S.n).fill(-1); this.owner = owner;
+    this._syncFocus();
+    const items = [], owner = new Int32Array(S.n).fill(-1), stubIdx = []; this.owner = owner;
     const posOf = (key, c) => { const p = this.posCache.get(key); if (p) return { x: p.x, y: p.y }; for (let a = c; a; a = a.parent) { const q = this.posCache.get('c:' + a.id); if (q) return { x: q.x, y: q.y, seed: q }; } return {}; };
     const pulled = this.pulled;
     const addNode = (id, path, c) => {
@@ -448,8 +627,12 @@ class GraphView {
       owner[id] = idx;
     };
     if (this.ego) {
-      const ids = this._egoNodes(); const cc = { };
+      const ids = this.ego.auto ? this._focusNodes() : this._egoNodes();
       for (const id of ids) addNode(id, [], null);
+      if (this.ego.auto) for (const st of this._focusStubs) {
+        const c = { id: 'stub:' + st.key, key: st.key, label: t('+{n} more', { n: st.n }) + ' · ' + S.preds[st.p].local, members: [], level: 0, parent: null, children: null, leaf: true, expanded: false, stub: st };
+        stubIdx.push([items.length, st]); items.push({ key: 'c:' + c.id, kind: 'cluster', cluster: c, id: c.id, count: st.n, r: 20, path: [], top: S.preds[st.p].fam, pin: false });
+      }
     } else {
       const emit = (c, path) => {
         if (!c.expanded) {
@@ -467,16 +650,99 @@ class GraphView {
     }
     for (const it of items) { it.vx = 0; it.vy = 0; if (!this.layout.items.length && it.x == null) { /* initial */ } }
     for (const it of items) { it.cpath = it.path; if (this.flow >= 0) it.path = []; }
-    this.items = items; this.hoverEdge = null; this._edges();
+    this.items = items; this.hoverEdge = null; this._measure(items); this._edges();
+    for (const [idx, st] of stubIdx) {   // the "+k more" stubs hang on the node they hide the rest of
+      const pa = owner[st.parent]; if (pa < 0) continue; const Pd = S.preds[st.p];
+      this.edges.push({ a: st.dir === '>' ? pa : idx, b: st.dir === '>' ? idx : pa, n: st.n, preds: new Map([[st.p, st.n]]), fam: Pd.fam, color: Pd.color, both: false, sel: false, p: -1, off: 0, stub: true });
+    }
     const links = []; const seen = new Map();
     for (const e of this.edges) { const k = e.a < e.b ? e.a + ',' + e.b : e.b + ',' + e.a; if (seen.has(k)) seen.get(k).w += 1; else { const l = { a: e.a, b: e.b, w: 1 }; seen.set(k, l); links.push(l); } }
-    this.links = links;
+    this.links = links; this._applyFlow();
     this._ranks();
-    this.layout.aspect = clamp(this.W / Math.max(1, this.H), 0.6, 4);
+    this.layout.aspect = clamp(this.W / Math.max(1, this.H), 0.6, 4); this._aspect = this.layout.aspect;
     this.layout.set(items, links, this.ranks);
-    this.layout.wake(o.initial ? 1 : o.alpha || 0.7);
-    if (o.initial || o.prerun) this.layout.run(o.initial ? 90 : 60);
+    this.posVer++;
+    if (this._static()) this._arrange();
+    else {
+      this.layout.clearStatic(); this.routes = null;
+      this.layout.wake(o.initial ? 1 : o.alpha || 0.7);
+      if (o.initial || o.prerun) this.layout.run(o.initial ? 90 : 60);
+    }
     this._renderUi(); this.requestDraw();
+  }
+
+  // the directed links that decide the layers: the enabled predicates between the items, whatever is selected
+  _structLinks() {
+    const S = this.store, owner = this.owner, seen = new Set(), out = [];
+    for (const e of S.edges) {
+      if (!this.enabled.has(e.p) || (this.flow >= 0 && e.p !== this.flow)) continue;
+      const a = owner[e.s], b = owner[e.o]; if (a < 0 || b < 0 || a === b) continue;
+      const k = a * 65536 + b; if (seen.has(k)) continue; seen.add(k); out.push({ a, b });
+    }
+    return out;
+  }
+  // layered and grid layouts: computed once per scene shape, kept while only the selection or the highlight changes
+  _arrange() {
+    if (this.ego && this.ego.auto) { this._focusArrange(); return; }
+    const items = this.items, dir = this._dir(), mode = this.opt.layout, a = this._area();
+    const aspect = clamp(a.w / Math.max(1, a.h), 0.4, 4);
+    const dl = this._structLinks();
+    const sig = hash32([mode, dir, this.opt.shape, Math.round(aspect * 4), items.map((i) => i.key + ':' + Math.round(i.w) + 'x' + Math.round(i.h) + ':' + i.path.join('/')).join('|'), dl.map((l) => l.a + '>' + l.b).join(',')].join('#'));
+    let res = this._arr;
+    if (res && res.sig === sig) { for (const it of items) { const p = res.pos.get(it.key); if (p) { it.x = p.x; it.y = p.y; } } }
+    else {
+      const r = arrange(items, dl, { mode, dir, aspect });
+      res = this._arr = { sig, pos: new Map(items.map((it) => [it.key, { x: it.x, y: it.y }])), rects: r.rects, routes: r.routes };
+    }
+    this.layout.setStatic(res.rects); this.routes = res.routes;
+    this._arrDir = dir; this._arrAspect = aspect; this.posVer++;
+    if (this.pendingFit) this._settled();
+  }
+  // the edge between two items as a right-angled polyline (world units), cached for the current positions
+  _route(e) {
+    const key = this.posVer + this.opt.shape; if (e._rv === key && e._poly) return e._poly;
+    let pts = this.routes && this.routes.get(e.a + '>' + e.b);
+    if (!pts) {
+      const A = this.items[e.a], B = this.items[e.b], ahw = A.w / 2, ahh = A.h / 2, bhw = B.w / 2, bhh = B.h / 2, dx = B.x - A.x, dy = B.y - A.y;
+      if (Math.abs(dx) / (ahw + bhw + 1) >= Math.abs(dy) / (ahh + bhh + 1)) {
+        const sx = dx >= 0 ? 1 : -1, x0 = A.x + sx * ahw, x1 = B.x - sx * bhw, xm = (x0 + x1) / 2 + (e.off || 0) * 60;
+        pts = Math.abs(A.y - B.y) < 1 ? [[x0, A.y], [x1, B.y]] : [[x0, A.y], [xm, A.y], [xm, B.y], [x1, B.y]];
+      } else {
+        const sy = dy >= 0 ? 1 : -1, y0 = A.y + sy * ahh, y1 = B.y - sy * bhh, ym = (y0 + y1) / 2 + (e.off || 0) * 60;
+        pts = Math.abs(A.x - B.x) < 1 ? [[A.x, y0], [B.x, y1]] : [[A.x, y0], [A.x, ym], [B.x, ym], [B.x, y1]];
+      }
+    }
+    e._poly = pts; e._rv = key; return pts;
+  }
+  _relayout() {
+    clearTimeout(this._rlT);
+    this._rlT = setTimeout(() => { if (this.dead) return; this.enqueue(() => { if (!this.items.length) return; this._savePos(); this._scene({ alpha: 0.5 }); this.fit(true); }); }, 140);
+  }
+  async _ensureSysMap() {
+    const g = this.groupings.find((x) => x.id === 'system'); if (!g || this.avail.get('system') === false || this.sysMap) return;
+    const a = await this._assign(g, 0); this.sysMap = new Map([...a].map(([n, v]) => [n, v.k]));
+  }
+  getOptions() { return { ...this.opt }; }
+  setOptions(o) {
+    return this.enqueue(async () => {
+      const prev = this.opt, next = normDisplay(o, prev), changed = Object.keys(next).filter((k) => next[k] !== prev[k]);
+      if (!changed.length) return this.getOptions();
+      const focusChange = changed.includes('focus');
+      if (focusChange && prev.focus === 0 && o.edgeLabels === undefined) { this._labelsBefore = next.edgeLabels; next.edgeLabels = true; }
+      if (focusChange && next.focus === 0 && this._labelsBefore !== undefined && o.edgeLabels === undefined) { next.edgeLabels = this._labelsBefore; this._labelsBefore = undefined; }
+      this.opt = next;
+      if (changed.includes('toolbarMin')) this._applyBar();
+      if (changed.includes('minLegend') || changed.includes('minCard')) { this.min.legend = next.minLegend; this.min.card = next.minCard; this._applyMin(); }
+      if (focusChange) this.selFocus.value = String(next.focus);
+      if (next.colorBy === 'system') await this._ensureSysMap();
+      if (focusChange && this.items.length) {
+        if (prev.focus === 0 && !this._viewBefore) this._viewBefore = { ...this.view };
+        this._savePos(); this._scene({ alpha: 0.9, prerun: true });
+        if (this.focusActive) this.fit(true); else if (next.focus === 0 && this._viewBefore) { this._animate(this._viewBefore, 400); this._viewBefore = null; }
+      } else if (this.items.length && changed.some((k) => k === 'shape' || k === 'layout' || k === 'sizeByDegree' || (k === 'direction' && next.layout !== 'force'))) { this._savePos(); this._scene({ alpha: 0.9, prerun: true }); this.fit(true); }
+      else { for (const e of this.edges) e._rv = null; if (changed.includes('flowAnim')) this._applyFlow(); if (this.legend) this._renderLegend(); this.requestDraw(); }
+      this._fillDisp(); this._emit('options', this.getOptions()); return this.getOptions();
+    });
   }
 
   _ranks() {
@@ -596,6 +862,7 @@ class GraphView {
     if (iri == null) return this.select(null);
     return this.enqueue(async () => {
       const id = this.store.nodeId(iri); if (id < 0 || !this.universe[id]) return false;
+      if (this.opt.focus > 0) { this._setSel({ type: 'node', id }, true); if (this.focusActive) this.fit(true); return true; }
       const ok = await this._reveal(id); this._setSel({ type: 'node', id }, true);
       const it = this.items[this.owner[id]];
       if (ok && it) { this._centerOn(it.key, Math.max(this.view.k, 1.5)); }
@@ -626,7 +893,7 @@ class GraphView {
     return this.enqueue(async () => {
       const g = this.groupings.find((x) => x.id === id); if (!g || this.avail.get(id) === false) return false;
       this.grp = g; this.selGroup.value = id; this.ego = null; this.pulled.clear(); this.posCache.clear(); this.layout = new Layout();
-      await this._buildRoots(); this._scene({ initial: true }); this.fit(false); return true;
+      await this._buildRoots(); this._scene({ initial: true }); this.fit(false); this._emit('grouping', { id }); return true;
     });
   }
   setFilter(f = {}) {
@@ -656,6 +923,33 @@ class GraphView {
   highlight(iris) { this.hl = new Set((iris || []).map((i) => this.store.nodeId(i)).filter((i) => i >= 0)); this._renderUi(); this.requestDraw(); return Promise.resolve(); }
   setList(on) { this.listMode = !!on; this.btnList.setAttribute('aria-pressed', String(this.listMode)); this._renderUi(); this.requestDraw(); return Promise.resolve(); }
   updateStates() { this.requestDraw(); }
+  // the supply state of every feeds / from / to edge as options.flowOf says it, counted per pair of items (supplier > consumer)
+  _buildFlow() {
+    const fo = this.o.flowOf, S = this.store; this.flowMap = null;
+    if (!fo || !this.opt.flowAnim || !this.owner || !S.edges) return;
+    const m = new Map(), owner = this.owner;
+    for (const e of S.edges) {
+      const L = S.preds[e.p].local; if (L !== 'feeds' && L !== 'from' && L !== 'to') continue;
+      let r = null; try { r = fo(S.iri[e.s], L, S.iri[e.o]); } catch { r = null; } if (!r) continue;
+      const a = owner[L === 'from' ? e.o : e.s], b = owner[L === 'from' ? e.s : e.o]; if (a < 0 || b < 0 || a === b) continue;
+      const k = a + '>' + b; let x = m.get(k); if (!x) m.set(k, x = { flow: 0, idle: 0, cut: 0, boundary: 0, color: null });
+      x[r.state]++; if (r.boundary) x.boundary++; if (r.state === 'flow' && !x.color) x.color = r.color || null;
+    }
+    this.flowMap = m;
+  }
+  _applyFlow() {
+    this._buildFlow(); const S = this.store; let edges = 0, flowing = 0, cut = 0;
+    for (const e of this.edges) {
+      e._fl = null; if (!this.flowMap || e.stub) continue;
+      if (e.p >= 0 ? !/^(feeds|from|to)$/.test(S.preds[e.p].local) : e.fam !== 'flow') continue;
+      let x = this.flowMap.get(e.a + '>' + e.b), back = false; const y = this.flowMap.get(e.b + '>' + e.a);
+      if (y && (!x || y.flow > x.flow)) { x = y; back = true; }
+      if (!x) continue;
+      e._fl = { ...x, back }; edges++; if (x.flow) flowing++; else if (x.cut && !x.idle) cut++;
+    }
+    this.flowAny = flowing > 0; this._flowCounts = { edges, flowing, cut };
+  }
+  updateFlows() { if (!this.items || !this.items.length) return; this._applyFlow(); if (this.legend) this._renderLegend(); this.requestDraw(); }
   refresh() {
     return this.enqueue(async () => {
       const keep = [...this.expandOrder], sel = this.sel && this.sel.type === 'node' ? this.store.iri[this.sel.id] : null;
@@ -713,23 +1007,40 @@ class GraphView {
     }
     if (this.layout.alpha > 0) {
       for (let i = 0; i < 2; i++) { this.stepCount++; if (!this.layout.step()) break; }
+      this.posVer++;
       if (this.layout.active) busy = true; else this._settled();
     }
-    this._draw(); this.frames++;
+    if (this._flowRunning()) { if (!busy && ts - this._flT < 30) { this.requestDraw(); return; } this._flT = ts; busy = true; }   // the supply flow: about 30 frames/s
+    const t0 = performance.now(); this._draw(); this.drawMs = this.drawMs ? this.drawMs * 0.9 + (performance.now() - t0) * 0.1 : performance.now() - t0; this.frames++;
     if (busy) this.requestDraw();
   }
+  _flowRunning() { return !!(this.opt.flowAnim && this.flowAny && !this.rm.matches && !document.hidden && !this.dead && !this.listMode && this.root.offsetParent !== null); }
   _settled() {
     if (this.pendingFit) {
       const id = this.pendingFit; this.pendingFit = null; const g = this.layout.group('g:' + id);
-      if (g) { const b = { x0: g.x - g.r, y0: g.y - g.r, x1: g.x + g.r, y1: g.y + g.r }; const v = this._viewForBounds(b, 0.9, 3); const sw = (g.r * 2 * this.view.k) / Math.min(this.W, this.H);
+      if (g) { const b = g.rect ? { ...g.rect } : { x0: g.x - g.r, y0: g.y - g.r, x1: g.x + g.r, y1: g.y + g.r }; const v = this._viewForBounds(b, 0.9, 3); const sw = (g.r * 2 * this.view.k) / Math.min(this.W, this.H);
         const out = this._outside(b); if (out || sw < 0.4) this._animate(v, 450); }
     }
     else if (this.refit) { this.refit = false; const b = this.layout.bounds(); if (b) this._animate(this._viewForBounds(b), 400); }
     this.requestDraw();
   }
   // the part of the canvas not covered by the side card
+  _applyBar() { const m = !!this.opt.toolbarMin; this.bar.classList.toggle('min', m); this.btnBar.setAttribute('aria-expanded', String(!m)); this.btnBar.textContent = m ? t('Options ▸') : t('Options'); }
+  _ph(kind, title) { return h('div', { class: 'gv-ph' }, h('span', null, title), h('button', { type: 'button', class: 'gv-min', 'aria-expanded': 'true', 'aria-label': t('Minimise {name}', { name: title }), title: t('Minimise'), onclick: () => this._setMin(kind, true) }, '–')); }
+  _setMin(kind, on) {
+    this.min[kind] = on; this._applyMin();
+    if (kind === 'legend') this.setOptions({ minLegend: on }); else if (kind === 'card') this.setOptions({ minCard: on });
+    if (!on) { const el = { legend: this.legend, edges: this.pop, display: this.disp, card: this.cardEl }[kind]; const b = el && el.querySelector('.gv-min'); if (b) b.focus(); }
+  }
+  // a minimised panel is hidden and leaves a small labelled chip in the corner
+  _applyMin() {
+    const P = { legend: [this.legend, t('Legend')], edges: [this.pop, t('Edges')], display: [this.disp, t('Display')], card: [this.cardEl, t('Details')] }, chips = [];
+    for (const [k, [el, name]] of Object.entries(P)) { if (!el) continue; el.hidden = !!this.min[k]; if (this.min[k]) chips.push(h('button', { type: 'button', class: 'gv-chip', 'aria-expanded': 'false', 'aria-label': t('Show {name}', { name }), onclick: () => this._setMin(k, false) }, name + ' +')); }
+    this.chipBox.replaceChildren(...chips); this.root.toggleAttribute('data-chips', chips.length > 0);
+    if (this.cardEl) { if (this.cardEl.hidden) this.root.removeAttribute('data-card'); else this.root.setAttribute('data-card', ''); }
+  }
   _area() {
-    const c = this.cardEl; let w = this.W, h = this.H;
+    const c = this.cardEl && !this.cardEl.hidden ? this.cardEl : null; let w = this.W, h = this.H;
     if (c) { if (this.root.hasAttribute('data-narrow')) h = Math.max(60, h - c.offsetHeight - 8); else w = Math.max(120, w - 262); }
     return { w, h };
   }
@@ -744,7 +1055,7 @@ class GraphView {
   _centerOn(key, k) { const it = this.layout._pos.get(key); if (!it) return; this._animate(this._viewFor(it.x, it.y, k), 500, key); }
   fit(animate) {
     if (!this.W) return; const b = this.layout.bounds(); if (!b) return;
-    const to = this._viewForBounds(b); this.anim = null; this.refit = true; if (animate) this._animate(to, 400); else { this.view = to; this.requestDraw(); }
+    const to = this._viewForBounds(b); this.anim = null; this.refit = !this._static(); if (animate) this._animate(to, 400); else { this.view = to; this.requestDraw(); }
   }
   resize() {
     const r = this.main.getBoundingClientRect(); const W = Math.max(1, Math.round(r.width)), H = Math.max(1, Math.round(r.height));
@@ -752,10 +1063,19 @@ class GraphView {
     this.root.toggleAttribute('data-narrow', W < 560);
     if (W === this.W && H === this.H && dpr === this.dpr) return;
     const first = !this.W || this.W < 60 || this.H < 60; const dW = W - this.W, dH = H - this.H;
-    if (!first && this.W) { this.view = { ...this.view, x: this.view.x + dW / 2, y: this.view.y + dH / 2 }; if (this.anim) this.anim = null; }
+    if (!first && this.W) {
+      this.view = { ...this.view, x: this.view.x + dW / 2, y: this.view.y + dH / 2 };
+      if (this.anim) { const sh = (v) => ({ ...v, x: v.x + dW / 2, y: v.y + dH / 2 }); this.anim = { ...this.anim, from: sh(this.anim.from), to: sh(this.anim.to) }; }   // keep the move going, shifted with the area
+    }
     this.W = W; this.H = H; this.dpr = dpr;
     this.canvas.width = Math.round(W * dpr); this.canvas.height = Math.round(H * dpr);
     if (first && this.items.length) this.fit(false);
+    else if (this.items.length && this.dpr) {
+      // a different shape of the area (docked as a tall column, the bottom panel maximised): lay out again for it
+      const a = this._area(), asp = clamp(a.w / Math.max(1, a.h), 0.4, 4);
+      if (this._static()) { if (this._dir() !== this._arrDir || Math.abs(Math.log(asp / (this._arrAspect || asp))) > 0.3) this._relayout(); }
+      else if (Math.abs(Math.log(asp / (this._aspect || asp))) > 0.35) { this._aspect = asp; this.layout.aspect = clamp(asp, 0.6, 4); this.layout.wake(0.5); this.refit = true; }
+    }
     this.requestDraw();
   }
 }
@@ -766,7 +1086,17 @@ Object.assign(GraphView.prototype, {
     return this.topMap.get(id) || this.store.primary[id];
   },
   _itemColor(it) {
-    const S = this.store;
+    const S = this.store, mode = this.opt.colorBy;
+    if (it.kind === 'cluster' && it.cluster.stub) return this._T.dim;
+    if (mode === 'class') {
+      if (it.kind === 'node') return this._colorKey(S.primary[it.id], null);
+      const c = it.cluster; return this._colorKey(this.grp.levels[c.level] && this.grp.levels[c.level].type === 'class' ? c.key : S.primary[c.members[0]], null);
+    }
+    if (mode === 'state') { const st = it.kind === 'node' ? this._stateOf(it) : null; return st ? st.color : this._T.dim; }
+    if (mode === 'system' && this.sysMap) {
+      const id = it.kind === 'node' ? it.id : it.cluster.members[0], ov = it.kind === 'node' && this.o.colorOf && this.o.colorOf(S.iri[id]);
+      if (ov) return ov; const k = this.sysMap.get(id); return k !== undefined ? this._colorKey('sys:' + k, null) : this._T.dim;
+    }
     if (it.kind === 'node') { const ov = this.o.colorOf && this.o.colorOf(S.iri[it.id]); if (ov) return ov; }
     else { const ov = this.o.colorOf && this.o.colorOf(it.cluster.key); if (ov) return ov; }
     return this._colorKey(it.top, null);
@@ -779,6 +1109,29 @@ Object.assign(GraphView.prototype, {
   },
   _neighbourSet(idx) { const s = new Set([idx]); for (const e of this.edges) { if (e.a === idx) s.add(e.b); else if (e.b === idx) s.add(e.a); } return s; },
 
+  // dots that travel along a polyline (screen pixels) from its start to its end, or the other way when fl.back; constant speed
+  _dots(ctx, pts, fl, color, ring) {
+    let P = pts; if (!P || P.length < 2) return; if (fl.back) P = P.slice().reverse();
+    const seg = []; let L = 0; for (let i = 1; i < P.length; i++) { const d = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); seg.push(d); L += d; }
+    if (L < 16) return;
+    const n = fl.flow, spacing = clamp(30 - 3 * Math.log2(n + 1), 14, 30), r = 2.4 + Math.min(1.8, Math.log2(n) * 0.5);
+    const off = this.rm.matches ? spacing / 2 : (performance.now() * 0.06) % spacing;
+    ctx.globalAlpha = 1; ctx.fillStyle = fl.color || color; ctx.strokeStyle = ring; ctx.lineWidth = 1;
+    let i = 0, acc = 0;
+    for (let d = off; d < L; d += spacing) {
+      while (i < seg.length - 1 && acc + seg[i] < d) { acc += seg[i]; i++; }
+      const u = seg[i] ? (d - acc) / seg[i] : 0, x = P[i][0] + (P[i + 1][0] - P[i][0]) * u, y = P[i][1] + (P[i + 1][1] - P[i][1]) * u;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); ctx.stroke();
+    }
+  },
+  // the outline of an item's shape around a screen centre (a circle, a rounded box or a small square), grown by pad
+  _shapePath(ctx, it, cx, cy, pad) {
+    ctx.beginPath();
+    if (it.shape === 'circle') { ctx.arc(cx, cy, it._rs + pad, 0, TAU); return; }
+    const hw = it._sw / 2 + pad, hh = it._sh / 2 + pad, r = Math.min(it.shape === 'box' ? 6 * clamp(this.view.k, 0.5, 1.4) : 2.5, hh, hw);
+    if (ctx.roundRect) ctx.roundRect(cx - hw, cy - hh, hw * 2, hh * 2, r); else ctx.rect(cx - hw, cy - hh, hw * 2, hh * 2);
+  },
+
   // ----- drawing -----
   _draw() {
     const ctx = this.ctx, T = this._T, v = this.view, W = this.W, H = this.H, dpr = this.dpr, items = this.items, S = this.store;
@@ -786,7 +1139,7 @@ Object.assign(GraphView.prototype, {
     if (!items.length) return;
     const k = v.k, X = (x) => x * k + v.x, Y = (y) => y * k + v.y;
     const hoverIdx = this.hover ? items.findIndex((i) => i.key === this.hover) : -1, selIdx = this._selIdx();
-    const focusIdx = hoverIdx >= 0 ? hoverIdx : selIdx; const focusSet = focusIdx >= 0 ? this._neighbourSet(focusIdx) : null;
+    const focusIdx = hoverIdx >= 0 ? hoverIdx : (this.focusActive ? -1 : selIdx); const focusSet = focusIdx >= 0 ? this._neighbourSet(focusIdx) : null;
     const hlc = new Map(); if (this.hl.size) for (const id of this.hl) { const i = this.owner[id]; if (i >= 0) hlc.set(i, (hlc.get(i) || 0) + 1); }
     ctx.lineJoin = 'round';
     // expanded clusters
@@ -795,70 +1148,132 @@ Object.assign(GraphView.prototype, {
     ctx.font = '600 11px ui-sans-serif,system-ui,sans-serif'; ctx.textBaseline = 'middle';
     for (const g of gs) {
       const c = this.byId.get(g.key.slice(2)); if (!c) continue; const col = this._colorKey(this._topOf(c).key, null);
+      const q = this.layout.rects && this.layout.rects.get(g.key);
       const cx = X(g.x), cy = Y(g.y), r = g.r * k; if (cx + r < 0 || cy + r < 0 || cx - r > W || cy - r > H) continue;
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.globalAlpha = 0.07; ctx.fillStyle = col; ctx.fill();
+      ctx.beginPath();
+      if (q) { const rx = X(q.x0), ry = Y(q.y0), rw = (q.x1 - q.x0) * k, rh = (q.y1 - q.y0) * k; if (ctx.roundRect) ctx.roundRect(rx, ry, rw, rh, Math.min(12, 12 * k)); else ctx.rect(rx, ry, rw, rh); } else ctx.arc(cx, cy, r, 0, 6.2832);
+      ctx.globalAlpha = 0.07; ctx.fillStyle = col; ctx.fill();
       ctx.globalAlpha = 0.5; ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
       const txt = '▾ ' + trunc(c.label, 26) + ' · ' + c.members.length; const w = ctx.measureText(txt).width + 12, hh = 17;
-      let bx = cx - w / 2, by = cy - r - hh / 2 - 1; if (by < 2) by = clamp(cy - r + 3, 2, H - hh - 2);
+      let bx = q ? X(q.x0) + 10 : cx - w / 2, by = q ? Y(q.y0) - 1 : cy - r - hh / 2 - 1; if (by < 2) by = clamp(q ? Y(q.y0) + 3 : cy - r + 3, 2, H - hh - 2);
       bx = clamp(bx, 2, Math.max(2, W - w - 2));
       ctx.fillStyle = T.panel; ctx.globalAlpha = 0.92; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(bx, by, w, hh, 8) : ctx.rect(bx, by, w, hh); ctx.fill(); ctx.globalAlpha = 1;
       ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke();
       ctx.fillStyle = T.ink; ctx.textAlign = 'left'; ctx.fillText(txt, bx + 6, by + hh / 2 + 0.5);
       this.chips.push({ x: bx, y: by, w, h: hh, id: c.id });
     }
-    // edges
+    // edges: straight, curved or right-angled; the ends sit on the outline of the shape
+    const style = this.opt.edges, labelQ = [], cutMarks = [];
+    const anchor = (it, cx, cy, tx, ty, pad) => {
+      let dx = tx - cx, dy = ty - cy; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
+      if (it.shape === 'circle') { const r = Math.max(it.r * k, it.kind === 'node' ? 2.2 : 6) + pad; return [cx + dx * r, cy + dy * r]; }
+      const hw = Math.max(it.w * k / 2, it.kind === 'node' ? 2.2 : 6) + pad, hh = Math.max(it.h * k / 2, it.kind === 'node' ? 1.6 : 4) + pad;
+      const s = Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity); return [cx + dx * s, cy + dy * s];
+    };
     const geo = (e) => {
       const A = items[e.a], B = items[e.b]; const ax = X(A.x), ay = Y(A.y), bx = X(B.x), by = Y(B.y);
       let dx = bx - ax, dy = by - ay; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
-      const sgn = e.a < e.b ? 1 : -1; const nx = -dy * sgn, ny = dx * sgn;
-      const cx = (ax + bx) / 2 + nx * e.off * d, cy = (ay + by) / 2 + ny * e.off * d;
-      const ra = Math.max(A.r * k, A.kind === 'node' ? 2.2 : 6), rb = Math.max(B.r * k, B.kind === 'node' ? 2.2 : 6);
-      let ux = cx - ax, uy = cy - ay, ul = Math.hypot(ux, uy) || 1; const x0 = ax + ux / ul * ra, y0 = ay + uy / ul * ra;
-      ux = cx - bx; uy = cy - by; ul = Math.hypot(ux, uy) || 1; const x1 = bx + ux / ul * (rb + 1), y1 = by + uy / ul * (rb + 1);
-      e._g = { x0, y0, cx, cy, x1, y1, ex: -ux / ul, ey: -uy / ul, len: d };
+      const sgn = e.a < e.b ? 1 : -1; const nx = -dy * sgn, ny = dx * sgn, off = e.off + (style === 'curved' ? 0.2 : 0);
+      const cx = (ax + bx) / 2 + nx * off * d, cy = (ay + by) / 2 + ny * off * d;
+      const [x0, y0] = anchor(A, ax, ay, cx, cy, 0), [x1, y1] = anchor(B, bx, by, cx, cy, 1);
+      const ul = Math.hypot(x1 - cx, y1 - cy) || 1;
+      e._g = { x0, y0, cx, cy, x1, y1, ex: (x1 - cx) / ul, ey: (y1 - cy) / ul, len: d }; e._sp = null;
       return e._g;
+    };
+    // a polyline with rounded corners
+    const corner = Math.max(3, Math.min(9, 8 * k));
+    const roundPoly = (p) => {
+      ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]);
+      for (let i = 1; i < p.length - 1; i++) {
+        const a = p[i - 1], b = p[i], c = p[i + 1], r = Math.min(corner, Math.hypot(b[0] - a[0], b[1] - a[1]) / 2, Math.hypot(c[0] - b[0], c[1] - b[1]) / 2);
+        ctx.arcTo(b[0], b[1], c[0], c[1], r);
+      }
+      const l = p[p.length - 1]; ctx.lineTo(l[0], l[1]);
     };
     const drawEdges = (pass) => {
       for (const e of this.edges) {
-        if (!!e.sel !== pass) continue; const G = geo(e);
+        if (!!e.sel !== pass) continue;
         const inFocus = !focusSet || e.sel || (focusSet.has(e.a) && focusSet.has(e.b) && (e.a === focusIdx || e.b === focusIdx));
         const cl = !e.both && !e.sel; const hov = e === this.hoverEdge;
         let wd = e.sel ? 1.6 + Math.min(2.2, Math.log2(e.n + 1) * 0.7) : cl ? 1.2 + Math.min(6, Math.log2(e.n + 1) * 1.05) : 0.9 + Math.min(1.6, Math.log2(e.n) * 0.5);
         if (hov) wd += 1.5;
+        let ex, ey, ux, uy, len, lx, ly;
         ctx.globalAlpha = hov || e.sel ? 0.95 : inFocus ? (cl ? 0.55 : 0.5) : 0.07; ctx.strokeStyle = e.color; ctx.lineWidth = wd;
-        ctx.beginPath(); ctx.moveTo(G.x0, G.y0); ctx.quadraticCurveTo(G.cx, G.cy, G.x1, G.y1); ctx.stroke();
-        if (G.len > 26 && (inFocus || hov)) {
-          const al = 4 + wd * 1.1; ctx.fillStyle = e.color; ctx.beginPath(); ctx.moveTo(G.x1, G.y1);
-          ctx.lineTo(G.x1 - G.ex * al - G.ey * al * 0.5, G.y1 - G.ey * al + G.ex * al * 0.5); ctx.lineTo(G.x1 - G.ex * al + G.ey * al * 0.5, G.y1 - G.ey * al - G.ex * al * 0.5); ctx.fill();
+        const fl = this.opt.flowAnim ? e._fl : null, fstate = fl ? (fl.flow ? 'flow' : fl.cut && !fl.idle ? 'cut' : 'idle') : null;
+        if (fstate === 'cut') { ctx.globalAlpha *= 0.5; ctx.setLineDash([5, 4]); } else if (fstate === 'flow') { ctx.globalAlpha = Math.min(1, ctx.globalAlpha + 0.3); ctx.lineWidth = wd + 0.5; }
+        if (style === 'orthogonal') {
+          const sp = e._sp = this._route(e).map((q) => [X(q[0]), Y(q[1])]); e._g = null;
+          roundPoly(sp); ctx.stroke();
+          const m = sp.length; ex = sp[m - 1][0]; ey = sp[m - 1][1]; const ddx = ex - sp[m - 2][0], ddy = ey - sp[m - 2][1], dl = Math.hypot(ddx, ddy) || 1; ux = ddx / dl; uy = ddy / dl;
+          len = 0; let best = 0; for (let i = 1; i < m; i++) { const sl = Math.hypot(sp[i][0] - sp[i - 1][0], sp[i][1] - sp[i - 1][1]); len += sl; if (sl > best) { best = sl; lx = (sp[i][0] + sp[i - 1][0]) / 2; ly = (sp[i][1] + sp[i - 1][1]) / 2; } }
+        } else {
+          const G = geo(e); ctx.beginPath(); ctx.moveTo(G.x0, G.y0); ctx.quadraticCurveTo(G.cx, G.cy, G.x1, G.y1); ctx.stroke();
+          ex = G.x1; ey = G.y1; ux = G.ex; uy = G.ey; len = G.len; lx = 0.25 * G.x0 + 0.5 * G.cx + 0.25 * G.x1; ly = 0.25 * G.y0 + 0.5 * G.cy + 0.25 * G.y1;
+        }
+        if (fstate === 'cut') ctx.setLineDash([]);
+        if (len > 26 && (inFocus || hov)) {
+          const al = 4 + wd * 1.1; ctx.fillStyle = e.color; ctx.beginPath(); ctx.moveTo(ex, ey);
+          ctx.lineTo(ex - ux * al - uy * al * 0.5, ey - uy * al + ux * al * 0.5); ctx.lineTo(ex - ux * al + uy * al * 0.5, ey - uy * al - ux * al * 0.5); ctx.fill();
+        }
+        if (fstate === 'flow' && (inFocus || hov)) {
+          const pts = style === 'orthogonal' ? e._sp : (() => { const G = e._g, o = []; for (let i = 0; i <= 14; i++) { const u = i / 14, v = 1 - u; o.push([v * v * G.x0 + 2 * v * u * G.cx + u * u * G.x1, v * v * G.y0 + 2 * v * u * G.cy + u * u * G.y1]); } return o; })();
+          this._dots(ctx, pts, fl, e.color, T.bg);
+        } else if (fstate === 'cut' && fl.boundary && inFocus && lx != null) cutMarks.push([lx, ly]);
+        if (this.opt.edgeLabels && (inFocus || hov) && len > 56 && lx > -40 && ly > -20 && lx < W + 40 && ly < H + 20) {
+          const top = [...e.preds.entries()].sort((a, b) => b[1] - a[1])[0];
+          labelQ.push({ x: lx, y: ly, text: S.preds[top[0]].local + (e.n > 1 ? ' ×' + e.n : ''), color: e.color, hov, sel: e.sel });
         }
       }
       ctx.globalAlpha = 1;
     };
     drawEdges(false); drawEdges(true);
     // clusters then nodes
-    const labels = [];
+    const labels = [], box = this.opt.shape === 'box', fpx = 11 * k, textOn = fpx >= (this.opt.labelsLow ? 4 : 5.5);
     const order = [...items.keys()].sort((a, b) => (items[a].kind === 'node') - (items[b].kind === 'node'));
     for (const i of order) {
-      const it = items[i]; const sx = X(it.x), sy = Y(it.y); const rs = Math.max(it.r * k, it.kind === 'node' ? 2.2 : 6);
-      it._sx = sx; it._sy = sy; it._rs = rs;
-      if (sx + rs < -20 || sy + rs < -20 || sx - rs > W + 20 || sy - rs > H + 20) { it._off = true; continue; } it._off = false;
+      const it = items[i]; const sx = X(it.x), sy = Y(it.y);
+      let rs, sw, sh;
+      if (it.shape === 'circle') { rs = Math.max(it.r * k, it.kind === 'node' ? 2.2 : 6); sw = sh = rs * 2; }
+      else { sw = Math.max(it.w * k, it.kind === 'node' ? 4.4 : it.shape === 'box' ? 16 : 12); sh = Math.max(it.h * k, it.kind === 'node' ? 3.2 : it.shape === 'box' ? 9 : 12); rs = Math.max(sw, sh) / 2; }
+      it._sx = sx; it._sy = sy; it._rs = rs; it._sw = sw; it._sh = sh;
+      if (sx + sw / 2 < -20 || sy + sh / 2 < -20 || sx - sw / 2 > W + 20 || sy - sh / 2 > H + 20) { it._off = true; continue; } it._off = false;
       const dim = (focusSet && !focusSet.has(i)) || (it.noflow && this.flow >= 0 && !hlc.has(i) && i !== selIdx); const col = this._itemColor(it); const st = this._stateOf(it);
       ctx.globalAlpha = dim ? 0.22 : 1;
+      const showSel = i === selIdx || i === hoverIdx;
       if (it.kind === 'cluster') {
-        ctx.beginPath(); ctx.arc(sx, sy, rs, 0, 6.2832); ctx.fillStyle = col; ctx.globalAlpha = dim ? 0.06 : 0.24; ctx.fill(); ctx.globalAlpha = dim ? 0.3 : 1; ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.stroke();
-        const h = hlc.get(i); if (h) { ctx.strokeStyle = T.hl; ctx.lineWidth = 2.4; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.arc(sx, sy, rs + 3, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]); }
+        this._shapePath(ctx, it, sx, sy, 0); ctx.fillStyle = col; ctx.globalAlpha = dim ? 0.06 : box ? 0.2 : 0.24; ctx.fill(); ctx.globalAlpha = dim ? 0.3 : 1; ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.stroke();
+        const h = hlc.get(i); if (h) { ctx.strokeStyle = T.hl; ctx.lineWidth = 2.4; ctx.setLineDash([4, 3]); this._shapePath(ctx, it, sx, sy, 3); ctx.stroke(); ctx.setLineDash([]); }
+        if (box && textOn) {
+          ctx.globalAlpha = dim ? 0.3 : 1; const fs = clamp(fpx, 5, 30), padx = 9 * k;
+          ctx.font = `600 ${fs}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = T.ink;
+          const bw = ctx.measureText(it.badge).width + 10 * k; ctx.fillText(it.text, sx - sw / 2 + padx, sy + 0.5);
+          const bx = sx + sw / 2 - padx / 2 - bw, bh = sh * 0.56; ctx.globalAlpha = dim ? 0.1 : 0.35; ctx.fillStyle = col; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(bx, sy - bh / 2, bw, bh, bh / 2); else ctx.rect(bx, sy - bh / 2, bw, bh); ctx.fill();
+          ctx.globalAlpha = dim ? 0.3 : 1; ctx.fillStyle = T.ink; ctx.font = `${fs}px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText(it.badge, bx + bw / 2, sy + 0.5);
+          const hh = hlc.get(i); if (hh) { ctx.textAlign = 'right'; ctx.fillStyle = T.hl; ctx.fillText(hh + '★', bx - 3, sy + 0.5); }
+        }
+      } else if (box) {
+        this._shapePath(ctx, it, sx, sy, 0); ctx.fillStyle = T.panel; ctx.fill();
+        if (st) { ctx.globalAlpha = dim ? 0.06 : 0.28; ctx.fillStyle = st.color; ctx.fill(); ctx.globalAlpha = dim ? 0.22 : 1; }
+        ctx.save(); this._shapePath(ctx, it, sx, sy, 0); ctx.clip(); ctx.fillStyle = col; ctx.fillRect(sx - sw / 2, sy - sh / 2, clamp(5 * k, 2, 8), sh); ctx.restore();
+        this._shapePath(ctx, it, sx, sy, 0); ctx.lineWidth = st ? 2 : 1; ctx.strokeStyle = st ? st.color : col; ctx.globalAlpha = dim ? 0.22 : st ? 1 : 0.7; ctx.stroke(); ctx.globalAlpha = dim ? 0.22 : 1;
+        if (hlc.has(i)) { ctx.strokeStyle = T.hl; ctx.lineWidth = 2.4; this._shapePath(ctx, it, sx, sy, 3); ctx.stroke(); }
+        if (textOn || showSel) {
+          const fs = clamp(Math.max(fpx, showSel ? 8 : 0), 5, 30); ctx.font = `${fs}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = T.ink;
+          ctx.fillText(it.text, sx - sw / 2 + clamp(5 * k, 2, 8) + 5 * k + 1, sy + 0.5);
+        }
       } else {
-        ctx.beginPath(); ctx.arc(sx, sy, rs, 0, 6.2832); ctx.fillStyle = st ? st.color : col; ctx.fill();
+        this._shapePath(ctx, it, sx, sy, 0); ctx.fillStyle = st ? st.color : col; ctx.fill();
         ctx.lineWidth = st ? 2 : 1; ctx.strokeStyle = st ? col : T.bg; ctx.stroke();
-        if (hlc.has(i)) { ctx.strokeStyle = T.hl; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(sx, sy, rs + 3, 0, 6.2832); ctx.stroke(); }
+        if (hlc.has(i)) { ctx.strokeStyle = T.hl; ctx.lineWidth = 2.4; this._shapePath(ctx, it, sx, sy, 3); ctx.stroke(); }
       }
-      if (i === selIdx) { ctx.globalAlpha = 1; ctx.strokeStyle = T.sel; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.arc(sx, sy, rs + 4, 0, 6.2832); ctx.stroke(); }
-      else if (i === hoverIdx) { ctx.globalAlpha = 1; ctx.strokeStyle = T.ink; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(sx, sy, rs + 3, 0, 6.2832); ctx.stroke(); }
+      if (i === selIdx) { ctx.globalAlpha = 1; ctx.strokeStyle = T.sel; ctx.lineWidth = 2.6; this._shapePath(ctx, it, sx, sy, 4); ctx.stroke(); }
+      else if (i === hoverIdx) { ctx.globalAlpha = 1; ctx.strokeStyle = T.ink; ctx.lineWidth = 1.6; this._shapePath(ctx, it, sx, sy, 3); ctx.stroke(); }
       ctx.globalAlpha = 1;
       const pr = i === selIdx ? 9 : i === hoverIdx ? 8 : hlc.has(i) ? 6 : it.kind === 'cluster' ? 5 : (focusSet && focusSet.has(i)) ? 4 : 2;
       const baseName = it.kind === 'cluster' ? it.cluster.label : S.display[it.id];
+      if (box) continue;   // the name is inside the box
       if (it.kind === 'cluster') { const h = hlc.get(i); labels.push({ i, it, pr, name: baseName, count: it.count, hl: h || 0, dim }); }
-      else if (pr > 2 || (rs >= 6.5 && !dim && k >= 1.1)) labels.push({ i, it, pr, name: baseName, dim });
+      else if (pr > 2 || (!dim && (this.opt.labelsLow || (rs >= 6.5 && k >= 1.1)))) labels.push({ i, it, pr, name: baseName, dim });
     }
     // labels with a halo, placed greedily by priority
     labels.sort((a, b) => b.pr - a.pr || (b.it.count || 0) - (a.it.count || 0));
@@ -879,8 +1294,20 @@ Object.assign(GraphView.prototype, {
         }
       } else {
         ctx.font = (L.pr >= 8 ? '600 ' : '') + '11px ui-sans-serif,system-ui,sans-serif'; const txt = trunc(L.name, 30); const w = ctx.measureText(txt).width + 4;
-        const r = { x: sx - w / 2, y: sy + rs + 3, w, h: 13 };
-        if (L.pr >= 8 || !hit(r)) { placed.push(r); ctx.strokeText(txt, sx, r.y + 7); ctx.fillStyle = T.ink; ctx.fillText(txt, sx, r.y + 7); }
+        const side = it.shape === 'square'; const r = side ? { x: sx + it._sw / 2 + 3, y: sy - 6.5, w, h: 13 } : { x: sx - w / 2, y: sy + rs + 3, w, h: 13 };
+        if (L.pr >= 8 || !hit(r)) { placed.push(r); ctx.textAlign = side ? 'left' : 'center'; const tx = side ? r.x + 2 : sx; ctx.strokeText(txt, tx, r.y + 7); ctx.fillStyle = T.ink; ctx.fillText(txt, tx, r.y + 7); ctx.textAlign = 'center'; }
+      }
+    }
+    // where the supply stops: a red x on the cut edge
+    for (const [mx, my] of cutMarks) { ctx.globalAlpha = 1; ctx.fillStyle = '#ff5a5a'; ctx.beginPath(); ctx.arc(mx, my, 7, 0, TAU); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(mx - 3, my - 3); ctx.lineTo(mx + 3, my + 3); ctx.moveTo(mx + 3, my - 3); ctx.lineTo(mx - 3, my + 3); ctx.stroke(); }
+    // edge labels (the predicate), after the node labels so those keep their place
+    if (labelQ.length) {
+      ctx.font = `10px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3.2; ctx.strokeStyle = T.halo;
+      labelQ.sort((a, b) => (b.hov || b.sel) - (a.hov || a.sel));
+      for (const q of labelQ) {
+        const w = ctx.measureText(q.text).width + 4, r = { x: q.x - w / 2, y: q.y - 6, w, h: 12 };
+        if (!(q.hov || q.sel) && hit(r)) continue; placed.push(r);
+        ctx.globalAlpha = 1; ctx.strokeText(q.text, q.x, q.y); ctx.fillStyle = q.color; ctx.fillText(q.text, q.x, q.y);
       }
     }
     ctx.globalAlpha = 1;
@@ -891,8 +1318,9 @@ Object.assign(GraphView.prototype, {
   _hitItem(p) {
     let best = null, bd = Infinity;
     for (let i = this.items.length - 1; i >= 0; i--) {
-      const it = this.items[i]; if (it._off || it._sx == null) continue; const d = Math.hypot(it._sx - p.x, it._sy - p.y); const R = it._rs + (it.kind === 'node' ? 4 : 2);
-      if (d <= R && (it.kind === 'node' ? d - 100 : d) < bd) { bd = it.kind === 'node' ? d - 100 : d; best = it; }
+      const it = this.items[i]; if (it._off || it._sx == null) continue; const d = Math.hypot(it._sx - p.x, it._sy - p.y); const R = it._rs + (it.kind === 'node' ? 4 : 2); const m = it.kind === 'node' ? 4 : 2;
+      const inside = it.shape === 'circle' ? d <= R : Math.abs(p.x - it._sx) <= it._sw / 2 + m && Math.abs(p.y - it._sy) <= it._sh / 2 + m;
+      if (inside && (it.kind === 'node' ? d - 100 : d) < bd) { bd = it.kind === 'node' ? d - 100 : d; best = it; }
     }
     return best;
   },
@@ -900,6 +1328,7 @@ Object.assign(GraphView.prototype, {
   _hitEdge(p) {
     let best = null, bd = 6;
     for (const e of this.edges) {
+      if (e._sp) { const sp = e._sp; for (let i = 1; i < sp.length; i++) { const [ax, ay] = sp[i - 1], [bx, by] = sp[i], dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1, u = clamp(((p.x - ax) * dx + (p.y - ay) * dy) / l2, 0, 1); const d = Math.hypot(ax + u * dx - p.x, ay + u * dy - p.y); if (d < bd) { bd = d; best = e; } } continue; }
       const G = e._g; if (!G) continue;
       for (let t = 0.1; t < 1; t += 0.1) {
         const u = 1 - t, x = u * u * G.x0 + 2 * u * t * G.cx + t * t * G.x1, y = u * u * G.y0 + 2 * u * t * G.cy + t * t * G.y1; const d = Math.hypot(x - p.x, y - p.y);
@@ -933,7 +1362,7 @@ Object.assign(GraphView.prototype, {
       if (!dr.moved && Math.hypot(p.x - dr.p0.x, p.y - dr.p0.y) > 4) dr.moved = true;
       if (dr.moved) {
         if (dr.mode === 'pan') { this.view = { k: dr.v0.k, x: dr.v0.x + p.x - dr.p0.x, y: dr.v0.y + p.y - dr.p0.y }; this.requestDraw(); }
-        else if (dr.mode === 'item') { const w = this._world(p); dr.it.pin = true; dr.it.x = w.x + dr.off.x; dr.it.y = w.y + dr.off.y; this.layout.wake(0.35); this.requestDraw(); }
+        else if (dr.mode === 'item') { const w = this._world(p); dr.it.pin = true; dr.it.x = w.x + dr.off.x; dr.it.y = w.y + dr.off.y; this.posVer++; if (this._static()) this.routes = null; else this.layout.wake(0.35); this.requestDraw(); }
       }
       return;
     }
@@ -953,12 +1382,13 @@ Object.assign(GraphView.prototype, {
     if (dr.mode === 'chip') { this.collapse(dr.chip.id); return; }
     if (dr.mode === 'item') {
       const now = performance.now(), it = dr.it;
-      if (it.kind === 'node' && this.lastClick && this.lastClick.key === it.key && now - this.lastClick.t < 380) { this.lastClick = null; this.egoView(this.store.iri[it.id], 1); return; }
+      if (it.kind === 'node' && !this.focusActive && this.lastClick && this.lastClick.key === it.key && now - this.lastClick.t < 380) { this.lastClick = null; this.egoView(this.store.iri[it.id], 1); return; }
       this.lastClick = { key: it.key, t: now }; this._activate(it); return;
     }
     if (this.sel) this._setSel(null, false);
   },
   _activate(it) {
+    if (it.kind === 'cluster' && it.cluster.stub) { this.focusMore.add(it.cluster.stub.key); this.enqueue(() => { this._savePos(); this._scene({ alpha: 0.5 }); this.fit(true); }); return; }
     if (it.kind === 'cluster') { if (!it.cluster.expanded) { if (this._shift) this.expandAll(it.cluster.id); else this.expand(it.cluster.id); } }
     else this.focusNode(it.id);
   },
@@ -971,25 +1401,25 @@ Object.assign(GraphView.prototype, {
     this.view = { k, x: p.x - wx * k, y: p.y - wy * k }; this.requestDraw();
   },
   _showTip(it, edge, p) {
-    const S = this.store; let t = '';
+    const S = this.store; let txt = '';
     if (it) {
-      if (it.kind === 'node') t = S.display[it.id] + '\n' + short(S.primary[it.id]) + ' · ' + S.degree[it.id] + ' links';
-      else t = it.cluster.label + ' · ' + it.count + ' ' + (it.count === 1 ? 'member' : 'members') + '\n' + ((this.grp.levels[it.cluster.level] || {}).label || 'cluster') + (it.internal ? ' · ' + it.internal + ' links inside' : '') + '\nclick to expand';
+      if (it.kind === 'node') txt = S.display[it.id] + '\n' + short(S.primary[it.id]) + ' · ' + t('{n} links', { n: S.degree[it.id] });
+      else txt = it.cluster.label + ' · ' + it.count + ' ' + (it.count === 1 ? t('member') : t('members')) + '\n' + ((this.grp.levels[it.cluster.level] || {}).label || t('cluster')) + (it.internal ? ' · ' + t('{n} links inside', { n: it.internal }) : '') + '\n' + t('click to expand');
     } else {
       const A = this.items[edge.a], B = this.items[edge.b], nm = (x) => (x.kind === 'node' ? S.display[x.id] : x.cluster.label);
-      t = nm(A) + ' → ' + nm(B) + '\n' + [...edge.preds.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([pi, n]) => S.preds[pi].short + ' ×' + n).join('\n');
+      txt = nm(A) + ' → ' + nm(B) + '\n' + [...edge.preds.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([pi, n]) => S.preds[pi].short + ' ×' + n).join('\n');
     }
-    this.tip.textContent = t; this.tip.hidden = false;
+    this.tip.textContent = txt; this.tip.hidden = false;
     const tw = this.tip.offsetWidth, th = this.tip.offsetHeight;
     this.tip.style.left = clamp(p.x + 12, 2, Math.max(2, this.W - tw - 2)) + 'px'; this.tip.style.top = clamp(p.y + 14, 2, Math.max(2, this.H - th - 2)) + 'px';
   },
   _key(e) {
     if (e.key === '/' || (e.key === 'f' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); this.inSearch.focus(); this.inSearch.select(); return; }
-    if (e.key === 'Escape') { this._setSel(null, false); this.hl = new Set(); this.inSearch.value = ''; this.hits.hidden = true; this._closePop(); this.requestDraw(); return; }
+    if (e.key === 'Escape') { this._setSel(null, false); this.hl = new Set(); this.inSearch.value = ''; this.hits.hidden = true; this._closePop(); this._closeDisp(); this.requestDraw(); return; }
     if (e.key === 'Backspace') { e.preventDefault(); this.up(); return; }
     if (e.key === 'Enter') {
       e.preventDefault(); const i = this._selIdx(); const it = i >= 0 ? this.items[i] : null;
-      if (it && it.kind === 'cluster') this.expand(it.cluster.id); else if (this.sel && this.sel.type === 'node') this.expandNeighbours();
+      if (it && it.kind === 'cluster' && it.cluster.stub) this._activate(it); else if (it && it.kind === 'cluster') this.expand(it.cluster.id); else if (this.sel && this.sel.type === 'node') this.expandNeighbours();
       return;
     }
     if (e.key === '+' || e.key === '=') { this._zoomBy(1.25); return; } if (e.key === '-') { this._zoomBy(0.8); return; } if (e.key === '0') { this.fit(true); return; }
@@ -1009,6 +1439,12 @@ Object.assign(GraphView.prototype, {
       const cx = (this.W / 2 - this.view.x) / this.view.k, cy = (this.H / 2 - this.view.y) / this.view.k; let bd = Infinity;
       items.forEach((it, i) => { const d = Math.hypot(it.x - cx, it.y - cy); if (d < bd) { bd = d; cur = i; } });
       this._pickIdx(cur); return;
+    }
+    if (this.opt.layout === 'grid' || (this.ego && this.ego.auto)) {   // by position: the nearest in that direction, else the nearest side, else wrap to the far end
+      const A = items[cur]; let best = -1;
+      for (const lim of [0.5, 0.05]) { let bs = Infinity; items.forEach((it, i) => { if (i === cur) return; const dx = it.x - A.x, dy = it.y - A.y, d = Math.hypot(dx, dy) || 1, cos = (dx * dir[0] + dy * dir[1]) / d; if (cos < lim) return; const sc = d * (2 - cos); if (sc < bs) { bs = sc; best = i; } }); if (best >= 0) break; }
+      if (best < 0) { let bs = Infinity; items.forEach((it, i) => { if (i === cur) return; const sc = (it.x * dir[0] + it.y * dir[1]) + 0.6 * Math.abs((it.x - A.x) * dir[1] - (it.y - A.y) * dir[0]); if (sc < bs) { bs = sc; best = i; } }); }
+      if (best >= 0) this._pickIdx(best); return;
     }
     const nb = this._neighbourSet(cur); nb.delete(cur); const pool = nb.size ? [...nb] : items.map((_, i) => i).filter((i) => i !== cur);
     const A = items[cur]; let best = -1, bs = Infinity;
@@ -1033,20 +1469,26 @@ Object.assign(GraphView.prototype, {
     if (!this.items) return; const S = this.store;
     // breadcrumb
     const kids = [];
-    if (this.ego) {
-      const id = this.ego.id;
-      kids.push(h('button', { type: 'button', onclick: () => this.exitEgo() }, '← Back'), h('span', null, 'Ego view of '), h('b', null, S.display[id]),
-        h('button', { type: 'button', class: this.ego.hops === 1 ? 'on' : '', onclick: () => this.egoView(S.iri[id], 1) }, '1 hop'),
-        h('button', { type: 'button', class: this.ego.hops === 2 ? 'on' : '', onclick: () => this.egoView(S.iri[id], 2) }, '2 hops'));
+    if (this.focusActive) {
+      const id = this.ego.id, shown = this.items.filter((i) => i.kind === 'node').length;
+      kids.push(h('button', { type: 'button', onclick: () => this.setOptions({ focus: 0 }) }, t('← Back to the graph')), h('span', null, t('Around the selection:')), h('b', null, S.display[id]),
+        h('button', { type: 'button', class: this.ego.hops === 1 ? 'on' : '', onclick: () => this.setOptions({ focus: 1 }) }, t('1 hop')), h('button', { type: 'button', class: this.ego.hops === 2 ? 'on' : '', onclick: () => this.setOptions({ focus: 2 }) }, t('2 hops')),
+        h('span', { class: 'st' }, this._focusHidden ? t('{n} things shown, {k} more behind the + stubs', { n: shown, k: this._focusHidden }) : t('{n} things shown', { n: shown })));
+    } else if (this.ego) {
+      const id = this.ego.id, [egoPre, egoPost] = t('Ego view of {name}', { name: '\u0000' }).split('\u0000');
+      kids.push(h('button', { type: 'button', onclick: () => this.exitEgo() }, t('← Back')), h('span', null, egoPre), h('b', null, S.display[id]), ...(egoPost ? [h('span', null, egoPost)] : []),
+        h('button', { type: 'button', class: this.ego.hops === 1 ? 'on' : '', onclick: () => this.egoView(S.iri[id], 1) }, t('1 hop')),
+        h('button', { type: 'button', class: this.ego.hops === 2 ? 'on' : '', onclick: () => this.egoView(S.iri[id], 2) }, t('2 hops')));
     } else {
       const path = this._path();
-      kids.push(path.length ? h('button', { type: 'button', onclick: () => this._crumbTo(null) }, 'All') : h('b', null, 'All'));
+      kids.push(path.length ? h('button', { type: 'button', onclick: () => this._crumbTo(null) }, t('All')) : h('b', null, t('All')));
       path.forEach((c, i) => { kids.push(h('span', null, '›'), i === path.length - 1 ? h('b', null, c.label) : h('button', { type: 'button', onclick: () => this._crumbTo(c) }, c.label)); });
     }
     const nc = this.items.filter((i) => i.kind === 'cluster').length, nn = this.items.length - nc;
-    kids.push(h('span', { class: 'sp' }), h('span', { class: 'st' }, `${nc} clusters · ${nn} nodes · ${this.edges.length} edges`));
+    kids.push(h('span', { class: 'sp' }), h('span', { class: 'st' }, t('{c} clusters · {n} nodes · {e} edges', { c: nc, n: nn, e: this.edges.length })));
     this.crumbs.replaceChildren(...kids);
-    this.canvas.setAttribute('aria-label', `Clustered graph, grouped by ${this.grp.label}: ${nc} clusters, ${nn} nodes, ${this.edges.length} edges shown. Use the List button for a table.`);
+    this.hint.hidden = !(this.opt.focus > 0 && !this.focusActive);
+    this.canvas.setAttribute('aria-label', t('Clustered graph, grouped by {g}: {c} clusters, {n} nodes, {e} edges shown. Use the List button for a table.', { g: this.grp.label, c: nc, n: nn, e: this.edges.length }));
     this._renderList(); if (this.legend) this._renderLegend(); this._card();
   },
   _renderList() {
@@ -1055,40 +1497,70 @@ Object.assign(GraphView.prototype, {
     const links = new Map(); for (const e of this.edges) { links.set(e.a, (links.get(e.a) || 0) + e.n); links.set(e.b, (links.get(e.b) || 0) + e.n); }
     const rows = this.items.map((it, i) => {
       const cl = it.kind === 'cluster'; const tr = h('tr', { tabindex: '0', role: 'button', 'data-key': it.key, 'data-kind': it.kind, onclick: () => this._activate(it), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._activate(it); } } },
-        h('td', null, cl ? it.cluster.label : S.display[it.id]), h('td', null, it.kind),
-        h('td', null, cl ? ((this.grp.levels[it.cluster.level] || {}).label || 'cluster') : short(S.primary[it.id])),
+        h('td', null, cl ? it.cluster.label : S.display[it.id]), h('td', null, cl ? t('cluster') : t('node')),
+        h('td', null, cl ? ((this.grp.levels[it.cluster.level] || {}).label || t('cluster')) : short(S.primary[it.id])),
         h('td', { class: 'num' }, cl ? String(it.count) : ''), h('td', { class: 'num' }, String((links.get(i) || 0) + (it.internal || 0))));
       return tr;
     });
-    this.listEl = h('div', { class: 'gv-list' }, h('table', { 'aria-label': 'Current level of the graph' },
-      h('thead', null, h('tr', null, ...['Name', 'Kind', 'Type', 'Members', 'Links'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', null, ...rows)));
+    this.listEl = h('div', { class: 'gv-list' }, h('table', { 'aria-label': t('Current level of the graph') },
+      h('thead', null, h('tr', null, ...[t('Name'), t('Kind'), t('Type'), lang === 'en' ? 'Members' : t('Cluster members'), t('Links')].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', null, ...rows)));
     this.main.append(this.listEl);
   },
-  _toggleLegend() { if (this.legend) { this.legend.remove(); this.legend = null; this.btnLegend.setAttribute('aria-pressed', 'false'); } else { this.legend = h('div', { class: 'gv-legend' }); this.main.append(this.legend); this.btnLegend.setAttribute('aria-pressed', 'true'); this._renderLegend(); } },
+  _toggleLegend() { if (this.legend) { this.legend.remove(); this.legend = null; this.btnLegend.setAttribute('aria-pressed', 'false'); this._applyMin(); } else { this.legend = h('div', { class: 'gv-legend' }); this.main.append(this.legend); this.btnLegend.setAttribute('aria-pressed', 'true'); this._renderLegend(); } },
   _renderLegend() {
     const S = this.store; const used = new Map();
     for (const it of this.items) if (!used.has(it.top)) used.set(it.top, it);
-    const lv = this.grp.levels[0] || {}; const kids = [h('h4', null, lv.label || 'Groups')];
-    let n = 0; for (const c of this.roots) { if (!used.has(c.key)) continue; if (n++ >= 14) { kids.push(h('div', null, '…')); break; } kids.push(h('div', null, h('i', { style: `background:${this._colorKey(c.key, null)}` }), trunc(c.label, 24) + ' ' + c.members.length)); }
-    kids.push(h('h4', null, 'Links'));
+    const lv = this.grp.levels[0] || {}; const kids = [h('h4', null, this.opt.colorBy === 'group' ? lv.label || t('Groups') : t('Colour by') + ': ' + ({ class: t('Class'), system: t('System'), state: t('State') }[this.opt.colorBy] || ''))];
+    let n = 0; if (this.opt.colorBy === 'group') for (const c of this.roots) { if (!used.has(c.key)) continue; if (n++ >= 14) { kids.push(h('div', null, '…')); break; } kids.push(h('div', null, h('i', { style: `background:${this._colorKey(c.key, null)}` }), trunc(c.label, 24) + ' ' + c.members.length)); }
+    if (this.o.flowOf && this.opt.flowAnim) {
+      const sw = (bg) => h('i', { class: 'ln', style: 'background:' + bg });
+      kids.push(h('h4', null, t('Supply flow')), h('div', null, sw('repeating-linear-gradient(90deg,var(--accent) 0 3px,transparent 3px 7px)'), t('flowing: dots travel from supplier to load')), h('div', null, sw('var(--dim)'), t('supplied, idle: no movement')), h('div', null, sw('repeating-linear-gradient(90deg,#ff5a5a 0 3px,transparent 3px 6px)'), t('cut off: dashed, a red x where it stops')));
+    }
+    kids.push(h('h4', null, t('Links')));
     const fams = new Map(); for (const i of this.enabled) { const P = S.preds[i]; fams.set(P.fam, P.color); }
     for (const f of [...FAM, FAM_OTHER]) if (fams.has(f[0])) kids.push(h('div', null, h('i', { class: 'ln', style: `background:${f[2]}` }), f[3]));
-    this.legend.replaceChildren(...kids);
+    this.legend.replaceChildren(this._ph('legend', t('Legend')), ...kids); this._applyMin();
   },
-  _togglePop() { if (this.pop) this._closePop(); else { this.pop = h('div', { class: 'gv-pop', role: 'dialog', 'aria-label': 'Edges' }); this.main.append(this.pop); this.btnEdges.setAttribute('aria-expanded', 'true'); this._fillPop(); } },
-  _closePop() { if (this.pop) { this.pop.remove(); this.pop = null; this.btnEdges.setAttribute('aria-expanded', 'false'); } },
+  _toggleDisp() {
+    if (this.disp) { this._closeDisp(); return; }
+    this._closePop(); this.disp = h('div', { class: 'gv-disp', role: 'dialog', 'aria-label': t('Display') });
+    this.disp.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); this._closeDisp(); this.btnDisp.focus(); } });
+    this.min.display = false; this.main.append(this.disp); this.btnDisp.setAttribute('aria-expanded', 'true'); this._fillDisp();
+    const f = this.disp.querySelector('button'); if (f) f.focus();
+  },
+  _closeDisp() { if (this.disp) { this.disp.remove(); this.disp = null; this.min.display = false; this.btnDisp.setAttribute('aria-expanded', 'false'); this._applyMin(); } },
+  _fillDisp() {
+    if (!this.disp) return; const o = this.opt;
+    const NAMES = {
+      shape: [['circle', t('Circles')], ['box', t('Boxes')], ['square', t('Squares')]],
+      edges: [['straight', t('Straight')], ['curved', t('Curved')], ['orthogonal', t('Right-angled')]],
+      layout: [['force', t('Clustered')], ['layered', t('Layered')], ['grid', t('Grid')]],
+      direction: [['auto', t('Automatic')], ['right', t('Left to right')], ['down', t('Top down')]],
+    };
+    const seg = (key, label) => [h('h4', null, label), h('div', { class: 'seg', role: 'group', 'aria-label': label, 'data-key': key }, ...NAMES[key].map(([v, name]) => h('button', { type: 'button', 'data-v': v, 'aria-pressed': String(o[key] === v), class: o[key] === v ? 'on' : '', onclick: () => this.setOptions({ [key]: v }) }, name)))];
+    const chk = (key, label) => h('label', null, h('input', { type: 'checkbox', 'data-key': key, checked: !!o[key], onchange: (e) => this.setOptions({ [key]: e.target.checked }) }), h('span', null, label));
+    const colour = h('select', { 'aria-label': t('Colour by'), 'data-key': 'colorBy', onchange: (e) => this.setOptions({ colorBy: e.target.value }) },
+      ...[['group', t('Group (as grouped)')], ['class', t('Class')], ['system', t('System')], ['state', t('State')]].map(([v, name]) => h('option', { value: v, selected: o.colorBy === v }, name)));
+    this.disp.replaceChildren(this._ph('display', t('Display')), ...seg('shape', t('Nodes')), ...seg('edges', t('Edges')), ...seg('layout', t('Layout')),
+      ...(o.layout === 'force' ? [] : seg('direction', t('Direction'))),
+      h('h4', null, t('Colour by')), colour,
+      h('h4', null, t('Show')), chk('edgeLabels', t('Edge labels')), chk('labelsLow', t('Node labels when zoomed out')), chk('sizeByDegree', t('Size by number of links')), ...(this.o.flowOf ? [chk('flowAnim', t('Animate the supply flow on the edges'))] : []),
+      h('div', { class: 'acts', style: 'display:flex;gap:4px;margin-top:6px' }, h('button', { type: 'button', onclick: () => this.setOptions(DISPLAY_DEFAULTS) }, t('Defaults')), h('button', { type: 'button', onclick: () => { this._closeDisp(); this.btnDisp.focus(); } }, t('Close'))));
+  },
+  _togglePop() { this._closeDisp(); if (this.pop) this._closePop(); else { this.min.edges = false; this.pop = h('div', { class: 'gv-pop', role: 'dialog', 'aria-label': t('Edges') }); this.main.append(this.pop); this.btnEdges.setAttribute('aria-expanded', 'true'); this._fillPop(); } },
+  _closePop() { if (this.pop) { this.pop.remove(); this.pop = null; this.min.edges = false; this.btnEdges.setAttribute('aria-expanded', 'false'); this._applyMin(); } },
   _fillPop() {
     if (!this.pop) return; const S = this.store; const st = this.pop.scrollTop;
     const rows = S.preds.map((p, i) => ({ p, i })).sort((a, b) => b.p.count - a.p.count);
     const mk = ({ p, i }) => h('label', null, h('input', { type: 'checkbox', checked: this.enabled.has(i), 'data-pred': p.iri, onchange: (e) => { const s = new Set(this.enabled); if (e.target.checked) s.add(i); else s.delete(i); this.setFilter({ predicates: [...s].map((j) => S.preds[j].iri) }); } }),
       h('span', { class: 'sw', style: `background:${p.color}` }), h('span', { title: p.iri }, p.short), h('span', { class: 'n' }, String(p.count)));
-    const text = h('input', { type: 'search', placeholder: 'only nodes containing…', value: this.filter.text, 'aria-label': 'Filter nodes by text' });
+    const text = h('input', { type: 'search', placeholder: t('only nodes containing…'), value: this.filter.text, 'aria-label': t('Filter nodes by text') });
     let tm = 0; text.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => this.setFilter({ text: text.value }), 350); });
-    this.pop.replaceChildren(h('h4', null, 'Edges drawn (links between nodes)'), ...rows.map(mk),
-      h('div', { class: 'acts', style: 'display:flex;gap:4px;margin-top:6px' }, h('button', { type: 'button', onclick: () => this.setFilter({ predicates: null }) }, 'Defaults'),
-        h('button', { type: 'button', onclick: () => this.setFilter({ predicates: S.preds.map((p) => p.iri) }) }, 'All'), h('button', { type: 'button', onclick: () => this.setFilter({ predicates: [] }) }, 'None'),
-        h('button', { type: 'button', onclick: () => this._closePop() }, 'Close')), h('h4', null, 'Nodes'), text,
-      h('div', { style: 'color:var(--dim);margin-top:4px' }, 'Literal properties are attributes, not edges. rdf:type is never an edge.'));
+    this.pop.replaceChildren(this._ph('edges', t('Edges')), h('h4', null, t('Edges drawn (links between nodes)')), ...rows.map(mk),
+      h('div', { class: 'acts', style: 'display:flex;gap:4px;margin-top:6px' }, h('button', { type: 'button', onclick: () => this.setFilter({ predicates: null }) }, t('Defaults')),
+        h('button', { type: 'button', onclick: () => this.setFilter({ predicates: S.preds.map((p) => p.iri) }) }, t('All')), h('button', { type: 'button', onclick: () => this.setFilter({ predicates: [] }) }, t('None')),
+        h('button', { type: 'button', onclick: () => this._closePop() }, t('Close'))), h('h4', null, t('Nodes')), text,
+      h('div', { style: 'color:var(--dim);margin-top:4px' }, t('Literal properties are attributes, not edges. rdf:type is never an edge.')));
     this.pop.scrollTop = st;
   },
   _onSearch() {
@@ -1108,14 +1580,15 @@ Object.assign(GraphView.prototype, {
     if (this.cardEl) { this.cardEl.remove(); this.cardEl = null; }
     this.root.removeAttribute('data-card');
     const S = this.store, sel = this.sel; if (!sel) return;
-    queueMicrotask(() => { if (this.cardEl) this.root.setAttribute('data-card', ''); });
-    const close = h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onclick: () => this._setSel(null, false) }, '✕');
+    queueMicrotask(() => { if (this.cardEl && !this.cardEl.hidden) this.root.setAttribute('data-card', ''); });
+    const close = h('button', { type: 'button', class: 'x', 'aria-label': t('Close'), onclick: () => this._setSel(null, false) }, '✕');
+    const minb = h('button', { type: 'button', class: 'x m gv-min', 'aria-expanded': 'true', 'aria-label': t('Minimise {name}', { name: t('Details') }), title: t('Minimise'), onclick: () => this._setMin('card', true) }, '–');
     if (sel.type === 'cluster') {
       const c = this.byId.get(sel.id); if (!c) return; const by = new Map(); for (const m of c.members) { const k = short(S.primary[m]); by.set(k, (by.get(k) || 0) + 1); }
-      this.cardEl = h('aside', { class: 'gv-card', 'aria-label': 'Cluster details' }, close, h('h3', null, c.label), h('div', { class: 'iri' }, `${c.members.length} members · ${((this.grp.levels[c.level] || {}).label) || 'cluster'}`),
-        h('div', { class: 'acts' }, h('button', { type: 'button', onclick: () => this.expand(c.id) }, 'Expand'), h('button', { type: 'button', onclick: () => this.expandAll(c.id) }, 'Expand all')),
-        h('h4', null, 'Types'), h('dl', null, ...[...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).flatMap(([k, n]) => [h('dt', null, k), h('dd', null, String(n))])));
-      this.main.append(this.cardEl); return;
+      this.cardEl = h('aside', { class: 'gv-card', 'aria-label': t('Cluster details') }, close, minb, h('h3', null, c.label), h('div', { class: 'iri' }, `${t('{n} members', { n: c.members.length })} · ${((this.grp.levels[c.level] || {}).label) || t('cluster')}`),
+        h('div', { class: 'acts' }, h('button', { type: 'button', onclick: () => this.expand(c.id) }, t('Expand')), h('button', { type: 'button', onclick: () => this.expandAll(c.id) }, t('Expand all'))),
+        h('h4', null, t('Types')), h('dl', null, ...[...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).flatMap(([k, n]) => [h('dt', null, k), h('dd', null, String(n))])));
+      this.main.append(this.cardEl); this._applyMin(); return;
     }
     const id = sel.id, iri = S.iri[id];
     const groups = new Map();
@@ -1125,14 +1598,14 @@ Object.assign(GraphView.prototype, {
     const gl = [...groups.values()].sort((a, b) => b.n.length - a.n.length);
     const open = gl.length <= 4;
     const links = gl.map((g) => h('details', { open: open && g.n.length <= 8 }, h('summary', { class: 'pr' }, h('span', { style: `border-left:3px solid ${g.color};padding-left:5px` }, g.key), h('span', null, String(g.n.length))),
-      h('ul', null, ...g.n.slice(0, 40).map((o) => h('li', null, h('button', { type: 'button', 'data-iri': S.iri[o], onclick: () => this.focus(S.iri[o]) }, S.display[o]))), g.n.length > 40 ? h('li', { style: 'color:var(--dim)' }, `+${g.n.length - 40} more`) : null)));
+      h('ul', null, ...g.n.slice(0, 40).map((o) => h('li', null, h('button', { type: 'button', 'data-iri': S.iri[o], onclick: () => this.focus(S.iri[o]) }, S.display[o]))), g.n.length > 40 ? h('li', { style: 'color:var(--dim)' }, t('+{n} more', { n: g.n.length - 40 })) : null)));
     const attrs = h('dl', { 'data-attrs': '' });
-    this.cardEl = h('aside', { class: 'gv-card', 'aria-label': 'Node details' }, close, h('h3', null, S.display[id]), h('div', { class: 'iri' }, short(iri)),
+    this.cardEl = h('aside', { class: 'gv-card', 'aria-label': t('Node details') }, close, minb, h('h3', null, S.display[id]), h('div', { class: 'iri' }, short(iri)),
       h('div', { class: 'chips' }, ...S.types[id].filter((t) => !GENERIC_CLASS.has(t)).map((t) => h('span', { class: 'chip' }, short(t)))),
-      h('div', { class: 'acts' }, h('button', { type: 'button', onclick: () => this.expandNeighbours() }, 'Expand neighbours'), h('button', { type: 'button', onclick: () => this.egoView(iri, 1) }, 'Ego 1 hop'), h('button', { type: 'button', onclick: () => this.egoView(iri, 2) }, 'Ego 2 hops')),
-      h('h4', null, `Links (${S.out[id].length + S.inn[id].length})`), ...(links.length ? links : [h('div', { style: 'color:var(--dim)' }, 'none')]), h('h4', null, 'Attributes'), attrs);
-    this.main.append(this.cardEl);
-    const fill = (rows) => { if (this.cardEl && attrs.isConnected) attrs.replaceChildren(...rows.flatMap((r) => [h('dt', null, short(termIri(r.p))), h('dd', null, trunc(String(termLit(r.o)), 120))])); };
+      h('div', { class: 'acts' }, h('button', { type: 'button', onclick: () => this.expandNeighbours() }, t('Expand neighbours')), h('button', { type: 'button', onclick: () => this.egoView(iri, 1) }, t('Ego 1 hop')), h('button', { type: 'button', onclick: () => this.egoView(iri, 2) }, t('Ego 2 hops'))),
+      h('h4', null, t('Links ({n})', { n: S.out[id].length + S.inn[id].length })), ...(links.length ? links : [h('div', { style: 'color:var(--dim)' }, t('none'))]), h('h4', null, t('Attributes')), attrs);
+    this.main.append(this.cardEl); this._applyMin();
+    const fill = (rows) => { if (this.cardEl && attrs.isConnected) attrs.replaceChildren(...rows.filter((r) => lang === 'en' || !termLang(r.o) || termLang(r.o) === lang).flatMap((r) => [h('dt', null, short(termIri(r.p))), h('dd', null, trunc(String((this.o.literalOf && this.o.literalOf(termIri(r.p), termLit(r.o), iri)) ?? termLit(r.o)), 120))])); };
     if (this.attrCache.has(iri)) fill(this.attrCache.get(iri));
     else S.q(`SELECT ?p ?o WHERE { <${iri}> ?p ?o . FILTER(isLiteral(?o)) } LIMIT 40`).then((rows) => { this.attrCache.set(iri, rows); fill(rows); }).catch(() => {});
   },
@@ -1157,13 +1630,14 @@ Object.assign(GraphView.prototype, {
       selected: this.sel ? (this.sel.type === 'node' ? S.iri[this.sel.id] : 'c:' + this.sel.id) : null, highlight: [...this.hl].map((i) => S.iri[i]),
       predicates: S.preds.map((p, i) => ({ iri: p.iri, label: p.short, count: p.count, family: p.fam, on: this.enabled.has(i) })), enabledPredicates: [...this.enabled].map((i) => S.preds[i].iri),
       flow: this.flow >= 0 ? S.preds[this.flow].iri : null, list: this.listMode, view: { ...this.view }, size: { w: this.W, h: this.H },
+      options: { ...this.opt }, flowAnim: { on: !!(this.opt.flowAnim && this.o.flowOf), running: this._flowRunning(), ...this._flowCounts, drawMs: Math.round(this.drawMs * 100) / 100 }, focus: { active: this.focusActive, hops: this.focusActive ? this.ego.hops : 0, hidden: this._focusHidden, stubs: this._focusStubs.length }, direction: this._static() ? this._arrDir || null : null, routed: this.routes ? this.routes.size : 0,
       layout: { alpha: this.layout.alpha, active: this.layout.active, steps: this.stepCount }, rendering: !!this.raf, frames: this.frames,
       listRows: this.listEl ? this.listEl.querySelectorAll('tbody tr').length : null, filter: { text: this.filter.text, classes: this.filter.classes ? [...this.filter.classes] : null },
     };
   },
   destroy() {
-    this.dead = true; if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0; if (this.ro) this.ro.disconnect();
-    this.root.remove(); this.sub.clear();
+    this.dead = true; if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this._vis); if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0; if (this.ro) this.ro.disconnect();
+    clearTimeout(this._rlT); this.root.remove(); this.sub.clear();
   },
 });
 
@@ -1173,7 +1647,8 @@ function makeController(v) {
     refresh: () => v.refresh(), focus: (i) => v.focus(i), select: (i) => v.select(i), highlight: (a) => v.highlight(a), setGrouping: (i) => v.setGrouping(i),
     setFilter: (f) => v.setFilter(f), setFlow: (p) => v.setFlow(p), expand: (i) => v.expand(i), expandAll: (i, n) => v.expandAll(i, n), collapse: (i) => v.collapse(i), collapseAll: () => v.collapseAll(),
     expandNeighbours: (i) => v.expandNeighbours(i), ego: (i, n) => v.egoView(i, n), exitEgo: () => v.exitEgo(), search: (t) => v.search(t), clusterMembers: (i) => v.clusterMembers(i),
-    setList: (b) => v.setList(b), updateStates: () => v.updateStates(), resize: () => v.resize(), getState: () => v.getState(), on: (e, f) => v.on(e, f), destroy: () => v.destroy(),
+    setList: (b) => v.setList(b), updateStates: () => v.updateStates(), updateFlows: () => v.updateFlows(), resize: () => v.resize(), getState: () => v.getState(), on: (e, f) => v.on(e, f), destroy: () => v.destroy(),
+    setOptions: (o) => v.setOptions(o), getOptions: () => v.getOptions(),
     up: () => v.up(), fit: () => v.fit(true), whenIdle: () => v.q.then(() => new Promise((r) => { const t = () => (v.layout.active || v.anim ? setTimeout(t, 40) : r()); t(); })),
   };
   c.ready.catch(() => {});

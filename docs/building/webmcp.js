@@ -293,6 +293,7 @@ export function shellTools() {
 // the tools of the rendering side (webmcp-viewport.js), when the module is there; the shell's own tools
 export async function addExtraTools() {
   try { addTools(shellTools()); } catch (e) { console.error('[building] the shell tools failed to register', e); }
+  try { const f = await import('./webmcp-features.js'); addTools(f.featureTools()); } catch (e) { console.error('[building] the feature tools failed to register', e); }
   try { const m = await import('./webmcp-viewport.js'); if (m && typeof m.viewportTools === 'function') addTools(m.viewportTools(app)); }
   catch (e) { if (app.log) app.log('debug', 'app', 'No viewport tools: ' + String(e.message || e).slice(0, 120)); }
 }

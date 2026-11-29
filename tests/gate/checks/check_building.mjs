@@ -6,6 +6,7 @@
 // The services layer may or may not be there (a 404 on the systems JSON is ignored); nothing here depends on it.
 // Usage: node check_building.mjs
 import { launchBrowser } from "./_browser.mjs";
+import { routeFzkData } from "./_fzk_data.mjs";
 
 const PORT = process.env.PGPORT || "8090";
 const fails = [];
@@ -16,6 +17,7 @@ const main = async () => {
   const browser = await launchBrowser({ args: ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } });
   const page = await ctx.newPage();
+  await routeFzkData(page);
   const errs = [], bad = [], cons = [];
   page.on("pageerror", (e) => errs.push(String(e).slice(0, 200)));
   page.on("console", (m) => { if (m.type() === "error") cons.push(m.text().slice(0, 200)); });
@@ -41,6 +43,7 @@ const main = async () => {
     const app = window.reteBuilding, W = await import("/building/webmcp.js");
     const arrays = [W.buildingTools(), W.shellTools(), app.svc ? W.systemsTools() : [], W.perfTools()];
     try { arrays.push((await import("/building/webmcp-viewport.js")).viewportTools(app)); } catch (e) { /* no viewport tools */ }
+    try { arrays.push((await import("/building/webmcp-features.js")).featureTools()); } catch (e) { /* no feature tools */ }
     const L = window.reteBuildingTools.list();
     return { reg: window.__reg, ann: window.reteWebMCP, listed: L.map((t) => t.name), expected: arrays.flat().map((t) => t.name), schemas: L.every((t) => t.inputSchema && t.inputSchema.type === "object" && typeof t.description === "string" && t.description.length > 10) };
   });
@@ -202,6 +205,8 @@ const main = async () => {
     "get_performance: house and scenery in at most 60 draw calls: " + JSON.stringify({ q: pv.quality, r: pv.render, m: pv.memory, mods: pv.modulesLoaded }));
   const idle = await ev(async () => {
     const A = window.reteBuilding; A.scenery.set({ animate: false }); A.renderNow(); await new Promise((r) => setTimeout(r, 900));
+    // what was started at load (the weather look, the readings, the minimap) may still draw its last frame on a slow machine: wait until the view has been still for a second
+    { let last = A.frameCount, quiet = 0; for (let i = 0; i < 40 && quiet < 1000; i++) { await new Promise((r) => setTimeout(r, 250)); if (A.frameCount === last) quiet += 250; else { quiet = 0; last = A.frameCount; } } }
     const f0 = A.frameCount; await new Promise((r) => setTimeout(r, 2000)); const still = A.frameCount - f0;
     A.scenery.set({ animate: true, wind: 0.4 }); await new Promise((r) => setTimeout(r, 300));
     const g0 = A.frameCount; await new Promise((r) => setTimeout(r, 1000)); const moving = A.frameCount - g0;
@@ -279,6 +284,7 @@ const main = async () => {
 
   // ---- the clock and the sun in the sky
   await call("set_sun", { date: "2026-06-21", time: "14:20" });
+  await ev(() => { const A = window.reteBuilding; if (A.weather) A.weather.setSource("off"); }); await page.waitForTimeout(600);   // the typical year's clouds would hide the disc: this asks about the sky of the sun module
   const clk = await ev(async () => {
     const A = window.reteBuilding, el = document.getElementById("clock"), r = el.getBoundingClientRect(), cv = A.renderer.domElement.getBoundingClientRect();
     const o = { time: document.getElementById("clkT").textContent, date: document.getElementById("clkD").textContent, inside: r.left >= cv.left && r.right <= cv.right + 1 && r.top >= cv.top && r.bottom <= cv.bottom + 1, text: el.textContent };
@@ -314,11 +320,23 @@ const main = async () => {
   // ---- phone width
   const phone = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true });
   const pp = await phone.newPage(); const perr = [];
+  await routeFzkData(pp);
   pp.on("pageerror", (e) => perr.push(String(e).slice(0, 200)));
   await pp.goto(`http://localhost:${PORT}/building.html`, { waitUntil: "load" });
   await pp.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
   const ph = await pp.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, q: window.reteBuilding.getQuality(), walkBtn: !!document.getElementById("walkBtn").getBoundingClientRect().width }));
   check(ph.sw <= ph.iw && ph.q === "low" && ph.walkBtn && perr.length === 0, "phone width: " + JSON.stringify(ph) + perr.join("|"));
+
+  // ---- no services and no weather (both 404): the page becomes ready as the plain house viewer
+  const bare = await browser.newContext({ viewport: { width: 1300, height: 850 } });
+  const bp = await bare.newPage(); const berr = [];
+  await routeFzkData(bp, { systems: false, weather: false });
+  bp.on("pageerror", (e) => berr.push(String(e).slice(0, 200)));
+  bp.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) berr.push("console " + m.text().slice(0, 200)); });
+  await bp.goto(`http://localhost:${PORT}/building.html`, { waitUntil: "load" });
+  await bp.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
+  const bo = await bp.evaluate(() => { const a = window.reteBuilding; return { ready: a.ready, svc: !!a.svc, systems: !!a.systems, weather: !!(a.weather && a.weather.available && a.weather.available()), houseMeshes: a.meshByGuid.size }; });
+  check(bo.ready && !bo.svc && !bo.systems && !bo.weather && bo.houseMeshes > 50 && berr.length === 0, "no services and no weather (404 both): the page is ready as the plain house viewer without errors: " + JSON.stringify(bo) + berr.join("|"));
 
   const pass = fails.length === 0;
   console.log(JSON.stringify({ verdict: pass ? "PASS" : "FAIL", tools: reg.reg.map((t) => t.name), sun: { jun: +sun.jun.el.toFixed(2), dec: +sun.dec.el.toFixed(2), mar: +sun.mar.el.toFixed(2) }, fails }, null, 2));

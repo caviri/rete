@@ -18,9 +18,13 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { app } from './app.js';
 
 const U = {
-  uTime: { value: 0 }, uWind: { value: 0.4 }, uDither: { value: 0.55 }, uCell: { value: 1 }, uCloud: { value: 0 }, uNight: { value: 0 },
+  uTime: { value: 0 }, uWind: { value: 0.4 }, uDither: { value: 0.55 }, uCell: { value: 1 }, uCloud: { value: 0 }, uNight: { value: 0 }, uSnow: { value: 0 }, uLean: { value: new THREE.Vector2() },
   uPath: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uHouse: { value: new THREE.Vector4(0, 0, 12, 10) }, uPR: { value: 1 },
+  uTree: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
 };
+let shadowBoxes = [];
+// the weather's hold on the scenery (weather-fx.js through setWeather); the defaults are the page without weather
+const wx = { cover: null, grey: 0, sunVis: 1, windMul: 1, cloudMul: 1, cloudDir: [1, 0.31], wet: 0 };
 const state = { on: true, dither: 0.55, wind: 0.4, animate: true, treesShade: false };
 let group, nature, dome, groundMesh, fireflies, birds, built = false;
 let animOff = null, onScreen = true, reduced = false, T = 0, lastT = 0, cloudT = 0, level = 'high';
@@ -34,7 +38,7 @@ function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>>
 
 // ---------- GLSL shared by everything here ----------
 const GLSL_COMMON = `
-uniform float uTime, uWind, uDither, uCell, uCloud, uNight;
+uniform float uTime, uWind, uDither, uCell, uCloud, uNight, uSnow;
 float bayer8(){
   ivec2 q = ivec2(mod(floor(gl_FragCoord.xy / max(uCell, 1.)), 8.));
   int x = q.x ^ q.y, y = q.y;
@@ -58,10 +62,11 @@ function skyMaterial() {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: false,
     uniforms: { ...U, uTop: { value: new THREE.Color('#3b7ad4') }, uHor: { value: new THREE.Color('#b8d7f2') }, uSunDir: { value: new THREE.Vector3(0, 0, 1) },
-      uSunCol: { value: new THREE.Color('#fff2d8') }, uDay: { value: 1 }, uCover: { value: 0.46 } },
+      uSunCol: { value: new THREE.Color('#fff2d8') }, uDay: { value: 1 }, uCover: { value: 0.46 }, uGrey: { value: 0 }, uSunVis: { value: 1 }, uCloudDir: { value: new THREE.Vector2(1, 0.31) },
+      uMoonDir: { value: new THREE.Vector3(0, 0, -1) }, uMoonLit: { value: new THREE.Vector3(1, 0, 0) }, uMoonI: { value: new THREE.Vector2(1, 0) } },
     vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position = p.xyww; }',
     fragmentShader: `#include <common>
-      varying vec3 vD; uniform vec3 uTop, uHor, uSunDir, uSunCol; uniform float uDay, uCover;
+      varying vec3 vD; uniform vec3 uTop, uHor, uSunDir, uSunCol, uMoonDir, uMoonLit; uniform vec2 uMoonI; uniform float uDay, uCover, uGrey, uSunVis; uniform vec2 uCloudDir;
       ${GLSL_COMMON}
       float h31(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
       void main(){
@@ -76,12 +81,28 @@ function skyMaterial() {
         c += uSunCol * vec3(1., .5, .28) * band * .6;
         // sun disc and glow
         float s = dot(d, uSunDir), above = step(-.02, h);
-        c += uSunCol * (smoothstep(.9988, .9992, s) * 2.4 + pow(max(s, 0.), 40.) * .55 + pow(max(s, 0.), 6.) * .12 * (.4 + .6 * uDay)) * above;
-        // moon and stars (the moon stands opposite the sun)
+        c += uSunCol * (smoothstep(.9988, .9992, s) * 2.4 + pow(max(s, 0.), 40.) * .55 + pow(max(s, 0.), 6.) * .12 * (.4 + .6 * uDay)) * above * uSunVis;
+        // the moon, where the ephemeris puts it: a disc lit as the sun lights it (uMoonLit is the way to the sun along the sky,
+        // uMoonI the cosine and sine of the phase angle), a pale earthshine on the dark side at night, seen by day too
         float night = 1. - uDay;
-        vec3 md = vec3(-uSunDir.xy, -uSunDir.z);
-        float m = dot(d, md);
-        c += vec3(.86, .9, 1.) * (smoothstep(.99905, .99925, m) * .95 + pow(max(m, 0.), 120.) * .2) * night * above;
+        {
+          float md = dot(d, uMoonDir);
+          if (md > .99) {
+            vec3 off = d - uMoonDir * md; float R = .0425;
+            vec2 q = vec2(dot(off, uMoonLit), dot(off, cross(uMoonDir, uMoonLit))) / R;
+            float rr = length(q);
+            if (rr < 1.15) {
+              float cov = 1. - smoothstep(.93, 1.02, rr) ;
+              vec3 n = vec3(q, sqrt(max(1. - rr * rr, 0.)));
+              float lit = smoothstep(-.03, .06, dot(n, vec3(uMoonI.y, 0., uMoonI.x)));
+              float maria = .78 + .22 * smoothstep(.35, .65, vn(q * 2.2 + 3.1));
+              vec3 mc = vec3(.93, .94, .98) * maria;
+              float a = cov * (lit * (.82 + .18 * night) + (1. - lit) * .1 * night) * step(-.03, h);
+              vec3 mcol = mc * (lit + .12 * (1. - lit)) * mix(.95, 1.1, night);
+              c = mix(c, mcol, a) + vec3(.6, .7, 1.) * pow(max(md, 0.), 900.) * .05 * night * step(0., h);
+            }
+          }
+        }
         if (night > .02 && h > -.02) {
           vec3 q = d * 80.; vec3 id = floor(q); vec3 f = fract(q) - .5; float r = h31(id);
           float star = step(.982, r) * smoothstep(.26, .02, length(f)) * (.55 + .45 * sin(uTime * (1. + r * 4.) + r * 60.));
@@ -89,13 +110,14 @@ function skyMaterial() {
         }
         // clouds: layered noise on a plane overhead
         if (h > .0) {
-          vec2 uv = d.xy / (h + .16) * .5 + vec2(uCloud, uCloud * .31);
+          vec2 uv = d.xy / (h + .16) * .5 + uCloud * uCloudDir;
           float n = fbm(uv * 1.3), n2 = fbm(uv * 1.3 + sxy * .07);
           float cov = smoothstep(1. - uCover - .16, 1. - uCover + .14, n) * smoothstep(.0, .2, h);
           float lit = clamp(.55 + (n - n2) * 5., 0., 1.);
           float lum = .06 + .94 * uDay;
           vec3 cc = mix(vec3(.58, .63, .74), vec3(1., .98, .94), lit) * lum + uSunCol * vec3(1., .55, .35) * band * .5 * lit;
-          c = mix(c, cc, cov * .88);
+          cc = mix(cc, vec3(.52, .55, .6) * (.55 + .45 * lit) * lum, uGrey);
+          c = mix(c, cc, cov * (.88 + .1 * uGrey));
         }
         gl_FragColor = vec4(c, 1.);
         #include <colorspace_fragment>
@@ -108,10 +130,10 @@ function skyMaterial() {
 function litMaterial({ sway = 0, ground = false, side = THREE.FrontSide, flat = true, colors = true }) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: colors, flatShading: flat, roughness: 1, metalness: 0, side });
   m.onBeforeCompile = s => {
-    for (const k of ['uTime', 'uWind', 'uDither', 'uCell', 'uNight']) s.uniforms[k] = U[k];
-    if (ground) { s.uniforms.uPath = U.uPath; s.uniforms.uHouse = U.uHouse; }
+    for (const k of ['uTime', 'uWind', 'uDither', 'uCell', 'uNight', 'uSnow', 'uLean']) s.uniforms[k] = U[k];
+    if (ground) { s.uniforms.uPath = U.uPath; s.uniforms.uHouse = U.uHouse; s.uniforms.uTree = U.uTree; }
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime, uWind; varying vec3 vWp;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime, uWind; uniform vec2 uLean; varying vec3 vWp;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${sway ? `{ float hh = max(position.z, 0.);
           #ifdef USE_INSTANCING
@@ -122,14 +144,18 @@ function litMaterial({ sway = 0, ground = false, side = THREE.FrontSide, flat = 
           float ph = io.x * .37 + io.y * .53;
           float sw = sin(uTime * 1.6 + ph) * .5 + sin(uTime * 2.7 + ph * 1.7) * .5;
           float amp = uWind * ${sway.toFixed(3)} * hh * hh;
-          transformed.x += sw * amp; transformed.y += cos(uTime * 1.3 + ph) * amp * .6; }` : ''}
+          transformed.x += sw * amp; transformed.y += cos(uTime * 1.3 + ph) * amp * .6;
+          transformed.xy += uLean * ${sway.toFixed(3)} * hh * hh; }` : ''}
         #ifdef USE_INSTANCING
           vWp = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;
         #else
           vWp = (modelMatrix * vec4(transformed, 1.)).xyz;
         #endif`);
+    // the shadow fades out towards the border of the shadow camera: no straight cut where a long shadow leaves the frustum
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\(\s*directionalShadowMap\[ i \],[^;]*?vDirectionalShadowCoord\[ i \]\s*\)/, m => '( 1.0 - ( 1.0 - ' + m + ' ) * ( smoothstep( 0.0, 0.14, min( min( vDirectionalShadowCoord[ i ].x, 1.0 - vDirectionalShadowCoord[ i ].x ), min( vDirectionalShadowCoord[ i ].y, 1.0 - vDirectionalShadowCoord[ i ].y ) ) ) ) )' ));
     let fs = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${GLSL_COMMON}${ground ? 'uniform vec4 uPath[3]; uniform vec4 uHouse;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${GLSL_COMMON}${ground ? 'uniform vec4 uPath[3]; uniform vec4 uHouse; uniform vec4 uTree[12];' : ''}`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n      if (uSnow > 0.001) { float up = smoothstep(.45, .85, inverseTransformDirection(normal, viewMatrix).z); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.9, .92, .96), uSnow * up); }')
       .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = ditherQ(gl_FragColor.rgb);');
     if (ground) fs = fs.replace('#include <color_fragment>', `
       { vec2 p = vWp.xy;
@@ -156,7 +182,12 @@ function litMaterial({ sway = 0, ground = false, side = THREE.FrontSide, flat = 
         float onPath = smoothstep(.95, .75, pd + .06 * (vn(p * 3.) - .5));
         float stones = step(.12, vn(p * 5.5)) * .12;
         g = mix(g, vec3(.52, .48, .42) * (.88 + stones) , onPath);
-        diffuseColor.rgb *= g;
+        // a little occlusion: the ground is darker along the walls and under the crowns of the tall trees
+        vec2 hh2 = uHouse.zw * .5, q = abs(p - (uHouse.xy + hh2)) - hh2;
+        float hdist = length(max(q, 0.)) + min(max(q.x, q.y), 0.);
+        float ao = hdist < 0. ? mix(.62, .85, smoothstep(0., 2., -hdist)) : mix(.62, 1., smoothstep(0., 2.6, hdist));
+        for (int i = 0; i < 12; i++) { vec4 tr = uTree[i]; if (tr.z > 0.) ao *= mix(.8, 1., smoothstep(tr.z * .15, tr.z, length(p - tr.xy))); }
+        diffuseColor.rgb *= g * ao;
       }`);
     s.fragmentShader = fs;
   };
@@ -236,17 +267,35 @@ function layout(R) {
   const dseg = (p, a, b) => { const ab = b.clone().sub(a), t = cl(p.clone().sub(a).dot(ab) / ab.lengthSq(), 0, 1); return p.distanceTo(a.clone().addScaledVector(ab, t)); };
   const houseDist = (x, y) => { const qx = Math.max(hb.min.x - x, 0, x - hb.max.x), qy = Math.max(hb.min.y - y, 0, y - hb.max.y); return Math.hypot(qx, qy); };
   const v = new THREE.Vector2();
+  // the outdoor connections of the systems file (poles, the meter pit, overhead lines, buried runs): nothing is planted on them or in their way
+  const svcPts = [], svcSegs = [];
+  { const sv = app.systems && app.systems.services, kc = sv && sv.keepClear;
+    if (kc) for (const [id, p] of Object.entries(kc.points || {})) svcPts.push([p[0], p[1], (kc.treeFreeRadiusM && kc.treeFreeRadiusM[id]) || 2]);
+    if (sv) for (const r of app.systems.runs || []) { const lay = r.props && r.props.laying; if (!['overhead', 'buried', 'surface'].includes(lay)) continue; for (let i = 0; i + 1 < r.path.length; i++) { const a = r.path[i], b = r.path[i + 1]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.1) svcSegs.push([a[0], a[1], b[0], b[1], lay]); } } }
+  const segDist = (x, y, s) => { const dx = s[2] - s[0], dy = s[3] - s[1], t = cl(((x - s[0]) * dx + (y - s[1]) * dy) / (dx * dx + dy * dy), 0, 1); return Math.hypot(x - (s[0] + dx * t), y - (s[1] + dy * t)); };
+  const KEEP = { tree: [1, 2.2, 1.4], bush: [0.6, 0.8, 0.5], rock: [0.5, 1.0, 0.8], flower: [0.4, 0.5, 0.3], tuft: [0.3, 0.3, 0.2] };   // [factor of the data's radius at a pole or pit, from an overhead line, from a buried run] in metres
+  const blocked = (x, y, kind, extra = 0) => { const k = KEEP[kind] || KEEP.rock;
+    return svcPts.some(p => Math.hypot(p[0] - x, p[1] - y) < p[2] * k[0] + extra) || svcSegs.some(s => segDist(x, y, s) < (s[4] === 'buried' ? k[2] : k[1]) + extra * 0.6); };
   const nearPath = (x, y, w) => { v.set(x, y); return segs.some(s => dseg(v, s[0], s[1]) < w); };
   const inCorridor = (x, y, w, len) => doors.some(d => { const ax = (x - d.x) * d.ox + (y - d.y) * d.oy, lat = Math.abs((x - d.x) * d.oy - (y - d.y) * d.ox); return ax > -1 && ax < len && lat < w; });
   // the view south from the living side: a wide sector in front of the south face
   const inView = (x, y) => y < hb.min.y && y > hb.min.y - 13 && Math.abs(x - cx) < (hb.max.x - hb.min.x) / 2 + (hb.min.y - y) * 0.45;
+  // the tall garden trees: a ring of big trees 5 to 12 m from the walls, none in front of the doors, on the path, in the
+  // view to the south or between the house and the default camera (which looks from the east-south-east side)
+  const dv = app.DEFAULT_VIEW_DIR || new THREE.Vector3(0.85, -0.95, 0.5), camDir = new THREE.Vector2(dv.x, dv.y).normalize();
+  const inCam = (x, y) => { const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy); return d > 0.1 && (dx * camDir.x + dy * camDir.y) / d > 0.6; };
+  // nothing tall in the line of the first view: a widening strip from the house toward where the camera starts
+  const camLine = (x, y) => { const dx = x - cx, dy = y - cy, ax = dx * camDir.x + dy * camDir.y, lat = Math.abs(dx * camDir.y - dy * camDir.x); return ax > 0 && ax < 48 && lat < 5.5 + ax * 0.3; };
+  const garden = [];
+  const nearGarden = (x, y, rad) => garden.some(g => Math.hypot(g.x - x, g.y - y) < rad);
   const free = (x, y, kind) => {
+    if (blocked(x, y, kind)) return false;
     const hd = houseDist(x, y);
-    if (kind === 'tree') return hd > 5 && !nearPath(x, y, 3) && !inCorridor(x, y, 3.2, 14) && !inView(x, y);
-    if (kind === 'bush') return hd > 2 && !nearPath(x, y, 1.8) && !inCorridor(x, y, 2, 8) && !(inView(x, y) && hd < 6);
-    if (kind === 'flower') return hd > 1.5 && hd < 5 && !nearPath(x, y, 1.4) && !inCorridor(x, y, 1.6, 8);
+    if (kind === 'tree') return hd > 5 && !nearPath(x, y, 3) && !inCorridor(x, y, 3.2, 14) && !inView(x, y) && !nearGarden(x, y, 5.5) && !camLine(x, y);
+    if (kind === 'bush') return hd > 2 && !nearPath(x, y, 1.8) && !inCorridor(x, y, 2, 8) && !(inView(x, y) && hd < 6) && !nearGarden(x, y, 1.4);
+    if (kind === 'flower') return hd > 1.5 && hd < 5 && !nearPath(x, y, 1.4) && !inCorridor(x, y, 1.6, 8) && !nearGarden(x, y, 1.2);
     if (kind === 'tuft') return hd > 1.5 && !nearPath(x, y, 1.1);
-    return hd > 1.5 && !nearPath(x, y, 1.6);
+    return hd > 1.5 && !nearPath(x, y, 1.6) && !nearGarden(x, y, 1.6);
   };
   const within = (m = 0) => [plot.x0 + m + R() * (plot.x1 - plot.x0 - 2 * m), plot.y0 + m + R() * (plot.y1 - plot.y0 - 2 * m)];
   const pick = (n, kind, margin, minDist, out, tries = 40) => {
@@ -258,8 +307,77 @@ function layout(R) {
     }
     return out;
   };
-  const L = { plot, hb, doors, front, nearTrees: [], bushes: [], rocks: [], flowers: [], tufts: [], fence: [], far: [] };
-  pick(16, 'tree', 2, 5.5, L.nearTrees);
+  const L = { plot, hb, doors, front, garden, nearTrees: [], bushes: [], rocks: [], flowers: [], tufts: [], fence: [], far: [] };
+  // ---- the trees on the sun side: chosen by what they shade ----
+  // Candidates (tall, broad crowns, conifer and broadleaf) are scored by ray casting from points along the walls toward the sun
+  // (21 Jun, 21 Mar, 21 Dec at 9 to 18 h, from the sun API of the site): a tree that stands between a lit wall and the sun at many
+  // of those hours wins. Greedy, so each next tree shades what the others do not. Trees may not hide more than 40 % of the house
+  // from the default camera and keep off the doors' corridors and the path.
+  const crown = (x, y, s, A) => ({ x, y, z: (A ? 2.9 : 3.0) * s, ax: (A ? 1.7 : 1.2) * s, az: (A ? 1.65 : 2.1) * s });
+  const hitsCrown = (c, p, d) => {   // ray p + t d (t > 0) against the crown ellipsoid
+    const ox = (p.x - c.x) / c.ax, oy = (p.y - c.y) / c.ax, oz = (p.z - c.z) / c.az, dx = d.x / c.ax, dy = d.y / c.ax, dz = d.z / c.az;
+    const a = dx * dx + dy * dy + dz * dz, b = ox * dx + oy * dy + oz * dz, k = ox * ox + oy * oy + oz * oz - 1, disc = b * b - a * k;
+    if (disc <= 0) return false; const sq = Math.sqrt(disc); return (-b + sq) / a > 0;
+  };
+  const sunDirs = [];
+  try { if (app.sun) for (const d of ['2026-06-21', '2026-03-21', '2026-12-21']) for (const h of [9, 10.5, 12, 13.5, 15, 16.5, 18]) { const q = app.sun.position({ date: d, time: h }); if (q.elevation > 4) sunDirs.push(q.direction.clone()); } } catch { /* no sun: only the scattered trees */ }
+  const wallPts = [];
+  for (const z of [1.4, 4.2]) for (let t = 0; t <= 1.0001; t += 1 / 9) {
+    const x = hb.min.x + (hb.max.x - hb.min.x) * t, y = hb.min.y + (hb.max.y - hb.min.y) * t;
+    wallPts.push({ x, y: hb.min.y - 0.15, z, nx: 0, ny: -1 }, { x, y: hb.max.y + 0.15, z, nx: 0, ny: 1 }, { x: hb.min.x - 0.15, y, z, nx: -1, ny: 0 }, { x: hb.max.x + 0.15, y, z, nx: 1, ny: 0 });
+  }
+  const pairs = [], pw = [];   // [wall point, sun direction] that are lit at all; the faces the default camera sees (south and east side of the model) count four times
+  for (const w of wallPts) for (const d of sunDirs) if (w.nx * d.x + w.ny * d.y > 0.15) { pairs.push([w, d]); pw.push(w.ny < 0 || w.nx > 0 ? 4 : 1); }
+  // where the default camera is (scene.js frameAll: 45 degrees, 1.55 times the fitted distance, from the east-south-east side)
+  const hs = hb.getSize(new THREE.Vector3()), camDist = Math.max(hs.x, hs.y, hs.z) / 2 / Math.tan(22.5 * Math.PI / 180) * 1.55;
+  const cam = new THREE.Vector3(cx, cy, (hb.min.z + hb.max.z) / 2).addScaledVector((app.DEFAULT_VIEW_DIR || new THREE.Vector3(0.85, -0.95, 0.5)).clone().normalize(), camDist);
+  const hpts = []; for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.1, 0.5, 0.9]) for (const fz of [0.15, 0.5, 0.9]) hpts.push({ x: hb.min.x + (hb.max.x - hb.min.x) * fx, y: hb.min.y + (hb.max.y - hb.min.y) * fy, z: hb.min.z + (hb.max.z - hb.min.z) * fz });
+  // the house points a crown hides from the camera; null when the crown is close to the camera or in the middle of the picture
+  const hidden = c => {
+    if (Math.hypot(c.x - cam.x, c.y - cam.y) < 14) return null;
+    const o = new Set();
+    hpts.forEach((h, i) => {
+      const dx = h.x - cam.x, dy = h.y - cam.y, dz = h.z - cam.z, l = Math.hypot(dx, dy, dz), d = { x: dx / l, y: dy / l, z: dz / l };
+      const ax = c.ax * 1.12, az = c.az * 1.05;   // a margin: a crown beside the house still crowds the picture
+      const ox = (cam.x - c.x) / ax, oy = (cam.y - c.y) / ax, oz = (cam.z - c.z) / az, ex = d.x / ax, ey = d.y / ax, ez = d.z / az;
+      const a = ex * ex + ey * ey + ez * ez, b = ox * ex + oy * ey + oz * ez, k = ox * ox + oy * oy + oz * oz - 1, disc = b * b - a * k;
+      if (disc > 0 && (-b - Math.sqrt(disc)) / a < l) o.add(i);
+    });
+    return o;
+  };
+  const covered = new Set(), hiddenAll = new Set(), picked = [];
+  if (pairs.length) for (let n = 0; n < 7; n++) {
+    let best = null;
+    for (let k = 0; k < 400; k++) {
+      const [x, y] = within(2.5), A = (k + n) % 2 === 0, s = A ? 2.0 + R() * 1.0 : 2.2 + R() * 0.9, r = (A ? 1.7 : 1.45) * s, hd = houseDist(x, y);
+      if (hd < r * 0.8 + 1 || hd > 11 || camLine(x, y) || blocked(x, y, 'tree', r * 0.6) || nearPath(x, y, 2.2 + r * 0.6) || inCorridor(x, y, 2.4 + r * 0.6, 14)) continue;
+      if (picked.some(g => Math.hypot(g.x - x, g.y - y) < (g.r + r) * 0.8)) continue;
+      const c = crown(x, y, s, A), hid = hidden(c); if (!hid || [...new Set([...hiddenAll, ...hid])].length > hpts.length * 0.35) continue;
+      let gain = 0; for (let i = 0; i < pairs.length; i++) if (!covered.has(i) && hitsCrown(c, pairs[i][0], pairs[i][1])) gain += pw[i];
+      if (!best || gain > best.gain) best = { x, y, s, A, r, gain, c, hid };
+    }
+    if (!best || best.gain < 16) break;
+    for (let i = 0; i < pairs.length; i++) if (hitsCrown(best.c, pairs[i][0], pairs[i][1])) covered.add(i);
+    best.hid.forEach(i => hiddenAll.add(i)); picked.push(best);
+    garden.push({ x: best.x, y: best.y, s: best.s, k: best.A ? 'A' : 'B', r: best.r, h: (best.A ? 4.6 : 5.2) * best.s, sunSide: true });
+  }
+  const dbg = {};   // per face and sun sample: lit points / shaded points (diagnostic)
+  pairs.forEach(([w, d], i) => { const f = w.ny < 0 ? 'S' : w.ny > 0 ? 'N' : w.nx < 0 ? 'W' : 'E', k = f + ':' + sunDirs.indexOf(d); const e = dbg[k] || (dbg[k] = [0, 0]); e[0]++; if (covered.has(i)) e[1]++; });
+  L.sunShade = { pairs: pairs.length, covered: covered.size, trees: picked.length, hiddenOfHouse: hiddenAll.size / hpts.length, dbg };
+  // the scattered garden trees, on the other sides
+  for (let i = garden.length; i < 12; i++) {
+    for (let k = 0; k < 120; k++) {
+      const [x, y] = within(2.5), A = R() < 0.6, s = A ? 1.7 + Math.pow(R(), 0.8) * 1.3 : 1.8 + Math.pow(R(), 0.8) * 1.0;
+      const r = (A ? 1.7 : 1.45) * s, hd = houseDist(x, y);
+      if (hd < r + 1 || hd > 12.5 || blocked(x, y, 'tree', r * 0.6) || inCam(x, y) || camLine(x, y) || inView(x, y) || nearPath(x, y, 2.5 + r * 0.7) || inCorridor(x, y, 2.6 + r * 0.7, 14)) continue;
+      if (garden.some(g => Math.hypot(g.x - x, g.y - y) < (g.r + r) * 0.75)) continue;
+      const hid = hidden(crown(x, y, s, A)); if (!hid || [...new Set([...hiddenAll, ...hid])].length > hpts.length * 0.35) continue;
+      hid.forEach(q => hiddenAll.add(q));
+      garden.push({ x, y, s, k: A ? 'A' : 'B', r, h: (A ? 4.6 : 5.2) * s }); break;
+    }
+  }
+  const nt = garden.map(g => [g.x, g.y]);
+  pick(16, 'tree', 2, 5.5, nt); L.nearTrees = nt.slice(garden.length);
   pick(34, 'bush', 1.5, 2.2, L.bushes);
   pick(14, 'rock', 1.5, 3, L.rocks);
   // flowers in small clusters near the house
@@ -269,7 +387,7 @@ function layout(R) {
   const rMin = Math.hypot(plot.x1 - plot.x0, plot.y1 - plot.y0) / 2 + 4;
   for (let i = 0; i < 130; i++) { const a = R() * Math.PI * 2, r = rMin + Math.pow(R(), 1.4) * 70; L.far.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.9]); }
   // the fence around the plot, with a gap where the path leaves
-  const seg = 1.8, side = (x0, y0, x1, y1) => { const len = Math.hypot(x1 - x0, y1 - y0), n = Math.round(len / seg), ang = Math.atan2(y1 - y0, x1 - x0); for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t; if (v.set(x, y).distanceTo(p2) < 2.6) continue; L.fence.push([x, y, ang, len / n / seg]); } };
+  const seg = 1.8, side = (x0, y0, x1, y1) => { const len = Math.hypot(x1 - x0, y1 - y0), n = Math.round(len / seg), ang = Math.atan2(y1 - y0, x1 - x0); for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t; if (v.set(x, y).distanceTo(p2) < 2.6 || svcSegs.some(s => s[4] === 'buried' && segDist(x, y, s) < 0.9)) continue; L.fence.push([x, y, ang, len / n / seg]); } };
   side(plot.x0, plot.y0, plot.x1, plot.y0); side(plot.x1, plot.y0, plot.x1, plot.y1); side(plot.x1, plot.y1, plot.x0, plot.y1); side(plot.x0, plot.y1, plot.x0, plot.y0);
   return L;
 }
@@ -281,30 +399,38 @@ function build() {
   const m1 = litMaterial({ sway: 0.02 }), m2 = litMaterial({ sway: 0.9, side: THREE.DoubleSide, flat: false });
   group = new THREE.Group(); group.name = 'scenery'; nature = new THREE.Group(); nature.name = 'nature';
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1), col = new THREE.Color();
-  const make = (name, geo, mat, list, { scale = [0.8, 1.3], tilt = 0, palette = null, z = 0, stretch = null } = {}) => {
+  const make = (name, geo, mat, list, { scale = [0.8, 1.3], tilt = 0, palette = null, z = 0, stretch = null, cast = false, receive = false, onItem = null } = {}) => {
     const n = list.length, im = new THREE.InstancedMesh(geo, mat, Math.max(1, n));
     for (let i = 0; i < n; i++) {
-      const e = list[i], s = scale[0] + R() * (scale[1] - scale[0]);
+      const e = list[i], rs = scale[0] + R() * (scale[1] - scale[0]), s = e[4] != null ? e[4] : rs;
+      if (onItem) onItem(e, s, i);
       Q.setFromAxisAngle(Z, e[2] != null ? e[2] : R() * Math.PI * 2); S.set(s * (stretch ? e[3] : 1), s, s); P.set(e[0], e[1], z);
       M.compose(P, Q, S); im.setMatrixAt(i, M);
       if (palette) col.set(palette[Math.floor(R() * palette.length)]); else col.setScalar(0.85 + R() * 0.3);
       im.setColorAt(i, col);
     }
     im.count = n; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false; im.name = name; im.raycast = () => {};
+    im.frustumCulled = false; im.castShadow = cast; im.receiveShadow = receive; im.name = name; im.raycast = () => {};
     nature.add(im); inst[name] = im; totals[name] = n; return im;
   };
-  // trees: kind A and B, the near ones first (the thermal model can ray cast just those)
-  const nearA = L.nearTrees.filter((_, i) => i % 5 < 3), nearB = L.nearTrees.filter((_, i) => i % 5 >= 3);
+  // trees: kind A and B, the near ones first (the thermal model can ray cast just those); the tall garden trees come first of all
+  const gA = L.garden.filter(g => g.k === 'A').map(g => [g.x, g.y, null, null, g.s]), gB = L.garden.filter(g => g.k === 'B').map(g => [g.x, g.y, null, null, g.s]);
+  const nearA = [...gA, ...L.nearTrees.filter((_, i) => i % 5 < 3)], nearB = [...gB, ...L.nearTrees.filter((_, i) => i % 5 >= 3)];
   const farA = L.far.filter((_, i) => i % 2 === 0), farB = L.far.filter((_, i) => i % 2 === 1);
   nearCounts = { treeA: nearA.length, treeB: nearB.length };
-  make('treeA', G.treeA, m1, [...nearA, ...farA], { scale: [0.85, 1.35] });
-  make('treeB', G.treeB, m1, [...nearB, ...farB], { scale: [0.85, 1.4] });
-  make('bush', G.bush, m1, L.bushes, { scale: [0.8, 1.5] });
-  make('rock', G.rock, m1, L.rocks, { scale: [0.7, 1.6] });
-  make('tuft', G.tuft, m2, L.tufts, { scale: [0.8, 1.7] });
+  // the boxes the shadow camera has to cover: the trees within about 12 m of the walls (scene.js fits the shadow frustum to them)
+  shadowBoxes = [];
+  const hbx = L.hb, dist = (x, y) => Math.hypot(Math.max(hbx.min.x - x, 0, x - hbx.max.x), Math.max(hbx.min.y - y, 0, y - hbx.max.y));
+  const treeBox = (A, nNear) => (e, s, i) => { if (i >= nNear || dist(e[0], e[1]) > 12.5) return; const r = (A ? 1.7 : 1.45) * s, h = (A ? 4.6 : 5.2) * s; shadowBoxes.push(new THREE.Box3(new THREE.Vector3(e[0] - r, e[1] - r, 0), new THREE.Vector3(e[0] + r, e[1] + r, h))); };
+  make('treeA', G.treeA, m1, [...nearA, ...farA], { scale: [0.85, 1.35], cast: true, receive: true, onItem: treeBox(true, nearA.length) });
+  make('treeB', G.treeB, m1, [...nearB, ...farB], { scale: [0.85, 1.4], cast: true, receive: true, onItem: treeBox(false, nearB.length) });
+  make('bush', G.bush, m1, L.bushes, { scale: [0.8, 1.5], cast: true, receive: true });
+  make('rock', G.rock, m1, L.rocks, { scale: [0.7, 1.6], cast: true, receive: true });
+  make('tuft', G.tuft, m2, L.tufts, { scale: [0.8, 1.7], receive: true });
   make('flower', G.flower, m2, L.flowers, { scale: [0.9, 1.4], palette: ['#f4d03f', '#ffffff', '#e85d9a', '#9b6fe0', '#ff8a3d'] });
-  make('fence', G.fence, m1, L.fence, { scale: [1, 1], stretch: true });
+  make('fence', G.fence, m1, L.fence, { scale: [1, 1], stretch: true, cast: true, receive: true });
+  // the trees under which the ground is a little darker (cheap occlusion that also works with the shadows off)
+  L.garden.slice(0, 12).forEach((g, i) => U.uTree.value[i].set(g.x, g.y, g.r * 0.9, 1));
   // birds: every instance flies a circle, in the vertex shader
   const birdGeo = new THREE.BufferGeometry();
   birdGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.5, 0, -0.14, -0.1, 0, 0.14, -0.1, 0, -1.2, -0.25, 0, -0.14, 0.15, 0, -0.1, -0.1, 0, 1.2, -0.25, 0, 0.14, 0.15, 0, 0.1, -0.1, 0], 3));
@@ -369,15 +495,20 @@ function onSun(e) {
   const u = dome.material.uniforms;
   u.uTop.value.copy(e.sky.top); u.uHor.value.copy(e.sky.hor); u.uSunDir.value.copy(e.dir); u.uSunCol.value.copy(e.color);
   u.uDay.value = smooth(-6, 4, e.elevation);
-  u.uCover.value = 0.46;
+  u.uCover.value = wx.cover ?? 0.46; u.uGrey.value = wx.grey; u.uSunVis.value = wx.sunVis; u.uCloudDir.value.set(wx.cloudDir[0], wx.cloudDir[1]);
   U.uNight.value = smooth(2, -8, e.elevation);
   if (fireflies) fireflies.visible = state.on && U.uNight.value > 0.02 && !nature.userData.hidden;
-  const gc = groundMesh.material; gc.color.setScalar(0.2 + 0.8 * smooth(-12, 14, e.elevation));
+  const gc = groundMesh.material; gc.color.setScalar((0.2 + 0.8 * smooth(-12, 14, e.elevation)) * (1 - 0.3 * wx.wet)); gc.roughness = 1 - 0.4 * wx.wet;
+}
+// The plants stay in every display mode (x-ray, isolate, thermal view, colour modes): only the house changes there.
+function onMoon(m) {
+  if (!built) return;
+  const u = dome.material.uniforms;
+  u.uMoonDir.value.copy(m.dir); u.uMoonLit.value.copy(m.litDir); u.uMoonI.value.set(Math.cos(m.phaseAngle * Math.PI / 180), Math.sin(m.phaseAngle * Math.PI / 180));
 }
 function setNatureHidden() {
-  const hide = !!((app.svc && (app.svc.isXray() || app.svc.isolated)));
-  nature.userData.hidden = hide; nature.visible = state.on && !hide;
-  if (fireflies) fireflies.visible = state.on && U.uNight.value > 0.02 && !hide;
+  nature.userData.hidden = false; nature.visible = state.on;
+  if (fireflies) fireflies.visible = state.on && U.uNight.value > 0.02;
   app.requestRender();
 }
 function apply() {
@@ -385,10 +516,18 @@ function apply() {
   // the plain lawn plate under the house of the GLB is covered by the scenery ground
   app.meshByGuid.forEach((o, g) => { if (!app.nodeByGuid.has(g) && o.userData.els) o.userData.els.forEach(e => { if (e) e.set.setHidden(e, state.on); }); });
   group.visible = state.on; app.sky.visible = !state.on; app.ground.visible = !state.on;
-  U.uDither.value = state.dither; U.uWind.value = state.wind;
+  if (app.refitShadow) app.refitShadow();   // the shadow frustum covers the trees only while the scenery is on
+  U.uDither.value = state.dither; U.uWind.value = state.wind * wx.windMul;
   setNatureHidden(); syncAnim(); app.requestRender();
 }
 
+// The weather's look (weather-fx.js): { cover (0..1 or null = the page's own), grey, sunVis, windMul, cloudMul, cloudDir [x, y], lean [x, y], wet, snow (0..1) }; null puts the defaults back.
+function setWeather(o) {
+  const n = Object.assign({ cover: null, grey: 0, sunVis: 1, windMul: 1, cloudMul: 1, cloudDir: [1, 0.31], lean: [0, 0], wet: 0, snow: 0 }, o || {});
+  Object.assign(wx, { cover: n.cover, grey: n.grey, sunVis: n.sunVis, windMul: n.windMul, cloudMul: n.cloudMul, cloudDir: n.cloudDir, wet: n.wet });
+  U.uLean.value.set(n.lean[0], n.lean[1]); U.uSnow.value = n.snow;
+  if (built) { U.uWind.value = state.wind * wx.windMul; if (app.lastSun) onSun(app.lastSun); app.requestRender(); }
+}
 function get() { return { on: state.on, dither: state.dither, wind: state.wind, animate: state.animate, treesShade: state.treesShade, animating: !!animOff, reducedMotion: reduced, drawCalls: state.on ? 11 : 0, fps: animOff ? (levelFps() >= 60 ? 'every frame' : levelFps()) : 0, trees: { near: nearCounts.treeA + nearCounts.treeB, total: (inst.treeA ? inst.treeA.count : 0) + (inst.treeB ? inst.treeB.count : 0) } }; }
 function set(o = {}) {
   if (o.on != null) state.on = !!o.on;
@@ -421,17 +560,16 @@ export function initScenery() {
   const mq = matchMedia('(prefers-reduced-motion: reduce)'); reduced = mq.matches;
   mq.addEventListener && mq.addEventListener('change', e => { reduced = e.matches; syncAnim(); app.requestRender(); });
   build();
-  app.scenery = { set, get, shadeTargets, on: () => state.on, layout: () => app.scenery_layout };
-  app.on('sunlight', onSun);
+  app.scenery = { set, get, setWeather, gust: m => { U.uWind.value = state.wind * wx.windMul * m; }, shadeTargets, on: () => state.on, layout: () => app.scenery_layout, shadowBoxes: () => (state.on ? shadowBoxes : []) };
+  app.on('sunlight', onSun); app.on('moon', onMoon);
   app.on('quality', applyLevel);
-  app.on('xray', setNatureHidden); app.on('isolate', setNatureHidden);
   addEventListener('resize', () => { U.uCell.value = Math.max(1, Math.floor(app.renderer.getPixelRatio())); U.uPR.value = app.renderer.getPixelRatio(); });
   document.addEventListener('visibilitychange', syncAnim);
   if (typeof IntersectionObserver !== 'undefined') new IntersectionObserver(es => { onScreen = es[es.length - 1].isIntersecting; syncAnim(); }).observe(app.renderer.domElement);
   // the clock of the animation: moves only while the animation runs, so a still scene stays still
   app.addBeforeRender(now => {
     const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
-    if (animOff) { T += dt; cloudT += dt * (0.003 + 0.02 * state.wind); }
+    if (animOff) { T += dt; cloudT += dt * (0.003 + 0.02 * state.wind) * wx.cloudMul; }
     U.uTime.value = T; U.uCloud.value = cloudT;
     dome.position.copy(app.camera.position);
   });
@@ -443,6 +581,7 @@ export function initScenery() {
   if (q('scenShade')) q('scenShade').onchange = e => set({ treesShade: e.target.checked });
   applyLevel();
   if (app.lastSun) onSun(app.lastSun);
+  if (app.lastMoon) onMoon(app.lastMoon);
   apply();
   // compile every program now (the fireflies too), so a night or a toggle never adds one
   const fv = fireflies.visible, bv = birds.visible; fireflies.visible = birds.visible = true; nature.visible = group.visible = true;

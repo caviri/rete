@@ -620,14 +620,15 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
 <h1 id="fzk-haus-a-house-as-a-3d-knowledge-graph">FZK-Haus: a house as a 3D knowledge graph</h1>
 <p><strong><a href="building.html">▸ Open the house →</a></strong></p>
 <p>A small detached house you can orbit, cut, walk through and query. The walls,
-doors and rooms come from a real IFC model. The wiring, pipes, heating and
-structure on top are a design we made for it, kept as a second graph. Every
-panel on the page reads those two graphs with SPARQL in the browser.</p>
+doors and rooms come from a real IFC model. The wiring, pipes, heating, solar
+panels and structure on top are a design we made for it, kept as a second graph.
+The weather at the house, hour by hour, is a third. Every panel on the page reads
+those graphs with SPARQL in the browser. The page is in English, Spanish and German.</p>
 <figure class="fig-center">
   <img src="img/building-guide.png" alt="The FZK-Haus page: a two-storey house with a pitched roof in a garden under a low sun, with a top bar of menus, a rail of side panels on the left and a status bar at the bottom.">
   <figcaption>The house at the default hour. Menus at the top, panels on the left, the console and the other tabs at the bottom.</figcaption>
 </figure>
-<h2 id="two-graphs">Two graphs</h2>
+<h2 id="three-graphs">Three graphs</h2>
 <p><strong>The house.</strong> AC20-FZK-Haus is an openly licensed IFC4 sample building
 published by KIT. We parse it with <a href="https://ifcopenshell.org">IfcOpenShell</a> and
 write three layers of RDF:</p>
@@ -655,38 +656,84 @@ temperature with named ranges (cold, comfortable, warm), and rules say what
 follows from what.</li>
 </ul>
 <p>It uses <a href="https://brickschema.org">Brick</a> (<code>brick:feeds</code>), QUDT units, SOSA
-observations and a small <code>sys:</code> vocabulary. It has 19,399 triples. Labels are
+observations and a small <code>sys:</code> vocabulary. It has 21,961 triples. Labels are
 tagged in English, Spanish and German, so filter on the language:
 <code>FILTER(lang(?label) = "en")</code>. Room names from the IFC file are German
 (<code>"Küche"@de</code>).</p>
-<p>Both files are on R2, not in the repository:
-<code>cad/fzk-haus-2016-12-21.rete</code> and <code>cad/fzk-haus-systems-2026-11-28.rete</code>. The
-geometry is one Draco-compressed GLB of 167 KB.</p>
+<p>The solar array on the roof (24 modules in three strings), the inverter, the
+battery and the connections to the street (a pole with the meter, the water
+meter pit, a telephone pole) are part of this design, and so are the circuits and
+the figures for the energy model. None of it exists in the IFC, and none of it is
+a real installation. The services layer is CC0.</p>
+<p><strong>The weather.</strong> Hourly weather at the house, from two sources, both CC BY 4.0
+with a required attribution that the page shows in the Weather panel and in About:</p>
+<ul>
+<li>the PVGIS typical meteorological year (JRC, European Commission): twelve real
+months of different years joined, so it is neither a real year nor a forecast;</li>
+<li>the Open-Meteo archive for the calendar year 2025 (ERA5-based reanalysis).</li>
+</ul>
+<p>Both are reanalysis on a grid of 10 to 25 km, not a station at the house. The
+page turns the hours into eleven run-time state variables of the site
+(temperature, wind, irradiance, precipitation, snow depth and others) and into
+what you see: sky, light, clouds, rain, snow, fog and wind in the trees.</p>
+<p>The files are on R2, not in the repository:
+<code>cad/fzk-haus-2016-12-21.rete</code>, <code>cad/fzk-haus-systems-2026-11-29.rete</code> and
+<code>cad/fzk-haus-weather-2026-11-29.rete</code>. The geometry is one Draco-compressed GLB
+of 167 KB. Without the services or the weather file the page still opens, as a
+plain house viewer.</p>
 <h2 id="the-page">The page</h2>
 <p><strong>Top bar.</strong> Five menus: View, Layers, Simulate, Tools, About. <code>Ctrl+K</code> opens
 a search over commands, rooms, elements and devices. <code>?</code> lists the keys.</p>
 <p><strong>Viewport.</strong> Drag to orbit, right-drag to pan, scroll to zoom, click to
 select. Press <code>4</code> for four views (plan, two elevations and 3D) and <code>1</code> to go
-back. A section cuts the house along X, Y or Z. Walk mode puts you on the
-floor with WASD and the mouse; fly mode (<code>Shift+F</code>) has no floor. The ground
-can be cut away to show the foundations.</p>
+back. A section cuts the house along X, Y or Z. First person puts you on the
+floor with WASD and the mouse, Space jumps; <code>X</code> frees the mouse and a click
+captures it again, <code>E</code> uses what is under the crosshair. Fly mode (<code>Shift+F</code>)
+has no floor. The ground can be cut away to show the foundations. A right click
+(or a long press) opens a menu for what is under the pointer: open a door, show
+its readings, trace its supply, hide it, show the weather on empty ground or sky.
+A small plan in the corner shows where you are and takes a click to go there.</p>
 <p><strong>Doors and windows.</strong> Click one and open it. Hinged leaves swing, the terrace
 door slides, the two windows that are fixed glass stay shut. You can see
 through an open window from either side.</p>
 <p><strong>Sun.</strong> The clock in the corner shows the hour and the sun's height. Change
 the date and time, or play a day; the shadows follow the site's real
-orientation.</p>
-<p><strong>Side panels.</strong> Explore (classes, storeys, search), Services (one switch per
-system, x-ray, isolate), Sun and look, Thermal, States (doors, windows and
-state variables) and Queries.</p>
+orientation. The arc of the sun and the path of the moon are drawn, and the sun
+paths of the whole year can be added. Outdoor lights and the house's lights come
+on at dusk by themselves unless you have switched one by hand.</p>
+<p><strong>Weather.</strong> The page opens with the typical year of today's date. The Weather
+panel (and tab) chooses the source (typical year, the real 2025, or off), shows the
+hour now, and simulates on top of the data: a preset (clear, overcast, rain, snow,
+fog, heat wave, cold snap, storm) or your own temperature, cloud, rain and wind.
+One switch, "Show the weather in the 3D view", turns the look on or off; the data
+keeps driving the thermal day and the energy model either way. The house stays
+readable in any weather. Rain with a window open, snow on the roof and storm wind
+are written to the log and shown in the status bar. A readings card shows the
+weather now.</p>
+<p><strong>Side panels.</strong> Explore (classes, storeys, search), Display (every switch of what
+is drawn in one place, with Defaults), Services (one switch per system, x-ray,
+isolate, taps, the flow animation), Sun and look, Thermal, Weather, States (doors,
+windows and state variables) and Queries. Services are shown at the start except
+the underfloor loops and the structure. Runs inside the house lie in the walls and
+floors: they show in x-ray, with isolate, in a section cut, and for what you
+select or trace.</p>
 <p><strong>Inspector.</strong> What is selected: an element, a room, a device, a pipe run, a
-structural member, a surface, with its relations as links.</p>
+structural member, a surface. A device shows its supply path as a vertical
+stepper from the street to it, and its relations as links. A readings card shows
+gauges and plots for a room, a door or window or a device (a model, not sensor
+data).</p>
+<p><strong>Layout.</strong> The bottom panel can sit on the right, the side panels collapse, and
+<code>Z</code> focuses the viewport. The theme, density, units and language are in Settings
+(changing the language reloads the page). <em>Tools &gt; Copy a link</em> puts the view in
+the address: camera, date, layers, weather, energy what-if, dock and more.</p>
 <p><strong>Bottom tabs.</strong></p>
 <ul>
 <li><em>Console</em>: SPARQL against either graph, with ready examples.</li>
 <li><em>Results</em>: the rows; clicking one selects it in 3D.</li>
-<li><em>Graph</em>: the whole graph as clusters. Group by class or by system, open a
-cluster to see its members, select in either direction.</li>
+<li><em>Graph</em>: the whole graph as clusters. Group by class, system or room, open a
+cluster to see its members, show only what is around the selection, select in
+either direction. Edges can be boxes, a grid or orthogonal, and flow where
+something flows.</li>
 <li><em>Validate</em>: SHACL. Nineteen example shapes, such as "bathroom sockets are
 behind an RCD" or "every label exists in three languages"; edit one and run
 it.</li>
@@ -694,7 +741,13 @@ it.</li>
 take a bearing wall out. The page shows what stops working, and the list
 equals what the SPARQL query over <code>brick:feeds</code> or <code>sys:bearsOn</code> returns.</li>
 <li><em>Thermal</em>: a simple hourly model of one day, room by room, from the data
-above and the sun.</li>
+above and the sun (or the weather source).</li>
+<li><em>Energy</em>: the solar array, the inverter, the battery and the grid for a day
+and for the year, in kilowatt-hours and euros, with a flat and a time-of-use
+tariff and what-if changes (battery size, shading, persons). With a weather
+source on the year is every day of that source; without one it is one typical
+day a month.</li>
+<li><em>Weather</em>: the day and the year of the source, and SPARQL on the weather graph.</li>
 <li><em>Logs</em>: every command and every tool call.</li>
 </ul>
 <p><strong>Reset</strong> (Tools menu) puts back the view, the states, or everything, and can
@@ -706,6 +759,12 @@ not a survey. The wall U-value assumes insulation the IFC file does not
 record.</li>
 <li>The thermal day is a rough model for showing how the data connects. Do not
 size a heat pump with it.</li>
+<li>The energy model is simple and runs on typical climate or on one year of
+reanalysis. It is not a yield forecast and not a quote, the tariffs are round
+figures, and there is no payback figure on purpose.</li>
+<li>The weather is a grid cell of 10 to 25 km, not a station at the house. The
+typical year is twelve months of different years. Snow and rain effects are a
+picture of the data, not a weather model.</li>
 <li>The structural scenario follows <code>sys:bearsOn</code>. It is a load path, not a
 structural analysis.</li>
 <li>Section cuts are capped approximately.</li>
@@ -713,10 +772,11 @@ structural analysis.</li>
 use core SHACL only.</li>
 </ul>
 <h2 id="agents">Agents</h2>
-<p>In a browser with WebMCP the page registers 56 tools, among them
+<p>In a browser with WebMCP the page registers 73 tools, among them
 <code>select_element</code>, <code>set_element_state</code>, <code>set_sun</code>, <code>set_section</code>, <code>walk</code>,
 <code>run_sparql</code>, <code>run_shacl</code>, <code>apply_scenario</code>, <code>trace_supply</code>,
-<code>trace_load_path</code>, <code>run_thermal_day</code>, <code>set_value</code> and <code>reset</code>. The page
+<code>trace_load_path</code>, <code>run_thermal_day</code>, <code>set_value</code>, <code>reset</code>, <code>run_energy_year</code>,
+<code>get_weather</code>, <code>set_weather_scenario</code> and <code>get_readings</code>. The page
 follows what the agent does and the Logs tab records each call. Without WebMCP
 nothing is registered. The same calls are on <code>window.reteBuildingTools</code>.</p>
 <h2 id="the-same-data-in-the-playground">The same data in the playground</h2>

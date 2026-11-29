@@ -9,6 +9,7 @@
 // Menu specs are functions, so counts and checks are read when the menu opens.
 import { app } from './app.js';
 import { keyLabel } from './commands.js';
+import { t } from './i18n.js';
 
 let openMenu = null;   // {el, opener, items, bar}
 
@@ -35,14 +36,14 @@ function buildItem(it, menuEl) {
     if (it.check) b.setAttribute('aria-checked', String(!!it.check()));
     if (it.radio) b.setAttribute('aria-checked', String(!!it.radio()));
     const why = it.disabled ? it.disabled() : false;
-    if (why) { b.setAttribute('aria-disabled', 'true'); b.title = typeof why === 'string' ? why : 'not available'; } else { b.removeAttribute('aria-disabled'); b.removeAttribute('title'); }
+    if (why) { b.setAttribute('aria-disabled', 'true'); b.title = typeof why === 'string' ? why : t('not available'); } else { b.removeAttribute('aria-disabled'); b.removeAttribute('title'); }
   };
   sync(); b._sync = sync; b._it = it;
   return b;
 }
 
 // show a menu for `items` anchored below (or beside) `anchor`
-export function showMenu(anchor, items, { label = 'Menu', bar = null, side = false } = {}) {
+export function showMenu(anchor, items, { label = t('Menu'), bar = null, side = false } = {}) {
   closeMenu(false);
   const m = el('div', 'menu', { role: 'menu', 'aria-label': label });
   for (const it of items) m.append(buildItem(it, m));
@@ -112,7 +113,7 @@ export function initMenubar(bar, specs, allBtn) {
   if (allBtn) allBtn.addEventListener('click', () => {
     if (openMenu && openMenu.opener === allBtn) { closeMenu(true); return; }
     const items = []; btns.forEach(b => { items.push({ heading: b.textContent.trim() }); items.push(...specs[b.dataset.menu]()); });
-    showMenu(allBtn, items, { label: 'Menu' });
+    showMenu(allBtn, items, { label: t('Menu') });
   });
   return { open };
 }
@@ -125,8 +126,8 @@ export function openPalette(sources, initial = '') {
   if (pal) { closePalette(); return; }
   closeMenu(false);
   const back = document.activeElement;
-  const root = el('div', '', { id: 'palette', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Command palette' });
-  root.innerHTML = '<div class="box"><input type="text" role="combobox" aria-expanded="true" aria-controls="palList" aria-autocomplete="list" placeholder="Search elements, rooms, devices, commands and queries" autocomplete="off" spellcheck="false"><div id="palList" role="listbox" aria-label="Results"></div><div class="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span></div></div>';
+  const root = el('div', '', { id: 'palette', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Command palette') });
+  root.innerHTML = '<div class="box"><input type="text" role="combobox" aria-expanded="true" aria-controls="palList" aria-autocomplete="list" placeholder="' + t('Search elements, rooms, devices, commands and queries') + '" autocomplete="off" spellcheck="false"><div id="palList" role="listbox" aria-label="' + t('Results') + '"></div><div class="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> ' + t('move') + '</span><span><kbd>Enter</kbd> ' + t('run') + '</span><span><kbd>Esc</kbd> ' + t('close') + '</span></div></div>';
   document.body.append(root);
   const inp = root.querySelector('input'), list = root.querySelector('#palList');
   pal = { root, back };
@@ -141,7 +142,7 @@ export function openPalette(sources, initial = '') {
       d.addEventListener('pointermove', () => { if (sel !== i) { sel = i; mark(); } });
       list.append(d);
     });
-    if (!hits.length) { const d = el('div', 'empty'); d.style.padding = '10px 14px'; d.textContent = 'Nothing found.'; list.append(d); }
+    if (!hits.length) { const d = el('div', 'empty'); d.style.padding = '10px 14px'; d.textContent = t('Nothing found.'); list.append(d); }
     inp.setAttribute('aria-activedescendant', hits.length ? 'pal-' + sel : '');
   };
   const mark = () => { [...list.children].forEach((c, i) => c.setAttribute('aria-selected', String(i === sel))); inp.setAttribute('aria-activedescendant', 'pal-' + sel); const c = list.children[sel]; if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' }); };
@@ -150,7 +151,7 @@ export function openPalette(sources, initial = '') {
     for (const s of sources) { try { hits.push(...s(q)); } catch (e) { console.error('[building] palette source failed', e); } }
     sel = 0; paint();
   };
-  const go = i => { const h = hits[i]; if (!h) return; closePalette(); try { h.run(); } catch (e) { app.notify && app.notify('Failed: ' + (e.message || e)); } };
+  const go = i => { const h = hits[i]; if (!h) return; closePalette(); try { h.run(); } catch (e) { app.notify && app.notify(t('Failed: {error}', { error: e.message || e })); } };
   inp.addEventListener('input', search);
   inp.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(hits.length - 1, sel + 1); mark(); }

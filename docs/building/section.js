@@ -22,6 +22,7 @@
 // close to the cut. Picking ignores clipped geometry (Mesh.raycast is filtered, the proxies are double sided meanwhile).
 import * as THREE from 'three';
 import { app } from './app.js';
+import { storeyName } from './classes.js';
 
 const AX = ['x', 'y', 'z'];
 const NEUTRAL = 1e6;
@@ -183,7 +184,7 @@ export function layoutChanged(layout) {
 export function initSection() {
   patchRaycast(); buildHandles();
   const d = defaults(); state.x.position = +d.x.toFixed(3); state.y.position = +d.y.toFixed(3); state.z.position = +d.z.toFixed(3);
-  app.section = { set, get, reset, setApplyTo3D, setHandles, setStorey, storeys, anyEnabled: isOn, clipped: (p, k) => clipped(Array.isArray(p) ? new THREE.Vector3(...p) : p, k ? planesOf(k) : null), planesOf, hitHandle, dragTo, noFilter, withPickPlanes };
+  app.section = { storeyName: i => storeyName(i, app.graph && app.graph.storeys[i] ? app.graph.storeys[i].l : String(i)), set, get, reset, setApplyTo3D, setHandles, setStorey, storeys, anyEnabled: isOn, clipped: (p, k) => clipped(Array.isArray(p) ? new THREE.Vector3(...p) : p, k ? planesOf(k) : null), planesOf, hitHandle, dragTo, noFilter, withPickPlanes };
   app.PROXY = app.PROXY || null;
   placeHandles();
   return app.section;

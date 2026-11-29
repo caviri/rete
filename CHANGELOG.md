@@ -7,6 +7,23 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
+  The interface and every name from the graphs follow the language (EN, ES,
+  DE). A third graph holds hourly weather for the site from two public
+  sources, a typical year (PVGIS) and the real year 2025 (ERA5 through
+  Open-Meteo), joined to the house by its site IRI; it drives the thermal day
+  and can be overridden to simulate rain, snow, fog, a heat wave or a storm.
+  The services graph gains a 10 kWp solar array, an inverter, a battery, a
+  tariff and the connections from the street; an Energy tab works out
+  production, use and the bill by day and year. Also new: first person with
+  a free mouse, click to use, a context menu and a jump; shadows from the
+  trees onto the walls and into the rooms; the moon, and the sun's paths
+  over the year; a minimap; readings with gauges and plots; a graph view
+  with boxes, right-angled edges, one- and two-hop views and moving flows; a
+  redesigned inspector that draws supply and load paths as steps; a bottom
+  panel that docks on the right. 73 WebMCP tools. The services and energy
+  layers are a design, not a survey, and the models are simple ones on
+  typical climate. See [its guide](docs/building-guide.md).
 - **The FZK-Haus page is a house you can operate.** On top of the IFC model
   there is a second graph with a designed services layer: wiring, water,
   drainage, heating, cooling, ventilation, network, structure down to the

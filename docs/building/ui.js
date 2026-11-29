@@ -3,7 +3,8 @@
 // result table and the console in console.js.
 import * as THREE from 'three';
 import { app } from './app.js';
-import { CLASS_STYLE, CLASS_ORDER, pretty, colOf } from './classes.js';
+import { CLASS_STYLE, CLASS_ORDER, pretty, colOf, roomName, storeyName, elemName, nameForms } from './classes.js';
+import { t, dl, fmtNum, fmtDate, searchVariants } from './i18n.js';
 import { QNS, makeExamples, runSparql, toResult, floorOf } from './queries.js';
 import { renderInspector, bindInspector } from './inspector.js';
 
@@ -56,11 +57,28 @@ export function registerLayer({ id, label, color = '#8895aa', group, count = nul
 }
 
 // ---------- visibility ----------
+const hiddenIds = new Set();   // elements hidden one by one (the context menu: "Hide this element")
 function visibleNode(n) {
   const cOn = classOn[n.c] !== false;
   const sOn = n.st < 0 ? true : storeyOn[n.st] !== false;
-  return cOn && sOn && (roofOn || !isRoof.get(n.n));
+  return cOn && sOn && (roofOn || !isRoof.get(n.n)) && !hiddenIds.has(n.n);
 }
+// hideElement(guidOrLabel) hides one element of the house; showElement(id) brings it back; showHiddenElements() all of them
+export function hideElement(x) {
+  const n = resolve(x); if (!n) throw new Error('Nothing with id "' + x + '".');
+  hiddenIds.add(n.n); if (view.selected && view.selected.n === n.n) clearSelection();
+  applyVisibility(); return { id: n.n, hidden: true, count: hiddenIds.size };
+}
+export function showElement(x) {
+  const n = resolve(x); if (!n) throw new Error('Nothing with id "' + x + '".');
+  hiddenIds.delete(n.n); applyVisibility(); return { id: n.n, hidden: false, count: hiddenIds.size };
+}
+export function showHiddenElements() { const k = hiddenIds.size; hiddenIds.clear(); if (k) applyVisibility(); return k; }
+export const hiddenElements = () => [...hiddenIds];
+// the one class that is shown, everything else off (the context menu: "Show only walls")
+let isolated = null;   // the class isolateClass left alone, until any other change of the class toggles
+export function isolateClass(c) { const k = normClass(c), v = setVisibility({ classes: [k] }); isolated = k; return v; }
+export const isolatedClass = () => isolated;
 function decor() { app.updateRoomDecor({ slabsOn: classOn.IfcSlab !== false, storeyOn, labelsOn }); }
 export function applyVisibility() {
   app.meshByGuid.forEach((o, guid) => { const n = app.nodeByGuid.get(guid); o.visible = n ? visibleNode(n) : true; });
@@ -72,6 +90,7 @@ export function visibility() {
 }
 export function setVisibility({ classes, storeys, roof, roomNames } = {}) {
   if (Array.isArray(classes)) {
+    isolated = null;
     const want = new Set(classes.map(c => normClass(c)));
     CLASS_ORDER.forEach(c => { classOn[c] = want.has(c); if (classCb[c]) classCb[c].checked = classOn[c]; });
   }
@@ -98,9 +117,9 @@ function ensureVisible(idxs) {
   if (changed) applyVisibility();
 }
 // all / none for a group of toggles (the Layers menu)
-export function setAllClasses(on) { CLASS_ORDER.forEach(c => { if (classCount(c)) { classOn[c] = on; if (classCb[c]) classCb[c].checked = on; } }); applyVisibility(); }
+export function setAllClasses(on) { isolated = null; CLASS_ORDER.forEach(c => { if (classCount(c)) { classOn[c] = on; if (classCb[c]) classCb[c].checked = on; } }); applyVisibility(); }
 export function setAllStoreys(on) { app.graph.storeys.forEach((s, i) => { storeyOn[i] = on; if (storeyCb[i]) storeyCb[i].checked = on; }); applyVisibility(); }
-export function setClassVisible(c, on) { classOn[c] = on; if (classCb[c]) classCb[c].checked = on; applyVisibility(); }
+export function setClassVisible(c, on) { isolated = null; classOn[c] = on; if (classCb[c]) classCb[c].checked = on; applyVisibility(); }
 export function setStoreyVisible(i, on) { storeyOn[i] = on; if (storeyCb[i]) storeyCb[i].checked = on; applyVisibility(); }
 export const classCountOf = c => classCount(c);
 
@@ -120,7 +139,7 @@ function buildStoreyToggles() {
   const box = $('storeys'); box.innerHTML = '';
   app.graph.storeys.forEach((s, i) => {
     const el = document.createElement('label'); el.className = 'sys';
-    el.innerHTML = `<input type="checkbox" checked><span class="swatch" style="background:#46577a"></span>${esc(s.l)}<span class="m">${(+s.el).toFixed(2)} m</span>`;
+    el.innerHTML = `<input type="checkbox" checked><span class="swatch" style="background:#46577a"></span>${esc(storeyName(i, s.l))}<span class="m">${fmtNum(+s.el, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m</span>`;
     el.querySelector('input').onchange = e => { storeyOn[i] = e.target.checked; applyVisibility(); };
     storeyCb[i] = el.querySelector('input'); box.appendChild(el);
   });
@@ -131,18 +150,25 @@ function buildLook() {
     items.forEach(([v, l]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'segb' + (v === cur ? ' on' : ''); b.setAttribute('aria-pressed', String(v === cur)); b.textContent = l; b.dataset.v = v; b.onclick = () => fn(v); box.appendChild(b); });
   };
   const mark = (id, v) => $(id).querySelectorAll('.segb').forEach(b => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', String(b.dataset.v === v)); });
-  seg('colourSeg', [['realistic', 'Realistic'], ['class', 'By class']], app.getColourMode(), v => app.setColourMode(v));
+  seg('colourSeg', [['realistic', t('Realistic')], ['class', t('By class')]], app.getColourMode(), v => app.setColourMode(v));
   app.on('colourmode', e => mark('colourSeg', e.mode));
-  seg('qualitySeg', [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], app.getQuality(), v => app.setQuality(v));
+  seg('qualitySeg', [['high', t('High')], ['medium', t('Medium')], ['low', t('Low')]], app.getQuality(), v => app.setQuality(v));
   app.on('quality', e => mark('qualitySeg', e.quality));
-  const sun = app.sun, t = $('tod');
+  const sun = app.sun, tod = $('tod');
   const yr = () => app.sun.get().date.slice(0, 4);
+  const deg1 = v => fmtNum(v, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const showSun = () => {
     const g = sun.get();
-    $('todv').textContent = g.timeStr; t.value = g.time; $('sunDate').value = g.date;
-    $('sunRead').innerHTML = `Sunrise <b>${g.sunriseStr}</b> · Sunset <b>${g.sunsetStr}</b><br>Azimuth <b>${g.azimuth.toFixed(1)}°</b> · Elevation <b>${g.elevation.toFixed(1)}°</b>${g.isDay ? '' : ' · night'}`;
+    $('todv').textContent = g.timeStr; tod.value = g.time; $('sunDate').value = g.date;
+    if ($('doy')) { const n = doyOf(g.date); $('doy').max = leap(+g.date.slice(0, 4)) ? 366 : 365; $('doy').value = n; $('doyv').textContent = n + ' · ' + fmtDate(new Date(g.date + 'T12:00:00'), { day: 'numeric', month: 'short' }); }
+    $('sunRead').innerHTML = t('Sunrise <b>{rise}</b> · Sunset <b>{set}</b>', { rise: g.sunriseStr, set: g.sunsetStr }) + '<br>' + t('Azimuth <b>{az}°</b> · Elevation <b>{el}°</b>', { az: deg1(g.azimuth), el: deg1(g.elevation) }) + (g.isDay ? '' : ' · ' + t('night'));
   };
-  t.oninput = () => { sun.playDay(false); sun.set({ time: +t.value }); };
+  // the day of the year: the hour stays, the date moves (the sun's height at that hour through the seasons)
+  const leap = y => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const doyOf = d => Math.round((Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) - Date.UTC(+d.slice(0, 4), 0, 1)) / 864e5) + 1;
+  const dateOf = (y, n) => new Date(Date.UTC(y, 0, n)).toISOString().slice(0, 10);
+  if ($('doy')) $('doy').oninput = e => { sun.playDay(false); sun.set({ date: dateOf(+yr(), +e.target.value) }); };
+  tod.oninput = () => { sun.playDay(false); sun.set({ time: +tod.value }); };
   $('sunDate').onchange = e => { if (e.target.value) sun.set({ date: e.target.value }); };
   document.querySelectorAll('#seasonPresets button').forEach(b => b.onclick = () => sun.set({ date: yr() + '-' + b.dataset.d }));
   document.querySelectorAll('#todPresets button[data-k]').forEach(b => b.onclick = () => {
@@ -150,15 +176,26 @@ function buildLook() {
     sun.set({ time: k === 'sunrise' ? (g.sunrise ?? 6) + 0.1 : k === 'noon' ? (g.solarNoon ?? 12) : k === 'sunset' ? (g.sunset ?? 18) - 0.25 : 23 });
   });
   $('playBtn').onclick = () => sun.playDay(!sun.isPlaying());
-  app.on('play', e => { $('playBtn').textContent = e.playing ? 'Stop' : 'Play day'; });
+  app.on('play', e => { $('playBtn').textContent = e.playing ? t('Stop') : t('Play day'); });
   $('pathCb').onchange = e => sun.setPathVisible(e.target.checked);
   app.on('sunpath', e => { $('pathCb').checked = e.visible; });
+  if ($('yearPathCb') && sun.setYearVisible) { const ycb = $('yearPathCb'); ycb.checked = !!sun.yearVisible(); ycb.onchange = () => sun.setYearVisible(ycb.checked); app.on('sunyear', e => { ycb.checked = e.visible; }); }
+  // the Moon's path for the same day, drawn like the sun's (sun.js)
+  if ($('moonPathCb')) {
+    const mcb = $('moonPathCb'), hasMoon = !!(app.moon && app.moon.setPathVisible);
+    mcb.disabled = !hasMoon; if (hasMoon) { mcb.checked = !!app.moon.isPathVisible(); mcb.onchange = () => app.moon.setPathVisible(mcb.checked); app.on('moonpath', () => { mcb.checked = !!app.moon.isPathVisible(); }); }
+  }
   const siteIn = () => { const s = sun.site; $('siteLat').value = s.latitude; $('siteLon').value = s.longitude; $('siteTz').value = s.timezone; $('siteNorth').value = +s.northAzimuthDeg.toFixed(2); $('siteName').textContent = s.name || ''; };
-  const siteSet = () => { try { sun.setSite({ latitude: $('siteLat').value, longitude: $('siteLon').value, timezone: $('siteTz').value, northAzimuthDeg: $('siteNorth').value }); $('siteMsg').textContent = ''; } catch (e) { $('siteMsg').textContent = e.message; } };
+  const siteError = m => {   // the messages of sun.setSite, for the screen (the API itself answers in English)
+    const tz = /^unknown time zone "(.*)" \(use an IANA name such as Europe\/Berlin\)\.$/.exec(m);
+    return tz ? t('unknown time zone "{tz}" (use an IANA name such as Europe/Berlin).', { tz: tz[1] }) : t(m);
+  };
+  const siteSet = () => { try { sun.setSite({ latitude: $('siteLat').value, longitude: $('siteLon').value, timezone: $('siteTz').value, northAzimuthDeg: $('siteNorth').value }); $('siteMsg').textContent = ''; } catch (e) { $('siteMsg').textContent = siteError(e.message); } };
   ['siteLat', 'siteLon', 'siteTz', 'siteNorth'].forEach(id => { $(id).onchange = siteSet; });
   app.on('site', () => { siteIn(); showSun(); });
   app.on('time', showSun); siteIn(); showSun();
   const lc = $('lightsCb'); lc.checked = app.getInteriorLights(); lc.onchange = () => app.setInteriorLights(lc.checked);
+  const la = $('lightsAutoCb'); if (la && app.setLightsAuto) { la.checked = app.getLightsAuto(); la.onchange = () => app.setLightsAuto(la.checked); app.on('lightsauto', e => { la.checked = !!e.auto; }); }
   app.on('lights', e => { lc.checked = e.on; });
   $('roofCb').onchange = e => { roofOn = e.target.checked; applyVisibility(); };
   $('labelsCb').onchange = e => { labelsOn = e.target.checked; decor(); };
@@ -166,16 +203,17 @@ function buildLook() {
 }
 
 // ---------- search list and states ----------
-const stateBadge = n => (n.c === 'IfcDoor' || n.c === 'IfcWindow') && app.getState(n.n) ? `<span class="stb" data-id="${n.n}">${esc(app.getState(n.n))}</span>` : '';
+const stateText = v => dl('stateValues', v, v);
+const stateBadge = n => (n.c === 'IfcDoor' || n.c === 'IfcWindow') && app.getState(n.n) ? `<span class="stb" data-id="${n.n}">${esc(stateText(app.getState(n.n)))}</span>` : '';
 function buildList(q) {
   const ul = $('list'); ul.innerHTML = '';
   const pool = view.result ? view.result.idxs.map(nodeAt) : app.graph.nodes;
-  let shown = 0;
+  let shown = 0; const vq = q ? searchVariants(q) : [];
   for (const n of pool) {
-    if (q && !n.l.toLowerCase().includes(q)) continue;
-    if (++shown > 400) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = '… refine the search to see more'; ul.appendChild(li); break; }
+    if (q && !vq.some(v => nameForms(n).includes(v))) continue;
+    if (++shown > 400) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = t('… refine the search to see more'); ul.appendChild(li); break; }
     const li = document.createElement('li'); li.tabIndex = -1; li.setAttribute('role', 'option');
-    li.innerHTML = `<span>${esc(n.l)}${stateBadge(n)}</span><span class="m">${pretty(n.c)}</span>`;
+    li.innerHTML = `<span>${esc(n.k === 'Space' ? roomName(n.n, n.l) : elemName(n))}${stateBadge(n)}</span><span class="m">${pretty(n.c)}</span>`;
     li.onclick = () => select(n);
     ul.appendChild(li);
   }
@@ -183,7 +221,7 @@ function buildList(q) {
   if (q && !view.result) for (const fn of searchProviders) { try { for (const it of fn(q).slice(0, 80)) {
     const li = document.createElement('li'); li.tabIndex = -1; li.setAttribute('role', 'option'); li.innerHTML = `<span>${esc(it.label)}</span><span class="m">${esc(it.tag || '')}</span>`; li.onclick = it.run; ul.appendChild(li); extra++; } } catch (e) { console.error('[building] search provider failed', e); } }
   const first = ul.querySelector('li[role=option]'); if (first) first.tabIndex = 0;
-  $('count').textContent = view.result ? `(result: ${view.result.idxs.length})` : `(${app.graph.nodes.length}${extra ? ' + ' + extra : ''})`;
+  $('count').textContent = view.result ? t('(result: {n})', { n: view.result.idxs.length }) : `(${app.graph.nodes.length}${extra ? ' + ' + extra : ''})`;
 }
 function listKeys() {
   const ul = $('list');
@@ -197,10 +235,11 @@ function listKeys() {
 function buildStates() {
   const box = $('statesList'); box.innerHTML = '';
   const items = app.stateList().filter(s => s.kind === 'door' || s.kind === 'window');
-  items.sort((a, b) => a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label));
+  const shown = s => { const n = app.nodeByGuid.get(s.id); return n ? elemName(n) : s.label; };
+  items.sort((a, b) => a.kind.localeCompare(b.kind) || shown(a).localeCompare(shown(b)));
   items.forEach(s => {
     const row = document.createElement('div'); row.className = 'strow'; row.dataset.id = s.id;
-    row.innerHTML = `<button class="lnk stl" type="button">${esc(s.label)}</button><button class="btn sm stb" type="button" ${s.values.length > 1 ? 'title="Change the state"' : 'disabled title="Fixed: it cannot be opened"'}>${esc(s.state)}</button>`;
+    row.innerHTML = `<button class="lnk stl" type="button">${esc(shown(s))}</button><button class="btn sm stb" type="button" ${s.values.length > 1 ? `title="${esc(t('Change the state'))}"` : `disabled title="${esc(t('Fixed: it cannot be opened'))}"`}>${esc(stateText(s.state))}</button>`;
     row.querySelector('.stl').onclick = () => select(s.id);
     row.querySelector('.stb').onclick = () => app.toggleState(s.id);
     box.appendChild(row);
@@ -210,8 +249,8 @@ function buildStates() {
   $('openAll').onclick = all('open'); $('closeAll').onclick = all('closed');
 }
 function onState(e) {
-  document.querySelectorAll(`.stb[data-id="${e.id}"]`).forEach(b => { b.textContent = e.state; });
-  const row = document.querySelector(`.strow[data-id="${e.id}"] .stb`); if (row) row.textContent = e.state;
+  document.querySelectorAll(`.stb[data-id="${e.id}"]`).forEach(b => { b.textContent = stateText(e.state); });
+  const row = document.querySelector(`.strow[data-id="${e.id}"] .stb`); if (row) row.textContent = stateText(e.state);
   if (view.selected && (view.selected.n === e.id || (view.selected.pick && view.selected.id === e.id))) renderInfo(view.selected);
 }
 
@@ -284,7 +323,7 @@ export function renderInfo(n) { renderInspector($('info'), n, deps); }
 function exampleText(ex) { return QNS + (ex.pre || '') + '\n' + ex.q; }
 function addExampleButtons(from, title) {
   const box = $('queries');
-  if (title) { const h = document.createElement('div'); h.className = 'svc-h'; h.textContent = title; box.appendChild(h); }
+  if (title) { const h = document.createElement('div'); h.className = 'svc-h'; h.textContent = t(title); box.appendChild(h); }
   for (let k = from; k < EXAMPLES.length; k++) {
     const ex = EXAMPLES[k];
     const b = document.createElement('button'); b.type = 'button'; b.className = 'scen-btn qbtn'; b.innerHTML = `${esc(ex.label)}<small>${esc(ex.desc || '')}</small>`; b.title = ex.desc || ''; b.onclick = () => runExample(k); box.appendChild(b);
@@ -305,13 +344,13 @@ async function runExample(k) {
   [...document.querySelectorAll('.qbtn')].forEach((b, j) => b.classList.toggle('on', j === k));
   if (app.console) app.console.setText(exampleText(ex));
   if (!ex.run) {   // a query that only the engine can answer (the services group)
-    const msg = $('qmeta'); msg.hidden = false; msg.textContent = 'running on the graph…';
+    const msg = $('qmeta'); msg.hidden = false; msg.textContent = t('running on the graph…');
     try { const j = await runSparql(exampleText(ex), m => { msg.textContent = m; }); const r = toResult(ex.label, j); r.query = exampleText(ex); r.source = 'ready'; showResult(r, { open: true }); }
-    catch (e) { msg.textContent = 'Query error: ' + (e.message || e); }
+    catch (e) { msg.textContent = t('Query error: {msg}', { msg: e.message || e }); }
     return;
   }
   const t0 = performance.now(); const { idxs, rows } = ex.run(app.graph.nodes);
-  if (app.log) app.log('info', 'query', `${ex.label}: ${rows.length} rows (from the index) · ${Math.round(performance.now() - t0)} ms`);
+  if (app.log) app.log('info', 'query', `${ex.label}: ${t('{n} rows (from the index)', { n: rows.length })} · ${Math.round(performance.now() - t0)} ms`);
   showResult({ label: ex.label, cols: ex.cols, rows, idxs: [...new Set(idxs)], query: exampleText(ex), source: 'ready' }, { open: true });
 }
 export async function runCustom(q, { quiet } = {}) {
@@ -329,7 +368,7 @@ export function showResult(r, opts = {}) {
   buildList($('search').value.trim().toLowerCase()); renderResultLayer(); renderInfo(null);
   if (app.mode === 'orbit' && opts.frame !== false) frameSet(r.idxs);
   const vis = r.idxs.filter(i => objOf(nodeAt(i))).length, np = (r.picks || []).length;
-  const meta = $('qmeta'); meta.hidden = false; meta.textContent = `${r.idxs.length + np} matched${vis < r.idxs.length ? ` · ${vis} in 3D` : ''}${np ? ` · ${np} services` : ''}`;
+  const meta = $('qmeta'); meta.hidden = false; meta.textContent = [t('{n} matched', { n: r.idxs.length + np }), vis < r.idxs.length ? t('{n} in 3D', { n: vis }) : '', np ? t('{n} services', { n: np }) : ''].filter(Boolean).join(' · ');
   app.resultPicks = r.picks || [];
   app.emit('result', { ...lastQuery, picks: app.resultPicks });
 }
@@ -345,8 +384,8 @@ function renderResultLayer() {
   const el = $('resultLayer');
   if (!view.result) { el.innerHTML = ''; return; }
   el.innerHTML = `<label class="sys" style="border-top:1px solid var(--line);margin-top:8px;padding-top:6px"><input type="checkbox" id="resultToggle" ${view.resultVisible ? 'checked' : ''}>
-    <span class="swatch" style="background:var(--c-res)"></span>Query result <span class="muted">(${view.result.idxs.length + (view.result.picks || []).length})</span>
-    <span style="flex:1"></span><button class="btn ghost sm" type="button" id="resultClear" title="Clear the query result">Clear</button></label>`;
+    <span class="swatch" style="background:var(--c-res)"></span>${esc(t('Query result'))} <span class="muted">(${view.result.idxs.length + (view.result.picks || []).length})</span>
+    <span style="flex:1"></span><button class="btn ghost sm" type="button" id="resultClear" title="${esc(t('Clear the query result'))}">${esc(t('Clear'))}</button></label>`;
   $('resultToggle').onchange = e => { view.resultVisible = e.target.checked; restyle(); };
   $('resultClear').onclick = clearResult;
 }
@@ -387,7 +426,7 @@ function setupPicking() {
       removeEventListener('pointerup', up);
       if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 5) return;
       const hit = pickAt(ev.clientX, ev.clientY);
-      if (hit) select(hit.id);
+      if (hit) select(hit.id); else if (app.selectedInfo && app.selectedInfo()) clearSelection();   // a click on nothing lets go of the selection
     };
     addEventListener('pointerup', up);
   });
@@ -419,5 +458,9 @@ export function initUI() {
   applyVisibility(); restyle();
   Object.assign(app, { select, clearSelection, registerInfo, registerPickable, registerLayer, registerSearch, addExamples, pickables, setVisibility, getVisibility: visibility,
     showResult, clearResult, selectedInfo, applyVisibility, lastQueryInfo, normClass, restyle, refreshInfo: () => renderInfo(view.selected), rebuildList: () => buildList($('search').value.trim().toLowerCase()),
-    pickAt, setAllClasses, setAllStoreys, setClassVisible, setStoreyVisible, classCountOf: classCount, runCustom, uiView: view });
+    pickAt, setAllClasses, setAllStoreys, setClassVisible, setStoreyVisible, classCountOf: classCount, runCustom, uiView: view,
+    hideElement, showElement, showHiddenElements, hiddenElements, isolateClass, isolatedClass });
+  app.on('reset', e => { if (hiddenIds.size && e && (e.scope === 'view' || e.scope === 'all')) showHiddenElements(); });
+  // the context menu (right click, long press): a module of its own, loaded after the first frame
+  import('./contextmenu.js').then(m => m.initContextMenu()).catch(e => console.warn('[building] context menu did not start', e));
 }

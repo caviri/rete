@@ -11,24 +11,29 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { app } from './app.js';
 
 export const HOUSE_CENTER = new THREE.Vector3(6, 5, 2.2);
+// The first view: from above, looking down at the house from outside the front door (west wall), standing to its right.
+export const DEFAULT_VIEW_DIR = new THREE.Vector3(-0.8, -0.55, 0.72).normalize();
+app.DEFAULT_VIEW_DIR = DEFAULT_VIEW_DIR;
 const DEFAULT_BOX = new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.1), new THREE.Vector3(12.8, 10.8, 6.4));
 
 // quality levels: pixel ratio cap, shadow map size (0 = off), texture anisotropy, scenery density and its animation rate (0 = still)
 export const LEVELS = {
   low: { pr: 1, shadow: 0, aniso: 1, density: 0.35, fps: 0 },
-  medium: { pr: 1.5, shadow: 1024, aniso: 4, density: 0.7, fps: 24 },
-  high: { pr: 2, shadow: 2048, aniso: 8, density: 1, fps: 60 },
+  medium: { pr: 1.5, shadow: 2048, aniso: 4, density: 0.7, fps: 24 },
+  high: { pr: 2, shadow: 3072, aniso: 8, density: 1, fps: 60 },
 };
 
 let renderer, scene, camera, controls, stage;
 let dirty = true, dirtyAll = true, dirty3d = false, last = performance.now(), shadowDirty = true;
 const tickers = new Set(), beforeRender = new Set();
 let sun, moon, hemi, amb, sky, ground, contact, fog;
-let sunElev = 30, quality = 'high', lightsOn = false, lightsManual = false, qualityAuto = true;
+let sunElev = 30, quality = 'high', lightsOn = false, lightsManual = false, qualityAuto = true, autoNight = null;
 let envTex = null;
 const interiorGroup = new THREE.Group();
 const sunDir = new THREE.Vector3(0, 0, 1);
 const perf = { renderMs: 0, frameMs: 0, slow: 0 };
+// the weather's hold on the light (weather-fx.js; the defaults are the page without weather): sun and sky multipliers (night is not touched), grey sky, sun disc visibility, a flash, wet ground, fog distance factor
+const wxL = { sun: 1, sky: 1, grey: 0, sunVis: 1, flash: 0, wet: 0, fogK: 1 };
 
 const cl = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { const t = cl((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -158,12 +163,15 @@ export function initScene(stageEl) {
 
   Object.assign(app, { scene, camera, renderer, controls, house, HOUSE_CENTER, sky, ground, perf });
   Object.assign(app, {
-    requestRender, renderNow, addTicker, animateCam, focus, buildEnv, addBeforeRender,
-    applySun, setQuality, getQuality: () => quality, qualityLevels: () => LEVELS, getQualityAuto: () => qualityAuto,
+    requestRender, renderNow, addTicker, animateCam, glideCamera, focus, buildEnv, addBeforeRender,
+    applySun, setMoon, setQuality, refitShadow, setWeatherLight, getQuality: () => quality, qualityLevels: () => LEVELS, getQualityAuto: () => qualityAuto,
     setInteriorLights, getInteriorLights: () => lightsOn,
     setRoomLights, interiorLightGroup: interiorGroup,
     getSunDirection: () => sunDir.clone(), frameAll, isAnimating: () => tickers.size > 0, shadowDirty: () => { shadowDirty = true; },
-    resetLights: () => { lightsManual = false; app.setInteriorLights(sunElev < 4, true); },
+    resetLights: () => { lightsManual = false; autoNight = sunElev < 4; app.setInteriorLights(sunElev < 4, true); app.emit('lightsauto', { auto: true }); },
+    // automatic lights by the hour: on = they follow dusk and dawn from now on (and take the state of this hour); off = they stay as they are
+    setLightsAuto: on => { if (on) app.resetLights(); else if (!lightsManual) { lightsManual = true; app.emit('lightsauto', { auto: false }); } return !lightsManual; },
+    getLightsAuto: () => !lightsManual,
     frameCount: 0, lighting: { sun: () => sun, hemi: () => hemi, amb: () => amb, ground: () => ground, contact: () => contact, fog: () => fog },
   });
   app.applySunDefault = () => applySun(new THREE.Vector3(0.2, -0.45, 0.87).normalize(), 55);
@@ -190,6 +198,9 @@ function contactTexture() {
   const g = c.getContext('2d'); g.clearRect(0, 0, 128, 128);
   g.shadowColor = 'rgba(0,0,0,.85)'; g.shadowBlur = 15; g.fillStyle = '#000';
   g.fillRect(26, 28, 76, 72);   // ~ house footprint inside the 21 x 19 m plane
+  // fade to nothing before the edge of the plane: no visible square
+  g.shadowColor = 'transparent'; g.globalCompositeOperation = 'destination-in';
+  const rg = g.createRadialGradient(64, 64, 22, 64, 64, 62); rg.addColorStop(0, '#fff'); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
@@ -267,16 +278,47 @@ function updateClip() {
   if (Math.abs(near - camera.near) > camera.near * 0.08 || far !== camera.far) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); }
 }
 // ---------- camera ----------
-function animateCam(pos, target, ms = 600) {
-  const a = { p0: camera.position.clone(), p1: pos.clone(), t0: controls.target.clone(), t1: target.clone(), s: performance.now(), d: ms };
+// A move of the orbit camera to another point of view: the target slides, the camera swings around it on an arc (distance,
+// heading and height each eased), so it does not cut through the house. The time grows with how far it goes.
+const easeSoft = k => k * k * k * (k * (k * 6 - 15) + 10);   // smootherstep: no jerk at either end
+const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+function animateCam(pos, target, ms) {
+  const p0 = camera.position.clone(), t0 = controls.target.clone(), t1 = target.clone();
+  const o0 = p0.clone().sub(t0), o1 = pos.clone().sub(t1);
+  const r0 = o0.length() || 1e-6, r1 = o1.length() || 1e-6;
+  const az0 = Math.atan2(o0.y, o0.x), el0 = Math.asin(Math.max(-1, Math.min(1, o0.z / r0)));
+  let az1 = Math.atan2(o1.y, o1.x); const el1 = Math.asin(Math.max(-1, Math.min(1, o1.z / r1)));
+  while (az1 - az0 > Math.PI) az1 -= 2 * Math.PI; while (az1 - az0 < -Math.PI) az1 += 2 * Math.PI;
+  if (ms == null) { const turn = Math.abs(az1 - az0) + Math.abs(el1 - el0), far = t0.distanceTo(t1) + Math.abs(r1 - r0); ms = Math.max(650, Math.min(1700, 650 + turn * 330 + far * 22)); }
+  if (reducedMotion()) ms = Math.min(ms, 1);
+  const s = performance.now();
   const off = addTicker(() => {
-    const k = Math.min(1, (performance.now() - a.s) / a.d), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-    camera.position.lerpVectors(a.p0, a.p1, e); controls.target.lerpVectors(a.t0, a.t1, e);
+    const k = Math.min(1, (performance.now() - s) / ms), e = easeSoft(k);
+    const r = r0 + (r1 - r0) * e, az = az0 + (az1 - az0) * e, el = el0 + (el1 - el0) * e;
+    controls.target.lerpVectors(t0, t1, e);
+    camera.position.set(controls.target.x + r * Math.cos(el) * Math.cos(az), controls.target.y + r * Math.cos(el) * Math.sin(az), controls.target.z + r * Math.sin(el));
     camera.lookAt(controls.target);
     if (k >= 1) return false;
   }, { scope: '3d' });
   animateCam.cancel && animateCam.cancel();
   animateCam.cancel = off;
+}
+// A glide of the camera itself from where it is to a pose (position, orientation, field of view): entering and leaving first
+// person. Resolves when it has arrived (at once with reduced motion). A new glide or animateCam ends the one before.
+function glideCamera(to, ms = 1000) {
+  return new Promise(resolve => {
+    const p0 = camera.position.clone(), q0 = camera.quaternion.clone(), f0 = camera.fov, s = performance.now();
+    if (reducedMotion()) ms = 1;
+    const off = addTicker(() => {
+      const k = Math.min(1, (performance.now() - s) / ms), e = easeSoft(k);
+      camera.position.lerpVectors(p0, to.pos, e);
+      camera.quaternion.slerpQuaternions(q0, to.quat, e);
+      if (to.fov) { camera.fov = f0 + (to.fov - f0) * e; camera.updateProjectionMatrix(); }
+      if (k >= 1) { resolve(true); return false; }
+    }, { scope: '3d' });
+    animateCam.cancel && animateCam.cancel();
+    animateCam.cancel = () => { off(); resolve(false); };
+  });
 }
 const boxOf = o => {
   if (!o) return new THREE.Box3();
@@ -300,13 +342,16 @@ export function frameAll(snap) {
   const box = app.houseBox || new THREE.Box3().setFromObject(app.house); if (box.isEmpty()) return;
   const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
   const dist = (Math.max(size.x, size.y, size.z) / 2) / Math.tan(camera.fov * Math.PI / 360) * 1.55;
-  const dir = new THREE.Vector3(0.85, -0.95, 0.5).normalize();
+  const dir = DEFAULT_VIEW_DIR.clone();
   const pos = c.clone().add(dir.multiplyScalar(dist));
   if (snap) { camera.position.copy(pos); controls.target.copy(c); camera.lookAt(c); controls.update(); requestRender(); }
   else animateCam(pos, c);
 }
 
-// ---------- the shadow camera, fitted to the house ----------
+// ---------- the shadow camera, fitted to the house and the trees around it ----------
+// The frustum covers the house and the tall trees within about 12 m of its walls (scenery.js lists their boxes), so the
+// trees shade the house and the garden, and not the far forest: the shadow map stays sharp on the house. What is outside the
+// frustum is lit. Called when the sun moves, when the scenery appears or goes, and when the quality changes.
 const corner = new THREE.Vector3(), look = new THREE.Vector3();
 function fitShadow() {
   const b = app.houseBox || DEFAULT_BOX, sc = sun.shadow.camera;
@@ -314,13 +359,32 @@ function fitShadow() {
   sc.position.setFromMatrixPosition(sun.matrixWorld); sc.lookAt(look.setFromMatrixPosition(sun.target.matrixWorld));
   sc.updateMatrixWorld(); sc.matrixWorldInverse.copy(sc.matrixWorld).invert();
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
-  for (let i = 0; i < 8; i++) {
-    corner.set(i & 1 ? b.max.x + 0.3 : b.min.x - 0.3, i & 2 ? b.max.y + 0.3 : b.min.y - 0.3, i & 4 ? b.max.z + 0.3 : b.min.z - 0.3).applyMatrix4(sc.matrixWorldInverse);
-    x0 = Math.min(x0, corner.x); x1 = Math.max(x1, corner.x); y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y); z0 = Math.min(z0, corner.z); z1 = Math.max(z1, corner.z);
-  }
+  const add = (bx, pad) => {
+    for (let i = 0; i < 8; i++) {
+      corner.set(i & 1 ? bx.max.x + pad : bx.min.x - pad, i & 2 ? bx.max.y + pad : bx.min.y - pad, i & 4 ? bx.max.z + pad : bx.min.z - pad).applyMatrix4(sc.matrixWorldInverse);
+      x0 = Math.min(x0, corner.x); x1 = Math.max(x1, corner.x); y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y); z0 = Math.min(z0, corner.z); z1 = Math.max(z1, corner.z);
+    }
+  };
+  add(b, 0.3);
+  const boxes = app.scenery && app.scenery.shadowBoxes ? app.scenery.shadowBoxes() : [];
+  for (const t of boxes) add(t, 0.2);
   sc.left = x0; sc.right = x1; sc.bottom = y0; sc.top = y1; sc.near = Math.max(0.1, -z1 - 1); sc.far = -z0 + 1;
   sc.updateProjectionMatrix();
 }
+function refitShadow() { if (sun && sun.castShadow) { fitShadow(); shadowDirty = true; requestRender(); } }
+
+// ---------- the moon (sun.js computes where it is) ----------
+// A faint cool directional light from where the Moon is, only while the sun is down and the Moon is up, scaled by the lit fraction
+// of its disc. By day it is 0: the daytime lighting does not change. No shadows from it.
+let moonE = 30, moonSt = null;
+function updateMoonLight() {
+  if (!moon) return;
+  const night = 1 - smooth(-12, 2, moonE);
+  if (!moonSt) { moon.intensity = 0; return; }
+  moon.position.copy(HOUSE_CENTER).addScaledVector(moonSt.dir.clone().setZ(Math.max(moonSt.dir.z, 0.05)).normalize(), 60);
+  moon.intensity = 0.5 * night * smooth(-1, 8, moonSt.altitude) * (0.1 + 0.9 * moonSt.phase);
+}
+export function setMoon(m) { moonSt = m; updateMoonLight(); app.lastMoon = m; app.emit('moon', m); requestRender(); }
 
 // ---------- the sun (sun.js computes where it is; this lights the scene) ----------
 // dir: unit vector from the house toward the sun, in the model frame. e: elevation in degrees.
@@ -329,28 +393,38 @@ export function applySun(dir, e) {
   const day = smooth(-1, 9, e), warm = smooth(0, 32, e);
   sun.position.copy(HOUSE_CENTER).addScaledVector(sunDir.clone().setZ(Math.max(sunDir.z, 0.06)).normalize(), 55);
   sun.color.set('#ff8c45').lerp(tmpB.set('#fff0da'), warm);
-  sun.intensity = 3.4 * day;
-  moon.intensity = 0.55 * (1 - smooth(-12, 2, e));
+  sun.intensity = 4.0 * day * wxL.sun;
+  moonE = e; updateMoonLight();
   const k = skyAt(e);
+  if (wxL.grey > 0) { const g = wxL.grey * day, gr = c => { const l = (c.r * 0.3 + c.g * 0.59 + c.b * 0.11) * 0.85; c.r += (l - c.r) * g; c.g += (l - c.g) * g; c.b += (l - c.b) * g; }; gr(k.top); gr(k.hor); }
   const u = sky.material.uniforms;
   u.top.value.copy(k.top); u.hor.value.copy(k.hor); u.bot.value.copy(k.hor).multiplyScalar(0.55);
-  u.sunDir.value.copy(sunDir); u.sunCol.value.copy(sun.color); u.glow.value = smooth(-4, 6, e);
-  fog.color.copy(k.hor);
+  u.sunDir.value.copy(sunDir); u.sunCol.value.copy(sun.color); u.glow.value = smooth(-4, 6, e) * wxL.sunVis;
+  fog.color.copy(k.hor); fog.near = 120 * wxL.fogK; fog.far = 600 * wxL.fogK;
   hemi.color.copy(k.top).lerp(tmpB.set('#ffffff'), 0.45);
-  hemi.groundColor.set('#3c372c').lerp(k.hor, 0.15);
-  hemi.intensity = 0.1 + 1.25 * smooth(-10, 20, e);
-  amb.intensity = 0.04 + 0.4 * day;
-  ground.material.color.set('#5d7a43').multiplyScalar(0.18 + 0.82 * smooth(-12, 14, e));
-  contact.material.opacity = (renderer.shadowMap.enabled ? 0.3 : 0.55) * (0.4 + 0.6 * day);
+  hemi.groundColor.set('#2c2a22').lerp(k.hor, 0.15);
+  hemi.intensity = (0.1 + 0.8 * smooth(-10, 20, e) + 0.32 * (1 - smooth(-12, 2, e))) * (1 + (wxL.sky - 1) * day) + 1.4 * wxL.flash;   // a little more sky fill at night, none by day   // less sky fill than before: the sun and its shadows model the faces
+  amb.intensity = (0.03 + 0.1 * day + 0.05 * (1 - smooth(-12, 2, e))) * (1 + (wxL.sky - 1) * day) + 0.5 * wxL.flash;
+  ground.material.color.set('#5d7a43').multiplyScalar((0.18 + 0.82 * smooth(-12, 14, e)) * (1 - 0.3 * wxL.wet)); ground.material.roughness = 1 - 0.4 * wxL.wet;
+  contact.material.opacity = (renderer.shadowMap.enabled ? 0.3 : 0.55) * (0.4 + 0.6 * day) * (0.5 + 0.5 * wxL.sun);
   renderer.toneMappingExposure = 1 + 0.25 * (1 - day);
   if (app.envMaterials) for (const m of app.envMaterials) m.envMapIntensity = (m.userData.envBase ?? 1) * (0.12 + 0.88 * day);
   sunElev = e;
   if (sun.castShadow && e > 0.5) { fitShadow(); shadowDirty = true; }
-  if (!lightsManual) setInteriorLights(e < 4, true);
+  // automatic lights: on at dusk, off at dawn. Only the change of day and night acts, so a light switched by hand in between stays as it is.
+  { const night = e < 4; if (!lightsManual && night !== autoNight) { autoNight = night; setInteriorLights(night, true); } else if (lightsManual) autoNight = night; }
   app.lastSun = { dir: sunDir.clone(), elevation: e, color: sun.color.clone(), day, sky: k };
   app.emit('sunlight', app.lastSun);
   requestRender();
 }
+
+// The weather's light (weather-fx.js): { sun, sky, grey, sunVis, flash, wet, fogK } multipliers; null puts everything back. One applySun, one render.
+export function setWeatherLight(o) {
+  const n = Object.assign({ sun: 1, sky: 1, grey: 0, sunVis: 1, flash: 0, wet: 0, fogK: 1 }, o || {});
+  if (Object.keys(wxL).every(k => Math.abs(wxL[k] - n[k]) < 1e-4)) return false;
+  Object.assign(wxL, n); if (sun) applySun(sunDir.clone(), sunElev); return true;
+}
+export const weatherLight = () => ({ ...wxL });
 
 // ---------- quality ----------
 export function setQuality(q, silent) {
@@ -388,7 +462,7 @@ export function setRoomLights(rooms) {
   setInteriorLights(lightsOn, true);
 }
 export function setInteriorLights(on, auto) {
-  if (!auto) lightsManual = true;
+  if (!auto && !lightsManual) { lightsManual = true; app.emit && app.emit('lightsauto', { auto: false }); }
   const changed = lightsOn !== !!on;
   lightsOn = !!on;
   interiorGroup.children.forEach(l => { l.intensity = lightsOn ? l.userData.base : 0; });

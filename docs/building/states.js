@@ -178,15 +178,21 @@ function articulate(node, mesh) {
     const rest = [];
     for (const c of comps) {
       if (panelsAll.includes(c)) continue;
-      const owner = panelsAll.find(p => p.box.clone().expandByScalar(0.03).containsPoint(c.center));
+      // a part belongs to a panel when it sits in it and is no wider or taller than it: the outer frame spans the whole unit, its centre
+      // falls in the middle panel, and it must stay in the wall
+      const owner = panelsAll.find(p => p.box.clone().expandByScalar(0.03).containsPoint(c.center) && c.size[wAx] <= p.size[wAx] + 0.08 && c.size.z <= p.size.z + 0.08);
       if (owner) owned.get(owner).push(c); else rest.push(c);
     }
     frame = rest;
-    const movingComps = [moving, ...owned.get(moving)];
-    units = [{ comps: movingComps, roles: movingComps.map(c => c === moving ? 'glass' : partRole(c, true)) }];
-    for (const p of panelsAll) if (p !== moving) { fixedParts.push({ c: p, role: 'glass' }); owned.get(p).forEach(c => fixedParts.push({ c, role: partRole(c, true) })); }
+    // A unit of n panels opens like a telescope: every panel but the last one slides, the first by (n-1) x travel, the next by
+    // (n-2) x travel ..., and they end stacked on the last, fixed one. With two panels this is the plain sliding door.
+    const order = sgn > 0 ? panelsAll.slice() : panelsAll.slice().reverse(), nP = order.length;
+    const mulOf = p => (nP > 1 ? nP - 1 - order.indexOf(p) : 1);
+    const movers = nP > 1 ? order.slice(0, nP - 1) : [moving];
+    units = movers.map(p => { const cs = [p, ...owned.get(p)]; return { comps: cs, roles: cs.map(c => c === p ? 'glass' : partRole(c, true)), slideMul: mulOf(p) }; });
+    for (const p of panelsAll) if (!movers.includes(p)) { fixedParts.push({ c: p, role: 'glass' }); owned.get(p).forEach(c => fixedParts.push({ c, role: partRole(c, true) })); }
     const pb = new THREE.Box3(); panelsAll.forEach(p => pb.union(p.box));
-    slide = { dir: dirv, travel, panels: panelsAll.map(p => ({ box: p.box.clone(), moving: p === moving })), side: Math.sign(moving.center[tAx] - (frame[0] || comps[0]).center[tAx]) || 1 };
+    slide = { dir: dirv, travel, panels: panelsAll.map(p => ({ box: p.box.clone(), moving: movers.includes(p), travel: movers.includes(p) ? travel * mulOf(p) : 0 })), side: Math.sign(moving.center[tAx] - (frame[0] || comps[0]).center[tAx]) || 1 };
   } else if (kind === 'window') {
     const big = comps[0], rest = comps.slice(1);
     frame = [big];
@@ -231,6 +237,17 @@ function articulate(node, mesh) {
   // 2. hinges (or the track of a sliding panel)
   const leaves = [];
   const frameCenter = (frame[0] || comps[0]).center;
+  // A leaf of a two-leaf window that would swing into a shower is held shut: the window then works as a one-leaf window and the
+  // other leaf has the handle (the bathroom: its left leaf would open into the shower).
+  const wI = wAx === 'x' ? 0 : 1, tI = tAx === 'x' ? 0 : 1;
+  const held = units.map(u => {
+    if (kind !== 'window' || units.length < 2 || !app.systems || !app.systems.nodes) return false;
+    const b = new THREE.Box3(); u.comps.forEach(c => b.union(c.box));
+    const w = b.max[wAx] - b.min[wAx], mid = (b.min[tAx] + b.max[tAx]) / 2, sw = swingSide(node, mid, tAx);
+    return app.systems.nodes.some(n => n.type === 'shower' && n.p && n.p[wI] > b.min[wAx] - 0.9 && n.p[wI] < b.max[wAx] + 0.9 && (n.p[tI] - mid) * sw > -0.2 && Math.abs(n.p[tI] - mid) < w + 0.5 && n.p[2] > b.min.z - 1.5 && n.p[2] < b.max.z + 1);
+  });
+  if (held.every(Boolean)) held.fill(false);
+  const activeUnit = Math.max(0, held.indexOf(false));
   units.forEach((u, ui) => {
     const box = new THREE.Box3(); u.comps.forEach((c, k) => { if (u.roles[k] !== 'handle') box.union(c.box); });
     if (box.isEmpty()) u.comps.forEach(c => box.union(c.box));
@@ -267,7 +284,7 @@ function articulate(node, mesh) {
     if (u.pane) {   // a casement: the sash ring around the pane and a handle, so the whole thing opens, not just the glass
       mk(sashGeometry(u.pane, wAx, tAx, tiltPivot), 'sash', 'sash' + ui);
       if (stile[ui] && stile[ui].length) mk(subGeometry(geom, [{ tris: stile[ui] }], tiltPivot), 'frame', 'stile' + ui);   // its half of the meeting stile
-      const active = units.length < 2 || ui === 0;   // two leaves: the first one has the handle and is the one that tilts; the other is held shut
+      const active = units.length < 2 || ui === activeUnit;   // two leaves: the first one has the handle and is the one that tilts; the other is held shut
       u.active = active;
       const free = hingeEnd === 'lo' ? u.pane.box.max[wAx] : u.pane.box.min[wAx], hc = new THREE.Vector3();
       hc[wAx] = free + (hingeEnd === 'lo' ? -0.05 : 0.05); hc[tAx] = (u.pane.box.min[tAx] + u.pane.box.max[tAx]) / 2 + swing * 0.03; hc.z = u.pane.center.z;
@@ -275,7 +292,7 @@ function articulate(node, mesh) {
       if (active) mk(hg, 'handle', 'handle' + ui);
     }
     grp.add(pOpen);
-    leaves.push({ pOpen, pTilt, signO, maxO: slide ? 0 : maxO, axisT: wAx, signT, maxT: kind === 'window' && u.active !== false ? 13 * Math.PI / 180 : 0, hingeEnd, hinge: H.clone(), dirClosed: d.clone(), swing: swingV.clone(), slide: slide ? { v: slide.dir.clone(), t: slide.travel, home: H.clone().addScaledVector(dirOf(tAx), slide.side * 0.003) } : null, source });   // a sliding panel runs on a slightly offset track: the panels never share a plane
+    leaves.push({ pOpen, pTilt, signO, held: !!held[ui], maxO: slide || held[ui] ? 0 : maxO, axisT: wAx, signT, maxT: kind === 'window' && u.active !== false ? 13 * Math.PI / 180 : 0, hingeEnd, hinge: H.clone(), dirClosed: d.clone(), swing: swingV.clone(), slide: slide ? { v: slide.dir.clone(), t: slide.travel * (u.slideMul || 1), home: H.clone().addScaledVector(dirOf(tAx), slide.side * 0.012 * (u.slideMul || 1)) } : null, source });   // a sliding panel runs on a slightly offset track: the panels never share a plane
   });
 
   mesh.parent.add(grp); mesh.parent.remove(mesh);

@@ -9,14 +9,23 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { app } from './app.js';
+import { t, applyStatic } from './i18n.js';
 import { initScene } from './scene.js';
 import './logs.js';   // the log starts with the page (errors, loads); the shell's tabs come later
 
+// the page's language: the static markup (data-i18n attributes) and the title; every other module draws its text with t()
+applyStatic();
+document.title = t('FZK-Haus 3D Explorer — a building as a knowledge graph');
+
 const DATA = 'https://data.graphplaza.com/cad/fzk-viewer.json';
 // Optional systems layer, on R2; 404 until it is uploaded. Nothing is kept in docs/.
-export const SYSTEMS_JSON = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-11-28.json';
-export const SYSTEMS_RETE = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-11-28.rete';
+export const SYSTEMS_JSON = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-11-29.json';
+export const SYSTEMS_RETE = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-11-29.rete';
 app.SYSTEMS_JSON = SYSTEMS_JSON; app.SYSTEMS_RETE = SYSTEMS_RETE;
+// Optional weather layer (hourly weather at the site: the typical year and 2025), on R2; 404 until it is uploaded. See weather.js and CONTRACT.md of the data.
+export const WEATHER_JSON = 'https://data.graphplaza.com/cad/fzk-haus-weather-2026-11-29.json';
+export const WEATHER_RETE = 'https://data.graphplaza.com/cad/fzk-haus-weather-2026-11-29.rete';
+app.WEATHER_JSON = WEATHER_JSON; app.WEATHER_RETE = WEATHER_RETE;
 
 let resolveReady;
 app.readyPromise = new Promise(r => { resolveReady = r; });
@@ -45,21 +54,30 @@ async function fetchSystems() {
   } catch { return null; }
 }
 
+async function fetchWeather() {
+  try {
+    const r = await fetch(WEATHER_JSON);
+    if (!r.ok) return null;                 // 404 is the normal case until the weather file exists: the page runs as before
+    const j = await r.json();
+    return j && j.series && j.sources ? j : null;
+  } catch { return null; }
+}
+
 // ---------- modules that load on first use ----------
-let walkP = null, thermalP = null, sceneryP = null;
+let walkP = null, thermalP = null, sceneryP = null, energyP = null;
 // A stand-in for app.walk until walk.js is loaded: reading it is free, using it loads the module.
 function walkStub() {
   const load = () => app.loadWalk();
   const key = e => {
     if (e.key.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey) return;
     const a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
-    e.preventDefault(); load().then(w => w.enter());
+    e.preventDefault(); load().then(w => w.enter({ animate: true }));
   };
   addEventListener('keydown', key);
   app._walkKey = key;
   app.walk = {
     stub: true, active: false, info: () => ({ active: false }),
-    enter: async o => (await load()).enter(o), leave: async () => (await load()).leave(), toggle: async () => (await load()).toggle(),
+    enter: async o => (await load()).enter(o), leave: async o => (await load()).leave(o), toggle: async () => (await load()).toggle(),
     teleport: async (...a) => (await load()).teleport(...a), findFree: async (...a) => (await load()).findFree(...a),
   };
 }
@@ -74,7 +92,22 @@ app.loadThermal = () => thermalP || (thermalP = (async () => {
   const th = TH.initThermal(app.svc); TU.initThermalUi(app.svc, th); mark('thermal');
   return th;
 })());
+// the energy model and its tab: loaded when the Energy tab opens, an energy thing is picked or app.energy.open() is called (energy.js, energy-ui.js)
+app.loadEnergy = () => energyP || (energyP = (async () => {
+  if (!app.svc || !(app.systems && app.systems.energy)) throw new Error('The energy model needs the services layer with an energy section (the 2026-11-29 systems file).');
+  const [EN, EU] = await Promise.all([import('./energy.js'), import('./energy-ui.js')]);
+  const en = EN.initEnergy(app.svc); EU.initEnergyUi(app.svc, en); mark('energy');
+  return en;
+})().catch(e => { energyP = null; throw e; }));
 app.findCoplanar = () => import('./zfight.js').then(m => m.findCoplanar());   // the z-fighting diagnostic, see zfight.js
+// the weather: app.weather (data and state, weather.js) is created at boot when the file is there; this loads what draws it (3D look, panel, tab)
+let weatherP = null;
+app.loadWeather = () => weatherP || (weatherP = (async () => {
+  if (!app.weather) throw new Error('The weather layer is not loaded (the weather file is missing).');
+  const [FX, UI, RU] = await Promise.all([import('./weather-fx.js'), import('./weather-ui.js'), import('./weather-rules.js')]);
+  FX.initWeatherFx(); UI.initWeatherUi(); RU.initWeatherRules(); mark('weather');
+  return app.weather;
+})().catch(e => { weatherP = null; throw e; }));
 app.loadScenery = () => sceneryP || (sceneryP = import('./scenery.js').then(m => { m.initScenery(); mark('scenery'); return app.scenery; }));
 
 async function bootServices(systems) {
@@ -85,6 +118,10 @@ async function bootServices(systems) {
   // (the shell has the Thermal panel in the page; opening it loads the model, see shell-init.js)
   if (app.shell && app.shell.state().side === 'thermal') app.loadThermal().catch(e => console.error('[building] thermal failed to load', e));
   mark('services');
+  if (systems.energy) {   // a stand-in until the model is loaded: using it loads it
+    app.energy = { stub: true, load: () => app.loadEnergy(), open: async () => { await app.loadEnergy(); return app.energy.open(); } };
+    app.on('select', e => { const th = e && e.kind === 'pickable' && svc.has(e.id) ? svc.thingFor(e.id) : null; if (th && (th.system === 'energy' || th.d.type === 'utility-meter')) app.loadEnergy().catch(err => console.error('[building] energy failed to load', err)); });
+  }
   return W;
 }
 
@@ -92,6 +129,7 @@ async function boot() {
   const stage = document.getElementById('stage');
   const dataP = fetchJson(DATA);
   const systemsP = fetchSystems();
+  const weatherJsonP = fetchWeather();
   initScene(stage);
   // not needed for the first frame: fetched in parallel with the model, run after it
   const modsP = Promise.all([import('./materials.js'), import('./states.js'), import('./sun.js'), import('./ui.js'), import('./shell-init.js').catch(e => { console.error('[building] the shell failed to load', e); return null; })]);   // the house works without the shell
@@ -104,7 +142,7 @@ async function boot() {
   let gltf = null;
   for (let a = 0; a < 3 && !gltf; a++) {
     try { gltf = await loader.loadAsync(graph.glb, e => { if (e.total) document.querySelector('#bar>i').style.width = (100 * e.loaded / e.total) + '%'; }); }
-    catch (e) { if (a === 2) { say('could not load the 3D model.'); console.warn(e); return; } await new Promise(r => setTimeout(r, 500 * (a + 1))); }
+    catch (e) { if (a === 2) { say(t('could not load the 3D model.')); console.warn(e); return; } await new Promise(r => setTimeout(r, 500 * (a + 1))); }
   }
 
   // ---- first frame: the house, one plain material, voids and room volumes hidden as they are by default
@@ -156,6 +194,7 @@ async function boot() {
   UI.initUI();
   try { if (SHELL) { const t0 = performance.now(); SHELL.initShell(); app.timing.shellMs = Math.round(performance.now() - t0); } } catch (e) { console.error('[building] the shell failed to start', e); }
   import('./clock.js').then(c => c.initClock());
+  import('./minimap.js').then(m => m.initMinimap()).catch(e => console.error('[building] the minimap failed to start', e));
   app.settleStates();
   app.sun.set({});          // light the scene for the real date and time
   app.renderNow();
@@ -173,6 +212,8 @@ async function boot() {
   await W.addExtraTools();   // the shell's tools, and the rendering side's when its module is there
   mark('tools');
   try { await app.loadScenery(); } catch (e) { console.error('[building] the scenery failed to start', e); }
+  const wxJson = await weatherJsonP;
+  if (wxJson) { try { (await import('./weather.js')).initWeather(wxJson); await app.loadWeather(); } catch (e) { console.error('[building] the weather layer failed to start', e); } }
   document.getElementById('loading').style.display = 'none';
   app.renderNow();
   app.ready = true; mark('ready');
@@ -180,4 +221,4 @@ async function boot() {
   resolveReady();
 }
 
-boot().catch(e => { console.error(e); say('Something went wrong: ' + (e.message || e)); });
+boot().catch(e => { console.error(e); say(t('Something went wrong: {error}', { error: e.message || e })); });

@@ -2,6 +2,7 @@
 // It follows the sun controls (also during "Play day"). Drag on it or scroll over it to move the time in steps
 // of 10 minutes; a click opens the sun controls.
 import { app } from './app.js';
+import { t, lang, fmtDate } from './i18n.js';
 
 const CSS = `
 #clock{position:absolute;right:14px;bottom:98px;z-index:8;display:flex;align-items:center;gap:8px;padding:6px 11px;
@@ -21,7 +22,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 export function initClock() {
   if (document.getElementById('clock')) return;
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-  const el = document.createElement('div'); el.id = 'clock'; el.title = 'Local time. Drag or scroll to change it, click for the sun controls.';
+  const el = document.createElement('div'); el.id = 'clock'; el.title = t('Local time. Drag or scroll to change it, click for the sun controls.');
   el.innerHTML = '<span id="clkI"></span><div><b id="clkT">--:--</b><small id="clkD"></small></div><small id="clkE" style="margin-left:2px"></small>';
   document.getElementById('stage').appendChild(el);
   const $ = id => document.getElementById(id);
@@ -29,8 +30,8 @@ export function initClock() {
   const show = () => {
     const g = app.sun.get(), up = g.elevation > 0;
     $('clkT').textContent = g.timeStr;
-    $('clkD').textContent = `${+g.date.slice(8, 10)} ${MON[+g.date.slice(5, 7) - 1]} ${g.date.slice(0, 4)}`;
-    $('clkE').innerHTML = `sun<br>${g.elevation >= 0 ? '+' : '−'}${Math.abs(g.elevation).toFixed(0)}°`;
+    $('clkD').textContent = lang === 'en' ? `${+g.date.slice(8, 10)} ${MON[+g.date.slice(5, 7) - 1]} ${g.date.slice(0, 4)}` : fmtDate(new Date(Date.UTC(+g.date.slice(0, 4), +g.date.slice(5, 7) - 1, +g.date.slice(8, 10))), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    $('clkE').innerHTML = `${t('sun')}<br>${g.elevation >= 0 ? '+' : '−'}${Math.abs(g.elevation).toFixed(0)}°`;
     const want = up ? 'sun' : 'moon';
     if (icon !== want) { icon = want; $('clkI').innerHTML = up ? SUN : MOON; }
   };

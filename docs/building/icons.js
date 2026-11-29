@@ -37,6 +37,7 @@ const P = {
   layers: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/>',
   plug: '<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0V8zM12 18v3"/>',
   home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>',
+  cloud: '<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17.2 8.6 4.7 4.7 0 0 1 17 18H7z"/><path d="M9 21l1-2M13 21l1-2M17 21l1-2"/>',
   bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"/>',
 };
 export function icon(name, cls = '') {

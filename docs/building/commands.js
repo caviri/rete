@@ -3,31 +3,35 @@
 //   defineCommands([{ id, title, group, keys?, run(arg), enabled?() -> a reason string (disabled) | false, true or nothing (can run), checked?() }])
 //   keys: 'Mod+K' (Ctrl on Windows and Linux, Cmd on macOS), 'Shift+F', 'I', or a sequence 'G C' (press G, then C).
 import { app } from './app.js';
+import { t } from './i18n.js';
 
 const cmds = new Map();
+export const THEN = ' ' + t('then') + ' ';   // "G then C"
 let pending = null, pendingT = 0;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
 
-export function defineCommands(list) { for (const c of list) cmds.set(c.id, c); }
+// Titles and groups are written in English in the table (actions.js) and translated here, once: the entry keeps the English
+// text as titleEn / groupEn (the WebMCP tools and the command list for agents stay English). The translations are in i18n/shell.js.
+export function defineCommands(list) { for (const c of list) { c.titleEn = c.title; c.groupEn = c.group; c.title = t(c.title); c.group = t(c.group); cmds.set(c.id, c); } }
 export const getCommand = id => cmds.get(id);
 export const listCommands = () => [...cmds.values()];
 export function disabledReason(c) {
   if (!c.enabled) return null;
-  let r; try { r = c.enabled(); } catch { r = 'not available'; }
+  let r; try { r = c.enabled(); } catch { r = t('not available'); }
   return typeof r === 'string' && r ? r : null;   // a reason string disables the command; true, false or nothing means it can run
 }
 export async function runCommand(id, arg) {
   const c = cmds.get(id); if (!c) throw new Error('No command "' + id + '".');
-  const why = disabledReason(c); if (why) { app.notify && app.notify(c.title + ': ' + why); return false; }
+  const why = disabledReason(c); if (why) { app.notify && app.notify(t('{title}: {reason}', { title: c.title, reason: why })); return false; }
   if (app.log) app.log('info', 'user', c.title, { command: id, arg: arg === undefined ? undefined : String(arg).slice(0, 80) });
   try { const r = await c.run(arg); app.emit('command', { id }); return r === undefined ? true : r; }
-  catch (e) { if (app.log) app.log('error', 'user', c.title + ' failed: ' + (e.message || e), { command: id }); throw e; }
+  catch (e) { if (app.log) app.log('error', 'user', t('{title} failed: {error}', { title: c.title, error: e.message || e }), { command: id }); throw e; }
 }
 
 // ---- key labels and matching ----
-export function keyLabel(spec) {
+export function keyLabel(spec, en = false) {
   if (!spec) return '';
-  return spec.split(' ').map(k => k.split('+').map(p => p === 'Mod' ? (isMac ? '⌘' : 'Ctrl') : p === 'Shift' && isMac ? '⇧' : p).join(isMac ? '' : '+')).join(' then ');
+  return spec.split(' ').map(k => k.split('+').map(p => p === 'Mod' ? (isMac ? '⌘' : 'Ctrl') : p === 'Shift' && isMac ? '⇧' : p).join(isMac ? '' : '+')).join(en ? ' then ' : THEN);
 }
 function matches(e, spec) {
   const parts = spec.split('+'), key = parts.pop();
@@ -70,7 +74,7 @@ export function bindShortcuts() {
     }
   });
 }
-// the table the About dialog prints
-export function shortcutTable() {
-  return listCommands().filter(c => c.keys || c.keyNote).map(c => ({ id: c.id, title: c.title, keys: c.keys ? keyLabel(c.keys) : c.keyNote, group: c.group }));
+// the table the About dialog prints (localised: true) and the get_about tool returns (English, the default)
+export function shortcutTable(localised = false) {
+  return listCommands().filter(c => c.keys || c.keyNote).map(c => ({ id: c.id, title: localised ? c.title : c.titleEn, keys: c.keys ? keyLabel(c.keys, !localised) : c.keyNote, group: localised ? c.group : c.groupEn }));
 }

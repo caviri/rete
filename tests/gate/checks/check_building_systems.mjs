@@ -7,11 +7,12 @@
 // with FZK_SYSTEMS_DIR set, the two R2 addresses are answered from that directory, otherwise the live R2 files are used.
 // Usage: FZK_SYSTEMS_DIR=D:/.../data/cad/systems node check_building_systems.mjs
 import { launchBrowser } from "./_browser.mjs";
+import { routeFzkData } from "./_fzk_data.mjs";
 import { readFile } from "node:fs/promises";
 
 const PORT = process.env.PGPORT || "8090";
 const DIR = process.env.FZK_SYSTEMS_DIR || "";
-const NAME = "fzk-haus-systems-2026-11-28";
+const NAME = "fzk-haus-systems-2026-11-29";
 const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); };
 
@@ -23,10 +24,7 @@ const main = async () => {
   page.on("pageerror", (e) => errs.push(String(e).slice(0, 200)));
   page.on("console", (m) => { if (m.type() === "error") cons.push(m.text().slice(0, 200)); });
   page.on("response", (r) => { if (r.status() >= 400) bad.push(r.status() + " " + r.url().slice(0, 120)); });
-  if (DIR) {
-    await page.route(`**/cad/${NAME}.json`, async (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: await readFile(`${DIR}/${NAME}.json`) }));
-    await page.route(`**/cad/${NAME}.rete`, async (r) => r.fulfill({ status: 200, contentType: "application/octet-stream", headers: { "access-control-allow-origin": "*" }, body: await readFile(`${DIR}/${NAME}.rete`) }));
-  }
+  await routeFzkData(page);
   await page.addInitScript(() => {
     window.__reg = [];
     Object.defineProperty(document, "modelContext", { value: { registerTool: (t, o) => { window.__reg.push({ name: t.name, exec: typeof t.execute === "function", signal: !!(o && o.signal) }); } } });
@@ -48,6 +46,7 @@ const main = async () => {
     const app = window.reteBuilding, W = await import("/building/webmcp.js");
     const arrays = { house: W.buildingTools(), shell: W.shellTools(), services: app.svc ? W.systemsTools() : [], perf: W.perfTools() };
     try { arrays.viewport = (await import("/building/webmcp-viewport.js")).viewportTools(app); } catch (e) { arrays.viewport = []; }
+    try { arrays.features = (await import("/building/webmcp-features.js")).featureTools(); } catch (e) { arrays.features = []; }
     const names = Object.values(arrays).flat().map((t) => t.name);
     return { reg: window.__reg, ann: window.reteWebMCP, listed: window.reteBuildingTools.list().map((t) => t.name), expected: names, schemas: window.reteBuildingTools.list().every((t) => t.inputSchema && t.inputSchema.type === "object" && typeof t.description === "string" && t.description.length > 10) };
   });
@@ -59,7 +58,7 @@ const main = async () => {
   // ---- layers
   const lay = await ev(() => { const a = window.reteBuilding, s = a.svc; return { rows: document.querySelectorAll("#layers .sys").length, state: s.layerState().map((l) => [l.id, l.visible, l.nodes + l.runs]), title: /Building services/.test(document.getElementById("layersSec").textContent), note: /not part of the original IFC/.test(document.getElementById("layers").textContent) }; });
   check(lay.rows >= 10, "a toggle row per system: " + lay.rows);
-  check(lay.state.length === data.systems.length && lay.state.filter((l) => l[1]).map((l) => l[0]).join() === "lighting" && lay.title && lay.note, "layers: only lighting on, title and the 'not part of the IFC' note: " + JSON.stringify(lay.state.map((l) => l[0] + ":" + l[1])));
+  check(lay.state.length === data.systems.length && lay.state.filter((l) => !l[1]).map((l) => l[0]).join() === "structure" && lay.title && lay.note, "layers: every system on except structure, title and the 'not part of the IFC' note: " + JSON.stringify(lay.state.map((l) => l[0] + ":" + l[1])));
   check(lay.state.reduce((n, l) => n + l[2], 0) === data.nodes + data.runs, "layer counts add up to nodes + runs");
   let r = await call("set_system_visibility", { system: "electrical", visible: true });
   check(r.v && r.v.layers.find((l) => l.id === "electrical").visible === true && await ev(() => window.reteBuilding.svc.sysGroup.get("electrical").visible), "set_system_visibility shows a layer");
@@ -158,16 +157,17 @@ const main = async () => {
   check(r.v && r.v.notLiveNow === 0 && await ev(() => window.reteBuilding.svc.nodes.every((t) => t.live)), "reset_states restores everything");
 
   // ---- trace
+  const srcs = await ev(() => window.reteBuilding.systems.rules.find((x) => x.id === "rule-supply").sources);   // the sources of each system, from the data
   r = await call("trace_supply", { id: "sock-buero-1" });
-  check(r.v && r.v.source === "grid-connection" && r.v.path[0].id === "grid-connection" && r.v.path.some((p) => /^rcd-/.test(p.id)) && r.v.path.some((p) => /^cb-/.test(p.id)) && r.v.path.at(-1).id === "sock-buero-1" && r.v.runs.length >= 1, "trace from a socket reaches the grid connection: " + (r.v && r.v.text.slice(0, 160)));
+  check(r.v && srcs.electrical.includes(r.v.source) && r.v.path[0].id === r.v.source && r.v.path.some((p) => /^rcd-/.test(p.id)) && r.v.path.some((p) => /^cb-/.test(p.id)) && r.v.path.at(-1).id === "sock-buero-1" && r.v.runs.length >= 1, "trace from a socket reaches the electrical source of the data (" + srcs.electrical + "): " + (r.v && r.v.text.slice(0, 160)));
   check(await ev(() => { const s = window.reteBuilding.svc; return s.tints.trace.size >= 5 && s.thingFor(s.lastTrace.runs[0]).tint != null; }), "the traced path and its cables are highlighted");
   r = await call("trace_supply", { id: "tap-outdoor" });
-  check(r.v && r.v.source === "water-entry", "trace of a tap reaches the water entry: " + (r.v && r.v.source));
+  check(r.v && srcs["water-cold"].includes(r.v.source), "trace of a tap reaches the cold-water source of the data (" + srcs["water-cold"] + "): " + (r.v && r.v.source));
   r = await call("trace_supply", { id: "no-such" });
   check(!!r.err, "trace_supply refuses an unknown id");
   await ev(() => window.reteBuilding.svc.clearTrace());
   const info = await ev(() => { const a = window.reteBuilding; a.select("sock-buero-1"); const b = [...document.querySelectorAll("#info button")].find((x) => /Trace to source/.test(x.textContent)); b.click(); return { traced: a.svc.lastTrace && a.svc.lastTrace.source, text: document.getElementById("info").textContent }; });
-  check(info.traced === "grid-connection" && /Fed by/.test(info.text) && /Belongs to/.test(info.text) && /Circuit/.test(info.text) && /Path:/.test(info.text), "the info panel shows what feeds it, its circuit and the trace button works");
+  check(srcs.electrical.includes(info.traced) && /Supply path/.test(info.text) && /Upstream/.test(info.text) && /Belongs to/i.test(info.text) && /Circuit/.test(info.text), "the info panel shows its supply path, what feeds it, its circuit and the trace button works");
   await ev(() => window.reteBuilding.svc.clearTrace());
 
   // ---- the new tools
@@ -251,7 +251,7 @@ const main = async () => {
   // ---- the sliding terrace door
   const sd = await ev(async () => {
     const A = window.reteBuilding, T = A.camera.position.constructor, B = A.houseBox.constructor, od = A.systems.openings.find((x) => x.label === "Terrassentuer");
-    const n = A.graph.nodes.find((x) => x.l === "Terrassentuer"), g = A.meshByGuid.get(n.n), info = A.slidingInfo(n.n), out = { op: od && od.operation, travel: od && od.travel, slide: od && od.slide, has: !!info };
+    const n = A.graph.nodes.find((x) => x.l === "Terrassentuer"), g = A.meshByGuid.get(n.n), info = A.slidingInfo(n.n), out = { op: od && od.operation, travel: od && od.travel, slide: od && od.slide, has: !!info, panels: info ? info.panels.length : 0, movers: info ? info.panels.filter((p) => p.moving).length : 0 };
     const mv = () => { let b = null; g.traverse((o) => { if (o.isMesh && o.userData.part === "leaf0-0") b = new B().setFromObject(o); }); return b; };
     const fixed = () => { let b = new B(); g.traverse((o) => { if (o.isMesh && /^(frame|fixed)/.test(o.userData.part || "")) b.union(new B().setFromObject(o)); }); return b; };
     const a0 = mv(), f0 = fixed(); A.setState(n.n, "open", { instant: true }); const a1 = mv(), f1 = fixed();
@@ -264,7 +264,7 @@ const main = async () => {
     A.setState(n.n, "closed", { instant: true }); w.leave();
     return out;
   });
-  check(sd.has && sd.op === "sliding" && Math.abs(sd.moved[0] - sd.travel * Math.sign(sd.slide[0])) < 0.02 && Math.abs(sd.moved[1]) < 0.02 && Math.abs(sd.moved[2]) < 0.02 && sd.rotation === 0 && sd.fixedStill, "opening the terrace door slides one panel along the data's direction by its travel, with no rotation, the frame and the other panels stay: " + JSON.stringify(sd));
+  check(sd.has && sd.op === "sliding" && sd.movers === sd.panels - 1 && Math.abs(sd.moved[0] - sd.travel * (sd.panels - 1) * Math.sign(sd.slide[0])) < 0.02 && Math.abs(sd.moved[1]) < 0.02 && Math.abs(sd.moved[2]) < 0.02 && sd.rotation === 0 && sd.fixedStill, "opening the terrace door slides every panel but the last along the data's direction (the first by travel x (panels - 1)), with no rotation, the frame and the last panel stay: " + JSON.stringify(sd));
   check(sd.closedThrough < 0.2 && sd.openThrough > 0.8 && sd.openFixedThrough < 0.2 && sd.fixedThrough < 0.2, "the walker passes the cleared part of the open sliding door and not the fixed panels or the closed door: " + JSON.stringify([sd.closedThrough, sd.openThrough, sd.fixedThrough, sd.openFixedThrough]));
 
   // ---- z-fighting with the services on: faces that share a plane have a rule, except what cannot be seen
@@ -274,6 +274,7 @@ const main = async () => {
   // ---- the sun and the physics
   const sky = await ev(() => { const a = window.reteBuilding, th = a.thermal, o = {}; for (const d of ["2026-06-21", "2026-12-21"]) { const el = a.sun.position({ date: d, time: a.sun.sunTimes(d).solarNoon }).elevation, c = th.clearSky(d, el); o[d] = { el, dni: c.dni, dhi: c.dhi }; } return o; });
   check(sky["2026-06-21"].dni > 850 && sky["2026-06-21"].dni < 950 && sky["2026-12-21"].dni > 500 && sky["2026-12-21"].dni < 760, `clear-sky direct normal irradiance at solar noon: ${Math.round(sky["2026-06-21"].dni)} W/m2 in June, ${Math.round(sky["2026-12-21"].dni)} in December`);
+  await ev(() => window.reteBuilding.weather.setSource("off"));   // the thermal expectations below are for the monthly-climate model; with weather data they are in check_building_weather.mjs
   const day = async (a) => { const x = await call("run_thermal_day", a); return x.v || { err: x.err }; };
   const june = await day({ date: "2026-06-21", clearness: 1, heating: true });
   const dec = await day({ date: "2026-12-21", clearness: 1, heating: true });
@@ -363,22 +364,36 @@ const main = async () => {
     }
     return out;
   });
+  const circuits = await ev(() => window.reteBuilding.systems.groups.filter((g) => g.kind === "circuit").length);   // one breaker per circuit group of the data
   const exv = Object.values(ex);
-  check(exv.length === 8 && exv.every((v) => v[0] > 0) && ex["Sockets per room"][0] === 7 && ex["What the kitchen breaker feeds"][1] === 8 && ex["What the kitchen breaker feeds"][2] >= 8 && ex["Load per circuit against its breaker"][1] === 18 && ex["Fixtures that drain to the sewer"][1] === 6 && ex["South-facing windows: area and g-value"][3] === 3, "the services queries run on the graph and highlight in 3D: " + JSON.stringify(ex));
+  check(exv.length === 8 && exv.every((v) => v[0] > 0) && ex["Sockets per room"][0] === 7 && ex["What the kitchen breaker feeds"][1] === 8 && ex["What the kitchen breaker feeds"][2] >= 8 && ex["Load per circuit against its breaker"][1] === circuits && ex["Fixtures that drain to the sewer"][1] === 6 && ex["South-facing windows: area and g-value"][3] === 3, "the services queries run on the graph and highlight in 3D: " + JSON.stringify(ex));
 
   check(errs.length === 0, "no page errors: " + errs.join(" | "));
   check(bad.length === 0, "no failed requests: " + bad.join(" | "));
   const conErr = cons.filter((c) => !/Failed to load resource/.test(c));
   check(conErr.length === 0, "no console errors: " + conErr.join(" | "));
 
+  // ---- runs in the walls and the PV array on the roof
+  const iw = await ev(() => {
+    const a = window.reteBuilding, s = a.svc, out = {};
+    a.clearSelection(); if (a.clearResult) a.clearResult(); s.clearTrace(); s.resetStates(); s.isolate(null); s.setXray(false); if (a.section) a.section.reset();   // nothing selected, traced, isolated or cut: the page as it opens
+    const inside = s.runs.filter((t) => { const p = t.d.props || {}; return p.embedded !== false && (p.embedded === true || p.laying === undefined || p.laying === "in-building"); });
+    const surf = s.runs.filter((t) => t.d.props && ["overhead", "surface", "buried", "in-pit"].includes(t.d.props.laying) && !(t.d.props.laying === "buried" || t.d.props.laying === "in-pit"));
+    out.n = inside.length; out.surfN = surf.length; out.hiddenDefault = inside.every((t) => !t.obj.visible); out.surfaceVisible = surf.every((t) => t.obj.visible);
+    s.setXray(true); out.xray = inside.every((t) => t.obj.visible); s.setXray(false); out.back = inside.every((t) => !t.obj.visible);
+    const r0 = inside[0]; s.setTint("select", [r0.id], () => 0); out.selected = r0.obj.visible; s.setTint("select", [], () => 0); out.cleared = !r0.obj.visible;
+    const tr = s.showTrace("sock-buero-1"); out.traced = tr.runs.filter((id) => inside.includes(s.thingFor(id))).every((id) => s.thingFor(id).obj.visible) && tr.runs.length > 0; s.clearTrace(); out.traceCleared = inside.every((t) => !t.obj.visible);
+    const pv = s.nodes.filter((t) => t.d.type === "pv-module"); out.pv = pv.length; out.pvOn = pv.every((t) => t.obj.visible); a.setVisibility({ roof: false }); out.pvOff = pv.every((t) => !t.obj.visible); a.setVisibility({ roof: true }); out.pvBack = pv.every((t) => t.obj.visible);
+    return out;
+  });
+  check(iw.n > 50 && iw.hiddenDefault && iw.xray && iw.back && iw.selected && iw.cleared && iw.traced && iw.traceCleared && iw.surfN > 0 && iw.surfaceVisible, "runs inside the house are hidden by default and shown in x-ray, when selected and when traced; outdoor and overhead runs stay visible: " + JSON.stringify(iw));
+  check(iw.pv > 0 && iw.pvOn && iw.pvOff && iw.pvBack, "the PV modules go with the roof toggle: " + JSON.stringify([iw.pv, iw.pvOn, iw.pvOff, iw.pvBack]));
+
   // ---- phone width
   const phone = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true });
   const pp = await phone.newPage(); const perr = [];
   pp.on("pageerror", (e) => perr.push(String(e).slice(0, 200)));
-  if (DIR) {
-    await pp.route(`**/cad/${NAME}.json`, async (rt) => rt.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: await readFile(`${DIR}/${NAME}.json`) }));
-    await pp.route(`**/cad/${NAME}.rete`, async (rt) => rt.fulfill({ status: 200, contentType: "application/octet-stream", headers: { "access-control-allow-origin": "*" }, body: await readFile(`${DIR}/${NAME}.rete`) }));
-  }
+  await routeFzkData(pp);
   await pp.goto(`http://localhost:${PORT}/building.html`, { waitUntil: "load" });
   await pp.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
   const ph = await pp.evaluate(async () => {
