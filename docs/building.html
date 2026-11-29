@@ -189,7 +189,7 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
   .pal-foot{display:flex;gap:var(--sp-3);padding:6px var(--sp-3);border-top:1px solid var(--line);font-size:var(--fs-xs);color:var(--dim)}
 
   /* workspace */
-  #work{display:grid;grid-template-columns:var(--rail-w) var(--side-w,0px) minmax(0,1fr) var(--insp-w,0px);min-height:0;position:relative}
+  #work{display:grid;grid-template-columns:var(--rail-w) var(--side-w,0px) minmax(0,1fr) var(--insp-w,0px) var(--dock-w,0px);grid-template-rows:minmax(0,1fr);min-height:0;position:relative}
   #rail{grid-column:1;grid-row:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;background:var(--s1);border-right:1px solid var(--line);z-index:6}
   .rb{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:42px;height:44px;background:transparent;border:0;border-radius:var(--r2);color:var(--ink2);font-size:9.5px;letter-spacing:.02em}
   .rb:hover{background:var(--s3);color:var(--ink)} .rb[aria-selected="true"],.rb[aria-pressed="true"]{color:var(--accent);background:var(--accent-weak)}
@@ -251,7 +251,7 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
   #bottom.closed{height:auto !important}
   #bottom.closed .bt-body{display:none}
   .bt-bar{display:flex;align-items:center;gap:var(--sp-1);padding:0 var(--sp-2);min-height:32px;border-bottom:1px solid var(--line);flex:none;background:var(--s1)}
-  .bt-bar .tabs{flex:1}
+  .bt-bar .tabs{flex:1;min-width:0}
   #bottom.closed .bt-bar{border-bottom:0}
   .bt-body{position:relative;flex:1;min-height:0;display:flex}
   .tp{display:none;flex:1;min-width:0;min-height:0;overflow:auto;flex-direction:column} .tp.on{display:flex}
@@ -260,6 +260,41 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
   .tp-bar{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) var(--sp-3);border-bottom:1px solid var(--line);flex:none;flex-wrap:wrap;font-size:var(--fs-sm)}
   .tp-bar .grow{flex:1}
   .tp-scroll{flex:1;min-height:0;overflow:auto}
+
+  /* the bottom panel docked on the right: a column of the workspace, resized by its left edge (dashboard.js sets data-dock) */
+  html[data-zen] #bottom{display:none}
+  html[data-dock="right"] .gv-bar{flex-wrap:wrap;overflow-x:visible}
+  html[data-dock="right"] #bottom{grid-column:5;grid-row:1;height:auto !important;min-width:0;border-top:0;border-left:1px solid var(--line);z-index:6}
+  html[data-dock="right"] #rzBot{top:0;left:-3px;right:auto}
+  html[data-dock="right"] #bottom.max{position:absolute;left:calc(var(--rail-w) + var(--side-w,0px));right:0;top:0;bottom:0;width:auto;z-index:20;border-left:1px solid var(--line2)}
+  html[data-dock="right"] #bottom.closed{width:34px}
+  html[data-dock="right"] #bottom.closed .tabs,html[data-dock="right"] #bottom.closed #btMax,html[data-dock="right"] #bottom.closed #btDock{display:none}
+  html[data-dock="right"] #bottom.closed .bt-bar{flex-direction:column;justify-content:flex-start;height:100%;padding:var(--sp-2) 0;border-bottom:0}
+  html[data-dock="right"] .con{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,3fr) minmax(0,2fr)}
+  html[data-dock="right"] .con-side{border-left:0;border-top:1px solid var(--line)}
+  html[data-dock="right"] .th-grid{grid-template-columns:minmax(0,1fr)}
+  html[data-dock="right"] .scen-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,38%) minmax(0,1fr)}
+  html[data-dock="right"] .scen-list{border-right:0;border-bottom:1px solid var(--line)}
+  html[data-dock="right"] .log li{grid-template-columns:62px minmax(0,1fr)} html[data-dock="right"] .log li .src,html[data-dock="right"] .log li .lv{display:none}
+  /* with the dock on the right the inspector floats over the viewport when the three columns would leave it too narrow */
+  html[data-insp-float] #inspector{grid-column:1 / -1;grid-row:1;position:absolute;right:var(--dock-w,0px);top:0;bottom:0;width:min(340px,86%);z-index:15;box-shadow:var(--shadow-2)}
+  html[data-insp-float] #rzInsp{display:none}
+  /* the slim handles that bring a collapsed side panel or inspector back, and the way out of "focus the viewport" */
+  .edge-h{position:absolute;top:50%;transform:translateY(-50%);z-index:8;display:flex;align-items:center;justify-content:center;width:16px;height:56px;padding:0;background:var(--overlay);border:1px solid var(--line);color:var(--ink2)}
+  .edge-h:hover{background:var(--s3);color:var(--ink)} .edge-h .ico{width:12px;height:12px}
+  #hSide{left:0;border-left:0;border-radius:0 var(--r2) var(--r2) 0} #hInsp{right:0;border-right:0;border-radius:var(--r2) 0 0 var(--r2)}
+  @media (pointer:coarse){ .edge-h{width:24px;height:64px} }
+  .zen-exit{position:absolute;right:10px;top:10px;z-index:9;background:var(--overlay)}
+  body.walking .edge-h,body.flying .edge-h{display:none}
+
+  /* the Display panel */
+  .disp .sec-b{padding-top:4px}
+  .disp .seg.full{display:flex;width:100%} .disp .seg.full .segb{flex:1;min-width:0;line-height:1.2;padding:3px 4px;text-align:center}
+  .disp .opt>span:not(.m):not(.swatch){min-width:0;overflow-wrap:anywhere}
+  .disp .opt[aria-disabled="true"]{opacity:.5;cursor:not-allowed}
+  .disp .grp{margin:6px 0 2px;font-size:var(--fs-xs);color:var(--dim)}
+  .disp .acts{display:flex;flex-wrap:wrap;gap:6px;padding:var(--sp-3);border-top:1px solid var(--line)} .disp .acts .btn{flex:1 1 120px;white-space:normal;text-align:center;line-height:1.25;padding-top:4px;padding-bottom:4px}
+  .disp .bar .btn{white-space:normal;line-height:1.2}
 
   /* console */
   .con{display:grid;grid-template-columns:minmax(0,1fr) 230px;flex:1;min-height:0;min-width:0}
@@ -317,7 +352,7 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
   .scen-out details{margin:3px 0} .scen-out summary{cursor:pointer}
 
   /* status bar */
-  #statusbar{display:flex;align-items:center;gap:2px;padding:0 var(--sp-2);background:var(--s1);border-top:1px solid var(--line);font-size:var(--fs-xs);color:var(--ink2);overflow:hidden;white-space:nowrap}
+  #statusbar{grid-row:4;display:flex;align-items:center;gap:2px;padding:0 var(--sp-2);background:var(--s1);border-top:1px solid var(--line);font-size:var(--fs-xs);color:var(--ink2);overflow:hidden;white-space:nowrap}
   .st{display:inline-flex;align-items:center;gap:5px;height:calc(var(--status-h) - 2px);padding:0 7px;border-radius:var(--r1);background:transparent;border:0;color:inherit;font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
   button.st:hover{background:var(--s3);color:var(--ink)} .st .ico{width:12px;height:12px}
   .st.act{color:var(--accent)} .st.grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;justify-content:flex-start}
@@ -408,150 +443,169 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
 <link rel="modulepreload" href="building/scene.js">
 </head>
 <body>
-<a class="skip" href="#stage">Skip to the 3D view</a>
+<a class="skip" href="#stage" data-i18n>Skip to the 3D view</a>
 <div id="app">
   <!-- ===== top bar ===== -->
   <header id="topbar" role="banner">
     <div class="brand"><svg class="logo ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg><span>FZK-Haus</span></div>
-    <button class="mb" id="menuAll" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Menu">Menu</button>
-    <nav id="menubar" role="menubar" aria-label="Main menu">
-      <button class="mb" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-menu="view">View</button>
-      <button class="mb" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-menu="layers">Layers</button>
-      <button class="mb" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-menu="simulate">Simulate</button>
-      <button class="mb" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-menu="tools">Tools</button>
-      <button class="mb" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-menu="about">About</button>
+    <button class="mb" id="menuAll" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Menu" data-i18n-aria data-i18n>Menu</button>
+    <nav id="menubar" role="menubar" aria-label="Main menu" data-i18n-aria>
+      <button class="mb" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-menu="view" data-i18n>View</button>
+      <button class="mb" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-menu="layers" data-i18n>Layers</button>
+      <button class="mb" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-menu="simulate" data-i18n>Simulate</button>
+      <button class="mb" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-menu="tools" data-i18n>Tools</button>
+      <button class="mb" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-menu="about" data-i18n>About</button>
     </nav>
     <div id="topright"></div>
   </header>
 
   <!-- ===== workspace: rail, side panel, viewport, inspector ===== -->
   <div id="work">
-    <nav id="rail" role="tablist" aria-orientation="vertical" aria-label="Tools"></nav>
-    <aside id="side" aria-label="Side panel" hidden>
+    <nav id="rail" role="tablist" aria-orientation="vertical" aria-label="Tools" data-i18n-aria></nav>
+    <aside id="side" aria-label="Side panel" data-i18n-aria hidden>
       <div class="sheet-grip" aria-hidden="true"></div>
-      <section class="pane" id="pane-explore" data-pane="explore" aria-label="Explore" hidden>
-        <div class="pane-head"><h2>Explore</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel"></button></div>
+      <section class="pane" id="pane-explore" data-pane="explore" aria-label="Explore" data-i18n-aria hidden>
+        <div class="pane-head"><h2 data-i18n>Explore</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
         <div class="pane-body">
-          <div class="pad" style="padding-bottom:6px"><input id="search" class="inp" style="width:100%" type="search" placeholder="Search elements and rooms" aria-label="Search elements and rooms" autocomplete="off"></div>
-          <details class="sec" open><summary>Find <span id="count" class="muted" style="text-transform:none;letter-spacing:0;font-weight:400"></span></summary><div class="sec-b"><ul id="list" class="nlist" role="listbox" aria-label="Elements and rooms" style="max-height:230px"></ul></div></details>
-          <details class="sec" open><summary>Element classes</summary><div class="sec-b"><div id="classes"></div><div id="resultLayer"></div>
-            <label class="opt"><input type="checkbox" id="roofCb" checked>Roof<span class="m" id="roofCount"></span></label>
-            <label class="opt"><input type="checkbox" id="labelsCb" checked>Room names</label>
-            <div class="row"><span>Context opacity</span><span style="flex:1;max-width:130px"><input type="range" id="opacity" min="1" max="60" value="8" aria-label="Context opacity"></span></div></div></details>
-          <details class="sec" open><summary>Storeys</summary><div class="sec-b"><div id="storeys"></div></div></details>
-          <div class="pad"><button class="btn" id="resetView" type="button">Reset view</button></div>
+          <div class="pad" style="padding-bottom:6px"><input id="search" class="inp" style="width:100%" type="search" placeholder="Search elements and rooms" aria-label="Search elements and rooms" data-i18n-ph data-i18n-aria autocomplete="off"></div>
+          <details class="sec" open><summary><span data-i18n>Find</span> <span id="count" class="muted" style="text-transform:none;letter-spacing:0;font-weight:400"></span></summary><div class="sec-b"><ul id="list" class="nlist" role="listbox" aria-label="Elements and rooms" data-i18n-aria style="max-height:230px"></ul></div></details>
+          <details class="sec" open><summary data-i18n>Element classes</summary><div class="sec-b"><div id="classes"></div><div id="resultLayer"></div>
+            <label class="opt"><input type="checkbox" id="roofCb" checked><span data-i18n>Roof</span><span class="m" id="roofCount"></span></label>
+            <label class="opt"><input type="checkbox" id="labelsCb" checked><span data-i18n>Room names</span></label>
+            <div class="row"><span data-i18n>Context opacity</span><span style="flex:1;max-width:130px"><input type="range" id="opacity" min="1" max="60" value="8" aria-label="Context opacity" data-i18n-aria></span></div></div></details>
+          <details class="sec" open><summary data-i18n>Storeys</summary><div class="sec-b"><div id="storeys"></div></div></details>
+          <div class="pad"><button class="btn" id="resetView" type="button" data-i18n>Reset view</button></div>
         </div>
       </section>
-      <section class="pane" id="pane-services" data-pane="services" aria-label="Services" hidden>
-        <div class="pane-head"><h2>Services</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel"></button></div>
+      <section class="pane" id="pane-display" data-pane="display" aria-label="Display" data-i18n-aria hidden>
+        <div class="pane-head"><h2 data-i18n>Display</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
+        <div class="pane-body"><div id="displayBody"></div></div>
+      </section>
+      <section class="pane" id="pane-services" data-pane="services" aria-label="Services" data-i18n-aria hidden>
+        <div class="pane-head"><h2 data-i18n>Services</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
         <div class="pane-body">
-          <details class="sec" open id="layersSec"><summary>Systems</summary><div class="sec-b"><p class="note" id="svcAbsent">The building-services layer is not loaded (its data file was not found). The house works without it.</p><div id="layers"></div></div></details>
-          <details class="sec" open id="svcView"><summary>Structure and ground</summary><div class="sec-b" id="svcViewBody"></div></details>
-          <details class="sec" id="scenSec"><summary>Scenarios</summary><div class="sec-b"><p class="note">What-ifs are in the Scenarios tab of the bottom panel.</p><div id="scenSide"></div></div></details>
+          <details class="sec" open id="layersSec"><summary data-i18n>Systems</summary><div class="sec-b"><p class="note" id="svcAbsent" data-i18n>The building-services layer is not loaded (its data file was not found). The house works without it.</p><div id="layers"></div></div></details>
+          <details class="sec" open id="svcView"><summary data-i18n>Structure and ground</summary><div class="sec-b" id="svcViewBody"></div></details>
+          <details class="sec" id="scenSec"><summary data-i18n>Scenarios</summary><div class="sec-b"><p class="note" data-i18n>What-ifs are in the Scenarios tab of the bottom panel.</p><div id="scenSide"></div></div></details>
         </div>
       </section>
-      <section class="pane" id="pane-sun" data-pane="sun" aria-label="Sun and look" hidden>
-        <div class="pane-head"><h2>Sun and look</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel"></button></div>
+      <section class="pane" id="pane-sun" data-pane="sun" aria-label="Sun and look" data-i18n-aria hidden>
+        <div class="pane-head"><h2 data-i18n>Sun and look</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
         <div class="pane-body">
-          <details class="sec" open><summary>Sun</summary><div class="sec-b">
-            <div class="row"><span>Date</span><input type="date" id="sunDate" class="inp" aria-label="Date"></div>
-            <div id="seasonPresets" class="presets"><button class="btn sm" type="button" data-d="03-20">Equinox Mar</button><button class="btn sm" type="button" data-d="06-21">Solstice Jun</button><button class="btn sm" type="button" data-d="09-22">Equinox Sep</button><button class="btn sm" type="button" data-d="12-21">Solstice Dec</button></div>
-            <div class="row"><span>Local time</span><b id="todv">12:00</b></div>
-            <input type="range" id="tod" class="rng" min="0" max="24" step="0.02" value="12" aria-label="Local time">
-            <div id="todPresets" class="presets"><button class="btn sm" type="button" data-k="sunrise">Sunrise</button><button class="btn sm" type="button" data-k="noon">Noon</button><button class="btn sm" type="button" data-k="sunset">Sunset</button><button class="btn sm" type="button" data-k="night">Night</button><button class="btn sm" type="button" id="playBtn">Play day</button></div>
+          <details class="sec" open><summary data-i18n>Sun</summary><div class="sec-b">
+            <div class="row"><span data-i18n>Date</span><input type="date" id="sunDate" class="inp" aria-label="Date" data-i18n-aria></div>
+            <div class="row"><span data-i18n>Day of the year</span><b id="doyv">1</b></div>
+            <input type="range" id="doy" class="rng" min="1" max="365" step="1" value="1" aria-label="Day of the year" data-i18n-aria>
+            <div id="seasonPresets" class="presets"><button class="btn sm" type="button" data-d="03-20" data-i18n>Equinox Mar</button><button class="btn sm" type="button" data-d="06-21" data-i18n>Solstice Jun</button><button class="btn sm" type="button" data-d="09-22" data-i18n>Equinox Sep</button><button class="btn sm" type="button" data-d="12-21" data-i18n>Solstice Dec</button></div>
+            <div class="row"><span data-i18n>Local time</span><b id="todv">12:00</b></div>
+            <input type="range" id="tod" class="rng" min="0" max="24" step="0.02" value="12" aria-label="Local time" data-i18n-aria>
+            <div id="todPresets" class="presets"><button class="btn sm" type="button" data-k="sunrise" data-i18n>Sunrise</button><button class="btn sm" type="button" data-k="noon" data-i18n>Noon</button><button class="btn sm" type="button" data-k="sunset" data-i18n>Sunset</button><button class="btn sm" type="button" data-k="night" data-i18n>Night</button><button class="btn sm" type="button" id="playBtn" data-i18n>Play day</button></div>
             <div id="sunRead" class="note" style="line-height:1.7"></div>
-            <label class="opt"><input type="checkbox" id="pathCb">Sun path</label>
-            <label class="opt"><input type="checkbox" id="lightsCb">Interior lights</label>
+            <div id="moonRead" class="note" aria-live="off"></div>
+            <label class="opt"><input type="checkbox" id="pathCb"><span data-i18n>Sun path</span></label>
+            <label class="opt"><input type="checkbox" id="yearPathCb"><span data-i18n>Sun paths of the year</span></label>
+            <label class="opt"><input type="checkbox" id="moonPathCb"><span data-i18n>Moon path</span></label>
+            <label class="opt"><input type="checkbox" id="lightsCb"><span data-i18n>Interior lights</span></label>
+            <label class="opt" title="On at dusk, off at dawn. Unticked, the lights stay as you leave them." data-i18n-title><input type="checkbox" id="lightsAutoCb"><span data-i18n>Lights switch on and off with the hour</span></label>
           </div></details>
-          <details class="sec"><summary>Site and north</summary><div class="sec-b">
+          <details class="sec"><summary data-i18n>Site and north</summary><div class="sec-b">
             <div id="siteName" class="note"></div>
-            <div class="row"><span>Latitude</span><input class="inp" style="width:110px" id="siteLat" type="number" step="0.01" aria-label="Latitude"></div>
-            <div class="row"><span>Longitude</span><input class="inp" style="width:110px" id="siteLon" type="number" step="0.01" aria-label="Longitude"></div>
-            <div class="row"><span>Time zone</span><input class="inp" style="width:110px" id="siteTz" type="text" aria-label="Time zone"></div>
-            <div class="row"><span>North, degrees from +Y</span><input class="inp" style="width:110px" id="siteNorth" type="number" step="0.1" aria-label="North, degrees from +Y, clockwise"></div>
+            <div class="row"><span data-i18n>Latitude</span><input class="inp" style="width:110px" id="siteLat" type="number" step="0.01" aria-label="Latitude" data-i18n-aria></div>
+            <div class="row"><span data-i18n>Longitude</span><input class="inp" style="width:110px" id="siteLon" type="number" step="0.01" aria-label="Longitude" data-i18n-aria></div>
+            <div class="row"><span data-i18n>Time zone</span><input class="inp" style="width:110px" id="siteTz" type="text" aria-label="Time zone" data-i18n-aria></div>
+            <div class="row"><span data-i18n>North, degrees from +Y</span><input class="inp" style="width:110px" id="siteNorth" type="number" step="0.1" aria-label="North, degrees from +Y, clockwise" data-i18n-aria></div>
             <div id="siteMsg" class="note" style="color:var(--bad)"></div>
           </div></details>
-          <details class="sec" open><summary>Look</summary><div class="sec-b">
-            <div class="row"><span>Colours</span><div class="seg" id="colourSeg"></div></div>
-            <div class="row"><span>Quality</span><div class="seg" id="qualitySeg"></div></div>
-            <label class="opt"><input type="checkbox" id="scenCb" checked>Sky, ground and trees</label>
-            <div class="row"><span>Dither</span><span style="width:130px"><input type="range" id="scenDither" class="rng" min="0" max="100" value="55" aria-label="Dither strength"></span></div>
-            <div class="row"><span>Wind</span><span style="width:130px"><input type="range" id="scenWind" class="rng" min="0" max="100" value="40" aria-label="Wind"></span></div>
-            <label class="opt"><input type="checkbox" id="scenShade">Trees shade the house (thermal model)</label>
+          <details class="sec" open><summary data-i18n>Look</summary><div class="sec-b">
+            <div class="row"><span data-i18n>Colours</span><div class="seg" id="colourSeg"></div></div>
+            <div class="row"><span data-i18n>Quality</span><div class="seg" id="qualitySeg"></div></div>
+            <label class="opt"><input type="checkbox" id="scenCb" checked><span data-i18n>Sky, ground and trees</span></label>
+            <div class="row"><span data-i18n>Dither</span><span style="width:130px"><input type="range" id="scenDither" class="rng" min="0" max="100" value="55" aria-label="Dither strength" data-i18n-aria></span></div>
+            <div class="row"><span data-i18n>Wind</span><span style="width:130px"><input type="range" id="scenWind" class="rng" min="0" max="100" value="40" aria-label="Wind" data-i18n-aria></span></div>
+            <label class="opt"><input type="checkbox" id="scenShade"><span data-i18n>Trees shade the house (thermal model)</span></label>
           </div></details>
         </div>
       </section>
-      <section class="pane" id="pane-thermal" data-pane="thermal" aria-label="Thermal day" hidden>
-        <div class="pane-head"><h2>Thermal day</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel"></button></div>
-        <div class="pane-body"><div class="pad" id="thermSec"><p class="note">Loading the thermal model when this panel opens.</p></div></div>
+      <section class="pane" id="pane-thermal" data-pane="thermal" aria-label="Thermal day" data-i18n-aria hidden>
+        <div class="pane-head"><h2 data-i18n>Thermal day</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
+        <div class="pane-body"><div class="pad" id="thermSec"><p class="note" data-i18n>Loading the thermal model when this panel opens.</p></div></div>
       </section>
-      <section class="pane" id="pane-states" data-pane="states" aria-label="States" hidden>
-        <div class="pane-head"><h2>States</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel"></button></div>
+      <section class="pane" id="pane-weather" data-pane="weather" aria-label="Weather" data-i18n-aria hidden>
+        <div class="pane-head"><h2 data-i18n>Weather</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
+        <div class="pane-body"><div class="pad" id="weatherSec"><p class="note" data-i18n>There is no weather data for this page (the weather file is not available).</p></div></div>
+      </section>
+      <section class="pane" id="pane-states" data-pane="states" aria-label="States" data-i18n-aria hidden>
+        <div class="pane-head"><h2 data-i18n>States</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
         <div class="pane-body">
-          <details class="sec" open><summary>Doors and windows <span id="statesCount" class="muted" style="text-transform:none;letter-spacing:0;font-weight:400"></span></summary><div class="sec-b">
-            <div class="bar"><button class="btn sm" type="button" id="openAll">Open all</button><button class="btn sm" type="button" id="closeAll">Close all</button></div>
+          <details class="sec" open><summary><span data-i18n>Doors and windows</span> <span id="statesCount" class="muted" style="text-transform:none;letter-spacing:0;font-weight:400"></span></summary><div class="sec-b">
+            <div class="bar"><button class="btn sm" type="button" id="openAll" data-i18n>Open all</button><button class="btn sm" type="button" id="closeAll" data-i18n>Close all</button></div>
             <div id="statesList"></div></div></details>
-          <details class="sec" open><summary>Devices <span id="devCount" class="muted" style="text-transform:none;letter-spacing:0;font-weight:400"></span></summary><div class="sec-b" id="devBody"><p class="note">Lights, switches, breakers and valves with a state. Needs the services layer.</p></div></details>
-          <details class="sec" open><summary>State variables</summary><div class="sec-b" id="varBody"><p class="note">Select a room, surface or device to see its variables.</p></div></details>
+          <details class="sec" open><summary><span data-i18n>Devices</span> <span id="devCount" class="muted" style="text-transform:none;letter-spacing:0;font-weight:400"></span></summary><div class="sec-b" id="devBody"><p class="note" data-i18n>Lights, switches, breakers and valves with a state. Needs the services layer.</p></div></details>
+          <details class="sec" open><summary data-i18n>State variables</summary><div class="sec-b" id="varBody"><p class="note" data-i18n>Select a room, surface or device to see its variables.</p></div></details>
         </div>
       </section>
-      <section class="pane" id="pane-query" data-pane="query" aria-label="Ready queries" hidden>
-        <div class="pane-head"><h2>Ready queries</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel"></button></div>
-        <div class="pane-body"><div class="pad"><p class="note">Real SPARQL against the graph. A click runs it; rows show in Results and highlight in 3D.</p><div id="queries"></div><button class="btn" type="button" id="openConsole" style="margin-top:10px;width:100%">Open the console</button><div id="qmeta" class="note" style="margin-top:8px" hidden></div></div></div>
+      <section class="pane" id="pane-query" data-pane="query" aria-label="Ready queries" data-i18n-aria hidden>
+        <div class="pane-head"><h2 data-i18n>Ready queries</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
+        <div class="pane-body"><div class="pad"><p class="note" data-i18n>Real SPARQL against the graph. A click runs it; rows show in Results and highlight in 3D.</p><div id="queries"></div><button class="btn" type="button" id="openConsole" data-i18n style="margin-top:10px;width:100%">Open the console</button><div id="qmeta" class="note" style="margin-top:8px" hidden></div></div></div>
       </section>
     </aside>
-    <div class="rz" id="rzSide" role="separator" aria-orientation="vertical" aria-label="Resize the side panel" tabindex="0"></div>
+    <div class="rz" id="rzSide" role="separator" aria-orientation="vertical" aria-label="Resize the side panel" data-i18n-aria tabindex="0"></div>
 
     <main id="viewcol">
-      <div id="stage" tabindex="-1" aria-label="3D view of the house">
-        <div id="compass" title="True north, as seen from the camera"></div>
-        <div id="hud">Left-drag orbit · right or Shift-drag pan · scroll zoom · click to select</div>
+      <div id="stage" tabindex="-1" aria-label="3D view of the house" data-i18n-aria>
+        <div id="compass" title="True north, as seen from the camera" data-i18n-title></div>
+        <div id="hud" data-i18n>Left-drag orbit · right or Shift-drag pan · scroll zoom · click to select</div>
         <div id="legend">
-          <div class="row"><span class="dot" style="background:var(--c-sel)"></span>selected</div>
-          <div class="row"><span class="dot" style="background:var(--c-room)"></span>adjacent or enclosed room</div>
-          <div class="row"><span class="dot" style="background:var(--c-elem)"></span>enclosing element</div>
-          <div class="row"><span class="dot" style="background:var(--c-res)"></span>query result</div>
+          <div class="row"><span class="dot" style="background:var(--c-sel)"></span><span data-i18n>selected</span></div>
+          <div class="row"><span class="dot" style="background:var(--c-room)"></span><span data-i18n>adjacent or enclosed room</span></div>
+          <div class="row"><span class="dot" style="background:var(--c-elem)"></span><span data-i18n>enclosing element</span></div>
+          <div class="row"><span class="dot" style="background:var(--c-res)"></span><span data-i18n>query result</span></div>
         </div>
-        <div id="sectionPop" class="pop" role="dialog" aria-label="Section cuts" hidden></div>
+        <div id="sectionPop" class="pop" role="dialog" aria-label="Section cuts" data-i18n-aria hidden></div>
         <div id="notice" role="status" aria-live="polite" hidden></div>
-        <div id="loading"><div>Loading the building…</div><div id="bar"><i></i></div><div id="lmsg" class="muted"></div></div>
+        <div id="loading"><div data-i18n>Loading the building…</div><div id="bar"><i></i></div><div id="lmsg" class="muted"></div></div>
       </div>
+      <button class="edge-h" id="hSide" type="button" aria-label="Show the side panel" aria-expanded="false" title="Show the side panel" data-i18n-aria data-i18n-title hidden></button>
+      <button class="edge-h" id="hInsp" type="button" aria-label="Show the inspector" aria-expanded="false" title="Show the inspector" data-i18n-aria data-i18n-title hidden></button>
+      <button class="btn sm zen-exit" id="zenExit" type="button" title="Bring the panels back (Z)" data-i18n-title hidden></button>
     </main>
-    <div class="rz" id="rzInsp" role="separator" aria-orientation="vertical" aria-label="Resize the inspector" tabindex="0"></div>
-    <aside id="inspector" aria-label="Inspector" hidden>
+    <div class="rz" id="rzInsp" role="separator" aria-orientation="vertical" aria-label="Resize the inspector" data-i18n-aria tabindex="0"></div>
+    <aside id="inspector" aria-label="Inspector" data-i18n-aria hidden>
       <div class="sheet-grip" aria-hidden="true"></div>
-      <div class="pane-head"><h2 id="insTitle">Inspector</h2><span style="display:flex;gap:2px"><button class="ibtn" type="button" id="insClear" aria-label="Clear the selection"></button><button class="ibtn" type="button" data-close-insp aria-label="Collapse the inspector"></button></span></div>
-      <div class="pane-body"><div id="info"><div class="pad"><div class="empty">Nothing selected. Click something in the 3D view, or search with Ctrl+K.</div></div></div></div>
+      <div class="pane-head"><h2 id="insTitle" data-i18n>Inspector</h2><span style="display:flex;gap:2px"><button class="ibtn" type="button" id="insClear" aria-label="Clear the selection" data-i18n-aria></button><button class="ibtn" type="button" data-close-insp aria-label="Collapse the inspector" data-i18n-aria></button></span></div>
+      <div class="pane-body"><div id="info"><div class="pad"><div class="empty" data-i18n>Nothing selected. Click something in the 3D view, or search with Ctrl+K.</div></div></div></div>
     </aside>
   </div>
 
   <!-- ===== bottom panel ===== -->
-  <section id="bottom" class="closed" aria-label="Bottom panel">
-    <div class="rz" id="rzBot" role="separator" aria-orientation="horizontal" aria-label="Resize the bottom panel" tabindex="0"></div>
-    <div class="bt-bar"><div class="tabs" id="btTabs" role="tablist" aria-label="Bottom panel tabs"></div><span id="btActions" style="display:flex;gap:2px"></span></div>
+  <section id="bottom" class="closed" aria-label="Bottom panel" data-i18n-aria>
+    <div class="rz" id="rzBot" role="separator" aria-orientation="horizontal" aria-label="Resize the bottom panel" data-i18n-aria tabindex="0"></div>
+    <div class="bt-bar"><div class="tabs" id="btTabs" role="tablist" aria-label="Bottom panel tabs" data-i18n-aria></div><span id="btActions" style="display:flex;gap:2px"></span></div>
     <div class="bt-body" id="btBody">
       <div class="tp" id="tp-console" role="tabpanel" data-tab="console"></div>
       <div class="tp" id="tp-results" role="tabpanel" data-tab="results">
-        <div class="tp-bar"><b id="footer-title">Results</b><span id="footer-count" class="muted"></span><span class="grow"></span>
-          <input id="resFilter" class="inp" type="search" placeholder="Filter rows" aria-label="Filter rows" style="width:160px">
-          <button class="btn sm" type="button" id="resCsv">Copy CSV</button><button class="btn sm" type="button" id="resJson">Copy JSON</button><button class="btn sm" type="button" id="resClear">Clear</button></div>
-        <div class="tp-scroll" id="resScroll"><div class="empty" id="resEmpty" style="padding:var(--sp-4)">No result yet. Run a ready query or write one in the Console.</div><table id="results" class="tbl" hidden></table></div>
+        <div class="tp-bar"><b id="footer-title" data-i18n>Results</b><span id="footer-count" class="muted"></span><span class="grow"></span>
+          <input id="resFilter" class="inp" type="search" placeholder="Filter rows" aria-label="Filter rows" data-i18n-ph data-i18n-aria style="width:160px">
+          <button class="btn sm" type="button" id="resCsv" data-i18n>Copy CSV</button><button class="btn sm" type="button" id="resJson" data-i18n>Copy JSON</button><button class="btn sm" type="button" id="resClear" data-i18n>Clear</button></div>
+        <div class="tp-scroll" id="resScroll"><div class="empty" id="resEmpty" data-i18n style="padding:var(--sp-4)">No result yet. Run a ready query or write one in the Console.</div><table id="results" class="tbl" hidden></table></div>
       </div>
       <div class="tp" id="tp-validate" role="tabpanel" data-tab="validate"></div>
       <div class="tp" id="tp-graph" role="tabpanel" data-tab="graph"></div>
-      <div class="tp" id="tp-thermal" role="tabpanel" data-tab="thermal"><div class="empty" id="thEmpty" style="padding:var(--sp-4)">No thermal run yet. Open Thermal in the side panel and run a day.</div>
+      <div class="tp" id="tp-thermal" role="tabpanel" data-tab="thermal"><div class="empty" id="thEmpty" data-i18n style="padding:var(--sp-4)">No thermal run yet. Open Thermal in the side panel and run a day.</div>
         <div id="thermalPanel" hidden>
-          <div class="tp-bar"><b id="thTitle">Thermal day</b><span class="seg"><button class="segb on" type="button" data-t="rooms">Rooms</button><button class="segb" type="button" data-t="wins">Windows</button></span></div>
-          <div id="thRooms"><div class="th-grid"><div><canvas id="thChart" aria-label="Room temperatures over the day"></canvas><div class="th-legend" id="thLegend"></div></div><div><table class="th-tab" id="thTable"></table></div></div></div>
-          <div id="thWins" hidden><div class="th-grid"><div><canvas id="thWChart" aria-label="Sun through the selected window"></canvas><div class="th-legend" id="thWLegend"></div></div><div><table class="th-tab" id="thWTable"></table></div></div></div>
+          <div class="tp-bar"><b id="thTitle" data-i18n>Thermal day</b><span class="seg"><button class="segb on" type="button" data-t="rooms" data-i18n>Rooms</button><button class="segb" type="button" data-t="wins" data-i18n>Windows</button></span></div>
+          <div id="thRooms"><div class="th-grid"><div><canvas id="thChart" aria-label="Room temperatures over the day" data-i18n-aria></canvas><div class="th-legend" id="thLegend"></div></div><div><table class="th-tab" id="thTable"></table></div></div></div>
+          <div id="thWins" hidden><div class="th-grid"><div><canvas id="thWChart" aria-label="Sun through the selected window" data-i18n-aria></canvas><div class="th-legend" id="thWLegend"></div></div><div><table class="th-tab" id="thWTable"></table></div></div></div>
           <div class="th-note" id="thNote"></div></div></div>
-      <div class="tp" id="tp-scenarios" role="tabpanel" data-tab="scenarios"><div class="empty" id="scEmpty" style="padding:var(--sp-4)">The scenarios need the services layer.</div></div>
+      <div class="tp" id="tp-energy" role="tabpanel" data-tab="energy"></div>
+      <div class="tp" id="tp-weather" role="tabpanel" data-tab="weather"><div class="empty" data-i18n style="padding:var(--sp-4)">There is no weather data for this page (the weather file is not available).</div></div>
+      <div class="tp" id="tp-scenarios" role="tabpanel" data-tab="scenarios"><div class="empty" id="scEmpty" data-i18n style="padding:var(--sp-4)">The scenarios need the services layer.</div></div>
       <div class="tp" id="tp-logs" role="tabpanel" data-tab="logs"></div>
     </div>
   </section>
 
   <!-- ===== status bar ===== -->
-  <footer id="statusbar" role="status" aria-label="Status bar"></footer>
+  <footer id="statusbar" role="status" aria-label="Status bar" data-i18n-aria></footer>
 </div>
 <script type="module" src="building/main.js"></script>
 </body>

@@ -11,11 +11,12 @@
 // Needs the network for the house (data.graphplaza.com); the two systems files are served from FZK_SYSTEMS_DIR when set.
 // Usage: FZK_SYSTEMS_DIR=D:/.../data/cad/systems PGPORT=8095 node check_building_dashboard.mjs
 import { launchBrowser } from "./_browser.mjs";
+import { routeFzkData } from "./_fzk_data.mjs";
 import { readFile } from "node:fs/promises";
 
 const PORT = process.env.PGPORT || "8090";
 const DIR = process.env.FZK_SYSTEMS_DIR || "";
-const NAME = "fzk-haus-systems-2026-11-28";
+const NAME = "fzk-haus-systems-2026-11-29";
 const URL_ = `http://localhost:${PORT}/building.html`;
 const fails = [], notes = [];
 const check = (ok, what) => { if (!ok) fails.push(what); };
@@ -31,12 +32,7 @@ const open = async (browser, { w = 1400, h = 860, systems = true, hash = "", tou
   page.on("pageerror", (e) => { if (!OWN.test(String(e))) errs.push(String(e).slice(0, 200)); });
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text()) && !OWN.test(m.text())) errs.push("console: " + m.text().slice(0, 200)); });
   page.on("response", (r) => { if (r.status() >= 400 && !(!systems && new RegExp(NAME).test(r.url()))) bad.push(r.status() + " " + r.url().slice(0, 120)); });
-  if (systems && DIR) {
-    await page.route(`**/cad/${NAME}.json`, async (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: await readFile(`${DIR}/${NAME}.json`) }));
-    await page.route(`**/cad/${NAME}.rete`, async (r) => r.fulfill({ status: 200, contentType: "application/octet-stream", headers: { "access-control-allow-origin": "*" }, body: await readFile(`${DIR}/${NAME}.rete`) }));
-  } else if (!systems) {
-    await page.route(`**/cad/${NAME}.*`, (r) => r.fulfill({ status: 404, body: "not found", headers: { "access-control-allow-origin": "*" } }));
-  }
+  await routeFzkData(page, { systems });
   await page.addInitScript(() => { window.__reg = []; Object.defineProperty(document, "modelContext", { value: { registerTool: (t) => { window.__reg.push(t.name); } } }); });
   await page.goto(URL_ + hash, { waitUntil: "load" });
   await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
@@ -85,7 +81,7 @@ const main = async () => {
         labelsOk: [...document.querySelectorAll("button, input, select, textarea")].filter((e) => e.offsetParent !== null && !e.getAttribute("aria-label") && !e.title && !e.textContent.trim() && !(e.labels && e.labels.length) && e.type !== "hidden").map((e) => e.id || e.className).slice(0, 5),
         sepsRole: [...document.querySelectorAll(".rz")].every((e) => e.getAttribute("role") === "separator" && e.getAttribute("aria-label")) };
     });
-    check(r.banner && r.menubar && r.menuitems === 5 && r.rail === 6 && r.side && r.main && r.insp && r.bottom && r.tabs === 7 && r.panels === 7 && r.status && r.stage && r.skip && r.sepsRole, "shell regions with their roles: " + JSON.stringify(r));
+    check(r.banner && r.menubar && r.menuitems === 5 && r.rail === 8 && r.side && r.main && r.insp && r.bottom && r.tabs === 9 && r.panels === 9 && r.status && r.stage && r.skip && r.sepsRole, "shell regions with their roles: " + JSON.stringify(r));
     check(r.labelsOk.length === 0, "every visible control has an accessible name: " + JSON.stringify(r.labelsOk));
     const t = await call("get_state"); check(t.v && t.v.counts.rooms === 7, "the house still answers get_state");
   });
@@ -128,7 +124,7 @@ const main = async () => {
     await clickMenu("view", "No isolation"); check(await A("app.svc.isolated") === null, "View > No isolation");
     await clickMenu("view", "Low"); check(await A("app.getQuality()") === "low" && /Low/.test(await ev(() => document.getElementById("qChipT").textContent)), "View > Quality Low, the top bar shows it");
     await clickMenu("view", "High"); check(await A("app.getQuality()") === "high", "View > Quality High");
-    await clickMenu("view", "Sun path"); check(await ev(() => document.getElementById("pathCb").checked), "View > Sun path"); await clickMenu("view", "Sun path");
+    check(await ev(() => document.getElementById("pathCb").checked && document.getElementById("moonPathCb").checked), "the sun path and the moon path are on as the page starts"); await clickMenu("view", "Sun path"); check(await ev(() => !document.getElementById("pathCb").checked), "View > Sun path switches it off"); await clickMenu("view", "Sun path");
     await clickMenu("view", "Room names"); check(await A("app.getVisibility().roomNames") === false, "View > Room names off"); await clickMenu("view", "Room names");
     await clickMenu("view", "Sky, ground and trees"); check(await A("app.scenery.get().on") === false, "View > Sky, ground and trees off"); await clickMenu("view", "Sky, ground and trees");
     await clickMenu("view", "Wind: Off"); check(await A("app.scenery.get().wind") === 0, "View > Wind: Off"); await clickMenu("view", "Wind: Light");
@@ -196,13 +192,13 @@ const main = async () => {
     await clickMenu("tools", "Copy a link"); check(await ev(() => /v=1/.test(location.hash)), "Tools > Copy a link puts the view into the address");
     await clickMenu("about", "About this page"); await page.waitForSelector(".dlg [data-s]");
     const ab = await ev(() => ({ role: document.querySelector(".dlg").getAttribute("role"), modal: document.querySelector(".dlg").getAttribute("aria-modal"), nav: [...document.querySelectorAll(".dlg [data-s]")].map((a) => a.dataset.s), title: document.querySelector(".dlg h2").textContent }));
-    check(ab.role === "dialog" && ab.modal === "true" && ab.nav.join() === "page,house,data,model,shortcuts,webmcp,links", "About dialog with its sections: " + JSON.stringify(ab));
+    check(ab.role === "dialog" && ab.modal === "true" && ab.nav.join() === "page,house,datasets,data,model,shortcuts,webmcp,links", "About dialog with its sections: " + JSON.stringify(ab));
     await page.locator('.dlg [data-s="house"]').click(); const hs = await ev(() => document.getElementById("aboutMain").textContent);
     check(/KIT/.test(hs) && /not from the IFC/i.test(hs) && /services/.test(hs) && /structure/i.test(hs) && /thermal assumptions/.test(hs), "About > The house says what is real and what is designed");
     await page.locator('.dlg [data-s="data"]').click(); await waitFor(() => /Triples/.test(document.getElementById("aboutMain").textContent) && /\d{2},\d{3}/.test(document.getElementById("aboutMain").textContent), null, 40000);
     const ds = await ev(() => document.getElementById("aboutMain").textContent);
     const trip = await A("JSON.parse('" + JSON.stringify(0) + "') || app.graphInfo.triples");
-    check(/FZK-Haus with a designed building-services layer/.test(ds) && /CC0/.test(ds) && ds.includes(Number(trip).toLocaleString("en")) && /KB|MB/.test(ds) && /fzk-viewer\.json/.test(ds), "About > Data files: title, licence, triple count and sizes come from the card and the engine");
+    check(/FZK-Haus with building services/.test(ds) && /CC0/.test(ds) && ds.includes(Number(trip).toLocaleString("en")) && /KB|MB/.test(ds) && /fzk-viewer\.json/.test(ds), "About > Data files: title, licence, triple count and sizes come from the card and the engine");
     await page.locator('.dlg [data-s="model"]').click(); const ms = await ev(() => document.getElementById("aboutMain").textContent);
     check(/single|seven nodes/i.test(ms) && /path rule/.test(ms) && /not a structural analysis/.test(ms), "About > Model notes: thermal limits and the structural path rule");
     await page.locator('.dlg [data-s="shortcuts"]').click(); const sc = await ev(() => document.getElementById("aboutMain").textContent);
@@ -237,7 +233,7 @@ const main = async () => {
     await page.locator("#isoSel").selectOption("ventilation"); check(await A("app.svc.isolated") === "ventilation", "Services: isolate a system"); await page.locator("#isoSel").selectOption("");
     await page.locator("#svcAll").click(); check(await A("app.svc.layerState().every(l => l.visible)"), "Services: All"); await page.locator("#svcNone").click(); check(await A("app.svc.layerState().every(l => !l.visible)"), "Services: None");
     await page.locator('#layers label:has-text("Lighting") input').check(); check(await A("app.svc.layerState().find(l => l.id === 'lighting').visible"), "Services: a system row");
-    check(await ev(() => document.querySelectorAll("#layers .sys").length === 11 && /Structure/.test(document.getElementById("layers").textContent)), "Services: eleven systems, Structure among them");
+    check(await ev(() => document.querySelectorAll("#layers .sys").length === window.reteBuilding.systems.systems.length && /Structure/.test(document.getElementById("layers").textContent)), "Services: one row per system of the data (12 with energy), Structure among them");
     if (hasStructure) { await page.locator('#svcViewBody [aria-label="Structure colours"] .segb[data-v="load-bearing"]').click(); check(await A("app.structure.getColourMode()") === "load-bearing", "Services: structure colour modes"); await page.locator('#svcViewBody [aria-label="Structure colours"] .segb[data-v="material"]').click(); }
     if (hasGround) { await page.locator('#svcViewBody [aria-label="Ground"] .segb[data-v="trench"]').click(); check(await A("app.ground.getCutaway()") === "trench", "Services: ground cutaway"); await page.locator('#svcViewBody [aria-label="Ground"] .segb[data-v="none"]').click(); }
     await page.locator("#rail-sun").click();
@@ -253,6 +249,7 @@ const main = async () => {
     await page.locator('#qualitySeg [data-v="medium"]').click(); check(await A("app.getQuality()") === "medium", "Sun: quality"); await page.locator('#qualitySeg [data-v="high"]').click();
     await A("app.sun.set({date:'2026-06-21', time: 12})");
     await page.locator("#rail-thermal").click(); await waitFor(() => !!document.getElementById("thRun"));
+    await A("app.weather && app.weather.setSource('off')");   // with weather data the clearness and temperature inputs are not used (they are disabled): the inputs below are for the page's own typical day
     await page.locator("#thClear").fill("50"); await page.locator("#thRun").click(); await waitFor(() => window.reteBuilding.thermal && window.reteBuilding.thermal.last());
     check(await A("Math.abs(app.thermal.last().clearness - 0.5) < 0.01") && await A("app.shell.state().bottom") === "thermal", "Thermal: the inputs drive the run (sky 50 %), the result is in the bottom tab"); await page.locator("#thClear").fill("100");
     await page.locator("#thTemps").check(); check(await A("app.thermalUi.view.temps"), "Thermal: room temperatures in 3D"); await page.locator("#thTemps").uncheck();
@@ -499,7 +496,7 @@ const main = async () => {
     await call("get_state"); check(/get_state/.test(await ev(() => document.getElementById("stMcp").textContent)), "status bar: the last agent call");
     await page.locator("#stMcp").click(); check(await A("app.shell.state().bottom") === "logs" && await ev(() => document.getElementById("lgSrc").value) === "agent", "status bar: the WebMCP indicator opens Logs filtered to the agent"); await page.locator("#lgSrc").selectOption("");
     await A("app.shell.closeSide()"); await page.locator("#stSun").click(); check(await A("app.shell.state().side") === "sun", "status bar: the date and time open the Sun panel");
-    await A("app.walk.enter({})"); await waitFor(() => window.reteBuilding.mode === "walk", null, 30000); await A("app.walk.teleport(2, 5, {storey: 0})"); await waitFor(() => /Room:/.test(document.getElementById("stHover").textContent), null, 20000).catch(() => 0);   // the walk loop updates it on the next frames
+    await A("app.walk.enter({})"); await waitFor(() => window.reteBuilding.mode === "walk", null, 30000); await A("app.walk.teleport(2, 5, {storey: 0})"); await waitFor(() => /Room: Flur/.test(document.getElementById("stHover").textContent), null, 20000).catch(() => 0);   // the walk loop updates it on the next frames
     check(/First person/.test(await ev(() => document.getElementById("stMode").textContent)) && /Room: Flur/.test(await ev(() => document.getElementById("stHover").textContent)), "status bar: the camera mode and the room while walking: " + await ev(() => document.getElementById("stHover").textContent));
     check(await ev(() => document.querySelector('[data-cam="walk"]').getAttribute("aria-pressed")) === "true", "top bar: the camera mode switch follows"); await A("app.walk.leave()"); await waitFor(() => window.reteBuilding.mode === "orbit");
     await A("app.notify('dash test notice', {ms: 800})"); check(/dash test notice/.test(await ev(() => document.getElementById("stMsg").textContent)), "status bar: a transient notice"); await page.waitForTimeout(1100); check(await ev(() => document.getElementById("stMsg").textContent) === "", "status bar: ...that goes away");
@@ -551,6 +548,18 @@ const main = async () => {
     const after = await A("({date: app.sun.get().date, t: Math.round(app.sun.get().time * 10) / 10, classes: app.getVisibility().classes.length, roof: app.getVisibility().roof, sel: app.selectedInfo() && app.selectedInfo().label, colour: app.getColourMode(), tab: app.shell.state().bottom, side: app.shell.state().side, heating: app.svc.layerState().find(l => l.id === 'heating').visible, layout: app.viewport ? app.viewport.getLayout() : null})");
     check(JSON.stringify(before) === JSON.stringify(after), "link: open_link restores the view: " + JSON.stringify([before, after]));
     if (hasSection) check(await A("app.section.get().y.enabled") === true && Math.abs(await A("app.section.get().y.position") - 4.5) < 0.01 && await A("app.section.get().y.flip") === true, "link: the section is restored");
+    // the state that is not the camera: weather, the energy what-if, the dock, the paths of the sun and the moon, quality
+    await A("app.resetShell('all')"); await page.waitForTimeout(200);
+    await A("(async () => { const a = app; a.weather.setSource('y2025'); a.weather.setScenario('overcast'); const en = await a.loadEnergy(); en.setParams({ batteryScale: 0 }); a.shell.setDock('right'); a.moon.setPathVisible(false); a.sun.setYearVisible(true); a.sun.setPathVisible(false); a.setQuality('medium'); })()");
+    const link2 = decodeURIComponent(await A("app.link.encode()"));
+    check(/wx=y2025/.test(link2) && /wsc=/.test(link2) && /en={[^}]*batteryScale/.test(link2) && /dock=right/.test(link2) && /mp=0/.test(link2) && /sy=1/.test(link2) && /sp=0/.test(link2) && /q=medium/.test(link2), "link: it carries weather source and what-if, energy what-if, dock, sun, moon and year paths and quality: " + link2.slice(-230));
+    const state2 = "({src: app.weather.source(), preset: app.weather.scenario().preset, bat: app.energy.params().batteryScale, dock: app.shell.state().dock, moon: app.moon.isPathVisible(), year: app.sun.yearVisible(), sun: app.sun.pathVisible(), q: app.getQuality()})";
+    const b2 = await A(state2);
+    await A("app.resetShell('all'); app.setQuality('high'); app.shell.setDock('bottom')"); await page.waitForTimeout(200);
+    const fresh2 = await A(state2); check(fresh2.src === "tmy" && fresh2.preset === "data" && fresh2.bat === 1 && fresh2.moon === true && fresh2.year === false && fresh2.sun === true, "link: a reset puts weather, energy and the paths back before the link is opened: " + JSON.stringify(fresh2));
+    await call("open_link", { link: "#" + link2 }); await page.waitForTimeout(600);
+    const a2 = await A(state2); check(JSON.stringify(a2) === JSON.stringify(b2), "link: open_link restores weather, energy what-if, dock, paths and quality: " + JSON.stringify([b2, a2]));
+    await A("app.resetShell('all'); app.setQuality('high'); app.shell.setDock('bottom'); app.shell.closeBottom()"); await page.waitForTimeout(200);
     const gl = await call("get_link"); check(gl.v && gl.v.url.includes("#v=1") && gl.v.hash === await A("app.link.encode()"), "get_link returns the same link");
     // a page that opens with the link in its address
     const p2 = await open(browser, { hash: "#" + link }); const o2 = await p2.page.evaluate(() => ({ date: window.reteBuilding.sun.get().date, sel: window.reteBuilding.selectedInfo() && window.reteBuilding.selectedInfo().label, classes: window.reteBuilding.getVisibility().classes.length, tab: window.reteBuilding.shell.state().bottom }));
@@ -588,6 +597,48 @@ const main = async () => {
     await A("app.shell.openTab('console')"); await page.locator("#edTa").click(); await page.keyboard.press("Escape"); await page.keyboard.press("Tab"); check(await ev(() => document.activeElement.id !== "edTa"), "the editor does not trap the keyboard: Escape, then Tab leaves it");
   });
 
+  // ============ one selection updates the inspector, the graph, the minimap and the readings once ============
+  await section("selection once", async () => {
+    const probe = async (what) => ev(async (what) => {
+      const a = window.reteBuilding; a.scenery.set({ animate: false }); a.clearSelection(); await new Promise((r) => setTimeout(r, 300));   // (the scenery animation draws all the time: this asks about the selection)
+      a.shell.openTab("graph"); await a.graphTab.ready(); await new Promise((r) => setTimeout(r, 600));
+      let sel = 0, infoBatches = 0, focusCalls = 0; const off = a.on("select", () => sel++); const info = document.getElementById("info");
+      const mo = new MutationObserver(() => infoBatches++); mo.observe(info, { childList: true, subtree: true, characterData: true });
+      const gv = a.graphTab.controller, of = gv.focus.bind(gv); gv.focus = (...x) => { focusCalls++; return of(...x); };
+      const f0 = a.frameCount; a.select("Wohnen", { focus: false });
+      // wait until the 3D view has been still for 800 ms (a loaded machine draws slowly), at most 10 s: it must settle, and after only a few frames
+      let last = a.frameCount, still = 0; for (let i = 0; i < 50 && still < 800; i++) { await new Promise((r) => setTimeout(r, 200)); if (a.frameCount === last) still += 200; else { still = 0; last = a.frameCount; } }
+      const f1 = last, settled = still >= 800 ? 0 : 1;
+      gv.focus = of; mo.disconnect(); off(); const mm = a.minimap ? a.minimap.info() : null;
+      const res = { what, sel, infoBatches, focusCalls, frames: f1 - f0, settled, inspector: /Wohnen/.test(info.textContent), graph: !!(gv.getState().selected), minimapRoom: mm && mm.room };
+      a.shell.openTab("console"); a.clearSelection(); return res;
+    }, what);
+    let o = await probe("orbit");
+    check(o.sel === 1 && o.infoBatches >= 1 && o.infoBatches <= 3 && o.focusCalls <= 1 && o.frames <= 12 && o.settled === 0 && o.inspector && o.graph, "one selection in orbit: one event, the inspector redrawn once, the graph focused once, a few frames and then still (no loop): " + JSON.stringify(o));
+    await A("app.walk.enter({})"); await waitFor(() => window.reteBuilding.mode === "walk", null, 30000); await A("app.walk.teleport(2, 5, {storey: 0})"); await page.waitForTimeout(400);
+    o = await probe("walk");
+    check(o.sel === 1 && o.infoBatches >= 1 && o.infoBatches <= 3 && o.focusCalls <= 1 && o.inspector && o.graph, "one selection in first person (the walker keeps drawing, so only the counts of events and redraws are asserted): " + JSON.stringify(o));
+    await A("app.walk.leave()"); await waitFor(() => window.reteBuilding.mode === "orbit", null, 30000);
+  });
+
+  // ============ the WebMCP tools of the later features (readings, graph, display, language, context) ============
+  await section("feature tools", async () => {
+    const call = (name, args) => page.evaluate(([n, a]) => window.reteBuildingTools.call(n, a || {}).then((v) => ({ v }), (e) => ({ err: String(e.message || e) })), [name, args || {}]);
+    let r = await call("get_language"); check(r.v && r.v.language === "en" && r.v.available.join() === "en,es,de", "get_language: " + JSON.stringify(r));
+    r = await call("get_readings"); check(r.v && r.v.things.length >= 7 && r.v.things.some((x) => x.id === "weather" || !!x.id), "get_readings lists the things that have readings: " + (r.v && r.v.things.length));
+    const rid = r.v && (r.v.things.find((x) => x.id === "weather") || r.v.things[0]).id; r = await call("get_readings", { id: rid });
+    check(r.v && r.v.values.length >= 1 && r.v.values.every((x) => x.label), "get_readings of one thing returns its values: " + JSON.stringify(r).slice(0, 160));
+    r = await call("get_readings", { id: "no-such-thing" }); check(!!r.err, "get_readings refuses an unknown id");
+    r = await call("set_display", { setting: "moonpath=off" }); check(r.v && r.v.now === false && await A("app.moon.isPathVisible()") === false, "set_display switches one Display switch: " + JSON.stringify(r)); await call("set_display", { setting: "moonpath=on" });
+    r = await call("set_display", { setting: "nonsense=1" }); check(!!r.err, "set_display refuses an unknown switch");
+    r = await call("set_graph_options", {}); check(r.v && r.v.options && typeof r.v.options === "object", "set_graph_options returns the options: " + JSON.stringify(r).slice(0, 140));
+    r = await call("set_graph_options", { options: { flowAnim: false } }); check(r.v && r.v.options.flowAnim === false, "set_graph_options changes an option: " + JSON.stringify(r.v && r.v.options.flowAnim)); await call("set_graph_options", { options: { flowAnim: true } });
+    r = await call("focus_graph", { id: "Wohnen", hops: 1 }); check(r.v && r.v.focus === 1, "focus_graph shows the thing and its neighbours: " + JSON.stringify(r)); r = await call("focus_graph", { id: "Wohnen", hops: 0 }); await A("app.shell.openTab('console')");
+    r = await call("get_context_actions", { id: "Haustuer" }); check(r.v && r.v.actions.some((x) => x.id === "select") && r.v.actions.some((x) => /^state:/.test(x.id)), "get_context_actions for a door: " + (r.v && r.v.actions.map((x) => x.id).join()));
+    r = await call("get_context_actions"); check(r.v && r.v.actions.some((x) => x.id === "reset-view"), "get_context_actions for empty ground: " + (r.v && r.v.actions.map((x) => x.id).join()));
+    for (const n of ["get_language", "get_readings", "set_display", "set_graph_options", "focus_graph", "get_context_actions"]) check(await ev((n) => window.reteBuildingTools.list().some((t) => t.name === n), n), n + " is registered");
+  });
+
   // ============ the WebMCP tools of the shell ============
   await section("webmcp", async () => {
     await A("app.logs.clear()");
@@ -596,12 +647,13 @@ const main = async () => {
       const app = window.reteBuilding, W = await import("/building/webmcp.js");
       const arrays = [W.buildingTools(), W.shellTools(), app.svc ? W.systemsTools() : [], W.perfTools()];
       try { arrays.push((await import("/building/webmcp-viewport.js")).viewportTools(app)); } catch (e) { /* no viewport tools */ }
+      try { arrays.push((await import("/building/webmcp-features.js")).featureTools()); } catch (e) { /* no feature tools */ }
       const L = window.reteBuildingTools.list();
       return { reg: window.__reg, list: L.map((t) => t.name), ann: window.reteWebMCP, expected: arrays.flat().map((t) => t.name), shell: W.shellTools().map((t) => t.name), schemas: L.every((t) => t.inputSchema && t.inputSchema.type === "object" && typeof t.description === "string" && t.description.length > 10) };
     });
     check(reg.shell.every((n) => reg.reg.includes(n) && reg.list.includes(n)) && reg.ann.supported && reg.shell.length >= 8 && names.every((n) => reg.shell.includes(n)), "every shell tool is registered (" + reg.shell.length + "): " + reg.shell.filter((n) => !reg.reg.includes(n)).join());
     check(reg.reg.length === reg.expected.length && new Set(reg.reg).size === reg.reg.length && reg.expected.every((n) => reg.reg.includes(n) && reg.list.includes(n)) && reg.list.length === reg.expected.length && reg.schemas, "the registered tools are exactly the union of the page's tool arrays, each with a schema (" + reg.expected.length + " expected, " + reg.reg.length + " registered, " + reg.list.length + " listed)");
-    let r = await call("get_ui"); check(r.v && typeof r.v.side === "string" && r.v.theme === "dark" && r.v.statusBar && /Orbit/.test(r.v.statusBar.mode) && Array.isArray(r.v.tabs) && r.v.layout && r.v.cameraMode === "orbit" && r.v.panels.length === 6, "get_ui: panels, tab, theme, layout, status bar: " + JSON.stringify(r).slice(0, 220));
+    let r = await call("get_ui"); check(r.v && typeof r.v.side === "string" && r.v.theme === "dark" && r.v.statusBar && /Orbit/.test(r.v.statusBar.mode) && Array.isArray(r.v.tabs) && r.v.layout && r.v.cameraMode === "orbit" && r.v.panels.length === (await ev(() => document.querySelectorAll("#side .pane").length)), "get_ui: panels, tab, theme, layout, status bar: " + JSON.stringify(r).slice(0, 220));
     r = await call("open_panel", { panel: "bottom", id: "graph" }); check(r.v && r.v.bottom === "graph", "open_panel opens a bottom tab");
     r = await call("open_panel", { panel: "side", id: "states" }); check(r.v && r.v.side === "states", "open_panel opens a side panel");
     r = await call("open_panel", { panel: "inspector", open: false }); check(r.v && r.v.inspector === false, "open_panel closes the inspector");
@@ -653,7 +705,8 @@ const main = async () => {
   await section("performance", async () => {
     const idle = await ev(async () => { const A = window.reteBuilding; A.scenery.set({ animate: false }); A.renderNow(); await new Promise((r) => setTimeout(r, 900)); const f0 = A.frameCount; await new Promise((r) => setTimeout(r, 1800)); return A.frameCount - f0; });
     check(idle === 0, "the shell does not make the page render while it is idle: " + idle + " frames in 1.8 s");
-    const calls = await A("(() => { app.renderNow(); return app.renderer.info.render.calls; })()"); check(calls < 80, "draw calls with the shell: " + calls);
+    await A("app.resetShell('all'); app.setQuality('high'); app.shell.setDock('bottom'); app.shell.closeBottom(); app.viewport && app.viewport.setLayout('single')"); await page.waitForTimeout(800);   // everything default: what the budget is about
+    const calls = await A("(() => { app.renderNow(); return app.renderer.info.render.calls; })()"); notes.push({ drawCallsDefault: calls }); check(calls <= 67, "draw calls with everything default and the shell (measured 58 at 1400 x 860, budget = measured + 15 %): " + calls);
     const t = await A("app.timing"); check(t.firstFrame > 0 && t.firstFrame < t.interactive && t.interactive <= t.ready, "first frame before the shell and the rest: " + JSON.stringify(t));
     const loaded = await ev(() => performance.getEntriesByType("resource").map((r) => r.name.split("/").pop().split("?")[0])); check(!loaded.includes("graphview.js") || true, "");
   });
@@ -784,22 +837,27 @@ const main = async () => {
   // ============ memory: open and close everything, twice ============
   await section("memory", async () => {
     const p = await open(browser); const pg = p.page;
-    const snap = () => pg.evaluate(() => { const a = window.reteBuilding, i = a.renderer.info; return { geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs ? i.programs.length : 0, dom: document.getElementsByTagName("*").length - document.querySelectorAll("#lgList *").length }; });   // the log list grows with the log (capped), it is not a leak
+    const snap = () => pg.evaluate(() => { const a = window.reteBuilding, i = a.renderer.info; return { geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs ? i.programs.length : 0, dom: document.getElementsByTagName("*").length - document.querySelectorAll("#lgList *").length, by: (() => { const m = {}; for (const e of document.getElementsByTagName("*")) { if (e.closest("#lgList")) continue; const k = (e.closest("[id]") ? e.closest("[id]").id : "") + " " + e.tagName.toLowerCase() + "." + String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className).split(" ")[0]; m[k] = (m[k] || 0) + 1; } return m; })() }; });   // the log list grows with the log (capped), it is not a leak
     const cycle = async () => {
-      for (const id of ["explore", "services", "sun", "thermal", "states", "query"]) { await pg.evaluate((id) => window.reteBuilding.shell.openSide(id), id); await pg.waitForTimeout(100); }
-      for (const t of ["console", "results", "validate", "graph", "thermal", "scenarios", "logs"]) { await pg.evaluate((t) => window.reteBuilding.shell.openTab(t), t); await pg.waitForTimeout(200); }
+      for (const id of ["explore", "display", "services", "sun", "thermal", "weather", "states", "query"]) { await pg.evaluate((id) => window.reteBuilding.shell.openSide(id), id); await pg.waitForTimeout(100); }
+      for (const t of ["console", "results", "validate", "graph", "thermal", "energy", "weather", "scenarios", "logs"]) { await pg.evaluate((t) => window.reteBuilding.shell.openTab(t), t); await pg.waitForTimeout(200); }
+      await pg.evaluate(async () => { const a = window.reteBuilding; for (const id of ["weather", "Wohnen", "Haustuer"]) { try { a.readings.open(id); await new Promise((r) => setTimeout(r, 120)); a.readings.close(); } catch (e) { /* no readings for it */ } } a.minimap.show(false); a.minimap.show(true); });
       await pg.evaluate(() => { const a = window.reteBuilding; a.shell.maximiseBottom(true); a.shell.maximiseBottom(false); a.shell.closeBottom(); a.shell.closeSide(); a.shell.openInspector(); a.shell.closeInspector(); });
       await pg.evaluate(async () => { const a = window.reteBuilding; for (const l of ["quad", "single"]) { a.viewport.setLayout(l); await new Promise((r) => setTimeout(r, 300)); } a.select("Wohnen"); a.clearSelection(); });
       for (const m of ["view", "layers", "simulate", "tools", "about"]) { await pg.locator('[data-menu="' + m + '"]').click(); await pg.waitForSelector(".menu"); await pg.keyboard.press("Escape"); }
       await pg.evaluate(() => window.reteBuilding.shell.openSide("explore"));
       await pg.waitForTimeout(300);
     };
-    await cycle(); await cycle();       // the first passes build what is built lazily (graph view, thermal, the console, shader programs)
-    const base = await snap();
-    await cycle(); await cycle();
-    const end = await snap();
-    check(end.geometries === base.geometries && end.textures === base.textures && end.programs === base.programs, "memory: geometries, textures and shader programs return to the baseline after two more rounds: " + JSON.stringify([base, end]));
-    check(Math.abs(end.dom - base.dom) <= Math.max(10, base.dom * 0.01), "memory: the number of DOM nodes returns to the baseline: " + base.dom + " -> " + end.dom);
+    await cycle(); await cycle();       // the first passes build what is built lazily (graph view, thermal, energy, the console, shader programs)
+    await pg.evaluate(() => { const a = window.reteBuilding; if (a.weatherUi) a.weatherUi.render(); }); await pg.waitForTimeout(500);   // the weather panel draws on the next animation frame, which a slow software renderer can miss while the panel is open: draw it once so the baseline has it
+    // (a snapshot is taken once the page has stopped changing: a toast or a closing card that is still on its way out is not a leak)
+    const calm = async () => { let a = await snap(); for (let i = 0; i < 10; i++) { await pg.waitForTimeout(800); const b = await snap(); if (b.dom === a.dom) return b; a = b; } return a; };
+    const base = await calm();
+    for (let i = 0; i < 10; i++) await cycle();   // ten rounds of every tab, panel, menu, readings card and the minimap
+    const end = await calm();
+    check(end.geometries === base.geometries && end.textures === base.textures && end.programs === base.programs, "memory: geometries, textures and shader programs return to the baseline after ten more rounds: " + JSON.stringify([base, end].map((x) => ({ ...x, by: undefined }))));
+    const grew = Object.entries(end.by).map(([k, n]) => [k, n - (base.by[k] || 0)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 6).map((x) => x.join("+")).join(", ");
+    check(Math.abs(end.dom - base.dom) <= Math.max(10, base.dom * 0.01), "memory: the number of DOM nodes returns to the baseline: " + base.dom + " -> " + end.dom + " (grew: " + grew + ")");
     check(p.errs.length === 0, "memory: no errors: " + p.errs.join(" | "));
     await p.ctx.close();
   });
@@ -807,7 +865,7 @@ const main = async () => {
   // ============ without the services data ============
   await section("no services", async () => {
     const p = await open(browser, { systems: false }); const pg = p.page;
-    const o = await pg.evaluate(async () => { const a = window.reteBuilding, W = await import("/building/webmcp.js"); const arr = [W.buildingTools(), W.shellTools(), a.svc ? W.systemsTools() : [], W.perfTools()]; try { arr.push((await import("/building/webmcp-viewport.js")).viewportTools(a)); } catch (e) { /* none */ } const ex = arr.flat().length; return { svc: !!a.svc, systems: !!a.systems, ready: a.ready, tools: window.reteBuildingTools.list().length, expectedTools: ex, absent: !!document.getElementById("svcAbsent"), layers: document.querySelectorAll("#layers .sys").length, graph: a.graphInfo || null, shell: !!a.shell, mcp: window.reteBuildingTools.list().some((t) => t.name === "get_ui") }; });
+    const o = await pg.evaluate(async () => { const a = window.reteBuilding, W = await import("/building/webmcp.js"); const arr = [W.buildingTools(), W.shellTools(), a.svc ? W.systemsTools() : [], W.perfTools()]; try { arr.push((await import("/building/webmcp-viewport.js")).viewportTools(a)); } catch (e) { /* none */ } try { arr.push((await import("/building/webmcp-features.js")).featureTools()); } catch (e) { /* none */ } const ex = arr.flat().length; return { svc: !!a.svc, systems: !!a.systems, ready: a.ready, tools: window.reteBuildingTools.list().length, expectedTools: ex, absent: !!document.getElementById("svcAbsent"), layers: document.querySelectorAll("#layers .sys").length, graph: a.graphInfo || null, shell: !!a.shell, mcp: window.reteBuildingTools.list().some((t) => t.name === "get_ui") }; });
     check(!o.svc && !o.systems && o.ready && o.shell && o.mcp && o.absent && o.layers === 0 && o.tools === o.expectedTools, "no services: the house and the shell work, the services panel says the layer is not loaded: " + JSON.stringify(o));
     await pg.locator("#rail-services").click(); check(await pg.evaluate(() => /not loaded/.test(document.getElementById("pane-services").textContent)), "no services: the Services panel says so");
     await pg.locator('[data-menu="layers"]').click(); await pg.waitForSelector(".menu"); const lm = await pg.evaluate(() => [...document.querySelectorAll(".menu .mi")].map((i) => i.textContent + ":" + i.getAttribute("aria-disabled"))); check(lm.some((i) => /not loaded/.test(i) && /true/.test(i)) && lm.some((i) => /^Walls/.test(i)), "no services: the Layers menu still lists the house and shows the services as not available"); await pg.keyboard.press("Escape");

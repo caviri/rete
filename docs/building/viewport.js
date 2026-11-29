@@ -17,6 +17,12 @@
 //   paneAt(clientX, clientY)       -> pane id | null
 //   invalidate(id?)                draw a pane (or all) again;  stats() -> {frames, drawn: {paneId: n}, drawCalls}
 //   setBackground('#hex')          background of the orthographic panes
+//   setBackdrop(bool), getBackdrop()   the surroundings (sky, ground, trees) drawn blurred behind the three drawings, the house sharp on top.
+//                                  Off by default, kept in localStorage ('reteBuilding.backdrop'); event 'backdrop' {on}. Cheap: the scenery is
+//                                  drawn once into a render target a sixth of the pane's size (bilinear + a 5-tap blur when stretched) and again
+//                                  only when the pane's view, its size, the sun or the scenery changes; a state change of the house redraws the
+//                                  house over the stored picture. The plan looks straight down with its own camera; the elevations look at the
+//                                  façade from 22 m with a perspective camera whose horizon and scale are matched to the drawing at the façade.
 // Orthographic panes: wheel or pinch zooms about the pointer, drag pans, click selects, double click opens or closes a door or window.
 // Sections (section.js): plan obeys the z cut, front the y cut, side the x cut. Orthographic panes have no sky, scenery, shadows or
 // time-of-day light: a plain background and an even light, so a drawing reads the same at noon and at night.
@@ -26,9 +32,10 @@
 import * as THREE from 'three';
 import { app } from './app.js';
 import * as SEC from './section.js';
-import { reset, captureDefaults, captureLayers } from './reset.js';
+import { reset, resetText, captureDefaults, captureLayers } from './reset.js';
 import { initGround } from './ground.js';
 import { initRooms } from './rooms.js';
+import { t, fmtNum } from './i18n.js';
 
 const GAP = 3, MIN_PPM = 2, MAX_PPM = 600;
 const KINDS = { plan: { label: 'Plan', cut: 'z', ax: ['x', 'y'] }, front: { label: 'Front elevation', cut: 'y', ax: ['x', 'z'] }, side: { label: 'Side elevation', cut: 'x', ax: ['y', 'z'] }, '3d': { label: '3D', cut: null, ax: null } };
@@ -57,15 +64,15 @@ function makePane(id) {
   if (ortho) { const o = $el('canvas', 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none'); root.appendChild(o); p.ui.overlay = o; }
   const lab = $el('div', 'position:absolute;left:8px;top:6px;font:600 11px/1.3 system-ui,sans-serif;color:' + (ortho ? '#1d2735' : '#e6edf7') + ';background:' + (ortho ? 'rgba(255,255,255,.7)' : 'rgba(10,16,26,.6)') + ';padding:2px 7px;border-radius:5px;white-space:nowrap;max-width:calc(100% - 50px);overflow:hidden;text-overflow:ellipsis', 'vp-label');
   const mx = $el('button', 'position:absolute;right:6px;top:5px;width:22px;height:22px;pointer-events:auto;border:1px solid rgba(120,140,170,.5);border-radius:5px;background:rgba(255,255,255,.75);color:#1d2735;font:600 12px system-ui;line-height:1;cursor:pointer;padding:0', 'vp-max');
-  mx.textContent = '⤢'; mx.title = 'Maximise this view'; mx.dataset.pane = id;
+  mx.textContent = '⤢'; mx.title = t('Maximise this view'); mx.dataset.pane = id;
   mx.addEventListener('click', e => { e.stopPropagation(); maximise(maximised === id ? null : id); });
   mx.addEventListener('pointerdown', e => e.stopPropagation());
   root.append(lab, mx); p.ui.root = root; p.ui.label = lab; p.ui.max = mx;
   if (k.cut) {   // a small cut-position scrubber on the pane
     const box = $el('div', 'position:absolute;right:6px;bottom:6px;display:flex;gap:5px;align-items:center;pointer-events:auto;background:rgba(255,255,255,.78);border:1px solid rgba(120,140,170,.4);border-radius:6px;padding:2px 6px;font:11px system-ui,sans-serif;color:#1d2735', 'vp-cut');
-    const cb = $el('input'); cb.type = 'checkbox'; cb.title = 'Cut ' + k.cut; cb.dataset.cut = k.cut;
+    const cb = $el('input'); cb.type = 'checkbox'; cb.title = t('Cut {axis}', { axis: k.cut }); cb.dataset.cut = k.cut;
     const rg = $el('input', 'width:84px;margin:0'); rg.type = 'range'; rg.dataset.cut = k.cut; rg.step = '0.05';
-    const tx = $el('span', 'min-width:44px;text-align:right'), tl = $el('span'); tl.textContent = 'cut ' + k.cut; box.append(cb, tl, rg, tx);
+    const tx = $el('span', 'min-width:44px;text-align:right'), tl = $el('span'); tl.textContent = t('cut {axis}', { axis: k.cut }); box.append(cb, tl, rg, tx);
     for (const e of [box, cb, rg]) { e.addEventListener('pointerdown', ev => ev.stopPropagation()); e.addEventListener('wheel', ev => ev.stopPropagation()); }
     cb.addEventListener('change', () => app.section.set(k.cut, { enabled: cb.checked }));
     rg.addEventListener('input', () => app.section.set(k.cut, { position: +rg.value, enabled: true }));
@@ -91,7 +98,7 @@ function applyRects() {
     const r = p.rect, s = p.ui.root.style;
     s.left = r.x + 'px'; s.top = r.y + 'px'; s.width = r.w + 'px'; s.height = r.h + 'px';
     if (p.ortho) { const o = p.ui.overlay, dpr = Math.min(devicePixelRatio || 1, 2); o.width = Math.round(r.w * dpr); o.height = Math.round(r.h * dpr); }
-    p.ui.max.textContent = maximised === id ? '⤡' : '⤢'; p.ui.max.title = maximised === id ? 'Back to four views' : 'Maximise this view';
+    p.ui.max.textContent = maximised === id ? '⤡' : '⤢'; p.ui.max.title = maximised === id ? t('Back to four views') : t('Maximise this view');
     p.dirty = true;
   }
   const p3 = panes.get('3d');
@@ -175,38 +182,38 @@ function drawOverlay(p) {
   if (p.id !== 'plan') {   // the ground line at the terrain level of the site
     const tz = ((app.systems && app.systems.structure && app.systems.structure.groundZ) ?? -0.3), q = toPx(p.view.c[0], tz);
     g.strokeStyle = 'rgba(94,120,60,.8)'; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(0, q[1]); g.lineTo(w, q[1]); g.stroke(); g.setLineDash([]);
-    g.fillStyle = 'rgba(70,95,40,.9)'; g.font = '10px system-ui'; g.fillText('ground ' + tz.toFixed(2) + ' m', 8, q[1] - 3);
+    g.fillStyle = 'rgba(70,95,40,.9)'; g.font = '10px system-ui'; g.fillText(t('ground {z} m', { z: fmtNum(tz, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }), 8, q[1] - 3);
   }
   // scale bar
   const len = nice(110 / ppm), px = len * ppm, x0 = 10, y0 = h - 14;
   g.fillStyle = '#1d2735'; g.strokeStyle = '#1d2735'; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, y0 - 4); g.lineTo(x0, y0); g.lineTo(x0 + px, y0); g.lineTo(x0 + px, y0 - 4); g.stroke();
-  g.font = '600 11px system-ui,sans-serif'; g.fillText(len >= 1 ? len + ' m' : len * 100 + ' cm', x0 + px / 2 - 12, y0 - 7);
+  g.font = '600 11px system-ui,sans-serif'; g.fillText(len >= 1 ? fmtNum(len) + ' m' : fmtNum(len * 100) + ' cm', x0 + px / 2 - 12, y0 - 7);
   // the compass arrow on the plan: where true north is
   if (p.id === 'plan') {
     const n = site().trueNorth || [0, 1], l = Math.hypot(n[0], n[1]) || 1, nx = n[0] / l, ny = n[1] / l;
     const sx = nx * p.u[0] + ny * p.u[1], sy = nx * p.v[0] + ny * p.v[1], cx = w - 30, cy = 52;
     g.save(); g.translate(cx, cy); g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.arc(0, 0, 22, 0, 7); g.fill();
     g.strokeStyle = '#b3261e'; g.fillStyle = '#b3261e'; g.lineWidth = 2; g.beginPath(); g.moveTo(-sx * 12, sy * 12); g.lineTo(sx * 14, -sy * 14); g.stroke();
-    g.beginPath(); g.arc(sx * 15, -sy * 15, 3, 0, 7); g.fill(); g.fillStyle = '#1d2735'; g.font = '700 10px system-ui'; g.fillText('N', sx * 15 - 3, -sy * 15 - 5 - (sy < 0 ? -14 : 0)); g.restore();
+    g.beginPath(); g.arc(sx * 15, -sy * 15, 3, 0, 7); g.fill(); g.fillStyle = '#1d2735'; g.font = '700 10px system-ui'; g.fillText(t('N'), sx * 15 - 3, -sy * 15 - 5 - (sy < 0 ? -14 : 0)); g.restore();
   }
 }
 function describeLabel(p) {
-  const k = KINDS[p.id]; let t = k.label;
+  const k = KINDS[p.id]; let out = t(k.label);
   if (p.id !== '3d') {
     const f = facadeNormal(p.id), fa = f ? facadeOf(...f) : null;
-    if (fa) t += ' · ' + fa.name + ' façade';
+    if (fa) out += ' · ' + t('{name} façade', { name: t(fa.name) });
     const m100 = 100 / p.view.ppm, sc = 3779.5 / p.view.ppm;   // a 96 dpi screen: 1 m = 3780 px at 1:1
-    t += ' · 1:' + Math.max(1, Math.round(nice(sc) )) + ' (' + (m100 >= 10 ? Math.round(m100) : +m100.toFixed(1)) + ' m per 100 px)';
-    const c = app.section && app.section.get()[k.cut]; if (c && c.enabled) t += ' · cut ' + k.cut + ' = ' + c.position.toFixed(2) + ' m';
+    out += ' · 1:' + Math.max(1, Math.round(nice(sc) )) + ' (' + t('{m} m per 100 px', { m: fmtNum(m100 >= 10 ? Math.round(m100) : +m100.toFixed(1)) }) + ')';
+    const c = app.section && app.section.get()[k.cut]; if (c && c.enabled) out += ' · ' + t('cut {axis} = {pos} m', { axis: k.cut, pos: fmtNum(c.position, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) });
   }
-  return t;
+  return out;
 }
 function syncPaneUi(p) {
   p.ui.label.textContent = describeLabel(p);
   const k = KINDS[p.id]; if (k.cut && app.section) {
     const c = app.section.get()[k.cut], b = bounds(), a = k.cut;
     p.ui.cutCb.checked = c.enabled; p.ui.cutRange.min = (b.lo[a] - 1).toFixed(2); p.ui.cutRange.max = (b.hi[a] + 1).toFixed(2); p.ui.cutRange.value = c.position;
-    p.ui.cutText.textContent = c.position.toFixed(2) + ' m';
+    p.ui.cutText.textContent = fmtNum(c.position, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' m';
   }
 }
 
@@ -247,12 +254,89 @@ function draw3d(p, scissor) {
   SEC.showHandles(false);
   stats.drawCalls = R.info.render.calls; stats.frameCalls += R.info.render.calls; stats.frameTris += R.info.render.triangles; stats.framePanes++;
 }
+// ---------- backdrop: the surroundings, blurred, behind the drawings ----------
+const BD_SCALE = 6, BD_KEY = 'reteBuilding.backdrop', BD_SHOW = new Set(['baseSky', 'ground', 'scenery', 'sceneryGround', 'nature', 'skyDome']);
+const BD_DIST = 22, BD_EYE = 1.6;   // the elevations' backdrop camera: metres from the façade, eye height above the ground
+let backdrop = false, bdScene = null, bdQuad = null, bdCam = null, bdPersp = null, bdEpoch = 0;
+function bdInit() {
+  if (bdQuad) return;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { map: { value: null }, texel: { value: new THREE.Vector2(1, 1) } }, depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform vec2 texel; varying vec2 vUv;
+      void main(){
+        vec3 c = texture2D(map, vUv).rgb * 0.4;
+        c += texture2D(map, vUv + texel * vec2( 1.5,  1.5)).rgb * 0.15; c += texture2D(map, vUv + texel * vec2(-1.5,  1.5)).rgb * 0.15;
+        c += texture2D(map, vUv + texel * vec2( 1.5, -1.5)).rgb * 0.15; c += texture2D(map, vUv + texel * vec2(-1.5, -1.5)).rgb * 0.15;
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }` });
+  bdQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); bdQuad.frustumCulled = false;
+  bdScene = new THREE.Scene(); bdScene.add(bdQuad); bdCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  bdPersp = new THREE.PerspectiveCamera(50, 1, 0.1, 1800);
+}
+function bdCamera(p) {   // the camera that sees the surroundings for a pane
+  if (p.id === 'plan') return p.camera;   // straight down: the ground and the treetops
+  const B = bounds(), tz = (app.systems && app.systems.structure && app.systems.structure.groundZ) ?? -0.3, ez = tz + BD_EYE, { w, h } = p.rect, [c0, c1] = p.view.c;
+  const cam = bdPersp;
+  if (p.id === 'front') { cam.position.set(c0, B.lo.y - BD_DIST, ez); cam.up.set(0, 0, 1); cam.lookAt(c0, B.lo.y, ez); }
+  else { cam.position.set(B.hi.x + BD_DIST, c0, ez); cam.up.set(0, 0, 1); cam.lookAt(B.hi.x, c0, ez); }
+  cam.aspect = w / h; cam.fov = Math.min(110, Math.max(8, 2 * Math.atan((h / p.view.ppm / 2) / BD_DIST) * 180 / Math.PI));   // the scale of the drawing at the façade
+  cam.updateProjectionMatrix();
+  cam.projectionMatrix.elements[9] = -(2 * (ez - c1) * p.view.ppm / h);   // lens shift: the horizon where the drawing puts the eye's height
+  cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+  cam.updateMatrixWorld(true); return cam;
+}
+function bdKey(p) {
+  let sun = ''; try { sun = app.getSunDirection().toArray().map(v => v.toFixed(3)).join(); } catch { /* no sun yet */ }
+  return [p.rect.w, p.rect.h, p.view.c[0].toFixed(2), p.view.c[1].toFixed(2), p.view.ppm.toFixed(2), northUp, sun, bg, bdEpoch, app.scene.children.map(c => (c.visible ? 1 : 0)).join('')].join('|');
+}
+// the picture of the surroundings for a pane, drawn again only when its key changed; false when it cannot be drawn
+function bdRender(p) {
+  const R = app.renderer; bdInit();
+  const st = p.bd || (p.bd = { rt: null, key: '' });
+  const w = Math.max(8, Math.round(p.rect.w / BD_SCALE)), h = Math.max(8, Math.round(p.rect.h / BD_SCALE));
+  if (!st.rt || st.rt.width !== w || st.rt.height !== h) {
+    if (st.rt) st.rt.dispose();
+    const half = R.capabilities.isWebGL2 && (R.extensions.has('EXT_color_buffer_float') || R.extensions.has('EXT_color_buffer_half_float'));
+    st.rt = new THREE.WebGLRenderTarget(w, h, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: true });
+    st.key = '';
+  }
+  const key = bdKey(p); if (key === st.key) return true;
+  st.key = key;
+  const cam = bdCamera(p), hid = [], prevRT = R.getRenderTarget(), prevAuto = R.autoClear, prevShadow = R.shadowMap.enabled, prevCol = R.getClearColor(new THREE.Color()).clone(), prevA = R.getClearAlpha();
+  for (const c of app.scene.children) if (!(c.isLight || BD_SHOW.has(c.name)) && c.visible) { hid.push(c); c.visible = false; }   // the house, the services, the tools: only the surroundings
+  const fog = app.scene.fog; app.scene.fog = null;
+  R.shadowMap.enabled = false; R.autoClear = true; R.setClearColor(bg, 1);
+  try { R.setRenderTarget(st.rt); R.render(app.scene, cam); }
+  finally { R.setRenderTarget(prevRT); for (const c of hid) c.visible = true; app.scene.fog = fog; R.shadowMap.enabled = prevShadow; R.autoClear = prevAuto; R.setClearColor(prevCol, prevA); }
+  return true;
+}
+function bdDraw(p) {   // the stored picture, stretched over the pane's viewport; the depth is left clear for the house
+  const R = app.renderer, rt = p.bd.rt, u = bdQuad.material.uniforms;
+  u.map.value = rt.texture; u.texel.value.set(1 / rt.width, 1 / rt.height);
+  R.autoClear = true; R.render(bdScene, bdCam);
+}
+export function setBackdrop(on) {
+  on = !!on; if (on === backdrop) return backdrop;
+  backdrop = on; try { localStorage.setItem(BD_KEY, on ? '1' : '0'); } catch { /* private window */ }
+  if (!on) for (const p of panes.values()) if (p.bd) { if (p.bd.rt) p.bd.rt.dispose(); p.bd = null; }
+  bdEpoch++; for (const p of panes.values()) p.dirty = true;
+  app.requestRender(); app.emit('backdrop', { on }); return backdrop;
+}
+export const getBackdrop = () => backdrop;
+
 function drawOrtho(p) {
   const R = app.renderer, r = p.rect, y = stageSize.h - r.y - r.h;
   updateCamera(p);
+  let bd = false; if (backdrop) { try { bd = bdRender(p); } catch (e) { console.warn('[building] backdrop failed, switched off', e); backdrop = false; app.emit('backdrop', { on: false }); } }
   R.setScissorTest(true); R.setViewport(r.x, y, r.w, r.h); R.setScissor(r.x, y, r.w, r.h);
+  if (bd) bdDraw(p);
   enterOrtho(p); SEC.beginPane(p.id);
+  if (bd) R.autoClear = false;   // the house goes over the picture, not over the plain background
   R.render(app.scene, p.camera);
+  R.autoClear = true;
   leaveOrtho();
   syncPaneUi(p); drawOverlay(p);
   stats.drawCalls = R.info.render.calls; stats.frameCalls += R.info.render.calls; stats.frameTris += R.info.render.triangles; stats.framePanes++;
@@ -283,7 +367,7 @@ function describe(p) {
   const d = { id: p.id, label: k.label, projection: p.ortho ? 'orthographic' : 'perspective', visible: on && (layout === 'quad' || p.id === '3d'), rect: { ...p.rect }, maximised: maximised === p.id };
   if (p.ortho) {
     d.view = { centre: p.view.c.map(v => +v.toFixed(3)), pixelsPerMetre: +p.view.ppm.toFixed(3), scale: '1:' + Math.round(nice(3779.5 / p.view.ppm)) };
-    d.axes = k.ax; d.northUp = p.id === 'plan' ? northUp : undefined;
+    d.axes = k.ax; d.northUp = p.id === 'plan' ? northUp : undefined; d.backdrop = backdrop;
     const f = facadeNormal(p.id); d.facade = f ? facadeOf(...f) : null;
     const c = app.section && app.section.get()[k.cut]; d.cut = c ? { axis: k.cut, enabled: c.enabled, position: c.position } : null;
     d.lookDirection = p.id === 'plan' ? [0, 0, -1] : p.id === 'front' ? [0, 1, 0] : [-1, 0, 0];
@@ -439,6 +523,7 @@ function setupInput() {
       if (d && d.moved <= 4 && d.button === 0 && e.type === 'pointerup') {
         const hit = pick(e.clientX, e.clientY, act.id);
         if (hit && app.select) { try { app.select(hit.id); } catch (err) { console.warn(err.message); } }
+        else if (!hit && app.clearSelection && app.selectedInfo && app.selectedInfo()) app.clearSelection();
       }
       act.down = null; act.pane = null; act.id = null;
     }
@@ -484,7 +569,9 @@ export function initViewport() {
   for (const id of ORDER) panes.set(id, id === '3d' ? Object.assign(makePane('3d'), { camera: app.camera }) : makePane(id));
   void p3;
   SEC.initSection();
-  api = { setLayout, getLayout: () => layout, maximise, getMaximised: () => maximised, panes: panes_, pane: id => describe(panes.get(id)), setView, fit, zoomBy, setNorthUp, setBackground, project, pick, paneAt, invalidate, stats: () => ({ frames: stats.frames, drawn: { ...stats.drawn }, drawCalls: stats.drawCalls, lastFrame: { calls: stats.frameCalls, triangles: stats.frameTris, panes: stats.framePanes } }),
+  try { backdrop = localStorage.getItem(BD_KEY) === '1'; } catch { /* no storage */ }
+  for (const ev of ['ready', 'quality', 'site']) app.on(ev, () => { if (backdrop) { bdEpoch++; invalidate(); } });   // the scenery arrives later; its look follows the quality
+  api = { setLayout, getLayout: () => layout, maximise, getMaximised: () => maximised, panes: panes_, pane: id => describe(panes.get(id)), setView, fit, zoomBy, setNorthUp, setBackground, setBackdrop, getBackdrop, project, pick, paneAt, invalidate, stats: () => ({ frames: stats.frames, drawn: { ...stats.drawn }, drawCalls: stats.drawCalls, lastFrame: { calls: stats.frameCalls, triangles: stats.frameTris, panes: stats.framePanes } }),
     render, resize, onSection, facadeOf, hovered: null, get active() { return true; }, bounds: () => { const b = bounds(); return { min: b.lo.toArray(), max: b.hi.toArray() }; }, _panes: panes };
   app.viewport = api;
   computeRects(); applyRects(); setupInput();
@@ -497,7 +584,7 @@ export function initViewport() {
     else if (e.mode === 'orbit' && autoMax) { maximise(null); }
   });
   installCamera(); initGround(); initRooms();
-  app.reset = reset; app.on('interactive', captureDefaults); if (app.interactive) captureDefaults(); app.on('ready', captureLayers); if (app.ready) captureLayers();
+  app.reset = reset; app.resetText = resetText; app.on('interactive', captureDefaults); if (app.interactive) captureDefaults(); app.on('ready', captureLayers); if (app.ready) captureLayers();
   return api;
 }
 

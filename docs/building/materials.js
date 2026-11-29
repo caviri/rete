@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { app } from './app.js';
 import { colOf } from './classes.js';
 import { BatchSet, PROXY } from './batch.js';
+import { roomName } from './classes.js';
 
 // ---------- small helpers ----------
 function rng(seed) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296; }
@@ -359,9 +360,10 @@ export function buildRoomDecor(rooms) {
 function makeLabel(r) {
   const c = document.createElement('canvas'); c.width = 320; c.height = 96;
   const g = c.getContext('2d'); g.font = '600 44px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  const w = Math.min(310, g.measureText(r.label).width + 36);
+  const text = roomName(r.guid, r.label);   // the room's name in the current language; the font is the system one, with the accents
+  const w = Math.min(310, g.measureText(text).width + 36);
   g.fillStyle = 'rgba(12,17,28,.78)'; g.beginPath(); g.roundRect((320 - w) / 2, 14, w, 68, 20); g.fill();
-  g.fillStyle = '#e6ecf5'; g.fillText(r.label, 160, 49);
+  g.fillStyle = '#e6ecf5'; g.fillText(text, 160, 49);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false }));
   s.scale.set(1.5, 0.45, 1);

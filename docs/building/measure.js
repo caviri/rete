@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { app } from './app.js';
 import { fmt, $ } from './shared.js';
+import { t } from './i18n.js';
 
 const group = new THREE.Group(); group.name = 'measure';
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
@@ -23,9 +24,9 @@ function addPoint(p) {
     const g = new THREE.BufferGeometry().setFromPoints(pts); line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffd54a, depthTest: false, toneMapped: false })); line.renderOrder = 20; group.add(line);
     const d = pts[0].distanceTo(pts[1]), v = pts[1].clone().sub(pts[0]);
     if (!label) { label = document.createElement('div'); label.className = 'pop'; label.style.cssText = 'left:50%;top:10px;transform:translateX(-50%);width:auto;padding:6px 12px;z-index:12'; label.setAttribute('role', 'status'); $('stage').append(label); }
-    label.hidden = false; label.innerHTML = `<b>${fmt.len(d)}</b> <span class="muted">· horizontal ${fmt.len(Math.hypot(v.x, v.y))} · height ${fmt.len(Math.abs(v.z))}</span>`;
+    label.hidden = false; label.innerHTML = `<b>${fmt.len(d)}</b> <span class="muted">· ${t('horizontal {v}', { v: fmt.len(Math.hypot(v.x, v.y)) })} · ${t('height {v}', { v: fmt.len(Math.abs(v.z)) })}</span>`;
     app.measure.last = { distance: +d.toFixed(3), a: pts[0].toArray(), b: pts[1].toArray() };
-    if (app.log) app.log('info', 'user', `Measured ${d.toFixed(2)} m`, app.measure.last);
+    if (app.log) app.log('info', 'user', t('Measured {d} m', { d: d.toFixed(2) }), app.measure.last);
   }
   app.requestRender();
 }
@@ -36,13 +37,13 @@ const onUp = e => {
 };
 const onKey = e => { if (e.key === 'Escape') stop(); };
 export function start() {
-  if (on) return; if (app.mode !== 'orbit') { app.notify('Measuring works in the orbit view.'); return; }
+  if (on) return; if (app.mode !== 'orbit') { app.notify(t('Measuring works in the orbit view.')); return; }
   on = true; app.scene.add(group); const cv = app.renderer.domElement; cv.style.cursor = 'crosshair'; cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointerup', onUp); addEventListener('keydown', onKey);
-  app.measure.active = true; app.notify('Measure: click two points on the house. Esc stops.', { ms: 8000 }); app.emit('measure', { active: true });
+  app.measure.active = true; app.notify(t('Measure: click two points on the house. Esc stops.'), { ms: 8000 }); app.emit('measure', { active: true });
 }
 export function stop() {
   if (!on) return; on = false; clear(); app.scene.remove(group); const cv = app.renderer.domElement; cv.style.cursor = ''; cv.removeEventListener('pointerdown', onDown); cv.removeEventListener('pointerup', onUp); removeEventListener('keydown', onKey);
-  app.measure.active = false; app.emit('measure', { active: false }); app.notify('Measure stopped');
+  app.measure.active = false; app.emit('measure', { active: false }); app.notify(t('Measure stopped'));
 }
 export const toggleMeasure = () => (on ? stop() : start());
 app.measure = { active: false, last: null, start, stop, toggle: toggleMeasure };

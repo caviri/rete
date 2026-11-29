@@ -9,8 +9,10 @@ import { initGraphTab } from './graph-tab.js';
 import { initActions } from './actions.js';
 import { initViewportUi } from './viewport-ui.js';
 import { initValidate } from './validate.js';
+import { initDisplayPanel } from './display-panel.js';
 import { $ } from './shared.js';
 import { renderExplorer } from './statevars-ui.js';
+import { t } from './i18n.js';
 
 export function initShell() {
   LOG.subscribeApp();
@@ -27,12 +29,15 @@ export function initShell() {
   initGraphTab();
   initActions();
   initViewportUi();
+  initDisplayPanel();
   initValidate();
   // the thermal model loads when its panel opens
   onSide('thermal', () => {
-    if (!app.svc) { $('thermSec').innerHTML = '<p class="note">The thermal day needs the services layer, which is not loaded.</p>'; return; }
+    if (!app.svc) { $('thermSec').innerHTML = `<p class="note">${t('The thermal day needs the services layer, which is not loaded.')}</p>`; return; }
     if (!app.thermal) app.loadThermal().catch(e => console.error('[building] thermal failed to load', e));
   });
+  // the energy model loads when its tab opens (the tab is only there with the 2026-11-29 services file)
+  onTab('energy', () => { if (!app.svc || !(app.systems && app.systems.energy)) { const p = $('tp-energy'); if (p && !p.firstChild) p.innerHTML = `<div class="empty" style="padding:var(--sp-4)">${t('The energy model needs the services layer with an energy section.')}</div>`; return; } if (!app.energy || app.energy.stub) app.loadEnergy().catch(e => console.error('[building] energy failed to load', e)); });
   // the states panel: the variables of the selection, or the overview
   const varBody = () => $('varBody');
   const showVars = () => { const b = varBody(); if (b) renderExplorer(b); };

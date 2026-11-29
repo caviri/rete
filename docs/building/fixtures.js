@@ -17,7 +17,12 @@ const PAL = {
   cab: ['#e6e4dd', 0.55, 0], grey: ['#8e959e', 0.6, 0.2], graphite: ['#4b5058', 0.5, 0.3], red: ['#c9302c', 0.5, 0],
   yellow: ['#e6b422', 0.5, 0], green: ['#3aa05a', 0.5, 0], blue: ['#2e72c6', 0.5, 0], tank: ['#d3dbe6', 0.45, 0.1],
   plaster: ['#ebe6da', 0.9, 0], wood: ['#b88a58', 0.6, 0], chrome: ['#dfe3e8', 0.12, 1], louvre: ['#b9bec4', 0.5, 0.4],
+  // energy and the outdoor connections
+  pole: ['#8b6b3e', 0.9, 0], pole2: ['#7a5a34', 0.9, 0], cabgrey: ['#9aa0a6', 0.5, 0.15], cast: ['#6b6f73', 0.6, 0.55], pvframe: ['#2b2f36', 0.45, 0.65], pvrail: ['#b8bec6', 0.4, 0.8],
+  meterwhite: ['#f5f5f5', 0.4, 0], orange: ['#e8731a', 0.5, 0], insulator: ['#c9d6d0', 0.3, 0],
 };
+// the level of the lawn the page draws (scene.js ground.position.z); the IFC terrain (services.terrainZ) is 0.27 m lower
+export const GZ = -0.03;
 const cache = new Map();
 const tmpC = new THREE.Color();
 // -> {live, dead}: the normal material and the grey one for things without power or water
@@ -26,6 +31,7 @@ export function mat(name, sys) {
   let p = cache.get(key); if (p) return p;
   let live;
   if (name === 'glass') live = new THREE.MeshStandardMaterial({ color: '#bfe3f2', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide });
+  else if (name === 'pitwall') live = new THREE.MeshStandardMaterial({ color: '#a7a9a4', roughness: 0.9, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false });   // concrete rings of the meter pit, seen through the ground
   else {
     const s = name === 'sys' ? [sys || '#8895aa', 0.45, 0.15] : (PAL[name] || PAL.grey);
     live = new THREE.MeshStandardMaterial({ color: s[0], roughness: s[1], metalness: s[2] });
@@ -55,9 +61,13 @@ export function variant(m, kind, hex) {
 }
 
 // ---------- the kit: collects geometry by material ----------
+// A polygon-offset rank per node type: two different fixtures that touch (a dishwasher against a sink, a bonding bar on the panel) start their material
+// groups at different offsets, so the faces they share in one plane (a back against a back) do not fight. Types not listed start at 0.
+const TYPE_RANK = { dishwasher: 0, sink: 2, 'socket-appliance': 1, 'bonding-bar': 2, panel: 0, stack: 2, 'pre-wall': 0 };
 class Kit {
-  constructor(sys) { this.sys = sys; this.by = new Map(); this.dyn = {}; this.group = new THREE.Group(); }
-  put(m, g, x = 0, y = 0, z = 0) { g.translate(x, y, z); if (!this.by.has(m)) this.by.set(m, []); this.by.get(m).push(g); }
+  constructor(sys) { this.rank = 0; this.sys = sys; this.by = new Map(); this.byU = new Map(); this.under = false; this.dyn = {}; this.group = new THREE.Group(); }
+  // `under` = true: what is put next is below the ground (drawn only when the ground is see-through: x-ray, cutaway)
+  put(m, g, x = 0, y = 0, z = 0) { g.translate(x, y, z); const by = this.under ? this.byU : this.by; if (!by.has(m)) by.set(m, []); by.get(m).push(g); }
   box(m, d, w, h, x = 0, y = 0, z = 0) { this.put(m, new THREE.BoxGeometry(d, w, h), x, y, z); }
   cyl(m, r, len, axis = 'z', x = 0, y = 0, z = 0, r2 = r, seg = 18) {
     const g = new THREE.CylinderGeometry(r2, r, len, seg);
@@ -72,10 +82,10 @@ class Kit {
   }
   finish() {
     let zi = 0;
-    for (const [name, gs] of this.by) {
+    for (const [by, under] of [[this.by, false], [this.byU, true]]) for (const [name, gs] of by) {
       const geo = gs.length === 1 ? gs[0] : mergeGeometries(gs, false);
       const pair = typeof name === 'string' ? mat(name, this.sys) : name;
-      const mesh = new THREE.Mesh(geo, pair.live); mesh.userData.mats = pair; mesh.userData.zi = zi++ % 4; this.group.add(mesh);   // the material groups of one fixture get different polygon offsets (batch.js)
+      const mesh = new THREE.Mesh(geo, pair.live); mesh.userData.mats = pair; mesh.userData.zi = (zi++ + this.rank) % 4; if (under) mesh.userData.under = true; this.group.add(mesh);   // the material groups of one fixture get different polygon offsets (batch.js)
     }
     // keep material names as strings: a key may be 'sys', resolved at put time
     return this.group;
@@ -198,6 +208,62 @@ const BUILD = {
     for (let a = 0; a < 4; a++) { const g = new THREE.BoxGeometry(0.004, 0.004, r * 2); g.rotateX(a * Math.PI / 4); k.put(mat('metal'), g, fx + 0.006); }
     k.box('graphite', 0.1, 0.05, D.h * 0.9, 0, -D.w / 2 - 0.0, 0); for (const y of [-0.38, 0.38]) k.box('dark', 0.45, 0.06, 0.04, 0, y, -D.h / 2 - 0.02); },
 };
+// ---------- energy and the outdoor connections (data: energy, services.drawHints) ----------
+const POLE_Z = n => ((n.props && n.props.attachZ) != null ? n.props.attachZ : n.p[2] + (n.size ? n.size[2] / 2 : 3)) - n.p[2];   // the insulator height, relative to the pole's centre
+function pole(k, n, D, wood) {
+  const r = D.w / 2, h = D.h, ez = POLE_Z(n);
+  k.cyl(wood, r, h, 'z', 0, 0, 0, r * 0.8);                       // a slightly tapered round pole, base at the ground
+  k.cyl('graphite', r * 0.7, 0.04, 'z', 0, 0, h / 2 + 0.02, r * 0.1);   // cap
+  k.box('metal', 0.34, 0.05, 0.05, -(r + 0.16), 0, ez);            // the bracket on the street side
+  k.cyl('insulator', 0.032, 0.1, 'z', -(r + 0.3), 0, ez + 0.04); k.cyl('insulator', 0.045, 0.03, 'z', -(r + 0.3), 0, ez + 0.1);
+  k.box('metal', 0.06, 0.1, 0.06, -(r + 0.01), 0, ez - 0.0);
+}
+const STUB = (k, color, len, dn, arrow = true) => {   // the source of a connection beyond the plot: a stub of the line and an arrow towards the house
+  k.sph('yellow', 0.1, 0, 0, 0); k.cyl(color, dn, len, 'x', len / 2, 0, 0);
+  if (arrow) k.cyl('yellow', 0, 0.3, 'x', len + 0.2, 0, 0, 0.1);
+};
+Object.assign(BUILD, {
+  'service-pole': (k, n, D) => pole(k, n, D, 'pole'),
+  'telephone-pole': (k, n, D) => { pole(k, n, D, 'pole2'); const r = D.w / 2, ez = POLE_Z(n); k.box('metal', 0.04, 0.5, 0.04, 0, 0, ez - 0.4); for (const y of [-0.22, 0.22]) k.cyl('insulator', 0.025, 0.08, 'z', 0, y, ez - 0.36); },
+  'meter-cabinet': (k, n, D) => {   // box on the pole face, door towards dir (local +x)
+    k.box('cabgrey', D.d, D.w, D.h); k.box('cabgrey', 0.02, D.w * 0.94, D.h * 0.95, D.d / 2 + 0.01); k.box('graphite', D.d + 0.05, D.w + 0.04, 0.03, 0.0, 0, D.h / 2 + 0.015);   // the rain hood
+    k.box('glass', 0.012, D.w * 0.52, D.h * 0.18, D.d / 2 + 0.022, 0, D.h * 0.2); k.box('dark', 0.014, 0.03, 0.12, D.d / 2 + 0.026, D.w * 0.36, -D.h * 0.1);
+    k.box('metal', 0.1, D.w * 0.5, 0.04, -D.d / 2 - 0.04, 0, D.h * 0.3); k.box('metal', 0.1, D.w * 0.5, 0.04, -D.d / 2 - 0.04, 0, -D.h * 0.3);   // straps to the pole
+  },
+  'service-fuse': (k) => { k.box('graphite', 0.08, 0.12, 0.16); k.box('yellow', 0.01, 0.1, 0.04, 0.045, 0, 0.03); k.box('red', 0.012, 0.03, 0.05, 0.047, 0, -0.04); },
+  'utility-meter': (k) => { k.box('meterwhite', 0.1, 0.18, 0.25); k.box('dark', 0.004, 0.13, 0.05, 0.052, 0, 0.06); k.cyl('graphite', 0.05, 0.006, 'x', 0.053, 0, -0.05); k.cyl('red', 0.008, 0.004, 'x', 0.054, 0.07, -0.08);
+    k.part('lamp', lampMat('#ff9a2e'), new THREE.SphereGeometry(0.006, 8, 6), 0.054, -0.07, -0.08); },
+  'street-supply': (k) => STUB(k, 'dark', 1.0, 0.012),
+  'street-telecom': (k) => STUB(k, 'dark', 1.0, 0.007),
+  'water-main': (k) => { k.cyl('sys', 0.05, 1.2, 'x', 0.6); k.torus('metal', 0.056, 0.01, 'x', 0.02); k.cyl('yellow', 0, 0.3, 'x', 1.35, 0, 0, 0.1); },
+  'network-termination': (k, n) => { k.box('cabgrey', 0.06, 0.15, 0.2, 0.03); k.box('dark', 0.004, 0.1, 0.05, 0.062, 0, 0.05); for (const y of [-0.04, 0.04]) k.cyl('brass', 0.008, 0.012, 'x', 0.066, y, -0.03); },
+  'meter-pit': (k, n, D) => {
+    const cov = (n.props && n.props.coverDiameterM) || 0.6, top = GZ - n.p[2];             // local height of the lawn above the node's centre
+    k.cyl('cast', cov / 2, 0.03, 'z', 0, 0, top - 0.01); k.torus('graphite', cov / 2 + 0.02, 0.018, 'z', 0, 0, top - 0.012);
+    k.box('metal', 0.02, cov * 0.8, 0.012, 0, 0, top + 0.012); k.box('metal', cov * 0.8, 0.02, 0.012, 0, 0, top + 0.012); k.cyl('metal', 0.03, 0.014, 'z', 0, 0, top + 0.012);
+    k.under = true;   // the chamber: concrete rings down to the bottom of the pit, with a floor
+    const r = D.w / 2, h = top + D.h / 2; k.cyl('pitwall', r, h, 'z', 0, 0, D.h / 2 * -1 + h / 2, r); k.cyl('graphite', r, 0.04, 'z', 0, 0, -D.h / 2 - 0.02);
+    k.under = false;
+  },
+  'feed-in-breaker': (k, n) => BUILD.breaker(k, { props: { main: true } }),
+  'hybrid-inverter': (k, n, D) => {
+    k.box('white', D.d, D.w, D.h); k.box('grey', 0.01, D.w * 0.96, 0.03, D.d / 2 + 0.005, 0, D.h / 2 - 0.05); k.box('graphite', 0.006, D.w * 0.5, D.h * 0.2, D.d / 2 + 0.008, D.w * 0.1, D.h * 0.3); k.box('dark', 0.004, D.w * 0.42, D.h * 0.14, D.d / 2 + 0.014, D.w * 0.1, D.h * 0.3);
+    for (let i = 0; i < 9; i++) k.box('metal', D.d * 0.5, 0.012, D.h * 0.7, -D.d * 0.1, -D.w / 2 + 0.03 + i * (D.w - 0.06) / 8, 0);   // heat sink ribs on the back (merged into one mesh)
+    for (const y of [-0.18, -0.09, 0, 0.09, 0.18]) k.cyl('dark', 0.012, 0.045, 'z', D.d * 0.15, y, -D.h / 2 - 0.022);              // the connectors underneath
+    k.cyl('red', 0.04, 0.03, 'x', D.d / 2 + 0.02, -D.w * 0.3, -D.h * 0.3); k.box('yellow', 0.012, 0.1, 0.1, D.d / 2 + 0.01, -D.w * 0.3, -D.h * 0.3);   // the DC isolator: a rotary switch, red handle on yellow
+    k.part('lamp', lampMat('#35e07a'), new THREE.SphereGeometry(0.008, 8, 6), D.d / 2 + 0.016, D.w * 0.4, D.h * 0.36);
+  },
+  'battery-storage': (k, n, D) => {
+    k.box('white', D.d, D.w, D.h); k.box('grey', 0.01, D.w * 0.96, 0.025, D.d / 2 + 0.005, 0, D.h / 2 - 0.04); k.box('graphite', 0.006, D.w * 0.8, 0.1, D.d / 2 + 0.008, 0, D.h * 0.34); k.box('dark', 0.004, D.w * 0.72, 0.07, D.d / 2 + 0.014, 0, D.h * 0.34);
+    for (let i = 0; i < 5; i++) k.part('led' + (i + 1), lampMat('#7ae582'), new THREE.BoxGeometry(0.006, D.w * 0.1, 0.02), D.d / 2 + 0.018, -D.w * 0.25 + i * D.w * 0.125, D.h * 0.36);   // the state-of-charge bar
+    k.part('ledCh', lampMat('#35e07a'), new THREE.SphereGeometry(0.009, 8, 6), D.d / 2 + 0.018, D.w * 0.36, D.h * 0.2);
+    k.part('ledDis', lampMat('#ffb020'), new THREE.SphereGeometry(0.009, 8, 6), D.d / 2 + 0.018, D.w * 0.30, D.h * 0.2);
+    k.part('ledIdle', lampMat('#4aa8ff'), new THREE.SphereGeometry(0.009, 8, 6), D.d / 2 + 0.018, D.w * 0.24, D.h * 0.2);
+    k.box('green', 0.004, D.w * 0.2, 0.05, D.d / 2 + 0.014, -D.w * 0.28, -D.h * 0.3);   // the LFP label
+    k.box('metal', 0.03, D.w * 0.5, 0.03, -D.d / 2 - 0.02, 0, D.h * 0.4); k.box('metal', 0.03, D.w * 0.5, 0.03, -D.d / 2 - 0.02, 0, -D.h * 0.4);   // wall bracket
+  },
+});
+const NODE_SIZES = { 'service-fuse': [0.12, 0.08, 0.16], 'utility-meter': [0.18, 0.1, 0.25], 'network-termination': [0.15, 0.06, 0.2], 'hybrid-inverter': [0.5, 0.2, 0.55], 'battery-storage': [0.6, 0.2, 0.75], 'meter-cabinet': [0.5, 0.25, 0.8], 'meter-pit': [0.8, 0.8, 1.2] };
 function louvre(k, w, h) { k.box('graphite', 0.02, w, h, 0.01); for (let i = 0; i < 6; i++) k.box('louvre', 0.03, w * 0.88, 0.012, 0.025, 0, -h / 2 + 0.03 + i * (h - 0.06) / 5); }
 const DEFAULTS = { 'grid-connection': [0.35, 0.2, 0.5], panel: [0.9, 0.21, 1.4], basin: [0.6, 0.45, 0.2], wc: [0.36, 0.54, 0.4], sink: [0.8, 0.6, 0.9], dishwasher: [0.6, 0.6, 0.85], 'washing-machine': [0.6, 0.6, 0.85], 'cooker-hood': [0.6, 0.45, 0.1],
   'towel-radiator': [0.5, 0.1, 1.2], manifold: [0.6, 0.15, 0.5], 'heat-pump-outdoor': [1, 0.45, 0.8], 'heat-pump-indoor': [0.75, 0.5, 1.8], 'buffer-tank': [0.5, 0.5, 1], 'water-heater': [0.6, 0.6, 1.4], 'hrv-unit': [0.8, 0.55, 0.5], 'ac-indoor': [0.9, 0.2, 0.3], 'ac-outdoor': [0.9, 0.35, 0.7] };
@@ -215,16 +281,20 @@ const warned = new Set();
 function warnOnce(type, e) { if (warned.has(type)) return; warned.add(type); console.warn('[building] no drawing for the node type "' + type + '"' + (e ? ': ' + e.message : '') + '; drawn as a small box'); }
 export function buildNode(node, sysColor) {
   const k = wrap(new Kit(sysColor));
-  const sz = node.size || DEFAULTS[node.type];
+  const sz = node.size || DEFAULTS[node.type] || NODE_SIZES[node.type];
   const D = sz ? { w: sz[0], d: sz[1], h: sz[2] } : { w: 0.1, d: 0.1, h: 0.1 };
   const fn = BUILD[node.type];
   let kit = k, unknown = false;
   if (fn) { try { fn(k, node, D); } catch (e) { warnOnce(node.type, e); kit = wrap(new Kit(sysColor)); kit.box('sys', 0.06, 0.1, 0.1, 0.03); unknown = true; } }
   else { warnOnce(node.type); unknown = true; k.box('sys', 0.06, 0.1, 0.1, 0.03); }   // a type the kit does not know: a small box
+  kit.rank = TYPE_RANK[node.type] || 0;
   const g = kit.finish();
   k.dyn = kit.dyn;
   const meshes = []; g.traverse(o => { if (o.isMesh) meshes.push(o); });
-  const box = new THREE.Box3().setFromObject(g); const sizeV = box.getSize(new THREE.Vector3());
+  const box = new THREE.Box3(); g.updateMatrixWorld(true);
+  const above = meshes.filter(o => !o.userData.under);   // a node that is partly below the ground (the meter pit) is picked by its visible part
+  for (const o of above.length ? above : meshes) box.expandByObject(o);
+  const sizeV = box.getSize(new THREE.Vector3());
   // a larger invisible box so thin plates are easy to click and to aim at
   const m = new THREE.Vector3(Math.max(0.12, sizeV.x), Math.max(0.14, sizeV.y), Math.max(0.14, sizeV.z));
   const hit = new THREE.Mesh(new THREE.BoxGeometry(m.x, m.y, m.z), new THREE.MeshBasicMaterial({ visible: false }));
@@ -242,9 +312,16 @@ function segGeo(a, b, r, seg) {
   return g;
 }
 export function tubeGeometry(pts, r, seg = 8) {
-  const gs = [];
-  for (let i = 0; i + 1 < pts.length; i++) { const g = segGeo(pts[i], pts[i + 1], r, seg); if (g) gs.push(g); }
-  for (let i = 1; i + 1 < pts.length; i++) { const s = new THREE.SphereGeometry(r, seg, 4); s.translate(pts[i].x, pts[i].y, pts[i].z); gs.push(s); }
+  const gs = []; let cum = 0;
+  const addS = (g, f) => { const P = g.attributes.position, a = new Float32Array(P.count); for (let i = 0; i < a.length; i++) a[i] = f(P.getX(i), P.getY(i), P.getZ(i)); g.setAttribute('aS', new THREE.BufferAttribute(a, 1)); };
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const g = segGeo(pts[i], pts[i + 1], r, seg); if (!g) continue;
+    const A = pts[i], len = A.distanceTo(pts[i + 1]), d = pts[i + 1].clone().sub(A).normalize(), c0 = cum;
+    addS(g, (x, y, z) => c0 + Math.min(len, Math.max(0, (x - A.x) * d.x + (y - A.y) * d.y + (z - A.z) * d.z)));   // metres along the run: the flow animation (batch.js) reads it
+    gs.push(g); cum += len;
+  }
+  let acc = 0;
+  for (let i = 1; i + 1 < pts.length; i++) { acc += pts[i - 1].distanceTo(pts[i]); const s = new THREE.SphereGeometry(r, seg, 4); s.translate(pts[i].x, pts[i].y, pts[i].z); const c = acc; addS(s, () => c); gs.push(s); }
   return gs.length ? mergeGeometries(gs, false) : null;
 }
 // radius drawn for a run: cables are exaggerated so they read from a distance
@@ -267,4 +344,82 @@ export function loopPath(node) {
     }
   }
   return pts;
+}
+
+// ---------- PV modules (data: energy.pv.arrays[].modules[].corners, the nodes of type pv-module) ----------
+// One node = one module: a thin dark panel (aluminium frame, glass with a cell grid, two rails under it), standing STANDOFF above the
+// roof plane. Built in world coordinates (like the structure): the group is placed at the origin. The cell grid is one texture shared
+// by all modules, so every module is the same three material groups and the whole array merges into the services batch.
+export const PV_STANDOFF = 0.06, PV_THICK = 0.035;
+let pvPair = null;
+function pvGlassPair() {
+  if (pvPair) return pvPair;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 392; const g = c.getContext('2d');   // 1.13 x 1.72 m, 6 x 10 cells
+  g.fillStyle = '#10151f'; g.fillRect(0, 0, 256, 392);
+  const mx = 8, my = 8, cw = (256 - 2 * mx) / 6, ch = (392 - 2 * my) / 10;
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 10; j++) {
+    const x = mx + i * cw, y = my + j * ch;
+    const gr = g.createLinearGradient(x, y, x + cw, y + ch); gr.addColorStop(0, '#1b2a4a'); gr.addColorStop(1, '#101a33');
+    g.fillStyle = gr; g.fillRect(x + 1.5, y + 1.5, cw - 3, ch - 3);
+    g.strokeStyle = 'rgba(150,170,200,.35)'; g.lineWidth = 1; for (const f of [0.33, 0.66]) { g.beginPath(); g.moveTo(x + cw * f, y + 2); g.lineTo(x + cw * f, y + ch - 2); g.stroke(); }
+  }
+  const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
+  const live = new THREE.MeshStandardMaterial({ color: '#ffffff', map: tx, roughness: 0.22, metalness: 0.15 });
+  if (app.envTexture) { live.envMap = app.envTexture; live.envMapIntensity = 0.55; }
+  const dead = live.clone(); dead.color.set('#8a8f98'); dead.envMap = null;
+  return (pvPair = { live, dead });
+}
+export function pvModuleGroup(node) {
+  const [c0, c1, , c3] = node.corners.map(p => new THREE.Vector3(...p));
+  const u = c1.clone().sub(c0), v = c3.clone().sub(c0), W = u.length(), Ln = v.length(); u.normalize(); v.normalize();
+  const n = new THREE.Vector3().crossVectors(u, v).normalize();
+  if (node.normal && n.dot(new THREE.Vector3(...node.normal)) < 0) n.negate();
+  const ctr = c0.clone().addScaledVector(u, W / 2).addScaledVector(v, Ln / 2);
+  const basis = new THREE.Matrix4().makeBasis(u, v, n);
+  const at = (cu, cv, cn) => new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().makeTranslation(ctr.x, ctr.y, ctr.z), basis).multiply(new THREE.Matrix4().makeTranslation(cu, cv, cn));
+  const by = new Map(), add = (key, geo, m) => { geo.applyMatrix4(m); if (!by.has(key)) by.set(key, []); by.get(key).push(geo); };
+  const fw = 0.03, top = PV_STANDOFF + PV_THICK;
+  // frame: four bars, tilted with the plane
+  for (const [sx, sy, cu, cv] of [[W, fw, 0, Ln / 2 - fw / 2], [W, fw, 0, -Ln / 2 + fw / 2], [fw, Ln - 2 * fw, W / 2 - fw / 2, 0], [fw, Ln - 2 * fw, -W / 2 + fw / 2, 0]])
+    add('pvframe', new THREE.BoxGeometry(sx, sy, PV_THICK), at(cu, cv, PV_STANDOFF + PV_THICK / 2));
+  add('pvframe', new THREE.BoxGeometry(W - 2 * fw, Ln - 2 * fw, 0.012), at(0, 0, PV_STANDOFF + 0.006));   // the back sheet
+  // the glass: a plane a hair above the frame's top edge (the frame is 3 cm wide, the glass lies inside it), with the cell texture
+  add(pvGlassPair(), new THREE.PlaneGeometry(W - 2 * fw, Ln - 2 * fw), at(0, 0, top - 0.004));
+  // two rails along the width, under the module (aluminium), 5 cm longer than the module
+  for (const cv of [-Ln * 0.28, Ln * 0.28]) add('pvrail', new THREE.BoxGeometry(W + 0.04, 0.05, PV_STANDOFF), at(0, cv, PV_STANDOFF / 2));
+  const g = new THREE.Group(), meshes = [];
+  let zi = 0;
+  for (const [key, gs] of by) {
+    const geo = gs.length === 1 ? gs[0] : mergeGeometries(gs, false), pair = typeof key === 'string' ? mat(key) : key;
+    const m = new THREE.Mesh(geo, pair.live); m.userData.mats = pair; m.userData.zi = zi++ % 4; m.userData.cast = true; m.userData.pv = true; g.add(m); meshes.push(m);
+  }
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(W, Ln, 0.18), new THREE.MeshBasicMaterial({ visible: false })); hit.geometry.applyMatrix4(at(0, 0, 0.05)); hit.name = 'hit'; g.add(hit);
+  return { group: g, dyn: {}, meshes, extent: Math.hypot(W, Ln), D: { w: W, d: Ln, h: PV_THICK }, unknown: false, frame: { c0, u, v, n, W, L: Ln, ctr } };
+}
+
+// ---------- overhead and buried runs ----------
+// a catenary, as a parabola: the chord between the two attachment points sags by `sag` m at mid-span (never below 3 m above the ground: the data says so)
+export function catenaryPoints(a, b, sag, n = 16) {
+  const out = [];
+  for (let i = 0; i <= n; i++) { const t = i / n, p = a.clone().lerp(b, t); p.z -= 4 * sag * t * (1 - t); out.push(p); }
+  return out;
+}
+// dashes on the lawn along the route of a buried run: flat ribbons 0.3 m long every 0.5 m, in plan, skipping what is inside `skip` (a Box3 in plan)
+export function dashGeometry(pts, { on = 0.3, off = 0.2, width = 0.07, z = GZ + 0.012, skip = null } = {}) {
+  const pos = [], idx = [];
+  let carry = 0;
+  const outside = (x, y) => !skip || x < skip.min.x || x > skip.max.x || y < skip.min.y || y > skip.max.y;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy); if (len < 0.05) continue;
+    const ux = dx / len, uy = dy / len, nx = -uy * width / 2, ny = ux * width / 2;
+    for (let s = -carry; s < len; s += on + off) {
+      const s0 = Math.max(0, s), s1 = Math.min(len, s + on); if (s1 - s0 < 0.03) continue;
+      const x0 = a.x + ux * s0, y0 = a.y + uy * s0, x1 = a.x + ux * s1, y1 = a.y + uy * s1;
+      if (!outside((x0 + x1) / 2, (y0 + y1) / 2)) continue;
+      const k = pos.length / 3; pos.push(x0 + nx, y0 + ny, z, x0 - nx, y0 - ny, z, x1 - nx, y1 - ny, z, x1 + nx, y1 + ny, z); idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+    }
+    carry = (len + carry) % (on + off);
+  }
+  if (!pos.length) return null;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }

@@ -19,7 +19,9 @@
 //   info(id)                             what to show about an element (role, load path counts, state, reason)
 // The rule (rule-bearing): an element is supported when at least one complete bearsOn path to `ground` exists through intact elements.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { app } from './app.js';
+import { t, L, dl, lang } from './i18n.js';
 
 const ROLE_COL = {
   'load-bearing-wall': '#c0504d', 'non-bearing-wall': '#8fb3d9', slab: '#8c8f94', 'roof-covering': '#7d4a3a', rafter: '#d9a441', 'eaves-purlin': '#c88a2b', 'ridge-purlin': '#b5731c', beam: '#a05a2c', stair: '#8d6fb5',
@@ -27,7 +29,7 @@ const ROLE_COL = {
 };
 const NOT_BEARING = new Set(['non-bearing-wall', 'roof-covering', 'stair', 'perimeter-insulation', 'earth-electrode', 'ground']);
 // what the part is made of (colour, roughness, metalness) by type or layer
-const MATERIAL = { ground: ['#6f5a40', 1, 0], 'strip-foundation': ['#8f9096', 0.95, 0], 'pad-foundation': ['#8f9096', 0.95, 0], 'perimeter-insulation': ['#8fd0c9', 0.8, 0], 'earth-electrode': ['#b87333', 0.4, 0.8], 'ring-beam': ['#7f858d', 0.95, 0], lintel: ['#7f858d', 0.95, 0], 'wall-head': ['#c9c2b3', 0.9, 0], trimmer: ['#7f858d', 0.95, 0], post: ['#b98a5a', 0.7, 0], 'collar-tie': ['#b98a5a', 0.7, 0], bracing: ['#7c868f', 0.4, 0.8] };
+const MATERIAL = { ground: ['#6f5a40', 1, 0], 'strip-foundation': ['#8f9096', 0.95, 0], 'pad-foundation': ['#8f9096', 0.95, 0], 'perimeter-insulation': ['#a7a39b', 0.92, 0], 'earth-electrode': ['#b87333', 0.4, 0.8], 'ring-beam': ['#7f858d', 0.95, 0], lintel: ['#7f858d', 0.95, 0], 'wall-head': ['#c9c2b3', 0.9, 0], trimmer: ['#7f858d', 0.95, 0], post: ['#b98a5a', 0.7, 0], 'collar-tie': ['#b98a5a', 0.7, 0], bracing: ['#7c868f', 0.4, 0.8] };
 const LAYER = { 'layer-gravel': ['#b3a78c', 1, 0], 'layer-blinding': ['#a6a8a6', 0.95, 0], 'layer-membrane': ['#26292f', 0.6, 0], 'layer-xps': ['#8fd0c9', 0.8, 0], 'layer-impact': ['#e8d27a', 0.8, 0] };
 const TRACE = '#33d6ff', AMBER = '#ffa13d', RED = '#ff5a5a', DIM = 0.3;
 const pairs = new Map();
@@ -36,6 +38,28 @@ function pairFor(spec) {   // {live, dead}, like fixtures.js mat()
   const live = new THREE.MeshStandardMaterial({ color: spec[0], roughness: spec[1], metalness: spec[2] });
   const c = new THREE.Color(spec[0]), l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11, dead = live.clone(); dead.color.setRGB(l * 0.55 + 0.12, l * 0.55 + 0.12, l * 0.55 + 0.13);
   const p = { live, dead }; pairs.set(k, p); return p;
+}
+// The plinth (perimeter insulation above the ground) runs along a whole exterior wall in the data. At an exterior door it must
+// stop at the floor: the threshold is at floor level, and a 30 cm band across the door is wrong. So the strip is cut into pieces
+// along the wall, and over each door's width only the part below the finished floor (z < 0) is kept.
+function plinthGeometry(node, s) {
+  const ops = app.systems && app.systems.openings; if (!ops) return null;
+  const along = s[0] >= s[1] ? 0 : 1, across = 1 - along;            // the long horizontal axis of the strip
+  const a0 = node.p[along] - s[along] / 2, a1 = node.p[along] + s[along] / 2, z0 = node.p[2] - s[2] / 2, z1 = node.p[2] + s[2] / 2;
+  const doors = ops.filter(o => o.kind === 'door' && o.exterior && o.box && Math.abs((o.box[0][across] + o.box[1][across]) / 2 - node.p[across]) < 0.6
+    && o.box[1][along] > a0 && o.box[0][along] < a1 && o.box[0][2] < z1).map(o => [Math.max(a0, o.box[0][along] - 0.04), Math.min(a1, o.box[1][along] + 0.04), Math.min(z1, Math.max(z0, o.box[0][2]))])
+    .sort((p, q) => p[0] - q[0]);
+  if (!doors.length) return null;
+  const pieces = [], box = (b0, b1, top) => {
+    if (b1 - b0 < 0.005 || top - z0 < 0.005) return;
+    const sz = [0, 0, top - z0]; sz[along] = b1 - b0; sz[across] = s[across];
+    const g = new THREE.BoxGeometry(sz[0], sz[1], sz[2]), c = [0, 0, (z0 + top) / 2]; c[along] = (b0 + b1) / 2; c[across] = node.p[across];
+    g.translate(c[0], c[1], c[2]); pieces.push(g);
+  };
+  let at = a0;
+  for (const [d0, d1, sill] of doors) { box(at, d0, z1); box(d0, d1, sill - 0.01); at = Math.max(at, d1); }
+  box(at, a1, z1);
+  return pieces.length ? mergeGeometries(pieces, false) : null;
 }
 // ---------- the drawing of a node (world coordinates; the object stays at the origin) ----------
 export function structureNodeGroup(node) {
@@ -49,7 +73,9 @@ export function structureNodeGroup(node) {
     geo = new THREE.BoxGeometry(sh, sb, len);   // local x: along h, y: along b, z: along the member (h x b = k: right handed)
     geo.applyMatrix4(new THREE.Matrix4().makeBasis(h, bb, k).setPosition(a.clone().add(b).multiplyScalar(0.5)));
   } else {
-    const s = node.size || [0.1, 0.1, 0.1]; geo = new THREE.BoxGeometry(s[0], s[1], s[2]); geo.translate(node.p[0], node.p[1], node.p[2]);
+    const s = node.size || [0.1, 0.1, 0.1];
+    geo = node.type === 'perimeter-insulation' ? plinthGeometry(node, s) : null;
+    if (!geo) { geo = new THREE.BoxGeometry(s[0], s[1], s[2]); geo.translate(node.p[0], node.p[1], node.p[2]); }
   }
   const mesh = new THREE.Mesh(geo, pair.live); mesh.userData.mats = pair; mesh.userData.zi = ({ 'strip-foundation': 1, 'pad-foundation': 4, 'slab-layer': 3, 'perimeter-insulation': 2 })[node.type] ?? (node.embedded ? 5 : 2);   // parts that touch get different polygon offsets (batch.js)
   const g = new THREE.Group(); g.add(mesh);
@@ -67,12 +93,12 @@ function build() {
   els.clear(); byGuid.clear();
   for (const e of S.elements) {
     const node = e.id ? data.nodes.find(n => n.id === e.id) : null;
-    const rec = { id: key(e), guid: e.guid || null, label: e.name || (node && node.label) || e.id, role: e.role, fromIfc: !!e.fromIfc, embedded: !!(e.embedded || (node && node.embedded)) || key(e) === 'ground', bearsOn: (e.bearsOn || []).slice(), props: e.props || {}, state: 'intact', node: !!node, ifcClass: e.ifcClass || null,
+    const rec = { id: key(e), guid: e.guid || null, label: e.name || (node && node.label) || e.id, role: e.role, fromIfc: !!e.fromIfc, embedded: !!(e.embedded || (node && node.embedded)) || key(e) === 'ground', bearsOn: (e.bearsOn || []).slice(), props: e.props || {}, state: 'intact', node: !!node, ifcClass: e.ifcClass || null, labels: e.labels || (node && node.labels) || null,
       loadBearing: !NOT_BEARING.has(e.role) && !(e.role === 'slab-layer' && false) };
     els.set(rec.id, rec); if (rec.guid) byGuid.set(rec.guid, rec);
   }
   // `ground` is a node of the structure system too (it is not in the element list)
-  if (!els.has('ground')) { const g = data.nodes.find(n => n.id === 'ground'); if (g) els.set('ground', { id: 'ground', guid: null, label: g.label, role: 'ground', fromIfc: false, embedded: true, bearsOn: [], props: g.props || {}, state: 'intact', node: true, loadBearing: false }); }
+  if (!els.has('ground')) { const g = data.nodes.find(n => n.id === 'ground'); if (g) els.set('ground', { id: 'ground', guid: null, label: g.label, labels: g.labels || null, role: 'ground', fromIfc: false, embedded: true, bearsOn: [], props: g.props || {}, state: 'intact', node: true, loadBearing: false }); }
 }
 const resolve = x => { const k = String(x); const e = els.get(k) || byGuid.get(k); if (e) return e; const lc = k.toLowerCase(); const by = [...els.values()].filter(e => e.label.toLowerCase() === lc); if (by.length === 1) return by[0]; throw new Error(`No structural element "${x}". Use list_structure to find one.`); };
 
@@ -240,7 +266,13 @@ export function initStructure(service, d) {
   data = d; svc = service; build(); wrapPaint();
   // the model state goes with the page: x-ray, isolate and a cut show what is embedded
   for (const ev of ['xray', 'isolate', 'section']) app.on(ev, () => syncEmbedded());
-  app.structure = { list, setColourMode, getColourMode: () => mode, legend, tracePath, clearPath, remove, restore, state, stateOf, unsupportedFor, applyScenario, clearScenario, info, groundZ: S.groundZ, foundationBaseZ: S.foundationBaseZ, roles: () => Object.keys(ROLE_COL), loads: () => S.loads || null };
+  // names for the screen, in the current language (the API above always answers with the English of the data)
+  const names = {
+    element: id => { const e = els.get(String(id)) || byGuid.get(String(id)); return e ? (lang === 'en' ? e.label : (e.guid && dl('houseElements', e.guid, '')) || L(e.labels || e.label, e.label)) : String(id); },
+    role: r => dl('roles', r, String(r)),
+    legend: label => (ROLE_COL[label] ? dl('roles', label, label) : t(label)),
+  };
+  app.structure = { names, list, setColourMode, getColourMode: () => mode, legend, tracePath, clearPath, remove, restore, state, stateOf, unsupportedFor, applyScenario, clearScenario, info, groundZ: S.groundZ, foundationBaseZ: S.foundationBaseZ, roles: () => Object.keys(ROLE_COL), loads: () => S.loads || null };
   svc.structure = app.structure; syncEmbedded();
   return app.structure;
 }

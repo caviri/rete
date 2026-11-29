@@ -25,6 +25,8 @@
 //   pinned()                     [{variable, thing, value}];  resetValues() initial values again, no pins, no colouring
 import * as THREE from 'three';
 import { app } from './app.js';
+import { t, L, dl, lang, fmtNum } from './i18n.js';
+import { roomName, elemName } from './classes.js';
 
 let data = null, vars = [], varById = new Map(), values = new Map(), initial = new Map(), pins = new Map();
 let things = null, colourVar = null, layer = null, xrayWas = null;
@@ -86,6 +88,7 @@ export function getValue(vid, tid) {
   const v = varOf(vid), t = thingOf(tid);
   if (!t) throw new Error(`No thing "${tid}".`);
   if (!applies(v, t)) throw new Error(`"${v.id}" does not apply to ${t.kind} "${t.label}".`);
+  if (v.live) return v.live(tid);   // defined by the page and read from a live source (the weather)
   if (v.variableKind === 'enumerated') {
     if (t.kind === 'structure') return app.structure ? app.structure.stateOf(tid) : 'intact';
     return app.getState ? (app.getState(tid) ?? v.default) : v.default;
@@ -110,6 +113,7 @@ export function setValue(vid, tid, value, opts = {}) {
   const v = varOf(vid), t = thingOf(tid);
   if (!t) throw new Error(`No thing "${tid}". Rooms, surfaces, devices, openings and structural elements have ids (list_state_variables, list_devices).`);
   if (!applies(v, t)) throw new Error(`"${v.label}" does not apply to ${t.kind} "${t.label}" (it applies to ${v.appliesTo.kind}s${v.appliesTo.nodeTypes ? ' of type ' + v.appliesTo.nodeTypes.join(', ') : ''}).`);
+  if (v.live) throw new Error(`${v.label} is read from the weather: change it in the Weather panel (a preset or the sliders).`);
   const source = opts.source || 'person';
   if (v.variableKind === 'enumerated') {
     const ok = allowedStates(tid) || sorted(v);
@@ -230,8 +234,36 @@ export function resetValues() {
   if (app.thermal) app.thermal.invalidate();
   app.emit('values', { source: 'reset', count: values.size }); return true;
 }
-const describeVar = v => ({ id: v.id, label: v.label, kind: v.variableKind, appliesTo: v.appliesTo, unit: v.unit, unitLabel: v.unitLabel, min: v.min, max: v.max, step: v.step, setBy: v.setBy, default: v.default, relativeTo: v.relativeTo || null,
+// Names for the screen, in the current language. The API above (labels, legend, things) is always the English of the data and does not
+// change with the language; the panels draw their text from here. Each falls back to the English when the data has no translation.
+const names = {
+  variable: id => { const v = varById.get(id); return v ? L(v, v.label) : String(id); },
+  level: (vid, lid) => { const v = varById.get(vid), l = v && (v.levels || []).find(x => x.id === lid); return l ? dl('levels', lid, L(l, l.label)) : String(lid); },
+  unit: vid => { const v = varById.get(vid); return v ? dl('units', v.unit, v.unitLabel || '') : ''; },
+  state: x => dl('stateValues', x, x),
+  thing: id => {
+    const th = thingOf(id); if (!th) return String(id);
+    if (lang === 'en') return th.label;
+    if (th.kind === 'room') return roomName(th.id, th.label);
+    if (th.kind === 'surface') { const s = th.surface; return t('{kind} of {room} ({boundary})', { kind: dl('surfaceKinds', s.kind, s.kind), room: roomName(s.room, roomLabelOf(s.room) || '?'), boundary: dl('boundaryKinds', s.boundary, s.boundary) }); }
+    if (th.kind === 'opening' || th.kind === 'structure') return dl('houseElements', th.id, th.label);
+    return th.node ? L(th.node, th.label) : th.label;
+  },
+  // "-100 to -4 C from the set point", as a person reads it
+  range: (vid, l) => {
+    const v = varById.get(vid), rel = v.relativeTo, f = x => (rel && x > 0 ? '+' : '') + fmtNum(x), u = ' ' + names.unit(vid) + (rel ? ' ' + t('from the set point') : '');
+    return (l.min <= -100 ? t('below {v}', { v: f(l.max) }) : l.max >= 100 ? t('above {v}', { v: f(l.min) }) : t('{a} to {b}', { a: f(l.min), b: f(l.max) })) + u;
+  },
+};
+const describeVar = v => ({ ...(v.live ? { live: true, description: v.description } : {}), id: v.id, label: v.label, kind: v.variableKind, appliesTo: v.appliesTo, unit: v.unit, unitLabel: v.unitLabel, min: v.min, max: v.max, step: v.step, setBy: v.setBy, default: v.default, relativeTo: v.relativeTo || null,
   ...(v.levels ? { levels: v.levels.map(l => ({ id: l.id, label: l.label, min: l.min, max: l.max, color: l.color })) } : {}), ...(v.values ? { values: sorted(v) } : {}) });
+// Variables defined at run time by a page module (the weather): defs in the shape of the data's stateVariables plus live(thingId) for the value;
+// things: [{id, kind, label}] they apply to.
+export function register(defs, thingList = []) {
+  for (const d of defs) { if (varById.has(d.id)) vars = vars.filter(x => x.id !== d.id); vars.push(d); varById.set(d.id, d); }
+  for (const x of thingList) things.set(x.id, x);
+  app.emit('statevars', { registered: defs.map(d => d.id) }); return defs.length;
+}
 export function initStateVars(d) {
   data = d; vars = d.stateVariables || []; if (!vars.length) return null;
   varById = new Map(vars.map(v => [v.id, v])); things = buildThings();
@@ -244,7 +276,7 @@ export function initStateVars(d) {
     appliesTo: id => { const t = thingOf(id); if (!t) throw new Error(`No thing "${id}".`); return vars.filter(v => applies(v, t)).map(v => v.id); },
     things: kind => [...things.values()].filter(t => !kind || t.kind === kind).map(t => ({ id: t.id, label: t.label, kind: t.kind })),
     getValue, setValue, unpin, pinned, writeSim, levelOf, allowedStates, openingValues, deviceValues, colourBy, legend, colouring: () => colourVar,
-    rules: () => JSON.parse(JSON.stringify(d.rules || [])), supplyBlocking, resetValues, setpointOf: id => setpointOf(thingOf(id)), thingLabel: id => (thingOf(id) || {}).label, roomLabelOf,
+    register, names, rules: () => JSON.parse(JSON.stringify(d.rules || [])), supplyBlocking, resetValues, setpointOf: id => setpointOf(thingOf(id)), thingLabel: id => (thingOf(id) || {}).label, roomLabelOf,
   };
   app.on('roomstyle', () => refreshColour());
   app.on('time', () => { if (colourVar && SIM_NEEDS.has(colourVar) && app.thermal && app.thermal.publish) app.thermal.publish({ surfaces: true }); else if (app.thermal && app.thermal.last()) app.thermal.publish({ surfaces: false }); });

@@ -1,5 +1,17 @@
 // Small helpers the shell modules share: escaping, IRI prefixes, units, the saved UI state.
 import { app } from './app.js';
+import { t, L, dl, lang, fmtNum } from './i18n.js';
+
+// a number with a fixed count of decimals: as toFixed in English, in the language's own format otherwise
+export const nf = (v, d = 1) => (lang === 'en' ? (+v).toFixed(d) : fmtNum(+v, { minimumFractionDigits: d, maximumFractionDigits: d }));
+// a display name from the data's tables; in English the label the code already has (the data's English text is the same)
+export const dn = (table, id, fallback) => (lang === 'en' ? (fallback ?? String(id ?? '')) : dl(table, id, fallback));
+// the state values the shell knows by name (doors, windows, devices); a value it does not know is shown as it is
+export const stateName = s => dn('stateValues', s, { open: t('open'), closed: t('closed'), tilted: t('tilted'), on: t('on'), off: t('off') }[s] || s);
+// a thing of the data (a scenario, a device) by its own name: its labels[lang], in English the label the code already has
+export const Lx = x => (lang === 'en' ? x.label : L(x));
+// the reset scopes
+export const scopeName = s => ({ view: t('view'), states: t('states'), time: t('time'), simulation: t('simulation'), all: t('all') }[s] || s);
 
 export const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 export const $ = id => document.getElementById(id);
@@ -28,7 +40,9 @@ export const prefixLines = text => { const used = []; for (const [ns, p] of Obje
 
 // ---- the saved UI state ----
 const KEY = 'reteBuilding.ui.v1';
-export const DEFAULTS = { side: 'explore', sideW: 296, insp: false, inspW: 330, botOpen: false, botH: 340, botTab: 'console', botMax: false, theme: 'dark', density: 'compact', units: 'metric', inspClosed: false };
+export const DEFAULTS = { side: 'explore', sideW: 296, insp: false, inspW: 330, botOpen: false, botH: 340, botTab: 'console', botMax: false, theme: 'dark', density: 'compact', units: 'metric', inspClosed: false,
+  dock: 'bottom', dockW: 380,   // where the bottom panel sits ('bottom' | 'right') and its width when on the right
+  zen: null };                  // "focus the viewport": what was open before ({side, insp, bot}), null when not focused
 export const ui = { ...DEFAULTS };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* no storage */ }
 let st = 0;
@@ -36,10 +50,10 @@ export function saveUi() { clearTimeout(st); st = setTimeout(() => { try { local
 
 // ---- units: values stay metric inside, these format for display ----
 export const fmt = {
-  len: m => (ui.units === 'imperial' ? (m * 3.28084).toFixed(1) + ' ft' : (+m).toFixed(2) + ' m'),
-  area: m2 => (ui.units === 'imperial' ? (m2 * 10.7639).toFixed(0) + ' ft²' : (+m2).toFixed(1) + ' m²'),
-  temp: c => (ui.units === 'imperial' ? (c * 9 / 5 + 32).toFixed(1) + ' °F' : (+c).toFixed(1) + ' °C'),
-  num: (v, d = 2) => (typeof v === 'number' ? (Number.isInteger(v) ? String(v) : v.toFixed(d)) : String(v)),
+  len: m => (ui.units === 'imperial' ? nf(m * 3.28084, 1) + ' ft' : nf(m, 2) + ' m'),
+  area: m2 => (ui.units === 'imperial' ? nf(m2 * 10.7639, 0) + ' ft²' : nf(m2, 1) + ' m²'),
+  temp: c => (ui.units === 'imperial' ? nf(c * 9 / 5 + 32, 1) + ' °F' : nf(c, 1) + ' °C'),
+  num: (v, d = 2) => (typeof v === 'number' ? (Number.isInteger(v) ? String(v) : nf(v, d)) : String(v)),
 };
 export const isNarrow = () => matchMedia('(max-width:640px)').matches;
 export const isMedium = () => matchMedia('(max-width:900px)').matches;

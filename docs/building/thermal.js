@@ -68,7 +68,7 @@ export function initThermal(svc) {
   const roofish = surfaces.filter(s => s.boundary === 'outside' && s.kind !== 'window');
   const winById = new Map(windows.map(w => [w.id, w])), winByEl = new Map(windows.map(w => [w.element, w]));
 
-  const inputs = { clearness: 1, tmin: null, tmax: null, heating: true, blinds: true, summerBypass: true, nightVent: true, minmaxEdited: false };
+  const inputs = { useWeather: true, clearness: 1, tmin: null, tmax: null, heating: true, blinds: true, summerBypass: true, nightVent: true, minmaxEdited: false };
   let last = null, shadeCache = null, targets = null;
 
   // ---- shading by rays against the house ----
@@ -169,11 +169,12 @@ export function initThermal(svc) {
     const date = o.date || app.sun.get().date;
     const k = clamp(o.clearness ?? inputs.clearness, 0, 1);
     const typ = typicalFor(date);
-    const tmin = o.tmin ?? inputs.tmin ?? typ[0], tmax = o.tmax ?? inputs.tmax ?? typ[1];
+    const wxOn = o.weather !== false && inputs.useWeather !== false && !!app.weather && app.weather.active(), wxT = wxOn ? app.weather.day(date, { stepMinutes: 10 }) : null, wxI = wxOn ? app.weather.irradianceDay(date, { stepMinutes: 10 }) : null;   // weather.js: 145 outdoor temperatures, 144 step means of the irradiance
+    const tmin = wxT ? Math.min(...wxT.map(x => x.T)) : (o.tmin ?? inputs.tmin ?? typ[0]), tmax = wxT ? Math.max(...wxT.map(x => x.T)) : (o.tmax ?? inputs.tmax ?? typ[1]);
     const heating = o.heating ?? inputs.heating, blinds = o.blinds ?? inputs.blinds, bypassOn = o.summerBypass ?? inputs.summerBypass, nightOn = o.nightVent ?? inputs.nightVent;
     // sun and sky at the middle of every step
     const sunSteps = [], sky = [];
-    for (let s = 0; s < STEPS; s++) { const p = app.sun.position({ date, time: (s + 0.5) / 6 }); sunSteps.push(p); sky.push(scaleSky(clearSky(date, p.elevation), k)); sky[s].ghi = sky[s].dni * Math.sin(rad(Math.max(p.elevation, 0))) + sky[s].dhi; }
+    for (let s = 0; s < STEPS; s++) { const p = app.sun.position({ date, time: (s + 0.5) / 6 }); sunSteps.push(p); sky.push(wxI ? { dni: wxI[s].dni, dhi: wxI[s].dhi, ghi: 0, airMass: null } : scaleSky(clearSky(date, p.elevation), k)); sky[s].ghi = sky[s].dni * Math.sin(rad(Math.max(p.elevation, 0))) + sky[s].dhi; }
     const shade = shading(date, sunSteps);
     // sun on every exterior surface
     const winW = new Map(windows.map(w => [w.id, { irr: new Float32Array(STEPS), trans: new Float32Array(STEPS) }]));
@@ -189,8 +190,8 @@ export function initThermal(svc) {
     const { Hout, Hg, Hv, Hp, hrv, Hhr, Hraw, Hnv } = conductances(), spec = heatSpec();
     const cnt = zones.map(() => ({ byp: 0, nv: 0, bl: 0 }));
     const rowSum = zones.map(z => { let s = 0; for (let j = 0; j < nz; j++) s += Hp[z.i][j]; return s; });
-    const tOut = new Float64Array(STEPS + 1), mean = (tmin + tmax) / 2, amp = (tmax - tmin) / 2;
-    for (let s = 0; s <= STEPS; s++) tOut[s] = mean + amp * Math.cos(2 * Math.PI * (s / 6 - 15) / 24);
+    const tOut = new Float64Array(STEPS + 1), mean = wxT ? wxT.reduce((a, x) => a + x.T, 0) / wxT.length : (tmin + tmax) / 2, amp = (tmax - tmin) / 2;
+    for (let s = 0; s <= STEPS; s++) tOut[s] = wxT ? wxT[s].T : mean + amp * Math.cos(2 * Math.PI * (s / 6 - 15) / 24);
     const tGnd = TG_MEAN + 0.3 * (mean - TG_MEAN);
     const pin = pinnedT();   // a room whose temperature a person fixed is a fixed-temperature node: it holds that value all day
     const Tn = new Float64Array(nz).map((_, i) => pin[i] ?? spec[i].set ?? zones[i].set);
@@ -233,7 +234,7 @@ export function initThermal(svc) {
         solarKWh: +toK(solar[z.i]).toFixed(2), opaqueSolarKWh: +toK(opaque[z.i]).toFixed(2), heatingKWh: +toK(heat[z.i]).toFixed(2), morningShare: am + pm > 1 ? +(am / (am + pm)).toFixed(2) : null, bypassHours: +(cnt[z.i].byp / 6).toFixed(1), nightVentHours: +(cnt[z.i].nv / 6).toFixed(1), blindHours: +(cnt[z.i].bl / 6).toFixed(1), sun, setpointC: spec[z.i].set ?? z.set, heatingAvailable: spec[z.i].avail && heating, pinned: pin[z.i] != null };
     });
     const wrows = windows.map(w => { const r = winW.get(w.id), f = shade.get(w.id); let sf = 0, n = 0; f.forEach(v => { if (v > 0) { sf += v; n++; } }); return { id: w.id, label: w.label, room: w.roomLabel, azimuthDeg: w.azimuthDeg, areaM2: w.areaM2, sunHours: +(sf / 6).toFixed(2), directGainKWh: +toK(r.trans).toFixed(2) }; });
-    last = { date, clearness: k, tmin, tmax, heating, blinds, summerBypass: bypassOn, nightVent: nightOn, hrv, groundC: +tGnd.toFixed(1), hours: hrs, tOut, temps, solar, opaque, heat, windows: winW, shade, rows, windowRows: wrows, converged: resid < 0.002, daysIterated: day + 1, residualK: resid,
+    last = { date, weather: app.weather ? { source: wxOn ? app.weather.source() : 'off', scenario: wxOn ? app.weather.scenario() : null } : null, clearness: wxI ? (() => { let a = 0, b = 0; wxI.forEach((x, s) => { a += x.ghi; b += clearSky(date, sunSteps[s].elevation).ghi; }); return b > 0 ? Math.min(1, a / b) : 1; })() : k, tmin, tmax, heating, blinds, summerBypass: bypassOn, nightVent: nightOn, hrv, groundC: +tGnd.toFixed(1), hours: hrs, tOut, temps, solar, opaque, heat, windows: winW, shade, rows, windowRows: wrows, converged: resid < 0.002, daysIterated: day + 1, residualK: resid,
       totals: { solarKWh: +rows.reduce((a, r) => a + r.solarKWh, 0).toFixed(2), opaqueSolarKWh: +rows.reduce((a, r) => a + r.opaqueSolarKWh, 0).toFixed(2), heatingKWh: +rows.reduce((a, r) => a + r.heatingKWh, 0).toFixed(2) },
       ms: Math.round(performance.now() - t0) };
     app.emit('thermal', last);
@@ -246,7 +247,7 @@ export function initThermal(svc) {
   // a window's sun at one moment (not the whole day)
   function windowSun(time, date, clearness) {
     date = date || app.sun.get().date; const h = typeof time === 'number' ? time : app.sun.get().time;
-    const p = app.sun.position({ date, time: h }), c = scaleSky(clearSky(date, p.elevation), clamp(clearness ?? inputs.clearness, 0, 1)); c.ghi = c.dni * Math.sin(rad(Math.max(p.elevation, 0))) + c.dhi;
+    const p = app.sun.position({ date, time: h }), c = (clearness == null && wxNow(date, h)) || scaleSky(clearSky(date, p.elevation), clamp(clearness ?? inputs.clearness, 0, 1)); c.ghi = c.dni * Math.sin(rad(Math.max(p.elevation, 0))) + c.dhi;
     return { date, time: h, elevationDeg: +p.elevation.toFixed(1), azimuthDeg: +p.azimuth.toFixed(1), dni: Math.round(c.dni), dhi: Math.round(c.dhi), windows: windows.map(w => {
       const lit = p.elevation > 0.2 ? sunlit(w, p.direction) : 0, I = p.elevation > 0.2 ? c.dni * Math.max(0, w.n.dot(p.direction)) * lit + c.dhi * (1 + w.n.z) / 2 + c.ghi * 0.2 * (1 - w.n.z) / 2 : 0;
       return { id: w.id, label: w.label, room: w.roomLabel, azimuthDeg: w.azimuthDeg, areaM2: w.areaM2, sunlitFraction: +lit.toFixed(2), irradianceWm2: Math.round(I), transmittedW: Math.round(I * w.areaM2 * (1 - w.g.frameFraction) * w.g.gValue) };
@@ -300,7 +301,7 @@ export function initThermal(svc) {
     if (last && last.date === date) { const t = tempsAt(hour); if (t) { SV.writeSim('room-air-temperature', zones.map((z, i) => [z.guid, t[i]])); out.rooms = zones.length; } }
     const c = conductances(); SV.writeSim('room-air-change-rate', zones.map(z => [z.guid, (c.hrv ? z.achEff : z.ach) + c.Hv[z.i] / (RHO_CP * z.V)]));
     if (o.surfaces !== false) {
-      const p = app.sun.position({ date, time: hour }), sk = scaleSky(clearSky(date, p.elevation), clamp(inputs.clearness, 0, 1)); sk.ghi = sk.dni * Math.sin(rad(Math.max(p.elevation, 0))) + sk.dhi;
+      const p = app.sun.position({ date, time: hour }), sk = wxNow(date, hour) || scaleSky(clearSky(date, p.elevation), clamp(inputs.clearness, 0, 1)); sk.ghi = sk.dni * Math.sin(rad(Math.max(p.elevation, 0))) + sk.dhi;
       const lf = [], ir = [], day = p.elevation > 0.2;
       for (const s of outside) {
         const w = winById.get(s.id), lit = !day ? 0 : w ? sunlit(w, p.direction) : surfaceSunlit(s, p.direction);
@@ -311,6 +312,11 @@ export function initThermal(svc) {
     }
     app.emit('statevalues', out); return out;
   }
+  // the sky of the weather at one moment (null without weather): the page shows it on the surfaces and the windows
+  const wxNow = (date, h) => { if (inputs.useWeather === false || !app.weather || !app.weather.active()) return null; const w = app.weather.at(date, h); return w ? { dni: w.DNI, dhi: w.DHI, ghi: 0, airMass: null } : null; };
+  // the day is run again when the weather changes (an open panel or the room colours show it), else the old result is dropped
+  let wxTimer = 0;
+  app.on('weather', e => { if (!e || e.what === 'fx') return; clearTimeout(wxTimer); wxTimer = setTimeout(() => { if (!last) return; const tu = app.thermalUi; if (tu && (tu.isOpen() || tu.view.temps)) tu.render(api.run()); else { last = null; publish({ surfaces: false }); } }, 150); });
   const api = { publish, inputs, zones, windows, run, last: () => last, windowSun, tempsAt, csv, model, clearSky, scaleSky, typicalFor, sunlit, invalidate() { shadeCache = null; last = null; }, STEPS, hh, solarNoon, surfaces };
   app.thermal = api;
   app.on('site', () => { shadeCache = null; });

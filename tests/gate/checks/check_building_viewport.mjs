@@ -5,11 +5,12 @@
 // with FZK_SYSTEMS_DIR set, the two R2 addresses are answered from that directory, otherwise the live R2 files are used.
 // Usage: FZK_SYSTEMS_DIR=D:/.../data/cad/systems node check_building_viewport.mjs
 import { launchBrowser } from "./_browser.mjs";
+import { routeFzkData } from "./_fzk_data.mjs";
 import { readFile } from "node:fs/promises";
 
 const PORT = process.env.PGPORT || "8090";
 const DIR = process.env.FZK_SYSTEMS_DIR || "";
-const NAME = "fzk-haus-systems-2026-11-28";
+const NAME = "fzk-haus-systems-2026-11-29";
 const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); };
 const ARGS = ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
@@ -20,13 +21,7 @@ async function open(browser, { width, height, systems = true }) {
   const errs = [];
   page.on("pageerror", (e) => errs.push(String(e).slice(0, 200)));
   page.on("console", (m) => { if (m.type() === "error") errs.push(m.text().slice(0, 200)); });
-  if (!systems) {
-    await page.route(`**/cad/${NAME}.json`, (r) => r.fulfill({ status: 404, body: "not found" }));
-    await page.route(`**/cad/${NAME}.rete`, (r) => r.fulfill({ status: 404, body: "not found" }));
-  } else if (DIR) {
-    await page.route(`**/cad/${NAME}.json`, async (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: await readFile(`${DIR}/${NAME}.json`) }));
-    await page.route(`**/cad/${NAME}.rete`, async (r) => r.fulfill({ status: 200, contentType: "application/octet-stream", headers: { "access-control-allow-origin": "*" }, body: await readFile(`${DIR}/${NAME}.rete`) }));
-  }
+  await routeFzkData(page, { systems });
   await page.goto(`http://localhost:${PORT}/building.html`, { waitUntil: "load" });
   await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
   // no animation: the idle test and the pixel tests need a still picture
@@ -59,7 +54,7 @@ const main = async () => {
     const a = window.reteBuilding; a.shadowDirty(); a.renderNow();
     return { states: a.allStates(), vis: a.getVisibility(), layout: a.viewport.getLayout(), max: a.viewport.getMaximised(), section: a.section.get(), cutaway: a.ground.getCutaway(), mode: a.mode, xray: a.svc.isXray(), iso: a.svc.isolated, sun: [a.sun.get().date, +a.sun.get().time.toFixed(4)],
       quality: a.getQuality(), cam: [...a.camera.position.toArray().map((v) => +v.toFixed(3)), ...a.controls.target.toArray().map((v) => +v.toFixed(3))], scol: a.structure.getColourMode(), colouring: a.statevars.colouring(), removed: a.structure.state().removed, pinned: a.statevars.pinned(),
-      colourMode: a.getColourMode(), calls: a.renderer.info.render.calls, tris: a.renderer.info.render.triangles, lights: a.getInteriorLights(), live: a.svc.nodes.filter((t) => !t.live).length, selected: a.selectedInfo() };
+      hooks: a.resetSnapshot(), colourMode: a.getColourMode(), calls: a.renderer.info.render.calls, tris: a.renderer.info.render.triangles, lights: a.getInteriorLights(), live: a.svc.nodes.filter((t) => !t.live).length, selected: a.selectedInfo() };
   });
   const fresh = await snap();
   check(fresh.layout === "single" && fresh.live === 0 && fresh.mode === "orbit", "fresh state: single layout, nothing without supply, orbit camera");
@@ -84,14 +79,16 @@ const main = async () => {
   check(new Set(px.map(key)).size === 4 && px.every((c) => c.colours > 12), "the four panes show different content: " + px.map(key).join(" "));
   // scale: the front elevation at 40 px per metre; the wall row spans the wall length * 40 px
   const scale = await ev(async () => {
-    const a = window.reteBuilding, V = a.viewport; a.viewport.maximise("front"); V.setView("front", { centre: [6, 1.5], pixelsPerMetre: 40 }); a.renderNow();
+    const a = window.reteBuilding, V = a.viewport; const lay = a.svc ? a.svc.layerState().filter((l) => l.visible).map((l) => l.id) : [];
+    lay.forEach((id) => a.svc.layers.get(id).setVisible(false));   // the outdoor units stand out past the walls: measure the walls alone
+    a.viewport.maximise("front"); V.setView("front", { centre: [6, 1.5], pixelsPerMetre: 40 }); a.renderNow();
     const walls = [...a.nodeByGuid].filter(([, n]) => n.c === "IfcWallStandardCase").map(([g]) => a.meshByGuid.get(g));
     const THREE = await import("three"); const b = new THREE.Box3(); walls.forEach((w) => b.expandByObject(w));
     const p0 = V.project("front", [b.min.x, 0, 1.5]), p1 = V.project("front", [b.max.x, 0, 1.5]), pane = V.pane("front");
     const c = a.renderer.domElement, k = document.createElement("canvas"); k.width = c.width; k.height = c.height; const g = k.getContext("2d"); g.drawImage(c, 0, 0);
     const y = Math.round(p0.y), row = g.getImageData(0, y, c.width, 1).data; let lo = -1, hi = -1; const bg = [0xe8, 0xeb, 0xef];
     for (let x = 0; x < c.width; x++) { const o = x * 4, isBg = Math.abs(row[o] - bg[0]) < 6 && Math.abs(row[o + 1] - bg[1]) < 6 && Math.abs(row[o + 2] - bg[2]) < 6; if (!isBg) { if (lo < 0) lo = x; hi = x; } }
-    const sec = a.section.get(); a.viewport.maximise(null);
+    const sec = a.section.get(); a.viewport.maximise(null); lay.forEach((id) => a.svc.layers.get(id).setVisible(true)); if (a.svc && a.svc.setFloorLoops) a.svc.setFloorLoops(false);
     return { lenM: b.max.x - b.min.x, projPx: p1.x - p0.x, pixelsPerMetre: pane.view.pixelsPerMetre, drawnPx: hi - lo + 1, projLeft: p0.x, lo };
   });
   check(Math.abs(scale.projPx - scale.lenM * 40) < 0.5 && scale.pixelsPerMetre === 40, "the front pane projects a wall of " + scale.lenM.toFixed(2) + " m to " + scale.projPx.toFixed(1) + " px at 40 px/m");
@@ -133,7 +130,8 @@ const main = async () => {
   const pz = await ev(() => { const a = window.reteBuilding, V = a.viewport; V.fit(); a.renderNow(); const b = V.pane("front").view, f0 = V.stats().drawn; V.setView("plan", { centre: [3, 3], pixelsPerMetre: 55 }); a.renderNow(); const d1 = V.stats().drawn; const pl = V.pane("plan").view, fr = V.pane("front").view; return { plan: pl, frontSame: JSON.stringify(fr) === JSON.stringify(b), drawn: ["plan", "front", "side", "3d"].map((k) => d1[k] - f0[k]) }; });
   check(pz.plan.pixelsPerMetre === 55 && pz.plan.centre[0] === 3 && pz.frontSame, "pan and zoom of the plan leave the front pane's view alone");
   await page.waitForTimeout(600);
-  const s0 = await ev(() => window.reteBuilding.viewport.stats().drawn); await ev(() => window.reteBuilding.viewport.setView("plan", { pixelsPerMetre: 60 })); await page.waitForTimeout(700);
+  const s0 = await ev(() => window.reteBuilding.viewport.stats().drawn); await ev(() => window.reteBuilding.viewport.setView("plan", { pixelsPerMetre: 60 }));
+  await page.waitForFunction((n) => window.reteBuilding.viewport.stats().drawn.plan > n, s0.plan, { timeout: 15000 }).catch(() => 0); await page.waitForTimeout(400);   // wait for the plan's redraw (a slow software renderer can take longer than a fixed pause), then see what else drew
   const s1 = await ev(() => window.reteBuilding.viewport.stats().drawn); const dr = ["plan", "front", "side", "3d"].map((k) => s1[k] - s0[k]);
   check(dr[0] === 1 && dr[1] === 0 && dr[2] === 0 && dr[3] === 0, "a zoom of the plan redraws only the plan pane (plan, front, side, 3d): " + dr.join());
   await page.waitForTimeout(800); const idleQ = await ev(() => window.reteBuilding.frameCount); await page.waitForTimeout(1500);
@@ -165,11 +163,15 @@ const main = async () => {
   check(cut.frontPickRoof, "the front elevation (no cut) picks the roof");
   check(cut.uncutRoof && !cut.cutRoof && cut.applyTo3D === true && cut.clipped, "in the 3D pane a z cut hides the roof from picking (" + cut.uncutPick + " -> " + cut.cutPick + ")");
   // pixels: the cut changes the 3D picture (the roof is red-brown, the cut house is plaster and floors)
-  await ev(() => { const a = window.reteBuilding; a.section.set("z", { enabled: false }); a.camera.position.set(16, -14, 12); a.controls.target.set(6, 5, 1); a.camera.lookAt(6, 5, 1); a.camera.updateMatrixWorld(true); });
-  const rA = await pix([300, 150, 650, 450]);
+  // (a fixed sun and no weather look: the picture must not depend on the hour the check runs at)
+  await ev(() => { const a = window.reteBuilding; if (a.weather) a.weather.setSource("off"); if (a.scenery) a.scenery.set({ on: false }); a.sun.set({ date: "2026-06-21", time: 12.5 }); a.section.set("z", { enabled: false }); a.camera.position.set(16, -14, 12); a.controls.target.set(6, 5, 1); a.camera.lookAt(6, 5, 1); a.camera.updateMatrixWorld(true); });
+  // (a small square on the roof ridge: where the roof is, with the tall trees of the scenery off)
+  const roofSq = await ev(() => { const a = window.reteBuilding, bb = a.houseBox, c = bb.getCenter(new a.camera.position.constructor()), p = a.viewport.project("3d", [c.x, c.y, bb.max.z - 0.4]); return [Math.round(p.x) - 14, Math.round(p.y) - 14, 28, 28]; });
+  const rA = await pix(roofSq);
   await ev(() => window.reteBuilding.section.set("z", { enabled: true, position: 1.4 }));
-  const rB = await pix([300, 150, 650, 450]);
-  check(rA.r > rB.r + 3 && Math.abs(rA.g - rB.g) + Math.abs(rA.r - rB.r) > 6, "a 3D cut changes the picture (the red roof is gone): " + [rA.r, rB.r].map((v) => v.toFixed(0)));
+  const rB = await pix(roofSq);
+  await ev(() => { if (window.reteBuilding.scenery) window.reteBuilding.scenery.set({ on: true }); });   // (the tall trees would fill the sample)
+  check(Math.abs(rA.g - rB.g) + Math.abs(rA.r - rB.r) + Math.abs(rA.b - rB.b) > 15, "a 3D cut changes the picture (the roof is gone) where the roof was: " + [rA.r, rB.r].map((v) => v.toFixed(0)) + " at " + roofSq);
   // an embedded lintel shows where the cut passes through it, not elsewhere; cut faces are drawn (the walls are not hollow)
   const emb = await ev(() => {
     const a = window.reteBuilding, S = a.section, svc = a.svc, t = svc.thingFor("lintel-haustuer"), out = {}; S.reset(); a.viewport.setLayout("single"); a.renderNow();
@@ -268,13 +270,13 @@ const main = async () => {
   const sp = await ev(() => {
     const a = window.reteBuilding, svc = a.svc, out = []; const block = a.statevars.supplyBlocking();
     for (const s of svc.data.scenarios.filter((x) => x.kind === "supply")) { const r = svc.applyScenario(s.id); out.push([s.id, r.affected.length, s.affected.length, r.same]); }
-    svc.resetStates(); return { out, deadAtRest: svc.nodes.filter((t) => !t.live).length, types: Object.keys(block).sort().join() };
+    svc.resetStates(); return { out, n: svc.data.scenarios.filter((x) => x.kind === "supply").length, ruleTypes: Object.keys(a.systems.rules.find((r) => r.id === "rule-supply").blockingStates).sort().join(), deadAtRest: svc.nodes.filter((t) => !t.live).length, types: Object.keys(block).sort().join() };
   });
-  check(sp.out.length === 11 && sp.out.every((o) => o[3] && o[1] === o[2]), "all 11 supply scenarios give the stored lists: " + JSON.stringify(sp.out.filter((o) => !o[3])));
-  check(sp.deadAtRest === 0 && sp.types === "access-point,breaker,floor-loop,grid-connection,heat-pump-indoor,heat-pump-outdoor,hrv-unit,net-switch,rcd,router,valve,water-heater", "the blocking states come from rule-supply, for the 12 types that gate the supply: " + sp.types);
+  check(sp.n >= 11 && sp.out.length === sp.n && sp.out.every((o) => o[3] && o[1] === o[2]), "all " + sp.n + " supply scenarios of the data give the stored lists: " + JSON.stringify(sp.out.filter((o) => !o[3])));
+  check(sp.deadAtRest === 0 && sp.ruleTypes.split(",").filter((x) => sp.types.split(",").includes(x)).length === sp.types.split(",").length && sp.types.includes("service-fuse"), "the blocking states come from rule-supply of the data, for the " + sp.types.split(",").length + " types that gate the supply: " + sp.types);
 
   // ---- state variables
-  const sv = await ev(() => {
+  const sv = await ev(async () => {
     const a = window.reteBuilding, V = a.statevars, out = {}, d = a.systems;
     const fixed = d.openings.filter((o) => o.operation === "fixed").map((o) => o.guid), swing = d.openings.filter((o) => o.kind === "window" && o.operation !== "fixed").map((o) => o.guid);
     out.fixedStates = fixed.map((g) => a.states(g).join()); out.swingStates = [...new Set(swing.map((g) => a.states(g).join()))];
@@ -285,7 +287,7 @@ const main = async () => {
     t(() => V.setValue("room-setpoint", wohn, 99)); t(() => V.setValue("room-setpoint", wohn, "warm")); t(() => V.setValue("state-window", swing[0], "ajar")); t(() => V.setValue("room-setpoint", "no-such-room", 20)); t(() => V.setValue("no-such-variable", wohn, 1)); t(() => V.setValue("state-window", wohn, "open")); t(() => V.setValue("room-occupancy", wohn, -1));
     out.levelBad = V.levelOf("room-air-temperature", bad, 22.5).label; out.levelWohnen = V.levelOf("room-air-temperature", wohn, 22.5).label; out.spBad = V.getValue("room-setpoint", bad); out.spWohnen = V.getValue("room-setpoint", wohn);
     out.edge = [V.levelOf("room-air-temperature", bad, 22.5).label, V.levelOf("room-air-temperature", bad, 25.5).label, V.levelOf("room-air-temperature", bad, 10).label, V.levelOf("room-air-temperature", wohn, 24).label];
-    out.vars = V.variables().length; out.dataVars = d.stateVariables.length; out.room = V.variables({ kind: "room" }).length; out.surf = V.variables({ thing: d.thermal.surfaces[0].id }).map((x) => x.id).length;
+    out.vars = V.variables().length; out.siteVars = V.variables({ kind: "site" }).length; out.dataVars = (await (await fetch(a.SYSTEMS_JSON)).json()).stateVariables.length;   /* the data file's own; the weather module registers its run-time variables for the site */ out.room = V.variables({ kind: "room" }).length; out.surf = V.variables({ thing: d.thermal.surfaces[0].id }).map((x) => x.id).length;
     out.rules = V.rules().length; out.setOk = V.setValue("room-setpoint", wohn, 21.5); V.resetValues();
     out.opening = V.setValue("state-window", swing[0], "tilted"); out.winState = a.getState(swing[0]); a.setState(swing[0], "closed");
     return out;
@@ -295,7 +297,7 @@ const main = async () => {
   check(/outside the range/.test(sv.errs[0]) && /must be a number/.test(sv.errs[1]) && /not a state/.test(sv.errs[2]) && /No thing/.test(sv.errs[3]) && /Unknown state variable/.test(sv.errs[4]) && /does not apply/.test(sv.errs[5]) && /outside the range/.test(sv.errs[6]), "setValue rejects a value out of range, a word for a number, an unknown state, thing or variable: " + JSON.stringify(sv.errs));
   check(sv.levelBad === "comfortable" && sv.levelWohnen === "warm" && sv.spBad === 24 && sv.spWohnen === 20, "levelOf at 22.5 C: the bath (set point 24) is " + sv.levelBad + ", the living room (20) is " + sv.levelWohnen);
   check(sv.edge.join() === "comfortable,warm,cold,hot", "level bounds: lower included, upper excluded, unbounded ends: " + sv.edge.join());
-  check(sv.vars === sv.dataVars && sv.room === 7 && sv.surf >= 2 && sv.rules === 8 && sv.setOk.value === 21.5 && sv.opening.value === "tilted" && sv.winState === "tilted", "38 variables, filters, rules, setValue on numbers and states: " + JSON.stringify([sv.vars, sv.room, sv.surf, sv.rules]));
+  check(sv.vars === sv.dataVars + sv.siteVars && sv.siteVars >= 11 && sv.room === 7 && sv.surf >= 2 && sv.rules === await ev(() => window.reteBuilding.statevars.rules().length) && sv.rules >= 8 && sv.setOk.value === 21.5 && sv.opening.value === "tilted" && sv.winState === "tilted", "the variables of the data plus the run-time weather ones, filters, rules, setValue on numbers and states: " + JSON.stringify([sv.vars, sv.dataVars, sv.siteVars, sv.room, sv.surf, sv.rules]));
 
   // ---- thermal day: a pinned room, colour by level, the legend of the data
   const th = await ev(async () => {

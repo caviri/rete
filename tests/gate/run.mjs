@@ -469,6 +469,10 @@ const G2 = [
   ["check_building_systems", "FZK-Haus services: layers, switches and lights, tripped breakers equal the scenario and the SPARQL answer, traces, the thermal day", 300000, true],
   ["check_building_graph", "FZK-Haus graph view: the whole graph as clusters, drill-down, selection both ways", 300000, true],
   ["check_building_viewport", "FZK-Haus viewport: four views, sections, fly and walk, trench, structure, state variables, reset", 300000, true],
+  ["check_building_i18n", "FZK-Haus in Spanish and German: every text has both, names from the data come out in the language, no raw model name or id is shown, the switch reloads into the language", 300000, true],
+  ["check_building_energy", "FZK-Haus energy: solar modules on the roof, the outdoor connections, a day and a year that conserve energy, the bill to the cent, with and without the hourly weather", 300000, true],
+  ["check_building_weather", "FZK-Haus weather: both sources read by their conventions, the simulate presets, the weather variables, the thermal day on real hours, rain only while animating", 300000, true],
+  ["check_building_minimap", "FZK-Haus minimap: where you are and where you look, click to go there, storey follow, placement at three widths", 300000, true],
   // check_building_dashboard is not listed: it takes five minutes on a desktop and more than fifteen on a CI runner.
   // Run it by hand after a change to docs/building/ (see docs/building/README.md).
   ["check_load_modal","Load pre-modal: drop/URL/examples routes; URL route end to end; phone width", 150000, false],

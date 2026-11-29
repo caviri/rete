@@ -77,7 +77,20 @@ irradiance into the store (`app.thermal.publish()`), reads set points and pinned
 
 ## `app.reset(scope)` (reset.js), event `reset`
 
-`'view' | 'states' | 'time' | 'simulation' | 'all'`, returns `{scope, changed: [...]}`.
+`'view' | 'states' | 'time' | 'simulation' | 'all'`, returns `{scope, changed: [...]}`; `all` runs the four in the order simulation, states, time, view.
+What a scope puts back, as on a fresh load:
+
+- `view`: camera mode and position, layout and maximised pane, sections, ground cutaway, room style, structure and variable colouring, x-ray, isolate, the services layers
+  (the set the page opened with: everything but the structure) and the floor loops, class and storey visibility, hidden elements, selection and query result, colour
+  mode, quality (the automatic level), the flow animation, open readings cards that are not pinned, the minimap's floor.
+- `states`: every door and window, device, structural element and pinned value at the default of the data, and the taps shut.
+- `time`: date and time as the page opened, the sun stops playing, the lights follow the sun again, the sun path and the moon path on, the paths of the year off.
+- `simulation`: scenario, traces, load paths, highlights, thermal results and the values they wrote, the weather source back to the typical year with no what-if and the
+  look on, the energy what-if parameters and the PV tint.
+
+Preferences are not reset: language, theme, density, units, the dock and the panel sizes, the graph's options and the minimap's on/off, collapse, heading and zoom.
+A module that owns state registers a hook with `app.registerReset(scope, fn, label, get)` (`app.js`); `app.resetSnapshot()` returns every hook's `get()`, which is how
+a test compares a reset page with a fresh one.
 
 ## Rendering schedule
 

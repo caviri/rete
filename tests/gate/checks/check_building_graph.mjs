@@ -4,14 +4,15 @@
 // SPARQL count; focus() of a device reveals and selects it; every grouping works; the predicate filter changes the
 // edges; search; the layout settles and stops rendering when idle; list view matches the canvas; ego view, keyboard,
 // highlight and state tints; the strip height and 390 px width.
-// With FZK_SYSTEMS_DIR set (a folder holding fzk-haus-systems-2026-11-28.rete) the R2 file is served from there,
+// With FZK_SYSTEMS_DIR set (a folder holding fzk-haus-systems-2026-11-29.rete) the R2 file is served from there,
 // otherwise the live URL is used. Usage: node check_building_graph.mjs   (PGPORT = static server port)
 import { launchBrowser } from "./_browser.mjs";
+import { routeFzkData } from "./_fzk_data.mjs";
 import { readFileSync } from "node:fs";
 
 const PORT = process.env.PGPORT || "8090";
 const DIR = process.env.FZK_SYSTEMS_DIR;
-const R2 = "https://data.graphplaza.com/cad/fzk-haus-systems-2026-11-28.rete";
+const R2 = "https://data.graphplaza.com/cad/fzk-haus-systems-2026-11-29.rete";
 const SYS = "https://w3id.org/rete/cad/sys#";
 const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); };
@@ -24,7 +25,7 @@ const main = async () => {
   const errs = [];
   page.on("pageerror", (e) => errs.push(String(e).slice(0, 200)));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errs.push(m.text().slice(0, 200)); });
-  if (DIR) await page.route(R2, (r) => r.fulfill({ body: readFileSync(DIR + "/fzk-haus-systems-2026-11-28.rete"), contentType: "application/octet-stream" }));
+  await routeFzkData(page);
   await page.goto(`http://localhost:${PORT}/building/graphview-dev.html`, { waitUntil: "load" });
   await page.waitForFunction(() => window.gvReady, null, { timeout: 60000 });
   await page.evaluate(() => window.gvReady);
@@ -196,12 +197,14 @@ const main = async () => {
     await gv((g) => g.setGrouping("system"), null); await idle();
     const el = (await state()).clusters.slice().sort((a, b) => b.count - a.count).find((c) => /Electrical/i.test(c.label)) || (await state()).clusters[0];
     await gv((g, id) => g.expandAll(id), el.id); await idle();
+    await gv((g) => g.setOptions({ layout: "force" }), null); await idle();   // the flow ordering is a force-layout feature; the default layout is the grid
     await gv((g, p) => g.setFlow(p), feeds.iri); await idle(); s = await state();
     const fe = s.edges.filter((e) => e.kind === "node" && e.predicate === feeds.iri);
     const pos = new Map(s.nodes.map((n) => [n.iri, n.x]));
     const fwd = fe.filter((e) => pos.get(e.to) > pos.get(e.from)).length;
     check(s.flow === feeds.iri && fe.length >= 5 && fwd >= 0.8 * fe.length, `flow layout: ${fwd} of ${fe.length} feeds edges run left to right`);
     await gv((g) => g.setFlow(null), null); await idle(); check((await state()).flow === null, "flow off");
+    await gv((g) => g.setOptions({ layout: "grid" }), null); await idle();
     await gv((g) => g.setGrouping("class"), null); await idle();
   } else fails.push("no feeds predicate");
 
