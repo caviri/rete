@@ -1543,7 +1543,8 @@ pub(crate) fn shard_bgp_rows<'q>(
     if prefix.whole {
         // Nothing left to scan: each shard takes its slice of the rows.
         let (lo, hi) = ctx.shard.applied_rows(part, prefix.rows.len());
-        return Some(Box::new(prefix.rows[lo..hi].to_vec().into_iter()));
+        let mine: Vec<Row> = prefix.rows[lo..hi].to_vec();
+        return Some(Box::new(mine.into_iter()));
     }
     let shared = &prefix.shared;
     let class_probe = !shared.is_empty()
