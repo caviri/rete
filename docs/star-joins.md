@@ -104,6 +104,36 @@ from its first pattern instead of being built in memory. Only measured sizes
 count: an estimate for a pattern with a constant subject or object is a whole
 tile and can be off by thousands, so such a join keeps its plan.
 
+## Two halves, each with its own constant
+
+Patterns are joined one after another, each to everything joined so far. That
+fails on a query made of two parts that each start at a constant and meet on
+shared variables, such as two tables of a statistics file compared by
+territory and period:
+
+```sparql
+SELECT ?terr ?p ?x1 ?x2 WHERE {
+  ?s1 :table <T1> ; :territory ?terr . ?o1 :series ?s1 ; :period ?p ; :value ?x1 .
+  ?s2 :table <T2> ; :territory ?terr . ?o2 :series ?s2 ; :period ?p ; :value ?x2 }
+```
+
+The first part has 8,890 rows and the second 5,592. Joined one pattern at a
+time, the rows of the first part met every series of their territory in the
+file before `:table <T2>` cut them down, and the query ran out of 3 GB. After
+0.7.10 the second part is joined on its own and the two are hashed together
+on every shared variable: 0.2 s, 502,607 rows.
+
+The rule, checked before each pattern is joined:
+
+- the pattern would add at least 16 rows to each row, by the measured
+  statistics of its predicate, and take the join above about a million rows;
+- the patterns it reaches through variables not bound yet include one with a
+  constant subject or object, estimated at least 16 times below that size.
+
+Those patterns are then evaluated as a query of their own. The rule needs the
+measured statistics, so a file without a pyramid keeps its plan, and so does a
+join that streams from a large first pattern.
+
 ## Checked against main
 
 Every figure below compares main without these changes to main with them, on

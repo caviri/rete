@@ -734,6 +734,11 @@ matches), the join <strong>streams</strong>: that pattern, or the star it leads,
 from its index cursor and every later pattern is joined per row, through a
 hash table when it is small and by lookup otherwise. Nothing proportional
 to the large pattern is held;</li>
+<li>when the next pattern would multiply the rows found so far (16 or more per
+row, past about a million) and the patterns behind it have a constant of
+their own, those patterns are joined <strong>on their own</strong> and hashed to the
+rows on every shared variable. See
+<a href="star-joins.html#two-halves-each-with-its-own-constant">Two halves</a>;</li>
 <li>otherwise the small side is materialized and hash-joined, as before.</li>
 </ul>
 <p>The same rule applies between a basic graph pattern and what joins it from the
