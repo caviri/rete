@@ -35,6 +35,13 @@ impl FExpr {
             }
             FExpr::Const(c) => Some(Arc::from(c.as_str())),
             FExpr::Arith(op, l, r) => {
+                // Both operands as numbers, without their text: the usual
+                // case, and three quarters of the time `?a * (1 - ?b)` took.
+                if let (Some(a), Some(c)) = (l.number(ctx, b), r.number(ctx, b)) {
+                    if let Some(v) = arith(*op, a, c) {
+                        return Some(Arc::from(fmt_num_typed(v)));
+                    }
+                }
                 let (a, _) = arith_operand(*op, 1, l, ctx, b)?;
                 let (c, ct) = arith_operand(*op, 2, r, ctx, b)?;
                 let v = match op {
@@ -75,6 +82,35 @@ impl FExpr {
             | FExpr::Or(..)
             | FExpr::Not(..)
             | FExpr::Bound(..) => self.ebv3(ctx, b).map(|v| Arc::from(bool_literal(v))),
+            _ => None,
+        }
+    }
+
+    /// The number this expression is, when it is a bound numeric variable, a
+    /// numeric constant, or arithmetic on those: exactly the number
+    /// [`Self::value`] would write out and an operator would read back, so a
+    /// nested operation is rounded as its literal would be
+    /// ([`fmt_num_typed`]). `None` for everything else, an error included:
+    /// the caller then evaluates through [`Self::value`], which also reports
+    /// why.
+    fn number(&self, ctx: &Ctx, b: &Row) -> Option<f64> {
+        match self {
+            FExpr::Var(v) => {
+                let slot = ctx.slots.slot(v)?;
+                ctx.resolver.num(b[slot].as_ref()?)
+            }
+            FExpr::Const(c) => arith_number(c),
+            FExpr::Arith(op, l, r) => {
+                let v = arith(*op, l.number(ctx, b)?, r.number(ctx, b)?)?;
+                if v.fract() == 0.0 {
+                    // Written as an xsd:integer.
+                    Some((v as i64) as f64)
+                } else if v.is_finite() {
+                    Some(crate::sparql::round15(v))
+                } else {
+                    None
+                }
+            }
             _ => None,
         }
     }
@@ -1399,6 +1435,18 @@ fn simple_arg(f: Builtin, token: &str) -> Option<String> {
     v
 }
 
+/// `a op c`; `None` for a division by zero (the caller reports it).
+#[inline]
+fn arith(op: ArithOp, a: f64, c: f64) -> Option<f64> {
+    Some(match op {
+        ArithOp::Add => a + c,
+        ArithOp::Sub => a - c,
+        ArithOp::Mul => a * c,
+        ArithOp::Div if c == 0.0 => return None,
+        ArithOp::Div => a / c,
+    })
+}
+
 /// One operand of `+ - * /` as a number (with its term, for the division-by-
 /// zero sample), reporting an unbound variable or a non-numeric term.
 #[inline]
@@ -1668,6 +1716,67 @@ mod tests {
             .map(|v| FExpr::Const((*v).to_string()))
             .collect::<Vec<_>>();
         func_value(builtin, &args, ctx, &ctx.slots.empty_row()).map(|v| v.to_string())
+    }
+
+    /// Nested arithmetic evaluated on numbers writes the literal it wrote
+    /// when the inner operation went through its own literal first.
+    #[test]
+    fn nested_arithmetic_on_numbers_writes_the_same_literal() {
+        let rete = fixture();
+        let mut slots = Slots::new();
+        let (a, d) = (slots.add("a"), slots.add("d"));
+        let ctx = Ctx::new(&rete, slots);
+        let dec = |x: String| lit(&x, &format!("{XSD}decimal"));
+        let c = |x: &str| Box::new(FExpr::Const(lit(x, &format!("{XSD}integer"))));
+        let v = |n: &str| Box::new(FExpr::Var(n.into()));
+        let mut seed: u64 = 0x2545_F491_4F6C_DD1D;
+        for i in 0..20_000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let mut row = ctx.slots.empty_row();
+            let price = format!("{}.{:02}", seed % 100_000, (seed >> 20) % 100);
+            let disc = format!("0.{:02}", (seed >> 30) % 100);
+            row[a] = Some(Val::Str(Arc::from(dec(price))));
+            row[d] = Some(Val::Str(Arc::from(dec(disc))));
+            for (outer, inner) in [
+                (ArithOp::Mul, ArithOp::Sub),
+                (ArithOp::Div, ArithOp::Add),
+                (ArithOp::Add, ArithOp::Mul),
+                (ArithOp::Sub, ArithOp::Div),
+            ] {
+                // ?a outer (1 inner ?d), and the same with the inner
+                // operation written out as a constant first.
+                let nested = FExpr::Arith(inner, c("1"), v("d"));
+                let whole = FExpr::Arith(outer, v("a"), Box::new(nested.clone()));
+                let stepwise = nested.value(&ctx, &row).and_then(|t| {
+                    FExpr::Arith(outer, v("a"), Box::new(FExpr::Const(t.to_string())))
+                        .value(&ctx, &row)
+                });
+                assert_eq!(
+                    whole.value(&ctx, &row),
+                    stepwise,
+                    "row {i}: {outer:?} {inner:?}"
+                );
+            }
+        }
+        // An error is still an error, on either path.
+        let mut row = ctx.slots.empty_row();
+        row[a] = Some(Val::Str(Arc::from("\"text\"")));
+        let bad = FExpr::Arith(
+            ArithOp::Mul,
+            v("a"),
+            Box::new(FExpr::Arith(ArithOp::Sub, c("1"), v("d"))),
+        );
+        assert_eq!(bad.value(&ctx, &row), None);
+        row[a] = Some(Val::Str(Arc::from(lit("4", &format!("{XSD}integer")))));
+        row[d] = Some(Val::Str(Arc::from(lit("1", &format!("{XSD}integer")))));
+        let div0 = FExpr::Arith(
+            ArithOp::Div,
+            v("a"),
+            Box::new(FExpr::Arith(ArithOp::Sub, c("1"), v("d"))),
+        );
+        assert_eq!(div0.value(&ctx, &row), None);
     }
 
     #[test]

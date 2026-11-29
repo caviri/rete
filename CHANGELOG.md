@@ -15,6 +15,15 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   out of 3 GB. The second part is now joined on its own and hashed to the
   first: 0.2 s. The same rows; only the plan changes. See
   [Star joins](docs/star-joins.md#two-halves-each-with-its-own-constant).
+- **Arithmetic in a query costs about a third of what it did, and a sum over
+  a joined column about two thirds.** `?a * (1 - ?b)` wrote the inner result
+  as a literal and read it back, and `SUM` looked every computed value up in
+  a cache by its text. Operations now stay in numbers until the result is
+  written, rounding to 15 digits is done in arithmetic when that is provably
+  the same number, a computed value is read instead of cached, and a node
+  read only for its number is no longer kept as text too. On 600,572 TPC-H
+  line items: `SUM(?p)` over a two-predicate star 65 ms to 44 ms,
+  `SUM(?p * (1 - ?d))` 142 ms to 74 ms. The same results, digit for digit.
 
 ## [0.7.10] - 2026-11-28
 
