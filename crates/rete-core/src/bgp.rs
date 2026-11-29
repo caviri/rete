@@ -180,19 +180,41 @@ fn prefix_too_big(prefix_rows: f64) -> bool {
 /// Evaluate a BGP to slot rows against a specific graph `index` (joins run on
 /// integer ids; the shared dictionary comes from `ctx`).
 pub(crate) fn eval_bgp_rows(ctx: &Ctx, index: &GraphIndex, patterns: &[TriplePattern]) -> Vec<Row> {
+    eval_bgp_rows_holding(ctx, index, patterns, None).0
+}
+
+/// [`eval_bgp_rows`] of `patterns`, with one more pattern `held` back for the
+/// caller to stream against the rows. The held pattern is joined here only as
+/// part of a half evaluated on its own ([`independent_half`]); the flag says
+/// whether it was, and the rows are then the whole answer.
+fn eval_bgp_rows_holding(
+    ctx: &Ctx,
+    index: &GraphIndex,
+    patterns: &[TriplePattern],
+    held: Option<&TriplePattern>,
+) -> (Vec<Row>, bool) {
     // An empty BGP has exactly one (empty) solution.
     if patterns.is_empty() {
-        return vec![ctx.slots.empty_row()];
+        return (vec![ctx.slots.empty_row()], false);
     }
     // Lower all patterns; a missing constant term makes the BGP empty.
-    let Some(lowered) = lower(patterns, ctx) else {
-        return Vec::new();
+    let Some(mut lowered) = lower(patterns, ctx) else {
+        return (Vec::new(), false);
     };
+    // The held pattern sits after the planned ones: no order names it.
+    let planned = lowered.len();
+    if let Some(h) = held {
+        match lower(std::slice::from_ref(h), ctx) {
+            Some(l) => lowered.extend(l),
+            None => return (Vec::new(), false),
+        }
+    }
+    let held_at = held.map(|_| planned);
 
     // Join the patterns most-constrained-first (and keeping the join connected),
     // so intermediate relations stay small. Pure reordering: the hash join is
     // order-independent, so the result is unchanged.
-    let (order, scan_est) = plan_order(ctx, index, &lowered);
+    let (order, scan_est) = plan_order(ctx, index, &lowered[..planned]);
     let mut rows: Vec<Row> = vec![ctx.slots.empty_row()];
     let mut bound: Vec<usize> = Vec::new();
     let mut merged: [bool; 2] = [false, false];
@@ -228,6 +250,51 @@ pub(crate) fn eval_bgp_rows(ctx: &Ctx, index: &GraphIndex, patterns: &[TriplePat
         // is large (one scan beats many probes) or the pattern is a cartesian join
         // (no shared bound variable to constrain the probe).
         let shares_bound = pattern_slots(&t).iter().any(|s| bound.contains(s));
+        // Two halves that each start at a constant and meet in the middle:
+        // the rest of this one is joined on its own and the two are hashed
+        // together, instead of every row here meeting everything `t` holds
+        // for it before the other constant applies.
+        if shares_bound && !rows.is_empty() {
+            let open: Vec<usize> = order[k..]
+                .iter()
+                .copied()
+                .filter(|&i| !done[i])
+                .chain(held_at.filter(|&h| !done[h]))
+                .collect();
+            if let Some(half) =
+                independent_half(ctx, index, &lowered, &open, idx, &bound, rows.len())
+            {
+                #[cfg(test)]
+                HALVES.with(|c| c.set(c.get() + 1));
+                let pats: Vec<TriplePattern> = half
+                    .iter()
+                    .map(|&i| match held {
+                        Some(h) if i == planned => h.clone(),
+                        _ => patterns[i].clone(),
+                    })
+                    .collect();
+                let rel = eval_bgp_rows(ctx, index, &pats);
+                let mut rel_slots: Vec<usize> = Vec::new();
+                for &m in &half {
+                    done[m] = true;
+                    for s in pattern_slots(&lowered[m]) {
+                        if !rel_slots.contains(&s) {
+                            rel_slots.push(s);
+                        }
+                    }
+                }
+                rows = hash_join(rows, &bound, rel, &rel_slots);
+                for s in rel_slots {
+                    if !bound.contains(&s) {
+                        bound.push(s);
+                    }
+                }
+                if rows.is_empty() {
+                    break;
+                }
+                continue;
+            }
+        }
         // Decide probe (per-row index lookup) vs scan + hash join. In memory a
         // probe is a cheap lookup, so we probe up to a moderate prefix. Remotely
         // each probe is a byte-range round-trip: probing a 500-row prefix is 500
@@ -269,7 +336,7 @@ pub(crate) fn eval_bgp_rows(ctx: &Ctx, index: &GraphIndex, patterns: &[TriplePat
             // joined to the rows so far once. Pattern by pattern, each of them
             // was scanned whole into a relation and hash-joined on its own.
             let rest: Vec<usize> = order[k..].iter().copied().filter(|&i| !done[i]).collect();
-            let star = star_of(ctx, index, &lowered, &rest, &scan_est, true);
+            let star = star_of(ctx, index, &lowered[..planned], &rest, &scan_est, true);
             let joined = (star.len() >= 2 && star_sides(ctx, index, &lowered, &star))
                 .then(|| star_stream(ctx, index, &lowered, &star, None))
                 .flatten();
@@ -290,7 +357,7 @@ pub(crate) fn eval_bgp_rows(ctx: &Ctx, index: &GraphIndex, patterns: &[TriplePat
                 continue;
             }
             let Some((rel, rel_slots)) = pattern_rows(ctx, index, &t) else {
-                return Vec::new();
+                return (Vec::new(), false);
             };
             rows = hash_join(rows, &bound, rel, &rel_slots);
         }
@@ -303,7 +370,105 @@ pub(crate) fn eval_bgp_rows(ctx: &Ctx, index: &GraphIndex, patterns: &[TriplePat
             break;
         }
     }
-    rows
+    let held_joined = held_at.is_some_and(|h| done[h]);
+    (rows, held_joined)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Halves joined on their own on this thread ([`independent_half`]).
+    static HALVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A pattern must add at least this many rows to each row of the join before
+/// the rest of the BGP is considered for a join of its own
+/// ([`independent_half`]).
+const HALF_FANOUT: f64 = 16.0;
+
+/// The patterns to join on their own before they meet the `rows` joined so
+/// far, or `None` to go on pattern by pattern.
+///
+/// `next` is the pattern the order joins now. Its measured fan-out says the
+/// join would grow to more rows than a plan builds for a hash table
+/// ([`HASH_BUILD_ROWS`]), and the open patterns it reaches through variables
+/// not bound yet hold a constant subject or object of their own, estimated far
+/// below that growth. Those patterns are the other half: starting from its own
+/// constant it is small, and one hash join on every shared variable replaces
+/// the growth.
+///
+/// Two tables of a statistics file joined on territory and period: each side
+/// is `?s :table <T> ; :territory ?t . ?o :series ?s ; :period ?p`, 8,890 and
+/// 5,592 observations. Pattern by pattern, the first side met every series of
+/// each territory in the file before `:table <T2>` cut them down, and ran out
+/// of 3 GB.
+fn independent_half(
+    ctx: &Ctx,
+    index: &GraphIndex,
+    lowered: &[(SlotTerm, SlotTerm, SlotTerm)],
+    open: &[usize],
+    next: usize,
+    bound: &[usize],
+    rows: usize,
+) -> Option<Vec<usize>> {
+    // Only a measured multiplicity: a predicate with statistics, no constant.
+    let (SlotTerm::Var(s), SlotTerm::Pred(p), SlotTerm::Var(o)) = lowered[next] else {
+        return None;
+    };
+    let st = ctx
+        .rete
+        .planner_stats(true)
+        .iter()
+        .find(|st| st.predicate == p)?;
+    let mut fan = st.count as f64;
+    if bound.contains(&s) && st.distinct_subjects > 0 {
+        fan /= st.distinct_subjects as f64;
+    }
+    if bound.contains(&o) && st.distinct_objects > 0 {
+        fan /= st.distinct_objects as f64;
+    }
+    let grown = rows as f64 * fan;
+    if fan < HALF_FANOUT || grown <= limits().hash_build {
+        return None;
+    }
+    // Everything `next` reaches without passing through a bound variable.
+    let free = |i: usize| -> Vec<usize> {
+        pattern_slots(&lowered[i])
+            .into_iter()
+            .filter(|v| !bound.contains(v))
+            .collect()
+    };
+    let mut half = vec![next];
+    let mut vars = free(next);
+    loop {
+        let before = half.len();
+        for &i in open {
+            if half.contains(&i) {
+                continue;
+            }
+            let own = free(i);
+            if own.iter().any(|v| vars.contains(v)) {
+                half.push(i);
+                for v in own {
+                    if !vars.contains(&v) {
+                        vars.push(v);
+                    }
+                }
+            }
+        }
+        if half.len() == before {
+            break;
+        }
+    }
+    // Its own constant, and one that keeps it far smaller than the growth.
+    let est = tile_estimates(ctx, index, lowered, &std::collections::HashSet::new());
+    let anchor = half
+        .iter()
+        .filter(|&&i| {
+            matches!(lowered[i].0, SlotTerm::Node(_)) || matches!(lowered[i].2, SlotTerm::Node(_))
+        })
+        .map(|&i| est[i])
+        .fold(f64::INFINITY, f64::min);
+    (anchor * PROBE_RATIO <= grown).then_some(half)
 }
 
 /// Merge-join two base patterns that share **exactly one** variable sitting in the
@@ -1169,6 +1334,9 @@ struct SharedPrefix {
     /// Prefix row indices keyed by the shared-slot values.
     buckets: HashMap<Vec<Val>, Vec<usize>>,
     shared: Vec<usize>,
+    /// The last pattern is already in `rows`: it went into a half joined on
+    /// its own ([`independent_half`]), and the rows are the whole answer.
+    whole: bool,
 }
 
 /// A small pattern of a streaming BGP, as a table keyed on the slots it
@@ -1346,7 +1514,8 @@ pub(crate) fn shard_bgp_rows<'q>(
     let prefix = ctx.shard.shared(node, 0, || {
         let prefix_pats: Vec<TriplePattern> =
             prefix_is.iter().map(|&i| patterns[i].clone()).collect();
-        let rows = eval_bgp_rows(ctx, index, &prefix_pats);
+        let (rows, whole) =
+            eval_bgp_rows_holding(ctx, index, &prefix_pats, Some(&patterns[last_i]));
         let shared: Vec<usize> = match rows.first() {
             Some(first) => pattern_slots(&last)
                 .into_iter()
@@ -1355,7 +1524,7 @@ pub(crate) fn shard_bgp_rows<'q>(
             None => Vec::new(),
         };
         let mut buckets: HashMap<Vec<Val>, Vec<usize>> = HashMap::new();
-        if !shared.is_empty() {
+        if !whole && !shared.is_empty() {
             for (i, r) in rows.iter().enumerate() {
                 let key: Vec<Val> = shared.iter().map(|&s| r[s].clone().unwrap()).collect();
                 buckets.entry(key).or_default().push(i);
@@ -1365,10 +1534,16 @@ pub(crate) fn shard_bgp_rows<'q>(
             rows,
             buckets,
             shared,
+            whole,
         }
     });
     if prefix.rows.is_empty() {
         return None;
+    }
+    if prefix.whole {
+        // Nothing left to scan: each shard takes its slice of the rows.
+        let (lo, hi) = ctx.shard.applied_rows(part, prefix.rows.len());
+        return Some(Box::new(prefix.rows[lo..hi].to_vec().into_iter()));
     }
     let shared = &prefix.shared;
     let class_probe = !shared.is_empty()
@@ -2130,9 +2305,15 @@ impl<'q> BgpSolutions<'q> {
         let (&last_i, prefix_is) = order.split_last().unwrap();
         let prefix_pats: Vec<TriplePattern> =
             prefix_is.iter().map(|&i| patterns[i].clone()).collect();
-        let prefix = eval_bgp_rows(ctx, index, &prefix_pats);
+        let (prefix, last_joined) =
+            eval_bgp_rows_holding(ctx, index, &prefix_pats, Some(&patterns[last_i]));
         if prefix.is_empty() {
             return Self::empty();
+        }
+        // The last pattern went into a half joined on its own: nothing is
+        // left to stream.
+        if last_joined {
+            return Self::passthrough(Box::new(prefix.into_iter()));
         }
 
         // Hash-join key = slots shared by the prefix and the last pattern (BGP
@@ -3584,6 +3765,142 @@ mod tests {
     /// the same on every join path and is the one a brute-force join gives. And
     /// the planner joins the pattern whose second variable is already bound
     /// before the one that would multiply the rows on the first alone.
+    /// Two tables joined on territory and period, each side starting at its
+    /// own constant: the second side is joined on its own and hashed to the
+    /// first, and the rows are those of the pattern-by-pattern join.
+    #[test]
+    fn two_halves_with_a_constant_each_are_joined_on_their_own() {
+        let (tables, per_table, territories, periods) = (12usize, 20usize, 4usize, 10usize);
+        let mut owned: Vec<(String, String, String)> = Vec::new();
+        for i in 0..tables * per_table {
+            let s = format!("s{i:03}");
+            owned.push((s.clone(), "table".into(), format!("T{:02}", i / per_table)));
+            owned.push((
+                s.clone(),
+                "territory".into(),
+                format!("g{}", i % territories),
+            ));
+            for k in 0..periods {
+                let o = format!("o{i:03}x{k:02}");
+                owned.push((o.clone(), "series".into(), s.clone()));
+                owned.push((o.clone(), "period".into(), format!("p{k:02}")));
+                owned.push((o, "value".into(), format!("v{}", (i * 31 + k) % 97)));
+            }
+        }
+        let mut db = DictionaryBuilder::new();
+        for (s, p, o) in &owned {
+            db.observe(s, p, o);
+        }
+        let dict = db.build();
+        let mut triples: Vec<(u32, u32, u32)> = owned
+            .iter()
+            .map(|(s, p, o)| dict.encode(s, p, o).unwrap())
+            .collect();
+        triples.sort_unstable();
+        let mut ib = GraphIndexBuilder::new().with_tile_budget(96);
+        for &t in &triples {
+            ib.push(t);
+        }
+        // The pyramid carries the measured predicate statistics the rule needs.
+        let (meta, levels) =
+            crate::file::build_pyramid_meta(&dict, &triples, crate::DEFAULT_TILE_BUDGET);
+        let rete = Rete::open(&write_file(&dict, &ib.build(), false, &meta, levels)).unwrap();
+        let q = vec![
+            pat("?s1", "table", "T03"),
+            pat("?s1", "territory", "?g"),
+            pat("?o1", "series", "?s1"),
+            pat("?o1", "period", "?p"),
+            pat("?o1", "value", "?x1"),
+            pat("?s2", "table", "T07"),
+            pat("?s2", "territory", "?g"),
+            pat("?o2", "series", "?s2"),
+            pat("?o2", "period", "?p"),
+            pat("?o2", "value", "?x2"),
+        ];
+        // Joined on the period alone: the second table's constant is the last
+        // pattern of the order, the one a caller holds back to stream.
+        let by_period = vec![
+            pat("?s1", "table", "T03"),
+            pat("?o1", "series", "?s1"),
+            pat("?o1", "period", "?p"),
+            pat("?s2", "table", "T07"),
+            pat("?o2", "series", "?s2"),
+            pat("?o2", "period", "?p"),
+        ];
+        // Per territory and period, every series of one table meets every
+        // series of the other.
+        let side = per_table / territories;
+        let want = territories * side * side * periods;
+        let small = PlanLimits {
+            probe_floor: f64::MAX,
+            stream_seed: f64::MAX,
+            hash_build: 1000.0,
+        };
+        let plain_limits = PlanLimits {
+            hash_build: f64::MAX,
+            ..small
+        };
+        {
+            let q = &by_period;
+            let mut slots = crate::row::Slots::new();
+            collect_pattern_slots(q, &mut slots);
+            let ctx = Ctx::new(&rete, slots);
+            let index = rete.default_index();
+            TEST_LIMITS.with(|c| c.set(Some(plain_limits)));
+            let mut plain: Vec<Row> = BgpSolutions::new(&ctx, index, q).collect();
+            plain.sort();
+            assert_eq!(plain.len(), periods * per_table * per_table);
+            TEST_LIMITS.with(|c| c.set(Some(small)));
+            HALVES.with(|c| c.set(0));
+            let mut rows: Vec<Row> = BgpSolutions::new(&ctx, index, q).collect();
+            rows.sort();
+            assert!(HALVES.with(|c| c.get()) >= 1, "by period: no half");
+            assert_eq!(rows, plain, "by period");
+            // The shards of a grouped query, when the BGP can be sliced.
+            const NODE: usize = 1;
+            for n in [1usize, 3, 7] {
+                ctx.shard
+                    .set_plan(vec![NODE], Vec::new(), Vec::new(), Default::default());
+                let mut parts: Vec<Row> = Vec::new();
+                let mut ok = true;
+                for i in 0..n {
+                    ctx.shard.begin(Some((i, n)));
+                    match shard_bgp_rows(&ctx, index, q, (NODE, i, n)) {
+                        Some(rows) => parts.extend(rows),
+                        None => ok = false,
+                    }
+                }
+                ctx.shard.clear();
+                if ok {
+                    parts.sort();
+                    assert_eq!(parts, plain, "by period, {n} shards");
+                }
+            }
+        }
+        let run = |limits: PlanLimits, streamed: bool| -> (Vec<Row>, usize) {
+            TEST_LIMITS.with(|c| c.set(Some(limits)));
+            HALVES.with(|c| c.set(0));
+            let mut slots = crate::row::Slots::new();
+            collect_pattern_slots(&q, &mut slots);
+            let ctx = Ctx::new(&rete, slots);
+            let mut rows: Vec<Row> = if streamed {
+                BgpSolutions::new(&ctx, rete.default_index(), &q).collect()
+            } else {
+                eval_bgp_rows(&ctx, rete.default_index(), &q)
+            };
+            rows.sort();
+            (rows, HALVES.with(|c| c.get()))
+        };
+        let (plain, none) = run(plain_limits, true);
+        assert_eq!((plain.len(), none), (want, 0));
+        for streamed in [true, false] {
+            let (rows, halves) = run(small, streamed);
+            assert!(halves >= 1, "no half was joined on its own");
+            assert_eq!(rows, plain, "streamed: {streamed}");
+        }
+        TEST_LIMITS.with(|c| c.set(None));
+    }
+
     #[test]
     fn two_shared_variables_join_alike_on_every_path() {
         let mut owned: Vec<(String, String, String)> = Vec::new();

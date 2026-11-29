@@ -704,6 +704,30 @@ and more than 4 GB for an answer of 1,332 rows; that query takes 0.1 s.</p>
 from its first pattern instead of being built in memory. Only measured sizes
 count: an estimate for a pattern with a constant subject or object is a whole
 tile and can be off by thousands, so such a join keeps its plan.</p>
+<h2 id="two-halves-each-with-its-own-constant">Two halves, each with its own constant</h2>
+<p>Patterns are joined one after another, each to everything joined so far. That
+fails on a query made of two parts that each start at a constant and meet on
+shared variables, such as two tables of a statistics file compared by
+territory and period:</p>
+<pre><code class="language-sparql">SELECT ?terr ?p ?x1 ?x2 WHERE {
+  ?s1 :table &lt;T1&gt; ; :territory ?terr . ?o1 :series ?s1 ; :period ?p ; :value ?x1 .
+  ?s2 :table &lt;T2&gt; ; :territory ?terr . ?o2 :series ?s2 ; :period ?p ; :value ?x2 }
+</code></pre>
+<p>The first part has 8,890 rows and the second 5,592. Joined one pattern at a
+time, the rows of the first part met every series of their territory in the
+file before <code>:table &lt;T2&gt;</code> cut them down, and the query ran out of 3 GB. After
+0.7.10 the second part is joined on its own and the two are hashed together
+on every shared variable: 0.2 s, 502,607 rows.</p>
+<p>The rule, checked before each pattern is joined:</p>
+<ul>
+<li>the pattern would add at least 16 rows to each row, by the measured
+statistics of its predicate, and take the join above about a million rows;</li>
+<li>the patterns it reaches through variables not bound yet include one with a
+constant subject or object, estimated at least 16 times below that size.</li>
+</ul>
+<p>Those patterns are then evaluated as a query of their own. The rule needs the
+measured statistics, so a file without a pyramid keeps its plan, and so does a
+join that streams from a large first pattern.</p>
 <h2 id="checked-against-main">Checked against main</h2>
 <p>Every figure below compares main without these changes to main with them, on
 files that were not rebuilt.</p>

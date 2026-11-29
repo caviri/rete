@@ -5,6 +5,17 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ## [Unreleased]
 
+### Changed
+
+- **A query of two parts, each starting at its own constant, joins them as
+  two halves.** Two tables compared by territory and period (`?s1 :table <T1>
+  ; :territory ?t . ?o1 :series ?s1 ; :period ?p` and the same for `<T2>`)
+  were joined one pattern at a time: the 8,890 rows of the first part met
+  every series of their territory before `<T2>` applied, and the query ran
+  out of 3 GB. The second part is now joined on its own and hashed to the
+  first: 0.2 s. The same rows; only the plan changes. See
+  [Star joins](docs/star-joins.md#two-halves-each-with-its-own-constant).
+
 ## [0.7.10] - 2026-11-28
 
 0.7.10 writes and reads the same formats as 0.7.0 (writes 0x08, reads 0x05 to 0x08).

@@ -142,6 +142,11 @@ own instances, so on a 9.53 B-triple file `?s a :Service ; :publicationYear
   from its index cursor and every later pattern is joined per row, through a
   hash table when it is small and by lookup otherwise. Nothing proportional
   to the large pattern is held;
+- when the next pattern would multiply the rows found so far (16 or more per
+  row, past about a million) and the patterns behind it have a constant of
+  their own, those patterns are joined **on their own** and hashed to the
+  rows on every shared variable. See
+  [Two halves](star-joins.md#two-halves-each-with-its-own-constant);
 - otherwise the small side is materialized and hash-joined, as before.
 
 The same rule applies between a basic graph pattern and what joins it from the
