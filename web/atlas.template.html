@@ -434,7 +434,13 @@
   .chbody { border-top:1px solid var(--line); background:#0a0f16; max-height:190px; overflow-y:auto;
     scrollbar-width:thin; scrollbar-color:var(--hi) transparent; }
   .chbody::-webkit-scrollbar { width:8px; } .chbody::-webkit-scrollbar-thumb { background:var(--hi); border-radius:4px; }
-  .chbody .cbtog { display:flex; gap:4px; padding:6px 8px 0; }
+  .chbody { display:flex; align-items:flex-start; }   /* controls sit in the gutter under the head; maps, list and table all start where time starts */
+  .chbody .cbside { flex:0 0 calc(var(--tlgut) - 1px); width:calc(var(--tlgut) - 1px); padding:7px 8px; display:flex; flex-direction:column; gap:5px; position:sticky; top:0; }
+  .chbody .cbmain { flex:1 1 0; min-width:0; border-left:1px solid var(--line); }
+  .chbody .cbtog, .chbody .cbacc { display:flex; gap:4px; flex-wrap:wrap; }
+  .chbody .cbacc button { background:transparent; border:1px solid var(--line); color:var(--mut); border-radius:5px; padding:2px 8px; font-size:10.5px; font-weight:500; cursor:pointer; }
+  .chbody .cbacc button.on { color:var(--accent2); border-color:var(--accent2); }
+  .chbody .cbper { color:var(--mut); font-size:10.5px; line-height:1.35; }
   .chbody .cbtog button { background:var(--ctrl); border:1px solid var(--line); color:var(--mut); border-radius:5px; padding:2px 9px; font-size:11px; cursor:pointer; }
   .chbody .cbtog button.on { background:var(--accent); color:var(--btn-ink); border-color:var(--accent); }
   .chbody .feat { display:flex; align-items:center; gap:7px; padding:3px 10px; font-size:12px; color:var(--ink2); cursor:pointer; border-radius:4px; }
@@ -444,7 +450,7 @@
   .chbody .feat .fy { color:var(--mut); font-size:10.5px; font-variant-numeric:tabular-nums; flex:0 0 auto; }
   .chbody .feat .go { color:var(--accent); flex:0 0 auto; opacity:0; } .chbody .feat:hover .go { opacity:1; }
   /* per-channel data table */
-  .chbody .chtwrap { margin:4px var(--tlpad) 10px var(--tlgut); border:1px solid var(--line); border-radius:7px; overflow:auto;
+  .chbody .chtwrap { margin:6px 6px 8px 6px; border:1px solid var(--line); border-radius:7px; overflow:auto;
     max-height:200px; background:var(--ctrl); scrollbar-width:thin; scrollbar-color:var(--hi) transparent; }
   .chbody .chtwrap::-webkit-scrollbar { width:9px; height:9px; }
   .chbody .chtwrap::-webkit-scrollbar-thumb { background:var(--hi); border-radius:5px; border:2px solid var(--ctrl); }
@@ -456,15 +462,15 @@
   .chbody .chtwrap tbody tr:nth-child(odd) td { background:rgba(255,255,255,.018); }
   .chbody .chtwrap tbody tr:hover td { background:rgba(63,182,168,.1); color:#eaf1f6; }
   .chbody .chtwrap td .tsw { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:6px; vertical-align:-1px; outline:1px solid var(--hi); }
-  .chbody .cbmore { padding:5px 10px 8px var(--tlgut); color:var(--mut); font-size:11px; }
+  .chbody .cbmore { padding:5px 10px 8px 8px; color:var(--mut); font-size:11px; }
   /* time-aligned thumbnail strip — positioned along the same axis as the channel track above */
-  .chbody .cbstrip { position:relative; height:72px; margin:2px var(--tlpad) 10px var(--tlgut); }
+  .chbody .cbstrip { position:relative; height:72px; margin:6px 0 8px; }
   .chbody .cbstrip .mth { position:absolute; top:0; transform:translateX(-50%); text-align:center; cursor:pointer; }
   .chbody .cbstrip .mth canvas { display:block; width:92px; height:52px; border:1px solid var(--line); border-radius:4px; background:var(--ctrl); }
   .chbody .cbstrip .mth.cur canvas { border-color:var(--accent2); box-shadow:0 0 6px rgba(240,163,94,.5); }
   .chbody .cbstrip .mth span { display:block; font-size:9.5px; color:var(--mut); margin-top:1px; white-space:nowrap; }
   .chbody .cbstrip .mth.mid canvas { border-style:dashed; opacity:.8; }
-  .chbody .cbstrip .mth.empty canvas { opacity:.45; }
+  .chbody .cbstrip .mth.empty span { opacity:.55; }
   .chbody .cbstrip .mth:hover canvas { border-color:var(--accent); opacity:1; }
   .chbody .cbempty { padding:8px 10px; color:var(--mut); font-size:11.5px; }
   /* + / edit channel modal: source + templates + table preview */
@@ -570,7 +576,10 @@
     .chan .chanhead .chexp, .chan .chanhead .cheye, .chan .chanhead .chedit, .chan .chanhead .chdel { min-width:32px; min-height:32px; font-size:14px; opacity:1; }
     .chanhead .chname { font-size:13px; }
     .chtrack { flex:0 0 24px; }
-    .chbody .cbtog button { padding:6px 12px; font-size:12px; }
+    .chbody { flex-direction:column; align-items:stretch; }
+    .chbody .cbside { flex:0 0 auto; width:auto; flex-direction:row; flex-wrap:wrap; align-items:center; position:static; padding:6px 8px 0; }
+    .chbody .cbmain { border-left:0; }
+    .chbody .cbtog button, .chbody .cbacc button { padding:6px 12px; font-size:12px; }
     .chbody .cbstrip { height:60px; margin:4px 0 8px; }
     .chbody .cbstrip .mth canvas { width:72px; height:40px; }
     .chbody .chtwrap { margin:4px 6px 8px; } .chbody .cbmore { padding-left:10px; }
@@ -2130,7 +2139,7 @@ __GLUE_JS__
   let restoring = false;   // suppress saves while applying a restored/shared state
   function atlasState() {
     return {
-      v: 1, y: curScrub, proj, draw: { ...layers }, bordersOn,
+      v: 1, dv: 2, y: curScrub, proj, draw: { ...layers }, bordersOn,
       view: { s: +view.scale.toFixed(3), x: Math.round(view.ox), y: Math.round(view.oy) },
       on: overlays.filter((l) => l.on).map((l) => l.def.key),
       custom: overlays.filter((l) => l.def.custom).map((l) => ({
@@ -2187,13 +2196,16 @@ __GLUE_JS__
       renderLayerList(); renderTracks(); requestDraw();
     } finally { restoring = false; }
   }
+  const DEFAULT_ON = ["sites"];   // overlay channels shown on a first visit (Borders + Landmarks are always there)
   function restoreSession() {   // a shared link (#s= hash, or ?s= query for shortened links) wins over the local session
     const m = location.hash.match(/[#&]s=([^&]+)/);
     let qp = null; try { qp = new URLSearchParams(location.search).get("s"); } catch (e) {}
     const enc = (m && m[1]) || qp;
     if (enc) { const S = decodeState(enc); if (S) return applyState(S); }
     let S = null; try { S = JSON.parse(localStorage.getItem(STATE_KEY) || "null"); } catch (e) {}
-    return S ? applyState(S) : Promise.resolve();
+    if (!S) { applyState({ on: DEFAULT_ON }); return Promise.resolve(); }   // first visit: the default channels (their download is not awaited)
+    if (!S.dv) S.on = [...new Set([...(Array.isArray(S.on) ? S.on : []), ...DEFAULT_ON])];   // once, for sessions saved before the defaults existed
+    return applyState(S);
   }
   // ---- named saved views + link shortening ----
   const VIEWS_KEY = "rete-atlas-views";
@@ -2225,7 +2237,9 @@ __GLUE_JS__
   // ══ unified channels: Borders (era map) · overlay layers · Landmarks (events) ══
   let bordersOn = true;
   const PHONE = window.matchMedia("(max-width:560px), (max-height:500px)");
-  const expanded = new Set(PHONE.matches ? [] : ["borders"]);   // channel ids currently expanded (Borders opens by default, except on a phone)
+  const expanded = new Set();   // channel ids currently expanded
+  const _seenChan = new Set();  // a channel opens (on its maps) the first time it enters the rack, except on a phone
+  const chanAcc = {};           // id → "all" (cumulative, default) | "3" (last three periods) | "1" (each period)
   const chanView = {};          // id → "maps" (default where supported) | "list" | "table"
   let eraCounts = {};           // year → territory count (for the Borders histogram)
   let _lastWinKey = "", _lastEraBodies = null;   // detect window-zoom / era changes to refresh expanded bodies
@@ -2261,6 +2275,7 @@ __GLUE_JS__
         (d.custom ? `<span class="ldel" title="remove">×</span>` : "") + `</div>`;
     }).join("") + `<button class="laddbtn" id="laddbtn">＋ Add channel</button>`;
     const rackDescs = descs.filter((d) => d.type !== "overlay" || d.layer.on);   // rack = active channels only (sidebar keeps the full catalog)
+    for (const d of rackDescs) if (!_seenChan.has(d.id)) { _seenChan.add(d.id); if (!PHONE.matches) expanded.add(d.id); }
     $("rack").innerHTML = rackDescs.map((d) => {
       const on = chanOn(d), open = expanded.has(d.id), L = d.type === "overlay" ? d.layer : null;
       return `<div class="chan${open ? " open" : ""}" data-id="${escapeHtml(d.id)}">` +
@@ -2321,18 +2336,20 @@ __GLUE_JS__
   }
   function renderChannelBody(d, chanEl) {
     const el = chanEl.querySelector(".chbody"); if (!el) return;
-    const supportsMaps = d.type === "borders" || d.type === "overlay"; let mode = chanView[d.id] || (supportsMaps ? "maps" : "list");
-    if (mode === "maps" && !supportsMaps) mode = "list";
-    const tog = `<div class="cbtog">` + (supportsMaps ? `<button data-v="maps" class="${mode === "maps" ? "on" : ""}">🗺 maps</button>` : "") +
-      `<button data-v="list" class="${mode === "list" ? "on" : ""}">≣ list</button>` +
-      `<button data-v="table" class="${mode === "table" ? "on" : ""}">▦ table</button></div>`;
+    const mode = chanView[d.id] || "maps", acc = chanAcc[d.id] || "all", hasAcc = mode === "maps" && d.type !== "borders";
+    const btn = (attr, v, cur, txt, tip) => `<button data-${attr}="${v}" class="${v === cur ? "on" : ""}"${tip ? ` title="${tip}"` : ""}>${txt}</button>`;
+    const side = `<div class="cbside"><div class="cbtog">` + btn("v", "maps", mode, "🗺 maps") + btn("v", "list", mode, "≣ list") + btn("v", "table", mode, "▦ table") + `</div>` +
+      (hasAcc ? `<div class="cbacc">` + btn("acc", "all", acc, "cumulative", "each map adds up everything up to the end of its period") +
+        btn("acc", "3", acc, "last 3", "each map adds up its period and the two before it") +
+        btn("acc", "1", acc, "each period", "each map shows what falls inside its own period") + `</div>` : "") +
+      (mode === "maps" ? `<div class="cbper"></div>` : "") + `</div>`;
+    let main;
     if (mode === "maps") {
       const L = d.type === "overlay" ? d.layer : null;
-      if (L && (!L.feats || !L.feats.length)) el.innerHTML = tog + `<div class="cbempty">${L.loading ? "loading…" : (L.on ? "no features" : "hidden — turn the eye on")}</div>`;
-      else { el.innerHTML = tog + `<div class="cbstrip"></div>`; fillChannelMaps(d, el); }
-    }
-    else if (mode === "table") el.innerHTML = tog + channelTableHtml(d);
-    else el.innerHTML = tog + channelListHtml(d);
+      main = L && (!L.feats || !L.feats.length) ? `<div class="cbempty">${L.loading ? "loading…" : (L.on ? "no features" : "hidden — turn the eye on")}</div>` : `<div class="cbstrip"></div>`;
+    } else main = mode === "table" ? channelTableHtml(d) : channelListHtml(d);
+    el.innerHTML = side + `<div class="cbmain">${main}</div>`;
+    if (mode === "maps") fillChannelMaps(d, el);
   }
   function channelTableHtml(d) {   // the channel's rows as a sortable-looking table (rows fly the map to the feature)
     const cap = 300, esc = escapeHtml;
@@ -2377,6 +2394,9 @@ __GLUE_JS__
   function fillChannelMaps(d, el) {
     const host = el.querySelector(".cbstrip"); if (!host) return;
     const { step, slots } = chanSlots(host.clientWidth || 600), frag = document.createDocumentFragment();
+    const acc = chanAcc[d.id] || "all", per = el.querySelector(".cbper");
+    const span = (y) => y >= 100 ? Math.round(y / 10) * 10 : Math.max(1, Math.round(y));
+    if (per) per.textContent = slots.length + " periods of ~" + span(step).toLocaleString() + " yr" + (d.type === "borders" ? "" : acc === "all" ? " · added up from the start" : acc === "3" ? " · each adds up ~" + span(step * 3).toLocaleString() + " yr" : "");
     slots.forEach((s, i) => {
       let src, label, cls = "mth", tip;
       if (d.type === "borders") {   // a slot holding a snapshot shows it at its own year; the others are intermediate points
@@ -2385,9 +2405,11 @@ __GLUE_JS__
         if (snap != null) s.t = snap; else cls += " mid";
         const era = nearestEra(s.t); src = renderMini(era); label = yearLabel(s.t);
         tip = snap != null ? "snapshot of " + yearLabel(era) : yearLabel(s.t) + " · between snapshots, borders of " + yearLabel(era);
-      } else {
-        const m = layerSlotMini(d.layer, s, step); src = m.cv; label = yearLabel(s.t) + " · " + m.n.toLocaleString(); if (!m.n) cls += " empty";
-        tip = m.n.toLocaleString() + " in " + yearLabel(Math.round(s.a)) + " – " + yearLabel(Math.round(Math.min(s.b, vEnd)));
+      } else {   // overlays + landmarks: what falls in [A, s.b) — one period, the last three, or everything so far
+        const A = acc === "all" ? -Infinity : acc === "3" ? s.b - 3 * step : s.a, to = yearLabel(Math.round(Math.min(s.b, vEnd)));
+        const m = d.type === "events" ? eventSlotMini(s, A) : layerSlotMini(d.layer, s, A); src = m.cv; if (!m.n) cls += " empty";
+        label = (acc === "1" ? yearLabel(s.t) : "→ " + to) + " · " + m.n.toLocaleString();
+        tip = m.n.toLocaleString() + (A === -Infinity ? " up to " + to : " in " + yearLabel(Math.round(A)) + " – " + to) + (m.names ? "\n" + m.names : "");
       }
       const th = document.createElement("div"); th.className = cls; th.dataset.y = s.t; th.dataset.a = s.a; th.dataset.b = s.b; th.title = tip;
       th.style.left = tpct(vStart + (i + 0.5) * step) + "%";
@@ -2399,20 +2421,40 @@ __GLUE_JS__
   function markChanCur(root) {   // highlight the slot holding the playhead (cheap; runs on every scrub)
     (root || $("rack")).querySelectorAll(".cbstrip .mth").forEach((th) => th.classList.toggle("cur", curScrub >= +th.dataset.a && curScrub < +th.dataset.b));
   }
-  const _slotMini = new Map();   // layer|slot → { cv, n } (panning the window makes new slots, so cap it)
-  function layerSlotMini(layer, s, step) {   // the layer's features active during the slot, over that era's borders (dimmed)
-    const key = (layer.def.key || layer.def.name) + "|" + s.a.toFixed(2) + "|" + step.toFixed(2) + "|" + layer.feats.length + "|" + layer.def.color + "|" + MAP.ocean[0];
-    let m = _slotMini.get(key); if (m) return m;
-    const cv = document.createElement("canvas"); cv.width = 144; cv.height = 80;
-    const ctx = cv.getContext("2d"), W = cv.width, H = cv.height, iv = layer.def.kind === "interval"; let n = 0;
-    ctx.fillStyle = MAP.ocean[0]; ctx.fillRect(0, 0, W, H);
-    ctx.globalAlpha = 0.32; ctx.drawImage(renderMini(nearestEra(s.t)), 0, 0); ctx.globalAlpha = 0.9; ctx.fillStyle = layer.def.color;
-    for (const f of layer.feats) {
-      if (iv ? !(f.s < s.b && f.e >= s.a) : !(f.year >= s.a && f.year < s.b)) continue;
-      n++; if (f.lon == null || !isFinite(f.lon) || !isFinite(f.lat)) continue;
-      ctx.fillRect((f.lon + 180) / 360 * W - 1.2, (90 - f.lat) / 180 * H - 1.2, 2.4, 2.4);
-    }
-    ctx.globalAlpha = 1; if (_slotMini.size > 400) _slotMini.clear(); _slotMini.set(key, m = { cv, n }); return m;
+  const _slotMini = new Map();   // channel|range → { cv, n } (panning the window makes new periods, so cap it)
+  const _landMask = new Map();   // era → the land of that era as one flat, neutral silhouette (no territory colours)
+  function landMask(year) {
+    const key = year + "|" + MAP.ocean[0]; let cv = _landMask.get(key); if (cv) return cv;
+    cv = document.createElement("canvas"); cv.width = 144; cv.height = 80; const ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+    ctx.fillStyle = MAP.ocean[0]; ctx.fillRect(0, 0, W, H); ctx.fillStyle = document.body.classList.contains("light") ? "rgba(40,60,75,.2)" : "rgba(170,190,205,.2)";
+    const path = new Path2D();
+    for (const r of miniRows(year)) for (const ring of wktRings(lit(r.wkt))) ring.forEach((c, i) => { const x = (c[0] + 180) / 360 * W, y = (90 - c[1]) / 180 * H; i ? path.lineTo(x, y) : path.moveTo(x, y); });
+    ctx.fill(path, "nonzero"); _landMask.set(key, cv); return cv;
+  }
+  function slotBase(s) {   // a fresh copy of the period's land silhouette: the channel's own points are the only colour on it
+    const cv = document.createElement("canvas"); cv.width = 144; cv.height = 80; cv.getContext("2d").drawImage(landMask(nearestEra(s.t)), 0, 0); return cv;
+  }
+  function slotCache(key, make) { let m = _slotMini.get(key); if (!m) { if (_slotMini.size > 600) _slotMini.clear(); _slotMini.set(key, m = make()); } return m; }
+  function layerSlotMini(layer, s, A) {   // the layer's features that fall in [A, s.b), over that era's borders
+    return slotCache((layer.def.key || layer.def.name) + "|" + A + "|" + s.b.toFixed(2) + "|" + s.t + "|" + layer.feats.length + "|" + layer.def.color + "|" + MAP.ocean[0] + document.body.className, () => {
+      const cv = slotBase(s), ctx = cv.getContext("2d"), W = cv.width, H = cv.height, iv = layer.def.kind === "interval", pts = []; let n = 0;
+      for (const f of layer.feats) {
+        if (iv ? !(f.s < s.b && f.e >= A) : !(f.year >= A && f.year < s.b)) continue;
+        n++; if (f.lon != null && isFinite(f.lon) && isFinite(f.lat)) pts.push((f.lon + 180) / 360 * W, (90 - f.lat) / 180 * H);
+      }
+      ctx.fillStyle = layer.def.color; for (let k = 0; k < pts.length; k += 2) ctx.fillRect(pts[k] - 1.3, pts[k + 1] - 1.3, 2.6, 2.6);
+      return { cv, n };
+    });
+  }
+  function eventSlotMini(s, A) {   // landmarks carry no place: the era's map, badged with how many fall in [A, s.b)
+    return slotCache("events|" + A + "|" + s.b.toFixed(2) + "|" + s.t + "|" + MAP.ocean[0] + document.body.className, () => {
+      const ev = EVENTS.filter((e) => e.y >= A && e.y < s.b).sort((a, b) => a.y - b.y), cv = slotBase(s), ctx = cv.getContext("2d");
+      if (ev.length) {
+        const txt = "▲ " + ev.length; ctx.font = "700 22px ui-sans-serif,system-ui,sans-serif"; const w = ctx.measureText(txt).width + 14;
+        ctx.fillStyle = "rgba(8,14,20,.78)"; ctx.fillRect(cv.width - w - 5, 5, w, 30); ctx.fillStyle = "#f0a35e"; ctx.textBaseline = "middle"; ctx.fillText(txt, cv.width - w + 2, 21);
+      }
+      return { cv, n: ev.length, names: ev.slice(0, 12).map((e) => yearLabel(e.y) + "  " + e.t).join("\n") + (ev.length > 12 ? "\n…" : "") };
+    });
   }
   function flyTo(lon, lat) {   // centre the map on a feature at a readable zoom
     if (lon == null || !isFinite(lon) || !isFinite(lat)) return;
@@ -2851,6 +2893,7 @@ __GLUE_JS__
         if (e.target.classList.contains("ledit") || e.target.classList.contains("chedit")) { openChannelModal(d); return; }
         if (e.target.classList.contains("ldel") || e.target.classList.contains("chdel")) { deleteChannel(d); return; }
         const tg = e.target.closest(".cbtog button"); if (tg) { chanView[d.id] = tg.dataset.v; renderChannels(); return; }
+        const ac = e.target.closest(".cbacc button"); if (ac) { chanAcc[d.id] = ac.dataset.acc; renderChannels(); return; }
         const fe = e.target.closest(".feat, tr[data-fly]"); if (fe) { clickFeature(d, fe); return; }
         const mt = e.target.closest(".mth"); if (mt && mt.dataset.y) { setScrub(+mt.dataset.y); return; }
       });
