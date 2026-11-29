@@ -39,7 +39,7 @@
   * { box-sizing:border-box; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--ink);
     font:14px/1.5 ui-sans-serif,system-ui,Segoe UI,Roboto,sans-serif; }
-  body { display:flex; flex-direction:column; height:100vh; overflow:hidden; }
+  body { display:flex; flex-direction:column; height:100vh; height:100dvh; overflow:hidden; }
   header { padding:8px 14px; border-bottom:1px solid var(--line); display:flex;
     align-items:baseline; gap:12px; flex:0 0 auto; }
   header h1 { font-size:15px; margin:0; font-weight:650; letter-spacing:.2px; }
@@ -102,7 +102,7 @@
   #layermodal { position:fixed; inset:0; background:rgba(4,8,12,.6); display:flex; align-items:center; justify-content:center; z-index:50; }
   #layermodal[hidden] { display:none; }
   .lmbox { width:min(560px,92vw); }
-  .lmrow { display:flex; align-items:center; gap:10px; margin:7px 0; }
+  .lmrow { display:flex; align-items:center; gap:10px; margin:7px 0; } .lmrow[hidden] { display:none; }
   .lmrow > label { flex:0 0 64px; color:var(--mut); font-size:12px; }
   .lmrow input[type=text], .lmrow select { flex:1; background:var(--ctrl); border:1px solid var(--line); color:var(--ink); border-radius:5px; padding:5px 7px; font:inherit; }
   .lmrow input[type=color] { width:42px; height:28px; padding:0; border:1px solid var(--line); border-radius:5px; background:var(--ctrl); }
@@ -352,7 +352,7 @@
   #sidetoggle:hover { color:var(--ink); border-color:var(--accent); }
   #sidescrim { display:none; }
   /* ── Responsive: collapse the fixed 370px sidebar into a slide-in drawer ── */
-  @media (max-width:820px) {
+  @media (max-width:820px), (max-height:500px) {
     :root { --tlgut:132px; --tlpad:10px; }   /* map fills width under the drawer → compact channel-head gutter */
     header { gap:8px; }
     header .sub { display:none; }
@@ -366,18 +366,8 @@
       opacity:0; pointer-events:none; transition:opacity .22s ease; }
     body.side-open #sidescrim { opacity:1; pointer-events:auto; }
     .mapwrap { flex:1; }
-    .timeline { flex-wrap:wrap; gap:8px 12px; padding:8px 10px 10px; }
     .timeline .yr { font-size:17px; min-width:auto; }
-    .tlctl { width:auto; flex-direction:row; flex-wrap:wrap; }
-    .tlctl button, .tlctl select { width:auto; }
-    .tlcol { flex:1 1 100%; order:3; }
-    .maptools { top:auto; bottom:54px; }
     #ovlegend { max-width:160px; max-height:34%; }
-  }
-  @media (max-width:560px) {
-    .mapctl { flex-wrap:wrap; max-width:64%; }
-    .mapctl button { padding:4px 7px; font-size:11px; }
-    .tabs { top:8px; right:8px; }
   }
   /* ══ refactor: Photoshop-style layer stack (sidebar) + DAW-style channel rack (bottom) ══ */
   .sideinfo { padding:10px 12px 8px; border-bottom:1px solid var(--line); }
@@ -473,10 +463,9 @@
   .chbody .cbstrip .mth canvas { display:block; width:92px; height:52px; border:1px solid var(--line); border-radius:4px; background:var(--ctrl); }
   .chbody .cbstrip .mth.cur canvas { border-color:var(--accent2); box-shadow:0 0 6px rgba(240,163,94,.5); }
   .chbody .cbstrip .mth span { display:block; font-size:9.5px; color:var(--mut); margin-top:1px; white-space:nowrap; }
-  .chbody .cbmaps { display:flex; flex-wrap:wrap; gap:6px; padding:6px 10px 10px var(--tlgut); }
-  .chbody .cbmaps .mth { text-align:center; cursor:pointer; }
-  .chbody .cbmaps .mth canvas { display:block; width:96px; height:54px; border:1px solid var(--line); border-radius:4px; background:var(--ctrl); }
-  .chbody .cbmaps .mth span { display:block; font-size:9.5px; color:var(--mut); margin-top:1px; }
+  .chbody .cbstrip .mth.mid canvas { border-style:dashed; opacity:.8; }
+  .chbody .cbstrip .mth.empty canvas { opacity:.45; }
+  .chbody .cbstrip .mth:hover canvas { border-color:var(--accent); opacity:1; }
   .chbody .cbempty { padding:8px 10px; color:var(--mut); font-size:11.5px; }
   /* + / edit channel modal: source + templates + table preview */
   #lmsource { flex:1; }
@@ -501,6 +490,116 @@
     border-left:3px solid var(--accent); border-radius:6px; padding:6px 9px; }
   #lmorigin b { color:var(--accent2); } #lmorigin a { color:var(--accent); text-decoration:none; } #lmorigin a:hover { text-decoration:underline; }
   #lmorigin .lic { color:var(--mut); font-variant:all-small-caps; letter-spacing:.03em; }
+  /* SPARQL / value syntax colours (editor, cached queries, tables). Dark default, light via body.light. */
+  :root { --hl-k:#c4a2ff; --hl-f:#ff9cc8; --hl-v:#6cc0ff; --hl-i:#3fd0b8; --hl-s:#e6c96a; --hl-n:#f59b57; --hl-c:#8a99a8; --hl-p:#a9b6c3;
+          --hl-y:#ffbe7a; --hl-ybg:rgba(240,163,94,.22); --hl-sel:rgba(63,182,168,.38); }
+  body.light { --hl-k:#7b3fc9; --hl-f:#b0286b; --hl-v:#0a62b0; --hl-i:#09705f; --hl-s:#80560a; --hl-n:#a8430c; --hl-c:#5d6b75; --hl-p:#4a5963;
+          --hl-y:#8a3a00; --hl-ybg:rgba(189,94,28,.16); --hl-sel:rgba(18,124,104,.3); }
+  .hl-k { color:var(--hl-k); font-weight:600; } .hl-f { color:var(--hl-f); } .hl-v { color:var(--hl-v); } .hl-i { color:var(--hl-i); }
+  .hl-s { color:var(--hl-s); } .hl-n { color:var(--hl-n); } .hl-c { color:var(--hl-c); font-style:italic; } .hl-p { color:var(--hl-p); }
+  .hl-y { color:var(--hl-y); background:var(--hl-ybg); box-shadow:inset 0 0 0 1px var(--hl-y); border-radius:3px; font-weight:600; }
+  .hlwrap { position:relative; flex:1; min-width:0; background:var(--ctrl); border-radius:5px; }
+  .hlwrap pre, .hlwrap textarea { font:12px/1.5 ui-monospace,Menlo,Consolas,monospace; letter-spacing:0; font-variant-ligatures:none; font-kerning:none;
+    tab-size:2; white-space:pre-wrap; overflow-wrap:break-word; word-break:normal; text-align:left; padding:7px; border:1px solid transparent; border-radius:5px; margin:0; }
+  .hlwrap pre { position:absolute; inset:0; overflow:hidden; pointer-events:none; color:var(--ink2); }
+  .hlwrap pre code { font:inherit; }
+  .hlwrap textarea { position:relative; display:block; width:100%; background:transparent; color:transparent; -webkit-text-fill-color:transparent;
+    caret-color:var(--ink); border-color:var(--line); -webkit-appearance:none; appearance:none; }
+  .hlwrap textarea::selection { background:var(--hl-sel); color:transparent; -webkit-text-fill-color:transparent; }
+  /* ══ guided tour (first-visit spotlight) ══ */
+  header button#tourbtn { background:transparent; border:1px solid var(--line); color:var(--mut);
+    font-weight:600; font-size:12px; padding:3px 9px; border-radius:6px; cursor:pointer; }
+  header button#tourbtn:hover { color:var(--ink); border-color:var(--accent); }
+  #tour { position:fixed; inset:0; z-index:100; }
+  #tour[hidden] { display:none; }
+  #tourscrim { position:absolute; inset:0; background:transparent; }
+  #tour.full #tourscrim { background:rgba(4,8,12,.66); }
+  #tourhole { position:absolute; left:0; top:0; width:0; height:0; border-radius:8px; pointer-events:none;
+    box-shadow:0 0 0 9999px rgba(4,8,12,.66), 0 0 0 2px var(--accent);
+    transition:left .22s ease, top .22s ease, width .22s ease, height .22s ease; }
+  #tour.full #tourhole { display:none; }
+  body.light #tourhole { box-shadow:0 0 0 9999px rgba(22,36,44,.52), 0 0 0 2px var(--accent); }
+  body.light #tour.full #tourscrim { background:rgba(22,36,44,.52); }
+  #tourcard { position:absolute; left:0; top:0; width:min(340px, calc(100vw - 20px)); background:var(--panel); color:var(--ink);
+    border:1px solid var(--line); border-top:3px solid var(--accent); border-radius:10px; padding:12px 14px 12px;
+    box-shadow:0 12px 40px rgba(0,0,0,.45); outline:none; }
+  #tourcard .tourstep { font-size:11px; color:var(--mut); letter-spacing:.04em; margin-bottom:2px; }
+  #tourcard h3 { margin:0 0 4px; font-size:15px; font-weight:650; color:var(--ink); }
+  #tourcard p { margin:0 0 12px; font-size:13px; line-height:1.5; color:var(--ink2); }
+  #tourcard code { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; color:var(--accent2); }
+  #tourcard .tourbtns { display:flex; align-items:center; gap:6px; }
+  #tourcard .tourbtns .tsp { flex:1; }
+  #tourcard .tourbtns button { font-size:12.5px; padding:4px 11px; cursor:pointer; }
+  #tourcard .tourbtns button:focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
+  #tourcard .tourbtns button[hidden] { display:none; }
+  @media (prefers-reduced-motion: reduce) { #tourhole { transition:none; } }
+  /* (kept last so it wins over the base rules above) */
+  @media (max-width:820px) { .rack { max-height:26vh; max-height:26dvh; } }
+  /* ── Phones: one-row header, full-width time axis (channel heads stack ABOVE their tracks), finger-sized controls ── */
+  @media (max-width:560px), (max-height:500px) {
+    :root { --tlgut:0px; --tlpad:10px; }
+    header { padding:6px 10px; gap:6px; align-items:center; }
+    header h1 { flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    header .sp { display:none; }
+    header .lbl { display:none; }   /* icon-only buttons */
+    header button, header a { flex:0 0 auto; min-width:36px; min-height:34px; padding:4px 8px; display:inline-flex; align-items:center; justify-content:center; }
+    header a { border:1px solid var(--line); border-radius:6px; }
+    .tabs { top:8px; right:8px; }
+    .tabs button { padding:6px 12px; min-height:32px; }
+    .maptools { top:52px; right:8px; }
+    .maptools select, .layers summary { padding:6px 9px; }
+    .mapctl { left:8px; right:8px; bottom:8px; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+    .mapctl::-webkit-scrollbar { display:none; }
+    .mapctl button { flex:0 0 auto; padding:7px 10px; font-size:12px; white-space:nowrap; }
+    #hudbar, .hudcorner { display:none; }   /* no cursor on a touch screen */
+    #ovlegend { left:8px; top:8px; max-width:150px; }
+    #ident { max-width:calc(100vw - 16px); }
+    .tlbar { padding:6px 10px; gap:6px 8px; }
+    .tlbar .rng, .tlbar .tlnext { display:none; }
+    .tlbar .yr { min-width:0; font-size:16px; line-height:1.15; }
+    .tlbar .yr small { display:block; margin-left:0; }
+    .tlbar button, .tlbar select { min-height:34px; }
+    .tlbar .zbtn { min-width:34px; padding:1px 6px; }
+    .tlcol { margin-left:var(--tlpad); padding-top:12px; }
+    .track input[type=range] { height:24px; }
+    .ctx { height:22px; }
+    .ctxwin .ch { width:22px; } .ctxwin .ch.l { left:-11px; } .ctxwin .ch.r { right:-11px; }
+    .rack { padding-left:var(--tlpad); }
+    .chanrow { flex-direction:column; height:auto; }
+    .chanhead { width:auto; flex:0 0 34px; border-right:0; border-bottom:1px solid var(--line2); padding:0 4px; }
+    .chan .chanhead .chexp, .chan .chanhead .cheye, .chan .chanhead .chedit, .chan .chanhead .chdel { min-width:32px; min-height:32px; font-size:14px; opacity:1; }
+    .chanhead .chname { font-size:13px; }
+    .chtrack { flex:0 0 24px; }
+    .chbody .cbtog button { padding:6px 12px; font-size:12px; }
+    .chbody .cbstrip { height:60px; margin:4px 0 8px; }
+    .chbody .cbstrip .mth canvas { width:72px; height:40px; }
+    .chbody .chtwrap { margin:4px 6px 8px; } .chbody .cbmore { padding-left:10px; }
+    .chbody .feat { padding:7px 10px; } .chbody .feat .go { opacity:1; }
+    .lrow { padding:9px 6px; } .lrow .ledit, .lrow .ldel { opacity:.85; padding:2px 8px; font-size:14px; }
+    .lrow .eye { width:30px; font-size:15px; }
+    .laddbtn { padding:10px; }
+    /* modals become near-full-screen sheets; form rows stack */
+    .setbox, .lmbox { width:100vw; max-width:100vw; max-height:92vh; max-height:92dvh; border-radius:12px 12px 0 0; align-self:flex-end; }
+    #setmodal, #layermodal, #viewsmodal, #wdmodal { align-items:flex-end; }
+    .lmrow { flex-wrap:wrap; gap:4px 10px; } .lmrow > label { flex:1 0 100%; }
+    .lmrow select, .lmrow input[type=text] { min-width:0; max-width:100%; flex:1 1 0; }
+    .lmrow input[type=text], .lmrow select, .lmqrow textarea, .hlwrap pre, .hlwrap textarea, #vmname { font-size:16px; }   /* <16px makes iOS zoom the page on focus */
+    .setrow { flex-wrap:wrap; }
+    #wdbody { min-width:0; }
+    .wktbox { max-width:96vw; }
+  }
+  /* landscape phone: the map keeps most of the screen, the play bar peeks below it and the rest of the timeline scrolls */
+  @media (max-height:500px) {
+    body { height:auto; min-height:100dvh; overflow-y:auto; }
+    main { flex:0 0 auto; height:calc(100dvh - 104px); }
+    .rack { max-height:none; }
+  }
+  @media (pointer:coarse) {   /* any touch screen (tablets too): finger-sized buttons */
+    header button, .tabs button, .mapctl button, .tlbar button, .tlbar select { min-height:32px; }
+    .tlbar .zbtn { min-width:32px; }
+    .chanhead .chexp, .chanhead .cheye, .chanhead .chedit, .chanhead .chdel { min-width:26px; min-height:28px; }
+  }
+  .ctx, .ctxwin { touch-action:none; }   /* the brush is dragged with a finger too */
 </style>
 </head>
 <body>
@@ -511,8 +610,9 @@
   <span class="sub">SPARQL + GeoSPARQL over a <code>.rete</code> — in your browser. Drag the timeline · click the map · pick an example.</span>
   <span class="sp"></span>
   <button id="themetoggle" class="ghost" title="Toggle light / dark theme" aria-label="Toggle light or dark theme">🌙</button>
-  <button id="setopen" title="Settings &amp; query cache">⚙ Settings</button>
-  <a href="playground.html">← Playground</a>
+  <button id="setopen" title="Settings &amp; query cache" aria-label="Settings">⚙<span class="lbl"> Settings</span></button>
+  <button id="tourbtn" title="Take a short guided tour" aria-label="Take a guided tour">?<span class="lbl"> Tour</span></button>
+  <a href="playground.html" aria-label="Back to the playground">←<span class="lbl"> Playground</span></a>
 </header>
 <main>
   <section class="side">
@@ -670,6 +770,19 @@
   </div>
 </div>
 
+<!-- ═══ guided tour: markup (filled and driven by the tour section at the end of the main script) ═══ -->
+<div id="tour" hidden>
+  <div id="tourscrim"></div>
+  <div id="tourhole"></div>
+  <div id="tourcard" role="dialog" aria-modal="true" aria-labelledby="tourtitle" aria-describedby="tourbody" tabindex="-1">
+    <div class="tourstep" id="tourstep"></div>
+    <h3 id="tourtitle"></h3>
+    <p id="tourbody"></p>
+    <div class="tourbtns"><button id="tourskip" class="ghost" type="button">Skip</button><span class="tsp"></span><button id="tourback" class="ghost" type="button">Back</button><button id="tournext" type="button">Next</button></div>
+  </div>
+</div>
+<!-- ═══ end guided tour markup ═══ -->
+
 <script id="reteGlue">
 __GLUE_JS__
 </script>
@@ -814,6 +927,72 @@ __GLUE_JS__
   function inv(nx, ny) { if (faceOf(nx, ny) < 0) return [NaN, NaN]; var ll = rawInvert(denormX(nx), denormY(ny)); if (!ll) return [NaN, NaN]; return ll; }
   global.Dymaxion = { dymaxion: { name: "Dymaxion (Fuller)", fwd: fwd, inv: inv }, FACES_2D: FACES_2D, faceOf: faceOf };
 })(typeof globalThis !== "undefined" ? globalThis : window);
+</script>
+<script id="reteHL">
+// ── SPARQL / value syntax highlighting: tokenizer + highlighted textarea overlay (window.ReteHL) ──
+(function (global) {
+  "use strict";
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  const set = (s) => new Set(s.split(" "));
+  const KW = set("SELECT DISTINCT REDUCED WHERE FILTER OPTIONAL UNION MINUS GRAPH SERVICE BIND VALUES GROUP ORDER BY HAVING LIMIT OFFSET AS PREFIX BASE CONSTRUCT ASK DESCRIBE EXISTS NOT IN ASC DESC FROM NAMED SILENT UNDEF WITH INSERT DELETE DATA LOAD CLEAR DROP CREATE ADD MOVE COPY INTO TO USING DEFAULT ALL");
+  const FN = set("COUNT SUM MIN MAX AVG SAMPLE GROUP_CONCAT SEPARATOR STR LANG LANGMATCHES DATATYPE BOUND IRI URI BNODE RAND ABS CEIL FLOOR ROUND CONCAT STRLEN UCASE LCASE ENCODE_FOR_URI CONTAINS STRSTARTS STRENDS STRBEFORE STRAFTER YEAR MONTH DAY HOURS MINUTES SECONDS TIMEZONE TZ NOW UUID STRUUID MD5 SHA1 SHA256 SHA384 SHA512 COALESCE IF STRLANG STRDT SAMETERM ISIRI ISURI ISBLANK ISLITERAL ISNUMERIC REGEX REPLACE SUBSTR");
+  // 1 {YEAR} 2 comment 3 <iri> 4 string 5 @lang|^^ 6 ?var 7 pname 8 word 9 number 10 punctuation 11 anything else
+  const RE = /(\{YEAR\})|(#[^\n]*)|(<[^<>"{}|^`\\\s]*>)|("""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:[^"\\\n]|\\[^\n]?)*(?:"|(?=\n)|$)|'(?:[^'\\\n]|\\[^\n]?)*(?:'|(?=\n)|$))(@[A-Za-z]+(?:-[A-Za-z0-9]+)*|\^\^)?|([?$][\w·-￿]+)|((?:[A-Za-z][\w-]*)?:(?:[\w:%-]|\\[^\n]|\.(?=[\w:%-]))*)|([A-Za-z_]\w*)|((?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)|([{}()\[\].,;|^*+\/=!<>&?@-]+)|(\s+|[\s\S])/g;
+  const sp = (c, t) => '<span class="hl-' + c + '">' + esc(t) + "</span>";
+  // tokenize SPARQL text to HTML; the text content of the output always equals the input
+  function sparql(src) {
+    src = String(src); let out = "", m; RE.lastIndex = 0;
+    while (RE.lastIndex < src.length && (m = RE.exec(src))) {
+      const t = m[0];
+      if (m[1]) out += sp("y", t);
+      else if (m[2]) out += sp("c", t);
+      else if (m[3]) out += sp("i", t);
+      else if (m[4] !== undefined) out += sp("s", t).replace(/\{YEAR\}/g, '</span><span class="hl-y">{YEAR}</span><span class="hl-s">');
+      else if (m[6]) out += sp("v", t);
+      else if (m[7]) out += sp("i", t);
+      else if (m[8]) { const u = t.toUpperCase(); out += t === "a" || KW.has(u) ? sp("k", t) : FN.has(u) ? sp("f", t) : /^(true|false)$/i.test(t) ? sp("n", t) : esc(t); }
+      else if (m[9]) out += sp("n", t);
+      else if (m[10]) out += sp("p", t);
+      else out += esc(t);
+      if (!t) RE.lastIndex++;   // never stall
+    }
+    return out;
+  }
+  // result values: term = raw engine term, text = what the cell shows (already sliced)
+  const WKT = /^\s*(?:MULTIPOLYGON|POLYGON|MULTILINESTRING|LINESTRING|MULTIPOINT|POINT|GEOMETRYCOLLECTION)\b/i;
+  function wkt(s) { return esc(s).replace(/^(\s*)([A-Za-z]+)|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g, (m, a, k, n) => k ? a + '<span class="hl-k">' + k + "</span>" : '<span class="hl-n">' + n + "</span>"); }
+  function wktCapped(s) { return s.length > 20000 ? wkt(s.slice(0, 20000)) + esc(s.slice(20000)) : wkt(s); }
+  const NUM = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/, NUMDT = /\^\^<[^>]*#(?:integer|decimal|double|float|int|long|short|byte|nonNegativeInteger|nonPositiveInteger|positiveInteger|negativeInteger|unsigned\w+)>$/;
+  function val(term, text) {
+    if (typeof term !== "string" || !term) return esc(text);
+    if (term[0] === "<") return sp("i", text);
+    if (term[0] === '"') { if (/wktLiteral/.test(term) || WKT.test(text)) return wkt(text); return NUMDT.test(term) ? sp("n", text) : sp("s", text); }
+    return WKT.test(text) ? wkt(text) : NUM.test(text) ? sp("n", text) : esc(text);
+  }
+  // ── the editor: real <textarea> over a highlighted <pre> (same metrics), synced on input/scroll/resize/.value ──
+  function attach(ta) {
+    if (!ta || typeof ResizeObserver === "undefined" || !global.CSS || !CSS.supports("inset", "0")) return;
+    const desc = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+    if (!desc || !desc.set) return;
+    const wrap = document.createElement("div"), pre = document.createElement("pre"), code = document.createElement("code");
+    wrap.className = "hlwrap"; pre.setAttribute("aria-hidden", "true"); pre.appendChild(code);
+    ta.parentNode.insertBefore(wrap, ta); wrap.appendChild(pre); wrap.appendChild(ta);
+    let last = null;
+    const paint = () => {
+      const v = desc.get.call(ta);
+      if (v !== last) { last = v; code.innerHTML = (v.length > 60000 ? esc(v) : sparql(v)) + (/\n$/.test(v) ? "​" : ""); }
+      const sb = Math.max(0, ta.offsetWidth - ta.clientWidth - 2);   // a scrollbar eats wrap width: mirror it
+      pre.style.paddingRight = 7 + sb + "px"; pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft;
+    };
+    Object.defineProperty(ta, "value", { configurable: true, get() { return desc.get.call(ta); }, set(v) { desc.set.call(ta, v); paint(); } });
+    ta.addEventListener("input", paint); ta.addEventListener("change", paint);
+    ta.addEventListener("scroll", () => { pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; });
+    new ResizeObserver(paint).observe(ta);
+    paint();
+  }
+  global.ReteHL = { sparql, val, wkt: wktCapped, esc, attach };
+  try { attach(document.getElementById("lmq")); } catch (e) { /* plain textarea */ }
+})(window);
 </script>
 <script>
 "use strict";
@@ -1102,6 +1281,7 @@ __GLUE_JS__
   let proj = "equi", POLY = false, projVer = 0;   // POLY = polyhedral (Dymaxion); projVer bumps the net-coord cache
   const layers = { fill: true, labels: true, graticule: true, glow: true, events: true };
   // query result cache (key = mode + query) + a loader for slow (lazy / download) ops
+  const _pre = new Map();   // idle-time prefetched era results (key → json); moved into qcache when the era is really visited
   const qcache = new Map(); const QCACHE_MAX = 80; let cacheOn = true, lastFromCache = false;
   let spinTick = null;
 
@@ -1125,6 +1305,7 @@ __GLUE_JS__
   function colorFor(name) { let h = 2166136261; for (let i = 0; i < name.length; i++) { h ^= name.charCodeAt(i); h = Math.imul(h, 16777619); } return PALETTE[(h >>> 0) % PALETTE.length]; }
   function yearLabel(y) { return y < 0 ? `${-y} BCE` : `${y} CE`; }
   function escapeHtml(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+  const hlv = (t, s) => (window.ReteHL ? window.ReteHL.val(t, s) : escapeHtml(s)), hlq = (q) => (window.ReteHL ? window.ReteHL.sparql(q) : escapeHtml(q));   // syntax colours (reteHL block)
   function safeUrl(u) { return typeof u === "string" && /^https?:\/\//i.test(u) ? u : "#"; }   // block javascript:/data: in hrefs
   // io chips: time / space / table — a combined "time × space" chip when both.
   function chipsHtml(io) {
@@ -1200,7 +1381,8 @@ __GLUE_JS__
     if (mode === "lazy") {   // worker keeps the main thread free → the spinner can animate
       startSpin("Faulting byte ranges from the remote <code>.rete</code>", "HTTP Range reads run synchronously inside a Web Worker — only the bytes this query touches are fetched.");
       try { json = await remoteSparql(REMOTE_URL, full); } finally { stopSpin(); }
-    } else {
+    } else if (_pre.has(key)) { json = _pre.get(key); _pre.delete(key); }
+    else {
       json = wasm_bindgen.query(mode === "cached" ? cachedBytes : localBytes, full, "json");
     }
     if (cacheOn) {   // remember it (cap with simple LRU eviction)
@@ -1211,6 +1393,20 @@ __GLUE_JS__
     return JSON.parse(json);
   }
 
+  // Run the base-map query for every era while the browser is idle, nearest era first, so scrubbing / Play
+  // never waits on the engine (~25 ms per call). Stops if the mode, cache setting or main template changes.
+  function prefetchEras() {
+    const t0 = tmpl, idle = window.requestIdleCallback || ((f) => setTimeout(f, 60));
+    const todo = years.slice().sort((a, b) => Math.abs(a - curEra) - Math.abs(b - curEra)).filter((y) => y !== curEra);
+    const step = () => {
+      if (!todo.length || tmpl !== t0 || mode !== "embedded" || !cacheOn) return;
+      if (busy || _dragging) { setTimeout(() => idle(step), 200); return; }
+      const full = PREFIXES + t0.replace(/\{YEAR\}/g, todo.shift()), key = mode + "\n" + full;
+      if (!qcache.has(key) && !_pre.has(key)) { try { _pre.set(key, wasm_bindgen.query(localBytes, full, "json")); } catch (e) { return; } }
+      idle(step);
+    };
+    idle(step);
+  }
   // ---- run the editor's query → map + table ----
   async function runQuery(q) {
     if (q === undefined) q = applyTemplate();   // the base map = the main template with {YEAR} substituted
@@ -1311,7 +1507,19 @@ __GLUE_JS__
 
   // Per-feature normalised (projection-space) ring coords, cached and recomputed
   // only when the projection changes — Dymaxion's fwd() is expensive (24-face search).
-  function featNet(f) { if (f._pv !== projVer) { f._pv = projVer; f._nr = f.rings.map((r) => r.map((c) => projNorm(c[0], c[1]))); } return f._nr; }
+  function featNet(f) {
+    if (f._pv !== projVer) {
+      f._pv = projVer; f._nr = f.rings.map((r) => r.map((c) => projNorm(c[0], c[1])));
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;   // net-space bbox, for viewport culling
+      for (const r of f._nr) for (const n of r) { if (n[0] < x0) x0 = n[0]; if (n[0] > x1) x1 = n[0]; if (n[1] < y0) y0 = n[1]; if (n[1] > y1) y1 = n[1]; }
+      f._bb = [x0, y0, x1, y1];
+    }
+    return f._nr;
+  }
+  function inView(f) {   // false only when the feature's bbox (+ stroke margin) is wholly off-canvas; NaN bbox → true
+    featNet(f); const b = f._bb, [cw, ch] = mapWH(), [W, H] = baseDims(), sx = cw * view.scale, sy = ch * view.scale, m = 8;
+    return !(b[2] * sx + view.ox < -m || b[0] * sx + view.ox > W + m || b[3] * sy + view.oy < -m || b[1] * sy + view.oy > H + m);
+  }
   function ovPt(f) { if (f._pvp !== projVer) { f._pvp = projVer; f._np = projNorm(f.lon, f.lat); } return f._np; }   // cached point/centroid projection (net space); own version key so it doesn't clash with featNet's _pv
   const SEAM = 0.25;   // net-space jump that means an edge crossed a Dymaxion cut → pen up
   function buildPath(f) {
@@ -1329,7 +1537,25 @@ __GLUE_JS__
     return p;
   }
   // Draw one territory: fill + (selection/change/hover/land) glow under a crisp hairline.
+  function glowPath(f) {   // the outline with sub-pixel steps dropped: a 2.5px round stroke is costly and can't show them
+    const [cw, ch] = mapWH(), nr = featNet(f), p = new Path2D(), sx = cw * view.scale, sy = ch * view.scale;
+    for (const ring of nr) {
+      let pn = null, lx = 0, ly = 0, qx = 0, qy = 0, pend = false;
+      for (let i = 0; i < ring.length; i++) {
+        const n = ring[i], x = n[0] * sx + view.ox, y = n[1] * sy + view.oy;
+        const move = i === 0 || (pn && (POLY ? Math.abs(n[0] - pn[0]) + Math.abs(n[1] - pn[1]) > SEAM : Math.abs(n[0] - pn[0]) > 0.5));
+        if (move) { if (pend) p.lineTo(qx, qy); pend = false; p.moveTo(x, y); lx = x; ly = y; }
+        else if ((x - lx) * (x - lx) + (y - ly) * (y - ly) >= 0.5) { p.lineTo(x, y); lx = x; ly = y; pend = false; }
+        else { qx = x; qy = y; pend = true; }
+        pn = n;
+      }
+      if (pend) p.lineTo(qx, qy);
+      p.closePath();
+    }
+    return p;
+  }
   function drawFeature(ctx, f, alpha, glow) {
+    if (!inView(f)) { f.path = null; return; }   // off-canvas: nothing to paint, and no stale hit-test path
     const p = buildPath(f); f.path = p;
     const emph = f.label === highlight, hov = f.label === hoverLabel;
     if (layers.fill && !POLY) { ctx.fillStyle = f.color; ctx.globalAlpha = alpha * (emph ? 0.95 : f.chg ? 0.85 : hov ? 0.82 : 0.7); ctx.fill(p, "evenodd"); }
@@ -1338,7 +1564,7 @@ __GLUE_JS__
     else if (f.chg === "in") { ctx.globalAlpha = alpha * 0.7; ctx.lineWidth = 3.5; ctx.strokeStyle = "#62e08a"; ctx.stroke(p); }
     else if (f.chg === "out") { ctx.globalAlpha = alpha * 0.7; ctx.lineWidth = 3; ctx.strokeStyle = "#ff6b6b"; ctx.stroke(p); }
     else if (hov) { ctx.globalAlpha = alpha * 0.5; ctx.lineWidth = 2.2; ctx.strokeStyle = "rgba(63,182,168,.9)"; ctx.stroke(p); }
-    else if (glow && layers.glow && view.scale <= 4) { ctx.save(); ctx.globalCompositeOperation = "screen"; ctx.globalAlpha = alpha * 0.16; ctx.lineWidth = 2.5; ctx.strokeStyle = MAP.glow; ctx.stroke(p); ctx.restore(); }
+    else if (glow && layers.glow && view.scale <= 4) { ctx.save(); ctx.globalCompositeOperation = "screen"; ctx.globalAlpha = alpha * 0.16; ctx.lineWidth = 2.5; ctx.strokeStyle = MAP.glow; ctx.stroke(glowPath(f)); ctx.restore(); }
     ctx.globalAlpha = alpha; ctx.lineWidth = emph ? 2.4 : f.chg ? 1.4 : 0.6;
     ctx.strokeStyle = emph ? "#fff" : f.chg === "in" ? "#62e08a" : f.chg === "out" ? "#ff6b6b" : (layers.fill ? MAP.hairline : MAP.coast); ctx.stroke(p);
     ctx.globalAlpha = 1;
@@ -1448,7 +1674,7 @@ __GLUE_JS__
     // pinned reference era — a translucent amber overlay to compare against
     if (refFeatures && refFeatures.length) {
       ctx.save(); ctx.setLineDash([5, 4]); ctx.lineWidth = 1.4;
-      for (const f of refFeatures) { const p = buildPath(f); ctx.globalAlpha = 0.10; ctx.fillStyle = "#f0a35e"; ctx.fill(p, "evenodd"); ctx.globalAlpha = 0.55; ctx.strokeStyle = "#f0a35e"; ctx.stroke(p); }
+      for (const f of refFeatures) { if (!inView(f)) continue; const p = buildPath(f); ctx.globalAlpha = 0.10; ctx.fillStyle = "#f0a35e"; ctx.fill(p, "evenodd"); ctx.globalAlpha = 0.55; ctx.strokeStyle = "#f0a35e"; ctx.stroke(p); }
       ctx.restore(); ctx.globalAlpha = 1;
     }
     drawOverlays(ctx);
@@ -1488,7 +1714,7 @@ __GLUE_JS__
     const entries = [...qcache.values()];
     $("setlist").innerHTML = entries.length ? entries.reverse().map((v) => {
       const q1 = v.q.replace(/\s+/g, " ").trim();
-      return `<div class="qrow"><code title="${escapeHtml(v.q)}">${escapeHtml(v.mode)} · ${escapeHtml(q1.slice(0, 90))}</code><span class="qmeta">${v.rows} rows · ${(v.bytes / 1024).toFixed(1)} KB</span></div>`;
+      return `<div class="qrow"><code title="${escapeHtml(v.q)}">${escapeHtml(v.mode)} · ${hlq(q1.slice(0, 90))}</code><span class="qmeta">${v.rows} rows · ${(v.bytes / 1024).toFixed(1)} KB</span></div>`;
     }).join("") : '<p class="mut">No queries cached yet.</p>';
   }
   function openSettings() { renderSettings(); $("setmodal").hidden = false; $("setclose").focus(); }
@@ -1594,7 +1820,7 @@ __GLUE_JS__
             `</div></td>`;
         }
       }
-      let s = lit(t || ""); if (s.length > 90) s = s.slice(0, 88) + "…"; return `<td>${escapeHtml(s)}</td>`;
+      let s = lit(t || ""); if (s.length > 90) s = s.slice(0, 88) + "…"; return `<td>${hlv(t, s)}</td>`;
     };
     v.innerHTML = "<table><thead><tr>" + cols.map((c) => `<th>${escapeHtml(c)}</th>`).join("") + "</tr></thead><tbody>" +
       lastRows.slice(0, 1000).map((r, ri) => "<tr>" + cols.map((c) => cell(r[c], ri, c)).join("") + "</tr>").join("") +
@@ -1662,14 +1888,20 @@ __GLUE_JS__
     $("marks").innerHTML = html;
   }
   // ---- snapshot-preview filmstrip: a little map of each era along the timeline ----
+  let _miniRows = null;   // year → [{label,wkt}] for EVERY era from one query (each engine call costs ~20 ms, so not one per thumbnail)
+  function miniRows(year) {
+    if (!_miniRows) {
+      _miniRows = new Map();
+      try { for (const r of JSON.parse(wasm_bindgen.query(localBytes, PREFIXES + "SELECT ?year ?label ?wkt WHERE { ?t ex:year ?year ; rdfs:label ?label ; geo:hasGeometry/geo:asWKT ?wkt }", "json")).rows || []) { const y = parseInt(lit(r.year), 10); (_miniRows.get(y) || _miniRows.set(y, []).get(y)).push(r); } } catch (e) {}
+    }
+    return _miniRows.get(year) || [];
+  }
   function renderMini(year) {   // a cached mini-map of the borders at `year` (always from the embedded data — fast)
     if (miniCache.has(year)) return miniCache.get(year);
     const cv = document.createElement("canvas"); cv.width = 144; cv.height = 80;
     const ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
     ctx.fillStyle = MAP.ocean[0]; ctx.fillRect(0, 0, W, H);
-    let rows = [];
-    try { rows = (JSON.parse(wasm_bindgen.query(localBytes, PREFIXES + `SELECT ?label ?wkt WHERE { ?t ex:year ${year} ; rdfs:label ?label ; geo:hasGeometry/geo:asWKT ?wkt }`, "json")).rows) || []; } catch (e) {}
-    for (const r of rows) {
+    for (const r of miniRows(year)) {
       const rings = wktRings(lit(r.wkt)); if (!rings.length) continue;
       const p = new Path2D();
       for (const ring of rings) ring.forEach((c, i) => { const x = (c[0] + 180) / 360 * W, y = (90 - c[1]) / 180 * H; i ? p.lineTo(x, y) : p.moveTo(x, y); });
@@ -1791,6 +2023,7 @@ __GLUE_JS__
       for (const f of fts) {
         if (!f.rings) continue;
         if (n >= OVL_CAP) break; n++;
+        if (!inView(f)) continue;   // off-canvas: counted against the cap as before, but no path to build
         const nr = featNet(f), path = new Path2D();
         for (const ring of nr) {
           let pn = null;   // pen up across a seam (antimeridian / projection cut = a >½-world jump in net-x)
@@ -1991,8 +2224,9 @@ __GLUE_JS__
   }
   // ══ unified channels: Borders (era map) · overlay layers · Landmarks (events) ══
   let bordersOn = true;
-  const expanded = new Set();   // channel ids currently expanded
-  const chanView = {};          // id → "list" | "maps"
+  const PHONE = window.matchMedia("(max-width:560px), (max-height:500px)");
+  const expanded = new Set(PHONE.matches ? [] : ["borders"]);   // channel ids currently expanded (Borders opens by default, except on a phone)
+  const chanView = {};          // id → "maps" (default where supported) | "list" | "table"
   let eraCounts = {};           // year → territory count (for the Borders histogram)
   let _lastWinKey = "", _lastEraBodies = null;   // detect window-zoom / era changes to refresh expanded bodies
   function channelDescs() {
@@ -2058,6 +2292,7 @@ __GLUE_JS__
       // era-only change → just the Borders body (its list + current snapshot depend on the era).
       if (winChanged || (eraChanged && d.type === "borders")) renderChannelBody(d, el);
     });
+    markChanCur();
     document.querySelectorAll("#layerstack .lrow").forEach((el) => {
       const d = byId[el.dataset.id]; if (!d) return;
       const cnt = el.querySelector(".lcnt"); if (cnt) cnt.textContent = chanCount(d) || "";
@@ -2086,12 +2321,16 @@ __GLUE_JS__
   }
   function renderChannelBody(d, chanEl) {
     const el = chanEl.querySelector(".chbody"); if (!el) return;
-    let mode = chanView[d.id] || "list", supportsMaps = d.type === "borders" || d.type === "overlay";
+    const supportsMaps = d.type === "borders" || d.type === "overlay"; let mode = chanView[d.id] || (supportsMaps ? "maps" : "list");
     if (mode === "maps" && !supportsMaps) mode = "list";
-    const tog = `<div class="cbtog"><button data-v="list" class="${mode === "list" ? "on" : ""}">≣ list</button>` +
-      (supportsMaps ? `<button data-v="maps" class="${mode === "maps" ? "on" : ""}">🗺 maps</button>` : "") +
+    const tog = `<div class="cbtog">` + (supportsMaps ? `<button data-v="maps" class="${mode === "maps" ? "on" : ""}">🗺 maps</button>` : "") +
+      `<button data-v="list" class="${mode === "list" ? "on" : ""}">≣ list</button>` +
       `<button data-v="table" class="${mode === "table" ? "on" : ""}">▦ table</button></div>`;
-    if (mode === "maps") { el.innerHTML = tog + (d.type === "borders" ? `<div class="cbstrip"></div>` : `<div class="cbmaps"></div>`); fillChannelMaps(d, el); }
+    if (mode === "maps") {
+      const L = d.type === "overlay" ? d.layer : null;
+      if (L && (!L.feats || !L.feats.length)) el.innerHTML = tog + `<div class="cbempty">${L.loading ? "loading…" : (L.on ? "no features" : "hidden — turn the eye on")}</div>`;
+      else { el.innerHTML = tog + `<div class="cbstrip"></div>`; fillChannelMaps(d, el); }
+    }
     else if (mode === "table") el.innerHTML = tog + channelTableHtml(d);
     else el.innerHTML = tog + channelListHtml(d);
   }
@@ -2129,29 +2368,51 @@ __GLUE_JS__
     const list = inWin.length ? inWin : L.feats;
     return list.slice(0, 400).map((f) => `<div class="feat" data-lon="${f.lon}" data-lat="${f.lat}"><span class="fsw" style="background:${d.color}"></span><span class="fn">${escapeHtml(f.label || "(unnamed)")}</span><span class="fy">${escapeHtml(featSpan(L, f))}</span><span class="go">→</span></div>`).join("") + (list.length > 400 ? `<div class="cbempty">+${(list.length - 400).toLocaleString()} more</div>` : "");
   }
-  function fillChannelMaps(d, el) {
-    if (d.type === "borders") {   // snapshot thumbnails positioned along the SAME time axis as the track (decluttered like the filmstrip)
-      const host = el.querySelector(".cbstrip"); if (!host) return;
-      const W = host.clientWidth || 600; let placedR = -1e9;
-      for (const y of years) {
-        if (y < vStart || y > vEnd) continue;
-        const x = (tpct(y) / 100) * W; if (x - 50 < placedR) continue; placedR = x + 50;   // 92px thumb → ~50px half-pitch
-        const th = document.createElement("div"); th.className = "mth" + (y === curEra ? " cur" : ""); th.dataset.y = y; th.style.left = tpct(y) + "%";
-        const cv = document.createElement("canvas"); cv.width = 144; cv.height = 80; cv.getContext("2d").drawImage(renderMini(y), 0, 0);
-        th.appendChild(cv); const s = document.createElement("span"); s.textContent = yearLabel(y); th.appendChild(s); host.appendChild(th);
-      }
-    } else if (d.type === "overlay") {
-      const host = el.querySelector(".cbmaps"); if (!host) return;
-      const th = document.createElement("div"); th.className = "mth"; const cv = document.createElement("canvas"); cv.width = 144; cv.height = 80; drawLayerMini(cv, d.layer); th.appendChild(cv); const s = document.createElement("span"); s.textContent = "spatial footprint"; th.appendChild(s); host.appendChild(th);
-    }
+  // maps view: one thumbnail per evenly spaced time slot of the visible window, on the SAME time axis as the track.
+  function chanSlots(W) {
+    const n = Math.max(2, Math.min(24, Math.floor(W / (PHONE.matches ? 78 : 100)))), step = tspan() / n, slots = [];
+    for (let i = 0; i < n; i++) slots.push({ a: vStart + i * step, b: i === n - 1 ? vEnd + 0.5 : vStart + (i + 1) * step, t: Math.round(vStart + (i + 0.5) * step) });
+    return { step, slots };
   }
-  function drawLayerMini(cv, layer) {
-    const ctx = cv.getContext("2d"), W = cv.width, H = cv.height; ctx.fillStyle = MAP.ocean[0]; ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = "rgba(255,255,255,.08)"; ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
-    if (!layer.feats) return;
-    ctx.fillStyle = layer.def.color; ctx.globalAlpha = 0.85;
-    for (const f of layer.feats) { if (f.lon == null || !isFinite(f.lon)) continue; const x = (f.lon + 180) / 360 * W, y = (90 - f.lat) / 180 * H; ctx.fillRect(x - 0.7, y - 0.7, 1.6, 1.6); }
-    ctx.globalAlpha = 1;
+  function fillChannelMaps(d, el) {
+    const host = el.querySelector(".cbstrip"); if (!host) return;
+    const { step, slots } = chanSlots(host.clientWidth || 600), frag = document.createDocumentFragment();
+    slots.forEach((s, i) => {
+      let src, label, cls = "mth", tip;
+      if (d.type === "borders") {   // a slot holding a snapshot shows it at its own year; the others are intermediate points
+        let snap = null; for (const y of years) if (y >= s.a && y < s.b && (snap == null || Math.abs(y - s.t) < Math.abs(snap - s.t))) snap = y;
+        if (curEra >= s.a && curEra < s.b) snap = curEra;   // several snapshots in one slot → show the one on the map
+        if (snap != null) s.t = snap; else cls += " mid";
+        const era = nearestEra(s.t); src = renderMini(era); label = yearLabel(s.t);
+        tip = snap != null ? "snapshot of " + yearLabel(era) : yearLabel(s.t) + " · between snapshots, borders of " + yearLabel(era);
+      } else {
+        const m = layerSlotMini(d.layer, s, step); src = m.cv; label = yearLabel(s.t) + " · " + m.n.toLocaleString(); if (!m.n) cls += " empty";
+        tip = m.n.toLocaleString() + " in " + yearLabel(Math.round(s.a)) + " – " + yearLabel(Math.round(Math.min(s.b, vEnd)));
+      }
+      const th = document.createElement("div"); th.className = cls; th.dataset.y = s.t; th.dataset.a = s.a; th.dataset.b = s.b; th.title = tip;
+      th.style.left = tpct(vStart + (i + 0.5) * step) + "%";
+      const cv = document.createElement("canvas"); cv.width = 144; cv.height = 80; cv.getContext("2d").drawImage(src, 0, 0);
+      th.appendChild(cv); const sp = document.createElement("span"); sp.textContent = label; th.appendChild(sp); frag.appendChild(th);
+    });
+    host.appendChild(frag); markChanCur(host);
+  }
+  function markChanCur(root) {   // highlight the slot holding the playhead (cheap; runs on every scrub)
+    (root || $("rack")).querySelectorAll(".cbstrip .mth").forEach((th) => th.classList.toggle("cur", curScrub >= +th.dataset.a && curScrub < +th.dataset.b));
+  }
+  const _slotMini = new Map();   // layer|slot → { cv, n } (panning the window makes new slots, so cap it)
+  function layerSlotMini(layer, s, step) {   // the layer's features active during the slot, over that era's borders (dimmed)
+    const key = (layer.def.key || layer.def.name) + "|" + s.a.toFixed(2) + "|" + step.toFixed(2) + "|" + layer.feats.length + "|" + layer.def.color + "|" + MAP.ocean[0];
+    let m = _slotMini.get(key); if (m) return m;
+    const cv = document.createElement("canvas"); cv.width = 144; cv.height = 80;
+    const ctx = cv.getContext("2d"), W = cv.width, H = cv.height, iv = layer.def.kind === "interval"; let n = 0;
+    ctx.fillStyle = MAP.ocean[0]; ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 0.32; ctx.drawImage(renderMini(nearestEra(s.t)), 0, 0); ctx.globalAlpha = 0.9; ctx.fillStyle = layer.def.color;
+    for (const f of layer.feats) {
+      if (iv ? !(f.s < s.b && f.e >= s.a) : !(f.year >= s.a && f.year < s.b)) continue;
+      n++; if (f.lon == null || !isFinite(f.lon) || !isFinite(f.lat)) continue;
+      ctx.fillRect((f.lon + 180) / 360 * W - 1.2, (90 - f.lat) / 180 * H - 1.2, 2.4, 2.4);
+    }
+    ctx.globalAlpha = 1; if (_slotMini.size > 400) _slotMini.clear(); _slotMini.set(key, m = { cv, n }); return m;
   }
   function flyTo(lon, lat) {   // centre the map on a feature at a readable zoom
     if (lon == null || !isFinite(lon) || !isFinite(lat)) return;
@@ -2196,12 +2457,12 @@ __GLUE_JS__
       else if (mode === "l") setWindow(sVS + dy, sVE);
       else if (mode === "r") setWindow(sVS, sVE + dy);
     };
-    const up = () => { mode = null; document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); };
-    const down = (m) => (e) => { mode = m; sx = e.clientX; sVS = vStart; sVE = vEnd; e.preventDefault(); e.stopPropagation(); document.addEventListener("mousemove", move); document.addEventListener("mouseup", up); };
-    $("ctxwin").addEventListener("mousedown", down("move"));
-    $("chl").addEventListener("mousedown", down("l"));
-    $("chr").addEventListener("mousedown", down("r"));
-    ctxEl.addEventListener("mousedown", (e) => { if (e.target !== ctxEl) return; const r = ctxEl.getBoundingClientRect(); const c = minY + ((e.clientX - r.left) / r.width) * (maxY - minY); const half = tspan() / 2; setWindow(c - half, c + half); });
+    const up = () => { mode = null; document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up); };
+    const down = (m) => (e) => { mode = m; sx = e.clientX; sVS = vStart; sVE = vEnd; e.preventDefault(); e.stopPropagation(); document.addEventListener("pointermove", move); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up); };
+    $("ctxwin").addEventListener("pointerdown", down("move"));
+    $("chl").addEventListener("pointerdown", down("l"));
+    $("chr").addEventListener("pointerdown", down("r"));
+    ctxEl.addEventListener("pointerdown", (e) => { if (e.target !== ctxEl) return; const r = ctxEl.getBoundingClientRect(); const c = minY + ((e.clientX - r.left) / r.width) * (maxY - minY); const half = tspan() / 2; setWindow(c - half, c + half); });
   }
   // pin / unpin the current era as a translucent reference overlay
   function toggleRef() {
@@ -2490,14 +2751,14 @@ __GLUE_JS__
     let _theme = "dark"; try { _theme = localStorage.getItem("rete-atlas-theme") || "dark"; } catch (e) {}
     applyTheme(_theme === "light");
     $("themetoggle").addEventListener("click", () => applyTheme(!document.body.classList.contains("light")));
-    const yr = JSON.parse(wasm_bindgen.query(localBytes, PREFIXES + "SELECT DISTINCT ?y WHERE { ?t ex:year ?y } ORDER BY ?y", "json"));
-    years = (yr.rows || []).map((r) => parseInt(lit(r.y), 10)).filter((n) => !isNaN(n));
+    // one grouped query = the era list + per-era territory counts (the Borders channel histogram); each engine call has a fixed ~20 ms cost
+    const yr = JSON.parse(wasm_bindgen.query(localBytes, PREFIXES + "SELECT ?y (COUNT(?t) AS ?c) WHERE { ?t ex:year ?y } GROUP BY ?y", "json"));
+    years = (yr.rows || []).map((r) => parseInt(lit(r.y), 10)).filter((n) => !isNaN(n)).sort((a, b) => a - b);
+    for (const r of yr.rows || []) eraCounts[parseInt(lit(r.y), 10)] = parseInt(lit(r.c), 10) || 0;
     if (!years.length) { $("boot").remove(); $("status").textContent = "no ex:year values"; return; }
     minY = years[0]; maxY = years[years.length - 1];
     $("tl").step = 1; vStart = minY; vEnd = maxY;
     setupCtx(); setWindow(minY, maxY);   // renders ticks + marks + the context window
-    // per-era territory counts → the Borders channel histogram
-    try { const ec = JSON.parse(wasm_bindgen.query(localBytes, PREFIXES + "SELECT ?y (COUNT(?t) AS ?c) WHERE { ?t ex:year ?y } GROUP BY ?y", "json")).rows || []; for (const r of ec) eraCounts[parseInt(lit(r.y), 10)] = parseInt(lit(r.c), 10) || 0; } catch (e) {}
     // controls
     $("tl").addEventListener("input", (e) => setScrub(+e.target.value));
     $("play").addEventListener("click", togglePlay);
@@ -2557,6 +2818,8 @@ __GLUE_JS__
     $("strip").addEventListener("click", (e) => { const t = e.target.closest(".thumb"); if (t) setScrub(+t.dataset.y); });
     // ── channels: render + interactions (sidebar layer stack ⟷ bottom rack share the model) ──
     renderChannels(); updateInfo();
+    // rotate / resize: tracks, ticks and thumbnail slots are sized in px, so lay them out again
+    let _rzT = 0; window.addEventListener("resize", () => { clearTimeout(_rzT); _rzT = setTimeout(() => { renderTicks(); placeMarks(); renderChannels(); }, 120); });
     async function toggleChannel(id) {
       const d = channelDescs().find((x) => x.id === id); if (!d) return;
       if (d.type === "borders") bordersOn = !bordersOn;
@@ -2662,7 +2925,7 @@ __GLUE_JS__
       if (!rows.length) { $("lmprevmeta").textContent = "0 rows."; wrap.classList.remove("on"); wrap.innerHTML = ""; return; }
       const cols = vars && vars.length ? vars : Object.keys(rows[0]);
       const head = `<tr>${cols.map((c) => `<th>${escapeHtml(c)}</th>`).join("")}</tr>`;
-      const body = rows.slice(0, 50).map((r) => `<tr>${cols.map((c) => `<td>${escapeHtml(lit(r[c] || "").split("^^")[0].slice(0, 90))}</td>`).join("")}</tr>`).join("");
+      const body = rows.slice(0, 50).map((r) => `<tr>${cols.map((c) => `<td>${hlv(r[c], lit(r[c] || "").split("^^")[0].slice(0, 90))}</td>`).join("")}</tr>`).join("");
       wrap.innerHTML = `<table>${head}${body}</table>`; wrap.classList.add("on");
       $("lmprevmeta").textContent = `${rows.length.toLocaleString()} row${rows.length === 1 ? "" : "s"} · showing first ${Math.min(50, rows.length)}`;
     }
@@ -2763,7 +3026,7 @@ __GLUE_JS__
       const b = e.target.closest(".wktbtn"); if (!b) return;
       const w = wktAt(b.dataset.r, b.dataset.c); if (!w) return;
       if (b.classList.contains("wktcopy")) copyText(w).then(() => flash(b, "✓ copied"), () => flash(b, "✗ failed"));
-      else { wktCur = w; $("wkttitle").textContent = (w.match(/^\s*([A-Za-z]+)/) || [, "WKT"])[1].toUpperCase(); $("wktmtext").textContent = w; $("wktmodal").hidden = false; }
+      else { wktCur = w; $("wkttitle").textContent = (w.match(/^\s*([A-Za-z]+)/) || [, "WKT"])[1].toUpperCase(); $("wktmtext").innerHTML = window.ReteHL ? window.ReteHL.wkt(w) : escapeHtml(w); $("wktmodal").hidden = false; }
     });
     $("wktmclose").addEventListener("click", () => { $("wktmodal").hidden = true; });
     $("wktmodal").addEventListener("click", (e) => { if (e.target === $("wktmodal")) $("wktmodal").hidden = true; });
@@ -2796,12 +3059,143 @@ __GLUE_JS__
     setScrub(years.indexOf(1914) >= 0 ? 1914 : years[Math.floor(years.length / 2)], true);
     // restore a shared #s=… view (wins) or the last local session, then start persisting
     try { await restoreSession(); } catch (e) {}
+    setTimeout(prefetchEras, 800);
     window.addEventListener("hashchange", () => { const m = location.hash.match(/[#&]s=([^&]+)/); if (m) { const S = decodeState(m[1]); if (S) applyState(S); } });
     // read-only hooks for headless tests / debugging (screen position of overlay features, etc.)
     window.__atlas = { overlays, project, unproject, layerActiveFeats, baseDims, identify, atlasState, applyState, shareUrl, hover, get clusters() { return _clusters; }, get ident() { return _ident; },
       async setLayer(key, on) { const l = overlays.find((o) => o.def.key === key); if (!l) return false; if (l.on !== on) { l.on = on; if (on && !l.loaded) { try { await loadLayer(l); } catch (e) {} } else if (!on) { l.feats = null; l.loaded = false; l.activeBuf = null; } renderChannels(); requestDraw(); } return l; },
       expandChannel(id) { expanded.add(id); renderChannels(); }, get expanded() { return expanded; } };
+    try { atlasTourAuto(); } catch (e) {}   // guided tour: first visit only (see the tour section at the end of this script)
   }
+  // ═══ guided tour (self-contained; first visit + the "? Tour" button) ═══
+  // Spotlight over real elements, a card next to them, and nothing changed in the app
+  // except (on narrow screens) the sidebar drawer, which is put back when the tour ends.
+  const TOUR_KEY = "rete-atlas-tour";
+  const TOUR_STEPS = [
+    { t: null, title: "Welcome to the Historical Atlas", body: "A map of the world's borders through time. Every layer is a SPARQL query, and everything runs in your browser over a single .rete file." },
+    { t: ["#map"], title: "The map", body: "Drag to pan and use the wheel to zoom. Click a territory to see what it is and where the data comes from." },
+    { t: [".tlbar", ".tlcol"], title: "The timeline", body: "Drag the slider to move through the centuries, or press Play to step through the eras. The strip below zooms and pans the range." },
+    { t: ["#layerstack"], side: true, p: "right", title: "Channels", body: "Each channel is a SPARQL query whose results are drawn on the map. Click the eye to show or hide one. The rack under the timeline shows when it has data." },
+    { t: ["#rackadd"], title: "Edit or add a channel", body: "Add channel opens the query editor. Any row that binds ?wkt is drawn on the map. The pencil on a channel edits its query." },
+    { t: ["#proj"], title: "Projections", body: "Switch between flat, Mercator, Mollweide, sinusoidal and Dymaxion maps. The shapes change, the data does not." },
+    { t: [".tabs"], title: "Map and Table", body: "Table shows the rows behind the map, exactly as the queries return them." },
+    { t: ["#viewsbtn", "#sharebtn"], title: "Share and saved views", body: "Share copies a link to this exact view. Views keeps named setups so you can come back to them." },
+    { t: ["#tourbtn"], title: "That is the tour", body: "You can replay it any time with this button. Have a look around." }
+  ];
+  let tourOn = false, tourI = 0, tourPrevFocus = null, tourSide0 = false, tourTimer = null, tourMem = false;
+
+  function tourDone() { tourMem = true; try { localStorage.setItem(TOUR_KEY, "done"); } catch (e) {} }
+  function tourSeen() { if (tourMem) return true; try { return localStorage.getItem(TOUR_KEY) === "done"; } catch (e) { return false; } }
+  function tourSideSet(open) {
+    document.body.classList.toggle("side-open", open);
+    const b = $("sidetoggle"); if (b) b.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  function tourRect(sels) {   // union of the visible targets, or null when missing / hidden / off screen
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    for (const s of sels || []) {
+      const el = document.querySelector(s); if (!el) continue;
+      const q = el.getBoundingClientRect(); if (q.width < 2 || q.height < 2) continue;
+      l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom);
+    }
+    if (!isFinite(l)) return null;
+    const vw = innerWidth, vh = innerHeight;
+    if (r < 0 || b < 0 || l > vw || t > vh) return null;
+    const pad = 6;
+    l = Math.max(0, l - pad); t = Math.max(0, t - pad); r = Math.min(vw, r + pad); b = Math.min(vh, b + pad);
+    return { l, t, w: r - l, h: b - t };
+  }
+  function tourPlace() {
+    if (!tourOn) return;
+    const s = TOUR_STEPS[tourI], card = $("tourcard"), hole = $("tourhole"), root = $("tour");
+    const r = s.t ? tourRect(s.t) : null;
+    const vw = innerWidth, vh = innerHeight, m = 10, g = 14, cw = card.offsetWidth, ch = card.offsetHeight;
+    const clampX = (x) => Math.max(m, Math.min(vw - cw - m, x)), clampY = (y) => Math.max(m, Math.min(vh - ch - m, y));
+    root.classList.toggle("full", !r);
+    let x, y;
+    if (!r) { x = (vw - cw) / 2; y = Math.max(m, (vh - ch) / 2); }
+    else {
+      hole.style.left = r.l + "px"; hole.style.top = r.t + "px"; hole.style.width = r.w + "px"; hole.style.height = r.h + "px";
+      const cx = r.l + r.w / 2 - cw / 2, cy = r.t + r.h / 2 - ch / 2;
+      const below = { x: clampX(cx), y: r.t + r.h + g, ok: r.t + r.h + g + ch <= vh - m };
+      const above = { x: clampX(cx), y: r.t - ch - g, ok: r.t - ch - g >= m };
+      const right = { x: r.l + r.w + g, y: clampY(cy), ok: r.l + r.w + g + cw <= vw - m };
+      const left = { x: r.l - cw - g, y: clampY(cy), ok: r.l - cw - g >= m };
+      let order = r.t > vh / 2 ? [above, below, right, left] : [below, above, right, left];
+      if (s.p === "right") order = [right, below, above, left];
+      const pick = order.find((c) => c.ok);
+      if (pick) { x = pick.x; y = pick.y; }
+      else { x = clampX(r.l + 16); y = clampY(r.t + r.h - ch - 16); }   // target fills the screen: sit inside it
+    }
+    card.style.left = Math.round(x) + "px"; card.style.top = Math.round(y) + "px";
+  }
+  function tourShow(i, focus) {
+    tourI = Math.max(0, Math.min(TOUR_STEPS.length - 1, i));
+    const s = TOUR_STEPS[tourI], last = tourI === TOUR_STEPS.length - 1;
+    tourSideSet(s.side ? true : tourSide0);
+    $("tourstep").textContent = (tourI + 1) + " / " + TOUR_STEPS.length;
+    $("tourtitle").textContent = s.title; $("tourbody").textContent = s.body;
+    $("tourback").hidden = tourI === 0; $("tourskip").hidden = last; $("tournext").textContent = last ? "Done" : "Next";
+    tourPlace();
+    clearTimeout(tourTimer); tourTimer = setTimeout(tourPlace, 280);   // after the drawer slide
+    if (focus !== false) $("tourcard").focus();
+  }
+  function tourClose() {
+    if (!tourOn) return;
+    tourOn = false; clearTimeout(tourTimer);
+    tourDone();
+    $("tour").hidden = true; tourSideSet(tourSide0);
+    window.removeEventListener("keydown", tourKey, true);
+    window.removeEventListener("resize", tourPlace); window.removeEventListener("scroll", tourPlace, true);
+    const f = tourPrevFocus; tourPrevFocus = null;
+    try { (f && f.isConnected && f !== document.body ? f : $("tourbtn")).focus(); } catch (e) {}
+  }
+  function tourNext() { if (tourI >= TOUR_STEPS.length - 1) tourClose(); else tourShow(tourI + 1); }
+  function tourKey(e) {
+    if (!tourOn) return;
+    const card = $("tourcard"), inCard = card.contains(e.target), onBtn = inCard && e.target.tagName === "BUTTON";
+    if (e.key === "Tab") {
+      const f = [...card.querySelectorAll("button")].filter((b) => !b.hidden);
+      const a = document.activeElement, first = f[0], lastB = f[f.length - 1];
+      if (!inCard || (e.shiftKey && (a === first || a === card)) ) { (e.shiftKey ? lastB : first).focus(); e.preventDefault(); }
+      else if (!e.shiftKey && a === lastB) { first.focus(); e.preventDefault(); }
+      e.stopPropagation(); return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape") { e.preventDefault(); tourClose(); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); tourNext(); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); if (tourI > 0) tourShow(tourI - 1); }
+    else if (e.key === "Enter" && !onBtn) { e.preventDefault(); tourNext(); }
+    // everything else (space, up/down, typing) must not reach the map's own shortcuts
+    e.stopPropagation();
+  }
+  function tourStart() {
+    if (tourOn) return;
+    tourOn = true; tourPrevFocus = document.activeElement; tourSide0 = document.body.classList.contains("side-open");
+    const hole = $("tourhole"); hole.style.transition = "none";
+    $("tour").hidden = false;
+    tourShow(0);
+    void hole.offsetWidth; hole.style.transition = "";
+    window.addEventListener("keydown", tourKey, true);
+    window.addEventListener("resize", tourPlace); window.addEventListener("scroll", tourPlace, true);
+  }
+  $("tourbtn").addEventListener("click", tourStart);
+  $("tournext").addEventListener("click", tourNext);
+  $("tourback").addEventListener("click", () => { if (tourI > 0) tourShow(tourI - 1); });
+  $("tourskip").addEventListener("click", tourClose);
+  setInterval(() => { if (tourOn) tourPlace(); }, 600);   // catches re-renders (channel stack, rack) while open
+  function atlasTourAuto() {   // called once at the end of boot(): open on a first visit, never from a shared link
+    if (/[#&]s=/.test(location.hash)) return;
+    try { if (new URLSearchParams(location.search).get("s")) return; } catch (e) {}
+    if (tourSeen()) return;
+    const t0 = Date.now(), wait = () => {
+      if (tourOn || tourSeen()) return;
+      const ready = !$("boot") && /✓/.test($("status").textContent);
+      if (!ready && Date.now() - t0 < 60000) { setTimeout(wait, 200); return; }
+      if (ready) requestAnimationFrame(() => requestAnimationFrame(tourStart));
+    };
+    wait();
+  }
+  // ═══ end guided tour ═══
   boot().catch((err) => {   // never leave the boot overlay spinning silently
     const b = $("boot");
     if (b) { b.classList.add("err"); b.textContent = "Couldn't start the atlas — " + ((err && err.message) || err) + ". (Your browser may not support WebAssembly.)"; }
