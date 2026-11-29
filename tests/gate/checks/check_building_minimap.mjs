@@ -122,7 +122,12 @@ const main = async () => {
   }
 
   // ---- the storey follows the walker
-  const up = await ev(async () => { const a = window.reteBuilding; a.walk.teleport(5.9, 5, { storey: 1 }); await new Promise((r) => setTimeout(r, 500)); const i = a.minimap.info(); a.walk.teleport(2, 2, { storey: 0 }); await new Promise((r) => setTimeout(r, 500)); return [i.storey, i.room, a.minimap.info().storey]; });
+  const up = await ev(async () => {
+    const a = window.reteBuilding, until = async (f) => { for (let k = 0; k < 100 && !f(); k++) await new Promise((r) => setTimeout(r, 100)); };   // up to 10 s: a slow runner draws late
+    a.walk.teleport(5.9, 5, { storey: 1 }); a.requestRender(); await until(() => a.minimap.info().storey === 1); const i = a.minimap.info();
+    a.walk.teleport(2, 2, { storey: 0 }); a.requestRender(); await until(() => a.minimap.info().storey === 0);
+    return [i.storey, i.room, a.minimap.info().storey];
+  });
   check(up[0] === 1 && up[2] === 0 && up[1], "the storey follows the walker (up, then down): " + JSON.stringify(up));
 
   // ---- orbit: the camera's ground position, a click moves the orbit target
@@ -177,7 +182,9 @@ const main = async () => {
   check(quad[0] && quad[1], "hidden in the four-view layout, back in the single view: " + JSON.stringify(quad));
 
   // ---- idle: nothing renders with the minimap on screen, and the map's own changes ask for no frame
-  await ev(() => window.reteBuilding.scenery.set({ animate: false })); await page.waitForTimeout(800);
+  await ev(() => window.reteBuilding.scenery.set({ animate: false }));
+  // still first: the frame counter has not moved for a second (what is still drawing from the steps before must end)
+  await ev(async () => { const a = window.reteBuilding; let last = a.frameCount, quiet = 0; for (let k = 0; k < 150 && quiet < 10; k++) { await new Promise((r) => setTimeout(r, 100)); if (a.frameCount === last) quiet++; else { quiet = 0; last = a.frameCount; } } });
   const f0 = await ev(() => window.reteBuilding.frameCount);
   await ev(() => { const m = window.reteBuilding.minimap; m.setHeadingUp(true); m.setHeadingUp(false); m.setZoom("plot"); m.setZoom("house"); m.setStorey(1); m.setStorey(0); m.redraw(); });
   await page.waitForTimeout(1500);

@@ -14,7 +14,8 @@ const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); };
 const near = (a, b, e = 1e-6) => typeof a === "number" && Math.abs(a - b) <= e;
 
-const weather = WDIR ? JSON.parse(await readFile(`${WDIR}/${WN}.json`, "utf8")) : await (await fetch(`https://data.graphplaza.com/cad/${WN}.json`)).json();
+async function fetchJsonRetry(url, tries = 5) { for (let a = 0; ; a++) { try { const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status); return await r.json(); } catch (e) { if (a >= tries - 1) throw e; await new Promise((r) => setTimeout(r, 1500 * (a + 1))); } } }
+const weather = WDIR ? JSON.parse(await readFile(`${WDIR}/${WN}.json`, "utf8")) : await fetchJsonRetry(`https://data.graphplaza.com/cad/${WN}.json`);
 
 const main = async () => {
   const browser = await launchBrowser({ args: ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
@@ -80,7 +81,8 @@ const main = async () => {
   check(hot === weather.daily.y2025.dates[bi], `the Hottest button goes to the day of the highest daily maximum (${weather.daily.y2025.dates[bi]}): ${hot}`);
   const att = await ev(() => { const e = document.getElementById("wxAttr"); return e ? { text: e.textContent, vis: e.offsetParent !== null } : null; });
   check(att && att.vis && /Open-Meteo/.test(att.text) && /CC BY 4.0/.test(att.text) && /Copernicus/.test(att.text), "the active source's attribution is visible in the panel: " + JSON.stringify(att));
-  await page.locator('#weatherSec [data-src="tmy"]').click(); await page.waitForTimeout(300);
+  await page.locator('#weatherSec [data-src="tmy"]').click();
+  await page.waitForFunction(() => { const e = document.getElementById("wxAttr"); return e && /PVGIS/.test(e.textContent); }, null, { timeout: 15000 }).catch(() => {});   // the panel redraws after the source changes: wait for it, a slow runner needs more than a fixed pause
   const att2 = await ev(() => { const e = document.getElementById("wxAttr"); return e && e.textContent; });
   check(att2 && /PVGIS/.test(att2) && /European Commission/.test(att2), "the typical year's attribution shows when it is the source");
 
@@ -119,6 +121,8 @@ const main = async () => {
     o.on = { p: st().particles, ticking: st().ticking, nodes: names(), calls: st().drawCalls };
     a.scenery.set({ animate: false }); await new Promise((r) => setTimeout(r, 300)); o.off = { p: st().particles, ticking: st().ticking, nodes: names(), anim: a.isAnimating() };
     // idle: nothing renders with the weather on and the animation off
+    // still first: the last frame of switching the animation off may come late on a slow runner; then nothing for 0.9 s
+    { let last = a.frameCount, quiet = 0; for (let k = 0; k < 150 && quiet < 10; k++) { await new Promise((r) => setTimeout(r, 100)); if (a.frameCount === last) quiet++; else { quiet = 0; last = a.frameCount; } } }
     const f0 = a.frameCount; await new Promise((r) => setTimeout(r, 900)); o.idleFrames = a.frameCount - f0;
     a.scenery.set({ animate: true }); w.setScenario("snow"); await new Promise((r) => setTimeout(r, 300)); o.snow = { p: st().particles, type: st().type };
     w.setScenario("storm"); await new Promise((r) => setTimeout(r, 300)); o.storm = { p: st().particles, th: w.now().conditions };

@@ -18,7 +18,7 @@ const check = (ok, what) => { if (!ok) fails.push(what); };
 
 // ---------- static ----------
 const packs = {};
-for (const f of (await readdir(join(DIR, "i18n"))).filter((x) => x.endsWith(".js"))) packs[f] = (await import(pathToFileURL(join(DIR, "i18n", f)).href)).default;
+for (const f of (await readdir(join(DIR, "i18n"))).filter((x) => x.endsWith(".js"))) packs[f] = (await import("data:text/javascript;charset=utf-8," + encodeURIComponent(await readFile(join(DIR, "i18n", f), "utf8")))).default;   // a data: URL is a module on every Node; a bare .js here is CommonJS on Node 18
 const all = { es: {}, de: {} };
 for (const [f, p] of Object.entries(packs)) {
   const es = Object.keys(p.es || {}), de = Object.keys(p.de || {});
