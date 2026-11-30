@@ -55,10 +55,12 @@ release, a nightly dump, a knowledge-base export, one file per tenant or per
 year. You host a file instead of running a triplestore, and people query it
 from a browser tab, a notebook or a shell.
 
-It is not a database. Files are immutable, so a change means a rebuild. If you
-need writes, transactions or an always-on endpoint under load, use a
-triplestore such as [Oxigraph](https://github.com/oxigraph/oxigraph), Jena or
-GraphDB. There is no full OWL/RDFS entailment at query time either: rete
+For local editing, multiple processes can open the same base, commit SPARQL
+updates through a SQLite WAL sidecar, and export a new standalone snapshot.
+This workflow fits graphs whose edited view fits in memory.
+[Local editing with the CLI and Rust](crates/rete-cli/README.md#direct-open-local-editing).
+
+For reasoning, rete
 rewrites queries for OWL 2 QL (`--entail`) and can bake RDFS/OWL RL inferences
 into the file at build time (`--materialize`); see
 [reasoning](https://caviri.github.io/rete/docs/reasoning.html).
