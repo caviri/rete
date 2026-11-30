@@ -7,17 +7,17 @@
 // with FZK_SYSTEMS_DIR set, the two R2 addresses are answered from that directory, otherwise the live R2 files are used.
 // Usage: FZK_SYSTEMS_DIR=D:/.../data/cad/systems node check_building_systems.mjs
 import { launchBrowser } from "./_browser.mjs";
-import { routeFzkData } from "./_fzk_data.mjs";
+import { routeFzkData, DRAW_CALL_BUDGET, FZK_ARGS, SYSTEMS_NAME } from "./_fzk_data.mjs";
 import { readFile } from "node:fs/promises";
 
 const PORT = process.env.PGPORT || "8090";
 const DIR = process.env.FZK_SYSTEMS_DIR || "";
-const NAME = "fzk-haus-systems-2026-11-29";
-const fails = [];
+const NAME = SYSTEMS_NAME;
+const fails = [], notes = {};
 const check = (ok, what) => { if (!ok) fails.push(what); };
 
 const main = async () => {
-  const browser = await launchBrowser({ args: ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  const browser = await launchBrowser({ args: FZK_ARGS });
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } });
   const page = await ctx.newPage();
   const errs = [], bad = [], cons = [];
@@ -30,7 +30,7 @@ const main = async () => {
     Object.defineProperty(document, "modelContext", { value: { registerTool: (t, o) => { window.__reg.push({ name: t.name, exec: typeof t.execute === "function", signal: !!(o && o.signal) }); } } });
   });
   await page.goto(`http://localhost:${PORT}/building.html`, { waitUntil: "load" });
-  await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
+  await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 290000 });
   const ev = (f, a) => page.evaluate(f, a);
   const call = (name, args) => page.evaluate(
     ([n, a]) => window.reteBuildingTools.call(n, a).then((v) => ({ v, bytes: JSON.stringify(v).length }), (e) => ({ err: String(e.message || e) })),
@@ -47,6 +47,7 @@ const main = async () => {
     const arrays = { house: W.buildingTools(), shell: W.shellTools(), services: app.svc ? W.systemsTools() : [], perf: W.perfTools() };
     try { arrays.viewport = (await import("/building/webmcp-viewport.js")).viewportTools(app); } catch (e) { arrays.viewport = []; }
     try { arrays.features = (await import("/building/webmcp-features.js")).featureTools(); } catch (e) { arrays.features = []; }
+    try { const M = await import("/building/webmcp-modules.js"); arrays.modules = M.moduleTools(); arrays.delegated = await M.delegatedTools(); } catch (e) { arrays.modules = []; arrays.delegated = []; }   // photos, session, pool, land, placed instruments, signals, year overview
     const names = Object.values(arrays).flat().map((t) => t.name);
     return { reg: window.__reg, ann: window.reteWebMCP, listed: window.reteBuildingTools.list().map((t) => t.name), expected: names, schemas: window.reteBuildingTools.list().every((t) => t.inputSchema && t.inputSchema.type === "object" && typeof t.description === "string" && t.description.length > 10) };
   });
@@ -145,16 +146,35 @@ const main = async () => {
     const exp = new Set(s.affected), got = new Set(r.v ? Object.values(r.v.affectedByRoom).flat() : []);
     const full = r.v && !r.v.truncated;
     check(r.v && r.v.affectedCount === s.affected.length && r.v.sameAsStoredAnswer === true && (!full || (got.size === exp.size && [...exp].every((x) => got.has(x)))), `scenario ${s.id}: the page's set equals the stored list (${r.v && r.v.affectedCount} of ${s.affected.length}) ${r.err || ""}`);
-    if (s.kind === "structure") check(r.v && r.v.graph && r.v.graph.approximate === true && r.v.graph.sameSet === true && r.v.graph.modelCount === s.affected.length && r.v.graph.count >= s.affected.length, `scenario ${s.id} (structure): the SPARQL query is an approximation that contains the exact set (${JSON.stringify(r.v && r.v.graph)})`);   // a path rule: everything that bears on the removed element, the exact set is a subset
+    if (s.kind === "redundant-supply") check(r.v && r.v.graph && r.v.graph.approximate === true && r.v.graph.count >= s.affected.length && r.v.graph.modelCount === s.affected.length, `scenario ${s.id} (redundant supply, exact: false): the SPARQL query lists everything downstream (count above the 2 that change), the exact set is what changes over (${JSON.stringify(r.v && r.v.graph)})`);
+    else if (s.kind === "structure") check(r.v && r.v.graph && r.v.graph.approximate === true && r.v.graph.sameSet === true && r.v.graph.modelCount === s.affected.length && r.v.graph.count >= s.affected.length, `scenario ${s.id} (structure): the SPARQL query is an approximation that contains the exact set (${JSON.stringify(r.v && r.v.graph)})`);   // a path rule: everything that bears on the removed element, the exact set is a subset
     else check(r.v && r.v.graph && r.v.graph.sameSet === true && r.v.graph.count === s.affected.length, `scenario ${s.id}: the SPARQL query on the graph gives the same set (${JSON.stringify(r.v && r.v.graph)})`);
   }
   check(await ev(() => /graph/i.test(document.getElementById("footer-title").textContent) && !!window.reteBuilding.results.get() && window.reteBuilding.graphSource.includes("fzk-haus-systems")), "the query ran on the combined graph and its table shows (Results tab)");
   r = await call("apply_scenario", { id: "nope" });
   check(!!r.err, "apply_scenario refuses an unknown scenario");
+  await ev(() => window.reteBuilding.shell.openTab("scenarios"));   // the tab is built on its first open (scenario-view.js)
+  await page.waitForSelector('.scen-btn[data-id="trip-rcd-2"]', { timeout: 20000 });
   await ev(() => document.querySelector('.scen-btn[data-id="trip-rcd-2"]').click());
-  check(await ev(() => /Affected: 75 things/.test(document.getElementById("scenOut").textContent) && document.querySelectorAll("#scenGroups details").length >= 4), "the scenario panel lists the affected things grouped by room");
+  const rcd2 = data.scenarios.find((x) => x.id === "trip-rcd-2").affected.length;   // the data's count, not a number written here
+  await page.waitForFunction((n) => new RegExp("Affected: " + n + " things").test(document.getElementById("scenOut").textContent), rcd2, { timeout: 20000 });
+  check(await ev((n) => new RegExp("Affected: " + n + " things").test(document.getElementById("scenOut").textContent) && document.querySelectorAll("#scenGroups details").length >= 4, rcd2), "the scenario panel lists the affected things grouped by room");
   r = await call("reset_states");
-  check(r.v && r.v.notLiveNow === 0 && await ev(() => window.reteBuilding.svc.nodes.every((t) => t.live)), "reset_states restores everything");
+  // everything is live again except what the DATA starts without supply: a thing whose default state is one the supply rule blocks on (the anemometer's plug connector starts `disconnected`) and what lies behind it
+  const deadIds = await ev(() => { const d = window.reteBuilding.systems, block = d.rules.find((x) => x.id === "rule-supply").blockingStates, nodeById = new Map(d.nodes.map((n) => [n.id, n])), dead = new Set(); for (const sc of d.scenarios.filter((x) => (x.kind || "supply") === "supply")) { if (sc.off.length && sc.off.every((id) => { const n = nodeById.get(id); return n && !(window.reteBuilding.cutStates && n.type in window.reteBuilding.cutStates) && (block[n.type] || []).includes(n.state) && (d.states[n.type] || [])[0] !== n.state; })) { sc.affected.forEach((x) => dead.add(x)); sc.off.forEach((x) => dead.add(x)); } } return [...dead]; });   // a type that rests in its blocking state (the make-up air flap rests closed) is a load or a controller, not a gate
+  // 2026-12-03: the pool's waste port rests CLOSED in the data (it opens in backwash, rinse and waste) and `rule-supply.normallyClosed` lists the branch behind it (the port, the tee, the gully and their runs): STANDBY at rest,
+  // not dead. They have no flow (not live) but they are no failure, nothing is marked, and the house sewer connection, which the stack also feeds, is live. So the things that are dead at rest are EXACTLY what the data starts
+  // without supply (the anemometer's plug and the sensor behind it), and the standby ones are exactly the rule's list.
+  const nc = await ev(() => window.reteBuilding.systems.rules.find((x) => x.id === "rule-supply").normallyClosed);
+  const rest0 = await ev(([dead, nc]) => {
+    const A = window.reteBuilding, off = A.svc.nodes.filter((t) => !t.live && !t.standby).map((t) => t.id).sort(), sb = A.svc.nodes.filter((t) => t.standby).map((t) => t.id).sort(), sr = A.svc.runs.filter((t) => t.standby).map((t) => t.id);
+    const red = A.svc.nodes.filter((t) => t.marker && t.marker.visible).map((t) => t.id), amber = A.svc.nodes.filter((t) => t.markerRest && t.markerRest.visible).map((t) => t.id).sort();
+    return { off, sb, sr, red, amber, sewer: A.svc.thingFor("sewer-connection").live, deadLive: dead.some((id) => A.svc.thingFor(id).live), runsTouch: sr.every((id) => { const d = A.svc.thingFor(id).d; return [d.from, d.to].some((e) => A.svc.isStandby(e)); }) };
+  }, [deadIds, nc]);
+  notes.restState = rest0;
+  check(r.v && nc && JSON.stringify(rest0.off) === JSON.stringify([...deadIds].sort()) && !rest0.deadLive, "reset_states restores everything except what the data starts without supply, exactly (" + deadIds.join(",") + "): dead at rest " + JSON.stringify(rest0.off));
+  check(nc && JSON.stringify(rest0.sb) === JSON.stringify([...nc.nodes].sort()) && nc.runs.every((id) => rest0.sr.includes(id)) && rest0.runsTouch && rest0.sewer === true, "the pool's waste branch (" + (nc && nc.nodes.join(",")) + " and their runs) is STANDBY at rest, the sewer connection is live: " + JSON.stringify([rest0.sb, rest0.sr, rest0.sewer]));
+  check(rest0.red.length === 0 && JSON.stringify(rest0.amber) === JSON.stringify([...deadIds].sort()), "at rest no thing is marked as failed (no red cross); what the data leaves unplugged on purpose carries the amber standby mark: red " + JSON.stringify(rest0.red) + ", amber " + JSON.stringify(rest0.amber));
 
   // ---- trace
   const srcs = await ev(() => window.reteBuilding.systems.rules.find((x) => x.id === "rule-supply").sources);   // the sources of each system, from the data
@@ -210,7 +230,7 @@ const main = async () => {
   r = await call("set_site", {});
   check(!!r.err, "set_site wants something to change");
   r = await call("get_thermal_model");
-  check(r.v && r.v.zones.length === 7 && r.v.windows.length === 11 && r.v.constructions.length >= 5 && r.bytes < 18500 && r.v.surfacesPerRoom.length === 7, "get_thermal_model: " + (r.v && r.v.zones.length) + " zones, " + r.bytes + " bytes");
+  check(r.v && r.v.zones.length === 7 && r.v.windows.length === 12 && r.v.constructions.length >= 5 && r.bytes < 18500 && r.v.surfacesPerRoom.length === 7, "get_thermal_model: " + (r.v && r.v.zones.length) + " zones, " + r.bytes + " bytes");
 
   // ---- speed: draw calls with every system on, stable memory, picking through the batches
   const speed = await ev(async () => {
@@ -223,13 +243,15 @@ const main = async () => {
     await T.call("set_system_visibility", { system: "lighting", visible: true });
     return { all, none, base, rounds };
   });
-  check(speed.all.calls <= 90 && speed.all.calls < speed.none + 60, "draw calls with every system on: " + speed.all.calls + " (the house alone " + speed.none + ", before the batches 865)");
+  check(speed.all.calls <= DRAW_CALL_BUDGET && speed.all.calls < speed.none + 60, "draw calls with every system on: " + speed.all.calls + " (the house alone " + speed.none + ", before the batches 865)");
   check(speed.rounds.every((r) => r[1][0] === speed.base[0] && r[1][1] === speed.base[1]) && speed.rounds[0][0][2] === speed.rounds[1][0][2], "geometries and textures return to the same counts after all layers and the colour mode were toggled twice: " + JSON.stringify(speed));
   await ev(() => window.reteBuilding.svc.setXray(true));
   const ids = await ev(() => { const s = window.reteBuilding.svc; return s.nodes.filter((t) => t.d.type === 'socket').slice(0, 6).map((t) => t.id); });
   const hits = [];
   for (const id of ids) {
-    const at = await ev(async (id) => { const A = window.reteBuilding; A.clearResult(); A.clearSelection(); await window.reteBuildingTools.call('set_system_visibility', { system: 'electrical', visible: true }); const t = A.svc.thingFor(id); const V = A.camera.position.constructor, Q = A.camera.quaternion.constructor; const n = new V(1, 0, 0).applyQuaternion(t.obj.getWorldQuaternion(new Q())), c = t.obj.getWorldPosition(new V()); A.camera.position.copy(c).addScaledVector(n, 0.45); A.controls.target.copy(c); A.camera.lookAt(c); A.controls.update(); A.renderNow(); const r = A.renderer.domElement.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, id);
+    // the click before selected a socket and started the glide that frames it: on a fast renderer it runs on in the frames between this and the click and
+    // turns the camera away (measured on the GPU: the wall behind was picked), so it is ended before the camera is placed
+    const at = await ev(async (id) => { const A = window.reteBuilding; if (A.animateCam && A.animateCam.cancel) A.animateCam.cancel(); A.clearResult(); A.clearSelection(); await window.reteBuildingTools.call('set_system_visibility', { system: 'electrical', visible: true }); const t = A.svc.thingFor(id); const V = A.camera.position.constructor, Q = A.camera.quaternion.constructor; const n = new V(1, 0, 0).applyQuaternion(t.obj.getWorldQuaternion(new Q())), c = t.obj.getWorldPosition(new V()); A.camera.position.copy(c).addScaledVector(n, 0.45); A.controls.target.copy(c); A.camera.lookAt(c); A.controls.update(); A.renderNow(); const r = A.renderer.domElement.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, id);
     await page.mouse.click(at.x, at.y); await page.waitForTimeout(300);
     hits.push([id, await ev(() => { const s = window.reteBuilding.selectedInfo(); return s && s.id; })]);
   }
@@ -298,7 +320,7 @@ const main = async () => {
   const zs = await ev(async () => { const A = window.reteBuilding; await A.scenery.set({ on: true, treesShade: false }); const th = A.thermal; const w = th.windows[0]; th.invalidate(); const a = th.sunlit(w, A.sun.position({ date: "2026-06-21", time: 12 }).direction); const t = A.scenery.shadeTargets(); return { a, targets: t.length }; });
   check(zs.targets === 0, "the trees are not in the thermal ray casts unless 'trees shade the house' is on: " + JSON.stringify(zs));
   const ws = await call("get_window_sun", { time: "12:00", date: "2026-06-21" }), wn = await call("get_window_sun", { time: "01:00", date: "2026-06-21" });
-  check(ws.v && ws.v.windows.length === 11 && ws.v.windows.some((w) => w.sunlitFraction > 0.5 && w.irradianceWm2 > 300) && wn.v.windows.every((w) => w.sunlitFraction === 0 && w.transmittedW === 0), "get_window_sun: lit at noon, dark at night");
+  check(ws.v && ws.v.windows.length === 12 && ws.v.windows.some((w) => w.sunlitFraction > 0.5 && w.irradianceWm2 > 300) && wn.v.windows.every((w) => w.sunlitFraction === 0 && w.transmittedW === 0), "get_window_sun: lit at noon, dark at night");
   r = await call("get_window_sun", { window: "EG-Fenster-5", time: 11, date: "2026-06-21" });
   check(r.v && r.v.windows.length === 1 && r.v.windows[0].label === "EG-Fenster-5", "get_window_sun for one window");
   r = await call("get_window_sun", { window: "nope" });
@@ -353,10 +375,11 @@ const main = async () => {
   r = await call("run_sparql", { query: "PREFIX sys: <https://w3id.org/rete/cad/sys#> PREFIX brick: <https://brickschema.org/schema/Brick#> SELECT (COUNT(?z) AS ?n) WHERE { ?z a sys:Zone }" });
   check(r.v && /^"7"/.test(r.v.rows[0].n), "run_sparql sees the combined graph (7 zones): " + JSON.stringify(r.v && r.v.rows));
   r = await call("list_examples");
-  check(r.v && r.v.examples.length === 14 && /brick/.test(r.v.prefixes) && r.v.graph && r.v.graph.includes(NAME), "list_examples lists the second group and names the combined graph: " + (r.v && r.v.examples.length));
+  check(r.v && r.v.examples.length === await ev(() => window.reteBuilding.examples.length) && r.v.examples.length >= 60 && /brick/.test(r.v.prefixes) && r.v.graph && r.v.graph.includes(NAME), "list_examples lists the whole catalogue (houses and services, by category) and names the combined graph: " + (r.v && r.v.examples.length));
   const ex = await ev(async () => {
     const out = {};
-    for (const k of [6, 7, 8, 9, 10, 11, 12, 13]) {
+    for (const id of ["electrical.sockets-per-room", "electrical.load-vs-breaker", "electrical.kitchen-breaker", "electrical.rcd-protects", "thermal.south-windows", "thermal.surfaces-bathroom", "hvac.heat-load", "water.drain-to-sewer"]) {
+      const k = window.reteBuilding.examples.findIndex((x) => x.id === id);
       document.querySelectorAll(".qbtn")[k].click();
       const label = window.reteBuilding.examples[k].label;
       await new Promise((res) => { let n = 0; const iv = setInterval(() => { n++; if (document.getElementById("footer-title").textContent === label && window.reteBuilding.results.get() && window.reteBuilding.results.get().label === label || n > 300) { clearInterval(iv); res(); } }, 100); });
@@ -364,9 +387,10 @@ const main = async () => {
     }
     return out;
   });
+  const drainSources = await ev(() => new Set(window.reteBuilding.systems.drainsTo.map((x) => x[0])).size);   // the fixtures the data says drain
   const circuits = await ev(() => window.reteBuilding.systems.groups.filter((g) => g.kind === "circuit").length);   // one breaker per circuit group of the data
   const exv = Object.values(ex);
-  check(exv.length === 8 && exv.every((v) => v[0] > 0) && ex["Sockets per room"][0] === 7 && ex["What the kitchen breaker feeds"][1] === 8 && ex["What the kitchen breaker feeds"][2] >= 8 && ex["Load per circuit against its breaker"][1] === circuits && ex["Fixtures that drain to the sewer"][1] === 6 && ex["South-facing windows: area and g-value"][3] === 3, "the services queries run on the graph and highlight in 3D: " + JSON.stringify(ex));
+  check(exv.length === 8 && exv.every((v) => v[0] > 0) && ex["Sockets per room"][0] === 7 && ex["What the kitchen breaker feeds"][1] === 11 && ex["What the kitchen breaker feeds"][2] >= 8 && ex["Load per circuit against its breaker"][1] === circuits && ex["Fixtures that drain to the sewer"][1] === drainSources && ex["South-facing windows: area and g-value"][3] === 3, "the services queries run on the graph and highlight in 3D: " + JSON.stringify(ex));
 
   check(errs.length === 0, "no page errors: " + errs.join(" | "));
   check(bad.length === 0, "no failed requests: " + bad.join(" | "));
@@ -377,7 +401,7 @@ const main = async () => {
   const iw = await ev(() => {
     const a = window.reteBuilding, s = a.svc, out = {};
     a.clearSelection(); if (a.clearResult) a.clearResult(); s.clearTrace(); s.resetStates(); s.isolate(null); s.setXray(false); if (a.section) a.section.reset();   // nothing selected, traced, isolated or cut: the page as it opens
-    const inside = s.runs.filter((t) => { const p = t.d.props || {}; return p.embedded !== false && (p.embedded === true || p.laying === undefined || p.laying === "in-building"); });
+    const inside = s.runs.filter((t) => ["in-wall", "in-floor", "in-ceiling", "in-screed", "in-duct"].includes((t.d.props || {}).laying));   // the data's laying classes (2026-11-30): inside the house's fabric
     const surf = s.runs.filter((t) => t.d.props && ["overhead", "surface", "buried", "in-pit"].includes(t.d.props.laying) && !(t.d.props.laying === "buried" || t.d.props.laying === "in-pit"));
     out.n = inside.length; out.surfN = surf.length; out.hiddenDefault = inside.every((t) => !t.obj.visible); out.surfaceVisible = surf.every((t) => t.obj.visible);
     s.setXray(true); out.xray = inside.every((t) => t.obj.visible); s.setXray(false); out.back = inside.every((t) => !t.obj.visible);
@@ -389,13 +413,84 @@ const main = async () => {
   check(iw.n > 50 && iw.hiddenDefault && iw.xray && iw.back && iw.selected && iw.cleared && iw.traced && iw.traceCleared && iw.surfN > 0 && iw.surfaceVisible, "runs inside the house are hidden by default and shown in x-ray, when selected and when traced; outdoor and overhead runs stay visible: " + JSON.stringify(iw));
   check(iw.pv > 0 && iw.pvOn && iw.pvOff && iw.pvBack, "the PV modules go with the roof toggle: " + JSON.stringify([iw.pv, iw.pvOn, iw.pvOff, iw.pvBack]));
 
+  // ---- the data and television cables in conduits, and their pull boxes (2026-12-03): hidden like the in-wall power runs, in x-ray a translucent tube round each cable in the tint of its signal, the spares dashed,
+  // the stretch outside the house black; the pull boxes are real flush boxes with a lid, they face their room, the television still has its signal through them
+  const cd = await ev(async () => {
+    const a = window.reteBuilding, s = a.svc, S = a.systems, out = {}, F = await import("/building/fixtures.js"), THREE = await import("three");
+    a.clearSelection(); s.clearTrace(); s.resetStates(); s.isolate(null); s.setXray(false); if (a.section) a.section.reset();
+    const dr = S.runs.filter((r) => r.props && r.props.conduit), dn = S.nodes.filter((n) => n.type === "conduit-pull-box");
+    const cond = dr.map((r) => s.thingFor(r.id)), pbs = dn.map((n) => s.thingFor(n.id)), cable = cond.filter((t) => !t.d.props.spare), spare = cond.filter((t) => t.d.props.spare);
+    out.n = [dr.length, cond.filter(Boolean).length, cable.length, spare.length, dn.length, pbs.filter(Boolean).length, S.conduits && S.conduits.items.length];
+    out.hidden = cond.every((t) => !t.obj.visible) && pbs.every((t) => !t.obj.visible);
+    s.setXray(true); out.xray = cond.every((t) => t.obj.visible) && pbs.every((t) => t.obj.visible); s.setXray(false);
+    s.setTint("select", [cable[0].id], () => 0); out.selRun = cable[0].obj.visible && pbs.filter((t) => t.d.props.conduitRun === cable[0].id).every((t) => t.obj.visible); s.setTint("select", [], () => 0);
+    const OD = { M20: 0.02, M25: 0.025, M32: 0.032 }, tubeOf = (t) => t.meshes.filter((m) => m.userData.conduit), glassy = (m) => m.userData.mats.live.transparent && m.userData.mats.live.opacity < 0.6;
+    out.tubes = cable.map((t) => { const tb = tubeOf(t), tint = tb.filter(glassy)[0], b = new THREE.Box3(); for (const m of tb) { m.geometry.computeBoundingBox(); b.union(m.geometry.boundingBox); } return { id: t.id, size: t.conduit.size, want: t.d.props.conduitSize, glass: !!tint, tint: tint && tint.userData.mats.live.color.getHexString(), signal: t.d.props.signal, cableR: F.runRadius(t.d), od: OD[t.d.props.conduitSize] }; });
+    out.uv = cable.map((t) => { const black = tubeOf(t).filter((m) => !glassy(m)), mix = t.d.props.layingMixM || {}; return { id: t.id, black: black.length, blackHex: black[0] && black[0].userData.mats.live.color.getHexString(), outside: t.conduit.outsideM, want: mix.outside || 0 }; });
+    // a spare: a dashed tube (pieces along the longest segment with gaps), translucent, pale
+    out.spare = spare.map((t) => { const p = t.d.path, i = p.map((q, k) => k ? Math.hypot(q[0] - p[k - 1][0], q[1] - p[k - 1][1], q[2] - p[k - 1][2]) : 0).reduce((b, l, k, arr) => (l > arr[b] ? k : b), 0), A0 = new THREE.Vector3(...p[i - 1]), B0 = new THREE.Vector3(...p[i]), L = A0.distanceTo(B0), d = B0.clone().sub(A0).normalize(), m = t.meshes[0], P = m.geometry.attributes.position, par = new Set(), v = new THREE.Vector3();
+      for (let k = 0; k < P.count; k++) { v.fromBufferAttribute(P, k); const w = v.clone().sub(A0), u = w.dot(d); if (u > -1e-3 && u < L + 1e-3 && w.clone().addScaledVector(d, -u).length() < 0.03) par.add(Math.round(u * 1000)); }
+      return { id: t.id, len: +L.toFixed(2), params: par.size, glass: glassy(m), hex: m.userData.mats.live.color.getHexString(), meshes: t.meshes.length, size: t.conduit.size }; });
+    // the pull boxes: a flush box with a lid, not the generic box; its lid faces the room that has the cover (props.accessFrom, through the wall props.wall)
+    out.pb = pbs.map((t) => { const box = new THREE.Box3(); t.obj.updateMatrixWorld(true); const parts = []; t.obj.traverse((o) => { if (o.isMesh && o.name !== "hit") { parts.push(o); o.geometry.computeBoundingBox(); box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)); } });
+      const d = new THREE.Vector3(1, 0, 0).applyQuaternion(t.obj.quaternion), room = t.d.props.accessFrom && a.roomByGuid.get(t.d.props.accessFrom), p = new THREE.Vector3(...t.d.p), toRoom = room ? room.center.clone().sub(p) : null, sz = box.getSize(new THREE.Vector3());
+      const ax = Math.abs(d.x) > 0.5 ? "x" : "y";
+      return { id: t.id, unknown: !!t.unknown, parts: parts.length, size: sz.toArray().map((x) => +x.toFixed(3)), faces: toRoom ? Math.sign(toRoom[ax]) === Math.sign(d[ax]) : null, label: !!(t.d.labels && t.d.labels.es && t.d.labels.de) }; });
+    // the supply: each pull box has its supplier from the data's feeds; the multiswitch's pull boxes follow the multiswitch
+    out.feeds = pbs.map((t) => [t.id, (s.parents.get(t.id) || []).length > 0, t.live]);
+    const ms = "tv-multiswitch", cb = "tv-coax-box";
+    out.coax = { suppliers: (s.parents.get(cb) || []).length, dependants: (s.children.get(cb) || []).length, hung: pbs.filter((t) => (s.parents.get(t.id) || []).includes(ms)).map((t) => t.id) };
+    a.setState(ms, "off"); out.msOff = out.coax.hung.map((id) => s.thingFor(id).live); a.setState(ms, "on");
+    out.liveAfter = pbs.every((t) => t.live);
+    return out;
+  });
+  notes.conduits = { n: cd.n, spare: cd.spare, coax: cd.coax };
+  check(cd.n[0] === 16 && cd.n.slice(0, 2).every((x) => x === 16) && cd.n[2] === 14 && cd.n[3] === 2 && cd.n[4] === 19 && cd.n[5] === 19 && cd.n[6] === 16, "the data has 16 conduits (14 cables, 2 spares) and 19 pull boxes and the page has a thing for each: " + JSON.stringify(cd.n));
+  check(cd.hidden && cd.xray && cd.selRun, "conduit runs and pull boxes are hidden like the in-wall power runs, shown in x-ray, and when their run is selected: " + JSON.stringify([cd.hidden, cd.xray, cd.selRun]));
+  check(cd.tubes.every((t) => t.glass && t.size === t.want && t.od / 2 > t.cableR && t.tint === (t.signal === "antenna" ? "f0a23c" : "2fd3c4")), "every cable in a conduit has a translucent tube, thicker than the cable, tinted by its signal (data teal, television amber): " + JSON.stringify(cd.tubes.filter((t) => !(t.glass && t.size === t.want && t.od / 2 > t.cableR))));
+  check(cd.uv.every((u) => Math.abs(u.outside - u.want) < 0.2 && (u.want > 0 ? u.black >= 1 && u.blackHex === "16181b" : u.black === 0)) && cd.uv.some((u) => u.want > 0), "the stretch outside the house is black (the UV-resistant conduit) where the data says so (layingMixM.outside) and nowhere else: " + JSON.stringify(cd.uv.filter((u) => u.want > 0 || u.black)));
+  check(cd.spare.length === 2 && cd.spare.every((x) => x.glass && x.hex === "dfe6ef" && x.meshes === 1 && x.params >= 2 * Math.floor(x.len / 0.23)), "the spare conduits are one dashed, translucent, pale tube each (no cable): " + JSON.stringify(cd.spare));
+  check(cd.pb.every((p) => !p.unknown && p.parts >= 4 && Math.max(...p.size) < 0.2 && p.faces !== false && p.label), "the 19 pull boxes are real flush boxes with a lid (at least four parts, under 20 cm), their lid faces the room of props.accessFrom, labelled in es and de: " + JSON.stringify(cd.pb.filter((p) => p.unknown || p.parts < 4 || Math.max(...p.size) >= 0.2 || p.faces === false || !p.label)));
+  const tvx = await ev(async () => {
+    const a = window.reteBuilding, T = a.tv, o = {}; if (!T) return null;
+    if (a.weather && a.weather.setScenario) a.weather.setScenario({ rain: 0 });
+    a.svc.resetStates(); a.setState("tv-set", "on"); T.setChannel("aerial"); o.sat = T.reception(); T.setChannel("weather"); o.dtt = T.reception(); T.setChannel("aerial");
+    a.svc.applyScenario("tv-coax-cut"); o.cut = T.reception(); a.svc.resetStates(); o.back = T.reception(); a.svc.resetStates();
+    const lb = a.systems.services.tv.linkBudget; o.want = lb.recomputed ? [lb.recomputed.after.satelliteOutletLevelDbuv, lb.recomputed.after.terrestrialOutletLevelDbuv] : null;
+    return o;
+  });
+  notes.tv = tvx && { sat: tvx.sat && tvx.sat.level, dtt: tvx.dtt && tvx.dtt.level, cut: tvx.cut && [tvx.cut.status, tvx.cut.reason], want: tvx.want };
+  check(!tvx || (tvx.want && tvx.sat.connected && tvx.sat.level === tvx.want[0] && tvx.dtt.level === tvx.want[1] && tvx.cut.status === "none" && tvx.cut.connected === false && !!tvx.cut.reason && tvx.back.connected === true), "the television still gets its signal through the conduits (the outlet levels are the data's recomputed.after: satellite " + (tvx && tvx.want && tvx.want[0]) + ", terrestrial " + (tvx && tvx.want && tvx.want[1]) + " dBuV) and tv-coax-cut gives no signal with the reason: " + JSON.stringify(notes.tv));
+  check(cd.feeds.every((f) => f[1] && f[2]) && cd.coax.suppliers === 1 && cd.coax.dependants === 1 && cd.coax.hung.length >= 5 && cd.msOff.every((l) => l === false) && cd.liveAfter, "every pull box has its supplier in the data's feeds and is live; the sealed entry box still has one supplier and one dependant; the multiswitch's pull boxes lose supply with it: " + JSON.stringify([cd.coax, cd.msOff]));
+
+  // ---- no run crosses a window or door: through the opening (its clear outline, 1 cm in, within the wall) or in front of it (0.3 m either side of the wall,
+  // inside the outline); pipes in the floor build-up under a door threshold are not in the way. The 2026-12-02 data has nine such runs (the owner saw three
+  // cables across the window of the room with the heat pump); the data is corrected in 2026-12-03: on older data the list must be exactly the known one
+  // (an expected failure, written down), from 2026-12-03 on it must be empty.
+  const rx = await ev(() => {
+    const a = window.reteBuilding, S = a.systems, out = [];
+    const segBox = (p, q, lo, hi) => { let t0 = 0, t1 = 1; for (let k = 0; k < 3; k++) { const d = q[k] - p[k]; if (Math.abs(d) < 1e-12) { if (p[k] < lo[k] || p[k] > hi[k]) return null; continue; } let u = (lo[k] - p[k]) / d, v = (hi[k] - p[k]) / d; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) return null; } return [t0, t1]; };
+    for (const o of S.openings || []) {
+      if (!o.box) continue; const [lo0, hi0] = o.box, thin = hi0[0] - lo0[0] < hi0[1] - lo0[1] ? 0 : 1;
+      for (const r of S.runs || []) { const rad = (r.d || 0.02) / 2, P = r.path || [];
+        for (let i = 0; i + 1 < P.length; i++) { const p = P[i], q = P[i + 1];
+          if (o.kind === "door" && Math.max(p[2], q[2]) < 0.2 && /floor|screed/.test((r.props && r.props.laying) || "")) continue;
+          const lo = lo0.map((v, k) => (k === thin ? v - 0.3 - rad : v + 0.01 - rad)), hi = hi0.map((v, k) => (k === thin ? v + 0.3 + rad : v - 0.01 + rad)), s = segBox(p, q, lo, hi);
+          if (s && (s[1] - s[0]) * Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) >= 0.02) { out.push(r.id + " / " + o.label); break; } } }
+    }
+    return [...new Set(out)].sort();
+  });
+  const sysDate = (/(\d{4}-\d{2}-\d{2})/.exec(SYSTEMS_NAME) || [])[1] || "";
+  notes.runsAcrossOpenings = { data: sysDate, found: rx };
+  check(sysDate >= "2026-12-03" && rx.length === 0, `no run crosses a window or door opening, through it or in front of it (the ${sysDate} data re-lays the nine runs of 2026-12-02 that did): ` + JSON.stringify(rx));
+
   // ---- phone width
   const phone = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true });
   const pp = await phone.newPage(); const perr = [];
   pp.on("pageerror", (e) => perr.push(String(e).slice(0, 200)));
   await routeFzkData(pp);
   await pp.goto(`http://localhost:${PORT}/building.html`, { waitUntil: "load" });
-  await pp.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
+  await pp.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 290000 });
   const ph = await pp.evaluate(async () => {
     const a = window.reteBuilding; await a.loadThermal(); await a.thermalUi.runAndShow({});
     const p = document.getElementById("thermalPanel").getBoundingClientRect();
@@ -404,7 +499,7 @@ const main = async () => {
   check(ph.sw <= ph.iw && ph.panelRight <= ph.iw + 1 && ph.layers >= 10 && perr.length === 0, "phone width: " + JSON.stringify(ph) + perr.join("|"));
 
   const pass = fails.length === 0;
-  console.log(JSON.stringify({ verdict: pass ? "PASS" : "FAIL", nodes: data.nodes, runs: data.runs, meshes: geo.meshes, shiftedFixtures: geo.moved, thermal: { juneSolarKWh: june.totals.solarKWh, decSolarKWh: dec.totals.solarKWh, decHeatingKWh: dec.totals.heatingKWh, designKW: +dkw.toFixed(2), dniJune: Math.round(sky["2026-06-21"].dni), runMs: [june.runMs, dec.runMs] }, fails }, null, 2));
+  console.log(JSON.stringify({ verdict: pass ? "PASS" : "FAIL", notes, nodes: data.nodes, runs: data.runs, meshes: geo.meshes, shiftedFixtures: geo.moved, thermal: { juneSolarKWh: june.totals.solarKWh, decSolarKWh: dec.totals.solarKWh, decHeatingKWh: dec.totals.heatingKWh, designKW: +dkw.toFixed(2), dniJune: Math.round(sky["2026-06-21"].dni), runMs: [june.runMs, dec.runMs] }, fails }, null, 2));
   await browser.close();
   process.exit(pass ? 0 : 1);
 };

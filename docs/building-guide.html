@@ -678,13 +678,30 @@ page turns the hours into eleven run-time state variables of the site
 (temperature, wind, irradiance, precipitation, snow depth and others) and into
 what you see: sky, light, clouds, rain, snow, fog and wind in the trees.</p>
 <p>The files are on R2, not in the repository:
-<code>cad/fzk-haus-2016-12-21.rete</code>, <code>cad/fzk-haus-systems-2026-11-29.rete</code> and
+<code>cad/fzk-haus-2016-12-21.rete</code>, <code>cad/fzk-haus-systems-2026-12-03.rete</code> and
 <code>cad/fzk-haus-weather-2026-11-29.rete</code>. The geometry is one Draco-compressed GLB
 of 167 KB. Without the services or the weather file the page still opens, as a
 plain house viewer.</p>
+<h2 id="what-was-added-later-and-what-is-real">What was added later, and what is real</h2>
+<p>The page has grown a second layer of things. Each is marked here as real, designed or simulated, and the page says the same where you meet it.</p>
+<ul>
+<li><strong>The land</strong> (a fourth file, <code>fzk-haus-land-2026-11-30</code>, designed and typical, flagged <code>synthetic</code>): the terrain with a small relief, the kinds of ground (lawn, gravel, paving), soils, 8 trees and 26 shrubs with the room their roots take, growth with a years slider, and leaves that follow the temperature of the weather source. Without the file the ground is flat and the plants are the page's own. The garden around the house is drawn from it, and the covers of the sewer connection, the meter pit and the gully, the mast and the dashed route markers of buried pipes follow the drawn ground.</li>
+<li><strong>The swimming pool and its plant house</strong> (designed, in the services file): the model of its water temperature, level, pH, chlorine, filter and cover is simulated on the weather source, with typical figures. Clicking the cover or the multiport valve is a person's choice and wins over the automatic rule; the log says so.</li>
+<li><strong>Signals</strong> (simulated): mobile, Wi-Fi, FM, DAB+ and GPS strength through the walls, the roof and the trees, as a coverage map, on the phone and in the terminal. The networks and the stations are invented; nothing is measured.</li>
+<li><strong>The television</strong> (designed): a picture on the set when it is on and powered; satellite channels fade in rain by an assumed margin.</li>
+<li><strong>The running line</strong> over the top bar: what the page is and short tips (keys, things to try), in the page's language; it pauses under the pointer and stands still with reduced motion.</li>
+<li><strong>The façade</strong> (decoration, not part of the graph): shutters beside every rectangular window that close (a click on them), flower boxes, pots, a stone path with stepping stones to the pool, a terrace with table and parasol, the house number plate "12" (invented), a sundial, a flagpole and a weathervane on the ridge that turns into the wind.</li>
+<li><strong>Gas, the extract hood and the rainwater</strong> (designed, in the services file; simulated on the page's clock): a propane hob fed from two cylinders that change over, a hood with a make-up air flap, the kitchen's air, gutters and downpipes to a rain barrel and a rain garden that looks wet after rain.</li>
+<li><strong>The year overview</strong>: 365 days by channel (energy, heat, weather, pool) on the active weather source; the heat channels outside the days already run are estimated and say so.</li>
+<li><strong>The session graph</strong>: what the page computes as triples you can query and download, joined to the other graphs.</li>
+<li><strong>Pictures and a thermal camera</strong>: a camera button (<code>P</code>), pictures kept in your browser only, a drawing editor; the thermal camera shows the page's own temperatures and says ESTIMATED.</li>
+<li><strong>Terminal, instruments you can stick on a wall, a selection outline, reset</strong>: the Reset button gives back the initial view, or with <em>Everything</em> a fresh load (pictures and stuck-on instruments are kept: they are stored in the browser and come back with a reload).</li>
+</ul>
 <h2 id="the-page">The page</h2>
 <p><strong>Top bar.</strong> Five menus: View, Layers, Simulate, Tools, About. <code>Ctrl+K</code> opens
-a search over commands, rooms, elements and devices. <code>?</code> lists the keys.</p>
+a search over commands, rooms, elements and devices. <code>?</code> lists the keys. The
+pool, the land and the radio signals open from the Simulate menu and the search
+as well as from the phone in first person.</p>
 <p><strong>Viewport.</strong> Drag to orbit, right-drag to pan, scroll to zoom, click to
 select. Press <code>4</code> for four views (plan, two elevations and 3D) and <code>1</code> to go
 back. A section cuts the house along X, Y or Z. First person puts you on the
@@ -714,10 +731,35 @@ weather now.</p>
 <p><strong>Side panels.</strong> Explore (classes, storeys, search), Display (every switch of what
 is drawn in one place, with Defaults), Services (one switch per system, x-ray,
 isolate, taps, the flow animation), Sun and look, Thermal, Weather, States (doors,
-windows and state variables) and Queries. Services are shown at the start except
+windows and state variables), Materials and Queries. Services are shown at the start except
 the underfloor loops and the structure. Runs inside the house lie in the walls and
 floors: they show in x-ray, with isolate, in a section cut, and for what you
 select or trace.</p>
+<p><strong>Materials.</strong> What the house is made of, each material described in the graph. The panel
+lists about fifty materials in fifteen categories, each with a drawn sample (concrete,
+block, timber, tiles, glass, insulation, solar cells ...), search, category chips and a sort.
+Click one for its properties with units, a letter for where each value comes from (typical,
+assumption, or read from the IFC), the build-ups and elements it is in, how much of it the house
+has, what is bought, and the SPARQL that lists the same facts. <em>Show in 3D</em> lights up everything
+made of it. Three sheets open over the bottom panel: <em>Build-ups</em> (each construction drawn to
+scale, with the computed and the declared U-value; for the exterior wall and the roof also the
+temperature through the layers for an inside and an outside temperature), <em>Quantities</em> (the bill
+of quantities by material or by kind of element, with a chart of mass by category) and <em>Purchase
+list</em> (bags of cement, tiles, timber by length, cable by cross-section ...: net quantity, waste,
+what to order in whole packs). You can try a different waste factor, tick lines off, print the
+list or export it as CSV. There are no prices. Select a wall, a roof or a window and the
+inspector shows its build-up.</p>
+<p><strong>Terminal and ready queries.</strong> The Terminal tab is a command line over the same commands and
+tools as the menus (<code>help</code> lists them; Ctrl+` focuses it, and the search box opens a spotlight
+of the same). The Queries panel groups the ready SPARQL by topic, including the materials and
+quantities; the SPARQL tab can run them on the house and services graph or, for the weather
+joins, on a graph the page builds in the browser.</p>
+<p><strong>First person instruments.</strong> In first person a hotbar holds nine tools: the hand, an
+infrared thermometer, an air quality meter, a laser distance meter, a multimeter, a wall scanner,
+a lux meter, a Geiger counter and a flashlight. Each reads what the page's models say for
+the place you aim at; the measurements are listed and marked. The Geiger counter and the
+garden weather station are simulated: the station shows the weather source's values for the
+site, wind corrected to its height. Double tap Space to fly.</p>
 <p><strong>Inspector.</strong> What is selected: an element, a room, a device, a pipe run, a
 structural member, a surface. A device shows its supply path as a vertical
 stepper from the street to it, and its relations as links. A readings card shows
@@ -749,6 +791,7 @@ tariff and what-if changes (battery size, shading, persons). With a weather
 source on the year is every day of that source; without one it is one typical
 day a month.</li>
 <li><em>Weather</em>: the day and the year of the source, and SPARQL on the weather graph.</li>
+<li><em>Terminal</em>: the command line described above.</li>
 <li><em>Logs</em>: every command and every tool call.</li>
 </ul>
 <p><strong>Reset</strong> (Tools menu) puts back the view, the states, or everything, and can
@@ -763,6 +806,17 @@ size a heat pump with it.</li>
 <li>The energy model is simple and runs on typical climate or on one year of
 reanalysis. It is not a yield forecast and not a quote, the tariffs are round
 figures, and there is no payback figure on purpose.</li>
+<li>The material values are typical textbook values and the build-ups are designed: the IFC names
+few materials and no insulation. The quantities are computed from the model's geometry with
+stated yields and waste, and the purchase list is not a quote. The temperature through a wall
+is a steady-state calculation; condensation is not computed. The 30 % gap between the terrace
+door's computed and declared U-value is in the data and explained there.</li>
+<li>The land is designed and typical, not a survey; its terrain is a few decimetres of relief. The data's flat apron round the house is 1.5 m, the page holds the ground level out to 3.5 m.</li>
+<li>The pool's water model, the signals and the television are simulated with assumed figures. The pool's yearly electricity in the data (1,870 kWh) and the model's (about 2,970 kWh) differ; the data has not been changed.</li>
+<li>Snow lying on the solar modules is drawn from the weather's snow depth. It reduces the energy model's production only as a what-if (Energy tab, "Snow", off by default), by the same share of cover that is drawn. The shade of trees on the modules uses the land's crowns and their foliage by date.</li>
+<li>Closed façade shutters let 15 % of a window's solar gain and daylight through, and the roof window's blind its data's solar factor: both are assumptions of the page, not measured.</li>
+<li>The Geiger counter and the garden weather station are simulated: nothing in the house emits
+radiation and the station has no sensors of its own.</li>
 <li>The weather is a grid cell of 10 to 25 km, not a station at the house. The
 typical year is twelve months of different years. Snow and rain effects are a
 picture of the data, not a weather model.</li>
@@ -773,11 +827,15 @@ structural analysis.</li>
 use core SHACL only.</li>
 </ul>
 <h2 id="agents">Agents</h2>
-<p>In a browser with WebMCP the page registers 73 tools, among them
+<p>In a browser with WebMCP the page registers 122 tools (the count with all four data files on 2026-11-30; <code>window.reteBuildingTools.list()</code> has the live list), among them
 <code>select_element</code>, <code>set_element_state</code>, <code>set_sun</code>, <code>set_section</code>, <code>walk</code>,
 <code>run_sparql</code>, <code>run_shacl</code>, <code>apply_scenario</code>, <code>trace_supply</code>,
 <code>trace_load_path</code>, <code>run_thermal_day</code>, <code>set_value</code>, <code>reset</code>, <code>run_energy_year</code>,
-<code>get_weather</code>, <code>set_weather_scenario</code> and <code>get_readings</code>. The page
+<code>get_weather</code>, <code>set_weather_scenario</code>, <code>get_readings</code>, the materials tools
+(<code>list_materials</code>, <code>get_material</code>, <code>list_buildups</code>, <code>get_buildup</code>, <code>get_quantities</code>,
+<code>get_purchase_list</code>), <code>run_terminal_command</code>, the instruments (<code>list_instruments</code>,
+<code>select_instrument</code>, <code>take_measurement</code>, <code>get_measurements</code>, <code>set_flying</code>) and
+<code>preview_scenario</code>, <code>check_expectations</code> and <code>query_state_graph</code> for scenarios, <code>take_photo</code>, <code>list_photos</code>, <code>annotate_photo</code> and <code>export_photo</code> for pictures, <code>get_session_stats</code>, <code>query_session</code>, <code>get_session_inputs</code>, <code>explain_result</code> and <code>download_session</code> for the session graph, <code>get_pool_state</code>, <code>set_pool</code>, <code>run_pool_day</code> and <code>pool_backwash</code>, <code>get_land_at</code>, <code>list_trees</code>, <code>get_tree</code>, <code>set_land_years</code> and <code>get_phenology</code>, <code>place_instrument</code>, <code>list_placed_instruments</code> and <code>remove_placed_instrument</code>, the signal tools (<code>get_signal_at</code>, <code>get_coverage_map</code>, <code>get_gnss_sky</code>, <code>set_signal_params</code>) and the year overview's (<code>get_year_summary</code>, <code>get_year_channel</code>, <code>find_days</code>, <code>compute_year</code>). The page
 follows what the agent does and the Logs tab records each call. Without WebMCP
 nothing is registered. The same calls are on <code>window.reteBuildingTools</code>.</p>
 <h2 id="the-same-data-in-the-playground">The same data in the playground</h2>

@@ -5,6 +5,7 @@ import * as LOG from './logs.js';
 import { initDashboard, onSide, onTab } from './dashboard.js';
 import { initStatusbar } from './statusbar.js';
 import { initConsole } from './console.js';
+import { initTerminal } from './terminal.js';
 import { initGraphTab } from './graph-tab.js';
 import { initActions } from './actions.js';
 import { initViewportUi } from './viewport-ui.js';
@@ -13,12 +14,16 @@ import { initDisplayPanel } from './display-panel.js';
 import { $ } from './shared.js';
 import { renderExplorer } from './statevars-ui.js';
 import { t } from './i18n.js';
+import { initMaterialsBoot } from './materials-boot.js';
 
 export function initShell() {
   LOG.subscribeApp();
   const shell = initDashboard();
   initStatusbar();
   initConsole();
+  initTerminal();
+  initMaterialsBoot();   // the Materials section loads when its panel opens (materials-boot.js)
+  import('./signals-ui.js').then(m => m.bootSignals()).catch(e => console.warn('[building] the simulated signals did not start', e));   // defines app.signals; computes nothing until used (signals-ui.js)
   if (app.pendingResult) { const [r, o] = app.pendingResult; app.pendingResult = null; app.results.show(r, o); }
   // the log tab, its unread badge
   const lg = LOG.mountLogs($('tp-logs')); app.logsUi = lg;
@@ -31,6 +36,7 @@ export function initShell() {
   initViewportUi();
   initDisplayPanel();
   initValidate();
+  import('./yearview-ui.js').then(m => m.initYearview()).catch(e => console.error('[building] the year overview did not start', e));   // the year overview (yearview.js): its code is small until it opens
   // the thermal model loads when its panel opens
   onSide('thermal', () => {
     if (!app.svc) { $('thermSec').innerHTML = `<p class="note">${t('The thermal day needs the services layer, which is not loaded.')}</p>`; return; }

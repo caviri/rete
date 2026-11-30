@@ -1,0 +1,36 @@
+// Translations for crouching in first person (walk.js) and the television's picture (tv-live.js).
+// Keys are the English texts passed to t().
+export default {
+  es: {
+    'W A S D move · Shift run · Ctrl/⌘ or C crouch · Space jump · Space ×2 fly · mouse look · click or E use · 1–9 tools · Tab more · T stick · right click menu · X or Esc free the mouse · F leave': 'W A S D mover · Mayús correr · Ctrl/⌘ o C agacharse · Espacio saltar · Espacio ×2 volar · ratón mirar · clic o E usar · 1–9 herramientas · Tab más · T fijar · clic derecho menú · X o Esc liberan el ratón · F salir',
+    'No antenna outlet': 'Sin toma de antena', 'FZK-Haus from above, a slow turn': 'FZK-Haus desde arriba, un giro lento',
+    'Weather forecast': 'Previsión del tiempo', 'No weather source is active': 'Ninguna fuente meteorológica activa',
+    'today {lo} to {hi} °C': 'hoy de {lo} a {hi} °C', 'wind {v} m/s': 'viento {v} m/s', 'rain {v} mm/h': 'lluvia {v} mm/h',
+    'From the weather graph of this page': 'Del grafo del tiempo de esta página', 'Test card': 'Carta de ajuste',
+    'House status': 'Estado de la casa', 'simulated': 'simulado', 'Solar now': 'Solar ahora', 'Battery': 'Batería', 'House load': 'Consumo de la casa',
+    'Tuning…': 'Sintonizando…', 'Receiving… {n} of {m}': 'Recibiendo… {n} de {m}', 'Room temperatures': 'Temperaturas de las habitaciones',
+'Simulated values of this page, not a live feed': 'Valores simulados de esta página, no una señal en directo',
+    'Rete House monitor': 'Monitor de la casa Rete', 'No signal': 'Sin señal', 'The picture is back when the aerial signal is': 'La imagen vuelve cuando vuelve la señal de antena',
+    'weak signal': 'señal débil', 'Signal': 'Señal', 'margin': 'margen', 'HDMI input, no aerial needed': 'Entrada HDMI, no necesita antena', 'no signal at the outlet': 'sin señal en la toma',
+    'satellite Astra 19.2 E': 'satélite Astra 19,2 E', 'terrestrial DVB-T2': 'terrestre DVB-T2', '{v} mm/h of {kind}': '{v} mm/h de {kind}', 'snow': 'nieve', 'rain': 'lluvia', 'dry': 'seco',
+    'Next channel': 'Canal siguiente', 'Previous channel': 'Canal anterior', 'Hide signal info': 'Ocultar la info de señal', 'Signal info': 'Info de señal',
+    'State': 'Estado', 'Channel': 'Canal', 'Picture quality': 'Calidad de imagen', 'not powered': 'sin alimentación', 'no signal': 'sin señal', 'HDMI input': 'Entrada HDMI',
+    'Rete Aerial': 'Rete Antena', 'Rete Weather': 'Rete Tiempo', 'Rete Test': 'Rete Ajuste', 'House monitor': 'Monitor de la casa',
+  },
+  de: {
+    'W A S D move · Shift run · Ctrl/⌘ or C crouch · Space jump · Space ×2 fly · mouse look · click or E use · 1–9 tools · Tab more · T stick · right click menu · X or Esc free the mouse · F leave': 'W A S D gehen · Umschalt rennen · Strg/⌘ oder C ducken · Leertaste springen · Leertaste ×2 fliegen · Maus umsehen · Klick oder E benutzen · 1–9 Werkzeuge · Tab mehr · T anbringen · Rechtsklick Menü · X oder Esc geben die Maus frei · F verlassen',
+    'No antenna outlet': 'Keine Antennendose', 'FZK-Haus from above, a slow turn': 'FZK-Haus von oben, eine langsame Drehung',
+    'Weather forecast': 'Wettervorhersage', 'No weather source is active': 'Keine Wetterquelle aktiv',
+    'today {lo} to {hi} °C': 'heute {lo} bis {hi} °C', 'wind {v} m/s': 'Wind {v} m/s', 'rain {v} mm/h': 'Regen {v} mm/h',
+    'From the weather graph of this page': 'Aus dem Wettergraphen dieser Seite', 'Test card': 'Testbild',
+    'House status': 'Hausstatus', 'simulated': 'simuliert', 'Solar now': 'Solar jetzt', 'Battery': 'Batterie', 'House load': 'Hauslast',
+    'Tuning…': 'Sendersuche…', 'Receiving… {n} of {m}': 'Empfange… {n} von {m}', 'Room temperatures': 'Raumtemperaturen',
+'Simulated values of this page, not a live feed': 'Simulierte Werte dieser Seite, kein Live-Signal',
+    'Rete House monitor': 'Rete Hausmonitor', 'No signal': 'Kein Signal', 'The picture is back when the aerial signal is': 'Das Bild kommt zurück, wenn das Antennensignal wieder da ist',
+    'weak signal': 'schwaches Signal', 'Signal': 'Signal', 'margin': 'Reserve', 'HDMI input, no aerial needed': 'HDMI-Eingang, keine Antenne nötig', 'no signal at the outlet': 'kein Signal an der Dose',
+    'satellite Astra 19.2 E': 'Satellit Astra 19,2° Ost', 'terrestrial DVB-T2': 'terrestrisch DVB-T2', '{v} mm/h of {kind}': '{v} mm/h {kind}', 'snow': 'Schnee', 'rain': 'Regen', 'dry': 'trocken',
+    'Next channel': 'Nächster Sender', 'Previous channel': 'Voriger Sender', 'Hide signal info': 'Signalinfo ausblenden', 'Signal info': 'Signalinfo',
+    'State': 'Zustand', 'Channel': 'Sender', 'Picture quality': 'Bildqualität', 'not powered': 'ohne Strom', 'no signal': 'kein Signal', 'HDMI input': 'HDMI-Eingang',
+    'Rete Aerial': 'Rete Antenne', 'Rete Weather': 'Rete Wetter', 'Rete Test': 'Rete Test', 'House monitor': 'Hausmonitor',
+  },
+};

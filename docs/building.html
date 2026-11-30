@@ -47,7 +47,7 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
     --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-lg:15px; --fs-xl:18px;
     --font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
     --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
-    --hit:28px; --bar-h:40px; --status-h:24px; --rail-w:48px;
+    --hit:28px; --bar-h:40px; --status-h:24px; --rail-w:48px; --mq-h:20px;
     /* legacy names used by older rules */
     --panel:var(--s1); --panel2:var(--s2);
     color-scheme:dark;
@@ -147,14 +147,37 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
   .nlist,.svc-list{list-style:none;margin:4px 0;padding:0;max-height:220px;overflow:auto}
   .nlist li,.svc-list li{display:flex;justify-content:space-between;gap:8px;padding:3px 6px;border-radius:var(--r1);cursor:pointer;font-size:var(--fs-sm)}
   .nlist li:hover,.svc-list li:hover,.nlist li:focus-visible,.svc-list li:focus-visible{background:var(--s3)} .nlist .m,.svc-list .m{color:var(--dim)}
-  .tabs{display:flex;gap:0;align-items:stretch;overflow-x:auto;scrollbar-width:none}
+  .tabs{display:flex;gap:0;align-items:stretch;overflow-x:auto;scrollbar-width:none;scroll-behavior:smooth;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs-wrap{position:relative;display:flex;align-items:stretch;flex:1;min-width:0}
+  .tabs-wrap .tabs{flex:1;min-width:0}
+  .tabs-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:2;background:var(--s1);box-shadow:var(--shadow-1)} .tabs-nav.prev{left:2px} .tabs-nav.next{right:2px} .tabs-nav[hidden]{display:none}
+  .tabs-wrap.can-l::before,.tabs-wrap.can-r::after{content:"";position:absolute;top:0;bottom:0;width:26px;pointer-events:none;z-index:1}
+  .tabs-wrap.can-l::before{left:0;background:linear-gradient(90deg,var(--s1),transparent)} .tabs-wrap.can-r::after{right:0;background:linear-gradient(270deg,var(--s1),transparent)}
   .tab{display:inline-flex;align-items:center;gap:6px;min-height:max(30px,var(--hit));padding:0 var(--sp-3);background:transparent;border:0;border-bottom:2px solid transparent;color:var(--ink2);font-size:var(--fs-sm);white-space:nowrap}
   .tab:hover{color:var(--ink);background:var(--s3)} .tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
   .tab .badge.hot{background:var(--accent);color:var(--accent-ink)}
   .tip{position:fixed;z-index:90;max-width:260px;padding:4px 8px;background:var(--s3);color:var(--ink);border:1px solid var(--line2);border-radius:var(--r2);font-size:var(--fs-xs);box-shadow:var(--shadow-2);pointer-events:none}
 
   /* ============ the shell ============ */
-  #app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--bar-h) minmax(0,1fr) auto var(--status-h);height:100vh;height:100dvh;min-width:0}
+  #app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--mq-h) var(--bar-h) minmax(0,1fr) auto var(--status-h);height:100vh;height:100dvh;min-width:0}
+  /* a thin line of running text over the top bar: what this page is */
+  #mq{overflow:hidden;white-space:nowrap;display:flex;align-items:center;min-width:0;background:var(--s2);border-bottom:1px solid var(--line);color:var(--ink2,var(--ink));font-size:11px;line-height:1;letter-spacing:.02em;position:relative;z-index:31}
+  #mq .mq-t{display:inline-block;flex:none;padding-left:100%;animation:mq-run 46s linear infinite;will-change:transform}
+  #mq:hover .mq-t,#mq:focus-within .mq-t{animation-play-state:paused}
+  #mq .mq-t>*{margin-right:.45em}
+  /* with the script: the same sequence laid out as often as the width needs plus once, moved by exactly one sequence: never a gap */
+  #mq .mq-t.mq-js{padding-left:0;animation:mq-loop var(--mq-dur,60s) linear infinite}
+  #mq .mq-t.mq-js>*{margin-right:0}
+  #mq .mq-u{display:inline-block}
+  #mq .mq-u>*{margin-right:.5em}
+  #mq .mq-i>a{margin-left:.35em}
+  #mq .mq-dot{opacity:.55;margin-left:.25em;margin-right:.75em}
+  @keyframes mq-loop{from{transform:translateX(0)}to{transform:translateX(calc(-1 * var(--mq-unit,100%)))}}
+  #mq a{color:var(--accent,inherit);text-decoration:none}
+  #mq a:hover,#mq a:focus-visible{text-decoration:underline}
+  @keyframes mq-run{from{transform:translateX(0)}to{transform:translateX(-100%)}}
+  @media (prefers-reduced-motion:reduce){#mq .mq-t{animation:none !important;padding-left:var(--sp-3);overflow:hidden;text-overflow:ellipsis;max-width:100%}}
   #topbar{display:flex;align-items:center;gap:var(--sp-2);padding:0 var(--sp-2) 0 var(--sp-3);background:var(--s1);border-bottom:1px solid var(--line);min-width:0;position:relative;z-index:30}
   .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:var(--fs-lg);letter-spacing:.2px;margin-right:var(--sp-2);white-space:nowrap}
   .brand .logo{width:20px;height:20px;color:var(--accent)}
@@ -179,13 +202,21 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
   .mi .m{margin-left:auto;color:var(--dim);font-size:var(--fs-xs);padding-left:12px}
   .mh{padding:8px 12px 2px 28px;font-size:var(--fs-xs);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
   .msep{height:1px;background:var(--line);margin:4px 0}
-  #palette{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-start;justify-content:center;padding-top:12vh;background:var(--scrim)}
-  #palette .box{width:min(620px,94vw);background:var(--s1);border:1px solid var(--line2);border-radius:var(--r3);box-shadow:var(--shadow-2);overflow:hidden}
-  #palette input{width:100%;min-height:44px;padding:0 var(--sp-4);background:transparent;border:0;border-bottom:1px solid var(--line);font-size:var(--fs-lg);color:var(--ink)} #palette input:focus{outline:none}
-  #palList{max-height:min(52vh,420px);overflow:auto;padding:4px}
+  #palette{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-start;justify-content:center;padding-top:min(33vh,260px);background:var(--scrim)}
+  #palette .box{width:min(680px,94vw);background:var(--s1);border:1px solid var(--line2);border-radius:var(--r3);box-shadow:var(--shadow-2);overflow:hidden}
+  #palette .pal-in{display:flex;align-items:center;gap:10px;padding:0 var(--sp-4);border-bottom:1px solid var(--line)} #palette .pal-in .ico{width:20px;height:20px;flex:none;color:var(--dim)}
+  #palette input{flex:1;min-width:0;min-height:54px;padding:0;background:transparent;border:0;font-size:var(--fs-xl);color:var(--ink)} #palette input:focus{outline:none}
+  .pal-hint{padding:5px var(--sp-4);font-size:var(--fs-xs);color:var(--dim);border-bottom:1px solid var(--line);min-height:24px}
+  .pg{padding:8px 12px 2px;font-size:var(--fs-xs);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+  .pi .pico{flex:none;width:20px;display:inline-flex;color:var(--dim)} .pi .pico .ico{width:16px;height:16px} .pi[aria-selected="true"] .pico{color:var(--accent)}
+  .pi .pl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pi .kind{margin-left:6px;padding:0 6px;border-radius:99px;background:var(--s3)}
+  .pi .tag{overflow:hidden;text-overflow:ellipsis;max-width:46%} .pi .tag.key{font-family:var(--mono);padding:1px 6px;border:1px solid var(--line);border-radius:4px;background:var(--s2)}
+  .pal-foot kbd{font-family:var(--mono);padding:0 4px;border:1px solid var(--line);border-radius:3px}
+  #palList{max-height:min(46vh,400px);overflow:auto;padding:4px}
   .pi{display:flex;align-items:center;gap:10px;min-height:34px;padding:0 var(--sp-3);border-radius:var(--r2);cursor:pointer;font-size:var(--fs-md)}
   .pi[aria-selected="true"]{background:var(--accent-weak);box-shadow:inset 2px 0 0 var(--accent)} .pi .tag{margin-left:auto;color:var(--dim);font-size:var(--fs-xs);white-space:nowrap}
-  .pi .kind{flex:none;width:62px;color:var(--dim);font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.05em}
+  .pi .kind{flex:none;color:var(--dim);font-size:var(--fs-xs)}
   .pal-foot{display:flex;gap:var(--sp-3);padding:6px var(--sp-3);border-top:1px solid var(--line);font-size:var(--fs-xs);color:var(--dim)}
 
   /* workspace */
@@ -237,7 +268,32 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
   #hud{position:absolute;left:12px;top:10px;background:var(--overlay);border:1px solid var(--line);border-radius:var(--r3);padding:5px 10px;font-size:var(--fs-xs);color:var(--ink2);max-width:260px;z-index:7;pointer-events:none}
   #legend{position:absolute;left:12px;bottom:10px;z-index:7;background:var(--overlay);backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:var(--r3);padding:7px 10px;font-size:var(--fs-xs)}
   #legend .row{margin:1px 0;justify-content:flex-start;gap:7px}
-  #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--ink2);background:var(--overlay);z-index:12}
+  /* the loading screen: a full splash until the house is on screen, then a small card in the corner until everything is there */
+  #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--ink2);background:radial-gradient(120% 90% at 50% 38%,var(--s2),var(--bg) 70%);z-index:12;opacity:1;transition:opacity .45s ease,background-color .45s ease}
+  #loading .ld-card{display:flex;flex-direction:column;align-items:center;gap:10px;padding:22px 26px;min-width:250px;border-radius:var(--r3);transition:transform .45s ease}
+  #loading .ld-house{width:132px;height:92px;fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  #loading .ld-ground{stroke:var(--line2)}
+  #loading .ld-l{stroke-dasharray:100;stroke-dashoffset:100;animation:ld-draw 1.5s ease forwards}
+  #loading .ld-l.d2{animation-delay:.25s} #loading .ld-l.d3{animation-delay:.6s;stroke:var(--ink2)} #loading .ld-l.d4{animation-delay:.95s;stroke:var(--ink3,var(--ink2));stroke-width:1.4}
+  #loading .ld-sun{fill:var(--warn,#f5b301);stroke:none;opacity:0;animation:ld-rise 1.4s .5s ease forwards}
+  @keyframes ld-draw{to{stroke-dashoffset:0}} @keyframes ld-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  #loading .ld-title{font-size:18px;font-weight:650;color:var(--ink);letter-spacing:.2px}
+  #loading .ld-sub{font-size:var(--fs-sm)}
+  #loading .ld-steps{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:5px;font-size:var(--fs-xs);min-width:210px}
+  #loading .ld-steps li{display:flex;align-items:center;gap:8px;opacity:.55}
+  #loading .ld-steps li::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--line2);box-sizing:border-box}
+  #loading .ld-steps li.on{opacity:1;color:var(--ink)} #loading .ld-steps li.on::before{border-color:var(--accent);border-top-color:transparent;animation:ld-spin .8s linear infinite}
+  #loading .ld-steps li.done{opacity:.9} #loading .ld-steps li.done::before{border-color:var(--ok,#3fb27f);background:var(--ok,#3fb27f)}
+  #loading .ld-steps li.fail::before{border-color:var(--warn,#f5b301);background:var(--warn,#f5b301)}
+  @keyframes ld-spin{to{transform:rotate(360deg)}}
+  #loading #lmsg:empty{display:none}
+  #loading.mini{inset:auto;left:50%;top:12px;transform:translateX(-50%);background:transparent;pointer-events:none;align-items:flex-start}
+  #loading.mini .ld-card{background:var(--overlay);backdrop-filter:blur(6px);border:1px solid var(--line);box-shadow:var(--shadow-2);padding:8px 12px;gap:6px;min-width:0}
+  #loading.mini .ld-house,#loading.mini .ld-title,#loading.mini .ld-sub,#loading.mini #bar{display:none}
+  #loading.mini .ld-steps{grid-auto-flow:column;gap:12px;margin:0;min-width:0} #loading.mini .ld-steps li.done span{display:none}
+  #loading.out{opacity:0}
+  @media (max-width:640px){#loading.mini .ld-steps{grid-auto-flow:row;gap:3px}}
+  @media (prefers-reduced-motion:reduce){#loading,#loading .ld-card{transition:none}#loading .ld-l{animation:none;stroke-dashoffset:0}#loading .ld-sun{animation:none;opacity:1}#loading .ld-steps li.on::before{animation:none;border-top-color:var(--accent)}}
   #bar{width:220px;height:5px;background:var(--s3);border-radius:4px;overflow:hidden} #bar>i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
   #loading[style*="display: none"]{pointer-events:none}
   .pop{position:absolute;z-index:11;background:var(--s1);border:1px solid var(--line2);border-radius:var(--r3);box-shadow:var(--shadow-2);padding:var(--sp-3);width:min(320px,calc(100% - 24px))}
@@ -251,12 +307,12 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
   #bottom.closed{height:auto !important}
   #bottom.closed .bt-body{display:none}
   .bt-bar{display:flex;align-items:center;gap:var(--sp-1);padding:0 var(--sp-2);min-height:32px;border-bottom:1px solid var(--line);flex:none;background:var(--s1)}
-  .bt-bar .tabs{flex:1;min-width:0}
+  .bt-bar .tabs,.bt-bar .tabs-wrap{flex:1;min-width:0}
   #bottom.closed .bt-bar{border-bottom:0}
   .bt-body{position:relative;flex:1;min-height:0;display:flex}
   .tp{display:none;flex:1;min-width:0;min-height:0;overflow:auto;flex-direction:column} .tp.on{display:flex}
   #rzBot{top:-3px}
-  #bottom.max{position:absolute;left:0;right:0;bottom:0;top:var(--bar-h);height:auto !important;z-index:20}
+  #bottom.max{position:absolute;left:0;right:0;bottom:0;top:calc(var(--bar-h) + var(--mq-h));height:auto !important;z-index:20}
   .tp-bar{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-2) var(--sp-3);border-bottom:1px solid var(--line);flex:none;flex-wrap:wrap;font-size:var(--fs-sm)}
   .tp-bar .grow{flex:1}
   .tp-scroll{flex:1;min-height:0;overflow:auto}
@@ -352,7 +408,8 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
   .scen-out details{margin:3px 0} .scen-out summary{cursor:pointer}
 
   /* status bar */
-  #statusbar{grid-row:4;display:flex;align-items:center;gap:2px;padding:0 var(--sp-2);background:var(--s1);border-top:1px solid var(--line);font-size:var(--fs-xs);color:var(--ink2);overflow:hidden;white-space:nowrap}
+  /* the last row of #app's grid whatever rows come above it (it was row 4: with the running line's row the bottom panel was pushed below the screen) */
+  #statusbar{grid-row:-2 / -1;display:flex;align-items:center;gap:2px;padding:0 var(--sp-2);background:var(--s1);border-top:1px solid var(--line);font-size:var(--fs-xs);color:var(--ink2);overflow:hidden;white-space:nowrap}
   .st{display:inline-flex;align-items:center;gap:5px;height:calc(var(--status-h) - 2px);padding:0 7px;border-radius:var(--r1);background:transparent;border:0;color:inherit;font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
   button.st:hover{background:var(--s3);color:var(--ink)} .st .ico{width:12px;height:12px}
   .st.act{color:var(--accent)} .st.grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;justify-content:flex-start}
@@ -408,15 +465,16 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
     #menubar{display:none} #menuAll{display:inline-flex}
     #topright .seg.hide-sm,#topright .hide-sm{display:none}
     #work{grid-template-columns:0 0 minmax(0,1fr) 0;grid-template-rows:minmax(0,1fr)}
-    #rail{position:fixed;left:0;right:0;bottom:0;top:auto;height:54px;flex-direction:row;justify-content:space-around;padding:0 4px env(safe-area-inset-bottom);border-right:0;border-top:1px solid var(--line);z-index:40;width:auto}
-    #rail .grow{display:none} .rb{width:auto;flex:1;height:50px}
+    #rail{position:fixed;left:0;right:0;bottom:0;top:auto;height:54px;flex-direction:row;justify-content:space-around;padding:0 2px env(safe-area-inset-bottom);border-right:0;border-top:1px solid var(--line);z-index:40;width:auto}
+    #rail .grow{display:none} .rb{width:auto;flex:1 1 0;min-width:0;height:50px;padding:0}
+    .rb span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* nine entries must fit 390 px */
     .rb[aria-selected="true"]::before{left:8px;right:8px;top:-1px;bottom:auto;width:auto;height:3px}
     #app{padding-bottom:54px}
     #side{position:fixed;left:0;right:0;bottom:54px;top:auto;max-height:62vh;height:62vh;z-index:35;border-right:0;border-top:1px solid var(--line2);border-radius:14px 14px 0 0;box-shadow:var(--shadow-2)}
     #inspector{position:fixed;left:0;right:0;bottom:54px;top:auto;width:auto;max-height:54vh;height:54vh;z-index:36;border-left:0;border-top:1px solid var(--line2);border-radius:14px 14px 0 0}
     #rzSide,#rzInsp{display:none}
     .sheet-grip{display:block;width:36px;height:4px;border-radius:2px;background:var(--line2);margin:6px auto 0;flex:none}
-    #bottom{position:fixed;left:0;right:0;bottom:54px;top:auto;z-index:37;height:calc(100dvh - var(--bar-h) - 54px - var(--status-h)) !important;border-radius:14px 14px 0 0;box-shadow:var(--shadow-2)}
+    #bottom{position:fixed;left:0;right:0;bottom:54px;top:auto;z-index:37;height:calc(100dvh - var(--mq-h) - var(--bar-h) - 54px - var(--status-h)) !important;border-radius:14px 14px 0 0;box-shadow:var(--shadow-2)}
     #bottom.closed{height:auto !important;position:relative;inset:auto;z-index:0;box-shadow:none;border-radius:0}   /* the closed tab strip stays under the sheets */
     #rzBot{display:none}
     .dlg-body{grid-template-columns:1fr} .dlg-nav{display:flex;border-right:0;border-bottom:1px solid var(--line);overflow-x:auto;padding:4px} .dlg-nav a{white-space:nowrap}
@@ -445,6 +503,8 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
 <body>
 <a class="skip" href="#stage" data-i18n>Skip to the 3D view</a>
 <div id="app">
+  <!-- ===== the running line: what this page is ===== -->
+  <div id="mq" role="note" aria-label="About this page" data-i18n-aria><div class="mq-t"><span data-i18n>This is a project exploring a fully functional house and its systems using RDF, in</span><a href="https://dotrete.io" target="_blank" rel="noopener">dotrete.io</a><span>·</span><span data-i18n>This is a static semantic web app.</span><span>·</span><a href="https://h4ck1ng.science" target="_blank" rel="noopener">h4ck1ng.science</a></div></div>
   <!-- ===== top bar ===== -->
   <header id="topbar" role="banner">
     <div class="brand"><svg class="logo ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg><span>FZK-Haus</span></div>
@@ -544,9 +604,13 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
           <details class="sec" open><summary data-i18n>State variables</summary><div class="sec-b" id="varBody"><p class="note" data-i18n>Select a room, surface or device to see its variables.</p></div></details>
         </div>
       </section>
+      <section class="pane" id="pane-materials" data-pane="materials" aria-label="Materials" data-i18n-aria hidden>
+        <div class="pane-head"><h2 data-i18n>Materials</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
+        <div class="pane-body"><div id="mtBody"><div class="pad"><p class="note" data-i18n>Loading the materials when this panel opens.</p></div></div></div>
+      </section>
       <section class="pane" id="pane-query" data-pane="query" aria-label="Ready queries" data-i18n-aria hidden>
         <div class="pane-head"><h2 data-i18n>Ready queries</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
-        <div class="pane-body"><div class="pad"><p class="note" data-i18n>Real SPARQL against the graph. A click runs it; rows show in Results and highlight in 3D.</p><div id="queries"></div><button class="btn" type="button" id="openConsole" data-i18n style="margin-top:10px;width:100%">Open the console</button><div id="qmeta" class="note" style="margin-top:8px" hidden></div></div></div>
+        <div class="pane-body"><div class="pad"><p class="note" data-i18n>Real SPARQL against the graph. A click runs it; rows show in Results and highlight in 3D.</p><div id="queries"></div><button class="btn" type="button" id="openConsole" data-i18n style="margin-top:10px;width:100%">Open SPARQL</button><div id="qmeta" class="note" style="margin-top:8px" hidden></div></div></div>
       </section>
     </aside>
     <div class="rz" id="rzSide" role="separator" aria-orientation="vertical" aria-label="Resize the side panel" data-i18n-aria tabindex="0"></div>
@@ -563,7 +627,28 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
         </div>
         <div id="sectionPop" class="pop" role="dialog" aria-label="Section cuts" data-i18n-aria hidden></div>
         <div id="notice" role="status" aria-live="polite" hidden></div>
-        <div id="loading"><div data-i18n>Loading the building…</div><div id="bar"><i></i></div><div id="lmsg" class="muted"></div></div>
+        <div id="loading" role="status" aria-live="polite">
+          <div class="ld-card">
+            <svg class="ld-house" viewBox="0 0 120 84" aria-hidden="true">
+              <path class="ld-ground" d="M6 74h108"/>
+              <path class="ld-l" pathLength="100" d="M22 74V40L60 14l38 26v34"/>
+              <path class="ld-l d2" pathLength="100" d="M14 44L60 10l46 34"/>
+              <path class="ld-l d3" pathLength="100" d="M52 74V54h16v20M30 48h14v12H30zM76 48h14v12H76z"/>
+              <path class="ld-l d4" pathLength="100" d="M66 22l22 15M70 27l14 9.5M74 32l6 4"/>
+              <circle class="ld-sun" cx="102" cy="14" r="5"/>
+            </svg>
+            <div class="ld-title">FZK-Haus</div>
+            <div class="ld-sub" data-i18n>Loading the building…</div>
+            <div id="bar"><i></i></div>
+            <ol class="ld-steps">
+              <li data-step="model"><span data-i18n>The model</span></li>
+              <li data-step="finish"><span data-i18n>Materials, doors and windows</span></li>
+              <li data-step="services"><span data-i18n>Services</span></li>
+              <li data-step="around"><span data-i18n>Surroundings and weather</span></li>
+            </ol>
+            <div id="lmsg" class="muted"></div>
+          </div>
+        </div>
       </div>
       <button class="edge-h" id="hSide" type="button" aria-label="Show the side panel" aria-expanded="false" title="Show the side panel" data-i18n-aria data-i18n-title hidden></button>
       <button class="edge-h" id="hInsp" type="button" aria-label="Show the inspector" aria-expanded="false" title="Show the inspector" data-i18n-aria data-i18n-title hidden></button>
@@ -583,11 +668,12 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
     <div class="bt-bar"><div class="tabs" id="btTabs" role="tablist" aria-label="Bottom panel tabs" data-i18n-aria></div><span id="btActions" style="display:flex;gap:2px"></span></div>
     <div class="bt-body" id="btBody">
       <div class="tp" id="tp-console" role="tabpanel" data-tab="console"></div>
+      <div class="tp" id="tp-terminal" role="tabpanel" data-tab="terminal"></div>
       <div class="tp" id="tp-results" role="tabpanel" data-tab="results">
         <div class="tp-bar"><b id="footer-title" data-i18n>Results</b><span id="footer-count" class="muted"></span><span class="grow"></span>
           <input id="resFilter" class="inp" type="search" placeholder="Filter rows" aria-label="Filter rows" data-i18n-ph data-i18n-aria style="width:160px">
           <button class="btn sm" type="button" id="resCsv" data-i18n>Copy CSV</button><button class="btn sm" type="button" id="resJson" data-i18n>Copy JSON</button><button class="btn sm" type="button" id="resClear" data-i18n>Clear</button></div>
-        <div class="tp-scroll" id="resScroll"><div class="empty" id="resEmpty" data-i18n style="padding:var(--sp-4)">No result yet. Run a ready query or write one in the Console.</div><table id="results" class="tbl" hidden></table></div>
+        <div class="tp-scroll" id="resScroll"><div class="empty" id="resEmpty" data-i18n style="padding:var(--sp-4)">No result yet. Run a ready query or write one in the SPARQL tab.</div><table id="results" class="tbl" hidden></table></div>
       </div>
       <div class="tp" id="tp-validate" role="tabpanel" data-tab="validate"></div>
       <div class="tp" id="tp-graph" role="tabpanel" data-tab="graph"></div>
@@ -600,6 +686,7 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
       <div class="tp" id="tp-energy" role="tabpanel" data-tab="energy"></div>
       <div class="tp" id="tp-weather" role="tabpanel" data-tab="weather"><div class="empty" data-i18n style="padding:var(--sp-4)">There is no weather data for this page (the weather file is not available).</div></div>
       <div class="tp" id="tp-scenarios" role="tabpanel" data-tab="scenarios"><div class="empty" id="scEmpty" data-i18n style="padding:var(--sp-4)">The scenarios need the services layer.</div></div>
+      <div class="tp" id="tp-materials" role="tabpanel" data-tab="materials"><div class="empty" data-i18n style="padding:var(--sp-4)">Loading the materials when this tab opens.</div></div>
       <div class="tp" id="tp-logs" role="tabpanel" data-tab="logs"></div>
     </div>
   </section>
@@ -607,6 +694,7 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
   <!-- ===== status bar ===== -->
   <footer id="statusbar" role="status" aria-label="Status bar" data-i18n-aria></footer>
 </div>
+<script type="module" src="building/marquee.js"></script>
 <script type="module" src="building/main.js"></script>
 </body>
 </html>

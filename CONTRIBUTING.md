@@ -138,6 +138,11 @@ gitignored build output rather than repository content:
   them, so a wrong fixture fails naming itself instead of reddening an unrelated
   check.
 
+Building page changes (`docs/building*`, `tests/gate/checks/check_building*`):
+run `bash tests/gate/run-building.sh` locally and paste the table it prints in
+the PR. CI runs only the static part of those checks (`check_building_static`);
+the browser checks run on a GPU here (see `tests/gate/README.md`).
+
 ## Commit hygiene
 
 - Source/logic, authored docs (`.md`), and generated artifacts (`.html`,

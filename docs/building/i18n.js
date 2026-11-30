@@ -1,8 +1,8 @@
 // The interface language: English, Spanish or German.
-//   t('Open the console')            the English text is the key; without a translation it is shown as it is
+//   t('Open SPARQL')                 the English text is the key; without a translation it is shown as it is
 //   placeholders: a key like '{n} elements' with { n: 12 } as the second argument; they are filled after the lookup
 //   dl('systems', 'heating')         a display name owned by the data (app.systems.i18n[table][id])
-//                                    (houseElements: an element the data's table lacks is looked up in the packs under its model name, e.g. 'Haustuer')
+//                                    (houseElements: the 2026-11-30 data has every house element)
 //   L(thing)                         a thing's own name: thing.labels[lang], else thing.label
 // The translations are in i18n/*.js, one file per group of modules, each `export default { es: {...}, de: {...} }`.
 // They are fetched only when the language is not English, and before any module that imports this one runs.
@@ -26,7 +26,7 @@ if (typeof document !== 'undefined') document.documentElement.lang = lang;
 
 const dict = {};
 export const missing = new Set();   // English texts asked for in another language and not found (for the check)
-const PACKS = ['shell', 'panels', 'view', 'scene', 'interact', 'energy', 'weather', 'minimap', 'features'];
+const PACKS = ['shell', 'panels', 'view', 'scene', 'interact', 'energy', 'weather', 'minimap', 'features', 'tools', 'terminal', 'scenarios', 'materials', 'session', 'photos', 'year', 'signals', 'pool', 'clouds', 'roofwindow', 'facade', 'land', 'extras', 'trees', 'gas', 'conduits'];
 if (lang !== 'en') {
   const mods = await Promise.all(PACKS.map(p => import(`./i18n/${p}.js`).catch(e => { console.warn('i18n: ' + p + ' did not load', e); return null; })));
   for (const m of mods) if (m && m.default && m.default[lang]) Object.assign(dict, m.default[lang]);
@@ -41,10 +41,6 @@ export function t(s, vars) {
 export const has = s => lang === 'en' || dict[s] != null;
 
 // a { en, es, de } object, or a thing that carries one as `labels`
-// One concept, one word: the data's own names (labels, nodeTypes) say "interruptor magnetotérmico" and "Fehlerstromschutzschalter (RCD)", the glossary of the page
-// says breaker = es "interruptor automático", de "Leitungsschutzschalter"; RCD = es "interruptor diferencial", de "FI-Schutzschalter". The page's words win.
-const GLOSS = { es: [[/interruptor magnetotérmico/g, 'interruptor automático'], [/Interruptor magnetotérmico/g, 'Interruptor automático']], de: [[/Fehlerstromschutzschalter (RCD)/g, 'FI-Schutzschalter'], [/Fehlerstromschutzschalter/g, 'FI-Schutzschalter']] };
-export function gloss(s) { const g = GLOSS[lang]; if (!g || typeof s !== 'string') return s; for (const [re, to] of g) s = s.replace(re, to); return s; }
 // Search words that mean the same thing as the page's word (lower case): "enchufe" finds the sockets ("toma de corriente"), a search for the old word still finds
 // what the data calls by it. searchVariants('enchufe') -> ['enchufe', 'toma de corriente']
 const SYN = {
@@ -56,16 +52,14 @@ export function L(x, fallback) {
   if (x == null) return fallback ?? '';
   if (typeof x === 'string') return x;
   const o = x.labels || x;
-  return gloss(o[lang] ?? o.en ?? x.label ?? fallback ?? '');
+  return o[lang] ?? o.en ?? x.label ?? fallback ?? "";
 }
 // a display name from the data's tables: systems, nodeTypes, roles, surfaceKinds, boundaryKinds, stateValues, levels,
 // stateVariables, units, rooms, storeys, ifcClasses, houseElements
 export function dl(table, id, fallback) {
   const tb = app.systems && app.systems.i18n && app.systems.i18n[table], e = tb && tb[id];
-  // the data's table lacks some house elements (doors, windows, the railing, openings): the pack has them under the model's name
-  if (e == null && table === 'houseElements' && lang !== 'en' && fallback != null && dict[fallback] != null) return dict[fallback];
   if (e == null) return fallback ?? String(id ?? '');
-  return gloss(typeof e === 'string' ? e : (e[lang] ?? e.en ?? fallback ?? String(id)));
+  return typeof e === "string" ? e : (e[lang] ?? e.en ?? fallback ?? String(id));
 }
 
 // static markup: data-i18n (text), data-i18n-title, data-i18n-aria (aria-label), data-i18n-ph (placeholder).

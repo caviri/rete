@@ -5,9 +5,9 @@
 // source, the log and the status bar like any other command. APIs the other agents are still adding (flow animation, the blurred backdrop)
 // are feature-detected with has(): the control is shown disabled, with a tooltip, until they exist.
 //   key=value   what `display.set` takes: class:IfcWall=on, storey:1=off, roof=on, names=off, rooms=fill, layer:heating=on, xray=on,
-//               scenery=on, lights=on, sunpath=on, sunyear=on, moonpath=on, loops=on, tap:ID=on, colour=class, flow=on, backdrop=on, layout=quad, quality=low, classes=all|none, services=all|none
+//               scenery=on, landscape=on, cloudshadows=on, lights=on, sunpath=on, sunyear=on, moonpath=on, loops=on, tap:ID=on, colour=class, flow=on, backdrop=on, layout=quad, highlight=outline|fill, quality=low, classes=all|none, services=all|none
 import { app } from './app.js';
-import { $, esc, has, dn } from './shared.js';
+import { $, esc, has, dn, ui as sharedUi } from './shared.js';
 import { t } from './i18n.js';
 import { thingName } from './queries.js';
 import { CLASS_ORDER, CLASS_STYLE, pretty, colOf, storeyName } from './classes.js';
@@ -16,12 +16,13 @@ const NA = () => t('not available yet');
 const ROOM_STYLES = () => [['outline', t('Outline')], ['floor', t('Outline and floor')], ['fill', t('Filled volume')], ['off', t('Hidden')]];
 const COLOURS = () => [['realistic', t('Realistic')], ['class', t('By class')]];
 const QUALITY = () => [['low', t('Low')], ['medium', t('Medium')], ['high', t('High')]];
+const HIGHLIGHTS = () => [['outline', t('Outline')], ['fill', t('Fill')]];
 const LAYOUTS = () => [['single', t('Single view')], ['quad', t('Four views')]];
 
 let built = '', syncing = false, pending = false;
 let D = null;            // the defaults, captured when the panel starts and when the services layer arrives
 let lastBefore = null;   // what "Defaults" replaced, for Undo
-const openSecs = { building: true, services: true, light: true, weather: true, motion: true, views: true, quality: true };
+const openSecs = { building: true, services: true, light: true, weather: true, land: true, motion: true, views: true, quality: true };
 
 // ---------------------------------------------------------------- reading the real state
 const vis = () => app.getVisibility();
@@ -37,7 +38,13 @@ function read(key) {
     case 'xray': return !!(app.svc && app.svc.isXray());
     case 'wx': return app.weather ? !!app.weather.fx()[id] : false;
     case 'minimap': return !!(app.minimap && app.minimap.enabled());
+    case 'tools': return app.tools ? app.tools.enabled() : sharedUi.toolsOff !== true;
     case 'scenery': return app.scenery ? !!app.scenery.get().on : true;
+    case 'facade': return app.facade ? !!app.facade.get().visible : false;
+    case 'landscape': return app.landscape ? !!app.landscape.get().visible : true;
+    case 'branches': return app.treeDetail ? !!app.treeDetail.get().branches : false;
+    case 'leaves': return app.treeDetail ? !!app.treeDetail.get().litter : false;
+    case 'cloudshadows': return app.cloudShadows ? !!app.cloudShadows.get().visible : false;
     case 'lights': return !!app.getInteriorLights();
     case 'sunpath': return !!(app.sun && app.sun.pathVisible && app.sun.pathVisible());
     case 'loops': return has('svc.floorLoopsVisible') ? !!app.svc.floorLoopsVisible() : false;
@@ -50,7 +57,7 @@ function read(key) {
   }
 }
 const readSeg = name => ({
-  rooms: () => (has('rooms.getStyle') ? app.rooms.getStyle() : 'outline'), colour: () => app.getColourMode(), layout, quality: () => app.getQuality(),
+  rooms: () => (has('rooms.getStyle') ? app.rooms.getStyle() : 'outline'), highlight: () => (app.outline ? app.outline.get().mode : 'outline'), colour: () => app.getColourMode(), layout, quality: () => app.getQuality(),
 }[name] || (() => ''))();
 
 // ---------------------------------------------------------------- changing it (what the command does)
@@ -69,7 +76,12 @@ export async function applySetting(spec) {
     case 'services': if (!app.svc) throw new Error(t('needs the services layer')); app.svc.layers.forEach(l => l.setVisible(val === 'all')); break;
     case 'xray': if (!app.svc) throw new Error(t('needs the services layer')); app.svc.setXray(on); break;
     case 'minimap': if (!app.minimap) throw new Error(NA()); app.minimap.show(on); break;
+    case 'tools': if (!app.tools) { if (!app.loadWalk) throw new Error(NA()); await app.loadWalk(); } if (!app.tools) throw new Error(NA()); app.tools.setEnabled(on); break;
     case 'scenery': (await app.loadScenery()).set({ on }); break;
+    case 'facade': if (!app.facade) throw new Error(NA()); app.facade.set({ visible: on }); break;
+    case 'landscape': if (!app.landscape) throw new Error(NA()); app.landscape.set({ visible: on }); break;
+    case 'branches': case 'leaves': { if (!app.treeDetail) { await app.loadScenery(); if (!app.treeDetail) throw new Error(NA()); } app.treeDetail.set(k === 'branches' ? { branches: on } : { litter: on }); break; }
+    case 'cloudshadows': if (!app.cloudShadows) { await app.loadScenery(); if (!app.cloudShadows) throw new Error(NA()); } app.cloudShadows.set({ visible: on }); break;
     case 'wx': if (!app.weather) throw new Error(t('needs the weather layer')); if (!['light', 'clouds', 'rain', 'wind'].includes(id)) throw new Error('Unknown weather effect "' + id + '" (light, clouds, rain, wind).'); app.weather.setFx({ [id]: on }); break;
     case 'lights': app.setInteriorLights(on); break;
     case 'sunpath': app.sun.setPathVisible(on); break;
@@ -82,6 +94,7 @@ export async function applySetting(spec) {
     case 'backdrop': if (!has('viewport.setBackdrop')) throw new Error(NA()); app.viewport.setBackdrop(on); break;
     case 'layout': if (!has('viewport.setLayout')) throw new Error(NA()); app.viewport.setLayout(val); break;
     case 'quality': app.setQuality(val); break;
+    case 'highlight': if (!app.outline) throw new Error(NA()); app.outline.set({ mode: val }); break;
     default: throw new Error('Unknown display setting "' + key + '".');
   }
   schedule();
@@ -109,7 +122,7 @@ export async function redraw() {
 }
 function snapshot() {
   return {
-    vis: vis(), rooms: has('rooms.getStyle') ? app.rooms.getStyle() : null, colour: app.getColourMode(), scenery: read('scenery'), lights: app.getInteriorLights(), sunpath: read('sunpath'),
+    vis: vis(), rooms: has('rooms.getStyle') ? app.rooms.getStyle() : null, colour: app.getColourMode(), highlight: readSeg('highlight'), scenery: read('scenery'), lights: app.getInteriorLights(), sunpath: read('sunpath'),
     layers: app.svc ? Object.fromEntries(app.svc.layerState().map(l => [l.id, l.visible])) : null, xray: app.svc ? app.svc.isXray() : false, iso: app.svc ? app.svc.isolated : null,
     flow: has('svc.isFlowAnimation') ? app.svc.isFlowAnimation() : null, backdrop: has('viewport.getBackdrop') ? app.viewport.getBackdrop() : null, layout: layout(), quality: app.getQuality(),
     loops: has('svc.floorLoopsVisible') ? app.svc.floorLoopsVisible() : null, moonpath: read('moonpath'), sunyear: read('sunyear'), taps: has('svc.tapList') ? app.svc.tapList().filter(x => x.open).map(x => x.id) : null,
@@ -119,7 +132,7 @@ async function restore(s) {
   if (app.svc) { app.svc.isolate(s.iso); app.svc.setXray(s.xray); if (s.layers) for (const [id, v] of Object.entries(s.layers)) { try { app.svc.setLayer(id, v); } catch { /* gone */ } } }
   app.setVisibility({ classes: s.vis.classes, storeys: s.vis.storeys, roof: s.vis.roof, roomNames: s.vis.roomNames });
   if (s.rooms && has('rooms.setStyle')) app.rooms.setStyle(s.rooms);
-  app.setColourMode(s.colour);
+  app.setColourMode(s.colour); if (s.highlight && app.outline) app.outline.set({ mode: s.highlight });
   const sc = await app.loadScenery(); sc.set({ on: s.scenery });
   app.setInteriorLights(!!s.lights); app.sun.setPathVisible(!!s.sunpath);
   if (app.moon && app.moon.setPathVisible) app.moon.setPathVisible(!!s.moonpath);
@@ -145,8 +158,9 @@ export async function defaults() {
   if (app.svc) { app.svc.isolate(null); app.svc.setXray(false); const L = D.layers ? new Map(D.layers) : null; app.svc.layers.forEach((l, id) => l.setVisible(L ? !!L.get(id) : id !== 'structure')); if (has('svc.setFloorLoops')) app.svc.setFloorLoops(false); if (has('svc.setTap')) for (const x of app.svc.tapList()) if (x.open) app.svc.setTap(x.id, false); did.push('services'); }
   app.setVisibility({ classes: D.vis.classes, storeys: D.vis.storeys, roof: D.vis.roof, roomNames: D.vis.roomNames }); did.push('building');
   if (has('rooms.setStyle')) app.rooms.setStyle('outline');
-  app.setColourMode('realistic');
-  (await app.loadScenery()).set({ on: true });
+  app.setColourMode('realistic'); if (app.outline) app.outline.set({ mode: 'outline' });
+  (await app.loadScenery()).set({ on: true }); if (app.landscape) app.landscape.set({ visible: true });
+  if (app.cloudShadows) app.cloudShadows.set({ visible: true });
   if (app.resetLights) app.resetLights();   // the lights follow the sun again
   app.sun.setPathVisible(true); if (app.moon && app.moon.setPathVisible) app.moon.setPathVisible(true);   // both arcs are on as the page starts
   if (app.sun.setYearVisible) app.sun.setYearVisible(false);
@@ -175,7 +189,8 @@ function build() {
   const building = `<div class="grp">${esc(t('Element classes'))}</div>${classes}
     <div class="bar" style="margin-top:4px"><button class="btn sm" type="button" data-act="classes-all">${esc(t('Show all'))}</button><button class="btn sm" type="button" data-act="classes-none">${esc(t('Hide all'))}</button></div>
     <div class="grp">${esc(t('Storeys'))}</div>${storeys}
-    <div class="grp"> </div>${opt('roof', t('Roof'))}${opt('names', t('Room names'))}
+    <div class="grp"> </div>${opt('roof', t('Roof'))}${opt('names', t('Room names'))}${opt('facade', t('Façade details'), { disabled: !app.facade })}
+    <div class="row"><span>${esc(t('Highlight'))}</span><select class="sel" data-sel="highlight" aria-label="${esc(t('Highlight'))}"${app.outline ? '' : ` disabled title="${esc(NA())}"`}>${HIGHLIGHTS().map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></div>
     <div class="row"><span>${esc(t('Room outlines'))}</span><select class="sel" data-sel="rooms" aria-label="${esc(t('Room outlines'))}"${rooms ? '' : ` disabled title="${esc(NA())}"`}>${ROOM_STYLES().map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></div>`;
   let services;
   if (app.svc) {
@@ -184,17 +199,17 @@ function build() {
       ${opt('xray', t('X-ray: see through walls, floors and roof'))}${opt('loops', t('Underfloor heating loops'), { disabled: !has('svc.setFloorLoops') })}`;
     if (has('svc.tapList') && has('svc.setTap')) services += `<div class="grp">${esc(t('Taps'))}</div>${app.svc.tapList().map(x => opt('tap:' + x.id, thingName(x.id, x.label))).join('')}`;
   } else services = `<p class="note">${esc(t('The services layer is not loaded'))}</p>`;
-  const light = `${opt('scenery', t('Sky, ground and trees'))}${opt('lights', t('Interior lights'))}${opt('sunpath', t('Sun path'))}${opt('sunyear', t('Sun paths of the year'), { disabled: !(app.sun && app.sun.setYearVisible) })}${opt('moonpath', t('Moon path'), { disabled: !(app.moon && app.moon.setPathVisible) })}${seg('colour', t('Colours'), COLOURS())}`;
+  const light = `${opt('scenery', t('Sky, ground and trees'))}${opt('landscape', t('Distant landscape'), { disabled: !app.landscape })}${opt('cloudshadows', t('Cloud shadows'), { disabled: !app.cloudShadows, why: t('Cloud shadows pass over the house and the ground as the weather\'s cloud cover decides; they move only while the scenery animation is on.') })}${opt('branches', t('Branches in the trees'), { disabled: !app.treeDetail, why: t('Real branches inside the crowns of the trees and shrubs that lose their leaves: they show as the leaves thin out and cast their own shadows. Off at quality low.') })}${opt('leaves', t('Fallen leaves'), { disabled: !app.treeDetail, why: t('The leaves of the trees that lose them lie under them and downwind, on the lawn and on the snow, and decay over the winter. Leaves in the air only while the scenery animation runs. Off at quality low.') })}${opt('lights', t('Interior lights'))}${opt('sunpath', t('Sun path'))}${opt('sunyear', t('Sun paths of the year'), { disabled: !(app.sun && app.sun.setYearVisible) })}${opt('moonpath', t('Moon path'), { disabled: !(app.moon && app.moon.setPathVisible) })}${seg('colour', t('Colours'), COLOURS())}`;
   const flowOk = has('svc.setFlowAnimation') && has('svc.isFlowAnimation');
   const motion = opt('flow', t('Flow animation'), { disabled: !flowOk, why: app.svc ? NA() : t('needs the services layer') });
   const layOk = has('viewport.setLayout'), bdOk = has('viewport.setBackdrop') && has('viewport.getBackdrop');
-  const views = `${seg('layout', t('Layout'), LAYOUTS(), !layOk)}${opt('backdrop', t('Blurred surroundings behind the four views'), { disabled: !bdOk })}${opt('minimap', t('Minimap'))}`;
+  const views = `${seg('layout', t('Layout'), LAYOUTS(), !layOk)}${opt('backdrop', t('Blurred surroundings behind the four views'), { disabled: !bdOk })}${opt('minimap', t('Minimap'))}${opt('tools', t('Hotbar and handheld tools'))}`;
   box.innerHTML = `<div class="disp"><p class="note" style="padding:var(--sp-3) var(--sp-3) 0">${esc(t('What the 3D view shows. Each switch is the same as its menu item or key, and follows them.'))}</p>
-    ${sec('building', t('Building'), building)}${sec('services', t('Services'), services)}${sec('light', t('Surroundings and light'), light)}${app.weather ? sec('weather', t('Weather effects'), opt('wx:light', t('Sky and light')) + opt('wx:clouds', t('Clouds')) + opt('wx:rain', t('Rain and snow')) + opt('wx:wind', t('Wind in the trees')) + `<p class="note">${esc(t('Rain, snow and gusts move only while the scenery animation is on, at quality medium or high.'))}</p>`) : ''}${sec('motion', t('Motion'), motion)}${sec('views', t('Views'), views)}${sec('quality', t('Quality'), seg('quality', t('Quality'), QUALITY()))}
+    ${sec('building', t('Building'), building)}${sec('services', t('Services'), services)}${sec('light', t('Surroundings and light'), light)}${app.weather ? sec('weather', t('Weather effects'), opt('wx:light', t('Sky and light')) + opt('wx:clouds', t('Clouds')) + opt('wx:rain', t('Rain and snow')) + opt('wx:wind', t('Wind in the trees')) + `<p class="note">${esc(t('Rain, snow and gusts move only while the scenery animation is on, at quality medium or high.'))}</p>`) : ''}${app.land && app.land.ui ? sec('land', t('Land'), app.land.ui.html()) : ''}${sec('motion', t('Motion'), motion)}${sec('views', t('Views'), views)}${sec('quality', t('Quality'), seg('quality', t('Quality'), QUALITY()))}
     <div class="acts"><button class="btn" type="button" data-act="redraw" title="${esc(t('Draws the image again: render size, shadows and every surface. Nothing you chose changes.'))}">${esc(t('Redraw the 3D view'))}</button><button class="btn" type="button" data-act="defaults" title="${esc(t('Puts every setting of this panel back to how the page starts.'))}">${esc(t('Defaults'))}</button></div></div>`;
   built = signature();
 }
-const signature = () => [!!app.weather, !!app.svc, app.graph.storeys.length, has('svc.setFlowAnimation'), has('svc.setFloorLoops'), has('svc.tapList'), !!app.moon, has('viewport.setBackdrop'), has('viewport.setLayout'), has('rooms.setStyle')].join();
+const signature = () => [!!(app.land && app.land.ui), !!app.facade, !!app.landscape, !!app.cloudShadows, !!app.weather, !!app.svc, app.graph.storeys.length, has('svc.setFlowAnimation'), has('svc.setFloorLoops'), has('svc.tapList'), !!app.moon, has('viewport.setBackdrop'), has('viewport.setLayout'), has('rooms.setStyle')].join();
 
 function sync() {
   pending = false; const box = $('displayBody'); if (!box || !built) return;
@@ -202,6 +217,7 @@ function sync() {
   box.querySelectorAll('input[data-d]').forEach(i => { const v = read(i.dataset.d); if (i.checked !== v) i.checked = v; });
   box.querySelectorAll('[data-seg]').forEach(g => { const cur = readSeg(g.dataset.seg); g.querySelectorAll('.segb').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === cur))); });
   box.querySelectorAll('select[data-sel]').forEach(s => { const cur = readSeg(s.dataset.sel); if (s.value !== cur) s.value = cur; });
+  if (app.land && app.land.ui) app.land.ui.sync(box);   // the Land section (land-ui.js) keeps its own switches, slider and lines
   syncing = false;
 }
 const shown = () => { const p = $('pane-display'); return !!p && !p.hidden && !$('side').hidden; };
@@ -261,6 +277,6 @@ export function initDisplayPanel() {
   app.shell.onSide('display', onOpen);
   app.shell.onSide('sun', drawMoon); for (const ev of ['time', 'site', 'ready']) app.on(ev, drawMoon);
   // the events that change what is shown, from any source: one pass per burst (a microtask, no timer, no frame)
-  for (const ev of ['visibility', 'layer', 'xray', 'isolate', 'quality', 'colourmode', 'lights', 'backdrop', 'mode', 'roomstyle', 'sunpath', 'scenery', 'layout', 'viewport', 'flow', 'flowanimation', 'floorloops', 'moonpath', 'sunyear', 'svclive', 'reset', 'ready', 'weather', 'minimap']) app.on(ev, schedule);
+  for (const ev of ['visibility', 'layer', 'xray', 'isolate', 'quality', 'colourmode', 'lights', 'backdrop', 'mode', 'roomstyle', 'highlight', 'sunpath', 'scenery', 'layout', 'viewport', 'flow', 'flowanimation', 'floorloops', 'moonpath', 'sunyear', 'svclive', 'reset', 'ready', 'weather', 'minimap', 'landscape', 'land', 'treedetail']) app.on(ev, schedule);
   capture(); app.on('ready', capture);
 }

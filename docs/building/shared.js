@@ -21,7 +21,7 @@ export const PREFIXES = {
   'https://w3id.org/bot#': 'bot', 'https://brickschema.org/schema/Brick#': 'brick', 'https://w3id.org/rete/geo3#': 'geo3', 'https://w3id.org/rete/geo3/function/': 'geof3',
   'http://www.opengis.net/ont/geosparql#': 'geo', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#': 'rdf', 'http://www.w3.org/2000/01/rdf-schema#': 'rdfs', 'http://www.w3.org/2001/XMLSchema#': 'xsd',
   'http://www.w3.org/2002/07/owl#': 'owl', 'http://www.w3.org/ns/sosa/': 'sosa', 'http://qudt.org/schema/qudt/': 'qudt', 'http://qudt.org/vocab/unit/': 'unit', 'http://qudt.org/vocab/quantitykind/': 'qk',
-  'http://www.w3.org/ns/shacl#': 'sh',
+  'http://www.w3.org/ns/shacl#': 'sh', 'https://w3id.org/rete/cad/session#': 'ses', 'https://w3id.org/rete/cad/fzk-haus/ses/': 'sx', 'http://www.w3.org/ns/prov#': 'prov',
 };
 const PFX = Object.entries(PREFIXES).sort((a, b) => b[0].length - a[0].length);
 export function shortIri(iri) {

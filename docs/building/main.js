@@ -19,13 +19,19 @@ document.title = t('FZK-Haus 3D Explorer — a building as a knowledge graph');
 
 const DATA = 'https://data.graphplaza.com/cad/fzk-viewer.json';
 // Optional systems layer, on R2; 404 until it is uploaded. Nothing is kept in docs/.
-export const SYSTEMS_JSON = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-11-29.json';
-export const SYSTEMS_RETE = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-11-29.rete';
-app.SYSTEMS_JSON = SYSTEMS_JSON; app.SYSTEMS_RETE = SYSTEMS_RETE;
+export const SYSTEMS_JSON = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-03.json';
+export const SYSTEMS_RETE = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-03.rete';
+// the lines of the bill of quantities are a separate file (the main file is under the size at which they are split off); fetched when the Materials sheet's Quantities view opens
+export const SYSTEMS_QUANTITIES = SYSTEMS_JSON.replace(/.json$/, '.quantities.json');
+app.SYSTEMS_JSON = SYSTEMS_JSON; app.SYSTEMS_RETE = SYSTEMS_RETE; app.SYSTEMS_QUANTITIES = SYSTEMS_QUANTITIES;
 // Optional weather layer (hourly weather at the site: the typical year and 2025), on R2; 404 until it is uploaded. See weather.js and CONTRACT.md of the data.
 export const WEATHER_JSON = 'https://data.graphplaza.com/cad/fzk-haus-weather-2026-11-29.json';
 export const WEATHER_RETE = 'https://data.graphplaza.com/cad/fzk-haus-weather-2026-11-29.rete';
 app.WEATHER_JSON = WEATHER_JSON; app.WEATHER_RETE = WEATHER_RETE;
+// Optional land layer (terrain, kinds of land, trees and shrubs with their root space, growth, foliage by temperature), on R2; 404 until it is uploaded: the page keeps its flat ground. See land.js and CONTRACT.md of the data.
+export const LAND_JSON = 'https://data.graphplaza.com/cad/fzk-haus-land-2026-11-30.json';
+export const LAND_RETE = 'https://data.graphplaza.com/cad/fzk-haus-land-2026-11-30.rete';
+app.LAND_JSON = LAND_JSON; app.LAND_RETE = LAND_RETE;
 
 let resolveReady;
 app.readyPromise = new Promise(r => { resolveReady = r; });
@@ -35,6 +41,20 @@ const mark = k => { app.timing[k] = Math.round(performance.now()); };
 
 const lmsg = document.getElementById('lmsg');
 const say = m => { if (lmsg) lmsg.textContent = m; };
+// The loading screen: the steps light up as the page gets there. `mini` turns the splash into a small card (the house is on
+// screen), `end` fades it out. Nothing here holds anything up: it only shows where the boot is.
+const ldEl = document.getElementById('loading');
+const ld = {
+  step(id, state) {
+    const li = ldEl && ldEl.querySelector(`[data-step="${id}"]`); if (li) { li.classList.remove('on', 'done', 'fail'); li.classList.add(state); }
+    if (state !== 'on') this.bar(({ model: 40, finish: 60, services: 80, around: 100 })[id] || 0);
+  },
+  bar(pct) { const i = ldEl && ldEl.querySelector('#bar>i'); if (i) i.style.width = Math.max(parseFloat(i.style.width) || 0, pct) + '%'; },   // never goes back
+  mini() { if (ldEl) ldEl.classList.add('mini'); },
+  end() { if (!ldEl) return; ldEl.classList.add('out'); setTimeout(() => { ldEl.style.display = 'none'; }, 480); },
+  fail(id) { this.step(id, 'fail'); },
+};
+ld.step('model', 'on');
 const later = () => new Promise(r => setTimeout(r, 0));
 const paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 
@@ -51,6 +71,15 @@ async function fetchSystems() {
     const r = await fetch(SYSTEMS_JSON);
     if (!r.ok) return null;                 // 404 is the normal case until the systems layer exists
     return await r.json();
+  } catch { return null; }
+}
+
+async function fetchLand() {
+  try {
+    const r = await fetch(LAND_JSON);
+    if (!r.ok) return null;                 // 404 is the normal case until the land file exists: the page keeps its flat ground
+    const j = await r.json();
+    return j && j.terrain && j.terrain.recipe && j.trees ? j : null;
   } catch { return null; }
 }
 
@@ -84,7 +113,8 @@ function walkStub() {
 app.loadWalk = () => walkP || (walkP = import('./walk.js').then(m => {
   removeEventListener('keydown', app._walkKey);
   m.initWalk(); m.buildWalk(); mark('walk');
-  return app.walk;
+  // the hotbar and the handheld tools start with first person (they never block it: if they fail to load, first person works as before)
+  return import('./tools.js').then(tl => { tl.initTools(); mark('tools'); return app.walk; }).catch(e => { console.warn('[building] the hotbar did not start', e); return app.walk; });
 }));
 app.loadThermal = () => thermalP || (thermalP = (async () => {
   if (!app.svc) throw new Error('The building-services layer is not loaded.');
@@ -100,6 +130,7 @@ app.loadEnergy = () => energyP || (energyP = (async () => {
   return en;
 })().catch(e => { energyP = null; throw e; }));
 app.findCoplanar = () => import('./zfight.js').then(m => m.findCoplanar());   // the z-fighting diagnostic, see zfight.js
+app.findNearCoplanar = mm => import('./zfight.js').then(m => m.findNearCoplanar(mm));   // the same for faces a few mm apart (they collapse into one depth far away)
 // the weather: app.weather (data and state, weather.js) is created at boot when the file is there; this loads what draws it (3D look, panel, tab)
 let weatherP = null;
 app.loadWeather = () => weatherP || (weatherP = (async () => {
@@ -114,6 +145,8 @@ async function bootServices(systems) {
   const [S, UI, W] = await Promise.all([import('./systems.js'), import('./systems-ui.js'), import('./webmcp.js')]);
   const svc = S.initSystems(systems);
   UI.initSystemsUi(svc);
+  try { (await import('./roofwindow.js')).initRoofWindow(svc); } catch (e) { console.error('[building] the roof window failed to start', e); }   // frame, sash, blind, drive and rain rule (roofwindow.js)
+  try { (await import('./roundwindow.js')).initRoundWindows(); } catch (e) { console.error('[building] the round windows failed to start', e); }   // their API and the inspector rows (the sash itself is built with the other windows: states.js)
   // the thermal day: the section is here, its code loads when it is first opened
   // (the shell has the Thermal panel in the page; opening it loads the model, see shell-init.js)
   if (app.shell && app.shell.state().side === 'thermal') app.loadThermal().catch(e => console.error('[building] thermal failed to load', e));
@@ -130,6 +163,7 @@ async function boot() {
   const dataP = fetchJson(DATA);
   const systemsP = fetchSystems();
   const weatherJsonP = fetchWeather();
+  const landP = fetchLand();
   initScene(stage);
   // not needed for the first frame: fetched in parallel with the model, run after it
   const modsP = Promise.all([import('./materials.js'), import('./states.js'), import('./sun.js'), import('./ui.js'), import('./shell-init.js').catch(e => { console.error('[building] the shell failed to load', e); return null; })]);   // the house works without the shell
@@ -141,8 +175,8 @@ async function boot() {
   const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/'));
   let gltf = null;
   for (let a = 0; a < 3 && !gltf; a++) {
-    try { gltf = await loader.loadAsync(graph.glb, e => { if (e.total) document.querySelector('#bar>i').style.width = (100 * e.loaded / e.total) + '%'; }); }
-    catch (e) { if (a === 2) { say(t('could not load the 3D model.')); console.warn(e); return; } await new Promise(r => setTimeout(r, 500 * (a + 1))); }
+    try { gltf = await loader.loadAsync(graph.glb, e => { if (e.total) ld.bar(40 * e.loaded / e.total); }); }   // the model's download is the first 40 % of the bar
+    catch (e) { if (a === 2) { ld.fail('model'); say(t('could not load the 3D model.')); console.warn(e); return; } await new Promise(r => setTimeout(r, 500 * (a + 1))); }
   }
 
   // ---- first frame: the house, one plain material, voids and room volumes hidden as they are by default
@@ -161,7 +195,7 @@ async function boot() {
   const hb = app.houseBox; app.plot = { x0: hb.min.x - 14, x1: hb.max.x + 14, y0: hb.min.y - 12, y1: hb.max.y + 12 };   // the walker and the fence stay inside
   app.frameAll(true);
   app.applySunDefault();
-  document.getElementById('loading').style.display = 'none';
+  ld.step('model', 'done'); ld.step('finish', 'on');   // the splash stays: the scene is shown when all of it is there, trees and all
   app.renderNow(); mark('firstFrame');
   document.getElementById('count').textContent = `(${graph.nodes.length})`;
   await paint();
@@ -170,6 +204,7 @@ async function boot() {
   const [M, S, SUN, UI, SHELL] = await modsP;
   const systems = await systemsP;          // started with the page; the door hinges are in it
   app.systems = systems;
+  { const lj = await landP; if (lj) { try { (await import('./land.js')).initLand(lj); mark('land'); } catch (e) { console.error('[building] the land layer failed to start', e); } } }   // before the services and the scenery: the ground and the plants follow its terrain
   if (systems) { try { (await import('./statevars.js')).initStateVars(systems); } catch (e) { console.error('[building] the state variables failed to start', e); } }   // before the doors and windows take their states
   SUN.initSun(); M.initMaterials(); S.initStates();
   SUN.siteFromSystems(systems);
@@ -188,6 +223,7 @@ async function boot() {
   });
   S.buildStates();          // splits doors and windows into parts, hangs the leaves on hinges
   await later();
+  try { await (await import('./roofwindow.js')).cutRoof(); } catch (e) { console.error('[building] the roof window hole failed', e); }   // a real hole in Dach-1 and the cut rafter, before the batches are made from them
   M.applyMaterials(rooms);  // textures, UVs, the batches, floors and name sprites
   app.setRoomLights(rooms);
   await later();
@@ -195,11 +231,14 @@ async function boot() {
   try { if (SHELL) { const t0 = performance.now(); SHELL.initShell(); app.timing.shellMs = Math.round(performance.now() - t0); } } catch (e) { console.error('[building] the shell failed to start', e); }
   import('./clock.js').then(c => c.initClock());
   import('./minimap.js').then(m => m.initMinimap()).catch(e => console.error('[building] the minimap failed to start', e));
+  try { if (localStorage.getItem('reteBuilding.placed')) import('./placed-tools.js').then(m => m.boot && m.boot()).catch(e => console.error('[building] the placed instruments failed to start', e)); } catch { /* no storage */ }
   app.settleStates();
   app.sun.set({});          // light the scene for the real date and time
   app.renderNow();
+  ld.step('finish', 'done'); ld.step('services', 'on');
   app.interactive = true; mark('interactive');
   app.emit('interactive', {});
+  import('./photos-boot.js').then(m => m.initPhotosBoot()).catch(e => console.error('[building] the camera did not start', e));   // the button and the keys; photos.js loads on first use
   await paint();
 
   // ---- the services layer, the tools and the scenery
@@ -211,10 +250,12 @@ async function boot() {
   W.addTools(W.perfTools());
   await W.addExtraTools();   // the shell's tools, and the rendering side's when its module is there
   mark('tools');
+  ld.step('services', app.svc ? 'done' : 'fail'); ld.step('around', 'on');
   try { await app.loadScenery(); } catch (e) { console.error('[building] the scenery failed to start', e); }
   const wxJson = await weatherJsonP;
   if (wxJson) { try { (await import('./weather.js')).initWeather(wxJson); await app.loadWeather(); } catch (e) { console.error('[building] the weather layer failed to start', e); } }
-  document.getElementById('loading').style.display = 'none';
+  try { (await import('./facade.js')).initFacade(); mark('facade'); } catch (e) { console.error('[building] the façade decoration failed to start', e); }   // after the weather: the plants follow its frost rule
+  ld.step('around', 'done'); ld.end();
   app.renderNow();
   app.ready = true; mark('ready');
   app.emit('ready', { systems: !!systems, services: !!app.svc });

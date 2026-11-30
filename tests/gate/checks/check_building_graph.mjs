@@ -4,22 +4,22 @@
 // SPARQL count; focus() of a device reveals and selects it; every grouping works; the predicate filter changes the
 // edges; search; the layout settles and stops rendering when idle; list view matches the canvas; ego view, keyboard,
 // highlight and state tints; the strip height and 390 px width.
-// With FZK_SYSTEMS_DIR set (a folder holding fzk-haus-systems-2026-11-29.rete) the R2 file is served from there,
+// With FZK_SYSTEMS_DIR set (a folder holding fzk-haus-systems-2026-12-03.rete) the R2 file is served from there,
 // otherwise the live URL is used. Usage: node check_building_graph.mjs   (PGPORT = static server port)
 import { launchBrowser } from "./_browser.mjs";
-import { routeFzkData } from "./_fzk_data.mjs";
+import { routeFzkData, FZK_ARGS } from "./_fzk_data.mjs";
 import { readFileSync } from "node:fs";
 
 const PORT = process.env.PGPORT || "8090";
 const DIR = process.env.FZK_SYSTEMS_DIR;
-const R2 = "https://data.graphplaza.com/cad/fzk-haus-systems-2026-11-29.rete";
+const R2 = "https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-03.rete";
 const SYS = "https://w3id.org/rete/cad/sys#";
 const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); };
 const num = (t) => Number(/"(-?[\d.]+)"/.exec(t)[1]);
 
 const main = async () => {
-  const browser = await launchBrowser({ args: ["--no-sandbox"] });
+  const browser = await launchBrowser({ args: FZK_ARGS });   // the shared GL flags (_fzk_data.mjs): the graph view itself is a 2D canvas, the page around it is not
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 800 } });
   const page = await ctx.newPage();
   const errs = [];
@@ -240,7 +240,46 @@ const main = async () => {
     const card = await page.evaluate(() => { const r = document.querySelector(".gv-card").getBoundingClientRect(); const m = document.querySelector(".gv-main").getBoundingClientRect(); return r.left >= m.left - 1 && r.right <= m.right + 1; });
     check(card, "390 px: the card fits the width");
   }
-  await page.setViewportSize({ width: 1300, height: 800 });
+  await page.setViewportSize({ width: 1300, height: 800 }); await page.evaluate(() => { document.body.classList.remove("strip"); window.graphView.resize(); window.graphView.fit(); }); await idle(); await page.waitForTimeout(500);
+
+  // ---- edge strength and pictures on nodes: defaults, saved choices validated, the draw stays cheap
+  { const o0 = await gv((g) => g.getOptions());
+    check(o0.edgeStrength === "subtle" && o0.nodeArt === "icon", "new display options default to subtle edges and icons: " + o0.edgeStrength + "/" + o0.nodeArt);
+    for (const v of ["strong", "normal", "subtle"]) { const o = await gv((g, x) => g.setOptions({ edgeStrength: x }), v); check(o.edgeStrength === v, "edge strength " + v + " is applied"); }
+    const bad = await gv((g) => g.setOptions({ edgeStrength: "loud", nodeArt: "poster" })); check(bad.edgeStrength === "subtle" && bad.nodeArt === "icon", "unknown edge strength / node art values are ignored");
+    for (const v of ["none", "thumbnail", "icon"]) { const o = await gv((g, x) => g.setOptions({ nodeArt: x }), v); await idle(); check(o.nodeArt === v && (await pixels()) > 1000, "node art " + v + " paints"); }
+    const ms = await gv((g) => g.bench(20)); check(ms < 60, "a full redraw of the top level takes " + ms.toFixed(1) + " ms (< 60)");
+    const f1 = (await state()).frames; await page.waitForTimeout(500); check((await state()).frames === f1, "idle after the new options: no redraws");
+    check(await page.evaluate(() => document.querySelector(".gv-bar") && !!document.querySelector(".gv-optbtn")), "toolbar still there");
+  }
+
+  // ---- context menu: right click on a cluster, a node, an edge and the background; Esc closes
+  { const box = await page.locator(".gv canvas").boundingBox();
+    const menu = () => page.evaluate(() => { const m = document.querySelector(".cmenu[data-gv-menu]"); return m ? { kind: m.dataset.gvMenu, ids: [...m.querySelectorAll('[role="menuitem"]')].map((b) => b.dataset.id), role: m.getAttribute("role") } : null; });
+    const right = async (x, y) => { await page.mouse.move(box.x + x, box.y + y); await page.mouse.click(box.x + x, box.y + y, { button: "right" }); await page.waitForTimeout(200); };
+    await gv((g) => g.collapseAll()); await idle(); await page.waitForTimeout(500); s = await state();
+    const sc = s.clusters.filter((c) => c.count >= 3 && c.count <= 50).sort((a, b) => b.count - a.count)[0];
+    await right(sc.x * s.view.k + s.view.x, sc.y * s.view.k + s.view.y); let m = await menu();
+    check(m && m.kind === "cluster" && m.role === "menu" && m.ids.includes("open") && m.ids.includes("list") && !m.ids.some((x) => /^around/.test(x)), "right click on a cluster: its menu (open, list, no 'around'): " + JSON.stringify(m));
+    await page.keyboard.press("Escape"); check(!(await menu()), "Esc closes the menu");
+    await right(sc.x * s.view.k + s.view.x, sc.y * s.view.k + s.view.y); await page.locator('.cmenu .mi[data-id="open"]').click(); await idle(); s = await state();
+    check(s.expanded.includes(sc.id), "the cluster menu's Open opens the cluster");
+    const nd = s.nodes[0], np = { x: nd.x * s.view.k + s.view.x, y: nd.y * s.view.k + s.view.y };
+    await right(np.x, np.y); m = await menu();
+    check(m && m.kind === "node" && m.ids.includes("select") && m.ids.includes("around1") && m.ids.includes("around2") && m.ids.includes("copy-iri") && m.ids.includes("hide"), "right click on a node: select, around 1/2 hops, copy, hide: " + JSON.stringify(m));
+    await page.locator('.cmenu .mi[data-id="select"]').click(); await idle(); s = await state(); check(s.selected === nd.iri, "the node menu's Select selects the node");
+    const s0 = (await state()).view; await right(np.x, np.y); await page.locator('.cmenu .mi[data-id="around1"]').click(); await page.waitForTimeout(500); await idle(); s = await state();
+    check(s.focus.active && s.focus.hops === 1 && s.ego && s.ego.iri === nd.iri && s.options.focus === 1, "'Around this: 1 hop' switches the mode with that node in the centre: " + JSON.stringify(s.ego));
+    await page.locator(".gv canvas").focus(); await page.keyboard.press("ContextMenu"); await page.waitForTimeout(150); m = await menu(); check(m && m.kind === "node", "the Menu key opens the menu of the selected node"); await page.keyboard.press("Escape");
+    await gv((g) => g.setOptions({ focus: 0 })); await gv((g) => g.collapseAll()); await idle(); await page.waitForTimeout(500);
+    const es = await gv((g) => g.edgeSample()); check(es.length > 0, "edges are sampled for the menu test");
+    if (es.length) { const e0 = es[0]; await right(e0.x, e0.y); m = await menu(); check(m && m.kind === "edge" && m.ids.includes("select-source") && m.ids.includes("select-target") && m.ids.includes("hide-type"), "right click on an edge: select ends, hide the type: " + JSON.stringify(m)); await page.keyboard.press("Escape"); }
+    await right(8, box.height - 8); m = await menu(); check(m && m.kind === "bg" && m.ids.includes("fit") && m.ids.includes("collapse-all") && m.ids.includes("display") && m.ids.includes("png"), "right click on the background: fit, collapse, display, png: " + JSON.stringify(m));
+    await page.keyboard.press("Escape"); check(!(await menu()) && await page.evaluate(() => document.activeElement === document.querySelector(".gv canvas")), "Esc closes it and gives the focus back to the canvas");
+    await right(8, box.height - 8); await page.mouse.click(box.x + box.width / 2, box.y + 40); await page.waitForTimeout(100); check(!(await menu()), "a click elsewhere closes the menu");
+    check(await page.evaluate(() => new Promise((r) => { const c = document.querySelector(".gv canvas"); const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 300 }); c.dispatchEvent(ev); r(ev.defaultPrevented); })), "the browser's own menu is not shown on the canvas");
+    await page.keyboard.press("Escape"); await gv((g) => g.closeMenu());
+  }
 
   // ---- host options: a second view with its own grouping, labels, colours; destroy removes it
   const host = await page.evaluate(async () => {

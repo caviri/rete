@@ -79,6 +79,7 @@ export function initThermalUi(svc, th) {
   app.on('site', () => { th.invalidate(); syncTyp(); rerun(); if (sunView.on) updateSun(); });
   const IDLE = new Set(['switch', 'light-ceiling', 'light-spot', 'light-wall', 'light-outdoor', 'smoke-detector', 'cooker-hood', 'dishwasher', 'washing-machine']);   // these do not change the model
   app.on('state', e => { if (e && ((svc.has(e.id) && !IDLE.has(svc.thingFor(e.id).d.type)) || ['door', 'window'].includes(e.kind))) rerun(); });
+  app.on('facade', e => { if (e && e.what === 'shutters') rerun(); });   // closed shutters take most of a window's solar gain (thermal.js shutterK, simulated)
 
   // ---------- results ----------
   const f1 = v => (v == null || isNaN(v) ? '—' : fx(v));

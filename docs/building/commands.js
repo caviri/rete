@@ -53,6 +53,8 @@ export function bindShortcuts() {
     if (e.defaultPrevented || e.isComposing) return;
     const inField = typing(e.target), walking = app.mode === 'walk' || app.mode === 'fly';
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+    // "/" opens the search and commands box, as Ctrl+K does. On layouts where "/" needs Shift (Spanish, German) it still counts.
+    if (!pending && !inField && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/' && cmds.has('palette')) { e.preventDefault(); if (document.pointerLockElement) { app.relockHint = true; try { document.exitPointerLock(); } catch { /* ignore */ } } runCommand('palette'); return; }
     // a second key of a sequence
     if (pending) {
       const first = pending; pending = null; clearTimeout(pendingT); app.notify && app.notify('');

@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { app } from './app.js';
+import { rebuildGuards } from './railings.js';
+import { isRound, roundSpec, ringGeometry, sashGeometry as roundSash } from './roundwindow.js';
 
 const WORLD_Z = new THREE.Vector3(0, 0, 1);
 
@@ -29,7 +31,7 @@ export function components(geom) {
     return { tris, box, size, center: box.getCenter(new THREE.Vector3()), minDim: Math.min(size.x, size.y, size.z), maxDim: Math.max(size.x, size.y, size.z), vol: size.x * size.y * size.z };
   });
 }
-function subGeometry(geom, comps, shift) {
+export function subGeometry(geom, comps, shift) {
   const P = geom.attributes.position, N = geom.attributes.normal, I = geom.index;
   const idx = (t, q) => I ? I.getX(t * 3 + q) : t * 3 + q;
   const tris = comps.flatMap(c => c.tris);
@@ -72,7 +74,7 @@ export function setState(id, state, opts = {}) {
   if (r.state === state) return state;
   const prev = r.state; r.state = state;
   const a = openables.get(id);
-  if (a) { a.tgt = state === 'open' ? { o: 1, t: 0 } : state === 'tilted' ? { o: 0, t: 1 } : { o: 0, t: 0 }; if (opts.instant) { a.cur = { ...a.tgt }; applyPose(a); } else kick(); }
+  if (a) { a.tgt = a.round ? { o: 0, t: 0, r: a.round.angles[state] || 0 } : state === 'open' ? { o: 1, t: 0 } : state === 'tilted' ? { o: 0, t: 1 } : { o: 0, t: 0 }; if (opts.instant) { a.cur = { ...a.tgt }; applyPose(a); } else kick(); }   // a round window (roundwindow.js): r is the sash angle in degrees, the data's angle of the state
   if (r.onChange) try { r.onChange(state, prev); } catch (e) { console.error(e); }
   emitState(r, prev);
   app.requestRender();
@@ -86,7 +88,7 @@ export function toggleState(id) {
   return setState(id, next);
 }
 // 0..1: how far the door/window is open (tilt counts as a little)
-export function openness(id) { const a = openables.get(id); return a ? Math.max(a.cur.o, a.cur.t * 0.3) : 0; }
+export function openness(id) { const a = openables.get(id); return a ? (a.round ? Math.min(1, a.cur.r / (a.round.max || 60)) : Math.max(a.cur.o, a.cur.t * 0.3)) : 0; }
 export function settleStates() { openables.forEach(a => { a.cur = { ...a.tgt }; applyPose(a); }); app.requestRender(); }
 
 const ease = s => s * s * (3 - 2 * s);
@@ -94,6 +96,7 @@ function applyPose(a) {
   const o = ease(a.cur.o), t = ease(a.cur.t);
   for (const l of a.leaves) {
     if (l.slide) l.pOpen.position.copy(l.slide.home).addScaledVector(l.slide.v, l.slide.t * o);   // a sliding panel moves along its track, no rotation
+    else if (l.round) l.pOpen.rotation.y = a.round.sign * a.cur.r * Math.PI / 180;   // a round window's sash turns about the horizontal axis through its centre (the angle is linear: the states are 0, 15 and 60 degrees)
     else { l.pOpen.rotation.z = l.signO * l.maxO * o; l.pTilt.rotation[l.axisT] = l.signT * l.maxT * t; }
     l.pOpen.updateMatrixWorld(true);
   }
@@ -109,6 +112,7 @@ function kick() {
         const d = a.tgt[k] - a.cur[k];
         if (Math.abs(d) > 1e-4) { a.cur[k] += Math.sign(d) * Math.min(Math.abs(d), dt / 0.75); mv = true; }
       }
+      if (a.round) { const d = a.tgt.r - a.cur.r; if (Math.abs(d) > 1e-3) { a.cur.r += Math.sign(d) * Math.min(Math.abs(d), dt * (a.round.max || 60) / 0.8); mv = true; } else a.cur.r = a.tgt.r; }
       if (mv) { applyPose(a); moving = true; }
     });
     if (!moving) { animOff = null; return false; }
@@ -138,7 +142,10 @@ const slidingInfo = new Map();     // guid -> {dir, travel, panels:[{box, moving
 const isPanel = (c, wAx, tAx) => c.size[wAx] > 0.4 && c.size.z > 1.2 && c.size[tAx] >= 0.04 && c.size[tAx] < 0.1;   // glazing bars are as big but thinner
 const partRole = (c, hasFrame) => {
   if (c.maxDim < 0.3 && c.tris.length >= 28) return 'handle';
-  if (hasFrame && c.tris.length <= 12 && c.minDim < 0.03) return 'bar';
+  if (hasFrame && c.tris.length <= 12 && c.minDim < 0.03) {   // a thin box: a glazing bar has two small sides, a pane (a few mm to 1 cm thick, 12 triangles) two big ones
+    const s = [c.size.x, c.size.y, c.size.z].sort((a, b) => a - b);
+    return s[1] > 0.12 ? 'glass' : 'bar';
+  }
   if (hasFrame && c.minDim < 0.06) return 'glass';
   return 'leaf';
 };
@@ -154,6 +161,25 @@ function sashGeometry(pane, wAx, tAx, shift) {
   add(w0 - rw, w1 + rw, z0 - rw, z0 + ov); add(w0 - rw, w1 + rw, z1 - ov, z1 + rw); add(w0 - rw, w0 + ov, z0 + ov, z1 - ov); add(w1 - ov, w1 + rw, z0 + ov, z1 - ov);
   const g = mergeGeometries(parts.map(p => { p.deleteAttribute('uv'); return p; })); g.translate(-shift.x, -shift.y, -shift.z); return g;
 }
+// A lever handle with a round rose on both faces of a leaf, in the frame of the leaf's pivot: x along the leaf from the hinge (dV), y across it (nV), z up.
+// The lever points back towards the hinge. One merged geometry per leaf (the batch merges all of them into the metal part of the house).
+const leverBase = new Map();
+function leverGeometry(dV, along, midOff, tAx, halfT, height) {
+  const key = halfT.toFixed(3);
+  let base = leverBase.get(key);
+  if (!base) {
+    const gs = [], add = g => { g = g.toNonIndexed(); g.deleteAttribute('uv'); gs.push(g); };
+    for (const s of [1, -1]) {
+      const rose = new THREE.CylinderGeometry(0.027, 0.027, 0.01, 18); rose.translate(0, s * (halfT + 0.005), 0); add(rose);       // the rose
+      const neck = new THREE.CylinderGeometry(0.009, 0.009, 0.05, 10); neck.translate(0, s * (halfT + 0.035), 0); add(neck);      // the spindle
+      const lev = new THREE.BoxGeometry(0.125, 0.02, 0.02); lev.translate(-0.045, s * (halfT + 0.06), 0); add(lev);               // the lever, towards the hinge
+    }
+    base = mergeGeometries(gs); leverBase.set(key, base);
+  }
+  const nV = new THREE.Vector3().crossVectors(WORLD_Z, dV), across = Math.abs(nV[tAx]) > 0.5 ? (midOff - dV[tAx] * along) / nV[tAx] : 0;   // the leaf's mid plane
+  const g = base.clone(); g.applyMatrix4(new THREE.Matrix4().makeBasis(dV, nV, WORLD_Z).setPosition(dV.x * along + nV.x * across, dV.y * along + nV.y * across, height));
+  return g;
+}
 function boxGeo(w, d, h, cx, cy, cz, shift) { const g = new THREE.BoxGeometry(w, d, h).toNonIndexed(); g.deleteAttribute('uv'); g.translate(cx - shift.x, cy - shift.y, cz - shift.z); return g; }
 
 function articulate(node, mesh) {
@@ -164,6 +190,7 @@ function articulate(node, mesh) {
   const wAx = ws.x >= ws.y ? 'x' : 'y', tAx = wAx === 'x' ? 'y' : 'x';
   const W = dirOf(wAx);
   const od = (app.systems && Array.isArray(app.systems.openings)) ? app.systems.openings.find(o => o.guid === guid) : null;
+  if (kind === 'window' && isRound(od)) return articulateRound(node, mesh, roundSpec(od), comps, whole, od);   // the round gable windows (data 2026-12-03): the sash turns about the axis through the centre
 
   // 1. which components stay (frame) and which move (leaf units)
   let frame = [], units = [], fixedParts = [], slide = null;
@@ -189,8 +216,8 @@ function articulate(node, mesh) {
     const order = sgn > 0 ? panelsAll.slice() : panelsAll.slice().reverse(), nP = order.length;
     const mulOf = p => (nP > 1 ? nP - 1 - order.indexOf(p) : 1);
     const movers = nP > 1 ? order.slice(0, nP - 1) : [moving];
-    units = movers.map(p => { const cs = [p, ...owned.get(p)]; return { comps: cs, roles: cs.map(c => c === p ? 'glass' : partRole(c, true)), slideMul: mulOf(p) }; });
-    for (const p of panelsAll) if (!movers.includes(p)) { fixedParts.push({ c: p, role: 'glass' }); owned.get(p).forEach(c => fixedParts.push({ c, role: partRole(c, true) })); }
+    units = movers.map(p => { const cs = [p, ...owned.get(p)]; return { comps: cs, roles: cs.map(c => c === p ? 'frame' : partRole(c, true)), slideMul: mulOf(p) }; });
+    for (const p of panelsAll) if (!movers.includes(p)) { fixedParts.push({ c: p, role: 'leaf' }); owned.get(p).forEach(c => fixedParts.push({ c, role: partRole(c, true) })); }
     const pb = new THREE.Box3(); panelsAll.forEach(p => pb.union(p.box));
     slide = { dir: dirv, travel, panels: panelsAll.map(p => ({ box: p.box.clone(), moving: movers.includes(p), travel: movers.includes(p) ? travel * mulOf(p) : 0 })), side: Math.sign(moving.center[tAx] - (frame[0] || comps[0]).center[tAx]) || 1 };
   } else if (kind === 'window') {
@@ -281,6 +308,11 @@ function articulate(node, mesh) {
     pOpen.position.copy(H); pTilt.position.copy(tiltPivot).sub(H); pOpen.add(pTilt);
     const mk = (g, role, part) => { const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial()); m.userData.role = role; m.userData.part = part; m.userData.moving = true; m.name = mesh.name; pTilt.add(m); };
     u.comps.forEach((c, k) => mk(subGeometry(geom, [c], tiltPivot), u.roles[k], 'leaf' + ui + '-' + k));
+    // the IFC doors have no handle (the front door has its own): a lever with a rose on both faces, 1.05 m up on the latch side, part of the swinging leaf
+    if (kind === 'door' && !slide && !u.roles.includes('handle') && !(od && od.noHandle)) {
+      const wLeaf = (od && od.width) || (hi - lo), halfT = Math.max(0.015, (box.max[tAx] - box.min[tAx]) / 2);
+      mk(leverGeometry(d, wLeaf - 0.075, mid - H[tAx], tAx, halfT, 1.05), 'handle', 'lever' + ui);
+    }
     if (u.pane) {   // a casement: the sash ring around the pane and a handle, so the whole thing opens, not just the glass
       mk(sashGeometry(u.pane, wAx, tAx, tiltPivot), 'sash', 'sash' + ui);
       if (stile[ui] && stile[ui].length) mk(subGeometry(geom, [{ tris: stile[ui] }], tiltPivot), 'frame', 'stile' + ui);   // its half of the meeting stile
@@ -304,6 +336,36 @@ function articulate(node, mesh) {
   openables.set(guid, a);
   if (slide) slidingInfo.set(guid, { dir: slide.dir.clone(), travel: slide.travel, panels: slide.panels });
   registerStateful(guid, { values, initial: 'closed', kind, label: node.l });
+}
+
+// A round gable window (roundwindow.js; data 2026-12-03 `operation: centre-pivot-round`): the FIXED RING (inner radius 0.44 m) replaces the IFC frame mesh in the element's own geometry, and the
+// SASH (a ring of radius 0.425 m, the IFC glass, the IFC glazing bars, a handle on the room face) hangs on one group at the centre of the opening that turns about the horizontal axis along y
+// (rotation.y = sign x angle: the top edge goes into the room). The angle of each state is the data's (states.js setState: tgt.r), eased in a ticker like any other leaf; the batches draw the
+// parts from their copies of these meshes (userData.moving) exactly as for the rectangular leaves.
+function articulateRound(node, mesh, spec, comps, whole, od) {
+  const guid = node.n, geom = mesh.geometry, C = spec.centre;
+  const big = comps[0], glass = comps.slice(1).filter(c => c.minDim < 0.05 && big.box.containsPoint(c.center));
+  const grp = new THREE.Group(); grp.name = mesh.name; grp.userData.guid = guid; grp.userData.kind = 'window';
+  const fm = new THREE.Mesh(ringGeometry(spec, big.box.min.x, big.box.max.x), new THREE.MeshStandardMaterial());
+  fm.userData.role = 'frame'; fm.userData.part = 'frame'; fm.name = mesh.name; grp.add(fm);
+  const P = geom.attributes.position, I = geom.index, tri = (t, q) => I ? I.getX(t * 3 + q) : t * 3 + q;
+  let gR = 0; for (const c of glass) gR = Math.max(gR, Math.max(c.size.y, c.size.z) / 2); if (!gR) gR = 0.35;
+  const bars = big.tris.filter(t => { let y = 0, z = 0; for (let q = 0; q < 3; q++) { const i = tri(t, q); y += P.getY(i); z += P.getZ(i); } return Math.hypot(y / 3 - C.y, z / 3 - C.z) < gR - 0.005; });   // the glazing bars: the IFC triangles inside the glass
+  const pOpen = new THREE.Group(), pTilt = new THREE.Group(); pOpen.position.copy(C); pOpen.add(pTilt);
+  const mk = (g, role, part) => { const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial()); m.userData.role = role; m.userData.part = part; m.userData.moving = true; m.name = mesh.name; pTilt.add(m); return m; };
+  glass.forEach((c, k) => mk(subGeometry(geom, [c], C), 'glass', 'leaf0-' + k));
+  const sg = roundSash(spec, gR);
+  mk(sg.ring, 'sash', 'sash0');
+  if (bars.length) mk(subGeometry(geom, [{ tris: bars }], C), 'bar', 'bar0');
+  mk(sg.handle, 'handle', 'handle0');
+  grp.add(pOpen);
+  mesh.parent.add(grp); mesh.parent.remove(mesh);
+  mesh.geometry.dispose();
+  app.meshByGuid.set(guid, grp);
+  const values = (app.statevars && app.statevars.openingValues(guid, 'window', od.operation)) || spec.states;
+  const leaf = { pOpen, pTilt, signO: 1, held: false, maxO: 0, axisT: 'y', signT: 1, maxT: 0, hingeEnd: 'lo', hinge: C.clone(), dirClosed: spec.axis.clone(), swing: new THREE.Vector3(spec.inSide, 0, 0), slide: null, source: 'data', round: spec };
+  openables.set(guid, { guid, kind: 'window', node, group: grp, leaves: [leaf], cur: { o: 0, t: 0, r: 0 }, tgt: { o: 0, t: 0, r: 0 }, wAx: 'y', tAx: 'x', box: whole.clone(), slide: false, hingeSource: ['data'], round: spec });
+  registerStateful(guid, { values, initial: 'closed', kind: 'window', label: node.l });
 }
 
 // 1 if a wall meets the main wall near that end on the swing side (the open leaf lies against it)
@@ -331,6 +393,8 @@ export function buildStates() {
   app.house.updateMatrixWorld(true);
   const list = app.graph.nodes.filter(n => (n.c === 'IfcDoor' || n.c === 'IfcWindow') && app.meshByGuid.get(n.n) && app.meshByGuid.get(n.n).isMesh);
   list.forEach(n => articulate(n, app.meshByGuid.get(n.n)));
+  // the railings: vertical bars between a top rail and a bottom rail instead of the IFC's horizontal rods (fixtures-extra.js)
+  app.railings = rebuildGuards();   // railings.js: the gallery guards and the stair balustrade, written into the IFC elements' own geometry
   // default states from the systems file, if it has them
   const ops = app.systems && Array.isArray(app.systems.openings) ? app.systems.openings : [];
   ops.forEach(o => { if (o.state && store.has(o.guid) && store.get(o.guid).values.includes(o.state)) setState(o.guid, o.state, { instant: true }); });

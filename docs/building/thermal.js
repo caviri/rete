@@ -23,6 +23,7 @@ const SUMMER_OUT_MIN = 10;   // bypass and night air only while the outdoor air 
 const P_BAND = 1.5;           // K, proportional band of the room thermostat
 const STEPS = 144, DT = 600;  // 10 minutes
 const FLOW = { windowOpen: 180, windowTilted: 40, doorOpen: 300, intDoorOpen: 200 };   // m3/h
+const ROOF_V = 0.25;          // m/s, the exchange velocity through the free area of the roof window (wind and the stack effect of its height: an assumption; the other windows use the flows above)
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const rad = d => d * Math.PI / 180;
 
@@ -109,6 +110,13 @@ export function initThermal(svc) {
 
   // ---- states from the page ----
   const stateOf = id => { try { return app.getState(id); } catch { return undefined; } };
+  const openingOf = new Map((data.openings || []).filter(o => o.freeAreaByState).map(o => [o.guid, o]));   // openings with a free area by state (the round windows, 2026-12-03)
+  // the roof window's interior blind (data: roofWindow.blind.solarFactor by the state of rw-blind) multiplies its solar gain
+  const roofBlind = () => { const b = data.roofWindow && data.roofWindow.blind; if (!b || !b.solarFactor) return 1; const f = b.solarFactor[stateOf(b.node)]; return typeof f === 'number' ? f : 1; };
+  // SIMULATED: the louvred façade shutters (facade.js, decoration: not in the data) let SHUTTER_K of the solar gain through while they are closed; a typical figure for closed louvres, an assumption of the page
+  const SHUTTER_K = 0.15;
+  const shutterK = w => { const F = app.facade; if (!F || !F.shutters) return 1; try { const s = F.shutters().find(x => x.window === w.label); return s && s.closed ? SHUTTER_K : 1; } catch { return 1; } };
+  const winK = w => (w.tiltedWindow ? roofBlind() : 1) * shutterK(w);
   const live = id => { try { return svc.isLive(id); } catch { return true; } };
   // the set point and a pinned room temperature are in the state-variable store (statevars.js): a person can change them
   const storeSet = i => { const SV = app.statevars; if (!SV) return null; try { const v = SV.getValue('room-setpoint', zones[i].guid); return typeof v === 'number' ? v : null; } catch { return null; } };
@@ -134,7 +142,13 @@ export function initThermal(svc) {
       if (s.boundary === 'outside') {
         let st = s.element ? stateOf(s.element) : null;
         Hout[i] += s.U * A;
-        if (s.kind === 'window') { if (st === 'open') Hv[i] += RHO_CP * FLOW.windowOpen; else if (st === 'tilted') Hv[i] += RHO_CP * FLOW.windowTilted; }
+        if (s.kind === 'window') {
+          const ea = s.tiltedWindow && data.roofWindow && data.roofWindow.thermal && data.roofWindow.thermal.ventilation && data.roofWindow.thermal.ventilation.effectiveOpeningAreaM2;   // the roof window: the data's effective free area by state
+          const fab = !s.tiltedWindow && s.element ? (openingOf.get(s.element) || {}).freeAreaByState : null;   // the round gable windows (2026-12-03): the data's effective free area by state, the same model as the roof window's
+          if (ea && st != null) Hv[i] += RHO_CP * 3600 * (ea[st] || 0) * ROOF_V;
+          else if (fab && st != null) Hv[i] += RHO_CP * 3600 * (fab[st] || 0) * ROOF_V;
+          else if (st === 'open') Hv[i] += RHO_CP * FLOW.windowOpen; else if (st === 'tilted') Hv[i] += RHO_CP * FLOW.windowTilted;
+        }
         else if (s.kind === 'door' && st === 'open') Hv[i] += RHO_CP * FLOW.doorOpen;
       } else if (s.boundary === 'ground') Hg[i] += s.U * A;
       else if (s.boundary === 'unheated' || (s.boundary === 'room' && s.j == null)) Hout[i] += 0.5 * s.U * A;
@@ -149,6 +163,8 @@ export function initThermal(svc) {
     // Hv: the open windows and doors. The ventilation unit is separate, because the bypass and the night air change with the temperature.
     const Hhr = new Float64Array(nz), Hraw = new Float64Array(nz), Hnv = new Float64Array(nz);
     zones.forEach(z => { Hhr[z.i] = RHO_CP * z.V * (hrv ? z.achEff : z.ach); Hraw[z.i] = RHO_CP * z.V * z.ach; Hnv[z.i] = RHO_CP * z.V * NIGHT_ACH; });
+    // simulated extras of a room (gas-live.js, the data's `thermal.zones[].extractHood` and `gas.emissions`): the extract hood's ventilation loss while it runs (W/K, no heat recovery) is added to Hv
+    if (app.thermalExtra) for (const z of zones) { const x = app.thermalExtra(z.guid); if (x && x.hvWPerK) Hv[z.i] += x.hvWPerK; }
     return { Hout, Hg, Hv, Hp, hrv, Hhr, Hraw, Hnv };
   }
 
@@ -183,7 +199,7 @@ export function initThermal(svc) {
       const e = sunSteps[s].elevation; if (e <= 0.2) { for (const w of roofish) { const cf = Math.max(0, w.n.z); if (!w.alpha) continue; opaque[w.i][s] += w.U * w.areaM2 * (-0.9 * 63 * cf) / H_E; } continue; }
       const d = sunSteps[s].direction, c = sky[s];
       const irr = (n, sh) => c.dni * Math.max(0, n.dot(d)) * sh + c.dhi * (1 + n.z) / 2 + c.ghi * 0.2 * (1 - n.z) / 2;
-      for (const w of windows) { const sh = shade.get(w.id)[s], I = irr(w.n, sh), g = w.g, tr = I * w.areaM2 * (1 - g.frameFraction) * g.gValue; winW.get(w.id).irr[s] = I; winW.get(w.id).trans[s] = tr; solarF[w.i][s] += tr; solarB[w.i][s] += tr * (sh > 0.05 ? BLIND_F : 1); }
+      for (const w of windows) { const sh = shade.get(w.id)[s], I = irr(w.n, sh), g = w.g, tr = I * w.areaM2 * (1 - g.frameFraction) * g.gValue * winK(w); winW.get(w.id).irr[s] = I; winW.get(w.id).trans[s] = tr; solarF[w.i][s] += tr; solarB[w.i][s] += tr * (sh > 0.05 ? BLIND_F : 1); }
       for (const w of roofish) { if (!w.alpha) continue; const I = irr(w.n, 1), lw = 0.9 * 63 * Math.max(0, w.n.z); opaque[w.i][s] += w.U * w.areaM2 * (w.alpha * I - lw) / H_E; }
     }
     // the room model
@@ -193,6 +209,7 @@ export function initThermal(svc) {
     const tOut = new Float64Array(STEPS + 1), mean = wxT ? wxT.reduce((a, x) => a + x.T, 0) / wxT.length : (tmin + tmax) / 2, amp = (tmax - tmin) / 2;
     for (let s = 0; s <= STEPS; s++) tOut[s] = wxT ? wxT[s].T : mean + amp * Math.cos(2 * Math.PI * (s / 6 - 15) / 24);
     const tGnd = TG_MEAN + 0.3 * (mean - TG_MEAN);
+    const extraW = zones.map(z => { const x = app.thermalExtra && app.thermalExtra(z.guid); return (x && x.gainW) || 0; });   // simulated: the lit gas burners' sensible heat that the hood does not take out
     const pin = pinnedT();   // a room whose temperature a person fixed is a fixed-temperature node: it holds that value all day
     const Tn = new Float64Array(nz).map((_, i) => pin[i] ?? spec[i].set ?? zones[i].set);
     const A = new Float64Array(nz * nz), b = new Float64Array(nz);
@@ -213,7 +230,7 @@ export function initThermal(svc) {
           solar[i][s] = sol;
           for (let j = 0; j < nz; j++) A[i * nz + j] = j === i ? 0 : -Hp[i][j];
           A[i * nz + i] = zones[i].C / DT + hx + Hg[i] + rowSum[i];
-          b[i] = zones[i].C / DT * Tn[i] + hx * tOut[s + 1] + Hg[i] * tGnd + zones[i].qint + sol + opaque[i][s] + q;
+          b[i] = zones[i].C / DT * Tn[i] + hx * tOut[s + 1] + Hg[i] * tGnd + zones[i].qint + extraW[i] + sol + opaque[i][s] + q;
           if (pin[i] != null) { for (let j = 0; j < nz; j++) A[i * nz + j] = 0; A[i * nz + i] = 1; b[i] = pin[i]; heat[i][s] = 0; }
         }
         const x = solve(A.slice(), b.slice(), nz); for (let i = 0; i < nz; i++) Tn[i] = x[i];
@@ -250,7 +267,7 @@ export function initThermal(svc) {
     const p = app.sun.position({ date, time: h }), c = (clearness == null && wxNow(date, h)) || scaleSky(clearSky(date, p.elevation), clamp(clearness ?? inputs.clearness, 0, 1)); c.ghi = c.dni * Math.sin(rad(Math.max(p.elevation, 0))) + c.dhi;
     return { date, time: h, elevationDeg: +p.elevation.toFixed(1), azimuthDeg: +p.azimuth.toFixed(1), dni: Math.round(c.dni), dhi: Math.round(c.dhi), windows: windows.map(w => {
       const lit = p.elevation > 0.2 ? sunlit(w, p.direction) : 0, I = p.elevation > 0.2 ? c.dni * Math.max(0, w.n.dot(p.direction)) * lit + c.dhi * (1 + w.n.z) / 2 + c.ghi * 0.2 * (1 - w.n.z) / 2 : 0;
-      return { id: w.id, label: w.label, room: w.roomLabel, azimuthDeg: w.azimuthDeg, areaM2: w.areaM2, sunlitFraction: +lit.toFixed(2), irradianceWm2: Math.round(I), transmittedW: Math.round(I * w.areaM2 * (1 - w.g.frameFraction) * w.g.gValue) };
+      return { id: w.id, label: w.label, room: w.roomLabel, azimuthDeg: w.azimuthDeg, areaM2: w.areaM2, sunlitFraction: +lit.toFixed(2), irradianceWm2: Math.round(I), transmittedW: Math.round(I * w.areaM2 * (1 - w.g.frameFraction) * w.g.gValue * winK(w)) };
     }) };
   }
   // temperature of every room at an hour of the last run

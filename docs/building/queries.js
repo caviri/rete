@@ -1,11 +1,11 @@
-// SPARQL: the ready examples (each also computed straight from the index, so the
-// buttons work without the engine), the lazy wasm engine over the house graph, and
-// turning an engine answer into a result the page can show and highlight.
-import * as THREE from 'three';
+// SPARQL: the catalogue of ready examples at run time (examples.js holds the data), the lazy wasm engine (the house + services file, the weather
+// file, or both merged into one store in the browser) and turning an engine answer into a result the page can show and highlight.
 import { app } from './app.js';
 import { pretty } from './classes.js';
 import { PREFIXES } from './shared.js';
 import { t, L, dl, has as hasT, lang, fmtNum } from './i18n.js';
+import { catalogue, withPrefixes, sampleSelection, IRI_BASE as CAT_IRI } from './examples.js';
+import './session-graph.js';   // app.session: the graph of what the page computes (built only when asked)
 
 // ---------- names that come from the data, in the current language ----------
 // English keeps the source text exactly as it is (the checks read it); other languages take the data's own translations
@@ -54,80 +54,172 @@ PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>`;
 const nodes = () => app.graph.nodes;
 const floorOf = n => (n.st >= 0 && app.graph.storeys[n.st]) ? dn('storeys', n.st, app.graph.storeys[n.st].l) : '—';
 export { floorOf };
-const roomRows = idxs => idxs.map(i => { const n = nodes()[i]; return { i, room: houseName(n), floor: floorOf(n) }; });
-const elRows = idxs => idxs.map(i => { const n = nodes()[i]; return { i, el: houseName(n), type: ifcName(n.c), floor: floorOf(n) }; });
-const d3 = (a, b) => { let s = 0; for (let k = 0; k < 3; k++) { const d = a[k] - b[k]; s += d * d; } return Math.sqrt(s); };
-const findSpace = l => nodes().find(n => n.k === 'Space' && n.l === l);
-const center = n => { const m = app.meshByGuid.get(n.n); if (!m) return n.cc; const b = new THREE.Box3().setFromObject(m); const c = b.getCenter(new THREE.Vector3()); return [c.x, c.y, c.z]; };
 
+// ---------- the catalogue at run time ----------
+// The thing the user selected, as a graph IRI: { iri, kind: 'room' | 'house' | 'svc', label }, or null.
+export function currentSelection() {
+  const s = app.selectedInfo && app.selectedInfo(); if (!s) return null;
+  if (s.kind === 'pickable') { const b = app.systems && app.systems.base; return b ? { iri: b + s.id, kind: 'svc', label: s.label } : null; }
+  return { iri: CAT_IRI + s.id, kind: s.kind === 'room' ? 'room' : 'house', label: s.label };
+}
+const STORE_NOTE = { all: '# Store: the house, the services and the weather in one store (built in the page from the two .rete files).', weather: '# Store: the weather file alone.',
+  session: '# Store: the session graph alone (what the page computes: sun, thermal day, energy day, weather used, live state, measurements; built when asked).',
+  allsession: '# Store: the house, the services, the weather and the session graph in one store (built in the page on demand; Rebuild after something changed).' };
+// [{ id, category, title, description, label, desc, graph, store, level, needs, ready, query, text, q, highlight, hide, link, labelCols, expect, min }]
+// `query` and `text` follow the selection (getters); `text` is what the console shows: notes, PREFIX lines and the query; `q` is the same for list_examples.
 export function makeExamples() {
-  const boundedBy = app.boundedBy;
-  // the queries ask for the labels in the language of the page (the graph has en, es and de); English keeps the German ones the page always asked for
-  const ql = lang === 'en' ? 'de' : lang;
-  const lbl = raw => { const n = findSpace(raw); return `"${lang === 'en' || !n ? raw : houseName(n)}"@${ql}`; };
-  return [
-    { label: t('Rooms on each floor'), desc: t("The building's spatial breakdown: every storey and the rooms it aggregates (BOT bot:hasSpace)."),
-      q: `SELECT ?floor ?room WHERE {\n  ?s a bot:Storey ; rdfs:label ?floor ; bot:hasSpace ?r .\n  ?r rdfs:label ?room .\n  FILTER(LANG(?floor) = "${ql}" && LANG(?room) = "${ql}")\n} ORDER BY ?floor ?room`,
-      cols: [{ k: 'floor', h: t('Floor') }, { k: 'room', h: t('Room') }],
-      run: ns => { const r = ns.filter(n => n.k === 'Space');
-        const rows = r.map(n => ({ i: n.i, floor: floorOf(n), room: houseName(n) })).sort((a, b) => a.floor.localeCompare(b.floor) || a.room.localeCompare(b.room));
-        return { idxs: r.map(n => n.i), rows }; } },
-    { label: t('Building element inventory'), desc: t('How many of each IFC element type the model contains — the bill of parts.'),
-      q: `SELECT ?type (COUNT(?e) AS ?count) WHERE {\n  ?e a bot:Element ; cad:ifcClass ?type .\n} GROUP BY ?type ORDER BY DESC(?count)`,
-      cols: [{ k: 'type', h: t('Element type') }, { k: 'count', h: t('Count') }],
-      run: ns => { const e = ns.filter(n => n.k === 'Element'); const by = {}; e.forEach(n => by[n.c] = (by[n.c] || 0) + 1);
-        const rows = Object.entries(by).map(([c, n]) => ({ type: ifcName(c), count: n })).sort((a, b) => b.count - a.count);
-        return { idxs: e.map(n => n.i), rows }; } },
-    { label: t('Rooms next to the living room'), desc: t('Spatial topology: rooms sharing a boundary with the living room (Wohnen), via cad:adjacentSpace derived from IFC space boundaries.'),
-      q: `SELECT ?neighbour WHERE {\n  ?w rdfs:label ${lbl("Wohnen")} ; cad:adjacentSpace ?n .\n  ?n rdfs:label ?neighbour . FILTER(LANG(?neighbour) = "${ql}")\n}`,
-      cols: [{ k: 'room', h: t('Adjacent room') }, { k: 'floor', h: t('Floor') }],
-      run: ns => { const w = findSpace('Wohnen'); const idxs = w ? w.adj.slice() : []; return { idxs, rows: roomRows(idxs) }; } },
-    { label: t('Walls that enclose the kitchen'), desc: t('Which walls physically bound the kitchen (Küche) — IfcRelSpaceBoundary as cad:boundsSpace.'),
-      q: `SELECT ?wall WHERE {\n  ?k rdfs:label ${lbl("Küche")} .\n  ?e cad:boundsSpace ?k ;\n     cad:ifcClass "IfcWallStandardCase" ; rdfs:label ?wall . FILTER(LANG(?wall) = "${ql}" || LANG(?wall) = "")\n}`,
-      cols: [{ k: 'el', h: t('Wall') }, { k: 'floor', h: t('Floor') }],
-      run: ns => { const k = findSpace('Küche'); if (!k) return { idxs: [], rows: [] };
-        const idxs = (boundedBy[k.i] || []).filter(i => ns[i].c === 'IfcWallStandardCase');
-        return { idxs, rows: elRows(idxs) }; } },
-    { label: t('10 elements nearest the staircase (geo3)'), desc: t('3D nearest-neighbours: the ten elements whose centre is closest to the staircase, ranked by the geo3 distance3D function — GeoSPARQL extended to 3D. Same engine as the anatomy explorer, now on a building.'),
-      q: `SELECT ?element ?type (ROUND(geof3:distance3D(?sw,?w)*100)/100 AS ?m) WHERE {\n  ?stair cad:ifcClass "IfcStair" ; geo:hasGeometry/geo3:asWKT3D ?sw .\n  ?e a bot:Element ; rdfs:label ?element ; cad:ifcClass ?type ;\n     geo:hasGeometry/geo3:asWKT3D ?w .\n  FILTER(?e != ?stair && ?type != "IfcOpeningElement" && (LANG(?element) = "${ql}" || LANG(?element) = ""))\n} ORDER BY ?m LIMIT 10`,
-      cols: [{ k: 'el', h: t('Element') }, { k: 'type', h: t('Type') }, { k: 'm', h: t('Distance (m)') }],
-      run: ns => { const s = ns.find(n => n.c === 'IfcStair'); if (!s) return { idxs: [], rows: [] };
-        const sc = center(s);
-        const m = ns.filter(n => n !== s && n.k === 'Element' && n.c !== 'IfcOpeningElement').map(n => ({ n, d: d3(center(n), sc) })).sort((a, b) => a.d - b.d).slice(0, 10);
-        return { idxs: m.map(x => x.n.i), rows: m.map(x => ({ i: x.n.i, el: houseName(x.n), type: ifcName(x.n.c), m: x.d.toFixed(2) })) }; } },
-    { label: t('How many walls enclose each room'), desc: t('A per-room wall count — the enclosure degree of every space, from the boundary graph.'),
-      q: `SELECT ?room (COUNT(?e) AS ?walls) WHERE {\n  ?e cad:boundsSpace ?r ; cad:ifcClass "IfcWallStandardCase" .\n  ?r rdfs:label ?room . FILTER(LANG(?room) = "${ql}")\n} GROUP BY ?room ORDER BY DESC(?walls)`,
-      cols: [{ k: 'room', h: t('Room') }, { k: 'walls', h: t('Enclosing walls') }],
-      run: ns => { const rooms = ns.filter(n => n.k === 'Space');
-        const rows = rooms.map(n => ({ i: n.i, room: houseName(n), walls: (boundedBy[n.i] || []).filter(i => ns[i].c === 'IfcWallStandardCase').length })).sort((a, b) => b.walls - a.walls);
-        return { idxs: rooms.map(n => n.i), rows }; } },
-  ];
+  const cache = new Map();
+  const at = sel => { const k = sel ? sel.iri : ''; let l = cache.get(k); if (!l) { l = catalogue({ t, lang, sel }); cache.set(k, l); if (cache.size > 8) cache.delete(cache.keys().next().value); } return l; };
+  const base = at(null);
+  return base.map((b, i) => {
+    const live = () => {
+      const sel = currentSelection(), ok = !b.needs || (!!sel && (b.needs !== 'room' || sel.kind === 'room'));
+      const use = b.needs ? (ok ? sel : sampleSelection(b.sample)) : null;
+      return { ok, sel: use, entry: at(use)[i] };
+    };
+    const e = { id: b.id, category: b.category, title: b.title, description: b.description, label: b.title, desc: b.description, graph: b.graph, store: b.store, level: b.level, needs: b.needs,
+      highlight: b.highlight, hide: b.hide, link: b.link, labelCols: b.labelCols, expect: b.expect, min: b.min, allowEmpty: b.allowEmpty, sample: b.sample, prepare: b.prepare, prepareLabel: b.prepareLabel };
+    Object.defineProperties(e, {
+      ready: { get: () => live().ok, enumerable: true },
+      selection: { get: () => live().sel, enumerable: false },
+      query: { get: () => live().entry.query, enumerable: true },
+      text: { get: () => { const l = live(), notes = [];
+        if (b.needs) notes.push(l.ok ? `# ${t('Selection')}: ${l.sel.label} <${l.sel.iri}>` : `# ${t('Nothing is selected: the sample is used')}: ${l.sel ? l.sel.label : ''}. ${t('Select something and open the example again.')}`);
+        if (STORE_NOTE[b.store]) notes.push(STORE_NOTE[b.store]);
+        return (notes.length ? notes.join('\n') + '\n' : '') + withPrefixes(l.entry.query); }, enumerable: true },
+      q: { get: () => e.text, enumerable: true },
+    });
+    return e;
+  });
+}
+// can the page run this example (the services layer and the weather are optional)?
+export const exampleAvailable = e => (![].concat(e.graph).includes('services') || !!app.systems) && (![].concat(e.graph).includes('land') || !!app.land) && (![].concat(e.graph).includes('weather') || !!app.weather) && (![].concat(e.graph).includes('session') || !!app.session);
+// run one catalogue entry: the answer as a result (highlights, hidden helper columns, links), or { needsSelection: true }
+export async function runEntry(e, onMsg, opts = {}) {
+  if (!e.ready) return { needsSelection: true, needs: e.needs };
+  const text = e.text, j = await runSparql(text, onMsg, { store: e.store, quiet: opts.quiet });
+  const r = toResult(e.title, j, { highlight: e.highlight, hide: e.hide, link: e.link });
+  r.query = text; r.source = 'ready'; r.entry = e.id; r.store = e.store; r.category = e.category; return r;
 }
 
-// ---------- the engine: whole-file, loaded lazily ----------
-let engine = null, engineLoading = null;
-export function getEngine(onMsg) {
-  if (engine) return Promise.resolve(engine);
-  if (engineLoading) return engineLoading;
-  engineLoading = (async () => {
+// ---------- the engine ----------
+// Three stores: 'main' is the house, the services and the thermal inputs (ONE .rete), 'weather' is the weather file, 'all' is both merged into one store in
+// the browser: the quads of both files are exported (Graph.quads) and built again (build_bytes, N-Quads): ~0.65 s and ~0.16 GB of heap in Node for 111,011 quads.
+let wasmMod = null, mainEngine = null, mainLoading = null, mainBytes = null, weatherEngine = null, landEngine = null, allEngine = null, allLoading = null, storeMode = 'main';
+const storeInfos = {};
+export const getStore = () => storeMode;
+export function setStore(mode) { if (!['main', 'weather', 'land', 'all', 'session', 'allsession'].includes(mode)) throw new Error('store must be main, weather, land, all, session or allsession'); if (mode === storeMode) return; storeMode = mode; app.queryStore = mode; app.emit('store', { store: mode }); }
+export const storeInfo = mode => storeInfos[mode] || null;
+async function wasm() { if (!wasmMod) { wasmMod = await import('../engine/rete_wasm.js'); await wasmMod.default(); } return wasmMod; }
+async function fetchBytes(urls) {
+  for (const url of urls) { try { const r = await fetch(url); if (!r.ok) continue; return { url, bytes: new Uint8Array(await r.arrayBuffer()) }; } catch { /* try the next */ } }
+  return null;
+}
+export function getEngine(onMsg, store = 'main') {
+  if (store === 'weather') return weatherGraph(onMsg);
+  if (store === 'land') return landGraph(onMsg);   // the land file alone (terrain, covers, soils, plants, root zones, conflicts), fetched when asked; with the house, services and weather it is the 'all' store (allGraph)
+  if (store === 'all') return allGraph(onMsg);
+  if (store === 'session') return sessionGraph();
+  if (store === 'allsession') return allSessionGraph(onMsg);
+  if (mainEngine) return Promise.resolve(mainEngine);
+  if (mainLoading) return mainLoading;
+  mainLoading = (async () => {
     if (onMsg) onMsg(t('loading the query engine + graph (~9 MB, once)…'));
-    const m = await import('../engine/rete_wasm.js'); await m.default();
-    let bytes = null;
-    for (const url of (app.systems && app.SYSTEMS_RETE ? [app.SYSTEMS_RETE, RETE] : [RETE])) {
-      try { const r = await fetch(url); if (!r.ok) continue; bytes = new Uint8Array(await r.arrayBuffer()); app.graphSource = url; break; } catch { /* try the next */ }
-    }
-    if (!bytes) throw new Error(t('could not load the graph file.'));
+    const m = await wasm();
+    const got = await fetchBytes(app.systems && app.SYSTEMS_RETE ? [app.SYSTEMS_RETE, RETE] : [RETE]);
+    if (!got) throw new Error(t('could not load the graph file.'));
+    const { url, bytes } = got; app.graphSource = url; mainBytes = bytes;
     const t0 = performance.now();
-    engine = new m.Graph(bytes); if (onMsg) onMsg('');
-    let triples = null; try { triples = JSON.parse(engine.info()).quads; } catch { /* older engine */ }
-    let card = null; try { card = JSON.parse(engine.card()); } catch { /* no card */ }
-    app.graphInfo = { url: app.graphSource, combined: /systems/.test(app.graphSource || ''), triples, bytes: bytes.length, card };
-    if (app.log) app.log('info', 'data', `${t('Graph opened: {name}', { name: String(app.graphSource).split('/').pop() })} · ${t('{n} bytes', { n: bytes.length })} · ${triples != null ? t('{n} triples', { n: triples }) + ' · ' : ''}${Math.round(performance.now() - t0)} ms`);
+    mainEngine = new m.Graph(bytes); if (onMsg) onMsg('');
+    let triples = null; try { triples = JSON.parse(mainEngine.info()).quads; } catch { /* older engine */ }
+    let card = null; try { card = JSON.parse(mainEngine.card()); } catch { /* no card */ }
+    app.graphInfo = { url, combined: /systems/.test(url || ''), triples, bytes: bytes.length, card };
+    storeInfos.main = { triples, bytes: bytes.length, url };
+    if (app.log) app.log('info', 'data', `${t('Graph opened: {name}', { name: String(url).split('/').pop() })} · ${t('{n} bytes', { n: bytes.length })} · ${triples != null ? t('{n} triples', { n: triples }) + ' · ' : ''}${Math.round(performance.now() - t0)} ms`);
     app.emit('graph', app.graphInfo);
-    return engine;
+    return mainEngine;
   })();
-  engineLoading.catch(() => { engineLoading = null; });
-  return engineLoading;
+  mainLoading.catch(() => { mainLoading = null; });
+  return mainLoading;
+}
+async function landGraph(onMsg) {
+  if (landEngine) return landEngine;
+  if (onMsg) onMsg(t('loading the land graph…'));
+  const m = await wasm(), got = await fetchBytes(app.LAND_RETE && app.land ? [app.LAND_RETE] : []);
+  if (!got) throw new Error(t('could not load the graph file.'));
+  landEngine = new m.Graph(got.bytes); storeInfos.land = { triples: JSON.parse(landEngine.info()).quads, bytes: got.bytes.length, url: got.url }; if (onMsg) onMsg('');
+  app.emit('graph', app.graphInfo); return landEngine;
+}
+let weatherLoading = null;   // one load at a time: the weather panel (weather.js) and this panel share the store
+function weatherGraph(onMsg) {
+  if (weatherEngine) return Promise.resolve(weatherEngine);
+  if (weatherLoading) return weatherLoading;
+  if (onMsg) onMsg(t('loading the weather graph…'));
+  weatherLoading = (async () => {
+    const m = await wasm(), got = await fetchBytes(app.WEATHER_RETE ? [app.WEATHER_RETE] : []);
+    if (!got) throw new Error(t('could not load the graph file.'));
+    weatherEngine = new m.Graph(got.bytes); storeInfos.weather = { triples: JSON.parse(weatherEngine.info()).quads, bytes: got.bytes.length, url: got.url }; if (onMsg) onMsg('');
+    app.emit('graph', app.graphInfo); return weatherEngine;
+  })();
+  weatherLoading.catch(() => {}).then(() => { weatherLoading = null; });
+  return weatherLoading;
+}
+function allGraph(onMsg) {
+  if (allEngine) return Promise.resolve(allEngine);
+  if (allLoading) return allLoading;
+  allLoading = (async () => {
+    const main = await getEngine(onMsg, 'main'), m = await wasm();
+    if (onMsg) onMsg(t('building one store from the house, services and weather files…'));
+    const t0 = performance.now(), got = await fetchBytes(app.WEATHER_RETE ? [app.WEATHER_RETE] : []);
+    if (!got) throw new Error(t('could not load the graph file.'));
+    const wg = new m.Graph(got.bytes); let text = '';
+    const lgot = app.land && app.LAND_RETE ? await fetchBytes([app.LAND_RETE]) : null, lg = lgot ? new m.Graph(lgot.bytes) : null;   // the land graph joins the store when the land file is there (read only by this store, lazily)
+    for (const g of [main, wg, lg].filter(Boolean)) { const c = g.quads(null, null, null, null); try { for (;;) { const part = c.next_nquads(50000); if (!part) break; text += part; } } finally { c.free(); } }
+    wg.free(); if (lg) lg.free();
+    const bytes = m.build_bytes(new TextEncoder().encode(text), 'nq', '', '');
+    allEngine = new m.Graph(bytes); text = '';
+    let triples = null; try { triples = JSON.parse(allEngine.info()).quads; } catch { /* older engine */ }
+    const ms = Math.round(performance.now() - t0); storeInfos.all = { triples, bytes: bytes.length, ms };
+    if (app.log) app.log('info', 'data', `${t('One store built from the house, services and weather files')} · ${t('{n} triples', { n: triples })} · ${t('{n} bytes', { n: bytes.length })} · ${ms} ms`);
+    if (onMsg) onMsg(''); app.emit('graph', app.graphInfo);
+    return allEngine;
+  })();
+  allLoading.catch(() => { allLoading = null; });
+  return allLoading;
+}
+// ---- the session graph (session-graph.js) alone, and merged with the house, the services and the weather ----
+// The merged store costs a few hundred ms to a second to build (the quads of the two files are exported and built again with the session's N-Triples), so it is
+// built on demand and NOT on every change: after the session changed it stays as it was, `sessionStale()` says so and `rebuildStore('allsession')` builds it again.
+let allSessEngine = null, allSessLoading = null, allBaseText = null, allSessKey = '';
+const sessionKey = () => { const s = app.session && app.session.stats(); return s && s.built ? s.builds + '|' + s.at : ''; };
+async function sessionGraph() {
+  const g = await app.session.graph(); const s = app.session.stats(); storeInfos.session = { triples: s.triples, bytes: s.bytes, ms: s.ms, buildMs: s.buildMs, stale: false }; return g;
+}
+export const sessionStale = mode => (mode === 'session' ? !!app.session && app.session.dirty() : mode === 'allsession' ? !!allSessEngine && (allSessKey !== sessionKey() || app.session.dirty()) : false);
+export async function rebuildStore(mode, onMsg) { if (mode === 'session') { await app.session.rebuild(); await sessionGraph(); app.emit('graph', app.graphInfo); return storeInfos.session; } if (mode === 'allsession') { await allSessionGraph(onMsg, true); return storeInfos.allsession; } return null; }
+function allSessionGraph(onMsg, force) {
+  if (allSessEngine && !force) return Promise.resolve(allSessEngine);
+  if (allSessLoading) return allSessLoading;
+  allSessLoading = (async () => {
+    await app.session.graph();   // a fresh session (rebuilt when something changed)
+    const m = await wasm(), t0 = performance.now();
+    if (!allBaseText) {
+      const main = await getEngine(onMsg, 'main'), got = await fetchBytes(app.WEATHER_RETE ? [app.WEATHER_RETE] : []), wg = got ? new m.Graph(got.bytes) : null; let text = '';
+      const lgot = app.land && app.LAND_RETE ? await fetchBytes([app.LAND_RETE]) : null, lg = lgot ? new m.Graph(lgot.bytes) : null;
+      if (onMsg) onMsg(t('building one store from the house, services and weather files…'));
+      for (const g of [main, wg, lg].filter(Boolean)) { const c = g.quads(null, null, null, null); try { for (;;) { const part = c.next_nquads(50000); if (!part) break; text += part; } } finally { c.free(); } }
+      if (wg) wg.free(); if (lg) lg.free(); allBaseText = text;
+    }
+    const bytes = m.build_bytes(new TextEncoder().encode(allBaseText + app.session.nt()), 'nq', '', ''), g = new m.Graph(bytes), old = allSessEngine; allSessEngine = g; allSessKey = sessionKey();
+    if (old) { try { old.free(); } catch { /* gone */ } }
+    let triples = null; try { triples = JSON.parse(g.info()).quads; } catch { /* older engine */ }
+    const ms = Math.round(performance.now() - t0); storeInfos.allsession = { triples, bytes: bytes.length, ms };
+    if (app.log) app.log('info', 'data', `${t('One store built from the house, services, weather and session graphs')} · ${t('{n} triples', { n: triples })} · ${t('{n} bytes', { n: bytes.length })} · ${ms} ms`);
+    if (onMsg) onMsg(''); app.emit('graph', app.graphInfo);
+    return g;
+  })();
+  allSessLoading.then(() => { allSessLoading = null; }, () => { allSessLoading = null; });
+  return allSessLoading;
 }
 export const cleanTerm = t => {
   if (t == null) return ''; if (String(t)[0] === '<') return String(t).slice(1, -1);
@@ -141,10 +233,13 @@ export const resolveNode = t => {
 };
 // run a query; returns the engine's JSON ({kind, vars, rows} or {kind:'ask', boolean})
 export async function runSparql(q, onMsg, opts = {}) {
-  const g = await getEngine(onMsg);
-  const t0 = performance.now(); let j;
-  const brief = String(q).replace(/PREFIX[^\n]*\n?/g, '').replace(/\s+/g, ' ').trim().slice(0, 160);
-  try { j = JSON.parse(g.query(q, 'json')); }
+  const store = opts.store || storeMode;
+  const brief = String(q).replace(/PREFIX[^\n]*\n?/g, '').replace(/^#[^\n]*\n/gm, '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  let j, t0;
+  try {
+    if (store === 'weather' && app.weather && app.weather.sparql) { j = await app.weather.sparql(q); t0 = performance.now() - (j.ms || 0); }
+    else { const g = await getEngine(onMsg, store); t0 = performance.now(); j = JSON.parse(g.query(q, 'json')); }
+  }
   catch (e) { if (app.log) app.log('error', 'query', t('Query failed: {m}', { m: String(e.message || e).slice(0, 200) }), { query: brief }); throw e; }
   j.ms = Math.round(performance.now() - t0);
   if (app.log && !opts.quiet) app.log('info', 'query', `${lang !== 'en' && j.kind ? String(j.kind).toUpperCase() : (j.kind || t('query'))}: ${j.rows ? t('{n} rows', { n: j.rows.length }) : j.boolean != null ? String(j.boolean) : ''} · ${j.ms} ms`, { query: brief });
@@ -164,19 +259,38 @@ export function toTurtle(iri, d) {
   return (head ? head + '\n\n' : '') + (lines.length ? `<${iri}>\n` + lines.join(' ;\n') + ' .\n' : '') + (inc.length ? '\n' + inc.join('\n') + '\n' : '');
 }
 // engine answer -> the shape the result table and the 3D highlight use
-export function toResult(label, j) {
-  const cols = j.vars.map(v => ({ k: v, h: v }));
-  const idxs = [], seen = new Set(), picks = [], seenP = new Set();
+//   opts.highlight: the columns whose things light up in 3D (all columns when absent); opts.hide: helper columns left out of the table;
+//   opts.link: { visible column: hidden column }, the visible cell stands for the thing of the hidden one (click, select).
+//   The result also says how many things of each kind it holds (kinds): house rooms and elements, devices, runs, structure parts.
+export function toResult(label, j, opts = {}) {
+  const hide = new Set(opts.hide || []), only = opts.highlight && opts.highlight.length ? new Set(opts.highlight) : null, link = opts.link || {};
+  const cols = j.vars.filter(v => !hide.has(v)).map(v => ({ k: v, h: v }));
+  const idxs = [], seen = new Set(), picks = [], seenP = new Set(), kinds = { rooms: 0, elements: 0, devices: 0, runs: 0, structure: 0 };
   const rows = j.rows.map(row => {
-    const r = {}; let node = null, pick = null; const refs = {};
+    const r = {}, refs = {};
     for (const v of j.vars) {
-      r[v] = cleanTerm(row[v]); const nn = resolveNode(row[v]); if (nn) { refs[v] = { i: nn.i }; if (!node) node = nn; }
-      const pid = pickOf(row[v]); if (pid && app.svc && app.svc.has(pid)) { r[v] = 's:' + pid; refs[v] = { p: pid }; if (!pick) pick = pid; }
+      r[v] = cleanTerm(row[v]); const nn = resolveNode(row[v]); if (nn) refs[v] = { i: nn.i };
+      const pid = pickOf(row[v]); if (pid && app.svc && app.svc.has(pid)) { r[v] = 's:' + pid; refs[v] = { p: pid }; }
+    }
+    for (const [vis, src] of Object.entries(link)) if (refs[src] && !refs[vis]) refs[vis] = refs[src];
+    let first = null;
+    for (const v of j.vars) {
+      if (only && !only.has(v)) continue; const ref = refs[v]; if (!ref) continue; if (!first) first = ref;
+      if (ref.i != null) { if (!seen.has(ref.i)) { seen.add(ref.i); idxs.push(ref.i); if (app.graph.nodes[ref.i].k === 'Space') kinds.rooms++; else kinds.elements++; } }
+      else if (!seenP.has(ref.p)) { seenP.add(ref.p); picks.push(ref.p); const th = app.svc && app.svc.thingFor(ref.p); if (th && th.kind === 'run') kinds.runs++; else if (th && th.system === 'structure') kinds.structure++; else kinds.devices++; }
     }
     if (Object.keys(refs).length) r.__ref = refs;
-    if (node) { r.__i = node.i; if (!seen.has(node.i)) { seen.add(node.i); idxs.push(node.i); } }
-    else if (pick) { r.__p = pick; if (!seenP.has(pick)) { seenP.add(pick); picks.push(pick); } }
+    if (first) { if (first.i != null) r.__i = first.i; else r.__p = first.p; }
     return r;
   });
-  return { label, cols, rows, idxs, picks, ms: j.ms };
+  return { label, cols, rows, idxs, picks, kinds, ms: j.ms };
+}
+// "rooms 3 · house elements 5 · devices 2 · cables and pipes 4 · structure parts 1": what a result lights up, by kind
+export function kindsText(r) {
+  let k = r.kinds;
+  if (!k) { k = { rooms: 0, elements: 0, devices: 0, runs: 0, structure: 0 };   // a result that did not come from toResult (a scenario, a validation): count what it holds
+    for (const i of r.idxs || []) { const n = app.graph.nodes[i]; if (n && n.k === 'Space') k.rooms++; else k.elements++; }
+    for (const id of r.picks || []) { const th = app.svc && app.svc.thingFor(id); if (th && th.kind === 'run') k.runs++; else if (th && th.system === 'structure') k.structure++; else k.devices++; } }
+  const parts = [[k.rooms, t('rooms')], [k.elements, t('house elements')], [k.devices, t('devices')], [k.runs, t('cables and pipes')], [k.structure, t('structure parts')]];
+  return parts.filter(p => p[0]).map(p => p[1] + ' ' + p[0]).join(' · ');
 }

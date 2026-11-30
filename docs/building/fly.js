@@ -18,10 +18,12 @@ import * as THREE from 'three';
 import { app } from './app.js';
 import { rect3d } from './shared.js';
 import { t, fmtNum } from './i18n.js';
+import { createLook, requestLock, lookEventName } from './mouse-look.js';   // the mouse look of first person: no turn from the browser's bad samples
 
 const F = { active: false, yaw: 0, pitch: 0, speed: 4, locked: false, free: false };
 const keys = new Set(), stick = { x: 0, y: 0, id: null }, slide = { v: 0 };
-let ui = null, saved = null, hintAt = 0, lostAt = 0;
+let ui = null, saved = null, hintAt = 0, lostAt = 0, tickOff = null;
+const mlook = createLook('fly');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const isTyping = () => { const a = document.activeElement; return a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
 const coarse = () => matchMedia('(pointer:coarse)').matches;
@@ -46,8 +48,9 @@ export function enter(o = {}) {
   F.active = true; c.fov = 60; c.updateProjectionMatrix(); c.up.set(0, 0, 1);
   app.mode = 'fly'; app.controls.enabled = false; place(); bound();
   document.body.classList.add('flying'); ui.root.style.display = ''; ui.speed.textContent = fmtNum(F.speed, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' m/s'; ui.stick.style.display = coarse() ? 'block' : 'none'; ui.slider.style.display = coarse() ? 'block' : 'none';
-  F.free = false; if (!coarse()) captureMouse(); else ui.help.textContent = helpText();
-  app.addTicker(tick, { scope: '3d' }); app.emit('mode', { mode: 'fly' }); return info();
+  F.free = false; mlook.reset(1); if (!coarse()) captureMouse(); else ui.help.textContent = helpText();
+  if (tickOff) tickOff();   // one ticker, even after a leave and an enter in the same frame
+  tickOff = app.addTicker(tick, { scope: '3d' }); app.emit('mode', { mode: 'fly' }); return info();
 }
 const helpText = () => coarse() ? t('Left stick moves · right slider up and down · drag to look')
   : F.free ? t('Mouse free · drag to look · X locks the mouse again · Esc to leave')
@@ -60,7 +63,7 @@ function setFree(v) {
 export function freeMouse() { if (!F.active || coarse()) return false; setFree(true); if (document.pointerLockElement) try { document.exitPointerLock(); } catch { /* ignore */ } return true; }
 export function captureMouse() {
   if (!F.active || coarse()) return false; setFree(false);   // where the browser refuses the lock, pointerlockerror puts the mouse back to free: drag looks
-  try { const p = app.renderer.domElement.requestPointerLock?.(); if (p && p.catch) p.catch(() => { if (F.active && !F.locked) setFree(true); }); } catch { setFree(true); }
+  try { const p = requestLock(app.renderer.domElement); if (p && p.catch) p.catch(() => { if (F.active && !F.locked) setFree(true); }); } catch { setFree(true); }
   return true;
 }
 export const toggleMouse = () => (F.free ? captureMouse() : freeMouse());
@@ -74,8 +77,9 @@ export function leave(o = {}) {
   if (!o.silent) { app.mode = 'orbit'; app.controls.enabled = true; app.controls.update(); app.emit('mode', { mode: 'orbit' }); }
   app.requestRender(); return info();
 }
-function tick(dt) {
+function tick(dt, now0) {
   if (!F.active) return false;
+  mlook.frame(now0 || performance.now());
   const fwd = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - stick.y;
   const side = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0) + stick.x;
   const up = (keys.has(' ') || keys.has('e') ? 1 : 0) - (keys.has('control') || keys.has('q') ? 1 : 0) + slide.v;
@@ -113,17 +117,22 @@ export function initFly() {
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => { keys.clear(); stick.x = stick.y = 0; });
   document.addEventListener('pointerlockchange', () => {
     const was = F.locked; F.locked = document.pointerLockElement === cv;
+    if (F.locked !== was) mlook.reset(F.locked ? 1 : 0);   // the first event after taking the lock is the browser's
     if (!F.active) return;
     if (F.locked) setFree(false); else if (was) { lostAt = performance.now(); setFree(true); }
   });
   document.addEventListener('pointerlockerror', () => { if (F.active && !F.locked) setFree(true); });
-  document.addEventListener('mousemove', e => { if (!F.active || !F.locked) return; look(F.yaw - e.movementX * 0.0022, F.pitch - e.movementY * 0.0022); });
+  document.addEventListener(lookEventName(), e => {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    if (!F.active || !F.locked || document.pointerLockElement !== cv) return;
+    const d = mlook.feed(e); if (d) look(F.yaw - d[0] * 0.0022, F.pitch - d[1] * 0.0022);
+  }, { capture: true, passive: true });
   let drag = null;
   cv.addEventListener('pointerdown', e => { if (!F.active || F.locked) return; const r = rect3d(cv); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return; drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener('pointermove', e => { if (!F.active || !drag || drag.id !== e.pointerId) return; const s = e.pointerType === 'touch' ? 0.005 : 0.004; look(F.yaw - (e.clientX - drag.x) * s, F.pitch - (e.clientY - drag.y) * s); drag.x = e.clientX; drag.y = e.clientY; });
   const up = e => { if (drag && drag.id === e.pointerId) drag = null; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('wheel', e => { if (!F.active) return; e.preventDefault(); e.stopPropagation(); setSpeed(F.speed * Math.exp(-e.deltaY * 0.0012)); }, { passive: false, capture: true });
-  app.fly = { enter, leave, info, setSpeed, move, look, freeMouse, captureMouse, toggleMouse, get mouseFree() { return F.free; }, get active() { return F.active; } };
+  app.fly = { enter, leave, info, setSpeed, move, look, freeMouse, captureMouse, toggleMouse, lookStats: mlook.stats, get mouseFree() { return F.free; }, get active() { return F.active; } };
   return app.fly;
 }

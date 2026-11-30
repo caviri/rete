@@ -188,6 +188,10 @@ function ground(date, hour) {
   const g = groundDay(date), x = cl(24 + hour, 0, 48), i = Math.min(47, Math.floor(x)), f = x - i;
   return { snowCm: g.sd[i] * (1 - f) + g.sd[i + 1] * f, wet: g.wt[i] * (1 - f) + g.wt[i + 1] * f };
 }
+// the share of a surface under snow for a snow depth on the ground (cm): none under 3 mm, a smooth step to 95 % at 6 cm. ONE rule: the look (weather-fx.js: the ground, the roof tiles,
+// the PV glass) and the energy model's what-if "snow on the modules" (energy.js snowOnModules) both use it, so what is drawn and what is lost agree. A simple rule, not a snow model.
+export function snowCoverOf(snowCm) { const t = cl((snowCm - 0.3) / (6 - 0.3), 0, 1); return t * t * (3 - 2 * t) * 0.95; }
+function snowCover(date, hour) { return snowCoverOf(ground(date, hour).snowCm); }
 
 // ---- state ----
 const simulated = () => { const s = state.scenario; return s.preset !== 'data' || s.dT !== 0 || s.cloud != null || s.rain != null || s.wind != null || s.windDir != null || s.rh != null || s.tCap != null || s.thunder; };
@@ -267,10 +271,16 @@ export const VARIABLES = [
   { id: 'weather-conditions', kind: 'enumerated', default: 'clear', labels: { en: 'Weather conditions', es: 'Condiciones meteorológicas', de: 'Wetterlage' }, get: w => w.conditions,
     values: [ev('clear', 'clear', 'despejado', 'klar', 1), ev('partly-cloudy', 'partly cloudy', 'parcialmente nublado', 'teils bewölkt', 2), ev('overcast', 'overcast', 'cubierto', 'bedeckt', 3), ev('fog', 'fog', 'niebla', 'Nebel', 4), ev('rain', 'rain', 'lluvia', 'Regen', 5), ev('snow', 'snow', 'nieve', 'Schnee', 6), ev('thunderstorm', 'thunderstorm', 'tormenta', 'Gewitter', 7)] },
 ];
-export const SITE_THING = 'weather-site';
+export let SITE_THING = 'weather-site';   // 'site' when the data defines the weather variables (2026-11-30), else the page's own thing; a live binding
 function registerVariables() {
   const SV = app.statevars; if (!SV || !SV.register) return false;
-  const defs = VARIABLES.map(v => {
+  const own = [];
+  for (const v of VARIABLES) {
+    const live = () => { const w = now(); if (!w) return v.kind === 'enumerated' ? v.default : null; if (v.ground) { const g = ground(); return +v.ground(g).toFixed(2); } const x = v.get(w); return v.kind === 'enumerated' ? (x ?? v.default) : (x == null ? null : +(+x).toFixed(2)); };
+    if (SV.has && SV.has(v.id)) SV.provide(v.id, live, { by: 'weather', description: 'Read from the weather source (weather.js).' }); else own.push(v);
+  }
+  if (SV.has && SV.has(VARIABLES[0].id)) { SITE_THING = SV.siteThing(); if (!own.length) return true; }   // the data defines them: only the live provider is attached
+  const defs = own.map(v => {
     const levels = v.levels && v.levels.map((l, i) => ({ ...l, id: v.id + '-' + l.id, order: i + 1 }));
     const values = v.values && v.values.map(x => ({ ...x, id: v.id + '-' + x.id }));
     const live = () => { const w = now(); if (!w) return v.kind === 'enumerated' ? v.default : null; if (v.ground) { const g = ground(); return +v.ground(g).toFixed(2); } const x = v.get(w); return v.kind === 'enumerated' ? (x ?? v.default) : (x == null ? null : +(+x).toFixed(2)); };
@@ -281,14 +291,12 @@ function registerVariables() {
 }
 
 // ---- the graph of the weather (SPARQL on the .rete) ----
+// the one weather store of the page, the query panel's (queries.js): it had its own copy here, so the file was downloaded and built twice
+// (the first weather example of the panel paid a second download: 2.9 s from R2)
 let eng = null;
 async function engine() {
   if (eng) return eng;
-  eng = (async () => {
-    const m = await import('../engine/rete_wasm.js'); await m.default();
-    const r = await fetch(app.WEATHER_RETE); if (!r.ok) throw new Error('HTTP ' + r.status + ' for the weather graph');
-    return new m.Graph(new Uint8Array(await r.arrayBuffer()));
-  })();
+  eng = import('./queries.js').then(Q => Q.getEngine(null, 'weather'));
   eng.catch(() => { eng = null; });
   return eng;
 }
@@ -310,7 +318,7 @@ export function initWeather(json) {
   const api = {
     loaded: true, version: D.version, site: D.site, presets: PRESETS, presetOrder: PRESET_ORDER, variableDefs: VARIABLES, stateVariablesRegistered: false,
     source: () => state.source, setSource, scenario: () => ({ ...state.scenario }), setScenario, resetScenario, simulated, active: () => state.source !== 'off' && !!S[state.source],
-    at, now, day, irradianceDay, daysOfYear, yearIterator, daily, monthly, findDay, jumpTo, ground, sources, variables, attribution, conventions: () => ({ ...D.conventions }),
+    at, now, day, irradianceDay, daysOfYear, yearIterator, daily, monthly, findDay, jumpTo, ground, snowCover, snowCoverOf, sources, variables, attribution, conventions: () => ({ ...D.conventions }),
     fx: () => ({ ...state.fx }), setFx, sparql, hoursSince2025, mapDate, sourceYears: () => D.months.slice(), series: (src, id) => (S[src] && S[src].v[id]) || null, hours: src => (S[src] ? S[src].n : 0),
     clearSky,
     describeScenario() {

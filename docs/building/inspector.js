@@ -11,6 +11,7 @@ import { applicable, renderVars, levelChip, levelOf, valueOf, defsAll } from './
 import { t, lang, L, dl } from './i18n.js';
 import { nameOf, dn, houseName, ifcName, stateName, fx, textName, nf, thingName, roomLabel, cap } from './queries.js';
 import { pathStepper, pathTree, crumbs, kindIcon, iconKeyOf, injectPathCss } from './pathview.js';
+import { actionsFor, stateMenuFor } from './thing-actions.js';
 
 export { pathStepper, pathTree, crumbs } from './pathview.js';
 const IRI_HOUSE = 'https://w3id.org/rete/cad/fzk-haus/';
@@ -53,6 +54,7 @@ const groupOf = k => (/^(rating|power|peak|volt|phase|dc$|cable|circuit|efficien
       : /^(material|strength|ifcName)/i.test(k) ? 'Material' : /(uvalue|temp|setpoint|heat|thermal|cop$)/i.test(k) ? 'Thermal' : 'General');
 const UNITS = [[/(^|[a-z])W$/, 'W'], [/KW$/, 'kW'], [/A$/, 'A'], [/Mm$/, 'mm'], [/M3h$/, 'm³/h'], [/M$/, 'm'], [/L$/, 'l'], [/Lmin$/, 'l/min'], [/C$/, '°C'], [/V$/, 'V'], [/mA$/, 'mA']];
 const niceKey = k => k.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
+const guidName = v => { const n = app.nodeByGuid && app.nodeByGuid.get(v); if (n) return houseName(n); const r = app.systems && app.systems.rooms && app.systems.rooms.find(x => x.guid === v); return r ? nameOf(r, r.label) : v; };
 // one property of the data: its label, its value in the page language and its unit from the key's ending
 function propRow(k, v, d) {
   if (v == null || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v))) return '';
@@ -60,6 +62,7 @@ function propRow(k, v, d) {
   const label = t(niceKey(k));
   if (typeof v === 'boolean') return row(label, v ? t('yes') : t('no'));
   if (typeof v !== 'number') {
+    if (k === 'accessFrom' || k === 'wall') return row(label, guidName(String(v)));   // a pull box: the wall it sits in and the room its cover is in (2026-12-03), by name, not by guid
     const s = lang === 'en' ? textName(String(v)) : k === 'role' ? dn('roles', v, v) : k === 'opening' ? thingName(v, v) : k === 'openingLabel' ? thingName(d.props && d.props.opening, v) : k === 'ifcName' ? thingName(d.guid || d.id, v) : textName(String(v));
     return row(label, s);
   }
@@ -74,7 +77,7 @@ const typeName = d => (d.type ? dl('nodeTypes', d.type, d.type) : kindName(d.kin
 const storeyName = i => { const s = app.graph && app.graph.storeys[i]; return s ? dn('storeys', i, s.l || String(i)) : null; };
 const toneOf = v => (/^(on|open|ok|live|tilted)$/.test(v) ? 'ok' : 'off');
 const chip = (text, tone = '') => `<span class="chip cs ${tone}">${esc(text)}</span>`;
-const VERB = { open: 'Open', closed: 'Close', tilted: 'Tilt', on: 'Turn on', off: 'Turn off' };
+const VERB = { open: 'Open', closed: 'Close', tilted: 'Tilt', vent: 'Ventilate', on: 'Turn on', off: 'Turn off', connected: 'Connect', disconnected: 'Disconnect', lit: 'Light the fire', out: 'Put out', standby: 'Standby', aligned: 'Align', misaligned: 'Knock out of line' };
 const notify = m => { try { app.notify && app.notify(m); } catch { /* no status bar */ } };
 
 // chips for related things, wrapped, with "+n more"
@@ -114,6 +117,7 @@ function runText(r) {
   const p = r.d.props || {}, parts = [];
   parts.push(p.cable ? String(p.cable).replace(/(\d)x(\d)/g, '$1×$2') : p.dn != null ? 'DN ' + p.dn : kindName(r.d.kind));
   if (p.material && !p.cable) parts.push(textName(String(p.material)));
+  if (p.conduitSize) parts.push(p.spare ? t('spare conduit {size}', { size: p.conduitSize }) : t('conduit {size}', { size: p.conduitSize }));   // 2026-12-03: the conduit a data or antenna cable lies in
   if (p.lengthM != null) parts.push(fmt.len(p.lengthM));
   return parts.join(' · ');
 }
@@ -251,20 +255,123 @@ function roomBlocks(n) {
   return { html: out.join(''), items };
 }
 
+// ---------- "see it in the model": the eye ----------
+// Where a thing is in the 3D model: {objs: [Object3D | Box3], n, st (storey index or null), id}. A thing has its own object; a circuit, a zone or a system
+// stands for its members; a surface for the element it belongs to (or its room). null when there is nothing to go to.
+function viewTargets(id, sel) {
+  if (id == null) return null;
+  const svc = app.svc; let objs = [], st = null;
+  const th = svc && svc.thingFor ? svc.thingFor(id) : null;
+  if (th && th.obj) { objs = [th.obj]; st = th.d && th.d.storey != null ? th.d.storey : null; }
+  else if (app.meshByGuid.has(id)) { objs = [app.meshByGuid.get(id)]; const n = app.nodeByGuid.get(id); st = n && n.st >= 0 ? n.st : null; }
+  else {
+    const s = (sel && sel.surface) || (app.systems && app.systems.thermal && app.systems.thermal.surfaces.find(x => x.id === id));
+    if (s) { const o = app.meshByGuid.get(s.element) || app.meshByGuid.get(s.room); if (o) objs = [o]; else { const r = app.roomByGuid.get(s.room); if (r && r.box) objs = [r.box]; } }
+    else if (svc) {
+      const g = svc.data && svc.data.groups && svc.data.groups.find(x => x.id === id);
+      const ms = g ? g.members : svc.sys && svc.sys.has && svc.sys.has(id) ? svc.nodes.filter(x => x.system === id).map(x => x.id) : [];
+      objs = ms.map(m => svc.thingFor(m)).filter(x => x && x.obj).map(x => x.obj);
+    }
+    if (!objs.length) { const r = app.roomByGuid.get(id); if (r && r.box) objs = [r.box]; }
+  }
+  return objs.length ? { objs, n: objs.length, st, id } : null;
+}
+const eyeLabel = tg => (tg && tg.n > 1 ? t('Go to its {n} parts', { n: tg.n }) : app.mode === 'walk' ? t('Walk to it') : app.mode === 'fly' ? t('Fly to it') : t('Go to it'));
+const eyeBtn = (id, tg) => `<button type="button" class="ibtn ins-ab ins-eye" data-act="eye" data-id="${esc(id)}" title="${esc(eyeLabel(tg))}" aria-label="${esc(eyeLabel(tg))}">${icon('eye')}</button>`;
+const boxOfObj = o => { if (o.isBox3) return o.clone(); o.updateWorldMatrix(true, true); return new THREE.Box3().setFromObject(o); };
+const storeyAt = z => { let k = 0; (app.graph ? app.graph.storeys : []).forEach((s, i) => { if (+s.el <= z + 0.3) k = i; }); return k; };
+const clampN = (v, a, b) => Math.min(b, Math.max(a, v));
+let pulseT = [];
+// the selection tint blinks for about a second (a few single re-renders, no loop); a hidden thing shows through x-ray for the blink only
+function pulse(tg) {
+  pulseT.forEach(clearTimeout); pulseT = [];
+  const svc = app.svc, th = svc && svc.thingFor ? svc.thingFor(tg.id) : null, at = (ms, f) => pulseT.push(setTimeout(f, ms));
+  if (th && svc.tints && svc.retint) {
+    const keep = new Set(svc.tints.select), hi = new Set([th.id]), none = new Set([...keep].filter(x => x !== th.id));
+    const wasX = !!(svc.isXray && svc.isXray()), wanted = !!svc.xrayWanted, hidden = !!(app.mode === 'orbit' && (th.room || (th.meshes || []).some(m => m.userData && m.userData.under)));
+    if (hidden && !wasX && svc.setXray) svc.setXray(true);
+    const set = s => { svc.tints.select = new Set(s); svc.retint(); app.requestRender && app.requestRender(); };
+    at(350, () => set(none)); at(610, () => set(hi)); at(870, () => set(none)); at(1130, () => set(hi));
+    at(1400, () => { set(keep); if (hidden && !wasX && svc.setXray) svc.setXray(wanted); });
+  } else if (app.paint && app.restyle) {
+    const os = tg.objs.filter(o => !o.isBox3), on = () => { os.forEach(o => app.paint(o, { color: 0xffffff, opacity: 1, emissive: 0xffffff })); app.requestRender && app.requestRender(); }, off = () => { app.restyle(); app.requestRender && app.requestRender(); };
+    at(350, on); at(610, off); at(870, on); at(1130, off);
+  }
+}
+async function goWalk(boxes, tg) {
+  const w = app.walk; if (!w || !w.teleport) return;
+  const cam = app.camera.position;
+  let bi = 0, bd = 1e9; boxes.forEach((b, i) => { const c = b.getCenter(new THREE.Vector3()), d = Math.hypot(c.x - cam.x, c.y - cam.y); if (d < bd) { bd = d; bi = i; } });   // several parts: the nearest one
+  const box = boxes[bi], c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+  const st = tg.st != null && tg.n === 1 ? tg.st : storeyAt(c.z), blocked = w.blocked ? (x, y) => w.blocked(x, y, st) : () => false;
+  const r0 = clampN(Math.hypot(size.x, size.y) / 2 + 0.7, 1.3, 2.0);
+  let best = null;
+  for (const r of [r0, r0 + 0.25, r0 - 0.15]) {
+    for (let a = 0; a < 360; a += 15) { const x = c.x + Math.cos(a * Math.PI / 180) * r, y = c.y + Math.sin(a * Math.PI / 180) * r; if (blocked(x, y)) continue; const d = Math.hypot(x - cam.x, y - cam.y); if (!best || d < best.d) best = { x, y, d }; }
+    if (best) break;
+  }
+  if (!best) { const p = w.findFree ? await w.findFree(c.x + r0, c.y, st) : [c.x + r0, c.y]; best = { x: p[0], y: p[1] }; }
+  const fz = app.graph && app.graph.storeys[st] ? +app.graph.storeys[st].el : 0, eye = fz + 1.65, hd = Math.hypot(c.x - best.x, c.y - best.y) || 0.01;
+  await w.teleport(best.x, best.y, { storey: st, yaw: Math.atan2(-(c.x - best.x), c.y - best.y), pitch: clampN(Math.atan2(c.z - eye, hd), -1.2, 1.2) });   // no glide in the walker: it is a jump
+}
+function goFly(box) {
+  const f = app.fly; if (!f || !f.enter) return;
+  const c = box.getCenter(new THREE.Vector3()), d = Math.max(3, box.getSize(new THREE.Vector3()).length() * 1.5 + 1.5);
+  const p = c.clone().addScaledVector(new THREE.Vector3(0.8, -0.9, 0.5).normalize(), d), v = c.clone().sub(p);
+  f.enter({ position: [p.x, p.y, p.z], yaw: Math.atan2(-v.x, v.y), pitch: Math.asin(clampN(v.z / v.length(), -1, 1)) });
+}
+// go to a thing: orbit: the soft framing move; first person: on foot to a free spot in front of it, looking at it; fly: a few metres away, looking at it.
+// A storey the user has filtered out is switched on (nothing else is changed); the four-view panes centre on it too.
+export async function viewIt(id, sel) {
+  const tg = viewTargets(id, sel);
+  if (!tg) { notify(t('Not a thing in the 3D model: {id}', { id })); return false; }
+  const boxes = tg.objs.map(boxOfObj).filter(b => !b.isEmpty()); if (!boxes.length) return false;
+  const all = boxes.reduce((a, b) => a.union(b), new THREE.Box3()), c = all.getCenter(new THREE.Vector3());
+  try {
+    const st = tg.st != null && tg.n === 1 ? tg.st : null, vis = app.getVisibility ? app.getVisibility() : null;
+    if (st != null && vis && vis.storeys.length < app.graph.storeys.length && !vis.storeys.includes(st) && app.setStoreyVisible) app.setStoreyVisible(st, true);
+  } catch { /* no filter */ }
+  if (app.mode === 'walk') await goWalk(boxes, tg);
+  else if (app.mode === 'fly') goFly(all);
+  else if (app.focus) app.focus(tg.n === 1 && !tg.objs[0].isBox3 ? tg.objs[0] : all);
+  try { const V = app.viewport; if (V && V.setView) for (const [p, ctr] of [['plan', [c.x, c.y]], ['front', [c.x, c.z]], ['side', [c.y, c.z]]]) { try { V.setView(p, { centre: ctr }); } catch { /* not a pane now */ } } } catch { /* none */ }
+  pulse(tg); app.requestRender && app.requestRender();
+  return true;
+}
+// a small eye at the right of each step of a path: go to that step (selects it, then goes); in the markup after the stepper has drawn itself
+function addEyes(root) {
+  root.querySelectorAll('.pv-row[data-pid]').forEach(b => {
+    const nx = b.nextElementSibling; if (nx && nx.classList.contains('pv-eye')) return;
+    const id = b.dataset.pid, tg = viewTargets(id); if (!tg) return;
+    const e = document.createElement('button'); e.type = 'button'; e.className = 'pv-eye'; e.tabIndex = -1; e.dataset.act = 'eye'; e.dataset.id = id; e.title = eyeLabel(tg); e.setAttribute('aria-label', eyeLabel(tg)); e.innerHTML = icon('eye');
+    b.after(e);
+  });
+}
+function watchEyes(el) {
+  if (el._eyeObs) { el._eyeObs.disconnect(); el._eyeObs = null; }
+  const blk = el.querySelector('.pv-block'); if (!blk) return;
+  addEyes(blk);
+  const mo = new MutationObserver(() => { if (blk.querySelector('.pv-row[data-pid]:not(:has(+ .pv-eye))')) { mo.disconnect(); addEyes(blk); mo.observe(blk, { childList: true, subtree: true }); } });
+  mo.observe(blk, { childList: true, subtree: true }); el._eyeObs = mo;
+}
+
 // ---------- the header ----------
 const actBtn = (act, ic, label, o = {}) => `<button type="button" class="ibtn ins-ab" data-act="${act}"${o.data || ''} title="${esc(label)}" aria-label="${esc(label)}"${o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}${o.disabled ? ' disabled' : ''}>${kindIcon(ic)}</button>`;
 function actions(id, o) {
   const out = []; let vals = [], cur;
   try { vals = app.states ? app.states(id) : []; cur = app.getState ? app.getState(id) : undefined; } catch { vals = []; }
   const prim = [];
+  if (vals.length > 1 && cur != null) { const off = stateMenuFor(id, vals, cur); vals = off.includes(cur) ? off : [cur, ...off]; }   // what the drive can do now (thing-actions.js); the module's own verbs come below
   if (vals.length > 1 && cur != null && app.setState && !o.noToggle) {
     const next = vals[(vals.indexOf(cur) + 1) % vals.length], label = VERB[next] ? t(VERB[next]) : t('Set to {state}', { state: stateName(next) });
     prim.push(`<button type="button" class="btn sm ins-prim" data-act="toggle" data-id="${esc(id)}" data-next="${esc(next)}" title="${esc(label)}">${kindIcon(/^(on|off)$/.test(next) ? 'power' : o.icon || 'door')}${esc(label)}</button>`);
   }
+  { const tg = viewTargets(id); if (tg) out.push(eyeBtn(id, tg)); }   // the eye comes first: go to it
+  if (app.tv && app.tv.actions) for (const x of app.tv.actions(id)) prim.push('<button type="button" class="btn sm ins-prim" data-act="tv" data-id="' + esc(id) + '" data-verb="' + x.id + '">' + esc(x.label) + '</button>');   // the television's remote
+  for (const x of actionsFor(id)) prim.push('<button type="button" class="btn sm ins-prim" data-act="thing" data-id="' + esc(id) + '" data-verb="' + esc(x.id) + '">' + esc(x.label) + '</button>');   // what a module adds to a thing (thing-actions.js)
   if (o.trace === 'svc') out.push(actBtn('trace', 'route', t('Trace supply'), { data: ` data-id="${esc(id)}"`, pressed: !!(app.svc && app.svc.lastTrace && app.svc.lastTrace.id === id) }));
   if (o.trace === 'struct') out.push(actBtn('loadpath', 'route', t('Trace load path'), { data: ` data-id="${esc(id)}"`, pressed: structPathOn }));
   if (app.readings && app.readings.has && app.readings.has(id)) out.push(actBtn('readings', 'chart', t('Show readings'), { data: ` data-id="${esc(id)}"` }));
-  if (o.obj && app.focus && app.mode !== 'walk' && app.mode !== 'fly') out.push(actBtn('focus', 'focus', t('Focus the camera on it'), { data: ` data-id="${esc(id)}"` }));
   out.push(actBtn('graph', 'graph', t('Show in graph')));
   return `<div class="ins-act">${prim.join('')}${out.join('')}</div>`;
 }
@@ -299,6 +406,8 @@ function emptyHtml() {
 
 export function renderInspector(el, sel, deps) {
   injectPathCss(); injectCss();
+  if (el._rd) { el._rd.dispose(); el._rd = null; }   // the readings block of the thing shown before lets go of the page's events
+  if (el._eyeObs) { el._eyeObs.disconnect(); el._eyeObs = null; }
   const { providers, relatedOf, nodeAt, floorOf, pretty, select } = deps;
   if (!sel) { el.innerHTML = emptyHtml(); el._ins = { select, nodeAt }; const sc0 = el.closest('.pane-body'); if (sc0) sc0.scrollTop = 0; syncHist(); return; }
   const pick = !!sel.pick, surface = sel.surface;
@@ -318,7 +427,7 @@ export function renderInspector(el, sel, deps) {
     secs.push(sec(t('Surface'), `${props([row(t('Room'), lnk(s.room, labelOfKey(s.room)), { html: true }), s.element ? row(t('Element'), lnk(s.element, labelOfKey(s.element)), { html: true }) : '', row(t('Other side'), s.otherRoom ? lnk(s.otherRoom, labelOfKey(s.otherRoom)) : dn('boundaryKinds', s.boundary, s.boundary), { html: !!s.otherRoom }), row(t('Area'), fmt.area(s.areaM2)), row(t('Azimuth'), s.azimuthDeg != null ? t('{n}° from true north', { n: Math.round(s.azimuthDeg) }) : ''), row(lang === 'en' ? 'Tilt' : t('Tilt angle'), s.tiltDeg != null ? nf(s.tiltDeg) + '°' : ''), row(t('Construction'), constrName(s.construction)), row(t('U-value'), s.uValue != null ? nf(s.uValue) + ' W/m²K' : ''), row(t('g-value'), s.gValue != null ? nf(s.gValue) : s.gValue)])}`));
     varItems = applicable('surface', s).map(d => ({ d, id: s.id, ctx: {} }));
     if (varItems.length) secs.push(sec(t('State variables'), '<div data-vars="surface"></div>', { count: varItems.length }));
-    source = sourceChip(false, note1); acts = `<div class="ins-act">${actBtn('graph', 'graph', t('Show in graph'))}</div>`; more = false;
+    source = sourceChip(false, note1); acts = `<div class="ins-act">${(() => { const tg = viewTargets(s.id, sel); return tg ? eyeBtn(s.id, tg) : ''; })()}${actBtn('graph', 'graph', t('Show in graph'))}</div>`; more = false;
   } else if (pick) {
     id0 = sel.id; const obj = sel.obj;
     if (th) {
@@ -369,8 +478,6 @@ export function renderInspector(el, sel, deps) {
         else if (p.heatLoadW != null) extra = ' · ' + t('design heat load {w} W, set point {c} °C', { w: p.heatLoadW, c: p.setpointC });
         return `<div class="kv">${esc(nameOf(gr) + extra)}${p.breaker && svc.has(p.breaker) ? ' · ' + lnk(p.breaker, t('breaker')) : ''}</div>${bar}`;
       }).join('')));
-      // readings
-      if (app.readings && app.readings.mini) { try { const m = app.readings.mini(th.id); if (m) { secs.push(sec(t('Readings'), '<div data-slot="readings"></div>')); fills.push(['readings', m]); } } catch (e) { console.warn('[building] readings', e); } }
       // rules
       const rules = (app.systems && app.systems.rules) || [], rr = [];
       if (!isStruct && !isRun) {
@@ -404,16 +511,24 @@ export function renderInspector(el, sel, deps) {
     else if (sb) secs.push(sb.html);
     const relList = (title, idxs, lab, ic) => idxs.length ? sec(title, relChips(idxs.map(i => { const nb = nodeAt(i); return { attr: `data-i="${i}"`, name: houseName(nb), sub: lab(nb), icon: ic(nb) }; }), isRoom ? 10 : 8), { count: idxs.length, def: isRoom || idxs.length <= 4 }) : '';
     secs.push(isRoom ? relList(t('Adjacent rooms'), rel.rooms, nb => floorOf(nb), () => 'room') + relList(t('Enclosed by'), rel.elems, nb => ifcName(nb.c), nb => iconKeyOf(nb.c)) : relList(t('Encloses rooms'), rel.rooms, nb => floorOf(nb), () => 'room'));
-    if (app.readings && app.readings.mini && app.readings.has(n.n)) { try { const m = app.readings.mini(n.n); if (m) { secs.push(sec(t('Readings'), '<div data-slot="readings"></div>')); fills.push(['readings', m]); } } catch (e) { console.warn('[building] readings', e); } }
     source = sourceChip(true, '');
   }
+  // the readings of the thing, live, right under the header (readings.js panel): value, level, band bar, sparkline; it follows the page's events while this thing stays shown
+  let readSec = '';
+  { const rdId = surface ? null : pick ? (th ? th.id : sel.id) : sel.n;
+    if (rdId && app.readings && app.readings.panel && app.readings.has(rdId)) { try { const p = app.readings.panel(rdId, { max: 5 }); if (p) { el._rd = p; readSec = sec(t('Readings'), '<div data-slot="readings"></div>', { count: p.count }); fills.push(['readings', p.el]); } } catch (e) { console.warn('[building] readings', e); } } }
+  // the build-up and the materials of the element (materials section of the services file): filled when the Materials module has loaded
+  let matSec = ''; const matId = surface ? null : pick ? sel.id : sel.n;
+  { const M0 = app.systems && app.systems.materials; if (matId && M0 && M0.byElement && M0.byElement[matId]) matSec = sec(t('Material'), '<div data-slot="material"></div>', { def: true }); }
   const head = headHtml({ icon: icon0, title, sub, chips, why: whyHtml, acts });
   const srcBody = `${source}${iri ? `<div class="ins-iri">${code(iri)}</div>` : ''}${iri ? `<div class="ins-src-act"><button class="btn sm" type="button" data-act="copy" title="${esc(t('Copy the IRI'))}">${icon('copy')}IRI</button>${sel.n || pick || surface ? `<button class="btn sm" type="button" data-act="turtle" title="${esc(t('Download the facts of this thing as Turtle'))}">${icon('download')}Turtle</button>` : ''}</div>` : ''}`;
   const srcSec = srcBody ? sec(t('Source'), srcBody, { def: false }) : '';
   const facts = iri ? sec(t('Facts'), '<div id="facts"><p class="note">' + esc(t('Opens the triples of this thing from the graph.')) + '</p></div>', { def: false, cls: 'facts-sec' }) : '';
-  el.innerHTML = `<div class="ins ins-${curKind}"><div data-slot="crumbs"></div>${head}${secs.join('')}${more ? '<div class="x"></div>' : ''}${srcSec}${facts}</div>`;
+  el.innerHTML = `<div class="ins ins-${curKind}"><div data-slot="crumbs"></div>${head}${readSec}${secs.join('')}${matSec}${more ? '<div class="x"></div>' : ''}${srcSec}${facts}</div>`;
   if (crumbRow0) el.querySelector('[data-slot="crumbs"]').replaceWith(crumbRow0); else el.querySelector('[data-slot="crumbs"]').remove();
   for (const [name, node] of fills) { const s = el.querySelector(`[data-slot="${name}"]`); if (s && node) s.replaceWith(node); }
+  watchEyes(el);
+  if (matSec && app.loadMaterials) app.loadMaterials().then(u => { const slot = el.querySelector('[data-slot="material"]'), n = slot && u.sectionFor(matId); if (n && el._ins && el._ins.id === matId) slot.replaceWith(n); else if (slot && !n) slot.closest('details.sec').remove(); }).catch(() => {});
   // providers of other modules (rows of the energy system, the stop valve ...)
   if (more && (pick || sel.n)) {
     const slot = el.querySelector('.x'), holder = document.createElement('div'); holder.className = 'ins-more';
@@ -453,15 +568,27 @@ export function bindInspector(el) {
     else if (a.dataset.act === 'graph') showInGraph(c.iri);
     else if (a.dataset.act === 'copy') { navigator.clipboard && navigator.clipboard.writeText(c.iri).then(() => app.notify(t('IRI copied')), () => app.notify(c.iri)); }
     else if (a.dataset.act === 'turtle') exportTurtle(c.iri, c.title);
+    else if (a.dataset.act === 'thing') { try { const x = actionsFor(a.dataset.id).find(v => v.id === a.dataset.verb); if (x) { x.run(); if (app.refreshInfo) app.refreshInfo(); } } catch (err) { notify(String(err.message || err)); } }
+    else if (a.dataset.act === 'tv') { try { const x = app.tv.actions(a.dataset.id).find(v => v.id === a.dataset.verb); if (x) { x.run(); if (app.refreshInfo) app.refreshInfo(); } } catch (err) { notify(String(err.message || err)); } }
     else if (a.dataset.act === 'toggle') { try { app.setState(a.dataset.id, a.dataset.next); } catch (err) { notify(String(err.message || err)); } }
     else if (a.dataset.act === 'trace') { try { const svc = app.svc; if (a.getAttribute('aria-pressed') === 'true') svc.clearTrace(); else svc.showTrace(a.dataset.id); } catch (err) { notify(String(err.message || err)); } }
     else if (a.dataset.act === 'loadpath') { try { if (a.getAttribute('aria-pressed') === 'true') app.structure.clearPath(); else app.structure.tracePath(a.dataset.id, 'down'); } catch (err) { notify(String(err.message || err)); } }
     else if (a.dataset.act === 'cleartrace') { try { app.svc.clearTrace(); } catch (err) { notify(String(err.message || err)); } }
     else if (a.dataset.act === 'clearpath') { try { app.structure.clearPath(); } catch (err) { notify(String(err.message || err)); } }
-    else if (a.dataset.act === 'readings') { try { const r = a.getBoundingClientRect(); app.readings.open(a.dataset.id, { x: Math.max(8, r.left - 360), y: r.top }); } catch (err) { notify(String(err.message || err)); } }
+    else if (a.dataset.act === 'eye') { const id = a.dataset.id; if (a.classList.contains('pv-eye')) { try { c.select(id, { focus: false }); } catch { /* not selectable */ } } viewIt(id); }
+    else if (a.dataset.act === 'readings') { try { const r = a.getBoundingClientRect(); app.readings.open(a.dataset.id, { beside: (a.closest('#inspector') || a).getBoundingClientRect(), y: Math.max(48, r.top - 60) }); } catch (err) { notify(String(err.message || err)); } }
     else if (a.dataset.act === 'focus') { try { const id = a.dataset.id, n = app.nodeByGuid.get(id), th = app.svc && app.svc.thingFor(id); const obj = n ? app.meshByGuid.get(id) : th && th.obj ? th.obj : null; if (obj) app.focus(obj); } catch (err) { notify(String(err.message || err)); } }
   });
   el.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('li[tabindex]')) { e.preventDefault(); e.target.click(); } });
+  // G (go to it): the thing shown, or the step of a path that has the focus; the eye's tooltip follows the camera mode
+  el.addEventListener('keydown', e => {
+    if ((e.key !== 'g' && e.key !== 'G') || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,textarea,select,[contenteditable]')) return;
+    const row = e.target.closest && e.target.closest('[data-pid]'), c = el._ins, id = row ? row.dataset.pid : c && c.id; if (!id) return;
+    e.preventDefault(); e.stopPropagation();
+    if (row) { try { c.select(id, { focus: false }); } catch { /* not selectable */ } }
+    viewIt(id);
+  });
+  app.on('mode', () => { el.querySelectorAll('.ins-eye,.pv-eye').forEach(b => { const l = eyeLabel(viewTargets(b.dataset.id)); b.title = l; b.setAttribute('aria-label', l); }); });
   // history: back and forward through what was selected (the two arrows in the header, Alt+Left and Alt+Right)
   const clear = document.getElementById('insClear');
   if (clear && !document.getElementById('insBack')) {
@@ -486,6 +613,8 @@ function syncHist() {
   if (b) b.disabled = hist.at <= 0; if (f) f.disabled = hist.at < 0 || hist.at >= hist.list.length - 1;
 }
 app.on && app.on('structurepath', p => { structPathOn = !!p; const s = app.selectedInfo && app.selectedInfo(); if (s && app.refreshInfo && structEls().some(e => (e.guid || e.id) === s.id)) app.refreshInfo(); });
+// the readings module arrives a moment after the page is interactive: a thing already shown gets its readings then
+app.on && app.on('readings-ready', () => { const el = document.getElementById('info'), s = app.selectedInfo && app.selectedInfo(); if (el && el._ins && !el._rd && s && el._ins.id === s.id && app.refreshInfo) app.refreshInfo(); });
 
 export function showInGraph(iri, grouping) {
   if (!iri) return; app.shell.openTab('graph'); return app.graphTab ? app.graphTab.focus(iri, grouping) : import('./graph-tab.js').then(m => m.focusIri(iri, grouping));
@@ -579,6 +708,14 @@ function injectCss() {
 @media (pointer:coarse){.ins .rel{min-height:34px}.ins .ins-cp{width:32px;height:32px}}
 .ins .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (max-width:300px){.ins .props{grid-template-columns:minmax(56px,34%) minmax(0,1fr) minmax(2ch,max-content)}}
+.ins .ins-eye{color:var(--accent)}
+.ins .pv-step .pv-row{padding-right:34px}
+.ins .pv-eye{position:absolute;right:4px;top:3px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;padding:0;background:var(--s2);border:1px solid var(--line);border-radius:var(--r2);color:var(--accent);cursor:pointer;opacity:0}
+.ins .pt-row>.pv-eye{position:static;flex:none;margin-left:2px}
+.ins .pv-step:hover>.pv-eye,.ins .pv-step:focus-within>.pv-eye,.ins .pt-row:hover>.pv-eye,.ins .pt-row:focus-within>.pv-eye,.ins .pv-eye:focus-visible{opacity:1}
+.ins .pv-eye:hover{background:var(--s3)}.ins .pv-eye:focus-visible{outline:2px solid var(--accent)}.ins .pv-eye .ico{width:14px;height:14px}
+@media (hover:none){.ins .pv-eye{opacity:1}}
+.ins .sec .rdp{padding-top:2px}
 `;
   document.head.appendChild(st);
 }

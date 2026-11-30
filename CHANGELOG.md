@@ -5,32 +5,6 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ## [Unreleased]
 
-### Changed
-
-- **A query of two parts, each starting at its own constant, joins them as
-  two halves.** Two tables compared by territory and period (`?s1 :table <T1>
-  ; :territory ?t . ?o1 :series ?s1 ; :period ?p` and the same for `<T2>`)
-  were joined one pattern at a time: the 8,890 rows of the first part met
-  every series of their territory before `<T2>` applied, and the query ran
-  out of 3 GB. The second part is now joined on its own and hashed to the
-  first: 0.2 s. The same rows; only the plan changes. See
-  [Star joins](docs/star-joins.md#two-halves-each-with-its-own-constant).
-- **Arithmetic in a query costs about a third of what it did, and a sum over
-  a joined column about two thirds.** `?a * (1 - ?b)` wrote the inner result
-  as a literal and read it back, and `SUM` looked every computed value up in
-  a cache by its text. Operations now stay in numbers until the result is
-  written, rounding to 15 digits is done in arithmetic when that is provably
-  the same number, a computed value is read instead of cached, and a node
-  read only for its number is no longer kept as text too. On 600,572 TPC-H
-  line items: `SUM(?p)` over a two-predicate star 65 ms to 44 ms,
-  `SUM(?p * (1 - ?d))` 142 ms to 74 ms. The same results, digit for digit.
-
-## [0.7.10] - 2026-11-28
-
-0.7.10 writes and reads the same formats as 0.7.0 (writes 0x08, reads 0x05 to 0x08).
-It changes how SPARQL joins are planned, which changes no answer, and how
-aggregates treat a row without a value, which does.
-
 ### Added
 
 - **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
@@ -50,6 +24,59 @@ aggregates treat a row without a value, which does.
   panel that docks on the right. 73 WebMCP tools. The services and energy
   layers are a design, not a survey, and the models are simple ones on
   typical climate. See [its guide](docs/building-guide.md).
+- **FZK-Haus page, second batch: the land, the pool, signals, a year overview and more.**
+  A land graph (terrain, kinds of ground, 8 trees and 26 shrubs with root
+  space, growth and foliage by temperature) shapes the garden; without it the
+  ground stays flat. New in the page: a swimming pool with its plant house, a
+  roof window, a propane hob with an extract hood, rainwater to a barrel and
+  a rain garden, façade shutters, flower boxes, a stone path, a weathervane
+  and a flag, passing cloud shadows, a television, simulated signal
+  strengths (mobile, Wi-Fi, FM, DAB+, GPS), a year overview, a Materials tab
+  with the bill of quantities, a photo camera and a thermal camera,
+  instruments you can put down, steps, the spiral stair and swimming in first
+  person, a terminal, and a session graph of what the page computes, with its
+  inputs, in the query stores; a running line of tips over the top bar.
+  122 WebMCP tools. The services, the land, the pool, the signals and the
+  television are designed or simulated; the README says which.
+  The two round gable windows open (centre pivot: closed, tilted 15, open 60
+  degrees), the data and television cables lie in conduits with flush pull
+  boxes, and what rests closed or unplugged on purpose is standby, not a
+  fault.
+  Data: services 2026-12-03, weather 2026-11-29, land 2026-11-30.
+  See [its guide](docs/building-guide.md).
+
+### Changed
+
+- **A query of two parts, each starting at its own constant, joins them as
+  two halves.** Two tables compared by territory and period (`?s1 :table <T1>
+  ; :territory ?t . ?o1 :series ?s1 ; :period ?p` and the same for `<T2>`)
+  were joined one pattern at a time: the 8,890 rows of the first part met
+  every series of their territory before `<T2>` applied, and the query ran
+  out of 3 GB. The second part is now joined on its own and hashed to the
+  first: 0.2 s. The same rows; only the plan changes. See
+  [Star joins](docs/star-joins.md#two-halves-each-with-its-own-constant).
+- **Arithmetic in a query costs about a third of what it did, and a sum over
+  a joined column about two thirds.** `?a * (1 - ?b)` wrote the inner result
+  as a literal and read it back, and `SUM` looked every computed value up in
+  a cache by its text. Operations now stay in numbers until the result is
+  written, rounding to 15 digits is done in arithmetic when that is provably
+  the same number, a computed value is read instead of cached, and a node
+  read only for its number is no longer kept as text too. On 600,572 TPC-H
+  line items: `SUM(?p)` over a two-predicate star 65 ms to 44 ms,
+  `SUM(?p * (1 - ?d))` 142 ms to 74 ms. The same results, digit for digit.
+- **The FZK-Haus browser checks run locally, not in CI.** CI keeps the static
+  check of the page (modules, imports, translations, files, data versions);
+  the browser checks, 38 with the dashboard, run on a GPU with
+  `bash tests/gate/run-building.sh` before a PR (see `tests/gate/README.md`).
+
+## [0.7.10] - 2026-11-28
+
+0.7.10 writes and reads the same formats as 0.7.0 (writes 0x08, reads 0x05 to 0x08).
+It changes how SPARQL joins are planned, which changes no answer, and how
+aggregates treat a row without a value, which does.
+
+### Added
+
 - **The FZK-Haus page is a house you can operate.** On top of the IFC model
   there is a second graph with a designed services layer: wiring, water,
   drainage, heating, cooling, ventilation, network, structure down to the
@@ -480,7 +507,6 @@ rete-server replaces the relay and ships as `ghcr.io/caviri/rete-server` from th
 - **Format 0x08, step 2: derived IRI families, found by the builder.** Some IRIs are a function of terms already in the file: in the OpenCitations Index every citation `…/ci/<citing>-<cited>` is its `hasCitingEntity` and `hasCitedEntity` OMIDs, and those names are 99.7% of the Index's dictionary (11.2 GB of 111 GB). A family is a template, `https://w3id.org/oc/index/ci/{PREDICATE|PREFIX}-{PREDICATE|PREFIX}`, and one input per hole: the text of a hole is what follows PREFIX in the object of the subject's PREDICATE triple. **Nobody writes one.** `rete build`, `rete merge` and `rete convert` find them in the data, with no flag and nothing specific to a dataset: the writer samples 64 windows of subject-only ids, finds in each subject the single-valued IRI objects whose text occurs in the subject's own IRI, takes the shape most windows share, then rebuilds every term of the section from the index, compares it byte for byte, and drops the body of every chunk whose terms all match (a chunk with an exception stays stored). It takes a family only when the bytes it removes are at least 5% of the file (and 256 KiB): a lookup of one name costs two more requests and `rete export` about twice the time, so a small saving is not worth it. `--no-derive-iris` turns it off; `rete info` and the build record (`derive_iris`) say what was found, what each family removed, and why a candidate was left. Ids, ranks, group counts and routing keys are untouched, so `ORDER BY` on ids is as exact as before; the reader rebuilds a term from the index and the object dictionary when it needs it (sync, ranged, wasm, the batched row prefetch, `rete export`), and looks a string up by splitting it, finding its OMIDs and reading their rows. `rete verify` rebuilds the dropped chunks. The file says so in header flag bit5 and root unit 7, and a reader that does not know the flag refuses the file by name. `Rete::query_ranged` (the one-request single-pattern path, which holds no index) refuses such a file by name. Not looked at: literal objects (their lexical form is not their text in the file), subjects that are also objects (the shared section), and files with neither PSO nor an unclustered SPO. Found with no flag on a 1/3 sample of the OpenCitations Index (123.9 M statements; the same family, 5,106 of 5,106 subject-only chunks), the file goes from 1,125,962,059 to 1,005,880,538 B (−10.7%; the step-2 template build of the first sample cut: 1,146,794,531 to 1,026,170,687 B, −10.5%) and the rows of every query are the same bytes; on the 2018 nanopub dump the sample finds no family, the file is the same data (same content hash), and the detection costs 0.02 s. On the first cut (20.4 M citations, 126.4 M statements) the dictionary went from 135.9 to 15.3 MB. Cold through `sparql-url`, 120 ms and 4 MB/s: the works citing one work (1,107 rows, name and citing work) 10.5 s, 174 requests, 37.1 MB to 5.8 s, 167 requests, 18.2 MB; one citation by name 6 to 8 requests (1.18 to 1.31 MB); 300 scattered citation names 49.2 s, 377 requests, 75.1 MB to 55.6 s, 344 requests, 62.4 MB. See SPEC §5.3.
 
 - **Result handles on a 0x08 file** (`eval_select_rows`, `SelectRows::page`, `query_rows`, `queryRows`): an `ORDER BY` on a plain variable of an order-exact group sorts on ids and decodes no key, so the handle of a sorted result costs no term, and a page decodes only its rows, derived IRIs (step 2) through the same batched path as every other term. Tests: `crates/rete-core/tests/select_rows_order_0x08.rs`, and `derived_iris_0x08.rs` (a page is the same slice of the full result, on a file with a derived family too).
-
 
 - **`REGEX` and `REPLACE` skip the regex engine for a few simple patterns.** With no flags, `^lit`, `lit$`, `[^SET]*$` and `^.*[SET]` (and a literal in `REPLACE`) run as plain string searches, native and wasm, with the engine's exact results (checked by a differential property test under both engines). Anything else, a flag, or a replacement containing `$` or `\` uses the engine as before.
 - **The site front page is the landing page; the docs moved to `/docs/`.** `https://caviri.github.io/rete/` now opens the landing page with a live query, and the docs overview is at `/docs/` (`/docs/sparql.html`, and so on). Every old URL still works: old `.html` paths forward to the new place and keep the query string and `#anchor`, and old data, wasm and image paths are still served.
@@ -2976,7 +3002,6 @@ The full list follows.
   build) and the JSON-LD / Croissant projections. The playground's Build mode
   keeps writing curated-only cards by choice, not by limitation; the export it
   would need now exists.
-
 
 - **The dictionary's chunk directory stores a shortest separator, not the
   chunk's first term (#198).** Writer-side only, on by default, no flag, no

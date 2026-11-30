@@ -18,6 +18,7 @@
 // an item whose API is missing is left out, and nothing here throws.
 import { app } from './app.js';
 import { t } from './i18n.js';
+import { actionsFor, stateMenuFor } from './thing-actions.js';
 import { pretty, roomName, elemName } from './classes.js';
 import { stateName } from './shared.js';
 import { initReadings } from './readings.js';
@@ -60,7 +61,7 @@ function describe(tg) {
 }
 
 // ---------- the items ----------
-const VERB = { open: 'Open', closed: 'Close', tilted: 'Tilt', on: 'Turn on', off: 'Turn off' };
+const VERB = { open: 'Open', closed: 'Close', tilted: 'Tilt', vent: 'Ventilate', on: 'Turn on', off: 'Turn off', connected: 'Connect', disconnected: 'Disconnect', lit: 'Light the fire', out: 'Put out', standby: 'Standby', aligned: 'Align', misaligned: 'Knock out of line', filter: 'Filter', backwash: 'Backwash', rinse: 'Rinse', waste: 'Empty to waste', recirculate: 'Recirculate' };   // pool.js: the positions of the multiport valve ('closed' above closes it)
 const copy = text => {
   const done = () => notify(t('Copied: {id}', { id: text }));
   try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done, () => legacyCopy(text, done)); return; } } catch { /* fall through */ }
@@ -80,9 +81,12 @@ export function itemsFor(tg) {
   if (d) {
     items.push({ id: 'header', heading: true, label: d.name, detail: d.detail });
     if (d.vals.length > 1 && app.setState) {
-      for (const v of d.vals) if (v !== d.cur) item('state:' + v, VERB[v] ? t(VERB[v]) : t('Set to {state}', { state: stateName(v) }), () => app.setState(d.id, v), { recapture: true });
-      sep();
+      const offered = stateMenuFor(d.id, d.vals, d.cur);   // a module may leave out what its drive cannot do now (thing-actions.js); it offers that as its own verbs
+      for (const v of offered) if (v !== d.cur) item('state:' + v, VERB[v] ? t(VERB[v]) : t('Set to {state}', { state: stateName(v) }), () => app.setState(d.id, v), { recapture: true });
+      if (offered.some(v => v !== d.cur)) sep();
     }
+    if (app.tv && app.tv.actions) { const tx = app.tv.actions(d.id); if (tx.length) { for (const x of tx) item('tv:' + x.id, x.label, x.run, { recapture: true }); sep(); } }   // the television's remote (tv-live.js)
+    { const gx = actionsFor(d.id); if (gx.length) { for (const x of gx) item('act:' + x.id, x.label, x.run, { recapture: true }); sep(); } }   // what a module adds to a thing: the gas cylinder's exchange, the detector's test ... (thing-actions.js)
     if (app.select) {
       item('select', t('Select'), () => app.select(d.id, { focus: false }), { disabled: app.selectedInfo && app.selectedInfo() && app.selectedInfo().id === d.id ? t('already selected') : false });
       item('inspect', t('Show in inspector'), () => { app.select(d.id, { focus: false }); openInspector(); });
@@ -142,7 +146,7 @@ export function close(restore = true) {
 export const isOpen = () => !!menu;
 export function open(x, y, tg, o = {}) {
   close(false); css(); at = { x, y };
-  const items = itemsFor(tg), el = document.createElement('div');
+  const items = (app.contextMenu && app.contextMenu.itemsFor ? app.contextMenu.itemsFor : itemsFor)(tg), el = document.createElement('div');
   el.className = 'cmenu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', (items[0] && items[0].label) || t('Menu'));
   for (const it of items) {
     if (it.sep) { const s = document.createElement('div'); s.className = 'msep'; s.setAttribute('role', 'separator'); el.append(s); continue; }
@@ -232,7 +236,8 @@ export function initContextMenu() {
     if (lp && lp.id === e.pointerId) cancelLP();
     if (e.button !== 2 || !rd || rd.id !== e.pointerId) return;
     const moved = Math.hypot(e.clientX - rd.x, e.clientY - rd.y); rd = null;
-    if (moved <= 5) openFromPointer(e.clientX, e.clientY);   // a drag is the pan
+    // a drag is the pan; with a tool in the hand a press held more than 200 ms was the zoom (tools.js), only a short click is the menu
+    if (moved <= 5 && !(app.tools && app.tools.rightHold && app.tools.rightHold())) openFromPointer(e.clientX, e.clientY);
   }, true);
   addEventListener('pointercancel', e => { if (lp && lp.id === e.pointerId) cancelLP(); if (rd && rd.id === e.pointerId) rd = null; }, true);
   addEventListener('contextmenu', e => { if (e.target === cv || (menu && menu.el.contains(e.target))) e.preventDefault(); }, true);

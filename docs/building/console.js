@@ -7,7 +7,8 @@
 import { app } from './app.js';
 import { $, esc, shortTerm, prefixLines, PREFIXES } from './shared.js';
 import { icon } from './icons.js';
-import { QNS, PRE_SERVICES, runSparql, toResult, nf } from './queries.js';
+import { QNS, PRE_SERVICES, runSparql, toResult, nf, getStore, setStore, storeInfo, exampleAvailable, sessionStale, rebuildStore } from './queries.js';
+import { CATEGORIES } from './examples.js';
 import { t, lang, locale } from './i18n.js';
 
 const KW = 'SELECT|CONSTRUCT|DESCRIBE|ASK|WHERE|FROM|NAMED|GRAPH|OPTIONAL|UNION|MINUS|FILTER|BIND|VALUES|SERVICE|GROUP|BY|ORDER|HAVING|LIMIT|OFFSET|DISTINCT|REDUCED|AS|ASC|DESC|PREFIX|BASE|IN|NOT|EXISTS|COUNT|SUM|MIN|MAX|AVG|SAMPLE|GROUP_CONCAT|SEPARATOR|STR|LANG|LANGMATCHES|DATATYPE|BOUND|IF|COALESCE|REGEX|REPLACE|SUBSTR|STRLEN|UCASE|LCASE|CONTAINS|STRSTARTS|STRENDS|ROUND|CEIL|FLOOR|ABS|isIRI|isURI|isBLANK|isLITERAL|sameTerm|CONCAT|a';
@@ -91,7 +92,7 @@ function showResultTable(r, opts = {}) {
 
 // ---------- the console ----------
 const HIST = []; let ed, gut, hl, ta, busy = false, conEsc = false;
-const defaultQuery = `${QNS}\nSELECT ?room ?neighbour WHERE {\n  ?r a bot:Space ; rdfs:label ?room ; cad:adjacentSpace ?n .\n  ?n rdfs:label ?neighbour .\n  FILTER(LANG(?room) = "${lang === 'en' ? 'de' : lang}" && LANG(?neighbour) = "${lang === 'en' ? 'de' : lang}")\n} ORDER BY ?room`;
+const defaultQuery = `${QNS}\nSELECT ?room ?neighbour WHERE {\n  ?r a bot:Space ; rdfs:label ?room ; cad:adjacentSpace ?n .\n  ?n rdfs:label ?neighbour .\n  FILTER(LANG(?room) = "${lang}" && LANG(?neighbour) = "${lang}")\n} ORDER BY ?room`;
 function paintEditor() { hl.innerHTML = highlight(ta.value); const n = ta.value.split('\n').length; gut.textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n'); }
 function syncScroll() { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; gut.scrollTop = ta.scrollTop; }
 function conMsg(html, cls = '') { const m = $('conMsg'); m.className = 'con-msg ' + cls; m.innerHTML = html; }
@@ -116,8 +117,24 @@ function histDraw() {
 }
 const setText = q => { ta.value = q; paintEditor(); syncScroll(); };
 function graphLabel() {
-  const g = app.graphInfo; const el = $('conGraph'); if (!el) return;
-  el.innerHTML = g ? `${icon('graph')}<span><b>${g.combined ? t('House + services') : t('House only')}</b> · ${g.triples != null ? t('{n} triples', { n: Number(g.triples).toLocaleString(lang === 'en' ? 'en' : locale) }) : '…'} · ${esc(String(g.url || '').split('/').pop())}</span>` : `${icon('graph')}<span>${esc(t('Graph loads on the first run'))}</span>`;
+  const el = $('conGraph'); if (!el) return;
+  const st = getStore(), g = app.graphInfo, si = st === 'main' ? null : storeInfo(st);
+  const n = v => Number(v).toLocaleString(lang === 'en' ? 'en' : locale);
+  if (st === 'main') el.innerHTML = g ? `${icon('graph')}<span><b>${g.combined ? t('House + services') : t('House only')}</b> · ${g.triples != null ? t('{n} triples', { n: n(g.triples) }) : '…'} · ${esc(String(g.url || '').split('/').pop())}</span>` : `${icon('graph')}<span>${esc(t('Graph loads on the first run'))}</span>`;
+  else if (st === 'session' || st === 'allsession') {   // what the page computes: built when asked; the merged store is NOT rebuilt on every change
+    const stale = sessionStale(st), nm = st === 'session' ? t('Session (computed)') : t('Everything: house + services + weather + session');
+    el.innerHTML = `${icon('graph')}<span><b>${esc(nm)}</b> · ${si && si.triples != null ? t('{n} triples', { n: n(si.triples) }) + (si.ms ? ' · ' + t('built in {ms} ms', { ms: si.ms }) : '') : esc(t('Graph loads on the first run'))}${stale ? ' · <b class="warn">' + esc(t('stale: the page changed since')) + '</b> <button type="button" class="btn sm" id="conRebuild">' + esc(t('Rebuild')) + '</button>' : ''}</span>`;
+    const rb = $('conRebuild'); if (rb) rb.onclick = async () => { rb.disabled = true; conMsg(esc(t('Rebuilding…'))); try { await rebuildStore(st, m => { if (m) conMsg(esc(m)); }); conMsg(esc(t('Rebuilt.'))); } catch (e) { conMsg(esc(e.message || String(e)), 'err'); } graphLabel(); };
+  }
+  else el.innerHTML = `${icon('graph')}<span><b>${st === 'all' ? t('House + services + weather') : t('Weather only')}</b> · ${si && si.triples != null ? t('{n} triples', { n: n(si.triples) }) + (si.ms ? ' · ' + t('built in {ms} ms', { ms: si.ms }) : '') : esc(t('Graph loads on the first run'))}</span>`;
+}
+// the "About this graph" block of the session graph (counts, when built, what it holds, the vocabulary, the two shapes) under the editor while a session store is chosen
+let aboutOpen = false;
+function aboutDraw() {
+  const ab = $('conAbout'); if (!ab) return; const st = getStore();
+  if (!((st === 'session' || st === 'allsession') && app.session && app.session.aboutBlock)) { ab.hidden = true; ab.innerHTML = ''; return; }
+  ab.hidden = false; ab.innerHTML = ''; const d = document.createElement('details'), sm = document.createElement('summary'); sm.textContent = t('About this graph'); d.open = aboutOpen; d.addEventListener('toggle', () => { aboutOpen = d.open; });
+  d.append(sm, app.session.aboutBlock()); ab.append(d);
 }
 async function run(q) {
   if (busy) return; if (q != null) setText(q);
@@ -129,7 +146,7 @@ async function run(q) {
     const ms = Math.round(performance.now() - t0);
     if (j.kind === 'ask') { conMsg(`ASK → <b>${j.boolean}</b> · ${ms} ms`); HIST.push({ q: text, ok: true, rows: 1, ms }); }
     else if (j.kind === 'select') {
-      const r = toResult(t('Console query'), j); r.query = text; r.ms = ms; r.source = 'console';
+      const r = toResult(t('SPARQL query'), j); r.query = text; r.ms = ms; r.source = 'console';
       app.showResult(r, { highlight: $('conHl').checked });
       const nt = r.idxs.length + (r.picks || []).length, nb = `<b>${nf(j.rows.length)}</b>`;
       conMsg(`${j.rows.length === 1 ? t('{n} row', { n: nb }) : t('{n} rows', { n: nb })} · ${ms} ms · <span class="muted">${nt ? ($('conHl').checked ? t('{n} things of the model highlighted in 3D', { n: nt }) : t('{n} things of the model', { n: nt })) : t('no things of the model in these rows')}</span> <button class="lnk" type="button" id="conToRes">${esc(t('All rows in Results'))}</button>`);
@@ -138,7 +155,7 @@ async function run(q) {
     } else {
       const rows = (j.triples || j.rows || []).slice(0, 2000); const cols = j.vars ? j.vars.map(v => ({ k: v, h: v })) : [{ k: 's', h: 's' }, { k: 'p', h: 'p' }, { k: 'o', h: 'o' }];
       const rr = rows.map(x => Array.isArray(x) ? { s: shortTerm(x[0]), p: shortTerm(x[1]), o: shortTerm(x[2]) } : x);
-      const r = { label: t('Console query ({kind})', { kind: j.kind }), cols, rows: rr, idxs: [], picks: [], query: text, ms, source: 'console' };
+      const r = { label: t('SPARQL query ({kind})', { kind: j.kind }), cols, rows: rr, idxs: [], picks: [], query: text, ms, source: 'console' };
       app.showResult(r, { highlight: false }); conMsg(`${t('{n} triples', { n: `<b>${nf(rr.length)}</b>` })} · ${ms} ms`); HIST.push({ q: text, ok: true, rows: rr.length, ms });
     }
   } catch (e) {
@@ -146,20 +163,42 @@ async function run(q) {
     conMsg(esc(e.message || String(e)), 'err'); HIST.push({ q: text, ok: false, rows: 0, ms });
   } finally { busy = false; $('conRun').disabled = false; if (HIST.length > 50) HIST.shift(); histDraw(); graphLabel(); }
 }
+// the ready queries: a category select and the examples of that category (the catalogue of examples.js), grouped by category when "All" is chosen
 function pickerFill() {
-  const sel = $('conPick'); if (!sel) return;
-  const ex = app.examples || [], groups = app.exampleGroups || [];
+  const sel = $('conPick'), cs = $('conCat'); if (!sel || !cs) return;
+  const ex = (app.examples || []).map((e, k) => ({ e, k })).filter(x => exampleAvailable(x.e)), want = cs.value || '';
+  const cats = CATEGORIES.filter(c => ex.some(x => x.e.category === c.id)), extra = ex.filter(x => !CATEGORIES.some(c => c.id === x.e.category));
+  cs.innerHTML = `<option value="">${esc(t('All'))} (${ex.length})</option>` + cats.map(c => `<option value="${c.id}">${esc(t(c.title))} (${ex.filter(x => x.e.category === c.id).length})</option>`).join('');
+  cs.value = cats.some(c => c.id === want) ? want : '';
   let h = '<option value="">' + esc(t('Ready queries…')) + '</option>';
-  if (groups.length) groups.forEach(g => { h += `<optgroup label="${esc(g.title || t('The house'))}">` + ex.slice(g.from, g.to).map((e, i) => `<option value="${g.from + i}">${esc(e.label)}</option>`).join('') + '</optgroup>'; });
+  for (const c of cats) { if (cs.value && cs.value !== c.id) continue; h += `<optgroup label="${esc(t(c.title))}">` + ex.filter(x => x.e.category === c.id).map(x => `<option value="${x.k}">${esc(x.e.title || x.e.label)}</option>`).join('') + '</optgroup>'; }
+  if (!cs.value && extra.length) h += `<optgroup label="${esc(t('Other'))}">` + extra.map(x => `<option value="${x.k}">${esc(x.e.label)}</option>`).join('') + '</optgroup>';
   sel.innerHTML = h;
 }
-function exampleText(ex) { return QNS + (ex.pre || '') + '\n' + ex.q; }
+// an example that needs the page set first (the hottest day of 2025): a button next to Run sets it, rebuilds the session and runs the query
+let prepEx = null;
+function prepFor(ex) { prepEx = ex && ex.prepare ? ex : null; const b = $('conPrep'); if (!b) return; b.hidden = !prepEx; if (prepEx) b.textContent = prepEx.prepareLabel || t('Set the date and run'); }
+const exampleText = ex => (ex.text != null ? ex.text : QNS + (ex.pre || '') + '\n' + ex.q);
+function storeFill() {
+  const st = $('conStore'); if (!st) return;
+  st.innerHTML = [['main', t('House + services')], ['all', t('House + services + weather')], ['weather', t('Weather only')], ['land', t('Land only')], ['session', t('Session (computed)')], ['allsession', t('Everything: house + services + weather + session')]].filter(([v]) => v === 'main' || (v === 'land' ? !!app.land : v === 'session' || v === 'allsession' ? !!app.session : app.weather || !app.WEATHER_RETE)).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
+  st.value = getStore();
+}
+// load an example into the editor, on the store it needs
+function loadExample(k) {
+  const ex = app.examples[k]; if (!ex) return null;
+  if (ex.store && (ex.store !== 'main' || getStore() === 'weather' || getStore() === 'land' || getStore() === 'session')) setStore(ex.store);
+  setText(exampleText(ex)); prepFor(ex); return ex;
+}
 
 export function initConsole() {
   const root = $('tp-console');
   root.innerHTML = `<div class="tp-bar">
       <button class="btn primary" type="button" id="conRun" title="${esc(t('Run (Ctrl+Enter)'))}">${icon('play')}${esc(t('Run'))}</button>
-      <select class="sel" id="conPick" aria-label="${esc(t('Ready queries'))}" style="max-width:260px"></select>
+      <select class="sel" id="conCat" aria-label="${esc(t('Category'))}" style="max-width:170px"></select>
+      <select class="sel" id="conPick" aria-label="${esc(t('Ready queries'))}" style="max-width:240px"></select>
+      <select class="sel" id="conStore" aria-label="${esc(t('Graph to query'))}" title="${esc(t('Which graph the editor queries. The house, the services and the thermal inputs are one file; the weather is another, and the third choice builds one store from both in the browser.'))}" style="max-width:210px"></select>
+      <button class="btn" type="button" id="conPrep" hidden></button>
       <button class="btn" type="button" id="conPfx" title="${esc(t('Add the PREFIX lines the query uses'))}">${esc(t('Prefixes'))}</button>
       <button class="btn" type="button" id="conClear">${esc(lang === 'en' ? 'Clear' : t('Clear the editor'))}</button>
       <label class="opt" style="min-height:0"><input type="checkbox" id="conHl" checked>${esc(t('Highlight rows in 3D'))}</label>
@@ -167,6 +206,7 @@ export function initConsole() {
     <div class="con"><div class="con-main">
       <div class="editor"><div class="ed-gut" id="edGut" aria-hidden="true">1</div><div class="ed-wrap"><pre class="ed-hl" id="edHl" aria-hidden="true"></pre><textarea class="ed-ta" id="edTa" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="${esc(t('SPARQL query'))}" aria-describedby="conHint"></textarea></div></div>
       <div class="con-msg" id="conMsg" role="status"></div>
+      <div class="con-about" id="conAbout" hidden></div>
       <div class="con-prev" id="conPrev" hidden></div></div>
       <div class="con-side"><h3>${esc(t('History'))}</h3><ul class="hist" id="conHist" aria-label="${esc(t('Query history'))}"></ul><span class="sr" id="conHint">${esc(t('Ctrl or Command plus Enter runs the query. Escape then Tab leaves the editor.'))}</span></div></div>`;
   gut = $('edGut'); hl = $('edHl'); ta = $('edTa');
@@ -185,14 +225,18 @@ export function initConsole() {
   });
   ta.addEventListener('blur', () => { conEsc = false; });
   $('conRun').onclick = () => run();
+  $('conPrep').onclick = async () => { if (!prepEx || !app.session) return; conMsg(esc(t('Setting the date and rebuilding the session…'))); try { const r = await app.session.prepare(prepEx.prepare); await rebuildStore(getStore()); graphLabel(); conMsg(esc(t('Date set to {d}.', { d: r.date }))); await run(); } catch (e) { conMsg(esc(e.message || String(e)), 'err'); } };
   $('conClear').onclick = () => { setText(''); ta.focus(); };
   $('conPfx').onclick = () => { const add = prefixLines(ta.value); if (!add.length) { app.notify(t('Every prefix the query uses is declared.')); return; } setText(add.join('\n') + '\n' + ta.value); };
-  $('conPick').onchange = e => { const k = +e.target.value; if (e.target.value === '') return; const ex = app.examples[k]; setText(exampleText(ex) + (ex.run && !ex.q ? '' : '')); e.target.value = ''; ta.focus(); };
-  app.on('graph', graphLabel); app.on('rendered-examples', pickerFill); pickerFill();
+  $('conPick').onchange = e => { if (e.target.value === '') return; loadExample(+e.target.value); syncStore(); e.target.value = ''; ta.focus(); };
+  $('conCat').onchange = () => pickerFill();
+  const syncStore = () => { storeFill(); graphLabel(); aboutDraw(); };
+  $('conStore').onchange = e => { setStore(e.target.value); graphLabel(); };
+  app.on('graph', graphLabel); app.on('session', () => { graphLabel(); aboutDraw(); }); app.on('store', syncStore); app.on('rendered-examples', pickerFill); pickerFill(); storeFill();
   bindResultsTable();
   app.results = { show: showResultTable, clear() { res = null; drawResults(); consolePreview(); app.shell.setBadge('results', null); }, get: () => res, csv: toCsv, json: toJson, rows: () => view,
     sortBy(k, dir = 1) { sortSt = k ? { k, dir } : null; drawResults(); }, filter(txt) { filterTxt = txt || ''; $('resFilter').value = filterTxt; drawResults(); } };
-  app.console = { run, setText, getText: () => ta.value, history: () => HIST.map(h => ({ ...h })), runExample(k) { const ex = app.examples[k]; setText(exampleText(ex)); return run(); }, focus: () => ta.focus(), refreshPicker: pickerFill };
+  app.console = { run, setText, getText: () => ta.value, history: () => HIST.map(h => ({ ...h })), runExample(k) { if (!loadExample(k)) return Promise.resolve(); syncStore(); return run(); }, loadExample(k) { const ex = loadExample(k); syncStore(); return ex; }, syncStore, focus: () => ta.focus(), refreshPicker: pickerFill };
   app.shell.onTab('console', o => { setTimeout(() => { if (!o || o.focus !== false) ta.focus({ preventScroll: true }); }, 0); graphLabel(); });
   app.shell.onTab('results', () => { app.shell.setBadge('results', null); });
   drawResults();

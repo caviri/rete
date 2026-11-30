@@ -95,7 +95,7 @@ function thingsOf(d) {
   else if (k === 'device') (app.svc ? app.svc.nodes : []).filter(t => !a.nodeTypes || a.nodeTypes.includes(t.d.type)).forEach(t => out.push({ id: t.id, label: nameOf(t.d).split(',')[0], kind: 'device', type: t.d.type }));
   else if (k === 'opening') app.stateList().filter(s => s.kind === a.openingKind).forEach(s => out.push({ id: s.id, label: dn('houseElements', s.id, s.label), kind: 'opening' }));
   else if (k === 'structure') ((app.systems && app.systems.structure && app.systems.structure.elements) || []).forEach(e => out.push({ id: e.guid || e.id, label: nameOf(e, e.name || e.id), kind: 'structure' }));
-  else if (k === 'site') out.push({ id: 'weather-site', label: t('Weather at the site'), kind: 'site' });   // the weather variables (weather.js)
+  else if (k === 'site') out.push({ id: app.statevars.siteThing ? app.statevars.siteThing() : 'weather-site', label: t('Weather at the site'), kind: 'site' });   // the weather variables (weather.js)
   return out;
 }
 let lastVar = null, lastThing = null;   // the variable and the thing whose control is shown: a redraw (a value changed) puts it back

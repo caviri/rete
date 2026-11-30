@@ -40,6 +40,8 @@ function buildThings() {
   for (const o of data.openings || []) m.set(o.guid, { id: o.guid, kind: 'opening', label: o.label, opening: o });
   for (const n of data.nodes || []) m.set(n.id, { id: n.id, kind: n.system === 'structure' ? 'structure' : 'device', label: n.label, node: n });
   for (const e of (data.structure && data.structure.elements) || []) { const id = e.guid || e.id; if (!m.has(id)) m.set(id, { id, kind: 'structure', label: e.name || id, element: e }); }
+  // the site: the data (2026-11-30) has the weather variables on `site`; an older file has none (weather.js then registers its own on 'weather-site')
+  if ((data.stateVariables || []).some(v => v.appliesTo && v.appliesTo.kind === 'site')) m.set('site', { id: 'site', kind: 'site', label: 'Weather at the site' });
   return m;
 }
 const thingOf = id => things.get(id);
@@ -264,6 +266,14 @@ export function register(defs, thingList = []) {
   for (const x of thingList) things.set(x.id, x);
   app.emit('statevars', { registered: defs.map(d => d.id) }); return defs.length;
 }
+// Live providers. A variable the DATA defines but whose value is not stored (the weather at the site, the readings of the garden station) gets its value from a
+// module of the page: app.statevars.provide(variableId, thingId => value) attaches it to the data's variable (same id, same levels and bounds; setValue then refuses
+// and says the value is read from the source). app.statevars.has(variableId) tells whether the data defines it, so a module registers its own definition (register)
+// only as a fallback for older data. provide returns false when the data does not define the variable. unprovide(variableId) takes the provider away.
+export function provide(vid, fn, how = {}) { const v = varById.get(vid); if (!v) return false; v.live = fn; v.liveBy = how.by || 'page'; if (how.description) v.description = how.description; return true; }
+export function unprovide(vid) { const v = varById.get(vid); if (!v || !v.live) return false; delete v.live; delete v.liveBy; return true; }
+export const hasVariable = vid => varById.has(vid);
+export const siteThing = () => (things.has('site') ? 'site' : 'weather-site');
 export function initStateVars(d) {
   data = d; vars = d.stateVariables || []; if (!vars.length) return null;
   varById = new Map(vars.map(v => [v.id, v])); things = buildThings();
@@ -276,7 +286,7 @@ export function initStateVars(d) {
     appliesTo: id => { const t = thingOf(id); if (!t) throw new Error(`No thing "${id}".`); return vars.filter(v => applies(v, t)).map(v => v.id); },
     things: kind => [...things.values()].filter(t => !kind || t.kind === kind).map(t => ({ id: t.id, label: t.label, kind: t.kind })),
     getValue, setValue, unpin, pinned, writeSim, levelOf, allowedStates, openingValues, deviceValues, colourBy, legend, colouring: () => colourVar,
-    register, names, rules: () => JSON.parse(JSON.stringify(d.rules || [])), supplyBlocking, resetValues, setpointOf: id => setpointOf(thingOf(id)), thingLabel: id => (thingOf(id) || {}).label, roomLabelOf,
+    register, provide, unprovide, has: hasVariable, siteThing, names, rules: () => JSON.parse(JSON.stringify(d.rules || [])), supplyBlocking, resetValues, setpointOf: id => setpointOf(thingOf(id)), thingLabel: id => (thingOf(id) || {}).label, roomLabelOf,
   };
   app.on('roomstyle', () => refreshColour());
   app.on('time', () => { if (colourVar && SIM_NEEDS.has(colourVar) && app.thermal && app.thermal.publish) app.thermal.publish({ surfaces: true }); else if (app.thermal && app.thermal.last()) app.thermal.publish({ surfaces: false }); });

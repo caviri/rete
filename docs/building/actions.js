@@ -3,7 +3,7 @@
 // (feature-detected at the moment a menu opens or a command runs), else the control shows as not available.
 import { app } from './app.js';
 import { defineCommands, runCommand, getCommand, listCommands, disabledReason, bindShortcuts, keyLabel } from './commands.js';
-import { initMenubar, showMenu, openPalette } from './menus.js';
+import { initMenubar, showMenu, openPalette, fuzzyScore } from './menus.js';
 import { $, esc, ui, has, saveUi, nf, dn, Lx, scopeName } from './shared.js';
 import { t, lang, LANGS } from './i18n.js';
 import { changeLang } from './dashboard.js';
@@ -15,6 +15,7 @@ import { displayCommands } from './display-panel.js';
 
 const NA = t('not available yet');
 const sv = () => app.svc;
+const needMat = () => (app.systems && app.systems.materials ? false : t('needs the services file of 2026-11-30'));
 const needSvc = () => (app.svc ? false : t('needs the services layer'));
 const needApi = p => () => (has(p) ? false : NA);
 const quality = () => (app.getQuality ? app.getQuality() : 'high');
@@ -24,9 +25,13 @@ function defineAll() {
   const side = (id, key, title) => ({ id: 'panel.' + id, title, group: 'Panels', keys: key, run: () => app.shell.openSide(id) });
   const tab = (id, key, title) => ({ id: 'tab.' + id, title, group: 'Bottom panel', keys: key, run: () => app.shell.openTab(id) });
   defineCommands([
-    { id: 'palette', title: 'Search and commands', group: 'General', keys: 'Mod+K', run: () => openPalette(paletteSources()) },
+    { id: 'palette', title: 'Search and commands', group: 'General', keys: 'Mod+K', run: () => openPalette(paletteSources(), '', { resolve: resolveHit }) },
     { id: 'help.shortcuts', title: 'Keyboard shortcuts', group: 'General', keys: '?', run: () => import('./about.js').then(m => m.openAbout('shortcuts')) },
     { id: 'escape', title: 'Clear the selection', group: 'General', keyNote: 'Esc', run: () => app.clearSelection() },
+    // the swimming pool, the land and the radio signals: the same panels as the phone and the hotbar open, from the Simulate menu and the palette
+    { id: 'sim.pool', title: 'Swimming pool…', group: 'Simulate', enabled: () => (app.pool && app.pool.openSection ? false : t('needs the swimming pool of the services file')), run: () => app.pool.openSection() },
+    { id: 'sim.land', title: 'Land and plants…', group: 'Simulate', enabled: () => (app.land && app.land.ui ? false : t('needs the land file')), run: () => openLandSection() },
+    { id: 'sim.signals', title: 'Radio signals…', group: 'Simulate', enabled: () => (app.signals && app.signals.openPanel ? false : t('the signals are not loaded yet')), run: () => app.signals.openPanel() },
     // modes and layout
     { id: 'cam.orbit', title: 'Camera: orbit', group: 'View', keys: 'O', inWalk: true, run: () => (app.mode === 'walk' ? app.walk.leave() : has('camera.setMode') ? app.camera.setMode('orbit') : undefined) },
     { id: 'cam.walk', title: 'Camera: first person', group: 'View', keyNote: 'F', run: () => (app.walk.active ? app.walk.leave({ animate: true }) : app.walk.enter({ animate: true })) },
@@ -45,15 +50,16 @@ function defineAll() {
     { id: 'view.moonpath', title: 'Toggle the moon path', group: 'View', keys: 'V O', enabled: () => (app.moon && app.moon.setPathVisible ? false : t('not available yet')), run: () => app.moon.setPathVisible(!app.moon.isPathVisible()) },
     { id: 'view.labels', title: 'Toggle room names', group: 'View', run: () => app.setVisibility({ roomNames: !app.getVisibility().roomNames }) },
     // panels
-    side('explore', 'P E', 'Open Explore'), side('display', 'P D', 'Open Display'), side('services', 'P S', 'Open Services'), side('sun', 'P U', 'Open Sun and look'), side('thermal', 'P T', 'Open Thermal'), side('states', 'P A', 'Open States'), side('weather', 'P W', 'Open Weather'), side('query', 'P Q', 'Open ready queries'),
+    side('explore', 'P E', 'Open Explore'), side('materials', 'P M', 'Open Materials'), side('display', 'P D', 'Open Display'), side('services', 'P S', 'Open Services'), side('sun', 'P U', 'Open Sun and look'), side('thermal', 'P T', 'Open Thermal'), side('states', 'P A', 'Open States'), side('weather', 'P W', 'Open Weather'), side('query', 'P Q', 'Open ready queries'),
     { id: 'side.toggle', title: 'Show or hide the side panel', group: 'Panels', keys: 'Mod+B', run: () => app.shell.toggleSide() },
     { id: 'insp.toggle', title: 'Show or hide the inspector', group: 'Panels', keys: 'I', run: () => app.shell.toggleInspector() },
     { id: 'bottom.toggle', title: 'Show or hide the bottom panel', group: 'Panels', keys: 'Mod+J', run: () => app.shell.toggleBottom() },
     { id: 'bottom.max', title: 'Maximise the bottom panel', group: 'Panels', run: () => app.shell.maximiseBottom() },
     { id: 'panel.dock.right', title: 'Dock the bottom panel on the right', group: 'Panels', run: () => app.shell.setDock('right') },
     { id: 'panel.dock.bottom', title: 'Dock the bottom panel at the bottom', group: 'Panels', run: () => app.shell.setDock('bottom') },
-    tab('console', 'G C', 'Open the console'), tab('results', 'G R', 'Open Results'), tab('validate', 'G V', 'Open the SHACL validation'), tab('graph', 'G G', 'Open the graph'), tab('thermal', 'G T', 'Open the thermal results'), tab('energy', 'G E', 'Open Energy'), tab('weather', 'G W', 'Open the weather tab'), tab('scenarios', 'G S', 'Open the scenarios'), tab('logs', 'G L', 'Open the log'),
-    { id: 'console.run', title: 'Run the console query', group: 'Console', keys: 'Mod+Enter', run: () => { app.shell.openTab('console', { focus: false }); return app.console.run(); } },
+    tab('console', 'G C', 'Open SPARQL'), tab('terminal', 'G M', 'Open the terminal'), tab('results', 'G R', 'Open Results'), tab('validate', 'G V', 'Open the SHACL validation'), tab('graph', 'G G', 'Open the graph'), tab('thermal', 'G T', 'Open the thermal results'), tab('energy', 'G E', 'Open Energy'), tab('weather', 'G W', 'Open the weather tab'), tab('scenarios', 'G S', 'Open the scenarios'), tab('materials', 'G B', 'Open the materials table'), tab('logs', 'G L', 'Open the log'),
+    { id: 'terminal.focus', title: 'Focus the terminal', group: 'Bottom panel', keys: 'Mod+`', run: () => app.terminal.toggleFocus() },
+    { id: 'console.run', title: 'Run the SPARQL query', group: 'SPARQL', keys: 'Mod+Enter', run: () => { app.shell.openTab('console', { focus: false }); return app.console.run(); } },
     // simulate
     { id: 'sim.play', title: 'Play the day', group: 'Simulate', run: () => app.sun.playDay(!app.sun.isPlaying()) },
     { id: 'sim.thermal', title: 'Run the thermal day', group: 'Simulate', enabled: needSvc, run: async () => { await app.loadThermal(); app.thermalUi.runAndShow(); } },
@@ -66,8 +72,20 @@ function defineAll() {
     { id: 'tool.measure', title: 'Measure a distance', group: 'Tools', keys: 'M', run: () => import('./measure.js').then(m => m.toggleMeasure()) },
     { id: 'tool.link', title: 'Copy a link to this view', group: 'Tools', run: () => copyLink() },
     { id: 'tool.readings', title: 'Show readings of the selection', group: 'Tools', enabled: () => { const s = app.selectedInfo && app.selectedInfo(); if (!s) return t('select something first'); return app.readings && app.readings.resolve(s.id) ? false : t('the selection has no readings'); }, run: () => app.readings.open(app.readings.resolve(app.selectedInfo().id)) },
+    { id: 'materials.sheet.buildups', title: 'Open the build-ups of the materials', group: 'Panels', enabled: needMat, run: () => app.loadMaterials().then(u => u.openSheet('buildups')) },
+    { id: 'materials.sheet.qty', title: 'Open the bill of quantities', group: 'Panels', enabled: needMat, run: () => app.loadMaterials().then(u => u.openSheet('qty')) },
+    { id: 'materials.sheet.buy', title: 'Open the purchase list', group: 'Panels', enabled: needMat, run: () => app.loadMaterials().then(u => u.openSheet('buy')) },
+    { id: 'export.purchase', title: 'Export the purchase list (CSV)', group: 'Tools', enabled: needMat, run: () => app.loadMaterials().then(() => import('./materials-ui.js')).then(m => m.exportPurchaseCsv()) },
+    { id: 'export.quantities', title: 'Export the bill of quantities (CSV)', group: 'Tools', enabled: needMat, run: () => app.loadMaterials().then(() => import('./materials-ui.js')).then(m => m.exportQuantitiesCsv()) },
     { id: 'export.thermal', title: 'Export the thermal day as CSV', group: 'Tools', enabled: needSvc, run: () => exportThermalCsv() },
     { id: 'export.states', title: 'Export the current states as JSON', group: 'Tools', run: () => exportStates() },
+    { id: 'data.download.current', title: 'Download the current graph (.rete)', group: 'Tools', run: () => downloadGraph('current') },
+    { id: 'data.download.house', title: 'Download the house graph (.rete)', group: 'Tools', run: () => downloadGraph('house') },
+    { id: 'data.download.services', title: 'Download the services graph (.rete)', group: 'Tools', enabled: () => (app.SYSTEMS_RETE && app.systems ? false : 'the services graph is not loaded'), run: () => downloadGraph('services') },
+    { id: 'data.download.land', title: 'Download the land graph (.rete)', group: 'Tools', enabled: () => (app.LAND_RETE && app.land ? false : 'the land graph is not loaded'), run: () => downloadGraph('land') },
+    { id: 'data.download.session', title: 'Download the session graph (N-Triples)', group: 'Tools', enabled: () => (app.session ? false : 'the session graph is not loaded'), run: async () => { await app.session.graph(); return app.session.download('nt'); } },
+    { id: 'data.download.session.rete', title: 'Download the session graph (.rete)', group: 'Tools', enabled: () => (app.session ? false : 'the session graph is not loaded'), run: async () => { await app.session.graph(); return app.session.download('rete'); } },
+    { id: 'data.download.weather', title: 'Download the weather graph (.rete)', group: 'Tools', enabled: () => (app.WEATHER_RETE && app.weather ? false : 'the weather graph is not loaded'), run: () => downloadGraph('weather') },
     { id: 'export.facts', title: 'Export the selection as Turtle', group: 'Tools', enabled: () => (app.selectedInfo() ? false : t('select something first')), run: () => exportSelectionTurtle() },
     { id: 'export.results', title: 'Copy the results as CSV', group: 'Tools', enabled: () => (app.results && app.results.get() ? false : t('no result yet')), run: () => $('resCsv').click() },
     { id: 'reset.all', title: 'Reset everything', group: 'Tools', keys: 'Mod+Shift+Backspace', run: () => doReset('all') },
@@ -147,6 +165,7 @@ export function encodeLink() {
   const sec = sectionState(); if (sec) { const on = ['x', 'y', 'z'].filter(a => sec[a] && sec[a].enabled).map(a => `${a}:${num(sec[a].position, 2)}:${sec[a].flip ? 1 : 0}`); if (on.length) p.set('sec', on.join(',')); }
   if (has('rooms.getStyle')) { const rs = app.rooms.getStyle(); if (rs && rs !== 'outline') p.set('rooms', rs); }
   if (has('ground.getCutaway')) { const cu = app.ground.getCutaway(); if (cu && cu !== 'none') p.set('cut', cu); }
+  if (app.materialsUi && app.materialsUi.ready && app.materialsUi.openId() && ui.side === 'materials') p.set('mat', app.materialsUi.openId());
   if (ui.botOpen) p.set('tab', ui.botTab); if (ui.side) p.set('side', ui.side);
   // what else matters for "see what I see", whatever the language: only what differs from the page as it opens
   if (ui.dock && ui.dock !== 'bottom') p.set('dock', ui.dock);
@@ -196,7 +215,8 @@ export async function applyLink(str) {
     }
     if (p.get('en') || (app.energy && app.energy.params)) { try { const en = await app.loadEnergy(); en.reset(); if (p.get('en')) en.setParams(JSON.parse(p.get('en'))); applied.push('energy'); } catch { /* no energy model */ } }
     if (p.get('go') && app.graphTab) { try { await app.graphTab.setOptions(JSON.parse(p.get('go'))); } catch { /* an option this graph view does not know */ } }
-    if (p.get('side') && ui.side !== p.get('side')) app.shell.openSide(p.get('side'));
+    if (p.get('mat') && app.systems && app.systems.materials) { try { const u = await app.loadMaterials(); u.open(p.get('mat')); applied.push('material'); } catch { /* unknown material */ } }
+    else if (p.get('side') && ui.side !== p.get('side')) app.shell.openSide(p.get('side'));
     if (p.get('tab')) app.shell.openTab(p.get('tab')); else if (ui.botOpen && !p.get('tab')) app.shell.closeBottom();
   } catch (e) { app.log('warn', 'user', t('The link could not be applied completely: {error}', { error: e.message || e })); }
   app.log('info', 'user', t('Opened a link'), { applied }); return applied.length > 0;
@@ -204,6 +224,21 @@ export async function applyLink(str) {
 async function copyLink() { const u = linkUrl(); try { await navigator.clipboard.writeText(u); app.notify(t('Link copied')); } catch { app.notify(u, { ms: 12000 }); } try { history.replaceState(null, '', '#' + encodeLink()); } catch { /* sandboxed */ } return u; }
 
 // ---------------------------------------------------------------- exports
+// The graph files the page reads, saved as they are: the same bytes the queries run on. 'current' is the one the SPARQL tab uses.
+const HOUSE_RETE_URL = 'https://data.graphplaza.com/cad/fzk-haus-2016-12-21.rete';
+async function downloadGraph(which) {
+  const url = which === 'house' ? HOUSE_RETE_URL : which === 'services' ? app.SYSTEMS_RETE : which === 'weather' ? app.WEATHER_RETE : which === 'land' ? app.LAND_RETE : (app.graphSource || (app.systems && app.SYSTEMS_RETE) || HOUSE_RETE_URL);
+  if (!url) { app.notify(t('That graph is not loaded.')); return null; }
+  const name = url.split('/').pop().split('?')[0] || 'graph.rete';
+  app.notify(t('Downloading {name}…', { name }));
+  try {
+    const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const buf = await r.arrayBuffer(); download(name, 'application/octet-stream', buf);
+    app.log && app.log('info', 'user', 'Downloaded ' + name, { url, bytes: buf.byteLength });
+    app.notify(t('{name} saved ({kb} KB). Open it with the rete CLI or the playground.', { name, kb: Math.round(buf.byteLength / 1024) }), { ms: 5000 });
+    return { name, bytes: buf.byteLength, url };
+  } catch (e) { app.notify(t('Could not download {name}: {error}', { name, error: e.message || e })); app.log && app.log('warn', 'user', 'Download failed: ' + name, { url, error: String(e.message || e) }); return null; }
+}
 function download(name, type, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 async function exportThermalCsv() { await app.loadThermal(); const th = app.thermal; if (!th.last()) th.run(); download(`fzk-haus-thermal-${th.last().date}.csv`, 'text/csv', th.csv()); app.notify(t('Thermal day exported')); app.log('info', 'user', t('Exported the thermal day as CSV')); }
 export function statesJson() {
@@ -296,6 +331,11 @@ function layersMenu() {
   items.push({ heading: t('States overview') }, cmdItem('states.open'), cmdItem('states.close'), { label: t('Open the States panel'), run: () => app.shell.openSide('states') });
   return items;
 }
+// the Land section of the Display panel, opened and in view
+function openLandSection() {
+  app.shell.openSide('display');
+  requestAnimationFrame(() => { const d = document.querySelector('#pane-display details.sec[data-sec="land"]'); if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); } });
+}
 function simulateMenu() {
   const g = () => app.sun.get(), yr = () => g().date.slice(0, 4);
   const items = [{ heading: t('Date and time') },
@@ -310,7 +350,9 @@ function simulateMenu() {
     chk(t('Room temperatures in 3D'), () => !!(app.thermalUi && app.thermalUi.view.temps), async () => { await app.loadThermal(); app.thermalUi.setTempView(!app.thermalUi.view.temps); $('thTemps').checked = app.thermalUi.view.temps; }, { disabled: needSvc }),
     chk(t('Sun on the windows'), () => !!(app.thermalUi && app.thermalUi.view.sun), async () => { await app.loadThermal(); app.thermalUi.setSunView(!app.thermalUi.view.sun); $('thSun').checked = app.thermalUi.view.sun; }, { disabled: needSvc }),
   ];
+  items.push({ heading: t('Year') }, ...['year.open'].filter(id => getCommand(id)).map(id => cmdItem(id)));
   items.push({ heading: t('Energy and weather') }, { label: t('Energy'), keys: 'G E', disabled: () => (app.systems && app.systems.energy ? false : t('needs the energy section of the services file')), run: () => runCommand('tab.energy') }, { label: t('Weather'), keys: 'G W', disabled: () => (app.weather ? false : t('needs the weather layer')), run: () => runCommand('tab.weather') });
+  items.push({ heading: t('Pool, land and signals') }, cmdItem('sim.pool'), cmdItem('sim.land'), cmdItem('sim.signals'));
   items.push({ heading: t('Scenarios') });
   if (app.svc) {
     const sc = app.svc.data.scenarios;
@@ -322,11 +364,17 @@ function simulateMenu() {
 function toolsMenu() {
   return [
     { label: t('Search and commands…'), keys: 'Mod+K', run: () => runCommand('palette') },
+    { label: t('Terminal'), keys: 'G M', run: () => runCommand('tab.terminal') },
     chk(t('Measure a distance'), () => !!(app.measure && app.measure.active), () => runCommand('tool.measure'), { keys: 'M', keepOpen: false }),
     cmdItem('tool.readings'),
+    { heading: t('Graph files') },
+    cmdItem('data.download.current'), cmdItem('data.download.house'), cmdItem('data.download.services'), cmdItem('data.download.weather'), cmdItem('data.download.land'), cmdItem('data.download.session'), cmdItem('data.download.session.rete'),
+    { heading: t('Pictures') }, ...['photo.take', 'photo.draw', 'photo.gallery', 'photo.deleteAll'].filter(id => getCommand(id)).map(id => cmdItem(id)),
     { heading: t('Export') },
     { label: t('Thermal day as CSV'), disabled: needSvc, run: () => runCommand('export.thermal') },
     { label: t('Current states as JSON'), run: () => runCommand('export.states') },
+    { label: t('Purchase list as CSV'), disabled: needMat, run: () => runCommand('export.purchase') },
+    { label: t('Bill of quantities as CSV'), disabled: needMat, run: () => runCommand('export.quantities') },
     { label: t('Selection as Turtle'), disabled: () => (app.selectedInfo() ? false : t('select something first')), run: () => runCommand('export.facts') },
     { label: t('Results as CSV (copy)'), disabled: () => (app.results && app.results.get() ? false : t('no result yet')), run: () => runCommand('export.results') },
     { heading: t('Share') },
@@ -363,23 +411,42 @@ export function qualityMenu(anchor) {
 }
 
 // ---------------------------------------------------------------- the palette
+// Every hit has a stable `key` so a recent choice can be run again (resolveHit): cmd:<id>, sel:<id>, scn:<id>, qry:<k>, tool:<name>.
+const isSetting = c => c.id === 'settings' || c.id === 'theme.toggle' || c.id === 'fullscreen' || /^lang\./.test(c.id) || c.groupEn === 'Display';
+function resolveHit(key) {
+  const [k, ...r] = String(key).split(':'), id = r.join(':');
+  if (k === 'cmd') { const c = getCommand(id); return c ? () => runCommand(id) : null; }
+  if (k === 'sel') return () => app.select(id);
+  if (k === 'scn') return app.svc && app.svc.scenarios.some(x => x.id === id) ? () => { app.shell.openTab('scenarios'); app.scenarioApi.apply(id); } : null;
+  if (k === 'qry') return (app.examples || [])[+id] ? () => runQueryHit(+id) : null;
+  if (k === 'tool') return () => { app.terminal.open(); app.terminal.setInput(':' + id + ' '); };
+  return null;
+}
+function runQueryHit(k) { const q = document.querySelectorAll('.qbtn')[k]; app.shell.openSide('query'); if (q) q.click(); else if (app.console && app.console.runExample) { app.shell.openTab('console', { focus: false }); app.console.runExample(k); } }
 function paletteSources() {
+  const scored = (list, q, textsOf, build, cap = 40) => { const out = []; for (const x of list) { const sc = q ? fuzzyScore(q, ...textsOf(x)) : 1; if (!sc) continue; const h = build(x); h.score = sc; out.push(h); if (out.length >= cap) break; } return out; };
   return [
-    q => {   // commands
+    q => {   // commands and settings
       const all = listCommands().filter(c => !/^(escape|walk\.mouse)$/.test(c.id));
-      const hits = (q ? all.filter(c => (c.title + ' ' + c.group + ' ' + c.titleEn).toLowerCase().includes(q)) : all.slice(0, 14)).slice(0, q ? 8 : 14);
-      return hits.map(c => ({ kind: t('Command'), label: c.title, tag: c.keys ? keyLabel(c.keys) : c.group, run: () => runCommand(c.id) }));
+      return scored(all, q, c => [c.title, c.titleEn, c.id, c.group, c.groupEn], c => ({ kind: t('Command'), group: isSetting(c) ? 'Settings' : 'Commands', label: c.title, key: 'cmd:' + c.id, keys: c.keys ? keyLabel(c.keys) : c.keyNote || '', tag: c.keys || c.keyNote ? '' : c.group, run: () => runCommand(c.id) }), 200);
+    },
+    q => {   // scenarios
+      if (!q || !app.svc) return [];
+      return scored(app.svc.scenarios, q, s => [Lx(s), s.label, s.id], s => ({ kind: t('Scenario'), group: 'Scenarios', label: Lx(s), key: 'scn:' + s.id, tag: s.kind === 'structure' ? t('structure') : '', run: () => { app.shell.openTab('scenarios'); app.scenarioApi.apply(s.id); } }));
     },
     q => {   // ready queries
-      if (!q) return []; return (app.examples || []).map((e, k) => ({ e, k })).filter(({ e }) => e.label.toLowerCase().includes(q)).slice(0, 4).map(({ e, k }) => ({ kind: t('Query'), label: e.label, tag: t('run it'), run: () => { app.shell.openSide('query'); document.querySelectorAll('.qbtn')[k].click(); } }));
+      if (!q) return []; return scored((app.examples || []).map((e, k) => ({ e, k })), q, x => [x.e.label, x.e.title, x.e.description, x.e.id], x => ({ kind: t('Query'), group: 'Queries', label: x.e.title || x.e.label, key: 'qry:' + x.k, tag: t('run it'), run: () => runQueryHit(x.k) }), 12);
     },
     q => {   // elements and rooms
-      if (!q || q.length < 2) return []; const out = [];
-      for (const n of app.graph.nodes) { if (nameForms(n).includes(q)) { out.push({ kind: n.k === 'Space' ? t('Room') : t('Element'), label: n.k === 'Space' ? roomName(n.n, n.l) : elemName(n), tag: app.graph.storeys[n.st] ? storeyName(n.st, app.graph.storeys[n.st].l) : '', run: () => app.select(n) }); if (out.length >= 8) break; } }
-      return out;
+      if (!q || q.length < 2) return [];
+      return scored(app.graph.nodes, q, n => [n.l, n.k === 'Space' ? roomName(n.n, n.l) : elemName(n), n.n], n => ({ kind: n.k === 'Space' ? t('Room') : t('Element'), group: n.k === 'Space' ? 'Rooms' : 'Elements', label: n.k === 'Space' ? roomName(n.n, n.l) : elemName(n), key: 'sel:' + n.n, tag: app.graph.storeys[n.st] ? storeyName(n.st, app.graph.storeys[n.st].l) : '', run: () => app.select(n) }), 300).sort((a, b) => b.score - a.score);
     },
     q => {   // devices and runs
-      if (!q || q.length < 2 || !app.svc) return []; return app.svc.find({ text: q }).slice(0, 8).map(th => ({ kind: t('Device'), label: Lx(th.d), tag: dn('systems', th.system, app.svc.sys.get(th.system).label), run: () => app.select(th.id) }));
+      if (!q || q.length < 2 || !app.svc) return []; return app.svc.find({ text: q }).slice(0, 8).map(th => ({ kind: t('Device'), group: 'Devices', label: Lx(th.d), key: 'sel:' + th.id, score: 50, tag: dn('systems', th.system, app.svc.sys.get(th.system).label), run: () => app.select(th.id) }));
+    },
+    q => {   // the WebMCP tools: a hit opens the terminal with the tool typed
+      if (!q || q.length < 2 || !window.reteBuildingTools) return [];
+      return scored(window.reteBuildingTools.list(), q, x => [x.name.replace(/_/g, ' '), x.name, x.description], x => ({ kind: t('Tool'), group: 'Tools', label: x.name, key: 'tool:' + x.name, tag: x.readOnly ? t('read') : t('write'), run: () => { app.terminal.open(); app.terminal.setInput(':' + x.name + ' '); } }), 8);
     },
   ];
 }

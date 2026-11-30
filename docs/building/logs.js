@@ -12,7 +12,7 @@ const CAP = 1500;
 const entries = [];            // oldest first
 let seq = 0, paused = false, unread = 0, visible = false;
 const subs = new Set();
-const SOURCES = ['user', 'query', 'simulation', 'scenario', 'data', 'perf', 'agent', 'app', 'error'];
+const SOURCES = ['user', 'query', 'simulation', 'scenario', 'data', 'perf', 'agent', 'app', 'terminal', 'tool', 'error'];
 const LEVELS = ['debug', 'info', 'warn', 'error'];
 
 function clip(v, depth = 0) {   // keep data small and serialisable

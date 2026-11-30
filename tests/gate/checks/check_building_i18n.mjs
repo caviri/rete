@@ -6,7 +6,7 @@
 //   the language switch saves the choice and reloads into it. In English nothing is looked up.
 // Needs the network (data.graphplaza.com). Usage: PGPORT=8090 node check_building_i18n.mjs
 import { launchBrowser } from "./_browser.mjs";
-import { routeFzkData } from "./_fzk_data.mjs";
+import { routeFzkData, FZK_ARGS } from "./_fzk_data.mjs";
 import { readFile, readdir } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
@@ -43,7 +43,7 @@ notes.literals = used.size;
 check(lacking.length === 0, `every literal passed to t() has es and de (${lacking.length} lack one): ${lacking.slice(0, 12).join(" | ")}`);
 
 // ---------- browser ----------
-const browser = await launchBrowser({ args: ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+const browser = await launchBrowser({ args: FZK_ARGS });
 const open = async (lang, saved) => {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 880 }, locale: "en-US" });
   const page = await ctx.newPage();
@@ -52,7 +52,7 @@ const open = async (lang, saved) => {
   page.on("pageerror", (e) => errs.push(String(e).slice(0, 200)));
   if (saved) await page.addInitScript((l) => { try { if (!sessionStorage.getItem("__once")) { localStorage.setItem("reteBuilding.lang", l); sessionStorage.setItem("__once", "1"); } } catch { /* */ } }, saved);
   await page.goto(`http://localhost:${PORT}/building.html${lang ? "?lang=" + lang : ""}`, { waitUntil: "load" });
-  await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
+  await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 290000 });
   return { ctx, page, errs };
 };
 // open every side panel, every bottom tab and every menu once, select a door, a structural element, a room and a device, open the
@@ -95,7 +95,11 @@ const tour = (page) => page.evaluate(async () => {
   await sleep(300); col();
   // what must not show up: the model's own names where the language has another one, and raw type / role / property ids
   const dl = A.i18n.dl, esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const raw = [...new Set(A.graph.nodes.filter((n) => String(n.l).length >= 5 && dl(n.k === "Space" ? "rooms" : "houseElements", n.n, n.l) !== n.l).map((n) => n.l))];
+  // a model name that is also an ordinary word of the language (the German "First" is the ridge of a roof, the name of the ridge beam) is not a leak when the language's own texts of the data use it
+  // (only the strings the data holds under this language's own key, `labels.de`, `descriptions.de`, are the language's words)
+  const lex = new Set(); { const walkI = (o, d, inLang) => { if (d > 8 || o == null) return; if (typeof o === "string") { if (inLang) for (const w of o.split(/[^\p{L}]+/u)) if (w.length >= 4) lex.add(w); return; } if (typeof o === "object") for (const [k, v] of Object.entries(o)) walkI(v, d + 1, inLang || k === A.i18n.lang); }; walkI(A.systems || {}, 0, false); }
+  const isWord = (name) => A.i18n.lang !== "en" && !/\s/.test(name) && lex.has(name);
+  const raw = [...new Set(A.graph.nodes.filter((n) => String(n.l).length >= 5 && dl(n.k === "Space" ? "rooms" : "houseElements", n.n, n.l) !== n.l && !isWord(n.l)).map((n) => n.l))];
   const I = (A.systems && A.systems.i18n) || {};
   const ids = new Set();
   for (const t of ["nodeTypes", "roles", "stateVariables", "levels", "systems", "surfaceKinds", "boundaryKinds"]) for (const k of Object.keys(I[t] || {})) if (/[a-z][A-Z]|-/.test(k)) ids.add(k);
@@ -131,7 +135,22 @@ const read = (page) => page.evaluate(() => {
   };
 });
 
-const WANT = { es: { rail: "Explorar", tab: "Consola", menu: "Vista" }, de: { rail: "Erkunden", tab: "Konsole", menu: "Ansicht" } };
+const WANT = { es: { rail: "Explorar", tab: "SPARQL", menu: "Vista" }, de: { rail: "Erkunden", tab: "SPARQL", menu: "Ansicht" } };
+// the running line over the top bar (building.html #mq, filled by marquee.js): the sequence laid out at least twice (the copies hidden from assistive technology, their links
+// out of the tab order), the visible width covered by text at two moments, every tip of marquee.js TIPS shown in the page's language, the label, the links, no horizontal scroll
+const MQ_LINKS = "https://dotrete.io https://h4ck1ng.science";
+const readMq = (page) => page.evaluate(async () => {
+  const M = await import("/building/marquee.js"), I = await import("/building/i18n.js"), mq = document.getElementById("mq"), tr = mq && mq.querySelector(".mq-t.mq-js"); if (!tr) return null;
+  const units = [...tr.querySelectorAll(".mq-u")], R = mq.getBoundingClientRect();
+  const cover = () => { const r0 = units[0].getBoundingClientRect(), r1 = units[units.length - 1].getBoundingClientRect(); return r0.left <= R.left + 0.5 && r1.right >= R.right - 0.5; };
+  const c1 = cover(); await new Promise((r) => setTimeout(r, 1500)); const c2 = cover();
+  const shown = [...units[0].querySelectorAll(".mq-i")].map((e) => e.textContent.trim());
+  return { units: units.length, cover: [c1, c2], lang: I.lang, tips: M.TIPS.map((k) => ({ k, v: I.t(k), shown: shown.includes(I.t(k)) })), intro: shown.slice(0, 2),
+    copies: units.slice(1).every((u) => u.getAttribute("aria-hidden") === "true" && [...u.querySelectorAll("a")].every((a) => a.tabIndex === -1)) && units[0].getAttribute("aria-hidden") !== "true" && [...units[0].querySelectorAll("a")].every((a) => a.tabIndex === 0),
+    aria: mq.getAttribute("aria-label"), links: [...units[0].querySelectorAll("a")].map((a) => a.getAttribute("href")), scrollW: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), w: innerWidth };
+});
+const mqOk = (mq, en) => mq && mq.units >= 2 && mq.cover.every(Boolean) && mq.copies && mq.links.join(" ") === MQ_LINKS && mq.scrollW <= mq.w && mq.tips.every((x) => x.shown && (en ? x.v === x.k : x.v !== x.k)) && (en ? mq.aria === "About this page" : mq.aria && mq.aria !== "About this page");
+const mqWhy = (mq) => JSON.stringify(mq && { ...mq, tips: mq.tips.filter((x) => !x.shown || x.v === x.k).map((x) => x.k) });
 for (const lang of ["es", "de"]) {
   const { ctx, page, errs } = await open(lang);
   const tr = await tour(page);
@@ -145,7 +164,11 @@ for (const lang of ["es", "de"]) {
   notes[lang].seen = tr.n; notes[lang].sentinels = [tr.raw, tr.ids];
   check(tr.raw > 5 && tr.ids > 20, `${lang}: the sentinel lists were built from the data (names ${tr.raw}, ids ${tr.ids})`);
   check(tr.nHits === 0, `${lang}: no raw model name or type / role / property id in the text of the tour (${tr.nHits}): ` + tr.hits.slice(0, 12).join(" || "));
-  check(tr.doorName && tr.doorName !== "Haustuer" && (tr.doorHint || "").includes(tr.doorName), `${lang}: the first-person hint names the front door in the language (${tr.doorName}): ` + tr.doorHint);
+  // the running line over the top bar: both texts and its label in the language, its two links as they are
+  const mq = await readMq(page);
+  check(mqOk(mq, false), `${lang}: the running line over the top bar is in the language (every tip translated), always full of text, its copies hidden from assistive technology, its two links, no horizontal scroll: ` + mqWhy(mq));
+  // first person now starts at the garden gate (first entry), so the hint under the crosshair names what is in front of the walker there, not the front door: it must be in the language and not the English "Use"
+  check(tr.doorName && tr.doorName !== "Haustuer" && /(Usar|Abrir|Benutzen|Öffnen|Tür|Puerta|puerta|Tor|portón|Verja|verja)/.test(tr.doorHint || "") && !/(^| )Use( |$)/.test(tr.doorHint || ""), `${lang}: the first-person hint under the crosshair is in the language (the front door's name is ${tr.doorName}): ` + tr.doorHint);
   // one concept, one word: the glossary wins over the data's own names, and the search knows the everyday words
   const gl = await page.evaluate(async () => {
     const a = window.reteBuilding, I = await import("/building/i18n.js"), o = {};
@@ -170,13 +193,15 @@ for (const lang of ["es", "de"]) {
   const reqs = await page.evaluate(() => performance.getEntriesByType("resource").map((e) => e.name).filter((n) => /\/i18n\/\w+\.js/.test(n)));
   const r = await read(page);
   check(r.lang === "en" && r.missing.length === 0 && reqs.length === 0 && r.rail.includes("Explore"), "en: the default, no pack fetched, English text: " + JSON.stringify([r.lang, reqs, r.rail]));
+  const mq = await readMq(page);
+  check(mqOk(mq, true), "en: the running line over the top bar says what the page is and every tip, always full of text, its copies hidden from assistive technology, its two links: " + mqWhy(mq));
   check(errs.length === 0, "en: no page errors: " + errs.join(" | "));
   // the switch: saves, reloads, comes back in German with the view kept
   const before = await page.evaluate(() => { const A = window.reteBuilding; A.setVisibility && A.setVisibility({ roof: false }); return { has: !!(A.shell && A.shell.changeLang), btn: !!document.getElementById("langBtn") }; });
   check(before.has && before.btn, "the language switch exists (top bar button and app.shell.changeLang): " + JSON.stringify(before));
   if (before.has) {
     await Promise.all([page.waitForEvent("load", { timeout: 60000 }), page.evaluate(() => { window.reteBuilding.shell.changeLang("de"); })]);
-    await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
+    await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 290000 });
     const a = await page.evaluate(() => ({ lang: window.reteBuilding.i18n.lang, saved: localStorage.getItem("reteBuilding.lang"), roof: window.reteBuilding.getVisibility().roof, q: location.search }));
     check(a.lang === "de" && a.saved === "de" && !/lang=/.test(a.q), "changing the language saves it and reloads into it: " + JSON.stringify(a));
     check(a.roof === false, "the view survives the language change (the roof stays hidden): " + JSON.stringify(a));

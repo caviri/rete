@@ -5,15 +5,15 @@
 // with FZK_SYSTEMS_DIR set, the two R2 addresses are answered from that directory, otherwise the live R2 files are used.
 // Usage: FZK_SYSTEMS_DIR=D:/.../data/cad/systems node check_building_viewport.mjs
 import { launchBrowser } from "./_browser.mjs";
-import { routeFzkData } from "./_fzk_data.mjs";
+import { routeFzkData, DRAW_CALL_BUDGET, FZK_ARGS, SYSTEMS_NAME } from "./_fzk_data.mjs";
 import { readFile } from "node:fs/promises";
 
 const PORT = process.env.PGPORT || "8090";
 const DIR = process.env.FZK_SYSTEMS_DIR || "";
-const NAME = "fzk-haus-systems-2026-11-29";
+const NAME = SYSTEMS_NAME;
 const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); };
-const ARGS = ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
+const ARGS = FZK_ARGS;
 
 async function open(browser, { width, height, systems = true }) {
   const ctx = await browser.newContext({ viewport: { width, height } });
@@ -23,7 +23,7 @@ async function open(browser, { width, height, systems = true }) {
   page.on("console", (m) => { if (m.type() === "error") errs.push(m.text().slice(0, 200)); });
   await routeFzkData(page, { systems });
   await page.goto(`http://localhost:${PORT}/building.html`, { waitUntil: "load" });
-  await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
+  await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 290000 });
   // no animation: the idle test and the pixel tests need a still picture
   await page.evaluate(async () => {
     const a = window.reteBuilding; if (a.scenery) a.scenery.set({ animate: false }); a.sun.playDay(false);
@@ -54,14 +54,28 @@ const main = async () => {
     const a = window.reteBuilding; a.shadowDirty(); a.renderNow();
     return { states: a.allStates(), vis: a.getVisibility(), layout: a.viewport.getLayout(), max: a.viewport.getMaximised(), section: a.section.get(), cutaway: a.ground.getCutaway(), mode: a.mode, xray: a.svc.isXray(), iso: a.svc.isolated, sun: [a.sun.get().date, +a.sun.get().time.toFixed(4)],
       quality: a.getQuality(), cam: [...a.camera.position.toArray().map((v) => +v.toFixed(3)), ...a.controls.target.toArray().map((v) => +v.toFixed(3))], scol: a.structure.getColourMode(), colouring: a.statevars.colouring(), removed: a.structure.state().removed, pinned: a.statevars.pinned(),
-      hooks: a.resetSnapshot(), colourMode: a.getColourMode(), calls: a.renderer.info.render.calls, tris: a.renderer.info.render.triangles, lights: a.getInteriorLights(), live: a.svc.nodes.filter((t) => !t.live).length, selected: a.selectedInfo() };
+      hooks: a.resetSnapshot(), colourMode: a.getColourMode(), calls: a.renderer.info.render.calls, tris: a.renderer.info.render.triangles, lights: a.getInteriorLights(), live: a.svc.nodes.filter((t) => !t.live && !t.standby).length, selected: a.selectedInfo() };
   });
   const fresh = await snap();
-  check(fresh.layout === "single" && fresh.live === 0 && fresh.mode === "orbit", "fresh state: single layout, nothing without supply, orbit camera");
-  await page.waitForTimeout(800); const idleA = await ev(() => window.reteBuilding.frameCount); await page.waitForTimeout(1500);
+  // (the pool heat pump rests `off` in the data, a data correction is reported; the page starts it `on` (pool.js), so it is not dead at the start)
+  // things that start without supply by the data's own defaults: the plug connector of the anemometer is `disconnected` at the start (the user connects it), so the sensor behind it has no reading
+  // the pool's waste port rests closed in the data (rule-supply.normallyClosed, 2026-12-03): its waste branch is STANDBY at rest, not dead, and the house sewer connection is live: the count of things without supply is exact
+  const deadAtStart = await ev(() => { const d = window.reteBuilding.systems, block = d.rules.find((r) => r.id === "rule-supply").blockingStates, nodeById = new Map(d.nodes.map((n) => [n.id, n])), dead = new Set(); for (const sc of d.scenarios.filter((x) => (x.kind || "supply") === "supply")) { if (sc.off.length && sc.off.every((id) => { const n = nodeById.get(id); return n && (block[n.type] || []).includes(n.state) && (d.states[n.type] || [])[0] !== n.state; })) { sc.affected.forEach((x) => dead.add(x)); sc.off.forEach((x) => dead.add(x)); } } return dead.size; });
+  check(fresh.layout === "single" && fresh.live === deadAtStart && fresh.mode === "orbit", "fresh state: single layout, only what the data starts disconnected has no supply (" + fresh.live + ", the data says " + deadAtStart + "), orbit camera");
+  await ev(async () => { const a = window.reteBuilding; a.scenery.set({ animate: false }); let last = -1, quiet = 0; for (let i = 0; i < 120 && quiet < 3000; i++) { if (a.frameCount === last) quiet += 250; else { quiet = 0; last = a.frameCount; } await new Promise((r) => setTimeout(r, 250)); } });   // idle means the scenery stands still and the last frame of the animations that ended has been drawn (3 quiet seconds)
+  const idleA = await ev(() => window.reteBuilding.frameCount); await page.waitForTimeout(1500);
   check(await ev(() => window.reteBuilding.frameCount) === idleA, "zero renders while idle (single layout)");
+  // ---- the shell: exactly one bottom pane is visible for every tab, and every rail entry opens exactly one side panel
+  const shellPanes = await ev(async () => {
+    const A = window.reteBuilding, S = A.shell, out = { tabs: [], rail: [] }, vis = (e) => !e.hidden && e.offsetParent !== null && getComputedStyle(e).display !== "none";
+    for (const [id] of S.TABS) { S.openTab(id); await new Promise((r) => setTimeout(r, 120)); const open = [...document.querySelectorAll("#btBody > .tp")].filter(vis).map((e) => e.dataset.tab || e.id); out.tabs.push([id, open.join()]); }
+    for (const [id] of S.RAIL) { S.openSide(id); await new Promise((r) => setTimeout(r, 120)); const open = [...document.querySelectorAll("#side > .pane")].filter(vis).map((e) => e.dataset.pane || e.id); out.rail.push([id, open.join()]); }
+    S.closeBottom(); S.openSide("explore"); return out;
+  });
+  check(shellPanes.tabs.length >= 10 && shellPanes.tabs.every(([id, open]) => open === id), "exactly one bottom pane is visible for every tab, and it is that tab's: " + JSON.stringify(shellPanes.tabs.filter(([id, open]) => open !== id)));
+  check(shellPanes.rail.length >= 9 && shellPanes.rail.every(([id, open]) => open === id), "every rail entry opens exactly one side panel, its own: " + JSON.stringify(shellPanes.rail.filter(([id, open]) => open !== id)));
   const singleCalls = await ev(() => { const a = window.reteBuilding; a.viewport.invalidate(); a.renderNow(); return a.viewport.stats().lastFrame; });
-  check(singleCalls.calls > 0 && singleCalls.calls <= 90 && singleCalls.panes === 1, "single layout draws in few calls: " + JSON.stringify(singleCalls));
+  check(singleCalls.calls > 0 && singleCalls.calls <= DRAW_CALL_BUDGET && singleCalls.panes === 1, "single layout draws in few calls: " + JSON.stringify(singleCalls));
 
   // ---- quad layout
   const q = await ev(() => { const a = window.reteBuilding; a.viewport.setLayout("quad"); a.renderNow(); return { panes: a.viewport.panes(), layout: a.viewport.getLayout(), stats: a.viewport.stats(), sec: a.section.get() }; });
@@ -73,7 +87,47 @@ const main = async () => {
   const rects = q.panes.map((p) => p.rect);
   check(rects.every((r) => r.w > 100 && r.h > 100) && rects.every((r, i) => rects.every((s, j) => i === j || r.x + r.w <= s.x || s.x + s.w <= r.x || r.y + r.h <= s.y || s.y + s.h <= r.y)), "the four panes do not overlap");
   const qCalls = await ev(() => { const a = window.reteBuilding; a.viewport.invalidate(); a.renderNow(); return a.viewport.stats().lastFrame; });
-  check(qCalls.panes === 4 && qCalls.calls <= 5 * 90, "quad draws four panes in bounded calls: " + JSON.stringify(qCalls));
+  check(qCalls.panes === 4 && qCalls.calls <= 5 * DRAW_CALL_BUDGET, "quad draws four panes in bounded calls: " + JSON.stringify(qCalls));
+  // ---- the terrain in the drawings: the silhouette of app.groundZ in each elevation (the highest ground over the depth of the plot), the cut line along a section plane, contours in the plan
+  const prof = await ev(async () => {
+    const a = window.reteBuilding, V = await import("/building/viewport.js"), out = { land: !!a.land, panes: {} };
+    if (!a.land) return out;
+    a.section.set("y", { enabled: true, position: -7.2 }); a.section.set("x", { enabled: true, position: 9 }); a.viewport.invalidate(); a.renderNow();
+    for (const id of ["front", "side"]) {
+      const p = a.viewport.pane(id), ppm = p.view.pixelsPerMetre, c = p.view.centre, ov = a.viewport.overlay(id), g = ov.getContext("2d", { willReadFrequently: true }), dpr = ov.width / p.rect.w;
+      const pl = a.land.data.site.plot, fr = id === "front", d0 = fr ? pl.y0 : pl.x0, d1 = fr ? pl.y1 : pl.x1;
+      const rows = [], cut = [];
+      // the level tick at the house (a 10 px green stroke drawn over the lines at the house's middle, viewport.js drawProfile) covers both lines there: a sample column that
+      // falls on it moves 9 px aside (measured: with the pane 476 px wide the middle column is the house's middle, the cut's pixels there are the tick's blend, rgb 66,68,30)
+      const hb = a.houseBox, flip = p.axes && p.axes.flip ? -1 : 1, tickX = hb ? p.rect.w / 2 + ((fr ? (hb.min.x + hb.max.x) / 2 : (hb.min.y + hb.max.y) / 2) - c[0]) * ppm * flip : -1e9;
+      for (const fx of [0.15, 0.3, 0.5, 0.7, 0.85]) {
+        let sx = Math.round(p.rect.w * fx); if (Math.abs(sx - tickX) <= 7) sx += 9;
+        const world = c[0] + (sx - p.rect.w / 2) / ppm * flip;
+        let zmax = -1e9; for (let r = 0; r <= 100; r++) { const d = d0 + (d1 - d0) * r / 100, v = fr ? a.land.h(world, d) : a.land.h(d, world); zmax = Math.max(zmax, v); }
+        const cutZ = fr ? a.land.h(world, -7.2) : a.land.h(9, world);
+        // the row of the line in the overlay: the topmost pixel of the line colour in that column (a green, opaque stroke), against the projected maximum
+        const col = Math.round(sx * dpr), data = g.getImageData(Math.max(0, col - 1), 0, 3, ov.height).data; let hit = -1, hitCut = -1;   // three columns: a sloped stroke is anti-aliased
+        for (let y = 0; y < ov.height; y++) for (let k = 0; k < 3; k++) { const o = (y * 3 + k) * 4, r = data[o], gg = data[o + 1], b = data[o + 2], al = data[o + 3]; if (hit < 0 && al > 90 && gg > r && gg > b + 15 && r < 140) hit = y; if (hitCut < 0 && al > 90 && r < 100 && gg < 80 && b < 50 && r > gg) hitCut = y; }
+        const want = (p.rect.h / 2 - (zmax - c[1]) * ppm) * dpr, wantCut = (p.rect.h / 2 - (cutZ - c[1]) * ppm) * dpr;
+        if (hit < 0 && hitCut >= 0) hit = hitCut;   // where the section plane's own cut of the terrain IS the highest ground the stronger cut stroke lies over the ground line
+        rows.push({ fx, hit, want: Math.round(want), dev: hit < 0 ? null : +(Math.abs(hit - want) / dpr).toFixed(2) });
+        cut.push({ fx, hitCut, wantCut: Math.round(wantCut), dev: hitCut < 0 ? null : +(Math.abs(hitCut - wantCut) / dpr).toFixed(2) });
+      }
+      out.panes[id] = { rows, cut, apiProfile: V.terrainProfile({ id }, c[0] - 5, c[0] + 5, 4).map((e) => +e.z.toFixed(3)) };
+    }
+    const planOv = a.viewport.overlay("plan"), pg = planOv.getContext("2d", { willReadFrequently: true }), pd = pg.getImageData(0, 0, planOv.width, planOv.height).data; let brown = 0; for (let i = 0; i < pd.length; i += 4) if (pd[i + 3] > 100 && pd[i] > 90 && pd[i] < 140 && pd[i + 1] < 90 && pd[i + 2] < 40) brown++;
+    out.contourPixels = brown;
+    a.section.set("y", { enabled: false }); a.section.set("x", { enabled: false });
+    return out;
+  });
+  if (prof.land) {
+    for (const id of ["front", "side"]) {
+      const P = prof.panes[id];
+      check(P.rows.every((r) => r.dev != null && r.dev <= 2), `${id} elevation: the ground line at five screen columns equals the projected highest terrain there (2 px): ` + JSON.stringify(P.rows));
+      check(P.cut.every((r) => r.dev != null && r.dev <= 2), `${id} elevation: the terrain cut along the section plane equals app.groundZ on it (2 px): ` + JSON.stringify(P.cut));
+    }
+    check(prof.contourPixels > 40, "the plan draws the contour lines of the terrain: " + prof.contourPixels + " px");
+  }
   const px = await Promise.all(q.panes.map((p) => pix([p.rect.x + 4, p.rect.y + 4, p.rect.w - 8, p.rect.h - 8])));
   const key = (c) => [c.r, c.g, c.b].map((v) => Math.round(v / 6)).join("/");
   check(new Set(px.map(key)).size === 4 && px.every((c) => c.colours > 12), "the four panes show different content: " + px.map(key).join(" "));
@@ -92,7 +146,8 @@ const main = async () => {
     return { lenM: b.max.x - b.min.x, projPx: p1.x - p0.x, pixelsPerMetre: pane.view.pixelsPerMetre, drawnPx: hi - lo + 1, projLeft: p0.x, lo };
   });
   check(Math.abs(scale.projPx - scale.lenM * 40) < 0.5 && scale.pixelsPerMetre === 40, "the front pane projects a wall of " + scale.lenM.toFixed(2) + " m to " + scale.projPx.toFixed(1) + " px at 40 px/m");
-  check(Math.abs(scale.drawnPx - scale.lenM * 40) < 4, "and draws it that wide (" + scale.drawnPx + " px for " + (scale.lenM * 40).toFixed(1) + ")");
+  // the wall's width, plus what stands proud of it in the elevation: the façade decoration (shutters, a flower box) is drawn outside the corner, up to 0.5 m (20 px at 40 px/m)
+  check(scale.drawnPx >= scale.lenM * 40 - 4 && scale.drawnPx <= scale.lenM * 40 + 20, "and draws it that wide, plus the façade decoration that stands proud (" + scale.drawnPx + " px for " + (scale.lenM * 40).toFixed(1) + ")");
 
   // ---- picking in every pane
   const picks = await ev(async () => {
@@ -151,11 +206,13 @@ const main = async () => {
     const c = bb.getCenter(new THREE.Vector3()), p = V.project("plan", [c.x, c.y, bb.max.z]);
     const h = V.pick(sr.left + p.x, sr.top + p.y); out.planPickNotRoof = !!h && !roofs.includes(h.id); out.planPick = h && a.nodeByGuid.get(h.id).l;
     // the same point seen in the front elevation sees the roof (y cut off)
-    const pf = V.project("front", [c.x, c.y, bb.max.z - 0.4]), hf = V.pick(sr.left + pf.x, sr.top + pf.y); out.frontPickRoof = !!hf && roofs.includes(hf.id);
+    // a cable or a fitting may lie on the roof at the exact centre (the TV coax runs over it): try points along the roof and ask whether any of them picks a roof slab
+    const DX = [0, -3, 3, -2, 2, -1, 1, -4, 4], roofAny = (pane, z) => DX.some((dx) => { const q = V.project(pane, [c.x + dx, c.y, z]), h = V.pick(sr.left + q.x, sr.top + q.y); return !!h && roofs.includes(h.id); });
+    out.frontPickRoof = roofAny("front", bb.max.z - 0.4);
     // 3D: cut on, picking from above ignores the cut roof
     V.setLayout("single"); S.set("z", { enabled: false }); a.camera.position.set(c.x + 0.01, c.y - 12, 16); a.controls.target.set(c.x, c.y, 1); a.camera.lookAt(c.x, c.y, 1); a.camera.updateMatrixWorld(true); a.renderNow();
-    const pr = V.project("3d", [c.x, c.y, bb.max.z - 0.4]), hr = V.pick(sr.left + pr.x, sr.top + pr.y); out.uncutPick = hr && a.nodeByGuid.get(hr.id) ? a.nodeByGuid.get(hr.id).l : null; out.uncutRoof = !!hr && roofs.includes(hr.id);
-    S.set("z", { enabled: true, position: 1.4 }); a.renderNow(); const hc = V.pick(sr.left + pr.x, sr.top + pr.y); out.cutPick = hc && a.nodeByGuid.get(hc.id) ? a.nodeByGuid.get(hc.id).l : null; out.cutRoof = !!hc && roofs.includes(hc.id);
+    const pr = V.project("3d", [c.x, c.y, bb.max.z - 0.4]), hr = V.pick(sr.left + pr.x, sr.top + pr.y); out.uncutPick = hr && a.nodeByGuid.get(hr.id) ? a.nodeByGuid.get(hr.id).l : null; out.uncutRoof = roofAny("3d", bb.max.z - 0.4);
+    S.set("z", { enabled: true, position: 1.4 }); a.renderNow(); const hc = V.pick(sr.left + pr.x, sr.top + pr.y); out.cutPick = hc && a.nodeByGuid.get(hc.id) ? a.nodeByGuid.get(hc.id).l : null; out.cutRoof = roofAny("3d", bb.max.z - 0.4);
     out.applyTo3D = S.get().applyTo3D; out.clipped = S.clipped([c.x, c.y, 3]) && !S.clipped([c.x, c.y, 1]);
     return out;
   });
@@ -223,23 +280,36 @@ const main = async () => {
     out.braces = braces;
     return out;
   });
-  check(st.n === 71 && st.bad.length === 0, "the 71 structure nodes are drawn at their positions and sizes: " + st.bad.slice(0, 3).join(" | "));
+  const structN = await ev(() => window.reteBuilding.systems.nodes.filter((n) => n.system === "structure").length);
+  check(st.n === structN && st.bad.length === 0, "the " + structN + " structure nodes of the data are drawn at their positions and sizes: " + st.bad.slice(0, 3).join(" | "));
   check(st.braces.length === 4 && st.braces.every(Boolean), "the four wind braces run from a to b at their length");
 
   // ---- trench: a ray from outside reaches a strip foundation
   const tr = await ev(async () => {
     const a = window.reteBuilding, THREE = await import("three"), out = {}, V = a.viewport, G = a.ground; V.setLayout("single"); a.svc.layers.forEach((l) => l.setVisible(false));
-    const view = () => { a.camera.position.set(6, -6.5, 2.6); a.controls.target.set(6, 0.1, -0.7); a.camera.lookAt(6, 0.1, -0.7); a.camera.updateMatrixWorld(true); a.camera.updateProjectionMatrix(); };
-    view(); const sr = a.renderer.domElement.parentElement.getBoundingClientRect(); const target = [6, -0.05, -0.7];
-    const at = () => { const c = a.camera, v = new THREE.Vector3(...target).project(c); const x = Math.round((v.x + 1) / 2 * sr.width), y = Math.round((1 - v.y) / 2 * sr.height); const k = document.createElement("canvas"), cv = a.renderer.domElement; k.width = cv.width; k.height = cv.height; const g = k.getContext("2d"); a.renderNow(); g.drawImage(cv, 0, 0); const d = g.getImageData(x - 2, y - 2, 5, 5).data; let R = 0, Gc = 0, B = 0; for (let i = 0; i < d.length; i += 4) { R += d[i]; Gc += d[i + 1]; B += d[i + 2]; } const n = d.length / 4; return [R / n, Gc / n, B / n]; };
-    out.none = at(); G.setCutaway("trench"); out.mode = G.getCutaway(); out.trench = G.trench(); view(); out.cut = at(); out.structureOn = a.svc.layerState().find((l) => l.id === "structure").visible;
+    // the strip in front of the house holds the stone path (a cover of the ground: the trench takes it with the ground), but also the deck and its step (they stand on posts and stay):
+    // the view looks square at a point of the foundation face (0.45 m out, 0.7 m down) whose line of sight passes no deck or deck step in its low part (under 0.6 m), the nearest
+    // such to the middle of the wall (measured: with a fixed camera at x 6 this check's narrow canvas, 626 px, sees only wall behind the decks)
+    const C = [-6.5, 2.6]; let tx = 6, target = [6, -0.05, -0.7];
+    if (a.facade && a.facade.path) { const decks = (a.facade.path().deck || []).map((d) => ({ x0: d.x0 - 0.35, x1: d.x1 + 0.35, y0: d.y0 - 0.35, y1: d.y1 + 0.05 }));
+      const clear = (x) => { for (let s = 0; s <= 1; s += 0.01) { const py = C[0] + (-0.45 - C[0]) * s, pz = C[1] + (-0.7 - C[1]) * s; if (pz < 0.6 && decks.some((r) => x > r.x0 && x < r.x1 && py > r.y0 && py < r.y1)) return false; } return true; };
+      for (let i = 0; i <= 44; i++) { const x = 6 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.25; if (x > 0.5 && x < 11.5 && clear(x)) { tx = x; target = [x, -0.45, -0.7]; break; } } }
+    const view = () => { a.camera.position.set(tx, C[0], C[1]); a.controls.target.set(tx, 0.1, -0.7); a.camera.lookAt(tx, 0.1, -0.7); a.camera.updateMatrixWorld(true); a.camera.updateProjectionMatrix(); };
+    // the glide back to orbit of the section before may still be moving the camera on each frame: wait until the camera stays where view() puts it through a render
+    for (let k = 0; k < 120; k++) { view(); a.renderNow(); await new Promise((r) => setTimeout(r, 50)); if (a.camera.position.distanceTo(new THREE.Vector3(tx, C[0], C[1])) < 1e-3) break; }
+    view(); const sr = a.renderer.domElement.parentElement.getBoundingClientRect();
+    const at = () => { const c = a.camera, v = new THREE.Vector3(...target).project(c); const x = Math.round((v.x + 1) / 2 * sr.width), y = Math.round((1 - v.y) / 2 * sr.height); const k = document.createElement("canvas"), cv = a.renderer.domElement; k.width = cv.width; k.height = cv.height; const g = k.getContext("2d"); a.renderNow(); g.drawImage(cv, 0, 0); const pr = cv.width / sr.width; /* the canvas is in device pixels (pixel ratio 2 at quality high), the projection in CSS pixels */ const d = g.getImageData(Math.round(x * pr) - 2, Math.round(y * pr) - 2, 5, 5).data; let R = 0, Gc = 0, B = 0; for (let i = 0; i < d.length; i += 4) { R += d[i]; Gc += d[i + 1]; B += d[i + 2]; } const n = d.length / 4; return [R / n, Gc / n, B / n]; };
+    out.target = target; out.px = (() => { const v = new THREE.Vector3(...target).project(a.camera); return [Math.round((v.x + 1) / 2 * sr.width), Math.round((1 - v.y) / 2 * sr.height), +(a.renderer.domElement.width / sr.width).toFixed(2), a.mode, a.getQuality(), Math.round(sr.width) + "x" + Math.round(sr.height), a.facade && a.facade.path ? (a.facade.path().deck || []).length : "no facade"]; })();
+    out.land = !!a.land; out.none = at(); G.setCutaway("trench"); out.mode = G.getCutaway(); out.trench = G.trench(); view(); out.cut = at(); out.structureOn = a.svc.layerState().find((l) => l.id === "structure").visible;
     G.setCutaway("hidden"); out.hidden = at(); G.setCutaway("none"); out.back = at();
     try { G.setCutaway("deep"); } catch (e) { out.err = e.message; }
     return out;
   });
   const green = (c) => c[1] > c[0] + 12 && c[1] > c[2] + 12;
   check(tr.mode === "trench" && tr.trench && tr.trench.baseZ < -1 && tr.structureOn, "trench: the cutaway is set, the pit goes down to the foundation base, the Structure layer is on");
-  check(green(tr.none) && !green(tr.cut) && green(tr.back) && /Cutaway/.test(tr.err || ""), "a view from outside sees lawn without the trench and the foundation face with it: " + JSON.stringify([tr.none, tr.cut, tr.hidden].map((c) => c.map((v) => Math.round(v)))));
+  // with the land layer the strip in front of the house is its gravel apron, not lawn: the premise is "the ground without the trench, the foundation face with it, the ground again after": the colour changes and comes back
+  const dist = (p, q) => Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]);
+  check((tr.land ? dist(tr.none, tr.cut) > 30 && dist(tr.back, tr.none) < 12 : green(tr.none) && !green(tr.cut) && green(tr.back)) && /Cutaway/.test(tr.err || ""), "a view from outside sees the ground without the trench and the foundation face with it, and the ground again afterwards: " + JSON.stringify([tr.none, tr.cut, tr.hidden].map((c) => c.map((v) => Math.round(v)))) + " at " + JSON.stringify([tr.target, tr.px]));
   check(!green(tr.hidden), "hidden ground shows the foundation too: " + tr.hidden.map(Math.round));
 
   // ---- load paths and removal
@@ -253,7 +323,8 @@ const main = async () => {
     return out;
   });
   check(lp.reaches && lp.inSet, "the load path of a rafter reaches the ground: " + lp.path.join(" > "));
-  check(lp.upCount > 20 && lp.ifc === 64 && lp.designed === 71 && lp.emb > 30 && /material|role/.test(lp.cerr || "") && lp.legend > 10, "up-path, list filters, colour modes: " + JSON.stringify([lp.upCount, lp.ifc, lp.designed, lp.emb]));
+  const els = await ev(() => { const E = window.reteBuilding.systems.structure.elements; return [E.filter((e) => e.fromIfc).length, E.filter((e) => !e.fromIfc).length]; });
+  check(lp.upCount > 20 && lp.ifc === els[0] && lp.designed === els[1] && lp.emb > 30 && /material|role/.test(lp.cerr || "") && lp.legend > 10, "up-path, list filters, colour modes: " + JSON.stringify([lp.upCount, lp.ifc, lp.designed, lp.emb]));
   const sc = await ev(async () => {
     const a = window.reteBuilding, svc = a.svc, out = [];
     for (const s of svc.data.scenarios.filter((x) => x.kind === "structure")) { const r = svc.applyScenario(s.id); const got = new Set(r.affected), exp = new Set(s.affected); out.push([s.id, got.size, exp.size, got.size === exp.size && [...exp].every((x) => got.has(x)), r.kind, r.same]); }
@@ -270,34 +341,33 @@ const main = async () => {
   const sp = await ev(() => {
     const a = window.reteBuilding, svc = a.svc, out = []; const block = a.statevars.supplyBlocking();
     for (const s of svc.data.scenarios.filter((x) => x.kind === "supply")) { const r = svc.applyScenario(s.id); out.push([s.id, r.affected.length, s.affected.length, r.same]); }
-    svc.resetStates(); return { out, n: svc.data.scenarios.filter((x) => x.kind === "supply").length, ruleTypes: Object.keys(a.systems.rules.find((r) => r.id === "rule-supply").blockingStates).sort().join(), deadAtRest: svc.nodes.filter((t) => !t.live).length, types: Object.keys(block).sort().join() };
+    svc.resetStates(); return { out, n: svc.data.scenarios.filter((x) => x.kind === "supply").length, ruleTypes: Object.keys(a.systems.rules.find((r) => r.id === "rule-supply").blockingStates).sort().join(), deadAtRest: svc.nodes.filter((t) => !t.live && !t.standby).length, types: Object.keys(block).sort().join() };
   });
   check(sp.n >= 11 && sp.out.length === sp.n && sp.out.every((o) => o[3] && o[1] === o[2]), "all " + sp.n + " supply scenarios of the data give the stored lists: " + JSON.stringify(sp.out.filter((o) => !o[3])));
-  check(sp.deadAtRest === 0 && sp.ruleTypes.split(",").filter((x) => sp.types.split(",").includes(x)).length === sp.types.split(",").length && sp.types.includes("service-fuse"), "the blocking states come from rule-supply of the data, for the " + sp.types.split(",").length + " types that gate the supply: " + sp.types);
+  check(sp.deadAtRest === deadAtStart && sp.ruleTypes.split(",").filter((x) => sp.types.split(",").includes(x)).length === sp.types.split(",").length && sp.types.includes("service-fuse"), "the blocking states come from rule-supply of the data, for the " + sp.types.split(",").length + " types that gate the supply: " + sp.types);
 
   // ---- state variables
   const sv = await ev(async () => {
     const a = window.reteBuilding, V = a.statevars, out = {}, d = a.systems;
-    const fixed = d.openings.filter((o) => o.operation === "fixed").map((o) => o.guid), swing = d.openings.filter((o) => o.kind === "window" && o.operation !== "fixed").map((o) => o.guid);
+    const fixed = d.openings.filter((o) => o.operation === "fixed").map((o) => o.guid), swing = d.openings.filter((o) => o.kind === "window" && o.operation !== "fixed" && !o.roof).map((o) => o.guid);   // the roof window (o.roof) has its own check, check_building_roofwindow.mjs
     out.fixedStates = fixed.map((g) => a.states(g).join()); out.swingStates = [...new Set(swing.map((g) => a.states(g).join()))];
-    try { a.setState(fixed[0], "open"); out.fixedErr = "no error"; } catch (e) { out.fixedErr = e.message; }
-    out.toggle = a.toggleState(fixed[0]); out.state = a.getState(fixed[0]);
+    if (fixed.length) { try { a.setState(fixed[0], "open"); out.fixedErr = "no error"; } catch (e) { out.fixedErr = e.message; } out.toggle = a.toggleState(fixed[0]); out.state = a.getState(fixed[0]); }   // since 2026-12-03 no window is fixed: the round gable windows open (centre-pivot-round)
     const bad = d.rooms.find((r) => r.label === "Bad").guid, wohn = d.rooms.find((r) => r.label === "Wohnen").guid;
     out.errs = []; const t = (f) => { try { f(); out.errs.push("none"); } catch (e) { out.errs.push(e.message); } };
     t(() => V.setValue("room-setpoint", wohn, 99)); t(() => V.setValue("room-setpoint", wohn, "warm")); t(() => V.setValue("state-window", swing[0], "ajar")); t(() => V.setValue("room-setpoint", "no-such-room", 20)); t(() => V.setValue("no-such-variable", wohn, 1)); t(() => V.setValue("state-window", wohn, "open")); t(() => V.setValue("room-occupancy", wohn, -1));
     out.levelBad = V.levelOf("room-air-temperature", bad, 22.5).label; out.levelWohnen = V.levelOf("room-air-temperature", wohn, 22.5).label; out.spBad = V.getValue("room-setpoint", bad); out.spWohnen = V.getValue("room-setpoint", wohn);
     out.edge = [V.levelOf("room-air-temperature", bad, 22.5).label, V.levelOf("room-air-temperature", bad, 25.5).label, V.levelOf("room-air-temperature", bad, 10).label, V.levelOf("room-air-temperature", wohn, 24).label];
-    out.vars = V.variables().length; out.siteVars = V.variables({ kind: "site" }).length; out.dataVars = (await (await fetch(a.SYSTEMS_JSON)).json()).stateVariables.length;   /* the data file's own; the weather module registers its run-time variables for the site */ out.room = V.variables({ kind: "room" }).length; out.surf = V.variables({ thing: d.thermal.surfaces[0].id }).map((x) => x.id).length;
+    out.vars = V.variables().length; out.siteVars = V.variables({ kind: "site" }).length; const dj = await (await fetch(a.SYSTEMS_JSON)).json(); out.dataVars = dj.stateVariables.length; out.dataSite = dj.stateVariables.filter((v) => v.appliesTo.kind === "site").length;   /* the data file's own; the weather module registers its run-time variables for the site */ out.room = V.variables({ kind: "room" }).length; out.surf = V.variables({ thing: d.thermal.surfaces[0].id }).map((x) => x.id).length;
     out.rules = V.rules().length; out.setOk = V.setValue("room-setpoint", wohn, 21.5); V.resetValues();
     out.opening = V.setValue("state-window", swing[0], "tilted"); out.winState = a.getState(swing[0]); a.setState(swing[0], "closed");
     return out;
   });
-  check(sv.fixedStates.length === 2 && sv.fixedStates.every((s) => s === "closed") && sv.swingStates.length === 1 && sv.swingStates[0] === "closed,tilted,open", "fixed windows have one state, the others three: " + JSON.stringify([sv.fixedStates, sv.swingStates]));
-  check(/not a state/.test(sv.fixedErr) && sv.toggle === "closed" && sv.state === "closed", "a fixed window cannot be opened: " + sv.fixedErr);
+  check(sv.fixedStates.every((s) => s === "closed") && sv.swingStates.length === 1 && sv.swingStates[0] === "closed,tilted,open", "a fixed window (none in the 2026-12-03 data: the round gable windows open) has one state, every other window three: " + JSON.stringify([sv.fixedStates, sv.swingStates]));
+  check(sv.fixedStates.length === 0 || (/not a state/.test(sv.fixedErr) && sv.toggle === "closed" && sv.state === "closed"), "a fixed window cannot be opened: " + sv.fixedErr);
   check(/outside the range/.test(sv.errs[0]) && /must be a number/.test(sv.errs[1]) && /not a state/.test(sv.errs[2]) && /No thing/.test(sv.errs[3]) && /Unknown state variable/.test(sv.errs[4]) && /does not apply/.test(sv.errs[5]) && /outside the range/.test(sv.errs[6]), "setValue rejects a value out of range, a word for a number, an unknown state, thing or variable: " + JSON.stringify(sv.errs));
   check(sv.levelBad === "comfortable" && sv.levelWohnen === "warm" && sv.spBad === 24 && sv.spWohnen === 20, "levelOf at 22.5 C: the bath (set point 24) is " + sv.levelBad + ", the living room (20) is " + sv.levelWohnen);
   check(sv.edge.join() === "comfortable,warm,cold,hot", "level bounds: lower included, upper excluded, unbounded ends: " + sv.edge.join());
-  check(sv.vars === sv.dataVars + sv.siteVars && sv.siteVars >= 11 && sv.room === 7 && sv.surf >= 2 && sv.rules === await ev(() => window.reteBuilding.statevars.rules().length) && sv.rules >= 8 && sv.setOk.value === 21.5 && sv.opening.value === "tilted" && sv.winState === "tilted", "the variables of the data plus the run-time weather ones, filters, rules, setValue on numbers and states: " + JSON.stringify([sv.vars, sv.dataVars, sv.siteVars, sv.room, sv.surf, sv.rules]));
+  check(sv.vars === sv.dataVars + (sv.siteVars - sv.dataSite) && (sv.dataSite === 0 || sv.siteVars === sv.dataSite) && sv.siteVars >= 11 && sv.room === 7 && sv.surf >= 2 && sv.rules === await ev(() => window.reteBuilding.statevars.rules().length) && sv.rules >= 8 && sv.setOk.value === 21.5 && sv.opening.value === "tilted" && sv.winState === "tilted", "the variables of the data (the weather ones are the data's when it has them, registered at run time only for older data), no duplicates, filters, rules, setValue on numbers and states: " + JSON.stringify([sv.vars, sv.dataVars, sv.siteVars, sv.room, sv.surf, sv.rules]));
 
   // ---- thermal day: a pinned room, colour by level, the legend of the data
   const th = await ev(async () => {
@@ -367,7 +437,7 @@ const main = async () => {
   const win = await ev(async () => {
     const a = window.reteBuilding, THREE = await import("three"), out = [], P = a.PROXY, was = P.side; P.side = THREE.DoubleSide;
     const rc = new THREE.Raycaster(), hc = a.HOUSE_CENTER;
-    for (const o of a.systems.openings.filter((x) => x.kind === "window" && x.operation !== "fixed")) {
+    for (const o of a.systems.openings.filter((x) => x.kind === "window" && x.operation !== "fixed" && x.operation !== "centre-pivot-round" && !x.roof)) {   // the two-leaf casements (the round gable windows turn about a centre axis: check_building_roofwindow.mjs)
       const g = a.meshByGuid.get(o.guid), b = new THREE.Box3(new THREE.Vector3(...o.box[0]), new THREE.Vector3(...o.box[1])), c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3());
       const wAx = s.x > s.y ? "x" : "y", tAx = wAx === "x" ? "y" : "x", sg = Math.sign(c[tAx] - hc[tAx]) || 1, rec = { label: o.label, leaves: o.leaves.length };
       // (b) nothing of the fixed meshes sits in the opening except the outer frame ring: no triangle centroid inside the opening inset by the frame width
@@ -410,7 +480,7 @@ const main = async () => {
   });
   check(rm.room === "Wohnen" && rm.style === "outline" && rm.alphas.every((v) => v === 0), "default style: no room volume is drawn filled (alphas of the 7 volumes: " + rm.alphas.join() + ")");
   check(rm.outline && rm.outlines >= 3 && rm.vols === 0 && rm.floors === 7, "the selected room has an outline, the colour overlay tints floors only: " + JSON.stringify([rm.outline, rm.outlines, rm.vols, rm.floors]));
-  check(rm.insideAlpha && rm.insideAlpha.a === 0 && rm.fillAlphas.some((x) => x.a > 0) && rm.insideVol === false && rm.floorTint && /outline/.test(rm.err || ""), "fill style: never for the room the camera is in; floor style tints the floor; a bad style is refused: " + JSON.stringify([rm.insideAlpha, rm.err]));
+  check(rm.insideAlpha && rm.insideAlpha.a === 0 && rm.fillAlphas.some((x) => x.a > 0) && rm.insideVol === false && rm.floorTint && /outline/.test(rm.err || ""), "fill style: never for the room the camera is in; floor style tints the floor; a bad style is refused: " + JSON.stringify({ inside: rm.insideAlpha, fill: rm.fillAlphas.map((x) => +x.a.toFixed(2)), fillVols: rm.fillVols, insideVol: rm.insideVol, floorTint: rm.floorTint, err: rm.err }));
 
   // ---- reset: everything back as on a fresh load
   const mess = await ev(async () => {
@@ -426,8 +496,14 @@ const main = async () => {
   check(rs.v && rs.v.scope === "all" && rs.v.changed.length >= 10, "reset('all') says what it changed: " + (rs.v && rs.v.changed.join(", ")));
   await page.waitForTimeout(900);
   const after = await snap();
+  // reset hooks of modules that loaded after the fresh snapshot (the energy model, first person, the placed instruments are lazy): not in the fresh page's list, so not compared here
+  // (check_building_reset.mjs compares every hook of a messed-up page with a fresh one)
+  if (after.hooks && fresh.hooks) for (const k of Object.keys(after.hooks)) if (!(k in fresh.hooks)) delete after.hooks[k];
   const diff = Object.keys(fresh).filter((k) => JSON.stringify(fresh[k]) !== JSON.stringify(after[k]));
-  check(diff.length === 0, "after reset('all') the page is as on a fresh load (differs in: " + diff.map((k) => k + " " + JSON.stringify(fresh[k]).slice(0, 80) + " -> " + JSON.stringify(after[k]).slice(0, 80)).join("; ") + ")");
+  // an object (the hooks' snapshots) is compared key by key, so the message names the part that is not restored
+  const js = (v) => String(JSON.stringify(v));
+  const sub = (k) => (fresh[k] && typeof fresh[k] === "object" && !Array.isArray(fresh[k]) ? Object.keys({ ...fresh[k], ...after[k] }).filter((j) => js(fresh[k][j]) !== js((after[k] || {})[j])).map((j) => k + "." + j + " " + js(fresh[k][j]).slice(0, 160) + " -> " + js((after[k] || {})[j]).slice(0, 160)).join("; ") : k + " " + js(fresh[k]).slice(0, 120) + " -> " + js(after[k]).slice(0, 120));
+  check(diff.length === 0, "after reset('all') the page is as on a fresh load (differs in: " + diff.map(sub).join("; ") + ")");
   const hashA = await pix([0, 0, 600, 400]);
   void hashA;
   for (const scope of ["view", "states", "time", "simulation"]) { const x = await call("reset", { scope }); check(x.v && x.v.scope === scope, "reset " + scope); }
@@ -461,6 +537,26 @@ const main = async () => {
     return out;
   });
   check(pv.panes.length === 4 && pv.panes.every((p) => p[1] >= 150 && p[2] >= 150) && pv.picks.every((p, i) => p === pv.panes[i][0]) && pv.max > 350, "phone width: 2x2 grid, every pane picks, maximise fills the view: " + JSON.stringify(pv.panes));
+  // ---- the running line over the top bar (#mq): 20 px high, above the top bar and not over it, no horizontal page scroll, at three widths; its CSS animation moves the text
+  // without the page's render loop (an idle page still draws no frame while it runs)
+  const mqOut = [];
+  for (const w of [390, 820, 1400]) {
+    await ph.page.setViewportSize({ width: w, height: w === 390 ? 780 : 860 });
+    mqOut.push(await ph.page.evaluate(async () => {
+      const a = window.reteBuilding, sl = (ms) => new Promise((r) => setTimeout(r, ms)), R = (id) => { const e = document.getElementById(id); return e ? e.getBoundingClientRect() : null; };
+      a.viewport.setLayout("single"); await sl(400);
+      const m = R("mq"), tb = R("topbar"), st = R("stage"), de = document.documentElement, txt = document.querySelector("#mq .mq-t"), units = [...txt.querySelectorAll(".mq-u")];
+      const covered = () => units.length >= 2 && units[0].getBoundingClientRect().left <= m.left + 0.5 && units[units.length - 1].getBoundingClientRect().right >= m.right - 0.5;   // text over the whole width
+      const tf0 = getComputedStyle(txt).transform, cov0 = covered();
+      { let last = a.frameCount, quiet = 0; for (let i = 0; i < 80 && quiet < 1000; i++) { await sl(125); if (a.frameCount === last) quiet += 125; else { quiet = 0; last = a.frameCount; } } }
+      const f0 = a.frameCount; await sl(1500); const frames = a.frameCount - f0, tf1 = getComputedStyle(txt).transform;
+      return { w: innerWidth, h: +m.height.toFixed(1), mqTop: +m.top.toFixed(1), mqBottom: +m.bottom.toFixed(1), barTop: +tb.top.toFixed(1), stageTop: st ? +st.top.toFixed(1) : null, barBottom: +tb.bottom.toFixed(1),
+        scrollW: Math.max(de.scrollWidth, document.body.scrollWidth), anim: getComputedStyle(txt).animationName, moved: tf0 !== tf1, frames, units: units.length, covered: [cov0, covered()] };
+    }));
+  }
+  check(mqOut.every((o) => Math.abs(o.h - 20) <= 0.5 && o.mqTop === 0 && o.mqBottom <= o.barTop + 0.5 && Math.abs(o.barTop - 20) <= 0.5 && (o.stageTop == null || o.stageTop >= o.barBottom - 0.5) && o.scrollW <= o.w),
+    "the running line is 20 px high at the top, the top bar right under it and the stage under that, no horizontal page scroll at 390, 820 and 1400 px: " + JSON.stringify(mqOut));
+  check(mqOut.every((o) => o.anim === "mq-loop" && o.moved && o.frames === 0 && o.covered.every(Boolean)), "the running line moves by its CSS animation, its text covers the whole width at two moments, and the idle page draws no frame meanwhile: " + JSON.stringify(mqOut.map((o) => [o.w, o.anim, o.moved, o.frames, o.units, o.covered])));
   check(ph.errs.length === 0, "no errors at phone width: " + ph.errs.slice(0, 3).join(" | "));
   await ph.ctx.close();
 

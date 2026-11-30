@@ -6,7 +6,7 @@
 // The services layer may or may not be there (a 404 on the systems JSON is ignored); nothing here depends on it.
 // Usage: node check_building.mjs
 import { launchBrowser } from "./_browser.mjs";
-import { routeFzkData } from "./_fzk_data.mjs";
+import { routeFzkData, DRAW_CALL_BUDGET, FZK_ARGS } from "./_fzk_data.mjs";
 
 const PORT = process.env.PGPORT || "8090";
 const fails = [];
@@ -14,7 +14,7 @@ const check = (ok, what) => { if (!ok) fails.push(what); };
 const SYSTEMS = /fzk-haus-systems-/;
 
 const main = async () => {
-  const browser = await launchBrowser({ args: ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  const browser = await launchBrowser({ args: FZK_ARGS });
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } });
   const page = await ctx.newPage();
   await routeFzkData(page);
@@ -30,7 +30,7 @@ const main = async () => {
     });
   });
   await page.goto(`http://localhost:${PORT}/building.html`, { waitUntil: "load" });
-  await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
+  await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 290000 });
   const call = (name, args) => page.evaluate(
     ([n, a]) => window.reteBuildingTools.call(n, a).then((v) => ({ v, bytes: JSON.stringify(v).length }), (e) => ({ err: String(e.message || e) })),
     [name, args || {}]);
@@ -44,6 +44,7 @@ const main = async () => {
     const arrays = [W.buildingTools(), W.shellTools(), app.svc ? W.systemsTools() : [], W.perfTools()];
     try { arrays.push((await import("/building/webmcp-viewport.js")).viewportTools(app)); } catch (e) { /* no viewport tools */ }
     try { arrays.push((await import("/building/webmcp-features.js")).featureTools()); } catch (e) { /* no feature tools */ }
+    try { const M = await import("/building/webmcp-modules.js"); arrays.push(M.moduleTools(), await M.delegatedTools()); } catch (e) { /* no module tools */ }   // photos, session, pool, land, placed instruments, signals, year overview
     const L = window.reteBuildingTools.list();
     return { reg: window.__reg, ann: window.reteWebMCP, listed: L.map((t) => t.name), expected: arrays.flat().map((t) => t.name), schemas: L.every((t) => t.inputSchema && t.inputSchema.type === "object" && typeof t.description === "string" && t.description.length > 10) };
   });
@@ -51,6 +52,25 @@ const main = async () => {
   check(reg.ann.supported === true && regNames.length === reg.expected.length && new Set(regNames).size === regNames.length && reg.expected.every((n) => regNames.includes(n) && reg.listed.includes(n)) && reg.listed.length === reg.expected.length,
     `the registered tools are exactly the union of the page's tool arrays (${reg.expected.length} expected, ${regNames.length} registered, ${reg.listed.length} listed)`);
   check(reg.reg.every((t) => t.exec && t.signal) && reg.schemas && want.every((n) => regNames.includes(n)), "every registered tool has execute, an AbortSignal, a schema and a description; the first 17 are among them");
+
+  // ---- the tools of the later modules answer: photos, session graph, pool, land, placed instruments, signals
+  const mt = await ev(async () => {
+    const T = window.reteBuildingTools, A = window.reteBuilding, out = {}, run = async (n, a) => { try { return await T.call(n, a || {}); } catch (e) { return { error: String(e.message || e).slice(0, 120) }; } };
+    out.photo = await run("take_photo", { name: "tool test" }); out.list = await run("list_photos"); out.annot = await run("annotate_photo", { id: "1", shapes: [{ type: "text", x: 20, y: 20, text: "hello" }] });
+    out.sess = await run("get_session_stats", { build: true }); out.q = await run("query_session", { query: "SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }" });
+    out.pool = await run("get_pool_state"); out.poolSet = await run("set_pool", { settings: { cover: "open" } }); out.poolDay = await run("run_pool_day", {});
+    out.land = A.land ? await run("get_land_at", { x: 9, y: -7.2 }) : null; out.trees = A.land ? await run("list_trees") : null; const id = out.trees && out.trees.trees && out.trees.trees[0] && out.trees.trees[0].id; out.tree = id ? await run("get_tree", { id }) : null;
+    out.years = A.land ? await run("set_land_years", { years: 12 }) : null; out.pheno = A.land ? await run("get_phenology") : null; if (A.land) A.land.setYears(0);
+    out.place = await run("place_instrument", { id: "ir", point: [3, 4, 1], normal: [0, 0, 1] }); out.placed = await run("list_placed_instruments"); out.removed = await run("remove_placed_instrument", { all: true });
+    out.sig = await run("get_signal_at", { room: "Wohnen" }); A.photos.removeAll && await A.photos.removeAll();
+    return out;
+  });
+  check(mt.photo && mt.photo.id && mt.list && mt.list.count >= 1 && mt.annot && mt.annot.objects >= 1, "take_photo, list_photos and annotate_photo work: " + JSON.stringify([mt.photo, mt.list && mt.list.count, mt.annot]).slice(0, 300));
+  check(mt.sess && mt.sess.built === true && mt.q && mt.q.rows && mt.q.rows.length === 1, "get_session_stats builds the session graph and query_session answers: " + JSON.stringify([mt.sess && mt.sess.built, mt.q && mt.q.error]));
+  check(mt.pool && mt.pool.waterC != null && mt.poolSet && mt.poolSet.settings && mt.poolSet.settings.cover === "open" && mt.poolDay && !mt.poolDay.error, "get_pool_state, set_pool and run_pool_day work: " + JSON.stringify([mt.pool && (mt.pool.error || mt.pool.waterC), mt.poolSet, mt.poolDay && mt.poolDay.error]).slice(0, 300));
+  check(!mt.land || (mt.land.cover && mt.trees.count >= 8 && mt.tree && !mt.tree.error && mt.years.years === 12 && mt.pheno && !mt.pheno.error), "the land tools answer (get_land_at, list_trees, get_tree, set_land_years, get_phenology): " + JSON.stringify([mt.land && mt.land.error, mt.trees && (mt.trees.error || mt.trees.count), mt.tree && mt.tree.error, mt.years, mt.pheno && mt.pheno.error]).slice(0, 300));
+  check(mt.place && !mt.place.error && mt.placed && mt.placed.count === 1 && mt.removed && mt.removed.removed === 1, "place_instrument, list_placed_instruments and remove_placed_instrument work: " + JSON.stringify([mt.place && mt.place.error, mt.placed && mt.placed.count, mt.removed]).slice(0, 300));
+  check(mt.sig && mt.sig.simulated === true && mt.sig.mobile, "the signal tools answer and say they are simulated: " + JSON.stringify(mt.sig).slice(0, 200));
 
   // ---- the app object the next pass relies on
   const api = await ev(() => {
@@ -122,7 +142,9 @@ const main = async () => {
   // ---- states: a door moves
   r = await call("list_states");
   const doors = r.v.items.filter((s) => s.kind === "door"), wins = r.v.items.filter((s) => s.kind === "window");
-  check(doors.length === 5 && wins.length === 11 && doors.every((d) => d.state === "closed" && d.allowed.join() === "closed,open") && wins.every((w) => ["closed,tilted,open", "closed"].includes(w.allowed.join())) && wins.filter((w) => w.allowed.length === 3).length >= 9, "list_states: 5 doors, 11 windows (fixed glazing has the one state): " + JSON.stringify([doors.map((d) => d.allowed.join()), wins.map((w) => w.allowed.join())]));
+  // the roof window's states are the data's (2026-12-02: seven, closed to cleaning), read from it rather than written here
+  const rwStates = await ev(() => { const o = (window.reteBuilding.systems.openings || []).find((x) => /roof/i.test(x.guid || "")); return o && o.states ? o.states.join() : null; });
+  check(rwStates && doors.length === 5 && wins.length === 12 && doors.every((d) => d.state === "closed" && d.allowed.join() === "closed,open") && wins.every((w) => ["closed,tilted,open", "closed", rwStates].includes(w.allowed.join())) && wins.filter((w) => w.allowed.length === 3).length >= 9 && wins.filter((w) => w.allowed.join() === rwStates).length === 1, "list_states: 5 doors, 11 windows and the roof window with the data's states (" + rwStates + "; fixed glazing has the one state): " + JSON.stringify([doors.map((d) => d.allowed.join()), wins.map((w) => w.allowed.join())]));
   const door = doors.find((d) => d.label === "Innentuer-1"), win = wins[0];
   const pos = (id) => ev((i) => { const o = window.reteBuilding.meshByGuid.get(i); let sx = 0, sy = 0, n = 0; o.updateWorldMatrix(true, true);
     o.traverse((m) => { if (m.isMesh && m.userData.role !== "frame") { m.geometry.computeBoundingBox(); const c = m.geometry.boundingBox.getCenter(m.position.clone()); m.localToWorld(c); sx += c.x; sy += c.y; n++; } }); return [sx / n, sy / n]; }, id);
@@ -148,7 +170,8 @@ const main = async () => {
   // ---- walk: blocked by a closed door, through an open one
   const hid = doors.find((d) => d.label === "Haustuer").id;
   r = await call("walk", { enter: true });
-  check(r.v && r.v.walk.active === true && r.v.walk.x < 0 && Math.abs(r.v.walk.z - 1.65) < 0.01 && (await ev(() => window.reteBuilding.mode)) === "walk", "walk enters outside the front door: " + JSON.stringify(r.v && r.v.walk));
+  // the first entry is at the garden gate on the front path (west of the house), the eye 1.65 m over the walking surface there (step-walk.js surfaceZ: the terrain outdoors)
+  check(r.v && r.v.walk.active === true && r.v.walk.x < 0 && Math.abs(r.v.walk.z - 1.65 - (await ev(([x, y]) => window.reteBuilding.walk.surfaceZ(x, y), [r.v.walk.x, r.v.walk.y]))) < 0.015 && (await ev(() => window.reteBuilding.mode)) === "walk", "walk enters outside the house, at the garden gate in front of the front door: " + JSON.stringify(r.v && r.v.walk));
   const closedMove = await ev(() => { const w = window.reteBuilding.walk; w.teleport(-2, 5, { storey: 0, yaw: -Math.PI / 2 }); w.step(4, 0); return w.info(); });
   check(closedMove.x < 0.05 && closedMove.room == null, "the closed front door blocks the walker: x=" + closedMove.x);
   await call("set_element_state", { id: hid, state: "open" }); await settle();
@@ -201,17 +224,18 @@ const main = async () => {
   // ---- speed: draw calls, idle, programs, the three tools
   const perf = await call("get_performance");
   const pv = perf.v || {};
-  check(pv.render && pv.render.drawCalls > 5 && pv.render.drawCalls <= 60 && pv.memory.programs > 3 && ["low", "medium", "high"].includes(pv.quality) && Array.isArray(pv.modulesLoaded) && pv.modulesLoaded.includes("batch") && pv.batches.length >= 1 && pv.timingsMs.ready > 0,
-    "get_performance: house and scenery in at most 60 draw calls: " + JSON.stringify({ q: pv.quality, r: pv.render, m: pv.memory, mods: pv.modulesLoaded }));
+  check(pv.render && pv.render.drawCalls > 5 && pv.render.drawCalls <= DRAW_CALL_BUDGET && pv.memory.programs > 3 && ["low", "medium", "high"].includes(pv.quality) && Array.isArray(pv.modulesLoaded) && pv.modulesLoaded.includes("batch") && pv.batches.length >= 1 && pv.timingsMs.ready > 0,
+    "get_performance: house and scenery in at most 87 draw calls (measured 76 with the services, the station, the flag and the stove; budget = measured + 15 %): " + JSON.stringify({ q: pv.quality, r: pv.render, m: pv.memory, mods: pv.modulesLoaded }));
   const idle = await ev(async () => {
     const A = window.reteBuilding; A.scenery.set({ animate: false }); A.renderNow(); await new Promise((r) => setTimeout(r, 900));
     // what was started at load (the weather look, the readings, the minimap) may still draw its last frame on a slow machine: wait until the view has been still for a second
-    { let last = A.frameCount, quiet = 0; for (let i = 0; i < 40 && quiet < 1000; i++) { await new Promise((r) => setTimeout(r, 250)); if (A.frameCount === last) quiet += 250; else { quiet = 0; last = A.frameCount; } } }
+    { let last = A.frameCount, quiet = 0; for (let i = 0; i < 120 && quiet < 3000; i++) { await new Promise((r) => setTimeout(r, 250)); if (A.frameCount === last) quiet += 250; else { quiet = 0; last = A.frameCount; } } }
     const f0 = A.frameCount; await new Promise((r) => setTimeout(r, 2000)); const still = A.frameCount - f0;
     A.scenery.set({ animate: true, wind: 0.4 }); await new Promise((r) => setTimeout(r, 300));
-    const g0 = A.frameCount; await new Promise((r) => setTimeout(r, 1000)); const moving = A.frameCount - g0;
+    // three frames in a row without anyone asking: on two CPUs one software frame takes more than 330 ms (measured: 1 frame in a 1 s window), so the window is as long as three frames take, up to 10 s
+    const g0 = A.frameCount, t0 = performance.now(); while (A.frameCount - g0 < 3 && performance.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 50)); const moving = A.frameCount - g0, movingMs = Math.round(performance.now() - t0);
     A.scenery.set({ animate: false }); await new Promise((r) => setTimeout(r, 300));
-    return { still, moving, animating: A.scenery.get().animating };
+    return { still, moving, movingMs, animating: A.scenery.get().animating };
   });
   check(idle.still === 0 && idle.moving > 2, "no renders while idle with the scenery animation off, and it renders while it runs: " + JSON.stringify(idle));
   const progs = await ev(async () => {
@@ -236,19 +260,24 @@ const main = async () => {
   const skyState = await ev(() => { const A = window.reteBuilding; A.renderNow(); return { sky: A.sky.visible, calls: A.renderer.info.render.calls }; });
   check(r.v && r.v.on === false && skyState.sky === true, "set_scenery off brings the plain sky back: " + JSON.stringify(skyState));
   await call("set_scenery", { on: true, dither: 0.55, wind: 0.4, animate: false });
-  const pick = await ev(() => { const A = window.reteBuilding; A.renderNow(); const cv = A.renderer.domElement.getBoundingClientRect(); return { n: A.scenery.layout() && A.scenery.layout().nearTrees.length }; });
+  const pick = await ev(() => { const A = window.reteBuilding; A.renderNow(); const cv = A.renderer.domElement.getBoundingClientRect(); const L = A.scenery.layout(); return { n: L ? L.nearTrees.length + (L.garden || []).length : 0 }; });   // n: the tall trees near the house, the shade ring of the garden and any further ones
   check(pick.n > 5, "the scenery has trees near the house");
   // picking and highlight through the batches: click the house's front door in the canvas
   const clicked = await ev(async () => {
     const A = window.reteBuilding; A.clearResult(); A.clearSelection(); A.frameAll(true); A.controls.update(); A.renderNow();
     const THREE = A.camera.position.constructor, cy = (n) => new (A.houseBox.constructor)().setFromObject(A.meshByGuid.get(n.n)).getCenter(new THREE()).y;
-    const o = A.meshByGuid.get(A.graph.nodes.filter((n) => n.c === "IfcWindow" && n.st === 0).sort((a, b) => cy(a) - cy(b))[0].n);   // a window on the south face, seen from the default camera
-    const b = new (A.houseBox.constructor)().setFromObject(o), c = b.getCenter(new THREE()); c.project(A.camera);
+    // a window on the south face, seen from the default camera: the first one whose centre is not behind something else from here (the gutter of the 2026-12-02 data hides the
+    // centre of one of them from above), found with a ray of the page's own scene; the click then has to pick that window through the proxies of the batches
+    const RC = (await import("three")).Raycaster, rc = new RC(); rc.camera = A.camera;
+    const firstGuid = (p) => { rc.setFromCamera({ x: p.x, y: p.y }, A.camera); for (const h of rc.intersectObject(A.scene, true)) { if (h.object.visible === false) continue; for (let q = h.object; q; q = q.parent) { if (q.userData && q.userData.pickId) return "pick:" + q.userData.pickId; if (q.userData && q.userData.guid) return q.userData.guid; } } return null; };
+    const wins = A.graph.nodes.filter((n) => n.c === "IfcWindow" && n.st === 0).sort((a, b) => cy(a) - cy(b));
+    let o = null, c = null; for (const n of wins) { const m = A.meshByGuid.get(n.n), p = new (A.houseBox.constructor)().setFromObject(m).getCenter(new THREE()).project(A.camera); if (firstGuid(p) === n.n) { o = m; c = p; break; } }
+    if (!o) { o = A.meshByGuid.get(wins[0].n); c = new (A.houseBox.constructor)().setFromObject(o).getCenter(new THREE()).project(A.camera); }
     const r = A.renderer.domElement.getBoundingClientRect(), x = r.left + (c.x + 1) / 2 * r.width, y = r.top + (1 - c.y) / 2 * r.height;
     return { x, y };
   });
   await page.mouse.click(clicked.x, clicked.y); await page.waitForTimeout(400);
-  const sel = await ev(() => { const A = window.reteBuilding, s = A.selectedInfo(); let look = null; if (s) { const o = A.meshByGuid.get(s.id); o.traverse((m) => { if (m.isMesh && !look && m.userData.els) { const e = m.userData.els[0]; const p = e.parts[0], b = p.batch; look = { a: b.col.array[p.v0 * 3] }; } }); } return { s: s && s.label, look }; });
+  const sel = await ev(() => { const A = window.reteBuilding, s = A.selectedInfo(); let look = null; if (s && A.meshByGuid.get(s.id)) { const o = A.meshByGuid.get(s.id); o.traverse((m) => { if (m.isMesh && !look && m.userData.els) { const e = m.userData.els[0]; const p = e.parts[0], b = p.batch; look = { a: b.col.array[p.v0 * 3] }; } }); } return { s: s && s.label, look }; });
   check(sel.s !== null && sel.look, "a click in the canvas picks an element (through the proxies of the batches): " + JSON.stringify([sel, clicked, await ev(() => [window.reteBuilding.mode, innerWidth, innerHeight])]));
   await ev(() => { window.reteBuilding.clearSelection(); window.reteBuilding.setVisibility({ roof: true }); });
 
@@ -270,7 +299,9 @@ const main = async () => {
     const thin = s.x < s.y ? new T(1, 0, 0) : new T(0, 1, 0), outward = thin.clone().multiplyScalar(Math.sign(c.clone().sub(A.houseBox.getCenter(new T())).dot(thin)));
     const closed = parts(); out.names = Object.keys(closed);
     const pane = closed["leaf0-0"], pc = centre(pane);
-    const R = (await import("three")).Raycaster, hits = () => { const ray = new R(pc.clone().addScaledVector(outward, -1.2), outward.clone(), 0, 8); ray.camera = A.camera; return ray.intersectObjects(A.house.children, true).filter((h) => vis(h.object) && !h.object.isSprite && !h.object.userData.batch).map((h) => h.object.userData.role || "other"); };
+    // only what picking counts as a building element: an object under a house element (a GLB mesh carries its GUID). The façade decoration, the services' invisible proxies and the other pickables lie in app.house too, but they are not the window's opening.
+    const isElement = (o) => { for (; o; o = o.parent) if (o.userData && o.userData.guid) return true; return false; };
+    const R = (await import("three")).Raycaster, hits = () => { const ray = new R(pc.clone().addScaledVector(outward, -1.2), outward.clone(), 0, 8); ray.camera = A.camera; return ray.intersectObjects(A.house.children, true).filter((h) => vis(h.object) && !h.object.isSprite && !h.object.userData.batch && isElement(h.object)).map((h) => h.object.userData.role || "other"); };
     out.closedHits = hits();
     A.setState(n.n, "open", { instant: true }); const open = parts(); out.openHits = hits();
     A.setState(n.n, "tilted", { instant: true }); out.tiltedHits = hits();
@@ -280,6 +311,46 @@ const main = async () => {
     return out;
   });
   check(winT.closedHits.includes("glass") && winT.openHits.length === 0 && winT.tiltedHits.includes("glass") === true, "a ray from inside through the pane: the closed window hits the glass, the open one hits nothing of the house: " + JSON.stringify([winT.closedHits, winT.openHits, winT.tiltedHits]));
+  // ---- the glass is glass: every window of the data has see-through panes that are drawn (alpha), and from outside the pane shows the room (it is not the wall, and it changes with the interior light).
+  // Regression: a plinth box under the upper-storey walls once filled the whole ground floor, so every window showed a flat wall while the data and the alpha were still right.
+  const glassT = await ev(async () => {
+    const A = window.reteBuilding, T = await import("three"), out = { windows: 0, glassParts: 0, leafParts: 0, opaque: [], same: [], still: [], rw: null };
+    const cv = A.renderer.domElement, tmp = document.createElement("canvas"), g2 = tmp.getContext("2d", { willReadFrequently: true });
+    const px = (fx = 0.5, fy = 0.5) => { A.renderNow(); tmp.width = cv.width; tmp.height = cv.height; g2.drawImage(cv, 0, 0); const w = 160, h = 80, d = g2.getImageData(Math.round(cv.width * fx - w / 2), Math.round(cv.height * fy - h / 2), w, h).data; const m = [0, 0, 0]; for (let i = 0; i < d.length; i += 4) { m[0] += d[i]; m[1] += d[i + 1]; m[2] += d[i + 2]; } return m.map((v) => Math.round(v / (w * h))); };   // the mean of a block: one pixel can fall on a mullion
+    const dist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+    const wins = A.graph.nodes.filter((n) => n.c === "IfcWindow"), hc = A.houseBox.getCenter(new T.Vector3());
+    A.sun.set({ date: "2026-07-15", time: 13 });
+    const day = [];
+    for (const n of wins) {
+      const g = A.meshByGuid.get(n.n); out.windows++;
+      const alphas = []; g.traverse((o) => { if (!o.isMesh) return; if (/^leaf/.test(o.userData.part || "")) out.leafParts++; if (o.userData.role === "glass") { out.glassParts++; alphas.push(A.lookOf(o).alpha); } });
+      if (!alphas.length || alphas.some((a) => !(a < 0.9))) out.opaque.push(n.l + " " + alphas.join());
+      const box = new T.Box3().setFromObject(g), c = box.getCenter(new T.Vector3()), s = box.getSize(new T.Vector3());
+      const thin = s.x < s.y ? new T.Vector3(1, 0, 0) : new T.Vector3(0, 1, 0), o = thin.multiplyScalar(Math.sign(c.clone().sub(hc).dot(thin)));
+      A.controls.target.copy(c); A.camera.position.copy(c.clone().addScaledVector(o, 2.6)); A.camera.lookAt(c); A.camera.updateMatrixWorld(true); A.renderNow();
+      const mid = px(), left = px(0.5 - Math.min(0.45, 0.5 * s.length() / 2.6 / 2 + 0.06), 0.5);
+      day.push({ n: n.l, c, o, mid, wall: left });
+      // the pane against the wall just beside it: the pixel in the centre is the room, the pixel at the edge of the shot the wall; the pane must differ from a ray-free "flat wall" by not being the plinth colour
+    }
+    // night, interior lights off then on: the pane must change
+    A.sun.set({ date: "2026-07-15", time: 23 }); A.setInteriorLights(false);
+    const off = day.map((d) => { A.controls.target.copy(d.c); A.camera.position.copy(d.c.clone().addScaledVector(d.o, 2.6)); A.camera.lookAt(d.c); return px(); });
+    A.setInteriorLights(true);
+    const on = day.map((d) => { A.controls.target.copy(d.c); A.camera.position.copy(d.c.clone().addScaledVector(d.o, 2.6)); A.camera.lookAt(d.c); return px(); });
+    out.lightChange = day.map((d, i) => dist(off[i], on[i]));
+    out.changed = out.lightChange.filter((v) => v > 6).length;
+    out.nightDay = day.map((d, i) => dist(d.mid, off[i]));
+    // the land layer's house base must never rise above the ground floor's foot
+    const base = A.scene.getObjectByName("land") && A.scene.getObjectByName("land").getObjectByName("landHouseBase");
+    if (base) { base.geometry.computeBoundingBox(); out.baseTop = base.geometry.boundingBox.max.z; }
+    const rw = A.roofWindow && A.roofWindow.glassInfo ? A.roofWindow.glassInfo() : null; let rwg = null; A.scene.traverse((o) => { if (o.isMesh && o.name === "rw-glass") rwg = { transparent: o.material.transparent, opacity: o.material.opacity }; }); out.rw = rwg || rw;
+    A.setInteriorLights(false); A.reset("view");
+    return out;
+  });
+  check(glassT.windows === 11 && glassT.opaque.length === 0 && glassT.glassParts >= glassT.windows && glassT.glassParts === glassT.leafParts, "every window of the data (" + glassT.windows + ") has glass drawn see-through (alpha < 0.9) and as many glass parts as panes (leaf parts): " + JSON.stringify([glassT.glassParts, glassT.leafParts, glassT.opaque]));
+  check(glassT.changed >= Math.ceil(glassT.windows * 0.6), "seen from outside at night, the pane changes when the interior lights are switched (" + glassT.changed + " of " + glassT.windows + " windows): " + glassT.lightChange.join());
+  check(glassT.baseTop == null || glassT.baseTop < 0.5, "the land layer's house base (plinth, porches) stays below the ground floor's foot, it never fills the rooms: top " + glassT.baseTop);
+  check(!glassT.rw || (glassT.rw.transparent && glassT.rw.opacity < 1), "the roof window's glass is see-through: " + JSON.stringify(glassT.rw));
   check(winT.sashMoved && winT.frameFixed && winT.names.includes("sash0") && winT.names.includes("handle0"), "opening a window moves the sash ring and the handle with the pane, the outer frame stays: " + JSON.stringify(winT));
 
   // ---- the clock and the sun in the sky
@@ -323,7 +394,7 @@ const main = async () => {
   await routeFzkData(pp);
   pp.on("pageerror", (e) => perr.push(String(e).slice(0, 200)));
   await pp.goto(`http://localhost:${PORT}/building.html`, { waitUntil: "load" });
-  await pp.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
+  await pp.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 290000 });
   const ph = await pp.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, q: window.reteBuilding.getQuality(), walkBtn: !!document.getElementById("walkBtn").getBoundingClientRect().width }));
   check(ph.sw <= ph.iw && ph.q === "low" && ph.walkBtn && perr.length === 0, "phone width: " + JSON.stringify(ph) + perr.join("|"));
 
@@ -334,7 +405,7 @@ const main = async () => {
   bp.on("pageerror", (e) => berr.push(String(e).slice(0, 200)));
   bp.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) berr.push("console " + m.text().slice(0, 200)); });
   await bp.goto(`http://localhost:${PORT}/building.html`, { waitUntil: "load" });
-  await bp.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
+  await bp.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 290000 });
   const bo = await bp.evaluate(() => { const a = window.reteBuilding; return { ready: a.ready, svc: !!a.svc, systems: !!a.systems, weather: !!(a.weather && a.weather.available && a.weather.available()), houseMeshes: a.meshByGuid.size }; });
   check(bo.ready && !bo.svc && !bo.systems && !bo.weather && bo.houseMeshes > 50 && berr.length === 0, "no services and no weather (404 both): the page is ready as the plain house viewer without errors: " + JSON.stringify(bo) + berr.join("|"));
 

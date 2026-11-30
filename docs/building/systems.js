@@ -5,9 +5,18 @@
 import * as THREE from 'three';
 import { app } from './app.js';
 import { t as tr, L, dl, lang, searchVariants } from './i18n.js';
-import { buildNode, tubeGeometry, runRadius, loopPath, mat, BODY, CEILING, FURNITURE, pvModuleGroup, catenaryPoints, dashGeometry, GZ } from './fixtures.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildNode, tubeGeometry, dashedTubeGeometry, runRadius, loopPath, mat, BODY, CEILING, FURNITURE, pvModuleGroup, catenaryPoints, dashGeometry, GZ } from './fixtures.js';
 import { BatchSet, PROXY, FLOW } from './batch.js';
 import { structureNodeGroup, initStructure } from './structure.js';
+import { EXACT, WORLD, LIT, GLOW } from './fixtures-things.js';
+import { initThings, dynExtra } from './things-live.js';
+import { initStation } from './station.js';
+import { POOL_TYPES } from './fixtures-pool.js';
+import { gasClipsGeometry } from './fixtures-gas.js';
+import { initGas } from './gas-live.js';
+import { initRain } from './rain-live.js';
+import { initPool, poolCompound } from './pool.js';
 
 // types whose off/closed state cuts everything downstream of them
 const GATING = new Set(['grid-connection', 'rcd', 'breaker', 'valve', 'heat-pump-outdoor', 'heat-pump-indoor', 'water-heater', 'floor-loop', 'hrv-unit', 'router', 'net-switch', 'access-point']);
@@ -16,13 +25,36 @@ const LEDS = new Set(['smoke-detector', 'access-point', 'router', 'net-switch', 
 export const COL = { select: 0xffd54a, trace: 0x33d6ff, scen: 0xff5a5a, scenOff: 0xffa13d, result: 0x33d6ff };
 const NO_WORD = { electrical: 'no power', lighting: 'no power', safety: 'no power', network: 'no connection', 'water-cold': 'no water', 'water-hot': 'no hot water', drainage: 'no drainage', heating: 'no heat', ventilation: 'no air', cooling: 'no cooling' };
 // the sources of the street connections have no state in the data (`states`); the page gives them on/off so that a power cut at the street or a cut phone line can be played, and `off` blocks what they feed
-const EXTRA_STATES = { 'street-supply': ['on', 'off'], 'street-telecom': ['on', 'off'] };
+const safeStates = type => (/^street-/.test(type) ? ['on', 'off'] : type === 'plant-house' ? ['closed', 'open'] : null);   // plant-house: the data gives it no state; the page gives its door one   // the data's `states` has every type since 2026-11-30; this is only for older files
 const EXTRA_BLOCK = { 'street-supply': ['off'], 'street-telecom': ['off'] };
+const POOL_SET = new Set(POOL_TYPES);
 const TYPE_WORD = { breaker: 'breaker', rcd: 'RCD', valve: 'valve', 'grid-connection': 'grid connection', router: 'router', 'net-switch': 'network switch', 'heat-pump-outdoor': 'heat pump', 'heat-pump-indoor': 'heat pump', 'hrv-unit': 'ventilation unit', 'water-heater': 'water heater', 'floor-loop': 'floor loop', 'access-point': 'access point' };
 
 let svc = null;
 
+// the outer diameter of a conduit from its size (M20: 20 mm ...), null for a run that is not in a conduit (2026-12-03 data: props.conduit, props.conduitSize)
+const CONDUIT_OD = { M16: 0.016, M20: 0.02, M25: 0.025, M32: 0.032, M40: 0.04, M50: 0.05 };
+function conduitOd(run) { const p = run.props; if (!p || !p.conduit) return null; const s = p.conduitSize; return CONDUIT_OD[s] || (s && /^M(\d+)$/.test(s) ? +s.slice(1) / 1000 : null) || Math.max(0.02, run.d || 0); }
+// a polyline cut by a box: the pieces inside and the pieces outside, as lists of points (the stretch of a conduit outside the walls is the UV-resistant one)
+function splitByBox(pts, box) {
+  const inside = [], outside = []; let cur = null, kind = null;
+  const push = (k, a, b) => { if (a.distanceTo(b) < 1e-4) return; if (cur && kind === k && cur[cur.length - 1].distanceTo(a) < 1e-6) cur.push(b); else { cur = [a, b]; kind = k; (k ? inside : outside).push(cur); } };
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const p = pts[i], q = pts[i + 1], d = q.clone().sub(p); let t0 = 0, t1 = 1, hit = !!box;
+    if (box) for (const ax of ['x', 'y', 'z']) {
+      const lo = box.min[ax], hi = box.max[ax], pa = p[ax], da = d[ax];
+      if (Math.abs(da) < 1e-12) { if (pa < lo || pa > hi) { hit = false; break; } continue; }
+      let u = (lo - pa) / da, v = (hi - pa) / da; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) { hit = false; break; }
+    }
+    const at = tt => p.clone().addScaledVector(d, tt);
+    if (!hit) push(!box, p, q); else { if (t0 > 1e-6) push(false, p, at(t0)); push(true, at(t0), at(t1)); if (t1 < 1 - 1e-6) push(false, at(t1), q); }
+  }
+  return { inside, outside };
+}
+
 export function initSystems(data) {
+  // 2026-11-30 data only: the pool's heat pump rests `off` there (a load); the control holds the set point while the pump runs, so the page switched it on in memory. Since 2026-12-01 the data's rest state IS `on` (pool.restState): no patch.
+  if (!(data.pool && data.pool.restState)) for (const n of data.nodes) if (n.type === 'pool-heatpump' && n.state === 'off') n.state = 'on';
   const sysList = data.systems, sysById = new Map(sysList.map(s => [s.id, s]));
   const nodeById = new Map(data.nodes.map(n => [n.id, n])), runById = new Map(data.runs.map(r => [r.id, r])), groupById = new Map(data.groups.map(g => [g.id, g]));
   const parents = new Map(), children = new Map();
@@ -31,6 +63,14 @@ export function initSystems(data) {
   for (const [a, b] of data.controls) { (controls.get(a) || controls.set(a, []).get(a)).push(b); (controlledBy.get(b) || controlledBy.set(b, []).get(b)).push(a); }
   const groupsOf = new Map();
   for (const g of data.groups) for (const m of g.members) (groupsOf.get(m) || groupsOf.set(m, []).get(m)).push(g);
+  // rule `supply-any-of` (2026-12-01): the feeders of a node are alternatives (the changeover regulator is fed by either cylinder); none of the other nodes combine like this
+  const anyOf = new Map((data.rules || []).filter(r => r.kind === 'supply-any-of' && r.node && Array.isArray(r.alternatives)).map(r => [r.node, new Set(r.alternatives)]));
+  // 2026-12-03, `rule-supply.normallyClosed` (and props.normallyClosed): a branch that rests CLOSED on purpose, the pool's waste port with its tee, gully and their runs, is STANDBY at rest, not dead: nothing flows
+  // (it is not live), but it is not a failure either and nothing is marked. It becomes live in backwash, rinse and waste; a failure is only reported when one of those is requested and the port is closed.
+  // A thing that is fed by such a branch AND by something else (the house sewer connection also takes the stack) does not wait for the standby branch.
+  const ncRule = ((data.rules || []).find(r => r.id === 'rule-supply') || {}).normallyClosed || {};
+  const normallyClosed = new Set([...(ncRule.nodes || []), ...(ncRule.runs || []), ...data.nodes.filter(n => n.props && n.props.normallyClosed).map(n => n.id), ...data.runs.filter(r => r.props && r.props.normallyClosed).map(r => r.id)]);
+  const wasteRequested = () => { try { const s = app.pool && app.pool.raw && app.pool.raw(); return !!s && (s.valve === 'backwash' || s.valve === 'rinse' || s.valve === 'waste'); } catch { return false; } };
   const roomLabel = new Map(data.rooms.map(r => [r.guid, r.label]));
   const things = new Map(), nodes = [], runs = [];
   const sysGroup = new Map();
@@ -52,11 +92,22 @@ export function initSystems(data) {
     const hx = (w.dir ? Math.abs(w.dir[0]) : 1) * w.size[1] / 2 + (w.dir ? Math.abs(w.dir[1]) : 0) * w.size[0] / 2, hy = (w.dir ? Math.abs(w.dir[0]) : 1) * w.size[0] / 2 + (w.dir ? Math.abs(w.dir[1]) : 0) * w.size[1] / 2;
     return Math.abs(n.p[0] - w.p[0]) <= hx + 0.45 && Math.abs(n.p[1] - w.p[1]) <= hy + 0.45 && n.p[2] <= w.p[2] + w.size[2] / 2 + 0.3;
   });
+  // the pull box of a conduit has no direction in the data: its cover faces the room it is reached from (props.accessFrom), across the wall it sits in (props.wall: the thin axis of that wall);
+  // one in no wall and in no room (the weather station's outside box) faces away from the house
+  const roomCentre = guid => { const r = data.rooms.find(q => q.guid === guid), pg = r && r.polygon; return pg && pg.length ? new THREE.Vector3(pg.reduce((s, q) => s + q[0], 0) / pg.length, pg.reduce((s, q) => s + q[1], 0) / pg.length, 0) : null; };
+  function pullBoxDir(node) {
+    const P = node.props || {}, w = P.wall && app.meshByGuid.get(P.wall), hc = app.HOUSE_CENTER; let ax, sign;
+    if (w) { const b = new THREE.Box3().setFromObject(w), s = b.getSize(new THREE.Vector3()), c = P.accessFrom && roomCentre(P.accessFrom); ax = s.x < s.y ? 'x' : 'y'; sign = Math.sign(((c || hc)[ax]) - (b.min[ax] + b.max[ax]) / 2) || 1; }
+    else { const dx = node.p[0] - hc.x, dy = node.p[1] - hc.y; ax = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y'; sign = Math.sign(ax === 'x' ? dx : dy) || 1; }
+    const d = new THREE.Vector3(); d[ax] = sign; return d;
+  }
   function place(node) {
     const p = new THREE.Vector3(...node.p), type = node.type;
     const sz = node.size; let dir = node.dir ? new THREE.Vector3(node.dir[0], node.dir[1], 0).normalize() : null;
+    if (!dir && type === 'conduit-pull-box') dir = pullBoxDir(node);
     const q = new THREE.Quaternion(), res = { pos: p.clone(), quat: q, how: 'free' };
     const yaw = d => new THREE.Quaternion().setFromAxisAngle(Z, Math.atan2(d.y, d.x));
+    if (EXACT.has(type) || POOL_SET.has(type)) { if (dir && !WORLD.has(type)) q.copy(yaw(dir)); return res; }   // the pool's things too: drawn where the data puts them (fixtures-pool.js)   // the things of 2026-11-30 stand exactly where the data puts them (their own drawings know their wall)
     if (CEILING.has(type) && !dir) {
       const h = cast(p.clone().add(new THREE.Vector3(0, 0, -0.3)), Z, 0.75);
       if (h && h.n.z < -0.3) { res.pos.copy(h.point); q.setFromUnitVectors(Z, h.n.clone().negate()); res.how = 'ceiling'; }
@@ -92,18 +143,40 @@ export function initSystems(data) {
     g.beginPath(); g.moveTo(21, 21); g.lineTo(43, 43); g.moveTo(43, 21); g.lineTo(21, 43); g.stroke();
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, fog: false });
   })();
+  // the same disc in amber with two bars (a pause): the thing has no supply because something upstream rests that way in the data (the anemometer's plug is out until the user connects it), not because it failed
+  const markerRestMat = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+    g.fillStyle = 'rgba(20,24,34,.85)'; g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill(); g.strokeStyle = '#f0b44a'; g.lineWidth = 6; g.stroke();
+    g.fillStyle = '#f0b44a'; g.fillRect(22, 20, 7, 24); g.fillRect(35, 20, 7, 24);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, fog: false });
+  })();
   for (const s of sysList) { const g = new THREE.Group(); g.name = 'svc-' + s.id; sysGroup.set(s.id, g); }
-  const underHits = [], UNDER_NODES = new Set(); { const w = data.services && data.services.water; if (w) for (const k of ['stopValve', 'meter', 'streetSource']) if (w[k]) UNDER_NODES.add(w[k]); }
-  const houseSkip = (() => { const b = app.houseBox.clone(); b.min.x -= 0.4; b.min.y -= 0.4; b.max.x += 0.4; b.max.y += 0.4; return b; })();   // dashes stop at the house wall
-  const lampThings = [], moved = new Map();
+  const underHits = [], UNDER_NODES = new Set(data.nodes.filter(n => n.type === 'pull-box' || /^rain-(soakaway|chamber|infiltration)$/.test(n.type)).map(n => n.id)); /* the rainwater pits are buried: seen only when the ground is see-through */ { const w = data.services && data.services.water; if (w) for (const k of ['stopValve', 'meter', 'streetSource']) if (w[k] && nodeById.get(w[k]) && nodeById.get(w[k]).p[2] < 0) UNDER_NODES.add(w[k]); }   // only what is below the ground (the supplier's meter moved indoors in 2026-11-30)
+  const houseSkip = (() => { const b = app.houseBox.clone(); b.min.x -= 0.4; b.min.y -= 0.4; b.max.x += 0.4; b.max.y += 0.4; const out = [b]; const pc = data.pool && poolCompound(data.pool); if (pc) out.push(new THREE.Box3(new THREE.Vector3(pc.x0, pc.y0, -1), new THREE.Vector3(pc.x1, pc.y1, 1))); return out; })();   // dashes stop at the house wall and in the sunken pool terrace
+  const siteTz = data.site && typeof data.site.terrainZ === 'number' ? data.site.terrainZ : null, stationMast = data.nodes.find(n => n.type === 'weather-mast');
+  const terrainDz = node => {
+    if (siteTz == null || !node.p || node.p[2] < -0.5) return 0;
+    const foot = node.size ? node.p[2] - node.size[2] / 2 : node.p[2], onTerrain = Math.abs(foot - siteTz) < 0.02 && node.type !== 'pool-heatpump';
+    if (onTerrain) return app.groundZ(node.p[0], node.p[1]) - siteTz;
+    if (stationMast && node.system === stationMast.system && node.id !== stationMast.id && node.p[2] > 0) return app.groundZ(stationMast.p[0], stationMast.p[1]) - siteTz;   // what is mounted on the mast goes up and down with its foot
+    return 0;
+  };
+    const lampThings = [], moved = new Map();
   const prewallGroup = new THREE.Group(); prewallGroup.name = 'svc-prewall';   // shown while the drainage or the cold-water layer is
-  const addMarker = t => { const s = new THREE.Sprite(markerMat); s.scale.set(0.16, 0.16, 1); s.renderOrder = 8; s.visible = false; const c = new THREE.Box3().setFromObject(t.obj).getCenter(new THREE.Vector3()); s.position.copy(t.obj.worldToLocal(c.clone().add(new THREE.Vector3(0, 0, 0.18)))); t.obj.add(s); t.marker = s; };
+  const addMarker = t => {
+    const c = new THREE.Box3().setFromObject(t.obj).getCenter(new THREE.Vector3()), at = t.obj.worldToLocal(c.clone().add(new THREE.Vector3(0, 0, 0.18)));
+    const s = new THREE.Sprite(markerMat); s.scale.set(0.16, 0.16, 1); s.renderOrder = 8; s.visible = false; s.position.copy(at); s.raycast = () => {}; t.obj.add(s); t.marker = s;   // marks are never picked (and not ray-cast every frame in first person)
+    const r = new THREE.Sprite(markerRestMat); r.scale.set(0.16, 0.16, 1); r.renderOrder = 8; r.visible = false; r.position.copy(at); r.raycast = () => {}; t.obj.add(r); t.markerRest = r;   // the amber one: at rest on purpose (unplugged, standby)
+  };
 
   for (const node of data.nodes) {
     const color = (sysById.get(node.system) || {}).color || '#8895aa';
     const isStruct = node.system === 'structure';   // drawn at true size in world coordinates (structure.js)
     const isPv = node.type === 'pv-module' && Array.isArray(node.corners);   // drawn from its four corners on the roof plane (fixtures.js pvModuleGroup)
     const pl = isStruct || isPv ? { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), how: isPv ? 'roof' : 'structure' } : place(node);
+    // Things that stand on the terrain keep the data's height only where the ground is the data's terrain level: with the land layer the ground has relief outside the flat pads, and a thing whose foot is at the
+    // data's terrain level (the weather mast, and what is on it) stands on the DRAWN ground. The rule is the data's own: foot = z - height / 2 at site.terrainZ (a buried thing is not moved: its cover follows the ground, see gzAt in fixtures.js).
+    if (!isStruct && !isPv && app.land && pl.how === 'free') { const dz = terrainDz(node); if (dz) pl.pos.z += dz; }
     const t = { id: node.id, kind: 'node', d: node, system: node.system, live: true, tint: null, meshes: [], dyn: {}, room: node.room ? roomLabel.get(node.room) || null : null, why: null };
     if (!isStruct && !isPv && pl.pos.distanceTo(new THREE.Vector3(...node.p)) > 0.01) moved.set(node.id, { old: new THREE.Vector3(...node.p), now: pl.pos.clone() });
     let obj;
@@ -116,6 +189,7 @@ export function initSystems(data) {
       const b = isStruct ? structureNodeGroup(node) : isPv ? pvModuleGroup(node) : buildNode(node, color); obj = new THREE.Group(); obj.add(b.group); obj.position.copy(pl.pos); obj.quaternion.copy(pl.quat);
       if (CEILING.has(node.type) && node.dir) b.group.rotation.y = -Math.PI / 2;   // an air valve on a wall faces out of it
       b.meshes.forEach(m => t.meshes.push(m)); t.unknown = b.unknown; t.dyn = b.dyn;
+      if (node.type === 'conduit-pull-box') b.meshes.forEach(m => { m.raycast = () => {}; });   // the box's own hit mesh takes the picking: five small meshes per box would be ray-cast every frame in first person
       if (UNDER_NODES.has(node.id)) { b.meshes.forEach(m => { m.userData.under = true; }); const h = b.group.getObjectByName('hit'); if (h) { h.userData.under = true; underHits.push(h); } }   // the stop valve, the supplier's water meter, the street main: below the ground
       if (isPv) t.pv = b.frame; if (b.dyn.lamp) { b.dyn.lamp.userData.lamp = true; lampThings.push(t); }
     }
@@ -125,19 +199,32 @@ export function initSystems(data) {
     things.set(node.id, t); nodes.push(t);
     addMarker(t);
   }
+  const wallsBox = (() => { const b = new THREE.Box3(); for (const n of app.graph.nodes) if (n.c === 'IfcWallStandardCase') { const o = app.meshByGuid.get(n.n); if (o) b.expandByObject(o); } return b.isEmpty() ? null : b; })();   // the walls' outline: what a conduit runs outside of is UV-resistant
   for (const run of data.runs) {
-    const color = (sysById.get(run.system) || {}).color || '#8895aa', pair = mat('sys', color);
+    const color = (sysById.get(run.system) || {}).color || '#8895aa', hose = !!(run.props && run.props.hose), pair = hose ? mat(/stainless/.test(run.props.material || '') ? 'ssteel' : 'hosebk') : /^pipe-rain-/.test(run.id) && !(run.props && run.props.laying === 'buried') ? mat('gzinc') : mat('sys', color);   // the roof water's zinc pipes keep the facade's zinc grey   // gas hoses: black rubber, the safety hose stainless
     let pts = run.path.map(p => new THREE.Vector3(...p));
+    if (/^pipe-rain-g-/.test(run.id) && pts.length > 2) pts = pts.slice(1);   // the stretch along the eave lies in the gutter (the gutter node is drawn there): the run starts at the outlet
     const laying = run.props && run.props.laying;
     if (laying === 'overhead' && pts.length === 2) pts = catenaryPoints(pts[0], pts[1], +(run.props.sagM) || 0.2);   // a line between two attachment points hangs
     const ma = moved.get(run.from), mb = moved.get(run.to);   // a fixture that was set against its wall: the pipe reaches it
     if (ma && pts[0].distanceTo(ma.old) < 0.02) pts.unshift(ma.now.clone());
     if (mb && pts[pts.length - 1].distanceTo(mb.old) < 0.02) pts.push(mb.now.clone());
-    const geo = tubeGeometry(pts, laying === 'overhead' ? Math.max(runRadius(run), 0.012) : runRadius(run), 7); if (!geo) continue;
-    const m = new THREE.Mesh(geo, pair.live); m.userData.mats = pair;
+    const cOd = conduitOd(run), spare = !!(cOd && run.props.spare);   // a spare conduit (2026-12-03, kind duct, props.spare) is empty: a dashed tube, no cable
+    const geo = spare ? dashedTubeGeometry(pts, cOd / 2) : tubeGeometry(pts, laying === 'overhead' ? Math.max(runRadius(run), 0.012) : runRadius(run), 7); if (!geo) continue;
+    const mainPair = spare ? mat('conduit-spare') : pair;
+    const m = new THREE.Mesh(geo, mainPair.live); m.userData.mats = mainPair; if (spare) { m.userData.noFlow = true; m.userData.conduit = true; m.raycast = () => {}; }
     const obj = new THREE.Group(); obj.name = run.id; obj.add(m);
     const hit = new THREE.Mesh(tubeGeometry(pts, 0.03, 5), new THREE.MeshBasicMaterial({ visible: false })); obj.add(hit);
     const t = { id: run.id, kind: 'run', d: run, system: run.system, live: true, tint: null, meshes: [m], dyn: {}, obj, room: null, why: null };
+    if (run.props && run.props.gasMedium && !hose) { const cg = gasClipsGeometry(pts, runRadius(run)); if (cg) { const cp = mat('ssteel'), cm = new THREE.Mesh(cg, cp.live); cm.userData.mats = cp; cm.userData.noFlow = true; cm.userData.clips = true; obj.add(cm); t.meshes.push(cm); } }   // the clips of a gas pipe, along the whole route (also in the plinth void)
+    // A data or antenna cable in a conduit (2026-12-03, props.conduit) gets its tube: translucent, slightly thicker than the cable, in the tint of its signal (data teal, television amber); it is part of the run,
+    // so it is hidden with the cable in the wall and drawn in x-ray, selected or traced. The stretch outside the house is UV-resistant conduit: solid black. (A spare conduit is the dashed run itself.)
+    if (cOd && !spare) {
+      const mix = run.props.layingMixM, { inside, outside } = mix && !mix.outside ? { inside: [pts], outside: [] } : splitByBox(pts, wallsBox), add =   // the data's own split (layingMixM): a run with no `outside` has no UV stretch, whatever a rounding of the walls' outline says
+ (polys, key) => { const gs = polys.map(pl => tubeGeometry(pl, cOd / 2, 10)).filter(Boolean); if (!gs.length) return; const pr = mat(key), cm = new THREE.Mesh(gs.length === 1 ? gs[0] : mergeGeometries(gs, false), pr.live); cm.userData.mats = pr; cm.userData.noFlow = true; cm.userData.conduit = true; cm.raycast = () => {}; obj.add(cm);   /* the run's own hit tube takes the picking */ t.meshes.push(cm); };
+      add(inside, run.props.signal === 'antenna' ? 'conduit-tv' : 'conduit-data'); add(outside, 'conduit-uv');
+      t.conduit = { id: run.props.conduit, size: run.props.conduitSize, outsideM: +outside.reduce((s, pl) => s + pl.reduce((a, q, i) => a + (i ? q.distanceTo(pl[i - 1]) : 0), 0), 0).toFixed(3), insideM: +inside.reduce((s, pl) => s + pl.reduce((a, q, i) => a + (i ? q.distanceTo(pl[i - 1]) : 0), 0), 0).toFixed(3) };
+    } else if (spare) t.conduit = { id: run.props.conduit, size: run.props.conduitSize, spare: true };
     if (laying === 'buried' || laying === 'in-pit') {   // below the ground: drawn only when the ground is see-through, and a dashed route marker on the lawn the rest of the time
       m.userData.under = true; hit.userData.under = true; underHits.push(hit);
       if (laying === 'buried') { const dg = dashGeometry(pts, { skip: houseSkip }); if (dg) { const dm = new THREE.Mesh(dg, pair.live); dm.userData.mats = pair; dm.userData.noFlow = true; obj.add(dm); t.meshes.push(dm); } }
@@ -148,7 +235,7 @@ export function initSystems(data) {
   // ---------- flow: what each run can carry, and how it looks ----------
   // [pulse spacing m, speed m/s] per system; only runs and the underfloor loops move. The direction is the direction of the
   // run's path, which is the direction of `feeds` (supply to load; drain to stack) in the data.
-  const FLOW_LOOK = { electrical: [0.7, 2.2], lighting: [0.7, 2.2], safety: [0.7, 2.2], network: [0.5, 1.6], 'water-cold': [0.5, 0.55], 'water-hot': [0.5, 0.55], heating: [0.55, 0.4], ventilation: [1.1, 1.1], cooling: [0.55, 0.4], drainage: [0.6, 0.5] };
+  const FLOW_LOOK = { pool: [0.45, 1.3], electrical: [0.7, 2.2], lighting: [0.7, 2.2], safety: [0.7, 2.2], network: [0.5, 1.6], 'water-cold': [0.5, 0.55], 'water-hot': [0.5, 0.55], heating: [0.55, 0.4], ventilation: [1.1, 1.1], cooling: [0.55, 0.4], drainage: [0.6, 0.5], gas: [0.5, 0.7] };
   function flowSpec(t) { return (t.kind === 'run' || t.d.type === 'floor-loop') ? FLOW_LOOK[t.system] || null : null; }
   // The energy side (energy.js tells what the model says through setEnergyLive): the strings carry current while the sun is on the array, the battery
   // cable while it charges or discharges (backwards while charging: the path runs from the battery to the inverter), the service cable and the
@@ -206,10 +293,10 @@ export function initSystems(data) {
   for (const t of things.values()) { if (t.kind === 'run') t.zr = runColour.get(t.id) || 0; for (const m of t.meshes) {
     const pr = m.userData.mats, lv = pr.live;
     m.updateWorldMatrix(true, false);
-    const lever = !!(t.dyn && t.dyn.lever === m);
+    const lever = !!(t.dyn && t.dyn.lever === m) || !!m.userData.dynamic;
     const set = m.userData.under ? sbU : sb;
     const el = set.element(m, { dynamic: lever, src: m });
-    set.addPart(el, m.geometry, set.localMatrix(m), { map: lv.map || null, color: lv.color.clone(), rough: lv.roughness, metal: lv.metalness, alpha: lv.transparent ? lv.opacity : 1, side: THREE.FrontSide, env: !!lv.envMap, envBase: lv.envMapIntensity || 0.3, cast: !!m.userData.cast, receive: true, offset: t.unknown ? 7 : t.kind === 'run' ? RUN_OFFSETS[t.zr] : m.userData.zi || 0, flow: m.userData.noFlow ? null : flowSpec(t) });   // runs sit behind fixtures; unknown boxes behind everything
+    set.addPart(el, m.geometry, set.localMatrix(m), { map: lv.map || null, color: lv.color.clone(), rough: lv.roughness, metal: lv.metalness, alpha: lv.transparent ? lv.opacity : 1, side: THREE.FrontSide, env: !!lv.envMap, envBase: lv.envMapIntensity || 0.3, cast: !!m.userData.cast, snow: m.userData.pvSub != null, receive: true, offset: t.unknown ? 7 : t.kind === 'run' ? RUN_OFFSETS[t.zr] : m.userData.offset != null ? m.userData.offset : m.userData.cast && !m.userData.pv && (m.userData.zi || 0) >= 0 ? 0 : m.userData.zi || 0, flow: m.userData.noFlow ? null : flowSpec(t) });   // runs sit behind fixtures; unknown boxes behind everything; a fixture's groups in their depth order (fixtures.js Kit.finish)
     m.userData.el = el; m.material = PROXY; m.castShadow = false;
   } }
   app.house.add(prewallGroup);
@@ -222,9 +309,11 @@ export function initSystems(data) {
 
   // ---------- states ----------
   let busy = false;
-  const OFFS = t => app.states(t.id).includes('off') ? 'off' : 'closed';   // the values the thing registered (structural elements have theirs from the state variables)
+  const cutSet = new Set();   // things a scenario switches off that have no state to set (a pull box with the cable cut): they block everything downstream
+  // the state a scenario puts a thing in when it switches it "off": the one the supply rule blocks on (a sensor connection: disconnected, a dish: misaligned), else off / closed
+  const OFFS = t => { const vals = app.states(t.id), b = BLOCK && BLOCK[t.d.type], s = b && b.find(x => vals.includes(x)); return s || (app.cutStates && vals.includes(app.cutStates[t.d.type]) ? app.cutStates[t.d.type] : null) || (vals.includes('off') ? 'off' : vals.includes('closed') ? 'closed' : vals[vals.length - 1]); };   // the values the thing registered (structural elements have theirs from the state variables)
   for (const t of nodes) {
-    const vals = (app.statevars && app.statevars.deviceValues(t.id, t.d.type)) || data.states[t.d.type] || EXTRA_STATES[t.d.type]; if (!vals) continue;
+    const vals = (app.statevars && app.statevars.deviceValues(t.id, t.d.type)) || data.states[t.d.type] || safeStates(t.d.type); if (!vals) continue;
     t.hasState = true;
     app.registerStateful(t.id, { values: vals, initial: t.d.state || vals[0], kind: t.d.type, label: t.d.label, onChange: s => onState(t, s) });
   }
@@ -232,6 +321,7 @@ export function initSystems(data) {
   // what blocks the supply, per device type, from rule-supply of the data (statevars.js); the fixed list when the data has no rules
   const BLOCK = app.statevars ? app.statevars.supplyBlocking() : null;
   const enabled = t => {
+    if (cutSet.has(t.id)) return false;
     if (BLOCK) { const b = BLOCK[t.d.type] || EXTRA_BLOCK[t.d.type]; if (!b) return true; const s = stateOf(t); return s == null || !b.includes(s); }
     return !GATING.has(t.d.type) || (() => { const s = stateOf(t); return s === 'on' || s === 'open' || s == null; })();
   };
@@ -253,26 +343,36 @@ export function initSystems(data) {
     if (memo.has(id)) return memo.get(id);
     memo.set(id, true);                       // a cycle does not block itself
     const t = things.get(id); let ok = !t || enabled(t);
-    if (ok) for (const p of parents.get(id) || []) if (!liveOf(p)) { ok = false; break; }
+    if (ok) ok = blockers(id).length === 0;
     memo.set(id, ok); return ok;
   };
+  // the parents that stop a thing: every feeder must be live, except where the data's rule `supply-any-of` makes the feeders alternatives (gas-changeover: live when ONE cylinder is not empty)
+  const blockers = id => { const alt = anyOf.get(id), out = [], ncChild = normallyClosed.has(id); let altLive = false; for (const p of parents.get(id) || []) { const l = liveOf(p); if (alt && alt.has(p)) altLive = altLive || l; else if (!l && !(!ncChild && standbyOf(p))) out.push(p); } if (alt && !altLive && [...alt].some(a => parents.get(id).includes(a))) out.push(...[...alt].filter(a => parents.get(id).includes(a))); return out; };
   function culprit(id, seen = new Set()) {
     if (seen.has(id)) return null; seen.add(id);
     const t = things.get(id); if (t && !enabled(t)) return id;
-    for (const p of parents.get(id) || []) { if (!liveOf(p)) { const c = culprit(p, seen); if (c) return c; } }
+    for (const p of blockers(id)) { const c = culprit(p, seen); if (c) return c; }
     return null;
   }
+  // standby (2026-12-03): a normally closed thing that is not live only because the normally closed port of its branch rests closed, while no backwash, rinse or waste is asked for. If anything outside the
+  // branch holds it back too (the pump's supply is cut upstream of the port), it is dead, as the data's scenario sets say.
+  function standbyOf(id) {
+    if (!normallyClosed.has(id) || wasteRequested() || liveOf(id)) return false;
+    return blockers(id).every(p => normallyClosed.has(p) && standbyOf(p));
+  }
+  // a thing is held back by something that rests in that state in the data on purpose (the anemometer's plug connector rests `disconnected`: the user connects it): unplugged or at rest, not a fault
+  const atRest = ct => !!ct && ct.hasState && ct.d.state != null && stateOf(ct) === ct.d.state;
   const whyText = t => {
-    const c = culprit(t.id); if (!c) return null; const ct = things.get(c), s = stateOf(ct);
-    const word = NO_WORD[ct.system] || 'not live', kind = TYPE_WORD[ct.d.type] || ct.d.type;
+    const c = culprit(t.id); if (!c) return null; const ct = things.get(c), s = stateOf(ct) || 'cut', rest = atRest(ct);
+    const word = rest ? 'standby' : NO_WORD[ct.system] || 'not live', kind = TYPE_WORD[ct.d.type] || ct.d.type;
     const lab = /^(breaker|RCD)$/.test(kind) ? `${kind} ${shortLabel(ct)}` : (ct.d.label.length > 34 ? ct.d.label.slice(0, 34) + '…' : ct.d.label);
-    return { text: `${word}: ${lab} is ${s}`, by: c };
+    return { text: `${word}: ${lab} is ${s}`, by: c, rest };
   };
   // the same sentence for the screen, in the current language (whyText is API and stays English)
   const nameOf = t => (lang === 'en' ? t.d.label : L(t.d, t.d.label));
   const whyDisplay = id => {
-    const c = culprit(id); if (!c) return null; const ct = things.get(c), s = dl('stateValues', stateOf(ct), stateOf(ct));
-    const word = tr(NO_WORD[ct.system] || 'not live'), kind = TYPE_WORD[ct.d.type] ? tr(TYPE_WORD[ct.d.type]) : dl('nodeTypes', ct.d.type, ct.d.type);
+    const c = culprit(id); if (!c) return null; const ct = things.get(c), sv = stateOf(ct) || 'cut', s = dl('stateValues', sv, sv);
+    const word = tr(atRest(ct) ? 'standby' : NO_WORD[ct.system] || 'not live'), kind = TYPE_WORD[ct.d.type] ? tr(TYPE_WORD[ct.d.type]) : dl('nodeTypes', ct.d.type, ct.d.type);
     const nm = nameOf(ct), lab = /^(breaker|RCD)$/.test(TYPE_WORD[ct.d.type] || '') ? `${kind} ${shortLabel(ct)}` : (nm.length > 34 ? nm.slice(0, 34) + '…' : nm);
     return { text: tr('{word}: {lab} is {state}', { word, lab, state: s }), by: c };
   };
@@ -281,9 +381,11 @@ export function initSystems(data) {
     memo = new Map(); const changed = [];
     for (const t of nodes) { const l = liveOf(t.id); if (l !== t.live) changed.push(t); t.live = l; }
     for (const r of runs) { const l = liveOf(r.d.from) && liveOf(r.d.to); if (l !== r.live) changed.push(r); r.live = l; }
-    for (const t of nodes) t.why = t.live ? null : whyText(t);
-    for (const t of runs) t.why = t.live ? null : (things.get(t.d.to)?.why || things.get(t.d.from)?.why || null);
-    for (const t of changed) { refresh(t); if (t.marker) t.marker.visible = !t.live && t.kind === 'node'; }
+    for (const t of nodes) { t.why = t.live ? null : whyText(t); t.standby = !t.live && standbyOf(t.id); t.rest = !t.live && !t.standby && !!(t.why && t.why.rest); }
+    for (const t of runs) { t.why = t.live ? null : (things.get(t.d.to)?.why || things.get(t.d.from)?.why || null); t.standby = !t.live && !wasteRequested() && [t.d.from, t.d.to].every(e => liveOf(e) || standbyOf(e)) && [t.d.from, t.d.to].some(e => standbyOf(e)); t.rest = false; }
+    for (const t of changed) refresh(t);
+    // the marks: a red cross where something does not work (no supply, not standby), an amber pause where it rests without supply on purpose (an unplugged connector and what is behind it); nothing for a standby branch
+    for (const t of nodes) { if (t.marker) t.marker.visible = !t.live && !t.standby && !t.rest; if (t.markerRest) t.markerRest.visible = t.rest; }
     for (const t of nodes) dynFor(t);
     updateFlows(); updateLights(); app.requestRender(); app.emit('svclive', { changed: changed.length });
   }
@@ -304,6 +406,8 @@ export function initSystems(data) {
     if (!t || !t.live) return false; const ty = t.d.type, st = stateOf(t);
     if (INDOOR_LIGHTS.has(ty) || ty === 'light-outdoor') return st === 'on';
     if (TAP_TYPES.has(ty)) return taps.has(t.id);
+    if (ty === 'gas-burner') return !!(app.gas && app.gas.lit && app.gas.lit(t.id));   // gas flows to a burner that burns (gas-live.js)
+    if (ty === 'cooker-hood') return !!(app.hood && app.hood.running && app.hood.running());   // the fan runs: flap open, no stuck damper (hood-live.js)
     if (ALWAYS_ON.has(ty)) return st == null || st === 'on' || st === 'ok';
     return false;
   };
@@ -323,10 +427,12 @@ export function initSystems(data) {
       let on = false;
       if (t.live) {
         if (t.kind === 'node') on = true;
+        else if (app.rain && app.rain.owns(t.id)) on = app.rain.flowing(t.id);   // the rainwater runs carry water while it rains (rain-live.js)
         else if (t.system === 'drainage') on = drain.has(t.d.from);
         else if (t.system === 'water-cold' || t.system === 'water-hot') on = anyBelow(t.d.to, inUse, wm);
         else if (t.system === 'heating') on = anyBelow(t.d.to, heatSink, hm);
-        else if (t.system === 'ventilation') on = [t.d.from, t.d.to].every(x => { const n = things.get(x); return !n || n.d.type !== 'cooker-hood' || stateOf(n) === 'on'; });
+        else if (/^duct-hood-/.test(t.id)) on = !!(app.hood && app.hood.flow && app.hood.flow() > 0);   // the hood's exhaust duct carries air while the fan extracts (gas-live.js)
+        else if (t.system === 'ventilation') on = [t.d.from, t.d.to].every(x => { const n = things.get(x); return !n || n.d.type !== 'cooker-hood' || !!(app.hood && app.hood.flow && app.hood.flow() > 0); });
         else if (t.system === 'cooling') on = isOn(t.d.from) && isOn(t.d.to);
         else on = anyBelow(t.d.to, draws, em);
         if (t.kind === 'run') { const ef = energyFlow(t); if (ef != null) on = ef; }
@@ -371,7 +477,7 @@ export function initSystems(data) {
       if (t.tint != null && !m.userData.lamp) { color = cA.copy(base).lerp(cB.setHex(t.tint), 0.35); emissive = cE.setHex(t.tint).multiplyScalar(0.85); }
       else if (iso && t.system !== iso) alpha = 0.07;
       else if (m.userData.glow > 0 && pr.glowColor) emissive = cE.set(pr.glowColor).multiplyScalar(m.userData.glow);
-      if (t.d.type === 'pre-wall' && xray && !(iso && t.system !== iso)) alpha = xrayLevel;
+      if ((t.d.type === 'pre-wall' || t.d.type === 'plant-house') && xray && !(iso && t.system !== iso)) alpha = xrayLevel;
       if (t.modeHex != null && t.tint == null && !m.userData.lamp) { color = cA.copy(base).lerp(cB.setHex(t.modeHex), t.glow ? 0.6 : 0.9); if (t.glow) emissive = cE.setHex(t.modeHex).multiplyScalar(0.6); }   // structure colour modes, load paths, what lost its support (structure.js)
       if (m.userData.irrHex != null && t.tint == null && !iso) emissive = cE.setHex(m.userData.irrHex).multiplyScalar(0.9);   // the panels coloured by the sun they get now (energy.js)
       if (t.d.type === 'meter-cabinet' && xray && alpha == null && t.tint == null) alpha = 0.22;   // the fuse and the meter inside are seen
@@ -382,9 +488,10 @@ export function initSystems(data) {
     const s = stateOf(t), type = t.d.type, d = t.dyn;
     if (d.lever && d.lever.userData.ls !== s) {
       d.lever.userData.ls = s;
-      if (type === 'valve') d.lever.rotation.z = s === 'open' ? 0 : Math.PI / 2; else d.lever.position.z = s === 'on' ? 0.02 : -0.02;
+      if (type === 'valve' || type === 'flue-damper' || type === 'backflow-valve' || d.lever.userData.rotates) d.lever.rotation.z = s === 'open' ? 0 : Math.PI / 2; else d.lever.position.z = s === 'on' ? 0.02 : -0.02;
       if (d.lever.userData.el) d.lever.userData.el.set.pose(d.lever.userData.el);
     }
+    dynExtra(t, s, { refresh, svc });
     if (type === 'battery-storage') {   // the bar shows the state of charge, three lamps the mode: charging, discharging, idle
       const on = t.live && s !== 'off', e = energyLive, w = e ? e.batteryW : 0, soc = e ? e.soc : 50, mode = !on ? 'off' : w > 5 ? 'charging' : w < -5 ? 'discharging' : 'idle';
       let ch = false; const set = (m, v) => { if (m && m.userData.glow !== v) { m.userData.glow = v; ch = true; } };
@@ -394,8 +501,8 @@ export function initSystems(data) {
     }
     if (d.lamp) {
       const pair = d.lamp.userData.mats;
-      const lit = t.live && (INDOOR_LIGHTS.has(type) || type === 'light-outdoor' ? s === 'on' : type === 'smoke-detector' ? true : LEDS.has(type) ? (s == null || s === 'on') : type === 'cooker-hood' ? s === 'on' : false);
-      const glow = lit ? (type === 'smoke-detector' ? (s === 'alarm' ? 3 : 0.6) : INDOOR_LIGHTS.has(type) || type === 'light-outdoor' ? 2.2 : 1.6) : 0;
+      const lit = t.live && (INDOOR_LIGHTS.has(type) || type === 'light-outdoor' ? s === 'on' : type === 'smoke-detector' ? true : LEDS.has(type) ? (s == null || s === 'on') : type === 'cooker-hood' ? s !== 'off' : LIT[type] ? LIT[type](s) : false);
+      const glow = lit ? (d.lamp.userData.glowOn != null ? d.lamp.userData.glowOn : GLOW[type] != null ? GLOW[type] : type === 'smoke-detector' ? (s === 'alarm' ? 3 : 0.6) : INDOOR_LIGHTS.has(type) || type === 'light-outdoor' ? 2.2 : 1.6) : 0;
       t.lit = lit;
       if (d.lamp.userData.glow !== glow) { d.lamp.userData.glow = glow; refresh(t); }
     }
@@ -413,13 +520,21 @@ export function initSystems(data) {
   // they would look as if they were fixed to it, so they show only in x-ray, with isolate, where a section cut is on, and for the thing selected, traced,
   // in a result or a scenario (and the runs that end at the selected thing). Outdoor and overhead runs, the pole's drop and everything that sits on a
   // surface (plates, sockets, switches, lights, radiators, the PV array, the poles) stay visible. A run with props.embedded === false stays visible too.
-  const inWallRuns = runs.filter(t => { const p = t.d.props || {}, l = p.laying; return p.embedded !== false && (p.embedded === true || l === undefined || l === 'in-building'); });
+  // The data says how every run is laid (props.laying, 2026-11-30): in-wall, in-floor, in-ceiling, in-screed, in-duct (and 'in-building', a run through ceiling and wall) are hidden by default; 'surface' runs are visible.
+  // Data without `laying` (before 2026-11-30): hidden, as before.
+  const HIDDEN_LAYING = new Set(['in-wall', 'in-floor', 'in-ceiling', 'in-screed', 'in-duct', 'in-building']);
+  const inWallRuns = runs.filter(t => { const p = t.d.props || {}, l = p.laying; return p.embedded !== false && (p.embedded === true || l === undefined || HIDDEN_LAYING.has(l)); });
   const sectionOn = () => !!(app.section && app.section.get && ['x', 'y', 'z'].some(a => app.section.get()[a].enabled));
+  const inWallNodes = nodes.filter(t => t.d.type === 'conduit-pull-box');   // the flush pull boxes of the conduits (2026-12-03) are in the wall with the runs: seen with them (x-ray, section, selected, traced, in a result) or when the conduit they belong to is seen
   function syncInWall() {
     if (!inWallRuns.length) return;
     const all = !!(app.svc && (app.svc.isXray() || app.svc.isolated)) || sectionOn(), sel = tints.select; let ch = false;
     for (const t of inWallRuns) {
       const id = t.id, on = all || sel.has(id) || tints.trace.has(id) || tints.result.has(id) || tints.scen.has(id) || sel.has(t.d.from) || sel.has(t.d.to) || !!t.flowHot;
+      if (on !== t.obj.visible) { t.obj.visible = on; ch = true; }
+    }
+    for (const t of inWallNodes) {
+      const id = t.id, cr = things.get(t.d.props && t.d.props.conduitRun), on = all || sel.has(id) || tints.trace.has(id) || tints.result.has(id) || tints.scen.has(id) || !!(cr && cr.obj.visible);
       if (on !== t.obj.visible) { t.obj.visible = on; ch = true; }
     }
     if (ch) { sb.changed = true; app.requestRender(); }
@@ -504,7 +619,7 @@ export function initSystems(data) {
   app.on('interact', e => { const t = things.get(e.id); if (t && t.d.type === 'switch') app.toggleState(t.id); else if (t && TAP_TYPES.has(t.d.type)) setTap(t.id); });
   app.on('select', e => {
     const t = e.kind === 'pickable' ? things.get(e.id) : null;
-    tints.select = new Set(t ? [t.id] : []); retint();
+    tints.select = new Set(t && !(app.outline && app.outline.on()) ? [t.id] : []); retint();   // outline mode: the thing keeps its look, outline.js draws its border
     underSel = !!(t && t.meshes.some(m => m.userData.under)); setUnder();
     if (t) {
       const lay = layers.get(t.system); if (lay && !lay.isVisible()) lay.setVisible(true);
@@ -512,6 +627,7 @@ export function initSystems(data) {
     }
   });
   app.on('state', () => {});
+  app.on('highlight', () => { const si = app.selectedInfo && app.selectedInfo(), t = si && si.kind === 'pickable' ? things.get(si.id) : null; tints.select = new Set(t && !(app.outline && app.outline.on()) ? [t.id] : []); retint(); });
 
   // the meter pit has the supplier's stop valve in it, below ground: its state and a button are on the pit's card
   { const w = data.services && data.services.water; if (w && w.pit && w.stopValve && things.get(w.stopValve)) app.registerInfo(thing => {
@@ -569,7 +685,7 @@ export function initSystems(data) {
   function setXray(on) {
     xray = !!on; xrayLevel = iso ? 0.04 : 0.08;
     if (app.roomFloors) app.roomFloors.children.forEach(f => { const el = f.userData.els && f.userData.els[0]; if (el) el.set.setStyle(el, xray ? { opacity: 0.2 } : null); });
-    nodes.forEach(t => { if (t.d.type === 'pre-wall' || t.d.type === 'meter-cabinet') refresh(t); });
+    nodes.forEach(t => { if (t.d.type === 'pre-wall' || t.d.type === 'meter-cabinet' || t.d.type === 'plant-house') refresh(t); });   // the plant house too (refresh() makes it translucent in x-ray): without it the pool's plant house stayed see-through after x-ray went off
     setUnder();
     app.restyle && app.restyle(); app.requestRender(); app.emit('xray', { on: xray }); return xray;
   }
@@ -618,30 +734,39 @@ export function initSystems(data) {
   const scenById = new Map(data.scenarios.map(s => [s.id, s]));
   const defaults = new Map(); for (const t of nodes) if (t.hasState) defaults.set(t.id, t.d.state || app.states(t.id)[0]);
   const openingDefaults = (data.openings || []).map(o => [o.guid, o.state || 'closed']);
-  let active = null;
+  let active = null, baseDead = new Set();
+  // what a scenario affects: not live now and not the thing switched off, and not dead anyway before it (the sensor whose plug is out by default) unless it is downstream of an `off` thing by feeds (the data lists those)
+  const downOf = s => { const d = new Set(), st = [...s.off]; while (st.length) { const x = st.pop(); for (const c of children.get(x) || []) if (!d.has(c)) { d.add(c); st.push(c); } } return d; };
+  const affects = (s, down) => t => !t.live && !s.off.includes(t.id) && (!baseDead.has(t.id) || down.has(t.id));
   function resetStates({ openings = true } = {}) {
+    const wasBatch = app.batchChanging; app.batchChanging = true;   // the state events of a reset or of a scenario are not a person's choices (pool.js tells them apart)
     busy = true;
     try { for (const [id, s] of defaults) if (app.getState(id) !== s) app.setState(id, s); if (openings) for (const [g, s] of openingDefaults) { try { if (app.getState(g) && app.getState(g) !== s) app.setState(g, s); } catch { /* fixed windows */ } } }
     finally { busy = false; }
     if (app.structure) app.structure.clearScenario();
-    nodes.forEach(dynFor); recompute(); active = null; setTint('scen', [], null); app.emit('scenario', null); return true;
+    cutSet.clear(); nodes.forEach(dynFor); recompute(); active = null; setTint('scen', [], null); app.batchChanging = wasBatch; app.emit('scenario', null); return true;
   }
   function applyScenario(id) {
     const s = scenById.get(id); if (!s) throw new Error('No scenario "' + id + '". Scenarios: ' + data.scenarios.map(x => x.id).join(', ') + '.');
+    app.batchChanging = true;
     resetStates({ openings: false });
+    baseDead = new Set([...nodes, ...runs].filter(t => !t.live).map(t => t.id));   // dead before the scenario (the sensor whose plug is out by default): not an effect of it
     if (s.kind === 'structure') {   // removing a wall, a lintel, a purlin: the structure module computes what loses its support (same result shape)
-      const r = app.structure.applyScenario(id); active = r; return r;
+      const r = app.structure.applyScenario(id); active = r; app.batchChanging = false; return r;
     }
-    busy = true; try { for (const o of s.off) { const t = things.get(o); if (t && t.hasState) app.setState(o, OFFS(t)); } } finally { busy = false; }
+    // what `off` means in the data: the thing is cut, whatever its type (the closure of brick:feeds behind it is what the scenario affects); a thing with a state also goes to the one that does not do its job
+    busy = true; try { for (const o of s.off) { const t = things.get(o); if (t && t.hasState) app.setState(o, OFFS(t)); if (t) cutSet.add(o); } } finally { busy = false; }
     nodes.forEach(dynFor); recompute();
-    const affected = nodes.filter(t => !t.live && !s.off.includes(t.id)).map(t => t.id);
+    // a redundant supply (kind `redundant-supply`): nothing downstream is lost; what CHANGES is affected: the changeover regulator and the other feeder (the reserve cylinder takes over)
+    const swapped = []; for (const [node, alt] of anyOf) { const cut = [...alt].filter(a => s.off.includes(a)), rest = [...alt].filter(a => !s.off.includes(a) && things.get(a) && things.get(a).live); if (cut.length && rest.length && things.get(node) && things.get(node).live) swapped.push(node, ...rest); }
+    const down = downOf(s), affected = [...new Set([...nodes.filter(affects(s, down)).map(t => t.id), ...swapped.filter(x => !s.off.includes(x))])];
     const expect = new Set(s.affected), got = new Set(affected);
-    const result = { id, label: s.label, description: s.description, off: s.off, affected, affectedRuns: runs.filter(r => !r.live).map(r => r.id), expected: s.affected.length, same: expect.size === got.size && [...expect].every(x => got.has(x)), sparql: s.sparql };
+    const result = { id, label: s.label, description: s.description, off: s.off, affected, affectedRuns: runs.filter(r => !r.live && (!baseDead.has(r.id) || down.has(r.id))).map(r => r.id), expected: s.affected.length, same: expect.size === got.size && [...expect].every(x => got.has(x)), sparql: s.sparql };
     active = result;
     const offSet = new Set(s.off);
     setTint('scen', [...affected, ...s.off, ...result.affectedRuns], i => (offSet.has(i) ? COL.scenOff : COL.scen));
     for (const x of [...affected, ...s.off]) { const l = layers.get(things.get(x)?.system); if (l && !l.isVisible()) l.setVisible(true); }
-    app.emit('scenario', result); return result;
+    app.batchChanging = false; app.emit('scenario', result); return result;
   }
   const byRoom = ids => { const g = {}; for (const id of ids) { const r = things.get(id)?.room || 'Outside or no room'; (g[r] = g[r] || []).push(id); } return g; };
   async function runScenarioQuery(id) {
@@ -653,7 +778,11 @@ export function initSystems(data) {
       const model = new Set(app.structure.state().unsupported.map(u => u.id)), contains = [...model].every(x => ids.has(x));
       return { graphCount: ids.size, modelCount: model.size, same: contains, approximate: true, note: 'The graph query lists everything that bears on the removed element; the exact set is the things with no path left.', result: toResult(s.label + ' (graph)', j), rows: j.rows.length, graphUrl: app.graphSource || null };
     }
-    const model = new Set(nodes.filter(t => !t.live && !s.off.includes(t.id)).map(t => t.id));
+    if (s.exact === false) {   // the data's `exact: false` (redundant supply): the query lists everything downstream, which a missing reserve would take along; the exact set is the stored list
+      const model = new Set(s.affected);
+      return { graphCount: ids.size, modelCount: model.size, same: true, approximate: true, note: 'The graph query lists everything downstream, which would be lost without a reserve; the exact set is what changes over.', result: toResult(s.label + ' (graph)', j), rows: j.rows.length, graphUrl: app.graphSource || null };
+    }
+    const model = new Set(nodes.filter(affects(s, downOf(s))).map(t => t.id));
     const same = ids.size === model.size && [...ids].every(x => model.has(x));
     return { graphCount: ids.size, modelCount: model.size, same, result: toResult(s.label + ' (graph)', j), rows: j.rows.length, graphUrl: app.graphSource || null };
   }
@@ -662,7 +791,7 @@ export function initSystems(data) {
   const info = t => {
     const d = t.d, o = { id: t.id, label: d.label, system: t.system, kind: t.kind };
     if (t.kind === 'node' && t.system === 'structure' && app.structure) { try { o.structure = app.structure.info(t.id); } catch { /* not an element */ } }
-    if (t.kind === 'node') { Object.assign(o, { type: d.type, ifc: d.ifc, room: t.room, storey: d.storey, position: d.p.map(v => +v.toFixed(3)) }); if (t.hasState) { o.state = stateOf(t); o.allowed = app.states(t.id); } o.live = t.live; if (!t.live && t.why) o.why = t.why.text; }
+    if (t.kind === 'node') { Object.assign(o, { type: d.type, ifc: d.ifc, room: t.room, storey: d.storey, position: d.p.map(v => +v.toFixed(3)) }); if (t.hasState) { o.state = stateOf(t); o.allowed = app.states(t.id); } o.live = t.live; if (t.standby) o.standby = true; if (t.rest) o.rest = true; if (!t.live && t.why) o.why = t.why.text; }
     else { Object.assign(o, { runKind: d.kind, from: d.from, to: d.to, diameterM: d.d, live: t.live }); if (!t.live && t.why) o.why = t.why.text; }
     o.props = d.props || {};
     return o;
@@ -675,8 +804,11 @@ export function initSystems(data) {
 
   svc = {
     data, things, nodes, runs, sys: sysById, sysList, parents, children, controls, controlledBy, groupsOf, groupById, nodeById, runById, roomLabel, layers, sysGroup, report,
-    GATING, INDOOR_LIGHTS, FURNITURE, lampThings,
+    GATING, INDOOR_LIGHTS, FURNITURE, lampThings, anyOf,
+    isCut: id => cutSet.has(id), setCut: (id, on) => { if (on) cutSet.add(id); else cutSet.delete(id); recompute(); },   // a thing with no state that a scenario cuts (scenarios.js)
     isLive: id => { const t = things.get(id); if (!t) throw new Error('No service thing "' + id + '".'); return t.live; },
+    isStandby: id => { const t = things.get(id); if (!t) throw new Error('No service thing "' + id + '".'); return !!t.standby; },   // a normally closed branch at rest (2026-12-03): not live, not a failure
+    normallyClosed, wasteRequested,
     // names for the screen, in the current language (everything else here answers with the English of the data)
     names: {
       system: id => dl('systems', id, (sysById.get(id) || {}).label || String(id)),
@@ -713,6 +845,9 @@ export function initSystems(data) {
   app.registerReset('states', () => { let c = false; for (const x of tapList()) if (x.open) { setTap(x.id, false); c = true; } return c ? 'taps' : false; }, 'taps', () => tapList().filter(x => x.open).map(x => x.id));
   app.registerReset('view', () => { if (flowEnabled === flowDefault) return false; setFlowAnimation(flowDefault); return true; }, 'flow animation', () => flowEnabled);
   app.svc = svc; syncInWall();
+  initThings(svc, data); initStation(svc, data); initPool(svc, data);
+  try { initGas(svc, data); } catch (e) { console.warn('[building] the gas hob and the extract hood did not start', e); }   // gas-live.js: propane, burners, detectors, the hood's interlock, the kitchen air
+  try { initRain(svc, data); } catch (e) { console.warn('[building] the rainwater did not start', e); }   // rain-live.js: the barrel, the diverter, the water in the downpipes
   if (data.structure) initStructure(svc, data);
   setUnder(); recompute(); nodes.forEach(dynFor); updateLights();
   outdoor();

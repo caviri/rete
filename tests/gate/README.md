@@ -228,6 +228,32 @@ you on failure and uploads its own byte-exact artifacts either way.
    preview — `scripts/preview/run.sh capture --dataset=<key>` then
    `scripts/preview/run.sh build`. G0 goes red on a missing share page or card.
 
+## After a building page (docs/building*) change
+
+The FZK-Haus browser checks (`checks/check_building_*.mjs`) do not run in CI: they need
+a GPU to be quick, and the runners have none. CI runs only `check_building_static`
+(no browser: modules parse, imports exist, es/de keys and placeholders match, every
+check parses, `building.html` names existing files, one data version per set).
+Before sending a PR that touches the building page, run all of them here and paste the
+table they print into the PR:
+
+```sh
+bash tests/gate/run-building.sh                  # on the GPU (one container, 4 GB)
+bash tests/gate/run-building.sh --swiftshader    # a machine without a GPU (about an hour)
+bash tests/gate/run-building.sh --only=facade,depth   # some of them while iterating
+```
+
+`run-building.mjs` runs `building-checks.mjs` (the list, the dashboard and the depth check
+included) a few at a time against one static server, then the checks that measure frame
+times, motion or query times (look, steps, swim, stairs, extras, year, queries, tools) one
+at a time. Each check prints the WebGL renderer it got; with `FZK_GL=gpu` (the default
+there) the run fails if the browser fell back to SwiftShader. The whole output of each
+check is kept in `tests/gate/.cache/building/<check>.log` (a shader that does not compile
+is printed there in full, and so are a lost GL context and a crashed page, with the time).
+The page reads the published data; `FZK_SYSTEMS_DIR`, `FZK_WEATHER_DIR` and `FZK_LAND_DIR`
+route a version that is not published (see `docs/building/README.md`). One check alone:
+`FZK_GL=gpu node checks/check_building_facade.mjs` with `serve.mjs` running and `PGPORT` set.
+
 ## Known coverage gaps
 
 The fast/default gate samples representative datasets; the optional catalog gate

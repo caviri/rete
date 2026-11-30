@@ -22,14 +22,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { app } from './app.js';
 import { t, L, dl, lang } from './i18n.js';
+import { memberGeometry } from './roofwindow-geom.js';
 
 const ROLE_COL = {
-  'load-bearing-wall': '#c0504d', 'non-bearing-wall': '#8fb3d9', slab: '#8c8f94', 'roof-covering': '#7d4a3a', rafter: '#d9a441', 'eaves-purlin': '#c88a2b', 'ridge-purlin': '#b5731c', beam: '#a05a2c', stair: '#8d6fb5',
-  ground: '#6b5a43', 'strip-foundation': '#6c7076', 'pad-foundation': '#5c6168', 'slab-layer': '#b3a78c', 'perimeter-insulation': '#5fb7ac', 'earth-electrode': '#e07b39', 'ring-beam': '#3d7ea6', lintel: '#2f9e8f', 'wall-head': '#b8a88a', trimmer: '#3d6fa6', post: '#7cb342', 'collar-tie': '#f2c14e', bracing: '#d84a8b',
+  'load-bearing-wall': '#c0504d', 'non-bearing-wall': '#8fb3d9', slab: '#8c8f94', 'roof-covering': '#7d4a3a', rafter: '#d9a441', 'rafter-stub': '#d9a441', 'eaves-purlin': '#c88a2b', 'ridge-purlin': '#b5731c', beam: '#a05a2c', stair: '#8d6fb5',
+  'hearth-plate': '#cfc9bb', 'roof-trimmer': '#b98a5a', ground: '#6b5a43', 'strip-foundation': '#6c7076', 'pad-foundation': '#5c6168', 'slab-layer': '#b3a78c', 'perimeter-insulation': '#5fb7ac', 'earth-electrode': '#e07b39', 'ring-beam': '#3d7ea6', lintel: '#2f9e8f', 'wall-head': '#b8a88a', trimmer: '#3d6fa6', post: '#7cb342', 'collar-tie': '#f2c14e', bracing: '#d84a8b',
 };
 const NOT_BEARING = new Set(['non-bearing-wall', 'roof-covering', 'stair', 'perimeter-insulation', 'earth-electrode', 'ground']);
 // what the part is made of (colour, roughness, metalness) by type or layer
-const MATERIAL = { ground: ['#6f5a40', 1, 0], 'strip-foundation': ['#8f9096', 0.95, 0], 'pad-foundation': ['#8f9096', 0.95, 0], 'perimeter-insulation': ['#a7a39b', 0.92, 0], 'earth-electrode': ['#b87333', 0.4, 0.8], 'ring-beam': ['#7f858d', 0.95, 0], lintel: ['#7f858d', 0.95, 0], 'wall-head': ['#c9c2b3', 0.9, 0], trimmer: ['#7f858d', 0.95, 0], post: ['#b98a5a', 0.7, 0], 'collar-tie': ['#b98a5a', 0.7, 0], bracing: ['#7c868f', 0.4, 0.8] };
+const MATERIAL = { 'rafter-stub': ['#b98a5a', 0.7, 0], 'hearth-plate': ['#cfc9bb', 0.9, 0], 'roof-trimmer': ['#b98a5a', 0.7, 0], ground: ['#6f5a40', 1, 0], 'strip-foundation': ['#8f9096', 0.95, 0], 'pad-foundation': ['#8f9096', 0.95, 0], 'perimeter-insulation': ['#a7a39b', 0.92, 0], 'earth-electrode': ['#b87333', 0.4, 0.8], 'ring-beam': ['#7f858d', 0.95, 0], lintel: ['#7f858d', 0.95, 0], 'wall-head': ['#c9c2b3', 0.9, 0], trimmer: ['#7f858d', 0.95, 0], post: ['#b98a5a', 0.7, 0], 'collar-tie': ['#b98a5a', 0.7, 0], bracing: ['#7c868f', 0.4, 0.8] };
 const LAYER = { 'layer-gravel': ['#b3a78c', 1, 0], 'layer-blinding': ['#a6a8a6', 0.95, 0], 'layer-membrane': ['#26292f', 0.6, 0], 'layer-xps': ['#8fd0c9', 0.8, 0], 'layer-impact': ['#e8d27a', 0.8, 0] };
 const TRACE = '#33d6ff', AMBER = '#ffa13d', RED = '#ff5a5a', DIM = 0.3;
 const pairs = new Map();
@@ -39,7 +40,7 @@ function pairFor(spec) {   // {live, dead}, like fixtures.js mat()
   const c = new THREE.Color(spec[0]), l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11, dead = live.clone(); dead.color.setRGB(l * 0.55 + 0.12, l * 0.55 + 0.12, l * 0.55 + 0.13);
   const p = { live, dead }; pairs.set(k, p); return p;
 }
-// The plinth (perimeter insulation above the ground) runs along a whole exterior wall in the data. At an exterior door it must
+// Fallback for data without `segments` (before 2026-11-30): the plinth (perimeter insulation above the ground) runs along a whole exterior wall in the data. At an exterior door it must
 // stop at the floor: the threshold is at floor level, and a 30 cm band across the door is wrong. So the strip is cut into pieces
 // along the wall, and over each door's width only the part below the finished floor (z < 0) is kept.
 function plinthGeometry(node, s) {
@@ -74,7 +75,11 @@ export function structureNodeGroup(node) {
     geo.applyMatrix4(new THREE.Matrix4().makeBasis(h, bb, k).setPosition(a.clone().add(b).multiplyScalar(0.5)));
   } else {
     const s = node.size || [0.1, 0.1, 0.1];
-    geo = node.type === 'perimeter-insulation' ? plinthGeometry(node, s) : null;
+    geo = memberGeometry(node);   // a trimmer or a stub of the roof window: a box turned into the roof plane (roofwindow-geom.js)
+    if (geo) { const mesh = new THREE.Mesh(geo, pair.live); mesh.userData.mats = pair; mesh.userData.zi = 2; const g = new THREE.Group(); g.add(mesh); return { group: g, meshes: [mesh], dyn: {}, extent: 1, unknown: false }; }
+    // the data (2026-11-30) carries the boxes to draw: cut at the exterior doors, only the part below the floor across a door (node.segments). Older data: the cut is made here.
+    if (Array.isArray(node.segments) && node.segments.length) geo = mergeGeometries(node.segments.map(g => new THREE.BoxGeometry(g.size[0], g.size[1], g.size[2]).translate(g.p[0], g.p[1], g.p[2])), false);
+    else geo = node.type === 'perimeter-insulation' ? plinthGeometry(node, s) : null;
     if (!geo) { geo = new THREE.BoxGeometry(s[0], s[1], s[2]); geo.translate(node.p[0], node.p[1], node.p[2]); }
   }
   const mesh = new THREE.Mesh(geo, pair.live); mesh.userData.mats = pair; mesh.userData.zi = ({ 'strip-foundation': 1, 'pad-foundation': 4, 'slab-layer': 3, 'perimeter-insulation': 2 })[node.type] ?? (node.embedded ? 5 : 2);   // parts that touch get different polygon offsets (batch.js)

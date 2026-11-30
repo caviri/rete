@@ -35,6 +35,7 @@ import * as SEC from './section.js';
 import { reset, resetText, captureDefaults, captureLayers } from './reset.js';
 import { initGround } from './ground.js';
 import { initRooms } from './rooms.js';
+import './outline.js';   // the outline of what is selected (app.outline), drawn after each pane: post() below
 import { t, fmtNum } from './i18n.js';
 
 const GAP = 3, MIN_PPM = 2, MAX_PPM = 600;
@@ -179,7 +180,9 @@ function drawOverlay(p) {
     for (let b = b0; b <= b1; b += step) { const q = toPx(p.view.c[0], b); g.moveTo(0, q[1] + 0.5); g.lineTo(w, q[1] + 0.5); }
   }
   g.stroke();
-  if (p.id !== 'plan') {   // the ground line at the terrain level of the site
+  if (p.id === 'plan') { if (app.land && app.land.data && app.land.data.terrain) drawContours(p, g, toPx, w, h); }   // the terrain under the plan: its contour lines every 0.25 m, faint
+  else if (app.land && app.land.h) drawProfile(p, g, toPx, w, h);   // the real silhouette of the terrain, and the cut line along an active section plane
+  else {   // without the land file: the ground line at the terrain level of the site, flat
     const tz = ((app.systems && app.systems.structure && app.systems.structure.groundZ) ?? -0.3), q = toPx(p.view.c[0], tz);
     g.strokeStyle = 'rgba(94,120,60,.8)'; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(0, q[1]); g.lineTo(w, q[1]); g.stroke(); g.setLineDash([]);
     g.fillStyle = 'rgba(70,95,40,.9)'; g.font = '10px system-ui'; g.fillText(t('ground {z} m', { z: fmtNum(tz, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }), 8, q[1] - 3);
@@ -196,6 +199,44 @@ function drawOverlay(p) {
     g.strokeStyle = '#b3261e'; g.fillStyle = '#b3261e'; g.lineWidth = 2; g.beginPath(); g.moveTo(-sx * 12, sy * 12); g.lineTo(sx * 14, -sy * 14); g.stroke();
     g.beginPath(); g.arc(sx * 15, -sy * 15, 3, 0, 7); g.fill(); g.fillStyle = '#1d2735'; g.font = '700 10px system-ui'; g.fillText(t('N'), sx * 15 - 3, -sy * 15 - 5 - (sy < 0 ? -14 : 0)); g.restore();
   }
+}
+// ---- the terrain in the drawings (land layer): in an elevation the silhouette of the ground as seen from that side (the highest ground over the depth of the plot, an earth-coloured area under a
+// crisp line), the exact cut of the terrain along the section plane when one is on (a stronger line), level ticks at the house and at the two ends; in the plan the contour lines.
+const PROFILE = { rows: 0 };
+export function terrainProfile(p, x0, x1, n) {   // [{a, z}] along the pane's horizontal axis: the upper envelope of app.groundZ over the depth range (the data's plot, widened)
+  const L = app.land, pl = (L && L.data && L.data.site && L.data.site.plot) || null, fr = p.id === 'front';   // front looks along y (horizontal = x), side along x (horizontal = y)
+  const d0 = pl ? (fr ? pl.y0 : pl.x0) : -20, d1 = pl ? (fr ? pl.y1 : pl.x1) : 30, out = [], R = 24; PROFILE.rows = R;
+  for (let k = 0; k <= n; k++) { const a = x0 + (x1 - x0) * k / n; let z = -1e9; for (let r = 0; r <= R; r++) { const d = d0 + (d1 - d0) * r / R, v = fr ? L.h(a, d) : L.h(d, a); if (v > z) z = v; } out.push({ a, z }); }
+  return out;
+}
+export function terrainCut(p, x0, x1, n) {   // the terrain exactly on the section plane of this pane: [{a, z}] or null without a cut
+  const k = KINDS[p.id], c = app.section && app.section.get()[k.cut]; if (!c || !c.enabled || !app.land) return null;
+  const out = []; for (let i = 0; i <= n; i++) { const a = x0 + (x1 - x0) * i / n; out.push({ a, z: p.id === 'front' ? app.land.h(a, c.position) : app.land.h(c.position, a) }); } return out;
+}
+function drawProfile(p, g, toPx, w, h) {
+  const tl = unproject(p, 0, 0), br = unproject(p, w, h), x0 = Math.min(tl[0], br[0]), x1 = Math.max(tl[0], br[0]), n = Math.max(8, Math.round(w / 3));
+  const prof = terrainProfile(p, x0, x1, n), px = e => toPx(p.id === 'front' ? e.a : e.a, e.z);
+  const pts = prof.map(e => { const q = toPx(e.a, e.z); return q; });
+  g.save(); g.beginPath(); g.moveTo(pts[0][0], h); for (const q of pts) g.lineTo(q[0], q[1]); g.lineTo(pts[pts.length - 1][0], h); g.closePath(); g.fillStyle = 'rgba(166,138,90,.32)'; g.fill();   // earth, translucent: what is below the ground stays visible
+  g.beginPath(); pts.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.strokeStyle = 'rgba(70,105,40,1)'; g.lineWidth = 2; g.stroke();
+  const cut = terrainCut(p, x0, x1, n);
+  if (cut) { g.beginPath(); cut.forEach((e, i) => { const q = toPx(e.a, e.z); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }); g.strokeStyle = 'rgba(60,40,20,.95)'; g.lineWidth = 2.6; g.stroke(); }
+  // level ticks: the ground at the house (the pad), and at the left and right ends of the drawing
+  g.fillStyle = 'rgba(70,95,40,.95)'; g.strokeStyle = 'rgba(70,95,40,.95)'; g.lineWidth = 1; g.font = '10px system-ui';
+  const tick = (a, z, px0, align) => { const q = toPx(a, z); g.beginPath(); g.moveTo(px0, q[1]); g.lineTo(px0 + (align === 'r' ? -10 : 10), q[1]); g.stroke(); const txt = fmtNum(z, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' m'; g.fillText(txt, align === 'r' ? px0 - 12 - g.measureText(txt).width : px0 + 12, q[1] - 3); };
+  tick(prof[0].a, prof[0].z, 2, 'l'); tick(prof[prof.length - 1].a, prof[prof.length - 1].z, w - 2, 'r');
+  const hb = app.houseBox; if (hb) { const a = p.id === 'front' ? (hb.min.x + hb.max.x) / 2 : (hb.min.y + hb.max.y) / 2, z = app.land.terrainZ ?? app.groundZ(0, 0), q = toPx(a, z); g.beginPath(); g.moveTo(q[0] - 5, q[1]); g.lineTo(q[0] + 5, q[1]); g.stroke(); g.fillText(t('ground {z} m', { z: fmtNum(z, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }), q[0] + 8, q[1] + 11); }
+  g.restore();
+}
+function drawContours(p, g, toPx, w, h) {
+  const lines = app.land.data.terrain.contours && app.land.data.terrain.contours.inner && app.land.data.terrain.contours.inner.lines; if (!lines) return;
+  g.save(); g.lineWidth = 1;
+  for (const ln of lines) {
+    g.beginPath(); let pen = false;
+    for (let i = 0; i + 1 < ln.pts.length; i += 2) { const x = ln.pts[i] / 100, y = ln.pts[i + 1] / 100, q = toPx(x, y), jump = i > 0 && Math.hypot(x - ln.pts[i - 2] / 100, y - ln.pts[i - 1] / 100) > 8; if (!pen || jump) g.moveTo(q[0], q[1]); else g.lineTo(q[0], q[1]); pen = true; }
+    g.strokeStyle = ln.z < app.land.terrainZ - 0.01 ? 'rgba(40,100,150,.7)' : 'rgba(110,70,20,.65)'; g.stroke();
+  }
+  g.restore();
 }
 function describeLabel(p) {
   const k = KINDS[p.id]; let out = t(k.label);
@@ -250,6 +291,7 @@ function draw3d(p, scissor) {
   SEC.beginPane('3d'); SEC.showHandles(true);
   const hide = app.ground && app.ground.getCutaway && app.ground.getCutaway() === 'hidden'; if (hide) cutawayHide(true);
   R.render(app.scene, app.camera);
+  if (app.outline) app.outline.post(app.camera, scissor ? { x: r.x, y: stageSize.h - r.y - r.h, w: r.w, h: r.h } : { x: 0, y: 0, w: stageSize.w, h: stageSize.h });
   if (hide) cutawayHide(false);
   SEC.showHandles(false);
   stats.drawCalls = R.info.render.calls; stats.frameCalls += R.info.render.calls; stats.frameTris += R.info.render.triangles; stats.framePanes++;
@@ -336,6 +378,7 @@ function drawOrtho(p) {
   enterOrtho(p); SEC.beginPane(p.id);
   if (bd) R.autoClear = false;   // the house goes over the picture, not over the plain background
   R.render(app.scene, p.camera);
+  if (app.outline) app.outline.post(p.camera, { x: r.x, y, w: r.w, h: r.h });
   R.autoClear = true;
   leaveOrtho();
   syncPaneUi(p); drawOverlay(p);
@@ -571,7 +614,7 @@ export function initViewport() {
   SEC.initSection();
   try { backdrop = localStorage.getItem(BD_KEY) === '1'; } catch { /* no storage */ }
   for (const ev of ['ready', 'quality', 'site']) app.on(ev, () => { if (backdrop) { bdEpoch++; invalidate(); } });   // the scenery arrives later; its look follows the quality
-  api = { setLayout, getLayout: () => layout, maximise, getMaximised: () => maximised, panes: panes_, pane: id => describe(panes.get(id)), setView, fit, zoomBy, setNorthUp, setBackground, setBackdrop, getBackdrop, project, pick, paneAt, invalidate, stats: () => ({ frames: stats.frames, drawn: { ...stats.drawn }, drawCalls: stats.drawCalls, lastFrame: { calls: stats.frameCalls, triangles: stats.frameTris, panes: stats.framePanes } }),
+  api = { overlay: id => { const p = panes.get(id); return p && p.ui ? p.ui.overlay : null; }, setLayout, getLayout: () => layout, maximise, getMaximised: () => maximised, panes: panes_, pane: id => describe(panes.get(id)), setView, fit, zoomBy, setNorthUp, setBackground, setBackdrop, getBackdrop, project, pick, paneAt, invalidate, stats: () => ({ frames: stats.frames, drawn: { ...stats.drawn }, drawCalls: stats.drawCalls, lastFrame: { calls: stats.frameCalls, triangles: stats.frameTris, panes: stats.framePanes } }),
     render, resize, onSection, facadeOf, hovered: null, get active() { return true; }, bounds: () => { const b = bounds(); return { min: b.lo.toArray(), max: b.hi.toArray() }; }, _panes: panes };
   app.viewport = api;
   computeRects(); applyRects(); setupInput();
