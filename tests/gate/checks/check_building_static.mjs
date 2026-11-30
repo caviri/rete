@@ -69,7 +69,7 @@ const main = async () => {
   const notes = {};
   {
     const merged = { es: {}, de: {} }, holders = (s) => (String(s).match(/\{\w+\}/g) || []).sort().join();
-    for (const p of packs ? packs[1].match(/'[^']+'/g).map((x) => x.slice(1, -1)) : []) { const m = (await import(pathToFileURL(join(ROOT, "i18n", p + ".js")).href)).default || {}; for (const l of ["es", "de"]) Object.assign(merged[l], m[l] || {}); }
+    for (const p of packs ? packs[1].match(/'[^']+'/g).map((x) => x.slice(1, -1)) : []) { const m = (await import("data:text/javascript;charset=utf-8," + encodeURIComponent(await readFile(join(ROOT, "i18n", p + ".js"), "utf8")))).default || {};   /* a data: URL is a module on every Node; a bare .js file is CommonJS on Node 18 */ for (const l of ["es", "de"]) Object.assign(merged[l], m[l] || {}); }
     const es = Object.keys(merged.es), de = new Set(Object.keys(merged.de)), onlyEs = es.filter((k) => !de.has(k)), onlyDe = [...de].filter((k) => !(k in merged.es));
     if (onlyEs.length || onlyDe.length) fails.push(`i18n: keys in one language only: es ${JSON.stringify(onlyEs.slice(0, 6))}, de ${JSON.stringify(onlyDe.slice(0, 6))} (${onlyEs.length} + ${onlyDe.length})`);
     const ph = []; for (const k of es) for (const l of ["es", "de"]) if (k in merged[l] && typeof merged[l][k] === "string" && holders(merged[l][k]) !== holders(k)) ph.push(l + ": " + k);
