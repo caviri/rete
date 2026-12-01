@@ -9,6 +9,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { app } from './app.js';
+import { installExtra, NEW_SIZES, CAST } from './fixtures-things.js';
+import { installPool } from './fixtures-pool.js';
+import { installRoofWindow } from './fixtures-roofwindow.js';
+import { installGas } from './fixtures-gas.js';
+import { depthPairs } from './zfight.js';
 
 // name: [colour, roughness, metalness]
 const PAL = {
@@ -20,9 +25,14 @@ const PAL = {
   // energy and the outdoor connections
   pole: ['#8b6b3e', 0.9, 0], pole2: ['#7a5a34', 0.9, 0], cabgrey: ['#9aa0a6', 0.5, 0.15], cast: ['#6b6f73', 0.6, 0.55], pvframe: ['#2b2f36', 0.45, 0.65], pvrail: ['#b8bec6', 0.4, 0.8],
   meterwhite: ['#f5f5f5', 0.4, 0], orange: ['#e8731a', 0.5, 0], insulator: ['#c9d6d0', 0.3, 0],
+  'conduit-uv': ['#16181b', 0.75, 0.05],   // the UV-resistant conduit outside the house (2026-12-03): solid black
 };
+// the conduits of the data and television cables (2026-12-03), drawn in x-ray as a translucent tube round the cable: one tint per signal, the spare (empty) conduits pale
+export const CONDUIT_TINT = { 'conduit-data': '#2fd3c4', 'conduit-tv': '#f0a23c', 'conduit-spare': '#dfe6ef' };
 // the level of the lawn the page draws (scene.js ground.position.z); the IFC terrain (services.terrainZ) is 0.27 m lower
 export const GZ = -0.03;
+// the ground under a node (the land layer's terrain when it is loaded, else the legacy lawn level): covers, lids and grates of things that come up to the surface sit flush on it
+export const gzAt = n => app.groundZ(n.p[0], n.p[1]);
 const cache = new Map();
 const tmpC = new THREE.Color();
 // -> {live, dead}: the normal material and the grey one for things without power or water
@@ -32,6 +42,7 @@ export function mat(name, sys) {
   let live;
   if (name === 'glass') live = new THREE.MeshStandardMaterial({ color: '#bfe3f2', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide });
   else if (name === 'pitwall') live = new THREE.MeshStandardMaterial({ color: '#a7a9a4', roughness: 0.9, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false });   // concrete rings of the meter pit, seen through the ground
+  else if (CONDUIT_TINT[name]) live = new THREE.MeshStandardMaterial({ color: CONDUIT_TINT[name], roughness: 0.3, metalness: 0, transparent: true, opacity: 0.36, depthWrite: false });   // a conduit tube round a cable: see-through, the cable inside it shows
   else {
     const s = name === 'sys' ? [sys || '#8895aa', 0.45, 0.15] : (PAL[name] || PAL.grey);
     live = new THREE.MeshStandardMaterial({ color: s[0], roughness: s[1], metalness: s[2] });
@@ -63,11 +74,11 @@ export function variant(m, kind, hex) {
 // ---------- the kit: collects geometry by material ----------
 // A polygon-offset rank per node type: two different fixtures that touch (a dishwasher against a sink, a bonding bar on the panel) start their material
 // groups at different offsets, so the faces they share in one plane (a back against a back) do not fight. Types not listed start at 0.
-const TYPE_RANK = { dishwasher: 0, sink: 2, 'socket-appliance': 1, 'bonding-bar': 2, panel: 0, stack: 2, 'pre-wall': 0 };
+const TYPE_RANK = { dishwasher: 0, sink: 2, 'socket-appliance': 1, 'bonding-bar': 2, panel: 0, stack: 2, 'pre-wall': 0, wc: 1, 'pool-cover': 1 };   // wc on the pre-wall, the cover on the pool's shell
 class Kit {
   constructor(sys) { this.rank = 0; this.sys = sys; this.by = new Map(); this.byU = new Map(); this.under = false; this.dyn = {}; this.group = new THREE.Group(); }
   // `under` = true: what is put next is below the ground (drawn only when the ground is see-through: x-ray, cutaway)
-  put(m, g, x = 0, y = 0, z = 0) { g.translate(x, y, z); const by = this.under ? this.byU : this.by; if (!by.has(m)) by.set(m, []); by.get(m).push(g); }
+  put(m, g, x = 0, y = 0, z = 0) { g.translate(x, y, z); if (!this.bodyBox) { g.computeBoundingBox(); this.bodyBox = g.boundingBox.clone(); this.bodyPiece = g; } const by = this.under ? this.byU : this.by; if (!by.has(m)) by.set(m, []); by.get(m).push(g); }   // the first piece is the body (its box: finish())
   box(m, d, w, h, x = 0, y = 0, z = 0) { this.put(m, new THREE.BoxGeometry(d, w, h), x, y, z); }
   cyl(m, r, len, axis = 'z', x = 0, y = 0, z = 0, r2 = r, seg = 18) {
     const g = new THREE.CylinderGeometry(r2, r, len, seg);
@@ -81,11 +92,55 @@ class Kit {
     const mesh = new THREE.Mesh(g, pair.live); mesh.position.set(x, y, z); mesh.userData.mats = pair; mesh.userData.zi = -1; this.group.add(mesh); this.dyn[name] = mesh; return mesh;
   }
   finish() {
-    let zi = 0;
+    let zi = 0; const made = [];
+    // the pieces of the body's own material that stand out of the body (the slats of the gas detector, the knob of the washing machine) are a group of their
+    // own: in one mesh with the body they would share its offset and could not be put in front of a detail that lies between them and the body
+    const lists = [];
     for (const [by, under] of [[this.by, false], [this.byU, true]]) for (const [name, gs] of by) {
-      const geo = gs.length === 1 ? gs[0] : mergeGeometries(gs, false);
+      if (!gs.includes(this.bodyPiece) || gs.length < 2) { lists.push([name, gs, under]); continue; }
+      const B = this.bodyBox.clone().expandByScalar(0.0005), inside = [], outside = [];
+      for (const g of gs) { if (g === this.bodyPiece) { inside.push(g); continue; } g.computeBoundingBox(); (B.containsBox(g.boundingBox) ? inside : outside).push(g); }
+      lists.push([name, inside, under]); if (outside.length) lists.push([name, outside, under]);
+    }
+    for (const [name, gs, under] of lists) {
+      const geo = gs.length === 1 ? gs[0] : mergeGeometries(gs.some(g => !g.index) ? gs.map(g => { g = g.index ? g.toNonIndexed() : g; if (g.attributes.uv) g.deleteAttribute('uv'); return g; }) : gs, false);   // pieces made without an index or UVs (fixtures-things.js) are merged non-indexed, without UVs
       const pair = typeof name === 'string' ? mat(name, this.sys) : name;
       const mesh = new THREE.Mesh(geo, pair.live); mesh.userData.mats = pair; mesh.userData.zi = (zi++ + this.rank) % 4; if (under) mesh.userData.under = true; this.group.add(mesh);   // the material groups of one fixture get different polygon offsets (batch.js)
+      made.push(mesh);
+    }
+    // Polygon offsets by depth. Before 2026-11-30 the groups got offsets 0..3 in the order their materials were first used, whatever their place: a detail
+    // 2 to 12 mm proud of the body (the outdoor units' dark fan front, the panel's door, the hood's filter ...) often had a HIGHER offset than the body, so
+    // the body won once the gap fell under the depth step, far away or with the small near plane of first person and flight (app.findNearCoplanar listed
+    // them; the owner: "the black of the A/C disappears far away").
+    // The order of the groups in depth (zfight.js depthPairs: faces that are parallel, face the same way, overlap and lie up to 15 mm apart): a group with a
+    // face in front of another's wins: it gets the lower offset (a detail on the body, the metal ring on the dark fan front); one behind the body's face (the
+    // fan inside the casing) gets a higher one; two in one plane get different ones (findCoplanar). The groups are sorted by these constraints (a cycle is
+    // broken at the first group left) and numbered from the front; the body (the largest box) keeps the fixture's rank and the others sit before or after
+    // it: userData.offset, which systems.js uses.
+    // the moving parts (a fan, a lamp, a lever: part()) take part in the order too, at their place in the fixture
+    const parts = []; this.group.traverse(m => { if (m.isMesh && m.userData.mats && !made.includes(m)) parts.push(m); });   // also inside a pivot (a flap's blade)
+    const all = [...made, ...parts];
+    if (all.length > 1 && made.length) {
+      const geo = m => { if (!parts.includes(m)) return m.geometry; m.updateWorldMatrix(true, false); return m.geometry.clone().applyMatrix4(m.matrixWorld); }, geos = all.map(geo);   // the kit's group is not placed yet: its world is the fixture's frame
+      const body = 0;   // the body is put first by every builder (the casing, the plate, the box)
+      // only faces at or beyond the body's surface along their own normal count (the back of a plate lying on the body, inside it, is never seen)
+      geos[body].computeBoundingBox(); const BB = this.bodyBox || geos[body].boundingBox, corners = [0, 1, 2, 3, 4, 5, 6, 7].map(c => new THREE.Vector3(c & 1 ? BB.max.x : BB.min.x, c & 2 ? BB.max.y : BB.min.y, c & 4 ? BB.max.z : BB.min.z));
+      const outer = tr => tr.n.dot(tr.a) >= Math.max(...corners.map(c => tr.n.dot(c))) - 0.0015;
+      const before = all.map(() => new Map()), dp = depthPairs(geos, 15, outer);   // before[i]: the groups that must come in front of i, with the area at stake
+      dp.same = depthPairs(geos, 1.2).same;   // one plane: every face counts (a back or a bottom can be seen from below or through a gap)
+      for (const [f, b, a] of dp.front) before[b].set(f, (before[b].get(f) || 0) + a);   // (two in one plane need no rule of their own: every group gets its own offset below)
+      const order = [], left = new Set(all.keys()), owed = i => [...before[i]].reduce((s, [b, a]) => s + (left.has(b) ? a : 0), 0);
+      // a cycle (A in front of B on one side, B in front of A on another) is broken where the least area loses
+      while (left.size) { let next = [...left].find(i => owed(i) === 0); if (next == null) next = [...left].reduce((m, i) => (owed(i) < owed(m) ? i : m)); order.push(next); left.delete(next); }
+      // levels, not one offset per group: a group is one level behind the deepest group that must be in front of it, so groups that never meet share an
+      // offset (fewer batches, fewer draw calls); two in one plane are put on different levels
+      const pos = new Map(order.map((i, p) => [i, p])), level = new Array(all.length).fill(0);
+      for (const i of order) for (const [f] of before[i]) if (pos.get(f) < pos.get(i)) level[i] = Math.max(level[i], level[f] + 1);
+      for (let pass = 0; pass < all.length; pass++) { let moved = false; for (const [i, j] of dp.same) if (level[i] === level[j]) { const k = pos.get(i) > pos.get(j) ? i : j; level[k]++; moved = true; } for (const i of order) for (const [f] of before[i]) if (pos.get(f) < pos.get(i) && level[i] <= level[f]) { level[i] = level[f] + 1; moved = true; } if (!moved) break; }
+      const base = all[body].userData.zi;
+      all.forEach((m, i) => { m.userData.offset = base + level[i] - level[body]; });
+      geos.forEach((g, i) => { if (parts.includes(all[i])) g.dispose(); });   // the moved copies of the parts were only for the order
+      if (this.bodyBox) this.group.userData.bodyBox = this.bodyBox.clone();   // for app.findNearCoplanar: the faces of the fixture that can be seen
     }
     // keep material names as strings: a key may be 'sys', resolved at put time
     return this.group;
@@ -153,7 +208,11 @@ const BUILD = {
   },
   stack: (k) => { k.cyl('sys', 0.055, 0.3, 'z', 0.06, 0, 0.1); k.cyl('sys', 0.055, 0.14, 'x', 0.04, 0, -0.05); k.cyl('metal', 0.07, 0.02, 'z', 0.06, 0, 0.12); },
   'vent-stack': (k) => { k.cyl('sys', 0.055, 0.5, 'z', 0, 0, 0); k.cyl('graphite', 0.07, 0.04, 'z', 0, 0, 0.27, 0.06); },
-  'sewer-connection': (k) => { k.cyl('sys', 0.05, 0.4, 'x', 0.2); k.cyl('metal', 0.34, 0.02, 'z', 0.2, 0, 1.0); k.torus('dark', 0.3, 0.012, 'z', 0.2, 0, 1.0); },
+  'sewer-connection': (k, n) => {   // the pipe at the invert (the node's own point), a chamber shaft up to the cover, the cover flush with the ground
+    const top = gzAt(n) - n.p[2];
+    k.cyl('sys', 0.05, 0.4, 'x', 0.2); k.under = true; k.cyl('pitwall', 0.3, top + 0.2, 'z', 0.2, 0, (top - 0.2) / 2, 0.3); k.under = false;
+    k.cyl('metal', 0.34, 0.02, 'z', 0.2, 0, top - 0.01); k.torus('dark', 0.3, 0.012, 'z', 0.2, 0, top - 0.012);
+  },
   basin: (k, n, D) => { // wall-hung, p is the centre of the bounding box; rim at the top
     k.box('ceramic', D.d, D.w, D.h * 0.7, 0, 0, -D.h * 0.15); k.box('ceramic', D.d * 0.5, D.w * 0.96, D.h * 0.3, -D.d * 0.2, 0, D.h * 0.2);
     k.box('dark', D.d * 0.7, D.w * 0.72, 0.006, 0.02, 0, D.h * 0.2 + 0.004);
@@ -238,9 +297,9 @@ Object.assign(BUILD, {
   'water-main': (k) => { k.cyl('sys', 0.05, 1.2, 'x', 0.6); k.torus('metal', 0.056, 0.01, 'x', 0.02); k.cyl('yellow', 0, 0.3, 'x', 1.35, 0, 0, 0.1); },
   'network-termination': (k, n) => { k.box('cabgrey', 0.06, 0.15, 0.2, 0.03); k.box('dark', 0.004, 0.1, 0.05, 0.062, 0, 0.05); for (const y of [-0.04, 0.04]) k.cyl('brass', 0.008, 0.012, 'x', 0.066, y, -0.03); },
   'meter-pit': (k, n, D) => {
-    const cov = (n.props && n.props.coverDiameterM) || 0.6, top = GZ - n.p[2];             // local height of the lawn above the node's centre
+    const cov = (n.props && n.props.coverDiameterM) || 0.6, top = gzAt(n) - n.p[2];             // local height of the ground above the node's centre
     k.cyl('cast', cov / 2, 0.03, 'z', 0, 0, top - 0.01); k.torus('graphite', cov / 2 + 0.02, 0.018, 'z', 0, 0, top - 0.012);
-    k.box('metal', 0.02, cov * 0.8, 0.012, 0, 0, top + 0.012); k.box('metal', cov * 0.8, 0.02, 0.012, 0, 0, top + 0.012); k.cyl('metal', 0.03, 0.014, 'z', 0, 0, top + 0.012);
+    k.box('metal', 0.02, cov * 0.8, 0.012, 0, 0, top - 0.002); k.box('metal', cov * 0.8, 0.02, 0.012, 0, 0, top - 0.002); k.cyl('metal', 0.03, 0.014, 'z', 0, 0, top - 0.002);   // the lid's top is at the ground, the bars stand 4 mm proud
     k.under = true;   // the chamber: concrete rings down to the bottom of the pit, with a floor
     const r = D.w / 2, h = top + D.h / 2; k.cyl('pitwall', r, h, 'z', 0, 0, D.h / 2 * -1 + h / 2, r); k.cyl('graphite', r, 0.04, 'z', 0, 0, -D.h / 2 - 0.02);
     k.under = false;
@@ -250,7 +309,6 @@ Object.assign(BUILD, {
     k.box('white', D.d, D.w, D.h); k.box('grey', 0.01, D.w * 0.96, 0.03, D.d / 2 + 0.005, 0, D.h / 2 - 0.05); k.box('graphite', 0.006, D.w * 0.5, D.h * 0.2, D.d / 2 + 0.008, D.w * 0.1, D.h * 0.3); k.box('dark', 0.004, D.w * 0.42, D.h * 0.14, D.d / 2 + 0.014, D.w * 0.1, D.h * 0.3);
     for (let i = 0; i < 9; i++) k.box('metal', D.d * 0.5, 0.012, D.h * 0.7, -D.d * 0.1, -D.w / 2 + 0.03 + i * (D.w - 0.06) / 8, 0);   // heat sink ribs on the back (merged into one mesh)
     for (const y of [-0.18, -0.09, 0, 0.09, 0.18]) k.cyl('dark', 0.012, 0.045, 'z', D.d * 0.15, y, -D.h / 2 - 0.022);              // the connectors underneath
-    k.cyl('red', 0.04, 0.03, 'x', D.d / 2 + 0.02, -D.w * 0.3, -D.h * 0.3); k.box('yellow', 0.012, 0.1, 0.1, D.d / 2 + 0.01, -D.w * 0.3, -D.h * 0.3);   // the DC isolator: a rotary switch, red handle on yellow
     k.part('lamp', lampMat('#35e07a'), new THREE.SphereGeometry(0.008, 8, 6), D.d / 2 + 0.016, D.w * 0.4, D.h * 0.36);
   },
   'battery-storage': (k, n, D) => {
@@ -263,7 +321,11 @@ Object.assign(BUILD, {
     k.box('metal', 0.03, D.w * 0.5, 0.03, -D.d / 2 - 0.02, 0, D.h * 0.4); k.box('metal', 0.03, D.w * 0.5, 0.03, -D.d / 2 - 0.02, 0, -D.h * 0.4);   // wall bracket
   },
 });
-const NODE_SIZES = { 'service-fuse': [0.12, 0.08, 0.16], 'utility-meter': [0.18, 0.1, 0.25], 'network-termination': [0.15, 0.06, 0.2], 'hybrid-inverter': [0.5, 0.2, 0.55], 'battery-storage': [0.6, 0.2, 0.75], 'meter-cabinet': [0.5, 0.25, 0.8], 'meter-pit': [0.8, 0.8, 1.2] };
+const NODE_SIZES = { ...NEW_SIZES, 'service-fuse': [0.12, 0.08, 0.16], 'utility-meter': [0.18, 0.1, 0.25], 'network-termination': [0.15, 0.06, 0.2], 'hybrid-inverter': [0.5, 0.2, 0.55], 'battery-storage': [0.6, 0.2, 0.75], 'meter-cabinet': [0.5, 0.25, 0.8], 'meter-pit': [0.8, 0.8, 1.2] };
+installPool({ BUILD, PAL, mat, lampMat, GZ, get app() { return app; } });   // the swimming pool and its plant house (fixtures-pool.js), before installExtra so that it can reuse BUILD['backflow-valve'] lazily
+installExtra({ BUILD, PAL, mat, lampMat, GZ, get app() { return app; } });   // the 2026-11-30 things: tanks, meter set, stove, chimney, TV, weather station (fixtures-things.js)
+installRoofWindow({ BUILD, PAL, mat, lampMat, GZ });   // the roof window's solar drive: cell, battery, control, motor, rain sensor, blind cassette, radio switch (fixtures-roofwindow.js)
+installGas({ BUILD, PAL, mat, lampMat, GZ, get app() { return app; } });   // the 2026-12-01/02 things: the propane installation, the extract hood's parts, the rainwater things, the TV coax box (fixtures-gas.js)
 function louvre(k, w, h) { k.box('graphite', 0.02, w, h, 0.01); for (let i = 0; i < 6; i++) k.box('louvre', 0.03, w * 0.88, 0.012, 0.025, 0, -h / 2 + 0.03 + i * (h - 0.06) / 5); }
 const DEFAULTS = { 'grid-connection': [0.35, 0.2, 0.5], panel: [0.9, 0.21, 1.4], basin: [0.6, 0.45, 0.2], wc: [0.36, 0.54, 0.4], sink: [0.8, 0.6, 0.9], dishwasher: [0.6, 0.6, 0.85], 'washing-machine': [0.6, 0.6, 0.85], 'cooker-hood': [0.6, 0.45, 0.1],
   'towel-radiator': [0.5, 0.1, 1.2], manifold: [0.6, 0.15, 0.5], 'heat-pump-outdoor': [1, 0.45, 0.8], 'heat-pump-indoor': [0.75, 0.5, 1.8], 'buffer-tank': [0.5, 0.5, 1], 'water-heater': [0.6, 0.6, 1.4], 'hrv-unit': [0.8, 0.55, 0.5], 'ac-indoor': [0.9, 0.2, 0.3], 'ac-outdoor': [0.9, 0.35, 0.7] };
@@ -291,6 +353,7 @@ export function buildNode(node, sysColor) {
   const g = kit.finish();
   k.dyn = kit.dyn;
   const meshes = []; g.traverse(o => { if (o.isMesh) meshes.push(o); });
+  if (CAST.has(node.type)) meshes.forEach(o => { if (!o.userData.under) o.userData.cast = true; });   // the outdoor things and the chimney cast a real shadow
   const box = new THREE.Box3(); g.updateMatrixWorld(true);
   const above = meshes.filter(o => !o.userData.under);   // a node that is partly below the ground (the meter pit) is picked by its visible part
   for (const o of above.length ? above : meshes) box.expandByObject(o);
@@ -299,6 +362,11 @@ export function buildNode(node, sysColor) {
   const m = new THREE.Vector3(Math.max(0.12, sizeV.x), Math.max(0.14, sizeV.y), Math.max(0.14, sizeV.z));
   const hit = new THREE.Mesh(new THREE.BoxGeometry(m.x, m.y, m.z), new THREE.MeshBasicMaterial({ visible: false }));
   hit.position.copy(box.getCenter(new THREE.Vector3())); hit.name = 'hit'; g.add(hit);
+  // the coping and the paving are rings: their box (and the shell's, and the water's while the cover is closed) must not take a click that lands on the cover inside them
+  if (node.type === 'pool-coping' || node.type === 'pool-surround' || node.type === 'pool-shell' || node.type === 'pool-water') {
+    const r = app.systems && app.systems.pool && app.systems.pool.basin && app.systems.pool.basin.innerRect;
+    if (r) { const x0 = r[0][0], y0 = r[0][1], x1 = r[2][0], y1 = r[2][1], r0 = hit.raycast.bind(hit); hit.raycast = (rc, hits) => { const n = hits.length; r0(rc, hits); for (let i = hits.length - 1; i >= n; i--) { const q = hits[i].point; if (q.x > x0 && q.x < x1 && q.y > y0 && q.y < y1 && (node.type !== 'pool-water' || app.getState('pool-cover') === 'closed')) hits.splice(i, 1); } }; }
+  }
   return { group: g, dyn: k.dyn, meshes, extent: Math.max(sizeV.x, sizeV.y, sizeV.z), D, unknown };
 }
 
@@ -322,6 +390,16 @@ export function tubeGeometry(pts, r, seg = 8) {
   }
   let acc = 0;
   for (let i = 1; i + 1 < pts.length; i++) { acc += pts[i - 1].distanceTo(pts[i]); const s = new THREE.SphereGeometry(r, seg, 4); s.translate(pts[i].x, pts[i].y, pts[i].z); const c = acc; addS(s, () => c); gs.push(s); }
+  return gs.length ? mergeGeometries(gs, false) : null;
+}
+// an empty conduit (a spare, 2026-12-03): the same tube cut into dashes `on` long with `off` between them, along the whole polyline (the pattern starts again at each corner)
+export function dashedTubeGeometry(pts, r, { on = 0.14, off = 0.09, seg = 10 } = {}) {
+  const gs = [];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1], len = a.distanceTo(b); if (len < 1e-4) continue;
+    const u = b.clone().sub(a).normalize();
+    for (let s = 0; s < len - 1e-4; s += on + off) { const s1 = Math.min(len, s + on); if (s1 - s < 0.02) continue; const g = segGeo(a.clone().addScaledVector(u, s), a.clone().addScaledVector(u, s1), r, seg); if (g) gs.push(g); }
+  }
   return gs.length ? mergeGeometries(gs, false) : null;
 }
 // radius drawn for a run: cables are exaggerated so they read from a distance
@@ -383,16 +461,24 @@ export function pvModuleGroup(node) {
   for (const [sx, sy, cu, cv] of [[W, fw, 0, Ln / 2 - fw / 2], [W, fw, 0, -Ln / 2 + fw / 2], [fw, Ln - 2 * fw, W / 2 - fw / 2, 0], [fw, Ln - 2 * fw, -W / 2 + fw / 2, 0]])
     add('pvframe', new THREE.BoxGeometry(sx, sy, PV_THICK), at(cu, cv, PV_STANDOFF + PV_THICK / 2));
   add('pvframe', new THREE.BoxGeometry(W - 2 * fw, Ln - 2 * fw, 0.012), at(0, 0, PV_STANDOFF + 0.006));   // the back sheet
-  // the glass: a plane a hair above the frame's top edge (the frame is 3 cm wide, the glass lies inside it), with the cell texture
-  add(pvGlassPair(), new THREE.PlaneGeometry(W - 2 * fw, Ln - 2 * fw), at(0, 0, top - 0.004));
+  // the glass is drawn below, as three stripes: the three bypass-diode substrings (vertical thirds of the module), so the energy model can colour each one
   // two rails along the width, under the module (aluminium), 5 cm longer than the module
   for (const cv of [-Ln * 0.28, Ln * 0.28]) add('pvrail', new THREE.BoxGeometry(W + 0.04, 0.05, PV_STANDOFF), at(0, cv, PV_STANDOFF / 2));
   const g = new THREE.Group(), meshes = [];
   let zi = 0;
   for (const [key, gs] of by) {
     const geo = gs.length === 1 ? gs[0] : mergeGeometries(gs, false), pair = typeof key === 'string' ? mat(key) : key;
-    const m = new THREE.Mesh(geo, pair.live); m.userData.mats = pair; m.userData.zi = zi++ % 4; m.userData.cast = true; m.userData.pv = true; g.add(m); meshes.push(m);
+    const m = new THREE.Mesh(geo, pair.live); m.userData.mats = pair; m.userData.zi = zi++ % 4; m.userData.cast = true; m.userData.pv = true; if (key === 'pvframe') m.userData.pvFrame = true; g.add(m); meshes.push(m);
   }
+  // the glass: a plane a hair above the frame's top edge (the frame is 3 cm wide, the glass lies inside it), with the cell texture, in three stripes of one third of the width
+  // (4 mm apart); stripe g (0 = the west one) is substring g of the energy model; each is its own mesh, so each can be tinted
+  { const pair = pvGlassPair(), gw = W - 2 * fw, sw = gw / 3;
+    for (let k = 0; k < 3; k++) {
+      const geo = new THREE.PlaneGeometry(sw - 0.004, Ln - 2 * fw), uv = geo.attributes.uv, inset = 0.002 / gw;
+      for (let q = 0; q < uv.count; q++) uv.setX(q, (k + (uv.getX(q) < 0.5 ? inset * 3 : 1 - inset * 3)) / 3);
+      geo.applyMatrix4(at((k - 1) * sw, 0, top - 0.004));
+      const m = new THREE.Mesh(geo, pair.live); m.userData.mats = pair; m.userData.zi = 1; m.userData.cast = true; m.userData.pv = true; m.userData.pvSub = k; g.add(m); meshes.push(m);
+    } }
   const hit = new THREE.Mesh(new THREE.BoxGeometry(W, Ln, 0.18), new THREE.MeshBasicMaterial({ visible: false })); hit.geometry.applyMatrix4(at(0, 0, 0.05)); hit.name = 'hit'; g.add(hit);
   return { group: g, dyn: {}, meshes, extent: Math.hypot(W, Ln), D: { w: W, d: Ln, h: PV_THICK }, unknown: false, frame: { c0, u, v, n, W, L: Ln, ctr } };
 }
@@ -405,10 +491,11 @@ export function catenaryPoints(a, b, sag, n = 16) {
   return out;
 }
 // dashes on the lawn along the route of a buried run: flat ribbons 0.3 m long every 0.5 m, in plan, skipping what is inside `skip` (a Box3 in plan)
-export function dashGeometry(pts, { on = 0.3, off = 0.2, width = 0.07, z = GZ + 0.012, skip = null } = {}) {
+export function dashGeometry(pts, { on = 0.3, off = 0.2, width = 0.07, z = null, skip = null } = {}) {   // z: null = draped on the drawn ground (app.groundZ at each corner + 12 mm; a dash is at most 0.3 m long, so a corner each is enough)
+  const gz = (x, y) => (z != null ? z : app.groundZ(x, y) + 0.012);
   const pos = [], idx = [];
   let carry = 0;
-  const outside = (x, y) => !skip || x < skip.min.x || x > skip.max.x || y < skip.min.y || y > skip.max.y;
+  const outside = (x, y) => !skip || [].concat(skip).every(b => x < b.min.x || x > b.max.x || y < b.min.y || y > b.max.y);
   for (let i = 0; i + 1 < pts.length; i++) {
     const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy); if (len < 0.05) continue;
     const ux = dx / len, uy = dy / len, nx = -uy * width / 2, ny = ux * width / 2;
@@ -416,7 +503,7 @@ export function dashGeometry(pts, { on = 0.3, off = 0.2, width = 0.07, z = GZ + 
       const s0 = Math.max(0, s), s1 = Math.min(len, s + on); if (s1 - s0 < 0.03) continue;
       const x0 = a.x + ux * s0, y0 = a.y + uy * s0, x1 = a.x + ux * s1, y1 = a.y + uy * s1;
       if (!outside((x0 + x1) / 2, (y0 + y1) / 2)) continue;
-      const k = pos.length / 3; pos.push(x0 + nx, y0 + ny, z, x0 - nx, y0 - ny, z, x1 - nx, y1 - ny, z, x1 + nx, y1 + ny, z); idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+      const k = pos.length / 3; pos.push(x0 + nx, y0 + ny, gz(x0 + nx, y0 + ny), x0 - nx, y0 - ny, gz(x0 - nx, y0 - ny), x1 - nx, y1 - ny, gz(x1 - nx, y1 - ny), x1 + nx, y1 + ny, gz(x1 + nx, y1 + ny)); idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
     }
     carry = (len + carry) % (on + off);
   }

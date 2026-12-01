@@ -16,6 +16,8 @@ export default {
     "sun {n} kWh/m²": "sol {n} kWh/m²",
     // commands, menus
     "Energy and weather": "Energía y tiempo",
+    "Pool, land and signals": "Piscina, terreno y señales", "Swimming pool…": "Piscina…", "Land and plants…": "Terreno y plantas…", "Radio signals…": "Señales de radio…",
+    "needs the swimming pool of the services file": "necesita la piscina del archivo de instalaciones", "needs the land file": "necesita el archivo del terreno", "the signals are not loaded yet": "las señales aún no están cargadas",
     "needs the energy section of the services file": "necesita la sección de energía del archivo de instalaciones",
     "Toggle the minimap": "Mostrar u ocultar el minimapa",
     "Toggle the sun paths of the year": "Mostrar u ocultar las trayectorias del sol del año",
@@ -47,6 +49,8 @@ export default {
     "{min} to {max}": "{min} bis {max}",
     "sun {n} kWh/m²": "Sonne {n} kWh/m²",
     "Energy and weather": "Energie und Wetter",
+    "Pool, land and signals": "Pool, Gelände und Funk", "Swimming pool…": "Schwimmbecken…", "Land and plants…": "Gelände und Pflanzen…", "Radio signals…": "Funksignale…",
+    "needs the swimming pool of the services file": "braucht das Schwimmbecken der Haustechnik-Datei", "needs the land file": "braucht die Geländedatei", "the signals are not loaded yet": "die Funksignale sind noch nicht geladen",
     "needs the energy section of the services file": "braucht den Energieteil der Haustechnik-Datei",
     "Toggle the minimap": "Minikarte ein- oder ausblenden",
     "Toggle the sun paths of the year": "Sonnenbahnen des Jahres ein- oder ausblenden",

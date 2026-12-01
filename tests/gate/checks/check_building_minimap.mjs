@@ -7,16 +7,16 @@
 // directory, as check_building_systems.mjs does.
 // Usage: FZK_SYSTEMS_DIR=D:/.../data/cad/systems node check_building_minimap.mjs
 import { launchBrowser } from "./_browser.mjs";
-import { routeFzkData } from "./_fzk_data.mjs";
+import { routeFzkData, FZK_ARGS, SYSTEMS_NAME } from "./_fzk_data.mjs";
 import { readFile } from "node:fs/promises";
 
 const PORT = process.env.PGPORT || "8090";
 const DIR = process.env.FZK_SYSTEMS_DIR || "";
-const NAME = "fzk-haus-systems-2026-11-29";
+const NAME = SYSTEMS_NAME;
 const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); };
 
-const ARGS = ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
+const ARGS = FZK_ARGS;
 async function openPage(browser, query, size) {
   const ctx = await browser.newContext({ viewport: size });
   const page = await ctx.newPage();

@@ -4,12 +4,12 @@
 // The house comes from data.graphplaza.com; the services and the weather files come from local folders (neither is uploaded yet):
 //   FZK_SYSTEMS_DIR=D:/.../data/cad/systems FZK_WEATHER_DIR=D:/.../data/cad/weather node check_building_weather.mjs
 import { launchBrowser } from "./_browser.mjs";
-import { routeFzkData } from "./_fzk_data.mjs";
+import { routeFzkData, FZK_ARGS, SYSTEMS_NAME, WEATHER_NAME } from "./_fzk_data.mjs";
 import { readFile } from "node:fs/promises";
 
 const PORT = process.env.PGPORT || "8090";
 const SDIR = process.env.FZK_SYSTEMS_DIR || "", WDIR = process.env.FZK_WEATHER_DIR || "";
-const SN = "fzk-haus-systems-2026-11-29", WN = "fzk-haus-weather-2026-11-29";
+const SN = SYSTEMS_NAME, WN = WEATHER_NAME;
 const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); };
 const near = (a, b, e = 1e-6) => typeof a === "number" && Math.abs(a - b) <= e;
@@ -18,7 +18,7 @@ async function fetchJsonRetry(url, tries = 5) { for (let a = 0; ; a++) { try { c
 const weather = WDIR ? JSON.parse(await readFile(`${WDIR}/${WN}.json`, "utf8")) : await fetchJsonRetry(`https://data.graphplaza.com/cad/${WN}.json`);
 
 const main = async () => {
-  const browser = await launchBrowser({ args: ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  const browser = await launchBrowser({ args: FZK_ARGS });
   async function openPage(o = {}) {
     const ctx = await browser.newContext({ viewport: { width: o.w || 1300, height: o.h || 850 }, locale: o.lang || "en" });
     const page = await ctx.newPage(); const errs = [], bad = [];
@@ -26,7 +26,7 @@ const main = async () => {
     page.on("response", (r) => { if (r.status() >= 400 && !/\/cad\/fzk-haus-weather/.test(r.url())) bad.push(r.status() + " " + r.url().slice(0, 100)); });
     await routeFzkData(page, { weather: !o.noWeather });
     await page.goto(`http://localhost:${PORT}/building.html?quality=high${o.lang && o.lang !== "en" ? "&lang=" + o.lang : ""}`, { waitUntil: "load" });
-    await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
+    await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 290000 });
     return { ctx, page, errs, bad, ev: (f, a) => page.evaluate(f, a) };
   }
 
@@ -68,8 +68,9 @@ const main = async () => {
   check(dd.n === 24 && dd.ten === 144 && dd.year === 365 && Math.abs(dd.kwh - dd.daily) / dd.daily < 0.06, "irradianceDay gives 24 hourly (144 ten-minute) steps; a day's sum is within 6 % of the daily total: " + JSON.stringify(dd));
 
   // ---- the weather state variables
-  const sv = await ev(() => { const a = window.reteBuilding, S = a.statevars, w = a.weather; w.setSource("y2025"); a.sun.set({ date: "2026-07-02", time: 15 }); const vs = S.variables({ kind: "site" }), n = w.now();
-    return { n: vs.length, ids: vs.map((v) => v.id), T: S.getValue("weather-air-temperature", "weather-site"), nowT: +n.T.toFixed(2), lvl: S.levelOf("weather-air-temperature", "weather-site").id, cond: S.getValue("weather-conditions", "weather-site"), applies: S.appliesTo("weather-site").length, live: vs.every((v) => v.live), setErr: (() => { try { S.setValue("weather-air-temperature", "weather-site", 20); return null; } catch (e) { return String(e.message).slice(0, 60); } })() }; });
+  const sv = await ev(() => { const a = window.reteBuilding, S = a.statevars, w = a.weather, site = S.siteThing();   // the thing the weather variables are on: `site` in the 2026-11-30 data, the page's own thing for older data
+    w.setSource("y2025"); a.sun.set({ date: "2026-07-02", time: 15 }); const vs = S.variables({ kind: "site" }), n = w.now();
+    return { n: vs.length, ids: vs.map((v) => v.id), T: S.getValue("weather-air-temperature", site), nowT: +n.T.toFixed(2), lvl: S.levelOf("weather-air-temperature", site).id, cond: S.getValue("weather-conditions", site), applies: S.appliesTo(site).length, live: vs.every((v) => v.live), setErr: (() => { try { S.setValue("weather-air-temperature", site, 20); return null; } catch (e) { return String(e.message).slice(0, 60); } })() }; });
   check(sv.n === 11 && sv.T === sv.nowT && /^weather-air-temperature-/.test(sv.lvl) && typeof sv.cond === "string" && sv.applies === 11 && sv.live && sv.setErr, "eleven weather state variables of the site, read live, not settable: " + JSON.stringify(sv));
 
   // ---- the panel: the hottest day button
@@ -116,7 +117,8 @@ const main = async () => {
     w.setScenario("clear"); await sl(); rd("clear"); w.setScenario("overcast"); await sl(); rd("overcast"); w.setScenario("clear"); await sl(); rd("clear2"); w.setSource("off"); await sl(); rd("off"); w.setSource("y2025"); w.resetScenario(); return o; });
   check(lk.overcast.sun < 0.15 * lk.clear.sun && lk.overcast.hemi > 0.9 * lk.clear.hemi && lk.overcast.cover > 0.9 && lk.clear.cover < 0.1, "overcast lowers the sun's intensity (soft or no shadows) and keeps the sky fill; the clouds cover the dome: " + JSON.stringify(lk));
   check(near(lk.clear2.sun, lk.clear.sun, 1e-6) && lk.off.sun > 3.5 && near(lk.off.hemi, lk.clear.hemi, 0.2), "clear restores the sun; weather off is the page's own light: " + JSON.stringify([lk.clear2, lk.off]));
-  const rn = await ev(async () => { const a = window.reteBuilding, w = a.weather, o = {}; const st = () => a.weatherFx.state(); const names = () => a.scene.children.filter((c) => /^weather/.test(c.name)).map((c) => c.name);
+  // a particle layer is what weather-fx.js marks as one (userData.weatherLayer); other things in the scene (the weathervane on the ridge, decoration) are not layers of the weather
+  const rn = await ev(async () => { const a = window.reteBuilding, w = a.weather, o = {}; const st = () => a.weatherFx.state(); const names = () => a.scene.children.filter((c) => c.userData && c.userData.weatherLayer).map((c) => c.name);
     a.sun.set({ date: "2025-07-02", time: 13 }); w.setSource("y2025"); a.scenery.set({ on: true, animate: true }); w.setScenario("rain"); await new Promise((r) => setTimeout(r, 300));
     o.on = { p: st().particles, ticking: st().ticking, nodes: names(), calls: st().drawCalls };
     a.scenery.set({ animate: false }); await new Promise((r) => setTimeout(r, 300)); o.off = { p: st().particles, ticking: st().ticking, nodes: names(), anim: a.isAnimating() };
@@ -170,7 +172,7 @@ const main = async () => {
   // ---- the rules: rain with an open window, snow on the roof, storm
   const rules = await ev2(async () => {
     const a = window.reteBuilding, W = a.weather, o = {}; W.setSource("tmy"); a.sun.set({ date: "2026-06-21", time: 14 });
-    const win = a.systems.openings.find((x) => x.exterior && x.kind === "window" && x.operation !== "fixed"); const room = a.systems.rooms.find((r) => r.guid === win.rooms[0]);
+    const win = a.systems.openings.find((x) => x.exterior && x.kind === "window" && x.operation !== "fixed" && x.operation !== "centre-pivot-round"); const room = a.systems.rooms.find((r) => r.guid === win.rooms[0]);
     a.setState(win.guid, "open", { instant: true }); a.logs.clear(); W.setScenario("rain"); await new Promise((r) => setTimeout(r, 200));
     o.rain = a.logs.entries().filter((e) => e.source === "weather" && /raining/.test(e.message)).map((e) => e.message); o.room = room.label;
     a.setState(win.guid, "closed", { instant: true }); W.setScenario("snow"); a.sun.set({ date: "2026-01-15", time: 12 }); await new Promise((r) => setTimeout(r, 200));

@@ -10,7 +10,7 @@ const PORT = +(process.argv[3] || 8080);
 const MIME = {
   ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
   ".wasm": "application/wasm", ".json": "application/json", ".css": "text/css",
-  ".rete": "application/octet-stream", ".parquet": "application/octet-stream",
+  ".rete": "application/octet-stream", ".svg": "image/svg+xml", ".parquet": "application/octet-stream",
 };
 
 const server = createServer(async (req, res) => {

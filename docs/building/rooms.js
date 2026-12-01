@@ -15,7 +15,7 @@ import { app } from './app.js';
 
 let style = 'outline', group = null, inside = null;
 const lines = new Map(), floors = new Map(), hl = new Map();   // guid -> LineSegments, floor mesh, highlight style
-const FAINT = '#8393ab';
+const FAINT = '#8393ab', SEL_FLOOR = '#ffd84a';   // the floor tint of the selected room in the floor style (the outline's selection colour)
 const deepVisible = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const isSpace = guid => { const n = app.nodeByGuid.get(guid); return !!n && n.k === 'Space'; };
 
@@ -36,11 +36,13 @@ const roomAt = p => { for (const r of app.roomByGuid.values()) if (r.box.contain
 export function insideRoom() { return app.mode === 'walk' || app.mode === 'fly' ? roomAt(app.camera.position) : null; }
 function refresh() {
   build(); const outline = style === 'outline' || style === 'floor';
+  // with the selection drawn as an outline (outline.js) the selected room is not painted, so the floor style tints its floor here (its border is the outline's)
+  const v = app.uiView, selRoom = app.outline && app.outline.on && app.outline.on() && v && v.selected && v.selected.n && isSpace(v.selected.n) ? v.selected.n : null;
   for (const [g, ln] of lines) {
     const h = hl.get(g), mesh = app.meshByGuid.get(g);
     ln.visible = outline && (!!h || deepVisible(mesh));
     if (ln.visible) { ln.material.color.set(h ? h.color : FAINT); ln.material.opacity = h ? 1 : 0.55; ln.material.depthTest = !h; }
-    const fl = floors.get(g); fl.visible = style === 'floor' && !!h; if (fl.visible) fl.material.color.set(h.color);
+    const fh = h || (g === selRoom ? { color: SEL_FLOOR } : null), fl = floors.get(g); fl.visible = style === 'floor' && !!fh; if (fl.visible) fl.material.color.set(fh.color);
   }
   // the filled volumes of the colour overlay: only in the fill style, never around the camera
   const ov = app.scene.getObjectByName('statevarColour');

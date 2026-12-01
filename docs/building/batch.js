@@ -26,25 +26,31 @@ export const PROXY = new THREE.MeshBasicMaterial({ visible: false });   // not d
 const NOOP = () => {};
 // flow animation (systems.js drives it): uFlowT is the clock in seconds, uFlowShow 1 while the animation runs (0: no pulses)
 export const FLOW = { t: { value: 0 }, show: { value: 0 } };
+// snow on the roof tiles and the PV glass (spec.snow): one cover 0..1 shared by every such material (weather-fx.js writes it); the surfaces turn white by how much they face up
+export const SNOW = { cover: { value: 0 } };
 const TRANS_BELOW = 0.9;     // alpha under this draws in the see-through pass
 const tmpM = new THREE.Matrix4(), tmpN = new THREE.Matrix3(), tmpV = new THREE.Vector3();
 
-function patch(m, flow) {
+function patch(m, flow, snow) {
   m.userData.cap = { value: 0 };   // section.js: 1 while a cut is on, the back faces of closed solids then draw as a flat hatched cut face
   m.onBeforeCompile = s => {
     s.uniforms.uCap = m.userData.cap;
     if (flow) { s.uniforms.uFlowT = FLOW.t; s.uniforms.uFlowShow = FLOW.show; }
+    if (snow) s.uniforms.uSnow = SNOW.cover;
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aMat; attribute vec4 aEm; varying vec2 vMat; varying vec4 vEm;')
       .replace('#include <color_vertex>', '#include <color_vertex>\n vMat = aMat; vEm = aEm;' + (flow ? ' vFlow = aFlow;' : ''));
     if (flow) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aFlow; varying vec4 vFlow;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vMat; varying vec4 vEm; uniform float uCap;' + (flow ? '\nvarying vec4 vFlow; uniform float uFlowT, uFlowShow;' : ''))
+      .replace('#include <common>', '#include <common>\nvarying vec2 vMat; varying vec4 vEm; uniform float uCap;' + (snow ? '\nuniform float uSnow;' : '') + (flow ? '\nvarying vec4 vFlow; uniform float uFlowT, uFlowShow;' : ''))
       // a cut: the back face of a closed solid is the inside seen through the cut; draw it as a flat, darker, hatched cut face
       .replace('#include <opaque_fragment>', 'if (uCap > 0.5 && !gl_FrontFacing) { vec3 cc = mix(diffuseColor.rgb, vec3(0.05, 0.06, 0.09), 0.55); cc = mix(cc, vec3(0.85), step(mod(gl_FragCoord.x + gl_FragCoord.y, 8.0), 1.5) * 0.2); outgoingLight = cc; }\n#include <opaque_fragment>')
       .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.a *= vEm.a;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMat.x;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + (snow ? `
+        { float up = dot(normalize(normal), normalize((viewMatrix * vec4(0., 0., 1., 0.)).xyz)); float k = uSnow * smoothstep(0.3, 0.55, up);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.99), k); roughnessFactor = mix(roughnessFactor, 0.92, k); metalnessFactor = mix(metalnessFactor, 0.0, k); }` : ''))
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vEm.rgb;' + (flow ? `
         if (vFlow.z > 0.5 && uFlowShow > 0.5) {   // a pulse every vFlow.y metres, moving along the run at vFlow.w m/s (s grows in the direction of flow)
           float ph = fract((vFlow.x - uFlowT * vFlow.w) / vFlow.y);
@@ -52,7 +58,7 @@ function patch(m, flow) {
           totalEmissiveRadiance += (diffuseColor.rgb * 1.8 + vec3(0.16)) * pulse;
         }` : ''));
   };
-  m.customProgramCacheKey = () => 'rete-batch-2' + (flow ? '-flow' : '');
+  m.customProgramCacheKey = () => 'rete-batch-2' + (flow ? '-flow' : '') + (snow ? '-snow' : '');
   return m;
 }
 
@@ -75,7 +81,7 @@ export class BatchSet {
     this.elements.push(el); return el;
   }
   localMatrix(src) { return new THREE.Matrix4().multiplyMatrices(this.inv, src.matrixWorld); }
-  keyOf(s) { return [s.map ? s.map.uuid : '-', s.side || 0, s.cast ? 1 : 0, s.receive === false ? 0 : 1, s.flat ? 1 : 0, s.env ? s.envBase || 1 : 0, s.offset || 0, s.flow ? 'f' : '-'].join('|'); }
+  keyOf(s) { return [s.map ? s.map.uuid : '-', s.side || 0, s.cast ? 1 : 0, s.receive === false ? 0 : 1, s.flat ? 1 : 0, s.env ? s.envBase || 1 : 0, s.offset || 0, s.flow ? 'f' : '-', s.snow ? 'w' : '-'].join('|'); }
   // spec: { map, uvScale:[u,v], color:Color, rough, metal, alpha, emissive:Color|null, ei, side, cast, receive, flat, env, envBase, glass }
   // range: {start,count} in vertices of a non-indexed geometry
   addPart(el, geometry, matrix, spec, range) {
@@ -139,7 +145,7 @@ export class BatchSet {
     b.src = src; b.nv = nv;
     const s = b.spec, mk = trans => {
       const m = patch(new THREE.MeshStandardMaterial({ map: s.map || null, vertexColors: true, side: s.side || THREE.FrontSide, flatShading: !!s.flat, roughness: 1, metalness: 1,
-        transparent: trans, depthWrite: !trans, polygonOffset: !!s.offset, polygonOffsetFactor: s.offset || 0, polygonOffsetUnits: (s.offset || 0) * 2 }), !!b.fl);   // lower offset wins where faces share a plane
+        transparent: trans, depthWrite: !trans, polygonOffset: !!s.offset, polygonOffsetFactor: s.offset || 0, polygonOffsetUnits: (s.offset || 0) * 2 }), !!b.fl, !!s.snow);   // lower offset wins where faces share a plane
       if (trans) m.forceSinglePass = true;
       m.clippingPlanes = app.clipPlanes || null; m.clipShadows = true;   // the three section planes, shared (section.js); a plane that is off keeps everything
       m.userData.capable = !trans;

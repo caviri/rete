@@ -5,14 +5,16 @@ import * as THREE from 'three';
 import { app } from './app.js';
 import { CLASS_STYLE, CLASS_ORDER, pretty, colOf, roomName, storeyName, elemName, nameForms } from './classes.js';
 import { t, dl, fmtNum, fmtDate, searchVariants } from './i18n.js';
-import { QNS, makeExamples, runSparql, toResult, floorOf } from './queries.js';
+import { dn, QNS, makeExamples, runEntry, exampleAvailable, runSparql, toResult, floorOf, setStore, getStore, kindsText } from './queries.js';
+import { CATEGORIES, CATEGORY_NOTES } from './examples.js';
+import { icon } from './icons.js';
 import { renderInspector, bindInspector } from './inspector.js';
 
 const SELECT_COLOR = 0xffd54a, ROOM_COLOR = 0x4ade80, ELEM_COLOR = 0xff9f43, RESULT_COLOR = 0x33d6ff, CHECK_COLOR = 0xffb454;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
-export const view = { selected: null, result: null, resultVisible: true, checked: new Set(), dim: 0.08 };
+export const view = { selected: null, result: null, resultVisible: true, checked: new Set(), dim: 0.08, only: false };
 const classOn = {}, storeyOn = [], classCb = {}, storeyCb = [];
 let roofOn = true, labelsOn = true;
 const isRoof = new Map();      // guid -> bool
@@ -20,8 +22,7 @@ const infoProviders = [];
 const searchProviders = [];   // fn(query) -> [{label, tag, run}]: other things the search list can find
 const layers = new Map();
 const pickables = new Map();   // Object3D -> {id, meta}
-let EXAMPLES = [];
-const GROUPS = [];             // [{title, from, to}]
+let EXAMPLES = [];             // the catalogue (queries.js makeExamples, data in examples.js) and what addExamples adds
 let lastQuery = null;
 
 const nodeAt = i => app.graph.nodes[i];
@@ -256,7 +257,7 @@ function onState(e) {
 
 // ---------- selection and painting ----------
 const isSpace = i => nodeAt(i).k === 'Space';
-const paintIdx = (i, color, opacity, emis) => { const o = objOf(nodeAt(i)); if (o) app.paint(o, { color, opacity, emissive: emis }); };
+const paintIdx = (i, color, opacity, emis, ei) => { const o = objOf(nodeAt(i)); if (o) app.paint(o, { color, opacity, emissive: emis, ei }); };
 function relatedOf(n) {
   if (n.k === 'Space') return { rooms: n.adj || [], elems: app.boundedBy[n.i] || [] };
   return { rooms: n.bd || [], elems: [] };
@@ -266,8 +267,18 @@ export function restyle() {
   const active = !!(view.result || sel || view.checked.size);
   app.meshByGuid.forEach((o, guid) => {
     const n = app.nodeByGuid.get(guid); const space = n && n.k === 'Space';
-    app.paint(o, active ? { opacity: space ? Math.min(view.dim, 0.1) : view.dim } : null);
+    app.paint(o, active ? { opacity: view.only && view.result ? 0 : space ? Math.min(view.dim, 0.1) : view.dim } : null);
   });
+  if (app.outline && app.outline.on()) {   // outline mode (outline.js): the thing keeps its own look, a faint glow of its colour at most; the border says what it is
+    if (view.result && view.resultVisible) for (const i of view.result.idxs) paintIdx(i, null, undefined, isSpace(i) ? null : RESULT_COLOR, 0.1);
+    for (const i of view.checked) paintIdx(i, null, undefined, null);
+    if (sel) {
+      if (!view.result) { const rel = relatedOf(sel); rel.rooms.forEach(i => paintIdx(i, null, undefined, null)); rel.elems.forEach(i => paintIdx(i, null, undefined, ELEM_COLOR, 0.1)); }
+      paintIdx(sel.i, null, undefined, null);
+    }
+    if (app.outline.sync) app.outline.sync();
+    app.requestRender(); return;
+  }
   if (view.result && view.resultVisible) for (const i of view.result.idxs) paintIdx(i, RESULT_COLOR, isSpace(i) ? 0.4 : 0.95, RESULT_COLOR);
   for (const i of view.checked) paintIdx(i, CHECK_COLOR, isSpace(i) ? 0.45 : 1, CHECK_COLOR);
   if (sel) {
@@ -319,39 +330,100 @@ const deps = { providers: infoProviders, relatedOf, nodeAt, floorOf, pretty, sel
 app._inspDeps = deps;
 export function renderInfo(n) { renderInspector($('info'), n, deps); }
 
-// ---------- queries ----------
-function exampleText(ex) { return QNS + (ex.pre || '') + '\n' + ex.q; }
-function addExampleButtons(from, title) {
-  const box = $('queries');
-  if (title) { const h = document.createElement('div'); h.className = 'svc-h'; h.textContent = t(title); box.appendChild(h); }
-  for (let k = from; k < EXAMPLES.length; k++) {
-    const ex = EXAMPLES[k];
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'scen-btn qbtn'; b.innerHTML = `${esc(ex.label)}<small>${esc(ex.desc || '')}</small>`; b.title = ex.desc || ''; b.onclick = () => runExample(k); box.appendChild(b);
-  }
-  GROUPS.push({ title: title || 'The house', from, to: EXAMPLES.length });
-  app.exampleGroups = GROUPS; app.emit('rendered-examples', {});
+// ---------- queries: the Queries panel ----------
+// One catalogue (examples.js) with categories; every row stays in the page in catalogue order (the command palette clicks `.qbtn` number k), the
+// category chips, the search and the services/weather availability only hide rows. The last run of each example is remembered for the session.
+const exampleText = ex => (ex.text != null ? ex.text : QNS + (ex.pre || '') + '\n' + ex.q);
+const qx = { cat: 'all', text: '', last: {}, rows: [], chips: null };
+try { Object.assign(qx.last, JSON.parse(sessionStorage.getItem('reteBuilding.qx.last') || '{}')); } catch { /* no storage */ }
+const saveLast = () => { try { sessionStorage.setItem('reteBuilding.qx.last', JSON.stringify(qx.last)); } catch { /* private window */ } };
+const GRAPH_BADGE = { house: 'House', services: 'Services', weather: 'Weather' };
+const graphBadge = ex => { const g = [].concat(ex.graph || 'house'); return g.length > 1 ? t('2 graphs') : t(GRAPH_BADGE[g[0]] || 'House'); };
+const graphTip = ex => [].concat(ex.graph || 'house').map(g => t(GRAPH_BADGE[g] || 'House')).join(' + ') + (ex.store === 'all' ? ' · ' + t('one store, built in the page') : ex.store === 'weather' ? ' · ' + t('the weather file') : '');
+const needsText = ex => (ex.needs === 'room' ? t('needs a room') : t('needs a selection'));
+const catTitle = id => { const c = CATEGORIES.find(x => x.id === id); return c ? t(c.title) : id; };
+function qxCss() {
+  if (document.getElementById('qx-css')) return;
+  const st = document.createElement('style'); st.id = 'qx-css';
+  st.textContent = '.qx-find{display:flex;gap:6px;margin:0 0 6px}.qx-find .inp{flex:1;min-width:0}.qx-chips{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 8px}.qx-chip{white-space:nowrap}.qx-chip[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}.qx-chip .n{opacity:.75;margin-left:4px;font-variant-numeric:tabular-nums}' +
+    '.qx-note{margin:0 0 6px}.qx-list{list-style:none;margin:0;padding:0}.qx-row{display:flex;gap:4px;align-items:stretch;margin:3px 0}.qx-row[hidden]{display:none}.qx-row .scen-btn{margin:0;width:auto;flex:1;min-width:0}.qx-row .qx-ed{flex:none;align-self:flex-start;min-width:34px}.qx-meta{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;align-items:center}.qx-meta .badge{font-size:11px}.qx-meta .need{background:transparent;border:1px dashed var(--line2,var(--line))}.qx-meta .need.ok{border-style:solid;color:var(--ok,var(--ink2))}.qx-last{font-size:11px;color:var(--dim)}.qx-empty{margin:8px 0}#queries #qmeta{position:sticky;top:0;z-index:2;margin:0 0 6px;padding:6px 8px;background:var(--s1);border:1px solid var(--line);border-radius:var(--r2)}';
+  document.head.appendChild(st);
 }
-// more ready queries after the page is built (the services group): [{label, desc, q, pre, cols, run?}]
-export function addExamples(title, items) { const from = EXAMPLES.length; EXAMPLES.push(...items); addExampleButtons(from, title); return from; }
+function qxFilter() {
+  const f = qx.text.trim().toLowerCase(), counts = { all: 0 };
+  EXAMPLES.forEach((ex, k) => {
+    const row = qx.rows[k]; if (!row) return;
+    const ok = exampleAvailable(ex) && (!f || (ex.title + ' ' + ex.description + ' ' + (ex.category ? catTitle(ex.category) : '')).toLowerCase().includes(f));
+    if (ok) { counts.all++; counts[ex.category] = (counts[ex.category] || 0) + 1; }
+    row.hidden = !ok || (qx.cat !== 'all' && ex.category !== qx.cat);
+  });
+  for (const [id, b] of Object.entries(qx.chips || {})) { b.querySelector('.n').textContent = String(counts[id] || 0); b.hidden = id !== 'all' && !EXAMPLES.some(e => e.category === id && exampleAvailable(e)); b.setAttribute('aria-pressed', String(qx.cat === id)); }
+  const shown = EXAMPLES.filter((ex, k) => qx.rows[k] && !qx.rows[k].hidden).length, empty = $('qxEmpty'); if (empty) empty.hidden = shown > 0;
+  const note = $('qxNote'); if (note) note.textContent = qx.cat === 'all' ? t('Every category, {n} ready queries.', { n: counts.all }) : t(CATEGORY_NOTES[qx.cat] || '');
+}
+function qxMeta(k) {
+  const ex = EXAMPLES[k], row = qx.rows[k]; if (!row) return;
+  const last = qx.last[ex.id], ok = !ex.needs || ex.ready;
+  row.querySelector('.qx-meta').innerHTML = `<span class="badge" title="${esc(graphTip(ex))}">${esc(graphBadge(ex))}</span>${ex.needs ? `<span class="badge need${ok ? ' ok' : ''}" title="${esc(ok ? t('Ready: it uses what you selected') : t('Select something first, or open it in SPARQL to see it on a sample'))}">${esc(needsText(ex))}${ok ? ' ✓' : ''}</span>` : ''}${ex.level === 'advanced' ? `<span class="badge">${esc(t('advanced'))}</span>` : ''}${last ? `<span class="qx-last">${esc(t('last run: {n} rows', { n: last.rows }))} · ${last.ms} ms</span>` : ''}`;
+}
+function addExampleRows(from) {
+  const list = $('qxList');
+  for (let k = from; k < EXAMPLES.length; k++) {
+    const ex = EXAMPLES[k], li = document.createElement('li'); li.className = 'qx-row'; li.dataset.id = ex.id || String(k);
+    li.innerHTML = `<button type="button" class="scen-btn qbtn">${esc(ex.title || ex.label)}<small>${esc(ex.description || ex.desc || '')}</small><span class="qx-meta"></span></button><button type="button" class="btn ghost sm qx-ed" title="${esc(t('Open in SPARQL to read and edit the query'))}" aria-label="${esc(t('Open in SPARQL'))}: ${esc(ex.title || ex.label)}">${icon('query')}</button>`;
+    li.querySelector('.qbtn').onclick = () => runExample(k); li.querySelector('.qx-ed').onclick = () => openInConsole(k);
+    list.appendChild(li); qx.rows[k] = li; qxMeta(k);
+  }
+}
 function buildQueries() {
-  EXAMPLES = makeExamples(); app.examples = EXAMPLES;
-  addExampleButtons(0);
+  EXAMPLES = makeExamples(); app.examples = EXAMPLES; qxCss();
+  const box = $('queries');
+  box.innerHTML = `<div class="qx-find"><input class="inp" id="qxSearch" type="search" placeholder="${esc(t('Search the ready queries'))}" aria-label="${esc(t('Search the ready queries'))}"></div><div class="qx-chips" id="qxChips" role="group" aria-label="${esc(t('Categories'))}"></div><p class="note qx-note" id="qxNote"></p><ul class="qx-list" id="qxList"></ul><p class="note qx-empty" id="qxEmpty" hidden>${esc(t('Nothing matches.'))}</p>`;
+  qx.chips = {};
+  { const qm = $('qmeta'); if (qm) box.insertBefore(qm, $('qxList')); }   // the status line of the last run, above the list
+  for (const [id, title] of [['all', t('All')], ...CATEGORIES.map(c => [c.id, t(c.title)])]) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm qx-chip'; b.dataset.cat = id; b.setAttribute('aria-pressed', String(id === qx.cat));
+    b.innerHTML = `${esc(title)}<span class="n"></span>`; b.onclick = () => { qx.cat = id; qxFilter(); }; $('qxChips').appendChild(b); qx.chips[id] = b;
+  }
+  $('qxSearch').oninput = e => { qx.text = e.target.value; qxFilter(); };
+  addExampleRows(0); qxFilter();
+  const refresh = () => { EXAMPLES.forEach((ex, k) => { if (ex.needs) qxMeta(k); }); };
+  app.on('select', refresh);
+  app.on('ready', () => { qxFilter(); app.emit('rendered-examples', {}); });   // the services and the weather are known once the page is ready
   const op = $('opacity'); op.oninput = () => { view.dim = +op.value / 100; restyle(); };
   $('openConsole').onclick = () => app.shell.openTab('console');
+  app.emit('rendered-examples', {});
 }
+// more ready queries after the page is built: [{label, desc, q, pre, cols, run?}] (kept for modules that add their own)
+export function addExamples(title, items) {
+  const from = EXAMPLES.length;
+  items.forEach((it, i) => EXAMPLES.push({ id: 'extra.' + (from + i), category: it.category || 'spaces', title: it.label, description: it.desc, graph: it.graph || 'house', store: 'main', level: 'basic', needs: null, ready: true, highlight: [], hide: [], link: {}, ...it }));
+  addExampleRows(from); qxFilter(); app.emit('rendered-examples', {}); return from;
+}
+function markOn(k) { qx.rows.forEach((r, j) => r && r.querySelector('.qbtn').classList.toggle('on', j === k)); }
+function showMeta(text) { setQmeta(text); }
+// the console shows the example as it would run: its text, and the store it needs (the weather examples run on the weather file or on the merged store)
+function loadInConsole(ex) {
+  if (ex.store && (ex.store !== 'main' || getStore() === 'weather')) setStore(ex.store);
+  if (app.console) { app.console.setText(exampleText(ex)); if (app.console.syncStore) app.console.syncStore(); }
+}
+function openInConsole(k) { const ex = EXAMPLES[k]; markOn(k); loadInConsole(ex); app.shell.openTab('console'); }
 async function runExample(k) {
-  const ex = EXAMPLES[k];
-  [...document.querySelectorAll('.qbtn')].forEach((b, j) => b.classList.toggle('on', j === k));
-  if (app.console) app.console.setText(exampleText(ex));
-  if (!ex.run) {   // a query that only the engine can answer (the services group)
-    const msg = $('qmeta'); msg.hidden = false; msg.textContent = t('running on the graph…');
-    try { const j = await runSparql(exampleText(ex), m => { msg.textContent = m; }); const r = toResult(ex.label, j); r.query = exampleText(ex); r.source = 'ready'; showResult(r, { open: true }); }
-    catch (e) { msg.textContent = t('Query error: {msg}', { msg: e.message || e }); }
-    return;
+  const ex = EXAMPLES[k]; markOn(k); loadInConsole(ex);
+  if (ex.needs && !ex.ready) { showMeta(ex.needs === 'room' ? t('Select a room first (click it in the 3D view or in the Explore list), then run this example again. The SPARQL tab shows the query on a sample.') : t('Select something in the 3D view first, then run this example again. The SPARQL tab shows the query on a sample.')); app.notify && app.notify(t('This example needs a selection')); return; }
+  if (ex.run) {   // a legacy example that is also computed from the index
+    const t0 = performance.now(); const { idxs, rows } = ex.run(app.graph.nodes);
+    if (app.log) app.log('info', 'query', `${ex.label}: ${t('{n} rows (from the index)', { n: rows.length })} · ${Math.round(performance.now() - t0)} ms`);
+    showResult({ label: ex.label, cols: ex.cols, rows, idxs: [...new Set(idxs)], query: exampleText(ex), source: 'ready' }, { open: true }); return;
   }
-  const t0 = performance.now(); const { idxs, rows } = ex.run(app.graph.nodes);
-  if (app.log) app.log('info', 'query', `${ex.label}: ${t('{n} rows (from the index)', { n: rows.length })} · ${Math.round(performance.now() - t0)} ms`);
-  showResult({ label: ex.label, cols: ex.cols, rows, idxs: [...new Set(idxs)], query: exampleText(ex), source: 'ready' }, { open: true });
+  showMeta(t('running on the graph…'));
+  try {
+    let r;
+    if (ex.id && !ex.id.startsWith('extra.')) { r = await runEntry(ex, m => { if (m) showMeta(m); }); if (r.needsSelection) return; }
+    else { r = toResult(ex.label, await runSparql(exampleText(ex), m => { if (m) showMeta(m); })); r.query = exampleText(ex); r.source = 'ready'; }
+    qx.last[ex.id] = { rows: r.rows.length, ms: r.ms }; saveLast(); qxMeta(k);
+    showResult(r, { open: true });
+  } catch (e) { showMeta(t('Query error: {msg}', { msg: e.message || e })); }
 }
 export async function runCustom(q, { quiet } = {}) {
   if (!q.trim()) return null;
@@ -361,14 +433,16 @@ export async function runCustom(q, { quiet } = {}) {
   return j;
 }
 export function showResult(r, opts = {}) {
+  if (view.only) setOnly(false);
   view.result = r; view.resultVisible = opts.highlight !== false; view.checked.clear(); view.selected = null;
   lastQuery = { label: r.label, rows: r.rows.length, matched: r.idxs.length };
-  ensureVisible(r.idxs); restyle();
+  ensureVisible(r.idxs); const revealed = revealPicks(r.picks || []); restyle();
   if (app.results) app.results.show(r, opts); else app.pendingResult = [r, opts];
   buildList($('search').value.trim().toLowerCase()); renderResultLayer(); renderInfo(null);
-  if (app.mode === 'orbit' && opts.frame !== false) frameSet(r.idxs);
+  if (app.mode === 'orbit' && opts.frame !== false) frameSet(r.idxs, r.picks || []);
   const vis = r.idxs.filter(i => objOf(nodeAt(i))).length, np = (r.picks || []).length;
-  const meta = $('qmeta'); meta.hidden = false; meta.textContent = [t('{n} matched', { n: r.idxs.length + np }), vis < r.idxs.length ? t('{n} in 3D', { n: vis }) : '', np ? t('{n} services', { n: np }) : ''].filter(Boolean).join(' · ');
+  const kt = kindsText(r);
+  setQmeta([t('{n} matched', { n: r.idxs.length + np }), vis < r.idxs.length ? t('{n} in 3D', { n: vis }) : '', kt ? t('highlighted') + ': ' + kt : '', revealed.length ? t('layers switched on: {names}', { names: revealed.map(id => dn('systems', id, (app.svc.sys.get(id) || {}).label || id)).join(', ') }) : ''].filter(Boolean).join(' · '), { only: !!(r.idxs.length || np) });
   app.resultPicks = r.picks || [];
   app.emit('result', { ...lastQuery, picks: app.resultPicks });
 }
@@ -376,9 +450,35 @@ export const lastQueryInfo = () => lastQuery;
 export function clearResult() {
   view.result = null; view.resultVisible = true; view.checked.clear(); view.selected = null; lastQuery = null; restyle();
   [...document.querySelectorAll('.qbtn')].forEach(b => b.classList.remove('on'));
-  $('qmeta').hidden = true; buildList($('search').value.trim().toLowerCase()); renderResultLayer(); renderInfo(null);
+  setOnly(false); $('qmeta').hidden = true; buildList($('search').value.trim().toLowerCase()); renderResultLayer(); renderInfo(null);
   if (app.results) app.results.clear();
   app.resultPicks = []; app.emit('resultclear');
+}
+// "Show only these": the house things outside the result are not drawn, and the services layers that hold none of its things are switched off
+// (what the layers were is put back by "Show everything" or by clearing the result). Things of a layer that stays on are all drawn.
+let onlyLayers = null;
+// a result thing of a services layer that is switched off would not be seen: its layer is switched on (named in the status line)
+function revealPicks(picks) {
+  if (!app.svc || !picks.length) return [];
+  const off = new Set(app.svc.layerState().filter(l => !l.visible).map(l => l.id)), on = [];
+  for (const sys of new Set(picks.map(id => { const th = app.svc.thingFor(id); return th && th.system; }))) { const l = sys && off.has(sys) && app.svc.layers.get(sys); if (l) { l.setVisible(true); on.push(sys); } }
+  return on;
+}
+function setQmeta(text, { only = false } = {}) {
+  const meta = $('qmeta'); if (!meta) return; meta.hidden = false;
+  meta.innerHTML = `<span>${esc(text)}</span>${only ? ` <button class="btn sm" type="button" id="qOnly" aria-pressed="${!!view.only}">${esc(view.only ? t('Show everything') : t('Show only these'))}</button>` : ''}`;
+  const b = $('qOnly'); if (b) b.onclick = () => setOnly(!view.only);
+}
+export function setOnly(on) {
+  on = !!on && !!view.result; if (on === !!view.only) return on;
+  view.only = on;
+  if (app.svc) {
+    if (on) { onlyLayers = app.svc.layerState().map(l => [l.id, l.visible]); const keep = new Set((view.result.picks || []).map(id => { const th = app.svc.thingFor(id); return th && th.system; }));
+      app.svc.layers.forEach((l, id) => l.setVisible(keep.has(id))); }
+    else if (onlyLayers) { const m = new Map(onlyLayers); app.svc.layers.forEach((l, id) => l.setVisible(m.has(id) ? !!m.get(id) : true)); onlyLayers = null; }
+  }
+  restyle(); const b = $('qOnly'); if (b) { b.textContent = on ? t('Show everything') : t('Show only these'); b.setAttribute('aria-pressed', String(on)); }
+  return on;
 }
 function renderResultLayer() {
   const el = $('resultLayer');
@@ -389,8 +489,9 @@ function renderResultLayer() {
   $('resultToggle').onchange = e => { view.resultVisible = e.target.checked; restyle(); };
   $('resultClear').onclick = clearResult;
 }
-function frameSet(idxs) {
+function frameSet(idxs, picks = []) {
   const objs = idxs.map(i => objOf(nodeAt(i))).filter(Boolean);
+  if (app.svc) for (const id of picks) { const th = app.svc.thingFor(id); if (th && th.obj && th.obj.visible !== false) objs.push(th.obj); }   // the services things of the result are framed too
   if (objs.length) app.focus(objs, { distance: undefined });
 }
 

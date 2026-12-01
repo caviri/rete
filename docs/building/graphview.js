@@ -24,6 +24,11 @@
 //             a cluster is skipped. `requires` hides the grouping when a predicate is absent from the graph.
 //   theme     'dark' (default) | 'light'
 //   small     number of members under which an expanded cluster shows its nodes (default 60)
+//   art       {paths: {key: '<path d=.../><rect .../>' (24 x 24 stroke icons)}, iconOf(iri, {kind, type, grouping}) -> key, clusterIconOf({grouping, level, levelType, key, label, type}, firstMemberIri) -> key,
+//              thumbOf(iri|null, info) -> {image?, plan?, color?}, nameOf(key) -> string (the legend)}  icons are drawn as Path2D, cached per key; art is asked once per item and scene
+//   edgesOn   RegExp on the predicate local names drawn by default (else the built-in house/services list)
+//   cardExtra (iri, {label, type, theme}) -> Element|null|Promise   a block in the details card of a node (after the buttons)
+//   sources, source, onSource   [{id, label}], the current id, (id) => void: a "Graph source" switch in the toolbar; the host swaps the views
 //
 // controller (every method that changes the view returns a promise that resolves when the scene is rebuilt)
 //   ready                      promise, resolves when the first scene is on screen (rejects if the graph cannot be read)
@@ -59,6 +64,11 @@
 //                                           zoomed in or for the selection, the hover, the highlight and the neighbours)
 //                               colorBy     'group' (default) | 'class' | 'system' | 'state'
 //                               sizeByDegree true (default) | false
+//                               edgeStrength 'subtle' (default) | 'normal' | 'strong': how loud the edges are. Drawn under the nodes in a muted colour
+//                                           (subtle: about 42 % opacity), hairlines when zoomed out (about 0.7 px below 30 % zoom, today's width at 100 %,
+//                                           bundles on a log scale), the selection's edges and the hovered edge at full colour and drawn last
+//                               nodeArt     'icon' (default) | 'thumbnail' | 'none': a kind icon on every node (needs options.art), or a small tile: an image
+//                                           (art.thumbOf may return {image: ImageBitmap|canvas}), a plan outline ({plan: [[x,y]..]}) or a colour ({color})
 //                               Returns a promise; emits 'options' with the new options. Options can also be given at mount as
 //                               `display`. The layered and grid layouts are computed once per scene (items, links, shape,
 //                               direction) and the routed edges are cached with them.
@@ -117,8 +127,11 @@ const PFX = {
 const GENERIC_CLASS = new Set(['http://www.w3.org/2002/07/owl#NamedIndividual', 'http://www.w3.org/2000/01/rdf-schema#Resource', 'http://www.w3.org/2002/07/owl#Thing']);
 const MAX_TOP = 32; // most clusters shown side by side; the smallest are merged into "Other (n)"
 const NONE = { k: '∅', l: t('(none)') };
-export const DISPLAY_DEFAULTS = { shape: 'box', edges: 'orthogonal', layout: 'grid', direction: 'auto', edgeLabels: false, labelsLow: false, colorBy: 'group', sizeByDegree: true, focus: 0, flowAnim: true, minLegend: false, minCard: false, toolbarMin: false };
-const CHOICES = { shape: ['circle', 'box', 'square'], edges: ['straight', 'curved', 'orthogonal'], layout: ['force', 'layered', 'grid'], direction: ['auto', 'right', 'down'], colorBy: ['group', 'class', 'system', 'state'] };
+export const DISPLAY_DEFAULTS = { shape: 'box', edges: 'orthogonal', layout: 'grid', direction: 'auto', edgeLabels: false, labelsLow: false, colorBy: 'group', sizeByDegree: true, focus: 0, flowAnim: true, minLegend: false, minCard: false, toolbarMin: false, edgeStrength: 'subtle', nodeArt: 'icon' };
+const CHOICES = { shape: ['circle', 'box', 'square'], edges: ['straight', 'curved', 'orthogonal'], layout: ['force', 'layered', 'grid'], direction: ['auto', 'right', 'down'], colorBy: ['group', 'class', 'system', 'state'], edgeStrength: ['subtle', 'normal', 'strong'], nodeArt: ['none', 'icon', 'thumbnail'] };
+// edge look: a = opacity of a quiet edge, mix = how far its colour is pulled toward the theme's neutral tone, wm = width factor
+const EDGE_STRENGTH = { subtle: { a: 0.42, mix: 0.52, wm: 0.9 }, normal: { a: 0.62, mix: 0.3, wm: 1 }, strong: { a: 0.9, mix: 0.08, wm: 1.25 } };
+const ART_P2D = new Map(), DASH_G = [5, 4], DASH_C = [4, 3], DASH_H = [4, 3], NODASH = [];
 const ALIAS = { layout: { clustered: 'force' }, edges: { ortho: 'orthogonal', right: 'orthogonal' } };
 const FONT = 'ui-sans-serif,system-ui,sans-serif';
 const TAU = Math.PI * 2;
@@ -134,7 +147,9 @@ export function normDisplay(o, base = DISPLAY_DEFAULTS) {
 
 // ---------- small helpers ----------
 const termIri = (t) => (t == null ? null : t[0] === '<' ? t.slice(1, -1) : t.startsWith('_:') ? t : null);
-const termLit = (t) => { if (t == null) return null; const m = /^"([\s\S]*)"(?:@[\w-]+|\^\^.*)?$/.exec(t); return m ? m[1] : t; };
+const UESC = { n: '\n', r: '\r', t: '\t', '"': '"', '\\': '\\' };   // N-Triples escapes the engine keeps verbatim in a literal: \u00F3, \U0001F600, \n ...
+const unesc = (s) => (s.indexOf('\\') < 0 ? s : s.replace(/\\u([0-9a-fA-F]{4})|\\U([0-9a-fA-F]{8})|\\([nrt"\\])/g, (_, a, b, c) => (c ? UESC[c] : String.fromCodePoint(parseInt(a || b, 16)))));
+const termLit = (t) => { if (t == null) return null; const m = /^"([\s\S]*)"(?:@[\w-]+|\^\^.*)?$/.exec(t); return m ? unesc(m[1]) : t; };
 const termLang = (t) => { const m = /"@([\w-]+)$/.exec(t || ''); return m ? m[1] : ''; };
 const localName = (iri) => { const m = /[^#/]*$/.exec(iri); return m && m[0] ? m[0] : iri; };
 const nsOf = (iri) => { const i = Math.max(iri.lastIndexOf('#'), iri.lastIndexOf('/')); return i > 0 ? iri.slice(0, i + 1) : iri; };
@@ -153,8 +168,8 @@ const famOf = (local) => FAM.find((f) => f[1].test(local)) || FAM_OTHER;
 const DEFAULT_ON = /^(feeds|controls|drainsTo|hasMember|containsElement|hasSpace|hasStorey|hasElement|bearsOn|mountedOn|contains|hasPart|supplies)$/i;
 
 const THEMES = {
-  dark: { bg: '#0b0e14', panel: '#121826', panel2: '#0e1420', line: '#1e2636', ink: '#e6ecf5', dim: '#8b97ad', accent: '#5db0ff', sel: '#ffd54a', hl: '#33d6ff', halo: 'rgba(11,14,20,.92)' },
-  light: { bg: '#f4f6fa', panel: '#ffffff', panel2: '#eef1f6', line: '#d5dbe6', ink: '#1a2233', dim: '#5b6678', accent: '#1f6fd0', sel: '#c98a00', hl: '#0a8fb5', halo: 'rgba(244,246,250,.92)' },
+  dark: { bg: '#0b0e14', panel: '#121826', panel2: '#0e1420', line: '#1e2636', ink: '#e6ecf5', dim: '#8b97ad', accent: '#5db0ff', sel: '#ffd54a', hl: '#33d6ff', halo: 'rgba(11,14,20,.92)', tone: '#cfd6e4' },
+  light: { bg: '#f4f6fa', panel: '#ffffff', panel2: '#eef1f6', line: '#d5dbe6', ink: '#1a2233', dim: '#5b6678', accent: '#1f6fd0', sel: '#c98a00', hl: '#0a8fb5', halo: 'rgba(244,246,250,.92)', tone: '#1a2233' },
 };
 
 const CSS = `
@@ -200,6 +215,9 @@ const CSS = `
 .gv-pop input[type=checkbox]{height:auto;width:auto}.gv-pop .sw{width:10px;height:3px;border-radius:2px;flex:none}
 .gv-legend{left:6px;bottom:6px;padding:5px 8px;max-width:260px;max-height:70%;overflow:auto;z-index:3}
 .gv-legend div{display:flex;align-items:center;gap:6px;white-space:nowrap}.gv-legend i{width:9px;height:9px;border-radius:50%;flex:none}.gv-legend i.ln{width:14px;height:3px;border-radius:2px}
+.gv-legend .gv-note{display:block;white-space:normal;color:var(--dim);margin-top:4px;max-width:230px}.gv-legend .gv-q{margin-top:4px;height:20px;padding:0 7px}.gv-legend .gv-ic{display:inline-flex;color:var(--ink);flex:none}
+.gv-card .extra{margin:4px 0}.gv-card .extra canvas{position:static;inset:auto;cursor:default;display:block;width:100%;height:46px;margin:3px 0;border:1px solid var(--line);border-radius:5px;background:var(--panel2)}.gv-card .extra .note{color:var(--dim)}
+.gv-src{max-width:150px}
 .gv-card{right:6px;top:6px;bottom:6px;width:250px;z-index:4;overflow:auto;padding:8px 10px}
 .gv-card h3{margin:0 0 2px;font-size:13px;word-break:break-word}.gv-card .iri{color:var(--dim);font-size:10px;word-break:break-all}
 .gv-card .x{position:absolute;right:4px;top:4px;border:0;background:transparent;height:20px}
@@ -252,7 +270,7 @@ export const BUILTIN_GROUPINGS = [
 
 // ---------- the graph, as read through options.query ----------
 class Store {
-  constructor(query) { this.query = query; this.qc = new Map(); }
+  constructor(query, edgesOn) { this.query = query; this.qc = new Map(); this.edgesOn = edgesOn instanceof RegExp ? edgesOn : DEFAULT_ON; }
   async q(sparql) {
     if (this.qc.has(sparql)) return this.qc.get(sparql);
     const r = await this.query(sparql); const rows = (r && r.rows) || []; this.qc.set(sparql, rows); return rows;
@@ -293,7 +311,7 @@ class Store {
       const s = ids.get(termIri(r.s)), o = ids.get(termIri(r.o)); if (s === undefined || o === undefined) continue;
       const pi = termIri(r.p); const key = s + ' ' + pi + ' ' + o; if (seen.has(key)) continue; seen.add(key);
       let p = preds.get(pi);
-      if (p === undefined) { const ln = localName(pi); const f = famOf(ln); p = this.preds.length; preds.set(pi, p); this.preds.push({ iri: pi, local: ln, short: short(pi), count: 0, fam: f[0], color: f[2], on: DEFAULT_ON.test(ln) }); }
+      if (p === undefined) { const ln = localName(pi); const f = famOf(ln); p = this.preds.length; preds.set(pi, p); this.preds.push({ iri: pi, local: ln, short: short(pi), count: 0, fam: f[0], color: f[2], on: this.edgesOn.test(ln) }); }
       this.preds[p].count++;
       const e = { s, p, o }; const ei = this.edges.length; this.edges.push(e); this.out[s].push(ei); this.inn[o].push(ei);
     }
@@ -310,7 +328,7 @@ class Store {
 class GraphView {
   constructor(container, opts) {
     injectCss();
-    this.c = container; this.o = opts || {}; this.store = new Store(opts.query);
+    this.c = container; this.o = opts || {}; this.store = new Store(opts.query, opts.edgesOn);
     this.theme = THEMES[this.o.theme] ? this.o.theme : 'dark';
     this.small = this.o.small || 60;
     this.groupings = BUILTIN_GROUPINGS.map((g) => ({ ...g }));
@@ -323,7 +341,7 @@ class GraphView {
     this.sel = null; this.hover = null; this.ego = null; this.flow = -1; this.listMode = false; this.universe = null;
     this.sub = new Map(); this.q = Promise.resolve(); this.raf = 0; this.frames = 0; this.anim = null; this.pendingFit = null;
     this.colorIdx = new Map(); this.attrCache = new Map(); this.chips = []; this.dead = false; this.expandOrder = [];
-    this.stepCount = 0; this.edgeGeom = [];
+    this.stepCount = 0; this.edgeGeom = []; this._artVer = 0; this._artDrawn = 0; this._seg = null; this._muteC = null; this._ord = null; this._gs = null; this._ordItems = null; this._gsItems = null;
     this.opt = normDisplay(this.o.display); this.min = { legend: this.opt.minLegend, edges: false, display: false, card: this.opt.minCard }; this.focusMore = new Set(); this._focusStubs = []; this._focusHop = new Map(); this._focusParent = new Map(); this._focusHidden = 0; this.focusActive = false; this.sysMap = null; this._arr = null; this.routes = null; this.posVer = 0; this._tw = new Map(); this._aspect = 0;
     this.flowMap = null; this.flowAny = false; this._flowCounts = { edges: 0, flowing: 0, cut: 0 }; this.drawMs = 0; this._flT = 0;
     this.rm = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
@@ -358,8 +376,11 @@ class GraphView {
     this.btnLegend = h('button', { type: 'button', 'aria-pressed': 'false', onclick: () => this._toggleLegend() }, t('Legend'));
     this.btnFit = h('button', { type: 'button', title: t('Fit to view'), onclick: () => this.fit(true) }, t('Fit'));
     this.btnAll = h('button', { type: 'button', title: t('Collapse everything'), onclick: () => this.collapseAll() }, t('Collapse'));
+    const srcs = this.o.sources || [];
+    this.selSource = srcs.length > 1 ? h('select', { class: 'gv-src', 'aria-label': t('Graph source'), title: t('Which graph to show'), onchange: (e) => { const v = e.target.value; e.target.value = this.o.source; if (this.o.onSource) this.o.onSource(v); } },
+      ...srcs.map((s) => h('option', { value: s.id, selected: s.id === this.o.source }, s.label))) : null;
     this.bar = h('div', { class: 'gv-bar', role: 'toolbar', 'aria-label': t('Graph view controls') },
-      this.btnBar, this.selGroup, this.selFlow, this.selFocus, this.btnEdges, this.btnDisp,
+      this.btnBar, this.selSource, this.selGroup, this.selFlow, this.selFocus, this.btnEdges, this.btnDisp,
       h('div', { class: 'gv-search' }, this.inSearch, this.hits), this.btnList, this.btnLegend, this.btnFit, this.btnAll);
     this.crumbs = h('nav', { class: 'gv-crumbs', 'aria-label': t('Path') });
     this.canvas = h('canvas', { tabindex: '0', role: 'img', 'aria-label': t('Clustered graph') });
@@ -377,6 +398,7 @@ class GraphView {
     cv.addEventListener('pointerleave', () => { if (!this.ptr.size) this._setHover(null); this.tip.hidden = true; });
     cv.addEventListener('wheel', (e) => this._wheel(e), { passive: false });
     cv.addEventListener('keydown', (e) => this._key(e));
+    cv.addEventListener('contextmenu', (e) => { e.preventDefault(); if (performance.now() - (this._cmAt || 0) < 700) return; this.openMenu(e.clientX, e.clientY, this._menuTarget(this._local(e))); });
     this.ptr = new Map(); this.drag = null;
     this.ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => this.resize()) : null;
     if (this.ro) this.ro.observe(this.main);
@@ -507,7 +529,7 @@ class GraphView {
     return `hsl(${(i * 137.508 + 20) % 360},${this.theme === 'dark' ? 58 : 62}%,${this.theme === 'dark' ? 60 : 46}%)`;
   }
   _clusterR(count) { return clamp(15 + 4.3 * Math.sqrt(count), 18, 74); }
-  _nodeR(id) { return this.opt.sizeByDegree ? 4.6 + Math.min(5.4, Math.sqrt(this.store.degree[id]) * 0.75) : 6.5; }
+  _nodeR(id) { const a = this.opt.shape !== 'box' && this._artOn(); return this.opt.sizeByDegree ? (a ? 8 : 4.6) + Math.min(a ? 3.6 : 5.4, Math.sqrt(this.store.degree[id]) * 0.75) : (a ? 9.5 : 6.5); }
   _static() { return this.opt.layout !== 'force' || !!(this.ego && this.ego.auto); }
   // "around the selection": the selected node becomes an automatic ego view over the enabled edge types
   _syncFocus() {
@@ -604,12 +626,13 @@ class GraphView {
   _textW(s, font) { const k = font + '|' + s; let w = this._tw.get(k); if (w === undefined) { this.ctx.font = font; w = this.ctx.measureText(s).width; this._tw.set(k, w); } return w; }
   // the footprint of every item for the chosen shape (world units); r stays the radius the force layout works with
   _measure(items) {
-    const S = this.store, shape = this.opt.shape, f = `11px ${FONT}`, fb = `600 11px ${FONT}`;
+    const S = this.store, shape = this.opt.shape, f = `11px ${FONT}`, fb = `600 11px ${FONT}`, art = this._artOn(); this._artVer++;
     for (const it of items) {
-      it.shape = shape; it.sort = it.kind === 'node' ? S.display[it.id] : it.cluster.label;
+      it.shape = shape; it.sort = it.kind === 'node' ? S.display[it.id] : it.cluster.label; it.iw = 0;
       if (shape === 'box') {
-        if (it.kind === 'node') { it.text = trunc(S.display[it.id], 26); it.w = clamp(this._textW(it.text, f) + 20, 54, 210); it.h = this.ego && this.ego.id === it.id ? 26 : 20; }
-        else { it.text = trunc(it.cluster.label, 24); it.badge = String(it.count); it.w = this._textW(it.text, fb) + this._textW(it.badge, f) + 34; it.h = 28; }
+        const a = art ? this._artOf(it) : null, has = !!(a && (a.icon || a.thumb));
+        if (it.kind === 'node') { it.h = this.ego && this.ego.id === it.id ? 26 : 20; it.iw = has ? Math.round(it.h * 0.7) + 4 : 0; it.text = trunc(S.display[it.id], 26); it.w = clamp(this._textW(it.text, f) + 20 + it.iw, 54, 230); }
+        else { it.h = 28; it.iw = has ? Math.round(it.h * 0.7) + 4 : 0; it.text = trunc(it.cluster.label, 24); it.badge = String(it.count); it.w = this._textW(it.text, fb) + this._textW(it.badge, f) + 34 + it.iw; }
         it.r = Math.hypot(it.w, it.h) / 2;
       } else { it.w = it.h = it.r * 2; }
     }
@@ -739,8 +762,8 @@ class GraphView {
         if (prev.focus === 0 && !this._viewBefore) this._viewBefore = { ...this.view };
         this._savePos(); this._scene({ alpha: 0.9, prerun: true });
         if (this.focusActive) this.fit(true); else if (next.focus === 0 && this._viewBefore) { this._animate(this._viewBefore, 400); this._viewBefore = null; }
-      } else if (this.items.length && changed.some((k) => k === 'shape' || k === 'layout' || k === 'sizeByDegree' || (k === 'direction' && next.layout !== 'force'))) { this._savePos(); this._scene({ alpha: 0.9, prerun: true }); this.fit(true); }
-      else { for (const e of this.edges) e._rv = null; if (changed.includes('flowAnim')) this._applyFlow(); if (this.legend) this._renderLegend(); this.requestDraw(); }
+      } else if (this.items.length && changed.some((k) => k === 'shape' || k === 'layout' || k === 'sizeByDegree' || (k === 'nodeArt' && (next.shape === 'box' || prev.nodeArt === 'none' || next.nodeArt === 'none')) || (k === 'direction' && next.layout !== 'force'))) { this._savePos(); this._scene({ alpha: 0.9, prerun: true }); this.fit(true); }
+      else { for (const e of this.edges) e._rv = null; if (changed.includes('nodeArt')) this._artVer++; if (changed.includes('flowAnim')) this._applyFlow(); if (this.legend) this._renderLegend(); this.requestDraw(); }
       this._fillDisp(); this._emit('options', this.getOptions()); return this.getOptions();
     });
   }
@@ -907,7 +930,7 @@ class GraphView {
       if ('text' in f) { this.filter.text = String(f.text || '').trim().toLowerCase(); rebuild = true; }
       if (rebuild) {
         const { classes, text } = this.filter;
-        for (let i = 0; i < S.n; i++) this.universe[i] = (!classes || S.types[i].some((t) => classes.has(t))) && (!text || S.sidx[i].includes(text) || S.iri[i].toLowerCase().includes(text)) ? 1 : 0;
+        for (let i = 0; i < S.n; i++) this.universe[i] = !(this._hidden && this._hidden.has(i)) && (!classes || S.types[i].some((t) => classes.has(t))) && (!text || S.sidx[i].includes(text) || S.iri[i].toLowerCase().includes(text)) ? 1 : 0;
         this.pulled.clear(); this.posCache.clear(); this.layout = new Layout(); this.ego = null;
         await this._buildRoots(); this._scene({ initial: true }); this.fit(false);
       } else { this._savePos(); this._scene({ alpha: 0.5 }); }
@@ -922,7 +945,7 @@ class GraphView {
   }
   highlight(iris) { this.hl = new Set((iris || []).map((i) => this.store.nodeId(i)).filter((i) => i >= 0)); this._renderUi(); this.requestDraw(); return Promise.resolve(); }
   setList(on) { this.listMode = !!on; this.btnList.setAttribute('aria-pressed', String(this.listMode)); this._renderUi(); this.requestDraw(); return Promise.resolve(); }
-  updateStates() { this.requestDraw(); }
+  updateStates() { this._artVer++; this.requestDraw(); }
   // the supply state of every feeds / from / to edge as options.flowOf says it, counted per pair of items (supplier > consumer)
   _buildFlow() {
     const fo = this.o.flowOf, S = this.store; this.flowMap = null;
@@ -1109,18 +1132,22 @@ Object.assign(GraphView.prototype, {
   },
   _neighbourSet(idx) { const s = new Set([idx]); for (const e of this.edges) { if (e.a === idx) s.add(e.b); else if (e.b === idx) s.add(e.a); } return s; },
 
-  // dots that travel along a polyline (screen pixels) from its start to its end, or the other way when fl.back; constant speed
-  _dots(ctx, pts, fl, color, ring) {
-    let P = pts; if (!P || P.length < 2) return; if (fl.back) P = P.slice().reverse();
-    const seg = []; let L = 0; for (let i = 1; i < P.length; i++) { const d = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); seg.push(d); L += d; }
+  // dots that travel along a polyline (screen pixels) from its start to its end, or the other way when fl.back; constant speed.
+  // Reuses one segment buffer (no allocation per frame); u (0..1) is the zoom factor: the dots shrink and thin out when zoomed out.
+  _dots(ctx, P, fl, color, ring, u) {
+    const m = P ? P.length : 0; if (m < 2) return;
+    const seg = this._seg || (this._seg = []); let L = 0;
+    for (let i = 1; i < m; i++) { const a = P[i - 1], b = P[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]); seg[i - 1] = d; L += d; }
     if (L < 16) return;
-    const n = fl.flow, spacing = clamp(30 - 3 * Math.log2(n + 1), 14, 30), r = 2.4 + Math.min(1.8, Math.log2(n) * 0.5);
+    const back = !!fl.back, n = fl.flow, sz = 0.55 + 0.45 * u;
+    const spacing = clamp(30 - 3 * Math.log2(n + 1), 14, 30) * (1 + (1 - u) * 0.9), r = (2.0 + Math.min(1.4, Math.log2(n) * 0.4)) * sz;
     const off = this.rm.matches ? spacing / 2 : (performance.now() * 0.06) % spacing;
-    ctx.globalAlpha = 1; ctx.fillStyle = fl.color || color; ctx.strokeStyle = ring; ctx.lineWidth = 1;
+    ctx.globalAlpha = 1; ctx.fillStyle = fl.color || color; ctx.strokeStyle = ring; ctx.lineWidth = 0.6 + 0.4 * sz;
     let i = 0, acc = 0;
     for (let d = off; d < L; d += spacing) {
-      while (i < seg.length - 1 && acc + seg[i] < d) { acc += seg[i]; i++; }
-      const u = seg[i] ? (d - acc) / seg[i] : 0, x = P[i][0] + (P[i + 1][0] - P[i][0]) * u, y = P[i][1] + (P[i + 1][1] - P[i][1]) * u;
+      while (i < m - 2 && acc + seg[back ? m - 2 - i : i] < d) { acc += seg[back ? m - 2 - i : i]; i++; }
+      const si = back ? m - 2 - i : i, a = back ? P[si + 1] : P[si], b = back ? P[si] : P[si + 1], sl = seg[si];
+      const q = sl ? (d - acc) / sl : 0, x = a[0] + (b[0] - a[0]) * q, y = a[1] + (b[1] - a[1]) * q;
       ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); ctx.stroke();
     }
   },
@@ -1131,39 +1158,124 @@ Object.assign(GraphView.prototype, {
     const hw = it._sw / 2 + pad, hh = it._sh / 2 + pad, r = Math.min(it.shape === 'box' ? 6 * clamp(this.view.k, 0.5, 1.4) : 2.5, hh, hw);
     if (ctx.roundRect) ctx.roundRect(cx - hw, cy - hh, hw * 2, hh * 2, r); else ctx.rect(cx - hw, cy - hh, hw * 2, hh * 2);
   },
+  // an edge colour that recedes: the family colour mixed toward the theme's neutral tone (cached)
+  _mute(color) {
+    const key = this.theme + this.opt.edgeStrength + color, c = this._muteC || (this._muteC = new Map()); let v = c.get(key); if (v !== undefined) return v;
+    const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color); v = color;
+    if (m) {
+      const x = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1], rgb = [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16));
+      const tone = [0, 2, 4].map((i) => parseInt(this._T.tone.slice(1 + i, 3 + i), 16)), s = EDGE_STRENGTH[this.opt.edgeStrength] || EDGE_STRENGTH.subtle, mix = clamp(s.mix + (this.theme === 'light' ? 0.18 : 0), 0, 0.9);
+      v = `rgb(${rgb.map((q, i) => Math.round(q * (1 - mix) + tone[i] * mix)).join(',')})`;
+    }
+    c.set(key, v); return v;
+  },
+
+  // ----- icons and thumbnails (options.art: {paths, iconOf, clusterIconOf, thumbOf, nameOf}) -----
+  _artOn() { return this.opt.nodeArt !== 'none' && !!(this.o.art && this.o.art.paths); },
+  _p2d(key) {
+    const P = this.o.art && this.o.art.paths; if (!P || typeof Path2D !== 'function') return null;
+    let p = ART_P2D.get(P[key]); if (p !== undefined) return p; p = null; const src = P[key];
+    if (src) {
+      p = new Path2D();
+      for (const m of src.matchAll(/<(path|rect|circle)\b([^>]*)>/g)) {
+        const a = {}; for (const x of m[2].matchAll(/([\w-]+)="([^"]*)"/g)) a[x[1]] = x[2];
+        if (m[1] === 'path') p.addPath(new Path2D(a.d || ''));
+        else if (m[1] === 'rect') { const rx = +(a.rx || 0); if (rx && p.roundRect) p.roundRect(+a.x, +a.y, +a.width, +a.height, rx); else p.rect(+a.x, +a.y, +a.width, +a.height); }
+        else { p.moveTo(+a.cx + +a.r, +a.cy); p.arc(+a.cx, +a.cy, +a.r, 0, TAU); }
+      }
+    }
+    ART_P2D.set(src, p); return p;
+  },
+  // what an item shows: {icon: key|null, thumb: {image?, color?, plan?}|null}; asked once per scene (_artVer)
+  _artOf(it) {
+    if (it._artV === this._artVer) return it._art;
+    const A = this.o.art, S = this.store; let a = { icon: null, thumb: null };
+    if (A) {
+      try {
+        const thumb = this.opt.nodeArt === 'thumbnail' && A.thumbOf;
+        if (it.kind === 'node') {
+          const iri = S.iri[it.id], info = { kind: 'node', type: S.primary[it.id], grouping: this.grp && this.grp.id };
+          a = { icon: (A.iconOf && A.iconOf(iri, info)) || null, thumb: (thumb && A.thumbOf(iri, info)) || null };
+        } else if (it.cluster.stub) a = { icon: 'more', thumb: null };
+        else {
+          const c = it.cluster, lv = this.grp.levels[c.level] || {}, m0 = c.members[0], iri0 = m0 != null ? S.iri[m0] : null;
+          const info = { kind: 'cluster', grouping: this.grp.id, level: c.level, levelType: lv.type || (lv.predicate ? 'predicate' : 'sparql'), key: c.key, label: c.label, type: m0 != null ? S.primary[m0] : null, members: c.members.length };
+          const icon = (A.clusterIconOf && A.clusterIconOf(info, iri0)) || (iri0 && A.iconOf && A.iconOf(iri0, { kind: 'node', type: info.type, grouping: info.grouping })) || null;
+          a = { icon, thumb: (thumb && A.thumbOf(/^https?:/.test(String(c.key)) ? c.key : null, info)) || null };
+        }
+      } catch { a = { icon: null, thumb: null }; }
+    }
+    it._art = a; it._artV = this._artVer; return a;
+  },
+  _icon(ctx, key, cx, cy, size, color, alpha, halo) {
+    const p = this._p2d(key); if (!p || size < 9) return false;
+    const sc = size / 24, lw = clamp(size / 11, 1, 1.8) / sc;
+    ctx.save(); ctx.translate(cx - size / 2, cy - size / 2); ctx.scale(sc, sc); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    if (halo) { ctx.globalAlpha = alpha * 0.5; ctx.strokeStyle = halo; ctx.lineWidth = lw + 1.8 / sc; ctx.stroke(p); }
+    ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.stroke(p); ctx.restore(); return true;
+  },
+  // a rounded tile (or a disc) with the thumbnail: an image, a plan outline or a colour; returns true when the icon should go on it
+  _tile(ctx, a, cx, cy, s, col, alpha, round) {
+    const T = this._T, x = cx - s / 2, y = cy - s / 2, th = a.thumb; let plain = true;
+    ctx.save(); ctx.globalAlpha = alpha; ctx.beginPath();
+    if (round) ctx.arc(cx, cy, s / 2, 0, TAU); else if (ctx.roundRect) ctx.roundRect(x, y, s, s, Math.max(2, s * 0.22)); else ctx.rect(x, y, s, s);
+    ctx.clip();
+    if (th && th.image) { try { ctx.drawImage(th.image, x, y, s, s); plain = false; } catch { ctx.fillStyle = th.color || col; ctx.fillRect(x, y, s, s); } }
+    else if (th && th.plan && th.plan.length > 2) {
+      ctx.fillStyle = T.panel2; ctx.fillRect(x, y, s, s);
+      let bb = th._bb; if (!bb) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of th.plan) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); } bb = th._bb = { x0, y0, w: Math.max(1e-6, x1 - x0), h: Math.max(1e-6, y1 - y0) }; }
+      const sc = (s - 4) / Math.max(bb.w, bb.h), ox = cx - (bb.w * sc) / 2, oy = cy - (bb.h * sc) / 2;
+      ctx.beginPath(); th.plan.forEach((q, i) => { const px = ox + (q[0] - bb.x0) * sc, py = oy + (q[1] - bb.y0) * sc; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }); ctx.closePath();
+      ctx.globalAlpha = alpha * 0.45; ctx.fillStyle = th.color || col; ctx.fill(); ctx.globalAlpha = alpha; ctx.strokeStyle = th.color || col; ctx.lineWidth = 1.2; ctx.stroke(); plain = false;
+    } else { ctx.fillStyle = (th && th.color) || col; ctx.fillRect(x, y, s, s); }
+    ctx.restore();
+    ctx.globalAlpha = alpha * 0.55; ctx.strokeStyle = T.ink; ctx.lineWidth = 0.8; ctx.beginPath();
+    if (round) ctx.arc(cx, cy, s / 2, 0, TAU); else if (ctx.roundRect) ctx.roundRect(x, y, s, s, Math.max(2, s * 0.22)); else ctx.rect(x, y, s, s);
+    ctx.stroke(); ctx.globalAlpha = 1; return plain;
+  },
+  // the art of an item at a screen centre; returns true when something was drawn. onFill: the item is a coloured disc or square (icon in white)
+  _drawArt(ctx, it, cx, cy, size, col, alpha, onFill, round) {
+    const a = this._artOf(it); if (!a || (!a.icon && !a.thumb)) return false;
+    let done = false;
+    if (this.opt.nodeArt === 'thumbnail' && size >= 6) {
+      const plain = this._tile(ctx, a, cx, cy, size, col, alpha, round); done = true;
+      if (plain && a.icon && size >= 11) this._icon(ctx, a.icon, cx, cy, size * 0.66, '#ffffff', alpha, 'rgba(0,0,0,.7)');
+    } else if (a.icon) done = this._icon(ctx, a.icon, cx, cy, size, onFill ? '#ffffff' : this._T.ink, alpha, onFill ? 'rgba(0,0,0,.7)' : null);
+    if (done) this._artDrawn++;
+    return done;
+  },
 
   // ----- drawing -----
+  // order: cluster backgrounds, edges (quiet ones, flowing ones, the selection's, the hovered one), nodes, labels, overlays (group tabs, cut marks, edge labels)
   _draw() {
     const ctx = this.ctx, T = this._T, v = this.view, W = this.W, H = this.H, dpr = this.dpr, items = this.items, S = this.store;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
     if (!items.length) return;
-    const k = v.k, X = (x) => x * k + v.x, Y = (y) => y * k + v.y;
+    const k = v.k, X = (x) => x * k + v.x, Y = (y) => y * k + v.y; this._artDrawn = 0;
     const hoverIdx = this.hover ? items.findIndex((i) => i.key === this.hover) : -1, selIdx = this._selIdx();
     const focusIdx = hoverIdx >= 0 ? hoverIdx : (this.focusActive ? -1 : selIdx); const focusSet = focusIdx >= 0 ? this._neighbourSet(focusIdx) : null;
     const hlc = new Map(); if (this.hl.size) for (const id of this.hl) { const i = this.owner[id]; if (i >= 0) hlc.set(i, (hlc.get(i) || 0) + 1); }
     ctx.lineJoin = 'round';
-    // expanded clusters
-    this.chips = [];
-    const gs = [...this.layout.groups.values()].filter((g) => g.key).sort((a, b) => a.depth - b.depth);
+    // 1. expanded clusters: the tinted box; the tab with the name is drawn last (overlay)
+    const tabs = [], chipsNow = []; this.chips = chipsNow;
+    if (this._gsV !== this.posVer || this._gsItems !== items) { this._gs = [...this.layout.groups.values()].filter((g) => g.key).sort((a, b) => a.depth - b.depth); this._gsV = this.posVer; this._gsItems = items; }
     ctx.font = '600 11px ui-sans-serif,system-ui,sans-serif'; ctx.textBaseline = 'middle';
-    for (const g of gs) {
+    for (const g of this._gs) {
       const c = this.byId.get(g.key.slice(2)); if (!c) continue; const col = this._colorKey(this._topOf(c).key, null);
       const q = this.layout.rects && this.layout.rects.get(g.key);
       const cx = X(g.x), cy = Y(g.y), r = g.r * k; if (cx + r < 0 || cy + r < 0 || cx - r > W || cy - r > H) continue;
       ctx.beginPath();
       if (q) { const rx = X(q.x0), ry = Y(q.y0), rw = (q.x1 - q.x0) * k, rh = (q.y1 - q.y0) * k; if (ctx.roundRect) ctx.roundRect(rx, ry, rw, rh, Math.min(12, 12 * k)); else ctx.rect(rx, ry, rw, rh); } else ctx.arc(cx, cy, r, 0, 6.2832);
       ctx.globalAlpha = 0.07; ctx.fillStyle = col; ctx.fill();
-      ctx.globalAlpha = 0.5; ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      ctx.globalAlpha = 0.5; ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.setLineDash(DASH_G); ctx.stroke(); ctx.setLineDash(NODASH); ctx.globalAlpha = 1;
       const txt = '▾ ' + trunc(c.label, 26) + ' · ' + c.members.length; const w = ctx.measureText(txt).width + 12, hh = 17;
       let bx = q ? X(q.x0) + 10 : cx - w / 2, by = q ? Y(q.y0) - 1 : cy - r - hh / 2 - 1; if (by < 2) by = clamp(q ? Y(q.y0) + 3 : cy - r + 3, 2, H - hh - 2);
       bx = clamp(bx, 2, Math.max(2, W - w - 2));
-      ctx.fillStyle = T.panel; ctx.globalAlpha = 0.92; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(bx, by, w, hh, 8) : ctx.rect(bx, by, w, hh); ctx.fill(); ctx.globalAlpha = 1;
-      ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = T.ink; ctx.textAlign = 'left'; ctx.fillText(txt, bx + 6, by + hh / 2 + 0.5);
-      this.chips.push({ x: bx, y: by, w, h: hh, id: c.id });
+      tabs.push({ bx, by, w, hh, txt, col }); chipsNow.push({ x: bx, y: by, w, h: hh, id: c.id });
     }
-    // edges: straight, curved or right-angled; the ends sit on the outline of the shape
-    const style = this.opt.edges, labelQ = [], cutMarks = [];
+    // 2. edges: straight, curved or right-angled; the ends sit on the outline of the shape. Quiet, muted and thin when zoomed out
+    const style = this.opt.edges, labelQ = [], cutMarks = [], ES = EDGE_STRENGTH[this.opt.edgeStrength] || EDGE_STRENGTH.subtle;
+    const u = clamp((Math.log(k) - Math.log(0.3)) / -Math.log(0.3), 0, 1), grow = k > 1 ? clamp(1 + 0.18 * Math.log(k), 1, 1.3) : 1, HAIR = 0.7, flowOn = this.opt.flowAnim;
     const anchor = (it, cx, cy, tx, ty, pad) => {
       let dx = tx - cx, dy = ty - cy; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
       if (it.shape === 'circle') { const r = Math.max(it.r * k, it.kind === 'node' ? 2.2 : 6) + pad; return [cx + dx * r, cy + dy * r]; }
@@ -1190,47 +1302,59 @@ Object.assign(GraphView.prototype, {
       }
       const l = p[p.length - 1]; ctx.lineTo(l[0], l[1]);
     };
+    // pixel alignment of the right-angled runs: an odd number of device pixels is centred on a pixel, an even one on a pixel edge
+    const snap = (x, nd) => (nd % 2 ? (Math.floor(x * dpr) + 0.5) / dpr : Math.round(x * dpr) / dpr);
     const drawEdges = (pass) => {
       for (const e of this.edges) {
-        if (!!e.sel !== pass) continue;
+        const hov = e === this.hoverEdge, fl = flowOn ? e._fl : null, inc = focusIdx >= 0 && (e.a === focusIdx || e.b === focusIdx);
+        const ep = hov ? 3 : e.sel || inc ? 2 : fl && fl.flow ? 1 : 0; if (ep !== pass) continue;
         const inFocus = !focusSet || e.sel || (focusSet.has(e.a) && focusSet.has(e.b) && (e.a === focusIdx || e.b === focusIdx));
-        const cl = !e.both && !e.sel; const hov = e === this.hoverEdge;
-        let wd = e.sel ? 1.6 + Math.min(2.2, Math.log2(e.n + 1) * 0.7) : cl ? 1.2 + Math.min(6, Math.log2(e.n + 1) * 1.05) : 0.9 + Math.min(1.6, Math.log2(e.n) * 0.5);
-        if (hov) wd += 1.5;
-        let ex, ey, ux, uy, len, lx, ly;
-        ctx.globalAlpha = hov || e.sel ? 0.95 : inFocus ? (cl ? 0.55 : 0.5) : 0.07; ctx.strokeStyle = e.color; ctx.lineWidth = wd;
-        const fl = this.opt.flowAnim ? e._fl : null, fstate = fl ? (fl.flow ? 'flow' : fl.cut && !fl.idle ? 'cut' : 'idle') : null;
-        if (fstate === 'cut') { ctx.globalAlpha *= 0.5; ctx.setLineDash([5, 4]); } else if (fstate === 'flow') { ctx.globalAlpha = Math.min(1, ctx.globalAlpha + 0.3); ctx.lineWidth = wd + 0.5; }
+        const cl = !e.both && !e.sel, strong = hov || e.sel || inc;
+        const wd = e.sel ? 1.4 + Math.min(1.6, Math.log2(e.n + 1) * 0.5) : cl ? 0.9 + 1.2 * Math.log10(e.n + 1) : 0.9 + Math.min(1.2, Math.log2(e.n) * 0.45);
+        let w = e.sel ? 1.1 + (wd - 1.1) * u : (Math.min(HAIR, wd) + (wd * ES.wm - Math.min(HAIR, wd)) * u); w = Math.min(w * grow, cl || e.sel ? 6 : 3.4);
+        if (inc && !e.sel) w = Math.max(w, 1.1 + 0.5 * u);
+        if (hov) w = Math.max(w, 1.4) + 1.2;
+        let al = strong ? 0.95 : inFocus ? ES.a : 0.06;
+        const fstate = fl ? (fl.flow ? 'flow' : fl.cut && !fl.idle ? 'cut' : 'idle') : null;
+        if (fstate === 'cut') { if (!strong) al *= 0.7; ctx.setLineDash(DASH_C); } else if (fstate === 'flow' && !strong) { al = Math.min(1, al + 0.12); w += 0.2; }
+        ctx.globalAlpha = al; ctx.strokeStyle = strong ? e.color : this._mute(e.color); ctx.lineWidth = w;
+        const nd = Math.max(1, Math.round(w * dpr));
+        let ex, ey, ux, uy, len, lx, ly, pts;
         if (style === 'orthogonal') {
-          const sp = e._sp = this._route(e).map((q) => [X(q[0]), Y(q[1])]); e._g = null;
-          roundPoly(sp); ctx.stroke();
+          const poly = this._route(e); let sp = e._sp;
+          if (!sp || e._spP !== this.posVer || e._spX !== v.x || e._spY !== v.y || e._spK !== k || e._spN !== nd || e._spL !== poly.length) {
+            if (!sp || sp.length !== poly.length) sp = e._sp = poly.map(() => [0, 0]);
+            for (let i = 0; i < poly.length; i++) { sp[i][0] = snap(X(poly[i][0]), nd); sp[i][1] = snap(Y(poly[i][1]), nd); }
+            e._spP = this.posVer; e._spX = v.x; e._spY = v.y; e._spK = k; e._spN = nd; e._spL = poly.length;
+          }
+          e._g = null; roundPoly(sp); ctx.stroke(); pts = sp;
           const m = sp.length; ex = sp[m - 1][0]; ey = sp[m - 1][1]; const ddx = ex - sp[m - 2][0], ddy = ey - sp[m - 2][1], dl = Math.hypot(ddx, ddy) || 1; ux = ddx / dl; uy = ddy / dl;
           len = 0; let best = 0; for (let i = 1; i < m; i++) { const sl = Math.hypot(sp[i][0] - sp[i - 1][0], sp[i][1] - sp[i - 1][1]); len += sl; if (sl > best) { best = sl; lx = (sp[i][0] + sp[i - 1][0]) / 2; ly = (sp[i][1] + sp[i - 1][1]) / 2; } }
         } else {
           const G = geo(e); ctx.beginPath(); ctx.moveTo(G.x0, G.y0); ctx.quadraticCurveTo(G.cx, G.cy, G.x1, G.y1); ctx.stroke();
           ex = G.x1; ey = G.y1; ux = G.ex; uy = G.ey; len = G.len; lx = 0.25 * G.x0 + 0.5 * G.cx + 0.25 * G.x1; ly = 0.25 * G.y0 + 0.5 * G.cy + 0.25 * G.y1;
+          if (fstate === 'flow') { const cp = e._cp || (e._cp = Array.from({ length: 15 }, () => [0, 0])); for (let i = 0; i <= 14; i++) { const q = i / 14, r = 1 - q; cp[i][0] = r * r * G.x0 + 2 * r * q * G.cx + q * q * G.x1; cp[i][1] = r * r * G.y0 + 2 * r * q * G.cy + q * q * G.y1; } pts = cp; }
         }
-        if (fstate === 'cut') ctx.setLineDash([]);
-        if (len > 26 && (inFocus || hov)) {
-          const al = 4 + wd * 1.1; ctx.fillStyle = e.color; ctx.beginPath(); ctx.moveTo(ex, ey);
-          ctx.lineTo(ex - ux * al - uy * al * 0.5, ey - uy * al + ux * al * 0.5); ctx.lineTo(ex - ux * al + uy * al * 0.5, ey - uy * al - ux * al * 0.5); ctx.fill();
+        if (fstate === 'cut') ctx.setLineDash(NODASH);
+        const ah = (3.2 + w * 1.1) * (0.5 + 0.5 * u);
+        if (len > 26 && (inFocus || hov) && (ah >= 3.6 || strong)) {
+          const as = Math.max(ah, 3.6); ctx.fillStyle = strong ? e.color : this._mute(e.color); ctx.beginPath(); ctx.moveTo(ex, ey);
+          ctx.lineTo(ex - ux * as - uy * as * 0.5, ey - uy * as + ux * as * 0.5); ctx.lineTo(ex - ux * as + uy * as * 0.5, ey - uy * as - ux * as * 0.5); ctx.fill();
         }
-        if (fstate === 'flow' && (inFocus || hov)) {
-          const pts = style === 'orthogonal' ? e._sp : (() => { const G = e._g, o = []; for (let i = 0; i <= 14; i++) { const u = i / 14, v = 1 - u; o.push([v * v * G.x0 + 2 * v * u * G.cx + u * u * G.x1, v * v * G.y0 + 2 * v * u * G.cy + u * u * G.y1]); } return o; })();
-          this._dots(ctx, pts, fl, e.color, T.bg);
-        } else if (fstate === 'cut' && fl.boundary && inFocus && lx != null) cutMarks.push([lx, ly]);
-        if (this.opt.edgeLabels && (inFocus || hov) && len > 56 && lx > -40 && ly > -20 && lx < W + 40 && ly < H + 20) {
+        if (fstate === 'flow' && (inFocus || hov)) this._dots(ctx, pts, fl, e.color, T.bg, u);
+        else if (fstate === 'cut' && fl.boundary && inFocus && lx != null) cutMarks.push(lx, ly);
+        if (this.opt.edgeLabels && (inFocus || hov) && (k >= 0.7 || strong) && len > 56 && lx > -40 && ly > -20 && lx < W + 40 && ly < H + 20) {
           const top = [...e.preds.entries()].sort((a, b) => b[1] - a[1])[0];
           labelQ.push({ x: lx, y: ly, text: S.preds[top[0]].local + (e.n > 1 ? ' ×' + e.n : ''), color: e.color, hov, sel: e.sel });
         }
       }
       ctx.globalAlpha = 1;
     };
-    drawEdges(false); drawEdges(true);
-    // clusters then nodes
-    const labels = [], box = this.opt.shape === 'box', fpx = 11 * k, textOn = fpx >= (this.opt.labelsLow ? 4 : 5.5);
-    const order = [...items.keys()].sort((a, b) => (items[a].kind === 'node') - (items[b].kind === 'node'));
-    for (const i of order) {
+    drawEdges(0); drawEdges(1); drawEdges(2); drawEdges(3);
+    // 3. clusters then nodes: an opaque plate first, so nothing under a node (an edge, a tint) shows through it
+    const labels = [], box = this.opt.shape === 'box', fpx = 11 * k, textOn = fpx >= (this.opt.labelsLow ? 4 : 5.5), artOn = this._artOn();
+    if (this._ordItems !== items) { this._ord = [...items.keys()].sort((a, b) => (items[a].kind === 'node') - (items[b].kind === 'node')); this._ordItems = items; }
+    for (const i of this._ord) {
       const it = items[i]; const sx = X(it.x), sy = Y(it.y);
       let rs, sw, sh;
       if (it.shape === 'circle') { rs = Math.max(it.r * k, it.kind === 'node' ? 2.2 : 6); sw = sh = rs * 2; }
@@ -1238,32 +1362,38 @@ Object.assign(GraphView.prototype, {
       it._sx = sx; it._sy = sy; it._rs = rs; it._sw = sw; it._sh = sh;
       if (sx + sw / 2 < -20 || sy + sh / 2 < -20 || sx - sw / 2 > W + 20 || sy - sh / 2 > H + 20) { it._off = true; continue; } it._off = false;
       const dim = (focusSet && !focusSet.has(i)) || (it.noflow && this.flow >= 0 && !hlc.has(i) && i !== selIdx); const col = this._itemColor(it); const st = this._stateOf(it);
+      ctx.globalAlpha = 1; this._shapePath(ctx, it, sx, sy, 0); ctx.fillStyle = T.bg; ctx.fill();
       ctx.globalAlpha = dim ? 0.22 : 1;
-      const showSel = i === selIdx || i === hoverIdx;
+      const showSel = i === selIdx || i === hoverIdx, da = dim ? 0.3 : 1;
       if (it.kind === 'cluster') {
         this._shapePath(ctx, it, sx, sy, 0); ctx.fillStyle = col; ctx.globalAlpha = dim ? 0.06 : box ? 0.2 : 0.24; ctx.fill(); ctx.globalAlpha = dim ? 0.3 : 1; ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.stroke();
-        const h = hlc.get(i); if (h) { ctx.strokeStyle = T.hl; ctx.lineWidth = 2.4; ctx.setLineDash([4, 3]); this._shapePath(ctx, it, sx, sy, 3); ctx.stroke(); ctx.setLineDash([]); }
+        const h = hlc.get(i); if (h) { ctx.strokeStyle = T.hl; ctx.lineWidth = 2.4; ctx.setLineDash(DASH_H); this._shapePath(ctx, it, sx, sy, 3); ctx.stroke(); ctx.setLineDash(NODASH); }
         if (box && textOn) {
-          ctx.globalAlpha = dim ? 0.3 : 1; const fs = clamp(fpx, 5, 30), padx = 9 * k;
-          ctx.font = `600 ${fs}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = T.ink;
-          const bw = ctx.measureText(it.badge).width + 10 * k; ctx.fillText(it.text, sx - sw / 2 + padx, sy + 0.5);
+          ctx.globalAlpha = da; const fs = clamp(fpx, 5, 30), padx = 9 * k; let tx = sx - sw / 2 + padx;
+          if (artOn && it.iw && this._drawArt(ctx, it, sx - sw / 2 + 7 * k + (it.iw - 4) * k / 2, sy, (it.iw - 4) * k, col, da, false, false)) tx += it.iw * k;
+          ctx.font = `600 ${fs}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = T.ink; ctx.globalAlpha = da;
+          const bw = ctx.measureText(it.badge).width + 10 * k; ctx.fillText(it.text, tx, sy + 0.5);
           const bx = sx + sw / 2 - padx / 2 - bw, bh = sh * 0.56; ctx.globalAlpha = dim ? 0.1 : 0.35; ctx.fillStyle = col; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(bx, sy - bh / 2, bw, bh, bh / 2); else ctx.rect(bx, sy - bh / 2, bw, bh); ctx.fill();
-          ctx.globalAlpha = dim ? 0.3 : 1; ctx.fillStyle = T.ink; ctx.font = `${fs}px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText(it.badge, bx + bw / 2, sy + 0.5);
+          ctx.globalAlpha = da; ctx.fillStyle = T.ink; ctx.font = `${fs}px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText(it.badge, bx + bw / 2, sy + 0.5);
           const hh = hlc.get(i); if (hh) { ctx.textAlign = 'right'; ctx.fillStyle = T.hl; ctx.fillText(hh + '★', bx - 3, sy + 0.5); }
-        }
+        } else if (box && artOn && it.iw) this._drawArt(ctx, it, sx - sw / 2 + 7 * k + (it.iw - 4) * k / 2, sy, (it.iw - 4) * k, col, da, false, false);
       } else if (box) {
         this._shapePath(ctx, it, sx, sy, 0); ctx.fillStyle = T.panel; ctx.fill();
         if (st) { ctx.globalAlpha = dim ? 0.06 : 0.28; ctx.fillStyle = st.color; ctx.fill(); ctx.globalAlpha = dim ? 0.22 : 1; }
         ctx.save(); this._shapePath(ctx, it, sx, sy, 0); ctx.clip(); ctx.fillStyle = col; ctx.fillRect(sx - sw / 2, sy - sh / 2, clamp(5 * k, 2, 8), sh); ctx.restore();
         this._shapePath(ctx, it, sx, sy, 0); ctx.lineWidth = st ? 2 : 1; ctx.strokeStyle = st ? st.color : col; ctx.globalAlpha = dim ? 0.22 : st ? 1 : 0.7; ctx.stroke(); ctx.globalAlpha = dim ? 0.22 : 1;
         if (hlc.has(i)) { ctx.strokeStyle = T.hl; ctx.lineWidth = 2.4; this._shapePath(ctx, it, sx, sy, 3); ctx.stroke(); }
+        let tx = sx - sw / 2 + clamp(5 * k, 2, 8) + 5 * k + 1;
+        if (artOn && it.iw && (textOn || showSel)) { const isz = (it.iw - 4) * k; if (this._drawArt(ctx, it, sx - sw / 2 + 8 * k + isz / 2, sy, isz, col, dim ? 0.3 : 1, false, false)) tx += it.iw * k; }
+        else if (artOn && it.iw) this._drawArt(ctx, it, sx - sw / 2 + 8 * k + (it.iw - 4) * k / 2, sy, (it.iw - 4) * k, col, dim ? 0.3 : 1, false, false);
         if (textOn || showSel) {
           const fs = clamp(Math.max(fpx, showSel ? 8 : 0), 5, 30); ctx.font = `${fs}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = T.ink;
-          ctx.fillText(it.text, sx - sw / 2 + clamp(5 * k, 2, 8) + 5 * k + 1, sy + 0.5);
+          ctx.fillText(it.text, tx, sy + 0.5);
         }
       } else {
         this._shapePath(ctx, it, sx, sy, 0); ctx.fillStyle = st ? st.color : col; ctx.fill();
         ctx.lineWidth = st ? 2 : 1; ctx.strokeStyle = st ? col : T.bg; ctx.stroke();
+        if (artOn && rs >= 7) this._drawArt(ctx, it, sx, sy, it.shape === 'circle' ? rs * 1.25 : sw * 0.72, col, dim ? 0.3 : 1, true, it.shape === 'circle');
         if (hlc.has(i)) { ctx.strokeStyle = T.hl; ctx.lineWidth = 2.4; this._shapePath(ctx, it, sx, sy, 3); ctx.stroke(); }
       }
       if (i === selIdx) { ctx.globalAlpha = 1; ctx.strokeStyle = T.sel; ctx.lineWidth = 2.6; this._shapePath(ctx, it, sx, sy, 4); ctx.stroke(); }
@@ -1275,7 +1405,7 @@ Object.assign(GraphView.prototype, {
       if (it.kind === 'cluster') { const h = hlc.get(i); labels.push({ i, it, pr, name: baseName, count: it.count, hl: h || 0, dim }); }
       else if (pr > 2 || (!dim && (this.opt.labelsLow || (rs >= 6.5 && k >= 1.1)))) labels.push({ i, it, pr, name: baseName, dim });
     }
-    // labels with a halo, placed greedily by priority
+    // 4. labels with a halo, placed greedily by priority
     labels.sort((a, b) => b.pr - a.pr || (b.it.count || 0) - (a.it.count || 0));
     const placed = []; const hit = (r) => { for (const p of placed) if (r.x < p.x + p.w && r.x + r.w > p.x && r.y < p.y + p.h && r.y + r.h > p.y) return true; return false; };
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3.2; ctx.strokeStyle = T.halo;
@@ -1283,10 +1413,12 @@ Object.assign(GraphView.prototype, {
       const it = L.it, sx = it._sx, sy = it._sy, rs = it._rs; if (it._off) continue;
       ctx.globalAlpha = L.dim ? 0.3 : 1;
       if (it.kind === 'cluster') {
-        const inside = rs >= 24; ctx.font = `600 ${inside ? clamp(rs / 3.2, 10, 13) : 11}px ui-sans-serif,system-ui,sans-serif`;
+        const inside = rs >= 24, ic = inside && artOn && this._artOf(it).icon && rs >= 27; ctx.font = `600 ${inside ? clamp(rs / 3.2, 10, 13) : 11}px ui-sans-serif,system-ui,sans-serif`;
         let name = trunc(L.name, inside ? Math.max(6, Math.floor(rs / 3.6)) : 26);
         if (inside) {
-          ctx.fillStyle = T.ink; ctx.fillText(name, sx, sy - 6); ctx.font = '11px ui-sans-serif,system-ui,sans-serif'; ctx.fillStyle = T.dim; ctx.fillText(String(L.count) + (L.hl ? ' · ' + L.hl + '★' : ''), sx, sy + 8);
+          if (ic) this._drawArt(ctx, it, sx, sy - rs * 0.42, Math.min(rs * 0.6, 20), this._itemColor(it), L.dim ? 0.3 : 1, false, false);
+          const dy = ic ? 5 : 0; ctx.globalAlpha = L.dim ? 0.3 : 1; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = T.ink; ctx.fillText(name, sx, sy - 6 + dy); ctx.font = '11px ui-sans-serif,system-ui,sans-serif'; ctx.fillStyle = T.dim; ctx.fillText(String(L.count) + (L.hl ? ' · ' + L.hl + '★' : ''), sx, sy + 8 + dy);
         } else {
           if (rs >= 9) { ctx.font = '10px ui-sans-serif,system-ui,sans-serif'; ctx.fillStyle = T.ink; ctx.fillText(String(L.count), sx, sy); ctx.font = '600 11px ui-sans-serif,system-ui,sans-serif'; }
           const txt = rs >= 9 ? name : name + ' · ' + L.count; const w = ctx.measureText(txt).width + 4, r = { x: sx - w / 2, y: sy + rs + 2, w, h: 13 };
@@ -1298,15 +1430,22 @@ Object.assign(GraphView.prototype, {
         if (L.pr >= 8 || !hit(r)) { placed.push(r); ctx.textAlign = side ? 'left' : 'center'; const tx = side ? r.x + 2 : sx; ctx.strokeText(txt, tx, r.y + 7); ctx.fillStyle = T.ink; ctx.fillText(txt, tx, r.y + 7); ctx.textAlign = 'center'; }
       }
     }
-    // where the supply stops: a red x on the cut edge
-    for (const [mx, my] of cutMarks) { ctx.globalAlpha = 1; ctx.fillStyle = '#ff5a5a'; ctx.beginPath(); ctx.arc(mx, my, 7, 0, TAU); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(mx - 3, my - 3); ctx.lineTo(mx + 3, my + 3); ctx.moveTo(mx + 3, my - 3); ctx.lineTo(mx - 3, my + 3); ctx.stroke(); }
-    // edge labels (the predicate), after the node labels so those keep their place
+    // 5. overlays: the tabs of expanded clusters, where the supply stops (a red x on the cut edge), the edge labels
+    ctx.globalAlpha = 1; ctx.font = '600 11px ui-sans-serif,system-ui,sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    for (const q of tabs) {
+      ctx.fillStyle = T.panel; ctx.globalAlpha = 0.92; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(q.bx, q.by, q.w, q.hh, 8) : ctx.rect(q.bx, q.by, q.w, q.hh); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = q.col; ctx.lineWidth = 1; ctx.stroke(); ctx.fillStyle = T.ink; ctx.fillText(q.txt, q.bx + 6, q.by + q.hh / 2 + 0.5);
+    }
+    const cr = 5 + 2 * u;
+    for (let i = 0; i < cutMarks.length; i += 2) { const mx = cutMarks[i], my = cutMarks[i + 1], a = cr * 0.43; ctx.globalAlpha = 1; ctx.fillStyle = '#ff5a5a'; ctx.beginPath(); ctx.arc(mx, my, cr, 0, TAU); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6 + 0.4 * u; ctx.beginPath(); ctx.moveTo(mx - a, my - a); ctx.lineTo(mx + a, my + a); ctx.moveTo(mx + a, my - a); ctx.lineTo(mx - a, my + a); ctx.stroke(); }
     if (labelQ.length) {
       ctx.font = `10px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3.2; ctx.strokeStyle = T.halo;
       labelQ.sort((a, b) => (b.hov || b.sel) - (a.hov || a.sel));
       for (const q of labelQ) {
         const w = ctx.measureText(q.text).width + 4, r = { x: q.x - w / 2, y: q.y - 6, w, h: 12 };
-        if (!(q.hov || q.sel) && hit(r)) continue; placed.push(r);
+        if (!(q.hov || q.sel) && hit(r)) continue;
+        let over = false; for (const it of items) { if (it._off) continue; if (r.x < it._sx + it._sw / 2 && r.x + r.w > it._sx - it._sw / 2 && r.y < it._sy + it._sh / 2 && r.y + r.h > it._sy - it._sh / 2) { over = true; break; } }
+        if (over) continue; placed.push(r);
         ctx.globalAlpha = 1; ctx.strokeText(q.text, q.x, q.y); ctx.fillStyle = q.color; ctx.fillText(q.text, q.x, q.y);
       }
     }
@@ -1339,6 +1478,8 @@ Object.assign(GraphView.prototype, {
   },
   _world(p) { return { x: (p.x - this.view.x) / this.view.k, y: (p.y - this.view.y) / this.view.k }; },
   _down(e) {
+    if (e.button === 2) return;   // the right button is the menu, not a drag
+    if (e.pointerType === 'touch' && e.isPrimary) { clearTimeout(this._lp); const x0 = e.clientX, y0 = e.clientY; this._lpXY = [x0, y0]; this._lp = setTimeout(() => { this._lpFired = true; this.drag = null; this.openMenu(x0, y0, this._menuTarget(this._local({ clientX: x0, clientY: y0 })), { touch: true }); }, 550); }
     this.canvas.focus({ preventScroll: true }); this._shift = e.shiftKey;
     try { this.canvas.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
     const p = this._local(e); this.ptr.set(e.pointerId, p); this.tip.hidden = true; this.anim = null; this.refit = false;
@@ -1351,6 +1492,7 @@ Object.assign(GraphView.prototype, {
   },
   _move(e) {
     const p = this._local(e);
+    if (this._lp && this._lpXY && Math.hypot(e.clientX - this._lpXY[0], e.clientY - this._lpXY[1]) > 10) { clearTimeout(this._lp); this._lp = 0; }
     if (this.ptr.has(e.pointerId)) this.ptr.set(e.pointerId, p);
     if (this.pinch && this.ptr.size >= 2) {
       const [a, b] = [...this.ptr.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y) || 1; const k = clamp(this.pinch.k * d / this.pinch.d, 0.05, 6);
@@ -1373,6 +1515,7 @@ Object.assign(GraphView.prototype, {
     if (it || edge) { this._showTip(it, edge, p); } else this.tip.hidden = true;
   },
   _up(e, cancel) {
+    clearTimeout(this._lp); if (this._lpFired) { this._lpFired = false; this.ptr.delete(e.pointerId); this.canvas.classList.remove('drag'); this.drag = null; return; }
     const p = this._local(e); this.ptr.delete(e.pointerId); if (this.ptr.size < 2) this.pinch = null;
     try { this.canvas.releasePointerCapture(e.pointerId); } catch { /* ok */ }
     this.canvas.classList.remove('drag');
@@ -1414,6 +1557,7 @@ Object.assign(GraphView.prototype, {
     this.tip.style.left = clamp(p.x + 12, 2, Math.max(2, this.W - tw - 2)) + 'px'; this.tip.style.top = clamp(p.y + 14, 2, Math.max(2, this.H - th - 2)) + 'px';
   },
   _key(e) {
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); this._menuAtItem(); return; }
     if (e.key === '/' || (e.key === 'f' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); this.inSearch.focus(); this.inSearch.select(); return; }
     if (e.key === 'Escape') { this._setSel(null, false); this.hl = new Set(); this.inSearch.value = ''; this.hits.hidden = true; this._closePop(); this._closeDisp(); this.requestDraw(); return; }
     if (e.key === 'Backspace') { e.preventDefault(); this.up(); return; }
@@ -1519,6 +1663,14 @@ Object.assign(GraphView.prototype, {
     kids.push(h('h4', null, t('Links')));
     const fams = new Map(); for (const i of this.enabled) { const P = S.preds[i]; fams.set(P.fam, P.color); }
     for (const f of [...FAM, FAM_OTHER]) if (fams.has(f[0])) kids.push(h('div', null, h('i', { class: 'ln', style: `background:${f[2]}` }), f[3]));
+    kids.push(h('div', { class: 'gv-note' }, this.o.flowOf && this.opt.flowAnim ? t('Faint lines recede, the selected thing\'s links are strong. Dots: supply flow. Dashed with a red x: cut off.') : t('Faint lines recede, the selected thing\'s links are strong.')));
+    if (this.o.art && this.opt.nodeArt !== 'none') {
+      kids.push(h('button', { type: 'button', class: 'gv-q', 'aria-expanded': String(!!this._legendIcons), title: t('Which icon is which'), onclick: () => { this._legendIcons = !this._legendIcons; this._renderLegend(); } }, '? ' + t('Icons')));
+      if (this._legendIcons) {
+        const seen = new Map(); for (const it of this.items) { const a = this._artOf(it); if (a && a.icon && !seen.has(a.icon)) seen.set(a.icon, 1); }
+        for (const key of seen.keys()) { const ic = h('span', { class: 'gv-ic' }); ic.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${this.o.art.paths[key] || ''}</svg>`; kids.push(h('div', null, ic, (this.o.art.nameOf && this.o.art.nameOf(key)) || key)); }
+      }
+    }
     this.legend.replaceChildren(this._ph('legend', t('Legend')), ...kids); this._applyMin();
   },
   _toggleDisp() {
@@ -1536,12 +1688,14 @@ Object.assign(GraphView.prototype, {
       edges: [['straight', t('Straight')], ['curved', t('Curved')], ['orthogonal', t('Right-angled')]],
       layout: [['force', t('Clustered')], ['layered', t('Layered')], ['grid', t('Grid')]],
       direction: [['auto', t('Automatic')], ['right', t('Left to right')], ['down', t('Top down')]],
+      edgeStrength: [['subtle', t('Subtle')], ['normal', t('Normal')], ['strong', t('Strong')]],
+      nodeArt: [['none', t('None')], ['icon', t('Icons')], ['thumbnail', t('Thumbnails')]],
     };
     const seg = (key, label) => [h('h4', null, label), h('div', { class: 'seg', role: 'group', 'aria-label': label, 'data-key': key }, ...NAMES[key].map(([v, name]) => h('button', { type: 'button', 'data-v': v, 'aria-pressed': String(o[key] === v), class: o[key] === v ? 'on' : '', onclick: () => this.setOptions({ [key]: v }) }, name)))];
     const chk = (key, label) => h('label', null, h('input', { type: 'checkbox', 'data-key': key, checked: !!o[key], onchange: (e) => this.setOptions({ [key]: e.target.checked }) }), h('span', null, label));
     const colour = h('select', { 'aria-label': t('Colour by'), 'data-key': 'colorBy', onchange: (e) => this.setOptions({ colorBy: e.target.value }) },
       ...[['group', t('Group (as grouped)')], ['class', t('Class')], ['system', t('System')], ['state', t('State')]].map(([v, name]) => h('option', { value: v, selected: o.colorBy === v }, name)));
-    this.disp.replaceChildren(this._ph('display', t('Display')), ...seg('shape', t('Nodes')), ...seg('edges', t('Edges')), ...seg('layout', t('Layout')),
+    this.disp.replaceChildren(this._ph('display', t('Display')), ...seg('shape', t('Nodes')), ...(this.o.art ? seg('nodeArt', t('Pictures on nodes')) : []), ...seg('edges', t('Edges')), ...seg('edgeStrength', t('Edge strength')), ...seg('layout', t('Layout')),
       ...(o.layout === 'force' ? [] : seg('direction', t('Direction'))),
       h('h4', null, t('Colour by')), colour,
       h('h4', null, t('Show')), chk('edgeLabels', t('Edge labels')), chk('labelsLow', t('Node labels when zoomed out')), chk('sizeByDegree', t('Size by number of links')), ...(this.o.flowOf ? [chk('flowAnim', t('Animate the supply flow on the edges'))] : []),
@@ -1605,9 +1759,173 @@ Object.assign(GraphView.prototype, {
       h('div', { class: 'acts' }, h('button', { type: 'button', onclick: () => this.expandNeighbours() }, t('Expand neighbours')), h('button', { type: 'button', onclick: () => this.egoView(iri, 1) }, t('Ego 1 hop')), h('button', { type: 'button', onclick: () => this.egoView(iri, 2) }, t('Ego 2 hops'))),
       h('h4', null, t('Links ({n})', { n: S.out[id].length + S.inn[id].length })), ...(links.length ? links : [h('div', { style: 'color:var(--dim)' }, t('none'))]), h('h4', null, t('Attributes')), attrs);
     this.main.append(this.cardEl); this._applyMin();
+    if (this.o.cardExtra) {   // the host's own block in the card (a link to the other graph, a chart of a series)
+      const slot = h('div', { class: 'extra' }); const ac = this.cardEl.querySelector('.acts'); if (ac) ac.after(slot);
+      Promise.resolve().then(() => this.o.cardExtra(iri, { label: S.display[id], type: S.primary[id], theme: this.theme })).then((x) => { if (x && slot.isConnected) slot.append(x); }).catch(() => {});
+    }
     const fill = (rows) => { if (this.cardEl && attrs.isConnected) attrs.replaceChildren(...rows.filter((r) => lang === 'en' || !termLang(r.o) || termLang(r.o) === lang).flatMap((r) => [h('dt', null, short(termIri(r.p))), h('dd', null, trunc(String((this.o.literalOf && this.o.literalOf(termIri(r.p), termLit(r.o), iri)) ?? termLit(r.o)), 120))])); };
     if (this.attrCache.has(iri)) fill(this.attrCache.get(iri));
     else S.q(`SELECT ?p ?o WHERE { <${iri}> ?p ?o . FILTER(isLiteral(?o)) } LIMIT 40`).then((rows) => { this.attrCache.set(iri, rows); fill(rows); }).catch(() => {});
+  },
+
+  // ----- context menu: the markup and keys of the page's own (.cmenu, menu > menuitem, arrows, Home, End, Enter, Space, Esc, Tab) -----
+  // options.menuItems(target, items) -> items lets the host add, replace or drop items. target: {type: 'node'|'cluster'|'chip'|'edge'|'bg', iri?, id?, name?, kind?, cluster?, edge?}
+  // item: {id, label, detail?, heading?, sep?, disabled?: bool|string, run}
+  _menuTarget(p) {
+    const S = this.store, chip = this._hitChip(p); if (chip) { const c = this.byId.get(chip.id); if (c) return { type: 'chip', cluster: c, name: c.label }; }
+    const it = this._hitItem(p);
+    if (it) return it.kind === 'node' ? { type: 'node', id: it.id, iri: S.iri[it.id], name: S.display[it.id], item: it } : { type: 'cluster', cluster: it.cluster, name: it.cluster.label, item: it };
+    const e = this._hitEdge(p); if (e) return { type: 'edge', edge: e };
+    return { type: 'bg' };
+  },
+  _copyText(text) {
+    const done = () => this._say(t('Copied: {id}', { id: text.length > 60 ? text.slice(0, 57) + '…' : text }));
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done, () => this._legacyCopy(text, done)); return; } } catch { /* fall through */ }
+    this._legacyCopy(text, done);
+  },
+  _legacyCopy(text, done) { const a = document.createElement('textarea'); a.value = text; a.style.cssText = 'position:fixed;left:-999px;top:0'; document.body.appendChild(a); a.select(); try { if (document.execCommand('copy')) done(); } catch { /* not allowed */ } a.remove(); },
+  _say(msg) { this.live.textContent = msg; if (this.o.notify) { try { this.o.notify(msg); } catch { /* none */ } } },
+  _levelQuery(c) {
+    const lv = this.grp.levels[c.level] || {};
+    if (lv.sparql) return lv.sparql;
+    if (lv.predicate) return lv.inverse ? `SELECT ?n ?g WHERE { ?g <${lv.predicate}> ?n }` : `SELECT ?n ?g WHERE { ?n <${lv.predicate}> ?g }`;
+    if (lv.type === 'class') return 'SELECT ?n ?g WHERE { ?n a ?g }';
+    if (lv.type === 'namespace') return 'SELECT ?n WHERE { ?n a ?c }  # grouped by the IRI up to the last # or /';
+    return null;
+  },
+  _menuItems(tg) {
+    const S = this.store, items = [], item = (id, label, run, o = {}) => items.push({ id, label, run, ...o });
+    const sep = () => { if (items.length && !items[items.length - 1].sep) items.push({ id: 'sep' + items.length, sep: true }); };
+    const nm = (x) => (x.kind === 'node' ? S.display[x.id] : x.cluster.label);
+    const aroundIn = (id, n) => this.enqueue(async () => { this._setSel({ type: 'node', id }, false); }).then(() => this.setOptions({ focus: n }));
+    if (tg.type === 'node') {
+      const id = tg.id, sel = this.sel && this.sel.type === 'node' && this.sel.id === id;
+      items.push({ id: 'header', heading: true, label: tg.name, detail: short(S.primary[id]) });
+      item('select', t('Select'), () => this.focusNode(id), { disabled: sel ? t('already selected') : false });
+      sep();
+      item('around1', t('Around this: 1 hop'), () => aroundIn(id, 1)); item('around2', t('Around this: 2 hops'), () => aroundIn(id, 2));
+      if (!this.focusActive) item('neighbours', t('Expand its neighbours here'), () => this.expandNeighbours(tg.iri));
+      sep();
+      item('hide', t('Hide this node'), () => this._hideNodes([id]));
+      item('copy-iri', t('Copy IRI'), () => this._copyText(tg.iri)); item('copy-name', t('Copy name'), () => this._copyText(tg.name));
+    } else if (tg.type === 'cluster' || tg.type === 'chip') {
+      const c = tg.cluster, n = tg.item ? tg.item.count : c.members.length;
+      items.push({ id: 'header', heading: true, label: c.label, detail: `${t('{n} members', { n })} · ${((this.grp.levels[c.level] || {}).label) || t('cluster')}` });
+      if (c.stub) item('open', t('Open'), () => this._activate(tg.item));
+      else {
+        if (tg.type === 'chip' || c.expanded) item('collapse', t('Collapse'), () => this.collapse(c.id));
+        else { item('open', t('Open'), () => this.expand(c.id)); item('open-all', t('Open all levels'), () => this.expandAll(c.id)); }
+        item('list', t('List its members'), () => this.enqueue(async () => { if (!c.expanded) await this._expandCluster(c); }).then(() => this.setList(true)));
+        const q = this._levelQuery(c); if (q) { sep(); item('copy-query', t('Copy the grouping query'), () => this._copyText(q)); }
+      }
+    } else if (tg.type === 'edge') {
+      const e = tg.edge, A = this.items[e.a], B = this.items[e.b], pr = [...e.preds.entries()].sort((a, b) => b[1] - a[1]);
+      items.push({ id: 'header', heading: true, label: pr.length ? S.preds[pr[0][0]].short + (pr.length > 1 ? ' +' + (pr.length - 1) : '') : t('Link'), detail: nm(A) + ' → ' + nm(B) });
+      const pick = (x) => (x.kind === 'node' ? () => this.focusNode(x.id) : () => this._activate(x));
+      item('select-source', t('Select the source'), pick(A)); item('select-target', t('Select the target'), pick(B));
+      if (!e.stub) {
+        sep();
+        const ids = [...e.preds.keys()];
+        item('hide-type', t('Hide this edge type'), () => this.setFilter({ predicates: [...this.enabled].filter((p) => !ids.includes(p)).map((p) => S.preds[p].iri) }));
+        item('only-type', t('Show only this edge type'), () => this.setFilter({ predicates: ids.map((p) => S.preds[p].iri) }));
+      }
+      const fl = this.opt.flowAnim ? e._fl : null;
+      if (fl) {
+        sep(); let why = fl.flow ? t('Supply flows along it.') : fl.cut && !fl.idle ? t('Cut off: no supply.') : t('Supplied, nothing flowing.');
+        if (!fl.flow && this.o.whyOf && A.kind === 'node' && B.kind === 'node') { try { const w = this.o.whyOf(S.iri[A.id], S.iri[B.id]); if (w) why = w; } catch { /* none */ } }
+        items.push({ id: 'why', heading: false, label: why, disabled: true, run: () => {} });
+      }
+    } else {
+      items.push({ id: 'header', heading: true, label: t('Graph'), detail: this.grp ? t('by {name}', { name: this.grp.label }) : '' });
+      item('fit', t('Fit'), () => this.fit(true)); item('collapse-all', t('Collapse all'), () => this.collapseAll());
+      item('display', t('Display options…'), () => { if (!this.disp) this._toggleDisp(); });
+      if (this.opt.focus > 0) item('around-off', t('Around selection: off'), () => this.setOptions({ focus: 0 }));
+      for (const s of this.o.sources || []) if (s.id !== this.o.source) item('source:' + s.id, t('Show: {name}', { name: s.label }), () => this.o.onSource && this.o.onSource(s.id));
+      sep(); item('png', t('Export the view as PNG'), () => this._exportPng());
+      const hid = this._hidden ? this._hidden.size : 0; if (hid) item('showhidden', t('Show {n} hidden nodes', { n: hid }), () => this._showHidden());
+    }
+    if (this.o.menuItems) { try { const r = this.o.menuItems(tg, items); if (Array.isArray(r)) { while (r.length && r[r.length - 1].sep) r.pop(); return r; } } catch { /* the host's items are optional */ } }
+    return items;
+  },
+  _hideNodes(ids) {
+    return this.enqueue(async () => {
+      if (!this._hidden) this._hidden = new Set(); for (const i of ids) { this._hidden.add(i); this.universe[i] = 0; }
+      if (this.sel && this.sel.type === 'node' && this._hidden.has(this.sel.id)) this._setSel(null, false);
+      this.pulled.clear(); this.posCache.clear(); this.layout = new Layout(); this.ego = null; await this._buildRoots(); this._scene({ initial: true }); this.fit(false);
+    });
+  },
+  _showHidden() {
+    return this.enqueue(async () => {
+      const H = this._hidden; if (!H || !H.size) return; for (const i of H) this.universe[i] = 1; H.clear();
+      const { classes, text } = this.filter, S = this.store; for (let i = 0; i < S.n; i++) if (this.universe[i]) this.universe[i] = (!classes || S.types[i].some((x) => classes.has(x))) && (!text || S.sidx[i].includes(text) || S.iri[i].toLowerCase().includes(text)) ? 1 : 0;
+      this.pulled.clear(); this.posCache.clear(); this.layout = new Layout(); await this._buildRoots(); this._scene({ initial: true }); this.fit(false);
+    });
+  },
+  _exportPng() {
+    const c = document.createElement('canvas'); c.width = this.canvas.width; c.height = this.canvas.height; const x = c.getContext('2d');
+    x.fillStyle = this._T.bg; x.fillRect(0, 0, c.width, c.height); x.drawImage(this.canvas, 0, 0);
+    c.toBlob((b) => { if (!b) return; const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'graph.png'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'image/png');
+  },
+  closeMenu(restore = true) {
+    const m = this._menu; if (!m) return; this._menu = null; m.el.remove();
+    for (const [ev, fn, cap] of m.off) document.removeEventListener(ev, fn, cap);
+    removeEventListener('blur', m.onBlur); if (restore) { try { this.canvas.focus({ preventScroll: true }); } catch { /* gone */ } }
+  },
+  isMenuOpen() { return !!this._menu; },
+  openMenu(x, y, tg, o = {}) {
+    if (!this.items || !this.items.length || this.dead) return null;
+    this.tip.hidden = true; this.closeMenu(false); if (o.touch) this._cmAt = performance.now();   // a long press may also raise a contextmenu event: that one is ignored
+    if (!document.getElementById('cmenuStyle')) {
+      const st = document.createElement('style'); st.id = 'cmenuStyle';
+      st.textContent = `.cmenu{position:fixed;z-index:80;min-width:210px;max-width:min(340px,92vw);max-height:min(76vh,640px);overflow:auto;padding:4px;background:var(--s1,#121826);border:1px solid var(--line2,#2a3550);border-radius:var(--r3,8px);box-shadow:var(--shadow-2,0 8px 24px rgba(0,0,0,.4));color:var(--ink,#e6ecf5);font-family:var(--font,ui-sans-serif,system-ui,sans-serif);font-size:13px;-webkit-touch-callout:none;user-select:none}
+.cmenu .mi{display:flex;align-items:center;width:100%;min-height:30px;padding:0 12px;background:transparent;border:0;border-radius:6px;color:inherit;font:inherit;text-align:left;cursor:pointer}.cmenu .mi:hover,.cmenu .mi:focus{background:var(--s3,#1e2636);outline:none}.cmenu .mi[aria-disabled="true"]{color:var(--dim,#8b97ad);cursor:not-allowed}
+.cmenu .msep{height:1px;background:var(--line,#1e2636);margin:4px 0}
+.cmenu .ch{padding:6px 12px;margin-bottom:4px;border-bottom:1px solid var(--line,#1e2636);overflow-wrap:anywhere}.cmenu .ch b{display:block;font-weight:600}.cmenu .ch span{display:block;font-size:11px;color:var(--dim,#8b97ad)}`;
+      document.head.appendChild(st);
+    }
+    const items = this._menuItems(tg || { type: 'bg' }), el = document.createElement('div');
+    el.className = 'cmenu'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', (items[0] && items[0].label) || t('Menu')); el.dataset.gvMenu = tg ? tg.type : 'bg';
+    if (this.theme === 'light') el.dataset.theme = 'light';
+    for (const it of items) {
+      if (it.sep) { const s = document.createElement('div'); s.className = 'msep'; s.setAttribute('role', 'separator'); el.append(s); continue; }
+      if (it.heading) { const hd = document.createElement('div'); hd.className = 'ch'; hd.setAttribute('role', 'presentation'); const b = document.createElement('b'); b.textContent = it.label; hd.append(b); if (it.detail) { const s = document.createElement('span'); s.textContent = it.detail; hd.append(s); } el.append(hd); continue; }
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'mi'; b.setAttribute('role', 'menuitem'); b.tabIndex = -1; b.dataset.id = it.id; b.textContent = it.label;
+      if (it.disabled) { b.setAttribute('aria-disabled', 'true'); b.title = typeof it.disabled === 'string' ? it.disabled : ''; }
+      b._it = it; el.append(b);
+    }
+    document.body.append(el);
+    const w = el.offsetWidth, hh = el.offsetHeight; if (o.touch) y += 28;
+    const px = Math.max(4, Math.min(x, innerWidth - w - 4)); let py = y + hh > innerHeight - 4 ? Math.max(4, y - hh - (o.touch ? 56 : 0)) : y; py = Math.max(4, Math.min(py, innerHeight - hh - 4));
+    el.style.left = px + 'px'; el.style.top = py + 'px';
+    const live = () => [...el.querySelectorAll('.mi')], enabled = () => live().filter((b) => b.getAttribute('aria-disabled') !== 'true');
+    const focusAt = (list, i) => { if (!list.length) return; const b = list[(i + list.length) % list.length]; b.focus({ preventScroll: true }); if (b.offsetTop < el.scrollTop) el.scrollTop = b.offsetTop - 4; else if (b.offsetTop + b.offsetHeight > el.scrollTop + el.clientHeight) el.scrollTop = b.offsetTop + b.offsetHeight - el.clientHeight + 4; };
+    const activate = (b) => { const it = b && b._it; if (!it || b.getAttribute('aria-disabled') === 'true') return; this.closeMenu(true); try { const r = it.run(); if (r && r.catch) r.catch(() => {}); } catch { /* guarded */ } };
+    const hold = !!o.touch, t0 = performance.now(); let released = hold ? 0 : -1e9;
+    el.addEventListener('click', (e) => { if (hold && performance.now() - released < 450) return; const b = e.target.closest && e.target.closest('.mi'); if (b) activate(b); });
+    el.addEventListener('keydown', (e) => {
+      const l = enabled(), i = l.indexOf(document.activeElement), k = e.key;
+      if (k === 'ArrowDown') { e.preventDefault(); focusAt(l, i < 0 ? 0 : i + 1); } else if (k === 'ArrowUp') { e.preventDefault(); focusAt(l, i < 0 ? -1 : i - 1); }
+      else if (k === 'Home') { e.preventDefault(); focusAt(l, 0); } else if (k === 'End') { e.preventDefault(); focusAt(l, l.length - 1); }
+      else if ((k === 'Enter' || k === ' ') && i >= 0) { e.preventDefault(); activate(l[i]); }
+      else if (k === 'Escape') { e.preventDefault(); this.closeMenu(true); } else if (k === 'Tab') { e.preventDefault(); focusAt(l, i + (e.shiftKey ? -1 : 1)); }
+      e.stopPropagation();
+    });
+    const onDown = (e) => { if (this._menu && !this._menu.el.contains(e.target)) { this.closeMenu(false); if (e.target === this.canvas && e.button === 0) { e.stopPropagation(); } } };
+    const onWheel = (e) => { if (this._menu && !this._menu.el.contains(e.target)) this.closeMenu(false); };
+    const onScroll = (e) => { if (this._menu && !this._menu.el.contains(e.target) && performance.now() - t0 > 400) this.closeMenu(false); };
+    const onUp = () => { released = performance.now(); };
+    const off = [['pointerdown', onDown, true], ['wheel', onWheel, { capture: true, passive: true }], ['scroll', onScroll, true], ['pointerup', onUp, true]];
+    for (const [ev, fn, cap] of off) document.addEventListener(ev, fn, cap);
+    const onBlur = () => this.closeMenu(false); addEventListener('blur', onBlur);
+    this._menu = { el, items, off, onBlur };
+    focusAt(enabled(), 0); this._emit('menu', { open: true, type: tg ? tg.type : 'bg', items: items.map((i) => i.id) });
+    return items;
+  },
+  _menuAtItem() {   // the keyboard: next to the selected thing, else the middle of the canvas
+    const r = this.canvas.getBoundingClientRect(), i = this._selIdx(), it = i >= 0 ? this.items[i] : null;
+    const ok = !!it && Number.isFinite(it.x) && Number.isFinite(it.y), v = this.view; let x = ok ? r.left + it.x * v.k + v.x : r.left + this.W / 2, y = ok ? r.top + it.y * v.k + v.y + (it.h || 0) * v.k / 2 : r.top + this.H / 2; x = Math.max(r.left + 8, Math.min(r.right - 8, x)); y = Math.max(r.top + 8, Math.min(r.bottom - 8, y));
+    const tg = it ? (it.kind === 'node' ? { type: 'node', id: it.id, iri: this.store.iri[it.id], name: this.store.display[it.id], item: it } : { type: 'cluster', cluster: it.cluster, name: it.cluster.label, item: it }) : { type: 'bg' };
+    this.openMenu(x, y, tg);
   },
 
   // ----- state, teardown -----
@@ -1630,14 +1948,31 @@ Object.assign(GraphView.prototype, {
       selected: this.sel ? (this.sel.type === 'node' ? S.iri[this.sel.id] : 'c:' + this.sel.id) : null, highlight: [...this.hl].map((i) => S.iri[i]),
       predicates: S.preds.map((p, i) => ({ iri: p.iri, label: p.short, count: p.count, family: p.fam, on: this.enabled.has(i) })), enabledPredicates: [...this.enabled].map((i) => S.preds[i].iri),
       flow: this.flow >= 0 ? S.preds[this.flow].iri : null, list: this.listMode, view: { ...this.view }, size: { w: this.W, h: this.H },
-      options: { ...this.opt }, flowAnim: { on: !!(this.opt.flowAnim && this.o.flowOf), running: this._flowRunning(), ...this._flowCounts, drawMs: Math.round(this.drawMs * 100) / 100 }, focus: { active: this.focusActive, hops: this.focusActive ? this.ego.hops : 0, hidden: this._focusHidden, stubs: this._focusStubs.length }, direction: this._static() ? this._arrDir || null : null, routed: this.routes ? this.routes.size : 0,
+      options: { ...this.opt }, source: this.o.source || null, art: { on: this._artOn(), mode: this.opt.nodeArt, drawn: this._artDrawn }, flowAnim: { on: !!(this.opt.flowAnim && this.o.flowOf), running: this._flowRunning(), ...this._flowCounts, drawMs: Math.round(this.drawMs * 100) / 100 }, focus: { active: this.focusActive, hops: this.focusActive ? this.ego.hops : 0, hidden: this._focusHidden, stubs: this._focusStubs.length }, direction: this._static() ? this._arrDir || null : null, routed: this.routes ? this.routes.size : 0,
       layout: { alpha: this.layout.alpha, active: this.layout.active, steps: this.stepCount }, rendering: !!this.raf, frames: this.frames,
       listRows: this.listEl ? this.listEl.querySelectorAll('tbody tr').length : null, filter: { text: this.filter.text, classes: this.filter.classes ? [...this.filter.classes] : null },
     };
   },
+  // a development aid: a point (canvas pixels) on the middle of each drawn edge
+  edgeSample() { const o = []; for (const e of this.edges || []) { let p = null; if (e._sp && e._sp.length > 1) { let b = 0; for (let i = 1; i < e._sp.length; i++) { const l = Math.hypot(e._sp[i][0] - e._sp[i - 1][0], e._sp[i][1] - e._sp[i - 1][1]); if (l > b) { b = l; p = { x: (e._sp[i][0] + e._sp[i - 1][0]) / 2, y: (e._sp[i][1] + e._sp[i - 1][1]) / 2 }; } } } else if (e._g) p = { x: (e._g.x0 + e._g.x1) / 2, y: (e._g.y0 + e._g.y1) / 2 }; if (p) o.push({ ...p, a: e.a, b: e.b }); } return o; },
+  // a development aid: the mean time of n full redraws (ms)
+  bench(n = 30) { const t0 = performance.now(); for (let i = 0; i < n; i++) this._draw(); return (performance.now() - t0) / n; },
+  // how many routed edges pass under a box that is not one of their ends (the box covers them when drawn); right-angled edges only
+  routeStats() {
+    const items = this.items || []; let edges = 0, crossing = 0, total = 0;
+    for (const e of this.edges || []) {
+      if (e.stub) continue; edges++; let n = 0; const P = this._route(e);
+      for (let i = 1; i < P.length; i++) {
+        const x0 = Math.min(P[i - 1][0], P[i][0]), x1 = Math.max(P[i - 1][0], P[i][0]), y0 = Math.min(P[i - 1][1], P[i][1]), y1 = Math.max(P[i - 1][1], P[i][1]);
+        for (let j = 0; j < items.length; j++) { if (j === e.a || j === e.b) continue; const it = items[j]; if (x1 > it.x - it.w / 2 + 1 && x0 < it.x + it.w / 2 - 1 && y1 > it.y - it.h / 2 + 1 && y0 < it.y + it.h / 2 - 1) n++; }
+      }
+      if (n) { crossing++; total += n; }
+    }
+    return { edges, crossing, crossings: total, boxes: items.length };
+  },
   destroy() {
     this.dead = true; if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this._vis); if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0; if (this.ro) this.ro.disconnect();
-    clearTimeout(this._rlT); this.root.remove(); this.sub.clear();
+    clearTimeout(this._rlT); clearTimeout(this._lp); this.closeMenu(false); this.root.remove(); this.sub.clear();
   },
 });
 
@@ -1648,7 +1983,8 @@ function makeController(v) {
     setFilter: (f) => v.setFilter(f), setFlow: (p) => v.setFlow(p), expand: (i) => v.expand(i), expandAll: (i, n) => v.expandAll(i, n), collapse: (i) => v.collapse(i), collapseAll: () => v.collapseAll(),
     expandNeighbours: (i) => v.expandNeighbours(i), ego: (i, n) => v.egoView(i, n), exitEgo: () => v.exitEgo(), search: (t) => v.search(t), clusterMembers: (i) => v.clusterMembers(i),
     setList: (b) => v.setList(b), updateStates: () => v.updateStates(), updateFlows: () => v.updateFlows(), resize: () => v.resize(), getState: () => v.getState(), on: (e, f) => v.on(e, f), destroy: () => v.destroy(),
-    setOptions: (o) => v.setOptions(o), getOptions: () => v.getOptions(),
+    setOptions: (o) => v.setOptions(o), getOptions: () => v.getOptions(), routeStats: () => v.routeStats(), bench: (n) => v.bench(n), edgeSample: () => v.edgeSample(),
+    openMenu: (x, y, tg) => v.openMenu(x, y, tg), closeMenu: () => v.closeMenu(), isMenuOpen: () => v.isMenuOpen(),
     up: () => v.up(), fit: () => v.fit(true), whenIdle: () => v.q.then(() => new Promise((r) => { const t = () => (v.layout.active || v.anim ? setTimeout(t, 40) : r()); t(); })),
   };
   c.ready.catch(() => {});

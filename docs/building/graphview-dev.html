@@ -29,7 +29,7 @@
 <div id="bar"><button id="mode" type="button">Strip 300 px</button><span id="status">loading…</span></div>
 <div id="wrap"><div id="gv"></div></div>
 <script type="module">
-const R2 = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-11-29.rete';
+const R2 = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-03.rete';
 const R2_HOUSE = 'https://data.graphplaza.com/cad/fzk-haus-2016-12-21.rete';
 const qs = new URLSearchParams(location.search);
 const status = document.getElementById('status');
@@ -54,7 +54,10 @@ try {
   window.gvSource = src;
   window.gvQuery = async (sparql) => { const j = JSON.parse(g.query(sparql, 'json')); return { vars: j.vars || [], rows: j.rows || [] }; };
   const { mountGraphView } = await import('./graphview.js');
+  // the kind icons of the page (pathview.js), picked by the local name of the class; without them the view just shows no icons
+  let art; try { const pv = await import('./pathview.js'); art = { paths: pv.ICON_PATHS, iconOf: (iri, info) => pv.iconKeyOf(String((info && info.type) || '').split(/[#/]/).pop(), String((info && info.type) || '').split(/[#/]/).pop().toLowerCase()), nameOf: (k) => k }; } catch (e) { console.warn('no icons in the harness', e); }
   window.graphView = mountGraphView(document.getElementById('gv'), {
+    art,
     query: window.gvQuery,
     theme: qs.get('theme') === 'light' ? 'light' : 'dark',
     stateOf: (iri) => window.gvStates.get(iri),

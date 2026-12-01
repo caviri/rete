@@ -34,6 +34,8 @@ const sunDir = new THREE.Vector3(0, 0, 1);
 const perf = { renderMs: 0, frameMs: 0, slow: 0 };
 // the weather's hold on the light (weather-fx.js; the defaults are the page without weather): sun and sky multipliers (night is not touched), grey sky, sun disc visibility, a flash, wet ground, fog distance factor
 const wxL = { sun: 1, sky: 1, grey: 0, sunVis: 1, flash: 0, wet: 0, fogK: 1 };
+// a passing cloud shadow (cloud-shadows.js): a multiplier of the direct light and a share of the sky colour mixed into it; 1 and 0 are the page without clouds
+let cloudK = 1, cloudTint = 0, sunBase = null, sunDay = 0;
 
 const cl = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { const t = cl((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -164,7 +166,7 @@ export function initScene(stageEl) {
   Object.assign(app, { scene, camera, renderer, controls, house, HOUSE_CENTER, sky, ground, perf });
   Object.assign(app, {
     requestRender, renderNow, addTicker, animateCam, glideCamera, focus, buildEnv, addBeforeRender,
-    applySun, setMoon, setQuality, refitShadow, setWeatherLight, getQuality: () => quality, qualityLevels: () => LEVELS, getQualityAuto: () => qualityAuto,
+    applySun, setMoon, setQuality, refitShadow, setWeatherLight, setCloudShade, cloudShade, getQuality: () => quality, qualityLevels: () => LEVELS, getQualityAuto: () => qualityAuto,
     setInteriorLights, getInteriorLights: () => lightsOn,
     setRoomLights, interiorLightGroup: interiorGroup,
     getSunDirection: () => sunDir.clone(), frameAll, isAnimating: () => tickers.size > 0, shadowDirty: () => { shadowDirty = true; },
@@ -216,7 +218,11 @@ function onResize() {
 // requestRender(): something in the scene changed, every pane is drawn again. requestRender('3d'): only the camera of the
 // 3D pane moved, the orthographic panes keep what they show (viewport.js).
 // requestRender('panes'): a pane marked itself dirty (viewport.js), nothing else changed.
-export function requestRender(scope) { dirty = true; if (scope === '3d') dirty3d = true; else if (scope !== 'panes') dirtyAll = true; }
+export function requestRender(scope) { dirty = true; if (scope === '3d') dirty3d = true; else if (scope !== 'panes') dirtyAll = true; if (RD.on) RD.note(scope); }
+// Render-source debug (?renderdebug=1, or app.renderDebug.enable()): every requestRender and every ticker keeps the call stack that made it, and each frame drawn is logged with what asked for it, so a frame
+// nobody should have asked for (an idle page must draw nothing) can be traced. Off, it costs one boolean test. app.renderDebug = { enable(), disable(), on(), frames(), clear(), last() }.
+const RD = { on: /[?&]renderdebug=1/.test(location.search), log: [], lastReq: null, stk(skip = 3) { return new Error().stack.split('\n').slice(skip, skip + 6).map(l => l.trim().replace(/https?:\/\/[^/]+\/building\//, '').replace(/^at /, '')).join(' < '); }, note(scope) { this.lastReq = { scope: scope || 'all', at: performance.now(), stack: this.stk(3) }; } };
+app.renderDebug = { enable() { RD.on = true; }, disable() { RD.on = false; }, on: () => RD.on, frames: () => RD.log.slice(), clear() { RD.log.length = 0; }, last: () => RD.lastReq };
 // fn(now) runs just before every render (batches upload their changes, scenery sets its clock)
 export function addBeforeRender(fn) { beforeRender.add(fn); return () => beforeRender.delete(fn); }
 export function renderNow() {
@@ -239,23 +245,27 @@ function drawFrame(t0) {
 // opts.fps caps how often it is called: between calls it neither runs nor asks for a render.
 export function addTicker(fn, opts = {}) {
   const t = { fn, every: opts.fps ? 1000 / opts.fps : 0, next: 0, last: performance.now(), scope: opts.scope || 'all' };   // scope '3d': it only moves the 3D camera
+  if (RD.on) t.src = RD.stk(3);
   tickers.add(t); dirty = true; if (t.scope !== '3d') dirtyAll = true; else dirty3d = true;
   return () => tickers.delete(t);
 }
 let frames = 0, slowAcc = 0, lastRender = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  let must = dirty; dirty = false;
+  const dt = Math.min(0.1, (now - last) / 1000); last = now; app.frameDt = dt;   // the step the tickers (the walker among them) take this frame; the checks time their samples by it
+  let must = dirty; dirty = false; const causes = RD.on ? [] : null; if (RD.on && must) causes.push('request ' + JSON.stringify(RD.lastReq));
   for (const t of [...tickers]) {
     if (t.every && now < t.next) continue;
     const td = t.every ? Math.min(0.25, (now - t.last) / 1000) : dt; t.last = now; t.next = now + t.every * 0.92;
-    if (t.fn(td, now) === false) tickers.delete(t); else { must = true; if (t.scope === '3d') dirty3d = true; else dirtyAll = true; }
+    if (t.fn(td, now) === false) tickers.delete(t); else { must = true; if (RD.on) causes.push('ticker ' + (t.src || '?')); if (t.scope === '3d') dirty3d = true; else dirtyAll = true; }
   }
-  if (app.mode === 'orbit' && controls.update()) { must = true; dirty3d = true; }
+  // the controls write the camera (update() turns it to look at the target) only while they are on: during the glide out of first person they
+  // are off and the glide alone moves it (before, update() took the orientation over in the glide's first frame: a half turn in one frame)
+  if (app.mode === 'orbit' && controls.enabled && controls.update()) { must = true; dirty3d = true; if (RD.on) causes.push('controls'); }
   if (must) {
     if (lastRender && now - lastRender < 250) { perf.frameMs = perf.frameMs ? perf.frameMs * 0.9 + (now - lastRender) * 0.1 : now - lastRender; autoDowngrade(now - lastRender); } else slowAcc = frames = 0;
-    lastRender = now; drawFrame(performance.now());
+    lastRender = now; if (RD.on) { RD.log.push({ at: Math.round(now), frame: app.frameCount, causes }); if (RD.log.length > 300) RD.log.shift(); }
+    drawFrame(performance.now());
   } else lastRender = 0;
 }
 // A device that keeps missing 20 fps steps down one level (not under WebDriver: tests stay deterministic).
@@ -266,15 +276,20 @@ function autoDowngrade(ms) {
 }
 
 // ---------- depth precision ----------
-// The near plane decides how finely depth is resolved (the far plane hardly matters), so it follows the camera: far from the
-// house it can be far (2 m at most, so the trees next to the camera are not cut), close to it, small. Walk mode is
-// at eye height inside rooms: 8 cm. The sky is drawn at infinity (gl_Position.xyww) and does not set the far plane.
+// The near plane decides how finely depth is resolved (the far plane hardly matters): with a 24-bit buffer the depth step at a distance D is about
+// D^2 / (near x 2^24), so it follows the camera: far from the house it can be far (2 m at most, so the trees next to the camera are not cut), close to
+// it, small. First person: 8 cm inside and next to the house (eye height in rooms), growing with the distance from the house to 0.4 m (the walker keeps
+// 0.25 m from what it touches); flight: 10 cm near the house or the ground, growing with the clearance to both, up to 2 m. Measured 2026-11-30 with the
+// fixed 8 and 10 cm: a step of 7.5 mm (first person) and 6 mm (flight) at 100 m, 47 and 37 mm at 250 m, so details a few millimetres in front of a body
+// fell behind it far away; now at most 1.5 mm at 100 m. The polygon offsets of those details (fixtures.js, materials.js, facade-kit.js) settle the rest.
+// The sky is drawn at infinity (gl_Position.xyww) and does not set the far plane.
 const clipBox = new THREE.Box3();
 function updateClip() {
   let near, far;
-  if (app.mode === 'walk') { near = 0.08; far = 450; }
-  else if (app.mode === 'fly') { near = 0.1; far = 1100; }
-  else { const b = app.houseBox || DEFAULT_BOX; near = cl(0.35 * b.distanceToPoint(camera.position), 0.1, 2); far = 1100; }
+  const b = app.houseBox || DEFAULT_BOX, dHouse = b.distanceToPoint(camera.position);
+  if (app.mode === 'walk') { near = cl(0.08 + 0.02 * Math.max(0, dHouse - 2), 0.08, 0.4); far = 450; }
+  else if (app.mode === 'fly') { const clear = Math.min(dHouse, Math.max(0, camera.position.z - (app.groundZ ? app.groundZ(camera.position.x, camera.position.y) : 0))); near = cl(0.3 * clear, 0.1, 2); far = 1100; }
+  else { near = cl(0.35 * dHouse, 0.1, 2); far = 1100; }
   if (Math.abs(near - camera.near) > camera.near * 0.08 || far !== camera.far) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); }
 }
 // ---------- camera ----------
@@ -283,6 +298,7 @@ function updateClip() {
 const easeSoft = k => k * k * k * (k * (k * 6 - 15) + 10);   // smootherstep: no jerk at either end
 const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 function animateCam(pos, target, ms) {
+  if (app.mode === 'walk' || app.mode === 'fly') return;   // the walker or the flight owns the camera there (a second writer made it jump back and forth)
   const p0 = camera.position.clone(), t0 = controls.target.clone(), t1 = target.clone();
   const o0 = p0.clone().sub(t0), o1 = pos.clone().sub(t1);
   const r0 = o0.length() || 1e-6, r1 = o1.length() || 1e-6;
@@ -339,6 +355,7 @@ export function focus(target, opts = {}) {
   return true;
 }
 export function frameAll(snap) {
+  if (app.mode === 'walk' || app.mode === 'fly') return;   // as focus(): first person and the flight keep their camera
   const box = app.houseBox || new THREE.Box3().setFromObject(app.house); if (box.isEmpty()) return;
   const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
   const dist = (Math.max(size.x, size.y, size.z) / 2) / Math.tan(camera.fov * Math.PI / 360) * 1.55;
@@ -393,7 +410,8 @@ export function applySun(dir, e) {
   const day = smooth(-1, 9, e), warm = smooth(0, 32, e);
   sun.position.copy(HOUSE_CENTER).addScaledVector(sunDir.clone().setZ(Math.max(sunDir.z, 0.06)).normalize(), 55);
   sun.color.set('#ff8c45').lerp(tmpB.set('#fff0da'), warm);
-  sun.intensity = 4.0 * day * wxL.sun;
+  sunBase = sun.color.clone(); sunDay = day;
+  sun.intensity = 4.0 * day * wxL.sun * cloudK;
   moonE = e; updateMoonLight();
   const k = skyAt(e);
   if (wxL.grey > 0) { const g = wxL.grey * day, gr = c => { const l = (c.r * 0.3 + c.g * 0.59 + c.b * 0.11) * 0.85; c.r += (l - c.r) * g; c.g += (l - c.g) * g; c.b += (l - c.b) * g; }; gr(k.top); gr(k.hor); }
@@ -414,6 +432,7 @@ export function applySun(dir, e) {
   // automatic lights: on at dusk, off at dawn. Only the change of day and night acts, so a light switched by hand in between stays as it is.
   { const night = e < 4; if (!lightsManual && night !== autoNight) { autoNight = night; setInteriorLights(night, true); } else if (lightsManual) autoNight = night; }
   app.lastSun = { dir: sunDir.clone(), elevation: e, color: sun.color.clone(), day, sky: k };
+  if (cloudTint > 0) sun.color.lerp(hemi.color, cloudTint);
   app.emit('sunlight', app.lastSun);
   requestRender();
 }
@@ -425,6 +444,15 @@ export function setWeatherLight(o) {
   Object.assign(wxL, n); if (sun) applySun(sunDir.clone(), sunElev); return true;
 }
 export const weatherLight = () => ({ ...wxL });
+// The shade of a passing cloud (cloud-shadows.js): k multiplies the direct light (the shadow map is not redrawn: only the intensity changes), tint (0..1) moves its colour
+// toward the sky light's while it is shaded; the diffuse light does not change. setCloudShade(1, 0) gives back exactly the light the page had without it.
+export function setCloudShade(k, tint = 0) {
+  cloudK = k; cloudTint = tint; if (!sun || !sunBase) return;
+  sun.intensity = 4.0 * sunDay * wxL.sun * cloudK;
+  sun.color.copy(sunBase); if (tint > 0) sun.color.lerp(hemi.color, tint);
+  requestRender();
+}
+export const cloudShade = () => cloudK;
 
 // ---------- quality ----------
 export function setQuality(q, silent) {

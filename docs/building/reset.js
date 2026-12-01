@@ -47,6 +47,7 @@ function view(ch) {
   if (app.svc && app.svc.setFloorLoops && app.svc.floorLoopsVisible && app.svc.floorLoopsVisible()) { app.svc.setFloorLoops(false); if (!ch.includes('layers')) ch.push('layers'); }
   if (app.clearResult && app.lastQueryInfo && app.lastQueryInfo()) { app.clearResult(); ch.push('query result'); }
   if (app.selectedInfo && app.selectedInfo()) { app.clearSelection(); ch.push('selection'); }
+  if (app.shell && app.shell.state && app.shell.state().inspector && app.shell.closeInspector) { app.shell.closeInspector(); ch.push('inspector'); }   // a selection opens the inspector; the page starts with it closed
   if (D.vis && app.getVisibility && !eq(app.getVisibility(), D.vis)) { app.setVisibility(D.vis); ch.push('visibility'); }
   if (app.getColourMode && app.getColourMode() !== 'realistic') { app.setColourMode('realistic'); ch.push('colour mode'); }
   const q = detectQuality(); if (app.getQuality() !== q) { app.setQuality(q); ch.push('quality'); }
@@ -81,7 +82,7 @@ function simulation(ch) {
   app.emit('simulationreset', {}); app.requestRender();
 }
 // what `changed` says, for the screen, in the current language (reset() itself answers in English)
-const CHANGED = ['camera mode', 'layout', 'sections', 'room style', 'ground cutaway', 'structure colours', 'variable colouring', 'layers', 'isolate', 'x-ray', 'query result', 'selection', 'visibility', 'colour mode', 'quality', 'play', 'date and time', 'scenario', 'trace', 'thermal results'];
+const CHANGED = ['camera mode', 'layout', 'sections', 'room style', 'ground cutaway', 'structure colours', 'variable colouring', 'layers', 'isolate', 'x-ray', 'query result', 'selection', 'inspector', 'visibility', 'colour mode', 'quality', 'play', 'date and time', 'scenario', 'trace', 'thermal results'];
 export function resetText(x) {
   const s = String(x);
   if (CHANGED.includes(s) || app.resetHooks.some(h => h.label === s)) return t(s);

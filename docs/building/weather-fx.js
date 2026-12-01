@@ -11,6 +11,7 @@
 // everything ticks through app.addTicker (the capped rate of the quality level). Changing the hour applies the look once and asks for one render.
 import * as THREE from 'three';
 import { app } from './app.js';
+import { SNOW } from './batch.js';
 
 const cl = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -46,7 +47,7 @@ export function initWeatherFx() {
       void main(){ vec3 w = wrapAt(aSeed * uBox + uV * uTime); w -= normalize(uV) * (aEnd * uLen); vA = 1. - aEnd * .85;
         gl_Position = inHouse(w) ? vec4(2., 2., 2., 1.) : projectionMatrix * viewMatrix * vec4(w, 1.); }`,
       'uniform vec3 uCol; uniform float uAlpha; varying float vA; void main(){ gl_FragColor = vec4(uCol, uAlpha * vA); }', u);
-    const o = new THREE.LineSegments(g, m); o.frustumCulled = false; o.renderOrder = 20; o.name = 'weatherRain'; o.userData.max = n; return { obj: o, u, n };
+    const o = new THREE.LineSegments(g, m); o.frustumCulled = false; o.renderOrder = 20; o.name = 'weatherRain'; o.userData.max = n; o.userData.weatherLayer = 'rain'; return { obj: o, u, n };
   }
   function makeSnow(n) {
     const g = new THREE.BufferGeometry();
@@ -57,7 +58,7 @@ export function initWeatherFx() {
         vec3 w = wrapAt(q); vec4 mv = viewMatrix * vec4(w, 1.);
         gl_Position = inHouse(w) ? vec4(2., 2., 2., 1.) : projectionMatrix * mv; gl_PointSize = clamp(uSize * uPx / max(-mv.z, .5), 1.5, 14.); }`,
       'void main(){ float d = length(gl_PointCoord - .5); if (d > .5) discard; gl_FragColor = vec4(.96, .97, 1., .9 * smoothstep(.5, .15, d)); }', u);
-    const o = new THREE.Points(g, m); o.frustumCulled = false; o.renderOrder = 21; o.name = 'weatherSnow'; o.userData.max = n; return { obj: o, u, n };
+    const o = new THREE.Points(g, m); o.frustumCulled = false; o.renderOrder = 21; o.name = 'weatherSnow'; o.userData.max = n; o.userData.weatherLayer = 'snow'; return { obj: o, u, n };
   }
   function makeSplash(n) {
     const g = new THREE.BufferGeometry();
@@ -67,7 +68,7 @@ export function initWeatherFx() {
       void main(){ float ph = fract(aSeed.z + uTime * 1.9); vP = ph; vec3 w = wrapAt(vec3(aSeed.xy * uBox.xy, 0.)); w.z = uGround; vec4 mv = viewMatrix * vec4(w, 1.);
         gl_Position = inHouse(w) || length(w.xy - uC.xy) > 14. ? vec4(2., 2., 2., 1.) : projectionMatrix * mv; gl_PointSize = clamp((.06 + ph * .34) * uPx / max(-mv.z, .5), 2., 48.); }`,
       'varying float vP; void main(){ float d = length(gl_PointCoord - .5) * 2.; float r = smoothstep(.2, 0., abs(d - .8)); gl_FragColor = vec4(.85, .9, .97, r * (1. - vP) * .55); }', u);
-    const o = new THREE.Points(g, m); o.frustumCulled = false; o.renderOrder = 19; o.name = 'weatherSplash'; o.userData.max = n; return { obj: o, u, n };
+    const o = new THREE.Points(g, m); o.frustumCulled = false; o.renderOrder = 19; o.name = 'weatherSplash'; o.userData.max = n; o.userData.weatherLayer = 'splash'; return { obj: o, u, n };
   }
   const MAKE = { rain: makeRain, snow: makeSnow, splash: makeSplash };
   function show(name, count) {   // count 0: out of the scene
@@ -98,7 +99,7 @@ export function initWeatherFx() {
       o.light = { sun: lerp(0.06, 1, kb) * (1 - 0.3 * storm), sky: (1 + 1.7 * (1 - kb)) * (0.7 + 0.3 * kt) * (1 - 0.25 * storm), grey: cl(Math.pow(c, 1.3) * 0.8 + (P > 0.05 ? 0.1 : 0) + (w.fog ? 0.2 : 0) + 0.1 * storm, 0, 0.9), sunVis: 1 - 0.95 * smooth(0.3, 0.9, c), fogK: w.fog ? 0.15 : 1, wet: 0 };
       o.scen = { cover: Math.min(1.05, c * 1.05), grey: o.light.grey, sunVis: o.light.sunVis, cloudMul: 1, cloudDir: [-tx * 1.05, -ty * 1.05], windMul: 1, lean: [0, 0], wet: 0, snow: 0 };
       if (f.wind) { o.scen.windMul = cl(0.25 + w.wind / 5, 0.25, 3); o.scen.lean = [tx * cl(w.wind / 18, 0, 1), ty * cl(w.wind / 18, 0, 1)]; o.scen.cloudMul = cl(0.3 + w.wind / 6, 0.3, 3); }
-      if (f.rain) { o.light.wet = g.snowCm > 0.5 ? 0 : g.wet; o.scen.wet = o.light.wet; o.scen.snow = smooth(0.3, 6, g.snowCm) * 0.95; }
+      if (f.rain) { o.light.wet = g.snowCm > 0.5 ? 0 : g.wet; o.scen.wet = o.light.wet; o.scen.snow = W.snowCoverOf ? W.snowCoverOf(g.snowCm) : smooth(0.3, 6, g.snowCm) * 0.95; }   // weather.js snowCoverOf: the rule the energy what-if uses too
       if (!f.clouds) { o.scen.cover = null; o.scen.grey = 0; o.scen.sunVis = 1; o.scen.cloudDir = [1, 0.31]; o.scen.cloudMul = 1; }
       if (!f.light) o.light = null;
       if (f.rain && P > 0.05) {
@@ -109,6 +110,7 @@ export function initWeatherFx() {
     }
     const nk = JSON.stringify(o, (k, v) => (typeof v === 'number' ? Math.round(v * 200) / 200 : v)) + app.getQuality() + animOk();
     if (nk === key) return; key = nk; cur = o;
+    SNOW.cover.value = o.scen && o.scen.snow ? o.scen.snow : 0;   // the roof tiles and the PV glass (batch.js) get the same cover as the ground
     if (app.setWeatherLight) app.setWeatherLight(o.light ? { ...o.light, flash } : null);
     if (app.scenery && app.scenery.setWeather) app.scenery.setWeather(o.scen);
     particles();
@@ -163,6 +165,8 @@ export function initWeatherFx() {
       particles: { rain: parts.rain && parts.rain.obj.parent ? parts.rain.count : 0, snow: parts.snow && parts.snow.obj.parent ? parts.snow.count : 0, splash: parts.splash && parts.splash.obj.parent ? parts.splash.count : 0 },
       drawCalls: ['rain', 'snow', 'splash'].filter(k => parts[k] && parts[k].obj.parent && parts[k].count).length, reducedMotion: reduced(), quality: app.getQuality() }),
     flashNow: () => { flashAt = time; flash = 1; },
+    // 0..1: how much of the roof and of the PV glass is under snow now (the shader's cover; the ground has the same number). For the energy model: modules under snow produce (1 - snowCover()) of what they would
+    snowCover: () => SNOW.cover.value,
   };
   return app.weatherFx;
 }

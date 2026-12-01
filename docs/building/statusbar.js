@@ -27,10 +27,11 @@ export function initStatusbar() {
     <button class="st sepl" type="button" id="stSun" title="${t('Date, time and sun elevation: click to open the sun controls')}"></button>
     <span id="stInd" style="display:contents"></span>
     <button class="st sepl opt-sm" type="button" id="stQual" title="${t('Quality, last frame time and draw calls: click to change the quality')}"></button>
-    <button class="st sepl opt-sm" type="button" id="stGraph" title="${t('The graph the queries run on: click for the console')}"></button>
+    <button class="st sepl opt-sm" type="button" id="stGraph" title="${t('The graph the queries run on: click for the SPARQL tab')}"></button>
     <button class="st sepl opt-sm" type="button" id="stMcp" title="${t('WebMCP: click for the agent calls in the log')}"></button>`;
   if (pendingMsg) app.notify(pendingMsg);
   const sh = () => app.shell;
+  const put = (el, ic, text) => { el.innerHTML = (ic ? icon(ic) : '') + '<span class="st-t">' + esc(text) + '</span>'; };
   $('stSel').onclick = () => sh().openInspector(); $('stSun').onclick = () => sh().openSide('sun');
   $('stMode').onclick = e => { import('./actions.js').then(a => a.cameraMenu(e.currentTarget)); };
   $('stQual').onclick = () => $('qChip') && $('qChip').click();
@@ -39,12 +40,12 @@ export function initStatusbar() {
 
   const sel = () => {
     const s = app.selectedInfo && app.selectedInfo();
-    $('stSel').innerHTML = s ? `${icon('eye')}${t('Selected: {label}', { label: '<b>' + esc(thingName(s.id, s.label)) + '</b>' })}` : t('Nothing selected'); $('stSel').style.opacity = s ? 1 : .75;
+    $('stSel').innerHTML = s ? `${icon('eye')}${t('Selected: {label}', { label: '<b>' + esc(thingName(s.id, s.label)) + '</b>' })}` : icon('search') + esc(t('Nothing selected')); $('stSel').style.opacity = s ? 1 : .75;
   };
   const mode = () => {
     const lay = has('viewport.getLayout') ? app.viewport.getLayout() : (app.viewport && app.viewport.layout) || 'single';
     const m = has('camera.getMode') ? app.camera.getMode() : app.mode;
-    $('stMode').textContent = `${m === 'walk' ? t('First person') : m === 'fly' ? t('Fly') : t('Orbit')} · ${lay === 'quad' ? t('four views') : t('single view')}`;
+    put($('stMode'), m === 'walk' ? 'walk' : m === 'fly' ? 'fly' : 'orbit', `${m === 'walk' ? t('First person') : m === 'fly' ? t('Fly') : t('Orbit')} · ${lay === 'quad' ? t('four views') : t('single view')}`);
   };
   const sun = () => { const g = app.sun && app.sun.get(); if (!g) return; $('stSun').innerHTML = `${icon('sun')}${g.timeStr} · ${dayMonth(g.date)} · ${t('sun {elevation}', { elevation: (g.elevation >= 0 ? '+' : '−') + nf(Math.abs(g.elevation), 0) + '°' })}`; };
   const ind = () => {
@@ -56,14 +57,25 @@ export function initStatusbar() {
     if (app.svc && app.svc.isXray()) out.push(['xray', t('X-ray'), () => app.svc.setXray(false)]);
     if (app.svc && app.svc.isolated) out.push(['iso', t('Isolate: {system}', { system: dn('systems', app.svc.isolated, app.svc.isolated) }), () => app.svc.isolate(null)]);
     const box = $('stInd'); box.innerHTML = '';
-    out.forEach(([k, txt, off]) => { const b = document.createElement('button'); b.className = 'st act sepl'; b.type = 'button'; b.title = t('Click to switch off'); b.textContent = txt; b.onclick = () => { off(); ind(); }; box.append(b); });
+    out.forEach(([k, txt, off]) => { const b = document.createElement('button'); b.className = 'st act sepl'; b.type = 'button'; b.title = t('Click to switch off'); put(b, ({ section: 'cut', cut: 'layers', xray: 'eye', iso: 'services' })[k] || 'info', txt); b.onclick = () => { off(); ind(); }; box.append(b); });
   };
-  const qual = () => { const i = app.renderer && app.renderer.info; if (!i) return; const q = app.getQuality(); $('stQual').textContent = t('{quality} · {ms} ms · {calls} calls', { quality: lang === 'en' ? q[0].toUpperCase() + q.slice(1) : t(q[0].toUpperCase() + q.slice(1)), ms: nf(app.perf.renderMs, 1), calls: i.render.calls }); };
-  const graph = () => { const g = app.graphInfo; $('stGraph').textContent = g ? (g.combined ? t('Graph: house + services · {triples}', { triples: g.triples != null ? t('{n} triples', { n: Number(g.triples).toLocaleString(locale) }) : '…' }) : t('Graph: house only · {triples}', { triples: g.triples != null ? t('{n} triples', { n: Number(g.triples).toLocaleString(locale) }) : '…' })) : t('Graph: not loaded yet'); };
-  const mcp = () => { const w = window.reteWebMCP || { supported: false, tools: [] }; const n = (window.reteBuildingTools ? window.reteBuildingTools.list().length : 0) || w.tools.length; const last = app.lastAgentCall; $('stMcp').textContent = `${w.supported ? t('WebMCP: on · {n} tools', { n }) : t('WebMCP: not in this browser · {n} tools', { n })}${last ? ' · ' + last : ''}`; };
+  const qual = () => { const i = app.renderer && app.renderer.info; if (!i) return; const q = app.getQuality(); put($('stQual'), 'settings', t('{quality} · {ms} ms · {calls} calls', { quality: lang === 'en' ? q[0].toUpperCase() + q.slice(1) : t(q[0].toUpperCase() + q.slice(1)), ms: nf(app.perf.renderMs, 1), calls: i.render.calls })); };
+  // the store the queries run on (queries.js setStore: main, weather, land, the merged one, the session graph, merged + session); the session graph says when it is stale
+  const graph = () => {
+    const g = app.graphInfo, st = app.queryStore || 'main', tri = n => (n != null ? t('{n} triples', { n: Number(n).toLocaleString(locale) }) : '…');
+    const ses = () => { try { return app.session ? app.session.stats() : null; } catch { return null; } }, stale = () => { try { return !!(app.session && app.session.stats().built && app.session.dirty()); } catch { return false; } };
+    let txt;
+    if (st === 'weather') txt = t('Graph: weather');
+    else if (st === 'land') txt = t('Graph: land');
+    else if (st === 'all') txt = t('Graph: house, services, weather and land merged');
+    else if (st === 'session' || st === 'allsession') { const s = ses(); txt = (st === 'session' ? t('Graph: session · {triples}', { triples: tri(s && s.built ? s.triples : null) }) : t('Graph: merged + session')) + (stale() ? ' · ' + t('stale') : ''); }
+    else txt = g ? (g.combined ? t('Graph: house + services · {triples}', { triples: tri(g.triples) }) : t('Graph: house only · {triples}', { triples: tri(g.triples) })) : t('Graph: not loaded yet');
+    put($('stGraph'), 'graph', txt);
+  };
+  const mcp = () => { const w = window.reteWebMCP || { supported: false, tools: [] }; const n = (window.reteBuildingTools ? window.reteBuildingTools.list().length : 0) || w.tools.length; const last = app.lastAgentCall; put($('stMcp'), 'plug', `${w.supported ? t('WebMCP: on · {n} tools', { n }) : t('WebMCP: not in this browser · {n} tools', { n })}${last ? ' · ' + last : ''}`); };
   sel(); mode(); sun(); graph(); mcp(); qual(); ind();
   app.on('select', sel); app.on('mode', mode); app.on('layout', () => { mode(); }); app.on('viewport', mode); app.on('camera-mode', mode);
-  app.on('time', sun); app.on('site', sun); app.on('graph', graph);
+  app.on('time', sun); app.on('site', sun); app.on('graph', graph); app.on('store', graph); app.on('session', graph);
   for (const ev of ['xray', 'isolate', 'section', 'cutaway', 'viewport', 'reset', 'layout']) app.on(ev, ind);
   app.on('hover', h => { if (app.mode === 'walk' || app.mode === 'fly') return; $('stHover').textContent = h && h.label ? (h.pane && h.pane !== '3d' ? t('Hover: {label} ({pane})', { label: thingName(h.id, h.label), pane: h.pane }) : t('Hover: {label}', { label: thingName(h.id, h.label) })) : ''; });
   app.on('quality', qual); app.on('agent', mcp);
@@ -73,7 +85,7 @@ export function initStatusbar() {
   app.on('render', () => {
     const now = performance.now();
     if (now - tq > 1000) { tq = now; qual(); app.shell && app.shell.syncTop(); }
-    if ((app.mode === 'walk' || app.mode === 'fly') && now - tr > 250) { tr = now; const w = app.walk && app.walk.info && app.walk.info(); if (w && w.active) $('stHover').textContent = t('Room: {room}', { room: w.room ? roomName(w.roomId, w.room) : t('outside') }); }
+    if ((app.mode === 'walk' || app.mode === 'fly') && now - tr > 250) { tr = now; const w = app.walk && app.walk.info && app.walk.info(); if (w && w.active) put($('stHover'), 'home', t('Room: {room}', { room: w.room ? roomName(w.roomId, w.room) : t('outside') })); }
   });
   // the hovered element: one ray cast per frame at most, never while a button is down
   const cv = app.renderer.domElement; let hx = 0, hy = 0, hraf = 0, last = null;

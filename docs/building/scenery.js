@@ -16,9 +16,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { app } from './app.js';
+import { initFlag, FLAG_SPOT } from './flag.js';
+import { initLandView } from './land-view.js';   // the terrain, the kinds of land and the root space (only started when the land file is there)
+import { initLandTrees, patchTreeMaterial } from './land-trees.js';   // growth and the foliage that follows the temperature
+import { CS_UNI, CS_GLSL, initCloudShadows } from './cloud-shadows.js';   // the passing cloud shadows: the shared field, its GLSL and its start
 
 const U = {
-  uTime: { value: 0 }, uWind: { value: 0.4 }, uDither: { value: 0.55 }, uCell: { value: 1 }, uCloud: { value: 0 }, uNight: { value: 0 }, uSnow: { value: 0 }, uLean: { value: new THREE.Vector2() },
+  uTime: { value: 0 }, uWind: { value: 0.4 }, uDither: { value: 0.55 }, uCell: { value: 1 }, uCloud: { value: 0 }, uNight: { value: 0 }, uSnow: { value: 0 }, uLsFade: { value: 0 }, uLean: { value: new THREE.Vector2() },
   uPath: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uHouse: { value: new THREE.Vector4(0, 0, 12, 10) }, uPR: { value: 1 },
   uTree: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
 };
@@ -61,13 +65,14 @@ float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 3; i++) { s += a * 
 function skyMaterial() {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: false,
-    uniforms: { ...U, uTop: { value: new THREE.Color('#3b7ad4') }, uHor: { value: new THREE.Color('#b8d7f2') }, uSunDir: { value: new THREE.Vector3(0, 0, 1) },
+    uniforms: { ...U, ...CS_UNI, uTop: { value: new THREE.Color('#3b7ad4') }, uHor: { value: new THREE.Color('#b8d7f2') }, uSunDir: { value: new THREE.Vector3(0, 0, 1) },
       uSunCol: { value: new THREE.Color('#fff2d8') }, uDay: { value: 1 }, uCover: { value: 0.46 }, uGrey: { value: 0 }, uSunVis: { value: 1 }, uCloudDir: { value: new THREE.Vector2(1, 0.31) },
       uMoonDir: { value: new THREE.Vector3(0, 0, -1) }, uMoonLit: { value: new THREE.Vector3(1, 0, 0) }, uMoonI: { value: new THREE.Vector2(1, 0) } },
     vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position = p.xyww; }',
     fragmentShader: `#include <common>
       varying vec3 vD; uniform vec3 uTop, uHor, uSunDir, uSunCol, uMoonDir, uMoonLit; uniform vec2 uMoonI; uniform float uDay, uCover, uGrey, uSunVis; uniform vec2 uCloudDir;
       ${GLSL_COMMON}
+      ${CS_GLSL}
       float h31(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
       void main(){
         vec3 d = normalize(vD); float h = d.z;
@@ -110,10 +115,13 @@ function skyMaterial() {
         }
         // clouds: layered noise on a plane overhead
         if (h > .0) {
+          float cov, lit;
+          if (uCSOn > .5) { vec2 cs = csSky(d, uSunDir); cov = cs.x * smoothstep(.0, .2, h); lit = cs.y; }   // the field that shades the ground (cloud-shadows.js)
+          else {
           vec2 uv = d.xy / (h + .16) * .5 + uCloud * uCloudDir;
           float n = fbm(uv * 1.3), n2 = fbm(uv * 1.3 + sxy * .07);
-          float cov = smoothstep(1. - uCover - .16, 1. - uCover + .14, n) * smoothstep(.0, .2, h);
-          float lit = clamp(.55 + (n - n2) * 5., 0., 1.);
+          cov = smoothstep(1. - uCover - .16, 1. - uCover + .14, n) * smoothstep(.0, .2, h);
+          lit = clamp(.55 + (n - n2) * 5., 0., 1.); }
           float lum = .06 + .94 * uDay;
           vec3 cc = mix(vec3(.58, .63, .74), vec3(1., .98, .94), lit) * lum + uSunCol * vec3(1., .55, .35) * band * .5 * lit;
           cc = mix(cc, vec3(.52, .55, .6) * (.55 + .45 * lit) * lum, uGrey);
@@ -130,7 +138,8 @@ function skyMaterial() {
 function litMaterial({ sway = 0, ground = false, side = THREE.FrontSide, flat = true, colors = true }) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: colors, flatShading: flat, roughness: 1, metalness: 0, side });
   m.onBeforeCompile = s => {
-    for (const k of ['uTime', 'uWind', 'uDither', 'uCell', 'uNight', 'uSnow', 'uLean']) s.uniforms[k] = U[k];
+    for (const k of ['uTime', 'uWind', 'uDither', 'uCell', 'uNight', 'uSnow', 'uLean', 'uLsFade']) s.uniforms[k] = U[k];
+    Object.assign(s.uniforms, CS_UNI);
     if (ground) { s.uniforms.uPath = U.uPath; s.uniforms.uHouse = U.uHouse; s.uniforms.uTree = U.uTree; }
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uTime, uWind; uniform vec2 uLean; varying vec3 vWp;')
@@ -154,12 +163,14 @@ function litMaterial({ sway = 0, ground = false, side = THREE.FrontSide, flat = 
     // the shadow fades out towards the border of the shadow camera: no straight cut where a long shadow leaves the frustum
     s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\(\s*directionalShadowMap\[ i \],[^;]*?vDirectionalShadowCoord\[ i \]\s*\)/, m => '( 1.0 - ( 1.0 - ' + m + ' ) * ( smoothstep( 0.0, 0.14, min( min( vDirectionalShadowCoord[ i ].x, 1.0 - vDirectionalShadowCoord[ i ].x ), min( vDirectionalShadowCoord[ i ].y, 1.0 - vDirectionalShadowCoord[ i ].y ) ) ) ) )' ));
     let fs = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${GLSL_COMMON}${ground ? 'uniform vec4 uPath[3]; uniform vec4 uHouse; uniform vec4 uTree[12];' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${CS_GLSL}\n${GLSL_COMMON}${ground ? 'uniform vec4 uPath[3]; uniform vec4 uHouse; uniform vec4 uTree[12]; uniform float uLsFade;' : ''}`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n      if (uSnow > 0.001) { float up = smoothstep(.45, .85, inverseTransformDirection(normal, viewMatrix).z); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.9, .92, .96), uSnow * up); }')
+      .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb *= csM(vWp);\n#include <tonemapping_fragment>')   // the cloud shadows, relative to the house (cloud-shadows.js)
       .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = ditherQ(gl_FragColor.rgb);');
     if (ground) fs = fs.replace('#include <color_fragment>', `
       { vec2 p = vWp.xy;
         float dc = length(p - cameraPosition.xy);
+        if (uLsFade > 0.) { float fa = 1. - uLsFade * smoothstep(100., 250., dc); if (fa < 1. && bayer8() > fa) discard; }   // the far landscape (landscape.js) takes over: a dithered fade
         float t = fbm(p * .045) * .62 + fbm(p * .33 + 7.) * .26 + vn(p * 1.7) * .12;
         t = mix(t, .5, smoothstep(50., 180., dc) * .75);
         float sc = clamp(t * 1.15 - .08, 0., .999) * 3.;
@@ -268,14 +279,22 @@ function layout(R) {
   const houseDist = (x, y) => { const qx = Math.max(hb.min.x - x, 0, x - hb.max.x), qy = Math.max(hb.min.y - y, 0, y - hb.max.y); return Math.hypot(qx, qy); };
   const v = new THREE.Vector2();
   // the outdoor connections of the systems file (poles, the meter pit, overhead lines, buried runs): nothing is planted on them or in their way
-  const svcPts = [], svcSegs = [];
+  const svcPts = [], svcSegs = [], cones = [];
+  const inCone = (x, y, extra) => cones.some(c => { const ax = (x - c.x) * c.dx + (y - c.y) * c.dy, lat = Math.abs((x - c.x) * c.dy - (y - c.y) * c.dx); return ax > -1 && ax < c.len && lat < ax * c.tan + 0.6 + extra * 0.5; });
   { const sv = app.systems && app.systems.services, kc = sv && sv.keepClear;
+    svcPts.push([FLAG_SPOT[0], FLAG_SPOT[1], 2.2]);   // the flagpole (flag.js)
+    if (kc && kc.sightCone) { const c = kc.sightCone, d = Math.hypot(c.direction[0], c.direction[1]) || 1; cones.push({ x: c.origin[0], y: c.origin[1], dx: c.direction[0] / d, dy: c.direction[1] / d, tan: Math.tan((c.halfAngleDeg || 6) * Math.PI / 180), len: c.lengthM || 40 }); }   // the dish looks along this cone (data: services.keepClear.sightCone)
     if (kc) for (const [id, p] of Object.entries(kc.points || {})) svcPts.push([p[0], p[1], (kc.treeFreeRadiusM && kc.treeFreeRadiusM[id]) || 2]);
     if (sv) for (const r of app.systems.runs || []) { const lay = r.props && r.props.laying; if (!['overhead', 'buried', 'surface'].includes(lay)) continue; for (let i = 0; i + 1 < r.path.length; i++) { const a = r.path[i], b = r.path[i + 1]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.1) svcSegs.push([a[0], a[1], b[0], b[1], lay]); } } }
   const segDist = (x, y, s) => { const dx = s[2] - s[0], dy = s[3] - s[1], t = cl(((x - s[0]) * dx + (y - s[1]) * dy) / (dx * dx + dy * dy), 0, 1); return Math.hypot(x - (s[0] + dx * t), y - (s[1] + dy * t)); };
   const KEEP = { tree: [1, 2.2, 1.4], bush: [0.6, 0.8, 0.5], rock: [0.5, 1.0, 0.8], flower: [0.4, 0.5, 0.3], tuft: [0.3, 0.3, 0.2] };   // [factor of the data's radius at a pole or pit, from an overhead line, from a buried run] in metres
+  // the swimming pool (pool.js, data `pool`): nothing is planted in the sunken terrace of the pool, the plant house and the heat pump, and no tree, bush or rock in the tree-free zone of the data
+  const poolBox = (() => { const P = app.systems && app.systems.pool; if (!P) return null; const z = P.treeFreeZone && (P.treeFreeZone.rectClippedToPlot || P.treeFreeZone.rect), c = P.footprint; const r = a => [Math.min(...a.map(q => q[0])), Math.min(...a.map(q => q[1])), Math.max(...a.map(q => q[0])), Math.max(...a.map(q => q[1]))];
+    const parts = [c.surround, c.plantHouse].filter(Boolean).map(r); if (c.heatPump) { const [ce, sz] = c.heatPump; parts.push([ce[0] - sz[0] / 2, ce[1] - 0.5, ce[0] + sz[0] / 2, ce[1] + 0.5]); }
+    return { free: z ? r(z) : null, parts: parts.map(b => [b[0] - 1, b[1] - 1, b[2] + 1, b[3] + 1]) }; })();
+  const inPool = (x, y, kind) => !!poolBox && (poolBox.parts.some(b => x > b[0] && x < b[2] && y > b[1] && y < b[3]) || (kind !== 'tuft' && kind !== 'flower' && poolBox.free && x > poolBox.free[0] && x < poolBox.free[2] && y > poolBox.free[1] && y < poolBox.free[3]));
   const blocked = (x, y, kind, extra = 0) => { const k = KEEP[kind] || KEEP.rock;
-    return svcPts.some(p => Math.hypot(p[0] - x, p[1] - y) < p[2] * k[0] + extra) || svcSegs.some(s => segDist(x, y, s) < (s[4] === 'buried' ? k[2] : k[1]) + extra * 0.6); };
+    return inPool(x, y, kind) || inCone(x, y, extra + (kind === 'tree' ? 1.2 : 0.2)) || svcPts.some(p => Math.hypot(p[0] - x, p[1] - y) < p[2] * k[0] + extra) || svcSegs.some(s => segDist(x, y, s) < (s[4] === 'buried' ? k[2] : k[1]) + extra * 0.6); };
   const nearPath = (x, y, w) => { v.set(x, y); return segs.some(s => dseg(v, s[0], s[1]) < w); };
   const inCorridor = (x, y, w, len) => doors.some(d => { const ax = (x - d.x) * d.ox + (y - d.y) * d.oy, lat = Math.abs((x - d.x) * d.oy - (y - d.y) * d.ox); return ax > -1 && ax < len && lat < w; });
   // the view south from the living side: a wide sector in front of the south face
@@ -308,6 +327,7 @@ function layout(R) {
     return out;
   };
   const L = { plot, hb, doors, front, garden, nearTrees: [], bushes: [], rocks: [], flowers: [], tufts: [], fence: [], far: [] };
+  L.path = [[p0.x, p0.y], [p1.x, p1.y], [p2.x, p2.y]];   // the stone path: the door, the bend, the gap in the fence (the gate); walk.js starts first person just inside it
   // ---- the trees on the sun side: chosen by what they shade ----
   // Candidates (tall, broad crowns, conifer and broadleaf) are scored by ray casting from points along the walls toward the sun
   // (21 Jun, 21 Mar, 21 Dec at 9 to 18 h, from the sun API of the site): a tree that stands between a lit wall and the sun at many
@@ -377,7 +397,7 @@ function layout(R) {
     }
   }
   const nt = garden.map(g => [g.x, g.y]);
-  pick(16, 'tree', 2, 5.5, nt); L.nearTrees = nt.slice(garden.length);
+  pick(16, 'tree', 2, 5.5, nt);
   pick(34, 'bush', 1.5, 2.2, L.bushes);
   pick(14, 'rock', 1.5, 3, L.rocks);
   // flowers in small clusters near the house
@@ -397,6 +417,9 @@ function build() {
   const R = rng(20261128), L = layout(R); app.scenery_layout = L;
   const G = buildGeometries(R);
   const m1 = litMaterial({ sway: 0.02 }), m2 = litMaterial({ sway: 0.9, side: THREE.DoubleSide, flat: false });
+  const land = app.land && app.land.h ? app.land : null, hz = land ? (x, y) => land.h(x, y) : () => 0;   // with the land layer everything stands on the terrain
+  const mT = land ? litMaterial({ sway: 0.02 }) : m1;   // the plants have a material of their own: their crowns thin out and change colour (land-trees.js)
+  if (land) patchTreeMaterial(mT);
   group = new THREE.Group(); group.name = 'scenery'; nature = new THREE.Group(); nature.name = 'nature';
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1), col = new THREE.Color();
   const make = (name, geo, mat, list, { scale = [0.8, 1.3], tilt = 0, palette = null, z = 0, stretch = null, cast = false, receive = false, onItem = null } = {}) => {
@@ -404,7 +427,7 @@ function build() {
     for (let i = 0; i < n; i++) {
       const e = list[i], rs = scale[0] + R() * (scale[1] - scale[0]), s = e[4] != null ? e[4] : rs;
       if (onItem) onItem(e, s, i);
-      Q.setFromAxisAngle(Z, e[2] != null ? e[2] : R() * Math.PI * 2); S.set(s * (stretch ? e[3] : 1), s, s); P.set(e[0], e[1], z);
+      Q.setFromAxisAngle(Z, e[2] != null ? e[2] : R() * Math.PI * 2); S.set(s * (stretch ? e[3] : 1), s, s); P.set(e[0], e[1], z + hz(e[0], e[1]));
       M.compose(P, Q, S); im.setMatrixAt(i, M);
       if (palette) col.set(palette[Math.floor(R() * palette.length)]); else col.setScalar(0.85 + R() * 0.3);
       im.setColorAt(i, col);
@@ -422,9 +445,9 @@ function build() {
   shadowBoxes = [];
   const hbx = L.hb, dist = (x, y) => Math.hypot(Math.max(hbx.min.x - x, 0, x - hbx.max.x), Math.max(hbx.min.y - y, 0, y - hbx.max.y));
   const treeBox = (A, nNear) => (e, s, i) => { if (i >= nNear || dist(e[0], e[1]) > 12.5) return; const r = (A ? 1.7 : 1.45) * s, h = (A ? 4.6 : 5.2) * s; shadowBoxes.push(new THREE.Box3(new THREE.Vector3(e[0] - r, e[1] - r, 0), new THREE.Vector3(e[0] + r, e[1] + r, h))); };
-  make('treeA', G.treeA, m1, [...nearA, ...farA], { scale: [0.85, 1.35], cast: true, receive: true, onItem: treeBox(true, nearA.length) });
-  make('treeB', G.treeB, m1, [...nearB, ...farB], { scale: [0.85, 1.4], cast: true, receive: true, onItem: treeBox(false, nearB.length) });
-  make('bush', G.bush, m1, L.bushes, { scale: [0.8, 1.5], cast: true, receive: true });
+  make('treeA', G.treeA, mT, [...nearA, ...farA], { scale: [0.85, 1.35], cast: true, receive: true, onItem: treeBox(true, nearA.length) });
+  make('treeB', G.treeB, mT, [...nearB, ...farB], { scale: [0.85, 1.4], cast: true, receive: true, onItem: treeBox(false, nearB.length) });
+  make('bush', G.bush, mT, L.bushes, { scale: [0.8, 1.5], cast: true, receive: true });
   make('rock', G.rock, m1, L.rocks, { scale: [0.7, 1.6], cast: true, receive: true });
   make('tuft', G.tuft, m2, L.tufts, { scale: [0.8, 1.7], receive: true });
   make('flower', G.flower, m2, L.flowers, { scale: [0.9, 1.4], palette: ['#f4d03f', '#ffffff', '#e85d9a', '#9b6fe0', '#ff8a3d'] });
@@ -450,7 +473,7 @@ function build() {
   birds.frustumCulled = false; birds.name = 'birds'; birds.raycast = () => {}; nature.add(birds);
   // fireflies at night
   const nf = 80, fp = new Float32Array(nf * 3), fs = new Float32Array(nf);
-  for (let i = 0; i < nf; i++) { const a = R() * 6.28, r = 3 + R() * 16; fp.set([(L.hb.min.x + L.hb.max.x) / 2 + Math.cos(a) * r, (L.hb.min.y + L.hb.max.y) / 2 + Math.sin(a) * r, 0.4 + R() * 2.4], i * 3); fs[i] = R() * 6.28; }
+  for (let i = 0; i < nf; i++) { const a = R() * 6.28, r = 3 + R() * 16; { const fx = (L.hb.min.x + L.hb.max.x) / 2 + Math.cos(a) * r, fy = (L.hb.min.y + L.hb.max.y) / 2 + Math.sin(a) * r; fp.set([fx, fy, hz(fx, fy) + 0.4 + R() * 2.4], i * 3); } fs[i] = R() * 6.28; }
   const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.BufferAttribute(fp, 3)); fg.setAttribute('aS', new THREE.BufferAttribute(fs, 1));
   fireflies = new THREE.Points(fg, new THREE.ShaderMaterial({
     uniforms: { uTime: U.uTime, uNight: U.uNight, uPR: U.uPR }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
@@ -526,6 +549,7 @@ function setWeather(o) {
   const n = Object.assign({ cover: null, grey: 0, sunVis: 1, windMul: 1, cloudMul: 1, cloudDir: [1, 0.31], lean: [0, 0], wet: 0, snow: 0 }, o || {});
   Object.assign(wx, { cover: n.cover, grey: n.grey, sunVis: n.sunVis, windMul: n.windMul, cloudMul: n.cloudMul, cloudDir: n.cloudDir, wet: n.wet });
   U.uLean.value.set(n.lean[0], n.lean[1]); U.uSnow.value = n.snow;
+  if (app.landscape && app.landscape.setWeather) app.landscape.setWeather({ grey: n.grey, wet: n.wet, snow: n.snow, windMul: n.windMul });
   if (built) { U.uWind.value = state.wind * wx.windMul; if (app.lastSun) onSun(app.lastSun); app.requestRender(); }
 }
 function get() { return { on: state.on, dither: state.dither, wind: state.wind, animate: state.animate, treesShade: state.treesShade, animating: !!animOff, reducedMotion: reduced, drawCalls: state.on ? 11 : 0, fps: animOff ? (levelFps() >= 60 ? 'every frame' : levelFps()) : 0, trees: { near: nearCounts.treeA + nearCounts.treeB, total: (inst.treeA ? inst.treeA.count : 0) + (inst.treeB ? inst.treeB.count : 0) } }; }
@@ -560,7 +584,14 @@ export function initScenery() {
   const mq = matchMedia('(prefers-reduced-motion: reduce)'); reduced = mq.matches;
   mq.addEventListener && mq.addEventListener('change', e => { reduced = e.matches; syncAnim(); app.requestRender(); });
   build();
-  app.scenery = { set, get, setWeather, gust: m => { U.uWind.value = state.wind * wx.windMul * m; }, shadeTargets, on: () => state.on, layout: () => app.scenery_layout, shadowBoxes: () => (state.on ? shadowBoxes : []) };
+  if (app.land && app.land.h) {   // the terrain in place of the flat ground, the plants on it (land.js; without the file nothing of this runs)
+    const ctx = { group, nature, groundMesh, inst, layout: app.scenery_layout, shadowBoxes, litMaterial };
+    try { initLandView(ctx); initLandTrees(ctx); } catch (e) { console.warn('[building] land', e && e.message, e); }
+    app.emit('land', { what: 'ready' });   // the façade re-seats its path, the phenology is computed
+    import('./tree-detail.js').then(m => m.initTreeDetail(ctx)).catch(e => console.warn('[building] tree detail', e && e.message));   // branches inside the crowns and the fallen leaves (tree-detail.js)
+    import('./land-ui.js').then(m => m.initLandUi()).catch(e => console.warn('[building] land section', e && e.message));   // the Land section of the Display panel and the card of a plant
+  }
+  app.scenery = { landscapeFade: v => { U.uLsFade.value = v; app.requestRender(); }, set, get, setWeather, gust: m => { U.uWind.value = state.wind * wx.windMul * m; }, shadeTargets, on: () => state.on, layout: () => app.scenery_layout, shadowBoxes: () => (state.on ? shadowBoxes : []) };
   app.on('sunlight', onSun); app.on('moon', onMoon);
   app.on('quality', applyLevel);
   addEventListener('resize', () => { U.uCell.value = Math.max(1, Math.floor(app.renderer.getPixelRatio())); U.uPR.value = app.renderer.getPixelRatio(); });
@@ -583,9 +614,13 @@ export function initScenery() {
   if (app.lastSun) onSun(app.lastSun);
   if (app.lastMoon) onMoon(app.lastMoon);
   apply();
+  try { initFlag(); } catch (e) { console.warn('[building] flag', e.message); }
+  import('./weathervane.js').then(m => m.initWeathervane()).catch(e => console.warn('[building] weathervane', e && e.message));
+  try { initCloudShadows(); } catch (e) { console.warn('[building] cloud shadows', e && e.message); }
   // compile every program now (the fireflies too), so a night or a toggle never adds one
   const fv = fireflies.visible, bv = birds.visible; fireflies.visible = birds.visible = true; nature.visible = group.visible = true;
   app.renderer.compile(app.scene, app.camera);
   fireflies.visible = fv; birds.visible = bv; apply();
+  import('./landscape.js').then(m => m.initLandscape(group)).catch(e => console.warn('[building] landscape', e && e.message));   // the far landscape: its own module, its own hooks
   return app.scenery;
 }

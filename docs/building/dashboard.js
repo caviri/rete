@@ -12,8 +12,8 @@ import { t, lang, LANGS, setLang } from './i18n.js';
 import { showMenu } from './menus.js';
 import { runCommand } from './commands.js';
 
-const RAIL = [['explore', t('Explore'), 'explore', t('Explore')], ['display', t('Display'), 'eye', lang === 'en' ? 'Display' : t('Display (rail)')], ['services', t('Services'), 'services', lang === 'en' ? 'Services' : t('Services (rail)')], ['sun', t('Sun and look'), 'sun', t('Sun')], ['thermal', t('Thermal'), 'thermal', t('Thermal')], ['weather', t('Weather'), 'cloud', t('Weather')], ['states', t('States'), 'states', t('States')], ['query', t('Queries'), 'query', t('Queries')]];
-const TABS = [['console', t('Console')], ['results', t('Results')], ['validate', t('Validate')], ['graph', t('Graph')], ['thermal', t('Thermal')], ['energy', t('Energy')], ['weather', t('Weather')], ['scenarios', t('Scenarios')], ['logs', t('Logs')]];
+const RAIL = [['explore', t('Explore'), 'explore', t('Explore')], ['display', t('Display'), 'eye', lang === 'en' ? 'Display' : t('Display (rail)')], ['services', t('Services'), 'services', lang === 'en' ? 'Services' : t('Services (rail)')], ['sun', t('Sun and look'), 'sun', t('Sun')], ['thermal', t('Thermal'), 'thermal', t('Thermal')], ['weather', t('Weather'), 'cloud', t('Weather')], ['states', t('States'), 'states', t('States')], ['materials', t('Materials'), 'swatch', t('Materials')], ['query', t('Queries'), 'query', t('Queries')]];
+const TABS = [['console', 'SPARQL'], ['terminal', t('Terminal')], ['results', t('Results')], ['validate', t('Validate')], ['graph', t('Graph')], ['thermal', t('Thermal')], ['energy', t('Energy')], ['weather', t('Weather')], ['scenarios', t('Scenarios')], ['materials', t('Materials')], ['logs', t('Logs')]];
 const hooks = {}, sideHooks = {};   // id -> [fn]
 const root = document.documentElement;
 let tabEls = {}, railEls = {};
@@ -35,7 +35,9 @@ const dockPx = () => (dockRight() ? (ui.botOpen ? ui.dockW : 34) : 0);   // a cl
 const inspFloats = () => !isMedium() && dockRight() && !!ui.insp && innerWidth - 48 - (ui.side ? ui.sideW : 0) - ui.inspW - dockPx() < 420;
 const maxSide = () => Math.max(220, innerWidth - 48 - (ui.insp && !isMedium() && !inspFloats() ? ui.inspW : 0) - dockPx() - 320);
 const maxInsp = () => Math.max(240, innerWidth - 48 - (ui.side ? ui.sideW : 0) - dockPx() - 320);
-const maxBot = () => Math.max(140, innerHeight - 40 - 24 - 200);
+// the fixed rows of the page (the running line, the top bar, the status bar) as the stylesheet sets them: a row added there needs no change here
+const rowsPx = () => { const s = getComputedStyle(document.documentElement); return ['--mq-h', '--bar-h', '--status-h'].reduce((a, k) => a + (parseFloat(s.getPropertyValue(k)) || 0), 0); };
+const maxBot = () => Math.max(140, innerHeight - rowsPx() - 200);
 const maxDock = () => Math.max(280, innerWidth - 48 - (ui.side ? ui.sideW : 0) - 320);
 function placeBottom(right) {   // the bottom panel is one element: a row of the page, or the last column of the workspace
   const b = $('bottom'), w = $('work'), a = $('app');
@@ -116,7 +118,7 @@ function syncBotButtons() {
 function revealTab(id) {
   const b = tabEls[id], c = $('btTabs'); if (!b || !c || c.scrollWidth <= c.clientWidth) return;
   const l = b.getBoundingClientRect().left - c.getBoundingClientRect().left + c.scrollLeft, r = l + b.offsetWidth;
-  if (l < c.scrollLeft) c.scrollLeft = Math.max(0, l - 8); else if (r > c.scrollLeft + c.clientWidth) c.scrollLeft = r - c.clientWidth + 8;
+  if (l < c.scrollLeft + 36) c.scrollLeft = Math.max(0, l - 36); else if (r > c.scrollLeft + c.clientWidth - 36) c.scrollLeft = r - c.clientWidth + 36;   // 36 px: the scroll buttons sit over the ends
 }
 export function setDock(pos) {
   if (pos !== 'bottom' && pos !== 'right') throw new Error('dock must be "bottom" or "right".');
@@ -248,6 +250,18 @@ function tabKeys(container, sel, vertical) {
   });
 }
 
+// The tab strip scrolls when the tabs do not fit (a narrow window, a narrow right dock): arrow buttons at the ends, shown only when there is more
+// on that side, and a fade at the edge; the selected tab is kept in view (revealTab). The wheel and touch drag scroll it too.
+function tabStripScroll(tb) {
+  const wrap = document.createElement('div'); wrap.className = 'tabs-wrap'; tb.parentElement.insertBefore(wrap, tb);
+  const mk = (dir, ic, label) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ibtn tabs-nav ' + dir; b.innerHTML = icon(ic); b.title = label; b.setAttribute('aria-label', label); b.tabIndex = -1; b.hidden = true; b.addEventListener('click', () => tb.scrollBy({ left: (dir === 'prev' ? -1 : 1) * Math.max(120, tb.clientWidth * 0.6), behavior: 'smooth' })); return b; };
+  const prev = mk('prev', 'chevronLeft', t('Earlier tabs')), next = mk('next', 'chevronRight', t('More tabs'));
+  wrap.append(prev, tb, next);
+  const upd = () => { const max = tb.scrollWidth - tb.clientWidth, l = tb.scrollLeft > 2, r = tb.scrollLeft < max - 2; prev.hidden = !l; next.hidden = !r; wrap.classList.toggle('can-l', l); wrap.classList.toggle('can-r', r); };
+  tb.addEventListener('scroll', upd, { passive: true }); if (typeof ResizeObserver !== 'undefined') new ResizeObserver(upd).observe(tb); addEventListener('resize', upd); upd();
+  app.on('shell', upd); app.on('tab', upd);
+}
+
 export function initDashboard() {
   root.dataset.theme = ui.theme; root.dataset.density = ui.density;
   // rail
@@ -276,6 +290,7 @@ export function initDashboard() {
   $('btMax').onclick = () => maximiseBottom(); $('btClose').onclick = () => (ui.botOpen ? closeBottom() : openTab(ui.botTab));
   $('btDock').onclick = () => { Promise.resolve(runCommand(dockRight() ? 'panel.dock.bottom' : 'panel.dock.right')).then(() => { const d = $('btDock'); if (d && !d.hidden) d.focus(); }); };
   tb.addEventListener('wheel', e => { if (tb.scrollWidth > tb.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { tb.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+  tabStripScroll(tb);
   syncBotButtons();
   // resizers
   $('rzSide').dataset.dir = '+'; $('rzInsp').dataset.dir = '-';
@@ -295,7 +310,7 @@ export function initDashboard() {
   addEventListener('resize', () => { applySizes(); });
   // events
   app.on('mode', syncTop); app.on('quality', syncTop); app.on('layout', syncTop); app.on('viewport', syncTop); app.on('camera-mode', syncTop);
-  app.on('select', e => { if (ui.zen) return; if (e && e.id && !isNarrow() && !ui.inspClosed && !ui.insp) openInspector({ auto: true }); else if (e && e.id && isNarrow()) openInspector({ auto: true }); });
+  app.on('select', e => { if (ui.zen) return; if (e && e.id && !isNarrow() && !ui.inspClosed && !ui.insp) openInspector({ auto: true }); else if (e && e.id && isNarrow() && !app.terminalRunning) openInspector({ auto: true }); });   // a selection made by a terminal command does not cover the terminal
   addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) { if (ui.botMax) { maximiseBottom(false); } } });
   Object.assign(app, { shell: { openSide, closeSide, toggleSide, openInspector, closeInspector, toggleInspector, openTab, closeBottom, toggleBottom, maximiseBottom, setDock, toggleZen, state, onTab, onSide, setBadge, setTheme, setDensity, setUnits, openSettings, changeLang, notifyResize, RAIL, TABS, syncTop } });
   setTimeout(notifyResize, 0);

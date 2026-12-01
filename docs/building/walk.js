@@ -18,33 +18,57 @@
 // switch switches its lights, a device with a state changes it, anything else is selected. Doors and devices act within REACH metres only.
 // Right click and a long press open the context menu (contextmenu.js), which asks app.walk.target() what is there.
 //   app.walk: freeMouse(), captureMouse(), toggleMouse(), mouseFree, click(clientX?, clientY?), target(clientX?, clientY?), plus the older calls.
+// Space: a tap jumps, two taps within 300 ms fly (setFlying(bool), isFlying(); info() has `flying` and the real eye height `z`): see "flying" below.
+// A tool in the hand (tools.js: hotbar 1-9, the wheel) takes the left click (use) and the right button held (zoom); the hand slot is everything above.
+// Mouse look (mouse-look.js): while walking this module is the only writer of the camera. The view turns only while the pointer lock is ours,
+// not during the glide in, the stair or a glide out, never from the first event after the lock is taken, and the browser's bad samples (the
+// Chromium spikes of hundreds of pixels) are taken out; ?lookdebug=1 logs what is dropped, app.walk.lookStats() counts.
 import * as THREE from 'three';
 import { app } from './app.js';
 import { rect3d } from './shared.js';
 import { t as tr } from './i18n.js';
 import { roomName, elemName } from './classes.js';
+import { createLook, requestLock, lookEventName } from './mouse-look.js';
+import { createSwim } from './swim.js';
+import { createStairWalk } from './stair-walk.js';
+import { createStepWalk } from './step-walk.js';
 
 const R = 0.25, EYE = 1.65, STEP = 0.04, REACH = 2.6;
 const obstacles = [];
 let stair = null, storeyZ = [0.001, 2.701];
 let slabUpper = [], roofSlabs = [], solid = [];
-const W = { active: false, x: 0, y: 0, storey: 0, yaw: 0, pitch: 0, locked: false, free: false, climbing: false, ptr: null };
+const W = { active: false, x: 0, y: 0, storey: 0, yaw: 0, pitch: 0, locked: false, free: false, climbing: false, ptr: null, flying: false };
+let slabsAll = [], lastSpace = 0;
+const FLY_V = 4.0, FLY_FAST = 8.0, FLY_UP = 3.0, FLY_CLEAR = 0.2, DOUBLE_MS = 300;
 const keys = new Set();
 const stick = { x: 0, y: 0, id: null };
 let saved = null, ui = null, hintAt = 0, targetNow = null, lockWanted = false, lostAt = 0, flash = null, hoverRaf = 0;
+let tickOff = null, climbSeq = 0, glideSeq = 0;   // the one walk ticker; the stair climb and the glide in progress (a leave or a new enter ends them)
+const LOOK_K = 0.0022;   // radians per pixel of mouse movement (times the tool's zoom factor)
+const mlook = createLook('walk');
+// swimming in the pool (swim.js): hooks in blocked(), tick(), jump(), teleport(), leaveWalk() and walkInfo(); app.walk.swimming()
+const swim = createSwim({ W, keys, stick, info: () => walkInfo(), eyeZ: () => eyeZ(), setEyeZ: z => setEyeZ(z), floorZ: s => floorZ(s), gOff: () => gOff(), standEye: () => floorZ(0) + EYE + gOff(), say: (m, ms) => say(m, ms), blocked: (x, y, s) => blocked(x, y, s), placeCamera: () => placeCamera() });
+// the spiral stair, both ways (stair-walk.js; the stair's geometry is mesh.userData.stair, made by railings.js): hooks in climb(), tick() (walking into the stair) and the app.walk api
+const stairWalk = createStairWalk({ app, W, keys, EYE, floorZ: s => floorZ(s), eyeZ: () => eyeZ(), blocked: (x, y, s, top) => blocked(x, y, s, top), stair: () => stair, nextSeq: () => ++climbSeq, seq: () => climbSeq,
+  pose: q => { const c = app.camera; c.position.set(q.x, q.y, q.z); W.x = q.x; W.y = q.y; W.yaw = q.yaw; W.pitch = q.pitch; W.zOff = q.z - floorZ(W.storey) - EYE - gOff(); c.rotation.order = 'ZXY'; c.rotation.set(Math.PI / 2 + W.pitch, 0, W.yaw); },
+  done: o => { W.storey = o.storey; W.x = o.x; W.y = o.y; W.yaw = o.yaw; W.pitch = o.pitch; if (o.cr != null) W.cr = o.cr; W.zOff = 0; W.vz = 0; W.climbing = false; placeCamera(); app.emit('walk', walkInfo()); app.requestRender(); } });
+// steps and the walking surface (step-walk.js; the surfaces are registered in app.walkSurfaces): hooks in gOff(), step(), blocked(), tick(), buildWalk(), teleport(), enterWalk(), leaveWalk() and the app.walk api; W.sz is the step in progress
+const stepWalk = createStepWalk({ W, R, floorZ: s => floorZ(s), boxOf: o => boxOf(o), swimming: () => swim.swimming() });
 const ray = new THREE.Raycaster();
 const coarse = () => matchMedia('(pointer:coarse)').matches;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const nf = fn => (app.section ? app.section.noFilter(fn) : fn());   // a section cut does not change where a wall stands
 const isTyping = () => { const a = document.activeElement; return a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
+const holdingTool = () => !!(app.tools && app.tools.holding && app.tools.holding());
+const sens = () => (app.tools && app.tools.sensitivity ? app.tools.sensitivity() : 1);   // 1 on foot, less while a tool zooms (tools.js)
 
 // ---------- building the obstacles ----------
 function boxOf(obj) { const b = new THREE.Box3().setFromObject(obj); return b; }
 const ov = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
 
 export function buildWalk() {
-  obstacles.length = 0; solid = []; slabUpper = []; roofSlabs = [];
+  obstacles.length = 0; solid = []; slabUpper = []; roofSlabs = []; slabsAll = [];
   const g = app.graph;
   storeyZ = g.storeys.map(s => (+s.el) + 0.001);
   const nodes = g.nodes;
@@ -60,7 +84,7 @@ export function buildWalk() {
     const o = app.meshByGuid.get(n.n); if (!o) return;
     if (n.k === 'Space' || n.c === 'IfcOpeningElement') return;
     solid.push(o);
-    if (n.c === 'IfcSlab') { if (/^Dach/.test(n.l)) roofSlabs.push(o); else if (n.st === 1) slabUpper.push(o); }
+    if (n.c === 'IfcSlab') { slabsAll.push(o); if (/^Dach/.test(n.l)) roofSlabs.push(o); else if (n.st === 1) slabUpper.push(o); }
     if (n.c === 'IfcWallStandardCase') {
       const b = boxOf(o), sx = b.max.x - b.min.x, sy = b.max.y - b.min.y;
       const a = sx >= sy ? 'x' : 'y', p = a === 'x' ? 'y' : 'x';
@@ -89,6 +113,7 @@ export function buildWalk() {
     obstacles.push({ x0: d.box.min.x, x1: d.box.max.x, y0: d.box.min.y, y1: d.box.max.y, z0: d.box.min.z, z1: d.box.max.z, door: d.node.n, what: d.node.l });
   });
   Object.assign(app, { walkObstacles: obstacles });
+  stepWalk.house();   // the floor of the house is a surface (step-walk.js)
 }
 function stairAngles(o) {
   const lo = [], hi = [];
@@ -102,8 +127,8 @@ function stairAngles(o) {
 
 // ---------- collision ----------
 function floorZ(storey) { return storeyZ[storey] ?? 0; }
-function hitsObstacle(x, y, storey) {
-  const z0 = floorZ(storey) + 0.15, z1 = floorZ(storey) + 1.7;
+function hitsObstacle(x, y, storey, zr, top = topH()) {   // zr: the body's [low, high] in metres when flying, else the walker's band on the storey
+  const z0 = zr ? zr[0] : floorZ(storey) + 0.15, z1 = zr ? zr[1] : floorZ(storey) + top;
   for (const o of obstacles) {
     if (o.z1 <= z0 || o.z0 >= z1) continue;
     if (o.door && app.openness(o.door) >= 0.5) continue;
@@ -115,10 +140,13 @@ function hitsObstacle(x, y, storey) {
   }
   return null;
 }
-export function blocked(x, y, storey = W.storey) {
+function outsidePlot(x, y) {
   const P = app.plot;   // the plot (the fence of the scenery stands on its edge)
-  if (P ? (x < P.x0 + 0.7 || x > P.x1 - 0.7 || y < P.y0 + 0.7 || y > P.y1 - 0.7) : Math.hypot(x - 6, y - 5) > 40) return true;
-  if (hitsObstacle(x, y, storey)) return true;
+  return P ? (x < P.x0 + 0.7 || x > P.x1 - 0.7 || y < P.y0 + 0.7 || y > P.y1 - 0.7) : Math.hypot(x - 6, y - 5) > 40;
+}
+export function blocked(x, y, storey = W.storey, top = topH()) {
+  if (outsidePlot(x, y) || swim.blocked(x, y, storey) || stepWalk.blocked(x, y, storey)) return true;   // swim.js: a closed pool cover is a low obstacle; step-walk.js: a wall of a registered surface, a rise too high to climb
+  if (hitsObstacle(x, y, storey, null, top)) return true;
   if (storey >= 1) {
     const fz = floorZ(storey);
     ray.set(new THREE.Vector3(x, y, fz + 1.0), new THREE.Vector3(0, 0, -1)); ray.far = 1.4;
@@ -126,7 +154,7 @@ export function blocked(x, y, storey = W.storey) {
     if (!down.length || Math.abs(down[0].point.z - fz) > 0.25) return true;
     ray.set(new THREE.Vector3(x, y, fz + 0.3), new THREE.Vector3(0, 0, 1)); ray.far = 4;
     const up = nf(() => ray.intersectObjects(roofSlabs, false));
-    if (up.length && up[0].point.z < fz + 1.75) return true;
+    if (up.length && up[0].point.z < fz + top + 0.05) return true;
   }
   return false;
 }
@@ -138,9 +166,79 @@ export function step(dx, dy) {
   for (let i = 0; i < n; i++) {
     if (!blocked(W.x + sx, W.y, W.storey)) W.x += sx;
     if (!blocked(W.x, W.y + sy, W.storey)) W.y += sy;
+    stepWalk.moved();   // a new surface under the feet starts a step
   }
   return Math.hypot(W.x - x0, W.y - y0);
 }
+// ---------- flying (a double tap of Space, like creative mode: no gravity, Space up, Shift down, Ctrl fast) ----------
+// The eye is free in height. Sideways the walker's own obstacles are tested at the body's real height (eye - 1.5 m to eye + 0.1 m), so a wall
+// can be flown over and a door that is open can be flown through; windows are part of their wall (as on foot). Up and down, and every move, is
+// also tested as a ray against all slabs (floors, ceiling slabs, the roof): the eye keeps 20 cm from them, so it cannot pass a ceiling or the
+// roof and flies over the house outdoors. Landing: touching the floor while descending, or a double tap again; over the roof it is refused.
+// outdoors the ground is not flat with the land layer: the eye follows its height (app.land.walkOff: 0 on the flat pads of the house, the terrace and the pool, so nothing changes there); smooth, since the terrain is
+const gOff = (x = W.x, y = W.y) => stepWalk.gOff(x, y);   // step-walk.js: the surface under (x, y) above the floor: the terrain follow outdoors, the porch, the deck... (0 in the house)
+const eyeZ = () => floorZ(W.storey) + eyeH() + (W.zOff || 0) + gOff() + (W.sz || 0);
+function setEyeZ(z) {   // the storey (for the room, the minimap and the tools) follows the eye height
+  let s = 0; for (let i = 0; i < storeyZ.length; i++) if (z >= storeyZ[i] + 0.5) s = i;
+  W.storey = s; W.zOff = z - floorZ(s) - eyeH() - gOff() - (W.sz || 0);
+}
+function slabHit(from, to) {
+  const d = to.clone().sub(from), len = d.length(); if (len < 1e-6 || !slabsAll.length) return false;
+  ray.set(from, d.normalize()); ray.far = len + FLY_CLEAR;
+  return nf(() => ray.intersectObjects(slabsAll, false)).length > 0;
+}
+function floorBelow(x, y, z) {   // what the feet would land on: the first slab under the body (a roof slab is refused), else the highest walking surface there (step-walk.js: the terrain, the porch, the deck, the pool's paving)
+  // the body, not a point: a ray at the centre and four at its radius. A single ray down the ridge passes between the two roof slabs (they meet exactly there) and used to land on
+  // the upper floor under the roof; the roof window's opening is part of the roof for a body (it cannot be flown through)
+  const sz = stepWalk.surfaceZ(x, y);   // surfaceZ is absolute: it does not depend on the storey the eye height has put the walker on
+  let best = null, roofZ = null;
+  for (const [dx, dy] of [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R]]) {
+    ray.set(new THREE.Vector3(x + dx, y + dy, z), new THREE.Vector3(0, 0, -1)); ray.far = 80;
+    const h = nf(() => ray.intersectObjects(slabsAll, false))[0];
+    if (!h || h.point.z < 0.001) continue;
+    if (roofSlabs.includes(h.object)) roofZ = Math.max(roofZ ?? -1e9, h.point.z);
+    else if (!best || h.point.z > best.point.z) best = h;
+  }
+  const rw = app.roofWindow && app.roofWindow.objects && app.roofWindow.objects.root;
+  if (roofZ == null && rw) { const b = boxOf(rw).expandByScalar(R); if (x >= b.min.x && x <= b.max.x && y >= b.min.y && y <= b.max.y && z > b.max.z) roofZ = b.max.z; }
+  if (roofZ != null) return { z: roofZ, roof: true };   // the eye stops above it (flyVertical) and a landing is refused (setFlying)
+  if (!best || best.point.z < sz - 0.01) return { z: sz, roof: false };
+  return { z: best.point.z, roof: false };
+}
+function stepFly(dx, dy) {
+  const len = Math.hypot(dx, dy); if (!len) return;
+  const n = Math.max(1, Math.ceil(len / STEP)), sx = dx / n, sy = dy / n;
+  for (let i = 0; i < n; i++) {
+    const ez = eyeZ(), zr = [ez - 1.5, ez + 0.1];
+    const tryTo = (nx, ny) => { if (outsidePlot(nx, ny) || hitsObstacle(nx, ny, W.storey, zr)) return false; if (slabHit(new THREE.Vector3(W.x, W.y, ez), new THREE.Vector3(nx, ny, ez))) return false; W.x = nx; W.y = ny; return true; };
+    tryTo(W.x + sx, W.y); tryTo(W.x, W.y + sy);
+  }
+}
+function flyVertical(dt) {
+  const up = (keys.has(' ') ? 1 : 0) - (keys.has('shift') ? 1 : 0); if (!up) return;
+  const ez = eyeZ(), nz = ez + up * FLY_UP * dt;
+  if (up > 0) { if (slabHit(new THREE.Vector3(W.x, W.y, ez), new THREE.Vector3(W.x, W.y, nz))) return; setEyeZ(nz); return; }
+  const fb = floorBelow(W.x, W.y, ez);
+  if (fb.roof) { setEyeZ(Math.max(nz, fb.z + FLY_CLEAR + 0.1)); return; }   // the roof is not a floor: the eye stops just above it
+  if (nz - EYE <= fb.z + 0.02) { setEyeZ(fb.z + EYE); setFlying(false); return; }   // the feet touch the floor: land
+  setEyeZ(nz);
+}
+export function setFlying(on) {
+  on = !!on && W.active && !W.climbing;
+  if (on === W.flying) return W.flying;
+  if (on) { W.flying = true; W.vz = 0; flyUi(); return true; }
+  const ez = eyeZ(), fb = floorBelow(W.x, W.y, ez);
+  if (fb.roof) { say(tr('Land beside the house, not on the roof')); return true; }
+  let s = 0; for (let i = 0; i < storeyZ.length; i++) if (Math.abs(floorZ(i) - fb.z) < 0.35) s = i;
+  W.storey = s; W.zOff = Math.max(0, ez - floorZ(s) - eyeH() - gOff()); W.vz = 0; W.flying = false; keys.delete(' '); flyUi(); app.requestRender();
+  return false;
+}
+export const isFlying = () => W.flying;
+function flyUi() {
+  if (ui) { ui.root.classList.toggle('flying', W.flying); if (!W.free && !coarse()) ui.help.textContent = helpText(); }
+  if (W.active) app.emit('walk', walkInfo());
+}
+
 export function roomAt(x = W.x, y = W.y, storey = W.storey) {
   const fz = floorZ(storey); let best = null, ba = 1e9;
   app.roomByGuid.forEach(r => {
@@ -161,15 +259,63 @@ export function findFree(x, y, storey = 0) {
   return [x, y];
 }
 
+// ---------- crouching: hold Left Ctrl, Cmd or C; a tap of Ctrl/Cmd toggles ----------
+// The eye eases down CROUCH_DROP in CROUCH_S, the body band (and the headroom under a roof slope) shrinks with it, the walk is CROUCH_SPEED of its speed.
+// Standing up needs the full headroom: under a low obstacle the walker stays down. Shift is unchanged (run). Not in the air (the crouch is frozen there), not
+// while flying (Ctrl is fast there), not on the stair (the legs own the camera; the climb starts from the crouched eye and ends standing).
+// Browser hazards: Ctrl+W / Cmd+W closes the tab and cannot be prevented by a page outside fullscreen; there a beforeunload question is armed while Ctrl/Cmd/C is held,
+// the Keyboard Lock API (fullscreen only) takes W A S D T N Q Space away from the browser, and C (or the tap-toggle) crouches without a modifier.
+const CROUCH_DROP = 0.65, CROUCH_S = 0.15, CROUCH_SPEED = 0.45, TAP_MS = 250;
+const CR = { hold: false, toggle: false, downAt: 0, used: false, guard: false, kb: false };
+const crK = () => W.cr || 0;
+const eyeH = () => EYE - CROUCH_DROP * crK();
+const topH = () => 1.7 - CROUCH_DROP * crK();
+const canStand = () => !blocked(W.x, W.y, W.storey, 1.7);
+const crouchWanted = () => !W.flying && (CR.hold || CR.toggle || keys.has('c'));
+function crouchTick(dt) {
+  if (W.flying) { CR.toggle = false; if (crK() > 0) W.cr = Math.max(0, crK() - dt / CROUCH_S); return; }
+  if (W.vz || (W.zOff || 0) > 0.001) return;   // in the air: neither started nor released
+  let c = crK();
+  if (crouchWanted()) c = Math.min(1, c + dt / CROUCH_S);
+  else if (c > 0 && canStand()) c = Math.max(0, c - dt / CROUCH_S);
+  if (c !== crK()) W.cr = c;
+}
+const leaveGuard = e => { e.preventDefault(); e.returnValue = ''; return ''; };
+function syncGuard() {   // an accidental Ctrl+W asks first: only while first person is on and Ctrl, Cmd or C is held
+  const on = !!(W.active && (CR.hold || keys.has('c')));
+  if (on === CR.guard) return; CR.guard = on;
+  if (on) addEventListener('beforeunload', leaveGuard); else removeEventListener('beforeunload', leaveGuard);
+}
+function kbLock() {
+  const k = typeof navigator !== 'undefined' ? navigator.keyboard : null;
+  if (!k || !k.lock || !document.fullscreenElement || !W.active) return;
+  try { const p = k.lock(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyT', 'KeyN', 'KeyQ', 'Space']); CR.kb = true; if (p && p.catch) p.catch(() => { CR.kb = false; }); } catch { CR.kb = false; }
+}
+function kbUnlock() { try { if (CR.kb && navigator.keyboard) navigator.keyboard.unlock(); } catch { /* none */ } CR.kb = false; }
+function crouchReset() { W.cr = 0; CR.hold = CR.toggle = CR.used = false; keys.delete('c'); syncGuard(); kbUnlock(); }
 // ---------- the camera ----------
 function placeCamera() {
   const c = app.camera;
-  c.position.set(W.x, W.y, floorZ(W.storey) + EYE + (W.zOff || 0));
+  c.position.set(W.x, W.y, floorZ(W.storey) + eyeH() + (W.zOff || 0) + gOff() + (W.sz || 0));
   c.rotation.order = 'ZXY'; c.rotation.set(Math.PI / 2 + W.pitch, 0, W.yaw);
 }
 export function teleport(x, y, o = {}) {
   W.x = x; W.y = y; if (o.storey != null) W.storey = o.storey; if (o.yaw != null) W.yaw = o.yaw; if (o.pitch != null) W.pitch = o.pitch;
-  W.zOff = 0; if (W.active) { placeCamera(); app.requestRender(); }
+  W.zOff = 0; swim.reset(); stepWalk.reset(); if (W.flying) { W.flying = false; flyUi(); } if (W.active) { placeCamera(); app.requestRender(); }
+}
+// First person starts on the front path just inside the garden fence, at the gate on the street side, facing the front door (the gap the scenery leaves in the fence where the path leaves)
+let lastSpot = null;   // where the walker last stood in this page session; a reset of the page forgets it
+function gateSpawn() {
+  if (lastSpot && !blocked(lastSpot.x, lastSpot.y, lastSpot.storey)) return { ...lastSpot };
+  const L = app.scenery_layout; if (!L || !L.path || !L.front || !(app.scenery && app.scenery.on && app.scenery.on())) return null;
+  const [p1, p2] = [L.path[1], L.path[2]], dx = p1[0] - p2[0], dy = p1[1] - p2[1], d = Math.hypot(dx, dy) || 1;
+  for (const k of [1.25, 1.0, 1.5, 2.0]) {
+    const x = p2[0] + dx / d * k, y = p2[1] + dy / d * k;
+    if (blocked(x, y, 0)) continue;
+    const fx = L.front.x - x, fy = L.front.y - y;
+    return { x, y, yaw: Math.atan2(-fx, fy), storey: 0 };
+  }
+  return null;
 }
 function spawnPoint() {
   const ds = app.graph.nodes.filter(n => n.c === 'IfcDoor');
@@ -223,6 +369,7 @@ function usePick(id) {
   app.select(id); app.emit('interact', { id }); return { did: 'pick', id };
 }
 function useTarget(t) {
+  if ((t.kind === 'door' || t.kind === 'window') && app.states && app.states(t.id).length < 2) { say(tr('{name} is fixed glazing: it cannot be opened', { name: elemName(t.node) })); return { did: 'fixed', id: t.id, state: app.getState(t.id) }; }   // the round gable windows (the data: operation fixed)
   if (t.kind === 'door' || t.kind === 'window') { app.toggleState(t.id); return { did: 'toggle', id: t.id, state: app.getState(t.id) }; }
   if (t.kind === 'pick') return usePick(t.id);
   if (t.kind === 'stair') { climb(); return { did: 'climb' }; }
@@ -250,48 +397,21 @@ export function click(cx, cy) {
 }
 
 // ---------- the stair ----------
-export function climb() {
-  if (!stair || W.climbing) return false;
-  const up = W.storey === 0, to = up ? 1 : 0;
-  const a0 = up ? stair.a0 : stair.a1, a1 = up ? stair.a1 : stair.a0;
-  let sweep = (((a1 - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-  if (sweep < Math.PI) sweep += 2 * Math.PI;
-  if (!up) sweep = -sweep;
-  // where we step off
-  const aE = up ? stair.a1 : stair.a0;
-  let exit = null;
-  for (const da of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 2.6, -2.6, Math.PI]) for (const rr of [1.15, 1.35, 1.6]) {
-    const x = stair.cx + Math.cos(aE + da) * rr, y = stair.cy + Math.sin(aE + da) * rr;
-    if (!exit && !blocked(x, y, to)) exit = { x, y, a: aE + da };
-  }
-  if (!exit) return false;
-  W.climbing = true;
-  const z0 = floorZ(W.storey), z1 = floorZ(to), rad = Math.max(0.45, stair.r - 0.3);
-  let t = 0;
-  app.addTicker(dt => {
-    t = Math.min(1, t + dt / 3.0);
-    const k = t * t * (3 - 2 * t), a = a0 + sweep * k;
-    const c = app.camera;
-    c.position.set(stair.cx + Math.cos(a) * rad, stair.cy + Math.sin(a) * rad, z0 + (z1 - z0) * k + EYE);
-    W.yaw = Math.sign(sweep) > 0 ? a : a + Math.PI; W.pitch = 0.05;
-    c.rotation.order = 'ZXY'; c.rotation.set(Math.PI / 2 + W.pitch, 0, W.yaw);
-    if (t >= 1) {
-      W.storey = to; W.x = exit.x; W.y = exit.y; W.yaw = exit.a - Math.PI / 2; W.climbing = false;
-      placeCamera(); app.emit('walk', walkInfo()); return false;
-    }
-  }, { scope: '3d' });
-  return true;
+export function climb(o = {}) {
+  if (!stair || W.climbing || W.gliding) return false;
+  return stairWalk.start(stair, o.up != null ? !!o.up : W.storey === 0);   // stair-walk.js: the walking line of the flight, a step at a time, S turns back
 }
 
 // ---------- enter / leave ----------
 export function walkInfo() {
   const r = W.active ? roomAt() : null;
-  return { active: W.active, x: +W.x.toFixed(2), y: +W.y.toFixed(2), z: +(floorZ(W.storey) + EYE).toFixed(2), storey: W.storey, yaw: +W.yaw.toFixed(2), room: r ? r.label : null, roomId: r ? r.guid : null, mouse: W.active && !coarse() ? (W.free ? 'free' : 'captured') : null };
+  return { active: W.active, x: +W.x.toFixed(2), y: +W.y.toFixed(2), z: +eyeZ().toFixed(2), flying: W.flying, swimming: swim.swimming(), crouch: +crK().toFixed(2), storey: W.storey, yaw: +W.yaw.toFixed(2), room: r ? r.label : null, roomId: r ? r.guid : null, mouse: W.active && !coarse() ? (W.free ? 'free' : 'captured') : null };
 }
 // ---------- the mouse: locked for looking, or free for the interface ----------
 const helpText = () => coarse() ? tr('Left stick moves · drag on the right to look · Use opens doors')
   : W.free ? tr('Mouse free · X or a click on empty space to look again · F or Esc to leave')
-  : tr('W A S D move · Shift run · Space jump · mouse look · click or E use · right click menu · X or Esc free the mouse · F leave');
+  : W.flying ? tr('W A S D fly · Space up · Shift down · Ctrl fast · Space ×2 land · 1–9 tools · Tab more · T stick · click or E use · F leave')
+  : tr('W A S D move · Shift run · Ctrl/⌘ or C crouch · Space jump · Space ×2 fly · mouse look · click or E use · 1–9 tools · Tab more · T stick · right click menu · X or Esc free the mouse · F leave');
 function setFree(v) {
   v = !!v && !coarse() && W.active;
   if (W.free === v) return;
@@ -309,45 +429,53 @@ export function freeMouse() {
 export function captureMouse() {
   if (!W.active || coarse()) return false;
   lockWanted = true; setFree(false);
-  try { const p = app.renderer.domElement.requestPointerLock?.(); if (p && p.catch) p.catch(() => { if (W.active && !W.locked) setFree(true); }); } catch { setFree(true); }
+  try { const p = requestLock(app.renderer.domElement); if (p && p.catch) p.catch(() => { if (W.active && !W.locked) setFree(true); }); } catch { setFree(true); }
   return true;
 }
 export const toggleMouse = () => (W.free ? captureMouse() : freeMouse());
 // Space: a small jump (about half a metre). Nothing while climbing the stair or already in the air.
 const JUMP_V = 3.2, JUMP_TOP = 0.6;
-export function jump() { if (!W.active || W.climbing || W.zOff > 0.001 || W.vz) return false; W.vz = JUMP_V; app.requestRender(); return true; }
+export function jump() { if (W.active && swim.jump()) return true; if (!W.active || W.climbing || W.zOff > 0.001 || W.vz) return false; W.vz = JUMP_V; app.requestRender(); return true; }
 export function enterWalk(o = {}) {
   if (W.active) { if (o.x != null) teleport(o.x, o.y, o); return walkInfo(); }
   const c = app.camera;
+  if (app.animateCam && app.animateCam.cancel) app.animateCam.cancel();   // a flight of the orbit camera or the glide out of the last visit ends here: one writer
   saved = { pos: c.position.clone(), target: app.controls.target.clone(), fov: c.fov, quat: c.quaternion.clone() };
-  const sp = (o.x != null) ? { x: o.x, y: o.y, yaw: o.yaw ?? 0, storey: o.storey ?? 0 } : spawnPoint();
-  W.active = true; W.climbing = false; W.pitch = 0;
-  W.x = sp.x; W.y = sp.y; W.yaw = sp.yaw; W.storey = sp.storey; W.zOff = 0;
+  const sp = (o.x != null) ? { x: o.x, y: o.y, yaw: o.yaw ?? 0, storey: o.storey ?? 0 } : (gateSpawn() || spawnPoint());
+  W.active = true; W.climbing = false; W.pitch = 0; climbSeq++; mlook.reset(1);
+  W.x = sp.x; W.y = sp.y; W.yaw = sp.yaw; W.storey = sp.storey; W.zOff = 0; stepWalk.reset();
   app.mode = 'walk'; app.controls.enabled = false;
   c.fov = 70; c.updateProjectionMatrix();
   placeCamera();
-  if (o.animate && app.glideCamera) {   // from the orbit view down to the eye, softly; the keys wait until it has arrived
+  W.gliding = false;
+  if (o.animate && app.glideCamera) {   // from the orbit view down to the eye, softly; the keys and the mouse wait until it has arrived
     c.updateMatrixWorld(); const end = { pos: c.position.clone(), quat: c.quaternion.clone(), fov: 70 };
     c.position.copy(saved.pos); c.quaternion.copy(saved.quat); c.fov = saved.fov; c.updateProjectionMatrix();
-    W.gliding = true; app.glideCamera(end, 1100).then(() => { W.gliding = false; if (W.active) { placeCamera(); app.requestRender(); } });
+    const g = ++glideSeq;   // a glide that a leave (or another enter) ended must not end the next one
+    W.gliding = true; app.glideCamera(end, 1100).then(() => { if (g !== glideSeq) return; W.gliding = false; if (W.active) { placeCamera(); app.requestRender(); } });
   }
   document.body.classList.add('walking');
   if (ui) ui.root.hidden = false;
-  W.free = false; flash = null;
+  W.free = false; flash = null; W.flying = false; W.vz = 0; if (ui) ui.root.classList.remove('flying');
   if (o.lock !== false && !('ontouchstart' in window && coarse())) { lockWanted = true; captureMouse(); }
   else setFree(true);   // not captured: the mouse is free (touch screens have none, setFree ignores them)
   if (ui) ui.help.textContent = helpText();
   setHelp();
-  app.addTicker(tick, { scope: '3d' });
-  app.emit('mode', { mode: 'walk' });
+  if (tickOff) tickOff();   // a leave and an enter in one frame: the ticker of the first visit is still there, and two would move the walker twice
+  tickOff = app.addTicker(tick, { scope: '3d' });
+  kbLock(); app.emit('mode', { mode: 'walk' });
   return walkInfo();
 }
 export function leaveWalk(o = {}) {
   if (!W.active) return walkInfo();
-  W.active = false; W.climbing = false; lockWanted = false; W.free = false; flash = null;
-  if (ui) { ui.root.classList.remove('free'); app.renderer.domElement.style.cursor = ''; }
+  if (!W.flying && !W.climbing && !swim.swimming()) lastSpot = { x: W.x, y: W.y, yaw: W.yaw, storey: W.storey };   // the next entry returns here (the first one starts at the gate)
+  swim.reset(); stepWalk.reset(); W.active = false; W.climbing = false; lockWanted = false; W.free = false; flash = null; W.flying = false; W.vz = 0; W.zOff = 0; crouchReset();
+  if (ui) { ui.root.classList.remove('free'); ui.root.classList.remove('flying'); app.renderer.domElement.style.cursor = ''; }
   if (document.pointerLockElement) try { document.exitPointerLock(); } catch { /* ignore */ }
   const c = app.camera;
+  climbSeq++;   // a climb in progress stops where it is
+  if (W.gliding && app.animateCam && app.animateCam.cancel) app.animateCam.cancel();   // left during the glide in: it must not go on moving the camera
+  glideSeq++; mlook.reset(0);
   c.fov = saved.fov; c.updateProjectionMatrix(); c.up.set(0, 0, 1);
   const from = { pos: c.position.clone(), quat: c.quaternion.clone() };
   W.gliding = false;
@@ -369,21 +497,32 @@ export function leaveWalk(o = {}) {
 export const toggleWalk = () => W.active ? leaveWalk({ animate: true }) : enterWalk({ animate: true });
 
 // ---------- per-frame ----------
-function tick(dt) {
+function tick(dt, now0) {
   if (!W.active) return false;
+  mlook.frame(now0 || performance.now());   // the frame interval the mouse filter measures against
+  dt = Math.min(dt, 0.1);   // a long frame moves the walker by one tenth of a second at most (the render loop caps it there as well)
   if (W.gliding) return true;   // the camera is on its way down to the eye
+  stepWalk.frame(dt);   // the step in progress (W.sz); zero while flying, swimming, on the stair or upstairs
   if (!W.climbing) {
+    if (!swim.frame(dt)) { crouchTick(dt);   // swim.js owns the movement and the eye height in the water
     let f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - stick.y;
     let s = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0) + stick.x;
     const m = Math.hypot(f, s);
     if (m > 1) { f /= m; s /= m; }
     if (m > 0.01) {
-      const v = (keys.has('shift') ? 3.4 : 1.7) * dt;
+      const v = (W.flying ? (keys.has('control') ? FLY_FAST : FLY_V) : (keys.has('shift') ? 3.4 : 1.7) * (1 - (1 - CROUCH_SPEED) * crK()) * stepWalk.speed()) * dt;
       const fx = -Math.sin(W.yaw), fy = Math.cos(W.yaw), rx = Math.cos(W.yaw), ry = Math.sin(W.yaw);
-      step((fx * f + rx * s) * v, (fy * f + ry * s) * v);
+      if (W.flying) stepFly((fx * f + rx * s) * v, (fy * f + ry * s) * v); else step((fx * f + rx * s) * v, (fy * f + ry * s) * v);   // flying: along the heading, not the pitch
     }
-    // a jump: up with a start speed, down with gravity, back on the floor (the eye stays under the ceiling)
-    if (W.vz || W.zOff > 0) { W.vz = (W.vz || 0) - 9.81 * dt; W.zOff = Math.min(JUMP_TOP, (W.zOff || 0) + W.vz * dt); if (W.zOff >= JUMP_TOP && W.vz > 0) W.vz = 0; if (W.zOff <= 0) { W.zOff = 0; W.vz = 0; } }
+    if (!W.flying && stair && W.zOff < 0.001 && stairWalk.bump(stair, f)) return true;   // walking into the stair's foot or head starts the climb (stair-walk.js)
+    if (W.flying) flyVertical(dt);
+    // a jump: up with a start speed, down with gravity, back on the floor (the eye stays under the ceiling); after flying the fall is eased (6 m/s at most)
+    else if (W.vz || W.zOff > 0) {
+      W.vz = Math.max(-6, (W.vz || 0) - 9.81 * dt); const nz = (W.zOff || 0) + W.vz * dt;
+      if (nz >= JUMP_TOP && W.vz > 0 && (W.zOff || 0) <= JUMP_TOP) { W.zOff = JUMP_TOP; W.vz = 0; } else W.zOff = nz;
+      if (W.zOff <= 0) { W.zOff = 0; W.vz = 0; }
+    }
+    }   // end of the walking branch (swim.frame returned false)
     // turn with arrow-left/right + q/e is left out on purpose: left/right strafe like A/D
     placeCamera();
   }
@@ -399,7 +538,7 @@ function setHelp() {
   const t = W.climbing ? null : aim(p);
   targetNow = t;
   let hint = '';
-  if (t && (t.kind === 'door' || t.kind === 'window')) hint = tr(app.getState(t.id) === 'closed' ? 'Open {name}' : 'Close {name}', { name: elemName(t.node) });
+  if (t && (t.kind === 'door' || t.kind === 'window')) hint = app.states && app.states(t.id).length < 2 ? tr('{name} is fixed glazing: it cannot be opened', { name: elemName(t.node) }) : tr(app.getState(t.id) === 'closed' ? 'Open {name}' : 'Close {name}', { name: elemName(t.node) });
   else if (t && t.kind === 'stair' || (!W.climbing && !p && nearStair())) hint = tr(W.storey === 0 ? 'Climb the stair' : 'Go down the stair');
   else if (t && t.kind === 'pick') { let h = tr('Use'); for (const q of app.pickables.values()) if (q.id === t.id && q.meta.hint) { h = typeof q.meta.hint === 'function' ? q.meta.hint() : q.meta.hint; break; } hint = h; }
   const flashing = flash && performance.now() < flash.until;
@@ -418,18 +557,21 @@ function setHelp() {
 
 // ---------- input and overlay ----------
 export function initWalk() {
+  if (app.registerReset) app.registerReset('view', () => { const had = !!lastSpot; lastSpot = null; return had ? 'walker start' : false; }, 'walker start', () => !!lastSpot);
   const stage = document.getElementById('stage');
   const root = document.createElement('div'); root.id = 'walkUi'; root.hidden = true;
   if (!document.getElementById('walkUiStyle')) {
     const st = document.createElement('style'); st.id = 'walkUiStyle';
     st.textContent = `#walkUi .wk-free{position:absolute;left:50%;top:52px;transform:translateX(-50%);display:none;background:var(--accent-weak);color:var(--ink);border:1px solid var(--accent);border-radius:var(--r3);padding:3px 12px;font-size:var(--fs-sm);font-weight:600;white-space:nowrap}
 #walkUi.free .wk-free{display:block} #walkUi.free .wk-cross{display:none}
+#walkUi .wk-flying{position:absolute;left:50%;top:86px;transform:translateX(-50%);display:none;background:var(--accent-weak);color:var(--ink);border:1px solid var(--accent);border-radius:var(--r3);padding:3px 12px;font-size:var(--fs-sm);font-weight:600;white-space:nowrap}
+#walkUi.flying .wk-flying{display:block}
 #walkUi .wk-capture{position:absolute;left:50%;bottom:50px;transform:translateX(-50%);display:none;pointer-events:auto;background:var(--overlay);white-space:nowrap}
 #walkUi.free .wk-capture{display:block}
 #walkUi .wk-target{max-width:90%;overflow:hidden;text-overflow:ellipsis}`;
     document.head.appendChild(st);
   }
-  root.innerHTML = `<div class="wk-room"></div><div class="wk-cross"></div><div class="wk-target"></div><div class="wk-free">${tr('Mouse free')}</div>
+  root.innerHTML = `<div class="wk-room"></div><div class="wk-cross"></div><div class="wk-target"></div><div class="wk-free">${tr('Mouse free')}</div><div class="wk-flying">${tr('Flying')}</div>
     <div class="wk-help">${helpText()}</div><button class="wk-capture btn" type="button" title="X">${tr('Look around')}</button>
     <button class="wk-exit btn">${tr('Leave')}</button><button class="wk-use btn" style="display:none">${tr('Use')}</button>
     <div class="wk-stick"><i></i></div>`;
@@ -449,31 +591,73 @@ export function initWalk() {
   // with the mouse free the focus may sit on a button or a list: its keys (arrows, Space) are its own
   const inControl = () => { const a = document.activeElement; return !!(W.free && a && a !== document.body && a.closest && a.closest('button,a,summary,[role=menu],[role=listbox],[role=tablist],[role=slider],[role=option]')); };
   addEventListener('keydown', e => {
+    if (e.key === 'Control' && W.active && W.flying && !isTyping()) { keys.add('control'); return; }   // Ctrl is fast while flying
     if (isTyping() || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === 'f') { e.preventDefault(); toggleWalk(); return; }
     if (!W.active) return;
     if (k === 'escape') { if (performance.now() - lostAt > 400) leaveWalk({ animate: true }); return; }   // the Esc that freed the pointer is not also a second Esc
     const own = inControl();
-    if (k === ' ' && !own) { e.preventDefault(); if (!e.repeat) jump(); return; }
+    if (k === ' ' && !own) {   // one tap jumps; a second within 300 ms cancels the jump and toggles flying; held while flying it rises
+      e.preventDefault();
+      if (!e.repeat) { const now = e.timeStamp || performance.now(); if (now - lastSpace < DOUBLE_MS) { lastSpace = 0; setFlying(!W.flying); } else { lastSpace = now; if (!W.flying) jump(); } }
+      if (W.flying) keys.add(' ');
+      return;
+    }
     if (k === 'e' && !own) { e.preventDefault(); interact(); return; }
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k) && !(own && k.startsWith('arrow'))) { keys.add(k); e.preventDefault(); }
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
   addEventListener('blur', () => { keys.clear(); stick.x = stick.y = 0; });
+  // crouch keys: this listener runs before the movement one (capture). Ctrl/Cmd+W A S D arrows still move (the movement handler stops at a held modifier) and are
+  // prevented (Ctrl+S, Ctrl+D dialogs; Ctrl+W cannot be, see the note at the crouch code)
+  const MOD = c => c === 'ControlLeft' || c === 'MetaLeft' || c === 'MetaRight';
+  addEventListener('keydown', e => {
+    if (!W.active || isTyping()) return;
+    if (MOD(e.code)) {
+      if (e.repeat || (e.code === 'ControlLeft' && W.flying)) return;
+      CR.hold = true; CR.downAt = e.timeStamp || performance.now(); CR.used = false; syncGuard(); return;
+    }
+    const k = e.key.toLowerCase();
+    if (e.ctrlKey || e.metaKey) {
+      CR.used = true;
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) { e.preventDefault(); if (k !== ' ' && !e.altKey) keys.add(k); }
+      return;
+    }
+    if (k === 'c' && !e.altKey && !e.shiftKey && !inControl()) { keys.add('c'); syncGuard(); e.preventDefault(); }
+  }, true);
+  addEventListener('keyup', e => {
+    if (e.key.toLowerCase() === 'c') { keys.delete('c'); syncGuard(); }
+    if (!MOD(e.code)) return;
+    const tap = CR.hold && !CR.used && ((e.timeStamp || performance.now()) - CR.downAt) < TAP_MS;
+    CR.hold = false; if (tap && W.active) CR.toggle = !CR.toggle;
+    if (e.code !== 'ControlLeft') keys.clear();   // with Cmd down macOS delivers no keyup for the other keys: nothing may stay pressed
+    syncGuard();
+  }, true);
+  const dropKeys = () => { keys.clear(); stick.x = stick.y = 0; CR.hold = false; syncGuard(); };
+  addEventListener('blur', dropKeys); document.addEventListener('visibilitychange', () => { if (document.hidden) dropKeys(); });
+  document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) kbLock(); else kbUnlock(); });
+  addEventListener('contextmenu', e => { if (W.active && W.locked && e.ctrlKey && CR.hold) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);   // Ctrl+click is a context menu on macOS
 
   const cv = app.renderer.domElement;
   document.addEventListener('pointerlockchange', () => {
     const was = W.locked; W.locked = document.pointerLockElement === cv;
+    if (W.locked !== was) mlook.reset(W.locked ? 1 : 0);   // taken: the first event after it is the browser's, not the hand's; lost: nothing carries over
     if (!W.active) return;
     if (W.locked) setFree(false);
     else if (was) { lostAt = performance.now(); setFree(true); }   // Esc (or the browser) released it: stay in first person with the mouse free
   });
   document.addEventListener('pointerlockerror', () => { if (W.active && !W.locked) setFree(true); });
-  document.addEventListener('mousemove', e => {
-    if (!W.active || !W.locked || W.climbing) return;
-    W.yaw -= e.movementX * 0.0022; W.pitch = clamp(W.pitch - e.movementY * 0.0022, -1.4, 1.4); placeCamera(); app.requestRender();
-  });
+  // mouse look: one listener for the life of the page (capture, so nothing on the way can stop it), turning only while the lock is ours and the
+  // walker owns the camera; pens and fingers never turn the locked view
+  document.addEventListener(lookEventName(), e => {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    if (!W.active || !W.locked || document.pointerLockElement !== cv) return;
+    if (W.climbing || W.gliding) { mlook.idle(); return; }   // the stair and the glide in own the camera: what the mouse does meanwhile is not kept
+    const d = mlook.feed(e); if (!d) return;
+    const sn = sens();   // a held tool zooms: the mouse slows down with the field of view
+    W.yaw -= d[0] * LOOK_K * sn; W.pitch = clamp(W.pitch - d[1] * LOOK_K * sn, -1.4, 1.4); placeCamera(); app.requestRender();
+  }, { capture: true, passive: true });
   // pointer: mouse drag looks when not locked, a click uses what is under the cursor; touch: left half stick, right half look
   let look = null;
   cv.addEventListener('pointermove', e => {
@@ -483,7 +667,7 @@ export function initWalk() {
   });
   cv.addEventListener('pointerdown', e => {
     if (!W.active || e.button !== 0) return;   // the right button is the context menu's (contextmenu.js)
-    if (W.locked) { click(); return; }
+    if (W.locked) { if (holdingTool()) app.tools.use(); else click(); return; }   // a tool in the hand uses itself; the hand is today's click
     const r = rect3d(cv);   // the 3D pane in the four-view layout
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
     if (e.pointerType === 'touch' && e.clientX - r.left < r.width * 0.4) { stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; cv.setPointerCapture(e.pointerId); return; }
@@ -496,9 +680,9 @@ export function initWalk() {
       stick.x = Math.cos(a) * m; stick.y = Math.sin(a) * m;
       const k = ui.stick.querySelector('i'); k.style.transform = `translate(${Math.cos(a) * m * 40}px,${Math.sin(a) * m * 40}px)`; return;
     }
-    if (look && look.id === e.pointerId && !W.climbing) {
+    if (look && look.id === e.pointerId && !W.climbing && !W.gliding && !W.locked) {   // a drag with the mouse free (the locked mouse turns above)
       const dx = e.clientX - look.x, dy = e.clientY - look.y; look.x = e.clientX; look.y = e.clientY; look.moved += Math.abs(dx) + Math.abs(dy);
-      const s = look.touch ? 0.005 : 0.004;
+      const s = (look.touch ? 0.005 : 0.004) * sens();
       W.yaw -= dx * s; W.pitch = clamp(W.pitch - dy * s, -1.4, 1.4); placeCamera(); app.requestRender();
     }
   });
@@ -507,6 +691,7 @@ export function initWalk() {
     if (look && look.id === e.pointerId) {
       const l = look; look = null;
       const tap = e.type === 'pointerup' && l.moved < 6 && performance.now() - l.t0 < 500;   // a long press is the context menu's
+      if (tap && W.active && holdingTool()) { app.tools.use({ ndc: ndcOf(e.clientX, e.clientY) }); return; }
       if (tap && W.active) {
         const r = click(e.clientX, e.clientY);   // what is under the cursor, or under the finger
         if (!r) { if (!l.touch && !coarse() && lockWanted) captureMouse(); else if (l.touch) interact(); }   // empty space: look around again
@@ -515,6 +700,6 @@ export function initWalk() {
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 
-  const api = { enter: enterWalk, leave: leaveWalk, toggle: toggleWalk, info: walkInfo, teleport, step, blocked, interact, click, target, climb, jump, roomAt, findFree, freeMouse, captureMouse, toggleMouse, get mouseFree() { return W.free; }, get active() { return W.active; }, get state() { return W; } };
+  const api = { enter: enterWalk, leave: leaveWalk, toggle: toggleWalk, info: walkInfo, teleport, step, blocked, interact, click, target, climb, stairPlan: up => stairWalk.plan(up), surfaceZ: stepWalk.surfaceZ, stepStats: stepWalk.stats, climbState: stairWalk.state, jump, roomAt, findFree, freeMouse, captureMouse, toggleMouse, setFlying, isFlying, swimming: swim.swimming, lookStats: mlook.stats, get mouseFree() { return W.free; }, get active() { return W.active; }, get state() { return W; } };
   app.walk = api;
 }

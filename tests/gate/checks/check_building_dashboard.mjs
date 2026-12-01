@@ -11,19 +11,28 @@
 // Needs the network for the house (data.graphplaza.com); the two systems files are served from FZK_SYSTEMS_DIR when set.
 // Usage: FZK_SYSTEMS_DIR=D:/.../data/cad/systems PGPORT=8095 node check_building_dashboard.mjs
 import { launchBrowser } from "./_browser.mjs";
-import { routeFzkData } from "./_fzk_data.mjs";
+import { routeFzkData, DRAW_CALL_BUDGET, FZK_ARGS, SYSTEMS_NAME } from "./_fzk_data.mjs";
 import { readFile } from "node:fs/promises";
 
 const PORT = process.env.PGPORT || "8090";
 const DIR = process.env.FZK_SYSTEMS_DIR || "";
-const NAME = "fzk-haus-systems-2026-11-29";
+const NAME = SYSTEMS_NAME;
 const URL_ = `http://localhost:${PORT}/building.html`;
 const fails = [], notes = [];
 const check = (ok, what) => { if (!ok) fails.push(what); };
-const ARGS = ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
+const ARGS = FZK_ARGS;
 const OWN = /dash test (error|rejection)/;   // the errors this check throws on purpose, to see them in the log
 
+// the first page stays open while the others load: its scenery animation is paused meanwhile (in software GL the frames of every page of the browser are drawn
+// by one GPU process: with the first page animating, a page opened with a link took 353 s to be ready instead of 31 s; a person sees one tab at a time)
+let MAIN = null;
 const open = async (browser, { w = 1400, h = 860, systems = true, hash = "", touch = false, storage = null, initScript = null, initArg = null, block = [] } = {}) => {
+  const main = MAIN && !MAIN.isClosed() ? MAIN : null;
+  const was = main ? await main.evaluate(() => { const s = window.reteBuilding.scenery, a = s.get().animate; s.set({ animate: false }); return a; }).catch(() => null) : null;
+  try { return await openOne(browser, { w, h, systems, hash, touch, storage, initScript, initArg, block }); }
+  finally { if (main && was != null) await main.evaluate((a) => window.reteBuilding.scenery.set({ animate: a }), was).catch(() => {}); }
+};
+const openOne = async (browser, { w, h, systems, hash, touch, storage, initScript, initArg, block }) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch });
   if (storage) await ctx.addInitScript((s) => { try { localStorage.setItem("reteBuilding.ui.v1", s); } catch (e) { /* none */ } }, storage);
   if (initScript) await ctx.addInitScript(initScript, initArg);
@@ -35,7 +44,7 @@ const open = async (browser, { w = 1400, h = 860, systems = true, hash = "", tou
   await routeFzkData(page, { systems });
   await page.addInitScript(() => { window.__reg = []; Object.defineProperty(document, "modelContext", { value: { registerTool: (t) => { window.__reg.push(t.name); } } }); });
   await page.goto(URL_ + hash, { waitUntil: "load" });
-  await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 150000 });
+  await page.waitForFunction(() => window.reteBuilding && window.reteBuilding.ready, null, { timeout: 290000 });
   await page.waitForTimeout(400);
   return { ctx, page, errs, bad };
 };
@@ -47,7 +56,7 @@ const section = async (name, fn) => { if (ONLY.length && !ONLY.includes(name)) r
 
 const main = async () => {
   const browser = await launchBrowser({ args: ARGS });
-  const { page, errs, bad } = await open(browser);
+  const { page, errs, bad } = await open(browser); MAIN = page;
   const ev = (f, a) => page.evaluate(f, a);
   const call = (name, args) => page.evaluate(([n, a]) => window.reteBuildingTools.call(n, a).then((v) => ({ v }), (e) => ({ err: String(e.message || e) })), [name, args || {}]);
   // A("..."): runs one expression or several statements against the app object and returns the value of the last one (a plain `return ${expr}` would stop after the first statement)
@@ -81,7 +90,8 @@ const main = async () => {
         labelsOk: [...document.querySelectorAll("button, input, select, textarea")].filter((e) => e.offsetParent !== null && !e.getAttribute("aria-label") && !e.title && !e.textContent.trim() && !(e.labels && e.labels.length) && e.type !== "hidden").map((e) => e.id || e.className).slice(0, 5),
         sepsRole: [...document.querySelectorAll(".rz")].every((e) => e.getAttribute("role") === "separator" && e.getAttribute("aria-label")) };
     });
-    check(r.banner && r.menubar && r.menuitems === 5 && r.rail === 8 && r.side && r.main && r.insp && r.bottom && r.tabs === 9 && r.panels === 9 && r.status && r.stage && r.skip && r.sepsRole, "shell regions with their roles: " + JSON.stringify(r));
+    const railN = await A("app.shell.RAIL.length"), tabN = await A("app.shell.TABS.length");   // from the shell's own tables: a new panel or tab is not a reason to edit the number
+    check(r.banner && r.menubar && r.menuitems === 5 && r.rail === railN && r.side && r.main && r.insp && r.bottom && r.tabs === tabN && r.panels === tabN && r.status && r.stage && r.skip && r.sepsRole, "shell regions with their roles: " + JSON.stringify(r));
     check(r.labelsOk.length === 0, "every visible control has an accessible name: " + JSON.stringify(r.labelsOk));
     const t = await call("get_state"); check(t.v && t.v.counts.rooms === 7, "the house still answers get_state");
   });
@@ -181,11 +191,25 @@ const main = async () => {
     check(await A("!(app.measure && app.measure.active)"), "measure is off before the menu starts it");
     await clickMenu("tools", "Measure a distance"); await waitFor(() => !!(window.reteBuilding.measure && window.reteBuilding.measure.active));   // the module loads on first use
     check(await A("app.measure && app.measure.active") === true, "Tools > Measure a distance starts measuring");
-    const box = await page.locator("#stage canvas[data-engine]").boundingBox(); await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.55); await page.waitForTimeout(150); await page.mouse.click(box.x + box.width * 0.62, box.y + box.height * 0.6); await page.waitForTimeout(300);
-    const meas = await A("app.measure.last"); check(meas && meas.distance > 0.1 && meas.distance < 60, "two clicks on the house measure a distance: " + JSON.stringify(meas)); await closeAny();
+    // two points where the canvas shows the house (the page's own ray cast, as measure.js does it, and nothing of the shell over them): the camera of the sections before decides
+    // what is at the middle of the canvas, the clicks go where the house is
+    const mp = await ev(async () => {
+      const a = window.reteBuilding, THREE = await import("three"), cv = a.renderer.domElement, r = cv.getBoundingClientRect(), rc = new THREE.Raycaster(), out = [];
+      const vis = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+      for (let gy = 0.3; gy <= 0.8 && out.length < 2; gy += 0.05) for (let gx = 0.25; gx <= 0.75 && out.length < 2; gx += 0.05) {
+        rc.setFromCamera(new THREE.Vector2(gx * 2 - 1, -(gy * 2 - 1)), a.camera); const h = rc.intersectObject(a.house, true).find((x) => !x.object.isSprite && vis(x.object) && (x.object.userData.alpha ?? 1) > 0.2);
+        const x = r.left + gx * r.width, y = r.top + gy * r.height;
+        if (h && document.elementFromPoint(x, y) === cv && (!out.length || h.point.distanceTo(out[0].p) > 0.5)) out.push({ x, y, p: h.point });
+      }
+      return { pts: out.map((o) => [Math.round(o.x), Math.round(o.y)]), mode: a.mode };
+    });
+    for (const [x, y] of mp.pts) { await page.mouse.click(x, y); await page.waitForTimeout(150); }
+    await waitFor(() => !!window.reteBuilding.measure.last, null, 5000).catch(() => {});
+    const meas = await A("app.measure.last"); check(mp.pts.length === 2 && meas && meas.distance > 0.1 && meas.distance < 60, "two clicks on the house measure a distance: " + JSON.stringify([meas, mp])); await closeAny();
     check(await A("app.measure.active") === false, "Esc stops measuring");
     let dl = page.waitForEvent("download"); await clickMenu("tools", "Current states as JSON"); let d = await dl; const sj = JSON.parse(await (await import("node:fs/promises")).readFile(await d.path(), "utf8"));
-    check(sj.openings && Object.keys(sj.openings).length === 16 && sj.devices && Object.keys(sj.devices).length > 20, "Tools > Current states as JSON: " + d.suggestedFilename());
+    const nOpen = await A("app.systems.openings.filter((o) => { try { return app.getState(o.guid) != null; } catch (e) { return false; } }).length");   // the data's openings that have a state (the count grows with the data: read it)
+    check(sj.openings && Object.keys(sj.openings).length === nOpen && nOpen >= 16 && sj.devices && Object.keys(sj.devices).length > 20, "Tools > Current states as JSON: " + d.suggestedFilename() + " (" + Object.keys(sj.openings || {}).length + " openings of " + nOpen + ")");
     dl = page.waitForEvent("download"); await clickMenu("tools", "Thermal day as CSV"); d = await dl; const csv = await (await import("node:fs/promises")).readFile(await d.path(), "utf8"); check(/^time,hour,outdoor_C/.test(csv) && csv.split("\n").length > 100, "Tools > Thermal day as CSV: " + d.suggestedFilename());
     await A("app.select('Haustuer')"); dl = page.waitForEvent("download"); await clickMenu("tools", "Selection as Turtle"); d = await dl; const ttl = await (await import("node:fs/promises")).readFile(await d.path(), "utf8");
     check(/@prefix/.test(ttl) && /cad:|bot:/.test(ttl) && ttl.split("\n").length > 6, "Tools > Selection as Turtle gives its facts with prefixes: " + ttl.split("\n").length + " lines");
@@ -216,7 +240,7 @@ const main = async () => {
   await section("side panels", async () => {
     await A("app.clearSelection(); app.clearResult()");
     await A("app.shell.closeSide()");   // the saved state opens Explore; a click on the open panel's button would collapse it
-    for (const p of ["explore", "services", "sun", "thermal", "states", "query"]) {
+    for (const p of ["explore", "services", "sun", "thermal", "states", "materials", "query"]) {
       await page.locator(`#rail-${p}`).click(); await page.waitForTimeout(80);
       const o = await ev((p) => ({ shown: !document.getElementById("pane-" + p).hidden, others: [...document.querySelectorAll("#side .pane")].filter((e) => !e.hidden).length, sel: document.getElementById("rail-" + p).getAttribute("aria-selected"), w: document.getElementById("side").getBoundingClientRect().width }), p);
       check(o.shown && o.others === 1 && o.sel === "true" && o.w > 200, `side panel ${p} opens alone: ${JSON.stringify(o)}`);
@@ -308,7 +332,20 @@ const main = async () => {
     }
     {   // a window with one state (a fixed window): nothing to press, nothing that opens
       const fx = await A("(() => { const w = app.stateList().find((s) => s.kind === 'window' && s.values.length === 1); return w ? { id: w.id, label: w.label, state: w.state, values: w.values } : null; })()");
-      check(!!fx, "the data has a fixed window (a window with one state)");
+      check(!!fx || await A("app.systems.openings.every((o) => o.operation !== 'fixed')"), "the data has a fixed window (a window with one state), or none: the 2026-12-03 data has none");
+      if (!fx) {   // the round gable windows are centre-pivot windows since 2026-12-03: three states, three buttons, enabled in the States list, and the page opens them
+        const rw = await A("(() => { const o = app.systems.openings.find((x) => x.operation === 'centre-pivot-round'); return o ? { id: o.guid, values: app.states(o.guid) } : null; })()");
+        check(!!rw && rw.values.join() === "closed,tilted,open", "the round gable windows have three states: " + JSON.stringify(rw));
+        if (rw) {
+          await A(`app.select(${JSON.stringify(rw.id)})`); await page.waitForSelector("#info .stbtns button", { timeout: 8000 });
+          const ui2 = await ev(() => ({ btns: document.querySelectorAll("#info .stbtns button").length, note: /cannot be opened/.test(document.getElementById("info").textContent) }));
+          check(ui2.btns === 3 && !ui2.note, "a round gable window: the inspector has its three state buttons and does not say it is fixed: " + JSON.stringify(ui2));
+          const lst2 = await ev((id) => { const b = document.querySelector('.strow[data-id="' + id + '"] .stb'); return b ? { disabled: b.disabled, title: b.title } : null; }, rw.id);
+          check(lst2 && !lst2.disabled, "a round gable window: its button in the States list is enabled: " + JSON.stringify(lst2));
+          const thr2 = await ev((id) => { try { window.reteBuilding.setState(id, "open"); const s = window.reteBuilding.getState(id); window.reteBuilding.setState(id, "closed"); return s; } catch (e) { return e.message; } }, rw.id);
+          check(thr2 === "open", "setState opens a round gable window: " + thr2);
+        }
+      }
       if (fx) {
         await A(`app.select(${JSON.stringify(fx.id)})`); await waitFor((l) => (document.querySelector("#info .ins-head .t") || {}).textContent === l, fx.label);
         const ui1 = await ev(() => ({ btns: document.querySelectorAll("#info .stbtns button").length, note: /cannot be opened/.test(document.getElementById("info").textContent) }));
@@ -352,13 +389,16 @@ const main = async () => {
     check(rl.rows >= rl.expected && rl.rows % rl.expected === 0, "console: the rooms query returns the rooms with their labels (" + JSON.stringify(rl) + ")");
     check(await ev(() => document.querySelectorAll("#conHist li").length >= 4), "console: history keeps the runs");
     await page.locator("#conHist li button[title='Run again']").first().click(); await waitFor(() => /rows? ·/.test(document.getElementById("conMsg").textContent), null, 20000); check(true, "");
-    const opts = await ev(() => [...document.querySelectorAll("#conPick optgroup")].map((g) => [g.label, g.children.length])); check(opts.length === 2 && opts[0][1] === 6 && opts[1][1] === 8, "console: ready queries grouped by topic: " + JSON.stringify(opts));
+    const opts = await ev(() => [...document.querySelectorAll("#conPick optgroup")].map((g) => [g.label, g.children.length])); check(opts.length === (await A("new Set(app.examples.map((e) => e.category)).size")) && opts.reduce((a, g) => a + g[1], 0) === await A("app.examples.length") && opts[0][0] === "Spaces and architecture", "console: ready queries grouped by category (one group per category of the catalogue, one option per example): " + JSON.stringify(opts));
     await page.locator("#conPick").selectOption({ index: 3 }); check(await ev(() => /SELECT/.test(document.getElementById("edTa").value)), "console: choosing a ready query loads its text");
     // results table
     await A("app.shell.openTab('results')"); await page.locator("#resFilter").fill("");
     await page.locator("#conPick").evaluate(() => 0).catch(() => 0);
     await A("app.console.run(app.console.getText())"); await waitFor(() => window.reteBuilding.results.get() && window.reteBuilding.results.get().source === "console", null, 20000);
-    const NW = await A("app.graph.nodes.filter(n => n.c === 'IfcDoor' || n.c === 'IfcWindow').length"), ND = await A("app.graph.nodes.filter(n => n.c === 'IfcDoor').length");   // the labels come in three languages: the query keeps the English one, so one row per door or window of the house graph
+    // the labels come in three languages: the query keeps the English one, so one row per door or window of the graph; the services graph adds the roof window of the 2026-12-02 data,
+    // so the count is the engine's own (a COUNT on the same store), not the house graph's 16
+    const NW = await ev(async () => { const q = await import("/building/queries.js"); const j = await q.runSparql('PREFIX cad: <https://w3id.org/rete/cad#> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT (COUNT(DISTINCT ?e) AS ?n) WHERE { ?e cad:ifcClass ?c ; rdfs:label ?l . FILTER(?c IN ("IfcDoor", "IfcWindow") && LANG(?l) = "en") }', null, { quiet: true }); return +/\d+/.exec(j.rows[0].n)[0]; });
+    const ND = await ev(async () => { const q = await import("/building/queries.js"); const j = await q.runSparql('PREFIX cad: <https://w3id.org/rete/cad#> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT (COUNT(DISTINCT ?e) AS ?n) WHERE { ?e cad:ifcClass "IfcDoor" ; rdfs:label ?l . FILTER(LANG(?l) = "en") }', null, { quiet: true }); return +/\d+/.exec(j.rows[0].n)[0]; });
     await A("app.console.setText(\"PREFIX bot: <https://w3id.org/bot#> PREFIX cad: <https://w3id.org/rete/cad#> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT ?e ?label ?class WHERE { ?e cad:ifcClass ?class ; rdfs:label ?label . FILTER(?class IN (\\\"IfcDoor\\\", \\\"IfcWindow\\\") && LANG(?label) = \\\"en\\\") } ORDER BY ?label\")");
     await A("app.console.run()"); await waitFor((n) => window.reteBuilding.results.get() && window.reteBuilding.results.get().rows.length === n, NW, 20000); await A("app.shell.openTab('results')");
     const t0 = await ev(() => ({ n: document.querySelectorAll("#results tbody tr").length, count: document.getElementById("footer-count").textContent, first: document.querySelector("#results tbody tr td:nth-child(3)").textContent, th: [...document.querySelectorAll("#results th[aria-sort]")].map((t) => t.getAttribute("aria-sort")) }));
@@ -438,21 +478,61 @@ const main = async () => {
     await page.waitForTimeout(300); const sz0 = await SZ();   // the view's own chrome takes a fixed part of the host; the round trip must come back to this
     await A("app.shell.maximiseBottom(true)"); await page.waitForTimeout(200); check(await ev(() => { const s = window.reteBuilding.graphView.getState().size; return s.h > 450; }), "graph: the view resizes when the panel is maximised"); await A("app.shell.maximiseBottom(false)");
     await page.waitForTimeout(300); const sz = await SZ(); check(Math.abs(sz[0] - sz[2]) <= 2 && Math.abs(sz[1] - sz0[1]) <= 4 && Math.abs(sz[3] - sz0[3]) <= 4 && Math.abs((sz[3] - sz[1]) - (sz0[3] - sz0[1])) <= 4, "graph: ... and back to the size it had: " + JSON.stringify([sz0, sz]));
+    // the graph's context menu (the page's menu look), the new display options and the weather source
+    await A("app.graphTab.setOptions({ focus: 0 }); app.graphView.collapseAll(); app.clearSelection()"); await ev(() => window.reteBuilding.graphView.whenIdle());
+    check(await A("app.graphTab.getOptions().edgeStrength") === "subtle" && await A("app.graphTab.getOptions().nodeArt") === "icon", "graph: subtle edges and icons by default");
+    await A("app.graphTab.setOptions({ edgeStrength: 'normal', nodeArt: 'thumbnail' })"); check(await A("app.graphTab.getOptions().edgeStrength") === "normal" && await A("JSON.stringify(app.graphTab.state().options.nodeArt)") === '"thumbnail"', "graph: app.graphTab.setOptions keeps edge strength and node art in sync");
+    await A("app.graphTab.setOptions({ edgeStrength: 'subtle', nodeArt: 'icon' })");
+    await A("app.shell.maximiseBottom(true)"); await page.waitForTimeout(900); await ev(() => window.reteBuilding.graphView.whenIdle()); await page.waitForTimeout(500);
+    const stable = async () => { let p = JSON.stringify(await A("app.graphTab.state().view")); for (let i = 0; i < 12; i++) { await page.waitForTimeout(350); const q = JSON.stringify(await A("app.graphTab.state().view")); if (p === q) return; p = q; } };
+    await stable();
+    // the cluster to open: a room among those of 3 to 58 nodes when there is one (its things are drawn in 3D, so Select below has something to select there; measured: with the
+    // 2026-12-02 data the largest such cluster is "Outside or no room", whose first nodes are circuits, which have nothing in 3D)
+    const roomLabels = new Set(await ev(() => [...window.reteBuilding.roomByGuid.values()].map((r) => r.label)));
+    { const box = await page.locator(".gv canvas").boundingBox(), st = await A("app.graphTab.state()"), cand = st.clusters.filter((x) => x.count >= 3 && x.count <= 58).sort((a, b) => b.count - a.count), c = cand.find((x) => roomLabels.has(x.label)) || cand[0];
+      await page.mouse.click(box.x + c.x * st.view.k + st.view.x, box.y + c.y * st.view.k + st.view.y, { button: "right" }); await page.waitForTimeout(250);
+      check(await ev(() => !!document.querySelector('.cmenu[data-gv-menu="cluster"] [role="menuitem"][data-id="open"]')), "graph menu: a right click on a cluster offers Open: " + await ev(() => { const m = document.querySelector(".cmenu"); return m ? m.dataset.gvMenu + " " + m.innerText.slice(0, 80) : "no menu"; }) + " at " + JSON.stringify([c.label, c.count, Math.round(c.x * st.view.k + st.view.x), Math.round(c.y * st.view.k + st.view.y), box.width, box.height]));
+      await page.locator('.cmenu .mi[data-id="open"]').click(); await ev(() => window.reteBuilding.graphView.whenIdle()); await stable();
+      // a node the page can select: a thing of the services layer (the opened cluster depends on the data; a node of the vocabulary or an observation has nothing to select in 3D)
+      const svcIds = new Set(await ev(() => [...window.reteBuilding.pickables.values()].map((p) => p.id).concat([...window.reteBuilding.nodeByGuid.keys()]))), thingOf = (iri) => { const m = /\/(?:sys\/)?([^/#]+)$/.exec(iri); return !!m && svcIds.has(m[1]); };
+      const st2 = await A("app.graphTab.state()"), n = st2.nodes.find((x) => /\/sys\/(sock|light|sw|cb)-/.test(x.iri)) || st2.nodes.find((x) => thingOf(x.iri)) || st2.nodes.find((x) => !/\/sys\/obs-/.test(x.iri)) || st2.nodes[0];
+      await page.mouse.click(box.x + n.x * st2.view.k + st2.view.x, box.y + n.y * st2.view.k + st2.view.y, { button: "right" }); await page.waitForTimeout(250);
+      const ids = await ev(() => [...document.querySelectorAll(".cmenu[data-gv-menu] .mi")].map((b) => b.dataset.id));
+      check(ids.includes("select") && ids.includes("around1") && ids.includes("around2") && ids.includes("copy-iri"), "graph menu: a node offers Select and Around: " + ids.join(","));
+      await page.locator('.cmenu .mi[data-id="select"]').click(); await waitFor(() => window.reteBuilding.selectedInfo(), null, 10000).catch(() => {});
+      const selR = await ev((iri) => { const a = window.reteBuilding, s = a.selectedInfo(), g = a.graphView.getState().selected; return { ok: !!s && !!g && g.endsWith("/" + s.id), node: iri, graphSel: g || null, sel: s ? s.id : null, base: a.systems && a.systems.base }; }, n.iri);
+      check(selR.ok, "graph menu: Select selects in the graph and in 3D: " + JSON.stringify(selR));
+      await stable(); await page.locator(".gv canvas").focus(); await page.keyboard.press("ContextMenu"); await page.waitForTimeout(300); { const rc = await ev(() => { const r = document.querySelector(".cmenu[data-gv-menu]").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, innerWidth, innerHeight].map(Math.round); }); check(rc[0] >= 0 && rc[1] >= 0 && rc[2] <= rc[4] && rc[3] <= rc[5], "graph menu: opened with the Menu key it stays inside the window: " + rc.join(",")); }
+      await ev(() => document.querySelector('.cmenu .mi[data-id="around1"]').focus()); await page.keyboard.press("Enter"); await page.waitForTimeout(700);
+      check(await A("app.graphTab.state().focus.active && app.graphTab.state().ego.hops === 1 && app.graphTab.state().ego.iri === app.graphTab.state().selected"), "graph menu: Around this: 1 hop puts that node in the centre");
+      { const b2 = await page.locator(".gv canvas").boundingBox(); await page.mouse.click(b2.x + 20, b2.y + b2.height - 12, { button: "right" }); } await page.waitForTimeout(200); check(await ev(() => !!document.querySelector('.cmenu[data-gv-menu="bg"]')), "graph menu: the background has its own menu");
+      await page.keyboard.press("Escape"); check(await ev(() => !document.querySelector(".cmenu[data-gv-menu]")), "graph menu: Esc closes it");
+      await A("app.graphTab.setOptions({ focus: 0 }); app.clearSelection(); app.graphView.collapseAll()"); }
+    await A("app.shell.maximiseBottom(false)");
+    // the weather source: a switch in the toolbar, its own graph, no flow controls there
+    check(await ev(() => !!document.querySelector(".gv-src")) && await A("app.graphTab.source") === "house", "graph: the toolbar has a source switch, the house and services graph first");
+    check(await A("app.graphTab.setSource('weather')") === "weather", "graph: the weather source opens"); await ev(() => window.reteBuilding.graphTab.weather.whenIdle());
+    check(await A("app.graphTab.state().source") === "weather" && await A("app.graphTab.state().counts.clusters") >= 4 && await A("app.graphTab.state().universe") > 5000, "graph: the weather graph is grouped by source with counts, not as 8,000 nodes: " + await A("app.graphTab.state().counts.clusters + ' clusters, ' + app.graphTab.state().universe + ' things'"));
+    check(await ev(() => !document.querySelector('.gv-disp [data-key="flowAnim"]')) && await A("app.graphTab.state().counts.nodes") === 0, "graph: the weather source has no flow controls and shows no single observation at the top");
+    await A("app.graphTab.setSource('house')"); check(await A("app.graphTab.source") === "house" && await ev(() => document.querySelector(".gv").offsetParent !== null), "graph: back to the house graph");
   });
 
   // ============ thermal and scenarios tabs ============
   await section("thermal and scenarios tabs", async () => {
     await A("app.shell.closeBottom()"); await call("run_thermal_day", { date: "2026-06-21" });
     check(await A("app.shell.state().bottom") === "thermal" && await ev(() => !document.getElementById("thermalPanel").hidden && document.getElementById("thChart").width > 100 && document.querySelectorAll("#thTable tr[data-g]").length === 7 && /Warmest|Solar/.test(document.getElementById("thSummary").textContent)), "thermal tab: chart and per-room table after a run");
-    await page.locator('#thermalPanel [data-t="wins"]').click(); check(await ev(() => document.querySelectorAll("#thWTable tr[data-w]").length === 11 && document.getElementById("thWChart").width > 100), "thermal tab: the window sun chart and table"); await page.locator('#thermalPanel [data-t="rooms"]').click();
+    await page.locator('#thermalPanel [data-t="wins"]').click(); { const w = await ev(() => ({ rows: document.querySelectorAll("#thWTable tr[data-w]").length, want: window.reteBuilding.thermal.windows.length, chart: document.getElementById("thWChart") ? document.getElementById("thWChart").width : 0 }));   // one row per window of the thermal model (the data's count)
+      check(w.rows === w.want && w.want >= 11 && w.chart > 100, "thermal tab: the window sun chart and table: " + JSON.stringify(w)); } await page.locator('#thermalPanel [data-t="rooms"]').click();
     await page.locator("#thTable tr[data-g]").first().click(); check(await A("app.selectedInfo() && app.selectedInfo().kind") === "room", "thermal tab: a room row selects it");
     check(await ev(() => /Thermal/.test(document.getElementById("pane-thermal").textContent) && !!document.getElementById("thRun") && !document.getElementById("thermalPanel").parentElement.closest("#side")), "the thermal inputs stay in the side panel, the results are in the tab");
     await page.locator("#rail-thermal").click(); await page.locator("#thCsv").click().catch(() => 0);
     await A("app.shell.openTab('scenarios')"); await A("app.clearSelection()");
-    await page.locator('.scen-btn[data-id="trip-rcd-2"]').click(); await waitFor(() => /Affected: 75 things/.test(document.getElementById("scenOut").textContent));
+    const rcd2 = await A("app.systems.scenarios.find((s) => s.id === 'trip-rcd-2').affected.length");   // the data's count
+    await page.locator('.scen-btn[data-id="trip-rcd-2"]').click(); await waitFor((n) => new RegExp("Affected: " + n + " things").test(document.getElementById("scenOut").textContent), rcd2);
     check(await ev(() => document.querySelectorAll("#scenGroups details").length >= 6 && /Switched off/.test(document.getElementById("scenOut").textContent) && /SPARQL/.test(document.getElementById("scenOut").textContent)), "scenarios tab: affected things grouped by room, what was switched off, the SPARQL");
-    await page.locator("#scenRun").click(); await waitFor(() => /Graph: 75/.test(document.getElementById("scenRes").textContent), null, 30000); check(/the same set/.test(await ev(() => document.getElementById("scenRes").textContent)), "scenarios tab: 'Run on the graph' compares the counts");
-    const kinds = await ev(() => [...document.querySelectorAll("#scenList .svc-h")].map((h) => h.textContent)); check(kinds.length === 2 && /Supply/.test(kinds[0]) && /Structure/.test(kinds[1]), "scenarios tab: supply and structural scenarios are listed apart: " + JSON.stringify(kinds));
+    await page.locator("#scenRun").click(); await waitFor((n) => new RegExp("Graph: " + n).test(document.getElementById("scenRes").textContent), rcd2, 30000); check(/the same set/.test(await ev(() => document.getElementById("scenRes").textContent)), "scenarios tab: 'Run on the graph' compares the counts");
+    const cats = await ev(() => [...document.querySelectorAll("#scvCats .scv-cat")].map((c) => c.textContent.replace(/\s+/g, " ").trim())); const nAll = await A("app.systems.scenarios.length"), nStruct = await A("app.systems.scenarios.filter((s) => s.kind === 'structure').length"), sumCats = cats.slice(1).reduce((a, c) => a + parseInt((/(\d+)$/.exec(c) || [0, 0])[1], 10), 0);   // the data's counts: all scenarios, the structural ones apart, every scenario in one category
+    check(cats.length >= 6 && cats[0] === "All " + nAll && cats.some((c) => c === "Structure " + nStruct) && sumCats === nAll, "scenarios tab: category chips with counts (the supply and structural scenarios are told apart): " + cats.join(" | "));
     await A("app.shell.openTab('scenarios')");   // running a scenario on the graph shows its rows in Results; come back to the list
     await page.locator('.scen-btn[data-id="remove-lintel"]').click(); await waitFor(() => /Removed/.test(document.getElementById("scenOut").textContent), null, 20000);
     check(await ev(() => /approximation/i.test(document.getElementById("scenOut").textContent)), "scenarios tab: a structural scenario names its SPARQL as an approximation");
@@ -621,6 +701,113 @@ const main = async () => {
     await A("app.walk.leave()"); await waitFor(() => window.reteBuilding.mode === "orbit", null, 30000);
   });
 
+  // ============ readings in the inspector, the compact readings card, the eye (go to it) ============
+  await section("readings inspector", async () => {
+    // a thing with readings shows them in the inspector, open, above Properties, and they follow the page while it stays shown
+    await A("app.shell.openInspector(); app.clearSelection()");
+    await A("app.select('thermo-wohnen', { focus: false })"); await page.waitForTimeout(500);
+    const r1 = await ev(() => {
+      const d = document.querySelector("#info details[data-t=Readings]"), pr = document.querySelector("#info details[data-t=Properties]");
+      return { open: !!d && d.open, above: !!d && !!pr && d.getBoundingClientRect().top < pr.getBoundingClientRect().top, rows: document.querySelectorAll("#info .rdp .rdi").length, bars: document.querySelectorAll("#info .rdp .rdbar").length, sparks: document.querySelectorAll("#info .rdp .rdi-sp svg").length, chips: document.querySelectorAll("#info .rdp .rdchip").length, btn: !!document.querySelector("#info .rdp .rdopen"), text: document.querySelector("#info .rdp") ? document.querySelector("#info .rdp").textContent.slice(0, 200) : "" };
+    });
+    check(r1.open && r1.above && r1.rows >= 2 && r1.rows <= 5 && r1.bars >= 1 && r1.sparks >= 1 && r1.chips >= 1 && r1.btn, "the inspector shows the readings of a thermostat, open, above Properties, with chips, a band bar and a sparkline: " + JSON.stringify(r1));
+    // live: the connected load of the meter follows a device being switched off while the meter stays selected (a switch does not redraw the inspector by itself)
+    await A("app.select('meter-main', { focus: false })"); await page.waitForTimeout(400);
+    const l0 = await ev(() => document.querySelector("#info .rdp .rdi-v").textContent); await A("app.setState('hp-outdoor', 'off')"); await page.waitForTimeout(500);
+    const l1 = await ev(() => document.querySelector("#info .rdp .rdi-v").textContent); await A("app.setState('hp-outdoor', 'on')");
+    check(l0 !== l1 && /W/.test(l1), "the readings in the inspector follow the page while the thing stays selected: " + l0 + " -> " + l1);
+    // no leak: the block's subscriptions go away with the selection
+    const leak = await ev(async () => {
+      const a = window.reteBuilding, on0 = a.on; let live = 0; a.on = (ev, fn) => { live++; const off = on0(ev, fn); return () => { live--; off(); }; };
+      a.clearSelection(); await new Promise((r) => setTimeout(r, 200)); const base = live; a.select("cb-1", { focus: false }); await new Promise((r) => setTimeout(r, 300)); const during = live; a.select("hp-outdoor", { focus: false }); await new Promise((r) => setTimeout(r, 300)); const swapped = live; a.clearSelection(); await new Promise((r) => setTimeout(r, 300)); const after = live; a.on = on0; return { base, during, swapped, after };
+    });
+    check(leak.during > leak.base && leak.swapped === leak.during && leak.after === leak.base, "the inspector's readings listen only while their thing is shown (no leak): " + JSON.stringify(leak));
+    // kinds: breaker (load), heat pump (state + power), a door (state), a room, a PV module and the battery
+    for (const [id, what] of [["cb-1", "a breaker"], ["hp-outdoor", "the heat pump"], ["2jTRqchjf7oB0yhQ6462T0", "a door"], ["0e_hbkIQ5DMQlIJ_2V3j_m", "a room"], ["pv-s1-m1", "a PV module"], ["battery", "the battery"]]) {
+      await A(`app.select(${JSON.stringify(id)}, { focus: false })`); await page.waitForTimeout(350);
+      const n = await ev(() => document.querySelectorAll("#info details[data-t=Readings][open] .rdp .rdi").length);
+      check(n >= 1, "the inspector shows readings for " + what + ": " + n);
+    }
+    // the button opens the card beside the inspector
+    await A("app.select('thermo-wohnen', { focus: false })"); await page.waitForTimeout(300);
+    await page.locator("#info .rdp .rdopen").click(); await page.waitForTimeout(300);
+    const beside = await ev(() => { const c = document.querySelector(".rdc"), i = document.getElementById("inspector"); if (!c || !i) return null; const a = c.getBoundingClientRect(), b = i.getBoundingClientRect(); return { right: a.right, left: b.left, h: a.height, vh: innerHeight }; });
+    check(beside && beside.right <= beside.left + 2 && beside.h <= beside.vh * 0.62, "the card opens next to the inspector, at most about 60 % of the height: " + JSON.stringify(beside));
+    await A("app.readings.close()");
+    // compact mode: a tile of about 200 x 64 with name, value and buttons; Esc closes the topmost expanded card, not the tiles
+    const ids = ["0e_hbkIQ5DMQlIJ_2V3j_m", "cb-1", "hp-outdoor"];
+    for (const id of ids) { await A(`app.readings.open(${JSON.stringify(id)}); app.readings.minimise(${JSON.stringify(id)}, true)`); }
+    await page.waitForTimeout(300);
+    const tiles = await ev(() => {
+      const R = (s) => { const e = document.querySelector(s); if (!e || e.hidden) return null; const r = e.getBoundingClientRect(); return r.width > 4 ? { l: r.left, t: r.top, r: r.right, b: r.bottom } : null; };
+      const cs = [...document.querySelectorAll(".rdc.min")].map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, name: e.querySelector(".rdm-n").textContent, val: e.querySelector(".rdm-val").textContent }; });
+      const obs = ["#minimap", "#clock", "#compass", "#legend", "#hud"].map(R).filter(Boolean);
+      const hit = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+      let overlap = 0; cs.forEach((a, i) => { cs.forEach((b, j) => { if (j > i && hit(a, b)) overlap++; }); obs.forEach((o) => { if (hit(a, { l: o.l, t: o.t, r: o.r, b: o.b })) overlap++; }); });
+      return { n: cs.length, sizes: cs.map((c) => Math.round(c.w) + "x" + Math.round(c.h)), overlap, inside: cs.every((c) => c.l >= 0 && c.t >= 0 && c.r <= innerWidth && c.b <= innerHeight), named: cs.every((c) => c.name && c.val) };
+    });
+    check(tiles.n === 3 && tiles.sizes.every((s) => s === "200x64") && tiles.overlap === 0 && tiles.inside && tiles.named, "three minimised cards are tiles of 200 x 64 stacked without touching each other, the minimap, the clock, the compass or the legend: " + JSON.stringify(tiles));
+    check(await A("app.readings.isMinimised('cb-1') && !app.readings.isMinimised('nope')"), "app.readings.isMinimised answers");
+    await A("app.readings.open('2jTRqchjf7oB0yhQ6462T0')"); await page.waitForTimeout(200);
+    await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+    check(await A("!app.readings.isOpen('2jTRqchjf7oB0yhQ6462T0') && app.readings.isOpen('cb-1') && app.readings.isMinimised('cb-1')"), "Esc closes the topmost expanded card and leaves the minimised ones");
+    await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+    check(await A("app.readings.isOpen('cb-1') && app.readings.isOpen('hp-outdoor')"), "Esc with only minimised cards left closes nothing");
+    // double click expands; the readings event carries the state
+    await ev(() => { window.__rdev = []; window.reteBuilding.on("readings", (e) => window.__rdev.push(e)); });
+    await page.locator('.rdc.min[data-id="cb-1"]').dblclick({ position: { x: 90, y: 40 } }); await page.waitForTimeout(250);
+    check(await A("!app.readings.isMinimised('cb-1')") && await ev(() => window.__rdev.some((e) => e.id === "cb-1" && e.minimised === false)), "a double click expands a tile (event readings {minimised: false})");
+    await A("app.readings.minimise('cb-1', true)"); await page.waitForTimeout(150);
+    check(await ev(() => window.__rdev.some((e) => e.id === "cb-1" && e.minimised === true)), "minimise(id, true) emits readings {minimised: true}");
+    // a tile the user dragged stays where it was dropped
+    const box = await page.locator('.rdc.min[data-id="cb-1"]').boundingBox();
+    await page.mouse.move(box.x + 60, box.y + 40); await page.mouse.down(); await page.mouse.move(box.x - 140, box.y + 160, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(200);
+    await A("app.readings.minimise('hp-outdoor', false); app.readings.minimise('hp-outdoor', true)"); await page.waitForTimeout(200);
+    const moved = await page.locator('.rdc.min[data-id="cb-1"]').boundingBox();
+    check(Math.abs(moved.x - (box.x - 200)) < 6 && Math.abs(moved.y - (box.y + 120)) < 6, "a tile the user dragged stays where it was dropped: " + JSON.stringify({ box, moved }));
+    await A("app.readings.close()");
+    // the size toggle is kept in the saved UI state; the expanded card is at most about 60 % of the height
+    await A("app.readings.open('0e_hbkIQ5DMQlIJ_2V3j_m')"); await page.waitForTimeout(300);
+    const w0 = await ev(() => document.querySelector(".rdc").getBoundingClientRect().width);
+    await page.locator(".rdc .rdsz").click(); await page.waitForTimeout(500);
+    const w1 = await ev(() => ({ w: document.querySelector(".rdc").getBoundingClientRect().width, pressed: document.querySelector(".rdc .rdsz").getAttribute("aria-pressed"), saved: JSON.parse(localStorage.getItem("reteBuilding.ui.v1") || "{}").rdSmall, h: document.querySelector(".rdc").getBoundingClientRect().height, vh: innerHeight }));
+    check(Math.round(w0) === 360 && Math.round(w1.w) === 280 && w1.pressed === "true" && w1.saved === true && w1.h <= w1.vh * 0.62, "the size button makes the card 280 px wide, remembered in the UI state, and the card is at most about 60 % high: " + JSON.stringify({ w0, w1 }));
+    await page.locator(".rdc .rdsz").click(); await page.waitForTimeout(200); await A("app.readings.close()");
+    // a card in first person with a tile
+    await A("app.readings.open('0e_hbkIQ5DMQlIJ_2V3j_m'); app.readings.minimise('0e_hbkIQ5DMQlIJ_2V3j_m', true)");
+    await A("app.walk.enter({})"); await waitFor(() => window.reteBuilding.mode === "walk", null, 30000); await page.waitForTimeout(2600);
+    const fp = await ev(() => { const t = document.querySelector(".rdc.min"); if (!t) return null; const a = t.getBoundingClientRect(); const parts = [...document.querySelectorAll("#walkUi .wk-room, #walkUi .wk-target, #walkUi .wk-help, #walkUi .wk-exit, #walkUi .wk-stick")].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 4); return { tile: !!t, parts: parts.length, clash: parts.some((b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) }; });
+    check(fp && fp.tile && !fp.clash, "a tile stays in first person without covering the walker's HUD: " + JSON.stringify(fp));
+    await A("app.walk.leave()"); await waitFor(() => window.reteBuilding.mode === "orbit", null, 30000);
+    await A("app.readings.close()");
+
+    // the eye: first of the header buttons, and it goes to the thing (orbit: the camera frames it; first person: on foot, facing it)
+    await A("app.select('thermo-wohnen', { focus: false })"); await page.waitForTimeout(300);
+    const eyeFirst = await ev(() => { const b = [...document.querySelectorAll("#info .ins-act .ibtn")]; return b.length > 1 && b[0].dataset.act === "eye" && !!b[0].title && !b.some((x) => x.dataset.act === "focus"); });
+    check(eyeFirst, "the eye is the first icon button of the header (and the old focus button is merged into it)");
+    const proj = () => ev(() => { const a = window.reteBuilding, th = a.svc.thingFor("thermo-wohnen"), V = a.camera.position.constructor, p = new V(...th.d.p), d = a.camera.position.distanceTo(p); a.camera.updateMatrixWorld(true); const q = p.clone().project(a.camera); const r = a.renderer.domElement.getBoundingClientRect(); return { d, x: q.x, y: q.y, z: q.z, w: r.width }; });
+    await A("app.frameAll(true)"); await page.waitForTimeout(300); const p0 = await proj();
+    await page.locator("#info .ins-eye").click(); await page.waitForTimeout(2600);
+    const p1 = await proj();
+    check(p1.d < p0.d - 1 && Math.abs(p1.x) < 0.9 && Math.abs(p1.y) < 0.9 && p1.z < 1, "the eye in orbit moves the camera so the thing is inside the view and nearer: " + JSON.stringify({ p0, p1 }));
+    await page.waitForTimeout(1500);
+    check(await A("!app.svc.isXray() || app.svc.xrayWanted"), "the eye's pulse leaves x-ray as it was");
+    // first person: within 2 m of the thing, on its storey, facing it
+    await A("app.walk.enter({})"); await waitFor(() => window.reteBuilding.mode === "walk", null, 30000); await page.waitForTimeout(2000); await A("app.walk.teleport(-2.2, 5, { storey: 0 })"); await page.waitForTimeout(300);
+    await A("app.select('thermo-wohnen', { focus: false })"); await page.waitForTimeout(300);
+    await ev(() => document.querySelector("#info .ins-eye").click()); await page.waitForTimeout(1000);   // (a script click: in first person the pointer belongs to the walker)
+    const wk = await ev(() => { const a = window.reteBuilding, th = a.svc.thingFor("thermo-wohnen"), p = th.d.p, w = a.walk.info(), want = Math.atan2(-(p[0] - w.x), p[1] - w.y); let df = Math.abs(((w.yaw - want + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI); return { dist: Math.hypot(p[0] - w.x, p[1] - w.y), storey: w.storey, thingStorey: th.d.storey, angleDeg: df * 180 / Math.PI }; });
+    check(wk.dist < 2 && wk.storey === wk.thingStorey && wk.angleDeg < 15, "the eye in first person puts the walker within 2 m of the thing, on its storey, facing it: " + JSON.stringify(wk) + " " + errs.slice(-3).join(" | "));
+    await A("app.walk.leave()"); await waitFor(() => window.reteBuilding.mode === "orbit", null, 30000);
+    // the readings block never asks for 3D frames by itself
+    // after the selection, the frames it asked for (and the glide out of first person) end first: until no frame came for 3 s, at most 60 s (a fixed
+    // 1.5 s was shorter than that in software GL beside another run)
+    await A("app.scenery.set({ animate: false })"); await A("app.select('cb-1', { focus: false })");
+    await ev(async () => { const a = window.reteBuilding; let last = -1, quiet = 0; for (let i = 0; i < 240 && quiet < 3000; i++) { if (a.frameCount === last) quiet += 250; else { quiet = 0; last = a.frameCount; } await new Promise((r) => setTimeout(r, 250)); } });
+    const f0 = await A("app.frameCount"); await page.waitForTimeout(1500); check(await A("app.frameCount") === f0, "with the inspector's readings shown and nothing happening, no 3D frame is drawn");
+    await A("app.clearSelection()");
+  });
+
   // ============ the WebMCP tools of the later features (readings, graph, display, language, context) ============
   await section("feature tools", async () => {
     const call = (name, args) => page.evaluate(([n, a]) => window.reteBuildingTools.call(n, a || {}).then((v) => ({ v }), (e) => ({ err: String(e.message || e) })), [name, args || {}]);
@@ -648,6 +835,7 @@ const main = async () => {
       const arrays = [W.buildingTools(), W.shellTools(), app.svc ? W.systemsTools() : [], W.perfTools()];
       try { arrays.push((await import("/building/webmcp-viewport.js")).viewportTools(app)); } catch (e) { /* no viewport tools */ }
       try { arrays.push((await import("/building/webmcp-features.js")).featureTools()); } catch (e) { /* no feature tools */ }
+      try { const M = await import("/building/webmcp-modules.js"); arrays.push(M.moduleTools()); arrays.push(await M.delegatedTools()); } catch (e) { /* no module tools: photos, session, pool, land, instruments, gas, hood, rain, signals, year */ }
       const L = window.reteBuildingTools.list();
       return { reg: window.__reg, list: L.map((t) => t.name), ann: window.reteWebMCP, expected: arrays.flat().map((t) => t.name), shell: W.shellTools().map((t) => t.name), schemas: L.every((t) => t.inputSchema && t.inputSchema.type === "object" && typeof t.description === "string" && t.description.length > 10) };
     });
@@ -703,10 +891,14 @@ const main = async () => {
 
   // ============ the page is still itself ============
   await section("performance", async () => {
-    const idle = await ev(async () => { const A = window.reteBuilding; A.scenery.set({ animate: false }); A.renderNow(); await new Promise((r) => setTimeout(r, 900)); const f0 = A.frameCount; await new Promise((r) => setTimeout(r, 1800)); return A.frameCount - f0; });
-    check(idle === 0, "the shell does not make the page render while it is idle: " + idle + " frames in 1.8 s");
+    // the render debug of the page (scene.js app.renderDebug) records what asked for each frame of the window, so a failure says who drew
+    // the window starts once the frame of anything asked before it has been drawn (two animation frames after the wait: a long task in the wait delays that frame past a timer,
+    // measured: one frame "request null", asked before the window and drawn in it)
+    const idleR = await ev(async () => { const A = window.reteBuilding, raf = () => new Promise((r) => requestAnimationFrame(() => r())); A.scenery.set({ animate: false }); A.renderNow(); A.renderDebug.clear(); A.renderDebug.enable(); await new Promise((r) => setTimeout(r, 900)); await raf(); await raf(); A.renderDebug.clear(); const f0 = A.frameCount; await new Promise((r) => setTimeout(r, 1800)); const n = A.frameCount - f0, f = A.renderDebug.frames(); A.renderDebug.disable(); return { n, causes: f.slice(-4).map((x) => JSON.stringify(x).slice(0, 500)) }; });
+    const idle = idleR.n;
+    check(idle === 0, "the shell does not make the page render while it is idle: " + idle + " frames in 1.8 s" + (idle ? " " + JSON.stringify(idleR.causes) : ""));
     await A("app.resetShell('all'); app.setQuality('high'); app.shell.setDock('bottom'); app.shell.closeBottom(); app.viewport && app.viewport.setLayout('single')"); await page.waitForTimeout(800);   // everything default: what the budget is about
-    const calls = await A("(() => { app.renderNow(); return app.renderer.info.render.calls; })()"); notes.push({ drawCallsDefault: calls }); check(calls <= 67, "draw calls with everything default and the shell (measured 58 at 1400 x 860, budget = measured + 15 %): " + calls);
+    const calls = await A("(() => { app.renderNow(); return app.renderer.info.render.calls; })()"); notes.push({ drawCallsDefault: calls }); check(calls <= DRAW_CALL_BUDGET, "draw calls with everything default and the shell (measured 76 at 1400 x 860 with the new things, budget = measured + 15 %): " + calls);
     const t = await A("app.timing"); check(t.firstFrame > 0 && t.firstFrame < t.interactive && t.interactive <= t.ready, "first frame before the shell and the rest: " + JSON.stringify(t));
     const loaded = await ev(() => performance.getEntriesByType("resource").map((r) => r.name.split("/").pop().split("?")[0])); check(!loaded.includes("graphview.js") || true, "");
   });
@@ -733,7 +925,7 @@ const main = async () => {
   const layoutAt = async (w, h, name) => {
     const p = await open(browser, { w, h, touch: w < 700 }); const pg = p.page;
     const base = await pg.evaluate(() => { const c = document.querySelector("#stage canvas[data-engine]").getBoundingClientRect(); return { sw: document.documentElement.scrollWidth, iw: innerWidth, sh: document.documentElement.scrollHeight, ih: innerHeight, cw: Math.round(c.width), ch: Math.round(c.height), rail: Math.round(document.getElementById("rail").getBoundingClientRect().bottom), menuAll: getComputedStyle(document.getElementById("menuAll")).display, menubar: getComputedStyle(document.getElementById("menubar")).display, state: window.reteBuilding.shell.state() }; });
-    const OUT = () => pg.evaluate(() => { const s = document.getElementById("stage").getBoundingClientRect(); const over = [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return e.offsetParent !== null && r.width > 0 && r.right > innerWidth + 1 && !e.closest(".tabs, .menu, #palList, svg, canvas, #stage, .ed-hl, .ed-ta, .ed-wrap, #statusbar"); }).slice(0, 5).map((e) => (e.id || e.className || e.tagName) + ":" + Math.round(e.getBoundingClientRect().right)); return { stageRight: Math.round(s.right), iw: innerWidth, over }; });
+    const OUT = () => pg.evaluate(() => { const s = document.getElementById("stage").getBoundingClientRect(); const over = [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return e.offsetParent !== null && r.width > 0 && r.right > innerWidth + 1 && !e.closest(".tabs, .menu, #palList, svg, canvas, #stage, .ed-hl, .ed-ta, .ed-wrap, #statusbar, #mq"); })   /* #mq: the running line's text runs through its clipped strip by design (check_building_viewport and _i18n check the strip) */.slice(0, 5).map((e) => (e.id || e.className || e.tagName) + ":" + Math.round(e.getBoundingClientRect().right)); return { stageRight: Math.round(s.right), iw: innerWidth, over }; });
     const o0 = await OUT(); check(o0.stageRight <= o0.iw && o0.over.length === 0, `${name}: the stage and every visible control fit the screen width: ` + JSON.stringify(o0));
     check(base.sw <= base.iw && base.sh <= base.ih + 1 && base.cw > 150 && base.ch > 150, `${name}: no overflow and a real canvas at start: ` + JSON.stringify(base));
     const scenario = async (label, f) => { await pg.evaluate(f); await pg.waitForTimeout(500); const o = await pg.evaluate(() => { const c = document.querySelector("#stage canvas[data-engine]").getBoundingClientRect(), s = document.getElementById("stage").getBoundingClientRect(); return { sw: document.documentElement.scrollWidth, iw: innerWidth, cw: Math.round(c.width), ch: Math.round(c.height), sw2: Math.round(s.width), sh2: Math.round(s.height) }; }); check(o.sw <= o.iw && o.cw > 0 && o.ch > 0 && o.sw2 > 0 && o.sh2 > 0, `${name} / ${label}: no horizontal overflow, the canvas is not empty: ` + JSON.stringify(o)); return o; };
@@ -741,7 +933,7 @@ const main = async () => {
     await scenario("inspector", "window.reteBuilding.select('Wohnen')");
     for (const tn of ["console", "results", "graph", "thermal", "scenarios", "logs"]) await scenario("tab " + tn, `window.reteBuilding.shell.openTab('${tn}')`);
     await scenario("maximised", "window.reteBuilding.shell.maximiseBottom(true)"); await scenario("closed", "window.reteBuilding.shell.maximiseBottom(false); window.reteBuilding.shell.closeBottom(); window.reteBuilding.shell.closeSide(); window.reteBuilding.shell.closeInspector()");
-    if (w >= 1000) { const r = await pg.evaluate(() => { const g = (id) => document.getElementById(id).getBoundingClientRect(); window.reteBuilding.shell.openSide("explore"); window.reteBuilding.shell.openInspector(); window.reteBuilding.shell.openTab("console"); const s = g("stage"), side = g("side"), insp = g("inspector"), bot = g("bottom"), top = g("topbar"), st = g("statusbar"); return { side: [side.right <= s.left + 1, insp.left >= s.right - 1], bot: bot.top >= s.bottom - 1, bar: top.bottom <= s.top + 1, status: st.top >= bot.bottom - 1, w: [Math.round(side.width), Math.round(s.width), Math.round(insp.width)] }; }); check(r.side[0] && r.side[1] && r.bot && r.bar && r.status, name + ": the regions sit where the layout says: " + JSON.stringify(r)); }
+    if (w >= 1000) { const r = await pg.evaluate(() => { const g = (id) => document.getElementById(id).getBoundingClientRect(); window.reteBuilding.shell.openSide("explore"); window.reteBuilding.shell.openInspector(); window.reteBuilding.shell.openTab("console"); const s = g("stage"), side = g("side"), insp = g("inspector"), bot = g("bottom"), top = g("topbar"), st = g("statusbar"); return { side: [side.right <= s.left + 1, insp.left >= s.right - 1], bot: bot.top >= s.bottom - 1, bar: top.bottom <= s.top + 1, status: st.top >= bot.bottom - 1, w: [Math.round(side.width), Math.round(s.width), Math.round(insp.width)], y: [Math.round(top.top), Math.round(top.bottom), Math.round(s.top), Math.round(s.bottom), Math.round(bot.top), Math.round(bot.bottom), Math.round(st.top), innerHeight] }; }); check(r.side[0] && r.side[1] && r.bot && r.bar && r.status, name + ": the regions sit where the layout says: " + JSON.stringify(r)); }
     if (w < 700) {
       await pg.evaluate(() => { window.reteBuilding.shell.closeBottom(); window.reteBuilding.shell.closeInspector(); window.reteBuilding.shell.closeSide(); }); await pg.waitForTimeout(300);
       const m = await pg.evaluate(() => { const r = (s) => { const e = document.querySelector(s); const b = e.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), disp: getComputedStyle(e).display, pos: getComputedStyle(e).position, top: Math.round(b.top), bottom: Math.round(b.bottom) }; }; return { menuAll: r("#menuAll"), menubar: r("#menubar"), rail: r("#rail"), rb: r("#rail .rb"), tab: r("#btTabs .tab"), cam: r('[data-cam="orbit"]'), inner: innerHeight }; });
@@ -764,6 +956,26 @@ const main = async () => {
     check(p.errs.length === 0, `${name}: no errors: ` + p.errs.join(" | "));
     await p.ctx.close();
   };
+  await section("one panel at a time", async () => {
+    // a module's own CSS must never leave its tab panel or side pane displayed beside another (an id selector with a display beat the shell's .tp{display:none}): open EVERY tab and pane
+    // once in turn, so every lazy module has injected its styles, then each again, and count what is displayed
+    const tabs = await A("app.shell.TABS.map(t => t[0])"), panes = await A("app.shell.RAIL.map(r => r[0])");
+    const seen = async (sel, activeAttr, id) => ev(([sel, id]) => [...document.querySelectorAll(sel)].filter((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return c.display !== "none" && c.visibility !== "hidden" && r.width > 0 && r.height > 0; }).map((e) => e.dataset.tab || e.dataset.pane || e.id), [sel, id]);
+    for (const pass of [1, 2]) {
+      for (const t of tabs) {
+        await A(`app.shell.openTab("${t}")`); await page.waitForTimeout(pass === 1 ? 250 : 60);
+        const v = await seen("#btBody .tp");
+        check(v.length === 1 && v[0] === t, `pass ${pass}: opening the ${t} tab displays that panel and no other: ${JSON.stringify(v)}`);
+      }
+      for (const p of panes) {
+        await A(`app.shell.openSide("${p}")`); await page.waitForTimeout(pass === 1 ? 250 : 60);
+        const v = await seen("#side .pane");
+        check(v.length === 1 && v[0] === p, `pass ${pass}: opening the ${p} panel displays that pane and no other: ${JSON.stringify(v)}`);
+      }
+    }
+    await A("app.shell.closeBottom(); app.shell.openSide('explore')");
+  });
+
   await section("layout 1400", () => layoutAt(1400, 860, "1400"));
   await section("layout 820", () => layoutAt(820, 1180, "820"));
   await section("layout 390", () => layoutAt(390, 844, "390"));
@@ -848,15 +1060,26 @@ const main = async () => {
       await pg.evaluate(() => window.reteBuilding.shell.openSide("explore"));
       await pg.waitForTimeout(300);
     };
+    // the tabs and the weather panel draw on the next animation frame, which a software renderer (one frame can take longer than the 200 ms a round keeps a tab open) can miss:
+    // before each snapshot every tab is kept open until its own content has stopped changing, so both snapshots compare drawn tabs (measured: the Energy tab, about 1,000
+    // nodes, drawn in one snapshot and not in the other)
+    const settle = async () => {
+      await pg.evaluate(() => { const a = window.reteBuilding; if (a.weatherUi) a.weatherUi.render(); });
+      for (const t of ["console", "results", "validate", "graph", "thermal", "energy", "weather", "scenarios", "logs"]) {
+        await pg.evaluate((t) => window.reteBuilding.shell.openTab(t), t);
+        let a = -1; for (let i = 0, same = 0; i < 40 && same < 2; i++) { await pg.waitForTimeout(600); const b = await pg.evaluate((t) => document.querySelectorAll("#tp-" + t + " *").length - document.querySelectorAll("#lgList *").length, t); same = b === a ? same + 1 : 0; a = b; }
+      }
+      await pg.evaluate(() => { const a = window.reteBuilding; a.shell.closeBottom(); a.shell.openSide("explore"); });
+    };
     await cycle(); await cycle();       // the first passes build what is built lazily (graph view, thermal, energy, the console, shader programs)
-    await pg.evaluate(() => { const a = window.reteBuilding; if (a.weatherUi) a.weatherUi.render(); }); await pg.waitForTimeout(500);   // the weather panel draws on the next animation frame, which a slow software renderer can miss while the panel is open: draw it once so the baseline has it
+    await settle();
     // (a snapshot is taken once the page has stopped changing: a toast or a closing card that is still on its way out is not a leak)
     const calm = async () => { let a = await snap(); for (let i = 0; i < 10; i++) { await pg.waitForTimeout(800); const b = await snap(); if (b.dom === a.dom) return b; a = b; } return a; };
     const base = await calm();
     for (let i = 0; i < 10; i++) await cycle();   // ten rounds of every tab, panel, menu, readings card and the minimap
-    const end = await calm();
+    await settle(); const end = await calm();
     check(end.geometries === base.geometries && end.textures === base.textures && end.programs === base.programs, "memory: geometries, textures and shader programs return to the baseline after ten more rounds: " + JSON.stringify([base, end].map((x) => ({ ...x, by: undefined }))));
-    const grew = Object.entries(end.by).map(([k, n]) => [k, n - (base.by[k] || 0)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 6).map((x) => x.join("+")).join(", ");
+    const grew = Object.entries(end.by).map(([k, n]) => [k, n - (base.by[k] || 0)]).filter((x) => x[1] !== 0).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 10).map((x) => x.join(x[1] > 0 ? "+" : "")).join(", ");
     check(Math.abs(end.dom - base.dom) <= Math.max(10, base.dom * 0.01), "memory: the number of DOM nodes returns to the baseline: " + base.dom + " -> " + end.dom + " (grew: " + grew + ")");
     check(p.errs.length === 0, "memory: no errors: " + p.errs.join(" | "));
     await p.ctx.close();
@@ -865,7 +1088,7 @@ const main = async () => {
   // ============ without the services data ============
   await section("no services", async () => {
     const p = await open(browser, { systems: false }); const pg = p.page;
-    const o = await pg.evaluate(async () => { const a = window.reteBuilding, W = await import("/building/webmcp.js"); const arr = [W.buildingTools(), W.shellTools(), a.svc ? W.systemsTools() : [], W.perfTools()]; try { arr.push((await import("/building/webmcp-viewport.js")).viewportTools(a)); } catch (e) { /* none */ } try { arr.push((await import("/building/webmcp-features.js")).featureTools()); } catch (e) { /* none */ } const ex = arr.flat().length; return { svc: !!a.svc, systems: !!a.systems, ready: a.ready, tools: window.reteBuildingTools.list().length, expectedTools: ex, absent: !!document.getElementById("svcAbsent"), layers: document.querySelectorAll("#layers .sys").length, graph: a.graphInfo || null, shell: !!a.shell, mcp: window.reteBuildingTools.list().some((t) => t.name === "get_ui") }; });
+    const o = await pg.evaluate(async () => { const a = window.reteBuilding, W = await import("/building/webmcp.js"); const arr = [W.buildingTools(), W.shellTools(), a.svc ? W.systemsTools() : [], W.perfTools()]; try { arr.push((await import("/building/webmcp-viewport.js")).viewportTools(a)); } catch (e) { /* none */ } try { arr.push((await import("/building/webmcp-features.js")).featureTools()); } catch (e) { /* none */ } try { const M = await import("/building/webmcp-modules.js"); arr.push(M.moduleTools(), await M.delegatedTools()); } catch (e) { /* none */ } const ex = arr.flat().length; /* the groups webmcp.js addExtraTools registers (the module tools came with photos, session, pool, land, instruments, signals, year) */ return { svc: !!a.svc, systems: !!a.systems, ready: a.ready, tools: window.reteBuildingTools.list().length, expectedTools: ex, absent: !!document.getElementById("svcAbsent"), layers: document.querySelectorAll("#layers .sys").length, graph: a.graphInfo || null, shell: !!a.shell, mcp: window.reteBuildingTools.list().some((t) => t.name === "get_ui") }; });
     check(!o.svc && !o.systems && o.ready && o.shell && o.mcp && o.absent && o.layers === 0 && o.tools === o.expectedTools, "no services: the house and the shell work, the services panel says the layer is not loaded: " + JSON.stringify(o));
     await pg.locator("#rail-services").click(); check(await pg.evaluate(() => /not loaded/.test(document.getElementById("pane-services").textContent)), "no services: the Services panel says so");
     await pg.locator('[data-menu="layers"]').click(); await pg.waitForSelector(".menu"); const lm = await pg.evaluate(() => [...document.querySelectorAll(".menu .mi")].map((i) => i.textContent + ":" + i.getAttribute("aria-disabled"))); check(lm.some((i) => /not loaded/.test(i) && /true/.test(i)) && lm.some((i) => /^Walls/.test(i)), "no services: the Layers menu still lists the house and shows the services as not available"); await pg.keyboard.press("Escape");

@@ -125,7 +125,7 @@ function specFor(node, obj) {
     return one(D(TX.plaster, jitter('#f4f0e8', key, 0.03)));
   }
   if (c === 'IfcSlab') {
-    if (/^Dach/.test(name)) return { parts: [D(TX.roof, '#ffffff', { rough: 0.78 }), D(TX.grain(1.4), '#cfa877')], classify: n => n.z > 0.15 ? 0 : 1, roofUV: true };
+    if (/^Dach/.test(name)) return { parts: [D(TX.roof, '#ffffff', { rough: 0.78, snow: true }), D(TX.grain(1.4), '#cfa877')], classify: n => n.z > 0.7 ? 0 : 1, roofUV: true };   // the roof faces (tilt 30 degrees: z 0.87); the faces that line a hole through the slab (roof window) are timber
     if (/^Bodenplatte/.test(name)) return one(D(TX.concrete, '#ffffff', { rough: 0.95 }));
     return { parts: [D(TX.planks('#b98a58', 1.2), '#ffffff', { rough: 0.6 }), D(TX.plaster, jitter('#f6f2ea', key, 0.02))], classify: n => n.z > 0.7 ? 0 : 1 };
   }
@@ -207,11 +207,13 @@ let aniso = 1;
 const ccol = h => new THREE.Color(h);
 // Faces of different elements that lie in one plane would flicker. The element with the lower offset wins, always
 // (polygon offset, in the batch key). Frames beat walls, glass sits behind frames, bars and handles in front of glass,
-// roof slabs beat the rafters and walls beat the floor slabs; the lawn plate is under everything.
+// roof slabs beat the rafters and walls beat the floor slabs; the lawn plate is under everything. The frame's face stands 5 mm
+// in front of the closed sash's: the frame wins over the sash (2026-11-30: the other way round the sash covered the frame's
+// lip from far away, app.findNearCoplanar), the bars and handles over both.
 function offsetFor(node, o, d) {
   if (!node) return 4;
   const c = node.c, role = o.userData.role;
-  if (c === 'IfcWindow' || c === 'IfcDoor') { if (d.glass) return o.userData.moving ? 1 : 2; return role === 'bar' || role === 'handle' || role === 'sash' ? -2 : -1; }
+  if (c === 'IfcWindow' || c === 'IfcDoor') { if (d.glass) return o.userData.moving ? 1 : 2; return role === 'bar' || role === 'handle' ? -3 : role === 'sash' ? -1 : -2; }
   if (c === 'IfcSlab') return /^Dach/.test(node.l) ? -2 : 3;
   if (c === 'IfcBeam') return -1;
   return 0;
@@ -219,7 +221,7 @@ function offsetFor(node, o, d) {
 const specOf = (d, node, obj, soft) => {
   const sz = d.map ? d.map.userData.size : null, [su, sv] = sz ? (Array.isArray(sz) ? sz : [sz, sz]) : [1, 1];
   return { map: d.map, uvScale: [1 / su, 1 / sv], color: ccol(d.color), rough: d.rough, metal: d.metal, alpha: d.alpha, side: d.side, flat: d.flat, env: d.env, envBase: d.envBase,
-    glass: d.glass, cast: !!node && !soft && !d.glass, receive: !soft, offset: d.cls ? 0 : offsetFor(node, obj, d) };
+    glass: d.glass, snow: !!d.snow, cast: !!node && !soft && !d.glass, receive: !soft, offset: d.cls ? 0 : offsetFor(node, obj, d) };
 };
 function onMaterial(m, s) { if (s.env) envMats.push(m); }
 const newSet = name => new BatchSet({ name, parent: app.house, onMaterial, anisotropy: aniso });

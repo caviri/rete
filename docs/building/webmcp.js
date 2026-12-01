@@ -145,7 +145,7 @@ export function buildingTools() {
       } },
     { name: 'list_examples', annotations: ro,
       description: 'The ready SPARQL queries, with their text. Prefixes: bot, cad, geo, geo3, geof3, rdfs; with the services layer also brick, sys, s. Elements are <https://w3id.org/rete/cad/fzk-haus/GUID>, services things are <https://w3id.org/rete/cad/fzk-haus/sys/ID>. The services group runs on the combined graph (house, services, thermal inputs).',
-      inputSchema: obj(), execute: async () => ({ prefixes: QNS + (app.svc ? PRE_SERVICES : ''), graph: app.graphSource || null, examples: (app.examples || []).map((e, i) => ({ index: i, label: e.label, query: e.q })) }) },
+      inputSchema: obj({ category: { type: 'string', description: 'Only this category id, for example materials, structure, electrical, weather.' } }), execute: async a => ({ prefixes: QNS + (app.svc ? PRE_SERVICES : ''), graph: app.graphSource || null, categories: [...new Set((app.examples || []).map(e => e.category).filter(Boolean))], examples: (app.examples || []).map((e, i) => ({ index: i, id: e.id || null, category: e.category || null, label: e.title || e.label, description: e.description || e.desc || null, graph: e.graph || null, needs: e.needs || null, query: e.q || e.query })).filter(e => !(a && a.category) || e.category === a.category) }) },
     { name: 'run_sparql', annotations: ro,
       description: 'Run a SPARQL SELECT or ASK over the graph behind this page (the house, and with the services layer also the services and the thermal inputs) and get the rows back. The query and its table also show in the page, and matching elements highlight in 3D, unless show is false. Values are RDF terms as written in N-Triples.',
       inputSchema: obj({ query: { type: 'string', maxLength: 20000, description: 'SPARQL text with its PREFIX lines (see list_examples).' }, limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Rows to return. Default 50.' }, show: { type: 'boolean', description: 'Show it in the page. Default true.' } }, ['query']),
@@ -294,6 +294,7 @@ export function shellTools() {
 export async function addExtraTools() {
   try { addTools(shellTools()); } catch (e) { console.error('[building] the shell tools failed to register', e); }
   try { const f = await import('./webmcp-features.js'); addTools(f.featureTools()); } catch (e) { console.error('[building] the feature tools failed to register', e); }
+  try { const f = await import('./webmcp-modules.js'); addTools(f.moduleTools()); addTools(await f.delegatedTools()); } catch (e) { console.error('[building] the module tools failed to register', e); }   // photos, session, pool, land, placed instruments, signals, year overview
   try { const m = await import('./webmcp-viewport.js'); if (m && typeof m.viewportTools === 'function') addTools(m.viewportTools(app)); }
   catch (e) { if (app.log) app.log('debug', 'app', 'No viewport tools: ' + String(e.message || e).slice(0, 120)); }
 }
@@ -350,7 +351,7 @@ export function systemsTools() {
       execute: async a => { const t = dev(a.id), r = svc().showTrace(t.id); return { from: t.id, source: r.source, path: r.path.map((id, i) => ({ id, label: r.labels[i] })), runs: r.runs, text: r.labels.join(' -> ') }; } },
     { name: 'list_scenarios', annotations: ro,
       description: 'Ready what-if scenarios (a breaker or RCD trips, the water or power is cut, the heat pump or router is off) with what each switches off and how many things it affects.',
-      inputSchema: obj(), execute: async () => ({ scenarios: svc().scenarios.map(s => ({ id: s.id, label: s.label, description: s.description, switchesOff: s.off, affectedCount: s.affectedCount })) }) },
+      inputSchema: obj(), execute: async () => { const own = app.scenarios ? app.scenarios.list().filter(d => d.source === 'mine').map(d => { let imp = null; try { imp = app.scenarios.summary(d); } catch { /* no summary */ } return { id: d.id, label: (d.labels && d.labels.en) || d.id, description: d.description || '', source: 'mine', impact: imp || null }; }) : []; return { scenarios: svc().scenarios.map(s => ({ id: s.id, label: s.label, description: s.description, switchesOff: s.off, affectedCount: s.affectedCount, source: 'data', impact: { affected: s.affectedCount } })).concat(own) }; } },
     { name: 'apply_scenario',
       description: 'Apply a scenario: it switches its devices off, follows the supply links, highlights everything affected, and lists the affected things grouped by room. With run_query the same question is asked of the graph with SPARQL and the two counts are compared.',
       inputSchema: obj({ id: { type: 'string' }, run_query: { type: 'boolean', description: 'Also run the scenario SPARQL on the graph. Default false.' } }, ['id']),

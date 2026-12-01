@@ -2,11 +2,12 @@
 // panel), the info rows of a pick (Inspector), the search entries, the Scenarios tab and the second group of ready
 // SPARQL queries.
 import { app } from './app.js';
-import { PRE_SERVICES, runSparql, toResult, nameOf, dn, houseName, stateName, cap, roomLabel, nf, thingName, textName } from './queries.js';
+import { nameOf, dn, houseName, stateName, cap, roomLabel, nf, thingName, textName } from './queries.js';
 import { $, esc, has, ui, saveUi } from './shared.js';
 import { codeBlock } from './console.js';
 import { t, L, lang } from './i18n.js';
 import { injectGroupCss } from './statevars-ui.js';
+import { initScenarios } from './scenarios.js';
 
 
 // ui.js builds the flat list of doors and windows (#statesList); this puts its rows, unchanged, into one group per kind
@@ -170,80 +171,13 @@ export function initSystemsUi(svc) {
   app.on('resultclear', () => { svc.tints.select = new Set(); svc.setTint('result', []); });
 
   // ---------- scenarios (the Scenarios tab) ----------
-  const tp = $('tp-scenarios'); const emptyMsg = $('scEmpty'); if (emptyMsg) emptyMsg.remove();
-  const kinds = [['supply', t('Supply: what loses power or water')], ['structure', t('Structure: what loses its support')]];
-  tp.innerHTML = `<div class="scen-grid"><div class="scen-list" id="scenList" role="group" aria-label="${esc(t('Scenarios'))}"></div><div class="scen-out" id="scenOut"><p class="muted">${esc(t('Switch something off or remove a wall, and see what is affected. The answer is also a SPARQL query on the graph.'))}</p></div></div>`;
-  const list = $('scenList');
-  for (const [k, title] of kinds) {
-    const items = data.scenarios.filter(s => (s.kind || 'supply') === k); if (!items.length) continue;
-    const h = document.createElement('div'); h.className = 'svc-h'; h.textContent = `${title} (${items.length})`; list.append(h);
-    for (const s of items) { const b = document.createElement('button'); b.type = 'button'; b.className = 'scen-btn'; b.dataset.id = s.id; b.dataset.kind = k; b.innerHTML = `${esc(nameOf(s))}<small>${esc(s.affectedCount != null ? t('{n} affected', { n: s.affectedCount }) : '')}${k === 'structure' ? ' ' + esc(t('(exact)')) : ''}</small>`; b.onclick = () => applyScenario(s.id); list.append(b); }
-  }
-  const rb = document.createElement('div'); rb.className = 'bar'; rb.style.marginTop = '10px'; rb.innerHTML = `<button class="btn sm" type="button" id="scenReset">${esc(t('Reset all states'))}</button>`; list.append(rb);
-  $('scenReset').onclick = () => { resetAll(); };
+  // The model is scenarios.js (app.scenarios), the overview and the result are scenario-view.js, the editor scenario-editor.js: the tab is built on its first open.
+  const emptyMsg = $('scEmpty'); if (emptyMsg) emptyMsg.remove();
+  initScenarios(svc);
+  let scenView = null; const mountScenarios = () => scenView || (scenView = import('./scenario-view.js').then(m => m.initScenarioView(svc)));
+  if (app.shell && app.shell.onTab) app.shell.onTab('scenarios', () => { mountScenarios().catch(e => console.error('[building] the scenarios tab failed to start', e)); });
   const scenSide = $('scenSide'); if (scenSide) scenSide.innerHTML = `<button class="btn sm" type="button" id="scenOpen">${esc(t('Open the scenarios'))}</button>`;
   const so = $('scenOpen'); if (so) so.onclick = () => app.shell.openTab('scenarios');
-
-  const resetAll = () => { svc.resetStates(); return true; };   // clears either kind and restores removed elements
-  const applyScenario = id => svc.applyScenario(id);          // both kinds, the same result shape (structure.js computes what loses its support)
-  app.scenarioApi = { apply: applyScenario, reset: resetAll };
-  app.on('scenario', r => {
-    list.querySelectorAll('.scen-btn').forEach(b => { const on = !!r && b.dataset.id === r.id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-    if (!r) $('scenOut').innerHTML = '<p class="muted">' + esc(t('No scenario applied.')) + '</p>'; else showScenario(r);
-  });
-  function showScenario(r) {
-    const groups = svc.byRoom(r.affected), out = $('scenOut'); const structural = r.kind === 'structure'; const sc0 = data.scenarios.find(x => x.id === r.id) || {};
-    const rLabel = lang === 'en' ? r.label : nameOf(sc0, r.label), rDesc = lang === 'en' ? r.description : L(sc0.descriptions, r.description);
-    const off = r.off.map(id => { const x = svc.thingFor(id), n = app.nodeByGuid.get(id); return x ? nameOf(x.d) : n ? houseName(n) : id; });
-    const verdict = (ok, yes, no) => `<span class="${ok ? 'scen-ok' : 'scen-no'}">${esc(ok ? yes : no)}</span>`;
-    out.innerHTML = `<div class="svc-h" style="margin-top:0">${esc(rLabel)}</div><div class="muted" style="font-size:12px;margin-bottom:4px">${esc(rDesc)}</div>
-      <div class="kv"><b>${esc(structural ? t('Removed') : t('Switched off'))}:</b> ${esc(off.join(', '))}</div>
-      <div class="kv"><b>${esc(t('Affected'))}:</b> ${esc(t('{n} things', { n: r.affected.length }))}${structural ? '' : ` ${esc(t('({n} cables or pipes dim too)', { n: r.affectedRuns.length }))}`} <span class="${r.same ? 'scen-ok' : 'scen-no'}">${esc(structural ? '· ' + t('the exact set from the data') : r.same ? '· ' + t('same as the stored answer') : '· ' + t('differs from the stored answer ({e})', { e: r.expected }))}</span></div>
-      <div id="scenGroups"></div>
-      <details><summary class="muted">${esc(t('The SPARQL for this'))}</summary>${codeBlock(r.sparql, { pretty: true, label: t('The SPARQL for this') })}${structural && sc0.sparqlNote ? `<div class="note"><b>${esc(t('Approximation.'))}</b> ${esc(sc0.sparqlNote)}</div>` : ''}</details>
-      <div class="bar" style="margin-top:6px"><button class="btn sm" type="button" id="scenRun">${esc(t('Run on the graph'))}</button></div><div id="scenRes" class="muted" style="font-size:12px"></div>`;
-    const gbox = $('scenGroups');
-    Object.keys(groups).sort().forEach(room => {
-      const d = document.createElement('details'); d.innerHTML = `<summary>${esc(roomName(room))} <span class="badge">${groups[room].length}</span></summary>`;
-      const ul = document.createElement('ul'); ul.className = 'svc-list';
-      groups[room].forEach(id => { const x = svc.thingFor(id); const li = document.createElement('li'); li.tabIndex = 0; li.setAttribute('role', 'button'); li.innerHTML = `<span>${esc(x ? nameOf(x.d) : id)}</span><span class="m">${esc(x ? typeName(x.d) : '')}</span>`; li.onclick = () => app.select(id); ul.appendChild(li); });
-      d.appendChild(ul); gbox.appendChild(d);
-    });
-    $('scenRun').onclick = async () => {
-      const res = $('scenRes'); res.textContent = t('running on the graph…');
-      try {
-        const q = await svc.runScenarioQuery(r.id);
-        res.innerHTML = q.approximate
-          ? `${t('Graph (an approximation): {g} things bear on the removed element · exact set: {m} · {r}', { g: `<b>${nf(q.graphCount)}</b>`, m: `<b>${nf(q.modelCount)}</b>`, r: verdict(q.same, t('the exact set is inside the graph answer'), t('the exact set is not inside the graph answer')) })}`
-          : `${t('Graph: {g} · model: {m} · {r}', { g: `<b>${nf(q.graphCount)}</b>`, m: `<b>${nf(q.modelCount)}</b>`, r: verdict(q.same, t('the same set of things'), t('different sets')) })}<br><span class="muted">${esc((q.graphUrl || '').split('/').pop())}</span>`;
-        app.showResult(q.result, { open: true }); app.scenarioQuery = { id: r.id, graphCount: q.graphCount, modelCount: q.modelCount, same: q.same, approximate: !!q.approximate };
-        if (app.log) app.log('info', 'scenario', t('Graph answer for "{label}": {g} things, model {m}, {same}{approx}', { label: rLabel, g: q.graphCount, m: q.modelCount, same: q.same ? t('same') : t('different'), approx: q.approximate ? ' ' + t('(approximation)') : '' }));
-      } catch (e) { res.textContent = t('Query error: {m}', { m: e.message || e }); }
-    };
-  }
-
-  // ---------- the second group of ready queries ----------
-  // The labels of the systems data exist in English, Spanish and German for every thing, so the language of the page can
-  // stand in for "en" in these queries without changing a row count. The house graph's own room names are German only: not used here.
-  const Q = (label, desc, q) => ({ label, desc, q, pre: PRE_SERVICES });
-  const bath = (data.rooms || []).find(x => x.labels && x.labels.en === 'Bathroom');
-  const bathLit = bath && bath.labels[lang] ? `"${bath.labels[lang]}"@${lang}` : '"Bathroom"@en';
-  app.addExamples('Building services (SPARQL on the graph)', [
-    Q(t('Sockets per room'), t('How many wall sockets each room has (sys:nodeType "socket"); the rooms light up.'),
-      `SELECT ?r ?room (COUNT(?s) AS ?sockets) WHERE {\n  ?r a bot:Space ; rdfs:label ?room ; bot:containsElement ?s .\n  ?s sys:nodeType "socket" . FILTER(LANG(?room) = "${lang}")\n} GROUP BY ?r ?room ORDER BY DESC(?sockets)`),
-    Q(t('Load per circuit against its breaker'), t('Connected load of every circuit against what its breaker allows at 230 V; the breakers light up.'),
-      `SELECT ?cb ?label ?loadW ?ratingA (ROUND(100 * ?loadW / (?ratingA * 230)) AS ?percent) WHERE {\n  ?g a sys:Circuit ; rdfs:label ?label ; sys:loadW ?loadW ; sys:ratingA ?ratingA ; sys:breaker ?cb . FILTER(LANG(?label) = "${lang}")\n} ORDER BY DESC(?loadW)`),
-    Q(t('What the kitchen breaker feeds'), t('Everything downstream of breaker C10 by brick:feeds, with its room.'),
-      `SELECT ?thing ?label ?room WHERE {\n  s:cb-10 brick:feeds+ ?thing . ?thing rdfs:label ?label . FILTER(LANG(?label) = "${lang}")\n  OPTIONAL { ?r bot:containsElement ?thing . ?r rdfs:label ?room . FILTER(LANG(?room) = "${lang}") }\n} ORDER BY ?thing`),
-    Q(t('What RCD 1 protects, by kind'), t('Counts of things behind RCD 1, by type.'),
-      `SELECT ?type (COUNT(?thing) AS ?n) WHERE {\n  s:rcd-1 brick:feeds+ ?thing . ?thing sys:nodeType ?type .\n} GROUP BY ?type ORDER BY DESC(?n)`),
-    Q(t('South-facing windows: area and g-value'), t('Windows whose outward normal points between 135 and 225 degrees from true north, with area and solar transmittance; the windows light up.'),
-      `SELECT ?w ?label ?az ?area ?g WHERE {\n  ?s a sys:Surface ; sys:kind "window" ; sys:azimuthDeg ?az ; sys:areaM2 ?area ; sys:gValue ?g ; sys:element ?w .\n  ?w rdfs:label ?label . FILTER(?az >= 135 && ?az <= 225 && LANG(?label) = "${lang}")\n} ORDER BY ?az`),
-    Q(t('Surfaces of the bathroom with U-values'), t('Every surface that bounds the bathroom: kind, what is on the other side, area and U-value; the walls and slabs light up.'),
-      `SELECT ?e ?kind ?boundary ?area ?u WHERE {\n  ?room rdfs:label ${bathLit} .\n  ?s sys:room ?room ; sys:kind ?kind ; sys:boundary ?boundary ; sys:areaM2 ?area .\n  OPTIONAL { ?s sys:uValue ?u } OPTIONAL { ?s sys:element ?e }\n} ORDER BY ?kind`),
-    Q(t('Rooms by design heat load'), t('Design heat load and floor area of each room (simplified EN 12831), largest first.'),
-      `SELECT ?r ?label ?load ?area WHERE {\n  ?z a sys:Zone ; sys:room ?r ; sys:heatLoadW ?load ; sys:floorAreaM2 ?area .\n  ?r rdfs:label ?label . FILTER(LANG(?label) = "${lang}")\n} ORDER BY DESC(?load)`),
-    Q(t('Fixtures that drain to the sewer'), t('Which fixtures reach the sewer connection through the drainage network.'),
-      `SELECT ?fixture ?label WHERE {\n  ?fixture sys:drainsTo ?d . ?d brick:feeds+ s:sewer-connection .\n  ?fixture rdfs:label ?label . FILTER(LANG(?label) = "${lang}")\n}`),
-  ]);
+  app.scenarioApi = { apply: id => svc.applyScenario(id), reset: () => svc.resetStates() };   // for the menu: both kinds (structure.js computes what loses its support)
+  // The ready SPARQL queries of the services layer are in the catalogue (examples.js, shown by the Queries panel and the console).
 }

@@ -199,7 +199,7 @@ export function initWeatherUi() {
       const Qm = await import('./queries.js'); const j = await W.sparql(Q.q);
       if (app.console && app.console.setText) app.console.setText(Qm.QNS + '\n' + Q.q);
       const r = Qm.toResult(Q.label, j); r.query = Q.q; r.source = 'ready'; app.results.show(r, { open: true });
-      sparqlMsg = t('{n} rows in {ms} ms. The rows are in the Results tab; the query is in the console (which queries the house graph: run it on the weather file).', { n: j.rows.length, ms: j.ms });
+      sparqlMsg = t('{n} rows in {ms} ms. The rows are in the Results tab; the query is in the SPARQL tab (which queries the house graph: run it on the weather file).', { n: j.rows.length, ms: j.ms });
     } catch (e) { sparqlMsg = t('The weather graph could not be opened: {m}', { m: String(e.message || e).slice(0, 120) }); }
     renderTab(true);
   }

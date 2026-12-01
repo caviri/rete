@@ -82,6 +82,8 @@ const visible = () => on && !quad();
 const rectPoly = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 const boxXY = o => { const b = new THREE.Box3().setFromObject(o); return b.isEmpty() ? null : { x0: b.min.x, y0: b.min.y, x1: b.max.x, y1: b.max.y, z0: b.min.z, z1: b.max.z }; };
 const levels = () => (app.graph && app.graph.storeys ? app.graph.storeys.map(s => +s.el) : [0]);
+// the placed instruments as plan points with their storey (the highest floor level at most 0.3 m above them); none until the tools have started
+const placedDots = () => { let l = []; try { l = app.tools && app.tools.placed ? app.tools.placed() : []; } catch { l = []; } const lv = levels(); return l.filter(p => p.point).map(p => { let st = 0; lv.forEach((e, i) => { if (p.point[2] >= e - 0.3) st = i; }); return { id: p.id, x: p.point[0], y: p.point[1], st }; }); };
 function storeyAtZ(z) { const el = levels(); let s = 0; for (let i = 0; i < el.length; i++) if (z >= el[i] - 0.05) s = i; return s; }
 const inPoly = (x, y, p) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; return c; };
 const centroid = p => { let a = 0, cx = 0, cy = 0; for (let i = 0; i < p.length; i++) { const [x0, y0] = p[i], [x1, y1] = p[(i + 1) % p.length], f = x0 * y1 - x1 * y0; a += f; cx += (x0 + x1) * f; cy += (y0 + y1) * f; } if (Math.abs(a) < 1e-9) return p[0]; return [cx / (3 * a), cy / (3 * a)]; };
@@ -105,7 +107,7 @@ function build() {
   else for (const r of app.roomByGuid.values()) { const b = r.box, p = rectPoly(b.min.x, b.min.y, b.max.x, b.max.y); out.rooms.push({ guid: r.guid, label: r.label, st: r.storey, poly: p, c: centroid(p), box: polyBox(p), z0: b.min.z, z1: b.max.z }); }
   // doors and windows
   const ops = sys && Array.isArray(sys.openings) ? sys.openings.filter(o => o.box) : [];
-  if (ops.length) for (const o of ops) out.openings.push({ id: o.guid, kind: o.kind, ext: !!o.exterior, st: o.storey, x0: o.box[0][0], y0: o.box[0][1], x1: o.box[1][0], y1: o.box[1][1], hinge: o.hinge, closed: o.closed, swing: o.swing, w: o.leafWidth || o.width || 0.9, op: o.operation, state: o.state });
+  if (ops.length) for (const o of ops) out.openings.push({ id: o.guid, kind: o.kind, ext: !!o.exterior, st: o.storey, x0: o.box[0][0], y0: o.box[0][1], x1: o.box[1][0], y1: o.box[1][1], hinge: o.hinge, closed: o.closed, swing: o.swing, w: o.leafWidth || o.width || 0.9, op: o.operation, state: o.state, roof: !!o.roof, plan: o.planProjection || null });
   else for (const n of g.nodes) if (n.c === 'IfcDoor' || n.c === 'IfcWindow') { const m = app.meshByGuid.get(n.n), b = m && boxXY(m); if (b) out.openings.push({ id: n.n, kind: n.c === 'IfcDoor' ? 'door' : 'window', st: n.st, x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, w: Math.max(b.x1 - b.x0, b.y1 - b.y0) }); }
   // the plot, as the services file says it (the page's own plot is wider: it holds the scenery's fence)
   const pl = sys && sys.site && sys.site.plot;
@@ -121,6 +123,7 @@ function build() {
     const p0 = [fx + ox * 0.3, fy + oy * 0.3], p1 = [fx + ox * 7 + oy * 1.8, fy + oy * 7 - ox * 1.8], p2 = [ex + oy * 3, ey - ox * 3];
     out.path = [p0, p1, p2];
   }
+  out.stones = null;   // the façade's stones: read on first draw after the façade has started (it starts after the map)
   // outdoor things of the services file: devices that stand outside the walls
   if (sys && Array.isArray(sys.nodes)) {
     const col = new Map((sys.systems || []).map(s => [s.id, s.color]));
@@ -217,13 +220,24 @@ function draw(v) {
   ctx.strokeStyle = C.wall; ctx.lineWidth = 1.4; ctx.lineCap = 'butt';
   for (const r of G.rails) if (r.st === st) { const hz = (r.x1 - r.x0) >= (r.y1 - r.y0); const cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2; poly(hz ? [[r.x0, cy], [r.x1, cy]] : [[cx, r.y0], [cx, r.y1]], false); ctx.stroke(); }
   ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = '#000';
-  const gaps = G.openings.filter(o => o.st === st);
+  const gaps = G.openings.filter(o => o.st === st && !o.roof);   // a roof window is no gap in a wall: drawn below as a dashed rectangle
   for (const o of gaps) { const hz = (o.x1 - o.x0) >= (o.y1 - o.y0), cx = (o.x0 + o.x1) / 2, cy = (o.y0 + o.y1) / 2, a = 0.17; poly(hz ? rectPts(o.x0, cy - a, o.x1, cy + a) : rectPts(cx - a, o.y0, cx + a, o.y1)); ctx.fill(); }
   // behind everything: the plot, the path, the rooms
   ctx.globalCompositeOperation = 'destination-over';
   const cur = v.roomId;
   for (const r of G.rooms) if (r.st === st) { poly(r.poly); ctx.globalAlpha = r.guid === cur ? 0.32 : 0.1; ctx.fillStyle = r.guid === cur ? C.accent : C.fill; ctx.fill(); }
   ctx.globalAlpha = 1;
+  if (app.land && app.land.get && app.land.get().contours && app.land.data) {   // the land layer: contour lines of the terrain (every 0.25 m), the lower ones fainter, behind the plot and the path
+    for (const ln of app.land.data.terrain.contours.inner.lines) {
+      ctx.beginPath(); let pen = false;
+      for (let i = 0; i + 1 < ln.pts.length; i += 2) { const x = ln.pts[i] / 100, y = ln.pts[i + 1] / 100, q = P(x, y); const jump = i > 0 && Math.hypot(x - ln.pts[i - 2] / 100, y - ln.pts[i - 1] / 100) > 8; if (!pen || jump) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]); pen = true; }
+      ctx.strokeStyle = ln.z < app.land.terrainZ - 0.01 ? C.accent : C.dim; ctx.globalAlpha = Math.abs(ln.z - app.land.terrainZ) < 0.01 ? 0.9 : 0.5; ctx.lineWidth = 0.8; ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  // the façade's stone path round the house and its stepping stones (facade.js path(): the stones as they lie), on the ground floor
+  if (st === 0 && !G.stones && app.facade && app.facade.path) { try { G.stones = app.facade.path().stones.map(s => s.verts); } catch { G.stones = null; } }
+  if (st === 0 && G.stones) { ctx.fillStyle = C.stone; ctx.globalAlpha = 0.55; for (const s of G.stones) { poly(s); ctx.fill(); } ctx.globalAlpha = 1; }
   if (G.path) { poly(G.path, false); ctx.strokeStyle = C.stone; ctx.globalAlpha = 0.5; ctx.lineWidth = Math.max(2, 1.3 * f.s); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke(); ctx.globalAlpha = 1; ctx.lineCap = 'butt'; }
   const pl = G.plot; poly(rectPts(pl.x0, pl.y0, pl.x1, pl.y1)); ctx.setLineDash([3, 3]); ctx.strokeStyle = C.dim; ctx.globalAlpha = 0.55; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
@@ -246,9 +260,21 @@ function draw(v) {
       ctx.globalAlpha = open ? 0.7 : 0.35; ctx.lineWidth = 0.9; poly(arc, false); ctx.stroke(); ctx.globalAlpha = 1;
     } else { poly(hz ? [[o.x0, cy], [o.x1, cy]] : [[cx, o.y0], [cx, o.y1]], false); ctx.stroke(); }
   }
+  // a roof window: its plan footprint (the rough opening) as a dashed rectangle with the sash's axis across it; solid when closed
+  for (const o of G.openings.filter(q => q.st === st && q.roof)) {
+    const pp = o.plan && o.plan.length ? o.plan : null, xs = pp ? pp.map(p => p[0]) : [o.x0, o.x1], ys = pp ? pp.map(p => p[1]) : [o.y0, o.y1], s = stateOf(o);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), cy = (y0 + y1) / 2;
+    ctx.strokeStyle = C.win; ctx.lineWidth = 1.5; if (s !== 'closed') ctx.setLineDash([3, 2]); else ctx.setLineDash([]);
+    poly(rectPts(x0, y0, x1, y1)); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 0.18; ctx.fillStyle = C.win; ctx.fill(); ctx.globalAlpha = 1;
+    const rwd = app.systems && app.systems.roofWindow, topHung = !!(rwd && rwd.hingeAxis), upY = o.closed && o.closed[1] > 0 ? y1 : y0;   // plan direction up the slope = the top edge
+    if (topHung) { ctx.lineWidth = 1; ctx.setLineDash([2, 2]); poly([[x0, cy], [x1, cy]], false); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 3; poly([[x0, upY], [x1, upY]], false); ctx.stroke(); ctx.lineWidth = 1; }   // top-hung with a cleaning pivot: the hinge along the top edge (solid, thick), the centre pivot dotted
+    else { ctx.lineWidth = 1; poly([[x0, cy], [x1, cy]], false); ctx.stroke(); }
+  }
   // outdoor things (only on the ground floor, only while a services layer is shown)
   const lay = st === 0 ? energyOutdoorOn() : null;
   if (lay) for (const d of G.outdoor) { if (!lay.has(d.system)) continue; const [x, y] = P(d.x, d.y); ctx.fillStyle = d.color; ctx.globalAlpha = 0.95; ctx.beginPath(); ctx.arc(x, y, 2.4, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; ctx.strokeStyle = C.white; ctx.lineWidth = 0.8; ctx.stroke(); }
+  // the instruments stuck on surfaces (placed-tools.js), on the storey of their height: a small diamond each
+  for (const q of placedDots()) { if (q.st !== st) continue; const [x, y] = P(q.x, q.y); ctx.fillStyle = C.accent; ctx.strokeStyle = C.white; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(x, y - 3.4); ctx.lineTo(x + 3.4, y); ctx.lineTo(x, y + 3.4); ctx.lineTo(x - 3.4, y); ctx.closePath(); ctx.fill(); ctx.stroke(); }
   // the selection
   if (sel) {
     ctx.strokeStyle = C.sel; ctx.lineWidth = 1.8;
@@ -458,6 +484,8 @@ export function initMinimap() {
   app.registerReset('view', () => { if (manualStorey === 0) return false; manualStorey = 0; sync(true); return true; }, 'map storey', () => manualStorey);   // on/off, collapse, heading and zoom are the user's preferences: kept
   for (const ev of ['state', 'layout', 'mode', 'site', 'layer', 'theme', 'visibility', 'xray', 'isolate']) app.on(ev, () => { if (ev === 'theme') cols = null; lastKey = ''; sync(true); measure(); });
   app.on('select', setSel);
+  app.on('tool', e => { if (e && (e.placed || e.removed)) { lastKey = ''; sync(true); } });   // an instrument stuck on a surface or picked up: its dot
+  app.on('land', e => { if (e && e.what === 'mode') { lastKey = ''; sync(true); } });   // the contour lines of the land layer
   const mm = matchMedia('(max-width:900px)'); const re = () => { size(); lastKey = ''; sync(true); measure(); };
   (mm.addEventListener ? mm.addEventListener('change', re) : mm.addListener(re));
   addEventListener('resize', () => { if ((window.devicePixelRatio || 1) !== dpr || W !== (isMedium() ? 140 : 180)) re(); });
