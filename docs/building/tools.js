@@ -281,7 +281,7 @@ function addMarker(point, text, color = '#7fe3ff') {
 }
 export function clearMarkers() { for (const o of T.markers) { markerGroup.remove(o.g); o.g.traverse(x => { if (x.material) { if (x.material.map) x.material.map.dispose(); x.material.dispose(); } if (x.geometry) x.geometry.dispose(); }); } T.markers.length = 0; for (const s of T.st.values()) if (s.pts) s.pts = []; app.requestRender(); return 0; }
 // The spot light is made when the flashlight is first held: a new light changes the shader programs of every material (scene.js keeps its lights fixed so that they stay the same), so it is not paid by a page that never takes the flashlight out.
-function ensureSpot() { if (!spot) { spot = new THREE.SpotLight(0xfff1d0, 0, 20, 0.42, 0.6, 2); spot.castShadow = false; app.scene.add(spot, spot.target); } return spot; }
+function ensureSpot() { if (!spot) { spot = app.scene.userData.flashSpot || null; if (!spot) { spot = new THREE.SpotLight(0xfff1d0, 0, 20, 0.42, 0.6, 2); spot.castShadow = false; app.scene.add(spot, spot.target); } } return spot; }   // scene.js made it with the other lights
 function setFlash(on) {
   if (on) ensureSpot();
   T.flash.on = !!on; if (spot) spot.intensity = on && selDef().id === 'flash' && visible() ? FLASH_I : 0;

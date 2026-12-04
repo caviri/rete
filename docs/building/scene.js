@@ -163,6 +163,9 @@ export function initScene(stageEl) {
   // lights: these five are the only lights besides the room lamps, for the whole life of the page
   hemi = new THREE.HemisphereLight(0xcfe3ff, 0x4a4538, 0.8); scene.add(hemi);
   amb = new THREE.AmbientLight(0xfff2e0, 0.3); scene.add(amb);
+  // the flashlight of first person (tools.js), dark until it is switched on. It is in the scene from the first frame on purpose: a light added later makes three.js build
+  // the program of every lit material again (measured: the first pick of the flashlight held the page for 2.8 s, and the second set of programs costs memory)
+  { const fl = new THREE.SpotLight(0xfff1d0, 0, 20, 0.42, 0.6, 2); fl.castShadow = false; scene.add(fl, fl.target); scene.userData.flashSpot = fl; }
   sun = new THREE.DirectionalLight(0xfff1dc, 3);
   sun.castShadow = LEVELS[quality].shadow > 0;
   sun.shadow.mapSize.set(LEVELS[quality].shadow || 1024, LEVELS[quality].shadow || 1024);
