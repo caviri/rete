@@ -9,18 +9,18 @@
 //! lays it over an opened file:
 //!
 //! - **Terms.** Terms the file does not hold get ids above every range of
-//!   the file's dictionary ([`TermOverlay`]): a new term is node `N + k`, its
+//!   the file's dictionary (`TermOverlay`): a new term is node `N + k`, its
 //!   subject id `node + 1` (the file's own rule, so `subject_node` stays a
 //!   subtraction), its object id above `S + Oo`. A term of the file keeps its
 //!   id, so an edit joins the file's quads. A term in the file that takes a
 //!   role it did not have (an object-only term used as a subject, a
 //!   subject-only one as an object) gets the missing id in the same ranges.
-//! - **Quads.** Each edited graph's index is a [`DeltaIndex`] over the file's:
+//! - **Quads.** Each edited graph's index is a `DeltaIndex` over the file's:
 //!   a scan streams the file's matches minus the tombstones, merged in the
 //!   permutation's order with the additions (sorted lazily, once per order a
 //!   query uses). Nothing of the file is materialized.
 //! - **Graphs.** A delta that touches a named graph wraps the named-graph
-//!   slot ([`OverlayNamed`]): touched graphs read through a `DeltaIndex`, new
+//!   slot (`OverlayNamed`): touched graphs read through a `DeltaIndex`, new
 //!   ones are appended after the file's, a graph whose every quad is deleted
 //!   is hidden; the others are the file's own.
 //!
