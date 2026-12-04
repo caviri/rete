@@ -128,6 +128,12 @@ fn build_and_convert_write_the_shape_order_and_verify_checks_it() {
         .arg(&shaped)
         .assert()
         .success();
+    let info = rete().arg("info").arg(&shaped).output().unwrap();
+    let info = String::from_utf8_lossy(&info.stdout);
+    assert!(
+        info.contains("shape order (experimental)") && info.contains("shape order  :"),
+        "{info}"
+    );
     let qs = [
         "SELECT ?s ?p ?o WHERE { ?s ?p ?o }",
         "SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } }",

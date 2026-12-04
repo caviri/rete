@@ -722,7 +722,7 @@ pub(crate) fn predicates(file: &str) -> anyhow::Result<()> {
 fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> {
     use rete_core::v06::{kind, open};
     use rete_core::v06::{
-        F_CLUSTERED, F_DERIVED, F_NAMED, F_QUAD_GRAPH_MAJOR, F_QUOTED, F_TEXT_NAMED,
+        F_CLUSTERED, F_DERIVED, F_NAMED, F_QUAD_GRAPH_MAJOR, F_QUOTED, F_SHAPES, F_TEXT_NAMED,
     };
     let (h, root) = open::read_front(reader)?;
     let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
@@ -737,6 +737,7 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
         (F_QUAD_GRAPH_MAJOR, "quad tiles graph-major"),
         (F_CLUSTERED, "subjects clustered by class"),
         (F_DERIVED, "IRIs derived from the index"),
+        (F_SHAPES, "shape order (experimental)"),
     ]
     .into_iter()
     .filter(|&(b, _)| h.flags & b != 0)
@@ -772,6 +773,7 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
             (tag::QUAD, "quad"),
             (tag::LABELS, "labels"),
             (tag::TEXT, "text"),
+            (tag::SHAPE, "shape"),
         ]
         .into_iter()
         .filter_map(|(t, n)| root.unit(t).map(|u| format!("{n} {}", u.len())))
@@ -783,6 +785,24 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
             "  card annex   : {} B stored, cold (`rete card --full`)",
             s.len
         );
+    }
+    match rete_core::v06::shape::ShapeOrder::open(reader, &h, &root) {
+        Ok(Some(so)) => {
+            let r = so.root();
+            println!(
+                "  shape order  : {} shapes (at least {} subjects each), {} subjects, {} escaped                  ({} triples), {} tiles in {} groups, {} escape tiles (experimental)",
+                r.n_shapes,
+                r.min_uses,
+                r.subjects,
+                r.esc_subjects,
+                r.esc_triples,
+                r.n_tiles,
+                r.n_groups,
+                r.n_escape
+            );
+        }
+        Ok(None) => {}
+        Err(e) => println!("  shape order  : unreadable ({e})"),
     }
     // The counts and the record's size under the keys the gate's fixture check
     // (tests/gate/fixtures.sh) and the scripts read them by.
