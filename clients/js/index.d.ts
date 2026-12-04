@@ -186,7 +186,23 @@ export class Graph {
    * big result costs its own dictionary chunks instead of the whole result's.
    * Throws for ASK, CONSTRUCT and DESCRIBE.
    */
-  queryRows(query: string, opts?: { reason?: boolean; unionDefault?: boolean }): ResultRows;
+  queryRows(
+    query: string,
+    opts?: {
+      reason?: boolean;
+      unionDefault?: boolean;
+      /**
+       * Sees the rows while the query runs: the first `rows` decoded as they
+       * surface, then the growing `total` alone (`rows: []`). Never called by a
+       * query with an aggregate or ORDER BY. Must not call back into the graph.
+       */
+      onRows?: (batch: { vars: string[]; rows: Record<string, Term>[]; total: number }) => void;
+      /** How many rows `onRows` gets decoded (default 100). */
+      rows?: number;
+      /** At most how often `onRows` is called, in ms (default 250). */
+      every?: number;
+    },
+  ): ResultRows;
   /**
    * Plan running `query` as chunks split by the values of `variable`, or throw
    * saying why that would change the answer (ORDER BY, an aggregate not
