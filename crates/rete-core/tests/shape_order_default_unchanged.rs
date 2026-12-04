@@ -94,11 +94,17 @@ fn a_default_build_writes_the_same_bytes_as_before_the_shape_order() {
     );
     assert_eq!(plain[4], 0x08, "a default build stays format 0x08");
     assert_eq!(quad[4], 0x08, "a default build stays format 0x08");
-    assert_eq!(
-        got,
+    // Without the `compression` feature the writer stores blocks raw.
+    let want = if cfg!(feature = "compression") {
         [
-            "59dd9422d5ac0f1dc97cbac5a2859dcf40744e48828d6f01b9ebfa561312bc1b".to_string(),
-            "dc983a8608795586b573c31de51b47ee0f5277ee52bd6a7c44e21313de23c486".to_string(),
+            "59dd9422d5ac0f1dc97cbac5a2859dcf40744e48828d6f01b9ebfa561312bc1b",
+            "dc983a8608795586b573c31de51b47ee0f5277ee52bd6a7c44e21313de23c486",
         ]
-    );
+    } else {
+        [
+            "bb1ab9f8f41cae92a3c453c7b11e56202efe5ccd6c3ea9a08f721930310f6103",
+            "44f5d45e19f00cede0ea3c09d561ba52705e871b3aac154570ac8ce1b9bfae50",
+        ]
+    };
+    assert_eq!(got, want.map(String::from));
 }
