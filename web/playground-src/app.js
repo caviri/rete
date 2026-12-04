@@ -1801,6 +1801,7 @@ self.onmessage = function (e) {
     state.exploreReady = false;
     renderSchema(schema);
     if (state.mode === "explore") ensureExplore();
+    if (state.mode === "sql") ensureSqlMode();
     renderProgressiveInfo(null);
     renderProvenanceSummary(null);
     renderReachDefaults();
@@ -4193,6 +4194,7 @@ self.onmessage = function (e) {
     $$(".library-panel section[data-modes]").forEach((sec) =>
       sec.classList.toggle("hidden", !sec.dataset.modes.split(" ").includes(mode)));
     if (mode === "explore") ensureExplore();
+    if (mode === "sql") ensureSqlMode();
     if (mode === "semantic") ensureSemantic();
     if (mode === "schema" && state.remote && !state.schema) ensureRemoteSchema();
     if (mode === "schema") ensureOntologyDocs();   // ReSpec-style TBox reference
@@ -4629,6 +4631,13 @@ self.onmessage = function (e) {
   }
 
   // Drop the lazy engines on dataset switch (or cache delete) so they re-initialize.
+  // End a DuckDB worker that is inside one long step, where a cancel does not
+  // land. The next use starts a new one.
+  function killDuck() {
+    if (!_duck) return;
+    try { Promise.resolve(_duck.db.terminate()).catch(() => {}); } catch (e) { /* already gone */ }
+    _duck = null;
+  }
   function freeExploreEngines() {
     if (_duck) { try { _duck.conn.close(); _duck.db.terminate(); } catch (e) { /* already gone */ } _duck = null; }
     _sqlitePromise = null;
@@ -4938,6 +4947,978 @@ self.onmessage = function (e) {
       showError("sqlOut", "SQL failed: " + String(e && e.message || e));
       $("sqlMeta").textContent = "";
     }
+  }
+
+  // ── SQL tab ─────────────────────────────────────────────────────────────
+  // The rete DuckDB extension (clients/duckdb, docs/duckdb.md) in the page. The
+  // extension cannot load into DuckDB-Wasm (its HTTP reader needs threads and
+  // sockets), so this tab does its work with what the page has:
+  //   * the catalog, one table per class and one column per predicate, comes
+  //     from the Dataset Card or the SCHEMA section, as rete_tables() reads it;
+  //   * a table the SQL names is read with the rete engine (the class's
+  //     subjects, then their triples; over HTTP range for a remote file), typed
+  //     the way rete_table() types it, and loaded into DuckDB-Wasm;
+  //   * rete_sparql('…') and rete_triples() run on the rete engine and become
+  //     tables too;
+  //   * DuckDB-Wasm, loaded from jsDelivr on the first Run, runs the SQL.
+  // "Rows per table" caps how many subjects of a class are read.
+  const SQLM_FUNCS = ["rete_tables", "rete_columns", "rete_table", "rete_sparql", "rete_triples"];
+  const SQLM_KEEP = 100000; // result rows the page keeps; past them, only a count
+  const SQLM_PAGE = 200;    // result rows drawn at a time as the table scrolls
+  const SQLM_BATCH = 1000;  // subjects per VALUES query
+  const XSD_NS = "http://www.w3.org/2001/XMLSchema#";
+  const SQLM_INT = new Set(["integer", "int", "long", "short", "byte", "nonNegativeInteger", "positiveInteger",
+    "negativeInteger", "nonPositiveInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte"]);
+  // Names that must be quoted to be read as a table or column.
+  const SQLM_RESERVED = new Set(("all analyse analyze and any array as asc asymmetric both case cast check collate column " +
+    "constraint create default deferrable desc describe distinct do else end except false fetch for foreign from grant " +
+    "group having in initially intersect into lateral leading limit not null offset on only or order pivot placing " +
+    "primary qualify references returning select show some summarize symmetric table then to trailing true union " +
+    "unique unpivot using variadic when where window with").split(" "));
+  const sqlm = {
+    key: null,            // the graph the catalog and the tables belong to
+    catalog: null, catalogP: null,
+    duck: null, conn: null, fresh: true, meta: false,
+    loaded: new Map(),    // table name -> { name, rows, of, complete, cap, cols: [{ name, type, pred }], blank }
+    seq: 0, running: false, filter: "",
+    capSet: false         // the person chose Rows per table: keep it across graphs
+  };
+
+  const sqlmStrip = (t) => String(t == null ? "" : t).replace(/^<|>$/g, "");
+  function sqlmIdent(name) {
+    const s = String(name);
+    return /^[a-z_][a-z0-9_]*$/.test(s) && !SQLM_RESERVED.has(s) ? s : '"' + s.replace(/"/g, '""') + '"';
+  }
+  const sqlmStr = (s) => "'" + String(s).replace(/\u0000/g, "").replace(/'/g, "''") + "'";
+  function sqlmCap() { return Math.max(1, parseInt(($("sqlCap") || {}).value, 10) || 1000); }
+
+  // The extension's SQL name for an IRI (local_name in clients/duckdb/src/lib.rs):
+  // the last segment, lowercase, every character outside [a-z0-9_] as _, and an
+  // _ before a leading digit.
+  function sqlmName(iri) {
+    const last = String(iri).replace(/[\/#]+$/, "").split(/[\/#:]/).pop() || "";
+    let s = Array.from(last).map((c) => (/[A-Za-z0-9_]/.test(c) ? c.toLowerCase() : "_")).join("");
+    if (!s) s = "x";
+    if (/^[0-9]/.test(s)) s = "_" + s;
+    return s;
+  }
+
+  // The graph the tab works on: a new one drops the catalog and the tables.
+  function sqlmGraphKey() {
+    if (state.liveEndpoint) return null;
+    if (state.remote) return "remote:" + state.remote.url;
+    return state.graph || null;
+  }
+  function sqlmSync() {
+    const key = sqlmGraphKey();
+    if (key !== sqlm.key) {
+      sqlm.key = key; sqlm.catalog = null; sqlm.catalogP = null;
+      sqlm.loaded.clear(); sqlm.meta = false; sqlm.fresh = true; sqlm.filter = "";
+      // Rows per table: all of a graph in memory is cheap to read, a remote
+      // file pays range requests per row.
+      if (!sqlm.capSet && key && $("sqlCap")) $("sqlCap").value = state.remote ? "1000" : "10000";
+    }
+    return key;
+  }
+
+  // Tables and columns from the class → predicate profile, in the order the
+  // extension reads it: the card when it lists every class (it was not cut at
+  // top_n), else the SCHEMA section, else (in memory only) a scan.
+  async function sqlmReadCatalog() {
+    let card = null;
+    try {
+      const text = state.remote ? await remoteCardText(state.remote.url) : state.graph.card();
+      card = text ? JSON.parse(text) : null;
+    } catch (_e) { card = null; }
+    const top = (card && Number(card.top_n)) || 0;
+    const cc = card && Array.isArray(card.classes) ? card.classes : [];
+    const cl = card && Array.isArray(card.class_links) ? card.class_links : [];
+    let source, classes, relations;
+    if (cc.length && cc.length < top && cl.length < top) {
+      source = "card";
+      classes = cc.filter((c) => Array.isArray(c) && typeof c[0] === "string").map((c) => [sqlmStrip(c[0]), Number(c[1]) || 0]);
+      relations = cl.filter((l) => l && l.s_class && l.predicate && l.o_class)
+        .map((l) => [sqlmStrip(l.s_class), sqlmStrip(l.predicate), sqlmStrip(l.o_class), Number(l.count) || 0]);
+    } else {
+      let schema = null;
+      if (state.remote) {
+        try {
+          schema = state.schema && state.schema.classes ? state.schema : JSON.parse((await remoteCall("schema_url", state.remote.url)).json);
+          source = "schema";
+        } catch (e) {
+          if (!/no schema pyramid/i.test(String(e && e.message || e))) throw e;
+        }
+      } else {
+        try { schema = JSON.parse(W().schema_packed(state.bytes)); source = "schema"; }
+        catch (_e) { schema = state.schema || JSON.parse(state.graph.schema()); source = "graph"; }
+      }
+      if (!schema) {
+        return { source: "none", tables: [],
+          note: "This file's card lists only its top classes and the file has no schema section, so its tables can't be listed without reading all of it. rete_sparql('…') works." };
+      }
+      classes = (schema.classes || []).map((c) => [sqlmStrip(c[0]), Number(c[1]) || 0]);
+      relations = (schema.relations || []).map((r) => [sqlmStrip(r[0]), sqlmStrip(r[1]), sqlmStrip(r[2]), Number(r[3]) || 0]);
+    }
+    const tables = [], byClass = new Map(), rdfType = sqlmStrip(RDF_TYPE);
+    for (const [cls, rows] of classes) {
+      if (byClass.has(cls)) continue;
+      let name = sqlmName(cls);
+      while (tables.some((t) => t.name === name)) name += "_";
+      const t = { name, class: cls, rows, columns: [] };
+      tables.push(t);
+      byClass.set(cls, t);
+    }
+    for (const [cls, pred, range, n] of relations) {
+      if (pred === rdfType) continue;
+      const t = byClass.get(cls);
+      if (!t) continue;
+      const c = t.columns.find((x) => x.pred === pred);
+      if (c) { c.count += n; c.ranges.push(range); continue; }
+      let name = sqlmName(pred);
+      while (name === "_id" || t.columns.some((x) => x.name === name)) name += "_";
+      t.columns.push({ name, pred, count: n, ranges: [range] });
+    }
+    return { source, tables };
+  }
+  function sqlmCatalog() {
+    const key = sqlmSync();
+    if (!key) {
+      return Promise.reject(new Error(state.liveEndpoint
+        ? "A live SPARQL endpoint is connected. SQL reads a .rete file: open a dataset."
+        : "Open a dataset first."));
+    }
+    if (sqlm.catalog) return Promise.resolve(sqlm.catalog);
+    if (!sqlm.catalogP) {
+      sqlm.catalogP = sqlmReadCatalog().then(
+        (c) => { if (sqlm.key === key) sqlm.catalog = c; return c; },
+        (e) => { if (sqlm.key === key) sqlm.catalogP = null; throw e; });
+    }
+    return sqlm.catalogP;
+  }
+  const sqlmTable = (cat, name) => {
+    const n = String(name), bare = sqlmStrip(n);
+    return cat.tables.find((t) => t.name === n.toLowerCase() || t.class === bare) || null;
+  };
+
+  // One SPARQL query on the open graph; adds the bytes and requests it read.
+  async function sqlmSparql(q, stats) {
+    if (state.remote) {
+      const out = await remoteSparql(state.remote.url, q, "table");
+      state.lastRemoteLog = out.log || [];
+      updateReqLogBtn();
+      const res = JSON.parse(out.json);
+      if (stats && res.remote) {
+        stats.bytes += (res.remote.bytes || 0) + (res.remote.openBytes || 0);
+        stats.requests += (res.remote.requests || 0) + (res.remote.openRequests || 0);
+      }
+      return res;
+    }
+    return JSON.parse(state.graph.query(q, "table"));
+  }
+
+  // What one term is in SQL, the way the extension's classify() reads it: the
+  // xsd integers are BIGINT, decimal, double and float DOUBLE, then boolean,
+  // date, and dateTime as TIMESTAMP (UTC). A literal whose text does not parse
+  // as its datatype, an IRI and a blank node are text.
+  function sqlmDays(y, m, d) {
+    const dim = [31, (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    return y >= 1 && m >= 1 && m <= 12 && d >= 1 && d <= dim[m - 1];
+  }
+  function sqlmTz(s) {
+    if (s === "" || s === "Z") return 0;
+    const m = /^([+-])(\d\d):(\d\d)$/.exec(s);
+    return m ? (m[1] === "-" ? -1 : 1) * (+m[2] * 3600 + +m[3] * 60) : null;
+  }
+  function sqlmTimestamp(s) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.(\d+))?(.*)$/.exec(s);
+    if (!m || !sqlmDays(+m[1], +m[2], +m[3]) || +m[4] > 24 || +m[5] > 59 || +m[6] > 60) return null;
+    const off = sqlmTz(m[8]);
+    if (off == null) return null;
+    const d = new Date(0);
+    d.setUTCFullYear(+m[1], +m[2] - 1, +m[3]);
+    d.setUTCHours(+m[4], +m[5], +m[6] - off, 0);
+    const y = d.getUTCFullYear();
+    if (!(y >= 1 && y <= 9999)) return null;
+    const frac = (m[7] || "").slice(0, 6).replace(/0+$/, "");
+    return d.toISOString().slice(0, 19).replace("T", " ") + (frac ? "." + frac : "");
+  }
+  function sqlmNum(n) {
+    if (Number.isNaN(n)) return "'nan'::DOUBLE";
+    if (n === Infinity) return "'inf'::DOUBLE";
+    if (n === -Infinity) return "'-inf'::DOUBLE";
+    return String(n);
+  }
+  function sqlmClassify(tok) {
+    const t = parseTerm(tok);
+    const text = { kind: "VARCHAR", lex: t.value, lit: null };
+    if (t.iri || !t.datatype || !t.datatype.startsWith(XSD_NS)) return text;
+    const dt = t.datatype.slice(XSD_NS.length), s = t.value.trim();
+    if (SQLM_INT.has(dt)) {
+      if (/^[+-]?\d+$/.test(s)) {
+        const b = BigInt(s);
+        if (b >= -(2n ** 63n) && b < 2n ** 63n) return { kind: "BIGINT", lex: t.value, lit: b.toString() };
+      }
+    } else if (dt === "decimal" || dt === "double" || dt === "float") {
+      const special = { INF: Infinity, "+INF": Infinity, "-INF": -Infinity, NaN: NaN }[s];
+      if (special !== undefined) return { kind: "DOUBLE", lex: t.value, lit: sqlmNum(special) };
+      if (/^[0-9+\-.eE]+$/.test(s) && /\d/.test(s)) {
+        const n = Number(s);
+        if (!Number.isNaN(n)) return { kind: "DOUBLE", lex: t.value, lit: sqlmNum(n) };
+      }
+    } else if (dt === "boolean") {
+      if (s === "true" || s === "1") return { kind: "BOOLEAN", lex: t.value, lit: "TRUE" };
+      if (s === "false" || s === "0") return { kind: "BOOLEAN", lex: t.value, lit: "FALSE" };
+    } else if (dt === "date") {
+      const m = /^(\d{4})-(\d\d)-(\d\d)(.*)$/.exec(s);
+      if (m && sqlmDays(+m[1], +m[2], +m[3]) && sqlmTz(m[4]) != null) {
+        return { kind: "DATE", lex: t.value, lit: `DATE '${m[1]}-${m[2]}-${m[3]}'` };
+      }
+    } else if (dt === "dateTime" || dt === "dateTimeStamp") {
+      const ts = sqlmTimestamp(s);
+      if (ts) return { kind: "TIMESTAMP", lex: t.value, lit: `TIMESTAMP '${ts}'` };
+    }
+    return text;
+  }
+  // The type two values of one column share: integers widen to doubles, any
+  // other mix is text.
+  function sqlmJoin(a, b) {
+    if (!a || a === b) return b;
+    if ((a === "BIGINT" && b === "DOUBLE") || (a === "DOUBLE" && b === "BIGINT")) return "DOUBLE";
+    return "VARCHAR";
+  }
+  const sqlmValue = (kind, v) => (kind === "VARCHAR" ? sqlmStr(v.lex) : v.lit);
+
+  // DuckDB: the page's one instance (ensureDuck, shared with Explore), with a
+  // connection of this tab's own whose tables live in the schema `rete`.
+  async function sqlmDuck() {
+    const d = await ensureDuck();
+    if (sqlm.duck !== d) { sqlm.duck = d; sqlm.conn = await d.db.connect(); sqlm.fresh = true; }
+    if (sqlm.fresh) {
+      await sqlm.conn.query("DROP SCHEMA IF EXISTS rete CASCADE");
+      await sqlm.conn.query("CREATE SCHEMA rete");
+      await sqlm.conn.query("SET SESSION search_path = 'rete'");
+      sqlm.loaded.clear(); sqlm.meta = false; sqlm.fresh = false;
+    }
+    return sqlm.conn;
+  }
+  async function sqlmCreate(conn, name, cols, rows) {
+    await conn.query(`CREATE OR REPLACE TABLE ${sqlmIdent(name)} (${cols.map((c) => `${sqlmIdent(c.name)} ${c.type}`).join(", ")})`);
+    for (let i = 0; i < rows.length;) {
+      let size = 0, j = i;
+      while (j < rows.length && j - i < 2000 && size < 4e6) size += rows[j++].length;
+      await conn.query(`INSERT INTO ${sqlmIdent(name)} VALUES\n${rows.slice(i, j).join(",\n")}`);
+      i = j;
+    }
+  }
+
+  // rete_tables() and rete_columns(): the catalog as two tables.
+  async function sqlmMetaTables(conn, cat) {
+    if (sqlm.meta) return;
+    const n = (v) => (v == null ? "NULL" : String(v));
+    const s = (v) => (v == null ? "NULL" : sqlmStr(v));
+    await sqlmCreate(conn, "rete_tables", [
+      { name: "table_name", type: "VARCHAR" }, { name: "class", type: "VARCHAR" }, { name: "row_count", type: "BIGINT" },
+      { name: "column_count", type: "BIGINT" }, { name: "catalog_source", type: "VARCHAR" }],
+    cat.tables.map((t) => `(${s(t.name)}, ${s(t.class)}, ${n(t.rows)}, ${n(t.columns.length)}, ${s(cat.source)})`));
+    const rows = [];
+    cat.tables.forEach((t) => {
+      rows.push(`(${s(t.name)}, '_id', NULL, ${n(t.rows)}, FALSE, FALSE, NULL)`);
+      t.columns.forEach((c) => {
+        const links = c.ranges.filter((r) => r !== "(literal)");
+        rows.push(`(${s(t.name)}, ${s(c.name)}, ${s(c.pred)}, ${n(c.count)}, ${c.count < t.rows ? "TRUE" : "FALSE"}, ` +
+          `${c.count > t.rows ? "TRUE" : "FALSE"}, ${links.length ? s(links.join(" ")) : "NULL"})`);
+      });
+    });
+    await sqlmCreate(conn, "rete_columns", [
+      { name: "table_name", type: "VARCHAR" }, { name: "column_name", type: "VARCHAR" }, { name: "predicate", type: "VARCHAR" },
+      { name: "value_count", type: "BIGINT" }, { name: "nullable", type: "BOOLEAN" }, { name: "multi_valued", type: "BOOLEAN" },
+      { name: "links_to", type: "VARCHAR" }], rows);
+    sqlm.meta = true;
+  }
+
+  // One class as a table, read with the rete engine: up to `cap` of its
+  // subjects, then their triples (a VALUES query per thousand subjects). A
+  // column is a LIST when the catalog counts more values than rows, or when a
+  // subject read has more than one; its type comes from the values read.
+  async function sqlmLoadTable(conn, t, cap, stats, progress) {
+    const have = sqlm.loaded.get(t.name);
+    if (have && (have.complete || have.cap >= cap)) return have;
+    progress(`reading ${t.name}…`);
+    const idRes = await sqlmSparql(`SELECT DISTINCT ?_id WHERE { ?_id a <${t.class}> } LIMIT ${cap}`, stats);
+    const ids = (idRes.rows || []).map((r) => r._id).filter(Boolean);
+    const props = new Map(ids.map((id) => [id, new Map()]));
+    const add = (id, p, v) => {
+      const m = props.get(id);
+      if (!m || !p || v == null) return;
+      const k = sqlmStrip(p);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(v);
+    };
+    // An IRI that SPARQL can't write back (a space, a quote…) can't go in VALUES.
+    const iris = ids.filter((id) => /^<[^<>"{}|^`\\\s]*>$/.test(id));
+    for (let i = 0; i < iris.length; i += SQLM_BATCH) {
+      if (iris.length > SQLM_BATCH) progress(`reading ${t.name}: ${Math.min(i + SQLM_BATCH, iris.length).toLocaleString()} of ${ids.length.toLocaleString()} rows…`);
+      const res = await sqlmSparql(`SELECT ?_id ?p ?v WHERE { VALUES ?_id { ${iris.slice(i, i + SQLM_BATCH).join(" ")} } ?_id ?p ?v }`, stats);
+      (res.rows || []).forEach((r) => add(r._id, r.p, r.v));
+    }
+    let blank = 0;
+    if (iris.length < ids.length) {
+      if (state.remote) blank = ids.length - iris.length;
+      else {
+        const res = await sqlmSparql(`SELECT ?_id ?p ?v WHERE { ?_id a <${t.class}> . ?_id ?p ?v FILTER(!isIRI(?_id)) }`, stats);
+        (res.rows || []).forEach((r) => add(r._id, r.p, r.v));
+      }
+    }
+    progress(`loading ${t.name} into DuckDB…`);
+    const cols = [], byPred = new Map(), rdfType = sqlmStrip(RDF_TYPE);
+    t.columns.forEach((c) => {
+      const col = { name: c.name, pred: c.pred, kind: null, multi: c.count > t.rows };
+      cols.push(col);
+      byPred.set(c.pred, col);
+    });
+    const cells = ids.map((id) => {
+      const row = new Map();
+      props.get(id).forEach((vals, p) => {
+        if (p === rdfType) return;
+        let col = byPred.get(p);
+        if (!col) {   // a predicate the catalog does not list
+          let name = sqlmName(p);
+          while (name === "_id" || cols.some((c) => c.name === name)) name += "_";
+          col = { name, pred: p, kind: null, multi: false };
+          cols.push(col);
+          byPred.set(p, col);
+        }
+        const vs = vals.map(sqlmClassify);
+        vs.forEach((v) => { col.kind = sqlmJoin(col.kind, v.kind); });
+        if (vs.length > 1) col.multi = true;
+        row.set(col, vs);
+      });
+      return row;
+    });
+    cols.forEach((c) => { c.kind = c.kind || "VARCHAR"; c.type = c.kind + (c.multi ? "[]" : ""); });
+    const rows = ids.map((id, i) => {
+      const row = cells[i];
+      const parts = [sqlmStr(parseTerm(id).value)];
+      cols.forEach((c) => {
+        const vs = row.get(c);
+        if (!vs || !vs.length) parts.push("NULL");
+        else if (c.multi) parts.push("[" + vs.map((v) => sqlmValue(c.kind, v)).join(", ") + "]");
+        else parts.push(sqlmValue(c.kind, vs[0]));
+      });
+      return "(" + parts.join(", ") + ")";
+    });
+    const all = [{ name: "_id", type: "VARCHAR", pred: null }].concat(cols.map((c) => ({ name: c.name, type: c.type, pred: c.pred })));
+    await sqlmCreate(conn, t.name, all, rows);
+    const info = { name: t.name, rows: ids.length, of: t.rows, complete: ids.length < cap || ids.length >= t.rows, cap, cols: all, blank };
+    sqlm.loaded.set(t.name, info);
+    return info;
+  }
+
+  // A SPARQL result as a table: a column per variable, typed from its values.
+  async function sqlmResultTable(conn, name, vars, rows) {
+    const kinds = vars.map((v) => {
+      let k = null;
+      rows.forEach((r) => { if (r[v] != null && r[v] !== "") k = sqlmJoin(k, sqlmClassify(r[v]).kind); });
+      return k || "VARCHAR";
+    });
+    const cols = vars.map((v, i) => ({ name: v, type: kinds[i] }));
+    const lines = rows.map((r) => "(" + vars.map((v, i) =>
+      (r[v] == null || r[v] === "" ? "NULL" : sqlmValue(kinds[i], sqlmClassify(r[v])))).join(", ") + ")");
+    if (!cols.length) { cols.push({ name: "result", type: "VARCHAR" }); }
+    await sqlmCreate(conn, name, cols, cols.length === vars.length ? lines : []);
+  }
+  async function sqlmSparqlTable(conn, name, q, stats) {
+    const res = await sqlmSparql(q, stats);
+    if (res.kind === "ask") {
+      return sqlmResultTable(conn, name, ["ask"], [{ ask: `"${!!res.boolean}"^^<${XSD_NS}boolean>` }]);
+    }
+    if (res.kind === "select") return sqlmResultTable(conn, name, res.vars || [], res.rows || []);
+    const triples = (res.triples || []).map((t) => (Array.isArray(t) ? { s: t[0], p: t[1], o: t[2] } : t));
+    return sqlmResultTable(conn, name, ["s", "p", "o"], triples);
+  }
+  // rete_triples(s := …, p := …, o := …): the matching triples, text columns,
+  // at most "Rows per table" of them.
+  async function sqlmTriplesTable(conn, name, named, cap, stats) {
+    const term = (x) => (x == null ? null : /^(<|"|_:)/.test(x) ? x : `<${x}>`);
+    const s = term(named.s) || "?s", p = term(named.p) || "?p", o = term(named.o) || "?o";
+    const pat = named.graph ? `GRAPH ${term(named.graph)} { ${s} ${p} ${o} }` : `${s} ${p} ${o}`;
+    const res = await sqlmSparql(`SELECT * WHERE { ${pat} } LIMIT ${cap}`, stats);
+    const at = (r, v, fixed) => (fixed.startsWith("?") ? r[v] : fixed);
+    const rows = (res.rows || []).map((r) => {
+      const ss = parseTerm(at(r, "s", s)), pp = parseTerm(at(r, "p", p)), ot = at(r, "o", o), oo = parseTerm(ot);
+      const lit = !oo.iri && !String(ot).startsWith("_:");
+      const dt = lit ? (oo.lang ? "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString" : oo.datatype || XSD_NS + "string") : null;
+      return "(" + [ss.value, pp.value, oo.value, dt, lit ? oo.lang : null].map((v) => (v == null ? "NULL" : sqlmStr(v))).join(", ") + ")";
+    });
+    await sqlmCreate(conn, name, ["s", "p", "o", "o_datatype", "o_lang"].map((c) => ({ name: c, type: "VARCHAR" })), rows);
+  }
+
+  // A small SQL scanner: identifiers, strings and punctuation with their
+  // offsets; comments and white space are skipped.
+  function sqlmTokens(sql) {
+    const out = [], n = sql.length;
+    let i = 0;
+    while (i < n) {
+      const c = sql[i];
+      if (/\s/.test(c)) { i++; continue; }
+      if (c === "-" && sql[i + 1] === "-") { const j = sql.indexOf("\n", i); i = j < 0 ? n : j + 1; continue; }
+      if (c === "/" && sql[i + 1] === "*") { const j = sql.indexOf("*/", i + 2); i = j < 0 ? n : j + 2; continue; }
+      if (c === "'" || c === '"') {
+        let j = i + 1, v = "";
+        for (;;) {
+          if (j >= n) throw new Error(`unterminated ${c === "'" ? "string" : "quoted name"} at character ${i + 1}`);
+          if (sql[j] === c) { if (sql[j + 1] === c) { v += c; j += 2; continue; } break; }
+          v += sql[j++];
+        }
+        out.push({ t: c === "'" ? "str" : "id", q: true, v, s: i, e: j + 1 });
+        i = j + 1;
+        continue;
+      }
+      const dollar = c === "$" && /^\$([A-Za-z_]\w*)?\$/.exec(sql.slice(i, i + 64));
+      if (dollar) {
+        const tag = dollar[0], j = sql.indexOf(tag, i + tag.length);
+        if (j < 0) throw new Error(`unterminated ${tag} string at character ${i + 1}`);
+        out.push({ t: "str", v: sql.slice(i + tag.length, j), s: i, e: j + tag.length });
+        i = j + tag.length;
+        continue;
+      }
+      if (/[A-Za-z_]/.test(c)) {
+        let j = i + 1;
+        while (j < n && /[A-Za-z0-9_$]/.test(sql[j])) j++;
+        out.push({ t: "id", q: false, v: sql.slice(i, j), s: i, e: j });
+        i = j;
+        continue;
+      }
+      if (/[0-9]/.test(c)) {
+        let j = i + 1;
+        while (j < n && /[0-9A-Za-z_.]/.test(sql[j])) j++;
+        out.push({ t: "num", v: sql.slice(i, j), s: i, e: j });
+        i = j;
+        continue;
+      }
+      out.push({ t: "p", v: c, s: i, e: i + 1 });
+      i++;
+    }
+    return out;
+  }
+  const sqlmIsP = (k, v) => !!k && k.t === "p" && k.v === v;
+  // The arguments of the call whose "(" is toks[open]: positional strings, and
+  // named ones (name := value). Returns the index of the closing ")".
+  function sqlmCallArgs(toks, open) {
+    let depth = 0, j = open, cur = [];
+    const args = [];
+    for (; j < toks.length; j++) {
+      const k = toks[j];
+      if (sqlmIsP(k, "(")) { depth++; if (depth === 1) continue; }
+      if (sqlmIsP(k, ")")) { depth--; if (depth === 0) { args.push(cur); break; } }
+      if (depth === 1 && sqlmIsP(k, ",")) { args.push(cur); cur = []; continue; }
+      cur.push(k);
+    }
+    if (depth !== 0) throw new Error("a ( is not closed");
+    const strings = [], named = {};
+    args.forEach((a) => {
+      if (a.length >= 4 && a[0].t === "id" && ((sqlmIsP(a[1], ":") && sqlmIsP(a[2], "=")) || (sqlmIsP(a[1], "=") && sqlmIsP(a[2], ">")))) {
+        const v = a.slice(3);
+        named[a[0].v.toLowerCase()] = v.length === 1 ? v[0].v : v.map((x) => x.v).join("");
+      } else if (a.length === 1 && a[0].t === "str") strings.push(a[0].v);
+    });
+    return { close: j, strings, named };
+  }
+  // The statements of a script, each without the comments around it, with its
+  // first word.
+  function sqlmStatements(sql) {
+    const toks = sqlmTokens(sql), out = [];
+    let first = null, last = null;
+    const flush = () => { if (first) out.push({ text: sql.slice(first.s, last.e), head: first.t === "id" ? first.v.toLowerCase() : first.v }); first = last = null; };
+    toks.forEach((k) => {
+      if (sqlmIsP(k, ";")) { flush(); return; }
+      if (!first) first = k;
+      last = k;
+    });
+    flush();
+    return out;
+  }
+
+  // DuckDB's Arrow result as rows of plain values (positional: two columns may
+  // share a name).
+  function sqlmCell(v) {
+    if (v == null) return null;
+    if (typeof v === "bigint") return v.toString();
+    if (v instanceof Date) return v.toISOString();
+    if (typeof v === "object") {
+      let x = v;
+      if (typeof x.toArray === "function") x = Array.from(x.toArray());
+      else if (typeof x.toJSON === "function") x = x.toJSON();
+      try { return JSON.stringify(x, (_k, y) => (typeof y === "bigint" ? y.toString() : y)); } catch (_e) { return String(v); }
+    }
+    return v;
+  }
+  function sqlmArrow(res) {
+    const cols = res.schema.fields.map((f) => f.name);
+    const vecs = cols.map((_c, i) => res.getChildAt(i));
+    const rows = [];
+    for (let j = 0; j < res.numRows; j++) rows.push(vecs.map((v) => sqlmCell(v ? v.get(j) : null)));
+    return { cols, types: res.schema.fields.map((f) => String(f.type)), rows };
+  }
+
+  // A result is kept as the Arrow batches DuckDB sends, up to `keep` rows; a
+  // row becomes JavaScript values only when it is drawn or returned.
+  function sqlmBegin(out, schema, types) {
+    out.cols = schema.fields.map((f) => f.name);
+    out.types = types || schema.fields.map((f) => String(f.type));
+    out.batches = [];
+    out.held = 0;
+    out.seen = 0;
+    out.total = null;
+  }
+  function sqlmHold(out, b, keep) {
+    out.seen += b.numRows;
+    const take = Math.min(b.numRows, keep - out.held);
+    if (take <= 0) return;
+    out.batches.push({ start: out.held, n: take, vecs: out.cols.map((_c, i) => b.getChildAt(i)) });
+    out.held += take;
+  }
+  function sqlmRow(out, i) {
+    let k = out.at || 0;
+    if (!out.batches[k] || out.batches[k].start > i) k = 0;
+    while (k < out.batches.length && out.batches[k].start + out.batches[k].n <= i) k++;
+    out.at = k;
+    const b = out.batches[k];
+    return b.vecs.map((v) => sqlmCell(v ? v.get(i - b.start) : null));
+  }
+  function sqlmRows(out, n) {
+    const rows = [];
+    for (let i = 0; i < Math.min(n, out.held); i++) rows.push(sqlmRow(out, i));
+    return rows;
+  }
+  // A query's result for the page, streamed: DuckDB names the types
+  // (DESCRIBE), and casts what JavaScript can't hold as is (BIGINT, DECIMAL,
+  // dates, LISTs…) to text. `sink.onBatch` hears of every batch as it lands.
+  // Past `sink.keep` rows the stream is left and the rest only counted.
+  async function sqlmSelect(conn, stmt, out, sink) {
+    let text = stmt, types = null, desc = null;
+    try { desc = sqlmArrow(await conn.query(`DESCRIBE ${stmt}`)); } catch (_e) { desc = null; }
+    if (desc) {
+      const ni = desc.cols.indexOf("column_name"), ti = desc.cols.indexOf("column_type");
+      const names = desc.rows.map((r) => String(r[ni])), ts = desc.rows.map((r) => String(r[ti]));
+      if (ni >= 0 && ti >= 0 && names.length && new Set(names.map((x) => x.toLowerCase())).size === names.length) {
+        const plain = /^(VARCHAR|BOOLEAN|DOUBLE|FLOAT|INTEGER|SMALLINT|TINYINT|UTINYINT|USMALLINT|UINTEGER)$/;
+        const sel = names.map((c, i) => (plain.test(ts[i]) ? sqlmIdent(c) : `CAST(${sqlmIdent(c)} AS VARCHAR) AS ${sqlmIdent(c)}`)).join(", ");
+        text = `SELECT ${sel} FROM (\n${stmt}\n) AS __q`;
+        types = ts;
+      }
+    }
+    if (out.stop) throw sqlmStopped();
+    const reader = await conn.send(text);
+    if (!reader.schema) await reader.open();   // the schema is read on open
+    sqlmBegin(out, reader.schema, types);
+    sink.onBatch(out);
+    let more = false;
+    for await (const b of reader) {
+      if (out.stop) break;
+      sqlmHold(out, b, sink.keep);
+      sink.onBatch(out);
+      if (out.seen > out.held) { more = true; break; }
+    }
+    if (out.stop) { out.stopped = true; return out; }
+    out.total = out.seen;
+    if (more) {
+      sink.onBatch(out, "counting the rows…");
+      try { out.total = Number(sqlmArrow(await conn.query(`SELECT count(*)::VARCHAR FROM (\n${stmt}\n) AS __q`)).rows[0][0]); }
+      catch (_e) { out.total = null; out.more = true; }
+    }
+    return out;
+  }
+  // A statement that is not a query (SHOW, PRAGMA, CREATE…): its whole result.
+  function sqlmPlain(res, out, keep) {
+    sqlmBegin(out, res.schema);
+    (res.batches || []).forEach((b) => sqlmHold(out, b, keep));
+    out.total = out.seen;
+    return out;
+  }
+  function sqlmStopped() {
+    const e = new Error("stopped");
+    e.sqlmStopped = true;
+    return e;
+  }
+
+  // Run SQL: read the tables and the SPARQL it names into DuckDB, then run it.
+  // `sql` may be a function of the catalog that returns the text once the
+  // tables in its `needs` are read (an example whose text depends on a type).
+  // The result streams into `out` (see sqlmSelect); `sink` defaults to keeping
+  // SQLM_KEEP rows and hearing nothing.
+  async function sqlmExecute(sql, cap, stats, progress, sink, out) {
+    sink = Object.assign({ keep: SQLM_KEEP, onBatch: () => {} }, sink || {});
+    out = out || {};
+    const cat = await sqlmCatalog();
+    progress(sqlm.duck ? "starting…" : "starting DuckDB-Wasm (the first run loads it from jsDelivr)…");
+    const conn = await sqlmDuck();
+    if (typeof sql === "function") {
+      for (const t of sql.needs || []) await sqlmLoadTable(conn, t, cap, stats, progress);
+      sql = sql(cat);
+      setEd("sqlQ", sql);
+    }
+    const toks = sqlmTokens(sql);
+    const reps = [], need = new Set(), jobs = [];
+    let meta = false;
+    for (let i = 0; i < toks.length; i++) {
+      const k = toks[i];
+      if (k.t !== "id") continue;
+      const low = k.v.toLowerCase();
+      if (!k.q && SQLM_FUNCS.includes(low) && sqlmIsP(toks[i + 1], "(")) {
+        const a = sqlmCallArgs(toks, i + 1);
+        const arg = a.strings[a.strings.length - 1];
+        let to;
+        if (low === "rete_tables" || low === "rete_columns") { meta = true; to = low; }
+        else if (low === "rete_table") {
+          const t = arg != null && sqlmTable(cat, arg);
+          if (!t) throw new Error(arg == null ? "rete_table needs a table name: rete_table('name')" : `no table ${arg}: rete_tables() lists them`);
+          need.add(t);
+          to = sqlmIdent(t.name);
+        } else if (low === "rete_sparql") {
+          if (arg == null) throw new Error("rete_sparql needs a query: rete_sparql('SELECT …')");
+          to = `__sparql_${++sqlm.seq}`;
+          jobs.push((st) => sqlmSparqlTable(conn, to, arg, st));
+        } else {
+          to = `__triples_${++sqlm.seq}`;
+          jobs.push((st) => sqlmTriplesTable(conn, to, a.named, cap, st));
+        }
+        reps.push([k.s, toks[a.close].e, to]);
+        i = a.close;
+        continue;
+      }
+      if (sqlmIsP(toks[i - 1], ".")) continue;   // a column after its table
+      if (low === "rete_tables" || low === "rete_columns") { meta = true; continue; }
+      const t = sqlmTable(cat, low);
+      if (t && t.name === low) need.add(t);
+    }
+    if (meta) await sqlmMetaTables(conn, cat);
+    for (const t of need) await sqlmLoadTable(conn, t, cap, stats, progress);
+    for (const job of jobs) { progress("running SPARQL…"); await job(stats); }
+    let text = sql;
+    reps.sort((a, b) => b[0] - a[0]).forEach(([s, e, to]) => { text = text.slice(0, s) + to + text.slice(e); });
+    const stmts = sqlmStatements(text);
+    if (!stmts.length) throw new Error("no SQL to run");
+    progress("running SQL…");
+    out.tables = [...need].map((t) => sqlm.loaded.get(t.name)).filter(Boolean);
+    out.sql = sql;
+    for (let i = 0; i < stmts.length - 1; i++) await conn.query(stmts[i].text);
+    const last = stmts[stmts.length - 1];
+    if (/^(select|with|from|values|table|pivot|unpivot|\()$/.test(last.head)) await sqlmSelect(conn, last.text, out, sink);
+    else {
+      sqlmPlain(await conn.query(last.text), out, sink.keep);
+      sink.onBatch(out);
+    }
+    return out;
+  }
+
+  // The result in the page. The pane is built once the columns are known, and
+  // rows are drawn SQLM_PAGE at a time: the first page as soon as it arrives,
+  // the next as the table is scrolled to its end (or "Show more" is pressed).
+  function sqlmTd(out, v, i) {
+    if (v == null) return `<td class="sql-null">NULL</td>`;
+    const s = String(v), t = out.types && out.types[i];
+    return `<td${t && /INT|DOUBLE|FLOAT|DECIMAL|NUMERIC|REAL/.test(t) && !/\[\]$/.test(t) ? ' class="num"' : ""}` +
+      `${s.length > 120 ? ` title="${esc(s.slice(0, 2000))}"` : ""}>${esc(shorten(s, 120))}</td>`;
+  }
+  function sqlmView(out) {
+    if (sqlm.io) { sqlm.io.disconnect(); sqlm.io = null; }
+    const box = $("sqlModeOut");
+    const read = (out.tables || []).map((t) => {
+      const part = t.complete ? `all ${t.rows.toLocaleString()} rows` : `${t.rows.toLocaleString()} of ${t.of.toLocaleString()} rows`;
+      return `<b>${esc(t.name)}</b> ${part}` + (t.blank ? ` (${t.blank} with a blank-node id and no columns)` : "");
+    });
+    const cut = (out.tables || []).some((t) => !t.complete);
+    const readHtml = read.length ? `<p class="microcopy sql-read">Read from the graph: ${read.join(", ")}.` +
+      (cut ? " Raise <b>Rows per table</b> to read more; a remote file reads more ranges." : "") + `</p>` : "";
+    if (!out.cols.length) {
+      box.innerHTML = readHtml + `<p class="microcopy">Done. The statement returned no columns.</p>`;
+      out.view = { none: true };
+      return;
+    }
+    const head = `<tr>${out.cols.map((c, i) => `<th title="${esc(out.types ? out.types[i] : "")}">${esc(c)}</th>`).join("")}</tr>`;
+    box.innerHTML = readHtml +
+      `<div class="tbl sql-result"><table><thead>${head}</thead><tbody></tbody></table><div class="sql-sentinel"></div></div>` +
+      `<p class="microcopy sql-foot hidden"><button type="button" class="secondary sql-more hidden"></button><span class="sql-note"></span></p>`;
+    const v = out.view = {
+      tbody: box.querySelector(".sql-result tbody"), foot: box.querySelector(".sql-foot"),
+      more: box.querySelector(".sql-more"), note: box.querySelector(".sql-note"), drawn: 0, want: SQLM_PAGE
+    };
+    v.more.onclick = () => { v.want = v.drawn + SQLM_PAGE; sqlmDraw(out); };
+    if (typeof IntersectionObserver === "function") {
+      const sentinel = box.querySelector(".sql-sentinel");
+      const io = sqlm.io = new IntersectionObserver((es) => {
+        if (!es.some((e) => e.isIntersecting) || v.drawn >= out.held || !v.tbody.isConnected) return;
+        v.want = v.drawn + SQLM_PAGE;
+        sqlmDraw(out);
+        // Observing again reports the sentinel once more: a page that did not
+        // push it out of sight draws the next one.
+        io.unobserve(sentinel);
+        io.observe(sentinel);
+      }, { root: box.querySelector(".sql-result"), rootMargin: "0px 0px 400px 0px" });
+      io.observe(sentinel);
+    }
+  }
+  function sqlmDraw(out) {
+    const v = out.view;
+    if (!v || v.none) return;
+    const upTo = Math.min(v.want, out.held);
+    if (upTo > v.drawn) {
+      let html = "";
+      for (let i = v.drawn; i < upTo; i++) html += `<tr>${sqlmRow(out, i).map((c, j) => sqlmTd(out, c, j)).join("")}</tr>`;
+      v.tbody.insertAdjacentHTML("beforeend", html);
+      v.drawn = upTo;
+    }
+    const left = out.held - v.drawn;
+    v.more.classList.toggle("hidden", left <= 0);
+    if (left > 0) v.more.textContent = `Show ${Math.min(left, SQLM_PAGE).toLocaleString()} more (${left.toLocaleString()} not drawn)`;
+    let note = "";
+    if (out.stopped) note = `Stopped after ${out.seen.toLocaleString()} row${out.seen === 1 ? "" : "s"}.`;
+    else if (out.done && (out.more || (out.total != null && out.total > out.held))) {
+      note = `The page keeps the first ${out.held.toLocaleString()}` +
+        (out.total != null ? ` of ${out.total.toLocaleString()} rows` : " rows") + `; a LIMIT or a WHERE shows the others.`;
+    }
+    v.note.textContent = note;
+    v.foot.classList.toggle("hidden", left <= 0 && !note);
+  }
+  function sqlmMeta(out, ms, stats, phase) {
+    const n = (x) => x.toLocaleString(), s = (x) => (x === 1 ? "" : "s");
+    let text;
+    if (out.done) {
+      const total = out.total != null ? out.total : out.seen;
+      text = (out.stopped ? `${n(out.seen)} row${s(out.seen)}, stopped` : `${n(total)}${out.more ? "+" : ""} row${s(total)}`) + ` · ${ms.toFixed(0)} ms`;
+    } else if (phase) text = `${n(out.held)} rows read · ${phase}`;
+    else text = out.seen ? `${n(out.seen)} row${s(out.seen)} so far…` : "reading the result…";
+    if (stats.requests) text += ` · ${formatBytes(stats.bytes)} in ${stats.requests} range request${s(stats.requests)}`;
+    $("sqlModeMeta").textContent = text;
+  }
+
+  // The Run button (and Ctrl+Enter, and the agent's sql_query while it is
+  // followed): progress, then the result as it streams in, or the error. While
+  // it runs the button is Stop.
+  async function runSqlMode(sqlOrBuilder) {
+    if (sqlm.running) return null;
+    const sql = sqlOrBuilder != null ? sqlOrBuilder : $("sqlQ").value.trim();
+    if (!sql) return null;
+    sqlm.running = true;
+    const btn = $("sqlModeRun");
+    btn.textContent = "Stop";
+    btn.classList.add("running");
+    $("sqlModeMeta").textContent = "";
+    const pane = $("sqlModeOut");
+    const res = sqlm.out = { stop: false };
+    res.halted = new Promise((_ok, no) => { res.halt = () => no(sqlmStopped()); });
+    res.halted.catch(() => {});
+    // Progress until the result starts. Every step of a table read reports
+    // here, so this is also where a Stop during the reads is noticed.
+    const progress = (s) => {
+      if (res.stop) throw sqlmStopped();
+      const cap = pane.querySelector(".netspin .ns-cap");
+      if (cap) cap.textContent = s; else pane.innerHTML = netSpinner(s);
+    };
+    progress("starting…");
+    updateResultVisibility();
+    const stats = { bytes: 0, requests: 0 };
+    const t0 = performance.now();
+    const sink = res.sink = {
+      keep: SQLM_KEEP,
+      onBatch: (o, phase) => {
+        if (!o.view) sqlmView(o);
+        sqlmDraw(o);
+        sqlmMeta(o, performance.now() - t0, stats, phase);
+      }
+    };
+    try {
+      const work = sqlmExecute(sql, sqlmCap(), stats, progress, sink, res);
+      work.catch(() => {});
+      await Promise.race([work, res.halted]);
+      return res;
+    } catch (e) {
+      if (!res.stop) {
+        res.failed = true;
+        showError("sqlModeOut", "SQL failed: " + String(e && e.message || e));
+        throw e;
+      }
+      res.stopped = true;
+      if (!res.cols) {
+        pane.innerHTML = `<p class="microcopy">Stopped before the result.` +
+          (res.killed ? " DuckDB was busy with one long step, so it was restarted; the tables are read again on the next run." : "") + `</p>`;
+      }
+      return res;
+    } finally {
+      res.ms = Math.round(performance.now() - t0);
+      res.stats = stats;
+      res.done = true;
+      if (res.failed) $("sqlModeMeta").textContent = "";
+      else if (res.cols) { sqlmDraw(res); sqlmMeta(res, performance.now() - t0, stats); }
+      else if (res.stopped) $("sqlModeMeta").textContent = `stopped · ${res.ms} ms`;
+      sqlm.running = false;
+      sqlm.out = null;
+      btn.textContent = "Run SQL";
+      btn.classList.remove("running");
+      renderSqlTables();
+    }
+  }
+  // Stop the page's run. Table reads stop at their next step and a streaming
+  // result keeps the rows it has. A query DuckDB is still working on is
+  // cancelled; DuckDB only sees a cancel between steps of its work, so when it
+  // has not answered within 1.5 s its worker is ended (the tables go with it).
+  async function stopSqlMode() {
+    const res = sqlm.out;
+    if (!res || res.stop) return;
+    res.stop = true;
+    $("sqlModeMeta").textContent = "stopping…";
+    const conn = sqlm.conn;
+    if (!conn || !_duck || sqlm.duck !== _duck) return;
+    const answered = await Promise.race([
+      conn.cancelSent().then(() => true, () => true),
+      new Promise((ok) => setTimeout(() => ok(false), 1500)),
+    ]);
+    if (answered || sqlm.out !== res) return;
+    killDuck();
+    sqlm.duck = null; sqlm.conn = null; sqlm.fresh = true;
+    sqlm.loaded.clear(); sqlm.meta = false;
+    res.killed = true;
+    res.halt();
+  }
+
+  // The sidebar: the tables, largest first, with their columns (and types once
+  // a table is read). A click queries the table.
+  function renderSqlTables() {
+    const box = $("sqlTables");
+    if (!box) return;
+    const cat = sqlm.key === sqlmGraphKey() ? sqlm.catalog : null;
+    if (!cat) {
+      box.innerHTML = `<p class="microcopy">${sqlmGraphKey() ? "Reading the tables…" : "Open a dataset to list its tables."}</p>`;
+      return;
+    }
+    if (!cat.tables.length) {
+      box.innerHTML = `<p class="microcopy">${esc(cat.note || "This graph has no typed subjects, so it has no tables. rete_sparql('…') works.")}</p>`;
+      return;
+    }
+    const src = { card: "the Dataset Card", schema: "the file's schema section", graph: "a scan of the graph" }[cat.source] || cat.source;
+    const n = cat.tables.length;
+    box.innerHTML = `<p class="microcopy">${n.toLocaleString()} table${n === 1 ? "" : "s"}, from ${esc(src)}. Click one to query it.</p>` +
+      (n > 12 ? `<input id="sqlTableFilter" class="sql-filter" type="search" placeholder="Filter tables" aria-label="Filter tables" value="${esc(sqlm.filter)}">` : "") +
+      `<div id="sqlTableList"></div>`;
+    const f = $("sqlTableFilter");
+    if (f) f.oninput = () => { sqlm.filter = f.value; renderSqlTableList(cat); };
+    renderSqlTableList(cat);
+  }
+  function renderSqlTableList(cat) {
+    const box = $("sqlTableList");
+    if (!box) return;
+    const q = sqlm.filter.trim().toLowerCase();
+    const list = cat.tables.filter((t) => !q || t.name.includes(q) || t.class.toLowerCase().includes(q)).sort((a, b) => b.rows - a.rows);
+    const shown = list.slice(0, 60);
+    box.innerHTML = `<ul class="sql-tables">` + shown.map((t) => {
+      const ld = sqlm.loaded.get(t.name);
+      const cols = ld ? ld.cols.filter((c) => c.name !== "_id") : t.columns;
+      const colHtml = cols.slice(0, 16).map((c) => `<span class="sql-col" title="${esc(c.pred || "")}">${esc(c.name)}` +
+        `${c.type ? ` <i>${esc(c.type.toLowerCase())}</i>` : ""}</span>`).join("") +
+        (cols.length > 16 ? `<span class="sql-col more">+${cols.length - 16}</span>` : "");
+      const status = ld ? (ld.complete ? "read" : `${ld.rows.toLocaleString()} read`) : "";
+      return `<li><button type="button" class="sql-table" data-t="${esc(t.name)}" title="${esc(t.class)}">` +
+        `<span class="sql-tname">${esc(t.name)}</span><span class="sql-tcount">${t.rows.toLocaleString()}</span></button>` +
+        (status ? `<span class="sql-tstate">${esc(status)}</span>` : "") +
+        (colHtml ? `<div class="sql-cols">${colHtml}</div>` : "") + `</li>`;
+    }).join("") + `</ul>` +
+      (list.length > shown.length ? `<p class="microcopy">${(list.length - shown.length).toLocaleString()} more: filter to find one.</p>` : "") +
+      (!list.length ? `<p class="microcopy">No table matches.</p>` : "");
+    box.querySelectorAll(".sql-table").forEach((b) => {
+      b.onclick = () => {
+        setEd("sqlQ", `SELECT *\nFROM ${sqlmIdent(b.dataset.t)}\nLIMIT 10`);
+        runSqlMode().catch(() => {});
+      };
+    });
+  }
+
+  // Example chips from the catalog: the tables, the largest one, a join along
+  // a predicate that links two tables, and SPARQL inside SQL.
+  function sqlmJoinExample(cat) {
+    const byClass = new Map(cat.tables.map((t) => [t.class, t]));
+    let best = null;
+    cat.tables.forEach((a) => a.columns.forEach((c) => c.ranges.forEach((r) => {
+      const b = byClass.get(r);
+      if (!b) return;
+      // A link to another table first; a table that links to itself second.
+      const score = Math.min(c.count, b.rows) * (b === a ? 0.5 : 1);
+      if (!best || score > best.score) best = { a, c, b, score };
+    })));
+    if (!best) return null;
+    const { a, c, b } = best;
+    const build = () => {
+      const la = sqlm.loaded.get(a.name), lb = sqlm.loaded.get(b.name);
+      const col = la && la.cols.find((x) => x.pred === c.pred);
+      const lab = lb && lb.cols.find((x) => x.name !== "_id" && /^(name|label|title|preflabel|prefname)/.test(x.name));
+      const show = lab ? (/\[\]$/.test(lab.type) ? `b.${sqlmIdent(lab.name)}[1]` : `b.${sqlmIdent(lab.name)}`) : "b._id";
+      const A = sqlmIdent(a.name), B = sqlmIdent(b.name), C = sqlmIdent(col ? col.name : c.name);
+      const from = col && /\[\]$/.test(col.type)
+        ? `FROM ${A} a, unnest(a.${C}) AS t(x)\nJOIN ${B} b ON b._id = t.x`
+        : `FROM ${A} a\nJOIN ${B} b ON b._id = a.${C}`;
+      return `-- ${a.name}.${col ? col.name : c.name} links to ${b.name}: the ${b.name} rows linked most\n` +
+        `SELECT ${show} AS ${sqlmIdent(b.name)}, count(*) AS n\n${from}\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10`;
+    };
+    build.needs = [a, b];
+    return { fam: "join", label: `${a.name} → ${b.name}`, sql: build };
+  }
+  function renderSqlModeExamples() {
+    const box = $("sqlModeExamples");
+    if (!box) return;
+    const cat = sqlm.key === sqlmGraphKey() ? sqlm.catalog : null;
+    const ex = [{ fam: "catalog", label: "The tables", sql: "SELECT table_name, row_count, column_count\nFROM rete_tables()\nORDER BY row_count DESC" }];
+    const big = cat && cat.tables.slice().sort((x, y) => y.rows - x.rows)[0];
+    if (big) ex.push({ fam: "table", label: `Preview ${big.name}`, sql: `SELECT *\nFROM ${sqlmIdent(big.name)}\nLIMIT 10` });
+    const join = cat && sqlmJoinExample(cat);
+    if (join) ex.push(join);
+    const sparql = state.remote && big
+      ? `SELECT ?s ?p ?o WHERE { ?s a <${big.class}> . ?s ?p ?o } LIMIT 20`
+      : "SELECT ?p (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?p ORDER BY DESC(?n) LIMIT 10";
+    ex.push({ fam: "SPARQL", label: "SPARQL in SQL", sql: `SELECT *\nFROM rete_sparql('${sparql.replace(/'/g, "''")}')` });
+    box.innerHTML = ex.map((e, i) => `<button type="button" class="ex-quick-chip" data-i="${i}">` +
+      `<span class="eqfam">${esc(e.fam)}</span><span class="eqlabel">${esc(e.label)}</span></button>`).join("");
+    box.querySelectorAll("[data-i]").forEach((b) => {
+      b.onclick = () => {
+        const e = ex[+b.dataset.i];
+        if (typeof e.sql === "string") setEd("sqlQ", e.sql);
+        runSqlMode(typeof e.sql === "string" ? null : e.sql).catch(() => {});
+      };
+    });
+  }
+
+  // Names for the editor's completion: tables, then their columns.
+  function sqlmNames() {
+    const cat = sqlm.key === sqlmGraphKey() ? sqlm.catalog : null;
+    const out = SQLM_FUNCS.map((f) => ({ label: f, type: "function", detail: "rete" }));
+    if (!cat) return out;
+    cat.tables.slice().sort((a, b) => b.rows - a.rows).slice(0, 300).forEach((t) => {
+      out.push({ label: t.name, type: "class", detail: `table · ${t.rows.toLocaleString()} rows` });
+    });
+    cat.tables.slice(0, 300).forEach((t) => {
+      const ld = sqlm.loaded.get(t.name);
+      (ld ? ld.cols : t.columns).forEach((c) => out.push({ label: c.name, type: "property", detail: t.name + (c.type ? " · " + c.type.toLowerCase() : "") }));
+    });
+    return out;
+  }
+
+  // Entering the tab: read the catalog (a card or schema read, no DuckDB) and
+  // draw the sidebar and the examples.
+  function ensureSqlMode() {
+    if (!$("sqlQ").value.trim()) setEd("sqlQ", "SELECT table_name, row_count, column_count\nFROM rete_tables()\nORDER BY row_count DESC");
+    if (!$("sqlModeOut").innerHTML.trim()) {
+      $("sqlModeOut").innerHTML = `<div class="note">Press <b>Run SQL</b> or Ctrl+Enter. The first run loads DuckDB-Wasm from jsDelivr.</div>`;
+    }
+    const key = sqlmSync();
+    renderSqlTables();
+    renderSqlModeExamples();
+    if (!key || sqlm.catalog) return;
+    sqlmCatalog().then(() => {
+      if (sqlm.key !== key) return;
+      renderSqlTables();
+      renderSqlModeExamples();
+    }).catch((e) => {
+      if (sqlm.key === key) $("sqlTables").innerHTML = `<p class="microcopy">The tables could not be read: ${esc(String(e && e.message || e))}</p>`;
+    });
   }
 
   // Render the class chips and wire each to open that class at page 0. Shared by
@@ -5262,6 +6243,8 @@ self.onmessage = function (e) {
     if (state.mode === "sparql") {
       $("out").classList.remove("hidden");
       if ($("commOut").innerHTML.trim()) $("commOut").classList.remove("hidden");
+    } else if (state.mode === "sql") {
+      $("sqlModeOut").classList.remove("hidden");
     } else if (state.mode === "shacl") {
       $("shaclOut").classList.remove("hidden");
     } else if (state.mode === "reach") {
@@ -11257,7 +12240,7 @@ self.onmessage = function (e) {
   // Run the primary action of whichever panel is active (the Ctrl/Cmd+Enter target).
   function runActiveMode() {
     ({
-      sparql: runQuery, shacl: runShacl, reach: runReach,
+      sparql: runQuery, sql: () => runSqlMode().catch(() => {}), shacl: runShacl, reach: runReach,
       provenance: runProvenance, coherence: runCoherence, build: runBuild
     }[state.mode] || runQuery)();
   }
@@ -12299,6 +13282,8 @@ function cardCostHtml(cost) {
     $("fileInput").onchange = (e) => loadFromFile(e.target.files[0]);
     $("shareBtn").onclick = shareUrl;
     $("shaclRun").onclick = runShacl;
+    $("sqlModeRun").onclick = () => (sqlm.running ? stopSqlMode() : runSqlMode().catch(() => {}));
+    $("sqlCap").onchange = () => { sqlm.capSet = true; };
     // SHACL Table/Text view toggle — the format select only applies to Text view.
     $$("#shaclView button").forEach((b) => {
       b.onclick = () => {
@@ -12475,7 +13460,7 @@ function cardCostHtml(cost) {
 
     // Surface the shortcut on each panel's primary button.
     const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘↵" : "Ctrl+↵";
-    [["run", "Run query"], ["shaclRun", "Validate"], ["reachRun", "Run reach"],
+    [["run", "Run query"], ["sqlModeRun", "Run SQL"], ["shaclRun", "Validate"], ["reachRun", "Run reach"],
      ["whyRun", "Explain matches"], ["coherenceRun", "Check coherence"],
      ["buildRun", "Build & save"]].forEach(([id, label]) => {
       const b = $(id);
@@ -12673,6 +13658,7 @@ function cardCostHtml(cost) {
     } catch (_e) { /* ignore */ }
     enhanceEditor("q", "sparql");
     enhanceEditor("shapeText", "ttl");
+    if (window.PlaygroundEditor) window.PlaygroundEditor.enhance("sqlQ", "sql", { sqlNames: sqlmNames });
     enhanceEditor("buildText", "ttl", scheduleBuildValidation);
     enhanceEditor("buildOntology", "ttl", scheduleBuildValidation);
     setEd("buildText", BUILD_SAMPLE);
@@ -12837,8 +13823,8 @@ function cardCostHtml(cost) {
   // Results are plain JSON, kept under ~18 KB, and say when they were cut.
   // docs/playground-guide.md lists the tools.
   const MCP_MAX = 18000;
-  const MCP_MODES = ["sparql", "shacl", "reach", "coherence", "provenance", "schema", "explore", "semantic", "build"];
-  const MCP_RUN_MODES = ["sparql", "shacl", "reach", "coherence", "provenance"];
+  const MCP_MODES = ["sparql", "sql", "shacl", "reach", "coherence", "provenance", "schema", "explore", "semantic", "build"];
+  const MCP_RUN_MODES = ["sparql", "sql", "shacl", "reach", "coherence", "provenance"];
   const MCP_BUILD_FORMATS = ["nt", "nq", "ttl", "trig", "jsonld", "rdfxml"];
   const mcpSleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const mcpClip = (s, n) => { s = s == null ? "" : String(s); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
@@ -12938,7 +13924,7 @@ function cardCostHtml(cost) {
   }
   // What the active tab shows right now, as text.
   function mcpPanelText() {
-    const scope = state.mode === "sparql" ? $("out") : document.querySelector(".panel.active");
+    const scope = state.mode === "sparql" ? $("out") : state.mode === "sql" ? $("sqlModeOut") : document.querySelector(".panel.active");
     if (!scope) return "";
     // Menus (a column's render type, …) would add all their options to the text.
     const menus = [...scope.querySelectorAll("select")].filter((s) => !s.hidden);
@@ -12950,9 +13936,9 @@ function cardCostHtml(cost) {
   // A run is over when the spinner is gone and the Run button is Run again.
   async function mcpAfterRun(waitMs) {
     await mcpSleep(150);
-    const busy = () => !!document.querySelector(".panel.active .netspin") || $("run").textContent.trim() === "Cancel";
+    const busy = () => !!document.querySelector(".panel.active .netspin") || $("run").textContent.trim() === "Cancel" || sqlm.running;
     const done = await mcpWait(() => !busy(), waitMs);
-    return { finished: done, summary: ($("qmeta") || {}).textContent || "", shown: mcpPanelText() };
+    return { finished: done, summary: ($(state.mode === "sql" ? "sqlModeMeta" : "qmeta") || {}).textContent || "", shown: mcpPanelText() };
   }
   // ---- What agents do here, for the person watching ------------------------
   // Every tool call is logged (Settings shows the list) and named in a small
@@ -12971,6 +13957,7 @@ function cardCostHtml(cost) {
   }
   function mcpNote(out) {
     if (!out || typeof out !== "object") return "";
+    if (out.stopped) return "stopped" + (Array.isArray(out.rows) && out.rows.length ? " after " + out.rows.length + " rows" : "");
     if (Array.isArray(out.rows)) return out.rows.length + " of " + (out.total != null ? out.total : out.rows.length) + " rows";
     if (out.kind === "ask") return "ASK " + out.boolean;
     if (Array.isArray(out.triples)) return out.triples.length + " triples";
@@ -13369,6 +14356,55 @@ function cardCostHtml(cost) {
         }
       },
       {
+        name: "sql_query", annotations: ro,
+        description: "Run SQL on the open graph with DuckDB, in the browser. Each class is a table named after the last part of its IRI (lowercase, other characters as _), with an _id column and a column per predicate; a predicate with several values per subject is a LIST. rete_tables() and rete_columns() list them; rete_sparql('SPARQL text') returns a SPARQL result as a table; rete_triples(s := 'iri', p := 'iri') returns triples. A table is read from the graph the first time a query names it, up to rows_per_table subjects of its class (on a remote file each read costs range requests). The first call loads DuckDB-Wasm from jsDelivr. While \"Follow the agent\" is on, the page shows the query and its result in its SQL tab.",
+        inputSchema: obj({
+          sql: { type: "string", description: "The SQL. Several statements may be separated by ;, the last one's result is returned.", maxLength: 20000 },
+          limit: { type: "integer", minimum: 1, maximum: 500, description: "Rows to return. Default 50." },
+          rows_per_table: { type: "integer", enum: [100, 1000, 10000, 100000], description: "How many subjects of a class are read into its table. Default: the page's setting (1,000 at first)." }
+        }, ["sql"]),
+        execute: async (a) => {
+          const sql = String((a && a.sql) || "").trim();
+          if (!sql) throw new Error("sql is empty.");
+          const lim = mcpInt(a && a.limit, 50, 500);
+          // The graph's own default first (a new graph sets one), then the agent's.
+          sqlmSync();
+          if (a && a.rows_per_table) $("sqlCap").value = String(a.rows_per_table);
+          if (!(await mcpWait(() => !sqlm.running, 30000))) throw new Error("The SQL tab is busy with another query.");
+          let res;
+          if (mcpFollowOn()) {
+            closeSource();
+            setMode("sql");
+            setEd("sqlQ", sql);
+            res = await runSqlMode(sql);
+          } else {
+            const stats = { bytes: 0, requests: 0 };
+            const t0 = performance.now();
+            // Only the rows returned are kept; the rest are counted.
+            sqlm.running = true;
+            try { res = await sqlmExecute(sql, sqlmCap(), stats, () => {}, { keep: lim }); }
+            finally { sqlm.running = false; }
+            res.ms = Math.round(performance.now() - t0);
+            res.stats = stats;
+            renderSqlTables();
+          }
+          if (!res) throw new Error("The SQL tab is busy with another query.");
+          const rows = sqlmRows(res, lim).map((r) => r.map((v) => (typeof v === "string" ? mcpClip(v, 600) : v)));
+          const fit = mcpFit(rows, (x) => ({ columns: res.cols || [], rows: x }));
+          const out = {
+            columns: res.cols || [], types: res.types || [], rows: fit.items, returned: fit.items.length,
+            total: res.total != null ? res.total : null,
+            tables: (res.tables || []).map((t) => ({ table: t.name, rowsRead: t.rows, rowsInClass: t.of, complete: t.complete })),
+            ms: res.ms
+          };
+          if (res.total == null || fit.items.length < res.total) out.truncated = true;
+          if (res.stopped) out.stopped = true;
+          if (res.stats && res.stats.requests) { out.bytesRead = res.stats.bytes; out.requests = res.stats.requests; }
+          if (mcpFollowOn()) out.shownInPage = true;
+          return out;
+        }
+      },
+      {
         name: "find_entities", annotations: ro,
         description: "Find things by the start of their label, using the label index of the file. Returns labels with their IRIs, to use in a query.",
         inputSchema: obj({
@@ -13436,7 +14472,7 @@ function cardCostHtml(cost) {
       },
       {
         name: "open_tab",
-        description: "Switch the playground to one of its tabs: sparql, shacl (validate against shapes), reach (who is connected to what), coherence, provenance, schema, explore (browse a class as a table), semantic (search by meaning), build (make a .rete). Returns the text the tab shows.",
+        description: "Switch the playground to one of its tabs: sparql, sql (the graph as tables), shacl (validate against shapes), reach (who is connected to what), coherence, provenance, schema, explore (browse a class as a table), semantic (search by meaning), build (make a .rete). Returns the text the tab shows.",
         inputSchema: obj({ tab: { type: "string", enum: MCP_MODES } }, ["tab"]),
         execute: async (a) => {
           const m = String((a && a.tab) || "");
@@ -13449,7 +14485,7 @@ function cardCostHtml(cost) {
       },
       {
         name: "run_tab",
-        description: "Press the Run button of the active tab (sparql, shacl, reach, coherence, provenance) with the settings it has, and return what it shows. For a query of your own use run_sparql or show_query; for a build use build_rete.",
+        description: "Press the Run button of the active tab (sparql, sql, shacl, reach, coherence, provenance) with the settings it has, and return what it shows. For a query of your own use run_sparql, show_query or sql_query; for a build use build_rete.",
         inputSchema: obj(),
         execute: async () => {
           if (!MCP_RUN_MODES.includes(state.mode)) throw new Error("The " + state.mode + " tab has no Run. Tabs with one: " + MCP_RUN_MODES.join(", "));
@@ -13462,7 +14498,7 @@ function cardCostHtml(cost) {
         name: "read_page", annotations: ro,
         description: "The text the active tab shows right now (a result table, a schema, a validation report), cut to about 12 KB. Use it after a person changed something in the page.",
         inputSchema: obj(),
-        execute: async () => ({ mode: state.mode, summary: state.mode === "sparql" ? (($("qmeta") || {}).textContent || "") : "", shown: mcpPanelText() })
+        execute: async () => ({ mode: state.mode, summary: state.mode === "sparql" ? (($("qmeta") || {}).textContent || "") : state.mode === "sql" ? (($("sqlModeMeta") || {}).textContent || "") : "", shown: mcpPanelText() })
       },
       {
         name: "build_rete",

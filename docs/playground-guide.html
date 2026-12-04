@@ -684,6 +684,35 @@ work offline; a dataset with PMTiles can also offer <strong>Tiles</strong>. Use 
 or Split by community for individual geometry and dates: <strong>Progressive</strong> uses
 summary data and returns approximate answers. See <a href="geosparql.html">GeoSPARQL</a>
 and <a href="media-companions.html">Media &amp; SQL companions</a> for examples and media types.</p>
+<h2 id="sql">Ask in SQL</h2>
+<p>The <strong>SQL</strong> tab shows the open graph as tables, the way the
+<a href="duckdb.html">DuckDB extension</a> does. Each class is a table and each predicate a
+column. A predicate with several values per subject is a LIST column. The
+sidebar lists the tables, largest first; click one to query it.</p>
+<p>A query reads the tables it names from the graph and loads them into
+<a href="https://duckdb.org/docs/api/wasm/overview">DuckDB-Wasm</a>, which runs the SQL in
+the page. DuckDB-Wasm loads from jsDelivr on the first run. <strong>Rows per table</strong>
+sets how many subjects of each class are read: 10,000 at first for a graph in
+memory, 1,000 for a remote file, where each table costs range requests. The
+result line shows the bytes read.</p>
+<p>The result streams in: the first rows show as soon as DuckDB sends them, and
+more are drawn, 200 at a time, as you scroll the table. The page keeps the
+first 100,000 rows and counts the rest. While a query runs, <strong>Run SQL</strong> becomes
+<strong>Stop</strong>. A query DuckDB is still working on is cancelled. If DuckDB does not
+answer within a second and a half, it is restarted, and the tables are read
+again on the next run.</p>
+<p>The extension's functions work here too, so a query moves between the page and
+DuckDB:</p>
+<table><thead><tr><th>Function</th><th>Gives</th></tr></thead><tbody>
+<tr><td><code>rete_tables()</code>, <code>rete_columns()</code></td><td>the tables and their columns</td></tr>
+<tr><td><code>rete_table('name')</code></td><td>one table; the class IRI works as the name</td></tr>
+<tr><td><code>rete_sparql('SELECT …')</code></td><td>a SPARQL result as a table</td></tr>
+<tr><td><code>rete_triples(s := '…', p := '…', o := '…')</code></td><td>the matching triples</td></tr>
+</tbody></table>
+<p>In the page they read the open graph, so a file argument, as in
+<code>rete_table('graph.rete', 'person')</code>, is ignored. A <code>WHERE</code> filters the rows
+read; it does not reach into the graph. Write the filter in SPARQL with
+<code>rete_sparql</code> when the table is larger than the rows you can read.</p>
 <h2 id="watching-the-bytes-and-the-caches">Read the cost, then explore further</h2>
 <p>On a remote graph the result line reports
 <code>N range requests / M KB fetched / file is X MB</code>.
@@ -770,6 +799,7 @@ WebMCP nothing is registered and the page works as before.</p>
 <tr><td><code>get_schema</code></td><td>classes with counts and the relations between them</td></tr>
 <tr><td><code>list_examples</code></td><td>the example queries of the dataset, with their SPARQL</td></tr>
 <tr><td><code>run_sparql</code></td><td>the rows of a SELECT, ASK, CONSTRUCT or DESCRIBE; 50 by default, 500 at most</td></tr>
+<tr><td><code>sql_query</code></td><td>the rows of SQL over the graph's tables (the <a href="#sql">SQL tab</a>); 50 by default, 500 at most</td></tr>
 <tr><td><code>find_entities</code></td><td>labels that start with some letters, with their IRIs</td></tr>
 <tr><td><code>read_page</code></td><td>the text the active tab shows</td></tr>
 <tr><td><code>describe_dataset</code></td><td>one answer about a dataset: what it is, its size and licence, its example queries by title, its largest classes</td></tr>
@@ -783,7 +813,7 @@ WebMCP nothing is registered and the page works as before.</p>
 <tr><td><code>open_dataset</code></td><td>opens a catalog dataset by key, or any <code>.rete</code> by its https address</td></tr>
 <tr><td><code>show_query</code></td><td>puts a query in the editor and runs it with the output you name</td></tr>
 <tr><td><code>select_example</code></td><td>loads an example and runs it</td></tr>
-<tr><td><code>open_tab</code></td><td>switches to SPARQL, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build</td></tr>
+<tr><td><code>open_tab</code></td><td>switches to SPARQL, SQL, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build</td></tr>
 <tr><td><code>run_tab</code></td><td>presses Run in the active tab</td></tr>
 <tr><td><code>build_rete</code></td><td>builds a <code>.rete</code> from RDF text (N-Triples, N-Quads, Turtle, TriG, JSON-LD, RDF/XML), keeps it in this browser and opens it</td></tr>
 <tr><td><code>download_rete</code></td><td>saves the built file through the browser's download</td></tr>
@@ -799,7 +829,7 @@ you run it yourself.</p>
 each call while it runs, and <strong>Settings → Agents</strong> lists them all: the tool,
 its arguments, whether it worked, how long it took. With <strong>Follow the agent</strong>
 on, which is the default, the reading tools show what they read: a query from
-<code>run_sparql</code> lands in the editor with its result, <code>get_dataset_card</code> opens the
+<code>run_sparql</code> or <code>sql_query</code> lands in its editor with the result, <code>get_dataset_card</code> opens the
 card, <code>get_schema</code> brings the Schema tab forward. Turn it off and the reading
 tools leave the page as it is.</p>
 <p>To try it, use a Chrome that has WebMCP (149 or later, with

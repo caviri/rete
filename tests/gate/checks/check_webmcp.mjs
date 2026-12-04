@@ -28,7 +28,7 @@ const main = async () => {
     [name, args || {}]);
 
   const reg = await page.evaluate(() => ({ reg: window.__reg, ann: window.reteWebMCP, listed: window.retePlaygroundTools.list().length }));
-  check(reg.ann.supported === true && reg.reg.length === 22 && reg.listed === 22, `22 tools registered (got ${reg.reg.length})`);
+  check(reg.ann.supported === true && reg.reg.length === 23 && reg.listed === 23, `23 tools registered (got ${reg.reg.length})`);
   check(reg.reg.every((t) => t.exec && t.signal && t.type === "object"), "every tool has execute, an object schema and an abort signal");
 
   // Reading tools leave the page alone only with "Follow the agent" off; it is
@@ -85,7 +85,7 @@ const main = async () => {
   r = await call("read_page");
   check(r.v && r.v.shown.length > 20, "read_page");
 
-  for (const tab of ["schema", "shacl", "reach", "coherence", "provenance", "explore", "build", "sparql"]) {
+  for (const tab of ["schema", "sql", "shacl", "reach", "coherence", "provenance", "explore", "build", "sparql"]) {
     r = await call("open_tab", { tab });
     check(r.v && r.v.mode === tab, "open_tab " + tab);
   }
@@ -138,7 +138,7 @@ const main = async () => {
     document.getElementById("settingsModalClose").click();
     return out;
   });
-  check(ui.rows > 20 && ui.follow === true && /22 tools/.test(ui.info) && /get_activity/.test(ui.pill), "Settings lists the agent's calls: " + JSON.stringify(ui).slice(0, 200));
+  check(ui.rows > 20 && ui.follow === true && /23 tools/.test(ui.info) && /get_activity/.test(ui.pill), "Settings lists the agent's calls: " + JSON.stringify(ui).slice(0, 200));
   await call("set_settings", { follow_agent: false, strategy: "whole" });
 
   // Build a graph, query it, read its card, save it.

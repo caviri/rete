@@ -27,7 +27,16 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   on addons.mozilla.org yet, so it loads as a temporary add-on. Its suite
   runs on Firefox stable and on 140.17.0 ESR before a release packs it.
   See [Chrome and Firefox — Retelens](docs/chrome.md#firefox).
-
+- **A SQL tab in the playground.** The open graph as tables, the way the
+  DuckDB extension sees it: a table per class, a column per predicate, a
+  LIST where a predicate repeats. The sidebar lists the tables; a query reads
+  the ones it names from the graph (up to a set number of rows per table,
+  over HTTP range for a remote file) and DuckDB-Wasm runs the SQL in the
+  page. `rete_tables()`, `rete_columns()`, `rete_table()`, `rete_sparql()` and
+  `rete_triples()` work as in the extension. The result streams in: the
+  first rows show as DuckDB sends them, more are drawn as the table scrolls,
+  and Run turns into Stop while a query runs. Agents get a `sql_query` tool
+  (23 WebMCP tools). See [the playground guide](docs/playground-guide.md#sql).
 - **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
   The interface and every name from the graphs follow the language (EN, ES,
   DE). A third graph holds hourly weather for the site from two public

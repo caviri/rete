@@ -99,6 +99,9 @@
     "COUNT", "SUM", "AVG", "MIN", "MAX", "SAMPLE", "GROUP_CONCAT", "STR", "STRLEN", "UCASE",
     "LCASE", "CONTAINS", "STRSTARTS", "STRENDS", "CONCAT", "SUBSTR", "COALESCE", "LANG",
     "DATATYPE", "BOUND", "REGEX", "EXISTS", "NOT EXISTS", "AS"];
+  const SQL_COMPLETIONS = ["SELECT", "FROM", "WHERE", "GROUP BY", "ORDER BY", "HAVING", "LIMIT", "JOIN", "LEFT JOIN",
+    "ON", "AS", "AND", "OR", "NOT", "IN", "IS NULL", "IS NOT NULL", "LIKE", "ILIKE", "DISTINCT", "COUNT(*)", "UNNEST",
+    "DESC", "ASC", "NULLS LAST", "CASE", "WHEN", "THEN", "ELSE", "END", "WITH", "UNION ALL", "DESCRIBE", "SUMMARIZE"];
   const TTL_COMPLETIONS = ["@prefix", "sh:NodeShape", "sh:PropertyShape", "sh:targetClass",
     "sh:targetSubjectsOf", "sh:targetObjectsOf", "sh:property", "sh:path", "sh:minCount",
     "sh:maxCount", "sh:datatype", "sh:class", "sh:nodeKind", "sh:pattern", "sh:message",
@@ -220,7 +223,49 @@
     return true;
   }
 
+  // SQL for the SQL tab: keywords, strings ('…', $$…$$), quoted names,
+  // numbers, comments, and the rete_* functions.
+  const SQL_KEYWORDS = new Set(("select from where group by order having limit offset join left right inner outer full " +
+    "cross on as and or not in is null like ilike between case when then else end distinct union all intersect except " +
+    "with values insert into create or replace table view drop describe summarize show asc desc nulls first last " +
+    "count sum avg min max unnest over partition filter true false cast exists any lateral using natural pivot " +
+    "unpivot qualify set delete update temp temporary recursive struct list").split(" "));
+  const SQL_MODE = {
+    name: "sql",
+    startState: () => ({ block: false, str: null }),
+    token(stream, st) {
+      if (st.block) {
+        if (stream.skipTo("*/")) { stream.match("*/"); st.block = false; } else stream.skipToEnd();
+        return "comment";
+      }
+      if (st.str) {
+        if (st.str === "'") {
+          while (!stream.eol()) {
+            if (stream.next() === "'") { if (stream.peek() === "'") stream.next(); else { st.str = null; break; } }
+          }
+        } else if (stream.skipTo(st.str)) { stream.match(st.str); st.str = null; } else stream.skipToEnd();
+        return "string";
+      }
+      if (stream.eatSpace()) return null;
+      if (stream.match("--")) { stream.skipToEnd(); return "comment"; }
+      if (stream.match("/*")) { st.block = true; return "comment"; }
+      if (stream.eat("'")) { st.str = "'"; return SQL_MODE.token(stream, st); }
+      const dollar = stream.match(/^\$(?:[A-Za-z_]\w*)?\$/);
+      if (dollar) { st.str = dollar[0]; return SQL_MODE.token(stream, st); }
+      if (stream.eat('"')) { stream.match(/^(?:[^"]|"")*"?/); return "variable"; }
+      if (stream.match(/^[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?/)) return "number";
+      const word = stream.match(/^[A-Za-z_][A-Za-z0-9_$]*/);
+      if (word) {
+        const w = word[0].toLowerCase();
+        if (/^rete_/.test(w)) return "builtin";
+        return SQL_KEYWORDS.has(w) ? "keyword" : "variable";
+      }
+      stream.next();
+      return null;
+    }
+  };
   function langExtension(lang) {
+    if (lang === "sql") return CM.StreamLanguage.define(SQL_MODE);
     return CM.StreamLanguage.define(lang === "ttl" ? CM.turtle : CM.sparql);
   }
 
@@ -284,7 +329,7 @@
   // Keyword + variable + schema + entity completions.
   function completionSource(ed) {
     return (context) => {
-      const word = context.matchBefore(/[<A-Za-z0-9_?$:@/#.\-]+/);
+      const word = context.matchBefore(ed.lang === "sql" ? /[A-Za-z0-9_]+/ : /[<A-Za-z0-9_?$:@/#.\-]+/);
       if (!word || (word.from === word.to && !context.explicit)) return null;
       const token = word.text;
       const tl = token.toLowerCase();
@@ -292,6 +337,16 @@
       const options = [];
       const seen = new Set();
       const add = (o) => { if (!seen.has(o.label)) { seen.add(o.label); options.push(o); } };
+      if (ed.lang === "sql") {
+        SQL_COMPLETIONS.forEach((text) => {
+          if (text.toLowerCase().startsWith(tl) && text.toLowerCase() !== tl) add({ label: text, type: "keyword" });
+        });
+        let names = [];
+        try { names = (ed.ctx.sqlNames && ed.ctx.sqlNames()) || []; } catch (_e) { names = []; }
+        names.forEach((o) => { const l = String(o.label).toLowerCase(); if (l.startsWith(tl) && l !== tl) add(o); });
+        if (!options.length) return null;
+        return { from: word.from, options: options.slice(0, 30), validFor: /^[A-Za-z0-9_]*$/ };
+      }
       const base = ed.lang === "sparql" ? SPARQL_COMPLETIONS : TTL_COMPLETIONS;
       base.forEach((text) => {
         if (text.toLowerCase().startsWith(tl) && text.toLowerCase() !== tl)

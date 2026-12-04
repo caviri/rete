@@ -9,6 +9,10 @@ path: if your data already fits a table, Parquet is much quicker (see
 [Numbers](#numbers)). Use the extension to look at a graph where it is, especially
 a large one you have not downloaded.
 
+To try the same tables and functions without installing anything, open the
+[playground's SQL tab](playground-guide.md#sql). It reads the tables a query
+names into DuckDB-Wasm in the page, up to a set number of rows per table.
+
 ## Install
 
 There is no prebuilt binary yet. From the next rete release on, every
