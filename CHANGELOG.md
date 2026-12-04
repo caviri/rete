@@ -5,12 +5,6 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ## [Unreleased]
 
-### Changed
-
-- **Minimum Rust is 1.89** (was 1.87). `rete local` uses SQLite through
-  rusqlite, and the first release with a bundled SQLite past
-  RUSTSEC-2026-0459 needs it.
-
 ### Added
 
 - **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
@@ -52,6 +46,10 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   See [its guide](docs/building-guide.md).
 
 ### Changed
+
+- **Minimum Rust is 1.89** (was 1.87). `rete local` uses SQLite through
+  rusqlite, and the first release with a bundled SQLite past
+  RUSTSEC-2026-0459 needs it.
 
 - **A query of two parts, each starting at its own constant, joins them as
   two halves.** Two tables compared by territory and period (`?s1 :table <T1>
