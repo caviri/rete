@@ -10231,6 +10231,10 @@ self.onmessage = function (e) {
       // aggregate or ORDER BY has no row before its end, so it shows none.
       const streamOn = fmt !== "ttl" && fmt !== "jsonld";
       let streamed = null; // { vars, rows, total, dirty }
+      // When the first row reached the page, ms after Run (0: none yet). The
+      // running line and the result line say it.
+      let firstAt = 0;
+      const firstRowText = () => (firstAt < 1000 ? `${Math.round(firstAt)} ms` : `${(firstAt / 1000).toFixed(1)} s`);
       // Rows are painted when they arrive, at most every 100 ms (a long
       // view is drawn again each time), and never after the run ended.
       let running = true, paintAt = 0, paintTimer = null;
@@ -10250,6 +10254,7 @@ self.onmessage = function (e) {
         // SELECT * names the variables bound so far, so the list can grow.
         if (Array.isArray(env.vars) && env.vars.length >= streamed.vars.length) streamed.vars = env.vars;
         if (Array.isArray(env.rows) && env.rows.length) {
+          if (!firstAt) firstAt = Math.max(1, performance.now() - t0);
           for (const row of env.rows) streamed.rows.push(row);
           streamed.dirty = true;
         }
@@ -10282,6 +10287,35 @@ self.onmessage = function (e) {
           note.textContent = streamNoteText(stopped);
           note.classList.toggle("stream-stopped", !!stopped);
         }
+        paintWorking(stopped);
+      };
+      // While the query still runs: under a table's rows, three empty rows
+      // with spindles (a tfoot, so never counted as rows), and under any
+      // output a line saying it is still working. Cancel and the end take
+      // them away. A spindle drawn again keeps the phase of the last one.
+      const paintWorking = (stopped) => {
+        const out = $("out");
+        if (stopped || !running) {
+          out.querySelectorAll(".stream-skel, .stream-working").forEach((e) => e.remove());
+          return;
+        }
+        const spindle = () => `<span class="spindle" style="animation-delay:-${Math.round(performance.now() % 700)}ms"></span>`;
+        const table = out.querySelector("table");
+        if (table && !table.querySelector("tfoot.stream-skel")) {
+          const first = table.querySelector("tbody tr");
+          const cols = Math.max(1, table.querySelectorAll("thead th").length || (first ? first.children.length : 1));
+          const row = `<tr>${Array.from({ length: cols }, () => `<td>${spindle()}</td>`).join("")}</tr>`;
+          table.insertAdjacentHTML("beforeend", `<tfoot class="stream-skel" aria-hidden="true">${row.repeat(3)}</tfoot>`);
+        }
+        let line = out.querySelector(".stream-working");
+        if (!line) {
+          out.insertAdjacentHTML("beforeend", `<div class="stream-working" role="status">${spindle()}<span class="sw-text"></span></div>`);
+          line = out.querySelector(".stream-working");
+        }
+        const n = streamed ? streamed.total : 0;
+        line.querySelector(".sw-text").textContent =
+          `Still working${n ? ` · ${n.toLocaleString()} row${n === 1 ? "" : "s"} found so far` : ""}` +
+          `${firstAt ? ` · first row after ${firstRowText()}` : ""}…`;
       };
       const showProg = () => {
         paintStreamed(false);
@@ -10395,7 +10429,8 @@ self.onmessage = function (e) {
           ? ` — 0 new bytes, all served from this session's cache (${formatBytes(r.sessionBytes || 0)})`
           : (r.sessionBytes != null ? ` · ${formatBytes(r.sessionBytes)} cached this session` : "");
         $("qmeta").textContent = `${summary} | ${req} range req · ` +
-          `${formatBytes(rbytes)} of ${formatBytes(r.fileLength || 0)} fetched${openNote}${cacheNote} · ${dt.toFixed(0)} ms` +
+          `${formatBytes(rbytes)} of ${formatBytes(r.fileLength || 0)} fetched${openNote}${cacheNote}` +
+          `${firstAt ? ` · first row ${firstRowText()}` : ""} · ${dt.toFixed(0)} ms` +
           (readerNote ? ` · ${readerNote}` : "") +
           (union ? " · ⛁ union default graph (non-standard)" : "");
         maybeExplainEmptyDefaultGraph(q, res);
@@ -10408,7 +10443,8 @@ self.onmessage = function (e) {
         if (msg === "cancelled" && streamed && streamed.rows.length) {
           // Keep what the query had found: the first rows, said to be a part.
           paintStreamed(true);
-          $("qmeta").textContent = `cancelled · ${rowsWord(streamed.rows.length)} kept`;
+          $("qmeta").textContent = `cancelled · ${rowsWord(streamed.rows.length)} kept` +
+            `${firstAt ? ` · first row ${firstRowText()}` : ""} · ${(performance.now() - t0).toFixed(0)} ms`;
         } else if (msg === "cancelled") {
           $("qmeta").textContent = "cancelled";
           $("out").innerHTML = `<div class="note">Query cancelled — the worker was stopped. Run again to retry.</div>`;

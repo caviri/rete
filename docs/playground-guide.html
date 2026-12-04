@@ -746,7 +746,8 @@ computation still took time.</p>
 the output you chose (Graph and Tiles show them as a table): the first at
 once, then each new one within a tenth of a second, up to the 500 rows a
 table holds (2,000 in the other outputs), with how many rows it has found so
-far. The result replaces them when the query
+far and how long the first row took. Under a table, a few empty rows with
+spinners say it is still working. The result replaces them when the query
 ends. <strong>Cancel</strong> stops the query and keeps those rows, marked as a part of the
 result. A query with <code>ORDER BY</code> or an aggregate has no row before its end, so
 it shows only the count of requests and bytes.</p>

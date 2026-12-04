@@ -83,7 +83,7 @@ const main = async () => {
   // Start a query and watch #out: when the note first shows, how many rows it
   // had, and when the run ended (qmeta stops saying ⏳).
   const start = (page, q, fmt = "table") => page.evaluate(([query, f]) => {
-    const w = { noteAt: 0, noteRows: 0, noteText: "", doneAt: 0 };
+    const w = { noteAt: 0, noteRows: 0, noteText: "", doneAt: 0, working: "", skel: 0 };
     window.__stream = w;
     const t0 = performance.now();
     const look = () => {
@@ -92,6 +92,9 @@ const main = async () => {
         const rows = document.querySelectorAll("#out table tbody tr, #out .rcard").length;
         if (!w.noteAt && rows) w.noteAt = performance.now() - t0;
         w.noteRows = Math.max(w.noteRows, rows);
+        const line = document.querySelector("#out .stream-working");
+        if (line && rows) w.working = line.textContent;
+        w.skel = Math.max(w.skel, document.querySelectorAll("#out table tfoot.stream-skel tr .spindle").length ? document.querySelectorAll("#out table tfoot.stream-skel tr").length : 0);
         w.noteText = note.textContent;
       }
       const m = document.getElementById("qmeta").textContent || "";
@@ -113,6 +116,7 @@ const main = async () => {
       rows: document.querySelectorAll("#out table tbody tr").length,
       cards: document.querySelectorAll("#out .rcard").length,
       noteLeft: !!document.querySelector("#out .stream-note"),
+      workingLeft: !!document.querySelector("#out .stream-working, #out .stream-skel"),
       out: (document.getElementById("out").textContent || "").slice(0, 200),
     }));
   };
@@ -127,7 +131,10 @@ const main = async () => {
     check(r.noteAt > 0 && r.noteAt < r.doneAt, `${reader}: the first rows showed before the query ended (note at ${r.noteAt | 0} ms, end at ${r.doneAt | 0} ms)`);
     check(r.noteRows > 0 && r.noteRows <= 500, `${reader}: the note showed between 1 and 500 rows, the table's page (${r.noteRows})`);
     check(/while the query runs/.test(r.noteText), `${reader}: the note says the rows are a part: ${r.noteText}`);
+    check(/^Still working · [\d,]+ rows? found so far · first row after [\d.]+ m?s…$/.test(r.working) && r.skel === 3 && !r.workingLeft,
+      `${reader}: while it runs, "Still working" and three empty rows with spindles under the table, gone at the end (${JSON.stringify({ working: r.working, skel: r.skel, left: r.workingLeft })})`);
     check(!r.noteLeft && r.rows === 500 && r.meta.startsWith(`${SCAN_ROWS} row(s)`), `${reader}: the result replaced them (${r.rows} rows, ${r.meta.slice(0, 80)})`);
+    check(/ · first row [\d.]+ m?s · \d+ ms/.test(r.meta), `${reader}: the result line says when the first row came: ${r.meta}`);
 
     // Cards stream too.
     await start(page, `SELECT ?s ?next WHERE { ?s <http://stream.test/next> ?next } LIMIT 40000`, "cards");
@@ -146,8 +153,9 @@ const main = async () => {
       rows: document.querySelectorAll("#out table tbody tr").length,
       note: (document.querySelector("#out .stream-note") || {}).textContent || "",
       run: document.getElementById("run").textContent,
+      working: !!document.querySelector("#out .stream-working, #out .stream-skel"),
     }));
-    check(/cancelled · \d+ rows? kept/.test(k.meta) && k.rows > 0 && /^Stopped/.test(k.note) && !/Cancel/.test(k.run),
+    check(/cancelled · \d+ rows? kept/.test(k.meta) && k.rows > 0 && /^Stopped/.test(k.note) && !/Cancel/.test(k.run) && !k.working,
       `${reader}: Cancel keeps the first rows and says they are a part: ${JSON.stringify(k)}`);
 
     // An ORDER BY has no row before its end: no note, just the result.
