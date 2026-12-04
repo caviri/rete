@@ -1380,6 +1380,8 @@ enum Command {
         /// "Memory budget" in docs/sparql.md.
         #[arg(long = "memory-budget-mb")]
         memory_budget_mb: Option<u64>,
+        #[command(flatten)]
+        limits: commands::query::LimitArgs,
     },
     /// Serve a `.rete` as a live SPARQL 1.1 Protocol endpoint — queries AND
     /// SPARQL Update. The base file is never mutated: updates append to a
@@ -1543,6 +1545,8 @@ enum Command {
         /// "Memory budget" in docs/sparql.md.
         #[arg(long = "memory-budget-mb")]
         memory_budget_mb: Option<u64>,
+        #[command(flatten)]
+        limits: commands::query::LimitArgs,
     },
     /// Explain a triple-pattern result over a **remote** `.rete` (HTTP range):
     /// which permutation, section, and byte ranges answer it — fetching only the
@@ -2272,6 +2276,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             entail,
             union_default_graph,
             memory_budget_mb,
+            limits,
         } => {
             let query = commands::query_text::read(query, query_file.as_deref())?;
             commands::query::sparql(
@@ -2281,6 +2286,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 entail,
                 union_default_graph,
                 memory_budget_mb,
+                limits.limits(),
             )
         }
         Command::Serve {
@@ -2321,6 +2327,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             entail,
             union_default_graph,
             memory_budget_mb,
+            limits,
         } => {
             let query = commands::query_text::read(query, query_file.as_deref())?;
             commands::url::sparql_url(
@@ -2330,6 +2337,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 entail,
                 union_default_graph,
                 memory_budget_mb,
+                limits.limits(),
             )
         }
         Command::WhyUrl {
