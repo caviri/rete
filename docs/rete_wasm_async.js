@@ -1406,8 +1406,12 @@ let wasm_bindgen = (function(exports) {
             }
         }
         /**
-         * `{ fileLength, bytes, requests, base }` — CUMULATIVE physical fetches
-         * since this session opened. The worker diffs successive calls to report a
+         * `{ fileLength, bytes, requests, base, serviceBytes, serviceRequests }` —
+         * CUMULATIVE physical fetches
+         * since this session opened. `serviceBytes` and `serviceRequests` are what
+         * the `.rete` files opened for `SERVICE` blocks have read (every file this
+         * instance opened, not only this session's); `bytes` and `requests` are
+         * the graph itself. The worker diffs successive calls to report a
          * single query's traffic (a fully cached re-run adds ~0). `fileLength` is
          * the **graph's** length and `base` the byte offset it starts at: `0` for an
          * ordinary `.rete`, and the size of the HTML shell for a polyglot file.
@@ -3290,6 +3294,19 @@ let wasm_bindgen = (function(exports) {
           new DataView(wasm.memory.buffer).setBigUint64(__reteP(outPtr), BigInt(total > 0 ? total : 0), true);
           return total > 0 ? 1 : 0;
         }
+        // A fetch that fails must RESUME the wasm (with 0), not reject the driver:
+        // the suspended Rust frames hold the block cache's in-flight marks and, for
+        // a SERVICE file, the lock on the opened-files table. Abandoned, they stay
+        // held for the life of the instance, and the next read of those blocks
+        // waits for a thread that does not exist (a panic in std's no_threads
+        // Condvar/Mutex). Resumed with 0, the read returns an error (`got != total`),
+        // the frames unwind and release, and the instance is fine for the next
+        // query. The JS error is kept and thrown in place of the engine's generic
+        // one (see __reteSerial), so the message the page classifies is the real one.
+        let __reteFailure = null;
+        function __reteAwait() {
+          return __retePending.then(function (v) { return v; }, function (e) { __reteFailure = e; return 0; });
+        }
         function __reteSuspend(makePromise) {
           if (!__reteSleeping) { __retePending = makePromise(); wasm.asyncify_start_unwind(__reteAD); __reteSleeping = true; return 0; }
           wasm.asyncify_stop_rewind(); __reteSleeping = false; return __reteRes;
@@ -3301,7 +3318,7 @@ let wasm_bindgen = (function(exports) {
           let r = thunk();
           while (wasm.asyncify_get_state() === 1) {
             wasm.asyncify_stop_unwind();
-            __reteRes = await __retePending;
+            __reteRes = await __reteAwait();
             wasm.asyncify_start_rewind(__reteAD);
             r = thunk();
           }
@@ -3315,7 +3332,10 @@ let wasm_bindgen = (function(exports) {
         // chain: cheap, and correct by construction.
         let __reteTurn = Promise.resolve();
         function __reteSerial(fn) {
-          const run = __reteTurn.then(fn);
+          const run = __reteTurn.then(function () { __reteFailure = null; return fn(); }).then(function (v) { __reteFailure = null; return v; }, function (e) {
+            const f = __reteFailure; __reteFailure = null;
+            throw f || e;
+          });
           __reteTurn = run.then(function () {}, function () {});
           return run;
         }
@@ -3334,7 +3354,7 @@ let wasm_bindgen = (function(exports) {
           let ret = call();
           while (wasm.asyncify_get_state() === 1) {
             wasm.asyncify_stop_unwind();
-            __reteRes = await __retePending;
+            __reteRes = await __reteAwait();
             wasm.asyncify_start_rewind(__reteAD);
             ret = call();
           }
@@ -3373,7 +3393,7 @@ let wasm_bindgen = (function(exports) {
             let ret = call();
             while (wasm.asyncify_get_state() === 1) {
               wasm.asyncify_stop_unwind();
-              __reteRes = await __retePending;
+              __reteRes = await __reteAwait();
               wasm.asyncify_start_rewind(__reteAD);
               ret = call();
             }
@@ -3441,7 +3461,7 @@ let wasm_bindgen = (function(exports) {
           let ret = wasm.remotegraph_new(ptr0, len0);
           while (wasm.asyncify_get_state() === 1) {
             wasm.asyncify_stop_unwind();
-            __reteRes = await __retePending;
+            __reteRes = await __reteAwait();
             wasm.asyncify_start_rewind(__reteAD);
             ret = wasm.remotegraph_new(ptr0, len0);
           }
