@@ -83,7 +83,23 @@ if (version !== chromeVersion) manifest.version_name = version;
 if (browser === "firefox") forFirefox(manifest);
 writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 
-cpSync(engine, join(out, "vendor", "rete-graph.min.js"));
+if (browser === "firefox") {
+  // Firefox's add-on linter (and so addons.mozilla.org) does not parse a script over 5 MB, and the single-file engine is 8.6 MB
+  // with the wasm embedded as base64 text. It is the same engine, byte for byte, except that the embedded bytes become the URL of a
+  // file of their own: rete-graph hands whatever it was given to the wasm loader, which fetches a URL (the worker is an extension
+  // worker: the page's policy does not apply). The base64 is decoded and compared with dist/rete_wasm_bg.wasm before it is dropped.
+  const wasmFile = join(dirname(engine), "rete_wasm_bg.wasm");
+  if (!existsSync(wasmFile)) { console.error(`no rete_wasm_bg.wasm next to the engine (${wasmFile}): build it first (node clients/js/build.mjs)`); process.exit(1); }
+  const wasm = readFileSync(wasmFile);
+  const js = readFileSync(engine, "utf8");
+  // the embedded wasm is one string literal, base64, passed to the bundler's __toBinary: `$A=pA("AGFzbQ…")`
+  const start = js.indexOf('"AGFzbQ'), end = start < 0 ? -1 : js.indexOf('"', start + 1);
+  const call = start < 0 ? null : js.slice(0, start).match(/[A-Za-z_$][\w$]*\($/);
+  if (!call || js.indexOf('"AGFzbQ', end) >= 0 || js[end + 1] !== ")" || !Buffer.from(js.slice(start + 1, end), "base64").equals(wasm)) throw new Error("the engine bundle does not hold exactly one embedded wasm equal to rete_wasm_bg.wasm: the Firefox build has to be taught the new layout");
+  const url = `new URL("vendor/rete_wasm_bg.wasm",self.location.href).href`;
+  writeFileSync(join(out, "vendor", "rete-graph.min.js"), js.slice(0, start - call[0].length) + url + js.slice(end + 2));
+  cpSync(wasmFile, join(out, "vendor", "rete_wasm_bg.wasm"));
+} else cpSync(engine, join(out, "vendor", "rete-graph.min.js"));
 cpSync(join(repo, "LICENSE"), join(out, "LICENSE"));
 
 // The graph view: one IIFE exposing window.GraphKit, with its layout worker embedded as text (Blob worker)

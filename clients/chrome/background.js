@@ -1,4 +1,4 @@
-// Service worker.
+// Service worker (Chrome) or event page (Firefox, the same file: background.scripts in its manifest).
 //  1. injects graphkit.js into a tab's content-script world on request (the Graph view)
 //  2. context menu: "Preview with rete" on .rete and .pmtiles links, "Open a .rete file..." on the action icon
 //  3. declarativeNetRequest: top-level navigations to a .rete or .pmtiles file (GitHub raw, raw.githubusercontent.com, HF resolve,
@@ -249,7 +249,7 @@ async function openInViewer(src) {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   // same tab when it is blank, a new tab, or still on the .rete URL (typed or pasted); otherwise a new tab next to it
   const url = tab && (tab.url || tab.pendingUrl);
-  if (tab && (!url || url === "about:blank" || /^chrome:\/\/newtab/.test(url) || url === src)) { if (url) return chrome.tabs.update(tab.id, { url: viewer }); }
+  if (tab && (!url || url === "about:blank" || /^(chrome:\/\/newtab|about:(newtab|home|blank))/.test(url) || url === src)) { if (url) return chrome.tabs.update(tab.id, { url: viewer }); }
   return chrome.tabs.create({ url: viewer, index: tab ? tab.index + 1 : undefined, openerTabId: tab ? tab.id : undefined, active: true });
 }
 // Every step is logged (console + globalThis.__retelensDl, last 60) so a test can read it from the service worker.
@@ -264,18 +264,36 @@ chrome.downloads.onChanged.addListener((d) => { if (d.state || d.error) dlLog("c
 // The download is HELD in "determining filename" (return true) until we have decided. The old code called suggest()
 // at once and cancelled later, which lost the race for small files: a 200 KB file was already on disk when
 // the cancel arrived.
-chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
-  dlLog("determining", item);
-  let answered = false;
-  const answer = () => { if (!answered) { answered = true; try { suggest(); } catch (_) {} } };
-  interceptable(item).then(async (yes) => {
-    if (!yes) return answer();
-    const src = item.finalUrl || item.url;
-    dlLog("intercept", item, { src });
-    try { await chrome.downloads.cancel(item.id); } catch (e) { dlLog("cancel-failed", item, { error: String(e) }); }
-    try { await chrome.downloads.erase({ id: item.id }); } catch (_) {}
-    answer();
-    await openInViewer(src);
-  }).catch((e) => { dlLog("error", item, { error: String(e) }); answer(); });
-  return true;
-});
+if (chrome.downloads.onDeterminingFilename) {
+  chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+    dlLog("determining", item);
+    let answered = false;
+    const answer = () => { if (!answered) { answered = true; try { suggest(); } catch (_) {} } };
+    interceptable(item).then(async (yes) => {
+      if (!yes) return answer();
+      const src = item.finalUrl || item.url;
+      dlLog("intercept", item, { src });
+      try { await chrome.downloads.cancel(item.id); } catch (e) { dlLog("cancel-failed", item, { error: String(e) }); }
+      try { await chrome.downloads.erase({ id: item.id }); } catch (_) {}
+      answer();
+      await openInViewer(src);
+    }).catch((e) => { dlLog("error", item, { error: String(e) }); answer(); });
+    return true;
+  });
+} else {
+  // Firefox has no onDeterminingFilename: a download cannot be held while we decide. It is cancelled as soon as it is
+  // created (a partial file goes with the cancel; a small one that already finished is deleted with removeFile), erased
+  // from the list, and the file opens in the viewer. The downloads panel may flash. The redirect rules above catch the
+  // usual links before any download starts; this is the net for the rest.
+  chrome.downloads.onCreated.addListener((item) => {
+    interceptable(item).then(async (yes) => {
+      if (!yes) return;
+      const src = item.finalUrl || item.url;
+      dlLog("intercept", item, { src });
+      try { await chrome.downloads.cancel(item.id); } catch (e) { dlLog("cancel-failed", item, { error: String(e) }); }
+      try { await chrome.downloads.removeFile(item.id); } catch (_) {}
+      try { await chrome.downloads.erase({ id: item.id }); } catch (_) {}
+      await openInViewer(src);
+    }).catch((e) => dlLog("error", item, { error: String(e) }));
+  });
+}
