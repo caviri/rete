@@ -624,8 +624,9 @@ workstation, so these are the CPU's share of a frame, not a phone's frame rate):
 | `scene.updateMatrixWorld()` | 6.5 ms | 1.6 ms |
 | GPU geometries | 2,154 | 598 |
 
-- **Still means still.** At a level whose `fps` is 0 (low) the flag, the weathervane, the weather station's rotor, the stove, the pool and the
-  flow pulses no longer run their tickers (`scenery.get().still`); the vane and the covers go straight to where they belong. A change of level
+- **Still means still.** At a level whose `fps` is 0 (low) the flag, the weathervane, the weather station's rotor, the pool and the
+  flow pulses no longer run their tickers (`scenery.get().still`); the vane and the covers go straight to where they belong. The stove's
+  fire and the television keep moving: the person switched them on. A change of level
   emits `scenery` so they start again above low.
 - **Matrices.** `Object3D.updateMatrix` is replaced (scene.js) by one that composes only when position, rotation, scale or parent changed. Most
   of the 5,400 objects never move.
