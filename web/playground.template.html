@@ -39,12 +39,21 @@
      reads. On a static host the COI service worker adds the headers, but a worker
      CANNOT isolate the page that first registered it: the page must reload ONCE
      the worker is in control. So we register, then reload when the worker takes
-     control (guarded against a loop). Opt-in via ?parallel=1; off by default, and
-     we unregister any leftover worker so every backend works out of the box.
-     NOTE: needs COEP "credentialless" (Chrome/Edge/Firefox; NOT Safari). */
+     control (guarded against a loop). On by default where it works: off in
+     Safari (no COEP "credentialless"), when the person turned it off (kept in
+     localStorage, or ?parallel=0), and for automated browsers (the gate checks
+     open pages that must not reload under them; ?parallel=1 still asks for it).
+     Off, any leftover worker is unregistered. window.__parallelWanted tells the
+     Settings panel what was asked. */
   (function () {
+    var qs = location.search, ua = navigator.userAgent || "";
+    var stored = null;
+    try { stored = localStorage.getItem("parallelReads"); } catch (e) { /* private mode */ }
+    var safari = /iP(hone|ad|od)/.test(ua) || (/Safari\//.test(ua) && !/(Chrome|Chromium|CriOS|FxiOS|Edg|Android)\//.test(ua));
+    var want = /[?&]parallel=0(&|$)/.test(qs) ? false
+      : /[?&]parallel(=1)?(&|$)/.test(qs) || (!navigator.webdriver && !safari && stored !== "0");
+    window.__parallelWanted = want && "serviceWorker" in navigator;
     if (!("serviceWorker" in navigator)) return;
-    var want = /[?&]parallel(=1)?\b/.test(location.search);
     var guard = function (k, v) { try { return v === undefined ? sessionStorage.getItem(k) : (v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v)); } catch (e) { return null; } };
     if (!want) {
       guard("coiReloaded", null);

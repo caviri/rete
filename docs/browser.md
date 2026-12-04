@@ -309,16 +309,18 @@ catalog object's size, content hash, and format byte. Run
 `uv run python scripts/check_dataset_catalog.py --all` before a release to probe
 all URLs with a browser-style Range request and verify the lock.
 
-**Parallel range reads (opt-in).** Sequential synchronous XHR serialises a
+**Parallel range reads.** Sequential synchronous XHR serialises a
 query's round trips. With cross-origin isolation the explorer can read the
 faulted ranges in parallel: a pool of fetch workers pulls them (each a
 synchronous XHR, parallel across the pool) into a `SharedArrayBuffer`,
 `Atomics`-coordinated, and the engine blocks until they land — `read_at` falls
 back to sequential when isolation is unavailable, so there is never a
-regression. Static hosts don't send COOP/COEP, so it is **opt-in via
-`?parallel=1`** (a bundled `coi-serviceworker.js` injects the headers and the
-page reloads once); the default page stays un-isolated so the cross-origin
-DuckDB-WASM / SQLite backends keep working.
+regression. Static hosts don't send COOP/COEP, so a bundled
+`coi-serviceworker.js` injects the headers and the page reloads once. It is
+on by default except in Safari (no COEP `credentialless`) and in automated
+browsers; turning it off in Settings is remembered, and `?parallel=0` or
+`?parallel=1` decides for one visit. The CDN-loaded DuckDB-Wasm and SQLite
+backends (the SQL tab, Explore) work under it.
 
 `why_triples` exposes the same result-provenance path as `rete why`. It resolves
 the optional triple pattern through `Rete::query_with_provenance` and returns
