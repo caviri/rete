@@ -55,6 +55,17 @@ On a main thread, either fetch the bytes yourself (small files) or run the
 graph in a worker — the pattern the playground uses. Hosts must send CORS
 headers and honor `Range` ([Hosting your .rete](hosting.md)).
 
+**Threads (opt-in).** In a Web Worker on a cross-origin-isolated page,
+`await init({ threads: "auto", threadsEngine: "/engine/rete_wasm_threads.js" })`
+loads the multi-threaded engine build, which runs grouped queries and batch
+reach on a pool of Web Workers. `engineInfo()` returns `{ engine, threads, reason }`;
+wherever the threaded engine cannot run (a main thread, no isolation, no
+`SharedArrayBuffer`, Node, a missing file) the ordinary engine runs and `reason`
+says why. The npm package does not bundle the threaded build (it needs a nightly
+Rust toolchain); take `rete_wasm_threads.js`, `rete_wasm_threads_bg.wasm` and
+`rete_wasm_threads_worker.js` from the repo's `docs/` or the release assets and
+serve the three side by side. See [Parallelism in the browser](parallel-browser.md).
+
 In Node the bridge also serves the engine's **batched reads** in parallel:
 when a query needs a set of ranges at once — the dictionary terms a result
 decodes, the index tiles a join is about to probe — they are fetched

@@ -7,6 +7,18 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **A multi-threaded browser engine, opt-in, with a fallback.** A second build of
+  the engine (`docs/rete_wasm_threads.js`, `_bg.wasm`, `_worker.js`; built by
+  `scripts/build_wasm_threads.sh`, which `scripts/build_wasm.sh` runs with the others) runs
+  grouped queries (`GROUP BY` and the aggregates) and batch reach on a pool of Web Workers
+  over one shared memory. The playground can use it (Settings, Threads, off by default: on the
+  measured workloads the pool did not beat one thread) on a cross-origin isolated page, and
+  says which engine runs and why; the default page stays single-threaded and `file://`-able. The JS client takes
+  `init({ threads })` in a Web Worker and reports `engineInfo()`. A local `File` and the
+  dictionary decode never fan out (their reads are bound to one thread). Needs the pinned
+  nightly (`scripts/wasm_nightly_pin.sh`) and a page served with COOP and COEP; Node is
+  not supported. A new gate tier, `bash tests/gate/gate.sh --threads`, checks that both
+  engines return identical results. See [Parallelism in the browser](docs/parallel-browser.md).
 - **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
   The interface and every name from the graphs follow the language (EN, ES,
   DE). A third graph holds hourly weather for the site from two public
