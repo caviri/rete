@@ -30,6 +30,7 @@ mod ql;
 mod sparql12;
 mod value;
 
+pub use crate::guard::{Budget, BudgetExceeded, QueryLimits};
 pub use diag::{warnings_json, QueryWarning, WarningSeverity};
 use eval::{
     ask_solution, instantiate, raw_solutions, run_select, run_select_communities, run_select_ids,
@@ -68,6 +69,10 @@ pub enum SparqlError {
     /// merged from several sources' answers; the message says why and what to do instead.
     #[error("cannot federate this query: {0}")]
     Federation(String),
+    /// The query ran past one of its [`QueryLimits`]; it was stopped and no
+    /// partial result is returned.
+    #[error("{0}")]
+    Budget(crate::guard::BudgetExceeded),
 }
 
 /// A lowered SELECT query: solution modifiers plus the evaluation plan tree.
@@ -866,6 +871,9 @@ pub struct QueryOpts {
     /// keeps its `FROM` dataset; `GRAPH ?g` still enumerates the named graphs
     /// exactly as before. See [`Select::union_default`].
     pub union_default_graph: bool,
+    /// Budgets for the query (rows held, bytes fetched, time, result rows); none
+    /// by default. Running past one fails the query with [`SparqlError::Budget`].
+    pub limits: QueryLimits,
 }
 
 /// [`eval_query`] with explicit [`QueryOpts`] — the single entry point the
@@ -879,7 +887,11 @@ pub fn eval_query_with(
     // are counted on the side (see `diag`); `eval_query_with_warnings` reads
     // them, plain callers just never look.
     diag::begin();
-    let out = eval_query_inner(rete, query, opts);
+    let out = run_limited(opts.limits, || {
+        let out = eval_query_inner(rete, query, opts)?;
+        check_result(&out)?;
+        Ok(out)
+    });
     // A failed non-SILENT SERVICE call is recorded out-of-band (the row
     // pipeline is infallible, like lazy tile fetches) — surface it here so a
     // partial answer is never returned as if it were complete.
@@ -951,7 +963,11 @@ pub fn eval_query_partitioned(
     keys: &[String],
 ) -> Result<(QueryOutput, Vec<QueryWarning>), SparqlError> {
     diag::begin();
-    let out = eval_partition_inner(rete, query, opts, partition::var_name(var), keys);
+    let out = run_limited(opts.limits, || {
+        let out = eval_partition_inner(rete, query, opts, partition::var_name(var), keys)?;
+        check_result(&out)?;
+        Ok(out)
+    });
     let out = match rete.take_service_error() {
         Some(e) => Err(SparqlError::Service(e)),
         None => out,
@@ -1087,8 +1103,7 @@ pub fn eval_select_rows(
     opts: QueryOpts,
 ) -> Result<SelectRows, SparqlError> {
     diag::begin();
-    let parsed = parse_query(query)?;
-    let out = match parsed {
+    let out = run_limited(opts.limits, || match parse_query(query)? {
         Query::Select {
             pattern, dataset, ..
         } => {
@@ -1098,6 +1113,7 @@ pub fn eval_select_rows(
                 opts.reason,
             );
             let mut rows = run_select_ids(rete, &sel);
+            crate::guard::result_rows(rows.len()).map_err(SparqlError::Budget)?;
             // The diagnostics only look at whether the result is empty.
             let probe = if rows.is_empty() {
                 Vec::new()
@@ -1110,7 +1126,7 @@ pub fn eval_select_rows(
         _ => Err(SparqlError::Unsupported(
             "a result handle is for SELECT queries",
         )),
-    };
+    });
     // A failed non-SILENT SERVICE call must become an error, as in `eval_query`.
     match rete.take_service_error() {
         Some(e) => Err(SparqlError::Service(e)),
@@ -1338,6 +1354,36 @@ fn reverse(ast: PathAst) -> PathAst {
         PathAst::Alt(a, b) => PathAst::Alt(Box::new(reverse(*a)), Box::new(reverse(*b))),
         PathAst::NegatedSet(s, r) => PathAst::NegatedSet(s, !r),
     }
+}
+
+/// Run an evaluation under `limits` (see [`QueryLimits`]): a budget it runs past
+/// stops it with [`SparqlError::Budget`].
+fn run_limited<T>(
+    limits: QueryLimits,
+    f: impl FnOnce() -> Result<T, SparqlError>,
+) -> Result<T, SparqlError> {
+    // Limits stop a query by unwinding; `wasm32` aborts on panic, so a limited
+    // query is refused there rather than run without its protection.
+    #[cfg(target_arch = "wasm32")]
+    if !limits.is_unlimited() {
+        return Err(SparqlError::Unsupported(
+            "query limits are not available on wasm32",
+        ));
+    }
+    match crate::guard::with_limits(limits, f) {
+        Ok(r) => r,
+        Err(e) => Err(SparqlError::Budget(e)),
+    }
+}
+
+/// The result-size limit, applied to a finished answer.
+fn check_result(out: &QueryOutput) -> Result<(), SparqlError> {
+    let n = match out {
+        QueryOutput::Select(_, rows) => rows.len(),
+        QueryOutput::Construct(triples) => triples.len(),
+        QueryOutput::Ask(_) => return Ok(()),
+    };
+    crate::guard::result_rows(n).map_err(SparqlError::Budget)
 }
 
 #[cfg(test)]

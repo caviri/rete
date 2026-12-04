@@ -107,6 +107,7 @@ impl RGraph {
         let opts = QueryOpts {
             reason,
             union_default_graph: union_default,
+            ..QueryOpts::default()
         };
         let out = match eval_query_with(&self.rete, query, opts) {
             Ok(out) => out,
