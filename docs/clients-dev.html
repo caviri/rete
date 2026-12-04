@@ -760,7 +760,7 @@ job; change them together or not at all):
 <li><strong>A dated nightly</strong> (<code>nightly-2025-06-01</code>): pyodide-build drives cargo
 with <code>-Z</code> emscripten flags — nightly-only, and <em>newer</em> nightlies dropped
 <code>-Z emscripten-wasm-eh</code> once it became the default. The window is
-≥ 1.87 (the workspace MSRV) and pre-removal. Set it via
+≥ 1.89 (the workspace MSRV) and pre-removal. Set it via
 <code>RUSTUP_TOOLCHAIN</code> — the repo's <code>rust-toolchain.toml</code> stable pin
 silently overrides <code>rustup default</code> otherwise.</li>
 <li><strong><code>build-std</code></strong> (<code>CARGO_UNSTABLE_BUILD_STD=std,panic_abort,panic_unwind</code>
@@ -950,7 +950,7 @@ re-vendor after any engine change.</li>
 <li><code>LICENSE.note</code> must list every vendored crate and its license
 (<code>rextendr::write_license_note()</code>).</li>
 <li>The DESCRIPTION already carries the required
-<code>SystemRequirements: Cargo (Rust's package manager), rustc &gt;= 1.87</code>; keep
+<code>SystemRequirements: Cargo (Rust's package manager), rustc &gt;= 1.89</code>; keep
 the version in sync with the workspace MSRV.</li>
 <li>Stage the standalone package first — <code>scripts/r_cran_prep.sh &lt;dir&gt; [--vendor]</code> embeds a self-contained <code>rete-core</code> via <code>cargo package</code>
 (the path dependency climbs out of the package, so an unstaged

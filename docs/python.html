@@ -785,12 +785,14 @@ that for you and knows the <code>.jelly</code> suffix. A text argument with <cod
 <a href="interop.html">Interop</a>), in both directions.</p>
 <p><strong>Reading.</strong> In Turtle and TriG, <code>&lt;&lt; s p o &gt;&gt;</code> is a quoted triple under
 RDF-star and a <em>reifier</em> under RDF 1.2 — the same bytes, two graphs — so the
-build calls take <code>quoted_triple_syntax</code>: <code>"rdf-star"</code> (the default, what every
-earlier release read) or <code>"rdf12"</code> (<code>&lt;&lt;( s p o )&gt;&gt;</code> triple terms, <code>&lt;&lt; … &gt;&gt;</code>
-reifiers, <code>{| … |}</code> annotations, <code>"…"@lang--dir</code> literals). N-Triples, N-Quads
-and RDF/XML ignore it. <code>"trig"</code> is a format too, and <code>.trig</code> a known suffix.</p>
-<pre><code class="language-python">g = rete.open(rete.build(ttl_text, "ttl", quoted_triple_syntax="rdf12"))
-rete.Builder().add_file("dump.trig", quoted_triple_syntax="rdf12").run()
+build calls take <code>quoted_triple_syntax</code>: <code>"rdf12"</code> (the default since 0.8.0:
+<code>&lt;&lt;( s p o )&gt;&gt;</code> triple terms, <code>&lt;&lt; … &gt;&gt;</code> reifiers, <code>{| … |}</code> annotations,
+<code>"…"@lang--dir</code> literals) or <code>"rdf-star"</code> (what earlier releases read by
+default). N-Triples, N-Quads and RDF/XML ignore it. <code>"trig"</code> is a format too, and
+<code>.trig</code> a known suffix. With the argument left out, a Turtle/TriG source that
+uses <code>&lt;&lt; s p o &gt;&gt;</code> and has no <code>VERSION</code> directive raises a <code>UserWarning</code>.</p>
+<pre><code class="language-python">g = rete.open(rete.build(ttl_text, "ttl"))
+rete.Builder().add_file("dump.trig", quoted_triple_syntax="rdf-star").run()
 </code></pre>
 <p><strong>Writing.</strong> <code>Graph.to_nquads()</code> spells a quoted triple as the RDF 1.2 triple
 term <code>&lt;&lt;( s p o )&gt;&gt;</code> by default, which Oxigraph/pyoxigraph 0.5 and Jena 5 load;

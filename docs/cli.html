@@ -866,35 +866,30 @@ grammar and RFC 3987 disallow. It is <strong>off</strong> by default and the bui
 default is a warning.</p>
 <p><a id="quoted-triple-syntax-on-input"></a>
 <strong>Quoted triples on input (<code>--quoted-triple-syntax</code>).</strong> The same flag name and
-the same two values <code>rete export</code> takes, pointed the other way: which surface a
+the same two values <code>rete export</code> takes, pointed the other way: what a
 <code>&lt;&lt; … &gt;&gt;</code> in a <strong>Turtle or TriG</strong> input <em>means</em>. <code>rete validate</code> takes it too.</p>
 <table><thead><tr><th>value</th><th><code>&lt;&lt; s p o &gt;&gt;</code> reads as</th><th><code>&lt;&lt;( s p o )&gt;&gt;</code> reads as</th></tr></thead><tbody>
-<tr><td><code>rdf-star</code> (default)</td><td>a <strong>quoted triple</strong> — one term, subject or object position</td><td>a syntax error</td></tr>
-<tr><td><code>rdf12</code></td><td>a <strong>reifier</strong>: <code>_:r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code> plus a statement about <code>_:r</code></td><td>a <strong>triple term</strong>, object position only</td></tr>
+<tr><td><code>rdf12</code> (default)</td><td>a <strong>reifier</strong>: <code>_:r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code> plus a statement about <code>_:r</code></td><td>a <strong>triple term</strong>, object position only</td></tr>
+<tr><td><code>rdf-star</code></td><td>a <strong>quoted triple</strong> — one term, subject or object position</td><td>a syntax error</td></tr>
 </tbody></table>
-<p>The same file parses into <strong>two different graphs</strong> under the two values. That is
-not a rete quirk — RDF-star and RDF 1.2 genuinely give <code>&lt;&lt; s p o &gt;&gt;</code> different
-meanings, and nothing in the bytes says which one the author meant, so it cannot
-be detected and has to be told.</p>
-<p><code>rdf12</code> also reads the rest of RDF 1.2 Turtle: <code>{| … |}</code> annotations (which
-expand to a reifier carrying the annotation's properties) and <code>"…"@lang--dir</code>
-directional literals.</p>
-<p><strong>Why the input default is <code>rdf-star</code> while the export default is <code>rdf12</code>.</strong>
-They answer different questions. Export asks <em>who can read this?</em> — and current
-parsers want RDF 1.2. Input asks <em>what did the author mean?</em>, where the two
-possible mistakes are not equal:</p>
-<ul>
-<li>An RDF-star file read as <code>rdf12</code> <strong>parses</strong>, and gives you a different graph.
-Silently. That is the failure this flag exists to prevent, and it is the same
-one <a href="https://github.com/caviri/rete/pull/262">#262</a> found on the write side.</li>
-<li>An RDF 1.2 file read as <code>rdf-star</code> is a <strong>hard parse error</strong>, because <code>&lt;&lt;(</code>
-belongs to RDF 1.2 alone. rete detects that case and names the flag in the
-error rather than complaining about a stray <code>(</code>.</li>
-</ul>
-<p>Only one of those is recoverable, so the default is the one that makes the other
-mistake loud. The consequence to know: <code>rete export --format trig</code> writes
-<code>rdf12</code> by default, so re-ingesting rete's own dump takes
-<code>--quoted-triple-syntax rdf12</code> — or export with <code>--quoted-triple-syntax rdf-star</code> and it re-ingests with no flag at all.</p>
+<p>The same file is <strong>two different graphs</strong> under the two values, and nothing in
+the bytes says which one the author meant. <code>rdf12</code> also reads the rest of RDF
+1.2 Turtle: <code>{| … |}</code> annotations and <code>"…"@lang--dir</code> directional literals.</p>
+<p><strong>The default changed in 0.8.0.</strong> Before, it was <code>rdf-star</code>. To keep the old
+reading, pass <code>--quoted-triple-syntax rdf-star</code>.</p>
+<p><strong>The one case to watch.</strong> An RDF-star file read as RDF 1.2 still parses, with a
+different graph. So when a Turtle or TriG input uses <code>&lt;&lt; s p o &gt;&gt;</code>, has no
+<code>VERSION "1.2"</code> (or <code>@version "1.2"</code>) directive, and you did not pass the flag,
+rete says so, once per input, on stderr:</p>
+<pre><code>warning: claims.ttl: `&lt;&lt; s p o &gt;&gt;` was read as an RDF 1.2 reifier (`_:r rdf:reifies &lt;&lt;( s p o )&gt;&gt;`): the input has no `VERSION "1.2"` and no quoted-triple syntax was chosen. If it was written for RDF-star, where it is a quoted triple, read it as RDF-star: pass `--quoted-triple-syntax rdf-star`.
+</code></pre>
+<p>The build record counts such inputs (<code>counts.reifier_notices</code>). Passing either
+value, a version directive, or using only <code>&lt;&lt;( s p o )&gt;&gt;</code> keeps it quiet. The
+check reads the same bytes the parser reads, as they stream past, so it costs no
+second pass over a large file.</p>
+<p>A build of <code>rete-core</code> without the <code>rdf12-turtle</code> feature has no RDF 1.2
+Turtle parser: it still reads plain Turtle/TriG, and refuses <code>&lt;&lt;</code>, <code>{|</code> and the
+rest with an error that names the feature.</p>
 <p><strong>N-Triples, N-Quads and RDF/XML ignore the flag.</strong> Their reader is rete's own,
 it has accepted both <code>&lt;&lt; s p o &gt;&gt;</code> and <code>&lt;&lt;( s p o )&gt;&gt;</code> since 0.3.2, and RDF 1.2
 N-Triples has no reifier syntax for <code>&lt;&lt; … &gt;&gt;</code> to be — so there is no ambiguity
@@ -1498,8 +1493,8 @@ anywhere else. <code>--strict</code> turns the report into a non-zero exit.</p>
 <a href="#quoted-triple-syntax-on-input"><code>build</code></a>, which makes <code>validate</code> the cheap way
 to ask <em>which surface is this file actually in?</em> — the counts differ, because
 the graphs do:</p>
-<pre><code class="language-sh">rete validate claims.ttl                               # 2 statement(s)  — &lt;&lt; &gt;&gt; is a quoted triple
-rete validate claims.ttl --quoted-triple-syntax rdf12  # 4 statement(s)  — &lt;&lt; &gt;&gt; is a reifier
+<pre><code class="language-sh">rete validate claims.ttl                                # 4 statement(s)  — &lt;&lt; &gt;&gt; is a reifier
+rete validate claims.ttl --quoted-triple-syntax rdf-star  # 2 statement(s)  — &lt;&lt; &gt;&gt; is a quoted triple
 </code></pre>
 <h3 id="invalid-iris">Invalid IRIs</h3>
 <p>rete's N-Triples/N-Quads reader is deliberately tolerant: it stores whatever
@@ -1747,14 +1742,14 @@ byte-for-byte the same under either value.</p>
 RDF-star, and legal rete — has no RDF 1.2 spelling at all, so the export
 refuses it by name and points at <code>--quoted-triple-syntax rdf-star</code>, rather
 than writing a dump no parser will accept.</li>
-<li><strong>Reading a dump back takes the matching input surface.</strong> <code>rete build</code> and
-<code>rete validate</code> accept the <em>same</em> <code>--quoted-triple-syntax</code> flag with the same
-two values (see <a href="#quoted-triple-syntax-on-input">above</a>), but their default is
-<code>rdf-star</code>, not <code>rdf12</code> — so a default <code>--format trig</code> or <code>--format ttl</code> dump
-containing triple terms needs <code>rete build --quoted-triple-syntax rdf12</code>. The
-export says so on stderr when it writes one. <code>--format nq</code> round-trips with no
-flag in either surface: that reader is rete's own tokenizer and takes both
-spellings unconditionally.</li>
+<li><strong>Reading a dump back.</strong> <code>rete build</code> and <code>rete validate</code> accept the <em>same</em>
+<code>--quoted-triple-syntax</code> flag with the same two values (see
+<a href="#quoted-triple-syntax-on-input">above</a>) and, since 0.8.0, the same default,
+<code>rdf12</code>. So a default <code>--format trig</code> or <code>--format ttl</code> dump builds back into
+the same graph with no flag. An <code>rdf-star</code> dump needs
+<code>--quoted-triple-syntax rdf-star</code> on the way in, and the export says so on
+stderr when it writes one. <code>--format nq</code> round-trips with no flag in either
+surface: that reader is rete's own tokenizer and takes both spellings.</li>
 </ul>
 <p><code>--format jsonld</code> and <code>--format hdt</code> have no term kind for a quoted triple at
 all and <strong>refuse</strong> a file that contains one, naming <code>--format trig</code>. They used
@@ -2004,7 +1999,7 @@ range.</p>
 <code>?name</code> is a variable (terms may not contain spaces).</p>
 <pre><code class="language-sh">rete bgp data.rete "?x &lt;http://ex/knows&gt; ?y . ?y &lt;http://ex/knows&gt; ?z"
 </code></pre>
-<h3 id="rete-sparql-file-query----query-file-path---json---entail---union-default-graph---memory-budget-mb-n"><code>rete sparql &lt;file&gt; ("&lt;query&gt;" | --query-file &lt;path&gt;) [--json] [--entail] [--union-default-graph] [--memory-budget-mb N]</code></h3>
+<h3 id="rete-sparql-file-query----query-file-path---json---entail---union-default-graph---memory-budget-mb-n---max-rows-held-n---max-fetch-mb-n---timeout-s-s---max-result-rows-n"><code>rete sparql &lt;file&gt; ("&lt;query&gt;" | --query-file &lt;path&gt;) [--json] [--entail] [--union-default-graph] [--memory-budget-mb N] [--max-rows-held N] [--max-fetch-mb N] [--timeout-s S] [--max-result-rows N]</code></h3>
 <p>Run SPARQL: <code>SELECT</code> / <code>ASK</code> / <code>CONSTRUCT</code> / <code>DESCRIBE</code>. With <code>--json</code>, emit
 standard SPARQL Results JSON (for <code>SELECT</code>/<code>ASK</code>). See <a href="sparql.html">SPARQL support</a>.</p>
 <p><code>--entail</code> turns on <strong>OWL 2 QL reasoning</strong>: the query is rewritten so the answer
@@ -2039,6 +2034,11 @@ is merged in memory first, and a <code>materialized-union</code> hint on stderr 
 The same flag is on <code>rete sparql-url</code>, <code>rete federate</code> (each source) and
 <code>rete serve</code> (every query the endpoint answers). See
 <a href="sparql.html#union-default-graph">Union default graph</a>.</p>
+<p><code>--max-rows-held</code>, <code>--max-fetch-mb</code>, <code>--timeout-s</code> and <code>--max-result-rows</code> stop a
+query that would exhaust memory or run on, with an error that names the limit
+(<code>query budget exceeded: intermediate rows … &gt; limit …</code>) instead of a killed
+process. None is set by default. Also on <code>rete sparql-url</code>. See
+<a href="sparql.html#limits">Query limits</a>.</p>
 <pre><code class="language-sh">rete sparql data.rete "PREFIX e: &lt;http://ex/&gt; SELECT ?p (COUNT(?f) AS ?n) WHERE { ?p e:knows ?f } GROUP BY ?p"
 rete sparql data.rete "SELECT ?o WHERE { ?o a &lt;…/Aves&gt; }" --entail    # ontology-aware
 </code></pre>
