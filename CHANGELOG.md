@@ -9,7 +9,7 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 - **A DuckDB extension: SQL over `.rete` files.** `clients/duckdb` is a Rust
   extension on DuckDB's stable C API, so one binary per platform loads in
-  DuckDB 1.2.0 and later. A class is a table and a predicate a column
+  DuckDB 1.3.0 and later. A class is a table and a predicate a column
   (`rete_tables`, `rete_columns`, `rete_table`, with LIST columns for repeated
   predicates and types read from the values); `rete_sparql` returns a SPARQL
   result as a table and `rete_triples` (or `FROM 'x.rete'`) the triples. Local
