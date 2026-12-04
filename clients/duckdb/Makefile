@@ -17,12 +17,16 @@ include extension-ci-tools/makefiles/c_api_extensions/rust.Makefile
 
 configure: venv platform extension_version
 
-debug: build_extension_library_debug build_extension_with_metadata_debug
-release: build_extension_library_release build_extension_with_metadata_release
-
 # The SQL tests read graphs built from test/data/*.nt by the engine this
-# extension links (the repository tracks sources, not .rete files).
+# extension links (the repository tracks sources, not .rete files). They are
+# built with the extension, not with the tests: CI runs the build step in the
+# compiler's environment (MSVC on Windows) and the test step outside it, where
+# cargo would rebuild the C dependencies (zstd, ring) and find no compiler.
 FIXTURES=$(patsubst %.nt,%.rete,$(wildcard test/data/*.nt))
+
+debug: build_extension_library_debug build_extension_with_metadata_debug fixtures
+release: build_extension_library_release build_extension_with_metadata_release fixtures
+
 test/data/%.rete: test/data/%.nt
 	cargo run --release --quiet --example fixture -- $< $@
 fixtures: $(FIXTURES)
