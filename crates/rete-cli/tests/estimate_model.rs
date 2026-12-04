@@ -99,10 +99,12 @@ fn graph(papers: u64) -> String {
 }
 
 /// Size of every file under `dir`. A file with two names (the build keeps a
-/// checkpoint's files under `keep/` as hard links) occupies the disk once.
+/// checkpoint's files under `keep/` as hard links) occupies the disk once: by
+/// inode where the platform gives one, else `keep/` is left out.
 fn dir_bytes(dir: &Path) -> u64 {
     let mut total = 0;
-    let mut seen = std::collections::HashSet::new();
+    #[cfg(unix)]
+    let mut seen: std::collections::HashSet<(u64, u64)> = std::collections::HashSet::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else {
@@ -110,7 +112,13 @@ fn dir_bytes(dir: &Path) -> u64 {
         };
         for e in rd.flatten() {
             match e.metadata() {
-                Ok(m) if m.is_dir() => stack.push(e.path()),
+                Ok(m) if m.is_dir() => {
+                    #[cfg(not(unix))]
+                    if e.file_name() == "keep" {
+                        continue;
+                    }
+                    stack.push(e.path())
+                }
                 Ok(m) => {
                     #[cfg(unix)]
                     {
@@ -119,7 +127,6 @@ fn dir_bytes(dir: &Path) -> u64 {
                             continue;
                         }
                     }
-                    let _ = &mut seen;
                     total += m.len();
                 }
                 Err(_) => {}
