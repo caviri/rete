@@ -8,6 +8,14 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 ### Added
 - **A memory-bounded build can be stopped and resumed.** `rete build --memory-budget-mb N` with an output file keeps its spill and a `state.json` of checkpoints (each sealed chunk, the merge, the remap, each permutation, the quad, text, label and card stages); SIGTERM/SIGINT or any error stops it with exit code 75 and prints the command that continues it. `--resume` continues and writes the same bytes as an uninterrupted build (apart from the build record); `--discard-spill` starts over; `--no-checkpoint` keeps the old behaviour. A changed input, option or state version is refused, naming the field. On 20 M triples at 512 MiB checkpointing took 126 s against 114 s and the spill peak was 494 MiB against 457 MiB. A stop inside the remap or the final write repeats that stage; inside the dictionary merge it loses at most two minutes of merging. See [the CLI reference](docs/cli.md).
 
+- **`rete.federate` for Python, and federation in `rete-core`.** The routing and
+  merge of `rete federate` moved into `rete_core::federate`, so every client can
+  use them; Python gets `rete.federate(sources, query)` over open graphs, paths
+  or URLs, with the same modifier rules as the CLI (`disjoint=` for `COUNT` and
+  `SUM`). `rete federate` now takes `--max-rows-held`, `--max-fetch-mb`,
+  `--timeout-s` and `--max-result-rows`, applied to each source. A federated ASK
+  or CONSTRUCT whose sources are all pruned now answers false or no triples
+  instead of an empty SELECT.
 - **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
   The interface and every name from the graphs follow the language (EN, ES,
   DE). A third graph holds hourly weather for the site from two public

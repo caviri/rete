@@ -2579,13 +2579,21 @@ only the tiles the query routes to.</p>
 rete sparql-url https://host/data.rete --query-file lookup.rq   # a long query
 </code></pre>
 <h2 id="federation">Federation</h2>
-<h3 id="rete-federate-sources---query-sparql----query-file-path---json---no-route---disjoint---union-default-graph"><code>rete federate &lt;sources…&gt; (--query "&lt;SPARQL&gt;" | --query-file &lt;path&gt;) [--json] [--no-route] [--disjoint] [--union-default-graph]</code></h3>
+<h3 id="rete-federate-sources---query-sparql----query-file-path---json---no-route---disjoint---union-default-graph---max-rows-held-n---max-fetch-mb-n---timeout-s-s---max-result-rows-n"><code>rete federate &lt;sources…&gt; (--query "&lt;SPARQL&gt;" | --query-file &lt;path&gt;) [--json] [--no-route] [--disjoint] [--union-default-graph] [--max-rows-held N] [--max-fetch-mb N] [--timeout-s S] [--max-result-rows N]</code></h3>
 <p>Run one SPARQL query across several <code>.rete</code> <strong>sources</strong> — local file paths and/or
 <code>http(s)://</code> URLs, mixed — and merge the results at the <strong>term (string) level</strong>:
-<code>SELECT</code> rows are unioned + deduped, <code>ASK</code> is OR'd across sources, <code>CONSTRUCT</code>
-triples are unioned + deduped. <strong>Routing</strong> (default on) reads each source's
+<code>SELECT</code> is a bag union (a source's own repeated rows are kept; the same row from
+several sources counts once under <code>DISTINCT</code>, as the sum under <code>--disjoint</code>, else as
+its largest count over the sources), <code>ASK</code> is OR'd across sources, <code>CONSTRUCT</code>
+triples are unioned (a set). <strong>Routing</strong> (default on) reads each source's
 predicate set from its summary (index never touched) and <strong>prunes</strong> sources whose
-predicates are disjoint from the query's; <code>--no-route</code> queries every source.
+predicates are disjoint from the query's; <code>--no-route</code> queries every source. The query limits (see
+<a href="sparql.html#limits">Query limits</a>) bound the federation as a whole: <code>--timeout-s</code> is one
+deadline across the sources (each gets what is left, none starts after it), <code>--max-fetch-mb</code>
+one fetch budget (the bytes a source's open fetches count, checked after that source),
+and <code>--max-result-rows</code> and <code>--max-rows-held</code> also count the merged rows as they are
+absorbed. A budget run past fails the command with the same error and exit code 1 as
+<code>rete sparql</code>.
 Per-source diagnostics and the queried/pruned tally go to stderr.</p>
 <p>Each source opens the way a single-source query opens it: a URL <strong>lazily</strong>, as
 <code>sparql-url</code> does (dictionary chunks and index tiles fetched as the query

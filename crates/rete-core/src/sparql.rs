@@ -35,7 +35,8 @@ pub use diag::{warnings_json, QueryWarning, WarningSeverity};
 use eval::{
     ask_solution, instantiate, raw_solutions, run_select, run_select_communities, run_select_ids,
 };
-pub use fedmerge::FederationPlan;
+pub use fedmerge::{FederationPlan, RowMerge};
+pub(crate) use lower::query_predicates_and_form;
 use lower::{lower_pattern, lower_select, parse_query};
 pub use lower::{parse_select, query_predicates};
 pub use par_agg::{query_threads, set_query_threads, sharded_queries};
