@@ -98,9 +98,11 @@ fn graph(papers: u64) -> String {
     s
 }
 
-/// Size of every file under `dir`.
+/// Size of every file under `dir`. A file with two names (the build keeps a
+/// checkpoint's files under `keep/` as hard links) occupies the disk once.
 fn dir_bytes(dir: &Path) -> u64 {
     let mut total = 0;
+    let mut seen = std::collections::HashSet::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else {
@@ -109,7 +111,17 @@ fn dir_bytes(dir: &Path) -> u64 {
         for e in rd.flatten() {
             match e.metadata() {
                 Ok(m) if m.is_dir() => stack.push(e.path()),
-                Ok(m) => total += m.len(),
+                Ok(m) => {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::MetadataExt;
+                        if !seen.insert((m.dev(), m.ino())) {
+                            continue;
+                        }
+                    }
+                    let _ = &mut seen;
+                    total += m.len();
+                }
                 Err(_) => {}
             }
         }

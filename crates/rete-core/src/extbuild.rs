@@ -1284,7 +1284,12 @@ fn core_fingerprint(opts: &ExternalBuildOptions) -> std::collections::BTreeMap<S
 /// `RETE_TEST_RUN_ROWS`): a build's chunks and sort runs cut small, so that a
 /// test of the CLI with a small input has many of each. Never set in use.
 fn test_knob(name: &str) -> Option<u64> {
-    std::env::var(name).ok()?.trim().parse().ok().filter(|&n| n > 0)
+    std::env::var(name)
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+        .filter(|&n| n > 0)
 }
 
 /// A statement into the running digest of what the sealed chunks hold.
@@ -2903,7 +2908,11 @@ fn index_chain(
     )
 }
 
-/// [`index_chain`] that also calls `after(i, sections so far, the next
+/// The hook of `index_chain_ck`, called after each permutation.
+type AfterPerm<'a> =
+    dyn FnMut(usize, &[TiledSection], &[RunFile], u64) -> Result<(), ExtBuildError> + 'a;
+
+/// A resumable `index_permutations`: also calls `after(i, sections so far, the next
 /// permutation's runs, the unique triple count)` as permutation `order[i]`
 /// finishes: where a resumable build writes its checkpoint.
 #[allow(clippy::too_many_arguments)]
@@ -2916,7 +2925,7 @@ fn index_chain_ck(
     prefix: &str,
     observe: &mut dyn FnMut(crate::index::IndexPermutation, IdTriple) -> std::io::Result<()>,
     done: &mut dyn FnMut(crate::index::IndexPermutation, u64),
-    after: &mut dyn FnMut(usize, &[TiledSection], &[RunFile], u64) -> Result<(), ExtBuildError>,
+    after: &mut AfterPerm,
 ) -> Result<(Vec<TiledSection>, u64), ExtBuildError> {
     let mut runs = runs;
     let mut sections = Vec::with_capacity(order.len());

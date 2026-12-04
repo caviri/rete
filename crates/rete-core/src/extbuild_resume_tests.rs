@@ -424,7 +424,7 @@ fn resume_refuses_what_is_not_the_same_build() {
     fx.build(&fx.quads, &out, Some(true), None, |_| {}).unwrap();
     fx.build(&fx.quads, &out2, Some(true), None, |_| {})
         .unwrap();
-    assert_eq!(std::fs::read(&out).unwrap().len() > 0, true);
+    assert!(!std::fs::read(&out).unwrap().is_empty());
 }
 
 #[test]

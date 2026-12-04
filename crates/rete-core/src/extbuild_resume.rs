@@ -151,6 +151,9 @@ pub enum CallerEvent<'a> {
     Restore(Stage, &'a str),
 }
 
+/// The caller's hook: sees each checkpoint event, returns its blob.
+pub type CallerHook = Box<dyn FnMut(CallerEvent<'_>) -> Option<String>>;
+
 /// How a build is made resumable: see [`crate::extbuild::ExternalBuildOptions::resume`].
 pub struct ResumeOptions {
     /// `--resume`: continue the interrupted build of this output. Without it a
@@ -162,7 +165,7 @@ pub struct ResumeOptions {
     /// The inputs, in reading order.
     pub inputs: Vec<InputSig>,
     /// The caller's part of a checkpoint.
-    pub caller: Option<Box<dyn FnMut(CallerEvent<'_>) -> Option<String>>>,
+    pub caller: Option<CallerHook>,
 }
 
 impl ResumeOptions {

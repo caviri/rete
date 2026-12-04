@@ -779,9 +779,12 @@ impl InputTap {
             format: self.format.into(),
             compression: self.gzip.get().then(|| "gzip".into()),
             bytes: Some(self.bytes.get()),
-            blake3: Some(self.fixed.borrow().clone().unwrap_or_else(|| {
-                self.hasher.borrow().finalize().to_hex().to_string()
-            })),
+            blake3: Some(
+                self.fixed
+                    .borrow()
+                    .clone()
+                    .unwrap_or_else(|| self.hasher.borrow().finalize().to_hex().to_string()),
+            ),
         }
     }
 }

@@ -1324,7 +1324,8 @@ pub(crate) fn build_external_cmd(
                 )
             })
             .collect();
-        let (rec, audit, info, outcome) = (rec.clone(), audit.clone(), info.clone(), outcome.clone());
+        let (rec, audit, info, outcome) =
+            (rec.clone(), audit.clone(), info.clone(), outcome.clone());
         o.caller = Some(Box::new(move |ev| {
             caller_state(ev, &rec, &audit, &info, &outcome)
         }));

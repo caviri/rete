@@ -42,11 +42,18 @@ fn write_inputs(dir: &Path) -> Vec<PathBuf> {
                 2 => format!("\"{i}\"^^<http://www.w3.org/2001/XMLSchema#integer>"),
                 3 => format!("\"lang {}\"@en", i % 31),
                 4 => format!("_:b{}", i % 53),
-                _ => format!("<<( <http://ex/s{}> <http://ex/p1> <http://ex/o{}> )>>", i % 17, i % 5),
+                _ => format!(
+                    "<<( <http://ex/s{}> <http://ex/p1> <http://ex/o{}> )>>",
+                    i % 17,
+                    i % 5
+                ),
             }
         ));
         if i % 7 == 0 {
-            target.push_str(&format!("{s} {LABEL} \"Label of {s} variant {}\" .\n", i % 3));
+            target.push_str(&format!(
+                "{s} {LABEL} \"Label of {s} variant {}\" .\n",
+                i % 3
+            ));
         }
         if i % 5 == 0 {
             target.push_str(&format!("{s} {RDF_TYPE} <http://ex/C{}> .\n", i % 4));
@@ -176,7 +183,11 @@ fn a_build_stopped_anywhere_resumes_to_the_same_file() {
     let case = Case::new();
     // the reference: no checkpoints at all, the build as it was
     let reference = case.out("reference.rete");
-    let o = case.run(&reference, &["--no-checkpoint", "--card", "--title", "T"], None);
+    let o = case.run(
+        &reference,
+        &["--no-checkpoint", "--card", "--title", "T"],
+        None,
+    );
     assert!(o.status.success(), "{}", stderr(&o));
     let want = stripped(&reference);
     assert!(
@@ -192,7 +203,11 @@ fn a_build_stopped_anywhere_resumes_to_the_same_file() {
     let o = case.run(&whole, &["--card", "--title", "T"], None);
     assert!(o.status.success(), "{}", stderr(&o));
     assert_eq!(stripped(&whole), want, "checkpoints changed the output");
-    assert!(case.spills().is_empty(), "a finished build left {:?}", case.spills());
+    assert!(
+        case.spills().is_empty(),
+        "a finished build left {:?}",
+        case.spills()
+    );
 
     let mut failures = Vec::new();
     for point in POINTS {
@@ -214,7 +229,10 @@ fn a_build_stopped_anywhere_resumes_to_the_same_file() {
             failures.push(format!("{point}: no resume command in\n{err}"));
         }
         if out.exists() || case.spills().len() != 1 {
-            failures.push(format!("{point}: output or spill wrong: {:?}", case.spills()));
+            failures.push(format!(
+                "{point}: output or spill wrong: {:?}",
+                case.spills()
+            ));
         }
         let resumed = case.run(&out, &["--card", "--title", "T", "--resume"], None);
         if !resumed.status.success() {
@@ -228,7 +246,10 @@ fn a_build_stopped_anywhere_resumes_to_the_same_file() {
             }
         }
         if !case.spills().is_empty() {
-            failures.push(format!("{point}: spill outlived the build: {:?}", case.spills()));
+            failures.push(format!(
+                "{point}: spill outlived the build: {:?}",
+                case.spills()
+            ));
             let _ = std::fs::remove_dir_all(case.dir.path().join("tmp"));
             std::fs::create_dir(case.dir.path().join("tmp")).unwrap();
         }
@@ -240,7 +261,10 @@ fn a_build_stopped_anywhere_resumes_to_the_same_file() {
 fn stopped_twice_and_resumed_twice() {
     let case = Case::new();
     let reference = case.out("reference.rete");
-    assert!(case.run(&reference, &["--no-checkpoint"], None).status.success());
+    assert!(case
+        .run(&reference, &["--no-checkpoint"], None)
+        .status
+        .success());
     let out = case.out("out.rete");
     let first = case.run(&out, &[], Some("after:chunking@3"));
     assert_eq!(first.status.code(), Some(75), "{}", stderr(&first));
@@ -265,8 +289,15 @@ fn refusals_name_what_differs() {
     let plain = case.run(&out, &[], None);
     assert_eq!(plain.status.code(), Some(1));
     let e = stderr(&plain);
-    assert!(e.contains("--resume") && e.contains("--discard-spill"), "{e}");
-    assert_eq!(case.spills().len(), 1, "the refused build removed the spill");
+    assert!(
+        e.contains("--resume") && e.contains("--discard-spill"),
+        "{e}"
+    );
+    assert_eq!(
+        case.spills().len(),
+        1,
+        "the refused build removed the spill"
+    );
 
     // a changed option
     let o = {
@@ -283,9 +314,17 @@ fn refusals_name_what_differs() {
         "{e}"
     );
     let o = case.run(&out, &["--resume", "--permutations", "3"], None);
-    assert!(stderr(&o).contains("option permutations differs"), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("option permutations differs"),
+        "{}",
+        stderr(&o)
+    );
     let o = case.run(&out, &["--resume", "--strict"], None);
-    assert!(stderr(&o).contains("option strict differs"), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("option strict differs"),
+        "{}",
+        stderr(&o)
+    );
 
     // a changed input
     let mut text = std::fs::read_to_string(&case.inputs[0]).unwrap();
@@ -348,7 +387,10 @@ fn a_damaged_spill_is_refused_with_the_file_named() {
         .collect();
     files.sort();
     let (len, victim) = files.pop().unwrap();
-    let f = std::fs::OpenOptions::new().write(true).open(&victim).unwrap();
+    let f = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&victim)
+        .unwrap();
     f.set_len(len / 2).unwrap();
     drop(f);
     let o = case.run(&out, &["--resume"], None);
@@ -367,7 +409,10 @@ fn a_damaged_spill_is_refused_with_the_file_named() {
 fn a_resumed_build_may_use_another_budget() {
     let case = Case::new();
     let reference = case.out("reference.rete");
-    assert!(case.run(&reference, &["--no-checkpoint"], None).status.success());
+    assert!(case
+        .run(&reference, &["--no-checkpoint"], None)
+        .status
+        .success());
     let out = case.out("out.rete");
     let s = case.run(&out, &[], Some("after:merged"));
     assert_eq!(s.status.code(), Some(75));
@@ -382,8 +427,18 @@ fn a_resumed_build_may_use_another_budget() {
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", stderr(&o));
-    assert!(stderr(&o).contains("memory budget is 96 MiB now, it was 64 MiB"), "{}", stderr(&o).lines().filter(|l| l.contains("budget") || l.contains("resum")).collect::<Vec<_>>().join("
-"));
+    assert!(
+        stderr(&o).contains("memory budget is 96 MiB now, it was 64 MiB"),
+        "{}",
+        stderr(&o)
+            .lines()
+            .filter(|l| l.contains("budget") || l.contains("resum"))
+            .collect::<Vec<_>>()
+            .join(
+                "
+"
+            )
+    );
     assert_eq!(stripped(&out), stripped(&reference));
 }
 
@@ -396,8 +451,14 @@ fn sigterm_pauses_the_build_and_resume_finishes_it() {
     use std::process::{Command, Stdio};
     let case = Case::new();
     let reference = case.out("reference.rete");
-    assert!(case.run(&reference, &["--no-checkpoint"], None).status.success());
-    for (signal, point) in [("TERM", "after:chunking@2:sleep"), ("INT", "in:perm@2:sleep")] {
+    assert!(case
+        .run(&reference, &["--no-checkpoint"], None)
+        .status
+        .success());
+    for (signal, point) in [
+        ("TERM", "after:chunking@2:sleep"),
+        ("INT", "in:perm@2:sleep"),
+    ] {
         let out = case.out("out.rete");
         let _ = std::fs::remove_file(&out);
         let mut child = Command::new(env!("CARGO_BIN_EXE_rete"))
@@ -438,7 +499,11 @@ fn sigterm_pauses_the_build_and_resume_finishes_it() {
         assert!(rest.contains("--resume"), "{rest}");
         let resumed = case.run(&out, &["--resume"], None);
         assert!(resumed.status.success(), "{}", stderr(&resumed));
-        assert_eq!(stripped(&out), stripped(&reference), "SIG{signal} at {point}");
+        assert_eq!(
+            stripped(&out),
+            stripped(&reference),
+            "SIG{signal} at {point}"
+        );
         assert!(case.spills().is_empty());
     }
 }
