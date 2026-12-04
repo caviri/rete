@@ -1872,7 +1872,12 @@ body.cardfocus-open { overflow: hidden; }
 /* A real toggle switch (the Labels control). */
 .switch-ctl { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none;
   font-size: 12px; font-weight: 650; color: var(--ink); white-space: nowrap; padding-bottom: 3px; }
-.switch-ctl > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+/* The real checkbox lies over the whole switch, invisible, inside its own
+   label (position: relative): a click anywhere on the switch lands on it, wherever
+   the label is laid out. A 1px input placed by the nearest positioned ancestor
+   could fall under another control (the toolbar regroup put two of them there). */
+.switch-ctl { position: relative; }
+.switch-ctl > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
 .switch-ctl .switch { position: relative; flex: 0 0 auto; width: 34px; height: 19px; border-radius: 999px;
   background: var(--line-strong, #c5d2cc); transition: background .15s ease; }
 .switch-ctl .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px;
