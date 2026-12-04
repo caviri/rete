@@ -750,9 +750,10 @@ the browser engine fetches nothing. Use the CLI's <code>--context</code> for tha
 <h3 id="rdf-12-and-quoted-triples">RDF 1.2 and quoted triples</h3>
 <p>The CLI's <code>--quoted-triple-syntax</code> vocabulary and defaults, in both directions.
 <code>build(text, "ttl" | "trig", { quotedTripleSyntax })</code> reads Turtle/TriG
-<code>&lt;&lt; s p o &gt;&gt;</code> as a quoted triple under <code>"rdf-star"</code> (the default, as before) or
-as RDF 1.2 under <code>"rdf12"</code> (<code>&lt;&lt;( s p o )&gt;&gt;</code> triple terms, <code>&lt;&lt; … &gt;&gt;</code> reifiers,
-<code>{| … |}</code> annotations). <code>nquads()</code> / <code>writeNQuads()</code> / <code>toNQuads()</code> take
+<code>&lt;&lt; s p o &gt;&gt;</code> as RDF 1.2 under <code>"rdf12"</code> (the default since 0.8.0: <code>&lt;&lt;( s p o )&gt;&gt;</code>
+triple terms, <code>&lt;&lt; … &gt;&gt;</code> reifiers, <code>{| … |}</code> annotations) or as a quoted triple
+under <code>"rdf-star"</code>. With the option left out, text that uses <code>&lt;&lt; s p o &gt;&gt;</code> and
+has no <code>VERSION</code> directive logs a <code>console.warn</code>. <code>nquads()</code> / <code>writeNQuads()</code> / <code>toNQuads()</code> take
 <code>{ quotedTripleSyntax }</code> too, defaulting to <code>"rdf12"</code>: a quoted triple is
 written as the RDF 1.2 triple term <code>&lt;&lt;( s p o )&gt;&gt;</code>, which Oxigraph 0.5 and
 Jena 5 load, and a subject-position one (no RDF 1.2 spelling) makes the stream

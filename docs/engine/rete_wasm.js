@@ -1570,16 +1570,18 @@ export function build_with_card(text, format, card_json) {
  * [`build_with_card`], reading Turtle/TriG `<< … >>` in the named surface —
  * the browser half of `rete build --quoted-triple-syntax`, same two values:
  *
- * - `"rdf-star"` (or `""`): `<< s p o >>` is a quoted triple. Byte-identical
- *   to [`build_with_card`].
- * - `"rdf12"`: the **RDF 1.2** reader. `<<( s p o )>>` is a triple term,
- *   `<< s p o >>` a reifier (a blank node `rdf:reifies` the triple term),
- *   `{| … |}` an annotation, `"…"@lang--dir` a directional literal.
+ * - `"rdf12"` (or `""`, the default): the **RDF 1.2** reader. `<<( s p o )>>`
+ *   is a triple term, `<< s p o >>` a reifier (a blank node `rdf:reifies` the
+ *   triple term), `{| … |}` an annotation, `"…"@lang--dir` a directional
+ *   literal. Byte-identical to [`build_with_card`].
+ * - `"rdf-star"`: `<< s p o >>` is a quoted triple, as every release before
+ *   0.8 read it by default.
  *
  * The same Turtle file is two different graphs under the two values, and
- * nothing in the bytes says which was meant, so the caller chooses. N-Triples
- * and N-Quads ignore the choice (their reader takes both spellings). Anything
- * else is refused by name.
+ * nothing in the bytes says which was meant, so the caller can choose (see
+ * [`reifier_notice`] for telling a caller who did not). N-Triples and N-Quads
+ * ignore the choice (their reader takes both spellings). Anything else is
+ * refused by name.
  * @param {string} text
  * @param {string} format
  * @param {string} card_json
@@ -2489,6 +2491,39 @@ export function register_local_file(url, blob) {
     const ret = wasm.register_local_file(ptr0, len0, blob);
     if (ret[1]) {
         throw takeFromExternrefTable0(ret[0]);
+    }
+}
+
+/**
+ * Does this Turtle/TriG text use `<< s p o >>` with no `VERSION` directive? Under
+ * the default RDF 1.2 surface that is read as a reifier, which is not what an
+ * RDF-star author meant. A host that did not choose a surface should show
+ * [`reifier_notice_text`] when this is true.
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function reifier_notice(text) {
+    const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.reifier_notice(ptr0, len0);
+    return ret !== 0;
+}
+
+/**
+ * The sentence to show when [`reifier_notice`] is true; the caller finishes it
+ * with its own spelling of the opt-out (`quotedTripleSyntax: "rdf-star"`).
+ * @returns {string}
+ */
+export function reifier_notice_text() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+        const ret = wasm.reifier_notice_text();
+        deferred1_0 = ret[0];
+        deferred1_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
     }
 }
 

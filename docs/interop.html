@@ -677,36 +677,30 @@ anything on <code>oxttl</code> 0.1).</p>
 <p><strong>The same flag reads.</strong> <code>rete build</code> and <code>rete validate</code> take
 <code>--quoted-triple-syntax</code> with the same two values, so Turtle and TriG go both
 ways too:</p>
-<pre><code class="language-sh">rete build claims.ttl -o claims.rete                               # &lt;&lt; s p o &gt;&gt; is a quoted triple
-rete build claims.ttl -o claims.rete --quoted-triple-syntax rdf12  # &lt;&lt; s p o &gt;&gt; is a REIFIER
+<pre><code class="language-sh">rete build claims.ttl -o claims.rete                                 # &lt;&lt; s p o &gt;&gt; is a REIFIER
+rete build claims.ttl -o claims.rete --quoted-triple-syntax rdf-star # &lt;&lt; s p o &gt;&gt; is a quoted triple
 </code></pre>
 <p>Those two commands read the same file into <strong>different graphs</strong>, and both are
 right — RDF-star and RDF 1.2 assign that syntax different meanings, and nothing
 in the bytes says which. <code>rdf12</code> additionally reads RDF 1.2's <code>&lt;&lt;( s p o )&gt;&gt;</code>
 triple terms, <code>{| … |}</code> annotations and <code>"…"@lang--dir</code> literals.</p>
-<p>The <strong>input</strong> default is <code>rdf-star</code>, not <code>rdf12</code>, and the asymmetry with the
-export default is deliberate. An RDF-star file read as RDF 1.2 <em>parses</em> and
-gives you the wrong graph; an RDF 1.2 file read as RDF-star cannot parse at all,
-because <code>&lt;&lt;(</code> is RDF 1.2's alone — and rete names the flag in the error:</p>
-<pre><code>Error: claims.ttl: turtle: Parser error at line 2 column 13: ( is not a valid RDF quoted triple subject: (
-hint: this input contains `&lt;&lt;(`, the RDF 1.2 triple-term syntax — which is what `rete export`
-writes by default. Reading it takes `--quoted-triple-syntax rdf12`; the default, `rdf-star`,
-reads `&lt;&lt; s p o &gt;&gt;` as a quoted triple instead.
-</code></pre>
-<p>Only one of the two mistakes is recoverable, so the default is the one that
-makes the other one loud. The price is that rete's own default TriG/Turtle dump
-needs <code>--quoted-triple-syntax rdf12</code> to come back in; <code>--format nq</code> needs
-nothing, and neither does an <code>--quoted-triple-syntax rdf-star</code> dump.</p>
+<p>The <strong>input</strong> default is <code>rdf12</code>, like the export default, so <code>rete export</code> →
+<code>rete build</code> reproduces the graph with no flag. Before 0.8.0 it was <code>rdf-star</code>.
+The risk is the file written for RDF-star, which parses as RDF 1.2 into a
+different graph. rete warns once per input when it sees <code>&lt;&lt; s p o &gt;&gt;</code>, no
+<code>VERSION "1.2"</code> and no flag; <code>--quoted-triple-syntax rdf-star</code> gives the
+RDF-star reading. An RDF-star dump (<code>--quoted-triple-syntax rdf-star</code> on export)
+needs the same flag to come back in; <code>--format nq</code> needs nothing.</p>
 <h3 id="rete-as-a-translator-between-the-two-worlds">rete as a translator between the two worlds</h3>
 <p>With a surface flag on both ends, <code>rete build</code> and <code>rete export</code> compose into a
 converter — the two standards' formats, through one graph model that is a
 superset of both:</p>
 <pre><code class="language-sh"># RDF-star Turtle  -&gt;  RDF 1.2 TriG
-rete build legacy-star.ttl -o tmp.rete --no-pyramid
+rete build legacy-star.ttl -o tmp.rete --no-pyramid --quoted-triple-syntax rdf-star
 rete export tmp.rete --format trig &gt; modern-rdf12.trig
 
 # RDF 1.2 TriG  -&gt;  RDF-star N-Quads (for a consumer still on the older stack)
-rete build modern-rdf12.trig -o tmp.rete --no-pyramid --quoted-triple-syntax rdf12
+rete build modern-rdf12.trig -o tmp.rete --no-pyramid
 rete export tmp.rete --format nq --quoted-triple-syntax rdf-star &gt; legacy-star.nq
 </code></pre>
 <p>Both directions are lossless for the terms involved, because both surfaces land
@@ -730,8 +724,8 @@ refuse a file that contains any.</li>
 </ul>
 <p>The RDF 1.2 Turtle/TriG <strong>reader</strong> is the <code>rdf12-turtle</code> Cargo feature: on by
 default for every native build, and on in the browser engine too. In the
-playground's builder it is the <strong>Quoted triples: RDF 1.2</strong> choice (RDF-star stays
-the default); from JavaScript it is
+playground's builder it is the <strong>Quoted triples</strong> choice (RDF 1.2 is the
+default); from JavaScript it is
 <code>build_with_card_syntax(text, format, cardJson, "rdf12")</code>. <code>oxttl</code> 0.2 brings
 <code>oxrdf</code> 0.3, which labels anonymous blank nodes with random ids drawn through
 getrandom 0.3; the browser engine takes those from <code>crypto.getRandomValues</code>, the
