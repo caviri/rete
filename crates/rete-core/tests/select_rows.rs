@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use rete_core::ingest::{assemble_dataset_with_opts, RawQuad};
 use rete_core::{
-    eval_query, eval_select_rows, QueryOpts, QueryOutput, RangeReader, Rete, SliceReader,
+    eval_query, eval_select_rows, eval_select_rows_streaming, QueryOpts, QueryOutput, RangeReader,
+    Rete, RowSink, SliceReader,
 };
 
 /// The bytes every read asked for.
@@ -223,5 +224,170 @@ fn a_page_decodes_the_chunks_of_its_own_terms() {
     assert!(
         used * 3 < whole,
         "a sorted first page read {used} B, decoding every row {whole} B"
+    );
+}
+
+/// A sink that keeps what it is handed: `(vars, rows, total)` per call, and
+/// the bytes the reader had been asked for when the first rows came.
+struct Kept {
+    wanted: usize,
+    due: bool,
+    calls: Vec<(Vec<String>, Vec<String>, usize)>,
+    reader: Option<Bytes>,
+    read_at_first_rows: Option<u64>,
+}
+
+impl Kept {
+    fn new(wanted: usize, due: bool) -> Self {
+        Kept {
+            wanted,
+            due,
+            calls: Vec::new(),
+            reader: None,
+            read_at_first_rows: None,
+        }
+    }
+    fn rows(&self) -> Vec<String> {
+        self.calls.iter().flat_map(|c| c.1.clone()).collect()
+    }
+}
+
+impl RowSink for Kept {
+    fn wanted(&self) -> usize {
+        self.wanted
+    }
+    fn due(&mut self) -> bool {
+        self.due
+    }
+    fn rows(&mut self, vars: &[String], rows: Vec<rete_core::Binding>, total: usize) {
+        if !rows.is_empty() && self.read_at_first_rows.is_none() {
+            self.read_at_first_rows = self.reader.as_ref().map(|r| *r.asked.lock().unwrap());
+        }
+        self.calls.push((
+            vars.to_vec(),
+            rows.into_iter().map(|b| format!("{b:?}")).collect(),
+            total,
+        ));
+    }
+}
+
+#[test]
+fn the_rows_handed_over_while_a_select_runs_are_its_first_rows() {
+    let bytes = image();
+    let rete = Rete::open(&bytes).unwrap();
+    let ns = "PREFIX ex: <http://example.org/> ";
+    for q in [
+        "SELECT ?s ?o WHERE { ?s ex:name ?o }",
+        "SELECT * WHERE { ?s ex:name ?o . OPTIONAL { ?s ex:alt ?a } }",
+        "SELECT ?s ?a WHERE { ?s ex:type ex:T3 . OPTIONAL { ?s ex:alt ?a } }",
+        "SELECT DISTINCT ?t WHERE { ?s ex:type ?t }",
+        "SELECT ?s (STRLEN(?o) AS ?l) WHERE { ?s ex:name ?o FILTER(?s < ex:s/00100) }",
+        "SELECT ?s ?o WHERE { ?s ex:name ?o } LIMIT 70 OFFSET 13",
+        "SELECT ?s WHERE { ?s ex:alt ?a FILTER(CONTAINS(?a, \"Alt 1999\")) }",
+        "SELECT ?x WHERE { ?s ex:nothing ?x }",
+    ] {
+        let q = format!("{ns}{q}");
+        let plain = paged(&rete, &q, 1000);
+        for (wanted, due) in [(100, false), (100, true), (5, false), (0, true)] {
+            let mut sink = Kept::new(wanted, due);
+            let h = eval_select_rows_streaming(&rete, &q, QueryOpts::default(), &mut sink)
+                .unwrap_or_else(|e| panic!("{q}: {e}"));
+            // The result is the one without a sink.
+            let all: Vec<String> = h
+                .page(&rete, 0, h.len())
+                .into_iter()
+                .map(|b| format!("{b:?}"))
+                .collect();
+            assert_eq!((h.vars().to_vec(), all), plain, "{q} ({wanted}, {due})");
+            // What was handed over is its first rows, in order, at most `wanted`.
+            let got = sink.rows();
+            let n = got.len();
+            assert!(n <= wanted, "{q}: {n} rows handed over, {wanted} wanted");
+            assert_eq!(got[..], plain.1[..n], "{q} ({wanted}, {due})");
+            // Without a clock, every wanted row that surfaced in a batch that
+            // doubled went out, so at least half of them.
+            if !due && !h.is_empty() && wanted > 0 {
+                assert!(
+                    2 * n >= wanted.min(h.len()),
+                    "{q}: {n} of {wanted} handed over"
+                );
+            }
+            // The totals only grow, and never past the result.
+            let totals: Vec<usize> = sink.calls.iter().map(|c| c.2).collect();
+            assert!(totals.windows(2).all(|w| w[0] < w[1]), "{q}: {totals:?}");
+            assert!(
+                totals.last().is_none_or(|&t| t <= h.len()),
+                "{q}: {totals:?}"
+            );
+            // Each batch's variables name the projection (for SELECT *, the
+            // variables bound so far, as the handle names them in the end).
+            for (vars, _, _) in &sink.calls {
+                if q.contains("SELECT *") {
+                    assert!(vars.iter().all(|v| h.vars().contains(v)), "{q}: {vars:?}");
+                } else {
+                    assert_eq!(vars[..], h.vars()[..], "{q}");
+                }
+            }
+            // Doubling batches: a handful of decode rounds, not one per row.
+            if !due {
+                let rounds = sink.calls.iter().filter(|c| !c.1.is_empty()).count();
+                assert!(rounds <= 9, "{q}: {rounds} rounds for {n} rows");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_aggregate_or_an_order_hands_over_nothing() {
+    let bytes = image();
+    let rete = Rete::open(&bytes).unwrap();
+    let ns = "PREFIX ex: <http://example.org/> ";
+    for q in [
+        "SELECT ?s ?o WHERE { ?s ex:name ?o } ORDER BY DESC(?s) LIMIT 50 OFFSET 7",
+        "SELECT ?s ?o WHERE { ?s ex:note ?o } ORDER BY ?o",
+        "SELECT ?t (COUNT(*) AS ?n) WHERE { ?s ex:type ?t } GROUP BY ?t",
+        "SELECT (COUNT(*) AS ?n) WHERE { ?s ex:type ?t }",
+    ] {
+        let q = format!("{ns}{q}");
+        let mut sink = Kept::new(100, true);
+        let h = eval_select_rows_streaming(&rete, &q, QueryOpts::default(), &mut sink).unwrap();
+        assert!(sink.calls.is_empty(), "{q}: {} calls", sink.calls.len());
+        let all: Vec<String> = h
+            .page(&rete, 0, h.len())
+            .into_iter()
+            .map(|b| format!("{b:?}"))
+            .collect();
+        assert_eq!((h.vars().to_vec(), all), paged(&rete, &q, 1000), "{q}");
+    }
+    // Not a SELECT: refused, as without a sink.
+    let mut sink = Kept::new(100, true);
+    assert!(
+        eval_select_rows_streaming(&rete, "ASK { ?s ?p ?o }", QueryOpts::default(), &mut sink)
+            .is_err()
+    );
+}
+
+#[test]
+fn over_a_lazy_file_the_first_rows_come_before_the_scan_has_read_it_all() {
+    let bytes = image();
+    let rec = Bytes::new(bytes.clone());
+    let lazy = Rete::open_ranged_lazy_with(rec.clone(), rete_core::HEADER_LEN as u64).unwrap();
+    rec.take();
+    // Every literal is looked at; one subject in 50 matches.
+    let q = "SELECT ?s ?o WHERE { ?s <http://example.org/name> ?o FILTER(CONTAINS(?o, \"0 \")) }";
+    let mut sink = Kept::new(25, false);
+    sink.reader = Some(rec.clone());
+    let h = eval_select_rows_streaming(&lazy, q, QueryOpts::default(), &mut sink).unwrap();
+    let whole = rec.take();
+    let first = sink.read_at_first_rows.expect("rows were handed over");
+    eprintln!(
+        "first rows after {first} B; the query read {whole} B; {} rows",
+        h.len()
+    );
+    assert!(h.len() > 25, "{} rows", h.len());
+    assert_eq!(sink.rows()[..], rows(&lazy, q).1[..sink.rows().len()]);
+    assert!(
+        first * 4 < whole,
+        "the first rows came after {first} B of the {whole} B the query read"
     );
 }
