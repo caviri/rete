@@ -459,6 +459,7 @@ const G2 = [
   ["check_worldcup", "desktop lazy DEFAULT (async) · worldcup ex=0 · live R2", 120000, true],
   ["check_lazy_async", "desktop lazy async-forced · mtg GROUP BY · live R2", 240000, true],
   ["check_sync_read", "desktop lazy SYNC-forced · worldcup squad · live R2", 120000, true],
+  ["check_stream_rows", "streamed rows: a slow remote SELECT shows its first rows while it runs (async + sync reader, Table + Cards), the result replaces them, Cancel keeps them, ORDER BY shows none", 300000, false],
   ["check_ios_default", "iPhone UA → auto sync routing + query runs", 120000, true],
   ["check_settings_mobile", "phone-viewport Settings (no overflow, storage, session)", 120000, false],
   ["check_copy", "clipboard: parse-error Copy-log + share button", 90000, false],
