@@ -276,7 +276,7 @@ Tools that only read:
 | `sql_query` | the rows of SQL over the graph's tables (the [SQL tab](#sql)); 50 by default, 500 at most |
 | `run_cypher` | the rows of a read-only Cypher query, with the SPARQL it ran; names come from the dataset's schema |
 | `find_entities` | labels that start with some letters, with their IRIs |
-| `read_page` | the text the active tab shows |
+| `read_page` | the text the active tab shows and its result line; in the Cypher tab also the query and the SPARQL it becomes |
 | `describe_dataset` | one answer about a dataset: what it is, its size and licence, its example queries by title, its largest classes |
 | `get_settings` | output view, strategy, reasoning, concurrent reads, kept byte ranges, theme |
 | `get_cache` | how much of each remote file the browser holds, and the whole files cached |

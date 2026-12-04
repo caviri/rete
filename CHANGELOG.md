@@ -140,7 +140,8 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   work as they do for SPARQL. A name that is not in the schema is an error that
   says which names are. The CLI and the browser share one translator, now in
   rete-core, exported to JavaScript as `cypher_to_sparql`; agents get a
-  `run_cypher` WebMCP tool. See [the guide](docs/playground-guide.md#cypher).
+  `run_cypher` WebMCP tool, and `read_page` in the Cypher tab returns the
+  query, its SPARQL and the result line. See [the guide](docs/playground-guide.md#cypher).
 
 ### Changed
 
