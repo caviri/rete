@@ -86,6 +86,7 @@ fn fixture(n: usize) -> Vec<RawQuad> {
 fn small_units() {
     crate::extbuild::TEST_SPLIT.with(|c| c.set(Some((24 * 1024, 1 << 13))));
     crate::extbuild::TEST_RUNS.with(|c| c.set(Some((700, 700))));
+    crate::extbuild::TEST_MERGE_EVERY.with(|c| c.set(Some(120)));
     crate::extsort::TEST_RUN_BYTES.with(|c| c.set(Some(1 << 11)));
 }
 
@@ -191,7 +192,12 @@ const POINTS: &[(&str, u64)] = &[
     ("after:chunking", 1),
     ("after:chunking", 3),
     ("after:chunked", 1),
+    ("in:merge", 1),
     ("in:merge", 2),
+    ("in:merge", 5),
+    ("after:merge-part", 1),
+    ("after:merge-part", 2),
+    ("after:merge-part", 4),
     ("after:merged", 1),
     ("in:remap", 2),
     ("after:remapped", 1),
@@ -512,6 +518,63 @@ fn a_damaged_spill_file_is_detected_not_consumed() {
     }
 }
 
+/// The dictionary merge checkpoints itself part-way: a build stopped inside
+/// it, after the files have grown past the last checkpoint, goes on from that
+/// checkpoint (not from the chunks), and a damaged byte of what the checkpoint
+/// covers is refused with the file's name.
+#[test]
+fn the_dictionary_merge_resumes_part_way() {
+    let fx = Fx::new("midmerge", 2400);
+    let plain = fx.out("plain.rete");
+    fx.build(&fx.quads, &plain, None, None, |_| {}).unwrap();
+    let want = std::fs::read(&plain).unwrap();
+    let out = fx.out("out.rete");
+    fx.build(&fx.quads, &out, Some(false), Some(("in:merge", 6)), |_| {})
+        .unwrap_err();
+    let dir = fx.spill_dirs().remove(0);
+    let state = std::fs::read_to_string(dir.join("state.json")).unwrap();
+    assert!(
+        state.contains("\"merge_part\": {") && state.contains("\"growing\": true"),
+        "no merge checkpoint in the state"
+    );
+    let sig: serde_json::Value = serde_json::from_str(&state).unwrap();
+    let grew = sig["files"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(_, v)| v["growing"].as_bool() == Some(true))
+        .filter(|(n, v)| {
+            std::fs::metadata(dir.join(n)).map(|m| m.len()).unwrap_or(0)
+                > v["size"].as_u64().unwrap()
+        })
+        .count();
+    assert!(grew > 0, "the merge did not run past its checkpoint");
+    fx.build(&fx.quads, &out, Some(true), None, |_| {}).unwrap();
+    assert_eq!(std::fs::read(&out).unwrap(), want);
+    assert!(fx.spill_dirs().is_empty());
+
+    // a flipped byte inside what the checkpoint covers
+    let out2 = fx.out("out2.rete");
+    fx.build(
+        &fx.quads,
+        &out2,
+        Some(false),
+        Some(("after:merge-part", 3)),
+        |_| {},
+    )
+    .unwrap_err();
+    let dir = fx.spill_dirs().remove(0);
+    let victim = dir.join("keep").join("g.shared.raw");
+    let mut b = std::fs::read(&victim).unwrap();
+    let mid = b.len() / 2;
+    b[mid] ^= 0xff;
+    std::fs::write(&victim, b).unwrap();
+    let e = fx
+        .build(&fx.quads, &out2, Some(true), None, |_| {})
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("damaged") && e.contains("g.shared.raw"), "{e}");
+}
 /// Resuming with a different memory budget is allowed (the usual reason a
 /// build stopped is that it ran out of memory) and gives the same file.
 #[test]

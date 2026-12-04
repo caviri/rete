@@ -364,6 +364,8 @@ thread_local! {
     /// `(triple run, quad run)` lengths, in records, for tests that need many
     /// sort runs through [`build_external`].
     pub(crate) static TEST_RUNS: std::cell::Cell<Option<(usize, usize)>> = const { std::cell::Cell::new(None) };
+    /// A merge checkpoint every this many steps of the dictionary merge.
+    pub(crate) static TEST_MERGE_EVERY: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
     /// The chunk working-set cap ([`CHUNK_WORKING_FRACTION`] of the budget),
     /// for tests that make a small graph's dictionary seal its chunks.
     pub(crate) static TEST_WORKING: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
@@ -730,8 +732,21 @@ where
             2 * shared as u64 + subj as u64 + obj as u64 + pred as u64 + c.graph_terms as u64
         });
         progress::begin(Phase::Dictionary, Some(carriers.sum()), Unit::Terms);
+        let ck = journal.is_some().then(|| MergeCk {
+            journal: &mut journal,
+            tmp_keep: &tmp.keep,
+            resume: snap0.merge_part.clone(),
+            every: std::time::Duration::from_secs(120),
+            every_ticks: {
+                let k = test_knob("RETE_TEST_MERGE_EVERY");
+                #[cfg(test)]
+                let k = k.or_else(|| TEST_MERGE_EVERY.with(|c| c.get()));
+                k
+            },
+            last: std::time::Instant::now(),
+        });
         let (merged, remaps) =
-            merge_dictionaries_with(&tmp, &chunks, &schema_preds, budget, &promoted)?;
+            merge_dictionaries_with(&tmp, &chunks, &schema_preds, budget, &promoted, ck)?;
         drop(promoted);
         ckpt_stage(&mut journal, &tmp, &mut resume_cfg, Stage::Merged, |s| {
             s.merged = Some(ckpt::merged_snap(&merged, remaps.n_shared()));
@@ -1903,6 +1918,18 @@ struct SpaceStream {
 
 impl SpaceStream {
     fn new(a: TermFileReader, b: TermFileReader, shared: u32) -> Result<Self, std::io::Error> {
+        Self::new_from(a, b, shared, None)
+    }
+
+    /// A stream that, given `from`, first reads past the terms before it,
+    /// counting them (they have ids) without yielding them: `Some(Some(t))`
+    /// stops at the first term not before `t`, `Some(None)` reads past them all.
+    fn new_from(
+        a: TermFileReader,
+        b: TermFileReader,
+        shared: u32,
+        from: Option<Option<&str>>,
+    ) -> Result<Self, std::io::Error> {
         let mut s = SpaceStream {
             a,
             b,
@@ -1915,6 +1942,17 @@ impl SpaceStream {
         };
         s.a_next = s.a.next()?;
         s.b_next = s.b.next()?;
+        if let Some(from) = from {
+            let before = |t: &String| from.is_none_or(|f| ORDER.cmp_str(t, f).is_lt());
+            while s.a_next.as_ref().is_some_and(before) {
+                s.a_rank += 1;
+                s.a_next = s.a.next()?;
+            }
+            while s.b_next.as_ref().is_some_and(before) {
+                s.b_rank += 1;
+                s.b_next = s.b.next()?;
+            }
+        }
         Ok(s)
     }
 
@@ -2062,7 +2100,7 @@ fn merge_dictionaries(
     tmp: &TmpDir,
     chunks: &[ChunkInfo],
 ) -> Result<(MergedDict, RemapStore), ExtBuildError> {
-    merge_dictionaries_with(tmp, chunks, &[], 64 << 20, &[])
+    merge_dictionaries_with(tmp, chunks, &[], 64 << 20, &[], None)
 }
 
 /// A candidate of [`select_frequent_objects`], ordered **worst first**: fewer
@@ -2212,6 +2250,31 @@ fn select_frequent_objects(
     Ok(promoted.into_iter().map(|f| f.term).collect())
 }
 
+/// What the node merge of the dictionary needs to checkpoint itself part-way:
+/// the journal, the checkpoint it resumes from, and when it is due.
+struct MergeCk<'a> {
+    journal: &'a mut Option<crate::extbuild_resume::Journal>,
+    tmp_keep: &'a std::cell::Cell<bool>,
+    /// The state of the interrupted merge (taken once).
+    resume: Option<crate::extbuild_resume::MergePart>,
+    every: std::time::Duration,
+    /// `RETE_TEST_MERGE_EVERY`: a checkpoint every this many merge steps.
+    every_ticks: Option<u64>,
+    last: std::time::Instant,
+}
+
+impl MergeCk<'_> {
+    fn due(&self, tick: u64) -> bool {
+        if self.journal.is_none() {
+            return false;
+        }
+        match self.every_ticks {
+            Some(n) => tick.is_multiple_of(n),
+            None => tick & 0x3ff == 0 && self.last.elapsed() >= self.every,
+        }
+    }
+}
+
 /// [`merge_dictionaries`], also recording what the SCHEMA pass needs: the
 /// global ids of `schema_preds`, the shared-term count and the literal
 /// prefixes of the shared and object-only sections. `budget` sizes the
@@ -2232,10 +2295,23 @@ fn merge_dictionaries_with(
     schema_preds: &[String],
     budget: u64,
     promoted: &[String],
+    mut ck: Option<MergeCk<'_>>,
 ) -> Result<(MergedDict, RemapStore), ExtBuildError> {
     let k = chunks.len();
+    // A merge that was stopped goes on from its last checkpoint.
+    let part = ck.as_mut().and_then(|c| c.resume.take());
     // The next promoted term the object-only merge will meet.
     let mut next_promoted = promoted.iter().peekable();
+    if let Some(p) = &part {
+        while next_promoted
+            .next_if(|t| {
+                p.next_o
+                    .as_deref()
+                    .is_none_or(|o| ORDER.cmp_str(t, o).is_lt())
+            })
+            .is_some()
+        {}
+    }
     let mut schema_facts = crate::extbuild_sections::MergeFacts {
         pred_ids: vec![None; schema_preds.len()],
         ..Default::default()
@@ -2245,6 +2321,14 @@ fn merge_dictionaries_with(
     // subject-only, object-only), one decoded block of each in memory.
     let counts: Vec<SegCounts> = chunks.iter().map(ChunkInfo::seg_counts).collect();
     let mut remaps = RemapWriter::new(&tmp.dir, &counts, remap_buf_bytes(budget, k));
+    let mut seeds = |n: &str| {
+        ck.as_mut()
+            .and_then(|c| c.journal.as_mut())
+            .and_then(|j| j.take_seed(n))
+    };
+    if let Some(p) = &part {
+        remaps.restore(&p.remap, &mut seeds)?;
+    }
     // A chunk-local id of the subject or object space at or below this is in
     // the chunk's shared section, the same id in both spaces.
     let shared_of = |ci: usize| chunks[ci].section_terms[0];
@@ -2258,15 +2342,19 @@ fn merge_dictionaries_with(
         // Both readers of the shared file open before either stream reads:
         // a stream deletes its file at the end, and an empty one ends at once.
         let (shared_s, shared_o) = (open("shared")?, open("shared")?);
-        subj_streams.push(SpaceStream::new(
+        let from_s = part.as_ref().map(|p| p.next_s.as_deref());
+        let from_o = part.as_ref().map(|p| p.next_o.as_deref());
+        subj_streams.push(SpaceStream::new_from(
             shared_s,
             open("subj")?,
             c.section_terms[0],
+            from_s,
         )?);
-        obj_streams.push(SpaceStream::new(
+        obj_streams.push(SpaceStream::new_from(
             shared_o,
             open("obj")?,
             c.section_terms[0],
+            from_o,
         )?);
     }
     let mut subjects = KWayTerms::new(subj_streams)?;
@@ -2274,17 +2362,64 @@ fn merge_dictionaries_with(
 
     // The three node sections are written as raw front-coded bodies first; the
     // final chunked encoding needs term counts, so bodies spill to tmp.
-    let mut shared_sec = RawSectionWriter::create(tmp.path("g.shared.raw"))?;
-    let mut subj_sec = RawSectionWriter::create(tmp.path("g.subj.raw"))?;
-    let mut obj_sec = RawSectionWriter::create(tmp.path("g.obj.raw"))?;
+    let (mut shared_sec, mut subj_sec, mut obj_sec);
     let mut has_quoted = false;
-
     let mut ranks = [0u32; 3]; // shared, subj-only, obj-only
+    if let Some(p) = &part {
+        let [a, b, c] = p.sections.as_slice() else {
+            return Err(ExtBuildError::Internal("a merge checkpoint is malformed"));
+        };
+        shared_sec = RawSectionWriter::resume(tmp.path("g.shared.raw"), a, &mut seeds)?;
+        subj_sec = RawSectionWriter::resume(tmp.path("g.subj.raw"), b, &mut seeds)?;
+        obj_sec = RawSectionWriter::resume(tmp.path("g.obj.raw"), c, &mut seeds)?;
+        has_quoted = p.has_quoted;
+        ranks = p.ranks;
+        schema_facts.shared_groups = ckpt::groups(&p.shared_groups)
+            .ok_or(ExtBuildError::Internal("a merge checkpoint is malformed"))?;
+        schema_facts.objonly_groups = ckpt::groups(&p.objonly_groups)
+            .ok_or(ExtBuildError::Internal("a merge checkpoint is malformed"))?;
+    } else {
+        shared_sec = RawSectionWriter::create(tmp.path("g.shared.raw"))?;
+        subj_sec = RawSectionWriter::create(tmp.path("g.subj.raw"))?;
+        obj_sec = RawSectionWriter::create(tmp.path("g.obj.raw"))?;
+    }
     let mut s_item = subjects.next()?;
     let mut o_item = objects.next()?;
     let mut merge_tick = 0u64;
     loop {
         merge_tick += 1;
+        if merge_tick & 0xff == 0 {
+            crate::extbuild_resume::failpoint("in:merge")?;
+        }
+        if let Some(c) = ck.as_mut().filter(|c| c.due(merge_tick)) {
+            let mut grow = crate::extbuild_resume::GrowingFiles::new();
+            let sections = vec![
+                shared_sec.checkpoint(&mut grow)?,
+                subj_sec.checkpoint(&mut grow)?,
+                obj_sec.checkpoint(&mut grow)?,
+            ];
+            let remap = remaps.checkpoint(&mut grow)?;
+            let part = crate::extbuild_resume::MergePart {
+                next_s: s_item.as_ref().map(|(t, _)| t.clone()),
+                next_o: o_item.as_ref().map(|(t, _)| t.clone()),
+                ranks,
+                has_quoted,
+                shared_groups: schema_facts.shared_groups.0.to_vec(),
+                objonly_groups: schema_facts.objonly_groups.0.to_vec(),
+                sections,
+                remap,
+            };
+            if let Some(j) = c.journal.as_mut() {
+                j.commit_partial(
+                    crate::extbuild_resume::Stage::Chunked,
+                    |s| s.merge_part = Some(part),
+                    &grow,
+                )?;
+                c.tmp_keep.set(true);
+            }
+            c.last = std::time::Instant::now();
+            crate::extbuild_resume::failpoint("after:merge-part")?;
+        }
         if merge_tick & 0xff == 0 {
             crate::extbuild_resume::failpoint("in:merge")?;
         }
@@ -2489,12 +2624,63 @@ struct RawSectionWriter {
     n: u64,
     body_len: u64,
     /// every restart offset, `u64` little-endian, in order
-    restarts: BufWriter<File>,
+    restarts: HashedAppend,
     restarts_path: PathBuf,
     n_restarts: u64,
     /// the restart offsets' varint bytes, summed: the header's length,
     /// known without reading them back
     restart_varint_bytes: u64,
+}
+
+/// A file written through a buffer, with a running BLAKE3 of every byte, so a
+/// checkpoint can name its length and digest without reading it back.
+struct HashedAppend {
+    w: BufWriter<File>,
+    h: blake3::Hasher,
+    len: u64,
+}
+
+impl HashedAppend {
+    fn create(path: &Path) -> std::io::Result<Self> {
+        Ok(HashedAppend {
+            w: BufWriter::with_capacity(1 << 16, File::create(path)?),
+            h: blake3::Hasher::new(),
+            len: 0,
+        })
+    }
+
+    /// Append after the first `len` bytes of `path`, already hashed into `h`.
+    fn resume(path: &Path, len: u64, h: blake3::Hasher) -> std::io::Result<Self> {
+        let f = std::fs::OpenOptions::new().append(true).open(path)?;
+        if f.metadata()?.len() != len {
+            return Err(std::io::Error::other(
+                "a spill file is not the length checkpointed",
+            ));
+        }
+        Ok(HashedAppend {
+            w: BufWriter::with_capacity(1 << 16, f),
+            h,
+            len,
+        })
+    }
+
+    fn checkpoint(&mut self) -> std::io::Result<(u64, String)> {
+        self.w.flush()?;
+        Ok((self.len, self.h.clone().finalize().to_hex().to_string()))
+    }
+}
+
+impl Write for HashedAppend {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.w.write(buf)?;
+        self.h.update(&buf[..n]);
+        self.len += n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.w.flush()
+    }
 }
 
 struct FinishedSection {
@@ -2528,15 +2714,67 @@ impl RawSectionWriter {
     fn create(path: PathBuf) -> Result<Self, std::io::Error> {
         let restarts_path = path.with_extension("restarts");
         Ok(RawSectionWriter {
-            w: ZWriter::create(&path)?,
+            w: ZWriter::create(&path)?.hashed(),
             path,
             prev: String::new(),
             n: 0,
             body_len: 0,
-            restarts: BufWriter::with_capacity(1 << 16, File::create(&restarts_path)?),
+            restarts: HashedAppend::create(&restarts_path)?,
             restarts_path,
             n_restarts: 0,
             restart_varint_bytes: 0,
+        })
+    }
+
+    /// Continue the writer a checkpoint described: both files are cut back to
+    /// their checkpointed length and hashed up to it.
+    fn resume(
+        path: PathBuf,
+        snap: &crate::extbuild_resume::RawSnap,
+        seeds: &mut dyn FnMut(&str) -> Option<blake3::Hasher>,
+    ) -> Result<Self, std::io::Error> {
+        let restarts_path = path.with_extension("restarts");
+        let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+        let missing = || std::io::Error::other("a merge checkpoint's file has no hash state");
+        let zh = seeds(&name(&path).unwrap_or_default()).ok_or_else(missing)?;
+        let rh = seeds(&name(&restarts_path).unwrap_or_default()).ok_or_else(missing)?;
+        Ok(RawSectionWriter {
+            w: ZWriter::resume_hashed(&path, snap.body_len_bytes, zh)?,
+            path,
+            prev: snap.prev.clone(),
+            n: snap.n,
+            body_len: snap.body_len,
+            restarts: HashedAppend::resume(&restarts_path, snap.restarts_len, rh)?,
+            restarts_path,
+            n_restarts: snap.n_restarts,
+            restart_varint_bytes: snap.restart_varint_bytes,
+        })
+    }
+
+    /// Everything written so far is on disk and hashed: the snapshot, and the
+    /// two files' (name, length, digest).
+    fn checkpoint(
+        &mut self,
+        grow: &mut crate::extbuild_resume::GrowingFiles,
+    ) -> Result<crate::extbuild_resume::RawSnap, std::io::Error> {
+        let (zl, zd) = self.w.checkpoint()?;
+        let (rl, rd) = self.restarts.checkpoint()?;
+        let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+        grow.insert(name(&self.path).unwrap_or_default(), (zl, zd.clone()));
+        grow.insert(
+            name(&self.restarts_path).unwrap_or_default(),
+            (rl, rd.clone()),
+        );
+        Ok(crate::extbuild_resume::RawSnap {
+            prev: self.prev.clone(),
+            n: self.n,
+            body_len: self.body_len,
+            n_restarts: self.n_restarts,
+            restart_varint_bytes: self.restart_varint_bytes,
+            body_len_bytes: zl,
+            body_digest: zd,
+            restarts_len: rl,
+            restarts_digest: rd,
         })
     }
 

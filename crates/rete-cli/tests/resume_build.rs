@@ -124,7 +124,8 @@ impl Case {
         let mut c = rete();
         c.args(self.args(out, extra))
             .env("RETE_TEST_CHUNK_BYTES", "6000")
-            .env("RETE_TEST_RUN_ROWS", "500");
+            .env("RETE_TEST_RUN_ROWS", "500")
+            .env("RETE_TEST_MERGE_EVERY", "150");
         match failpoint {
             Some(f) => c.env("RETE_TEST_FAILPOINT", f),
             None => c.env_remove("RETE_TEST_FAILPOINT"),
@@ -160,7 +161,10 @@ const POINTS: &[&str] = &[
     "after:chunking@1",
     "after:chunking@4",
     "after:chunked",
-    "in:merge@2",
+    "in:merge@1",
+    "in:merge@4",
+    "after:merge-part@1",
+    "after:merge-part@3",
     "after:merged",
     "in:remap@2",
     "after:remapped",
@@ -424,6 +428,7 @@ fn a_resumed_build_may_use_another_budget() {
         .args(args)
         .env("RETE_TEST_CHUNK_BYTES", "6000")
         .env("RETE_TEST_RUN_ROWS", "500")
+        .env("RETE_TEST_MERGE_EVERY", "150")
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", stderr(&o));
@@ -465,6 +470,7 @@ fn sigterm_pauses_the_build_and_resume_finishes_it() {
             .args(case.args(&out, &[]))
             .env("RETE_TEST_CHUNK_BYTES", "6000")
             .env("RETE_TEST_RUN_ROWS", "500")
+            .env("RETE_TEST_MERGE_EVERY", "150")
             .env("RETE_TEST_FAILPOINT", point)
             .stderr(Stdio::piped())
             .spawn()
@@ -521,4 +527,28 @@ fn checkpoints_do_not_change_the_default_output() {
     }
     assert_eq!(stripped(&a), stripped(&b));
     assert!(case.spills().is_empty());
+}
+
+/// The build record carries each phase's own peak RSS, not only the card's.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_record_has_a_peak_rss_for_every_phase() {
+    let case = Case::new();
+    let out = case.out("rec.rete");
+    let o = case.run(&out, &[], None);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let text = rete().arg("card").arg(&out).output().unwrap();
+    let text = String::from_utf8_lossy(&text.stdout).into_owned();
+    let phases: Vec<&str> = text
+        .lines()
+        .skip_while(|l| !l.trim_start().starts_with("phases"))
+        .take(4)
+        .collect();
+    let joined = phases.join(" ");
+    for p in ["parse+chunk", "dictionary", "index_permutations"] {
+        let at = joined.find(p).unwrap_or_else(|| panic!("no {p} in {joined}"));
+        let rest = &joined[at..];
+        let end = rest.find(" · ").unwrap_or(rest.len());
+        assert!(rest[..end].contains("(peak "), "{p} has no peak: {joined}");
+    }
 }

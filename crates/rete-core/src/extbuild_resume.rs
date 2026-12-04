@@ -190,6 +190,57 @@ pub(crate) struct FileSig {
     /// Its length in bytes.
     pub size: u64,
     pub blake3: String,
+    /// A file the build was still appending to when the checkpoint was made:
+    /// its working name may be longer than `size` by the time of a resume,
+    /// which cuts it back to `size` first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub growing: bool,
+}
+
+/// What a checkpoint says about a file the merge is still appending to:
+/// its length and the BLAKE3 of those bytes.
+pub(crate) type GrowingFiles = BTreeMap<String, (u64, String)>;
+
+/// A dictionary section's raw body being written, as the merge checkpoint
+/// records it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct RawSnap {
+    pub prev: String,
+    pub n: u64,
+    pub body_len: u64,
+    pub n_restarts: u64,
+    pub restart_varint_bytes: u64,
+    pub body_len_bytes: u64,
+    pub body_digest: String,
+    pub restarts_len: u64,
+    pub restarts_digest: String,
+}
+
+/// One chunk's remap segment, as the merge checkpoint records it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct SegSnap {
+    pub written: u32,
+    pub max_rank: Option<u32>,
+    pub prev: [u32; 2],
+    pub len: u64,
+    pub digest: String,
+}
+
+/// Where the node merge of the dictionary stood: the last term it finished in
+/// each space, what it has written, every counter that goes on from there.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct MergePart {
+    /// The first term of each space the merge had not handled (`None`: the space is done).
+    pub next_s: Option<String>,
+    pub next_o: Option<String>,
+    pub ranks: [u32; 3],
+    pub has_quoted: bool,
+    pub shared_groups: Vec<u32>,
+    pub objonly_groups: Vec<u32>,
+    /// shared, subject-only, object-only
+    pub sections: Vec<RawSnap>,
+    /// per chunk, per segment
+    pub remap: Vec<Vec<SegSnap>>,
 }
 
 /// A sort run: its base name and segment count.
@@ -286,6 +337,8 @@ pub(crate) struct Snap {
     pub text_seen: Vec<bool>,
     pub chunks: Vec<ChunkSnap>,
     // merge
+    /// The node merge of the dictionary part-way (stage `chunked`).
+    pub merge_part: Option<MergePart>,
     pub merged: Option<MergedSnap>,
     // remap
     pub tri_runs: Vec<RunSnap>,
@@ -448,6 +501,20 @@ fn resume_err(msg: String) -> ExtBuildError {
     ExtBuildError::Resume(msg)
 }
 
+/// BLAKE3 of the whole file, as a hasher that can go on from there.
+fn hash_state(p: &Path) -> std::io::Result<blake3::Hasher> {
+    let mut f = File::open(p)?;
+    let mut h = blake3::Hasher::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h)
+}
 fn hash_file(p: &Path) -> std::io::Result<String> {
     let mut f = File::open(p)?;
     let mut h = blake3::Hasher::new();
@@ -551,6 +618,8 @@ pub(crate) struct Journal {
     linked: HashMap<String, (u64, Option<SystemTime>)>,
     /// Files already hashed and synced, by their stat at the time.
     hashed: HashMap<String, ((u64, Option<SystemTime>), String)>,
+    /// A growing file's BLAKE3 state at the checkpoint resumed from.
+    seeds: HashMap<String, blake3::Hasher>,
     began: std::time::Instant,
     /// Whether `commit` has completed once: from then on the spill is kept.
     pub committed: bool,
@@ -650,6 +719,7 @@ impl Journal {
                     _lock: lock,
                     linked: HashMap::new(),
                     hashed: HashMap::new(),
+                    seeds: HashMap::new(),
                     began,
                     committed: false,
                 };
@@ -673,6 +743,7 @@ impl Journal {
                     _lock: lock,
                     linked: HashMap::new(),
                     hashed: HashMap::new(),
+                    seeds: HashMap::new(),
                     began,
                     committed: true,
                 };
@@ -699,6 +770,8 @@ impl Journal {
             .clamp(1, 8);
         let next = std::sync::atomic::AtomicUsize::new(0);
         let bad: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+        let seeds: std::sync::Mutex<HashMap<String, blake3::Hasher>> =
+            std::sync::Mutex::new(HashMap::new());
         std::thread::scope(|s| {
             for _ in 0..workers {
                 s.spawn(|| loop {
@@ -707,6 +780,49 @@ impl Journal {
                         return;
                     };
                     let p = self.keep.join(name);
+                    if sig.growing {
+                        // The build went on appending after the checkpoint
+                        // (the same inode as the working name): cut it back,
+                        // and keep the hash state to go on from.
+                        let cut = std::fs::OpenOptions::new()
+                            .write(true)
+                            .open(&p)
+                            .and_then(|f| {
+                                f.metadata().and_then(|m| {
+                                    if m.len() > sig.size {
+                                        f.set_len(sig.size)?;
+                                    }
+                                    Ok(())
+                                })
+                            });
+                        if let Err(e) = cut {
+                            let mut b = bad.lock().unwrap();
+                            if b.is_none() {
+                                *b = Some(format!("{name} cannot be cut back ({e})"));
+                            }
+                            continue;
+                        }
+                        match hash_state(&p) {
+                            Ok(h) if h.finalize().to_hex().to_string() == sig.blake3 => {
+                                seeds.lock().unwrap().insert(name.to_string(), h);
+                            }
+                            Ok(_) => {
+                                let mut b = bad.lock().unwrap();
+                                if b.is_none() {
+                                    *b = Some(format!(
+                                        "{name} has changed since the checkpoint (BLAKE3 differs)"
+                                    ));
+                                }
+                            }
+                            Err(e) => {
+                                let mut b = bad.lock().unwrap();
+                                if b.is_none() {
+                                    *b = Some(format!("{name} cannot be read ({e})"));
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     let why = match std::fs::metadata(&p) {
                         Err(_) => Some("is missing".to_string()),
                         Ok(m) if m.len() != sig.size => Some(format!(
@@ -731,6 +847,7 @@ impl Journal {
                 });
             }
         });
+        self.seeds = seeds.into_inner().unwrap();
         if let Some(b) = bad.into_inner().unwrap() {
             return Err(resume_err(format!(
                 "the spill is damaged: {b}. It cannot be resumed; `--discard-spill` removes it"
@@ -781,6 +898,34 @@ impl Journal {
         caller: Option<String>,
         f: impl FnOnce(&mut Snap),
     ) -> Result<(), ExtBuildError> {
+        self.commit_with(stage, caller, f, None)
+    }
+
+    /// [`commit`](Self::commit), part-way through a stage that appends to
+    /// some files (`grow`: their lengths and digests, from the writers) and
+    /// consumes the inputs of the checkpoint before it, which stay named: a
+    /// file of the last manifest that has left the directory is carried over.
+    pub(crate) fn commit_partial(
+        &mut self,
+        stage: Stage,
+        f: impl FnOnce(&mut Snap),
+        grow: &GrowingFiles,
+    ) -> Result<(), ExtBuildError> {
+        self.commit_with(stage, None, f, Some(grow))
+    }
+
+    /// The hash state of a growing file at the checkpoint resumed from.
+    pub(crate) fn take_seed(&mut self, name: &str) -> Option<blake3::Hasher> {
+        self.seeds.remove(name)
+    }
+
+    fn commit_with(
+        &mut self,
+        stage: Stage,
+        caller: Option<String>,
+        f: impl FnOnce(&mut Snap),
+        grow: Option<&GrowingFiles>,
+    ) -> Result<(), ExtBuildError> {
         // 1. the files now in the directory, hashed (the new ones) and synced
         let mut now: BTreeMap<String, FileSig> = BTreeMap::new();
         let mut cur_stat: HashMap<String, (u64, Option<SystemTime>)> = HashMap::new();
@@ -795,6 +940,27 @@ impl Journal {
             }
             let sig = (m.len(), m.modified().ok());
             cur_stat.insert(name.clone(), sig);
+            if let Some((len, digest)) = grow.and_then(|g| g.get(&name)) {
+                // A file being appended to: the writer knows its digest.
+                if *len != sig.0 {
+                    return Err(ExtBuildError::Internal(
+                        "a growing spill file is not the length its writer reported",
+                    ));
+                }
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(e.path())?
+                    .sync_all()?;
+                now.insert(
+                    name,
+                    FileSig {
+                        size: *len,
+                        blake3: digest.clone(),
+                        growing: true,
+                    },
+                );
+                continue;
+            }
             let digest = match self.hashed.get(&name) {
                 Some((s, d)) if *s == sig => d.clone(),
                 _ => {
@@ -814,11 +980,47 @@ impl Journal {
                 FileSig {
                     size: sig.0,
                     blake3: digest,
+                    growing: false,
                 },
             );
         }
+        // Inputs the stage has consumed since the checkpoint before: still
+        // named, still in keep/.
+        let mut carried: Vec<String> = Vec::new();
+        if grow.is_some() {
+            for (name, sig) in &self.state.files {
+                if !now.contains_key(name) && !sig.growing && self.keep.join(name).exists() {
+                    now.insert(name.clone(), sig.clone());
+                    carried.push(name.clone());
+                }
+            }
+        }
         // 2. a second name for each, in keep/
         for name in now.keys() {
+            if carried.contains(name) {
+                continue;
+            }
+            if now[name].growing {
+                // the same inode under both names: nothing to refresh
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    let same = match (
+                        std::fs::metadata(self.dir.join(name)),
+                        std::fs::metadata(self.keep.join(name)),
+                    ) {
+                        (Ok(a), Ok(b)) => a.ino() == b.ino() && a.dev() == b.dev(),
+                        _ => false,
+                    };
+                    if same {
+                        continue;
+                    }
+                }
+                let dst = self.keep.join(name);
+                let _ = std::fs::remove_file(&dst);
+                link_or_copy(&self.dir.join(name), &dst)?;
+                continue;
+            }
             let cur = cur_stat[name];
             if self.linked.get(name) == Some(&cur) && self.keep.join(name).exists() {
                 continue;

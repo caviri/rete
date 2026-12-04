@@ -131,6 +131,12 @@ pub struct Trace {
     /// Wall-clock time per phase, in the order each phase first ended. A phase
     /// that ends more than once (a lap per permutation, say) is summed.
     pub phases: Vec<(Phase, Duration)>,
+    /// Peak resident set size per phase, in bytes, where the collector
+    /// sampled it ([`Collector::start_sampling_rss`]): the highest `VmRSS` seen
+    /// between the phase's previous lap and its own, or the kernel's `VmHWM`
+    /// when that rose in between. A phase that laps more than once keeps its
+    /// highest.
+    pub peaks: Vec<(Phase, u64)>,
     /// Named counters, sorted by name. The memory-bounded build records
     /// `chunks`, `sort_runs`, `merge_passes` and `scratch_peak_bytes`.
     pub counters: Vec<(&'static str, u64)>,
@@ -150,6 +156,78 @@ impl Trace {
 struct State {
     last: std::time::Instant,
     trace: Trace,
+    sampler: Option<RssSampler>,
+    /// `VmHWM` at the previous lap.
+    hwm: Option<u64>,
+}
+
+/// Resident set size of this process now (`VmRSS`) and its high-water mark
+/// (`VmHWM`), in bytes; `None` where there is no procfs.
+#[cfg(not(target_arch = "wasm32"))]
+fn proc_rss() -> (Option<u64>, Option<u64>) {
+    let Ok(s) = std::fs::read_to_string("/proc/self/status") else {
+        return (None, None);
+    };
+    let get = |key: &str| {
+        s.lines()
+            .find(|l| l.starts_with(key))
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|v| v.parse::<u64>().ok())
+            .map(|kb| kb * 1024)
+    };
+    (get("VmRSS:"), get("VmHWM:"))
+}
+
+/// Polls `VmRSS` on a thread, keeping the highest value since it was last
+/// taken: what a phase's peak is read from.
+#[cfg(not(target_arch = "wasm32"))]
+struct RssSampler {
+    max: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl RssSampler {
+    fn start() -> Option<Self> {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        use std::sync::Arc;
+        proc_rss().0?;
+        let max = Arc::new(AtomicU64::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (m, s) = (max.clone(), stop.clone());
+        let thread = std::thread::spawn(move || {
+            while !s.load(Ordering::Relaxed) {
+                if let (Some(rss), _) = proc_rss() {
+                    m.fetch_max(rss, Ordering::Relaxed);
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        Some(RssSampler {
+            max,
+            stop,
+            thread: Some(thread),
+        })
+    }
+
+    /// The highest `VmRSS` since the last call (or the start), and start over.
+    fn take(&self) -> u64 {
+        let now = proc_rss().0.unwrap_or(0);
+        self.max
+            .swap(0, std::sync::atomic::Ordering::Relaxed)
+            .max(now)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for RssSampler {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -166,13 +244,29 @@ pub struct Collector {
 impl Collector {
     /// Start recording on this thread; the first lap is timed from now.
     pub fn start() -> Self {
+        Self::begin(false)
+    }
+
+    /// [`start`](Self::start), also sampling the process's resident set size
+    /// (a thread polls it every 20 ms), so each phase's peak goes in
+    /// [`Trace::peaks`]. Where there is no `/proc`, there are no peaks.
+    pub fn start_sampling_rss() -> Self {
+        Self::begin(true)
+    }
+
+    fn begin(sample: bool) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         ACTIVE.with(|a| {
+            let sampler = if sample { RssSampler::start() } else { None };
             *a.borrow_mut() = Some(State {
                 last: std::time::Instant::now(),
                 trace: Trace::default(),
+                hwm: sampler.as_ref().and_then(|_| proc_rss().1),
+                sampler,
             })
         });
+        #[cfg(target_arch = "wasm32")]
+        let _ = sample;
         Collector {
             _not_send: std::marker::PhantomData,
         }
@@ -213,6 +307,22 @@ pub fn lap(phase: Phase) {
             match s.trace.phases.iter_mut().find(|(p, _)| *p == phase) {
                 Some((_, total)) => *total += d,
                 None => s.trace.phases.push((phase, d)),
+            }
+            if let Some(sampler) = s.sampler.as_ref() {
+                // The kernel's mark, when it rose during the phase, is its
+                // peak exactly; otherwise the highest sample.
+                let mut peak = sampler.take();
+                let (_, hwm) = proc_rss();
+                if let (Some(before), Some(after)) = (s.hwm, hwm) {
+                    if after > before {
+                        peak = peak.max(after);
+                    }
+                }
+                s.hwm = hwm.or(s.hwm);
+                match s.trace.peaks.iter_mut().find(|(p, _)| *p == phase) {
+                    Some((_, m)) => *m = (*m).max(peak),
+                    None => s.trace.peaks.push((phase, peak)),
+                }
             }
         }
     });
