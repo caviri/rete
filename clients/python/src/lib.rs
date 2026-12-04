@@ -21,13 +21,13 @@ use std::sync::Arc;
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
+#[cfg(not(target_os = "emscripten"))]
+use rete_core::parse_sparql_json_results;
 use rete_core::{
     eval_query_with_warnings, results_envelope_json, schema_profile, validate_shacl, warnings_json,
     Binding, BlockCacheReader, CountingReader, DataGraph, FileServices, QueryOpts, RangeReader,
     Rete, ReteGraph, ServiceClient, ShaclShapes, DEFAULT_BLOCK,
 };
-#[cfg(not(target_os = "emscripten"))]
-use rete_core::parse_sparql_json_results;
 
 #[cfg(not(target_os = "emscripten"))]
 use readers::HttpRangeReader;
