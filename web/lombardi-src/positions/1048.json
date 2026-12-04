@@ -10,289 +10,558 @@
    "id": "7248",
    "name": "Ludwig",
    "x": 140,
-   "y": 548
+   "y": 548,
+   "type": "Person"
   },
   {
    "id": "7247",
    "name": "Grand Bahamas Port Authority?",
    "x": 135,
-   "y": 360
+   "y": 360,
+   "type": "Institution"
   },
   {
    "id": "7246",
    "name": "Freeport Construction 1956",
    "x": 292,
-   "y": 515
+   "y": 515,
+   "type": "Institution"
   },
   {
    "id": "7245",
    "name": "Groves",
    "x": 135,
-   "y": 240
+   "y": 240,
+   "type": "Person"
   },
   {
    "id": "7244",
    "name": "Gov't Bahamas",
    "x": 230,
-   "y": 185
+   "y": 185,
+   "type": "Institution"
   },
   {
    "id": "7243",
    "name": "Freeport Bunkeerey",
    "x": 105,
-   "y": 640
+   "y": 640,
+   "type": "Institution"
   },
   {
    "id": "7242",
    "name": "2hotels",
    "x": 255,
-   "y": 670
+   "y": 670,
+   "type": "Institution"
   },
   {
    "id": "7241",
    "name": "Lansburgh mgr",
    "x": 428,
-   "y": 790
+   "y": 790,
+   "type": "Institution"
   },
   {
    "id": "5757",
    "name": "Lansky",
    "x": 575,
-   "y": 800
+   "y": 800,
+   "type": "Person"
   },
   {
    "id": "7240",
    "name": "Orovitz",
    "x": 722,
-   "y": 425
+   "y": 425,
+   "type": "Person"
   },
   {
    "id": "7239",
    "name": "Gr Bah Dev. Co.",
    "x": 900,
-   "y": 405
+   "y": 405,
+   "type": "Institution"
   },
   {
    "id": "7024",
    "name": "Goldsmith",
    "x": 745,
-   "y": 520
+   "y": 520,
+   "type": "Person"
   },
   {
    "id": "7238",
    "name": "Chesler",
    "x": 1000,
-   "y": 240
+   "y": 240,
+   "type": "Person"
   },
   {
    "id": "7237",
    "name": "Cerners",
    "x": 700,
-   "y": 240
+   "y": 240,
+   "type": "Person"
   },
   {
    "id": "7236",
    "name": "Melrose 1969",
    "x": 990,
-   "y": 517
+   "y": 517,
+   "type": "Institution"
   },
   {
    "id": "7235",
    "name": "Bah. Amuse 1963",
    "x": 890,
-   "y": 665
+   "y": 665,
+   "type": "Institution"
   },
   {
    "id": "7234",
    "name": "Bk of Miami Beach",
    "x": 680,
-   "y": 610
+   "y": 610,
+   "type": "Institution"
   },
   {
    "id": "7233",
    "name": "Paradise Realty",
    "x": 970,
-   "y": 935
+   "y": 935,
+   "type": "Institution"
   },
   {
    "id": "7232",
    "name": "Groves/3",
    "x": 838,
-   "y": 900
+   "y": 900,
+   "type": "Person"
   },
   {
    "id": "6814",
    "name": "Mary Carter",
    "x": 550,
-   "y": 1250
+   "y": 1250,
+   "type": "Institution"
   },
   {
    "id": "7231",
    "name": "Hartford",
    "x": 205,
-   "y": 1235
+   "y": 1235,
+   "type": "Person"
   },
   {
    "id": "7230",
    "name": "Paradise Is Bridge Co 2",
    "x": 835,
-   "y": 1225
+   "y": 1225,
+   "type": "Institution"
   },
   {
    "id": "7229",
    "name": "Paradise Island Ltd",
    "x": 738,
-   "y": 1365
+   "y": 1365,
+   "type": "Institution"
   },
   {
    "id": "7228",
    "name": "Groves 45%",
    "x": 635,
-   "y": 1455
+   "y": 1455,
+   "type": "Person"
   },
   {
    "id": "7227",
    "name": "RoyWest",
    "x": 850,
-   "y": 1078
+   "y": 1078,
+   "type": "Institution"
   },
   {
    "id": "7226",
    "name": "PIBC 3",
    "x": 1085,
-   "y": 1210
+   "y": 1210,
+   "type": "Institution"
   },
   {
    "id": "7225",
    "name": "Cosmos Bank",
    "x": 1090,
-   "y": 1075
+   "y": 1075,
+   "type": "Institution"
   },
   {
    "id": "5726",
    "name": "Vesco",
    "x": 1445,
-   "y": 1175
+   "y": 1175,
+   "type": "Institution"
   },
   {
    "id": "7224",
    "name": "Vesco Gulfstream",
    "x": 1470,
-   "y": 1240
+   "y": 1240,
+   "type": "Institution"
   },
   {
    "id": "7223",
    "name": "Alter",
    "x": 1210,
-   "y": 1295
+   "y": 1295,
+   "type": "Institution"
   },
   {
    "id": "7222",
    "name": "Key Biscayne State Ban",
    "x": 1295,
-   "y": 1450
+   "y": 1450,
+   "type": "Institution"
   },
   {
    "id": "7221",
    "name": "Rebozo",
    "x": 1490,
-   "y": 1440
+   "y": 1440,
+   "type": "Person"
   },
   {
    "id": "5715",
    "name": "Nixon",
    "x": 1645,
-   "y": 1430
+   "y": 1430,
+   "type": "Person"
   },
   {
    "id": "7220",
    "name": "Old Bahaman Club",
    "x": 1255,
-   "y": 905
+   "y": 905,
+   "type": "Institution"
   },
   {
    "id": "7219",
    "name": "Paradise Enterprises",
    "x": 955,
-   "y": 995
+   "y": 995,
+   "type": "Institution"
   },
   {
    "id": "7218",
    "name": "Bah Developers Subsid",
    "x": 1140,
-   "y": 260
+   "y": 260,
+   "type": "Institution"
   },
   {
    "id": "6812",
    "name": "Mary Carter/2",
    "x": 1135,
-   "y": 175
+   "y": 175,
+   "type": "Institution"
   },
   {
    "id": "7217",
    "name": "Lucayan Beach Hotel & (Monte Carlo) Casino",
    "x": 1265,
-   "y": 505
+   "y": 505,
+   "type": "Institution"
   },
   {
    "id": "7216",
    "name": "Chester Out",
    "x": 1210,
-   "y": 775
+   "y": 775,
+   "type": "Institution"
   },
   {
    "id": "7215",
    "name": "starts Gr Harbor Cay Dev",
    "x": 1525,
-   "y": 780
+   "y": 780,
+   "type": "Institution"
   },
   {
    "id": "7214",
    "name": "opening Jan 64",
    "x": 1285,
-   "y": 175
+   "y": 175,
+   "type": "Institution"
   },
   {
    "id": "7213",
    "name": "Benquet (2)",
    "x": 1540,
-   "y": 478
+   "y": 478,
+   "type": "Institution"
   },
   {
    "id": "7212",
    "name": "Benquet",
    "x": 1517,
-   "y": 235
+   "y": 235,
+   "type": "Institution"
   },
   {
    "id": "7211",
    "name": "ICD",
    "x": 1735,
-   "y": 468
+   "y": 468,
+   "type": "Institution"
   },
   {
    "id": "7210",
    "name": "Melrose/2",
    "x": 1745,
-   "y": 345
+   "y": 345,
+   "type": "Institution"
   },
   {
    "id": "7209",
    "name": "Goldsmith/2",
    "x": 1870,
-   "y": 385
+   "y": 385,
+   "type": "Person"
   },
   {
    "id": "7208",
    "name": "Lansky/2",
    "x": 1075,
-   "y": 675
+   "y": 675,
+   "type": "Person"
   },
   {
    "id": "7207",
    "name": "Cellini",
    "x": 1068,
-   "y": 583
+   "y": 583,
+   "type": "Person"
+  }
+ ],
+ "arcs": [
+  {
+   "s": "7248",
+   "o": "7247",
+   "c": [
+    116,
+    492
+   ],
+   "fit": 0.77
+  },
+  {
+   "s": "7248",
+   "o": "7243",
+   "b": 0.4,
+   "fit": 0.7
+  },
+  {
+   "s": "7245",
+   "o": "7247",
+   "b": 0.08,
+   "fit": 0.73
+  },
+  {
+   "s": "7244",
+   "o": "7247",
+   "c": [
+    202,
+    238
+   ],
+   "fit": 0.79
+  },
+  {
+   "s": "7240",
+   "o": "7239",
+   "b": -0.02,
+   "fit": 0.8
+  },
+  {
+   "s": "7239",
+   "o": "7235",
+   "b": 0.04,
+   "fit": 0.86
+  },
+  {
+   "s": "7024",
+   "o": "7239",
+   "c": [
+    792,
+    486
+   ],
+   "fit": 0.75
+  },
+  {
+   "s": "7235",
+   "o": "7234",
+   "b": -0.22,
+   "fit": 0.56
+  },
+  {
+   "s": "7235",
+   "o": "7233",
+   "b": 0.12,
+   "fit": 0.91
+  },
+  {
+   "s": "7233",
+   "o": "6814",
+   "c": [
+    638,
+    1105
+   ],
+   "fit": 0.83
+  },
+  {
+   "s": "7232",
+   "o": "7233",
+   "b": 0.0,
+   "fit": 0.93
+  },
+  {
+   "s": "6814",
+   "o": "7230",
+   "c": [
+    630,
+    1186
+   ],
+   "fit": 0.77
+  },
+  {
+   "s": "6814",
+   "o": "7229",
+   "b": 0.0,
+   "fit": 0.75
+  },
+  {
+   "s": "7230",
+   "o": "7226",
+   "b": -0.02,
+   "fit": 0.78
+  },
+  {
+   "s": "7228",
+   "o": "7229",
+   "b": 0.34,
+   "fit": 0.8
+  },
+  {
+   "s": "7226",
+   "o": "5726",
+   "c": [
+    1338,
+    1200
+   ],
+   "fit": 0.92
+  },
+  {
+   "s": "7226",
+   "o": "7224",
+   "c": [
+    1372,
+    1000
+   ],
+   "fit": 0.72
+  },
+  {
+   "s": "7225",
+   "o": "7226",
+   "b": 0.18,
+   "fit": 0.8
+  },
+  {
+   "s": "7223",
+   "o": "7222",
+   "c": [
+    1220,
+    1431
+   ],
+   "fit": 0.97
+  },
+  {
+   "s": "7221",
+   "o": "7222",
+   "c": [
+    1431,
+    1435
+   ],
+   "fit": 0.72
+  },
+  {
+   "s": "7221",
+   "o": "5715",
+   "b": -0.04,
+   "fit": 0.9
+  },
+  {
+   "s": "6812",
+   "o": "7218",
+   "c": [
+    1179,
+    232
+   ],
+   "fit": 1.0
+  },
+  {
+   "s": "6812",
+   "o": "7239",
+   "b": -0.04,
+   "fit": 0.87
+  },
+  {
+   "s": "7217",
+   "o": "7235",
+   "c": [
+    1184,
+    628
+   ],
+   "fit": 0.55
+  },
+  {
+   "s": "7214",
+   "o": "7217",
+   "b": 0.1,
+   "fit": 0.85
+  },
+  {
+   "s": "7213",
+   "o": "7217",
+   "b": 0.02,
+   "fit": 0.93
+  },
+  {
+   "s": "7213",
+   "o": "7211",
+   "b": -0.04,
+   "fit": 0.84
+  },
+  {
+   "s": "7212",
+   "o": "7213",
+   "c": [
+    1534,
+    307
+   ],
+   "fit": 0.8
+  },
+  {
+   "s": "7209",
+   "o": "7211",
+   "b": 0.04,
+   "fit": 0.77
+  },
+  {
+   "s": "7208",
+   "o": "7207",
+   "c": [
+    1055,
+    612
+   ],
+   "fit": 0.93
   }
  ]
 }

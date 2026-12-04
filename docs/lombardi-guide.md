@@ -37,6 +37,13 @@ only his own hand is left, with every name still clickable. The other 37 sheets
 keep an automatic layout (the Banco Nazionale del Lavoro drawing is three
 metres wide and its photograph is too small to read).
 
+On those sheets the arcs are his too: for each drawn line a curve was fitted to
+the pencil in the photograph, a circular arc where he used the compass and a
+Bézier where he did not, so the redrawing bends the way the drawing does. An
+arc whose line could not be found keeps a plain rule (it turns about the middle
+of the sheet). Institutions are circled and arrowheads are solid, as he inked
+them, and the paper takes the colour of the sheet it stands for.
+
 Zoom with the wheel or a pinch, double-click, the `+` `−` `0` keys or the
 buttons; drag to pan.
 
