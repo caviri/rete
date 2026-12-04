@@ -37,12 +37,12 @@ const version = workspaceVersion();
 // What Firefox's manifest does differently (checked against MDN's browser-compat data, see README "Firefox"):
 //   - no service worker: the same background.js runs as an event page (background.scripts);
 //   - version_name is not read (Firefox takes the plain version);
-//   - browser_specific_settings.gecko: the add-on id (permanent once published on addons.mozilla.org: change it
-//     before the first upload if another one is wanted), the oldest Firefox that has everything used, and the
-//     data collection statement AMO asks for (Retelens sends nothing anywhere).
+//   - browser_specific_settings.gecko: the add-on id (permanent once published on addons.mozilla.org), the oldest
+//     Firefox that has everything used, and the data collection statement AMO asks for (Retelens sends nothing
+//     anywhere).
 // 140 is an ESR: optional_host_permissions needs 128, data_collection_permissions 140, and the rest (scripting.registerContentScripts
 // with persistAcrossSessions 102, storage.session 115, declarativeNetRequest 113, web_accessible_resources with matches 109) is older.
-const GECKO_ID = "retelens@graphplaza.com";
+const GECKO_ID = "hi@h4ck1ng.science";
 const GECKO_MIN = "140.0";
 function forFirefox(m) {
   delete m.version_name;

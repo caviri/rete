@@ -25,12 +25,16 @@ writes.
 
 ### Firefox
 
-The same extension runs in Firefox 140 or later, from a build of its own,
-`build-firefox/` (`node clients/chrome/build.mjs --browser firefox`). It is not on
-addons.mozilla.org yet, so for now it loads as a temporary add-on:
+The same extension runs in Firefox 140 or later, from a build of its own. It
+is not on addons.mozilla.org yet, so for now it loads as a temporary add-on:
 
-1. Open `about:debugging`, choose **This Firefox**.
-2. Choose **Load Temporary Add-on** and pick `manifest.json` in the folder.
+1. Download [retelens-firefox.zip](https://github.com/caviri/rete/releases/latest/download/retelens-firefox.zip)
+   from the latest release.
+2. Open `about:debugging`, choose **This Firefox**.
+3. Choose **Load Temporary Add-on** and pick the zip.
+
+Each release attaches it as `retelens-firefox-<version>.zip` too, with the
+same engine as the Chrome zip.
 
 Firefox removes a temporary add-on when it quits, so repeat this after a
 restart. Everything else in this guide applies; the differences are under

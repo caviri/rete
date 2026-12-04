@@ -54,7 +54,7 @@ that happened to match.
 | `release.yml` / `draft GitHub release` | extracts the `## [X.Y.Z]` section of `CHANGELOG.md` (the job **fails** if it is missing or empty) and creates a **draft** release named `Rete X.Y.Z`, or reuses the one the tag already has |
 | `release.yml` / native targets, `browser WASM bundle`, `Claude Desktop extension` | build the six native archives, the wasm bundle and the `.mcpb` (`rete-X.Y.Z.mcpb` and `rete.mcpb`) |
 | `release.yml` / `DuckDB extension` | calls `duckdb-extension.yml`, which builds `clients/duckdb` for five platforms with DuckDB's extension-ci-tools and packs one `rete-duckdb-X.Y.Z-<platform>.zip` each |
-| `release.yml` / `Chrome extension` | builds the wasm engine and the JS client from the tagged commit, then Retelens on top of them; loads it into Chromium and queries a file before packing `retelens-X.Y.Z.zip` and `retelens.zip` |
+| `release.yml` / `Chrome and Firefox extension` | builds the wasm engine and the JS client from the tagged commit, then Retelens on top of them; loads it into Chromium and queries a file before packing `retelens-X.Y.Z.zip` and `retelens.zip`, then builds it for Firefox, runs its suite on Firefox stable and on 140.17.0 ESR, and packs `retelens-firefox-X.Y.Z.zip` and `retelens-firefox.zip` |
 | `release.yml` / `rete-graph wheels` → `Blender add-on` | builds the four native `rete-graph` wheels from the tagged commit (`python-wheels.yml`), tests the add-on against them, and bundles exactly those wheels into `rete-blender-X.Y.Z.zip` |
 | `desktop-release.yml` / `resolve release` | never creates a `v*` release: it waits (up to 20 min) for the draft and hands its id to the macOS and Windows builders, which upload the File Explorer installers into it |
 | `release.yml` / `checksums, SBOM, attestations, and GitHub release` | uploads the archives, WASM bundle, extensions, `SHA256SUMS` and SBOM with `--clobber`, then publishes the draft |
@@ -137,6 +137,10 @@ More artifacts ship alongside them:
   The same bytes are attached as `retelens.zip`, so
   `https://github.com/caviri/rete/releases/latest/download/retelens.zip` always
   serves the Latest release's extension.
+- `retelens-firefox-<version>.zip` — the same extension **built for Firefox**
+  140 or later, with the same engine. Not signed by addons.mozilla.org yet:
+  load it with *Load Temporary Add-on* in `about:debugging`. The same bytes
+  are attached as `retelens-firefox.zip`.
 - `rete-duckdb-<version>-<platform>.zip` — the **DuckDB extension** (SQL over
   `.rete` files, local or over HTTP range requests), one zip per DuckDB
   platform (`linux_amd64`, `linux_arm64`, `osx_amd64`, `osx_arm64`,

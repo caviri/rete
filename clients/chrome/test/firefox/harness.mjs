@@ -25,7 +25,7 @@ import { png, pmtiles } from "../fixtures.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 export const build = join(here, "..", "..", "build-firefox");
 export const repo = join(here, "..", "..", "..", "..");
-export const ID = "retelens@graphplaza.com";
+export const ID = "hi@h4ck1ng.science";
 export const UUID = "5d3c1b52-1f0e-4f52-9d0a-0a6c5d1e7f10"; // fixed through extensions.webextensions.uuids, so the tests know the extension's origin
 
 export const files = new Map(); // path -> {body, type, delay, headers}
