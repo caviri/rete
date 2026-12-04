@@ -1101,6 +1101,7 @@ pub(crate) fn build_external_cmd(
     type_predicate: Option<&str>,
     sections: BuildSections,
     file_plans: Option<&[super::build_folder::FilePlan]>,
+    types_pyramid: bool,
 ) -> anyhow::Result<()> {
     if materialize || reason {
         anyhow::bail!(
@@ -1158,8 +1159,12 @@ pub(crate) fn build_external_cmd(
     let flags = RecordFlags {
         command: "build --memory-budget-mb",
         format,
-        no_pyramid: true,
-        pyramid_algo: rete_core::PyramidAlgo::Louvain,
+        no_pyramid: !types_pyramid,
+        pyramid_algo: if types_pyramid {
+            rete_core::PyramidAlgo::Types
+        } else {
+            rete_core::PyramidAlgo::Louvain
+        },
         text_index: text_index.as_ref(),
         materialize: false,
         reason: false,
@@ -1281,6 +1286,7 @@ pub(crate) fn build_external_cmd(
             card_from_image,
             derive: sections.derive(),
             pyramid: None,
+            types_pyramid,
         },
     )
     .map_err(|e| match e {
@@ -1343,6 +1349,13 @@ pub(crate) fn full_card_hook(
             &iri(),
         ));
         info.spill = Some(rec.spill());
+        // The record describes the file: a `types` pyramid the build skipped
+        // (no subject has a type, or it needs more than half the budget) is
+        // not claimed.
+        if stats.pyramid_levels == 0 {
+            info.params.no_pyramid = true;
+            info.params.pyramid_algo = None;
+        }
         // Without a card there is nothing to derive: the record alone.
         let meta = match curated {
             None => Vec::new(),
@@ -1951,6 +1964,67 @@ mod tests {
         assert!(h.build_len > 0, "a record");
     }
 
+    /// `build --memory-budget-mb --pyramid-algo types`: the record claims the
+    /// `types` pyramid when the file has one, and no pyramid when the build
+    /// skipped it because no subject has a type.
+    #[test]
+    fn bounded_types_pyramid_record_describes_the_file() {
+        const TYPE: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+        let typed = format!(
+            "<http://x/a> {TYPE} <http://x/C> .\n<http://x/a> <http://x/p> <http://x/b> .\n"
+        );
+        let untyped = "<http://x/a> <http://x/p> <http://x/b> .\n".to_string();
+        let pid = std::process::id();
+        for (tag, nt, levels) in [("typed", typed, 1u16), ("untyped", untyped, 0)] {
+            let dir = std::env::temp_dir().join(format!("rete_bounded_types_{tag}_{pid}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let inp = dir.join("in.nt");
+            let out = dir.join("out.rete");
+            std::fs::write(&inp, nt).unwrap();
+            build_external_cmd(
+                &[inp.to_str().unwrap().to_string()],
+                out.to_str().unwrap(),
+                None,
+                64,
+                Some(dir.to_str().unwrap()),
+                false,
+                false,
+                None,
+                false,
+                CardArgs::default(),
+                false,
+                rete_core::PermSet::ALL,
+                rete_core::GraphLayout::Quad,
+                false,
+                ingest::QuotedTripleSurface::default(),
+                None,
+                BuildSections::default(),
+                None,
+                true,
+            )
+            .unwrap();
+            let bytes = std::fs::read(&out).unwrap();
+            std::fs::remove_dir_all(&dir).ok();
+            let h = rete_core::v06::Header06::from_bytes(&bytes).unwrap();
+            assert_eq!(h.pyramid_levels, levels, "{tag}: pyramid levels");
+            let record = rete_core::read_build_info(&bytes)
+                .unwrap()
+                .expect("a record");
+            let v: serde_json::Value =
+                serde_json::from_slice(String::from_utf8_lossy(&record).trim_end().as_bytes())
+                    .unwrap();
+            // `no_pyramid` is left out of the record when false.
+            let p = &v["params"];
+            let no_pyramid = p["no_pyramid"].as_bool().unwrap_or(false);
+            assert_eq!(no_pyramid, levels == 0, "{tag}: {p}");
+            if levels > 0 {
+                assert_eq!(p["pyramid_algo"], "types", "{tag}: {p}");
+            } else {
+                assert!(p["pyramid_algo"].is_null(), "{tag}: {p}");
+            }
+        }
+    }
+
     /// `build --materialize` runs the reasoner and bakes RDFS entailments into the
     /// file: `x a C` + `C subClassOf D` yields a queryable `x a D`.
     #[test]
@@ -2109,6 +2183,7 @@ mod tests {
                 None,
                 BuildSections::default(),
                 None,
+                false,
             )
             .unwrap();
             let ram_bytes = std::fs::read(&ram).unwrap();

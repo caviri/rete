@@ -197,6 +197,16 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   (about 990 px with the header): it now takes tighter buttons, then icons
   only (each keeps its tip), so it fits under the header and stays put.
 
+- **`rete build --memory-budget-mb` writes a `types` pyramid.** With
+  `--pyramid-algo types` the memory-bounded build reads the default graph back
+  from its finished index and writes the `rdf:type` pyramid, so `rete summary`
+  and the community views work on such a file. It is the in-RAM build's, except
+  that a subject with several types joins its smallest class, where the in-RAM
+  build takes the first type it reads. It needs 12 bytes per statement and about
+  170 per subject, and when that is more than half the budget, or no subject has
+  a type, the build says so, writes no pyramid, and its build record says none.
+  Louvain, the default, still needs the in-RAM build. See
+  [the memory-bounded build](docs/cli.md#rete-build-inputs--o-outrete---format-nttlnqtrigrdfxmljellyjsonldyamlld---merge-files----graph-per-file---graph-base-iri---context-irifile---fetch-contexts---quoted-triple-syntax-rdf12rdf-star).
 - **Parallel range reads are on by default in the playground.** The page
   reloads once into cross-origin isolation on the first visit, then fetches
   each query's ranges across a pool of workers. Safari, which cannot isolate
@@ -232,6 +242,14 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Fixed
 
+- **A card for a file with large literals ran out of memory.** The card pass
+  decoded the literals of a window of 65,536 ids at once and sized the slice
+  from its first and last term only, so a run of large ones between two small
+  ones was decoded together: a 7.9 M-statement file with 10,548 photographs
+  stored as `xsd:base64Binary` (11 GB as text) was killed at 4 GB under
+  `--memory-budget-mb 2048`. The literals are now read one at a time, and the
+  same file is carded inside the budget. `rete recard` and `rete merge --card`
+  take the same pass.
 - **`rete cypher` `MATCH (n) RETURN n` returned one empty row.** A node with
   no label or relationship bound nothing. It is now anchored on any triple
   the node has, and each node comes back once. Text comparisons in `WHERE`
