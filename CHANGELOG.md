@@ -7,6 +7,17 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **The graph-map and topic-map are rebuilt from a current file.** The tiles
+  now come from `wikidata-2025-11-07.rete` (Wikidata 100 MB, format `0x08`) with
+  the 0.7.10 CLI, and the viewers read them from
+  `graph-map/wikidata-100mb-2025-11-07/` and name the graph, with a link to it in
+  the playground. The two map viewers show a file meter: a strip of the whole
+  `.pmtiles` with a mark for every byte range the page fetched, and a line saying
+  how much of the file was read in how many requests. `build_topic_map.py` reads
+  the `{communities: [...]}` shape `rete communities --json` returns now, and
+  `run_all_shots.sh` uses the repo's own Range server. See
+  [Graph-map and topic-map](docs/graph-map.md).
+
 - **Each example has its `.rete`.** `examples/` carries the built file next to
   each source (`causal.rete`, `deps.rete`, `papers.rete` and the rest, 18 to
   30 KB each, with a card), so an example opens or answers a query without a
