@@ -706,6 +706,25 @@ only (ASK, CONSTRUCT and DESCRIBE throw); in the browser the same handle is
 <code>RemoteGraph.query_rows</code> / <code>Graph.query_rows</code> of the wasm engine, with
 <code>.vars()</code>, <code>.len()</code> and <code>.page(offset, limit)</code> (the page is the JSON envelope
 of <code>query</code>, plus <code>offset</code> and <code>total</code>).</p>
+<h3 id="rows-as-they-come-onrows">Rows as they come: <code>onRows</code></h3>
+<p>A query over a big remote file can read for a long time before it ends.
+<code>onRows</code> shows its first rows while it runs:</p>
+<pre><code class="language-js">const rows = g.queryRows(query, {
+  onRows: ({ vars, rows, total }) =&gt; show(vars, rows, total),
+  rows: 100,   // how many rows to hand over decoded (default 100)
+  every: 250,  // at most how often, in ms (default 250)
+});
+</code></pre>
+<p><code>onRows</code> gets the first <code>rows</code> rows decoded, as <code>page()</code> would return them,
+in batches that double (1, 2, 4, … rows) or that are <code>every</code> ms apart, then
+calls with <code>rows: []</code> and a growing <code>total</code>, the rows found so far. They are
+the result's first rows, in order, and the handle it returns is the same as
+without <code>onRows</code>. Decoding a row reads its terms, which a remote file pays in
+requests, so keep <code>rows</code> to what you show. A query with an aggregate or an
+<code>ORDER BY</code> has no row before it has read everything it needs, so it never
+calls <code>onRows</code>. The callback runs inside the query: it must not call back into
+the graph. In the browser engine this is <code>query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms)</code>, where <code>on_rows</code> gets each batch as
+a JSON string (the envelope of <code>page</code>, plus <code>total</code> and <code>"partial": true</code>).</p>
 <h3 id="why-did-a-filter-return-nothing-lastwarnings">Why did a FILTER return nothing? <code>lastWarnings()</code></h3>
 <p><code>CONTAINS(?s, "x")</code> on an IRI, <code>STRSTARTS(?year, "15")</code> on an <code>xsd:integer</code>,
 and <code>CONTAINS(?label, "x"@fr)</code> against an <code>@en</code> label are SPARQL <strong>type
@@ -750,9 +769,10 @@ the browser engine fetches nothing. Use the CLI's <code>--context</code> for tha
 <h3 id="rdf-12-and-quoted-triples">RDF 1.2 and quoted triples</h3>
 <p>The CLI's <code>--quoted-triple-syntax</code> vocabulary and defaults, in both directions.
 <code>build(text, "ttl" | "trig", { quotedTripleSyntax })</code> reads Turtle/TriG
-<code>&lt;&lt; s p o &gt;&gt;</code> as a quoted triple under <code>"rdf-star"</code> (the default, as before) or
-as RDF 1.2 under <code>"rdf12"</code> (<code>&lt;&lt;( s p o )&gt;&gt;</code> triple terms, <code>&lt;&lt; … &gt;&gt;</code> reifiers,
-<code>{| … |}</code> annotations). <code>nquads()</code> / <code>writeNQuads()</code> / <code>toNQuads()</code> take
+<code>&lt;&lt; s p o &gt;&gt;</code> as RDF 1.2 under <code>"rdf12"</code> (the default since 0.8.0: <code>&lt;&lt;( s p o )&gt;&gt;</code>
+triple terms, <code>&lt;&lt; … &gt;&gt;</code> reifiers, <code>{| … |}</code> annotations) or as a quoted triple
+under <code>"rdf-star"</code>. With the option left out, text that uses <code>&lt;&lt; s p o &gt;&gt;</code> and
+has no <code>VERSION</code> directive logs a <code>console.warn</code>. <code>nquads()</code> / <code>writeNQuads()</code> / <code>toNQuads()</code> take
 <code>{ quotedTripleSyntax }</code> too, defaulting to <code>"rdf12"</code>: a quoted triple is
 written as the RDF 1.2 triple term <code>&lt;&lt;( s p o )&gt;&gt;</code>, which Oxigraph 0.5 and
 Jena 5 load, and a subject-position one (no RDF 1.2 spelling) makes the stream

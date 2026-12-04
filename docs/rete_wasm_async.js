@@ -405,6 +405,37 @@ let wasm_bindgen = (function(exports) {
             return QueryRows.__wrap(ret[0]);
         }
         /**
+         * As [`query_rows`](Self::query_rows), handing the rows to `on_rows` while
+         * the query runs, so a page can show them before it ends: `on_rows(json)`
+         * gets the first `wanted` rows decoded (the envelope of
+         * [`QueryRows::page`] with `"total"`, the rows surfaced so far, and
+         * `"partial":true`), in batches that double or every `every_ms`
+         * milliseconds, then the count alone. A query with an aggregate or ORDER
+         * BY has no row before its end and never calls it. Decoding the rows
+         * reads their terms (a remote file pays that in requests), so keep
+         * `wanted` to what is shown. `on_rows` must not call back into this graph.
+         * @param {string} query
+         * @param {boolean} reason
+         * @param {boolean} union_default
+         * @param {Function} on_rows
+         * @param {number} wanted
+         * @param {number} every_ms
+         * @returns {QueryRows}
+         */
+        query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms) {
+            try {
+                const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                const len0 = WASM_VECTOR_LEN;
+                const ret = wasm.graph_query_rows_stream(this.__wbg_ptr, ptr0, len0, reason, union_default, addBorrowedObject(on_rows), wanted, every_ms);
+                if (ret[2]) {
+                    throw takeObject(ret[1]);
+                }
+                return QueryRows.__wrap(ret[0]);
+            } finally {
+                heap[stack_pointer++] = undefined;
+            }
+        }
+        /**
          * See [`query_triples`].
          * @param {string | null} [subject]
          * @param {string | null} [predicate]
@@ -1270,6 +1301,37 @@ let wasm_bindgen = (function(exports) {
             return QueryRows.__wrap(ret[0]);
         }
         /**
+         * As [`query_rows`](Self::query_rows), handing the rows to `on_rows` while
+         * the query runs, so a page can show them before it ends: `on_rows(json)`
+         * gets the first `wanted` rows decoded (the envelope of
+         * [`QueryRows::page`] with `"total"`, the rows surfaced so far, and
+         * `"partial":true`), in batches that double or every `every_ms`
+         * milliseconds, then the count alone. A query with an aggregate or ORDER
+         * BY has no row before its end and never calls it. Decoding the rows
+         * reads their terms (a remote file pays that in requests), so keep
+         * `wanted` to what is shown. `on_rows` must not call back into this graph.
+         * @param {string} query
+         * @param {boolean} reason
+         * @param {boolean} union_default
+         * @param {Function} on_rows
+         * @param {number} wanted
+         * @param {number} every_ms
+         * @returns {QueryRows}
+         */
+        query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms) {
+            try {
+                const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                const len0 = WASM_VECTOR_LEN;
+                const ret = wasm.remotegraph_query_rows_stream(this.__wbg_ptr, ptr0, len0, reason, union_default, addBorrowedObject(on_rows), wanted, every_ms);
+                if (ret[2]) {
+                    throw takeObject(ret[1]);
+                }
+                return QueryRows.__wrap(ret[0]);
+            } finally {
+                heap[stack_pointer++] = undefined;
+            }
+        }
+        /**
          * See [`Graph::quoted_triples_signal`] — from the header the open already
          * holds, so no range read at all.
          * @returns {string}
@@ -1582,16 +1644,18 @@ let wasm_bindgen = (function(exports) {
      * [`build_with_card`], reading Turtle/TriG `<< … >>` in the named surface —
      * the browser half of `rete build --quoted-triple-syntax`, same two values:
      *
-     * - `"rdf-star"` (or `""`): `<< s p o >>` is a quoted triple. Byte-identical
-     *   to [`build_with_card`].
-     * - `"rdf12"`: the **RDF 1.2** reader. `<<( s p o )>>` is a triple term,
-     *   `<< s p o >>` a reifier (a blank node `rdf:reifies` the triple term),
-     *   `{| … |}` an annotation, `"…"@lang--dir` a directional literal.
+     * - `"rdf12"` (or `""`, the default): the **RDF 1.2** reader. `<<( s p o )>>`
+     *   is a triple term, `<< s p o >>` a reifier (a blank node `rdf:reifies` the
+     *   triple term), `{| … |}` an annotation, `"…"@lang--dir` a directional
+     *   literal. Byte-identical to [`build_with_card`].
+     * - `"rdf-star"`: `<< s p o >>` is a quoted triple, as every release before
+     *   0.8 read it by default.
      *
      * The same Turtle file is two different graphs under the two values, and
-     * nothing in the bytes says which was meant, so the caller chooses. N-Triples
-     * and N-Quads ignore the choice (their reader takes both spellings). Anything
-     * else is refused by name.
+     * nothing in the bytes says which was meant, so the caller can choose (see
+     * [`reifier_notice`] for telling a caller who did not). N-Triples and N-Quads
+     * ignore the choice (their reader takes both spellings). Anything else is
+     * refused by name.
      * @param {string} text
      * @param {string} format
      * @param {string} card_json
@@ -2539,6 +2603,41 @@ let wasm_bindgen = (function(exports) {
     exports.register_local_file = register_local_file;
 
     /**
+     * Does this Turtle/TriG text use `<< s p o >>` with no `VERSION` directive? Under
+     * the default RDF 1.2 surface that is read as a reifier, which is not what an
+     * RDF-star author meant. A host that did not choose a surface should show
+     * [`reifier_notice_text`] when this is true.
+     * @param {string} text
+     * @returns {boolean}
+     */
+    function reifier_notice(text) {
+        const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.reifier_notice(ptr0, len0);
+        return ret !== 0;
+    }
+    exports.reifier_notice = reifier_notice;
+
+    /**
+     * The sentence to show when [`reifier_notice`] is true; the caller finishes it
+     * with its own spelling of the opt-out (`quotedTripleSyntax: "rdf-star"`).
+     * @returns {string}
+     */
+    function reifier_notice_text() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.reifier_notice_text();
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    exports.reifier_notice_text = reifier_notice_text;
+
+    /**
      * The ontology profile (the semantic coarse graph), as JSON:
      * `{ "classes": [["<iri>", count], ...],
      *    "relations": [["sClass","pred","oClass", count], ...] }`.
@@ -3467,6 +3566,10 @@ let wasm_bindgen = (function(exports) {
             __wbg_node_84ea875411254db1: function(arg0) {
                 const ret = getObject(arg0).node;
                 return addHeapObject(ret);
+            },
+            __wbg_now_190933fa139cc119: function() {
+                const ret = Date.now();
+                return ret;
             },
             __wbg_open_837bab9ccb9e06da: function() { return handleError(function (arg0, arg1, arg2, arg3, arg4, arg5) {
                 getObject(arg0).open(getStringFromWasm0(arg1, arg2), getStringFromWasm0(arg3, arg4), arg5 !== 0);

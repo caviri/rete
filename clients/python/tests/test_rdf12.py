@@ -120,11 +120,8 @@ def test_default_reader_warns_about_an_undeclared_reifier_once():
     # directive declares RDF 1.2, or only <<( )>> is used.
     assert warned(TTL_STAR, quoted_triple_syntax="rdf-star") == []
     assert warned(TTL_STAR, quoted_triple_syntax="rdf12") == []
-    assert warned('VERSION "1.2"
-' + TTL_STAR) == []
-    assert warned("@prefix ex: <http://example.test/> .
-ex:a ex:says <<( ex:b ex:p ex:c )>> .
-") == []
+    assert warned('VERSION "1.2"\n' + TTL_STAR) == []
+    assert warned("@prefix ex: <http://example.test/> .\nex:a ex:says <<( ex:b ex:p ex:c )>> .\n") == []
 
 
 # --- writing ------------------------------------------------------------------

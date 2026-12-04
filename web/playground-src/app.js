@@ -10196,7 +10196,7 @@ self.onmessage = function (e) {
   // parse fails on `<<(`, and firstLine drops it. Say the same thing in this
   // page's own terms.
   function rdf12Advice(e) {
-    return /this input contains `<<(`, the RDF 1.2/.test(String(e))
+    return /this input contains `<<\(`, the RDF 1\.2/.test(String(e))
       ? " — this looks like RDF 1.2 (it contains <<( … )>>): set Quoted triples to RDF 1.2."
       : "";
   }
