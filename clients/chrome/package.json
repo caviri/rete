@@ -7,7 +7,9 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test --test-timeout=300000 test/*.test.mjs"
+    "test": "node --test --test-timeout=300000 test/*.test.mjs",
+    "build:firefox": "node build.mjs --browser firefox",
+    "test:firefox": "node build.mjs --browser firefox && node --test --test-timeout=300000 test/firefox/*.test.mjs"
   },
   "dependencies": {
     "cytoscape": "3.30.4",
@@ -25,6 +27,6 @@
   "devDependencies": {
     "esbuild": "0.24.2",
     "playwright": "1.49.0",
-    "puppeteer-core": "^24.43.1"
+    "puppeteer-core": "24.43.1"
   }
 }

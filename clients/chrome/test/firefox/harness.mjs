@@ -111,8 +111,11 @@ export async function start() {
   cpSync(build, extDir, { recursive: true });
   const man = JSON.parse(readFileSync(join(extDir, "manifest.json"), "utf8"));
   man.host_permissions.push("http://127.0.0.1/*");
+  man.host_permissions.push("https://scan.example/*"); // a host the user allowed: its scanner is registered as a dynamic content script
   man.web_accessible_resources[0].matches.push("http://127.0.0.1/*");
-  man.content_scripts.push({ matches: ["http://127.0.0.1/*"], js: ["lib/engine.js", "host-probe.js"], run_at: "document_idle" });
+  // every library a host adapter gets (the Hugging Face list without the adapter), then the probe: the same world, as in a real host page
+  const libs = man.content_scripts[0].js.filter((f) => f.startsWith("lib/"));
+  man.content_scripts.push({ matches: ["http://127.0.0.1/*"], js: [...libs, "host-probe.js"], run_at: "document_idle" });
   writeFileSync(join(extDir, "manifest.json"), JSON.stringify(man, null, 2));
   cpSync(join(here, "host-probe.js"), join(extDir, "host-probe.js"));
 
@@ -153,6 +156,16 @@ export async function start() {
     await page.$eval('textarea[aria-label="SPARQL query"]', (t, v) => { t.value = v; t.dispatchEvent(new Event("input", { bubbles: true })); }, q);
     await page.evaluate(() => { const b = [...document.querySelectorAll("button")].find((x) => /^Run\b/.test(x.textContent.trim())); b.click(); });
   }
+  // a tab the extension opened (tabs.create): wait until the browser lists it, with what both sides saw if it never comes
+  async function waitForPage(match, what, { ms = 30000, skip = new Set() } = {}) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      // (Firefox 140 lists a tab the extension opened as about:blank until a navigation event: ask the page itself)
+      for (const p of await browser.pages()) if (!skip.has(p) && match(p.url() === "about:blank" ? await p.evaluate(() => location.href).catch(() => "") : p.url())) return p;
+      await sleep(300);
+    }
+    throw new Error(what + " did not show in the browser's pages: " + JSON.stringify((await browser.pages()).map((p) => p.url())));
+  }
   const text = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.textContent : null; }, sel);
   const count = (page, sel) => page.evaluate((s) => document.querySelectorAll(s).length, sel);
   const click = (page, sel) => page.evaluate((s) => document.querySelector(s).click(), sel);
@@ -161,7 +174,7 @@ export async function start() {
     server.close();
     for (const d of [profile, extDir]) rmSync(d, { recursive: true, force: true });
   }
-  return { base, browser, rete, errors, shot, until, visible, openViewer, runQuery, text, count, click, close, files, requested, extDir };
+  return { waitForPage, base, browser, rete, errors, shot, until, visible, openViewer, runQuery, text, count, click, close, files, requested, extDir };
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

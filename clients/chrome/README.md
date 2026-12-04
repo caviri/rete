@@ -1,12 +1,14 @@
 # Retelens, the browser extension
 
-Retelens is a Chromium extension (tested in Chrome and Brave) that opens `.rete` graph files where they are hosted, instead of downloading them. It shows the file's Dataset Card, tables from its example queries, results as a table, cards or a graph, and a SPARQL console. It works on Hugging Face (datasets and storage buckets), GitHub and Zenodo inside the page, in each site's own look. Any other `.rete` URL opens in a standalone viewer with a Download button. User guide: [docs/chrome.md](../../docs/chrome.md).
+Retelens is a browser extension (tested in Chrome, Brave and Firefox; one source, two builds) that opens `.rete` graph files where they are hosted, instead of downloading them. It shows the file's Dataset Card, tables from its example queries, results as a table, cards or a graph, and a SPARQL console. It works on Hugging Face (datasets and storage buckets), GitHub and Zenodo inside the page, in each site's own look. Any other `.rete` URL opens in a standalone viewer with a Download button. User guide: [docs/chrome.md](../../docs/chrome.md).
 
 The engine is `rete-graph` (`clients/js`) built from the same commit, so the extension always carries the engine of its release, as the Claude Desktop extension does.
 
 ## Install
 
 Every release attaches `retelens-<version>.zip`, and `retelens.zip` under a fixed name: https://github.com/caviri/rete/releases/latest/download/retelens.zip. Unzip it, open `chrome://extensions` (`brave://extensions` in Brave), turn on Developer mode, choose **Load unpacked** and pick the unzipped folder.
+
+Firefox: `node clients/chrome/build.mjs --browser firefox` writes `build-firefox/`. Open `about:debugging`, choose **This Firefox**, **Load Temporary Add-on** and pick `build-firefox/manifest.json`. A temporary add-on goes when Firefox quits; a permanent install needs the add-on signed by addons.mozilla.org (not published yet). What differs from Chrome is under *Firefox* below.
 
 ## Build
 
@@ -28,6 +30,8 @@ docker run --rm --ipc=host -v "$PWD:/work" -w /work mcr.microsoft.com/playwright
 - copies the engine, `clients/js/dist/rete-graph.min.js`.
 
 `--zip <file>` packs `build/` with sorted entries and a fixed date, so the same tree gives the same bytes.
+
+`--browser firefox` builds the same sources into `build-firefox/` (see *Firefox*); the Chrome build is the same with or without it.
 
 `test/smoke.test.mjs` loads `build/` into Chromium and serves `docs/plaza/data/linked-jazz.rete` from a local Range server. It checks the manifest, the first example query's answer, the engine version in the status line and the Graph view. It needs no network.
 
@@ -191,10 +195,41 @@ Right-click a page on huggingface.co, github.com or zenodo.org: "rete viewer" ha
 
 Besides each adapter's precise hooks, `content/scanner.js` finds `.rete` links and filenames in text (README tables, file lists) and adds a small native-looking Preview next to them. On websites the user granted ("every website" or a host in the viewer's permission prompt) the same scanner is registered as a dynamic content script (`content/scan-any.js`) with a neutral badge in a closed shadow root.
 
+## Firefox
+
+One source, two builds. `node build.mjs --browser firefox` writes `build-firefox/`: the same files as `build/`, with a manifest for Firefox and the engine's wasm as a file of its own. Everything the Chrome build does works in it, except where a line below says otherwise. Each point was checked against MDN's browser-compat data (`@mdn/browser-compat-data`) and then by the suite in `test/firefox/`.
+
+What differs, and what was done about it:
+
+- **Event page, not a service worker.** Firefox MV3 has no `background.service_worker`; the manifest says `background.scripts: ["background.js"]` and the same file runs as an event page. It uses nothing only a service worker has (`self.registration`, `clients`, `importScripts`), registers every listener at the top level, so each event wakes it, and keeps its state in `chrome.storage`. `chrome.runtime.getBackgroundPage()` gives the page to a test.
+- **Add-on settings.** `browser_specific_settings.gecko` holds `id` (`retelens@graphplaza.com`, a placeholder: an id is permanent once the add-on is on addons.mozilla.org), `strict_min_version` `140.0` and `data_collection_permissions: {required: ["none"]}` (Retelens collects nothing). 140 is the oldest Firefox that has all of it: `data_collection_permissions` needs 140, `optional_host_permissions` 128, `declarativeNetRequest` 113, `storage.session` 115, `web_accessible_resources` with `matches` 109, the `action` menu context 109, `scripting.registerContentScripts` 102. `version_name` is not read by Firefox and is dropped. addons-linter warns that Firefox for Android 140 predates the data-collection key (Android has it from 142); nothing here is built or tested for Android.
+- **The engine's wasm is a file.** The single-file engine (`rete-graph.min.js`, 8.6 MB with the wasm as base64 text) is over the 5 MB addons-linter parses, which is an error and would stop an upload. The Firefox build takes the same file, checks that its embedded wasm is byte for byte `dist/rete_wasm_bg.wasm`, and replaces the embedded text with the URL of `vendor/rete_wasm_bg.wasm`, which `rete.init()` fetches. It stays the same engine; the worker's code is unchanged.
+- **No `downloads.onDeterminingFilename`.** Chrome holds a download in "determining filename" while Retelens decides, then cancels it. Firefox has no such event, so Retelens cancels a `.rete` download as soon as `downloads.onCreated` reports it, deletes what was written (`removeFile`), erases it from the list and opens the viewer. The downloads panel can flash first. The redirect rules (below) catch the usual links before any download starts. The code feature-detects the event, so Chrome is unchanged.
+- **Redirect rules work as in Chrome.** `declarativeNetRequest` dynamic rules with `regexFilter`, `regexSubstitution` to the viewer's `moz-extension://` URL, the `allow` rule for `download=1` and `declarativeNetRequestWithHostAccess` are all supported from Firefox 113. The viewer is reached from a web page's navigation because `viewer.html` is a web-accessible resource for the three hosts (Firefox needs it for a redirect from a page).
+- **Host permissions are the user's.** In Firefox MV3 a site's access is a permission the user can take back (Add-ons Manager, Permissions). Installed (and loaded as a temporary add-on) in Firefox 161, the build was granted every `host_permissions` entry; if a user removes `huggingface.co`, the page integration stops there, and the standalone viewer, which needs only the file's host, keeps working. The optional "every website" and per-site prompts are `permissions.request`, asked from a click in the popup or the viewer, as in Chrome. The tests add `http://127.0.0.1/*` to a copy of the manifest, as the Chrome suite does.
+- **`globalThis` is not `window` in a Firefox content script.** `lib/hints.js` published `RetelensHints` on `globalThis`, which every other library read as `window.RetelensHints`: the explorer failed on a Hugging Face page in Firefox ("window.RetelensHints is undefined"). It is published on `window` now (on `globalThis` in Node, where clients/mcpb reads it); in Chrome both are the same object.
+- **Match patterns have no port** (`tabs.query({url})`), and Firefox gives `tab.url` only with a host permission; the code never filtered by port.
+- **IndexedDB commits later.** The saved ranges are written after the reply; a tab closed in the first moments after a first result can lose the last of them (Chrome commits sooner). A second visit then reads a bit more.
+- **Page policies.** GitHub's `frame-src`/`child-src` do not name `moz-extension:`; Firefox lets the extension's hidden `engine.html` frame load all the same (checked on github.com and zenodo.org with the real pages, and in the suite under a policy of GitHub's kind), and its workers run.
+- **Not exercised.** The right-click menus and the keyboard shortcut cannot be clicked from automation (as in Chrome); what they call (`retelensReadPage`, the off rules) is. The Long Tasks API does not exist in Firefox, so the live check's "no long main-thread task" line says 0 there and proves nothing.
+
+Tests: the suite passes on Firefox 161 (stable) and on 140.17 ESR, the minimum. `test/firefox/firefox.test.mjs` (`harness.mjs`, `host-probe.js`) runs stock Firefox with Puppeteer over WebDriver BiDi, the build installed with `browser.installExtension` (what *Load Temporary Add-on* does; Firefox 138 or later). Playwright cannot load a Firefox add-on, and Puppeteer's page API reads like Playwright's, so the Chrome suite's fixtures and helpers carry over (`test/fixtures.mjs` is shared; the fixture server is rebuilt in the harness). BiDi cannot navigate to a `moz-extension://` URL, so a test opens the viewer from a page of the fixture server, as a web page does; evaluating in an extension page needs `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` (the harness sets it); and Firefox 140 lists a tab the extension opened as `about:blank`, so the harness asks the page for its address. A test content script on `http://127.0.0.1` stands in for a host adapter: it loads the libraries a host page gets, makes the hidden engine frame, and reports. In Docker, from the repository root:
+
+```sh
+docker run --rm --init --ipc=host -v "$PWD:/work" -w /work/clients/chrome -e PUPPETEER_CACHE_DIR=/work/.ff mcr.microsoft.com/playwright:v1.49.0-noble sh -c '
+  apt-get update -qq && apt-get install -y -qq xz-utils >/dev/null &&
+  npm ci --no-audit --no-fund && npx @puppeteer/browsers install firefox@stable --path /work/.ff &&
+  node build.mjs --browser firefox && node --test --test-timeout=300000 test/firefox/*.test.mjs'
+```
+
+(`FIREFOX_BIN=<path>` picks another Firefox; `FF_HEADFUL=1` shows the window under `xvfb-run`.) It checks the manifest and the event page, the table and a console query, the slow remote file (live bytes, Stop, first rows streamed), the second open from the saved ranges, the light worker answering Schema and About during a query, the engine frame on a host page (also under a strict page policy), the redirect rule, the downloads net, the Download button, the scanner registered for an allowed site, and *Read this page's data*. `npx web-ext lint -s build-firefox` has no errors; its warnings are the innerHTML assignments of static icon templates and of Leaflet, the `Function` constructor in cytoscape's bundle, the absent `onDeterminingFilename` (feature-detected) and the Android line above.
+
 ## Architecture
 
 ```
 manifest.json             MV3; wasm allowed in extension pages; "scripting" to inject graphkit on demand
+build.mjs                 copies the sources to build/ (Chrome) or, with --browser firefox, to build-firefox/ (event page, gecko settings, wasm as a file)
+test/                     Chrome suite (Playwright); test/firefox/ the Firefox suite (Puppeteer over WebDriver BiDi)
 engine.html, engine-frame.js   hidden extension iframe, ONE per host page: owns the Worker, takes the first MessagePort
 rete-worker.js            classic Worker: owns the rete-graph Graph (sync XHR range reads only work in a worker)
 lib/engine.js             promise client over a Worker or a MessagePort

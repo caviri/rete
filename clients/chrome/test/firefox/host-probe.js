@@ -8,6 +8,10 @@
   const out = {};
   const done = () => document.documentElement.setAttribute("data-probe", JSON.stringify(out));
   try {
+    // the libraries find each other through window (in a Firefox content script globalThis is another object)
+    // (every window.Retelens* the libraries use at run time, read the way explorer.js and query.js read them)
+    out.globals = ["CardSidebar", "Cells", "Costs", "Editor", "Engine", "Explorer", "Fmt", "Graph", "Hints", "Maps", "Query", "Results", "ResultsUI", "Stats", "Theme", "Views"].map((n) => "Retelens" + n).filter((k) => window[k] !== undefined);
+    out.hints = window.RetelensHints ? window.RetelensHints.parse("# view: map\n# column ?a: A\nSELECT * WHERE {?s ?p ?o}").view : null;
     const e = window.RetelensEngine.viaIframe(); // what a content script does: a hidden frame owns the workers
     out.frame = !!e.frame;
     if (q.get("mode") === "open-only") {

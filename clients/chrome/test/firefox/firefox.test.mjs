@@ -191,6 +191,9 @@ test("the engine frame of a host page: a content script, a hidden extension fram
   try {
     const r = await hostPage("/hostpage.html", { big: `${h.base}/big-frame.rete`, other: `${h.base}/other.rete` });
     assert.equal(r.error, undefined, r.error);
+    // the libraries of a host page find each other through window (a Firefox content script has a globalThis that is not window)
+    assert.equal(r.globals.length, 16, "window.Retelens* of the libraries: " + JSON.stringify(r.globals));
+    assert.equal(r.hints, "map", "RetelensHints reads a query");
     assert.equal(r.busy, "run", JSON.stringify(r));
     assert.equal(r.busyAfter, "run", "the query was not stopped: " + JSON.stringify(r));
     assert.equal(r.classes, 1);
@@ -228,20 +231,31 @@ test("a .rete link opens in the viewer (redirect rule), when the user has allowe
 test("a download no rule catches opens in the viewer instead (the downloads net, Firefox has no onDeterminingFilename)", async () => {
   const bg = await (await h.openViewer({})).evaluate(async () => { const w = await chrome.runtime.getBackgroundPage(); return typeof w.chrome.downloads.onDeterminingFilename; });
   assert.equal(bg, "undefined", "Firefox: no onDeterminingFilename");
-  const before = (await h.browser.pages()).length;
   const page = await h.browser.newPage();
   await page.goto(`${h.base}/blank.html`);
   await page.evaluate((u) => { const a = document.createElement("a"); a.href = u; document.body.append(a); a.click(); }, `${h.base}/attach.rete`);
   // the viewer opens in a tab of its own (the active tab is a web page, not blank)
-  let viewer = null;
-  const end = Date.now() + 30000;
-  while (Date.now() < end && !viewer) {
-    for (const p of await h.browser.pages()) if (/^moz-extension:\/\/.*viewer\.html\?.*attach\.rete/.test(p.url())) viewer = p;
-    if (!viewer) await sleep(300);
-  }
-  assert.ok(viewer, "a viewer tab opened; tabs: " + before);
+  const viewer = await h.waitForPage((u) => /^moz-extension:\/\/.*viewer\.html\?.*attach\.rete/.test(u), "the viewer tab");
   await h.visible(viewer, "table td", 90000, "the table");
   assert.match(await viewer.evaluate(() => location.search), /attach\.rete/);
+});
+
+test("the viewer's Download button (downloads.download), a host the user allowed (scripting.registerContentScripts)", async () => {
+  const page = await h.openViewer({});
+  const dl = await page.evaluate((u) => chrome.runtime.sendMessage({ retelens: "download", url: u }), `${h.base}/plain.rete`);
+  assert.equal(dl && dl.ok, true, "downloads.download answered: " + JSON.stringify(dl));
+  assert.ok(h.requested.some((p) => p === "/plain.rete"), "the file was requested");
+  // the popup's per-site switch writes previewHosts; the event page registers the scanner on that host
+  await page.evaluate(() => chrome.storage.local.set({ previewHosts: ["scan.example"] }));
+  let reg = [];
+  for (let i = 0; i < 40 && !reg.length; i++) { await sleep(250); reg = await page.evaluate(() => chrome.scripting.getRegisteredContentScripts()); }
+  assert.equal(reg.length, 1, "the scanner is registered: " + JSON.stringify(reg));
+  assert.deepEqual(reg[0].matches, ["https://scan.example/*"]);
+  assert.deepEqual(reg[0].js, ["content/scanner.js", "content/scan-any.js"]);
+  await page.evaluate(() => chrome.storage.local.set({ previewHosts: [] }));
+  for (let i = 0; i < 40 && reg.length; i++) { await sleep(250); reg = await page.evaluate(() => chrome.scripting.getRegisteredContentScripts()); }
+  assert.equal(reg.length, 0, "and unregistered when the host goes");
+  await page.close();
 });
 
 test("Read this page's data: the reader shows the recipe, the graph answers", async () => {
@@ -251,13 +265,7 @@ test("Read this page's data: the reader shows the recipe, the graph answers", as
   const before = new Set(await h.browser.pages());
   // (Firefox's tabs.query url filter is a match pattern, which has no port: find the tab by its url)
   const asked = await ext.evaluate(async (u) => { const w = await chrome.runtime.getBackgroundPage(); const all = await chrome.tabs.query({}); const t = all.find((x) => x.url === u); if (t) await w.retelensReadPage(t); return JSON.stringify({ found: !!t, urls: all.map((x) => x.url) }); }, `${h.base}/page.html`);
-  let viewer = null;
-  const end = Date.now() + 30000;
-  while (Date.now() < end && !viewer) {
-    for (const p of await h.browser.pages()) if (!before.has(p) && /viewer\.html\?page=/.test(p.url())) viewer = p;
-    if (!viewer) await sleep(300);
-  }
-  assert.ok(viewer, "the reader tab opened: " + asked);
+  const viewer = await h.waitForPage((u) => /viewer\.html\?page=/.test(u), "the reader tab (" + asked + ")", { skip: before });
   await h.until(viewer, () => /Tomato soup/.test(document.body.innerText) && !!document.querySelector(".rl-reader"), 60000, "the reader");
   const reader = await viewer.evaluate(() => document.querySelector(".rl-reader").innerText);
   assert.match(reader, /Ingredient\s*4 tomatoes, 1 onion, salt/, "ingredients, in the page's order");
