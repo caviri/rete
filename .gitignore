@@ -49,6 +49,8 @@ __pycache__/
 
 # Local engineering notes / scratch plans — not part of the published repo.
 /dev/
+# Planning notes (plans, specs) are local, in dev/: the superpowers skills write them to docs/superpowers/ by default.
+/docs/superpowers/
 
 # Local secrets (JWT_TOKEN etc.) — never commit.
 .env
