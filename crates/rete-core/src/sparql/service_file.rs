@@ -19,11 +19,11 @@
 //!   Any other block shape, and the case where the outer side would send more
 //!   distinct tuples than the block is worth probing for.
 //!
-//! The choice is made in bytes: evaluating the block whole reads at least its
-//! patterns' tiles ([`crate::bgp::bgp_scan_bytes`], from the tile directories,
-//! no tile read); a bound lookup costs [`PROBE_BYTES_PER_PATTERN`] per pattern.
-//! The outer side is pulled until it has sent `scan / probe` distinct tuples:
-//! if it ends first the join is bound, otherwise the block is evaluated first.
+//! The choice is the engine's probe-or-scan rule on the block's row estimate
+//! (tile directories, no tile read): the outer side is pulled until it has
+//! sent `estimate / 16` distinct tuples; if it ends first the join is bound,
+//! otherwise (and for a block under the probe floor, which is cheap whole) the
+//! block is evaluated first.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -40,10 +40,6 @@ use crate::row::{merge_rows, Ctx, Row, Val};
 
 /// Most outer rows pulled to size the outer side against the block.
 const PULL_CAP: usize = 1 << 18;
-/// Bytes one bound lookup costs per pattern of the block, to a first
-/// approximation: the tile that holds the term and the dictionary chunk that
-/// resolves it.
-const PROBE_BYTES_PER_PATTERN: u64 = 8 << 10;
 /// Distinct outer tuples sent per remote evaluation.
 const BATCH_TUPLES: usize = 256;
 /// Outer rows read per batch at most (many rows repeat a tuple).
@@ -254,28 +250,27 @@ pub(super) fn join<'q>(
             return Err(None);
         }
     };
-    // Bound join or block first, by bytes. Evaluating the block whole reads at
-    // least what its patterns' tiles weigh (`scan`); a bound lookup costs a
-    // tile or two per pattern plus the dictionary chunks of the terms
-    // (`PROBE_BYTES_PER_PATTERN`, measured: 636 organisations looked up in a
-    // 30 MB file with two patterns read 6.7 MB, where scanning both patterns
-    // whole read 2.7 MB). So the outer side may send `scan / probe` distinct
-    // tuples before the block is better evaluated whole. A constant the file
-    // lacks makes the block empty (0 bytes: the block is "evaluated" at once).
-    let scan = {
+    // Bound join or block first. Evaluating the block whole ships every row
+    // it matches as terms and looks each one up in this file's dictionary;
+    // measured at about 70 us a row, against about 0.8 ms for one bound lookup
+    // (a 111,068-row block: 8 s whole, 0.5 s for the 636 organisations an
+    // outer side asked about). That is the engine's own probe-or-scan rule:
+    // probing `d` distinct tuples beats evaluating a block of `est` rows when
+    // `d * 16 <= est`, and a block under the probe floor (65,536 rows) is
+    // cheap either way and is evaluated whole.
+    let est = {
         let rctx = query_ctx(&remote, &sel);
-        crate::bgp::bgp_scan_bytes(&rctx, remote.default_index(), patterns).unwrap_or(0)
+        crate::bgp::bgp_total_estimate(&rctx, remote.default_index(), patterns).unwrap_or(0.0)
     };
-    let probe = PROBE_BYTES_PER_PATTERN * patterns.len() as u64;
-    let budget = ((scan / probe.max(1)) as usize).saturating_add(1);
+    let budget = crate::bgp::probe_row_budget(est);
     if std::env::var_os("RETE_TRACE_SERVICE").is_some() {
-        eprintln!("[service] {endpoint}: block scan {scan} B, {probe} B per outer tuple");
+        eprintln!("[service] {endpoint}: block estimate {est} rows, probe budget {budget:?}");
     }
     let forced = FORCED.with(std::cell::Cell::get);
     let cap = match forced {
         ForcedJoin::BlockFirst => 0,
         ForcedJoin::Bound => PULL_CAP,
-        ForcedJoin::Auto => budget.min(PULL_CAP),
+        ForcedJoin::Auto => budget.map_or(0, |b| b.saturating_add(1).min(PULL_CAP)),
     };
     let mut it = eval_plan_iter(ctx, index, nf, outer);
     let mut head: Vec<Row> = Vec::new();
@@ -298,7 +293,8 @@ pub(super) fn join<'q>(
     // for. Past the pull cap with the budget still unspent, the outer side is
     // unknown: probe in batches, which holds nothing.
     if !exhausted
-        && (forced == ForcedJoin::BlockFirst || (forced == ForcedJoin::Auto && budget <= PULL_CAP))
+        && (forced == ForcedJoin::BlockFirst
+            || (forced == ForcedJoin::Auto && budget.is_none_or(|b| b < PULL_CAP)))
     {
         count(|s| s.block_first += 1);
         return Err(Some(left));

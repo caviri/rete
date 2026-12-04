@@ -1806,23 +1806,6 @@ pub(crate) fn bgp_min_scan_bytes(
         .min()
 }
 
-/// What evaluating a BGP whole reads at least: the sum of its patterns'
-/// [`pattern_scan_bytes`]. `None` when a constant is not in the file (the BGP
-/// matches nothing). Reads only resident metadata.
-pub(crate) fn bgp_scan_bytes(
-    ctx: &Ctx,
-    index: &GraphIndex,
-    patterns: &[TriplePattern],
-) -> Option<u64> {
-    let lowered = lower(patterns, ctx)?;
-    Some(
-        lowered
-            .iter()
-            .map(|t| pattern_scan_bytes(ctx, index, t))
-            .sum(),
-    )
-}
-
 /// One pattern's cheapest scan extent in BYTES — what `rete cost` previews
 /// (the planner's gates use row estimates instead): for each permutation, sum the
 /// encoded lengths of the tiles a scan of this pattern would route to (all

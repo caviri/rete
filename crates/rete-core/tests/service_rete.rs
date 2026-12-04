@@ -194,8 +194,7 @@ fn outer_bindings_join_the_file() {
             "\"Cy\" <http://ex/work/c>",
         ])
     );
-    // A file this small is not worth probing (its block weighs less than one
-    // lookup): the block is evaluated first, and forced bound gives the same
+    // A file this small is not worth probing (under the probe floor): the block is evaluated first, and forced bound gives the same
     // rows (`rows` ran all three).
     let st = take_service_join_stats();
     assert!(st.block_first >= 1 && st.bound_batches >= 1, "{st:?}");

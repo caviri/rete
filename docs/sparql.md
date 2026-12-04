@@ -544,12 +544,14 @@ file is opened once and an endpoint probed once (a few small requests; a
 name ending in `.rete` that is not a file is an error, not a POST).
 
 The two files have different dictionaries, so the join is on terms, not ids.
-When the block is one set of triple patterns and the outer side is not larger
-than what the block's cheapest pattern holds, the outer rows go to the file in
-batches of 256 as a `VALUES` join on the shared variables: each term is looked
-up in the file's dictionary, a term the file lacks matches nothing and reads
-no tile, and a term it has reads the tiles that hold it. Otherwise the block
-is evaluated whole, once, and joined. A block with `OPTIONAL`, `UNION`,
+When the block is one set of triple patterns and the outer side has at most a
+sixteenth as many distinct values as the block has rows (estimated from the
+tile directories), the outer rows go to the file in batches of 256 as a
+`VALUES` join on the shared variables: each term is looked up in the file's
+dictionary, a term the file lacks matches nothing and reads no tile, and a
+term it has reads the tiles that hold it. Otherwise the block is evaluated
+whole, once, and joined; a block under 65,536 rows is always evaluated whole,
+which costs less than looking up. A block with `OPTIONAL`, `UNION`,
 `FILTER`, `GRAPH`, a sub-select or a path is always evaluated whole, so put
 the selective part (constants, `VALUES`) inside it.
 

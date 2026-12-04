@@ -12,7 +12,7 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   ranges, or a local file) and the block is evaluated against it, joined on
   terms with the rest of the query. Outer rows are pushed into the file in
   batches as bound lookups (a term the file lacks reads no tile) when the
-  outer side is not larger than the block; otherwise the block is evaluated
+  outer side is much smaller than the block; otherwise the block is evaluated
   once and hash-joined. `SILENT`, `OPTIONAL`, `FILTER` and the query limits
   (bytes fetched, rows held) apply; blank nodes of two files do not join.
   `rete sparql` and `rete sparql-url` open http(s) files and take
