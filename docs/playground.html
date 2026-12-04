@@ -874,7 +874,15 @@ section,
 }
 
 .library-panel {
-  position: relative;
+  /* It stays in view while the workbench scrolls: sticky just below the
+     headers, as the rail is, and scrolling on its own when it is taller than
+     the window (its scroll does not carry over to the page). Narrow screens
+     open it as a modal instead (below). */
+  position: sticky;
+  top: var(--rail-top, 96px);
+  max-height: calc(100vh - var(--rail-top, 96px) - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   align-content: start;
   /* A grid item defaults to min-width:auto (= min-content). Without this, a long
      unbreakable token in the sidebar (e.g. a full IRI in a history entry or
