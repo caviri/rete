@@ -573,9 +573,13 @@ fn a_bound_join_reads_the_matching_tiles_not_the_file() {
         counter.requests()
     );
     assert!(
-        used * 5 < whole,
+        // Tiles are stored compressed by default and plain without that
+        // feature, which is 6x the bytes: the bound stays loose enough for
+        // both, and far under what scanning the block would read.
+        used * 3 < whole,
         "the bound join read {used} of {whole} bytes"
     );
+    assert!(counter.requests() < 100, "{} requests", counter.requests());
 }
 
 /// A block with a constant is selective on its own: against a larger outer
