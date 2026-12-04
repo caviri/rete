@@ -633,7 +633,7 @@ SPARQL 1.1 <code>SERVICE</code> clause, covered in <a href="sparql.html">SPARQL 
 one with a "<strong>+ Add source</strong>" button, each source range-queried lazily.</p>
 <h2 id="why-federation-works-at-the-term-level">Why federation works at the term level</h2>
 <figure class="fig-right fig-sq">
-  <img src="img/federation.svg" alt="How rete federate answers one SPARQL query from several .rete files. The router first reads each file's predicate set from its summary — a few hundred bytes, never the triple index — and skips any file whose predicates cannot match the query. The surviving files each run the query with the ordinary single-file engine and return term-level rows. Those rows are then unioned and deduplicated. The merge has to happen on strings because every file has its own dictionary, so the integer ID 42 in one file has nothing to do with ID 42 in another.">
+  <img src="img/federation.svg" alt="How rete federate answers one SPARQL query from several .rete files. The router first reads each file's predicate set from its summary — a few hundred bytes, never the triple index — and skips any file whose predicates cannot match the query. The surviving files each run the query with the ordinary single-file engine and return term-level rows. Those rows are then merged. The merge has to happen on strings because every file has its own dictionary, so the integer ID 42 in one file has nothing to do with ID 42 in another.">
   <figcaption>Each file keeps its own dictionary; the router sends each pattern only to files holding its predicate, then results merge at the term level.</figcaption>
 </figure>
 <p>Every <code>.rete</code> file carries its <strong>own dictionary</strong> — the integer IDs that encode
@@ -649,19 +649,35 @@ the citation data below, sharded by citing year, is precisely this shape: each
 shard produces whole, self-contained answer rows.</p>
 <h2 id="merge-semantics">Merge semantics</h2>
 <table><thead><tr><th>Query form</th><th>Merge across sources</th></tr></thead><tbody>
-<tr><td><code>SELECT</code></td><td><strong>Union</strong> of solution rows, <strong>deduped</strong> (identical rows collapse), then <code>ORDER BY</code>, <code>OFFSET</code> and <code>LIMIT</code> applied to the merged rows; aggregates merged as described <a href="#solution-modifiers-and-aggregates">below</a>. Without <code>ORDER BY</code>: source order, then within-source order.</td></tr>
+<tr><td><code>SELECT</code></td><td><strong>Union</strong> of solution rows as a <strong>bag</strong>: see <a href="#duplicate-rows">Duplicate rows</a> for when equal rows collapse. Then <code>ORDER BY</code>, <code>OFFSET</code> and <code>LIMIT</code> are applied to the merged rows; aggregates merged as described <a href="#solution-modifiers-and-aggregates">below</a>. Without <code>ORDER BY</code>: source order, then within-source order.</td></tr>
 <tr><td><code>ASK</code></td><td><strong>Logical OR</strong> — true if any source matches.</td></tr>
-<tr><td><code>CONSTRUCT</code></td><td><strong>Union</strong> of constructed triples, <strong>deduped</strong>.</td></tr>
+<tr><td><code>CONSTRUCT</code></td><td><strong>Union</strong> of constructed triples, a <strong>set</strong> (a triple is reported once).</td></tr>
 </tbody></table>
-<p>Dedup is over the projected variables for <code>SELECT *</code> it is over all bound
-variables. A row that appears in two shards (e.g. a node that cites the target
-and shows up in two files) is reported once.</p>
+<h3 id="duplicate-rows">Duplicate rows</h3>
+<p>A <code>SELECT</code> without <code>DISTINCT</code> is a <strong>bag</strong>, as it is on one file: two people named
+"Ana" in one source are two rows, and a federation over that one source answers
+exactly as the direct query. What federation has to decide is the <em>same row coming
+from different sources</em>, and it follows what you told it:</p>
+<table><thead><tr><th>The query / the flag</th><th>The same row in several sources</th><th>Why</th></tr></thead><tbody>
+<tr><td><code>SELECT DISTINCT</code> (or <code>REDUCED</code>)</td><td><strong>one row</strong>, across every source</td><td>the query asked for a set</td></tr>
+<tr><td>no <code>DISTINCT</code>, <code>--disjoint</code></td><td><strong>added</strong>: a plain bag union, nothing removed</td><td>you declared that no triple is stored in two sources, so equal rows are different solutions</td></tr>
+<tr><td>no <code>DISTINCT</code>, default</td><td>the <strong>largest</strong> of its counts over the sources</td><td>the sources may overlap (the same triple in two files), and this is what one graph holding all of them would answer, without ever undercounting a source</td></tr>
+</tbody></table>
+<p>So with <code>a</code> holding "Ana" twice and <code>b</code> holding it three times, the default answers
+three rows, <code>--disjoint</code> five and <code>DISTINCT</code> one. A shard whose data is genuinely
+disjoint but not declared so can undercount equal rows from different shards; say
+<code>--disjoint</code> and they are all kept. The rule is applied row by row over the
+projected variables (<code>SELECT *</code>: over all bound variables); <code>ORDER BY</code> and <code>LIMIT</code>
+see the merged bag, and the <code>LIMIT</code> sent to each source needs no <code>DISTINCT</code> of its
+own, since a source's first <code>offset+limit</code> rows are enough for either rule. An
+aggregate's per-source rows are never merged by equality (two sources can each count 5);
+see below. <code>CONSTRUCT</code> is a set of triples whatever the flags.</p>
 <h2 id="solution-modifiers-and-aggregates">Solution modifiers and aggregates</h2>
 <p>When more than one source is queried, the query's solution modifiers are applied to the <strong>merged</strong> rows, not per source:</p>
 <ul>
 <li><strong><code>ORDER BY</code></strong> sorts the merged rows, in the same order as a single file (numbers by value, unbound first). Each key must be a variable the query projects; an expression is refused (bind it with <code>(expr AS ?k)</code> and order by <code>?k</code>).</li>
-<li><strong><code>OFFSET</code> / <code>LIMIT</code></strong> cut the merged rows. <code>LIMIT n OFFSET m</code> is also sent to each source as <code>LIMIT n+m</code> (with <code>DISTINCT</code>, since rows are merged as a set), an upper bound: no source can contribute more rows than that to the final answer. <code>OFFSET</code> without <code>LIMIT</code> is applied after the merge only.</li>
-<li><strong><code>DISTINCT</code></strong> (and, as before, every merge) removes rows repeated across sources.</li>
+<li><strong><code>OFFSET</code> / <code>LIMIT</code></strong> cut the merged rows. <code>LIMIT n OFFSET m</code> is also sent to each source as <code>LIMIT n+m</code> (with <code>DISTINCT</code> only if the query has it), an upper bound: no source can contribute more rows than that to the final answer. <code>OFFSET</code> without <code>LIMIT</code> is applied after the merge only.</li>
+<li><strong><code>DISTINCT</code></strong> (and <code>REDUCED</code>) removes rows repeated across sources too: see <a href="#duplicate-rows">Duplicate rows</a>.</li>
 <li><strong>Aggregates</strong>: <code>MIN</code> and <code>MAX</code> merge exactly. <code>COUNT(…)</code> and <code>SUM(…)</code> add each source's total per <code>GROUP BY</code> key, which counts a triple stored in two sources twice, so they are merged only with <strong><code>--disjoint</code></strong> (the sources share no triple) and refused without it. <code>AVG</code>, <code>SAMPLE</code>, <code>GROUP_CONCAT</code>, <code>COUNT(DISTINCT …)</code>, <code>HAVING</code>, and an expression over an aggregate are <strong>refused</strong> with the reason, rather than answered per source. <code>ORDER BY</code> and <code>LIMIT</code> over the merged groups work (the sources return whole groups).</li>
 <li>A <code>CONSTRUCT</code> with <code>OFFSET</code> or <code>LIMIT</code> is refused (they count solutions, not triples).</li>
 <li>When routing leaves <strong>one</strong> source to query, it answers the whole query itself and none of the above applies.</li>
@@ -670,6 +686,32 @@ and shows up in two files) is reported once.</p>
   SELECT ?kind (COUNT(*) AS ?n) WHERE { ?p &lt;http://e/kind&gt; ?kind }
   GROUP BY ?kind ORDER BY DESC(?n) LIMIT 3'
 </code></pre>
+<p>From a program, the same routing, merge and modifier rules are
+<code>rete_core::federate</code> (Rust) and <code>rete.federate</code> (Python, see
+<a href="python.html#federation">Python</a>); the caller opens each source. Python takes
+<code>disjoint=</code> for the <code>--disjoint</code> flag.</p>
+<h2 id="limits">Limits</h2>
+<p><code>--max-rows-held</code>, <code>--max-fetch-mb</code>, <code>--timeout-s</code> and <code>--max-result-rows</code> (see
+<a href="sparql.html#limits">Query limits</a>) bound the <strong>federation as a whole</strong>, so one
+runaway source or a long list of sources cannot slip past them:</p>
+<ul>
+<li><strong>Time</strong> is one deadline from the start of the command. Each source is given what
+is left of it, and a source that has not started when it passes is not started.</li>
+<li><strong>Bytes fetched</strong> are one budget: each source is given what the earlier ones left,
+and the bytes a URL source's <em>open</em> fetches count too. The open runs before the
+evaluation can be limited, so that share is checked once the source is done, and
+a source can overshoot by what its open and its last fetches took.</li>
+<li><strong>Rows held</strong> limits each source's own working relations, and the rows the merge
+holds, counted as they are absorbed (a result far past the limit is not
+accumulated first).</li>
+<li><strong>Result rows</strong> limit the merged result. Counted as rows are absorbed when nothing
+shrinks them afterwards, else (an aggregate, <code>OFFSET</code> or <code>LIMIT</code> over the merge)
+on the finished result. With one source queried, the source itself enforces it.</li>
+</ul>
+<p>A budget run past stops the command with the same error text as <code>rete sparql</code>
+(<code>query budget exceeded: result rows 4 &gt; limit 3</code>) and exit code 1, and no partial
+result. In Rust it is <code>FederateError::Budget</code>; Python sets no limits yet. They are
+not available on <code>wasm32</code>.</p>
 <h2 id="routing--pruning-default-on">Routing / pruning (default on)</h2>
 <p>Before evaluating, <code>federate</code> reads each source's <strong>predicate set</strong> cheaply from
 its pyramid <strong>summary</strong> — the (large) triple <strong>index is never touched</strong> (the same
@@ -785,7 +827,7 @@ lazily; a bundled one is queried in memory);</li>
 protocol, subject to the endpoint's CORS policy.</li>
 </ul>
 <p>Running with <strong>two or more sources</strong> fans the same query out to each and merges
-with the exact CLI semantics above — <code>SELECT</code> union+dedup, <code>ASK</code> OR, <code>CONSTRUCT</code>
+with the CLI semantics above, except that its <code>SELECT</code> merge (written in JS) still deduplicates rows across sources, as the older CLI did — <code>SELECT</code> union, <code>ASK</code> OR, <code>CONSTRUCT</code>
 triple-union — and a per-source banner reports the rows and bytes each source
 contributed. Each source keeps its own lazy reader, so two remote <code>.rete</code> files
 are read independently and lazily into one merge; it is orchestrated in the
