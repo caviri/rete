@@ -1138,8 +1138,9 @@ impl BuildInfo {
                 .map(|p| PhaseTime {
                     phase: p.as_str().into(),
                     ms: MAX,
-                    // Only a phase already measured on its own has a peak.
-                    peak_rss_bytes: rec.phase_peak(*p).map(|_| MAX),
+                    // Every phase has one where the collector samples it.
+                    peak_rss_bytes: (rec.collector.samples_rss() || rec.phase_peak(*p).is_some())
+                        .then_some(MAX),
                 })
                 .collect(),
             peak_rss_bytes: Some(MAX),

@@ -272,6 +272,16 @@ impl Collector {
         }
     }
 
+    /// Whether this collector samples the resident set size, so every phase
+    /// that ends will have a peak.
+    pub fn samples_rss(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            ACTIVE.with(|a| a.borrow().as_ref().is_some_and(|s| s.sampler.is_some()))
+        }
+        #[cfg(target_arch = "wasm32")]
+        false
+    }
     /// What has been recorded so far (the collector keeps recording).
     pub fn snapshot(&self) -> Trace {
         #[cfg(not(target_arch = "wasm32"))]
