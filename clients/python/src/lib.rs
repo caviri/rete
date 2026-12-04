@@ -12,6 +12,8 @@
 //! and rete-core's `parallel` feature (rayon, off on Pyodide) spreads a build's
 //! sorts and compression and a query's dictionary decodes across the machine.
 
+#[cfg(not(target_os = "emscripten"))]
+mod local;
 mod readers;
 
 #[cfg(not(target_os = "emscripten"))]
@@ -98,6 +100,13 @@ fn auto_block(len: u64) -> u64 {
     };
     mult * DEFAULT_BLOCK
 }
+
+pyo3::create_exception!(
+    rete_graph,
+    BusyError,
+    PyRuntimeError,
+    "Another process held the local write lock for the whole 5 s wait; retry."
+);
 
 fn runtime_err<E: std::fmt::Display>(e: E) -> PyErr {
     PyRuntimeError::new_err(e.to_string())
@@ -968,6 +977,9 @@ fn build_dataset(
 #[pymodule(gil_used = true)]
 fn _rete(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Graph>()?;
+    m.add("BusyError", m.py().get_type::<BusyError>())?;
+    #[cfg(not(target_os = "emscripten"))]
+    m.add_class::<local::LocalGraph>()?;
     m.add_function(wrap_pyfunction!(open_path, m)?)?;
     #[cfg(not(target_os = "emscripten"))]
     m.add_function(wrap_pyfunction!(open_url, m)?)?;

@@ -24,7 +24,7 @@ import os
 import sys
 import warnings
 from dataclasses import dataclass
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, List, Mapping, NamedTuple, Optional, Tuple, Union
 
 from . import _rete
 
@@ -37,8 +37,16 @@ __engine_version__ = _rete.__engine_version__
 #: ``RAYON_NUM_THREADS``) and ``http`` (the CLI's range reader behind
 #: ``open(url)``); a Pyodide wheel lists neither.
 __engine_features__ = tuple(_rete.__engine_features__)
+
+#: Raised by :class:`LocalGraph` when another process held the write lock for
+#: the whole 5 s wait. A ``RuntimeError``; retrying later is safe.
+BusyError = _rete.BusyError
 __all__ = [
     "open",
+    "open_local",
+    "LocalGraph",
+    "UpdateReceipt",
+    "BusyError",
     "build",
     "build_record",
     "verify",
@@ -755,6 +763,117 @@ def open(
     if headers:
         raise TypeError("headers= only applies to http(s) sources")
     return Graph(_rete.open_path(path), path)
+
+
+class UpdateReceipt(NamedTuple):
+    """What one committed :meth:`LocalGraph.update` changed.
+
+    A request's operations run in order, so a quad inserted and then deleted by
+    the same request counts once in each.
+    """
+
+    inserted: int
+    deleted: int
+
+    @property
+    def changes(self) -> int:
+        """``inserted + deleted``."""
+        return self.inserted + self.deleted
+
+
+class LocalGraph:
+    """A local ``.rete`` you can edit with SPARQL Update, without changing it.
+
+    The base file is never modified. Edits live in an adjacent SQLite database
+    (``<file>.sqlite``) pinned to the base's content hash; the CLI
+    (``rete local``), Rust programs and other Python processes edit the same
+    base through the same sidecar, and no committed update is lost. One
+    :meth:`update` call is one transaction. Every read sees the latest
+    committed state at the moment of the call.
+
+    The edited view is held in memory (roughly 400 to 500 bytes per quad), so
+    this is for small and medium graphs; an update that would not fit is
+    refused. Needs a local filesystem with file locking (not a network share),
+    and is not available in Pyodide.
+
+    Errors: a malformed or failing update is a ``ValueError`` (nothing is
+    committed); a busy database is :class:`BusyError`; anything else
+    (a replaced base, I/O) is a ``RuntimeError``.
+    """
+
+    def __init__(self, path: Union[str, "os.PathLike[str]"]):
+        if not hasattr(_rete, "LocalGraph"):
+            raise ImportError(
+                "local editing needs SQLite file locking, which this build "
+                "does not have (Pyodide/browser); use a native rete-graph wheel"
+            )
+        self._l = _rete.LocalGraph(os.fspath(path))
+        self.source = self._l.path
+        self._warnings: List[Dict[str, Any]] = []
+
+    def update(self, sparql: str) -> UpdateReceipt:
+        """Commit one SPARQL Update request (all its operations, or none)."""
+        return UpdateReceipt(*self._l.update(sparql))
+
+    def snapshot(self) -> Graph:
+        """An ordinary read-only :class:`Graph` pinned at the latest committed
+        state: later updates, by anyone, do not change it."""
+        return Graph(self._l.snapshot(), f"{self.source} (local snapshot)")
+
+    def query(
+        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+    ) -> Union[List[Row], bool, List[Triple]]:
+        """Like :meth:`Graph.query`, on a fresh snapshot of the edited state."""
+        g = self.snapshot()
+        try:
+            return g.query(
+                query, reason=reason, union_default_graph=union_default_graph
+            )
+        finally:
+            self._warnings = g.last_warnings()
+
+    def query_raw(
+        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+    ) -> Dict[str, Any]:
+        """Like :meth:`Graph.query_raw`, on a fresh snapshot."""
+        g = self.snapshot()
+        try:
+            return g.query_raw(
+                query, reason=reason, union_default_graph=union_default_graph
+            )
+        finally:
+            self._warnings = g.last_warnings()
+
+    def query_df(
+        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+    ):
+        """Like :meth:`Graph.query_df`, on a fresh snapshot."""
+        g = self.snapshot()
+        try:
+            return g.query_df(
+                query, reason=reason, union_default_graph=union_default_graph
+            )
+        finally:
+            self._warnings = g.last_warnings()
+
+    def last_warnings(self) -> List[Dict[str, Any]]:
+        """Diagnostics from the most recent query (see :meth:`Graph.last_warnings`)."""
+        return [dict(w) for w in self._warnings]
+
+    def export(self, path: Union[str, "os.PathLike[str]"]) -> str:
+        """Write the latest committed state to a new standalone ``.rete`` file
+        that :func:`open` reads. Refuses to overwrite an existing path."""
+        path = os.fspath(path)
+        self._l.export(path)
+        return path
+
+    def __repr__(self) -> str:
+        return f"<rete LocalGraph {self.source!r}>"
+
+
+def open_local(path: Union[str, "os.PathLike[str]"]) -> LocalGraph:
+    """Open a local ``.rete`` for editing with SPARQL Update (see :class:`LocalGraph`)."""
+    return LocalGraph(path)
 
 
 # rdflib Datasets label their default graph with this IRI; when serialized to
