@@ -529,6 +529,11 @@ mod threaded {
         if threads < 2 || IN_WORKER.with(Cell::get) || crate::guard::armed_here() {
             return None;
         }
+        // Slices are tile ranges of the file; local edits laid over it are
+        // not in them.
+        if ctx.rete.has_delta() {
+            return None;
+        }
         if g.pre.iter().any(|(_, e)| expr_has_exists(e)) {
             return None;
         }
