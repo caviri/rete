@@ -1,0 +1,148 @@
+name: DuckDB extension
+
+# The `rete` DuckDB extension (clients/duckdb): SQL over .rete files. It is
+# built on DuckDB's stable C API, so one binary per platform loads in every
+# DuckDB from v1.2.0 on. Three entry points:
+#
+#   pull_request / push   check job (fmt, clippy, build, SQLLogicTests) plus a
+#                         reduced distribution build (linux_amd64, windows_amd64)
+#   workflow_dispatch     the same, from any branch
+#   workflow_call         release.yml, with `version`: every platform, packaged
+#                         as rete-duckdb-<version>-<duckdb_platform>.zip
+#
+# Why the reusable duckdb/extension-ci-tools workflow and not our own matrix:
+# its Linux builds run in manylinux_2_28 containers (glibc 2.28), which is what
+# lets the binary load on most distros, and `build_directory` lets it build
+# from clients/duckdb. The whole repository is checked out and mounted, so the
+# `../../crates/rete-core` path dependency resolves. No wasm (the http reader
+# needs threads and sockets), no mingw/rtools (untested Rust route), no musl
+# (opt-in only upstream, and not requested here).
+on:
+  pull_request:
+    paths:
+      - "clients/duckdb/**"
+      - "crates/rete-core/**"
+      - ".github/workflows/duckdb-extension.yml"
+  push:
+    branches: [main]
+    paths:
+      - "clients/duckdb/**"
+      - "crates/rete-core/**"
+      - ".github/workflows/duckdb-extension.yml"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Engine version being released; empty outside a release
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: fmt, clippy, build, SQLLogicTests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      # Same pinned toolchain as release.yml's native builds (and the root
+      # rust-toolchain.toml); the crate's floor is rust-version = "1.87".
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.92.0 --profile minimal --component clippy,rustfmt
+          rustup default 1.92.0
+      - name: Format
+        working-directory: clients/duckdb
+        run: cargo fmt --check
+      - name: Clippy
+        working-directory: clients/duckdb
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Build the extension and run the SQLLogicTests against it
+        working-directory: clients/duckdb
+        run: make configure && make release && make test_release
+
+  # extension-ci-tools builds and uploads one artifact per platform, named
+  # rete-<duckdb version>-extension-<platform> with `rete.duckdb_extension`
+  # inside. `package` below turns them into the release assets.
+  dist:
+    name: build ${{ inputs.version != '' && 'all platforms' || '(reduced)' }}
+    uses: duckdb/extension-ci-tools/.github/workflows/_extension_distribution.yml@v2.0-cyanoptera
+    with:
+      extension_name: rete
+      ci_tools_version: v2.0-cyanoptera
+      build_directory: clients/duckdb
+      extra_toolchains: "rust;python3"
+      exclude_archs: "wasm_mvp;wasm_eh;wasm_threads;windows_amd64_mingw;windows_amd64_rtools;linux_amd64_musl"
+      # osx_amd64 is opt-in upstream; a release builds every platform, a PR
+      # only the two upstream runs in reduced CI.
+      opt_in_archs: "osx_amd64"
+      reduced_ci_mode: ${{ inputs.version != '' && 'disabled' || 'auto' }}
+      build_duckdb_shell: false
+
+  package:
+    name: release assets
+    needs: dist
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          path: raw
+          pattern: rete-*-extension-*
+      - name: Zip each platform as rete-duckdb-<version>-<platform>.zip
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          version=$(awk -F'"' '/^version = /{print $2; exit}' clients/duckdb/Cargo.toml)
+          if [ -n "$RELEASE_VERSION" ] && [ "$RELEASE_VERSION" != "$version" ]; then
+            echo "clients/duckdb is $version, release is $RELEASE_VERSION" >&2
+            exit 1
+          fi
+          mkdir -p assets
+          for dir in raw/*/; do
+            name=$(basename "$dir")
+            platform=${name##*-extension-}
+            # DuckDB derives the init symbol rete_init_c_api from this exact
+            # file name, so the zip holds that one file and nothing else.
+            test "$(find "$dir" -type f | wc -l)" -eq 1
+            test -f "$dir/rete.duckdb_extension"
+            (cd "$dir" && zip -q "$OLDPWD/assets/rete-duckdb-$version-$platform.zip" rete.duckdb_extension)
+          done
+          ls -l assets
+          if [ -n "$RELEASE_VERSION" ]; then
+            for platform in linux_amd64 linux_arm64 osx_amd64 osx_arm64 windows_amd64; do
+              test -f "assets/rete-duckdb-$version-$platform.zip" || { echo "missing $platform" >&2; exit 1; }
+            done
+          fi
+      # The raw artifacts above are also named rete-*, and release.yml's
+      # `assemble` downloads rete-* into one folder: five identical
+      # rete.duckdb_extension files would overwrite each other and be
+      # uploaded raw. Only the zips below may survive in a release run.
+      - name: Drop the raw per-platform artifacts (release runs only)
+        if: inputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name | test("^rete-.+-extension-")) | .id' |
+            while read -r id; do
+              gh api -X DELETE "repos/$GH_REPO/actions/artifacts/$id"
+            done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rete-duckdb
+          path: assets/rete-duckdb-*.zip
+          if-no-files-found: error

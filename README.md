@@ -130,6 +130,7 @@ All of these run the same engine.
 - **Python**: `rete-graph` on PyPI, for CPython and Pyodide (JupyterLite, marimo) ([docs](https://caviri.github.io/rete/docs/python.html)).
 - **JavaScript**: `rete-graph` on npm, for Node and browsers, with TypeScript types ([docs](https://caviri.github.io/rete/docs/javascript.html)).
 - **R**: installed from GitHub with `remotes` (needs Rust); not on CRAN ([docs](https://caviri.github.io/rete/docs/r.html)).
+- **DuckDB**: an extension that runs SQL over `.rete` files, local or remote; built from [`clients/duckdb`](clients/duckdb/README.md), no registry release yet ([docs](https://caviri.github.io/rete/docs/duckdb.html)).
 - **Java**: pure JVM with an RDF4J binding, built from [`clients/java`](clients/java/README.md); not on Maven Central yet.
 - **Browser, no install**: the [playground](https://caviri.github.io/rete/docs/playground.html) and a [SPARQL IDE](https://caviri.github.io/rete/docs/yasgui.html) query any `.rete` URL.
 - **Claude Desktop**: download [rete.mcpb](https://github.com/caviri/rete/releases/latest/download/rete.mcpb) and double-click it; the engine runs on your machine ([docs](https://caviri.github.io/rete/docs/agents.html)).

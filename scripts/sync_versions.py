@@ -124,6 +124,19 @@ TARGETS = [
         re.compile(r'(?m)^version = "([^"]+)"'),
         "java wasm ffi crate",
     ),
+    # The DuckDB extension: outside the workspace, built by extension-ci-tools.
+    # Its release assets carry this version, and so will a community-extensions
+    # description.yml (clients/duckdb/community/, a draft until submitted).
+    (
+        "clients/duckdb/Cargo.toml",
+        re.compile(r'(?m)^version = "([^"]+)"'),
+        "duckdb extension crate",
+    ),
+    (
+        "clients/duckdb/community/description.yml",
+        re.compile(r"(?m)^  version: (.+)$"),
+        "duckdb community draft",
+    ),
     (
         "clients/java/rete-client/src/test/java/io/github/caviri/rete/ReteTest.java",
         re.compile(r'assertEquals\("([^"]+)", rete\.version\(\)\)'),
