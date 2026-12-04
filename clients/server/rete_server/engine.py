@@ -67,6 +67,14 @@ class UnrepresentableResult(RequestError):
     """A CONSTRUCT result the requested quoted-triple surface cannot spell."""
 
 
+class UpdatesDisabled(RuntimeError):
+    """Updates are off, or no token protects them: the route answers 403."""
+
+
+class UpdateConflict(RuntimeError):
+    """The base file under a dataset was replaced since its edits began: 409."""
+
+
 class Busy(RuntimeError):
     """The dataset is serving another query and did not free up in time: 503."""
 
@@ -415,10 +423,46 @@ class Service:
                 graph = rete.open(reader=reader)
             else:
                 graph = rete.open(source)
+        elif self.settings.allow_updates and os.path.exists(source + ".sqlite"):
+            # A file with committed edits: answer from base + edits.
+            graph = rete.open_local(source).snapshot()
         else:
             graph = rete.open(source)
         log.info("opened %s in %.2fs", source, time.time() - started)
         return Handle(graph=graph, source=source, reader=reader)
+
+    def run_update(self, dataset: str, text: str) -> Dict[str, int]:
+        """Commit one SPARQL Update request on a dataset that is a local file.
+
+        The base file is never modified: edits go to the file's SQLite sidecar
+        (``rete_graph.open_local``), shared with ``rete local`` and other
+        programs. Off unless ``allow_updates`` is set AND a bearer token is
+        configured; remote (URL) datasets are never writable.
+        """
+        if not self.settings.allow_updates:
+            raise UpdatesDisabled("this server does not accept updates (start it with RETE_ALLOW_UPDATES=1)")
+        if not self.settings.tokens:
+            raise UpdatesDisabled("updates need a token: set RETE_TOKEN as well as RETE_ALLOW_UPDATES")
+        if not hasattr(rete, "open_local"):
+            raise UpdatesDisabled("this rete-graph build has no local editing")
+        source, entry = self.resolve(dataset, None)
+        if entry.get("kind") not in ("local", "published") or not entry.get("local_path"):
+            raise RequestError(f"{dataset!r} is not a local file; only local files accept updates")
+        try:
+            receipt = rete.open_local(source).update(text)
+        except rete.BusyError as e:
+            raise Busy(str(e)) from None
+        except ValueError as e:  # a malformed or failing update; nothing was committed
+            raise RequestError(str(e)) from None
+        except RuntimeError as e:
+            if "different base" in str(e):
+                raise UpdateConflict(str(e)) from None
+            raise
+        # Readers reopen from base + edits on their next call.
+        with self._handles_lock:
+            for key in (source, f"{source}#long"):
+                self._handles.pop(key, None)
+        return {"inserted": receipt.inserted, "deleted": receipt.deleted}
 
     def _limit(self, lane: str) -> float:
         """The time limit of a lane: quick calls, or long work (a task)."""

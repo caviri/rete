@@ -57,6 +57,8 @@ def _parser() -> argparse.ArgumentParser:
     a("--warm", action="append", metavar="KEY", help="open this dataset at startup; repeat [RETE_WARM]")
     a("--no-urls", action="store_true", default=None,
       help="answer only for catalog datasets, never an arbitrary url= [RETE_ALLOW_URLS=0]")
+    a("--allow-updates", action="store_true", default=None,
+      help="accept SPARQL Update on POST /sparql/<dataset> for local files; needs a token [RETE_ALLOW_UPDATES=1]")
     a("--no-author", action="store_true", default=None,
       help="turn off the authoring tools, /generated and files opened in a graph view [RETE_AUTHOR=0]")
     a("--upload-max-mb", type=int, help="largest file a user may open in a graph view "
@@ -104,6 +106,8 @@ def settings_from(argv: Optional[List[str]] = None, env: Optional[dict] = None) 
         s.warm = list(args.warm)
     if args.no_urls:
         s.allow_urls = False
+    if args.allow_updates:
+        s.allow_updates = True
     if args.no_author:
         s.author = False
     if args.no_media_preview:
