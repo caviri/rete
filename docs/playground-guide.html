@@ -691,6 +691,12 @@ These are bytes read, not a promise that every query reads a
 small fraction. Open <strong>requests</strong> for the actual ranges. Run the query again:
 <code>0 new bytes</code> means the session cache supplied its reads, even if query
 computation still took time.</p>
+<p>While a <code>SELECT</code> on a remote graph runs, its first 100 rows show as they are
+found, in the output you chose (Graph and Tiles show them as a table), with
+how many rows it has found so far. The result replaces them when the query
+ends. <strong>Cancel</strong> stops the query and keeps those rows, marked as a part of the
+result. A query with <code>ORDER BY</code> or an aggregate has no row before its end, so
+it shows only the count of requests and bytes.</p>
 <p><strong>Settings &gt; Persist fetched ranges across reloads</strong> keeps fetched blocks in
 IndexedDB; whole-file caches are separate. The optional isolated <strong>Parallel
 range reads</strong> worker pool reloads to enable isolation and disables CDN-loaded
