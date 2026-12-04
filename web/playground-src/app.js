@@ -136,7 +136,24 @@
   // DuckDB uses over httpfs: fetch only the bytes a query touches.
   const REMOTE_HARNESS = `
 ;(function () {
-  var ready = null, pReq = 0, pBytes = 0, pId = 0, qStart = 0, fetchLog = [];
+  var ready = null, pReq = 0, pBytes = 0, pId = 0, qStart = 0, fetchLog = [], pLen = 0;
+  // Queries run one after another: the engine answers one at a time anyway,
+  // and the counters above (and every progress message's id) belong to the
+  // query that is running. A query posted while another runs waits here, and
+  // says "started" when its turn comes.
+  var qChain = Promise.resolve();
+  // The byte spans of one fetch, [start, end) numbers, at most 128: what the
+  // page draws on a strip of the file (federation shows one per source).
+  function _spans(e) {
+    var r = e && e.r;
+    if (!r || !r.length) return null;
+    var out = [], n = Math.min(r.length, 128);
+    for (var i = 0; i < n; i++) {
+      var s = String(r[i]), d = s.indexOf("-");
+      if (d > 0) out.push([+s.slice(0, d), +s.slice(d + 1) + 1]);
+    }
+    return out;
+  }
   // Resident remote sessions: a RemoteGraph that keeps the file's block cache +
   // faulted index tiles + decoded dictionary alive across queries, so re-running
   // or refining a query on the same dataset refetches almost nothing. Keyed by
@@ -236,7 +253,7 @@
       e = { k: cnt > 1 ? "batch" : "range", n: cnt, b: (b || 0), r: Array.prototype.slice.call(meta) };
     } else e = { k: "range", b: (b || 0) };
     self._reteLog(e);
-    self.postMessage({ type: "progress", id: pId, requests: pReq, bytes: pBytes });
+    self.postMessage({ type: "progress", id: pId, requests: pReq, bytes: pBytes, len: pLen, spans: _spans(e) });
   };
   // LOCAL files: a File posted in here is a handle, not a copy — structured
   // clone passes the blob by reference, so nothing is read until the engine asks
@@ -282,7 +299,9 @@
       return;
     }
     if (m.type === "query") {
-      pReq = 0; pBytes = 0; pId = m.id; fetchLog = []; qStart = _now();
+      qChain = qChain.then(function () { return new Promise(function (turnDone) {
+      pReq = 0; pBytes = 0; pId = m.id; fetchLog = []; qStart = _now(); pLen = 0;
+      self.postMessage({ type: "progress", id: pId, requests: 0, bytes: 0, started: true });
       Promise.resolve(ready).then(function () {
         // A warm session can answer with ZERO new fetches (every block already
         // cached). Tell the page what the cache holds BEFORE the run, so a long
@@ -293,7 +312,8 @@
         var warm = hh && sessions[hh];
         if (warm) {
           var w = JSON.parse(warm.stats());
-          self.postMessage({ type: "progress", id: pId, requests: 0, bytes: 0, sessionBytes: w.bytes, sessionRequests: w.requests });
+          pLen = w.fileLength || 0;
+          self.postMessage({ type: "progress", id: pId, requests: 0, bytes: 0, sessionBytes: w.bytes, sessionRequests: w.requests, len: pLen });
         }
         return _session(m.url);
       }).then(function (g) {
@@ -304,6 +324,10 @@
         // the live counter (live "5 requests · 775 KB", final "0 range req").
         var openReq = pReq, openBytes = pBytes;
         var before = JSON.parse(g.stats());
+        if (!pLen && before.fileLength) {
+          pLen = before.fileLength;
+          self.postMessage({ type: "progress", id: pId, requests: pReq, bytes: pBytes, len: pLen });
+        }
         // ASYNC: drive the RAW export (reteQueryRemote) — driving the generated
         // wrapper re-marshals/unpacks on every suspend pass and corrupts the
         // asyncify session on big files (the null-function family).
@@ -328,6 +352,21 @@
         });
       }).catch(function (err) {
         self.postMessage({ type: "result", id: m.id, ok: false, error: ((err && err.stack) || String((err && err.message) || err)), log: fetchLog });
+      }).then(turnDone, turnDone);
+      }); });
+    }
+    // A later page of the last table result: its rows stay ids in the engine
+    // and only the page asked for is decoded. Queued behind a running query.
+    if (m.type === "page") {
+      qChain = qChain.then(function () {
+        return Promise.resolve().then(function () {
+          if (!_rowsH) throw new Error("the result is no longer held: run the query again");
+          return ASYNC ? wasm_bindgen.reteRowsPageRemote(_rowsH, m.offset, m.limit) : _rowsH.page(m.offset, m.limit);
+        }).then(function (json) {
+          self.postMessage({ type: "result", id: m.id, ok: true, json: json, log: [] });
+        }, function (err) {
+          self.postMessage({ type: "result", id: m.id, ok: false, error: String((err && err.message) || err), log: [] });
+        });
       });
     }
     // Generic call to any *_url wasm export (schema_url, check_schema_url, …).
@@ -677,6 +716,7 @@ self.onmessage = function (e) {
     const url = LOCAL_URL_SCHEME + (++localFileSeq) + "/" + encodeURIComponent(file.name || "file.rete");
     localFiles.set(url, file);
     if (remoteWorker) remoteWorker.postMessage({ type: "local", url, file });
+    fedPool.forEach((s) => { if (s && s.w) s.w.postMessage({ type: "local", url, file }); });
     return url;
   }
   // Headless test hook (#102): exactly what the last open cost, in bytes rather
@@ -699,10 +739,12 @@ self.onmessage = function (e) {
   // interrupted cooperatively, so we terminate the worker (it rebuilds on the
   // next query) and reject anything in flight.
   function cancelRemote() {
+    rowsHandleGen++;
     if (remoteWorker) { remoteWorker.terminate(); remoteWorker = null; remoteReady = null; remoteResolveReady = null; remoteRejectReady = null; }
     remotePending.forEach((p) => p.reject(new Error("cancelled")));
     remotePending.clear();
     remoteOnProgress = null;
+    killFedPool();
   }
 
   // Tear down the remote worker WITHOUT rejecting pending as "cancelled" — used
@@ -710,6 +752,7 @@ self.onmessage = function (e) {
   // error. A trapped wasm instance is poisoned and can't be reused, so the next
   // query must rebuild a fresh worker.
   function resetRemoteWorker() {
+    rowsHandleGen++;
     if (remoteWorker) { remoteWorker.terminate(); remoteWorker = null; remoteReady = null; remoteResolveReady = null; remoteRejectReady = null; }
     remoteOnProgress = null;
   }
@@ -799,6 +842,7 @@ self.onmessage = function (e) {
           // Live counters survive a mid-query wasm trap — the error report uses
           // them to say what was fetched BEFORE the failure.
           state.liveRemoteFetch = { requests: m.requests || 0, bytes: m.bytes || 0, at: Date.now() };
+          { const pp = remotePending.get(m.id); if (pp && pp.onProgress) pp.onProgress(m); }
           if (remoteOnProgress) remoteOnProgress(m);
           return;
         }
@@ -843,13 +887,33 @@ self.onmessage = function (e) {
   // envelope of a page plus "total", the rows found so far, and
   // "partial":true), then calls with no rows and the growing total. An
   // aggregate or ORDER BY has no row before its end and never calls it.
-  function remoteSparql(url, query, fmt, reason, union, page, onRows) {
+  // `opts.onProgress(m)` gets this query's progress messages (requests, bytes,
+  // the file's length, the spans of each fetch); `opts.slot` runs it on a
+  // federation worker instead of the main one.
+  // The main worker keeps the last table result (its rows as ids); a table
+  // reads its later pages from it while it is still that table's result.
+  // Every query on the main worker, a Cancel and a reset start a new one.
+  let rowsHandleGen = 0;
+  let tableHandleGen = null; // set while the result of `rowsHandleGen` is drawn
+  function remoteRowsPage(offset, limit) {
     return ensureRemoteWorker().then(() => new Promise((resolve, reject) => {
       const id = ++remoteSeq;
-      state.remoteQueryStart = Date.now();
-      state.liveRemoteFetch = { requests: 0, bytes: 0, at: Date.now() };
-      remotePending.set(id, { resolve, reject, onRows: onRows || null });
-      remoteWorker.postMessage({ type: "query", id, url, query, format: fmt || "table", reason: !!reason, union: !!union, page: page || 0,
+      remotePending.set(id, { resolve, reject });
+      remoteWorker.postMessage({ type: "page", id, offset, limit });
+    })).then((out) => JSON.parse(out.json));
+  }
+  function remoteSparql(url, query, fmt, reason, union, page, onRows, opts) {
+    const slot = (opts && opts.slot) || null;
+    return (slot ? slot.ready : ensureRemoteWorker()).then(() => new Promise((resolve, reject) => {
+      const id = ++remoteSeq;
+      const gen = slot ? 0 : ++rowsHandleGen;
+      if (!slot) {
+        state.remoteQueryStart = Date.now();
+        state.liveRemoteFetch = { requests: 0, bytes: 0, at: Date.now() };
+      }
+      remotePending.set(id, { resolve: (v) => resolve(Object.assign(v, { gen })), reject, onRows: onRows || null, onProgress: (opts && opts.onProgress) || null });
+      if (slot) slot.ids.add(id);
+      (slot ? slot.w : remoteWorker).postMessage({ type: "query", id, url, query, format: fmt || "table", reason: !!reason, union: !!union, page: page || 0,
         stream: !!onRows, wanted: page > 0 ? page : STREAM_MAX, every: STREAM_EVERY_MS });
     }));
   }
@@ -3805,8 +3869,10 @@ self.onmessage = function (e) {
     try { const v = new URL(location.href).searchParams.get("workers"); const n = parseInt(v, 10); return isNaN(n) ? null : Math.max(1, Math.min(32, n)); }
     catch (e) { return null; }
   }
+  // On by default (see the head script); turning it off is remembered.
   function setParallelParam(on) {
     try { sessionStorage.removeItem("coiReloaded"); } catch (e) { /* private mode */ }  // fresh attempt
+    try { localStorage.setItem("parallelReads", on ? "1" : "0"); } catch (e) { /* private mode */ }
     const u = new URL(location.href);
     if (on) u.searchParams.set("parallel", "1"); else u.searchParams.delete("parallel");
     location.href = u.toString();  // reload — the head script (un)registers the COI SW
@@ -3818,13 +3884,13 @@ self.onmessage = function (e) {
   }
   function renderParallel() {
     const iso = !!window.crossOriginIsolated;
-    const wanted = /[?&]parallel(=1)?\b/.test(location.search);
+    const wanted = !!window.__parallelWanted;
     const t = $("parallelToggle"); if (t) t.checked = iso;
     const w = $("parallelWorkers"); if (w) { w.value = parallelWorkerCount() || ""; w.disabled = !iso; }
     const info = $("parallelInfo");
     if (!info) return;
     if (iso) {
-      info.innerHTML = `<b>On</b> — each query fetches its byte ranges in parallel across ${parallelWorkerCount() || "auto"} fetch workers (cross-origin isolated). A big speedup for remote SPARQL on the 1 GB / lazy datasets; the CDN-loaded DuckDB/SQLite Explore backends may be limited in this mode.`;
+      info.innerHTML = `<b>On</b> — each query fetches its byte ranges in parallel across ${parallelWorkerCount() || "auto"} fetch workers (cross-origin isolated). A big speedup for remote SPARQL on the 1 GB / lazy datasets. On by default; turning it off is remembered.`;
     } else if (wanted) {
       // ?parallel=1 is set but isolation didn't engage — explain instead of a silent dead toggle.
       info.innerHTML = `<b>Couldn't enable.</b> The page isn't cross-origin isolated, so the checkbox won't stay on. Most likely your browser doesn't support COEP <code>credentialless</code> (<b>Safari</b> doesn't) — try <b>Chrome, Edge, or Firefox</b>. Reads stay sequential meanwhile. (If you're on a supported browser, a hard-reload usually completes the handshake.)`;
@@ -8161,7 +8227,78 @@ self.onmessage = function (e) {
 
   // Build the inner HTML of a `.tbl` from its state (header dropdowns + collapsed
   // body), so the delegated change handler can rebuild it after a type switch.
+  // A table shows one page of its rows: the page's rows among those drawn
+  // (the first TABLE_PAGE; the others are drawn hidden, so moving between
+  // pages only shows and hides), and past them, in a second body, rows the
+  // page holds but did not draw, or rows read from the result in the engine.
+  const TABLE_PAGE_SIZES = [12, 50, 100, 500];
+  function tablePaging(st) {
+    const size = st.size || TABLE_HEAD_ROWS, total = Math.max(st.total || 0, st.rows.length);
+    const pages = Math.max(1, Math.ceil(total / size));
+    st.page = Math.min(Math.max(0, st.page || 0), pages - 1);
+    const a = st.page * size, b = Math.min(total, a + size), drawn = Math.min(st.rows.length, st.cap);
+    const from = Math.max(a, drawn);
+    // Rows of this page held but not drawn, then rows to read from the engine.
+    const heldTo = Math.min(b, st.rows.length);
+    const readFrom = Math.max(from, st.rows.length);
+    return { size, total, pages, a, b, drawn, from, heldTo, readFrom, readKey: b > readFrom ? `${readFrom}:${b - readFrom}` : null };
+  }
+  function tableFarRows(st, pg) {
+    if (pg.from >= pg.b) return "";
+    const cols = Math.max(1, st.vars.length);
+    const rowHtml = (row) => {
+      geoRowCtx = row;
+      const tr = `<tr>${st.vars.map((v) => prettyCell(row[v], st.types[v] || "auto")).join("")}</tr>`;
+      geoRowCtx = null;
+      return tr;
+    };
+    let html = st.rows.slice(pg.from, pg.heldTo).map(rowHtml).join("");
+    if (pg.readKey) {
+      const got = st.far.get(pg.readKey);
+      if (got && got.rows) html += got.rows.map(rowHtml).join("");
+      else if (got && got.error) html += `<tr class="tbl-far-note"><td colspan="${cols}">${esc(got.error)}</td></tr>`;
+      else html += `<tr class="tbl-far-note"><td colspan="${cols}"><span class="spindle"></span> reading rows ${(pg.readFrom + 1).toLocaleString()}–${pg.b.toLocaleString()} from the result…</td></tr>`;
+    }
+    return `<tbody class="tbl-far">${html}</tbody>`;
+  }
+  function tablePager(st, pg) {
+    if (pg.total <= TABLE_PAGE_SIZES[0]) return "";
+    const dis = (c) => (c ? " disabled" : "");
+    return `<div class="tbl-pager" role="navigation" aria-label="Table pages">` +
+      `<button type="button" class="ghost sm" data-pg="first" title="First page" aria-label="First page"${dis(st.page === 0)}>«</button>` +
+      `<button type="button" class="ghost sm" data-pg="prev" title="Previous page" aria-label="Previous page"${dis(st.page === 0)}>‹</button>` +
+      `<span class="tbl-pg-info">Rows ${(pg.a + 1).toLocaleString()}–${pg.b.toLocaleString()} of ${pg.total.toLocaleString()} · page ${(st.page + 1).toLocaleString()} of ${pg.pages.toLocaleString()}</span>` +
+      `<button type="button" class="ghost sm" data-pg="next" title="Next page" aria-label="Next page"${dis(st.page >= pg.pages - 1)}>›</button>` +
+      `<button type="button" class="ghost sm" data-pg="last" title="Last page" aria-label="Last page"${dis(st.page >= pg.pages - 1)}>»</button>` +
+      `<label class="tbl-pg-size">Rows per page <select data-pg-size>` +
+        TABLE_PAGE_SIZES.map((n) => `<option value="${n}"${n === pg.size ? " selected" : ""}>${n}</option>`).join("") +
+      `</select></label></div>`;
+  }
+  // Go to a page; rows past those the page holds are read from the engine's
+  // result while it is still this table's (else the table says to run again).
+  function gotoTablePage(st, wrap, page) {
+    st.page = page;
+    const pg = tablePaging(st);
+    if (pg.readKey && !st.far.has(pg.readKey)) {
+      const key = pg.readKey, n = pg.b - pg.readFrom;
+      if (st.gen == null || st.gen !== rowsHandleGen) {
+        st.far.set(key, { error: `Rows past the first ${st.rows.length.toLocaleString()} are read from the query's result, which is no longer held (another query ran since). Run this query again to read them.` });
+      } else {
+        st.far.set(key, { loading: true });
+        remoteRowsPage(pg.readFrom, n)
+          .then((r) => st.far.set(key, { rows: r.rows || [] }),
+            (err) => st.far.set(key, { error: `Couldn't read these rows: ${String((err && err.message) || err).split("\n")[0]}` }))
+          .then(() => {
+            while (st.far.size > 24) st.far.delete(st.far.keys().next().value);
+            if (wrap.isConnected && tablePaging(st).readKey === key) wrap.innerHTML = tableInner(st);
+          });
+      }
+    }
+    wrap.innerHTML = tableInner(st);
+  }
+
   function tableInner(st) {
+    const pg = tablePaging(st);
     const shown = st.rows.slice(0, st.cap);
     const head = `<tr>${st.vars
       .map((v) => `<th><div class="th-wrap"><span class="th-name" title="?${esc(v)}">${esc(shorten(colLabel(st, v), 24))}</span>${colTypeMenu(st.tid, v, st.types[v])}</div></th>`)
@@ -8172,21 +8309,21 @@ self.onmessage = function (e) {
       geoRowCtx = null;
       return tr;
     });
-    const hidden = Math.max(0, rowHtmls.length - TABLE_HEAD_ROWS);
     const body = rowHtmls
-      .map((r, i) => (i < TABLE_HEAD_ROWS ? r : r.replace("<tr", `<tr class="tr-hidden"`)))
+      .map((r, i) => (i >= pg.a && i < pg.b ? r : r.replace("<tr", `<tr class="tr-hidden"`)))
       .join("");
     return (st.note || "") +
-      `<table><thead>${head}</thead><tbody>${body}</tbody></table>` +
-      (hidden > 0
-        ? `<button type="button" class="tbl-more secondary">Show ${Math.min(hidden, TABLE_MORE_STEP)} more (${hidden} hidden)</button>`
-        : "");
+      `<table><thead>${head}</thead><tbody>${body}</tbody>${tableFarRows(st, pg)}</table>` +
+      tablePager(st, pg);
   }
 
   // A collapsed table whose columns carry a type-override dropdown.
-  function statefulTable(vars, rows, note) {
+  function statefulTable(vars, rows, note, total) {
     const tid = "t" + ++tableSeq;
-    const st = { tid, vars: vars || [], rows: rows || [], types: state.colTypes ? { ...state.colTypes } : {}, cap: TABLE_PAGE, note: note || "", labels: state.colLabels || null };
+    const st = { tid, vars: vars || [], rows: rows || [], types: state.colTypes ? { ...state.colTypes } : {}, cap: TABLE_PAGE, note: note || "", labels: state.colLabels || null,
+      // Pages: `total` rows in all (more than `rows` when only the first page
+      // was read), `gen` the engine result that holds the others.
+      total: Math.max((rows || []).length, total || 0), page: 0, size: TABLE_HEAD_ROWS, gen: tableHandleGen, far: new Map() };
     tableStates.set(tid, st);
     // Bound the registry — only the few visible tables need their data kept.
     while (tableStates.size > 12) tableStates.delete(tableStates.keys().next().value);
@@ -8197,10 +8334,12 @@ self.onmessage = function (e) {
     if (!(rows || []).length) return emptyState("rows");
     // `total`: the result's row count when `rows` is only its first page.
     const n = Math.max((rows || []).length, total || 0);
-    const note = n > TABLE_PAGE
-      ? `<p class="microcopy">Showing first ${TABLE_PAGE} of ${n} rows.</p>`
+    // Only a result the engine still holds can page past the rows read.
+    const note = n > (rows || []).length
+      ? `<p class="microcopy">${n.toLocaleString()} rows; the first ${(rows || []).length.toLocaleString()} were read` +
+        (tableHandleGen != null ? ", later pages are read when you open them.</p>" : ".</p>")
       : "";
-    return statefulTable(vars || [], rows || [], note);
+    return statefulTable(vars || [], rows || [], note, tableHandleGen != null ? n : 0);
   }
 
   // ---- Cards view -------------------------------------------------------------
@@ -9374,12 +9513,294 @@ self.onmessage = function (e) {
   }
 
   // Run the query against one source, normalized to a common result shape.
+  // ── Federation runs its sources at once ─────────────────────────────────
+  // The main engine worker answers one query at a time, so a federation over
+  // eight shards waited for each in turn. Every other remote source runs on a
+  // small pool of engine workers instead (this dataset stays on the main one,
+  // whose session is warm). A file keeps its worker for the page's life, so
+  // its session (blocks, dictionary) is warm on the next run too.
+  const fedPool = [];          // slot k: { w, ready, ids } or null
+  const fedSlotOf = new Map(); // file URL -> slot k
+  function fedPoolSize() {
+    const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 8;
+    if (IS_IOS || mem <= 2) return 1;
+    return Math.max(1, Math.min(mem <= 4 ? 2 : 4, Math.floor(cores / 2)));
+  }
+  function killFedPool() {
+    fedPool.forEach((s) => { if (s && s.w) { try { s.w.terminate(); } catch (e) { /* gone */ } } });
+    fedPool.length = 0;
+  }
+  function fedSlotFor(src) {
+    const n = fedPoolSize();
+    if (!fedSlotOf.has(src.url)) fedSlotOf.set(src.url, fedSlotOf.size % n);
+    const k = fedSlotOf.get(src.url) % n;
+    return fedPool[k] || (fedPool[k] = spawnFedWorker(k));
+  }
+  // The same engine as the main worker (its reads, its wasm variant), with a
+  // smaller fetch pool each when parallel reads are on.
+  function spawnFedWorker(k) {
+    const slot = { w: null, ids: new Set(), ready: null };
+    const drop = (err) => {
+      if (fedPool[k] === slot) fedPool[k] = null;
+      try { if (slot.w) slot.w.terminate(); } catch (e) { /* gone */ }
+      slot.ids.forEach((id) => { const p = remotePending.get(id); if (p) { remotePending.delete(id); p.reject(err); } });
+      slot.ids.clear();
+    };
+    slot.ready = ensureRemoteWorker().then(() => new Promise((resolve, reject) => {
+      const asyncOn = !!state.asyncReadsOn && !!asyncGlueText && !!asyncWasmBytes;
+      const glue = asyncOn ? asyncGlueText : document.getElementById("reteGlue").textContent;
+      const flag = asyncOn ? "self.__RETE_ASYNC=true;\n" : "";
+      const w = new Worker(URL.createObjectURL(new Blob([flag + rcPrelude() + glue + REMOTE_HARNESS + COALESCE_JS], { type: "text/javascript" })));
+      slot.w = w;
+      const fail = (err) => { clearTimeout(watchdog); reject(err); drop(err); };
+      const watchdog = setTimeout(() => fail(new Error("a federation worker didn't start in time")), 30000);
+      w.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === "ready") { clearTimeout(watchdog); resolve(slot); return; }
+        if (m.type === "initError") { fail(new Error("The engine couldn't start in your browser: " + m.error)); return; }
+        const p = remotePending.get(m.id);
+        if (m.type === "progress") { if (p && p.onProgress) p.onProgress(m); return; }
+        if (m.type === "rows") { if (p && p.onRows) { try { p.onRows(m.json); } catch (err) { console.warn("streamed rows:", err); } } return; }
+        if (m.type !== "result") return;
+        slot.ids.delete(m.id);
+        if (!p) return;
+        remotePending.delete(m.id);
+        if (m.ok) { p.resolve({ json: m.json, log: m.log || [] }); return; }
+        const err = new Error(m.error); err.log = m.log || [];
+        p.reject(err);
+        // A wasm trap poisons the instance: the next query gets a new worker.
+        if (/RuntimeError|unreachable|out of bounds|null function/i.test(String(m.error))) drop(new Error("the federation worker stopped: " + String(m.error).slice(0, 120)));
+      };
+      w.onerror = (ev) => { try { ev.preventDefault(); } catch (e) { /* ignore */ } fail(new Error("engine worker error: " + ((ev && (ev.message || ev.filename)) || "unknown"))); };
+      w.postMessage({
+        type: "init", bytes: asyncOn ? asyncWasmBytes : b64ToBytes(RETE_WASM_B64),
+        fetchSrc: FETCH_WORKER_SRC, poolSize: parallelWorkerCount() || 3,
+        locals: [...localFiles].map(([url, file]) => ({ url, file })),
+      });
+    }));
+    slot.ready.catch(() => { if (fedPool[k] === slot) fedPool[k] = null; });
+    return slot;
+  }
+
+  // ── What a federation is doing, live ────────────────────────────────────
+  // While it runs: a line per source (waiting, querying, answered, failed;
+  // requests, bytes, rows, time) with a strip of its file where every mark is
+  // a part the engine fetched, bright while recent (as on the landing page);
+  // a log of every query each source was asked and what it answered; and,
+  // for a union SELECT, the merged rows as they arrive. querySource reports
+  // to the view that is running (fedLive).
+  // A strip of a remote file: each mark is a part of it a query fetched,
+  // bright while recent (the last 1.2 s) and dim after, as on the landing
+  // page; ticks every tenth, the file's size at the right end.
+  function fileStripHtml(cap) {
+    return `<div class="fed-strip-wrap">${cap ? `<span class="fed-strip-cap">${esc(cap)}</span>` : ""}` +
+      `<canvas class="fed-strip"></canvas><span class="fed-strip-end"></span></div>`;
+  }
+  const STRIP_CALM = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  function paintFileStrip(wrap, len, spans, now) {
+    const c = wrap.querySelector("canvas"), endEl = wrap.querySelector(".fed-strip-end");
+    const r = c.getBoundingClientRect();
+    if (!r.width) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+    const ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = r.width, H = r.height, cs = getComputedStyle(document.documentElement);
+    const accent = cs.getPropertyValue("--accent").trim(), old = cs.getPropertyValue("--accent-dark").trim();
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = cs.getPropertyValue("--line-strong").trim();
+    for (let i = 1; i < 10; i++) ctx.fillRect(Math.round(W * i / 10), H - 4, 1, 4);
+    if (endEl) endEl.textContent = len ? formatBytes(len) : "";
+    if (!len) return;
+    for (const sp of spans) {
+      const fresh = now - sp.at < 1200;
+      const x0 = (sp.a / len) * W, wd = Math.max(2, ((sp.z - sp.a) / len) * W);
+      ctx.fillStyle = fresh ? accent : old;
+      ctx.globalAlpha = fresh ? 1 : 0.35;
+      ctx.fillRect(x0, 3, wd, H - 10);
+      if (fresh && !STRIP_CALM) { ctx.globalAlpha = 0.18; ctx.fillRect(x0 - 3, 0, wd + 6, H - 4); }
+    }
+    ctx.globalAlpha = 1;
+  }
+  // The spans of a progress message, kept with when they came.
+  function addStripSpans(list, m) {
+    if (!m.spans || !m.spans.length) return;
+    const at = performance.now();
+    for (const [a, z] of m.spans) list.push({ a, z, at });
+    if (list.length > 6000) list.splice(0, list.length - 6000);
+  }
+
+  let fedLive = null;
+  function fedQueryGist(q) {
+    const body = String(q).replace(/^\s*(?:#[^\n]*\n|PREFIX\s+[^\n]*\n|BASE\s+[^\n]*\n|\s*\n)*/i, "").replace(/\s+/g, " ").trim();
+    return body.length > 140 ? body.slice(0, 137) + "…" : body;
+  }
+  function fedLiveStart(sources, caption, opts) {
+    const t0 = performance.now();
+    const rowsOn = !!(opts && opts.rows);
+    const S = sources.map((src) => ({ src, calls: 0, done: 0, failed: 0, req: 0, bytes: 0, len: 0, rows: 0, spans: [], first: 0, t1: 0, open: new Set() }));
+    const idx = new Map(sources.map((s, j) => [s, j]));
+    const log = [];
+    const merged = { vars: [], rows: [], seen: new Set(), dirty: false, firstAt: 0 };
+    const secs = (ms) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+    $("out").innerHTML =
+      `<div class="fed-live">` +
+        `<div class="range-read">${netSpinner(caption)}` +
+          `<div class="cache-bar indeterminate"><div class="cache-bar-fill"></div></div>` +
+          `<div class="range-read-meta fed-total"></div></div>` +
+        `<div class="fed-srcs">${S.map((s, j) =>
+          `<div class="fed-src waiting" data-j="${j}">` +
+            `<div class="fed-src-head"><span class="fed-src-ic" aria-hidden="true"></span>` +
+              `<span class="fed-src-name" title="${esc(s.src.url || s.src.label)}">${esc(s.src.label)}</span><span class="fed-src-stat">waiting</span></div>` +
+            (s.src.kind === "remote" ? fileStripHtml() : "") +
+          `</div>`).join("")}</div>` +
+        `<ol class="fed-log" aria-label="What each source was asked"></ol>` +
+        `<div class="fed-rows"></div>` +
+      `</div>`;
+    updateResultVisibility();
+    const root = $("out").querySelector(".fed-live");
+    const say = (j, text, cls) => {
+      if (log.length < 600) log.push({ at: (performance.now() - t0) / 1000, who: sources[j].label, text, cls: cls || "" });
+    };
+    const logLine = (e) => `<li class="${e.cls}"><span class="fl-at">+${e.at.toFixed(1)}s</span> <span class="fl-who">${esc(e.who)}</span> <span class="fl-text">${esc(e.text)}</span></li>`;
+    const totals = (s) => {
+      let req = s.req, bytes = s.bytes;
+      s.open.forEach((c) => { req += c.req; bytes += c.bytes; });
+      return { req, bytes };
+    };
+    let shownLog = -1, stopped = false;
+    const paint = () => {
+      if (stopped || !root.isConnected) return;
+      const now = performance.now();
+      let req = 0, bytes = 0, answered = 0, running = 0, queued = 0;
+      S.forEach((s, j) => {
+        const t = totals(s);
+        req += t.req; bytes += t.bytes;
+        const busy = [...s.open].some((c) => c.started);
+        const state_ = busy ? "running" : s.open.size ? "queued" : s.failed && !s.done ? "error" : s.calls ? "done" : "waiting";
+        if (busy) running++; else if (s.open.size) queued++; else if (s.calls) answered++;
+        const el = root.querySelector(`.fed-src[data-j="${j}"]`);
+        if (!el) return;
+        el.className = `fed-src ${state_}`;
+        const parts = [];
+        if (s.calls > 1) parts.push(`${s.done + s.failed} of ${s.calls} queries`);
+        if (s.src.kind === "remote") parts.push(`${t.req} req · ${formatBytes(t.bytes)}`);
+        else parts.push(s.src.kind === "endpoint" ? "live endpoint" : "in memory");
+        if (s.rows) parts.push(`${s.rows.toLocaleString()} row${s.rows === 1 ? "" : "s"}`);
+        if (s.calls) parts.push(secs((s.open.size ? now : s.t1) - t0));
+        el.querySelector(".fed-src-stat").textContent = state_ === "waiting" ? "waiting"
+          : state_ === "queued" && !s.done && !s.failed ? "queued: its worker is busy with another file"
+          : (state_ === "error" ? "failed · " : "") + parts.join(" · ");
+        const wrap = el.querySelector(".fed-strip-wrap");
+        if (wrap) paintFileStrip(wrap, s.len, s.spans, now);
+      });
+      const tot = root.querySelector(".fed-total");
+      if (tot) tot.textContent = `${answered}/${sources.length} sources answered · ${running} running at once` +
+        `${queued ? ` · ${queued} queued` : ""} · ` +
+        `${req} range request${req === 1 ? "" : "s"} · ${formatBytes(bytes)} · ${((now - t0) / 1000).toFixed(1)}s`;
+      if (log.length !== shownLog) {
+        shownLog = log.length;
+        const ol = root.querySelector(".fed-log");
+        if (ol) ol.innerHTML = log.slice(-6).map(logLine).join("");
+      }
+      if (rowsOn && merged.dirty) {
+        merged.dirty = false;
+        const box = root.querySelector(".fed-rows");
+        box.innerHTML = renderTable(merged.vars, merged.rows.slice(0, TABLE_PAGE), merged.rows.length);
+        const table = box.querySelector("table");
+        const spindle = () => `<span class="spindle" style="animation-delay:-${Math.round(performance.now() % 700)}ms"></span>`;
+        if (table) {
+          const row = `<tr>${merged.vars.map(() => `<td>${spindle()}</td>`).join("")}</tr>`;
+          table.insertAdjacentHTML("beforeend", `<tfoot class="stream-skel" aria-hidden="true">${row.repeat(3)}</tfoot>`);
+        }
+        const n = merged.rows.length;
+        box.insertAdjacentHTML("beforeend", `<div class="stream-working" role="status">${spindle()}<span class="sw-text">` +
+          `Still working · ${n.toLocaleString()} row${n === 1 ? "" : "s"} found so far · first row after ${secs(merged.firstAt)}…</span></div>`);
+      }
+    };
+    const timer = setInterval(paint, 150);
+    const view = {
+      caption(text) { const cap = root.querySelector(".ns-cap"); if (cap) cap.textContent = text; },
+      // One query to one source: its tracker, or null for a source this view
+      // does not show.
+      begin(src, kind, q) {
+        const j = idx.get(src);
+        if (j == null || stopped) return null;
+        const s = S[j], call = { req: 0, bytes: 0, t: performance.now(), streamed: 0, started: src.kind !== "remote" };
+        s.calls++; s.open.add(call);
+        say(j, `${kind === "ask" ? "asked" : "querying"} ${fedQueryGist(q)}`, "q");
+        const close = () => { s.open.delete(call); s.t1 = performance.now(); };
+        return {
+          progress(m) {
+            call.started = true;
+            call.req = m.requests || 0; call.bytes = m.bytes || 0;
+            if (m.len) s.len = m.len;
+            addStripSpans(s.spans, m);
+          },
+          rows: rowsOn && kind === "select" ? (json) => {
+            let env;
+            try { env = JSON.parse(json); } catch (_e) { return; }
+            (env.vars || []).forEach((v) => { if (!merged.vars.includes(v)) merged.vars.push(v); });
+            const rows = env.rows || [];
+            if (!rows.length) return;
+            if (!s.first) { s.first = performance.now() - t0; say(j, `first rows after ${secs(s.first)}`, "rows"); }
+            if (!merged.firstAt) merged.firstAt = Math.max(1, performance.now() - t0);
+            s.rows += rows.length; call.streamed += rows.length;
+            for (const row of rows) {
+              const k = Object.keys(row).sort().map((v) => v + "=" + row[v]).join("\u0001");
+              if (!merged.seen.has(k)) { merged.seen.add(k); merged.rows.push(row); }
+            }
+            merged.dirty = true;
+          } : null,
+          end(r) {
+            close(); s.done++;
+            s.req += Math.max(r.requests || 0, call.req); s.bytes += Math.max(r.bytes || 0, call.bytes);
+            const n = (r.rows || []).length;
+            if (kind === "select") s.rows += Math.max(0, n - call.streamed);
+            const what = kind === "ask" ? (r.boolean === true || r.boolean === "true" ? "yes" : "no")
+              : kind === "construct" || kind === "describe" ? `${(r.triples || []).length} triple(s)`
+              : `${n.toLocaleString()} row${n === 1 ? "" : "s"}`;
+            const cost = src.kind === "remote" ? ` · ${r.requests || 0} req · ${formatBytes(r.bytes || 0)}` : "";
+            say(j, `answered ${what}${cost} · ${secs(performance.now() - call.t)}`, "ok");
+          },
+          fail(e) {
+            close(); s.failed++;
+            say(j, `failed: ${String((e && e.message) || e).split("\n")[0].slice(0, 160)}`, "bad");
+          },
+        };
+      },
+      // The end: the timer stops, and the whole log stays under the result
+      // as a closed list.
+      stop() {
+        if (!stopped) { paint(); stopped = true; }
+        clearInterval(timer);
+        if (fedLive === view) fedLive = null;
+        const n = log.length;
+        return {
+          firstAt: merged.firstAt,
+          logHtml: n ? `<details class="fed-log-done"><summary>What each source was asked: ${n} step${n === 1 ? "" : "s"}</summary>` +
+            `<ol class="fed-log">${log.map(logLine).join("")}</ol></details>` : "",
+        };
+      },
+    };
+    fedLive = view;
+    paint();
+    return view;
+  }
+
   function querySource(src, q, kind) {
+    const tr = fedLive ? fedLive.begin(src, kind, q) : null;
+    const p = querySourceRun(src, q, kind, tr);
+    return tr ? p.then((r) => { tr.end(r); return r; }, (e) => { tr.fail(e); throw e; }) : p;
+  }
+  function querySourceRun(src, q, kind, tr) {
     if (src.kind === "endpoint") {
       return queryEndpoint(src, q, kind).then((r) => Object.assign(r, { bytes: 0, requests: 0 }));
     }
     if (src.kind === "remote") {
-      return remoteSparql(src.url, q, "table").then((out) => {
+      const slot = src.self ? null : fedSlotFor(src);
+      return remoteSparql(src.url, q, "table", false, false, 0, (tr && tr.rows) || null,
+        { slot, onProgress: tr ? tr.progress : null }).then((out) => {
         const r = JSON.parse(out.json), rem = r.remote || {};
         // openBytes/openRequests: the session open this source's first query
         // triggered — physical traffic like any other, so the cost table counts it.
@@ -9696,17 +10117,19 @@ self.onmessage = function (e) {
     const parsed = fedParse(q);
     if (!parsed || !state.fedSources.length) return runFederatedUnion(q, fmt);
     const sources = allFedSources();
-    $("out").innerHTML = netSpinner("planning a cross-source join…");
-    updateResultVisibility();
+    $("commOut").innerHTML = "";
+    $("reqLogBtn").classList.add("hidden");
+    const live = fedLiveStart(sources, "planning a cross-source join: asking each source what it holds…");
     const t0 = performance.now();
     fedRelevance(parsed, sources)
       .then((rel) => {
         const plan = fedPlan(parsed, sources, rel);
-        if (!plan || plan.steps.length < 2) return runFederatedUnion(q, fmt); // nothing to join → union
+        if (!plan || plan.steps.length < 2) { live.stop(); return runFederatedUnion(q, fmt); } // nothing to join → union
+        live.caption(`joining in ${plan.steps.length} steps…`);
         // Physical traffic of every sub-query (a source's first one includes
         // opening it), so the result line says what the join cost.
         const cost = { bytes: 0, requests: 0, subs: 0, steps: [] };
-        const run = (src, sub, k) => querySource(src, sub, "select")
+        const run = (src, sub, k) => (live.caption(`step ${k + 1} of ${plan.steps.length}: running each sub-query on the sources that hold its patterns…`), querySource(src, sub, "select"))
           .then((r) => {
             cost.bytes += r.bytes || 0; cost.requests += r.requests || 0; cost.subs++;
             const sc = cost.steps[k] || (cost.steps[k] = { bytes: 0, requests: 0, rows: 0 });
@@ -9716,12 +10139,13 @@ self.onmessage = function (e) {
           })
           .catch((e) => { console.warn("fedq[" + src.label + "] FAILED: " + String(e && e.message || e).slice(0, 160)); throw e; });
         return fedJoinExec(parsed, sources, plan, run).then((out) => {
-          fedRenderJoin(Object.assign(out, { cost }), parsed, q, fmt, sources, performance.now() - t0);
+          const fin = live.stop();
+          fedRenderJoin(Object.assign(out, { cost, logHtml: fin.logHtml }), parsed, q, fmt, sources, performance.now() - t0);
         });
       })
       // The union fallback is correct behaviour for unroutable queries, but a
       // silent catch here once hid a broken join path for days — say why.
-      .catch((e) => { console.warn("cross-source join fell back to union:", e); return runFederatedUnion(q, fmt); });
+      .catch((e) => { live.stop(); console.warn("cross-source join fell back to union:", e); return runFederatedUnion(q, fmt); });
   }
   function fedRenderJoin(out, parsed, q, fmt, sources, dt) {
     const merged = { kind: "select", vars: out.vars, rows: out.rows };
@@ -9734,7 +10158,7 @@ self.onmessage = function (e) {
     const rows = parsed.patterns.map((p, i) =>
       `<tr><td class="num">${esc(fedTargetsLabel(sources, out.assign[i]))}</td><td>${esc(p.s + " " + p.p + " " + p.o)}</td><td class="num">${esc(sc(i))}</td></tr>`).join("");
     const banner = `<div class="fed-banner"><div class="fed-banner-head">Cross-source JOIN — ${out.rows.length} joined row(s) · ${out.steps} step(s) across ${out.sourcesUsed} source(s)</div>` +
-      `<table><tbody>${rows}</tbody></table></div>`;
+      `<table><tbody>${rows}</tbody></table></div>` + (out.logHtml || "");
     $("out").innerHTML = banner + $("out").innerHTML;
     state.lastResult = { res: merged, rowShaped: true, q, strategy: "federated", remote: false, dataset: state.dataset, federated: true, fedBannerHtml: banner };
     const c = out.cost;
@@ -9747,39 +10171,17 @@ self.onmessage = function (e) {
     const sources = allFedSources();
     $("commOut").innerHTML = "";
     $("reqLogBtn").classList.add("hidden");
-    // LIVE progress across the sub-queries — else a long multi-shard federation is a
-    // silent spinner for minutes (the sub-queries serialize on the one worker). The
-    // worker resets its request/byte counters per query (keyed by id), so we sum the
-    // latest per id for the running total, and tick a "done/N sources · req · bytes ·
-    // elapsed" line. remoteOnProgress is the same global hook runRemote uses.
-    $("out").innerHTML =
-      `<div class="range-read">` +
-        netSpinner(`federating across ${sources.length} sources…`) +
-        `<div class="cache-bar indeterminate"><div class="cache-bar-fill"></div></div>` +
-        `<div class="range-read-meta" id="fedMeta"></div>` +
-      `</div>`;
-    updateResultVisibility();
+    // Every source at once (remote ones on the federation workers), shown
+    // live: each source's state and the parts of its file being read, the
+    // log of what each was asked, and a SELECT's merged rows as they arrive.
+    const live = fedLiveStart(sources, `federating across ${sources.length} sources at once…`, { rows: kind === "select" });
     const t0 = performance.now();
-    const perId = new Map();
-    let done = 0;
-    const paint = () => {
-      const el = document.getElementById("fedMeta"); if (!el) return;
-      let req = 0, bytes = 0;
-      perId.forEach((v) => { req += v.requests; bytes += v.bytes; });
-      el.textContent = `${done}/${sources.length} sources answered · ${req} range request(s) · ` +
-        `${formatBytes(bytes)} · ${((performance.now() - t0) / 1000).toFixed(1)}s`;
-    };
-    const progTimer = setInterval(paint, 250);
-    const prevProg = remoteOnProgress;
-    remoteOnProgress = (m) => { perId.set(m.id, { requests: m.requests || 0, bytes: m.bytes || 0 }); paint(); };
-    const cleanupProg = () => { clearInterval(progTimer); remoteOnProgress = prevProg; };
-    paint();
     const jobs = sources.map((src) =>
       Promise.resolve().then(() => querySource(src, q, kind))
-        .then((r) => { done++; paint(); return { src, r, ok: true }; })
-        .catch((e) => { done++; paint(); return { src, ok: false, error: String((e && e.message) || e) }; }));
+        .then((r) => ({ src, r, ok: true }))
+        .catch((e) => ({ src, ok: false, error: String((e && e.message) || e) })));
     Promise.all(jobs).then((settled) => {
-      cleanupProg();
+      const fin = live.stop();
       const dt = performance.now() - t0;
       const oks = settled.filter((s) => s.ok);
       let merged;
@@ -9803,12 +10205,13 @@ self.onmessage = function (e) {
       }
       const renderFmt = (fmt === "graph" && kind !== "construct" && kind !== "describe") ? "table" : fmt;
       const summary = renderResult(merged, renderFmt);
-      const banner = fedBanner(settled, merged, kind);
+      const banner = fedBanner(settled, merged, kind) + fin.logHtml;
       $("out").innerHTML = banner + $("out").innerHTML;
       const totalBytes = oks.reduce((a, s) => a + (s.r.bytes || 0), 0);
       state.lastResult = { res: merged, rowShaped: true, q, strategy: "federated",
         remote: false, dataset: state.dataset, federated: true, fedBannerHtml: banner };
-      $("qmeta").textContent = `${summary} · federated ${sources.length} source(s) · ${formatBytes(totalBytes)} ranged · ${dt.toFixed(0)} ms${unionGraphsOn() ? " · ⛁ All graphs ignored (federated runs use standard semantics)" : ""}`;
+      const firstRow = fin.firstAt ? ` · first row ${fin.firstAt < 1000 ? Math.round(fin.firstAt) + " ms" : (fin.firstAt / 1000).toFixed(1) + " s"}` : "";
+      $("qmeta").textContent = `${summary} · federated ${sources.length} source(s) · ${formatBytes(totalBytes)} ranged${firstRow} · ${dt.toFixed(0)} ms${unionGraphsOn() ? " · ⛁ All graphs ignored (federated runs use standard semantics)" : ""}`;
       saveHistory({ query: q, format: fmt, strategy: "federated",
         dataset: "(federated ×" + sources.length + ")", ts: Date.now(), resultSummary: summary });
     });
@@ -10317,8 +10720,24 @@ self.onmessage = function (e) {
           `Still working${n ? ` · ${n.toLocaleString()} row${n === 1 ? "" : "s"} found so far` : ""}` +
           `${firstAt ? ` · first row after ${firstRowText()}` : ""}…`;
       };
+      // The parts of the file this query reads, on a strip under the output
+      // while it runs (drawn again with the rest, every 250 ms).
+      const strip = { len: 0, spans: [], node: null };
+      const paintQueryStrip = () => {
+        if (!strip.len || !running) return;
+        if (!strip.node) {
+          const d = document.createElement("div");
+          d.innerHTML = fileStripHtml("parts of the file this query read");
+          strip.node = d.firstChild;
+          strip.node.classList.add("query-strip");
+        }
+        const out = $("out");
+        if (!out.contains(strip.node)) out.appendChild(strip.node);
+        paintFileStrip(strip.node, strip.len, strip.spans, performance.now());
+      };
       const showProg = () => {
         paintStreamed(false);
+        paintQueryStrip();
         const rowsSoFar = streamed && streamed.total ? ` · found ${streamed.total.toLocaleString()} so far` : "";
         const dt = (performance.now() - t0) / 1000;
         // Technical only — no dataset title (it's already named in the header/chip).
@@ -10347,6 +10766,7 @@ self.onmessage = function (e) {
         running = false;
         clearTimeout(paintTimer);
         clearInterval(timer);
+        if (strip.node) strip.node.remove();
         remoteOnProgress = null;
         runBtn.textContent = prevLabel;
         runBtn.onclick = runQuery;
@@ -10358,6 +10778,8 @@ self.onmessage = function (e) {
       remoteOnProgress = (m) => {
         lastReq = m.requests; lastBytes = m.bytes;
         if (m.sessionBytes != null) sessionBytes = m.sessionBytes;
+        if (m.len) strip.len = m.len;
+        addStripSpans(strip.spans, m);
       };
       // TTL / JSON-LD ask the worker to serialize (a CONSTRUCT carries res.text);
       // every other view wants table rows (graph/map/time derive from them).
@@ -10411,7 +10833,9 @@ self.onmessage = function (e) {
         // view needs every row, so it re-runs instead of re-rendering this.
         state.lastResult = { res, rowShaped: remoteFmt === "table", q, strategy: "remote", remote: true, dataset: state.dataset, union,
           partial: typeof res.total === "number" && res.total > (res.rows || []).length };
-        const summary = renderResult(res, fmt === "graph" ? "table" : fmt);
+        tableHandleGen = out.gen || null;
+        let summary;
+        try { summary = renderResult(res, fmt === "graph" ? "table" : fmt); } finally { tableHandleGen = null; }
         const r = res.remote || {};
         const dt = performance.now() - t0;
         updateReqLogBtn();
@@ -13871,6 +14295,25 @@ function cardCostHtml(cost) {
       if (b) b.title = `${label} (${shortcut})`;
     });
 
+    // Table pages: « ‹ › » and Rows per page (delegated, so they work for any
+    // table drawn later).
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest(".tbl-pager [data-pg]");
+      if (!b) return;
+      const wrap = b.closest(".tbl"), st = wrap && tableStates.get(wrap.dataset.tid);
+      if (!st) return;
+      const pages = tablePaging(st).pages;
+      gotoTablePage(st, wrap, { first: 0, prev: st.page - 1, next: st.page + 1, last: pages - 1 }[b.dataset.pg]);
+    });
+    document.addEventListener("change", (e) => {
+      const sel = e.target.closest && e.target.closest(".tbl-pager select[data-pg-size]");
+      if (!sel) return;
+      const wrap = sel.closest(".tbl"), st = wrap && tableStates.get(wrap.dataset.tid);
+      if (!st) return;
+      const first = st.page * (st.size || TABLE_HEAD_ROWS);  // keep the first row shown in view
+      st.size = Number(sel.value) || TABLE_HEAD_ROWS;
+      gotoTablePage(st, wrap, Math.floor(first / st.size));
+    });
     // Collapsed tables: every "Show more" button reveals the next step of
     // hidden rows (delegated, so it works for any dynamically-rendered table).
     document.addEventListener("click", (e) => {

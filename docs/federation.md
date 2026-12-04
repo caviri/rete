@@ -214,9 +214,22 @@ triple-union — and a per-source banner reports the rows and bytes each source
 contributed. Each source keeps its own lazy reader, so two remote `.rete` files
 are read independently and lazily into one merge; it is orchestrated in the
 playground's JS over the existing single-source query paths, so no extra engine
-code runs. An example can pre-load its partner with one click. A **live line ticks
-during the query** — `N/M sources answered · range requests · MB · elapsed` — so a
-long multi-source fan-out isn't a silent spinner.
+code runs. An example can pre-load its partner with one click.
+
+The sources run **at once**: the current dataset on the page's engine worker,
+every other remote file on a small pool of engine workers (up to four, fewer
+on small devices). A file keeps its worker for the visit, so its blocks and
+dictionary stay warm across runs. While a query runs, the output shows:
+
+- a line per source: waiting, running or answered, with its requests, bytes,
+  rows and time, and a strip of the file where each mark is a part the engine
+  fetched (bright while recent);
+- a log of every query a source was asked (the `ASK` probes of a join, each
+  step's sub-query) and what it answered;
+- for a union `SELECT`, the merged rows as they arrive, with the time to the
+  first row.
+
+The whole log stays under the result, closed.
 
 ### Beyond union — cross-source joins and sharded datasets
 

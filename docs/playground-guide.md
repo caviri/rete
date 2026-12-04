@@ -158,13 +158,21 @@ far and how long the first row took. Under a table, a few empty rows with
 spinners say it is still working. The result replaces them when the query
 ends. **Cancel** stops the query and keeps those rows, marked as a part of the
 result. A query with `ORDER BY` or an aggregate has no row before its end, so
-it shows only the count of requests and bytes.
+it shows only the count of requests and bytes. Under the output, a strip of
+the file shows the parts the query reads, as they are fetched (bright while
+recent), with the file's size at its end. Cypher runs the same way.
+
+A table shows its rows in pages: **«** **‹** *Rows 1–12 of N* **›** **»** and
+**Rows per page** (12, 50, 100 or 500) under it. A remote table reads its
+first 500 rows; a later page is read from the result the engine keeps, when
+you open it. After another query runs that result is gone, and the table
+says to run its query again.
 
 **Settings > Persist fetched ranges across reloads** keeps fetched blocks in
-IndexedDB; whole-file caches are separate. The optional isolated **Parallel
-range reads** worker pool reloads to enable isolation and disables CDN-loaded
-DuckDB/SQLite backends while active. The default Chromium concurrent reader
-does not require this setting.
+IndexedDB; whole-file caches are separate. **Parallel range reads** fetches a
+query's ranges across a pool of workers. It is on by default (not in Safari,
+which cannot isolate the page this way): the first visit reloads once into
+cross-origin isolation. Turning it off in Settings is remembered.
 
 <a id="beyond-sparql-the-other-modes"></a>
 The same source supports other ways to investigate it:
@@ -196,7 +204,11 @@ it. See [Getting started](getting-started.md) and [Hosting](hosting.md) to publi
 <a id="federation-query-several-sources-as-one"></a>
 **+ Add source** also lets you query several files together, including
 cross-source joins for flat basic graph patterns. Nested query shapes have
-limits; read [Federation](federation.md#in-the-playground). A SPARQL endpoint
+limits; read [Federation](federation.md#in-the-playground). The sources run
+at once. While they do, each has a line with its state and a strip of its
+file whose marks are the parts being read, a log says what each source was
+asked and what it answered, and a `SELECT`'s merged rows appear as they
+arrive. The log stays under the result. A SPARQL endpoint
 with **live** enabled becomes the query target and permits updates. Connected
 to `rete serve`, this lets you edit the live graph and download a snapshot;
 `#endpoint=<url>` opens an endpoint directly.

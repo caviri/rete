@@ -1356,6 +1356,39 @@ textarea {
 /* While a remote SELECT still runs: empty rows with spindles under the rows
    found so far, fading out, and a line saying it is still working. */
 .stream-skel td { padding-top: 7px; padding-bottom: 7px; }
+/* A federation while it runs: a line per source with a strip of its file
+   (marks = parts fetched, bright while recent), and the log of what each
+   source was asked. */
+.fed-srcs { display: grid; gap: 6px; margin: 8px 0 6px; }
+.fed-src { border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; background: var(--surface); }
+.fed-src.waiting, .fed-src.queued { opacity: .65; }
+.fed-live .netspin { grid-template-columns: auto 1fr; gap: 12px; padding: 6px 0 4px; place-items: center start; }
+.fed-live .netspin svg { width: 72px; height: 50px; }
+.fed-src-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.fed-src-name { font-weight: 600; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fed-src-stat { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fed-src-ic { width: 11px; height: 11px; flex: 0 0 auto; border-radius: 50%; border: 2px solid var(--line-strong); box-sizing: border-box; }
+.fed-src.running .fed-src-ic { border-color: var(--line); border-top-color: var(--accent); animation: spindle-spin .7s linear infinite; }
+.fed-src.done .fed-src-ic { background: var(--accent); border-color: var(--accent); }
+.fed-src.error .fed-src-ic { background: var(--bad); border-color: var(--bad); }
+.fed-strip-wrap { position: relative; height: 22px; margin-top: 6px; border-radius: 6px; overflow: hidden; background: var(--code); border: 1px solid var(--code-border); }
+.fed-strip { width: 100%; height: 100%; display: block; }
+.fed-strip-cap { position: absolute; left: 6px; bottom: 3px; font: 600 10px/1 var(--mono, ui-monospace, monospace); color: var(--muted); opacity: .85; pointer-events: none; }
+.query-strip { margin: 10px 0 4px; }
+.fed-strip-end { position: absolute; right: 6px; bottom: 3px; font: 600 10px/1 var(--mono, ui-monospace, monospace); color: var(--muted); pointer-events: none; }
+.fed-log { list-style: none; margin: 6px 0 8px; padding: 6px 9px; border-radius: 8px; background: var(--code);
+  font: 11.5px/1.55 var(--mono, ui-monospace, monospace); color: var(--muted); }
+.fed-log:empty { display: none; }
+.fed-log li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fed-log .fl-at { opacity: .7; font-variant-numeric: tabular-nums; }
+.fed-log .fl-who { color: var(--ink); font-weight: 600; }
+.fed-log li.ok .fl-text { color: var(--accent-dark); }
+.fed-log li.rows .fl-text { color: var(--accent); }
+.fed-log li.bad .fl-text { color: var(--bad); }
+.fed-log-done { margin: 6px 0 10px; font-size: 12.5px; }
+.fed-log-done summary { cursor: pointer; color: var(--muted); }
+.fed-log-done .fed-log { max-height: 22em; overflow: auto; }
+.fed-log-done .fed-log li { white-space: normal; }
 .stream-skel tr:nth-child(1) { opacity: .75; }
 .stream-skel tr:nth-child(2) { opacity: .45; }
 .stream-skel tr:nth-child(3) { opacity: .2; }
@@ -2317,6 +2350,14 @@ pre {
   min-height: 30px;
   font-size: 12px;
 }
+/* A table's pages: « ‹ rows a–b of N › » and the rows per page. */
+.tbl-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.tbl-pager button { min-width: 30px; min-height: 28px; padding: 0 8px; font-size: 14px; line-height: 1; }
+.tbl-pager button[disabled] { opacity: .4; cursor: default; }
+.tbl-pg-info { font-variant-numeric: tabular-nums; padding: 0 4px; }
+.tbl-pg-size { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.tbl-pg-size select { min-height: 28px; padding: 2px 6px; font-size: 12px; }
+.tbl-far-note td { color: var(--muted); font-size: 12.5px; }
 
 /* Per-column render-type dropdown (Auto/Text/Link/Image/Number): the label sits
    left, the slim dropdown is pushed to the right edge of the header cell. */

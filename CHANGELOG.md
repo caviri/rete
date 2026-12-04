@@ -93,6 +93,26 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   `query_rows_stream`, the concurrent (Asyncify) one through a new driven call
   in its glue. Views other than Table now read their rows through the same
   result handle. See [the guide](docs/playground-guide.md#watching-the-bytes-and-the-caches).
+- **Playground tables have pages.** Under a table: « ‹ *Rows 1–12 of N* › »
+  and Rows per page (12, 50, 100, 500), in place of Show more. A remote
+  table reads its first 500 rows as before; a later page is read from the
+  result the engine worker keeps (its rows stay ids; only that page is
+  decoded), so every row of a 20,000-row result can be reached. While a
+  remote SPARQL or Cypher query runs, a strip of the file under the output
+  shows the parts being fetched. The engine worker now runs its queries one
+  after another, each with its own counters: two posted at once used to
+  interleave on the concurrent reader and could lose rows.
+- **Federation in the playground runs its sources at once, and shows them.**
+  Remote sources other than the open dataset run on a pool of up to four
+  engine workers instead of one after another, so the eight deps.dev shards
+  are read side by side. While it runs, each source has a line (state,
+  requests, bytes, rows, time) and a strip of its file where the parts
+  being fetched light up, as on the landing page; a log says what each source
+  was asked (the join's `ASK` probes, each step's sub-query) and what it
+  answered, and stays under the result. A union `SELECT` shows its merged
+  rows as they arrive, with the time to the first row. The worker's progress
+  messages now carry the file's length and the byte spans of each fetch.
+  See [Federation](docs/federation.md#in-the-playground).
 - **A Cypher tab in the playground.** Write `MATCH … WHERE … RETURN … LIMIT`
   against any catalog dataset, bundled or remote. Labels, relationship types
   and properties are looked up in the file's schema by local name or label
@@ -107,6 +127,17 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Changed
 
+- **Parallel range reads are on by default in the playground.** The page
+  reloads once into cross-origin isolation on the first visit, then fetches
+  each query's ranges across a pool of workers. Safari, which cannot isolate
+  the page this way, and automated browsers keep the sequential reads;
+  turning it off in Settings is remembered, and `?parallel=0` or `?parallel=1`
+  decides for one visit. The SQL tab and the Explore backends (DuckDB-Wasm,
+  SQLite) work under it. On the 1 GB Hugging Face graph a `FILTER` scan
+  went from 17.9 s to 11.9 s.
+- **The playground's details panel stays in view while the workbench
+  scrolls.** It sticks under the headers and scrolls on its own when taller
+  than the window.
 - **A query of two parts, each starting at its own constant, joins them as
   two halves.** Two tables compared by territory and period (`?s1 :table <T1>
   ; :territory ?t . ?o1 :series ?s1 ; :period ?p` and the same for `<T2>`)

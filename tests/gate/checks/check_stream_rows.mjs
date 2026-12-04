@@ -4,6 +4,11 @@
 // On the async reader (the default) and the sync one: the first rows appear
 // under a note before the query ends, then the result replaces them; Cancel
 // keeps them and says so; an ORDER BY shows none (it has no row before its end).
+// While it runs, a strip of the file shows the parts read. The table's pages
+// past the 500 rows read come from the result the engine keeps. A second
+// served file, added as a source, is federated with the first: both run at
+// once, each with its strip, a log says what each was asked, the merged rows
+// show while they run, and the log stays under the result.
 // No network. Usage: node check_stream_rows.mjs
 import { createServer } from "node:http";
 import fs from "node:fs";
@@ -28,25 +33,27 @@ const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); };
 
 // The fixture: built with the same engine the page runs, from text made here.
-const buildFixture = () => {
+const buildFixture = (n = N, tag = "item") => {
   const glue = `${ROOT}/web/pkg-nomodules/rete_wasm.js`;
   const context = vm.createContext({ console, TextDecoder, TextEncoder, URL, WebAssembly, Uint8Array });
   vm.runInContext(fs.readFileSync(glue, "utf8"), context, { filename: glue });
   context.wasmBytes = fs.readFileSync(`${ROOT}/web/pkg-nomodules/rete_wasm_bg.wasm`);
   vm.runInContext("wasm_bindgen.initSync({ module: wasmBytes })", context);
   const lines = [];
-  for (let i = 0; i < N; i++) {
-    const s = `<http://stream.test/item/${i}>`;
-    lines.push(`${s} ${P} "item ${i}, a label long enough to spread the dictionary over many blocks" .`);
-    lines.push(`${s} <http://stream.test/next> <http://stream.test/item/${(i * 7919 + 1) % N}> .`);
+  for (let i = 0; i < n; i++) {
+    const s = `<http://stream.test/${tag}/${i}>`;
+    lines.push(`${s} ${P} "${tag} ${i}, a label long enough to spread the dictionary over many blocks" .`);
+    lines.push(`${s} <http://stream.test/next> <http://stream.test/${tag}/${(i * 7919 + 1) % n}> .`);
   }
   return Buffer.from(vm.runInContext("wasm_bindgen", context).build(lines.join("\n"), "nt"));
 };
 
 const main = async () => {
   const file = buildFixture();
+  const other = buildFixture(N, "other");
   let reads = 0;
   const server = createServer((req, res) => {
+    const file_ = /other\.rete/.test(req.url) ? other : file;
     const common = {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Expose-Headers": "Content-Range,Content-Length,Accept-Ranges",
@@ -54,21 +61,22 @@ const main = async () => {
     };
     const range = req.headers.range && /bytes=(\d+)-(\d*)/.exec(req.headers.range);
     if (req.method === "HEAD" || !range) {
-      res.writeHead(200, { ...common, "Content-Type": "application/octet-stream", "Content-Length": file.length });
-      res.end(req.method === "HEAD" ? undefined : file);
+      res.writeHead(200, { ...common, "Content-Type": "application/octet-stream", "Content-Length": file_.length });
+      res.end(req.method === "HEAD" ? undefined : file_);
       return;
     }
     reads++;
     const start = Number(range[1]);
-    const end = range[2] ? Math.min(Number(range[2]), file.length - 1) : file.length - 1;
-    const body = file.subarray(start, end + 1);
+    const end = range[2] ? Math.min(Number(range[2]), file_.length - 1) : file_.length - 1;
+    const body = file_.subarray(start, end + 1);
     setTimeout(() => {
-      res.writeHead(206, { ...common, "Content-Type": "application/octet-stream", "Content-Range": `bytes ${start}-${end}/${file.length}`, "Content-Length": body.length });
+      res.writeHead(206, { ...common, "Content-Type": "application/octet-stream", "Content-Range": `bytes ${start}-${end}/${file_.length}`, "Content-Length": body.length });
       res.end(body);
     }, DELAY_MS);
   });
   const port = await new Promise((r) => server.listen(0, "127.0.0.1", () => r(server.address().port)));
   const fileUrl = `http://127.0.0.1:${port}/stream.rete`;
+  const otherUrl = `http://127.0.0.1:${port}/other.rete`;
 
   const browser = await launchBrowser();
   const errs = [];
@@ -83,7 +91,7 @@ const main = async () => {
   // Start a query and watch #out: when the note first shows, how many rows it
   // had, and when the run ended (qmeta stops saying ⏳).
   const start = (page, q, fmt = "table") => page.evaluate(([query, f]) => {
-    const w = { noteAt: 0, noteRows: 0, noteText: "", doneAt: 0, working: "", skel: 0 };
+    const w = { noteAt: 0, noteRows: 0, noteText: "", doneAt: 0, working: "", skel: 0, strip: "" };
     window.__stream = w;
     const t0 = performance.now();
     const look = () => {
@@ -97,6 +105,8 @@ const main = async () => {
         w.skel = Math.max(w.skel, document.querySelectorAll("#out table tfoot.stream-skel tr .spindle").length ? document.querySelectorAll("#out table tfoot.stream-skel tr").length : 0);
         w.noteText = note.textContent;
       }
+      const strip = document.querySelector("#out .query-strip");
+      if (strip && !w.doneAt && strip.querySelector("canvas")) w.strip = (strip.querySelector(".fed-strip-end") || {}).textContent || "?";
       const m = document.getElementById("qmeta").textContent || "";
       if (m && !/^⏳/.test(m) && !w.doneAt) w.doneAt = performance.now() - t0;
     };
@@ -116,7 +126,8 @@ const main = async () => {
       rows: document.querySelectorAll("#out table tbody tr").length,
       cards: document.querySelectorAll("#out .rcard").length,
       noteLeft: !!document.querySelector("#out .stream-note"),
-      workingLeft: !!document.querySelector("#out .stream-working, #out .stream-skel"),
+      workingLeft: !!document.querySelector("#out .stream-working, #out .stream-skel, #out .query-strip"),
+      pager: ((document.querySelector("#out .tbl-pager .tbl-pg-info") || {}).textContent || ""),
       out: (document.getElementById("out").textContent || "").slice(0, 200),
     }));
   };
@@ -135,6 +146,24 @@ const main = async () => {
       `${reader}: while it runs, "Still working" and three empty rows with spindles under the table, gone at the end (${JSON.stringify({ working: r.working, skel: r.skel, left: r.workingLeft })})`);
     check(!r.noteLeft && r.rows === 500 && r.meta.startsWith(`${SCAN_ROWS} row(s)`), `${reader}: the result replaced them (${r.rows} rows, ${r.meta.slice(0, 80)})`);
     check(/ · first row [\d.]+ m?s · \d+ ms/.test(r.meta), `${reader}: the result line says when the first row came: ${r.meta}`);
+    check(/\d/.test(r.strip), `${reader}: while it ran, a strip of the file showed the parts read (its size: ${JSON.stringify(r.strip)})`);
+    // Pages: 12 rows a page, the last one past the 500 rows read, read
+    // from the result the engine keeps.
+    check(r.pager === `Rows 1–12 of ${Number(SCAN_ROWS).toLocaleString("en-US")} · page 1 of ${Math.ceil(SCAN_ROWS / 12).toLocaleString("en-US")}`, `${reader}: the table's pager: ${r.pager}`);
+    await page.evaluate(() => document.querySelector("#out .tbl-pager [data-pg=last]").click());
+    await page.waitForFunction(() => !document.querySelector("#out .tbl-far .tbl-far-note") && document.querySelectorAll("#out .tbl-far tr").length > 0, null, { timeout: 30000 }).catch(() => {});
+    const last = await page.evaluate(() => ({
+      far: Array.from(document.querySelectorAll("#out .tbl-far tr")).map((tr) => tr.textContent),
+      shown: Array.from(document.querySelectorAll("#out table tbody:not(.tbl-far) tr")).filter((tr) => !tr.classList.contains("tr-hidden")).length,
+      info: (document.querySelector("#out .tbl-pager .tbl-pg-info") || {}).textContent || "",
+    }));
+    const lastN = SCAN_ROWS % 12 || 12, lastA = SCAN_ROWS - lastN + 1;
+    check(last.far.length === lastN && last.shown === 0 && last.far.every((t) => /stream\.test\/item\/\d+.*7/.test(t)) &&
+      last.info.startsWith(`Rows ${lastA.toLocaleString("en-US")}–${Number(SCAN_ROWS).toLocaleString("en-US")} of`),
+      `${reader}: the last page's rows were read from the result (${JSON.stringify({ n: last.far.length, shown: last.shown, info: last.info, first: (last.far[0] || "").slice(0, 80) })})`);
+    await page.selectOption("#out .tbl-pager select[data-pg-size]", "100");
+    const size = await page.evaluate(() => (document.querySelector("#out .tbl-pager .tbl-pg-info") || {}).textContent || "");
+    check(/ · page 207 of 207$/.test(size), `${reader}: 100 rows a page keeps the last rows in view: ${size}`);
 
     // Cards stream too.
     await start(page, `SELECT ?s ?next WHERE { ?s <http://stream.test/next> ?next } LIMIT 40000`, "cards");
@@ -163,6 +192,59 @@ const main = async () => {
     const o = await finish(p2);
     check(o.noteAt === 0 && o.rows === 5, `${reader}: ORDER BY shows no early rows (${JSON.stringify({ noteAt: o.noteAt, rows: o.rows, meta: o.meta.slice(0, 60) })})`);
     await p2.close();
+  }
+
+  // Federation: the second file added as a source. A remote source other than
+  // the open one runs on its own engine worker, so both run at once.
+  {
+    const page = await open(false);
+    await page.evaluate(() => document.getElementById("fedAdd").click());
+    await page.evaluate(() => document.querySelector('#fedModes [data-fedmode="link"]').click());
+    await page.fill("#fedLinkUrl", otherUrl);
+    await page.evaluate(() => document.getElementById("fedAddConfirm").click());
+    await page.waitForFunction(() => /Run federated/.test(document.getElementById("run").textContent), null, { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(3000); // what the page reads after opening the file, done
+    await page.evaluate((query) => {
+      const w = { srcs: 0, strips: 0, both: false, rowsLive: 0, log: 0, sized: 0, seen: [] };
+      window.__fed = w;
+      const look = () => {
+        const live = document.querySelector("#out .fed-live");
+        if (!live) return;
+        w.srcs = live.querySelectorAll(".fed-src").length;
+        w.strips = live.querySelectorAll(".fed-strip").length;
+        if (live.querySelectorAll(".fed-src.running").length >= 2) w.both = true;
+        const tl = Array.from(live.querySelectorAll(".fed-src")).map((e) => e.className.replace("fed-src ", "")).join(",") + " | " + ((live.querySelector(".fed-total") || {}).textContent || "").slice(0, 60);
+        if (w.seen[w.seen.length - 1] !== tl && w.seen.length < 40) w.seen.push(tl);
+        w.rowsLive = Math.max(w.rowsLive, live.querySelectorAll(".fed-rows tbody tr").length);
+        w.log = Math.max(w.log, live.querySelectorAll(".fed-log li").length);
+        w.sized = Math.max(w.sized, Array.from(live.querySelectorAll(".fed-strip-end")).filter((e) => /\d/.test(e.textContent)).length);
+      };
+      new MutationObserver(look).observe(document.getElementById("out"), { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"] });
+      document.getElementById("fmt").value = "table";
+      document.getElementById("qmeta").textContent = "";
+      window.PlaygroundEditor.setText("q", query);
+      document.getElementById("run").click();
+    }, `SELECT ?s ?label WHERE { ?s ${P} ?label FILTER(CONTAINS(STR(?label), "77")) }`);
+    await page.waitForFunction(() => /merged row/.test((document.querySelector("#out .fed-banner-head") || {}).textContent || ""), null, { timeout: 120000 }).catch(() => {});
+    const f = await page.evaluate(() => ({
+      ...window.__fed,
+      banner: (document.querySelector("#out .fed-banner-head") || {}).textContent || "",
+      kept: (document.querySelector("#out details.fed-log-done summary") || {}).textContent || "",
+      keptLines: Array.from(document.querySelectorAll("#out details.fed-log-done li")).map((l) => l.textContent),
+      liveLeft: !!document.querySelector("#out .fed-live"),
+      meta: document.getElementById("qmeta").textContent || "",
+    }));
+    // "77" in 0..59,999, in each file, one row each.
+    const want = (n) => { let c = 0; for (let i = 0; i < n; i++) if (String(i).includes("77")) c++; return c; };
+    const total = 2 * want(N);
+    check(f.srcs === 2 && f.strips === 2 && f.sized === 2, `federation: a line and a strip for each source (${JSON.stringify({ srcs: f.srcs, strips: f.strips, sized: f.sized })})`);
+    check(f.both, `federation: both sources ran at once (${JSON.stringify(f.seen)})`);
+    check(f.rowsLive > 0, `federation: the merged rows showed while the sources ran (${f.rowsLive})`);
+    check(f.log >= 2 && f.keptLines.length >= 4 && f.keptLines.filter((l) => /answered [\d,]+ rows?/.test(l)).length === 2 && /^What each source was asked: \d+ steps$/.test(f.kept),
+      `federation: the log said what each source was asked and answered, and stayed under the result (${JSON.stringify({ live: f.log, kept: f.kept, lines: f.keptLines.slice(0, 6) })})`);
+    check(!f.liveLeft && f.banner.includes(`${total} merged row(s)`) && f.meta.startsWith(`${total} row(s)`) && / · first row [\d.]+ m?s · /.test(f.meta),
+      `federation: the result replaced the live view (${JSON.stringify({ banner: f.banner, meta: f.meta.slice(0, 120), want: total })})`);
+    await page.close();
   }
 
   check(errs.length === 0, "no page errors: " + errs.join(" | "));

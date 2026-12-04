@@ -750,12 +750,19 @@ far and how long the first row took. Under a table, a few empty rows with
 spinners say it is still working. The result replaces them when the query
 ends. <strong>Cancel</strong> stops the query and keeps those rows, marked as a part of the
 result. A query with <code>ORDER BY</code> or an aggregate has no row before its end, so
-it shows only the count of requests and bytes.</p>
+it shows only the count of requests and bytes. Under the output, a strip of
+the file shows the parts the query reads, as they are fetched (bright while
+recent), with the file's size at its end. Cypher runs the same way.</p>
+<p>A table shows its rows in pages: <strong>«</strong> <strong>‹</strong> <em>Rows 1–12 of N</em> <strong>›</strong> <strong>»</strong> and
+<strong>Rows per page</strong> (12, 50, 100 or 500) under it. A remote table reads its
+first 500 rows; a later page is read from the result the engine keeps, when
+you open it. After another query runs that result is gone, and the table
+says to run its query again.</p>
 <p><strong>Settings &gt; Persist fetched ranges across reloads</strong> keeps fetched blocks in
-IndexedDB; whole-file caches are separate. The optional isolated <strong>Parallel
-range reads</strong> worker pool reloads to enable isolation and disables CDN-loaded
-DuckDB/SQLite backends while active. The default Chromium concurrent reader
-does not require this setting.</p>
+IndexedDB; whole-file caches are separate. <strong>Parallel range reads</strong> fetches a
+query's ranges across a pool of workers. It is on by default (not in Safari,
+which cannot isolate the page this way): the first visit reloads once into
+cross-origin isolation. Turning it off in Settings is remembered.</p>
 <p><a id="beyond-sparql-the-other-modes"></a>
 The same source supports other ways to investigate it:</p>
 <table><thead><tr><th>Mode</th><th>What to do next</th></tr></thead><tbody>
@@ -782,7 +789,11 @@ it. See <a href="getting-started.html">Getting started</a> and <a href="hosting.
 <p><a id="federation-query-several-sources-as-one"></a>
 <strong>+ Add source</strong> also lets you query several files together, including
 cross-source joins for flat basic graph patterns. Nested query shapes have
-limits; read <a href="federation.html#in-the-playground">Federation</a>. A SPARQL endpoint
+limits; read <a href="federation.html#in-the-playground">Federation</a>. The sources run
+at once. While they do, each has a line with its state and a strip of its
+file whose marks are the parts being read, a log says what each source was
+asked and what it answered, and a <code>SELECT</code>'s merged rows appear as they
+arrive. The log stays under the result. A SPARQL endpoint
 with <strong>live</strong> enabled becomes the query target and permits updates. Connected
 to <code>rete serve</code>, this lets you edit the live graph and download a snapshot;
 <code>#endpoint=&lt;url&gt;</code> opens an endpoint directly.</p>

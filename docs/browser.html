@@ -890,16 +890,18 @@ redirect or token. Every published <code>.rete</code> must use stable format gen
 catalog object's size, content hash, and format byte. Run
 <code>uv run python scripts/check_dataset_catalog.py --all</code> before a release to probe
 all URLs with a browser-style Range request and verify the lock.</p>
-<p><strong>Parallel range reads (opt-in).</strong> Sequential synchronous XHR serialises a
+<p><strong>Parallel range reads.</strong> Sequential synchronous XHR serialises a
 query's round trips. With cross-origin isolation the explorer can read the
 faulted ranges in parallel: a pool of fetch workers pulls them (each a
 synchronous XHR, parallel across the pool) into a <code>SharedArrayBuffer</code>,
 <code>Atomics</code>-coordinated, and the engine blocks until they land — <code>read_at</code> falls
 back to sequential when isolation is unavailable, so there is never a
-regression. Static hosts don't send COOP/COEP, so it is <strong>opt-in via
-<code>?parallel=1</code></strong> (a bundled <code>coi-serviceworker.js</code> injects the headers and the
-page reloads once); the default page stays un-isolated so the cross-origin
-DuckDB-WASM / SQLite backends keep working.</p>
+regression. Static hosts don't send COOP/COEP, so a bundled
+<code>coi-serviceworker.js</code> injects the headers and the page reloads once. It is
+on by default except in Safari (no COEP <code>credentialless</code>) and in automated
+browsers; turning it off in Settings is remembered, and <code>?parallel=0</code> or
+<code>?parallel=1</code> decides for one visit. The CDN-loaded DuckDB-Wasm and SQLite
+backends (the SQL tab, Explore) work under it.</p>
 <p><code>why_triples</code> exposes the same result-provenance path as <code>rete why</code>. It resolves
 the optional triple pattern through <code>Rete::query_with_provenance</code> and returns
 browser-style camelCase fields: <code>resultCount</code>, <code>matchedPattern</code>,
