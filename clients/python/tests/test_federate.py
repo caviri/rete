@@ -75,3 +75,64 @@ def test_unmergeable_aggregate_is_refused(graphs):
 def test_bad_query_raises(graphs):
     with pytest.raises(ValueError):
         rete.federate(graphs, "SELEKT nothing")
+
+
+# --- bag semantics -----------------------------------------------------------
+
+
+def people(who, names):
+    return rete.open(
+        rete.build(
+            "".join(f'<http://{who}/{i}> <{EX}name> "{n}" .\n' for i, n in enumerate(names)),
+            "nt",
+        )
+    )
+
+
+def counts(res):
+    out = {}
+    for r in res:
+        out[r["n"].value] = out.get(r["n"].value, 0) + 1
+    return out
+
+
+def test_a_single_source_answers_as_the_direct_query():
+    a = people("a", ["Ana", "Ana", "Bo"])
+    direct = [r["n"].value for r in a.query(Q)]
+    assert sorted(direct) == ["Ana", "Ana", "Bo"]
+    assert sorted(names(rete.federate([a], Q).result)) == sorted(direct)
+    assert counts(rete.federate([a], Q, disjoint=True).result) == {"Ana": 2, "Bo": 1}
+
+
+def test_a_sources_own_duplicates_are_kept():
+    a, b = people("a", ["Ana", "Ana", "Bo"]), people("b", ["Cy"])
+    for disjoint in (False, True):
+        got = rete.federate([a, b], Q, disjoint=disjoint)
+        assert counts(got.result) == {"Ana": 2, "Bo": 1, "Cy": 1}
+
+
+def test_the_same_row_across_sources():
+    a = people("a", ["Ana", "Ana", "Bo"])
+    b = people("b", ["Ana", "Ana", "Ana", "Cy"])
+    # Default: the largest multiplicity (overlapping copies answer as one graph).
+    assert counts(rete.federate([a, b], Q).result) == {"Ana": 3, "Bo": 1, "Cy": 1}
+    # disjoint: a plain bag union.
+    assert counts(rete.federate([a, b], Q, disjoint=True).result) == {
+        "Ana": 5,
+        "Bo": 1,
+        "Cy": 1,
+    }
+    # DISTINCT: a set, either way.
+    q = Q.replace("SELECT", "SELECT DISTINCT")
+    for disjoint in (False, True):
+        got = rete.federate([a, b], q, disjoint=disjoint)
+        assert counts(got.result) == {"Ana": 1, "Bo": 1, "Cy": 1}
+
+
+def test_order_by_and_limit_cut_the_merged_bag():
+    a = people("a", ["Ana", "Ana", "Cy"])
+    b = people("b", ["Ana", "Bo"])
+    q = Q + " ORDER BY ?n LIMIT 3"
+    assert [r["n"].value for r in rete.federate([a, b], q).result] == ["Ana", "Ana", "Bo"]
+    got = rete.federate([a, b], q, disjoint=True)
+    assert [r["n"].value for r in got.result] == ["Ana", "Ana", "Ana"]

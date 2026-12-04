@@ -787,9 +787,21 @@ def federate(
     """Run one SPARQL query over several graphs and merge the results.
 
     Each source is an open :class:`Graph` or anything :func:`open` takes (a path
-    or ``http(s)://`` URL, opened lazily and kept for the call). SELECT rows are
-    deduplicated across sources, ASK is true if any source says so, CONSTRUCT
-    triples are unioned. There are no joins across sources.
+    or ``http(s)://`` URL, both opened lazily). **Every source is opened up front
+    and kept for the whole call** (the ``rete federate`` command opens one at a
+    time): all of them are resident together, each with its handle and the
+    caches its query faults in, and a graph built from bytes
+    (:func:`build`) is whole in memory. For many or large sources, run the
+    command line instead, or federate a few at a time yourself.
+
+    A SELECT is a bag, like the query on one file: a row a source returns twice
+    is two rows, and with one source the answer is exactly :meth:`Graph.query`'s.
+    The same row from *different* sources counts once under ``DISTINCT`` (or
+    ``REDUCED``); with ``disjoint=True`` the sources' rows are simply added; by
+    default its count is the largest over the sources, which is what overlapping
+    copies of one graph give (a triple stored in two files is not answered
+    twice). ASK is true if any source says so, CONSTRUCT triples are unioned
+    (a set). There are no joins across sources.
 
     ``route=True`` skips a source whose predicates (read from its summary)
     cannot match the query's.

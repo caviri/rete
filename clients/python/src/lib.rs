@@ -1007,6 +1007,9 @@ fn federate(
         .map_err(|e| match e {
             rete_core::FederateError::Query(_) => PyValueError::new_err(e.to_string()),
             rete_core::FederateError::Source { .. } => PyRuntimeError::new_err(e.to_string()),
+            // Python sets no limits yet; were one set, it is the caller's own
+            // budget run past, which `Graph.query` raises as a `ValueError` too.
+            rete_core::FederateError::Budget(_) => PyValueError::new_err(e.to_string()),
         })?;
     for g in &graphs {
         g.incomplete_guard()?;
