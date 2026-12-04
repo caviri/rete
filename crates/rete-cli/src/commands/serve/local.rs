@@ -142,10 +142,14 @@ impl LocalGraph {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let base = self.open_base()?;
         let max = self.max_edits;
-        let committed = load(&tx, &base, &self.base, true, Some(max))?;
+        let rows = check(&tx, &base, &self.base, true)?;
         let mut writer = Writer {
-            current: Some(base.rete.with_delta(&committed).map_err(overlay_error)?),
-            committed,
+            db: &tx,
+            lookup: None,
+            laid: rows == 0,
+            current: Some(base.rete),
+            committed: None,
+            rows,
             private: HashMap::new(),
             stale: false,
             changes: 0,
@@ -154,6 +158,16 @@ impl LocalGraph {
         for op in &parsed.operations {
             writer.run_op(op)?;
         }
+        let private = std::mem::take(&mut writer.private);
+        let changes = writer.changes;
+        drop(writer);
+        // The rows after this request; it may not grow them past the limit.
+        let after = private.values().fold(rows as i64, |n, e| {
+            n + i64::from(e.present != e.in_base) - i64::from(e.had_row)
+        });
+        if after > max as i64 && after > rows as i64 {
+            return Err(too_many_edits(max));
+        }
         {
             let mut upsert = tx.prepare(
                 "INSERT INTO quad_edits VALUES (?1,?2,?3,?4,?5)
@@ -161,18 +175,18 @@ impl LocalGraph {
             )?;
             let mut delete =
                 tx.prepare("DELETE FROM quad_edits WHERE s=?1 AND p=?2 AND o=?3 AND g=?4")?;
-            for ((s, p, o, g), (present, in_base)) in &writer.private {
+            for ((s, p, o, g), edit) in &private {
                 let g = g.as_deref().unwrap_or("");
                 // A row records a difference from the base, nothing else.
-                if present == in_base {
+                if edit.present == edit.in_base {
                     delete.execute(params![s, p, o, g])?;
                 } else {
-                    upsert.execute(params![s, p, o, g, present])?;
+                    upsert.execute(params![s, p, o, g, edit.present])?;
                 }
             }
         }
         tx.commit()?;
-        Ok(writer.changes)
+        Ok(changes)
     }
 
     /// Pin an immutable, queryable view of the latest committed state: the
@@ -191,7 +205,10 @@ impl LocalGraph {
         let mut db = Connection::open_with_flags(&self.sidecar, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         db.busy_timeout(WAIT)?;
         let tx = db.transaction()?;
-        let delta = load(&tx, &base, &self.base, false, max)?;
+        let delta = match check(&tx, &base, &self.base, false)? {
+            0 => Delta::new(),
+            _ => rows(&tx, max)?,
+        };
         tx.commit()?;
         Ok((base, delta))
     }
@@ -295,14 +312,8 @@ fn overlay_error(e: rete_core::overlay::OverlayError) -> anyhow::Error {
 }
 
 /// Check (or, for the first writer, create) the sidecar's layout and its pin
-/// to the base, then read every row: the edited quads and their membership.
-fn load(
-    db: &Connection,
-    base: &Base,
-    source: &str,
-    create: bool,
-    max: Option<usize>,
-) -> anyhow::Result<Delta> {
+/// to the base; the number of rows (edited quads) it holds.
+fn check(db: &Connection, base: &Base, source: &str, create: bool) -> anyhow::Result<usize> {
     // An initial writer may have opened the file but not yet committed its schema.
     let tables: Vec<String> = db
         .prepare(
@@ -329,7 +340,7 @@ fn load(
                 ],
             )?;
         }
-        return Ok(Delta::new());
+        return Ok(0);
     }
     if tables.iter().any(|t| t == "rete_base_v1") {
         bail!(
@@ -352,12 +363,18 @@ fn load(
         pinned.as_slice() == hash,
         "sidecar belongs to a different base snapshot"
     );
+    let rows: i64 = db.query_row("SELECT count(*) FROM quad_edits", [], |r| r.get(0))?;
+    Ok(usize::try_from(rows).unwrap_or(usize::MAX))
+}
+
+/// Every row: the edited quads and their membership. `max` refuses more.
+fn rows(db: &Connection, max: Option<usize>) -> anyhow::Result<Delta> {
     let mut delta = Delta::new();
     let mut stmt = db.prepare("SELECT s,p,o,g,present FROM quad_edits")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
-        if max.is_some_and(|max| delta.len() >= max) {
-            return Err(too_many_edits(max.unwrap_or_default()));
+        if let Some(max) = max.filter(|&max| delta.len() >= max) {
+            return Err(too_many_edits(max));
         }
         let graph: String = row.get(3)?;
         delta.set(
@@ -374,17 +391,26 @@ fn load(
 }
 
 /// One update request: the committed state it started from, and its own
-/// changes, private until the transaction commits.
-struct Writer {
-    /// The base with the committed edits and the private changes made before
-    /// the last [`refresh`](Self::refresh) laid over it. `None` only after a
-    /// failed refresh, which fails the request.
+/// changes, private until the transaction commits. A data-only request
+/// (`INSERT DATA`, `DELETE DATA`) looks up the rows it touches one by one;
+/// a WHERE or a CLEAR reads all of them and lays them over the base.
+struct Writer<'t> {
+    /// The request's transaction (it holds the write lock).
+    db: &'t Connection,
+    /// The lookup of one row, prepared on first use.
+    lookup: Option<rusqlite::Statement<'t>>,
+    /// The base, with the committed rows and the private changes made before
+    /// the last [`refresh`](Self::refresh) laid over it once `laid`. `None`
+    /// only after a failed refresh, which fails the request.
     current: Option<Rete>,
-    /// The committed rows: the base's difference, quad by quad.
-    committed: Delta,
-    /// Each quad this request changed: its latest membership, and whether
-    /// the base holds it.
-    private: HashMap<RawQuad, (bool, bool)>,
+    /// `current` shows the committed rows.
+    laid: bool,
+    /// The committed rows, once read (by the first refresh).
+    committed: Option<Delta>,
+    /// How many rows are committed.
+    rows: usize,
+    /// Each quad this request changed.
+    private: HashMap<RawQuad, Edit>,
     /// `private` has changes `current` does not show.
     stale: bool,
     /// Changes that altered the visible state, in order (the count reported).
@@ -392,25 +418,70 @@ struct Writer {
     max: usize,
 }
 
-impl Writer {
+/// A quad an update request changed.
+struct Edit {
+    /// Its latest membership.
+    present: bool,
+    /// The base holds it.
+    in_base: bool,
+    /// A committed row records it.
+    had_row: bool,
+}
+
+impl<'t> Writer<'t> {
     fn rete(&self) -> anyhow::Result<&Rete> {
         self.current
             .as_ref()
             .context("the request's view of the graph could not be rebuilt")
     }
 
-    /// Show the private changes in `current` (before a WHERE or a CLEAR
-    /// reads it).
+    /// The committed row of `quad`: its membership, if it was edited.
+    fn committed(&mut self, quad: &RawQuad) -> anyhow::Result<Option<bool>> {
+        if let Some(rows) = &self.committed {
+            return Ok(rows.get(quad));
+        }
+        if self.rows == 0 {
+            return Ok(None);
+        }
+        let db: &'t Connection = self.db;
+        let stmt = match &mut self.lookup {
+            Some(stmt) => stmt,
+            slot => slot.insert(
+                db.prepare("SELECT present FROM quad_edits WHERE s=?1 AND p=?2 AND o=?3 AND g=?4")?,
+            ),
+        };
+        let mut found = stmt.query(params![
+            quad.0,
+            quad.1,
+            quad.2,
+            quad.3.as_deref().unwrap_or("")
+        ])?;
+        Ok(match found.next()? {
+            Some(row) => Some(row.get::<_, bool>(0)?),
+            None => None,
+        })
+    }
+
+    /// Show the committed rows and the private changes in `current` (before
+    /// a WHERE or a CLEAR reads it).
     fn refresh(&mut self) -> anyhow::Result<()> {
-        if !self.stale {
+        if self.laid && !self.stale {
             return Ok(());
         }
-        let mut delta = self.committed.clone();
-        for (q, &(present, _)) in &self.private {
-            delta.set(q.clone(), present);
+        if self.committed.is_none() {
+            self.committed = Some(if self.rows == 0 {
+                Delta::new()
+            } else {
+                rows(self.db, Some(self.max))?
+            });
+        }
+        let mut delta = self.committed.clone().unwrap_or_default();
+        for (q, edit) in &self.private {
+            delta.set(q.clone(), edit.present);
         }
         let rete = self.current.take().context("no view of the graph")?;
         self.current = Some(rete.with_delta(&delta).map_err(overlay_error)?);
+        self.laid = true;
         self.stale = false;
         Ok(())
     }
@@ -425,29 +496,36 @@ impl Writer {
             canonical_token(o),
             g.map(canonical_token),
         );
-        let (now, in_base) = match self.private.get(&quad) {
-            Some(&state) => state,
-            None => {
-                let visible =
-                    self.rete()?
-                        .contains_quad(&quad.0, &quad.1, &quad.2, quad.3.as_deref());
-                // A committed row is a difference from the base.
-                let in_base = self
-                    .committed
-                    .get(&quad)
-                    .map_or(visible, |present| !present);
-                (visible, in_base)
-            }
+        let (now, in_base, had_row) = match self.private.get(&quad) {
+            Some(e) => (e.present, e.in_base, e.had_row),
+            // First touched by this request: `current` shows it as the
+            // committed state does, laid or not. A row is a difference from
+            // the base.
+            None => match self.committed(&quad)? {
+                Some(present) => (present, !present, true),
+                None => {
+                    let visible =
+                        self.rete()?
+                            .contains_quad(&quad.0, &quad.1, &quad.2, quad.3.as_deref());
+                    (visible, visible, false)
+                }
+            },
         };
         if now == add {
             return Ok(());
         }
-        if !self.private.contains_key(&quad)
-            && self.committed.len() + self.private.len() >= self.max
-        {
+        // The request's own changes are held in memory too.
+        if !self.private.contains_key(&quad) && self.private.len() >= self.max {
             return Err(too_many_edits(self.max));
         }
-        self.private.insert(quad, (add, in_base));
+        self.private.insert(
+            quad,
+            Edit {
+                present: add,
+                in_base,
+                had_row,
+            },
+        );
         self.stale = true;
         self.changes += 1;
         Ok(())
@@ -534,9 +612,7 @@ impl Writer {
                 let rete = self.rete()?;
                 // Every visible quad of the target becomes a deletion, so the
                 // edit limit bounds what is collected.
-                let room = self
-                    .max
-                    .saturating_sub(self.committed.len() + self.private.len());
+                let room = self.max.saturating_sub(self.private.len());
                 let mut doomed: Vec<RawQuad> = Vec::new();
                 let mut keep = |q: RawQuad| -> Result<(), ()> {
                     if doomed.len() > room {
@@ -778,5 +854,11 @@ mod tests {
         assert_eq!(rete.dump(None).len(), 53);
         assert!(rete.dump(None).iter().any(|(s, _, _)| s == "<urn:c>"));
         assert!(!rete.dump(None).iter().any(|(s, _, _)| s == "<urn:d>"));
+        // A request that shrinks the sidecar back under the limit is taken.
+        assert_eq!(
+            graph.update("DELETE DATA { <urn:a> <urn:p> 1 }").unwrap(),
+            1
+        );
+        graph.snapshot().unwrap();
     }
 }
