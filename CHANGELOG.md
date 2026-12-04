@@ -8,6 +8,21 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 ### Added
 - **A memory-bounded build can be stopped and resumed.** `rete build --memory-budget-mb N` with an output file keeps its spill and a `state.json` of checkpoints (each sealed chunk, the merge, the remap, each permutation, the quad, text, label and card stages); SIGTERM/SIGINT or any error stops it with exit code 75 and prints the command that continues it. `--resume` continues and writes the same bytes as an uninterrupted build (apart from the build record); `--discard-spill` starts over; `--no-checkpoint` keeps the old behaviour. A changed input, option or state version is refused, naming the field. On 20 M triples at 512 MiB checkpointing took 126 s against 114 s and the spill peak was 494 MiB against 457 MiB. A stop inside the remap or the final write repeats that stage; inside the dictionary merge it loses at most two minutes of merging. See [the CLI reference](docs/cli.md).
 
+- **`SERVICE <file.rete> { … }`: join two files in one query, no server.** An
+  IRI whose first bytes are the `RETE` magic number is opened lazily (HTTP
+  ranges, or a local file) and the block is evaluated against it, joined on
+  terms with the rest of the query. Outer rows are pushed into the file in
+  batches as bound lookups (a term the file lacks reads no tile) when the
+  outer side is much smaller than the block; otherwise the block is evaluated
+  once and hash-joined. `SILENT`, `OPTIONAL`, `FILTER` and the query limits
+  (bytes fetched, rows held) apply; blank nodes of two files do not join.
+  `rete sparql` and `rete sparql-url` open http(s) files and take
+  `--service-file IRI=PATH` and `--allow-local-service` for local ones; Rust
+  callers install `FileServices` (an opener, or open graphs registered under
+  an IRI); Python gets `g.query(q, services={iri: other})` and
+  `register_service`; the browser opens `.rete` IRIs over its range reader.
+  Endpoints behave as before. See [SPARQL support](docs/sparql.md#service-over-a-rete-file).
+
 - **Direct-open local editing from Python, and over HTTP in `rete-server`.**
   `rete.open_local(path)` returns a `LocalGraph` with `update()` (an
   `UpdateReceipt` of inserted and deleted quads), `query()` / `query_raw()` /

@@ -9,7 +9,8 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use rete_cli::{local_error_kind, LocalErrorKind};
 
-use crate::{BusyError, Graph};
+use crate::{attach_services, BusyError, Graph};
+use std::sync::Arc;
 
 /// Map a `LocalGraph` failure to the exception the caller can act on.
 fn local_err(e: anyhow::Error) -> PyErr {
@@ -55,9 +56,12 @@ impl LocalGraph {
 
     /// An ordinary read-only graph pinned at the latest committed state.
     fn snapshot(&self, py: Python<'_>) -> PyResult<Graph> {
-        let rete = py.detach(|| self.inner.snapshot()).map_err(local_err)?;
+        #[allow(unused_mut)]
+        let mut rete = py.detach(|| self.inner.snapshot()).map_err(local_err)?;
+        let services = attach_services(&mut rete);
         Ok(Graph {
-            rete,
+            rete: Arc::new(rete),
+            services,
             reader: None,
             file_len: 0,
         })

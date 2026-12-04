@@ -626,8 +626,9 @@ the answer to "my data is sharded into several files; query them as one."</p>
 </code></pre>
 <p>This is an honest <strong>prototype</strong>: it does <em>union</em> federation, not distributed
 joins. Read <a href="#limitations">Limitations</a> before relying on it. (Federating with
-a <strong>live SPARQL endpoint</strong> from <em>inside</em> a query is a different feature — the
-SPARQL 1.1 <code>SERVICE</code> clause, covered in <a href="sparql.html">SPARQL support</a>.)</p>
+a <strong>live SPARQL endpoint</strong>, or joining with another <code>.rete</code> file, from <em>inside</em>
+a query is a different feature — the SPARQL 1.1 <code>SERVICE</code> clause, covered in
+<a href="sparql.html">SPARQL support</a>.)</p>
 <p>The same union+routing federation is also available <strong>in the browser</strong> — the
 <a href="#in-the-playground">playground</a> turns the SPARQL console into a multi-source
 one with a "<strong>+ Add source</strong>" button, each source range-queried lazily.</p>
@@ -736,7 +737,9 @@ stdout.</p>
 <p>This is a deliberately honest prototype — it is correct for sharded data and
 clear about what it does <strong>not</strong> do.</p>
 <ul>
-<li><strong>Union only, no cross-file joins.</strong> A solution that needs a triple from file A
+<li><strong>Union only, no cross-file joins</strong> (in <code>rete federate</code>; for joins use
+<a href="sparql.html#service-over-a-rete-file"><code>SERVICE &lt;file.rete&gt;</code></a>, which joins two
+files on terms with no server). A solution that needs a triple from file A
 joined with a triple from file B (e.g. <code>?x</code> from one shard joined to <code>?y</code> from
 another) will <strong>not</strong> be found. Each shard is queried in isolation. Cross-file
 joins need a term-level federated BGP engine that ships intermediate bindings

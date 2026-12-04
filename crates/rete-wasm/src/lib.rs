@@ -3342,6 +3342,50 @@ impl rete_core::ServiceClient for XhrServiceClient {
     }
 }
 
+/// Opens a `SERVICE <iri>` whose path ends in `.rete` as a lazily read file
+/// over the same sync-XHR range reader as [`open_url`]; any other IRI is a
+/// SPARQL endpoint and is not probed (a probe would be a cross-origin range
+/// request at an endpoint that only wants a POST). The file is told from an
+/// endpoint by its magic number, not only its name: a `.rete` name whose bytes
+/// are something else is an error, never a POST. Worker-only, like every read.
+struct XhrOpener;
+
+impl rete_core::ReteOpener for XhrOpener {
+    fn open(&self, iri: &str) -> Result<Option<Rete>, String> {
+        let path = iri.split(['?', '#']).next().unwrap_or(iri);
+        if !path.ends_with(".rete") {
+            return Ok(None);
+        }
+        let msg = |e: JsValue| {
+            js_sys::Reflect::get(&e, &"message".into())
+                .ok()
+                .and_then(|m| m.as_string())
+                .or_else(|| e.as_string())
+                .unwrap_or_else(|| "failed".to_string())
+        };
+        let reader = RemoteReader::open(iri).map_err(|e| format!("{iri}: {}", msg(e)))?;
+        let head = reader
+            .view()
+            .read_at(0, 4.min(reader.len()))
+            .map_err(|e| format!("{iri}: {e}"))?;
+        if head != rete_core::MAGIC {
+            return Err(format!("{iri}: not a .rete file (no RETE magic)"));
+        }
+        open_reader(&reader, false)
+            .map(Some)
+            .map_err(|e| format!("{iri}: {}", msg(e)))
+    }
+}
+
+/// The `SERVICE` client of a browser handle: endpoints over sync XHR, files
+/// over the range reader (see [`XhrOpener`]).
+fn service_client() -> Box<dyn rete_core::ServiceClient> {
+    Box::new(
+        rete_core::FileServices::new(Some(Box::new(XhrServiceClient)))
+            .with_opener(Box::new(XhrOpener)),
+    )
+}
+
 /// Run a SPARQL query against a **remote `.rete` URL**, fetching only the
 /// byte ranges the query needs: header, dictionary chunk directories, tile
 /// directories, then just the touched chunks and tiles (full scans coalesce
@@ -3476,6 +3520,14 @@ fn open_url(url: &str) -> Result<(RemoteReader, Rete), JsValue> {
     // `read_many`, so a multi-range host coalesces them further. The block size
     // is auto-tuned from the file size (known at open, no download).
     let reader = RemoteReader::open(url)?;
+    let rete = open_reader(&reader, true)?;
+    Ok((reader, rete))
+}
+
+/// Open the file behind `reader` lazily. `services`: attach the `SERVICE`
+/// client (a file opened to answer a `SERVICE` block has none: a block inside
+/// a block is refused).
+fn open_reader(reader: &RemoteReader, services: bool) -> Result<Rete, JsValue> {
     let budget = memory_budget();
     let split = rete_core::split_memory_budget(budget.unwrap_or(u64::MAX));
     let cached = std::sync::Arc::new(
@@ -3490,9 +3542,12 @@ fn open_url(url: &str) -> Result<(RemoteReader, Rete), JsValue> {
     // memory whatever the budget.
     rete.set_memory_budget(budget);
     rete.set_spill_threshold(None);
-    // SERVICE blocks federate to remote SPARQL endpoints over sync XHR.
-    rete.set_service_client(Box::new(XhrServiceClient));
-    Ok((reader, rete))
+    // SERVICE blocks federate to remote SPARQL endpoints over sync XHR, or to
+    // `.rete` files over the range reader.
+    if services {
+        rete.set_service_client(service_client());
+    }
+    Ok(rete)
 }
 
 /// Turn a partial lazy fetch into a hard error: a `*_url` task must never
@@ -4617,8 +4672,9 @@ fn unescape_nt(s: &str) -> String {
 
 fn open(bytes: &[u8]) -> Result<Rete, JsValue> {
     let mut rete = Rete::open(bytes).map_err(err)?;
-    // SERVICE blocks federate to remote SPARQL endpoints over sync XHR.
-    rete.set_service_client(Box::new(XhrServiceClient));
+    // SERVICE blocks federate to remote SPARQL endpoints over sync XHR, or to
+    // `.rete` files over the range reader.
+    rete.set_service_client(service_client());
     Ok(rete)
 }
 
