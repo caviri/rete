@@ -8244,9 +8244,10 @@ self.onmessage = function (e) {
   // (the first TABLE_PAGE; the others are drawn hidden, so moving between
   // pages only shows and hides), and past them, in a second body, rows the
   // page holds but did not draw, or rows read from the result in the engine.
-  const TABLE_PAGE_SIZES = [12, 50, 100, 500];
+  const TABLE_PAGE_SIZES = [100, 250, 500];
+  const TABLE_PAGE_ROWS = TABLE_PAGE_SIZES[0]; // a page's rows until another size is chosen
   function tablePaging(st) {
-    const size = st.size || TABLE_HEAD_ROWS, total = Math.max(st.total || 0, st.rows.length);
+    const size = st.size || TABLE_PAGE_ROWS, total = Math.max(st.total || 0, st.rows.length);
     const pages = Math.max(1, Math.ceil(total / size));
     st.page = Math.min(Math.max(0, st.page || 0), pages - 1);
     const a = st.page * size, b = Math.min(total, a + size), drawn = Math.min(st.rows.length, st.cap);
@@ -8336,7 +8337,7 @@ self.onmessage = function (e) {
     const st = { tid, vars: vars || [], rows: rows || [], types: state.colTypes ? { ...state.colTypes } : {}, cap: TABLE_PAGE, note: note || "", labels: state.colLabels || null,
       // Pages: `total` rows in all (more than `rows` when only the first page
       // was read), `gen` the engine result that holds the others.
-      total: Math.max((rows || []).length, total || 0), page: 0, size: TABLE_HEAD_ROWS, gen: tableHandleGen, far: new Map() };
+      total: Math.max((rows || []).length, total || 0), page: 0, size: TABLE_PAGE_ROWS, gen: tableHandleGen, far: new Map() };
     tableStates.set(tid, st);
     // Bound the registry — only the few visible tables need their data kept.
     while (tableStates.size > 12) tableStates.delete(tableStates.keys().next().value);
@@ -9622,15 +9623,20 @@ self.onmessage = function (e) {
     node.setAttribute("role", "status");
     node.innerHTML =
       `<div class="fm-lead"><span class="fm-dot" aria-hidden="true"></span><span class="fm-step"></span></div>` +
+      `<div class="fm-hist-wrap" hidden><canvas class="fm-hist" aria-hidden="true"></canvas></div>` +
       `<div class="fm-wrap"><canvas class="fm-strip" aria-hidden="true"></canvas>` +
         `<span class="fm-cap fm-cap-l">byte 0</span><span class="fm-cap fm-cap-r"></span></div>` +
-      `<p class="fm-text"></p>`;
+      `<p class="fm-text"></p>` +
+      `<p class="fm-heat" hidden></p>`;
     const m = {
       node, url: o.url || null, memory: !!o.memory, memLen: o.memLen || 0,
       len: o.memory ? o.memLen || 0 : (o.url && fileLenByUrl.get(o.url)) || 0,
       spans: [], req: 0, bytes: 0, sessionBytes: 0, t0: performance.now(), done: false, timer: null, away: 0,
+      seq: 0, heat: null, heatKey: "",
     };
-    const earlier = (m.url && fileSpanHistory.get(m.url)) || [];
+    // What earlier runs fetched of this file (a copy: this run's own parts
+    // join the history when it ends, and must not count twice meanwhile).
+    const earlier = ((m.url && fileSpanHistory.get(m.url)) || []).slice();
     m.step = (s) => {
       node.querySelector(".fm-step").textContent = s || "";
       node.querySelector(".fm-lead").hidden = !s;
@@ -9644,6 +9650,7 @@ self.onmessage = function (e) {
       if (!keepCounts) { if (p.requests != null) m.req = p.requests; if (p.bytes != null) m.bytes = p.bytes; }
       if (p.sessionBytes != null) m.sessionBytes = p.sessionBytes;
       addStripSpans(m.spans, p);
+      if (p.spans && p.spans.length) m.seq++;
     };
     m.counts = (req, bytes) => { m.req = req || 0; m.bytes = bytes || 0; };
     m.paint = () => {
@@ -9660,7 +9667,9 @@ self.onmessage = function (e) {
           (m.len ? ` of a <b>${formatBytes(m.len)}</b> file` + (m.bytes ? ` <span class="pct">(${fmtPct((m.bytes / m.len) * 100)})</span>` : "") : "") +
           ` · ${m.req.toLocaleString()} request${m.req === 1 ? "" : "s"} · ${secs}`;
       }
-      paintMeterStrip(node.querySelector(".fm-wrap"), m, earlier, now);
+      const wrap = node.querySelector(".fm-wrap");
+      meterHeat(m, earlier, wrap);
+      paintMeterStrip(wrap, m, earlier, now);
     };
     // The run ended: the dot stops, and its parts join the file's history.
     m.finish = () => {
@@ -9668,12 +9677,7 @@ self.onmessage = function (e) {
       m.done = true;
       clearInterval(m.timer);
       node.classList.add("fm-done");
-      if (m.url && m.spans.length) {
-        const h = fileSpanHistory.get(m.url) || [];
-        for (const s of m.spans) h.push({ a: s.a, z: s.z });
-        if (h.length > 4000) h.splice(0, h.length - 4000);
-        fileSpanHistory.set(m.url, h);
-      }
+      rememberSpans(m.url, m.spans);
     };
     // Its own clock (fetches can stop for seconds while the engine works):
     // it stops at finish(), or once the meter has been off the page for 2 s.
@@ -9702,12 +9706,18 @@ self.onmessage = function (e) {
     const L = m.len;
     if (!L) return;
     const at = (a, z) => [(a / L) * W, Math.max(2, ((z - a) / L) * W)];
-    ctx.fillStyle = deep;
-    ctx.globalAlpha = 0.22;
-    for (const s of earlier) { const [x, w] = at(s.a, s.z); ctx.fillRect(x, 4, w, H - 14); }
-    ctx.fillStyle = accent;
+    const hot = m.heat && m.heat.max >= 2 ? m.heat : null, cols = hot ? heatColors(cs) : null;
+    for (const s of earlier) {
+      const n = hot ? spanHeat(hot, L, s) : 1;
+      ctx.fillStyle = n >= 2 ? cols[heatStep(n)] : deep;
+      ctx.globalAlpha = n >= 2 ? 0.5 : 0.22;
+      const [x, w] = at(s.a, s.z);
+      ctx.fillRect(x, 4, w, H - 14);
+    }
     for (const s of m.spans) {
       const fresh = !m.done && now - s.at < 1200;
+      const n = hot ? spanHeat(hot, L, s) : 1;
+      ctx.fillStyle = n >= 2 ? cols[heatStep(n)] : accent;
       const [x, w] = at(s.a, s.z);
       ctx.globalAlpha = fresh ? 1 : 0.6;
       ctx.fillRect(x, 4, w, H - 14);
@@ -9715,12 +9725,122 @@ self.onmessage = function (e) {
     }
     ctx.globalAlpha = 1;
   }
+  // ── Heat: the bytes of a file fetched more than once ────────────────────
+  // Every fetch this tab made of a file (earlier runs and the one running),
+  // swept into how many times each byte was fetched. A part of the strip
+  // (one bar of the histogram, a slice of the file) is as hot as its most
+  // fetched byte; a mark, as its own most fetched byte. So a scan that reads
+  // a region once stays cool however many fetches it took, and only bytes
+  // fetched again turn amber (2×), orange (3–4×) or red (5× and more).
+  function rememberSpans(url, spans) {
+    if (!url || !spans || !spans.length) return;
+    const h = fileSpanHistory.get(url) || [];
+    for (const s of spans) h.push({ a: s.a, z: s.z });
+    if (h.length > 4000) h.splice(0, h.length - 4000);
+    fileSpanHistory.set(url, h);
+  }
+  const HEAT_KEY = [[1, "--accent", "1×"], [2, "--amber", "2×"], [3, "--accent-2", "3–4×"], [5, "--bad", "5×+"]];
+  const heatStep = (n) => (n >= 5 ? 3 : n >= 3 ? 2 : n >= 2 ? 1 : 0);
+  const heatColors = (cs) => HEAT_KEY.map(([, v]) => cs.getPropertyValue(v).trim());
+  const heatBins = (W) => Math.max(24, Math.min(200, Math.floor(W / 5)));
+  // The heat of a `len`-byte file over some lists of [a, z) spans: the runs
+  // of bytes fetched the same number of times (seg*), the hottest byte of
+  // each of `bins` parts, and the bytes fetched more than once.
+  function fileHeat(len, bins, lists) {
+    const starts = [], ends = [];
+    for (const list of lists) for (const s of list) {
+      const a = Math.max(0, s.a), z = Math.min(len, s.z);
+      if (z > a) { starts.push(a); ends.push(z); }
+    }
+    // A sweep over the starts and ends (an end goes first at the same byte).
+    const S = Float64Array.from(starts).sort(), E = Float64Array.from(ends).sort();
+    const segA = [], segZ = [], segD = [];
+    let i = 0, j = 0, d = 0, prev = 0, again = 0;
+    while (j < E.length) {
+      const open = i < S.length && S[i] < E[j], x = open ? S[i] : E[j];
+      if (d > 0 && x > prev) {
+        if (d >= 2) again += (d - 1) * (x - prev);
+        const k = segD.length - 1;
+        if (k >= 0 && segD[k] === d && segZ[k] === prev) segZ[k] = x;
+        else { segA.push(prev); segZ.push(x); segD.push(d); }
+      }
+      prev = x;
+      if (open) { d++; i++; } else { d--; j++; }
+    }
+    const counts = new Int32Array(bins);
+    let max = 0, areas = 0;
+    for (let k = 0; k < segD.length; k++) {
+      const n = segD[k];
+      if (n > max) max = n;
+      const b0 = Math.min(bins - 1, Math.floor((segA[k] / len) * bins));
+      const b1 = Math.min(bins - 1, Math.floor(((segZ[k] - 1) / len) * bins));
+      for (let q = b0; q <= b1; q++) if (counts[q] < n) counts[q] = n;
+    }
+    for (let q = 0; q < bins; q++) if (counts[q] >= 2 && (q === 0 || counts[q - 1] < 2)) areas++;
+    return { bins, counts, max, areas, again, segA: Float64Array.from(segA), segZ: Float64Array.from(segZ), segD: Int32Array.from(segD) };
+  }
+  // A span's heat: the most any of its own bytes was fetched.
+  function spanHeat(h, len, s) {
+    const a = Math.max(0, s.a), z = Math.min(len, s.z), Z = h.segZ;
+    let lo = 0, hi = Z.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (Z[mid] <= a) lo = mid + 1; else hi = mid; }
+    let n = 0;
+    for (let k = lo; k < Z.length && h.segA[k] < z; k++) if (h.segD[k] > n) n = h.segD[k];
+    return n;
+  }
+  // The meter's heat: counted again when a fetch came or the strip changed
+  // width, drawn as the histogram, and said in the line under the strip.
+  function meterHeat(m, earlier, wrap) {
+    const histWrap = m.node.querySelector(".fm-hist-wrap"), line = m.node.querySelector(".fm-heat");
+    const W = wrap.getBoundingClientRect().width;
+    if (m.memory || !m.len || !W || !(earlier.length || m.spans.length)) {
+      histWrap.hidden = true; line.hidden = true; m.heat = null;
+      return;
+    }
+    const bins = heatBins(W), key = `${m.seq}:${bins}:${m.len}`;
+    if (key !== m.heatKey) {
+      m.heatKey = key;
+      m.heat = fileHeat(m.len, bins, [earlier, m.spans]);
+      const h = m.heat;
+      line.innerHTML = `<span class="fm-heat-say">` + (h.max >= 2
+        ? `Heat in this tab: <b>${formatBytes(h.again)}</b> fetched again, in <b>${h.areas.toLocaleString()}</b> part${h.areas === 1 ? "" : "s"} of the file, up to <b>${h.max.toLocaleString()}×</b>`
+        : "Heat in this tab: every byte fetched once so far") +
+        `</span><span class="fm-heat-key" aria-hidden="true">${HEAT_KEY.map(([, v, t]) => `<span><i style="background:var(${v})"></i>${t}</span>`).join("")}</span>`;
+    }
+    histWrap.hidden = false; line.hidden = false;
+    paintHeatHist(histWrap.querySelector("canvas"), m.heat);
+  }
+  // The histogram: a bar per part of the file, as tall as the most its
+  // bytes were fetched (a part fetched once is a quarter of the height until
+  // some byte is fetched 4×), in its heat colour.
+  function paintHeatHist(c, h) {
+    const r = c.getBoundingClientRect();
+    if (!r.width || !h) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+    const ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = r.width, H = r.height, cs = getComputedStyle(document.documentElement), cols = heatColors(cs);
+    ctx.clearRect(0, 0, W, H);
+    const bw = W / h.bins, top = Math.max(h.max, 4);
+    for (let i = 0; i < h.bins; i++) {
+      const n = h.counts[i];
+      if (!n) continue;
+      const bh = Math.max(2, Math.round(((H - 2) * n) / top));
+      ctx.fillStyle = cols[heatStep(n)];
+      ctx.globalAlpha = n >= 2 ? 0.95 : 0.45;
+      ctx.fillRect(i * bw + 0.5, H - 1 - bh, Math.max(1, bw - 1), bh);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = cs.getPropertyValue("--line-strong").trim();
+    ctx.fillRect(0, H - 1, W, 1);
+  }
   function fileStripHtml(cap) {
     return `<div class="fed-strip-wrap">${cap ? `<span class="fed-strip-cap">${esc(cap)}</span>` : ""}` +
       `<canvas class="fed-strip"></canvas><span class="fed-strip-end"></span></div>`;
   }
   const STRIP_CALM = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  function paintFileStrip(wrap, len, spans, now) {
+  function paintFileStrip(wrap, len, spans, now, hs) {
     const c = wrap.querySelector("canvas"), endEl = wrap.querySelector(".fed-strip-end");
     const r = c.getBoundingClientRect();
     if (!r.width) return;
@@ -9735,10 +9855,19 @@ self.onmessage = function (e) {
     for (let i = 1; i < 10; i++) ctx.fillRect(Math.round(W * i / 10), H - 4, 1, 4);
     if (endEl) endEl.textContent = len ? formatBytes(len) : "";
     if (!len) return;
+    // A source's heat (its earlier fetches in this tab and this run's).
+    let hot = null, cols = null;
+    if (hs) {
+      const bins = heatBins(W), key = `${hs.seq}:${bins}:${len}`;
+      if (key !== hs.heatKey) { hs.heatKey = key; hs.heat = fileHeat(len, bins, [hs.earlier || [], spans]); }
+      if (hs.heat && hs.heat.max >= 2) { hot = hs.heat; cols = heatColors(cs); }
+      wrap.title = hot ? `Fetched again in this tab: ${formatBytes(hot.again)}, in ${hot.areas} part${hot.areas === 1 ? "" : "s"} of the file, up to ${hot.max}×` : "";
+    }
     for (const sp of spans) {
       const fresh = now - sp.at < 1200;
       const x0 = (sp.a / len) * W, wd = Math.max(2, ((sp.z - sp.a) / len) * W);
-      ctx.fillStyle = fresh ? accent : old;
+      const n = hot ? spanHeat(hot, len, sp) : 1;
+      ctx.fillStyle = n >= 2 ? cols[heatStep(n)] : fresh ? accent : old;
       ctx.globalAlpha = fresh ? 1 : 0.35;
       ctx.fillRect(x0, 3, wd, H - 10);
       if (fresh && !STRIP_CALM) { ctx.globalAlpha = 0.18; ctx.fillRect(x0 - 3, 0, wd + 6, H - 4); }
@@ -9761,7 +9890,8 @@ self.onmessage = function (e) {
   function fedLiveStart(sources, caption, opts) {
     const t0 = performance.now();
     const rowsOn = !!(opts && opts.rows);
-    const S = sources.map((src) => ({ src, calls: 0, done: 0, failed: 0, req: 0, bytes: 0, len: 0, rows: 0, spans: [], first: 0, t1: 0, open: new Set() }));
+    const S = sources.map((src) => ({ src, calls: 0, done: 0, failed: 0, req: 0, bytes: 0, len: 0, rows: 0, spans: [], first: 0, t1: 0, open: new Set(),
+      earlier: ((src.kind === "remote" && src.url && fileSpanHistory.get(src.url)) || []).slice(), seq: 0, heat: null, heatKey: "" }));
     const idx = new Map(sources.map((s, j) => [s, j]));
     const log = [];
     const merged = { vars: [], rows: [], seen: new Set(), dirty: false, firstAt: 0 };
@@ -9814,7 +9944,7 @@ self.onmessage = function (e) {
           : state_ === "queued" && !s.done && !s.failed ? "queued: its worker is busy with another file"
           : (state_ === "error" ? "failed · " : "") + parts.join(" · ");
         const wrap = el.querySelector(".fed-strip-wrap");
-        if (wrap) paintFileStrip(wrap, s.len, s.spans, now);
+        if (wrap) paintFileStrip(wrap, s.len, s.spans, now, s);
       });
       const tot = root.querySelector(".fed-total");
       if (tot) tot.textContent = `${answered}/${sources.length} sources answered · ${running} running at once` +
@@ -9858,6 +9988,7 @@ self.onmessage = function (e) {
             call.req = m.requests || 0; call.bytes = m.bytes || 0;
             if (m.len) s.len = m.len;
             addStripSpans(s.spans, m);
+            if (m.spans && m.spans.length) s.seq++;
           },
           rows: rowsOn && kind === "select" ? (json) => {
             let env;
@@ -9894,7 +10025,10 @@ self.onmessage = function (e) {
       // The end: the timer stops, and the whole log stays under the result
       // as a closed list.
       stop() {
-        if (!stopped) { paint(); stopped = true; }
+        if (!stopped) {
+          paint(); stopped = true;
+          S.forEach((s) => { if (s.src.kind === "remote") rememberSpans(s.src.url, s.spans); });
+        }
         clearInterval(timer);
         root.classList.add("fed-done");
         root.querySelectorAll(".fm-lead").forEach((e) => e.classList.add("fm-done"));
@@ -14128,6 +14262,30 @@ function cardCostHtml(cost) {
     const topbar = document.querySelector(".topbar");
     const workbench = document.querySelector(".workbench");
     if (dsHeader) {
+      // The mode rail stays in view while the page scrolls only when it fits
+      // between the headers and the window's bottom; when it does not, it
+      // scrolls away with the page. A short window gets tighter buttons, a
+      // shorter one icons only (each keeps its tip). Decided against the
+      // tallest header seen at this window height, so the rail does not
+      // change while the header condenses on scroll.
+      const rail = $("modeTabs");
+      let fitTop = 0, fitH = 0;
+      const fitRail = (top) => {
+        if (!rail) return;
+        const cs = getComputedStyle(rail);
+        if (cs.position !== "sticky" || cs.flexDirection !== "column") { rail.classList.remove("rail-tight", "rail-icons"); return; }
+        if (window.innerHeight !== fitH) { fitH = window.innerHeight; fitTop = 0; }
+        if (top <= fitTop) return;
+        fitTop = top;
+        const room = window.innerHeight - top - 16;
+        rail.classList.remove("rail-tight", "rail-icons");
+        rail.style.minHeight = "0px";
+        if (rail.offsetHeight > room) {
+          rail.classList.add("rail-tight");
+          if (rail.offsetHeight > room) rail.classList.add("rail-icons");
+        }
+        rail.style.minHeight = "";
+      };
       const updateGeometry = () => {
         // On phones the topbar is static (it scrolls away so only the dataset
         // title stays pinned) — the ds-header then sticks at 0, not below it.
@@ -14137,6 +14295,7 @@ function cardCostHtml(cost) {
         // Expose the rail's top (both sticky headers + the console-shell's 12px top
         // padding) so the mode rail tracks the header as it condenses.
         document.documentElement.style.setProperty("--rail-top", tb + dsHeader.offsetHeight + 12 + "px");
+        fitRail(tb + dsHeader.offsetHeight + 12);
       };
       const isPhone = () => !!(window.matchMedia && window.matchMedia("(max-width: 560px)").matches);
       const tagline = dsHeader.querySelector(".ds-tagline");
@@ -14430,8 +14589,8 @@ function cardCostHtml(cost) {
       if (!sel) return;
       const wrap = sel.closest(".tbl"), st = wrap && tableStates.get(wrap.dataset.tid);
       if (!st) return;
-      const first = st.page * (st.size || TABLE_HEAD_ROWS);  // keep the first row shown in view
-      st.size = Number(sel.value) || TABLE_HEAD_ROWS;
+      const first = st.page * (st.size || TABLE_PAGE_ROWS);  // keep the first row shown in view
+      st.size = Number(sel.value) || TABLE_PAGE_ROWS;
       gotoTablePage(st, wrap, Math.floor(first / st.size));
     });
     // Collapsed tables: every "Show more" button reveals the next step of

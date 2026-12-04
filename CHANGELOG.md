@@ -7,6 +7,18 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **Heat in the playground's file meter.** Over the strip of the file, a
+  histogram shows how many times its bytes were fetched in this tab (earlier
+  runs and the one running, counted exactly over the byte ranges), and bytes
+  fetched more than once turn amber, orange or red, on the histogram and on
+  the strip's marks; a federation's strips take the same colours. The line
+  under it says how much was fetched again, in how many parts of the file and
+  up to how many times. See [The file meter](docs/playground-guide.md#the-file-meter).
+- **A tidier bar under the query editor.** Output and Strategy, each with a
+  small `?` by its caption, and the Labels, Reason and All graphs switches,
+  each with its own, sit on one line; the Sources, SPARQL AI and Run Query on
+  the next, in one frame. A phone keeps its ⚙ Settings.
+
 - **The graph-map and topic-map are rebuilt from a current file.** The tiles
   now come from `wikidata-2025-11-07.rete` (Wikidata 100 MB, format `0x08`) with
   the 0.7.10 CLI, and the viewers read them from
@@ -144,6 +156,13 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   query, its SPARQL and the result line. See [the guide](docs/playground-guide.md#cypher).
 
 ### Changed
+
+- **Tables show 100 rows a page**, and Rows per page offers 100, 250 or 500
+  (it was 12, 50, 100 or 500).
+- **The playground's mode rail stays in view on a short window.** It scrolled
+  away with the page whenever the window was shorter than the whole rail
+  (about 990 px with the header): it now takes tighter buttons, then icons
+  only (each keeps its tip), so it fits under the header and stays put.
 
 - **Parallel range reads are on by default in the playground.** The page
   reloads once into cross-origin isolation on the first visit, then fetches
