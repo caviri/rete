@@ -91,10 +91,9 @@ the page. DuckDB-Wasm loads from jsDelivr on the first run. **Rows per table**
 sets how many subjects of each class are read: 10,000 at first for a graph in
 memory, 1,000 for a remote file, where each table costs range requests. A
 query that is only `SELECT … FROM` one table `LIMIT n` reads n rows of it. While
-the tables are read, a line under the step shows the range requests and the
-bytes fetched so far, out of the file's size, and the time; for a remote file, a
-strip of the file under it shows the parts being fetched. The result line
-shows the total.
+the tables are read, the file meter shows the step, the parts of the file
+being fetched, and what was read of it so far (see
+[below](#the-file-meter)). The result line shows the total.
 
 The result streams in: the first rows show as soon as DuckDB sends them, and
 more are drawn, 200 at a time, as you scroll the table. The page keeps the
@@ -159,9 +158,7 @@ far and how long the first row took. Under a table, a few empty rows with
 spinners say it is still working. The result replaces them when the query
 ends. **Cancel** stops the query and keeps those rows, marked as a part of the
 result. A query with `ORDER BY` or an aggregate has no row before its end, so
-it shows only the count of requests and bytes. Under the output, a strip of
-the file shows the parts the query reads, as they are fetched (bright while
-recent), with the file's size at its end. Cypher runs the same way.
+it shows only the file meter. Cypher runs the same way.
 
 A table shows its rows in pages: **«** **‹** *Rows 1–12 of N* **›** **»** and
 **Rows per page** (12, 50, 100 or 500) under it. A remote table reads its
@@ -213,6 +210,19 @@ arrive. The log stays under the result. A SPARQL endpoint
 with **live** enabled becomes the query target and permits updates. Connected
 to `rete serve`, this lets you edit the live graph and download a snapshot;
 `#endpoint=<url>` opens an endpoint directly.
+
+### The file meter {#the-file-meter}
+
+While the playground waits on the engine, it shows the file meter, as on the
+landing page: a strip of the whole file, from byte 0 to its size, with a mark
+for each part a read fetched. A mark is bright while it is new and dimmer
+after; the parts earlier runs fetched from the same file stay faint. Above the
+strip, what the run is doing; under it, what was read of the file, in how
+many requests and how long: *Read 12.0 MB of a 1.16 GB file (1.0%) · 32
+requests · 4.8 s*. The SPARQL and Cypher console, SHACL, the SQL tab and the
+other reads of a remote file (schema, coherence, reach, provenance) show it. A
+graph held in this tab is one full bar: nothing goes over the network. A
+federation shows a strip for each remote source.
 
 ## Share the answer and its settings {#sharing}
 

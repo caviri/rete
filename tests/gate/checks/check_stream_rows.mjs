@@ -91,7 +91,7 @@ const main = async () => {
   // Start a query and watch #out: when the note first shows, how many rows it
   // had, and when the run ended (qmeta stops saying ⏳).
   const start = (page, q, fmt = "table") => page.evaluate(([query, f]) => {
-    const w = { noteAt: 0, noteRows: 0, noteText: "", doneAt: 0, working: "", skel: 0, strip: "" };
+    const w = { noteAt: 0, noteRows: 0, noteText: "", doneAt: 0, working: "", skel: 0, strip: "", meterText: "", meterAt: 0 };
     window.__stream = w;
     const t0 = performance.now();
     const look = () => {
@@ -100,13 +100,20 @@ const main = async () => {
         const rows = document.querySelectorAll("#out table tbody tr, #out .rcard").length;
         if (!w.noteAt && rows) w.noteAt = performance.now() - t0;
         w.noteRows = Math.max(w.noteRows, rows);
-        const line = document.querySelector("#out .stream-working");
+        const line = document.querySelector("#out .file-meter .fm-step");
         if (line && rows) w.working = line.textContent;
         w.skel = Math.max(w.skel, document.querySelectorAll("#out table tfoot.stream-skel tr .spindle").length ? document.querySelectorAll("#out table tfoot.stream-skel tr").length : 0);
         w.noteText = note.textContent;
       }
-      const strip = document.querySelector("#out .query-strip");
-      if (strip && !w.doneAt && strip.querySelector("canvas")) w.strip = (strip.querySelector(".fed-strip-end") || {}).textContent || "?";
+      // The file meter: from Run to the end, the strip of the file (its
+      // size at the right end) and what was read of it.
+      const meter = document.querySelector("#out .file-meter");
+      if (meter && !w.doneAt && meter.querySelector("canvas")) {
+        if (!w.meterAt) w.meterAt = performance.now() - t0;
+        w.strip = (meter.querySelector(".fm-cap-r") || {}).textContent || "?";
+        const t = (meter.querySelector(".fm-text") || {}).textContent || "";
+        if (/ of a /.test(t)) w.meterText = t;
+      }
       const m = document.getElementById("qmeta").textContent || "";
       if (m && !/^⏳/.test(m) && !w.doneAt) w.doneAt = performance.now() - t0;
     };
@@ -126,7 +133,7 @@ const main = async () => {
       rows: document.querySelectorAll("#out table tbody tr").length,
       cards: document.querySelectorAll("#out .rcard").length,
       noteLeft: !!document.querySelector("#out .stream-note"),
-      workingLeft: !!document.querySelector("#out .stream-working, #out .stream-skel, #out .query-strip"),
+      workingLeft: !!document.querySelector("#out .stream-working, #out .stream-skel, #out .file-meter"),
       pager: ((document.querySelector("#out .tbl-pager .tbl-pg-info") || {}).textContent || ""),
       out: (document.getElementById("out").textContent || "").slice(0, 200),
     }));
@@ -147,6 +154,8 @@ const main = async () => {
     check(!r.noteLeft && r.rows === 500 && r.meta.startsWith(`${SCAN_ROWS} row(s)`), `${reader}: the result replaced them (${r.rows} rows, ${r.meta.slice(0, 80)})`);
     check(/ · first row [\d.]+ m?s · \d+ ms/.test(r.meta), `${reader}: the result line says when the first row came: ${r.meta}`);
     check(/\d/.test(r.strip), `${reader}: while it ran, a strip of the file showed the parts read (its size: ${JSON.stringify(r.strip)})`);
+    check(r.meterAt > 0 && r.meterAt < r.noteAt && /^Read [\d.]+ [KMG]?B of a [\d.]+ [KMG]?B file \([\d.]+%\) · [\d,]+ requests? · [\d.]+ s$/.test(r.meterText),
+      `${reader}: the file meter showed from Run, before the first rows, with what was read of the file: ${JSON.stringify({ at: r.meterAt | 0, note: r.noteAt | 0, text: r.meterText })}`);
     // Pages: 12 rows a page, the last one past the 500 rows read, read
     // from the result the engine keeps.
     check(r.pager === `Rows 1–12 of ${Number(SCAN_ROWS).toLocaleString("en-US")} · page 1 of ${Math.ceil(SCAN_ROWS / 12).toLocaleString("en-US")}`, `${reader}: the table's pager: ${r.pager}`);
@@ -168,6 +177,42 @@ const main = async () => {
     // Cards stream too.
     await start(page, `SELECT ?s ?next WHERE { ?s <http://stream.test/next> ?next } LIMIT 40000`, "cards");
     const c = await finish(page);
+    if (!sync) {
+      // SHACL over HTTP range shows the same file meter while it validates.
+      const shape = "@prefix sh: <http://www.w3.org/ns/shacl#> .\n" +
+        "<http://stream.test/S> a sh:NodeShape ; sh:targetSubjectsOf <http://stream.test/next> ;\n" +
+        "  sh:property [ sh:path <http://stream.test/p> ; sh:minCount 1 ] .\n";
+      const sh = await page.evaluate(async (shapeText) => {
+        document.querySelector('[data-mode="shacl"]').click();
+        window.PlaygroundEditor.setText("shapeText", shapeText);
+        const w = { strip: "", text: "", step: "", done: false, reads: 0 };
+        const look = () => {
+          const m = document.querySelector("#shaclOut .file-meter");
+          if (!m || m.classList.contains("fm-done")) return;
+          w.strip = (m.querySelector(".fm-cap-r") || {}).textContent || "";
+          w.step = (m.querySelector(".fm-step") || {}).textContent || "";
+          const t = (m.querySelector(".fm-text") || {}).textContent || "";
+          if (/ of a /.test(t)) w.text = t;
+          const n = /· ([\d,]+) requests? ·/.exec(t);
+          if (n) w.reads = Math.max(w.reads, Number(n[1].replace(/,/g, "")));
+        };
+        const obs = new MutationObserver(look);
+        obs.observe(document.getElementById("shaclOut"), { childList: true, subtree: true, characterData: true });
+        document.getElementById("shaclRun").click();
+        const t0 = performance.now();
+        while (performance.now() - t0 < 90000) {
+          await new Promise((r) => setTimeout(r, 200));
+          const out = document.getElementById("shaclOut");
+          if (out && !out.querySelector(".file-meter:not(.fm-done)") && /conform|violation|result/i.test(out.textContent)) { w.done = true; break; }
+        }
+        obs.disconnect();
+        w.out = (document.getElementById("shaclOut").textContent || "").slice(0, 120);
+        document.querySelector('[data-mode="sparql"]').click();
+        return w;
+      }, shape);
+      check(sh.done && /\d/.test(sh.strip) && / of a /.test(sh.text) && /Validating/.test(sh.step) && sh.reads > 0,
+        `SHACL over range shows the file meter while it validates: ${JSON.stringify(sh)}`);
+    }
     check(c.noteAt > 0 && c.noteAt < c.doneAt && !c.noteLeft && c.cards > 0, `${reader}: Cards show the first rows while the query runs, then the result (${JSON.stringify({ noteAt: c.noteAt | 0, doneAt: c.doneAt | 0, cards: c.cards })})`);
     await page.close();
 
@@ -182,7 +227,7 @@ const main = async () => {
       rows: document.querySelectorAll("#out table tbody tr").length,
       note: (document.querySelector("#out .stream-note") || {}).textContent || "",
       run: document.getElementById("run").textContent,
-      working: !!document.querySelector("#out .stream-working, #out .stream-skel"),
+      working: !!document.querySelector("#out .stream-working, #out .stream-skel, #out .file-meter"),
     }));
     check(/cancelled · \d+ rows? kept/.test(k.meta) && k.rows > 0 && /^Stopped/.test(k.note) && !/Cancel/.test(k.run) && !k.working,
       `${reader}: Cancel keeps the first rows and says they are a part: ${JSON.stringify(k)}`);

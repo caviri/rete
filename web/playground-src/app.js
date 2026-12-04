@@ -142,6 +142,9 @@
   // query that is running. A query posted while another runs waits here, and
   // says "started" when its turn comes.
   var qChain = Promise.resolve();
+  // Each file's length, once a query or a call has learned it: a later call
+  // on the same file says it up front, so the page can draw the file's strip.
+  var lenOf = {};
   // The byte spans of one fetch, [start, end) numbers, at most 128: what the
   // page draws on a strip of the file (federation shows one per source).
   function _spans(e) {
@@ -313,6 +316,7 @@
         if (warm) {
           var w = JSON.parse(warm.stats());
           pLen = w.fileLength || 0;
+          if (pLen) lenOf[m.url] = pLen;
           self.postMessage({ type: "progress", id: pId, requests: 0, bytes: 0, sessionBytes: w.bytes, sessionRequests: w.requests, len: pLen });
         }
         return _session(m.url);
@@ -326,6 +330,7 @@
         var before = JSON.parse(g.stats());
         if (!pLen && before.fileLength) {
           pLen = before.fileLength;
+          lenOf[m.url] = pLen;
           self.postMessage({ type: "progress", id: pId, requests: pReq, bytes: pBytes, len: pLen });
         }
         // ASYNC: drive the RAW export (reteQueryRemote) — driving the generated
@@ -374,7 +379,22 @@
     // worker-only — so the main thread MUST route them here.
     if (m.type === "call") {
       pReq = 0; pBytes = 0; pId = m.id; fetchLog = []; qStart = _now();
+      // The file's length, for the strip the page draws: known from an
+      // earlier query or call, else (when the page asks: wantLen) read from
+      // the file's own header first, in one or two tiny reads.
+      var cu = (m.args && typeof m.args[0] === "string") ? m.args[0] : null;
+      pLen = (cu && lenOf[cu]) || 0;
+      if (pLen) self.postMessage({ type: "progress", id: pId, requests: 0, bytes: 0, len: pLen });
       Promise.resolve(ready).then(function () {
+        if (pLen || !m.wantLen || !cu) return null;
+        return (ASYNC ? wasm_bindgen.reteCallUrlRemote("file_len_url", cu) : Promise.resolve(wasm_bindgen.file_len_url(cu))).then(function (j) {
+          var n = Number((JSON.parse(j) || {}).fileLength) || 0;
+          if (n > 0) {
+            lenOf[cu] = n;
+            if (pId === m.id) { pLen = n; self.postMessage({ type: "progress", id: pId, requests: pReq, bytes: pBytes, len: n }); }
+          }
+        }, function () { /* no length: the page shows the reads without the strip */ });
+      }).then(function () {
         // ASYNC: drive the RAW export (reteCallUrlRemote) — wrapper-driven
         // *_url calls trap at their first suspend (the null-function family;
         // same root cause the queries fixed via reteQueryRemote).
@@ -678,6 +698,9 @@ self.onmessage = function (e) {
 
   let remoteWorker = null, remoteReady = null, remoteResolveReady = null, remoteRejectReady = null, remoteSeq = 0;
   let remoteOnProgress = null;
+  // Each remote file's length (url -> bytes), from any progress message
+  // that says it: a file meter opened later on that file draws at once.
+  const fileLenByUrl = new Map();
   const remotePending = new Map();
 
   // --- Local files, read lazily (issue #102) --------------------------------
@@ -842,7 +865,9 @@ self.onmessage = function (e) {
           // Live counters survive a mid-query wasm trap — the error report uses
           // them to say what was fetched BEFORE the failure.
           state.liveRemoteFetch = { requests: m.requests || 0, bytes: m.bytes || 0, at: Date.now() };
-          { const pp = remotePending.get(m.id); if (pp && pp.onProgress) pp.onProgress(m); }
+          { const pp = remotePending.get(m.id);
+            if (pp && pp.url && m.len) fileLenByUrl.set(pp.url, m.len);
+            if (pp && pp.onProgress) pp.onProgress(m); }
           if (remoteOnProgress) remoteOnProgress(m);
           return;
         }
@@ -911,7 +936,7 @@ self.onmessage = function (e) {
         state.remoteQueryStart = Date.now();
         state.liveRemoteFetch = { requests: 0, bytes: 0, at: Date.now() };
       }
-      remotePending.set(id, { resolve: (v) => resolve(Object.assign(v, { gen })), reject, onRows: onRows || null, onProgress: (opts && opts.onProgress) || null });
+      remotePending.set(id, { resolve: (v) => resolve(Object.assign(v, { gen })), reject, url, onRows: onRows || null, onProgress: (opts && opts.onProgress) || null });
       if (slot) slot.ids.add(id);
       (slot ? slot.w : remoteWorker).postMessage({ type: "query", id, url, query, format: fmt || "table", reason: !!reason, union: !!union, page: page || 0,
         stream: !!onRows, wanted: page > 0 ? page : STREAM_MAX, every: STREAM_EVERY_MS });
@@ -922,11 +947,14 @@ self.onmessage = function (e) {
   // Run any *_url wasm export (schema_url, check_schema_url, …) in the worker —
   // they use synchronous range-read XHR, which a document can't do. Resolves to
   // { json, log } like remoteSparql.
-  function remoteCall(fn, ...args) {
+  function remoteCall(fn, ...args) { return remoteCallOpts(fn, args, null); }
+  // opts.wantLen: learn the file's length first (for the file meter);
+  // opts.onProgress(m): this call's progress messages.
+  function remoteCallOpts(fn, args, opts) {
     return ensureRemoteWorker().then(() => new Promise((resolve, reject) => {
       const id = ++remoteSeq;
-      remotePending.set(id, { resolve, reject });
-      remoteWorker.postMessage({ type: "call", id, fn, args });
+      remotePending.set(id, { resolve, reject, url: typeof args[0] === "string" ? args[0] : null, onProgress: (opts && opts.onProgress) || null });
+      remoteWorker.postMessage({ type: "call", id, fn, args, wantLen: !!(opts && opts.wantLen) });
     }));
   }
 
@@ -937,33 +965,18 @@ self.onmessage = function (e) {
   // the remoteCall promise ({ json, log }).
   function remoteRead(fn, urlOrArgs, el, caption, hint) {
     const args = Array.isArray(urlOrArgs) ? urlOrArgs : [urlOrArgs];
-    const t0 = performance.now();
-    const meta = (CATALOG.datasetMeta && CATALOG.datasetMeta[state.dataset]) || {};
-    const ofSize = meta.size ? " of " + meta.size : "";
-    let lastReq = 0, lastBytes = 0;
-    // Compact, matching the SPARQL tab: the animated network spinner + ONE live-
-    // updating line (requests · bytes · elapsed) — NOT a line per range request,
-    // which floods the panel on a big lazy read (e.g. SHACL over a 4.56 GB graph
-    // can make 1000+ range requests). The per-request detail stays available in
-    // the "requests" inspector that runRemote logs.
-    el.innerHTML =
-      `<div class="range-read">` +
-        netSpinner(caption || "querying remote…") +
-        `<div class="cache-bar indeterminate"><div class="cache-bar-fill"></div></div>` +
-        `<div class="range-read-meta" id="rrMeta"></div>` +
-        (hint ? `<div class="range-read-hint">${esc(hint)}</div>` : "") +
-      `</div>`;
-    const metaEl = el.querySelector("#rrMeta");
-    const paint = () => {
-      const dt = (performance.now() - t0) / 1000;
-      if (metaEl) metaEl.textContent = `⏳ ${lastReq} range request(s) · ${formatBytes(lastBytes)}${ofSize} fetched · ${dt.toFixed(1)}s`;
-    };
-    paint();
-    const timer = setInterval(paint, 150);
-    const prev = remoteOnProgress;
-    remoteOnProgress = (m) => { lastReq = m.requests; lastBytes = m.bytes; paint(); };
-    const cleanup = () => { clearInterval(timer); remoteOnProgress = prev; };
-    return remoteCall(fn, ...args).then((out) => { cleanup(); return out; }, (e) => { cleanup(); throw e; });
+    // The file meter, as in the SPARQL tab: ONE strip of the file and one
+    // live line (read so far, of the file's size · requests · time), NOT a
+    // line per range request, which floods the panel on a big lazy read
+    // (SHACL over a 4.56 GB graph can make 1000+ range requests). The
+    // per-request detail stays in the "requests" inspector runRemote logs.
+    const meter = fileMeter({ url: typeof args[0] === "string" ? args[0] : null, caption: caption || "Reading the file…" });
+    el.replaceChildren(meter.node);
+    if (hint) el.insertAdjacentHTML("beforeend", `<p class="fm-hint range-read-hint">${esc(hint)}</p>`);
+    meter.paint();
+    const done = () => meter.finish();
+    return remoteCallOpts(fn, args, { wantLen: true, onProgress: (m) => meter.progress(m) })
+      .then((out) => { done(); return out; }, (e) => { done(); throw e; });
   }
 
   const BUILD_SAMPLE = `# Paste N-Triples here (or open a file), pick the format, then Build.
@@ -6071,43 +6084,31 @@ self.onmessage = function (e) {
     // range requests and the bytes so far, of the file's size, and the time.
     // It runs on its own timer (a Stop throws only from progress(), which the
     // reads call); the streamed result replaces it.
-    const dsMeta = (state.remote && CATALOG.datasetMeta && CATALOG.datasetMeta[state.dataset]) || {};
-    const ofSize = dsMeta.size ? " of " + dsMeta.size : "";
     sqlm.live.requests = sqlm.live.bytes = 0;
-    // The parts of the file the table reads fetch, on a strip under the line.
-    const strip = { len: 0, spans: [] };
+    // The file meter, as in the SPARQL tab: the parts of the file the table
+    // reads fetch and what they cost (every read of this run added up), or
+    // one full bar for a graph held in this tab. The streamed result
+    // replaces it.
+    const meter = fileMeter(state.remote
+      ? { url: state.remote.url, cls: "sql-live" }
+      : { memory: true, memLen: (state.bytes && state.bytes.length) || 0, cls: "sql-live" });
     const paintLive = () => {
-      const el = pane.querySelector(".sql-live");
-      if (!el) return;
-      const wrap = pane.querySelector(".query-strip");
-      if (wrap && strip.len) { wrap.hidden = false; paintFileStrip(wrap, strip.len, strip.spans, performance.now()); }
-      const dt = ((performance.now() - t0) / 1000).toFixed(1) + "s";
-      const req = stats.requests + sqlm.live.requests;
-      el.textContent = state.remote
-        ? `⏳ ${req.toLocaleString()} range request${req === 1 ? "" : "s"} · ${formatBytes(stats.bytes + sqlm.live.bytes)}${ofSize} fetched · ${dt}`
-        : `⏳ ${dt}`;
+      meter.counts(stats.requests + sqlm.live.requests, stats.bytes + sqlm.live.bytes);
+      if (meter.node.isConnected) meter.paint();
     };
     const liveTimer = setInterval(paintLive, 200);
     const prevProgress = remoteOnProgress;
     remoteOnProgress = (m) => {
       sqlm.live.requests = m.requests || 0; sqlm.live.bytes = m.bytes || 0;
-      if (m.len) strip.len = m.len;
-      addStripSpans(strip.spans, m);
+      meter.progress(m, true);
       paintLive();
     };
     // Progress until the result starts. Every step of a table read reports
     // here, so this is also where a Stop during the reads is noticed.
     const progress = (s) => {
       if (res.stop) throw sqlmStopped();
-      const cap = pane.querySelector(".netspin .ns-cap");
-      if (cap) cap.textContent = s;
-      else {
-        pane.innerHTML = `<div class="range-read">${netSpinner(s)}` +
-          `<div class="cache-bar indeterminate"><div class="cache-bar-fill"></div></div>` +
-          `<div class="range-read-meta sql-live"></div>` +
-          (state.remote ? fileStripHtml("parts of the file the tables read").replace('class="fed-strip-wrap"', 'class="fed-strip-wrap query-strip" hidden') : "") +
-          `</div>`;
-      }
+      if (!pane.contains(meter.node)) pane.replaceChildren(meter.node);
+      meter.step(s);
       paintLive();
     };
     progress("starting…");
@@ -6139,6 +6140,7 @@ self.onmessage = function (e) {
       return res;
     } finally {
       clearInterval(liveTimer);
+      meter.finish();
       remoteOnProgress = prevProgress;
       res.ms = Math.round(performance.now() - t0);
       res.stats = stats;
@@ -9603,6 +9605,116 @@ self.onmessage = function (e) {
   // A strip of a remote file: each mark is a part of it a query fetched,
   // bright while recent (the last 1.2 s) and dim after, as on the landing
   // page; ticks every tenth, the file's size at the right end.
+  // The file meter, as on the landing page: a strip of the whole file with
+  // a mark for each part a read fetched (bright while recent, dimmer after;
+  // the parts earlier runs on the same file fetched stay faint), "byte 0"
+  // at the left and the file's size at the right; above it what the run is
+  // doing, under it what was read of how much, in how many requests and how
+  // long. A graph held in this tab is one full bar: nothing goes over the
+  // network. It is what the playground shows while it waits on the engine
+  // (SPARQL, Cypher, SHACL, SQL and the other reads of a remote file).
+  const fileSpanHistory = new Map(); // url -> [{a, z}] fetched by earlier runs
+  const fmtPct = (p) => (p >= 10 ? p.toFixed(0) : p >= 1 ? p.toFixed(1) : p >= 0.1 ? p.toFixed(2) : p >= 0.01 ? p.toFixed(3) : p.toFixed(4)) + "%";
+  function fileMeter(opts) {
+    const o = opts || {};
+    const node = document.createElement("div");
+    node.className = "file-meter" + (o.memory ? " in-memory" : "") + (o.cls ? " " + o.cls : "");
+    node.setAttribute("role", "status");
+    node.innerHTML =
+      `<div class="fm-lead"><span class="fm-dot" aria-hidden="true"></span><span class="fm-step"></span></div>` +
+      `<div class="fm-wrap"><canvas class="fm-strip" aria-hidden="true"></canvas>` +
+        `<span class="fm-cap fm-cap-l">byte 0</span><span class="fm-cap fm-cap-r"></span></div>` +
+      `<p class="fm-text"></p>`;
+    const m = {
+      node, url: o.url || null, memory: !!o.memory, memLen: o.memLen || 0,
+      len: o.memory ? o.memLen || 0 : (o.url && fileLenByUrl.get(o.url)) || 0,
+      spans: [], req: 0, bytes: 0, sessionBytes: 0, t0: performance.now(), done: false, timer: null, away: 0,
+    };
+    const earlier = (m.url && fileSpanHistory.get(m.url)) || [];
+    m.step = (s) => {
+      node.querySelector(".fm-step").textContent = s || "";
+      node.querySelector(".fm-lead").hidden = !s;
+    };
+    m.step(o.caption || "");
+    // A progress message: the file's length, the spans of a fetch, and
+    // (unless the caller adds up its own: keepCounts) the run's counters.
+    m.progress = (p, keepCounts) => {
+      if (!p) return;
+      if (p.len && !m.memory) { m.len = p.len; if (m.url) fileLenByUrl.set(m.url, p.len); }
+      if (!keepCounts) { if (p.requests != null) m.req = p.requests; if (p.bytes != null) m.bytes = p.bytes; }
+      if (p.sessionBytes != null) m.sessionBytes = p.sessionBytes;
+      addStripSpans(m.spans, p);
+    };
+    m.counts = (req, bytes) => { m.req = req || 0; m.bytes = bytes || 0; };
+    m.paint = () => {
+      const now = performance.now(), dt = (now - m.t0) / 1000;
+      const secs = dt < 10 ? dt.toFixed(1) + " s" : Math.round(dt) + " s";
+      const text = node.querySelector(".fm-text");
+      node.querySelector(".fm-cap-r").textContent = m.len ? formatBytes(m.len) : m.memory ? "" : "size not known yet";
+      if (m.memory) {
+        text.innerHTML = `The whole graph is in this tab${m.memLen ? ` (<b>${formatBytes(m.memLen)}</b>)` : ""}: nothing goes over the network · ${secs}`;
+      } else if (!m.req && m.sessionBytes && dt > 1.5) {
+        text.innerHTML = `No new reads: working over <b>${formatBytes(m.sessionBytes)}</b> already fetched · ${secs}`;
+      } else {
+        text.innerHTML = `Read <b>${formatBytes(m.bytes)}</b>` +
+          (m.len ? ` of a <b>${formatBytes(m.len)}</b> file` + (m.bytes ? ` <span class="pct">(${fmtPct((m.bytes / m.len) * 100)})</span>` : "") : "") +
+          ` · ${m.req.toLocaleString()} request${m.req === 1 ? "" : "s"} · ${secs}`;
+      }
+      paintMeterStrip(node.querySelector(".fm-wrap"), m, earlier, now);
+    };
+    // The run ended: the dot stops, and its parts join the file's history.
+    m.finish = () => {
+      if (m.done) return;
+      m.done = true;
+      clearInterval(m.timer);
+      node.classList.add("fm-done");
+      if (m.url && m.spans.length) {
+        const h = fileSpanHistory.get(m.url) || [];
+        for (const s of m.spans) h.push({ a: s.a, z: s.z });
+        if (h.length > 4000) h.splice(0, h.length - 4000);
+        fileSpanHistory.set(m.url, h);
+      }
+    };
+    // Its own clock (fetches can stop for seconds while the engine works):
+    // it stops at finish(), or once the meter has been off the page for 2 s.
+    m.timer = setInterval(() => {
+      if (!node.isConnected) { if (++m.away > 10) m.finish(); return; }
+      m.away = 0;
+      m.paint();
+    }, 200);
+    return m;
+  }
+  function paintMeterStrip(wrap, m, earlier, now) {
+    const c = wrap.querySelector("canvas");
+    const r = c.getBoundingClientRect();
+    if (!r.width) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+    const ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = r.width, H = r.height, cs = getComputedStyle(document.documentElement);
+    const accent = cs.getPropertyValue("--accent").trim(), deep = cs.getPropertyValue("--accent-dark").trim();
+    ctx.clearRect(0, 0, W, H);
+    // Faint ticks every tenth of the file.
+    ctx.fillStyle = cs.getPropertyValue("--line-strong").trim();
+    for (let i = 1; i < 10; i++) ctx.fillRect(Math.round(W * i / 10), H - 5, 1, 5);
+    if (m.memory) { ctx.fillStyle = accent; ctx.globalAlpha = 0.6; ctx.fillRect(0, 4, W, H - 14); ctx.globalAlpha = 1; return; }
+    const L = m.len;
+    if (!L) return;
+    const at = (a, z) => [(a / L) * W, Math.max(2, ((z - a) / L) * W)];
+    ctx.fillStyle = deep;
+    ctx.globalAlpha = 0.22;
+    for (const s of earlier) { const [x, w] = at(s.a, s.z); ctx.fillRect(x, 4, w, H - 14); }
+    ctx.fillStyle = accent;
+    for (const s of m.spans) {
+      const fresh = !m.done && now - s.at < 1200;
+      const [x, w] = at(s.a, s.z);
+      ctx.globalAlpha = fresh ? 1 : 0.6;
+      ctx.fillRect(x, 4, w, H - 14);
+      if (fresh && !STRIP_CALM) { ctx.globalAlpha = 0.18; ctx.fillRect(x - 3, 0, w + 6, H - 6); }
+    }
+    ctx.globalAlpha = 1;
+  }
   function fileStripHtml(cap) {
     return `<div class="fed-strip-wrap">${cap ? `<span class="fed-strip-cap">${esc(cap)}</span>` : ""}` +
       `<canvas class="fed-strip"></canvas><span class="fed-strip-end"></span></div>`;
@@ -9656,9 +9768,8 @@ self.onmessage = function (e) {
     const secs = (ms) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
     $("out").innerHTML =
       `<div class="fed-live">` +
-        `<div class="range-read">${netSpinner(caption)}` +
-          `<div class="cache-bar indeterminate"><div class="cache-bar-fill"></div></div>` +
-          `<div class="range-read-meta fed-total"></div></div>` +
+        `<div class="fm-lead fed-lead"><span class="fm-dot" aria-hidden="true"></span><span class="fm-step">${esc(caption || "")}</span></div>` +
+        `<div class="range-read-meta fed-total"></div>` +
         `<div class="fed-srcs">${S.map((s, j) =>
           `<div class="fed-src waiting" data-j="${j}">` +
             `<div class="fed-src-head"><span class="fed-src-ic" aria-hidden="true"></span>` +
@@ -9725,13 +9836,13 @@ self.onmessage = function (e) {
           table.insertAdjacentHTML("beforeend", `<tfoot class="stream-skel" aria-hidden="true">${row.repeat(3)}</tfoot>`);
         }
         const n = merged.rows.length;
-        box.insertAdjacentHTML("beforeend", `<div class="stream-working" role="status">${spindle()}<span class="sw-text">` +
+        box.insertAdjacentHTML("beforeend", `<div class="stream-working fm-lead" role="status"><span class="fm-dot" aria-hidden="true"></span><span class="sw-text">` +
           `Still working · ${n.toLocaleString()} row${n === 1 ? "" : "s"} found so far · first row after ${secs(merged.firstAt)}…</span></div>`);
       }
     };
     const timer = setInterval(paint, 150);
     const view = {
-      caption(text) { const cap = root.querySelector(".ns-cap"); if (cap) cap.textContent = text; },
+      caption(text) { const cap = root.querySelector(".fed-lead .fm-step"); if (cap) cap.textContent = text; },
       // One query to one source: its tracker, or null for a source this view
       // does not show.
       begin(src, kind, q) {
@@ -9785,6 +9896,8 @@ self.onmessage = function (e) {
       stop() {
         if (!stopped) { paint(); stopped = true; }
         clearInterval(timer);
+        root.classList.add("fed-done");
+        root.querySelectorAll(".fm-lead").forEach((e) => e.classList.add("fm-done"));
         if (fedLive === view) fedLive = null;
         const n = log.length;
         return {
@@ -10273,7 +10386,8 @@ self.onmessage = function (e) {
       updateResultVisibility(); return;
     }
     const sources = allFedSources();
-    $("out").innerHTML = netSpinner("planning the join (asking each source which patterns it can answer)…");
+    $("out").innerHTML = `<div class="fm-lead fed-lead" role="status"><span class="fm-dot" aria-hidden="true"></span>` +
+      `<span class="fm-step">Planning the join: asking each source which patterns it can answer…</span></div>`;
     updateResultVisibility();
     fedRelevance(parsed, sources)
       .then((rel) => {
@@ -10628,7 +10742,13 @@ self.onmessage = function (e) {
     // view (TTL/JSON-LD) and back to a row view re-render with no re-run.
     $("commOut").innerHTML = "";
     $("reqLogBtn").classList.add("hidden");
-    $("out").innerHTML = netSpinner(state.remote ? "querying remote…" : "querying…");
+    // While it runs, the file meter: the parts of the file the query reads,
+    // or one full bar for a graph held in this tab.
+    const meter = fileMeter(state.remote
+      ? { url: state.remote.url, caption: "Querying…", cls: "query-meter" }
+      : { memory: true, memLen: (state.bytes && state.bytes.length) || 0, caption: "Querying…", cls: "query-meter" });
+    $("out").replaceChildren(meter.node);
+    meter.paint();
     updateResultVisibility();
 
     // Remote lazy mode: route through the worker (range reads), render async with
@@ -10721,30 +10841,17 @@ self.onmessage = function (e) {
           const row = `<tr>${Array.from({ length: cols }, () => `<td>${spindle()}</td>`).join("")}</tr>`;
           table.insertAdjacentHTML("beforeend", `<tfoot class="stream-skel" aria-hidden="true">${row.repeat(3)}</tfoot>`);
         }
-        let line = out.querySelector(".stream-working");
-        if (!line) {
-          out.insertAdjacentHTML("beforeend", `<div class="stream-working" role="status">${spindle()}<span class="sw-text"></span></div>`);
-          line = out.querySelector(".stream-working");
-        }
         const n = streamed ? streamed.total : 0;
-        line.querySelector(".sw-text").textContent =
-          `Still working${n ? ` · ${n.toLocaleString()} row${n === 1 ? "" : "s"} found so far` : ""}` +
-          `${firstAt ? ` · first row after ${firstRowText()}` : ""}…`;
+        meter.step(`Still working${n ? ` · ${n.toLocaleString()} row${n === 1 ? "" : "s"} found so far` : ""}` +
+          `${firstAt ? ` · first row after ${firstRowText()}` : ""}…`);
+        paintQueryStrip();
       };
-      // The parts of the file this query reads, on a strip under the output
-      // while it runs (drawn again with the rest, every 250 ms).
-      const strip = { len: 0, spans: [], node: null };
+      // The file meter stays under the output while the query runs (the
+      // streamed rows are drawn above it), its first line saying how far it got.
       const paintQueryStrip = () => {
-        if (!strip.len || !running) return;
-        if (!strip.node) {
-          const d = document.createElement("div");
-          d.innerHTML = fileStripHtml("parts of the file this query read");
-          strip.node = d.firstChild;
-          strip.node.classList.add("query-strip");
-        }
+        if (!running) return;
         const out = $("out");
-        if (!out.contains(strip.node)) out.appendChild(strip.node);
-        paintFileStrip(strip.node, strip.len, strip.spans, performance.now());
+        if (!out.contains(meter.node)) { out.appendChild(meter.node); meter.paint(); }
       };
       const showProg = () => {
         paintStreamed(false);
@@ -10764,8 +10871,10 @@ self.onmessage = function (e) {
             `${union ? " (⛁ all graphs: merging the union)" : ""} · ${dt.toFixed(1)}s`;
           return;
         }
+        // The file's own length once a message has said it (the catalog's
+        // size label until then), as the file meter shows it.
         $("qmeta").textContent = `⏳ querying${rowsSoFar} · ${lastReq} request(s) · ` +
-          `${formatBytes(lastBytes)}${ofSize} fetched · ${dt.toFixed(1)}s`;
+          `${formatBytes(lastBytes)}${meter.len ? " of " + formatBytes(meter.len) : ofSize} fetched · ${dt.toFixed(1)}s`;
       };
       const runBtn = $("run");
       const prevLabel = runBtn.textContent;
@@ -10777,7 +10886,8 @@ self.onmessage = function (e) {
         running = false;
         clearTimeout(paintTimer);
         clearInterval(timer);
-        if (strip.node) strip.node.remove();
+        meter.finish();
+        meter.node.remove();
         remoteOnProgress = null;
         runBtn.textContent = prevLabel;
         runBtn.onclick = runQuery;
@@ -10789,8 +10899,7 @@ self.onmessage = function (e) {
       remoteOnProgress = (m) => {
         lastReq = m.requests; lastBytes = m.bytes;
         if (m.sessionBytes != null) sessionBytes = m.sessionBytes;
-        if (m.len) strip.len = m.len;
-        addStripSpans(strip.spans, m);
+        meter.progress(m);
       };
       // TTL / JSON-LD ask the worker to serialize (a CONSTRUCT carries res.text);
       // every other view wants table rows (graph/map/time derive from them).
@@ -10813,7 +10922,7 @@ self.onmessage = function (e) {
       // other views derive from every row: they keep the whole result.
       // A retry (the reliable-reader fallback below) starts its stream afresh.
       const invokeRemote = () => {
-        if (streamed) $("out").innerHTML = netSpinner("querying remote…");
+        if (streamed) { $("out").replaceChildren(meter.node); meter.step("Querying…"); }
         streamed = null;
         return remoteSparql(state.remote.url, q, remoteFmt, reason, union, fmt === "table" ? TABLE_PAGE : 0, streamOn ? onRows : null);
       };
@@ -14793,10 +14902,12 @@ function cardCostHtml(cost) {
     try { text = scope.innerText; } finally { menus.forEach((s) => { s.hidden = false; }); }
     return mcpClip(text.replace(/[ \t]*\n[ \t]*/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), 12000);
   }
-  // A run is over when the spinner is gone and the Run button is Run again.
+  // A run is over when no file meter of a remote read and no federation is
+  // still running, and the Run button is Run again.
   async function mcpAfterRun(waitMs) {
     await mcpSleep(150);
-    const busy = () => !!document.querySelector(".panel.active .netspin") || $("run").textContent.trim() === "Cancel" || sqlm.running;
+    const busy = () => !!document.querySelector(".panel.active .netspin, .panel.active .file-meter:not(.fm-done):not(.in-memory), .panel.active .fed-live:not(.fed-done)") ||
+      $("run").textContent.trim() === "Cancel" || sqlm.running;
     const done = await mcpWait(() => !busy(), waitMs);
     return { finished: done, summary: ($(state.mode === "sql" ? "sqlModeMeta" : "qmeta") || {}).textContent || "", shown: mcpPanelText() };
   }

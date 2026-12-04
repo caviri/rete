@@ -79,7 +79,7 @@ const main = async () => {
   // Every example chip runs.
   for (let i = 0; i < side.chips.length; i++) {
     await page.click(`#sqlModeExamples .ex-quick-chip[data-i="${i}"]`);
-    await page.waitForFunction(() => !document.getElementById("sqlModeRun").classList.contains("running") && !document.querySelector("#sqlModeOut .netspin"), null, { timeout: 120000 });
+    await page.waitForFunction(() => !document.getElementById("sqlModeRun").classList.contains("running") && !document.querySelector("#sqlModeOut .file-meter:not(.fm-done)"), null, { timeout: 120000 });
     const ex = await page.evaluate(() => ({ err: (document.querySelector("#sqlModeOut .error-box") || {}).textContent || "", meta: document.getElementById("sqlModeMeta").textContent }));
     check(!ex.err && /row/.test(ex.meta), `example ${side.chips[i]} runs: ${ex.err.slice(0, 200)}`);
   }
@@ -210,18 +210,20 @@ GROUP BY 1 ORDER BY 1`);
   await page.evaluate(() => {
     window.__sqlStrip = { shown: false, painted: false };
     const look = () => {
-      const w = document.querySelector("#sqlModeOut .query-strip");
-      if (!w || w.hidden) return;
+      const w = document.querySelector("#sqlModeOut .file-meter");
+      if (!w) return;
       window.__sqlStrip.shown = true;
-      const end = w.querySelector(".fed-strip-end");
+      const end = w.querySelector(".fm-cap-r");
       if (end && /\d/.test(end.textContent)) window.__sqlStrip.painted = true;
+      const t = (w.querySelector(".fm-text") || {}).textContent || "";
+      if (/^Read .* of a .* file \(/.test(t)) window.__sqlStrip.text = t;
     };
     window.__sqlStripObs = new MutationObserver(look);
     window.__sqlStripObs.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
   });
   r = await sql("SELECT _id FROM person LIMIT 3", { rows_per_table: 100 });
   const sqlStrip = await page.evaluate(() => { window.__sqlStripObs.disconnect(); return window.__sqlStrip; });
-  check(sqlStrip.shown && sqlStrip.painted, "a remote table read shows the strip of the file: " + JSON.stringify(sqlStrip));
+  check(sqlStrip.shown && sqlStrip.painted && !!sqlStrip.text, "a remote table read shows the file meter: " + JSON.stringify(sqlStrip));
   check(r.v && r.v.rows.length === 3 && r.v.requests > 0 && r.v.bytesRead > 0 && r.v.tables[0].rowsRead === 3 && r.v.tables[0].complete === false,
     "LIMIT 3 reads 3 rows over range: " + JSON.stringify(r).slice(0, 300));
   // An ORDER BY needs every row the cap allows: the table is read again, up to

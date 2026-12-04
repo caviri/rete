@@ -97,12 +97,17 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   and Rows per page (12, 50, 100, 500), in place of Show more. A remote
   table reads its first 500 rows as before; a later page is read from the
   result the engine worker keeps (its rows stay ids; only that page is
-  decoded), so every row of a 20,000-row result can be reached. While a
-  remote SPARQL or Cypher query runs, or the SQL tab reads its tables from a
-  remote file, a strip of the file under the output shows the parts being
-  fetched. The engine worker now runs its queries one
-  after another, each with its own counters: two posted at once used to
-  interleave on the concurrent reader and could lose rows.
+  decoded), so every row of a 20,000-row result can be reached. The engine
+  worker now runs its queries one after another, each with its own
+  counters: two posted at once used to interleave on the concurrent reader
+  and could lose rows.
+- **The playground's file meter, in place of the spinner.** While SPARQL,
+  Cypher, SHACL, the SQL tab or another read of a remote file runs, the
+  landing page's strip of the file shows each part fetched (bright while
+  new, the parts of earlier runs faint), byte 0 to the file's size, with
+  what the run is doing above it and *Read X of a Y file (p%) · N requests
+  · T* under it. A graph held in the tab is one full bar. See
+  [the guide](docs/playground-guide.md#the-file-meter).
 - **Federation in the playground runs its sources at once, and shows them.**
   Remote sources other than the open dataset run on a pool of up to four
   engine workers instead of one after another, so the eight deps.dev shards
