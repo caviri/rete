@@ -4,7 +4,8 @@
 //! and prints.
 
 use rete_core::{
-    FederateOptions, FederationSource, QueryLimits, QueryOpts, QueryOutput, SummaryView,
+    FederateOptions, FederationSource, QueryLimits, QueryOpts, QueryOutput, SourceError,
+    SummaryView,
 };
 
 use crate::commands::range_source::{open_local_budget, query_budget};
@@ -67,7 +68,11 @@ impl FederationSource for CliSource<'_> {
     /// killed after 403 s with no output.) A local path opens like `rete sparql`
     /// does. Each source gets the HTTP `ServiceClient`, so a federated query may
     /// itself carry `SERVICE` blocks.
-    fn eval(&self, query: &str, opts: QueryOpts) -> Result<QueryOutput, String> {
+    ///
+    /// `opts.limits` is what is left of the federation's budget. The bytes the open
+    /// fetches count against the shared fetch budget (checked once the source is
+    /// done); the evaluation itself is limited to what remained before the open.
+    fn eval(&self, query: &str, opts: QueryOpts) -> Result<QueryOutput, SourceError> {
         let start = std::time::Instant::now();
         let budget = query_budget(None);
         let (mut rete, counted) = if is_url(self.source) {
@@ -80,12 +85,14 @@ impl FederationSource for CliSource<'_> {
             )
         };
         rete.set_service_client(Box::new(super::service_http::HttpServiceClient));
-        let out = rete_core::eval_query_with(&rete, query, opts).map_err(|e| e.to_string())?;
+        let out = rete_core::eval_query_with(&rete, query, opts)?;
         // A lazy fetch that failed is reported out of band: a partial answer from
         // one source must fail the federation, not quietly contribute fewer rows.
         if rete.index_incomplete() {
-            return Err("a range request failed while reading the file; results would be                         incomplete, retry"
-                .into());
+            return Err(
+                "a range request failed while reading the file; results would be incomplete, retry"
+                    .into(),
+            );
         }
         self.fetched
             .set(counted.map(|r| (r.bytes_read(), r.requests())));
@@ -99,13 +106,20 @@ impl FederationSource for CliSource<'_> {
 ///
 /// - **Routing** (`route`): skip any source whose predicate set is disjoint from
 ///   the query's concrete predicates (read from each summary; index untouched).
-/// - **Merge**: SELECT → union + dedup rows (stable order); ASK → logical OR;
-///   CONSTRUCT → union + dedup triples.
+/// - **Merge**: SELECT → union, a bag: a source's own repeated rows are kept, and
+///   the same row from several sources counts once under `DISTINCT`, as a plain
+///   bag union under `disjoint`, else as its largest count over the sources (see
+///   [`RowMerge`]), in stable order; ASK → logical OR; CONSTRUCT → union (a set)
+///   of triples.
 /// - **Solution modifiers** (more than one source queried): ORDER BY, OFFSET and
 ///   LIMIT apply to the merged rows (LIMIT+OFFSET also goes to each source as an
 ///   upper bound); `COUNT`/`SUM` (with `disjoint`), `MIN` and `MAX` merge across
 ///   sources, grouped by the GROUP BY variables; anything else that cannot merge
 ///   is refused. See [`FederationPlan`].
+///
+/// `limits` bound the federation as a whole (one deadline, one fetch budget, the
+/// merged row counts); a budget run past fails it with the same named error and
+/// exit code as `rete sparql`.
 ///
 /// This is UNION federation (no cross-file joins). Per-source diagnostics go to
 /// stderr.
