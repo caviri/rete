@@ -5,7 +5,7 @@
 //! any reason (a signal, a full disk, a killed container), be finished from
 //! where it got to instead of from zero. The build does the same work in the
 //! same order; at each phase boundary (and after every sealed chunk) it calls
-//! [`Journal::commit`], which makes the spill directory's files durable,
+//! `Journal::commit`, which makes the spill directory's files durable,
 //! records them in `state.json`, and keeps a second hard link to each of them
 //! in `keep/`.
 //!
