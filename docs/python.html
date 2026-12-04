@@ -740,6 +740,23 @@ by default; a <code>FROM</code> in the query still wins. See
 <p>SPARQL 1.1 <code>SERVICE</code> works out of the box: join a <code>.rete</code> file against any
 public SPARQL endpoint (Wikidata, DBpedia, …) in one query. See
 <a href="federation.html">Federated queries</a>.</p>
+<p>To run one query over several <code>.rete</code> files, use <code>rete.federate</code>. Sources are
+open graphs or anything <code>rete.open</code> takes:</p>
+<pre><code class="language-python">fed = rete.federate([rete.open("a.rete"), "https://example.org/b.rete"], query)
+fed.result    # merged rows, shaped like Graph.query()
+fed.sources   # per source: name, pruned, contributed
+</code></pre>
+<p>Every source is opened up front and kept for the whole call, unlike the command,
+which opens one at a time: they are all resident together, each with its handle and
+the caches its query faults in, and a graph built from bytes is whole in memory. For
+many or large sources, use <code>rete federate</code> or federate a few at a time.</p>
+<p>It is the same union federation as <code>rete federate</code>: no joins across sources; a
+<code>SELECT</code> is a bag (a source's own repeated rows are kept, and the same row from
+several sources counts once under <code>DISTINCT</code>, as the sum with <code>disjoint=True</code>, else
+as its largest count; see <a href="federation.html#duplicate-rows">Duplicate rows</a>);
+<code>ORDER BY</code>, <code>LIMIT</code> and <code>OFFSET</code> apply to the merged rows; <code>COUNT</code> and <code>SUM</code>
+merge only with <code>disjoint=True</code>; what cannot merge raises <code>ValueError</code>. See
+<a href="federation.html#solution-modifiers-and-aggregates">Federated queries</a>.</p>
 <h2 id="edit-a-local-file-open_local">Edit a local file: <code>open_local</code></h2>
 <p><code>rete.open_local(path)</code> edits a local <code>.rete</code> with SPARQL Update without
 changing it. It is the same code as <code>rete local</code> in the CLI: the base file stays
@@ -767,34 +784,22 @@ anyone, do not change it.</li>
 <li>A bad update raises <code>ValueError</code> and commits nothing. A database still
 locked by another process after 5 s raises <code>rete.BusyError</code> (a
 <code>RuntimeError</code>); retry it. Anything else (a base file replaced since the
-edits began, I/O) is a <code>RuntimeError</code>.</li>
-<li>The edited view is held in memory, about 400 to 500 bytes per quad: a graph
-of 10 million quads is refused in 4 GB. Use it for small and medium graphs.</li>
+edits began, the edit limit below, I/O) is a <code>RuntimeError</code>.</li>
+<li>The graph is not loaded. A query reads the base as <code>rete.open</code> reads a file
+(lazily above 1 MiB) with the committed edits laid over it; only the edits
+are held in memory, about 0.5 KiB per edited quad. A sidecar holds at most
+<code>RETE_LOCAL_MAX_EDITS</code> edited quads (default 2,000,000); past that, queries
+and updates that add edits raise <code>RuntimeError</code>, and <code>export()</code> still
+compiles them into a new file to edit instead.</li>
 <li>It needs a local filesystem with file locking, not a network share. Handles
 can be shared between threads; the GIL is released while they work. Use the
 <code>spawn</code> start method with <code>multiprocessing</code>.</li>
 <li>Not available in the Pyodide wheels (no SQLite file locking):
 <code>open_local</code> raises <code>ImportError</code> there.</li>
-<li><code>export()</code> writes the visible quads, rebuilt with query indexes and without
-the card, text index or pyramid. Re-card or rebuild it if you need those.
-To run one query over several <code>.rete</code> files, use <code>rete.federate</code>. Sources are
-open graphs or anything <code>rete.open</code> takes:</li>
+<li><code>export()</code> streams the visible quads into the memory-bounded builder: a new
+file with query indexes, without the card, text index or pyramid (re-card
+or rebuild it if you need those). Without edits it copies the base.</li>
 </ul>
-<pre><code class="language-python">fed = rete.federate([rete.open("a.rete"), "https://example.org/b.rete"], query)
-fed.result    # merged rows, shaped like Graph.query()
-fed.sources   # per source: name, pruned, contributed
-</code></pre>
-<p>Every source is opened up front and kept for the whole call, unlike the command,
-which opens one at a time: they are all resident together, each with its handle and
-the caches its query faults in, and a graph built from bytes is whole in memory. For
-many or large sources, use <code>rete federate</code> or federate a few at a time.</p>
-<p>It is the same union federation as <code>rete federate</code>: no joins across sources; a
-<code>SELECT</code> is a bag (a source's own repeated rows are kept, and the same row from
-several sources counts once under <code>DISTINCT</code>, as the sum with <code>disjoint=True</code>, else
-as its largest count; see <a href="federation.html#duplicate-rows">Duplicate rows</a>);
-<code>ORDER BY</code>, <code>LIMIT</code> and <code>OFFSET</code> apply to the merged rows; <code>COUNT</code> and <code>SUM</code>
-merge only with <code>disjoint=True</code>; what cannot merge raises <code>ValueError</code>. See
-<a href="federation.html#solution-modifiers-and-aggregates">Federated queries</a>.</p>
 <h2 id="build-rete-files-from-python">Build <code>.rete</code> files from Python</h2>
 <p><code>rete.build()</code> produces a complete file image, ready to <code>open()</code>, save, or
 upload:</p>
