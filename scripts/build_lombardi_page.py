@@ -68,6 +68,19 @@ def traced_json() -> str:
                 die(f"{f}: node {n['id']} is off the sheet")
             p[n["id"]] = [n["x"], n["y"]]
         out[f.stem] = {"w": w, "h": h, "p": p}
+        # what each node is on THIS sheet: the digitization types a node per
+        # drawing, and the graph keeps one type per actor
+        inst = [n["id"] for n in d["nodes"] if n.get("type") in ("Institution", "MergedInstitution")]
+        pers = [n["id"] for n in d["nodes"] if n.get("type") == "Person"]
+        if inst or pers:
+            out[f.stem]["i"], out[f.stem]["n"] = inst, pers
+        # the curve fitted to each drawn arc, by "source>target", in file order:
+        # a number is the bow of a circular arc, a pair the control point of a Bezier
+        arcs = {}
+        for r in d.get("arcs", []):
+            arcs.setdefault(f"{r['s']}>{r['o']}", []).append(r["b"] if "b" in r else r["c"])
+        if arcs:
+            out[f.stem]["a"] = arcs
         paper = d.get("paper", "")
         if paper:
             if not re.fullmatch(r"#[0-9a-f]{6}", paper):

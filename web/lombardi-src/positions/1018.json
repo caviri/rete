@@ -10,457 +10,1069 @@
    "id": "3278",
    "name": "Lakes Plaza - Miami -",
    "x": 912,
-   "y": 770
+   "y": 770,
+   "type": "Institution"
   },
   {
    "id": "3277",
    "name": "Southeast Bank - Miami -",
    "x": 857,
-   "y": 890
+   "y": 890,
+   "type": "Institution"
   },
   {
    "id": "3276",
    "name": "Swissco Corporate Center - Miami -",
    "x": 833,
-   "y": 783
+   "y": 783,
+   "type": "Institution"
   },
   {
    "id": "3275",
    "name": "Anthony Mijares",
    "x": 775,
-   "y": 830
+   "y": 830,
+   "type": "Person"
   },
   {
    "id": "3274",
    "name": "Royal Palm North - Miami -",
    "x": 690,
-   "y": 765
+   "y": 765,
+   "type": "Institution"
   },
   {
    "id": "3273",
    "name": "Orlando Corporate Center",
    "x": 575,
-   "y": 830
+   "y": 830,
+   "type": "Institution"
   },
   {
    "id": "3272",
    "name": "Swissco Properties G.P. - Miami -",
    "x": 603,
-   "y": 758
+   "y": 758,
+   "type": "Institution"
   },
   {
    "id": "3271",
    "name": "Victoria Lakes - Miami -",
    "x": 581,
-   "y": 695
+   "y": 695,
+   "type": "Institution"
   },
   {
    "id": "3270",
    "name": "Angelica Gardens - Miami -",
    "x": 878,
-   "y": 690
+   "y": 690,
+   "type": "Institution"
   },
   {
    "id": "3269",
    "name": "Swissco Develop. Co. - Miami -",
    "x": 749,
-   "y": 692
+   "y": 692,
+   "type": "Institution"
   },
   {
    "id": "3268",
    "name": "Bell Helicopter Co. - Texas -",
    "x": 765,
-   "y": 372
+   "y": 372,
+   "type": "Institution"
   },
   {
    "id": "3267",
    "name": "Clem Bailey",
    "x": 830,
-   "y": 348
+   "y": 348,
+   "type": "Person"
   },
   {
    "id": "3266",
    "name": "Dan Pettus",
    "x": 818,
-   "y": 408
+   "y": 408,
+   "type": "Person"
   },
   {
    "id": "3265",
    "name": "Mike Robbins",
    "x": 797,
-   "y": 455
+   "y": 455,
+   "type": "Person"
   },
   {
    "id": "3264",
    "name": "Col. Carlos Rickerton",
    "x": 1282,
-   "y": 880
+   "y": 880,
+   "type": "Person"
   },
   {
    "id": "3263",
    "name": "James Theberge US amb",
    "x": 1210,
-   "y": 880
+   "y": 880,
+   "type": "Person"
   },
   {
    "id": "3262",
    "name": "Jorge Ochoa",
    "x": 1190,
-   "y": 645
+   "y": 645,
+   "type": "Person"
   },
   {
    "id": "3261",
    "name": "Cardoen Industries - Wash DC -",
    "x": 1203,
-   "y": 762
+   "y": 762,
+   "type": "Institution"
   },
   {
    "id": "3260",
    "name": "Integrated Technologies Int'l Co.",
    "x": 1134,
-   "y": 785
+   "y": 785,
+   "type": "Institution"
   },
   {
    "id": "3259",
    "name": "Alan Sanders ex-CIA",
    "x": 1130,
-   "y": 890
+   "y": 890,
+   "type": "Person"
   },
   {
    "id": "3258",
    "name": "Edward Johnson",
    "x": 1045,
-   "y": 985
+   "y": 985,
+   "type": "Person"
   },
   {
    "id": "3257",
    "name": "Ronald Griffin",
    "x": 940,
-   "y": 985
+   "y": 985,
+   "type": "Person"
   },
   {
    "id": "3256",
    "name": "Teledyne Indusries Inc - Los Angeles -",
    "x": 1050,
-   "y": 905
+   "y": 905,
+   "type": "Institution"
   },
   {
    "id": "3255",
    "name": "Raul Montecinos",
    "x": 1057,
-   "y": 755
+   "y": 755,
+   "type": "Person"
   },
   {
    "id": "3254",
    "name": "Juan Valdivesio",
    "x": 1020,
-   "y": 672
+   "y": 672,
+   "type": "Person"
   },
   {
    "id": "3253",
    "name": "Nasser Beydoun",
    "x": 1010,
-   "y": 585
+   "y": 585,
+   "type": "Person"
   },
   {
    "id": "3252",
    "name": "Carlos Schurmann",
    "x": 1010,
-   "y": 500
+   "y": 500,
+   "type": "Person"
   },
   {
    "id": "3251",
    "name": "Augusto Giangrandini",
    "x": 1010,
-   "y": 460
+   "y": 460,
+   "type": "Person"
   },
   {
    "id": "3250",
    "name": "Lagan Investment S.A. - Panama -",
    "x": 862,
-   "y": 308
+   "y": 308,
+   "type": "Institution"
   },
   {
    "id": "177",
    "name": "John Grecian",
    "x": 995,
-   "y": 340
+   "y": 340,
+   "type": "Person"
   },
   {
    "id": "176",
    "name": "Paul Grecian",
    "x": 1075,
-   "y": 370
+   "y": 370,
+   "type": "Person"
   },
   {
    "id": "3249",
    "name": "Allivane Int'l - Glasgow -",
    "x": 1212,
-   "y": 360
+   "y": 360,
+   "type": "Institution"
   },
   {
    "id": "173",
    "name": "Terry Byrne",
    "x": 1105,
-   "y": 400
+   "y": 400,
+   "type": "Person"
   },
   {
    "id": "672",
    "name": "James Guerin",
    "x": 1245,
-   "y": 455
+   "y": 455,
+   "type": "Person"
   },
   {
    "id": "671",
    "name": "Int'l Signal &amp; Control - Penn -",
    "x": 1322,
-   "y": 540
+   "y": 540,
+   "type": "Institution"
   },
   {
    "id": "3248",
    "name": "Royal Bank of Scotland - Edin -",
    "x": 1160,
-   "y": 545
+   "y": 545,
+   "type": "Institution"
   },
   {
    "id": "3247",
    "name": "Geo. Lord Younger",
    "x": 1100,
-   "y": 483
+   "y": 483,
+   "type": "Person"
   },
   {
    "id": "3246",
    "name": "Matrix Churchill - Coventry -",
    "x": 1270,
-   "y": 580
+   "y": 580,
+   "type": "Institution"
   },
   {
    "id": "3245",
    "name": "GTE Valenite - Mich -",
    "x": 1265,
-   "y": 672
+   "y": 672,
+   "type": "Institution"
   },
   {
    "id": "3244",
    "name": "Reunert - South Africa -",
    "x": 1308,
-   "y": 728
+   "y": 728,
+   "type": "Institution"
   },
   {
    "id": "3243",
    "name": "Industrias Cardoen S.A. - Santiago -",
    "x": 1103,
-   "y": 628
+   "y": 628,
+   "type": "Institution"
   },
   {
    "id": "3242",
    "name": "Chris Drogoul",
    "x": 1368,
-   "y": 780
+   "y": 780,
+   "type": "Person"
   },
   {
    "id": "3241",
    "name": "Nerio Nesi",
    "x": 1362,
-   "y": 918
+   "y": 918,
+   "type": "Person"
   },
   {
    "id": "3240",
    "name": "arms and arms-for-oil deals",
    "x": 1418,
-   "y": 676
+   "y": 676,
+   "type": "Institution"
   },
   {
    "id": "3239",
    "name": "Banca Nazionale del Lavoro - Atlanta/Rome -",
    "x": 1307,
-   "y": 845
+   "y": 845,
+   "type": "Institution"
   },
   {
    "id": "3238",
    "name": "Saddam Hussein r. Iraq 1979 -",
    "x": 1262,
-   "y": 975
+   "y": 975,
+   "type": "Person"
   },
   {
    "id": "2068",
    "name": "Roy Ricks",
    "x": 1190,
-   "y": 1030
+   "y": 1030,
+   "type": "Person"
   },
   {
    "id": "3237",
    "name": "MEED Int'l - London -",
    "x": 1160,
-   "y": 1100
+   "y": 1100,
+   "type": "Institution"
   },
   {
    "id": "3236",
    "name": "Govt of Iraq",
    "x": 1328,
-   "y": 1038
+   "y": 1038,
+   "type": "Institution"
   },
   {
    "id": "3235",
    "name": "Anees Wadi",
    "x": 1090,
-   "y": 1175
+   "y": 1175,
+   "type": "Person"
   },
   {
    "id": "3234",
    "name": "Bay Industries - Santa Monica -",
    "x": 1205,
-   "y": 1155
+   "y": 1155,
+   "type": "Institution"
   },
   {
    "id": "3233",
    "name": "Coral Petroleum - Houston -",
    "x": 1013,
-   "y": 1098
+   "y": 1098,
+   "type": "Institution"
   },
   {
    "id": "3232",
    "name": "crude oil deals",
    "x": 1172,
-   "y": 962
+   "y": 962,
+   "type": "Institution"
   },
   {
    "id": "3231",
    "name": "Coastal Corp - Houston -",
    "x": 903,
-   "y": 1043
+   "y": 1043,
+   "type": "Institution"
   },
   {
    "id": "475",
    "name": "joint venture",
    "x": 788,
-   "y": 1058
+   "y": 1058,
+   "type": "Institution"
   },
   {
    "id": "3230",
    "name": "D. Bay Chalmers Sr.",
    "x": 845,
-   "y": 1115
+   "y": 1115,
+   "type": "Person"
   },
   {
    "id": "3229",
    "name": "D. Bay Chalmers Jr.",
    "x": 880,
-   "y": 1170
+   "y": 1170,
+   "type": "Person"
   },
   {
    "id": "3228",
    "name": "Peter Shaddick",
    "x": 730,
-   "y": 1010
+   "y": 1010,
+   "type": "Person"
   },
   {
    "id": "3227",
    "name": "Smitty Vosko",
    "x": 680,
-   "y": 1068
+   "y": 1068,
+   "type": "Person"
   },
   {
    "id": "3226",
    "name": "Bayoil USA - Bahamas -",
    "x": 775,
-   "y": 1145
+   "y": 1145,
+   "type": "Institution"
   },
   {
    "id": "3225",
    "name": "Bayoil USA - Stamford CT -",
    "x": 965,
-   "y": 1222
+   "y": 1222,
+   "type": "Institution"
   },
   {
    "id": "3224",
    "name": "Oscar Wyatt",
    "x": 772,
-   "y": 970
+   "y": 970,
+   "type": "Person"
   },
   {
    "id": "3223",
    "name": "Steven Wyatt",
    "x": 720,
-   "y": 905
+   "y": 905,
+   "type": "Person"
   },
   {
    "id": "3222",
    "name": "Michael Linehan",
    "x": 648,
-   "y": 830
+   "y": 830,
+   "type": "Person"
   },
   {
    "id": "3221",
    "name": "Delaney Petroleum - London -",
    "x": 658,
-   "y": 965
+   "y": 965,
+   "type": "Institution"
   },
   {
    "id": "3220",
    "name": "Will Harris",
    "x": 590,
-   "y": 950
+   "y": 950,
+   "type": "Person"
   },
   {
    "id": "3219",
    "name": "Arochem Corp Stamford CT",
    "x": 637,
-   "y": 1100
+   "y": 1100,
+   "type": "Institution"
   },
   {
    "id": "3218",
    "name": "Indonesia feedgrain deal",
    "x": 514,
-   "y": 920
+   "y": 920,
+   "type": "Institution"
   },
   {
    "id": "3217",
    "name": "Manuel Rojas",
    "x": 490,
-   "y": 735
+   "y": 735,
+   "type": "Person"
   },
   {
    "id": "3216",
    "name": "BCCI Miami",
    "x": 545,
-   "y": 635
+   "y": 635,
+   "type": "Institution"
   },
   {
    "id": "3215",
    "name": "Patricio Aylwin pres Chile 1990-",
    "x": 810,
-   "y": 625
+   "y": 625,
+   "type": "Institution"
   },
   {
    "id": "3214",
    "name": "pres election campaign",
    "x": 727,
-   "y": 560
+   "y": 560,
+   "type": "Institution"
   },
   {
    "id": "3213",
    "name": "Swissco Mgmt Group - Miami -",
    "x": 920,
-   "y": 630
+   "y": 630,
+   "type": "Institution"
   },
   {
    "id": "3212",
    "name": "Global Helicopter Technology - Texas -",
    "x": 934,
-   "y": 425
+   "y": 425,
+   "type": "Institution"
   },
   {
    "id": "3211",
    "name": "Roberto Martinez",
    "x": 700,
-   "y": 418
+   "y": 418,
+   "type": "Person"
   },
   {
    "id": "3210",
    "name": "Carlos Cardoen",
    "x": 562,
-   "y": 507
+   "y": 507,
+   "type": "Person"
+  }
+ ],
+ "arcs": [
+  {
+   "s": "3277",
+   "o": "3276",
+   "b": 0.02,
+   "fit": 0.97
+  },
+  {
+   "s": "3275",
+   "o": "3269",
+   "b": 0.04,
+   "fit": 0.93
+  },
+  {
+   "s": "3272",
+   "o": "3273",
+   "b": 0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "3269",
+   "o": "3278",
+   "b": -0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "3269",
+   "o": "3276",
+   "b": -0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "3269",
+   "o": "3274",
+   "b": 0.12,
+   "fit": 1.0
+  },
+  {
+   "s": "3269",
+   "o": "3272",
+   "b": 0.12,
+   "fit": 0.97
+  },
+  {
+   "s": "3269",
+   "o": "3271",
+   "b": 0.16,
+   "fit": 0.97
+  },
+  {
+   "s": "3269",
+   "o": "3270",
+   "b": -0.1,
+   "fit": 0.97
+  },
+  {
+   "s": "3268",
+   "o": "3212",
+   "b": -0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "3267",
+   "o": "3212",
+   "b": -0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "3266",
+   "o": "3212",
+   "c": [
+    855,
+    399
+   ],
+   "fit": 1.0
+  },
+  {
+   "s": "3265",
+   "o": "3212",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "3264",
+   "o": "3261",
+   "b": 0.04,
+   "fit": 0.9
+  },
+  {
+   "s": "3263",
+   "o": "3261",
+   "b": 0.04,
+   "fit": 0.93
+  },
+  {
+   "s": "3262",
+   "o": "3243",
+   "b": -0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "3259",
+   "o": "3260",
+   "b": 0.0,
+   "fit": 0.93
+  },
+  {
+   "s": "3258",
+   "o": "3256",
+   "c": [
+    1042,
+    929
+   ],
+   "fit": 0.9
+  },
+  {
+   "s": "3257",
+   "o": "3256",
+   "b": 0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "3256",
+   "o": "3243",
+   "b": 0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "3255",
+   "o": "3243",
+   "b": 0.02,
+   "fit": 1.0
+  },
+  {
+   "s": "3254",
+   "o": "3243",
+   "b": -0.04,
+   "fit": 0.97
+  },
+  {
+   "s": "3253",
+   "o": "3243",
+   "b": 0.0,
+   "fit": 1.0
+  },
+  {
+   "s": "3252",
+   "o": "3243",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "3251",
+   "o": "3243",
+   "b": -0.1,
+   "fit": 0.97
+  },
+  {
+   "s": "3250",
+   "o": "3249",
+   "c": [
+    979,
+    240
+   ],
+   "fit": 1.0
+  },
+  {
+   "s": "177",
+   "o": "3249",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "176",
+   "o": "3249",
+   "b": -0.04,
+   "fit": 0.93
+  },
+  {
+   "s": "173",
+   "o": "3249",
+   "b": -0.02,
+   "fit": 0.93
+  },
+  {
+   "s": "672",
+   "o": "173",
+   "b": 0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "672",
+   "o": "671",
+   "b": 0.0,
+   "fit": 1.0
+  },
+  {
+   "s": "3248",
+   "o": "3246",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "3247",
+   "o": "3248",
+   "b": 0.0,
+   "fit": 1.0
+  },
+  {
+   "s": "3246",
+   "o": "3240",
+   "b": 0.0,
+   "fit": 1.0
+  },
+  {
+   "s": "3245",
+   "o": "3240",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "3244",
+   "o": "3240",
+   "b": -0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "3243",
+   "o": "3260",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "3243",
+   "o": "3261",
+   "b": -0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "3243",
+   "o": "3232",
+   "c": [
+    1211,
+    815
+   ],
+   "fit": 1.0
+  },
+  {
+   "s": "3243",
+   "o": "3213",
+   "c": [
+    993,
+    600
+   ],
+   "fit": 0.97
+  },
+  {
+   "s": "3243",
+   "o": "3240",
+   "b": -0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "3242",
+   "o": "3239",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "3241",
+   "o": "3239",
+   "b": 0.12,
+   "fit": 1.0
+  },
+  {
+   "s": "3240",
+   "o": "671",
+   "b": 0.02,
+   "fit": 1.0
+  },
+  {
+   "s": "3240",
+   "o": "3239",
+   "b": 0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "3239",
+   "o": "3243",
+   "c": [
+    1298,
+    731
+   ],
+   "fit": 0.86
+  },
+  {
+   "s": "3239",
+   "o": "3236",
+   "b": -0.12,
+   "fit": 1.0
+  },
+  {
+   "s": "3238",
+   "o": "3236",
+   "b": -0.08,
+   "fit": 0.9
+  },
+  {
+   "s": "2068",
+   "o": "3237",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "3236",
+   "o": "3240",
+   "b": 0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "3236",
+   "o": "3232",
+   "b": -0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "3236",
+   "o": "3237",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "3236",
+   "o": "3234",
+   "b": -0.02,
+   "fit": 1.0
+  },
+  {
+   "s": "3235",
+   "o": "3237",
+   "b": 0.02,
+   "fit": 1.0
+  },
+  {
+   "s": "3235",
+   "o": "3234",
+   "b": 0.04,
+   "fit": 0.9
+  },
+  {
+   "s": "3232",
+   "o": "3225",
+   "b": -0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "3232",
+   "o": "3233",
+   "b": -0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "3232",
+   "o": "3231",
+   "b": -0.12,
+   "fit": 1.0
+  },
+  {
+   "s": "3230",
+   "o": "3233",
+   "b": 0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "3230",
+   "o": "475",
+   "b": -0.18,
+   "fit": 0.9
+  },
+  {
+   "s": "3230",
+   "o": "3229",
+   "b": 0.3,
+   "fit": 0.93
+  },
+  {
+   "s": "3229",
+   "o": "3225",
+   "b": 0.04,
+   "fit": 0.87
+  },
+  {
+   "s": "3228",
+   "o": "3226",
+   "b": 0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "3227",
+   "o": "3226",
+   "b": 0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "3225",
+   "o": "3234",
+   "b": 0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "3225",
+   "o": "3226",
+   "b": -0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "3224",
+   "o": "3231",
+   "b": 0.06,
+   "fit": 0.97
+  },
+  {
+   "s": "3224",
+   "o": "475",
+   "b": 0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "3223",
+   "o": "3224",
+   "b": 0.0,
+   "fit": 1.0
+  },
+  {
+   "s": "3223",
+   "o": "3221",
+   "b": 0.18,
+   "fit": 0.73
+  },
+  {
+   "s": "3222",
+   "o": "3221",
+   "b": 0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "3220",
+   "o": "3219",
+   "b": 0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "3219",
+   "o": "3225",
+   "b": 0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "3219",
+   "o": "3221",
+   "b": -0.06,
+   "fit": 0.97
+  },
+  {
+   "s": "3219",
+   "o": "3218",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "3218",
+   "o": "3217",
+   "b": -0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "3215",
+   "o": "3214",
+   "b": 0.02,
+   "fit": 1.0
+  },
+  {
+   "s": "3213",
+   "o": "3256",
+   "b": -0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "3210",
+   "o": "3269",
+   "b": -0.06,
+   "fit": 0.93
+  },
+  {
+   "s": "3210",
+   "o": "3217",
+   "b": 0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "3210",
+   "o": "3216",
+   "b": 0.0,
+   "fit": 0.93
+  },
+  {
+   "s": "3210",
+   "o": "3214",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "3210",
+   "o": "3213",
+   "c": [
+    837,
+    522
+   ],
+   "fit": 1.0
+  },
+  {
+   "s": "3210",
+   "o": "3212",
+   "c": [
+    775,
+    413
+   ],
+   "fit": 1.0
+  },
+  {
+   "s": "3210",
+   "o": "3211",
+   "b": -0.06,
+   "fit": 0.97
   }
  ]
 }

@@ -369,7 +369,7 @@ function layout(nodes, edges, seed, ratio) {
   const n = nodes.length;
   // a bigger cast needs a bigger sheet — he worked up to five feet wide
   const r = ratio || (1 / 0.70);                 // default landscape if unknown
-  const baseW = Math.max(1500, Math.min(3000, 980 + n * 6.2));
+  const baseW = Math.max(1500, Math.min(3200, 1040 + n * 7.4));
   // keep the drawable AREA roughly constant across ratios, so a wide sheet gets
   // wider rather than just flatter and more crowded
   W = Math.round(baseW * Math.sqrt(r / (1 / 0.70)));
@@ -391,7 +391,9 @@ function layout(nodes, edges, seed, ratio) {
   });
 
   const area = (W - 2 * PAD) * (H - 2 * PAD);
-  const k = Math.sqrt(area / Math.max(n, 1)) * 0.82;
+  // short enough springs, and enough pull to the middle, that the figure gathers
+  // into a round mass with paper around it instead of lining the edges of the sheet
+  const k = Math.sqrt(area / Math.max(n, 1)) * 0.5;
   const iters = n > 220 ? 260 : n > 90 ? 420 : 600;
   let temp = W / 9;
 
@@ -420,8 +422,8 @@ function layout(nodes, edges, seed, ratio) {
       const d = nodes[i];
       if (d.pin) continue;
       // a whisper of gravity, so detached fragments don't drift off the sheet
-      dispX[i] += (W / 2 - d.x) * 0.012;
-      dispY[i] += (H / 2 - d.y) * 0.012;
+      dispX[i] += (W / 2 - d.x) * 0.07;
+      dispY[i] += (H / 2 - d.y) * 0.1;
       const len = Math.hypot(dispX[i], dispY[i]) || 1;
       const step = Math.min(len, temp);
       d.x += (dispX[i] / len) * step;
@@ -537,6 +539,24 @@ function arcPath(x1, y1, x2, y2, bulge, sweep) {
   return `M${x1.toFixed(1)} ${y1.toFixed(1)} A${r.toFixed(1)} ${r.toFixed(1)} 0 0 ${sweep} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
 }
 
+/* He swung his arcs about the middle of the drawing, so that a whole sheet reads
+ * as one turning figure. Each arc lies on the circle through its two names
+ * whose centre is nearest that middle, and bows away from it; an arc that runs
+ * straight across the middle would need a half-circle, so it is held shallow. */
+function middleOf(nodes) {
+  const ns = nodes.filter((d) => !d.loose && !d.year);
+  if (ns.length < 3) return null;
+  return { x: ns.reduce((s, d) => s + d.x, 0) / ns.length, y: ns.reduce((s, d) => s + d.y, 0) / ns.length };
+}
+function turnOf(a, b, mid) {
+  const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+  if (!mid || d < 1) return null;
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  const t = (mid.x - mx) * (-dy / d) + (mid.y - my) * (dx / d);
+  const h = Math.hypot(t, d / 2) - Math.abs(t);    // how far the arc bows from its chord
+  return { bulge: Math.max(0.05, Math.min(0.24, h / d)), sweep: t > 0 ? 1 : 0 };
+}
+
 /* An arc between two NAMES: it starts and stops at the edge of each one (the
  * circle, or the space the lettering takes), never under it, so the arrowhead
  * lands on the rim the way his do. */
@@ -551,6 +571,72 @@ function arcBetween(a, b, bulge, sweep) {
   let ra = reach(a), rb = reach(b);
   if (ra + rb > d * 0.8) { const k = (d * 0.8) / (ra + rb); ra *= k; rb *= k; }
   return arcPath(a.x + ux * ra, a.y + uy * ra, b.x - ux * rb, b.y - uy * rb, bulge, sweep);
+}
+
+/* The shape of one arc, kept relative to its two names so it survives a name
+ * being dragged: { b } is a CIRCULAR arc bowing b of the chord to the normal
+ * (-dy, dx), { u, h } a quadratic BEZIER whose control point sits u along and
+ * h out from the middle of the chord. shapeOf() turns one into a path that
+ * starts and stops at the rims of the names, and says where its middle is and
+ * which way it runs there (for the words written along it). */
+function specFromFit(a, b, fit) {
+  if (typeof fit === "number") return { b: fit };
+  const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy || 1;
+  const cx = fit[0] - (a.x + b.x) / 2, cy = fit[1] - (a.y + b.y) / 2;
+  return { u: (cx * dx + cy * dy) / d2, h: (cx * -dy + cy * dx) / d2 };
+}
+
+function shapeOf(a, b, spec) {
+  const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+  const f = (v) => v.toFixed(1);
+  if (d < 1) return { d: `M${f(a.x)} ${f(a.y)}`, mx: a.x, my: a.y, ang: 0 };
+  const ux = dx / d, uy = dy / d, nx = -uy, ny = ux;
+  const reach = (n, vx, vy) => {
+    const bx = n.box || { hw: 10, hh: 10 };
+    return 1 / Math.sqrt((vx / (bx.hw + 2)) ** 2 + (vy / (bx.hh + 2)) ** 2);
+  };
+  let ra = reach(a, ux, uy), rb = reach(b, ux, uy);
+  if (ra + rb > d * 0.8) { const k = (d * 0.8) / (ra + rb); ra *= k; rb *= k; }
+
+  if (spec.b !== undefined) {
+    const sag = spec.b * d;
+    if (Math.abs(spec.b) < 0.004) {
+      return { d: `M${f(a.x + ux * ra)} ${f(a.y + uy * ra)}L${f(b.x - ux * rb)} ${f(b.y - uy * rb)}`,
+        mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, ang: Math.atan2(dy, dx) };
+    }
+    const r = (d * d / 4 + sag * sag) / (2 * Math.abs(sag)), sg = sag > 0 ? 1 : -1;
+    const cx = (a.x + b.x) / 2 - nx * sg * (r - Math.abs(sag));
+    const cy = (a.y + b.y) / 2 - ny * sg * (r - Math.abs(sag));
+    const a0 = Math.atan2(a.y - cy, a.x - cx);
+    const tx = (a.x + b.x) / 2 + nx * sag, ty = (a.y + b.y) / 2 + ny * sag;   // the top of the bow
+    let d1 = Math.atan2(ty - cy, tx - cx) - a0;
+    while (d1 > Math.PI) d1 -= 2 * Math.PI;
+    while (d1 < -Math.PI) d1 += 2 * Math.PI;
+    const da = 2 * d1, dir = da > 0 ? 1 : -1;
+    const s0 = a0 + dir * Math.min(ra / r, Math.abs(da) * 0.4);
+    const s1 = a0 + da - dir * Math.min(rb / r, Math.abs(da) * 0.4);
+    const big = Math.abs(s1 - s0) > Math.PI ? 1 : 0;
+    return {
+      d: `M${f(cx + r * Math.cos(s0))} ${f(cy + r * Math.sin(s0))}A${f(r)} ${f(r)} 0 ${big} ${dir > 0 ? 1 : 0} ` +
+         `${f(cx + r * Math.cos(s1))} ${f(cy + r * Math.sin(s1))}`,
+      mx: tx, my: ty, ang: Math.atan2(dy, dx),
+    };
+  }
+
+  // a Bezier: cut it back to the rims by its parameter
+  const px = (a.x + b.x) / 2 + dx * spec.u + nx * spec.h * d, py = (a.y + b.y) / 2 + dy * spec.u + ny * spec.h * d;
+  const len = (Math.hypot(px - a.x, py - a.y) + Math.hypot(b.x - px, b.y - py) + d) / 2 || 1;
+  const t0 = Math.min(0.4, ra / len), t1 = 1 - Math.min(0.4, rb / len);
+  const B = (t) => [(1 - t) ** 2 * a.x + 2 * (1 - t) * t * px + t * t * b.x,
+                    (1 - t) ** 2 * a.y + 2 * (1 - t) * t * py + t * t * b.y];
+  const p0 = B(t0), p2 = B(t1);
+  const L = (t) => [(1 - t) * a.x + t * px, (1 - t) * a.y + t * py];
+  const M = (t) => [(1 - t) * px + t * b.x, (1 - t) * py + t * b.y];
+  const l0 = L(t0), m0 = M(t0);
+  const p1 = [(1 - t1) * l0[0] + t1 * m0[0], (1 - t1) * l0[1] + t1 * m0[1]];
+  const mid = B(0.5);
+  return { d: `M${f(p0[0])} ${f(p0[1])}Q${f(p1[0])} ${f(p1[1])} ${f(p2[0])} ${f(p2[1])}`,
+    mx: mid[0], my: mid[1], ang: Math.atan2(dy, dx) };
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -580,16 +666,14 @@ const DEFS = `
     <stop offset="60%" stop-color="#000" stop-opacity="0"/>
     <stop offset="100%" stop-color="#5b4a28" stop-opacity="0.13"/>
   </radialGradient>
-  <!-- his arrowheads: small, thin, drawn with the same pencil as the line -->
-  <marker id="ah" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="8.5" markerHeight="7"
+  <!-- his arrowheads: small, slender and solid black -->
+  <marker id="ah" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="9.5" markerHeight="7"
           orient="auto-start-reverse" markerUnits="userSpaceOnUse">
-    <path d="M1.5 1.8 L11 5 L1.5 8.2" fill="none" stroke="#35312b" stroke-width="0.95"
-          stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M0.8 1.9 L11.6 5 L0.8 8.1 L3 5 Z" fill="#1d1a16" stroke="#1d1a16" stroke-width="0.4" stroke-linejoin="round"/>
   </marker>
-  <marker id="ah-r" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="8.5" markerHeight="7"
+  <marker id="ah-r" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="9.5" markerHeight="7"
           orient="auto-start-reverse" markerUnits="userSpaceOnUse">
-    <path d="M1.5 1.8 L11 5 L1.5 8.2" fill="none" stroke="#a4302a" stroke-width="0.95"
-          stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M0.8 1.9 L11.6 5 L0.8 8.1 L3 5 Z" fill="#a4302a" stroke="#a4302a" stroke-width="0.4" stroke-linejoin="round"/>
   </marker>
   <!-- the double bar he closed a blocked or failed deal with -->
   <marker id="bar" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="8" markerHeight="8"
@@ -650,8 +734,10 @@ function drawSheet(keepView) {
   svg.appendChild(sheet);
 
   const gArcs = mk("g", { id: "arcs", filter: "url(#ink)", fill: "none", "stroke-linecap": "round" });
+  const gNotes = mk("g", { id: "notes" });      // what he wrote along an arc
   const gNodes = mk("g", {});
   sheet.appendChild(gArcs);
+  sheet.appendChild(gNotes);
   sheet.appendChild(gNodes);
   refreshBackground();          // the original photograph, behind the names
   if (keepView) stage.apply(); else stage.fit();
@@ -671,38 +757,27 @@ function drawSheet(keepView) {
   // ---- arcs: thin pencil lines, each stopping at the rim of the name it reaches
   for (const d of state.nodes) d.box = boxOf(d);
   const rand = rng(state.work.w + "|arcs");
-  /* On a sheet whose names sit where he put them, the arcs can follow his
-   * compass too. He swung them about the middle of the drawing, so that the
-   * whole sheet reads as one turning figure: each arc here lies on the circle
-   * through its two names whose centre is nearest that middle, and bows away
-   * from it. (An arc that runs straight across the middle would need a
-   * half-circle; those are held to a shallow bow.) */
-  const placed = state.nodes.filter((d) => !d.loose);
-  const mid = state.traced && placed.length > 2 ? {
-    x: placed.reduce((s, d) => s + d.x, 0) / placed.length,
-    y: placed.reduce((s, d) => s + d.y, 0) / placed.length,
-  } : null;
-  const turning = (a, b) => {
-    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-    if (d < 1) return null;
-    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    // the centre: the point of the chord's bisector nearest the middle of the sheet
-    const nx = -dy / d, ny = dx / d;
-    const t = (mid.x - mx) * nx + (mid.y - my) * ny;
-    const r = Math.hypot(t, d / 2);
-    const h = r - Math.abs(t);                    // how far the arc bows from its chord
-    return { bulge: Math.max(0.05, Math.min(0.24, h / d)), sweep: t > 0 ? 1 : 0 };
-  };
+  const mid = middleOf(state.nodes);
+  const fitted = state.traced ? (TRACED[localName(state.work.w)] || {}).a : null;
+  const taken = new Map();       // how many arcs of each source>target are drawn so far
   state.edges.forEach((e, i) => {
     const a = state.byId.get(e.s), b = state.byId.get(e.o);
     if (!a || !b) return;
     const m = markOf(e.type);
     let sweep = rand() < 0.5 ? 0 : 1;
     let bulge = 0.10 + rand() * 0.13;
-    const turn = mid && turning(a, b);
+    const turn = turnOf(a, b, mid);
     if (turn) { sweep = turn.sweep; bulge = turn.bulge; }
+    // his own curve, where it was found on the photograph; else the rule above
+    const key = localName(e.s) + ">" + localName(e.o);
+    const fits = fitted && fitted[key];
+    const nth = taken.get(key) || 0;
+    taken.set(key, nth + 1);
+    const spec = fits && fits[nth] !== undefined ? specFromFit(a, b, fits[nth])
+                                                 : { b: sweep ? -bulge : bulge };
+    const shape = shapeOf(a, b, spec);
     const p = mk("path", {
-      d: arcBetween(a, b, bulge, sweep),
+      d: shape.d,
       stroke: m.red ? RED : INK,
       // pencil pressure varies; nothing on his sheets is mechanically uniform
       "stroke-width": ((0.62 + rand() * 0.3) * (LS > 1 ? 1.15 : 1)).toFixed(2),
@@ -713,7 +788,19 @@ function drawSheet(keepView) {
     if (m.tip === "both") { p.setAttribute("marker-end", "url(#ah)"); p.setAttribute("marker-start", "url(#ah)"); }
     if (m.tip === "bar") p.setAttribute("marker-end", "url(#bar)");
     p.dataset.s = e.s; p.dataset.o = e.o;
-    p.dataset.bulge = bulge.toFixed(3); p.dataset.sweep = sweep;   // for live redraw while dragging
+    p.dataset.spec = JSON.stringify(spec);          // for live redraw while dragging
+    // the sum or the word he wrote along the line ("$400 mil trade", "counsel")
+    if (e.amount) {
+      let deg = shape.ang * 180 / Math.PI;
+      if (deg > 90) deg -= 180; else if (deg < -90) deg += 180;
+      const note = mk("text", { "text-anchor": "middle", "font-size": (8.4 * LS).toFixed(1),
+        "font-family": HAND, fill: m.red ? RED : INK, "fill-opacity": 0.86,
+        stroke: PAPER, "stroke-width": 2.6, "paint-order": "stroke", "stroke-linejoin": "round",
+        transform: `translate(${shape.mx.toFixed(1)},${shape.my.toFixed(1)}) rotate(${deg.toFixed(1)})`, y: -3 });
+      note.textContent = e.amount;
+      note.dataset.s = e.s; note.dataset.o = e.o;
+      gNotes.appendChild(note);
+    }
     p.appendChild(mk("title", {})).textContent = `${a.label} → ${b.label} · ${e.type} (${e.drawn})${e.amount ? " · " + e.amount : ""}`;
     gArcs.appendChild(p);
   });
@@ -785,15 +872,18 @@ function drawSheet(keepView) {
   // ---- the title block, bottom left, the way he titled a sheet in pencil
   // (a traced sheet keeps the title he wrote on it himself)
   const tb = mk("g", { transform: `translate(34, ${H - 34})`, filter: "url(#ink)" });
-  if (state.traced) tb.setAttribute("display", "none");
-  const title = mk("text", { "font-size": 15, "letter-spacing": ".13em", fill: "#2f2a22",
-    "fill-opacity": .82, "font-family": HAND });
-  title.textContent = state.work.title.toUpperCase();
+  tb.setAttribute("class", "titleblock");
+  const tl = wrapName(state.work.title, 46, 3);
+  const title = mk("text", { "font-size": 19, fill: INK, "fill-opacity": .84, "font-family": HAND });
+  tl.forEach((line, i) => {
+    const ts = mk("tspan", { x: 0, y: (i - tl.length + 1) * 22 - 16 });
+    ts.textContent = line;
+    title.appendChild(ts);
+  });
   tb.appendChild(title);
-  const sub = mk("text", { y: 15, "font-size": 9.4, "letter-spacing": ".07em", fill: "#2f2a22",
-    "fill-opacity": .55, "font-family": HAND });
-  sub.textContent = `AFTER MARK LOMBARDI · ${state.nodes.length} NODES · ${state.edges.length} ARCS` +
-    (state.work.from ? ` · NARRATES ${state.work.from}–${state.work.to}` : "");
+  const sub = mk("text", { y: 2, "font-size": 11.5, fill: INK, "fill-opacity": .55, "font-family": HAND });
+  sub.textContent = `after Mark Lombardi · ${state.nodes.length} names, ${state.edges.length} arcs` +
+    (state.work.from ? ` · ${state.work.from}–${state.work.to}` : "");
   tb.appendChild(sub);
   sheet.appendChild(tb);
 
@@ -844,7 +934,7 @@ function redrawIncidentArcs(id) {
   for (const p of state.arcEls) {
     if (p.dataset.s === id || p.dataset.o === id) {
       const a = state.byId.get(p.dataset.s), b = state.byId.get(p.dataset.o);
-      if (a && b) p.setAttribute("d", arcBetween(a, b, +p.dataset.bulge, +p.dataset.sweep));
+      if (a && b) p.setAttribute("d", shapeOf(a, b, JSON.parse(p.dataset.spec)).d);
     }
   }
 }
@@ -1180,15 +1270,21 @@ function openLightbox(r) {
 function paintLegend() {
   const present = [...new Set(state.edges.map((e) => e.type))];
   const drawn = new Map(state.edges.map((e) => [e.type, e.drawn]));
-  $("legend").innerHTML = present.sort().map((t) => {
+  $("legend").innerHTML = present.sort().map((t, i) => {
     const m = markOf(t);
-    const stroke = m.red ? "#a4302a" : "#2f2a22";
-    const tip = m.tip === "arrow" ? ` marker-end="url(#lah)"` : "";
-    return `<li><svg width="46" height="14" viewBox="0 0 46 14">
-        <defs><marker id="lah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6"
-          orient="auto-start-reverse"><path d="M1 2 L9 5 L1 8" fill="none" stroke="${stroke}" stroke-width="1.4"/></marker></defs>
-        <path d="M2 11 Q23 -1 44 8" fill="none" stroke="${stroke}" stroke-width="1.2"
-          ${m.dash ? `stroke-dasharray="${m.dash}"` : ""}${tip}/>
+    const stroke = m.red ? RED : INK;
+    const head = `<marker id="lah${i}" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="7.5" markerHeight="6.5"
+      orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M1.5 1.8 L11 5 L1.5 8.2" fill="none"
+      stroke="${stroke}" stroke-width="0.95" stroke-linecap="round" stroke-linejoin="round"/></marker>`;
+    const bar = `<marker id="lbar${i}" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="8" markerHeight="8"
+      orient="auto" markerUnits="userSpaceOnUse"><path d="M5.4 1.2 L5.4 8.8 M8.2 1.2 L8.2 8.8" fill="none"
+      stroke="${stroke}" stroke-width="0.9" stroke-linecap="round"/></marker>`;
+    const tips = (m.tip === "arrow" || m.tip === "both" ? ` marker-end="url(#lah${i})"` : "") +
+      (m.tip === "both" ? ` marker-start="url(#lah${i})"` : "") +
+      (m.tip === "bar" ? ` marker-end="url(#lbar${i})"` : "");
+    return `<li><svg width="52" height="16" viewBox="0 0 52 16"><defs>${head}${bar}</defs>
+        <path d="M3 12 Q26 -1 49 9" fill="none" stroke="${stroke}" stroke-width="0.9" stroke-linecap="round"
+          ${m.dash ? `stroke-dasharray="${m.dash}"` : ""}${tips}/>
       </svg><span><b>${esc(t)}</b> — ${esc(drawn.get(t) || "")}</span></li>`;
   }).join("");
 }
@@ -1222,6 +1318,7 @@ async function openWork(iri, focusNode) {
     wc: parseInt(r.wc, 10) || 1, year: r.year ? parseInt(r.year, 10) : null,
   }));
   state.nodes.sort(byNodeId);
+  sheetKinds(iri, state.nodes);
   state.byId = new Map(state.nodes.map((d) => [d.id, d]));
   state.edges = arcs.map((r) => ({ s: r.s, o: r.o, type: r.type, drawn: r.drawn, amount: r.amount }));
 
@@ -1242,6 +1339,20 @@ async function openWork(iri, focusNode) {
 }
 
 /* --------------------------------------------------------------- the list */
+
+/* The digitization types a node per drawing; the graph keeps one type per actor,
+ * so a company can arrive as a Person because it is one on another sheet. A
+ * traced sheet knows what each of its nodes is on that sheet. */
+function sheetKinds(iri, nodes) {
+  const tr = TRACED[localName(iri)];
+  if (!tr || !tr.i) return;
+  const inst = new Set(tr.i), pers = new Set(tr.n || []);
+  for (const d of nodes) {
+    const id = localName(d.id);
+    if (inst.has(id)) d.kind = "Institution";
+    else if (pers.has(id)) d.kind = "Person";
+  }
+}
 
 const byNodeId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const thumbs = new Map();          // work IRI → { svg, ratio }
@@ -1274,13 +1385,20 @@ function paintWorks(filter) {
     li.dataset.w && li.addEventListener("click", () => openWork(li.dataset.w)));
 
   // the home sheet: every drawing as a card, each in its own proportions
-  $("cards").innerHTML = list.map((w) =>
+  const cardOf = (w) =>
     `<button class="hcard${on(w) ? " on" : ""}" data-w="${esc(w.w)}" title="${esc(w.title)}">` +
     `<span class="th" data-thumb="${esc(w.w)}" style="aspect-ratio:${ratioOf(w).toFixed(3)};background-color:${paperOf(w)}">${thumbHtml(w)}</span>` +
     `<span class="ht">${esc(w.title)}</span>` +
-    `<span class="hm">${metaOf(w)}` +
-    (tracedWorks.has(localName(w.w)) ? ` · <i>as he placed it</i>` : "") + `</span></button>`
-  ).join("") || `<p class="hempty">nothing matches</p>`;
+    `<span class="hm">${metaOf(w)}</span></button>`;
+  const his = list.filter((w) => tracedWorks.has(localName(w.w)));
+  const rest = list.filter((w) => !tracedWorks.has(localName(w.w)));
+  const file = (title, note, ws) => ws.length
+    ? `<h3>${title} <span>${ws.length}</span></h3><p class="fnote">${note}</p>` +
+      `<div class="cardrow">${ws.map(cardOf).join("")}</div>` : "";
+  $("cards").innerHTML =
+    file("As he placed them", "Every name where Lombardi wrote it, over the photograph of the sheet.", his) +
+    file("Redrawn", "His connections and his notation; the arrangement is the browser's.", rest) ||
+    `<p class="hempty">nothing matches</p>`;
   $("cards").querySelectorAll(".hcard").forEach((el) =>
     el.addEventListener("click", () => openWork(el.dataset.w)));
   $("homecount").textContent = list.length === state.works.length
@@ -1307,12 +1425,19 @@ function thumbOf(w, nodes, edges, tr) {
   } finally { [W, H, LS] = save; }
   const at = new Map(nodes.map((d) => [d.id, d]));
   let arcs = "", dots = "";
+  const mid = middleOf(nodes);
+  const taken = new Map();
+  if (tr && !tr.a) tr = Object.assign({}, tr, { a: (TRACED[localName(w.w)] || {}).a });
   edges.forEach((e, i) => {
     const a = at.get(e.s), b = at.get(e.o);
     if (!a || !b) return;
-    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    const k = (i % 2 ? 0.16 : -0.16);
-    arcs += `M${a.x.toFixed(0)} ${a.y.toFixed(0)}Q${(mx - (b.y - a.y) * k).toFixed(0)} ${(my + (b.x - a.x) * k).toFixed(0)} ${b.x.toFixed(0)} ${b.y.toFixed(0)}`;
+    const key = localName(e.s) + ">" + localName(e.o);
+    const fits = tr && tr.a && tr.a[key], nth = taken.get(key) || 0;
+    taken.set(key, nth + 1);
+    const turn = turnOf(a, b, mid) || { bulge: 0.14, sweep: i % 2 };
+    const spec = fits && fits[nth] !== undefined ? specFromFit(a, b, fits[nth])
+                                                 : { b: turn.sweep ? -turn.bulge : turn.bulge };
+    arcs += shapeOf({ x: a.x, y: a.y }, { x: b.x, y: b.y }, spec).d;
   });
   for (const d of nodes) dots += `M${d.x.toFixed(0)} ${d.y.toFixed(0)}h0`;
   const u = tw / 300;
@@ -1350,6 +1475,7 @@ async function buildThumbs() {
     await new Promise((r) => setTimeout(r, 0));
     const nodes = [...(nodesOf.get(w.w) || new Map()).values()].sort(byNodeId);
     if (!nodes.length) continue;
+    sheetKinds(w.w, nodes);
     const tr = tracedFromRows(placesOf.get(w.w)) || TRACED[localName(w.w)] || null;
     try { thumbs.set(w.w, thumbOf(w, nodes, arcsOf.get(w.w) || [], tr)); } catch (_) { continue; }
     const t = thumbs.get(w.w);
