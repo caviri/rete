@@ -113,6 +113,22 @@ or [Zenodo record 24131107](https://zenodo.org/records/24131107).
   the file's header and card). On a Hugging Face dataset with no file its own
   viewer can turn into a table, Retelens takes the viewer box at once instead
   of first waiting to see whether that viewer shows one.
+- **The first query.** On a file over 5 MB the viewer starts with its
+  lightest example query, not always the first one, and says which and why;
+  the others stay in the Query list, in the card's order. The file's card
+  (title, description, size, licence, source, its biggest classes) shows
+  while that query runs, from what opening the file already read.
+- **While a query runs** the box counts the bytes and requests read so far.
+  A SELECT shows its first rows as they are found, then how many it has
+  found; the result replaces them. A query with an aggregate or `ORDER BY`
+  has no row before its end. **Stop** (or `Esc`, when the focus is in the
+  viewer) ends it at once and keeps the rows it found. Picking another query
+  or graph does not wait for the running one. The Schema tab, a file's
+  About and search answer meanwhile from a second, lighter engine.
+- **What a query cost.** The query lists show what each query took the last
+  time it ran on this file ("1.7 s · 10 MB", "stopped after 8 s"). The
+  viewer uses it to pick the first query of the next visit. Only numbers
+  and a hash of the query are kept, in the browser.
 
 ## The example: the comarca de Antequera
 
@@ -183,9 +199,13 @@ is off and turns it on again.
 
 The engine reads lazily over HTTP `Range`. Zenodo limits how many requests a
 client makes, so Retelens reads Zenodo files in 1 MiB chunks and waits out a
-`429`. Chunks are kept in the browser (IndexedDB, up to 1 GiB), so a second
-visit to the same file costs one request. The popup's *Advanced* section sets
-the chunk size per site and clears the cache.
+`429`. On Hugging Face and other sites it reads exactly the ranges the engine
+asks for. Either way what it read is kept in the browser (IndexedDB, up to
+1 GiB, least recently used out), so a second visit reads little: dblp (2.2 GB)
+on Hugging Face shows its first result in under a second the second time, with
+one request. A file that changed at the same address (another size or ETag)
+is read again. A query that is stopped keeps nothing. The popup's *Advanced*
+section sets the chunk size per site and clears the cache.
 
 ## Privacy and permissions
 
@@ -210,7 +230,8 @@ archive (by default from `data.graphplaza.com`) when it is opened.
   error that names its format.
 - Private and gated files are not supported: no credentials are passed to the
   engine.
-- Reads are serial, and nothing cancels a running query.
+- Reads are serial. Stopping a query restarts its engine, which opens the
+  file again; another query waits for the running one to end or be stopped.
 - On GitHub, the page's rules can block pictures from other sites; Retelens
   says so and offers the file in its own viewer, where they load.
 - Tiles inside a `.rete` are found in format 0x05 files only: the later formats
