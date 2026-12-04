@@ -3756,3 +3756,12 @@ a.card-chip-iri:hover { border-color: var(--accent); }
 .card-json .n { color: var(--cm-num); }
 .card-json .b { color: var(--cm-kw); font-weight: 600; }
 .card-json .p { color: var(--muted); }
+
+/* Streamed rows: the first rows of a running remote SELECT. Information while
+   it runs (blue); after Cancel the kept rows are a part, so the note keeps the
+   ordinary caution colour. */
+.note.stream-note:not(.stream-stopped) {
+  border-color: var(--tint-blue-border);
+  background: var(--tint-blue);
+  color: var(--tint-blue-fg);
+}

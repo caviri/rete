@@ -159,19 +159,42 @@
                  : Promise.resolve(m.union ? g.query_opts(m.query, m.format, !!m.reason, true)
                                            : (m.reason ? g.query_reasoned(m.query, m.format) : g.query(m.query, m.format)));
   }
-  function _pagedQuery(g, m) {
-    var run = ASYNC ? wasm_bindgen.reteQueryRowsRemote(g, m.query, !!m.reason, !!m.union)
-                    : Promise.resolve().then(function () { return g.query_rows(m.query, !!m.reason, !!m.union); });
+  // A result handle's rows as the page wants them: the Table's first m.page
+  // rows, or every row for a view that draws them all (m.page 0).
+  function _fromHandle(run, g, m) {
     return Promise.resolve(run).then(function (h) {
       if (_rowsH) { try { _rowsH.free(); } catch (e) { /* ignore */ } }
       _rowsH = h;
-      return ASYNC ? wasm_bindgen.reteRowsPageRemote(h, 0, m.page) : h.page(0, m.page);
+      var limit = m.page > 0 ? m.page : h.len();
+      return ASYNC ? wasm_bindgen.reteRowsPageRemote(h, 0, limit) : h.page(0, limit);
     }, function (err) {
       // ASK, CONSTRUCT, DESCRIBE (or an engine without handles): the ordinary path.
       var msg = String((err && err.message) || err);
-      if (/result handle is for SELECT/.test(msg) || /query_rows is not a function/.test(msg)) return _plainQuery(g, m);
+      if (/result handle is for SELECT/.test(msg) || /query_rows(_stream)? is not a function/.test(msg)) return _plainQuery(g, m);
       throw err;
     });
+  }
+  function _pagedQuery(g, m) {
+    var run = ASYNC ? wasm_bindgen.reteQueryRowsRemote(g, m.query, !!m.reason, !!m.union)
+                    : Promise.resolve().then(function () { return g.query_rows(m.query, !!m.reason, !!m.union); });
+    return _fromHandle(run, g, m);
+  }
+  // A SELECT whose first rows reach the page while it runs
+  // (RemoteGraph.query_rows_stream): each batch is posted as a "rows" message,
+  // and the handle then serves the result as _pagedQuery's does. The callback
+  // only posts; it never calls back into the engine. null when this engine
+  // cannot stream (an older build), so the caller runs it the ordinary way.
+  function _streamQuery(g, m) {
+    var onRows = function (json) { self.postMessage({ type: "rows", id: m.id, json: json }); };
+    var run;
+    if (ASYNC) {
+      if (typeof wasm_bindgen.reteQueryRowsStreamRemote !== "function") return null;
+      run = wasm_bindgen.reteQueryRowsStreamRemote(g, m.query, !!m.reason, !!m.union, onRows, m.wanted, m.every);
+    } else {
+      if (typeof g.query_rows_stream !== "function") return null;
+      run = Promise.resolve().then(function () { return g.query_rows_stream(m.query, !!m.reason, !!m.union, onRows, m.wanted, m.every); });
+    }
+    return _fromHandle(run, g, m);
   }
   // NOTE: in async mode a wasm call must NEVER drive the generated wasm-bindgen
   // wrapper through the suspend/rewind loop — the wrapper re-marshals its args
@@ -285,7 +308,8 @@
         // wrapper re-marshals/unpacks on every suspend pass and corrupts the
         // asyncify session on big files (the null-function family).
         // m.union = the opt-in union-default-graph toggle → query_opts.
-        return (m.page > 0 ? _pagedQuery(g, m) : _plainQuery(g, m)).then(function (resStr) {
+        var run = (m.stream && _streamQuery(g, m)) || (m.page > 0 ? _pagedQuery(g, m) : _plainQuery(g, m));
+        return run.then(function (resStr) {
           var res = JSON.parse(resStr);
           var after = JSON.parse(g.stats());
           // Per-query physical traffic is the delta (a cache hit adds ~0); carry
@@ -778,6 +802,11 @@ self.onmessage = function (e) {
           if (remoteOnProgress) remoteOnProgress(m);
           return;
         }
+        if (m.type === "rows") {
+          const p = remotePending.get(m.id);
+          if (p && p.onRows) { try { p.onRows(m.json); } catch (err) { console.warn("streamed rows:", err); } }
+          return;
+        }
         if (m.type === "result") {
           const p = remotePending.get(m.id);
           if (!p) return;
@@ -808,13 +837,19 @@ self.onmessage = function (e) {
     return remoteReady;
   }
 
-  function remoteSparql(url, query, fmt, reason, union, page) {
+  // `onRows(json)`, when given, streams a SELECT: it gets the first
+  // STREAM_ROWS rows while the query runs, in batches (each the NEXT rows, the
+  // envelope of a page plus "total", the rows found so far, and
+  // "partial":true), then calls with no rows and the growing total. An
+  // aggregate or ORDER BY has no row before its end and never calls it.
+  function remoteSparql(url, query, fmt, reason, union, page, onRows) {
     return ensureRemoteWorker().then(() => new Promise((resolve, reject) => {
       const id = ++remoteSeq;
       state.remoteQueryStart = Date.now();
       state.liveRemoteFetch = { requests: 0, bytes: 0, at: Date.now() };
-      remotePending.set(id, { resolve, reject });
-      remoteWorker.postMessage({ type: "query", id, url, query, format: fmt || "table", reason: !!reason, union: !!union, page: page || 0 });
+      remotePending.set(id, { resolve, reject, onRows: onRows || null });
+      remoteWorker.postMessage({ type: "query", id, url, query, format: fmt || "table", reason: !!reason, union: !!union, page: page || 0,
+        stream: !!onRows, wanted: STREAM_ROWS, every: STREAM_EVERY_MS });
     }));
   }
 
@@ -5338,6 +5373,11 @@ self.onmessage = function (e) {
   // How many rows a table shows before its "Show more" button, and how many
   // each click reveals.
   const TABLE_PAGE = 500; // rows a table holds; a remote table run decodes just these
+  // A remote SELECT shows its first rows while it runs: this many, decoded as
+  // they surface (decoding reads their terms, so only what is shown), handed
+  // over at most this often.
+  const STREAM_ROWS = 100;
+  const STREAM_EVERY_MS = 250;
   const TABLE_HEAD_ROWS = 12;
   const TABLE_MORE_STEP = 50;
 
@@ -8879,7 +8919,54 @@ self.onmessage = function (e) {
       const meta = (CATALOG.datasetMeta && CATALOG.datasetMeta[state.dataset]) || {};
       const ofSize = meta.size ? " of " + meta.size : "";
       let lastReq = 0, lastBytes = 0, sessionBytes = 0;
+      // Streamed rows: a SELECT's first rows (STREAM_ROWS of them) show while
+      // it runs, in the chosen view (Tiles and the remote Graph as a table),
+      // and the result replaces them when it ends. After Cancel they stay. An
+      // aggregate or ORDER BY has no row before its end, so it shows none.
+      const streamOn = fmt !== "ttl" && fmt !== "jsonld";
+      let streamed = null; // { vars, rows, total, dirty }
+      const onRows = (json) => {
+        let env;
+        try { env = JSON.parse(json); } catch (_e) { return; }
+        if (!streamed) streamed = { vars: [], rows: [], total: 0, dirty: false };
+        // SELECT * names the variables bound so far, so the list can grow.
+        if (Array.isArray(env.vars) && env.vars.length >= streamed.vars.length) streamed.vars = env.vars;
+        if (Array.isArray(env.rows) && env.rows.length) {
+          for (const row of env.rows) streamed.rows.push(row);
+          streamed.dirty = true;
+        }
+        streamed.total = Math.max(streamed.total, Number(env.total) || 0, streamed.rows.length);
+      };
+      // Never "row(s)" while the query runs: that is how the result line,
+      // and every check that waits for it, says the query has ended.
+      const rowsWord = (n) => `${n.toLocaleString()} row${n === 1 ? "" : "s"}`;
+      const streamNoteText = (stopped) => {
+        const n = streamed.rows.length, total = streamed.total;
+        const found = total > n ? ` · ${total.toLocaleString()} found so far` : "";
+        return stopped
+          ? `Stopped: the first ${rowsWord(n)} the query found` +
+            (total > n ? ` (it had found ${total.toLocaleString()})` : "") + ". Run again for the whole result."
+          : `The first ${rowsWord(n)} while the query runs${found}. The result replaces them when it ends.`;
+      };
+      // Draw the rows that arrived since the last tick; between batches only
+      // the count moves.
+      const paintStreamed = (stopped) => {
+        if (!streamed || !streamed.rows.length) return;
+        if (streamed.dirty || stopped) {
+          streamed.dirty = false;
+          renderResult({ kind: "select", vars: streamed.vars, rows: streamed.rows },
+            fmt === "graph" || fmt === "tiles" ? "table" : fmt);
+          $("out").insertAdjacentHTML("afterbegin", `<div class="note stream-note" role="status"></div>`);
+        }
+        const note = $("out").querySelector(".stream-note");
+        if (note) {
+          note.textContent = streamNoteText(stopped);
+          note.classList.toggle("stream-stopped", !!stopped);
+        }
+      };
       const showProg = () => {
+        paintStreamed(false);
+        const rowsSoFar = streamed && streamed.total ? ` · found ${streamed.total.toLocaleString()} so far` : "";
         const dt = (performance.now() - t0) / 1000;
         // Technical only — no dataset title (it's already named in the header/chip).
         // A counter frozen at "0 B fetched" reads as a failure, but on a warm
@@ -8889,12 +8976,12 @@ self.onmessage = function (e) {
         // report only what is known: 0 completed fetches + what the session
         // already holds — instead of leaving a dead zero to be read as an error.
         if (lastReq === 0 && sessionBytes > 0 && dt > 1.5) {
-          $("qmeta").textContent = `⏳ querying · 0 new request(s) — working over ` +
+          $("qmeta").textContent = `⏳ querying${rowsSoFar} · 0 new request(s) — working over ` +
             `${formatBytes(sessionBytes)} already fetched this session` +
             `${union ? " (⛁ all graphs: merging the union)" : ""} · ${dt.toFixed(1)}s`;
           return;
         }
-        $("qmeta").textContent = `⏳ querying · ${lastReq} request(s) · ` +
+        $("qmeta").textContent = `⏳ querying${rowsSoFar} · ${lastReq} request(s) · ` +
           `${formatBytes(lastBytes)}${ofSize} fetched · ${dt.toFixed(1)}s`;
       };
       const runBtn = $("run");
@@ -8936,7 +9023,12 @@ self.onmessage = function (e) {
       // The Table shows TABLE_PAGE rows and no more, so a table run decodes just
       // those (a SELECT; the worker runs anything else the ordinary way). The
       // other views derive from every row: they keep the whole result.
-      const invokeRemote = () => remoteSparql(state.remote.url, q, remoteFmt, reason, union, fmt === "table" ? TABLE_PAGE : 0);
+      // A retry (the reliable-reader fallback below) starts its stream afresh.
+      const invokeRemote = () => {
+        if (streamed) $("out").innerHTML = netSpinner("querying remote…");
+        streamed = null;
+        return remoteSparql(state.remote.url, q, remoteFmt, reason, union, fmt === "table" ? TABLE_PAGE : 0, streamOn ? onRows : null);
+      };
       invokeRemote().catch((e) => {
         const msg = String((e && e.message) || e);
         // Asyncify can also trap on particular valid query shapes in desktop
@@ -8992,7 +9084,11 @@ self.onmessage = function (e) {
         if (e && e.log) state.lastRemoteLog = e.log;
         updateReqLogBtn();
         const msg = String(e.message || e);
-        if (msg === "cancelled") {
+        if (msg === "cancelled" && streamed && streamed.rows.length) {
+          // Keep what the query had found: the first rows, said to be a part.
+          paintStreamed(true);
+          $("qmeta").textContent = `cancelled · ${rowsWord(streamed.rows.length)} kept`;
+        } else if (msg === "cancelled") {
           $("qmeta").textContent = "cancelled";
           $("out").innerHTML = `<div class="note">Query cancelled — the worker was stopped. Run again to retry.</div>`;
         } else if (IS_IOS && state.asyncReadsOn && (/maximum call stack/i.test(msg) || isEngineTrap(msg))) {
