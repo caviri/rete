@@ -756,6 +756,9 @@ pub(crate) struct InputTap {
     pub bytes: std::rc::Rc<std::cell::Cell<u64>>,
     pub hasher: std::rc::Rc<std::cell::RefCell<blake3::Hasher>>,
     pub gzip: std::rc::Rc<std::cell::Cell<bool>>,
+    /// The digest of an input a resumed build did not read again (its first
+    /// run's, from the checkpoint).
+    pub fixed: std::rc::Rc<std::cell::RefCell<Option<String>>>,
 }
 
 impl InputTap {
@@ -766,6 +769,7 @@ impl InputTap {
             bytes: Default::default(),
             hasher: Default::default(),
             gzip: Default::default(),
+            fixed: Default::default(),
         }
     }
 
@@ -775,7 +779,9 @@ impl InputTap {
             format: self.format.into(),
             compression: self.gzip.get().then(|| "gzip".into()),
             bytes: Some(self.bytes.get()),
-            blake3: Some(self.hasher.borrow().finalize().to_hex().to_string()),
+            blake3: Some(self.fixed.borrow().clone().unwrap_or_else(|| {
+                self.hasher.borrow().finalize().to_hex().to_string()
+            })),
         }
     }
 }

@@ -55,6 +55,14 @@ pub const STATE_VERSION: u32 = 1;
 /// `sysexits.h`, "try again".
 pub const EXIT_RESUMABLE: i32 = 75;
 
+static CHECKPOINTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this process has a checkpoint on disk (written, or resumed from):
+/// what a signal handler asks to know whether the build it stops is resumable.
+pub fn checkpoint_exists() -> bool {
+    CHECKPOINTED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 const STATE_FILE: &str = "state.json";
 const STATE_TMP: &str = "state.json.tmp";
 const LOCK_FILE: &str = "lock";
@@ -486,6 +494,19 @@ pub fn spill_dir_for(parent: &Path, output: &Path) -> PathBuf {
     parent.join(format!(".rete-extbuild-resume-{}", &h.to_hex()[..16]))
 }
 
+/// Whether a stopped build of `output` left a resumable state in `parent`.
+pub fn has_state(parent: &Path, output: &Path) -> bool {
+    spill_dir_for(parent, output).join(STATE_FILE).exists()
+}
+
+/// The stage and checkpoint count of the stopped build of `output`, for a
+/// message: `None` without a state.
+pub fn state_summary(parent: &Path, output: &Path) -> Option<(String, u64)> {
+    let t = std::fs::read_to_string(spill_dir_for(parent, output).join(STATE_FILE)).ok()?;
+    let s: State = serde_json::from_str(&t).ok()?;
+    Some((s.stage.name().to_string(), s.checkpoints))
+}
+
 /// Delete the resumable spill of `output` in `parent` (`--discard-spill`).
 /// `Ok(None)` when there is none; an error when another process holds it.
 pub fn discard_spill(parent: &Path, output: &Path) -> std::io::Result<Option<PathBuf>> {
@@ -499,6 +520,15 @@ pub fn discard_spill(parent: &Path, output: &Path) -> std::io::Result<Option<Pat
             "{} is in use by a running build",
             dir.display()
         )));
+    }
+    // The output's working name, if the stopped build had one, goes with it.
+    if let Some(partial) = std::fs::read_to_string(dir.join(STATE_FILE))
+        .ok()
+        .and_then(|t| serde_json::from_str::<State>(&t).ok())
+        .map(|s| s.partial)
+        .filter(|p| !p.is_empty())
+    {
+        let _ = std::fs::remove_file(partial);
     }
     drop(lock);
     std::fs::remove_dir_all(&dir)?;
@@ -644,7 +674,7 @@ impl Journal {
                     committed: true,
                 };
                 j.restore()?;
-                j.state.budget_bytes = budget_bytes;
+                CHECKPOINTED.store(true, std::sync::atomic::Ordering::SeqCst);
                 Ok(Opened {
                     journal: j,
                     resumed: true,
@@ -828,6 +858,7 @@ impl Journal {
         // 4. what the new checkpoint no longer holds can go
         prune_keep(&self.keep, &self.state.files);
         self.committed = true;
+        CHECKPOINTED.store(true, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
 

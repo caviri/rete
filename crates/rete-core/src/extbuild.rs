@@ -513,7 +513,9 @@ where
                     o.journal.state.budget_bytes >> 20
                 );
             }
-            (tmp, Some(o.journal), stage)
+            let mut journal = o.journal;
+            journal.state.budget_bytes = budget;
+            (tmp, Some(journal), stage)
         }
     };
     // `done(s)`: the stage `s` was finished before this run began.
@@ -538,6 +540,9 @@ where
     let working_cap = (chunk_phase as f64 * CHUNK_WORKING_FRACTION) as u64;
     #[cfg(test)]
     let working_cap = TEST_WORKING.with(|c| c.get()).unwrap_or(working_cap);
+    // Test knob (the CLI's tests cannot reach the thread-locals above): cut the
+    // chunks at this many bytes, whatever the budget.
+    let chunk_budget = test_knob("RETE_TEST_CHUNK_BYTES").unwrap_or(chunk_budget);
     if opts.input_memory > 0 {
         eprintln!(
             "extbuild: budget {} MiB, {} MiB of it for reading the input -> chunk target {} MiB, \
@@ -758,6 +763,10 @@ where
     let (run_len, quad_run_len) = TEST_RUNS
         .with(|c| c.get())
         .unwrap_or((run_len, quad_run_len));
+    let (run_len, quad_run_len) = match test_knob("RETE_TEST_RUN_ROWS") {
+        Some(n) => (n as usize, n as usize),
+        None => (run_len, quad_run_len),
+    };
     let first = opts
         .perms
         .iter()
@@ -1269,6 +1278,13 @@ fn core_fingerprint(opts: &ExternalBuildOptions) -> std::collections::BTreeMap<S
         put(var, std::env::var(var).unwrap_or_default());
     }
     m
+}
+
+/// A number from a test knob environment variable (`RETE_TEST_CHUNK_BYTES`,
+/// `RETE_TEST_RUN_ROWS`): a build's chunks and sort runs cut small, so that a
+/// test of the CLI with a small input has many of each. Never set in use.
+fn test_knob(name: &str) -> Option<u64> {
+    std::env::var(name).ok()?.trim().parse().ok().filter(|&n| n > 0)
 }
 
 /// A statement into the running digest of what the sealed chunks hold.
