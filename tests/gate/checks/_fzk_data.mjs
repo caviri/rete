@@ -1,8 +1,8 @@
 // Routing of the three FZK-Haus data sets that change with the page (services, weather, land), shared by the check_building*.mjs checks. All three are published
-// (services 2026-12-04 is local only until uploaded; 2026-12-03 is published, weather 2026-11-29, land 2026-12-04 is local only too, 2026-11-30 is published); the folders below route a version that is not.
+// (services 2026-12-04, weather 2026-11-29, land 2026-12-04); the folders below route a version that is not.
 //   FZK_SYSTEMS_DIR  folder holding fzk-haus-systems-2026-12-04.json|.rete   (answers the two services URLs)
 //   FZK_WEATHER_DIR  folder holding fzk-haus-weather-2026-11-29.json|.rete   (answers the two weather URLs)
-//   FZK_LAND_DIR     folder holding fzk-haus-land-2026-12-04.json|.rete        (answers the two land URLs: terrain, covers, soils, plants, roots, growth, phenology, the garden; local only until uploaded)
+//   FZK_LAND_DIR     folder holding fzk-haus-land-2026-12-04.json|.rete        (answers the two land URLs: terrain, covers, soils, plants, roots, growth, phenology, the garden)
 // A variable that is not set leaves the live R2 address alone (what CI does).
 // routeFzkData(page | context, { systems: false }) answers the services URLs with a 404, { weather: false } the weather ones, { land: false } the land ones:
 // the page then runs as the plain house viewer.

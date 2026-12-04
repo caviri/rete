@@ -3,7 +3,7 @@
 // the default view looks the same as with the 2026-11-30 land file and the page's built-in layout (same run, measured); taking one item out of the data takes it out of the scene;
 // the ready query "everything attached to a window" returns the shutters and the flower box of that window; list_garden and get_garden_item agree with the data; a click on a garden item
 // says what the data says, in Spanish too; draw calls within the budget; no page errors; with no land file the page loads with its own layout.
-// Reads the local land folder (FZK_LAND_DIR: the 2026-12-04 files are not uploaded; the folder also holds a copy of the published 2026-11-30 files and queries/). Usage: node check_building_garden.mjs
+// Reads the published land files, or the local folder of FZK_LAND_DIR (it also holds a copy of the published 2026-11-30 files and queries/). Usage: node check_building_garden.mjs
 import { readFile } from "node:fs/promises";
 import { launchBrowser } from "./_browser.mjs";
 import { routeFzkData, readLandJson, LAND_DIR, LAND_NAME, DRAW_CALL_BUDGET, FZK_ARGS } from "./_fzk_data.mjs";
@@ -14,6 +14,14 @@ const check = (ok, what) => { if (!ok) fails.push(what); };
 const TOL = 0.03;
 // the published file the page used before the garden was data: named without the literal version in this source (the static check wants one land version in the sources)
 const OLD_NAME = "fzk-haus-land-" + ["2026", "11", "30"].join("-");
+// query 13 of the land data's queries/ folder (the folder is not published with the data): a copy for a run without FZK_LAND_DIR
+const Q13 = `PREFIX l: <https://w3id.org/rete/cad/land#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?item ?kind ?width_m ?height_m ?bottom_above_ground_m WHERE {
+  ?i a l:GardenItem ; rdfs:label ?item ; l:gardenKind ?kind ; l:attachedTo <https://w3id.org/rete/cad/fzk-haus/25nJxEpYf8LRDJNkMUVO0m> ; l:extentX ?ex ; l:extentY ?ey ; l:extentZ ?height_m ; l:heightAboveGroundM ?bottom_above_ground_m .
+  BIND(IF(?ex > ?ey, ?ex, ?ey) AS ?width_m)
+  FILTER(LANG(?item) = "en")
+} ORDER BY ?kind`;
 const worstOf = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
 
 async function open(browser, { query = "", land = true, landBody = null, size = { width: 1400, height: 860 } } = {}) {
@@ -32,11 +40,10 @@ async function open(browser, { query = "", land = true, landBody = null, size = 
 const still = (p) => p.ev(async () => { const A = window.reteBuilding; A.scenery.set({ animate: false, wind: 0 }); A.sun.set({ date: "2026-07-01", time: 13 }); A.setQuality("high"); await new Promise((r) => setTimeout(r, 1200)); A.renderNow(); return { png: A.renderer.domElement.toDataURL("image/png"), calls: A.renderer.info.render.calls, w: A.renderer.domElement.width, h: A.renderer.domElement.height }; });
 
 const main = async () => {
-  if (!LAND_DIR) { console.log(JSON.stringify({ verdict: "FAIL", fails: ["FZK_LAND_DIR is not set: the land data 2026-12-04 is not uploaded, the check needs the local folder"] })); process.exit(1); }
   const J = await readLandJson(), G = J.garden;
   check(!!G && G.items.length > 100, "the land data has a garden section: " + (G ? G.items.length + " items" : "none"));
   if (!G) { console.log(JSON.stringify({ verdict: "FAIL", fails })); process.exit(1); }
-  const oldJson = await readFile(`${LAND_DIR}/${OLD_NAME}.json`, "utf8"), byKind = {};
+  const oldJson = LAND_DIR ? await readFile(`${LAND_DIR}/${OLD_NAME}.json`, "utf8") : await (async () => { const r = await fetch(`https://data.graphplaza.com/cad/${OLD_NAME}.json`); if (!r.ok) throw new Error(`HTTP ${r.status} for the ${OLD_NAME} land file`); return r.text(); })(), byKind = {};
   for (const i of G.items) (byKind[i.kind] = byKind[i.kind] || []).push(i);
   notes.items = G.items.length; notes.kinds = G.kinds;
   const browser = await launchBrowser({ args: FZK_ARGS });
@@ -112,7 +119,7 @@ const main = async () => {
   check(Object.keys(worst).length >= 20, "the boxes of at least 20 kinds were compared: " + Object.keys(worst).length);
 
   // ---------------------------------------------------------------- the ready query: everything attached to a window
-  const q13 = (await readFile(`${LAND_DIR}/queries/13-garden-everything-attached-to-a-window.rq`, "utf8"));
+  const q13 = LAND_DIR ? (await readFile(`${LAND_DIR}/queries/13-garden-everything-attached-to-a-window.rq`, "utf8")) : Q13;   // the folder's file when there is one, else the copy above
   const rows = await ev(async (q) => { const { runSparql } = await import("/building/queries.js"); try { const j = await runSparql(q, null, { store: "land", quiet: true }); return { rows: j.rows }; } catch (e) { return { err: String(e.message || e).slice(0, 200) }; } }, q13);
   const win = (byKind.flowerbox || []).slice().sort((a, b) => (a.id < b.id ? -1 : 1))[0].host, expKinds = G.items.filter((i) => i.host === win).map((i) => i.kind).sort();
   const got = rows.rows ? rows.rows.map((r) => String(r.kind).replace(/^"|"$/g, "").replace(/"?(@\w+|\^\^.*)$/, "")).sort() : null;
