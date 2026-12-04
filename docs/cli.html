@@ -787,7 +787,19 @@ pass works on ids and reads its strings back from the finished file. Up to
 0.4.0 the merge also kept every chunk's id remap table until the last chunk was
 rewritten, 4 B per chunk-local term: 15.0 GB for half of OpenCitations Meta,
 which is why that graph had to be split.</p>
-<p><strong>Its spill is compressed, and holds the statements once.</strong> Every spill file
+<p><strong>Stopping and resuming (<code>--resume</code>, <code>--discard-spill</code>, <code>--no-checkpoint</code>).</strong> A memory-bounded build with an output file checkpoints as it goes, so a build that was stopped (SIGTERM, Ctrl-C, a crash, a full disk, a reboot) continues instead of starting over. Its spill lives in a directory named from the output's absolute path (<code>&lt;tmp-dir&gt;/.rete-extbuild-resume-&lt;hash&gt;</code>), with a <code>state.json</code> beside the files. On any stop the spill is kept and the command prints one line, <code>resume with: rete build … --resume</code>, and exits with <strong>75</strong>; on success the spill is deleted. <code>--resume</code> continues the build of the same output; <code>--discard-spill</code> deletes the spill of that output and builds from scratch; a plain build of an output that has a resumable spill refuses and names both. <code>--no-checkpoint</code> keeps the old behaviour (nothing is retained for a resume). <code>state.json</code> is written atomically and synced, and holds the state version, the engine version and source revision, the stage reached, the build's output-affecting options, each input's size, modification time and BLAKE3 digest, every spill file's size and BLAKE3 digest, and the peak and current RSS of each stage. A resume refuses, naming the field with its old and new values, if the version, any option or any input differs; a spill file that is missing, short or altered is refused by name. <code>--memory-budget-mb</code> is the one option a resume may change (the output does not depend on it). Resumed or not, the file has the same bytes as an uninterrupted build apart from the build record (timings, RSS), which describes the run that wrote it.</p>
+<p>What is checkpointed, and what a resume repeats:</p>
+<table><thead><tr><th>Stage</th><th>Checkpoint</th><th>A resume repeats</th></tr></thead><tbody>
+<tr><td>Chunking</td><td>every sealed chunk</td><td>re-reads the input and skips the statements already in sealed chunks (parse only, checked against a running digest); the unsealed tail of one chunk is re-parsed</td></tr>
+<tr><td>Dictionary merge</td><td>every two minutes inside the one k-way pass (the merge writes its outputs sequentially: the checkpoint records the first unhandled term of each space, every output file's length and BLAKE3, and each chunk's remap counters), and when it ends</td><td>reads the checkpointed outputs back to verify them, cuts them to their checkpointed length, skips each chunk's term files past the recorded terms (decoding only), and continues; at most two minutes of merging, plus the predicate merge and the section encoding (not checkpointed), are redone</td></tr>
+<tr><td>Remap</td><td>when the first permutation's runs are written</td><td>the whole remap, if stopped inside it</td></tr>
+<tr><td>Text index</td><td>when its sections are written</td><td>the text pass</td></tr>
+<tr><td>Permutations</td><td>each permutation, once its section is written</td><td>the permutation in progress; the first permutation restarts from the remap checkpoint</td></tr>
+<tr><td>Quad index, labels and schema, card</td><td>each, when done</td><td>the one in progress</td></tr>
+<tr><td>Final write</td><td>none</td><td>the write (a <code>.partial</code> file, deleted and rewritten; the copy deletes spill files as it goes, so the checkpointed files are kept as second hard links until the write ends)</td></tr>
+</tbody></table>
+<p>Chunk files and the checkpointed files are hard-linked into <code>keep/</code>, so a stage can delete its inputs and a resume still finds the exact checkpoint; this costs no copy, but a file stays on disk until the next checkpoint no longer needs it, which raises the spill peak (see the measurements below). Not resumable: a build from stdin (it checkpoints nothing and <code>--resume</code> is refused; the input cannot be read again), and <code>rete convert</code> and <code>rete merge</code>, which have no <code>--resume</code>. A stop inside a stage other than chunking or the dictionary merge loses that stage's work; the longest is the remap. SIGTERM and SIGINT stop at the next safe point and exit 75; SIGKILL and power loss resume from the last checkpoint.
+<strong>Its spill is compressed, and holds the statements once.</strong> Every spill file
 goes through zstd at a fast level, in independent blocks: the statements as
 sorted runs of delta-varint ids (1.6 B per statement in a chunk, about 2 B in a
 sort run, instead of 12), the chunk term files front-coded (16% of their raw
@@ -2643,6 +2655,7 @@ unsupported <code>.rete</code>, HTTP failure, ignored <code>Range</code>, or uns
 <li><code>2</code> — command-line usage error reported by Clap.</li>
 <li><code>3</code> — the command completed its requested check, but the graph failed it:
 SHACL non-conformance or reasoning incoherence.</li>
+<li><code>75</code> — <code>rete build --memory-budget-mb</code> stopped (a signal, an I/O error, a full disk) with a checkpoint kept; the last line says how to resume it (<code>--resume</code>).</li>
 </ul>
 
       </article>
