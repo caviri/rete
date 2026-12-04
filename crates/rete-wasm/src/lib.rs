@@ -173,16 +173,18 @@ pub fn build_with_card(text: &str, format: &str, card_json: &str) -> Result<Vec<
 /// [`build_with_card`], reading Turtle/TriG `<< … >>` in the named surface —
 /// the browser half of `rete build --quoted-triple-syntax`, same two values:
 ///
-/// - `"rdf-star"` (or `""`): `<< s p o >>` is a quoted triple. Byte-identical
-///   to [`build_with_card`].
-/// - `"rdf12"`: the **RDF 1.2** reader. `<<( s p o )>>` is a triple term,
-///   `<< s p o >>` a reifier (a blank node `rdf:reifies` the triple term),
-///   `{| … |}` an annotation, `"…"@lang--dir` a directional literal.
+/// - `"rdf12"` (or `""`, the default): the **RDF 1.2** reader. `<<( s p o )>>`
+///   is a triple term, `<< s p o >>` a reifier (a blank node `rdf:reifies` the
+///   triple term), `{| … |}` an annotation, `"…"@lang--dir` a directional
+///   literal. Byte-identical to [`build_with_card`].
+/// - `"rdf-star"`: `<< s p o >>` is a quoted triple, as every release before
+///   0.8 read it by default.
 ///
 /// The same Turtle file is two different graphs under the two values, and
-/// nothing in the bytes says which was meant, so the caller chooses. N-Triples
-/// and N-Quads ignore the choice (their reader takes both spellings). Anything
-/// else is refused by name.
+/// nothing in the bytes says which was meant, so the caller can choose (see
+/// [`reifier_notice`] for telling a caller who did not). N-Triples and N-Quads
+/// ignore the choice (their reader takes both spellings). Anything else is
+/// refused by name.
 #[wasm_bindgen]
 pub fn build_with_card_syntax(
     text: &str,
@@ -200,6 +202,22 @@ pub fn build_with_card_syntax(
         })?
     };
     build_card_surface(text, format, card_json, surface)
+}
+
+/// Does this Turtle/TriG text use `<< s p o >>` with no `VERSION` directive? Under
+/// the default RDF 1.2 surface that is read as a reifier, which is not what an
+/// RDF-star author meant. A host that did not choose a surface should show
+/// [`reifier_notice_text`] when this is true.
+#[wasm_bindgen]
+pub fn reifier_notice(text: &str) -> bool {
+    rete_core::ingest::reifier_notice(text)
+}
+
+/// The sentence to show when [`reifier_notice`] is true; the caller finishes it
+/// with its own spelling of the opt-out (`quotedTripleSyntax: "rdf-star"`).
+#[wasm_bindgen]
+pub fn reifier_notice_text() -> String {
+    rete_core::ingest::RDF12_REIFIER_NOTICE.to_string()
 }
 
 fn build_card_surface(

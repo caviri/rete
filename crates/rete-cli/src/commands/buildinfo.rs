@@ -353,6 +353,11 @@ pub(crate) struct Counts {
     /// none; a `--strict` build that finished had none).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invalid_iris: Option<InvalidIris>,
+    /// Inputs read as RDF 1.2 under the default `--quoted-triple-syntax` that used
+    /// `<< s p o >>` and carried no version directive: each got a stderr
+    /// warning that it may have been written for RDF-star. Absent when none did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reifier_notices: Option<u64>,
 }
 
 /// The `--strict` audit's tally (`rete_core::IriReport`).
@@ -1219,6 +1224,7 @@ pub(crate) fn counts(
             repairable: iri.repairable(),
             unrepairable: iri.unrepairable(),
         }),
+        reifier_notices: Some(super::build::reifier_notices()).filter(|&n| n > 0),
     }
 }
 
@@ -2425,6 +2431,14 @@ pub(crate) fn format_build_info(info: &BuildInfo) -> String {
             thousands(c.named_graphs),
             thousands(c.terms)
         );
+        if let Some(n) = c.reifier_notices {
+            let _ = writeln!(
+                out,
+                "{I}{:<12}: {} input(s) had `<< s p o >>` read as an RDF 1.2 reifier with no                  VERSION directive; `--quoted-triple-syntax rdf-star` reads a quoted triple",
+                "quoted trip.",
+                thousands(n)
+            );
+        }
         if let Some(b) = &c.invalid_iris {
             let _ = writeln!(
                 out,
@@ -2850,6 +2864,7 @@ mod tests {
                 repairable: u64::MAX,
                 unrepairable: u64::MAX,
             }),
+            reifier_notices: Some(u64::MAX),
         });
         info.params.codec = Some("zstd".into());
         let reserve = info.reserve_bytes(Pending::Write, &rec);

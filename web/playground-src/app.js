@@ -10192,11 +10192,11 @@ self.onmessage = function (e) {
   const VALIDATE_CAP = 3_000_000; // ~3 MB of text — above this, validate on build only
   let validateTimer = null;
   function firstLine(s) { return String(s).split("\n")[0].replace(/^Error:\s*/, "").slice(0, 140); }
-  // The engine appends a CLI-worded hint (`--quoted-triple-syntax rdf12`) on a
-  // second line when an RDF-star parse fails on `<<(`, and firstLine drops it.
-  // Say the same thing in this page's own terms.
+  // The engine appends a CLI-worded hint on a second line when an RDF-star
+  // parse fails on `<<(`, and firstLine drops it. Say the same thing in this
+  // page's own terms.
   function rdf12Advice(e) {
-    return /--quoted-triple-syntax rdf12/.test(String(e))
+    return /this input contains `<<(`, the RDF 1.2/.test(String(e))
       ? " — this looks like RDF 1.2 (it contains <<( … )>>): set Quoted triples to RDF 1.2."
       : "";
   }
@@ -10251,8 +10251,8 @@ self.onmessage = function (e) {
     // live syntax-validation path can share this function without paying for a
     // card it does not care about.
     // Turtle/TriG `<< … >>` is read in the surface the "Quoted triples" select
-    // names — RDF-star by default, byte-identical to `build_with_card`.
-    const qts = ($("buildQtSyntax") || {}).value || "rdf-star";
+    // names — RDF 1.2 by default, byte-identical to `build_with_card`.
+    const qts = ($("buildQtSyntax") || {}).value || "rdf12";
     return W().build_with_card_syntax(parts.join("\n"), buildFmt, cardJson || "", qts);
   }
 

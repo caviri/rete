@@ -170,12 +170,12 @@ In Turtle and TriG, `<< s p o >>` is a quoted triple under RDF-star and a
 ```r
 ttl <- '@prefix ex: <http://example.org/> .
 ex:alice ex:says <<( ex:bob ex:knows ex:carol )>> .'
-g <- rete_open(rete_build(ttl, "ttl", quoted_triple_syntax = "rdf12"))
+g <- rete_open(rete_build(ttl, "ttl"))
 ```
 
-`"rdf-star"` (the default) reads what every earlier release read; `"rdf12"`
-reads `<<( s p o )>>` triple terms, `<< … >>` reifiers and `{| … |}`
-annotations. N-Triples, N-Quads and RDF/XML ignore it. `rete_card(g)$signals$quoted_triples`
+`"rdf12"` (the default since 0.8.0) reads `<<( s p o )>>` triple terms,
+`<< … >>` reifiers and `{| … |}` annotations; `"rdf-star"` reads what every
+earlier release read by default. N-Triples, N-Quads and RDF/XML ignore it. `rete_card(g)$signals$quoted_triples`
 says whether a file holds quoted triples and which surfaces `rete export` can
 write them in, measured from the header on read, so every existing file
 answers it. (The R client has no RDF text export; use `rete export`.)

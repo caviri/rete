@@ -81,8 +81,8 @@ anything on `oxttl` 0.1).
 ways too:
 
 ```sh
-rete build claims.ttl -o claims.rete                               # << s p o >> is a quoted triple
-rete build claims.ttl -o claims.rete --quoted-triple-syntax rdf12  # << s p o >> is a REIFIER
+rete build claims.ttl -o claims.rete                                 # << s p o >> is a REIFIER
+rete build claims.ttl -o claims.rete --quoted-triple-syntax rdf-star # << s p o >> is a quoted triple
 ```
 
 Those two commands read the same file into **different graphs**, and both are
@@ -90,22 +90,13 @@ right — RDF-star and RDF 1.2 assign that syntax different meanings, and nothin
 in the bytes says which. `rdf12` additionally reads RDF 1.2's `<<( s p o )>>`
 triple terms, `{| … |}` annotations and `"…"@lang--dir` literals.
 
-The **input** default is `rdf-star`, not `rdf12`, and the asymmetry with the
-export default is deliberate. An RDF-star file read as RDF 1.2 *parses* and
-gives you the wrong graph; an RDF 1.2 file read as RDF-star cannot parse at all,
-because `<<(` is RDF 1.2's alone — and rete names the flag in the error:
-
-```
-Error: claims.ttl: turtle: Parser error at line 2 column 13: ( is not a valid RDF quoted triple subject: (
-hint: this input contains `<<(`, the RDF 1.2 triple-term syntax — which is what `rete export`
-writes by default. Reading it takes `--quoted-triple-syntax rdf12`; the default, `rdf-star`,
-reads `<< s p o >>` as a quoted triple instead.
-```
-
-Only one of the two mistakes is recoverable, so the default is the one that
-makes the other one loud. The price is that rete's own default TriG/Turtle dump
-needs `--quoted-triple-syntax rdf12` to come back in; `--format nq` needs
-nothing, and neither does an `--quoted-triple-syntax rdf-star` dump.
+The **input** default is `rdf12`, like the export default, so `rete export` →
+`rete build` reproduces the graph with no flag. Before 0.8.0 it was `rdf-star`.
+The risk is the file written for RDF-star, which parses as RDF 1.2 into a
+different graph. rete warns once per input when it sees `<< s p o >>`, no
+`VERSION "1.2"` and no flag; `--quoted-triple-syntax rdf-star` gives the
+RDF-star reading. An RDF-star dump (`--quoted-triple-syntax rdf-star` on export)
+needs the same flag to come back in; `--format nq` needs nothing.
 
 ### rete as a translator between the two worlds
 
@@ -115,11 +106,11 @@ superset of both:
 
 ```sh
 # RDF-star Turtle  ->  RDF 1.2 TriG
-rete build legacy-star.ttl -o tmp.rete --no-pyramid
+rete build legacy-star.ttl -o tmp.rete --no-pyramid --quoted-triple-syntax rdf-star
 rete export tmp.rete --format trig > modern-rdf12.trig
 
 # RDF 1.2 TriG  ->  RDF-star N-Quads (for a consumer still on the older stack)
-rete build modern-rdf12.trig -o tmp.rete --no-pyramid --quoted-triple-syntax rdf12
+rete build modern-rdf12.trig -o tmp.rete --no-pyramid
 rete export tmp.rete --format nq --quoted-triple-syntax rdf-star > legacy-star.nq
 ```
 
@@ -146,8 +137,8 @@ Two things the surface cannot paper over:
 
 The RDF 1.2 Turtle/TriG **reader** is the `rdf12-turtle` Cargo feature: on by
 default for every native build, and on in the browser engine too. In the
-playground's builder it is the **Quoted triples: RDF 1.2** choice (RDF-star stays
-the default); from JavaScript it is
+playground's builder it is the **Quoted triples** choice (RDF 1.2 is the
+default); from JavaScript it is
 `build_with_card_syntax(text, format, cardJson, "rdf12")`. `oxttl` 0.2 brings
 `oxrdf` 0.3, which labels anonymous blank nodes with random ids drawn through
 getrandom 0.3; the browser engine takes those from `crypto.getRandomValues`, the

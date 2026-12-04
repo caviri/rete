@@ -333,11 +333,11 @@ ex:ada ex:knows ex:charles {| ex:since "1833" |} .
 test("builds RDF 1.2 Turtle and TriG when asked, and says how by default", async (t) => {
   const client = await connect(t, await fixture());
 
-  // The default reader is RDF-star, exactly as `rete build`; RDF 1.2 input
-  // through it is refused naming the flag.
+  // The default reader is RDF 1.2, exactly as `rete build`; RDF 1.2 input
+  // through the rdf-star opt-out is refused naming the way back.
   const refused = await client.callTool({
     name: "build_rete",
-    arguments: { rdf: TTL12, output_path: "star", format: "ttl" },
+    arguments: { rdf: TTL12, output_path: "star", format: "ttl", quoted_triple_syntax: "rdf-star" },
   });
   assert.ok(refused.isError);
   assert.match(refused.content[0].text, /rdf12/);
@@ -345,7 +345,7 @@ test("builds RDF 1.2 Turtle and TriG when asked, and says how by default", async
   const built = payload(
     await client.callTool({
       name: "build_rete",
-      arguments: { rdf: TTL12, output_path: "rdf12", format: "ttl", quoted_triple_syntax: "rdf12" },
+      arguments: { rdf: TTL12, output_path: "rdf12", format: "ttl" },
     }),
   );
   // A triple term; the annotated triple + its reifier + the annotation.
@@ -358,7 +358,6 @@ test("builds RDF 1.2 Turtle and TriG when asked, and says how by default", async
         rdf: `@prefix ex: <https://example.org/> .\nex:g { ${TTL12.split("\n").slice(1).join("\n")} }\n`,
         output_path: "rdf12-trig",
         format: "trig",
-        quoted_triple_syntax: "rdf12",
       },
     }),
   );

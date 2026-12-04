@@ -47,6 +47,22 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Changed
 
+- **BREAKING: RDF 1.2 is the default reading of Turtle and TriG.** In a Turtle
+  or TriG input, `<< s p o >>` is now an RDF 1.2 reifier (`_:r rdf:reifies
+  <<( s p o )>>`), not an RDF-star quoted triple, and `<<( s p o )>>` and
+  `{| … |}` read without a flag. It applies to `rete build`, `rete
+  validate`, the browser builder, and the Python, JavaScript, R, Java and MCPB
+  clients. To keep the old reading, pass `--quoted-triple-syntax rdf-star`
+  (`quoted_triple_syntax="rdf-star"`, `{ quotedTripleSyntax: "rdf-star" }`).
+  `rete export` already wrote RDF 1.2, so an export now builds back into the
+  same graph with no flag. The same bytes are a different graph under each
+  reading, so an input that uses `<< s p o >>`, has no `VERSION "1.2"`
+  directive and was read without the flag now gets one warning on stderr (a
+  `UserWarning` in Python, `console.warn` in JavaScript), and the build record
+  counts it. N-Triples, N-Quads and RDF/XML are unchanged. A build of
+  `rete-core` without the `rdf12-turtle` feature reads plain Turtle and
+  refuses `<<`, `{|` and the rest by name. See
+  [compatibility](docs/compatibility.md#rdf-star--rdf-12--both-and-selectable).
 - **Minimum Rust is 1.89** (was 1.87). `rete local` uses SQLite through
   rusqlite, and the first release with a bundled SQLite past
   RUSTSEC-2026-0459 needs it.

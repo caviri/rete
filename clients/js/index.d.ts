@@ -257,8 +257,10 @@ export const wasm: Record<string, (...args: never[]) => unknown>;
 
 /**
  * Build a complete `.rete` file image from RDF text. `quotedTripleSyntax`
- * (default `"rdf-star"`, like `rete build`) decides what Turtle/TriG `<< … >>`
- * means; N-Triples and N-Quads ignore it. Jelly (`"jelly"`) is binary: pass
+ * (default `"rdf12"`, like `rete build`) decides what Turtle/TriG `<< … >>`
+ * means; with it left out, text that uses `<< s p o >>` and has no `VERSION`
+ * directive is read as RDF 1.2 and a warning goes to `console.warn`.
+ * N-Triples and N-Quads ignore it. Jelly (`"jelly"`) is binary: pass
  * the file's bytes. Bytes are also accepted for the text formats (UTF-8).
  */
 export function build(

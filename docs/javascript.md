@@ -170,9 +170,10 @@ the browser engine fetches nothing. Use the CLI's `--context` for that.
 
 The CLI's `--quoted-triple-syntax` vocabulary and defaults, in both directions.
 `build(text, "ttl" | "trig", { quotedTripleSyntax })` reads Turtle/TriG
-`<< s p o >>` as a quoted triple under `"rdf-star"` (the default, as before) or
-as RDF 1.2 under `"rdf12"` (`<<( s p o )>>` triple terms, `<< … >>` reifiers,
-`{| … |}` annotations). `nquads()` / `writeNQuads()` / `toNQuads()` take
+`<< s p o >>` as RDF 1.2 under `"rdf12"` (the default since 0.8.0: `<<( s p o )>>`
+triple terms, `<< … >>` reifiers, `{| … |}` annotations) or as a quoted triple
+under `"rdf-star"`. With the option left out, text that uses `<< s p o >>` and
+has no `VERSION` directive logs a `console.warn`. `nquads()` / `writeNQuads()` / `toNQuads()` take
 `{ quotedTripleSyntax }` too, defaulting to `"rdf12"`: a quoted triple is
 written as the RDF 1.2 triple term `<<( s p o )>>`, which Oxigraph 0.5 and
 Jena 5 load, and a subject-position one (no RDF 1.2 spelling) makes the stream

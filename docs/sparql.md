@@ -548,7 +548,7 @@ shows it. Quoted triples round-trip losslessly through `rete export`, and
 
 **Input surface.** In Turtle/TriG, `<< s p o >>` is a quoted triple under
 RDF-star and a *reifier* under RDF 1.2, so `rete build` and `rete validate` take
-`--quoted-triple-syntax rdf12|rdf-star` (default `rdf-star`) to say which. Under
+`--quoted-triple-syntax rdf12|rdf-star` (default `rdf12`) to say which. Under
 `rdf12` a reifier expands to `_:r rdf:reifies <<( s p o )>>` plus a statement
 about `_:r` — ordinary triples, queried with ordinary SPARQL, no `<< >>` pattern
 needed. That is the shape to write a query against if your source is RDF 1.2

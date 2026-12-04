@@ -83,10 +83,12 @@ def test_reads_rdf12_trig_with_builder_and_suffix(tmp_path):
     assert g.graph_names() == ["http://example.test/g"]
 
 
-def test_rdf_star_is_the_default_and_unchanged(monkeypatch):
-    # RDF 1.2 Turtle through the default reader is a loud error naming the flag.
+def test_rdf12_is_the_default_and_rdf_star_the_opt_out(monkeypatch):
+    # RDF 1.2 Turtle reads by default; through the rdf-star opt-out it is a
+    # loud error naming the way back.
+    assert rete.open(rete.build(TTL12, "ttl")).quads == 7
     with pytest.raises(ValueError, match="rdf12"):
-        rete.build(TTL12, "ttl")
+        rete.build(TTL12, "ttl", quoted_triple_syntax="rdf-star")
     with pytest.raises(ValueError, match="quoted_triple_syntax"):
         rete.build(PLAIN, "nt", quoted_triple_syntax="rdf13")
     # N-Triples ignores the flag: identical bytes under both values (the record
@@ -95,10 +97,34 @@ def test_rdf_star_is_the_default_and_unchanged(monkeypatch):
     assert rete.build(PLAIN) == rete.build(PLAIN, quoted_triple_syntax="rdf-star")
     assert rete.build(PLAIN) == rete.build(PLAIN, quoted_triple_syntax="rdf12")
     # The same Turtle bytes are two graphs under the two readers.
-    star = rete.open(rete.build(TTL_STAR, "ttl"))
+    star = rete.open(rete.build(TTL_STAR, "ttl", quoted_triple_syntax="rdf-star"))
     r12 = rete.open(rete.Builder().add(TTL_STAR, "ttl", quoted_triple_syntax="rdf12").run())
     assert star.quads == 1
     assert r12.quads == 2  # a reifier: _:r rdf:reifies <<( … )>> ; ex:states …
+    assert rete.open(rete.build(TTL_STAR, "ttl", quoted_triple_syntax="rdf12")).quads == 2
+
+
+def test_default_reader_warns_about_an_undeclared_reifier_once():
+    import warnings
+
+    def warned(src, **kw):
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            rete.build(src, "ttl", **kw)
+        return [str(x.message) for x in w if issubclass(x.category, UserWarning)]
+
+    got = warned(TTL_STAR)
+    assert len(got) == 1, got
+    assert "RDF 1.2 reifier" in got[0] and "quoted_triple_syntax='rdf-star'" in got[0]
+    # Said once per input; and not at all when the syntax is chosen, a VERSION
+    # directive declares RDF 1.2, or only <<( )>> is used.
+    assert warned(TTL_STAR, quoted_triple_syntax="rdf-star") == []
+    assert warned(TTL_STAR, quoted_triple_syntax="rdf12") == []
+    assert warned('VERSION "1.2"
+' + TTL_STAR) == []
+    assert warned("@prefix ex: <http://example.test/> .
+ex:a ex:says <<( ex:b ex:p ex:c )>> .
+") == []
 
 
 # --- writing ------------------------------------------------------------------

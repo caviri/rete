@@ -93,8 +93,9 @@ Recommended workflow:
 7. validate_shacl — data-quality checks with SHACL Core shapes.
 8. build_rete — turn RDF text (Turtle / TriG / N-Triples / N-Quads) into a new
    .rete file in a granted folder; it is queryable immediately by its file name.
-   For RDF 1.2 Turtle/TriG (<<( s p o )>>, reifiers, {| … |}) pass
-   quoted_triple_syntax="rdf12"; the default reads << s p o >> as RDF-star.
+   Turtle/TriG is read as RDF 1.2 (<<( s p o )>>, reifiers, {| … |}); for a
+   file written for RDF-star, where << s p o >> is a quoted triple, pass
+   quoted_triple_syntax="rdf-star".
 9. load_rdf — make RDF shared in the chat queryable (below).
 
 Files the user shares in the chat:
@@ -240,8 +241,8 @@ const guard = (fn) => async (args, extra) => {
     if (error instanceof UsageError) return fail(error);
     const message = error?.message ?? String(error);
     // First line only — but keep the engine's `hint:` line, which is where it
-    // says what to change (e.g. that RDF 1.2 Turtle needs
-    // quoted_triple_syntax "rdf12").
+    // says what to change (e.g. that RDF 1.2 Turtle is not read under
+    // quoted_triple_syntax "rdf-star").
     const [first, ...rest] = message.split("\n");
     const hint = rest.find((line) => line.trimStart().startsWith("hint:"));
     return fail(new Error(hint ? `${first}\n${hint.trim()}` : first));
@@ -1322,14 +1323,14 @@ server.registerTool(
         .enum(["rdf-star", "rdf12"])
         .optional()
         .describe(
-          "what Turtle/TriG `<< s p o >>` means: rdf-star (default) = a quoted triple; " +
-            "rdf12 = RDF 1.2, where `<<( s p o )>>` is a triple term, `<< … >>` a reifier " +
-            "and `{| … |}` an annotation. Ignored for nt/nq",
+          "what Turtle/TriG `<< s p o >>` means: rdf12 (default) = RDF 1.2, where " +
+            "`<<( s p o )>>` is a triple term, `<< … >>` a reifier and `{| … |}` an annotation; " +
+            "rdf-star = a quoted triple. Ignored for nt/nq",
         ),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
-  guard(async ({ rdf, path, output_path, format, quoted_triple_syntax = "rdf-star" }) => {
+  guard(async ({ rdf, path, output_path, format, quoted_triple_syntax }) => {
     format ??= (path === undefined ? undefined : formatOf(path)) ?? "ttl";
     const input = await rdfInput(rdf, path, format);
     if (dirs.length === 0) {
@@ -1384,7 +1385,7 @@ server.registerTool(
       quoted_triple_syntax: z
         .enum(["rdf-star", "rdf12"])
         .optional()
-        .describe("as for build_rete: rdf12 reads RDF 1.2 Turtle/TriG (default rdf-star)"),
+        .describe("as for build_rete: rdf12 (default) reads RDF 1.2 Turtle/TriG, rdf-star a quoted triple"),
       save_as: z
         .string()
         .optional()
@@ -1392,7 +1393,7 @@ server.registerTool(
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
-  guard(async ({ name, rdf, path, format, append = false, quoted_triple_syntax = "rdf-star", save_as }) => {
+  guard(async ({ name, rdf, path, format, append = false, quoted_triple_syntax, save_as }) => {
     format ??= path === undefined ? undefined : (formatOf(name) ?? formatOf(path));
     const text = await rdfInput(rdf, path, format);
     const loaded = await store.loadChat(name, text, {
