@@ -194,6 +194,27 @@ g.export("published.rete")           # a new standalone file; never overwrites
   `open_local` raises `ImportError` there.
 - `export()` writes the visible quads, rebuilt with query indexes and without
   the card, text index or pyramid. Re-card or rebuild it if you need those.
+To run one query over several `.rete` files, use `rete.federate`. Sources are
+open graphs or anything `rete.open` takes:
+
+```python
+fed = rete.federate([rete.open("a.rete"), "https://example.org/b.rete"], query)
+fed.result    # merged rows, shaped like Graph.query()
+fed.sources   # per source: name, pruned, contributed
+```
+
+Every source is opened up front and kept for the whole call, unlike the command,
+which opens one at a time: they are all resident together, each with its handle and
+the caches its query faults in, and a graph built from bytes is whole in memory. For
+many or large sources, use `rete federate` or federate a few at a time.
+
+It is the same union federation as `rete federate`: no joins across sources; a
+`SELECT` is a bag (a source's own repeated rows are kept, and the same row from
+several sources counts once under `DISTINCT`, as the sum with `disjoint=True`, else
+as its largest count; see [Duplicate rows](federation.md#duplicate-rows));
+`ORDER BY`, `LIMIT` and `OFFSET` apply to the merged rows; `COUNT` and `SUM`
+merge only with `disjoint=True`; what cannot merge raises `ValueError`. See
+[Federated queries](federation.md#solution-modifiers-and-aggregates).
 
 ## Build `.rete` files from Python
 
@@ -426,8 +447,8 @@ any CORS-enabled host.
 | Browser Python (Pyodide) | ✅ 0.2.0 | JupyterLite / marimo WASM; no SERVICE, sequential fetches |
 | SHACL validation | ✅ 0.2.2 | `shacl()` — lazy over shape targets |
 | Reachability / communities / provenance (`why`) | ⏳ | planned bindings |
-| Multi-shard federated open | ⏳ | planned |
 | Writes / SPARQL UPDATE | ✅ local files | `open_local()` edits through a SQLite sidecar; a `.rete` itself is immutable. Not on Pyodide |
+| Federation over several files | ✅ | `rete.federate()`; Java, R and wasm still use the CLI |
 
 ## For contributors
 

@@ -52,6 +52,8 @@ __all__ = [
     "verify",
     "Builder",
     "Graph",
+    "federate",
+    "Federation",
     "Term",
     "DEFAULT_GRAPH",
 ]
@@ -296,6 +298,21 @@ def _open_text_sink(dest: Any) -> Tuple[Any, Any]:
     return handle, handle.close
 
 
+def _decode(env: Dict[str, Any]) -> Union[List[Row], bool, List[Triple]]:
+    """A result envelope as Python values (see :meth:`Graph.query`)."""
+    kind = env.get("kind")
+    if kind == "select":
+        return [
+            {var: Term.parse(tok) for var, tok in row.items()}
+            for row in env["rows"]
+        ]
+    if kind == "ask":
+        return env["boolean"]
+    if kind == "construct":
+        return [tuple(Term.parse(t) for t in triple) for triple in env["triples"]]
+    raise ValueError(f"unexpected result kind: {kind!r}")
+
+
 class Graph:
     """A ``.rete`` graph opened for querying (local, remote, or in-memory)."""
 
@@ -322,20 +339,11 @@ class Graph:
         another layout every graph is merged in memory, and
         :meth:`last_warnings` says so.
         """
-        env = self.query_raw(
-            query, reason=reason, union_default_graph=union_default_graph
+        return _decode(
+            self.query_raw(
+                query, reason=reason, union_default_graph=union_default_graph
+            )
         )
-        kind = env.get("kind")
-        if kind == "select":
-            return [
-                {var: Term.parse(tok) for var, tok in row.items()}
-                for row in env["rows"]
-            ]
-        if kind == "ask":
-            return env["boolean"]
-        if kind == "construct":
-            return [tuple(Term.parse(t) for t in triple) for triple in env["triples"]]
-        raise ValueError(f"unexpected result kind: {kind!r}")
 
     def query_raw(
         self, query: str, *, reason: bool = False, union_default_graph: bool = False
@@ -874,6 +882,70 @@ class LocalGraph:
 def open_local(path: Union[str, "os.PathLike[str]"]) -> LocalGraph:
     """Open a local ``.rete`` for editing with SPARQL Update (see :class:`LocalGraph`)."""
     return LocalGraph(path)
+@dataclass
+class Federation:
+    """The outcome of :func:`federate`."""
+
+    #: The merged result, shaped like :meth:`Graph.query`.
+    result: Union[List[Row], bool, List[Triple]]
+    #: One dict per source, in order: ``name``, ``pruned``, ``contributed`` and
+    #: ``routingError`` (``None`` unless routing could not read its predicates).
+    sources: List[Dict[str, Any]]
+
+
+def federate(
+    sources: "List[Union[Graph, str, os.PathLike[str]]]",
+    query: str,
+    *,
+    route: bool = True,
+    disjoint: bool = False,
+    union_default_graph: bool = False,
+) -> Federation:
+    """Run one SPARQL query over several graphs and merge the results.
+
+    Each source is an open :class:`Graph` or anything :func:`open` takes (a path
+    or ``http(s)://`` URL, both opened lazily). **Every source is opened up front
+    and kept for the whole call** (the ``rete federate`` command opens one at a
+    time): all of them are resident together, each with its handle and the
+    caches its query faults in, and a graph built from bytes
+    (:func:`build`) is whole in memory. For many or large sources, run the
+    command line instead, or federate a few at a time yourself.
+
+    A SELECT is a bag, like the query on one file: a row a source returns twice
+    is two rows, and with one source the answer is exactly :meth:`Graph.query`'s.
+    The same row from *different* sources counts once under ``DISTINCT`` (or
+    ``REDUCED``); with ``disjoint=True`` the sources' rows are simply added; by
+    default its count is the largest over the sources, which is what overlapping
+    copies of one graph give (a triple stored in two files is not answered
+    twice). ASK is true if any source says so, CONSTRUCT triples are unioned
+    (a set). There are no joins across sources.
+
+    ``route=True`` skips a source whose predicates (read from its summary)
+    cannot match the query's.
+
+    Over two or more sources, ``ORDER BY``, ``OFFSET`` and ``LIMIT`` apply to the
+    merged rows, and ``COUNT``, ``SUM``, ``MIN`` and ``MAX`` merge across
+    sources. ``COUNT`` and ``SUM`` only with ``disjoint=True`` (no triple is
+    stored in two sources); otherwise a triple held twice would count twice.
+    What cannot merge (``AVG``, ``GROUP_CONCAT``, ``HAVING``, an ``ORDER BY`` on
+    an expression) raises :class:`ValueError`, naming why. A failing source
+    raises :class:`RuntimeError`; no partial result is returned.
+
+    ``union_default_graph`` is passed to every source, as for
+    :meth:`Graph.query`.
+    """
+    graphs = [s if isinstance(s, Graph) else open(s) for s in sources]
+    env = json.loads(
+        _rete.federate(
+            [g._g for g in graphs],
+            [g.source for g in graphs],
+            query,
+            route=route,
+            disjoint=disjoint,
+            union_default_graph=union_default_graph,
+        )
+    )
+    return Federation(_decode(env), env["federation"]["sources"])
 
 
 # rdflib Datasets label their default graph with this IRI; when serialized to

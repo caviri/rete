@@ -24,6 +24,14 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   refuses. The wheel grows by about 1.5 MB (bundled SQLite and the CLI
   library).
 
+- **`rete.federate` for Python, and federation in `rete-core`.** The routing and
+  merge of `rete federate` moved into `rete_core::federate`, so every client can
+  use them; Python gets `rete.federate(sources, query)` over open graphs, paths
+  or URLs, with the same modifier rules as the CLI (`disjoint=` for `COUNT` and
+  `SUM`). `rete federate` now takes `--max-rows-held`, `--max-fetch-mb`,
+  `--timeout-s` and `--max-result-rows`, applied to each source. A federated ASK
+  or CONSTRUCT whose sources are all pruned now answers false or no triples
+  instead of an empty SELECT.
 - **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
   The interface and every name from the graphs follow the language (EN, ES,
   DE). A third graph holds hourly weather for the site from two public

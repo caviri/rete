@@ -352,6 +352,17 @@ pub fn fetched(bytes: u64) {
     });
 }
 
+/// Bytes counted so far against the limits armed on this thread (a nested run
+/// adds its own when it ends); 0 when none is armed.
+pub(crate) fn fetched_total() -> u64 {
+    LIMITS.with(|l| {
+        l.try_borrow()
+            .ok()
+            .and_then(|g| g.as_ref().map(|s| s.fetched))
+            .unwrap_or(0)
+    })
+}
+
 /// An intermediate relation now holds `n` rows: stop the query when that is past
 /// its row limit. Call it per batch (a power-of-two stride of a build loop, or
 /// once after a collect), not per row. Also counts as a tick.
@@ -426,7 +437,13 @@ pub(crate) fn with_limits<T>(
             ARMED_GUARDS.fetch_sub(1, Ordering::Relaxed);
             LIMITS.with(|l| {
                 if let Ok(mut l) = l.try_borrow_mut() {
-                    *l = self.0.take();
+                    // What a nested run fetched was fetched inside the outer one.
+                    let inner = l.take();
+                    let mut prev = self.0.take();
+                    if let (Some(p), Some(i)) = (prev.as_mut(), inner) {
+                        p.fetched = p.fetched.saturating_add(i.fetched);
+                    }
+                    *l = prev;
                 }
             });
         }
