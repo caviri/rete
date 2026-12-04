@@ -749,6 +749,37 @@ impl Graph {
         QueryRows::run(&self.rete, query, reason, union_default, false)
     }
 
+    /// As [`query_rows`](Self::query_rows), handing the rows to `on_rows` while
+    /// the query runs, so a page can show them before it ends: `on_rows(json)`
+    /// gets the first `wanted` rows decoded (the envelope of
+    /// [`QueryRows::page`] with `"total"`, the rows surfaced so far, and
+    /// `"partial":true`), in batches that double or every `every_ms`
+    /// milliseconds, then the count alone. A query with an aggregate or ORDER
+    /// BY has no row before its end and never calls it. Decoding the rows
+    /// reads their terms (a remote file pays that in requests), so keep
+    /// `wanted` to what is shown. `on_rows` must not call back into this graph.
+    #[allow(clippy::too_many_arguments)]
+    pub fn query_rows_stream(
+        &self,
+        query: &str,
+        reason: bool,
+        union_default: bool,
+        on_rows: &js_sys::Function,
+        wanted: usize,
+        every_ms: f64,
+    ) -> Result<QueryRows, JsValue> {
+        query_rows_streamed(
+            &self.rete,
+            query,
+            reason,
+            union_default,
+            false,
+            on_rows,
+            wanted,
+            every_ms,
+        )
+    }
+
     /// Plan running `query` as chunks split by the values of `var` — see
     /// `rete_core::partition_plan`. JSON `{var, form, keys_query,
     /// keys_from_where, offset, limit, dedupe}`, or an error saying why the
@@ -1009,15 +1040,27 @@ impl QueryRows {
         union_default: bool,
         remote: bool,
     ) -> Result<QueryRows, JsValue> {
-        let rows = rete_core::eval_select_rows(
-            rete,
-            query,
-            QueryOpts {
-                reason,
-                union_default_graph: union_default,
-                ..QueryOpts::default()
-            },
-        )
+        Self::run_with(rete, query, reason, union_default, remote, None)
+    }
+
+    /// [`run`](Self::run), handing the rows to `sink` as they surface.
+    fn run_with(
+        rete: &Rc<Rete>,
+        query: &str,
+        reason: bool,
+        union_default: bool,
+        remote: bool,
+        sink: Option<&mut dyn rete_core::RowSink>,
+    ) -> Result<QueryRows, JsValue> {
+        let opts = QueryOpts {
+            reason,
+            union_default_graph: union_default,
+            ..QueryOpts::default()
+        };
+        let rows = match sink {
+            Some(sink) => rete_core::eval_select_rows_streaming(rete, query, opts, sink),
+            None => rete_core::eval_select_rows(rete, query, opts),
+        }
         .map_err(err)?;
         Ok(QueryRows {
             rete: rete.clone(),
@@ -1025,6 +1068,60 @@ impl QueryRows {
             remote,
         })
     }
+}
+
+/// Hands a running SELECT's rows to a JS function (`query_rows_stream`): one
+/// JSON string per call, the envelope of [`QueryRows::page`] (`vars`, `rows`)
+/// with `"total"`, the rows surfaced so far, and `"partial":true`. The rows of
+/// successive calls are the result's first rows, in order; past `wanted` of
+/// them a call carries the count alone.
+struct JsRowSink<'f> {
+    on_rows: &'f js_sys::Function,
+    wanted: usize,
+    every_ms: f64,
+    last: f64,
+}
+
+impl rete_core::RowSink for JsRowSink<'_> {
+    fn wanted(&self) -> usize {
+        self.wanted
+    }
+    fn due(&mut self) -> bool {
+        js_sys::Date::now() - self.last >= self.every_ms
+    }
+    fn rows(&mut self, vars: &[String], rows: Vec<rete_core::Binding>, total: usize) {
+        let out = QueryOutput::Select(vars.to_vec(), rows);
+        let extra =
+            format!(r#","schemaVersion":{JSON_SCHEMA_VERSION},"total":{total},"partial":true"#);
+        let json = rete_core::results_envelope_json(&out, &extra);
+        // The rows are a preview of the result: a callback that throws does
+        // not end the query.
+        let _ = self
+            .on_rows
+            .call1(&JsValue::NULL, &JsValue::from_str(&json));
+        self.last = js_sys::Date::now();
+    }
+}
+
+/// [`QueryRows::run_with`] with a [`JsRowSink`] over `on_rows`.
+#[allow(clippy::too_many_arguments)]
+fn query_rows_streamed(
+    rete: &Rc<Rete>,
+    query: &str,
+    reason: bool,
+    union_default: bool,
+    remote: bool,
+    on_rows: &js_sys::Function,
+    wanted: usize,
+    every_ms: f64,
+) -> Result<QueryRows, JsValue> {
+    let mut sink = JsRowSink {
+        on_rows,
+        wanted,
+        every_ms,
+        last: js_sys::Date::now(),
+    };
+    QueryRows::run_with(rete, query, reason, union_default, remote, Some(&mut sink))
 }
 
 #[wasm_bindgen]
@@ -1506,6 +1603,40 @@ impl RemoteGraph {
     ) -> Result<QueryRows, JsValue> {
         self.rete.reset_load_failures();
         let rows = QueryRows::run(&self.rete, query, reason, union_default, true)?;
+        incomplete_guard(&self.rete, "query")?;
+        Ok(rows)
+    }
+
+    /// As [`query_rows`](Self::query_rows), handing the rows to `on_rows` while
+    /// the query runs, so a page can show them before it ends: `on_rows(json)`
+    /// gets the first `wanted` rows decoded (the envelope of
+    /// [`QueryRows::page`] with `"total"`, the rows surfaced so far, and
+    /// `"partial":true`), in batches that double or every `every_ms`
+    /// milliseconds, then the count alone. A query with an aggregate or ORDER
+    /// BY has no row before its end and never calls it. Decoding the rows
+    /// reads their terms (a remote file pays that in requests), so keep
+    /// `wanted` to what is shown. `on_rows` must not call back into this graph.
+    #[allow(clippy::too_many_arguments)]
+    pub fn query_rows_stream(
+        &self,
+        query: &str,
+        reason: bool,
+        union_default: bool,
+        on_rows: &js_sys::Function,
+        wanted: usize,
+        every_ms: f64,
+    ) -> Result<QueryRows, JsValue> {
+        self.rete.reset_load_failures();
+        let rows = query_rows_streamed(
+            &self.rete,
+            query,
+            reason,
+            union_default,
+            true,
+            on_rows,
+            wanted,
+            every_ms,
+        )?;
         incomplete_guard(&self.rete, "query")?;
         Ok(rows)
     }

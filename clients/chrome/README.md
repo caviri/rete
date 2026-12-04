@@ -31,7 +31,7 @@ docker run --rm --ipc=host -v "$PWD:/work" -w /work mcr.microsoft.com/playwright
 
 `test/smoke.test.mjs` loads `build/` into Chromium and serves `docs/plaza/data/linked-jazz.rete` from a local Range server. It checks the manifest, the first example query's answer, the engine version in the status line and the Graph view. It needs no network.
 
-`test/rich.test.mjs` builds its fixtures in memory (`test/fixtures.mjs`: PNGs, a one-tile PMTiles archive, a IIIF v3 manifest, a page with JSON-LD, microdata and Open Graph) and checks the cells (images, IIIF, locator maps, Markdown from the column menu), the column statistics (a click on a bar filters), the cards and their focus view, the Map view over a basemap set as the popup does (its own archive, so no network), the PMTiles viewer, and *Read this page's data* end to end (reader, graph, download). Set `RETELENS_SHOTS=<dir>` to keep screenshots. Tiles embedded in a `.rete` (0x05 only) and the host pages are checked by hand: `geoadmin-tiles.rete` and `geoadmin.pmtiles` on data.graphplaza.com. The host pages themselves (Hugging Face, GitHub, Zenodo) change under us, so they are checked by hand before a release.
+`test/rich.test.mjs` builds its fixtures in memory (`test/fixtures.mjs`: PNGs, a one-tile PMTiles archive, a IIIF v3 manifest, a page with JSON-LD, microdata and Open Graph) and checks the cells (images, IIIF, locator maps, Markdown from the column menu), the column statistics (a click on a bar filters), the cards and their focus view, the Map view over a basemap set as the popup does (its own archive, so no network), the PMTiles viewer,, a slow remote 15 MB file read by Range (live bytes, Stop and Esc, the card in the running box, the lightest example first, what each query cost) and *Read this page's data* end to end (reader, graph, download). Set `RETELENS_SHOTS=<dir>` to keep screenshots. Tiles embedded in a `.rete` (0x05 only) and the host pages are checked by hand: `geoadmin-tiles.rete` and `geoadmin.pmtiles` on data.graphplaza.com. The host pages themselves (Hugging Face, GitHub, Zenodo) change under us, so they are checked by hand before a release.
 
 ## Cells, cards and maps (from the playground)
 
@@ -89,6 +89,36 @@ a graph of its own, `card()` and the header's counts, then `free()`; the xhr shi
 through, so the open file is untouched) and an **Open** (`start(i)`). The README's default file (`hf.js`
 `defaultFile`, `f.default`) comes first with its card shown. `viewer.html` takes several `src` (and `name`)
 parameters, a set of files to choose from.
+
+## The first impression of a big file
+
+Opening a file is not only a query. Three things keep the first seconds light.
+
+**The dataset at once.** `meta()` already carries the card and the header, so the running box shows, under its
+progress line, a few lines from them: title, description (three lines at most), statements, size, licence, the
+snapshot date, a link to the source and the five biggest classes of the card's profile. Nothing more is read for it.
+It stays under the *Stopped* note too. All of it is text (card text is untrusted); the source is a link only when it is
+http(s).
+
+**The lightest example starts.** On a file over 5 MB with example queries, `firstQuery()` (`lib/costs.js`) picks the
+example to run first. A query that ran to its end within 5 s last time starts again: its reads are saved (see *Read chunks and the cache*), so
+it is quicker still, and the page shows what it showed. Otherwise the one that cost least when it was last run on this
+file, else the one a guess from its text puts first (a LIMIT and nothing else is cheap; an ORDER BY or an aggregate over
+everything is heavy; a query that was stopped counts as heavy). Among queries that look alike the earlier one wins. The list keeps the card's order and no
+query is changed; the running box says which one it started with and why. A query named in the URL (`q`, a search or
+filter state, `console`) or clicked is never replaced. A small file runs the first example, as before.
+
+**What a query cost.** Every run is remembered per file (its URL and the content hash from `meta()`, so a new version
+starts over) and per query text: time, bytes and requests read, rows, and whether it was stopped. The list shows it next
+to the title ("1.7 s · 10 MB", "stopped after 8 s · 8.3 MB"), in the Examples panel and the Query list. A query that
+runs for a second and is then replaced by another one, or by another file, is remembered as stopped. The store is one
+list in `chrome.storage.local` (`retelens.costs`), 300 entries at most, least recently used out; it holds numbers and a
+hash of the query, not the query. A second run of a query reads less when the file's chunks are cached, and that is
+what is shown.
+
+**Esc** stops the running query like the Stop button: when the running box is on screen and the focus is in Retelens
+(on the extension's own page also when nothing has the focus). A host page's own controls and dialogs keep their Esc,
+and so do ours (the Query list, the cell and column menus close first).
 
 ## Query hints, layers, the example
 
@@ -151,6 +181,8 @@ InvenioRDM on Semantic UI, so the markup is Zenodo's own (`ui compact mini butto
 
 Zenodo limits requests (about 133 per window, Range reads count). The engine worker installs a shim over `XMLHttpRequest` (`rete-xhr-shim.js`): for hosts with a chunk policy it answers the engine's synchronous Range reads from large aligned chunks (a RAM LRU of 256 MiB, one real request per run of missing chunks) and passes everything else through. A 429 is waited out (`Retry-After`, up to 3 retries) with a note in the status line. Chunks are also kept in IndexedDB (`rete-cache.js`, 1 GiB cap, LRU, keyed by URL + size + ETag + chunk; validated against the first response), so a second visit costs one request. The popup's Advanced section sets the chunk size per host (Auto / 1 / 4 / 8 / 16 MiB) and clears the cache. Default: 1 MiB on zenodo.org, Auto (the engine's own 128/256/512 KiB blocks) elsewhere. On `wikidata.rete` (1.56 GB) a cold open with 1 MiB chunks took 8 requests, a second visit 1.
 
+With Auto (the default on Hugging Face and everywhere else) reads still pass straight through, but each range the engine read is now kept exactly as read, in RAM and in the same IndexedDB (key: the URL you opened without its query, the file's length and its ETag; never the signed CDN link). A later read that falls inside kept bytes is answered from them and is not a request; the status line says how much came "from the saved copy". A changed file has another length or ETag, so it finds nothing, and a kept range at offset 0 must also match the first bytes the probe just read. Same 1 GiB cap and LRU as the chunks; Clear cache empties both. Ranges are written when a call ends, before the worker takes the next one (a running query blocks the worker, and a write left open across it would keep the light worker, which reads the same store, waiting), so a query that is stopped saves nothing. Files of 2 MB or less are fetched whole and not kept. On `dblp.rete` (2.2 GB, Hugging Face) the first result took 20 to 50 s with 341 requests / 47 MB (the network varies); the second visit 1.1 s with 1 request, the same 47 MB served from the saved copy.
+
 ## Turning the viewer off
 
 Right-click a page on huggingface.co, github.com or zenodo.org: "rete viewer" has "Turn off on this page", "... this dataset / bucket / repository / record" and "... this site", and "Turn on again" for the ones that are off. The popup shows the same three switches and lists what is off. It is live: everything the adapters changed is reverted (`content/main.js` registry: `ctx.track/hide/replace/on/observe/every`), the engine iframe is removed, turning it on again mounts afresh. Rules are plain strings in `chrome.storage.local` (`offRules`). "Preview with rete" on links keeps working.
@@ -183,7 +215,7 @@ lib/explorer.js           Session (engine + files) and Explorer (pills, search, 
 content/main.js           picks the adapter, creates the engine iframe once
 content/adapters/hf.js    all HF page logic (github.js, zenodo.js the same for their hosts)
 content/scanner.js        .rete link / filename scanner shared by the adapters; scan-any.js = the same on granted sites
-rete-xhr-shim.js, rete-cache.js   engine worker: chunked Range reads, 429 backoff, IndexedDB chunk cache
+rete-xhr-shim.js, rete-cache.js   engine worker: chunked Range reads, saved ranges, 429 backoff, IndexedDB cache
 content/retelens.css      GENERATED: only the Tailwind classes HF's stylesheet lacks, scoped under [data-retelens]
 shim.css                  GENERATED: the class vocabulary for the standalone viewer, with bundled fonts
 tools/                    Tailwind config + CSS build scripts (Docker); scope.mjs prefixes selectors; icon.svg
@@ -195,6 +227,12 @@ fonts/                    Source Sans 3 and IBM Plex Mono (OFL, licenses include
 
 The engine: rete-graph's lazy remote open uses synchronous XHR, allowed only in a Worker. The content script cannot start an extension Worker from the HF origin, so it adds a hidden `engine.html` iframe; the iframe starts the Worker and bridges it to the content script over one `MessageChannel` port (it accepts only the first port). All components on a page share that one engine. The HF `resolve/` URL answers 302 to a signed CDN URL; the worker resolves it once and re-resolves on 403.
 
+The worker runs one op at a time. While an op reads, the XHR shim posts its progress (bytes and requests so far, at most every 120 ms, and the exact total before the reply); a sync read blocks the worker but not its `postMessage`, so the page sees the bytes arrive while the query runs. The viewer shows them in the box of the running query (with the time) and at the end of the status line. A sync read cannot be interrupted, so `Engine.restart()` ends the worker (the engine frame swaps it for a new one) and opens the file again: the box's **Stop** does that, and so does picking another query, a search or another file while the engine has been on something for 0.4 s. A fresh worker is ready in about 0.15 s and reopens a Hugging Face file in 0.4 to 1 s.
+
+A SELECT shows its first rows while it runs: the worker asks the engine for them (`queryRows` with `onRows`, rete-graph's streamed rows) and posts the first 100, decoded, then the count (message -5). The viewer draws them under the running box once the query has run for 0.3 s (a faster one shows its result directly) and counts the rows found in the box's line; the result replaces them. After a Stop they stay, as what the query had found. A query with an aggregate or `ORDER BY` has no row before its end, so it shows none early.
+
+A second, light worker keeps small actions quick while a long query runs. When the main worker has been on a `run` (or a search, a page of rows, a tile read) for 0.4 s, the calls that need no result handle go to the light worker instead of waiting: `schema` (the Schema tab), `meta`, `examples`, `search` and `peekCard` (About in the file chooser). Rows of a result (`page`, `free`) stay on the main worker, which owns the handles. The light worker starts on the first such call, opens the file the main worker has open (`peekCard` needs no file), and uses a 128 MiB engine cache instead of the default 1 GiB (`rete.wasm.set_memory_budget_mb`, set by the worker when its name is `retelens-light`). It lives until another file is opened or the page closes. Stop reopens the same file and leaves it running; on a host page the engine frame owns it, and calls for it carry `lane: "light"` on the same port. Its live progress and notices are dropped, so the running box keeps showing the query's own reads. `Engine.busy()` and `preempt` look at the main worker only. Measured on dblp (2.2 GB) on Hugging Face: the light worker costs about 35 MB of renderer memory when idle (2 MB of wasm heap) and its open reads 196 kB in 2 requests (3 with the probe), 0.5 s; the main worker after a heavy query holds 40 MB of wasm heap and about 50 MB more.
+
 Security rules: card fields, IRIs, literals and query results are untrusted and HF pages have no CSP. They only enter the DOM through text nodes; links and thumbnails must be `http(s)` (`rel="noopener noreferrer"`, thumbnails `loading="lazy" referrerpolicy="no-referrer"`); cytoscape labels are plain text; `innerHTML` is used only for static icon templates. IRIs are validated before they are put into an Expand query.
 
 Regenerate CSS: `docker run --rm --memory 4g -v "$PWD/clients/chrome:/ext" node:22 sh /ext/tools/build-css.sh` (and `build-zenodo-css.sh`). The generated CSS is committed.
@@ -203,8 +241,8 @@ Regenerate CSS: `docker run --rm --memory 4g -v "$PWD/clients/chrome:/ext" node:
 
 - Reads the formats its engine reads (0x05 to 0x08). Older files show an error naming the format.
 - Graph view is GraphKit (lib/graphkit): at most 1,500 nodes / 3,000 edges per result. graphkit.js (1.4 MB) is injected into the page when a Graph view is first opened (as a manifest content script it made Chrome refuse to load the extension); Chrome refuses an injected script that holds a Unicode noncharacter (a raw U+FFFF gives "It isn't UTF-8 encoded"). esbuild's `charset: "ascii"` escapes strings but not regex literals, so build.mjs checks every built script and fails on one.
-- Reads are serial synchronous XHR; nothing cancels a running query.
-- Search, filters and sort are exact up to 10,000 rows (all rows are fetched in batches); above that they apply to the first 10,000 loaded rows and the bar says so, with "Add as FILTER to the query" writing the rewritten SPARQL into the console (never run for you). State is in the URL (`rq`, `rf`, `rs`).
+- Reads are serial synchronous XHR. A running query is ended by restarting the worker (Stop, or moving on to another query or file), which costs reopening the file. The light worker answers the small calls meanwhile (above); another query, or the rows of the running one, still wait for it.
+- Search, filters and sort are exact up to 10,000 rows (all rows are fetched in batches: in the background for a file in memory or on disk, and for a remote file's result of up to 500 rows; a bigger remote result loads its rows when a search, filter, sort, the facets or a column menu needs them); above that they apply to the first 10,000 loaded rows and the bar says so, with "Add as FILTER to the query" writing the rewritten SPARQL into the console (never run for you). State is in the URL (`rq`, `rf`, `rs`).
 - A CONSTRUCT/DESCRIBE without a LIMIT over a file larger than 5 MB is not started by itself: a hint shows first, with a Run anyway button.
 - The `/viewer` and bucket-studio takeovers edit inside HF's header island and re-apply on mutation; a markup change on HF may break them.
 - Private or gated files are not supported (no auth is passed to the engine).

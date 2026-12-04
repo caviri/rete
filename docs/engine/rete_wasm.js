@@ -401,6 +401,33 @@ export class Graph {
         return QueryRows.__wrap(ret[0]);
     }
     /**
+     * As [`query_rows`](Self::query_rows), handing the rows to `on_rows` while
+     * the query runs, so a page can show them before it ends: `on_rows(json)`
+     * gets the first `wanted` rows decoded (the envelope of
+     * [`QueryRows::page`] with `"total"`, the rows surfaced so far, and
+     * `"partial":true`), in batches that double or every `every_ms`
+     * milliseconds, then the count alone. A query with an aggregate or ORDER
+     * BY has no row before its end and never calls it. Decoding the rows
+     * reads their terms (a remote file pays that in requests), so keep
+     * `wanted` to what is shown. `on_rows` must not call back into this graph.
+     * @param {string} query
+     * @param {boolean} reason
+     * @param {boolean} union_default
+     * @param {Function} on_rows
+     * @param {number} wanted
+     * @param {number} every_ms
+     * @returns {QueryRows}
+     */
+    query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms) {
+        const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.graph_query_rows_stream(this.__wbg_ptr, ptr0, len0, reason, union_default, on_rows, wanted, every_ms);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return QueryRows.__wrap(ret[0]);
+    }
+    /**
      * See [`query_triples`].
      * @param {string | null} [subject]
      * @param {string | null} [predicate]
@@ -1257,6 +1284,33 @@ export class RemoteGraph {
         const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.remotegraph_query_rows(this.__wbg_ptr, ptr0, len0, reason, union_default);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return QueryRows.__wrap(ret[0]);
+    }
+    /**
+     * As [`query_rows`](Self::query_rows), handing the rows to `on_rows` while
+     * the query runs, so a page can show them before it ends: `on_rows(json)`
+     * gets the first `wanted` rows decoded (the envelope of
+     * [`QueryRows::page`] with `"total"`, the rows surfaced so far, and
+     * `"partial":true`), in batches that double or every `every_ms`
+     * milliseconds, then the count alone. A query with an aggregate or ORDER
+     * BY has no row before its end and never calls it. Decoding the rows
+     * reads their terms (a remote file pays that in requests), so keep
+     * `wanted` to what is shown. `on_rows` must not call back into this graph.
+     * @param {string} query
+     * @param {boolean} reason
+     * @param {boolean} union_default
+     * @param {Function} on_rows
+     * @param {number} wanted
+     * @param {number} every_ms
+     * @returns {QueryRows}
+     */
+    query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms) {
+        const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.remotegraph_query_rows_stream(this.__wbg_ptr, ptr0, len0, reason, union_default, on_rows, wanted, every_ms);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }
@@ -3078,6 +3132,10 @@ function __wbg_get_imports() {
         },
         __wbg_node_84ea875411254db1: function(arg0) {
             const ret = arg0.node;
+            return ret;
+        },
+        __wbg_now_190933fa139cc119: function() {
+            const ret = Date.now();
             return ret;
         },
         __wbg_open_837bab9ccb9e06da: function() { return handleError(function (arg0, arg1, arg2, arg3, arg4, arg5) {

@@ -1102,6 +1102,49 @@ pub fn eval_select_rows(
     query: &str,
     opts: QueryOpts,
 ) -> Result<SelectRows, SparqlError> {
+    select_rows_with(rete, query, opts, None)
+}
+
+/// Where [`eval_select_rows_streaming`] hands a SELECT's rows while it runs.
+pub trait RowSink {
+    /// How many rows, from the first, to hand over decoded. Past them only the
+    /// count grows: decoding a row reads its terms, which a remote file pays in
+    /// requests, so it is for the rows someone will look at (a page).
+    fn wanted(&self) -> usize;
+    /// Is it time to hand over the rows that surfaced since the last
+    /// [`rows`](Self::rows)? Asked when a row surfaces, at most every 256 rows
+    /// once `wanted` were handed over. The clock is the caller's (wasm32 has
+    /// none in `std`); batches that double in size are handed over without
+    /// asking.
+    fn due(&mut self) -> bool;
+    /// `rows`: the next rows of the result, in order, decoded as
+    /// [`SelectRows::page`] decodes them (empty once `wanted` were handed
+    /// over). `vars`: the projected variables (for `SELECT *`, those bound in
+    /// the rows handed over so far, by name). `total`: how many rows have
+    /// surfaced so far.
+    fn rows(&mut self, vars: &[String], rows: Vec<Binding>, total: usize);
+}
+
+/// [`eval_select_rows`], handing the rows to `sink` while the query runs: the
+/// first [`RowSink::wanted`] decoded as they surface, then the count. The
+/// result is the same as [`eval_select_rows`]'s, and the rows handed over are
+/// its first rows. A query with an aggregate or ORDER BY has no row before it
+/// has read everything it needs: the sink hears nothing from it.
+pub fn eval_select_rows_streaming(
+    rete: &Rete,
+    query: &str,
+    opts: QueryOpts,
+    sink: &mut dyn RowSink,
+) -> Result<SelectRows, SparqlError> {
+    select_rows_with(rete, query, opts, Some(sink))
+}
+
+fn select_rows_with(
+    rete: &Rete,
+    query: &str,
+    opts: QueryOpts,
+    sink: Option<&mut dyn RowSink>,
+) -> Result<SelectRows, SparqlError> {
     diag::begin();
     let out = run_limited(opts.limits, || match parse_query(query)? {
         Query::Select {
@@ -1112,7 +1155,7 @@ pub fn eval_select_rows(
                 apply_opts(lower_select(&pattern, &dataset)?, opts),
                 opts.reason,
             );
-            let mut rows = run_select_ids(rete, &sel);
+            let mut rows = run_select_ids(rete, &sel, sink);
             crate::guard::result_rows(rows.len()).map_err(SparqlError::Budget)?;
             // The diagnostics only look at whether the result is empty.
             let probe = if rows.is_empty() {

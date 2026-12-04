@@ -6,6 +6,9 @@
 // as text (see format.js / views.js).
 (function () {
   const { h, num, bytes, Prefixes, safeUrl, icon } = window.RetelensFmt;
+  const reqs = (n) => num(n) + (n === 1 ? " request" : " requests");
+  const STREAM_SHOWN = 100; // streamed rows kept and drawn (the worker sends a page of them, then the count)
+  const STREAM_AFTER_MS = 300; // a query that answers sooner shows its result directly
   const V = window.RetelensViews;
   const R = window.RetelensResults;
   const UI = window.RetelensResultsUI;
@@ -42,27 +45,31 @@
   class Session {
     // files: [{path, src, label}]
     constructor(engine, files) {
-      this.engine = engine; this.files = files; this.idx = -1;
+      this.engine = engine; this.files = files; this.idx = -1; this.gen = 0;
       this.prefixes = new Prefixes(); this.meta = null; this.examples = []; this.listeners = [];
     }
     onChange(fn) { this.listeners.push(fn); if (this.meta) fn(this); }
     async open(i) {
+      const gen = ++this.gen; // a later open (another file picked meanwhile) makes this one stop writing
+      const live = (v) => { if (gen !== this.gen) throw Object.assign(new Error("Stopped."), { code: "cancelled" }); return v; };
       this.idx = i; this.meta = null; this.examples = [];
       const f = this.files[i];
       this.tilesP = null;
       if (f.bytes) await this.engine.openBytes(f.bytes);
       else if (f.local) await this.engine.openLocal(f.local, { lazy: f.lazy });
       else await this.engine.open(f.src);
-      this.meta = await this.engine.meta();
-      this.examples = normalizeExamples(await this.engine.examples()); // card `queries` + `example_queries`, merged by the engine
-      this.starters = false;
-      if (!this.examples.length && f.examples) this.examples = f.examples.map((e) => window.RetelensHints.annotate({ group: "Starter queries", curated: true, starter: true, ...e }));
-      if (!this.examples.length) {
+      const meta = live(await this.engine.meta());
+      let examples = live(normalizeExamples(await this.engine.examples())); // card `queries` + `example_queries`, merged by the engine
+      let starters = false;
+      if (!examples.length && f.examples) examples = f.examples.map((e) => window.RetelensHints.annotate({ group: "Starter queries", curated: true, starter: true, ...e }));
+      if (!examples.length) {
         let schema = null;
         try { schema = await this.engine.schema(); } catch (_) {}
-        this.examples = starterQueries(schema).map((e) => window.RetelensHints.annotate(e));
-        this.starters = true;
+        live();
+        examples = starterQueries(schema).map((e) => window.RetelensHints.annotate(e));
+        starters = true;
       }
+      this.meta = meta; this.examples = examples; this.starters = starters;
       const c = this.meta.card || {};
       for (const q of [...(c.example_queries || []), ...(c.queries || []).map((x) => x.sparql)]) this.prefixes.learn(q);
       for (const fn of this.listeners) fn(this);
@@ -137,6 +144,13 @@
       this.short = (i) => this.s.prefixes.shorten(i);
       this.fbar = UI.FilterBar(this);
       this.el = this.mode === "box" ? this.buildBox() : this.buildStudio();
+      // what the engine reads, live (lib/engine.js onProgress): in the busy box and at the end of the status line
+      this.live = null; this.liveAcc = { bytes: 0, requests: 0 }; this.liveOp = 0; this.notice = null;
+      if (this.s.engine && this.s.engine.onProgress) this.s.engine.onProgress((p) => this.onProgress(p));
+      // what each query cost on this file (lib/costs.js): shown in the query lists, used to start with a light one
+      this.costs = window.RetelensCosts ? window.RetelensCosts.store() : null;
+      this.curRun = null; this.showAbout = false; this.autoNote = null; this.qExplicit = false;
+      document.addEventListener("keydown", (e) => this.onEscape(e));
       this.ctx = {
         short: this.short, isDark: this.isDark, skin: this.skinName,
         collect: (q) => this.s.collect(q, 50), onExpand: () => this.setStatus({}),
@@ -147,7 +161,7 @@
     writeUrl() {
       const o = {};
       if (this.urlKeys.has("file") && this.s.files.length > 1) o.file = this.s.file?.path ?? null;
-      if (this.urlKeys.has("q")) o.q = typeof this.q === "number" && this.q > 0 ? String(this.q) : null;
+      if (this.urlKeys.has("q")) o.q = typeof this.q === "number" && (this.q > 0 || this.qExplicit) ? String(this.q) : null;
       if (this.urlKeys.has("view") && this.explicitView) o.view = this.view;
       if (this.urlFilters) Object.assign(o, this.model ? this.model.toParams() : { rq: null, rs: null, rf: null });
       try { this.params.set(o); } catch (_) {}
@@ -179,7 +193,8 @@
       this.area = h("div", { class: "relative flex max-h-[26rem] min-h-[10rem] flex-col overflow-auto" });
       this.pager = h("div", { class: "flex flex-wrap items-center justify-center gap-1 border-t px-3 py-1 text-sm" });
       this.statusText = h("span");
-      this.statusEl = h("div", { class: "f6 border-t px-3 py-1 text-xs", "data-rl": "status" }, this.statusText);
+      this.statusLive = h("span", { "data-rl": "status-live", class: "rl-live" });
+      this.statusEl = h("div", { class: "f6 border-t px-3 py-1 text-xs", "data-rl": "status" }, this.statusText, this.statusLive);
       root.append(head, this.qblock, this.toolbar, this.fbar.el, this.area, this.pager, this.statusEl);
       return root;
     }
@@ -197,7 +212,8 @@
       this.pager = h("div", { class: "flex flex-wrap items-center justify-center gap-1 border-t px-3 py-1.5 text-sm" });
       this.statusText = h("span");
       this.linksEl = h("div", { class: "ml-auto flex items-center gap-3" });
-      this.statusEl = h("div", { class: "f6 flex flex-wrap items-center gap-x-3 border-t px-3 py-1 text-xs", "data-rl": "status" }, this.statusText, this.linksEl);
+      this.statusLive = h("span", { "data-rl": "status-live", class: "rl-live" });
+      this.statusEl = h("div", { class: "f6 flex flex-wrap items-center gap-x-3 border-t px-3 py-1 text-xs", "data-rl": "status" }, this.statusText, this.statusLive, this.linksEl);
       const main = h("div", { class: "flex min-w-0 flex-1 flex-col overflow-hidden" }, top, this.qblock, this.toolbar, this.fbar.el, this.area, this.pager, this.statusEl);
       this.sideBody = h("div", { class: "min-h-0 flex-1 overflow-auto" });
       this.sideTabs = h("div", { class: "UnderlineNav", "data-rl": "utabs" });
@@ -235,7 +251,8 @@
       this.pager = h("div", { class: "flex flex-wrap items-center justify-center gap-1 border-t px-2.5 py-1.5 text-sm dark:border-gray-800" });
       this.statusText = h("span");
       this.linksEl = h("div", { class: "ml-auto flex items-center gap-3" });
-      this.statusEl = h("div", { class: "flex flex-wrap items-center gap-x-3 border-t px-2.5 py-1 text-xs text-gray-400 dark:border-gray-800" }, this.statusText, this.linksEl);
+      this.statusLive = h("span", { "data-rl": "status-live", class: "rl-live" });
+      this.statusEl = h("div", { class: "flex flex-wrap items-center gap-x-3 border-t px-2.5 py-1 text-xs text-gray-400 dark:border-gray-800", "data-rl": "status" }, this.statusText, this.statusLive, this.linksEl);
       this.qblock = h("div", { class: "border-t px-3 py-2 text-sm dark:border-gray-800", hidden: true });
       const results = h("div", { class: "flex min-h-0 flex-1 flex-col md:mb-4 md:ml-4 md:rounded-lg md:border dark:border-gray-800" }, search, this.qblock, this.toolbar, this.fbar.el, this.area, this.pager, this.statusEl);
       const main = h("div", { class: "flex min-w-0 flex-1 flex-col overflow-hidden" }, pillBar, results);
@@ -265,7 +282,8 @@
       this.area = h("div", { class: "-mx-2.5 relative flex max-h-[26rem] min-h-[10rem] flex-col overflow-auto border-t dark:border-gray-800" });
       this.pager = h("div", { class: "-mx-2.5 flex flex-wrap items-center justify-center gap-1 border-t px-2.5 py-1 text-sm dark:border-gray-800" });
       this.statusText = h("span");
-      this.statusEl = h("div", { class: "-mx-2.5 border-t px-2.5 py-1 text-xs text-gray-400 dark:border-gray-800" }, this.statusText);
+      this.statusLive = h("span", { "data-rl": "status-live", class: "rl-live" });
+      this.statusEl = h("div", { class: "-mx-2.5 border-t px-2.5 py-1 text-xs text-gray-400 dark:border-gray-800", "data-rl": "status" }, this.statusText, this.statusLive);
       this.qblock = h("div", { class: "-mx-2.5 border-t px-2.5 py-2 text-sm dark:border-gray-800", hidden: true });
       root.append(head, pillBar, this.qblock, this.toolbar, this.fbar.el, this.area, this.pager, this.statusEl);
       return root;
@@ -374,8 +392,12 @@
       else qLine1 = s.examples[this.q]?.title || "No example queries";
       this.qmenu.close();
       const qp = this.queryPill(`${s.starters ? "Starter queries" : "Query"} (${s.examples.length})`, qLine1, qLine2);
+      // the pills are drawn again after a pick: keep the focus on the one that had it (Esc then still reaches the running box)
+      const ctl = (root) => [...root.querySelectorAll("button, select")];
+      const at = this.pills.contains(document.activeElement) ? ctl(this.pills).indexOf(document.activeElement) : -1;
       this.pills.textContent = "";
       this.pills.append(g, qp);
+      if (at >= 0 && ctl(this.pills)[at]) ctl(this.pills)[at].focus({ preventScroll: true });
       if (this.formatPill) this.formatPill.textContent = "rete" + (s.meta?.card?.format_version != null ? " 0x0" + Number(s.meta.card.format_version).toString(16) : "");
       if (this.studioLink) this.studioLink.setAttribute("href", this.o.studioHref ? this.o.studioHref(this.state()) : "#");
       this.renderQBlock();
@@ -440,7 +462,7 @@
       const st = this.status.stats;
       const parts = [];
       if (this.status.ms != null) parts.push(`query ${Math.round(this.status.ms)} ms`);
-      if (st) parts.push(`fetched ${bytes(st.bytes)} of ${bytes(st.fileLength)} in ${st.requests} requests${st.engineRanges != null ? ` (engine asked ${st.engineRanges} ranges)` : ""}`);
+      if (st) parts.push(`fetched ${bytes(st.bytes)} of ${bytes(st.fileLength)} in ${reqs(st.requests)}${st.engineRanges != null ? ` (engine asked ${st.engineRanges} ranges)` : ""}${st.cacheHits ? `, ${bytes(st.cacheBytes)} in ${st.cacheHits} reads from the saved copy` : ""}`);
       parts.push(ENGINE_LABEL);
       this.statusText.textContent = parts.join(" · ");
     }
@@ -485,10 +507,19 @@
       if (this.sidePanel) this.buildSideTabs();
       this.renderPills();
       this.area.append(this.loadingBox(s.files[i]?.label || "the file"));
+      const tok = ++this.tok;
       try { if (!(s.idx === i && s.meta)) await s.open(i); }
-      catch (e) { this.area.textContent = ""; this.area.append(this.errorBox(e)); this.openError = e; this.renderPills(); this.renderToolbar(); if (this.sideBody) this.renderSide(); return; }
+      catch (e) { if (tok !== this.tok || window.RetelensEngine.cancelled(e)) return; this.area.textContent = ""; this.area.append(this.errorBox(e)); this.openError = e; this.renderPills(); this.renderToolbar(); if (this.sideBody) this.renderSide(); return; }
+      if (tok !== this.tok) return; // another file was picked meanwhile
+      // a query named in the URL (q, or a search / filter / sort state, or the console) is the user's choice; otherwise the
+      // file's cheapest example starts (lib/costs.js)
+      const named = this.params.get("q") != null || this.params.get("console") === "1" || !!(this.urlState && (this.urlState.rq || this.urlState.rs || this.urlState.rf));
+      this.qExplicit = this.params.get("q") != null;
       this.q = Number.isInteger(qi) && qi >= 0 && qi < s.examples.length ? qi : 0;
+      if (!named) this.q = await this.firstQuery();
+      if (tok !== this.tok) return;
       this.afterOpen();
+      this.showAbout = true;
       if (s.examples.length) await this.selectExample(this.q, true);
       else {
         // no example queries in the card: show a sample of the data so the viewer is not empty
@@ -509,10 +540,220 @@
 
     // what the viewer shows while a file opens: the engine starting (the first time), then the file's header and card
     loadingBox(label) {
-      return h("div", { class: "rl-ph p-4", "data-rl": "loading", role: "status", "aria-live": "polite" },
-        h("div", { class: "text-sm font-medium" }, "Opening " + label + "…"),
-        h("div", { class: "text-xs text-gray-500" }, "Retelens is bringing up the graph viewer: the rete engine reads the file's header and card, then its first query. Nothing is downloaded: a query reads only the bytes it needs."),
+      return this.busyBox("Opening " + label + "…", "Retelens is bringing up the graph viewer: the rete engine reads the file's header and card, then its first query. The file is not downloaded: a query reads only the bytes it needs.", { kind: "loading" });
+    }
+    // The box shown while the engine works: what it does, how long it has taken and what it has read so far (bytes and
+    // requests, from the engine's live progress), and for a query a Stop button.
+    busyBox(title, note, opts) {
+      const o = opts || {};
+      this.busyT0 = performance.now(); this.liveAcc = { bytes: 0, requests: 0 }; this.live = null; this.liveOp = 0;
+      const line = h("div", { class: "rl-live mt-1 text-xs", "data-rl": "progress" });
+      const stop = o.stop ? h("button", { type: "button", "data-rl": "stop", class: "btn shadow-xs ml-auto rounded-sm border px-2 py-0.5 text-xs font-normal text-gray-700 dark:text-gray-300", onclick: o.stop }, "Stop") : null;
+      const box = h("div", { class: "rl-ph p-4", "data-rl": o.kind || "busy", role: "status", "aria-live": "polite" },
+        h("div", { class: "flex items-center gap-2" }, h("div", { class: "text-sm font-medium" }, title), stop),
+        note ? h("div", { class: "text-xs text-gray-500" }, note) : null,
+        line, o.about || null,
         h("div", { class: "rl-ph-bars", "aria-hidden": "true" }, h("span"), h("span"), h("span"), h("span")));
+      this.busyLine = line;
+      clearInterval(this.busyTimer);
+      this.busyTimer = setInterval(() => { if (!line.isConnected) { clearInterval(this.busyTimer); this.busyTimer = null; return; } this.paintLive(); }, 500);
+      this.paintLive();
+      return box;
+    }
+    // ---- live progress (lib/engine.js): {op, call, bytes, requests, ms} while a call reads; {notice}; {idle}
+    onProgress(p) {
+      if (p.rows) return this.onStreamRows(p);
+      if (p.notice != null) { this.notice = p.notice || null; return this.paintLive(); }
+      if (p.idle) { if (this.live) this.liveAcc = { bytes: this.liveAcc.bytes + this.live.bytes, requests: this.liveAcc.requests + this.live.requests }; this.live = null; this.liveOp = 0; return this.paintLive(); }
+      if (p.op !== this.liveOp && this.live) this.liveAcc = { bytes: this.liveAcc.bytes + this.live.bytes, requests: this.liveAcc.requests + this.live.requests };
+      this.liveOp = p.op; this.live = p;
+      this.paintLive();
+    }
+    // ---- the first rows of the running SELECT, as the engine finds them (worker message -5): shown under the running
+    // box until the result comes (it replaces them); after a Stop they stay, as what the query had found
+    onStreamRows(p) {
+      const st = this.stream;
+      if (!st || p.op !== st.call || st.tok !== this.tok) return;
+      const b = p.rows;
+      if (b.rows && b.rows.length) { for (const r of b.rows) if (st.rows.length < STREAM_SHOWN) st.rows.push(r); st.vars = b.vars; }
+      st.total = Math.max(st.total, b.total || 0);
+      if (this.streamT) return;
+      // a fast query answers before this: its rows are not drawn twice
+      this.streamT = setTimeout(() => { this.streamT = null; this.drawStream(); this.paintLive(); }, Math.max(100, STREAM_AFTER_MS - (performance.now() - st.t0)));
+    }
+    drawStream() {
+      const st = this.stream;
+      if (!st || st.tok !== this.tok || !st.rows.length) return;
+      const box = this.area.querySelector('[data-rl="running"]');
+      if (!box) return;
+      let host = this.area.querySelector('[data-rl="stream"]');
+      if (host && host.dataset.n === String(st.rows.length)) return; // only the count moved
+      const bars = box.querySelector(".rl-ph-bars");
+      if (bars) bars.remove();
+      if (!host) { host = h("div", { "data-rl": "stream" }); box.after(host); }
+      host.dataset.n = String(st.rows.length);
+      host.textContent = "";
+      host.append(this.streamTable(st).el);
+    }
+    streamTable(st) {
+      const colInfo = this.lastRun ? window.RetelensHints.parse(this.lastRun).columns : {};
+      return V.TableView(st.rows, st.vars, this.ctx, { types: this.colTypes, colInfo, maxHeight: this.mode === "box" ? "24rem" : "32rem" });
+    }
+    readSoFar() { const l = this.live || { bytes: 0, requests: 0 }; return { bytes: this.liveAcc.bytes + l.bytes, requests: this.liveAcc.requests + l.requests }; }
+    paintLive() {
+      if (this.livePending) return;
+      this.livePending = true;
+      // one paint per frame at most; a hidden tab gets no frames, so a timer stands in
+      const paint = () => {
+        if (!this.livePending) return;
+        this.livePending = false;
+        const r = this.readSoFar();
+        if (this.busyLine && this.busyLine.isConnected) {
+          const secs = (performance.now() - this.busyT0) / 1000;
+          const parts = [secs < 10 ? secs.toFixed(1) + " s" : Math.round(secs) + " s"];
+          parts.push(r.requests ? `read ${bytes(r.bytes)} in ${reqs(r.requests)}` : "nothing read yet");
+          const st = this.stream;
+          if (st && st.tok === this.tok && st.total) parts.push(num(st.total) + (st.total === 1 ? " row" : " rows") + " so far");
+          if (this.notice) parts.push(this.notice);
+          this.busyLine.textContent = parts.join(" · ");
+        }
+        if (this.statusLive) {
+          const l = this.live;
+          this.statusLive.textContent = this.notice ? " · " + this.notice : l && l.requests ? ` · reading: ${bytes(l.bytes)} in ${reqs(l.requests)}…` : "";
+        }
+      };
+      requestAnimationFrame(paint);
+      setTimeout(paint, 250);
+    }
+
+    // A call the user moved on from (another query, a search): when the engine has been on something for a while, end
+    // it instead of waiting behind it (a sync read cannot be interrupted; the engine reopens the file). Opening a file
+    // is left alone here: switchFile ends that itself.
+    // Only calls made before this action count; one under 0.4 s old is looked at again when it gets there, and this
+    // action's own calls, made meanwhile, go over to the new worker.
+    preempt() {
+      const e = this.s.engine;
+      if (!e || !e.busy || !e.mark) return;
+      const mark = e.mark();
+      clearTimeout(this.preemptT);
+      const check = () => {
+        const b = e.busy();
+        if (!b || b.id >= mark || /^(open|openLocal|openBytes|meta|examples|peekCard)$/.test(b.op)) return;
+        if (b.ms >= 400) return void e.restart({ keepFrom: mark });
+        this.preemptT = setTimeout(check, 410 - b.ms);
+      };
+      check();
+    }
+    // the Stop button of a query, a search or the rows loading: end the engine's work and say what it had done
+    async stopRun() {
+      const secs = (performance.now() - this.busyT0) / 1000, r = this.readSoFar(), query = this.lastRun, search = this.q === "search";
+      const st = this.stream && this.stream.tok === this.tok && this.stream.rows.length ? this.stream : null;
+      this.stream = null;
+      const cur = this.curRun;
+      if (!search && cur && !cur.done && !cur.noted) this.noteCost(cur, { ms: performance.now() - cur.t0, stopped: true });
+      this.tok++; this.loading = null;
+      this.s.engine.restart(); // opens the file again: the next query runs on it
+      await this.freeResult();
+      this.model = null; this.fbar.update();
+      this.gv && this.gv.destroy(); this.gv = null; this.mv && this.mv.destroy(); this.mv = null;
+      this.pager.textContent = ""; this.pager.hidden = true;
+      this.area.textContent = "";
+      const again = h("button", { type: "button", "data-rl": "run-again", class: "btn shadow-xs mt-2 rounded-sm border px-2 py-1 text-sm font-medium", onclick: () => (search ? this.runSearch(this.searchInput ? this.searchInput.value : "") : query ? this.run(query, { force: true }) : null) }, search ? "Search again" : "Run again");
+      this.area.append(h("div", { "data-rl": "stopped", class: "m-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300" },
+        h("div", null, `Stopped after ${secs < 10 ? secs.toFixed(1) : Math.round(secs)} s` + (r.requests ? `, having read ${bytes(r.bytes)} in ${reqs(r.requests)}.` : ".")),
+        h("div", { class: "mt-1" }, search ? "A shorter or more precise search word reads less." : "A query over a big remote file reads only what it needs, but some read a lot: a LIMIT, or a more specific pattern (a class, a value), makes it faster."),
+        again));
+      if (st) {
+        const n = st.rows.length, more = st.total > n ? ` (it had found ${num(st.total)})` : "";
+        this.area.append(h("div", { "data-rl": "stopped-rows" },
+          h("div", { class: "mx-3 mb-2 text-xs text-gray-500" }, `The first ${num(n)} ${n === 1 ? "row" : "rows"} the query found before it was stopped${more}. It did not finish, so there may be more.`),
+          this.streamTable(st).el));
+      }
+      if (this.aboutOn) { const a = this.aboutNode(); if (a) this.area.append(a); }
+      this.renderPills(); this.renderToolbar();
+    }
+
+    // ---- what a query cost (lib/costs.js)
+    fileKey() { return this.costs ? window.RetelensCosts.fileId(this.s.file, this.s.meta) : null; }
+    // the index of the example to start with: the cheapest by what earlier runs cost, else by the query text
+    async firstQuery() {
+      const s = this.s, C = window.RetelensCosts;
+      if (!this.costs || !s.examples.length || s.fileLength <= BIG_FILE) return 0; // on a small file every query is quick: the author's first one
+      await this.costs.ready;
+      const fid = this.fileKey();
+      const i = C.pick(s.examples, (e) => this.costs.get(fid, e.sparql));
+      if (i > 0) this.autoNote = `Started with “${s.examples[i].title}”, the lightest of this file's ${s.examples.length} queries. The others are in the Query list.`;
+      return i;
+    }
+    // remember a run; the bytes and requests are what the running box counted
+    noteCost(cur, e) {
+      if (!this.costs || !cur.fid || cur.noted) return;
+      cur.noted = true;
+      const r = this.readSoFar();
+      this.costs.note(cur.fid, cur.query, { ...e, bytes: r.bytes, requests: r.requests });
+      this.updateCosts();
+    }
+    // a query still running when another one (or a file) takes its place: remembered as stopped, once it has run a second
+    noteAbandoned() {
+      const cur = this.curRun;
+      if (cur && !cur.done && !cur.noted && performance.now() - cur.t0 >= 1000) this.noteCost(cur, { ms: performance.now() - cur.t0, stopped: true });
+      this.curRun = null;
+    }
+    // the small cost text next to a query's title in the lists (Examples panel, Query popover)
+    costSpan(i) {
+      const C = window.RetelensCosts, e = this.costs && C ? this.costs.get(this.fileKey(), this.s.examples[i].sparql) : null;
+      return h("span", { class: "ml-auto flex-none whitespace-nowrap text-xs text-gray-500", "data-rl": "qcost", "data-qi": String(i), title: C ? C.title(e) : null }, C ? C.label(e) : "");
+    }
+    updateCosts() {
+      const C = window.RetelensCosts, fid = this.fileKey();
+      if (!C || !this.costs) return;
+      for (const root of [this.sideBody, this.qmenu && this.qmenu.root]) {
+        if (!root) continue;
+        for (const el of root.querySelectorAll("[data-rl=qcost]")) {
+          const ex = this.s.examples[+el.dataset.qi], e = ex ? this.costs.get(fid, ex.sparql) : null;
+          el.textContent = C.label(e); el.title = e ? C.title(e) : "";
+        }
+      }
+    }
+    // Esc stops the query that is running: when the running box is shown and the focus is in Retelens (or, on the
+    // extension's own page, nowhere in particular). Never when a dialog or menu of ours took the key, and never from
+    // a host page's own controls.
+    onEscape(e) {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || this.qmenu.isOpen) return;
+      const stop = this.area && this.area.querySelector("[data-rl=running] [data-rl=stop]");
+      if (!stop || !stop.isConnected) return;
+      const t = e.target, own = this.el.contains(t) || (location.protocol === "chrome-extension:" && (t === document.body || t === document.documentElement));
+      if (!own || document.querySelector("[aria-modal=true]")) return;
+      e.preventDefault();
+      this.stopRun();
+    }
+
+    // The dataset in a few lines, from what opening the file already read (its card and header; nothing more is fetched):
+    // title, description, statements, licence, source, the biggest classes. Card text is untrusted: text nodes, http(s) links.
+    aboutNode() {
+      const m = this.s.meta;
+      if (!m) return null;
+      const c = m.card || {}, info = m.info || {};
+      const title = typeof c.title === "string" ? c.title.trim() : "";
+      const plain = (t) => String(t).replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*_>#]+/g, " ").replace(/\s+/g, " ").trim();
+      let desc = typeof c.description === "string" ? plain(c.description) : "";
+      if (desc.length > 300) desc = desc.slice(0, 300).replace(/\s+\S*$/, "") + "…";
+      const facts = [];
+      const n = info.quads != null ? info.quads : c.quad_count != null ? c.quad_count : c.triple_count;
+      if (typeof n === "number") facts.push(num(n) + " statements");
+      if (this.s.fileLength) facts.push(bytes(this.s.fileLength));
+      if (c.license != null) facts.push("licence " + (typeof c.license === "string" ? c.license : c.license.name || c.license.id || "see card"));
+      if (c.source_date != null) facts.push("as of " + String(c.source_date));
+      const src = safeUrl(c.source);
+      const classes = (Array.isArray(c.classes) ? c.classes : []).map((x) => (Array.isArray(x) ? [x[0], x[1]] : x && typeof x === "object" ? [x.class || x.iri || x.name, x.count || x.n] : null))
+        .filter((x) => x && typeof x[0] === "string" && typeof x[1] === "number").sort((a, b) => b[1] - a[1]).slice(0, 5);
+      if (!title && !desc && !facts.length && !classes.length) return null;
+      const local = (iri) => { const t = iri.replace(/^<|>$/g, ""); try { return decodeURIComponent(t.split(/[#/]/).filter(Boolean).pop() || t); } catch (_) { return t; } };
+      return h("div", { "data-rl": "dataset-about", class: "mt-3 max-w-3xl border-t pt-2 text-xs dark:border-gray-800" },
+        title ? h("div", { class: "text-sm font-semibold" }, title) : null,
+        desc ? h("div", { class: "mt-0.5 text-gray-600 dark:text-gray-400", style: "display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden" }, desc) : null,
+        facts.length || src ? h("div", { class: "mt-1 text-gray-500" }, facts.join(" · "), src ? [facts.length ? " · " : "", h("a", { href: src, class: "text-blue-600 hover:underline dark:text-blue-400" }, "source")] : null) : null,
+        classes.length ? h("div", { class: "mt-1 flex flex-wrap items-center gap-1 text-gray-500" }, "mostly", classes.map(([iri, k]) => h("span", { class: "rounded-sm border px-1 dark:border-gray-700", title: iri }, local(iri) + " " + num(k)))) : null);
     }
 
     // ---- the file chooser: the files, each with its card on request (About reads only the card: a few kB)
@@ -585,7 +826,7 @@
           const src = safeUrl(c.source);
           if (src) info.append(h("div", { class: "rl-choice-facts" }, h("a", { href: src, class: "rl-msrc" }, "Source ↗")));
           if (Array.isArray(c.keywords) && c.keywords.length) info.append(h("div", { class: "rl-qtags" }, ...c.keywords.slice(0, 12).map((k) => h("span", { class: "rl-qtag" }, String(k)))));
-        }, (e) => { info.textContent = ""; info.append(h("div", { class: "rl-err" }, "The card could not be read: " + String(e.message || e).slice(0, 200))); });
+        }, (e) => { info.textContent = ""; if (window.RetelensEngine.cancelled(e)) { read = null; info.hidden = true; about.setAttribute("aria-expanded", "false"); return; } info.append(h("div", { class: "rl-err" }, "The card could not be read: " + String(e.message || e).slice(0, 200))); });
       });
       open.addEventListener("click", () => this.choose(i));
       return li;
@@ -599,14 +840,37 @@
     async switchFile(i) {
       const s = this.s;
       if (this.choosing) return this.choose(i); // picked from the Graph menu while the chooser shows
-      this.page = 1; this.q = 0; this.result = null; this.openError = null; this.model = null; this.colMenu.close(); this.fbar.update();
+      if (!s.files[i]) return;
+      this.noteAbandoned();
+      const tok = ++this.tok;
+      // whatever the engine is on (a slow query, rows loading, the previous file opening) belongs to the old file: end
+      // it rather than wait behind it (a restart also drops the old result's rows; otherwise they are freed)
+      const old = this.result; this.result = null;
+      if (s.engine.busy && s.engine.busy()) s.engine.restart({ reopen: false });
+      else if (old && old.handle != null) s.engine.free(old.handle).catch(() => {});
+      this.page = 1; this.q = 0; this.openError = null; this.model = null; this.loading = null; this.colMenu.close(); this.fbar.update();
+      this.schemaCache = null; this.hasTiles = false;
       this.gv && this.gv.destroy(); this.gv = null; this.mv && this.mv.destroy(); this.mv = null;
+      this.pager.textContent = ""; this.pager.hidden = true;
       this.area.textContent = ""; this.area.append(this.loadingBox(s.files[i].label));
-      s.idx = i; this.renderPills();
-      try { await s.open(i); } catch (e) { this.area.textContent = ""; this.area.append(this.errorBox(e)); this.openError = e; this.renderPills(); this.renderToolbar(); this.renderSide && this.sideBody && this.renderSide(); this.writeUrl(); return; }
-      this.explicitView = this.explicitView; this.writeUrl();
+      s.idx = i; s.meta = null; this.renderPills(); this.renderToolbar();
+      if (this.sideBody) this.renderSide();
+      try { await s.open(i); }
+      catch (e) {
+        if (tok !== this.tok || window.RetelensEngine.cancelled(e)) return;
+        this.area.textContent = ""; this.area.append(this.errorBox(e)); this.openError = e; this.renderPills(); this.renderToolbar(); this.renderSide && this.sideBody && this.renderSide(); this.writeUrl(); return;
+      }
+      if (tok !== this.tok) return; // yet another file was picked meanwhile
+      this.qExplicit = false;
+      const first = await this.firstQuery();
+      if (tok !== this.tok) return;
+      this.q = first;
+      this.writeUrl();
       this.afterOpen();
-      if (s.examples.length) await this.selectExample(0, true);
+      this.showAbout = true;
+      if (s.examples.length) await this.selectExample(first, true);
+      else { this.q = "custom"; this.lastEditor = "SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 100"; await this.run(this.lastEditor); }
+      if (this.sideBody) this.renderSide();
     }
 
     async selectExample(i, initial) {
@@ -614,6 +878,7 @@
       if (!ex) return;
       if (!(initial && this.explicitView) && ex.view) this.pendingView = ex.view;
       this.q = i;
+      if (!initial) this.qExplicit = true; // a click: the next reload keeps it, even the first one
       this.lastExample = i;
       if (this.searchInput) this.searchInput.value = "";
       if (this.editor && !initial) this.editor.value = ex.sparql; else if (this.editor) this.editor.value = ex.sparql;
@@ -632,12 +897,15 @@
     async runSearch(text) {
       text = text.trim();
       if (!text) return this.selectExample(0);
+      this.noteAbandoned(); this.aboutOn = false;
       const tok = ++this.tok;
+      this.preempt();
       this.q = "search"; this.writeUrl();
-      this.area.textContent = ""; this.area.append(h("div", { class: "p-4 text-sm text-gray-500" }, "Searching…"));
+      this.gv && this.gv.destroy(); this.gv = null; this.mv && this.mv.destroy(); this.mv = null;
+      this.area.textContent = ""; this.area.append(this.busyBox("Searching for “" + text + "”…", null, { kind: "running", stop: () => this.stopRun() }));
       const t0 = performance.now();
       let res;
-      try { res = await this.s.engine.search(text, 500); } catch (e) { this.area.textContent = ""; this.area.append(this.errorBox(e)); return; }
+      try { res = await this.s.engine.search(text, 500); } catch (e) { if (tok !== this.tok || window.RetelensEngine.cancelled(e)) return; this.area.textContent = ""; this.area.append(this.errorBox(e)); return; }
       if (tok !== this.tok) return;
       const vars = res.kind === "prefix" ? ["label", "subject"] : ["subject"];
       const rows = res.rows.map((r) => ({ ...(r.label != null ? { label: { kind: "literal", value: r.label } } : {}), subject: { kind: "iri", value: r.subject } }));
@@ -664,9 +932,13 @@
       return (form === "CONSTRUCT" || form === "DESCRIBE") && !limited && this.s.fileLength > BIG_FILE && !(opts && opts.force);
     }
     async run(query, opts) {
+      this.noteAbandoned(); // a query still running that this one replaces: what it cost so far is remembered
       const tok = ++this.tok;
       this.lastRun = query;
       this.s.prefixes.learn(query);
+      const about = this.showAbout ? this.aboutNode() : null, note = this.autoNote;
+      this.showAbout = false; this.autoNote = null; this.aboutOn = !!about;
+      this.preempt(); // a slow query or rows still loading for the previous one: end them, this one comes first
       await this.freeResult();
       this.model = null; this.loading = null; this.rewritten = null; this.colMenu.close();
       if (this.constructGuard(query, opts)) {
@@ -679,11 +951,21 @@
           h("button", { type: "button", "data-rl": "run-anyway", class: "btn shadow-xs mt-2 rounded-sm border px-2 py-1 text-sm font-medium", onclick: () => this.run(query, { force: true }) }, "Run anyway")));
         return;
       }
-      this.area.textContent = ""; this.area.append(h("div", { class: "p-4 text-sm text-gray-500" }, "Running…"));
+      this.gv && this.gv.destroy(); this.gv = null; this.mv && this.mv.destroy(); this.mv = null;
+      this.pager.textContent = ""; this.pager.hidden = true; this.fbar.update();
+      this.area.textContent = ""; this.area.append(this.busyBox("Running the query…", note, { kind: "running", stop: () => this.stopRun(), about }));
+      const cur = (this.curRun = { fid: this.fileKey(), query, t0: performance.now(), done: false, noted: false });
+      this.renderPills(); this.renderToolbar(); // the pick shows at once, not when its answer comes
       let res;
+      // the call's id is the engine's next one: its streamed rows name it
+      this.stream = { call: this.s.engine.mark ? this.s.engine.mark() : 0, tok, rows: [], vars: [], total: 0, t0: performance.now() };
       try { res = await this.s.engine.run(query); }
-      catch (e) { if (tok !== this.tok) return; this.gv && this.gv.destroy(); this.gv = null; this.mv && this.mv.destroy(); this.mv = null; this.area.textContent = ""; this.area.append(this.errorBox(e)); this.pager.textContent = ""; this.renderPills(); this.renderToolbar(); return; }
+      catch (e) { cur.done = true; if (this.stream && this.stream.tok === tok) this.stream = null; if (tok !== this.tok || window.RetelensEngine.cancelled(e)) return; this.gv && this.gv.destroy(); this.gv = null; this.mv && this.mv.destroy(); this.mv = null; this.area.textContent = ""; this.area.append(this.errorBox(e)); this.pager.textContent = ""; this.renderPills(); this.renderToolbar(); return; }
+      cur.done = true;
+      if (this.stream && this.stream.tok === tok) this.stream = null;
       if (tok !== this.tok) { if (res.handle != null) this.s.engine.free(res.handle); return; }
+      this.aboutOn = false;
+      this.noteCost(cur, { ms: performance.now() - cur.t0, rows: res.length, stopped: false }); // what it read comes from the box's live counters
       res.query = query;
       if ((res.form === "CONSTRUCT" || res.form === "DESCRIBE") && this.s.fileLength > BIG_FILE) {
         res.hint = "CONSTRUCT over a large file can be slow or fail on this engine version. SELECT ?s ?p ?o … LIMIT n gives the same triples and the Graph view draws it just as well.";
@@ -699,7 +981,11 @@
       await this.renderResults();
       if (tok !== this.tok) return;
       const m = this.model;
-      if (m && !m.complete && !m.rows.length && res.length != null && res.length <= R.FULL_MAX && !res.local) this.loadRows(res, res.length);
+      // Every row (up to FULL_MAX) is loaded in the background when that is cheap: the file is in memory or on disk, or
+      // the result is small. A bigger result of a remote file loads its rows when a search, filter, sort, the facets
+      // or a column's menu needs them, so the engine is not kept busy reading rows nobody asked for.
+      const cheap = this.s.meta?.mode !== "lazy" || res.length <= 2 * this.batchSize();
+      if (m && !m.complete && !m.rows.length && res.length != null && res.length <= R.FULL_MAX && !res.local && cheap) this.loadRows(res, res.length);
       else if (m && m.active() && !m.rows.length) this.ensureLoaded(); // a state restored from the URL
     }
 
@@ -721,8 +1007,9 @@
       this.fbar.update();
       let acc = [];
       try {
-        for (let off = 0; off < total; off += R.BATCH) {
-          const pg = await this.s.engine.page(res.handle, off, Math.min(R.BATCH, total - off));
+        const B = this.batchSize();
+        for (let off = 0; off < total; off += B) {
+          const pg = await this.s.engine.page(res.handle, off, Math.min(B, total - off));
           if (this.model !== m || tok !== this.tok) return;
           acc = acc.concat(pg.rows);
           this.loading = { n: acc.length, total };
@@ -734,6 +1021,8 @@
       this.loading = null;
       await this.apply(true);
     }
+    // rows per page call while loading them: smaller for a remote file, so a click waits for one short batch at most
+    batchSize() { return this.s.meta?.mode === "lazy" ? Math.min(250, R.BATCH) : R.BATCH; }
     // rows are needed (search, filter, sort, facets): load them if they are not
     async ensureLoaded() {
       const m = this.model, r = this.result;
@@ -802,7 +1091,7 @@
         total = r.length;
         const offset = whole ? 0 : (this.page - 1) * size;
         try { pg = await this.fetchRows(offset, size); }
-        catch (e) { this.area.textContent = ""; this.area.append(this.errorBox(e)); return; }
+        catch (e) { if (tok !== this.tok || window.RetelensEngine.cancelled(e)) return; this.area.textContent = ""; this.area.append(this.errorBox(e)); return; }
         if (tok !== this.tok || view !== this.view) return;
         if (pg.stats) this.setStatus({ stats: pg.stats });
         if (pg.warnings && pg.warnings.length) { r.warnings = pg.warnings; this.renderToolbar(); }
@@ -909,7 +1198,7 @@
             const grp = ex.starter ? "Starter queries" : ex.curated ? "Card examples" : ex.group;
             if (grp !== g) { g = grp; list.append(h("div", { class: "bg-gray-50 px-3 py-1 text-xs uppercase tracking-wide text-gray-400 dark:bg-gray-900" }, grp)); }
             list.append(h("button", { type: "button", class: "block w-full border-b px-3 py-2 text-left hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-900 " + (this.q === i ? "bg-gray-50 dark:bg-gray-900" : ""), onclick: () => this.selectExample(i) },
-            h("div", { class: "text-sm font-medium" }, ex.title), ex.question ? h("div", { class: "text-xs text-gray-500" }, ex.question) : null,
+            h("div", { class: "flex items-baseline gap-2" }, h("div", { class: "text-sm font-medium" }, ex.title), this.costSpan(i)), ex.question ? h("div", { class: "text-xs text-gray-500" }, ex.question) : null,
               window.RetelensHints.chips(ex, h, icon)));
           });
           if (f && !shown) list.append(h("div", { class: "p-4 text-sm text-gray-500" }, "No query matches."));
@@ -950,7 +1239,7 @@
           for (const [a, p, o, n] of [...sc.relations].sort((x, y) => y[3] - x[3]).slice(0, 100)) {
             b.append(h("div", { class: "flex items-baseline justify-between gap-2 border-b px-3 py-1 text-xs dark:border-gray-800" }, h("span", { class: "min-w-0 break-words font-mono" }, [a, p, o].map((x) => s.prefixes.shorten(x)).join("  ")), h("span", { class: "flex-none text-gray-500" }, num(n))));
           }
-        }).catch((e) => { b.textContent = ""; b.append(this.errorBox(e)); });
+        }).catch((e) => { if (window.RetelensEngine.cancelled(e)) { if (this.sideTab === "schema" && b.isConnected) setTimeout(() => this.sideTab === "schema" && this.renderSide(), 300); return; } b.textContent = ""; b.append(this.errorBox(e)); });
       } else {
         const box = h("div", { class: "p-4" });
         window.RetelensCardSidebar.render(box, s.cardData());

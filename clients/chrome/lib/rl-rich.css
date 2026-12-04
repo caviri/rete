@@ -234,3 +234,8 @@ ol.rl-md-list { list-style: decimal; }
 .rl-qview { font: inherit; font-size: 12px; color: inherit; background: transparent; border: 1px solid var(--rl-line); border-radius: 999px; padding: 0 8px; line-height: 20px; cursor: pointer; }
 .rl-qview:hover { background: var(--rl-soft); }
 .rl-qview.rl-on { border-color: var(--rl-acc); color: var(--rl-acc); font-weight: 600; }
+
+/* hidden means hidden, whatever display class the element also carries (the pager and the filter bar are flex rows) */
+[data-retelens] [hidden]:not([hidden="until-found"]) { display: none !important; }
+/* live progress of the engine (lib/explorer.js busyBox and the status line): figures that do not jump as they change */
+.rl-live { font-variant-numeric: tabular-nums; opacity: .8; }
