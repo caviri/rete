@@ -1002,7 +1002,12 @@ fn federate(
             };
             rete_core::federate(&sources, query, opts, |_| {})
         })
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        // A query that cannot be federated is the caller's to fix; a source
+        // that failed is an I/O or format problem, as everywhere in this client.
+        .map_err(|e| match e {
+            rete_core::FederateError::Query(_) => PyValueError::new_err(e.to_string()),
+            rete_core::FederateError::Source { .. } => PyRuntimeError::new_err(e.to_string()),
+        })?;
     for g in &graphs {
         g.incomplete_guard()?;
     }

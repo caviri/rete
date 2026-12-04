@@ -800,7 +800,7 @@ def federate(
     stored in two sources); otherwise a triple held twice would count twice.
     What cannot merge (``AVG``, ``GROUP_CONCAT``, ``HAVING``, an ``ORDER BY`` on
     an expression) raises :class:`ValueError`, naming why. A failing source
-    raises too; no partial result is returned.
+    raises :class:`RuntimeError`; no partial result is returned.
 
     ``union_default_graph`` is passed to every source, as for
     :meth:`Graph.query`.
