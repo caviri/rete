@@ -28,7 +28,7 @@ const main = async () => {
     [name, args || {}]);
 
   const reg = await page.evaluate(() => ({ reg: window.__reg, ann: window.reteWebMCP, listed: window.retePlaygroundTools.list().length }));
-  check(reg.ann.supported === true && reg.reg.length === 22 && reg.listed === 22, `22 tools registered (got ${reg.reg.length})`);
+  check(reg.ann.supported === true && reg.reg.length === 24 && reg.listed === 24, `24 tools registered (got ${reg.reg.length})`);
   check(reg.reg.every((t) => t.exec && t.signal && t.type === "object"), "every tool has execute, an object schema and an abort signal");
 
   // Reading tools leave the page alone only with "Follow the agent" off; it is
@@ -63,6 +63,13 @@ const main = async () => {
   check(!!r.err, "run_sparql throws the engine's parse error");
   r = await call("run_sparql", { query: "INSERT DATA { <urn:a> <urn:b> <urn:c> }" });
   check(r.err && /read-only/.test(r.err), "run_sparql refuses an update");
+  r = await call("run_cypher", { query: "MATCH (n) RETURN n LIMIT 5" });
+  check(r.v && r.v.kind === "select" && r.v.rows.length === 5 && /^SELECT DISTINCT \?n/.test(r.v.sparql), "run_cypher returns rows and the SPARQL it ran: " + JSON.stringify(r).slice(0, 200));
+  r = await call("run_cypher", { query: "MATCH (n:NoSuchClassAtAll) RETURN n" });
+  check(r.err && /no label named `NoSuchClassAtAll`/.test(r.err), "run_cypher says which name it could not find: " + JSON.stringify(r).slice(0, 200));
+  r = await call("run_cypher", { query: "MATCH (n) RETURN count(n)" });
+  check(r.err && /count\(\)/.test(r.err), "run_cypher names what the subset lacks");
+  check(await page.evaluate(() => document.getElementById("q").value) === before, "run_cypher leaves the SPARQL editor alone");
 
   r = await call("get_schema");
   check(r.v && r.v.classes.length > 0 && r.bytes <= 18500, "get_schema");
@@ -85,7 +92,7 @@ const main = async () => {
   r = await call("read_page");
   check(r.v && r.v.shown.length > 20, "read_page");
 
-  for (const tab of ["schema", "shacl", "reach", "coherence", "provenance", "explore", "build", "sparql"]) {
+  for (const tab of ["schema", "sql", "shacl", "reach", "coherence", "provenance", "explore", "build", "sparql"]) {
     r = await call("open_tab", { tab });
     check(r.v && r.v.mode === tab, "open_tab " + tab);
   }
@@ -138,7 +145,7 @@ const main = async () => {
     document.getElementById("settingsModalClose").click();
     return out;
   });
-  check(ui.rows > 20 && ui.follow === true && /22 tools/.test(ui.info) && /get_activity/.test(ui.pill), "Settings lists the agent's calls: " + JSON.stringify(ui).slice(0, 200));
+  check(ui.rows > 20 && ui.follow === true && /24 tools/.test(ui.info) && /get_activity/.test(ui.pill), "Settings lists the agent's calls: " + JSON.stringify(ui).slice(0, 200));
   await call("set_settings", { follow_agent: false, strategy: "whole" });
 
   // Build a graph, query it, read its card, save it.

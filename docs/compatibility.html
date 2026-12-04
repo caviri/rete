@@ -578,6 +578,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><a href="python.html">Python</a></li>
         <li><a href="javascript.html">JavaScript</a></li>
         <li><a href="r.html">R</a></li>
+        <li><a href="duckdb.html">DuckDB</a></li>
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="integrations.md"><summary>Tools and integrations</summary><ul class="nav-sub"><li><a href="integrations.html">Overview</a></li>
         <li><a href="plaza-guide.html">Plaza</a></li>
@@ -1081,39 +1082,59 @@ and a node property. Those need a modeling convention (reification, or RDF-star
 once supported).</p>
 <p>What this is <em>not</em>: full openCypher (no writes/<code>CREATE</code>/<code>MERGE</code>, no <code>APOC</code>,
 no stored procedures) — the file is immutable and server-less by design.</p>
-<p><strong>Status: available as a prototype</strong> via <code>rete cypher</code>. It is a translation
-layer, not a second engine: a small Cypher subset is parsed into an AST, emitted
-as an equivalent SPARQL <code>SELECT</code> string, and evaluated by the existing SPARQL
-engine — so it reuses the same BGP/join, property-path, and <code>FILTER</code> machinery.</p>
+<p><strong>Status: available as a prototype</strong> via <code>rete cypher</code> and the playground's
+<a href="playground-guide.html#cypher">Cypher tab</a>. It is a translation layer, not a
+second engine: a small Cypher subset is parsed into an AST, emitted as an
+equivalent SPARQL <code>SELECT</code> string, and evaluated by the existing SPARQL engine,
+so it reuses the same BGP/join, property-path, and <code>FILTER</code> machinery. The CLI
+and the browser (<code>cypher_to_sparql</code> in the <a href="browser.html">Browser API</a>) share one
+translator.</p>
 <h3 id="supported-subset-read-only">Supported subset (read-only)</h3>
-<pre><code class="language-text">query      := MATCH patterns [WHERE conditions] RETURN items [LIMIT n]
+<pre><code class="language-text">query      := MATCH patterns [WHERE conditions] RETURN items [LIMIT n] [";"]
 patterns   := pattern ("," pattern)*
 pattern    := node (rel node)*
-node       := "(" [var] [":" Label] ")"
-rel        := "-" "[" ":" REL ["*"] "]" "-&gt;"      (forward)
-            | "&lt;-" "[" ":" REL ["*"] "]" "-"      (reverse)
+node       := "(" [var] [":" name] ")"
+rel        := "-" "[" ":" name ["*"] "]" "-&gt;"     (forward)
+            | "&lt;-" "[" ":" name ["*"] "]" "-"     (reverse)
 conditions := condition (("AND" | "OR") condition)*
-condition  := var "." prop  OP  value             (property comparison)
+condition  := var "." name  OP  value             (property comparison)
             | var          "=" value              (node identity)
 OP         := "=" | "&lt;&gt;" | "!=" | "&lt;" | "&lt;=" | "&gt;" | "&gt;="
 value      := number | "string" | &lt;iri&gt;
 items      := item ("," item)*
-item       := var | var "." prop
+item       := var | var "." name
+name       := identifier | `quoted name` | `full IRI` | &lt;iri&gt;
 </code></pre>
+<p><code>//</code> starts a comment that runs to the end of the line. A variable used in
+<code>WHERE</code> or <code>RETURN</code> must appear in <code>MATCH</code>.</p>
 <p>Variable-length <code>-[:REL*]-&gt;</code> lowers to the SPARQL property path <code>REL+</code>
 (<strong>one-or-more</strong>) for the prototype; bounded forms (<code>*N..M</code>) are not supported.</p>
 <h3 id="name--iri-convention">Name → IRI convention</h3>
-<p>A bare label/relationship/property name <code>X</code> maps to <code>&lt;BASE + X&gt;</code>, where <code>BASE</code>
-defaults to <code>http://ex/</code> and is overridable with <code>--base</code>. With the default base:</p>
+<p>In the CLI, a bare label/relationship/property name <code>X</code> maps to <code>&lt;BASE + X&gt;</code>,
+where <code>BASE</code> defaults to <code>http://ex/</code> and is overridable with <code>--base</code>. With the
+default base:</p>
 <table><thead><tr><th>Cypher</th><th>Emitted SPARQL</th></tr></thead><tbody>
 <tr><td><code>(a:Library)</code></td><td><code>?a a &lt;http://ex/Library&gt;</code></td></tr>
 <tr><td><code>-[:dependsOn]-&gt;</code></td><td>predicate <code>&lt;http://ex/dependsOn&gt;</code></td></tr>
 <tr><td><code>a.name</code></td><td><code>?a &lt;http://ex/name&gt; ?a_name</code></td></tr>
 <tr><td><code>(a)-[:dependsOn*]-&gt;(b)</code></td><td><code>?a &lt;http://ex/dependsOn&gt;+ ?b</code></td></tr>
 </tbody></table>
+<p>The playground looks names up in the open file's schema instead. A label
+matches a class, and a relationship type or property matches a predicate, by
+local name (the part after the last <code>#</code>, <code>/</code> or <code>:</code>) or by its label: exact
+first, then ignoring case and punctuation. A name that matches nothing, or more
+than one term, is an error that lists what the schema has. In both modes a
+backticked full IRI (<code>(n:`http://xmlns.com/foaf/0.1/Person`)</code>) or an
+<code>&lt;iri&gt;</code> is used as written.</p>
+<h3 id="what-a-match-returns">What a match returns</h3>
+<p>A node is anything with at least one outgoing triple. <code>MATCH (n) RETURN n</code>,
+a node with no label, relationship or property, is anchored on <code>?n ?p ?o</code> and
+the query becomes <code>SELECT DISTINCT</code>, so each node comes back once. Text
+comparisons compare the lexical form (<code>STR(?v) = "Alice"</code>), so <code>"Alice"@en</code>
+matches <code>"Alice"</code>, as a property graph's plain string would.</p>
 <h3 id="out-of-scope-rejected-with-a-clear-error-never-a-panic">Out of scope (rejected with a clear error, never a panic)</h3>
 <p>Writes (<code>CREATE</code> / <code>MERGE</code> / <code>SET</code> / <code>DELETE</code>), <code>OPTIONAL MATCH</code>, <code>WITH</code>,
-aggregations, <code>RETURN *</code>, relationship variables/properties
+aggregations, <code>AS</code>, <code>ORDER BY</code>, <code>RETURN *</code>, relationship variables/properties
 (<code>[r:REL {since: 2020}]</code>), and multiple labels per node. These genuinely depend
 on LPG features (relationship properties) or write/aggregation semantics outside
 this prototype's scope.</p>

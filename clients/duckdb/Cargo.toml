@@ -1,0 +1,36 @@
+# The DuckDB extension: SQL over .rete files. OUTSIDE the cargo workspace (see
+# the root Cargo.toml `exclude`), like the other clients: it owns its lockfile
+# and is built by DuckDB's extension-ci-tools (Makefile), never published to
+# crates.io. Its version moves with the engine through scripts/sync_versions.py.
+[package]
+name = "rete-duckdb"
+version = "0.7.10"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/caviri/rete"
+homepage = "https://caviri.github.io/rete/"
+rust-version = "1.87"
+description = "DuckDB extension: SQL over rete graph files, local or over HTTP."
+publish = false
+
+[lib]
+# DuckDB loads `<name>.duckdb_extension` and calls `<name>_init_c_api`, and
+# extension-ci-tools copies `lib<name>.so` / `<name>.dll`: the lib is `rete`.
+name = "rete"
+crate-type = ["cdylib"]
+
+[dependencies]
+# C API v1 (`C_STRUCT` ABI, minimum v1.2.0). DuckDB's Linux Python package
+# before 1.3 reports the platform linux_amd64_gcc4 and refuses the build, so
+# the docs say 1.3.0 and later.
+# Exact pins: a minor of the duckdb crate can move the C API it binds to.
+duckdb = { version = "=1.20001.0", default-features = false, features = ["loadable-extension", "vtab"] }
+libduckdb-sys = { version = "=1.20001.0", default-features = false, features = ["loadable-extension"] }
+# `http` is the blocking range reader the CLI and the Python client share.
+rete-core = { path = "../../crates/rete-core", features = ["http"] }
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

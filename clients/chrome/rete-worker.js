@@ -4,12 +4,23 @@
 //
 // Protocol: main -> worker  {id, op, ...args}
 //           worker -> main  {id, ok:true, result} | {id, ok:false, error:{message, code, detail}}
+//           and, while an op runs: {id:-3, progress} (the shim: bytes read), {id:-2, notice} (a host's rate limit),
+//           {id:-5, rows:{op, vars, rows, total}} (a SELECT's first rows, then its count, as they come)
 // ops: open, openLocal, openBytes, buildJsonld, peekCard, card, meta, examples, schema, info, stats, run, page, search, free,
 //      readRange (bytes of the open file), tiles (a PMTiles archive embedded as a section)
 
 importScripts("rete-xhr-shim.js");   // BEFORE the bundle: the wasm looks XMLHttpRequest up at call time
 importScripts("rete-cache.js");      // IndexedDB chunk cache + settings
 importScripts("vendor/rete-graph.min.js"); // defines global `rete`
+
+// The light worker (lib/engine.js: a second engine for small ops while a query runs) keeps a smaller engine cache.
+const LIGHT = self.name === "retelens-light";
+const LIGHT_BUDGET_MB = 128;
+let budgeted = false;
+async function initEngine() {
+  await rete.init();
+  if (LIGHT && !budgeted) { budgeted = true; try { rete.wasm.set_memory_budget_mb(LIGHT_BUDGET_MB); } catch (_) {} }
+}
 
 let graph = null;
 let headBytes = null;    // first bytes of the file (magic + format byte)
@@ -52,18 +63,24 @@ async function probe(url) {
     const len = parseInt(r.headers.get("content-length") || "", 10);
     if (Number.isFinite(len) && len > SMALL) { try { await r.body?.cancel(); } catch (_) {} return { url: final, total: len, bytes: null, requests: 1 }; }
     const buf = new Uint8Array(await r.arrayBuffer());
+    countIo(buf.length, 1);
     return { url: final, total: buf.length, bytes: buf, head: buf, requests: 1 };
   }
   const head = new Uint8Array(await r.arrayBuffer());
+  countIo(head.length, 1);
   if (!Number.isFinite(total) || total > SMALL) return { url: final, total: Number.isFinite(total) ? total : 0, bytes: null, head, requests: 1, etag, ranged: true };
   if (head.length >= total) return { url: final, total, bytes: head, head, requests: 1 };
   const r2 = await fetch(final, { headers: { Range: `bytes=${head.length}-` } });
   if (!r2.ok && r2.status !== 206) throw coded(`HTTP ${r2.status} fetching ${final}`, "http");
   const rest = new Uint8Array(await r2.arrayBuffer());
+  countIo(rest.length, 1);
   const all = new Uint8Array(head.length + rest.length);
   all.set(head, 0); all.set(rest, head.length);
   return { url: final, total: all.length, bytes: all, head, requests: 2 };
 }
+
+// the live progress counter (rete-xhr-shim.js): reads made with fetch, outside the XHR the shim sees
+const countIo = (bytes, requests) => { if (self.__reteShim && self.__reteShim.count) self.__reteShim.count(bytes, requests); };
 
 // 4-byte magic "RETE"; anything else is not a .rete file (whatever the URL says)
 function checkMagic(head) {
@@ -78,7 +95,7 @@ const statsNow = () => {
   const s = graph.stats() || fileStats;
   const io = self.__reteShim && self.__reteShim.summary();
   if (!s || !io) return s;
-  return { ...s, bytes: io.bytes, requests: io.requests, engineRanges: s.requests, chunk: io.chunk };
+  return { ...s, bytes: io.bytes, requests: io.requests, engineRanges: s.requests, chunk: io.chunk, cacheHits: io.cacheHits || 0, cacheBytes: io.cacheBytes || 0 };
 };
 
 // ---- read chunk policy: host -> bytes (0 = Auto, the engine's own block sizes). Stored by the popup in IndexedDB.
@@ -116,7 +133,7 @@ function human(e) {
 const isExpired = (e) => !bytesMode && /\b(401|403|410)\b|forbidden|expired/i.test(String(e && e.message));
 
 async function openGraph(url) {
-  await rete.init();
+  await initEngine();
   localFile = null;
   const p = await probe(url);
   resolvedUrl = p.url;
@@ -134,7 +151,10 @@ async function openGraph(url) {
     const shim = self.__reteShim;
     if (shim) {
       const chunk = p.ranged ? await chunkFor(resolvedUrl) : 0;
-      if (chunk) await shim.configure({ url: resolvedUrl, total: p.total, etag: p.etag, head: p.head, chunk, ram: 256 * 1048576 });
+      // the light worker answers small ops: it keeps few of the saved bytes in memory
+      const ram = (LIGHT ? 32 : 256) * 1048576;
+      if (chunk) await shim.configure({ url: resolvedUrl, total: p.total, etag: p.etag, head: p.head, chunk, ram });
+      else if (p.ranged && p.total) await shim.record({ url: resolvedUrl, stable: url, total: p.total, etag: p.etag, head: p.head, ram });
       else shim.off(p.head ? p.head.length : 0);
     }
     graph = await rete.open(resolvedUrl);
@@ -162,6 +182,9 @@ async function guarded(fn) {
 }
 
 // ---- serialisation --------------------------------------------------------
+// rows of a running SELECT sent to the page as they come (decoded: a remote file pays their terms in requests),
+// one table page; past them only the count
+const STREAM_ROWS = 100;
 const ser = (t) => (t ? { kind: t.kind, value: t.value, datatype: t.datatype || null, lang: t.lang || null } : null);
 const serRow = (row, vars) => {
   const o = {};
@@ -208,6 +231,7 @@ function installLocalXhr() {
       if (m) { a = m[1] === "" ? Math.max(0, size - parseInt(m[2], 10)) : parseInt(m[1], 10); b = m[1] !== "" && m[2] !== "" ? Math.min(parseInt(m[2], 10), size - 1) : size - 1; status = 206; }
       if (a >= size) { this._resp = { status: 416, body: new ArrayBuffer(0), headers: { "content-range": `bytes */${size}` } }; return; }
       const buf = new FileReaderSync().readAsArrayBuffer(f.slice(a, b + 1));
+      countIo(buf.byteLength, 1);
       this._resp = { status, body: buf, headers: { "content-length": String(buf.byteLength), "accept-ranges": "bytes", ...(status === 206 ? { "content-range": `bytes ${a}-${b}/${size}` } : {}) } };
     }
     get status() { return this.local ? (this._resp ? this._resp.status : 0) : this.real.status; }
@@ -231,11 +255,13 @@ const ops = {
     return { resolved: resolvedUrl !== url, engine: "rete-graph __RETE_VERSION__" };
   },
   async ioStats() { const s = self.__reteShim; return s ? { io: s.io, summary: s.summary(), asked: [...s.asked], ranges: [...s.ranges], wait: s.waitMode || null, note: s.cacheNote || null, ram: s.ramBytes, sab: typeof SharedArrayBuffer } : null; },
+  // the wasm memory (a high-water mark) and the engine's cache budget, for measuring
+  async heap() { let budget = null; try { budget = rete.wasm.memory_budget_mb(); } catch (_) {} return { heap: rete.heapBytes(), budgetMb: budget }; },
   async openLocal({ file, lazy }) {
     if (self.__reteShim) self.__reteShim.disable();
     freeAll();
     srcUrl = null;
-    await rete.init();
+    await initEngine();
     installLocalXhr();
     localFile = file;
     const reader = new FileReaderSync();
@@ -260,7 +286,7 @@ const ops = {
     if (self.__reteShim) self.__reteShim.disable();
     freeAll();
     srcUrl = null; localFile = null; resolvedUrl = null;
-    await rete.init();
+    await initEngine();
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     headBytes = b.slice(0, PROBE);
     checkMagic(headBytes);
@@ -271,7 +297,7 @@ const ops = {
   },
   // JSON-LD text -> .rete bytes (rete.build). Remote contexts are not loaded: the caller inlines them.
   async buildJsonld({ text }) {
-    await rete.init();
+    await initEngine();
     const bytes = await rete.build(text, "jsonld");
     return { bytes, size: bytes.length };
   },
@@ -323,7 +349,7 @@ const ops = {
   // range reads), on a graph of its own that is freed at once, so the open file is not touched. The xhr shim passes
   // reads of other URLs straight through.
   async peekCard({ url }) {
-    await rete.init();
+    await initEngine();
     const p = await probe(url);
     checkMagic(p.head);
     const g = await rete.open(p.bytes || p.url);
@@ -344,6 +370,8 @@ const ops = {
       contentHash: graph.contentHash(),
       exampleCount: graph.examples().length,
       format: headBytes && headBytes.length > 4 ? headBytes[4] : null,
+      // "whole": the file is in memory (small, or built in this tab); "local": a File read in place; "lazy": HTTP Range
+      mode: bytesMode ? "whole" : localFile ? "local" : "lazy",
       stats: statsNow(),
     }));
   },
@@ -359,7 +387,10 @@ const ops = {
     const t0 = performance.now();
     const exec = () => {
       if (form === "SELECT") {
-        const rows = graph.queryRows(query);
+        // the first rows go to the page while the query runs (-5), when the engine can (rete-graph with onRows)
+        const op = curOp;
+        const onRows = (b) => { try { self.postMessage({ id: -5, rows: { op, vars: b.vars, rows: b.rows.map((r) => serRow(r, b.vars)), total: b.total } }); } catch (_) {} };
+        const rows = graph.queryRows(query, { onRows, rows: STREAM_ROWS, every: 250 });
         const id = nextHandle++;
         handles.set(id, { kind: "rows", rows, vars: rows.vars, query });
         return { form, handle: id, vars: rows.vars, length: rows.length };
@@ -434,15 +465,32 @@ const ops = {
   },
 };
 
-self.onmessage = async (ev) => {
-  const { id, op, ...args } = ev.data || {};
+// One op at a time, in the order they came: an op that awaits (open's first fetch, peekCard) must not let the next
+// one (meta, run) start on a graph that is not open yet. A sync read blocks the worker anyway.
+let chain = Promise.resolve();
+let curOp = 0; // the id of the op running (the streamed rows of a query name it)
+async function handle(msg) {
+  const { id, op, ...args } = msg || {};
+  curOp = id;
   try {
     if (!ops[op]) throw new Error("unknown op " + op);
+    if (self.__reteShim && self.__reteShim.opStart) self.__reteShim.opStart(id);
     const result = await ops[op](args);
+    if (self.__reteShim && self.__reteShim.opEnd) self.__reteShim.opEnd();
     self.postMessage({ id, ok: true, result });
-    if (self.__reteShim) self.__reteShim.flush();
   } catch (e) {
+    if (self.__reteShim && self.__reteShim.opEnd) self.__reteShim.opEnd();
     self.postMessage({ id, ok: false, error: human(e) });
   }
-};
+  await saved();
+}
+// The reply is out; the ranges this op read are written to IndexedDB before the next op starts. A query blocks this
+// worker's event loop, so a write left open across one would hold the store for the whole query, and the light worker
+// (which reads the store when it opens the file) would wait that long. Never more than 3 s: a stuck store must not stop
+// the engine.
+function saved() {
+  if (!self.__reteShim) return undefined;
+  return Promise.race([self.__reteShim.flush(), new Promise((r) => setTimeout(r, 3000))]);
+}
+self.onmessage = (ev) => { const msg = ev.data; chain = chain.then(() => handle(msg)); };
 self.postMessage({ id: 0, ok: true, result: "ready" });

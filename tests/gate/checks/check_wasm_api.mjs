@@ -36,6 +36,7 @@ const stableExports = [
   "reason",
   "reason_url",
   "check_schema",
+  "cypher_to_sparql",
 ];
 let browserCardKeys = [];
 
@@ -87,6 +88,27 @@ try {
     try { parsed = JSON.parse(json); } catch (error) { t.threw(`${label}:parse`, error); }
     if (parsed) t.equal(`${label}.schemaVersion`, parsed.schemaVersion, 1);
   }
+
+  // --- Cypher → SPARQL (the playground's Cypher mode, `rete cypher`) --------
+  // Base mode, as the CLI; then names looked up in a vocabulary, as the
+  // playground passes the dataset's schema; then an error that says why.
+  t.equal("cypher_to_sparql base", api.cypher_to_sparql("MATCH (a:Library) RETURN a", ""),
+    "SELECT ?a WHERE { ?a a <http://ex/Library> . }");
+  t.equal("cypher_to_sparql vocabulary",
+    api.cypher_to_sparql("MATCH (p:person)-[:knows]->(q) RETURN q", JSON.stringify({
+      classes: ["http://xmlns.com/foaf/0.1/Person"], predicates: ["<http://xmlns.com/foaf/0.1/knows>"],
+    })),
+    "SELECT ?q WHERE { ?p a <http://xmlns.com/foaf/0.1/Person> . ?p <http://xmlns.com/foaf/0.1/knows> ?q . }");
+  t.equal("cypher_to_sparql MATCH (n)", api.cypher_to_sparql("MATCH (n) RETURN n LIMIT 2", "{}"),
+    "SELECT DISTINCT ?n WHERE { ?n ?__p0 ?__o1 . } LIMIT 2");
+  let cypherErr = "";
+  try { api.cypher_to_sparql("MATCH (p:Persn) RETURN p", JSON.stringify({ classes: ["http://xmlns.com/foaf/0.1/Person"] })); }
+  catch (error) { cypherErr = String(error && error.message || error); }
+  t.match("cypher_to_sparql explains an unknown name", cypherErr, /no label named `Persn`.*Person/s);
+  // The translated query runs on the engine like any other.
+  const cyRows = JSON.parse(graph.query(api.cypher_to_sparql("MATCH (n) RETURN n", ""), "json"));
+  t.equal("cypher MATCH (n) rows", JSON.stringify((cyRows.rows || []).map((r) => r.n).sort()),
+    '["<http://example.test/alice>","<http://example.test/bob>"]', "MATCH (n) returns every node once");
 
   let malformed;
   try {

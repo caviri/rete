@@ -29,6 +29,70 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 - **FZK-Haus: walk on the roof.** In first person the roof is a surface: a flight that comes down over it lands on it, the eye follows both slopes and the ridge, the chimney blocks, walking off the eave is a fall to the ground, and `app.walk.info().on` says where the walker stands.
 
+- **Heat in the playground's file meter.** Over the strip of the file, a
+  histogram shows how many times its bytes were fetched in this tab (earlier
+  runs and the one running, counted exactly over the byte ranges), and bytes
+  fetched more than once turn amber, orange or red, on the histogram and on
+  the strip's marks; a federation's strips take the same colours. The line
+  under it says how much was fetched again, in how many parts of the file and
+  up to how many times. See [The file meter](docs/playground-guide.md#the-file-meter).
+- **A tidier bar under the query editor.** Output and Strategy, each with a
+  small `?` by its caption, and the Labels, Reason and All graphs switches,
+  each with its own, sit on one line; the Sources, SPARQL AI and Run Query on
+  the next, in one frame. A phone keeps its ⚙ Settings.
+
+- **The graph-map and topic-map are rebuilt from a current file.** The tiles
+  now come from `wikidata-2025-11-07.rete` (Wikidata 100 MB, format `0x08`) with
+  the 0.7.10 CLI, and the viewers read them from
+  `graph-map/wikidata-100mb-2025-11-07/` and name the graph, with a link to it in
+  the playground. The two map viewers show a file meter: a strip of the whole
+  `.pmtiles` with a mark for every byte range the page fetched, and a line saying
+  how much of the file was read in how many requests. `build_topic_map.py` reads
+  the `{communities: [...]}` shape `rete communities --json` returns now, and
+  `run_all_shots.sh` uses the repo's own Range server. See
+  [Graph-map and topic-map](docs/graph-map.md).
+
+- **Each example has its `.rete`.** `examples/` carries the built file next to
+  each source (`causal.rete`, `deps.rete`, `papers.rete` and the rest, 18 to
+  30 KB each, with a card), so an example opens or answers a query without a
+  build first. `scripts/build_examples.sh` writes them and the CLI smoke test
+  checks they are what their sources build. The old `docs/examples/causal.rete`
+  (format 0x02, which no current reader opens) is gone.
+
+- **A DuckDB extension: SQL over `.rete` files.** `clients/duckdb` is a Rust
+  extension on DuckDB's stable C API, so one binary per platform loads in
+  DuckDB 1.3.0 and later. A class is a table and a predicate a column
+  (`rete_tables`, `rete_columns`, `rete_table`, with LIST columns for repeated
+  predicates and types read from the values); `rete_sparql` returns a SPARQL
+  result as a table and `rete_triples` (or `FROM 'x.rete'`) the triples. Local
+  paths and `http(s)://` URLs work alike; a remote catalog comes from the card
+  or the SCHEMA section and is never walked. No filter pushdown yet, so a
+  selective `WHERE` reads the whole table. Each release carries
+  `rete-duckdb-<version>-<platform>.zip`; it is not in DuckDB's community
+  registry yet. See [its page](docs/duckdb.md).
+
+- **Retelens for Firefox.** The same extension, built for Firefox 140 or
+  later, does what it does in Chrome: Hugging Face, GitHub and Zenodo pages,
+  the viewer, the redirect of `.rete` links, the saved ranges, the light
+  engine and the streamed rows. Each release attaches
+  `retelens-firefox-<version>.zip` (and `retelens-firefox.zip`); it is not
+  on addons.mozilla.org yet, so it loads as a temporary add-on. Its suite
+  runs on Firefox stable and on 140.17.0 ESR before a release packs it.
+  See [Chrome and Firefox — Retelens](docs/chrome.md#firefox).
+- **A SQL tab in the playground.** The open graph as tables, the way the
+  DuckDB extension sees it: a table per class, a column per predicate, a
+  LIST where a predicate repeats. The sidebar lists the tables; a query reads
+  the ones it names from the graph (up to a set number of rows per table,
+  over HTTP range for a remote file) and DuckDB-Wasm runs the SQL in the
+  page. `rete_tables()`, `rete_columns()`, `rete_table()`, `rete_sparql()` and
+  `rete_triples()` work as in the extension. The result streams in: the
+  first rows show as DuckDB sends them, more are drawn as the table scrolls,
+  and Run turns into Stop while a query runs. While the tables are read, a
+  line shows the range requests, the bytes fetched out of the file's size and
+  the time, and a query that is only `SELECT … FROM` one table `LIMIT n` reads
+  n rows of it (on the 1.16 GB Hugging Face graph, `SELECT * FROM model LIMIT
+  10` went from 32 s and 139 MB to 5 s and 12 MB). Agents get a `sql_query` tool
+  (23 WebMCP tools). See [the playground guide](docs/playground-guide.md#sql).
 - **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
   The interface and every name from the graphs follow the language (EN, ES,
   DE). A third graph holds hourly weather for the site from two public
@@ -66,6 +130,52 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   fault.
   Data: services 2026-12-03, weather 2026-11-29, land 2026-11-30.
   See [its guide](docs/building-guide.md).
+- **The playground shows a remote query's rows while it runs.** A
+  `SELECT` on a remote graph puts its rows in the output you chose as they
+  are found (up to the 500 a table holds, 2,000 in the other outputs; each
+  within a tenth of a second of being found), with the count so far, and the result replaces them when
+  it ends; Cancel keeps them. Both readers do it: the plain one through
+  `query_rows_stream`, the concurrent (Asyncify) one through a new driven call
+  in its glue. Views other than Table now read their rows through the same
+  result handle. See [the guide](docs/playground-guide.md#watching-the-bytes-and-the-caches).
+- **Playground tables have pages.** Under a table: « ‹ *Rows 1–12 of N* › »
+  and Rows per page (12, 50, 100, 500), in place of Show more. A remote
+  table reads its first 500 rows as before; a later page is read from the
+  result the engine worker keeps (its rows stay ids; only that page is
+  decoded), so every row of a 20,000-row result can be reached. The engine
+  worker now runs its queries one after another, each with its own
+  counters: two posted at once used to interleave on the concurrent reader
+  and could lose rows.
+- **The playground's file meter, in place of the spinner.** While SPARQL,
+  Cypher, SHACL, the SQL tab or another read of a remote file runs, the
+  landing page's strip of the file shows each part fetched (bright while
+  new, the parts of earlier runs faint), byte 0 to the file's size, with
+  what the run is doing above it and *Read X of a Y file (p%) · N requests
+  · T* under it. A graph held in the tab is one full bar. See
+  [the guide](docs/playground-guide.md#the-file-meter).
+- **Federation in the playground runs its sources at once, and shows them.**
+  Remote sources other than the open dataset run on a pool of up to four
+  engine workers instead of one after another, so the eight deps.dev shards
+  are read side by side. While it runs, each source has a line (state,
+  requests, bytes, rows, time) and a strip of its file where the parts
+  being fetched light up, as on the landing page; a log says what each source
+  was asked (the join's `ASK` probes, each step's sub-query) and what it
+  answered, and stays under the result. A union `SELECT` shows its merged
+  rows as they arrive, with the time to the first row. The worker's progress
+  messages now carry the file's length and the byte spans of each fetch.
+  See [Federation](docs/federation.md#in-the-playground).
+- **A Cypher tab in the playground.** Write `MATCH … WHERE … RETURN … LIMIT`
+  against any catalog dataset, bundled or remote. Labels, relationship types
+  and properties are looked up in the file's schema by local name or label
+  (`(p:Paper)-[:cites]->(q:Paper)`), the sidebar lists the names you can use,
+  and the examples come from the dataset's own classes and relations. The
+  SPARQL each query becomes shows under the editor and opens in the SPARQL
+  console with one click; results, Cancel, History and links (`mode=cypher&cq=…`)
+  work as they do for SPARQL. A name that is not in the schema is an error that
+  says which names are. The CLI and the browser share one translator, now in
+  rete-core, exported to JavaScript as `cypher_to_sparql`; agents get a
+  `run_cypher` WebMCP tool, and `read_page` in the Cypher tab returns the
+  query, its SPARQL and the result line. See [the guide](docs/playground-guide.md#cypher).
 
 ### Changed
 
@@ -80,6 +190,24 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   of a device without supply when the device is behind a wall, a floor or
   the roof. Off by default: the marks show through walls as before.
 
+- **Tables show 100 rows a page**, and Rows per page offers 100, 250 or 500
+  (it was 12, 50, 100 or 500).
+- **The playground's mode rail stays in view on a short window.** It scrolled
+  away with the page whenever the window was shorter than the whole rail
+  (about 990 px with the header): it now takes tighter buttons, then icons
+  only (each keeps its tip), so it fits under the header and stays put.
+
+- **Parallel range reads are on by default in the playground.** The page
+  reloads once into cross-origin isolation on the first visit, then fetches
+  each query's ranges across a pool of workers. Safari, which cannot isolate
+  the page this way, and automated browsers keep the sequential reads;
+  turning it off in Settings is remembered, and `?parallel=0` or `?parallel=1`
+  decides for one visit. The SQL tab and the Explore backends (DuckDB-Wasm,
+  SQLite) work under it. On the 1 GB Hugging Face graph a `FILTER` scan
+  went from 17.9 s to 11.9 s.
+- **The playground's details panel stays in view while the workbench
+  scrolls.** It sticks under the headers and scrolls on its own when taller
+  than the window.
 - **A query of two parts, each starting at its own constant, joins them as
   two halves.** Two tables compared by territory and period (`?s1 :table <T1>
   ; :territory ?t . ?o1 :series ?s1 ; :period ?p` and the same for `<T2>`)
@@ -101,6 +229,15 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   check of the page (modules, imports, translations, files, data versions);
   the browser checks, 38 with the dashboard, run on a GPU with
   `bash tests/gate/run-building.sh` before a PR (see `tests/gate/README.md`).
+
+### Fixed
+
+- **`rete cypher` `MATCH (n) RETURN n` returned one empty row.** A node with
+  no label or relationship bound nothing. It is now anchored on any triple
+  the node has, and each node comes back once. Text comparisons in `WHERE`
+  match the lexical form, so `n.name = "Alice"` finds `"Alice"@en`. A
+  variable that `MATCH` does not bind is an error, and a full IRI in
+  backticks, `//` comments and a trailing `;` are accepted.
 
 ## [0.7.10] - 2026-11-28
 

@@ -136,7 +136,27 @@
   // DuckDB uses over httpfs: fetch only the bytes a query touches.
   const REMOTE_HARNESS = `
 ;(function () {
-  var ready = null, pReq = 0, pBytes = 0, pId = 0, qStart = 0, fetchLog = [];
+  var ready = null, pReq = 0, pBytes = 0, pId = 0, qStart = 0, fetchLog = [], pLen = 0;
+  // Queries run one after another: the engine answers one at a time anyway,
+  // and the counters above (and every progress message's id) belong to the
+  // query that is running. A query posted while another runs waits here, and
+  // says "started" when its turn comes.
+  var qChain = Promise.resolve();
+  // Each file's length, once a query or a call has learned it: a later call
+  // on the same file says it up front, so the page can draw the file's strip.
+  var lenOf = {};
+  // The byte spans of one fetch, [start, end) numbers, at most 128: what the
+  // page draws on a strip of the file (federation shows one per source).
+  function _spans(e) {
+    var r = e && e.r;
+    if (!r || !r.length) return null;
+    var out = [], n = Math.min(r.length, 128);
+    for (var i = 0; i < n; i++) {
+      var s = String(r[i]), d = s.indexOf("-");
+      if (d > 0) out.push([+s.slice(0, d), +s.slice(d + 1) + 1]);
+    }
+    return out;
+  }
   // Resident remote sessions: a RemoteGraph that keeps the file's block cache +
   // faulted index tiles + decoded dictionary alive across queries, so re-running
   // or refining a query on the same dataset refetches almost nothing. Keyed by
@@ -159,19 +179,42 @@
                  : Promise.resolve(m.union ? g.query_opts(m.query, m.format, !!m.reason, true)
                                            : (m.reason ? g.query_reasoned(m.query, m.format) : g.query(m.query, m.format)));
   }
-  function _pagedQuery(g, m) {
-    var run = ASYNC ? wasm_bindgen.reteQueryRowsRemote(g, m.query, !!m.reason, !!m.union)
-                    : Promise.resolve().then(function () { return g.query_rows(m.query, !!m.reason, !!m.union); });
+  // A result handle's rows as the page wants them: the Table's first m.page
+  // rows, or every row for a view that draws them all (m.page 0).
+  function _fromHandle(run, g, m) {
     return Promise.resolve(run).then(function (h) {
       if (_rowsH) { try { _rowsH.free(); } catch (e) { /* ignore */ } }
       _rowsH = h;
-      return ASYNC ? wasm_bindgen.reteRowsPageRemote(h, 0, m.page) : h.page(0, m.page);
+      var limit = m.page > 0 ? m.page : h.len();
+      return ASYNC ? wasm_bindgen.reteRowsPageRemote(h, 0, limit) : h.page(0, limit);
     }, function (err) {
       // ASK, CONSTRUCT, DESCRIBE (or an engine without handles): the ordinary path.
       var msg = String((err && err.message) || err);
-      if (/result handle is for SELECT/.test(msg) || /query_rows is not a function/.test(msg)) return _plainQuery(g, m);
+      if (/result handle is for SELECT/.test(msg) || /query_rows(_stream)? is not a function/.test(msg)) return _plainQuery(g, m);
       throw err;
     });
+  }
+  function _pagedQuery(g, m) {
+    var run = ASYNC ? wasm_bindgen.reteQueryRowsRemote(g, m.query, !!m.reason, !!m.union)
+                    : Promise.resolve().then(function () { return g.query_rows(m.query, !!m.reason, !!m.union); });
+    return _fromHandle(run, g, m);
+  }
+  // A SELECT whose first rows reach the page while it runs
+  // (RemoteGraph.query_rows_stream): each batch is posted as a "rows" message,
+  // and the handle then serves the result as _pagedQuery's does. The callback
+  // only posts; it never calls back into the engine. null when this engine
+  // cannot stream (an older build), so the caller runs it the ordinary way.
+  function _streamQuery(g, m) {
+    var onRows = function (json) { self.postMessage({ type: "rows", id: m.id, json: json }); };
+    var run;
+    if (ASYNC) {
+      if (typeof wasm_bindgen.reteQueryRowsStreamRemote !== "function") return null;
+      run = wasm_bindgen.reteQueryRowsStreamRemote(g, m.query, !!m.reason, !!m.union, onRows, m.wanted, m.every);
+    } else {
+      if (typeof g.query_rows_stream !== "function") return null;
+      run = Promise.resolve().then(function () { return g.query_rows_stream(m.query, !!m.reason, !!m.union, onRows, m.wanted, m.every); });
+    }
+    return _fromHandle(run, g, m);
   }
   // NOTE: in async mode a wasm call must NEVER drive the generated wasm-bindgen
   // wrapper through the suspend/rewind loop — the wrapper re-marshals its args
@@ -213,7 +256,7 @@
       e = { k: cnt > 1 ? "batch" : "range", n: cnt, b: (b || 0), r: Array.prototype.slice.call(meta) };
     } else e = { k: "range", b: (b || 0) };
     self._reteLog(e);
-    self.postMessage({ type: "progress", id: pId, requests: pReq, bytes: pBytes });
+    self.postMessage({ type: "progress", id: pId, requests: pReq, bytes: pBytes, len: pLen, spans: _spans(e) });
   };
   // LOCAL files: a File posted in here is a handle, not a copy — structured
   // clone passes the blob by reference, so nothing is read until the engine asks
@@ -259,7 +302,9 @@
       return;
     }
     if (m.type === "query") {
-      pReq = 0; pBytes = 0; pId = m.id; fetchLog = []; qStart = _now();
+      qChain = qChain.then(function () { return new Promise(function (turnDone) {
+      pReq = 0; pBytes = 0; pId = m.id; fetchLog = []; qStart = _now(); pLen = 0;
+      self.postMessage({ type: "progress", id: pId, requests: 0, bytes: 0, started: true });
       Promise.resolve(ready).then(function () {
         // A warm session can answer with ZERO new fetches (every block already
         // cached). Tell the page what the cache holds BEFORE the run, so a long
@@ -270,7 +315,9 @@
         var warm = hh && sessions[hh];
         if (warm) {
           var w = JSON.parse(warm.stats());
-          self.postMessage({ type: "progress", id: pId, requests: 0, bytes: 0, sessionBytes: w.bytes, sessionRequests: w.requests });
+          pLen = w.fileLength || 0;
+          if (pLen) lenOf[m.url] = pLen;
+          self.postMessage({ type: "progress", id: pId, requests: 0, bytes: 0, sessionBytes: w.bytes, sessionRequests: w.requests, len: pLen });
         }
         return _session(m.url);
       }).then(function (g) {
@@ -281,11 +328,17 @@
         // the live counter (live "5 requests · 775 KB", final "0 range req").
         var openReq = pReq, openBytes = pBytes;
         var before = JSON.parse(g.stats());
+        if (!pLen && before.fileLength) {
+          pLen = before.fileLength;
+          lenOf[m.url] = pLen;
+          self.postMessage({ type: "progress", id: pId, requests: pReq, bytes: pBytes, len: pLen });
+        }
         // ASYNC: drive the RAW export (reteQueryRemote) — driving the generated
         // wrapper re-marshals/unpacks on every suspend pass and corrupts the
         // asyncify session on big files (the null-function family).
         // m.union = the opt-in union-default-graph toggle → query_opts.
-        return (m.page > 0 ? _pagedQuery(g, m) : _plainQuery(g, m)).then(function (resStr) {
+        var run = (m.stream && _streamQuery(g, m)) || (m.page > 0 ? _pagedQuery(g, m) : _plainQuery(g, m));
+        return run.then(function (resStr) {
           var res = JSON.parse(resStr);
           var after = JSON.parse(g.stats());
           // Per-query physical traffic is the delta (a cache hit adds ~0); carry
@@ -304,6 +357,21 @@
         });
       }).catch(function (err) {
         self.postMessage({ type: "result", id: m.id, ok: false, error: ((err && err.stack) || String((err && err.message) || err)), log: fetchLog });
+      }).then(turnDone, turnDone);
+      }); });
+    }
+    // A later page of the last table result: its rows stay ids in the engine
+    // and only the page asked for is decoded. Queued behind a running query.
+    if (m.type === "page") {
+      qChain = qChain.then(function () {
+        return Promise.resolve().then(function () {
+          if (!_rowsH) throw new Error("the result is no longer held: run the query again");
+          return ASYNC ? wasm_bindgen.reteRowsPageRemote(_rowsH, m.offset, m.limit) : _rowsH.page(m.offset, m.limit);
+        }).then(function (json) {
+          self.postMessage({ type: "result", id: m.id, ok: true, json: json, log: [] });
+        }, function (err) {
+          self.postMessage({ type: "result", id: m.id, ok: false, error: String((err && err.message) || err), log: [] });
+        });
       });
     }
     // Generic call to any *_url wasm export (schema_url, check_schema_url, …).
@@ -311,7 +379,22 @@
     // worker-only — so the main thread MUST route them here.
     if (m.type === "call") {
       pReq = 0; pBytes = 0; pId = m.id; fetchLog = []; qStart = _now();
+      // The file's length, for the strip the page draws: known from an
+      // earlier query or call, else (when the page asks: wantLen) read from
+      // the file's own header first, in one or two tiny reads.
+      var cu = (m.args && typeof m.args[0] === "string") ? m.args[0] : null;
+      pLen = (cu && lenOf[cu]) || 0;
+      if (pLen) self.postMessage({ type: "progress", id: pId, requests: 0, bytes: 0, len: pLen });
       Promise.resolve(ready).then(function () {
+        if (pLen || !m.wantLen || !cu) return null;
+        return (ASYNC ? wasm_bindgen.reteCallUrlRemote("file_len_url", cu) : Promise.resolve(wasm_bindgen.file_len_url(cu))).then(function (j) {
+          var n = Number((JSON.parse(j) || {}).fileLength) || 0;
+          if (n > 0) {
+            lenOf[cu] = n;
+            if (pId === m.id) { pLen = n; self.postMessage({ type: "progress", id: pId, requests: pReq, bytes: pBytes, len: n }); }
+          }
+        }, function () { /* no length: the page shows the reads without the strip */ });
+      }).then(function () {
         // ASYNC: drive the RAW export (reteCallUrlRemote) — wrapper-driven
         // *_url calls trap at their first suspend (the null-function family;
         // same root cause the queries fixed via reteQueryRemote).
@@ -615,6 +698,9 @@ self.onmessage = function (e) {
 
   let remoteWorker = null, remoteReady = null, remoteResolveReady = null, remoteRejectReady = null, remoteSeq = 0;
   let remoteOnProgress = null;
+  // Each remote file's length (url -> bytes), from any progress message
+  // that says it: a file meter opened later on that file draws at once.
+  const fileLenByUrl = new Map();
   const remotePending = new Map();
 
   // --- Local files, read lazily (issue #102) --------------------------------
@@ -653,6 +739,7 @@ self.onmessage = function (e) {
     const url = LOCAL_URL_SCHEME + (++localFileSeq) + "/" + encodeURIComponent(file.name || "file.rete");
     localFiles.set(url, file);
     if (remoteWorker) remoteWorker.postMessage({ type: "local", url, file });
+    fedPool.forEach((s) => { if (s && s.w) s.w.postMessage({ type: "local", url, file }); });
     return url;
   }
   // Headless test hook (#102): exactly what the last open cost, in bytes rather
@@ -675,10 +762,12 @@ self.onmessage = function (e) {
   // interrupted cooperatively, so we terminate the worker (it rebuilds on the
   // next query) and reject anything in flight.
   function cancelRemote() {
+    rowsHandleGen++;
     if (remoteWorker) { remoteWorker.terminate(); remoteWorker = null; remoteReady = null; remoteResolveReady = null; remoteRejectReady = null; }
     remotePending.forEach((p) => p.reject(new Error("cancelled")));
     remotePending.clear();
     remoteOnProgress = null;
+    killFedPool();
   }
 
   // Tear down the remote worker WITHOUT rejecting pending as "cancelled" — used
@@ -686,6 +775,7 @@ self.onmessage = function (e) {
   // error. A trapped wasm instance is poisoned and can't be reused, so the next
   // query must rebuild a fresh worker.
   function resetRemoteWorker() {
+    rowsHandleGen++;
     if (remoteWorker) { remoteWorker.terminate(); remoteWorker = null; remoteReady = null; remoteResolveReady = null; remoteRejectReady = null; }
     remoteOnProgress = null;
   }
@@ -775,7 +865,15 @@ self.onmessage = function (e) {
           // Live counters survive a mid-query wasm trap — the error report uses
           // them to say what was fetched BEFORE the failure.
           state.liveRemoteFetch = { requests: m.requests || 0, bytes: m.bytes || 0, at: Date.now() };
+          { const pp = remotePending.get(m.id);
+            if (pp && pp.url && m.len) fileLenByUrl.set(pp.url, m.len);
+            if (pp && pp.onProgress) pp.onProgress(m); }
           if (remoteOnProgress) remoteOnProgress(m);
+          return;
+        }
+        if (m.type === "rows") {
+          const p = remotePending.get(m.id);
+          if (p && p.onRows) { try { p.onRows(m.json); } catch (err) { console.warn("streamed rows:", err); } }
           return;
         }
         if (m.type === "result") {
@@ -808,13 +906,40 @@ self.onmessage = function (e) {
     return remoteReady;
   }
 
-  function remoteSparql(url, query, fmt, reason, union, page) {
+  // `onRows(json)`, when given, streams a SELECT: it gets the rows the view
+  // will show (the table's `page`, else STREAM_MAX) while the query runs, as
+  // they are found, in batches (each the NEXT rows, the
+  // envelope of a page plus "total", the rows found so far, and
+  // "partial":true), then calls with no rows and the growing total. An
+  // aggregate or ORDER BY has no row before its end and never calls it.
+  // `opts.onProgress(m)` gets this query's progress messages (requests, bytes,
+  // the file's length, the spans of each fetch); `opts.slot` runs it on a
+  // federation worker instead of the main one.
+  // The main worker keeps the last table result (its rows as ids); a table
+  // reads its later pages from it while it is still that table's result.
+  // Every query on the main worker, a Cancel and a reset start a new one.
+  let rowsHandleGen = 0;
+  let tableHandleGen = null; // set while the result of `rowsHandleGen` is drawn
+  function remoteRowsPage(offset, limit) {
     return ensureRemoteWorker().then(() => new Promise((resolve, reject) => {
       const id = ++remoteSeq;
-      state.remoteQueryStart = Date.now();
-      state.liveRemoteFetch = { requests: 0, bytes: 0, at: Date.now() };
       remotePending.set(id, { resolve, reject });
-      remoteWorker.postMessage({ type: "query", id, url, query, format: fmt || "table", reason: !!reason, union: !!union, page: page || 0 });
+      remoteWorker.postMessage({ type: "page", id, offset, limit });
+    })).then((out) => JSON.parse(out.json));
+  }
+  function remoteSparql(url, query, fmt, reason, union, page, onRows, opts) {
+    const slot = (opts && opts.slot) || null;
+    return (slot ? slot.ready : ensureRemoteWorker()).then(() => new Promise((resolve, reject) => {
+      const id = ++remoteSeq;
+      const gen = slot ? 0 : ++rowsHandleGen;
+      if (!slot) {
+        state.remoteQueryStart = Date.now();
+        state.liveRemoteFetch = { requests: 0, bytes: 0, at: Date.now() };
+      }
+      remotePending.set(id, { resolve: (v) => resolve(Object.assign(v, { gen })), reject, url, onRows: onRows || null, onProgress: (opts && opts.onProgress) || null });
+      if (slot) slot.ids.add(id);
+      (slot ? slot.w : remoteWorker).postMessage({ type: "query", id, url, query, format: fmt || "table", reason: !!reason, union: !!union, page: page || 0,
+        stream: !!onRows, wanted: page > 0 ? page : STREAM_MAX, every: STREAM_EVERY_MS });
     }));
   }
 
@@ -822,11 +947,14 @@ self.onmessage = function (e) {
   // Run any *_url wasm export (schema_url, check_schema_url, …) in the worker —
   // they use synchronous range-read XHR, which a document can't do. Resolves to
   // { json, log } like remoteSparql.
-  function remoteCall(fn, ...args) {
+  function remoteCall(fn, ...args) { return remoteCallOpts(fn, args, null); }
+  // opts.wantLen: learn the file's length first (for the file meter);
+  // opts.onProgress(m): this call's progress messages.
+  function remoteCallOpts(fn, args, opts) {
     return ensureRemoteWorker().then(() => new Promise((resolve, reject) => {
       const id = ++remoteSeq;
-      remotePending.set(id, { resolve, reject });
-      remoteWorker.postMessage({ type: "call", id, fn, args });
+      remotePending.set(id, { resolve, reject, url: typeof args[0] === "string" ? args[0] : null, onProgress: (opts && opts.onProgress) || null });
+      remoteWorker.postMessage({ type: "call", id, fn, args, wantLen: !!(opts && opts.wantLen) });
     }));
   }
 
@@ -837,33 +965,18 @@ self.onmessage = function (e) {
   // the remoteCall promise ({ json, log }).
   function remoteRead(fn, urlOrArgs, el, caption, hint) {
     const args = Array.isArray(urlOrArgs) ? urlOrArgs : [urlOrArgs];
-    const t0 = performance.now();
-    const meta = (CATALOG.datasetMeta && CATALOG.datasetMeta[state.dataset]) || {};
-    const ofSize = meta.size ? " of " + meta.size : "";
-    let lastReq = 0, lastBytes = 0;
-    // Compact, matching the SPARQL tab: the animated network spinner + ONE live-
-    // updating line (requests · bytes · elapsed) — NOT a line per range request,
-    // which floods the panel on a big lazy read (e.g. SHACL over a 4.56 GB graph
-    // can make 1000+ range requests). The per-request detail stays available in
-    // the "requests" inspector that runRemote logs.
-    el.innerHTML =
-      `<div class="range-read">` +
-        netSpinner(caption || "querying remote…") +
-        `<div class="cache-bar indeterminate"><div class="cache-bar-fill"></div></div>` +
-        `<div class="range-read-meta" id="rrMeta"></div>` +
-        (hint ? `<div class="range-read-hint">${esc(hint)}</div>` : "") +
-      `</div>`;
-    const metaEl = el.querySelector("#rrMeta");
-    const paint = () => {
-      const dt = (performance.now() - t0) / 1000;
-      if (metaEl) metaEl.textContent = `⏳ ${lastReq} range request(s) · ${formatBytes(lastBytes)}${ofSize} fetched · ${dt.toFixed(1)}s`;
-    };
-    paint();
-    const timer = setInterval(paint, 150);
-    const prev = remoteOnProgress;
-    remoteOnProgress = (m) => { lastReq = m.requests; lastBytes = m.bytes; paint(); };
-    const cleanup = () => { clearInterval(timer); remoteOnProgress = prev; };
-    return remoteCall(fn, ...args).then((out) => { cleanup(); return out; }, (e) => { cleanup(); throw e; });
+    // The file meter, as in the SPARQL tab: ONE strip of the file and one
+    // live line (read so far, of the file's size · requests · time), NOT a
+    // line per range request, which floods the panel on a big lazy read
+    // (SHACL over a 4.56 GB graph can make 1000+ range requests). The
+    // per-request detail stays in the "requests" inspector runRemote logs.
+    const meter = fileMeter({ url: typeof args[0] === "string" ? args[0] : null, caption: caption || "Reading the file…" });
+    el.replaceChildren(meter.node);
+    if (hint) el.insertAdjacentHTML("beforeend", `<p class="fm-hint range-read-hint">${esc(hint)}</p>`);
+    meter.paint();
+    const done = () => meter.finish();
+    return remoteCallOpts(fn, args, { wantLen: true, onProgress: (m) => meter.progress(m) })
+      .then((out) => { done(); return out; }, (e) => { done(); throw e; });
   }
 
   const BUILD_SAMPLE = `# Paste N-Triples here (or open a file), pick the format, then Build.
@@ -1064,6 +1177,7 @@ self.onmessage = function (e) {
       searchEntities: entitySearch,
       labelHints: labelHintsFor,
       resolveLabels: resolveLabels,
+      cypherNames: cypherNameList,
       onChange: onChange || null
     });
   }
@@ -1766,6 +1880,7 @@ self.onmessage = function (e) {
     state.exploreReady = false;
     renderSchema(schema);
     if (state.mode === "explore") ensureExplore();
+    if (state.mode === "sql") ensureSqlMode();
     renderProgressiveInfo(null);
     renderProvenanceSummary(null);
     renderReachDefaults();
@@ -3283,6 +3398,7 @@ self.onmessage = function (e) {
     $$("#exampleQuick [data-example]").forEach((b) => { b.onclick = () => selectExample(Number(b.dataset.example)); });
     $("libraryBtn").onclick = openLibrary;
     renderExampleDesc(all);
+    refreshCypher();
   }
 
   // The always-visible description of the active example, shown inline under the
@@ -3766,8 +3882,10 @@ self.onmessage = function (e) {
     try { const v = new URL(location.href).searchParams.get("workers"); const n = parseInt(v, 10); return isNaN(n) ? null : Math.max(1, Math.min(32, n)); }
     catch (e) { return null; }
   }
+  // On by default (see the head script); turning it off is remembered.
   function setParallelParam(on) {
     try { sessionStorage.removeItem("coiReloaded"); } catch (e) { /* private mode */ }  // fresh attempt
+    try { localStorage.setItem("parallelReads", on ? "1" : "0"); } catch (e) { /* private mode */ }
     const u = new URL(location.href);
     if (on) u.searchParams.set("parallel", "1"); else u.searchParams.delete("parallel");
     location.href = u.toString();  // reload — the head script (un)registers the COI SW
@@ -3779,13 +3897,13 @@ self.onmessage = function (e) {
   }
   function renderParallel() {
     const iso = !!window.crossOriginIsolated;
-    const wanted = /[?&]parallel(=1)?\b/.test(location.search);
+    const wanted = !!window.__parallelWanted;
     const t = $("parallelToggle"); if (t) t.checked = iso;
     const w = $("parallelWorkers"); if (w) { w.value = parallelWorkerCount() || ""; w.disabled = !iso; }
     const info = $("parallelInfo");
     if (!info) return;
     if (iso) {
-      info.innerHTML = `<b>On</b> — each query fetches its byte ranges in parallel across ${parallelWorkerCount() || "auto"} fetch workers (cross-origin isolated). A big speedup for remote SPARQL on the 1 GB / lazy datasets; the CDN-loaded DuckDB/SQLite Explore backends may be limited in this mode.`;
+      info.innerHTML = `<b>On</b> — each query fetches its byte ranges in parallel across ${parallelWorkerCount() || "auto"} fetch workers (cross-origin isolated). A big speedup for remote SPARQL on the 1 GB / lazy datasets. On by default; turning it off is remembered.`;
     } else if (wanted) {
       // ?parallel=1 is set but isolation didn't engage — explain instead of a silent dead toggle.
       info.innerHTML = `<b>Couldn't enable.</b> The page isn't cross-origin isolated, so the checkbox won't stay on. Most likely your browser doesn't support COEP <code>credentialless</code> (<b>Safari</b> doesn't) — try <b>Chrome, Edge, or Firefox</b>. Reads stay sequential meanwhile. (If you're on a supported browser, a hard-reload usually completes the handshake.)`;
@@ -4148,19 +4266,270 @@ self.onmessage = function (e) {
   }
   try { window.__ragState = ragState; window.__ragRank = ragRank; window.__ragEnsure = ensureSemantic; } catch (e) { /* test hooks */ }
 
+  // ── Cypher ─────────────────────────────────────────────────────────────────
+  // A second language for the console. The query is a read-only Cypher subset,
+  // translated to SPARQL here in the browser by the engine's own translator
+  // (rete_core::cypher, the one behind `rete cypher`), then run exactly like a
+  // typed SPARQL query: same engine, outputs, range reads, Cancel and History.
+  // It shares the SPARQL panel; body.lang-cypher swaps the parts that differ.
+  // Names are looked up in the dataset's schema (classes for labels, predicates
+  // for relationship types and properties), so (p:Person) finds foaf:Person
+  // without a base IRI.
+  const CY_LITERAL = "(literal)";
+  const CY_UNTYPED = "(untyped)";
+  const CY_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+  let cyVocabCache = null;      // { schema, key, vocab } — rebuilt when the schema object changes
+  let cySchemaFetch = null;     // the remote URL whose schema is being read
+  let cySchemaUrl = null;       // the remote URL whose schema read was started (once per URL)
+  let cySchemaPromise = null;
+  let cyTimer = null;
+
+  const cyStrip = (t) => String(t).replace(/^<|>$/g, "");
+  // The translator's local name: what follows the last #, / or : of the IRI.
+  const cyLocal = (iri) => cyStrip(iri).replace(/^.*[\/#:]/, "");
+  const cyQuote = (s) => "`" + String(s).replace(/`/g, "``") + "`";
+
+  // The dataset's schema as Cypher sees it: classes (labels), object predicates
+  // (relationship types) and literal predicates (properties), each by count,
+  // with the name that resolves to it — the local name, or a catalog label for
+  // an opaque one (Wikidata's P106 reads `occupation`), or the IRI in backticks.
+  function cypherVocab() {
+    const sch = state.schema;
+    const hints = labelHintsFor() || {};
+    const key = state.dataset + "|" + currentTypePredicate();
+    if (cyVocabCache && cyVocabCache.schema === sch && cyVocabCache.key === key) return cyVocabCache.vocab;
+    const classCount = new Map();
+    ((sch && sch.classes) || []).forEach((c) => {
+      const iri = cyStrip(c[0]);
+      if (iri && iri !== CY_LITERAL && iri !== CY_UNTYPED) classCount.set(iri, (classCount.get(iri) || 0) + Number(c[1] || 0));
+    });
+    const predCount = new Map(), relCount = new Map(), propCount = new Map();
+    ((sch && sch.relations) || []).forEach((r) => {
+      const p = cyStrip(r[1]), n = Number(r[3] || 0);
+      if (!p) return;
+      predCount.set(p, (predCount.get(p) || 0) + n);
+      const m = cyStrip(r[2]) === CY_LITERAL ? propCount : relCount;
+      m.set(p, (m.get(p) || 0) + n);
+    });
+    const byCount = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]);
+    const classes = byCount(classCount).map(([iri]) => iri);
+    const predicates = byCount(predCount).map(([iri]) => iri);
+    const labels = {};
+    classes.concat(predicates).forEach((iri) => {
+      const h = hints[iri] || hints["<" + iri + ">"];
+      if (h) labels[iri] = String(h);
+    });
+    const nameFor = (iri, pool) => {
+      const local = cyLocal(iri);
+      const label = labels[iri];
+      const sameLocal = pool.filter((t) => cyLocal(t) === local).length;
+      const opaque = /^[A-Za-z]?\d+$/.test(local);
+      // A label stands in only when it is unique and no term's local name
+      // (the translator's first, exact pass) would catch it first.
+      if (label && (opaque || sameLocal !== 1) && pool.filter((t) => labels[t] === label).length === 1 &&
+          pool.every((t) => cyLocal(t) !== label)) {
+        return CY_IDENT.test(label) ? label : cyQuote(label);
+      }
+      if (local && sameLocal === 1) return CY_IDENT.test(local) ? local : cyQuote(local);
+      return cyQuote(iri);
+    };
+    const entry = (pool, kind) => ([iri, count]) => ({ iri, count, kind, name: nameFor(iri, pool) });
+    const vocab = {
+      empty: !sch,
+      classes: byCount(classCount).map(entry(classes, "label")),
+      rels: byCount(relCount).map(entry(predicates, "relationship")),
+      props: byCount(propCount).map(entry(predicates, "property")),
+      // What the translator gets (see cypher_to_sparql in rete-wasm).
+      names: JSON.stringify({ classes, predicates, labels, typePredicate: cyStrip(currentTypePredicate()) }),
+      relations: ((sch && sch.relations) || []).map((r) => [cyStrip(r[0]), cyStrip(r[1]), cyStrip(r[2]), Number(r[3] || 0)])
+    };
+    cyVocabCache = { schema: sch, key, vocab };
+    return vocab;
+  }
+
+  // Completion source for the Cypher editor (editor.js ctx.cypherNames).
+  function cypherNameList() {
+    const v = cypherVocab();
+    return v.classes.concat(v.rels, v.props).map((t) => ({ name: t.name.replace(/^`|`$/g, ""), kind: t.kind, iri: t.iri }))
+      .filter((t) => CY_IDENT.test(t.name));
+  }
+
+  // Cypher → SPARQL with this dataset's names. Throws the translator's message.
+  function cypherTranslate(text) {
+    if (typeof W().cypher_to_sparql !== "function") throw new Error("This engine build has no Cypher translator.");
+    return W().cypher_to_sparql(text, cypherVocab().names);
+  }
+
+  // Examples built from the dataset's own schema, so every dataset gets some:
+  // its nodes, its biggest class, a property of it, its busiest relationship,
+  // and a two-step path. Each one is translated before it is offered.
+  function cypherExamples() {
+    const v = cypherVocab();
+    const out = [{ fam: "Nodes", label: "Any 25 nodes", q: "MATCH (n) RETURN n LIMIT 25",
+      tip: "Every node with at least one triple, each once." }];
+    const nameOf = (iri, list) => (list.find((t) => t.iri === iri) || {}).name;
+    const top = v.classes[0];
+    if (top) {
+      out.push({ fam: "Label", label: `${top.name} nodes`, q: `MATCH (n:${top.name}) RETURN n LIMIT 25`,
+        tip: `Nodes typed ${top.iri}.` });
+      const prop = v.relations.filter((r) => r[0] === top.iri && r[2] === CY_LITERAL).sort((a, b) => b[3] - a[3])[0];
+      const pn = prop && nameOf(prop[1], v.props);
+      if (pn) out.push({ fam: "Property", label: `${top.name}.${pn.replace(/`/g, "")}`,
+        q: `MATCH (n:${top.name}) RETURN n, n.${pn} LIMIT 25`, tip: `Each ${top.name} with its ${prop[1]} value.` });
+    }
+    const isClass = (iri) => v.classes.some((c) => c.iri === iri);
+    const edges = v.relations.filter((r) => r[2] !== CY_LITERAL && isClass(r[0]) && isClass(r[2]))
+      .sort((a, b) => b[3] - a[3]);
+    const e1 = edges[0];
+    if (e1) {
+      const [a, p, b] = [nameOf(e1[0], v.classes), nameOf(e1[1], v.rels), nameOf(e1[2], v.classes)];
+      if (a && p && b) out.push({ fam: "Relationship", label: `${a}-[:${p.replace(/`/g, "")}]->${b}`, view: "graph",
+        q: `MATCH (a:${a})-[:${p}]->(b:${b}) RETURN a, b LIMIT 25`, tip: `${e1[3]} ${e1[1]} links between the two classes in the schema.` });
+      const e2 = edges.find((r) => r[0] === e1[2] && !(r[1] === e1[1] && r[2] === e1[0]));
+      if (e2) {
+        const [p2, c] = [nameOf(e2[1], v.rels), nameOf(e2[2], v.classes)];
+        if (a && p && b && p2 && c) out.push({ fam: "Path", label: `Two steps to ${c.replace(/`/g, "")}`,
+          q: `MATCH (a:${a})-[:${p}]->(b:${b})-[:${p2}]->(c:${c}) RETURN a, c LIMIT 25`, tip: "A two-step path through the schema's busiest relationships." });
+      }
+    }
+    return out.filter((ex) => { try { cypherTranslate(ex.q); return true; } catch (_e) { return false; } });
+  }
+
+  function renderCypherExamples() {
+    const box = $("cypherExamples");
+    if (!box) return;
+    const list = cypherExamples();
+    state.cypherExamples = list;
+    box.innerHTML = list.slice(0, 5).map((ex, i) =>
+      `<button type="button" class="ex-quick-chip" data-cyex="${i}" title="${esc(ex.tip || ex.q)}">` +
+      `<span class="eqfam">${esc(ex.fam)}</span><span class="eqlabel">${esc(ex.label)}</span></button>`).join("");
+    $$("#cypherExamples [data-cyex]").forEach((b) => {
+      b.onclick = () => {
+        const ex = state.cypherExamples[Number(b.dataset.cyex)];
+        if (!ex) return;
+        setEd("cq", ex.q);
+        setView(ex.view || "table");
+        scheduleCypherPreview(0);
+        updateHash();
+      };
+    });
+  }
+
+  function renderCypherNames() {
+    const box = $("cypherNames");
+    if (!box) return;
+    const v = cypherVocab();
+    if (v.empty) {
+      box.innerHTML = `<div class="cy-names-note">${cySchemaFetch ? "Reading this dataset's schema over HTTP range…"
+        : "This dataset has no schema summary to look names up in. Write classes and predicates as IRIs in backticks: <code>(n:`http://…`)</code>."}</div>`;
+      return;
+    }
+    const row = (title, list) => list.length ? `<div class="cy-names-row"><span class="cy-names-kind">${title}</span>` +
+      list.slice(0, 12).map((t) => `<button type="button" class="cy-name" data-cyname="${esc(t.name)}" title="${esc(t.iri)} · ${t.count}">${esc(t.name)}</button>`).join("") +
+      (list.length > 12 ? `<span class="cy-names-note">+${list.length - 12} more</span>` : "") + `</div>` : "";
+    box.innerHTML = row("Labels", v.classes) + row("Relationships", v.rels) + row("Properties", v.props) ||
+      `<div class="cy-names-note">The schema lists no classes or predicates.</div>`;
+    $$("#cypherNames [data-cyname]").forEach((b) => { b.onclick = () => insertAtCaret("cq", b.dataset.cyname); });
+  }
+
+  // The live "SPARQL it runs" box: re-translated a beat after each edit.
+  function scheduleCypherPreview(delay) {
+    clearTimeout(cyTimer);
+    cyTimer = setTimeout(renderCypherSparql, delay == null ? 200 : delay);
+  }
+  function renderCypherSparql() {
+    const pre = $("cypherSparql");
+    if (!pre) return null;
+    const text = ($("cq").value || "").trim();
+    if (!text) { pre.textContent = ""; pre.classList.remove("cy-err"); return null; }
+    try {
+      const sparql = cypherTranslate(text);
+      pre.textContent = sparql;
+      pre.classList.remove("cy-err");
+      return sparql;
+    } catch (e) {
+      pre.textContent = String((e && e.message) || e);
+      pre.classList.add("cy-err");
+      return null;
+    }
+  }
+
+  // Run: translate, remember what ran (History, the graph's edge label), and
+  // hand the SPARQL to runQuery's ordinary path. Null = nothing to run.
+  function cypherSparqlForRun() {
+    const text = ($("cq").value || "").trim();
+    if (!text) { showError("out", "Enter a Cypher query."); return null; }
+    let sparql;
+    try {
+      sparql = cypherTranslate(text);
+    } catch (e) {
+      renderCypherSparql();
+      $("qmeta").textContent = "";
+      showError("out", String((e && e.message) || e));
+      return null;
+    }
+    $("cypherSparql").textContent = sparql;
+    $("cypherSparql").classList.remove("cy-err");
+    // One relationship type in the query names the graph view's edges.
+    const types = new Set([...text.replace(/\/\/[^\n]*/g, "").matchAll(/\[\s*:\s*(`(?:[^`]|``)+`|<[^>\s]+>|[A-Za-z_][A-Za-z0-9_]*)\s*\*?\s*\]/g)]
+      .map((m) => m[1].replace(/^`|`$/g, "").replace(/^<|>$/g, "")));
+    state.cypherRun = { cypher: text, sparql, edge: types.size === 1 ? cyLocal([...types][0]) : "" };
+    return sparql;
+  }
+
+  // The names come from the schema. A remote graph reads it over range once
+  // per URL (a few KB from the schema pyramid); a file without one has no names.
+  function cypherSchemaReady() {
+    if (state.schema || !state.remote) return Promise.resolve();
+    const url = state.remote.url;
+    if (cySchemaUrl === url && cySchemaPromise) return cySchemaPromise;
+    cySchemaUrl = url;
+    cySchemaFetch = url;
+    cySchemaPromise = remoteCall("schema_url", url)
+      .then((out) => {
+        if (!state.schema && state.remote && state.remote.url === url) {
+          try { state.schema = JSON.parse(out.json); } catch (_e) { /* no schema */ }
+        }
+      })
+      .catch(() => { /* no schema pyramid: names stay unresolvable, the note says so */ })
+      .finally(() => { if (cySchemaFetch === url) cySchemaFetch = null; });
+    return cySchemaPromise;
+  }
+
+  // Bring the Cypher view up to date with the dataset: its schema (read over
+  // range for a remote graph that has not read it yet), names and examples.
+  function refreshCypher() {
+    if (state.mode !== "cypher") return;
+    if (!state.schema && state.remote && cySchemaUrl !== state.remote.url) {
+      cypherSchemaReady().then(refreshCypher);
+    }
+    renderCypherNames();
+    renderCypherExamples();
+    if (!($("cq").value || "").trim() && state.cypherExamples && state.cypherExamples.length) {
+      const ex = state.cypherExamples.find((e) => e.fam === "Relationship") || state.cypherExamples[state.cypherExamples.length > 1 ? 1 : 0];
+      setEd("cq", ex.q);
+    }
+    scheduleCypherPreview(0);
+  }
+
   function setMode(mode) {
     state.mode = mode;
     $$("#modeTabs button").forEach((btn) => btn.classList.toggle("active", btn.dataset.mode === mode));
-    $$(".panel").forEach((panel) => panel.classList.toggle("active", panel.dataset.panel === mode));
+    // Cypher is the SPARQL panel in another language (see the Cypher block).
+    const panelMode = mode === "cypher" ? "sparql" : mode;
+    document.body.classList.toggle("lang-cypher", mode === "cypher");
+    $$(".panel").forEach((panel) => panel.classList.toggle("active", panel.dataset.panel === panelMode));
     // Sidebar sections are contextual: a section tagged with data-modes only
     // shows for the active tab, so the column stays short (no inner scrollbar).
     // Untagged sections (Source, History) are always visible.
     $$(".library-panel section[data-modes]").forEach((sec) =>
       sec.classList.toggle("hidden", !sec.dataset.modes.split(" ").includes(mode)));
     if (mode === "explore") ensureExplore();
+    if (mode === "sql") ensureSqlMode();
     if (mode === "semantic") ensureSemantic();
     if (mode === "schema" && state.remote && !state.schema) ensureRemoteSchema();
     if (mode === "schema") ensureOntologyDocs();   // ReSpec-style TBox reference
+    if (mode === "cypher") refreshCypher();
     updateResultVisibility();
     updateHash();
     if (mrbUpdate) mrbUpdate(); // the phone Run bar only shows in SPARQL mode
@@ -4594,6 +4963,13 @@ self.onmessage = function (e) {
   }
 
   // Drop the lazy engines on dataset switch (or cache delete) so they re-initialize.
+  // End a DuckDB worker that is inside one long step, where a cancel does not
+  // land. The next use starts a new one.
+  function killDuck() {
+    if (!_duck) return;
+    try { Promise.resolve(_duck.db.terminate()).catch(() => {}); } catch (e) { /* already gone */ }
+    _duck = null;
+  }
   function freeExploreEngines() {
     if (_duck) { try { _duck.conn.close(); _duck.db.terminate(); } catch (e) { /* already gone */ } _duck = null; }
     _sqlitePromise = null;
@@ -4903,6 +5279,1042 @@ self.onmessage = function (e) {
       showError("sqlOut", "SQL failed: " + String(e && e.message || e));
       $("sqlMeta").textContent = "";
     }
+  }
+
+  // ── SQL tab ─────────────────────────────────────────────────────────────
+  // The rete DuckDB extension (clients/duckdb, docs/duckdb.md) in the page. The
+  // extension cannot load into DuckDB-Wasm (its HTTP reader needs threads and
+  // sockets), so this tab does its work with what the page has:
+  //   * the catalog, one table per class and one column per predicate, comes
+  //     from the Dataset Card or the SCHEMA section, as rete_tables() reads it;
+  //   * a table the SQL names is read with the rete engine (the class's
+  //     subjects, then their triples; over HTTP range for a remote file), typed
+  //     the way rete_table() types it, and loaded into DuckDB-Wasm;
+  //   * rete_sparql('…') and rete_triples() run on the rete engine and become
+  //     tables too;
+  //   * DuckDB-Wasm, loaded from jsDelivr on the first Run, runs the SQL.
+  // "Rows per table" caps how many subjects of a class are read.
+  const SQLM_FUNCS = ["rete_tables", "rete_columns", "rete_table", "rete_sparql", "rete_triples"];
+  const SQLM_KEEP = 100000; // result rows the page keeps; past them, only a count
+  const SQLM_PAGE = 200;    // result rows drawn at a time as the table scrolls
+  const SQLM_BATCH = 1000;  // subjects per VALUES query
+  const XSD_NS = "http://www.w3.org/2001/XMLSchema#";
+  const SQLM_INT = new Set(["integer", "int", "long", "short", "byte", "nonNegativeInteger", "positiveInteger",
+    "negativeInteger", "nonPositiveInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte"]);
+  // Names that must be quoted to be read as a table or column.
+  const SQLM_RESERVED = new Set(("all analyse analyze and any array as asc asymmetric both case cast check collate column " +
+    "constraint create default deferrable desc describe distinct do else end except false fetch for foreign from grant " +
+    "group having in initially intersect into lateral leading limit not null offset on only or order pivot placing " +
+    "primary qualify references returning select show some summarize symmetric table then to trailing true union " +
+    "unique unpivot using variadic when where window with").split(" "));
+  const sqlm = {
+    key: null,            // the graph the catalog and the tables belong to
+    catalog: null, catalogP: null,
+    duck: null, conn: null, fresh: true, meta: false,
+    loaded: new Map(),    // table name -> { name, rows, of, complete, cap, cols: [{ name, type, pred }], blank }
+    seq: 0, running: false, filter: "",
+    live: { requests: 0, bytes: 0 },  // the engine call in flight, from the worker's progress
+    capSet: false         // the person chose Rows per table: keep it across graphs
+  };
+
+  const sqlmStrip = (t) => String(t == null ? "" : t).replace(/^<|>$/g, "");
+  function sqlmIdent(name) {
+    const s = String(name);
+    return /^[a-z_][a-z0-9_]*$/.test(s) && !SQLM_RESERVED.has(s) ? s : '"' + s.replace(/"/g, '""') + '"';
+  }
+  const sqlmStr = (s) => "'" + String(s).replace(/\u0000/g, "").replace(/'/g, "''") + "'";
+  function sqlmCap() { return Math.max(1, parseInt(($("sqlCap") || {}).value, 10) || 1000); }
+
+  // The extension's SQL name for an IRI (local_name in clients/duckdb/src/lib.rs):
+  // the last segment, lowercase, every character outside [a-z0-9_] as _, and an
+  // _ before a leading digit.
+  function sqlmName(iri) {
+    const last = String(iri).replace(/[\/#]+$/, "").split(/[\/#:]/).pop() || "";
+    let s = Array.from(last).map((c) => (/[A-Za-z0-9_]/.test(c) ? c.toLowerCase() : "_")).join("");
+    if (!s) s = "x";
+    if (/^[0-9]/.test(s)) s = "_" + s;
+    return s;
+  }
+
+  // The graph the tab works on: a new one drops the catalog and the tables.
+  function sqlmGraphKey() {
+    if (state.liveEndpoint) return null;
+    if (state.remote) return "remote:" + state.remote.url;
+    return state.graph || null;
+  }
+  function sqlmSync() {
+    const key = sqlmGraphKey();
+    if (key !== sqlm.key) {
+      sqlm.key = key; sqlm.catalog = null; sqlm.catalogP = null;
+      sqlm.loaded.clear(); sqlm.meta = false; sqlm.fresh = true; sqlm.filter = "";
+      // Rows per table: all of a graph in memory is cheap to read, a remote
+      // file pays range requests per row.
+      if (!sqlm.capSet && key && $("sqlCap")) $("sqlCap").value = state.remote ? "1000" : "10000";
+    }
+    return key;
+  }
+
+  // Tables and columns from the class → predicate profile, in the order the
+  // extension reads it: the card when it lists every class (it was not cut at
+  // top_n), else the SCHEMA section, else (in memory only) a scan.
+  async function sqlmReadCatalog() {
+    let card = null;
+    try {
+      const text = state.remote ? await remoteCardText(state.remote.url) : state.graph.card();
+      card = text ? JSON.parse(text) : null;
+    } catch (_e) { card = null; }
+    const top = (card && Number(card.top_n)) || 0;
+    const cc = card && Array.isArray(card.classes) ? card.classes : [];
+    const cl = card && Array.isArray(card.class_links) ? card.class_links : [];
+    let source, classes, relations;
+    if (cc.length && cc.length < top && cl.length < top) {
+      source = "card";
+      classes = cc.filter((c) => Array.isArray(c) && typeof c[0] === "string").map((c) => [sqlmStrip(c[0]), Number(c[1]) || 0]);
+      relations = cl.filter((l) => l && l.s_class && l.predicate && l.o_class)
+        .map((l) => [sqlmStrip(l.s_class), sqlmStrip(l.predicate), sqlmStrip(l.o_class), Number(l.count) || 0]);
+    } else {
+      let schema = null;
+      if (state.remote) {
+        try {
+          schema = state.schema && state.schema.classes ? state.schema : JSON.parse((await remoteCall("schema_url", state.remote.url)).json);
+          source = "schema";
+        } catch (e) {
+          if (!/no schema pyramid/i.test(String(e && e.message || e))) throw e;
+        }
+      } else {
+        try { schema = JSON.parse(W().schema_packed(state.bytes)); source = "schema"; }
+        catch (_e) { schema = state.schema || JSON.parse(state.graph.schema()); source = "graph"; }
+      }
+      if (!schema) {
+        return { source: "none", tables: [],
+          note: "This file's card lists only its top classes and the file has no schema section, so its tables can't be listed without reading all of it. rete_sparql('…') works." };
+      }
+      classes = (schema.classes || []).map((c) => [sqlmStrip(c[0]), Number(c[1]) || 0]);
+      relations = (schema.relations || []).map((r) => [sqlmStrip(r[0]), sqlmStrip(r[1]), sqlmStrip(r[2]), Number(r[3]) || 0]);
+    }
+    const tables = [], byClass = new Map(), rdfType = sqlmStrip(RDF_TYPE);
+    for (const [cls, rows] of classes) {
+      if (byClass.has(cls)) continue;
+      let name = sqlmName(cls);
+      while (tables.some((t) => t.name === name)) name += "_";
+      const t = { name, class: cls, rows, columns: [] };
+      tables.push(t);
+      byClass.set(cls, t);
+    }
+    for (const [cls, pred, range, n] of relations) {
+      if (pred === rdfType) continue;
+      const t = byClass.get(cls);
+      if (!t) continue;
+      const c = t.columns.find((x) => x.pred === pred);
+      if (c) { c.count += n; c.ranges.push(range); continue; }
+      let name = sqlmName(pred);
+      while (name === "_id" || t.columns.some((x) => x.name === name)) name += "_";
+      t.columns.push({ name, pred, count: n, ranges: [range] });
+    }
+    return { source, tables };
+  }
+  function sqlmCatalog() {
+    const key = sqlmSync();
+    if (!key) {
+      return Promise.reject(new Error(state.liveEndpoint
+        ? "A live SPARQL endpoint is connected. SQL reads a .rete file: open a dataset."
+        : "Open a dataset first."));
+    }
+    if (sqlm.catalog) return Promise.resolve(sqlm.catalog);
+    if (!sqlm.catalogP) {
+      sqlm.catalogP = sqlmReadCatalog().then(
+        (c) => { if (sqlm.key === key) sqlm.catalog = c; return c; },
+        (e) => { if (sqlm.key === key) sqlm.catalogP = null; throw e; });
+    }
+    return sqlm.catalogP;
+  }
+  const sqlmTable = (cat, name) => {
+    const n = String(name), bare = sqlmStrip(n);
+    return cat.tables.find((t) => t.name === n.toLowerCase() || t.class === bare) || null;
+  };
+
+  // One SPARQL query on the open graph; adds the bytes and requests it read.
+  async function sqlmSparql(q, stats) {
+    if (state.remote) {
+      const out = await remoteSparql(state.remote.url, q, "table");
+      state.lastRemoteLog = out.log || [];
+      updateReqLogBtn();
+      const res = JSON.parse(out.json);
+      if (stats && res.remote) {
+        stats.bytes += (res.remote.bytes || 0) + (res.remote.openBytes || 0);
+        stats.requests += (res.remote.requests || 0) + (res.remote.openRequests || 0);
+      }
+      sqlm.live.requests = sqlm.live.bytes = 0;
+      return res;
+    }
+    return JSON.parse(state.graph.query(q, "table"));
+  }
+
+  // What one term is in SQL, the way the extension's classify() reads it: the
+  // xsd integers are BIGINT, decimal, double and float DOUBLE, then boolean,
+  // date, and dateTime as TIMESTAMP (UTC). A literal whose text does not parse
+  // as its datatype, an IRI and a blank node are text.
+  function sqlmDays(y, m, d) {
+    const dim = [31, (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    return y >= 1 && m >= 1 && m <= 12 && d >= 1 && d <= dim[m - 1];
+  }
+  function sqlmTz(s) {
+    if (s === "" || s === "Z") return 0;
+    const m = /^([+-])(\d\d):(\d\d)$/.exec(s);
+    return m ? (m[1] === "-" ? -1 : 1) * (+m[2] * 3600 + +m[3] * 60) : null;
+  }
+  function sqlmTimestamp(s) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.(\d+))?(.*)$/.exec(s);
+    if (!m || !sqlmDays(+m[1], +m[2], +m[3]) || +m[4] > 24 || +m[5] > 59 || +m[6] > 60) return null;
+    const off = sqlmTz(m[8]);
+    if (off == null) return null;
+    const d = new Date(0);
+    d.setUTCFullYear(+m[1], +m[2] - 1, +m[3]);
+    d.setUTCHours(+m[4], +m[5], +m[6] - off, 0);
+    const y = d.getUTCFullYear();
+    if (!(y >= 1 && y <= 9999)) return null;
+    const frac = (m[7] || "").slice(0, 6).replace(/0+$/, "");
+    return d.toISOString().slice(0, 19).replace("T", " ") + (frac ? "." + frac : "");
+  }
+  function sqlmNum(n) {
+    if (Number.isNaN(n)) return "'nan'::DOUBLE";
+    if (n === Infinity) return "'inf'::DOUBLE";
+    if (n === -Infinity) return "'-inf'::DOUBLE";
+    return String(n);
+  }
+  function sqlmClassify(tok) {
+    const t = parseTerm(tok);
+    const text = { kind: "VARCHAR", lex: t.value, lit: null };
+    if (t.iri || !t.datatype || !t.datatype.startsWith(XSD_NS)) return text;
+    const dt = t.datatype.slice(XSD_NS.length), s = t.value.trim();
+    if (SQLM_INT.has(dt)) {
+      if (/^[+-]?\d+$/.test(s)) {
+        const b = BigInt(s);
+        if (b >= -(2n ** 63n) && b < 2n ** 63n) return { kind: "BIGINT", lex: t.value, lit: b.toString() };
+      }
+    } else if (dt === "decimal" || dt === "double" || dt === "float") {
+      const special = { INF: Infinity, "+INF": Infinity, "-INF": -Infinity, NaN: NaN }[s];
+      if (special !== undefined) return { kind: "DOUBLE", lex: t.value, lit: sqlmNum(special) };
+      if (/^[0-9+\-.eE]+$/.test(s) && /\d/.test(s)) {
+        const n = Number(s);
+        if (!Number.isNaN(n)) return { kind: "DOUBLE", lex: t.value, lit: sqlmNum(n) };
+      }
+    } else if (dt === "boolean") {
+      if (s === "true" || s === "1") return { kind: "BOOLEAN", lex: t.value, lit: "TRUE" };
+      if (s === "false" || s === "0") return { kind: "BOOLEAN", lex: t.value, lit: "FALSE" };
+    } else if (dt === "date") {
+      const m = /^(\d{4})-(\d\d)-(\d\d)(.*)$/.exec(s);
+      if (m && sqlmDays(+m[1], +m[2], +m[3]) && sqlmTz(m[4]) != null) {
+        return { kind: "DATE", lex: t.value, lit: `DATE '${m[1]}-${m[2]}-${m[3]}'` };
+      }
+    } else if (dt === "dateTime" || dt === "dateTimeStamp") {
+      const ts = sqlmTimestamp(s);
+      if (ts) return { kind: "TIMESTAMP", lex: t.value, lit: `TIMESTAMP '${ts}'` };
+    }
+    return text;
+  }
+  // The type two values of one column share: integers widen to doubles, any
+  // other mix is text.
+  function sqlmJoin(a, b) {
+    if (!a || a === b) return b;
+    if ((a === "BIGINT" && b === "DOUBLE") || (a === "DOUBLE" && b === "BIGINT")) return "DOUBLE";
+    return "VARCHAR";
+  }
+  const sqlmValue = (kind, v) => (kind === "VARCHAR" ? sqlmStr(v.lex) : v.lit);
+
+  // DuckDB: the page's one instance (ensureDuck, shared with Explore), with a
+  // connection of this tab's own whose tables live in the schema `rete`.
+  async function sqlmDuck() {
+    const d = await ensureDuck();
+    if (sqlm.duck !== d) { sqlm.duck = d; sqlm.conn = await d.db.connect(); sqlm.fresh = true; }
+    if (sqlm.fresh) {
+      await sqlm.conn.query("DROP SCHEMA IF EXISTS rete CASCADE");
+      await sqlm.conn.query("CREATE SCHEMA rete");
+      await sqlm.conn.query("SET SESSION search_path = 'rete'");
+      sqlm.loaded.clear(); sqlm.meta = false; sqlm.fresh = false;
+    }
+    return sqlm.conn;
+  }
+  async function sqlmCreate(conn, name, cols, rows) {
+    await conn.query(`CREATE OR REPLACE TABLE ${sqlmIdent(name)} (${cols.map((c) => `${sqlmIdent(c.name)} ${c.type}`).join(", ")})`);
+    for (let i = 0; i < rows.length;) {
+      let size = 0, j = i;
+      while (j < rows.length && j - i < 2000 && size < 4e6) size += rows[j++].length;
+      await conn.query(`INSERT INTO ${sqlmIdent(name)} VALUES\n${rows.slice(i, j).join(",\n")}`);
+      i = j;
+    }
+  }
+
+  // rete_tables() and rete_columns(): the catalog as two tables.
+  async function sqlmMetaTables(conn, cat) {
+    if (sqlm.meta) return;
+    const n = (v) => (v == null ? "NULL" : String(v));
+    const s = (v) => (v == null ? "NULL" : sqlmStr(v));
+    await sqlmCreate(conn, "rete_tables", [
+      { name: "table_name", type: "VARCHAR" }, { name: "class", type: "VARCHAR" }, { name: "row_count", type: "BIGINT" },
+      { name: "column_count", type: "BIGINT" }, { name: "catalog_source", type: "VARCHAR" }],
+    cat.tables.map((t) => `(${s(t.name)}, ${s(t.class)}, ${n(t.rows)}, ${n(t.columns.length)}, ${s(cat.source)})`));
+    const rows = [];
+    cat.tables.forEach((t) => {
+      rows.push(`(${s(t.name)}, '_id', NULL, ${n(t.rows)}, FALSE, FALSE, NULL)`);
+      t.columns.forEach((c) => {
+        const links = c.ranges.filter((r) => r !== "(literal)");
+        rows.push(`(${s(t.name)}, ${s(c.name)}, ${s(c.pred)}, ${n(c.count)}, ${c.count < t.rows ? "TRUE" : "FALSE"}, ` +
+          `${c.count > t.rows ? "TRUE" : "FALSE"}, ${links.length ? s(links.join(" ")) : "NULL"})`);
+      });
+    });
+    await sqlmCreate(conn, "rete_columns", [
+      { name: "table_name", type: "VARCHAR" }, { name: "column_name", type: "VARCHAR" }, { name: "predicate", type: "VARCHAR" },
+      { name: "value_count", type: "BIGINT" }, { name: "nullable", type: "BOOLEAN" }, { name: "multi_valued", type: "BOOLEAN" },
+      { name: "links_to", type: "VARCHAR" }], rows);
+    sqlm.meta = true;
+  }
+
+  // One class as a table, read with the rete engine: up to `cap` of its
+  // subjects, then their triples (a VALUES query per thousand subjects). A
+  // column is a LIST when the catalog counts more values than rows, or when a
+  // subject read has more than one; its type comes from the values read.
+  // `forLimit`: cap is the query's LIMIT, not Rows per table.
+  async function sqlmLoadTable(conn, t, cap, stats, progress, forLimit) {
+    const have = sqlm.loaded.get(t.name);
+    if (have && (have.complete || have.cap >= cap)) return have;
+    progress(`reading ${t.name}…`);
+    const idRes = await sqlmSparql(`SELECT DISTINCT ?_id WHERE { ?_id a <${t.class}> } LIMIT ${cap}`, stats);
+    const ids = (idRes.rows || []).map((r) => r._id).filter(Boolean);
+    const props = new Map(ids.map((id) => [id, new Map()]));
+    const add = (id, p, v) => {
+      const m = props.get(id);
+      if (!m || !p || v == null) return;
+      const k = sqlmStrip(p);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(v);
+    };
+    // An IRI that SPARQL can't write back (a space, a quote…) can't go in VALUES.
+    const iris = ids.filter((id) => /^<[^<>"{}|^`\\\s]*>$/.test(id));
+    for (let i = 0; i < iris.length; i += SQLM_BATCH) {
+      progress(iris.length > SQLM_BATCH
+        ? `reading ${t.name}: ${i.toLocaleString()} of ${ids.length.toLocaleString()} rows…`
+        : `reading ${t.name}: ${ids.length.toLocaleString()} row${ids.length === 1 ? "" : "s"}…`);
+      const res = await sqlmSparql(`SELECT ?_id ?p ?v WHERE { VALUES ?_id { ${iris.slice(i, i + SQLM_BATCH).join(" ")} } ?_id ?p ?v }`, stats);
+      (res.rows || []).forEach((r) => add(r._id, r.p, r.v));
+    }
+    let blank = 0;
+    if (iris.length < ids.length) {
+      if (state.remote) blank = ids.length - iris.length;
+      else {
+        const res = await sqlmSparql(`SELECT ?_id ?p ?v WHERE { ?_id a <${t.class}> . ?_id ?p ?v FILTER(!isIRI(?_id)) }`, stats);
+        (res.rows || []).forEach((r) => add(r._id, r.p, r.v));
+      }
+    }
+    progress(`loading ${t.name} into DuckDB…`);
+    const cols = [], byPred = new Map(), rdfType = sqlmStrip(RDF_TYPE);
+    t.columns.forEach((c) => {
+      const col = { name: c.name, pred: c.pred, kind: null, multi: c.count > t.rows };
+      cols.push(col);
+      byPred.set(c.pred, col);
+    });
+    const cells = ids.map((id) => {
+      const row = new Map();
+      props.get(id).forEach((vals, p) => {
+        if (p === rdfType) return;
+        let col = byPred.get(p);
+        if (!col) {   // a predicate the catalog does not list
+          let name = sqlmName(p);
+          while (name === "_id" || cols.some((c) => c.name === name)) name += "_";
+          col = { name, pred: p, kind: null, multi: false };
+          cols.push(col);
+          byPred.set(p, col);
+        }
+        const vs = vals.map(sqlmClassify);
+        vs.forEach((v) => { col.kind = sqlmJoin(col.kind, v.kind); });
+        if (vs.length > 1) col.multi = true;
+        row.set(col, vs);
+      });
+      return row;
+    });
+    cols.forEach((c) => { c.kind = c.kind || "VARCHAR"; c.type = c.kind + (c.multi ? "[]" : ""); });
+    const rows = ids.map((id, i) => {
+      const row = cells[i];
+      const parts = [sqlmStr(parseTerm(id).value)];
+      cols.forEach((c) => {
+        const vs = row.get(c);
+        if (!vs || !vs.length) parts.push("NULL");
+        else if (c.multi) parts.push("[" + vs.map((v) => sqlmValue(c.kind, v)).join(", ") + "]");
+        else parts.push(sqlmValue(c.kind, vs[0]));
+      });
+      return "(" + parts.join(", ") + ")";
+    });
+    const all = [{ name: "_id", type: "VARCHAR", pred: null }].concat(cols.map((c) => ({ name: c.name, type: c.type, pred: c.pred })));
+    await sqlmCreate(conn, t.name, all, rows);
+    const info = { name: t.name, rows: ids.length, of: t.rows, complete: ids.length < cap || ids.length >= t.rows, cap, forLimit: !!forLimit, cols: all, blank };
+    sqlm.loaded.set(t.name, info);
+    return info;
+  }
+
+  // A SPARQL result as a table: a column per variable, typed from its values.
+  async function sqlmResultTable(conn, name, vars, rows) {
+    const kinds = vars.map((v) => {
+      let k = null;
+      rows.forEach((r) => { if (r[v] != null && r[v] !== "") k = sqlmJoin(k, sqlmClassify(r[v]).kind); });
+      return k || "VARCHAR";
+    });
+    const cols = vars.map((v, i) => ({ name: v, type: kinds[i] }));
+    const lines = rows.map((r) => "(" + vars.map((v, i) =>
+      (r[v] == null || r[v] === "" ? "NULL" : sqlmValue(kinds[i], sqlmClassify(r[v])))).join(", ") + ")");
+    if (!cols.length) { cols.push({ name: "result", type: "VARCHAR" }); }
+    await sqlmCreate(conn, name, cols, cols.length === vars.length ? lines : []);
+  }
+  async function sqlmSparqlTable(conn, name, q, stats) {
+    const res = await sqlmSparql(q, stats);
+    if (res.kind === "ask") {
+      return sqlmResultTable(conn, name, ["ask"], [{ ask: `"${!!res.boolean}"^^<${XSD_NS}boolean>` }]);
+    }
+    if (res.kind === "select") return sqlmResultTable(conn, name, res.vars || [], res.rows || []);
+    const triples = (res.triples || []).map((t) => (Array.isArray(t) ? { s: t[0], p: t[1], o: t[2] } : t));
+    return sqlmResultTable(conn, name, ["s", "p", "o"], triples);
+  }
+  // rete_triples(s := …, p := …, o := …): the matching triples, text columns,
+  // at most "Rows per table" of them.
+  async function sqlmTriplesTable(conn, name, named, cap, stats) {
+    const term = (x) => (x == null ? null : /^(<|"|_:)/.test(x) ? x : `<${x}>`);
+    const s = term(named.s) || "?s", p = term(named.p) || "?p", o = term(named.o) || "?o";
+    const pat = named.graph ? `GRAPH ${term(named.graph)} { ${s} ${p} ${o} }` : `${s} ${p} ${o}`;
+    const res = await sqlmSparql(`SELECT * WHERE { ${pat} } LIMIT ${cap}`, stats);
+    const at = (r, v, fixed) => (fixed.startsWith("?") ? r[v] : fixed);
+    const rows = (res.rows || []).map((r) => {
+      const ss = parseTerm(at(r, "s", s)), pp = parseTerm(at(r, "p", p)), ot = at(r, "o", o), oo = parseTerm(ot);
+      const lit = !oo.iri && !String(ot).startsWith("_:");
+      const dt = lit ? (oo.lang ? "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString" : oo.datatype || XSD_NS + "string") : null;
+      return "(" + [ss.value, pp.value, oo.value, dt, lit ? oo.lang : null].map((v) => (v == null ? "NULL" : sqlmStr(v))).join(", ") + ")";
+    });
+    await sqlmCreate(conn, name, ["s", "p", "o", "o_datatype", "o_lang"].map((c) => ({ name: c, type: "VARCHAR" })), rows);
+  }
+
+  // A small SQL scanner: identifiers, strings and punctuation with their
+  // offsets; comments and white space are skipped.
+  function sqlmTokens(sql) {
+    const out = [], n = sql.length;
+    let i = 0;
+    while (i < n) {
+      const c = sql[i];
+      if (/\s/.test(c)) { i++; continue; }
+      if (c === "-" && sql[i + 1] === "-") { const j = sql.indexOf("\n", i); i = j < 0 ? n : j + 1; continue; }
+      if (c === "/" && sql[i + 1] === "*") { const j = sql.indexOf("*/", i + 2); i = j < 0 ? n : j + 2; continue; }
+      if (c === "'" || c === '"') {
+        let j = i + 1, v = "";
+        for (;;) {
+          if (j >= n) throw new Error(`unterminated ${c === "'" ? "string" : "quoted name"} at character ${i + 1}`);
+          if (sql[j] === c) { if (sql[j + 1] === c) { v += c; j += 2; continue; } break; }
+          v += sql[j++];
+        }
+        out.push({ t: c === "'" ? "str" : "id", q: true, v, s: i, e: j + 1 });
+        i = j + 1;
+        continue;
+      }
+      const dollar = c === "$" && /^\$([A-Za-z_]\w*)?\$/.exec(sql.slice(i, i + 64));
+      if (dollar) {
+        const tag = dollar[0], j = sql.indexOf(tag, i + tag.length);
+        if (j < 0) throw new Error(`unterminated ${tag} string at character ${i + 1}`);
+        out.push({ t: "str", v: sql.slice(i + tag.length, j), s: i, e: j + tag.length });
+        i = j + tag.length;
+        continue;
+      }
+      if (/[A-Za-z_]/.test(c)) {
+        let j = i + 1;
+        while (j < n && /[A-Za-z0-9_$]/.test(sql[j])) j++;
+        out.push({ t: "id", q: false, v: sql.slice(i, j), s: i, e: j });
+        i = j;
+        continue;
+      }
+      if (/[0-9]/.test(c)) {
+        let j = i + 1;
+        while (j < n && /[0-9A-Za-z_.]/.test(sql[j])) j++;
+        out.push({ t: "num", v: sql.slice(i, j), s: i, e: j });
+        i = j;
+        continue;
+      }
+      out.push({ t: "p", v: c, s: i, e: i + 1 });
+      i++;
+    }
+    return out;
+  }
+  const sqlmIsP = (k, v) => !!k && k.t === "p" && k.v === v;
+  // The arguments of the call whose "(" is toks[open]: positional strings, and
+  // named ones (name := value). Returns the index of the closing ")".
+  function sqlmCallArgs(toks, open) {
+    let depth = 0, j = open, cur = [];
+    const args = [];
+    for (; j < toks.length; j++) {
+      const k = toks[j];
+      if (sqlmIsP(k, "(")) { depth++; if (depth === 1) continue; }
+      if (sqlmIsP(k, ")")) { depth--; if (depth === 0) { args.push(cur); break; } }
+      if (depth === 1 && sqlmIsP(k, ",")) { args.push(cur); cur = []; continue; }
+      cur.push(k);
+    }
+    if (depth !== 0) throw new Error("a ( is not closed");
+    const strings = [], named = {};
+    args.forEach((a) => {
+      if (a.length >= 4 && a[0].t === "id" && ((sqlmIsP(a[1], ":") && sqlmIsP(a[2], "=")) || (sqlmIsP(a[1], "=") && sqlmIsP(a[2], ">")))) {
+        const v = a.slice(3);
+        named[a[0].v.toLowerCase()] = v.length === 1 ? v[0].v : v.map((x) => x.v).join("");
+      } else if (a.length === 1 && a[0].t === "str") strings.push(a[0].v);
+    });
+    return { close: j, strings, named };
+  }
+  // The statements of a script, each without the comments around it, with its
+  // first word.
+  function sqlmStatements(sql) {
+    const toks = sqlmTokens(sql), out = [];
+    let first = null, last = null;
+    const flush = () => { if (first) out.push({ text: sql.slice(first.s, last.e), head: first.t === "id" ? first.v.toLowerCase() : first.v }); first = last = null; };
+    toks.forEach((k) => {
+      if (sqlmIsP(k, ";")) { flush(); return; }
+      if (!first) first = k;
+      last = k;
+    });
+    flush();
+    return out;
+  }
+
+  // DuckDB's Arrow result as rows of plain values (positional: two columns may
+  // share a name).
+  function sqlmCell(v) {
+    if (v == null) return null;
+    if (typeof v === "bigint") return v.toString();
+    if (v instanceof Date) return v.toISOString();
+    if (typeof v === "object") {
+      let x = v;
+      if (typeof x.toArray === "function") x = Array.from(x.toArray());
+      else if (typeof x.toJSON === "function") x = x.toJSON();
+      try { return JSON.stringify(x, (_k, y) => (typeof y === "bigint" ? y.toString() : y)); } catch (_e) { return String(v); }
+    }
+    return v;
+  }
+  function sqlmArrow(res) {
+    const cols = res.schema.fields.map((f) => f.name);
+    const vecs = cols.map((_c, i) => res.getChildAt(i));
+    const rows = [];
+    for (let j = 0; j < res.numRows; j++) rows.push(vecs.map((v) => sqlmCell(v ? v.get(j) : null)));
+    return { cols, types: res.schema.fields.map((f) => String(f.type)), rows };
+  }
+
+  // A result is kept as the Arrow batches DuckDB sends, up to `keep` rows; a
+  // row becomes JavaScript values only when it is drawn or returned.
+  function sqlmBegin(out, schema, types) {
+    out.cols = schema.fields.map((f) => f.name);
+    out.types = types || schema.fields.map((f) => String(f.type));
+    out.batches = [];
+    out.held = 0;
+    out.seen = 0;
+    out.total = null;
+  }
+  function sqlmHold(out, b, keep) {
+    out.seen += b.numRows;
+    const take = Math.min(b.numRows, keep - out.held);
+    if (take <= 0) return;
+    out.batches.push({ start: out.held, n: take, vecs: out.cols.map((_c, i) => b.getChildAt(i)) });
+    out.held += take;
+  }
+  function sqlmRow(out, i) {
+    let k = out.at || 0;
+    if (!out.batches[k] || out.batches[k].start > i) k = 0;
+    while (k < out.batches.length && out.batches[k].start + out.batches[k].n <= i) k++;
+    out.at = k;
+    const b = out.batches[k];
+    return b.vecs.map((v) => sqlmCell(v ? v.get(i - b.start) : null));
+  }
+  function sqlmRows(out, n) {
+    const rows = [];
+    for (let i = 0; i < Math.min(n, out.held); i++) rows.push(sqlmRow(out, i));
+    return rows;
+  }
+  // A query's result for the page, streamed: DuckDB names the types
+  // (DESCRIBE), and casts what JavaScript can't hold as is (BIGINT, DECIMAL,
+  // dates, LISTs…) to text. `sink.onBatch` hears of every batch as it lands.
+  // Past `sink.keep` rows the stream is left and the rest only counted.
+  async function sqlmSelect(conn, stmt, out, sink) {
+    let text = stmt, types = null, desc = null;
+    try { desc = sqlmArrow(await conn.query(`DESCRIBE ${stmt}`)); } catch (_e) { desc = null; }
+    if (desc) {
+      const ni = desc.cols.indexOf("column_name"), ti = desc.cols.indexOf("column_type");
+      const names = desc.rows.map((r) => String(r[ni])), ts = desc.rows.map((r) => String(r[ti]));
+      if (ni >= 0 && ti >= 0 && names.length && new Set(names.map((x) => x.toLowerCase())).size === names.length) {
+        const plain = /^(VARCHAR|BOOLEAN|DOUBLE|FLOAT|INTEGER|SMALLINT|TINYINT|UTINYINT|USMALLINT|UINTEGER)$/;
+        const sel = names.map((c, i) => (plain.test(ts[i]) ? sqlmIdent(c) : `CAST(${sqlmIdent(c)} AS VARCHAR) AS ${sqlmIdent(c)}`)).join(", ");
+        text = `SELECT ${sel} FROM (\n${stmt}\n) AS __q`;
+        types = ts;
+      }
+    }
+    if (out.stop) throw sqlmStopped();
+    const reader = await conn.send(text);
+    if (!reader.schema) await reader.open();   // the schema is read on open
+    sqlmBegin(out, reader.schema, types);
+    sink.onBatch(out);
+    let more = false;
+    for await (const b of reader) {
+      if (out.stop) break;
+      sqlmHold(out, b, sink.keep);
+      sink.onBatch(out);
+      if (out.seen > out.held) { more = true; break; }
+    }
+    if (out.stop) { out.stopped = true; return out; }
+    out.total = out.seen;
+    if (more) {
+      sink.onBatch(out, "counting the rows…");
+      try { out.total = Number(sqlmArrow(await conn.query(`SELECT count(*)::VARCHAR FROM (\n${stmt}\n) AS __q`)).rows[0][0]); }
+      catch (_e) { out.total = null; out.more = true; }
+    }
+    return out;
+  }
+  // A statement that is not a query (SHOW, PRAGMA, CREATE…): its whole result.
+  function sqlmPlain(res, out, keep) {
+    sqlmBegin(out, res.schema);
+    (res.batches || []).forEach((b) => sqlmHold(out, b, keep));
+    out.total = out.seen;
+    return out;
+  }
+  function sqlmStopped() {
+    const e = new Error("stopped");
+    e.sqlmStopped = true;
+    return e;
+  }
+
+  // Run SQL: read the tables and the SPARQL it names into DuckDB, then run it.
+  // `sql` may be a function of the catalog that returns the text once the
+  // tables in its `needs` are read (an example whose text depends on a type).
+  // The result streams into `out` (see sqlmSelect); `sink` defaults to keeping
+  // SQLM_KEEP rows and hearing nothing.
+  // The rows of its one table a query needs when it is no more than
+  // SELECT <columns> FROM <table> [alias] LIMIT n [OFFSET m]: n + m. Anything
+  // that needs other rows to pick its first n (WHERE, ORDER BY, GROUP BY,
+  // DISTINCT, a join, a function, a subquery, a second statement) gives null.
+  function sqlmPlainLimit(toks, cat, t) {
+    const k = toks.slice();
+    if (sqlmIsP(k[k.length - 1], ";")) k.pop();
+    const word = (x, w) => !!x && x.t === "id" && !x.q && x.v.toLowerCase() === w;
+    const name = (x) => !!x && x.t === "id" && (x.q || !SQLM_RESERVED.has(x.v.toLowerCase()));
+    const int = (x) => !!x && x.t === "num" && /^\d+$/.test(x.v);
+    if (!word(k[0], "select")) return null;
+    let i = 1;
+    for (; i < k.length && !word(k[i], "from"); i++) {
+      const x = k[i];
+      if (!(name(x) || word(x, "as") || sqlmIsP(x, ",") || sqlmIsP(x, "*") || sqlmIsP(x, "."))) return null;
+    }
+    if (i === 1 || i >= k.length) return null;
+    const from = k[++i];
+    if (!name(from) || sqlmTable(cat, from.v.toLowerCase()) !== t) return null;
+    i++;
+    if (word(k[i], "as")) i++;
+    if (name(k[i])) i++;
+    if (!word(k[i], "limit") || !int(k[i + 1])) return null;
+    let n = parseInt(k[i + 1].v, 10);
+    i += 2;
+    if (word(k[i], "offset") && int(k[i + 1])) { n += parseInt(k[i + 1].v, 10); i += 2; }
+    return i === k.length ? n : null;
+  }
+  async function sqlmExecute(sql, cap, stats, progress, sink, out) {
+    sink = Object.assign({ keep: SQLM_KEEP, onBatch: () => {} }, sink || {});
+    out = out || {};
+    const cat = await sqlmCatalog();
+    const built = typeof sql === "function";
+    progress(sqlm.duck ? "starting…" : "starting DuckDB-Wasm (the first run loads it from jsDelivr)…");
+    const conn = await sqlmDuck();
+    if (typeof sql === "function") {
+      for (const t of sql.needs || []) await sqlmLoadTable(conn, t, cap, stats, progress);
+      sql = sql(cat);
+      setEd("sqlQ", sql);
+    }
+    const toks = sqlmTokens(sql);
+    const reps = [], need = new Set(), jobs = [];
+    let meta = false;
+    for (let i = 0; i < toks.length; i++) {
+      const k = toks[i];
+      if (k.t !== "id") continue;
+      const low = k.v.toLowerCase();
+      if (!k.q && SQLM_FUNCS.includes(low) && sqlmIsP(toks[i + 1], "(")) {
+        const a = sqlmCallArgs(toks, i + 1);
+        const arg = a.strings[a.strings.length - 1];
+        let to;
+        if (low === "rete_tables" || low === "rete_columns") { meta = true; to = low; }
+        else if (low === "rete_table") {
+          const t = arg != null && sqlmTable(cat, arg);
+          if (!t) throw new Error(arg == null ? "rete_table needs a table name: rete_table('name')" : `no table ${arg}: rete_tables() lists them`);
+          need.add(t);
+          to = sqlmIdent(t.name);
+        } else if (low === "rete_sparql") {
+          if (arg == null) throw new Error("rete_sparql needs a query: rete_sparql('SELECT …')");
+          to = `__sparql_${++sqlm.seq}`;
+          jobs.push((st) => sqlmSparqlTable(conn, to, arg, st));
+        } else {
+          to = `__triples_${++sqlm.seq}`;
+          jobs.push((st) => sqlmTriplesTable(conn, to, a.named, cap, st));
+        }
+        reps.push([k.s, toks[a.close].e, to]);
+        i = a.close;
+        continue;
+      }
+      if (sqlmIsP(toks[i - 1], ".")) continue;   // a column after its table
+      if (low === "rete_tables" || low === "rete_columns") { meta = true; continue; }
+      const t = sqlmTable(cat, low);
+      if (t && t.name === low) need.add(t);
+    }
+    if (meta) await sqlmMetaTables(conn, cat);
+    const lim = !built && !meta && !reps.length && !jobs.length && need.size === 1 ? sqlmPlainLimit(toks, cat, [...need][0]) : null;
+    if (lim != null && lim < cap) await sqlmLoadTable(conn, [...need][0], lim, stats, progress, true);
+    else for (const t of need) await sqlmLoadTable(conn, t, cap, stats, progress);
+    for (const job of jobs) { progress("running SPARQL…"); await job(stats); }
+    let text = sql;
+    reps.sort((a, b) => b[0] - a[0]).forEach(([s, e, to]) => { text = text.slice(0, s) + to + text.slice(e); });
+    const stmts = sqlmStatements(text);
+    if (!stmts.length) throw new Error("no SQL to run");
+    progress("running SQL…");
+    out.tables = [...need].map((t) => sqlm.loaded.get(t.name)).filter(Boolean);
+    out.sql = sql;
+    for (let i = 0; i < stmts.length - 1; i++) await conn.query(stmts[i].text);
+    const last = stmts[stmts.length - 1];
+    if (/^(select|with|from|values|table|pivot|unpivot|\()$/.test(last.head)) await sqlmSelect(conn, last.text, out, sink);
+    else {
+      sqlmPlain(await conn.query(last.text), out, sink.keep);
+      sink.onBatch(out);
+    }
+    return out;
+  }
+
+  // The result in the page. The pane is built once the columns are known, and
+  // rows are drawn SQLM_PAGE at a time: the first page as soon as it arrives,
+  // the next as the table is scrolled to its end (or "Show more" is pressed).
+  function sqlmTd(out, v, i) {
+    if (v == null) return `<td class="sql-null">NULL</td>`;
+    const s = String(v), t = out.types && out.types[i];
+    return `<td${t && /INT|DOUBLE|FLOAT|DECIMAL|NUMERIC|REAL/.test(t) && !/\[\]$/.test(t) ? ' class="num"' : ""}` +
+      `${s.length > 120 ? ` title="${esc(s.slice(0, 2000))}"` : ""}>${esc(shorten(s, 120))}</td>`;
+  }
+  function sqlmView(out) {
+    if (sqlm.io) { sqlm.io.disconnect(); sqlm.io = null; }
+    const box = $("sqlModeOut");
+    const read = (out.tables || []).map((t) => {
+      const part = t.complete ? `all ${t.rows.toLocaleString()} rows` : `${t.rows.toLocaleString()} of ${t.of.toLocaleString()} rows` +
+        (t.forLimit ? ", as many as the LIMIT needs" : "");
+      return `<b>${esc(t.name)}</b> ${part}` + (t.blank ? ` (${t.blank} with a blank-node id and no columns)` : "");
+    });
+    const cut = (out.tables || []).some((t) => !t.complete && !t.forLimit);
+    const readHtml = read.length ? `<p class="microcopy sql-read">Read from the graph: ${read.join(", ")}.` +
+      (cut ? " Raise <b>Rows per table</b> to read more; a remote file reads more ranges." : "") + `</p>` : "";
+    if (!out.cols.length) {
+      box.innerHTML = readHtml + `<p class="microcopy">Done. The statement returned no columns.</p>`;
+      out.view = { none: true };
+      return;
+    }
+    const head = `<tr>${out.cols.map((c, i) => `<th title="${esc(out.types ? out.types[i] : "")}">${esc(c)}</th>`).join("")}</tr>`;
+    box.innerHTML = readHtml +
+      `<div class="tbl sql-result"><table><thead>${head}</thead><tbody></tbody></table><div class="sql-sentinel"></div></div>` +
+      `<p class="microcopy sql-foot hidden"><button type="button" class="secondary sql-more hidden"></button><span class="sql-note"></span></p>`;
+    const v = out.view = {
+      tbody: box.querySelector(".sql-result tbody"), foot: box.querySelector(".sql-foot"),
+      more: box.querySelector(".sql-more"), note: box.querySelector(".sql-note"), drawn: 0, want: SQLM_PAGE
+    };
+    v.more.onclick = () => { v.want = v.drawn + SQLM_PAGE; sqlmDraw(out); };
+    if (typeof IntersectionObserver === "function") {
+      const sentinel = box.querySelector(".sql-sentinel");
+      const io = sqlm.io = new IntersectionObserver((es) => {
+        if (!es.some((e) => e.isIntersecting) || v.drawn >= out.held || !v.tbody.isConnected) return;
+        v.want = v.drawn + SQLM_PAGE;
+        sqlmDraw(out);
+        // Observing again reports the sentinel once more: a page that did not
+        // push it out of sight draws the next one.
+        io.unobserve(sentinel);
+        io.observe(sentinel);
+      }, { root: box.querySelector(".sql-result"), rootMargin: "0px 0px 400px 0px" });
+      io.observe(sentinel);
+    }
+  }
+  function sqlmDraw(out) {
+    const v = out.view;
+    if (!v || v.none) return;
+    const upTo = Math.min(v.want, out.held);
+    if (upTo > v.drawn) {
+      let html = "";
+      for (let i = v.drawn; i < upTo; i++) html += `<tr>${sqlmRow(out, i).map((c, j) => sqlmTd(out, c, j)).join("")}</tr>`;
+      v.tbody.insertAdjacentHTML("beforeend", html);
+      v.drawn = upTo;
+    }
+    const left = out.held - v.drawn;
+    v.more.classList.toggle("hidden", left <= 0);
+    if (left > 0) v.more.textContent = `Show ${Math.min(left, SQLM_PAGE).toLocaleString()} more (${left.toLocaleString()} not drawn)`;
+    let note = "";
+    if (out.stopped) note = `Stopped after ${out.seen.toLocaleString()} row${out.seen === 1 ? "" : "s"}.`;
+    else if (out.done && (out.more || (out.total != null && out.total > out.held))) {
+      note = `The page keeps the first ${out.held.toLocaleString()}` +
+        (out.total != null ? ` of ${out.total.toLocaleString()} rows` : " rows") + `; a LIMIT or a WHERE shows the others.`;
+    }
+    v.note.textContent = note;
+    v.foot.classList.toggle("hidden", left <= 0 && !note);
+  }
+  function sqlmMeta(out, ms, stats, phase) {
+    const n = (x) => x.toLocaleString(), s = (x) => (x === 1 ? "" : "s");
+    let text;
+    if (out.done) {
+      const total = out.total != null ? out.total : out.seen;
+      text = (out.stopped ? `${n(out.seen)} row${s(out.seen)}, stopped` : `${n(total)}${out.more ? "+" : ""} row${s(total)}`) + ` · ${ms.toFixed(0)} ms`;
+    } else if (phase) text = `${n(out.held)} rows read · ${phase}`;
+    else text = out.seen ? `${n(out.seen)} row${s(out.seen)} so far…` : "reading the result…";
+    if (stats.requests) text += ` · ${formatBytes(stats.bytes)} in ${stats.requests} range request${s(stats.requests)}`;
+    $("sqlModeMeta").textContent = text;
+  }
+
+  // The Run button (and Ctrl+Enter, and the agent's sql_query while it is
+  // followed): progress, then the result as it streams in, or the error. While
+  // it runs the button is Stop.
+  async function runSqlMode(sqlOrBuilder) {
+    if (sqlm.running) return null;
+    const sql = sqlOrBuilder != null ? sqlOrBuilder : $("sqlQ").value.trim();
+    if (!sql) return null;
+    sqlm.running = true;
+    const btn = $("sqlModeRun");
+    btn.textContent = "Stop";
+    btn.classList.add("running");
+    $("sqlModeMeta").textContent = "";
+    const pane = $("sqlModeOut");
+    const res = sqlm.out = { stop: false };
+    res.halted = new Promise((_ok, no) => { res.halt = () => no(sqlmStopped()); });
+    res.halted.catch(() => {});
+    const stats = { bytes: 0, requests: 0 };
+    const t0 = performance.now();
+    // Under the step, a line as in the SPARQL tab: for a remote graph the
+    // range requests and the bytes so far, of the file's size, and the time.
+    // It runs on its own timer (a Stop throws only from progress(), which the
+    // reads call); the streamed result replaces it.
+    sqlm.live.requests = sqlm.live.bytes = 0;
+    // The file meter, as in the SPARQL tab: the parts of the file the table
+    // reads fetch and what they cost (every read of this run added up), or
+    // one full bar for a graph held in this tab. The streamed result
+    // replaces it.
+    const meter = fileMeter(state.remote
+      ? { url: state.remote.url, cls: "sql-live" }
+      : { memory: true, memLen: (state.bytes && state.bytes.length) || 0, cls: "sql-live" });
+    const paintLive = () => {
+      meter.counts(stats.requests + sqlm.live.requests, stats.bytes + sqlm.live.bytes);
+      if (meter.node.isConnected) meter.paint();
+    };
+    const liveTimer = setInterval(paintLive, 200);
+    const prevProgress = remoteOnProgress;
+    remoteOnProgress = (m) => {
+      sqlm.live.requests = m.requests || 0; sqlm.live.bytes = m.bytes || 0;
+      meter.progress(m, true);
+      paintLive();
+    };
+    // Progress until the result starts. Every step of a table read reports
+    // here, so this is also where a Stop during the reads is noticed.
+    const progress = (s) => {
+      if (res.stop) throw sqlmStopped();
+      if (!pane.contains(meter.node)) pane.replaceChildren(meter.node);
+      meter.step(s);
+      paintLive();
+    };
+    progress("starting…");
+    updateResultVisibility();
+    const sink = res.sink = {
+      keep: SQLM_KEEP,
+      onBatch: (o, phase) => {
+        if (!o.view) sqlmView(o);
+        sqlmDraw(o);
+        sqlmMeta(o, performance.now() - t0, stats, phase);
+      }
+    };
+    try {
+      const work = sqlmExecute(sql, sqlmCap(), stats, progress, sink, res);
+      work.catch(() => {});
+      await Promise.race([work, res.halted]);
+      return res;
+    } catch (e) {
+      if (!res.stop) {
+        res.failed = true;
+        showError("sqlModeOut", "SQL failed: " + String(e && e.message || e));
+        throw e;
+      }
+      res.stopped = true;
+      if (!res.cols) {
+        pane.innerHTML = `<p class="microcopy">Stopped before the result.` +
+          (res.killed ? " DuckDB was busy with one long step, so it was restarted; the tables are read again on the next run." : "") + `</p>`;
+      }
+      return res;
+    } finally {
+      clearInterval(liveTimer);
+      meter.finish();
+      remoteOnProgress = prevProgress;
+      res.ms = Math.round(performance.now() - t0);
+      res.stats = stats;
+      res.done = true;
+      if (res.failed) $("sqlModeMeta").textContent = "";
+      else if (res.cols) { sqlmDraw(res); sqlmMeta(res, performance.now() - t0, stats); }
+      else if (res.stopped) $("sqlModeMeta").textContent = `stopped · ${res.ms} ms`;
+      sqlm.running = false;
+      sqlm.out = null;
+      btn.textContent = "Run SQL";
+      btn.classList.remove("running");
+      renderSqlTables();
+    }
+  }
+  // Stop the page's run. Table reads stop at their next step and a streaming
+  // result keeps the rows it has. A query DuckDB is still working on is
+  // cancelled; DuckDB only sees a cancel between steps of its work, so when it
+  // has not answered within 1.5 s its worker is ended (the tables go with it).
+  async function stopSqlMode() {
+    const res = sqlm.out;
+    if (!res || res.stop) return;
+    res.stop = true;
+    $("sqlModeMeta").textContent = "stopping…";
+    const conn = sqlm.conn;
+    if (!conn || !_duck || sqlm.duck !== _duck) return;
+    const answered = await Promise.race([
+      conn.cancelSent().then(() => true, () => true),
+      new Promise((ok) => setTimeout(() => ok(false), 1500)),
+    ]);
+    if (answered || sqlm.out !== res) return;
+    killDuck();
+    sqlm.duck = null; sqlm.conn = null; sqlm.fresh = true;
+    sqlm.loaded.clear(); sqlm.meta = false;
+    res.killed = true;
+    res.halt();
+  }
+
+  // The sidebar: the tables, largest first, with their columns (and types once
+  // a table is read). A click queries the table.
+  function renderSqlTables() {
+    const box = $("sqlTables");
+    if (!box) return;
+    const cat = sqlm.key === sqlmGraphKey() ? sqlm.catalog : null;
+    if (!cat) {
+      box.innerHTML = `<p class="microcopy">${sqlmGraphKey() ? "Reading the tables…" : "Open a dataset to list its tables."}</p>`;
+      return;
+    }
+    if (!cat.tables.length) {
+      box.innerHTML = `<p class="microcopy">${esc(cat.note || "This graph has no typed subjects, so it has no tables. rete_sparql('…') works.")}</p>`;
+      return;
+    }
+    const src = { card: "the Dataset Card", schema: "the file's schema section", graph: "a scan of the graph" }[cat.source] || cat.source;
+    const n = cat.tables.length;
+    box.innerHTML = `<p class="microcopy">${n.toLocaleString()} table${n === 1 ? "" : "s"}, from ${esc(src)}. Click one to query it.</p>` +
+      (n > 12 ? `<input id="sqlTableFilter" class="sql-filter" type="search" placeholder="Filter tables" aria-label="Filter tables" value="${esc(sqlm.filter)}">` : "") +
+      `<div id="sqlTableList"></div>`;
+    const f = $("sqlTableFilter");
+    if (f) f.oninput = () => { sqlm.filter = f.value; renderSqlTableList(cat); };
+    renderSqlTableList(cat);
+  }
+  function renderSqlTableList(cat) {
+    const box = $("sqlTableList");
+    if (!box) return;
+    const q = sqlm.filter.trim().toLowerCase();
+    const list = cat.tables.filter((t) => !q || t.name.includes(q) || t.class.toLowerCase().includes(q)).sort((a, b) => b.rows - a.rows);
+    const shown = list.slice(0, 60);
+    box.innerHTML = `<ul class="sql-tables">` + shown.map((t) => {
+      const ld = sqlm.loaded.get(t.name);
+      const cols = ld ? ld.cols.filter((c) => c.name !== "_id") : t.columns;
+      const colHtml = cols.slice(0, 16).map((c) => `<span class="sql-col" title="${esc(c.pred || "")}">${esc(c.name)}` +
+        `${c.type ? ` <i>${esc(c.type.toLowerCase())}</i>` : ""}</span>`).join("") +
+        (cols.length > 16 ? `<span class="sql-col more">+${cols.length - 16}</span>` : "");
+      const status = ld ? (ld.complete ? "read" : `${ld.rows.toLocaleString()} read`) : "";
+      return `<li><button type="button" class="sql-table" data-t="${esc(t.name)}" title="${esc(t.class)}">` +
+        `<span class="sql-tname">${esc(t.name)}</span><span class="sql-tcount">${t.rows.toLocaleString()}</span></button>` +
+        (status ? `<span class="sql-tstate">${esc(status)}</span>` : "") +
+        (colHtml ? `<div class="sql-cols">${colHtml}</div>` : "") + `</li>`;
+    }).join("") + `</ul>` +
+      (list.length > shown.length ? `<p class="microcopy">${(list.length - shown.length).toLocaleString()} more: filter to find one.</p>` : "") +
+      (!list.length ? `<p class="microcopy">No table matches.</p>` : "");
+    box.querySelectorAll(".sql-table").forEach((b) => {
+      b.onclick = () => {
+        setEd("sqlQ", `SELECT *\nFROM ${sqlmIdent(b.dataset.t)}\nLIMIT 10`);
+        runSqlMode().catch(() => {});
+      };
+    });
+  }
+
+  // Example chips from the catalog: the tables, the largest one, a join along
+  // a predicate that links two tables, and SPARQL inside SQL.
+  function sqlmJoinExample(cat) {
+    const byClass = new Map(cat.tables.map((t) => [t.class, t]));
+    let best = null;
+    cat.tables.forEach((a) => a.columns.forEach((c) => c.ranges.forEach((r) => {
+      const b = byClass.get(r);
+      if (!b) return;
+      // A link to another table first; a table that links to itself second.
+      const score = Math.min(c.count, b.rows) * (b === a ? 0.5 : 1);
+      if (!best || score > best.score) best = { a, c, b, score };
+    })));
+    if (!best) return null;
+    const { a, c, b } = best;
+    const build = () => {
+      const la = sqlm.loaded.get(a.name), lb = sqlm.loaded.get(b.name);
+      const col = la && la.cols.find((x) => x.pred === c.pred);
+      const lab = lb && lb.cols.find((x) => x.name !== "_id" && /^(name|label|title|preflabel|prefname)/.test(x.name));
+      const show = lab ? (/\[\]$/.test(lab.type) ? `b.${sqlmIdent(lab.name)}[1]` : `b.${sqlmIdent(lab.name)}`) : "b._id";
+      const A = sqlmIdent(a.name), B = sqlmIdent(b.name), C = sqlmIdent(col ? col.name : c.name);
+      const from = col && /\[\]$/.test(col.type)
+        ? `FROM ${A} a, unnest(a.${C}) AS t(x)\nJOIN ${B} b ON b._id = t.x`
+        : `FROM ${A} a\nJOIN ${B} b ON b._id = a.${C}`;
+      return `-- ${a.name}.${col ? col.name : c.name} links to ${b.name}: the ${b.name} rows linked most\n` +
+        `SELECT ${show} AS ${sqlmIdent(b.name)}, count(*) AS n\n${from}\nGROUP BY 1\nORDER BY 2 DESC\nLIMIT 10`;
+    };
+    build.needs = [a, b];
+    return { fam: "join", label: `${a.name} → ${b.name}`, sql: build };
+  }
+  function renderSqlModeExamples() {
+    const box = $("sqlModeExamples");
+    if (!box) return;
+    const cat = sqlm.key === sqlmGraphKey() ? sqlm.catalog : null;
+    const ex = [{ fam: "catalog", label: "The tables", sql: "SELECT table_name, row_count, column_count\nFROM rete_tables()\nORDER BY row_count DESC" }];
+    const big = cat && cat.tables.slice().sort((x, y) => y.rows - x.rows)[0];
+    if (big) ex.push({ fam: "table", label: `Preview ${big.name}`, sql: `SELECT *\nFROM ${sqlmIdent(big.name)}\nLIMIT 10` });
+    const join = cat && sqlmJoinExample(cat);
+    if (join) ex.push(join);
+    const sparql = state.remote && big
+      ? `SELECT ?s ?p ?o WHERE { ?s a <${big.class}> . ?s ?p ?o } LIMIT 20`
+      : "SELECT ?p (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?p ORDER BY DESC(?n) LIMIT 10";
+    ex.push({ fam: "SPARQL", label: "SPARQL in SQL", sql: `SELECT *\nFROM rete_sparql('${sparql.replace(/'/g, "''")}')` });
+    box.innerHTML = ex.map((e, i) => `<button type="button" class="ex-quick-chip" data-i="${i}">` +
+      `<span class="eqfam">${esc(e.fam)}</span><span class="eqlabel">${esc(e.label)}</span></button>`).join("");
+    box.querySelectorAll("[data-i]").forEach((b) => {
+      b.onclick = () => {
+        const e = ex[+b.dataset.i];
+        if (typeof e.sql === "string") setEd("sqlQ", e.sql);
+        runSqlMode(typeof e.sql === "string" ? null : e.sql).catch(() => {});
+      };
+    });
+  }
+
+  // Names for the editor's completion: tables, then their columns.
+  function sqlmNames() {
+    const cat = sqlm.key === sqlmGraphKey() ? sqlm.catalog : null;
+    const out = SQLM_FUNCS.map((f) => ({ label: f, type: "function", detail: "rete" }));
+    if (!cat) return out;
+    cat.tables.slice().sort((a, b) => b.rows - a.rows).slice(0, 300).forEach((t) => {
+      out.push({ label: t.name, type: "class", detail: `table · ${t.rows.toLocaleString()} rows` });
+    });
+    cat.tables.slice(0, 300).forEach((t) => {
+      const ld = sqlm.loaded.get(t.name);
+      (ld ? ld.cols : t.columns).forEach((c) => out.push({ label: c.name, type: "property", detail: t.name + (c.type ? " · " + c.type.toLowerCase() : "") }));
+    });
+    return out;
+  }
+
+  // Entering the tab: read the catalog (a card or schema read, no DuckDB) and
+  // draw the sidebar and the examples.
+  function ensureSqlMode() {
+    if (!$("sqlQ").value.trim()) setEd("sqlQ", "SELECT table_name, row_count, column_count\nFROM rete_tables()\nORDER BY row_count DESC");
+    if (!$("sqlModeOut").innerHTML.trim()) {
+      $("sqlModeOut").innerHTML = `<div class="note">Press <b>Run SQL</b> or Ctrl+Enter. The first run loads DuckDB-Wasm from jsDelivr.</div>`;
+    }
+    const key = sqlmSync();
+    renderSqlTables();
+    renderSqlModeExamples();
+    if (!key || sqlm.catalog) return;
+    sqlmCatalog().then(() => {
+      if (sqlm.key !== key) return;
+      renderSqlTables();
+      renderSqlModeExamples();
+    }).catch((e) => {
+      if (sqlm.key === key) $("sqlTables").innerHTML = `<p class="microcopy">The tables could not be read: ${esc(String(e && e.message || e))}</p>`;
+    });
   }
 
   // Render the class chips and wire each to open that class at page 0. Shared by
@@ -5224,9 +6636,11 @@ self.onmessage = function (e) {
 
   function updateResultVisibility() {
     $$(".result-pane").forEach((pane) => pane.classList.add("hidden"));
-    if (state.mode === "sparql") {
+    if (state.mode === "sparql" || state.mode === "cypher") {
       $("out").classList.remove("hidden");
       if ($("commOut").innerHTML.trim()) $("commOut").classList.remove("hidden");
+    } else if (state.mode === "sql") {
+      $("sqlModeOut").classList.remove("hidden");
     } else if (state.mode === "shacl") {
       $("shaclOut").classList.remove("hidden");
     } else if (state.mode === "reach") {
@@ -5338,6 +6752,13 @@ self.onmessage = function (e) {
   // How many rows a table shows before its "Show more" button, and how many
   // each click reveals.
   const TABLE_PAGE = 500; // rows a table holds; a remote table run decodes just these
+  // A remote SELECT shows its rows while it runs, decoded as they surface:
+  // a table the TABLE_PAGE rows it will hold, another view up to STREAM_MAX
+  // (it decodes every row at its end anyway). A row found while the engine
+  // is still handing over the last ones waits at most STREAM_EVERY_MS (the
+  // first rows go at once, then in batches that double).
+  const STREAM_MAX = 2000;
+  const STREAM_EVERY_MS = 100;
   const TABLE_HEAD_ROWS = 12;
   const TABLE_MORE_STEP = 50;
 
@@ -6819,7 +8240,79 @@ self.onmessage = function (e) {
 
   // Build the inner HTML of a `.tbl` from its state (header dropdowns + collapsed
   // body), so the delegated change handler can rebuild it after a type switch.
+  // A table shows one page of its rows: the page's rows among those drawn
+  // (the first TABLE_PAGE; the others are drawn hidden, so moving between
+  // pages only shows and hides), and past them, in a second body, rows the
+  // page holds but did not draw, or rows read from the result in the engine.
+  const TABLE_PAGE_SIZES = [100, 250, 500];
+  const TABLE_PAGE_ROWS = TABLE_PAGE_SIZES[0]; // a page's rows until another size is chosen
+  function tablePaging(st) {
+    const size = st.size || TABLE_PAGE_ROWS, total = Math.max(st.total || 0, st.rows.length);
+    const pages = Math.max(1, Math.ceil(total / size));
+    st.page = Math.min(Math.max(0, st.page || 0), pages - 1);
+    const a = st.page * size, b = Math.min(total, a + size), drawn = Math.min(st.rows.length, st.cap);
+    const from = Math.max(a, drawn);
+    // Rows of this page held but not drawn, then rows to read from the engine.
+    const heldTo = Math.min(b, st.rows.length);
+    const readFrom = Math.max(from, st.rows.length);
+    return { size, total, pages, a, b, drawn, from, heldTo, readFrom, readKey: b > readFrom ? `${readFrom}:${b - readFrom}` : null };
+  }
+  function tableFarRows(st, pg) {
+    if (pg.from >= pg.b) return "";
+    const cols = Math.max(1, st.vars.length);
+    const rowHtml = (row) => {
+      geoRowCtx = row;
+      const tr = `<tr>${st.vars.map((v) => prettyCell(row[v], st.types[v] || "auto")).join("")}</tr>`;
+      geoRowCtx = null;
+      return tr;
+    };
+    let html = st.rows.slice(pg.from, pg.heldTo).map(rowHtml).join("");
+    if (pg.readKey) {
+      const got = st.far.get(pg.readKey);
+      if (got && got.rows) html += got.rows.map(rowHtml).join("");
+      else if (got && got.error) html += `<tr class="tbl-far-note"><td colspan="${cols}">${esc(got.error)}</td></tr>`;
+      else html += `<tr class="tbl-far-note"><td colspan="${cols}"><span class="spindle"></span> reading rows ${(pg.readFrom + 1).toLocaleString()}–${pg.b.toLocaleString()} from the result…</td></tr>`;
+    }
+    return `<tbody class="tbl-far">${html}</tbody>`;
+  }
+  function tablePager(st, pg) {
+    if (pg.total <= TABLE_PAGE_SIZES[0]) return "";
+    const dis = (c) => (c ? " disabled" : "");
+    return `<div class="tbl-pager" role="navigation" aria-label="Table pages">` +
+      `<button type="button" class="ghost sm" data-pg="first" title="First page" aria-label="First page"${dis(st.page === 0)}>«</button>` +
+      `<button type="button" class="ghost sm" data-pg="prev" title="Previous page" aria-label="Previous page"${dis(st.page === 0)}>‹</button>` +
+      `<span class="tbl-pg-info">Rows ${(pg.a + 1).toLocaleString()}–${pg.b.toLocaleString()} of ${pg.total.toLocaleString()} · page ${(st.page + 1).toLocaleString()} of ${pg.pages.toLocaleString()}</span>` +
+      `<button type="button" class="ghost sm" data-pg="next" title="Next page" aria-label="Next page"${dis(st.page >= pg.pages - 1)}>›</button>` +
+      `<button type="button" class="ghost sm" data-pg="last" title="Last page" aria-label="Last page"${dis(st.page >= pg.pages - 1)}>»</button>` +
+      `<label class="tbl-pg-size">Rows per page <select data-pg-size>` +
+        TABLE_PAGE_SIZES.map((n) => `<option value="${n}"${n === pg.size ? " selected" : ""}>${n}</option>`).join("") +
+      `</select></label></div>`;
+  }
+  // Go to a page; rows past those the page holds are read from the engine's
+  // result while it is still this table's (else the table says to run again).
+  function gotoTablePage(st, wrap, page) {
+    st.page = page;
+    const pg = tablePaging(st);
+    if (pg.readKey && !st.far.has(pg.readKey)) {
+      const key = pg.readKey, n = pg.b - pg.readFrom;
+      if (st.gen == null || st.gen !== rowsHandleGen) {
+        st.far.set(key, { error: `Rows past the first ${st.rows.length.toLocaleString()} are read from the query's result, which is no longer held (another query ran since). Run this query again to read them.` });
+      } else {
+        st.far.set(key, { loading: true });
+        remoteRowsPage(pg.readFrom, n)
+          .then((r) => st.far.set(key, { rows: r.rows || [] }),
+            (err) => st.far.set(key, { error: `Couldn't read these rows: ${String((err && err.message) || err).split("\n")[0]}` }))
+          .then(() => {
+            while (st.far.size > 24) st.far.delete(st.far.keys().next().value);
+            if (wrap.isConnected && tablePaging(st).readKey === key) wrap.innerHTML = tableInner(st);
+          });
+      }
+    }
+    wrap.innerHTML = tableInner(st);
+  }
+
   function tableInner(st) {
+    const pg = tablePaging(st);
     const shown = st.rows.slice(0, st.cap);
     const head = `<tr>${st.vars
       .map((v) => `<th><div class="th-wrap"><span class="th-name" title="?${esc(v)}">${esc(shorten(colLabel(st, v), 24))}</span>${colTypeMenu(st.tid, v, st.types[v])}</div></th>`)
@@ -6830,21 +8323,21 @@ self.onmessage = function (e) {
       geoRowCtx = null;
       return tr;
     });
-    const hidden = Math.max(0, rowHtmls.length - TABLE_HEAD_ROWS);
     const body = rowHtmls
-      .map((r, i) => (i < TABLE_HEAD_ROWS ? r : r.replace("<tr", `<tr class="tr-hidden"`)))
+      .map((r, i) => (i >= pg.a && i < pg.b ? r : r.replace("<tr", `<tr class="tr-hidden"`)))
       .join("");
     return (st.note || "") +
-      `<table><thead>${head}</thead><tbody>${body}</tbody></table>` +
-      (hidden > 0
-        ? `<button type="button" class="tbl-more secondary">Show ${Math.min(hidden, TABLE_MORE_STEP)} more (${hidden} hidden)</button>`
-        : "");
+      `<table><thead>${head}</thead><tbody>${body}</tbody>${tableFarRows(st, pg)}</table>` +
+      tablePager(st, pg);
   }
 
   // A collapsed table whose columns carry a type-override dropdown.
-  function statefulTable(vars, rows, note) {
+  function statefulTable(vars, rows, note, total) {
     const tid = "t" + ++tableSeq;
-    const st = { tid, vars: vars || [], rows: rows || [], types: state.colTypes ? { ...state.colTypes } : {}, cap: TABLE_PAGE, note: note || "", labels: state.colLabels || null };
+    const st = { tid, vars: vars || [], rows: rows || [], types: state.colTypes ? { ...state.colTypes } : {}, cap: TABLE_PAGE, note: note || "", labels: state.colLabels || null,
+      // Pages: `total` rows in all (more than `rows` when only the first page
+      // was read), `gen` the engine result that holds the others.
+      total: Math.max((rows || []).length, total || 0), page: 0, size: TABLE_PAGE_ROWS, gen: tableHandleGen, far: new Map() };
     tableStates.set(tid, st);
     // Bound the registry — only the few visible tables need their data kept.
     while (tableStates.size > 12) tableStates.delete(tableStates.keys().next().value);
@@ -6855,10 +8348,12 @@ self.onmessage = function (e) {
     if (!(rows || []).length) return emptyState("rows");
     // `total`: the result's row count when `rows` is only its first page.
     const n = Math.max((rows || []).length, total || 0);
-    const note = n > TABLE_PAGE
-      ? `<p class="microcopy">Showing first ${TABLE_PAGE} of ${n} rows.</p>`
+    // Only a result the engine still holds can page past the rows read.
+    const note = n > (rows || []).length
+      ? `<p class="microcopy">${n.toLocaleString()} rows; the first ${(rows || []).length.toLocaleString()} were read` +
+        (tableHandleGen != null ? ", later pages are read when you open them.</p>" : ".</p>")
       : "";
-    return statefulTable(vars || [], rows || [], note);
+    return statefulTable(vars || [], rows || [], note, tableHandleGen != null ? n : 0);
   }
 
   // ---- Cards view -------------------------------------------------------------
@@ -7121,7 +8616,8 @@ self.onmessage = function (e) {
     if (res.kind !== "select") return [];
     const vars = res.vars || [];
     if (vars.length >= 3) return res.rows.map((r) => [r[vars[0]], r[vars[1]], r[vars[2]]]);
-    if (vars.length === 2) return res.rows.map((r) => [r[vars[0]], "related", r[vars[1]]]);
+    const edge = (state.mode === "cypher" && state.cypherRun && state.cypherRun.edge) || "related";
+    if (vars.length === 2) return res.rows.map((r) => [r[vars[0]], edge, r[vars[1]]]);
     return [];
   }
 
@@ -8031,12 +9527,538 @@ self.onmessage = function (e) {
   }
 
   // Run the query against one source, normalized to a common result shape.
+  // ── Federation runs its sources at once ─────────────────────────────────
+  // The main engine worker answers one query at a time, so a federation over
+  // eight shards waited for each in turn. Every other remote source runs on a
+  // small pool of engine workers instead (this dataset stays on the main one,
+  // whose session is warm). A file keeps its worker for the page's life, so
+  // its session (blocks, dictionary) is warm on the next run too.
+  const fedPool = [];          // slot k: { w, ready, ids } or null
+  const fedSlotOf = new Map(); // file URL -> slot k
+  function fedPoolSize() {
+    const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 8;
+    if (IS_IOS || mem <= 2) return 1;
+    return Math.max(1, Math.min(mem <= 4 ? 2 : 4, Math.floor(cores / 2)));
+  }
+  function killFedPool() {
+    fedPool.forEach((s) => { if (s && s.w) { try { s.w.terminate(); } catch (e) { /* gone */ } } });
+    fedPool.length = 0;
+  }
+  function fedSlotFor(src) {
+    const n = fedPoolSize();
+    if (!fedSlotOf.has(src.url)) fedSlotOf.set(src.url, fedSlotOf.size % n);
+    const k = fedSlotOf.get(src.url) % n;
+    return fedPool[k] || (fedPool[k] = spawnFedWorker(k));
+  }
+  // The same engine as the main worker (its reads, its wasm variant), with a
+  // smaller fetch pool each when parallel reads are on.
+  function spawnFedWorker(k) {
+    const slot = { w: null, ids: new Set(), ready: null };
+    const drop = (err) => {
+      if (fedPool[k] === slot) fedPool[k] = null;
+      try { if (slot.w) slot.w.terminate(); } catch (e) { /* gone */ }
+      slot.ids.forEach((id) => { const p = remotePending.get(id); if (p) { remotePending.delete(id); p.reject(err); } });
+      slot.ids.clear();
+    };
+    slot.ready = ensureRemoteWorker().then(() => new Promise((resolve, reject) => {
+      const asyncOn = !!state.asyncReadsOn && !!asyncGlueText && !!asyncWasmBytes;
+      const glue = asyncOn ? asyncGlueText : document.getElementById("reteGlue").textContent;
+      const flag = asyncOn ? "self.__RETE_ASYNC=true;\n" : "";
+      const w = new Worker(URL.createObjectURL(new Blob([flag + rcPrelude() + glue + REMOTE_HARNESS + COALESCE_JS], { type: "text/javascript" })));
+      slot.w = w;
+      const fail = (err) => { clearTimeout(watchdog); reject(err); drop(err); };
+      const watchdog = setTimeout(() => fail(new Error("a federation worker didn't start in time")), 30000);
+      w.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === "ready") { clearTimeout(watchdog); resolve(slot); return; }
+        if (m.type === "initError") { fail(new Error("The engine couldn't start in your browser: " + m.error)); return; }
+        const p = remotePending.get(m.id);
+        if (m.type === "progress") { if (p && p.onProgress) p.onProgress(m); return; }
+        if (m.type === "rows") { if (p && p.onRows) { try { p.onRows(m.json); } catch (err) { console.warn("streamed rows:", err); } } return; }
+        if (m.type !== "result") return;
+        slot.ids.delete(m.id);
+        if (!p) return;
+        remotePending.delete(m.id);
+        if (m.ok) { p.resolve({ json: m.json, log: m.log || [] }); return; }
+        const err = new Error(m.error); err.log = m.log || [];
+        p.reject(err);
+        // A wasm trap poisons the instance: the next query gets a new worker.
+        if (/RuntimeError|unreachable|out of bounds|null function/i.test(String(m.error))) drop(new Error("the federation worker stopped: " + String(m.error).slice(0, 120)));
+      };
+      w.onerror = (ev) => { try { ev.preventDefault(); } catch (e) { /* ignore */ } fail(new Error("engine worker error: " + ((ev && (ev.message || ev.filename)) || "unknown"))); };
+      w.postMessage({
+        type: "init", bytes: asyncOn ? asyncWasmBytes : b64ToBytes(RETE_WASM_B64),
+        fetchSrc: FETCH_WORKER_SRC, poolSize: parallelWorkerCount() || 3,
+        locals: [...localFiles].map(([url, file]) => ({ url, file })),
+      });
+    }));
+    slot.ready.catch(() => { if (fedPool[k] === slot) fedPool[k] = null; });
+    return slot;
+  }
+
+  // ── What a federation is doing, live ────────────────────────────────────
+  // While it runs: a line per source (waiting, querying, answered, failed;
+  // requests, bytes, rows, time) with a strip of its file where every mark is
+  // a part the engine fetched, bright while recent (as on the landing page);
+  // a log of every query each source was asked and what it answered; and,
+  // for a union SELECT, the merged rows as they arrive. querySource reports
+  // to the view that is running (fedLive).
+  // A strip of a remote file: each mark is a part of it a query fetched,
+  // bright while recent (the last 1.2 s) and dim after, as on the landing
+  // page; ticks every tenth, the file's size at the right end.
+  // The file meter, as on the landing page: a strip of the whole file with
+  // a mark for each part a read fetched (bright while recent, dimmer after;
+  // the parts earlier runs on the same file fetched stay faint), "byte 0"
+  // at the left and the file's size at the right; above it what the run is
+  // doing, under it what was read of how much, in how many requests and how
+  // long. A graph held in this tab is one full bar: nothing goes over the
+  // network. It is what the playground shows while it waits on the engine
+  // (SPARQL, Cypher, SHACL, SQL and the other reads of a remote file).
+  const fileSpanHistory = new Map(); // url -> [{a, z}] fetched by earlier runs
+  const fmtPct = (p) => (p >= 10 ? p.toFixed(0) : p >= 1 ? p.toFixed(1) : p >= 0.1 ? p.toFixed(2) : p >= 0.01 ? p.toFixed(3) : p.toFixed(4)) + "%";
+  function fileMeter(opts) {
+    const o = opts || {};
+    const node = document.createElement("div");
+    node.className = "file-meter" + (o.memory ? " in-memory" : "") + (o.cls ? " " + o.cls : "");
+    node.setAttribute("role", "status");
+    node.innerHTML =
+      `<div class="fm-lead"><span class="fm-dot" aria-hidden="true"></span><span class="fm-step"></span></div>` +
+      `<div class="fm-hist-wrap" hidden><canvas class="fm-hist" aria-hidden="true"></canvas></div>` +
+      `<div class="fm-wrap"><canvas class="fm-strip" aria-hidden="true"></canvas>` +
+        `<span class="fm-cap fm-cap-l">byte 0</span><span class="fm-cap fm-cap-r"></span></div>` +
+      `<p class="fm-text"></p>` +
+      `<p class="fm-heat" hidden></p>`;
+    const m = {
+      node, url: o.url || null, memory: !!o.memory, memLen: o.memLen || 0,
+      len: o.memory ? o.memLen || 0 : (o.url && fileLenByUrl.get(o.url)) || 0,
+      spans: [], req: 0, bytes: 0, sessionBytes: 0, t0: performance.now(), done: false, timer: null, away: 0,
+      seq: 0, heat: null, heatKey: "",
+    };
+    // What earlier runs fetched of this file (a copy: this run's own parts
+    // join the history when it ends, and must not count twice meanwhile).
+    const earlier = ((m.url && fileSpanHistory.get(m.url)) || []).slice();
+    m.step = (s) => {
+      node.querySelector(".fm-step").textContent = s || "";
+      node.querySelector(".fm-lead").hidden = !s;
+    };
+    m.step(o.caption || "");
+    // A progress message: the file's length, the spans of a fetch, and
+    // (unless the caller adds up its own: keepCounts) the run's counters.
+    m.progress = (p, keepCounts) => {
+      if (!p) return;
+      if (p.len && !m.memory) { m.len = p.len; if (m.url) fileLenByUrl.set(m.url, p.len); }
+      if (!keepCounts) { if (p.requests != null) m.req = p.requests; if (p.bytes != null) m.bytes = p.bytes; }
+      if (p.sessionBytes != null) m.sessionBytes = p.sessionBytes;
+      addStripSpans(m.spans, p);
+      if (p.spans && p.spans.length) m.seq++;
+    };
+    m.counts = (req, bytes) => { m.req = req || 0; m.bytes = bytes || 0; };
+    m.paint = () => {
+      const now = performance.now(), dt = (now - m.t0) / 1000;
+      const secs = dt < 10 ? dt.toFixed(1) + " s" : Math.round(dt) + " s";
+      const text = node.querySelector(".fm-text");
+      node.querySelector(".fm-cap-r").textContent = m.len ? formatBytes(m.len) : m.memory ? "" : "size not known yet";
+      if (m.memory) {
+        text.innerHTML = `The whole graph is in this tab${m.memLen ? ` (<b>${formatBytes(m.memLen)}</b>)` : ""}: nothing goes over the network · ${secs}`;
+      } else if (!m.req && m.sessionBytes && dt > 1.5) {
+        text.innerHTML = `No new reads: working over <b>${formatBytes(m.sessionBytes)}</b> already fetched · ${secs}`;
+      } else {
+        text.innerHTML = `Read <b>${formatBytes(m.bytes)}</b>` +
+          (m.len ? ` of a <b>${formatBytes(m.len)}</b> file` + (m.bytes ? ` <span class="pct">(${fmtPct((m.bytes / m.len) * 100)})</span>` : "") : "") +
+          ` · ${m.req.toLocaleString()} request${m.req === 1 ? "" : "s"} · ${secs}`;
+      }
+      const wrap = node.querySelector(".fm-wrap");
+      meterHeat(m, earlier, wrap);
+      paintMeterStrip(wrap, m, earlier, now);
+    };
+    // The run ended: the dot stops, and its parts join the file's history.
+    m.finish = () => {
+      if (m.done) return;
+      m.done = true;
+      clearInterval(m.timer);
+      node.classList.add("fm-done");
+      rememberSpans(m.url, m.spans);
+    };
+    // Its own clock (fetches can stop for seconds while the engine works):
+    // it stops at finish(), or once the meter has been off the page for 2 s.
+    m.timer = setInterval(() => {
+      if (!node.isConnected) { if (++m.away > 10) m.finish(); return; }
+      m.away = 0;
+      m.paint();
+    }, 200);
+    return m;
+  }
+  function paintMeterStrip(wrap, m, earlier, now) {
+    const c = wrap.querySelector("canvas");
+    const r = c.getBoundingClientRect();
+    if (!r.width) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+    const ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = r.width, H = r.height, cs = getComputedStyle(document.documentElement);
+    const accent = cs.getPropertyValue("--accent").trim(), deep = cs.getPropertyValue("--accent-dark").trim();
+    ctx.clearRect(0, 0, W, H);
+    // Faint ticks every tenth of the file.
+    ctx.fillStyle = cs.getPropertyValue("--line-strong").trim();
+    for (let i = 1; i < 10; i++) ctx.fillRect(Math.round(W * i / 10), H - 5, 1, 5);
+    if (m.memory) { ctx.fillStyle = accent; ctx.globalAlpha = 0.6; ctx.fillRect(0, 4, W, H - 14); ctx.globalAlpha = 1; return; }
+    const L = m.len;
+    if (!L) return;
+    const at = (a, z) => [(a / L) * W, Math.max(2, ((z - a) / L) * W)];
+    const hot = m.heat && m.heat.max >= 2 ? m.heat : null, cols = hot ? heatColors(cs) : null;
+    for (const s of earlier) {
+      const n = hot ? spanHeat(hot, L, s) : 1;
+      ctx.fillStyle = n >= 2 ? cols[heatStep(n)] : deep;
+      ctx.globalAlpha = n >= 2 ? 0.5 : 0.22;
+      const [x, w] = at(s.a, s.z);
+      ctx.fillRect(x, 4, w, H - 14);
+    }
+    for (const s of m.spans) {
+      const fresh = !m.done && now - s.at < 1200;
+      const n = hot ? spanHeat(hot, L, s) : 1;
+      ctx.fillStyle = n >= 2 ? cols[heatStep(n)] : accent;
+      const [x, w] = at(s.a, s.z);
+      ctx.globalAlpha = fresh ? 1 : 0.6;
+      ctx.fillRect(x, 4, w, H - 14);
+      if (fresh && !STRIP_CALM) { ctx.globalAlpha = 0.18; ctx.fillRect(x - 3, 0, w + 6, H - 6); }
+    }
+    ctx.globalAlpha = 1;
+  }
+  // ── Heat: the bytes of a file fetched more than once ────────────────────
+  // Every fetch this tab made of a file (earlier runs and the one running),
+  // swept into how many times each byte was fetched. A part of the strip
+  // (one bar of the histogram, a slice of the file) is as hot as its most
+  // fetched byte; a mark, as its own most fetched byte. So a scan that reads
+  // a region once stays cool however many fetches it took, and only bytes
+  // fetched again turn amber (2×), orange (3–4×) or red (5× and more).
+  function rememberSpans(url, spans) {
+    if (!url || !spans || !spans.length) return;
+    const h = fileSpanHistory.get(url) || [];
+    for (const s of spans) h.push({ a: s.a, z: s.z });
+    if (h.length > 4000) h.splice(0, h.length - 4000);
+    fileSpanHistory.set(url, h);
+  }
+  const HEAT_KEY = [[1, "--accent", "1×"], [2, "--amber", "2×"], [3, "--accent-2", "3–4×"], [5, "--bad", "5×+"]];
+  const heatStep = (n) => (n >= 5 ? 3 : n >= 3 ? 2 : n >= 2 ? 1 : 0);
+  const heatColors = (cs) => HEAT_KEY.map(([, v]) => cs.getPropertyValue(v).trim());
+  const heatBins = (W) => Math.max(24, Math.min(200, Math.floor(W / 5)));
+  // The heat of a `len`-byte file over some lists of [a, z) spans: the runs
+  // of bytes fetched the same number of times (seg*), the hottest byte of
+  // each of `bins` parts, and the bytes fetched more than once.
+  function fileHeat(len, bins, lists) {
+    const starts = [], ends = [];
+    for (const list of lists) for (const s of list) {
+      const a = Math.max(0, s.a), z = Math.min(len, s.z);
+      if (z > a) { starts.push(a); ends.push(z); }
+    }
+    // A sweep over the starts and ends (an end goes first at the same byte).
+    const S = Float64Array.from(starts).sort(), E = Float64Array.from(ends).sort();
+    const segA = [], segZ = [], segD = [];
+    let i = 0, j = 0, d = 0, prev = 0, again = 0;
+    while (j < E.length) {
+      const open = i < S.length && S[i] < E[j], x = open ? S[i] : E[j];
+      if (d > 0 && x > prev) {
+        if (d >= 2) again += (d - 1) * (x - prev);
+        const k = segD.length - 1;
+        if (k >= 0 && segD[k] === d && segZ[k] === prev) segZ[k] = x;
+        else { segA.push(prev); segZ.push(x); segD.push(d); }
+      }
+      prev = x;
+      if (open) { d++; i++; } else { d--; j++; }
+    }
+    const counts = new Int32Array(bins);
+    let max = 0, areas = 0;
+    for (let k = 0; k < segD.length; k++) {
+      const n = segD[k];
+      if (n > max) max = n;
+      const b0 = Math.min(bins - 1, Math.floor((segA[k] / len) * bins));
+      const b1 = Math.min(bins - 1, Math.floor(((segZ[k] - 1) / len) * bins));
+      for (let q = b0; q <= b1; q++) if (counts[q] < n) counts[q] = n;
+    }
+    for (let q = 0; q < bins; q++) if (counts[q] >= 2 && (q === 0 || counts[q - 1] < 2)) areas++;
+    return { bins, counts, max, areas, again, segA: Float64Array.from(segA), segZ: Float64Array.from(segZ), segD: Int32Array.from(segD) };
+  }
+  // A span's heat: the most any of its own bytes was fetched.
+  function spanHeat(h, len, s) {
+    const a = Math.max(0, s.a), z = Math.min(len, s.z), Z = h.segZ;
+    let lo = 0, hi = Z.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (Z[mid] <= a) lo = mid + 1; else hi = mid; }
+    let n = 0;
+    for (let k = lo; k < Z.length && h.segA[k] < z; k++) if (h.segD[k] > n) n = h.segD[k];
+    return n;
+  }
+  // The meter's heat: counted again when a fetch came or the strip changed
+  // width, drawn as the histogram, and said in the line under the strip.
+  function meterHeat(m, earlier, wrap) {
+    const histWrap = m.node.querySelector(".fm-hist-wrap"), line = m.node.querySelector(".fm-heat");
+    const W = wrap.getBoundingClientRect().width;
+    if (m.memory || !m.len || !W || !(earlier.length || m.spans.length)) {
+      histWrap.hidden = true; line.hidden = true; m.heat = null;
+      return;
+    }
+    const bins = heatBins(W), key = `${m.seq}:${bins}:${m.len}`;
+    if (key !== m.heatKey) {
+      m.heatKey = key;
+      m.heat = fileHeat(m.len, bins, [earlier, m.spans]);
+      const h = m.heat;
+      line.innerHTML = `<span class="fm-heat-say">` + (h.max >= 2
+        ? `Heat in this tab: <b>${formatBytes(h.again)}</b> fetched again, in <b>${h.areas.toLocaleString()}</b> part${h.areas === 1 ? "" : "s"} of the file, up to <b>${h.max.toLocaleString()}×</b>`
+        : "Heat in this tab: every byte fetched once so far") +
+        `</span><span class="fm-heat-key" aria-hidden="true">${HEAT_KEY.map(([, v, t]) => `<span><i style="background:var(${v})"></i>${t}</span>`).join("")}</span>`;
+    }
+    histWrap.hidden = false; line.hidden = false;
+    paintHeatHist(histWrap.querySelector("canvas"), m.heat);
+  }
+  // The histogram: a bar per part of the file, as tall as the most its
+  // bytes were fetched (a part fetched once is a quarter of the height until
+  // some byte is fetched 4×), in its heat colour.
+  function paintHeatHist(c, h) {
+    const r = c.getBoundingClientRect();
+    if (!r.width || !h) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+    const ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = r.width, H = r.height, cs = getComputedStyle(document.documentElement), cols = heatColors(cs);
+    ctx.clearRect(0, 0, W, H);
+    const bw = W / h.bins, top = Math.max(h.max, 4);
+    for (let i = 0; i < h.bins; i++) {
+      const n = h.counts[i];
+      if (!n) continue;
+      const bh = Math.max(2, Math.round(((H - 2) * n) / top));
+      ctx.fillStyle = cols[heatStep(n)];
+      ctx.globalAlpha = n >= 2 ? 0.95 : 0.45;
+      ctx.fillRect(i * bw + 0.5, H - 1 - bh, Math.max(1, bw - 1), bh);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = cs.getPropertyValue("--line-strong").trim();
+    ctx.fillRect(0, H - 1, W, 1);
+  }
+  function fileStripHtml(cap) {
+    return `<div class="fed-strip-wrap">${cap ? `<span class="fed-strip-cap">${esc(cap)}</span>` : ""}` +
+      `<canvas class="fed-strip"></canvas><span class="fed-strip-end"></span></div>`;
+  }
+  const STRIP_CALM = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  function paintFileStrip(wrap, len, spans, now, hs) {
+    const c = wrap.querySelector("canvas"), endEl = wrap.querySelector(".fed-strip-end");
+    const r = c.getBoundingClientRect();
+    if (!r.width) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+    const ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = r.width, H = r.height, cs = getComputedStyle(document.documentElement);
+    const accent = cs.getPropertyValue("--accent").trim(), old = cs.getPropertyValue("--accent-dark").trim();
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = cs.getPropertyValue("--line-strong").trim();
+    for (let i = 1; i < 10; i++) ctx.fillRect(Math.round(W * i / 10), H - 4, 1, 4);
+    if (endEl) endEl.textContent = len ? formatBytes(len) : "";
+    if (!len) return;
+    // A source's heat (its earlier fetches in this tab and this run's).
+    let hot = null, cols = null;
+    if (hs) {
+      const bins = heatBins(W), key = `${hs.seq}:${bins}:${len}`;
+      if (key !== hs.heatKey) { hs.heatKey = key; hs.heat = fileHeat(len, bins, [hs.earlier || [], spans]); }
+      if (hs.heat && hs.heat.max >= 2) { hot = hs.heat; cols = heatColors(cs); }
+      wrap.title = hot ? `Fetched again in this tab: ${formatBytes(hot.again)}, in ${hot.areas} part${hot.areas === 1 ? "" : "s"} of the file, up to ${hot.max}×` : "";
+    }
+    for (const sp of spans) {
+      const fresh = now - sp.at < 1200;
+      const x0 = (sp.a / len) * W, wd = Math.max(2, ((sp.z - sp.a) / len) * W);
+      const n = hot ? spanHeat(hot, len, sp) : 1;
+      ctx.fillStyle = n >= 2 ? cols[heatStep(n)] : fresh ? accent : old;
+      ctx.globalAlpha = fresh ? 1 : 0.35;
+      ctx.fillRect(x0, 3, wd, H - 10);
+      if (fresh && !STRIP_CALM) { ctx.globalAlpha = 0.18; ctx.fillRect(x0 - 3, 0, wd + 6, H - 4); }
+    }
+    ctx.globalAlpha = 1;
+  }
+  // The spans of a progress message, kept with when they came.
+  function addStripSpans(list, m) {
+    if (!m.spans || !m.spans.length) return;
+    const at = performance.now();
+    for (const [a, z] of m.spans) list.push({ a, z, at });
+    if (list.length > 6000) list.splice(0, list.length - 6000);
+  }
+
+  let fedLive = null;
+  function fedQueryGist(q) {
+    const body = String(q).replace(/^\s*(?:#[^\n]*\n|PREFIX\s+[^\n]*\n|BASE\s+[^\n]*\n|\s*\n)*/i, "").replace(/\s+/g, " ").trim();
+    return body.length > 140 ? body.slice(0, 137) + "…" : body;
+  }
+  function fedLiveStart(sources, caption, opts) {
+    const t0 = performance.now();
+    const rowsOn = !!(opts && opts.rows);
+    const S = sources.map((src) => ({ src, calls: 0, done: 0, failed: 0, req: 0, bytes: 0, len: 0, rows: 0, spans: [], first: 0, t1: 0, open: new Set(),
+      earlier: ((src.kind === "remote" && src.url && fileSpanHistory.get(src.url)) || []).slice(), seq: 0, heat: null, heatKey: "" }));
+    const idx = new Map(sources.map((s, j) => [s, j]));
+    const log = [];
+    const merged = { vars: [], rows: [], seen: new Set(), dirty: false, firstAt: 0 };
+    const secs = (ms) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+    $("out").innerHTML =
+      `<div class="fed-live">` +
+        `<div class="fm-lead fed-lead"><span class="fm-dot" aria-hidden="true"></span><span class="fm-step">${esc(caption || "")}</span></div>` +
+        `<div class="range-read-meta fed-total"></div>` +
+        `<div class="fed-srcs">${S.map((s, j) =>
+          `<div class="fed-src waiting" data-j="${j}">` +
+            `<div class="fed-src-head"><span class="fed-src-ic" aria-hidden="true"></span>` +
+              `<span class="fed-src-name" title="${esc(s.src.url || s.src.label)}">${esc(s.src.label)}</span><span class="fed-src-stat">waiting</span></div>` +
+            (s.src.kind === "remote" ? fileStripHtml() : "") +
+          `</div>`).join("")}</div>` +
+        `<ol class="fed-log" aria-label="What each source was asked"></ol>` +
+        `<div class="fed-rows"></div>` +
+      `</div>`;
+    updateResultVisibility();
+    const root = $("out").querySelector(".fed-live");
+    const say = (j, text, cls) => {
+      if (log.length < 600) log.push({ at: (performance.now() - t0) / 1000, who: sources[j].label, text, cls: cls || "" });
+    };
+    const logLine = (e) => `<li class="${e.cls}"><span class="fl-at">+${e.at.toFixed(1)}s</span> <span class="fl-who">${esc(e.who)}</span> <span class="fl-text">${esc(e.text)}</span></li>`;
+    const totals = (s) => {
+      let req = s.req, bytes = s.bytes;
+      s.open.forEach((c) => { req += c.req; bytes += c.bytes; });
+      return { req, bytes };
+    };
+    let shownLog = -1, stopped = false;
+    const paint = () => {
+      if (stopped || !root.isConnected) return;
+      const now = performance.now();
+      let req = 0, bytes = 0, answered = 0, running = 0, queued = 0;
+      S.forEach((s, j) => {
+        const t = totals(s);
+        req += t.req; bytes += t.bytes;
+        const busy = [...s.open].some((c) => c.started);
+        const state_ = busy ? "running" : s.open.size ? "queued" : s.failed && !s.done ? "error" : s.calls ? "done" : "waiting";
+        if (busy) running++; else if (s.open.size) queued++; else if (s.calls) answered++;
+        const el = root.querySelector(`.fed-src[data-j="${j}"]`);
+        if (!el) return;
+        el.className = `fed-src ${state_}`;
+        const parts = [];
+        if (s.calls > 1) parts.push(`${s.done + s.failed} of ${s.calls} queries`);
+        if (s.src.kind === "remote") parts.push(`${t.req} req · ${formatBytes(t.bytes)}`);
+        else parts.push(s.src.kind === "endpoint" ? "live endpoint" : "in memory");
+        if (s.rows) parts.push(`${s.rows.toLocaleString()} row${s.rows === 1 ? "" : "s"}`);
+        if (s.calls) parts.push(secs((s.open.size ? now : s.t1) - t0));
+        el.querySelector(".fed-src-stat").textContent = state_ === "waiting" ? "waiting"
+          : state_ === "queued" && !s.done && !s.failed ? "queued: its worker is busy with another file"
+          : (state_ === "error" ? "failed · " : "") + parts.join(" · ");
+        const wrap = el.querySelector(".fed-strip-wrap");
+        if (wrap) paintFileStrip(wrap, s.len, s.spans, now, s);
+      });
+      const tot = root.querySelector(".fed-total");
+      if (tot) tot.textContent = `${answered}/${sources.length} sources answered · ${running} running at once` +
+        `${queued ? ` · ${queued} queued` : ""} · ` +
+        `${req} range request${req === 1 ? "" : "s"} · ${formatBytes(bytes)} · ${((now - t0) / 1000).toFixed(1)}s`;
+      if (log.length !== shownLog) {
+        shownLog = log.length;
+        const ol = root.querySelector(".fed-log");
+        if (ol) ol.innerHTML = log.slice(-6).map(logLine).join("");
+      }
+      if (rowsOn && merged.dirty) {
+        merged.dirty = false;
+        const box = root.querySelector(".fed-rows");
+        box.innerHTML = renderTable(merged.vars, merged.rows.slice(0, TABLE_PAGE), merged.rows.length);
+        const table = box.querySelector("table");
+        const spindle = () => `<span class="spindle" style="animation-delay:-${Math.round(performance.now() % 700)}ms"></span>`;
+        if (table) {
+          const row = `<tr>${merged.vars.map(() => `<td>${spindle()}</td>`).join("")}</tr>`;
+          table.insertAdjacentHTML("beforeend", `<tfoot class="stream-skel" aria-hidden="true">${row.repeat(3)}</tfoot>`);
+        }
+        const n = merged.rows.length;
+        box.insertAdjacentHTML("beforeend", `<div class="stream-working fm-lead" role="status"><span class="fm-dot" aria-hidden="true"></span><span class="sw-text">` +
+          `Still working · ${n.toLocaleString()} row${n === 1 ? "" : "s"} found so far · first row after ${secs(merged.firstAt)}…</span></div>`);
+      }
+    };
+    const timer = setInterval(paint, 150);
+    const view = {
+      caption(text) { const cap = root.querySelector(".fed-lead .fm-step"); if (cap) cap.textContent = text; },
+      // One query to one source: its tracker, or null for a source this view
+      // does not show.
+      begin(src, kind, q) {
+        const j = idx.get(src);
+        if (j == null || stopped) return null;
+        const s = S[j], call = { req: 0, bytes: 0, t: performance.now(), streamed: 0, started: src.kind !== "remote" };
+        s.calls++; s.open.add(call);
+        say(j, `${kind === "ask" ? "asked" : "querying"} ${fedQueryGist(q)}`, "q");
+        const close = () => { s.open.delete(call); s.t1 = performance.now(); };
+        return {
+          progress(m) {
+            call.started = true;
+            call.req = m.requests || 0; call.bytes = m.bytes || 0;
+            if (m.len) s.len = m.len;
+            addStripSpans(s.spans, m);
+            if (m.spans && m.spans.length) s.seq++;
+          },
+          rows: rowsOn && kind === "select" ? (json) => {
+            let env;
+            try { env = JSON.parse(json); } catch (_e) { return; }
+            (env.vars || []).forEach((v) => { if (!merged.vars.includes(v)) merged.vars.push(v); });
+            const rows = env.rows || [];
+            if (!rows.length) return;
+            if (!s.first) { s.first = performance.now() - t0; say(j, `first rows after ${secs(s.first)}`, "rows"); }
+            if (!merged.firstAt) merged.firstAt = Math.max(1, performance.now() - t0);
+            s.rows += rows.length; call.streamed += rows.length;
+            for (const row of rows) {
+              const k = Object.keys(row).sort().map((v) => v + "=" + row[v]).join("\u0001");
+              if (!merged.seen.has(k)) { merged.seen.add(k); merged.rows.push(row); }
+            }
+            merged.dirty = true;
+          } : null,
+          end(r) {
+            close(); s.done++;
+            s.req += Math.max(r.requests || 0, call.req); s.bytes += Math.max(r.bytes || 0, call.bytes);
+            const n = (r.rows || []).length;
+            if (kind === "select") s.rows += Math.max(0, n - call.streamed);
+            const what = kind === "ask" ? (r.boolean === true || r.boolean === "true" ? "yes" : "no")
+              : kind === "construct" || kind === "describe" ? `${(r.triples || []).length} triple(s)`
+              : `${n.toLocaleString()} row${n === 1 ? "" : "s"}`;
+            const cost = src.kind === "remote" ? ` · ${r.requests || 0} req · ${formatBytes(r.bytes || 0)}` : "";
+            say(j, `answered ${what}${cost} · ${secs(performance.now() - call.t)}`, "ok");
+          },
+          fail(e) {
+            close(); s.failed++;
+            say(j, `failed: ${String((e && e.message) || e).split("\n")[0].slice(0, 160)}`, "bad");
+          },
+        };
+      },
+      // The end: the timer stops, and the whole log stays under the result
+      // as a closed list.
+      stop() {
+        if (!stopped) {
+          paint(); stopped = true;
+          S.forEach((s) => { if (s.src.kind === "remote") rememberSpans(s.src.url, s.spans); });
+        }
+        clearInterval(timer);
+        root.classList.add("fed-done");
+        root.querySelectorAll(".fm-lead").forEach((e) => e.classList.add("fm-done"));
+        if (fedLive === view) fedLive = null;
+        const n = log.length;
+        return {
+          firstAt: merged.firstAt,
+          logHtml: n ? `<details class="fed-log-done"><summary>What each source was asked: ${n} step${n === 1 ? "" : "s"}</summary>` +
+            `<ol class="fed-log">${log.map(logLine).join("")}</ol></details>` : "",
+        };
+      },
+    };
+    fedLive = view;
+    paint();
+    return view;
+  }
+
   function querySource(src, q, kind) {
+    const tr = fedLive ? fedLive.begin(src, kind, q) : null;
+    const p = querySourceRun(src, q, kind, tr);
+    return tr ? p.then((r) => { tr.end(r); return r; }, (e) => { tr.fail(e); throw e; }) : p;
+  }
+  function querySourceRun(src, q, kind, tr) {
     if (src.kind === "endpoint") {
       return queryEndpoint(src, q, kind).then((r) => Object.assign(r, { bytes: 0, requests: 0 }));
     }
     if (src.kind === "remote") {
-      return remoteSparql(src.url, q, "table").then((out) => {
+      const slot = src.self ? null : fedSlotFor(src);
+      return remoteSparql(src.url, q, "table", false, false, 0, (tr && tr.rows) || null,
+        { slot, onProgress: tr ? tr.progress : null }).then((out) => {
         const r = JSON.parse(out.json), rem = r.remote || {};
         // openBytes/openRequests: the session open this source's first query
         // triggered — physical traffic like any other, so the cost table counts it.
@@ -8353,17 +10375,19 @@ self.onmessage = function (e) {
     const parsed = fedParse(q);
     if (!parsed || !state.fedSources.length) return runFederatedUnion(q, fmt);
     const sources = allFedSources();
-    $("out").innerHTML = netSpinner("planning a cross-source join…");
-    updateResultVisibility();
+    $("commOut").innerHTML = "";
+    $("reqLogBtn").classList.add("hidden");
+    const live = fedLiveStart(sources, "planning a cross-source join: asking each source what it holds…");
     const t0 = performance.now();
     fedRelevance(parsed, sources)
       .then((rel) => {
         const plan = fedPlan(parsed, sources, rel);
-        if (!plan || plan.steps.length < 2) return runFederatedUnion(q, fmt); // nothing to join → union
+        if (!plan || plan.steps.length < 2) { live.stop(); return runFederatedUnion(q, fmt); } // nothing to join → union
+        live.caption(`joining in ${plan.steps.length} steps…`);
         // Physical traffic of every sub-query (a source's first one includes
         // opening it), so the result line says what the join cost.
         const cost = { bytes: 0, requests: 0, subs: 0, steps: [] };
-        const run = (src, sub, k) => querySource(src, sub, "select")
+        const run = (src, sub, k) => (live.caption(`step ${k + 1} of ${plan.steps.length}: running each sub-query on the sources that hold its patterns…`), querySource(src, sub, "select"))
           .then((r) => {
             cost.bytes += r.bytes || 0; cost.requests += r.requests || 0; cost.subs++;
             const sc = cost.steps[k] || (cost.steps[k] = { bytes: 0, requests: 0, rows: 0 });
@@ -8373,12 +10397,13 @@ self.onmessage = function (e) {
           })
           .catch((e) => { console.warn("fedq[" + src.label + "] FAILED: " + String(e && e.message || e).slice(0, 160)); throw e; });
         return fedJoinExec(parsed, sources, plan, run).then((out) => {
-          fedRenderJoin(Object.assign(out, { cost }), parsed, q, fmt, sources, performance.now() - t0);
+          const fin = live.stop();
+          fedRenderJoin(Object.assign(out, { cost, logHtml: fin.logHtml }), parsed, q, fmt, sources, performance.now() - t0);
         });
       })
       // The union fallback is correct behaviour for unroutable queries, but a
       // silent catch here once hid a broken join path for days — say why.
-      .catch((e) => { console.warn("cross-source join fell back to union:", e); return runFederatedUnion(q, fmt); });
+      .catch((e) => { live.stop(); console.warn("cross-source join fell back to union:", e); return runFederatedUnion(q, fmt); });
   }
   function fedRenderJoin(out, parsed, q, fmt, sources, dt) {
     const merged = { kind: "select", vars: out.vars, rows: out.rows };
@@ -8391,7 +10416,7 @@ self.onmessage = function (e) {
     const rows = parsed.patterns.map((p, i) =>
       `<tr><td class="num">${esc(fedTargetsLabel(sources, out.assign[i]))}</td><td>${esc(p.s + " " + p.p + " " + p.o)}</td><td class="num">${esc(sc(i))}</td></tr>`).join("");
     const banner = `<div class="fed-banner"><div class="fed-banner-head">Cross-source JOIN — ${out.rows.length} joined row(s) · ${out.steps} step(s) across ${out.sourcesUsed} source(s)</div>` +
-      `<table><tbody>${rows}</tbody></table></div>`;
+      `<table><tbody>${rows}</tbody></table></div>` + (out.logHtml || "");
     $("out").innerHTML = banner + $("out").innerHTML;
     state.lastResult = { res: merged, rowShaped: true, q, strategy: "federated", remote: false, dataset: state.dataset, federated: true, fedBannerHtml: banner };
     const c = out.cost;
@@ -8404,39 +10429,17 @@ self.onmessage = function (e) {
     const sources = allFedSources();
     $("commOut").innerHTML = "";
     $("reqLogBtn").classList.add("hidden");
-    // LIVE progress across the sub-queries — else a long multi-shard federation is a
-    // silent spinner for minutes (the sub-queries serialize on the one worker). The
-    // worker resets its request/byte counters per query (keyed by id), so we sum the
-    // latest per id for the running total, and tick a "done/N sources · req · bytes ·
-    // elapsed" line. remoteOnProgress is the same global hook runRemote uses.
-    $("out").innerHTML =
-      `<div class="range-read">` +
-        netSpinner(`federating across ${sources.length} sources…`) +
-        `<div class="cache-bar indeterminate"><div class="cache-bar-fill"></div></div>` +
-        `<div class="range-read-meta" id="fedMeta"></div>` +
-      `</div>`;
-    updateResultVisibility();
+    // Every source at once (remote ones on the federation workers), shown
+    // live: each source's state and the parts of its file being read, the
+    // log of what each was asked, and a SELECT's merged rows as they arrive.
+    const live = fedLiveStart(sources, `federating across ${sources.length} sources at once…`, { rows: kind === "select" });
     const t0 = performance.now();
-    const perId = new Map();
-    let done = 0;
-    const paint = () => {
-      const el = document.getElementById("fedMeta"); if (!el) return;
-      let req = 0, bytes = 0;
-      perId.forEach((v) => { req += v.requests; bytes += v.bytes; });
-      el.textContent = `${done}/${sources.length} sources answered · ${req} range request(s) · ` +
-        `${formatBytes(bytes)} · ${((performance.now() - t0) / 1000).toFixed(1)}s`;
-    };
-    const progTimer = setInterval(paint, 250);
-    const prevProg = remoteOnProgress;
-    remoteOnProgress = (m) => { perId.set(m.id, { requests: m.requests || 0, bytes: m.bytes || 0 }); paint(); };
-    const cleanupProg = () => { clearInterval(progTimer); remoteOnProgress = prevProg; };
-    paint();
     const jobs = sources.map((src) =>
       Promise.resolve().then(() => querySource(src, q, kind))
-        .then((r) => { done++; paint(); return { src, r, ok: true }; })
-        .catch((e) => { done++; paint(); return { src, ok: false, error: String((e && e.message) || e) }; }));
+        .then((r) => ({ src, r, ok: true }))
+        .catch((e) => ({ src, ok: false, error: String((e && e.message) || e) })));
     Promise.all(jobs).then((settled) => {
-      cleanupProg();
+      const fin = live.stop();
       const dt = performance.now() - t0;
       const oks = settled.filter((s) => s.ok);
       let merged;
@@ -8460,12 +10463,13 @@ self.onmessage = function (e) {
       }
       const renderFmt = (fmt === "graph" && kind !== "construct" && kind !== "describe") ? "table" : fmt;
       const summary = renderResult(merged, renderFmt);
-      const banner = fedBanner(settled, merged, kind);
+      const banner = fedBanner(settled, merged, kind) + fin.logHtml;
       $("out").innerHTML = banner + $("out").innerHTML;
       const totalBytes = oks.reduce((a, s) => a + (s.r.bytes || 0), 0);
       state.lastResult = { res: merged, rowShaped: true, q, strategy: "federated",
         remote: false, dataset: state.dataset, federated: true, fedBannerHtml: banner };
-      $("qmeta").textContent = `${summary} · federated ${sources.length} source(s) · ${formatBytes(totalBytes)} ranged · ${dt.toFixed(0)} ms${unionGraphsOn() ? " · ⛁ All graphs ignored (federated runs use standard semantics)" : ""}`;
+      const firstRow = fin.firstAt ? ` · first row ${fin.firstAt < 1000 ? Math.round(fin.firstAt) + " ms" : (fin.firstAt / 1000).toFixed(1) + " s"}` : "";
+      $("qmeta").textContent = `${summary} · federated ${sources.length} source(s) · ${formatBytes(totalBytes)} ranged${firstRow} · ${dt.toFixed(0)} ms${unionGraphsOn() ? " · ⛁ All graphs ignored (federated runs use standard semantics)" : ""}`;
       saveHistory({ query: q, format: fmt, strategy: "federated",
         dataset: "(federated ×" + sources.length + ")", ts: Date.now(), resultSummary: summary });
     });
@@ -8516,7 +10520,8 @@ self.onmessage = function (e) {
       updateResultVisibility(); return;
     }
     const sources = allFedSources();
-    $("out").innerHTML = netSpinner("planning the join (asking each source which patterns it can answer)…");
+    $("out").innerHTML = `<div class="fm-lead fed-lead" role="status"><span class="fm-dot" aria-hidden="true"></span>` +
+      `<span class="fm-step">Planning the join: asking each source which patterns it can answer…</span></div>`;
     updateResultVisibility();
     fedRelevance(parsed, sources)
       .then((rel) => {
@@ -8824,7 +10829,10 @@ self.onmessage = function (e) {
   }
 
   function runQuery() {
-    const q = $("q").value.trim();
+    // Cypher mode runs the SPARQL its query translates to (see the Cypher block).
+    const q = state.mode === "cypher" ? cypherSparqlForRun() : $("q").value.trim();
+    if (state.mode === "cypher" && q == null) return;
+    if (state.mode !== "cypher") state.cypherRun = null;
     if (!q) return showError("out", "Enter a SPARQL query.");
     const fmt = $("fmt").value;
     // OWL 2 QL reasoning: rewrite the query to include subClassOf/subPropertyOf/
@@ -8868,7 +10876,13 @@ self.onmessage = function (e) {
     // view (TTL/JSON-LD) and back to a row view re-render with no re-run.
     $("commOut").innerHTML = "";
     $("reqLogBtn").classList.add("hidden");
-    $("out").innerHTML = netSpinner(state.remote ? "querying remote…" : "querying…");
+    // While it runs, the file meter: the parts of the file the query reads,
+    // or one full bar for a graph held in this tab.
+    const meter = fileMeter(state.remote
+      ? { url: state.remote.url, caption: "Querying…", cls: "query-meter" }
+      : { memory: true, memLen: (state.bytes && state.bytes.length) || 0, caption: "Querying…", cls: "query-meter" });
+    $("out").replaceChildren(meter.node);
+    meter.paint();
     updateResultVisibility();
 
     // Remote lazy mode: route through the worker (range reads), render async with
@@ -8879,7 +10893,104 @@ self.onmessage = function (e) {
       const meta = (CATALOG.datasetMeta && CATALOG.datasetMeta[state.dataset]) || {};
       const ofSize = meta.size ? " of " + meta.size : "";
       let lastReq = 0, lastBytes = 0, sessionBytes = 0;
+      // Streamed rows: a SELECT's rows (as many as the view will show) appear
+      // as they are found, in the chosen view (Tiles and the remote Graph as a table),
+      // and the result replaces them when it ends. After Cancel they stay. An
+      // aggregate or ORDER BY has no row before its end, so it shows none.
+      const streamOn = fmt !== "ttl" && fmt !== "jsonld";
+      let streamed = null; // { vars, rows, total, dirty }
+      // When the first row reached the page, ms after Run (0: none yet). The
+      // running line and the result line say it.
+      let firstAt = 0;
+      const firstRowText = () => (firstAt < 1000 ? `${Math.round(firstAt)} ms` : `${(firstAt / 1000).toFixed(1)} s`);
+      // Rows are painted when they arrive, at most every 100 ms (a long
+      // view is drawn again each time), and never after the run ended.
+      let running = true, paintAt = 0, paintTimer = null;
+      const paintSoon = () => {
+        if (paintTimer) return;
+        paintTimer = setTimeout(() => {
+          paintTimer = null;
+          if (!running) return;
+          paintAt = performance.now();
+          showProg();
+        }, Math.max(0, paintAt + 100 - performance.now()));
+      };
+      const onRows = (json) => {
+        let env;
+        try { env = JSON.parse(json); } catch (_e) { return; }
+        if (!streamed) streamed = { vars: [], rows: [], total: 0, dirty: false };
+        // SELECT * names the variables bound so far, so the list can grow.
+        if (Array.isArray(env.vars) && env.vars.length >= streamed.vars.length) streamed.vars = env.vars;
+        if (Array.isArray(env.rows) && env.rows.length) {
+          if (!firstAt) firstAt = Math.max(1, performance.now() - t0);
+          for (const row of env.rows) streamed.rows.push(row);
+          streamed.dirty = true;
+        }
+        streamed.total = Math.max(streamed.total, Number(env.total) || 0, streamed.rows.length);
+        paintSoon();
+      };
+      // Never "row(s)" while the query runs: that is how the result line,
+      // and every check that waits for it, says the query has ended.
+      const rowsWord = (n) => `${n.toLocaleString()} row${n === 1 ? "" : "s"}`;
+      const streamNoteText = (stopped) => {
+        const n = streamed.rows.length, total = streamed.total;
+        const found = total > n ? ` · ${total.toLocaleString()} found so far` : "";
+        return stopped
+          ? `Stopped: the first ${rowsWord(n)} the query found` +
+            (total > n ? ` (it had found ${total.toLocaleString()})` : "") + ". Run again for the whole result."
+          : `The first ${rowsWord(n)} while the query runs${found}. The result replaces them when it ends.`;
+      };
+      // Draw the rows that arrived since the last tick; between batches only
+      // the count moves.
+      const paintStreamed = (stopped) => {
+        if (!streamed || !streamed.rows.length) return;
+        if (streamed.dirty || stopped) {
+          streamed.dirty = false;
+          renderResult({ kind: "select", vars: streamed.vars, rows: streamed.rows },
+            fmt === "graph" || fmt === "tiles" ? "table" : fmt);
+          $("out").insertAdjacentHTML("afterbegin", `<div class="note stream-note" role="status"></div>`);
+        }
+        const note = $("out").querySelector(".stream-note");
+        if (note) {
+          note.textContent = streamNoteText(stopped);
+          note.classList.toggle("stream-stopped", !!stopped);
+        }
+        paintWorking(stopped);
+      };
+      // While the query still runs: under a table's rows, three empty rows
+      // with spindles (a tfoot, so never counted as rows), and under any
+      // output a line saying it is still working. Cancel and the end take
+      // them away. A spindle drawn again keeps the phase of the last one.
+      const paintWorking = (stopped) => {
+        const out = $("out");
+        if (stopped || !running) {
+          out.querySelectorAll(".stream-skel, .stream-working").forEach((e) => e.remove());
+          return;
+        }
+        const spindle = () => `<span class="spindle" style="animation-delay:-${Math.round(performance.now() % 700)}ms"></span>`;
+        const table = out.querySelector("table");
+        if (table && !table.querySelector("tfoot.stream-skel")) {
+          const first = table.querySelector("tbody tr");
+          const cols = Math.max(1, table.querySelectorAll("thead th").length || (first ? first.children.length : 1));
+          const row = `<tr>${Array.from({ length: cols }, () => `<td>${spindle()}</td>`).join("")}</tr>`;
+          table.insertAdjacentHTML("beforeend", `<tfoot class="stream-skel" aria-hidden="true">${row.repeat(3)}</tfoot>`);
+        }
+        const n = streamed ? streamed.total : 0;
+        meter.step(`Still working${n ? ` · ${n.toLocaleString()} row${n === 1 ? "" : "s"} found so far` : ""}` +
+          `${firstAt ? ` · first row after ${firstRowText()}` : ""}…`);
+        paintQueryStrip();
+      };
+      // The file meter stays under the output while the query runs (the
+      // streamed rows are drawn above it), its first line saying how far it got.
+      const paintQueryStrip = () => {
+        if (!running) return;
+        const out = $("out");
+        if (!out.contains(meter.node)) { out.appendChild(meter.node); meter.paint(); }
+      };
       const showProg = () => {
+        paintStreamed(false);
+        paintQueryStrip();
+        const rowsSoFar = streamed && streamed.total ? ` · found ${streamed.total.toLocaleString()} so far` : "";
         const dt = (performance.now() - t0) / 1000;
         // Technical only — no dataset title (it's already named in the header/chip).
         // A counter frozen at "0 B fetched" reads as a failure, but on a warm
@@ -8889,13 +11000,15 @@ self.onmessage = function (e) {
         // report only what is known: 0 completed fetches + what the session
         // already holds — instead of leaving a dead zero to be read as an error.
         if (lastReq === 0 && sessionBytes > 0 && dt > 1.5) {
-          $("qmeta").textContent = `⏳ querying · 0 new request(s) — working over ` +
+          $("qmeta").textContent = `⏳ querying${rowsSoFar} · 0 new request(s) — working over ` +
             `${formatBytes(sessionBytes)} already fetched this session` +
             `${union ? " (⛁ all graphs: merging the union)" : ""} · ${dt.toFixed(1)}s`;
           return;
         }
-        $("qmeta").textContent = `⏳ querying · ${lastReq} request(s) · ` +
-          `${formatBytes(lastBytes)}${ofSize} fetched · ${dt.toFixed(1)}s`;
+        // The file's own length once a message has said it (the catalog's
+        // size label until then), as the file meter shows it.
+        $("qmeta").textContent = `⏳ querying${rowsSoFar} · ${lastReq} request(s) · ` +
+          `${formatBytes(lastBytes)}${meter.len ? " of " + formatBytes(meter.len) : ofSize} fetched · ${dt.toFixed(1)}s`;
       };
       const runBtn = $("run");
       const prevLabel = runBtn.textContent;
@@ -8904,7 +11017,11 @@ self.onmessage = function (e) {
       showProg();
       const timer = setInterval(showProg, 250);
       const cleanup = () => {
+        running = false;
+        clearTimeout(paintTimer);
         clearInterval(timer);
+        meter.finish();
+        meter.node.remove();
         remoteOnProgress = null;
         runBtn.textContent = prevLabel;
         runBtn.onclick = runQuery;
@@ -8916,6 +11033,7 @@ self.onmessage = function (e) {
       remoteOnProgress = (m) => {
         lastReq = m.requests; lastBytes = m.bytes;
         if (m.sessionBytes != null) sessionBytes = m.sessionBytes;
+        meter.progress(m);
       };
       // TTL / JSON-LD ask the worker to serialize (a CONSTRUCT carries res.text);
       // every other view wants table rows (graph/map/time derive from them).
@@ -8936,7 +11054,12 @@ self.onmessage = function (e) {
       // The Table shows TABLE_PAGE rows and no more, so a table run decodes just
       // those (a SELECT; the worker runs anything else the ordinary way). The
       // other views derive from every row: they keep the whole result.
-      const invokeRemote = () => remoteSparql(state.remote.url, q, remoteFmt, reason, union, fmt === "table" ? TABLE_PAGE : 0);
+      // A retry (the reliable-reader fallback below) starts its stream afresh.
+      const invokeRemote = () => {
+        if (streamed) { $("out").replaceChildren(meter.node); meter.step("Querying…"); }
+        streamed = null;
+        return remoteSparql(state.remote.url, q, remoteFmt, reason, union, fmt === "table" ? TABLE_PAGE : 0, streamOn ? onRows : null);
+      };
       invokeRemote().catch((e) => {
         const msg = String((e && e.message) || e);
         // Asyncify can also trap on particular valid query shapes in desktop
@@ -8964,7 +11087,9 @@ self.onmessage = function (e) {
         // view needs every row, so it re-runs instead of re-rendering this.
         state.lastResult = { res, rowShaped: remoteFmt === "table", q, strategy: "remote", remote: true, dataset: state.dataset, union,
           partial: typeof res.total === "number" && res.total > (res.rows || []).length };
-        const summary = renderResult(res, fmt === "graph" ? "table" : fmt);
+        tableHandleGen = out.gen || null;
+        let summary;
+        try { summary = renderResult(res, fmt === "graph" ? "table" : fmt); } finally { tableHandleGen = null; }
         const r = res.remote || {};
         const dt = performance.now() - t0;
         updateReqLogBtn();
@@ -8982,7 +11107,8 @@ self.onmessage = function (e) {
           ? ` — 0 new bytes, all served from this session's cache (${formatBytes(r.sessionBytes || 0)})`
           : (r.sessionBytes != null ? ` · ${formatBytes(r.sessionBytes)} cached this session` : "");
         $("qmeta").textContent = `${summary} | ${req} range req · ` +
-          `${formatBytes(rbytes)} of ${formatBytes(r.fileLength || 0)} fetched${openNote}${cacheNote} · ${dt.toFixed(0)} ms` +
+          `${formatBytes(rbytes)} of ${formatBytes(r.fileLength || 0)} fetched${openNote}${cacheNote}` +
+          `${firstAt ? ` · first row ${firstRowText()}` : ""} · ${dt.toFixed(0)} ms` +
           (readerNote ? ` · ${readerNote}` : "") +
           (union ? " · ⛁ union default graph (non-standard)" : "");
         maybeExplainEmptyDefaultGraph(q, res);
@@ -8992,7 +11118,12 @@ self.onmessage = function (e) {
         if (e && e.log) state.lastRemoteLog = e.log;
         updateReqLogBtn();
         const msg = String(e.message || e);
-        if (msg === "cancelled") {
+        if (msg === "cancelled" && streamed && streamed.rows.length) {
+          // Keep what the query had found: the first rows, said to be a part.
+          paintStreamed(true);
+          $("qmeta").textContent = `cancelled · ${rowsWord(streamed.rows.length)} kept` +
+            `${firstAt ? ` · first row ${firstRowText()}` : ""} · ${(performance.now() - t0).toFixed(0)} ms`;
+        } else if (msg === "cancelled") {
           $("qmeta").textContent = "cancelled";
           $("out").innerHTML = `<div class="note">Query cancelled — the worker was stopped. Run again to retry.</div>`;
         } else if (IS_IOS && state.asyncReadsOn && (/maximum call stack/i.test(msg) || isEngineTrap(msg))) {
@@ -9771,6 +11902,7 @@ self.onmessage = function (e) {
       })));
     $("ontologyDiagram").innerHTML = renderOntologyDiagram(classes, relations);
     $("schemaOut").innerHTML = `<div class="banner">${classes.length} classes and ${relations.length} class-level relations.</div>`;
+    refreshCypher();
   }
 
   function localName(term) {
@@ -10661,6 +12793,11 @@ self.onmessage = function (e) {
   // to retry-then-report; query mistakes nudge a fix without alarm.
   function classifyError(message) {
     const m = String(message || "");
+    // The Cypher translator's message names the mistake (an unknown name, a
+    // clause the subset lacks): show it as it is, ahead of the patterns below.
+    if (/^cypher error:/i.test(m)) {
+      return { tone: "user", emoji: "✏️", headline: "Let's adjust the query", advice: m.replace(/^cypher error:\s*/i, ""), copyable: true };
+    }
     if (/could not determine length|short range|failed to fetch|networkerror|network error|load failed|status\s*0\b|status\s*5\d\d|timeout|connection|err_|range req|ignored Range/i.test(m)) {
       return { tone: "transient", emoji: "🔁", headline: "A hiccup with the remote connection",
         advice: "No worries — this is almost always a momentary blip on the dataset's host, not your query. Just run it again. If it keeps failing, give it a few seconds and retry; the technical details below are there if you need them." };
@@ -10746,6 +12883,10 @@ self.onmessage = function (e) {
     } catch (_e) { /* ignore */ }
     const q = state.mode === "sparql" && $("q") ? ($("q").value || "").trim() : "";
     if (q) L.push("query:\n  " + q.replace(/\n/g, "\n  "));
+    if (state.mode === "cypher" && state.cypherRun) {
+      L.push("cypher:\n  " + state.cypherRun.cypher.replace(/\n/g, "\n  "));
+      L.push("translated:\n  " + state.cypherRun.sparql);
+    }
     L.push("page: " + location.href);
     L.push("agent: " + navigator.userAgent);
     return L.join("\n");
@@ -10823,6 +12964,9 @@ self.onmessage = function (e) {
   }
 
   function saveHistory(entry) {
+    if (state.mode === "cypher" && state.cypherRun && entry.query === state.cypherRun.sparql) {
+      entry = Object.assign({}, entry, { cypher: state.cypherRun.cypher });
+    }
     let history = loadHistory();
     history.unshift(entry);
     history = history.slice(0, 18);
@@ -10851,7 +12995,7 @@ self.onmessage = function (e) {
     }
     $("histList").innerHTML = history.map((h, i) =>
       `<article class="history-item" data-hist="${i}">` +
-      `<div class="mono">${esc(shorten((h.query || "").replace(/\s+/g, " "), 90))}</div>` +
+      `<div class="mono">${h.cypher ? "<b>Cypher</b> " : ""}${esc(shorten((h.cypher || h.query || "").replace(/\s+/g, " "), 90))}</div>` +
       `<div>${esc(h.dataset)} | ${esc(h.strategy)} | ${esc(h.resultSummary || "")}</div>` +
       `</article>`
     ).join("");
@@ -10859,11 +13003,12 @@ self.onmessage = function (e) {
       el.onclick = () => {
         const h = loadHistory()[Number(el.dataset.hist)];
         if (!h) return;
-        setEd("q", h.query || "");
+        if (h.cypher) setEd("cq", h.cypher);
+        else setEd("q", h.query || "");
         setView(h.format || "table");
         setStrategy(h.strategy || "whole");
         if (h.dataset && h.dataset !== state.dataset && datasetLoadable(h.dataset)) loadDataset(h.dataset);
-        setMode("sparql");
+        setMode(h.cypher ? "cypher" : "sparql");
         closeHistory();
       };
     });
@@ -11023,7 +13168,10 @@ self.onmessage = function (e) {
     if (cur.view !== base.view) params.set("view", cur.view);
     if (cur.labels !== base.labels) params.set("labels", cur.labels ? "1" : "0");
 
-    if (shortEx != null) params.set("ex", String(shortEx));
+    if (state.mode === "cypher") {
+      const cq = ($("cq").value || "").trim();
+      if (cq) params.set("cq", cq);
+    } else if (shortEx != null) params.set("ex", String(shortEx));
     else if (q) params.set("q", q);
     history.replaceState(null, "", "#" + params.toString());
   }
@@ -11161,7 +13309,7 @@ self.onmessage = function (e) {
   // Run the primary action of whichever panel is active (the Ctrl/Cmd+Enter target).
   function runActiveMode() {
     ({
-      sparql: runQuery, shacl: runShacl, reach: runReach,
+      sparql: runQuery, cypher: runQuery, sql: () => runSqlMode().catch(() => {}), shacl: runShacl, reach: runReach,
       provenance: runProvenance, coherence: runCoherence, build: runBuild
     }[state.mode] || runQuery)();
   }
@@ -11924,6 +14072,19 @@ function cardCostHtml(cost) {
       if (f) { closeLoadModal(); loadFromFile(f); }
     };
     $("run").onclick = runQuery;
+    // Cypher: hand the translated SPARQL to the SPARQL console. The button sits
+    // in the box's <summary>, so it must not also fold the box.
+    $("cypherOpenSparql").onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const sparql = renderCypherSparql();
+      if (!sparql) return;
+      setEd("q", sparql);
+      state.selectedExample = -1;
+      setMode("sparql");
+      renderExamples();
+      updateHash();
+    };
 
     // Phone: reclaim memory when the tab is backgrounded. iOS Safari is most
     // likely to jetsam a hidden tab, so freeing the wasm workers keeps the page
@@ -11991,7 +14152,7 @@ function cardCostHtml(cost) {
         // scrolls UP (heading back to edit/re-run) and HIDE it on scroll-down.
         let mrbLastY = window.scrollY;
         mrbUpdate = () => {
-          const eligible = mq.matches && state.mode === "sparql" && runOffScreen();
+          const eligible = mq.matches && (state.mode === "sparql" || state.mode === "cypher") && runOffScreen();
           const y = window.scrollY, dy = y - mrbLastY;
           mrbLastY = y;
           let on = mrb.classList.contains("on");
@@ -12101,6 +14262,30 @@ function cardCostHtml(cost) {
     const topbar = document.querySelector(".topbar");
     const workbench = document.querySelector(".workbench");
     if (dsHeader) {
+      // The mode rail stays in view while the page scrolls only when it fits
+      // between the headers and the window's bottom; when it does not, it
+      // scrolls away with the page. A short window gets tighter buttons, a
+      // shorter one icons only (each keeps its tip). Decided against the
+      // tallest header seen at this window height, so the rail does not
+      // change while the header condenses on scroll.
+      const rail = $("modeTabs");
+      let fitTop = 0, fitH = 0;
+      const fitRail = (top) => {
+        if (!rail) return;
+        const cs = getComputedStyle(rail);
+        if (cs.position !== "sticky" || cs.flexDirection !== "column") { rail.classList.remove("rail-tight", "rail-icons"); return; }
+        if (window.innerHeight !== fitH) { fitH = window.innerHeight; fitTop = 0; }
+        if (top <= fitTop) return;
+        fitTop = top;
+        const room = window.innerHeight - top - 16;
+        rail.classList.remove("rail-tight", "rail-icons");
+        rail.style.minHeight = "0px";
+        if (rail.offsetHeight > room) {
+          rail.classList.add("rail-tight");
+          if (rail.offsetHeight > room) rail.classList.add("rail-icons");
+        }
+        rail.style.minHeight = "";
+      };
       const updateGeometry = () => {
         // On phones the topbar is static (it scrolls away so only the dataset
         // title stays pinned) — the ds-header then sticks at 0, not below it.
@@ -12110,6 +14295,7 @@ function cardCostHtml(cost) {
         // Expose the rail's top (both sticky headers + the console-shell's 12px top
         // padding) so the mode rail tracks the header as it condenses.
         document.documentElement.style.setProperty("--rail-top", tb + dsHeader.offsetHeight + 12 + "px");
+        fitRail(tb + dsHeader.offsetHeight + 12);
       };
       const isPhone = () => !!(window.matchMedia && window.matchMedia("(max-width: 560px)").matches);
       const tagline = dsHeader.querySelector(".ds-tagline");
@@ -12203,6 +14389,8 @@ function cardCostHtml(cost) {
     $("fileInput").onchange = (e) => loadFromFile(e.target.files[0]);
     $("shareBtn").onclick = shareUrl;
     $("shaclRun").onclick = runShacl;
+    $("sqlModeRun").onclick = () => (sqlm.running ? stopSqlMode() : runSqlMode().catch(() => {}));
+    $("sqlCap").onchange = () => { sqlm.capSet = true; };
     // SHACL Table/Text view toggle — the format select only applies to Text view.
     $$("#shaclView button").forEach((b) => {
       b.onclick = () => {
@@ -12379,13 +14567,32 @@ function cardCostHtml(cost) {
 
     // Surface the shortcut on each panel's primary button.
     const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘↵" : "Ctrl+↵";
-    [["run", "Run query"], ["shaclRun", "Validate"], ["reachRun", "Run reach"],
+    [["run", "Run query"], ["sqlModeRun", "Run SQL"], ["shaclRun", "Validate"], ["reachRun", "Run reach"],
      ["whyRun", "Explain matches"], ["coherenceRun", "Check coherence"],
      ["buildRun", "Build & save"]].forEach(([id, label]) => {
       const b = $(id);
       if (b) b.title = `${label} (${shortcut})`;
     });
 
+    // Table pages: « ‹ › » and Rows per page (delegated, so they work for any
+    // table drawn later).
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest(".tbl-pager [data-pg]");
+      if (!b) return;
+      const wrap = b.closest(".tbl"), st = wrap && tableStates.get(wrap.dataset.tid);
+      if (!st) return;
+      const pages = tablePaging(st).pages;
+      gotoTablePage(st, wrap, { first: 0, prev: st.page - 1, next: st.page + 1, last: pages - 1 }[b.dataset.pg]);
+    });
+    document.addEventListener("change", (e) => {
+      const sel = e.target.closest && e.target.closest(".tbl-pager select[data-pg-size]");
+      if (!sel) return;
+      const wrap = sel.closest(".tbl"), st = wrap && tableStates.get(wrap.dataset.tid);
+      if (!st) return;
+      const first = st.page * (st.size || TABLE_PAGE_ROWS);  // keep the first row shown in view
+      st.size = Number(sel.value) || TABLE_PAGE_ROWS;
+      gotoTablePage(st, wrap, Math.floor(first / st.size));
+    });
     // Collapsed tables: every "Show more" button reveals the next step of
     // hidden rows (delegated, so it works for any dynamically-rendered table).
     document.addEventListener("click", (e) => {
@@ -12576,7 +14783,9 @@ function cardCostHtml(cost) {
       setLibCollapsed(narrow || localStorage.getItem(LIB_KEY) === "1");
     } catch (_e) { /* ignore */ }
     enhanceEditor("q", "sparql");
+    enhanceEditor("cq", "cypher", () => { scheduleCypherPreview(); if (state.mode === "cypher") updateHash(); });
     enhanceEditor("shapeText", "ttl");
+    if (window.PlaygroundEditor) window.PlaygroundEditor.enhance("sqlQ", "sql", { sqlNames: sqlmNames });
     enhanceEditor("buildText", "ttl", scheduleBuildValidation);
     enhanceEditor("buildOntology", "ttl", scheduleBuildValidation);
     setEd("buildText", BUILD_SAMPLE);
@@ -12715,6 +14924,7 @@ function cardCostHtml(cost) {
       selectExample(parseInt(exParam, 10));
       renderExamples();
     }
+    if (params.get("cq")) setEd("cq", params.get("cq"));
     setMode(params.get("mode") || "sparql");
     // The toolbar state comes LAST — see applyViewState(): the dataset branch
     // above and selectExample() both write these controls, and the link's values
@@ -12741,8 +14951,8 @@ function cardCostHtml(cost) {
   // Results are plain JSON, kept under ~18 KB, and say when they were cut.
   // docs/playground-guide.md lists the tools.
   const MCP_MAX = 18000;
-  const MCP_MODES = ["sparql", "shacl", "reach", "coherence", "provenance", "schema", "explore", "semantic", "build"];
-  const MCP_RUN_MODES = ["sparql", "shacl", "reach", "coherence", "provenance"];
+  const MCP_MODES = ["sparql", "sql", "cypher", "shacl", "reach", "coherence", "provenance", "schema", "explore", "semantic", "build"];
+  const MCP_RUN_MODES = ["sparql", "sql", "cypher", "shacl", "reach", "coherence", "provenance"];
   const MCP_BUILD_FORMATS = ["nt", "nq", "ttl", "trig", "jsonld", "rdfxml"];
   const mcpSleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const mcpClip = (s, n) => { s = s == null ? "" : String(s); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
@@ -12842,7 +15052,7 @@ function cardCostHtml(cost) {
   }
   // What the active tab shows right now, as text.
   function mcpPanelText() {
-    const scope = state.mode === "sparql" ? $("out") : document.querySelector(".panel.active");
+    const scope = state.mode === "sparql" || state.mode === "cypher" ? $("out") : state.mode === "sql" ? $("sqlModeOut") : document.querySelector(".panel.active");
     if (!scope) return "";
     // Menus (a column's render type, …) would add all their options to the text.
     const menus = [...scope.querySelectorAll("select")].filter((s) => !s.hidden);
@@ -12851,12 +15061,14 @@ function cardCostHtml(cost) {
     try { text = scope.innerText; } finally { menus.forEach((s) => { s.hidden = false; }); }
     return mcpClip(text.replace(/[ \t]*\n[ \t]*/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), 12000);
   }
-  // A run is over when the spinner is gone and the Run button is Run again.
+  // A run is over when no file meter of a remote read and no federation is
+  // still running, and the Run button is Run again.
   async function mcpAfterRun(waitMs) {
     await mcpSleep(150);
-    const busy = () => !!document.querySelector(".panel.active .netspin") || $("run").textContent.trim() === "Cancel";
+    const busy = () => !!document.querySelector(".panel.active .netspin, .panel.active .file-meter:not(.fm-done):not(.in-memory), .panel.active .fed-live:not(.fed-done)") ||
+      $("run").textContent.trim() === "Cancel" || sqlm.running;
     const done = await mcpWait(() => !busy(), waitMs);
-    return { finished: done, summary: ($("qmeta") || {}).textContent || "", shown: mcpPanelText() };
+    return { finished: done, summary: ($(state.mode === "sql" ? "sqlModeMeta" : "qmeta") || {}).textContent || "", shown: mcpPanelText() };
   }
   // ---- What agents do here, for the person watching ------------------------
   // Every tool call is logged (Settings shows the list) and named in a small
@@ -12875,6 +15087,7 @@ function cardCostHtml(cost) {
   }
   function mcpNote(out) {
     if (!out || typeof out !== "object") return "";
+    if (out.stopped) return "stopped" + (Array.isArray(out.rows) && out.rows.length ? " after " + out.rows.length + " rows" : "");
     if (Array.isArray(out.rows)) return out.rows.length + " of " + (out.total != null ? out.total : out.rows.length) + " rows";
     if (out.kind === "ask") return "ASK " + out.boolean;
     if (Array.isArray(out.triples)) return out.triples.length + " triples";
@@ -13273,6 +15486,87 @@ function cardCostHtml(cost) {
         }
       },
       {
+        name: "sql_query", annotations: ro,
+        description: "Run SQL on the open graph with DuckDB, in the browser. Each class is a table named after the last part of its IRI (lowercase, other characters as _), with an _id column and a column per predicate; a predicate with several values per subject is a LIST. rete_tables() and rete_columns() list them; rete_sparql('SPARQL text') returns a SPARQL result as a table; rete_triples(s := 'iri', p := 'iri') returns triples. A table is read from the graph the first time a query names it, up to rows_per_table subjects of its class (on a remote file each read costs range requests). The first call loads DuckDB-Wasm from jsDelivr. While \"Follow the agent\" is on, the page shows the query and its result in its SQL tab.",
+        inputSchema: obj({
+          sql: { type: "string", description: "The SQL. Several statements may be separated by ;, the last one's result is returned.", maxLength: 20000 },
+          limit: { type: "integer", minimum: 1, maximum: 500, description: "Rows to return. Default 50." },
+          rows_per_table: { type: "integer", enum: [100, 1000, 10000, 100000], description: "How many subjects of a class are read into its table. Default: the page's setting (1,000 at first)." }
+        }, ["sql"]),
+        execute: async (a) => {
+          const sql = String((a && a.sql) || "").trim();
+          if (!sql) throw new Error("sql is empty.");
+          const lim = mcpInt(a && a.limit, 50, 500);
+          // The graph's own default first (a new graph sets one), then the agent's.
+          sqlmSync();
+          if (a && a.rows_per_table) $("sqlCap").value = String(a.rows_per_table);
+          if (!(await mcpWait(() => !sqlm.running, 30000))) throw new Error("The SQL tab is busy with another query.");
+          let res;
+          if (mcpFollowOn()) {
+            closeSource();
+            setMode("sql");
+            setEd("sqlQ", sql);
+            res = await runSqlMode(sql);
+          } else {
+            const stats = { bytes: 0, requests: 0 };
+            const t0 = performance.now();
+            // Only the rows returned are kept; the rest are counted.
+            sqlm.running = true;
+            try { res = await sqlmExecute(sql, sqlmCap(), stats, () => {}, { keep: lim }); }
+            finally { sqlm.running = false; }
+            res.ms = Math.round(performance.now() - t0);
+            res.stats = stats;
+            renderSqlTables();
+          }
+          if (!res) throw new Error("The SQL tab is busy with another query.");
+          const rows = sqlmRows(res, lim).map((r) => r.map((v) => (typeof v === "string" ? mcpClip(v, 600) : v)));
+          const fit = mcpFit(rows, (x) => ({ columns: res.cols || [], rows: x }));
+          const out = {
+            columns: res.cols || [], types: res.types || [], rows: fit.items, returned: fit.items.length,
+            total: res.total != null ? res.total : null,
+            tables: (res.tables || []).map((t) => ({ table: t.name, rowsRead: t.rows, rowsInClass: t.of, complete: t.complete })),
+            ms: res.ms
+          };
+          if (res.total == null || fit.items.length < res.total) out.truncated = true;
+          if (res.stopped) out.stopped = true;
+          if (res.stats && res.stats.requests) { out.bytesRead = res.stats.bytes; out.requests = res.stats.requests; }
+          if (mcpFollowOn()) out.shownInPage = true;
+          return out;
+        }
+      },
+      {
+        name: "run_cypher", annotations: ro,
+        description: "Run a read-only Cypher query (MATCH … WHERE … RETURN … LIMIT) on the open graph and get the rows back, with the SPARQL it became. Names are this dataset's own: a label is a class, a relationship type or a property is a predicate, matched by local name or label, ignoring case; any IRI works in backticks, (n:`http://…`). Not supported yet: OPTIONAL MATCH, WITH, AS, ORDER BY, functions such as count(), CONTAINS, relationship variables, writes; the error says which. While \"Follow the agent\" is on in Settings (the default) the page shows it in its Cypher tab.",
+        inputSchema: obj({
+          query: { type: "string", description: "The Cypher text.", maxLength: 20000 },
+          limit: { type: "integer", minimum: 1, maximum: 500, description: "Rows to return. Default 50." }
+        }, ["query"]),
+        execute: async (a) => {
+          const text = String((a && a.query) || "").trim();
+          if (!text) throw new Error("query is empty.");
+          if (!state.graph && !state.remote) throw new Error("No graph is loaded yet. Call open_dataset first.");
+          await cypherSchemaReady();
+          const sparql = cypherTranslate(text);
+          const lim = mcpInt(a && a.limit, 50, 500);
+          const t0 = performance.now();
+          const res = await mcpQuery(sparql, lim, false, false);
+          const out = mcpRows(res, lim);
+          out.sparql = sparql;
+          out.ms = Math.round(performance.now() - t0);
+          if (mcpFollowOn() && !state.liveEndpoint) {
+            closeSource();
+            setEd("cq", text);
+            setMode("cypher");
+            setStrategy("whole");
+            updateHash();
+            runQuery();
+            await mcpAfterRun(60000);
+            out.shownInPage = true;
+          }
+          return out;
+        }
+      },
+      {
         name: "find_entities", annotations: ro,
         description: "Find things by the start of their label, using the label index of the file. Returns labels with their IRIs, to use in a query.",
         inputSchema: obj({
@@ -13340,7 +15634,7 @@ function cardCostHtml(cost) {
       },
       {
         name: "open_tab",
-        description: "Switch the playground to one of its tabs: sparql, shacl (validate against shapes), reach (who is connected to what), coherence, provenance, schema, explore (browse a class as a table), semantic (search by meaning), build (make a .rete). Returns the text the tab shows.",
+        description: "Switch the playground to one of its tabs: sparql, sql (the graph as tables), cypher (a read-only Cypher subset), shacl (validate against shapes), reach (who is connected to what), coherence, provenance, schema, explore (browse a class as a table), semantic (search by meaning), build (make a .rete). Returns the text the tab shows.",
         inputSchema: obj({ tab: { type: "string", enum: MCP_MODES } }, ["tab"]),
         execute: async (a) => {
           const m = String((a && a.tab) || "");
@@ -13353,7 +15647,7 @@ function cardCostHtml(cost) {
       },
       {
         name: "run_tab",
-        description: "Press the Run button of the active tab (sparql, shacl, reach, coherence, provenance) with the settings it has, and return what it shows. For a query of your own use run_sparql or show_query; for a build use build_rete.",
+        description: "Press the Run button of the active tab (sparql, sql, cypher, shacl, reach, coherence, provenance) with the settings it has, and return what it shows. For a query of your own use run_sparql, show_query, sql_query or run_cypher; for a build use build_rete.",
         inputSchema: obj(),
         execute: async () => {
           if (!MCP_RUN_MODES.includes(state.mode)) throw new Error("The " + state.mode + " tab has no Run. Tabs with one: " + MCP_RUN_MODES.join(", "));
@@ -13364,9 +15658,21 @@ function cardCostHtml(cost) {
       },
       {
         name: "read_page", annotations: ro,
-        description: "The text the active tab shows right now (a result table, a schema, a validation report), cut to about 12 KB. Use it after a person changed something in the page.",
+        description: "The text the active tab shows right now (a result table, a schema, a validation report), cut to about 12 KB, with the result line as summary. In the Cypher tab also the Cypher query and the SPARQL it becomes, or why it does not translate. Use it after a person changed something in the page.",
         inputSchema: obj(),
-        execute: async () => ({ mode: state.mode, summary: state.mode === "sparql" ? (($("qmeta") || {}).textContent || "") : "", shown: mcpPanelText() })
+        execute: async () => {
+          const meta = (id) => ($(id) || {}).textContent || "";
+          const m = state.mode;
+          const out = { mode: m, summary: m === "sparql" || m === "cypher" ? meta("qmeta") : m === "sql" ? meta("sqlModeMeta") : "", shown: mcpPanelText() };
+          if (m === "cypher") {
+            // Render now: the box follows the editor only a beat after an edit.
+            const sparql = renderCypherSparql();
+            out.cypher = ($("cq").value || "").trim();
+            if (sparql) out.sparql = sparql;
+            else if (out.cypher) out.error = meta("cypherSparql");
+          }
+          return out;
+        }
       },
       {
         name: "build_rete",

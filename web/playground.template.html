@@ -39,12 +39,21 @@
      reads. On a static host the COI service worker adds the headers, but a worker
      CANNOT isolate the page that first registered it: the page must reload ONCE
      the worker is in control. So we register, then reload when the worker takes
-     control (guarded against a loop). Opt-in via ?parallel=1; off by default, and
-     we unregister any leftover worker so every backend works out of the box.
-     NOTE: needs COEP "credentialless" (Chrome/Edge/Firefox; NOT Safari). */
+     control (guarded against a loop). On by default where it works: off in
+     Safari (no COEP "credentialless"), when the person turned it off (kept in
+     localStorage, or ?parallel=0), and for automated browsers (the gate checks
+     open pages that must not reload under them; ?parallel=1 still asks for it).
+     Off, any leftover worker is unregistered. window.__parallelWanted tells the
+     Settings panel what was asked. */
   (function () {
+    var qs = location.search, ua = navigator.userAgent || "";
+    var stored = null;
+    try { stored = localStorage.getItem("parallelReads"); } catch (e) { /* private mode */ }
+    var safari = /iP(hone|ad|od)/.test(ua) || (/Safari\//.test(ua) && !/(Chrome|Chromium|CriOS|FxiOS|Edg|Android)\//.test(ua));
+    var want = /[?&]parallel=0(&|$)/.test(qs) ? false
+      : /[?&]parallel(=1)?(&|$)/.test(qs) || (!navigator.webdriver && !safari && stored !== "0");
+    window.__parallelWanted = want && "serviceWorker" in navigator;
     if (!("serviceWorker" in navigator)) return;
-    var want = /[?&]parallel(=1)?\b/.test(location.search);
     var guard = function (k, v) { try { return v === undefined ? sessionStorage.getItem(k) : (v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v)); } catch (e) { return null; } };
     if (!want) {
       guard("coiReloaded", null);
@@ -127,6 +136,16 @@ __PLAYGROUND_CSS__
         <span class="rail-name">SPARQL</span>
         <span class="rail-tip"><b>SPARQL Console</b>Exact queries, summary-safe progressive queries, and graph rendering.</span>
       </button>
+      <button type="button" data-mode="sql">
+        <svg class="rail-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.6"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></svg>
+        <span class="rail-name">SQL</span>
+        <span class="rail-tip"><b>SQL</b>Each class is a table, each predicate a column. DuckDB runs the SQL in your browser.</span>
+      </button>
+      <button type="button" data-mode="cypher">
+        <svg class="rail-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="7" r="2.6"/><circle cx="18.5" cy="7" r="2.6"/><circle cx="12" cy="18" r="2.6"/><path d="M8.1 7h7.2M13.2 9.3l-1.4 2.2M6.9 9.3l3.6 6.4"/><path d="M14.2 5.8l1.3 1.2-1.3 1.2"/></svg>
+        <span class="rail-name">Cypher</span>
+        <span class="rail-tip"><b>Cypher</b>A read-only Cypher subset, translated to SPARQL in your browser and run on the same engine.</span>
+      </button>
       <button type="button" data-mode="shacl">
         <svg class="rail-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.4-3 8.2-7 10-4-1.8-7-5.6-7-10V6l7-3Z"/><path d="M8.8 12l2.2 2.2 4.2-4.4"/></svg>
         <span class="rail-name">SHACL</span>
@@ -207,6 +226,22 @@ __PLAYGROUND_CSS__
           <p class="microcopy" style="margin-top:6px">All three are <b>lazy-mode native</b>: on a remote <code>.rete</code> they fetch only the tiles they need over HTTP range — a small <span class="spindle" style="width:11px;height:11px"></span> spins while those bytes arrive. The first two cost a few KB, which is why they can run on every keystroke; full text asks first, because its opening read is the whole token table.</p>
         </details>
       </section>
+      <section data-modes="cypher">
+        <h2>Cypher subset</h2>
+        <div class="inspector-block cy-help">
+          <p class="microcopy">Read-only <code>MATCH … WHERE … RETURN … LIMIT</code>. Each query becomes one SPARQL <code>SELECT</code> in your browser, by the same translator as <code>rete cypher</code>, and runs on this dataset like any SPARQL query.</p>
+          <pre class="cy-help-code">MATCH (a:Person)-[:knows]-&gt;(b)
+WHERE a.name = "Ada"
+RETURN b, b.name LIMIT 25</pre>
+          <ul class="microcopy">
+            <li><b>Names</b> come from this dataset's schema: a label is a class, a relationship type or property a predicate, matched by local name or label, ignoring case. Click a name under the editor to insert it.</li>
+            <li>Any IRI works in backticks, listed or not: <code>(n:`http://xmlns.com/foaf/0.1/Person`)</code>.</li>
+            <li><code>-[:R*]-&gt;</code> is one or more steps. <code>a = &lt;iri&gt;</code> pins a node. Text compares as plain text, so <code>"Ada"</code> matches <code>"Ada"@en</code>.</li>
+            <li>A node is anything with an outgoing triple. <code>MATCH (n) RETURN n</code> returns each one once.</li>
+            <li>Not yet: <code>OPTIONAL MATCH</code>, <code>WITH</code>, <code>AS</code>, <code>ORDER BY</code>, <code>count()</code> and other functions, <code>CONTAINS</code>, relationship variables, writes. The error says which.</li>
+          </ul>
+        </div>
+      </section>
       <section data-modes="sparql shacl reach provenance">
         <h2>Selected Example</h2>
         <div id="exampleInfo" class="inspector-block"></div>
@@ -231,25 +266,42 @@ __PLAYGROUND_CSS__
         <h2>Schema Summary</h2>
         <div id="schemaSummary" class="inspector-block"></div>
       </section>
+      <!-- The SQL tab's catalog: one table per class, rendered by renderSqlTables().
+           A click puts a query on that table in the editor. -->
+      <section data-modes="sql" class="hidden">
+        <h2>Tables</h2>
+        <div id="sqlTables" class="inspector-block"></div>
+      </section>
     </aside>
 
     <section class="workbench" aria-live="polite">
       <div class="panel active" data-panel="sparql">
         <div class="editor-head">
           <div>
-            <h1>SPARQL Console</h1>
-            <p class="microcopy">Default path for exact queries, summary-safe progressive queries, and graph rendering.</p>
+            <h1 data-lang="sparql">SPARQL Console</h1>
+            <p class="microcopy" data-lang="sparql">Default path for exact queries, summary-safe progressive queries, and graph rendering.</p>
+            <h1 data-lang="cypher">Cypher</h1>
+            <p class="microcopy" data-lang="cypher">A read-only Cypher subset. Each query is translated to SPARQL in your browser and runs on the same engine, with the same outputs. The SPARQL it ran is shown under the editor.</p>
           </div>
           <div class="ed-tools" id="edTools">
-            <button id="wrapBtn" type="button" class="ed-tool" aria-pressed="false" title="Wrap long lines / keep them on one line (horizontal scroll)">⤶ Wrap</button>
-            <button id="finderBtn" type="button" class="ed-tool" title="Browse and search this graph's classes, predicates and entities — click a result to drop its IRI into the query.">🔎 Find a term</button>
+            <button id="wrapBtn" type="button" class="ed-tool" data-lang="sparql" aria-pressed="false" title="Wrap long lines / keep them on one line (horizontal scroll)">⤶ Wrap</button>
+            <button id="finderBtn" type="button" class="ed-tool" data-lang="sparql" title="Browse and search this graph's classes, predicates and entities — click a result to drop its IRI into the query.">🔎 Find a term</button>
           </div>
         </div>
-        <div id="exampleQuick" class="ex-quick" aria-label="Example suggestions"></div>
-        <div id="exampleDesc" class="ex-desc" aria-live="polite"></div>
-        <div class="ed-row">
+        <div id="exampleQuick" class="ex-quick" aria-label="Example suggestions" data-lang="sparql"></div>
+        <div id="exampleDesc" class="ex-desc" aria-live="polite" data-lang="sparql"></div>
+        <div class="ed-row" data-lang="sparql">
           <textarea id="q" spellcheck="false"></textarea>
         </div>
+        <div id="cypherExamples" class="ex-quick cy-examples" aria-label="Cypher examples for this dataset" data-lang="cypher"></div>
+        <div class="ed-row" data-lang="cypher">
+          <textarea id="cq" spellcheck="false" aria-label="Cypher query"></textarea>
+        </div>
+        <div id="cypherNames" class="cy-names" data-lang="cypher" aria-label="Names in this dataset"></div>
+        <details id="cypherSparqlBox" class="cy-sparql" data-lang="cypher" open>
+          <summary><span>SPARQL it runs</span><button id="cypherOpenSparql" type="button" class="ed-tool" title="Open this SPARQL in the SPARQL console to edit it further">Open in SPARQL console</button></summary>
+          <pre id="cypherSparql" class="cy-sparql-text" aria-live="polite"></pre>
+        </details>
         <div class="console-controls">
         <div id="fedBar" class="fed-bar">
           <span class="fed-label" title="Run this query across more than one source (other .rete files or a live SPARQL endpoint). If the query's patterns span sources, it does a cross-source JOIN (use 🔍 Plan to preview the routing); otherwise a UNION + dedup. Each source is fetched lazily.">Sources</span>
@@ -291,8 +343,8 @@ __PLAYGROUND_CSS__
                moved (by boot()) into the ⚙ Settings modal, leaving a compact
                Settings + Run row. -->
           <div id="qsControls" class="qs-controls">
-            <label>
-              <span>Output</span>
+            <div class="qs-field">
+              <div class="qs-cap"><label for="fmt">Output</label><button id="outputHelp" type="button" class="help-button" title="How to write queries for each output view" aria-label="Explain the output views">?</button></div>
               <select id="fmt" aria-label="Result output type">
                 <option value="table">Table</option>
                 <option value="cards">Cards</option>
@@ -303,44 +355,49 @@ __PLAYGROUND_CSS__
                 <option value="ttl">TTL</option>
                 <option value="jsonld">JSON-LD</option>
               </select>
-            </label>
-            <button id="outputHelp" type="button" class="help-button" title="How to write queries for each output view" aria-label="Explain the output views">?</button>
-            <label>
-              <span>Strategy</span>
+            </div>
+            <div class="qs-field">
+              <div class="qs-cap"><label for="strategy">Strategy</label><button id="strategyHelp" type="button" class="help-button" title="What do these strategies do?" aria-label="Explain the evaluation strategies">?</button></div>
               <select id="strategy">
                 <option value="whole">Whole index</option>
                 <option value="progressive">Progressive summary</option>
                 <option value="community">Split by community</option>
               </select>
-            </label>
-            <button id="strategyHelp" type="button" class="help-button" title="What do these strategies do?" aria-label="Explain the evaluation strategies">?</button>
-            <label class="switch-ctl" id="decodeSwitch" title="Show a human-readable label beside each IRI in the query. Purely visual — it never changes what the query does.">
+            </div>
+            <div id="roundWrap" class="qs-field hidden">
+              <div class="qs-cap"><label for="round">Round</label><button id="roundHelp" type="button" class="help-button hidden" title="What is a round?" aria-label="Explain dendrogram rounds">?</button></div>
+              <input id="round" type="number" min="0" placeholder="auto" />
+            </div>
+            <div class="qs-switches" role="group" aria-label="Query options">
+            <span class="qs-switch" data-lang="sparql">
+            <label class="switch-ctl" id="decodeSwitch" data-lang="sparql" title="Show a human-readable label beside each IRI in the query. Purely visual — it never changes what the query does.">
               <input type="checkbox" id="decodeToggle" checked />
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-txt">🏷 Labels</span>
             </label>
-            <button id="labelsHelp" type="button" class="help-button" title="What does Labels do?" aria-label="Explain the Labels decode toggle">?</button>
+            <button id="labelsHelp" type="button" class="help-button" data-lang="sparql" title="What does Labels do?" aria-label="Explain the Labels decode toggle">?</button>
+            </span>
+            <span class="qs-switch">
             <label class="switch-ctl" id="reasonSwitch" title="OWL 2 QL reasoning: rewrite the query so it ALSO returns entailed answers — rdfs:subClassOf / subPropertyOf / domain / range — computed over the raw data with no materialization. Opt-in; e.g. with it on, ?x a :Aves matches every occurrence via the taxonomy.">
               <input type="checkbox" id="owlReason" />
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-txt">🧠 Reason</span>
             </label>
             <button id="reasonHelp" type="button" class="help-button" title="What does Reason do?" aria-label="Explain OWL 2 QL reasoning">?</button>
+            </span>
+            <span class="qs-switch">
             <label class="switch-ctl" id="unionSwitch" title="Union default graph (opt-in): mount this file as if the default graph were the union of the default graph and EVERY named graph, so a pattern outside GRAPH matches data in named graphs too — the mode Virtuoso, GraphDB and Jena TDB offer. NOT standard SPARQL: the standard matches only the default graph, so on a file whose data lives in named graphs, 0 rows is the standard answer. Off by default; announced in the result line while on. A query with its own FROM keeps its FROM.">
               <input type="checkbox" id="unionGraphs" />
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-txt">⛁ All graphs</span>
             </label>
             <button id="unionHelp" type="button" class="help-button" title="What does All graphs do?" aria-label="Explain the All graphs union mode">?</button>
-            <label id="roundWrap" class="hidden">
-              <span>Round</span>
-              <input id="round" type="number" min="0" placeholder="auto" />
-            </label>
-            <button id="roundHelp" type="button" class="help-button hidden" title="What is a round?" aria-label="Explain dendrogram rounds">?</button>
+            </span>
+            </div>
           </div>
           <span id="qmeta" class="run-meta run-right"></span>
           <button id="reqLogBtn" type="button" class="req-log-btn hidden" title="Inspect the byte-range requests this query made">⊞ requests</button>
-          <button id="askAiBtn" type="button" class="ask-ai-btn" title="Let an in-browser AI draft a SPARQL query for this dataset (WebGPU, runs locally)">✨ SPARQL AI</button>
+          <button id="askAiBtn" type="button" class="ask-ai-btn" data-lang="sparql" title="Let an in-browser AI draft a SPARQL query for this dataset (WebGPU, runs locally)">✨ SPARQL AI</button>
           <button id="qsBtn" type="button" class="qs-btn" title="Output, strategy, labels, sources & AI">⚙ Settings</button>
           <button id="run" type="button">Run Query</button>
         </div>
@@ -353,6 +410,32 @@ __PLAYGROUND_CSS__
             </div>
             <div id="qsBody" class="qs-body"></div>
           </div>
+        </div>
+      </div>
+
+      <div class="panel" data-panel="sql">
+        <div class="editor-head">
+          <div>
+            <h1>SQL</h1>
+            <p class="microcopy">Each class of the graph is a table and each predicate a column; a predicate that repeats is a LIST. The tables a query names are read from the graph (over HTTP range for a remote file) and loaded into <a href="https://duckdb.org/docs/api/wasm/overview" target="_blank" rel="noopener">DuckDB-Wasm</a>, which runs the SQL in this tab. The functions are the ones of the <a href="duckdb.html" target="_blank" rel="noopener">rete DuckDB extension</a>: <code>rete_tables()</code>, <code>rete_columns()</code>, <code>rete_table('name')</code>, <code>rete_sparql('query')</code>.</p>
+          </div>
+          <label class="sql-cap" title="How many rows of each class are read into its table. On a remote file every row costs range reads.">
+            <span>Rows per table</span>
+            <select id="sqlCap" aria-label="Rows read per table">
+              <option value="100">100</option>
+              <option value="1000" selected>1,000</option>
+              <option value="10000">10,000</option>
+              <option value="100000">100,000</option>
+            </select>
+          </label>
+        </div>
+        <div id="sqlModeExamples" class="ex-quick" aria-label="Example SQL"></div>
+        <div class="ed-row">
+          <textarea id="sqlQ" spellcheck="false" placeholder="SELECT * FROM rete_tables()"></textarea>
+        </div>
+        <div class="action-row">
+          <button id="sqlModeRun" type="button">Run SQL</button>
+          <span id="sqlModeMeta" class="run-meta"></span>
         </div>
       </div>
 
@@ -719,6 +802,7 @@ __PLAYGROUND_CSS__
       <div class="results-band">
         <div id="out" class="result-pane" data-result="sparql"></div>
         <div id="commOut" class="result-pane subtle" data-result="sparql-extra"></div>
+        <div id="sqlModeOut" class="result-pane hidden" data-result="sql"></div>
         <div id="shaclOut" class="result-pane hidden" data-result="shacl"></div>
         <div id="reachOut" class="result-pane hidden" data-result="reach"></div>
         <div id="schemaOut" class="result-pane hidden" data-result="schema"></div>

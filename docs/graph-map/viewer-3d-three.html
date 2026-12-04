@@ -39,6 +39,8 @@
   #ctl .lab { color: #9399b2; font-size: 11px; }
   #ctl hr { border: 0; border-top: 1px solid #313244; margin: 9px 0; }
   .sw { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+  .src { margin-top: 6px; color: #9399b2; }
+  .src a { color: #89b4fa; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -52,6 +54,7 @@
   strata. Drag to orbit; scroll to zoom. <b>Rotate 90°</b> snaps to the side view.
   The <b>view-depth</b> slider is real <b>camera fog</b> — pull it in to see only
   the near strata, push it out to see the whole volume.
+  <div id="src" class="src"></div>
   <div id="z" class="lab" style="margin-top:6px"></div>
 </div>
 <div id="ctl" class="panel">
@@ -76,8 +79,20 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const params = new URLSearchParams(location.search);
 const R2 = "https://data.graphplaza.com/graph-map";
+// The graph these tiles were built from. Naming it here keeps the page honest.
+const SOURCE = { name: "Wikidata 100 MB", date: "2025-11-07", format: "0x08", rete: "0.7.10",
+                 dir: "wikidata-100mb-2025-11-07", key: "wikidata-100mb" };
 const LOCAL = location.protocol === "file:" || /^(localhost|127|0\.0\.0\.0)/.test(location.hostname);
-const SRC = params.get("data") || (LOCAL ? "out/graphmap-3d.json" : `${R2}/graphmap-3d.json`);
+const SRC = params.get("data") || (LOCAL ? "out/graphmap-3d.json" : `${R2}/${SOURCE.dir}/graphmap-3d.json`);
+// Name the source graph in the panel, with a link to it in the playground.
+// Hidden when the page is pointed at other data with ?pmtiles= / ?meta= / ?data=.
+(() => {
+  const el = document.getElementById("src");
+  if (!el) return;
+  if (params.get("pmtiles") || params.get("meta") || params.get("data")) { el.hidden = true; return; }
+  el.innerHTML = `Graph: <a href="https://graphplaza.com/playground.html#dataset=${SOURCE.key}&amp;load=lazy" ` +
+    `target="_blank" rel="noopener">${SOURCE.name}</a> · ${SOURCE.date} · .rete ${SOURCE.format} · rete ${SOURCE.rete}`;
+})();
 const PAL = [[230,25,75],[245,130,49],[255,225,25],[60,180,75],[67,99,216],[145,30,180]];
 const D = await (await fetch(SRC)).json();
 const MAXLEVEL = D.levels - 1;

@@ -1,0 +1,3 @@
+[submodule "clients/duckdb/extension-ci-tools"]
+	path = clients/duckdb/extension-ci-tools
+	url = https://github.com/duckdb/extension-ci-tools

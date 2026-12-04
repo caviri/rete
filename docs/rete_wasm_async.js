@@ -405,6 +405,37 @@ let wasm_bindgen = (function(exports) {
             return QueryRows.__wrap(ret[0]);
         }
         /**
+         * As [`query_rows`](Self::query_rows), handing the rows to `on_rows` while
+         * the query runs, so a page can show them before it ends: `on_rows(json)`
+         * gets the first `wanted` rows decoded (the envelope of
+         * [`QueryRows::page`] with `"total"`, the rows surfaced so far, and
+         * `"partial":true`), in batches that double or every `every_ms`
+         * milliseconds, then the count alone. A query with an aggregate or ORDER
+         * BY has no row before its end and never calls it. Decoding the rows
+         * reads their terms (a remote file pays that in requests), so keep
+         * `wanted` to what is shown. `on_rows` must not call back into this graph.
+         * @param {string} query
+         * @param {boolean} reason
+         * @param {boolean} union_default
+         * @param {Function} on_rows
+         * @param {number} wanted
+         * @param {number} every_ms
+         * @returns {QueryRows}
+         */
+        query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms) {
+            try {
+                const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                const len0 = WASM_VECTOR_LEN;
+                const ret = wasm.graph_query_rows_stream(this.__wbg_ptr, ptr0, len0, reason, union_default, addBorrowedObject(on_rows), wanted, every_ms);
+                if (ret[2]) {
+                    throw takeObject(ret[1]);
+                }
+                return QueryRows.__wrap(ret[0]);
+            } finally {
+                heap[stack_pointer++] = undefined;
+            }
+        }
+        /**
          * See [`query_triples`].
          * @param {string | null} [subject]
          * @param {string | null} [predicate]
@@ -1270,6 +1301,37 @@ let wasm_bindgen = (function(exports) {
             return QueryRows.__wrap(ret[0]);
         }
         /**
+         * As [`query_rows`](Self::query_rows), handing the rows to `on_rows` while
+         * the query runs, so a page can show them before it ends: `on_rows(json)`
+         * gets the first `wanted` rows decoded (the envelope of
+         * [`QueryRows::page`] with `"total"`, the rows surfaced so far, and
+         * `"partial":true`), in batches that double or every `every_ms`
+         * milliseconds, then the count alone. A query with an aggregate or ORDER
+         * BY has no row before its end and never calls it. Decoding the rows
+         * reads their terms (a remote file pays that in requests), so keep
+         * `wanted` to what is shown. `on_rows` must not call back into this graph.
+         * @param {string} query
+         * @param {boolean} reason
+         * @param {boolean} union_default
+         * @param {Function} on_rows
+         * @param {number} wanted
+         * @param {number} every_ms
+         * @returns {QueryRows}
+         */
+        query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms) {
+            try {
+                const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                const len0 = WASM_VECTOR_LEN;
+                const ret = wasm.remotegraph_query_rows_stream(this.__wbg_ptr, ptr0, len0, reason, union_default, addBorrowedObject(on_rows), wanted, every_ms);
+                if (ret[2]) {
+                    throw takeObject(ret[1]);
+                }
+                return QueryRows.__wrap(ret[0]);
+            } finally {
+                heap[stack_pointer++] = undefined;
+            }
+        }
+        /**
          * See [`Graph::quoted_triples_signal`] — from the header the open already
          * holds, so no range read at all.
          * @returns {string}
@@ -1881,6 +1943,47 @@ let wasm_bindgen = (function(exports) {
         }
     }
     exports.communities = communities;
+
+    /**
+     * Translate a read-only **Cypher subset** query to SPARQL — the translator
+     * behind `rete cypher` (see `rete_core::cypher`). Nothing is evaluated: run the
+     * returned SPARQL like any other query. Throws with a readable message when the
+     * query is outside the subset or a name cannot be resolved.
+     *
+     * `names` is JSON saying how labels, relationship types and properties become
+     * IRIs (`""` is the same as `{}`):
+     * - `{"base": "http://ex/"}` or `{}`: a bare name `X` is `<base + X>`.
+     * - `{"classes": [...], "predicates": [...]}`: names are looked up among these
+     *   IRIs (a schema's classes and predicates) by local name, then by
+     *   `"labels": {iri: label}`, exact first, then ignoring case and punctuation.
+     *   `"typePredicate"` sets what a label types with (default `rdf:type`).
+     * @param {string} query
+     * @param {string} names
+     * @returns {string}
+     */
+    function cypher_to_sparql(query, names) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(names, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            const ret = wasm.cypher_to_sparql(ptr0, len0, ptr1, len1);
+            var ptr3 = ret[0];
+            var len3 = ret[1];
+            if (ret[3]) {
+                ptr3 = 0; len3 = 0;
+                throw takeObject(ret[2]);
+            }
+            deferred4_0 = ptr3;
+            deferred4_1 = len3;
+            return getStringFromWasm0(ptr3, len3);
+        } finally {
+            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+        }
+    }
+    exports.cypher_to_sparql = cypher_to_sparql;
 
     /**
      * The file's byte layout, for the playground's byte-map view. JSON:
@@ -3285,6 +3388,37 @@ let wasm_bindgen = (function(exports) {
             return h;
           });
         };
+        // The streamed result handle (RemoteGraph.query_rows_stream): as
+        // reteQueryRowsRemote, with on_rows marshalled ONCE as a heap object
+        // and released after the last pass. The engine calls it from inside the
+        // query as an ordinary import call, so it runs once per batch however
+        // many times the query suspends; it must not call back into the engine
+        // (the worker's only posts a message).
+        exports.reteQueryRowsStreamRemote = function (g, query, reasoned, unionDefault, onRows, wanted, everyMs) {
+          return __reteSerial(async function () {
+            __reteStack();
+            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const fn = addHeapObject(onRows);
+            try {
+              const call = function () { return wasm.remotegraph_query_rows_stream(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0, fn, wanted >>> 0, +everyMs || 0); };
+              let ret = call();
+              while (wasm.asyncify_get_state() === 1) {
+                wasm.asyncify_stop_unwind();
+                __reteRes = await __retePending;
+                wasm.asyncify_start_rewind(__reteAD);
+                ret = call();
+              }
+              if (ret[2]) throw takeObject(ret[1]);
+              const h = Object.create(QueryRows.prototype);
+              h.__wbg_ptr = ret[0];
+              QueryRowsFinalization.register(h, h.__wbg_ptr, h);
+              return h;
+            } finally {
+              dropObject(fn);
+            }
+          });
+        };
         exports.reteRowsPageRemote = function (h, offset, limit) {
           return __reteSerial(function () {
             return __reteCallRaw(function () { return wasm.queryrows_page(h.__wbg_ptr, offset, limit); }, true);
@@ -3467,6 +3601,10 @@ let wasm_bindgen = (function(exports) {
             __wbg_node_84ea875411254db1: function(arg0) {
                 const ret = getObject(arg0).node;
                 return addHeapObject(ret);
+            },
+            __wbg_now_190933fa139cc119: function() {
+                const ret = Date.now();
+                return ret;
             },
             __wbg_open_837bab9ccb9e06da: function() { return handleError(function (arg0, arg1, arg2, arg3, arg4, arg5) {
                 getObject(arg0).open(getStringFromWasm0(arg1, arg2), getStringFromWasm0(arg3, arg4), arg5 !== 0);
