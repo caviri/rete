@@ -98,8 +98,9 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   table reads its first 500 rows as before; a later page is read from the
   result the engine worker keeps (its rows stay ids; only that page is
   decoded), so every row of a 20,000-row result can be reached. While a
-  remote SPARQL or Cypher query runs, a strip of the file under the output
-  shows the parts being fetched. The engine worker now runs its queries one
+  remote SPARQL or Cypher query runs, or the SQL tab reads its tables from a
+  remote file, a strip of the file under the output shows the parts being
+  fetched. The engine worker now runs its queries one
   after another, each with its own counters: two posted at once used to
   interleave on the concurrent reader and could lose rows.
 - **Federation in the playground runs its sources at once, and shows them.**

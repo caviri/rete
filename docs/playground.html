@@ -20457,9 +20457,13 @@ self.onmessage = function (e) {
     const dsMeta = (state.remote && CATALOG.datasetMeta && CATALOG.datasetMeta[state.dataset]) || {};
     const ofSize = dsMeta.size ? " of " + dsMeta.size : "";
     sqlm.live.requests = sqlm.live.bytes = 0;
+    // The parts of the file the table reads fetch, on a strip under the line.
+    const strip = { len: 0, spans: [] };
     const paintLive = () => {
       const el = pane.querySelector(".sql-live");
       if (!el) return;
+      const wrap = pane.querySelector(".query-strip");
+      if (wrap && strip.len) { wrap.hidden = false; paintFileStrip(wrap, strip.len, strip.spans, performance.now()); }
       const dt = ((performance.now() - t0) / 1000).toFixed(1) + "s";
       const req = stats.requests + sqlm.live.requests;
       el.textContent = state.remote
@@ -20468,7 +20472,12 @@ self.onmessage = function (e) {
     };
     const liveTimer = setInterval(paintLive, 200);
     const prevProgress = remoteOnProgress;
-    remoteOnProgress = (m) => { sqlm.live.requests = m.requests || 0; sqlm.live.bytes = m.bytes || 0; paintLive(); };
+    remoteOnProgress = (m) => {
+      sqlm.live.requests = m.requests || 0; sqlm.live.bytes = m.bytes || 0;
+      if (m.len) strip.len = m.len;
+      addStripSpans(strip.spans, m);
+      paintLive();
+    };
     // Progress until the result starts. Every step of a table read reports
     // here, so this is also where a Stop during the reads is noticed.
     const progress = (s) => {
@@ -20478,7 +20487,9 @@ self.onmessage = function (e) {
       else {
         pane.innerHTML = `<div class="range-read">${netSpinner(s)}` +
           `<div class="cache-bar indeterminate"><div class="cache-bar-fill"></div></div>` +
-          `<div class="range-read-meta sql-live"></div></div>`;
+          `<div class="range-read-meta sql-live"></div>` +
+          (state.remote ? fileStripHtml("parts of the file the tables read").replace('class="fed-strip-wrap"', 'class="fed-strip-wrap query-strip" hidden') : "") +
+          `</div>`;
       }
       paintLive();
     };

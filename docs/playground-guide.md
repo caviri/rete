@@ -92,7 +92,8 @@ sets how many subjects of each class are read: 10,000 at first for a graph in
 memory, 1,000 for a remote file, where each table costs range requests. A
 query that is only `SELECT … FROM` one table `LIMIT n` reads n rows of it. While
 the tables are read, a line under the step shows the range requests and the
-bytes fetched so far, out of the file's size, and the time. The result line
+bytes fetched so far, out of the file's size, and the time; for a remote file, a
+strip of the file under it shows the parts being fetched. The result line
 shows the total.
 
 The result streams in: the first rows show as soon as DuckDB sends them, and

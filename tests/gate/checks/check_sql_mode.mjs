@@ -206,7 +206,22 @@ GROUP BY 1 ORDER BY 1`);
   r = await sql("SELECT table_name, catalog_source FROM rete_tables() WHERE table_name = 'person'");
   check(r.v && r.v.rows.length === 1, "the remote catalog lists person: " + JSON.stringify(r).slice(0, 200));
   // A plain SELECT … FROM one table LIMIT n reads n rows of it, not the cap.
+  // While it reads, a strip of the file under the live line shows the parts fetched.
+  await page.evaluate(() => {
+    window.__sqlStrip = { shown: false, painted: false };
+    const look = () => {
+      const w = document.querySelector("#sqlModeOut .query-strip");
+      if (!w || w.hidden) return;
+      window.__sqlStrip.shown = true;
+      const end = w.querySelector(".fed-strip-end");
+      if (end && /\d/.test(end.textContent)) window.__sqlStrip.painted = true;
+    };
+    window.__sqlStripObs = new MutationObserver(look);
+    window.__sqlStripObs.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
   r = await sql("SELECT _id FROM person LIMIT 3", { rows_per_table: 100 });
+  const sqlStrip = await page.evaluate(() => { window.__sqlStripObs.disconnect(); return window.__sqlStrip; });
+  check(sqlStrip.shown && sqlStrip.painted, "a remote table read shows the strip of the file: " + JSON.stringify(sqlStrip));
   check(r.v && r.v.rows.length === 3 && r.v.requests > 0 && r.v.bytesRead > 0 && r.v.tables[0].rowsRead === 3 && r.v.tables[0].complete === false,
     "LIMIT 3 reads 3 rows over range: " + JSON.stringify(r).slice(0, 300));
   // An ORDER BY needs every row the cap allows: the table is read again, up to
