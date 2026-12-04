@@ -13,6 +13,9 @@
 //!    sample of subjects, present and absent values, and absent subjects.
 //! 4. The column scans of the most used shapes, against what the full scan
 //!    saw.
+//!
+//! Layout 2 adds: every subject's run pointer names the run (or the escape
+//! tiles) the directory places it in.
 
 use std::collections::HashMap;
 
@@ -266,6 +269,11 @@ pub fn check_shapes(input: &dyn RangeReader) -> Result<(usize, Vec<String>), Fil
             "the escape region holds {} subjects and {esc_triples} triples, the root {} and {}",
             per_rank[escape as usize], sr.esc_subjects, sr.esc_triples
         ));
+    }
+
+    // 2b. Layout 2: the run pointers.
+    for m in so.check_run_pointers(MAX_PROBLEMS)? {
+        bad_.add(m);
     }
 
     // 3. Probes.

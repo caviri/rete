@@ -431,13 +431,16 @@ pub(crate) fn build(
         ));
     }
 
-    // Groups of consecutive tiles, cut at `group_cap` stored bytes.
+    // Groups of consecutive tiles, cut at `group_cap` stored bytes (layout
+    // 2: one tile each).
+    let runs_layout = opts.layout == LAYOUT_RUNS;
+    let group_cap = if runs_layout { 0 } else { opts.group_cap };
     let mut groups: Vec<(usize, usize)> = Vec::new();
     {
         let (mut start, mut cur) = (0usize, 0u64);
         for (i, t) in tiles.iter().enumerate() {
             let b = t.stored();
-            if i > start && cur + b > opts.group_cap {
+            if i > start && cur + b > group_cap {
                 groups.push((start, i));
                 start = i;
                 cur = 0;
@@ -449,29 +452,46 @@ pub(crate) fn build(
         }
     }
 
-    // The data section: map blocks | groups | escape tiles.
+    // The data section: map blocks | groups | escape tiles (layout 2: groups
+    // | escape tiles | map blocks, so the map can point into the rest).
     let mut data: Vec<u8> = Vec::new();
     let mut data_max = 0u64;
     let block_ids = opts.block_ids.max(1);
-    let mut map = vec![0u32; n_ids as usize + 1];
-    for x in 0..n_subj {
-        map[subs.sid[x] as usize] = if rank[x] == 0 { escape } else { rank[x] };
-    }
     let n_blocks = if n_ids == 0 {
         0
     } else {
         (n_ids as u64).div_ceil(block_ids as u64) as u32
     };
-    let mut block_lens: Vec<(u32, bool)> = Vec::with_capacity(n_blocks as usize);
-    for b in 0..n_blocks as u64 {
+    let block_range = |b: u64| {
         let lo = 1 + b * block_ids as u64;
-        let hi = (lo + block_ids as u64 - 1).min(n_ids as u64);
-        let f = frame_of(codec, encode_map_block(&map[lo as usize..=hi as usize]));
-        data_max = data_max.max(f.raw_len as u64);
-        block_lens.push((frame_len(&f)?, f.z));
-        data.extend_from_slice(&f.bytes);
+        (
+            lo as usize,
+            (lo + block_ids as u64 - 1).min(n_ids as u64) as usize,
+        )
+    };
+    let mut block_lens: Vec<(u32, bool)> = Vec::with_capacity(n_blocks as usize);
+    let mut map_at = 0u64;
+    if !runs_layout {
+        let mut map = vec![0u32; n_ids as usize + 1];
+        for x in 0..n_subj {
+            map[subs.sid[x] as usize] = if rank[x] == 0 { escape } else { rank[x] };
+        }
+        for b in 0..n_blocks as u64 {
+            let (lo, hi) = block_range(b);
+            let f = frame_of(codec, encode_map_block(&map[lo..=hi]));
+            data_max = data_max.max(f.raw_len as u64);
+            block_lens.push((frame_len(&f)?, f.z));
+            data.extend_from_slice(&f.bytes);
+        }
     }
-    drop(map);
+    // Layout 2: every run's pointer, in data order, and per subject index
+    // (into `subs`) the pointer it is in, plus one.
+    let mut ptrs: Vec<RunPtr> = Vec::new();
+    let mut ptr_of: Vec<u32> = if runs_layout {
+        vec![0; n_subj]
+    } else {
+        Vec::new()
+    };
     let mut gdirs: Vec<(GroupDir, u64)> = Vec::with_capacity(groups.len());
     for &(ga, gb) in &groups {
         let off = data.len() as u64;
@@ -484,12 +504,21 @@ pub(crate) fn build(
             .collect();
         let mut frames: Vec<(u32, bool)> = Vec::new();
         let mut push = |f: &Frame, data: &mut Vec<u8>| -> Result<(), FileError> {
-            frames.push((frame_len(f)?, f.z));
+            let stored = if runs_layout {
+                prefixed(f)
+            } else {
+                f.bytes.clone()
+            };
+            frames.push((
+                u32::try_from(stored.len()).map_err(|_| bad("0x09 shape frame over 4 GiB"))?,
+                f.z,
+            ));
             data_max = data_max.max(f.raw_len as u64);
-            data.extend_from_slice(&f.bytes);
+            data.extend_from_slice(&stored);
             Ok(())
         };
         for (r, parts_) in rank_blocks(&tdirs) {
+            let run_at = data.len() as u64;
             for &(ti, ri) in &parts_ {
                 push(&tiles[ga + ti].runs[ri].s, &mut data)?;
             }
@@ -502,6 +531,16 @@ pub(crate) fn build(
                     push(v, &mut data)?;
                 }
             }
+            if runs_layout {
+                // One tile per group: this rank is one run.
+                let (ti, ri) = parts_[0];
+                ptrs.push(RunPtr {
+                    rank: r,
+                    off: run_at,
+                    len: data.len() as u64 - run_at,
+                    count: tiles[ga + ti].runs[ri].count,
+                });
+            }
         }
         gdirs.push((
             GroupDir::Shape {
@@ -510,6 +549,17 @@ pub(crate) fn build(
             },
             off,
         ));
+    }
+    if runs_layout {
+        // Runs come out tile by tile and, inside a tile, by rank: the order
+        // of `order` cut at the tiles.
+        let mut k = 0usize;
+        for (pi, p) in ptrs.iter().enumerate() {
+            for &x in &order[k..k + p.count as usize] {
+                ptr_of[x as usize] = pi as u32 + 1;
+            }
+            k += p.count as usize;
+        }
     }
     let n_tiles = tiles.len() as u64;
     drop(tiles);
@@ -534,21 +584,84 @@ pub(crate) fn build(
         }
         frame_of(codec, b.build())
     });
+    let mut esc_at: Vec<(u64, u64)> = Vec::with_capacity(esc_tiles.len());
     for (t, f) in esc_tiles.iter().zip(&encoded) {
         let off = data.len() as u64;
+        let stored = if runs_layout {
+            prefixed(f)
+        } else {
+            f.bytes.clone()
+        };
         data_max = data_max.max(f.raw_len as u64);
         gdirs.push((
             GroupDir::Escape {
                 first_s: t[0].0,
                 last_s: t[t.len() - 1].0,
-                len: frame_len(f)?,
+                len: u32::try_from(stored.len()).map_err(|_| bad("0x09 shape frame over 4 GiB"))?,
                 z: f.z,
             },
             off,
         ));
-        data.extend_from_slice(&f.bytes);
+        esc_at.push((off, stored.len() as u64));
+        data.extend_from_slice(&stored);
     }
     let n_escape = esc_tiles.len() as u64;
+    if runs_layout {
+        // An escaped subject's pointer: the escape tiles its rows are in
+        // (consecutive; one subject can fill several).
+        let mut t = 0usize;
+        let mut by_range: HashMap<(usize, usize), u32> = HashMap::new();
+        for &x in &esc {
+            let s = subs.sid[x as usize];
+            while esc_tiles[t][esc_tiles[t].len() - 1].0 < s {
+                t += 1;
+            }
+            let mut u = t;
+            while u + 1 < esc_tiles.len() && esc_tiles[u + 1][0].0 == s {
+                u += 1;
+            }
+            let pi = *by_range.entry((t, u)).or_insert_with(|| {
+                ptrs.push(RunPtr {
+                    rank: escape,
+                    off: esc_at[t].0,
+                    len: esc_at[u].0 + esc_at[u].1 - esc_at[t].0,
+                    count: 0,
+                });
+                ptrs.len() as u32
+            });
+            ptr_of[x as usize] = pi;
+        }
+        // The map blocks, last.
+        map_at = data.len() as u64;
+        let mut gptr = vec![0u32; n_ids as usize + 1];
+        for x in 0..n_subj {
+            gptr[subs.sid[x] as usize] = ptr_of[x];
+        }
+        drop(ptr_of);
+        for b in 0..n_blocks as u64 {
+            let (lo, hi) = block_range(b);
+            let mut used: Vec<u32> = gptr[lo..=hi].iter().copied().filter(|&v| v > 0).collect();
+            used.sort_unstable_by_key(|&v| {
+                let p = &ptrs[v as usize - 1];
+                (p.off, p.len)
+            });
+            used.dedup();
+            let local: HashMap<u32, u32> = used
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| (v, i as u32 + 1))
+                .collect();
+            let idx: Vec<u32> = gptr[lo..=hi]
+                .iter()
+                .map(|&v| if v == 0 { 0 } else { local[&v] })
+                .collect();
+            let runs: Vec<RunPtr> = used.iter().map(|&v| ptrs[v as usize - 1]).collect();
+            let f = frame_of(codec, encode_run_block(&runs, &idx));
+            data_max = data_max.max(f.raw_len as u64);
+            block_lens.push((frame_len(&f)?, f.z));
+            data.extend_from_slice(&f.bytes);
+        }
+    }
 
     // The front: table | map leaves | tile leaves.
     let mut leaves: Vec<u8> = Vec::new();
@@ -560,7 +673,7 @@ pub(crate) fn build(
     let target = opts.leaf_target.max(1);
     let mut map_leaves = Vec::new();
     {
-        let (mut b, mut data_at) = (0usize, 0u64);
+        let (mut b, mut data_at) = (0usize, map_at);
         while b < block_lens.len() {
             let mut e = b;
             let mut raw = Vec::new();
@@ -615,6 +728,7 @@ pub(crate) fn build(
         }
     }
     let root = ShapeRoot {
+        layout: opts.layout,
         n_shapes,
         n_ids,
         subjects: n_subj as u64,

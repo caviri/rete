@@ -759,6 +759,14 @@ by `(shape rank, subject id)` and stored as columns.
   tile in the group, at most `1 + k` for `k` predicates. A shape's column over
   the file is two ranges per group. A failed or short read is an error, never
   fewer rows.
+- **Layout 2 (placement experiment).** The unit root's first byte names the
+  layout: `1` is the above; `2` puts one tile in each group, prefixes every
+  frame and escape tile with `varint(len << 1 | z)` so a run (`S` and its
+  columns) is one self-delimiting range, and moves the map blocks after the
+  escape tiles. A layout-2 map block lists the runs its subjects are in
+  (`rank`, offset, length, subjects; escaped subjects: the escape tiles holding
+  their rows) and gives each id an index into that list, so a bound subject is
+  two reads: its map block, then its run. Written only under an internal knob.
 
 Other differences from `0x08`: the version byte, the footer
 (`09 00 00 00 "RETE"`), the hash domain (`"rete/0x09"`) and the card's

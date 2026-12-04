@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use super::open::read_front;
-use super::shape::{check_shapes, Shape, ShapeOrder, ShapeRoot, SubjectShape};
+use super::shape::{check_shapes, Shape, ShapeOrder, ShapeRoot, StarItem, SubjectShape};
 use super::write::{convert_image, rewrite, WriteOpts};
 use super::{kind, tag, Header06, Root06, F_SHAPES, VERSION, VERSION_09};
 use crate::file::{FileError, Rete};
@@ -54,6 +54,15 @@ fn small() -> ShapeOpts {
         group_cap: 2048,
         block_ids: 64,
         leaf_target: 512,
+        layout: 1,
+    }
+}
+
+/// `small()` in layout 2 (runs and run pointers).
+fn small2() -> ShapeOpts {
+    ShapeOpts {
+        layout: 2,
+        ..small()
     }
 }
 
@@ -325,6 +334,86 @@ fn harness(file: &[u8], seed: u64) -> Report {
         len(kind::SHAPE_LEAVES)
     );
 
+    // 8. Batched star scans: everything, each predicate, the first two and
+    //    three predicates of the most used shapes, a predicate no one has.
+    let mut sets: Vec<Vec<u32>> = vec![Vec::new()];
+    sets.extend(
+        preds
+            .iter()
+            .filter(|&&p| p > 0 && p <= max_p)
+            .take(40)
+            .map(|&p| vec![p]),
+    );
+    for sh in table.iter().take(4) {
+        for k in [2usize, 3] {
+            if sh.preds.len() >= k {
+                sets.push(sh.preds.iter().rev().take(k).map(|x| x.0).collect());
+            }
+        }
+    }
+    sets.push(vec![max_p + 1]);
+    for (n, set) in sets.iter().enumerate() {
+        let batch = 1 + rng.below(if n % 2 == 0 { 64 } else { 1 << 16 });
+        let mut got: Vec<(u32, Vec<Vec<u32>>)> = Vec::new();
+        let mut esc_rows: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
+        let mut prev_rank = 0u32;
+        for item in so.star(set, batch).unwrap() {
+            match item.unwrap() {
+                StarItem::Part(part) => {
+                    assert!(part.rank >= prev_rank, "star parts out of shape order");
+                    prev_rank = part.rank;
+                    let shape = &table[part.rank as usize - 1];
+                    for (i, &s) in part.subjects().iter().enumerate() {
+                        let cols: Vec<Vec<u32>> = if set.is_empty() {
+                            (0..shape.preds.len())
+                                .map(|c| part.objects(c, i).unwrap().to_vec())
+                                .collect()
+                        } else {
+                            (0..set.len())
+                                .map(|c| part.objects(c, i).unwrap().to_vec())
+                                .collect()
+                        };
+                        if set.is_empty() {
+                            let mut rows = Vec::new();
+                            for (c, objs) in cols.iter().enumerate() {
+                                rows.extend(objs.iter().map(|&o| (shape.preds[c].0, o)));
+                            }
+                            got.push((s, vec![rows.iter().flat_map(|r| [r.0, r.1]).collect()]));
+                        } else {
+                            got.push((s, cols));
+                        }
+                    }
+                }
+                StarItem::Escape(rows) => {
+                    for (s, p, o) in rows {
+                        esc_rows.entry(s).or_default().push((p, o));
+                    }
+                }
+            }
+        }
+        let shape_of_rows = |s: u32, rows: &[(u32, u32)]| -> Option<(u32, Vec<Vec<u32>>)> {
+            if set.is_empty() {
+                return Some((s, vec![rows.iter().flat_map(|r| [r.0, r.1]).collect()]));
+            }
+            let cols: Vec<Vec<u32>> = set
+                .iter()
+                .map(|&p| rows.iter().filter(|r| r.0 == p).map(|r| r.1).collect())
+                .collect();
+            cols.iter().all(|c| !c.is_empty()).then_some((s, cols))
+        };
+        for (s, rows) in &esc_rows {
+            assert_eq!(rank[s], esc, "escape rows of a subject in a shape");
+            got.extend(shape_of_rows(*s, rows));
+        }
+        let mut want: Vec<(u32, Vec<Vec<u32>>)> = subjects
+            .iter()
+            .filter_map(|(&s, rows)| shape_of_rows(s, rows))
+            .collect();
+        got.sort();
+        want.sort();
+        assert_eq!(got, want, "star scan of {set:?}");
+    }
+
     Report {
         subjects: subjects.len(),
         triples: spo.len(),
@@ -349,6 +438,17 @@ fn round_trip(quads: Vec<RawQuad>, opts: ShapeOpts, seed: u64) -> Report {
     let shaped = convert_image(&v5, WriteOpts::default().with_shapes(Some(opts))).unwrap();
     assert_eq!(plain[4], VERSION, "no switch, no 0x09");
     let rep = harness(&shaped, seed);
+    // The other layout holds the same rows.
+    let other = ShapeOpts {
+        layout: 3 - opts.layout,
+        ..opts
+    };
+    let shaped2 = convert_image(&v5, WriteOpts::default().with_shapes(Some(other))).unwrap();
+    let rep2 = harness(&shaped2, seed + 1);
+    assert_eq!(
+        (rep2.subjects, rep2.triples, rep2.shapes, rep2.escaped),
+        (rep.subjects, rep.triples, rep.shapes, rep.escaped)
+    );
     let (a, b) = (Rete::open(&plain).unwrap(), Rete::open(&shaped).unwrap());
     for q in [
         "SELECT ?s ?p ?o WHERE { ?s ?p ?o }",
@@ -620,6 +720,7 @@ fn random_round_trips() {
             group_cap: 64 + rng.below(1 << 16),
             block_ids: 1 + rng.below(300) as u32,
             leaf_target: 32 + rng.below(1 << 14) as usize,
+            layout: 1 + (seed % 2) as u8,
         };
         let r = round_trip(q, opts, seed);
         total.subjects += r.subjects;
@@ -838,7 +939,19 @@ fn spo_rows(file: &[u8]) -> BTreeMap<u32, Vec<(u32, u32)>> {
 /// range per predicate, fewer when frames are adjacent.
 #[test]
 fn a_bound_subject_reads_a_few_ranges() {
-    let file = build(fixture(), Some(ShapeOpts::default()));
+    for layout in [1u8, 2] {
+        bound_subject_reads(layout);
+    }
+}
+
+fn bound_subject_reads(layout: u8) {
+    let file = build(
+        fixture(),
+        Some(ShapeOpts {
+            layout,
+            ..ShapeOpts::default()
+        }),
+    );
     let truth = spo_rows(&file);
     let rec = Rec::new(&file);
     let rete = Rete::open_ranged_lazy_with(rec.clone(), 4096).unwrap();
@@ -855,6 +968,8 @@ fn a_bound_subject_reads_a_few_ranges() {
         let (n, b) = rec.counts();
         let k = by_predicate(&got).len() as u64;
         let bound = match so.shape_of(s).unwrap() {
+            // Layout 2: the run is one range.
+            _ if layout == 2 => 1,
             SubjectShape::Shape(_) => 1 + k,
             _ => 4,
         };
@@ -872,13 +987,19 @@ fn a_bound_subject_reads_a_few_ranges() {
             warm = (warm.0 + n, warm.1 + b);
         }
     }
-    eprintln!("cold: {cold:?} (20 lookups), warm: {warm:?} (179 lookups)");
+    eprintln!("layout {layout}: cold: {cold:?} (20 lookups), warm: {warm:?} (179 lookups)");
 }
 
 /// A read that fails or comes back short is an error, never fewer rows.
 #[test]
 fn failed_and_short_reads_are_errors() {
-    let file = build(fixture(), Some(small()));
+    for opts in [small(), small2()] {
+        failed_and_short_reads(opts);
+    }
+}
+
+fn failed_and_short_reads(opts: ShapeOpts) {
+    let file = build(fixture(), Some(opts));
     let truth = spo_rows(&file);
     let (h, root) = read_front(&SliceReader::new(&file)).unwrap();
     let data = root.section(kind::SHAPE_DATA).unwrap().abs(&h).unwrap();
@@ -924,6 +1045,24 @@ fn failed_and_short_reads_are_errors() {
             );
             if step == 0 {
                 assert!(failed, "the whole section refused, the scan must fail");
+            }
+            // A star: an error, or all of it.
+            if let Some(p) = so.shapes().first().map(|s| s.preds[0].0) {
+                let all = |r: &dyn RangeReader| -> Result<usize, FileError> {
+                    let so = ShapeOrder::open(r, &h, &root)?.unwrap();
+                    let mut n = 0usize;
+                    for x in so.star(&[p], 4096)? {
+                        n += match x? {
+                            StarItem::Part(part) => part.subjects().len(),
+                            StarItem::Escape(rows) => rows.len(),
+                        };
+                    }
+                    Ok(n)
+                };
+                let want = all(&SliceReader::new(&file)).unwrap();
+                if let Ok(n) = all(&*rec) {
+                    assert_eq!(n, want, "mode {mode} cut {cut}: star");
+                }
             }
             // A column: an error, or all of it.
             if let Some((r, p)) = so.shapes().first().map(|s| (1, s.preds[0].0)) {
@@ -971,6 +1110,20 @@ fn exercise(r: &dyn RangeReader, h: &Header06, root: &Root06, subjects: &[u32]) 
         }
     }
     let _ = so.map_values();
+    for set in [
+        Vec::new(),
+        shapes.first().map_or(vec![1], |s| vec![s.preds[0].0]),
+    ] {
+        match so.star(&set, 1 << 12) {
+            Ok(scan) => {
+                for x in scan.take(10_000) {
+                    errors += x.is_err() as usize;
+                }
+            }
+            Err(_) => errors += 1,
+        }
+    }
+    errors += so.check_run_pointers(8).map_or(1, |v| v.len());
     errors
 }
 
@@ -991,11 +1144,17 @@ fn content(r: &dyn RangeReader, h: &Header06, root: &Root06) -> Option<Content> 
 /// what the section decodes to.
 #[test]
 fn flipped_bits_in_the_shape_sections_never_panic() {
-    let file = build(fixture(), Some(small()));
+    for (opts, seed) in [(small(), 14), (small2(), 16)] {
+        flipped_bits_in_the_shape_sections(opts, seed);
+    }
+}
+
+fn flipped_bits_in_the_shape_sections(opts: ShapeOpts, seed: u64) {
+    let file = build(fixture(), Some(opts));
     let (h, root) = read_front(&SliceReader::new(&file)).unwrap();
     let subjects: Vec<u32> = spo_rows(&file).keys().copied().step_by(37).collect();
     let original = content(&SliceReader::new(&file), &h, &root).unwrap();
-    let mut rng = Rng(14);
+    let mut rng = Rng(seed);
     let mut flips = 0usize;
     let mut caught_by_check = 0usize;
     let mut benign = 0usize;
@@ -1041,7 +1200,8 @@ fn flipped_bits_in_the_shape_sections_never_panic() {
         }
     }
     eprintln!(
-        "{flips} flips; check_shapes alone caught {caught_by_check} of {checked}, the other {benign} decode to the same content"
+        "layout {}: {flips} flips; check_shapes alone caught {caught_by_check} of {checked}, the other {benign} decode to the same content",
+        opts.layout
     );
 }
 
@@ -1049,7 +1209,13 @@ fn flipped_bits_in_the_shape_sections_never_panic() {
 /// fail.
 #[test]
 fn a_truncated_file_never_answers_partly() {
-    let file = build(fixture(), Some(small()));
+    for opts in [small(), small2()] {
+        truncated_file(opts);
+    }
+}
+
+fn truncated_file(opts: ShapeOpts) {
+    let file = build(fixture(), Some(opts));
     let truth = spo_rows(&file);
     let (h, root) = read_front(&SliceReader::new(&file)).unwrap();
     let subjects: Vec<u32> = truth.keys().copied().step_by(7).collect();
@@ -1079,7 +1245,13 @@ fn a_truncated_file_never_answers_partly() {
 /// never takes the reader out of bounds.
 #[test]
 fn flipped_bits_in_the_unit_root_never_panic() {
-    let file = build(fixture(), Some(small()));
+    for opts in [small(), small2()] {
+        flipped_bits_in_the_unit_root(opts);
+    }
+}
+
+fn flipped_bits_in_the_unit_root(opts: ShapeOpts) {
+    let file = build(fixture(), Some(opts));
     let r = SliceReader::new(&file);
     let (h, root) = read_front(&r).unwrap();
     let unit = root.unit(tag::SHAPE).unwrap().to_vec();
@@ -1117,7 +1289,8 @@ fn flipped_bits_in_the_unit_root_never_panic() {
 #[test]
 fn the_decoders_take_any_bytes() {
     use super::shape::{
-        decode_col, decode_map_block, decode_map_leaf, decode_table, decode_tile_leaf,
+        decode_col, decode_map_block, decode_map_leaf, decode_run_block, decode_table,
+        decode_tile_leaf, split_prefixed,
     };
     let file = build(fixture(), Some(small()));
     let rete = Rete::open(&file).unwrap();
@@ -1142,6 +1315,8 @@ fn the_decoders_take_any_bytes() {
             let _ = decode_col(&b, n, None);
             let _ = decode_col(&b, counts.iter().map(|&c| c as usize).sum(), Some(&counts));
             let _ = ShapeRoot::decode(&b);
+            let _ = decode_run_block(&b, n, 1 + (i % 5) as u32);
+            let _ = split_prefixed(&b);
         }));
         assert!(ok.is_ok(), "a decoder panicked on {b:?} (n {n})");
     }

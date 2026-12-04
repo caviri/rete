@@ -334,20 +334,35 @@ pub struct ShapeOpts {
     pub block_ids: u32,
     /// Uncompressed bytes a directory leaf is cut at.
     pub leaf_target: usize,
+    /// Frame placement (the unit root's layout byte): 1, column-major groups;
+    /// 2, self-delimiting runs with run pointers in the map (one tile per
+    /// group, `group_cap` unused).
+    pub layout: u8,
 }
 
 /// Default of [`ShapeOpts::group_cap`].
 pub const DEFAULT_SHAPE_GROUP_CAP: u64 = 4 << 20;
 /// Default of [`ShapeOpts::block_ids`].
 pub const DEFAULT_SHAPE_BLOCK_IDS: u32 = 4096;
+/// Default of [`ShapeOpts::layout`].
+pub const DEFAULT_SHAPE_LAYOUT: u8 = 1;
 
 impl Default for ShapeOpts {
+    /// The defaults; the prototype's placement experiments override them
+    /// with `RETE_SHAPE_LAYOUT` (1 or 2), `RETE_SHAPE_GROUP_KIB` (0 = one tile
+    /// per group) and `RETE_SHAPE_BLOCK_IDS`. Internal knobs, not options.
     fn default() -> Self {
         ShapeOpts {
             tile_budget: tile_budget(),
-            group_cap: DEFAULT_SHAPE_GROUP_CAP,
-            block_ids: DEFAULT_SHAPE_BLOCK_IDS,
+            group_cap: env_parse::<u64>("RETE_SHAPE_GROUP_KIB")
+                .map_or(DEFAULT_SHAPE_GROUP_CAP, |k| k << 10),
+            block_ids: env_parse::<u32>("RETE_SHAPE_BLOCK_IDS")
+                .filter(|&n| n > 0)
+                .unwrap_or(DEFAULT_SHAPE_BLOCK_IDS),
             leaf_target: crate::v06::LEAF_START,
+            layout: env_parse::<u8>("RETE_SHAPE_LAYOUT")
+                .filter(|&l| l == 1 || l == 2)
+                .unwrap_or(DEFAULT_SHAPE_LAYOUT),
         }
     }
 }

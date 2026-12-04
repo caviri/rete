@@ -18,10 +18,21 @@
 //! shape              map blocks | shape groups | escape tiles (block codec)
 //! ```
 //!
-//! Inside a group (consecutive tiles, up to a few MiB stored) the frames are
-//! column-major per shape: every tile's `S` frame of shape `r`, then every
-//! tile's frames of `r`'s first predicate, and so on. A column over a group is
-//! one range; a bound subject reads its `S` and column frames in one batch.
+//! Two frame placements, named by the unit root's first byte:
+//!
+//! - **Layout 1, column-major groups.** Inside a group (consecutive tiles, up
+//!   to a few MiB stored) the frames are column-major per shape: every tile's
+//!   `S` frame of shape `r`, then every tile's frames of `r`'s first
+//!   predicate, and so on. A column over a group is one range; a bound
+//!   subject reads its `S` and column frames in one batch of ranges. Data:
+//!   map blocks | groups | escape tiles.
+//! - **Layout 2, runs.** One tile per group, frames run by run (`S`, then the
+//!   columns), each frame prefixed with its stored length, so a run is one
+//!   self-delimiting range. A map block lists the runs its subjects are in
+//!   (`RunPtr`: rank, place, subjects) and gives each id an index into that
+//!   list: a bound subject is the map block, then its run, in two reads.
+//!   Escape tiles are prefixed the same way. Data: groups | escape tiles |
+//!   map blocks.
 //!
 //! [`build`] writes the section (a derive pass of the assembler, like class
 //! clustering), [`read`] reads it lazily, [`check`] compares it with the
@@ -33,7 +44,10 @@ mod read;
 
 pub(crate) use build::{derive, needed};
 pub use check::check_shapes;
-pub use read::{ColumnScan, LayoutBytes, ShapeOrder, ShapeScan, SubjectShape};
+pub use read::{
+    ColumnScan, LayoutBytes, Part, ShapeOrder, ShapeScan, StarItem, StarScan, SubjectShape,
+    STAR_FIRST_BATCH,
+};
 
 use std::collections::BTreeMap;
 
@@ -41,8 +55,10 @@ use super::Cur;
 use crate::file::{FileError, CODEC_NONE};
 use crate::varint::write_uvarint;
 
-/// Layout version of the section: the unit root's first byte.
-pub const LAYOUT: u8 = 1;
+/// Layout 1, column-major groups: the unit root's first byte.
+pub const LAYOUT_COLUMNS: u8 = 1;
+/// Layout 2, self-delimiting runs and run pointers in the map.
+pub const LAYOUT_RUNS: u8 = 2;
 /// The most values one column frame holds. A reader refuses a frame (and a
 /// root) that claims more: it bounds what a hostile file makes it allocate.
 pub const MAX_FRAME_VALUES: u64 = 1 << 24;
@@ -282,6 +298,118 @@ pub(crate) fn open_frame(
     } else {
         Ok(stored.to_vec())
     }
+}
+
+/// A layout-2 frame as stored: `varint(len << 1 | z)`, then its bytes.
+pub(crate) fn prefixed(f: &Frame) -> Vec<u8> {
+    let mut o = Vec::with_capacity(f.bytes.len() + 4);
+    put(&mut o, ((f.bytes.len() as u64) << 1) | f.z as u64);
+    o.extend_from_slice(&f.bytes);
+    o
+}
+
+/// The next layout-2 frame of `c`: its stored bytes and `z`.
+pub(crate) fn next_prefixed<'a>(c: &mut Cur<'a>) -> Result<(&'a [u8], bool), FileError> {
+    let v = c.uv()?;
+    let len = usize::try_from(v >> 1).map_err(|_| bad("0x09 shape frame too long"))?;
+    Ok((c.bytes(len)?, v & 1 == 1))
+}
+
+/// One layout-2 frame exactly: the prefix must give the rest's length.
+pub(crate) fn split_prefixed(stored: &[u8]) -> Result<(&[u8], bool), FileError> {
+    let mut c = Cur::new(stored);
+    let f = next_prefixed(&mut c)?;
+    if !c.done() {
+        return Err(bad("0x09 shape frame prefix does not match its length"));
+    }
+    Ok(f)
+}
+
+// ---------------------------------------------------------------------------
+// Run pointers (layout 2)
+// ---------------------------------------------------------------------------
+
+/// Where a layout-2 subject's rows are: a run of one shape in one tile (`S`
+/// and every column, one range), or for an escaped subject the escape tiles
+/// holding its rows (`count` 0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunPtr {
+    /// Shape rank, or the escape value.
+    pub rank: u32,
+    /// Offset in the data section.
+    pub off: u64,
+    /// Stored bytes.
+    pub len: u64,
+    /// Subjects in the run (0 for escape tiles).
+    pub count: u32,
+}
+
+/// A layout-2 map block: the runs (ascending by offset), then per id an index
+/// into them plus one (0 = no row), coded like a layout-1 block.
+pub(crate) fn encode_run_block(runs: &[RunPtr], idx: &[u32]) -> Vec<u8> {
+    let mut o = Vec::new();
+    put(&mut o, runs.len() as u64);
+    let (mut pr, mut po) = (0u32, 0u64);
+    for r in runs {
+        put(&mut o, (r.rank - pr) as u64);
+        put(&mut o, r.off - po);
+        put(&mut o, r.len);
+        put(&mut o, r.count as u64);
+        pr = r.rank;
+        po = r.off;
+    }
+    o.extend_from_slice(&encode_map_block(idx));
+    o
+}
+
+/// Decode a layout-2 map block of `n` ids. Ranks are at most `escape`, runs
+/// ascend and do not overlap, every run is named by some id.
+pub(crate) fn decode_run_block(
+    raw: &[u8],
+    n: usize,
+    escape: u32,
+) -> Result<(Vec<RunPtr>, Vec<u32>), FileError> {
+    let mut c = Cur::new(raw);
+    let k = c.count(n as u64)?;
+    let mut runs: Vec<RunPtr> = Vec::with_capacity(k);
+    let (mut rank, mut off) = (0u32, 0u64);
+    let wrong = || bad("0x09 shape run pointers out of order");
+    for _ in 0..k {
+        rank = rank.checked_add(c.u32v()?).ok_or_else(wrong)?;
+        off = off.checked_add(c.uv()?).ok_or_else(wrong)?;
+        let len = c.uv()?;
+        let count = c.u32v()?;
+        // Ascending by (offset, length), no two alike: escape ranges of two
+        // subjects may share tiles, shape runs never do.
+        if rank == 0
+            || rank > escape
+            || len == 0
+            || off.checked_add(len).is_none()
+            || runs.last().is_some_and(|p| (p.off, p.len) >= (off, len))
+        {
+            return Err(wrong());
+        }
+        if (rank == escape) != (count == 0) || count as u64 > MAX_FRAME_VALUES {
+            return Err(bad("0x09 shape run pointer: bad subject count"));
+        }
+        runs.push(RunPtr {
+            rank,
+            off,
+            len,
+            count,
+        });
+    }
+    let idx = decode_map_block(&raw[c.pos..], n, k as u32)?;
+    let mut used = vec![false; k];
+    for &v in &idx {
+        if v > 0 {
+            used[v as usize - 1] = true;
+        }
+    }
+    if used.iter().any(|&u| !u) {
+        return Err(bad("0x09 shape map block lists a run no id is in"));
+    }
+    Ok((runs, idx))
 }
 
 // ---------------------------------------------------------------------------
@@ -681,6 +809,8 @@ pub struct TileLeafRef {
 /// The decoded unit root ([`super::tag::SHAPE`]).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ShapeRoot {
+    /// Frame placement: [`LAYOUT_COLUMNS`] or [`LAYOUT_RUNS`].
+    pub layout: u8,
     /// Shapes in the table.
     pub n_shapes: u32,
     /// Subject ids the map covers (`1..=n_ids`).
@@ -724,7 +854,7 @@ impl ShapeRoot {
     }
 
     pub(crate) fn encode(&self) -> Vec<u8> {
-        let mut o = vec![LAYOUT];
+        let mut o = vec![self.layout];
         for v in [
             self.n_shapes as u64,
             self.n_ids as u64,
@@ -775,10 +905,12 @@ impl ShapeRoot {
     /// Parse and check a unit root. Every number is untrusted.
     pub fn decode(b: &[u8]) -> Result<Self, FileError> {
         let mut c = Cur::new(b);
-        if c.u8()? != LAYOUT {
+        let layout = c.u8()?;
+        if layout != LAYOUT_COLUMNS && layout != LAYOUT_RUNS {
             return Err(bad("0x09 shape root: unknown layout version"));
         }
         let mut r = ShapeRoot {
+            layout,
             n_shapes: c.u32v()?,
             n_ids: c.u32v()?,
             subjects: c.uv()?,
