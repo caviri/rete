@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Build Retelens, the Chrome extension, into clients/chrome/build/: the folder Chrome loads with
 // "Load unpacked". With `--zip <file>` it also packs that folder as the Chrome Web Store zip.
+// `--browser firefox` builds the same sources for Firefox into clients/chrome/build-firefox/ (about:debugging, "Load
+// Temporary Add-on"): only the manifest differs (an event page instead of a service worker, the gecko settings).
 //
 // Three inputs, all from the commit being built:
 //   - this folder's sources, copied as they are (RUNTIME below);
@@ -19,8 +21,10 @@ import { crc32, deflateRawSync } from "node:zlib";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..");
-const out = join(here, "build");
 const args = process.argv.slice(2);
+const browser = args.includes("--browser") ? args[args.indexOf("--browser") + 1] : "chrome";
+if (browser !== "chrome" && browser !== "firefox") { console.error(`--browser takes chrome or firefox, not "${browser}"`); process.exit(1); }
+const out = join(here, browser === "firefox" ? "build-firefox" : "build");
 const zipAt = args.includes("--zip") ? resolve(args[args.indexOf("--zip") + 1]) : null;
 
 function workspaceVersion() {
@@ -29,6 +33,22 @@ function workspaceVersion() {
   return m[1];
 }
 const version = workspaceVersion();
+
+// What Firefox's manifest does differently (checked against MDN's browser-compat data, see README "Firefox"):
+//   - no service worker: the same background.js runs as an event page (background.scripts);
+//   - version_name is not read (Firefox takes the plain version);
+//   - browser_specific_settings.gecko: the add-on id (permanent once published on addons.mozilla.org: change it
+//     before the first upload if another one is wanted), the oldest Firefox that has everything used, and the
+//     data collection statement AMO asks for (Retelens sends nothing anywhere).
+// 140 is an ESR: optional_host_permissions needs 128, data_collection_permissions 140, and the rest (scripting.registerContentScripts
+// with persistAcrossSessions 102, storage.session 115, declarativeNetRequest 113, web_accessible_resources with matches 109) is older.
+const GECKO_ID = "retelens@graphplaza.com";
+const GECKO_MIN = "140.0";
+function forFirefox(m) {
+  delete m.version_name;
+  m.background = { scripts: [m.background.service_worker] };
+  m.browser_specific_settings = { gecko: { id: GECKO_ID, strict_min_version: GECKO_MIN, data_collection_permissions: { required: ["none"] } } };
+}
 // Chrome takes one to four dot-separated integers: a prerelease (0.8.0-rc.1) ships as 0.8.0 and
 // carries its full name in version_name.
 const chromeVersion = version.match(/^\d+\.\d+\.\d+/)[0];
@@ -60,6 +80,7 @@ for (const f of walk(out).filter((f) => f.endsWith(".js"))) {
 const manifest = JSON.parse(readFileSync(join(here, "manifest.json"), "utf8"));
 manifest.version = chromeVersion;
 if (version !== chromeVersion) manifest.version_name = version;
+if (browser === "firefox") forFirefox(manifest);
 writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 
 cpSync(engine, join(out, "vendor", "rete-graph.min.js"));
