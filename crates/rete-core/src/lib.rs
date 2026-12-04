@@ -303,9 +303,6 @@ pub use shacl::{
     validate_shacl, DataGraph, GraphView, ReteGraph, Severity, ShaclError, ShaclShapes,
     ValidationReport, ValidationResult,
 };
-#[doc(hidden)]
-#[doc(hidden)]
-pub use sparql::{take_join_stats as take_service_join_stats, JoinStats as ServiceJoinStats};
 pub use sparql::{
     eval_query, eval_query_partitioned, eval_query_reasoned, eval_query_with,
     eval_query_with_warnings, eval_select_communities, eval_select_rows,
@@ -316,6 +313,9 @@ pub use sparql::{
     Rep, RoutedTriplePattern, RowSink, Select, SelectRows, SparqlError, SummaryQueryShape,
     WarningSeverity,
 };
+#[doc(hidden)]
+#[doc(hidden)]
+pub use sparql::{take_join_stats as take_service_join_stats, JoinStats as ServiceJoinStats};
 #[cfg(not(target_arch = "wasm32"))]
 pub use sysmem::{
     available_memory, default_query_budget_mb, MIN_DEFAULT_QUERY_BUDGET_MB, QUERY_BUDGET_ENV,

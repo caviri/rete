@@ -42,12 +42,10 @@ impl ServiceArgs {
             mapped.insert(iri.to_string(), path.to_string());
         }
         Ok(Box::new(
-            FileServices::new(Some(Box::new(HttpServiceClient))).with_opener(Box::new(
-                CliOpener {
-                    mapped,
-                    allow_local: self.allow_local_service,
-                },
-            )),
+            FileServices::new(Some(Box::new(HttpServiceClient))).with_opener(Box::new(CliOpener {
+                mapped,
+                allow_local: self.allow_local_service,
+            })),
         ))
     }
 }
@@ -113,7 +111,11 @@ fn open_path(iri: &str, path: &str) -> Result<Rete, String> {
 /// An IRI that ends in `.rete` is never taken for an endpoint: failing to
 /// read it says so instead.
 fn open_http(iri: &str) -> Result<Option<Rete>, String> {
-    let named_rete = iri.split(['?', '#']).next().unwrap_or(iri).ends_with(".rete");
+    let named_rete = iri
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(iri)
+        .ends_with(".rete");
     let not_a_file = |why: String| {
         if named_rete {
             Err(format!("{iri}: {why}"))

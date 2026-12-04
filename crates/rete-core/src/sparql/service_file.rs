@@ -108,7 +108,9 @@ pub(super) fn run_block(remote: &Rete, iri: &str, query: &str) -> Result<Vec<Bin
     let out = super::eval_query_inner(remote, query, QueryOpts::default());
     let nested = remote.take_service_error();
     if let Some(e) = nested {
-        return Err(format!("{iri}: a SERVICE inside a SERVICE on a file is not supported ({e})"));
+        return Err(format!(
+            "{iri}: a SERVICE inside a SERVICE on a file is not supported ({e})"
+        ));
     }
     if remote.index_incomplete() {
         return Err(format!(

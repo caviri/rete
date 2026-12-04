@@ -9,9 +9,9 @@ use std::sync::{Arc, Mutex};
 
 use rete_core::ingest::{assemble_dataset_with_opts, RawQuad};
 use rete_core::{
-    eval_query_with, BlockCacheReader, Binding, Budget, BytesReader, CountingReader, FileServices,
-    take_service_join_stats, QueryLimits, QueryOpts, QueryOutput, Rete, ReteOpener, ServiceClient,
-    SparqlError,
+    eval_query_with, take_service_join_stats, Binding, BlockCacheReader, Budget, BytesReader,
+    CountingReader, FileServices, QueryLimits, QueryOpts, QueryOutput, Rete, ReteOpener,
+    ServiceClient, SparqlError,
 };
 
 const P: &str = "PREFIX ex: <http://ex/> ";
@@ -52,7 +52,11 @@ fn people() -> Vec<RawQuad> {
 fn works() -> Vec<RawQuad> {
     let mut v = Vec::new();
     for i in 0..30 {
-        v.push(q(&iri(&format!("zzz/{i}")), "filler", &lit(&format!("f{i}"))));
+        v.push(q(
+            &iri(&format!("zzz/{i}")),
+            "filler",
+            &lit(&format!("f{i}")),
+        ));
     }
     v.push(q(&iri("person/1"), "wrote", &iri("work/a")));
     v.push(q(&iri("person/1"), "wrote", &iri("work/b")));
@@ -109,11 +113,13 @@ impl ServiceClient for EndpointHandle {
 fn a_with(files: Vec<(String, Vec<u8>)>) -> (Rete, Arc<AtomicUsize>) {
     let opens = Arc::new(AtomicUsize::new(0));
     let mut a = Rete::open(&build(people())).unwrap();
-    a.set_service_client(Box::new(FileServices::new(None).with_opener(Box::new(Files {
-        files,
-        opens: opens.clone(),
-        endpoints: vec![],
-    }))));
+    a.set_service_client(Box::new(FileServices::new(None).with_opener(Box::new(
+        Files {
+            files,
+            opens: opens.clone(),
+            endpoints: vec![],
+        },
+    ))));
     (a, opens)
 }
 
@@ -183,9 +189,7 @@ fn a_small_outer_side_is_looked_up_not_scanned() {
     // One outer row (Ann) against four `wrote` triples: a bound join.
     let got = rows(
         &a,
-        &format!(
-            "SELECT ?w WHERE {{ ?p ex:name \"Ann\" . SERVICE <{B}> {{ ?p ex:wrote ?w }} }}"
-        ),
+        &format!("SELECT ?w WHERE {{ ?p ex:name \"Ann\" . SERVICE <{B}> {{ ?p ex:wrote ?w }} }}"),
     )
     .unwrap();
     assert_eq!(got, set(&["<http://ex/work/a>", "<http://ex/work/b>"]));
@@ -244,7 +248,7 @@ fn optional_service_keeps_rows_the_file_does_not_answer() {
             "\"Bob\" -",
             "\"Cy\" <http://ex/work/c>",
             "\"Di\" -",
-            "\"Zed\" -", // person/9 is not in B's dictionary at all
+            "\"Zed\" -",  // person/9 is not in B's dictionary at all
             "\"Anon\" -", // a blank node never joins
         ])
     );
@@ -273,13 +277,19 @@ fn blank_nodes_of_two_files_do_not_join() {
         &format!("SELECT ?n ?w WHERE {{ ?p ex:name ?n . SERVICE <{B}> {{ ?p ex:wrote ?w }} }}"),
     )
     .unwrap();
-    assert!(!outer_first.iter().any(|r| r.contains("Anon")), "{outer_first:?}");
+    assert!(
+        !outer_first.iter().any(|r| r.contains("Anon")),
+        "{outer_first:?}"
+    );
     let service_first = rows(
         &a,
         &format!("SELECT ?n ?w WHERE {{ SERVICE <{B}> {{ ?p ex:wrote ?w }} ?p ex:name ?n }}"),
     )
     .unwrap();
-    assert!(!service_first.iter().any(|r| r.contains("Anon")), "{service_first:?}");
+    assert!(
+        !service_first.iter().any(|r| r.contains("Anon")),
+        "{service_first:?}"
+    );
     // A blank node coming back from the file does not equal the outer one.
     let back = rows(
         &a,
@@ -389,7 +399,9 @@ fn a_truncated_file_is_an_error_or_silent_never_fewer_rows() {
     let cut = full[..full.len() * 3 / 5].to_vec();
     let (a, _) = a_with(vec![(B.to_string(), cut)]);
     let q = |silent: &str| {
-        format!("SELECT ?n ?w WHERE {{ ?p ex:name ?n . SERVICE {silent} <{B}> {{ ?p ex:wrote ?w }} }}")
+        format!(
+            "SELECT ?n ?w WHERE {{ ?p ex:name ?n . SERVICE {silent} <{B}> {{ ?p ex:wrote ?w }} }}"
+        )
     };
     let silent = rows(&a, &q("SILENT")).unwrap();
     assert_eq!(silent.len(), 6);
@@ -416,11 +428,13 @@ fn an_endpoint_is_not_mistaken_for_a_file_and_the_verdict_is_cached() {
     let opens = Arc::new(AtomicUsize::new(0));
     let mut a = Rete::open(&build(people())).unwrap();
     a.set_service_client(Box::new(
-        FileServices::new(Some(Box::new(EndpointHandle(endpoint.clone())))).with_opener(Box::new(Files {
-            files: vec![(B.to_string(), build(works()))],
-            opens: opens.clone(),
-            endpoints: vec!["http://remote.test/sparql".to_string()],
-        })),
+        FileServices::new(Some(Box::new(EndpointHandle(endpoint.clone())))).with_opener(Box::new(
+            Files {
+                files: vec![(B.to_string(), build(works()))],
+                opens: opens.clone(),
+                endpoints: vec!["http://remote.test/sparql".to_string()],
+            },
+        )),
     ));
     let q = "SELECT ?w WHERE { SERVICE <http://remote.test/sparql> { ?p ex:wrote ?w } }";
     for _ in 0..3 {
@@ -432,7 +446,9 @@ fn an_endpoint_is_not_mistaken_for_a_file_and_the_verdict_is_cached() {
     for _ in 0..3 {
         rows(
             &a,
-            &format!("SELECT ?w WHERE {{ ?p ex:name \"Ann\" . SERVICE <{B}> {{ ?p ex:wrote ?w }} }}"),
+            &format!(
+                "SELECT ?w WHERE {{ ?p ex:name \"Ann\" . SERVICE <{B}> {{ ?p ex:wrote ?w }} }}"
+            ),
         )
         .unwrap();
     }
@@ -442,10 +458,7 @@ fn an_endpoint_is_not_mistaken_for_a_file_and_the_verdict_is_cached() {
 #[test]
 fn an_open_graph_can_be_registered_under_an_iri() {
     let services = FileServices::new(None);
-    services.register(
-        "urn:other",
-        Arc::new(Rete::open(&build(works())).unwrap()),
-    );
+    services.register("urn:other", Arc::new(Rete::open(&build(works())).unwrap()));
     let mut a = Rete::open(&build(people())).unwrap();
     a.set_service_client(Box::new(services));
     let got = rows(
@@ -460,10 +473,15 @@ fn an_open_graph_can_be_registered_under_an_iri() {
 fn the_files_reads_count_against_the_querys_limits() {
     let mut big = works();
     for i in 0..4000 {
-        big.push(q(&iri(&format!("person/{}", 1000 + i)), "wrote", &iri(&format!("work/x{i}"))));
+        big.push(q(
+            &iri(&format!("person/{}", 1000 + i)),
+            "wrote",
+            &iri(&format!("work/x{i}")),
+        ));
     }
     let (a, _) = a_with(vec![(B.to_string(), build(big))]);
-    let query = format!("SELECT ?n ?w WHERE {{ ?p ex:name ?n . SERVICE <{B}> {{ ?p ex:wrote ?w }} }}");
+    let query =
+        format!("SELECT ?n ?w WHERE {{ ?p ex:name ?n . SERVICE <{B}> {{ ?p ex:wrote ?w }} }}");
     let tiny = QueryOpts {
         limits: QueryLimits {
             max_fetch_bytes: Some(1),
@@ -524,7 +542,11 @@ fn a_bound_join_reads_the_matching_tiles_not_the_file() {
     let mut outer: Vec<RawQuad> = Vec::new();
     let picks: Vec<usize> = (0..20).map(|k| k * 2_900 + 17).collect();
     for &i in &picks {
-        outer.push(q(&iri(&format!("person/{i}")), "name", &lit(&format!("N{i}"))));
+        outer.push(q(
+            &iri(&format!("person/{i}")),
+            "name",
+            &lit(&format!("N{i}")),
+        ));
     }
     // Each outer row: one person the file holds, plus one it does not.
     outer.push(q(&iri("person/none"), "name", &lit("none")));
@@ -563,12 +585,20 @@ fn a_bound_join_reads_the_matching_tiles_not_the_file() {
 fn a_selective_block_is_evaluated_before_a_larger_outer_side() {
     let mut big: Vec<RawQuad> = Vec::new();
     for i in 0..60_000 {
-        big.push(q(&iri(&format!("person/{i}")), "wrote", &iri(&format!("work/{i}"))));
+        big.push(q(
+            &iri(&format!("person/{i}")),
+            "wrote",
+            &iri(&format!("work/{i}")),
+        ));
     }
     let image = build(big);
     let mut outer: Vec<RawQuad> = Vec::new();
     for i in 0..6000 {
-        outer.push(q(&iri(&format!("person/{}", i * 10)), "name", &lit(&format!("N{i}"))));
+        outer.push(q(
+            &iri(&format!("person/{}", i * 10)),
+            "name",
+            &lit(&format!("N{i}")),
+        ));
     }
     let mut a = Rete::open(&build(outer)).unwrap();
     let services = FileServices::new(None);

@@ -298,10 +298,5 @@ fn a_named_rete_that_is_not_one_is_an_error_not_a_post() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("b.rete"));
-    assert!(h
-        .log
-        .lock()
-        .unwrap()
-        .iter()
-        .all(|l| !l.starts_with("POST")));
+    assert!(h.log.lock().unwrap().iter().all(|l| !l.starts_with("POST")));
 }
