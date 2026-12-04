@@ -163,6 +163,14 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   the browser checks, 38 with the dashboard, run on a GPU with
   `bash tests/gate/run-building.sh` before a PR (see `tests/gate/README.md`).
 
+### Fixed
+
+- **One failed fetch no longer breaks the playground's concurrent reader.** When
+  a range fetch failed ("Failed to fetch"), the suspended engine kept the block
+  cache's in-flight marks, so the next read of those blocks panicked (`rete-wasm
+  panic … no_threads.rs`) and the page switched readers. The failed fetch now
+  returns an error to the engine, which unwinds, and the next query runs.
+
 ## [0.7.10] - 2026-11-28
 
 0.7.10 writes and reads the same formats as 0.7.0 (writes 0x08, reads 0x05 to 0x08).
