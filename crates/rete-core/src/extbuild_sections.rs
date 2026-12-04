@@ -81,6 +81,19 @@ impl ExtLabels {
         }
     }
 
+    /// Checkpoint (`extbuild_resume`): spill the tee's buffer into a run and
+    /// name the runs.
+    pub(crate) fn snapshot(&mut self) -> std::io::Result<crate::extbuild_resume::SorterSnap> {
+        let (runs, pushed) = self.ids.snapshot()?;
+        Ok(crate::extbuild_resume::SorterSnap { runs, pushed })
+    }
+
+    /// The inverse of [`snapshot`](Self::snapshot).
+    pub(crate) fn restore(&mut self, s: &crate::extbuild_resume::SorterSnap, run_bytes: usize) {
+        let ids = ExtSorter::new(&self.dir, "lab-ids", run_bytes);
+        self.ids = ids.restore(&s.runs, s.pushed);
+    }
+
     /// The label predicates' global ids, from the dictionary merge.
     pub(crate) fn set_predicates(&mut self, mut slots: Vec<(u32, Slot)>) {
         slots.sort_unstable();
@@ -128,6 +141,7 @@ impl ExtLabels {
                 }
             }
         }
+        crate::extbuild_resume::failpoint("in:labels").map_err(std::io::Error::other)?;
         // 2. grouped by subject → the rules → entries in (key, subject) order
         let mut entries: ExtSorter<(String, String, String)> =
             ExtSorter::new(&self.dir, "lab-entry", run_bytes);
@@ -270,6 +284,8 @@ pub(crate) struct ExtSchema {
     reps: PathBuf,
     cursor: Option<ClassCursor<RepReader>>,
     deferred: Option<ExtSorter<(u32, u32, u32)>>,
+    dir: PathBuf,
+    run_bytes: usize,
 }
 
 impl ExtSchema {
@@ -281,7 +297,69 @@ impl ExtSchema {
             reps: dir.join("sch-reps"),
             cursor: None,
             deferred: Some(ExtSorter::new_keep_duplicates(dir, "sch-defer", run_bytes)),
+            dir: dir.to_path_buf(),
+            run_bytes,
         }
+    }
+
+    /// Checkpoint (`extbuild_resume`): what a resumed build needs to carry on
+    /// from here. Spills the sorters' buffers into runs, and writes the
+    /// accumulator's counters to `sch-acc.bin`.
+    pub(crate) fn snapshot(&mut self) -> std::io::Result<crate::extbuild_resume::SchemaSnap> {
+        let sorter = |s: (Vec<String>, u64)| crate::extbuild_resume::SorterSnap {
+            runs: s.0,
+            pushed: s.1,
+        };
+        let types = match self.types.as_mut() {
+            Some(t) => Some(sorter(t.snapshot()?)),
+            None => None,
+        };
+        let deferred = match self.deferred.as_mut() {
+            Some(t) => Some(sorter(t.snapshot()?)),
+            None => None,
+        };
+        let acc_file = match self.acc.as_ref() {
+            Some(a) => {
+                let name = "sch-acc.bin";
+                let bytes = a.save_state();
+                let mut f = File::create(self.dir.join(name))?;
+                f.write_all(&bytes)?;
+                f.sync_all()?;
+                Some(name.to_string())
+            }
+            None => None,
+        };
+        Ok(crate::extbuild_resume::SchemaSnap {
+            types,
+            deferred,
+            acc_file,
+        })
+    }
+
+    /// The inverse of [`snapshot`](Self::snapshot), on a pass that has had
+    /// [`set_merge_facts`](Self::set_merge_facts).
+    pub(crate) fn restore(
+        &mut self,
+        s: &crate::extbuild_resume::SchemaSnap,
+    ) -> std::io::Result<()> {
+        self.types = s.types.as_ref().map(|t| {
+            ExtSorter::new(&self.dir, "sch-types", self.run_bytes).restore(&t.runs, t.pushed)
+        });
+        self.deferred = s.deferred.as_ref().map(|t| {
+            ExtSorter::new_keep_duplicates(&self.dir, "sch-defer", self.run_bytes)
+                .restore(&t.runs, t.pushed)
+        });
+        if let (Some(name), Some(acc)) = (s.acc_file.as_ref(), self.acc.as_mut()) {
+            let bytes = std::fs::read(self.dir.join(name))?;
+            acc.load_state(&bytes)
+                .ok_or_else(|| std::io::Error::other("the schema checkpoint does not parse"))?;
+        }
+        // Between `begin_spo` and `finish_links` the SPO pass reads the
+        // representative classes through a cursor, from the start.
+        if self.types.is_none() && self.deferred.is_some() && self.reps.exists() {
+            self.cursor = Some(rep_cursor(&self.reps)?);
+        }
+        Ok(())
     }
 
     /// The ids the dictionary merge found.
@@ -516,6 +594,7 @@ mod tests {
             },
             &out,
             ExternalBuildOptions {
+                resume: None,
                 memory_budget: 0,
                 tmp_dir: Some(dir.clone()),
                 label_index,

@@ -413,6 +413,27 @@ impl RunFile {
         segment_path(&self.base, j)
     }
 
+    /// The run as a checkpoint records it (`extbuild_resume`): its base file
+    /// name and segment count.
+    pub(crate) fn snap(&self) -> crate::extbuild_resume::RunSnap {
+        crate::extbuild_resume::RunSnap {
+            base: self
+                .base
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            segments: self.segments,
+        }
+    }
+
+    /// The run a checkpoint recorded, in `dir`.
+    pub(crate) fn from_snap(dir: &Path, s: &crate::extbuild_resume::RunSnap) -> Self {
+        RunFile {
+            base: dir.join(&s.base),
+            segments: s.segments,
+        }
+    }
+
     /// Delete whatever is left of the run.
     pub(crate) fn remove(&self) {
         for j in 0..self.segments {

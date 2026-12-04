@@ -239,6 +239,27 @@ impl<T: SortRecord> ExtSorter<T> {
         self.pushed
     }
 
+    /// Checkpoint (`extbuild_resume`): spill what is buffered into a run and
+    /// return the runs' file names (inside the sorter's directory) with the
+    /// count pushed. The merged output is the same wherever the runs are cut.
+    pub(crate) fn snapshot(&mut self) -> std::io::Result<(Vec<String>, u64)> {
+        self.spill()?;
+        let names = self
+            .runs
+            .iter()
+            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .collect();
+        Ok((names, self.pushed))
+    }
+
+    /// The sorter a [`snapshot`](Self::snapshot) described: `self` is a fresh
+    /// one of the same name, directory and kind.
+    pub(crate) fn restore(mut self, runs: &[String], pushed: u64) -> Self {
+        self.runs = runs.iter().map(|n| self.dir.join(n)).collect();
+        self.pushed = pushed;
+        self
+    }
+
     fn spill(&mut self) -> std::io::Result<()> {
         if self.buf.is_empty() {
             return Ok(());

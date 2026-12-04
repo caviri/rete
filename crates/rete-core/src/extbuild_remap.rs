@@ -338,6 +338,20 @@ pub(crate) struct RemapStore {
 }
 
 impl RemapStore {
+    /// The store a checkpoint recorded: the tables are the files in `dir`.
+    pub(crate) fn restored(dir: &Path, counts: Vec<SegCounts>, n_shared: u32) -> Self {
+        RemapStore {
+            dir: dir.to_path_buf(),
+            counts,
+            n_shared,
+        }
+    }
+
+    /// The shared-term count the tables' provisional ids are fixed up with.
+    pub(crate) fn n_shared(&self) -> u32 {
+        self.n_shared
+    }
+
     /// Bytes every chunk's tables take once loaded, summed: what the merge
     /// held resident before the tables were spilled.
     pub(crate) fn total_table_bytes(&self) -> u64 {

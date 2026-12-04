@@ -166,6 +166,9 @@ use crate::build_progress::{self as progress, Stat, Ticker, Unit};
 use crate::build_trace::{self as trace, note_merge, Phase};
 use crate::dict::env_restart_interval;
 
+#[path = "extbuild_ckpt.rs"]
+mod ckpt;
+
 use crate::extbuild_remap::{
     remap_buf_bytes, role_only_id, shared_id, RemapStore, RemapWriter, Seg, SegCounts,
 };
@@ -260,6 +263,11 @@ pub struct ExternalBuildOptions {
     /// A community pyramid to write as it is (`None`, the default: no pyramid).
     /// The build computes none; `rete convert` passes the source file's.
     pub pyramid: Option<CarriedPyramid>,
+    /// Make the build resumable (`extbuild_resume`): checkpoints in the spill
+    /// directory, kept when the build stops. `None` (the default) is the
+    /// build as it was: a spill directory of its own, removed when the build
+    /// ends, kept only when a failure leaves the sections whole.
+    pub resume: Option<crate::extbuild_resume::ResumeOptions>,
 }
 
 /// The community pyramid of another file of the same statements, to be
@@ -342,6 +350,7 @@ impl Default for ExternalBuildOptions {
             card_from_image: None,
             derive: Some(crate::derived::DeriveOpts::default()),
             pyramid: None,
+            resume: None,
         }
     }
 }
@@ -376,6 +385,29 @@ pub enum ExtBuildError {
     /// more than `u32::MAX` distinct terms.
     #[error("{0}")]
     Limit(String),
+    /// The build was asked to stop (a signal, a test failpoint); its spill is
+    /// kept and can be resumed.
+    #[error("stopped: {0}")]
+    Stopped(String),
+    /// `--resume` refused: the state does not match this build, or is damaged.
+    #[error("{0}")]
+    Resume(String),
+}
+
+impl ExtBuildError {
+    /// A stop that travelled through an `io::Error` (a failpoint reached in a
+    /// callback that can only return one) as the stop it is.
+    pub(crate) fn normalized(self) -> Self {
+        match self {
+            ExtBuildError::Io(e) => {
+                match e.get_ref().and_then(|i| i.downcast_ref::<ExtBuildError>()) {
+                    Some(ExtBuildError::Stopped(m)) => ExtBuildError::Stopped(m.clone()),
+                    _ => ExtBuildError::Io(e),
+                }
+            }
+            other => other,
+        }
+    }
 }
 
 /// Slack on the HyperLogLog estimate (relative error about 0.8 %, so 3 % is
@@ -434,19 +466,63 @@ const TILE_COMPRESS_BATCH: usize = 512;
 pub fn build_external<S>(
     mut stream: S,
     output: &Path,
-    opts: ExternalBuildOptions,
+    mut opts: ExternalBuildOptions,
 ) -> Result<BuildStats, ExtBuildError>
 where
     S: FnMut(&mut dyn FnMut(RawQuad) -> Result<(), ExtBuildError>) -> Result<(), ExtBuildError>,
 {
+    use crate::extbuild_resume::{self as resume, Stage};
     let tmp_parent = opts
         .tmp_dir
         .clone()
         .or_else(|| output.parent().map(|p| p.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("."));
-    let tmp = TmpDir::create(&tmp_parent)?;
-    progress::set_spill_dir(Some(&tmp.dir));
     let budget = opts.memory_budget.max(64 << 20); // floor: 64 MiB
+                                                   // Format 0x06 keeps named graphs in the quad index only; the per-graph
+                                                   // layout (kind 5) is not a thing it can carry.
+    if opts.graphs != GraphLayout::Quad {
+        return Err(ExtBuildError::Unsupported(
+            "the memory-bounded build writes format 0x06, which stores named graphs in the \
+             quad index only; the per-graph layout is not available"
+                .into(),
+        ));
+    }
+    let mut resume_cfg = opts.resume.take();
+    if resume_cfg.is_some() && opts.pyramid.is_some() {
+        return Err(ExtBuildError::Unsupported(
+            "a build that carries a pyramid (`rete convert`) cannot be resumed".into(),
+        ));
+    }
+    // The spill directory: a fresh one of its own, or — a resumable build —
+    // the one named by the output, with its journal.
+    let (tmp, mut journal, resumed_stage) = match resume_cfg.as_ref() {
+        None => (TmpDir::create(&tmp_parent)?, None, None),
+        Some(cfg) => {
+            let o =
+                resume::Journal::open(&tmp_parent, output, cfg, core_fingerprint(&opts), budget)?;
+            let tmp = TmpDir {
+                dir: o.journal.dir.clone(),
+                keep: std::cell::Cell::new(o.resumed),
+            };
+            let stage = o.resumed.then_some(o.journal.state.stage);
+            if o.resumed && o.journal.state.budget_bytes != budget {
+                eprintln!(
+                    "extbuild: the memory budget is {} MiB now, it was {} MiB when the build \
+                     stopped; the output does not depend on it",
+                    budget >> 20,
+                    o.journal.state.budget_bytes >> 20
+                );
+            }
+            (tmp, Some(o.journal), stage)
+        }
+    };
+    // `done(s)`: the stage `s` was finished before this run began.
+    let done = |s: Stage| resumed_stage.is_some_and(|r| r >= s);
+    let snap0 = journal
+        .as_ref()
+        .map(|j| j.state.snap.clone())
+        .unwrap_or_default();
+    progress::set_spill_dir(Some(&tmp.dir));
 
     // ---- Phase 1: chunk the input ------------------------------------------
     // The input's own share (a merge's shard readers) is out of the chunks'.
@@ -479,18 +555,19 @@ where
             working_cap >> 20
         );
     }
-    // Format 0x06 keeps named graphs in the quad index only; the per-graph
-    // layout (kind 5) is not a thing it can carry.
-    if opts.graphs != GraphLayout::Quad {
-        return Err(ExtBuildError::Unsupported(
-            "the memory-bounded build writes format 0x06, which stores named graphs in the \
-             quad index only; the per-graph layout is not available"
-                .into(),
-        ));
-    }
     // Fail now, not after hours: the output must be writable and not a
     // directory. The finished file is written beside it under a name of its own.
+    // (A resumed build first removes the working name its predecessor left.)
+    if let Some(j) = journal.as_ref() {
+        let stale = &j.state.partial;
+        if !stale.is_empty() {
+            let _ = std::fs::remove_file(stale);
+        }
+    }
     let partial = PartialFile::create(output)?;
+    if let Some(j) = journal.as_mut() {
+        j.state.partial = partial.path.to_string_lossy().into_owned();
+    }
     let quad_layout = true;
     let mut text = opts
         .text_index
@@ -523,8 +600,85 @@ where
     // The caller's stream knows what bounds the parse (input bytes, or a
     // merge's statements) and sets the phase's total.
     progress::begin(Phase::ParseChunk, None, Unit::None);
-    stream(&mut |q: RawQuad| chunker.push(q))?;
-    let chunks = chunker.finish()?;
+    let chunks = if done(Stage::Chunked) {
+        // Every chunk is on disk: the input is not read again.
+        if let Some(t) = text.as_mut() {
+            t.set_progress(snap0.text_records, &snap0.text_seen);
+        }
+        restore_caller(&mut resume_cfg, journal.as_ref(), Stage::Chunked);
+        ckpt::chunks_from(&snap0.chunks, &tmp.dir)
+    } else {
+        // A stop in the middle of this phase resumes after the last sealed
+        // chunk: the input is read again from its start (a gzip stream cannot
+        // seek), the statements the sealed chunks hold are parsed and checked
+        // against their digest but not buffered.
+        let (mut skip, mut expect) = (0u64, String::new());
+        if resumed_stage == Some(Stage::Chunking) {
+            chunker.chunks = ckpt::chunks_from(&snap0.chunks, &tmp.dir);
+            chunker.term_sealed = snap0.term_sealed;
+            if let Some(t) = chunker.text.as_mut() {
+                t.set_progress(snap0.text_records, &snap0.text_seen);
+            }
+            skip = snap0.consumed;
+            expect = snap0.consumed_digest.clone();
+            eprintln!(
+                "extbuild: {} chunk(s) are sealed ({} statement(s)); reading the input again \
+                 up to there",
+                chunker.chunks.len(),
+                skip
+            );
+        }
+        let mut hasher = blake3::Hasher::new();
+        let mut consumed = 0u64;
+        stream(&mut |q: RawQuad| {
+            if journal.is_some() {
+                hash_quad(&mut hasher, &q);
+            }
+            consumed += 1;
+            if consumed <= skip {
+                if consumed == skip && resume::hex(hasher.finalize().as_bytes()) != expect {
+                    return Err(ExtBuildError::Resume(format!(
+                        "--resume: the input is not the one the interrupted build read: its first \
+                         {skip} statement(s) differ from what the sealed chunks hold"
+                    )));
+                }
+                return Ok(());
+            }
+            let before = chunker.chunks.len();
+            chunker.push(q)?;
+            if chunker.chunks.len() > before {
+                ckpt_chunking(
+                    &mut journal,
+                    &tmp,
+                    &mut resume_cfg,
+                    &chunker,
+                    consumed,
+                    &hasher,
+                )?;
+            }
+            Ok(())
+        })?;
+        if consumed < skip {
+            return Err(ExtBuildError::Resume(format!(
+                "--resume: the input is shorter than the interrupted build's: it read {skip} \
+                 statement(s) into sealed chunks, this one has {consumed}"
+            )));
+        }
+        let term_sealed = chunker.term_sealed;
+        let chunks = chunker.finish()?;
+        let progress_of = text.as_ref().map(|t| t.progress());
+        ckpt_stage(&mut journal, &tmp, &mut resume_cfg, Stage::Chunked, |s| {
+            s.consumed = consumed;
+            s.consumed_digest = resume::hex(hasher.finalize().as_bytes());
+            s.term_sealed = term_sealed;
+            if let Some((r, seen)) = progress_of {
+                s.text_records = r;
+                s.text_seen = seen;
+            }
+            s.chunks = ckpt::chunk_snaps(&chunks);
+        })?;
+        chunks
+    };
     let statements: u64 = chunks
         .iter()
         .map(|c| c.triple_count + c.quad_count)
@@ -541,29 +695,44 @@ where
     trace::lap(Phase::ParseChunk);
 
     // ---- Phase 2: merge chunk dictionaries into the global dictionary -------
-    let promoted = if promote > 0 {
-        let carriers = chunks.iter().map(|c| {
-            let [shared, subj, obj, _] = c.section_terms;
-            shared as u64 + subj as u64 + obj as u64
-        });
-        progress::begin(Phase::FrequentObjects, Some(carriers.sum()), Unit::Terms);
-        let p = select_frequent_objects(&tmp, &chunks, promote)?;
-        trace::lap(Phase::FrequentObjects);
-        p
-    } else {
-        Vec::new()
-    };
-    // Every chunk-local term the merge meets: a shared one in the subject and
-    // the object walks both.
-    let carriers = chunks.iter().map(|c| {
-        let [shared, subj, obj, pred] = c.section_terms;
-        2 * shared as u64 + subj as u64 + obj as u64 + pred as u64 + c.graph_terms as u64
-    });
-    progress::begin(Phase::Dictionary, Some(carriers.sum()), Unit::Terms);
     let schema_preds = crate::extbuild_sections::schema_predicates(opts.type_override.as_deref());
-    let (merged, remaps) =
-        merge_dictionaries_with(&tmp, &chunks, &schema_preds, budget, &promoted)?;
-    drop(promoted);
+    let (merged, remaps) = if done(Stage::Merged) {
+        let m = snap0.merged.as_ref().ok_or(ExtBuildError::Internal(
+            "the state has no merged dictionary",
+        ))?;
+        let merged = ckpt::merged_from(m, &tmp.dir).ok_or(ExtBuildError::Internal(
+            "the merged dictionary does not parse",
+        ))?;
+        let counts: Vec<_> = chunks.iter().map(ChunkInfo::seg_counts).collect();
+        (merged, RemapStore::restored(&tmp.dir, counts, m.n_shared))
+    } else {
+        let promoted = if promote > 0 {
+            let carriers = chunks.iter().map(|c| {
+                let [shared, subj, obj, _] = c.section_terms;
+                shared as u64 + subj as u64 + obj as u64
+            });
+            progress::begin(Phase::FrequentObjects, Some(carriers.sum()), Unit::Terms);
+            let p = select_frequent_objects(&tmp, &chunks, promote)?;
+            trace::lap(Phase::FrequentObjects);
+            p
+        } else {
+            Vec::new()
+        };
+        // Every chunk-local term the merge meets: a shared one in the subject and
+        // the object walks both.
+        let carriers = chunks.iter().map(|c| {
+            let [shared, subj, obj, pred] = c.section_terms;
+            2 * shared as u64 + subj as u64 + obj as u64 + pred as u64 + c.graph_terms as u64
+        });
+        progress::begin(Phase::Dictionary, Some(carriers.sum()), Unit::Terms);
+        let (merged, remaps) =
+            merge_dictionaries_with(&tmp, &chunks, &schema_preds, budget, &promoted)?;
+        drop(promoted);
+        ckpt_stage(&mut journal, &tmp, &mut resume_cfg, Stage::Merged, |s| {
+            s.merged = Some(ckpt::merged_snap(&merged, remaps.n_shared()));
+        })?;
+        (merged, remaps)
+    };
     if let Some(x) = ext_schema.as_mut() {
         x.set_merge_facts(&merged.schema_facts);
     }
@@ -594,105 +763,240 @@ where
         .iter()
         .next()
         .ok_or(ExtBuildError::Internal("no permutation to index"))?;
-    if let Some(text) = text.as_mut() {
-        text.begin_remap(tmp.path("global.tok"))?;
-    }
-    progress::begin(Phase::Encode, Some(statements), Unit::Statements);
-    // The remap fills the triple and the quad runs at once: half each.
-    let (remap_run_len, remap_quad_run_len) = if has_named {
-        (run_len / 2, quad_run_len / 2)
+    let (tri_runs, quad_runs) = if done(Stage::Remapped) {
+        if let (Some(l), Some(s)) = (ext_labels.as_mut(), snap0.labels.as_ref()) {
+            l.restore(s, (budget / 8) as usize);
+        }
+        if let (Some(x), Some(s)) = (ext_schema.as_mut(), snap0.schema.as_ref()) {
+            x.restore(s)?;
+        }
+        if let (Some(t), Some(g), false) = (
+            text.as_mut(),
+            snap0.text_global.as_ref(),
+            done(Stage::TextDone),
+        ) {
+            t.set_global_done(tmp.path(g));
+        }
+        (
+            ckpt::runs_from(&snap0.tri_runs, &tmp.dir),
+            ckpt::runs_from(&snap0.quad_runs, &tmp.dir),
+        )
     } else {
-        (run_len, quad_run_len)
+        if let Some(text) = text.as_mut() {
+            text.begin_remap(tmp.path("global.tok"))?;
+        }
+        progress::begin(Phase::Encode, Some(statements), Unit::Statements);
+        // The remap fills the triple and the quad runs at once: half each.
+        let (remap_run_len, remap_quad_run_len) = if has_named {
+            (run_len / 2, quad_run_len / 2)
+        } else {
+            (run_len, quad_run_len)
+        };
+        let (tri_runs, quad_runs) = remap_chunks(
+            &tmp,
+            &chunks,
+            &remaps,
+            quad_layout,
+            first,
+            remap_run_len,
+            remap_quad_run_len,
+            text.as_mut(),
+            ext_schema.as_mut(),
+            ext_labels.as_mut(),
+        )?;
+        if let Some(t) = text.as_mut() {
+            t.end_remap()?;
+        }
+        let labels = match ext_labels.as_mut() {
+            Some(l) if journal.is_some() => Some(l.snapshot()?),
+            _ => None,
+        };
+        let schema = match ext_schema.as_mut() {
+            Some(x) if journal.is_some() => Some(x.snapshot()?),
+            _ => None,
+        };
+        ckpt_stage(&mut journal, &tmp, &mut resume_cfg, Stage::Remapped, |s| {
+            s.tri_runs = ckpt::runs_snap(&tri_runs);
+            s.quad_runs = ckpt::runs_snap(&quad_runs);
+            s.labels = labels;
+            s.schema = schema;
+            s.text_global = text.as_ref().map(|_| "global.tok".to_string());
+        })?;
+        (tri_runs, quad_runs)
     };
-    let (tri_runs, quad_runs) = remap_chunks(
-        &tmp,
-        &chunks,
-        &remaps,
-        quad_layout,
-        first,
-        remap_run_len,
-        remap_quad_run_len,
-        text.as_mut(),
-        ext_schema.as_mut(),
-        ext_labels.as_mut(),
-    )?;
     note_scratch(&tmp);
     trace::lap(Phase::Encode);
 
     // ---- Phase 3b: the full-text index (`--text-index`) -----------------------
     let codec = crate::file::writer_codec();
-    let text_section = match text {
-        Some(t) => {
-            progress::begin(Phase::TextIndex, None, Unit::None);
-            let s = t.finish(&|name| tmp.path(name), text_run_bytes, codec)?;
-            note_scratch(&tmp);
-            trace::lap(Phase::TextIndex);
-            s
+    let text_section = if done(Stage::TextDone) {
+        match snap0.text_section.as_ref() {
+            Some(s) => Some(
+                ckpt::text_from(s, &tmp.dir)
+                    .ok_or(ExtBuildError::Internal("the text index does not parse"))?,
+            ),
+            None => None,
         }
-        None => None,
+    } else {
+        let s = match text {
+            Some(t) => {
+                progress::begin(Phase::TextIndex, None, Unit::None);
+                let s = t.finish(&|name| tmp.path(name), text_run_bytes, codec)?;
+                note_scratch(&tmp);
+                trace::lap(Phase::TextIndex);
+                s
+            }
+            None => None,
+        };
+        ckpt_stage(&mut journal, &tmp, &mut resume_cfg, Stage::TextDone, |sn| {
+            sn.text_section = s.as_ref().map(ckpt::text_snap);
+            sn.text_global = None;
+        })?;
+        s
     };
 
     // ---- Phase 4: the permutations, chained ---------------------------------
-    if let Some(x) = ext_schema.as_mut() {
-        x.begin_spo()?;
+    if !done(Stage::Permutations) {
+        if let Some(x) = ext_schema.as_mut() {
+            x.begin_spo()?;
+        }
     }
     // Each permutation merges the spilled default triples once (fewer after
     // the first, which drops duplicates): `done` steps to k·N as the k-th ends.
     let spilled: u64 = chunks.iter().map(|c| c.triple_count).sum();
-    let perm_count = opts.perms.len() as u64;
+    let order: Vec<crate::index::IndexPermutation> = opts.perms.iter().collect();
+    let perm_count = order.len() as u64;
     progress::begin(
         Phase::IndexPermutations,
         Some(perm_count * spilled),
         Unit::Records,
     );
-    let mut perms_done = 0u64;
-    let (perm_sections, default_count) = index_permutations(
-        &tmp,
-        tri_runs,
-        opts.perms,
-        run_len,
-        codec,
-        "",
-        // The schema pass reads the deduplicated SPO and POS merge streams.
-        &mut |perm, t| match (ext_schema.as_mut(), perm) {
-            (Some(x), crate::index::IndexPermutation::Spo) => x.observe_spo(t),
-            (Some(x), crate::index::IndexPermutation::Pos) => {
-                x.observe_pos(t);
-                Ok(())
-            }
-            _ => Ok(()),
-        },
-        &mut |perm, n| {
-            eprintln!(
-                "extbuild: permutation {} indexed ({} unique triple(s))",
-                perm.name(),
-                n
-            );
-            trace::lap(Phase::IndexPermutations);
-            perms_done += 1;
-            progress::set_done(perms_done * spilled);
-        },
-    )?;
-    if let Some(x) = ext_schema.as_mut() {
-        x.finish_links()?;
+    // A resumed chain starts at the first permutation not finished: its runs
+    // and the sections of the finished ones are the checkpoint's.
+    let (start, prefix, first_runs, known) = if done(Stage::Permutations) {
+        let prefix = snap0
+            .perm_sections
+            .iter()
+            .map(|s| ckpt::tiled_from(s, &tmp.dir))
+            .collect::<Option<Vec<_>>>()
+            .ok_or(ExtBuildError::Internal(
+                "a permutation section does not parse",
+            ))?;
+        (
+            snap0.perms_done,
+            prefix,
+            ckpt::runs_from(&snap0.tri_runs, &tmp.dir),
+            Some(snap0.default_count),
+        )
+    } else {
+        (0, Vec::new(), tri_runs, None)
+    };
+    let mut perms_done = start as u64;
+    progress::set_done(perms_done * spilled);
+    let schema_cell = std::cell::RefCell::new(ext_schema.take());
+    let (rest, count) = if start < order.len() {
+        let hold = std::cell::RefCell::new((&mut journal, &mut resume_cfg));
+        index_chain_ck(
+            &tmp,
+            first_runs,
+            &order[start..],
+            run_len,
+            codec,
+            "",
+            // The schema pass reads the deduplicated SPO and POS merge streams.
+            &mut |perm, t| match (schema_cell.borrow_mut().as_mut(), perm) {
+                (Some(x), crate::index::IndexPermutation::Spo) => x.observe_spo(t),
+                (Some(x), crate::index::IndexPermutation::Pos) => {
+                    x.observe_pos(t);
+                    Ok(())
+                }
+                _ => Ok(()),
+            },
+            &mut |perm, n| {
+                eprintln!(
+                    "extbuild: permutation {} indexed ({} unique triple(s))",
+                    perm.name(),
+                    n
+                );
+                trace::lap(Phase::IndexPermutations);
+                perms_done += 1;
+                progress::set_done(perms_done * spilled);
+            },
+            &mut |i, sections, runs, n| {
+                let mut h = hold.borrow_mut();
+                let (j, cfg) = &mut *h;
+                if j.is_none() {
+                    return Ok(());
+                }
+                let schema = match schema_cell.borrow_mut().as_mut() {
+                    Some(x) => Some(x.snapshot()?),
+                    None => None,
+                };
+                ckpt_stage(j, &tmp, cfg, Stage::Permutations, |s| {
+                    s.perms_done = start + i + 1;
+                    s.perm_sections = prefix
+                        .iter()
+                        .chain(sections.iter())
+                        .map(ckpt::tiled_snap)
+                        .collect();
+                    s.tri_runs = ckpt::runs_snap(runs);
+                    s.default_count = n;
+                    s.schema = schema;
+                })
+            },
+        )?
+    } else {
+        (Vec::new(), known.unwrap_or(0))
+    };
+    if known.is_some_and(|k| start > 0 && k != count) {
+        return Err(ExtBuildError::Internal("permutation dedup counts diverge"));
+    }
+    let perm_sections: Vec<TiledSection> = prefix.into_iter().chain(rest).collect();
+    let default_count = count;
+    let mut ext_schema = schema_cell.into_inner();
+    if !done(Stage::Quad) {
+        if let Some(x) = ext_schema.as_mut() {
+            x.finish_links()?;
+        }
     }
 
     // ---- Phase 4b: the quad index — graph-leading orders over the quad runs --
-    if has_named {
-        let quads: u64 = chunks.iter().map(|c| c.quad_count).sum();
-        progress::begin(Phase::NamedGraphs, Some(perm_count * quads), Unit::Records);
-    }
-    let quad = if has_named {
-        let q = build_quad_section(&tmp, quad_runs, quad_run_len, opts.perms, codec)?;
-        eprintln!(
-            "extbuild: quad index — {} named graph(s), {} unique quad(s), {} byte(s)",
-            q.graph_count, q.quad_count, q.len
-        );
-        note_scratch(&tmp);
-        trace::lap(Phase::NamedGraphs);
-        Some(q)
+    let quad = if done(Stage::Quad) {
+        match snap0.quad.as_ref() {
+            Some(q) => Some(
+                ckpt::quad_from(q, &tmp.dir)
+                    .ok_or(ExtBuildError::Internal("the quad section does not parse"))?,
+            ),
+            None => None,
+        }
     } else {
-        None
+        if has_named {
+            let quads: u64 = chunks.iter().map(|c| c.quad_count).sum();
+            progress::begin(Phase::NamedGraphs, Some(perm_count * quads), Unit::Records);
+        }
+        let q = if has_named {
+            let q = build_quad_section(&tmp, quad_runs, quad_run_len, opts.perms, codec)?;
+            eprintln!(
+                "extbuild: quad index — {} named graph(s), {} unique quad(s), {} byte(s)",
+                q.graph_count, q.quad_count, q.len
+            );
+            note_scratch(&tmp);
+            trace::lap(Phase::NamedGraphs);
+            Some(q)
+        } else {
+            None
+        };
+        let schema = match ext_schema.as_mut() {
+            Some(x) if journal.is_some() => Some(x.snapshot()?),
+            _ => None,
+        };
+        ckpt_stage(&mut journal, &tmp, &mut resume_cfg, Stage::Quad, |s| {
+            s.quad = q.as_ref().map(ckpt::quad_snap);
+            s.schema = schema;
+            s.tri_runs = Vec::new();
+            s.quad_runs = Vec::new();
+        })?;
+        q
     };
     let named_triples = quad.as_ref().map(|q| q.quad_count).unwrap_or(0);
     let named_graphs = quad.as_ref().map(|q| q.graph_count).unwrap_or(0);
@@ -732,7 +1036,20 @@ where
             }
             None => None,
         };
-        let (label_section, schema_section) = if ext_labels.is_some() || ext_schema.is_some() {
+        let (label_section, schema_section) = if done(Stage::Sections) {
+            let label_section = match snap0.label_section.as_ref() {
+                Some(l) => Some(
+                    ckpt::label_from(l, &tmp.dir)
+                        .ok_or(ExtBuildError::Internal("the label section does not parse"))?,
+                ),
+                None => None,
+            };
+            let schema_section = match snap0.schema_section_file.as_ref() {
+                Some(n) => resume::read_spill(&tmp.dir, n)?,
+                None => Vec::new(),
+            };
+            (label_section, schema_section)
+        } else if ext_labels.is_some() || ext_schema.is_some() {
             progress::begin(Phase::LabelsSchema, None, Unit::None);
             let shared = || crate::extbuild_v06::SharedImage(base.clone());
             let label_section = match ext_labels {
@@ -761,6 +1078,18 @@ where
             (None, Vec::new())
         };
         drop(base);
+        if !done(Stage::Sections) {
+            let schema_file = if schema_section.is_empty() || journal.is_none() {
+                None
+            } else {
+                ckpt::write_spill_file(&tmp.dir, "schema.section", &schema_section)?;
+                Some("schema.section".to_string())
+            };
+            ckpt_stage(&mut journal, &tmp, &mut resume_cfg, Stage::Sections, |s| {
+                s.label_section = label_section.as_ref().map(ckpt::label_snap);
+                s.schema_section_file = schema_file;
+            })?;
+        }
         let image = Arc::new(spill_image(
             &merged,
             &perm_sections,
@@ -793,21 +1122,48 @@ where
         // Every spill file is still there, and the output not yet started: the
         // scratch high-water mark of the build.
         note_scratch(&tmp);
-        let (metadata, build_info) = match opts.card_from_image {
-            // A caller that derives its card from the data (the CLI's full card,
-            // with starter queries) gets the image to read it through, and laps
-            // the phases itself.
-            Some(derive) => derive(
-                Arc::new(crate::extbuild_v06::SharedImage(image.clone())),
-                &stats,
-            )?,
-            None => {
-                let metadata = (opts.metadata)(&stats);
-                if !metadata.is_empty() {
-                    trace::lap(Phase::CardDerive);
+        let (metadata, build_info) = if done(Stage::Card) {
+            restore_caller(&mut resume_cfg, journal.as_ref(), Stage::Card);
+            let rd = |n: &Option<String>| match n {
+                Some(n) => resume::read_spill(&tmp.dir, n),
+                None => Ok(Vec::new()),
+            };
+            (rd(&snap0.card_file)?, rd(&snap0.record_file)?)
+        } else {
+            let (metadata, build_info) = match opts.card_from_image {
+                // A caller that derives its card from the data (the CLI's full card,
+                // with starter queries) gets the image to read it through, and laps
+                // the phases itself.
+                Some(derive) => derive(
+                    Arc::new(crate::extbuild_v06::SharedImage(image.clone())),
+                    &stats,
+                )?,
+                None => {
+                    let metadata = (opts.metadata)(&stats);
+                    if !metadata.is_empty() {
+                        trace::lap(Phase::CardDerive);
+                    }
+                    (metadata, opts.build_info)
                 }
-                (metadata, opts.build_info)
+            };
+            if journal.is_some() {
+                let save = |name: &str, b: &[u8]| -> Result<Option<String>, ExtBuildError> {
+                    if b.is_empty() {
+                        return Ok(None);
+                    }
+                    ckpt::write_spill_file(&tmp.dir, name, b)?;
+                    Ok(Some(name.to_string()))
+                };
+                let (cf, rf) = (
+                    save("card.bin", &metadata)?,
+                    save("record.bin", &build_info)?,
+                );
+                ckpt_stage(&mut journal, &tmp, &mut resume_cfg, Stage::Card, |s| {
+                    s.card_file = cf;
+                    s.record_file = rf;
+                })?;
             }
+            (metadata, build_info)
         };
         note_scratch(&tmp);
         // The total is the image's size until the write knows its data bytes.
@@ -836,13 +1192,23 @@ where
         Ok(stats)
     })();
     match tail {
-        Ok(stats) => Ok(stats),
+        Ok(stats) => {
+            if let Some(j) = journal.as_mut() {
+                j.finish();
+                tmp.keep.set(false);
+            }
+            Ok(stats)
+        }
         Err(e) => {
+            let e = e.normalized();
             let released = image_slot
                 .borrow()
                 .as_ref()
                 .is_some_and(|i| i.any_released());
-            if released {
+            if journal.as_ref().is_some_and(|j| j.committed) {
+                // A resumable build keeps its checkpoint whatever happened.
+                tmp.keep.set(true);
+            } else if released {
                 eprintln!(
                     "extbuild: the write failed after it began deleting spill files; the spill \
                      is not whole and is removed"
@@ -860,6 +1226,132 @@ where
             }
             Err(e)
         }
+    }
+}
+
+/// The options of `opts` that change the bytes of the output, by name — what a
+/// resumed build must repeat (`--resume` refuses on a difference). The budget
+/// is not one: the output does not depend on it. The caller adds its own
+/// (`ResumeOptions::fingerprint`).
+fn core_fingerprint(opts: &ExternalBuildOptions) -> std::collections::BTreeMap<String, String> {
+    let mut m = std::collections::BTreeMap::new();
+    let mut put = |k: &str, v: String| {
+        m.insert(k.to_string(), v);
+    };
+    put("permutations", format!("{:?}", opts.perms));
+    put("label-index", opts.label_index.to_string());
+    put("schema", opts.schema.to_string());
+    put("type-predicate", format!("{:?}", opts.type_override));
+    put("text-index", format!("{:?}", opts.text_index));
+    put("named-graphs", format!("{:?}", opts.graphs));
+    put("derive-iris", format!("{:?}", opts.derive));
+    put(
+        "frequent-objects",
+        crate::write_opts::frequent_objects().to_string(),
+    );
+    put("tile-budget", crate::write_opts::tile_budget().to_string());
+    put(
+        "dict-chunk-budget",
+        crate::write_opts::dict_chunk_budget().to_string(),
+    );
+    put("zstd-level", crate::write_opts::zstd_level().to_string());
+    put(
+        "zstd-frame",
+        format!("{:?}", crate::write_opts::frame_shape()),
+    );
+    put(
+        "cluster-subjects",
+        format!("{:?}", crate::write_opts::cluster()),
+    );
+    put("dict-restart-interval", env_restart_interval().to_string());
+    put("codec", crate::file::writer_codec().to_string());
+    for var in ["RETE_QUAD_CLUSTERING", "RETE_WRITE_FORMAT"] {
+        put(var, std::env::var(var).unwrap_or_default());
+    }
+    m
+}
+
+/// A statement into the running digest of what the sealed chunks hold.
+fn hash_quad(h: &mut blake3::Hasher, q: &RawQuad) {
+    for s in [&q.0, &q.1, &q.2] {
+        h.update(&(s.len() as u64).to_le_bytes());
+        h.update(s.as_bytes());
+    }
+    match &q.3 {
+        Some(g) => {
+            h.update(&(g.len() as u64 + 1).to_le_bytes());
+            h.update(g.as_bytes());
+        }
+        None => {
+            h.update(&0u64.to_le_bytes());
+        }
+    }
+}
+
+/// Write a checkpoint of `stage` (a no-op without a journal): `fill` puts the
+/// phase's data in the snapshot. The spill is kept from the first one on.
+fn ckpt_stage(
+    journal: &mut Option<crate::extbuild_resume::Journal>,
+    tmp: &TmpDir,
+    cfg: &mut Option<crate::extbuild_resume::ResumeOptions>,
+    stage: crate::extbuild_resume::Stage,
+    fill: impl FnOnce(&mut crate::extbuild_resume::Snap),
+) -> Result<(), ExtBuildError> {
+    let Some(j) = journal.as_mut() else {
+        return Ok(());
+    };
+    let blob = cfg
+        .as_mut()
+        .and_then(|c| c.caller.as_mut())
+        .and_then(|f| f(crate::extbuild_resume::CallerEvent::Snapshot(stage)));
+    j.commit(stage, blob, fill)?;
+    tmp.keep.set(true);
+    crate::extbuild_resume::failpoint(&format!("after:{}", stage.name()))
+}
+
+/// The checkpoint after a sealed chunk: the chunks so far, how much of the
+/// input they hold, and its digest.
+fn ckpt_chunking(
+    journal: &mut Option<crate::extbuild_resume::Journal>,
+    tmp: &TmpDir,
+    cfg: &mut Option<crate::extbuild_resume::ResumeOptions>,
+    chunker: &Chunker<'_>,
+    consumed: u64,
+    hasher: &blake3::Hasher,
+) -> Result<(), ExtBuildError> {
+    if journal.is_none() {
+        return Ok(());
+    }
+    let digest = crate::extbuild_resume::hex(hasher.finalize().as_bytes());
+    let progress_of = chunker.text.as_ref().map(|t| t.progress());
+    ckpt_stage(
+        journal,
+        tmp,
+        cfg,
+        crate::extbuild_resume::Stage::Chunking,
+        |s| {
+            s.consumed = consumed;
+            s.consumed_digest = digest;
+            s.term_sealed = chunker.term_sealed;
+            if let Some((r, seen)) = progress_of {
+                s.text_records = r;
+                s.text_seen = seen;
+            }
+            s.chunks = ckpt::chunk_snaps(&chunker.chunks);
+        },
+    )
+}
+
+/// Give the caller back what it saved at `stage` (a resumed build that skips
+/// the stage's work).
+fn restore_caller(
+    cfg: &mut Option<crate::extbuild_resume::ResumeOptions>,
+    journal: Option<&crate::extbuild_resume::Journal>,
+    stage: crate::extbuild_resume::Stage,
+) {
+    let blob = journal.and_then(|j| j.state.caller.get(stage.name()).cloned());
+    if let (Some(blob), Some(f)) = (blob, cfg.as_mut().and_then(|c| c.caller.as_mut())) {
+        f(crate::extbuild_resume::CallerEvent::Restore(stage, &blob));
     }
 }
 
@@ -883,7 +1375,19 @@ fn note_scratch(tmp: &TmpDir) {
             })
             .sum()
     }
-    trace::max("scratch_peak_bytes", walk(&tmp.dir));
+    // A resumable build's `keep/` holds a second name for each file; the disk
+    // holds the union, each file once (a file the phase deleted lives on there).
+    let mut total = walk(&tmp.dir);
+    let keep = tmp.dir.join("keep");
+    if let Ok(rd) = std::fs::read_dir(&keep) {
+        total -= walk(&keep).min(total);
+        for e in rd.flatten() {
+            if !tmp.dir.join(e.file_name()).exists() {
+                total += e.metadata().map(|m| m.len()).unwrap_or(0);
+            }
+        }
+    }
+    trace::max("scratch_peak_bytes", total);
 }
 
 // ---------------------------------------------------------------------------
@@ -1198,6 +1702,7 @@ impl<'a> Chunker<'a> {
             );
         }
         let tri = spill::spill_sorted_run(&self.tmp.path(&format!("c{ci}.tri")), &mut ids)?;
+        crate::extbuild_resume::failpoint("in:chunk")?;
         drop(ids);
 
         // Named quads: the chunk-local graph id is the name's RANK in this
@@ -1756,7 +2261,12 @@ fn merge_dictionaries_with(
     let mut ranks = [0u32; 3]; // shared, subj-only, obj-only
     let mut s_item = subjects.next()?;
     let mut o_item = objects.next()?;
+    let mut merge_tick = 0u64;
     loop {
+        merge_tick += 1;
+        if merge_tick & 0xff == 0 {
+            crate::extbuild_resume::failpoint("in:merge")?;
+        }
         enum Class {
             Shared,
             SubjOnly,
@@ -2248,6 +2758,7 @@ fn remap_chunks(
     let mut quads: Option<RunSpiller<IdQuad>> = None;
     let mut ticker = Ticker::new();
     for (ci, chunk) in chunks.iter().enumerate() {
+        crate::extbuild_resume::failpoint("in:remap")?;
         let maps = remaps.load(ci)?;
         // The chunk's literal words, onto the same global subject ids.
         if let Some(text) = text.as_deref_mut() {
@@ -2334,6 +2845,7 @@ const SCRATCH_SAMPLE_EVERY: u64 = 1 << 9;
 /// every deduplicated triple of each permutation, in its order (the SCHEMA
 /// pass); `done` is called as each permutation finishes, with its count.
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 fn index_permutations(
     tmp: &TmpDir,
     runs: Vec<RunFile>,
@@ -2351,6 +2863,7 @@ fn index_permutations(
 /// [`index_permutations`] over an explicit order: `runs` are sorted in
 /// `order[0]`'s order. (A resumed build starts the chain part-way.)
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 fn index_chain(
     tmp: &TmpDir,
     runs: Vec<RunFile>,
@@ -2360,6 +2873,34 @@ fn index_chain(
     prefix: &str,
     observe: &mut dyn FnMut(crate::index::IndexPermutation, IdTriple) -> std::io::Result<()>,
     done: &mut dyn FnMut(crate::index::IndexPermutation, u64),
+) -> Result<(Vec<TiledSection>, u64), ExtBuildError> {
+    index_chain_ck(
+        tmp,
+        runs,
+        order,
+        run_len,
+        codec,
+        prefix,
+        observe,
+        done,
+        &mut |_, _, _, _| Ok(()),
+    )
+}
+
+/// [`index_chain`] that also calls `after(i, sections so far, the next
+/// permutation's runs, the unique triple count)` as permutation `order[i]`
+/// finishes: where a resumable build writes its checkpoint.
+#[allow(clippy::too_many_arguments)]
+fn index_chain_ck(
+    tmp: &TmpDir,
+    runs: Vec<RunFile>,
+    order: &[crate::index::IndexPermutation],
+    run_len: usize,
+    codec: u8,
+    prefix: &str,
+    observe: &mut dyn FnMut(crate::index::IndexPermutation, IdTriple) -> std::io::Result<()>,
+    done: &mut dyn FnMut(crate::index::IndexPermutation, u64),
+    after: &mut dyn FnMut(usize, &[TiledSection], &[RunFile], u64) -> Result<(), ExtBuildError>,
 ) -> Result<(Vec<TiledSection>, u64), ExtBuildError> {
     let mut runs = runs;
     let mut sections = Vec::with_capacity(order.len());
@@ -2385,6 +2926,9 @@ fn index_chain(
                 sp.push(np.forward(perm.back(t)))?;
             }
             seen += 1;
+            if seen & 0x1ff == 0 {
+                crate::extbuild_resume::failpoint("in:perm")?;
+            }
             if seen.is_multiple_of(SCRATCH_SAMPLE_EVERY) {
                 note_scratch(tmp);
             }
@@ -2403,6 +2947,7 @@ fn index_chain(
         sections.push(section);
         drop(ticker);
         done(perm, n);
+        after(k, &sections, &runs, n)?;
     }
     for r in &runs {
         r.remove(); // an empty permutation set: nothing reads them
@@ -2494,8 +3039,13 @@ fn build_quad_section(
         let mut cur: Option<(u32, u64)> = None;
         note_scratch(tmp);
         let mut ticker = Ticker::new();
+        let mut quad_seen = 0u64;
         spill::merge_runs(std::mem::take(&mut runs), |q: IdQuad| {
             ticker.tick(1);
+            quad_seen += 1;
+            if quad_seen & 0x1ff == 0 {
+                crate::extbuild_resume::failpoint("in:quad")?;
+            }
             tiler.push(q, &mut |t| pending.push(t));
             if pending.len() >= TILE_COMPRESS_BATCH {
                 drain_quad_tiles(&mut pending, codec, perm, &mut dir, &mut payload)?;
@@ -3150,6 +3700,7 @@ fn write_v06(
                         file.sync_data()?;
                         image.delete_ready();
                     }
+                    crate::extbuild_resume::failpoint("in:write").map_err(std::io::Error::other)?;
                     Ok(())
                 },
             },
@@ -3414,6 +3965,7 @@ mod tests {
             },
             &out,
             ExternalBuildOptions {
+                resume: None,
                 memory_budget: budget,
                 tmp_dir: Some(dir.clone()),
                 metadata: Box::new(|_| Vec::new()),
@@ -3449,6 +4001,7 @@ mod tests {
             },
             &out,
             ExternalBuildOptions {
+                resume: None,
                 memory_budget: 0,
                 tmp_dir: Some(dir.clone()),
                 metadata: Box::new(|_| Vec::new()),
@@ -4485,6 +5038,7 @@ mod tests {
             },
             &out,
             ExternalBuildOptions {
+                resume: None,
                 memory_budget: 0,
                 tmp_dir: Some(dir.clone()),
                 text_index: Some(scope.clone()),
@@ -4625,6 +5179,7 @@ mod tests {
             },
             &out,
             ExternalBuildOptions {
+                resume: None,
                 memory_budget: 0,
                 tmp_dir: Some(dir.clone()),
                 perms,
@@ -4839,6 +5394,7 @@ mod tests {
             |visit| visit(("<a>".into(), "<p>".into(), "<b>".into(), Some("<g>".into()))),
             &dir.join("out.rete"),
             ExternalBuildOptions {
+                resume: None,
                 tmp_dir: Some(dir.clone()),
                 perms: crate::index::PermSet::from_bits(0b0001_1111).unwrap(),
                 graphs: GraphLayout::Quad,
@@ -4879,6 +5435,7 @@ mod tests {
         ) -> Result<BuildStats, ExtBuildError> {
             let quads = test_quads(400);
             let mut o = ExternalBuildOptions {
+                resume: None,
                 memory_budget: 0,
                 tmp_dir: Some(self.dir.clone()),
                 ..Default::default()
