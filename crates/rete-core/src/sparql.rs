@@ -28,7 +28,7 @@ mod path;
 mod prefetch;
 mod service_file;
 #[doc(hidden)]
-pub use service_file::{take_join_stats, JoinStats};
+pub use service_file::{force_join, take_join_stats, ForcedJoin, JoinStats};
 mod ql;
 mod sparql12;
 mod value;

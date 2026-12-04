@@ -315,7 +315,10 @@ pub use sparql::{
 };
 #[doc(hidden)]
 #[doc(hidden)]
-pub use sparql::{take_join_stats as take_service_join_stats, JoinStats as ServiceJoinStats};
+pub use sparql::{
+    force_join as force_service_join, take_join_stats as take_service_join_stats,
+    ForcedJoin as ForcedServiceJoin, JoinStats as ServiceJoinStats,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use sysmem::{
     available_memory, default_query_budget_mb, MIN_DEFAULT_QUERY_BUDGET_MB, QUERY_BUDGET_ENV,

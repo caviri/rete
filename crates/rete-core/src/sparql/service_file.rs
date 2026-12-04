@@ -13,12 +13,17 @@
 //!   join on the shared variables. The file's engine looks each term up in its
 //!   own dictionary once and substitutes the ids into its patterns, so a term
 //!   it does not hold matches nothing and no tile is read for it, and a held
-//!   one reads the tiles that match. Taken when the block is one BGP (the only
-//!   shape the engine pushes `VALUES` into) and the outer side is not larger
-//!   than the block.
+//!   one reads the tiles that match. Only for a block that is one BGP (the
+//!   only shape the engine pushes `VALUES` into).
 //! - **block first**: the block is evaluated whole, once, and hash-joined.
-//!   Taken when the outer side has more rows than the block's cheapest
-//!   pattern, or for any other block shape.
+//!   Any other block shape, and the case where the outer side would send more
+//!   distinct tuples than the block is worth probing for.
+//!
+//! The choice is made in bytes: evaluating the block whole reads at least its
+//! patterns' tiles ([`crate::bgp::bgp_scan_bytes`], from the tile directories,
+//! no tile read); a bound lookup costs [`PROBE_BYTES_PER_PATTERN`] per pattern.
+//! The outer side is pulled until it has sent `scan / probe` distinct tuples:
+//! if it ends first the join is bound, otherwise the block is evaluated first.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -34,7 +39,11 @@ use crate::index::GraphIndex;
 use crate::row::{merge_rows, Ctx, Row, Val};
 
 /// Most outer rows pulled to size the outer side against the block.
-const PULL_CAP: usize = 1 << 16;
+const PULL_CAP: usize = 1 << 18;
+/// Bytes one bound lookup costs per pattern of the block, to a first
+/// approximation: the tile that holds the term and the dictionary chunk that
+/// resolves it.
+const PROBE_BYTES_PER_PATTERN: u64 = 8 << 10;
 /// Distinct outer tuples sent per remote evaluation.
 const BATCH_TUPLES: usize = 256;
 /// Outer rows read per batch at most (many rows repeat a tuple).
@@ -52,7 +61,18 @@ pub struct JoinStats {
     pub not_pushable: u32,
 }
 
+/// Which join to take, for tests: the rule picks by bytes, and a small file's
+/// tiles are never worth probing, so a test of the bound join has to ask.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForcedJoin {
+    Auto,
+    Bound,
+    BlockFirst,
+}
+
 thread_local! {
+    static FORCED: std::cell::Cell<ForcedJoin> = const { std::cell::Cell::new(ForcedJoin::Auto) };
     static STATS: std::cell::Cell<JoinStats> = std::cell::Cell::new(JoinStats::default());
 }
 
@@ -62,6 +82,20 @@ fn count(f: impl FnOnce(&mut JoinStats)) {
         f(&mut v);
         s.set(v);
     });
+}
+
+/// Run `f` with the `SERVICE <file>` join strategy forced on this thread.
+#[doc(hidden)]
+pub fn force_join<T>(mode: ForcedJoin, f: impl FnOnce() -> T) -> T {
+    let prev = FORCED.with(|c| c.replace(mode));
+    struct Restore(ForcedJoin);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FORCED.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(prev);
+    f()
 }
 
 /// Read and reset this thread's [`JoinStats`] (what the tests assert on).
@@ -220,32 +254,52 @@ pub(super) fn join<'q>(
             return Err(None);
         }
     };
-    // What the block's cheapest pattern holds: an outer side with more rows
-    // than that is better met with the block evaluated whole. A constant the
-    // file does not have makes the block empty.
-    let est = {
+    // Bound join or block first, by bytes. Evaluating the block whole reads at
+    // least what its patterns' tiles weigh (`scan`); a bound lookup costs a
+    // tile or two per pattern plus the dictionary chunks of the terms
+    // (`PROBE_BYTES_PER_PATTERN`, measured: 636 organisations looked up in a
+    // 30 MB file with two patterns read 6.7 MB, where scanning both patterns
+    // whole read 2.7 MB). So the outer side may send `scan / probe` distinct
+    // tuples before the block is better evaluated whole. A constant the file
+    // lacks makes the block empty (0 bytes: the block is "evaluated" at once).
+    let scan = {
         let rctx = query_ctx(&remote, &sel);
-        crate::bgp::bgp_min_estimate(&rctx, remote.default_index(), patterns).unwrap_or(0.0)
+        crate::bgp::bgp_scan_bytes(&rctx, remote.default_index(), patterns).unwrap_or(0)
     };
+    let probe = PROBE_BYTES_PER_PATTERN * patterns.len() as u64;
+    let budget = ((scan / probe.max(1)) as usize).saturating_add(1);
     if std::env::var_os("RETE_TRACE_SERVICE").is_some() {
-        eprintln!("[service] {endpoint}: block estimate {est}");
+        eprintln!("[service] {endpoint}: block scan {scan} B, {probe} B per outer tuple");
     }
-    let want = (est.ceil() as usize).saturating_add(1);
-    let cap = want.min(PULL_CAP);
+    let forced = FORCED.with(std::cell::Cell::get);
+    let cap = match forced {
+        ForcedJoin::BlockFirst => 0,
+        ForcedJoin::Bound => PULL_CAP,
+        ForcedJoin::Auto => budget.min(PULL_CAP),
+    };
     let mut it = eval_plan_iter(ctx, index, nf, outer);
     let mut head: Vec<Row> = Vec::new();
+    let mut keys: HashSet<Key> = HashSet::new();
     let exhausted = loop {
         crate::guard::check();
-        if head.len() >= cap {
+        if keys.len() >= cap {
             break false;
         }
         match it.next() {
-            Some(r) => head.push(r),
+            Some(r) => {
+                keys.insert(shared.iter().map(|(_, s)| r[*s].clone()).collect());
+                head.push(r);
+            }
             None => break true,
         }
     };
     let left: RowIter<'q> = Box::new(head.into_iter().chain(it));
-    if !exhausted && want <= PULL_CAP {
+    // Past the budget the outer side is larger than the block is worth probing
+    // for. Past the pull cap with the budget still unspent, the outer side is
+    // unknown: probe in batches, which holds nothing.
+    if !exhausted
+        && (forced == ForcedJoin::BlockFirst || (forced == ForcedJoin::Auto && budget <= PULL_CAP))
+    {
         count(|s| s.block_first += 1);
         return Err(Some(left));
     }

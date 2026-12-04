@@ -9,9 +9,9 @@ use std::sync::{Arc, Mutex};
 
 use rete_core::ingest::{assemble_dataset_with_opts, RawQuad};
 use rete_core::{
-    eval_query_with, take_service_join_stats, Binding, BlockCacheReader, Budget, BytesReader,
-    CountingReader, FileServices, QueryLimits, QueryOpts, QueryOutput, Rete, ReteOpener,
-    ServiceClient, SparqlError,
+    eval_query_with, force_service_join, take_service_join_stats, Binding, BlockCacheReader,
+    Budget, BytesReader, CountingReader, FileServices, ForcedServiceJoin, QueryLimits, QueryOpts,
+    QueryOutput, Rete, ReteOpener, ServiceClient, SparqlError,
 };
 
 const P: &str = "PREFIX ex: <http://ex/> ";
@@ -132,6 +132,25 @@ fn rows(rete: &Rete, query: &str) -> Result<BTreeSet<String>, SparqlError> {
 }
 
 fn rows_with(rete: &Rete, query: &str, opts: QueryOpts) -> Result<BTreeSet<String>, SparqlError> {
+    let [auto, bound, block] = [
+        ForcedServiceJoin::Auto,
+        ForcedServiceJoin::Bound,
+        ForcedServiceJoin::BlockFirst,
+    ]
+    .map(|mode| force_service_join(mode, || rows_one(rete, query, opts)));
+    let first = auto.is_ok();
+    assert!(
+        bound.is_ok() == first && block.is_ok() == first,
+        "strategies disagree on success: {auto:?} / {bound:?} / {block:?}"
+    );
+    if first {
+        assert_eq!(auto.as_ref().unwrap(), bound.as_ref().unwrap());
+        assert_eq!(auto.as_ref().unwrap(), block.as_ref().unwrap());
+    }
+    auto
+}
+
+fn rows_one(rete: &Rete, query: &str, opts: QueryOpts) -> Result<BTreeSet<String>, SparqlError> {
     match eval_query_with(rete, &format!("{P}{query}"), opts)? {
         QueryOutput::Select(vars, rows) => Ok(rows
             .iter()
@@ -175,9 +194,11 @@ fn outer_bindings_join_the_file() {
             "\"Cy\" <http://ex/work/c>",
         ])
     );
-    // A file this small is one tile per pattern, so every estimate is the tile.
+    // A file this small is not worth probing (its block weighs less than one
+    // lookup): the block is evaluated first, and forced bound gives the same
+    // rows (`rows` ran all three).
     let st = take_service_join_stats();
-    assert_eq!((st.block_first, st.bound_batches), (0, 1), "{st:?}");
+    assert!(st.block_first >= 1 && st.bound_batches >= 1, "{st:?}");
     // The same answer as the one graph holding both files' triples.
     let truth = merged_truth("SELECT ?n ?w WHERE { ?p ex:name ?n . ?p ex:wrote ?w }");
     assert_eq!(got, truth);
@@ -194,7 +215,7 @@ fn a_small_outer_side_is_looked_up_not_scanned() {
     .unwrap();
     assert_eq!(got, set(&["<http://ex/work/a>", "<http://ex/work/b>"]));
     let st = take_service_join_stats();
-    assert_eq!((st.block_first, st.bound_batches), (0, 1), "{st:?}");
+    assert!(st.bound_batches >= 1, "{st:?}");
 }
 
 #[test]
@@ -227,7 +248,7 @@ fn a_block_of_several_patterns_joins_inside_the_file() {
         set(&["\"Ann\" \"Alpha\"", "\"Ann\" \"Beta\"", "\"Cy\" \"Gamma\""])
     );
     let st = take_service_join_stats();
-    eprintln!("several patterns: {st:?}");
+    assert!(st.bound_batches >= 1, "{st:?}");
 }
 
 #[test]
@@ -438,7 +459,10 @@ fn an_endpoint_is_not_mistaken_for_a_file_and_the_verdict_is_cached() {
     ));
     let q = "SELECT ?w WHERE { SERVICE <http://remote.test/sparql> { ?p ex:wrote ?w } }";
     for _ in 0..3 {
-        assert_eq!(rows(&a, q).unwrap(), set(&["<http://ex/work/endpoint>"]));
+        assert_eq!(
+            rows_one(&a, q, QueryOpts::default()).unwrap(),
+            set(&["<http://ex/work/endpoint>"])
+        );
     }
     assert_eq!(endpoint.seen.lock().unwrap().len(), 3);
     assert_eq!(opens.load(Ordering::SeqCst), 1, "one probe, then cached");
@@ -479,7 +503,7 @@ fn the_files_reads_count_against_the_querys_limits() {
             &iri(&format!("work/x{i}")),
         ));
     }
-    let (a, _) = a_with(vec![(B.to_string(), build(big))]);
+    let image = build(big);
     let query =
         format!("SELECT ?n ?w WHERE {{ ?p ex:name ?n . SERVICE <{B}> {{ ?p ex:wrote ?w }} }}");
     let tiny = QueryOpts {
@@ -489,10 +513,19 @@ fn the_files_reads_count_against_the_querys_limits() {
         },
         ..QueryOpts::default()
     };
-    match rows_with(&a, &query, tiny) {
-        Err(SparqlError::Budget(e)) => assert_eq!(e.budget, Budget::FetchedBytes),
-        other => panic!("{other:?}"),
+    // Under each strategy, on a cold file (a warm cache would read nothing).
+    for mode in [
+        ForcedServiceJoin::Auto,
+        ForcedServiceJoin::Bound,
+        ForcedServiceJoin::BlockFirst,
+    ] {
+        let (a, _) = a_with(vec![(B.to_string(), image.clone())]);
+        match force_service_join(mode, || rows_one(&a, &query, tiny)) {
+            Err(SparqlError::Budget(e)) => assert_eq!(e.budget, Budget::FetchedBytes, "{mode:?}"),
+            other => panic!("{mode:?}: {other:?}"),
+        }
     }
+    let (a, _) = a_with(vec![(B.to_string(), image)]);
     // A block evaluated whole holds its rows against the same budget.
     let held = QueryOpts {
         limits: QueryLimits {
@@ -522,7 +555,7 @@ fn the_files_reads_count_against_the_querys_limits() {
 /// tiles that hold their terms, not the file.
 #[test]
 fn a_bound_join_reads_the_matching_tiles_not_the_file() {
-    let n: usize = 60_000;
+    let n: usize = 200_000;
     let mut big: Vec<RawQuad> = Vec::new();
     for i in 0..n {
         big.push(q(
@@ -530,17 +563,12 @@ fn a_bound_join_reads_the_matching_tiles_not_the_file() {
             "wrote",
             &iri(&format!("work/{i}")),
         ));
-        big.push(q(
-            &iri(&format!("work/{i}")),
-            "title",
-            &lit(&format!("title number {i}")),
-        ));
     }
     let image = build(big);
     let counter = Arc::new(CountingReader::new(BytesReader(Arc::from(image.clone()))));
 
     let mut outer: Vec<RawQuad> = Vec::new();
-    let picks: Vec<usize> = (0..20).map(|k| k * 2_900 + 17).collect();
+    let picks: Vec<usize> = (0..20).map(|k| k * 9_900 + 17).collect();
     for &i in &picks {
         outer.push(q(
             &iri(&format!("person/{i}")),
@@ -562,7 +590,7 @@ fn a_bound_join_reads_the_matching_tiles_not_the_file() {
 
     let opened = counter.bytes_read();
     let query = "SELECT ?n ?w WHERE { ?p ex:name ?n . SERVICE <urn:big> { ?p ex:wrote ?w } }";
-    let got = rows(&a, query).unwrap();
+    let got = rows_one(&a, query, QueryOpts::default()).unwrap();
     assert_eq!(got.len(), picks.len());
     let st = take_service_join_stats();
     assert!(st.bound_batches >= 1 && st.block_first == 0, "{st:?}");
@@ -617,9 +645,10 @@ fn a_selective_block_is_evaluated_before_a_larger_outer_side() {
         ),
     );
     a.set_service_client(Box::new(services));
-    let got = rows(
+    let got = rows_one(
         &a,
         "SELECT ?n WHERE { ?p ex:name ?n . SERVICE <urn:big> { ?p ex:wrote <http://ex/work/4200> } }",
+        QueryOpts::default(),
     )
     .unwrap();
     assert_eq!(got, set(&["\"N420\""]));
