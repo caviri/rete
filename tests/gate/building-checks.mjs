@@ -38,6 +38,8 @@ export const BUILDING_CHECKS = [
   ["check_building_thermalcam", "FZK-Haus thermal camera: the image from the thermal model, its range, locking, the palette, es and de", 300000],
   ["check_building_trees", "FZK-Haus tree detail: branch skeletons and fallen leaves", 300000],
   ["check_building_year", "FZK-Haus year overview: the 365-day sheet, its channels, the estimates, the partner year, the colours, es and de", 300000],
+  ["check_building_marks", "FZK-Haus problem marks: through the walls by default, only in sight as an option, all of them with x-ray, the Display switch, es and de", 300000],
+  ["check_building_phone", "FZK-Haus on a phone: starts at low and still, the note that a desktop shows more, portrait framing, picking through the proxy layer, a touch drag, no WebGL", 300000],
   ["check_building_depth", "FZK-Haus depth: a detail a few mm in front of a body stays in front from 5 to 250 m in every mode and drawing, the near plane, the near-coplanar pairs", 600000],
   ["check_building_dashboard", "FZK-Haus dashboard: the shell, menus, links, the inspector, memory over ten rounds, timing, themes, phone widths, no services", 2700000],
 ];

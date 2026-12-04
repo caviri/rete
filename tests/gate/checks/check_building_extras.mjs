@@ -1,8 +1,8 @@
 // Crouching, the camera held to the face, and the television's picture in the FZK-Haus viewer (docs/building/walk.js, tools.js, photos-boot.js, tv-live.js, i18n/extras.js).
-// Crouch (Left Ctrl, Cmd or C hold; a tap of Ctrl/Cmd toggles; Shift is still run): the eye eases from 1.65 m down to 1.0 m without a jump (bounded step per frame), the walk is
+// Crouch (Left Ctrl or C hold; a tap of Ctrl toggles; Cmd does not crouch; Shift is still run): the eye eases from 1.65 m down to 1.0 m without a jump (bounded step per frame), the walk is
 // 45 % of its speed (distance over simulated time), the release restores the eye, under a low roof slope (a point where the standing walker is blocked and the crouched one is not)
 // the walker stays down after the release and stands up outside; the crouch is frozen in the air, ignored while flying (Ctrl stays fast, Shift stays down), and ended by the stair climb;
-// Ctrl+W is prevented, Cmd keyup drops the held keys, a beforeunload question is armed only while Ctrl/Cmd/C is held.
+// Ctrl+W is prevented, Cmd keyup drops the held keys, a beforeunload question is armed only while Ctrl or C is held.
 // Camera: with the camera instrument held, the right button held raises the body to the eye (centred, quarter turn, the screen fills most of the view height), the viewfinder is the
 // live view (its canvas changes when the view turns), a picture taken while raised has no camera body in it, the release lowers it and restores the fov.
 // Television: off / standby / unpowered (breaker tripped): no picture, no ticker; on and powered: a canvas that changes while the page animates and is frozen with animation off, an idle
@@ -105,10 +105,10 @@ const main = async () => {
   // Cmd: the keyup drops every held key
   await home();
   const mc = await ev(async () => {
-    const X = window.__ex, A = window.reteBuilding; X.kd("w", "KeyW"); X.kd("Meta", "MetaLeft"); const c = await X.waitFor(() => A.walk.info().crouch > 0.99, 4000); await new Promise((r) => setTimeout(r, 400));
+    const X = window.__ex, A = window.reteBuilding; X.kd("w", "KeyW"); X.kd("Meta", "MetaLeft"); await new Promise((r) => setTimeout(r, 500)); const c = A.walk.info().crouch;
     X.ku("Meta", "MetaLeft"); await new Promise((r) => setTimeout(r, 150)); const r = await X.run(600); return { c, dist: r.dist, crouchAfter: await X.waitFor(() => A.walk.info().crouch === 0, 4000) };
   });
-  check(mc.c && mc.dist < 0.03 && mc.crouchAfter, "Cmd crouches; its keyup clears the held W (no stuck key) and stands up: " + JSON.stringify(mc));
+  check(mc.c === 0 && mc.dist < 0.03 && mc.crouchAfter, "Cmd does not crouch; its keyup clears the held W (no stuck key): " + JSON.stringify(mc));
   // jump: the crouch is frozen in the air (decision), flight ignores it
   await home();
   const jp = await ev(async () => {

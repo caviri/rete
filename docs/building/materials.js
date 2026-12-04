@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { app } from './app.js';
 import { colOf } from './classes.js';
-import { BatchSet, PROXY } from './batch.js';
+import { BatchSet, PROXY, asProxy } from './batch.js';
 import { roomName } from './classes.js';
 
 // ---------- small helpers ----------
@@ -245,7 +245,7 @@ export function applyMaterials(rooms) {
       o.userData.guid = guid;
       const spec = specFor(node, o);
       const geom = prepGeometry(o.geometry, spec.classify, spec.roofUV);
-      o.geometry.dispose(); o.geometry = geom; o.material = PROXY; o.castShadow = o.receiveShadow = false;
+      o.geometry.dispose(); o.geometry = geom; asProxy(o); o.castShadow = o.receiveShadow = false;
       const soft = node && (node.k === 'Space' || node.c === 'IfcOpeningElement');
       const moving = !!o.userData.moving;
       o.userData.alpha = spec.parts[0].alpha; o.userData.descs = { spec, soft, node };
@@ -335,7 +335,7 @@ export function buildRoomDecor(rooms) {
     if (r.storey === 0) {
       const spec = FLOOR[r.label] || ['planks', '#b8884f'];
       const base = spec[0] === 'planks' ? TX.planks(spec[1], 1.2) : TX.tiles(spec[1], spec[2] || '#8f8c85', 1.2);
-      const f = new THREE.Mesh(new THREE.PlaneGeometry(size.x - 0.03, size.y - 0.03), PROXY);   // 1.5 cm short of each wall, so neighbouring floors never overlap
+      const f = asProxy(new THREE.Mesh(new THREE.PlaneGeometry(size.x - 0.03, size.y - 0.03), PROXY));   // 1.5 cm short of each wall, so neighbouring floors never overlap
       f.position.set((r.box.min.x + r.box.max.x) / 2, (r.box.min.y + r.box.max.y) / 2, r.floorZ + 0.012);
       f.userData.storey = r.storey; f.name = 'floor-' + r.label;
       floors.add(f);

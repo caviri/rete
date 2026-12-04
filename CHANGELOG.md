@@ -47,6 +47,17 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Changed
 
+- **The FZK-Haus page on a phone.** It draws nothing while nobody touches
+  it at low quality (it drew about 40 frames a second before), a frame
+  costs about a third less CPU, the house fits a portrait screen, and low
+  quality is sharper on dense screens. A phone gets a note, once, that the
+  page works there and a desktop shows more. A browser without WebGL is
+  told so in words. In first person, crouch is Left Ctrl or C: Cmd no
+  longer crouches.
+- **FZK-Haus: problem marks only in sight.** A Display switch hides the X
+  of a device without supply when the device is behind a wall, a floor or
+  the roof. Off by default: the marks show through walls as before.
+
 - **A query of two parts, each starting at its own constant, joins them as
   two halves.** Two tables compared by territory and period (`?s1 :table <T1>
   ; :territory ?t . ?o1 :series ?s1 ; :period ?p` and the same for `<T2>`)

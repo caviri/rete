@@ -2,7 +2,7 @@
 // Keys are the English texts passed to t().
 export default {
   es: {
-    'W A S D move · Shift run · Ctrl/⌘ or C crouch · Space jump · Space ×2 fly · mouse look · click or E use · 1–9 tools · Tab more · T stick · right click menu · X or Esc free the mouse · F leave': 'W A S D mover · Mayús correr · Ctrl/⌘ o C agacharse · Espacio saltar · Espacio ×2 volar · ratón mirar · clic o E usar · 1–9 herramientas · Tab más · T fijar · clic derecho menú · X o Esc liberan el ratón · F salir',
+    'W A S D move · Shift run · Ctrl or C crouch · Space jump · Space ×2 fly · mouse look · click or E use · 1–9 tools · Tab more · T stick · right click menu · X or Esc free the mouse · F leave': 'W A S D mover · Mayús correr · Ctrl o C agacharse · Espacio saltar · Espacio ×2 volar · ratón mirar · clic o E usar · 1–9 herramientas · Tab más · T fijar · clic derecho menú · X o Esc liberan el ratón · F salir',
     'No antenna outlet': 'Sin toma de antena', 'FZK-Haus from above, a slow turn': 'FZK-Haus desde arriba, un giro lento',
     'Weather forecast': 'Previsión del tiempo', 'No weather source is active': 'Ninguna fuente meteorológica activa',
     'today {lo} to {hi} °C': 'hoy de {lo} a {hi} °C', 'wind {v} m/s': 'viento {v} m/s', 'rain {v} mm/h': 'lluvia {v} mm/h',
@@ -18,7 +18,7 @@ export default {
     'Rete Aerial': 'Rete Antena', 'Rete Weather': 'Rete Tiempo', 'Rete Test': 'Rete Ajuste', 'House monitor': 'Monitor de la casa',
   },
   de: {
-    'W A S D move · Shift run · Ctrl/⌘ or C crouch · Space jump · Space ×2 fly · mouse look · click or E use · 1–9 tools · Tab more · T stick · right click menu · X or Esc free the mouse · F leave': 'W A S D gehen · Umschalt rennen · Strg/⌘ oder C ducken · Leertaste springen · Leertaste ×2 fliegen · Maus umsehen · Klick oder E benutzen · 1–9 Werkzeuge · Tab mehr · T anbringen · Rechtsklick Menü · X oder Esc geben die Maus frei · F verlassen',
+    'W A S D move · Shift run · Ctrl or C crouch · Space jump · Space ×2 fly · mouse look · click or E use · 1–9 tools · Tab more · T stick · right click menu · X or Esc free the mouse · F leave': 'W A S D gehen · Umschalt rennen · Strg oder C ducken · Leertaste springen · Leertaste ×2 fliegen · Maus umsehen · Klick oder E benutzen · 1–9 Werkzeuge · Tab mehr · T anbringen · Rechtsklick Menü · X oder Esc geben die Maus frei · F verlassen',
     'No antenna outlet': 'Keine Antennendose', 'FZK-Haus from above, a slow turn': 'FZK-Haus von oben, eine langsame Drehung',
     'Weather forecast': 'Wettervorhersage', 'No weather source is active': 'Keine Wetterquelle aktiv',
     'today {lo} to {hi} °C': 'heute {lo} bis {hi} °C', 'wind {v} m/s': 'Wind {v} m/s', 'rain {v} mm/h': 'Regen {v} mm/h',

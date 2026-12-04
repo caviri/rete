@@ -200,7 +200,7 @@ let mm = null;
 function markerMat() {
   if (mm) return mm; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
   g.fillStyle = 'rgba(20,24,34,.9)'; g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill(); g.strokeStyle = '#ff5a5a'; g.lineWidth = 6; g.stroke(); g.fillStyle = '#ff5a5a'; g.font = '700 38px system-ui'; g.textAlign = 'center'; g.fillText('!', 32, 46);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; mm = new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, fog: false }); return mm;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; mm = markMaterial(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, fog: false })); return mm;
 }
 
 // ---------- actions ----------

@@ -242,7 +242,7 @@ changes made in the page into steps. Only the scenarios of the data travel in th
 
 ## Keys
 
-`F` first person (the first entry is at the garden gate, facing the front door; later entries return to where you left), `WASD` and the mouse, `Shift` run, `Space` jump, double `Space` fly, `Ctrl`, `Cmd` or `C` crouch, `X` frees the mouse and a click captures it again,
+`F` first person (the first entry is at the garden gate, facing the front door; later entries return to where you left), `WASD` and the mouse, `Shift` run, `Space` jump, double `Space` fly, `Ctrl` or `C` crouch, `X` frees the mouse and a click captures it again,
 `E` or a click uses what is under the crosshair, `1` to `9` and `Tab` the hotbar (the wheel too), `T` sticks the instrument in the hand on a surface, `R`, `N`, `G`, `V` act on the instrument in the hand (phone: next app, network, GPS, radio),
 `P` takes a picture, `Shift+P` takes one and opens it to draw on, hold `L` for the names on the horizon (room names are in View and Display), `G Y` the year overview, `G B` the Materials tab, `G M` the terminal, `Ctrl+K` or `/` the command palette, `Z` focus the viewport, `H` reset the view, `?` the full list (`commands.js` is the one table).
 
@@ -292,8 +292,8 @@ through Mesa) a new shader program is slow to build: the selections of the ready
 
 ## Tests
 
-`tests/gate/checks/check_building*.mjs` holds 39 checks. CI runs one, `check_building_static` (no browser: modules, imports, es/de keys, the check files, the page's
-files and data versions). The 38 browser checks run locally before a PR: `bash tests/gate/run-building.sh` (on the GPU; `--swiftshader` without one) runs all of
+`tests/gate/checks/check_building*.mjs` holds 41 checks. CI runs one, `check_building_static` (no browser: modules, imports, es/de keys, the check files, the page's
+files and data versions). The 40 browser checks run locally before a PR: `bash tests/gate/run-building.sh` (on the GPU; `--swiftshader` without one) runs all of
 them, the dashboard and `check_building_depth.mjs` included, and prints the table to paste in the PR; `tests/gate/building-checks.mjs` lists them with what each
 covers and its time limit. `FZK_GL=gpu` (in `_fzk_data.mjs`: every check takes its browser flags from there) uses the GPU, unset SwiftShader; each run prints the
 WebGL renderer it got. On the GPU the whole suite takes about half an hour (two at a time; the dashboard about 8 minutes); in SwiftShader about an hour (two at
@@ -598,6 +598,46 @@ The shadow map is redrawn only when the sun moves, a door or window moves or som
 (`autoUpdate` is off) and its camera is fitted to the house each time. Lights are never added or removed (intensity 0 instead),
 so the shader programs stay the same through day, night, lights and layers.
 
+## Problem marks (`marks.js`)
+
+The red X over a device without supply, the amber pause over one that rests and the "!" over what lost its support are sprites drawn over
+everything, so they show through walls. Display has a switch, **Problem marks only in sight** (`set_display marksight=on`, `app.marks.set({ sightOnly })`,
+off by default): a mark then shows only where its thing can be seen, and one behind a wall, a floor or the roof is hidden. The marks test depth
+while it is on; a mark sits on or in a wall, so its depth is pulled 12 cm toward the camera (the picture does not move). With x-ray on every
+mark shows. The red tint of the cables a scenario affects is not a mark and is not changed by the switch.
+
+## Phones
+
+A phone (`app.isPhone()`: a touch device whose screen is under 600 px on its short side) starts at **low**. Low on a dense screen with 6 cores
+or more draws at 1.5 device pixels, not 1 (at 1 it is blocky on a 2.6x screen); a phone that then keeps missing 20 fps goes back to 1. The
+first time, `small-screen.js` shows a note that the page works there and a desktop shows more of it (closed once, it stays closed:
+`localStorage` `fzk.phoneNote`). `frameAll` steps the camera back on a portrait screen so the house fits the width. Without WebGL the loading
+line says so in words. When the browser gives a lost WebGL context back, the page draws once more (it draws only when something changed).
+
+What made the page slow there, measured 2026-12-04 in Chromium's phone emulation (412 x 915 at 2.625, touch, CPU slowed 4x; the GPU of the
+workstation, so these are the CPU's share of a frame, not a phone's frame rate):
+
+| What | Before | After |
+|---|---|---|
+| Frames drawn in 5 s with nobody touching the page, at low | about 190 | 0 |
+| A one-finger drag, 90th percentile of the frame interval | 67 to 83 ms | 33 ms |
+| `scene.updateMatrixWorld()` | 6.5 ms | 1.6 ms |
+| GPU geometries | 2,154 | 598 |
+
+- **Still means still.** At a level whose `fps` is 0 (low) the flag, the weathervane, the weather station's rotor, the stove, the pool and the
+  flow pulses no longer run their tickers (`scenery.get().still`); the vane and the covers go straight to where they belong. A change of level
+  emits `scenery` so they start again above low.
+- **Matrices.** `Object3D.updateMatrix` is replaced (scene.js) by one that composes only when position, rotation, scale or parent changed. Most
+  of the 5,400 objects never move.
+- **Proxies off the cameras' layer.** The 2,000 pick proxies (batch.js `asProxy`) are on layer 1, which no camera has, so the renderer steps
+  over them and never uploads their geometry. Every `Raycaster` gets the layer (patched in batch.js), so picking, the walker and the thermal
+  rays are unchanged. The thermal camera, which draws the house from its proxies, calls `drawProxies(true)` around its pass.
+- **No search of the scene per frame.** rooms.js looked `statevarColour` up by name in the whole scene before every frame; it keeps the group now.
+- **No ray cast under a drag.** The hover pick ran on every pointer move, also while a finger or a held button was turning the camera.
+
+Not measured on a real phone: the numbers above come from emulation. `preserveDrawingBuffer` (needed by the four-view layout) is still on;
+on a phone's GPU it has a cost that this set-up cannot measure.
+
 ## Scenery
 
 `scenery.js`: a dithered sky dome (Bayer 8x8 anchored to screen pixels; strength is a setting), the sun disc (about 2.5 degrees
@@ -661,11 +701,11 @@ stay part of the wall. Circle of 0.25 m, 4 cm steps, slide along walls. Upper fl
 ray up must leave 1.75 m under the roof. The stair is a trigger: E nearby plays a climb of about 4 s (onto the stair, its 3 s of turns, off to
 the exit, each leg eased so the camera never jumps).
 
-**Crouch** (walk.js): hold Left Ctrl, Cmd or C, or tap Ctrl/Cmd to toggle. The eye eases 0.65 m down in 0.15 s (`W.cr`, the one eye height the walker writes), the
+**Crouch** (walk.js): hold Left Ctrl or C, or tap Ctrl to toggle (Cmd is not a crouch key). The eye eases 0.65 m down in 0.15 s (`W.cr`, the one eye height the walker writes), the
 body band and the headroom under a roof slope shrink with it (`blocked(x, y, storey, top)`), the walk is 45 % of its speed. Standing up needs the full headroom
 (`canStand`): under a low slope the walker stays down. Shift is unchanged (run). In the air the crouch is frozen, while flying Ctrl stays "fast", the stair
-climb starts from the crouched eye and ends standing. Browsers: Ctrl+W / Cmd+W closes the tab and a page cannot prevent it outside fullscreen, so a `beforeunload`
-question is armed while Ctrl/Cmd/C is held in first person, the Keyboard Lock API takes W A S D T N Q Space in fullscreen, and C is the safe key. Cmd keyup clears the held
+climb starts from the crouched eye and ends standing. Browsers: Ctrl+W closes the tab and a page cannot prevent it outside fullscreen, so a `beforeunload`
+question is armed while Ctrl or C is held in first person, the Keyboard Lock API takes W A S D T N Q Space in fullscreen, and C is the safe key. Cmd keyup clears the held
 keys (macOS sends none for other keys under Cmd); Ctrl+click is not a context menu while crouched in the lock. `app.walk.info().crouch` is 0..1.
 
 **Swimming** (swim.js, hooks in walk.js): walking onto the open pool drops the walker in (normal gravity, a splash), then the eye floats 0.14 m above the live water level (never under it, no diving; Ctrl/C ignored, Space a small push, double Space flies off). The head bobs: breathing (+-3 cm, 0.4 Hz) when still, a stroke (+-5-6 cm, about 1 Hz, faster with Shift) while swimming at 40 % (Shift 60 %) of the walking speed; only the eye height moves, reduced motion switches it off. The basin walls hold the swimmer; keep moving against a wall for 0.3 s, or at the ladder at once, to climb out (the walker owns the camera during the rise). A closed cover is a low obstacle at the coping and is refused while someone swims (pool.js: cfg.hold, occupied()); frozen water carries the walker. app.walk.swimming(), app.walk.info().swimming, event swim.

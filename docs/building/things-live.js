@@ -25,7 +25,7 @@ export function dynExtra(t, s, { refresh }) {
 export function initThings(svc, data) {
   const nodes = svc.nodes, byType = ty => nodes.filter(t => t.d.type === ty);
   const clock = { t: 0 };
-  const animOk = () => { const sc = app.scenery && app.scenery.get && app.scenery.get(); let red = false; try { red = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* none */ } return !!(sc && sc.on && sc.animate) && !red && !document.hidden; };
+  const animOk = () => { const sc = app.scenery && app.scenery.get && app.scenery.get(); let red = false; try { red = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* none */ } return !!(sc && sc.on && sc.animate && !sc.still) && !red && !document.hidden; };
   // ---- the stove ----
   const lights = new THREE.Group(); lights.name = 'svcThingLights'; app.scene.add(lights);
   const stoves = byType('wood-stove').map(t => {

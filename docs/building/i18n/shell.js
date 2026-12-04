@@ -55,6 +55,12 @@ export default {
     'FZK-Haus 3D Explorer — a building as a knowledge graph': 'FZK-Haus 3D Explorer: un edificio como grafo de conocimiento',
     'could not load the 3D model.': 'no se pudo cargar el modelo 3D.',
     'Something went wrong: {error}': 'Algo ha salido mal: {error}',
+    // marks.js, display-panel.js
+    'Problem marks only in sight': 'Marcas de problemas solo a la vista',
+    'The X over a device without supply, the pause sign and the warning over what lost its support are drawn only where the thing itself can be seen: a mark behind a wall, a floor or the roof is hidden. Off, every mark shows through the walls. With x-ray on they all show.': 'La X sobre un aparato sin suministro, la señal de pausa y el aviso sobre lo que ha perdido su apoyo se dibujan solo donde se ve la cosa: una marca detrás de una pared, un suelo o el tejado queda oculta. Desactivado, todas las marcas se ven a través de las paredes. Con rayos X se ven todas.',
+    'This browser or device could not start 3D drawing (WebGL). Try another browser, or open the page on a desktop computer.': 'Este navegador o dispositivo no ha podido iniciar el dibujo 3D (WebGL). Prueba con otro navegador o abre la página en un ordenador.',
+    // small-screen.js
+    'This page works on a phone, but it is made for a bigger screen. On a desktop you get the panels side by side, the keyboard and sharper 3D.': 'Esta página funciona en el móvil, pero está hecha para una pantalla más grande. En un ordenador tienes los paneles uno al lado del otro, el teclado y un 3D más nítido.',
     // menus.js: menus and the command palette
     'Menu': 'Menú',
     'Command palette': 'Paleta de comandos',
@@ -444,7 +450,7 @@ export default {
     'Right-click anything for what it can do': 'Clic derecho sobre cualquier cosa para ver qué puede hacer',
     'Press / to find any command': 'Pulsa / para buscar cualquier comando',
     'Press X to free the mouse while you walk': 'Pulsa X para liberar el ratón mientras caminas',
-    'Hold Ctrl, ⌘ or C to crouch': 'Mantén Ctrl, ⌘ o C para agacharte',
+    'Hold Ctrl or C to crouch': 'Mantén Ctrl o C para agacharte',
     'Press P to take a picture, Shift+P to draw on it': 'Pulsa P para hacer una foto, Mayús+P para dibujar sobre ella',
     'The SPARQL tab can query the house, its services, the weather and the land together': 'La pestaña SPARQL puede consultar a la vez la casa, sus instalaciones, el tiempo y el terreno',
     'Move the day of the year and the trees follow the temperature': 'Mueve el día del año y los árboles siguen la temperatura',
@@ -638,6 +644,12 @@ export default {
     'FZK-Haus 3D Explorer — a building as a knowledge graph': 'FZK-Haus 3D Explorer – ein Gebäude als Wissensgraph',
     'could not load the 3D model.': 'das 3D-Modell konnte nicht geladen werden.',
     'Something went wrong: {error}': 'Etwas ist schiefgelaufen: {error}',
+    // marks.js, display-panel.js
+    'Problem marks only in sight': 'Problemmarken nur in Sicht',
+    'The X over a device without supply, the pause sign and the warning over what lost its support are drawn only where the thing itself can be seen: a mark behind a wall, a floor or the roof is hidden. Off, every mark shows through the walls. With x-ray on they all show.': 'Das X über einem Gerät ohne Versorgung, das Pausenzeichen und die Warnung über dem, was seine Auflage verloren hat, werden nur dort gezeichnet, wo das Ding selbst zu sehen ist: Eine Marke hinter einer Wand, einer Decke oder dem Dach ist verdeckt. Aus: Alle Marken sind durch die Wände zu sehen. Mit Röntgenblick sind alle zu sehen.',
+    'This browser or device could not start 3D drawing (WebGL). Try another browser, or open the page on a desktop computer.': 'Dieser Browser oder dieses Gerät konnte die 3D-Darstellung (WebGL) nicht starten. Versuchen Sie einen anderen Browser oder öffnen Sie die Seite an einem Computer.',
+    // small-screen.js
+    'This page works on a phone, but it is made for a bigger screen. On a desktop you get the panels side by side, the keyboard and sharper 3D.': 'Diese Seite läuft auf dem Handy, ist aber für einen größeren Bildschirm gemacht. Am Computer gibt es die Bereiche nebeneinander, die Tastatur und schärferes 3D.',
     // menus.js: menus and the command palette
     'Menu': 'Menü',
     'Command palette': 'Befehlspalette',
@@ -1027,7 +1039,7 @@ export default {
     'Right-click anything for what it can do': 'Rechtsklick auf ein Ding zeigt, was es kann',
     'Press / to find any command': 'Mit / jeden Befehl finden',
     'Press X to free the mouse while you walk': 'Mit X die Maus beim Gehen freigeben',
-    'Hold Ctrl, ⌘ or C to crouch': 'Strg, ⌘ oder C halten zum Ducken',
+    'Hold Ctrl or C to crouch': 'Strg oder C halten zum Ducken',
     'Press P to take a picture, Shift+P to draw on it': 'Mit P ein Foto machen, mit Umschalt+P darauf zeichnen',
     'The SPARQL tab can query the house, its services, the weather and the land together': 'Der SPARQL-Tab kann Haus, Haustechnik, Wetter und Gelände gemeinsam abfragen',
     'Move the day of the year and the trees follow the temperature': 'Den Tag des Jahres verschieben: die Bäume folgen der Temperatur',

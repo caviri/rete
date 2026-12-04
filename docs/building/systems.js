@@ -7,7 +7,8 @@ import { app } from './app.js';
 import { t as tr, L, dl, lang, searchVariants } from './i18n.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildNode, tubeGeometry, dashedTubeGeometry, runRadius, loopPath, mat, BODY, CEILING, FURNITURE, pvModuleGroup, catenaryPoints, dashGeometry, GZ } from './fixtures.js';
-import { BatchSet, PROXY, FLOW } from './batch.js';
+import { BatchSet, asProxy, FLOW } from './batch.js';
+import { markMaterial } from './marks.js';
 import { structureNodeGroup, initStructure } from './structure.js';
 import { EXACT, WORLD, LIT, GLOW } from './fixtures-things.js';
 import { initThings, dynExtra } from './things-live.js';
@@ -141,14 +142,14 @@ export function initSystems(data) {
     const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
     g.fillStyle = 'rgba(20,24,34,.85)'; g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill(); g.strokeStyle = '#ff6b5b'; g.lineWidth = 6; g.stroke();
     g.beginPath(); g.moveTo(21, 21); g.lineTo(43, 43); g.moveTo(43, 21); g.lineTo(21, 43); g.stroke();
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, fog: false });
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return markMaterial(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, fog: false }));
   })();
   // the same disc in amber with two bars (a pause): the thing has no supply because something upstream rests that way in the data (the anemometer's plug is out until the user connects it), not because it failed
   const markerRestMat = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
     g.fillStyle = 'rgba(20,24,34,.85)'; g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill(); g.strokeStyle = '#f0b44a'; g.lineWidth = 6; g.stroke();
     g.fillStyle = '#f0b44a'; g.fillRect(22, 20, 7, 24); g.fillRect(35, 20, 7, 24);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, fog: false });
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return markMaterial(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, fog: false }));
   })();
   for (const s of sysList) { const g = new THREE.Group(); g.name = 'svc-' + s.id; sysGroup.set(s.id, g); }
   const underHits = [], UNDER_NODES = new Set(data.nodes.filter(n => n.type === 'pull-box' || /^rain-(soakaway|chamber|infiltration)$/.test(n.type)).map(n => n.id)); /* the rainwater pits are buried: seen only when the ground is see-through */ { const w = data.services && data.services.water; if (w) for (const k of ['stopValve', 'meter', 'streetSource']) if (w[k] && nodeById.get(w[k]) && nodeById.get(w[k]).p[2] < 0) UNDER_NODES.add(w[k]); }   // only what is below the ground (the supplier's meter moved indoors in 2026-11-30)
@@ -297,7 +298,7 @@ export function initSystems(data) {
     const set = m.userData.under ? sbU : sb;
     const el = set.element(m, { dynamic: lever, src: m });
     set.addPart(el, m.geometry, set.localMatrix(m), { map: lv.map || null, color: lv.color.clone(), rough: lv.roughness, metal: lv.metalness, alpha: lv.transparent ? lv.opacity : 1, side: THREE.FrontSide, env: !!lv.envMap, envBase: lv.envMapIntensity || 0.3, cast: !!m.userData.cast, snow: m.userData.pvSub != null, receive: true, offset: t.unknown ? 7 : t.kind === 'run' ? RUN_OFFSETS[t.zr] : m.userData.offset != null ? m.userData.offset : m.userData.cast && !m.userData.pv && (m.userData.zi || 0) >= 0 ? 0 : m.userData.zi || 0, flow: m.userData.noFlow ? null : flowSpec(t) });   // runs sit behind fixtures; unknown boxes behind everything; a fixture's groups in their depth order (fixtures.js Kit.finish)
-    m.userData.el = el; m.material = PROXY; m.castShadow = false;
+    m.userData.el = el; asProxy(m); m.castShadow = false;
   } }
   app.house.add(prewallGroup);
   sb.build(); sbU.build();
@@ -446,7 +447,7 @@ export function initSystems(data) {
   const reduced = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
   const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
   const flowVisible = () => { for (const t of flowing) if (shown(t.meshes[0])) return true; return false; };
-  const flowWanted = () => flowEnabled && flowing.size > 0 && !reduced.matches && !document.hidden && (!app.scenery || app.scenery.get().animate) && flowVisible();
+  const flowWanted = () => flowEnabled && flowing.size > 0 && !reduced.matches && !document.hidden && (!app.scenery || (s => s.animate && !s.still)(app.scenery.get())) && flowVisible();
   function stopFlow() { if (flowOff) { flowOff(); flowOff = null; } if (FLOW.show.value) { FLOW.show.value = 0; app.requestRender(); } }
   function syncFlow() {
     const want = flowWanted();
