@@ -189,6 +189,8 @@ jobs:
           cp docs/engine/rete_wasm.js docs/engine/rete_wasm_bg.wasm \
             "dist/$name/docs/engine/"
           cp docs/rete_wasm_async.js docs/rete_wasm_async.wasm \
+            docs/rete_wasm_threads.js docs/rete_wasm_threads_bg.wasm \
+            docs/rete_wasm_threads_worker.js \
             docs/wasm-build.json "dist/$name/docs/"
           cp crates/rete-wasm/README.md LICENSE CHANGELOG.md "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
