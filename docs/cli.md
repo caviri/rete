@@ -1891,12 +1891,19 @@ engine. Supports `MATCH … [WHERE …] RETURN … [LIMIT n]`: node patterns
 property path `REL+`, one-or-more), simple `WHERE` comparisons on a property
 (`a.age > 30`) or identity (`a = <iri>`) joined by `AND`/`OR`, and `RETURN` of
 variables and/or properties. Writes, `OPTIONAL MATCH`, `WITH`, aggregations,
-relationship variables/properties, and multiple labels are rejected with a clear
-error. See [compatibility](compatibility.md) for the full subset and the
-name→IRI convention. With `--json`, emit standard SPARQL Results JSON.
+`ORDER BY`, relationship variables/properties, and multiple labels are rejected
+with a clear error, and so is a variable that `MATCH` does not bind. See
+[compatibility](compatibility.md#could-it-speak-cypher-too) for the full subset.
+With `--json`, emit standard SPARQL Results JSON.
 
 A bare label/relationship/property name `X` maps to `<BASE + X>`, where `BASE`
-defaults to `http://ex/` and is overridable with `--base`.
+defaults to `http://ex/` and is overridable with `--base`. A full IRI in
+backticks (`` (a:`http://xmlns.com/foaf/0.1/Person`) ``) or `<iri>` is used as
+written. `MATCH (n) RETURN n` returns each node with at least one triple once,
+and text comparisons match the lexical form, so `"Alice"@en` matches `"Alice"`.
+`//` comments and a trailing `;` are accepted. The playground's
+[Cypher tab](playground-guide.md#cypher) uses the same translator and looks names
+up in the file's schema instead of a base.
 
 ```sh
 rete cypher deps.rete "MATCH (a:Application) RETURN a"

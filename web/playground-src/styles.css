@@ -3793,3 +3793,40 @@ a.card-chip-iri:hover { border-color: var(--accent); }
   background: var(--tint-blue);
   color: var(--tint-blue-fg);
 }
+
+/* ── Cypher mode ────────────────────────────────────────────────────────────
+   The SPARQL console's panel in a second language: setMode() puts
+   body.lang-cypher on, and each language's own parts carry data-lang. */
+body:not(.lang-cypher) [data-lang="cypher"] { display: none !important; }
+body.lang-cypher [data-lang="sparql"] { display: none !important; }
+.cy-names { display: grid; gap: 5px; margin: 8px 0 0; font-size: 12px; }
+.cy-names:empty { display: none; }
+.cy-names-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
+.cy-names-kind {
+  flex: 0 0 96px; font-size: 9px; font-weight: 800; letter-spacing: .05em;
+  text-transform: uppercase; color: var(--muted);
+}
+.cy-name {
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink);
+  padding: 2px 9px; cursor: pointer; font: 12px 'Cascadia Mono','SF Mono',Consolas,ui-monospace,monospace;
+  max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cy-name:hover { border-color: var(--accent); color: var(--accent-dark); }
+.cy-name .cy-count { color: var(--muted); font-size: 10.5px; margin-left: 4px; }
+.cy-names-note { color: var(--muted); }
+.cy-sparql { margin: 8px 0 4px; border: 1px solid var(--code-border); border-radius: 8px; background: var(--code); }
+.cy-sparql > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px 4px 10px;
+  cursor: pointer; font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--muted);
+}
+.cy-sparql > summary .ed-tool { text-transform: none; letter-spacing: 0; font-size: 11.5px; padding: 3px 9px; }
+.cy-sparql-text {
+  margin: 0; padding: 4px 12px 10px; white-space: pre-wrap; word-break: break-word; max-height: 180px; overflow: auto;
+  font: 12px/1.5 'Cascadia Mono','SF Mono',Consolas,ui-monospace,monospace; color: var(--ink);
+}
+.cy-sparql-text.cy-err { color: var(--bad); }
+.cy-help ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.55; }
+.cy-help-code {
+  margin: 6px 0 0; padding: 7px 9px; border: 1px solid var(--code-border); border-radius: 7px; background: var(--code);
+  font: 11.5px/1.5 'Cascadia Mono','SF Mono',Consolas,ui-monospace,monospace; white-space: pre-wrap;
+}

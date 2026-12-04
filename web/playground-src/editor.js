@@ -16,7 +16,7 @@
 // view-only; the query is always `view.state.doc` (mirrored to textarea.value).
 //
 // API (on window for the baked app.js):
-//   PlaygroundEditor.enhance(id, lang, ctx)   // lang: "sparql" | "ttl"
+//   PlaygroundEditor.enhance(id, lang, ctx)   // lang: "sparql" | "ttl" | "cypher"
 //   PlaygroundEditor.setText(id, text)
 //   PlaygroundEditor.insert(id, text)         // insert at the cursor
 //   PlaygroundEditor.setDecode(id, on) / toggleDecode(id)
@@ -27,6 +27,8 @@
 //   searchEntities:(prefix) => [{ label, subject }],
 //   labelHints:    () => ({ iri: label }) | null,
 //   resolveLabels: (iris) => ({ iri: label }) | Promise<{ iri: label }>
+//   cypherNames:   () => [{ name, kind, iri }]   // "cypher" editors: the
+//                  labels, relationship types and properties to complete
 // }
 // ---------------------------------------------------------------------------
 ;(function () {
@@ -107,6 +109,59 @@
     "sh:maxCount", "sh:datatype", "sh:class", "sh:nodeKind", "sh:pattern", "sh:message",
     "sh:severity", "sh:in", "sh:or", "sh:and", "sh:not", "xsd:integer", "xsd:double",
     "xsd:date", "xsd:boolean", "xsd:string"];
+
+  // Cypher: the subset the playground's Cypher mode translates (rete_core::cypher),
+  // plus the keywords it names in its errors, so they highlight as keywords.
+  const CYPHER_COMPLETIONS = ["MATCH", "WHERE", "RETURN", "LIMIT", "AND", "OR"];
+  const CYPHER_KEYWORDS = new Set(CYPHER_COMPLETIONS.concat(["OPTIONAL", "WITH", "AS",
+    "ORDER", "BY", "SKIP", "DISTINCT", "CREATE", "MERGE", "SET", "DELETE", "DETACH", "UNWIND",
+    "CONTAINS", "STARTS", "ENDS", "IN", "IS", "NOT", "NULL", "TRUE", "FALSE", "CALL", "YIELD",
+    "UNION", "ASC", "DESC"]));
+  // A small stream mode: a name after `:` is a label or relationship type, after
+  // `.` a property; backticks quote a name or an IRI; `<…>` is an IRI.
+  const CYPHER_MODE = {
+    name: "cypher",
+    startState: () => ({ after: "" }),
+    token(stream, st) {
+      if (stream.eatSpace()) return null;
+      if (stream.match("//")) { stream.skipToEnd(); return "comment"; }
+      if (stream.match(/^<[^>\s<]+>/)) { st.after = ""; return "atom"; }
+      const ch = stream.peek();
+      if (ch === '"' || ch === "'") {
+        stream.next();
+        let c, escaped = false;
+        while ((c = stream.next()) != null) {
+          if (c === ch && !escaped) break;
+          escaped = !escaped && c === "\\";
+        }
+        st.after = "";
+        return "string";
+      }
+      const nameTag = () => {
+        const t = st.after === ":" ? "typeName" : st.after === "." ? "propertyName" : "variableName";
+        st.after = "";
+        return t;
+      };
+      if (ch === "`") {
+        stream.next();
+        while (!stream.eol()) {
+          if (stream.next() === "`") {
+            if (stream.peek() === "`") { stream.next(); continue; }
+            break;
+          }
+        }
+        return nameTag();
+      }
+      if (stream.match(/^\d+(\.\d+)?/)) { st.after = ""; return "number"; }
+      if (stream.match(/^[A-Za-z_][A-Za-z0-9_]*/)) {
+        if (st.after) return nameTag();
+        return CYPHER_KEYWORDS.has(stream.current().toUpperCase()) ? "keyword" : "variableName";
+      }
+      const c = stream.next();
+      st.after = c === ":" || c === "." ? c : "";
+      return "-<>=!*".includes(c) ? "operator" : "punctuation";
+    }
+  };
 
   // Built-in labels for ubiquitous vocabulary; per-dataset hints + live lookups
   // come from ctx.labelHints()/ctx.resolveLabels().
@@ -266,7 +321,7 @@
   };
   function langExtension(lang) {
     if (lang === "sql") return CM.StreamLanguage.define(SQL_MODE);
-    return CM.StreamLanguage.define(lang === "ttl" ? CM.turtle : CM.sparql);
+    return CM.StreamLanguage.define(lang === "ttl" ? CM.turtle : lang === "cypher" ? CYPHER_MODE : CM.sparql);
   }
 
   // Build the decode decoration set: a low-opacity mark over each recognised IRI
@@ -329,7 +384,9 @@
   // Keyword + variable + schema + entity completions.
   function completionSource(ed) {
     return (context) => {
-      const word = context.matchBefore(ed.lang === "sql" ? /[A-Za-z0-9_]+/ : /[<A-Za-z0-9_?$:@/#.\-]+/);
+      const cypher = ed.lang === "cypher";
+      // A Cypher name is an identifier: `p:Per` completes `Per`, not `p:Per`.
+      const word = context.matchBefore(cypher || ed.lang === "sql" ? /[A-Za-z0-9_]+/ : /[<A-Za-z0-9_?$:@/#.\-]+/);
       if (!word || (word.from === word.to && !context.explicit)) return null;
       const token = word.text;
       const tl = token.toLowerCase();
@@ -347,7 +404,7 @@
         if (!options.length) return null;
         return { from: word.from, options: options.slice(0, 30), validFor: /^[A-Za-z0-9_]*$/ };
       }
-      const base = ed.lang === "sparql" ? SPARQL_COMPLETIONS : TTL_COMPLETIONS;
+      const base = ed.lang === "sparql" ? SPARQL_COMPLETIONS : cypher ? CYPHER_COMPLETIONS : TTL_COMPLETIONS;
       base.forEach((text) => {
         if (text.toLowerCase().startsWith(tl) && text.toLowerCase() !== tl)
           add({ label: text, type: "keyword", detail: KEYWORD_INFO[text.toUpperCase()] || "" });
@@ -355,6 +412,18 @@
       if (ed.lang === "sparql") {
         const vars = new Set(ed.view.state.doc.toString().match(/[?$][A-Za-z_]\w*/g) || []);
         vars.forEach((v) => { if (v.toLowerCase().startsWith(tl) && v.toLowerCase() !== tl) add({ label: v, type: "variable" }); });
+      }
+      if (cypher) {
+        // The dataset's own names, as the Cypher mode resolves them.
+        let names = [];
+        try { names = (ed.ctx.cypherNames && ed.ctx.cypherNames()) || []; } catch (_e) { names = []; }
+        names.forEach((n) => {
+          const nl = n.name.toLowerCase();
+          if (nl !== tl && (nl.startsWith(tl) || (tl.length >= 2 && nl.includes(tl))))
+            add({ label: n.name, type: n.kind === "label" ? "class" : "property", detail: n.kind, info: n.iri });
+        });
+        if (!options.length) return null;
+        return { from: word.from, options: options.slice(0, 24), validFor: /^[A-Za-z0-9_]*$/ };
       }
       const schema = ed.ctx.schema && ed.ctx.schema();
       if (schema && bare.length >= 2) {
