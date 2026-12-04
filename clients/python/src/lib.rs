@@ -27,9 +27,8 @@ use pyo3::types::PyBytes;
 use rete_core::parse_sparql_json_results;
 use rete_core::{
     eval_query_with_warnings, results_envelope_json, schema_profile, validate_shacl, warnings_json,
-    Binding, BlockCacheReader, CountingReader, DataGraph, FederateOptions, FileServices,
-    QueryOpts, RangeReader, Rete, ReteGraph, ReteSource, ServiceClient, ShaclShapes,
-    DEFAULT_BLOCK,
+    Binding, BlockCacheReader, CountingReader, DataGraph, FederateOptions, FileServices, QueryOpts,
+    RangeReader, Rete, ReteGraph, ReteSource, ServiceClient, ShaclShapes, DEFAULT_BLOCK,
 };
 
 #[cfg(not(target_os = "emscripten"))]
