@@ -21,7 +21,9 @@ all its assets, the container images, and the File Explorer installers.
    The same PR carries what `--set` does not own: the lockfiles cargo and npm
    rewrite, `codemeta.json`, the File Explorer's `tauri.conf.json`, the
    browser artifacts (`scripts/build_wasm.sh`; the engine version is compiled
-   in), the regenerated docs, and the `Unreleased` entries of `CHANGELOG.md`
+   in), the example `.rete` files (`scripts/build_examples.sh` with the new
+   `rete`; the smoke test fails on a stale one), the regenerated docs, and the
+   `Unreleased` entries of `CHANGELOG.md`
    moved under `## [X.Y.Z] - date` (the 0.3.6 cut, #315, is a complete
    example). Run the publish gate before merging:
    `docker compose run --rm dev bash scripts/release_check.sh security`.

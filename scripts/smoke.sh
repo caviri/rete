@@ -506,6 +506,10 @@ check "verify tamper"  "FAILED|mismatch"       -- bash -c "$B verify '$T/bad.ret
 check "verify trunc"   "FAILED|mismatch|Error|malformed" -- bash -c "head -c 80 '$T/g.rete' > '$T/trunc.rete'; $B verify '$T/trunc.rete'; true"
 check "missing file"   "rror|not found|No such"  -- bash -c "$B info '$T/nope.rete'; true"
 
+echo "== examples/*.rete =="
+# Each example source has its .rete next to it: it opens with this rete and is what its source builds (content hash).
+check "examples current" "^examples current" -- env RETE="$B" bash "$ROOT/scripts/build_examples.sh" --check
+
 echo "== exit-code contract =="
 check_code "runtime malformed RDF" 1 "Error|parse|line" -- "$B" validate "$T/bad.nt"
 check_code "Clap usage"            2 "Usage:"           -- "$B" build

@@ -7,6 +7,13 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **Each example has its `.rete`.** `examples/` carries the built file next to
+  each source (`causal.rete`, `deps.rete`, `papers.rete` and the rest, 18 to
+  30 KB each, with a card), so an example opens or answers a query without a
+  build first. `scripts/build_examples.sh` writes them and the CLI smoke test
+  checks they are what their sources build. The old `docs/examples/causal.rete`
+  (format 0x02, which no current reader opens) is gone.
+
 - **A DuckDB extension: SQL over `.rete` files.** `clients/duckdb` is a Rust
   extension on DuckDB's stable C API, so one binary per platform loads in
   DuckDB 1.3.0 and later. A class is a table and a predicate a column
