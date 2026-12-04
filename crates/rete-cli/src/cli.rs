@@ -248,6 +248,32 @@ enum Command {
         /// the output file). Needs free space on the order of the input size.
         #[arg(long = "tmp-dir")]
         tmp_dir: Option<String>,
+        /// With `--memory-budget-mb`: continue the build of this output that
+        /// stopped (a signal, a full disk, a killed container) from its last
+        /// checkpoint, in the same `--tmp-dir`. The input, the output and every
+        /// option that changes the file's bytes must be the ones of the
+        /// stopped build; `--memory-budget-mb` may change. A build stopped by
+        /// SIGINT/SIGTERM exits with code 75 and prints this command.
+        #[arg(
+            long = "resume",
+            requires = "memory_budget_mb",
+            conflicts_with_all = ["discard_spill", "no_checkpoint"]
+        )]
+        resume: bool,
+        /// With `--memory-budget-mb`: delete the spill a stopped build of this
+        /// output left (the hours of work in it), then build from the start. A
+        /// plain build refuses to run beside one.
+        #[arg(
+            long = "discard-spill",
+            requires = "memory_budget_mb",
+            conflicts_with = "no_checkpoint"
+        )]
+        discard_spill: bool,
+        /// With `--memory-budget-mb`: no checkpoints. The spill files are
+        /// deleted as they are consumed, as before they existed, so the disk
+        /// holds less, and a stopped build starts over.
+        #[arg(long = "no-checkpoint", requires = "memory_budget_mb")]
+        no_checkpoint: bool,
         /// Cluster the subjects of the default graph by class: the subject-leading
         /// permutations (SPO, SOP) are written in `(class, subject, predicate,
         /// object)` order, so the subjects of one class are a few contiguous
@@ -1620,6 +1646,8 @@ enum CliError {
     Usage(clap::Error),
     Runtime(anyhow::Error),
     NonConformance(anyhow::Error),
+    /// A memory-bounded build that stopped with a checkpoint to resume from.
+    Resumable(anyhow::Error),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -1644,6 +1672,10 @@ pub fn run_cli() -> ExitCode {
             eprintln!("Error: {error:#}");
             ExitCode::from(1)
         }
+        Err(CliError::Resumable(error)) => {
+            eprintln!("Error: {error:#}");
+            ExitCode::from(rete_core::extbuild_resume::EXIT_RESUMABLE as u8)
+        }
         Err(CliError::NonConformance(error)) => {
             eprintln!("Error: {error:#}");
             ExitCode::from(3)
@@ -1655,6 +1687,9 @@ fn run() -> Result<ExitCode, CliError> {
     let cli = Cli::try_parse().map_err(CliError::Usage)?;
     match dispatch(cli.command) {
         Ok(()) => Ok(ExitCode::SUCCESS),
+        Err(error) if error.downcast_ref::<commands::build::Resumable>().is_some() => {
+            Err(CliError::Resumable(error))
+        }
         Err(error) if error.downcast_ref::<NonConformance>().is_some() => {
             Err(CliError::NonConformance(error))
         }
@@ -1716,6 +1751,9 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             no_card_costs,
             memory_budget_mb,
             tmp_dir,
+            resume,
+            discard_spill,
+            no_checkpoint,
             cluster_subjects_by_class,
             no_derive_iris,
             permutations,
@@ -1797,6 +1835,11 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                     type_predicate.as_deref(),
                     sections,
                     file_plans,
+                    commands::build::ResumeArgs {
+                        resume,
+                        discard: discard_spill,
+                        no_checkpoint,
+                    },
                 )
             } else {
                 commands::build::build(

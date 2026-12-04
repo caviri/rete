@@ -190,6 +190,21 @@ pass works on ids and reads its strings back from the finished file. Up to
 rewritten, 4 B per chunk-local term: 15.0 GB for half of OpenCitations Meta,
 which is why that graph had to be split.
 
+**Stopping and resuming (`--resume`, `--discard-spill`, `--no-checkpoint`).** A memory-bounded build with an output file checkpoints as it goes, so a build that was stopped (SIGTERM, Ctrl-C, a crash, a full disk, a reboot) continues instead of starting over. Its spill lives in a directory named from the output's absolute path (`<tmp-dir>/.rete-extbuild-resume-<hash>`), with a `state.json` beside the files. On any stop the spill is kept and the command prints one line, `resume with: rete build … --resume`, and exits with **75**; on success the spill is deleted. `--resume` continues the build of the same output; `--discard-spill` deletes the spill of that output and builds from scratch; a plain build of an output that has a resumable spill refuses and names both. `--no-checkpoint` keeps the old behaviour (nothing is retained for a resume). `state.json` is written atomically and synced, and holds the state version, the engine version and source revision, the stage reached, the build's output-affecting options, each input's size, modification time and BLAKE3 digest, every spill file's size and BLAKE3 digest, and the peak and current RSS of each stage. A resume refuses, naming the field with its old and new values, if the version, any option or any input differs; a spill file that is missing, short or altered is refused by name. `--memory-budget-mb` is the one option a resume may change (the output does not depend on it). Resumed or not, the file has the same bytes as an uninterrupted build apart from the build record (timings, RSS), which describes the run that wrote it.
+
+What is checkpointed, and what a resume repeats:
+
+| Stage | Checkpoint | A resume repeats |
+| --- | --- | --- |
+| Chunking | every sealed chunk | re-reads the input and skips the statements already in sealed chunks (parse only, checked against a running digest); the unsealed tail of one chunk is re-parsed |
+| Dictionary merge | every two minutes inside the one k-way pass (the merge writes its outputs sequentially: the checkpoint records the first unhandled term of each space, every output file's length and BLAKE3, and each chunk's remap counters), and when it ends | reads the checkpointed outputs back to verify them, cuts them to their checkpointed length, skips each chunk's term files past the recorded terms (decoding only), and continues; at most two minutes of merging, plus the predicate merge and the section encoding (not checkpointed), are redone |
+| Remap | when the first permutation's runs are written | the whole remap, if stopped inside it |
+| Text index | when its sections are written | the text pass |
+| Permutations | each permutation, once its section is written | the permutation in progress; the first permutation restarts from the remap checkpoint |
+| Quad index, labels and schema, card | each, when done | the one in progress |
+| Final write | none | the write (a `.partial` file, deleted and rewritten; the copy deletes spill files as it goes, so the checkpointed files are kept as second hard links until the write ends) |
+
+Chunk files and the checkpointed files are hard-linked into `keep/`, so a stage can delete its inputs and a resume still finds the exact checkpoint; this costs no copy, but a file stays on disk until the next checkpoint no longer needs it, which raises the spill peak (see the measurements below). Not resumable: a build from stdin (it checkpoints nothing and `--resume` is refused; the input cannot be read again), and `rete convert` and `rete merge`, which have no `--resume`. A stop inside a stage other than chunking or the dictionary merge loses that stage's work; the longest is the remap. SIGTERM and SIGINT stop at the next safe point and exit 75; SIGKILL and power loss resume from the last checkpoint.
 **Its spill is compressed, and holds the statements once.** Every spill file
 goes through zstd at a fast level, in independent blocks: the statements as
 sorted runs of delta-varint ids (1.6 B per statement in a chunk, about 2 B in a
@@ -2379,3 +2394,4 @@ rete manifest compact g.rete-manifest.json    # the whole log → ONE fresh .ret
 - `2` — command-line usage error reported by Clap.
 - `3` — the command completed its requested check, but the graph failed it:
   SHACL non-conformance or reasoning incoherence.
+- `75` — `rete build --memory-budget-mb` stopped (a signal, an I/O error, a full disk) with a checkpoint kept; the last line says how to resume it (`--resume`).

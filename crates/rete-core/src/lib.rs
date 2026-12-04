@@ -41,6 +41,7 @@ pub mod dictionary;
 #[doc(hidden)]
 pub mod extbuild;
 mod extbuild_remap;
+pub mod extbuild_resume;
 mod extbuild_sections;
 mod extbuild_spill;
 mod extbuild_v06;

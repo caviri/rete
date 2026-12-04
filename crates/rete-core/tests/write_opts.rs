@@ -104,6 +104,7 @@ fn build_ext(quads: &[RawQuad], tag: &str) -> Vec<u8> {
         },
         &out,
         ExternalBuildOptions {
+            resume: None,
             memory_budget: 0,
             tmp_dir: Some(dir.clone()),
             text_index: Some(rete_core::TextIndexScope::default()),

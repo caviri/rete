@@ -46,6 +46,8 @@ it is not an exact process-RSS ceiling, and tile directories still grow with
 the dataset. This path has different feature limits from an in-memory build;
 check the [CLI reference](cli.md) before adding an option to it.
 
+With an output file the build is resumable: [`extbuild_resume.rs`](https://github.com/caviri/rete/blob/main/crates/rete-core/src/extbuild_resume.rs) keeps a `state.json` and hard-links each checkpointed spill file into `keep/`, so a stage can delete its inputs and a stopped build (`--resume`, exit 75) continues from its last checkpoint to the same bytes. See [the CLI reference](cli.md#building).
+
 <span id="file-layout"></span>
 Current writers use format `0x06`: `v06/` owns its 128-byte header, root block,
 front directories and card region. `file.rs` dispatches reads for both `0x05`

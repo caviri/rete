@@ -785,6 +785,8 @@ external sort. The sections move from the spill into the output one by one and
 are deleted as they are copied. The [CLI reference](cli.md#building) has the
 details. At any moment it holds a chunk or a merge buffer, not the graph.
 
+If the build is stopped (Ctrl-C, `docker stop`, a crash) it keeps its spill and exits with code 75; run the same command with `--resume` to continue from the last checkpoint, or `--discard-spill` to start over. The file written is the same as an uninterrupted build's.
+
 What the measurements show:
 
 - **The file is the same.** The content hash of the 9.9 M file is

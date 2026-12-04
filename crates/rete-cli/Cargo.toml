@@ -60,8 +60,9 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 tiny_http = "0.12"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 tempfile = "3.20"
-# Graceful Ctrl-C shutdown for `rete serve` (also flushes coverage/profiling data).
-ctrlc = "3"
+# Graceful Ctrl-C / SIGTERM shutdown for `rete serve` (also flushes coverage/profiling
+# data), and the stop of a resumable `rete build --memory-budget-mb` (build.rs).
+ctrlc = { version = "3", features = ["termination"] }
 # SPARQL *Update* parsing for `rete serve` (queries go through rete-core).
 spargebra.workspace = true
 # BLAKE3 of each build input, hashed while it streams (the build record). Already

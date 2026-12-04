@@ -657,6 +657,7 @@ writes the final sections incrementally. The budget sizes the working buffers;
 it is not an exact process-RSS ceiling, and tile directories still grow with
 the dataset. This path has different feature limits from an in-memory build;
 check the <a href="cli.html">CLI reference</a> before adding an option to it.</p>
+<p>With an output file the build is resumable: <a href="https://github.com/caviri/rete/blob/main/crates/rete-core/src/extbuild_resume.rs"><code>extbuild_resume.rs</code></a> keeps a <code>state.json</code> and hard-links each checkpointed spill file into <code>keep/</code>, so a stage can delete its inputs and a stopped build (<code>--resume</code>, exit 75) continues from its last checkpoint to the same bytes. See <a href="cli.html#building">the CLI reference</a>.</p>
 <p><span id="file-layout"></span>
 Current writers use format <code>0x06</code>: <code>v06/</code> owns its 128-byte header, root block,
 front directories and card region. <code>file.rs</code> dispatches reads for both <code>0x05</code>

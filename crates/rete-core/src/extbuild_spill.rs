@@ -413,6 +413,27 @@ impl RunFile {
         segment_path(&self.base, j)
     }
 
+    /// The run as a checkpoint records it (`extbuild_resume`): its base file
+    /// name and segment count.
+    pub(crate) fn snap(&self) -> crate::extbuild_resume::RunSnap {
+        crate::extbuild_resume::RunSnap {
+            base: self
+                .base
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            segments: self.segments,
+        }
+    }
+
+    /// The run a checkpoint recorded, in `dir`.
+    pub(crate) fn from_snap(dir: &Path, s: &crate::extbuild_resume::RunSnap) -> Self {
+        RunFile {
+            base: dir.join(&s.base),
+            segments: s.segments,
+        }
+    }
+
     /// Delete whatever is left of the run.
     pub(crate) fn remove(&self) {
         for j in 0..self.segments {
@@ -637,6 +658,8 @@ pub(crate) struct ZWriter {
     level: i32,
     block: usize,
     bytes: u64,
+    /// BLAKE3 of every byte written, for a writer a checkpoint will name
+    hasher: Option<blake3::Hasher>,
 }
 
 /// Blocks a [`ZWriter`] compresses together, on every core when the
@@ -653,9 +676,47 @@ impl ZWriter {
             level: spill_level(),
             block: BYTE_BLOCK,
             bytes: 0,
+            hasher: None,
         })
     }
 
+    /// Hash everything written from now on (a file that is new).
+    pub(crate) fn hashed(mut self) -> Self {
+        self.hasher = Some(blake3::Hasher::new());
+        self
+    }
+
+    /// Continue the file at `path`, whose first `len` bytes (hashed into
+    /// `hasher`) are a checkpoint's: later blocks are appended after them.
+    pub(crate) fn resume_hashed(path: &Path, len: u64, hasher: blake3::Hasher) -> io::Result<Self> {
+        let file = std::fs::OpenOptions::new().append(true).open(path)?;
+        if file.metadata()?.len() != len {
+            return Err(io::Error::other(
+                "a spill file is not the length checkpointed",
+            ));
+        }
+        Ok(ZWriter {
+            file: Some(file),
+            raw: Vec::with_capacity(BYTE_BLOCK),
+            pending: Vec::new(),
+            level: spill_level(),
+            block: BYTE_BLOCK,
+            bytes: len,
+            hasher: Some(hasher),
+        })
+    }
+
+    /// Close the block being filled, write everything out, and report the
+    /// file's length and the BLAKE3 of all of it: a checkpoint.
+    pub(crate) fn checkpoint(&mut self) -> io::Result<(u64, String)> {
+        self.flush()?;
+        let digest = self
+            .hasher
+            .as_ref()
+            .map(|h| h.clone().finalize().to_hex().to_string())
+            .ok_or_else(|| io::Error::other("a spill writer without a hash was checkpointed"))?;
+        Ok((self.bytes, digest))
+    }
     /// Queue the block being filled; compress and write the queue when it is
     /// full, or when `drain`.
     fn emit(&mut self, drain: bool) -> io::Result<()> {
@@ -687,6 +748,9 @@ impl ZWriter {
             let f = f?;
             file.write_all(&f)?;
             self.bytes += f.len() as u64;
+            if let Some(h) = self.hasher.as_mut() {
+                h.update(&f);
+            }
         }
         Ok(())
     }
