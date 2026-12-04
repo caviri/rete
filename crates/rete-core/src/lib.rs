@@ -32,7 +32,6 @@ pub mod card_input;
 pub mod card_queries;
 #[doc(hidden)]
 pub mod chunk_cache;
-/// A read-only Cypher subset, translated to SPARQL (`rete cypher`, the playground).
 pub mod cypher;
 #[doc(hidden)]
 pub mod derived;

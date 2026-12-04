@@ -370,6 +370,7 @@ check "cypher varlen" "http://ex/web" -- "$B" cypher "$T/deps.rete" "MATCH (a)-[
 # A bare node pattern returns nodes (each once), not one empty row.
 check "cypher every node" "http://ex/safejson" -- "$B" cypher "$T/deps.rete" "MATCH (n) RETURN n"
 # A full IRI in backticks is used as written, whatever the base.
+# shellcheck disable=SC2016  # the backticks are Cypher quoting, not a command substitution
 check "cypher iri label" "http://ex/app" -- "$B" cypher "$T/deps.rete" 'MATCH (a:`http://ex/Application`) RETURN a' --base http://other/
 # JSON output path.
 check "cypher json" '"bindings"' -- "$B" cypher "$T/deps.rete" "MATCH (a:Application) RETURN a" --json
