@@ -32,6 +32,11 @@ def log(m: str) -> None:
     print(f"[topic-map] {m}", flush=True)
 
 
+def _unwrap(doc):
+    """rete >= 0.7 wraps the list as {schemaVersion, communities}; older builds emitted a bare list."""
+    return doc["communities"] if isinstance(doc, dict) else doc
+
+
 def run_communities(rete_bin, rete_file, round_, min_size):
     cmd = [rete_bin, "communities", "--json", "--profile", "--min-size", str(min_size)]
     if round_ is not None:
@@ -41,7 +46,7 @@ def run_communities(rete_bin, rete_file, round_, min_size):
     out = subprocess.run(cmd, capture_output=True, text=True)
     if out.returncode != 0:
         sys.exit(f"`rete communities` failed: {out.stderr[:400]}")
-    comms = json.loads(out.stdout)
+    comms = _unwrap(json.loads(out.stdout))
     log(f"{len(comms)} communities (size >= {min_size})")
     return comms
 
@@ -125,7 +130,7 @@ def main() -> None:
             text = raw.decode("utf-16")
         else:
             text = raw.decode("utf-8-sig")
-        comms = json.loads(text)
+        comms = _unwrap(json.loads(text))
         comms = [c for c in comms if c.get("size", 0) >= args.min_size]
         log(f"{len(comms)} communities (size >= {args.min_size})")
     else:
