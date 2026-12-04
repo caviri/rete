@@ -543,7 +543,7 @@ fn active_index<'a>(
             }
             // Emptiness read off the SPO tile *directory* (already resident on
             // a lazy open) — no tile fetch, no materialization.
-            if named == 1 && rete.default_index().tile_sections()[0].is_empty() {
+            if named == 1 && rete.default_index().stores_nothing() {
                 if let Some((_, gi)) = rete.named_graph_at(0) {
                     return gi;
                 }
@@ -2261,8 +2261,10 @@ fn text_contains_pushdown<'q>(
     expr: &'q FExpr,
     inner: &'q Plan,
 ) -> Option<RowIter<'q>> {
-    // A header read: a file without a text index never gets further.
-    if !ctx.rete.has_text_index() {
+    // A header read: a file without a text index never gets further. Nor
+    // does one with local edits that add quads: the index does not hold
+    // their literals.
+    if !ctx.rete.has_text_index() || ctx.rete.delta_adds() {
         return None;
     }
     let mut needles: Vec<Needle> = Vec::new();

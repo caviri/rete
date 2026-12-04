@@ -354,6 +354,54 @@ fn embedded_export_writes_a_new_standalone_file() {
     assert_eq!(result["boolean"], true);
 }
 
+/// Every quad, sorted, as `local query` sees it or as `sparql` sees a file.
+fn all_rows(command: &mut assert_cmd::Command) -> Vec<String> {
+    let result = json(command);
+    let mut rows: Vec<String> = result["results"]["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b.to_string())
+        .collect();
+    rows.sort();
+    rows
+}
+
+#[test]
+fn snapshot_compiles_what_queries_see() {
+    let f = fixture();
+    update(
+        &f,
+        "INSERT DATA { <urn:a> <urn:p> 1 . <urn:a> <urn:p> \"x\"@en .
+                       << <urn:a> <urn:p> 1 >> <urn:says> <urn:b> .
+                       GRAPH <urn:g> { <urn:a> <urn:p> 2 } }",
+    );
+    update(
+        &f,
+        "DELETE DATA { <http://example.test/bob> <http://example.test/name> \"Bob\"@en }",
+    );
+    update(&f, "CLEAR GRAPH <http://example.test/people>");
+    update(&f, "INSERT DATA { GRAPH <urn:h> { <urn:c> <urn:p> 3 } }");
+    let every = "SELECT ?g ?s ?p ?o WHERE { { ?s ?p ?o } UNION { GRAPH ?g { ?s ?p ?o } } }";
+    let edited = all_rows(
+        rete()
+            .args(["local", "query"])
+            .arg(&f.rete)
+            .args([every, "--json"]),
+    );
+    assert_eq!(edited.len(), 6, "{edited:#?}");
+    let out = f.path("compiled.rete");
+    rete()
+        .args(["local", "snapshot"])
+        .arg(&f.rete)
+        .arg("-o")
+        .arg(&out)
+        .assert()
+        .success();
+    let compiled = all_rows(rete().arg("sparql").arg(&out).args([every, "--json"]));
+    assert_eq!(edited, compiled);
+}
+
 #[test]
 fn receipts_and_error_kinds_let_bindings_tell_failures_apart() {
     use rete_cli::{local_error_kind, LocalErrorKind};

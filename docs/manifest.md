@@ -84,7 +84,10 @@ For one machine, `rete local update` (CLI), `rete.open_local()` (Python) and
 file stays immutable and the edits go to an adjacent SQLite database
 (`<file>.sqlite`) pinned to the file's content hash. All three share one
 implementation and one sidecar, so they can edit the same file at once.
-`rete-server` can offer the same over HTTP for local files (opt-in, needs a
+Nothing is materialized: a query reads the file by range with the edits
+laid over it (`Rete::with_delta`), only the edits are held in memory (at most
+`RETE_LOCAL_MAX_EDITS`, default 2,000,000), and `rete local snapshot`
+(`export()`) compiles them into a new file. `rete-server` can offer the same over HTTP for local files (opt-in, needs a
 token; see its README). This is separate from the journal below. See the
 [CLI crate README](https://github.com/caviri/rete/blob/main/crates/rete-cli/README.md#direct-open-local-editing)
 and [Python](python.md#edit-a-local-file-open_local).
@@ -132,7 +135,9 @@ long.
   `rete serve` has always worked. Right for living datasets up to a few
   million quads; wrong for multi-GB catalogs. A lazy multi-segment view that
   keeps the base file range-read is future work; until then, `compact` is the
-  bridge back to the serverless read path.
+  bridge back to the serverless read path. For one base edited locally,
+  `rete local` already reads that way (see
+  [above](#editing-a-local-file-without-a-server)).
 - **The per-query image skips the pyramid and text index** (fast open). Use
   `compact` to get a full artifact with semantic zoom back.
 - **Single writer.** The journal and the manifest assume one writer at a

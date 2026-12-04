@@ -1791,6 +1791,15 @@ curl -s --data-urlencode 'update=INSERT DATA { <http://ex/n1> <http://ex/note> "
 curl -sO http://127.0.0.1:7878/snapshot.rete   # the updated companion .rete
 ```
 
+### `rete local <update|query|snapshot> <file> …`
+Edit a local `.rete` in place of serving it: several processes open the same
+base, each `update` is one SQLite transaction in `<file>.sqlite`, and `query`
+reads the base lazily with the committed edits on top, holding only the edits
+in memory. `snapshot -o out.rete` compiles the edited graph into a new file
+through the memory-bounded builder (never overwrites). `RETE_LOCAL_MAX_EDITS`
+(default 2,000,000) bounds the edits a sidecar holds. Details, concurrency and
+measurements: [direct-open local editing](https://github.com/caviri/rete/blob/main/crates/rete-cli/README.md#direct-open-local-editing).
+
 ### `rete cost <file-or-url> ("<query>" | --query-file <path>) [--json] [--explain]`
 Preview the byte/range-request cost of a SPARQL query without evaluating it.
 The report parses the query, lists the concrete predicates that can drive

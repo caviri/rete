@@ -799,14 +799,18 @@ class LocalGraph:
     :meth:`update` call is one transaction. Every read sees the latest
     committed state at the moment of the call.
 
-    The edited view is held in memory (roughly 400 to 500 bytes per quad), so
-    this is for small and medium graphs; an update that would not fit is
-    refused. Needs a local filesystem with file locking (not a network share),
-    and is not available in Pyodide.
+    The graph is not loaded: a query reads the base as :func:`open` reads a
+    file (lazily above 1 MiB) with the committed edits laid over it, and only
+    the edits are held in memory (about 0.5 KiB per edited quad). A sidecar
+    holds at most ``RETE_LOCAL_MAX_EDITS`` edited quads (default 2,000,000);
+    past that, queries and updates that add edits are refused, and
+    :meth:`export` still compiles them into a new file to edit instead.
+    Needs a local filesystem with file locking (not a network share), and is
+    not available in Pyodide.
 
     Errors: a malformed or failing update is a ``ValueError`` (nothing is
     committed); a busy database is :class:`BusyError`; anything else
-    (a replaced base, I/O) is a ``RuntimeError``.
+    (a replaced base, the edit limit, I/O) is a ``RuntimeError``.
     """
 
     def __init__(self, path: Union[str, "os.PathLike[str]"]):

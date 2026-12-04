@@ -194,8 +194,13 @@ curl -X POST "http://localhost:7860/sparql/local/people.rete" \
   sidecar `rete local` and `rete.open_local()` use. The server rereads a file
   after its own updates, not after someone else's: restart it (or update
   through it) to see edits made by other programs.
-- The edited graph is held in memory (about 400 to 500 bytes per quad). It
-  needs a local disk with file locking and a `rete-graph` wheel with `open_local`.
+- The graph is not loaded: queries read the file as any dataset is read, with
+  the edits laid over it, and only the edits are held in memory (about 0.5 KiB
+  per edited quad). A file takes at most `RETE_LOCAL_MAX_EDITS` edited quads
+  (default 2,000,000); past that, queries and growing updates fail with an
+  error naming `rete local snapshot`, which compiles the edits into a new
+  file. It needs a local disk with file locking and a `rete-graph` wheel with
+  `open_local`.
 
 ## Tokens
 

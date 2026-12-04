@@ -154,6 +154,28 @@ SPARQL 1.1 `SERVICE` works out of the box: join a `.rete` file against any
 public SPARQL endpoint (Wikidata, DBpedia, …) in one query. See
 [Federated queries](federation.md).
 
+To run one query over several `.rete` files, use `rete.federate`. Sources are
+open graphs or anything `rete.open` takes:
+
+```python
+fed = rete.federate([rete.open("a.rete"), "https://example.org/b.rete"], query)
+fed.result    # merged rows, shaped like Graph.query()
+fed.sources   # per source: name, pruned, contributed
+```
+
+Every source is opened up front and kept for the whole call, unlike the command,
+which opens one at a time: they are all resident together, each with its handle and
+the caches its query faults in, and a graph built from bytes is whole in memory. For
+many or large sources, use `rete federate` or federate a few at a time.
+
+It is the same union federation as `rete federate`: no joins across sources; a
+`SELECT` is a bag (a source's own repeated rows are kept, and the same row from
+several sources counts once under `DISTINCT`, as the sum with `disjoint=True`, else
+as its largest count; see [Duplicate rows](federation.md#duplicate-rows));
+`ORDER BY`, `LIMIT` and `OFFSET` apply to the merged rows; `COUNT` and `SUM`
+merge only with `disjoint=True`; what cannot merge raises `ValueError`. See
+[Federated queries](federation.md#solution-modifiers-and-aggregates).
+
 ## Edit a local file: `open_local`
 
 `rete.open_local(path)` edits a local `.rete` with SPARQL Update without
@@ -184,37 +206,21 @@ g.export("published.rete")           # a new standalone file; never overwrites
 - A bad update raises `ValueError` and commits nothing. A database still
   locked by another process after 5 s raises `rete.BusyError` (a
   `RuntimeError`); retry it. Anything else (a base file replaced since the
-  edits began, I/O) is a `RuntimeError`.
-- The edited view is held in memory, about 400 to 500 bytes per quad: a graph
-  of 10 million quads is refused in 4 GB. Use it for small and medium graphs.
+  edits began, the edit limit below, I/O) is a `RuntimeError`.
+- The graph is not loaded. A query reads the base as `rete.open` reads a file
+  (lazily above 1 MiB) with the committed edits laid over it; only the edits
+  are held in memory, about 0.5 KiB per edited quad. A sidecar holds at most
+  `RETE_LOCAL_MAX_EDITS` edited quads (default 2,000,000); past that, queries
+  and updates that add edits raise `RuntimeError`, and `export()` still
+  compiles them into a new file to edit instead.
 - It needs a local filesystem with file locking, not a network share. Handles
   can be shared between threads; the GIL is released while they work. Use the
   `spawn` start method with `multiprocessing`.
 - Not available in the Pyodide wheels (no SQLite file locking):
   `open_local` raises `ImportError` there.
-- `export()` writes the visible quads, rebuilt with query indexes and without
-  the card, text index or pyramid. Re-card or rebuild it if you need those.
-To run one query over several `.rete` files, use `rete.federate`. Sources are
-open graphs or anything `rete.open` takes:
-
-```python
-fed = rete.federate([rete.open("a.rete"), "https://example.org/b.rete"], query)
-fed.result    # merged rows, shaped like Graph.query()
-fed.sources   # per source: name, pruned, contributed
-```
-
-Every source is opened up front and kept for the whole call, unlike the command,
-which opens one at a time: they are all resident together, each with its handle and
-the caches its query faults in, and a graph built from bytes is whole in memory. For
-many or large sources, use `rete federate` or federate a few at a time.
-
-It is the same union federation as `rete federate`: no joins across sources; a
-`SELECT` is a bag (a source's own repeated rows are kept, and the same row from
-several sources counts once under `DISTINCT`, as the sum with `disjoint=True`, else
-as its largest count; see [Duplicate rows](federation.md#duplicate-rows));
-`ORDER BY`, `LIMIT` and `OFFSET` apply to the merged rows; `COUNT` and `SUM`
-merge only with `disjoint=True`; what cannot merge raises `ValueError`. See
-[Federated queries](federation.md#solution-modifiers-and-aggregates).
+- `export()` streams the visible quads into the memory-bounded builder: a new
+  file with query indexes, without the card, text index or pyramid (re-card
+  or rebuild it if you need those). Without edits it copies the base.
 
 ## Build `.rete` files from Python
 
