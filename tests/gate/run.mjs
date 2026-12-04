@@ -492,6 +492,7 @@ const G2 = [
   ["check_ontology_docs", "ReSpec-style ontology reference (classes+props+definitions) renders, incl. dblp", 150000, true],
   ["check_map_geo", "embedded GeoSPARQL → Tiles · local PMTiles fixture", 90000, false],
   ["check_service_success", "successful SERVICE join · local SPARQL JSON endpoint", 90000, false],
+  ["check_service_rete", "SERVICE <file.rete> over a lazy and an in-memory dataset, both engines · federated example = SERVICE sibling · strip + SERVICE note · chip button · every fed example has its sibling", 240000, false],
   ["check_builder", "in-browser N-Quads build → open bytes → query Alice", 90000, false],
   ["check_builder_rdf12", "in-browser build reads RDF 1.2 Turtle + TriG (Quoted triples: RDF 1.2); RDF 1.2 is the default choice; the RDF-star choice refuses <<( by name", 150000, false],
   ["check_builder_card","in-browser build writes the file's Dataset Card (CLI-identical validation; derived profile + build record absent, not empty)", 150000, false],
