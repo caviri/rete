@@ -326,7 +326,8 @@ function crouchReset() { W.cr = 0; CR.hold = CR.toggle = CR.used = false; keys.d
 // swimming, on the stair, in a jump or in a step (step-walk.js has its own bob there). Walking: one rise and fall per step of 0.72 m, 12 mm either way
 // (20 mm running, less crouched), faded in with the speed. Standing: 3.5 mm every 4.4 s. Reduced motion or setBodyMotion(false): none.
 const BODY = { on: true, z: 0, k: 0, d: 0, t: 0, px: null, py: null };
-const bodyReduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+// none with reduced motion, and none when the person switched the page's animation off (Display: Animate; a still page must stay still)
+const bodyReduced = () => { try { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return true; } catch { /* none */ } const sc = app.scenery && app.scenery.get && app.scenery.get(); return !!(sc && sc.animate === false); };
 function bodyTick(dt) {
   let moved = BODY.px == null ? 0 : Math.hypot(W.x - BODY.px, W.y - BODY.py); BODY.px = W.x; BODY.py = W.y;
   if (moved > 0.6) moved = 0;   // placed somewhere else: not a step

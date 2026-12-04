@@ -443,6 +443,7 @@ export function deviceSurfaceTemp(th) {
     const f = sv('loop-flow-temperature', th.id); return Number.isFinite(f) ? { T: amb + 0.3 * (f - amb), kind: 'data' } : typ(amb + 0.3 * (35 - amb));
   }
   if (type === 'wood-stove') return st === 'lit' ? typ(TYPICAL['wood-stove']) : ambient;
+  if (type === 'stove-door') { const s = app.svc && app.svc.thingFor && app.svc.thingFor('stove'); return s && app.svc.stateOf(s) === 'lit' ? typ(TYPICAL['wood-stove']) : ambient; }   // the glass door (2026-12-04) is part of the stove's hot face
   if (type === 'chimney' || type === 'chimney-tee' || type === 'flue-damper') { const s = app.svc && app.svc.thingFor && app.svc.thingFor('stove'); return s && app.svc.stateOf(s) === 'lit' ? typ(TYPICAL.chimney) : rg ? ambient : { T: Tout, kind: 'ambient' }; }
   if (type === 'towel-radiator') return th.live && rg && heatedNow(rg) ? typ(TYPICAL[type]) : ambient;
   if (type === 'heat-pump-indoor') return on ? typ(TYPICAL[type]) : ambient;

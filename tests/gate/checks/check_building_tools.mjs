@@ -234,8 +234,8 @@ const main = async () => {
     a.setState(n.id, was); await new Promise((r) => setTimeout(r, 300));
     return { id: n.id, out, lit, air: a.statevars.getValue("room-air-temperature", n.room) };
   });
-  check(irStove.out.id === irStove.id && irStove.lit.id === irStove.id && irStove.lit.v === 180 && irStove.lit.tag === "estimated" && /[Tt]ypical/.test(irStove.lit.line || "") && irStove.out.v < 40 && irStove.out.tag === "estimated",
-    "IR thermometer on the stove: 180 C (a typical value, labelled) when lit, the room air when out: " + JSON.stringify(irStove));
+  check(/^stove(-door)?$/.test(irStove.out.id) && irStove.lit.id === irStove.out.id && irStove.lit.v === 180 && irStove.lit.tag === "estimated" && /[Tt]ypical/.test(irStove.lit.line || "") && irStove.out.v < 40 && irStove.out.tag === "estimated",
+    "IR thermometer on the stove (its body or its glass door, whichever the ray meets): 180 C (a typical value, labelled) when lit, the room air when out: " + JSON.stringify(irStove));
   // flashlight: its light is in the scene from the start (a light added later rebuilds every program: the first pick held the page for seconds)
   check(await ev(() => { const s = window.reteBuilding.scene.userData.flashSpot; return !!(s && s.isSpotLight && s.parent === window.reteBuilding.scene); }), "the flashlight's spot light is in the scene before it is first used");
   const fl = await ev(async () => {
