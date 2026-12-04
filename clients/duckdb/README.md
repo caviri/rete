@@ -49,4 +49,4 @@ The file has to keep the name `rete.duckdb_extension`.
 | `Makefile` | build and test targets |
 | `extension-ci-tools/` | DuckDB's build scripts, a git submodule |
 | `test/sql/` | the SQL tests |
-| `community/description.yml` | a draft for DuckDB's community extensions registry; not submitted |
+| `community/` | the draft entry for DuckDB's community extensions registry (`description.yml`) and its pull request text; not submitted |
