@@ -97,14 +97,12 @@ test("the default reader warns about << >> with no VERSION, once, and only then"
     await build(TTL_STAR, "ttl");
     await build(TTL_STAR, "ttl", { quotedTripleSyntax: "rdf12" });
     await build(TTL_STAR, "ttl", { quotedTripleSyntax: "rdf-star" });
-    await build('VERSION "1.2"
-' + TTL_STAR, "ttl");
+    await build('VERSION "1.2"\n' + TTL_STAR, "ttl");
     await build(TTL12.replace(/<< ex:bob ex:knows ex:dave >> ex:source ex:wiki ./, ""), "ttl");
   } finally {
     console.warn = orig;
   }
-  assert.equal(warnings.length, 1, warnings.join("
-"));
+  assert.equal(warnings.length, 1, warnings.join("\n"));
   assert.match(warnings[0], /RDF 1.2 reifier/);
   assert.match(warnings[0], /rdf-star/);
 });

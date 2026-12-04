@@ -247,10 +247,11 @@ else
     "$(diff <(LC_ALL=C sort trig12-back.nq) <(LC_ALL=C sort trigstar-back.nq) | head -8)"
 fi
 
-# The refusal, and the hint that makes it actionable. An RDF 1.2 dump read with
-# the default input surface CANNOT parse — `<<(` is RDF 1.2's alone — which is
-# exactly why that default is safe to keep.
-assert_ne "the default input surface refuses an RDF 1.2 dump" \
+# The refusal, and the hint that makes it actionable. An RDF 1.2 dump read as
+# RDF-star CANNOT parse: `<<(` is RDF 1.2's alone.
+assert_eq "the default input surface reads an RDF 1.2 dump" \
+  0 "$(cat build_trig_default.code 2>/dev/null || echo 99)"
+assert_ne "the RDF-star surface refuses an RDF 1.2 dump" \
   0 "$(cat build_trig_wrong.code 2>/dev/null || echo 0)"
 assert_grep "…naming the flag that reads it" \
   'quoted-triple-syntax rdf12' build_trig_wrong.err
