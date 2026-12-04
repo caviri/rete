@@ -23,11 +23,11 @@ use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use rete_core::{
     eval_query_with_warnings, results_envelope_json, schema_profile, validate_shacl, warnings_json,
-    BlockCacheReader, CountingReader, DataGraph, QueryOpts, RangeReader, Rete, ReteGraph,
-    ShaclShapes, DEFAULT_BLOCK,
+    Binding, BlockCacheReader, CountingReader, DataGraph, FileServices, QueryOpts, RangeReader,
+    Rete, ReteGraph, ServiceClient, ShaclShapes, DEFAULT_BLOCK,
 };
 #[cfg(not(target_os = "emscripten"))]
-use rete_core::{parse_sparql_json_results, Binding, ServiceClient};
+use rete_core::parse_sparql_json_results;
 
 #[cfg(not(target_os = "emscripten"))]
 use readers::HttpRangeReader;
@@ -85,6 +85,31 @@ impl ServiceClient for HttpServiceClient {
     }
 }
 
+/// The graph's `SERVICE` client: a registry of open graphs by IRI, falling
+/// back (natively) to SPARQL endpoints over HTTP. The registry is shared with
+/// the `Graph`, which fills it after the file is open.
+struct SharedServices(Arc<FileServices>);
+
+impl ServiceClient for SharedServices {
+    fn query(&self, endpoint: &str, query: &str) -> Result<Vec<Binding>, String> {
+        self.0.query(endpoint, query)
+    }
+
+    fn open_rete(&self, iri: &str) -> Result<Option<Arc<Rete>>, String> {
+        self.0.open_rete(iri)
+    }
+}
+
+fn attach_services(rete: &mut Rete) -> Arc<FileServices> {
+    #[cfg(not(target_os = "emscripten"))]
+    let endpoint: Option<Box<dyn ServiceClient>> = Some(Box::new(HttpServiceClient));
+    #[cfg(target_os = "emscripten")]
+    let endpoint: Option<Box<dyn ServiceClient>> = None;
+    let services = Arc::new(FileServices::new(endpoint));
+    rete.set_service_client(Box::new(SharedServices(services.clone())));
+    services
+}
+
 /// Block size for the read-through cache over remote/lazy readers, auto-tuned
 /// from the file size (same policy as the playground).
 fn auto_block(len: u64) -> u64 {
@@ -115,10 +140,10 @@ fn open_lazy(reader: AnyReader) -> PyResult<Graph> {
     ));
     #[allow(unused_mut)]
     let mut rete = Rete::open_ranged_lazy(cached).map_err(runtime_err)?;
-    #[cfg(not(target_os = "emscripten"))]
-    rete.set_service_client(Box::new(HttpServiceClient));
+    let services = attach_services(&mut rete);
     Ok(Graph {
-        rete,
+        rete: Arc::new(rete),
+        services,
         reader: Some(counting),
         file_len,
     })
@@ -128,7 +153,10 @@ fn open_lazy(reader: AnyReader) -> PyResult<Graph> {
 /// decoded dictionary chunks, faulted index tiles, and the block cache.
 #[pyclass(module = "rete_graph")]
 struct Graph {
-    rete: Rete,
+    rete: Arc<Rete>,
+    /// What `SERVICE <iri>` can reach: open graphs registered under an IRI
+    /// (see `register_service`), and, natively, SPARQL endpoints over HTTP.
+    services: Arc<FileServices>,
     /// Counts PHYSICAL range fetches for lazy opens (`None` for in-memory).
     reader: Option<Arc<CountingReader<AnyReader>>>,
     file_len: u64,
@@ -158,6 +186,13 @@ impl Graph {
 
 #[pymethods]
 impl Graph {
+    /// Answer `SERVICE <iri> { … }` in this graph's queries with `graph`, an
+    /// open graph. The IRI is only a name. Replaces an earlier registration;
+    /// the registration lasts as long as this graph.
+    fn register_service(&self, py: Python<'_>, iri: &str, graph: Py<Graph>) {
+        self.services.register(iri, graph.borrow(py).rete.clone());
+    }
+
     /// Validate the graph against SHACL Core shapes written in Turtle.
     /// Lazy-aware: over the default graph only the shapes' targets are
     /// fetched (the index is consulted in place); a named `graph` view
@@ -193,14 +228,23 @@ impl Graph {
     /// the Python wrapper parses it into values. `reason=True` turns on OWL 2
     /// QL entailment by query rewriting; `union_default_graph=True` lets a
     /// pattern outside `GRAPH` match every graph (see `QueryOpts`).
-    #[pyo3(signature = (query, *, reason=false, union_default_graph=false))]
+    ///
+    /// `services={iri: graph}` registers open graphs for this and later
+    /// queries: `SERVICE <iri> { … }` is then answered by that graph, joined
+    /// on terms (the two files' dictionaries differ), with no server. See
+    /// `register_service`.
+    #[pyo3(signature = (query, *, reason=false, union_default_graph=false, services=None))]
     fn query(
         &self,
         py: Python<'_>,
         query: &str,
         reason: bool,
         union_default_graph: bool,
+        services: Option<std::collections::HashMap<String, Py<Graph>>>,
     ) -> PyResult<String> {
+        for (iri, g) in services.into_iter().flatten() {
+            self.services.register(&iri, g.borrow(py).rete.clone());
+        }
         self.fresh_verdict();
         // Evaluation stays on this thread (detach only releases the GIL),
         // which is what the engine's thread-local diagnostics need.
@@ -439,10 +483,10 @@ fn open_bytes(py: Python<'_>, data: Vec<u8>) -> PyResult<Graph> {
     py.detach(|| {
         #[allow(unused_mut)]
         let mut rete = Rete::open(&data).map_err(runtime_err)?;
-        #[cfg(not(target_os = "emscripten"))]
-        rete.set_service_client(Box::new(HttpServiceClient));
+        let services = attach_services(&mut rete);
         Ok(Graph {
-            rete,
+            rete: Arc::new(rete),
+            services,
             reader: None,
             file_len: data.len() as u64,
         })
