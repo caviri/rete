@@ -42,7 +42,11 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   page. `rete_tables()`, `rete_columns()`, `rete_table()`, `rete_sparql()` and
   `rete_triples()` work as in the extension. The result streams in: the
   first rows show as DuckDB sends them, more are drawn as the table scrolls,
-  and Run turns into Stop while a query runs. Agents get a `sql_query` tool
+  and Run turns into Stop while a query runs. While the tables are read, a
+  line shows the range requests, the bytes fetched out of the file's size and
+  the time, and a query that is only `SELECT … FROM` one table `LIMIT n` reads
+  n rows of it (on the 1.16 GB Hugging Face graph, `SELECT * FROM model LIMIT
+  10` went from 32 s and 139 MB to 5 s and 12 MB). Agents get a `sql_query` tool
   (23 WebMCP tools). See [the playground guide](docs/playground-guide.md#sql).
 - **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
   The interface and every name from the graphs follow the language (EN, ES,

@@ -19550,6 +19550,7 @@ self.onmessage = function (e) {
     duck: null, conn: null, fresh: true, meta: false,
     loaded: new Map(),    // table name -> { name, rows, of, complete, cap, cols: [{ name, type, pred }], blank }
     seq: 0, running: false, filter: "",
+    live: { requests: 0, bytes: 0 },  // the engine call in flight, from the worker's progress
     capSet: false         // the person chose Rows per table: keep it across graphs
   };
 
@@ -19680,6 +19681,7 @@ self.onmessage = function (e) {
         stats.bytes += (res.remote.bytes || 0) + (res.remote.openBytes || 0);
         stats.requests += (res.remote.requests || 0) + (res.remote.openRequests || 0);
       }
+      sqlm.live.requests = sqlm.live.bytes = 0;
       return res;
     }
     return JSON.parse(state.graph.query(q, "table"));
@@ -19809,7 +19811,8 @@ self.onmessage = function (e) {
   // subjects, then their triples (a VALUES query per thousand subjects). A
   // column is a LIST when the catalog counts more values than rows, or when a
   // subject read has more than one; its type comes from the values read.
-  async function sqlmLoadTable(conn, t, cap, stats, progress) {
+  // `forLimit`: cap is the query's LIMIT, not Rows per table.
+  async function sqlmLoadTable(conn, t, cap, stats, progress, forLimit) {
     const have = sqlm.loaded.get(t.name);
     if (have && (have.complete || have.cap >= cap)) return have;
     progress(`reading ${t.name}…`);
@@ -19826,7 +19829,9 @@ self.onmessage = function (e) {
     // An IRI that SPARQL can't write back (a space, a quote…) can't go in VALUES.
     const iris = ids.filter((id) => /^<[^<>"{}|^`\\\s]*>$/.test(id));
     for (let i = 0; i < iris.length; i += SQLM_BATCH) {
-      if (iris.length > SQLM_BATCH) progress(`reading ${t.name}: ${Math.min(i + SQLM_BATCH, iris.length).toLocaleString()} of ${ids.length.toLocaleString()} rows…`);
+      progress(iris.length > SQLM_BATCH
+        ? `reading ${t.name}: ${i.toLocaleString()} of ${ids.length.toLocaleString()} rows…`
+        : `reading ${t.name}: ${ids.length.toLocaleString()} row${ids.length === 1 ? "" : "s"}…`);
       const res = await sqlmSparql(`SELECT ?_id ?p ?v WHERE { VALUES ?_id { ${iris.slice(i, i + SQLM_BATCH).join(" ")} } ?_id ?p ?v }`, stats);
       (res.rows || []).forEach((r) => add(r._id, r.p, r.v));
     }
@@ -19878,7 +19883,7 @@ self.onmessage = function (e) {
     });
     const all = [{ name: "_id", type: "VARCHAR", pred: null }].concat(cols.map((c) => ({ name: c.name, type: c.type, pred: c.pred })));
     await sqlmCreate(conn, t.name, all, rows);
-    const info = { name: t.name, rows: ids.length, of: t.rows, complete: ids.length < cap || ids.length >= t.rows, cap, cols: all, blank };
+    const info = { name: t.name, rows: ids.length, of: t.rows, complete: ids.length < cap || ids.length >= t.rows, cap, forLimit: !!forLimit, cols: all, blank };
     sqlm.loaded.set(t.name, info);
     return info;
   }
@@ -20116,10 +20121,39 @@ self.onmessage = function (e) {
   // tables in its `needs` are read (an example whose text depends on a type).
   // The result streams into `out` (see sqlmSelect); `sink` defaults to keeping
   // SQLM_KEEP rows and hearing nothing.
+  // The rows of its one table a query needs when it is no more than
+  // SELECT <columns> FROM <table> [alias] LIMIT n [OFFSET m]: n + m. Anything
+  // that needs other rows to pick its first n (WHERE, ORDER BY, GROUP BY,
+  // DISTINCT, a join, a function, a subquery, a second statement) gives null.
+  function sqlmPlainLimit(toks, cat, t) {
+    const k = toks.slice();
+    if (sqlmIsP(k[k.length - 1], ";")) k.pop();
+    const word = (x, w) => !!x && x.t === "id" && !x.q && x.v.toLowerCase() === w;
+    const name = (x) => !!x && x.t === "id" && (x.q || !SQLM_RESERVED.has(x.v.toLowerCase()));
+    const int = (x) => !!x && x.t === "num" && /^\d+$/.test(x.v);
+    if (!word(k[0], "select")) return null;
+    let i = 1;
+    for (; i < k.length && !word(k[i], "from"); i++) {
+      const x = k[i];
+      if (!(name(x) || word(x, "as") || sqlmIsP(x, ",") || sqlmIsP(x, "*") || sqlmIsP(x, "."))) return null;
+    }
+    if (i === 1 || i >= k.length) return null;
+    const from = k[++i];
+    if (!name(from) || sqlmTable(cat, from.v.toLowerCase()) !== t) return null;
+    i++;
+    if (word(k[i], "as")) i++;
+    if (name(k[i])) i++;
+    if (!word(k[i], "limit") || !int(k[i + 1])) return null;
+    let n = parseInt(k[i + 1].v, 10);
+    i += 2;
+    if (word(k[i], "offset") && int(k[i + 1])) { n += parseInt(k[i + 1].v, 10); i += 2; }
+    return i === k.length ? n : null;
+  }
   async function sqlmExecute(sql, cap, stats, progress, sink, out) {
     sink = Object.assign({ keep: SQLM_KEEP, onBatch: () => {} }, sink || {});
     out = out || {};
     const cat = await sqlmCatalog();
+    const built = typeof sql === "function";
     progress(sqlm.duck ? "starting…" : "starting DuckDB-Wasm (the first run loads it from jsDelivr)…");
     const conn = await sqlmDuck();
     if (typeof sql === "function") {
@@ -20162,7 +20196,9 @@ self.onmessage = function (e) {
       if (t && t.name === low) need.add(t);
     }
     if (meta) await sqlmMetaTables(conn, cat);
-    for (const t of need) await sqlmLoadTable(conn, t, cap, stats, progress);
+    const lim = !built && !meta && !reps.length && !jobs.length && need.size === 1 ? sqlmPlainLimit(toks, cat, [...need][0]) : null;
+    if (lim != null && lim < cap) await sqlmLoadTable(conn, [...need][0], lim, stats, progress, true);
+    else for (const t of need) await sqlmLoadTable(conn, t, cap, stats, progress);
     for (const job of jobs) { progress("running SPARQL…"); await job(stats); }
     let text = sql;
     reps.sort((a, b) => b[0] - a[0]).forEach(([s, e, to]) => { text = text.slice(0, s) + to + text.slice(e); });
@@ -20194,10 +20230,11 @@ self.onmessage = function (e) {
     if (sqlm.io) { sqlm.io.disconnect(); sqlm.io = null; }
     const box = $("sqlModeOut");
     const read = (out.tables || []).map((t) => {
-      const part = t.complete ? `all ${t.rows.toLocaleString()} rows` : `${t.rows.toLocaleString()} of ${t.of.toLocaleString()} rows`;
+      const part = t.complete ? `all ${t.rows.toLocaleString()} rows` : `${t.rows.toLocaleString()} of ${t.of.toLocaleString()} rows` +
+        (t.forLimit ? ", as many as the LIMIT needs" : "");
       return `<b>${esc(t.name)}</b> ${part}` + (t.blank ? ` (${t.blank} with a blank-node id and no columns)` : "");
     });
-    const cut = (out.tables || []).some((t) => !t.complete);
+    const cut = (out.tables || []).some((t) => !t.complete && !t.forLimit);
     const readHtml = read.length ? `<p class="microcopy sql-read">Read from the graph: ${read.join(", ")}.` +
       (cut ? " Raise <b>Rows per table</b> to read more; a remote file reads more ranges." : "") + `</p>` : "";
     if (!out.cols.length) {
@@ -20278,17 +20315,42 @@ self.onmessage = function (e) {
     const res = sqlm.out = { stop: false };
     res.halted = new Promise((_ok, no) => { res.halt = () => no(sqlmStopped()); });
     res.halted.catch(() => {});
+    const stats = { bytes: 0, requests: 0 };
+    const t0 = performance.now();
+    // Under the step, a line as in the SPARQL tab: for a remote graph the
+    // range requests and the bytes so far, of the file's size, and the time.
+    // It runs on its own timer (a Stop throws only from progress(), which the
+    // reads call); the streamed result replaces it.
+    const dsMeta = (state.remote && CATALOG.datasetMeta && CATALOG.datasetMeta[state.dataset]) || {};
+    const ofSize = dsMeta.size ? " of " + dsMeta.size : "";
+    sqlm.live.requests = sqlm.live.bytes = 0;
+    const paintLive = () => {
+      const el = pane.querySelector(".sql-live");
+      if (!el) return;
+      const dt = ((performance.now() - t0) / 1000).toFixed(1) + "s";
+      const req = stats.requests + sqlm.live.requests;
+      el.textContent = state.remote
+        ? `⏳ ${req.toLocaleString()} range request${req === 1 ? "" : "s"} · ${formatBytes(stats.bytes + sqlm.live.bytes)}${ofSize} fetched · ${dt}`
+        : `⏳ ${dt}`;
+    };
+    const liveTimer = setInterval(paintLive, 200);
+    const prevProgress = remoteOnProgress;
+    remoteOnProgress = (m) => { sqlm.live.requests = m.requests || 0; sqlm.live.bytes = m.bytes || 0; paintLive(); };
     // Progress until the result starts. Every step of a table read reports
     // here, so this is also where a Stop during the reads is noticed.
     const progress = (s) => {
       if (res.stop) throw sqlmStopped();
       const cap = pane.querySelector(".netspin .ns-cap");
-      if (cap) cap.textContent = s; else pane.innerHTML = netSpinner(s);
+      if (cap) cap.textContent = s;
+      else {
+        pane.innerHTML = `<div class="range-read">${netSpinner(s)}` +
+          `<div class="cache-bar indeterminate"><div class="cache-bar-fill"></div></div>` +
+          `<div class="range-read-meta sql-live"></div></div>`;
+      }
+      paintLive();
     };
     progress("starting…");
     updateResultVisibility();
-    const stats = { bytes: 0, requests: 0 };
-    const t0 = performance.now();
     const sink = res.sink = {
       keep: SQLM_KEEP,
       onBatch: (o, phase) => {
@@ -20315,6 +20377,8 @@ self.onmessage = function (e) {
       }
       return res;
     } finally {
+      clearInterval(liveTimer);
+      remoteOnProgress = prevProgress;
       res.ms = Math.round(performance.now() - t0);
       res.stats = stats;
       res.done = true;

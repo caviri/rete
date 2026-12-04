@@ -205,9 +205,15 @@ GROUP BY 1 ORDER BY 1`);
   check(r.v && r.v.source === "remote", "open the remote file: " + JSON.stringify(r).slice(0, 200));
   r = await sql("SELECT table_name, catalog_source FROM rete_tables() WHERE table_name = 'person'");
   check(r.v && r.v.rows.length === 1, "the remote catalog lists person: " + JSON.stringify(r).slice(0, 200));
+  // A plain SELECT … FROM one table LIMIT n reads n rows of it, not the cap.
+  r = await sql("SELECT _id FROM person LIMIT 3", { rows_per_table: 100 });
+  check(r.v && r.v.rows.length === 3 && r.v.requests > 0 && r.v.bytesRead > 0 && r.v.tables[0].rowsRead === 3 && r.v.tables[0].complete === false,
+    "LIMIT 3 reads 3 rows over range: " + JSON.stringify(r).slice(0, 300));
+  // An ORDER BY needs every row the cap allows: the table is read again, up to
+  // it (from the blocks the first read cached, so maybe with no new requests).
   r = await sql("SELECT _id, influencedby FROM person ORDER BY len(influencedby) DESC NULLS LAST LIMIT 5", { rows_per_table: 100 });
-  check(r.v && r.v.rows.length === 5 && r.v.requests > 0 && r.v.bytesRead > 0 && r.v.tables[0].rowsRead === 100 && r.v.tables[0].complete === false,
-    "a remote table, 100 rows over range: " + JSON.stringify(r).slice(0, 300));
+  check(r.v && r.v.rows.length === 5 && r.v.tables[0].rowsRead === 100 && r.v.tables[0].complete === false,
+    "a remote table, 100 rows: " + JSON.stringify(r).slice(0, 300));
   r = await sql("SELECT count(*) FROM person", { rows_per_table: 100 });
   check(r.v && r.v.rows[0][0] === "100" && !r.v.requests, "a table read once is not read again: " + JSON.stringify(r).slice(0, 200));
 
