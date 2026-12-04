@@ -183,6 +183,7 @@ pub(crate) fn bgp(file: &str, query: &str) -> anyhow::Result<()> {
 ///
 /// `memory_budget_mb` bounds the lazy open's dictionary, tile and block caches
 /// (see [`query_budget`]); a small file still opens whole.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sparql(
     file: &str,
     query: &str,

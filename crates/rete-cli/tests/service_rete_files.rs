@@ -285,7 +285,7 @@ fn an_endpoint_on_the_same_host_is_still_an_endpoint() {
 #[test]
 fn a_named_rete_that_is_not_one_is_an_error_not_a_post() {
     let f = files();
-    let h = host(std::fs::read(&f.a.with_extension("nq")).unwrap_or_default());
+    let h = host(std::fs::read(f.a.with_extension("nq")).unwrap_or_default());
     // `/b.rete` here holds N-Quads text, not a graph.
     let q = format!(
         "SELECT ?w WHERE {{ SERVICE <{}/b.rete> {{ ?p <http://ex/wrote> ?w }} }}",

@@ -41,7 +41,7 @@ fn people() -> Vec<RawQuad> {
         q(&iri("person/3"), "name", &lit("Cy")),
         q(&iri("person/4"), "name", &lit("Di")),
         q(&iri("person/9"), "name", &lit("Zed")), // absent from B
-        q("_:x".into(), "name", &lit("Anon")),
+        q("_:x", "name", &lit("Anon")),
     ];
     v.push(q(&iri("person/1"), "code", &lit("c1")));
     v
@@ -65,7 +65,7 @@ fn works() -> Vec<RawQuad> {
     v.push(q(&iri("work/a"), "title", &lit("Alpha")));
     v.push(q(&iri("work/b"), "title", &lit("Beta")));
     v.push(q(&iri("work/c"), "title", &lit("Gamma")));
-    v.push(q("_:x".into(), "wrote", &iri("work/e"))); // same label as in A
+    v.push(q("_:x", "wrote", &iri("work/e"))); // same label as in A
     v.push(q(&iri("person/1"), "code", &lit("c1")));
     v
 }

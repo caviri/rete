@@ -429,6 +429,7 @@ pub(crate) fn open_url_lazy(
 /// when the query's scans and probes actually touch them. A selective query
 /// reads O(touched tiles), not the whole index. (Pre-tiling v0.1 files fall
 /// back to fetching the index whole.)
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sparql_url(
     url: &str,
     query: &str,
