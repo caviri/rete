@@ -5,6 +5,8 @@
 #   RETE_WASM_TARGET_DIR        the plain `wasm-pack build` builds (web/pkg*)
 #   RETE_WASM_ASYNC_TARGET_DIR  the Asyncify build (different RUSTFLAGS, nightly,
 #                               -Z build-std — a different configuration entirely)
+#   RETE_WASM_THREADS_TARGET_DIR  the threaded build (nightly, -Z build-std,
+#                               atomics + shared memory: yet another configuration)
 #
 # and leaves CARGO_TARGET_DIR itself alone, so the HOST builds that surround them
 # (tests/gate/fixtures.sh compiles rete-cli) keep their own warm cache.
@@ -44,6 +46,7 @@
 RETE_WASM_TARGET_BASE="${CARGO_TARGET_DIR:-$PWD/target}"
 RETE_WASM_TARGET_DIR="${RETE_WASM_TARGET_DIR:-$RETE_WASM_TARGET_BASE/wasm32}"
 RETE_WASM_ASYNC_TARGET_DIR="${RETE_WASM_ASYNC_TARGET_DIR:-$RETE_WASM_TARGET_BASE/wasm32-asyncify}"
+RETE_WASM_THREADS_TARGET_DIR="${RETE_WASM_THREADS_TARGET_DIR:-$RETE_WASM_TARGET_BASE/wasm32-threads}"
 
 # Belt and braces. Nothing but the two build scripts writes these dirs, so the
 # usual route to contamination is closed by construction — but a caller can
@@ -80,5 +83,6 @@ rete_wasm_target_dir_guard() {
 
 rete_wasm_target_dir_guard "$RETE_WASM_TARGET_DIR" wasm || exit 1
 rete_wasm_target_dir_guard "$RETE_WASM_ASYNC_TARGET_DIR" asyncify || exit 1
+rete_wasm_target_dir_guard "$RETE_WASM_THREADS_TARGET_DIR" threads || exit 1
 
-export RETE_WASM_TARGET_DIR RETE_WASM_ASYNC_TARGET_DIR
+export RETE_WASM_TARGET_DIR RETE_WASM_ASYNC_TARGET_DIR RETE_WASM_THREADS_TARGET_DIR

@@ -4,8 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-ASYNCIFY_TOOLCHAIN="${ASYNCIFY_TOOLCHAIN:-nightly-2026-07-01}"
-export ASYNCIFY_TOOLCHAIN
+source scripts/wasm_nightly_pin.sh
 
 command -v wasm-pack >/dev/null || {
   echo "wasm-pack is required (use the devcontainer image)" >&2
@@ -96,6 +95,9 @@ node scripts/engine_stamp.mjs stamp web/pkg web/pkg-nomodules
 mkdir -p docs/engine
 cp web/pkg/rete_wasm.js web/pkg/rete_wasm_bg.wasm docs/engine/
 bash scripts/build_playground_async.sh
+# The threaded engine: a third variant (nightly, -Z build-std, shared memory),
+# staged into docs/rete_wasm_threads*. Opt-in at runtime, on isolated pages only.
+bash scripts/build_wasm_threads.sh
 uv run python scripts/stage_playground_datasets.py
 uv run python scripts/build_playground.py
 # docs/yasgui.html inlines the same no-modules glue and engine. It had no place
@@ -124,6 +126,8 @@ paths = [
     Path("web/pkg-nomodules/rete_wasm_bg.wasm"),
     Path("web/pkg-nomodules-async/rete_wasm_bg.wasm"),
     Path("docs/rete_wasm_async.wasm"),
+    Path("web/pkg-threads/rete_wasm_bg.wasm"),
+    Path("docs/rete_wasm_threads_bg.wasm"),
 ]
 
 def version(*command: str) -> str:
@@ -153,8 +157,11 @@ manifest = {
     "toolchain": {
         "rust": version("rustc", "--version"),
         "nightly": version(
-            "rustup", "run", os.environ["ASYNCIFY_TOOLCHAIN"], "rustc", "--version"
+            "rustup", "run", os.environ["RETE_WASM_NIGHTLY"], "rustc", "--version"
         ),
+        # The shared memory's ceiling, the one knob of the threaded build that
+        # changes its bytes (scripts/build_wasm_threads.sh).
+        "threadsMaxMemory": int(os.environ["RETE_WASM_THREADS_MAX_MEMORY"]),
         "wasmPack": version("wasm-pack", "--version"),
         "wasmBindgen": version("wasm-bindgen", "--version"),
         "binaryen": version("wasm-opt", "--version"),

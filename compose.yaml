@@ -120,6 +120,15 @@ services:
         condition: service_completed_successfully
     command: ["bash", "scripts/build_playground_async.sh"]
 
+  # The threaded engine alone (scripts/build_wasm.sh runs it with the others).
+  wasm-threads:
+    <<: *rete-dev
+    user: vscode
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    command: ["bash", "scripts/build_wasm_threads.sh"]
+
   # `R/extendr-wrappers.R` is generated — regenerate it here after changing
   # anything inside `extendr_module!`. Separate image (see the Dockerfile) so the
   # main dev image every CI job builds stays free of the R package tree.
