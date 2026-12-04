@@ -31,7 +31,7 @@
 import * as THREE from 'three';
 import { app } from './app.js';
 import { t } from './i18n.js';
-import { PROXY } from './batch.js';
+import { PROXY, asProxy } from './batch.js';
 import { FLAG_SPOT } from './flag.js';
 import { Kit, SH, MATS, makePathMaterial, NHOST, NOHOST, FACES, FACE_KEYS, makeFrame, makeMaterials, plateTexture, PLATE_UV, box, cylZ, ball, octa, quadGeom, rng } from './facade-kit.js';
 import { PALETTE as P, DIM, HOUSE_NUMBER, RULES, VINE } from './facade-data.js';
@@ -480,7 +480,7 @@ export function build() {
     R('flowerbox', f, La0, La1, bd.d0, bd.d1, bz0, bz1, { of: tag }); O.add(f, La0, La1, bz0 - 0.2, bz1 + 0.15, 'b:' + tag); item('flowerbox', f, { a0: La0, a1: La1, z0: bz0, z1: bz1 + 0.15 }, { of: tag });
     flowerBoxes.push({ window: tag, face: f, a0: La0, a1: La1 });
   }
-  for (const s of shutters) s.proxies = s.leaves.map(l => { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), PROXY); m.userData.shutterId = s.id; pick.push({ mesh: m, s, l }); return m; });
+  for (const s of shutters) s.proxies = s.leaves.map(l => { const m = asProxy(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), PROXY)); m.userData.shutterId = s.id; pick.push({ mesh: m, s, l }); return m; });
 
   // ---- 6. the trellis with the vine (the largest free rectangle of all the faces) and a bench in front of it
   {

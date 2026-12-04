@@ -238,6 +238,7 @@ async function boot() {
   ld.step('finish', 'done'); ld.step('services', 'on');
   app.interactive = true; mark('interactive');
   app.emit('interactive', {});
+  import('./small-screen.js').then(m => m.initSmallScreen()).catch(e => console.error('[building] the phone note did not start', e));
   import('./photos-boot.js').then(m => m.initPhotosBoot()).catch(e => console.error('[building] the camera did not start', e));   // the button and the keys; photos.js loads on first use
   await paint();
 
@@ -262,4 +263,4 @@ async function boot() {
   resolveReady();
 }
 
-boot().catch(e => { console.error(e); say(t('Something went wrong: {error}', { error: e.message || e })); });
+boot().catch(e => { console.error(e); say(/webgl/i.test(String(e && e.message)) ? t('This browser or device could not start 3D drawing (WebGL). Try another browser, or open the page on a desktop computer.') : t('Something went wrong: {error}', { error: e.message || e })); });

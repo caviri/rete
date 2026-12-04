@@ -23,7 +23,7 @@ export function initStation(svc, data) {
   const cupR = (S.drawingHints && S.drawingHints.anemometer && S.drawingHints.anemometer.cupRadiusM) || 0.1;
   const north = () => ((app.sun && app.sun.site && app.sun.site.northAzimuthDeg) || 0);
   const W = () => app.weather;
-  const animOk = () => { const sc = app.scenery && app.scenery.get && app.scenery.get(); let red = false; try { red = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* none */ } return !!(sc && sc.on && sc.animate) && !red && !document.hidden; };
+  const animOk = () => { const sc = app.scenery && app.scenery.get && app.scenery.get(); let red = false; try { red = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* none */ } return !!(sc && sc.on && sc.animate && !sc.still) && !red && !document.hidden; };
   const now = () => { const w = W(); if (!w || !w.active || !w.active()) return null; try { return w.now(); } catch { return null; } };
 
   // ---------- what the station would see ----------

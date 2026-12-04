@@ -502,7 +502,9 @@ function syncAnim() {
   else if (!want && animOff) { animOff(); animOff = null; }
 }
 function applyLevel() {
+  const was = levelFps() === 0;
   level = app.getQuality();
+  if (was !== (levelFps() === 0)) queueMicrotask(() => app.emit('scenery', get()));   // the moving things outside (flag, vane, station, flows) stop at a still level and start again above it
   const L = app.qualityLevels()[level], d = L.density;
   for (const [k, im] of Object.entries(inst)) {
     const n = totals[k] || 0;
@@ -552,7 +554,7 @@ function setWeather(o) {
   if (app.landscape && app.landscape.setWeather) app.landscape.setWeather({ grey: n.grey, wet: n.wet, snow: n.snow, windMul: n.windMul });
   if (built) { U.uWind.value = state.wind * wx.windMul; if (app.lastSun) onSun(app.lastSun); app.requestRender(); }
 }
-function get() { return { on: state.on, dither: state.dither, wind: state.wind, animate: state.animate, treesShade: state.treesShade, animating: !!animOff, reducedMotion: reduced, drawCalls: state.on ? 11 : 0, fps: animOff ? (levelFps() >= 60 ? 'every frame' : levelFps()) : 0, trees: { near: nearCounts.treeA + nearCounts.treeB, total: (inst.treeA ? inst.treeA.count : 0) + (inst.treeB ? inst.treeB.count : 0) } }; }
+function get() { return { on: state.on, dither: state.dither, wind: state.wind, animate: state.animate, still: levelFps() === 0, treesShade: state.treesShade, animating: !!animOff, reducedMotion: reduced, drawCalls: state.on ? 11 : 0, fps: animOff ? (levelFps() >= 60 ? 'every frame' : levelFps()) : 0, trees: { near: nearCounts.treeA + nearCounts.treeB, total: (inst.treeA ? inst.treeA.count : 0) + (inst.treeB ? inst.treeB.count : 0) } }; }
 function set(o = {}) {
   if (o.on != null) state.on = !!o.on;
   if (o.dither != null) state.dither = cl(+o.dither, 0, 1);

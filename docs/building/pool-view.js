@@ -63,7 +63,7 @@ export function initPoolView(model) {
   const th = id => svc.thingFor(id), dyn = (id, k) => (th(id) && th(id).dyn ? th(id).dyn[k] : null);
   const C = poolCompound(P), B = P.basin, X0 = B.innerRect[0][0], X1 = B.innerRect[1][0], Y0 = B.innerRect[0][1], Y1 = B.innerRect[2][1];
   const root = new THREE.Group(); root.name = 'poolView'; app.scene.add(root);
-  const animOk = () => { const sc = app.scenery && app.scenery.get && app.scenery.get(); let red = false; try { red = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* none */ } return !!(sc && sc.on && sc.animate) && !red && !document.hidden; };
+  const animOk = () => { const sc = app.scenery && app.scenery.get && app.scenery.get(); let red = false; try { red = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* none */ } return !!(sc && sc.on && sc.animate && !sc.still) && !red && !document.hidden; };
   const north = () => ((app.sun && app.sun.site && app.sun.site.northAzimuthDeg) || 0);
   const clock = { t: 0 };
   { const sn = data.nodes.find(n => n.id === 'pool-surround'), S = P.footprint && P.footprint.surround; if (sn && S && app.walkSurfaces) app.walkSurfaces.add({ id: 'pool-paving', box: [S[0][0], S[0][1], S[2][0], S[2][1]], z: sn.p[2] + sn.size[2] / 2 }); }   // the paving is a surface the walker stands on (step-walk.js)

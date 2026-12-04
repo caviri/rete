@@ -53,7 +53,7 @@ export function initGas(svc, data) {
   const veRun = data.runs.find(r => r.id === 'duct-ve-kueche'), veFlow = (veRun && veRun.props && veRun.props.flowM3h) || 60, INF = zone.effectiveAirChangesPerHour ?? 0.2;
   const SV = () => app.statevars, st = id => { try { return app.getState(id); } catch { return undefined; } };
   const isLive = id => { try { return svc.isLive(id); } catch { return false; } }, name = id => svc.names.thing(id);
-  const animOk = () => { const sc = app.scenery && app.scenery.get && app.scenery.get(); let red = false; try { red = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* none */ } return !!(sc && sc.on && sc.animate) && !red && !document.hidden; };
+  const animOk = () => { const sc = app.scenery && app.scenery.get && app.scenery.get(); let red = false; try { red = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* none */ } return !!(sc && sc.on && sc.animate && !sc.still) && !red && !document.hidden; };
   const clock = () => { const g = app.sun.get(); return Date.parse(g.date + 'T00:00:00Z') / 3600000 + g.time; };   // hours of the page clock
   const log = (level, msg, d) => { try { app.log && app.log(level, 'gas', msg, d); } catch { /* no log */ } if (level !== 'info') { try { app.notify && app.notify(msg, { ms: 8000 }); } catch { /* none */ } } };
   const capKg = id => { const n = svc.nodeById.get(id); return (n && n.props && n.props.capacityKg) || 11; };

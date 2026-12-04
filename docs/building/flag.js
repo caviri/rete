@@ -70,7 +70,7 @@ export function initFlag() {
 
   // ---- the wind ----
   const W = () => app.weather, north = () => ((app.sun && app.sun.site && app.sun.site.northAzimuthDeg) || 0);
-  const animOk = () => { const sc = app.scenery && app.scenery.get && app.scenery.get(); let red = false; try { red = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* none */ } return !!(sc && sc.on && sc.animate && sc.wind > 0) && !red && !document.hidden; };
+  const animOk = () => { const sc = app.scenery && app.scenery.get && app.scenery.get(); let red = false; try { red = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* none */ } return !!(sc && sc.on && sc.animate && !sc.still && sc.wind > 0) && !red && !document.hidden; };
   let heading = Math.atan2(-0.7, -0.7), wind = 0, off = null;   // heading: the model direction the flag streams towards (rad, from +x)
   const factor = Math.log(POLE_H / 0.03) / Math.log(10 / 0.03);   // the 10 m wind of the weather source at the flag's height
   function read() {

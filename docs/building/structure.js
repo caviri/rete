@@ -23,6 +23,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { app } from './app.js';
 import { t, L, dl, lang } from './i18n.js';
 import { memberGeometry } from './roofwindow-geom.js';
+import { markMaterial } from './marks.js';
 
 const ROLE_COL = {
   'load-bearing-wall': '#c0504d', 'non-bearing-wall': '#8fb3d9', slab: '#8c8f94', 'roof-covering': '#7d4a3a', rafter: '#d9a441', 'rafter-stub': '#d9a441', 'eaves-purlin': '#c88a2b', 'ridge-purlin': '#b5731c', beam: '#a05a2c', stair: '#8d6fb5',
@@ -200,7 +201,7 @@ let mm = null;
 function markerMat() {
   if (mm) return mm; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
   g.fillStyle = 'rgba(20,24,34,.9)'; g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill(); g.strokeStyle = '#ff5a5a'; g.lineWidth = 6; g.stroke(); g.fillStyle = '#ff5a5a'; g.font = '700 38px system-ui'; g.textAlign = 'center'; g.fillText('!', 32, 46);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; mm = new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, fog: false }); return mm;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; mm = markMaterial(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, fog: false })); return mm;
 }
 
 // ---------- actions ----------

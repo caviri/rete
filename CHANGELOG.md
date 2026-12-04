@@ -157,6 +157,17 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Changed
 
+- **The FZK-Haus page on a phone.** It draws nothing while nobody touches
+  it at low quality (it drew about 40 frames a second before), a frame
+  costs about a third less CPU, the house fits a portrait screen, and low
+  quality is sharper on dense screens. A phone gets a note, once, that the
+  page works there and a desktop shows more. A browser without WebGL is
+  told so in words. In first person, crouch is Left Ctrl or C: Cmd no
+  longer crouches.
+- **FZK-Haus: problem marks only in sight.** A Display switch hides the X
+  of a device without supply when the device is behind a wall, a floor or
+  the roof. Off by default: the marks show through walls as before.
+
 - **Tables show 100 rows a page**, and Rows per page offers 100, 250 or 500
   (it was 12, 50, 100 or 500).
 - **The playground's mode rail stays in view on a short window.** It scrolled

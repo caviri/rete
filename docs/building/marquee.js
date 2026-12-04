@@ -15,7 +15,7 @@ const TIPS = [
   'Right-click anything for what it can do',
   'Press / to find any command',
   'Press X to free the mouse while you walk',
-  'Hold Ctrl, ⌘ or C to crouch',
+  'Hold Ctrl or C to crouch',
   'Press P to take a picture, Shift+P to draw on it',
   'The SPARQL tab can query the house, its services, the weather and the land together',
   'Move the day of the year and the trees follow the temperature',

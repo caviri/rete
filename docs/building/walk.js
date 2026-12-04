@@ -259,11 +259,11 @@ export function findFree(x, y, storey = 0) {
   return [x, y];
 }
 
-// ---------- crouching: hold Left Ctrl, Cmd or C; a tap of Ctrl/Cmd toggles ----------
+// ---------- crouching: hold Left Ctrl or C; a tap of Ctrl toggles (Cmd is not a crouch key) ----------
 // The eye eases down CROUCH_DROP in CROUCH_S, the body band (and the headroom under a roof slope) shrinks with it, the walk is CROUCH_SPEED of its speed.
 // Standing up needs the full headroom: under a low obstacle the walker stays down. Shift is unchanged (run). Not in the air (the crouch is frozen there), not
 // while flying (Ctrl is fast there), not on the stair (the legs own the camera; the climb starts from the crouched eye and ends standing).
-// Browser hazards: Ctrl+W / Cmd+W closes the tab and cannot be prevented by a page outside fullscreen; there a beforeunload question is armed while Ctrl/Cmd/C is held,
+// Browser hazards: Ctrl+W closes the tab and cannot be prevented by a page outside fullscreen; there a beforeunload question is armed while Ctrl or C is held,
 // the Keyboard Lock API (fullscreen only) takes W A S D T N Q Space away from the browser, and C (or the tap-toggle) crouches without a modifier.
 const CROUCH_DROP = 0.65, CROUCH_S = 0.15, CROUCH_SPEED = 0.45, TAP_MS = 250;
 const CR = { hold: false, toggle: false, downAt: 0, used: false, guard: false, kb: false };
@@ -281,7 +281,7 @@ function crouchTick(dt) {
   if (c !== crK()) W.cr = c;
 }
 const leaveGuard = e => { e.preventDefault(); e.returnValue = ''; return ''; };
-function syncGuard() {   // an accidental Ctrl+W asks first: only while first person is on and Ctrl, Cmd or C is held
+function syncGuard() {   // an accidental Ctrl+W asks first: only while first person is on and Ctrl or C is held
   const on = !!(W.active && (CR.hold || keys.has('c')));
   if (on === CR.guard) return; CR.guard = on;
   if (on) addEventListener('beforeunload', leaveGuard); else removeEventListener('beforeunload', leaveGuard);
@@ -411,7 +411,7 @@ export function walkInfo() {
 const helpText = () => coarse() ? tr('Left stick moves · drag on the right to look · Use opens doors')
   : W.free ? tr('Mouse free · X or a click on empty space to look again · F or Esc to leave')
   : W.flying ? tr('W A S D fly · Space up · Shift down · Ctrl fast · Space ×2 land · 1–9 tools · Tab more · T stick · click or E use · F leave')
-  : tr('W A S D move · Shift run · Ctrl/⌘ or C crouch · Space jump · Space ×2 fly · mouse look · click or E use · 1–9 tools · Tab more · T stick · right click menu · X or Esc free the mouse · F leave');
+  : tr('W A S D move · Shift run · Ctrl or C crouch · Space jump · Space ×2 fly · mouse look · click or E use · 1–9 tools · Tab more · T stick · right click menu · X or Esc free the mouse · F leave');
 function setFree(v) {
   v = !!v && !coarse() && W.active;
   if (W.free === v) return;
@@ -609,9 +609,9 @@ export function initWalk() {
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
   addEventListener('blur', () => { keys.clear(); stick.x = stick.y = 0; });
-  // crouch keys: this listener runs before the movement one (capture). Ctrl/Cmd+W A S D arrows still move (the movement handler stops at a held modifier) and are
+  // crouch keys (Left Ctrl or C; not Cmd): this listener runs before the movement one (capture). Ctrl+W A S D arrows still move (the movement handler stops at a held modifier) and are
   // prevented (Ctrl+S, Ctrl+D dialogs; Ctrl+W cannot be, see the note at the crouch code)
-  const MOD = c => c === 'ControlLeft' || c === 'MetaLeft' || c === 'MetaRight';
+  const MOD = c => c === 'ControlLeft';
   addEventListener('keydown', e => {
     if (!W.active || isTyping()) return;
     if (MOD(e.code)) {
@@ -619,7 +619,7 @@ export function initWalk() {
       CR.hold = true; CR.downAt = e.timeStamp || performance.now(); CR.used = false; syncGuard(); return;
     }
     const k = e.key.toLowerCase();
-    if (e.ctrlKey || e.metaKey) {
+    if (e.ctrlKey) {
       CR.used = true;
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) { e.preventDefault(); if (k !== ' ' && !e.altKey) keys.add(k); }
       return;
@@ -628,10 +628,10 @@ export function initWalk() {
   }, true);
   addEventListener('keyup', e => {
     if (e.key.toLowerCase() === 'c') { keys.delete('c'); syncGuard(); }
+    if (e.code === 'MetaLeft' || e.code === 'MetaRight') { keys.clear(); syncGuard(); return; }   // with Cmd down macOS delivers no keyup for the other keys: nothing may stay pressed
     if (!MOD(e.code)) return;
     const tap = CR.hold && !CR.used && ((e.timeStamp || performance.now()) - CR.downAt) < TAP_MS;
     CR.hold = false; if (tap && W.active) CR.toggle = !CR.toggle;
-    if (e.code !== 'ControlLeft') keys.clear();   // with Cmd down macOS delivers no keyup for the other keys: nothing may stay pressed
     syncGuard();
   }, true);
   const dropKeys = () => { keys.clear(); stick.x = stick.y = 0; CR.hold = false; syncGuard(); };

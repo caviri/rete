@@ -96,7 +96,7 @@ export function initWeathervane() {
   app.scene.add(group);
 
   // ---- the wind ----
-  const animOk = () => { const sc = app.scenery && app.scenery.get && app.scenery.get(); let red = false; try { red = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* none */ } return !!(sc && sc.on && sc.animate && sc.wind > 0) && !red && !document.hidden; };
+  const animOk = () => { const sc = app.scenery && app.scenery.get && app.scenery.get(); let red = false; try { red = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* none */ } return !!(sc && sc.on && sc.animate && !sc.still && sc.wind > 0) && !red && !document.hidden; };
   let from = 270, wind = 0, shown = null, T = 0, off = null;   // from: the true bearing the wind comes from
   function read() {
     const w = app.weather, on = w && w.active && w.active(); let now = null; if (on) { try { now = w.now(); } catch { now = null; } }

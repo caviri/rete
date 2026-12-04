@@ -555,7 +555,7 @@ function setupInput() {
       if (act.down && act.down.moved > 4) { panPixels(p, dx, dy); paneChanged(p, 'view'); }
       return;
     }
-    hoverAt(e.clientX, e.clientY);
+    if (!e.buttons && e.pointerType !== 'touch') hoverAt(e.clientX, e.clientY);   // no ray cast per frame under a drag, and a finger does not hover
   }, true);
   const up = e => {
     if (act.handle) { act.handle = null; act.id = null; act.pane = null; e.stopPropagation(); return; }
