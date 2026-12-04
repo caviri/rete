@@ -17,6 +17,10 @@
 //! * a CONSTRUCT with OFFSET or LIMIT, or with an aggregate, is refused (its
 //!   LIMIT counts solutions, not triples).
 //!
+//! Equal rows are merged as [`RowMerge`] says: SELECT is a bag, each source's own
+//! repeated rows are kept, and the same row from several sources is one row only
+//! when the query says DISTINCT, or by the largest multiplicity (not `disjoint`).
+//!
 //! [`FederationPlan::source_query`] gives the text each source runs: the
 //! query itself, or with `LIMIT offset+limit` pushed down (an upper bound: the
 //! rows past it cannot be among the merged ones), or with its ORDER BY / LIMIT /
@@ -59,12 +63,45 @@ struct Grouping {
     cols: Vec<(String, Fold)>,
 }
 
+/// How the SELECT rows of several sources combine into one bag.
+///
+/// A federated SELECT is a UNION of its sources, and a SELECT without DISTINCT
+/// is a bag: a row a source returns twice stays twice (two people named "Ana" in
+/// one file are two rows, as a direct query gives). What is left to decide is
+/// the same row coming from *different* sources, and [`FederationPlan::row_merge`]
+/// picks by what the caller said:
+///
+/// * the query says `DISTINCT` (or `REDUCED`): [`RowMerge::Distinct`];
+/// * the sources are declared `disjoint` (no triple is stored in two of them):
+///   [`RowMerge::Bag`], a plain bag union;
+/// * otherwise, the default: [`RowMerge::Max`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RowMerge {
+    /// Equal rows are one row, across every source: a set.
+    Distinct,
+    /// A row's multiplicity in the result is the **largest** of its
+    /// multiplicities in the sources. Overlapping copies of one graph (the same
+    /// triple stored in two files) answer as the single graph does, a source's
+    /// own repeated rows are kept, and a source is never undercounted. The
+    /// price: equal rows that really are different solutions in different
+    /// sources count once, which is what `disjoint` is for.
+    #[default]
+    Max,
+    /// Nothing is removed: the sources' bags are concatenated. Right when no
+    /// triple is stored twice, and for an aggregate's per-source partial rows.
+    Bag,
+}
+
 /// How to run one query over several sources and merge their rows: see the
 /// module docs.
 #[derive(Debug, Clone)]
 pub struct FederationPlan {
     /// A SELECT (the only form the modifiers apply to).
     select: bool,
+    /// The query says DISTINCT or REDUCED.
+    distinct: bool,
+    /// The caller declared the sources share no triple.
+    disjoint: bool,
     offset: usize,
     limit: Option<usize>,
     /// ORDER BY keys: `(variable, descending)`.
@@ -73,6 +110,19 @@ pub struct FederationPlan {
 }
 
 impl FederationPlan {
+    /// A plan with nothing to merge: ASK, DESCRIBE, a plain CONSTRUCT.
+    fn passthrough(disjoint: bool) -> FederationPlan {
+        FederationPlan {
+            select: false,
+            distinct: false,
+            disjoint,
+            offset: 0,
+            limit: None,
+            order: Vec::new(),
+            group: None,
+        }
+    }
+
     /// Plan `query`. `disjoint` says no triple is stored in two sources, which
     /// lets `COUNT` and `SUM` be added up.
     pub fn new(query: &str, disjoint: bool) -> Result<FederationPlan, SparqlError> {
@@ -81,15 +131,7 @@ impl FederationPlan {
             Query::Select { pattern, .. } => (true, pattern),
             Query::Construct { pattern, .. } => (false, pattern),
             // ASK and DESCRIBE have no modifiers to merge.
-            _ => {
-                return Ok(FederationPlan {
-                    select: false,
-                    offset: 0,
-                    limit: None,
-                    order: Vec::new(),
-                    group: None,
-                })
-            }
+            _ => return Ok(FederationPlan::passthrough(disjoint)),
         };
 
         // Peel the top-level modifiers in the order spargebra nests them:
@@ -98,6 +140,7 @@ impl FederationPlan {
         // modifiers are never mistaken for the query's.
         let mut offset = 0;
         let mut limit = None;
+        let mut distinct = false;
         let mut project: Option<&[spargebra::term::Variable]> = None;
         let mut order: Option<&[OrderExpression]> = None;
         let mut extends: Vec<(&str, &Expression)> = Vec::new();
@@ -117,6 +160,7 @@ impl FederationPlan {
                     (1, &**inner)
                 }
                 GraphPattern::Distinct { inner } | GraphPattern::Reduced { inner } if stage < 2 => {
+                    distinct = true;
                     (2, &**inner)
                 }
                 GraphPattern::Project { inner, variables } if stage < 3 => {
@@ -165,13 +209,7 @@ impl FederationPlan {
                     "a CONSTRUCT over an aggregate is computed per source. Use a SELECT",
                 ));
             }
-            return Ok(FederationPlan {
-                select: false,
-                offset: 0,
-                limit: None,
-                order: Vec::new(),
-                group: None,
-            });
+            return Ok(FederationPlan::passthrough(disjoint));
         }
 
         let project: Vec<String> = project
@@ -318,6 +356,8 @@ impl FederationPlan {
 
         Ok(FederationPlan {
             select: true,
+            distinct,
+            disjoint,
             offset,
             limit,
             order: keys,
@@ -325,10 +365,26 @@ impl FederationPlan {
         })
     }
 
-    /// Whether equal rows from different sources are one row. An aggregate's
-    /// rows are not: two sources can each count 5.
-    pub fn dedup_rows(&self) -> bool {
-        self.group.is_none()
+    /// How the sources' SELECT rows combine: see [`RowMerge`]. An aggregate's
+    /// per-source rows are never merged by equality (two sources can each count
+    /// 5), so they are a plain bag; the aggregate fold then combines them.
+    pub fn row_merge(&self) -> RowMerge {
+        if self.group.is_some() {
+            RowMerge::Bag
+        } else if self.distinct {
+            RowMerge::Distinct
+        } else if self.disjoint {
+            RowMerge::Bag
+        } else {
+            RowMerge::Max
+        }
+    }
+
+    /// Whether the merged result can have fewer rows than the sources' rows
+    /// together: an aggregate folds them, OFFSET and LIMIT cut them. When it
+    /// cannot, a running count of the merged rows is already the result's size.
+    pub fn reduces_rows(&self) -> bool {
+        self.select && (self.group.is_some() || self.offset > 0 || self.limit.is_some())
     }
 
     /// The query each source should run for the merge to give the right rows.
@@ -365,18 +421,20 @@ impl FederationPlan {
         let mut limit = String::new();
         if let Some(l) = self.limit {
             // Each source's first `offset + limit` rows (in the query's order)
-            // hold every row the merged result can need. Sources are merged as
-            // a set, so the cut must count distinct rows: DISTINCT per source.
-            let Some(at) = scan.select_end else {
-                return unchanged("OFFSET / LIMIT");
-            };
-            let rest = head[at..].trim_start();
-            if rest.len() >= 7 && rest[..7].eq_ignore_ascii_case("REDUCED") {
-                // REDUCED may keep duplicates, which would eat into the cut.
-                let from = at + (head[at..].len() - rest.len());
-                head.replace_range(from..from + 7, "DISTINCT");
-            } else if !(rest.len() >= 8 && rest[..8].eq_ignore_ascii_case("DISTINCT")) {
-                head.insert_str(at, " DISTINCT");
+            // hold every row the merged result can need: a row's j-th copy is
+            // among the first rows of any source that has j copies of it, whether
+            // the merge adds the sources' bags or takes the largest. With
+            // DISTINCT the merge counts distinct rows, and so must the cut.
+            if self.distinct {
+                let Some(at) = scan.select_end else {
+                    return unchanged("OFFSET / LIMIT");
+                };
+                let rest = head[at..].trim_start();
+                if rest.len() >= 7 && rest[..7].eq_ignore_ascii_case("REDUCED") {
+                    // REDUCED may keep duplicates, which would eat into the cut.
+                    let from = at + (head[at..].len() - rest.len());
+                    head.replace_range(from..from + 7, "DISTINCT");
+                }
             }
             limit = format!(" LIMIT {}", self.offset.saturating_add(l));
         }
@@ -796,7 +854,14 @@ mod tests {
         let p = plan(q);
         assert_eq!(
             p.source_query(q).unwrap(),
-            "PREFIX e: <http://e/>\nSELECT DISTINCT ?x WHERE { ?x e:p \"ORDER BY LIMIT 1\" } ORDER BY ?x LIMIT 7"
+            "PREFIX e: <http://e/>\nSELECT ?x WHERE { ?x e:p \"ORDER BY LIMIT 1\" } ORDER BY ?x LIMIT 7"
+        );
+        // With DISTINCT the cut counts distinct rows, so it keeps it.
+        let q = "SELECT DISTINCT ?x WHERE { ?x e:p ?o } ORDER BY ?x LIMIT 5 OFFSET 2";
+        let q = format!("PREFIX e: <http://e/>\n{q}");
+        assert_eq!(
+            plan(&q).source_query(&q).unwrap(),
+            "PREFIX e: <http://e/>\nSELECT DISTINCT ?x WHERE { ?x e:p ?o } ORDER BY ?x LIMIT 7"
         );
         // Already DISTINCT; no ORDER BY.
         let q = "select distinct ?x where { ?x ?p ?o } limit 3";
@@ -822,6 +887,33 @@ mod tests {
     }
 
     #[test]
+    fn the_row_merge_follows_distinct_disjoint_and_aggregates() {
+        let q = "SELECT ?x WHERE { ?x ?p ?o }";
+        let merge = |q: &str, disjoint| FederationPlan::new(q, disjoint).unwrap().row_merge();
+        assert_eq!(merge(q, false), RowMerge::Max);
+        assert_eq!(merge(q, true), RowMerge::Bag);
+        for distinct in [
+            "SELECT DISTINCT ?x WHERE { ?x ?p ?o }",
+            "SELECT REDUCED ?x WHERE { ?x ?p ?o }",
+        ] {
+            assert_eq!(merge(distinct, false), RowMerge::Distinct);
+            assert_eq!(merge(distinct, true), RowMerge::Distinct);
+        }
+        // A sub-SELECT's DISTINCT is not the query's.
+        let sub = "SELECT ?x WHERE { { SELECT DISTINCT ?x WHERE { ?x ?p ?o } } }";
+        assert_eq!(merge(sub, false), RowMerge::Max);
+        // An aggregate's partial rows are never equal-merged.
+        let agg = "SELECT (MAX(?o) AS ?m) WHERE { ?x ?p ?o }";
+        assert_eq!(merge(agg, false), RowMerge::Bag);
+        let plan = |q: &str| FederationPlan::new(q, true).unwrap();
+        assert!(!plan(q).reduces_rows());
+        assert!(!plan("SELECT ?x WHERE { ?x ?p ?o } ORDER BY ?x").reduces_rows());
+        assert!(plan("SELECT ?x WHERE { ?x ?p ?o } LIMIT 3").reduces_rows());
+        assert!(plan("SELECT ?x WHERE { ?x ?p ?o } OFFSET 3").reduces_rows());
+        assert!(plan(agg).reduces_rows());
+    }
+
+    #[test]
     fn construct_modifiers_are_refused() {
         let e = why("CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o } LIMIT 2", true);
         assert!(e.contains("CONSTRUCT"), "{e}");
@@ -834,7 +926,7 @@ mod tests {
         let q = "SELECT ?g (COUNT(*) AS ?n) (SUM(?v) AS ?s) (MIN(?v) AS ?lo) (MAX(?v) AS ?hi) \
                  WHERE { ?x ?g ?v } GROUP BY ?g ORDER BY DESC(?n) LIMIT 1";
         let p = plan(q);
-        assert!(!p.dedup_rows());
+        assert_eq!(p.row_merge(), RowMerge::Bag);
         assert_eq!(
             p.source_query(q).unwrap(),
             "SELECT ?g (COUNT(*) AS ?n) (SUM(?v) AS ?s) (MIN(?v) AS ?lo) (MAX(?v) AS ?hi) \

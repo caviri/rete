@@ -186,7 +186,7 @@ pub mod query {
     pub use crate::bgp::{Binding, PatternTerm, TriplePattern};
     pub use crate::federate::{
         federate, FederateError, FederateOptions, FederatedOutput, FederationMerge,
-        FederationSource, ReteSource, SourceReport,
+        FederationSource, ReteSource, SourceError, SourceReport,
     };
     pub use crate::file::TripleProvenance;
     pub use crate::results::{push_json_string, results_envelope_json};
@@ -247,7 +247,7 @@ pub use dict::{terms_decoded, DictSection, DictSectionBuilder};
 pub use dictionary::{Dictionary, DictionaryBuilder};
 pub use federate::{
     federate, FederateError, FederateOptions, FederatedOutput, FederationMerge, FederationSource,
-    ReteSource, SourceReport,
+    ReteSource, SourceError, SourceReport,
 };
 #[doc(hidden)]
 pub use file::{
@@ -316,8 +316,8 @@ pub use sparql::{
     query_predicates, routed_triple_pattern, summary_query_shape, warnings_json, Agg, Budget,
     BudgetExceeded, CommunityPartial, CommunitySelect, FExpr, FederationPlan, GraphTarget,
     GroupSpec, Op, PartitionPlan, PathAst, Plan, QueryLimits, QueryOpts, QueryOutput, QueryWarning,
-    Rep, RoutedTriplePattern, RowSink, Select, SelectRows, SparqlError, SummaryQueryShape,
-    WarningSeverity,
+    Rep, RoutedTriplePattern, RowMerge, RowSink, Select, SelectRows, SparqlError,
+    SummaryQueryShape, WarningSeverity,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use sysmem::{
