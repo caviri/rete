@@ -89,8 +89,11 @@ A query reads the tables it names from the graph and loads them into
 [DuckDB-Wasm](https://duckdb.org/docs/api/wasm/overview), which runs the SQL in
 the page. DuckDB-Wasm loads from jsDelivr on the first run. **Rows per table**
 sets how many subjects of each class are read: 10,000 at first for a graph in
-memory, 1,000 for a remote file, where each table costs range requests. The
-result line shows the bytes read.
+memory, 1,000 for a remote file, where each table costs range requests. A
+query that is only `SELECT … FROM` one table `LIMIT n` reads n rows of it. While
+the tables are read, a line under the step shows the range requests and the
+bytes fetched so far, out of the file's size, and the time. The result line
+shows the total.
 
 The result streams in: the first rows show as soon as DuckDB sends them, and
 more are drawn, 200 at a time, as you scroll the table. The page keeps the
