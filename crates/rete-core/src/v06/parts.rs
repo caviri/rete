@@ -79,6 +79,23 @@ pub struct TextPart {
     pub named: bool,
 }
 
+/// The shape-order section (`0x09`, experimental, [`super::shape`]): carried
+/// as bytes. Its unit root's offsets are relative to its own two sections, so
+/// a rewrite copies them as they are.
+#[derive(Debug, Clone, Default)]
+pub struct ShapePart {
+    /// The [`super::tag::SHAPE`] unit root.
+    pub unit: Vec<u8>,
+    /// The stored `shape-leaves` front section.
+    pub leaves: Vec<u8>,
+    /// Its largest block, decompressed.
+    pub leaves_max: u64,
+    /// Input range of the `shape` data section.
+    pub data: ByteRange,
+    /// Its largest block, decompressed.
+    pub data_max: u64,
+}
+
 /// Everything a `0x06` file is assembled from.
 #[derive(Debug, Clone, Default)]
 pub struct Parts {
@@ -130,6 +147,8 @@ pub struct Parts {
     /// Derived IRI families of the subject-only dictionary section (`0x08`):
     /// their chunks have no stored body (`clen` 0 in `dict[1]`).
     pub derived: Vec<crate::derived::Family>,
+    /// The shape-order section (`0x09`); the assembler writes `0x09` when set.
+    pub shape: Option<ShapePart>,
 }
 
 fn read(r: &dyn RangeReader, range: ByteRange) -> Result<Vec<u8>, FileError> {
@@ -639,5 +658,15 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
         });
     }
     p.pyramid = range(kind::PYRAMID)?;
+    // The shape order: carried as it is (its offsets are section-relative).
+    if let Some(unit) = root.unit(tag::SHAPE) {
+        p.shape = Some(ShapePart {
+            unit: unit.to_vec(),
+            leaves: whole(kind::SHAPE_LEAVES)?,
+            leaves_max: max_block(kind::SHAPE_LEAVES),
+            data: range(kind::SHAPE_DATA)?.unwrap_or(ByteRange { offset: 0, len: 0 }),
+            data_max: max_block(kind::SHAPE_DATA),
+        });
+    }
     Ok(p)
 }

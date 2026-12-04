@@ -5606,6 +5606,14 @@ impl Rete {
         self.v06.as_deref()
     }
 
+    /// The shape order (format `0x09`, experimental): `None` when the file has
+    /// none. Opening it reads the shape table; everything else is read per
+    /// lookup, through this file's reader.
+    pub fn shape_order(&self) -> Option<Result<crate::v06::shape::ShapeOrder<'_>, FileError>> {
+        let v = self.v06.as_deref()?;
+        crate::v06::shape::ShapeOrder::from_file(v).transpose()
+    }
+
     /// Open via an **owned** [`RangeReader`] with lazy tile faulting (tiled
     /// v0.2 files): fetches the header, dictionary, pyramid meta, named graphs,
     /// and each permutation's tile **directory** â€” but no default-graph tile

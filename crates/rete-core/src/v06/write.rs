@@ -91,6 +91,10 @@ pub struct WriteOpts {
     /// class clustering; `None` = the system temporary directory. Per writer,
     /// never shared: another writer in the process may delete its own.
     pub spill_dir: Option<std::path::PathBuf>,
+    /// Add the shape-order section (format `0x09`, experimental,
+    /// `--subject-layout shape`); `None` = never (the default). An input that
+    /// has one keeps it either way.
+    pub shapes: Option<crate::write_opts::ShapeOpts>,
 }
 
 impl WriteOpts {
@@ -124,6 +128,12 @@ impl WriteOpts {
         self.cluster = c;
         self
     }
+
+    /// These options with the shape-order section on (`Some`) or off.
+    pub fn with_shapes(mut self, s: Option<crate::write_opts::ShapeOpts>) -> Self {
+        self.shapes = s;
+        self
+    }
 }
 
 impl Default for WriteOpts {
@@ -136,6 +146,7 @@ impl Default for WriteOpts {
             cluster: crate::write_opts::cluster(),
             derive: Some(crate::derived::DeriveOpts::default()),
             spill_dir: None,
+            shapes: crate::write_opts::shapes(),
         }
     }
 }
@@ -375,6 +386,21 @@ fn layout_data(
                 }],
                 measure: None,
                 known_max: 0,
+                inline: None,
+            });
+        }
+    }
+    if let Some(sh) = &parts.shape {
+        if sh.data.len > 0 {
+            secs.push(DataSec {
+                kind: kind::SHAPE_DATA,
+                segs: vec![Seg {
+                    input: sh.data.offset,
+                    len: sh.data.len,
+                    raw: false,
+                }],
+                measure: None,
+                known_max: sh.data_max,
                 inline: None,
             });
         }
@@ -676,6 +702,9 @@ fn build_front(
             }),
         ));
     }
+    if let Some(sh) = &parts.shape {
+        f.units.push((tag::SHAPE, sh.unit.clone()));
+    }
     f
 }
 
@@ -870,6 +899,30 @@ pub fn assemble_with<W: Write + Seek>(
             }
         }
     }
+    // `--subject-layout shape` (`0x09`, experimental): the shape order of the
+    // default graph, built from SPO, as one more section. Last, so the passes
+    // above (which may re-tile SPO) are done; it never changes an id.
+    if opts.version >= VERSION && super::shape::needed(parts, opts.shapes) {
+        if let Some(so) = opts.shapes {
+            let (derived, extras) = super::shape::derive(parts, input, so, opts.internal_codec)?;
+            let layered = super::neworders::Layered::new(input, &extras);
+            return assemble_with(&derived, &layered, out, opts.clone(), hooks);
+        }
+    }
+    // A file with the shape order is `0x09`; without, the generation asked for.
+    let opts = if parts.shape.is_some() {
+        if opts.version < VERSION {
+            return Err(FileError::Container(
+                "the shape order needs the 0x08 dictionary order",
+            ));
+        }
+        WriteOpts {
+            version: VERSION_09,
+            ..opts
+        }
+    } else {
+        opts
+    };
     let codec = opts.internal_codec;
     if parts.pyramid_levels > u8::MAX as u16 {
         return Err(FileError::Container(
@@ -938,7 +991,10 @@ pub fn assemble_with<W: Write + Seek>(
                     len: 0,
                     digest: [0; 16]
                 };
-                kind::ORDER.len()
+                kind::ORDER
+                    .iter()
+                    .filter(|&&k| parts.shape.is_some() || !kind::is_v09_only(k))
+                    .count()
             ],
             units: front.units.clone(),
         }
@@ -1062,6 +1118,10 @@ pub fn assemble_with<W: Write + Seek>(
         if l.head.len() > pre {
             fronts.push((kind::LABEL_ROOT, l.head[pre..].to_vec(), 0));
         }
+    }
+    // The shape order's table and directories (`0x09`), as built.
+    if let Some(sh) = &parts.shape {
+        fronts.push((kind::SHAPE_LEAVES, sh.leaves.clone(), sh.leaves_max));
     }
     let clamp = |n: u64| n.min(u32::MAX as u64) as u32;
 
@@ -1199,7 +1259,8 @@ pub fn assemble_with<W: Write + Seek>(
                 0
             } else {
                 F_DERIVED
-            }),
+            })
+            | (if parts.shape.is_some() { F_SHAPES } else { 0 }),
         content_hash: [0; 16],
         file_len: data_offset + data_len + FOOTER.len() as u64,
         root_len,

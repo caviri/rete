@@ -439,6 +439,14 @@ pub fn build_external<S>(
 where
     S: FnMut(&mut dyn FnMut(RawQuad) -> Result<(), ExtBuildError>) -> Result<(), ExtBuildError>,
 {
+    // The shape order (0x09, experimental) is built in RAM; the external
+    // passes it needs are not written yet.
+    if crate::write_opts::shapes().is_some() {
+        return Err(ExtBuildError::Unsupported(
+            "--subject-layout shape is not yet supported with --memory-budget-mb (the memory-bounded build)"
+                .to_string(),
+        ));
+    }
     let tmp_parent = opts
         .tmp_dir
         .clone()

@@ -31,15 +31,19 @@ pub mod dictcheck;
 pub(crate) mod neworders;
 pub mod open;
 pub mod parts;
+pub mod shape;
 pub use cluster::check_clusters;
 pub use dictcheck::check_dictionary;
 pub use neworders::check_orders;
+pub use shape::check_shapes;
 pub mod write;
 
 #[cfg(test)]
 mod cluster_tests;
 #[cfg(test)]
 mod roundtrip;
+#[cfg(test)]
+mod shape_tests;
 
 use crate::file::FileError;
 use crate::varint::{read_uvarint, write_uvarint};
@@ -52,10 +56,14 @@ pub const VERSION_07: u8 = 0x07;
 /// The first generation of this layout (no annex, label root in the root
 /// block).
 pub const VERSION_06: u8 = 0x06;
+/// Experimental (stage 1 of the 0.8 prototype): `0x08` plus the shape-order
+/// section ([`kind::SHAPE_LEAVES`], [`kind::SHAPE_DATA`], [`tag::SHAPE`],
+/// [`F_SHAPES`]). Written only when asked (`--subject-layout shape`).
+pub const VERSION_09: u8 = 0x09;
 
 /// Does this module read format byte `v`?
 pub fn reads(v: u8) -> bool {
-    (VERSION_06..=VERSION).contains(&v)
+    (VERSION_06..=VERSION_09).contains(&v)
 }
 
 /// Does generation `v` have what `0x07` added (label root, card annex, the
@@ -122,9 +130,12 @@ pub const F_CLUSTERED: u8 = 0b1_0000;
 /// stored body, derived from the index ([`crate::derived`], [`tag::DERIVED`]).
 /// A reader that does not know the flag refuses the file by name.
 pub const F_DERIVED: u8 = 0b10_0000;
+/// Header flag (`0x09`, experimental): the file has the shape-order section
+/// ([`tag::SHAPE`]).
+pub const F_SHAPES: u8 = 0b100_0000;
 /// Every header flag this build knows.
 pub const F_KNOWN: u8 =
-    F_NAMED | F_QUOTED | F_TEXT_NAMED | F_QUAD_GRAPH_MAJOR | F_CLUSTERED | F_DERIVED;
+    F_NAMED | F_QUOTED | F_TEXT_NAMED | F_QUAD_GRAPH_MAJOR | F_CLUSTERED | F_DERIVED | F_SHAPES;
 /// `ClusterOrder::si` of the quad index's SPOG (its quad slot).
 pub const QUAD_SPOG: usize = crate::quad7::FIRST_LAST_SLOT;
 /// The most classes a clustered permutation has a run for (the rest are run 0).
@@ -162,9 +173,14 @@ pub mod kind {
     pub const LABEL_ROOT: u8 = 7;
     /// `0x07`: card fields too big for the hot card (the last data section).
     pub const CARD_ANNEX: u8 = 22;
+    /// `0x09` (experimental): the shape order's table and directories.
+    pub const SHAPE_LEAVES: u8 = 8;
+    /// `0x09` (experimental): the shape order's map blocks, column frames and
+    /// escape tiles (before the card annex).
+    pub const SHAPE_DATA: u8 = 23;
 
     /// Every kind, in file order (front kinds, then data kinds).
-    pub const ORDER: [u8; 14] = [
+    pub const ORDER: [u8; 16] = [
         SCHEMA,
         DICT_LEAVES,
         INDEX_LEAVES,
@@ -172,18 +188,25 @@ pub mod kind {
         LABEL_LEAVES,
         TEXT_LEAVES,
         LABEL_ROOT,
+        SHAPE_LEAVES,
         DICT_DATA,
         INDEX_DATA,
         QUAD_DATA,
         LABEL_DATA,
         TEXT_DATA,
         PYRAMID,
+        SHAPE_DATA,
         CARD_ANNEX,
     ];
 
     /// Kinds only a `0x07` file has.
     pub fn is_v07_only(k: u8) -> bool {
         k == LABEL_ROOT || k == CARD_ANNEX
+    }
+
+    /// Kinds only a `0x09` file has.
+    pub fn is_v09_only(k: u8) -> bool {
+        k == SHAPE_LEAVES || k == SHAPE_DATA
     }
 
     /// A short name, for `verify --section` and `info`.
@@ -203,6 +226,8 @@ pub mod kind {
             PYRAMID => "pyramid",
             LABEL_ROOT => "label-root",
             CARD_ANNEX => "card-annex",
+            SHAPE_LEAVES => "shape-leaves",
+            SHAPE_DATA => "shape",
             _ => "unknown",
         }
     }
@@ -225,6 +250,8 @@ pub mod tag {
     pub const CLUSTER: u8 = 6;
     /// `0x08`: the derived IRI families of the subject-only dictionary section.
     pub const DERIVED: u8 = 7;
+    /// `0x09` (experimental): the shape order (`super::shape`).
+    pub const SHAPE: u8 = 8;
 }
 
 /// The parsed 128-byte header.
@@ -310,6 +337,11 @@ impl Header06 {
         if b[5] & F_DERIVED != 0 && b[4] < VERSION {
             return Err(FileError::Container(
                 "derived IRIs are a format 0x08 feature, this header says an older format",
+            ));
+        }
+        if b[5] & F_SHAPES != 0 && b[4] < VERSION_09 {
+            return Err(FileError::Container(
+                "the shape order is a format 0x09 feature, this header says an older format",
             ));
         }
         let u32_at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
@@ -462,6 +494,7 @@ pub fn content_hash(h: &Header06) -> [u8; 16] {
     x.update(match h.version {
         VERSION_06 => b"rete/0x06",
         VERSION_07 => b"rete/0x07",
+        VERSION_09 => b"rete/0x09",
         _ => b"rete/0x08",
     });
     x.update(&b[4..8]);

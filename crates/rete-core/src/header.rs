@@ -48,6 +48,11 @@ pub const LEGACY_FORMAT_VERSION: u8 = 0x05;
 /// `docs/compatibility.md`.
 pub const MIN_STABLE_READ_VERSION: u8 = 0x05;
 
+/// Newest format generation this reader accepts: [`CURRENT_FORMAT_VERSION`]
+/// plus the experimental `0x09` prototype (the shape-order section, written
+/// only with `--subject-layout shape`; SPEC.md §4.12).
+pub const NEWEST_READ_VERSION: u8 = 0x09;
+
 /// Fixed header size in bytes.
 pub const HEADER_LEN: usize = 1024;
 
@@ -410,11 +415,11 @@ impl Header {
                     _ => HeaderError::Malformed06("unreadable"),
                 });
         }
-        if !(MIN_STABLE_READ_VERSION..=CURRENT_FORMAT_VERSION).contains(&b[4]) {
+        if !(MIN_STABLE_READ_VERSION..=NEWEST_READ_VERSION).contains(&b[4]) {
             return Err(HeaderError::UnsupportedVersion {
                 found: b[4],
                 min: MIN_STABLE_READ_VERSION,
-                max: CURRENT_FORMAT_VERSION,
+                max: NEWEST_READ_VERSION,
             });
         }
         let u16_at = |o: usize| u16::from_le_bytes(b[o..o + 2].try_into().unwrap());
@@ -885,7 +890,7 @@ mod tests {
                 HeaderError::UnsupportedVersion {
                     found,
                     min: 0x05,
-                    max: 0x08
+                    max: 0x09
                 } if *found == old
             ));
             assert!(error
@@ -893,7 +898,7 @@ mod tests {
                 .contains("Pre-1.0 files must be rebuilt from RDF source with `rete build`"));
         }
 
-        for unsupported in [0x00, 0x09, 0xff] {
+        for unsupported in [0x00, 0x0a, 0xff] {
             let mut bytes = current;
             bytes[4] = unsupported;
             assert!(matches!(
@@ -901,7 +906,7 @@ mod tests {
                 Err(HeaderError::UnsupportedVersion {
                     found,
                     min: 0x05,
-                    max: 0x08
+                    max: 0x09
                 }) if found == unsupported
             ));
         }

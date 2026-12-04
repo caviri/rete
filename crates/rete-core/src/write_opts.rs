@@ -319,3 +319,50 @@ pub fn set_cluster(c: Option<ClusterOpts>) {
         *g = c;
     }
 }
+
+/// The shape-order section (`0x09`, experimental, `--subject-layout shape`;
+/// SPEC.md section 4.12): the writer's limits. Data-driven otherwise: which
+/// shapes get columns is decided from the file's own counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShapeOpts {
+    /// Row-encoded bytes a shape tile is cut at (the SPO tile budget).
+    pub tile_budget: usize,
+    /// Stored bytes a group of tiles is cut at (a column range of one group
+    /// is one read).
+    pub group_cap: u64,
+    /// Subject ids per map block.
+    pub block_ids: u32,
+    /// Uncompressed bytes a directory leaf is cut at.
+    pub leaf_target: usize,
+}
+
+/// Default of [`ShapeOpts::group_cap`].
+pub const DEFAULT_SHAPE_GROUP_CAP: u64 = 4 << 20;
+/// Default of [`ShapeOpts::block_ids`].
+pub const DEFAULT_SHAPE_BLOCK_IDS: u32 = 4096;
+
+impl Default for ShapeOpts {
+    fn default() -> Self {
+        ShapeOpts {
+            tile_budget: tile_budget(),
+            group_cap: DEFAULT_SHAPE_GROUP_CAP,
+            block_ids: DEFAULT_SHAPE_BLOCK_IDS,
+            leaf_target: crate::v06::LEAF_START,
+        }
+    }
+}
+
+static SHAPES: std::sync::Mutex<Option<ShapeOpts>> = std::sync::Mutex::new(None);
+
+/// The shape-order section the writers add, `None` = off (the default).
+/// Process-wide like [`cluster`].
+pub fn shapes() -> Option<ShapeOpts> {
+    SHAPES.lock().ok().and_then(|g| *g)
+}
+
+/// Turn the shape-order section on (with these limits) or off.
+pub fn set_shapes(s: Option<ShapeOpts>) {
+    if let Ok(mut g) = SHAPES.lock() {
+        *g = s;
+    }
+}

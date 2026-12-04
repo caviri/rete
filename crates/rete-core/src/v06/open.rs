@@ -77,11 +77,21 @@ impl V06File {
             return Err(FileError::Container("0x06 root digest mismatch"));
         }
         let root = Root06::decode(&root_bytes, h.internal_codec)?;
+        // The shape order (0x09): the flag, the unit root and the sections
+        // come together or not at all.
+        if (h.flags & F_SHAPES != 0) != root.unit(tag::SHAPE).is_some() {
+            return Err(FileError::Container(
+                "0x09 shape flag and shape root disagree",
+            ));
+        }
         for s in &root.sections {
             if h.version == VERSION_06 && kind::is_v07_only(s.kind) {
                 return Err(FileError::Container(
                     "0x06 file has a section only 0x07 defines",
                 ));
+            }
+            if h.version < VERSION_09 && kind::is_v09_only(s.kind) {
+                return Err(FileError::Container("file has a section only 0x09 defines"));
             }
             let a = s.abs(&h)?;
             let end = a.offset + a.len;
