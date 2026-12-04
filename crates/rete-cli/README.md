@@ -70,7 +70,31 @@ contains the visible RDF dataset. Edited snapshots are rebuilt with query
 indexes and omit optional card, text and pyramid metadata. Ordinary
 `rete sparql` and HTTP range readers read the standalone snapshot. The
 `rete serve` text journal and the direct-open sidecar are independent.
-Editing and reading an edited view currently materialize the graph in memory.
+
+The graph is not loaded. A query reads the base as `rete sparql` does (lazily
+above 1 MiB) and the sidecar's rows on top of it; only the edits are held in
+memory, about 0.4 to 0.6 KiB per edited quad. `INSERT DATA` and `DELETE DATA`
+look up only the quads they touch; a `WHERE` or a `CLEAR` reads every edit.
+`local snapshot` streams the edited graph into the memory-bounded builder (the
+one `rete merge` uses); without edits it copies the base. A sidecar holds at
+most `RETE_LOCAL_MAX_EDITS` edited quads (default 2,000,000); past that,
+queries and growing writes stop with an error naming `local snapshot`, which
+still works. Compile, then edit the new file.
+
+On a synthetic graph (5 triples per subject, release build, 4 GiB container):
+
+| base | edits | point query | `COUNT(*)` | 1-quad insert | snapshot |
+|---|---|---|---|---|---|
+| 1 M triples | 1,000 | 0.01 s, 18 MB | 0.11 s | 0.01 s | 3.8 s, 322 MB |
+| 10 M triples | 1,000 | 0.03 s, 40 MB | 1.0 s | 0.01 s | 52 s, 1.5 GB |
+| 10 M triples | 100,000 | 0.47 s, 73 MB | 1.4 s | 0.02 s | 54 s, 1.5 GB |
+
+Before, every edited query rebuilt the whole graph (4 s and 560 MB at 1 M
+triples) and a 10 M-triple base could not be edited in 4 GiB. A query over
+an edited base runs on one thread and without the file's sorted-range
+shortcuts, so a full scan such as `COUNT(*)` is slower than on the base
+alone (0.10 s at 10 M triples). Sidecars written before layout 2 are refused
+by name: compile them with the rete that wrote them.
 
 For source builds, use the repository's Docker Compose/devcontainer toolchain;
 it pins Rust, Clippy, rustfmt, the WASM target, wasm-pack, Python, and uv.

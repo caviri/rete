@@ -120,7 +120,11 @@ long.
   `rete serve` has always worked. Right for living datasets up to a few
   million quads; wrong for multi-GB catalogs. A lazy multi-segment view that
   keeps the base file range-read is future work; until then, `compact` is the
-  bridge back to the serverless read path.
+  bridge back to the serverless read path. For one base edited locally,
+  `rete local` already reads that way: the base by range, its edits from an
+  SQLite sidecar laid over it (`Rete::with_delta`), nothing materialized
+  until `rete local snapshot` compiles a new file (see the
+  [CLI reference](cli.md)).
 - **The per-query image skips the pyramid and text index** (fast open). Use
   `compact` to get a full artifact with semantic zoom back.
 - **Single writer.** The journal and the manifest assume one writer at a

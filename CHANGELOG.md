@@ -63,6 +63,25 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   `rete-core` without the `rdf12-turtle` feature reads plain Turtle and
   refuses `<<`, `{|` and the rest by name. See
   [compatibility](docs/compatibility.md#rdf-star--rdf-12--both-and-selectable).
+- **`rete local` reads the base and its edits together instead of rebuilding
+  the graph.** A local query opened the base, loaded every quad, applied the
+  SQLite edits and built a new image in memory, on every query and every
+  write: 4 s and 560 MB at 1 M triples, 11 to 18 s and 1.6 GB at 3 M, and a 10 M
+  base could not be edited in 4 GiB. Now the base is read as `rete sparql`
+  reads it (by range above 1 MiB) and the edits are laid over it
+  (`Rete::with_delta` in `rete-core`, new): with 1,000 edits a point query
+  takes 0.01 s and 18 MB at 1 M triples and 0.03 s and 40 MB at 10 M; a
+  one-quad insert 0.01 s. Only the edits are held, about 0.4 to 0.6 KiB per
+  edited quad; `RETE_LOCAL_MAX_EDITS` (default 2,000,000) bounds them, and
+  past it the error names `rete local snapshot`. `INSERT DATA` and `DELETE
+  DATA` look up only the quads they touch. `rete local snapshot` streams the
+  edited graph into the memory-bounded builder (52 s and 1.5 GB at 10 M
+  triples). A query over an edited base runs on one thread and without the
+  file's sorted-range shortcuts, so a full `COUNT(*)` at 10 M triples takes
+  1.0 s instead of 0.10 s. The sidecar layout is now 2; a sidecar written
+  before is refused by name. `rete sparql` and every reader of a file
+  without edits answer as before, in the same time.
+  See [direct-open local editing](crates/rete-cli/README.md#direct-open-local-editing).
 - **Minimum Rust is 1.89** (was 1.87). `rete local` uses SQLite through
   rusqlite, and the first release with a bundled SQLite past
   RUSTSEC-2026-0459 needs it.
