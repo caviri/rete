@@ -1734,6 +1734,18 @@ body.cardfocus-open { overflow: hidden; }
   border-radius: 50%;
 }
 .fed-chip .fed-x:hover { color: #b4453a; background: rgba(180,69,58,.1); }
+.fed-chip .fed-svc {
+  border: 1px solid var(--line);
+  background: none;
+  cursor: pointer;
+  color: var(--muted, #6b7c76);
+  font-size: 9.5px;
+  letter-spacing: .03em;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+.fed-chip .fed-svc:hover { color: var(--on-accent); background: var(--accent-dark); border-color: var(--accent-dark); }
 /* cross-source join: dry-run "Plan" button + the plan output */
 .fed-plan { border: 1px solid var(--line); background: var(--side); color: var(--ink); border-radius: 6px; padding: 2px 8px; font-size: 11.5px; cursor: pointer; }
 .fed-plan:hover { background: var(--accent-dark); color: var(--on-accent); border-color: var(--accent-dark); }

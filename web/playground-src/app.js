@@ -296,6 +296,8 @@
             requests: after.requests - before.requests,
             openBytes: openBytes,
             openRequests: openReq,
+            serviceBytes: (after.serviceBytes || 0) - (before.serviceBytes || 0),
+            serviceRequests: (after.serviceRequests || 0) - (before.serviceRequests || 0),
             sessionBytes: after.bytes,
             sessionRequests: after.requests,
             cached: (after.requests - before.requests) + openReq === 0
@@ -8492,6 +8494,7 @@ self.onmessage = function (e) {
     const extra = state.fedSources.map((s) =>
       `<span class="fed-chip"><span class="fed-chip-name" title="${esc(s.label)}">${esc(s.label)}</span>` +
       `<span class="fed-chip-kind">${s.kind === "remote" ? "lazy" + (partnerShards(s).length ? ` · ${partnerShards(s).length + 1} shards` : "") : s.kind === "endpoint" ? "endpoint" : "in-memory"}</span>` +
+      (fedServiceIri(s) ? `<button type="button" class="fed-svc" data-fedservice="${s.id}" title="Insert SERVICE &lt;${esc(fedServiceIri(s))}&gt; { } at the cursor, to use this source from the query itself" aria-label="Insert SERVICE for ${esc(s.label)}">SERVICE</button>` : "") +
       `<button type="button" class="fed-x" data-fedremove="${s.id}" title="Remove this source" aria-label="Remove ${esc(s.label)}">×</button></span>`).join("");
     const sh = shardSources();
     const shardChip = sh.length
@@ -8596,6 +8599,28 @@ self.onmessage = function (e) {
       (src.key && s.key === src.key && s.kind === src.kind));
     if (!dup) { state.fedSources.push(src); renderFedBar(); updateHash(); }
     closeFedPop();
+  }
+  // The IRI a source answers to in SERVICE <iri> { }: its file URL or endpoint.
+  // A source with none (nothing at an address: a bundled dataset, a local file) has
+  // no button. An address carrying an access token is left out, so the token
+  // cannot end up in a query that gets shared.
+  function fedServiceIri(src) {
+    let iri = null;
+    // One logical graph in several files has no single file to name.
+    if (partnerShards(src).length) return null;
+    if (src.kind === "endpoint") iri = src.endpoint;
+    else if (src.kind === "remote") iri = src.url;
+    else if (src.kind === "memory" && src.key && !isEmbedded(src.key)) iri = remoteUrlFor(src.key);
+    return iri && /^https?:\/\//i.test(iri) && !/[?&]token=/i.test(iri) && !/[<>"\s]/.test(iri) ? iri : null;
+  }
+  function insertServiceFor(id) {
+    const src = state.fedSources.find((x) => x.id === id);
+    const iri = src && fedServiceIri(src);
+    if (!iri) return;
+    const text = `SERVICE <${iri}> {\n  \n}`;
+    if (window.PlaygroundEditor && PlaygroundEditor.insert && PlaygroundEditor.editors.q) PlaygroundEditor.insert("q", text);
+    else { const q = $("q"); q.value = q.value + (q.value && !q.value.endsWith("\n") ? "\n" : "") + text; }
+    $("qmeta").textContent = `inserted SERVICE for ${src.label} — put the patterns inside the braces`;
   }
   function removeFedSource(id) {
     state.fedSources = state.fedSources.filter((s) => s.id !== id);
@@ -8823,6 +8848,69 @@ self.onmessage = function (e) {
     }).catch(() => { /* the explainer must never break a rendered result */ });
   }
 
+  // --- SERVICE next to the Sources strip ----------------------------------
+  // A query can name its sources itself: SERVICE <https://…/file.rete> { … }.
+  // The engine opens that file by ranges and joins, so the strip is not needed.
+  // These read the query text only; comments and strings are blanked first, so
+  // a `#` inside an IRI or the word SERVICE in a comment does not count.
+  function serviceTargets(q) {
+    const IRI = /^<[^<>"{}|^`\\\s]*>/;
+    const bare = String(q || "").split("\n").map((line) => {
+      let out = "", iri = false, quote = "";
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (quote) { out += c; if (c === "\\") out += line[++i] || ""; else if (c === quote) quote = ""; continue; }
+        if (iri) { out += c; if (c === ">") iri = false; continue; }
+        if (c === "#") break;
+        if (c === '"' || c === "'") { quote = c; out += c; continue; }
+        if (c === "<" && IRI.test(line.slice(i))) iri = true;
+        out += c;
+      }
+      return out;
+    }).join("\n").replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""');
+    const out = [];
+    const re = /\bSERVICE\s+(?:SILENT\s+)?(?:<([^<>\s]*)>|[?$][A-Za-z0-9_]+)/gi;
+    let m;
+    while ((m = re.exec(bare))) out.push(m[1] || null);   // null: a variable endpoint
+    return out;
+  }
+  function hasServiceClause(q) { return serviceTargets(q).length > 0; }
+  // The browser engine opens an IRI as a file only when its path ends in .rete
+  // (anything else is a SPARQL endpoint and is POSTed to): the rule of XhrOpener.
+  function serviceReteTargets(q) {
+    return serviceTargets(q).filter((iri) => iri && /\.rete$/i.test(iri.split(/[?#]/)[0]));
+  }
+
+  // An in-memory dataset cannot read a SERVICE file: the page thread may not make
+  // the synchronous ranged reads. Hand the resident bytes to the engine worker as
+  // a local file instead, so the dataset is read through the same path as any
+  // other and the SERVICE block can use the range reader. One File per resident
+  // graph; the previous one is forgotten when the graph changes.
+  let embeddedSvc = { bytes: null, url: null };
+  function embeddedServiceUrl() {
+    if (embeddedSvc.bytes !== state.bytes) {
+      if (embeddedSvc.url) localFiles.delete(embeddedSvc.url);
+      const name = ((state.dataset || "dataset") + ".rete").replace(/[^A-Za-z0-9._-]/g, "_");
+      embeddedSvc = { bytes: state.bytes, url: registerLocalFile(new File([state.bytes], name)) };
+    }
+    return embeddedSvc.url;
+  }
+  // Sources added in the strip and a SERVICE in the query: the query runs as
+  // written, on the dataset, and the added sources are left out. Say so, once.
+  function serviceSourcesNote() {
+    const n = state.fedSources.length;
+    const names = state.fedSources.map((s) => s.label).join(", ");
+    return `<div class="note fed-service-note">This query names its sources with <code>SERVICE</code>, ` +
+      `so it runs as written on ${esc(currentDatasetLabel())}. The added source${n === 1 ? "" : "s"} ` +
+      `(${esc(names)}) ${n === 1 ? "is" : "are"} not used. ` +
+      `Take <code>SERVICE</code> out to query ${n === 1 ? "it" : "them"} as a federation.</div>`;
+  }
+  // What the .rete files named in the query cost, apart from the dataset's own reads.
+  function serviceReadNote(r) {
+    return r && (r.serviceRequests || r.serviceBytes)
+      ? ` · SERVICE files: ${r.serviceRequests} range req · ${formatBytes(r.serviceBytes)}` : "";
+  }
+
   function runQuery() {
     const q = $("q").value.trim();
     if (!q) return showError("out", "Enter a SPARQL query.");
@@ -8860,21 +8948,34 @@ self.onmessage = function (e) {
         renderAsyncReads();
       }
     }
-    if (fedActive()) return runFederated(q, fmt);
+    // A SERVICE in the query names its own sources. With sources added in the
+    // strip, run the query as written (see serviceSourcesNote). A sharded
+    // dataset keeps its shard fan-out: the shards are the dataset, not extra sources.
+    const usesService = hasServiceClause(q);
+    const serviceOverStrip = usesService && state.fedSources.length > 0 && !shardSources().length;
+    if (fedActive() && !serviceOverStrip) {
+      // The "runs as written" note belongs to the run that made it.
+      const co = $("commOut");
+      if (co && co.querySelector(".fed-service-note")) co.innerHTML = "";
+      return runFederated(q, fmt);
+    }
+    // An in-memory dataset reads a SERVICE .rete through the engine worker.
+    const embeddedViaWorker = !state.remote && !!state.bytes && serviceReteTargets(q).length > 0;
+    const readTarget = state.remote ? state.remote.url : (embeddedViaWorker ? embeddedServiceUrl() : null);
     // Clear the previous message and show the network spinner. We deliberately
     // KEEP state.lastResult: the reuse guard already requires the query text,
     // dataset, strategy and remote-ness to match before re-rendering, so a stale
     // cache is never reused — and keeping it lets a switch to a serialization
     // view (TTL/JSON-LD) and back to a row view re-render with no re-run.
-    $("commOut").innerHTML = "";
+    $("commOut").innerHTML = serviceOverStrip ? serviceSourcesNote() : "";
     $("reqLogBtn").classList.add("hidden");
-    $("out").innerHTML = netSpinner(state.remote ? "querying remote…" : "querying…");
+    $("out").innerHTML = netSpinner(readTarget ? (state.remote ? "querying remote…" : "reading the SERVICE file…") : "querying…");
     updateResultVisibility();
 
     // Remote lazy mode: route through the worker (range reads), render async with
     // LIVE progress — a 1 GB graph can take many range fetches, so show running
     // request count, bytes fetched (of the file size) and elapsed, plus a Cancel.
-    if (state.remote) {
+    if (readTarget) {
       const t0 = performance.now();
       const meta = (CATALOG.datasetMeta && CATALOG.datasetMeta[state.dataset]) || {};
       const ofSize = meta.size ? " of " + meta.size : "";
@@ -8936,7 +9037,7 @@ self.onmessage = function (e) {
       // The Table shows TABLE_PAGE rows and no more, so a table run decodes just
       // those (a SELECT; the worker runs anything else the ordinary way). The
       // other views derive from every row: they keep the whole result.
-      const invokeRemote = () => remoteSparql(state.remote.url, q, remoteFmt, reason, union, fmt === "table" ? TABLE_PAGE : 0);
+      const invokeRemote = () => remoteSparql(readTarget, q, remoteFmt, reason, union, fmt === "table" ? TABLE_PAGE : 0);
       invokeRemote().catch((e) => {
         const msg = String((e && e.message) || e);
         // Asyncify can also trap on particular valid query shapes in desktop
@@ -8962,7 +9063,7 @@ self.onmessage = function (e) {
         // switch re-renders rather than re-runs.
         // `partial`: the table's page of a longer result (res.total rows). Another
         // view needs every row, so it re-runs instead of re-rendering this.
-        state.lastResult = { res, rowShaped: remoteFmt === "table", q, strategy: "remote", remote: true, dataset: state.dataset, union,
+        state.lastResult = { res, rowShaped: remoteFmt === "table", q, strategy: "remote", remote: !!state.remote, dataset: state.dataset, union,
           partial: typeof res.total === "number" && res.total > (res.rows || []).length };
         const summary = renderResult(res, fmt === "graph" ? "table" : fmt);
         const r = res.remote || {};
@@ -8981,8 +9082,13 @@ self.onmessage = function (e) {
         const cacheNote = req === 0
           ? ` — 0 new bytes, all served from this session's cache (${formatBytes(r.sessionBytes || 0)})`
           : (r.sessionBytes != null ? ` · ${formatBytes(r.sessionBytes)} cached this session` : "");
-        $("qmeta").textContent = `${summary} | ${req} range req · ` +
-          `${formatBytes(rbytes)} of ${formatBytes(r.fileLength || 0)} fetched${openNote}${cacheNote} · ${dt.toFixed(0)} ms` +
+        $("qmeta").textContent = (state.remote
+          ? `${summary} | ${req} range req · ` +
+            `${formatBytes(rbytes)} of ${formatBytes(r.fileLength || 0)} fetched${openNote}${cacheNote} · ${dt.toFixed(0)} ms`
+          // An in-memory dataset read through the worker: its own reads come from
+          // memory, so only the SERVICE files' traffic is a network cost.
+          : `${summary} | in-memory dataset${serviceReadNote(r) || " · no SERVICE file read"} · ${dt.toFixed(0)} ms`) +
+          (state.remote ? serviceReadNote(r) : "") +
           (readerNote ? ` · ${readerNote}` : "") +
           (union ? " · ⛁ union default graph (non-standard)" : "");
         maybeExplainEmptyDefaultGraph(q, res);
@@ -12022,6 +12128,8 @@ function cardCostHtml(cost) {
     $("fedChips").addEventListener("click", (e) => {
       const live = e.target.closest("[data-liveremove]");
       if (live) return disconnectLiveEndpoint();
+      const sv = e.target.closest("[data-fedservice]");
+      if (sv) return insertServiceFor(sv.getAttribute("data-fedservice"));
       const x = e.target.closest("[data-fedremove]");
       if (x) removeFedSource(x.getAttribute("data-fedremove"));
     });
