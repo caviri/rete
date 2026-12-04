@@ -20,7 +20,9 @@ name = "rete"
 crate-type = ["cdylib"]
 
 [dependencies]
-# C API v1 (`C_STRUCT` ABI): one binary loads in every DuckDB from v1.2.0 on.
+# C API v1 (`C_STRUCT` ABI, minimum v1.2.0). DuckDB's Linux Python package
+# before 1.3 reports the platform linux_amd64_gcc4 and refuses the build, so
+# the docs say 1.3.0 and later.
 # Exact pins: a minor of the duckdb crate can move the C API it binds to.
 duckdb = { version = "=1.20001.0", default-features = false, features = ["loadable-extension", "vtab"] }
 libduckdb-sys = { version = "=1.20001.0", default-features = false, features = ["loadable-extension"] }

@@ -650,9 +650,11 @@ cd rete/clients/duckdb
 make configure &amp;&amp; make release      # build/release/rete.duckdb_extension
 make test_release                   # the SQL tests
 </code></pre>
-<p>One binary per platform loads in DuckDB v1.2.0 and later (tested on 1.3.2
-through 2.0.1), because it uses DuckDB's stable C API. There is no DuckDB-Wasm
-build. The extension is not in DuckDB's community extensions registry yet.</p>
+<p>One binary per platform loads in DuckDB 1.3.0 and later (tested on 1.3.2
+through 2.0.1), because it uses DuckDB's stable C API. DuckDB's Python package
+on Linux before 1.3 reports the platform <code>linux_amd64_gcc4</code> and refuses it.
+There is no DuckDB-Wasm build. The extension is not in DuckDB's community
+extensions registry yet.</p>
 <h2 id="a-quick-tour">A quick tour</h2>
 <p>A local file, one class as a table:</p>
 <pre><code class="language-sql">SELECT * FROM rete_tables('tpch.rete');
@@ -725,9 +727,10 @@ for the rest of the process, with its caches.</p>
 <tr><td><code>rete_card(src)</code></td><td></td><td><code>card</code></td></tr>
 <tr><td><code>rete_stats(src)</code></td><td></td><td><code>file_length</code>, <code>bytes_read</code>, <code>requests</code>, <code>quads</code>, <code>terms</code></td></tr>
 </tbody></table>
-<p>The columns of <code>rete_tables</code>, <code>rete_columns</code>, <code>rete_card</code> and <code>rete_stats</code> are all
-<code>VARCHAR</code>; cast them (<code>row_count::BIGINT</code>). <code>table</code> in <code>rete_table</code> is a table name
-from <code>rete_tables</code> or the class IRI. The <code>_id</code> row of <code>rete_columns</code> has no
+<p>Counts are <code>BIGINT</code> (<code>row_count</code>, <code>column_count</code>, <code>value_count</code> and every
+column of <code>rete_stats</code>), <code>nullable</code> and <code>multi_valued</code> are <code>BOOLEAN</code>, and the
+other columns of <code>rete_tables</code>, <code>rete_columns</code> and <code>rete_card</code> are <code>VARCHAR</code>.
+<code>table</code> in <code>rete_table</code> is a table name from <code>rete_tables</code> or the class IRI. The <code>_id</code> row of <code>rete_columns</code> has no
 predicate. The filters of <code>rete_triples</code> are IRIs, or N-Triples tokens when they
 start with <code>&lt;</code>, <code>"</code> or <code>_:</code>; they go to the engine as a triple pattern.</p>
 <p><code>types</code> is <code>'auto'</code> (the default: typed columns as above), <code>'varchar'</code> (lexical

@@ -4,7 +4,7 @@ A DuckDB extension that runs SQL over `.rete` files, on disk or at an
 `http(s)://` URL. A class in the graph is a table and a predicate a column;
 `rete_sparql` and `rete_triples` give SPARQL results and triples. It is written
 in Rust against DuckDB's stable C API and calls `crates/rete-core` directly, so
-one binary per platform loads in DuckDB v1.2.0 and later.
+one binary per platform loads in DuckDB 1.3.0 and later.
 
 Usage, the function reference, limits and measurements are in
 [docs/duckdb.md](../../docs/duckdb.md).

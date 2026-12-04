@@ -535,6 +535,14 @@ fn varchar() -> LogicalTypeHandle {
     LogicalTypeHandle::from(LogicalTypeId::Varchar)
 }
 
+fn bigint() -> LogicalTypeHandle {
+    LogicalTypeHandle::from(LogicalTypeId::Bigint)
+}
+
+fn boolean() -> LogicalTypeHandle {
+    LogicalTypeHandle::from(LogicalTypeId::Boolean)
+}
+
 // ------------------------------------------------------------------ rete_sparql
 
 enum Rows {
@@ -1094,11 +1102,24 @@ fn column_kind(g: &Graph, pred: &str) -> Res<Kind> {
 
 // ------------------------------------------------------------------ rete_tables / rete_columns
 
-struct ListBind {
-    rows: Vec<Vec<Option<String>>>,
+/// One value of a listing function (`rete_tables`, `rete_columns`,
+/// `rete_card`, `rete_stats`). A column holds one variant: the one its declared
+/// type says (VARCHAR, BIGINT or BOOLEAN).
+enum Val {
+    S(String),
+    I(i64),
+    B(bool),
 }
 
-fn list_func(rows: &[Vec<Option<String>>], next: &Mutex<usize>, out: &mut DataChunkHandle) {
+fn count(n: impl TryInto<i64>) -> Option<Val> {
+    Some(Val::I(n.try_into().unwrap_or(i64::MAX)))
+}
+
+struct ListBind {
+    rows: Vec<Vec<Option<Val>>>,
+}
+
+fn list_func(rows: &[Vec<Option<Val>>], next: &Mutex<usize>, out: &mut DataChunkHandle) {
     let mut next = lock(next);
     let end = (*next + CHUNK).min(rows.len());
     let window = &rows[*next..end];
@@ -1107,7 +1128,11 @@ fn list_func(rows: &[Vec<Option<String>>], next: &Mutex<usize>, out: &mut DataCh
             let mut v = out.flat_vector(ci);
             for (ri, row) in window.iter().enumerate() {
                 match &row[ci] {
-                    Some(x) => v.insert(ri, x.as_str()),
+                    Some(Val::S(x)) => v.insert(ri, x.as_str()),
+                    // SAFETY: the column was declared BIGINT (I) or BOOLEAN (B),
+                    // and `ri` is below CHUNK, the chunk capacity.
+                    Some(Val::I(x)) => unsafe { v.as_mut_slice::<i64>()[ri] = *x },
+                    Some(Val::B(x)) => unsafe { v.as_mut_slice::<bool>()[ri] = *x },
                     None => v.set_null(ri),
                 }
             }
@@ -1126,25 +1151,25 @@ impl VTab for TablesVTab {
     fn bind(bind: &BindInfo) -> Res<ListBind> {
         let g = open_graph(&bind.get_parameter(0).to_string())?;
         let cat = catalog(&g)?;
-        for c in [
-            "table_name",
-            "class",
-            "row_count",
-            "column_count",
-            "catalog_source",
+        for (c, ty) in [
+            ("table_name", varchar()),
+            ("class", varchar()),
+            ("row_count", bigint()),
+            ("column_count", bigint()),
+            ("catalog_source", varchar()),
         ] {
-            bind.add_result_column(c, varchar());
+            bind.add_result_column(c, ty);
         }
         let rows = cat
             .tables
             .iter()
             .map(|t| {
                 vec![
-                    Some(t.name.clone()),
-                    Some(t.class.clone()),
-                    Some(t.rows.to_string()),
-                    Some(t.columns.len().to_string()),
-                    Some(cat.source.to_string()),
+                    Some(Val::S(t.name.clone())),
+                    Some(Val::S(t.class.clone())),
+                    count(t.rows),
+                    count(t.columns.len()),
+                    Some(Val::S(cat.source.to_string())),
                 ]
             })
             .collect();
@@ -1173,26 +1198,26 @@ impl VTab for ColumnsVTab {
     fn bind(bind: &BindInfo) -> Res<ListBind> {
         let g = open_graph(&bind.get_parameter(0).to_string())?;
         let cat = catalog(&g)?;
-        for c in [
-            "table_name",
-            "column_name",
-            "predicate",
-            "value_count",
-            "nullable",
-            "multi_valued",
-            "links_to",
+        for (c, ty) in [
+            ("table_name", varchar()),
+            ("column_name", varchar()),
+            ("predicate", varchar()),
+            ("value_count", bigint()),
+            ("nullable", boolean()),
+            ("multi_valued", boolean()),
+            ("links_to", varchar()),
         ] {
-            bind.add_result_column(c, varchar());
+            bind.add_result_column(c, ty);
         }
         let mut rows = Vec::new();
         for t in &cat.tables {
             rows.push(vec![
-                Some(t.name.clone()),
-                Some("_id".into()),
+                Some(Val::S(t.name.clone())),
+                Some(Val::S("_id".into())),
                 None,
-                Some(t.rows.to_string()),
-                Some("false".into()),
-                Some("false".into()),
+                count(t.rows),
+                Some(Val::B(false)),
+                Some(Val::B(false)),
                 None,
             ]);
             for c in &t.columns {
@@ -1203,13 +1228,13 @@ impl VTab for ColumnsVTab {
                     .filter(|r| *r != "(literal)")
                     .collect();
                 rows.push(vec![
-                    Some(t.name.clone()),
-                    Some(c.name.clone()),
-                    Some(c.pred.clone()),
-                    Some(c.count.to_string()),
-                    Some((c.count < t.rows).to_string()),
-                    Some(is_multi(&g, c, t.rows).to_string()),
-                    (!links.is_empty()).then(|| links.join(" ")),
+                    Some(Val::S(t.name.clone())),
+                    Some(Val::S(c.name.clone())),
+                    Some(Val::S(c.pred.clone())),
+                    count(c.count),
+                    Some(Val::B(c.count < t.rows)),
+                    Some(Val::B(is_multi(&g, c, t.rows))),
+                    (!links.is_empty()).then(|| Val::S(links.join(" "))),
                 ]);
             }
         }
@@ -1592,7 +1617,7 @@ impl VTab for CardVTab {
         let g = open_graph(&bind.get_parameter(0).to_string())?;
         let card = rete_core::read_metadata_ranged(g.reader.as_ref())
             .map_err(|e| format!("rete: reading the card: {e}"))?
-            .map(|b| String::from_utf8_lossy(&b).into_owned());
+            .map(|b| Val::S(String::from_utf8_lossy(&b).into_owned()));
         bind.add_result_column("card", varchar());
         Ok(ListBind {
             rows: vec![vec![card]],
@@ -1631,8 +1656,8 @@ impl VTab for StatsVTab {
             ("quads", h.quad_count),
             ("terms", h.term_count),
         ] {
-            bind.add_result_column(c, LogicalTypeHandle::from(LogicalTypeId::Varchar));
-            row.push(Some(v.to_string()));
+            bind.add_result_column(c, bigint());
+            row.push(count(v));
         }
         Ok(ListBind { rows: vec![row] })
     }

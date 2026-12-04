@@ -59,5 +59,5 @@ docs:
 
     Filters and LIMIT are not pushed into the scan, so a selective `WHERE` still reads the whole
     table; write the filter in SPARQL when that matters. A remote file is never walked to find its
-    tables. The binary is built on DuckDB's stable C API and loads in DuckDB 1.2.0 and later.
+    tables. The binary is built on DuckDB's stable C API and loads in DuckDB 1.3.0 and later.
     Documentation: https://caviri.github.io/rete/docs/duckdb.html

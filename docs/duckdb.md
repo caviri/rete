@@ -44,9 +44,11 @@ make configure && make release      # build/release/rete.duckdb_extension
 make test_release                   # the SQL tests
 ```
 
-One binary per platform loads in DuckDB v1.2.0 and later (tested on 1.3.2
-through 2.0.1), because it uses DuckDB's stable C API. There is no DuckDB-Wasm
-build. The extension is not in DuckDB's community extensions registry yet.
+One binary per platform loads in DuckDB 1.3.0 and later (tested on 1.3.2
+through 2.0.1), because it uses DuckDB's stable C API. DuckDB's Python package
+on Linux before 1.3 reports the platform `linux_amd64_gcc4` and refuses it.
+There is no DuckDB-Wasm build. The extension is not in DuckDB's community
+extensions registry yet.
 
 ## A quick tour
 
@@ -149,9 +151,10 @@ for the rest of the process, with its caches.
 | `rete_card(src)` | | `card` |
 | `rete_stats(src)` | | `file_length`, `bytes_read`, `requests`, `quads`, `terms` |
 
-The columns of `rete_tables`, `rete_columns`, `rete_card` and `rete_stats` are all
-`VARCHAR`; cast them (`row_count::BIGINT`). `table` in `rete_table` is a table name
-from `rete_tables` or the class IRI. The `_id` row of `rete_columns` has no
+Counts are `BIGINT` (`row_count`, `column_count`, `value_count` and every
+column of `rete_stats`), `nullable` and `multi_valued` are `BOOLEAN`, and the
+other columns of `rete_tables`, `rete_columns` and `rete_card` are `VARCHAR`.
+`table` in `rete_table` is a table name from `rete_tables` or the class IRI. The `_id` row of `rete_columns` has no
 predicate. The filters of `rete_triples` are IRIs, or N-Triples tokens when they
 start with `<`, `"` or `_:`; they go to the engine as a triple pattern.
 

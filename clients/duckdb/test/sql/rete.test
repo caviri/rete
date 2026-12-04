@@ -31,13 +31,45 @@ true	http://www.w3.org/2001/XMLSchema#boolean	NULL
 
 # --- the catalog -------------------------------------------------------------
 
-query TTTTT
+query TTIIT
 SELECT * FROM rete_tables('test/data/library.rete') ORDER BY table_name;
 ----
 book	http://example.org/Book	3	5	schema
 person	http://example.org/Person	3	3	schema
 
-query TTTTTT
+# Counts are BIGINT and the flags BOOLEAN, so they need no cast.
+query TT
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM rete_tables('test/data/library.rete'));
+----
+table_name	VARCHAR
+class	VARCHAR
+row_count	BIGINT
+column_count	BIGINT
+catalog_source	VARCHAR
+
+query TT
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM rete_columns('test/data/library.rete'));
+----
+table_name	VARCHAR
+column_name	VARCHAR
+predicate	VARCHAR
+value_count	BIGINT
+nullable	BOOLEAN
+multi_valued	BOOLEAN
+links_to	VARCHAR
+
+query II
+SELECT sum(row_count), max(column_count) FROM rete_tables('test/data/library.rete');
+----
+6	5
+
+query TI
+SELECT table_name, count(*) FROM rete_columns('test/data/library.rete') WHERE nullable OR multi_valued GROUP BY 1 ORDER BY 1;
+----
+book	1
+person	1
+
+query TTITTT
 SELECT table_name, column_name, value_count, nullable, multi_valued, links_to
 FROM rete_columns('test/data/library.rete') WHERE column_name <> '_id' ORDER BY table_name, column_name;
 ----
@@ -165,10 +197,15 @@ SELECT count(*) FROM rete_card('test/data/library.rete');
 ----
 1
 
-query TT
+query II
 SELECT quads, terms FROM rete_stats('test/data/library.rete');
 ----
 29	35
+
+query T
+SELECT DISTINCT column_type FROM (DESCRIBE SELECT * FROM rete_stats('test/data/library.rete'));
+----
+BIGINT
 
 statement error
 SELECT * FROM rete_tables('test/data/missing.rete');
