@@ -929,6 +929,14 @@ and otherwise the highest `VmRSS` a sampler read every 10 ms during the phase.
 The high-water mark itself is never reset, so `/usr/bin/time` and the run's
 `peak_rss_bytes` still see the process's true peak.
 
+Every phase of a `rete build` also records its **own peak RSS** (`peak_rss_bytes`
+on the phase, shown as `(peak …)`), beside the run's, so a reader can tell which
+phase went past `--memory-budget-mb`. A thread polls `VmRSS` every 20 ms; the
+phase's peak is the highest sample between its previous lap and its own, or the
+kernel's mark when that rose in between. (Before 0.8 only the card's phases had
+one; a phase measured on its own keeps its figure.) A phase that ends more than
+once keeps its highest. A resumed build's record covers the resumed run only.
+
 ### Inputs: names, never paths; digests in the same pass
 
 An input is recorded by its last path component. A directory can name a user,

@@ -388,15 +388,17 @@ pub(crate) struct RunRecord {
     pub cpus: Option<u64>,
 }
 
-/// One phase's wall time — and, for the phases measured on their own (the
-/// card's derivation and its starter queries), that phase's peak RSS.
+/// One phase's wall time and peak RSS (the card's derivation and its
+/// starter queries measure theirs on their own; the others are sampled).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct PhaseTime {
     pub phase: String,
     pub ms: u64,
-    /// The peak resident set size **during this phase alone** (`VmHWM`, reset
-    /// when the phase began). Only on the phases measured that way; the run's
-    /// own `peak_rss_bytes` is the peak over every phase. Absent before 0.4.1.
+    /// The peak resident set size **during this phase alone**: the highest
+    /// sample of `VmRSS` (20 ms apart) while it ran, or `VmHWM` when that rose.
+    /// The run's
+    /// own `peak_rss_bytes` is the peak over every phase. Only the card phases
+    /// before 0.8; absent where there is no `/proc`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peak_rss_bytes: Option<u64>,
 }
@@ -756,6 +758,9 @@ pub(crate) struct InputTap {
     pub bytes: std::rc::Rc<std::cell::Cell<u64>>,
     pub hasher: std::rc::Rc<std::cell::RefCell<blake3::Hasher>>,
     pub gzip: std::rc::Rc<std::cell::Cell<bool>>,
+    /// The digest of an input a resumed build did not read again (its first
+    /// run's, from the checkpoint).
+    pub fixed: std::rc::Rc<std::cell::RefCell<Option<String>>>,
 }
 
 impl InputTap {
@@ -766,6 +771,7 @@ impl InputTap {
             bytes: Default::default(),
             hasher: Default::default(),
             gzip: Default::default(),
+            fixed: Default::default(),
         }
     }
 
@@ -775,7 +781,12 @@ impl InputTap {
             format: self.format.into(),
             compression: self.gzip.get().then(|| "gzip".into()),
             bytes: Some(self.bytes.get()),
-            blake3: Some(self.hasher.borrow().finalize().to_hex().to_string()),
+            blake3: Some(
+                self.fixed
+                    .borrow()
+                    .clone()
+                    .unwrap_or_else(|| self.hasher.borrow().finalize().to_hex().to_string()),
+            ),
         }
     }
 }
@@ -875,7 +886,7 @@ impl Recorder {
     /// Start timing now. `inputs` pairs each input path with its format.
     pub(crate) fn start(inputs: &[(&str, &'static str)]) -> Self {
         Recorder {
-            collector: rete_core::build_trace::Collector::start(),
+            collector: rete_core::build_trace::Collector::start_sampling_rss(),
             started: std::time::Instant::now(),
             started_at: timestamp(),
             reproducible: reproducible(),
@@ -911,7 +922,8 @@ impl Recorder {
         self.begin_measured();
     }
 
-    /// The peak RSS recorded for `phase`, if it was measured on its own.
+    /// The peak RSS of `phase`: the one measured on its own, else the one the
+    /// build trace sampled while the phase ran.
     fn phase_peak(&self, phase: rete_core::build_trace::Phase) -> Option<u64> {
         self.phase_peaks
             .borrow()
@@ -919,6 +931,14 @@ impl Recorder {
             .filter(|(p, _)| *p == phase)
             .map(|&(_, b)| b)
             .max()
+            .or_else(|| {
+                self.collector
+                    .snapshot()
+                    .peaks
+                    .iter()
+                    .find(|(p, _)| *p == phase)
+                    .map(|&(_, b)| b)
+            })
     }
 
     /// Stamp the parts of `info` known when the build starts: `started_at`,
@@ -1118,8 +1138,9 @@ impl BuildInfo {
                 .map(|p| PhaseTime {
                     phase: p.as_str().into(),
                     ms: MAX,
-                    // Only a phase already measured on its own has a peak.
-                    peak_rss_bytes: rec.phase_peak(*p).map(|_| MAX),
+                    // Every phase has one where the collector samples it.
+                    peak_rss_bytes: (rec.collector.samples_rss() || rec.phase_peak(*p).is_some())
+                        .then_some(MAX),
                 })
                 .collect(),
             peak_rss_bytes: Some(MAX),
