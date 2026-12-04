@@ -39,6 +39,16 @@ def cmd_nodes(net):
         print(f'{n["id"]}\t{n["name"]}\t{ty}\t{" | ".join(nb[n["id"]])}')
 
 
+def paper_colour(image):
+    """The colour of the sheet itself: the median pixel of the photograph (a
+    drawing is mostly paper), as #rrggbb."""
+    from PIL import Image
+    im = Image.open(image).convert("RGB").resize((96, 96))
+    px = list(im.getdata())
+    med = [sorted(c[i] for c in px)[len(px) // 2] for i in range(3)]
+    return "#%02x%02x%02x" % tuple(med)
+
+
 def cmd_build(net, image, tsv, out):
     from PIL import Image
     d, _, _ = load_net(net)
@@ -60,7 +70,8 @@ def cmd_build(net, image, tsv, out):
         nodes.append({"id": ids[k], "name": name, "x": int(float(x)), "y": int(float(y))})
     net_id = pathlib.Path(net).stem
     pathlib.Path(out).write_text(json.dumps(
-        {"networkId": net_id, "image": {"width": w, "height": h}, "nodes": nodes},
+        {"networkId": net_id, "image": {"width": w, "height": h},
+         "paper": paper_colour(image), "nodes": nodes},
         indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     print(len(nodes), "written,", bad, "rejected")
     return 1 if bad else 0

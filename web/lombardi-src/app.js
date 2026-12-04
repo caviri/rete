@@ -268,7 +268,34 @@ const PAD = 90;
  * the common systems carry, and any of them is nearer to a pencilled name than
  * a typeface is. */
 const HAND = "'Ink Free', 'Bradley Hand', 'Segoe Print', 'Noteworthy', 'Comic Neue', 'Comic Sans MS', cursive";
-const INK = "#35312b", RED = "#a4302a", PAPER = "#ece3ce";
+const INK = "#35312b", RED = "#a4302a", PAPER0 = "#ece3ce";
+let PAPER = PAPER0;   // the colour of the sheet that is open
+
+/* The colour of a drawing's own paper: the median of its photograph where there
+ * is one (his sketchbook pages are a cooler cream than the big sheets), else the
+ * page's default. */
+const paperOf = (w) => (w && (TRACED[localName(w.w)] || {}).c) || PAPER0;
+
+/* Paper, not a flat fill: a tile of drawing-paper tooth (fine fibre lit from one
+ * side) with a slow mottling over it, in greys near white so that it can be
+ * MULTIPLIED over whatever colour the sheet is. Generated here, no image is
+ * shipped; the same tile textures the table, the home sheet and every drawing. */
+const PAPER_TILE = "data:image/svg+xml," + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360">
+  <filter id="p" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.85 0.7" numOctaves="3" seed="4" stitchTiles="stitch" result="tooth"/>
+    <feDiffuseLighting in="tooth" surfaceScale="0.5" diffuseConstant="1.04" lighting-color="#fff" result="lit">
+      <feDistantLight azimuth="128" elevation="62"/>
+    </feDiffuseLighting>
+    <feTurbulence type="fractalNoise" baseFrequency="0.011" numOctaves="3" seed="9" stitchTiles="stitch" result="blot"/>
+    <feColorMatrix in="blot" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0.34 0.3 0 0 0.55" result="mottle"/>
+    <feBlend in="lit" in2="mottle" mode="multiply"/>
+    <feComponentTransfer><feFuncR type="linear" slope="0.3" intercept="0.69"/>
+      <feFuncG type="linear" slope="0.3" intercept="0.69"/><feFuncB type="linear" slope="0.3" intercept="0.685"/>
+      <feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer>
+  </filter>
+  <rect width="360" height="360" fill="#fff" filter="url(#p)"/></svg>`);
+document.documentElement.style.setProperty("--paper-tile", `url("${PAPER_TILE}")`);
 let LS = 1;      // lettering scale: a photograph's own lettering is larger than the redrawing's
 
 const isRinged = (d) => d.kind === "Institution" || d.kind === "MergedInstitution";
@@ -309,7 +336,13 @@ function boxOf(d) {
   const longest = Math.max(...lines.map((l) => l.length), 1);
   const hw = longest * fs * 0.27 + 2, hh = lines.length * fs * 0.56 + 1;
   if (ring) {
-    const r = Math.max(13 * LS, Math.hypot(hw, hh) * 0.9 + 2.5);
+    let r = Math.max(13 * LS, Math.hypot(hw, hh) * 0.9 + 2.5);
+    // on a photograph his circles are small and all much of a size: a long name
+    // is lettered smaller rather than given a bigger circle
+    if (LS > 1 && r > 33) {
+      const k = Math.max(0.6, 33 / r);
+      return { hw: r * k, hh: r * k, r: r * k, lines, fs: fs * k };
+    }
     return { hw: r, hh: r, r, lines, fs };
   }
   return { hw: hw + 3, hh: hh + 2, r: 0, lines, fs };
@@ -485,6 +518,7 @@ function placeTraced(nodes, edges, tr) {
 function arrangeNodes() {
   const tr = state.places || TRACED[localName(state.work.w)];
   LS = tr ? 1.25 : 1;
+  PAPER = paperOf(state.work);
   state.traced = !!tr;
   state.looseCount = 0;
   if (tr) state.looseCount = placeTraced(state.nodes, state.edges, tr);
@@ -595,12 +629,18 @@ function drawSheet(keepView) {
 
   // A sheet of paper lying on a table (the table is the stage's own colour, so
   // it reaches as far as anyone pans).
-  svg.appendChild(mk("rect", { x: 0, y: 0, width: W, height: H, fill: "#ece3ce", filter: "url(#drop)" }));
-  // Over a photograph the paper texture is skipped so the photograph reads clearly.
-  if (!flat) {
-    svg.appendChild(mk("rect", { x: 0, y: 0, width: W, height: H, fill: "#8a7a52", filter: "url(#grain)" }));
-    svg.appendChild(mk("rect", { x: 0, y: 0, width: W, height: H, fill: "url(#vig)" }));
-  }
+  svg.appendChild(mk("rect", { x: 0, y: 0, width: W, height: H, fill: PAPER, filter: "url(#drop)" }));
+  // the tooth of the paper, multiplied over the sheet's own colour; the
+  // photograph, where there is one, lies on top of it and brings its own
+  const pat = mk("pattern", { id: "paperpat", patternUnits: "userSpaceOnUse", width: 360, height: 360 });
+  const tile = mk("image", { width: 360, height: 360 });
+  tile.setAttribute("href", PAPER_TILE);
+  pat.appendChild(tile);
+  svg.querySelector("defs").appendChild(pat);
+  const tooth = mk("rect", { x: 0, y: 0, width: W, height: H, fill: "url(#paperpat)" });
+  tooth.style.mixBlendMode = "multiply";
+  svg.appendChild(tooth);
+  if (!flat) svg.appendChild(mk("rect", { x: 0, y: 0, width: W, height: H, fill: "url(#vig)" }));
 
   // Everything drawn in pencil sits in one group, tipped a fraction of a degree
   // the way a sheet lies on a table — but flat over a photograph, so the names
@@ -631,12 +671,36 @@ function drawSheet(keepView) {
   // ---- arcs: thin pencil lines, each stopping at the rim of the name it reaches
   for (const d of state.nodes) d.box = boxOf(d);
   const rand = rng(state.work.w + "|arcs");
+  /* On a sheet whose names sit where he put them, the arcs can follow his
+   * compass too. He swung them about the middle of the drawing, so that the
+   * whole sheet reads as one turning figure: each arc here lies on the circle
+   * through its two names whose centre is nearest that middle, and bows away
+   * from it. (An arc that runs straight across the middle would need a
+   * half-circle; those are held to a shallow bow.) */
+  const placed = state.nodes.filter((d) => !d.loose);
+  const mid = state.traced && placed.length > 2 ? {
+    x: placed.reduce((s, d) => s + d.x, 0) / placed.length,
+    y: placed.reduce((s, d) => s + d.y, 0) / placed.length,
+  } : null;
+  const turning = (a, b) => {
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+    if (d < 1) return null;
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    // the centre: the point of the chord's bisector nearest the middle of the sheet
+    const nx = -dy / d, ny = dx / d;
+    const t = (mid.x - mx) * nx + (mid.y - my) * ny;
+    const r = Math.hypot(t, d / 2);
+    const h = r - Math.abs(t);                    // how far the arc bows from its chord
+    return { bulge: Math.max(0.05, Math.min(0.24, h / d)), sweep: t > 0 ? 1 : 0 };
+  };
   state.edges.forEach((e, i) => {
     const a = state.byId.get(e.s), b = state.byId.get(e.o);
     if (!a || !b) return;
     const m = markOf(e.type);
-    const sweep = rand() < 0.5 ? 0 : 1;
-    const bulge = 0.10 + rand() * 0.13;
+    let sweep = rand() < 0.5 ? 0 : 1;
+    let bulge = 0.10 + rand() * 0.13;
+    const turn = mid && turning(a, b);
+    if (turn) { sweep = turn.sweep; bulge = turn.bulge; }
     const p = mk("path", {
       d: arcBetween(a, b, bulge, sweep),
       stroke: m.red ? RED : INK,
@@ -976,14 +1040,30 @@ async function selectNode(id, anchorEl) {
   state.sel = id;
   highlight(id);
 
+  /* The top edge of the card: the names this one is reached FROM on the left,
+   * the names it reaches TO on the right, so the file can be walked a card at
+   * a time along the arcs. Read off the open sheet; nothing is asked for it. */
+  const uniq = (ids) => [...new Set(ids)].map((i) => state.byId.get(i)).filter(Boolean)
+    .sort((x, y) => x.label.localeCompare(y.label));
+  const from = uniq(state.edges.filter((e) => e.o === id && e.s !== id).map((e) => e.s));
+  const to = uniq(state.edges.filter((e) => e.s === id && e.o !== id).map((e) => e.o));
+  const navSide = (list) => list.slice(0, 2).map((n) =>
+    `<a data-go="${esc(n.id)}" title="${esc(n.label)}">${esc(n.label)}</a>`).join(", ") +
+    (list.length > 2 ? ` <span class="more" title="${esc(list.slice(2).map((n) => n.label).join(", "))}">+${list.length - 2}</span>` : "");
+  // his own file was colour-coded: pink cards for companies, green for people
+  card.dataset.kind = isRinged(d) ? "company" : d.kind === "Person" ? "person" : "other";
   card.innerHTML =
     `<button class="ic-x" title="Close (Esc)">×</button>` +
+    `<div class="ic-nav"><span class="nv">${from.length ? "← " + navSide(from) : ""}</span>` +
+    `<span class="nv r">${to.length ? navSide(to) + " →" : ""}</span></div>` +
     `<div class="ic-head"><p class="nm">${esc(d.label)}</p>` +
     `<div class="kind">${esc(d.kind)}${d.year ? " · " + d.year : ""}</div></div>` +
     `<div id="cardbody"><div class="card-empty" style="padding:8px 0">reading the graph…</div></div>`;
   if (reposition) positionCard(anchorEl);
   card.classList.remove("gone");
   bindCardChrome();
+  card.querySelectorAll(".ic-nav [data-go]").forEach((el) =>
+    el.addEventListener("click", () => selectNode(el.dataset.go)));
 
   let out, inc, also;
   try {
@@ -1187,7 +1267,7 @@ function paintWorks(filter) {
   const on = (w) => state.work && w.w === state.work.w;
   $("works").innerHTML = list.map((w) =>
     `<li data-w="${esc(w.w)}"${on(w) ? ' class="on"' : ""}>` +
-    `<span class="lth" data-thumb="${esc(w.w)}" style="aspect-ratio:${ratioOf(w).toFixed(3)}">${thumbHtml(w)}</span>` +
+    `<span class="lth" data-thumb="${esc(w.w)}" style="aspect-ratio:${ratioOf(w).toFixed(3)};background-color:${paperOf(w)}">${thumbHtml(w)}</span>` +
     `<span class="lt">${esc(w.title)}<span class="m">${metaOf(w)}</span></span></li>`
   ).join("") || `<li style="color:#8b8271">nothing matches</li>`;
   [...$("works").children].forEach((li) =>
@@ -1196,7 +1276,7 @@ function paintWorks(filter) {
   // the home sheet: every drawing as a card, each in its own proportions
   $("cards").innerHTML = list.map((w) =>
     `<button class="hcard${on(w) ? " on" : ""}" data-w="${esc(w.w)}" title="${esc(w.title)}">` +
-    `<span class="th" data-thumb="${esc(w.w)}" style="aspect-ratio:${ratioOf(w).toFixed(3)}">${thumbHtml(w)}</span>` +
+    `<span class="th" data-thumb="${esc(w.w)}" style="aspect-ratio:${ratioOf(w).toFixed(3)};background-color:${paperOf(w)}">${thumbHtml(w)}</span>` +
     `<span class="ht">${esc(w.title)}</span>` +
     `<span class="hm">${metaOf(w)}` +
     (tracedWorks.has(localName(w.w)) ? ` · <i>as he placed it</i>` : "") + `</span></button>`

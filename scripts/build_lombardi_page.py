@@ -52,7 +52,8 @@ def b64(path: pathlib.Path) -> str:
 
 
 def traced_json() -> str:
-    """Every traced sheet as {networkId: {w, h, p: {actorId: [x, y]}}}, compact."""
+    """Every traced sheet as {networkId: {w, h, c, p: {actorId: [x, y]}}}, compact
+    (c is the colour of the paper in the photograph)."""
     out = {}
     for f in sorted(POSITIONS.glob("*.json")):
         d = json.loads(f.read_text(encoding="utf-8"))
@@ -67,6 +68,11 @@ def traced_json() -> str:
                 die(f"{f}: node {n['id']} is off the sheet")
             p[n["id"]] = [n["x"], n["y"]]
         out[f.stem] = {"w": w, "h": h, "p": p}
+        paper = d.get("paper", "")
+        if paper:
+            if not re.fullmatch(r"#[0-9a-f]{6}", paper):
+                die(f"{f}: paper {paper!r} is not a #rrggbb colour")
+            out[f.stem]["c"] = paper
     return json.dumps(out, separators=(",", ":"), ensure_ascii=True)
 
 

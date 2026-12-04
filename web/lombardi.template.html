@@ -63,7 +63,8 @@
   #works{list-style:none;margin:0;padding:0}
   #works li{padding:7px 12px 7px 10px;cursor:pointer;border-bottom:1px solid #ece4d0;font-size:12px;
     line-height:1.35;display:flex;gap:9px;align-items:flex-start}
-  #works li .lth{flex:0 0 46px;width:46px;max-height:46px;background:#ece3ce;border:1px solid #d9cfb4;
+  #works li .lth{flex:0 0 46px;width:46px;max-height:46px;background:#ece3ce var(--paper-tile);
+    background-size:120px 120px;background-blend-mode:multiply;border:1px solid #d9cfb4;
     margin-top:2px;overflow:hidden}
   #works li .lt{flex:1;min-width:0}
   .lth svg,.th svg{display:block;width:100%;height:100%}
@@ -75,7 +76,9 @@
     font-family:ui-sans-serif,system-ui,sans-serif;letter-spacing:.03em}
 
   /* ------------------------------------------------------------- the sheet */
-  #stage{position:relative;overflow:hidden;background:#d9cdae}
+  /* the table the sheets lie on: the same paper tooth, on a darker board */
+  #stage{position:relative;overflow:hidden;background:#d3c6a4 var(--paper-tile);
+    background-size:360px 360px;background-blend-mode:multiply}
   #sheet{display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none}
   /* Over the photograph of the sheet (--photo is how much of it shows, 0..1): the
      redrawn arcs step back so his own lines read, and past ~70% the redrawn names
@@ -157,6 +160,18 @@
   #indexcard .ic-head{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-start;gap:1px;
     padding:10px 30px 7px 38px;cursor:grab;border-bottom:1px solid rgba(164,48,42,.22)}
   #indexcard.drag .ic-head{cursor:grabbing}
+  /* pink for a company, green for a person: the colours of his own card file */
+  #indexcard[data-kind=company]{background-color:#f9ebe6}
+  #indexcard[data-kind=person]{background-color:#edf3e3}
+  #indexcard .ic-nav{flex:0 0 auto;display:flex;justify-content:space-between;gap:12px;
+    padding:5px 30px 4px 38px;border-bottom:1px solid rgba(47,42,34,.13);
+    font:10px/1.3 ui-sans-serif,system-ui,sans-serif;letter-spacing:.03em;color:var(--ink-faint)}
+  #indexcard .ic-nav .nv{flex:1 1 50%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #indexcard .ic-nav .nv.r{text-align:right}
+  #indexcard .ic-nav a{color:var(--ink-soft);cursor:pointer;text-decoration:underline dotted #c0b494;
+    text-underline-offset:2px}
+  #indexcard .ic-nav a:hover{color:var(--red)}
+  #indexcard .ic-nav .more{cursor:help}
   #indexcard .ic-x{position:absolute;top:6px;right:7px;width:20px;height:20px;border:none;
     background:none;color:var(--ink-faint);font-size:17px;line-height:1;padding:0;border-radius:4px}
   #indexcard .ic-x:hover{color:var(--red);background:rgba(164,48,42,.08)}
@@ -167,7 +182,7 @@
   #indexcard #cardbody::-webkit-scrollbar{width:7px}
   #indexcard #cardbody::-webkit-scrollbar-track{background:transparent}
   #indexcard #cardbody::-webkit-scrollbar-thumb{background:#cdbf9c;border-radius:7px;
-    border:2px solid #fcf8ee}
+    border:2px solid transparent;background-clip:padding-box}
   #indexcard #cardbody::-webkit-scrollbar-thumb:hover{background:#a99a72}
   #indexcard .stat{margin-top:8px}
   #indexcard .nm{font-size:16px;line-height:1.25;margin:0 2px 1px 0;padding-right:16px}
@@ -188,7 +203,8 @@
   /* ------------------------------------------------------------ the home sheet
      Every drawing as a card. A card's picture keeps the proportions of the sheet
      it stands for, so the three-metre banner reads as a banner. */
-  #home{position:absolute;inset:0;z-index:5;overflow-y:auto;background:#d9cdae;padding:20px 24px 40px;
+  #home{position:absolute;inset:0;z-index:5;overflow-y:auto;background:#d3c6a4 var(--paper-tile);
+    background-size:360px 360px;background-blend-mode:multiply;padding:20px 24px 40px;
     scrollbar-width:thin;scrollbar-color:#b9ab84 transparent}
   #home.gone{display:none}
   #home h2{margin:0 0 2px;font-size:17px;font-weight:600}
@@ -199,7 +215,8 @@
     box-shadow:0 2px 7px rgba(74,60,32,.13);transition:transform .12s,box-shadow .12s}
   .hcard:hover{transform:translateY(-2px) rotate(-.3deg);box-shadow:0 8px 20px rgba(74,60,32,.24);border-color:var(--ink-faint)}
   .hcard.on{box-shadow:0 0 0 2px var(--red)}
-  .hcard .th{display:block;height:128px;max-width:330px;background:#ece3ce;overflow:hidden}
+  .hcard .th{display:block;height:128px;max-width:330px;background:#ece3ce var(--paper-tile);
+    background-size:180px 180px;background-blend-mode:multiply;overflow:hidden}
   .hcard .ht{display:block;width:0;min-width:100%;margin-top:7px;font-size:12px;line-height:1.3;
     display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .hcard .hm{display:block;width:0;min-width:100%;margin-top:3px;font:10px/1.35 ui-sans-serif,system-ui,sans-serif;
