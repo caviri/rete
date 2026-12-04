@@ -66,7 +66,7 @@ const main = async () => {
   const shot = async (name) => { if (SHOTS) await page.screenshot({ path: SHOTS + name + ".png" }); };
   const START = [8.6, 1.3, -Math.PI / 4];
   const home = () => ev((s) => window.reteBuilding.walk.teleport(s[0], s[1], { yaw: s[2], storey: 0 }), START);
-  await ev(async () => { await window.reteBuilding.walk.enter({ lock: false }); await window.reteBuilding.loadWalk(); });
+  await ev(async () => { await window.reteBuilding.walk.enter({ lock: false }); await window.reteBuilding.loadWalk(); if (window.reteBuilding.walk.setBodyMotion) window.reteBuilding.walk.setBodyMotion(false); });   // no head bob (walk.js): the crouch is measured on the eye alone
   await page.waitForFunction(() => window.reteBuilding.tools && window.reteBuilding.tools.visible(), null, { timeout: 30000 });
   await home(); await page.waitForTimeout(400);
 
@@ -102,6 +102,20 @@ const main = async () => {
   await home();
   const cw = await ev(async () => { const X = window.__ex, A = window.reteBuilding; X.kd("Control", "ControlLeft"); const w0 = A.walk.info(); const pr = X.kd("w", "KeyW", { ctrl: true }); const r = await X.run(700); X.ku("w", "KeyW"); X.ku("Control", "ControlLeft"); return { pr, dist: r.dist }; });
   check(cw.pr === true && cw.dist > 0.15, "Ctrl+W is prevented (what a page can) and still walks: " + JSON.stringify(cw));
+  {   // mouse captured: Ctrl + any other key is cancelled and reaches no shortcut of the page; with the cursor free the shortcuts are back
+    const cs = await ev(async () => {
+      const X = window.__ex, A = window.reteBuilding, out = { mouse0: A.walk.info().mouse };
+      const side0 = JSON.stringify(A.shell.state());
+      X.kd("Control", "ControlLeft"); out.captured = ["s", "p", "f", "r", "j", "b", "k", "z"].map((k) => X.key("keydown", k, "Key" + k.toUpperCase(), { ctrl: true })); X.ku("Control", "ControlLeft");
+      await X.sleep(300); out.shellSame = JSON.stringify(A.shell.state()) === side0; out.palette = !!(document.querySelector("#palette") && !document.querySelector("#palette").hidden && document.querySelector("#palette").offsetParent);
+      if (A.walk.info().crouch > 0) { X.kd("Control", "ControlLeft"); X.ku("Control", "ControlLeft"); await X.waitFor(() => A.walk.info().crouch === 0, 4000); }
+      A.walk.freeMouse(); await X.sleep(100); out.mouse1 = A.walk.info().mouse;
+      out.free = X.key("keydown", "y", "KeyY", { ctrl: true });   // a key the page has no shortcut for: not cancelled by the walk with the cursor free
+      A.walk.captureMouse(); await X.sleep(100);
+      return out;
+    });
+    check(cs.mouse0 === "captured" && cs.captured.every((v) => v === true) && cs.shellSame && !cs.palette && cs.mouse1 === "free" && cs.free === false, "mouse captured: Ctrl + S, P, F, R, J, B, K, Z are cancelled and open nothing; with the cursor free the walk cancels nothing: " + JSON.stringify(cs));
+  }
   // Cmd: the keyup drops every held key
   await home();
   const mc = await ev(async () => {

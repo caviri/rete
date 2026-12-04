@@ -39,6 +39,19 @@ const prOf = q => Math.min(devicePixelRatio || 1, q === 'low' && lowBoost ? 1.5 
     k[0] = p.x; k[1] = p.y; k[2] = p.z; k[3] = q.x; k[4] = q.y; k[5] = q.z; k[6] = q.w; k[7] = s.x; k[8] = s.y; k[9] = s.z; this._mp = this.parent;
     compose.call(this);
   };
+  // An object that keeps its own matrix (matrixAutoUpdate off) and writes it by hand used to get its world matrix again on every frame, because every
+  // parent above it marked itself stale each frame. Now a parent only does that when it moved, so such an object is checked here: when its matrix
+  // or its parent changed since the last time, its world matrix is stale (the television's screen stood at a stale place and never animated).
+  const world = P.updateMatrixWorld;
+  P.updateMatrixWorld = function (force) {
+    if (!this.matrixAutoUpdate) {
+      const e = this.matrix.elements; let c = this._me, ch = this._mq !== this.parent;
+      if (!c) { c = this._me = new Float64Array(16); ch = true; }
+      else if (!ch) for (let i = 0; i < 16; i++) if (c[i] !== e[i]) { ch = true; break; }
+      if (ch) { for (let i = 0; i < 16; i++) c[i] = e[i]; this._mq = this.parent; this.matrixWorldNeedsUpdate = true; }
+    }
+    return world.call(this, force);
+  };
 }
 
 let renderer, scene, camera, controls, stage;
@@ -150,6 +163,9 @@ export function initScene(stageEl) {
   // lights: these five are the only lights besides the room lamps, for the whole life of the page
   hemi = new THREE.HemisphereLight(0xcfe3ff, 0x4a4538, 0.8); scene.add(hemi);
   amb = new THREE.AmbientLight(0xfff2e0, 0.3); scene.add(amb);
+  // the flashlight of first person (tools.js), dark until it is switched on. It is in the scene from the first frame on purpose: a light added later makes three.js build
+  // the program of every lit material again (measured: the first pick of the flashlight held the page for 2.8 s)
+  { const fl = new THREE.SpotLight(0xfff1d0, 0, 20, 0.42, 0.6, 2); fl.castShadow = false; scene.add(fl, fl.target); scene.userData.flashSpot = fl; }
   sun = new THREE.DirectionalLight(0xfff1dc, 3);
   sun.castShadow = LEVELS[quality].shadow > 0;
   sun.shadow.mapSize.set(LEVELS[quality].shadow || 1024, LEVELS[quality].shadow || 1024);

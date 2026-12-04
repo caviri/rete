@@ -145,6 +145,16 @@ function irSample(c) {
   r.point = h.point.toArray(); r.dist = h.dist;
   const th = h.th, tt = th ? thingTemperature(th) : null;
   if (th && tt) { r.value = tt.T; r.big = tempBig(tt.T); r.status = app.svc.names.thing(th.id); r.lines = [tt.what]; r.target = { id: th.id, name: r.status, room: th.room }; return r; }
+  // a device that is warm while it runs (the lit stove and its flue, a lamp that is on, the television): the same value the thermal camera paints (deviceSurfaceTemp),
+  // a stated typical figure, not a measurement. A device that is off or not warm by nature falls through to the room air below.
+  if (th) {
+    let dv = null; try { dv = deviceSurfaceTemp(th); } catch { dv = null; }
+    if (dv && dv.kind !== 'ambient' && Number.isFinite(dv.T)) {
+      r.value = dv.T; r.big = tempBig(dv.T); r.status = app.svc.names.thing(th.id); r.target = { id: th.id, name: r.status, room: th.room }; r.device = dv.kind;
+      if (dv.kind === 'typical') { r.lines = [t('Typical value for this kind of device while it runs, not a measurement')]; r.tag = 'estimated'; } else r.lines = [t('Temperature from the data')];
+      return r;
+    }
+  }
   const sf = surfaceAt(h);
   if (sf) {
     const st = surfaceTemp(sf.s, sf.face);

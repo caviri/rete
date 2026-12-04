@@ -26,6 +26,7 @@ export const CATEGORIES = [
   { id: 'land', title: 'Land' },
   { id: 'materials', title: 'Materials and quantities' },
   { id: 'gas', title: 'Gas and extract air' },
+  { id: 'kit', title: 'The CO2 monitor kit' },
   { id: 'checks', title: 'Checks' },
   { id: 'session', title: 'Session' },
 ];
@@ -591,6 +592,28 @@ export function catalogue(env) {
   OPTIONAL { ?o sys:freeAreaOpenM2 ?a0 . } OPTIONAL { ?o sys:effectiveAreaOpenM2 ?a1 . }
   BIND(COALESCE(?a0, ?a1) AS ?area) BIND(STR(?l) AS ?opening) FILTER(LANG(?l) = ${L})
 } ORDER BY ?opening`, { highlight: ['o'], hide: ['o'], link: { opening: 'o' }, labelCols: ['opening'], expect: '3 rows: the roof window and the two round windows', min: 3 });
+  // ======================= The homemade CO2 monitor kit (the services file of 2026-12-04; the expected rows are the data's own: queries-2026-12-04/example-82 to 85) =======================
+  add('kit', 'red-led-pin', t('Which pin drives the red LED?'), t('The pin of the board that is wired through a resistor to the red LED, and the colour of the jumper wire: D10, a white wire.'), 'services',
+    `SELECT ?pin ?colour ?w WHERE {
+  ?w a sys:Wire ; sys:from ?bp ; sys:to ?ra ; sys:colour ?colour .
+  ?bp sys:pinOf s:kit-board ; sys:pinName ?pin .
+  ?ra sys:pinOf s:kit-resistor-red .
+  ?rb sys:pinOf s:kit-resistor-red ; sys:contactWith ?la . ?la sys:pinOf s:kit-led-red
+}`, { highlight: ['w'], hide: ['w'], link: { pin: 'w' }, labelCols: [], expect: 'one row: D10, white', min: 1 });
+  add('kit', 'sensor-wiring', t('What is wired to the CO2 sensor?'), t('Each pin of the sensor module with the pin it is wired to, on which part, and the colour of the wire.'), 'services',
+    `SELECT ?sensorPin ?otherPin ?otherPart ?colour ?w WHERE {
+  ?w a sys:Wire ; sys:colour ?colour ; sys:from ?a ; sys:to ?b .
+  { ?a sys:pinOf s:kit-sensor ; sys:pinName ?sensorPin . ?b sys:pinName ?otherPin ; sys:pinOf ?op } UNION { ?b sys:pinOf s:kit-sensor ; sys:pinName ?sensorPin . ?a sys:pinName ?otherPin ; sys:pinOf ?op }
+  BIND(STRAFTER(STR(?op), "https://w3id.org/rete/cad/fzk-haus/sys/") AS ?otherPart)
+} ORDER BY ?sensorPin`, { highlight: ['w'], hide: ['w'], link: { sensorPin: 'w' }, labelCols: [], expect: '4 rows: Vin, GND, TX and RX', min: 4 });
+  add('kit', 'firmware', t('The firmware of the kit'), t('The language, the licence and the length of the sketch that runs on the board. The source text is in the inspector of the kit.'), 'services',
+    `SELECT ?language ?licence (STRLEN(?code) AS ?characters) WHERE {
+  ?f a sys:Firmware ; sys:runsOn s:kit-board ; sys:language ?language ; <http://purl.org/dc/terms/license> ?licence ; sys:sourceCode ?code
+}`, { labelCols: [], expect: 'one row: C++ (Arduino), CC0-1.0, 3324 characters', min: 1 });
+  add('kit', 'what-powers-the-kit', t('Everything the board needs, back to the street'), t('Everything that feeds the board, up to the street supply: the power supply, the socket, the breaker and the RCD in the chain.'), 'services',
+    `SELECT ?label ?type ?up WHERE {
+  ?up brick:feeds+ s:kit-board ; rdfs:label ?label ; sys:nodeType ?type . FILTER(LANG(?label) = ${L})
+} ORDER BY ?type ?label`, { highlight: ['up'], hide: ['up'], link: { label: 'up' }, labelCols: ['label'], expect: '46 things, from the street line to the USB power supply', min: 46 });
   // ======================= Checks =======================
   add('checks', 'bathroom-rcd', t('Is every bathroom socket behind an RCD?'), t('Each socket of the bathroom with the residual-current device that protects it; an empty RCD cell would be a fault. The Validate tab has the SHACL version.'), 'services',
     `SELECT ?socket ?rcd ?verdict ?s WHERE {

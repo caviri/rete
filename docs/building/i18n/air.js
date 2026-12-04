@@ -1,0 +1,31 @@
+// Translations of the Air block of the Thermal panel (air.js, data 2026-12-04 `air`). Keys are the English texts passed to t().
+export default {
+  es: {
+    'Air: CO₂ and wind': 'Aire: CO₂ y viento',
+    'Simulated: a simple zone model of the air (CO₂ per room, wind and stack through the open windows and doors), not a measurement and not a flow simulation.': 'Simulado: un modelo sencillo por zonas del aire (CO₂ por estancia, viento y tiro térmico por las ventanas y puertas abiertas), no es una medición ni una simulación de flujo.',
+    '{n} air changes per hour': '{n} renovaciones de aire por hora',
+    'Wind from {deg}° at {speed} m/s, outdoors {temp} °C': 'Viento del {deg}° a {speed} m/s, fuera {temp} °C',
+    'No weather source: no wind, outdoors {temp} °C': 'Sin fuente de tiempo: sin viento, fuera {temp} °C',
+    'Open to the outside: {list}': 'Abierto al exterior: {list}',
+    'Nothing to the outside is open.': 'No hay nada abierto al exterior.',
+    'The wood stove is lit and the flue is cold or the room is pulled below the draught: flue gas can spill into the room (rule-stove-flue-spillage). The page adds no CO₂ for it: the data gives no spill fraction.': 'La estufa de leña está encendida y la chimenea está fría o la estancia está en depresión por debajo del tiro: los humos pueden volver a la estancia (rule-stove-flue-spillage). La página no añade CO₂ por ello: los datos no dan una fracción de retorno.',
+    '{n} persons': '{n} personas',
+    'gas hob': 'placa de gas',
+    'wood stove with its door open': 'estufa de leña con la puerta abierta',
+    'CO₂ sources: {list}': 'Fuentes de CO₂: {list}',
+  },
+  de: {
+    'Air: CO₂ and wind': 'Luft: CO₂ und Wind',
+    'Simulated: a simple zone model of the air (CO₂ per room, wind and stack through the open windows and doors), not a measurement and not a flow simulation.': 'Simuliert: ein einfaches Zonenmodell der Luft (CO₂ je Raum, Wind und Auftrieb durch die offenen Fenster und Türen), keine Messung und keine Strömungssimulation.',
+    '{n} air changes per hour': '{n} Luftwechsel pro Stunde',
+    'Wind from {deg}° at {speed} m/s, outdoors {temp} °C': 'Wind aus {deg}° mit {speed} m/s, draußen {temp} °C',
+    'No weather source: no wind, outdoors {temp} °C': 'Keine Wetterquelle: kein Wind, draußen {temp} °C',
+    'Open to the outside: {list}': 'Nach außen offen: {list}',
+    'Nothing to the outside is open.': 'Nach außen ist nichts offen.',
+    'The wood stove is lit and the flue is cold or the room is pulled below the draught: flue gas can spill into the room (rule-stove-flue-spillage). The page adds no CO₂ for it: the data gives no spill fraction.': 'Der Holzofen brennt und der Schornstein ist kalt oder der Raum wird unter den Förderdruck gesaugt: Abgas kann in den Raum zurückströmen (rule-stove-flue-spillage). Die Seite fügt dafür kein CO₂ hinzu: die Daten geben keinen Rückströmanteil.',
+    '{n} persons': '{n} Personen',
+    'gas hob': 'Gaskochfeld',
+    'wood stove with its door open': 'Holzofen mit offener Tür',
+    'CO₂ sources: {list}': 'CO₂-Quellen: {list}',
+  },
+};

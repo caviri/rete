@@ -46,7 +46,7 @@ const main = async () => {
     // the fixtures on the outside: nodes without a room within 20 cm of a wall plane or standing off it up to 1 m
     const lim = { S: [HB.x0, HB.x1], N: [HB.x0, HB.x1], W: [HB.y0, HB.y1], E: [HB.y0, HB.y1] }, fix = [];
     for (const n of S.nodes) {
-      if (!n.p || n.room || n.p[2] < 0 || n.p[2] > 6.2 || /^(perimeter-insulation|strip-foundation|pad-foundation|slab-layer|earth-electrode|rain-gutter|rain-downpipe|rain-gully|rain-diverter|rain-barrel)$/.test(n.type)) continue;   // the plinth and the foundations are no fixtures
+      if (!n.p || n.room || n.p[2] < 0 || n.p[2] > 6.2 || /^(perimeter-insulation|strip-foundation|pad-foundation|slab-layer|earth-electrode|rain-gutter|rain-downpipe|rain-gully|rain-splash-block|rain-diverter|rain-barrel)$/.test(n.type)) continue;   // the plinth and the foundations are no fixtures
       const [x, y, z] = n.p; let face = null, a, d;
       if (y <= HB.y0 + 0.06 && y > HB.y0 - 1) { face = "S"; a = x; d = HB.y0 - y; } else if (y >= HB.y1 - 0.06 && y < HB.y1 + 1) { face = "N"; a = x; d = y - HB.y1; }
       else if (x <= HB.x0 + 0.06 && x > HB.x0 - 1) { face = "W"; a = y; d = HB.x0 - x; } else if (x >= HB.x1 - 0.06 && x < HB.x1 + 1) { face = "E"; a = y; d = x - HB.x1; }
@@ -217,8 +217,20 @@ const main = async () => {
   for (const p of info.gutters.pipes) { const g = info.gutters.runs.find((x) => x.side === p.side); check(p.x > g.x0 && p.x < g.x1, "a downpipe is under its gutter"); check(!D.fix.some((x) => x.face === p.side && p.x > x.a0 - 0.1 && p.x < x.a1 + 0.1 && x.z0 < p.zTop && x.d0 < 0.3), `the downpipe at x=${p.x.toFixed(2)} clears the fixtures`); }
   check(info.items.some((i) => i.kind === "bargeboard" && i.wall === "W") && info.items.some((i) => i.kind === "bargeboard" && i.wall === "E"), "bargeboards on both gables");
   if (info.gutters.drawnByFacade === false) { // 2026-12-02: the data's rain nodes draw the gutters, downpipes, gullies and the barrel; the facade keeps their positions (this info) and draws none of them
-    const nodes = await ev(() => { const A = window.reteBuilding; return A.systems.nodes.filter((n) => /^rain-(downpipe|gully)$/.test(n.type)).map((n) => ({ id: n.id, type: n.type, x: n.p[0], y: n.p[1], foot: n.p[2] - n.size[2] / 2, ground: A.groundZ(n.p[0], n.p[1]), drawn: !!A.svc.thingFor(n.id) })); });
+    const nodes = await ev(() => { const A = window.reteBuilding; return A.systems.nodes.filter((n) => /^rain-(downpipe|gully|splash-block)$/.test(n.type)).map((n) => ({ id: n.id, type: n.type, x: n.p[0], y: n.p[1], foot: n.p[2] - n.size[2] / 2, ground: A.groundZ(n.p[0], n.p[1]), drawn: !!A.svc.thingFor(n.id) })); });
+    const SPL = nodes.some((n) => n.type === "rain-splash-block");   // 2026-12-04: no gully, each downpipe ends 0.15 m above the ground in an open shoe over a splash block
+    if (SPL) {
+      check(nodes.length === 8 && nodes.filter((n) => n.type === "rain-splash-block").length === 4 && nodes.every((n) => n.drawn), "the data's four downpipes and four splash blocks are drawn: " + nodes.length);
+      check(nodes.filter((n) => n.type === "rain-downpipe").every((n) => n.foot - n.ground > 0.1 && n.foot - n.ground < 0.2), "each downpipe ends about 0.15 m above the ground (the open shoe): " + JSON.stringify(nodes.filter((n) => n.type === "rain-downpipe").map((n) => [n.id, +(n.foot - n.ground).toFixed(3)])));
+      const gr = await ev((pipes) => {
+        const A = window.reteBuilding, m = A.facade.group().children.find((o) => o.name === "facade:hard"), P = m.geometry.attributes.position, out = [];
+        for (const p of pipes) { const sg = p.side === "S" ? -1 : 1, g = A.groundZ(p.x, p.wallY + sg * 0.4); let n = 0, zMax = -9, nNear = 0, zNear = -9; for (let i = 0; i < P.count; i++) { const d = sg * (P.getY(i) - p.wallY); if (Math.abs(P.getX(i) - p.x) > 0.41 || P.getZ(i) < g - 0.04 || P.getZ(i) > g + 0.06) continue; if (d > 0.77 && d < 0.83) { n++; zMax = Math.max(zMax, P.getZ(i) - g); } if (d > -0.02 && d < 0.1) { nNear++; zNear = Math.max(zNear, P.getZ(i) - g); } } out.push([p.side, +p.x.toFixed(2), n, +zMax.toFixed(3), nNear, +zNear.toFixed(3)]); }
+        return out;
+      }, info.gutters.pipes);
+      check(gr.every(([, , n, zFar, nNear, zNear]) => n > 0 && nNear > 0 && zFar < 0.02 && zNear - zFar > 0.01), "a gravel strip lies under every shoe, along the plinth, and falls away from the house (higher at the wall than 0.8 m out): " + JSON.stringify(gr));
+    } else {
     check(nodes.length === 8 && nodes.every((n) => n.drawn) && nodes.filter((n) => n.type === "rain-downpipe").every((n) => Math.abs(n.foot - n.ground) < 0.06), "the data's four downpipes and four gullies are drawn and the pipes reach the ground: " + JSON.stringify(nodes.map((n) => [n.id, +(n.foot - n.ground).toFixed(3)])));
+    }
   } else { // the pipes' geometry reaches the ground: the lowest vertex of the hard buffer under each pipe's x
     const low = await ev((pipes) => { const f = window.reteBuilding.facade, m = f.group().children.find((o) => o.name === "facade:hard"), P = m.geometry.attributes.position, out = []; for (const p of pipes) { let z = 9; for (let i = 0; i < P.count; i++) if (Math.abs(P.getX(i) - p.x) < 0.04 && Math.abs(P.getY(i) - (p.side === "S" ? p.wallY - 0.2 : p.wallY + 0.2)) < 0.04) z = Math.min(z, P.getZ(i)); out.push(z); } return out; }, info.gutters.pipes);
     check(low.every((z) => z < 0.01), "the downpipe geometry ends at the ground (gully): " + low.map((z) => +z.toFixed(3)).join());
@@ -344,6 +356,10 @@ const main = async () => {
     const toBranch = PS.filter((s) => s.branch); check(toBranch.length >= 1 && (!sur || toBranch.every((s) => s.verts.every((v) => !inR(v, sur)))) && (!sur || Math.min(...toBranch.map((s) => gapPoly(s, (v) => dRect(v, sur)))) <= 0.2), "a branch of stepping stones runs from the deck to the pool's paving and stops at its edge: " + toBranch.length);
     const nearPipe = D.fix.length >= 0 && PS.every((s) => ["S", "N"].every((f) => (info.gutters.pipes.filter((p) => p.side === f).every((p) => { const wy = p.wallY, py = wy + (f === "S" ? -1 : 1) * (p.d1); return Math.hypot(s.x - p.x, s.y - py) > s.R + 0.1; }))));
     check(nearPipe, "no stone on a downpipe's gully");
+    const blocks = await ev(() => window.reteBuilding.systems.nodes.filter((n) => n.type === "rain-splash-block").map((n) => ({ p: n.p })));   // 2026-12-04: nor on a splash block or its gravel strip (0.8 m x 0.8 m from the wall, centred on the pipe)
+    const strips = blocks.map((b) => { const south = b.p[1] < (D.HB.y0 + D.HB.y1) / 2; return { x0: b.p[0] - 0.4, x1: b.p[0] + 0.4, y0: south ? D.HB.y0 - 0.8 : D.HB.y1, y1: south ? D.HB.y0 : D.HB.y1 + 0.8 }; });
+    const onStrip = PS.filter((s) => strips.some((r) => s.verts.some((v) => inR(v, r, -0.005)))).map((s) => [+s.x.toFixed(2), +s.y.toFixed(2), +s.R.toFixed(2)]);
+    check(onStrip.length === 0, "no stone lies on a splash block or its gravel strip: " + blocks.length + " blocks, stones on a strip " + JSON.stringify(onStrip.slice(0, 4)));
     // on the ground: within 2 cm of the ground's height; and re-seated when the land layer moves it (a stand-in land layer through the module's own re-seat)
     const hz = await ev(() => { const A = window.reteBuilding, base = A.facade.path(), g0 = base.stones.map((s) => [s.z, A.ground.position.z]); const saved = A.land; A.land = { h: (x, y) => 0.15 + 0.02 * x + 0.01 * y }; A.facade.reseat(); const moved = A.facade.path().stones.map((s) => [s.z, 0.15 + 0.02 * s.x + 0.01 * s.y]); A.land = saved; A.facade.reseat(); const back = A.facade.path().stones.map((s) => [s.z, A.ground.position.z]); return { g0, moved, back }; });
     const worst = (a) => Math.max(...a.map(([z, g]) => Math.abs(z - g)));
@@ -365,11 +381,11 @@ const main = async () => {
     const n0 = await cnt(), withName = A.graph.nodes.filter((n) => /facade|shutter|gutter|trellis|canopy/i.test(n.l + " " + n.c)).length, meshes = [...A.meshByGuid.values()].filter((o) => /facade/.test(o.name || "")).length;
     const listed = document.getElementById("count") ? document.getElementById("count").textContent : "", pick = new Set([...A.pickables.values()].filter((p) => String(p.id).startsWith("facade:")).map((p) => p.id)).size;
     A.facade.set({ visible: false }); const n1 = await cnt(); A.facade.set({ visible: true });
-    const f = await Q.runSparql("SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o . FILTER(CONTAINS(STR(?s), \"facade\")) }", null, { store: "house", quiet: true });
+    const f = await Q.runSparql("SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o . FILTER(CONTAINS(STR(?s), \"facade\") && !CONTAINS(STR(?s), \"/sys/cp-facade-\") && !CONTAINS(STR(?s), \"/sys#facadeAzimuthDeg\")) }", null, { store: "house", quiet: true });
     return { n0, n1, withName, meshes, nodes: A.graph.nodes.length, listed, facadeTriples: f.rows[0].n, pick };
   });
   check(graph.nodes === D.nodes0 && graph.withName === 0 && graph.meshes === 0 && graph.listed === `(${D.nodes0})`, "decoration is not in app.graph, the element list or meshByGuid: " + JSON.stringify(graph));
-  check(graph.n0 === graph.n1 && /"0"/.test(String(graph.facadeTriples)), "the SPARQL graph does not know the decoration: " + JSON.stringify([graph.n0, graph.n1, graph.facadeTriples]));
+  check(graph.n0 === graph.n1 && /"0"/.test(String(graph.facadeTriples)), "the house graph does not know the decoration (the decoration is in the land graph since 2026-12-04, as items of its garden section, checked by check_building_garden; the services' own wind-pressure coefficients named cp-facade-* and the property sys#facadeAzimuthDeg of the air model are not decoration): " + JSON.stringify([graph.n0, graph.n1, graph.facadeTriples]));
   check(graph.pick === 9, "one pickable per shutter pair: " + graph.pick);
   const calls = await ev(async () => {
     const A = window.reteBuilding, c = () => { A.renderNow(); A.renderNow(); return A.renderer.info.render.calls; };

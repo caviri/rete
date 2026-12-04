@@ -58,6 +58,7 @@ const merge = list => mergeGeometries(list.map(g => (g.index ? g.toNonIndexed() 
 export function initWeathervane() {
   if (app.weathervane) return app.weathervane;
   if (!app.house) return null;
+  { const g = app.land && app.land.garden ? app.land.garden() : null, i = g && g.byId.weathervane; if (i && isFinite(i.x) && isFinite(i.y)) { VANE_SPOT[0] = i.x; VANE_SPOT[1] = i.y; } }   // the land data's garden section (2026-12-04) names the spot on the ridge
   const [px, py] = VANE_SPOT, group = new THREE.Group(); group.name = 'weathervane';
   const seat = ridge(px, py); group.position.set(px, py, seat.z - 0.02);
   // shown while the roof element it stands on is shown (the Roof toggle, the slab class, the storey filter, "Hide this element"), and while the scenery is on
@@ -124,6 +125,9 @@ export function initWeathervane() {
   sync();
   app.weathervane = {
     spot: VANE_SPOT.slice(), group,
+    // the garden item (land data `garden`, id 'weathervane'): the envelope of the fixed and the turning parts (the arrow is 0.85 m long and turns), and the roof slab it stands on
+    item: () => ({ id: 'weathervane', kind: 'weathervane', x: VANE_SPOT[0], y: VANE_SPOT[1], z: group.position.z, host: seat.guid, box: [VANE_SPOT[0] - 0.43, VANE_SPOT[1] - 0.43, group.position.z, VANE_SPOT[0] + 0.43, VANE_SPOT[1] + 0.43, group.position.z + ROD + 0.37].map(v => +v.toFixed(3)),
+      params: { rodHeightM: ROD, armLengthM: ARM, arrowLengthM: 0.85 } }),
     // where the arrow points: the true bearing the wind comes from, and the same as a model vector
     direction: () => ({ bearingDeg: ((from % 360) + 360) % 360, vector: [Math.cos(turn.rotation.z), Math.sin(turn.rotation.z)] }),
     state: () => ({ wind, windFromDeg: from, animating: !!off, letters: letters.slice(), visible: group.visible, z: group.position.z, host: seat.guid, roofZ: seat.z,

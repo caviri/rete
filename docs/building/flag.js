@@ -9,6 +9,12 @@ import { app } from './app.js';
 
 export const FLAG_SPOT = [-4.0, 0.5];   // model metres: to the right of the front door when facing it (the door is at y 5 on the west wall), 4 m out from the wall, clear of the front path, the stone path, the poles and the buried routes
 const GZ = -0.03, POLE_H = 6.0, FW = 1.2, FH = 1.2;   // a square flag
+// the land data's garden section (2026-12-04) names the spot of the flagpole: the array is changed in place, before anything reads it (scenery.js layout, facade.js path, initFlag)
+export function flagSpotFromData() {
+  const g = app.land && app.land.garden ? app.land.garden() : null, i = g && g.byId.flag;
+  if (i && isFinite(i.x) && isFinite(i.y)) { FLAG_SPOT[0] = i.x; FLAG_SPOT[1] = i.y; }
+  return FLAG_SPOT;
+}
 const cl = (v, a, b) => Math.min(b, Math.max(a, v));
 const U = { uT: { value: 0 }, uAmp: { value: 0.05 }, uL: { value: 0 }, uFW: { value: FW } };
 
@@ -30,6 +36,7 @@ function patch(m, depth) {
 
 export function initFlag() {
   if (app.flag) return app.flag;
+  flagSpotFromData();
   const [px, py] = FLAG_SPOT, group = new THREE.Group(); group.name = 'flag'; group.position.set(px, py, app.groundZ ? app.groundZ(px, py) : app.land && app.land.h ? app.land.h(px, py) : GZ);   // on the drawn ground (app.groundZ: the land's terrain with the page's pad round the house)
   // ---- pole, base, finial, halyard: one mesh with vertex colours ----
   const parts = [], col = (g, hex) => { const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); parts.push(g.index ? g.toNonIndexed() : g); };
@@ -101,6 +108,9 @@ export function initFlag() {
   sync();
   app.flag = {
     spot: FLAG_SPOT.slice(), group,
+    // the garden item (land data `garden`, id 'flag'): the pole with its pad as a box in the model frame, and how far the cloth reaches from the pole (it turns with the wind)
+    item: () => ({ id: 'flag', kind: 'flag', x: FLAG_SPOT[0], y: FLAG_SPOT[1], z: group.position.z, box: [FLAG_SPOT[0] - 0.32, FLAG_SPOT[1] - 0.32, group.position.z, FLAG_SPOT[0] + 0.32, FLAG_SPOT[1] + 0.32, group.position.z + 0.18 + POLE_H + 0.11].map(v => +v.toFixed(3)),
+      params: { poleHeightM: POLE_H, flagWidthM: FW, flagHeightM: FH, reachM: +(FW + 0.06).toFixed(3), design: "a blue square with a white four-node graph mark: the page's own flag, not a real one" } }),
     // the model bearing (degrees clockwise from +Y) the flag streams towards, and the same as a unit vector (x, y)
     direction: () => { const v = [Math.cos(hoist.rotation.z), Math.sin(hoist.rotation.z)]; return { vector: v, bearingDeg: (Math.atan2(v[0], v[1]) * 180 / Math.PI + 360) % 360 }; },
     state: () => ({ wind, limp: 1 - U.uL.value, amplitude: U.uAmp.value, time: U.uT.value, animating: !!off, logo: info.logo, error: !!info.error, visible: group.visible }),

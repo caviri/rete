@@ -87,6 +87,15 @@ const main = async () => {
   await page.mouse.click(cx, cy, { button: "right" }); await page.waitForTimeout(400);
   check(await ev(() => window.reteBuilding.contextMenu.isOpen()), "hand: a right click opens the context menu at once");
   await ev(() => window.reteBuilding.contextMenu.close());
+  {   // the bare hand: the right button HELD zooms too and its release opens no menu
+    await page.mouse.move(cx, cy); await page.mouse.down({ button: "right" });
+    await page.waitForFunction(() => window.reteBuilding.camera.fov < 31, null, { timeout: 8000 }).catch(() => {});
+    const hz = await ev(() => ({ sel: window.reteBuilding.tools.selected(), fov: window.reteBuilding.camera.fov, open: window.reteBuilding.contextMenu.isOpen() }));
+    await page.mouse.up({ button: "right" });
+    await page.waitForFunction(() => window.reteBuilding.camera.fov === 70, null, { timeout: 8000 }).catch(() => {});
+    const hb = await ev(() => ({ fov: window.reteBuilding.camera.fov, open: window.reteBuilding.contextMenu.isOpen() }));
+    check(hz.sel === "hand" && hz.fov < 31 && hz.fov >= 28 && !hz.open && hb.fov === 70 && !hb.open, "hand: the right button held zooms in while it is held, and its release opens no menu: " + JSON.stringify({ held: hz, released: hb }));
+  }
 
   // ---- a tool in the hand: the right button held zooms, released restores the field of view exactly; a short click is the menu
   await ev(() => window.reteBuilding.tools.select("ir"));
@@ -216,7 +225,19 @@ const main = async () => {
   check(gg.tag === "simulated" && /imulated/.test(gg.note) && gg.screen.some((s) => /SIMULATED/i.test(s)) && /SIMULATED/.test(gg.desc), "geiger is labelled simulated on its screen, note and description: " + JSON.stringify({ tag: gg.tag, screen: gg.screen }));
   const hook = await ev(() => { const T = window.reteBuilding.tools; T.setRadiationModel(() => 0.5); const v = T.samples.expectedDose(window.reteBuilding.camera.position).dose; T.setRadiationModel(null); return v; });
   check(hook === 0.5, "setRadiationModel replaces the dose rate: " + hook);
-  // flashlight
+  // IR thermometer on a device that is warm while it runs: the lit stove reads its stated typical value (the one the thermal camera paints), the stove that is out reads the room air
+  const irStove = await ev(async () => {
+    const a = window.reteBuilding, n = a.systems.nodes.find((x) => x.type === "wood-stove"), o = [n.p[0], n.p[1] + 1.6, 1.65], d = [0, -1.6, n.p[2] - 1.65], k = Math.hypot(...d), was = a.getState(n.id);
+    const read = () => { const r = a.tools.sample("ir", { origin: o, dir: d.map((v) => v / k) }); return { v: r.value, id: r.target && r.target.id, tag: r.tag, line: (r.lines || [])[0] }; };
+    a.setState(n.id, "out"); await new Promise((r) => setTimeout(r, 400)); const out = read();
+    a.setState(n.id, "lit"); await new Promise((r) => setTimeout(r, 400)); const lit = read();
+    a.setState(n.id, was); await new Promise((r) => setTimeout(r, 300));
+    return { id: n.id, out, lit, air: a.statevars.getValue("room-air-temperature", n.room) };
+  });
+  check(irStove.out.id === irStove.id && irStove.lit.id === irStove.id && irStove.lit.v === 180 && irStove.lit.tag === "estimated" && /[Tt]ypical/.test(irStove.lit.line || "") && irStove.out.v < 40 && irStove.out.tag === "estimated",
+    "IR thermometer on the stove: 180 C (a typical value, labelled) when lit, the room air when out: " + JSON.stringify(irStove));
+  // flashlight: its light is in the scene from the start (a light added later rebuilds every program: the first pick held the page for seconds)
+  check(await ev(() => { const s = window.reteBuilding.scene.userData.flashSpot; return !!(s && s.isSpotLight && s.parent === window.reteBuilding.scene); }), "the flashlight's spot light is in the scene before it is first used");
   const fl = await ev(async () => {
     const T = window.reteBuilding.tools; T.select("flash"); const a0 = T.flashOn();
     T.use(); const a1 = T.flashOn(); await new Promise((r) => setTimeout(r, 500)); const i1 = T.spot().intensity; T.use(); await new Promise((r) => setTimeout(r, 400));
@@ -456,11 +477,10 @@ const main = async () => {
   const zh = await ev(() => window.reteBuilding.walk.info().z);
   await kb.down("w"); await page.waitForTimeout(500); await kb.up("w");
   check(near(await ev(() => window.reteBuilding.walk.info().z), zh, 0.01), "W moves along the heading while flying (the height stays)");
-  // over the roof the landing is refused near the house; a tap away and down lands on the ground
-  // (three of the points are on the ridge, where the two roof slabs meet: a single ray down passed between them and landed on the floor under the roof; the body is tested with five rays,
-  //  and the roof window's opening counts as roof for a body, so every point is refused)
-  const roofLand = await ev(async () => { const a = window.reteBuilding, c = a.houseBox.getCenter(new (a.camera.position.constructor)()); let refused = 0, tried = 0; for (const [dx, dy] of [[0, 0], [2, 0], [-2, 0], [0, 1.5], [0, -1.5], [3, 1], [-3, -1]]) { a.walk.setFlying(true); a.walk.state.x = c.x + dx; a.walk.state.y = c.y + dy; await new Promise((r) => setTimeout(r, 120)); tried++; a.walk.setFlying(false); if (a.walk.isFlying()) refused++; }; a.walk.setFlying(true); return { refused, tried }; });
-  check(roofLand.refused === roofLand.tried, "over the roof a landing is refused everywhere, the ridge included (the roof is not a floor): " + JSON.stringify(roofLand));
+  // over the roof a landing is a landing on the roof (walk.js: the roof is a walking surface since the roof walk), unless the chimney or a mast stands there; a tap away and down lands on the ground
+  // (three of the points are on the ridge, where the two roof slabs meet: a single ray down passed between them and landed on the floor under the roof; the roof planes are fitted once and the ridge belongs to both)
+  const roofLand = await ev(async () => { const a = window.reteBuilding, c = a.houseBox.getCenter(new (a.camera.position.constructor)()); let onRoof = 0, refused = 0, wrong = 0, tried = 0; for (const [dx, dy] of [[0, 0], [2, 0], [-2, 0], [0, 1.5], [0, -1.5], [3, 1], [-3, -1]]) { a.walk.setFlying(true); a.walk.state.x = c.x + dx; a.walk.state.y = c.y + dy; await new Promise((r) => setTimeout(r, 120)); tried++; a.walk.setFlying(false); if (a.walk.isFlying()) refused++; else if (a.walk.info().on === "roof") onRoof++; else wrong++; }; a.walk.setFlying(true); return { tried, onRoof, refused, wrong }; });
+  check(roofLand.wrong === 0 && roofLand.onRoof >= 5 && roofLand.onRoof + roofLand.refused === roofLand.tried, "over the roof a landing lands on the roof (info().on is roof), never in the house under it; only a chimney or a mast refuses: " + JSON.stringify(roofLand));
   await ev(() => { const a = window.reteBuilding; a.walk.state.x = -2.2; a.walk.state.y = 5; });
   await kb.down("Shift");
   await page.waitForFunction(() => !window.reteBuilding.walk.isFlying(), null, { timeout: 60000 }).catch(() => {});

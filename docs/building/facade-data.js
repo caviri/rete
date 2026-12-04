@@ -13,7 +13,7 @@
 //   plants   leaves #3f7a3a / #4f8a3f, geranium red #c8343a, pink #e0658a, white #f2ece8; vine green, autumn #b5281f to #d9772b
 export const PALETTE = {
   trim: '#f5f2ea', stone: '#b9b6ae', zinc: '#7d848a', steel: '#3a3f44', larch: '#a98458', timber: '#5f4b36', timberLight: '#c8b08a',
-  sage: '#7f9a86', sageDark: '#5d7664', base: '#c9c0ac', terracotta: '#b0603e', cream: '#efe6d2', coir: '#8a6c48', graphite: '#2c3034',
+  sage: '#7f9a86', sageDark: '#5d7664', base: '#c9c0ac', terracotta: '#b0603e', cream: '#efe6d2', coir: '#8a6c48', graphite: '#2c3034', gravel: '#a9a69d',
   leaf: ['#3f7a3a', '#4f8a3f', '#3a6e38', '#5a9444'], flower: ['#c8343a', '#e0658a', '#f2ece8', '#c8343a', '#d94a6a'],
   autumnA: '#b5281f', autumnB: '#d9772b', dry: '#6b5a3c', vine: '#62a84a', stem: '#5b4a2e', hose: '#3f9a5a', lamp: '#fff0c8',
 };

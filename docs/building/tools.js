@@ -10,7 +10,7 @@
 //   left click uses the tool (at the crosshair, or at the cursor with the mouse free); the value freezes with a tick, leaves a marker in the
 //              world, goes to the log and to the Measurements list ("hand": as before)
 //   right button HELD (more than 200 ms) zooms: the field of view eases from 70 to 28 degrees, the mouse slows down with it, the instrument moves
-//              up and a reading appears at the crosshair; released: 70 exactly. A short right CLICK is still the context menu (contextmenu.js asks rightHold()).
+//              up and a reading appears at the crosshair; released: 70 exactly. The bare hand zooms the same way (no reading). A short right CLICK is still the context menu (contextmenu.js asks rightHold()).
 //              Touch: the zoom button next to the hotbar, held.
 //   R          the laser meter's function (length, continuous, area, height); with the wheel while zoomed
 //   F          the flashlight toggles on click like the others.
@@ -29,6 +29,7 @@ import { buildModel, drawScreen, screenText } from './tool-models.js';
 import * as S from './tool-samples.js';
 import * as PL from './placed-tools.js';
 import * as TC from './thermalcam.js';
+import { wheelIntent, pinchFov } from './mouse-look.js';   // a trackpad scroll or pinch is first person's (walk.js), not the hotbar's
 
 const V3 = THREE.Vector3;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -77,6 +78,7 @@ const walking = () => app.mode === 'walk' && app.walk && app.walk.active;
 const layoutSingle = () => !(app.viewport && app.viewport.getLayout && app.viewport.getLayout() === 'quad');
 const visible = () => T.enabled && T.ready && walking() && layoutSingle();
 const holding = () => visible() && selDef() && selDef().id !== 'hand';
+const canZoom = () => visible();   // the held right button zooms with the bare hand too (a look closer), not only with an instrument
 
 // ---------- the tool definitions ----------
 const first = r => (r && r.lines && r.lines[0]) || '';
@@ -281,7 +283,7 @@ function addMarker(point, text, color = '#7fe3ff') {
 }
 export function clearMarkers() { for (const o of T.markers) { markerGroup.remove(o.g); o.g.traverse(x => { if (x.material) { if (x.material.map) x.material.map.dispose(); x.material.dispose(); } if (x.geometry) x.geometry.dispose(); }); } T.markers.length = 0; for (const s of T.st.values()) if (s.pts) s.pts = []; app.requestRender(); return 0; }
 // The spot light is made when the flashlight is first held: a new light changes the shader programs of every material (scene.js keeps its lights fixed so that they stay the same), so it is not paid by a page that never takes the flashlight out.
-function ensureSpot() { if (!spot) { spot = new THREE.SpotLight(0xfff1d0, 0, 20, 0.42, 0.6, 2); spot.castShadow = false; app.scene.add(spot, spot.target); } return spot; }
+function ensureSpot() { if (!spot) { spot = app.scene.userData.flashSpot || null; if (!spot) { spot = new THREE.SpotLight(0xfff1d0, 0, 20, 0.42, 0.6, 2); spot.castShadow = false; app.scene.add(spot, spot.target); } } return spot; }   // scene.js made it with the other lights
 function setFlash(on) {
   if (on) ensureSpot();
   T.flash.on = !!on; if (spot) spot.intensity = on && selDef().id === 'flash' && visible() ? FLASH_I : 0;
@@ -393,10 +395,14 @@ export function record(rec) { const r = { n: T.measurements.length + 1, t: Date.
 let laterT = 0; const later = ms => { clearTimeout(laterT); laterT = setTimeout(() => { refresh(true); app.requestRender(); }, ms); };
 // zoom: the field of view eases between the walking one and 28 degrees; `instant` for a change of tool
 let zoomOff = null;
+// the field of view: the walking one, narrowed by a trackpad pinch (mouse-look.js view.k), then eased towards the zoom's 28 degrees by the held zoom
+function applyFov() {
+  const b = pinchFov(FOV_WALK), c = app.camera;
+  c.fov = T.zoomK <= 0 ? b : b + (FOV_ZOOM - b) * ease(T.zoomK); c.updateProjectionMatrix();
+}
 export function zoomTo(on, instant) {
-  on = !!on && holding(); T.zoomWant = on;
-  const fovOf = k => FOV_WALK + (FOV_ZOOM - FOV_WALK) * ease(k);
-  const apply = () => { const c = app.camera; c.fov = T.zoomK <= 0 ? FOV_WALK : fovOf(T.zoomK); c.updateProjectionMatrix(); };
+  on = !!on && canZoom(); T.zoomWant = on;
+  const apply = applyFov;
   if (instant) { T.zoomK = on ? 1 : 0; if (walking() && !(app.walk.state && app.walk.state.gliding)) apply(); app.requestRender(); return T.zoomWant; }
   if (reduced()) { T.zoomK = on ? 1 : 0; apply(); app.requestRender(); return on; }
   if (zoomOff) return on;
@@ -575,14 +581,15 @@ function onWheel(e) {
   if (!visible() || e.target !== app.renderer.domElement) return;
   if (app.contextMenu && app.contextMenu.isOpen && app.contextMenu.isOpen()) return;
   e.preventDefault(); e.stopPropagation();
+  if (wheelIntent(e) !== 'wheel') return;   // a trackpad scroll looks around and a pinch zooms the view: walk.js handles both, the hotbar stays
   if (T.zoomWant && selDef().id === 'laser') { if (performance.now() - wheelAt > 160) { wheelAt = performance.now(); laserMode(LASER_MODES[(LASER_MODES.indexOf(T.laserMode) + (e.deltaY > 0 ? 1 : -1) + 4) % 4]); } return; }
   wheelAcc += e.deltaY; if (Math.abs(wheelAcc) < 50 || performance.now() - wheelAt < 90) return;
   wheelAt = performance.now(); cycle(wheelAcc > 0 ? 1 : -1); wheelAcc = 0;
 }
 function onDown(e) {
-  if (e.button !== 2 || !holding() || e.target !== app.renderer.domElement) return;
+  if (e.button !== 2 || !canZoom() || e.target !== app.renderer.domElement) return;
   const rec = { t0: performance.now(), id: e.pointerId }; T.rightDown = rec;
-  rec.timer = setTimeout(() => { if (T.rightDown === rec && holding()) zoomTo(true); }, HOLD_MS);
+  rec.timer = setTimeout(() => { if (T.rightDown === rec && canZoom()) zoomTo(true); }, HOLD_MS);
 }
 function onUp(e) {
   const r = T.rightDown; if (!r || e.button !== 2) return;
@@ -590,8 +597,8 @@ function onUp(e) {
   setTimeout(() => { if (T.rightDown === r) T.rightDown = null; }, 0);   // contextmenu.js reads rightHold() in its own pointerup first
   if (T.zoomWant) zoomTo(false);
 }
-// a press of more than HOLD_MS with a tool was a zoom: the context menu must not open on its release
-export const rightHold = () => !!(T.rightDown && performance.now() - T.rightDown.t0 > HOLD_MS && holding());
+// a press of more than HOLD_MS was a zoom (with a tool or the bare hand): the context menu must not open on its release
+export const rightHold = () => !!(T.rightDown && performance.now() - T.rightDown.t0 > HOLD_MS && canZoom());
 
 // ---------- the API ----------
 export function register(d) {
@@ -638,7 +645,7 @@ export function initTools() {
   for (const ev of ['time', 'weather', 'svclive', 'statevalues', 'value', 'units', 'lights', 'state']) app.on(ev, () => { if (holding()) app.requestRender(); });
   app.on('thermal', () => { if (holding()) app.requestRender(); });
   app.tools = {
-    list, select, selected: () => selDef().id, use, zoom: v => zoomTo(v), zoomed: () => T.zoomK, raised: () => T.raiseK || 0, heldPose: () => { const d = selDef(), m = d && models.get(d.id); return m && m.group ? { id: d.id, visible: m.group.visible, position: m.group.position.toArray(), rotation: [m.group.rotation.x, m.group.rotation.y, m.group.rotation.z], scale: m.group.scale.x, raise: T.raiseK || 0, screen: m.raise ? m.raise : null, viewfinder: d.viewfinder ? d.viewfinder() : (m.screen ? m.screen.canvas : null) } : null; }, measurements: () => T.measurements.map(m => ({ ...m })), clearMarkers, clearMeasurements, register, setRadiationModel: S.setRadiationModel,
+    list, select, selected: () => selDef().id, use, zoom: v => zoomTo(v), zoomed: () => T.zoomK, refreshFov: () => { if (walking() && !(app.walk.state && app.walk.state.gliding)) { applyFov(); app.requestRender(); } }, raised: () => T.raiseK || 0, heldPose: () => { const d = selDef(), m = d && models.get(d.id); return m && m.group ? { id: d.id, visible: m.group.visible, position: m.group.position.toArray(), rotation: [m.group.rotation.x, m.group.rotation.y, m.group.rotation.z], scale: m.group.scale.x, raise: T.raiseK || 0, screen: m.raise ? m.raise : null, viewfinder: d.viewfinder ? d.viewfinder() : (m.screen ? m.screen.canvas : null) } : null; }, measurements: () => T.measurements.map(m => ({ ...m })), clearMarkers, clearMeasurements, register, setRadiationModel: S.setRadiationModel,
     setEnabled, enabled: () => T.enabled, visible, holding, panel: panelToggle, page: n => (n ? setPage(n) : T.page), laserMode, rightHold, sensitivity, markers: () => T.markers.map(m => ({ text: m.text, point: m.point })),
     sample: (id, o) => { const d = def(id); if (!d) throw new Error('No tool "' + id + '".'); const r = d.noSample ? d.sample() : sampleOf(d, o); return r ? r.reading : null; },
     screen: () => (T.sm ? { tool: selDef().id, text: screenText(T.sm), model: T.sm } : null), screenFor: (id, o) => { const d = def(id), s = sampleOf(d, o); if (!s) return null; const sm = d.screen(s.reading, d, s.ctx); return sm ? { tool: id, text: screenText(sm), model: sm } : null; },

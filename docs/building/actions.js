@@ -42,6 +42,7 @@ function defineAll() {
     // that has no inWalk flag while walking or flying, so this one never fires then
     { id: 'view.xray', title: 'Toggle x-ray', group: 'View', keys: 'X', inWalk: false, enabled: needSvc, run: () => sv().setXray(!sv().isXray()) },
     { id: 'walk.mouse', title: 'In first person: free or capture the mouse', group: 'View', keyNote: 'X', enabled: () => t('handled in first person mode'), run: () => {} },
+    { id: 'walk.trackpad', title: 'Trackpad: scroll looks around (auto, on, off)', group: 'View', run: () => { const o = ['auto', 'on', 'off'], v = o[(o.indexOf(ui.trackpad || 'auto') + 1) % 3]; app.shell.setTrackpad(v); app.notify && app.notify(t('Trackpad: scroll looks around') + ': ' + t(v === 'auto' ? 'Auto' : v === 'on' ? 'On' : 'Off'), { ms: 2500 }); } },
     { id: 'view.zen', title: 'Focus the viewport', group: 'View', keys: 'Z', run: () => app.shell.toggleZen() },
     { id: 'view.reset', title: 'Reset the view', group: 'View', keys: 'H', run: () => doReset('view') },
     { id: 'view.sunpath', title: 'Toggle the sun path', group: 'View', run: () => app.sun.setPathVisible(!$('pathCb').checked) },
@@ -92,6 +93,7 @@ function defineAll() {
     { id: 'reset.undo', title: 'Undo the last reset', group: 'Tools', keys: 'Mod+Z', global: false, enabled: () => (lastSnap ? false : t('nothing to undo')), run: () => undoReset() },
     { id: 'about.open', title: 'About this page', group: 'About', run: () => import('./about.js').then(m => m.openAbout('page')) },
     { id: 'about.mcp', title: 'WebMCP tools', group: 'About', run: () => import('./about.js').then(m => m.openAbout('webmcp')) },
+    { id: 'tour.start', title: 'Take the tour', group: 'About', run: () => app.tour.start() },
     { id: 'settings', title: 'Settings: theme, density, units', group: 'General', run: () => app.shell.openSettings() },
     { id: 'theme.toggle', title: 'Switch between the dark and the light theme', group: 'General', run: () => app.shell.setTheme(ui.theme === 'dark' ? 'light' : 'dark') },
     { id: 'fullscreen', title: 'Full screen', group: 'General', run: () => $('fullBtn').click() },
@@ -385,6 +387,7 @@ function toolsMenu() {
 }
 function aboutMenu() {
   return [
+    { label: t('Take the tour'), run: () => runCommand('tour.start') },
     { label: t('About this page'), run: () => runCommand('about.open') },
     { label: t('Keyboard shortcuts'), keys: '?', run: () => runCommand('help.shortcuts') },
     { label: t('WebMCP tools'), run: () => runCommand('about.mcp') },
@@ -461,6 +464,10 @@ export function initActions() {
   $('settingsBtn').onclick = () => app.shell.openSettings();
   $('openConsole') && ($('openConsole').onclick = () => app.shell.openTab('console'));
   Object.assign(app, { commands: { list: () => listCommands().map(c => ({ id: c.id, title: c.titleEn, group: c.groupEn, keys: c.keys || null, disabled: disabledReason(c) })), run: runCommand } });
+  // the guided tour (tour.js) is imported when it starts; until then app.tour answers for itself
+  let tourP = null; const idle = { active: false, step: -1, steps: 0, id: null }, tour = () => tourP || (tourP = import('./tour.js').then(m => m.initTour()));
+  const ifLoaded = name => async (...a) => (tourP ? (await tourP)[name](...a) : idle);
+  app.tour = { start: async () => (await tour()).start(), stop: ifLoaded('stop'), next: ifLoaded('next'), prev: ifLoaded('prev'), goTo: ifLoaded('goTo'), state: () => idle };
   app.resetShell = doReset; app.undoReset = undoReset; app.link = { encode: encodeLink, url: linkUrl, apply: applyLink };
 }
 export { esc, saveUi };
