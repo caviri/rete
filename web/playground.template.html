@@ -127,6 +127,11 @@ __PLAYGROUND_CSS__
         <span class="rail-name">SPARQL</span>
         <span class="rail-tip"><b>SPARQL Console</b>Exact queries, summary-safe progressive queries, and graph rendering.</span>
       </button>
+      <button type="button" data-mode="sql">
+        <svg class="rail-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.6"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></svg>
+        <span class="rail-name">SQL</span>
+        <span class="rail-tip"><b>SQL</b>Each class is a table, each predicate a column. DuckDB runs the SQL in your browser.</span>
+      </button>
       <button type="button" data-mode="shacl">
         <svg class="rail-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.4-3 8.2-7 10-4-1.8-7-5.6-7-10V6l7-3Z"/><path d="M8.8 12l2.2 2.2 4.2-4.4"/></svg>
         <span class="rail-name">SHACL</span>
@@ -230,6 +235,12 @@ __PLAYGROUND_CSS__
       <section data-modes="schema coherence">
         <h2>Schema Summary</h2>
         <div id="schemaSummary" class="inspector-block"></div>
+      </section>
+      <!-- The SQL tab's catalog: one table per class, rendered by renderSqlTables().
+           A click puts a query on that table in the editor. -->
+      <section data-modes="sql" class="hidden">
+        <h2>Tables</h2>
+        <div id="sqlTables" class="inspector-block"></div>
       </section>
     </aside>
 
@@ -353,6 +364,32 @@ __PLAYGROUND_CSS__
             </div>
             <div id="qsBody" class="qs-body"></div>
           </div>
+        </div>
+      </div>
+
+      <div class="panel" data-panel="sql">
+        <div class="editor-head">
+          <div>
+            <h1>SQL</h1>
+            <p class="microcopy">Each class of the graph is a table and each predicate a column; a predicate that repeats is a LIST. The tables a query names are read from the graph (over HTTP range for a remote file) and loaded into <a href="https://duckdb.org/docs/api/wasm/overview" target="_blank" rel="noopener">DuckDB-Wasm</a>, which runs the SQL in this tab. The functions are the ones of the <a href="duckdb.html" target="_blank" rel="noopener">rete DuckDB extension</a>: <code>rete_tables()</code>, <code>rete_columns()</code>, <code>rete_table('name')</code>, <code>rete_sparql('query')</code>.</p>
+          </div>
+          <label class="sql-cap" title="How many rows of each class are read into its table. On a remote file every row costs range reads.">
+            <span>Rows per table</span>
+            <select id="sqlCap" aria-label="Rows read per table">
+              <option value="100">100</option>
+              <option value="1000" selected>1,000</option>
+              <option value="10000">10,000</option>
+              <option value="100000">100,000</option>
+            </select>
+          </label>
+        </div>
+        <div id="sqlModeExamples" class="ex-quick" aria-label="Example SQL"></div>
+        <div class="ed-row">
+          <textarea id="sqlQ" spellcheck="false" placeholder="SELECT * FROM rete_tables()"></textarea>
+        </div>
+        <div class="action-row">
+          <button id="sqlModeRun" type="button">Run SQL</button>
+          <span id="sqlModeMeta" class="run-meta"></span>
         </div>
       </div>
 
@@ -719,6 +756,7 @@ __PLAYGROUND_CSS__
       <div class="results-band">
         <div id="out" class="result-pane" data-result="sparql"></div>
         <div id="commOut" class="result-pane subtle" data-result="sparql-extra"></div>
+        <div id="sqlModeOut" class="result-pane hidden" data-result="sql"></div>
         <div id="shaclOut" class="result-pane hidden" data-result="shacl"></div>
         <div id="reachOut" class="result-pane hidden" data-result="reach"></div>
         <div id="schemaOut" class="result-pane hidden" data-result="schema"></div>

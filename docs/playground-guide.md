@@ -78,6 +78,34 @@ or Split by community for individual geometry and dates: **Progressive** uses
 summary data and returns approximate answers. See [GeoSPARQL](geosparql.md)
 and [Media & SQL companions](media-companions.md) for examples and media types.
 
+## Ask in SQL {#sql}
+
+The **SQL** tab shows the open graph as tables, the way the
+[DuckDB extension](duckdb.md) does. Each class is a table and each predicate a
+column. A predicate with several values per subject is a LIST column. The
+sidebar lists the tables, largest first; click one to query it.
+
+A query reads the tables it names from the graph and loads them into
+[DuckDB-Wasm](https://duckdb.org/docs/api/wasm/overview), which runs the SQL in
+the page. DuckDB-Wasm loads from jsDelivr on the first run. **Rows per table**
+sets how many subjects of each class are read, 1,000 at first. On a remote file
+each table costs range requests, and the result line shows the bytes.
+
+The extension's functions work here too, so a query moves between the page and
+DuckDB:
+
+| Function | Gives |
+| --- | --- |
+| `rete_tables()`, `rete_columns()` | the tables and their columns |
+| `rete_table('name')` | one table; the class IRI works as the name |
+| `rete_sparql('SELECT …')` | a SPARQL result as a table |
+| `rete_triples(s := '…', p := '…', o := '…')` | the matching triples |
+
+In the page they read the open graph, so a file argument, as in
+`rete_table('graph.rete', 'person')`, is ignored. A `WHERE` filters the rows
+read; it does not reach into the graph. Write the filter in SPARQL with
+`rete_sparql` when the table is larger than the rows you can read.
+
 ## Read the cost, then explore further {#watching-the-bytes-and-the-caches}
 
 On a remote graph the result line reports
@@ -184,6 +212,7 @@ Tools that only read:
 | `get_schema` | classes with counts and the relations between them |
 | `list_examples` | the example queries of the dataset, with their SPARQL |
 | `run_sparql` | the rows of a SELECT, ASK, CONSTRUCT or DESCRIBE; 50 by default, 500 at most |
+| `sql_query` | the rows of SQL over the graph's tables (the [SQL tab](#sql)); 50 by default, 500 at most |
 | `find_entities` | labels that start with some letters, with their IRIs |
 | `read_page` | the text the active tab shows |
 | `describe_dataset` | one answer about a dataset: what it is, its size and licence, its example queries by title, its largest classes |
@@ -199,7 +228,7 @@ Tools that act on the page, as a click would:
 | `open_dataset` | opens a catalog dataset by key, or any `.rete` by its https address |
 | `show_query` | puts a query in the editor and runs it with the output you name |
 | `select_example` | loads an example and runs it |
-| `open_tab` | switches to SPARQL, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build |
+| `open_tab` | switches to SPARQL, SQL, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build |
 | `run_tab` | presses Run in the active tab |
 | `build_rete` | builds a `.rete` from RDF text (N-Triples, N-Quads, Turtle, TriG, JSON-LD, RDF/XML), keeps it in this browser and opens it |
 | `download_rete` | saves the built file through the browser's download |
@@ -216,7 +245,7 @@ You see what the agent does. A small label at the bottom of the page names
 each call while it runs, and **Settings → Agents** lists them all: the tool,
 its arguments, whether it worked, how long it took. With **Follow the agent**
 on, which is the default, the reading tools show what they read: a query from
-`run_sparql` lands in the editor with its result, `get_dataset_card` opens the
+`run_sparql` or `sql_query` lands in its editor with the result, `get_dataset_card` opens the
 card, `get_schema` brings the Schema tab forward. Turn it off and the reading
 tools leave the page as it is.
 

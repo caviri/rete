@@ -726,6 +726,27 @@ label.file-button:hover {
 #sqlExamples button:hover { background: var(--surface); border-color: var(--accent); }
 #sqlOut { margin-top: 10px; }
 
+/* The SQL tab: rows-per-table control, the Tables sidebar, the result. */
+.sql-cap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.sql-filter { width: 100%; padding: 5px 8px; font-size: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.sql-tables { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sql-tables li { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 5px 7px; min-width: 0; }
+.sql-table, .sql-table:hover {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0;
+  background: none; color: var(--ink); cursor: pointer; text-align: left; font: inherit;
+}
+.sql-table:hover .sql-tname { color: var(--accent-dark); text-decoration: underline; }
+.sql-table:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sql-tname { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sql-tcount { margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sql-tstate { display: inline-block; margin-top: 2px; font-size: 10px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--ok); }
+.sql-cols { display: flex; flex-wrap: wrap; gap: 3px 8px; margin-top: 3px; }
+.sql-col { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; color: var(--muted); }
+.sql-col i { font-style: normal; opacity: .75; }
+.sql-read { margin: 0 0 8px; }
+.sql-result td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.sql-result td.sql-null { color: var(--muted); font-style: italic; }
+
 /* Paginated entity table footer (HF dataset-viewer style): Prev / page info /
    Next, each page a lazy range fetch. */
 .entity-pager {
