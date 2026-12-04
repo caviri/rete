@@ -10,6 +10,9 @@ import initWasm, {
   build_bytes as wasmBuildBytes,
   heap_bytes as wasmHeapBytes,
 } from "../vendor/pkg/rete_wasm.js";
+// A namespace import, for the two 0.8 scan exports: a named import of an export
+// an older vendored engine lacks would fail the whole module at load.
+import * as wasmEngine from "../vendor/pkg/rete_wasm.js";
 
 /**
  * Quads pulled per wasm call by the streaming dump (`dump`, `nquads`).
@@ -681,13 +684,24 @@ export async function open(source, { headers } = {}) {
  * text formats too, as UTF-8.
  *
  * `quotedTripleSyntax` decides what Turtle/TriG `<< s p o >>` means, with the
- * values and default of `rete build --quoted-triple-syntax`: `"rdf-star"`
- * (default) reads a quoted triple, as every earlier release did; `"rdf12"`
- * reads RDF 1.2 (`<<( s p o )>>` triple terms, `<< … >>` reifiers, `{| … |}`
- * annotations). N-Triples and N-Quads ignore it.
+ * values and default of `rete build --quoted-triple-syntax`: `"rdf12"`
+ * (default) reads RDF 1.2 (`<<( s p o )>>` triple terms, `<< … >>` reifiers,
+ * `{| … |}` annotations); `"rdf-star"` reads a quoted triple, as releases
+ * before 0.8 did by default. When it is not given and the text uses
+ * `<< s p o >>` with no `VERSION` directive, a warning goes to `console.warn`,
+ * because the same bytes are a different graph under RDF-star.
+ * N-Triples and N-Quads ignore it.
  */
-export async function build(text, format = "nt", { quotedTripleSyntax = "rdf-star" } = {}) {
+export async function build(text, format = "nt", { quotedTripleSyntax } = {}) {
   await init();
+  if (quotedTripleSyntax === undefined) {
+    // The two scan exports arrived with 0.8; an older engine simply stays quiet.
+    if (typeof text === "string" && (format === "ttl" || format === "trig")
+        && typeof wasmEngine.reifier_notice === "function" && wasmEngine.reifier_notice(text)) {
+      console.warn(`rete: ${wasmEngine.reifier_notice_text()}: pass { quotedTripleSyntax: "rdf-star" }.`);
+    }
+    quotedTripleSyntax = "rdf12";
+  }
   if (typeof text !== "string") {
     if (!isBytes(text)) {
       throw new TypeError("build() takes a string, or bytes (a Uint8Array/ArrayBuffer) for Jelly");

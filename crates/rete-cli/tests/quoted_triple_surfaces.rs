@@ -27,8 +27,11 @@
 //!    and not as parser trivia.
 //! 3. rete's own `--format trig` default output, re-ingested by `rete build` —
 //!    the bug that started this.
-//! 4. The default is `rdf-star`, and the mistake it leaves possible is LOUD:
-//!    an RDF 1.2 file read as RDF-star fails with an error that names the flag.
+//! 4. The default is `rdf12` (since 0.8.0), so rete's own export builds back with
+//!    no flag. The mistake that leaves possible — an RDF-star file read as RDF
+//!    1.2 — is made visible: one warning per input that uses `<< s p o >>`
+//!    with no `VERSION` directive and no explicit flag. `rdf-star` is the opt-out,
+//!    and an RDF 1.2 file read as RDF-star still fails naming the way back.
 //! 5. Files with no quoted triples are untouched: same graph, same bytes, either
 //!    surface, either direction.
 
@@ -249,11 +252,11 @@ fn round_trip_matrix_closes() {
 }
 
 /// The bug that started this: `rete export --format trig` writes `rdf12` by
-/// default, and `rete build` could not read it back at all.
+/// default, and `rete build` could not read it back at all. Since 0.8.0 the
+/// build default is `rdf12` too, so the round trip needs no flag.
 ///
-/// Both halves are asserted, because both are the feature: with the flag it
-/// round-trips, and *without* it the failure names the flag rather than
-/// complaining about a stray `(`.
+/// Both halves are asserted: with no flag it round-trips, and the explicit
+/// `rdf-star` opt-out fails by name rather than complaining about a stray `(`.
 #[test]
 fn retes_own_default_trig_output_is_re_ingestible() {
     let dir = tempfile::tempdir().unwrap();
@@ -267,20 +270,27 @@ fn retes_own_default_trig_output_is_re_ingestible() {
         "the default TriG export should carry RDF 1.2 triple terms:\n{dump}"
     );
 
-    let back = build_ttl(dir, "own-back.trig", &dump, "rdf12");
-    assert_eq!(
-        identity(&back),
-        identity(&file),
-        "rete's own default TriG output must re-ingest to the same graph"
-    );
+    // Round trip with NO flag, for every text format that can carry one.
+    for fmt in ["trig", "ttl", "nq"] {
+        let dump = export(&file, &["--format", fmt]);
+        let src = dir.join(format!("own-noflag.{fmt}"));
+        let out = dir.join(format!("own-noflag-{fmt}.rete"));
+        std::fs::write(&src, &dump).unwrap();
+        common::build(&src, &out, &["--no-pyramid"]);
+        assert_eq!(
+            identity(&out),
+            identity(&file),
+            "rete's own default {fmt} output must re-ingest to the same graph with no flag"
+        );
+    }
 
-    // And the default input surface refuses it, loudly and by name.
+    // And the RDF-star opt-out refuses it, loudly and by name.
     let out = try_build(dir, "own-default.trig", &dump, "rdf-star");
     assert!(!out.status.success(), "reading it as RDF-star must fail");
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
-        err.contains("--quoted-triple-syntax rdf12"),
-        "the refusal must name the flag that fixes it:\n{err}"
+        err.contains("rdf12 is the default"),
+        "the refusal must say how to read it:\n{err}"
     );
     assert!(
         err.contains("<<("),
@@ -288,29 +298,48 @@ fn retes_own_default_trig_output_is_re_ingestible() {
     );
 }
 
-/// The same round trip with **no flag at all** on either side, which is the
-/// path a user who never reads this documentation takes: export the RDF-star
-/// surface and `rete build` reads it back with no argument.
+/// An RDF-star dump is the one that needs the flag on the way back in: N-Quads
+/// reads either spelling with none, while an RDF-star Turtle/TriG dump read with
+/// no flag parses as RDF 1.2 (a different graph) and so needs
+/// `--quoted-triple-syntax rdf-star`. The export says so on stderr.
 #[test]
-fn rdf_star_export_re_ingests_with_no_flag() {
+fn rdf_star_dump_re_ingests_with_the_matching_flag() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     let file = build_ttl(dir, "noflag.ttl", STAR_TTL, "rdf-star");
-    for fmt in ["nq", "ttl", "trig"] {
-        let dump = export(
-            &file,
-            &["--format", fmt, "--quoted-triple-syntax", "rdf-star"],
-        );
-        let src = dir.join(format!("noflag-back.{fmt}"));
-        let out = dir.join(format!("noflag-back-{fmt}.rete"));
-        std::fs::write(&src, &dump).unwrap();
-        common::build(&src, &out, &["--no-pyramid"]);
-        assert_eq!(
-            identity(&out),
-            identity(&file),
-            "{fmt}: an rdf-star dump must re-ingest with no flag"
-        );
-    }
+    let nq = export(
+        &file,
+        &["--format", "nq", "--quoted-triple-syntax", "rdf-star"],
+    );
+    let src = dir.join("noflag-back.nq");
+    let out = dir.join("noflag-back-nq.rete");
+    std::fs::write(&src, &nq).unwrap();
+    common::build(&src, &out, &["--no-pyramid"]);
+    assert_eq!(identity(&out), identity(&file), "nq reads either spelling");
+
+    let note = common::rete()
+        .arg("export")
+        .arg(&file)
+        .args(["--format", "trig", "--quoted-triple-syntax", "rdf-star"])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&note.stderr).contains("--quoted-triple-syntax rdf-star"),
+        "the RDF-star export should say how to read it back:\n{}",
+        String::from_utf8_lossy(&note.stderr)
+    );
+    // The 1.2 export says nothing: it reads back with no flag.
+    let quiet = common::rete()
+        .arg("export")
+        .arg(&file)
+        .args(["--format", "trig"])
+        .output()
+        .unwrap();
+    assert!(
+        quiet.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&quiet.stderr)
+    );
 }
 
 // --- 2. the ambiguity, asserted from both sides ----------------------------
@@ -449,14 +478,21 @@ fn validate_takes_the_same_flag() {
         "{}",
         run("rdf12")
     );
+    // No flag is the rdf12 reading.
+    let bare = common::rete().arg("validate").arg(&src).output().unwrap();
+    assert!(
+        String::from_utf8_lossy(&bare.stdout).contains("valid: 4 statement(s)"),
+        "{}",
+        String::from_utf8_lossy(&bare.stdout)
+    );
 }
 
 // --- 3. the default, and how loud it is ------------------------------------
 
-/// The default input surface is `rdf-star`: existing Turtle sources keep
-/// producing the graph they produce today, with no flag and no migration.
+/// The default input surface is `rdf12` (it was `rdf-star` before 0.8.0): no
+/// flag means `--quoted-triple-syntax rdf12`, and `rdf-star` is the opt-out.
 #[test]
-fn the_default_input_surface_is_rdf_star() {
+fn the_default_input_surface_is_rdf12() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     let src = dir.join("default.ttl");
@@ -464,40 +500,223 @@ fn the_default_input_surface_is_rdf_star() {
     let out = dir.join("default.rete");
     common::build(&src, &out, &["--no-pyramid"]);
 
-    let explicit = build_ttl(dir, "explicit.ttl", AMBIGUOUS_TTL, "rdf-star");
+    let explicit = build_ttl(dir, "explicit.ttl", AMBIGUOUS_TTL, "rdf12");
     assert_eq!(
-        identity(&out),
-        identity(&explicit),
-        "no flag must mean --quoted-triple-syntax rdf-star"
+        identity_modulo_bnodes(&out),
+        identity_modulo_bnodes(&explicit),
+        "no flag must mean --quoted-triple-syntax rdf12"
+    );
+    let star = build_ttl(dir, "optout.ttl", AMBIGUOUS_TTL, "rdf-star");
+    assert_ne!(
+        identity_modulo_bnodes(&out),
+        identity_modulo_bnodes(&star),
+        "the opt-out must still give the old reading"
     );
 }
 
-/// The mistake the default leaves possible is a **hard error**, not a wrong
-/// graph. That asymmetry is the entire reason the input default is not `rdf12`
-/// while the output default is: `<<(` belongs to RDF 1.2 alone, so an RDF 1.2
-/// file read as RDF-star cannot parse — whereas an RDF-star file read as
-/// RDF 1.2 parses perfectly into the wrong thing.
+/// An RDF 1.2 file read through the explicit RDF-star opt-out is a hard error
+/// that says how to read it: `<<(` belongs to RDF 1.2 alone.
 #[test]
-fn an_rdf12_file_read_as_rdf_star_fails_naming_the_flag() {
+fn an_rdf12_file_read_as_rdf_star_fails_naming_the_way_back() {
     let dir = tempfile::tempdir().unwrap();
     for (name, text) in [("r12.ttl", RDF12_TTL), ("r12.trig", RDF12_TTL)] {
         let out = try_build(dir.path(), name, text, "rdf-star");
         assert!(!out.status.success(), "{name} should not parse as RDF-star");
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(
-            err.contains("--quoted-triple-syntax rdf12"),
-            "{name}: the error must name the flag:\n{err}"
+            err.contains("rdf12 is the default") && err.contains("<<("),
+            "{name}: the error must say how to read it:\n{err}"
         );
     }
     // `rete validate` says the same thing — it is the cheap way to ask.
     let src = dir.path().join("v.ttl");
     std::fs::write(&src, RDF12_TTL).unwrap();
-    let out = common::rete().arg("validate").arg(&src).output().unwrap();
+    let out = common::rete()
+        .arg("validate")
+        .arg(&src)
+        .args(["--quoted-triple-syntax", "rdf-star"])
+        .output()
+        .unwrap();
     assert!(!out.status.success());
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("--quoted-triple-syntax rdf12"),
+        String::from_utf8_lossy(&out.stderr).contains("rdf12 is the default"),
         "validate must give the same hint"
     );
+    // And with no flag the same file just builds.
+    let out = common::rete().arg("validate").arg(&src).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+// --- 3b. the warning: << >> with no VERSION and no flag --------------------
+
+/// Run `rete build` on `inputs` and return its stderr.
+fn build_stderr(dir: &std::path::Path, inputs: &[(&str, &str)], extra: &[&str]) -> String {
+    let mut cmd = common::rete();
+    cmd.arg("build");
+    for (name, text) in inputs {
+        let p = dir.join(name);
+        std::fs::write(&p, text).unwrap();
+        cmd.arg(&p);
+    }
+    let out = dir.join("warn.rete");
+    cmd.arg("-o").arg(&out).arg("--no-pyramid").args(extra);
+    let o = cmd.output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8(o.stderr).unwrap()
+}
+
+fn notices(stderr: &str) -> Vec<&str> {
+    stderr
+        .lines()
+        .filter(|l| l.contains("read as an RDF 1.2 reifier"))
+        .collect()
+}
+
+/// The dangerous case is visible: an RDF-star-looking file, no directive, no
+/// flag. One warning, naming the input and the way out.
+#[test]
+fn an_undeclared_reifier_warns_once_per_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = build_stderr(dir.path(), &[("claims.ttl", AMBIGUOUS_TTL)], &[]);
+    let n = notices(&err);
+    assert_eq!(n.len(), 1, "{err}");
+    assert!(
+        n[0].starts_with("warning: ") && n[0].contains("claims.ttl"),
+        "{}",
+        n[0]
+    );
+    assert!(n[0].contains("--quoted-triple-syntax rdf-star"), "{}", n[0]);
+    assert!(n[0].contains("VERSION"), "{}", n[0]);
+
+    // Two flagged inputs are two warnings, one each; a clean one adds none.
+    let err = build_stderr(
+        dir.path(),
+        &[
+            ("a.ttl", AMBIGUOUS_TTL),
+            ("b.ttl", PLAIN_TTL),
+            ("c.trig", AMBIGUOUS_TTL),
+        ],
+        &[],
+    );
+    let n = notices(&err);
+    assert_eq!(n.len(), 2, "{err}");
+    assert!(n[0].contains("a.ttl") && n[1].contains("c.trig"), "{err}");
+}
+
+/// Quiet whenever the author said what they meant: the flag (either value), a
+/// version directive (either spelling, anywhere), or only `<<( )>>`.
+#[test]
+fn the_warning_is_quiet_when_the_reading_is_declared() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    for flag in ["rdf12", "rdf-star"] {
+        let err = build_stderr(
+            dir,
+            &[("flag.ttl", AMBIGUOUS_TTL)],
+            &["--quoted-triple-syntax", flag],
+        );
+        assert!(
+            notices(&err).is_empty(),
+            "--quoted-triple-syntax {flag}: {err}"
+        );
+    }
+    for text in [
+        format!("VERSION \"1.2\"\n{AMBIGUOUS_TTL}"),
+        format!("@version \"1.2\" .\n{AMBIGUOUS_TTL}"),
+        format!("{AMBIGUOUS_TTL}version '1.2'\n"),
+    ] {
+        let err = build_stderr(dir, &[("ver.ttl", &text)], &[]);
+        assert!(notices(&err).is_empty(), "{text}\n{err}");
+    }
+    let err = build_stderr(dir, &[("r12.ttl", RDF12_TTL)], &[]);
+    assert!(
+        notices(&err).is_empty(),
+        "<<( )>> and {{| |}} are unambiguous:\n{err}"
+    );
+    let err = build_stderr(dir, &[("plain.ttl", PLAIN_TTL)], &[]);
+    assert!(notices(&err).is_empty(), "{err}");
+    // A `<<` inside a string literal or a comment is not a reifier.
+    let err = build_stderr(
+        dir,
+        &[(
+            "lit.ttl",
+            "@prefix ex: <http://ex/> .\n# a << comment\nex:a ex:p \"x << y\" .\n",
+        )],
+        &[],
+    );
+    assert!(notices(&err).is_empty(), "{err}");
+}
+
+/// The memory-bounded build streams the input rather than reading it whole, and
+/// must give the same warning from the bytes it reads as they go by.
+#[test]
+fn the_warning_also_comes_from_the_streaming_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = build_stderr(
+        dir.path(),
+        &[("big.ttl", AMBIGUOUS_TTL)],
+        &["--memory-budget-mb", "64"],
+    );
+    let n = notices(&err);
+    assert_eq!(n.len(), 1, "{err}");
+    assert!(n[0].contains("big.ttl"), "{}", n[0]);
+    let err = build_stderr(
+        dir.path(),
+        &[("big2.ttl", AMBIGUOUS_TTL)],
+        &[
+            "--memory-budget-mb",
+            "64",
+            "--quoted-triple-syntax",
+            "rdf-star",
+        ],
+    );
+    assert!(notices(&err).is_empty(), "{err}");
+}
+
+/// `rete validate` warns too, and the build record counts what the build
+/// warned about.
+#[test]
+fn validate_warns_and_the_build_record_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("v.ttl");
+    std::fs::write(&src, AMBIGUOUS_TTL).unwrap();
+    let out = common::rete().arg("validate").arg(&src).output().unwrap();
+    assert_eq!(
+        notices(&String::from_utf8_lossy(&out.stderr)).len(),
+        1,
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let rete = dir.path().join("rec.rete");
+    common::build(&src, &rete, &["--no-pyramid", "--card", "--title", "t"]);
+    let card = common::json(common::rete().arg("card").arg("--json").arg(&rete));
+    assert_eq!(card["build"]["counts"]["reifier_notices"], 1, "{card}");
+    assert_eq!(card["build"]["params"]["quoted_triple_syntax"], "rdf12");
+
+    let flagged = dir.path().join("rec2.rete");
+    common::build(
+        &src,
+        &flagged,
+        &[
+            "--no-pyramid",
+            "--card",
+            "--title",
+            "t",
+            "--quoted-triple-syntax",
+            "rdf-star",
+        ],
+    );
+    let card = common::json(common::rete().arg("card").arg("--json").arg(&flagged));
+    assert!(
+        card["build"]["counts"]["reifier_notices"].is_null(),
+        "{card}"
+    );
+    assert_eq!(card["build"]["params"]["quoted_triple_syntax"], "rdf-star");
 }
 
 /// An unknown value is rejected by clap before anything is read.

@@ -52,10 +52,10 @@ rete_query(rete_open(img), "SELECT ?o WHERE { <urn:a> <urn:knows> ?o }")
 writeBin(img, "demo.rete")
 ```
 
-RDF 1.2 Turtle/TriG (`<<( s p o )>>` triple terms, `<< … >>` reifiers,
-`{| … |}` annotations) is read with
-`rete_build(ttl, "ttl", quoted_triple_syntax = "rdf12")`; the default,
-`"rdf-star"`, reads `<< s p o >>` as a quoted triple, as before.
+Turtle/TriG is read as RDF 1.2 (`<<( s p o )>>` triple terms, `<< … >>`
+reifiers, `{| … |}` annotations). For a file written for RDF-star, where
+`<< s p o >>` is a quoted triple (what releases before 0.8 assumed), pass
+`rete_build(ttl, "ttl", quoted_triple_syntax = "rdf-star")`.
 `rete_card(g)$signals$quoted_triples` says whether a file holds quoted triples.
 
 ## Documentation

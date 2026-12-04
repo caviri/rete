@@ -457,8 +457,8 @@ fn open_reader(py: Python<'_>, obj: Py<PyAny>) -> PyResult<Graph> {
     py.detach(|| open_lazy(AnyReader::Py(reader)))
 }
 
-/// The `quoted_triple_syntax` argument: `"rdf-star"` (or `""`, the default) or
-/// `"rdf12"` — the vocabulary of `rete build --quoted-triple-syntax`. Anything
+/// The `quoted_triple_syntax` argument: `"rdf12"` (or `""`, the default) or
+/// `"rdf-star"` — the vocabulary of `rete build --quoted-triple-syntax`. Anything
 /// else is refused by name rather than read as the default.
 fn quoted_triple_surface(syntax: &str) -> PyResult<rete_core::ingest::QuotedTripleSurface> {
     if syntax.is_empty() {
@@ -466,7 +466,7 @@ fn quoted_triple_surface(syntax: &str) -> PyResult<rete_core::ingest::QuotedTrip
     }
     rete_core::ingest::QuotedTripleSurface::parse(syntax).ok_or_else(|| {
         PyValueError::new_err(format!(
-            "unknown quoted_triple_syntax {syntax:?} (expected \"rdf-star\" or \"rdf12\")"
+            "unknown quoted_triple_syntax {syntax:?} (expected \"rdf12\" or \"rdf-star\")"
         ))
     })
 }
@@ -533,6 +533,18 @@ fn parse_source(
                 .map_err(bad)
         }
     }
+}
+
+/// The warning to show for RDF text read under the default RDF 1.2 surface that
+/// uses `<< s p o >>` and carries no `VERSION` directive — or `None`. The Python
+/// layer calls it only when `quoted_triple_syntax` was not given.
+#[pyfunction]
+fn reifier_notice(source: &Bound<'_, PyAny>) -> PyResult<Option<&'static str>> {
+    let text = match Source::extract(source)? {
+        Source::Text(t) => t,
+        Source::Bytes(b) => String::from_utf8_lossy(&b).into_owned(),
+    };
+    Ok(rete_core::ingest::reifier_notice(&text).then_some(rete_core::ingest::RDF12_REIFIER_NOTICE))
 }
 
 /// A quoted-triple token rewritten into the RDF 1.2 triple-term surface
@@ -675,9 +687,9 @@ fn run_block(
 /// Build a complete `.rete` file image from RDF text (or bytes). `format` is
 /// `"nt"`, `"nq"` (named graphs become a dataset), `"ttl"`, `"trig"`,
 /// `"rdfxml"` or `"jelly"` (binary, so `text` must then be `bytes`);
-/// `quoted_triple_syntax` is how Turtle/TriG `<< … >>` is read.
+/// `quoted_triple_syntax` is how Turtle/TriG `<< … >>` is read (`""`: RDF 1.2).
 #[pyfunction]
-#[pyo3(signature = (text, format="nt", quoted_triple_syntax="rdf-star"))]
+#[pyo3(signature = (text, format="nt", quoted_triple_syntax=""))]
 fn build(
     py: Python<'_>,
     text: &Bound<'_, PyAny>,
@@ -965,6 +977,7 @@ fn _rete(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_build_record, m)?)?;
     m.add_function(wrap_pyfunction!(verify_image, m)?)?;
     m.add_function(wrap_pyfunction!(rdf12_triple_term, m)?)?;
+    m.add_function(wrap_pyfunction!(reifier_notice, m)?)?;
     // Single source of truth for the dump batch size, so the pure-Python
     // wrapper's default cannot drift from the binding's.
     m.add("DUMP_BATCH", DUMP_BATCH)?;

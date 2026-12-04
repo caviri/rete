@@ -120,11 +120,13 @@ graph, not how you peek at one — for that, run a `LIMIT` query.
 The CLI's `--quoted-triple-syntax` vocabulary and defaults, in both directions:
 
 ```js
-// Reading: what Turtle/TriG `<< s p o >>` means. "rdf-star" (default) = a quoted
-// triple, as before; "rdf12" = RDF 1.2 (`<<( s p o )>>` triple terms, `<< … >>`
-// reifiers, `{| … |}` annotations). N-Triples/N-Quads ignore it.
-await build(ttlText, "ttl", { quotedTripleSyntax: "rdf12" });
-await build(trigText, "trig", { quotedTripleSyntax: "rdf12" });
+// Reading: what Turtle/TriG `<< s p o >>` means. "rdf12" (default) = RDF 1.2
+// (`<<( s p o )>>` triple terms, `<< … >>` reifiers, `{| … |}` annotations);
+// "rdf-star" = a quoted triple, which is what releases before 0.8 did by default.
+// N-Triples/N-Quads ignore it. With no option given, text that uses `<< s p o >>`
+// and has no `VERSION` directive logs a `console.warn`.
+await build(ttlText, "ttl");
+await build(trigText, "trig", { quotedTripleSyntax: "rdf-star" });
 
 // Writing: the N-Quads writers spell a quoted triple as the RDF 1.2 triple term
 // `<<( s p o )>>` by default — what Oxigraph 0.5 and Jena 5 load. "rdf-star"

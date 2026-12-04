@@ -474,12 +474,13 @@ public final class Rete implements AutoCloseable {
      * {@code << … >>}: the {@code rete build --quoted-triple-syntax} values.
      *
      * <ul>
-     *   <li>{@code "rdf-star"} (or {@code ""}): {@code << s p o >>} is a quoted
-     *       triple. The same bytes as {@link #build(String, String)}.</li>
-     *   <li>{@code "rdf12"}: the RDF 1.2 reader. {@code <<( s p o )>>} is a
-     *       triple term, {@code << s p o >>} a reifier (a blank node that
+     *   <li>{@code "rdf12"} (or {@code ""}): the RDF 1.2 reader. {@code <<( s p o )>>}
+     *       is a triple term, {@code << s p o >>} a reifier (a blank node that
      *       {@code rdf:reifies} the triple term), {@code {| … |}} an
-     *       annotation, {@code "…"@lang--dir} a directional literal.</li>
+     *       annotation, {@code "…"@lang--dir} a directional literal. The same
+     *       bytes as {@link #build(String, String)}.</li>
+     *   <li>{@code "rdf-star"}: {@code << s p o >>} is a quoted triple, which is
+     *       what releases before 0.8 read by default.</li>
      * </ul>
      *
      * <p>The same Turtle file is a different graph under each, and nothing in
@@ -488,7 +489,7 @@ public final class Rete implements AutoCloseable {
      *
      * @param rdf    the RDF source text
      * @param format {@code "nt"}, {@code "nq"}, {@code "ttl"} or {@code "trig"}
-     * @param quotedTripleSyntax {@code "rdf-star"}, {@code "rdf12"} or {@code ""}
+     * @param quotedTripleSyntax {@code "rdf12"}, {@code "rdf-star"} or {@code ""}
      * @return the raw {@code .rete} file bytes
      * @throws ReteException if the RDF cannot be parsed, is empty, or the
      *     syntax is not one of the values above

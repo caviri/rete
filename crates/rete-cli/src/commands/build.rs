@@ -493,14 +493,53 @@ const STRICT_HINT: &str = "hint: `--strict` refuses input carrying IRIs the N-Tr
      build then reports how many it ingested — or repair the source.\n      `rete export \
      --sanitize-iris` percent-encodes the repairable classes on the way out.";
 
+/// Whether `--quoted-triple-syntax` was given on this command line. A CLI run
+/// is one command, so this is a process-wide fact, set once by
+/// [`input_surface`].
+static SURFACE_EXPLICIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// How many inputs this run read as RDF 1.2 with `<< s p o >>` and no version
+/// directive (see [`note_reifier`]); the build record keeps the number.
+static REIFIER_NOTICES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The `--quoted-triple-syntax` of a `build` or `validate`: the value given, or
+/// the default `rdf12`. Remembers which, because only the default earns the
+/// reifier warning.
+pub(crate) fn input_surface(arg: Option<&str>) -> anyhow::Result<ingest::QuotedTripleSurface> {
+    SURFACE_EXPLICIT.store(arg.is_some(), std::sync::atomic::Ordering::Relaxed);
+    super::export::parse_quoted_triple_syntax(arg.unwrap_or("rdf12"))
+}
+
+/// Inputs this run flagged with the reifier warning.
+pub(crate) fn reifier_notices() -> u64 {
+    REIFIER_NOTICES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Say, once per input, that `<< s p o >>` was read as an RDF 1.2 reifier. The
+/// reader raised the flag on `audit`; this clears it so the next input starts
+/// clean. To stderr, like every other build warning: stdout may be a dump.
+fn note_reifier(audit: &mut ingest::IriAudit, input: &str) {
+    if !std::mem::take(&mut audit.reifier_notice) {
+        return;
+    }
+    REIFIER_NOTICES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    eprintln!(
+        "warning: {input}: {}: pass `--quoted-triple-syntax rdf-star`.",
+        ingest::RDF12_REIFIER_NOTICE
+    );
+}
+
 /// The invalid-IRI audit a build runs: counting by default, refusing under
-/// `--strict`.
+/// `--strict`. It also asks the Turtle/TriG reader to watch for an undeclared
+/// `<< s p o >>` unless the surface was named on the command line.
 fn iri_audit(strict: bool) -> ingest::IriAudit {
-    if strict {
+    let mut audit = if strict {
         ingest::IriAudit::refusing()
     } else {
         ingest::IriAudit::counting()
-    }
+    };
+    audit.scan_reifier = !SURFACE_EXPLICIT.load(std::sync::atomic::Ordering::Relaxed);
+    audit
 }
 
 /// Present an ingest error, adding the `--strict` explanation when the refusal
@@ -567,23 +606,25 @@ fn parse_inputs(
                 .map_err(|e| ingest_error(Some(input), e))?
         } else {
             let text = read_input(input, tap)?;
-            ingest::parse_statements_audited_surface(&text, fmt, Some(audit), surface).map_err(
-                |e| {
-                    // OWL/XML and Functional Syntax look like ".owl" but are NOT RDF, so
-                    // the RDF/XML reader rejects them. Point the user at the fix instead
-                    // of leaving a cryptic XML error.
-                    if fmt == "rdfxml" && looks_like_non_rdf_owl(&text) {
-                        anyhow::anyhow!(
-                            "{input}: {e}\n\
+            let quads =
+                ingest::parse_statements_audited_surface(&text, fmt, Some(&mut *audit), surface)
+                    .map_err(|e| {
+                        // OWL/XML and Functional Syntax look like ".owl" but are NOT RDF, so
+                        // the RDF/XML reader rejects them. Point the user at the fix instead
+                        // of leaving a cryptic XML error.
+                        if fmt == "rdfxml" && looks_like_non_rdf_owl(&text) {
+                            anyhow::anyhow!(
+                                "{input}: {e}\n\
                          hint: this looks like OWL/XML or OWL Functional Syntax, which \
                          are not RDF. Convert to RDF/XML or Turtle first (e.g. owlready2, \
                          `robot convert`, or Protégé → Save as → RDF/XML), then build that."
-                        )
-                    } else {
-                        ingest_error(Some(input), e)
-                    }
-                },
-            )?
+                            )
+                        } else {
+                            ingest_error(Some(input), e)
+                        }
+                    })?;
+            note_reifier(audit, input);
+            quads
         };
         // This file's plan: its graph, if files are graphs, and its blank
         // nodes kept apart from the other files'.
@@ -1259,6 +1300,7 @@ pub(crate) fn build_external_cmd(
                     return Err(e);
                 }
                 res.map_err(rete_core::extbuild::ExtBuildError::Ingest)?;
+                note_reifier(&mut guard, path);
             }
             Ok(())
         },

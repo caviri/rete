@@ -275,40 +275,38 @@ default is a warning.
 
 <a id="quoted-triple-syntax-on-input"></a>
 **Quoted triples on input (`--quoted-triple-syntax`).** The same flag name and
-the same two values `rete export` takes, pointed the other way: which surface a
+the same two values `rete export` takes, pointed the other way: what a
 `<< … >>` in a **Turtle or TriG** input *means*. `rete validate` takes it too.
 
 | value | `<< s p o >>` reads as | `<<( s p o )>>` reads as |
 | --- | --- | --- |
-| `rdf-star` (default) | a **quoted triple** — one term, subject or object position | a syntax error |
-| `rdf12` | a **reifier**: `_:r rdf:reifies <<( s p o )>>` plus a statement about `_:r` | a **triple term**, object position only |
+| `rdf12` (default) | a **reifier**: `_:r rdf:reifies <<( s p o )>>` plus a statement about `_:r` | a **triple term**, object position only |
+| `rdf-star` | a **quoted triple** — one term, subject or object position | a syntax error |
 
-The same file parses into **two different graphs** under the two values. That is
-not a rete quirk — RDF-star and RDF 1.2 genuinely give `<< s p o >>` different
-meanings, and nothing in the bytes says which one the author meant, so it cannot
-be detected and has to be told.
+The same file is **two different graphs** under the two values, and nothing in
+the bytes says which one the author meant. `rdf12` also reads the rest of RDF
+1.2 Turtle: `{| … |}` annotations and `"…"@lang--dir` directional literals.
 
-`rdf12` also reads the rest of RDF 1.2 Turtle: `{| … |}` annotations (which
-expand to a reifier carrying the annotation's properties) and `"…"@lang--dir`
-directional literals.
+**The default changed in 0.8.0.** Before, it was `rdf-star`. To keep the old
+reading, pass `--quoted-triple-syntax rdf-star`.
 
-**Why the input default is `rdf-star` while the export default is `rdf12`.**
-They answer different questions. Export asks *who can read this?* — and current
-parsers want RDF 1.2. Input asks *what did the author mean?*, where the two
-possible mistakes are not equal:
+**The one case to watch.** An RDF-star file read as RDF 1.2 still parses, with a
+different graph. So when a Turtle or TriG input uses `<< s p o >>`, has no
+`VERSION "1.2"` (or `@version "1.2"`) directive, and you did not pass the flag,
+rete says so, once per input, on stderr:
 
-- An RDF-star file read as `rdf12` **parses**, and gives you a different graph.
-  Silently. That is the failure this flag exists to prevent, and it is the same
-  one [#262](https://github.com/caviri/rete/pull/262) found on the write side.
-- An RDF 1.2 file read as `rdf-star` is a **hard parse error**, because `<<(`
-  belongs to RDF 1.2 alone. rete detects that case and names the flag in the
-  error rather than complaining about a stray `(`.
+```
+warning: claims.ttl: `<< s p o >>` was read as an RDF 1.2 reifier (`_:r rdf:reifies <<( s p o )>>`): the input has no `VERSION "1.2"` and no quoted-triple syntax was chosen. If it was written for RDF-star, where it is a quoted triple, read it as RDF-star: pass `--quoted-triple-syntax rdf-star`.
+```
 
-Only one of those is recoverable, so the default is the one that makes the other
-mistake loud. The consequence to know: `rete export --format trig` writes
-`rdf12` by default, so re-ingesting rete's own dump takes
-`--quoted-triple-syntax rdf12` — or export with `--quoted-triple-syntax
-rdf-star` and it re-ingests with no flag at all.
+The build record counts such inputs (`counts.reifier_notices`). Passing either
+value, a version directive, or using only `<<( s p o )>>` keeps it quiet. The
+check reads the same bytes the parser reads, as they stream past, so it costs no
+second pass over a large file.
+
+A build of `rete-core` without the `rdf12-turtle` feature has no RDF 1.2
+Turtle parser: it still reads plain Turtle/TriG, and refuses `<<`, `{|` and the
+rest with an error that names the feature.
 
 **N-Triples, N-Quads and RDF/XML ignore the flag.** Their reader is rete's own,
 it has accepted both `<< s p o >>` and `<<( s p o )>>` since 0.3.2, and RDF 1.2
@@ -1006,8 +1004,8 @@ to ask *which surface is this file actually in?* — the counts differ, because
 the graphs do:
 
 ```sh
-rete validate claims.ttl                               # 2 statement(s)  — << >> is a quoted triple
-rete validate claims.ttl --quoted-triple-syntax rdf12  # 4 statement(s)  — << >> is a reifier
+rete validate claims.ttl                                # 4 statement(s)  — << >> is a reifier
+rete validate claims.ttl --quoted-triple-syntax rdf-star  # 2 statement(s)  — << >> is a quoted triple
 ```
 
 ### Invalid IRIs
@@ -1302,14 +1300,14 @@ Two edges worth knowing:
   RDF-star, and legal rete — has no RDF 1.2 spelling at all, so the export
   refuses it by name and points at `--quoted-triple-syntax rdf-star`, rather
   than writing a dump no parser will accept.
-- **Reading a dump back takes the matching input surface.** `rete build` and
-  `rete validate` accept the *same* `--quoted-triple-syntax` flag with the same
-  two values (see [above](#quoted-triple-syntax-on-input)), but their default is
-  `rdf-star`, not `rdf12` — so a default `--format trig` or `--format ttl` dump
-  containing triple terms needs `rete build --quoted-triple-syntax rdf12`. The
-  export says so on stderr when it writes one. `--format nq` round-trips with no
-  flag in either surface: that reader is rete's own tokenizer and takes both
-  spellings unconditionally.
+- **Reading a dump back.** `rete build` and `rete validate` accept the *same*
+  `--quoted-triple-syntax` flag with the same two values (see
+  [above](#quoted-triple-syntax-on-input)) and, since 0.8.0, the same default,
+  `rdf12`. So a default `--format trig` or `--format ttl` dump builds back into
+  the same graph with no flag. An `rdf-star` dump needs
+  `--quoted-triple-syntax rdf-star` on the way in, and the export says so on
+  stderr when it writes one. `--format nq` round-trips with no flag in either
+  surface: that reader is rete's own tokenizer and takes both spellings.
 
 `--format jsonld` and `--format hdt` have no term kind for a quoted triple at
 all and **refuse** a file that contains one, naming `--format trig`. They used

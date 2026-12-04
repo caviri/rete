@@ -22,6 +22,7 @@ import io
 import json
 import os
 import sys
+import warnings
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple, Union
 
@@ -814,7 +815,25 @@ def verify(image: bytes) -> bool:
     return _rete.verify_image(bytes(image))
 
 
-def build(source: Any, format: str = "nt", *, quoted_triple_syntax: str = "rdf-star") -> bytes:
+def _surface(source: Any, fmt: str, quoted_triple_syntax: Optional[str]) -> str:
+    """The value to hand the engine for ``quoted_triple_syntax``. Not given means
+    the default, RDF 1.2 (``""``); and then a Turtle/TriG source that uses
+    ``<< s p o >>`` with no ``VERSION`` directive earns a :class:`UserWarning`,
+    because the same bytes mean a quoted triple to RDF-star."""
+    if quoted_triple_syntax is not None:
+        return quoted_triple_syntax
+    if fmt in ("ttl", "trig") and isinstance(source, (str, bytes)):
+        note = _rete.reifier_notice(source)
+        if note:
+            warnings.warn(
+                f"{note}: pass quoted_triple_syntax='rdf-star'.",
+                UserWarning,
+                stacklevel=3,
+            )
+    return ""
+
+
+def build(source: Any, format: str = "nt", *, quoted_triple_syntax: Optional[str] = None) -> bytes:
     """Build a complete ``.rete`` file image, ready for :func:`open`.
 
     ``source`` is either RDF **text** (``format`` = ``"nt"``, ``"nq"`` —
@@ -825,14 +844,15 @@ def build(source: Any, format: str = "nt", *, quoted_triple_syntax: str = "rdf-s
 
     ``quoted_triple_syntax`` decides what Turtle/TriG ``<< s p o >>`` means,
     with the values and default of ``rete build --quoted-triple-syntax``:
-    ``"rdf-star"`` (default) reads it as a quoted triple, exactly as every
-    earlier release did; ``"rdf12"`` reads RDF 1.2 — ``<<( s p o )>>`` is a
-    triple term, ``<< s p o >>`` a reifier, ``{| … |}`` an annotation. The
-    same bytes are two different graphs under the two, so it is chosen, not
-    detected. N-Triples, N-Quads and RDF/XML ignore it (their reader takes
-    both spellings). Reading RDF 1.2 Turtle as ``"rdf-star"`` is an error that
-    names ``"rdf12"``. (The Pyodide wheel has no RDF 1.2 Turtle reader and
-    refuses ``"rdf12"`` for Turtle/TriG by name.)
+    ``"rdf12"`` (default) reads RDF 1.2 — ``<<( s p o )>>`` is a triple term,
+    ``<< s p o >>`` a reifier, ``{| … |}`` an annotation; ``"rdf-star"`` reads
+    ``<< s p o >>`` as a quoted triple, which is what releases before 0.8 did
+    by default. The same bytes are two different graphs under the two, so a
+    Turtle/TriG source that uses ``<< s p o >>`` with no ``VERSION "1.2"`` and
+    no explicit ``quoted_triple_syntax`` raises a :class:`UserWarning`.
+    N-Triples, N-Quads and RDF/XML ignore it (their reader takes both
+    spellings). (The Pyodide wheel has no RDF 1.2 Turtle reader: it reads plain
+    Turtle/TriG and refuses ``<<``, ``{|`` and the rest by name.)
 
     This is the one-shot path with defaults. For step-by-step configuration —
     a Dataset Card, pyramid options, the full-text index — use :class:`Builder`.
@@ -840,7 +860,7 @@ def build(source: Any, format: str = "nt", *, quoted_triple_syntax: str = "rdf-s
     compresses harder, and never holds the whole graph in memory.
     """
     text, fmt = _as_text_source(source, format)
-    return _rete.build(text, fmt, quoted_triple_syntax)
+    return _rete.build(text, fmt, _surface(text, fmt, quoted_triple_syntax))
 
 
 _FORMAT_BY_SUFFIX = {
@@ -909,7 +929,7 @@ class Builder:
         source: Any,
         format: str = "nt",
         *,
-        quoted_triple_syntax: str = "rdf-star",
+        quoted_triple_syntax: Optional[str] = None,
         name: Optional[str] = None,
     ) -> "Builder":
         """Queue RDF text (``"nt"``/``"nq"``/``"ttl"``/``"trig"``/``"rdfxml"``),
@@ -920,8 +940,9 @@ class Builder:
         :func:`build`. ``name`` is how the build record names this input
         (a file name, never a path); without it the record says ``string`` or
         ``bytes``."""
+        text, fmt = _as_text_source(source, format)
         self._sources.append(
-            (*_as_text_source(source, format), quoted_triple_syntax, name)
+            (text, fmt, _surface(text, fmt, quoted_triple_syntax), name)
         )
         self._invalidate()
         return self
@@ -931,7 +952,7 @@ class Builder:
         path: Union[str, "os.PathLike[str]"],
         format: Optional[str] = None,
         *,
-        quoted_triple_syntax: str = "rdf-star",
+        quoted_triple_syntax: Optional[str] = None,
     ) -> "Builder":
         """Queue an RDF file; the format is inferred from the suffix
         (``.nt``, ``.nq``, ``.ttl``, ``.trig``, ``.rdf``/``.owl``/``.xml``,
@@ -947,10 +968,13 @@ class Builder:
             )
         if fmt == "jelly":  # binary: the file's bytes, not text
             with io.open(fspath, "rb") as fb:
-                self._sources.append((fb.read(), fmt, quoted_triple_syntax, name))
+                self._sources.append((fb.read(), fmt, quoted_triple_syntax or "", name))
         else:
             with io.open(fspath, "r", encoding="utf-8") as fh:
-                self._sources.append((fh.read(), fmt, quoted_triple_syntax, name))
+                text = fh.read()
+                self._sources.append(
+                    (text, fmt, _surface(text, fmt, quoted_triple_syntax), name)
+                )
         self._invalidate()
         return self
 

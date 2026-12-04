@@ -159,7 +159,7 @@ export class GraphStore {
    * the text already held and rebuilds the whole graph, so prefixes declared
    * in the first part carry over. A part that does not parse is not added.
    */
-  async loadChat(name, text, { format, append = false, quotedTripleSyntax = "rdf-star" } = {}) {
+  async loadChat(name, text, { format, append = false, quotedTripleSyntax } = {}) {
     const key = chatKey(name);
     const previous = this.#chat.get(key);
     const base = append ? previous : undefined;

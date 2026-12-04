@@ -73,8 +73,7 @@ The `query` result is the same JSON envelope the browser client returns:
 
 `build(rdf, format, quotedTripleSyntax)` reads Turtle/TriG `<< … >>` in the
 surface you name, the values of `rete build --quoted-triple-syntax`:
-`"rdf-star"` (the default, same bytes as `build(rdf, format)`) or `"rdf12"`
-(`<<( s p o )>>` triple terms, `<< s p o >>` reifiers, `{| … |}` annotations,
+`"rdf12"` (the default, same bytes as `build(rdf, format)`: `<<( s p o )>>` triple terms, `<< s p o >>` reifiers, `{| … |}` annotations,
 `"…"@lang--dir` literals). The same file is a different graph under each, so
 you choose. `format` also takes `"trig"`.
 

@@ -214,14 +214,16 @@ The same `--quoted-triple-syntax` vocabulary and defaults as the CLI (see
 
 **Reading.** In Turtle and TriG, `<< s p o >>` is a quoted triple under
 RDF-star and a *reifier* under RDF 1.2 — the same bytes, two graphs — so the
-build calls take `quoted_triple_syntax`: `"rdf-star"` (the default, what every
-earlier release read) or `"rdf12"` (`<<( s p o )>>` triple terms, `<< … >>`
-reifiers, `{| … |}` annotations, `"…"@lang--dir` literals). N-Triples, N-Quads
-and RDF/XML ignore it. `"trig"` is a format too, and `.trig` a known suffix.
+build calls take `quoted_triple_syntax`: `"rdf12"` (the default since 0.8.0:
+`<<( s p o )>>` triple terms, `<< … >>` reifiers, `{| … |}` annotations,
+`"…"@lang--dir` literals) or `"rdf-star"` (what earlier releases read by
+default). N-Triples, N-Quads and RDF/XML ignore it. `"trig"` is a format too, and
+`.trig` a known suffix. With the argument left out, a Turtle/TriG source that
+uses `<< s p o >>` and has no `VERSION` directive raises a `UserWarning`.
 
 ```python
-g = rete.open(rete.build(ttl_text, "ttl", quoted_triple_syntax="rdf12"))
-rete.Builder().add_file("dump.trig", quoted_triple_syntax="rdf12").run()
+g = rete.open(rete.build(ttl_text, "ttl"))
+rete.Builder().add_file("dump.trig", quoted_triple_syntax="rdf-star").run()
 ```
 
 **Writing.** `Graph.to_nquads()` spells a quoted triple as the RDF 1.2 triple

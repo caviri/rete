@@ -119,10 +119,22 @@ fn identity(file: &std::path::Path) -> Vec<String> {
 
 /// Build `text` (in format `fmt`) back into a `.rete` and return its path.
 fn rebuild(dir: &tempfile::TempDir, text: &str, fmt: &str) -> std::path::PathBuf {
+    rebuild_with(dir, text, fmt, &[])
+}
+
+/// [`rebuild`] with extra `rete build` flags (the input surface, say).
+fn rebuild_with(
+    dir: &tempfile::TempDir,
+    text: &str,
+    fmt: &str,
+    extra: &[&str],
+) -> std::path::PathBuf {
     let src = dir.path().join(format!("round.{fmt}"));
     let out = dir.path().join(format!("round-{fmt}.rete"));
     std::fs::write(&src, text).unwrap();
-    common::build(&src, &out, &["--no-pyramid", "--format", fmt]);
+    let mut args = vec!["--no-pyramid", "--format", fmt];
+    args.extend_from_slice(extra);
+    common::build(&src, &out, &args);
     out
 }
 
@@ -240,27 +252,22 @@ fn both_surfaces_rebuild_into_the_same_graph() {
 
 #[test]
 fn trig_round_trips_through_rete_in_the_rdf_star_surface() {
+    // Read back under the matching input surface: since 0.8.0 a bare
+    // `rete build` reads Turtle/TriG as RDF 1.2.
     let (dir, file) = build_from(OBJECT_QUOTED);
     let dump = export(
         &file,
         &["--format", "trig", "--quoted-triple-syntax", "rdf-star"],
     );
-    let back = rebuild(&dir, &dump, "trig");
+    let back = rebuild_with(&dir, &dump, "trig", &["--quoted-triple-syntax", "rdf-star"]);
     assert_eq!(identity(&back), identity(&file));
 }
 
 #[test]
-fn a_rdf12_trig_dump_is_not_readable_by_retes_own_trig_parser_yet() {
-    // A limit worth pinning rather than discovering. rete's N-Triples/N-Quads
-    // tokenizer (`take_term`) accepts BOTH surfaces, but Turtle and TriG go
-    // through `oxttl` 0.1, which is RDF-star era and rejects `<<( … )>>`. So a
-    // default (RDF 1.2) TriG dump is readable by current third-party parsers
-    // and NOT by `rete build` — the reverse of the bug this PR fixes, in the
-    // one format pair rete does not parse itself.
-    //
-    // The export says so on stderr when it writes one, and `--format nq`
-    // round-trips in either surface. Closing it means the RDF-1.2-era oxttl,
-    // which docs/compatibility.md defers on purpose.
+fn a_rdf12_trig_dump_reads_back_with_no_flag() {
+    // The default input surface is RDF 1.2, like the default output surface, so
+    // rete's own TriG dump rebuilds into the same graph with nothing said. The
+    // export therefore has no reason to warn.
     let (dir, file) = build_from(OBJECT_QUOTED);
 
     let out = common::rete()
@@ -270,26 +277,14 @@ fn a_rdf12_trig_dump_is_not_readable_by_retes_own_trig_parser_yet() {
         .output()
         .unwrap();
     assert!(out.status.success());
-    let note = String::from_utf8_lossy(&out.stderr);
     assert!(
-        note.contains("RDF 1.2 triple term") && note.contains("--quoted-triple-syntax rdf-star"),
-        "the export must warn that rete cannot read this back: {note}"
+        out.stderr.is_empty(),
+        "an RDF 1.2 export needs no note: {}",
+        String::from_utf8_lossy(&out.stderr)
     );
 
-    let src = dir.path().join("rdf12.trig");
-    std::fs::write(&src, String::from_utf8(out.stdout).unwrap()).unwrap();
-    let build = common::rete()
-        .arg("build")
-        .arg(&src)
-        .arg("-o")
-        .arg(dir.path().join("rdf12-trig.rete"))
-        .args(["--no-pyramid", "--format", "trig"])
-        .output()
-        .unwrap();
-    assert!(
-        !build.status.success(),
-        "if this now passes, oxttl was upgraded — delete this test and the note in `export`"
-    );
+    let back = rebuild(&dir, &String::from_utf8(out.stdout).unwrap(), "trig");
+    assert_eq!(identity(&back), identity(&file));
 }
 
 #[test]

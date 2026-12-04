@@ -585,11 +585,11 @@ __PLAYGROUND_CSS__
                   <option value="rdfxml">RDF/XML (.owl)</option>
                 </select>
               </label>
-              <label class="builder-fmt" title="How Turtle/TriG reads &lt;&lt; &hellip; &gt;&gt;. RDF-star: a quoted triple. RDF 1.2: &lt;&lt;( s p o )&gt;&gt; is a triple term and &lt;&lt; s p o &gt;&gt; a reifier. The same file is a different graph under each, so you choose. N-Triples/N-Quads read both spellings either way.">
+              <label class="builder-fmt" title="How Turtle/TriG reads &lt;&lt; &hellip; &gt;&gt;. RDF 1.2 (default): &lt;&lt;( s p o )&gt;&gt; is a triple term and &lt;&lt; s p o &gt;&gt; a reifier. RDF-star: &lt;&lt; s p o &gt;&gt; is a quoted triple. The same file is a different graph under each, so you choose. N-Triples/N-Quads read both spellings either way.">
                 <span>Quoted triples</span>
                 <select id="buildQtSyntax">
-                  <option value="rdf-star">RDF-star</option>
                   <option value="rdf12">RDF 1.2</option>
+                  <option value="rdf-star">RDF-star</option>
                 </select>
               </label>
             </header>
@@ -597,8 +597,9 @@ __PLAYGROUND_CSS__
               (<code>.nt</code>), N-Quads (<code>.nq</code>), Turtle (<code>.ttl</code>), TriG (<code>.trig</code>), JSON-LD
               (<code>.jsonld</code> / <code>.json</code>) and RDF/XML (<code>.rdf</code> / <code>.owl</code>). Uploading sets
               the Format from the file's extension; JSON-LD and RDF/XML are converted in your browser before building.
-              Turtle and TriG written for <strong>RDF 1.2</strong> (<code>&lt;&lt;( s p o )&gt;&gt;</code> triple terms, reifiers,
-              <code>{| &hellip; |}</code> annotations) need <em>Quoted triples: RDF 1.2</em>.</p>
+              Turtle and TriG are read as <strong>RDF 1.2</strong> (<code>&lt;&lt;( s p o )&gt;&gt;</code> triple terms, reifiers,
+              <code>{| &hellip; |}</code> annotations). A file written for RDF-star, where <code>&lt;&lt; s p o &gt;&gt;</code>
+              is a quoted triple, needs <em>Quoted triples: RDF-star</em>.</p>
             <textarea id="buildText" spellcheck="false"></textarea>
             <div class="builder-row">
               <label class="file-button" title="Upload an .nt / .nq / .ttl / .jsonld / .rdf / .owl file (the format is set from its extension)">
