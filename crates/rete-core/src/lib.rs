@@ -45,6 +45,7 @@ mod extbuild_sections;
 mod extbuild_spill;
 mod extbuild_v06;
 mod extsort;
+pub mod federate;
 #[doc(hidden)]
 pub mod file;
 #[doc(hidden)]
@@ -184,6 +185,10 @@ pub mod card {
 /// Stable SPARQL, graph-pattern, federation, and result API.
 pub mod query {
     pub use crate::bgp::{Binding, PatternTerm, TriplePattern};
+    pub use crate::federate::{
+        federate, FederateError, FederateOptions, FederatedOutput, FederationMerge,
+        FederationSource, ReteSource, SourceError, SourceReport,
+    };
     pub use crate::file::TripleProvenance;
     pub use crate::results::{push_json_string, results_envelope_json};
     pub use crate::service::{
@@ -241,6 +246,10 @@ pub use block_cache::{auto_block, BlockCacheReader, DEFAULT_BLOCK, DEFAULT_CACHE
 pub use dict::{terms_decoded, DictSection, DictSectionBuilder};
 #[doc(hidden)]
 pub use dictionary::{Dictionary, DictionaryBuilder};
+pub use federate::{
+    federate, FederateError, FederateOptions, FederatedOutput, FederationMerge, FederationSource,
+    ReteSource, SourceError, SourceReport,
+};
 #[doc(hidden)]
 pub use file::{
     append_sections, attach_build_info, build_pyramid_meta, build_pyramid_meta_algo,
@@ -308,8 +317,8 @@ pub use sparql::{
     query_predicates, routed_triple_pattern, summary_query_shape, warnings_json, Agg, Budget,
     BudgetExceeded, CommunityPartial, CommunitySelect, FExpr, FederationPlan, GraphTarget,
     GroupSpec, Op, PartitionPlan, PathAst, Plan, QueryLimits, QueryOpts, QueryOutput, QueryWarning,
-    Rep, RoutedTriplePattern, RowSink, Select, SelectRows, SparqlError, SummaryQueryShape,
-    WarningSeverity,
+    Rep, RoutedTriplePattern, RowMerge, RowSink, Select, SelectRows, SparqlError,
+    SummaryQueryShape, WarningSeverity,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use sysmem::{
