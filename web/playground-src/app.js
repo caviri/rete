@@ -15499,9 +15499,21 @@ function cardCostHtml(cost) {
       },
       {
         name: "read_page", annotations: ro,
-        description: "The text the active tab shows right now (a result table, a schema, a validation report), cut to about 12 KB. Use it after a person changed something in the page.",
+        description: "The text the active tab shows right now (a result table, a schema, a validation report), cut to about 12 KB, with the result line as summary. In the Cypher tab also the Cypher query and the SPARQL it becomes, or why it does not translate. Use it after a person changed something in the page.",
         inputSchema: obj(),
-        execute: async () => ({ mode: state.mode, summary: state.mode === "sparql" ? (($("qmeta") || {}).textContent || "") : state.mode === "sql" ? (($("sqlModeMeta") || {}).textContent || "") : "", shown: mcpPanelText() })
+        execute: async () => {
+          const meta = (id) => ($(id) || {}).textContent || "";
+          const m = state.mode;
+          const out = { mode: m, summary: m === "sparql" || m === "cypher" ? meta("qmeta") : m === "sql" ? meta("sqlModeMeta") : "", shown: mcpPanelText() };
+          if (m === "cypher") {
+            // Render now: the box follows the editor only a beat after an edit.
+            const sparql = renderCypherSparql();
+            out.cypher = ($("cq").value || "").trim();
+            if (sparql) out.sparql = sparql;
+            else if (out.cypher) out.error = meta("cypherSparql");
+          }
+          return out;
+        }
       },
       {
         name: "build_rete",
