@@ -239,6 +239,8 @@ fn eval_bgp_rows_holding(
         if (k < 2 && merged[k]) || done[idx] {
             continue; // already consumed by the merge seed or by a star
         }
+        // The relation joined so far is the working set a budget bounds.
+        crate::guard::rows_held(rows.len());
         let t = lowered[idx];
         // Hybrid join: once the running result is small and the next pattern shares
         // an already-bound variable, **probe** it per row through the index instead
@@ -328,6 +330,7 @@ fn eval_bgp_rows_holding(
             let mut next: Vec<Row> = Vec::with_capacity(taken.len());
             for base in windowed(index, taken.into_iter(), bgp_probe_pattern(ctx, t)) {
                 next.extend(probe_rows(ctx, index, t, base));
+                crate::guard::rows_held(next.len());
             }
             rows = next;
         } else {
@@ -341,7 +344,7 @@ fn eval_bgp_rows_holding(
                 .then(|| star_stream(ctx, index, &lowered, &star, None))
                 .flatten();
             if let Some((stream, star_slots)) = joined {
-                let rel: Vec<Row> = stream.collect();
+                let rel: Vec<Row> = crate::guard::collect_held(stream);
                 rows = hash_join(rows, &bound, rel, &star_slots);
                 for &m in &star {
                     done[m] = true;
@@ -574,6 +577,9 @@ fn try_merge_join(
                         }
                         if ok {
                             out.push(row);
+                            if out.len().is_multiple_of(1024) {
+                                crate::guard::rows_held(out.len());
+                            }
                         }
                     }
                 }
@@ -1691,6 +1697,9 @@ fn pattern_rows(
     for triple in canon_ahead(ctx, t, index.scan_iter((sid, pid, oid))) {
         if let Some(row) = triple_row(ctx, t, triple) {
             rel.push(row);
+            if rel.len().is_multiple_of(1024) {
+                crate::guard::rows_held(rel.len());
+            }
         }
     }
     Some((rel, slots))
@@ -3052,6 +3061,7 @@ fn hash_join(
         // No shared variable: Cartesian product. In a connected BGP this only
         // arises for a fully-ground pattern (deduped index ⇒ one matching row),
         // so it acts as an existence filter rather than multiplying rows.
+        crate::guard::rows_held(left.len().saturating_mul(right.len()));
         let mut out = Vec::with_capacity(left.len() * right.len());
         for l in &left {
             for r in &right {
@@ -3077,6 +3087,9 @@ fn hash_join(
             if let Some(rs) = buckets.get(&key_of(l)) {
                 for r in rs {
                     out.push(fill(l, r));
+                    if out.len().is_multiple_of(1024) {
+                        crate::guard::rows_held(out.len());
+                    }
                 }
             }
         }

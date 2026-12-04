@@ -240,6 +240,7 @@ impl<R: RangeReader> BlockCacheReader<R> {
             i = j;
         }
         let blobs = self.inner.read_many(&spans)?;
+        crate::guard::fetched(blobs.iter().map(|b| b.len() as u64).sum());
         if blobs.len() != spans.len() {
             return Err(std::io::Error::other("block fetch returned wrong count"));
         }
@@ -333,6 +334,7 @@ impl<R: RangeReader> BlockCacheReader<R> {
                 None => {
                     let blen = ((b + 1) * self.block).min(self.len) - block_start;
                     fetched = self.inner.read_at(block_start, blen)?;
+                    crate::guard::fetched(fetched.len() as u64);
                     &fetched
                 }
             };
@@ -443,6 +445,7 @@ impl<R: RangeReader> RangeReader for BlockCacheReader<R> {
         if !rest.is_empty() {
             let asked: Vec<(u64, u64)> = rest.iter().map(|r| r.1).collect();
             let got = self.inner.read_many_scattered(&asked)?;
+            crate::guard::fetched(got.iter().map(|b| b.len() as u64).sum());
             if got.len() != asked.len() {
                 return Err(std::io::Error::other("scattered read returned wrong count"));
             }

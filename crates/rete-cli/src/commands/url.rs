@@ -436,6 +436,7 @@ pub(crate) fn sparql_url(
     entail: bool,
     union_default_graph: bool,
     memory_budget_mb: Option<u64>,
+    limits: rete_core::QueryLimits,
 ) -> anyhow::Result<()> {
     let budget = super::range_source::query_budget(memory_budget_mb);
     let (mut rete, reader) = open_url_lazy(url, budget)?;
@@ -445,6 +446,7 @@ pub(crate) fn sparql_url(
     let opts = rete_core::QueryOpts {
         reason: entail,
         union_default_graph,
+        limits,
     };
     let (result, warnings) = rete_core::eval_query_with_warnings(&rete, query, opts)
         .map_err(|e| anyhow::anyhow!("{e}"))?;

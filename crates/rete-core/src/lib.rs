@@ -193,9 +193,9 @@ pub mod query {
         eval_query_with_warnings, eval_select_communities, eval_select_rows, eval_sparql,
         eval_sparql_reasoned, partition_plan, query_predicates, query_threads,
         routed_triple_pattern, set_query_threads, sharded_queries, summary_query_shape,
-        warnings_json, CommunityPartial, CommunitySelect, PartitionPlan, QueryOpts, QueryOutput,
-        QueryWarning, RoutedTriplePattern, SelectRows, SparqlError, SummaryQueryShape,
-        WarningSeverity,
+        warnings_json, Budget, BudgetExceeded, CommunityPartial, CommunitySelect, PartitionPlan,
+        QueryLimits, QueryOpts, QueryOutput, QueryWarning, RoutedTriplePattern, SelectRows,
+        SparqlError, SummaryQueryShape, WarningSeverity,
     };
 }
 
@@ -304,10 +304,10 @@ pub use sparql::{
     eval_query, eval_query_partitioned, eval_query_reasoned, eval_query_with,
     eval_query_with_warnings, eval_select_communities, eval_select_rows, eval_sparql,
     eval_sparql_reasoned, parse_select, partition_plan, query_predicates, routed_triple_pattern,
-    summary_query_shape, warnings_json, Agg, CommunityPartial, CommunitySelect, FExpr,
-    FederationPlan, GraphTarget, GroupSpec, Op, PartitionPlan, PathAst, Plan, QueryOpts,
-    QueryOutput, QueryWarning, Rep, RoutedTriplePattern, Select, SelectRows, SparqlError,
-    SummaryQueryShape, WarningSeverity,
+    summary_query_shape, warnings_json, Agg, Budget, BudgetExceeded, CommunityPartial,
+    CommunitySelect, FExpr, FederationPlan, GraphTarget, GroupSpec, Op, PartitionPlan, PathAst,
+    Plan, QueryLimits, QueryOpts, QueryOutput, QueryWarning, Rep, RoutedTriplePattern, Select,
+    SelectRows, SparqlError, SummaryQueryShape, WarningSeverity,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use sysmem::{

@@ -67,6 +67,7 @@ pub fn check() {
     if tripped {
         std::panic::resume_unwind(Box::new(OverBudget));
     }
+    tick();
 }
 
 /// Is a guard armed on the calling thread? A guard stops the thread that
@@ -75,7 +76,8 @@ pub fn check() {
 #[cfg_attr(not(feature = "parallel"), allow(dead_code))]
 pub(crate) fn armed_here() -> bool {
     ARMED_GUARDS.load(Ordering::Relaxed) != 0
-        && ARMED.with(|a| a.try_borrow().map(|g| g.is_some()).unwrap_or(true))
+        && (ARMED.with(|a| a.try_borrow().map(|g| g.is_some()).unwrap_or(true))
+            || LIMITS.with(|l| l.try_borrow().map(|g| g.is_some()).unwrap_or(true)))
 }
 
 /// Resident set size of this process now, in bytes (`VmRSS`); `None` off Linux.
@@ -167,6 +169,286 @@ pub fn run_guarded<T>(f: impl FnOnce() -> T) -> Result<T, OverBudget> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Query limits: row, fetch and time budgets
+// ---------------------------------------------------------------------------
+
+/// Which budget a query ran past, see [`BudgetExceeded`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Budget {
+    /// The most rows one materialized relation (a join's build side, a hash
+    /// join's output, a sort, a DISTINCT set, the groups of an aggregate) held.
+    IntermediateRows,
+    /// Bytes fetched through the range reader (cache misses of a lazy open).
+    FetchedBytes,
+    /// Wall-clock milliseconds since the query began.
+    ElapsedMs,
+    /// Rows in the final result.
+    ResultRows,
+}
+
+/// A query stopped because it ran past one of its [`QueryLimits`]: the budget,
+/// its limit and the amount reached when it was noticed. The answer is never
+/// returned in part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BudgetExceeded {
+    pub budget: Budget,
+    pub limit: u64,
+    /// The amount when the check ran. At least `limit + 1`; checks run per batch,
+    /// so it can overshoot by one batch.
+    pub reached: u64,
+}
+
+fn grouped(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+impl std::fmt::Display for BudgetExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (what, unit) = match self.budget {
+            Budget::IntermediateRows => ("intermediate rows", ""),
+            Budget::FetchedBytes => ("bytes fetched", ""),
+            Budget::ElapsedMs => ("elapsed time", " ms"),
+            Budget::ResultRows => ("result rows", ""),
+        };
+        write!(
+            f,
+            "query budget exceeded: {what} {}{unit} > limit {}{unit}",
+            grouped(self.reached),
+            grouped(self.limit)
+        )
+    }
+}
+
+/// Limits for one query. Every field defaults to `None` (no limit), which is
+/// the engine's behaviour without limits. Checked at operator boundaries and
+/// every few thousand rows, never per row; an exceeded one stops the query with
+/// [`BudgetExceeded`] (as [`crate::SparqlError::Budget`]).
+///
+/// Limits stop the query by unwinding, so they need a target that unwinds: on
+/// `wasm32` (built with `panic = abort`) a query with any limit set is refused
+/// with [`crate::SparqlError::Unsupported`] instead of being run unprotected.
+/// A limited query runs on the calling thread only (grouped queries do not
+/// fan out to worker threads).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct QueryLimits {
+    /// Most rows one intermediate relation may hold (see
+    /// [`Budget::IntermediateRows`]). A row is a vector of one slot per query
+    /// variable, so the memory it bounds is this times the row width.
+    pub max_rows_held: Option<u64>,
+    /// Most bytes the query may fetch through a lazy open's range reader.
+    /// Local whole-file opens read nothing and are not limited by it.
+    pub max_fetch_bytes: Option<u64>,
+    /// Wall-clock allowance for the query.
+    pub timeout: Option<std::time::Duration>,
+    /// Most rows the final result may have (SELECT rows, CONSTRUCT triples).
+    pub max_result_rows: Option<u64>,
+}
+
+impl QueryLimits {
+    /// No limit at all (usable in a `const`).
+    pub const NONE: QueryLimits = QueryLimits {
+        max_rows_held: None,
+        max_fetch_bytes: None,
+        timeout: None,
+        max_result_rows: None,
+    };
+
+    /// No limit set at all?
+    pub fn is_unlimited(&self) -> bool {
+        *self == QueryLimits::default()
+    }
+}
+
+/// Ticks between polls of the clock and the fetch counter.
+const POLL_EVERY: u32 = 1024;
+
+struct LimitState {
+    limits: QueryLimits,
+    #[cfg(not(target_arch = "wasm32"))]
+    started: std::time::Instant,
+    fetched: u64,
+    ticks: u32,
+}
+
+thread_local! {
+    static LIMITS: RefCell<Option<LimitState>> = const { RefCell::new(None) };
+}
+
+/// The unwind payload of a query stopped by a [`QueryLimits`] budget.
+struct Tripped(BudgetExceeded);
+
+fn trip(e: BudgetExceeded) -> ! {
+    std::panic::resume_unwind(Box::new(Tripped(e)))
+}
+
+impl LimitState {
+    fn poll(&self) -> Option<BudgetExceeded> {
+        if let Some(limit) = self.limits.max_fetch_bytes {
+            if self.fetched > limit {
+                return Some(BudgetExceeded {
+                    budget: Budget::FetchedBytes,
+                    limit,
+                    reached: self.fetched,
+                });
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(t) = self.limits.timeout {
+            let elapsed = self.started.elapsed();
+            if elapsed >= t {
+                return Some(BudgetExceeded {
+                    budget: Budget::ElapsedMs,
+                    limit: t.as_millis() as u64,
+                    reached: (elapsed.as_millis() as u64).max(t.as_millis() as u64 + 1),
+                });
+            }
+        }
+        None
+    }
+}
+
+/// Counts one unit of work (the evaluator's per-row [`check`]) and, every
+/// [`POLL_EVERY`] ticks, polls the clock and the fetch counter. The first tick
+/// polls, so a zero timeout stops at once.
+fn tick() {
+    let hit = LIMITS.with(|l| {
+        let mut l = l.try_borrow_mut().ok()?;
+        let s = l.as_mut()?;
+        let t = s.ticks;
+        s.ticks = t.wrapping_add(1);
+        if t.is_multiple_of(POLL_EVERY) {
+            s.poll()
+        } else {
+            None
+        }
+    });
+    if let Some(e) = hit {
+        trip(e);
+    }
+}
+
+/// Bytes just fetched by a range reader. Only counted; the limit is checked at
+/// the next [`check`] or [`rows_held`], never here (the reader may hold a lock).
+#[inline]
+pub fn fetched(bytes: u64) {
+    if ARMED_GUARDS.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    LIMITS.with(|l| {
+        if let Ok(mut l) = l.try_borrow_mut() {
+            if let Some(s) = l.as_mut() {
+                s.fetched = s.fetched.saturating_add(bytes);
+            }
+        }
+    });
+}
+
+/// An intermediate relation now holds `n` rows: stop the query when that is past
+/// its row limit. Call it per batch (a power-of-two stride of a build loop, or
+/// once after a collect), not per row. Also counts as a tick.
+#[inline]
+pub fn rows_held(n: usize) {
+    if ARMED_GUARDS.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    rows_held_armed(n as u64);
+}
+
+#[cold]
+fn rows_held_armed(n: u64) {
+    let over = LIMITS.with(|l| {
+        let l = l.try_borrow().ok()?;
+        let limit = l.as_ref()?.limits.max_rows_held?;
+        (n > limit).then_some(BudgetExceeded {
+            budget: Budget::IntermediateRows,
+            limit,
+            reached: n,
+        })
+    });
+    if let Some(e) = over {
+        trip(e);
+    }
+    tick();
+}
+
+/// `it.collect()` that counts its rows against the row limit as it goes, so a
+/// runaway build stops at the limit rather than after it has been collected.
+pub fn collect_held<T>(it: impl Iterator<Item = T>) -> Vec<T> {
+    if ARMED_GUARDS.load(Ordering::Relaxed) == 0 {
+        return it.collect();
+    }
+    let mut out = Vec::new();
+    for x in it {
+        out.push(x);
+        if out.len().is_multiple_of(1024) {
+            rows_held(out.len());
+        }
+    }
+    rows_held(out.len());
+    out
+}
+
+/// Check the result size against `max_result_rows`.
+pub(crate) fn result_rows(n: usize) -> Result<(), BudgetExceeded> {
+    let limit = LIMITS.with(|l| l.try_borrow().ok()?.as_ref()?.limits.max_result_rows);
+    match limit {
+        Some(limit) if n as u64 > limit => Err(BudgetExceeded {
+            budget: Budget::ResultRows,
+            limit,
+            reached: n as u64,
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// Run `f` under `limits` on this thread: `Err` when a budget stopped it, any
+/// other panic carried on. With no limit set this is just `f()`. On `wasm32`
+/// the limits cannot be enforced (no unwinding) and the caller must not pass any.
+pub(crate) fn with_limits<T>(
+    limits: QueryLimits,
+    f: impl FnOnce() -> T,
+) -> Result<T, BudgetExceeded> {
+    if limits.is_unlimited() {
+        return Ok(f());
+    }
+    struct Restore(Option<LimitState>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ARMED_GUARDS.fetch_sub(1, Ordering::Relaxed);
+            LIMITS.with(|l| {
+                if let Ok(mut l) = l.try_borrow_mut() {
+                    *l = self.0.take();
+                }
+            });
+        }
+    }
+    let state = LimitState {
+        limits,
+        #[cfg(not(target_arch = "wasm32"))]
+        started: std::time::Instant::now(),
+        fetched: 0,
+        ticks: 0,
+    };
+    let prev = LIMITS.with(|l| l.borrow_mut().replace(state));
+    ARMED_GUARDS.fetch_add(1, Ordering::Relaxed);
+    let _restore = Restore(prev);
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(v) => Ok(v),
+        Err(payload) => match payload.downcast::<Tripped>() {
+            Ok(t) => Err(t.0),
+            Err(other) => std::panic::resume_unwind(other),
+        },
+    }
+}
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
