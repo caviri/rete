@@ -891,9 +891,8 @@ fn failed_and_short_reads_are_errors() {
                     .keys()
                     .nth(rng.below(truth.len() as u64) as usize)
                     .unwrap();
-                match so.subject(s) {
-                    Ok(rows) => assert_eq!(rows, truth[&s], "mode {mode} cut {cut}: subject {s}"),
-                    Err(_) => {}
+                if let Ok(rows) = so.subject(s) {
+                    assert_eq!(rows, truth[&s], "mode {mode} cut {cut}: subject {s}");
                 }
             }
             // The scan: a prefix of the truth, then an error if it stopped early.

@@ -167,8 +167,8 @@ pub fn check_shapes(input: &dyn RangeReader) -> Result<(usize, Vec<String>), Fil
         }
     }
     let mut absent = Vec::new();
-    for s in 1..=n_ids {
-        if spo_hash[s] == 0 {
+    for (s, &hash) in spo_hash.iter().enumerate().skip(1) {
+        if hash == 0 {
             if map.get(s).is_some_and(|&v| v != 0) {
                 bad_.add(format!("the map names subject {s}, which has no SPO row"));
             }
