@@ -318,6 +318,19 @@ enum Command {
         /// Needs one byte of RAM per subject.
         #[arg(long = "cluster-subjects-by-class")]
         cluster_subjects_by_class: bool,
+        /// Experimental (format 0x09 prototype): `shape` also writes the
+        /// default graph in shape order, subjects grouped by their predicate
+        /// set and stored as columns, beside SPO, PSO and SOP. The file is
+        /// format 0x09, which Rete 0.7 and older do not open; answers are the
+        /// same and queries do not use the new order yet. Not with
+        /// `--memory-budget-mb`. Default `spo`: the file as before.
+        #[arg(
+            long = "subject-layout",
+            value_name = "LAYOUT",
+            value_parser = ["spo", "shape"],
+            default_value = "spo"
+        )]
+        subject_layout: String,
         /// Keep every IRI as text. By default the builder looks for IRIs the
         /// file itself spells out (a subject IRI that is its own objects'
         /// texts put together, byte for byte) and, when that removes at least
@@ -562,7 +575,7 @@ enum Command {
         /// Path to the `.rete` file.
         file: String,
         /// Check only this section of a 0x06 file (`dict`, `index`, `quad`,
-        /// `labels`, `text`, `pyramid`, `schema`, or a `*-leaves` directory).
+        /// `labels`, `text`, `pyramid`, `schema`, `shape`, or a `*-leaves` directory).
         #[arg(long)]
         section: Option<String>,
     },
@@ -594,6 +607,16 @@ enum Command {
         /// written in subject order again.
         #[arg(long = "cluster-subjects-by-class")]
         cluster_subjects_by_class: bool,
+        /// Experimental: `shape` adds the shape order (`rete build
+        /// --subject-layout shape`, format 0x09) to a format 0x08 input. An
+        /// input that has one keeps it.
+        #[arg(
+            long = "subject-layout",
+            value_name = "LAYOUT",
+            value_parser = ["spo", "shape"],
+            default_value = "spo"
+        )]
+        subject_layout: String,
         /// Keep every IRI as text (`rete build --no-derive-iris`), also in a
         /// file the builder would find derivable IRIs in. A derived input
         /// stays derived.
@@ -1765,6 +1788,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             memory_budget_mb,
             tmp_dir,
             cluster_subjects_by_class,
+            subject_layout,
             no_derive_iris,
             permutations,
             named_graphs,
@@ -1776,6 +1800,17 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             write.apply();
             rete_core::write_opts::set_cluster(
                 cluster_subjects_by_class.then(rete_core::write_opts::ClusterOpts::default),
+            );
+            let shapes = subject_layout == "shape";
+            if shapes && memory_budget_mb.is_some() {
+                anyhow::bail!(
+                    "--subject-layout shape is not yet supported with --memory-budget-mb \
+                     (the memory-bounded build): build in memory, or convert the 0x08 file \
+                     afterwards with `rete convert --subject-layout shape`"
+                );
+            }
+            rete_core::write_opts::set_shapes(
+                shapes.then(rete_core::write_opts::ShapeOpts::default),
             );
             let _progress = progress.start("build")?;
             let sections = commands::build::BuildSections {
@@ -1954,6 +1989,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             quad_clustering,
             tmp_dir,
             cluster_subjects_by_class,
+            subject_layout,
             no_derive_iris,
             no_label_index,
             no_card_costs,
@@ -1961,6 +1997,9 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
         } => {
             rete_core::write_opts::set_cluster(
                 cluster_subjects_by_class.then(rete_core::write_opts::ClusterOpts::default),
+            );
+            rete_core::write_opts::set_shapes(
+                (subject_layout == "shape").then(rete_core::write_opts::ShapeOpts::default),
             );
             commands::v06::convert(
                 &input,

@@ -373,6 +373,14 @@ takes 75 s to 80 s and shrinks the file by 1.3% (SPOG by 8%), and a class of
 §6.6 for the rest.
 `rete info` lists the SPOG runs, `rete verify` checks them.
 
+`--subject-layout shape` (experimental, a prototype of format `0x09`; the default
+is `spo`) also writes the default graph in **shape order**: subjects grouped by
+their predicate set and stored as columns, beside SPO, PSO and SOP
+([SPEC.md §4.12](SPEC.md#412-shape-order-0x09-experimental)). The file is format
+`0x09`, which Rete 0.7 and older refuse by name. Queries do not read the new
+order yet, so the answers are the same. Only the in-memory build writes it: with
+`--memory-budget-mb` the flag is refused. `rete verify` checks it against SPO.
+
 Derived IRIs (format `0x08`, on by default): the builder looks for IRIs the file
 itself spells out, and does not store them
 ([SPEC.md §5.3](SPEC.md#53-derived-iri-families-0x08-optional)). A subject IRI that
@@ -695,7 +703,7 @@ writes. The named-graph layout is kept the same way: a quad-index input
 (`--named-graphs quad`) comes out as a quad-index file, and `merge` writes one
 when any of its inputs is one.
 
-### `rete convert <in.rete> -o <out.rete> [--tmp-dir dir] [--cluster-subjects-by-class] [--no-derive-iris] [--no-label-index] [--no-card-costs] [--memory-budget-mb N]`
+### `rete convert <in.rete> -o <out.rete> [--tmp-dir dir] [--cluster-subjects-by-class] [--subject-layout spo|shape] [--no-derive-iris] [--no-label-index] [--no-card-costs] [--memory-budget-mb N]`
 Turn a format `0x05`, `0x06` or `0x07` file into format `0x08`
 ([SPEC §4.11](SPEC.md#411-format-0x08-and-compatibility)) without going back to the
 RDF source. Format `0x08` keeps its dictionary in the SPARQL order
@@ -708,6 +716,11 @@ and the label index, the text index (with its scope), the SCHEMA section and, wi
 `--cluster-subjects-by-class`, the class clusters are rebuilt for the new ids. The
 card, its annex and the build record are kept. The input may be a path or an http(s)
 URL.
+
+`--subject-layout shape` (experimental) adds the shape order (`rete build
+--subject-layout shape`) to a `0x08` input: the file is written again as `0x09`,
+payload copied. A `0x09` input keeps its shape order, with or without the flag. An
+older input is refused with the flag: convert it to `0x08` first.
 
 Derived IRIs are found by `convert` as by `rete build` (on by default; see there):
 the conversion's writer looks for IRIs the file spells out and drops their stored text
@@ -1150,8 +1163,10 @@ root and card digests, every section against its digest in the root, and the
 content hash recomputed from them; a failure names the section
 (`FAILED — content hash mismatch: the digest of index does not match`).
 `--section <name>` checks one section: `dict`, `index`, `quad`, `labels`,
-`text`, `pyramid`, `schema`, or a directory (`dict-leaves`, `index-leaves`,
-`quad-leaves`, `label-leaves`, `text-leaves`). On a `0x05` file: recompute the
+`text`, `pyramid`, `schema`, `shape`, or a directory (`dict-leaves`,
+`index-leaves`, `quad-leaves`, `label-leaves`, `text-leaves`, `shape-leaves`).
+On a `0x09` file the shape order is also checked against SPO: every subject's
+rows and shape, the lookups and the column scans. On a `0x05` file: recompute the
 blake3 content hash and compare to the header, and check the LABEL_INDEX /
 SCHEMA sections against their own digests (they are outside its content hash).
 Exits non-zero on corruption/truncation. Sections are streamed in 8 MiB reads,

@@ -464,6 +464,20 @@ pub(crate) fn verify_cmd(file: &str, section: Option<&str>) -> anyhow::Result<()
                 bad.push(format!("cluster ({p})"));
             }
         }
+        // The shape order (0x09, experimental): every subject's rows, its
+        // shape, the lookups and the column scans against the file's own SPO.
+        let mut shaped = 0usize;
+        if bad.is_empty()
+            && only.is_none_or(|k| {
+                k == rete_core::v06::kind::SHAPE_DATA || k == rete_core::v06::kind::SHAPE_LEAVES
+            })
+        {
+            let (n, problems) = rete_core::v06::check_shapes(&reader)?;
+            shaped = n;
+            for p in problems {
+                bad.push(format!("shape order ({p})"));
+            }
+        }
         if bad.is_empty() {
             let checked = if orders > 0 {
                 format!(", and the {orders} quad orders agree")
@@ -484,6 +498,13 @@ pub(crate) fn verify_cmd(file: &str, section: Option<&str>) -> anyhow::Result<()
             };
             let checked = if clusters > 0 {
                 format!("{checked}, and the {clusters} clustered orders hold their classes")
+            } else {
+                checked
+            };
+            let checked = if shaped > 0 {
+                format!(
+                    "{checked}, and the shape order holds the rows of the {shaped} subjects in SPO"
+                )
             } else {
                 checked
             };

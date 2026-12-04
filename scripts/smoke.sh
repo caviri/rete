@@ -166,6 +166,13 @@ check "convert answers"   "ex/Bob"                 -- "$B" sparql "$T/g06.rete" 
 check "convert 0x08 again"  "format 0x08"            -- "$B" convert "$T/g.rete" -o "$T/g07.rete"
 check "rewrite verify"     "OK|matches"             -- "$B" verify "$T/g07.rete"
 check "rewrite = build"    "^same$"                 -- bash -c "same_content '$T/g07.rete' '$T/g.rete'"
+# The shape order (format 0x09, experimental): opt-in, from build and convert.
+"$B" build "$T/g.nt" -o "$T/g09.rete" --subject-layout shape >/dev/null 2>&1
+check "0x09 build"         "format version: 0x09"   -- "$B" info "$T/g09.rete"
+check "0x09 verify"        "shape order .*format 0x09" -- "$B" verify "$T/g09.rete"
+check "0x09 convert"       "format 0x09"            -- "$B" convert "$T/g.rete" -o "$T/g09c.rete" --subject-layout shape
+check "0x09 answers"       "ex/Bob"                 -- "$B" sparql "$T/g09.rete" "SELECT ?o WHERE { <http://ex/Alice> <http://ex/knows> ?o }"
+check_code "0x09 bounded refused" 1 "not yet supported" -- "$B" build "$T/g.nt" -o "$T/g09b.rete" --subject-layout shape --memory-budget-mb 64
 # A per-graph 0x05 file (the in-RAM hook; the bounded build always writes 0x06)
 # is re-encoded as a quad index.
 RETE_WRITE_FORMAT=5 "$B" build "$T/d.nq" -o "$T/d05.rete" --named-graphs per-graph >/dev/null 2>&1

@@ -142,8 +142,19 @@ pub(crate) fn convert(
     let reader = super::range_source::RangedSourceReader::open(input)?;
     let head =
         rete_core::RangeReader::read_at(&reader, 0, 8.min(rete_core::RangeReader::len(&reader)))?;
-    if rete_core::v06::open::is_v06(&head) && head.get(4) == Some(&rete_core::v06::VERSION) {
+    // 0x08 and newer: written again, payload copied (0x09: its shape order too).
+    let current = rete_core::v06::open::is_v06(&head)
+        && head.get(4).is_some_and(|&v| v >= rete_core::v06::VERSION);
+    if current {
         return rewrite_v06(input, output, &reader, opts);
+    }
+    if opts.shapes.is_some() {
+        anyhow::bail!(
+            "--subject-layout shape needs a format 0x08 input (this one is 0x{:02x}): the \
+             re-encode of an older format is memory-bounded and does not write the shape \
+             order yet; convert to 0x08 first, then convert that with the flag",
+            head.get(4).copied().unwrap_or(0)
+        );
     }
     let started = std::time::Instant::now();
     // The record says what happened: the source's own record, as it was, with
