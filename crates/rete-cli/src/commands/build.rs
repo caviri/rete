@@ -1101,6 +1101,7 @@ pub(crate) fn build_external_cmd(
     type_predicate: Option<&str>,
     sections: BuildSections,
     file_plans: Option<&[super::build_folder::FilePlan]>,
+    types_pyramid: bool,
 ) -> anyhow::Result<()> {
     if materialize || reason {
         anyhow::bail!(
@@ -1158,8 +1159,12 @@ pub(crate) fn build_external_cmd(
     let flags = RecordFlags {
         command: "build --memory-budget-mb",
         format,
-        no_pyramid: true,
-        pyramid_algo: rete_core::PyramidAlgo::Louvain,
+        no_pyramid: !types_pyramid,
+        pyramid_algo: if types_pyramid {
+            rete_core::PyramidAlgo::Types
+        } else {
+            rete_core::PyramidAlgo::Louvain
+        },
         text_index: text_index.as_ref(),
         materialize: false,
         reason: false,
@@ -1281,6 +1286,7 @@ pub(crate) fn build_external_cmd(
             card_from_image,
             derive: sections.derive(),
             pyramid: None,
+            types_pyramid,
         },
     )
     .map_err(|e| match e {
@@ -2109,6 +2115,7 @@ mod tests {
                 None,
                 BuildSections::default(),
                 None,
+                false,
             )
             .unwrap();
             let ram_bytes = std::fs::read(&ram).unwrap();
