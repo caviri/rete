@@ -61,15 +61,33 @@
   #search:focus{outline:none;border-color:var(--ink-faint)}
 
   #works{list-style:none;margin:0;padding:0}
-  #works li{padding:7px 15px;cursor:pointer;border-bottom:1px solid #ece4d0;font-size:12px;line-height:1.35}
+  #works li{padding:7px 12px 7px 10px;cursor:pointer;border-bottom:1px solid #ece4d0;font-size:12px;
+    line-height:1.35;display:flex;gap:9px;align-items:flex-start}
+  #works li .lth{flex:0 0 46px;width:46px;max-height:46px;background:#ece3ce;border:1px solid #d9cfb4;
+    margin-top:2px;overflow:hidden}
+  #works li .lt{flex:1;min-width:0}
+  .lth svg,.th svg{display:block;width:100%;height:100%}
+  #hometitle{cursor:pointer}
+  #hometitle:hover{color:var(--red)}
   #works li:hover{background:#f0e9d8}
   #works li.on{background:#e7dcc0;box-shadow:inset 3px 0 0 var(--red)}
   #works li .m{display:block;color:var(--ink-faint);font-size:10.5px;margin-top:2px;
     font-family:ui-sans-serif,system-ui,sans-serif;letter-spacing:.03em}
 
   /* ------------------------------------------------------------- the sheet */
-  #stage{position:relative;overflow:hidden;background:var(--paper)}
-  #sheet{display:block;width:100%;height:100%;cursor:grab}
+  #stage{position:relative;overflow:hidden;background:#d9cdae}
+  #sheet{display:block;width:100%;height:100%;cursor:grab;touch-action:none;user-select:none}
+  /* Over the photograph of the sheet (--photo is how much of it shows, 0..1): the
+     redrawn arcs step back so his own lines read, and past ~70% the redrawn names
+     fade out too, leaving the photograph with every name still clickable. */
+  #sheet.photo #arcs{opacity:calc(1 - var(--photo,0) * .8)}
+  #sheet.photo.focus #arcs{opacity:1}
+  #sheet.photo g.node > *{opacity:clamp(0, calc((1 - var(--photo,0)) * 3.3), 1)}
+  #sheet.photo g.node text{stroke-opacity:calc(1 - var(--photo,0) * .7)}
+  #sheet.photo g.node:hover > *, #sheet.photo g.node.sel > *{opacity:1}
+  #sheet.photo g.node:hover text, #sheet.photo g.node.sel text{stroke-opacity:.92}
+  #sheet g.node.loose text{font-style:italic;fill-opacity:.62}
+  #sheet.photo g.node .ring{fill-opacity:calc(1 - var(--photo,0))}
   #sheet.drag{cursor:grabbing}
   #stagenote{position:absolute;left:0;right:0;bottom:0;padding:9px 18px;
     display:flex;justify-content:space-between;gap:14px;pointer-events:none;
@@ -80,6 +98,9 @@
   #zoom button{width:27px;height:27px;border:1px solid var(--rule);background:#fdfaf1;
     border-radius:3px;font-size:14px;line-height:1;display:grid;place-items:center;padding:0}
   #zoom button:hover{border-color:var(--ink-faint)}
+  #zpct{min-width:44px;height:27px;border:1px solid var(--rule);background:rgba(253,250,241,.85);
+    border-radius:3px;display:grid;place-items:center;font:500 10.5px/1 ui-sans-serif,system-ui,sans-serif;
+    color:var(--ink-soft);font-variant-numeric:tabular-nums}
 
   /* arrange / trace toolbar, top-left of the sheet */
   #tools{position:absolute;left:14px;top:12px;display:flex;flex-direction:column;gap:7px;align-items:flex-start}
@@ -91,7 +112,11 @@
   #arrangebar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:340px;
     background:rgba(247,242,230,.86);backdrop-filter:blur(3px);border:1px solid var(--rule);
     border-radius:6px;padding:7px 8px}
-  #arrangebar .opac{display:inline-flex;align-items:center;gap:6px;font:600 9.5px/1 ui-sans-serif,system-ui,sans-serif;
+  #photobar{background:rgba(247,242,230,.86);backdrop-filter:blur(3px);border:1px solid var(--rule);
+    border-radius:6px;padding:7px 8px}
+  #photobar input[type=range]{width:110px;accent-color:var(--red)}
+  #arrangebar[hidden],#photobar[hidden]{display:none}
+  .opac{display:inline-flex;align-items:center;gap:6px;font:600 9.5px/1 ui-sans-serif,system-ui,sans-serif;
     text-transform:uppercase;letter-spacing:.08em;color:var(--ink-faint)}
   #arrangebar input[type=range]{width:78px;accent-color:var(--red)}
   #arrangebar input[type=range]:disabled{opacity:.4}
@@ -109,6 +134,11 @@
   #original .cap{padding:7px 2px 9px;font-size:10.5px;line-height:1.5;color:var(--ink-soft)}
   #original .cap b{font-size:11px;color:var(--ink)}
   #original .cr{display:block;color:var(--ink-faint);font-size:9.5px;margin-top:3px;line-height:1.45}
+  #original.slim{width:auto;max-width:330px;transform:none;padding:5px 9px;bottom:30px;
+    box-shadow:none;background:rgba(253,250,241,.84)}
+  #original.slim .plate-open{display:none}
+  #original.slim .cap{padding:0;font-size:9.5px;line-height:1.4}
+  #original.slim .cap b{font-size:9.5px}
   @media (max-width:1180px){ #original{width:196px} }
   @media (max-width:880px){ #original{position:static;width:auto;margin:10px;transform:none} }
 
@@ -116,23 +146,30 @@
    * Lombardi worked from 14,500 index cards before a drawing existed. Clicking a
    * name pops one back out of the graph — a real card, ruled and pinned, near the
    * name you touched. */
-  #indexcard{position:absolute;z-index:6;width:312px;max-height:74%;overflow:auto;
+  #indexcard{position:absolute;z-index:7;width:min(400px,calc(100% - 24px));aspect-ratio:5/3;
+    display:flex;flex-direction:column;overflow:hidden;
     background:#fcf8ee;border:1px solid #cdbf9c;
     background-image:
-      linear-gradient(90deg,transparent 30px,rgba(164,48,42,.28) 30px,rgba(164,48,42,.28) 31px,transparent 31px),
-      repeating-linear-gradient(#fcf8ee,#fcf8ee 21px,#cfe0e6 21px,#cfe0e6 22px);
-    background-attachment:local;
+      linear-gradient(90deg,transparent 30px,rgba(164,48,42,.28) 30px,rgba(164,48,42,.28) 31px,transparent 31px);
     box-shadow:0 14px 40px rgba(60,44,18,.34);transform:rotate(-1.1deg);
     transition:opacity .13s ease;padding:0}
   #indexcard.gone{opacity:0;pointer-events:none;visibility:hidden}
-  #indexcard .ic-head{position:sticky;top:0;display:flex;align-items:flex-start;gap:8px;
-    padding:11px 12px 8px 38px;cursor:grab;
-    background:linear-gradient(#fcf8ee,#fcf8ee 82%,rgba(252,248,238,.6))}
+  #indexcard .ic-head{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-start;gap:1px;
+    padding:10px 30px 7px 38px;cursor:grab;border-bottom:1px solid rgba(164,48,42,.22)}
   #indexcard.drag .ic-head{cursor:grabbing}
   #indexcard .ic-x{position:absolute;top:6px;right:7px;width:20px;height:20px;border:none;
     background:none;color:var(--ink-faint);font-size:17px;line-height:1;padding:0;border-radius:4px}
   #indexcard .ic-x:hover{color:var(--red);background:rgba(164,48,42,.08)}
-  #indexcard #cardbody{padding:2px 12px 14px 38px}
+  #indexcard #cardbody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0 10px 12px 38px;
+    background-image:repeating-linear-gradient(transparent,transparent 21px,#cfe0e6 21px,#cfe0e6 22px);
+    background-attachment:local;
+    scrollbar-width:thin;scrollbar-color:#cdbf9c transparent;overscroll-behavior:contain}
+  #indexcard #cardbody::-webkit-scrollbar{width:7px}
+  #indexcard #cardbody::-webkit-scrollbar-track{background:transparent}
+  #indexcard #cardbody::-webkit-scrollbar-thumb{background:#cdbf9c;border-radius:7px;
+    border:2px solid #fcf8ee}
+  #indexcard #cardbody::-webkit-scrollbar-thumb:hover{background:#a99a72}
+  #indexcard .stat{margin-top:8px}
   #indexcard .nm{font-size:16px;line-height:1.25;margin:0 2px 1px 0;padding-right:16px}
   #indexcard .kind{font-size:10px;letter-spacing:.11em;text-transform:uppercase;
     color:var(--ink-faint);font-family:ui-sans-serif,system-ui,sans-serif}
@@ -147,6 +184,28 @@
   #lightbox .lb-cap{color:#e9dfc8;font-size:12px;max-width:70ch;text-align:center;line-height:1.6}
   #lightbox .lb-cap a{color:#f0d9a0}
   #original a{cursor:zoom-in}
+
+  /* ------------------------------------------------------------ the home sheet
+     Every drawing as a card. A card's picture keeps the proportions of the sheet
+     it stands for, so the three-metre banner reads as a banner. */
+  #home{position:absolute;inset:0;z-index:5;overflow-y:auto;background:#d9cdae;padding:20px 24px 40px;
+    scrollbar-width:thin;scrollbar-color:#b9ab84 transparent}
+  #home.gone{display:none}
+  #home h2{margin:0 0 2px;font-size:17px;font-weight:600}
+  #home .sub{margin:0 0 16px;font-size:12px;color:var(--ink-soft)}
+  #cards{display:flex;flex-wrap:wrap;gap:16px 14px;align-items:flex-start}
+  .hcard{display:flex;flex-direction:column;align-items:stretch;text-align:left;padding:7px 7px 8px;
+    background:#fdfaf1;border:1px solid var(--rule);border-radius:2px;
+    box-shadow:0 2px 7px rgba(74,60,32,.13);transition:transform .12s,box-shadow .12s}
+  .hcard:hover{transform:translateY(-2px) rotate(-.3deg);box-shadow:0 8px 20px rgba(74,60,32,.24);border-color:var(--ink-faint)}
+  .hcard.on{box-shadow:0 0 0 2px var(--red)}
+  .hcard .th{display:block;height:128px;max-width:330px;background:#ece3ce;overflow:hidden}
+  .hcard .ht{display:block;width:0;min-width:100%;margin-top:7px;font-size:12px;line-height:1.3;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .hcard .hm{display:block;width:0;min-width:100%;margin-top:3px;font:10px/1.35 ui-sans-serif,system-ui,sans-serif;
+    letter-spacing:.03em;color:var(--ink-faint)}
+  .hcard .hm i{color:var(--red);font-style:normal}
+  .hempty{color:var(--ink-faint)}
 
   #curtain{position:absolute;inset:0;display:grid;place-items:center;background:var(--paper);
     z-index:6;transition:opacity .45s;text-align:center;padding:24px}
@@ -188,6 +247,13 @@
   #qlog li{border-bottom:1px solid var(--rule);padding:7px 15px}
   #qlog .q{font-size:10.5px;color:var(--ink-soft);white-space:pre-wrap;word-break:break-word;
     max-height:74px;overflow:hidden;line-height:1.45}
+  #qlog .q .k{color:#a4302a;font-weight:600}
+  #qlog .q .v{color:#1f5f7a}
+  #qlog .q .i{color:#5c6b2a}
+  #qlog .q .p{color:#7a4f1d}
+  #qlog .q .s{color:#8a5a00}
+  #qlog .q .n{color:#6a3d8a}
+  #qlog .q .c{color:var(--ink-faint);font-style:italic}
   #qlog .r{font-size:10px;color:var(--ink-faint);margin-top:4px;letter-spacing:.03em}
   .legend{list-style:none;margin:0;padding:0;font-size:11.5px}
   .legend li{display:flex;align-items:center;gap:9px;padding:2.5px 0}
@@ -215,7 +281,7 @@
   <!-- ------------------------------------------------------------- LEFT -->
   <div class="side" id="left">
     <div class="phead">
-      <h1>Redrawing Lombardi</h1>
+      <h1 id="hometitle" title="All drawings">Redrawing Lombardi</h1>
       <p>51 drawings, read live out of <code>lombardi.rete</code> over HTTP range.</p>
     </div>
     <div class="sec">
@@ -229,15 +295,19 @@
   <div id="stage">
     <svg id="sheet" xmlns="http://www.w3.org/2000/svg"></svg>
     <div id="zoom">
-      <button id="zin"  title="Zoom in">+</button>
-      <button id="zout" title="Zoom out">−</button>
-      <button id="zfit" title="Fit the sheet">⤢</button>
+      <span id="zpct" title="Zoom: wheel or pinch, double-click, or + and −">100%</span>
+      <button id="zin"  title="Zoom in (+)">+</button>
+      <button id="zout" title="Zoom out (−)">−</button>
+      <button id="zfit" title="Fit the sheet (0)">⤢</button>
     </div>
     <div id="tools">
+      <button id="homebtn" class="tbtn" title="Back to all the drawings">▦&nbsp;All drawings</button>
       <button id="arrange" class="tbtn" title="Trace the names onto the original drawing, then download their coordinates">✥&nbsp;Arrange</button>
+      <div id="photobar" hidden>
+        <label class="opac" title="Slide between the redrawing and the photograph of the sheet">redrawn
+          <input id="opacity" type="range" min="0" max="100" value="70"> photograph</label>
+      </div>
       <div id="arrangebar" hidden>
-        <label class="opac" title="Fade the original behind the names">orig
-          <input id="opacity" type="range" min="0" max="100" value="68"></label>
         <button id="dljson" class="tbtn" title="Download the coordinates you traced as JSON">↓&nbsp;JSON</button>
         <label class="tbtn file" title="Load a coordinates JSON to resume">↥&nbsp;Load<input id="ldjson" type="file" accept="application/json,.json"></label>
         <button id="resetpos" class="tbtn" title="Throw away this tracing and re-run the automatic layout">↺&nbsp;Reset</button>
@@ -245,6 +315,12 @@
       </div>
     </div>
     <figure id="original" hidden></figure>
+    <div id="home" class="gone">
+      <h2 id="homecount">51 drawings</h2>
+      <p class="sub">Pick a sheet. The ones marked <i style="color:var(--red);font-style:normal">as he placed it</i>
+        open with every name where Lombardi wrote it, over the photograph of the drawing.</p>
+      <div id="cards"></div>
+    </div>
     <div id="indexcard" class="gone"></div>
     <div id="lightbox" class="gone"></div>
     <div id="stagenote">
@@ -281,10 +357,11 @@
       arc by <b>Robert Tolksdorf</b> (Freie Universität Berlin) and published at
       <a href="https://lombardinetworks.net/" target="_blank" rel="noopener">lombardinetworks.net</a>
       under <a href="http://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC&nbsp;BY-NC-SA&nbsp;4.0</a>.
-      A <i>reading</i> of that data, not a facsimile: the connections and the arc
-      types are his and the sheet takes the real drawing's proportions when MoMA
-      records them, but the exact placement of names is the browser's — Tolksdorf
-      digitized who-connects-to-whom, never the coordinates.
+      Tolksdorf digitized who-connects-to-whom, never the coordinates. On the
+      sheets whose MoMA photograph can be read, each name was traced back to
+      where Lombardi put it and the photograph lies behind the redrawing; a
+      slider fades between the two. On the other sheets the connections and the
+      arc types are his, but the placement is the browser's.
       <br><br>
       <a href="playground.html?ds=lombardi">Query it yourself in the playground →</a><br>
       <span id="stamp"></span>
@@ -307,6 +384,8 @@ __WORKER_JS__
 const RETE_WASM_B64 = "__WASM_B64__";
 const RETE_URL = "__RETE_URL__";
 const BUILD_STAMP = "__BUILD_STAMP__";
+/* Where each name sits on the photographed sheet, by network id (photo pixels). */
+const LOMBARDI_TRACED = __TRACED_JSON__;
 </script>
 <script>
 __APP_JS__

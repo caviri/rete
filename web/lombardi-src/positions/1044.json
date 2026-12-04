@@ -1,0 +1,225 @@
+{
+ "networkId": "1044",
+ "image": {
+  "width": 2000,
+  "height": 1582
+ },
+ "nodes": [
+  {
+   "id": "3382",
+   "name": "Bobby Ginn",
+   "x": 1672,
+   "y": 1160
+  },
+  {
+   "id": "1640",
+   "name": "Reeder Equities",
+   "x": 1732,
+   "y": 1030
+  },
+  {
+   "id": "1649",
+   "name": "Wayne Reeder",
+   "x": 1830,
+   "y": 1140
+  },
+  {
+   "id": "3706",
+   "name": "1st Nat Bk Louisville",
+   "x": 1342,
+   "y": 990
+  },
+  {
+   "id": "14266",
+   "name": "Jack Strong & 21 Tx CIPs bought Ky banks",
+   "x": 1120,
+   "y": 1050
+  },
+  {
+   "id": "2305",
+   "name": "[2]",
+   "x": 992,
+   "y": 1060
+  },
+  {
+   "id": "14264",
+   "name": "CH Jrs Kentucky banks",
+   "x": 655,
+   "y": 1085
+  },
+  {
+   "id": "14262",
+   "name": "Wm Isaac",
+   "x": 1865,
+   "y": 184
+  },
+  {
+   "id": "14260",
+   "name": "Jess Hoy",
+   "x": 1768,
+   "y": 84
+  },
+  {
+   "id": "14258",
+   "name": "1st Nat Bk Louisville $ 26 mil",
+   "x": 1812,
+   "y": 297
+  },
+  {
+   "id": "14256",
+   "name": "Mbank Dallas $ 8 mil",
+   "x": 1705,
+   "y": 185
+  },
+  {
+   "id": "14253",
+   "name": "Rappaport",
+   "x": 1660,
+   "y": 45
+  },
+  {
+   "id": "14251",
+   "name": "Swiss Am Holdings Antigua",
+   "x": 1590,
+   "y": 130
+  },
+  {
+   "id": "14250",
+   "name": "Warner",
+   "x": 1492,
+   "y": 72
+  },
+  {
+   "id": "14248",
+   "name": "1st Tenn acq 1983",
+   "x": 1855,
+   "y": 578
+  },
+  {
+   "id": "14246",
+   "name": "C & C bids",
+   "x": 1802,
+   "y": 432
+  },
+  {
+   "id": "14244",
+   "name": "Caymans Br",
+   "x": 1288,
+   "y": 560
+  },
+  {
+   "id": "14241",
+   "name": "Publixoil",
+   "x": 1310,
+   "y": 495
+  },
+  {
+   "id": "2486",
+   "name": "[1]",
+   "x": 1762,
+   "y": 497
+  },
+  {
+   "id": "14238",
+   "name": "Lexington Bank",
+   "x": 1488,
+   "y": 368
+  },
+  {
+   "id": "14236",
+   "name": "Chattanooga bank",
+   "x": 1478,
+   "y": 322
+  },
+  {
+   "id": "14234",
+   "name": "bro-in-law Lionel's Bank",
+   "x": 1160,
+   "y": 297
+  },
+  {
+   "id": "14232",
+   "name": "UAB by 1978 Knoxville",
+   "x": 1058,
+   "y": 445
+  },
+  {
+   "id": "14231",
+   "name": "1976 Carter FinComm",
+   "x": 962,
+   "y": 265
+  },
+  {
+   "id": "14224",
+   "name": "C & C Anderson co",
+   "x": 945,
+   "y": 718
+  },
+  {
+   "id": "14222",
+   "name": "Tennesee CH Jr.",
+   "x": 940,
+   "y": 860
+  },
+  {
+   "id": "14220",
+   "name": "C & C Knox",
+   "x": 698,
+   "y": 812
+  },
+  {
+   "id": "14218",
+   "name": "Small E Tenn banks",
+   "x": 476,
+   "y": 820
+  },
+  {
+   "id": "14215",
+   "name": "Hamilton NatBank 1974",
+   "x": 883,
+   "y": 555
+  },
+  {
+   "id": "14212",
+   "name": "buys 1st bank 1968",
+   "x": 436,
+   "y": 560
+  },
+  {
+   "id": "14209",
+   "name": "Jake",
+   "x": 301,
+   "y": 572
+  },
+  {
+   "id": "14207",
+   "name": "Southern Industrial Banking",
+   "x": 130,
+   "y": 795
+  },
+  {
+   "id": "14205",
+   "name": "Union County Bank",
+   "x": 145,
+   "y": 655
+  },
+  {
+   "id": "14226",
+   "name": "UAB Succtr",
+   "x": 1062,
+   "y": 655
+  },
+  {
+   "id": "14203",
+   "name": "C.H. Jr.",
+   "x": 360,
+   "y": 732
+  },
+  {
+   "id": "14202",
+   "name": "C.H. Sr.",
+   "x": 150,
+   "y": 445
+  }
+ ]
+}

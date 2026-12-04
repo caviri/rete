@@ -1,0 +1,297 @@
+{
+ "networkId": "1048",
+ "image": {
+  "width": 2000,
+  "height": 1556
+ },
+ "nodes": [
+  {
+   "id": "7248",
+   "name": "Ludwig",
+   "x": 140,
+   "y": 548
+  },
+  {
+   "id": "7247",
+   "name": "Grand Bahamas Port Authority?",
+   "x": 135,
+   "y": 360
+  },
+  {
+   "id": "7246",
+   "name": "Freeport Construction 1956",
+   "x": 292,
+   "y": 515
+  },
+  {
+   "id": "7245",
+   "name": "Groves",
+   "x": 135,
+   "y": 240
+  },
+  {
+   "id": "7244",
+   "name": "Gov't Bahamas",
+   "x": 230,
+   "y": 185
+  },
+  {
+   "id": "7243",
+   "name": "Freeport Bunkeerey",
+   "x": 105,
+   "y": 640
+  },
+  {
+   "id": "7242",
+   "name": "2hotels",
+   "x": 255,
+   "y": 670
+  },
+  {
+   "id": "7241",
+   "name": "Lansburgh mgr",
+   "x": 428,
+   "y": 790
+  },
+  {
+   "id": "5757",
+   "name": "Lansky",
+   "x": 575,
+   "y": 800
+  },
+  {
+   "id": "7240",
+   "name": "Orovitz",
+   "x": 722,
+   "y": 425
+  },
+  {
+   "id": "7239",
+   "name": "Gr Bah Dev. Co.",
+   "x": 900,
+   "y": 405
+  },
+  {
+   "id": "7024",
+   "name": "Goldsmith",
+   "x": 745,
+   "y": 520
+  },
+  {
+   "id": "7238",
+   "name": "Chesler",
+   "x": 1000,
+   "y": 240
+  },
+  {
+   "id": "7237",
+   "name": "Cerners",
+   "x": 700,
+   "y": 240
+  },
+  {
+   "id": "7236",
+   "name": "Melrose 1969",
+   "x": 990,
+   "y": 517
+  },
+  {
+   "id": "7235",
+   "name": "Bah. Amuse 1963",
+   "x": 890,
+   "y": 665
+  },
+  {
+   "id": "7234",
+   "name": "Bk of Miami Beach",
+   "x": 680,
+   "y": 610
+  },
+  {
+   "id": "7233",
+   "name": "Paradise Realty",
+   "x": 970,
+   "y": 935
+  },
+  {
+   "id": "7232",
+   "name": "Groves/3",
+   "x": 838,
+   "y": 900
+  },
+  {
+   "id": "6814",
+   "name": "Mary Carter",
+   "x": 550,
+   "y": 1250
+  },
+  {
+   "id": "7231",
+   "name": "Hartford",
+   "x": 205,
+   "y": 1235
+  },
+  {
+   "id": "7230",
+   "name": "Paradise Is Bridge Co 2",
+   "x": 835,
+   "y": 1225
+  },
+  {
+   "id": "7229",
+   "name": "Paradise Island Ltd",
+   "x": 738,
+   "y": 1365
+  },
+  {
+   "id": "7228",
+   "name": "Groves 45%",
+   "x": 635,
+   "y": 1455
+  },
+  {
+   "id": "7227",
+   "name": "RoyWest",
+   "x": 850,
+   "y": 1078
+  },
+  {
+   "id": "7226",
+   "name": "PIBC 3",
+   "x": 1085,
+   "y": 1210
+  },
+  {
+   "id": "7225",
+   "name": "Cosmos Bank",
+   "x": 1090,
+   "y": 1075
+  },
+  {
+   "id": "5726",
+   "name": "Vesco",
+   "x": 1445,
+   "y": 1175
+  },
+  {
+   "id": "7224",
+   "name": "Vesco Gulfstream",
+   "x": 1470,
+   "y": 1240
+  },
+  {
+   "id": "7223",
+   "name": "Alter",
+   "x": 1210,
+   "y": 1295
+  },
+  {
+   "id": "7222",
+   "name": "Key Biscayne State Ban",
+   "x": 1295,
+   "y": 1450
+  },
+  {
+   "id": "7221",
+   "name": "Rebozo",
+   "x": 1490,
+   "y": 1440
+  },
+  {
+   "id": "5715",
+   "name": "Nixon",
+   "x": 1645,
+   "y": 1430
+  },
+  {
+   "id": "7220",
+   "name": "Old Bahaman Club",
+   "x": 1255,
+   "y": 905
+  },
+  {
+   "id": "7219",
+   "name": "Paradise Enterprises",
+   "x": 955,
+   "y": 995
+  },
+  {
+   "id": "7218",
+   "name": "Bah Developers Subsid",
+   "x": 1140,
+   "y": 260
+  },
+  {
+   "id": "6812",
+   "name": "Mary Carter/2",
+   "x": 1135,
+   "y": 175
+  },
+  {
+   "id": "7217",
+   "name": "Lucayan Beach Hotel & (Monte Carlo) Casino",
+   "x": 1265,
+   "y": 505
+  },
+  {
+   "id": "7216",
+   "name": "Chester Out",
+   "x": 1210,
+   "y": 775
+  },
+  {
+   "id": "7215",
+   "name": "starts Gr Harbor Cay Dev",
+   "x": 1525,
+   "y": 780
+  },
+  {
+   "id": "7214",
+   "name": "opening Jan 64",
+   "x": 1285,
+   "y": 175
+  },
+  {
+   "id": "7213",
+   "name": "Benquet (2)",
+   "x": 1540,
+   "y": 478
+  },
+  {
+   "id": "7212",
+   "name": "Benquet",
+   "x": 1517,
+   "y": 235
+  },
+  {
+   "id": "7211",
+   "name": "ICD",
+   "x": 1735,
+   "y": 468
+  },
+  {
+   "id": "7210",
+   "name": "Melrose/2",
+   "x": 1745,
+   "y": 345
+  },
+  {
+   "id": "7209",
+   "name": "Goldsmith/2",
+   "x": 1870,
+   "y": 385
+  },
+  {
+   "id": "7208",
+   "name": "Lansky/2",
+   "x": 1075,
+   "y": 675
+  },
+  {
+   "id": "7207",
+   "name": "Cellini",
+   "x": 1068,
+   "y": 583
+  }
+ ]
+}
