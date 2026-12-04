@@ -67,6 +67,7 @@ pub mod label_index;
 pub mod manifest;
 #[doc(hidden)]
 pub mod meta;
+pub mod overlay;
 #[cfg(feature = "parallel")]
 #[doc(hidden)]
 pub mod parallel;

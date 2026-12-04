@@ -242,6 +242,7 @@ which-level-when table live on the dedicated page:
 | RDF 1.2 Turtle/TriG in, triple terms out | ✅ | `quotedTripleSyntax` on `build()` and the N-Quads writers |
 | Custom headers / custom readers | ⏳ | planned |
 | Builder (card, pyramid options) | ⏳ | use `build()` or the Python/CLI builders |
+| Editing a local file (SPARQL Update) | — | the SQLite sidecar of `rete local` / Python `open_local()` needs file locking, which wasm32 does not have. Send updates to a [`rete-server`](https://github.com/caviri/rete/tree/main/clients/server#updates) or `rete serve` over HTTP instead |
 
 For contributors — how the package builds its engine from the crates, the
 sync-XHR bridge, and the release procedure:

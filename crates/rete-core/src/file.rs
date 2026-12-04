@@ -3633,7 +3633,7 @@ struct NamedWalk {
 /// **Failure contract** (same as lazy tiles/chunks): a failed read or a
 /// malformed record sets a sticky flag and the accessor returns `None`;
 /// nothing failed is ever memoised, so a later evaluation retries.
-struct LazyNamedGraphs {
+pub(crate) struct LazyNamedGraphs {
     reader: std::sync::Arc<dyn RangeReader + Send + Sync>,
     /// Absolute byte range of the NAMED_GRAPHS section.
     section: ByteRange,
@@ -4023,19 +4023,22 @@ impl LazyNamedGraphs {
 /// unchanged) or walked lazily (the lazy ranged open, where fetching and
 /// decoding every graph's index up front defeated remote laziness: 67 MB
 /// fetched and ~32k indexes built before the first query on a many-graph file).
-enum NamedGraphsSlot {
-    Resident(Vec<(String, GraphIndex)>),
+pub(crate) enum NamedGraphsSlot {
+    Resident(Vec<(String, std::sync::Arc<GraphIndex>)>),
     Lazy(LazyNamedGraphs),
     /// The quad index (kind 10), on every open path: graphs are views over
     /// shared tiles, found through the dictionary and the sorted directory.
     Quad(crate::quad::QuadNamed),
+    /// Another slot with local edits on top of some of its graphs (see
+    /// [`crate::overlay`]).
+    Overlay(Box<crate::overlay::OverlayNamed>),
 }
 
 impl NamedGraphsSlot {
     /// Heap bytes the named-graph directory holds outside any cache: every
     /// walked entry's IRI and range, the walk buffer, and the directories of
     /// the graph indexes currently open (see [`GraphIndex::directory_bytes`]).
-    fn directory_bytes(&self) -> u64 {
+    pub(crate) fn directory_bytes(&self) -> u64 {
         match self {
             NamedGraphsSlot::Resident(v) => v
                 .iter()
@@ -4061,54 +4064,72 @@ impl NamedGraphsSlot {
                 bytes
             }
             NamedGraphsSlot::Quad(q) => q.directory_bytes(),
+            NamedGraphsSlot::Overlay(o) => o.directory_bytes(),
         }
     }
 
-    fn count(&self) -> usize {
+    pub(crate) fn count(&self) -> usize {
         match self {
             NamedGraphsSlot::Resident(v) => v.len(),
             NamedGraphsSlot::Lazy(l) => l.count(),
             NamedGraphsSlot::Quad(q) => q.count(),
+            NamedGraphsSlot::Overlay(o) => o.count(),
         }
     }
 
     /// `exhaustive` is the walk-demand hint (resident opens ignore it): see
     /// [`LazyNamedGraphs::ensure_meta`]. `dict` names the graphs of a quad
     /// index (their names are dictionary terms there).
-    fn name_at<'a>(&'a self, dict: &Dictionary, i: usize, exhaustive: bool) -> Option<&'a str> {
+    pub(crate) fn name_at<'a>(
+        &'a self,
+        dict: &Dictionary,
+        i: usize,
+        exhaustive: bool,
+    ) -> Option<&'a str> {
         match self {
             NamedGraphsSlot::Resident(v) => v.get(i).map(|(iri, _)| iri.as_str()),
             NamedGraphsSlot::Lazy(l) => l.name_at(i, exhaustive),
             NamedGraphsSlot::Quad(q) => q.name_at(dict, i, exhaustive),
+            NamedGraphsSlot::Overlay(o) => o.name_at(dict, i, exhaustive),
         }
     }
 
     /// [`name_at`](Self::name_at) without keeping the name: a quad-index walk
     /// over many graphs must not memoise one string per graph it passes.
-    fn name_owned(&self, dict: &Dictionary, i: usize, exhaustive: bool) -> Option<String> {
+    pub(crate) fn name_owned(
+        &self,
+        dict: &Dictionary,
+        i: usize,
+        exhaustive: bool,
+    ) -> Option<String> {
         match self {
             NamedGraphsSlot::Quad(q) => q.name_owned(dict, i, exhaustive),
+            NamedGraphsSlot::Overlay(o) => o.name_owned(dict, i, exhaustive),
             _ => self.name_at(dict, i, exhaustive).map(str::to_owned),
         }
     }
 
-    fn graph_at<'a>(
+    pub(crate) fn graph_at<'a>(
         &'a self,
         dict: &Dictionary,
         i: usize,
         exhaustive: bool,
     ) -> Option<(&'a str, &'a GraphIndex)> {
         match self {
-            NamedGraphsSlot::Resident(v) => v.get(i).map(|(iri, g)| (iri.as_str(), g)),
+            NamedGraphsSlot::Resident(v) => v.get(i).map(|(iri, g)| (iri.as_str(), &**g)),
             NamedGraphsSlot::Lazy(l) => l.graph_at(i, exhaustive),
             NamedGraphsSlot::Quad(q) => q.graph_at(dict, i, exhaustive),
+            NamedGraphsSlot::Overlay(o) => o.graph_at(dict, i, exhaustive),
         }
     }
 
-    fn find<'a>(&'a self, dict: &Dictionary, iri: &str) -> Option<&'a GraphIndex> {
+    pub(crate) fn find<'a>(&'a self, dict: &Dictionary, iri: &str) -> Option<&'a GraphIndex> {
         match self {
             NamedGraphsSlot::Quad(q) => q.find(dict, iri),
-            NamedGraphsSlot::Resident(v) => v.iter().find(|(name, _)| name == iri).map(|(_, g)| g),
+            NamedGraphsSlot::Overlay(o) => o.find(dict, iri),
+            NamedGraphsSlot::Resident(v) => {
+                v.iter().find(|(name, _)| name == iri).map(|(_, g)| &**g)
+            }
             NamedGraphsSlot::Lazy(l) => {
                 // Walk headers only until the IRI matches; decode just that
                 // graph's index. An absent IRI costs a full header walk — the
@@ -4124,8 +4145,9 @@ impl NamedGraphsSlot {
         }
     }
 
-    fn load_incomplete(&self) -> bool {
+    pub(crate) fn load_incomplete(&self) -> bool {
         match self {
+            NamedGraphsSlot::Overlay(o) => o.load_incomplete(),
             NamedGraphsSlot::Resident(v) => v.iter().any(|(_, g)| g.load_incomplete()),
             NamedGraphsSlot::Lazy(l) => {
                 if l.failed.load(std::sync::atomic::Ordering::Relaxed) {
@@ -4139,8 +4161,9 @@ impl NamedGraphsSlot {
         }
     }
 
-    fn reset_load_failures(&self) {
+    pub(crate) fn reset_load_failures(&self) {
         match self {
+            NamedGraphsSlot::Overlay(o) => o.reset_load_failures(),
             NamedGraphsSlot::Resident(v) => {
                 for (_, g) in v {
                     g.reset_load_failure();
@@ -4151,6 +4174,55 @@ impl NamedGraphsSlot {
                 l.for_each_opened(|g| g.reset_load_failure());
             }
             NamedGraphsSlot::Quad(q) => q.reset_load_failures(),
+        }
+    }
+
+    /// Cap the tile cache of the graphs that re-fault their tiles.
+    pub(crate) fn set_tile_cap(&self, cap: u64) {
+        match self {
+            NamedGraphsSlot::Lazy(lazy) => lazy.set_tile_cap(cap),
+            // Every quad-index view, and the tiles they share, re-fault
+            // through loaders — on every open path — so they take the cap too.
+            NamedGraphsSlot::Quad(q) => q.set_tile_cap(cap),
+            NamedGraphsSlot::Overlay(o) => o.set_tile_cap(cap),
+            NamedGraphsSlot::Resident(_) => {}
+        }
+    }
+
+    /// Drop graph `iri`'s decoded index, when it can be re-opened.
+    pub(crate) fn release(&mut self, dict: &Dictionary, iri: &str) {
+        match self {
+            NamedGraphsSlot::Lazy(lazy) => lazy.release(iri),
+            NamedGraphsSlot::Quad(q) => q.release(dict, iri),
+            NamedGraphsSlot::Overlay(o) => o.release(dict, iri),
+            NamedGraphsSlot::Resident(_) => {}
+        }
+    }
+
+    /// Graph `i`'s index as a handle the caller keeps: shared for a resident
+    /// graph, opened afresh (not memoised here) otherwise. What a graph with
+    /// local edits on top reads ([`crate::overlay`]).
+    pub(crate) fn graph_handle(&self, i: usize) -> Option<std::sync::Arc<GraphIndex>> {
+        match self {
+            NamedGraphsSlot::Resident(v) => v.get(i).map(|(_, g)| std::sync::Arc::clone(g)),
+            NamedGraphsSlot::Lazy(l) => {
+                l.ensure_meta(i, false)?;
+                let (_, range) = l.entry(i)?.meta.get()?;
+                l.open_graph(*range).map(std::sync::Arc::new)
+            }
+            NamedGraphsSlot::Quad(q) => q.transient_view(i, u64::MAX).map(std::sync::Arc::new),
+            NamedGraphsSlot::Overlay(_) => None,
+        }
+    }
+
+    /// The ordinal of the graph named `iri`: a dictionary lookup on a quad
+    /// index, a walk of the names otherwise.
+    pub(crate) fn ordinal_of(&self, dict: &Dictionary, iri: &str) -> Option<usize> {
+        match self {
+            NamedGraphsSlot::Quad(q) => q.ordinal_of_iri(dict, iri),
+            NamedGraphsSlot::Resident(v) => v.iter().position(|(name, _)| name == iri),
+            NamedGraphsSlot::Lazy(l) => (0..l.count()).find(|&i| l.name_at(i, false) == Some(iri)),
+            NamedGraphsSlot::Overlay(_) => None,
         }
     }
 
@@ -4173,6 +4245,9 @@ impl NamedGraphsSlot {
         }
         Ok(NamedGraphsSlot::Resident(if header.named_graphs_len > 0 {
             per_graph()?
+                .into_iter()
+                .map(|(iri, g)| (iri, std::sync::Arc::new(g)))
+                .collect()
         } else {
             Vec::new()
         }))
@@ -4182,8 +4257,8 @@ impl NamedGraphsSlot {
 /// A read-only, in-memory view over a `.rete` file image.
 pub struct Rete {
     header: Header,
-    dict: Dictionary,
-    index: std::sync::Arc<GraphIndex>,
+    pub(crate) dict: Dictionary,
+    pub(crate) index: std::sync::Arc<GraphIndex>,
     index_section_ranges: [ByteRange; NUM_PERMS],
     /// Per-permutation tile directories as absolute file ranges
     /// (`(min_a, max_a, compressed-tile range)`), for provenance. Empty for
@@ -4195,7 +4270,7 @@ pub struct Rete {
     labels: SectionSlot<crate::label_index::LabelIndex>,
     /// The SCHEMA section (kind 9), if any.
     schema: SectionSlot<crate::schema_section::SchemaMeta>,
-    named_graphs: NamedGraphsSlot,
+    pub(crate) named_graphs: NamedGraphsSlot,
     /// Raw bytes of the metadata section (empty if the file has none). The
     /// application layer decodes this (the CLI stores a JSON Dataset Card here).
     /// Only [`Rete::open`] populates it; [`Rete::open_ranged`] leaves it empty to
@@ -5268,6 +5343,11 @@ impl Rete {
     pub fn named_graph_transient(&self, i: usize) -> Option<GraphIndex> {
         match &self.named_graphs {
             NamedGraphsSlot::Quad(q) => q.transient_view(i, TRANSIENT_GRAPH_QUADS),
+            // A graph the edits do not touch is its base's.
+            NamedGraphsSlot::Overlay(o) => match o.untouched_base(i)? {
+                NamedGraphsSlot::Quad(q) => q.transient_view(i, TRANSIENT_GRAPH_QUADS),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -5877,13 +5957,7 @@ impl Rete {
         // cap; small resident ones stay unlimited (bounded by size + per-slot
         // release). Combined with `release_named_graph`, a many-graph dump holds
         // one graph's tiles at a time, each capped.
-        match &self.named_graphs {
-            NamedGraphsSlot::Lazy(lazy) => lazy.set_tile_cap(split.tile_cache),
-            // Every quad-index view, and the tiles they share, re-fault
-            // through loaders — on every open path — so they take the cap too.
-            NamedGraphsSlot::Quad(q) => q.set_tile_cap(split.tile_cache),
-            NamedGraphsSlot::Resident(_) => {}
-        }
+        self.named_graphs.set_tile_cap(split.tile_cache);
         if std::env::var("RETE_OPEN_DEBUG").is_ok() {
             eprintln!(
                 "[memory-budget] total={} dict_cache={} tile_cache={} block_cache={} fixed={:.1}MiB",
@@ -5963,11 +6037,7 @@ impl Rete {
     /// tile directory) on a later access — the same lazy contract as a chunk
     /// that was never faulted.
     pub fn release_named_graph(&mut self, iri: &str) {
-        match &mut self.named_graphs {
-            NamedGraphsSlot::Lazy(lazy) => lazy.release(iri),
-            NamedGraphsSlot::Quad(q) => q.release(&self.dict, iri),
-            NamedGraphsSlot::Resident(_) => {}
-        }
+        self.named_graphs.release(&self.dict, iri);
     }
 
     fn resolve_query_pattern(

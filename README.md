@@ -57,7 +57,8 @@ from a browser tab, a notebook or a shell.
 
 For local editing, multiple processes can open the same base, commit SPARQL
 updates through a SQLite WAL sidecar, and export a new standalone snapshot.
-This workflow fits graphs whose edited view fits in memory.
+Queries read the base lazily with the edits on top; only the edits are held
+in memory.
 [Local editing with the CLI and Rust](crates/rete-cli/README.md#direct-open-local-editing).
 
 For reasoning, rete

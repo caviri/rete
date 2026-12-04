@@ -34,7 +34,8 @@ floors, MSRV) never see binding-only changes.
 
 ```
 clients/python/
-  Cargo.toml               # cdylib `_rete`; pyo3 abi3-py39, rete-core, ureq
+  Cargo.toml               # cdylib `_rete`; pyo3 abi3-py39, rete-core, ureq,
+                           # rete-cli (native only: LocalGraph, see below)
   pyproject.toml           # maturin backend; the PyPI version lives HERE
   src/lib.rs               # bindings, mirroring the wasm Graph/RemoteGraph
   src/readers.rs           # Local (pread) / Http (rete-core's) / Py (callback) readers
@@ -54,6 +55,12 @@ Design invariants worth keeping:
   `http` (the CLI's HTTP reader: 16 in flight, coalesced, retried, bounded
   whole-body fallback); `AnyReader` must forward `concurrency()` as well as
   `read_many`, or the planner sees a serial reader.
+- `rete.open_local()` is `rete_cli::LocalGraph` bound as it is (`src/local.rs`),
+  so the CLI, Rust and Python edit one base through one SQLite sidecar. The
+  crate depends on `rete-cli` with `default-features = false` (no jemalloc: an
+  extension must not install a global allocator) and only off emscripten; the
+  Pyodide build never sees rusqlite. That dependency adds about 1.5 MB to the
+  wheel, and `python-test.yml` now also runs on `crates/rete-cli/**`.
 - The engine emits N-Triples tokens (`<iri>`); the pure-Python layer converts
   them to clean values everywhere (`Term`, `schema()`, `graph_names()`,
   searches). Keep new bindings consistent with that.
