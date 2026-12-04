@@ -216,3 +216,140 @@ fn failed_request_rolls_back_earlier_operations() {
     );
     assert_eq!(result["boolean"], false);
 }
+
+fn count(f: &common::Fixture, query: &str) -> usize {
+    let result = json(
+        rete()
+            .args(["local", "query"])
+            .arg(&f.rete)
+            .args([query, "--json"]),
+    );
+    result["results"]["bindings"].as_array().unwrap().len()
+}
+
+fn ask(f: &common::Fixture, query: &str) -> bool {
+    json(
+        rete()
+            .args(["local", "query"])
+            .arg(&f.rete)
+            .args([query, "--json"]),
+    )["boolean"]
+        .as_bool()
+        .unwrap()
+}
+
+fn update(f: &common::Fixture, text: &str) {
+    rete()
+        .args(["local", "update"])
+        .arg(&f.rete)
+        .arg(text)
+        .assert()
+        .success();
+}
+
+#[test]
+fn named_graphs_stay_separate_through_edits() {
+    let f = fixture();
+    update(
+        &f,
+        "INSERT DATA { <urn:a> <urn:p> 1 . GRAPH <urn:g> { <urn:a> <urn:p> 1 } }",
+    );
+    // Deleting from the default graph leaves the named copy, and the reverse.
+    update(&f, "DELETE DATA { <urn:a> <urn:p> 1 }");
+    assert!(!ask(&f, "ASK { <urn:a> <urn:p> 1 }"));
+    assert!(ask(&f, "ASK { GRAPH <urn:g> { <urn:a> <urn:p> 1 } }"));
+    // A base quad in a named graph can be removed and the edit survives reopening.
+    assert!(ask(
+        &f,
+        "ASK { GRAPH <http://example.test/people> { ?s ?p ?o } }"
+    ));
+    update(&f, "CLEAR GRAPH <http://example.test/people>");
+    assert!(!ask(
+        &f,
+        "ASK { GRAPH <http://example.test/people> { ?s ?p ?o } }"
+    ));
+    assert!(ask(
+        &f,
+        "ASK { <http://example.test/alice> <http://example.test/knows> ?o }"
+    ));
+    update(&f, "INSERT DATA { GRAPH <urn:h> { <urn:b> <urn:p> 2 } }");
+    update(
+        &f,
+        "DELETE { GRAPH ?g { ?s <urn:p> ?o } } WHERE { GRAPH ?g { ?s <urn:p> ?o } }",
+    );
+    assert_eq!(
+        count(&f, "SELECT * WHERE { GRAPH ?g { ?s <urn:p> ?o } }"),
+        0
+    );
+}
+
+#[test]
+fn blank_labels_are_scoped_to_their_insert_operation() {
+    let f = fixture();
+    // One request, two operations, one label: two nodes. Inside one operation
+    // the label is one node.
+    update(
+        &f,
+        "INSERT DATA { _:x <urn:a> 1 . _:x <urn:b> 2 }; INSERT DATA { _:x <urn:a> 3 }",
+    );
+    assert_eq!(count(&f, "SELECT DISTINCT ?s WHERE { ?s <urn:a> ?o }"), 2);
+    assert_eq!(
+        count(&f, "SELECT ?s WHERE { ?s <urn:a> ?o . ?s <urn:b> ?q }"),
+        1
+    );
+}
+
+#[test]
+fn reader_refuses_a_replaced_base() {
+    let f = fixture();
+    update(&f, "INSERT DATA { <urn:a> <urn:p> 1 }");
+    let other = f.write("different.nt", "<urn:d> <urn:p> <urn:b> .");
+    common::build(&other, &f.rete, &["--no-pyramid"]);
+    rete()
+        .args(["local", "query"])
+        .arg(&f.rete)
+        .arg("ASK { ?s ?p ?o }")
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("different base"));
+}
+
+#[test]
+fn many_writers_increment_without_losing_updates() {
+    let f = fixture();
+    update(&f, "INSERT DATA { <urn:a> <urn:n> 10 }");
+    let increment = "DELETE { <urn:a> <urn:n> ?old } INSERT { <urn:a> <urn:n> ?new }
+                     WHERE { <urn:a> <urn:n> ?old . BIND(?old + 1 AS ?new) }";
+    let writers: Vec<_> = (0..8)
+        .map(|_| {
+            Command::new(env!("CARGO_BIN_EXE_rete"))
+                .args(["local", "update"])
+                .arg(&f.rete)
+                .arg(increment)
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for mut writer in writers {
+        assert!(writer.wait().unwrap().success());
+    }
+    assert!(ask(&f, "ASK { <urn:a> <urn:n> 18 }"));
+    assert_eq!(count(&f, "SELECT ?n WHERE { <urn:a> <urn:n> ?n }"), 1);
+}
+
+#[test]
+fn embedded_export_writes_a_new_standalone_file() {
+    let f = fixture();
+    let graph = rete_cli::LocalGraph::open(&f.rete).unwrap();
+    graph.update("INSERT DATA { <urn:a> <urn:p> 1 }").unwrap();
+    let out = f.path("out.rete");
+    graph.export(&out).unwrap();
+    assert!(graph.export(&out).is_err(), "never overwrites");
+    let result = json(
+        rete()
+            .arg("sparql")
+            .arg(&out)
+            .args(["ASK { <urn:a> <urn:p> 1 }", "--json"]),
+    );
+    assert_eq!(result["boolean"], true);
+}

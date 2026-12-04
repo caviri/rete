@@ -65,20 +65,7 @@ impl LocalCommand {
                 render::print_query_output_warned(&result, &warnings, json);
             }
             Self::Snapshot { file, output } => {
-                let store = LocalGraph::open(&file)?.session()?.read()?;
-                let dir = output
-                    .parent()
-                    .filter(|p| !p.as_os_str().is_empty())
-                    .unwrap_or(Path::new("."));
-                let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-                if let Some(image) = store.image {
-                    use std::io::Write;
-                    temp.write_all(&image)?;
-                } else {
-                    std::io::copy(&mut std::fs::File::open(file)?, temp.as_file_mut())?;
-                }
-                temp.as_file().sync_all()?;
-                temp.persist_noclobber(output)?;
+                LocalGraph::open(&file)?.export(output)?;
             }
         }
         Ok(())
@@ -125,6 +112,27 @@ impl LocalGraph {
     /// Pin an immutable, queryable view of the latest committed state.
     pub fn snapshot(&self) -> anyhow::Result<rete_core::Rete> {
         Ok(self.session()?.read()?.rete)
+    }
+
+    /// Write the latest committed state to a new standalone `.rete` file.
+    /// Refuses to overwrite an existing path.
+    pub fn export(&self, output: impl AsRef<Path>) -> anyhow::Result<()> {
+        let output = output.as_ref();
+        let store = self.session()?.read()?;
+        let dir = output
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+        if let Some(image) = store.image {
+            use std::io::Write;
+            temp.write_all(&image)?;
+        } else {
+            std::io::copy(&mut std::fs::File::open(&self.base)?, temp.as_file_mut())?;
+        }
+        temp.as_file().sync_all()?;
+        temp.persist_noclobber(output)?;
+        Ok(())
     }
 
     /// Evaluate a SPARQL query on a fresh snapshot.
