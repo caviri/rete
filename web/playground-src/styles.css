@@ -739,13 +739,20 @@ label.file-button:hover {
 .sql-table:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sql-tname { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .sql-tcount { margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.sql-tstate { display: inline-block; margin-top: 2px; font-size: 10px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--ok); }
+.sql-tstate { display: inline-block; margin-top: 2px; font-size: 10px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--accent-dark); }
 .sql-cols { display: flex; flex-wrap: wrap; gap: 3px 8px; margin-top: 3px; }
 .sql-col { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; color: var(--muted); }
 .sql-col i { font-style: normal; opacity: .75; }
 .sql-read { margin: 0 0 8px; }
 .sql-result td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .sql-result td.sql-null { color: var(--muted); font-style: italic; }
+.sql-result { max-height: min(70vh, 760px); overflow: auto; }
+.sql-result thead th { position: sticky; top: 0; z-index: 1; }
+.sql-sentinel { height: 1px; }
+.sql-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 8px 0 0; }
+.sql-more { min-height: 30px; font-size: 12px; }
+#sqlModeRun.running { border-color: var(--line-strong); background: var(--surface); color: var(--ink); }
+#sqlModeRun.running:hover { background: var(--side); }
 
 /* Paginated entity table footer (HF dataset-viewer style): Prev / page info /
    Next, each page a lazy range fetch. */

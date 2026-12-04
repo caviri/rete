@@ -4631,6 +4631,13 @@ self.onmessage = function (e) {
   }
 
   // Drop the lazy engines on dataset switch (or cache delete) so they re-initialize.
+  // End a DuckDB worker that is inside one long step, where a cancel does not
+  // land. The next use starts a new one.
+  function killDuck() {
+    if (!_duck) return;
+    try { Promise.resolve(_duck.db.terminate()).catch(() => {}); } catch (e) { /* already gone */ }
+    _duck = null;
+  }
   function freeExploreEngines() {
     if (_duck) { try { _duck.conn.close(); _duck.db.terminate(); } catch (e) { /* already gone */ } _duck = null; }
     _sqlitePromise = null;
@@ -4956,7 +4963,8 @@ self.onmessage = function (e) {
   //   * DuckDB-Wasm, loaded from jsDelivr on the first Run, runs the SQL.
   // "Rows per table" caps how many subjects of a class are read.
   const SQLM_FUNCS = ["rete_tables", "rete_columns", "rete_table", "rete_sparql", "rete_triples"];
-  const SQLM_SHOW = 1000;   // result rows drawn in the page
+  const SQLM_KEEP = 100000; // result rows the page keeps; past them, only a count
+  const SQLM_PAGE = 200;    // result rows drawn at a time as the table scrolls
   const SQLM_BATCH = 1000;  // subjects per VALUES query
   const XSD_NS = "http://www.w3.org/2001/XMLSchema#";
   const SQLM_INT = new Set(["integer", "int", "long", "short", "byte", "nonNegativeInteger", "positiveInteger",
@@ -4972,7 +4980,8 @@ self.onmessage = function (e) {
     catalog: null, catalogP: null,
     duck: null, conn: null, fresh: true, meta: false,
     loaded: new Map(),    // table name -> { name, rows, of, complete, cap, cols: [{ name, type, pred }], blank }
-    seq: 0, running: false, filter: ""
+    seq: 0, running: false, filter: "",
+    capSet: false         // the person chose Rows per table: keep it across graphs
   };
 
   const sqlmStrip = (t) => String(t == null ? "" : t).replace(/^<|>$/g, "");
@@ -5005,6 +5014,9 @@ self.onmessage = function (e) {
     if (key !== sqlm.key) {
       sqlm.key = key; sqlm.catalog = null; sqlm.catalogP = null;
       sqlm.loaded.clear(); sqlm.meta = false; sqlm.fresh = true; sqlm.filter = "";
+      // Rows per table: all of a graph in memory is cheap to read, a remote
+      // file pays range requests per row.
+      if (!sqlm.capSet && key && $("sqlCap")) $("sqlCap").value = state.remote ? "1000" : "10000";
     }
     return key;
   }
@@ -5448,40 +5460,96 @@ self.onmessage = function (e) {
     for (let j = 0; j < res.numRows; j++) rows.push(vecs.map((v) => sqlmCell(v ? v.get(j) : null)));
     return { cols, types: res.schema.fields.map((f) => String(f.type)), rows };
   }
-  // A query's result for the page: DuckDB names the types (DESCRIBE), and casts
-  // what JavaScript can't hold as is (BIGINT, DECIMAL, dates, LISTs…) to text.
-  async function sqlmSelect(conn, stmt) {
-    let desc = null;
+
+  // A result is kept as the Arrow batches DuckDB sends, up to `keep` rows; a
+  // row becomes JavaScript values only when it is drawn or returned.
+  function sqlmBegin(out, schema, types) {
+    out.cols = schema.fields.map((f) => f.name);
+    out.types = types || schema.fields.map((f) => String(f.type));
+    out.batches = [];
+    out.held = 0;
+    out.seen = 0;
+    out.total = null;
+  }
+  function sqlmHold(out, b, keep) {
+    out.seen += b.numRows;
+    const take = Math.min(b.numRows, keep - out.held);
+    if (take <= 0) return;
+    out.batches.push({ start: out.held, n: take, vecs: out.cols.map((_c, i) => b.getChildAt(i)) });
+    out.held += take;
+  }
+  function sqlmRow(out, i) {
+    let k = out.at || 0;
+    if (!out.batches[k] || out.batches[k].start > i) k = 0;
+    while (k < out.batches.length && out.batches[k].start + out.batches[k].n <= i) k++;
+    out.at = k;
+    const b = out.batches[k];
+    return b.vecs.map((v) => sqlmCell(v ? v.get(i - b.start) : null));
+  }
+  function sqlmRows(out, n) {
+    const rows = [];
+    for (let i = 0; i < Math.min(n, out.held); i++) rows.push(sqlmRow(out, i));
+    return rows;
+  }
+  // A query's result for the page, streamed: DuckDB names the types
+  // (DESCRIBE), and casts what JavaScript can't hold as is (BIGINT, DECIMAL,
+  // dates, LISTs…) to text. `sink.onBatch` hears of every batch as it lands.
+  // Past `sink.keep` rows the stream is left and the rest only counted.
+  async function sqlmSelect(conn, stmt, out, sink) {
+    let text = stmt, types = null, desc = null;
     try { desc = sqlmArrow(await conn.query(`DESCRIBE ${stmt}`)); } catch (_e) { desc = null; }
     if (desc) {
       const ni = desc.cols.indexOf("column_name"), ti = desc.cols.indexOf("column_type");
-      const names = desc.rows.map((r) => String(r[ni])), types = desc.rows.map((r) => String(r[ti]));
+      const names = desc.rows.map((r) => String(r[ni])), ts = desc.rows.map((r) => String(r[ti]));
       if (ni >= 0 && ti >= 0 && names.length && new Set(names.map((x) => x.toLowerCase())).size === names.length) {
         const plain = /^(VARCHAR|BOOLEAN|DOUBLE|FLOAT|INTEGER|SMALLINT|TINYINT|UTINYINT|USMALLINT|UINTEGER)$/;
-        const sel = names.map((c, i) => (plain.test(types[i]) ? sqlmIdent(c) : `CAST(${sqlmIdent(c)} AS VARCHAR) AS ${sqlmIdent(c)}`)).join(", ");
-        const out = sqlmArrow(await conn.query(`SELECT ${sel} FROM (\n${stmt}\n) AS __q LIMIT ${SQLM_SHOW + 1}`));
-        out.types = types;
-        out.total = out.rows.length;
-        if (out.rows.length > SQLM_SHOW) {
-          out.rows.length = SQLM_SHOW;
-          out.total = Number(sqlmArrow(await conn.query(`SELECT count(*)::VARCHAR FROM (\n${stmt}\n) AS __q`)).rows[0][0]);
-        }
-        return out;
+        const sel = names.map((c, i) => (plain.test(ts[i]) ? sqlmIdent(c) : `CAST(${sqlmIdent(c)} AS VARCHAR) AS ${sqlmIdent(c)}`)).join(", ");
+        text = `SELECT ${sel} FROM (\n${stmt}\n) AS __q`;
+        types = ts;
       }
     }
-    return sqlmPlain(await conn.query(stmt));
-  }
-  function sqlmPlain(res) {
-    const out = sqlmArrow(res);
-    out.total = out.rows.length;
-    if (out.rows.length > SQLM_SHOW) out.rows.length = SQLM_SHOW;
+    if (out.stop) throw sqlmStopped();
+    const reader = await conn.send(text);
+    if (!reader.schema) await reader.open();   // the schema is read on open
+    sqlmBegin(out, reader.schema, types);
+    sink.onBatch(out);
+    let more = false;
+    for await (const b of reader) {
+      if (out.stop) break;
+      sqlmHold(out, b, sink.keep);
+      sink.onBatch(out);
+      if (out.seen > out.held) { more = true; break; }
+    }
+    if (out.stop) { out.stopped = true; return out; }
+    out.total = out.seen;
+    if (more) {
+      sink.onBatch(out, "counting the rows…");
+      try { out.total = Number(sqlmArrow(await conn.query(`SELECT count(*)::VARCHAR FROM (\n${stmt}\n) AS __q`)).rows[0][0]); }
+      catch (_e) { out.total = null; out.more = true; }
+    }
     return out;
+  }
+  // A statement that is not a query (SHOW, PRAGMA, CREATE…): its whole result.
+  function sqlmPlain(res, out, keep) {
+    sqlmBegin(out, res.schema);
+    (res.batches || []).forEach((b) => sqlmHold(out, b, keep));
+    out.total = out.seen;
+    return out;
+  }
+  function sqlmStopped() {
+    const e = new Error("stopped");
+    e.sqlmStopped = true;
+    return e;
   }
 
   // Run SQL: read the tables and the SPARQL it names into DuckDB, then run it.
   // `sql` may be a function of the catalog that returns the text once the
   // tables in its `needs` are read (an example whose text depends on a type).
-  async function sqlmExecute(sql, cap, stats, progress) {
+  // The result streams into `out` (see sqlmSelect); `sink` defaults to keeping
+  // SQLM_KEEP rows and hearing nothing.
+  async function sqlmExecute(sql, cap, stats, progress, sink, out) {
+    sink = Object.assign({ keep: SQLM_KEEP, onBatch: () => {} }, sink || {});
+    out = out || {};
     const cat = await sqlmCatalog();
     progress(sqlm.duck ? "starting…" : "starting DuckDB-Wasm (the first run loads it from jsDelivr)…");
     const conn = await sqlmDuck();
@@ -5532,74 +5600,186 @@ self.onmessage = function (e) {
     const stmts = sqlmStatements(text);
     if (!stmts.length) throw new Error("no SQL to run");
     progress("running SQL…");
-    for (let i = 0; i < stmts.length - 1; i++) await conn.query(stmts[i].text);
-    const last = stmts[stmts.length - 1];
-    const out = /^(select|with|from|values|table|pivot|unpivot|\()$/.test(last.head)
-      ? await sqlmSelect(conn, last.text) : sqlmPlain(await conn.query(last.text));
     out.tables = [...need].map((t) => sqlm.loaded.get(t.name)).filter(Boolean);
     out.sql = sql;
+    for (let i = 0; i < stmts.length - 1; i++) await conn.query(stmts[i].text);
+    const last = stmts[stmts.length - 1];
+    if (/^(select|with|from|values|table|pivot|unpivot|\()$/.test(last.head)) await sqlmSelect(conn, last.text, out, sink);
+    else {
+      sqlmPlain(await conn.query(last.text), out, sink.keep);
+      sink.onBatch(out);
+    }
     return out;
   }
 
-  function sqlmRender(out, ms, stats) {
-    const num = /INT|DOUBLE|FLOAT|DECIMAL|NUMERIC|REAL/;
-    const cell = (v, i) => {
-      if (v == null) return `<td class="sql-null">NULL</td>`;
-      const s = String(v);
-      return `<td${out.types && num.test(out.types[i]) && !/\[\]$/.test(out.types[i]) ? ' class="num"' : ""}` +
-        `${s.length > 120 ? ` title="${esc(s.slice(0, 2000))}"` : ""}>${esc(shorten(s, 120))}</td>`;
-    };
-    const head = `<tr>${out.cols.map((c, i) => `<th title="${esc(out.types ? out.types[i] : "")}">${esc(c)}</th>`).join("")}</tr>`;
-    const body = out.rows.map((r) => `<tr>${r.map(cell).join("")}</tr>`).join("");
+  // The result in the page. The pane is built once the columns are known, and
+  // rows are drawn SQLM_PAGE at a time: the first page as soon as it arrives,
+  // the next as the table is scrolled to its end (or "Show more" is pressed).
+  function sqlmTd(out, v, i) {
+    if (v == null) return `<td class="sql-null">NULL</td>`;
+    const s = String(v), t = out.types && out.types[i];
+    return `<td${t && /INT|DOUBLE|FLOAT|DECIMAL|NUMERIC|REAL/.test(t) && !/\[\]$/.test(t) ? ' class="num"' : ""}` +
+      `${s.length > 120 ? ` title="${esc(s.slice(0, 2000))}"` : ""}>${esc(shorten(s, 120))}</td>`;
+  }
+  function sqlmView(out) {
+    if (sqlm.io) { sqlm.io.disconnect(); sqlm.io = null; }
+    const box = $("sqlModeOut");
     const read = (out.tables || []).map((t) => {
       const part = t.complete ? `all ${t.rows.toLocaleString()} rows` : `${t.rows.toLocaleString()} of ${t.of.toLocaleString()} rows`;
       return `<b>${esc(t.name)}</b> ${part}` + (t.blank ? ` (${t.blank} with a blank-node id and no columns)` : "");
     });
     const cut = (out.tables || []).some((t) => !t.complete);
-    $("sqlModeOut").innerHTML =
-      (read.length ? `<p class="microcopy sql-read">Read from the graph: ${read.join(", ")}.` +
-        (cut ? " Raise <b>Rows per table</b> to read more; a remote file reads more ranges." : "") + `</p>` : "") +
-      (out.cols.length
-        ? `<div class="tbl sql-result"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>` +
-          (out.total > out.rows.length ? `<p class="microcopy">The first ${out.rows.length.toLocaleString()} of ${out.total.toLocaleString()} rows are shown.</p>` : "")
-        : `<p class="microcopy">Done. The statement returned no columns.</p>`);
-    $("sqlModeMeta").textContent = `${out.total.toLocaleString()} row${out.total === 1 ? "" : "s"} · ${ms.toFixed(0)} ms` +
-      (stats.requests ? ` · ${formatBytes(stats.bytes)} in ${stats.requests} range request${stats.requests === 1 ? "" : "s"}` : "");
-    updateResultVisibility();
+    const readHtml = read.length ? `<p class="microcopy sql-read">Read from the graph: ${read.join(", ")}.` +
+      (cut ? " Raise <b>Rows per table</b> to read more; a remote file reads more ranges." : "") + `</p>` : "";
+    if (!out.cols.length) {
+      box.innerHTML = readHtml + `<p class="microcopy">Done. The statement returned no columns.</p>`;
+      out.view = { none: true };
+      return;
+    }
+    const head = `<tr>${out.cols.map((c, i) => `<th title="${esc(out.types ? out.types[i] : "")}">${esc(c)}</th>`).join("")}</tr>`;
+    box.innerHTML = readHtml +
+      `<div class="tbl sql-result"><table><thead>${head}</thead><tbody></tbody></table><div class="sql-sentinel"></div></div>` +
+      `<p class="microcopy sql-foot hidden"><button type="button" class="secondary sql-more hidden"></button><span class="sql-note"></span></p>`;
+    const v = out.view = {
+      tbody: box.querySelector(".sql-result tbody"), foot: box.querySelector(".sql-foot"),
+      more: box.querySelector(".sql-more"), note: box.querySelector(".sql-note"), drawn: 0, want: SQLM_PAGE
+    };
+    v.more.onclick = () => { v.want = v.drawn + SQLM_PAGE; sqlmDraw(out); };
+    if (typeof IntersectionObserver === "function") {
+      const sentinel = box.querySelector(".sql-sentinel");
+      const io = sqlm.io = new IntersectionObserver((es) => {
+        if (!es.some((e) => e.isIntersecting) || v.drawn >= out.held || !v.tbody.isConnected) return;
+        v.want = v.drawn + SQLM_PAGE;
+        sqlmDraw(out);
+        // Observing again reports the sentinel once more: a page that did not
+        // push it out of sight draws the next one.
+        io.unobserve(sentinel);
+        io.observe(sentinel);
+      }, { root: box.querySelector(".sql-result"), rootMargin: "0px 0px 400px 0px" });
+      io.observe(sentinel);
+    }
+  }
+  function sqlmDraw(out) {
+    const v = out.view;
+    if (!v || v.none) return;
+    const upTo = Math.min(v.want, out.held);
+    if (upTo > v.drawn) {
+      let html = "";
+      for (let i = v.drawn; i < upTo; i++) html += `<tr>${sqlmRow(out, i).map((c, j) => sqlmTd(out, c, j)).join("")}</tr>`;
+      v.tbody.insertAdjacentHTML("beforeend", html);
+      v.drawn = upTo;
+    }
+    const left = out.held - v.drawn;
+    v.more.classList.toggle("hidden", left <= 0);
+    if (left > 0) v.more.textContent = `Show ${Math.min(left, SQLM_PAGE).toLocaleString()} more (${left.toLocaleString()} not drawn)`;
+    let note = "";
+    if (out.stopped) note = `Stopped after ${out.seen.toLocaleString()} row${out.seen === 1 ? "" : "s"}.`;
+    else if (out.done && (out.more || (out.total != null && out.total > out.held))) {
+      note = `The page keeps the first ${out.held.toLocaleString()}` +
+        (out.total != null ? ` of ${out.total.toLocaleString()} rows` : " rows") + `; a LIMIT or a WHERE shows the others.`;
+    }
+    v.note.textContent = note;
+    v.foot.classList.toggle("hidden", left <= 0 && !note);
+  }
+  function sqlmMeta(out, ms, stats, phase) {
+    const n = (x) => x.toLocaleString(), s = (x) => (x === 1 ? "" : "s");
+    let text;
+    if (out.done) {
+      const total = out.total != null ? out.total : out.seen;
+      text = (out.stopped ? `${n(out.seen)} row${s(out.seen)}, stopped` : `${n(total)}${out.more ? "+" : ""} row${s(total)}`) + ` · ${ms.toFixed(0)} ms`;
+    } else if (phase) text = `${n(out.held)} rows read · ${phase}`;
+    else text = out.seen ? `${n(out.seen)} row${s(out.seen)} so far…` : "reading the result…";
+    if (stats.requests) text += ` · ${formatBytes(stats.bytes)} in ${stats.requests} range request${s(stats.requests)}`;
+    $("sqlModeMeta").textContent = text;
   }
 
   // The Run button (and Ctrl+Enter, and the agent's sql_query while it is
-  // followed): progress, then the result or the error, in the page.
+  // followed): progress, then the result as it streams in, or the error. While
+  // it runs the button is Stop.
   async function runSqlMode(sqlOrBuilder) {
     if (sqlm.running) return null;
     const sql = sqlOrBuilder != null ? sqlOrBuilder : $("sqlQ").value.trim();
     if (!sql) return null;
     sqlm.running = true;
-    $("sqlModeRun").disabled = true;
+    const btn = $("sqlModeRun");
+    btn.textContent = "Stop";
+    btn.classList.add("running");
     $("sqlModeMeta").textContent = "";
-    const out = $("sqlModeOut");
+    const pane = $("sqlModeOut");
+    const res = sqlm.out = { stop: false };
+    res.halted = new Promise((_ok, no) => { res.halt = () => no(sqlmStopped()); });
+    res.halted.catch(() => {});
+    // Progress until the result starts. Every step of a table read reports
+    // here, so this is also where a Stop during the reads is noticed.
     const progress = (s) => {
-      const cap = out.querySelector(".netspin .ns-cap");
-      if (cap) cap.textContent = s; else out.innerHTML = netSpinner(s);
+      if (res.stop) throw sqlmStopped();
+      const cap = pane.querySelector(".netspin .ns-cap");
+      if (cap) cap.textContent = s; else pane.innerHTML = netSpinner(s);
     };
     progress("starting…");
     updateResultVisibility();
     const stats = { bytes: 0, requests: 0 };
     const t0 = performance.now();
+    const sink = res.sink = {
+      keep: SQLM_KEEP,
+      onBatch: (o, phase) => {
+        if (!o.view) sqlmView(o);
+        sqlmDraw(o);
+        sqlmMeta(o, performance.now() - t0, stats, phase);
+      }
+    };
     try {
-      const res = await sqlmExecute(sql, sqlmCap(), stats, progress);
-      sqlmRender(res, performance.now() - t0, stats);
-      res.ms = Math.round(performance.now() - t0);
-      res.stats = stats;
+      const work = sqlmExecute(sql, sqlmCap(), stats, progress, sink, res);
+      work.catch(() => {});
+      await Promise.race([work, res.halted]);
       return res;
     } catch (e) {
-      showError("sqlModeOut", "SQL failed: " + String(e && e.message || e));
-      throw e;
+      if (!res.stop) {
+        res.failed = true;
+        showError("sqlModeOut", "SQL failed: " + String(e && e.message || e));
+        throw e;
+      }
+      res.stopped = true;
+      if (!res.cols) {
+        pane.innerHTML = `<p class="microcopy">Stopped before the result.` +
+          (res.killed ? " DuckDB was busy with one long step, so it was restarted; the tables are read again on the next run." : "") + `</p>`;
+      }
+      return res;
     } finally {
+      res.ms = Math.round(performance.now() - t0);
+      res.stats = stats;
+      res.done = true;
+      if (res.failed) $("sqlModeMeta").textContent = "";
+      else if (res.cols) { sqlmDraw(res); sqlmMeta(res, performance.now() - t0, stats); }
+      else if (res.stopped) $("sqlModeMeta").textContent = `stopped · ${res.ms} ms`;
       sqlm.running = false;
-      $("sqlModeRun").disabled = false;
+      sqlm.out = null;
+      btn.textContent = "Run SQL";
+      btn.classList.remove("running");
       renderSqlTables();
     }
+  }
+  // Stop the page's run. Table reads stop at their next step and a streaming
+  // result keeps the rows it has. A query DuckDB is still working on is
+  // cancelled; DuckDB only sees a cancel between steps of its work, so when it
+  // has not answered within 1.5 s its worker is ended (the tables go with it).
+  async function stopSqlMode() {
+    const res = sqlm.out;
+    if (!res || res.stop) return;
+    res.stop = true;
+    $("sqlModeMeta").textContent = "stopping…";
+    const conn = sqlm.conn;
+    if (!conn || !_duck || sqlm.duck !== _duck) return;
+    const answered = await Promise.race([
+      conn.cancelSent().then(() => true, () => true),
+      new Promise((ok) => setTimeout(() => ok(false), 1500)),
+    ]);
+    if (answered || sqlm.out !== res) return;
+    killDuck();
+    sqlm.duck = null; sqlm.conn = null; sqlm.fresh = true;
+    sqlm.loaded.clear(); sqlm.meta = false;
+    res.killed = true;
+    res.halt();
   }
 
   // The sidebar: the tables, largest first, with their columns (and types once
@@ -13102,7 +13282,8 @@ function cardCostHtml(cost) {
     $("fileInput").onchange = (e) => loadFromFile(e.target.files[0]);
     $("shareBtn").onclick = shareUrl;
     $("shaclRun").onclick = runShacl;
-    $("sqlModeRun").onclick = () => runSqlMode().catch(() => {});
+    $("sqlModeRun").onclick = () => (sqlm.running ? stopSqlMode() : runSqlMode().catch(() => {}));
+    $("sqlCap").onchange = () => { sqlm.capSet = true; };
     // SHACL Table/Text view toggle — the format select only applies to Text view.
     $$("#shaclView button").forEach((b) => {
       b.onclick = () => {
@@ -13776,6 +13957,7 @@ function cardCostHtml(cost) {
   }
   function mcpNote(out) {
     if (!out || typeof out !== "object") return "";
+    if (out.stopped) return "stopped" + (Array.isArray(out.rows) && out.rows.length ? " after " + out.rows.length + " rows" : "");
     if (Array.isArray(out.rows)) return out.rows.length + " of " + (out.total != null ? out.total : out.rows.length) + " rows";
     if (out.kind === "ask") return "ASK " + out.boolean;
     if (Array.isArray(out.triples)) return out.triples.length + " triples";
@@ -14185,6 +14367,8 @@ function cardCostHtml(cost) {
           const sql = String((a && a.sql) || "").trim();
           if (!sql) throw new Error("sql is empty.");
           const lim = mcpInt(a && a.limit, 50, 500);
+          // The graph's own default first (a new graph sets one), then the agent's.
+          sqlmSync();
           if (a && a.rows_per_table) $("sqlCap").value = String(a.rows_per_table);
           if (!(await mcpWait(() => !sqlm.running, 30000))) throw new Error("The SQL tab is busy with another query.");
           let res;
@@ -14196,20 +14380,25 @@ function cardCostHtml(cost) {
           } else {
             const stats = { bytes: 0, requests: 0 };
             const t0 = performance.now();
-            res = await sqlmExecute(sql, sqlmCap(), stats, () => {});
+            // Only the rows returned are kept; the rest are counted.
+            sqlm.running = true;
+            try { res = await sqlmExecute(sql, sqlmCap(), stats, () => {}, { keep: lim }); }
+            finally { sqlm.running = false; }
             res.ms = Math.round(performance.now() - t0);
             res.stats = stats;
             renderSqlTables();
           }
           if (!res) throw new Error("The SQL tab is busy with another query.");
-          const rows = res.rows.slice(0, lim).map((r) => r.map((v) => (typeof v === "string" ? mcpClip(v, 600) : v)));
-          const fit = mcpFit(rows, (x) => ({ columns: res.cols, rows: x }));
+          const rows = sqlmRows(res, lim).map((r) => r.map((v) => (typeof v === "string" ? mcpClip(v, 600) : v)));
+          const fit = mcpFit(rows, (x) => ({ columns: res.cols || [], rows: x }));
           const out = {
-            columns: res.cols, types: res.types, rows: fit.items, returned: fit.items.length, total: res.total,
+            columns: res.cols || [], types: res.types || [], rows: fit.items, returned: fit.items.length,
+            total: res.total != null ? res.total : null,
             tables: (res.tables || []).map((t) => ({ table: t.name, rowsRead: t.rows, rowsInClass: t.of, complete: t.complete })),
             ms: res.ms
           };
-          if (fit.items.length < res.total) out.truncated = true;
+          if (res.total == null || fit.items.length < res.total) out.truncated = true;
+          if (res.stopped) out.stopped = true;
           if (res.stats && res.stats.requests) { out.bytesRead = res.stats.bytes; out.requests = res.stats.requests; }
           if (mcpFollowOn()) out.shownInPage = true;
           return out;

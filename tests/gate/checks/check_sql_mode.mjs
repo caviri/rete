@@ -60,7 +60,8 @@ const main = async () => {
 
   // A click on a table queries it in the page.
   await page.click("#sqlTables .sql-table");
-  await page.waitForFunction(() => /row/.test(document.getElementById("sqlModeMeta").textContent) || document.querySelector("#sqlModeOut .error-box"), null, { timeout: 120000 });
+  await page.waitForFunction(() => (/row/.test(document.getElementById("sqlModeMeta").textContent) && !document.getElementById("sqlModeRun").classList.contains("running")) ||
+    document.querySelector("#sqlModeOut .error-box"), null, { timeout: 120000 });
   const shown = await page.evaluate(() => ({
     meta: document.getElementById("sqlModeMeta").textContent,
     head: [...document.querySelectorAll("#sqlModeOut thead th")].map((e) => e.textContent),
@@ -78,7 +79,7 @@ const main = async () => {
   // Every example chip runs.
   for (let i = 0; i < side.chips.length; i++) {
     await page.click(`#sqlModeExamples .ex-quick-chip[data-i="${i}"]`);
-    await page.waitForFunction(() => document.getElementById("sqlModeRun").disabled === false && !document.querySelector("#sqlModeOut .netspin"), null, { timeout: 120000 });
+    await page.waitForFunction(() => !document.getElementById("sqlModeRun").classList.contains("running") && !document.querySelector("#sqlModeOut .netspin"), null, { timeout: 120000 });
     const ex = await page.evaluate(() => ({ err: (document.querySelector("#sqlModeOut .error-box") || {}).textContent || "", meta: document.getElementById("sqlModeMeta").textContent }));
     check(!ex.err && /row/.test(ex.meta), `example ${side.chips[i]} runs: ${ex.err.slice(0, 200)}`);
   }
@@ -151,6 +152,44 @@ GROUP BY 1 ORDER BY 1`);
   r = await call("run_tab");
   check(r.v && r.v.finished && /Compilers/.test(r.v.shown) && /3 rows/.test(await page.evaluate(() => document.getElementById("sqlModeMeta").textContent)),
     "run_tab in SQL: " + JSON.stringify(r).slice(0, 200));
+
+  // A long result streams: the first rows are drawn, the rest as the table
+  // scrolls; past 100,000 rows the page keeps the first ones and counts.
+  r = await sql("SELECT range AS n FROM range(250000)", { limit: 5 });
+  check(r.v && r.v.returned === 5 && r.v.total === 250000 && r.v.truncated && r.v.rows[4][0] === "4", "a long result: " + JSON.stringify(r).slice(0, 200));
+  const view = () => page.evaluate(() => ({
+    rows: document.querySelectorAll("#sqlModeOut tbody tr").length,
+    last: (document.querySelector("#sqlModeOut tbody tr:last-child td") || {}).textContent,
+    more: (document.querySelector("#sqlModeOut .sql-more:not(.hidden)") || {}).textContent || "",
+    note: (document.querySelector("#sqlModeOut .sql-note") || {}).textContent || "",
+    meta: document.getElementById("sqlModeMeta").textContent,
+  }));
+  let v = await view();
+  check(v.rows === 200 && v.last === "199" && /Show 200 more \(99,800 not drawn\)/.test(v.more) && /first 100,000 of 250,000 rows/.test(v.note) && /^250,000 rows/.test(v.meta),
+    "the first 200 rows are drawn: " + JSON.stringify(v));
+  await page.evaluate(() => { const box = document.querySelector("#sqlModeOut .sql-result"); if (box) box.scrollTop = box.scrollHeight; });
+  await page.waitForFunction(() => document.querySelectorAll("#sqlModeOut tbody tr").length > 200, null, { timeout: 10000 }).catch(() => {});
+  v = await view();
+  check(v.rows > 200 && v.rows % 200 === 0, "scrolling to the end draws more: " + JSON.stringify(v));
+  const before = v.rows;
+  if (v.more) await page.click("#sqlModeOut .sql-more");
+  v = await view();
+  check(v.rows === before + 200 && v.last === String(before + 199), "Show more draws the next 200: " + JSON.stringify(v));
+
+  // Stop: a query DuckDB is still working on is cancelled, and the next runs.
+  await page.evaluate(() => {
+    window.__slow = window.retePlaygroundTools.call("sql_query", { sql: "SELECT sum(a.range * b.range) FROM range(300000) a, range(300000) b" })
+      .then((v) => ({ v }), (e) => ({ err: String(e.message || e) }));
+  });
+  await page.waitForFunction(() => document.getElementById("sqlModeRun").textContent === "Stop", null, { timeout: 30000 });
+  await page.waitForTimeout(1500);
+  const t0 = Date.now();
+  await page.click("#sqlModeRun");
+  r = await page.evaluate(() => Promise.race([window.__slow, new Promise((ok) => setTimeout(() => ok({ err: "still running 30 s after Stop" }), 30000))]));
+  const stopMeta = await page.evaluate(() => ({ meta: document.getElementById("sqlModeMeta").textContent, run: document.getElementById("sqlModeRun").textContent }));
+  check(r.v && r.v.stopped && /stopped/.test(stopMeta.meta) && stopMeta.run === "Run SQL", `Stop ends the run (${Date.now() - t0} ms): ` + JSON.stringify([r, stopMeta]).slice(0, 300));
+  r = await sql("SELECT 42 AS n");
+  same(r, ["42"], "a query after a Stop");
 
   // Another graph drops the tables of the last one.
   r = await call("open_dataset", { key: "linked-jazz" });

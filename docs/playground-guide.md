@@ -88,8 +88,16 @@ sidebar lists the tables, largest first; click one to query it.
 A query reads the tables it names from the graph and loads them into
 [DuckDB-Wasm](https://duckdb.org/docs/api/wasm/overview), which runs the SQL in
 the page. DuckDB-Wasm loads from jsDelivr on the first run. **Rows per table**
-sets how many subjects of each class are read, 1,000 at first. On a remote file
-each table costs range requests, and the result line shows the bytes.
+sets how many subjects of each class are read: 10,000 at first for a graph in
+memory, 1,000 for a remote file, where each table costs range requests. The
+result line shows the bytes read.
+
+The result streams in: the first rows show as soon as DuckDB sends them, and
+more are drawn, 200 at a time, as you scroll the table. The page keeps the
+first 100,000 rows and counts the rest. While a query runs, **Run SQL** becomes
+**Stop**. A query DuckDB is still working on is cancelled. If DuckDB does not
+answer within a second and a half, it is restarted, and the tables are read
+again on the next run.
 
 The extension's functions work here too, so a query moves between the page and
 DuckDB:
