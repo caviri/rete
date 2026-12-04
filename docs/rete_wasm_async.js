@@ -1945,6 +1945,47 @@ let wasm_bindgen = (function(exports) {
     exports.communities = communities;
 
     /**
+     * Translate a read-only **Cypher subset** query to SPARQL — the translator
+     * behind `rete cypher` (see `rete_core::cypher`). Nothing is evaluated: run the
+     * returned SPARQL like any other query. Throws with a readable message when the
+     * query is outside the subset or a name cannot be resolved.
+     *
+     * `names` is JSON saying how labels, relationship types and properties become
+     * IRIs (`""` is the same as `{}`):
+     * - `{"base": "http://ex/"}` or `{}`: a bare name `X` is `<base + X>`.
+     * - `{"classes": [...], "predicates": [...]}`: names are looked up among these
+     *   IRIs (a schema's classes and predicates) by local name, then by
+     *   `"labels": {iri: label}`, exact first, then ignoring case and punctuation.
+     *   `"typePredicate"` sets what a label types with (default `rdf:type`).
+     * @param {string} query
+     * @param {string} names
+     * @returns {string}
+     */
+    function cypher_to_sparql(query, names) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(names, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            const ret = wasm.cypher_to_sparql(ptr0, len0, ptr1, len1);
+            var ptr3 = ret[0];
+            var len3 = ret[1];
+            if (ret[3]) {
+                ptr3 = 0; len3 = 0;
+                throw takeObject(ret[2]);
+            }
+            deferred4_0 = ptr3;
+            deferred4_1 = len3;
+            return getStringFromWasm0(ptr3, len3);
+        } finally {
+            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+        }
+    }
+    exports.cypher_to_sparql = cypher_to_sparql;
+
+    /**
      * The file's byte layout, for the playground's byte-map view. JSON:
      * `{ "fileLength": N, "segments": [ { "kind", "label", "offset", "len" } ] }`
      * — segments sorted by offset; uncovered bytes are container framing.

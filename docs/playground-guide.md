@@ -114,6 +114,30 @@ In the page they read the open graph, so a file argument, as in
 read; it does not reach into the graph. Write the filter in SPARQL with
 `rete_sparql` when the table is larger than the rows you can read.
 
+## Ask in Cypher {#cypher}
+
+The **Cypher** tab takes a small read-only subset of Cypher:
+`MATCH … [WHERE …] RETURN … [LIMIT n]`. The playground translates it to
+SPARQL and runs that through the same console, so the outputs, Cancel,
+History and the cost line all work as they do for SPARQL.
+
+Names come from the open dataset's schema. A label such as `Person` matches
+a class, and a relationship or property such as `knows` or `name` matches a
+predicate, by its local name or its label. The sidebar lists the names you
+can use; click one to insert it. A name the schema does not have, or one
+that fits two terms, is an error that says which names exist. Any IRI works
+in backticks: ``(n:`http://xmlns.com/foaf/0.1/Person`)``.
+
+The examples are built from the dataset's own classes and relations. Under
+the editor you can see the SPARQL that each query becomes; **Open in SPARQL
+console** carries it over so you can go on from there. A link to the tab
+keeps the query: `#dataset=scholar&mode=cypher&cq=MATCH (n) RETURN n LIMIT 5`.
+
+Writes, `OPTIONAL MATCH`, `WITH`, aggregations, `ORDER BY` and relationship
+properties are not supported, and the error message says so. See
+[Could it speak Cypher too?](compatibility.md#could-it-speak-cypher-too) for
+the whole subset.
+
 ## Read the cost, then explore further {#watching-the-bytes-and-the-caches}
 
 On a remote graph the result line reports
@@ -221,6 +245,7 @@ Tools that only read:
 | `list_examples` | the example queries of the dataset, with their SPARQL |
 | `run_sparql` | the rows of a SELECT, ASK, CONSTRUCT or DESCRIBE; 50 by default, 500 at most |
 | `sql_query` | the rows of SQL over the graph's tables (the [SQL tab](#sql)); 50 by default, 500 at most |
+| `run_cypher` | the rows of a read-only Cypher query, with the SPARQL it ran; names come from the dataset's schema |
 | `find_entities` | labels that start with some letters, with their IRIs |
 | `read_page` | the text the active tab shows |
 | `describe_dataset` | one answer about a dataset: what it is, its size and licence, its example queries by title, its largest classes |
@@ -236,7 +261,7 @@ Tools that act on the page, as a click would:
 | `open_dataset` | opens a catalog dataset by key, or any `.rete` by its https address |
 | `show_query` | puts a query in the editor and runs it with the output you name |
 | `select_example` | loads an example and runs it |
-| `open_tab` | switches to SPARQL, SQL, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build |
+| `open_tab` | switches to SPARQL, SQL, Cypher, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build |
 | `run_tab` | presses Run in the active tab |
 | `build_rete` | builds a `.rete` from RDF text (N-Triples, N-Quads, Turtle, TriG, JSON-LD, RDF/XML), keeps it in this browser and opens it |
 | `download_rete` | saves the built file through the browser's download |

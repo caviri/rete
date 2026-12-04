@@ -713,6 +713,25 @@ DuckDB:</p>
 <code>rete_table('graph.rete', 'person')</code>, is ignored. A <code>WHERE</code> filters the rows
 read; it does not reach into the graph. Write the filter in SPARQL with
 <code>rete_sparql</code> when the table is larger than the rows you can read.</p>
+<h2 id="cypher">Ask in Cypher</h2>
+<p>The <strong>Cypher</strong> tab takes a small read-only subset of Cypher:
+<code>MATCH … [WHERE …] RETURN … [LIMIT n]</code>. The playground translates it to
+SPARQL and runs that through the same console, so the outputs, Cancel,
+History and the cost line all work as they do for SPARQL.</p>
+<p>Names come from the open dataset's schema. A label such as <code>Person</code> matches
+a class, and a relationship or property such as <code>knows</code> or <code>name</code> matches a
+predicate, by its local name or its label. The sidebar lists the names you
+can use; click one to insert it. A name the schema does not have, or one
+that fits two terms, is an error that says which names exist. Any IRI works
+in backticks: <code>(n:`http://xmlns.com/foaf/0.1/Person`)</code>.</p>
+<p>The examples are built from the dataset's own classes and relations. Under
+the editor you can see the SPARQL that each query becomes; <strong>Open in SPARQL
+console</strong> carries it over so you can go on from there. A link to the tab
+keeps the query: <code>#dataset=scholar&amp;mode=cypher&amp;cq=MATCH (n) RETURN n LIMIT 5</code>.</p>
+<p>Writes, <code>OPTIONAL MATCH</code>, <code>WITH</code>, aggregations, <code>ORDER BY</code> and relationship
+properties are not supported, and the error message says so. See
+<a href="compatibility.html#could-it-speak-cypher-too">Could it speak Cypher too?</a> for
+the whole subset.</p>
 <h2 id="watching-the-bytes-and-the-caches">Read the cost, then explore further</h2>
 <p>On a remote graph the result line reports
 <code>N range requests / M KB fetched / file is X MB</code>.
@@ -800,6 +819,7 @@ WebMCP nothing is registered and the page works as before.</p>
 <tr><td><code>list_examples</code></td><td>the example queries of the dataset, with their SPARQL</td></tr>
 <tr><td><code>run_sparql</code></td><td>the rows of a SELECT, ASK, CONSTRUCT or DESCRIBE; 50 by default, 500 at most</td></tr>
 <tr><td><code>sql_query</code></td><td>the rows of SQL over the graph's tables (the <a href="#sql">SQL tab</a>); 50 by default, 500 at most</td></tr>
+<tr><td><code>run_cypher</code></td><td>the rows of a read-only Cypher query, with the SPARQL it ran; names come from the dataset's schema</td></tr>
 <tr><td><code>find_entities</code></td><td>labels that start with some letters, with their IRIs</td></tr>
 <tr><td><code>read_page</code></td><td>the text the active tab shows</td></tr>
 <tr><td><code>describe_dataset</code></td><td>one answer about a dataset: what it is, its size and licence, its example queries by title, its largest classes</td></tr>
@@ -813,7 +833,7 @@ WebMCP nothing is registered and the page works as before.</p>
 <tr><td><code>open_dataset</code></td><td>opens a catalog dataset by key, or any <code>.rete</code> by its https address</td></tr>
 <tr><td><code>show_query</code></td><td>puts a query in the editor and runs it with the output you name</td></tr>
 <tr><td><code>select_example</code></td><td>loads an example and runs it</td></tr>
-<tr><td><code>open_tab</code></td><td>switches to SPARQL, SQL, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build</td></tr>
+<tr><td><code>open_tab</code></td><td>switches to SPARQL, SQL, Cypher, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build</td></tr>
 <tr><td><code>run_tab</code></td><td>presses Run in the active tab</td></tr>
 <tr><td><code>build_rete</code></td><td>builds a <code>.rete</code> from RDF text (N-Triples, N-Quads, Turtle, TriG, JSON-LD, RDF/XML), keeps it in this browser and opens it</td></tr>
 <tr><td><code>download_rete</code></td><td>saves the built file through the browser's download</td></tr>

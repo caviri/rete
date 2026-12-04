@@ -73,6 +73,7 @@ Binding failures throw JavaScript `Error` objects rather than strings.
 | `summary_overview(bytes)` | `{ schemaVersion, round, communities, predicateTotals: [["<iri>",count]] }` |
 | `progressive_query(bytes, query)` | SELECT/ASK envelope for summary-safe COUNT/ASK shapes, plus `progressive` metadata |
 | `query(bytes, query, format)` | any SPARQL form, tagged by `kind` (see below) |
+| `cypher_to_sparql(query, names)` | the SPARQL `SELECT` string for a read-only [Cypher subset](compatibility.md#could-it-speak-cypher-too) query; reads no file. `names` is a JSON string: `"{}"` or `{"base":"http://ex/"}` maps a bare name `X` to `<base + X>`, and `{"classes":[…],"predicates":[…],"labels":{iri:label},"typePredicate":iri}` looks names up in a schema, as the playground's Cypher tab does. A query outside the subset, or a name that matches nothing or more than one term, throws an `Error` whose message starts with `Cypher error:` |
 | `communities(bytes, round?)` | `[{ community, size, triples }, …]` (Louvain decomposition) |
 | `query_communities(bytes, query, round?)` | a SELECT evaluated with the community-split strategy (stars per community, global joins — exact rows), plus `communities: [{ community, subjects, rows }]` |
 | `pyramid_tree(bytes)` | the full community pyramid: per dendrogram round, every community's node/triple counts and its parent at the next-coarser round |

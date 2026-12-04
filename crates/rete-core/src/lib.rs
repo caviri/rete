@@ -32,6 +32,7 @@ pub mod card_input;
 pub mod card_queries;
 #[doc(hidden)]
 pub mod chunk_cache;
+pub mod cypher;
 #[doc(hidden)]
 pub mod derived;
 #[doc(hidden)]

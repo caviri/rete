@@ -88,6 +88,17 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   `query_rows_stream`, the concurrent (Asyncify) one through a new driven call
   in its glue. Views other than Table now read their rows through the same
   result handle. See [the guide](docs/playground-guide.md#watching-the-bytes-and-the-caches).
+- **A Cypher tab in the playground.** Write `MATCH … WHERE … RETURN … LIMIT`
+  against any catalog dataset, bundled or remote. Labels, relationship types
+  and properties are looked up in the file's schema by local name or label
+  (`(p:Paper)-[:cites]->(q:Paper)`), the sidebar lists the names you can use,
+  and the examples come from the dataset's own classes and relations. The
+  SPARQL each query becomes shows under the editor and opens in the SPARQL
+  console with one click; results, Cancel, History and links (`mode=cypher&cq=…`)
+  work as they do for SPARQL. A name that is not in the schema is an error that
+  says which names are. The CLI and the browser share one translator, now in
+  rete-core, exported to JavaScript as `cypher_to_sparql`; agents get a
+  `run_cypher` WebMCP tool. See [the guide](docs/playground-guide.md#cypher).
 
 ### Changed
 
@@ -112,6 +123,15 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   check of the page (modules, imports, translations, files, data versions);
   the browser checks, 38 with the dashboard, run on a GPU with
   `bash tests/gate/run-building.sh` before a PR (see `tests/gate/README.md`).
+
+### Fixed
+
+- **`rete cypher` `MATCH (n) RETURN n` returned one empty row.** A node with
+  no label or relationship bound nothing. It is now anchored on any triple
+  the node has, and each node comes back once. Text comparisons in `WHERE`
+  match the lexical form, so `n.name = "Alice"` finds `"Alice"@en`. A
+  variable that `MATCH` does not bind is an error, and a full IRI in
+  backticks, `//` comments and a trailing `;` are accepted.
 
 ## [0.7.10] - 2026-11-28
 
