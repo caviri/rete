@@ -329,7 +329,8 @@ limits are checked at operator boundaries and every thousand or so rows, so the
 amount reached can be a little past the limit. A row is one slot per query
 variable, so the memory a rows limit bounds is the limit times the row width.
 A `SERVICE` to a `.rete` file counts its reads and rows here too. A query under limits runs on the calling thread (a grouped query does not fan
-out to worker threads). The same flags are on `rete sparql-url`. The browser
+out to worker threads). The same flags are on `rete sparql-url`. On `rete federate` they bound the
+federation as a whole, see [Federated queries](federation.md#limits). The browser
 build (`wasm32`) cannot unwind, so it refuses a query that sets a limit rather
 than run it unprotected.
 

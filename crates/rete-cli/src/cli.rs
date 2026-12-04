@@ -1406,8 +1406,10 @@ enum Command {
     /// across files; federation instead evaluates the query independently on
     /// every source and UNIONS the term-level results. This is correct for
     /// **sharded data where each file yields complete result rows** (e.g.
-    /// citations sharded by year). SELECT rows are unioned + deduped; ASK is OR'd
-    /// across sources; CONSTRUCT triples are unioned + deduped.
+    /// citations sharded by year). SELECT is a bag: a source's own repeated rows are
+    /// kept; the same row from several sources counts once under DISTINCT, as the
+    /// sum under `--disjoint`, else as its largest count over the sources. ASK is
+    /// OR'd across sources; CONSTRUCT triples are unioned (a set).
     ///
     /// Routing/pruning (default on): each source's predicate set is read cheaply
     /// from its summary (the triple index is never touched), and a source whose
@@ -1442,14 +1444,19 @@ enum Command {
         #[arg(long)]
         no_route: bool,
         /// The sources share no triple: lets `COUNT` and `SUM` add the sources'
-        /// totals. Without it they are refused, because a triple stored in two
-        /// sources would be counted twice.
+        /// totals, and a SELECT's rows be added as they are. Without it `COUNT` and
+        /// `SUM` are refused (a triple stored in two sources would be counted
+        /// twice) and a row found in several sources counts as its largest count.
         #[arg(long)]
         disjoint: bool,
         /// Evaluate each source against its union default graph (see
         /// `sparql --union-default-graph`).
         #[arg(long = "union-default-graph")]
         union_default_graph: bool,
+        /// Query limits for the federation as a whole: one deadline and one
+        /// fetch budget across the sources, and the row limits on the merged rows.
+        #[command(flatten)]
+        limits: commands::query::LimitArgs,
     },
     /// Run a SPARQL query over HTTP, range-fetching the file (no full download).
     #[command(
@@ -2308,6 +2315,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             no_route,
             disjoint,
             union_default_graph,
+            limits,
         } => {
             let query = commands::query_text::read(query, query_file.as_deref())?;
             commands::federate::federate(
@@ -2317,6 +2325,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 !no_route,
                 disjoint,
                 union_default_graph,
+                limits.limits(),
             )
         }
         Command::Local { command } => command.run(),
@@ -2383,7 +2392,8 @@ fn generate_release_artifacts(output: &Path) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod federate_tests {
-    use crate::commands::federate::{source_predicates, MergeAcc};
+    use crate::commands::federate::source_predicates;
+    use rete_core::FederationMerge as MergeAcc;
     use rete_core::{
         build_pyramid_meta, eval_query, query_predicates, write_dataset_v05 as write_dataset,
         Binding, DictionaryBuilder, GraphIndexBuilder, QueryOutput, Rete, DEFAULT_TILE_BUDGET,

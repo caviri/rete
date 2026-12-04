@@ -24,7 +24,7 @@ import os
 import sys
 import warnings
 from dataclasses import dataclass
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, List, Mapping, NamedTuple, Optional, Tuple, Union
 
 from . import _rete
 
@@ -37,13 +37,23 @@ __engine_version__ = _rete.__engine_version__
 #: ``RAYON_NUM_THREADS``) and ``http`` (the CLI's range reader behind
 #: ``open(url)``); a Pyodide wheel lists neither.
 __engine_features__ = tuple(_rete.__engine_features__)
+
+#: Raised by :class:`LocalGraph` when another process held the write lock for
+#: the whole 5 s wait. A ``RuntimeError``; retrying later is safe.
+BusyError = _rete.BusyError
 __all__ = [
     "open",
+    "open_local",
+    "LocalGraph",
+    "UpdateReceipt",
+    "BusyError",
     "build",
     "build_record",
     "verify",
     "Builder",
     "Graph",
+    "federate",
+    "Federation",
     "Term",
     "DEFAULT_GRAPH",
 ]
@@ -288,6 +298,21 @@ def _open_text_sink(dest: Any) -> Tuple[Any, Any]:
     return handle, handle.close
 
 
+def _decode(env: Dict[str, Any]) -> Union[List[Row], bool, List[Triple]]:
+    """A result envelope as Python values (see :meth:`Graph.query`)."""
+    kind = env.get("kind")
+    if kind == "select":
+        return [
+            {var: Term.parse(tok) for var, tok in row.items()}
+            for row in env["rows"]
+        ]
+    if kind == "ask":
+        return env["boolean"]
+    if kind == "construct":
+        return [tuple(Term.parse(t) for t in triple) for triple in env["triples"]]
+    raise ValueError(f"unexpected result kind: {kind!r}")
+
+
 class Graph:
     """A ``.rete`` graph opened for querying (local, remote, or in-memory)."""
 
@@ -329,23 +354,14 @@ class Graph:
         ``services={iri: graph}`` registers open graphs for ``SERVICE <iri>``
         (see :meth:`register_service`); the registration stays.
         """
-        env = self.query_raw(
-            query,
-            reason=reason,
-            union_default_graph=union_default_graph,
-            services=services,
+        return _decode(
+            self.query_raw(
+                query,
+                reason=reason,
+                union_default_graph=union_default_graph,
+                services=services,
+            )
         )
-        kind = env.get("kind")
-        if kind == "select":
-            return [
-                {var: Term.parse(tok) for var, tok in row.items()}
-                for row in env["rows"]
-            ]
-        if kind == "ask":
-            return env["boolean"]
-        if kind == "construct":
-            return [tuple(Term.parse(t) for t in triple) for triple in env["triples"]]
-        raise ValueError(f"unexpected result kind: {kind!r}")
 
     def query_raw(
         self,
@@ -792,6 +808,185 @@ def open(
     if headers:
         raise TypeError("headers= only applies to http(s) sources")
     return Graph(_rete.open_path(path), path)
+
+
+class UpdateReceipt(NamedTuple):
+    """What one committed :meth:`LocalGraph.update` changed.
+
+    A request's operations run in order, so a quad inserted and then deleted by
+    the same request counts once in each.
+    """
+
+    inserted: int
+    deleted: int
+
+    @property
+    def changes(self) -> int:
+        """``inserted + deleted``."""
+        return self.inserted + self.deleted
+
+
+class LocalGraph:
+    """A local ``.rete`` you can edit with SPARQL Update, without changing it.
+
+    The base file is never modified. Edits live in an adjacent SQLite database
+    (``<file>.sqlite``) pinned to the base's content hash; the CLI
+    (``rete local``), Rust programs and other Python processes edit the same
+    base through the same sidecar, and no committed update is lost. One
+    :meth:`update` call is one transaction. Every read sees the latest
+    committed state at the moment of the call.
+
+    The graph is not loaded: a query reads the base as :func:`open` reads a
+    file (lazily above 1 MiB) with the committed edits laid over it, and only
+    the edits are held in memory (about 0.5 KiB per edited quad). A sidecar
+    holds at most ``RETE_LOCAL_MAX_EDITS`` edited quads (default 2,000,000);
+    past that, queries and updates that add edits are refused, and
+    :meth:`export` still compiles them into a new file to edit instead.
+    Needs a local filesystem with file locking (not a network share), and is
+    not available in Pyodide.
+
+    Errors: a malformed or failing update is a ``ValueError`` (nothing is
+    committed); a busy database is :class:`BusyError`; anything else
+    (a replaced base, the edit limit, I/O) is a ``RuntimeError``.
+    """
+
+    def __init__(self, path: Union[str, "os.PathLike[str]"]):
+        if not hasattr(_rete, "LocalGraph"):
+            raise ImportError(
+                "local editing needs SQLite file locking, which this build "
+                "does not have (Pyodide/browser); use a native rete-graph wheel"
+            )
+        self._l = _rete.LocalGraph(os.fspath(path))
+        self.source = self._l.path
+        self._warnings: List[Dict[str, Any]] = []
+
+    def update(self, sparql: str) -> UpdateReceipt:
+        """Commit one SPARQL Update request (all its operations, or none)."""
+        return UpdateReceipt(*self._l.update(sparql))
+
+    def snapshot(self) -> Graph:
+        """An ordinary read-only :class:`Graph` pinned at the latest committed
+        state: later updates, by anyone, do not change it."""
+        return Graph(self._l.snapshot(), f"{self.source} (local snapshot)")
+
+    def query(
+        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+    ) -> Union[List[Row], bool, List[Triple]]:
+        """Like :meth:`Graph.query`, on a fresh snapshot of the edited state."""
+        g = self.snapshot()
+        try:
+            return g.query(
+                query, reason=reason, union_default_graph=union_default_graph
+            )
+        finally:
+            self._warnings = g.last_warnings()
+
+    def query_raw(
+        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+    ) -> Dict[str, Any]:
+        """Like :meth:`Graph.query_raw`, on a fresh snapshot."""
+        g = self.snapshot()
+        try:
+            return g.query_raw(
+                query, reason=reason, union_default_graph=union_default_graph
+            )
+        finally:
+            self._warnings = g.last_warnings()
+
+    def query_df(
+        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+    ):
+        """Like :meth:`Graph.query_df`, on a fresh snapshot."""
+        g = self.snapshot()
+        try:
+            return g.query_df(
+                query, reason=reason, union_default_graph=union_default_graph
+            )
+        finally:
+            self._warnings = g.last_warnings()
+
+    def last_warnings(self) -> List[Dict[str, Any]]:
+        """Diagnostics from the most recent query (see :meth:`Graph.last_warnings`)."""
+        return [dict(w) for w in self._warnings]
+
+    def export(self, path: Union[str, "os.PathLike[str]"]) -> str:
+        """Write the latest committed state to a new standalone ``.rete`` file
+        that :func:`open` reads. Refuses to overwrite an existing path."""
+        path = os.fspath(path)
+        self._l.export(path)
+        return path
+
+    def __repr__(self) -> str:
+        return f"<rete LocalGraph {self.source!r}>"
+
+
+def open_local(path: Union[str, "os.PathLike[str]"]) -> LocalGraph:
+    """Open a local ``.rete`` for editing with SPARQL Update (see :class:`LocalGraph`)."""
+    return LocalGraph(path)
+@dataclass
+class Federation:
+    """The outcome of :func:`federate`."""
+
+    #: The merged result, shaped like :meth:`Graph.query`.
+    result: Union[List[Row], bool, List[Triple]]
+    #: One dict per source, in order: ``name``, ``pruned``, ``contributed`` and
+    #: ``routingError`` (``None`` unless routing could not read its predicates).
+    sources: List[Dict[str, Any]]
+
+
+def federate(
+    sources: "List[Union[Graph, str, os.PathLike[str]]]",
+    query: str,
+    *,
+    route: bool = True,
+    disjoint: bool = False,
+    union_default_graph: bool = False,
+) -> Federation:
+    """Run one SPARQL query over several graphs and merge the results.
+
+    Each source is an open :class:`Graph` or anything :func:`open` takes (a path
+    or ``http(s)://`` URL, both opened lazily). **Every source is opened up front
+    and kept for the whole call** (the ``rete federate`` command opens one at a
+    time): all of them are resident together, each with its handle and the
+    caches its query faults in, and a graph built from bytes
+    (:func:`build`) is whole in memory. For many or large sources, run the
+    command line instead, or federate a few at a time yourself.
+
+    A SELECT is a bag, like the query on one file: a row a source returns twice
+    is two rows, and with one source the answer is exactly :meth:`Graph.query`'s.
+    The same row from *different* sources counts once under ``DISTINCT`` (or
+    ``REDUCED``); with ``disjoint=True`` the sources' rows are simply added; by
+    default its count is the largest over the sources, which is what overlapping
+    copies of one graph give (a triple stored in two files is not answered
+    twice). ASK is true if any source says so, CONSTRUCT triples are unioned
+    (a set). There are no joins across sources.
+
+    ``route=True`` skips a source whose predicates (read from its summary)
+    cannot match the query's.
+
+    Over two or more sources, ``ORDER BY``, ``OFFSET`` and ``LIMIT`` apply to the
+    merged rows, and ``COUNT``, ``SUM``, ``MIN`` and ``MAX`` merge across
+    sources. ``COUNT`` and ``SUM`` only with ``disjoint=True`` (no triple is
+    stored in two sources); otherwise a triple held twice would count twice.
+    What cannot merge (``AVG``, ``GROUP_CONCAT``, ``HAVING``, an ``ORDER BY`` on
+    an expression) raises :class:`ValueError`, naming why. A failing source
+    raises :class:`RuntimeError`; no partial result is returned.
+
+    ``union_default_graph`` is passed to every source, as for
+    :meth:`Graph.query`.
+    """
+    graphs = [s if isinstance(s, Graph) else open(s) for s in sources]
+    env = json.loads(
+        _rete.federate(
+            [g._g for g in graphs],
+            [g.source for g in graphs],
+            query,
+            route=route,
+            disjoint=disjoint,
+            union_default_graph=union_default_graph,
+        )
+    )
+    return Federation(_decode(env), env["federation"]["sources"])
 
 
 # rdflib Datasets label their default graph with this IRI; when serialized to

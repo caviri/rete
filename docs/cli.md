@@ -1791,6 +1791,15 @@ curl -s --data-urlencode 'update=INSERT DATA { <http://ex/n1> <http://ex/note> "
 curl -sO http://127.0.0.1:7878/snapshot.rete   # the updated companion .rete
 ```
 
+### `rete local <update|query|snapshot> <file> …`
+Edit a local `.rete` in place of serving it: several processes open the same
+base, each `update` is one SQLite transaction in `<file>.sqlite`, and `query`
+reads the base lazily with the committed edits on top, holding only the edits
+in memory. `snapshot -o out.rete` compiles the edited graph into a new file
+through the memory-bounded builder (never overwrites). `RETE_LOCAL_MAX_EDITS`
+(default 2,000,000) bounds the edits a sidecar holds. Details, concurrency and
+measurements: [direct-open local editing](https://github.com/caviri/rete/blob/main/crates/rete-cli/README.md#direct-open-local-editing).
+
 ### `rete cost <file-or-url> ("<query>" | --query-file <path>) [--json] [--explain]`
 Preview the byte/range-request cost of a SPARQL query without evaluating it.
 The report parses the query, lists the concrete predicates that can drive
@@ -2297,13 +2306,21 @@ rete sparql-url https://host/data.rete --query-file lookup.rq   # a long query
 
 ## Federation
 
-### `rete federate <sources…> (--query "<SPARQL>" | --query-file <path>) [--json] [--no-route] [--disjoint] [--union-default-graph]`
+### `rete federate <sources…> (--query "<SPARQL>" | --query-file <path>) [--json] [--no-route] [--disjoint] [--union-default-graph] [--max-rows-held N] [--max-fetch-mb N] [--timeout-s S] [--max-result-rows N]`
 Run one SPARQL query across several `.rete` **sources** — local file paths and/or
 `http(s)://` URLs, mixed — and merge the results at the **term (string) level**:
-`SELECT` rows are unioned + deduped, `ASK` is OR'd across sources, `CONSTRUCT`
-triples are unioned + deduped. **Routing** (default on) reads each source's
+`SELECT` is a bag union (a source's own repeated rows are kept; the same row from
+several sources counts once under `DISTINCT`, as the sum under `--disjoint`, else as
+its largest count over the sources), `ASK` is OR'd across sources, `CONSTRUCT`
+triples are unioned (a set). **Routing** (default on) reads each source's
 predicate set from its summary (index never touched) and **prunes** sources whose
-predicates are disjoint from the query's; `--no-route` queries every source.
+predicates are disjoint from the query's; `--no-route` queries every source. The query limits (see
+[Query limits](sparql.md#limits)) bound the federation as a whole: `--timeout-s` is one
+deadline across the sources (each gets what is left, none starts after it), `--max-fetch-mb`
+one fetch budget (the bytes a source's open fetches count, checked after that source),
+and `--max-result-rows` and `--max-rows-held` also count the merged rows as they are
+absorbed. A budget run past fails the command with the same error and exit code 1 as
+`rete sparql`.
 Per-source diagnostics and the queried/pruned tally go to stderr.
 
 Each source opens the way a single-source query opens it: a URL **lazily**, as

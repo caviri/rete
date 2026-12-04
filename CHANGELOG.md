@@ -22,6 +22,31 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   `register_service`; the browser opens `.rete` IRIs over its range reader.
   Endpoints behave as before. See [SPARQL support](docs/sparql.md#service-over-a-rete-file).
 
+- **Direct-open local editing from Python, and over HTTP in `rete-server`.**
+  `rete.open_local(path)` returns a `LocalGraph` with `update()` (an
+  `UpdateReceipt` of inserted and deleted quads), `query()` / `query_raw()` /
+  `query_df()`, `snapshot()` (an ordinary read-only `Graph`) and `export()`. It
+  is the code behind `rete local`, bound unchanged: the base file is never
+  modified, the edits live in the same `<file>.sqlite`, and Python, the CLI and
+  Rust programs can edit one file at once without losing updates. A bad update
+  is a `ValueError`; a lock held for the whole 5 s wait is the new
+  `rete.BusyError` (a `RuntimeError`). Not available in the Pyodide wheels. In
+  Rust, `LocalGraph::update_receipt` and `local_error_kind` are new, and
+  `rete-cli` has a `jemalloc` feature (on by default) so a library user can
+  leave the allocator out. `rete-server` accepts `POST /sparql/<dataset>`
+  updates (`application/sparql-update` or `update=`) for local files only,
+  when started with `RETE_ALLOW_UPDATES=1` and a token; with no token it
+  refuses. The wheel grows by about 1.5 MB (bundled SQLite and the CLI
+  library).
+
+- **`rete.federate` for Python, and federation in `rete-core`.** The routing and
+  merge of `rete federate` moved into `rete_core::federate`, so every client can
+  use them; Python gets `rete.federate(sources, query)` over open graphs, paths
+  or URLs, with the same modifier rules as the CLI (`disjoint=` for `COUNT` and
+  `SUM`). `rete federate` now takes `--max-rows-held`, `--max-fetch-mb`,
+  `--timeout-s` and `--max-result-rows`, applied to each source. A federated ASK
+  or CONSTRUCT whose sources are all pruned now answers false or no triples
+  instead of an empty SELECT.
 - **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
   The interface and every name from the graphs follow the language (EN, ES,
   DE). A third graph holds hourly weather for the site from two public
@@ -78,6 +103,27 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   `rete-core` without the `rdf12-turtle` feature reads plain Turtle and
   refuses `<<`, `{|` and the rest by name. See
   [compatibility](docs/compatibility.md#rdf-star--rdf-12--both-and-selectable).
+- **`rete local` reads the base and its edits together instead of rebuilding
+  the graph.** A local query opened the base, loaded every quad, applied the
+  SQLite edits and built a new image in memory, on every query and every
+  write: 4 s and 560 MB at 1 M triples, 11 to 18 s and 1.6 GB at 3 M, and a 10 M
+  base could not be edited in 4 GiB. Now the base is read as `rete sparql`
+  reads it (by range above 1 MiB) and the edits are laid over it
+  (`Rete::with_delta` in `rete-core`, new): with 1,000 edits a point query
+  takes 0.01 s and 18 MB at 1 M triples and 0.03 s and 40 MB at 10 M; a
+  one-quad insert 0.01 s. Only the edits are held, about 0.4 to 0.6 KiB per
+  edited quad; `RETE_LOCAL_MAX_EDITS` (default 2,000,000) bounds them, and
+  past it the error names `rete local snapshot`. `INSERT DATA` and `DELETE
+  DATA` look up only the quads they touch. `rete local snapshot` streams the
+  edited graph into the memory-bounded builder (52 s and 1.5 GB at 10 M
+  triples). A query over an edited base runs on one thread and without the
+  file's sorted-range shortcuts, so a full `COUNT(*)` at 10 M triples takes
+  1.0 s instead of 0.10 s. The sidecar layout is now 2; a sidecar written
+  before is refused by name. `rete.open_local()` and `rete-server` updates
+  run this same code; the edit limit and an old sidecar are a `RuntimeError`
+  there (`LocalErrorKind::Other`). `rete sparql` and every reader of a file
+  without edits answer as before, in the same time.
+  See [direct-open local editing](crates/rete-cli/README.md#direct-open-local-editing).
 - **Minimum Rust is 1.89** (was 1.87). `rete local` uses SQLite through
   rusqlite, and the first release with a bundled SQLite past
   RUSTSEC-2026-0459 needs it.

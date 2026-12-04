@@ -171,6 +171,37 @@ workflow in the server's instructions, and any client can read the files as
 Claude Code applies (100 KB a file, 400 KB a skill), that every tool a skill
 names exists, and that every SPARQL block in them parses and runs.
 
+## Updates
+
+Off by default. With `RETE_ALLOW_UPDATES=1` **and** a token, `POST /sparql/<dataset>`
+also takes a SPARQL Update, as an `application/sparql-update` body or an
+`update=` form field. It answers `204` with `X-Rete-Inserted` and
+`X-Rete-Deleted`; a bad update is `400` and commits nothing, a busy file `503`
+(with `Retry-After`), a base replaced since its edits began `409`.
+
+```sh
+curl -X POST "http://localhost:7860/sparql/local/people.rete" \
+  -H "Authorization: Bearer $RETE_TOKEN" -H "Content-Type: application/sparql-update" \
+  --data 'INSERT DATA { <urn:a> <urn:p> 1 }'
+```
+
+- With no token configured the server refuses every update, whatever
+  `RETE_ALLOW_UPDATES` says: the public Space never takes a write.
+- Only datasets that are local files (`local/<path>` under `--data`, or a
+  catalog entry pointing at a file) accept updates; a URL or a remote catalog
+  entry is `400`.
+- The file is not modified. Edits go to `<file>.sqlite` beside it, the same
+  sidecar `rete local` and `rete.open_local()` use. The server rereads a file
+  after its own updates, not after someone else's: restart it (or update
+  through it) to see edits made by other programs.
+- The graph is not loaded: queries read the file as any dataset is read, with
+  the edits laid over it, and only the edits are held in memory (about 0.5 KiB
+  per edited quad). A file takes at most `RETE_LOCAL_MAX_EDITS` edited quads
+  (default 2,000,000); past that, queries and growing updates fail with an
+  error naming `rete local snapshot`, which compiles the edits into a new
+  file. It needs a local disk with file locking and a `rete-graph` wheel with
+  `open_local`.
+
 ## Tokens
 
 Set one or more tokens and every route except `/health` and the home page's
@@ -212,6 +243,7 @@ Every option is a flag and an environment variable; the flag wins.
 | `RETE_CATALOG_REFRESH_S` | `--catalog-refresh` | `600` | |
 | `RETE_ALLOW_URLS` | `--no-urls` | on | queries against any public `.rete` URL |
 | `RETE_ALLOW_PRIVATE_URLS` | | off | let `url=` reach private addresses |
+| `RETE_ALLOW_UPDATES` | `--allow-updates` | off | SPARQL Update on `POST /sparql/<dataset>` for local files; needs a token |
 | `RETE_AUTHOR` | `--no-author` | on | `build_rete`, `causal_diagram`, vocabulary and ontology checks, files opened in a graph view |
 | `RETE_MEDIA_PREVIEW` | `--no-media-preview` | on | the `media_preview` tool |
 | `RETE_MEDIA_ALLOW_PRIVATE` | | off | let `media_preview` reach private addresses (tests, private deployments) |
