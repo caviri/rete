@@ -465,7 +465,7 @@ fn raw_solutions_in(ctx: &Ctx, sel: &Select) -> Vec<Row> {
         // Grouping runs directly on the integer rows â€” only group keys and the
         // values an aggregate needs are ever resolved.
         Some(g) => aggregate(ctx, active, eval_plan_iter(ctx, active, nf, &sel.plan), g),
-        None => eval_plan_iter(ctx, active, nf, &sel.plan).collect(),
+        None => crate::guard::collect_held(eval_plan_iter(ctx, active, nf, &sel.plan)),
     };
     let mut cache = ExistsCache::new();
     for row in raw.iter_mut() {
@@ -900,7 +900,13 @@ fn finish_select_rows<'a, 'q>(
     // stops the scan as soon as enough distinct rows have surfaced.
     if sel.distinct {
         let mut seen: std::collections::HashSet<Row> = std::collections::HashSet::new();
-        source = Box::new(source.filter(move |row| seen.insert(row.clone())));
+        source = Box::new(source.filter(move |row| {
+            let new = seen.insert(row.clone());
+            if new && seen.len().is_multiple_of(1024) {
+                crate::guard::rows_held(seen.len());
+            }
+            new
+        }));
     }
 
     // Slice to the bounded result page first, then coalesce the dictionary
@@ -908,10 +914,11 @@ fn finish_select_rows<'a, 'q>(
     // (coalesced) range reads instead of one fetch per distinct output term,
     // which over a remote file is the difference between a few requests and
     // hundreds. Then resolve only the surviving rows' projected values.
-    source
-        .skip(sel.offset)
-        .take(sel.limit.unwrap_or(usize::MAX))
-        .collect()
+    crate::guard::collect_held(
+        source
+            .skip(sel.offset)
+            .take(sel.limit.unwrap_or(usize::MAX)),
+    )
 }
 
 /// Resolve a SELECT's sliced rows to named-term bindings: the projected
@@ -1306,16 +1313,14 @@ fn sort_key(
 fn sort_all(ctx: &Ctx, active: &GraphIndex, rows: RowIter, order: &[(FExpr, bool)]) -> Vec<Row> {
     // (`sort_key` below: ids the dictionary order covers are not decoded.)
     let mut cache = ExistsCache::new();
-    let mut keyed: Vec<(Vec<SortKey>, usize, Row)> = rows
-        .enumerate()
-        .map(|(seq, b)| {
+    let mut keyed: Vec<(Vec<SortKey>, usize, Row)> =
+        crate::guard::collect_held(rows.enumerate().map(|(seq, b)| {
             let keys = order
                 .iter()
                 .map(|(e, _)| sort_key(ctx, active, e, &b, &mut cache))
                 .collect();
             (keys, seq, b)
-        })
-        .collect();
+        }));
     keyed.sort_by(|a, b| cmp_keyed(ctx, order, a, b));
     keyed.into_iter().map(|(_, _, b)| b).collect()
 }
@@ -1382,7 +1387,7 @@ pub(crate) fn eval_plan_in(
     // `collect` IS full consumption — the exhaustive guarantee holds here by
     // construction, whatever the surrounding query's shape.
     let saved_exhaustive = ctx.exhaustive.replace(true);
-    let rows = eval_plan_iter(ctx, index, named_filter, plan).collect();
+    let rows = crate::guard::collect_held(eval_plan_iter(ctx, index, named_filter, plan));
     ctx.limit_hint.set(saved);
     ctx.exhaustive.set(saved_exhaustive);
     rows
@@ -1768,7 +1773,9 @@ fn graph_bound_join<'q>(
                 rows_in_bound_graph(ctx, nf, &lrow, slot, inner, &lcert)
             } else {
                 everywhere
-                    .get_or_insert_with(|| eval_plan_iter(ctx, index, nf, r).collect())
+                    .get_or_insert_with(|| {
+                        crate::guard::collect_held(eval_plan_iter(ctx, index, nf, r))
+                    })
                     .iter()
                     .filter_map(|rrow| merge_rows(&lrow, rrow))
                     .collect()
@@ -2905,7 +2912,7 @@ fn minus_iter<'q>(
             );
         }
     }
-    let right: Vec<Row> = eval_plan_iter(ctx, index, nf, r).collect();
+    let right: Vec<Row> = crate::guard::collect_held(eval_plan_iter(ctx, index, nf, r));
     match MinusRight::build(ctx, l, right) {
         None => eval_plan_iter(ctx, index, nf, l),
         Some(m) => Box::new(eval_plan_iter(ctx, index, nf, l).filter(move |lb| !m.eliminates(lb))),
@@ -3187,7 +3194,8 @@ fn join_iter<'q>(
                         let left: RowIter<'q> = if let Some(rows) = small_left {
                             Box::new(rows.into_iter())
                         } else if inlj_hint(ctx).is_none() {
-                            let rows: Vec<Row> = eval_plan_iter(ctx, index, nf, l).collect();
+                            let rows: Vec<Row> =
+                                crate::guard::collect_held(eval_plan_iter(ctx, index, nf, l));
                             Box::new(rows.into_iter())
                         } else {
                             eval_plan_iter(ctx, index, nf, l)
@@ -3266,7 +3274,7 @@ fn join_iter<'q>(
     }
     // Build the right side first: an empty build side short-circuits without
     // ever constructing (or scanning) the left side.
-    let right: Vec<Row> = eval_plan_iter(ctx, index, nf, r).collect();
+    let right: Vec<Row> = crate::guard::collect_held(eval_plan_iter(ctx, index, nf, r));
     let left = move || left_pulled.unwrap_or_else(|| eval_plan_iter(ctx, index, nf, l));
     if right.is_empty() {
         return if optional {

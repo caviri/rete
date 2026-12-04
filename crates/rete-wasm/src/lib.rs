@@ -997,6 +997,7 @@ impl QueryRows {
             QueryOpts {
                 reason,
                 union_default_graph: union_default,
+                ..QueryOpts::default()
             },
         )
         .map_err(err)?;
@@ -1948,6 +1949,7 @@ fn query_json_with(
         QueryOpts {
             reason,
             union_default_graph: union_default,
+            ..QueryOpts::default()
         },
     )
     .map_err(err)?;
@@ -1992,6 +1994,7 @@ fn query_partition_json(
     let opts = QueryOpts {
         reason,
         union_default_graph: false,
+        ..QueryOpts::default()
     };
     let (out, warnings) =
         rete_core::eval_query_partitioned(rete, query, opts, var, keys).map_err(err)?;

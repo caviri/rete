@@ -190,6 +190,7 @@ pub(crate) fn sparql(
     entail: bool,
     union_default_graph: bool,
     memory_budget_mb: Option<u64>,
+    limits: rete_core::QueryLimits,
 ) -> anyhow::Result<()> {
     let mut rete = open_local_budget(file, query_budget(memory_budget_mb))?;
     // SERVICE blocks federate to remote SPARQL endpoints over HTTP.
@@ -197,6 +198,7 @@ pub(crate) fn sparql(
     let opts = rete_core::QueryOpts {
         reason: entail,
         union_default_graph,
+        limits,
     };
     let (result, warnings) = rete_core::eval_query_with_warnings(&rete, query, opts)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -211,4 +213,40 @@ pub(crate) fn cypher_cmd(file: &str, query: &str, base: &str, json: bool) -> any
     let result = cypher::eval_cypher(&rete, query, base).map_err(|e| anyhow::anyhow!("{e}"))?;
     print_query_output(&result, json);
     Ok(())
+}
+
+/// Budgets that stop a query with a named error instead of letting it exhaust
+/// memory or run on: see "Query limits" in docs/sparql.md. None set = no limit.
+#[derive(clap::Args, Debug, Clone, Copy, Default)]
+pub(crate) struct LimitArgs {
+    /// Stop when one intermediate relation (a join's build side, a hash join's
+    /// output, a sort, a DISTINCT set, the groups of an aggregate) holds more
+    /// than this many rows. A row is one slot per query variable.
+    #[arg(long = "max-rows-held", value_name = "ROWS")]
+    max_rows_held: Option<u64>,
+    /// Stop when the query has fetched more than this many MiB through the range
+    /// reader (a lazy local open, or a remote file). A file opened whole reads
+    /// nothing, so it is not limited by this.
+    #[arg(long = "max-fetch-mb", value_name = "MIB")]
+    max_fetch_mb: Option<u64>,
+    /// Stop after this many seconds of evaluation (fractions allowed).
+    #[arg(long = "timeout-s", value_name = "SECONDS")]
+    timeout_s: Option<f64>,
+    /// Stop when the result would have more than this many rows.
+    #[arg(long = "max-result-rows", value_name = "ROWS")]
+    max_result_rows: Option<u64>,
+}
+
+impl LimitArgs {
+    pub(crate) fn limits(self) -> rete_core::QueryLimits {
+        rete_core::QueryLimits {
+            max_rows_held: self.max_rows_held,
+            max_fetch_bytes: self.max_fetch_mb.map(|mb| mb.saturating_mul(1 << 20)),
+            timeout: self
+                .timeout_s
+                .filter(|s| s.is_finite() && *s >= 0.0)
+                .map(std::time::Duration::from_secs_f64),
+            max_result_rows: self.max_result_rows,
+        }
+    }
 }

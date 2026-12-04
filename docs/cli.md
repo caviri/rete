@@ -1614,7 +1614,7 @@ Evaluate a Basic Graph Pattern. Patterns are separated by ` . `, terms by spaces
 rete bgp data.rete "?x <http://ex/knows> ?y . ?y <http://ex/knows> ?z"
 ```
 
-### `rete sparql <file> ("<query>" | --query-file <path>) [--json] [--entail] [--union-default-graph] [--memory-budget-mb N]`
+### `rete sparql <file> ("<query>" | --query-file <path>) [--json] [--entail] [--union-default-graph] [--memory-budget-mb N] [--max-rows-held N] [--max-fetch-mb N] [--timeout-s S] [--max-result-rows N]`
 Run SPARQL: `SELECT` / `ASK` / `CONSTRUCT` / `DESCRIBE`. With `--json`, emit
 standard SPARQL Results JSON (for `SELECT`/`ASK`). See [SPARQL support](sparql.md).
 
@@ -1654,6 +1654,12 @@ is merged in memory first, and a `materialized-union` hint on stderr says so.
 The same flag is on `rete sparql-url`, `rete federate` (each source) and
 `rete serve` (every query the endpoint answers). See
 [Union default graph](sparql.md#union-default-graph).
+
+`--max-rows-held`, `--max-fetch-mb`, `--timeout-s` and `--max-result-rows` stop a
+query that would exhaust memory or run on, with an error that names the limit
+(`query budget exceeded: intermediate rows … > limit …`) instead of a killed
+process. None is set by default. Also on `rete sparql-url`. See
+[Query limits](sparql.md#limits).
 
 ```sh
 rete sparql data.rete "PREFIX e: <http://ex/> SELECT ?p (COUNT(?f) AS ?n) WHERE { ?p e:knows ?f } GROUP BY ?p"
