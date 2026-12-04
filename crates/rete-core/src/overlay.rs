@@ -164,19 +164,18 @@ impl Rete {
                 terms.node(g, false)?;
             }
         }
-        let mut ov = terms.finish()?;
+        let (mut ov, mut memo) = terms.finish()?;
         let dict = &rete.dict;
         let mut graphs: HashMap<Option<&str>, (Vec<Triple>, Vec<Triple>)> = HashMap::new();
         for (q, present) in delta.iter() {
             let ids = if present {
-                Some(ov.encode(dict, q))
+                Some(ov.encode(&mut memo, q))
             } else {
-                // A tombstone matches a quad of the file or nothing.
-                match (
-                    dict.base_subject_id(&q.0),
-                    dict.base_predicate_id(&q.1),
-                    dict.base_object_id(&q.2),
-                ) {
+                // A tombstone matches a quad of the file or nothing: the
+                // file's ids only, by the dictionary's own role rules.
+                let s = memo.node(&q.0).and_then(|n| dict.node_as_subject_id(n));
+                let o = memo.node(&q.2).and_then(|n| dict.node_as_object_id(n));
+                match (s, memo.predicate(&q.1), o) {
                     (Some(s), Some(p), Some(o)) => Some((s, p, o)),
                     _ => None,
                 }
@@ -193,7 +192,7 @@ impl Rete {
                 ov.tombstoned.push(dict.subject_node(t.0));
                 ov.tombstoned.push(dict.object_node(t.2));
                 if let Some(g) = q.3.as_deref().filter(|_| names_are_terms) {
-                    if let Some(g) = dict.base_node_of_term(g) {
+                    if let Some(g) = memo.node(g) {
                         ov.tombstoned.push(g);
                     }
                 }
@@ -621,17 +620,18 @@ impl TermOverlay {
     }
 
     /// The ids of a present quad, every term interned.
-    fn encode(&self, dict: &Dictionary, q: &RawQuad) -> Triple {
-        let node = |t: &str| {
-            dict.base_node_of_term(t)
+    fn encode<'q>(&self, memo: &mut Lookups<'_, 'q>, q: &'q RawQuad) -> Triple {
+        let mut node = |t: &'q str| {
+            memo.node(t)
                 .or_else(|| self.node_of_term(t))
                 .unwrap_or(u32::MAX - 1)
         };
-        let p = dict
-            .base_predicate_id(&q.1)
+        let (s, o) = (node(&q.0), node(&q.2));
+        let p = memo
+            .predicate(&q.1)
             .or_else(|| self.predicate_id(&q.1))
             .unwrap_or(0);
-        (node(&q.0) + 1, p, self.object_id_of(node(&q.2)))
+        (s + 1, p, self.object_id_of(o))
     }
 
     /// Heap bytes held by the delta's terms and maps (approximate).
@@ -647,13 +647,41 @@ impl TermOverlay {
     }
 }
 
-/// Interns a delta's terms against the file's dictionary.
-struct TermBuilder<'d> {
+/// The file's dictionary lookups of a delta's terms, each term looked up
+/// once: an edited subject is named by several quads, a predicate by most.
+struct Lookups<'d, 'q> {
     dict: &'d Dictionary,
+    nodes: HashMap<&'q str, Option<u32>>,
+    predicates: HashMap<&'q str, Option<u32>>,
+}
+
+impl<'q> Lookups<'_, 'q> {
+    /// The file's node of `term`.
+    fn node(&mut self, term: &'q str) -> Option<u32> {
+        let dict = self.dict;
+        *self
+            .nodes
+            .entry(term)
+            .or_insert_with(|| dict.base_node_of_term(term))
+    }
+
+    /// The file's predicate id of `term`.
+    fn predicate(&mut self, term: &'q str) -> Option<u32> {
+        let dict = self.dict;
+        *self
+            .predicates
+            .entry(term)
+            .or_insert_with(|| dict.base_predicate_id(term))
+    }
+}
+
+/// Interns a delta's terms against the file's dictionary.
+struct TermBuilder<'d, 'q> {
+    memo: Lookups<'d, 'q>,
     ov: TermOverlay,
 }
 
-impl<'d> TermBuilder<'d> {
+impl<'d, 'q> TermBuilder<'d, 'q> {
     fn new(dict: &'d Dictionary) -> Self {
         let (s, su, oo, p) = (
             dict.shared_count(),
@@ -662,7 +690,11 @@ impl<'d> TermBuilder<'d> {
             dict.predicate_count(),
         );
         TermBuilder {
-            dict,
+            memo: Lookups {
+                dict,
+                nodes: HashMap::new(),
+                predicates: HashMap::new(),
+            },
             ov: TermOverlay {
                 s,
                 su,
@@ -686,12 +718,12 @@ impl<'d> TermBuilder<'d> {
 
     /// The node of `term`, interned if the file lacks it. `as_object`: the
     /// role it takes (subject or graph name otherwise).
-    fn node(&mut self, term: &str, as_object: bool) -> Result<u32, OverlayError> {
+    fn node(&mut self, term: &'q str, as_object: bool) -> Result<u32, OverlayError> {
         let ov = &mut self.ov;
         if let Some(&k) = ov.node_of.get(term) {
             return Ok(ov.n + k);
         }
-        match self.dict.base_node_of_term(term) {
+        match self.memo.node(term) {
             Some(node) => {
                 let subject_only = node >= ov.s && node < ov.s.saturating_add(ov.su);
                 if as_object && subject_only && !ov.promoted_oid.contains_key(&node) {
@@ -718,8 +750,8 @@ impl<'d> TermBuilder<'d> {
         }
     }
 
-    fn predicate(&mut self, term: &str) -> Result<u32, OverlayError> {
-        if let Some(p) = self.dict.base_predicate_id(term) {
+    fn predicate(&mut self, term: &'q str) -> Result<u32, OverlayError> {
+        if let Some(p) = self.memo.predicate(term) {
             return Ok(p);
         }
         let ov = &mut self.ov;
@@ -738,8 +770,8 @@ impl<'d> TermBuilder<'d> {
     }
 
     /// Number the object ids of the promoted subject-only nodes, after the
-    /// new nodes'.
-    fn finish(mut self) -> Result<TermOverlay, OverlayError> {
+    /// new nodes'. The lookups made so far serve the encoding.
+    fn finish(mut self) -> Result<(TermOverlay, Lookups<'d, 'q>), OverlayError> {
         let ov = &mut self.ov;
         let first = u64::from(ov.s) + u64::from(ov.oo) + 1 + ov.terms.len() as u64;
         if first + ov.promoted_objects.len() as u64 >= u64::from(u32::MAX) {
@@ -750,7 +782,7 @@ impl<'d> TermBuilder<'d> {
         for (j, node) in ov.promoted_objects.iter().enumerate() {
             ov.promoted_oid.insert(*node, (first + j as u64) as u32);
         }
-        Ok(self.ov)
+        Ok((self.ov, self.memo))
     }
 }
 
