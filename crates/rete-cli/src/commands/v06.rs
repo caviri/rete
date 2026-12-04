@@ -301,6 +301,7 @@ fn convert_bounded(
             card_from_image: None,
             derive,
             pyramid,
+            types_pyramid: false,
         },
     )
     .map_err(|e| anyhow::anyhow!("converting {input}: {e}"))

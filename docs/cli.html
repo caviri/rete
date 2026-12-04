@@ -810,14 +810,25 @@ small sample). The files are byte-identical. <code>RETE_SPILL_ZSTD_LEVEL</code> 
 the delta-varint runs and front-coded terms without zstd; negative levels are
 zstd's faster modes).</p>
 <p>Its sections are byte-identical to the in-RAM <code>--no-pyramid</code> build's of the same
-input. With a card (<code>--card</code>, <code>--card-file</code>, a curated flag) it writes the
+input. It writes no pyramid with Louvain, the default, which needs the whole
+graph in memory. With <code>--pyramid-algo types</code> it writes the <code>rdf:type</code> pyramid:
+once the index sections are on disk it reads the default graph back from them
+and partitions it as the in-RAM build does. That holds 12 bytes per statement
+and about 170 per subject, so on a graph where that is more than half the budget
+the build says so and writes no pyramid, as it does when no subject has a type.
+A subject with several types goes with its smallest class id (the SCHEMA
+section's rule); the in-RAM build takes its first type in input order, so on
+such a graph the two pyramids can differ. With a card (<code>--card</code>, <code>--card-file</code>, a curated flag) it writes the
 <strong>full</strong> card — the derived profile and the starter queries, not counts alone:
 once the index sections are on disk, it streams them into the profile and runs
 every starter query against the file, exactly as
 <a href="#rete-recard-file--o-outrete----in-place---card-file-f----keep-curated---title----no-card-costs---memory-budget-mb-n---verify"><code>rete recard</code></a>
 does (one derivation, so the two write the same card for the same file), inside
 the same <code>--memory-budget-mb</code> (one byte per subject for the class map, the rest
-for the reader's caches). <code>--no-card-costs</code> skips the queries. The card is derived from
+for the reader's caches). The literals are read one at a time, so a file of
+large ones, such as photographs stored as <code>xsd:base64Binary</code>, is carded inside
+the budget; up to 0.7.10 a run of them was decoded at once and the build ran
+out of memory. <code>--no-card-costs</code> skips the queries. The card is derived from
 the finished sections before the output exists, so it goes into the card region
 of the one file the build writes; the starter queries' costs are then measured
 again on the file as written (they are a property of its layout). On input
