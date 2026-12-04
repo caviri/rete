@@ -380,7 +380,7 @@ export function frameAll(snap) {
   if (app.mode === 'walk' || app.mode === 'fly') return;   // as focus(): first person and the flight keep their camera
   const box = app.houseBox || new THREE.Box3().setFromObject(app.house); if (box.isEmpty()) return;
   const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
-  const dist = (Math.max(size.x, size.y, size.z) / 2) / Math.tan(camera.fov * Math.PI / 360) * 1.55 * (camera.aspect < 1 ? Math.pow(1 / camera.aspect, 0.85) : 1);   // a portrait screen: step back so the house fits its width
+  const dist = (Math.max(size.x, size.y, size.z) / 2) / Math.tan(camera.fov * Math.PI / 360) * 1.55 * (camera.aspect < 0.8 ? Math.pow(0.8 / camera.aspect, 1.4) : 1);   // a portrait view (a phone): step back so the house fits its width; a view that is only a little taller than wide keeps the usual distance
   const dir = DEFAULT_VIEW_DIR.clone();
   const pos = c.clone().add(dir.multiplyScalar(dist));
   if (snap) { camera.position.copy(pos); controls.target.copy(c); camera.lookAt(c); controls.update(); requestRender(); }
