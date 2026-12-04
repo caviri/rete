@@ -637,7 +637,9 @@ floors and the Binder pin (see <a href="#cutting-a-version">Cutting a version</a
 The same PR carries what <code>--set</code> does not own: the lockfiles cargo and npm
 rewrite, <code>codemeta.json</code>, the File Explorer's <code>tauri.conf.json</code>, the
 browser artifacts (<code>scripts/build_wasm.sh</code>; the engine version is compiled
-in), the regenerated docs, and the <code>Unreleased</code> entries of <code>CHANGELOG.md</code>
+in), the example <code>.rete</code> files (<code>scripts/build_examples.sh</code> with the new
+<code>rete</code>; the smoke test fails on a stale one), the regenerated docs, and the
+<code>Unreleased</code> entries of <code>CHANGELOG.md</code>
 moved under <code>## [X.Y.Z] - date</code> (the 0.3.6 cut, #315, is a complete
 example). Run the publish gate before merging:
 <code>docker compose run --rm dev bash scripts/release_check.sh security</code>.</li>
