@@ -51,6 +51,8 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 # `rete serve` — the minimal synchronous HTTP server behind the SPARQL endpoint
 # (no async runtime; the engine is synchronous anyway).
 tiny_http = "0.12"
+rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
+tempfile = "3.20"
 # Graceful Ctrl-C shutdown for `rete serve` (also flushes coverage/profiling data).
 ctrlc = "3"
 # SPARQL *Update* parsing for `rete serve` (queries go through rete-core).
@@ -70,7 +72,6 @@ rustix = { version = "1.1", default-features = false, features = ["std", "event"
 [dev-dependencies]
 assert_cmd = "2.0"
 predicates = "3.1"
-tempfile = "3.20"
 serde_json.workspace = true
 
 # jemalloc as the global allocator wherever it builds (not MSVC). A bounded
@@ -80,6 +81,6 @@ serde_json.workspace = true
 # 14.75 GiB file while the live heap stayed within it. jemalloc's size-class
 # segregation and timed purging keep RSS at the live heap. Pinned exactly:
 # allocator behavior is what the export memory bound is measured against.
-# See docs/cli.md (`--memory-budget-mb`) and src/main.rs.
+# See docs/cli.md (`--memory-budget-mb`) and src/allocator.rs.
 [target.'cfg(not(target_env = "msvc"))'.dependencies]
 tikv-jemallocator = "=0.6.1"

@@ -303,6 +303,36 @@ follows from what the query asks for: the build side of a hash join,
 A `GROUP BY` with a few hundred groups over billions of rows stays small; one
 with hundreds of millions of groups does not.
 
+### Query limits {#limits}
+
+A query can ask for more than any machine holds: two star patterns that share
+two variables, or an `OPTIONAL` whose join variable is bound only inside another
+`OPTIONAL`, can build millions of rows for an answer of a few hundred. Limits
+turn that into an error you can read, instead of a process killed by the
+operating system. None is set by default, so a query runs as it always did.
+
+| Limit | `rete sparql` flag | Rust (`QueryLimits`) | Counts |
+| --- | --- | --- | --- |
+| Rows held | `--max-rows-held N` | `max_rows_held` | the largest relation the query materialized at once: a join's build side, a hash join's output, a sort, a `DISTINCT` set, the groups of an aggregate |
+| Bytes fetched | `--max-fetch-mb N` | `max_fetch_bytes` | bytes read through the range reader (a lazy open); a file opened whole reads none |
+| Time | `--timeout-s S` | `timeout` | wall clock since the query began |
+| Result rows | `--max-result-rows N` | `max_result_rows` | rows of the final answer |
+
+A query that runs past one stops with an error that names it:
+
+```
+query budget exceeded: intermediate rows 1,048,576 > limit 100,000
+```
+
+The error is `SparqlError::Budget` in Rust; no partial result is returned. The
+limits are checked at operator boundaries and every thousand or so rows, so the
+amount reached can be a little past the limit. A row is one slot per query
+variable, so the memory a rows limit bounds is the limit times the row width.
+A query under limits runs on the calling thread (a grouped query does not fan
+out to worker threads). The same flags are on `rete sparql-url`. The browser
+build (`wasm32`) cannot unwind, so it refuses a query that sets a limit rather
+than run it unprotected.
+
 ### Community-split evaluation
 
 The engine can also evaluate a SELECT with a **split-where-sound,

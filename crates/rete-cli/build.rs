@@ -20,6 +20,18 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
+    // Windows gives the main thread 1 MiB of stack where Linux and macOS give
+    // 8 MiB, and an unoptimized `rete.exe` overflows it while clap parses the
+    // command line: `rete --version` died before printing anything. Ask the
+    // linker for the stack the other platforms already have.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let arg = if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            "/STACK:8388608"
+        } else {
+            "-Wl,--stack,8388608"
+        };
+        println!("cargo:rustc-link-arg-bins={arg}");
+    }
     println!("cargo:rerun-if-env-changed=RETE_SOURCE_REVISION");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
     let commit = from_env()

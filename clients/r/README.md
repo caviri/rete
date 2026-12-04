@@ -15,7 +15,7 @@ file format, identical results everywhere.
 ## Install
 
 ```r
-# Needs Rust >= 1.87 on PATH (https://rustup.rs) to compile the engine:
+# Needs Rust >= 1.89 on PATH (https://rustup.rs) to compile the engine:
 install.packages("remotes")
 remotes::install_github("caviri/rete", subdir = "clients/r", build = FALSE)
 ```

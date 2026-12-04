@@ -76,10 +76,15 @@ fn stop_server(mut child: Child) {
             .expect("send SIGINT to rete serve");
         assert!(status.success());
     }
+    // Windows has no SIGINT to send a child: it is terminated, which is never
+    // a clean exit status, so only the wait is checked there.
     #[cfg(not(unix))]
     child.kill().expect("stop rete serve");
     let status = child.wait().expect("wait for rete serve");
+    #[cfg(unix)]
     assert!(status.success(), "rete serve did not shut down cleanly");
+    #[cfg(not(unix))]
+    let _ = status;
 }
 
 fn select_rows(port: u16, query: &str) -> Vec<rete_core::Binding> {

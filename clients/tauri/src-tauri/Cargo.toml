@@ -12,7 +12,7 @@ edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/caviri/rete"
 description = "Browse a .rete graph file like an archive — folders, files, and extract."
-rust-version = "1.87"
+rust-version = "1.89"
 publish = false
 
 [[bin]]

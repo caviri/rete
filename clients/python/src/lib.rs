@@ -209,6 +209,7 @@ impl Graph {
                 let opts = QueryOpts {
                     reason,
                     union_default_graph,
+                    ..QueryOpts::default()
                 };
                 eval_query_with_warnings(&self.rete, query, opts)
             })

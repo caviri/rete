@@ -164,7 +164,7 @@ JupyterLite, marimo WASM. How it works, all behind
   1. **A dated nightly** (`nightly-2025-06-01`): pyodide-build drives cargo
      with `-Z` emscripten flags — nightly-only, and *newer* nightlies dropped
      `-Z emscripten-wasm-eh` once it became the default. The window is
-     ≥ 1.87 (the workspace MSRV) and pre-removal. Set it via
+     ≥ 1.89 (the workspace MSRV) and pre-removal. Set it via
      `RUSTUP_TOOLCHAIN` — the repo's `rust-toolchain.toml` stable pin
      silently overrides `rustup default` otherwise.
   2. **`build-std`** (`CARGO_UNSTABLE_BUILD_STD=std,panic_abort,panic_unwind`
@@ -372,7 +372,7 @@ into the source tarball:
 2. `LICENSE.note` must list every vendored crate and its license
    (`rextendr::write_license_note()`).
 3. The DESCRIPTION already carries the required
-   `SystemRequirements: Cargo (Rust's package manager), rustc >= 1.87`; keep
+   `SystemRequirements: Cargo (Rust's package manager), rustc >= 1.89`; keep
    the version in sync with the workspace MSRV.
 4. Stage the standalone package first — `scripts/r_cran_prep.sh <dir>
    [--vendor]` embeds a self-contained `rete-core` via `cargo package`
