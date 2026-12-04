@@ -109,8 +109,7 @@ try {
   t.match("rdf-star refuses <<( by name", refusal, /rdf12/, "the RDF-star parse must fail and name the way back");
   if (typeof a.reifier_notice === "function") {
     t.ok("reifier_notice: << >> with no VERSION", a.reifier_notice("<< <http://e/a> <http://e/b> <http://e/c> >> <http://e/p> <http://e/o> ."));
-    t.ok("reifier_notice: VERSION silences it", !a.reifier_notice('VERSION "1.2"
-<< <http://e/a> <http://e/b> <http://e/c> >> <http://e/p> <http://e/o> .'));
+    t.ok("reifier_notice: VERSION silences it", !a.reifier_notice('VERSION "1.2"\n<< <http://e/a> <http://e/b> <http://e/c> >> <http://e/p> <http://e/o> .'));
   }
   let unknown = "";
   try { a.build_with_card_syntax(TTL, "ttl", "", "rdf13"); } catch (e) { unknown = String(e && e.message || e); }

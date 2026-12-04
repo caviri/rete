@@ -975,19 +975,22 @@ first-class in <strong>both directions</strong>, chosen by one flag that spells 
 each:</p>
 <table><thead><tr><th></th><th>RDF-star <code>&lt;&lt; s p o &gt;&gt;</code></th><th>RDF 1.2 <code>&lt;&lt;( s p o )&gt;&gt;</code></th></tr></thead><tbody>
 <tr><td>N-Triples / N-Quads <strong>in</strong></td><td>yes</td><td>yes (always — that reader is rete's own)</td></tr>
-<tr><td>Turtle / TriG <strong>in</strong></td><td><code>rete build --quoted-triple-syntax rdf-star</code> (<strong>default</strong>)</td><td><code>--quoted-triple-syntax rdf12</code></td></tr>
+<tr><td>Turtle / TriG <strong>in</strong></td><td><code>rete build --quoted-triple-syntax rdf-star</code></td><td><code>--quoted-triple-syntax rdf12</code> (<strong>default</strong> since 0.8.0)</td></tr>
 <tr><td>N-Quads / Turtle / TriG <strong>out</strong></td><td><code>rete export --quoted-triple-syntax rdf-star</code></td><td><code>--quoted-triple-syntax rdf12</code> (<strong>default</strong>)</td></tr>
 <tr><td>SPARQL <strong>query</strong></td><td><code>&lt;&lt; s p o &gt;&gt;</code>: a quoted triple, unless the query declares <code>VERSION "1.2"</code></td><td><code>&lt;&lt;( s p o )&gt;&gt;</code>: a triple term, always; under <code>VERSION "1.2"</code>, <code>&lt;&lt; s p o &gt;&gt;</code> is a reified triple (<code>?r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code>)</td></tr>
 </tbody></table>
-<p>The two input defaults look inconsistent and are not: <code>&lt;&lt;( … )&gt;&gt;</code> is
-unambiguous, so reading an RDF 1.2 file as RDF-star fails loudly, whereas
-reading an RDF-star file as RDF 1.2 succeeds with a <em>different graph</em>. The
-export default optimises for who can read the dump; the input default optimises
-for not silently changing what a file means. Composing the two makes rete a
+<p>Both directions now default to RDF 1.2. Before 0.8.0 the input default was
+<code>rdf-star</code>, because <code>&lt;&lt;( … )&gt;&gt;</code> is unambiguous but <code>&lt;&lt; s p o &gt;&gt;</code> is not: an
+RDF-star file read as RDF 1.2 <em>parses</em>, with a different graph. The default
+changed anyway, so rete warns instead: a Turtle/TriG input that uses
+<code>&lt;&lt; s p o &gt;&gt;</code>, has no <code>VERSION "1.2"</code> directive, and was read without the flag
+gets one warning on stderr naming <code>--quoted-triple-syntax rdf-star</code> (see
+<a href="cli.html#quoted-triple-syntax-on-input"><code>rete build</code></a>). To keep the old reading,
+pass <code>--quoted-triple-syntax rdf-star</code>. Composing the two flags makes rete a
 <strong>translator</strong> between the RDF-star and RDF 1.2 worlds — see
 <a href="interop.html#rete-as-a-translator-between-the-two-worlds">Triple-store interop</a>.</p>
 <p><strong>RDF 1.2 reification is supported on input</strong>, and needed no storage change:
-under <code>--quoted-triple-syntax rdf12</code> the Turtle/TriG reader takes <code>rdf:reifies</code>,
+under <code>--quoted-triple-syntax rdf12</code> (the default) the Turtle/TriG reader takes <code>rdf:reifies</code>,
 the <code>&lt;&lt; s p o &gt;&gt;</code> <em>reifier</em> form and Turtle-1.2 <strong>annotation syntax</strong>
 (<code>{| … |}</code>), all of which expand to ordinary statements — a blank node, an IRI
 and a term — that rete has always stored and SPARQL has always queried. rete's
@@ -1002,8 +1005,8 @@ declaration is accepted (it switches <code>&lt;&lt; … &gt;&gt;</code> in the q
 reified triple; see <a href="sparql.html#rdf-star">SPARQL 1.2 triple terms</a>); <code>--quoted-triple-syntax rdf12</code> is also what lets the
 Turtle reader <em>parse</em> the <code>@lang--dir</code> form. Not yet: the new SPARQL 1.2
 direction <em>functions</em> (<code>LANGDIR</code>…). The RDF 1.2 Turtle/TriG reader runs in the
-browser too: the in-browser builder's <strong>Quoted triples: RDF 1.2</strong> choice reads
-it, beside RDF-star Turtle/TriG and both N-Triples/N-Quads surfaces.</p>
+browser too: the in-browser builder's <strong>Quoted triples</strong> choice defaults to RDF 1.2
+and offers RDF-star beside it; both N-Triples/N-Quads surfaces are always read.</p>
 <p><strong>Current limits (not RDF-incompatible, just unimplemented):</strong> OWL/XML and
 Functional Syntax need an external convert-to-RDF step (above); and there is no
 in-place SPARQL Update — the file is immutable by design, though
