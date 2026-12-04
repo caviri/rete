@@ -401,3 +401,41 @@ fn snapshot_compiles_what_queries_see() {
     let compiled = all_rows(rete().arg("sparql").arg(&out).args([every, "--json"]));
     assert_eq!(edited, compiled);
 }
+
+#[test]
+fn receipts_and_error_kinds_let_bindings_tell_failures_apart() {
+    use rete_cli::{local_error_kind, LocalErrorKind};
+    let f = fixture();
+    let graph = rete_cli::LocalGraph::open(&f.rete).unwrap();
+    let r = graph
+        .update_receipt("INSERT DATA { <urn:a> <urn:p> 1, 2 }")
+        .unwrap();
+    assert_eq!((r.inserted, r.deleted), (2, 0));
+    // A no-op insert changes nothing.
+    let r = graph
+        .update_receipt("INSERT DATA { <urn:a> <urn:p> 1 }")
+        .unwrap();
+    assert_eq!(r.changes(), 0);
+    let r = graph
+        .update_receipt("DELETE WHERE { <urn:a> <urn:p> ?o }")
+        .unwrap();
+    assert_eq!((r.inserted, r.deleted), (0, 2));
+
+    let bad = graph.update("INSERT DATA {").unwrap_err();
+    assert_eq!(local_error_kind(&bad), LocalErrorKind::Rejected);
+    assert!(bad.to_string().starts_with("parse:"), "{bad}");
+
+    // Another connection holds the write lock past the 5 s wait.
+    let db = rusqlite::Connection::open(f.path("minimal.rete.sqlite")).unwrap();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let busy = graph
+        .update("INSERT DATA { <urn:b> <urn:p> 1 }")
+        .unwrap_err();
+    assert_eq!(local_error_kind(&busy), LocalErrorKind::Busy, "{busy:#}");
+    db.execute_batch("ROLLBACK").unwrap();
+
+    let other = f.write("different.nt", "<urn:d> <urn:p> <urn:b> .");
+    common::build(&other, &f.rete, &["--no-pyramid"]);
+    let replaced = graph.update("CLEAR ALL").unwrap_err();
+    assert_eq!(local_error_kind(&replaced), LocalErrorKind::Other);
+}

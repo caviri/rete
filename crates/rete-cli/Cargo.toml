@@ -18,6 +18,13 @@ include = ["src/**", "tests/**", "build.rs", "Cargo.toml", "README.md", "LICENSE
 name = "rete"
 path = "src/main.rs"
 
+[features]
+default = ["jemalloc"]
+# jemalloc as the executable's global allocator (see the dependency below). A
+# library user such as the Python wheel builds with `default-features = false`
+# so the host process keeps its own allocator.
+jemalloc = ["dep:tikv-jemallocator"]
+
 [dependencies]
 # The CLI is always native, so it enables rete-core's `parallel` (rayon) feature
 # to back `rete reach --parallel`, and `http` for the shared HTTP(S) range
@@ -83,4 +90,4 @@ serde_json.workspace = true
 # allocator behavior is what the export memory bound is measured against.
 # See docs/cli.md (`--memory-budget-mb`) and src/allocator.rs.
 [target.'cfg(not(target_env = "msvc"))'.dependencies]
-tikv-jemallocator = "=0.6.1"
+tikv-jemallocator = { version = "=0.6.1", optional = true }

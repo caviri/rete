@@ -684,6 +684,16 @@ per source and unions rows (each file keeps its own dictionary — see
 under <strong>one dictionary</strong>, so cross-segment joins behave exactly as if the
 graph had been built as one file — which is the point: segments are <em>one</em>
 logical graph's history, not independent datasets.</p>
+<h2 id="editing-a-local-file-without-a-server">Editing a local file without a server</h2>
+<p>For one machine, <code>rete local update</code> (CLI), <code>rete.open_local()</code> (Python) and
+<code>rete_cli::LocalGraph</code> (Rust) edit a plain <code>.rete</code> in place of a manifest: the
+file stays immutable and the edits go to an adjacent SQLite database
+(<code>&lt;file&gt;.sqlite</code>) pinned to the file's content hash. All three share one
+implementation and one sidecar, so they can edit the same file at once.
+<code>rete-server</code> can offer the same over HTTP for local files (opt-in, needs a
+token; see its README). This is separate from the journal below. See the
+<a href="https://github.com/caviri/rete/blob/main/crates/rete-cli/README.md#direct-open-local-editing">CLI crate README</a>
+and <a href="python.html#edit-a-local-file-open_local">Python</a>.</p>
 <h2 id="live-writes-serve-journal-seal">Live writes: serve, journal, seal</h2>
 <p><code>rete serve</code> accepts a manifest, which closes the write loop:</p>
 <pre><code class="language-sh">rete serve mygraph.rete-manifest.json          # SPARQL 1.1 Protocol + Update

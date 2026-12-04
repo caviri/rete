@@ -72,8 +72,8 @@ impl LocalCommand {
             Self::Update(input) => {
                 let text = query_text::read(input.text, input.query_file.as_deref())?;
                 let graph = LocalGraph::open(&input.file)?;
-                let count = graph.update(&text)?;
-                println!("{count} quad change(s) committed");
+                let receipt = graph.update_receipt(&text)?;
+                println!("{} quad change(s) committed", receipt.changes());
             }
             Self::Query { statement, json } => {
                 let text = query_text::read(statement.text, statement.query_file.as_deref())?;
@@ -92,6 +92,76 @@ impl LocalCommand {
         }
         Ok(())
     }
+}
+
+/// What one committed update changed: quads that entered and left the dataset.
+/// A request's operations run in order, so a quad inserted and then deleted by
+/// the same request counts once in each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpdateReceipt {
+    pub inserted: usize,
+    pub deleted: usize,
+}
+
+impl UpdateReceipt {
+    /// Inserted plus deleted.
+    pub fn changes(&self) -> usize {
+        self.inserted + self.deleted
+    }
+}
+
+/// Why a [`LocalGraph`] call failed, for callers that react differently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LocalErrorKind {
+    /// The SPARQL Update was malformed or could not be evaluated: retrying the
+    /// same text cannot succeed.
+    Rejected,
+    /// Another process held the write lock for the whole 5 s wait: retry later.
+    Busy,
+    /// Anything else: I/O, a replaced base, a sidecar of an older layout, more
+    /// edits than `RETE_LOCAL_MAX_EDITS` (compile them with `snapshot`).
+    Other,
+}
+
+/// Classify an error returned by a [`LocalGraph`] method.
+pub fn local_error_kind(err: &anyhow::Error) -> LocalErrorKind {
+    for cause in err.chain() {
+        if cause.is::<Rejected>() {
+            return LocalErrorKind::Rejected;
+        }
+        if let Some(e) = cause.downcast_ref::<rusqlite::Error>() {
+            if matches!(
+                e.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+            ) {
+                return LocalErrorKind::Busy;
+            }
+        }
+    }
+    LocalErrorKind::Other
+}
+
+/// Marks a bad request. Transparent: displays and chains exactly like the
+/// error it wraps, so the CLI's messages are unchanged.
+#[derive(Debug)]
+struct Rejected(anyhow::Error);
+
+impl std::fmt::Display for Rejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.0, f)
+    }
+}
+
+impl std::error::Error for Rejected {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.0.source()
+    }
+}
+
+/// Mark `err` as a bad request ([`LocalErrorKind::Rejected`]).
+fn rejected(err: anyhow::Error) -> anyhow::Error {
+    Rejected(err).into()
 }
 
 /// A local immutable base and its adjacent SQLite edit database.
@@ -133,7 +203,13 @@ impl LocalGraph {
 
     /// Atomically apply a SPARQL Update request and return its quad change count.
     pub fn update(&self, text: &str) -> anyhow::Result<usize> {
-        let parsed = Update::parse(text, None).map_err(|e| anyhow::anyhow!("parse: {e}"))?;
+        Ok(self.update_receipt(text)?.changes())
+    }
+
+    /// Like [`update`](Self::update), with the inserted and deleted counts.
+    pub fn update_receipt(&self, text: &str) -> anyhow::Result<UpdateReceipt> {
+        let parsed =
+            Update::parse(text, None).map_err(|e| rejected(anyhow::anyhow!("parse: {e}")))?;
         let mut db = Connection::open(&self.sidecar)?;
         db.busy_timeout(WAIT)?;
         enable_wal(&db)?;
@@ -152,14 +228,17 @@ impl LocalGraph {
             rows,
             private: HashMap::new(),
             stale: false,
-            changes: 0,
+            receipt: UpdateReceipt {
+                inserted: 0,
+                deleted: 0,
+            },
             max,
         };
         for op in &parsed.operations {
             writer.run_op(op)?;
         }
         let private = std::mem::take(&mut writer.private);
-        let changes = writer.changes;
+        let receipt = writer.receipt;
         drop(writer);
         // The rows after this request; it may not grow them past the limit.
         let after = private.values().fold(rows as i64, |n, e| {
@@ -186,7 +265,7 @@ impl LocalGraph {
             }
         }
         tx.commit()?;
-        Ok(changes)
+        Ok(receipt)
     }
 
     /// Pin an immutable, queryable view of the latest committed state: the
@@ -413,8 +492,9 @@ struct Writer<'t> {
     private: HashMap<RawQuad, Edit>,
     /// `private` has changes `current` does not show.
     stale: bool,
-    /// Changes that altered the visible state, in order (the count reported).
-    changes: usize,
+    /// Changes that altered the visible state, in order: a quad inserted and
+    /// then deleted by the request counts once in each.
+    receipt: UpdateReceipt,
     max: usize,
 }
 
@@ -527,7 +607,11 @@ impl<'t> Writer<'t> {
             },
         );
         self.stale = true;
-        self.changes += 1;
+        if add {
+            self.receipt.inserted += 1;
+        } else {
+            self.receipt.deleted += 1;
+        }
         Ok(())
     }
 
@@ -567,7 +651,7 @@ impl<'t> Writer<'t> {
                 pattern,
             } => {
                 if using.is_some() {
-                    bail!("USING is not supported");
+                    return Err(rejected(anyhow::anyhow!("USING is not supported")));
                 }
                 // The WHERE pattern evaluates against the current state
                 // (including earlier operations of this request).
@@ -580,7 +664,7 @@ impl<'t> Writer<'t> {
                 .to_string();
                 let rete = self.rete()?;
                 let (_vars, solutions) = rete_core::eval_sparql(rete, &query)
-                    .map_err(|e| anyhow::anyhow!("WHERE evaluation: {e}"))?;
+                    .map_err(|e| rejected(anyhow::anyhow!("WHERE evaluation: {e}")))?;
                 ensure!(
                     !rete.index_incomplete(),
                     "reads of the base failed while evaluating WHERE; nothing was changed"
@@ -662,9 +746,9 @@ impl<'t> Writer<'t> {
             // Graphs exist implicitly (a graph is its quads), so CREATE is a
             // no-op that succeeds.
             GraphUpdateOperation::Create { .. } => Ok(()),
-            GraphUpdateOperation::Load { .. } => {
-                bail!("LOAD is not supported (ingest with `rete build`)")
-            }
+            GraphUpdateOperation::Load { .. } => Err(rejected(anyhow::anyhow!(
+                "LOAD is not supported (ingest with `rete build`)"
+            ))),
         }
     }
 }
@@ -813,15 +897,23 @@ mod tests {
             1
         );
         assert_eq!(rows(), 0);
+        // Inserted, then deleted by the same request: once in each count.
         let new = "<urn:x> <urn:p> \"x\"^^<http://www.w3.org/2001/XMLSchema#string>";
-        assert_eq!(
-            graph
-                .update(&format!(
-                    "INSERT DATA {{ {new} }}; DELETE DATA {{ <urn:x> <urn:p> \"x\" }}"
-                ))
-                .unwrap(),
-            2
-        );
+        let receipt = graph
+            .update_receipt(&format!(
+                "INSERT DATA {{ {new} }}; DELETE DATA {{ <urn:x> <urn:p> \"x\" }}"
+            ))
+            .unwrap();
+        assert_eq!((receipt.inserted, receipt.deleted), (1, 1));
+        assert_eq!(rows(), 0);
+        // A base quad deleted and put back in one request leaves no row.
+        let receipt = graph
+            .update_receipt(&format!(
+                "DELETE DATA {{ {base_quad} }}; INSERT DATA {{ {base_quad} }}; \
+                 INSERT DATA {{ {base_quad} }}"
+            ))
+            .unwrap();
+        assert_eq!((receipt.inserted, receipt.deleted), (1, 1));
         assert_eq!(rows(), 0);
         assert!(matches!(
             graph.query("ASK { <urn:x> ?p ?o }").unwrap(),
@@ -847,6 +939,8 @@ mod tests {
         let read = graph.snapshot().map(|_| ());
         for e in [write.unwrap_err(), clear.unwrap_err(), read.unwrap_err()] {
             assert!(e.to_string().contains("rete local snapshot"), "{e}");
+            // Retrying cannot help, but the request was not at fault either.
+            assert_eq!(local_error_kind(&e), LocalErrorKind::Other);
         }
         let out = dir.path().join("out.rete");
         graph.export(&out).unwrap();
@@ -860,5 +954,32 @@ mod tests {
             1
         );
         graph.snapshot().unwrap();
+    }
+
+    /// A sidecar the materializing store wrote is refused by name, reading
+    /// and writing, and left as it was.
+    #[test]
+    fn a_layout_1_sidecar_is_refused_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = base(dir.path(), 10);
+        let graph = LocalGraph::open(&path).unwrap();
+        Connection::open(&graph.sidecar)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE rete_base_v1 (hash BLOB);
+                 CREATE TABLE quad_edits (s TEXT, p TEXT, o TEXT, g TEXT, present INTEGER);",
+            )
+            .unwrap();
+        let write = graph.update("INSERT DATA { <urn:a> <urn:p> 1 }");
+        let read = graph.snapshot().map(|_| ());
+        for e in [write.unwrap_err(), read.unwrap_err()] {
+            assert!(e.to_string().contains("layout 1"), "{e}");
+            assert_eq!(local_error_kind(&e), LocalErrorKind::Other);
+        }
+        let tables: i64 = Connection::open(&graph.sidecar)
+            .unwrap()
+            .query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(tables, 2);
     }
 }
