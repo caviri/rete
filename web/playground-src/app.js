@@ -837,8 +837,9 @@ self.onmessage = function (e) {
     return remoteReady;
   }
 
-  // `onRows(json)`, when given, streams a SELECT: it gets the first
-  // STREAM_ROWS rows while the query runs, in batches (each the NEXT rows, the
+  // `onRows(json)`, when given, streams a SELECT: it gets the rows the view
+  // will show (the table's `page`, else STREAM_MAX) while the query runs, as
+  // they are found, in batches (each the NEXT rows, the
   // envelope of a page plus "total", the rows found so far, and
   // "partial":true), then calls with no rows and the growing total. An
   // aggregate or ORDER BY has no row before its end and never calls it.
@@ -849,7 +850,7 @@ self.onmessage = function (e) {
       state.liveRemoteFetch = { requests: 0, bytes: 0, at: Date.now() };
       remotePending.set(id, { resolve, reject, onRows: onRows || null });
       remoteWorker.postMessage({ type: "query", id, url, query, format: fmt || "table", reason: !!reason, union: !!union, page: page || 0,
-        stream: !!onRows, wanted: STREAM_ROWS, every: STREAM_EVERY_MS });
+        stream: !!onRows, wanted: page > 0 ? page : STREAM_MAX, every: STREAM_EVERY_MS });
     }));
   }
 
@@ -6672,11 +6673,13 @@ self.onmessage = function (e) {
   // How many rows a table shows before its "Show more" button, and how many
   // each click reveals.
   const TABLE_PAGE = 500; // rows a table holds; a remote table run decodes just these
-  // A remote SELECT shows its first rows while it runs: this many, decoded as
-  // they surface (decoding reads their terms, so only what is shown), handed
-  // over at most this often.
-  const STREAM_ROWS = 100;
-  const STREAM_EVERY_MS = 250;
+  // A remote SELECT shows its rows while it runs, decoded as they surface:
+  // a table the TABLE_PAGE rows it will hold, another view up to STREAM_MAX
+  // (it decodes every row at its end anyway). A row found while the engine
+  // is still handing over the last ones waits at most STREAM_EVERY_MS (the
+  // first rows go at once, then in batches that double).
+  const STREAM_MAX = 2000;
+  const STREAM_EVERY_MS = 100;
   const TABLE_HEAD_ROWS = 12;
   const TABLE_MORE_STEP = 50;
 
@@ -10222,12 +10225,24 @@ self.onmessage = function (e) {
       const meta = (CATALOG.datasetMeta && CATALOG.datasetMeta[state.dataset]) || {};
       const ofSize = meta.size ? " of " + meta.size : "";
       let lastReq = 0, lastBytes = 0, sessionBytes = 0;
-      // Streamed rows: a SELECT's first rows (STREAM_ROWS of them) show while
-      // it runs, in the chosen view (Tiles and the remote Graph as a table),
+      // Streamed rows: a SELECT's rows (as many as the view will show) appear
+      // as they are found, in the chosen view (Tiles and the remote Graph as a table),
       // and the result replaces them when it ends. After Cancel they stay. An
       // aggregate or ORDER BY has no row before its end, so it shows none.
       const streamOn = fmt !== "ttl" && fmt !== "jsonld";
       let streamed = null; // { vars, rows, total, dirty }
+      // Rows are painted when they arrive, at most every 100 ms (a long
+      // view is drawn again each time), and never after the run ended.
+      let running = true, paintAt = 0, paintTimer = null;
+      const paintSoon = () => {
+        if (paintTimer) return;
+        paintTimer = setTimeout(() => {
+          paintTimer = null;
+          if (!running) return;
+          paintAt = performance.now();
+          showProg();
+        }, Math.max(0, paintAt + 100 - performance.now()));
+      };
       const onRows = (json) => {
         let env;
         try { env = JSON.parse(json); } catch (_e) { return; }
@@ -10239,6 +10254,7 @@ self.onmessage = function (e) {
           streamed.dirty = true;
         }
         streamed.total = Math.max(streamed.total, Number(env.total) || 0, streamed.rows.length);
+        paintSoon();
       };
       // Never "row(s)" while the query runs: that is how the result line,
       // and every check that waits for it, says the query has ended.
@@ -10294,6 +10310,8 @@ self.onmessage = function (e) {
       showProg();
       const timer = setInterval(showProg, 250);
       const cleanup = () => {
+        running = false;
+        clearTimeout(paintTimer);
         clearInterval(timer);
         remoteOnProgress = null;
         runBtn.textContent = prevLabel;

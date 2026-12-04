@@ -150,9 +150,11 @@ small fraction. Open **requests** for the actual ranges. Run the query again:
 `0 new bytes` means the session cache supplied its reads, even if query
 computation still took time.
 
-While a `SELECT` on a remote graph runs, its first 100 rows show as they are
-found, in the output you chose (Graph and Tiles show them as a table), with
-how many rows it has found so far. The result replaces them when the query
+While a `SELECT` on a remote graph runs, its rows show as they are found, in
+the output you chose (Graph and Tiles show them as a table): the first at
+once, then each new one within a tenth of a second, up to the 500 rows a
+table holds (2,000 in the other outputs), with how many rows it has found so
+far. The result replaces them when the query
 ends. **Cancel** stops the query and keeps those rows, marked as a part of the
 result. A query with `ORDER BY` or an aggregate has no row before its end, so
 it shows only the count of requests and bytes.

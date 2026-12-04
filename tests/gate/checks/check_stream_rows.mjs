@@ -125,7 +125,7 @@ const main = async () => {
     await start(page, SCAN_Q);
     const r = await finish(page);
     check(r.noteAt > 0 && r.noteAt < r.doneAt, `${reader}: the first rows showed before the query ended (note at ${r.noteAt | 0} ms, end at ${r.doneAt | 0} ms)`);
-    check(r.noteRows > 0 && r.noteRows <= 100, `${reader}: the note showed between 1 and 100 rows (${r.noteRows})`);
+    check(r.noteRows > 0 && r.noteRows <= 500, `${reader}: the note showed between 1 and 500 rows, the table's page (${r.noteRows})`);
     check(/while the query runs/.test(r.noteText), `${reader}: the note says the rows are a part: ${r.noteText}`);
     check(!r.noteLeft && r.rows === 500 && r.meta.startsWith(`${SCAN_ROWS} row(s)`), `${reader}: the result replaced them (${r.rows} rows, ${r.meta.slice(0, 80)})`);
 

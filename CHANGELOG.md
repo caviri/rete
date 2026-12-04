@@ -85,9 +85,10 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   fault.
   Data: services 2026-12-03, weather 2026-11-29, land 2026-11-30.
   See [its guide](docs/building-guide.md).
-- **The playground shows a remote query's first rows while it runs.** A
-  `SELECT` on a remote graph puts its first 100 rows in the output you chose
-  as they are found, with the count so far, and the result replaces them when
+- **The playground shows a remote query's rows while it runs.** A
+  `SELECT` on a remote graph puts its rows in the output you chose as they
+  are found (up to the 500 a table holds, 2,000 in the other outputs; each
+  within a tenth of a second of being found), with the count so far, and the result replaces them when
   it ends; Cancel keeps them. Both readers do it: the plain one through
   `query_rows_stream`, the concurrent (Asyncify) one through a new driven call
   in its glue. Views other than Table now read their rows through the same
