@@ -10,7 +10,7 @@ requests, so a selective query over a multi-GB file fetches kilobytes, never
 the file.
 
 ```r
-# Straight from GitHub — needs Rust ≥ 1.87 on PATH (https://rustup.rs):
+# Straight from GitHub — needs Rust ≥ 1.89 on PATH (https://rustup.rs):
 install.packages("remotes")
 remotes::install_github("caviri/rete", subdir = "clients/r", build = FALSE)
 

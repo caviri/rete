@@ -329,7 +329,7 @@ change in ways that require rebuilding files produced by the 0.3 line. Keep the
 RDF source you built from. The durable compatibility promise starts at 1.0.0.
 See [compatibility](compatibility.md#stable-rete-file-compatibility).
 
-The Rust crates declare Rust 1.87 as their minimum supported version. The
+The Rust crates declare Rust 1.89 as their minimum supported version. The
 public Rust, CLI, and WASM surfaces carry no semantic-versioning promise while
 the crates are 0.x; semver applies from 1.0.0 onward.
 

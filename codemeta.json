@@ -22,7 +22,7 @@
     "R"
   ],
   "runtimePlatform": [
-    "Rust 1.87",
+    "Rust 1.89",
     "WebAssembly",
     "Node.js 18",
     "Python 3.9",
