@@ -18,6 +18,16 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   selective `WHERE` reads the whole table. Each release carries
   `rete-duckdb-<version>-<platform>.zip`; it is not in DuckDB's community
   registry yet. See [its page](docs/duckdb.md).
+
+- **Retelens for Firefox.** The same extension, built for Firefox 140 or
+  later, does what it does in Chrome: Hugging Face, GitHub and Zenodo pages,
+  the viewer, the redirect of `.rete` links, the saved ranges, the light
+  engine and the streamed rows. Each release attaches
+  `retelens-firefox-<version>.zip` (and `retelens-firefox.zip`); it is not
+  on addons.mozilla.org yet, so it loads as a temporary add-on. Its suite
+  runs on Firefox stable and on 140.17.0 ESR before a release packs it.
+  See [Chrome and Firefox — Retelens](docs/chrome.md#firefox).
+
 - **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
   The interface and every name from the graphs follow the language (EN, ES,
   DE). A third graph holds hourly weather for the site from two public

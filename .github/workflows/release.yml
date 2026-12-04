@@ -253,7 +253,7 @@ jobs:
   # npm's copy (the same engine build as the .mcpb above). The zip is what
   # "Load unpacked" takes and what the Chrome Web Store takes.
   chrome:
-    name: Chrome extension
+    name: Chrome and Firefox extension
     needs: meta
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -278,16 +278,30 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           xvfb-run -a node --test --test-timeout=300000 test/*.test.mjs
+      # The same sources built for Firefox (build.mjs --browser firefox), its suite run on Firefox stable and on
+      # the 140.17.0 ESR, the oldest Firefox the manifest accepts (strict_min_version 140.0).
+      - name: Build it for Firefox, load it into Firefox stable and 140 ESR and query a file before shipping it
+        run: |
+          node clients/chrome/build.mjs --browser firefox --zip "dist/retelens-firefox-${{ needs.meta.outputs.version }}.zip"
+          cd clients/chrome
+          ff=$(npx @puppeteer/browsers install firefox@stable --path "$RUNNER_TEMP/firefox" --format '{{path}}')
+          esr=$(npx @puppeteer/browsers install firefox@esr_140.17.0esr --path "$RUNNER_TEMP/firefox" --format '{{path}}')
+          FIREFOX_BIN="$ff" node --test --test-timeout=300000 test/firefox/*.test.mjs
+          FIREFOX_BIN="$esr" node --test --test-timeout=300000 test/firefox/*.test.mjs
       # Same bytes under a fixed name, for the README's
       # releases/latest/download/retelens.zip link (as rete.mcpb).
-      - name: Add the version-less retelens.zip for the latest-release link
-        run: cp "dist/retelens-${{ needs.meta.outputs.version }}.zip" dist/retelens.zip
+      - name: Add the version-less retelens.zip and retelens-firefox.zip for the latest-release links
+        run: |
+          cp "dist/retelens-${{ needs.meta.outputs.version }}.zip" dist/retelens.zip
+          cp "dist/retelens-firefox-${{ needs.meta.outputs.version }}.zip" dist/retelens-firefox.zip
       - uses: actions/upload-artifact@v7
         with:
           name: rete-chrome
           path: |
             dist/retelens-${{ needs.meta.outputs.version }}.zip
             dist/retelens.zip
+            dist/retelens-firefox-${{ needs.meta.outputs.version }}.zip
+            dist/retelens-firefox.zip
           if-no-files-found: error
 
   # The rete-graph wheels the Blender add-on bundles, built here from the
@@ -423,7 +437,7 @@ jobs:
             dist/SHA256SUMS
       # The SBOM describes the Rust dependency graph, so it binds to the native
       # archives only. The three extensions carry build provenance instead (both
-      # .mcpb names, rete-<version>.mcpb and rete.mcpb, and both retelens zips,
+      # .mcpb names, rete-<version>.mcpb and rete.mcpb, and the four retelens zips,
       # via the step above): the .mcpb and the Chrome zip ship the wasm engine
       # and the Blender .zip ships Python wheels, none of which this dependency
       # graph describes. The DuckDB extension zips carry provenance only too (they

@@ -666,7 +666,7 @@ that happened to match.</p>
 <tr><td><code>release.yml</code> / <code>draft GitHub release</code></td><td>extracts the <code>## [X.Y.Z]</code> section of <code>CHANGELOG.md</code> (the job <strong>fails</strong> if it is missing or empty) and creates a <strong>draft</strong> release named <code>Rete X.Y.Z</code>, or reuses the one the tag already has</td></tr>
 <tr><td><code>release.yml</code> / native targets, <code>browser WASM bundle</code>, <code>Claude Desktop extension</code></td><td>build the six native archives, the wasm bundle and the <code>.mcpb</code> (<code>rete-X.Y.Z.mcpb</code> and <code>rete.mcpb</code>)</td></tr>
 <tr><td><code>release.yml</code> / <code>DuckDB extension</code></td><td>calls <code>duckdb-extension.yml</code>, which builds <code>clients/duckdb</code> for five platforms with DuckDB's extension-ci-tools and packs one <code>rete-duckdb-X.Y.Z-&lt;platform&gt;.zip</code> each</td></tr>
-<tr><td><code>release.yml</code> / <code>Chrome extension</code></td><td>builds the wasm engine and the JS client from the tagged commit, then Retelens on top of them; loads it into Chromium and queries a file before packing <code>retelens-X.Y.Z.zip</code> and <code>retelens.zip</code></td></tr>
+<tr><td><code>release.yml</code> / <code>Chrome and Firefox extension</code></td><td>builds the wasm engine and the JS client from the tagged commit, then Retelens on top of them; loads it into Chromium and queries a file before packing <code>retelens-X.Y.Z.zip</code> and <code>retelens.zip</code>, then builds it for Firefox, runs its suite on Firefox stable and on 140.17.0 ESR, and packs <code>retelens-firefox-X.Y.Z.zip</code> and <code>retelens-firefox.zip</code></td></tr>
 <tr><td><code>release.yml</code> / <code>rete-graph wheels</code> → <code>Blender add-on</code></td><td>builds the four native <code>rete-graph</code> wheels from the tagged commit (<code>python-wheels.yml</code>), tests the add-on against them, and bundles exactly those wheels into <code>rete-blender-X.Y.Z.zip</code></td></tr>
 <tr><td><code>desktop-release.yml</code> / <code>resolve release</code></td><td>never creates a <code>v*</code> release: it waits (up to 20 min) for the draft and hands its id to the macOS and Windows builders, which upload the File Explorer installers into it</td></tr>
 <tr><td><code>release.yml</code> / <code>checksums, SBOM, attestations, and GitHub release</code></td><td>uploads the archives, WASM bundle, extensions, <code>SHA256SUMS</code> and SBOM with <code>--clobber</code>, then publishes the draft</td></tr>
@@ -740,6 +740,10 @@ It carries the engine of the same commit. Unzip it and load the folder in
 The same bytes are attached as <code>retelens.zip</code>, so
 <code>https://github.com/caviri/rete/releases/latest/download/retelens.zip</code> always
 serves the Latest release's extension.</li>
+<li><code>retelens-firefox-&lt;version&gt;.zip</code> — the same extension <strong>built for Firefox</strong>
+140 or later, with the same engine. Not signed by addons.mozilla.org yet:
+load it with <em>Load Temporary Add-on</em> in <code>about:debugging</code>. The same bytes
+are attached as <code>retelens-firefox.zip</code>.</li>
 <li><code>rete-duckdb-&lt;version&gt;-&lt;platform&gt;.zip</code> — the <strong>DuckDB extension</strong> (SQL over
 <code>.rete</code> files, local or over HTTP range requests), one zip per DuckDB
 platform (<code>linux_amd64</code>, <code>linux_arm64</code>, <code>osx_amd64</code>, <code>osx_arm64</code>,

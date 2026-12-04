@@ -1,10 +1,11 @@
 name: Chrome extension tests
 
 # Retelens (clients/chrome) is built in release.yml from the engine of the
-# tagged commit. This runs the same build and the same Chromium smoke test when
-# the extension, the JS client it bundles, or the engine under both changes, so
-# a change reaches a tag already checked: build the engine fresh, the client,
-# then the extension, load it into Chromium and query a file.
+# tagged commit. This runs the same builds (Chrome and Firefox) and the same
+# tests when the extension, the JS client it bundles, or the engine under both
+# changes, so a change reaches a tag already checked: build the engine fresh,
+# the client, then the extension, load it into Chromium and Firefox and query a
+# file.
 on:
   push:
     branches: [main, "release-*"]
@@ -32,9 +33,9 @@ concurrency:
 
 jobs:
   test:
-    name: build + Chromium smoke test
+    name: build + Chromium and Firefox smoke tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
       # The repo's rust-toolchain.toml pins the toolchain + wasm target.
@@ -62,8 +63,20 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           xvfb-run -a node --test --test-timeout=300000 test/*.test.mjs
+      # The same sources built for Firefox (build.mjs --browser firefox), its suite run on Firefox stable and on
+      # the 140.17.0 ESR, the oldest Firefox the manifest accepts (strict_min_version 140.0).
+      - name: Build it for Firefox, load it into Firefox stable and 140 ESR and query a file
+        run: |
+          node clients/chrome/build.mjs --browser firefox --zip dist/retelens-firefox.zip
+          cd clients/chrome
+          ff=$(npx @puppeteer/browsers install firefox@stable --path "$RUNNER_TEMP/firefox" --format '{{path}}')
+          esr=$(npx @puppeteer/browsers install firefox@esr_140.17.0esr --path "$RUNNER_TEMP/firefox" --format '{{path}}')
+          FIREFOX_BIN="$ff" node --test --test-timeout=300000 test/firefox/*.test.mjs
+          FIREFOX_BIN="$esr" node --test --test-timeout=300000 test/firefox/*.test.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: retelens-${{ github.sha }}
-          path: dist/retelens.zip
+          path: |
+            dist/retelens.zip
+            dist/retelens-firefox.zip
           if-no-files-found: error
