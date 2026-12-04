@@ -2300,6 +2300,12 @@ fn merge_dictionaries_with(
     let k = chunks.len();
     // A merge that was stopped goes on from its last checkpoint.
     let part = ck.as_mut().and_then(|c| c.resume.take());
+    if let Some(p) = &part {
+        eprintln!(
+            "extbuild: the dictionary merge goes on from its checkpoint: {} shared, {} subject-only, {} object-only term(s) done",
+            p.ranks[0], p.ranks[1], p.ranks[2]
+        );
+    }
     // The next promoted term the object-only merge will meet.
     let mut next_promoted = promoted.iter().peekable();
     if let Some(p) = &part {

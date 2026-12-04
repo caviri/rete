@@ -189,10 +189,5 @@ pub(super) fn label_from(s: &LabelSnap, dir: &Path) -> Option<ExtLabelSection> {
 
 /// A file of the spill, written whole and synced (a checkpoint's own data).
 pub(super) fn write_spill_file(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
-    use std::io::Write;
-    let p = dir.join(name);
-    let mut f = std::fs::File::create(&p)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    Ok(p)
+    crate::extbuild_resume::write_replacing(dir, name, bytes)
 }

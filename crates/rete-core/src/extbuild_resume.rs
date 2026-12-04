@@ -1036,6 +1036,8 @@ impl Journal {
         let perms_before = self.state.snap.perms_done;
         self.state.stage = stage;
         f(&mut self.state.snap);
+        // a stop here is a crash between the snapshot's files and the state
+        failpoint("in:commit")?;
         if let Some(c) = caller {
             self.state.caller.insert(stage.name().to_string(), c);
         }
@@ -1221,6 +1223,21 @@ fn link_or_copy(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::copy(src, dst).map(|_| ())
 }
 
+
+/// Write `name` in `dir` whole and synced, as a **new file** (a temporary name
+/// renamed over the old one): a checkpoint keeps a second hard link to the
+/// file it named, so rewriting it in place would change the checkpoint's copy.
+pub(crate) fn write_replacing(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    let p = dir.join(name);
+    let tmp = dir.join(format!("{name}.new"));
+    {
+        let mut f = File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, &p)?;
+    Ok(p)
+}
 /// The bytes of a spill file `name` in `dir`.
 pub(crate) fn read_spill(dir: &Path, name: &str) -> Result<Vec<u8>, ExtBuildError> {
     Ok(std::fs::read(dir.join(name))?)

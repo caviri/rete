@@ -321,10 +321,7 @@ impl ExtSchema {
         let acc_file = match self.acc.as_ref() {
             Some(a) => {
                 let name = "sch-acc.bin";
-                let bytes = a.save_state();
-                let mut f = File::create(self.dir.join(name))?;
-                f.write_all(&bytes)?;
-                f.sync_all()?;
+                crate::extbuild_resume::write_replacing(&self.dir, name, &a.save_state())?;
                 Some(name.to_string())
             }
             None => None,
