@@ -23,6 +23,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { app } from './app.js';
 import { t, L, dl, lang } from './i18n.js';
 import { memberGeometry } from './roofwindow-geom.js';
+import { markMaterial } from './marks.js';
 
 const ROLE_COL = {
   'load-bearing-wall': '#c0504d', 'non-bearing-wall': '#8fb3d9', slab: '#8c8f94', 'roof-covering': '#7d4a3a', rafter: '#d9a441', 'rafter-stub': '#d9a441', 'eaves-purlin': '#c88a2b', 'ridge-purlin': '#b5731c', beam: '#a05a2c', stair: '#8d6fb5',
