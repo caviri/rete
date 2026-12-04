@@ -394,7 +394,7 @@ impl Store {
                     let mut minted: std::collections::HashMap<String, String> =
                         std::collections::HashMap::new();
                     for tpl in insert {
-                        if let Some(quad) = self.instantiate(tpl, sol, &mut minted) {
+                        if let Some(quad) = instantiate(tpl, sol, &mut minted) {
                             self.apply(true, quad, journal);
                         }
                     }
@@ -429,39 +429,38 @@ impl Store {
             }
         }
     }
+}
 
-    /// Instantiate an INSERT template: like the ground case, plus blank nodes
-    /// mint one fresh node per (solution, label).
-    fn instantiate(
-        &mut self,
-        tpl: &QuadPattern,
-        sol: &rete_core::Binding,
-        minted: &mut std::collections::HashMap<String, String>,
-    ) -> Option<RawQuad> {
-        let mut term = |t: &TermPattern| -> Option<String> {
-            match t {
-                TermPattern::NamedNode(n) => Some(n.to_string()),
-                TermPattern::Literal(l) => Some(l.to_string()),
-                TermPattern::Variable(v) => sol.get(v.as_str()).cloned(),
-                TermPattern::BlankNode(b) => Some(
-                    minted
-                        .entry(b.to_string())
-                        .or_insert_with(|| spargebra::term::BlankNode::default().to_string())
-                        .clone(),
-                ),
-                // RDF-star quoted triple in a template: resolve recursively to the
-                // canonical `<< s p o >>` token (blank nodes inside a quoted triple
-                // are not minted — skip if present).
-                TermPattern::Triple(_) => quoted_term_token(t, sol),
-            }
-        };
-        Some((
-            term(&tpl.subject)?,
-            named_term(&tpl.predicate, sol)?,
-            term(&tpl.object)?,
-            graph_pattern_token(&tpl.graph_name, sol)?,
-        ))
-    }
+/// Instantiate an INSERT template: like the ground case, plus blank nodes
+/// mint one fresh node per (solution, label).
+fn instantiate(
+    tpl: &QuadPattern,
+    sol: &rete_core::Binding,
+    minted: &mut std::collections::HashMap<String, String>,
+) -> Option<RawQuad> {
+    let mut term = |t: &TermPattern| -> Option<String> {
+        match t {
+            TermPattern::NamedNode(n) => Some(n.to_string()),
+            TermPattern::Literal(l) => Some(l.to_string()),
+            TermPattern::Variable(v) => sol.get(v.as_str()).cloned(),
+            TermPattern::BlankNode(b) => Some(
+                minted
+                    .entry(b.to_string())
+                    .or_insert_with(|| spargebra::term::BlankNode::default().to_string())
+                    .clone(),
+            ),
+            // RDF-star quoted triple in a template: resolve recursively to the
+            // canonical `<< s p o >>` token (blank nodes inside a quoted triple
+            // are not minted — skip if present).
+            TermPattern::Triple(_) => quoted_term_token(t, sol),
+        }
+    };
+    Some((
+        term(&tpl.subject)?,
+        named_term(&tpl.predicate, sol)?,
+        term(&tpl.object)?,
+        graph_pattern_token(&tpl.graph_name, sol)?,
+    ))
 }
 
 // INSERT DATA blank-node labels identify nodes only within this operation,
