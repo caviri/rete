@@ -1,0 +1,436 @@
+{
+ "networkId": "1019",
+ "image": {
+  "width": 2000,
+  "height": 1574
+ },
+ "paper": "#faf5df",
+ "nodes": [
+  {
+   "id": "7609",
+   "name": "Teamster",
+   "x": 1462,
+   "y": 1378
+  },
+  {
+   "id": "7606",
+   "name": "Jackie Presser",
+   "x": 1618,
+   "y": 1228
+  },
+  {
+   "id": "7604",
+   "name": "Murder Inc",
+   "x": 1727,
+   "y": 1058
+  },
+  {
+   "id": "7602",
+   "name": "Abe \"The Trigger\" Chapman",
+   "x": 1450,
+   "y": 1160
+  },
+  {
+   "id": "7600",
+   "name": "Kenneth Kidwell",
+   "x": 1455,
+   "y": 1003
+  },
+  {
+   "id": "7598",
+   "name": "Mitchell Brown",
+   "x": 1550,
+   "y": 838
+  },
+  {
+   "id": "7593",
+   "name": "Norm Jenson",
+   "x": 1520,
+   "y": 700
+  },
+  {
+   "id": "7590",
+   "name": "Faka Fin",
+   "x": 1258,
+   "y": 693
+  },
+  {
+   "id": "7588",
+   "name": "John Lapaglia",
+   "x": 1365,
+   "y": 570
+  },
+  {
+   "id": "7585",
+   "name": "Lincoln",
+   "x": 1478,
+   "y": 212
+  },
+  {
+   "id": "7583",
+   "name": "Roy Norton",
+   "x": 1540,
+   "y": 82
+  },
+  {
+   "id": "7581",
+   "name": "Intercapital",
+   "x": 1342,
+   "y": 142
+  },
+  {
+   "id": "7578",
+   "name": "Maxim",
+   "x": 1015,
+   "y": 1280
+  },
+  {
+   "id": "7574",
+   "name": "St. Corwahis",
+   "x": 865,
+   "y": 1027
+  },
+  {
+   "id": "7572",
+   "name": "Cracker Bk",
+   "x": 1035,
+   "y": 1015
+  },
+  {
+   "id": "7570",
+   "name": "Eureka Fed",
+   "x": 1230,
+   "y": 1030
+  },
+  {
+   "id": "7567",
+   "name": "Don Dixon",
+   "x": 1265,
+   "y": 1300
+  },
+  {
+   "id": "578",
+   "name": "TCSPF",
+   "x": 1197,
+   "y": 1435
+  },
+  {
+   "id": "7564",
+   "name": "Murietta HS",
+   "x": 1040,
+   "y": 1520
+  },
+  {
+   "id": "7562",
+   "name": "Penn Sq",
+   "x": 740,
+   "y": 1475
+  },
+  {
+   "id": "7557",
+   "name": "Vernon",
+   "x": 1120,
+   "y": 1370
+  },
+  {
+   "id": "7555",
+   "name": "Tom Nevis",
+   "x": 1140,
+   "y": 1298
+  },
+  {
+   "id": "7553",
+   "name": "Jr",
+   "x": 968,
+   "y": 1360
+  },
+  {
+   "id": "7551",
+   "name": "Station House",
+   "x": 870,
+   "y": 1325
+  },
+  {
+   "id": "7549",
+   "name": "Chas Knapp",
+   "x": 390,
+   "y": 1455
+  },
+  {
+   "id": "7547",
+   "name": "FCA",
+   "x": 565,
+   "y": 1420
+  },
+  {
+   "id": "577",
+   "name": "Dunes Vegas",
+   "x": 785,
+   "y": 1325
+  },
+  {
+   "id": "7543",
+   "name": "Valley Bk",
+   "x": 745,
+   "y": 1245
+  },
+  {
+   "id": "356",
+   "name": "?",
+   "x": 750,
+   "y": 1015
+  },
+  {
+   "id": "7537",
+   "name": "San Marino",
+   "x": 735,
+   "y": 815
+  },
+  {
+   "id": "7536",
+   "name": "Ed Forde",
+   "x": 850,
+   "y": 757
+  },
+  {
+   "id": "7534",
+   "name": "John B. Anderson",
+   "x": 960,
+   "y": 1190
+  },
+  {
+   "id": "7532",
+   "name": "Treasury Casino",
+   "x": 940,
+   "y": 918
+  },
+  {
+   "id": "7530",
+   "name": "Al Yarbrow",
+   "x": 660,
+   "y": 1130
+  },
+  {
+   "id": "7528",
+   "name": "Marvin Shenker",
+   "x": 895,
+   "y": 1415
+  },
+  {
+   "id": "7526",
+   "name": "John Boreta",
+   "x": 630,
+   "y": 1260
+  },
+  {
+   "id": "1650",
+   "name": "Wayne Reeder",
+   "x": 390,
+   "y": 1300
+  },
+  {
+   "id": "7523",
+   "name": "Robt Ferrante",
+   "x": 520,
+   "y": 1125
+  },
+  {
+   "id": "7521",
+   "name": "PR Casino",
+   "x": 312,
+   "y": 1405
+  },
+  {
+   "id": "7518",
+   "name": "Blion field",
+   "x": 410,
+   "y": 1205
+  },
+  {
+   "id": "7515",
+   "name": "Wim Smith",
+   "x": 268,
+   "y": 1270
+  },
+  {
+   "id": "7513",
+   "name": "Renda",
+   "x": 160,
+   "y": 1295
+  },
+  {
+   "id": "7511",
+   "name": "Fl Ctr Bank",
+   "x": 232,
+   "y": 1135
+  },
+  {
+   "id": "7509",
+   "name": "Mike Rapp",
+   "x": 120,
+   "y": 1002
+  },
+  {
+   "id": "7505",
+   "name": "Charles Bazarian",
+   "x": 460,
+   "y": 1030
+  },
+  {
+   "id": "7502",
+   "name": "Perez Sandoval",
+   "x": 215,
+   "y": 885
+  },
+  {
+   "id": "2686",
+   "name": "Marvin Warner",
+   "x": 135,
+   "y": 565
+  },
+  {
+   "id": "7499",
+   "name": "Home St.",
+   "x": 213,
+   "y": 737
+  },
+  {
+   "id": "7494",
+   "name": "Phila proj",
+   "x": 475,
+   "y": 365
+  },
+  {
+   "id": "7491",
+   "name": "Az proj",
+   "x": 527,
+   "y": 462
+  },
+  {
+   "id": "7489",
+   "name": "Freedom S&L Tampa",
+   "x": 420,
+   "y": 750
+  },
+  {
+   "id": "7497",
+   "name": "other",
+   "x": 436,
+   "y": 260
+  },
+  {
+   "id": "7487",
+   "name": "Cons.",
+   "x": 615,
+   "y": 1015
+  },
+  {
+   "id": "7485",
+   "name": "Sig Kohnen",
+   "x": 570,
+   "y": 760
+  },
+  {
+   "id": "7483",
+   "name": "CB Fin",
+   "x": 622,
+   "y": 880
+  },
+  {
+   "id": "7481",
+   "name": "S o. Chicago",
+   "x": 745,
+   "y": 640
+  },
+  {
+   "id": "1597",
+   "name": "FAB",
+   "x": 810,
+   "y": 692
+  },
+  {
+   "id": "7478",
+   "name": "Crosslands NY",
+   "x": 868,
+   "y": 655
+  },
+  {
+   "id": "7476",
+   "name": "Mapes Money Tree / Players Casino Renio",
+   "x": 975,
+   "y": 775
+  },
+  {
+   "id": "7473",
+   "name": "So Fla Savings",
+   "x": 1233,
+   "y": 505
+  },
+  {
+   "id": "7471",
+   "name": "1st Fed Palm",
+   "x": 975,
+   "y": 540
+  },
+  {
+   "id": "2487",
+   "name": "[1]",
+   "x": 1075,
+   "y": 430
+  },
+  {
+   "id": "7467",
+   "name": "Hilton Head",
+   "x": 1235,
+   "y": 312
+  },
+  {
+   "id": "7465",
+   "name": "Harris",
+   "x": 1015,
+   "y": 295
+  },
+  {
+   "id": "7463",
+   "name": "Bobby Ginn",
+   "x": 1085,
+   "y": 175
+  },
+  {
+   "id": "7461",
+   "name": "Concordin",
+   "x": 1000,
+   "y": 157
+  },
+  {
+   "id": "7459",
+   "name": "Richard Swann",
+   "x": 1015,
+   "y": 80
+  },
+  {
+   "id": "7457",
+   "name": "Amer Pion",
+   "x": 870,
+   "y": 180
+  },
+  {
+   "id": "7455",
+   "name": "Copar",
+   "x": 772,
+   "y": 205
+  },
+  {
+   "id": "7453",
+   "name": "Cuyahoga Wrecking",
+   "x": 665,
+   "y": 170
+  },
+  {
+   "id": "7452",
+   "name": "Phil Schwab",
+   "x": 765,
+   "y": 425
+  }
+ ]
+}
