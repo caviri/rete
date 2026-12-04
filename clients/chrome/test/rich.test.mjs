@@ -8,7 +8,16 @@
 //     scripts/embed_tiles.py; they are checked by hand on geoadmin-tiles.rete, see the README);
 //   - a .pmtiles URL opens the map viewer with the archive's layers;
 //   - "Read this page's data" on a page with JSON-LD, microdata and Open Graph tags: the reader shows the recipe in
-//     order, the graph answers a query, the .rete can be downloaded.
+//     order, the graph answers a query, the .rete can be downloaded;
+//   - a remote file read lazily over a slow host (big.rete, every Range read delayed): the running query shows the bytes
+//     and requests read so far, Stop ends it at once, and a query picked while another runs does not wait behind it;
+//     a slow query shows its first rows while it runs, after Stop they stay, and the result replaces them;
+//   - a remote file opened a second time (new page, same profile) reads from the ranges saved in IndexedDB, with the same
+//     rows; a file that changed at the same address (another length) is read from the network again;
+//   - a lighter first impression (bigcard.rete): the card's title, description, size and licence show in the running box at
+//     once, the file's lightest example starts (not always the first), Esc stops the query (not from a host page's own
+//     controls), and what each query cost is remembered per file and shown next to its title in the list;
+//   - the Graph menu switches file, in the studio and in an inline box, and an ASK answers without an error.
 // Hermetic: every fixture is made in memory (test/fixtures.mjs) and served from 127.0.0.1. The build is copied and
 // given host access to 127.0.0.1, which a user grants by choosing "Read this page's data" (activeTab); automation
 // cannot click a context menu.
@@ -42,8 +51,12 @@ function serve(req, res) {
   if (!m) { res.writeHead(200, { ...cors, "Content-Type": f.type, "Content-Length": f.body.length }); return res.end(f.body); }
   const a = +m[1], b = Math.min(m[2] ? +m[2] : f.body.length - 1, f.body.length - 1);
   if (a >= f.body.length) { res.writeHead(416, { ...cors, "Content-Range": `bytes */${f.body.length}` }); return res.end(); }
-  res.writeHead(206, { ...cors, "Content-Type": f.type, "Content-Range": `bytes ${a}-${b}/${f.body.length}`, "Content-Length": b - a + 1 });
-  res.end(f.body.subarray(a, b + 1));
+  const send = () => {
+    res.writeHead(206, { ...cors, "Content-Type": f.type, "Content-Range": `bytes ${a}-${b}/${f.body.length}`, "Content-Length": b - a + 1 });
+    res.end(f.body.subarray(a, b + 1));
+  };
+  // a slow host: every read after the first one waits (the first is the probe that opens the file)
+  if (f.delay && a > 0) setTimeout(send, f.delay); else send();
 }
 
 before(async () => {
@@ -64,6 +77,32 @@ ex:b schema:name "Beta" ; schema:image <${base}/img/b.png> ; geo:asWKT "POLYGON(
   ].join("\n") + "\n";
   files.set("/other.rete", { body: Buffer.from(await rete.build(otherNt, "nt")), type: "application/octet-stream" });
   files.set("/test.pmtiles", { body: pm, type: "application/octet-stream" });
+  // random literals do not compress: 130,000 of them make a file of about 15 MB, past the 8 MB the engine fetches whole at open
+  const rnd = (n) => Array.from({ length: n }, () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 62)]).join("");
+  // (a few typed, so the Schema tab has classes to list)
+  const bigNt = Array.from({ length: 130000 }, (_, i) => `<http://example.org/n${i}> <http://example.org/v> "${rnd(64)}" .` + (i % 1000 === 0 ? `\n<http://example.org/n${i}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Thing> .` : "")).join("\n") + "\n";
+  const big = Buffer.from(await rete.build(bigNt, "nt"));
+  assert.ok(big.length > 9 * 1048576, "big.rete is read by Range, not fetched whole (" + big.length + " bytes)");
+  files.set("/big.rete", { body: big, type: "application/octet-stream", delay: 250 });
+  // the same file at other addresses: the saved ranges are per address, so a test that needs a cold, slow file has its
+  // own (one object: a delay set on /big.rete applies to all)
+  for (const a of ["/big-stream.rete", "/big-light.rete", "/big-frame.rete"]) files.set(a, files.get("/big.rete"));
+  // the same triples with a card: a title, a description, a licence, a source and three example queries. The first two read
+  // the whole file in the worst case (a LIMIT that a rare word never reaches), the second one finds its rows at once; the
+  // third is an aggregate. Both of the first two look alike from the text.
+  const V = "<http://example.org/v>";
+  const bigCard = {
+    title: "Random strings <b>and</b> nothing else", description: "130,000 random literals, one per subject. A fixture for slow reads.", license: "CC0-1.0", source: "https://example.org/random",
+    example_queries: [
+      `# Strings with a rare word\nSELECT ?s ?o WHERE { ?s ${V} ?o FILTER(CONTAINS(?o, "zzzzzz")) } LIMIT 5`,
+      `# Strings that start with A\nSELECT ?s ?o WHERE { ?s ${V} ?o FILTER(STRSTARTS(?o, "A")) } LIMIT 5`,
+      "# How many triples\nSELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }",
+    ],
+  };
+  // the heavy example first: an aggregate over everything, then a sample
+  const heavyFirst = { ...bigCard, example_queries: [bigCard.example_queries[2], bigCard.example_queries[1]] };
+  files.set("/bigcard-heavy-first.rete", { body: Buffer.from(rete.wasm.build_with_card(bigNt, "nt", JSON.stringify(heavyFirst))), type: "application/octet-stream", delay: 250 });
+  files.set("/bigcard.rete", { body: Buffer.from(rete.wasm.build_with_card(bigNt, "nt", JSON.stringify(bigCard))), type: "application/octet-stream", delay: 250 });
   files.set("/img/a.png", { body: png(64, 48, [42, 111, 176]), type: "image/png" });
   files.set("/img/b.png", { body: png(48, 64, [200, 100, 30]), type: "image/png" });
   files.set("/iiif/manifest.json", { type: "application/json", body: Buffer.from(JSON.stringify({
@@ -371,6 +410,214 @@ test("several files: nothing opens until the user picks one; About reads a file'
   await page.close();
 });
 
+test("a slow remote file: the bytes read show while a query runs, Stop ends it, the next query does not wait", async () => {
+  // no example queries in this file: the lightest starter (a LIMIT) runs first; its hint would draw a graph, the table is asked for
+  const page = await openViewer({ src: `${base}/big.rete`, name: "big.rete", host: "url", view: "table" });
+  const mine = [];
+  page.on("pageerror", (e) => mine.push(String(e)));
+  await page.waitForSelector("table td", { timeout: 120000 });
+  assert.equal(await page.evaluate(() => window.__retelens.session.meta.mode), "lazy", "read by Range, not whole");
+  // every literal is looked at: the engine reads the file block by block, each read 250 ms late
+  const slow = 'SELECT ?s ?o WHERE { ?s <http://example.org/v> ?o FILTER(CONTAINS(?o, "zzzzzz")) }';
+  await runQuery(page, slow);
+  await page.locator("[data-rl=running] [data-rl=progress]").waitFor({ timeout: 10000 });
+  const READ = /read [\d.,]+ (kB|MB|B) in \d+ requests?/;
+  let live = "", seen = [];
+  for (let i = 0; i < 130 && !READ.test(live); i++) {
+    live = (await page.locator("[data-rl=running] [data-rl=progress]").textContent({ timeout: 1000 }).catch(() => "")) || "";
+    if (live && seen[seen.length - 1] !== live) seen.push(live);
+    if (!READ.test(live)) await page.waitForTimeout(150);
+  }
+  assert.match(live, READ, "the bytes read, live; the box said: " + JSON.stringify(seen.slice(-6)));
+  assert.match(await page.locator("[data-rl=status-live]").first().textContent(), /reading: [\d.,]+ (kB|MB|B) in \d+ request/, "the status line too: " + live);
+  await shot(page, "running");
+  // Stop: at once, with what was read
+  const t0 = Date.now();
+  await page.locator("[data-rl=stop]").click();
+  await page.locator("[data-rl=stopped]").waitFor({ timeout: 3000 });
+  assert.ok(Date.now() - t0 < 3000, "Stop answered in " + (Date.now() - t0) + " ms");
+  assert.match(await page.locator("[data-rl=stopped]").textContent(), /Stopped after [\d.]+ s, having read [\d.,]+ (kB|MB|B) in \d+ requests?\./);
+  await shot(page, "stopped");
+  // the slow one again, then another query while it runs: the other one answers without waiting for the first
+  await page.locator("[data-rl=run-again]").click();
+  await page.locator("[data-rl=running]").waitFor({ timeout: 10000 });
+  await page.waitForTimeout(1200);
+  const t1 = Date.now();
+  await page.fill('textarea[aria-label="SPARQL query"]', "SELECT ?s WHERE { ?s <http://example.org/v> ?o } LIMIT 3");
+  await page.locator("button", { hasText: "Run" }).first().click();
+  await until(page, () => document.querySelectorAll("table tbody tr").length === 3 && !document.querySelector("[data-rl=running]"), 30000, "the second query's rows");
+  const waited = Date.now() - t1;
+  assert.ok(waited < 15000, "the second query answered in " + waited + " ms");
+  assert.equal(await page.locator("[data-rl=stopped], .border-red-200").count(), 0, "no error or stop box left");
+  assert.deepEqual(mine, [], "no error in the page");
+  await page.close();
+});
+
+test("a slow query shows its first rows while it runs; after Stop they stay; the result replaces them", async () => {
+  const page = await openViewer({ src: `${base}/big-stream.rete`, name: "big.rete", host: "url" });
+  const mine = [];
+  page.on("pageerror", (e) => mine.push(String(e)));
+  await page.waitForSelector("table td", { timeout: 120000 });
+  // about one literal in 60 has "ab" (or "zz"): the matches come all along a scan that reads the whole file, each
+  // read 250 ms late. Each part starts on a cold engine: a Stop starts a new one.
+  const scan = (w) => `SELECT ?s ?o WHERE { ?s <http://example.org/v> ?o FILTER(CONTAINS(?o, "${w}")) }`;
+  await runQuery(page, scan("ab"));
+  await until(page, () => document.querySelectorAll('[data-rl="stream"] tbody tr').length >= 20 && !!document.querySelector("[data-rl=running]"), 30000, "streamed rows");
+  assert.match(await page.locator("[data-rl=running] [data-rl=progress]").textContent(), /[\d,]+ rows? so far/);
+  await shot(page, "streaming");
+  // Stop while rows come: they stay, as what the query had found
+  await page.locator("[data-rl=stop]").click();
+  await page.locator("[data-rl=stopped-rows] table td").first().waitFor({ timeout: 5000 });
+  assert.match(await page.locator("[data-rl=stopped-rows]").textContent(), /The first [\d,]+ rows the query found before it was stopped/);
+  assert.ok(await page.locator("[data-rl=stopped-rows] tbody tr").count() >= 20);
+  await shot(page, "stopped-rows");
+  // run to the end: the result has the same first rows, the exact count, and the streamed table is gone
+  await runQuery(page, scan("zz"));
+  await page.locator('[data-rl="stream"] table td').first().waitFor({ timeout: 20000 });
+  assert.equal(await page.locator("[data-rl=running]").count(), 1, "the rows show while the query still runs");
+  const early = await page.locator('[data-rl="stream"] tbody tr').count();
+  assert.ok(early > 0 && early <= 100, early + " rows shown early");
+  const firstEarly = await page.locator('[data-rl="stream"] tbody tr td').first().textContent();
+  await until(page, () => !document.querySelector("[data-rl=running]") && !!document.querySelector("table td"), 120000, "the result");
+  assert.equal(await page.locator('[data-rl="stream"]').count(), 0, "the result replaced the streamed rows");
+  assert.equal(await page.locator("table tbody tr td").first().textContent(), firstEarly, "the streamed rows were the result's first rows");
+  // an aggregate has no row before its end: its answer comes as usual
+  await runQuery(page, "SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }");
+  await until(page, () => !document.querySelector("[data-rl=running]") && !!document.querySelector("table td"), 60000, "the count");
+  assert.equal(await page.locator('[data-rl="stream"]').count(), 0);
+  assert.match(await page.locator("table tbody").first().textContent(), /130,?130/);
+  assert.deepEqual(mine, [], "no error in the page");
+  await page.close();
+});
+
+test("a slow query runs: the Schema tab, a file's About and a search answer on the light engine without stopping it", async () => {
+  const page = await openViewer({ src: `${base}/big-light.rete`, name: "big.rete", host: "url" });
+  const mine = [];
+  page.on("pageerror", (e) => mine.push(String(e)));
+  await page.waitForSelector("table td", { timeout: 120000 });
+  const file = files.get("/big.rete"), delay = file.delay;
+  file.delay = 1500; // a query of about 26 reads: well over 30 s
+  const lightSeen = () => page.evaluate(() => !!window.__retelens.engine.light);
+  assert.equal(await lightSeen(), false, "no light engine until it is needed");
+  await runQuery(page, 'SELECT ?s ?o WHERE { ?s <http://example.org/v> ?o FILTER(CONTAINS(?o, "zzzzzz")) }');
+  await page.locator("[data-rl=running] [data-rl=progress]").waitFor({ timeout: 10000 });
+  await page.waitForTimeout(600);
+  const restarts = await page.evaluate(() => window.__retelens.engine.restarts);
+  // Schema: the main worker is on the query; the light worker opens the file and answers
+  const t0 = Date.now();
+  await page.locator('button[data-tab="schema"]').click();
+  await page.locator("text=Classes · click to list instances").waitFor({ timeout: 20000 });
+  const took = Date.now() - t0;
+  assert.ok(took < 15000, "the Schema tab answered in " + took + " ms");
+  assert.equal(await page.locator("[data-rl=running]").count(), 1, "the query is still running");
+  assert.equal(await page.evaluate(() => window.__retelens.engine.restarts), restarts, "the main worker was not restarted");
+  assert.equal(await lightSeen(), true, "the light engine is open");
+  // the card of another file and the engine's own meta, on the light engine too
+  const other = await page.evaluate(async (u) => { const r = await window.__retelens.engine.peekCard(u); return r.info && r.info.quads; }, `${base}/other.rete`);
+  assert.equal(other, 3, "peekCard answered");
+  assert.equal(await page.locator("[data-rl=running]").count(), 1, "the query is still running after peekCard");
+  const meta = await page.evaluate(async () => { const m = await window.__retelens.engine.meta(); return m.info && m.info.quads; });
+  assert.equal(meta, 130130, "meta answered from the light engine");
+  assert.equal(await page.evaluate(() => window.__retelens.engine.busy().op), "run", "the main worker is still on the query");
+  await shot(page, "light-schema");
+  // Stop still ends the query, and the file still answers after it
+  const t1 = Date.now();
+  await page.locator("[data-rl=stop]").click();
+  await page.locator("[data-rl=stopped]").waitFor({ timeout: 3000 });
+  assert.ok(Date.now() - t1 < 3000, "Stop answered in " + (Date.now() - t1) + " ms");
+  assert.equal(await page.evaluate(() => window.__retelens.engine.restarts), restarts + 1);
+  assert.equal(await lightSeen(), true, "Stop reopens the same file: the light engine stays");
+  await page.locator("[data-rl=run-again]").click();
+  await page.locator("[data-rl=running]").waitFor({ timeout: 10000 });
+  file.delay = delay;
+  await runQuery(page, "SELECT ?s WHERE { ?s <http://example.org/v> ?o } LIMIT 3");
+  await until(page, () => document.querySelectorAll("table tbody tr").length === 3 && !document.querySelector("[data-rl=running]"), 30000, "the next query's rows");
+  // another file: the light engine is closed, and opens again for it only when needed
+  await page.evaluate((u) => window.__retelens.engine.open(u), `${base}/other.rete`);
+  assert.equal(await lightSeen(), false, "the light engine ended with the file it was opened on");
+  assert.deepEqual(mine, [], "no error in the page");
+  file.delay = delay;
+  await page.close();
+});
+
+test("the engine frame of a host page runs the light engine too: Schema and the other file's card answer while a query runs", async () => {
+  const page = await openViewer({ src: `${base}/rich.rete`, name: "rich.rete", host: "url" });
+  await page.waitForSelector("table td", { timeout: 60000 });
+  const file = files.get("/big.rete"), delay = file.delay;
+  file.delay = 1500;
+  try {
+    const r = await page.evaluate(async (u) => {
+      const e = window.RetelensEngine.viaIframe(); // what a content script does: a hidden frame owns the workers
+      await e.open(u.big);
+      const t0 = performance.now(); let qAt = null;
+      const q = e.run('SELECT ?s ?o WHERE { ?s <http://example.org/v> ?o FILTER(CONTAINS(?o, "zzzzzz")) }').then((v) => { qAt = Math.round(performance.now() - t0); return "done:" + JSON.stringify(v).slice(0, 300); }, (x) => { qAt = Math.round(performance.now() - t0); return x.code || String(x); });
+      await new Promise((r) => setTimeout(r, 700));
+      const out = { busy: e.busy() && e.busy().op, qAt, early: qAt != null ? await q : null };
+      let t = performance.now();
+      const sc = await e.schema();
+      out.schemaMs = Math.round(performance.now() - t); out.classes = sc.classes.length;
+      t = performance.now();
+      const pk = await e.peekCard(u.other);
+      out.peekMs = Math.round(performance.now() - t); out.quads = pk.info && pk.info.quads;
+      out.busyAfter = e.busy() && e.busy().op;
+      out.light = !!e.light;
+      e.restart({ reopen: false }); // another file is wanted: the query ends, the light engine too
+      out.run = await q;
+      out.lightAfter = !!e.light;
+      e.frame.remove();
+      return out;
+    }, { big: `${base}/big-frame.rete`, other: `${base}/other.rete` });
+    assert.equal(r.busy, "run", JSON.stringify(r));
+    assert.equal(r.busyAfter, "run", "the query was not stopped: " + JSON.stringify(r));
+    assert.equal(r.classes, 1);
+    assert.equal(r.quads, 3);
+    assert.ok(r.schemaMs < 15000 && r.peekMs < 15000, JSON.stringify(r));
+    assert.equal(r.light, true);
+    assert.equal(r.run, "cancelled");
+    assert.equal(r.lightAfter, false);
+  } finally { file.delay = delay; }
+  await page.close();
+});
+
+test("the Graph menu switches file (studio and inline box); an ASK answers", async () => {
+  const page = await ctx.newPage();
+  const mine = [];
+  page.on("pageerror", (e) => mine.push(String(e)));
+  const q = new URLSearchParams([["src", `${base}/rich.rete`], ["name", "rich.rete"], ["src", `${base}/other.rete`], ["name", "other.rete"], ["host", "url"], ["file", "other.rete"]]);
+  await page.goto(`chrome-extension://${extId}/viewer.html?` + q);
+  await page.waitForSelector("table td", { timeout: 60000 });
+  assert.equal(await page.evaluate(() => window.__retelens.session.idx), 1);
+  // the studio's Graph menu: other.rete -> rich.rete
+  await page.locator('select[aria-label="Graph (2)"]').first().selectOption("0");
+  await until(page, () => window.__retelens.session.idx === 0 && !!window.__retelens.session.meta && !!document.querySelector("table td") && !document.querySelector("[data-rl=loading],[data-rl=running]"), 60000, "rich.rete open");
+  assert.match(await page.locator("label", { hasText: "Graph (2)" }).first().textContent(), /rich\.rete/);
+  // an ASK: no rows to filter, the bar goes away instead of failing
+  await runQuery(page, "ASK { ?s ?p ?o }");
+  await page.locator("text=true").first().waitFor({ timeout: 30000 });
+  assert.equal(await page.locator("[data-rl=fbar]").first().isVisible(), false, "no filter bar for an ASK");
+  // back to other.rete from there
+  await page.locator('select[aria-label="Graph (2)"]').first().selectOption("1");
+  await until(page, () => window.__retelens.session.idx === 1 && !!window.__retelens.session.meta && !!document.querySelector("table td"), 60000, "other.rete open again");
+  // an inline box (a Hugging Face dataset page) over two files: its Graph menu switches too
+  await page.evaluate(() => {
+    const { Explorer, Session } = window.RetelensExplorer;
+    const s = window.__retelens.session;
+    const box = new Explorer({ session: new Session(window.__retelens.engine, s.files), mode: "box", urlKeys: [] });
+    const host = document.createElement("div");
+    host.id = "boxhost"; host.setAttribute("data-retelens", "");
+    host.append(box.el);
+    document.body.prepend(host);
+    box.start(0);
+  });
+  await until(page, () => !!document.querySelector("#boxhost table td"), 60000, "the box's table");
+  await page.locator('#boxhost select[aria-label="Graph (2)"]').selectOption("1");
+  await until(page, () => /other\.rete/.test(document.querySelector("#boxhost label")?.textContent || "") && !!document.querySelector("#boxhost table td") && !document.querySelector("#boxhost [data-rl=loading],#boxhost [data-rl=running]"), 60000, "the box on other.rete");
+  assert.match(await page.locator("#boxhost").textContent(), /3 quads/);
+  await shot(page, "switched");
+  assert.deepEqual(mine, [], "no error in the page");
+  await page.close();
+});
+
 test("Read this page's data: the reader, the graph, the .rete", async () => {
   const page = await ctx.newPage();
   await page.goto(`${base}/page.html`);
@@ -403,5 +650,182 @@ test("Read this page's data: the reader, the graph, the .rete", async () => {
   await shot(viewer, "explore");
   assert.deepEqual(errors, []);
   await viewer.close();
+  await page.close();
+});
+
+test("a remote file opened a second time reads from the saved bytes; a changed file is not served from them", async () => {
+  const reads = (path) => requested.filter((p) => p === path).length;
+  const visit = async (path) => {
+    const before = reads(path), t0 = Date.now();
+    const page = await openViewer({ src: base + path, name: path.slice(1), host: "url" });
+    await page.waitForSelector("table td", { timeout: 120000 });
+    assert.equal(await page.evaluate(() => window.__retelens.session.meta.mode), "lazy");
+    await until(page, () => /fetched/.test(document.body.innerText), 30000, "the status line");
+    const rows = await page.locator("table tbody tr").allTextContents();
+    const status = await page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").match(/fetched [^·]*/)[0]);
+    await page.close();
+    return { n: reads(path) - before, rows, status, ms: Date.now() - t0 };
+  };
+  files.set("/again.rete", { ...files.get("/big.rete") });
+  const cold = await visit("/again.rete");
+  const warm = await visit("/again.rete");
+  assert.ok(cold.rows.length > 0, "the query has rows");
+  assert.deepEqual(warm.rows, cold.rows, "same rows from the saved bytes");
+  assert.ok(cold.n >= 4, "a cold open reads by Range: " + cold.n);
+  assert.ok(warm.n <= 2, `a second open: ${warm.n} requests against ${cold.n} (${warm.ms} ms against ${cold.ms} ms)`);
+  assert.match(warm.status, /reads from the saved copy/, "the status line says so: " + warm.status);
+  assert.doesNotMatch(cold.status, /saved copy/);
+  // the file changes at the same address (another length): nothing of the old bytes may be used
+  const rete = await import(pathToFileURL(join(repo, "clients", "js", "dist", "index.js")).href);
+  const rnd = (n) => Array.from({ length: n }, () => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(Math.random() * 62)]).join("");
+  const nt = Array.from({ length: 130500 }, (_, i) => `<http://example.org/m${i}> <http://example.org/v> "${rnd(64)}" .`).join("\n") + "\n";
+  const other = Buffer.from(await rete.build(nt, "nt"));
+  assert.notEqual(other.length, files.get("/again.rete").body.length);
+  files.set("/again.rete", { body: other, type: "application/octet-stream", delay: 250 });
+  const changed = await visit("/again.rete");
+  // whichever query the visit starts with: the new file's subjects are m…, the old one's n… (a count: 130,500 against 130,130)
+  const fromNew = (rows) => rows.some((r) => r.includes("130,500") || /example\.org\/m\d/.test(r));
+  const fromOld = (rows) => rows.some((r) => r.includes("130,130") || /example\.org\/n\d/.test(r));
+  assert.ok(fromNew(changed.rows) && !fromOld(changed.rows) && fromOld(cold.rows) && !fromNew(cold.rows), "the rows come from the new file: " + changed.rows[0] + " against " + cold.rows[0]);
+  assert.ok(changed.n >= 4, "the new file is read from the network: " + changed.n);
+  assert.doesNotMatch(changed.status, /saved copy/);
+});
+
+test("the card shows while the first query runs; Esc stops it; what a query cost is remembered and shown, and the next visit starts lighter", async () => {
+  const url = { src: `${base}/bigcard.rete`, name: "bigcard.rete", host: "url" };
+  let page = await openViewer(url);
+  const mine = [];
+  page.on("pageerror", (e) => mine.push(String(e)));
+  // the card, in the running box, from what the open already read: the running box (live bytes, Stop) is still there
+  await page.locator("[data-rl=running] [data-rl=dataset-about]").waitFor({ timeout: 120000 });
+  const about = await page.locator("[data-rl=dataset-about]").textContent();
+  assert.match(about, /Random strings <b>and<\/b> nothing else/, "the title, as text");
+  assert.match(about, /130,000 random literals, one per subject/);
+  assert.match(about, /130,130 statements/); // 130,000 literals and 130 types
+  assert.match(about, /licence CC0-1\.0/);
+  assert.equal(await page.locator("[data-rl=dataset-about] b").count(), 0, "card text is text, not markup");
+  assert.equal(await page.locator("[data-rl=dataset-about] a").getAttribute("href"), "https://example.org/random");
+  assert.equal(await page.locator("[data-rl=running] [data-rl=progress]").count(), 1);
+  assert.equal(await page.locator("[data-rl=running] [data-rl=stop]").count(), 1);
+  assert.equal(await page.evaluate(() => window.__retelens.ex.q), 0, "the two scans look alike from the text: the first one starts");
+  await shot(page, "first-impression");
+  // a card's classes and a source that is not http(s)
+  const odd = await page.evaluate(() => {
+    const ex = window.__retelens.ex, c = ex.s.meta.card;
+    const keep = [c.classes, c.source];
+    c.classes = [["http://example.org/Painting", 120], ["http://example.org/ns#Artist", 30]];
+    c.source = "javascript:alert(1)";
+    const n = ex.aboutNode();
+    c.classes = keep[0]; c.source = keep[1];
+    return { text: n.textContent, links: n.querySelectorAll("a").length };
+  });
+  assert.match(odd.text, /mostly\s*Painting 120\s*Artist 30/);
+  assert.equal(odd.links, 0, "no link for a javascript: source");
+  await page.waitForTimeout(1500); // some bytes read before the key
+  // Esc while the focus is in a control of the host page: not ours
+  await page.evaluate(() => { const i = document.createElement("input"); i.id = "outside"; document.body.append(i); i.focus(); });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator("[data-rl=running] [data-rl=stop]").count(), 1, "Esc from a control outside Retelens does not stop");
+  // Esc with nothing focused on the extension's own page: stops, like the button
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  const t0 = Date.now();
+  await page.keyboard.press("Escape");
+  await page.locator("[data-rl=stopped]").waitFor({ timeout: 3000 });
+  assert.ok(Date.now() - t0 < 3000);
+  assert.match(await page.locator("[data-rl=stopped]").textContent(), /Stopped after [\d.]+ s, having read/);
+  assert.equal(await page.locator("[data-rl=stopped] ~ [data-rl=dataset-about], [data-rl=dataset-about]").count() > 0, true, "the card stays under the stop note");
+  // the list shows it
+  const COST0 = /^stopped after [\d.]+ s · [\d.]+ (B|kB|MB)$/;
+  assert.match(await page.locator('[data-rl=qcost][data-qi="0"]').first().textContent(), COST0);
+  await shot(page, "stopped-cost");
+  assert.deepEqual(mine, []);
+  await page.close();
+  // the next visit: the stopped query is remembered as heavy, the other scan starts
+  page = await openViewer(url);
+  await page.waitForSelector("table td", { timeout: 120000 });
+  assert.equal(await page.evaluate(() => window.__retelens.ex.q), 1, "starts with the query that did not get stopped");
+  assert.match(await page.locator('[data-rl=qcost][data-qi="0"]').first().textContent(), COST0, "kept across visits");
+  assert.match(await page.locator('[data-rl=qcost][data-qi="1"]').first().textContent(), /^[\d.]+ (ms|s) · [\d.]+ (B|kB|MB)$/, "the cost of the one that ran");
+  assert.equal(await page.locator('[data-rl=qcost][data-qi="2"]').first().textContent(), "", "nothing for a query never run");
+  // the query popover shows the same
+  await page.locator('button[aria-haspopup="listbox"]').first().click();
+  assert.match(await page.locator('#rl-qlist [data-rl=qcost][data-qi="0"]').textContent(), COST0);
+  await shot(page, "cost-list");
+  await page.keyboard.press("Escape");
+  await page.close();
+  // a query named in the URL is the user's choice
+  page = await openViewer({ ...url, q: "0" });
+  await page.locator("[data-rl=running] [data-rl=dataset-about]").waitFor({ timeout: 120000 });
+  assert.equal(await page.evaluate(() => window.__retelens.ex.q), 0, "q=0 in the URL is kept");
+  await page.close();
+});
+
+test("query costs: the guess from the text, the pick, the labels, a bounded store", async () => {
+  const page = await openViewer({});
+  await page.waitForSelector("#rl-drop", { timeout: 30000 });
+  const r = await page.evaluate(async () => {
+    const C = window.RetelensCosts;
+    const lim = "SELECT ?s WHERE { ?s ?p ?o } LIMIT 10", agg = "SELECT ?p (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?p", ord = "SELECT ?s WHERE { ?s ?p ?o } ORDER BY ?s", all = "SELECT ?s WHERE { ?s ?p ?o }";
+    const out = {};
+    out.order = [C.guess(lim), C.guess(all), C.guess(ord), C.guess(agg)];
+    out.orderLimit = C.guess(ord + " LIMIT 5") < C.guess(ord);
+    out.text = C.guess('SELECT ?s WHERE { ?s ?p "ORDER BY GROUP BY COUNT(" } # GROUP BY\nLIMIT 3') === C.guess('SELECT ?s WHERE { ?s ?p "" } LIMIT 3');
+    const ex = [{ sparql: agg }, { sparql: lim }];
+    out.cheapGuess = C.pick(ex, () => null);
+    out.tie = C.pick([{ sparql: lim }, { sparql: "SELECT ?s WHERE { ?s a ?c } LIMIT 20" }], () => null);
+    out.measured = C.pick(ex, (e) => (e.sparql === lim ? { ms: 9000, stopped: true } : { ms: 300, stopped: false }));
+    out.slowDone = C.pick([{ sparql: lim }, { sparql: all }], (e) => (e.sparql === lim ? { ms: 30000 } : { ms: 800 }));
+    // a quick run that ended starts again, though the text guesses another one lighter (its reads are saved)
+    out.again = C.pick([{ sparql: lim }, { sparql: all }], (e) => (e.sparql === all ? { ms: 2500 } : null));
+    // a slow one does not: the guesses decide
+    out.slowAgain = C.pick([{ sparql: lim }, { sparql: all }], (e) => (e.sparql === all ? { ms: C.QUICK + 1000 } : null));
+    out.labels = [C.label({ ms: 1700, bytes: 10e6 }), C.label({ ms: 8000, bytes: 8.3e6, stopped: true }), C.label({ ms: 420, bytes: 900 }), C.label({ ms: 61000, bytes: 2.5e9 })];
+    // the store: bounded, least recently used out, kept in chrome.storage.local
+    const st = C.store(), fid = "http://x.example/f.rete|abc";
+    await st.ready;
+    for (let i = 0; i < C.MAX + 25; i++) st.note(fid, "SELECT " + i, { ms: i, bytes: 1, requests: 1, rows: i });
+    await st.chain;
+    const stored = (await chrome.storage.local.get(C.KEY))[C.KEY];
+    out.size = [st.map.size, stored.length];
+    out.oldGone = st.get(fid, "SELECT 0") === null;
+    out.newestKept = !!st.get(fid, "SELECT " + (C.MAX + 24)) && stored.some(([, v]) => v.ms === C.MAX + 24);
+    out.otherFile = C.fileId({ src: "http://x.example/f.rete?download=1" }, { contentHash: "abc" }) === fid && C.fileId({ src: "http://x.example/f.rete" }, { contentHash: "def" }) !== fid && C.fileId({ label: "local" }, {}) === null;
+    return out;
+  });
+  const [a, b, c, d] = r.order;
+  assert.ok(a < b && b < c && b < d, "LIMIT < nothing < ORDER BY, aggregate: " + r.order);
+  assert.ok(r.orderLimit && r.text, "a LIMIT helps an ORDER BY; strings and comments do not count");
+  assert.equal(r.cheapGuess, 1, "the LIMIT beats the aggregate");
+  assert.equal(r.tie, 0, "alike: the first");
+  assert.equal(r.measured, 0, "a stopped LIMIT query counts as heavy, whatever the text says; the aggregate that ran fast wins");
+  assert.equal(r.slowDone, 1, "what was measured wins over the guess");
+  assert.equal(r.again, 1, "a quick run that ended starts the next visit");
+  assert.equal(r.slowAgain, 0, "after a slow run the guess picks the LIMIT");
+  assert.deepEqual(r.labels, ["1.7 s · 10 MB", "stopped after 8 s · 8.3 MB", "420 ms · 900 B", "61 s · 2.5 GB"]);
+  assert.deepEqual(r.size, [300, 300]);
+  assert.ok(r.oldGone && r.newestKept && r.otherFile);
+  await page.close();
+});
+
+test("a file whose first example is heavy: the lighter one starts, the heavy one stays first in the list and one click away", async () => {
+  const page = await openViewer({ src: `${base}/bigcard-heavy-first.rete`, name: "bigcard-heavy-first.rete", host: "url" });
+  await page.locator("[data-rl=running] [data-rl=dataset-about]").waitFor({ timeout: 120000 });
+  assert.match(await page.locator("[data-rl=running]").textContent(), /Started with “Strings that start with A”, the lightest of this file's 2 queries/);
+  await page.waitForSelector("table td", { timeout: 120000 });
+  const st = await page.evaluate(() => ({ q: window.__retelens.ex.q, first: window.__retelens.session.examples[0].title, url: location.search }));
+  assert.equal(st.q, 1);
+  assert.equal(st.first, "How many triples", "the list keeps the card's order and the query text");
+  assert.match(st.url, /[?&]q=1(&|$)/, "the pick is in the URL like any other");
+  assert.match(await page.locator("[data-rl=qcost][data-qi=\"1\"]").first().textContent(), /^[\d.]+ (ms|s) · /);
+  assert.equal(await page.locator("[data-rl=qcost][data-qi=\"0\"]").first().textContent(), "");
+  // one click on the heavy one, from the Query list, runs it unchanged; the focus stays on the pill, so Esc reaches the box
+  await page.locator('button[aria-haspopup="listbox"]').first().click();
+  await page.locator("#rl-qlist [role=option]", { hasText: "How many triples" }).click();
+  await page.locator("[data-rl=running]").waitFor({ timeout: 10000 });
+  assert.equal(await page.evaluate(() => window.__retelens.ex.lastRun), "# How many triples\nSELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }");
+  assert.equal(await page.evaluate(() => window.__retelens.ex.pills.contains(document.activeElement)), true, "the focus is on the Query pill");
+  await page.keyboard.press("Escape");
+  await page.locator("[data-rl=stopped]").waitFor({ timeout: 3000 });
   await page.close();
 });

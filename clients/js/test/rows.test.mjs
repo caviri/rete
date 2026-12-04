@@ -56,3 +56,55 @@ test("a handle is for SELECT only, and over a remote file it pages too", async (
     await server.close();
   }
 });
+
+test("onRows sees the first rows while the query runs, then the count", async () => {
+  const g = await open(await build(NT));
+  const q = "SELECT ?s ?n WHERE { ?s <http://example.org/name> ?n }";
+  const want = flat(g.query(q));
+  for (const opts of [{ rows: 100, every: 0 }, { rows: 100, every: 1e9 }, { rows: 7 }, { rows: 0, every: 0 }]) {
+    const calls = [];
+    const h = g.queryRows(q, { ...opts, onRows: (b) => calls.push(b) });
+    // the handle is the one without onRows
+    assert.equal(h.length, want.length);
+    assert.deepEqual(flat(h.all()), want);
+    const seen = calls.flatMap((c) => flat(c.rows));
+    assert.ok(seen.length <= opts.rows, JSON.stringify(opts));
+    assert.deepEqual(seen, want.slice(0, seen.length), JSON.stringify(opts));
+    if (opts.rows) assert.ok(seen.length * 2 >= Math.min(opts.rows, want.length), `${seen.length} rows seen (${JSON.stringify(opts)})`);
+    const totals = calls.map((c) => c.total);
+    assert.ok(totals.every((t, i) => i === 0 || t > totals[i - 1]) && totals.every((t) => t <= want.length), totals.join(","));
+    for (const c of calls) assert.deepEqual(c.vars, ["s", "n"]);
+    h.free();
+  }
+  // an ORDER BY or an aggregate has no row before its end
+  for (const q2 of [q + " ORDER BY ?n", "SELECT (COUNT(*) AS ?c) WHERE { ?s ?p ?o }"]) {
+    const calls = [];
+    const h = g.queryRows(q2, { onRows: (b) => calls.push(b) });
+    assert.equal(calls.length, 0, q2);
+    assert.ok(h.length > 0);
+    h.free();
+  }
+  // a callback that throws does not end the query
+  const h = g.queryRows(q, { onRows: () => { throw new Error("boom"); } });
+  assert.equal(h.length, want.length);
+  h.free();
+});
+
+test("onRows over a remote file: the same first rows", async () => {
+  const data = await build(NT);
+  const g = await open(data);
+  const server = await serveBytes(data);
+  try {
+    const r = await open(server.url);
+    const q = "SELECT ?s ?a WHERE { ?s <http://example.org/type> ?t . OPTIONAL { ?s <http://example.org/alt> ?a } }";
+    const calls = [];
+    const h = r.queryRows(q, { rows: 20, every: 0, onRows: (b) => calls.push(b) });
+    const seen = calls.flatMap((c) => flat(c.rows));
+    assert.ok(seen.length > 0 && seen.length <= 20, `${seen.length} rows seen`);
+    assert.deepEqual(seen, flat(g.query(q)).slice(0, seen.length));
+    assert.equal(h.length, 300);
+    h.free();
+  } finally {
+    await server.close();
+  }
+});

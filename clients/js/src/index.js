@@ -201,6 +201,8 @@ export function init(source = null) {
  * window of rows at a time; keep it as long as you page, then `free()` it (or
  * let it be collected).
  */
+const termRow = (row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Term.parse(v)]));
+
 export class ResultRows {
   #h;
   #vars;
@@ -238,9 +240,7 @@ export class ResultRows {
   page(offset = 0, limit = 100) {
     const env = JSON.parse(this.#h.page(offset, limit));
     this.#warnings = env.warnings ?? [];
-    return env.rows.map((row) =>
-      Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Term.parse(v)])),
-    );
+    return env.rows.map(termRow);
   }
 
   /** Every row (decodes them all, like `query()`). */
@@ -299,11 +299,27 @@ export class Graph {
    * file (181 MB of dictionary on the nanopub dump, 0.2 MB through a handle).
    * `reason` and `unionDefault` are as in `query()`. Throws for ASK, CONSTRUCT
    * and DESCRIBE.
+   *
+   * `onRows` sees the rows while the query runs: `onRows({vars, rows, total})`
+   * gets the first `rows` (default 100) decoded as they surface, `{var: Term}`
+   * like `page()`, in batches (every `every` ms at most, default 250, or when
+   * the batch doubles), then calls with `rows: []` and the growing `total`
+   * (rows surfaced so far). They are the result's first rows, in order. A
+   * query with an aggregate or ORDER BY has no row before its end and never
+   * calls it. Decoding a row reads its terms, so keep `rows` to what is shown.
+   * `onRows` runs inside the query: it must not call back into this graph.
    */
-  queryRows(query, { reason = false, unionDefault = false } = {}) {
+  queryRows(query, { reason = false, unionDefault = false, onRows, rows = 100, every = 250 } = {}) {
     this.#warnings = [];
     if (typeof this.#g.query_rows !== "function")
       throw new Error("this engine build has no result handles (query_rows); update the wasm");
+    if (onRows && typeof this.#g.query_rows_stream === "function") {
+      const cb = (json) => {
+        const env = JSON.parse(json);
+        onRows({ vars: env.vars ?? [], rows: (env.rows ?? []).map(termRow), total: env.total ?? 0 });
+      };
+      return new ResultRows(this.#g.query_rows_stream(query, reason, unionDefault, cb, Math.max(0, rows | 0), Math.max(0, +every || 0)));
+    }
     return new ResultRows(this.#g.query_rows(query, reason, unionDefault));
   }
 
