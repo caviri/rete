@@ -177,11 +177,13 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 - **`rete build --memory-budget-mb` writes a `types` pyramid.** With
   `--pyramid-algo types` the memory-bounded build reads the default graph back
-  from its finished index and writes the `rdf:type` pyramid the in-RAM build
-  writes, so `rete summary` and the community views work on such a file. It
-  needs 12 bytes per statement and about 170 per subject, and when that is more
-  than half the budget, or no subject has a type, the build says so and writes
-  no pyramid. Louvain, the default, still needs the in-RAM build. See
+  from its finished index and writes the `rdf:type` pyramid, so `rete summary`
+  and the community views work on such a file. It is the in-RAM build's, except
+  that a subject with several types joins its smallest class, where the in-RAM
+  build takes the first type it reads. It needs 12 bytes per statement and about
+  170 per subject, and when that is more than half the budget, or no subject has
+  a type, the build says so, writes no pyramid, and its build record says none.
+  Louvain, the default, still needs the in-RAM build. See
   [the memory-bounded build](docs/cli.md#rete-build-inputs--o-outrete---format-nttlnqtrigrdfxmljellyjsonldyamlld---merge-files----graph-per-file---graph-base-iri---context-irifile---fetch-contexts---quoted-triple-syntax-rdf12rdf-star).
 - **Parallel range reads are on by default in the playground.** The page
   reloads once into cross-origin isolation on the first visit, then fetches

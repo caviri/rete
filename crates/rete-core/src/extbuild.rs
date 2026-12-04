@@ -267,8 +267,9 @@ pub struct ExternalBuildOptions {
     /// with a note, when those come to more than half the budget, and when no
     /// subject has a type (Louvain, the in-memory build's fallback, needs the
     /// whole graph). A subject with several types takes the smallest class
-    /// id, as the SCHEMA section's pass does. `false` (the default): no
-    /// pyramid.
+    /// id, as the SCHEMA section's pass does (the in-RAM build takes the first
+    /// it reads, so there the two pyramids can differ). `false` (the default):
+    /// no pyramid.
     pub types_pyramid: bool,
 }
 
@@ -3584,16 +3585,28 @@ mod tests {
         );
     }
 
-    /// A typed graph with no duplicates and one type per subject, some
-    /// untyped nodes, and coordinates for the descriptors' extents.
-    fn typed_quads(untyped_only: bool) -> Vec<RawQuad> {
+    /// A typed graph with no duplicates, some untyped nodes, and coordinates
+    /// for the descriptors' extents. Every fifth subject has two types, the
+    /// smaller class listed first when `smaller_first`, else last: the in-RAM
+    /// build takes the first one it reads, the bounded build the smallest.
+    fn typed_quads(untyped_only: bool, smaller_first: bool) -> Vec<RawQuad> {
         const T: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
         const LAT: &str = "<http://www.w3.org/2003/01/geo/wgs84_pos#lat>";
         let mut q: Vec<RawQuad> = Vec::new();
         for i in 0..600usize {
             let s = format!("<http://ex/s{i}>");
             if !untyped_only {
-                q.push((s.clone(), T.into(), format!("<http://ex/C{}>", i % 4), None));
+                let mut classes = vec![i % 4];
+                if i % 5 == 0 {
+                    classes.push((i + 3) % 4);
+                    classes.sort_unstable();
+                    if !smaller_first {
+                        classes.reverse();
+                    }
+                }
+                for c in classes {
+                    q.push((s.clone(), T.into(), format!("<http://ex/C{c}>"), None));
+                }
             }
             let o = format!("<http://ex/s{}>", (i * 7 + 1) % 600);
             q.push((s.clone(), "<http://ex/knows>".into(), o, None));
@@ -3649,10 +3662,12 @@ mod tests {
     }
 
     /// `--memory-budget-mb --pyramid-algo types`: the pyramid the bounded
-    /// build reads back from its own index is the in-RAM `types` build's.
+    /// build reads back from its own index is the in-RAM `types` build's when
+    /// each subject's smallest class comes first, and it is the same whatever
+    /// order the input lists a subject's types in.
     #[test]
     fn external_types_pyramid_is_the_in_ram_one() {
-        let quads = typed_quads(false);
+        let quads = typed_quads(false, true);
         let opts = ingest::AssembleOptions {
             with_pyramid: true,
             algo: crate::PyramidAlgo::Types,
@@ -3683,13 +3698,25 @@ mod tests {
         let (want, got) = (want.pyramid().unwrap(), got.pyramid().unwrap());
         assert!(!got.summary.is_empty() && !got.descriptors.is_empty());
         assert_eq!(got, want);
+        // The two-typed subjects moved: C1's to C0, C2's to C1, C3's to C2.
+        let sizes: Vec<_> = got
+            .descriptors
+            .iter()
+            .map(|d| d.class_counts[0].1)
+            .collect();
+        assert_eq!(sizes, vec![180, 150, 150, 120]);
+        // The larger class listed first: the in-RAM build would follow the
+        // input, the bounded one still takes the smallest.
+        let (late, _) = build_ext_types(typed_quads(false, false));
+        let late = crate::Rete::open(&late).unwrap();
+        assert_eq!(late.pyramid().unwrap(), got);
     }
 
     /// No subject has a type: no pyramid (Louvain, the in-RAM fallback, is not
     /// run), and the build is otherwise the one without the flag.
     #[test]
     fn external_types_pyramid_skips_an_untyped_graph() {
-        let quads = typed_quads(true);
+        let quads = typed_quads(true, true);
         let (ext, stats) = build_ext_types(quads.clone());
         assert_eq!(stats.pyramid_levels, 0);
         assert!(crate::Rete::open(&ext).unwrap().pyramid().is_none());
