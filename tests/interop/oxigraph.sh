@@ -254,7 +254,7 @@ assert_eq "the default input surface reads an RDF 1.2 dump" \
 assert_ne "the RDF-star surface refuses an RDF 1.2 dump" \
   0 "$(cat build_trig_wrong.code 2>/dev/null || echo 0)"
 assert_grep "…naming the flag that reads it" \
-  'quoted-triple-syntax rdf12' build_trig_wrong.err
+  'rdf12 is the default' build_trig_wrong.err
 
 # The ambiguity, from the other side: the RDF-star TriG read as RDF 1.2 parses
 # happily into a DIFFERENT graph — reifiers, blank nodes and `rdf:reifies` that
