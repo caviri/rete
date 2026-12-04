@@ -47,6 +47,10 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Changed
 
+- **Minimum Rust is 1.89** (was 1.87). `rete local` uses SQLite through
+  rusqlite, and the first release with a bundled SQLite past
+  RUSTSEC-2026-0459 needs it.
+
 - **A query of two parts, each starting at its own constant, joins them as
   two halves.** Two tables compared by territory and period (`?s1 :table <T1>
   ; :territory ?t . ?o1 :series ?s1 ; :period ?p` and the same for `<T2>`)

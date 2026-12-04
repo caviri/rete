@@ -24,7 +24,7 @@ license = "Apache-2.0"
 repository = "https://github.com/caviri/rete"
 homepage = "https://caviri.github.io/rete/"
 readme = "README.md"
-rust-version = "1.87"
+rust-version = "1.89"
 
 [workspace.dependencies]
 # RDF model + SPARQL, reused rather than reinvented (see docs/SPEC.md §2).

@@ -28,7 +28,7 @@
 //! could not fit in the memory available is refused with `503` rather than
 //! letting the server be killed.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io::Write as _;
 
 use rete_core::ingest::{assemble_dataset_with_opts, parse_quads, RawQuad};
@@ -37,8 +37,8 @@ use rete_core::{
     QueryWarning, Rete,
 };
 use spargebra::term::{
-    GraphName, GraphNamePattern, GroundQuadPattern, GroundTermPattern, NamedNodePattern,
-    QuadPattern, TermPattern,
+    BlankNode, GraphName, GraphNamePattern, GroundQuadPattern, GroundTermPattern, NamedNodePattern,
+    QuadPattern, Subject, Term, TermPattern, Triple,
 };
 use spargebra::{GraphUpdateOperation, Query, Update};
 
@@ -48,6 +48,8 @@ use crate::commands::range_source::{available_memory, open_local};
 /// One quad as term tokens; `None` graph = the default graph. `BTreeSet` gives
 /// set semantics (RDF graphs are sets) and a deterministic rebuild order.
 type QuadSet = BTreeSet<RawQuad>;
+type Changes = Vec<(bool, RawQuad)>;
+pub(crate) mod local;
 
 /// The server's whole state: the quad set (the truth), the current queryable
 /// image built from it, and the journal that makes the set durable.
@@ -71,9 +73,6 @@ struct Store {
     base: Option<std::path::PathBuf>,
     /// Set by updates; the next read rebuilds `image`/`rete` from `quads`.
     dirty: bool,
-    journal: std::path::PathBuf,
-    /// Counter for minting fresh blank nodes in INSERT templates.
-    bnode_seq: u64,
 }
 
 /// What materializing a served graph costs per quad at its peak: the quad set
@@ -166,6 +165,17 @@ fn parse_nq_line(line: &str) -> anyhow::Result<RawQuad> {
 }
 
 impl Store {
+    fn from_base(mut rete: Rete, base: &str) -> Self {
+        rete.set_service_client(Box::new(HttpServiceClient));
+        Self {
+            quads: None,
+            image: None,
+            rete,
+            base: Some(base.into()),
+            dirty: false,
+        }
+    }
+
     /// Open the source — one `.rete` file, or a **manifest** (`.json`, see
     /// `commands::manifest`) whose visible fold becomes the initial state.
     ///
@@ -181,17 +191,7 @@ impl Store {
             Err(e) => anyhow::bail!("{}: {e}", journal.display()),
         };
         if !is_manifest && !pending {
-            let mut rete = open_local(base)?;
-            rete.set_service_client(Box::new(HttpServiceClient));
-            return Ok(Store {
-                quads: None,
-                image: None,
-                rete,
-                base: Some(std::path::PathBuf::from(base)),
-                dirty: false,
-                journal,
-                bnode_seq: 0,
-            });
+            return Ok(Store::from_base(open_local(base)?, base));
         }
         let mut quads: QuadSet = if is_manifest {
             super::manifest::visible_quads(base)?
@@ -238,8 +238,6 @@ impl Store {
             rete: Rete::open(&empty_image)?,
             base: None,
             dirty: true,
-            journal,
-            bnode_seq: 0,
         };
         store.ensure_current()?;
         if replayed > 0 {
@@ -280,14 +278,19 @@ impl Store {
         }
         let n = self.rete.header().quad_count;
         materialize_fits(n, available_memory()).map_err(UpdateError::TooLarge)?;
-        eprintln!("  first update: loading all {n} quads into memory");
-        self.quads = Some(all_quads(&self.rete));
+        let quads = all_quads(&self.rete);
+        if self.rete.index_incomplete() {
+            return Err(UpdateError::Bad(anyhow::anyhow!(
+                "incomplete base snapshot while reading quads"
+            )));
+        }
+        self.quads = Some(quads);
         Ok(())
     }
 
     /// Apply one change to the set; journal it only if it actually changed
     /// something (set semantics: double-inserts and misses are no-ops).
-    fn apply(&mut self, add: bool, quad: RawQuad, journal: &mut Vec<String>) {
+    fn apply(&mut self, add: bool, quad: RawQuad, journal: &mut Changes) {
         let quads = self.quads.as_mut().expect("materialized before any change");
         let changed = if add {
             quads.insert(quad.clone())
@@ -295,46 +298,46 @@ impl Store {
             quads.remove(&quad)
         };
         if changed {
-            journal.push(format!(
-                "{} {}",
-                if add { "+" } else { "-" },
-                nq_line(&quad)
-            ));
+            journal.push((add, quad));
             self.dirty = true;
         }
     }
 
     /// Execute a SPARQL UPDATE request: operations run in order, each seeing
     /// the previous one's effects; every net change is journaled. Returns the
-    /// number of changes applied.
-    fn update(&mut self, text: &str) -> Result<usize, UpdateError> {
+    /// ordered changes for the caller to persist.
+    fn changes(&mut self, text: &str) -> Result<Changes, UpdateError> {
         let parsed = Update::parse(text, None).map_err(|e| anyhow::anyhow!("parse: {e}"))?;
         self.materialize()?;
-        let mut journal: Vec<String> = Vec::new();
+        let mut journal = Vec::new();
         for op in &parsed.operations {
             self.run_op(op, &mut journal)?;
         }
+        Ok(journal)
+    }
+
+    fn update(&mut self, text: &str, path: &std::path::Path) -> Result<usize, UpdateError> {
+        let journal = self.changes(text)?;
         if !journal.is_empty() {
             let mut f = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
-                .open(&self.journal)?;
-            for line in &journal {
-                writeln!(f, "{line}")?;
+                .open(path)?;
+            for (add, quad) in &journal {
+                writeln!(f, "{} {}", if *add { "+" } else { "-" }, nq_line(quad))?;
             }
             f.sync_all()?;
         }
         Ok(journal.len())
     }
 
-    fn run_op(
-        &mut self,
-        op: &GraphUpdateOperation,
-        journal: &mut Vec<String>,
-    ) -> anyhow::Result<()> {
+    fn run_op(&mut self, op: &GraphUpdateOperation, journal: &mut Changes) -> anyhow::Result<()> {
         match op {
             GraphUpdateOperation::InsertData { data } => {
-                for q in data {
+                let mut blanks = HashMap::new();
+                for mut q in data.iter().cloned() {
+                    scope_subject(&mut q.subject, &mut blanks);
+                    scope_term(&mut q.object, &mut blanks);
                     let quad = (
                         q.subject.to_string(),
                         q.predicate.to_string(),
@@ -443,10 +446,7 @@ impl Store {
                 TermPattern::BlankNode(b) => Some(
                     minted
                         .entry(b.to_string())
-                        .or_insert_with(|| {
-                            self.bnode_seq += 1;
-                            format!("_:m{}", self.bnode_seq)
-                        })
+                        .or_insert_with(|| spargebra::term::BlankNode::default().to_string())
                         .clone(),
                 ),
                 // RDF-star quoted triple in a template: resolve recursively to the
@@ -462,6 +462,29 @@ impl Store {
             graph_pattern_token(&tpl.graph_name, sol)?,
         ))
     }
+}
+
+// INSERT DATA blank-node labels identify nodes only within this operation,
+// including when a label is used inside a quoted triple.
+fn scope_subject(subject: &mut Subject, blanks: &mut HashMap<BlankNode, BlankNode>) {
+    match subject {
+        Subject::BlankNode(b) => *b = blanks.entry(b.clone()).or_default().clone(),
+        Subject::Triple(t) => scope_triple(t, blanks),
+        Subject::NamedNode(_) => {}
+    }
+}
+
+fn scope_term(term: &mut Term, blanks: &mut HashMap<BlankNode, BlankNode>) {
+    match term {
+        Term::BlankNode(b) => *b = blanks.entry(b.clone()).or_default().clone(),
+        Term::Triple(t) => scope_triple(t, blanks),
+        Term::NamedNode(_) | Term::Literal(_) => {}
+    }
+}
+
+fn scope_triple(triple: &mut Triple, blanks: &mut HashMap<BlankNode, BlankNode>) {
+    scope_subject(&mut triple.subject, blanks);
+    scope_term(&mut triple.object, blanks);
 }
 
 fn graph_token(g: &GraphName) -> Option<String> {
@@ -813,7 +836,7 @@ pub(crate) fn serve(
                     "rete SPARQL endpoint\n  {} quads ({} pending journal file: {})\n  GET/POST /sparql   query= (SPARQL 1.1 Protocol; results JSON)\n  POST /sparql|/update  update= or application/sparql-update\n  GET /snapshot.rete    the current state as a .rete file\n",
                     store.quad_count(),
                     if store.dirty { "dirty;" } else { "clean;" },
-                    store.journal.display(),
+                    journal_path.display(),
                 );
                 respond(req, 200, "text/plain; charset=utf-8", body.into_bytes())
             }
@@ -908,7 +931,7 @@ pub(crate) fn serve(
                         b"update requires Bearer token\n".to_vec(),
                     )
                 } else {
-                    match store.update(&u) {
+                    match store.update(&u, &journal_path) {
                         Ok(n) => {
                             eprintln!("  update: {n} change(s)");
                             respond(req, 204, "text/plain", Vec::new())
