@@ -7,6 +7,23 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **Direct-open local editing from Python, and over HTTP in `rete-server`.**
+  `rete.open_local(path)` returns a `LocalGraph` with `update()` (an
+  `UpdateReceipt` of inserted and deleted quads), `query()` / `query_raw()` /
+  `query_df()`, `snapshot()` (an ordinary read-only `Graph`) and `export()`. It
+  is the code behind `rete local`, bound unchanged: the base file is never
+  modified, the edits live in the same `<file>.sqlite`, and Python, the CLI and
+  Rust programs can edit one file at once without losing updates. A bad update
+  is a `ValueError`; a lock held for the whole 5 s wait is the new
+  `rete.BusyError` (a `RuntimeError`). Not available in the Pyodide wheels. In
+  Rust, `LocalGraph::update_receipt` and `local_error_kind` are new, and
+  `rete-cli` has a `jemalloc` feature (on by default) so a library user can
+  leave the allocator out. `rete-server` accepts `POST /sparql/<dataset>`
+  updates (`application/sparql-update` or `update=`) for local files only,
+  when started with `RETE_ALLOW_UPDATES=1` and a token; with no token it
+  refuses. The wheel grows by about 1.5 MB (bundled SQLite and the CLI
+  library).
+
 - **`rete.federate` for Python, and federation in `rete-core`.** The routing and
   merge of `rete federate` moved into `rete_core::federate`, so every client can
   use them; Python gets `rete.federate(sources, query)` over open graphs, paths

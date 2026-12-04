@@ -62,6 +62,12 @@ let latest = graph.query("ASK { <urn:a> <urn:p> 1 }")?;
 # }
 ```
 
+`update_receipt` returns the inserted and deleted counts, and `local_error_kind`
+tells a bad request (`Rejected`) from a busy database (`Busy`) and the rest.
+The Python client (`rete.open_local`) is a binding over this API; build the
+crate with `default-features = false` to leave out the jemalloc allocator
+that only the `rete` executable installs.
+
 Readers pin a snapshot for each query. SQLite stores edits beside the base
 in `graph.rete.sqlite`, and manages its `-wal` and `-shm` files. Keep the
 base immutable and use the same base path on one machine for all editors.

@@ -645,7 +645,8 @@ so the workspace release gates (<code>--locked</code> checks, feature matrix, co
 floors, MSRV) never see binding-only changes.</p>
 <h2 id="the-python-client">The Python client</h2>
 <pre><code>clients/python/
-  Cargo.toml               # cdylib `_rete`; pyo3 abi3-py39, rete-core, ureq
+  Cargo.toml               # cdylib `_rete`; pyo3 abi3-py39, rete-core, ureq,
+                           # rete-cli (native only: LocalGraph, see below)
   pyproject.toml           # maturin backend; the PyPI version lives HERE
   src/lib.rs               # bindings, mirroring the wasm Graph/RemoteGraph
   src/readers.rs           # Local (pread) / Http (rete-core's) / Py (callback) readers
@@ -664,6 +665,12 @@ with <code>parallel</code> (rayon: builds and dictionary decodes use every core)
 <code>http</code> (the CLI's HTTP reader: 16 in flight, coalesced, retried, bounded
 whole-body fallback); <code>AnyReader</code> must forward <code>concurrency()</code> as well as
 <code>read_many</code>, or the planner sees a serial reader.</li>
+<li><code>rete.open_local()</code> is <code>rete_cli::LocalGraph</code> bound as it is (<code>src/local.rs</code>),
+so the CLI, Rust and Python edit one base through one SQLite sidecar. The
+crate depends on <code>rete-cli</code> with <code>default-features = false</code> (no jemalloc: an
+extension must not install a global allocator) and only off emscripten; the
+Pyodide build never sees rusqlite. That dependency adds about 1.5 MB to the
+wheel, and <code>python-test.yml</code> now also runs on <code>crates/rete-cli/**</code>.</li>
 <li>The engine emits N-Triples tokens (<code>&lt;iri&gt;</code>); the pure-Python layer converts
 them to clean values everywhere (<code>Term</code>, <code>schema()</code>, <code>graph_names()</code>,
 searches). Keep new bindings consistent with that.</li>

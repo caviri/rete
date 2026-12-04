@@ -71,6 +71,20 @@ g.info(), g.quads, g.content_hash()
 SPARQL 1.1 `SERVICE` federation works out of the box — join a `.rete` file
 against any public SPARQL endpoint in one query.
 
+### Edit a local file
+
+```python
+g = rete.open_local("graph.rete")      # the file is never modified
+g.update("INSERT DATA { <urn:a> <urn:p> 1 }")
+g.query("SELECT ?o WHERE { <urn:a> <urn:p> ?o }")
+g.export("published.rete")
+```
+
+Edits live in `graph.rete.sqlite`, shared with `rete local` (the CLI): several
+processes can update one file without losing updates. A bad update is a
+`ValueError`, a busy lock `rete.BusyError`. Not available in Pyodide. See
+[the docs](https://caviri.github.io/rete/docs/python.html).
+
 ### Stream every quad out
 
 `iter_quads()` is a generator over the whole dataset — default graph first,

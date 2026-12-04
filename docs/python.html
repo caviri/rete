@@ -740,8 +740,46 @@ by default; a <code>FROM</code> in the query still wins. See
 <p>SPARQL 1.1 <code>SERVICE</code> works out of the box: join a <code>.rete</code> file against any
 public SPARQL endpoint (Wikidata, DBpedia, …) in one query. See
 <a href="federation.html">Federated queries</a>.</p>
-<p>To run one query over several <code>.rete</code> files, use <code>rete.federate</code>. Sources are
-open graphs or anything <code>rete.open</code> takes:</p>
+<h2 id="edit-a-local-file-open_local">Edit a local file: <code>open_local</code></h2>
+<p><code>rete.open_local(path)</code> edits a local <code>.rete</code> with SPARQL Update without
+changing it. It is the same code as <code>rete local</code> in the CLI: the base file stays
+as it is, and the edits go to <code>&lt;file&gt;.sqlite</code> beside it, so Python, the CLI and
+a Rust program can edit one file at the same time and no committed update is
+lost.</p>
+<pre><code class="language-python">import rete_graph as rete
+
+g = rete.open_local("graph.rete")
+g.update("INSERT DATA { &lt;urn:counter&gt; &lt;urn:n&gt; 0 }")      # UpdateReceipt(inserted=1, deleted=0)
+g.update("""DELETE { &lt;urn:counter&gt; &lt;urn:n&gt; ?o } INSERT { &lt;urn:counter&gt; &lt;urn:n&gt; ?n }
+            WHERE { &lt;urn:counter&gt; &lt;urn:n&gt; ?o . BIND(?o + 1 AS ?n) }""")
+g.query("SELECT ?n WHERE { &lt;urn:counter&gt; &lt;urn:n&gt; ?n }")  # same rows as Graph.query
+view = g.snapshot()                  # an ordinary read-only Graph, pinned now
+g.export("published.rete")           # a new standalone file; never overwrites
+</code></pre>
+<ul>
+<li>One <code>update()</code> is one transaction: all of its operations, or none. The write
+lock is taken before the <code>WHERE</code> is read, so concurrent increments do not lose
+updates. The receipt counts quads that entered and left the dataset.</li>
+<li><code>query()</code>, <code>query_raw()</code> and <code>query_df()</code> take the same arguments and return
+the same types as on <code>Graph</code>, each on a fresh snapshot of the latest
+committed state. <code>snapshot()</code> is the same thing kept: later updates, by
+anyone, do not change it.</li>
+<li>A bad update raises <code>ValueError</code> and commits nothing. A database still
+locked by another process after 5 s raises <code>rete.BusyError</code> (a
+<code>RuntimeError</code>); retry it. Anything else (a base file replaced since the
+edits began, I/O) is a <code>RuntimeError</code>.</li>
+<li>The edited view is held in memory, about 400 to 500 bytes per quad: a graph
+of 10 million quads is refused in 4 GB. Use it for small and medium graphs.</li>
+<li>It needs a local filesystem with file locking, not a network share. Handles
+can be shared between threads; the GIL is released while they work. Use the
+<code>spawn</code> start method with <code>multiprocessing</code>.</li>
+<li>Not available in the Pyodide wheels (no SQLite file locking):
+<code>open_local</code> raises <code>ImportError</code> there.</li>
+<li><code>export()</code> writes the visible quads, rebuilt with query indexes and without
+the card, text index or pyramid. Re-card or rebuild it if you need those.
+To run one query over several <code>.rete</code> files, use <code>rete.federate</code>. Sources are
+open graphs or anything <code>rete.open</code> takes:</li>
+</ul>
 <pre><code class="language-python">fed = rete.federate([rete.open("a.rete"), "https://example.org/b.rete"], query)
 fed.result    # merged rows, shaped like Graph.query()
 fed.sources   # per source: name, pruned, contributed
@@ -924,7 +962,8 @@ survive <code>os.fork()</code>: a child forked after its parent built or queried
 not call into the engine (it can hang). With <code>multiprocessing</code>, use the
 <code>spawn</code> or <code>forkserver</code> start method.</li>
 <li>Errors surface as ordinary exceptions: <code>ValueError</code> for bad SPARQL or RDF
-input, <code>RuntimeError</code> for I/O and format problems.</li>
+input, <code>RuntimeError</code> for I/O and format problems; <code>rete.BusyError</code> (a
+<code>RuntimeError</code>) when a local edit could not get the write lock.</li>
 </ul>
 <h2 id="feature-matrix">Feature matrix</h2>
 <table><thead><tr><th>Capability</th><th>Python</th><th>Notes</th></tr></thead><tbody>
@@ -945,8 +984,8 @@ input, <code>RuntimeError</code> for I/O and format problems.</li>
 <tr><td>Browser Python (Pyodide)</td><td>✅ 0.2.0</td><td>JupyterLite / marimo WASM; no SERVICE, sequential fetches</td></tr>
 <tr><td>SHACL validation</td><td>✅ 0.2.2</td><td><code>shacl()</code> — lazy over shape targets</td></tr>
 <tr><td>Reachability / communities / provenance (<code>why</code>)</td><td>⏳</td><td>planned bindings</td></tr>
+<tr><td>Writes / SPARQL UPDATE</td><td>✅ local files</td><td><code>open_local()</code> edits through a SQLite sidecar; a <code>.rete</code> itself is immutable. Not on Pyodide</td></tr>
 <tr><td>Federation over several files</td><td>✅</td><td><code>rete.federate()</code>; Java, R and wasm still use the CLI</td></tr>
-<tr><td>Writes / SPARQL UPDATE</td><td>—</td><td><code>.rete</code> is immutable; use <a href="cli.html"><code>rete serve</code></a></td></tr>
 </tbody></table>
 <h2 id="for-contributors">For contributors</h2>
 <p>This page is for <em>using</em> the package. Building from source, the CI layout,
