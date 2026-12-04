@@ -269,6 +269,37 @@ code runs. An example can pre-load its partner with one click. A **live line tic
 during the query** — `N/M sources answered · range requests · MB · elapsed` — so a
 long multi-source fan-out isn't a silent spinner.
 
+### Two ways: the Sources strip, or `SERVICE` in the query
+
+The playground asks one question across files in two ways, and both stay.
+
+- **The Sources strip.** Add a source, write a plain query, and the playground
+  plans it: a join when the patterns split across sources, a union when they do
+  not. It fits when you do not know which file holds what, when the partner is a
+  live endpoint that should answer whatever the other files cannot, and for a
+  sharded dataset.
+- **`SERVICE` in the query.** Name the file yourself:
+  `SERVICE <https://…/file.rete> { … }`. The engine opens that file by ranges and
+  joins on terms ([how](sparql.md#service-over-a-rete-file)). It fits when you
+  know which file answers which pattern: the query says so, means the same in the
+  CLI, Python and the browser, and carries no strip to share. A source chip with
+  an address has a **SERVICE** button that puts `SERVICE <address> { }` at the
+  cursor. It works over a remote dataset and over one held in memory (the page
+  hands the file to the engine worker, which is allowed to make ranged reads).
+
+For a join they give the same rows. Each example above that adds a partner has a
+sibling called *"… (written with SERVICE)"* that asks the same thing with no
+partner added; where the two differ the sibling says how. They differ in three
+places: a plain query over two sources is a union, so with `SERVICE` you write the
+`UNION` yourself; the strip removes duplicate `SELECT` rows across sources, so add
+`DISTINCT`; and the strip sends each pattern to every file that can answer it,
+where `SERVICE` goes only to the file you named. A `SERVICE` to a live endpoint
+is sent as written, with no bound join, so keep the block selective.
+
+If the query has a `SERVICE` **and** sources are added to the strip, the query runs
+as written on the dataset, the added sources are not used, and the page says so.
+Take the `SERVICE` out to query them as a federation.
+
 ### Beyond union — cross-source joins and sharded datasets
 
 The playground goes past the CLI's union: it also does a **term-level cross-source

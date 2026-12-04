@@ -22,6 +22,19 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   `register_service`; the browser opens `.rete` IRIs over its range reader.
   Endpoints behave as before. See [SPARQL support](docs/sparql.md#service-over-a-rete-file).
 
+- **`SERVICE <file.rete>` in the playground, next to the Sources strip.** A query
+  can name a `.rete` file in `SERVICE` and run over a remote dataset or one held
+  in memory (the page runs it in the engine worker so the file can be read by
+  ranges). The strip stays: both ways are there, and
+  [Federated queries](docs/federation.md#two-ways-the-sources-strip-or-service-in-the-query)
+  says when each fits. Every example that adds a partner has a sibling,
+  "… (written with SERVICE)", that asks the same thing in the query. A source
+  chip with an address has a **SERVICE** button that inserts the block. With
+  sources added and a `SERVICE` in the query, the query runs as written and the
+  page says the added sources are not used. The result line counts the files
+  `SERVICE` read apart from the dataset (`RemoteGraph.stats()` gains
+  `serviceBytes` and `serviceRequests`).
+
 - **Direct-open local editing from Python, and over HTTP in `rete-server`.**
   `rete.open_local(path)` returns a `LocalGraph` with `update()` (an
   `UpdateReceipt` of inserted and deleted quads), `query()` / `query_raw()` /

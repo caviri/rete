@@ -123,7 +123,10 @@ it. See [Getting started](getting-started.md) and [Hosting](hosting.md) to publi
 <a id="federation-query-several-sources-as-one"></a>
 **+ Add source** also lets you query several files together, including
 cross-source joins for flat basic graph patterns. Nested query shapes have
-limits; read [Federation](federation.md#in-the-playground). A SPARQL endpoint
+limits; read [Federation](federation.md#in-the-playground). You can also name a
+file inside the query with `SERVICE <https://…/file.rete> { … }`; the source chips
+have a button that inserts it, and [Federation](federation.md#two-ways-the-sources-strip-or-service-in-the-query)
+says when each way fits. A SPARQL endpoint
 with **live** enabled becomes the query target and permits updates. Connected
 to `rete serve`, this lets you edit the live graph and download a snapshot;
 `#endpoint=<url>` opens an endpoint directly.
