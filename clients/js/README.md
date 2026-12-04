@@ -162,6 +162,25 @@ g.stats();                 // { fileLength, bytes, requests }
 Passing bytes still works and is right for small files; `file://` is the way
 to keep big ones out of memory.
 
+## Threads (opt-in, browser Worker only)
+
+The package ships the single-threaded engine and nothing changes unless you ask. A second,
+multi-threaded build (`rete_wasm_threads.js` + `rete_wasm_threads_bg.wasm` + its worker, in the
+repo's `docs/` and in each release) can run grouped queries and batch reach on a pool of Web
+Workers:
+
+```js
+// inside a Web Worker on a cross-origin-isolated page
+await init({ threads: "auto", threadsEngine: "/engine/rete_wasm_threads.js" });
+console.log(engineInfo()); // { engine: "threads", threads: 4, reason: "..." }
+```
+
+It is used only in a Worker (the main thread may not block), with `crossOriginIsolated`
+(`Cross-Origin-Opener-Policy: same-origin` plus `Cross-Origin-Embedder-Policy: require-corp` or
+`credentialless`) and `SharedArrayBuffer`. Anywhere else, and always on Node, `init` quietly
+leaves the default engine in place and `engineInfo().reason` says why. `"auto"` is the core count
+capped at 4. Gains and costs: <https://caviri.github.io/rete/docs/parallel-browser.html>.
+
 ## Building from source
 
 The package builds its wasm engine fresh from the repo's crates:

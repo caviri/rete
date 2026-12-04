@@ -3,16 +3,16 @@
 // the same engine behind the CLI, the Python client, and the playground.
 // Mirrors the Python client's surface: Term parsing, clean IRIs (never
 // `<token>` syntax), and the same open()/build() entry points.
-import initWasm, {
-  Graph as WasmGraph,
-  RemoteGraph as WasmRemoteGraph,
-  build_with_card_syntax as wasmBuildSyntax,
-  build_bytes as wasmBuildBytes,
-  heap_bytes as wasmHeapBytes,
-} from "../vendor/pkg/rete_wasm.js";
+import initWasm from "../vendor/pkg/rete_wasm.js";
 // A namespace import, for the two 0.8 scan exports: a named import of an export
 // an older vendored engine lacks would fail the whole module at load.
 import * as wasmEngine from "../vendor/pkg/rete_wasm.js";
+
+// The engine the wrapper calls: the bundled single-threaded one, or — after
+// `init({ threads })` found a cross-origin-isolated worker and the threaded build —
+// the threaded module. One binding, swapped once, before any graph exists.
+let engine = wasmEngine;
+let engineStatus = { engine: "default", threads: 1, reason: "threads were not requested" };
 
 /**
  * Quads pulled per wasm call by the streaming dump (`dump`, `nquads`).
@@ -166,8 +166,22 @@ export function __setWasmSource(bytes) {
   embeddedWasm = bytes;
 }
 
-/** Initialize the WebAssembly engine (open()/build() call this for you). */
-export function init(source = null) {
+/**
+ * Initialize the WebAssembly engine (open()/build() call this for you).
+ *
+ * `init(source)` as before; `init(options)` or `init(source, options)` with
+ * `{ threads, threadsEngine }` asks for the multi-threaded engine. It is used only
+ * where it can work, and otherwise the bundled single-threaded engine runs and
+ * `engineInfo().reason` says why: in a browser Worker (the pool blocks, which the
+ * main thread may not), on a cross-origin-isolated page, with `SharedArrayBuffer`,
+ * and with the threaded module reachable at `threadsEngine` (a URL of
+ * `rete_wasm_threads.js`, default the file next to this one). Node is not supported.
+ */
+export function init(source = null, options = null) {
+  if (source && typeof source === "object" && Object.getPrototypeOf(source) === Object.prototype) {
+    options = source;
+    source = null;
+  }
   ready ??= (async () => {
     const node = typeof process !== "undefined" && !!process.versions?.node;
     // The engine draws blank-node labels (and SPARQL RAND/UUID) from
@@ -178,6 +192,31 @@ export function init(source = null) {
     if (node && typeof globalThis.crypto?.getRandomValues !== "function") {
       const { webcrypto } = await import("node:crypto");
       Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+    }
+    const wanted = options?.threads;
+    if (wanted !== undefined && wanted !== null && wanted !== false) {
+      const reason = threadsUnavailable(node);
+      if (reason) {
+        engineStatus = { engine: "default", threads: 1, reason };
+      } else {
+        try {
+          const url = new URL(options.threadsEngine ?? "./rete_wasm_threads.js", import.meta.url);
+          const mod = await import(/* @vite-ignore */ url.href);
+          await mod.default({ module_or_path: new URL(options.threadsWasm ?? "./rete_wasm_threads_bg.wasm", url).href });
+          const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 2;
+          const n = wanted === true || wanted === "auto" ? Math.min(cores, THREADS_AUTO_MAX) : Math.max(1, Math.floor(+wanted) || 1);
+          if (n > 1) {
+            await mod.initThreadPool(n);
+            mod.set_query_threads(n);
+          }
+          engine = mod;
+          engineStatus = { engine: "threads", threads: n, reason: n > 1 ? "running on a pool of " + n + " workers" : "a pool of one" };
+          return;
+        } catch (e) {
+          engine = wasmEngine;
+          engineStatus = { engine: "default", threads: 1, reason: "the threaded engine did not start (" + (e?.message ?? e) + ")" };
+        }
+      }
     }
     const src = source ?? embeddedWasm;
     if (src) {
@@ -191,6 +230,27 @@ export function init(source = null) {
     }
   })();
   return ready;
+}
+
+/** The auto thread count never goes above this (docs/parallel-browser.md says why). */
+const THREADS_AUTO_MAX = 4;
+
+// Why the threaded engine cannot run here, or "" when it can.
+function threadsUnavailable(node) {
+  if (node) return "the threaded engine is browser-only (Node is not supported)";
+  const inWorker = typeof WorkerGlobalScope !== "undefined" && globalThis instanceof WorkerGlobalScope;
+  if (!inWorker) return "the threaded engine needs a Web Worker (the main thread may not block); call init from a worker";
+  if (!globalThis.crossOriginIsolated) return "the page is not cross-origin isolated (send COOP same-origin and COEP require-corp or credentialless)";
+  if (typeof SharedArrayBuffer === "undefined") return "SharedArrayBuffer is not available";
+  return "";
+}
+
+/**
+ * Which engine runs: `{ engine: "default" | "threads", threads, reason }`.
+ * Meaningful after `init()`.
+ */
+export function engineInfo() {
+  return { ...engineStatus };
 }
 
 // ---------------------------------------------------------------------------
@@ -678,14 +738,14 @@ export async function open(source, { headers } = {}) {
         );
       }
     }
-    return new Graph(new WasmRemoteGraph(source), source, true);
+    return new Graph(new engine.RemoteGraph(source), source, true);
   }
   if (isBytes(source)) {
     const bytes =
       source instanceof Uint8Array
         ? source
         : new Uint8Array(source instanceof ArrayBuffer ? source : source.buffer);
-    return new Graph(new WasmGraph(bytes), "<bytes>", false);
+    return new Graph(new engine.Graph(bytes), "<bytes>", false);
   }
   throw new TypeError("open() takes a Uint8Array/ArrayBuffer or an http(s):// URL");
 }
@@ -713,8 +773,8 @@ export async function build(text, format = "nt", { quotedTripleSyntax } = {}) {
   if (quotedTripleSyntax === undefined) {
     // The two scan exports arrived with 0.8; an older engine simply stays quiet.
     if (typeof text === "string" && (format === "ttl" || format === "trig")
-        && typeof wasmEngine.reifier_notice === "function" && wasmEngine.reifier_notice(text)) {
-      console.warn(`rete: ${wasmEngine.reifier_notice_text()}: pass { quotedTripleSyntax: "rdf-star" }.`);
+        && typeof engine.reifier_notice === "function" && engine.reifier_notice(text)) {
+      console.warn(`rete: ${engine.reifier_notice_text()}: pass { quotedTripleSyntax: "rdf-star" }.`);
     }
     quotedTripleSyntax = "rdf12";
   }
@@ -723,10 +783,10 @@ export async function build(text, format = "nt", { quotedTripleSyntax } = {}) {
       throw new TypeError("build() takes a string, or bytes (a Uint8Array/ArrayBuffer) for Jelly");
     }
     const bytes = text instanceof Uint8Array ? text : new Uint8Array(text instanceof ArrayBuffer ? text : text.buffer);
-    return wasmBuildBytes(bytes, format, "", quotedTripleSyntax);
+    return engine.build_bytes(bytes, format, "", quotedTripleSyntax);
   }
   // An empty card is byte-identical to the plain build.
-  return wasmBuildSyntax(text, format, "", quotedTripleSyntax);
+  return engine.build_with_card_syntax(text, format, "", quotedTripleSyntax);
 }
 
 /**
@@ -736,7 +796,7 @@ export async function build(text, format = "nt", { quotedTripleSyntax } = {}) {
  * flat however many quads go by. Requires `init()` (any `open()` does it).
  */
 export function heapBytes() {
-  return wasmHeapBytes();
+  return engine.heap_bytes();
 }
 
 // RDF/JS Source for Comunica / LDflex / GraphQL-LD pipelines.
