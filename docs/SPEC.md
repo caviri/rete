@@ -720,6 +720,61 @@ the index it would read empty terms. `rete convert` carries derived chunks over
 as they are, and `rete convert` and `rete build` find derived IRIs by
 themselves (§5.3; `--no-derive-iris` turns that off).
 
+### 4.12 Shape order (`0x09`, experimental)
+
+**Experimental: a prototype of format `0x09`.** The layout below may change or
+go away without a conversion path; nothing published should be written with it.
+
+A `0x09` file is a `0x08` file with one more order of the **default graph**: the
+**shape order**, beside SPO, PSO and SOP (the quad index is unchanged, and named
+graphs are not in it). A subject's *shape* is its sorted predicate set, one bit
+per predicate: single (one object) or multi (two or more). Subjects are ordered
+by `(shape rank, subject id)` and stored as columns.
+
+- **Table.** A shape enters the table when at least `min_uses` subjects have it
+  (the smallest of 2, 4 and 8 whose compressed table stays within 0.5% of the
+  SPO tiles, else 8). Ranks follow the subject count, most used first, ties by
+  the predicate list. A subject whose shape is not in the table, or whose rows
+  do not fit one tile (`tile_budget`, SPO's row budget), is **escaped**: its rows
+  stay row-wise, as ordinary SPO tiles, after every shape.
+- **Map.** Every subject id `1..=n_ids` has a value: `0` no default-graph row,
+  `1..=n` its rank, `n+1` escaped. Values are in blocks of `block_ids` ids
+  (4096), each raw varints or runs, whichever is shorter.
+- **Tiles and groups.** A tile holds whole subjects of one or more shapes, cut
+  at the row budget (never inside a subject). Per shape run a tile has a subject
+  column `S`, then per predicate the objects (single) or the per-subject counts
+  and the objects (multi). A column is encoded raw, zig-zag deltas, a
+  dictionary, groups, a constant or unsigned deltas, whichever is smallest, and
+  stored zstd-compressed when that is smaller. Consecutive tiles form a group
+  of at most 4 MiB stored; inside a group the frames are **column-major per
+  shape**, so a column of a shape over a group is one range.
+- **Sections.** Header flag bit6 (`F_SHAPES`), unit root tag `8`, front section
+  kind `8` (`shape-leaves`: the table, the map leaves, the tile leaves; internal
+  codec) and data section kind `23` (`shape`: map blocks, then shape groups,
+  then escape tiles; block codec). Every frame's length and every leaf's place
+  is in the leaves and the unit root; a reader bounds what it decodes by the
+  section's `max_block` and by `max_values` per frame.
+- **Reads.** A bound subject reads one map block and one tile leaf (both
+  cacheable) and then its frames in one batch: one range when its shape has one
+  tile in the group, at most `1 + k` for `k` predicates. A shape's column over
+  the file is two ranges per group. A failed or short read is an error, never
+  fewer rows.
+
+Other differences from `0x08`: the version byte, the footer
+(`09 00 00 00 "RETE"`), the hash domain (`"rete/0x09"`) and the card's
+`format_version` (`9`). The section digests and the content hash cover the new
+sections like any other.
+
+**Compatibility.** Writers write `0x09` only when asked (`rete build
+--subject-layout shape`, `rete convert --subject-layout shape` of a `0x08`
+file); a default build writes the same `0x08` bytes as before. A reader that
+predates `0x09` refuses the file at the header by name (`unsupported .rete
+format 0x09; this Rete build reads 0x05..=0x08`). A `0x09` header without the
+shape flag and root, or a flag without them, is refused. The memory-bounded
+build does not write the shape order yet. Queries do not read it yet: a `0x09`
+file answers exactly as its `0x08` twin. `rete verify` checks it against SPO:
+every subject's rows, its rank or escape, the lookups and the column scans.
+
 ---
 
 ## 5. Dictionary
