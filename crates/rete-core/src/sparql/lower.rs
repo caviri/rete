@@ -633,11 +633,17 @@ fn build(mut p: &GraphPattern, sel: &mut Select, mut in_where: bool) -> Result<P
                 base_iri: None,
             }
             .to_string();
+            let mut scope = std::collections::BTreeSet::new();
+            inner.on_in_scope_variable(|v| {
+                scope.insert(v.as_str().to_string());
+            });
             Ok(Plan::Service {
                 silent: *silent,
                 endpoint,
                 vars: vars.into_iter().collect(),
                 query,
+                block: ServiceBlock(std::sync::Arc::new((**inner).clone())),
+                scope: scope.into_iter().collect(),
             })
         }
     }
