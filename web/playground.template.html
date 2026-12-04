@@ -343,8 +343,8 @@ RETURN b, b.name LIMIT 25</pre>
                moved (by boot()) into the ⚙ Settings modal, leaving a compact
                Settings + Run row. -->
           <div id="qsControls" class="qs-controls">
-            <label>
-              <span>Output</span>
+            <div class="qs-field">
+              <div class="qs-cap"><label for="fmt">Output</label><button id="outputHelp" type="button" class="help-button" title="How to write queries for each output view" aria-label="Explain the output views">?</button></div>
               <select id="fmt" aria-label="Result output type">
                 <option value="table">Table</option>
                 <option value="cards">Cards</option>
@@ -355,40 +355,45 @@ RETURN b, b.name LIMIT 25</pre>
                 <option value="ttl">TTL</option>
                 <option value="jsonld">JSON-LD</option>
               </select>
-            </label>
-            <button id="outputHelp" type="button" class="help-button" title="How to write queries for each output view" aria-label="Explain the output views">?</button>
-            <label>
-              <span>Strategy</span>
+            </div>
+            <div class="qs-field">
+              <div class="qs-cap"><label for="strategy">Strategy</label><button id="strategyHelp" type="button" class="help-button" title="What do these strategies do?" aria-label="Explain the evaluation strategies">?</button></div>
               <select id="strategy">
                 <option value="whole">Whole index</option>
                 <option value="progressive">Progressive summary</option>
                 <option value="community">Split by community</option>
               </select>
-            </label>
-            <button id="strategyHelp" type="button" class="help-button" title="What do these strategies do?" aria-label="Explain the evaluation strategies">?</button>
+            </div>
+            <div id="roundWrap" class="qs-field hidden">
+              <div class="qs-cap"><label for="round">Round</label><button id="roundHelp" type="button" class="help-button hidden" title="What is a round?" aria-label="Explain dendrogram rounds">?</button></div>
+              <input id="round" type="number" min="0" placeholder="auto" />
+            </div>
+            <div class="qs-switches" role="group" aria-label="Query options">
+            <span class="qs-switch" data-lang="sparql">
             <label class="switch-ctl" id="decodeSwitch" data-lang="sparql" title="Show a human-readable label beside each IRI in the query. Purely visual — it never changes what the query does.">
               <input type="checkbox" id="decodeToggle" checked />
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-txt">🏷 Labels</span>
             </label>
             <button id="labelsHelp" type="button" class="help-button" data-lang="sparql" title="What does Labels do?" aria-label="Explain the Labels decode toggle">?</button>
+            </span>
+            <span class="qs-switch">
             <label class="switch-ctl" id="reasonSwitch" title="OWL 2 QL reasoning: rewrite the query so it ALSO returns entailed answers — rdfs:subClassOf / subPropertyOf / domain / range — computed over the raw data with no materialization. Opt-in; e.g. with it on, ?x a :Aves matches every occurrence via the taxonomy.">
               <input type="checkbox" id="owlReason" />
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-txt">🧠 Reason</span>
             </label>
             <button id="reasonHelp" type="button" class="help-button" title="What does Reason do?" aria-label="Explain OWL 2 QL reasoning">?</button>
+            </span>
+            <span class="qs-switch">
             <label class="switch-ctl" id="unionSwitch" title="Union default graph (opt-in): mount this file as if the default graph were the union of the default graph and EVERY named graph, so a pattern outside GRAPH matches data in named graphs too — the mode Virtuoso, GraphDB and Jena TDB offer. NOT standard SPARQL: the standard matches only the default graph, so on a file whose data lives in named graphs, 0 rows is the standard answer. Off by default; announced in the result line while on. A query with its own FROM keeps its FROM.">
               <input type="checkbox" id="unionGraphs" />
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-txt">⛁ All graphs</span>
             </label>
             <button id="unionHelp" type="button" class="help-button" title="What does All graphs do?" aria-label="Explain the All graphs union mode">?</button>
-            <label id="roundWrap" class="hidden">
-              <span>Round</span>
-              <input id="round" type="number" min="0" placeholder="auto" />
-            </label>
-            <button id="roundHelp" type="button" class="help-button hidden" title="What is a round?" aria-label="Explain dendrogram rounds">?</button>
+            </span>
+            </div>
           </div>
           <span id="qmeta" class="run-meta run-right"></span>
           <button id="reqLogBtn" type="button" class="req-log-btn hidden" title="Inspect the byte-range requests this query made">⊞ requests</button>

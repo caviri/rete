@@ -7,6 +7,29 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **Heat in the playground's file meter.** Over the strip of the file, a
+  histogram shows how many times its bytes were fetched in this tab (earlier
+  runs and the one running, counted exactly over the byte ranges), and bytes
+  fetched more than once turn amber, orange or red, on the histogram and on
+  the strip's marks; a federation's strips take the same colours. The line
+  under it says how much was fetched again, in how many parts of the file and
+  up to how many times. See [The file meter](docs/playground-guide.md#the-file-meter).
+- **A tidier bar under the query editor.** Output and Strategy, each with a
+  small `?` by its caption, and the Labels, Reason and All graphs switches,
+  each with its own, sit on one line; the Sources, SPARQL AI and Run Query on
+  the next, in one frame. A phone keeps its ⚙ Settings.
+
+- **The graph-map and topic-map are rebuilt from a current file.** The tiles
+  now come from `wikidata-2025-11-07.rete` (Wikidata 100 MB, format `0x08`) with
+  the 0.7.10 CLI, and the viewers read them from
+  `graph-map/wikidata-100mb-2025-11-07/` and name the graph, with a link to it in
+  the playground. The two map viewers show a file meter: a strip of the whole
+  `.pmtiles` with a mark for every byte range the page fetched, and a line saying
+  how much of the file was read in how many requests. `build_topic_map.py` reads
+  the `{communities: [...]}` shape `rete communities --json` returns now, and
+  `run_all_shots.sh` uses the repo's own Range server. See
+  [Graph-map and topic-map](docs/graph-map.md).
+
 - **Each example has its `.rete`.** `examples/` carries the built file next to
   each source (`causal.rete`, `deps.rete`, `papers.rete` and the rest, 18 to
   30 KB each, with a card), so an example opens or answers a query without a
@@ -129,7 +152,8 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   work as they do for SPARQL. A name that is not in the schema is an error that
   says which names are. The CLI and the browser share one translator, now in
   rete-core, exported to JavaScript as `cypher_to_sparql`; agents get a
-  `run_cypher` WebMCP tool. See [the guide](docs/playground-guide.md#cypher).
+  `run_cypher` WebMCP tool, and `read_page` in the Cypher tab returns the
+  query, its SPARQL and the result line. See [the guide](docs/playground-guide.md#cypher).
 
 ### Changed
 
@@ -143,6 +167,13 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 - **FZK-Haus: problem marks only in sight.** A Display switch hides the X
   of a device without supply when the device is behind a wall, a floor or
   the roof. Off by default: the marks show through walls as before.
+
+- **Tables show 100 rows a page**, and Rows per page offers 100, 250 or 500
+  (it was 12, 50, 100 or 500).
+- **The playground's mode rail stays in view on a short window.** It scrolled
+  away with the page whenever the window was shorter than the whole rail
+  (about 990 px with the header): it now takes tighter buttons, then icons
+  only (each keeps its tip), so it fits under the header and stays put.
 
 - **Parallel range reads are on by default in the playground.** The page
   reloads once into cross-origin isolation on the first visit, then fetches

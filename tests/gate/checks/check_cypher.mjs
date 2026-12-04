@@ -46,7 +46,9 @@ const main = async () => {
       graph: !!document.querySelector("#out svg"),
     }));
   };
-  const count = (meta) => Number((meta.match(/(\d+) (?:row|edge|node)/) || [])[1] || 0);
+  // The WebMCP read_page tool, as an agent calls it.
+  const readPage = () => page.evaluate(() => window.retePlaygroundTools.call("read_page", {}));
+  const count = (meta) =>Number((meta.match(/(\d+) (?:row|edge|node)/) || [])[1] || 0);
   // A new hash alone is a same-document navigation; load each view fresh.
   const open = async (hash) => {
     await page.goto("about:blank");
@@ -105,6 +107,9 @@ const main = async () => {
   check(pv.err && /no label named `NoSuchLabelAtAll`/.test(pv.text), "an unknown label is explained under the editor: " + pv.text.slice(0, 160));
   r = await run();
   check(/no label named/.test(r.out), "Run shows the same explanation instead of a result: " + r.out.slice(0, 160));
+  let rp = await readPage();
+  check(rp.mode === "cypher" && rp.cypher === "MATCH (n:NoSuchLabelAtAll) RETURN n" && /no label named/.test(rp.error || "") && !rp.sparql,
+    "read_page gives the Cypher query and why it does not translate: " + JSON.stringify(rp).slice(0, 240));
 
   await setCypher("MATCH (n) RETURN n ORDER BY n");
   pv = await preview();
@@ -131,6 +136,17 @@ const main = async () => {
   check(restored === cq, `a cq= link restores the Cypher query (got ${JSON.stringify(restored)})`);
   r = await run();
   check(r.rows === 4, `the restored query runs (${r.meta})`);
+  // What an agent reads after a person ran it: the result line, the rows, the query and its SPARQL.
+  rp = await readPage();
+  check(rp.mode === "cypher" && /^4 row/.test(rp.summary) && rp.summary === r.meta && rp.cypher === cq &&
+    /^SELECT DISTINCT \?n/.test(rp.sparql || "") && /LIMIT 4$/.test(rp.sparql || "") && !rp.error && rp.shown.length > 20,
+    "read_page in the Cypher tab: " + JSON.stringify(rp).slice(0, 300));
+  // An edit is read at once, before the box's own re-render.
+  await page.evaluate(() => window.PlaygroundEditor.setText("cq", "MATCH (n) RETURN n LIMIT 2"));
+  rp = await readPage();
+  check(/LIMIT 2$/.test(rp.sparql || ""), "read_page translates the query as it is now: " + (rp.sparql || rp.error));
+  await setCypher(cq);
+  await preview();
   // URLSearchParams writes a space as "+".
   const hash = await page.evaluate(() => decodeURIComponent(location.hash.replace(/\+/g, " ")));
   check(/mode=cypher/.test(hash) && hash.includes("cq=" + cq), "the hash carries mode=cypher and the query: " + hash.slice(0, 200));

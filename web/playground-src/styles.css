@@ -679,6 +679,18 @@ label.file-button:hover {
   transform: translateY(-50%) translateX(0);
 }
 
+/* A window too short for the whole rail (app.js fitRail): tighter buttons,
+   then icons only — the name stays for screen readers and in the tip — so
+   the rail fits and stays in view while the page scrolls. */
+.mode-rail.rail-tight { gap: 4px; }
+.mode-rail.rail-tight button { padding: 6px 4px 5px; gap: 3px; }
+.mode-rail.rail-tight .rail-ic { width: 20px; height: 20px; }
+.mode-rail.rail-icons button { padding: 8px 4px; }
+.mode-rail.rail-icons .rail-name {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
 /* Explore sub-tabs (Entity tables / Community / File byte map). */
 .explore-sub {
   display: none;
@@ -1412,6 +1424,17 @@ textarea {
 .fm-text b { color: var(--ink); }
 .fm-text .pct { color: var(--accent); font-weight: 700; }
 .fm-hint { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+/* Heat: a bar per part of the file, as tall as the most its bytes were
+   fetched in this tab, right on top of the strip; the line under the text
+   says how much was fetched again and where, and the colour key. */
+.fm-hist-wrap { height: 30px; margin-bottom: -6px; padding: 0 1px; }
+.fm-hist-wrap[hidden], .fm-heat[hidden] { display: none; }
+.fm-hist { width: 100%; height: 100%; display: block; }
+.fm-heat { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fm-heat b { color: var(--ink); }
+.fm-heat-say { min-width: 0; }
+.fm-heat-key { display: inline-flex; gap: 10px; margin-left: auto; font: 600 10.5px/1 var(--mono, ui-monospace, monospace); }
+.fm-heat-key i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 .file-meter.in-memory .fm-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .35), transparent); transform: translateX(-100%); animation: fm-sweep 1.6s ease-in-out infinite; }
 .file-meter.fm-done .fm-wrap::after { display: none; }
@@ -1770,7 +1793,12 @@ body.cardfocus-open { overflow: hidden; }
 /* A real toggle switch (the Labels control). */
 .switch-ctl { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none;
   font-size: 12px; font-weight: 650; color: var(--ink); white-space: nowrap; padding-bottom: 3px; }
-.switch-ctl > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+/* The real checkbox lies over the whole switch, invisible, inside its own
+   label (position: relative): a click anywhere on the switch lands on it, wherever
+   the label is laid out. A 1px input placed by the nearest positioned ancestor
+   could fall under another control (the toolbar regroup put two of them there). */
+.switch-ctl { position: relative; }
+.switch-ctl > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
 .switch-ctl .switch { position: relative; flex: 0 0 auto; width: 34px; height: 19px; border-radius: 999px;
   background: var(--line-strong, #c5d2cc); transition: background .15s ease; }
 .switch-ctl .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px;
@@ -1780,6 +1808,47 @@ body.cardfocus-open { overflow: hidden; }
 .switch-ctl > input:focus-visible + .switch { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px rgba(20, 125, 105, .45); }
 .switch-ctl.loading::after { content: ""; display: inline-block; width: 11px; height: 11px;
   border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spindle-spin .7s linear infinite; }
+
+/* ── The bar under the query editor ──────────────────────────────────────
+   Two lines in one frame. The first holds what the query runs with: Output
+   and Strategy (a caption above each, its ? beside the caption), then the
+   switches, each with its own small ?. The second holds where it runs and
+   the run itself: the Sources on the left, the run read-out taking the
+   slack, then ⊞ requests, ✨ SPARQL AI and Run Query on the right. A phone
+   folds the first line and the Sources into ⚙ Settings (the phone block). */
+.qs-field { display: grid; gap: 4px; align-content: end; }
+.qs-field.hidden { display: none; }
+.qs-cap { display: flex; align-items: center; gap: 6px; min-height: 18px; }
+.qs-cap label { display: inline; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.qs-switches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.qs-switch { display: inline-flex; align-items: center; gap: 7px; }
+@media (min-width: 561px) {
+  .console-controls {
+    gap: 10px 14px; margin-top: 10px; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  }
+  .console-controls > .action-row { display: contents; }
+  .console-controls .qs-controls {
+    order: 1; flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 18px;
+    padding-bottom: 10px; border-bottom: 1px solid var(--line);
+  }
+  .console-controls > .fed-bar { order: 2; flex: 0 1 auto; margin: 0; }
+  .console-controls #qmeta { order: 3; }
+  .console-controls #reqLogBtn { order: 4; }
+  .console-controls #askAiBtn { order: 5; }
+  .console-controls #qsBtn { order: 6; }
+  .console-controls #run { order: 7; }
+  .console-controls .qs-field select,
+  .console-controls .qs-field input { min-height: 34px; height: 34px; padding-top: 5px; padding-bottom: 5px; }
+  .console-controls .qs-switches { min-height: 34px; padding-left: 18px; border-left: 1px solid var(--line); }
+  .console-controls .qs-switch .switch-ctl { display: inline-flex; min-height: 34px; padding-bottom: 0; }
+  .console-controls .qs-switch .switch-txt { color: var(--ink); font-size: 12.5px; font-weight: 650; letter-spacing: 0; text-transform: none; }
+  .console-controls .qs-controls .help-button {
+    width: 18px; height: 18px; min-height: 18px; flex: 0 0 auto;
+    font-size: 10.5px; line-height: 1; border-color: var(--line); color: var(--muted);
+  }
+  .console-controls .qs-controls .help-button:hover { border-color: var(--accent); color: var(--accent-dark); }
+}
 
 /* --- Federation: run a query across several sources (multi-source SPARQL) --- */
 .fed-bar {
@@ -3068,6 +3137,8 @@ th .coltype.coltype-on {
      (the modals they open are still reachable, and each control is labelled). */
   #qsBody .help-button { display: none; }
   #qsBody .switch-ctl { align-self: flex-start; min-height: 40px; }
+  #qsBody .qs-switches { flex-direction: column; align-items: flex-start; gap: 10px; }
+  #qsBody .qs-field select, #qsBody .qs-field input { width: 100%; min-height: 40px; }
 
   h1 { font-size: 20px; }
   .panel > .editor-head h1 { font-size: 19px; }

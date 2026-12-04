@@ -758,6 +758,18 @@ label.file-button:hover {
   transform: translateY(-50%) translateX(0);
 }
 
+/* A window too short for the whole rail (app.js fitRail): tighter buttons,
+   then icons only — the name stays for screen readers and in the tip — so
+   the rail fits and stays in view while the page scrolls. */
+.mode-rail.rail-tight { gap: 4px; }
+.mode-rail.rail-tight button { padding: 6px 4px 5px; gap: 3px; }
+.mode-rail.rail-tight .rail-ic { width: 20px; height: 20px; }
+.mode-rail.rail-icons button { padding: 8px 4px; }
+.mode-rail.rail-icons .rail-name {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
 /* Explore sub-tabs (Entity tables / Community / File byte map). */
 .explore-sub {
   display: none;
@@ -1491,6 +1503,17 @@ textarea {
 .fm-text b { color: var(--ink); }
 .fm-text .pct { color: var(--accent); font-weight: 700; }
 .fm-hint { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+/* Heat: a bar per part of the file, as tall as the most its bytes were
+   fetched in this tab, right on top of the strip; the line under the text
+   says how much was fetched again and where, and the colour key. */
+.fm-hist-wrap { height: 30px; margin-bottom: -6px; padding: 0 1px; }
+.fm-hist-wrap[hidden], .fm-heat[hidden] { display: none; }
+.fm-hist { width: 100%; height: 100%; display: block; }
+.fm-heat { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fm-heat b { color: var(--ink); }
+.fm-heat-say { min-width: 0; }
+.fm-heat-key { display: inline-flex; gap: 10px; margin-left: auto; font: 600 10.5px/1 var(--mono, ui-monospace, monospace); }
+.fm-heat-key i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 .file-meter.in-memory .fm-wrap::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .35), transparent); transform: translateX(-100%); animation: fm-sweep 1.6s ease-in-out infinite; }
 .file-meter.fm-done .fm-wrap::after { display: none; }
@@ -1849,7 +1872,12 @@ body.cardfocus-open { overflow: hidden; }
 /* A real toggle switch (the Labels control). */
 .switch-ctl { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none;
   font-size: 12px; font-weight: 650; color: var(--ink); white-space: nowrap; padding-bottom: 3px; }
-.switch-ctl > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+/* The real checkbox lies over the whole switch, invisible, inside its own
+   label (position: relative): a click anywhere on the switch lands on it, wherever
+   the label is laid out. A 1px input placed by the nearest positioned ancestor
+   could fall under another control (the toolbar regroup put two of them there). */
+.switch-ctl { position: relative; }
+.switch-ctl > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
 .switch-ctl .switch { position: relative; flex: 0 0 auto; width: 34px; height: 19px; border-radius: 999px;
   background: var(--line-strong, #c5d2cc); transition: background .15s ease; }
 .switch-ctl .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px;
@@ -1859,6 +1887,47 @@ body.cardfocus-open { overflow: hidden; }
 .switch-ctl > input:focus-visible + .switch { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px rgba(20, 125, 105, .45); }
 .switch-ctl.loading::after { content: ""; display: inline-block; width: 11px; height: 11px;
   border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spindle-spin .7s linear infinite; }
+
+/* ── The bar under the query editor ──────────────────────────────────────
+   Two lines in one frame. The first holds what the query runs with: Output
+   and Strategy (a caption above each, its ? beside the caption), then the
+   switches, each with its own small ?. The second holds where it runs and
+   the run itself: the Sources on the left, the run read-out taking the
+   slack, then ⊞ requests, ✨ SPARQL AI and Run Query on the right. A phone
+   folds the first line and the Sources into ⚙ Settings (the phone block). */
+.qs-field { display: grid; gap: 4px; align-content: end; }
+.qs-field.hidden { display: none; }
+.qs-cap { display: flex; align-items: center; gap: 6px; min-height: 18px; }
+.qs-cap label { display: inline; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.qs-switches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.qs-switch { display: inline-flex; align-items: center; gap: 7px; }
+@media (min-width: 561px) {
+  .console-controls {
+    gap: 10px 14px; margin-top: 10px; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  }
+  .console-controls > .action-row { display: contents; }
+  .console-controls .qs-controls {
+    order: 1; flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 18px;
+    padding-bottom: 10px; border-bottom: 1px solid var(--line);
+  }
+  .console-controls > .fed-bar { order: 2; flex: 0 1 auto; margin: 0; }
+  .console-controls #qmeta { order: 3; }
+  .console-controls #reqLogBtn { order: 4; }
+  .console-controls #askAiBtn { order: 5; }
+  .console-controls #qsBtn { order: 6; }
+  .console-controls #run { order: 7; }
+  .console-controls .qs-field select,
+  .console-controls .qs-field input { min-height: 34px; height: 34px; padding-top: 5px; padding-bottom: 5px; }
+  .console-controls .qs-switches { min-height: 34px; padding-left: 18px; border-left: 1px solid var(--line); }
+  .console-controls .qs-switch .switch-ctl { display: inline-flex; min-height: 34px; padding-bottom: 0; }
+  .console-controls .qs-switch .switch-txt { color: var(--ink); font-size: 12.5px; font-weight: 650; letter-spacing: 0; text-transform: none; }
+  .console-controls .qs-controls .help-button {
+    width: 18px; height: 18px; min-height: 18px; flex: 0 0 auto;
+    font-size: 10.5px; line-height: 1; border-color: var(--line); color: var(--muted);
+  }
+  .console-controls .qs-controls .help-button:hover { border-color: var(--accent); color: var(--accent-dark); }
+}
 
 /* --- Federation: run a query across several sources (multi-source SPARQL) --- */
 .fed-bar {
@@ -3147,6 +3216,8 @@ th .coltype.coltype-on {
      (the modals they open are still reachable, and each control is labelled). */
   #qsBody .help-button { display: none; }
   #qsBody .switch-ctl { align-self: flex-start; min-height: 40px; }
+  #qsBody .qs-switches { flex-direction: column; align-items: flex-start; gap: 10px; }
+  #qsBody .qs-field select, #qsBody .qs-field input { width: 100%; min-height: 40px; }
 
   h1 { font-size: 20px; }
   .panel > .editor-head h1 { font-size: 19px; }
@@ -4254,8 +4325,8 @@ RETURN b, b.name LIMIT 25</pre>
                moved (by boot()) into the ⚙ Settings modal, leaving a compact
                Settings + Run row. -->
           <div id="qsControls" class="qs-controls">
-            <label>
-              <span>Output</span>
+            <div class="qs-field">
+              <div class="qs-cap"><label for="fmt">Output</label><button id="outputHelp" type="button" class="help-button" title="How to write queries for each output view" aria-label="Explain the output views">?</button></div>
               <select id="fmt" aria-label="Result output type">
                 <option value="table">Table</option>
                 <option value="cards">Cards</option>
@@ -4266,40 +4337,45 @@ RETURN b, b.name LIMIT 25</pre>
                 <option value="ttl">TTL</option>
                 <option value="jsonld">JSON-LD</option>
               </select>
-            </label>
-            <button id="outputHelp" type="button" class="help-button" title="How to write queries for each output view" aria-label="Explain the output views">?</button>
-            <label>
-              <span>Strategy</span>
+            </div>
+            <div class="qs-field">
+              <div class="qs-cap"><label for="strategy">Strategy</label><button id="strategyHelp" type="button" class="help-button" title="What do these strategies do?" aria-label="Explain the evaluation strategies">?</button></div>
               <select id="strategy">
                 <option value="whole">Whole index</option>
                 <option value="progressive">Progressive summary</option>
                 <option value="community">Split by community</option>
               </select>
-            </label>
-            <button id="strategyHelp" type="button" class="help-button" title="What do these strategies do?" aria-label="Explain the evaluation strategies">?</button>
+            </div>
+            <div id="roundWrap" class="qs-field hidden">
+              <div class="qs-cap"><label for="round">Round</label><button id="roundHelp" type="button" class="help-button hidden" title="What is a round?" aria-label="Explain dendrogram rounds">?</button></div>
+              <input id="round" type="number" min="0" placeholder="auto" />
+            </div>
+            <div class="qs-switches" role="group" aria-label="Query options">
+            <span class="qs-switch" data-lang="sparql">
             <label class="switch-ctl" id="decodeSwitch" data-lang="sparql" title="Show a human-readable label beside each IRI in the query. Purely visual — it never changes what the query does.">
               <input type="checkbox" id="decodeToggle" checked />
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-txt">🏷 Labels</span>
             </label>
             <button id="labelsHelp" type="button" class="help-button" data-lang="sparql" title="What does Labels do?" aria-label="Explain the Labels decode toggle">?</button>
+            </span>
+            <span class="qs-switch">
             <label class="switch-ctl" id="reasonSwitch" title="OWL 2 QL reasoning: rewrite the query so it ALSO returns entailed answers — rdfs:subClassOf / subPropertyOf / domain / range — computed over the raw data with no materialization. Opt-in; e.g. with it on, ?x a :Aves matches every occurrence via the taxonomy.">
               <input type="checkbox" id="owlReason" />
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-txt">🧠 Reason</span>
             </label>
             <button id="reasonHelp" type="button" class="help-button" title="What does Reason do?" aria-label="Explain OWL 2 QL reasoning">?</button>
+            </span>
+            <span class="qs-switch">
             <label class="switch-ctl" id="unionSwitch" title="Union default graph (opt-in): mount this file as if the default graph were the union of the default graph and EVERY named graph, so a pattern outside GRAPH matches data in named graphs too — the mode Virtuoso, GraphDB and Jena TDB offer. NOT standard SPARQL: the standard matches only the default graph, so on a file whose data lives in named graphs, 0 rows is the standard answer. Off by default; announced in the result line while on. A query with its own FROM keeps its FROM.">
               <input type="checkbox" id="unionGraphs" />
               <span class="switch" aria-hidden="true"></span>
               <span class="switch-txt">⛁ All graphs</span>
             </label>
             <button id="unionHelp" type="button" class="help-button" title="What does All graphs do?" aria-label="Explain the All graphs union mode">?</button>
-            <label id="roundWrap" class="hidden">
-              <span>Round</span>
-              <input id="round" type="number" min="0" placeholder="auto" />
-            </label>
-            <button id="roundHelp" type="button" class="help-button hidden" title="What is a round?" aria-label="Explain dendrogram rounds">?</button>
+            </span>
+            </div>
           </div>
           <span id="qmeta" class="run-meta run-right"></span>
           <button id="reqLogBtn" type="button" class="req-log-btn hidden" title="Inspect the byte-range requests this query made">⊞ requests</button>
@@ -22650,9 +22726,10 @@ self.onmessage = function (e) {
   // (the first TABLE_PAGE; the others are drawn hidden, so moving between
   // pages only shows and hides), and past them, in a second body, rows the
   // page holds but did not draw, or rows read from the result in the engine.
-  const TABLE_PAGE_SIZES = [12, 50, 100, 500];
+  const TABLE_PAGE_SIZES = [100, 250, 500];
+  const TABLE_PAGE_ROWS = TABLE_PAGE_SIZES[0]; // a page's rows until another size is chosen
   function tablePaging(st) {
-    const size = st.size || TABLE_HEAD_ROWS, total = Math.max(st.total || 0, st.rows.length);
+    const size = st.size || TABLE_PAGE_ROWS, total = Math.max(st.total || 0, st.rows.length);
     const pages = Math.max(1, Math.ceil(total / size));
     st.page = Math.min(Math.max(0, st.page || 0), pages - 1);
     const a = st.page * size, b = Math.min(total, a + size), drawn = Math.min(st.rows.length, st.cap);
@@ -22742,7 +22819,7 @@ self.onmessage = function (e) {
     const st = { tid, vars: vars || [], rows: rows || [], types: state.colTypes ? { ...state.colTypes } : {}, cap: TABLE_PAGE, note: note || "", labels: state.colLabels || null,
       // Pages: `total` rows in all (more than `rows` when only the first page
       // was read), `gen` the engine result that holds the others.
-      total: Math.max((rows || []).length, total || 0), page: 0, size: TABLE_HEAD_ROWS, gen: tableHandleGen, far: new Map() };
+      total: Math.max((rows || []).length, total || 0), page: 0, size: TABLE_PAGE_ROWS, gen: tableHandleGen, far: new Map() };
     tableStates.set(tid, st);
     // Bound the registry — only the few visible tables need their data kept.
     while (tableStates.size > 12) tableStates.delete(tableStates.keys().next().value);
@@ -24028,15 +24105,20 @@ self.onmessage = function (e) {
     node.setAttribute("role", "status");
     node.innerHTML =
       `<div class="fm-lead"><span class="fm-dot" aria-hidden="true"></span><span class="fm-step"></span></div>` +
+      `<div class="fm-hist-wrap" hidden><canvas class="fm-hist" aria-hidden="true"></canvas></div>` +
       `<div class="fm-wrap"><canvas class="fm-strip" aria-hidden="true"></canvas>` +
         `<span class="fm-cap fm-cap-l">byte 0</span><span class="fm-cap fm-cap-r"></span></div>` +
-      `<p class="fm-text"></p>`;
+      `<p class="fm-text"></p>` +
+      `<p class="fm-heat" hidden></p>`;
     const m = {
       node, url: o.url || null, memory: !!o.memory, memLen: o.memLen || 0,
       len: o.memory ? o.memLen || 0 : (o.url && fileLenByUrl.get(o.url)) || 0,
       spans: [], req: 0, bytes: 0, sessionBytes: 0, t0: performance.now(), done: false, timer: null, away: 0,
+      seq: 0, heat: null, heatKey: "",
     };
-    const earlier = (m.url && fileSpanHistory.get(m.url)) || [];
+    // What earlier runs fetched of this file (a copy: this run's own parts
+    // join the history when it ends, and must not count twice meanwhile).
+    const earlier = ((m.url && fileSpanHistory.get(m.url)) || []).slice();
     m.step = (s) => {
       node.querySelector(".fm-step").textContent = s || "";
       node.querySelector(".fm-lead").hidden = !s;
@@ -24050,6 +24132,7 @@ self.onmessage = function (e) {
       if (!keepCounts) { if (p.requests != null) m.req = p.requests; if (p.bytes != null) m.bytes = p.bytes; }
       if (p.sessionBytes != null) m.sessionBytes = p.sessionBytes;
       addStripSpans(m.spans, p);
+      if (p.spans && p.spans.length) m.seq++;
     };
     m.counts = (req, bytes) => { m.req = req || 0; m.bytes = bytes || 0; };
     m.paint = () => {
@@ -24066,7 +24149,9 @@ self.onmessage = function (e) {
           (m.len ? ` of a <b>${formatBytes(m.len)}</b> file` + (m.bytes ? ` <span class="pct">(${fmtPct((m.bytes / m.len) * 100)})</span>` : "") : "") +
           ` · ${m.req.toLocaleString()} request${m.req === 1 ? "" : "s"} · ${secs}`;
       }
-      paintMeterStrip(node.querySelector(".fm-wrap"), m, earlier, now);
+      const wrap = node.querySelector(".fm-wrap");
+      meterHeat(m, earlier, wrap);
+      paintMeterStrip(wrap, m, earlier, now);
     };
     // The run ended: the dot stops, and its parts join the file's history.
     m.finish = () => {
@@ -24074,12 +24159,7 @@ self.onmessage = function (e) {
       m.done = true;
       clearInterval(m.timer);
       node.classList.add("fm-done");
-      if (m.url && m.spans.length) {
-        const h = fileSpanHistory.get(m.url) || [];
-        for (const s of m.spans) h.push({ a: s.a, z: s.z });
-        if (h.length > 4000) h.splice(0, h.length - 4000);
-        fileSpanHistory.set(m.url, h);
-      }
+      rememberSpans(m.url, m.spans);
     };
     // Its own clock (fetches can stop for seconds while the engine works):
     // it stops at finish(), or once the meter has been off the page for 2 s.
@@ -24108,12 +24188,18 @@ self.onmessage = function (e) {
     const L = m.len;
     if (!L) return;
     const at = (a, z) => [(a / L) * W, Math.max(2, ((z - a) / L) * W)];
-    ctx.fillStyle = deep;
-    ctx.globalAlpha = 0.22;
-    for (const s of earlier) { const [x, w] = at(s.a, s.z); ctx.fillRect(x, 4, w, H - 14); }
-    ctx.fillStyle = accent;
+    const hot = m.heat && m.heat.max >= 2 ? m.heat : null, cols = hot ? heatColors(cs) : null;
+    for (const s of earlier) {
+      const n = hot ? spanHeat(hot, L, s) : 1;
+      ctx.fillStyle = n >= 2 ? cols[heatStep(n)] : deep;
+      ctx.globalAlpha = n >= 2 ? 0.5 : 0.22;
+      const [x, w] = at(s.a, s.z);
+      ctx.fillRect(x, 4, w, H - 14);
+    }
     for (const s of m.spans) {
       const fresh = !m.done && now - s.at < 1200;
+      const n = hot ? spanHeat(hot, L, s) : 1;
+      ctx.fillStyle = n >= 2 ? cols[heatStep(n)] : accent;
       const [x, w] = at(s.a, s.z);
       ctx.globalAlpha = fresh ? 1 : 0.6;
       ctx.fillRect(x, 4, w, H - 14);
@@ -24121,12 +24207,122 @@ self.onmessage = function (e) {
     }
     ctx.globalAlpha = 1;
   }
+  // ── Heat: the bytes of a file fetched more than once ────────────────────
+  // Every fetch this tab made of a file (earlier runs and the one running),
+  // swept into how many times each byte was fetched. A part of the strip
+  // (one bar of the histogram, a slice of the file) is as hot as its most
+  // fetched byte; a mark, as its own most fetched byte. So a scan that reads
+  // a region once stays cool however many fetches it took, and only bytes
+  // fetched again turn amber (2×), orange (3–4×) or red (5× and more).
+  function rememberSpans(url, spans) {
+    if (!url || !spans || !spans.length) return;
+    const h = fileSpanHistory.get(url) || [];
+    for (const s of spans) h.push({ a: s.a, z: s.z });
+    if (h.length > 4000) h.splice(0, h.length - 4000);
+    fileSpanHistory.set(url, h);
+  }
+  const HEAT_KEY = [[1, "--accent", "1×"], [2, "--amber", "2×"], [3, "--accent-2", "3–4×"], [5, "--bad", "5×+"]];
+  const heatStep = (n) => (n >= 5 ? 3 : n >= 3 ? 2 : n >= 2 ? 1 : 0);
+  const heatColors = (cs) => HEAT_KEY.map(([, v]) => cs.getPropertyValue(v).trim());
+  const heatBins = (W) => Math.max(24, Math.min(200, Math.floor(W / 5)));
+  // The heat of a `len`-byte file over some lists of [a, z) spans: the runs
+  // of bytes fetched the same number of times (seg*), the hottest byte of
+  // each of `bins` parts, and the bytes fetched more than once.
+  function fileHeat(len, bins, lists) {
+    const starts = [], ends = [];
+    for (const list of lists) for (const s of list) {
+      const a = Math.max(0, s.a), z = Math.min(len, s.z);
+      if (z > a) { starts.push(a); ends.push(z); }
+    }
+    // A sweep over the starts and ends (an end goes first at the same byte).
+    const S = Float64Array.from(starts).sort(), E = Float64Array.from(ends).sort();
+    const segA = [], segZ = [], segD = [];
+    let i = 0, j = 0, d = 0, prev = 0, again = 0;
+    while (j < E.length) {
+      const open = i < S.length && S[i] < E[j], x = open ? S[i] : E[j];
+      if (d > 0 && x > prev) {
+        if (d >= 2) again += (d - 1) * (x - prev);
+        const k = segD.length - 1;
+        if (k >= 0 && segD[k] === d && segZ[k] === prev) segZ[k] = x;
+        else { segA.push(prev); segZ.push(x); segD.push(d); }
+      }
+      prev = x;
+      if (open) { d++; i++; } else { d--; j++; }
+    }
+    const counts = new Int32Array(bins);
+    let max = 0, areas = 0;
+    for (let k = 0; k < segD.length; k++) {
+      const n = segD[k];
+      if (n > max) max = n;
+      const b0 = Math.min(bins - 1, Math.floor((segA[k] / len) * bins));
+      const b1 = Math.min(bins - 1, Math.floor(((segZ[k] - 1) / len) * bins));
+      for (let q = b0; q <= b1; q++) if (counts[q] < n) counts[q] = n;
+    }
+    for (let q = 0; q < bins; q++) if (counts[q] >= 2 && (q === 0 || counts[q - 1] < 2)) areas++;
+    return { bins, counts, max, areas, again, segA: Float64Array.from(segA), segZ: Float64Array.from(segZ), segD: Int32Array.from(segD) };
+  }
+  // A span's heat: the most any of its own bytes was fetched.
+  function spanHeat(h, len, s) {
+    const a = Math.max(0, s.a), z = Math.min(len, s.z), Z = h.segZ;
+    let lo = 0, hi = Z.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (Z[mid] <= a) lo = mid + 1; else hi = mid; }
+    let n = 0;
+    for (let k = lo; k < Z.length && h.segA[k] < z; k++) if (h.segD[k] > n) n = h.segD[k];
+    return n;
+  }
+  // The meter's heat: counted again when a fetch came or the strip changed
+  // width, drawn as the histogram, and said in the line under the strip.
+  function meterHeat(m, earlier, wrap) {
+    const histWrap = m.node.querySelector(".fm-hist-wrap"), line = m.node.querySelector(".fm-heat");
+    const W = wrap.getBoundingClientRect().width;
+    if (m.memory || !m.len || !W || !(earlier.length || m.spans.length)) {
+      histWrap.hidden = true; line.hidden = true; m.heat = null;
+      return;
+    }
+    const bins = heatBins(W), key = `${m.seq}:${bins}:${m.len}`;
+    if (key !== m.heatKey) {
+      m.heatKey = key;
+      m.heat = fileHeat(m.len, bins, [earlier, m.spans]);
+      const h = m.heat;
+      line.innerHTML = `<span class="fm-heat-say">` + (h.max >= 2
+        ? `Heat in this tab: <b>${formatBytes(h.again)}</b> fetched again, in <b>${h.areas.toLocaleString()}</b> part${h.areas === 1 ? "" : "s"} of the file, up to <b>${h.max.toLocaleString()}×</b>`
+        : "Heat in this tab: every byte fetched once so far") +
+        `</span><span class="fm-heat-key" aria-hidden="true">${HEAT_KEY.map(([, v, t]) => `<span><i style="background:var(${v})"></i>${t}</span>`).join("")}</span>`;
+    }
+    histWrap.hidden = false; line.hidden = false;
+    paintHeatHist(histWrap.querySelector("canvas"), m.heat);
+  }
+  // The histogram: a bar per part of the file, as tall as the most its
+  // bytes were fetched (a part fetched once is a quarter of the height until
+  // some byte is fetched 4×), in its heat colour.
+  function paintHeatHist(c, h) {
+    const r = c.getBoundingClientRect();
+    if (!r.width || !h) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+    const ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = r.width, H = r.height, cs = getComputedStyle(document.documentElement), cols = heatColors(cs);
+    ctx.clearRect(0, 0, W, H);
+    const bw = W / h.bins, top = Math.max(h.max, 4);
+    for (let i = 0; i < h.bins; i++) {
+      const n = h.counts[i];
+      if (!n) continue;
+      const bh = Math.max(2, Math.round(((H - 2) * n) / top));
+      ctx.fillStyle = cols[heatStep(n)];
+      ctx.globalAlpha = n >= 2 ? 0.95 : 0.45;
+      ctx.fillRect(i * bw + 0.5, H - 1 - bh, Math.max(1, bw - 1), bh);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = cs.getPropertyValue("--line-strong").trim();
+    ctx.fillRect(0, H - 1, W, 1);
+  }
   function fileStripHtml(cap) {
     return `<div class="fed-strip-wrap">${cap ? `<span class="fed-strip-cap">${esc(cap)}</span>` : ""}` +
       `<canvas class="fed-strip"></canvas><span class="fed-strip-end"></span></div>`;
   }
   const STRIP_CALM = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  function paintFileStrip(wrap, len, spans, now) {
+  function paintFileStrip(wrap, len, spans, now, hs) {
     const c = wrap.querySelector("canvas"), endEl = wrap.querySelector(".fed-strip-end");
     const r = c.getBoundingClientRect();
     if (!r.width) return;
@@ -24141,10 +24337,19 @@ self.onmessage = function (e) {
     for (let i = 1; i < 10; i++) ctx.fillRect(Math.round(W * i / 10), H - 4, 1, 4);
     if (endEl) endEl.textContent = len ? formatBytes(len) : "";
     if (!len) return;
+    // A source's heat (its earlier fetches in this tab and this run's).
+    let hot = null, cols = null;
+    if (hs) {
+      const bins = heatBins(W), key = `${hs.seq}:${bins}:${len}`;
+      if (key !== hs.heatKey) { hs.heatKey = key; hs.heat = fileHeat(len, bins, [hs.earlier || [], spans]); }
+      if (hs.heat && hs.heat.max >= 2) { hot = hs.heat; cols = heatColors(cs); }
+      wrap.title = hot ? `Fetched again in this tab: ${formatBytes(hot.again)}, in ${hot.areas} part${hot.areas === 1 ? "" : "s"} of the file, up to ${hot.max}×` : "";
+    }
     for (const sp of spans) {
       const fresh = now - sp.at < 1200;
       const x0 = (sp.a / len) * W, wd = Math.max(2, ((sp.z - sp.a) / len) * W);
-      ctx.fillStyle = fresh ? accent : old;
+      const n = hot ? spanHeat(hot, len, sp) : 1;
+      ctx.fillStyle = n >= 2 ? cols[heatStep(n)] : fresh ? accent : old;
       ctx.globalAlpha = fresh ? 1 : 0.35;
       ctx.fillRect(x0, 3, wd, H - 10);
       if (fresh && !STRIP_CALM) { ctx.globalAlpha = 0.18; ctx.fillRect(x0 - 3, 0, wd + 6, H - 4); }
@@ -24167,7 +24372,8 @@ self.onmessage = function (e) {
   function fedLiveStart(sources, caption, opts) {
     const t0 = performance.now();
     const rowsOn = !!(opts && opts.rows);
-    const S = sources.map((src) => ({ src, calls: 0, done: 0, failed: 0, req: 0, bytes: 0, len: 0, rows: 0, spans: [], first: 0, t1: 0, open: new Set() }));
+    const S = sources.map((src) => ({ src, calls: 0, done: 0, failed: 0, req: 0, bytes: 0, len: 0, rows: 0, spans: [], first: 0, t1: 0, open: new Set(),
+      earlier: ((src.kind === "remote" && src.url && fileSpanHistory.get(src.url)) || []).slice(), seq: 0, heat: null, heatKey: "" }));
     const idx = new Map(sources.map((s, j) => [s, j]));
     const log = [];
     const merged = { vars: [], rows: [], seen: new Set(), dirty: false, firstAt: 0 };
@@ -24220,7 +24426,7 @@ self.onmessage = function (e) {
           : state_ === "queued" && !s.done && !s.failed ? "queued: its worker is busy with another file"
           : (state_ === "error" ? "failed · " : "") + parts.join(" · ");
         const wrap = el.querySelector(".fed-strip-wrap");
-        if (wrap) paintFileStrip(wrap, s.len, s.spans, now);
+        if (wrap) paintFileStrip(wrap, s.len, s.spans, now, s);
       });
       const tot = root.querySelector(".fed-total");
       if (tot) tot.textContent = `${answered}/${sources.length} sources answered · ${running} running at once` +
@@ -24264,6 +24470,7 @@ self.onmessage = function (e) {
             call.req = m.requests || 0; call.bytes = m.bytes || 0;
             if (m.len) s.len = m.len;
             addStripSpans(s.spans, m);
+            if (m.spans && m.spans.length) s.seq++;
           },
           rows: rowsOn && kind === "select" ? (json) => {
             let env;
@@ -24300,7 +24507,10 @@ self.onmessage = function (e) {
       // The end: the timer stops, and the whole log stays under the result
       // as a closed list.
       stop() {
-        if (!stopped) { paint(); stopped = true; }
+        if (!stopped) {
+          paint(); stopped = true;
+          S.forEach((s) => { if (s.src.kind === "remote") rememberSpans(s.src.url, s.spans); });
+        }
         clearInterval(timer);
         root.classList.add("fed-done");
         root.querySelectorAll(".fm-lead").forEach((e) => e.classList.add("fm-done"));
@@ -28534,6 +28744,30 @@ function cardCostHtml(cost) {
     const topbar = document.querySelector(".topbar");
     const workbench = document.querySelector(".workbench");
     if (dsHeader) {
+      // The mode rail stays in view while the page scrolls only when it fits
+      // between the headers and the window's bottom; when it does not, it
+      // scrolls away with the page. A short window gets tighter buttons, a
+      // shorter one icons only (each keeps its tip). Decided against the
+      // tallest header seen at this window height, so the rail does not
+      // change while the header condenses on scroll.
+      const rail = $("modeTabs");
+      let fitTop = 0, fitH = 0;
+      const fitRail = (top) => {
+        if (!rail) return;
+        const cs = getComputedStyle(rail);
+        if (cs.position !== "sticky" || cs.flexDirection !== "column") { rail.classList.remove("rail-tight", "rail-icons"); return; }
+        if (window.innerHeight !== fitH) { fitH = window.innerHeight; fitTop = 0; }
+        if (top <= fitTop) return;
+        fitTop = top;
+        const room = window.innerHeight - top - 16;
+        rail.classList.remove("rail-tight", "rail-icons");
+        rail.style.minHeight = "0px";
+        if (rail.offsetHeight > room) {
+          rail.classList.add("rail-tight");
+          if (rail.offsetHeight > room) rail.classList.add("rail-icons");
+        }
+        rail.style.minHeight = "";
+      };
       const updateGeometry = () => {
         // On phones the topbar is static (it scrolls away so only the dataset
         // title stays pinned) — the ds-header then sticks at 0, not below it.
@@ -28543,6 +28777,7 @@ function cardCostHtml(cost) {
         // Expose the rail's top (both sticky headers + the console-shell's 12px top
         // padding) so the mode rail tracks the header as it condenses.
         document.documentElement.style.setProperty("--rail-top", tb + dsHeader.offsetHeight + 12 + "px");
+        fitRail(tb + dsHeader.offsetHeight + 12);
       };
       const isPhone = () => !!(window.matchMedia && window.matchMedia("(max-width: 560px)").matches);
       const tagline = dsHeader.querySelector(".ds-tagline");
@@ -28836,8 +29071,8 @@ function cardCostHtml(cost) {
       if (!sel) return;
       const wrap = sel.closest(".tbl"), st = wrap && tableStates.get(wrap.dataset.tid);
       if (!st) return;
-      const first = st.page * (st.size || TABLE_HEAD_ROWS);  // keep the first row shown in view
-      st.size = Number(sel.value) || TABLE_HEAD_ROWS;
+      const first = st.page * (st.size || TABLE_PAGE_ROWS);  // keep the first row shown in view
+      st.size = Number(sel.value) || TABLE_PAGE_ROWS;
       gotoTablePage(st, wrap, Math.floor(first / st.size));
     });
     // Collapsed tables: every "Show more" button reveals the next step of
@@ -29905,9 +30140,21 @@ function cardCostHtml(cost) {
       },
       {
         name: "read_page", annotations: ro,
-        description: "The text the active tab shows right now (a result table, a schema, a validation report), cut to about 12 KB. Use it after a person changed something in the page.",
+        description: "The text the active tab shows right now (a result table, a schema, a validation report), cut to about 12 KB, with the result line as summary. In the Cypher tab also the Cypher query and the SPARQL it becomes, or why it does not translate. Use it after a person changed something in the page.",
         inputSchema: obj(),
-        execute: async () => ({ mode: state.mode, summary: state.mode === "sparql" ? (($("qmeta") || {}).textContent || "") : state.mode === "sql" ? (($("sqlModeMeta") || {}).textContent || "") : "", shown: mcpPanelText() })
+        execute: async () => {
+          const meta = (id) => ($(id) || {}).textContent || "";
+          const m = state.mode;
+          const out = { mode: m, summary: m === "sparql" || m === "cypher" ? meta("qmeta") : m === "sql" ? meta("sqlModeMeta") : "", shown: mcpPanelText() };
+          if (m === "cypher") {
+            // Render now: the box follows the editor only a beat after an edit.
+            const sparql = renderCypherSparql();
+            out.cypher = ($("cq").value || "").trim();
+            if (sparql) out.sparql = sparql;
+            else if (out.cypher) out.error = meta("cypherSparql");
+          }
+          return out;
+        }
       },
       {
         name: "build_rete",

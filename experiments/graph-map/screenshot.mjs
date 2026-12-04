@@ -15,6 +15,7 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2 });
 page.on("console", (m) => { if (m.type() === "error") console.log("PAGE-ERR:", m.text()); });
+page.on("pageerror", (e) => console.log("PAGEERROR:", e.message));
 page.on("response", (r) => { if (r.status() >= 400) console.log("HTTP", r.status(), r.url()); });
 
 await page.goto(URL, { waitUntil: "domcontentloaded" });
@@ -43,6 +44,7 @@ for (const z of ZOOMS) {
   await page.waitForTimeout(1200);
   const n = await page.evaluate(() => window._map.queryRenderedFeatures().length);
   const file = `${PREFIX}-z${String(z).replace(".", "_")}.png`;
+  console.log("meter:", await page.evaluate(() => (document.getElementById("meterText") || {}).textContent));
   await page.screenshot({ path: file });
   console.log("wrote", file, "rendered-features", n);
 }

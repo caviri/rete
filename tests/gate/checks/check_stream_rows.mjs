@@ -156,9 +156,9 @@ const main = async () => {
     check(/\d/.test(r.strip), `${reader}: while it ran, a strip of the file showed the parts read (its size: ${JSON.stringify(r.strip)})`);
     check(r.meterAt > 0 && r.meterAt < r.noteAt && /^Read [\d.]+ [KMG]?B of a [\d.]+ [KMG]?B file \([\d.]+%\) · [\d,]+ requests? · [\d.]+ s$/.test(r.meterText),
       `${reader}: the file meter showed from Run, before the first rows, with what was read of the file: ${JSON.stringify({ at: r.meterAt | 0, note: r.noteAt | 0, text: r.meterText })}`);
-    // Pages: 12 rows a page, the last one past the 500 rows read, read
+    // Pages: 100 rows a page, the last one past the 500 rows read, read
     // from the result the engine keeps.
-    check(r.pager === `Rows 1–12 of ${Number(SCAN_ROWS).toLocaleString("en-US")} · page 1 of ${Math.ceil(SCAN_ROWS / 12).toLocaleString("en-US")}`, `${reader}: the table's pager: ${r.pager}`);
+    check(r.pager === `Rows 1–100 of ${Number(SCAN_ROWS).toLocaleString("en-US")} · page 1 of ${Math.ceil(SCAN_ROWS / 100).toLocaleString("en-US")}`, `${reader}: the table's pager: ${r.pager}`);
     await page.evaluate(() => document.querySelector("#out .tbl-pager [data-pg=last]").click());
     await page.waitForFunction(() => !document.querySelector("#out .tbl-far .tbl-far-note") && document.querySelectorAll("#out .tbl-far tr").length > 0, null, { timeout: 30000 }).catch(() => {});
     const last = await page.evaluate(() => ({
@@ -166,13 +166,16 @@ const main = async () => {
       shown: Array.from(document.querySelectorAll("#out table tbody:not(.tbl-far) tr")).filter((tr) => !tr.classList.contains("tr-hidden")).length,
       info: (document.querySelector("#out .tbl-pager .tbl-pg-info") || {}).textContent || "",
     }));
-    const lastN = SCAN_ROWS % 12 || 12, lastA = SCAN_ROWS - lastN + 1;
+    const lastN = SCAN_ROWS % 100 || 100, lastA = SCAN_ROWS - lastN + 1;
     check(last.far.length === lastN && last.shown === 0 && last.far.every((t) => /stream\.test\/item\/\d+.*7/.test(t)) &&
       last.info.startsWith(`Rows ${lastA.toLocaleString("en-US")}–${Number(SCAN_ROWS).toLocaleString("en-US")} of`),
       `${reader}: the last page's rows were read from the result (${JSON.stringify({ n: last.far.length, shown: last.shown, info: last.info, first: (last.far[0] || "").slice(0, 80) })})`);
-    await page.selectOption("#out .tbl-pager select[data-pg-size]", "100");
+    const sizes = await page.evaluate(() => Array.from(document.querySelectorAll("#out .tbl-pager select[data-pg-size] option")).map((o) => o.value).join(","));
+    check(sizes === "100,250,500", `${reader}: Rows per page offers 100, 250 and 500: ${sizes}`);
+    await page.selectOption("#out .tbl-pager select[data-pg-size]", "250");
     const size = await page.evaluate(() => (document.querySelector("#out .tbl-pager .tbl-pg-info") || {}).textContent || "");
-    check(/ · page 207 of 207$/.test(size), `${reader}: 100 rows a page keeps the last rows in view: ${size}`);
+    const pages250 = Math.ceil(SCAN_ROWS / 250);
+    check(new RegExp(` · page ${pages250} of ${pages250}$`).test(size), `${reader}: 250 rows a page keeps the last rows in view: ${size}`);
 
     // Cards stream too.
     await start(page, `SELECT ?s ?next WHERE { ?s <http://stream.test/next> ?next } LIMIT 40000`, "cards");
@@ -185,11 +188,14 @@ const main = async () => {
       const sh = await page.evaluate(async (shapeText) => {
         document.querySelector('[data-mode="shacl"]').click();
         window.PlaygroundEditor.setText("shapeText", shapeText);
-        const w = { strip: "", text: "", step: "", done: false, reads: 0 };
+        const w = { strip: "", text: "", step: "", done: false, reads: 0, heat: "", hist: 0 };
         const look = () => {
           const m = document.querySelector("#shaclOut .file-meter");
           if (!m || m.classList.contains("fm-done")) return;
           w.strip = (m.querySelector(".fm-cap-r") || {}).textContent || "";
+          const heat = m.querySelector(".fm-heat:not([hidden])"), hist = m.querySelector(".fm-hist-wrap:not([hidden]) canvas");
+          if (heat) w.heat = heat.textContent || "";
+          if (hist) w.hist = Math.max(w.hist, hist.width);
           w.step = (m.querySelector(".fm-step") || {}).textContent || "";
           const t = (m.querySelector(".fm-text") || {}).textContent || "";
           if (/ of a /.test(t)) w.text = t;
@@ -212,6 +218,10 @@ const main = async () => {
       }, shape);
       check(sh.done && /\d/.test(sh.strip) && / of a /.test(sh.text) && /Validating/.test(sh.step) && sh.reads > 0,
         `SHACL over range shows the file meter while it validates: ${JSON.stringify(sh)}`);
+      // The file was read by the queries before: SHACL reads some of the
+      // same parts again, and the meter's heat says so over a histogram.
+      check(sh.hist > 0 && /^Heat in this tab: [\d.]+ [KMG]?B fetched again, in [\d,]+ parts? of the file, up to [\d,]+×/.test(sh.heat),
+        `SHACL's meter shows the heat of the file in this tab: ${JSON.stringify({ heat: sh.heat, hist: sh.hist })}`);
     }
     check(c.noteAt > 0 && c.noteAt < c.doneAt && !c.noteLeft && c.cards > 0, `${reader}: Cards show the first rows while the query runs, then the result (${JSON.stringify({ noteAt: c.noteAt | 0, doneAt: c.doneAt | 0, cards: c.cards })})`);
     await page.close();

@@ -10,217 +10,438 @@
    "id": "3382",
    "name": "Bobby Ginn",
    "x": 1672,
-   "y": 1160
+   "y": 1160,
+   "type": "Person"
   },
   {
    "id": "1640",
    "name": "Reeder Equities",
    "x": 1732,
-   "y": 1030
+   "y": 1030,
+   "type": "Institution"
   },
   {
    "id": "1649",
    "name": "Wayne Reeder",
    "x": 1830,
-   "y": 1140
+   "y": 1140,
+   "type": "Person"
   },
   {
    "id": "3706",
    "name": "1st Nat Bk Louisville",
    "x": 1342,
-   "y": 990
+   "y": 990,
+   "type": "Institution"
   },
   {
    "id": "14266",
    "name": "Jack Strong & 21 Tx CIPs bought Ky banks",
    "x": 1120,
-   "y": 1050
+   "y": 1050,
+   "type": "Person"
   },
   {
    "id": "2305",
    "name": "[2]",
    "x": 992,
-   "y": 1060
+   "y": 1060,
+   "type": "Year"
   },
   {
    "id": "14264",
    "name": "CH Jrs Kentucky banks",
    "x": 655,
-   "y": 1085
+   "y": 1085,
+   "type": "Institution"
   },
   {
    "id": "14262",
    "name": "Wm Isaac",
    "x": 1865,
-   "y": 184
+   "y": 184,
+   "type": "Person"
   },
   {
    "id": "14260",
    "name": "Jess Hoy",
    "x": 1768,
-   "y": 84
+   "y": 84,
+   "type": "Person"
   },
   {
    "id": "14258",
    "name": "1st Nat Bk Louisville $ 26 mil",
    "x": 1812,
-   "y": 297
+   "y": 297,
+   "type": "Institution"
   },
   {
    "id": "14256",
    "name": "Mbank Dallas $ 8 mil",
    "x": 1705,
-   "y": 185
+   "y": 185,
+   "type": "Institution"
   },
   {
    "id": "14253",
    "name": "Rappaport",
    "x": 1660,
-   "y": 45
+   "y": 45,
+   "type": "Person"
   },
   {
    "id": "14251",
    "name": "Swiss Am Holdings Antigua",
    "x": 1590,
-   "y": 130
+   "y": 130,
+   "type": "Institution"
   },
   {
    "id": "14250",
    "name": "Warner",
    "x": 1492,
-   "y": 72
+   "y": 72,
+   "type": "Person"
   },
   {
    "id": "14248",
    "name": "1st Tenn acq 1983",
    "x": 1855,
-   "y": 578
+   "y": 578,
+   "type": "Institution"
   },
   {
    "id": "14246",
    "name": "C & C bids",
    "x": 1802,
-   "y": 432
+   "y": 432,
+   "type": "Institution"
   },
   {
    "id": "14244",
    "name": "Caymans Br",
    "x": 1288,
-   "y": 560
+   "y": 560,
+   "type": "Institution"
   },
   {
    "id": "14241",
    "name": "Publixoil",
    "x": 1310,
-   "y": 495
+   "y": 495,
+   "type": "Institution"
   },
   {
    "id": "2486",
    "name": "[1]",
    "x": 1762,
-   "y": 497
+   "y": 497,
+   "type": "Year"
   },
   {
    "id": "14238",
    "name": "Lexington Bank",
    "x": 1488,
-   "y": 368
+   "y": 368,
+   "type": "Institution"
   },
   {
    "id": "14236",
    "name": "Chattanooga bank",
    "x": 1478,
-   "y": 322
+   "y": 322,
+   "type": "Institution"
   },
   {
    "id": "14234",
    "name": "bro-in-law Lionel's Bank",
    "x": 1160,
-   "y": 297
+   "y": 297,
+   "type": "Institution"
   },
   {
    "id": "14232",
    "name": "UAB by 1978 Knoxville",
    "x": 1058,
-   "y": 445
+   "y": 445,
+   "type": "Institution"
   },
   {
    "id": "14231",
    "name": "1976 Carter FinComm",
    "x": 962,
-   "y": 265
+   "y": 265,
+   "type": "Institution"
   },
   {
    "id": "14224",
    "name": "C & C Anderson co",
    "x": 945,
-   "y": 718
+   "y": 718,
+   "type": "Institution"
   },
   {
    "id": "14222",
    "name": "Tennesee CH Jr.",
    "x": 940,
-   "y": 860
+   "y": 860,
+   "type": "Person"
   },
   {
    "id": "14220",
    "name": "C & C Knox",
    "x": 698,
-   "y": 812
+   "y": 812,
+   "type": "Institution"
   },
   {
    "id": "14218",
    "name": "Small E Tenn banks",
    "x": 476,
-   "y": 820
+   "y": 820,
+   "type": "Institution"
   },
   {
    "id": "14215",
    "name": "Hamilton NatBank 1974",
    "x": 883,
-   "y": 555
+   "y": 555,
+   "type": "Institution"
   },
   {
    "id": "14212",
    "name": "buys 1st bank 1968",
    "x": 436,
-   "y": 560
+   "y": 560,
+   "type": "Institution"
   },
   {
    "id": "14209",
    "name": "Jake",
    "x": 301,
-   "y": 572
+   "y": 572,
+   "type": "Person"
   },
   {
    "id": "14207",
    "name": "Southern Industrial Banking",
    "x": 130,
-   "y": 795
+   "y": 795,
+   "type": "Institution"
   },
   {
    "id": "14205",
    "name": "Union County Bank",
    "x": 145,
-   "y": 655
+   "y": 655,
+   "type": "Institution"
   },
   {
    "id": "14226",
    "name": "UAB Succtr",
    "x": 1062,
-   "y": 655
+   "y": 655,
+   "type": "Institution"
   },
   {
    "id": "14203",
    "name": "C.H. Jr.",
    "x": 360,
-   "y": 732
+   "y": 732,
+   "type": "Person"
   },
   {
    "id": "14202",
    "name": "C.H. Sr.",
    "x": 150,
-   "y": 445
+   "y": 445,
+   "type": "Person"
+  }
+ ],
+ "arcs": [
+  {
+   "s": "3382",
+   "o": "1649",
+   "b": -0.52,
+   "fit": 0.57
+  },
+  {
+   "s": "3706",
+   "o": "14266",
+   "b": 0.04,
+   "fit": 0.71
+  },
+  {
+   "s": "14264",
+   "o": "2305",
+   "b": -0.02,
+   "fit": 0.96
+  },
+  {
+   "s": "14256",
+   "o": "14260",
+   "c": [
+    1701,
+    84
+   ],
+   "fit": 0.8
+  },
+  {
+   "s": "14253",
+   "o": "14251",
+   "b": 0.04,
+   "fit": 0.7
+  },
+  {
+   "s": "14250",
+   "o": "14251",
+   "b": -0.06,
+   "fit": 0.7
+  },
+  {
+   "s": "14248",
+   "o": "2486",
+   "b": -0.1,
+   "fit": 0.73
+  },
+  {
+   "s": "14246",
+   "o": "2486",
+   "c": [
+    1782,
+    447
+   ],
+   "fit": 0.7
+  },
+  {
+   "s": "14244",
+   "o": "14232",
+   "c": [
+    1095,
+    544
+   ],
+   "fit": 0.86
+  },
+  {
+   "s": "14241",
+   "o": "14234",
+   "b": -0.02,
+   "fit": 0.66
+  },
+  {
+   "s": "14241",
+   "o": "14232",
+   "b": -0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "14238",
+   "o": "14232",
+   "c": [
+    1239,
+    466
+   ],
+   "fit": 1.0
+  },
+  {
+   "s": "14234",
+   "o": "14232",
+   "c": [
+    1077,
+    392
+   ],
+   "fit": 0.9
+  },
+  {
+   "s": "14231",
+   "o": "14232",
+   "b": 0.04,
+   "fit": 0.94
+  },
+  {
+   "s": "14232",
+   "o": "14220",
+   "b": -0.38,
+   "fit": 0.45
+  },
+  {
+   "s": "14224",
+   "o": "14222",
+   "b": 0.02,
+   "fit": 0.83
+  },
+  {
+   "s": "14220",
+   "o": "14222",
+   "b": 0.0,
+   "fit": 0.63
+  },
+  {
+   "s": "14218",
+   "o": "14220",
+   "b": -0.02,
+   "fit": 0.95
+  },
+  {
+   "s": "14212",
+   "o": "14215",
+   "c": [
+    570,
+    558
+   ],
+   "fit": 0.84
+  },
+  {
+   "s": "14209",
+   "o": "14212",
+   "b": -0.08,
+   "fit": 0.9
+  },
+  {
+   "s": "14209",
+   "o": "14205",
+   "b": -0.14,
+   "fit": 0.7
+  },
+  {
+   "s": "14207",
+   "o": "14209",
+   "b": 0.1,
+   "fit": 0.74
+  },
+  {
+   "s": "14203",
+   "o": "14218",
+   "c": [
+    455,
+    775
+   ],
+   "fit": 0.97
+  },
+  {
+   "s": "14202",
+   "o": "14209",
+   "c": [
+    226,
+    447
+   ],
+   "fit": 0.97
+  },
+  {
+   "s": "14202",
+   "o": "14205",
+   "b": 0.02,
+   "fit": 0.91
+  },
+  {
+   "s": "14202",
+   "o": "14203",
+   "c": [
+    236,
+    514
+   ],
+   "fit": 0.95
   }
  ]
 }

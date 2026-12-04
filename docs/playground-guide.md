@@ -160,8 +160,8 @@ ends. **Cancel** stops the query and keeps those rows, marked as a part of the
 result. A query with `ORDER BY` or an aggregate has no row before its end, so
 it shows only the file meter. Cypher runs the same way.
 
-A table shows its rows in pages: **«** **‹** *Rows 1–12 of N* **›** **»** and
-**Rows per page** (12, 50, 100 or 500) under it. A remote table reads its
+A table shows its rows in pages: **«** **‹** *Rows 1–100 of N* **›** **»** and
+**Rows per page** (100, 250 or 500) under it. A remote table reads its
 first 500 rows; a later page is read from the result the engine keeps, when
 you open it. After another query runs that result is gone, and the table
 says to run its query again.
@@ -224,6 +224,17 @@ other reads of a remote file (schema, coherence, reach, provenance) show it. A
 graph held in this tab is one full bar: nothing goes over the network. A
 federation shows a strip for each remote source.
 
+Over the strip, a histogram shows the heat of the file in this tab: how many
+times each byte was fetched, by earlier runs and this one, counted exactly over
+the fetched byte ranges. A bar stands for a part of the file (a slice as wide
+as the bar) and is as tall as the most any of its bytes was fetched. Fetched
+once is green, twice amber, three or four times orange, five or more red; a
+scan that reads a region once stays green however many requests it took. The
+strip's marks take the same colours, by their own bytes, and so do a
+federation's strips. The line under it says how much was fetched again, in how
+many parts and up to how many times: *Heat in this tab: 1.5 MB fetched again,
+in 5 parts of the file, up to 12×*. A reload starts the heat over.
+
 ## Share the answer and its settings {#sharing}
 
 Press **Share**, or use an example chip's link button. Catalog examples and
@@ -276,7 +287,7 @@ Tools that only read:
 | `sql_query` | the rows of SQL over the graph's tables (the [SQL tab](#sql)); 50 by default, 500 at most |
 | `run_cypher` | the rows of a read-only Cypher query, with the SPARQL it ran; names come from the dataset's schema |
 | `find_entities` | labels that start with some letters, with their IRIs |
-| `read_page` | the text the active tab shows |
+| `read_page` | the text the active tab shows and its result line; in the Cypher tab also the query and the SPARQL it becomes |
 | `describe_dataset` | one answer about a dataset: what it is, its size and licence, its example queries by title, its largest classes |
 | `get_settings` | output view, strategy, reasoning, concurrent reads, kept byte ranges, theme |
 | `get_cache` | how much of each remote file the browser holds, and the whole files cached |
