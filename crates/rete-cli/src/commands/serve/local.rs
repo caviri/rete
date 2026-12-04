@@ -50,8 +50,8 @@ impl LocalCommand {
             Self::Update(input) => {
                 let text = query_text::read(input.text, input.query_file.as_deref())?;
                 let graph = LocalGraph::open(&input.file)?;
-                let count = graph.update(&text)?;
-                println!("{count} quad change(s) committed");
+                let receipt = graph.update_receipt(&text)?;
+                println!("{} quad change(s) committed", receipt.changes());
             }
             Self::Query { statement, json } => {
                 let text = query_text::read(statement.text, statement.query_file.as_deref())?;
@@ -69,6 +69,70 @@ impl LocalCommand {
             }
         }
         Ok(())
+    }
+}
+
+/// What one committed update changed: quads that entered and left the dataset.
+/// A request's operations run in order, so a quad inserted and then deleted by
+/// the same request counts once in each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpdateReceipt {
+    pub inserted: usize,
+    pub deleted: usize,
+}
+
+impl UpdateReceipt {
+    /// Inserted plus deleted.
+    pub fn changes(&self) -> usize {
+        self.inserted + self.deleted
+    }
+}
+
+/// Why a [`LocalGraph`] call failed, for callers that react differently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LocalErrorKind {
+    /// The SPARQL Update was malformed or could not be evaluated: retrying the
+    /// same text cannot succeed.
+    Rejected,
+    /// Another process held the write lock for the whole 5 s wait: retry later.
+    Busy,
+    /// Anything else: I/O, a replaced base, a graph too large to materialize.
+    Other,
+}
+
+/// Classify an error returned by a [`LocalGraph`] method.
+pub fn local_error_kind(err: &anyhow::Error) -> LocalErrorKind {
+    for cause in err.chain() {
+        if cause.is::<Rejected>() {
+            return LocalErrorKind::Rejected;
+        }
+        if let Some(e) = cause.downcast_ref::<rusqlite::Error>() {
+            if matches!(
+                e.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+            ) {
+                return LocalErrorKind::Busy;
+            }
+        }
+    }
+    LocalErrorKind::Other
+}
+
+/// Marks a bad request. Transparent: displays and chains exactly like the
+/// error it wraps, so the CLI's messages are unchanged.
+#[derive(Debug)]
+struct Rejected(anyhow::Error);
+
+impl std::fmt::Display for Rejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.0, f)
+    }
+}
+
+impl std::error::Error for Rejected {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.0.source()
     }
 }
 
@@ -106,6 +170,11 @@ impl LocalGraph {
 
     /// Atomically apply a SPARQL Update request and return its quad change count.
     pub fn update(&self, text: &str) -> anyhow::Result<usize> {
+        Ok(self.update_receipt(text)?.changes())
+    }
+
+    /// Like [`update`](Self::update), with the inserted and deleted counts.
+    pub fn update_receipt(&self, text: &str) -> anyhow::Result<UpdateReceipt> {
         self.session()?.update(text)
     }
 
@@ -207,7 +276,7 @@ impl Session<'_> {
         Ok(self.store)
     }
 
-    fn update(&mut self, text: &str) -> anyhow::Result<usize> {
+    fn update(&mut self, text: &str) -> anyhow::Result<UpdateReceipt> {
         let mut db = Connection::open(self.sidecar)?;
         db.busy_timeout(WAIT)?;
         enable_wal(&db)?;
@@ -215,7 +284,10 @@ impl Session<'_> {
         // Acquire the writer slot BEFORE looking up any WHERE bindings.
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         self.load(&tx, true)?;
-        let changes = self.store.changes(text).map_err(update_error)?;
+        let changes = self.store.changes(text).map_err(|e| match e {
+            UpdateError::Bad(err) => Rejected(err).into(),
+            other => update_error(other),
+        })?;
         {
             let mut stmt = tx.prepare(
                 "INSERT INTO quad_edits VALUES (?1,?2,?3,?4,?5)
@@ -226,7 +298,11 @@ impl Session<'_> {
             }
         }
         tx.commit()?;
-        Ok(changes.len())
+        let inserted = changes.iter().filter(|(present, _)| *present).count();
+        Ok(UpdateReceipt {
+            inserted,
+            deleted: changes.len() - inserted,
+        })
     }
 }
 
