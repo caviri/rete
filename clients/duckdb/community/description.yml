@@ -1,0 +1,32 @@
+# DRAFT for a pull request to duckdb/community-extensions, where this file
+# becomes extensions/rete/description.yml. NOT submitted: open that PR only on
+# the maintainer's go-ahead. `ref` must then be the commit of the release tag
+# that ships the version below (the community CI builds that commit, with
+# build_directory as the extension's root inside the repository).
+extension:
+  name: rete
+  description: SQL over rete graph files (RDF), local or over HTTP range requests
+  version: 0.7.10
+  language: Rust
+  build: cargo
+  license: Apache-2.0
+  maintainers:
+    - caviri
+  excluded_platforms: "wasm_mvp;wasm_eh;wasm_threads;windows_amd64_mingw;windows_amd64_rtools"
+  requires_toolchains: "rust;python3"
+
+repo:
+  github: caviri/rete
+  # TODO: the commit of the release tag (vX.Y.Z) that matches `version` above.
+  ref: 0000000000000000000000000000000000000000
+  build_directory: clients/duckdb
+
+docs:
+  hello_world: |
+    -- List the tables (RDF classes) of a published graph, read with HTTP range
+    -- requests: only the parts the query needs are downloaded.
+    INSTALL rete FROM community;
+    LOAD rete;
+    SELECT * FROM rete_tables('https://data.graphplaza.com/linked-jazz/linked-jazz-2026-06-13.rete');
+  extended_description: |
+    rete reads .rete files, an indexed on-disk format for RDF graphs, and exposes them as SQL tables. A file can be a local path or an http(s) URL; remote files are read with HTTP range requests, so a query downloads only the pages it touches. The extension is built on DuckDB's stable C API, so one binary per platform loads in DuckDB 1.2.0 and later. It is the same engine as the rete command line tool and the Python, JavaScript and R clients. Documentation: https://caviri.github.io/rete/

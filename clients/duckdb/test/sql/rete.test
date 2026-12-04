@@ -1,0 +1,176 @@
+# name: test/sql/rete.test
+# description: SQL over a .rete file: triples, tables, SPARQL, card, stats
+# group: [rete]
+
+# test/data/library.rete is built from library.nt by `make test_release`:
+# 3 people, 3 books, 29 triples, no card (the catalog comes from the SCHEMA section).
+
+require rete
+
+# --- triples -----------------------------------------------------------------
+
+query I
+SELECT count(*) FROM 'test/data/library.rete';
+----
+29
+
+query I
+SELECT count(*) FROM rete_triples('test/data/library.rete', p := 'http://example.org/author');
+----
+4
+
+query TTT
+SELECT o, o_datatype, o_lang FROM rete_triples('test/data/library.rete', s := 'http://example.org/b/notes') ORDER BY o;
+----
+12.5	http://www.w3.org/2001/XMLSchema#double	NULL
+1843	http://www.w3.org/2001/XMLSchema#integer	NULL
+Notes	http://www.w3.org/1999/02/22-rdf-syntax-ns#langString	en
+http://example.org/Book	NULL	NULL
+http://example.org/p/ada	NULL	NULL
+true	http://www.w3.org/2001/XMLSchema#boolean	NULL
+
+# --- the catalog -------------------------------------------------------------
+
+query TTTTT
+SELECT * FROM rete_tables('test/data/library.rete') ORDER BY table_name;
+----
+book	http://example.org/Book	3	5	schema
+person	http://example.org/Person	3	3	schema
+
+query TTTTTT
+SELECT table_name, column_name, value_count, nullable, multi_valued, links_to
+FROM rete_columns('test/data/library.rete') WHERE column_name <> '_id' ORDER BY table_name, column_name;
+----
+book	author	4	false	true	http://example.org/Person
+book	inprint	3	false	false	NULL
+book	price	3	false	false	NULL
+book	title	3	false	false	NULL
+book	year	3	false	false	NULL
+person	born	3	false	false	NULL
+person	email	1	true	false	NULL
+person	name	3	false	false	NULL
+
+# --- a class as a table: types from the values, LIST for a repeated predicate --
+
+query TT
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM rete_table('test/data/library.rete', 'book')) ORDER BY column_name;
+----
+_id	VARCHAR
+author	VARCHAR[]
+inprint	BOOLEAN
+price	DOUBLE
+title	VARCHAR
+year	BIGINT
+
+query TIIT
+SELECT title, year, (price * 100)::BIGINT, inprint::VARCHAR FROM rete_table('test/data/library.rete', 'book') ORDER BY year;
+----
+Notes	1843	1250	true
+On Computable Numbers	1936	3000	false
+Compilers	1952	725	true
+
+query TT
+SELECT name, born::VARCHAR FROM rete_table('test/data/library.rete', 'person') WHERE email IS NULL ORDER BY born;
+----
+Grace Hopper	1906-12-09
+Alan Turing	1912-06-23
+
+query TI
+SELECT _id, len(author) FROM rete_table('test/data/library.rete', 'book') ORDER BY _id;
+----
+http://example.org/b/compilers	2
+http://example.org/b/computable	1
+http://example.org/b/notes	1
+
+query TI
+SELECT p.name, count(*)
+FROM rete_table('test/data/library.rete', 'book') b, unnest(b.author) AS t(a)
+JOIN rete_table('test/data/library.rete', 'person') p ON p._id = t.a
+GROUP BY 1 ORDER BY 1;
+----
+Ada Lovelace	1
+Alan Turing	2
+Grace Hopper	1
+
+# One row per subject, whichever columns are read.
+query II
+SELECT (SELECT count(*) FROM rete_table('test/data/library.rete', 'person')),
+       (SELECT count(email) FROM rete_table('test/data/library.rete', 'person'));
+----
+3	1
+
+query I
+SELECT count(*) FROM rete_table('test/data/library.rete', 'book', max_rows := 2);
+----
+2
+
+query T
+SELECT year FROM rete_table('test/data/library.rete', 'book', types := 'varchar') ORDER BY year;
+----
+1843
+1936
+1952
+
+query T
+SELECT title FROM rete_table('test/data/library.rete', 'book', types := 'tokens') ORDER BY title;
+----
+"Compilers"@en
+"Notes"@en
+"On Computable Numbers"@en
+
+# The class IRI works as well as the table name.
+query I
+SELECT count(*) FROM rete_table('test/data/library.rete', 'http://example.org/Book');
+----
+3
+
+statement error
+SELECT * FROM rete_table('test/data/library.rete', 'nosuch');
+----
+no table nosuch
+
+statement error
+SELECT * FROM rete_table('test/data/library.rete', 'book', types := 'nope');
+----
+types
+
+# --- SPARQL ------------------------------------------------------------------
+
+query T
+SELECT * FROM rete_sparql('test/data/library.rete', 'SELECT ?n WHERE { ?p <http://example.org/name> ?n } ORDER BY ?n');
+----
+Ada Lovelace
+Alan Turing
+Grace Hopper
+
+query T
+SELECT ask::VARCHAR FROM rete_sparql('test/data/library.rete', 'ASK { ?b <http://example.org/author> <http://example.org/p/ada> }');
+----
+true
+
+query I
+SELECT count(*) FROM rete_sparql('test/data/library.rete', 'CONSTRUCT { ?b <http://example.org/by> ?a } WHERE { ?b <http://example.org/author> ?a }');
+----
+4
+
+statement error
+SELECT * FROM rete_sparql('test/data/library.rete', 'SELECT nonsense');
+----
+rete
+
+# --- card and stats ----------------------------------------------------------
+
+query I
+SELECT count(*) FROM rete_card('test/data/library.rete');
+----
+1
+
+query TT
+SELECT quads, terms FROM rete_stats('test/data/library.rete');
+----
+29	35
+
+statement error
+SELECT * FROM rete_tables('test/data/missing.rete');
+----
+cannot open

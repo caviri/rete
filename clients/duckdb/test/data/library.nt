@@ -1,0 +1,29 @@
+<http://example.org/p/ada> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/p/ada> <http://example.org/name> "Ada Lovelace" .
+<http://example.org/p/ada> <http://example.org/born> "1815-12-10"^^<http://www.w3.org/2001/XMLSchema#date> .
+<http://example.org/p/ada> <http://example.org/email> "ada@example.org" .
+<http://example.org/p/alan> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/p/alan> <http://example.org/name> "Alan Turing" .
+<http://example.org/p/alan> <http://example.org/born> "1912-06-23"^^<http://www.w3.org/2001/XMLSchema#date> .
+<http://example.org/p/grace> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/p/grace> <http://example.org/name> "Grace Hopper" .
+<http://example.org/p/grace> <http://example.org/born> "1906-12-09"^^<http://www.w3.org/2001/XMLSchema#date> .
+<http://example.org/b/notes> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Book> .
+<http://example.org/b/notes> <http://example.org/title> "Notes"@en .
+<http://example.org/b/notes> <http://example.org/year> "1843"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.org/b/notes> <http://example.org/price> "12.5"^^<http://www.w3.org/2001/XMLSchema#double> .
+<http://example.org/b/notes> <http://example.org/inPrint> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://example.org/b/notes> <http://example.org/author> <http://example.org/p/ada> .
+<http://example.org/b/computable> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Book> .
+<http://example.org/b/computable> <http://example.org/title> "On Computable Numbers"@en .
+<http://example.org/b/computable> <http://example.org/year> "1936"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.org/b/computable> <http://example.org/price> "30"^^<http://www.w3.org/2001/XMLSchema#double> .
+<http://example.org/b/computable> <http://example.org/inPrint> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://example.org/b/computable> <http://example.org/author> <http://example.org/p/alan> .
+<http://example.org/b/compilers> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Book> .
+<http://example.org/b/compilers> <http://example.org/title> "Compilers"@en .
+<http://example.org/b/compilers> <http://example.org/year> "1952"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.org/b/compilers> <http://example.org/price> "7.25"^^<http://www.w3.org/2001/XMLSchema#double> .
+<http://example.org/b/compilers> <http://example.org/inPrint> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://example.org/b/compilers> <http://example.org/author> <http://example.org/p/grace> .
+<http://example.org/b/compilers> <http://example.org/author> <http://example.org/p/alan> .

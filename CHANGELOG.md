@@ -7,6 +7,17 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **A DuckDB extension: SQL over `.rete` files.** `clients/duckdb` is a Rust
+  extension on DuckDB's stable C API, so one binary per platform loads in
+  DuckDB 1.2.0 and later. A class is a table and a predicate a column
+  (`rete_tables`, `rete_columns`, `rete_table`, with LIST columns for repeated
+  predicates and types read from the values); `rete_sparql` returns a SPARQL
+  result as a table and `rete_triples` (or `FROM 'x.rete'`) the triples. Local
+  paths and `http(s)://` URLs work alike; a remote catalog comes from the card
+  or the SCHEMA section and is never walked. No filter pushdown yet, so a
+  selective `WHERE` reads the whole table. Each release carries
+  `rete-duckdb-<version>-<platform>.zip`; it is not in DuckDB's community
+  registry yet. See [its page](docs/duckdb.md).
 - **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
   The interface and every name from the graphs follow the language (EN, ES,
   DE). A third graph holds hourly weather for the site from two public

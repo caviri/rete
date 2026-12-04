@@ -6,6 +6,7 @@ name: Release
 #
 #   release.yml                native archives, wasm bundle, Claude Desktop
 #                              extension, Chrome extension, Blender add-on,
+#                              DuckDB extension (duckdb-extension.yml),
 #                              SBOM/attestations, the GitHub release, then
 #                              crates.io
 #   desktop-release.yml        File Explorer installers, into the same release
@@ -298,6 +299,21 @@ jobs:
     needs: meta
     uses: ./.github/workflows/python-wheels.yml
 
+  # The `rete` DuckDB extension (clients/duckdb), built for every platform by
+  # the reusable duckdb-extension.yml on DuckDB's stable C API: one
+  # rete-duckdb-<version>-<platform>.zip per platform, each holding only
+  # rete.duckdb_extension. `actions: write` lets it drop the raw per-platform
+  # artifacts that would otherwise be picked up by `assemble`'s rete-* pattern.
+  duckdb:
+    name: DuckDB extension
+    needs: meta
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/duckdb-extension.yml
+    with:
+      version: ${{ needs.meta.outputs.version }}
+
   blender:
     name: Blender add-on
     needs: [meta, python-wheels]
@@ -370,7 +386,7 @@ jobs:
 
   assemble:
     name: checksums, SBOM, attestations, and GitHub release
-    needs: [meta, release, native, wasm, mcpb, chrome, blender]
+    needs: [meta, release, native, wasm, mcpb, chrome, blender, duckdb]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -410,7 +426,8 @@ jobs:
       # .mcpb names, rete-<version>.mcpb and rete.mcpb, and both retelens zips,
       # via the step above): the .mcpb and the Chrome zip ship the wasm engine
       # and the Blender .zip ships Python wheels, none of which this dependency
-      # graph describes.
+      # graph describes. The DuckDB extension zips carry provenance only too (they
+      # embed a different dependency graph, clients/duckdb/Cargo.lock).
       - name: Bind the CycloneDX SBOM to every native release archive
         uses: actions/attest@v4
         with:
