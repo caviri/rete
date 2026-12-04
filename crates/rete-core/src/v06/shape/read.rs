@@ -15,6 +15,23 @@ use crate::triples::TripleBlock;
 
 type Row = (u32, u32, u32);
 
+/// Stored bytes of the parts of the shape order ([`ShapeOrder::layout_bytes`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LayoutBytes {
+    /// Map blocks (data section).
+    pub map: u64,
+    /// Shape groups (data section).
+    pub groups: u64,
+    /// Escape tiles (data section).
+    pub escape: u64,
+    /// The shape table (leaves section).
+    pub table: u64,
+    /// Map leaves (leaves section).
+    pub map_leaves: u64,
+    /// Tile leaves (leaves section).
+    pub tile_leaves: u64,
+}
+
 /// Where a subject's default-graph rows are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubjectShape {
@@ -178,6 +195,30 @@ impl<'r> ShapeOrder<'r> {
     /// The shape table; rank `r` is `shapes()[r - 1]`.
     pub fn shapes(&self) -> &[Shape] {
         &self.table
+    }
+
+    /// Stored bytes of each part of the section. Reads every tile leaf.
+    pub fn layout_bytes(&self) -> Result<LayoutBytes, FileError> {
+        let mut out = LayoutBytes {
+            table: self.root.table.1,
+            map_leaves: self.root.map_leaves.iter().map(|l| l.len).sum(),
+            tile_leaves: self.root.tile_leaves.iter().map(|l| l.len).sum(),
+            ..LayoutBytes::default()
+        };
+        for li in 0..self.root.tile_leaves.len() {
+            for g in &self.load_tile_leaf(li)?.groups {
+                match g {
+                    Located::Shape { len, .. } => out.groups += len,
+                    Located::Escape { fr, .. } => out.escape += fr.len as u64,
+                }
+            }
+        }
+        out.map = self
+            .data
+            .len
+            .checked_sub(out.groups + out.escape)
+            .ok_or(bad("0x09 shape groups overrun their section"))?;
+        Ok(out)
     }
 
     fn read(&self, ranges: &[(u64, u64)]) -> Result<Vec<Vec<u8>>, FileError> {

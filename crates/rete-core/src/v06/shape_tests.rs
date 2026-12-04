@@ -315,6 +315,16 @@ fn harness(file: &[u8], seed: u64) -> Report {
     assert!(problems.is_empty(), "check_shapes: {problems:?}");
     assert_eq!(n, subjects.len());
 
+    // 7. The parts add up to the sections.
+    let lb = so.layout_bytes().unwrap();
+    let (_, front) = read_front(&SliceReader::new(file)).unwrap();
+    let len = |k| front.section(k).map_or(0, |s| s.len);
+    assert_eq!(lb.map + lb.groups + lb.escape, len(kind::SHAPE_DATA));
+    assert_eq!(
+        lb.table + lb.map_leaves + lb.tile_leaves,
+        len(kind::SHAPE_LEAVES)
+    );
+
     Report {
         subjects: subjects.len(),
         triples: spo.len(),

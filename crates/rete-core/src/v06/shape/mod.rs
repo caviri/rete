@@ -33,7 +33,7 @@ mod read;
 
 pub(crate) use build::{derive, needed};
 pub use check::check_shapes;
-pub use read::{ColumnScan, ShapeOrder, ShapeScan, SubjectShape};
+pub use read::{ColumnScan, LayoutBytes, ShapeOrder, ShapeScan, SubjectShape};
 
 use std::collections::BTreeMap;
 
