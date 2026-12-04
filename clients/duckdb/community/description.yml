@@ -1,0 +1,63 @@
+# DRAFT for a pull request to duckdb/community-extensions, where this file
+# becomes extensions/rete/description.yml (without this comment). NOT submitted:
+# open that PR only on the maintainer's go-ahead. Before submitting, set `ref`
+# and `variegata` to the commit of the release tag that ships `version` (the
+# community CI builds that commit, with build_directory as the extension's root).
+# `ref` builds for DuckDB's latest stable line, `variegata` for v1.5; the same
+# commit serves both because the extension is on the stable C API.
+extension:
+  name: rete
+  description: SQL over rete graph files (RDF), local or over HTTP range requests
+  version: 0.7.10
+  language: Rust
+  build: cargo
+  license: Apache-2.0
+  maintainers:
+    - caviri
+  excluded_platforms: "wasm_mvp;wasm_eh;wasm_threads;windows_amd64_mingw;windows_amd64_rtools;linux_amd64_musl"
+  opt_in_platforms: "osx_amd64"
+  requires_toolchains: "rust;python3"
+
+repo:
+  github: caviri/rete
+  ref: 0000000000000000000000000000000000000000
+  variegata: 0000000000000000000000000000000000000000
+  build_directory: clients/duckdb
+
+docs:
+  hello_world: |
+    -- A published graph, read with HTTP range requests. Each class is a table.
+    SELECT table_name, row_count
+    FROM rete_tables('https://data.graphplaza.com/linked-jazz/linked-jazz-2026-06-13.rete');
+
+    -- Jazz musicians with the most influences. A predicate is a column; one
+    -- that repeats, like influencedBy, is a LIST.
+    SELECT name[1] AS musician, len(influencedby) AS influences
+    FROM rete_table('https://data.graphplaza.com/linked-jazz/linked-jazz-2026-06-13.rete', 'person')
+    ORDER BY influences DESC NULLS LAST
+    LIMIT 5;
+
+    -- SPARQL works too, and comes back as a table.
+    SELECT * FROM rete_sparql('https://data.graphplaza.com/linked-jazz/linked-jazz-2026-06-13.rete',
+      'SELECT ?p (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?p ORDER BY DESC(?n) LIMIT 5');
+  extended_description: |
+    [rete](https://github.com/caviri/rete) is a single-file format for RDF graphs, indexed so that
+    a query reads only the byte ranges it needs. This extension runs SQL over a `.rete` file, on
+    disk or at an `http(s)://` URL. It is the same engine as the rete command line tool and the
+    Python, JavaScript and R clients.
+
+    - `rete_tables(src)` and `rete_columns(src)` list the classes and their predicates, read from
+      the file's dataset card or schema section.
+    - `rete_table(src, table)` returns one row per instance of a class, one column per predicate.
+      A predicate that repeats is a LIST column; types come from the values. Only the columns a
+      query reads are fetched. `max_rows := n` stops the scan early.
+    - `rete_sparql(src, query)` returns a SPARQL SELECT, ASK or CONSTRUCT result as a table.
+    - `rete_triples(src)` returns the triples, optionally filtered by subject, predicate or
+      object; `FROM 'file.rete'` does the same.
+    - `rete_card(src)` and `rete_stats(src)` give the dataset card and the bytes and requests
+      read so far.
+
+    Filters and LIMIT are not pushed into the scan, so a selective `WHERE` still reads the whole
+    table; write the filter in SPARQL when that matters. A remote file is never walked to find its
+    tables. The binary is built on DuckDB's stable C API and loads in DuckDB 1.3.0 and later.
+    Documentation: https://caviri.github.io/rete/docs/duckdb.html

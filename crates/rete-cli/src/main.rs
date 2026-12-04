@@ -22,7 +22,7 @@ pub static malloc_conf: &[u8] = b"background_thread:true,dirty_decay_ms:300,muzz
 pub static malloc_conf: &[u8] = b"dirty_decay_ms:300,muzzy_decay_ms:0\0";
 
 mod commands;
-mod cypher;
+use rete_core::cypher;
 mod http;
 
 use clap::{CommandFactory, Parser, Subcommand};

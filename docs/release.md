@@ -21,7 +21,9 @@ all its assets, the container images, and the File Explorer installers.
    The same PR carries what `--set` does not own: the lockfiles cargo and npm
    rewrite, `codemeta.json`, the File Explorer's `tauri.conf.json`, the
    browser artifacts (`scripts/build_wasm.sh`; the engine version is compiled
-   in), the regenerated docs, and the `Unreleased` entries of `CHANGELOG.md`
+   in), the example `.rete` files (`scripts/build_examples.sh` with the new
+   `rete`; the smoke test fails on a stale one), the regenerated docs, and the
+   `Unreleased` entries of `CHANGELOG.md`
    moved under `## [X.Y.Z] - date` (the 0.3.6 cut, #315, is a complete
    example). Run the publish gate before merging:
    `docker compose run --rm dev bash scripts/release_check.sh security`.
@@ -53,7 +55,8 @@ that happened to match.
 | `release.yml` / `release identity` | checks the tag equals `v` + the `[workspace.package]` version, then `--check-tag` |
 | `release.yml` / `draft GitHub release` | extracts the `## [X.Y.Z]` section of `CHANGELOG.md` (the job **fails** if it is missing or empty) and creates a **draft** release named `Rete X.Y.Z`, or reuses the one the tag already has |
 | `release.yml` / native targets, `browser WASM bundle`, `Claude Desktop extension` | build the six native archives, the wasm bundle and the `.mcpb` (`rete-X.Y.Z.mcpb` and `rete.mcpb`) |
-| `release.yml` / `Chrome extension` | builds the wasm engine and the JS client from the tagged commit, then Retelens on top of them; loads it into Chromium and queries a file before packing `retelens-X.Y.Z.zip` and `retelens.zip` |
+| `release.yml` / `DuckDB extension` | calls `duckdb-extension.yml`, which builds `clients/duckdb` for five platforms with DuckDB's extension-ci-tools and packs one `rete-duckdb-X.Y.Z-<platform>.zip` each |
+| `release.yml` / `Chrome and Firefox extension` | builds the wasm engine and the JS client from the tagged commit, then Retelens on top of them; loads it into Chromium and queries a file before packing `retelens-X.Y.Z.zip` and `retelens.zip`, then builds it for Firefox, runs its suite on Firefox stable and on 140.17.0 ESR, and packs `retelens-firefox-X.Y.Z.zip` and `retelens-firefox.zip` |
 | `release.yml` / `rete-graph wheels` → `Blender add-on` | builds the four native `rete-graph` wheels from the tagged commit (`python-wheels.yml`), tests the add-on against them, and bundles exactly those wheels into `rete-blender-X.Y.Z.zip` |
 | `desktop-release.yml` / `resolve release` | never creates a `v*` release: it waits (up to 20 min) for the draft and hands its id to the macOS and Windows builders, which upload the File Explorer installers into it |
 | `release.yml` / `checksums, SBOM, attestations, and GitHub release` | uploads the archives, WASM bundle, extensions, `SHA256SUMS` and SBOM with `--clobber`, then publishes the draft |
@@ -136,13 +139,24 @@ More artifacts ship alongside them:
   The same bytes are attached as `retelens.zip`, so
   `https://github.com/caviri/rete/releases/latest/download/retelens.zip` always
   serves the Latest release's extension.
+- `retelens-firefox-<version>.zip` — the same extension **built for Firefox**
+  140 or later, with the same engine. Not signed by addons.mozilla.org yet:
+  load it with *Load Temporary Add-on* in `about:debugging`. The same bytes
+  are attached as `retelens-firefox.zip`.
+- `rete-duckdb-<version>-<platform>.zip` — the **DuckDB extension** (SQL over
+  `.rete` files, local or over HTTP range requests), one zip per DuckDB
+  platform (`linux_amd64`, `linux_arm64`, `osx_amd64`, `osx_arm64`,
+  `windows_amd64`), each holding only `rete.duckdb_extension`. It is built on
+  DuckDB's stable C API, so one binary loads in DuckDB 1.2.0 and later. The
+  build is `duckdb-extension.yml`, called from `release.yml`; `SHA256SUMS` and
+  the attestations cover the zips.
 - `rete_graph-<version>-cp39-abi3-{pyemscripten_2025_0,pyemscripten_2026_0,pyodide_2025_0}_wasm32.whl`
   — the **browser Python (Pyodide) wheels**: the two on PyPI and the copy
   retagged for Pyodide 0.29, which is published nowhere else
   ([why](#the-pyodide-fallback-wheel)). From the release after 0.3.6.
 
 `SHA256SUMS` covers every archive, the WASM bundle, and the extensions (the
-`.mcpb` and the Retelens zip under both names). A
+`.mcpb` and the Retelens zip under both names, the DuckDB extension zips). A
 CycloneDX JSON SBOM and GitHub artifact attestations are published with the
 release; the SBOM describes the Rust dependency graph and is bound to the
 native and WASM archives, while the extensions carry build provenance only.

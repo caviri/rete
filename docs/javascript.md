@@ -111,6 +111,31 @@ only (ASK, CONSTRUCT and DESCRIBE throw); in the browser the same handle is
 `.vars()`, `.len()` and `.page(offset, limit)` (the page is the JSON envelope
 of `query`, plus `offset` and `total`).
 
+### Rows as they come: `onRows`
+
+A query over a big remote file can read for a long time before it ends.
+`onRows` shows its first rows while it runs:
+
+```js
+const rows = g.queryRows(query, {
+  onRows: ({ vars, rows, total }) => show(vars, rows, total),
+  rows: 100,   // how many rows to hand over decoded (default 100)
+  every: 250,  // at most how often, in ms (default 250)
+});
+```
+
+`onRows` gets the first `rows` rows decoded, as `page()` would return them,
+in batches that double (1, 2, 4, … rows) or that are `every` ms apart, then
+calls with `rows: []` and a growing `total`, the rows found so far. They are
+the result's first rows, in order, and the handle it returns is the same as
+without `onRows`. Decoding a row reads its terms, which a remote file pays in
+requests, so keep `rows` to what you show. A query with an aggregate or an
+`ORDER BY` has no row before it has read everything it needs, so it never
+calls `onRows`. The callback runs inside the query: it must not call back into
+the graph. In the browser engine this is `query_rows_stream(query, reason,
+union_default, on_rows, wanted, every_ms)`, where `on_rows` gets each batch as
+a JSON string (the envelope of `page`, plus `total` and `"partial": true`).
+
 ### Why did a FILTER return nothing? `lastWarnings()`
 
 `CONTAINS(?s, "x")` on an IRI, `STRSTARTS(?year, "15")` on an `xsd:integer`,

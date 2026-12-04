@@ -578,6 +578,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><a href="python.html">Python</a></li>
         <li><a href="javascript.html">JavaScript</a></li>
         <li><a href="r.html">R</a></li>
+        <li><a href="duckdb.html">DuckDB</a></li>
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="integrations.md"><summary>Tools and integrations</summary><ul class="nav-sub"><li><a href="integrations.html">Overview</a></li>
         <li><a href="plaza-guide.html">Plaza</a></li>
@@ -2250,11 +2251,18 @@ engine. Supports <code>MATCH … [WHERE …] RETURN … [LIMIT n]</code>: node p
 property path <code>REL+</code>, one-or-more), simple <code>WHERE</code> comparisons on a property
 (<code>a.age &gt; 30</code>) or identity (<code>a = &lt;iri&gt;</code>) joined by <code>AND</code>/<code>OR</code>, and <code>RETURN</code> of
 variables and/or properties. Writes, <code>OPTIONAL MATCH</code>, <code>WITH</code>, aggregations,
-relationship variables/properties, and multiple labels are rejected with a clear
-error. See <a href="compatibility.html">compatibility</a> for the full subset and the
-name→IRI convention. With <code>--json</code>, emit standard SPARQL Results JSON.</p>
+<code>ORDER BY</code>, relationship variables/properties, and multiple labels are rejected
+with a clear error, and so is a variable that <code>MATCH</code> does not bind. See
+<a href="compatibility.html#could-it-speak-cypher-too">compatibility</a> for the full subset.
+With <code>--json</code>, emit standard SPARQL Results JSON.</p>
 <p>A bare label/relationship/property name <code>X</code> maps to <code>&lt;BASE + X&gt;</code>, where <code>BASE</code>
-defaults to <code>http://ex/</code> and is overridable with <code>--base</code>.</p>
+defaults to <code>http://ex/</code> and is overridable with <code>--base</code>. A full IRI in
+backticks (<code>(a:`http://xmlns.com/foaf/0.1/Person`)</code>) or <code>&lt;iri&gt;</code> is used as
+written. <code>MATCH (n) RETURN n</code> returns each node with at least one triple once,
+and text comparisons match the lexical form, so <code>"Alice"@en</code> matches <code>"Alice"</code>.
+<code>//</code> comments and a trailing <code>;</code> are accepted. The playground's
+<a href="playground-guide.html#cypher">Cypher tab</a> uses the same translator and looks names
+up in the file's schema instead of a base.</p>
 <pre><code class="language-sh">rete cypher deps.rete "MATCH (a:Application) RETURN a"
 rete cypher deps.rete "MATCH (a)-[:dependsOn*]-&gt;(b) WHERE b = &lt;http://ex/log4x&gt; RETURN a"
 </code></pre>

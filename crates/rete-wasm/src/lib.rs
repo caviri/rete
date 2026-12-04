@@ -482,6 +482,57 @@ pub fn schema_packed(bytes: &[u8]) -> Result<String, JsValue> {
     .to_string())
 }
 
+/// Translate a read-only **Cypher subset** query to SPARQL — the translator
+/// behind `rete cypher` (see `rete_core::cypher`). Nothing is evaluated: run the
+/// returned SPARQL like any other query. Throws with a readable message when the
+/// query is outside the subset or a name cannot be resolved.
+///
+/// `names` is JSON saying how labels, relationship types and properties become
+/// IRIs (`""` is the same as `{}`):
+/// - `{"base": "http://ex/"}` or `{}`: a bare name `X` is `<base + X>`.
+/// - `{"classes": [...], "predicates": [...]}`: names are looked up among these
+///   IRIs (a schema's classes and predicates) by local name, then by
+///   `"labels": {iri: label}`, exact first, then ignoring case and punctuation.
+///   `"typePredicate"` sets what a label types with (default `rdf:type`).
+#[wasm_bindgen]
+pub fn cypher_to_sparql(query: &str, names: &str) -> Result<String, JsValue> {
+    use rete_core::cypher::{cypher_to_sparql_with, CypherNames};
+    let spec: serde_json::Value = if names.trim().is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_str(names).map_err(|e| js_error(format!("names: {e}")))?
+    };
+    let strings = |key: &str| -> Option<Vec<String>> {
+        spec.get(key).and_then(|v| v.as_array()).map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
+    };
+    let classes = strings("classes");
+    let predicates = strings("predicates");
+    let mut resolver = if classes.is_some() || predicates.is_some() {
+        CypherNames::from_vocabulary(classes.unwrap_or_default(), predicates.unwrap_or_default())
+    } else {
+        CypherNames::with_base(
+            spec.get("base")
+                .and_then(|v| v.as_str())
+                .unwrap_or(rete_core::cypher::DEFAULT_BASE),
+        )
+    };
+    if let Some(labels) = spec.get("labels").and_then(|v| v.as_object()) {
+        resolver = resolver.with_labels(
+            labels
+                .iter()
+                .filter_map(|(k, v)| v.as_str().map(|v| (k.as_str(), v))),
+        );
+    }
+    if let Some(tp) = spec.get("typePredicate").and_then(|v| v.as_str()) {
+        resolver = resolver.with_type_predicate(tp);
+    }
+    cypher_to_sparql_with(query, &resolver).map_err(err)
+}
+
 /// The embedded **Dataset Card** — the file's own self-description (title,
 /// description, license, provenance, counts, example queries) as the JSON text
 /// it was written with, or `undefined` when the file carries none. Reads the
@@ -729,6 +780,37 @@ impl Graph {
         union_default: bool,
     ) -> Result<QueryRows, JsValue> {
         QueryRows::run(&self.rete, query, reason, union_default, false)
+    }
+
+    /// As [`query_rows`](Self::query_rows), handing the rows to `on_rows` while
+    /// the query runs, so a page can show them before it ends: `on_rows(json)`
+    /// gets the first `wanted` rows decoded (the envelope of
+    /// [`QueryRows::page`] with `"total"`, the rows surfaced so far, and
+    /// `"partial":true`), in batches that double or every `every_ms`
+    /// milliseconds, then the count alone. A query with an aggregate or ORDER
+    /// BY has no row before its end and never calls it. Decoding the rows
+    /// reads their terms (a remote file pays that in requests), so keep
+    /// `wanted` to what is shown. `on_rows` must not call back into this graph.
+    #[allow(clippy::too_many_arguments)]
+    pub fn query_rows_stream(
+        &self,
+        query: &str,
+        reason: bool,
+        union_default: bool,
+        on_rows: &js_sys::Function,
+        wanted: usize,
+        every_ms: f64,
+    ) -> Result<QueryRows, JsValue> {
+        query_rows_streamed(
+            &self.rete,
+            query,
+            reason,
+            union_default,
+            false,
+            on_rows,
+            wanted,
+            every_ms,
+        )
     }
 
     /// Plan running `query` as chunks split by the values of `var` — see
@@ -991,14 +1073,26 @@ impl QueryRows {
         union_default: bool,
         remote: bool,
     ) -> Result<QueryRows, JsValue> {
-        let rows = rete_core::eval_select_rows(
-            rete,
-            query,
-            QueryOpts {
-                reason,
-                union_default_graph: union_default,
-            },
-        )
+        Self::run_with(rete, query, reason, union_default, remote, None)
+    }
+
+    /// [`run`](Self::run), handing the rows to `sink` as they surface.
+    fn run_with(
+        rete: &Rc<Rete>,
+        query: &str,
+        reason: bool,
+        union_default: bool,
+        remote: bool,
+        sink: Option<&mut dyn rete_core::RowSink>,
+    ) -> Result<QueryRows, JsValue> {
+        let opts = QueryOpts {
+            reason,
+            union_default_graph: union_default,
+        };
+        let rows = match sink {
+            Some(sink) => rete_core::eval_select_rows_streaming(rete, query, opts, sink),
+            None => rete_core::eval_select_rows(rete, query, opts),
+        }
         .map_err(err)?;
         Ok(QueryRows {
             rete: rete.clone(),
@@ -1006,6 +1100,60 @@ impl QueryRows {
             remote,
         })
     }
+}
+
+/// Hands a running SELECT's rows to a JS function (`query_rows_stream`): one
+/// JSON string per call, the envelope of [`QueryRows::page`] (`vars`, `rows`)
+/// with `"total"`, the rows surfaced so far, and `"partial":true`. The rows of
+/// successive calls are the result's first rows, in order; past `wanted` of
+/// them a call carries the count alone.
+struct JsRowSink<'f> {
+    on_rows: &'f js_sys::Function,
+    wanted: usize,
+    every_ms: f64,
+    last: f64,
+}
+
+impl rete_core::RowSink for JsRowSink<'_> {
+    fn wanted(&self) -> usize {
+        self.wanted
+    }
+    fn due(&mut self) -> bool {
+        js_sys::Date::now() - self.last >= self.every_ms
+    }
+    fn rows(&mut self, vars: &[String], rows: Vec<rete_core::Binding>, total: usize) {
+        let out = QueryOutput::Select(vars.to_vec(), rows);
+        let extra =
+            format!(r#","schemaVersion":{JSON_SCHEMA_VERSION},"total":{total},"partial":true"#);
+        let json = rete_core::results_envelope_json(&out, &extra);
+        // The rows are a preview of the result: a callback that throws does
+        // not end the query.
+        let _ = self
+            .on_rows
+            .call1(&JsValue::NULL, &JsValue::from_str(&json));
+        self.last = js_sys::Date::now();
+    }
+}
+
+/// [`QueryRows::run_with`] with a [`JsRowSink`] over `on_rows`.
+#[allow(clippy::too_many_arguments)]
+fn query_rows_streamed(
+    rete: &Rc<Rete>,
+    query: &str,
+    reason: bool,
+    union_default: bool,
+    remote: bool,
+    on_rows: &js_sys::Function,
+    wanted: usize,
+    every_ms: f64,
+) -> Result<QueryRows, JsValue> {
+    let mut sink = JsRowSink {
+        on_rows,
+        wanted,
+        every_ms,
+        last: js_sys::Date::now(),
+    };
+    QueryRows::run_with(rete, query, reason, union_default, remote, Some(&mut sink))
 }
 
 #[wasm_bindgen]
@@ -1487,6 +1635,40 @@ impl RemoteGraph {
     ) -> Result<QueryRows, JsValue> {
         self.rete.reset_load_failures();
         let rows = QueryRows::run(&self.rete, query, reason, union_default, true)?;
+        incomplete_guard(&self.rete, "query")?;
+        Ok(rows)
+    }
+
+    /// As [`query_rows`](Self::query_rows), handing the rows to `on_rows` while
+    /// the query runs, so a page can show them before it ends: `on_rows(json)`
+    /// gets the first `wanted` rows decoded (the envelope of
+    /// [`QueryRows::page`] with `"total"`, the rows surfaced so far, and
+    /// `"partial":true`), in batches that double or every `every_ms`
+    /// milliseconds, then the count alone. A query with an aggregate or ORDER
+    /// BY has no row before its end and never calls it. Decoding the rows
+    /// reads their terms (a remote file pays that in requests), so keep
+    /// `wanted` to what is shown. `on_rows` must not call back into this graph.
+    #[allow(clippy::too_many_arguments)]
+    pub fn query_rows_stream(
+        &self,
+        query: &str,
+        reason: bool,
+        union_default: bool,
+        on_rows: &js_sys::Function,
+        wanted: usize,
+        every_ms: f64,
+    ) -> Result<QueryRows, JsValue> {
+        self.rete.reset_load_failures();
+        let rows = query_rows_streamed(
+            &self.rete,
+            query,
+            reason,
+            union_default,
+            true,
+            on_rows,
+            wanted,
+            every_ms,
+        )?;
         incomplete_guard(&self.rete, "query")?;
         Ok(rows)
     }

@@ -578,6 +578,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><a href="python.html">Python</a></li>
         <li><a href="javascript.html" class="nav-current" aria-current="page">JavaScript</a></li>
         <li><a href="r.html">R</a></li>
+        <li><a href="duckdb.html">DuckDB</a></li>
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="integrations.md"><summary>Tools and integrations</summary><ul class="nav-sub"><li><a href="integrations.html">Overview</a></li>
         <li><a href="plaza-guide.html">Plaza</a></li>
@@ -706,6 +707,25 @@ only (ASK, CONSTRUCT and DESCRIBE throw); in the browser the same handle is
 <code>RemoteGraph.query_rows</code> / <code>Graph.query_rows</code> of the wasm engine, with
 <code>.vars()</code>, <code>.len()</code> and <code>.page(offset, limit)</code> (the page is the JSON envelope
 of <code>query</code>, plus <code>offset</code> and <code>total</code>).</p>
+<h3 id="rows-as-they-come-onrows">Rows as they come: <code>onRows</code></h3>
+<p>A query over a big remote file can read for a long time before it ends.
+<code>onRows</code> shows its first rows while it runs:</p>
+<pre><code class="language-js">const rows = g.queryRows(query, {
+  onRows: ({ vars, rows, total }) =&gt; show(vars, rows, total),
+  rows: 100,   // how many rows to hand over decoded (default 100)
+  every: 250,  // at most how often, in ms (default 250)
+});
+</code></pre>
+<p><code>onRows</code> gets the first <code>rows</code> rows decoded, as <code>page()</code> would return them,
+in batches that double (1, 2, 4, … rows) or that are <code>every</code> ms apart, then
+calls with <code>rows: []</code> and a growing <code>total</code>, the rows found so far. They are
+the result's first rows, in order, and the handle it returns is the same as
+without <code>onRows</code>. Decoding a row reads its terms, which a remote file pays in
+requests, so keep <code>rows</code> to what you show. A query with an aggregate or an
+<code>ORDER BY</code> has no row before it has read everything it needs, so it never
+calls <code>onRows</code>. The callback runs inside the query: it must not call back into
+the graph. In the browser engine this is <code>query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms)</code>, where <code>on_rows</code> gets each batch as
+a JSON string (the envelope of <code>page</code>, plus <code>total</code> and <code>"partial": true</code>).</p>
 <h3 id="why-did-a-filter-return-nothing-lastwarnings">Why did a FILTER return nothing? <code>lastWarnings()</code></h3>
 <p><code>CONTAINS(?s, "x")</code> on an IRI, <code>STRSTARTS(?year, "15")</code> on an <code>xsd:integer</code>,
 and <code>CONTAINS(?label, "x"@fr)</code> against an <code>@en</code> label are SPARQL <strong>type

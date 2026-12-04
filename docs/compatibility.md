@@ -525,36 +525,44 @@ once supported).
 What this is *not*: full openCypher (no writes/`CREATE`/`MERGE`, no `APOC`,
 no stored procedures) — the file is immutable and server-less by design.
 
-**Status: available as a prototype** via `rete cypher`. It is a translation
-layer, not a second engine: a small Cypher subset is parsed into an AST, emitted
-as an equivalent SPARQL `SELECT` string, and evaluated by the existing SPARQL
-engine — so it reuses the same BGP/join, property-path, and `FILTER` machinery.
+**Status: available as a prototype** via `rete cypher` and the playground's
+[Cypher tab](playground-guide.md#cypher). It is a translation layer, not a
+second engine: a small Cypher subset is parsed into an AST, emitted as an
+equivalent SPARQL `SELECT` string, and evaluated by the existing SPARQL engine,
+so it reuses the same BGP/join, property-path, and `FILTER` machinery. The CLI
+and the browser (`cypher_to_sparql` in the [Browser API](browser.md)) share one
+translator.
 
 ### Supported subset (read-only)
 
 ```text
-query      := MATCH patterns [WHERE conditions] RETURN items [LIMIT n]
+query      := MATCH patterns [WHERE conditions] RETURN items [LIMIT n] [";"]
 patterns   := pattern ("," pattern)*
 pattern    := node (rel node)*
-node       := "(" [var] [":" Label] ")"
-rel        := "-" "[" ":" REL ["*"] "]" "->"      (forward)
-            | "<-" "[" ":" REL ["*"] "]" "-"      (reverse)
+node       := "(" [var] [":" name] ")"
+rel        := "-" "[" ":" name ["*"] "]" "->"     (forward)
+            | "<-" "[" ":" name ["*"] "]" "-"     (reverse)
 conditions := condition (("AND" | "OR") condition)*
-condition  := var "." prop  OP  value             (property comparison)
+condition  := var "." name  OP  value             (property comparison)
             | var          "=" value              (node identity)
 OP         := "=" | "<>" | "!=" | "<" | "<=" | ">" | ">="
 value      := number | "string" | <iri>
 items      := item ("," item)*
-item       := var | var "." prop
+item       := var | var "." name
+name       := identifier | `quoted name` | `full IRI` | <iri>
 ```
+
+`//` starts a comment that runs to the end of the line. A variable used in
+`WHERE` or `RETURN` must appear in `MATCH`.
 
 Variable-length `-[:REL*]->` lowers to the SPARQL property path `REL+`
 (**one-or-more**) for the prototype; bounded forms (`*N..M`) are not supported.
 
 ### Name → IRI convention
 
-A bare label/relationship/property name `X` maps to `<BASE + X>`, where `BASE`
-defaults to `http://ex/` and is overridable with `--base`. With the default base:
+In the CLI, a bare label/relationship/property name `X` maps to `<BASE + X>`,
+where `BASE` defaults to `http://ex/` and is overridable with `--base`. With the
+default base:
 
 | Cypher | Emitted SPARQL |
 |---|---|
@@ -563,10 +571,26 @@ defaults to `http://ex/` and is overridable with `--base`. With the default base
 | `a.name` | `?a <http://ex/name> ?a_name` |
 | `(a)-[:dependsOn*]->(b)` | `?a <http://ex/dependsOn>+ ?b` |
 
+The playground looks names up in the open file's schema instead. A label
+matches a class, and a relationship type or property matches a predicate, by
+local name (the part after the last `#`, `/` or `:`) or by its label: exact
+first, then ignoring case and punctuation. A name that matches nothing, or more
+than one term, is an error that lists what the schema has. In both modes a
+backticked full IRI (`` (n:`http://xmlns.com/foaf/0.1/Person`) ``) or an
+`<iri>` is used as written.
+
+### What a match returns
+
+A node is anything with at least one outgoing triple. `MATCH (n) RETURN n`,
+a node with no label, relationship or property, is anchored on `?n ?p ?o` and
+the query becomes `SELECT DISTINCT`, so each node comes back once. Text
+comparisons compare the lexical form (`STR(?v) = "Alice"`), so `"Alice"@en`
+matches `"Alice"`, as a property graph's plain string would.
+
 ### Out of scope (rejected with a clear error, never a panic)
 
 Writes (`CREATE` / `MERGE` / `SET` / `DELETE`), `OPTIONAL MATCH`, `WITH`,
-aggregations, `RETURN *`, relationship variables/properties
+aggregations, `AS`, `ORDER BY`, `RETURN *`, relationship variables/properties
 (`[r:REL {since: 2020}]`), and multiple labels per node. These genuinely depend
 on LPG features (relationship properties) or write/aggregation semantics outside
 this prototype's scope.

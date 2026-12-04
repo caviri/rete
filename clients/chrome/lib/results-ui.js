@@ -153,6 +153,9 @@
     el.append(note);
     function update() {
       const m = ex.model;
+      // no rows to filter (an ASK, a file being opened, a query not run yet): the bar is hidden, not drawn from nothing
+      el.hidden = !m;
+      if (!m) { progress.textContent = ""; chips.textContent = ""; note.hidden = true; return; }
       if (document.activeElement !== input && input.value !== m.q) input.value = m.q;
       const loaded = m.rows.length, shown = m.active() ? m.view().length : loaded;
       count.textContent = !ex.useModel() ? (m.total != null ? `${num(m.total)} rows` : `${num(loaded)} rows`) : m.total != null && !m.complete ? `${num(shown)} of ${num(loaded)} loaded rows` : `${num(shown)} of ${num(loaded)} rows`;

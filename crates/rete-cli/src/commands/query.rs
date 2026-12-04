@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::commands::range_source::{open_local_budget, open_local_query, query_budget};
 use crate::commands::render::{print_query_output, print_query_output_warned};
-use crate::cypher;
+use rete_core::cypher;
 
 /// Query a triple pattern: unspecified positions are variables, terms match as
 /// canonical N-Triples tokens.

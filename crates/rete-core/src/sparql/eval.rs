@@ -723,11 +723,17 @@ pub(super) fn run_select(rete: &Rete, sel: &Select) -> (Vec<String>, Vec<Binding
 /// row as dictionary ids (and computed strings) with nothing decoded yet.
 /// ORDER BY has decoded its sort keys unless they sort as ids (a plain variable of an order-exact group of a 0x08 file), and nothing else has been decoded.
 /// Decoding is [`crate::sparql::SelectRows::page`].
-pub(super) fn run_select_ids(rete: &Rete, sel: &Select) -> super::SelectRows {
+/// With a `sink`, the rows are also handed over as they surface
+/// ([`super::RowSink`]).
+pub(super) fn run_select_ids(
+    rete: &Rete,
+    sel: &Select,
+    sink: Option<&mut dyn super::RowSink>,
+) -> super::SelectRows {
     let ctx = query_ctx(rete, sel);
     // No decode-ahead: it exists for a LIMIT-bounded scan, and here nothing is
     // decoded until a page is asked for.
-    let raw = select_rows(&ctx, sel);
+    let raw = select_rows_sink(&ctx, sel, sink);
     // The columns: the projection, or for `SELECT *` every variable some row
     // binds, in name order (the order of the JSON envelope of `SELECT *`).
     let (vars, cols): (Vec<String>, Vec<Option<usize>>) = if sel.project.is_empty() {
@@ -765,9 +771,14 @@ pub(super) fn run_select_ids(rete: &Rete, sel: &Select) -> super::SelectRows {
 /// query directly — dictionary ids stay ids — instead of resolving every
 /// value to a string and canonicalizing it back.
 fn select_rows(ctx: &Ctx, sel: &Select) -> Vec<Row> {
+    select_rows_sink(ctx, sel, None)
+}
+
+/// [`select_rows`], handing the rows to `sink` as they surface.
+fn select_rows_sink(ctx: &Ctx, sel: &Select, sink: Option<&mut dyn super::RowSink>) -> Vec<Row> {
     let mut merged = None;
     let active = active_index(ctx.rete, sel, &mut merged);
-    select_rows_on(ctx, sel, active, sel.from_named.as_deref())
+    select_rows_on_sink(ctx, sel, active, sel.from_named.as_deref(), sink)
 }
 
 /// [`select_rows`] against a given active graph: the query's own dataset for a
@@ -778,6 +789,17 @@ fn select_rows(ctx: &Ctx, sel: &Select) -> Vec<Row> {
 /// union. Evaluating it on the file's default graph instead made
 /// `GRAPH <g> { { SELECT … } }` read the wrong graph.
 fn select_rows_on(ctx: &Ctx, sel: &Select, active: &GraphIndex, nf: Option<&[String]>) -> Vec<Row> {
+    select_rows_on_sink(ctx, sel, active, nf, None)
+}
+
+/// [`select_rows_on`], handing the rows to `sink` as they surface.
+fn select_rows_on_sink(
+    ctx: &Ctx,
+    sel: &Select,
+    active: &GraphIndex,
+    nf: Option<&[String]>,
+    sink: Option<&mut dyn super::RowSink>,
+) -> Vec<Row> {
     // A pure LIMIT/OFFSET (no ORDER BY/DISTINCT/aggregate/HAVING, which all
     // consume their input fully) bounds how many rows the pipeline will pull â€”
     // joins below may switch to index probing. BIND only adds columns.
@@ -801,10 +823,10 @@ fn select_rows_on(ctx: &Ctx, sel: &Select, active: &GraphIndex, nf: Option<&[Str
         .as_ref()
         .and_then(|g| super::par_agg::aggregate_shards(ctx, sel, active, nf, g));
     match grouped {
-        Some(rows) => finish_select_rows(ctx, active, sel, Box::new(rows.into_iter()), true),
+        Some(rows) => finish_select_rows(ctx, active, sel, Box::new(rows.into_iter()), true, sink),
         None => {
             let source = eval_plan_iter(ctx, active, nf, &sel.plan);
-            finish_select_rows(ctx, active, sel, source, false)
+            finish_select_rows(ctx, active, sel, source, false, sink)
         }
     }
 }
@@ -820,19 +842,20 @@ fn finish_select<'a, 'q>(
     sel: &'q Select,
     source: RowIter<'q>,
 ) -> (Vec<String>, Vec<Binding>) {
-    let raw = finish_select_rows(ctx, active, sel, source, false);
+    let raw = finish_select_rows(ctx, active, sel, source, false, None);
     (sel.project.clone(), resolve_rows(ctx, sel, raw))
 }
 
 /// [`finish_select`]'s modifier pipeline, ending at the sliced rows.
 /// `grouped`: `source` is already the group rows (the aggregation ran on
-/// several threads).
+/// several threads). `sink`: hand the rows over as they surface too.
 fn finish_select_rows<'a, 'q>(
     ctx: &'q Ctx<'a>,
     active: &'q GraphIndex,
     sel: &'q Select,
     source: RowIter<'q>,
     grouped: bool,
+    sink: Option<&mut dyn super::RowSink>,
 ) -> Vec<Row> {
     // Source rows: aggregation is blocking; everything else streams.
     let mut source: RowIter<'q> = match &sel.group {
@@ -908,10 +931,78 @@ fn finish_select_rows<'a, 'q>(
     // (coalesced) range reads instead of one fetch per distinct output term,
     // which over a remote file is the difference between a few requests and
     // hundreds. Then resolve only the surviving rows' projected values.
-    source
+    let sliced = source
         .skip(sel.offset)
-        .take(sel.limit.unwrap_or(usize::MAX))
-        .collect()
+        .take(sel.limit.unwrap_or(usize::MAX));
+    match sink {
+        // Aggregation and ORDER BY surface no row before they have seen them
+        // all: there is nothing to hand over early.
+        Some(sink) if sel.group.is_none() && sel.order.is_empty() => {
+            stream_rows(ctx, sel, sliced, sink)
+        }
+        _ => sliced.collect(),
+    }
+}
+
+/// Past the rows a [`super::RowSink`] wants decoded, how many rows surface
+/// between two questions to it (`due` reads the caller's clock).
+const STREAM_COUNT_EVERY: usize = 256;
+
+/// Collect the sliced rows as [`finish_select_rows`] does, handing them to
+/// `sink` as they surface: the first `sink.wanted()` decoded, in batches that
+/// at least double (1, 2, 4, … rows; a batch is one round of dictionary
+/// reads, so a fast scan costs a handful of rounds) or that the sink says are
+/// due (its clock: a slow scan shows each row when it comes), then the count
+/// alone. The rows are the same, in the same order, as without a sink.
+fn stream_rows(
+    ctx: &Ctx,
+    sel: &Select,
+    rows: impl Iterator<Item = Row>,
+    sink: &mut dyn super::RowSink,
+) -> Vec<Row> {
+    let wanted = sink.wanted();
+    let mut out: Vec<Row> = Vec::new();
+    // Rows handed over decoded, and for `SELECT *` the slots bound in them
+    // (the batch's variables).
+    let mut sent = 0;
+    let mut bound = vec![false; ctx.slots.len()];
+    for row in rows {
+        out.push(row);
+        let n = out.len();
+        let flush = if n <= wanted {
+            n >= 2 * sent || sink.due()
+        } else {
+            n.is_multiple_of(STREAM_COUNT_EVERY) && sink.due()
+        };
+        if !flush {
+            continue;
+        }
+        let end = n.min(wanted);
+        let batch = out[sent..end].to_vec();
+        for r in &batch {
+            for (i, v) in r.iter().enumerate() {
+                bound[i] |= v.is_some();
+            }
+        }
+        let vars: Vec<String> = if sel.project.is_empty() {
+            let mut named: Vec<String> = (0..bound.len())
+                .filter(|&i| bound[i])
+                .map(|i| ctx.slots.name(i).to_string())
+                .collect();
+            named.sort();
+            named
+        } else {
+            sel.project.clone()
+        };
+        let decoded = if batch.is_empty() {
+            Vec::new()
+        } else {
+            resolve_rows(ctx, sel, batch)
+        };
+        sink.rows(&vars, decoded, n);
+        sent = end;
+    }
+    out
 }
 
 /// Resolve a SELECT's sliced rows to named-term bindings: the projected

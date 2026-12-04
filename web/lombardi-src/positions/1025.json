@@ -1,0 +1,544 @@
+{
+ "networkId": "1025",
+ "image": {
+  "width": 2000,
+  "height": 1556
+ },
+ "paper": "#ebe8de",
+ "nodes": [
+  {
+   "id": "696",
+   "name": "Space Research Corp - US/Canada -",
+   "x": 517,
+   "y": 388
+  },
+  {
+   "id": "11064",
+   "name": "First Penn Bank - Phila -",
+   "x": 714,
+   "y": 265
+  },
+  {
+   "id": "739",
+   "name": "Volkskas Bank - Pretoria -",
+   "x": 1062,
+   "y": 268
+  },
+  {
+   "id": "744",
+   "name": "Armscor of South Africa - Pretoria -",
+   "x": 1266,
+   "y": 388
+  },
+  {
+   "id": "11066",
+   "name": "Commercial Credit Corp - Canada -",
+   "x": 697,
+   "y": 397
+  },
+  {
+   "id": "11068",
+   "name": "Gerry Bull founder, chmn",
+   "x": 835,
+   "y": 440
+  },
+  {
+   "id": "11699",
+   "name": "1980: plead guilty to arms smuggling; 6 months in prison/2",
+   "x": 925,
+   "y": 342
+  },
+  {
+   "id": "11743",
+   "name": "1980: plead guilty to arms smuggling; 6 months in prison/1",
+   "x": 290,
+   "y": 1020
+  },
+  {
+   "id": "11058",
+   "name": "Stanley Pottinger",
+   "x": 527,
+   "y": 192
+  },
+  {
+   "id": "11060",
+   "name": "Sterling Cole dir IAEC",
+   "x": 600,
+   "y": 195
+  },
+  {
+   "id": "11062",
+   "name": "Robert Bennett",
+   "x": 680,
+   "y": 193
+  },
+  {
+   "id": "745",
+   "name": "Col. P.M. Lombard",
+   "x": 1100,
+   "y": 190
+  },
+  {
+   "id": "11802",
+   "name": "Deny Zeederberg",
+   "x": 1172,
+   "y": 190
+  },
+  {
+   "id": "742",
+   "name": "Piet Smith",
+   "x": 1250,
+   "y": 190
+  },
+  {
+   "id": "741",
+   "name": "Cmdt. Piet Marais",
+   "x": 1320,
+   "y": 190
+  },
+  {
+   "id": "11195",
+   "name": "P.W. Botha pm 1978-84",
+   "x": 980,
+   "y": 425
+  },
+  {
+   "id": "736",
+   "name": "South African Defense Ministry",
+   "x": 1127,
+   "y": 432
+  },
+  {
+   "id": "11191",
+   "name": "Holden Roberto cmdr. Angolan FNLA",
+   "x": 1085,
+   "y": 500
+  },
+  {
+   "id": "737",
+   "name": "Mobutu Sese Seko r. Zaire 1964-",
+   "x": 965,
+   "y": 510
+  },
+  {
+   "id": "11184",
+   "name": "P&E Eustice Ltd. - J'berg -",
+   "x": 1128,
+   "y": 527
+  },
+  {
+   "id": "729",
+   "name": "Int'l Signal & Control - Penn -",
+   "x": 1190,
+   "y": 550
+  },
+  {
+   "id": "728",
+   "name": "James Guerin",
+   "x": 1140,
+   "y": 605
+  },
+  {
+   "id": "733",
+   "name": "Cementation Engineers - J'berg -",
+   "x": 1038,
+   "y": 575
+  },
+  {
+   "id": "95",
+   "name": "Mark Thatcher",
+   "x": 940,
+   "y": 578
+  },
+  {
+   "id": "730",
+   "name": "M.J. Smith",
+   "x": 895,
+   "y": 632
+  },
+  {
+   "id": "731",
+   "name": "J. Swart",
+   "x": 1045,
+   "y": 670
+  },
+  {
+   "id": "11155",
+   "name": "Atlas Aircraft Corp - So Afr. -",
+   "x": 1000,
+   "y": 713
+  },
+  {
+   "id": "11089",
+   "name": "Frank Nel",
+   "x": 1088,
+   "y": 720
+  },
+  {
+   "id": "732",
+   "name": "Steve Adams",
+   "x": 905,
+   "y": 765
+  },
+  {
+   "id": "721",
+   "name": "Jacobus Coetzee",
+   "x": 1295,
+   "y": 722
+  },
+  {
+   "id": "11178",
+   "name": "Credite Bank - Antwerp -",
+   "x": 1396,
+   "y": 660
+  },
+  {
+   "id": "703",
+   "name": "SIDEM",
+   "x": 1407,
+   "y": 752
+  },
+  {
+   "id": "718",
+   "name": "Commerce Int'l - Brussels -",
+   "x": 1372,
+   "y": 780
+  },
+  {
+   "id": "11173",
+   "name": "Tampella Industries - Helsinki -",
+   "x": 1378,
+   "y": 855
+  },
+  {
+   "id": "11175",
+   "name": "Heckler und Koch - Oberndorf - W Ger",
+   "x": 1378,
+   "y": 940
+  },
+  {
+   "id": "11170",
+   "name": "John Clancey CIA c. 1970s",
+   "x": 1325,
+   "y": 885
+  },
+  {
+   "id": "719",
+   "name": "Colet Trading Est. - Liecht -",
+   "x": 1260,
+   "y": 950
+  },
+  {
+   "id": "11166",
+   "name": "1979: target of US Customs probe",
+   "x": 1390,
+   "y": 1100
+  },
+  {
+   "id": "11806",
+   "name": "1981: target of US Customs probe",
+   "x": 1410,
+   "y": 495
+  },
+  {
+   "id": "11125",
+   "name": "1979: target of US Customs probe; co dissolved; paid $100k fine",
+   "x": 360,
+   "y": 500
+  },
+  {
+   "id": "657",
+   "name": "1980: target of US Customs probe",
+   "x": 275,
+   "y": 860
+  },
+  {
+   "id": "11809",
+   "name": "1978: died after mysterious fall down staircase",
+   "x": 1300,
+   "y": 1310
+  },
+  {
+   "id": "708",
+   "name": "Joseph Severin",
+   "x": 1180,
+   "y": 1165
+  },
+  {
+   "id": "722",
+   "name": "South African Marine - NY -",
+   "x": 1060,
+   "y": 910
+  },
+  {
+   "id": "11098",
+   "name": "Globus Reitcrai - Hamburg -",
+   "x": 835,
+   "y": 945
+  },
+  {
+   "id": "11093",
+   "name": "Barreros Hermanos Int'l - Barcelona -",
+   "x": 770,
+   "y": 880
+  },
+  {
+   "id": "677",
+   "name": "Canadian Technical Industries",
+   "x": 730,
+   "y": 800
+  },
+  {
+   "id": "676",
+   "name": "Patrick Giles",
+   "x": 635,
+   "y": 830
+  },
+  {
+   "id": "724",
+   "name": "Space Capital Int'l - Amsterdam -",
+   "x": 883,
+   "y": 832
+  },
+  {
+   "id": "720",
+   "name": "Sommerset Chemicals - So Afr -",
+   "x": 1293,
+   "y": 808
+  },
+  {
+   "id": "706",
+   "name": "Jack Frost",
+   "x": 1235,
+   "y": 1030
+  },
+  {
+   "id": "11148",
+   "name": "FFE Int'l - Belgium -",
+   "x": 1160,
+   "y": 1108
+  },
+  {
+   "id": "707",
+   "name": "Jacques Heymann",
+   "x": 1130,
+   "y": 1030
+  },
+  {
+   "id": "11102",
+   "name": "Poudreries Reunis de Belgique - Brussels -",
+   "x": 1010,
+   "y": 1050
+  },
+  {
+   "id": "11112",
+   "name": "H&amp;FI - Belgium -",
+   "x": 963,
+   "y": 1180
+  },
+  {
+   "id": "704",
+   "name": "Colet Trading Est. - Canada -",
+   "x": 805,
+   "y": 1120
+  },
+  {
+   "id": "667",
+   "name": "SRC Int'l - Brussels -",
+   "x": 653,
+   "y": 1135
+  },
+  {
+   "id": "665",
+   "name": "Luis Palacio",
+   "x": 612,
+   "y": 1085
+  },
+  {
+   "id": "668",
+   "name": "Paul Rigo",
+   "x": 718,
+   "y": 1075
+  },
+  {
+   "id": "666",
+   "name": "Explosives Rio Tinto - Spain -",
+   "x": 730,
+   "y": 1198
+  },
+  {
+   "id": "711",
+   "name": "Saad Gabr",
+   "x": 908,
+   "y": 1115
+  },
+  {
+   "id": "712",
+   "name": "Shaul Eisenberg",
+   "x": 815,
+   "y": 1230
+  },
+  {
+   "id": "713",
+   "name": "Dov Peleg",
+   "x": 950,
+   "y": 1225
+  },
+  {
+   "id": "714",
+   "name": "Yitzhak Rabin",
+   "x": 1073,
+   "y": 1195
+  },
+  {
+   "id": "715",
+   "name": "Israel Defense Ministry",
+   "x": 993,
+   "y": 1272
+  },
+  {
+   "id": "11116",
+   "name": "Israel Military Industries - Tel Aviv -",
+   "x": 885,
+   "y": 1310
+  },
+  {
+   "id": "11118",
+   "name": "Eurometaal BV - Holland -",
+   "x": 463,
+   "y": 1025
+  },
+  {
+   "id": "671",
+   "name": "Eurosystems - Brussels -",
+   "x": 647,
+   "y": 970
+  },
+  {
+   "id": "670",
+   "name": "Saudi National Guard",
+   "x": 560,
+   "y": 888
+  },
+  {
+   "id": "11140",
+   "name": "Societe Generale de Belgique - Brussels -",
+   "x": 752,
+   "y": 1022
+  },
+  {
+   "id": "11142",
+   "name": "Gechem - Brussels -",
+   "x": 885,
+   "y": 1040
+  },
+  {
+   "id": "673",
+   "name": "Jean Duronsoy",
+   "x": 770,
+   "y": 965
+  },
+  {
+   "id": "660",
+   "name": "Dutch Defense Ministry",
+   "x": 376,
+   "y": 672
+  },
+  {
+   "id": "11123",
+   "name": "SRC/US - N.Tray Vt -",
+   "x": 350,
+   "y": 833
+  },
+  {
+   "id": "11127",
+   "name": "Rodgers Gregory",
+   "x": 455,
+   "y": 905
+  },
+  {
+   "id": "11130",
+   "name": "Chamberlain Manufactoring - Scranton -",
+   "x": 403,
+   "y": 965
+  },
+  {
+   "id": "659",
+   "name": "Paragon Holdings - Caymans -",
+   "x": 433,
+   "y": 765
+  },
+  {
+   "id": "725",
+   "name": "Shefford Electronics - Quebec -",
+   "x": 680,
+   "y": 710
+  },
+  {
+   "id": "678",
+   "name": "Klaus Urbatzka",
+   "x": 770,
+   "y": 718
+  },
+  {
+   "id": "11085",
+   "name": "Seagrams Corp - Montreal -",
+   "x": 845,
+   "y": 677
+  },
+  {
+   "id": "11081",
+   "name": "EDPER Corp - Canada -",
+   "x": 693,
+   "y": 630
+  },
+  {
+   "id": "679",
+   "name": "Ed Bronfman",
+   "x": 765,
+   "y": 602
+  },
+  {
+   "id": "681",
+   "name": "Peter Bronfman",
+   "x": 795,
+   "y": 628
+  },
+  {
+   "id": "11079",
+   "name": "Arthur Cockwell",
+   "x": 690,
+   "y": 553
+  },
+  {
+   "id": "11077",
+   "name": "Great West Saddlery - Canada -",
+   "x": 590,
+   "y": 533
+  },
+  {
+   "id": "11074",
+   "name": "Arthur D. Little Co. Cambridge Mass",
+   "x": 768,
+   "y": 530
+  },
+  {
+   "id": "685",
+   "name": "Gen. James Gavin",
+   "x": 865,
+   "y": 545
+  },
+  {
+   "id": "687",
+   "name": "Jean de Valpine",
+   "x": 780,
+   "y": 497
+  },
+  {
+   "id": "688",
+   "name": "Memorial Drive Trust",
+   "x": 670,
+   "y": 497
+  }
+ ]
+}

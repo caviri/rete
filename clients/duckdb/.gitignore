@@ -1,0 +1,5 @@
+/target/
+/build/
+/configure/
+/test/data/*.rete
+duckdb_unittest_tempdir/
