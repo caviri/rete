@@ -546,7 +546,9 @@ fn the_record_has_a_peak_rss_for_every_phase() {
         .collect();
     let joined = phases.join(" ");
     for p in ["parse+chunk", "dictionary", "index_permutations"] {
-        let at = joined.find(p).unwrap_or_else(|| panic!("no {p} in {joined}"));
+        let at = joined
+            .find(p)
+            .unwrap_or_else(|| panic!("no {p} in {joined}"));
         let rest = &joined[at..];
         let end = rest.find(" · ").unwrap_or(rest.len());
         assert!(rest[..end].contains("(peak "), "{p} has no peak: {joined}");

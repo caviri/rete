@@ -1223,7 +1223,6 @@ fn link_or_copy(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::copy(src, dst).map(|_| ())
 }
 
-
 /// Write `name` in `dir` whole and synced, as a **new file** (a temporary name
 /// renamed over the old one): a checkpoint keeps a second hard link to the
 /// file it named, so rewriting it in place would change the checkpoint's copy.
