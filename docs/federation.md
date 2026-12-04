@@ -66,6 +66,11 @@ rete federate a.rete b.rete --disjoint --query '
   GROUP BY ?kind ORDER BY DESC(?n) LIMIT 3'
 ```
 
+From a program, the same routing, merge and modifier rules are
+`rete_core::federate` (Rust) and `rete.federate` (Python, see
+[Python](python.md#federation)); the caller opens each source. Python takes
+`disjoint=` for the `--disjoint` flag.
+
 ## Routing / pruning (default on)
 
 Before evaluating, `federate` reads each source's **predicate set** cheaply from

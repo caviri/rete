@@ -154,6 +154,20 @@ SPARQL 1.1 `SERVICE` works out of the box: join a `.rete` file against any
 public SPARQL endpoint (Wikidata, DBpedia, …) in one query. See
 [Federated queries](federation.md).
 
+To run one query over several `.rete` files, use `rete.federate`. Sources are
+open graphs or anything `rete.open` takes:
+
+```python
+fed = rete.federate([rete.open("a.rete"), "https://example.org/b.rete"], query)
+fed.result    # merged rows, shaped like Graph.query()
+fed.sources   # per source: name, pruned, contributed
+```
+
+It is the same union federation as `rete federate`: no joins across sources;
+`ORDER BY`, `LIMIT` and `OFFSET` apply to the merged rows; `COUNT` and `SUM`
+merge only with `disjoint=True`; what cannot merge raises `ValueError`. See
+[Federated queries](federation.md#solution-modifiers-and-aggregates).
+
 ## Build `.rete` files from Python
 
 `rete.build()` produces a complete file image, ready to `open()`, save, or
@@ -384,7 +398,7 @@ any CORS-enabled host.
 | Browser Python (Pyodide) | ✅ 0.2.0 | JupyterLite / marimo WASM; no SERVICE, sequential fetches |
 | SHACL validation | ✅ 0.2.2 | `shacl()` — lazy over shape targets |
 | Reachability / communities / provenance (`why`) | ⏳ | planned bindings |
-| Multi-shard federated open | ⏳ | planned |
+| Federation over several files | ✅ | `rete.federate()`; Java, R and wasm still use the CLI |
 | Writes / SPARQL UPDATE | — | `.rete` is immutable; use [`rete serve`](cli.md) |
 
 ## For contributors

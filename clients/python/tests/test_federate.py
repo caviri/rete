@@ -66,9 +66,10 @@ def test_count_needs_disjoint(graphs):
 
 def test_unmergeable_aggregate_is_refused(graphs):
     q = f"SELECT (AVG(?a) AS ?m) WHERE {{ ?s <{EX}age> ?a }}"
+    # Routing would prune the source without `age`, leaving one source to answer.
     with pytest.raises(ValueError):
-        rete.federate(graphs[:2], q)
-    assert rete.federate(graphs[:1], q).result is not None
+        rete.federate(graphs[:2], q, route=False)
+    assert rete.federate(graphs[:2], q).result is not None
 
 
 def test_bad_query_raises(graphs):
