@@ -88,7 +88,7 @@ test("a slow remote file: the bytes read show while a query runs, Stop ends it, 
 
 test("a slow query shows its first rows while it runs; after Stop they stay; the result replaces them", async () => {
   const page = await h.openViewer({ src: `${h.base}/big-stream.rete`, name: "big.rete", host: "url" });
-  await h.visible(page, "table td", 120000, "the first rows");
+  await h.until(page, () => !!document.querySelector("table td") && !document.querySelector("[data-rl=running]"), 120000, "the first rows");
   const scan = (w) => `SELECT ?s ?o WHERE { ?s <http://example.org/v> ?o FILTER(CONTAINS(?o, "${w}")) }`;
   await h.runQuery(page, scan("ab"));
   await h.until(page, () => document.querySelectorAll('[data-rl="stream"] tbody tr').length >= 20 && !!document.querySelector("[data-rl=running]"), 30000, "streamed rows");
@@ -98,9 +98,17 @@ test("a slow query shows its first rows while it runs; after Stop they stay; the
   await h.visible(page, "[data-rl=stopped-rows] table td", 5000, "the rows kept after Stop");
   assert.match(await h.text(page, "[data-rl=stopped-rows]"), /The first [\d,]+ rows the query found before it was stopped/);
   assert.ok((await h.count(page, "[data-rl=stopped-rows] tbody tr")) >= 20);
+  // watch from inside the page: on a loaded machine the scan can end between two polls from here
+  await page.evaluate(() => {
+    window.__early = null;
+    const look = () => { const td = document.querySelector('[data-rl="stream"] tbody tr td'); if (td && !window.__early) window.__early = { first: td.textContent, running: !!document.querySelector("[data-rl=running]") }; };
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
   await h.runQuery(page, scan("zz"));
-  await h.visible(page, '[data-rl="stream"] table td', 20000, "streamed rows of the next scan");
-  const firstEarly = await h.text(page, '[data-rl="stream"] tbody tr td');
+  await h.until(page, () => !!window.__early, 20000, "streamed rows of the next scan");
+  const early = await page.evaluate(() => window.__early);
+  assert.ok(early.running, "the rows show while the query still runs");
+  const firstEarly = early.first;
   await h.until(page, () => !document.querySelector("[data-rl=running]") && !!document.querySelector("table td"), 120000, "the result");
   assert.equal(await h.count(page, '[data-rl="stream"]'), 0, "the result replaced the streamed rows");
   assert.equal(await h.text(page, "table tbody tr td"), firstEarly, "the streamed rows were the result's first rows");
