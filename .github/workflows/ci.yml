@@ -281,6 +281,25 @@ jobs:
             -v "$PWD:/work" -w /work "${{ needs.image.outputs.tag }}" \
             sh -lc 'git config --global --add safe.directory /work && bash scripts/release_check.sh quality'
 
+  windows:
+    name: windows (CLI tests, native)
+    # Everything else here runs in the Linux dev image. This is the one place a
+    # native Windows build is exercised: the CLI's main-thread stack, SQLite's
+    # WAL and its shared-memory file, and replacing files that another process
+    # has open all behave differently there.
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - name: Rust toolchain
+        run: rustup toolchain install 1.92.0 --profile minimal && rustup default 1.92.0
+      - name: rete --version runs in a debug build
+        run: cargo run --locked -p rete-cli -- --version
+      - name: local, serve and manifest suites
+        run: cargo test --locked -p rete-cli --test local_cli --test serve_cli --test manifest_cli
+
   interop:
     name: Oxigraph interop
     # `rete export --format nq` names a grammar. This is the job that checks it
