@@ -20,7 +20,7 @@ one with a "**+ Add source**" button, each source range-queried lazily.
 ## Why federation works at the term level
 
 <figure class="fig-right">
-  <img src="img/federation.svg" alt="How rete federate answers one SPARQL query from several .rete files. The router first reads each file's predicate set from its summary — a few hundred bytes, never the triple index — and skips any file whose predicates cannot match the query. The surviving files each run the query with the ordinary single-file engine and return term-level rows. Those rows are then unioned and deduplicated. The merge has to happen on strings because every file has its own dictionary, so the integer ID 42 in one file has nothing to do with ID 42 in another.">
+  <img src="img/federation.svg" alt="How rete federate answers one SPARQL query from several .rete files. The router first reads each file's predicate set from its summary — a few hundred bytes, never the triple index — and skips any file whose predicates cannot match the query. The surviving files each run the query with the ordinary single-file engine and return term-level rows. Those rows are then merged. The merge has to happen on strings because every file has its own dictionary, so the integer ID 42 in one file has nothing to do with ID 42 in another.">
   <figcaption>Each file keeps its own dictionary; the router sends each pattern only to files holding its predicate, then results merge at the term level.</figcaption>
 </figure>
 
@@ -41,21 +41,40 @@ shard produces whole, self-contained answer rows.
 
 | Query form  | Merge across sources                              |
 |-------------|---------------------------------------------------|
-| `SELECT`    | **Union** of solution rows, **deduped** (identical rows collapse), then `ORDER BY`, `OFFSET` and `LIMIT` applied to the merged rows; aggregates merged as described [below](#solution-modifiers-and-aggregates). Without `ORDER BY`: source order, then within-source order. |
+| `SELECT`    | **Union** of solution rows as a **bag**: see [Duplicate rows](#duplicate-rows) for when equal rows collapse. Then `ORDER BY`, `OFFSET` and `LIMIT` are applied to the merged rows; aggregates merged as described [below](#solution-modifiers-and-aggregates). Without `ORDER BY`: source order, then within-source order. |
 | `ASK`       | **Logical OR** — true if any source matches.      |
-| `CONSTRUCT` | **Union** of constructed triples, **deduped**.    |
+| `CONSTRUCT` | **Union** of constructed triples, a **set** (a triple is reported once).    |
 
-Dedup is over the projected variables for `SELECT *` it is over all bound
-variables. A row that appears in two shards (e.g. a node that cites the target
-and shows up in two files) is reported once.
+### Duplicate rows
+
+A `SELECT` without `DISTINCT` is a **bag**, as it is on one file: two people named
+"Ana" in one source are two rows, and a federation over that one source answers
+exactly as the direct query. What federation has to decide is the *same row coming
+from different sources*, and it follows what you told it:
+
+| The query / the flag | The same row in several sources | Why |
+|---|---|---|
+| `SELECT DISTINCT` (or `REDUCED`) | **one row**, across every source | the query asked for a set |
+| no `DISTINCT`, `--disjoint` | **added**: a plain bag union, nothing removed | you declared that no triple is stored in two sources, so equal rows are different solutions |
+| no `DISTINCT`, default | the **largest** of its counts over the sources | the sources may overlap (the same triple in two files), and this is what one graph holding all of them would answer, without ever undercounting a source |
+
+So with `a` holding "Ana" twice and `b` holding it three times, the default answers
+three rows, `--disjoint` five and `DISTINCT` one. A shard whose data is genuinely
+disjoint but not declared so can undercount equal rows from different shards; say
+`--disjoint` and they are all kept. The rule is applied row by row over the
+projected variables (`SELECT *`: over all bound variables); `ORDER BY` and `LIMIT`
+see the merged bag, and the `LIMIT` sent to each source needs no `DISTINCT` of its
+own, since a source's first `offset+limit` rows are enough for either rule. An
+aggregate's per-source rows are never merged by equality (two sources can each count 5);
+see below. `CONSTRUCT` is a set of triples whatever the flags.
 
 ## Solution modifiers and aggregates
 
 When more than one source is queried, the query's solution modifiers are applied to the **merged** rows, not per source:
 
 - **`ORDER BY`** sorts the merged rows, in the same order as a single file (numbers by value, unbound first). Each key must be a variable the query projects; an expression is refused (bind it with `(expr AS ?k)` and order by `?k`).
-- **`OFFSET` / `LIMIT`** cut the merged rows. `LIMIT n OFFSET m` is also sent to each source as `LIMIT n+m` (with `DISTINCT`, since rows are merged as a set), an upper bound: no source can contribute more rows than that to the final answer. `OFFSET` without `LIMIT` is applied after the merge only.
-- **`DISTINCT`** (and, as before, every merge) removes rows repeated across sources.
+- **`OFFSET` / `LIMIT`** cut the merged rows. `LIMIT n OFFSET m` is also sent to each source as `LIMIT n+m` (with `DISTINCT` only if the query has it), an upper bound: no source can contribute more rows than that to the final answer. `OFFSET` without `LIMIT` is applied after the merge only.
+- **`DISTINCT`** (and `REDUCED`) removes rows repeated across sources too: see [Duplicate rows](#duplicate-rows).
 - **Aggregates**: `MIN` and `MAX` merge exactly. `COUNT(…)` and `SUM(…)` add each source's total per `GROUP BY` key, which counts a triple stored in two sources twice, so they are merged only with **`--disjoint`** (the sources share no triple) and refused without it. `AVG`, `SAMPLE`, `GROUP_CONCAT`, `COUNT(DISTINCT …)`, `HAVING`, and an expression over an aggregate are **refused** with the reason, rather than answered per source. `ORDER BY` and `LIMIT` over the merged groups work (the sources return whole groups).
 - A `CONSTRUCT` with `OFFSET` or `LIMIT` is refused (they count solutions, not triples).
 - When routing leaves **one** source to query, it answers the whole query itself and none of the above applies.
@@ -70,6 +89,30 @@ From a program, the same routing, merge and modifier rules are
 `rete_core::federate` (Rust) and `rete.federate` (Python, see
 [Python](python.md#federation)); the caller opens each source. Python takes
 `disjoint=` for the `--disjoint` flag.
+
+## Limits {#limits}
+
+`--max-rows-held`, `--max-fetch-mb`, `--timeout-s` and `--max-result-rows` (see
+[Query limits](sparql.md#limits)) bound the **federation as a whole**, so one
+runaway source or a long list of sources cannot slip past them:
+
+- **Time** is one deadline from the start of the command. Each source is given what
+  is left of it, and a source that has not started when it passes is not started.
+- **Bytes fetched** are one budget: each source is given what the earlier ones left,
+  and the bytes a URL source's *open* fetches count too. The open runs before the
+  evaluation can be limited, so that share is checked once the source is done, and
+  a source can overshoot by what its open and its last fetches took.
+- **Rows held** limits each source's own working relations, and the rows the merge
+  holds, counted as they are absorbed (a result far past the limit is not
+  accumulated first).
+- **Result rows** limit the merged result. Counted as rows are absorbed when nothing
+  shrinks them afterwards, else (an aggregate, `OFFSET` or `LIMIT` over the merge)
+  on the finished result. With one source queried, the source itself enforces it.
+
+A budget run past stops the command with the same error text as `rete sparql`
+(`query budget exceeded: result rows 4 > limit 3`) and exit code 1, and no partial
+result. In Rust it is `FederateError::Budget`; Python sets no limits yet. They are
+not available on `wasm32`.
 
 ## Routing / pruning (default on)
 
@@ -214,7 +257,7 @@ dataset; a **+ Add source** button federates with another source three ways:
   protocol, subject to the endpoint's CORS policy.
 
 Running with **two or more sources** fans the same query out to each and merges
-with the exact CLI semantics above — `SELECT` union+dedup, `ASK` OR, `CONSTRUCT`
+with the CLI semantics above, except that its `SELECT` merge (written in JS) still deduplicates rows across sources, as the older CLI did — `SELECT` union, `ASK` OR, `CONSTRUCT`
 triple-union — and a per-source banner reports the rows and bytes each source
 contributed. Each source keeps its own lazy reader, so two remote `.rete` files
 are read independently and lazily into one merge; it is orchestrated in the

@@ -163,7 +163,15 @@ fed.result    # merged rows, shaped like Graph.query()
 fed.sources   # per source: name, pruned, contributed
 ```
 
-It is the same union federation as `rete federate`: no joins across sources;
+Every source is opened up front and kept for the whole call, unlike the command,
+which opens one at a time: they are all resident together, each with its handle and
+the caches its query faults in, and a graph built from bytes is whole in memory. For
+many or large sources, use `rete federate` or federate a few at a time.
+
+It is the same union federation as `rete federate`: no joins across sources; a
+`SELECT` is a bag (a source's own repeated rows are kept, and the same row from
+several sources counts once under `DISTINCT`, as the sum with `disjoint=True`, else
+as its largest count; see [Duplicate rows](federation.md#duplicate-rows));
 `ORDER BY`, `LIMIT` and `OFFSET` apply to the merged rows; `COUNT` and `SUM`
 merge only with `disjoint=True`; what cannot merge raises `ValueError`. See
 [Federated queries](federation.md#solution-modifiers-and-aggregates).
