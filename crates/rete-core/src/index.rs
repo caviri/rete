@@ -2507,6 +2507,22 @@ impl GraphIndex {
         )
     }
 
+    /// [`scan_iter`](Self::scan_iter) through permutation `perm` when the file
+    /// carries it (else the one `scan_iter` picks): the rows in `perm`'s order.
+    /// For measurements that compare one stored order with another.
+    pub fn scan_iter_on(
+        &self,
+        pattern: Pattern,
+        perm: IndexPermutation,
+    ) -> impl Iterator<Item = Triple> + '_ {
+        let perm = if self.perms.contains(perm) {
+            perm
+        } else {
+            Self::best_permutation_in(self.perms, pattern)
+        };
+        self.scan_iter_with(pattern, perm, None)
+    }
+
     /// [`scan_iter`](Self::scan_iter) over a slice of the tiles it would
     /// visit: `cut` is given the routed tile span `[start, end)` and returns
     /// the part to keep. A triple lies in one tile, so scans over disjoint
