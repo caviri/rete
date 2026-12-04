@@ -380,7 +380,9 @@ fn receipts_and_error_kinds_let_bindings_tell_failures_apart() {
     // Another connection holds the write lock past the 5 s wait.
     let db = rusqlite::Connection::open(f.path("minimal.rete.sqlite")).unwrap();
     db.execute_batch("BEGIN IMMEDIATE").unwrap();
-    let busy = graph.update("INSERT DATA { <urn:b> <urn:p> 1 }").unwrap_err();
+    let busy = graph
+        .update("INSERT DATA { <urn:b> <urn:p> 1 }")
+        .unwrap_err();
     assert_eq!(local_error_kind(&busy), LocalErrorKind::Busy, "{busy:#}");
     db.execute_batch("ROLLBACK").unwrap();
 
