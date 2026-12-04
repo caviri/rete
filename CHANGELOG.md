@@ -7,6 +7,21 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **`SERVICE <file.rete> { … }`: join two files in one query, no server.** An
+  IRI whose first bytes are the `RETE` magic number is opened lazily (HTTP
+  ranges, or a local file) and the block is evaluated against it, joined on
+  terms with the rest of the query. Outer rows are pushed into the file in
+  batches as bound lookups (a term the file lacks reads no tile) when the
+  outer side is not larger than the block; otherwise the block is evaluated
+  once and hash-joined. `SILENT`, `OPTIONAL`, `FILTER` and the query limits
+  (bytes fetched, rows held) apply; blank nodes of two files do not join.
+  `rete sparql` and `rete sparql-url` open http(s) files and take
+  `--service-file IRI=PATH` and `--allow-local-service` for local ones; Rust
+  callers install `FileServices` (an opener, or open graphs registered under
+  an IRI); Python gets `g.query(q, services={iri: other})` and
+  `register_service`; the browser opens `.rete` IRIs over its range reader.
+  Endpoints behave as before. See [SPARQL support](docs/sparql.md#service-over-a-rete-file).
+
 - **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
   The interface and every name from the graphs follow the language (EN, ES,
   DE). A third graph holds hourly weather for the site from two public

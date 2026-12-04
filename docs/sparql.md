@@ -328,7 +328,7 @@ The error is `SparqlError::Budget` in Rust; no partial result is returned. The
 limits are checked at operator boundaries and every thousand or so rows, so the
 amount reached can be a little past the limit. A row is one slot per query
 variable, so the memory a rows limit bounds is the limit times the row width.
-A query under limits runs on the calling thread (a grouped query does not fan
+A `SERVICE` to a `.rete` file counts its reads and rows here too. A query under limits runs on the calling thread (a grouped query does not fan
 out to worker threads). The same flags are on `rete sparql-url`. The browser
 build (`wasm32`) cannot unwind, so it refuses a query that sets a limit rather
 than run it unprotected.
@@ -514,13 +514,65 @@ Notes:
   so one rete file can `SERVICE` against another rete served live.
 - `SERVICE SILENT` follows the spec: a failed call degrades to one empty
   solution instead of failing the query.
-- The block is sent **as written** (no bound-join injection yet), so keep it
+- To a live endpoint the block is sent **as written** (no bound join), so keep it
   selective — an unconstrained pattern asks the remote endpoint for everything
   it knows. Put `VALUES`/constants inside the block, as above.
 - The engine performs no I/O itself: the CLI and the browser client attach the
   HTTP transport (`ServiceClient`); in the browser the endpoint must allow
   CORS (the big public ones do).
 - `SERVICE ?endpoint { … }` (a variable endpoint) is not supported.
+
+### `SERVICE` over a `.rete` file
+
+`SERVICE <https://host/path/file.rete> { … }` opens that file and evaluates the
+block against it, joined with the rest of the query. Two files, one query, no
+server anywhere:
+
+```sparql
+SELECT ?name ?title WHERE {
+  ?p <http://ex/name> ?name .                       # the file being queried
+  SERVICE <https://data.example/works.rete> {       # another file, read by ranges
+    ?p <http://ex/wrote> ?w . ?w <http://ex/title> ?title
+  }
+}
+```
+
+An IRI is a file when the first bytes of what it points to are the `RETE`
+magic number, whatever the name or `Content-Type`; anything else is a SPARQL
+endpoint, as before. The verdict is cached per IRI for the session, so a
+file is opened once and an endpoint probed once (a few small requests; a
+name ending in `.rete` that is not a file is an error, not a POST).
+
+The two files have different dictionaries, so the join is on terms, not ids.
+When the block is one set of triple patterns and the outer side is not larger
+than what the block's cheapest pattern holds, the outer rows go to the file in
+batches of 256 as a `VALUES` join on the shared variables: each term is looked
+up in the file's dictionary, a term the file lacks matches nothing and reads
+no tile, and a term it has reads the tiles that hold it. Otherwise the block
+is evaluated whole, once, and joined. A block with `OPTIONAL`, `UNION`,
+`FILTER`, `GRAPH`, a sub-select or a path is always evaluated whole, so put
+the selective part (constants, `VALUES`) inside it.
+
+- The block sees the file's default graph; `GRAPH <g> { … }` and `GRAPH ?g { … }`
+  inside it address the file's named graphs. `--union-default-graph` and
+  `--entail` apply to the query, not to the file the block reads.
+- Blank nodes of two files never join.
+- `SERVICE SILENT`: a file that cannot be opened or read gives the single
+  empty solution. Without `SILENT` it is an error, never fewer rows. A
+  `SERVICE` inside a block sent to a file is refused.
+- Bytes fetched from the file and rows held count against the query's
+  [limits](#limits).
+- `OPTIONAL { SERVICE … }`, `FILTER` across both sides and a `SERVICE` first in
+  the group behave as for any other pattern.
+
+Who may name what is the caller's choice. `rete sparql` and `rete sparql-url`
+open `http(s)` files; a local file only by name, `--service-file IRI=PATH`
+(repeatable, the IRI is just the name the query uses), or any `file:` IRI with
+`--allow-local-service`. `rete serve` opens none. In Rust the caller installs a
+`FileServices` with a `ReteOpener`, or registers open graphs under an IRI
+(`register`); Python has `g.query(q, services={iri: other})` and
+`g.register_service(iri, other)`. The browser opens `.rete` IRIs over its range
+reader (worker only); other IRIs are endpoints and are not probed.
 
 ## RDF-star
 
