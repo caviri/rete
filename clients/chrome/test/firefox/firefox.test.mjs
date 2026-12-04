@@ -237,13 +237,24 @@ test("a .rete link opens in the viewer (redirect rule), when the user has allowe
 });
 
 test("a download no rule catches opens in the viewer instead (the downloads net, Firefox has no onDeterminingFilename)", async () => {
-  const bg = await (await h.openViewer({})).evaluate(async () => { const w = await chrome.runtime.getBackgroundPage(); return typeof w.chrome.downloads.onDeterminingFilename; });
+  const ext = await h.openViewer({});
+  const bg = await ext.evaluate(async () => { const w = await chrome.runtime.getBackgroundPage(); return typeof w.chrome.downloads.onDeterminingFilename; });
   assert.equal(bg, "undefined", "Firefox: no onDeterminingFilename");
   const page = await h.browser.newPage();
   await page.goto(`${h.base}/blank.html`);
   await page.evaluate((u) => { const a = document.createElement("a"); a.href = u; document.body.append(a); a.click(); }, `${h.base}/attach.rete`);
-  // the viewer opens in a tab of its own (the active tab is a web page, not blank)
-  const viewer = await h.waitForPage((u) => /^moz-extension:\/\/.*viewer\.html\?.*attach\.rete/.test(u), "the viewer tab");
+  // the viewer opens in a tab of its own (the active tab is a web page, not blank). Found through the extension, as in
+  // the reader test (BiDi can be slow to list a tab the extension opened), then read at the same address.
+  const opened = await ext.evaluate(async () => {
+    for (let i = 0; i < 100; i++) {
+      const r = (await chrome.tabs.query({})).find((x) => /viewer\.html\?.*attach\.rete/.test(x.url || ""));
+      if (r) return r.url;
+      await new Promise((ok) => setTimeout(ok, 150));
+    }
+    return null;
+  });
+  assert.ok(opened, "the downloads net opened the viewer in a tab");
+  const viewer = await h.openViewer(Object.fromEntries(new URL(opened).searchParams));
   await h.visible(viewer, "table td", 90000, "the table");
   assert.match(await viewer.evaluate(() => location.search), /attach\.rete/);
 });
@@ -270,10 +281,28 @@ test("Read this page's data: the reader shows the recipe, the graph answers", as
   const page = await h.browser.newPage();
   await page.goto(`${h.base}/page.html`);
   const ext = await h.openViewer({});
-  const before = new Set(await h.browser.pages());
   // (Firefox's tabs.query url filter is a match pattern, which has no port: find the tab by its url)
-  const asked = await ext.evaluate(async (u) => { const w = await chrome.runtime.getBackgroundPage(); const all = await chrome.tabs.query({}); const t = all.find((x) => x.url === u); if (t) await w.retelensReadPage(t); return JSON.stringify({ found: !!t, urls: all.map((x) => x.url) }); }, `${h.base}/page.html`);
-  const viewer = await h.waitForPage((u) => /viewer\.html\?page=/.test(u), "the reader tab (" + asked + ")", { skip: before });
+  // The reader tab is found through the extension: on a loaded runner BiDi can take over 30 s to list a tab the
+  // extension opened (it stays about:blank to Puppeteer), while tabs.query has its address at once. The test then
+  // reads that same address in a page it drives; the stored extraction is read, not consumed, so both tabs show it.
+  const asked = await ext.evaluate(async (u) => {
+    const w = await chrome.runtime.getBackgroundPage();
+    const all = await chrome.tabs.query({});
+    const t = all.find((x) => x.url === u);
+    if (!t) return { found: false, urls: all.map((x) => x.url) };
+    await w.retelensReadPage(t);
+    for (let i = 0; i < 100; i++) {
+      const tabs = await chrome.tabs.query({});
+      const r = tabs.find((x) => /viewer\.html\?page=/.test(x.url || ""));
+      if (r) return { found: true, reader: { url: r.url, next: r.index === t.index + 1, opener: r.openerTabId === t.id } };
+      await new Promise((ok) => setTimeout(ok, 150));
+    }
+    return { found: true, reader: null, urls: (await chrome.tabs.query({})).map((x) => x.url) };
+  }, `${h.base}/page.html`);
+  assert.ok(asked.found, "the page's tab: " + JSON.stringify(asked));
+  assert.ok(asked.reader, "Read this page's data opened a reader tab: " + JSON.stringify(asked));
+  assert.ok(asked.reader.next && asked.reader.opener, "the reader opens next to the page: " + JSON.stringify(asked.reader));
+  const viewer = await h.openViewer({ page: new URL(asked.reader.url).searchParams.get("page") });
   await h.until(viewer, () => /Tomato soup/.test(document.body.innerText) && !!document.querySelector(".rl-reader"), 60000, "the reader");
   const reader = await viewer.evaluate(() => document.querySelector(".rl-reader").innerText);
   assert.match(reader, /Ingredient\s*4 tomatoes, 1 onion, salt/, "ingredients, in the page's order");
