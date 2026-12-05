@@ -11,6 +11,7 @@ import { app } from './app.js';
 import { t, fmtNum } from './i18n.js';
 import { ui } from './shared.js';
 import { roomName, elemName } from './classes.js';
+import { castVisible } from './batch.js';
 
 const V3 = THREE.Vector3;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -30,7 +31,7 @@ export function castAll(origin, dir, far = 80) {   // every hit, nearest first (
   app.house.updateMatrixWorld(true);
   rc.set(origin, dir); rc.far = far; rc.camera = app.camera;   // sprites (the markers of fixtures) need the camera to be ray cast
   const list = solid().filter(o => o.visible).concat(app.pickables ? [...app.pickables.keys()] : []);
-  const hits = rc.intersectObjects(list, true).filter(h => { for (let o = h.object; o; o = o.parent) if (!o.visible) return false; return !h.object.isSprite && !h.object.isLine; });
+  const hits = castVisible(rc, list).filter(h => { for (let o = h.object; o; o = o.parent) if (!o.visible) return false; return !h.object.isSprite && !h.object.isLine; });
   const out = [];
   for (const h of hits) {
     let o = h.object, guid = null, pick = null, thing = null;
@@ -404,7 +405,10 @@ function clampSample(c) {
   return { ok: true, value: I, big: nf(I, 2), unit: 'A', lines: [live ? t('sum of the lit lights and appliance sockets downstream (rated)') : t('no voltage')], status: app.svc.names.thing(th.id), tag: 'estimated', point: h.point.toArray(), target: { id: th.id, name: app.svc.names.thing(th.id), room: '' } };
 }
 function waterSample(c) {
-  const h = c.hit, th = h && h.th; if (!th || !/water/.test(th.system)) return { ok: true, value: null, big: '--', unit: '', lines: [t('Aim at a tap, valve or pipe')], status: h ? t('not water') : t('no target'), tag: '' };
+  const h = c.hit, th = h && h.th;
+  { const g = th && app.poolDrain ? app.poolDrain.gauge(th.id) : null;   // the pool draining plant (pool-drain.js): the flow in a pipe or valve, the litres in the tank, simulated
+    if (g) return { ok: true, value: g.value, big: g.big, unit: g.unit, lines: g.lines, status: app.svc.names.thing(th.id), tag: 'simulated', point: h.point.toArray(), target: { id: th.id, name: app.svc.names.thing(th.id), room: th.room || '' } }; }
+ if (!th || !/water/.test(th.system)) return { ok: true, value: null, big: '--', unit: '', lines: [t('Aim at a tap, valve or pipe')], status: h ? t('not water') : t('no target'), tag: '' };
   const st = app.getState ? app.getState(th.id) : null, flow = th.live && (th.kind === 'run' || st === 'open' || st == null);
   return { ok: true, value: flow ? 1 : 0, big: st ? (st === 'open' ? t('is open') : t('is closed')) : (flow ? t('flow') : t('no flow')), unit: '', lines: [flow ? t('water can flow') : th.live ? t('no flow') : t('no supply'), t('pressure is not modelled')], status: app.svc.names.thing(th.id), tag: '', point: h.point.toArray(), target: { id: th.id, name: app.svc.names.thing(th.id), room: th.room || '' } };
 }

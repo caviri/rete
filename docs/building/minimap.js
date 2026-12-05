@@ -105,6 +105,14 @@ function build() {
   const sr = sys && Array.isArray(sys.rooms) ? sys.rooms.filter(r => Array.isArray(r.polygon) && r.polygon.length >= 3) : [];
   if (sr.length) for (const r of sr) out.rooms.push({ guid: r.guid, label: r.label, st: r.storey, poly: r.polygon, c: centroid(r.polygon), box: polyBox(r.polygon), z0: r.z0, z1: r.z1 });
   else for (const r of app.roomByGuid.values()) { const b = r.box, p = rectPoly(b.min.x, b.min.y, b.max.x, b.max.y); out.rooms.push({ guid: r.guid, label: r.label, st: r.storey, poly: p, c: centroid(p), box: polyBox(p), z0: b.min.z, z1: b.max.z }); }
+  // the designed cellar (data 2026-12-05, `basement`): storey -1, its walls and partition (not the lintel over the door) and its two rooms
+  const bs = sys && sys.basement;
+  if (bs && Array.isArray(bs.elements) && Array.isArray(bs.rooms)) {
+    out.cellar = true; const fz = bs.storey ? bs.storey.floorZ : -2.85;
+    for (const e of bs.elements) if ((e.kind === 'wall' || e.kind === 'partition') && e.box[2] < fz + 0.5) out.walls.push({ x0: e.box[0], y0: e.box[1], x1: e.box[3], y1: e.box[4], st: -1 });
+    for (const r of bs.rooms) out.rooms.push({ guid: r.id, label: r.label, st: -1, poly: r.polygon, c: centroid(r.polygon), box: polyBox(r.polygon), z0: r.z0, z1: r.z1 });
+    if (bs.stair) { const s = bs.stair; out.cellarStair = { x0: Math.min(s.top[0], s.bottom[0]), x1: Math.max(s.top[0], s.bottom[0]), y0: s.y0, y1: s.y1, n: s.risers }; }
+  }
   // doors and windows
   const ops = sys && Array.isArray(sys.openings) ? sys.openings.filter(o => o.box) : [];
   if (ops.length) for (const o of ops) out.openings.push({ id: o.guid, kind: o.kind, ext: !!o.exterior, st: o.storey, x0: o.box[0][0], y0: o.box[0][1], x1: o.box[1][0], y1: o.box[1][1], hinge: o.hinge, closed: o.closed, swing: o.swing, w: o.leafWidth || o.width || 0.9, op: o.operation, state: o.state, roof: !!o.roof, plan: o.planProjection || null });
@@ -242,6 +250,7 @@ function draw(v) {
   const pl = G.plot; poly(rectPts(pl.x0, pl.y0, pl.x1, pl.y1)); ctx.setLineDash([3, 3]); ctx.strokeStyle = C.dim; ctx.globalAlpha = 0.55; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
   // the stair
+  if (G.cellarStair && (st === -1 || st === 0)) { const s = G.cellarStair; ctx.strokeStyle = C.ink2; ctx.globalAlpha = st === -1 ? 0.9 : 0.4; ctx.lineWidth = 1; poly(rectPts(s.x0, s.y0, s.x1, s.y1)); ctx.stroke(); for (let k = 1; k < s.n; k++) { const x = s.x0 + (s.x1 - s.x0) * k / s.n; poly([[x, s.y0], [x, s.y1]], false); ctx.stroke(); } ctx.globalAlpha = 1; }   // the cellar's straight flight: its treads
   for (const s of G.stairs) { const [x, y] = P(s.cx, s.cy), r = Math.max(3, s.r * f.s); ctx.strokeStyle = C.ink2; ctx.globalAlpha = s.st === st ? 0.9 : 0.4; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke(); for (let k = 0; k < 8; k++) { const a = k * TAU / 8; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); ctx.stroke(); } ctx.globalAlpha = 1; }
   // doors and windows
   for (const o of gaps) {
@@ -364,7 +373,7 @@ function sync(force) {
   speak(sentenceText); announce(v, az);
 }
 function head(v) {
-  root.querySelectorAll('[data-s]').forEach(b => { const i = +b.dataset.s; b.setAttribute('aria-pressed', String(i === shownStorey)); b.setAttribute('aria-disabled', String(v.mode !== 'orbit')); b.hidden = i >= (G.storeys || 1); });
+  root.querySelectorAll('[data-s]').forEach(b => { const i = +b.dataset.s; b.setAttribute('aria-pressed', String(i === shownStorey)); b.setAttribute('aria-disabled', String(v.mode !== 'orbit')); b.hidden = i < 0 ? !G.cellar : i >= (G.storeys || 1); });
   const hb = root.querySelector('[data-a="head"]'); hb.setAttribute('aria-pressed', String(headingUp));
   root.querySelector('[data-a="zoom"]').setAttribute('aria-pressed', String(zoom === 'plot'));
 }
@@ -426,7 +435,7 @@ function mount() {
   const st = document.createElement('style'); st.id = 'minimapCss'; st.textContent = CSS; document.head.appendChild(st);
   root = document.createElement('div'); root.id = 'minimap'; root.tabIndex = 0; root.setAttribute('role', 'region'); root.setAttribute('aria-label', t('Minimap'));
   const stBtn = i => `<button type="button" data-s="${i}" aria-pressed="false" aria-label="${t('Show floor {n}', { n: i })}" title="${t('Show floor {n}', { n: i })}">${i}</button>`;
-  root.innerHTML = `<div class="mm-head"><span class="mm-st" role="group" aria-label="${t('Floor')}">${stBtn(0)}${stBtn(1)}</span><span class="mm-sp"></span>
+  root.innerHTML = `<div class="mm-head"><span class="mm-st" role="group" aria-label="${t('Floor')}">${stBtn(-1)}${stBtn(0)}${stBtn(1)}</span><span class="mm-sp"></span>
     <button type="button" data-a="zoom" aria-pressed="false" title="${t('Zoom between the house and the plot')}" aria-label="${t('Zoom between the house and the plot')}">${ICON.zoom}</button>
     <button type="button" data-a="head" aria-pressed="false" title="${t('Heading up: the map turns with the view')}" aria-label="${t('Heading up: the map turns with the view')}">${ICON.head}</button>
     <button type="button" data-a="collapse" title="${t('Collapse the minimap')}" aria-label="${t('Collapse the minimap')}">${ICON.collapse}</button></div>
@@ -459,7 +468,7 @@ function mount() {
   cv.addEventListener('pointermove', e => { const r = cv.getBoundingClientRect(), px = (e.clientX - r.left) * (W / r.width), py = (e.clientY - r.top) * (H / r.height); cv.style.cursor = labels.some(q => px >= q.x && px <= q.x + q.w && py >= q.y && py <= q.y + q.h) ? 'pointer' : 'crosshair'; });
 }
 function setZoom(z) { z = z === 'plot' ? 'plot' : 'house'; if (z === zoom) return zoom; zoom = z; save(); sync(true); return zoom; }
-function setStorey(n) { n = Math.max(0, Math.min((G ? G.storeys : 2) - 1, Math.round(+n) || 0)); manualStorey = n; sync(true); return shownStorey; }
+function setStorey(n) { n = Math.max(G && G.cellar ? -1 : 0, Math.min((G ? G.storeys : 2) - 1, Math.round(+n) || 0)); manualStorey = n; sync(true); return shownStorey; }
 function setHeadingUp(b) { headingUp = !!b; save(); sync(true); return headingUp; }
 function setCollapsed(b) {
   collapsed = !!b; root.classList.toggle('col', collapsed); save(); lastKey = '';

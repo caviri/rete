@@ -160,7 +160,7 @@ export function initPoolView(model) {
     lights.forEach((o, i) => { const lamp = dyn(o.id, 'plamp'); if (lamp) { const g = on ? 2.2 : 0; if (lamp.userData.glow !== g) { lamp.userData.glow = g; if (th(o.id)) svc.refresh(th(o.id)); } } o.l.intensity = on && dk > 0.15 ? 9 * dk : 0; U.uLamp.value[i].z = 0; U.uLamp.value[i].w = on ? 1 : 0; });
     U.uDark.value = dk; moveCover(); poseCover();
     // the water
-    water.position.z = B.waterZ + s.level / 100; water.visible = true;
+    water.position.z = B.waterZ + s.level / 100; water.visible = !(model.volume && model.volume() <= (model.p.emptyM3 || 0.05));   // an emptied pool (pool-drain.js) has no water surface
     updateLook(); screen();
   }
   function updateLook() {

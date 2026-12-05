@@ -1,4 +1,32 @@
-// The climb of the spiral stair, in first person, both ways (walk.js hands over through `createStairWalk(ctx)`; the stair's geometry comes from
+// Stairs in first person (walk.js hands over through `createStairWalk(ctx)`). Two ways to take a flight:
+//
+// 1. BY HAND (the default). A flight is walkable geometry: the walker steps onto it with W A S D / the stick, the eye follows the tread under the feet (a short smoothing, EASE),
+//    one riser at most per step (STEP_UP / STEP_DOWN, 0.30 m: a wall is not climbed), the stair, its rail and its column are solid at the sides, and walking round and back goes down.
+//    Nothing takes the camera and nothing turns the body. The speed on a flight is SPEED (0.5) of the flat one (Shift and crouch scale it as on the flat). The storey
+//    (W.storey: info(), the minimap, the rooms, the tools, the sections) changes while on the flight, when the tread under the feet passes half way between the two floors.
+//    State on W (walk.js): W.fl = the flight under the feet (null off it), W.ft = the height of the tread (the target), W.fz = the smoothed height the eye stands on
+//    (null when on a floor), W.fk = the tread index (null on a floor). walk.js gOff() returns W.fz - floor while W.fz is set, so eyeZ()/placeCamera() need nothing else.
+// 2. AUTOMATIC (the old scripted climb, below): off by default. Setting "Stairs: climb automatically" (Settings, app.walk.setStairsAuto(true), ui.stairsAuto): E or a click
+//    on the stair, and walking into its foot or head, play the scripted climb. app.walk.climb({ up }) always plays it (the tour and the checks use it).
+//
+// REGISTERING A FLIGHT (the basement, a new stair): `app.walk.addStair(desc)` returns the id; `app.walk.removeStair(id)`; `app.walk.stairs()` lists them.
+//   desc = { id?: string,                      // default 'stair-N'; registering an id again replaces it
+//            lo?, hi?,                         // the floors at the foot and at the head: a storey index (the walker's W.storey) or { z, storey }; default: the storeys
+//                                              // whose floor is nearest the foot / head height, or storey null (W.storey does not change) when none is within 0.35 m
+//            from: [x, y, z], to: [x, y, z],   // STRAIGHT flight: the foot of the first riser (z = the floor below) and the top edge of the last riser (z = the floor above)
+//            width: 1.0, risers: 14,           //   its width in metres, its number of risers (risers - 1 treads, each of depth |to - from| / (risers - 1), rise (to.z - from.z) / risers)
+//            // or: mesh: a THREE.Mesh | Group  // a flight from meshes: with mesh.userData.stair (railings.js makes it for a spiral stair) the spiral below, else the
+//            //                                    up-facing faces of the meshes are the treads (a height field; the walker needs that surface under a ring of 17 cm
+//            //                                    round its feet, so the sides of the mesh are solid)
+//            // or: spiral: { cx, cy, rOut, delta, dir, treads, th: [angle of tread k's middle], top: [height of tread k's top], rise, floor }   // the same record as userData.stair
+//            rIn?: 0.10 }                       // spiral: the radius of the column
+//   A flight is solid for every walker outside it: the keep-out zone (the straight flight's rectangle plus 0.25 m at the sides; the spiral's circle of rOut + 0.25 m) can be
+//   entered only on a tread or on the floor at the foot / the head (the spiral has a 90 degree apron of floor at each end; the straight flight is entered from its two ends).
+//   app.walk.blocked(x, y, storey) says true inside the keep-out zone for the storeys lo..hi. The flight needs no obstacle of its own.
+//   Example, a straight flight down from the ground floor (z 0.001) to a cellar floor at z -2.6 with 14 risers, 1 m wide, starting at (4, 2) and running in +x:
+//     app.walk.addStair({ id: 'cellar', from: [4, 2, -2.6], to: [8.5, 2, 0.001], width: 1, risers: 14 })    // foot at -2.6, head at the ground floor
+//
+// THE AUTOMATIC CLIMB, in detail (walk.js hands over through `createStairWalk(ctx)`; the stair's geometry comes from
 // railings.js: `mesh.userData.stair` = the centre, the tread angles and heights read from the IFC stair).
 //
 // The path. The walker follows the walking line of the flight, 0.30 m in from the handrail (radius = the treads' outer radius - 0.30 = 0.55 m on this stair), a step at a time:
@@ -13,10 +41,14 @@
 // ticker, the body is turned by the stair, and a look offset added to it would have to be undone at the head and the foot. Decision: unchanged.
 // Cancel. S (or the down arrow) during the climb turns the walk round at once (the speed eases through zero in 0.25 s): the same path backwards, ending where the climb
 // began, standing. W goes on again. Going down is the same path from the head: the entry leg to the stair's head, the steps in reverse, an exit to the ground floor.
-// Trigger. E / click on the stair near it (walk.js), and walking into the foot or the head: the key W held, in contact with the stair's circle, facing the centre
+// Trigger (only with "Stairs: climb automatically"). E / click on the stair near it (walk.js), and walking into the foot or the head: the key W held, in contact with the stair's circle, facing the centre
 // (`bump`). Headroom: crouch is dropped at the start and the exit spot is chosen where the standing body fits.
 
+import * as THREE from 'three';
+
 const PACE = 0.55, FLAT = 1.1, LINE_IN = 0.30, EASE_V = 4.0;
+// by hand: the walker's radius on a flight, the walker's radius elsewhere, one riser up or down, the keep-out margin, the floor at the ends of a spiral (radians), the eye's smoothing (1/s), the share of the flat speed
+const RS = 0.17, R_BODY = 0.25, STEP_UP = 0.30, STEP_DOWN = 0.30, KEEP_PAD = 0.25, APRON = Math.PI / 2, EASE = 16, SPEED = 0.5;
 const BOB = 0.022, SURGE = 0.02, PITCH_UP = 0.10, PITCH_DOWN = -0.12;
 const sm = x => x * x * (3 - 2 * x);
 const dA = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -90,6 +122,7 @@ export function createStairWalk(ctx) {
   function start(stair, up = W.storey === 0) {
     if (live || W.climbing || W.gliding) return false;
     const p = plan(up, stair); if (!p) return false;   // (the plan starts from the eye as it is, crouched or not)
+    release();   // the walker was on a flight by hand: the scripted climb takes the eye from where it is
     const cr0 = W.cr || 0; W.cr = 0;   // the stair owns the camera: crouch is dropped, the eye ends standing (a cancel gives the crouch back)
     const seq = ctx.nextSeq(), alive = () => seq === ctx.seq() && W.active;
     const L = live = { plan: p, up, s: 0, v: 0, want: 1, elapsed: 0, pulses: 0, last: p.up ? 0 : p.treads, done: false, cancelled: false, pose: null, reversed: 0 };
@@ -137,5 +170,175 @@ export function createStairWalk(ctx) {
     return { active: !!live, trip: L.up ? 'up' : 'down', s: +L.s.toFixed(3), T: L.plan.T, v: +L.v.toFixed(3), want: L.want, elapsed: +L.elapsed.toFixed(3), pulses: L.pulses, phase: q.phase || null, sigma: q.sigma ?? null, z: q.z ?? null, x: q.x ?? null, y: q.y ?? null,
       yaw: q.yaw ?? null, pitch: q.pitch ?? null, reduced: L.plan.reduced, done: !!L.done, cancelled: !!L.cancelled, reversed: L.reversed, from: { x: +L.plan.from.x.toFixed(3), y: +L.plan.from.y.toFixed(3) } };
   };
-  return { start, bump, plan: (up, stair) => publicPlan(plan(up, stair)), state, active: () => !!live };
+
+  // ---------- by hand: the flights ----------
+  // a flight, built from its description: { id, kind, lo: { z, storey }, hi, treads, rise, keep(x, y), margin(x, y), cands(x, y), clamp(x, y), legacy, info() }
+  //   keep: inside the keep-out zone; margin: how far inside (> 0); cands: the surfaces the walker can stand on there, [{ z, storey?, kind: 'tread' | 'foot' | 'head', k? }];
+  //   clamp: the nearest legal centre at the same place along the flight (slides the walker along the side); the floors are the walker's own outside
+  const flights = new Map(), pending = new Map();
+  let seq = 0;
+  const nStoreys = () => (ctx.storeys ? ctx.storeys() : 2);
+  const level = (v, z) => {   // a floor of the flight: a storey index, { z, storey }, or the storey nearest z (null when none within 0.35 m)
+    if (typeof v === 'number') return { storey: v, z: ctx.floorZ(v) };
+    if (v && typeof v === 'object') return { storey: v.storey ?? null, z: v.z ?? (v.storey != null ? ctx.floorZ(v.storey) : z) };
+    let best = null; for (let i = 0; i < nStoreys(); i++) { const d = Math.abs(ctx.floorZ(i) - z); if (d < 0.35 && (!best || d < best.d)) best = { storey: i, z: ctx.floorZ(i), d }; }
+    return best ? { storey: best.storey, z: best.z } : { storey: null, z };
+  };
+  const wrapPi = a => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+
+  function spiralFlight(id, desc, sp) {
+    const n = sp.treads, d = Math.abs(sp.delta), dir = sp.dir || Math.sign(sp.delta) || 1, cx = sp.cx, cy = sp.cy, th0 = sp.th[0], top = sp.top;
+    const lo = level(desc.lo, sp.floor), hi = level(desc.hi, top[n - 1] + sp.rise), rIn = desc.rIn ?? 0.10;
+    const rMin = rIn + RS + 0.02, rMax = sp.rOut - 0.045 - RS, rKeep = sp.rOut + KEEP_PAD, mid = (n - 1) / 2 * d, apron = APRON / d;
+    const tOf = (x, y) => (wrapPi(dir * (Math.atan2(y - cy, x - cx) - th0) - mid) + mid) / d;   // the place along the flight in treads: 0 = the middle of the first tread
+    return {
+      id, kind: 'spiral', lo, hi, treads: n, rise: sp.rise, legacy: !!desc.legacy, rOut: sp.rOut, centre: [cx, cy],
+      keep: (x, y) => Math.hypot(x - cx, y - cy) < rKeep,
+      margin: (x, y) => rKeep - Math.hypot(x - cx, y - cy),
+      cands(x, y) {
+        const r = Math.hypot(x - cx, y - cy), t = tOf(x, y), out = [];
+        if (r > rKeep || r < rMin) return out;
+        const k = Math.floor(t + 0.5);
+        if (r <= rMax && k >= 0 && k < n) out.push({ z: top[k], kind: 'tread', k, storey: top[k] >= (lo.z + hi.z) / 2 ? hi.storey : lo.storey });
+        if (t < -0.5 && t >= -0.5 - apron) out.push({ z: lo.z, kind: 'foot', storey: lo.storey });
+        if (t >= n - 0.5 && t <= n - 0.5 + apron) out.push({ z: hi.z, kind: 'head', storey: hi.storey });
+        return out;
+      },
+      clamp(x, y) {
+        const r = Math.hypot(x - cx, y - cy), t = tOf(x, y); if (r < 1e-6 || t < -0.5 || t >= n - 0.5 || r > rKeep) return null;
+        const rr = Math.min(rMax, Math.max(rMin, r)); return rr === r ? null : [cx + (x - cx) / r * rr, cy + (y - cy) / r * rr];
+      },
+      info: () => ({ id, kind: 'spiral', treads: n, rise: +sp.rise.toFixed(4), centre: [+cx.toFixed(3), +cy.toFixed(3)], radius: +sp.rOut.toFixed(3), lo, hi, legacy: !!desc.legacy }),
+    };
+  }
+
+  function straightFlight(id, desc) {
+    const [x0, y0, z0] = desc.from, [x1, y1, z1] = desc.to, L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(2, Math.round(desc.risers || 2));
+    const ux = (x1 - x0) / L, uy = (y1 - y0) / L, hw = (desc.width ?? 1) / 2, depth = L / (n - 1), rise = (z1 - z0) / n;
+    const lo = level(desc.lo, z0), hi = level(desc.hi, z1), edge = hw - RS;
+    const st = (x, y) => [(x - x0) * ux + (y - y0) * uy, -(x - x0) * uy + (y - y0) * ux];   // along, across
+    const inside = (s, t) => s >= 0 && s < L && Math.abs(t) <= hw + KEEP_PAD;
+    return {
+      id, kind: 'straight', lo, hi, treads: n - 1, rise, legacy: !!desc.legacy,
+      keep: (x, y) => { const [s, t] = st(x, y); return inside(s, t); },
+      margin: (x, y) => { const [s, t] = st(x, y); return Math.min(s, L - s, hw + KEEP_PAD - Math.abs(t)); },
+      cands(x, y) {
+        const [s, t] = st(x, y); if (!inside(s, t) || Math.abs(t) > edge) return [];
+        const k = Math.min(n - 2, Math.floor(s / depth)), z = z0 + rise * (k + 1);
+        return [{ z, kind: 'tread', k, storey: z >= (z0 + z1) / 2 ? hi.storey : lo.storey }];
+      },
+      clamp(x, y) { const [s, t] = st(x, y); if (!inside(s, t) || Math.abs(t) <= edge) return null; const tt = Math.sign(t) * edge; return [x0 + ux * s - uy * tt, y0 + uy * s + ux * tt]; },
+      info: () => ({ id, kind: 'straight', from: [x0, y0, z0], to: [x1, y1, z1], width: hw * 2, risers: n, treads: n - 1, rise: +rise.toFixed(4), lo, hi }),
+    };
+  }
+
+  // a flight from meshes (no userData.stair): the faces that look up are the treads
+  function fieldFlight(id, desc) {
+    const tris = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), nrm = new THREE.Vector3(), CELL = 0.25, grid = new Map();
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, zLo = 1e9, zHi = -1e9;
+    desc.mesh.updateWorldMatrix(true, true);
+    desc.mesh.traverse(m => {
+      const P = m.isMesh && m.geometry && m.geometry.attributes.position; if (!P) return;
+      const I = m.geometry.index, cnt = I ? I.count : P.count;
+      for (let i = 0; i + 2 < cnt; i += 3) {
+        a.fromBufferAttribute(P, I ? I.getX(i) : i).applyMatrix4(m.matrixWorld); b.fromBufferAttribute(P, I ? I.getX(i + 1) : i + 1).applyMatrix4(m.matrixWorld); c.fromBufferAttribute(P, I ? I.getX(i + 2) : i + 2).applyMatrix4(m.matrixWorld);
+        nrm.crossVectors(b.clone().sub(a), c.clone().sub(a)); const A2 = nrm.length(); if (A2 < 1e-9 || nrm.z / A2 < 0.9) continue;
+        const T = [a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z], id0 = tris.length; tris.push(T);
+        const tx0 = Math.min(a.x, b.x, c.x), tx1 = Math.max(a.x, b.x, c.x), ty0 = Math.min(a.y, b.y, c.y), ty1 = Math.max(a.y, b.y, c.y);
+        x0 = Math.min(x0, tx0); x1 = Math.max(x1, tx1); y0 = Math.min(y0, ty0); y1 = Math.max(y1, ty1); zLo = Math.min(zLo, a.z, b.z, c.z); zHi = Math.max(zHi, a.z, b.z, c.z);
+        for (let ix = Math.floor(tx0 / CELL); ix <= Math.floor(tx1 / CELL); ix++) for (let iy = Math.floor(ty0 / CELL); iy <= Math.floor(ty1 / CELL); iy++) { const key = ix + ',' + iy; (grid.get(key) || grid.set(key, []).get(key)).push(id0); }
+      }
+    });
+    if (!tris.length) return null;
+    const zAt = (x, y) => {   // the heights of the up-facing faces over (x, y)
+      const out = []; for (const i of grid.get(Math.floor(x / CELL) + ',' + Math.floor(y / CELL)) || []) {
+        const T = tris[i], d = (T[4] - T[7]) * (T[0] - T[6]) + (T[6] - T[3]) * (T[1] - T[7]); if (Math.abs(d) < 1e-12) continue;
+        const l1 = ((T[4] - T[7]) * (x - T[6]) + (T[6] - T[3]) * (y - T[7])) / d, l2 = ((T[7] - T[1]) * (x - T[6]) + (T[0] - T[6]) * (y - T[7])) / d, l3 = 1 - l1 - l2;
+        if (l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6) { const z = l1 * T[2] + l2 * T[5] + l3 * T[8]; if (!out.some(q => Math.abs(q - z) < 0.01)) out.push(z); }
+      } return out;
+    };
+    const lo = level(desc.lo, zLo), hi = level(desc.hi, zHi), pad = KEEP_PAD;
+    const ring = [[RS, 0], [-RS, 0], [0, RS], [0, -RS]];
+    return {
+      id, kind: 'mesh', lo, hi, treads: null, rise: null, legacy: !!desc.legacy,
+      keep: (x, y) => x > x0 - pad && x < x1 + pad && y > y0 - pad && y < y1 + pad,
+      margin: (x, y) => Math.min(x - x0, x1 - x, y - y0, y1 - y) + pad,
+      cands(x, y) {
+        const out = []; for (const z of zAt(x, y)) {
+          if (!ring.every(([dx, dy]) => zAt(x + dx, y + dy).some(q => Math.abs(q - z) < 0.14))) continue;   // the whole ring under the feet is on the flight: the sides are solid
+          out.push({ z, kind: 'tread', storey: z >= (lo.z + hi.z) / 2 ? hi.storey : lo.storey });
+        } return out;
+      },
+      clamp: () => null,
+      info: () => ({ id, kind: 'mesh', faces: tris.length, bounds: [+x0.toFixed(3), +y0.toFixed(3), +x1.toFixed(3), +y1.toFixed(3)], lo, hi }),
+    };
+  }
+
+  function build(id, desc) {
+    const sp = desc.spiral || (desc.mesh && desc.mesh.userData && desc.mesh.userData.stair);
+    if (sp) return spiralFlight(id, desc, sp);
+    if (desc.spiralOnly) return null;   // the stair's mesh has no spiral record yet (railings.js has not run): wait
+    if (desc.from && desc.to) return straightFlight(id, desc);
+    if (desc.mesh) return fieldFlight(id, desc);
+    return null;
+  }
+  function addStair(desc = {}) {
+    const id = String(desc.id || 'stair-' + (++seq));
+    if (!(desc.from && desc.to) && !desc.mesh && !desc.spiral) throw new Error('addStair: give from/to/width/risers, a mesh or a spiral record');
+    flights.delete(id); pending.set(id, desc); return id;   // built at first use: the storeys and the meshes may not be there yet
+  }
+  function removeStair(id) { const had = flights.delete(id) | pending.delete(id); return !!had; }
+  function all() {   // the built flights (a spiral mesh whose userData.stair is not there yet waits)
+    for (const [id, desc] of [...pending]) { let f = null; try { f = build(id, desc); } catch (e) { console.warn('[building] stair', id, e.message); pending.delete(id); continue; } if (f) { flights.set(id, f); pending.delete(id); } }
+    return [...flights.values()];
+  }
+  const stairs = () => all().map(f => f.info());
+  // the keep-out zone as a plain obstacle for the callers that ask app.walk.blocked() (the main stair has its circle in walk.js already)
+  const blocks = (x, y, storey) => { for (const f of all()) if (!f.legacy && f.keep(x, y) && (f.lo.storey == null || storey >= f.lo.storey) && (f.hi.storey == null || storey <= f.hi.storey)) return true; return false; };
+  const count = () => all().length;
+
+  const nearestStorey = z => { let best = null; for (let i = 0; i < nStoreys(); i++) { const d = Math.abs(ctx.floorZ(i) - z); if (d <= STEP_UP && (!best || d < best.d)) best = { i, d }; } return best ? best.i : null; };
+  // where may the walker go from here? { x, y, storey, fl, z, k, kind } or null (a solid). Nothing is changed; apply() does.
+  const flightFloor = (f, z) => { for (const lv of [f.lo, f.hi]) if (lv && lv.storey != null && Math.abs(lv.z - z) <= STEP_UP) return lv.storey; return null; };
+  function move(nx, ny, again) {
+    const W = ctx.W, list = all(), feet = W.fl ? W.ft : ctx.floorZ(W.storey);
+    const keepers = list.filter(f => f.keep(nx, ny));
+    if (!keepers.length) {   // outside every flight: the floor the walker's feet are on (off a flight: the storey whose floor is under the feet)
+      const st = W.fl ? (nearestStorey(feet) ?? flightFloor(W.fl, feet)) : W.storey;   // flightFloor: a floor the flight itself names ({ z, storey }: the cellar is no storey of the house)
+      return st != null && ctx.walkable(nx, ny, st) ? { x: nx, y: ny, storey: st, fl: null } : null;
+    }
+    let best = null;
+    for (const f of keepers) for (const c of f.cands(nx, ny)) { const dz = c.z - feet; if (dz <= STEP_UP && dz >= -STEP_DOWN && (!best || Math.abs(dz) < Math.abs(best.dz))) best = { ...c, f, dz }; }
+    if (!best) {
+      if (!again && W.fl && W.fk != null) for (const f of keepers) { const p = f.clamp(nx, ny); if (p) { const m = move(p[0], p[1], true); if (m) return m; } }   // along the side: slide
+      // a walker already inside a keep-out zone without a surface (landed from a flight, teleported) may walk out of it, not deeper in
+      const here = list.filter(f => f.keep(W.x, W.y));
+      if (!W.fl && here.length && keepers.every(f => here.includes(f) && f.margin(nx, ny) <= f.margin(W.x, W.y) + 1e-6) && !ctx.hits(nx, ny, feet, R_BODY)) return { x: nx, y: ny, storey: W.storey, fl: null };
+      return null;
+    }
+    if (ctx.hits(nx, ny, best.z, RS)) return null;   // a wall, a railing, a door in the way at the height of the body
+    const storey = best.storey ?? W.storey;
+    // the apron at the head: the floor slab is there (not the opening: the slab's edge is a few cm from the last tread, so a ring of 10 cm round the feet counts) and the roof leaves room
+    if (best.kind !== 'tread' && ![[0, 0], [0.1, 0], [-0.1, 0], [0, 0.1], [0, -0.1]].some(([dx, dy]) => ctx.floorOk(nx + dx, ny + dy, storey))) return null;
+    return { x: nx, y: ny, storey, fl: best.f, z: best.z, k: best.k ?? null, kind: best.kind };
+  }
+  function apply(m) {
+    const W = ctx.W;
+    if (m.fl) { if (W.fz == null) W.fz = ctx.groundZ(); W.fl = m.fl; W.ft = m.z; W.fk = m.k; }
+    else { W.fl = null; W.ft = null; W.fk = null; }
+    if (m.storey != null && m.storey !== W.storey) ctx.setStorey(m.storey);
+  }
+  // after the walker's move of the frame: the eye eases to the height of the surface under the feet
+  function frame(dt) {
+    const W = ctx.W; if (W.fz == null) return;
+    const target = W.fl ? W.ft : ctx.groundZ();
+    W.fz += (target - W.fz) * (1 - Math.exp(-EASE * Math.min(dt, 0.1)));
+    if (Math.abs(target - W.fz) < 0.0004) W.fz = W.fl ? target : null;
+  }
+  // forget the flight (a teleport, entering, leaving, the scripted climb, flying): the eye stays where it is when `keep` (the caller re-seats it)
+  function release() { const W = ctx.W; W.fl = null; W.ft = null; W.fk = null; W.fz = null; }
+  const speed = () => (ctx.W.fl && ctx.W.fk != null ? SPEED : 1);
+
+  return { start, bump, plan: (up, stair) => publicPlan(plan(up, stair)), state, active: () => !!live,
+    addStair, removeStair, stairs, blocks, count, move, apply, frame, release, speed };
 }

@@ -14,6 +14,7 @@ import { installPool } from './fixtures-pool.js';
 import { installRoofWindow } from './fixtures-roofwindow.js';
 import { installGas } from './fixtures-gas.js';
 import { installKit, kitRunRadius } from './fixtures-kit.js';
+import { installBasement } from './fixtures-basement.js';
 import { depthPairs } from './zfight.js';
 
 // name: [colour, roughness, metalness]
@@ -329,6 +330,7 @@ installPool({ BUILD, PAL, mat, lampMat, GZ, get app() { return app; } });   // t
 installExtra({ BUILD, PAL, mat, lampMat, GZ, get app() { return app; } });   // the 2026-11-30 things: tanks, meter set, stove, chimney, TV, weather station (fixtures-things.js)
 installRoofWindow({ BUILD, PAL, mat, lampMat, GZ });   // the roof window's solar drive: cell, battery, control, motor, rain sensor, blind cassette, radio switch (fixtures-roofwindow.js)
 installGas({ BUILD, PAL, mat, lampMat, GZ, get app() { return app; } });   // the 2026-12-01/02 things: the propane installation, the extract hood's parts, the rainwater things, the TV coax box (fixtures-gas.js)
+installBasement({ BUILD, PAL, mat, lampMat });   // the 2026-12-05 designed cellar and the pool draining plant: hatch, door, sump, valves, pump, diverter, tank (fixtures-basement.js)
 installKit({ BUILD, PAL, mat, lampMat, app });   // the 2026-12-04 homemade CO2 monitor kit: table, breadboard, board, sensor, LEDs, resistors, power supply, pins (fixtures-kit.js)
 function louvre(k, w, h) { k.box('graphite', 0.02, w, h, 0.01); for (let i = 0; i < 6; i++) k.box('louvre', 0.03, w * 0.88, 0.012, 0.025, 0, -h / 2 + 0.03 + i * (h - 0.06) / 5); }
 const DEFAULTS = { 'grid-connection': [0.35, 0.2, 0.5], panel: [0.9, 0.21, 1.4], basin: [0.6, 0.45, 0.2], wc: [0.36, 0.54, 0.4], sink: [0.8, 0.6, 0.9], dishwasher: [0.6, 0.6, 0.85], 'washing-machine': [0.6, 0.6, 0.85], 'cooker-hood': [0.6, 0.45, 0.1],

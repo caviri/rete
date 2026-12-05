@@ -118,7 +118,7 @@ export function catalogue(env) {
   // ======================= Spaces and architecture =======================
   add('spaces', 'floors', t('Rooms on each floor'), t("The building's spatial breakdown: every storey and the rooms it aggregates (BOT bot:hasSpace)."), 'house',
     `SELECT ?floor ?room ?r WHERE {\n  ?s a bot:Storey ; rdfs:label ?floor ; bot:hasSpace ?r .\n  ?r rdfs:label ?room .\n  FILTER(LANG(?floor) = ${L} && LANG(?room) = ${L})\n} ORDER BY ?floor ?room`,
-    { highlight: ['r'], hide: ['r'], link: { room: 'r' }, labelCols: ['floor', 'room'], expect: 'seven rooms on two storeys', min: 7 });
+    { highlight: ['r'], hide: ['r'], link: { room: 'r' }, labelCols: ['floor', 'room'], expect: 'the seven rooms of the house on two storeys and, with the 2026-12-05 services data, the two designed cellar rooms on storey -1', min: 7 });
   add('spaces', 'areas', t('Floor area, volume and window area of each room'), t('The thermal zone of every room: floor area, air volume and glazed area, largest first.'), ['house', 'services'],
     `SELECT ?room ?area ?volume ?windows ?r WHERE {\n  ?z a sys:Zone ; sys:room ?r ; sys:floorAreaM2 ?area ; sys:volumeM3 ?volume ; sys:windowAreaM2 ?windows .\n  ?r rdfs:label ?room . FILTER(LANG(?room) = ${L})\n} ORDER BY DESC(?area)`,
     { highlight: ['r'], hide: ['r'], link: { room: 'r' }, labelCols: ['room'], expect: 'seven rooms', min: 7 });
@@ -133,7 +133,7 @@ export function catalogue(env) {
     { highlight: ['r'], hide: ['r'], link: { room: 'r' }, labelCols: ['room'], expect: 'one row per room', min: 6 });
   add('spaces', 'doors', t('Doors: which rooms they connect'), t('Every door with its type, width and the rooms it joins (sys:connectsRoom); the doors light up.'), ['house', 'services'],
     `SELECT ?door ?type ?width ?room ?d WHERE {\n  ?d a cad:IfcDoor ; rdfs:label ?door ; sys:doorType ?type ; sys:widthM ?width ; sys:connectsRoom ?r .\n  ?r rdfs:label ?room .\n  FILTER(LANG(?door) = ${L} && LANG(?room) = ${L})\n} ORDER BY ?door ?room`,
-    { highlight: ['d'], hide: ['d'], link: { door: 'd' }, labelCols: ['door', 'room'], expect: 'the five doors', min: 5 });
+    { highlight: ['d'], hide: ['d'], link: { door: 'd' }, labelCols: ['door', 'room'], expect: 'the five doors of the house and, with the 2026-12-05 services data, the cellar door', min: 5 });
   add('spaces', 'windows', t('Windows of each room, with size'), t('Every window with the room it lights, its width, height and glazed area; the windows light up.'), ['house', 'services'],
     `SELECT ?room ?window ?width ?height (ROUND(?width * ?height * 100) / 100 AS ?area) ?w WHERE {\n  ?w a cad:IfcWindow ; rdfs:label ?window ; sys:widthM ?width ; sys:heightM ?height ; sys:connectsRoom ?r .\n  ?r rdfs:label ?room .\n  FILTER(LANG(?window) = ${L} && LANG(?room) = ${L})\n} ORDER BY ?room DESC(?area)`,
     { highlight: ['w'], hide: ['w'], link: { window: 'w' }, labelCols: ['room', 'window'], expect: 'the eleven windows', min: 11 });
@@ -207,7 +207,7 @@ export function catalogue(env) {
     { highlight: ['f'], hide: ['f'], link: { fixture: 'f' }, labelCols: ['room', 'fixture'], expect: 'the fixtures', min: 6 });
   add('water', 'drain-to-sewer', t('Fixtures that drain to the sewer'), t('Which fixtures reach the sewer connection through the drainage network.'), 'services',
     `SELECT ?label ?fixture WHERE {\n  ?fixture sys:drainsTo ?d . ?d brick:feeds+ s:sewer-connection .\n  ?fixture rdfs:label ?label . FILTER(LANG(?label) = ${L})\n}`,
-    { highlight: ['fixture'], hide: ['fixture'], link: { label: 'fixture' }, labelCols: ['label'], expect: 'the seven fixtures with a drain', min: 5 });
+    { highlight: ['fixture'], hide: ['fixture'], link: { label: 'fixture' }, labelCols: ['label'], expect: 'the fixtures with a drain that reaches the sewer', min: 5 });
   add('water', 'valves', t('Valves and what each one shuts'), t('Every valve with the number of things it controls and its place; the valves light up.'), 'services',
     `SELECT ?valve ?type (COUNT(?x) AS ?controls) ?v WHERE {\n  ?v a sys:Valve ; sys:nodeType ?type ; rdfs:label ?valve .\n  OPTIONAL { ?v sys:controls ?x }\n  FILTER(LANG(?valve) = ${L})\n} GROUP BY ?v ?valve ?type ORDER BY DESC(?controls) ?valve`,
     { highlight: ['v'], hide: ['v'], link: { valve: 'v' }, labelCols: ['valve'], expect: 'the valves', min: 8 });
@@ -558,11 +558,11 @@ export function catalogue(env) {
   ?u brick:feeds s:cooker-hood ; rdfs:label ?label ; sys:nodeType ?type . FILTER(LANG(?label) = ${L})
 } ORDER BY ?type`, { expect: '2 rows', min: 2 });
   // ======================= Conduits, openings that clash with runs, openable openings (the services file of 2026-12-03; the expected rows are the data's own: queries-2026-12-03/example-68 to 72) =======================
-  add('network', 'conduit-runs', t('Data and television cables in conduits'), t('The 14 data and antenna cables inside the house with the size of their conduit and how they are laid: all concealed in the wall; the cables light up.'), 'services',
+  add('network', 'conduit-runs', t('Data and television cables in conduits'), t('The 16 data and antenna cables inside the house with the size of their conduit and how they are laid: all concealed in the wall; the cables light up.'), 'services',
     `SELECT ?run ?size ?laying ?r WHERE {
   ?r a sys:Cable ; sys:signal ?sig ; sys:conduitSize ?size ; sys:laying ?laying . FILTER(?sig IN ("data", "antenna"))
   BIND(STRAFTER(STR(?r), "https://w3id.org/rete/cad/fzk-haus/sys/") AS ?run)
-} ORDER BY ?run`, { highlight: ['r'], hide: ['r'], link: { run: 'r' }, labelCols: [], expect: '14 cables, all in the wall (M20, one M32 for the satellite coax)', min: 14 });
+} ORDER BY ?run`, { highlight: ['r'], hide: ['r'], link: { run: 'r' }, labelCols: [], expect: '16 cables, all concealed (M20, one M32 for the satellite coax); the two of the cellar go down through the floor', min: 16 });
   add('network', 'outlets-with-sockets', t('Data and TV outlets in the same wall as a power socket'), t('Each data or television outlet with the circuits of the sockets in the same wall: the conduit of a signal cable and the mains share a wall, never a conduit.'), 'services',
     `SELECT DISTINCT ?outlet ?circuit ?o WHERE {
   ?o sys:nodeType ?t ; sys:onWall ?w . FILTER(?t IN ("data-outlet", "tv-outlet"))

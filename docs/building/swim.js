@@ -36,6 +36,7 @@ export function createSwim(c) {
     Gp = m.P; G = { x0: r[0][0], x1: r[1][0], y0: r[0][1], y1: r[2][1], wz: B.waterZ, ladder: lad ? { x: lad.p[0], y: lad.p[1], hw: Math.max(0.3, lad.size[1] / 2 + 0.2) } : null };
     return G;
   }
+  const floorAt = (g, x) => { const B = app.pool.P.basin, k = Math.min(1, Math.max(0, (g.x1 - x) / (g.x1 - g.x0))); return B.floorZShallow + (B.floorZDeep - B.floorZShallow) * k; };   // the basin floor falls linearly from the shallow (east) to the deep end
   const level = g => { const v = app.pool.view; if (v && v.waterZ) return v.waterZ(); const s = app.pool.raw && app.pool.raw(); return g.wz + (s ? s.level / 100 : 0); };
   const inRect = (g, x, y, m) => x > g.x0 + m && x < g.x1 - m && y > g.y0 + m && y < g.y1 - m;
   const frozen = () => { const s = app.pool.raw && app.pool.raw(); return !!(s && s.Tw <= 0.05); };
@@ -95,9 +96,10 @@ export function createSwim(c) {
     return false;   // the walking, the crouch and the rest are the walker's own
   }
   function water(g, dt) {
-    const wz = level(g), tz = wz + FLOAT, i = input(), calm = reduced();
+    // a drained pool (pool-drain.js): where the water is shallower than a standing body the walker stands on the basin floor (wading; walking on the dry floor when it is empty)
+    const wz = level(g), fz = floorAt(g, W.x), depth = Math.max(0, wz - fz), stand = depth < 1.0,   /* a full pool is 1.2 m at its shallow end: the swimmer floats everywhere, as before */ tz = stand ? fz + EYE : wz + FLOAT, i = input(), calm = reduced() || depth < 0.4;
     // the stroke: speed in the water, eased
-    const top = SPEED * (i.run ? SWIM_FAST : SWIM), sp0 = Math.hypot(S.vx, S.vy), rate = sp0 / (SPEED * SWIM);
+    const top = SPEED * (depth < 0.05 ? 0.9 : stand ? 0.6 : i.run ? SWIM_FAST : SWIM), sp0 = Math.hypot(S.vx, S.vy), rate = sp0 / (SPEED * SWIM);
     if (!calm) S.phase += 2 * Math.PI * (0.4 + 0.6 * Math.min(rate, 1.6)) * dt;
     const surge = calm || !i.m ? 1 : 1 + 0.2 * Math.sin(S.phase + 1);
     const k = 1 - Math.exp(-dt / 0.35);
@@ -121,13 +123,13 @@ export function createSwim(c) {
     const was = c.eyeZ();
     if (mode === 'fall' && !S.splashed) {
       S.vz = Math.max(-6, S.vz - 9.81 * dt); S.zs = was + S.vz * dt;
-      if (S.zs <= wz + EYE) { S.splashed = true; S.vz *= 0.5; app.emit('swim', { swimming: true, mode, splash: true }); }
+      if (S.zs <= Math.max(wz, fz) + EYE) { S.splashed = true; S.vz *= 0.5; app.emit('swim', { swimming: true, mode, splash: true }); }
     } else {
       if (S.zs == null) S.zs = was;
       const [x, v] = spring(S.zs - tz, S.vz, 7, dt); S.zs = tz + x; S.vz = v;
       if (mode === 'fall' && x < 0.05 && Math.abs(v) < 0.4) { mode = 'float'; emit(); }
     }
-    let z = Math.max(S.zs + bob * S.bobK, wz + LOW);
+    let z = Math.max(S.zs + bob * S.bobK, stand ? fz + EYE - 0.02 : wz + LOW);
     const lim = 6 * dt + 1e-3; z = clamp(z, was - lim, was + lim);   // the same bound as the walker's fall
     c.setEyeZ(z);
     return true;
