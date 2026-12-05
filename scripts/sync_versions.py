@@ -35,10 +35,23 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-# Each target: the file, a regex whose single capture group is the version, and
-# a label. The regexes are anchored tightly enough to hit exactly one line —
-# `_edit` asserts that, so a manifest reshuffle fails loudly instead of
-# rewriting the wrong field.
+# Each target: the file, a regex whose single capture group is the version, a
+# label, and optionally how the version is spelled there (default: as is). The
+# regexes are anchored tightly enough to hit exactly one line — `_edit` asserts
+# that, so a manifest reshuffle fails loudly instead of rewriting the wrong
+# field.
+JSON_VERSION = re.compile(r'(?m)^  "version": "([^"]+)"')
+# An npm lockfile names its own package's version twice: at the top and as the
+# root entry of `packages`.
+LOCK_TOP = re.compile(r'\A\{\n  "name": "[^"]+",\n  "version": "([^"]+)"')
+LOCK_ROOT = re.compile(r'(?m)^    "": \{\n      "name": "[^"]+",\n      "version": "([^"]+)"')
+
+
+def _tuple(version: str) -> str:
+    """`0.7.11` as Blender's `bl_info` writes it: `0, 7, 11`."""
+    return ", ".join(version.split("."))
+
+
 TARGETS = [
     (
         "clients/python/Cargo.toml",
@@ -52,8 +65,28 @@ TARGETS = [
     ),
     (
         "clients/js/package.json",
-        re.compile(r'(?m)^  "version": "([^"]+)"'),
+        JSON_VERSION,
         "javascript (npm rete-graph)",
+    ),
+    ("clients/js/package-lock.json", LOCK_TOP, "javascript lockfile"),
+    ("clients/js/package-lock.json", LOCK_ROOT, "javascript lockfile root"),
+    # Retelens (Chrome and Firefox) and the Claude Desktop extension. Their
+    # builds stamp the workspace version into what they ship (clients/chrome/
+    # build.mjs, clients/mcpb/build.mjs), so these only keep the sources
+    # honest: until 0.7.11 they read 0.0.0 and 0.1.0. The MCPB lockfile also
+    # records the JS client it builds on (`file:../js`).
+    ("clients/chrome/manifest.json", JSON_VERSION, "retelens manifest"),
+    ("clients/chrome/package.json", JSON_VERSION, "retelens package"),
+    ("clients/chrome/package-lock.json", LOCK_TOP, "retelens lockfile"),
+    ("clients/chrome/package-lock.json", LOCK_ROOT, "retelens lockfile root"),
+    ("clients/mcpb/manifest.json", JSON_VERSION, "claude desktop extension manifest"),
+    ("clients/mcpb/package.json", JSON_VERSION, "claude desktop extension package"),
+    ("clients/mcpb/package-lock.json", LOCK_TOP, "claude desktop extension lockfile"),
+    ("clients/mcpb/package-lock.json", LOCK_ROOT, "claude desktop extension lock root"),
+    (
+        "clients/mcpb/package-lock.json",
+        re.compile(r'(?m)^    "\.\./js": \{\n      "name": "rete-graph",\n      "version": "([^"]+)"'),
+        "claude desktop extension lock: js",
     ),
     (
         "clients/r/DESCRIPTION",
@@ -73,6 +106,20 @@ TARGETS = [
         "clients/blender/Dockerfile",
         re.compile(r'"rete-graph>=([0-9.]+)"'),
         "blender test-image floor",
+    ),
+    # The add-on's own version: Blender 4.2+ reads the manifest (a release
+    # build also stamps the staged copy, RETE_ADDON_VERSION in build.sh), older
+    # Blenders bl_info. Both read 0.1.0 until 0.7.11.
+    (
+        "clients/blender/addon/blender_manifest.toml",
+        re.compile(r'(?m)^version = "([^"]+)"'),
+        "blender add-on manifest",
+    ),
+    (
+        "clients/blender/addon/__init__.py",
+        re.compile(r'(?m)^    "version": \((\d+, \d+, \d+)\),$'),
+        "blender add-on bl_info",
+        _tuple,
     ),
     # rete-server (ghcr.io/caviri/rete-server; not on PyPI) carries the
     # release version, and its engine floor moves with it: the image installs
@@ -202,11 +249,11 @@ def _stamp(version: str) -> int:
         _edit(ROOT / rel, CORE_PIN_RE, version)
         print(f"  wrote {'rete-core pin: ' + rel.split('/')[1]:32} ={version}")
 
-    for rel, pattern, label in TARGETS:
+    for rel, pattern, label, *spell in TARGETS:
         path = ROOT / rel
         if not path.exists():
             sys.exit(f"{rel}: missing — cannot cut a release with a target gone")
-        _edit(path, pattern, version)
+        _edit(path, pattern, (spell[0] if spell else str)(version))
         print(f"  wrote {label:32} {version}")
 
     print("\nnow run --check to confirm every channel names the same version")
@@ -236,7 +283,7 @@ def _check(engine: str, writing: bool) -> list[str]:
         else:
             print(f"  ok    {'rete-core pin: ' + rel.split('/')[1]:32} ={found.group(1)}")
 
-    for rel, pattern, label in TARGETS:
+    for rel, pattern, label, *spell in TARGETS:
         path = ROOT / rel
         if not path.exists():
             problems.append(f"{rel}: missing")
@@ -246,11 +293,12 @@ def _check(engine: str, writing: bool) -> list[str]:
             problems.append(f"{rel}: no version field matched")
             continue
         current = found.group(1).strip()
-        if current == engine:
+        want = (spell[0] if spell else str)(engine)
+        if current == want:
             print(f"  ok    {label:32} {current}")
         elif writing:
-            _edit(path, pattern, engine)
-            print(f"  wrote {label:32} {current} -> {engine}")
+            _edit(path, pattern, want)
+            print(f"  wrote {label:32} {current} -> {want}")
         else:
             problems.append(f"{rel}: {label} is {current}, engine is {engine}")
     return problems

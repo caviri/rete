@@ -187,6 +187,11 @@ so the same command makes a different file.
 
 ### Changed
 
+- **Retelens, the Claude Desktop extension and the Blender add-on name the
+  release version in their sources.** Their manifests read 0.0.0 or 0.1.0;
+  the builds stamped the right version into what they shipped, except the
+  Blender add-on's `bl_info`, which older Blenders show. `sync_versions.py`
+  now sets and checks them with every other channel.
 - **The FZK-Haus page on a phone.** It draws nothing while nobody touches
   it at low quality (it drew about 40 frames a second before), a frame
   costs about a third less CPU, the house fits a portrait screen, and low
