@@ -87,6 +87,7 @@ const main = async () => {
     const until = async (f, ms) => { const end = performance.now() + ms; while (!f() && performance.now() < end) await new Promise((r) => setTimeout(r, 30)); return f(); };
     await until(() => a.facade && a.facade.info && a.facade.info().deck, 20000);
     a.walk.enter({ x: -6, y: 5, yaw: -Math.PI / 2, storey: 0, lock: false });
+    if (a.walk.setBodyMotion) a.walk.setBodyMotion(false);   // the head bob (walk.js, 12 mm) is the camera's own: this check measures the step pulses alone
   });
   await ev(helpers);
   const ready = (Date.now() - t0) / 1000;

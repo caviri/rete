@@ -191,17 +191,20 @@ const main = async () => {
     check(await A("!(app.measure && app.measure.active)"), "measure is off before the menu starts it");
     await clickMenu("tools", "Measure a distance"); await waitFor(() => !!(window.reteBuilding.measure && window.reteBuilding.measure.active));   // the module loads on first use
     check(await A("app.measure && app.measure.active") === true, "Tools > Measure a distance starts measuring");
-    // two points where the canvas shows the house (the page's own ray cast, as measure.js does it, and nothing of the shell over them): the camera of the sections before decides
-    // what is at the middle of the canvas, the clicks go where the house is
+    // two points where the canvas shows the house (the page's own ray cast, as measure.js does it, and nothing of the shell over them). The step frames the house first: the
+    // sections before may leave the camera on something in the garden (since the land data of 2026-12-04 the garden's things can be found and framed too)
+    await ev(async () => { const a = window.reteBuilding; a.frameAll(true); a.requestRender(); await new Promise((r) => setTimeout(r, 400)); });
     const mp = await ev(async () => {
       const a = window.reteBuilding, THREE = await import("three"), cv = a.renderer.domElement, r = cv.getBoundingClientRect(), rc = new THREE.Raycaster(), out = [];
       const vis = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+      const why = { rays: 0, anyHit: 0, shown: 0, over: {} };   // said when the step fails: what the rays met and what lies over the canvas
       for (let gy = 0.3; gy <= 0.8 && out.length < 2; gy += 0.05) for (let gx = 0.25; gx <= 0.75 && out.length < 2; gx += 0.05) {
         rc.setFromCamera(new THREE.Vector2(gx * 2 - 1, -(gy * 2 - 1)), a.camera); const h = rc.intersectObject(a.house, true).find((x) => !x.object.isSprite && vis(x.object) && (x.object.userData.alpha ?? 1) > 0.2);
         const x = r.left + gx * r.width, y = r.top + gy * r.height;
+        { why.rays++; if (rc.intersectObject(a.house, true).length) why.anyHit++; if (h) why.shown++; const el = document.elementFromPoint(x, y), k = el === cv ? "canvas" : el ? el.tagName + "#" + el.id + "." + String(el.className).slice(0, 30) : "none"; why.over[k] = (why.over[k] || 0) + 1; }
         if (h && document.elementFromPoint(x, y) === cv && (!out.length || h.point.distanceTo(out[0].p) > 0.5)) out.push({ x, y, p: h.point });
       }
-      return { pts: out.map((o) => [Math.round(o.x), Math.round(o.y)]), mode: a.mode };
+      return { pts: out.map((o) => [Math.round(o.x), Math.round(o.y)]), mode: a.mode, why: out.length < 2 ? { ...why, cam: a.camera.position.toArray().map((v) => +v.toFixed(1)), target: a.controls.target.toArray().map((v) => +v.toFixed(1)), rect: [r.left, r.top, r.width, r.height].map(Math.round) } : undefined };
     });
     for (const [x, y] of mp.pts) { await page.mouse.click(x, y); await page.waitForTimeout(150); }
     await waitFor(() => !!window.reteBuilding.measure.last, null, 5000).catch(() => {});
@@ -495,13 +498,26 @@ const main = async () => {
       await page.locator('.cmenu .mi[data-id="open"]').click(); await ev(() => window.reteBuilding.graphView.whenIdle()); await stable();
       // a node the page can select: a thing of the services layer (the opened cluster depends on the data; a node of the vocabulary or an observation has nothing to select in 3D)
       const svcIds = new Set(await ev(() => [...window.reteBuilding.pickables.values()].map((p) => p.id).concat([...window.reteBuilding.nodeByGuid.keys()]))), thingOf = (iri) => { const m = /\/(?:sys\/)?([^/#]+)$/.exec(iri); return !!m && svcIds.has(m[1]); };
-      const st2 = await A("app.graphTab.state()"), n = st2.nodes.find((x) => /\/sys\/(sock|light|sw|cb)-/.test(x.iri)) || st2.nodes.find((x) => thingOf(x.iri)) || st2.nodes.find((x) => !/\/sys\/obs-/.test(x.iri)) || st2.nodes[0];
+      const sel3d = (x) => /\/sys\/(sock|light|sw|cb)-/.test(x.iri) || thingOf(x.iri), pickNode = (st) => st.nodes.find((x) => /\/sys\/(sock|light|sw|cb)-/.test(x.iri)) || st.nodes.find((x) => thingOf(x.iri)) || st.nodes.find((x) => !/\/sys\/obs-/.test(x.iri)) || st.nodes[0];
+      let st2 = await A("app.graphTab.state()"), n = pickNode(st2);
+      // the opened cluster may hold only observations or circuits (nothing to select in 3D; measured with the 2026-12-04 data): then the other candidates are opened in turn, rooms first
+      // (the rooms of the 2026-12-04 data hold more than 58 nodes each, so the rooms beyond that size come next, the smallest first)
+      const tried = [c.label + ":" + c.count];
+      for (const c2 of [...cand.filter((x) => roomLabels.has(x.label)), ...st.clusters.filter((x) => x.count > 58 && roomLabels.has(x.label)).sort((a, b) => a.count - b.count), ...cand.filter((x) => !roomLabels.has(x.label))].filter((x) => x.label !== c.label).slice(0, 10)) {
+        if (n && sel3d(n)) break;
+        await A("app.graphView.collapseAll()"); await ev(() => window.reteBuilding.graphView.whenIdle()); await stable();
+        const st3 = await A("app.graphTab.state()"), cc = st3.clusters.find((x) => x.label === c2.label); if (!cc) continue;
+        await page.mouse.click(box.x + cc.x * st3.view.k + st3.view.x, box.y + cc.y * st3.view.k + st3.view.y, { button: "right" }); await page.waitForTimeout(250);
+        if (!(await ev(() => !!document.querySelector('.cmenu .mi[data-id="open"]')))) { await page.keyboard.press("Escape"); continue; }
+        await page.locator('.cmenu .mi[data-id="open"]').click(); await ev(() => window.reteBuilding.graphView.whenIdle()); await stable();
+        st2 = await A("app.graphTab.state()"); n = pickNode(st2); tried.push(c2.label + ":" + c2.count);
+      }
       await page.mouse.click(box.x + n.x * st2.view.k + st2.view.x, box.y + n.y * st2.view.k + st2.view.y, { button: "right" }); await page.waitForTimeout(250);
       const ids = await ev(() => [...document.querySelectorAll(".cmenu[data-gv-menu] .mi")].map((b) => b.dataset.id));
       check(ids.includes("select") && ids.includes("around1") && ids.includes("around2") && ids.includes("copy-iri"), "graph menu: a node offers Select and Around: " + ids.join(","));
       await page.locator('.cmenu .mi[data-id="select"]').click(); await waitFor(() => window.reteBuilding.selectedInfo(), null, 10000).catch(() => {});
       const selR = await ev((iri) => { const a = window.reteBuilding, s = a.selectedInfo(), g = a.graphView.getState().selected; return { ok: !!s && !!g && g.endsWith("/" + s.id), node: iri, graphSel: g || null, sel: s ? s.id : null, base: a.systems && a.systems.base }; }, n.iri);
-      check(selR.ok, "graph menu: Select selects in the graph and in 3D: " + JSON.stringify(selR));
+      check(selR.ok, "graph menu: Select selects in the graph and in 3D: " + JSON.stringify(selR) + " clusters tried " + JSON.stringify(tried) + " of " + JSON.stringify(st.clusters.map((x) => x.label + ":" + x.count).slice(0, 30)));
       await stable(); await page.locator(".gv canvas").focus(); await page.keyboard.press("ContextMenu"); await page.waitForTimeout(300); { const rc = await ev(() => { const r = document.querySelector(".cmenu[data-gv-menu]").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, innerWidth, innerHeight].map(Math.round); }); check(rc[0] >= 0 && rc[1] >= 0 && rc[2] <= rc[4] && rc[3] <= rc[5], "graph menu: opened with the Menu key it stays inside the window: " + rc.join(",")); }
       await ev(() => document.querySelector('.cmenu .mi[data-id="around1"]').focus()); await page.keyboard.press("Enter"); await page.waitForTimeout(700);
       check(await A("app.graphTab.state().focus.active && app.graphTab.state().ego.hops === 1 && app.graphTab.state().ego.iri === app.graphTab.state().selected"), "graph menu: Around this: 1 hop puts that node in the centre");

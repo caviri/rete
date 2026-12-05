@@ -1,12 +1,14 @@
 // Façade decoration: what makes the outside of the FZK-Haus prettier, derived from the real openings, walls, roof and fixtures so it fits exactly.
 //
-// It is DECORATION, not building: nothing here is in app.graph, the inspector's element list, the counts or a query. It is drawn as six merged meshes in the house group
+// With the land data of 2026-12-04 the garden section of that file says which items exist (app.land.garden()): every part is tagged with its item id (Kit.tag) and an id that is not in the data is
+// not drawn (Kit.gate); items() lists what was drawn with its host and box. The code here is still how an item looks and where it goes on the house. Without that section the page's own layout stands.
+// It is DECORATION, not building: nothing here is in app.graph, the inspector's element list, the counts or a house-graph query. It is drawn as six merged meshes in the house group
 // (facade-kit.js: trim, hard, timber, shut, plant, cloth) and hides with the wall or the roof it belongs to, in x-ray, isolate, "by class" colours and the thermal view.
 // It stays while something is selected or a query result is shown (it used to hide then).
 //
 // DESIGN (palette and sizes in facade-data.js: render beige, trim #f5f2ea, stone, zinc, anthracite, larch, timber, one sage green):
 //   all four faces   base band in plinth colour (cut at the doors); render bands (Faschen) 11.5 cm wide, 2 cm proud, round for the gable windows; a projecting stone sill with a drip
-//                    lip under every window; gutters (half round, brackets), fascia boards, bargeboards on both rakes, four downpipes (swan neck, a jog around the plinth, a gully)
+//                    lip under every window; gutters (half round, brackets), fascia boards, bargeboards on both rakes, four downpipes (swan neck, a jog around the plinth, a gully; 2026-12-04: no gully, the data's splash block and a gravel strip)
 //   gables W, E      timber cladding (vertical larch boards) from a belt under the roof edge up to the roof, cut around the round window and the fixtures flush on the wall
 //   west             the entrance: a canopy over the front door and the wall light, a house number plate (invented: "12"), a letter box, a door mat, two pots, a hose reel by the tap
 //   shutters         louvred shutters on every rectangular window (all on the ground floor), as high as the opening: two stacks, each closing over half of it, of n
@@ -32,7 +34,7 @@ import * as THREE from 'three';
 import { app } from './app.js';
 import { t } from './i18n.js';
 import { PROXY, asProxy } from './batch.js';
-import { FLAG_SPOT } from './flag.js';
+import { FLAG_SPOT, flagSpotFromData } from './flag.js';
 import { Kit, SH, MATS, makePathMaterial, NHOST, NOHOST, FACES, FACE_KEYS, makeFrame, makeMaterials, plateTexture, PLATE_UV, box, cylZ, ball, octa, quadGeom, rng } from './facade-kit.js';
 import { PALETTE as P, DIM, HOUSE_NUMBER, RULES, VINE } from './facade-data.js';
 
@@ -43,6 +45,8 @@ const GZ = app.land && app.land.terrainZ != null ? app.land.terrainZ : GZD;   //
 const V3 = (...a) => new THREE.Vector3(...a);
 const state = { visible: true, detail: 'auto', plant: null, vine: VINE.coverage };
 const obst = [];    // walk obstacles of the furniture (registered with the walker when it is there)
+// the garden section of the land data (land.js: app.land.garden()): the items that exist, with the stones of the path; null when there is none (no land file, or an older one): the page's own layout stands
+const gardenGate = () => { const g = app.land && app.land.garden ? app.land.garden() : null; return g && g.ids ? g : null; };
 let pathMesh = null, built = null, group = null, meshes = {}, level = 2, clothMesh = null, parasolOpen = 1, plants = null;
 
 // ================================================================ derive: the facts of the house
@@ -87,7 +91,7 @@ function derive() {
     'network-termination': [0.14, 0.14], 'combustion-air-intake': [0.18, 0.18], 'socket-appliance': [0.1, 0.1] };
   const fixtures = [];
   for (const n of (S && S.nodes) || []) {
-    if (!n.p || n.room || /^(perimeter-insulation|strip-foundation|pad-foundation|slab-layer|earth-electrode|rain-gutter|rain-downpipe|rain-gully|rain-diverter|rain-barrel)$/.test(n.type)) continue;   // the plinth and the foundations are no fixtures; the rain things of the data are the facade's own gutters, downpipes, gullies and barrel (it keeps their strips below)
+    if (!n.p || n.room || /^(perimeter-insulation|strip-foundation|pad-foundation|slab-layer|earth-electrode|rain-gutter|rain-downpipe|rain-gully|rain-splash-block|rain-diverter|rain-barrel)$/.test(n.type)) continue;   // the plinth and the foundations are no fixtures; the rain things of the data are the facade's own gutters, downpipes, gullies and barrel (it keeps their strips below)
     const [x, y, z] = n.p; if (z < 0 || z > 6.2) continue;
     let face = null, a, d;
     if (y <= HB.y0 + 0.06 && y > HB.y0 - 1.0 && x > HB.x0 - 0.3 && x < HB.x1 + 0.3) { face = 'S'; a = x; d = HB.y0 - y; }
@@ -164,13 +168,37 @@ function tubeGeom(p0, p1, r, seg = 8) {
 
 // ================================================================ the builders
 export function build() {
+  flagSpotFromData();
   const D = derive(), { HB, roof, ops, fixtures } = D;
   obst.length = 0;
   const K = new Kit(), FR = {}; FACE_KEYS.forEach(f => { FR[f] = makeFrame(f, HB); });
+  const splashData = rainSplashFromData();   // 2026-12-04: the downpipes end over splash blocks (nodes rain-splash-*): no gully, a gravel strip under the shoe
   const KR = rainFromData() ? { add() {} } : K;   // the gutters, downpipes, gullies and the rain barrel come from the data's nodes when it has `rain` (2026-12-02): no double drawing, the same look (fixtures-gas.js)
-  const O = makeOcc(HB), boxes = [], items = [], pick = [];
+  const O = makeOcc(HB), boxes = [], items = [], pick = [], more = [];   // more: the items that are not in `items` (chairs, lamps, base bands): info().items keeps its old content
+  // the garden section of the land data (2026-12-04) says which items exist: an item that is not in it is not drawn. Without it (no land file, or an older one) the page's own layout stands.
+  const GG = gardenGate(); if (GG) K.gate = id => GG.ids.has(id);
+  const TG = id => { K.tag = id; };   // the id of the item whose parts come next (facade-kit.js: boxes and the gate by id)
+  const on = id => !GG || GG.ids.has(id);
   const R = (kind, face, a0, a1, d0, d1, z0, z1, extra) => boxes.push({ kind, face, a0, a1, d0, d1, z0, z1, ...extra });
-  const item = (kind, face, at, extra) => items.push({ kind, wall: face, at, ...extra });
+  // ids: kind:of (an opening of the data), kind:n (the second of a pair), kind:face (one per face), else the kind
+  const SVC = new Set(['gutter', 'downpipe', 'rainbarrel']), svcData = rainFromData();
+  const idOf = (kind, face, x) => (x && x.of ? kind + ':' + x.of : x && x.n != null ? kind + ':' + x.n : (kind === 'fascia' || kind === 'bargeboard' || kind === 'cladding') ? kind + ':' + face : kind);
+  const hostGuidOf = (kind, face, at, x) => {   // the element of the house the item is attached to: the opening of its window or door, the roof slab, or the wall at its height
+    if (x && x.hostGuid !== undefined) return x.hostGuid;
+    if (x && x.of) { const o = ops.find(q => q.label === x.of); return o ? o.guid : null; }
+    if (kind === 'fascia') return roof ? D.hosts[face === 'S' ? roof.hostS : roof.hostN] || null : null;
+    if (kind === 'bargeboard') return roof ? D.hosts[roof.hostS] || null : null;
+    if (['deck', 'table', 'parasol'].includes(kind)) return null;
+    const i = D.wallHost(face, (at.z0 + at.z1) / 2); return i === NOHOST ? null : D.hosts[i] || null;
+  };
+  const item = (kind, face, at, extra) => {
+    if (svcData && SVC.has(kind)) { items.push({ kind, wall: face, at, ...extra, services: true }); return; }   // drawn by the services data (fixtures-gas.js), not the garden's
+    const id = idOf(kind, face, extra);
+    if (!on(id)) return;
+    const prev = items.find(i => i.id === id);
+    if (prev) { prev.sides = [...(prev.sides || [prev.side]), extra && extra.side]; return; }   // the second stack of a pair of shutters
+    items.push({ id, kind, wall: face, at, ...extra, hostGuid: hostGuidOf(kind, face, at, extra) });
+  };
   const nn = (app.systems && app.systems.site && app.systems.site.trueNorth) || [0.766, 0.6428];
   const bear = f => { const o = FACES[f].out, e = [nn[1], -nn[0]]; return (Math.atan2(o[0] * e[0] + o[1] * e[1], o[0] * nn[0] + o[1] * nn[1]) * 180 / Math.PI + 360) % 360; };
   const wb = (f, ...a) => FR[f].wbox(...a);
@@ -192,14 +220,17 @@ export function build() {
   // ---- 1. base band, surrounds, sills
   const doorsOn = f => ops.filter(o => o.kind === 'door' && o.face === f).sort((a, b) => a.a0 - b.a0);
   for (const f of FACE_KEYS) {
-    const [aMin, aMax] = O.lim[f]; let at = aMin;
+    const [aMin, aMax] = O.lim[f]; let at = aMin; TG('base:' + f);
+    if (on('base:' + f)) more.push({ id: 'base:' + f, kind: 'base', wall: f, at: { a0: aMin, a1: aMax, z0: GZ, z1: DIM.baseH }, hostGuid: hostGuidOf('base', f, { z0: 0.1, z1: 0.1 }) });
     const seg = (a0, a1) => { if (a1 - a0 < 0.02) return; K.add('trim', wb(f, a0, a1, 0.003, DIM.baseD, GZ + 0.01, DIM.baseH), P.base, { host: HOST(f, 0.1), lvl: 0, jit: 0.025 }); R('base', f, a0, a1, 0.003, DIM.baseD, GZ + 0.01, DIM.baseH); };
     for (const d of doorsOn(f)) { seg(at, d.a0); at = Math.max(at, d.a1); }
     seg(at, aMax);
   }
+  TG(null);
   for (const op of ops) {
     const f = op.face, fr = FR[f], bw = bandOf(op), d0 = DIM.bandD0, d1 = DIM.bandD1, host = op.host, tag = op.label;
-    const band = (a0, a1, z0, z1) => { K.add('trim', wb(f, a0, a1, d0, d1, z0, z1), P.trim, { host, lvl: 0, jit: 0.012 }); R('surround', f, a0, a1, d0, d1, z0, z1, { of: tag }); };
+    TG('surround:' + tag);
+    const band =(a0, a1, z0, z1) => { K.add('trim', wb(f, a0, a1, d0, d1, z0, z1), P.trim, { host, lvl: 0, jit: 0.012 }); R('surround', f, a0, a1, d0, d1, z0, z1, { of: tag }); };
     if (op.round) {
       const R0 = op.w / 2, cA = (op.a0 + op.a1) / 2, cZ = (op.z0 + op.z1) / 2;
       const sh = new THREE.Shape(); sh.absarc(0, 0, R0 + bw, 0, Math.PI * 2, false); const hole = new THREE.Path(); hole.absarc(0, 0, R0, 0, Math.PI * 2, true); sh.holes.push(hole);
@@ -220,6 +251,7 @@ export function build() {
     band(op.a0 - bw, op.a0, sillTop, op.z1); band(op.a1, op.a1 + bw, sillTop, op.z1);
     band(op.a0 - bw, op.a1 + bw, op.z1, op.z1 + bw);
     const sa0 = op.a0 - bw - DIM.sillOver, sa1 = op.a1 + bw + DIM.sillOver;
+    TG('sill:' + tag);
     K.add('trim', wb(f, sa0, sa1, d0, DIM.sillProj, sillBot, sillTop), P.stone, { host, lvl: 0, jit: 0.02 });
     K.add('trim', wb(f, sa0 + 0.01, sa1 - 0.01, DIM.sillProj - 0.014, DIM.sillProj - 0.002, sillBot - 0.014, sillBot), P.stone, { host, lvl: 0, jit: 0.02 });
     R('sill', f, sa0, sa1, d0, DIM.sillProj, sillBot, sillTop, { of: tag });
@@ -227,6 +259,7 @@ export function build() {
     item('sill', f, { a0: sa0, a1: sa1, z0: sillBot, z1: sillTop }, { of: tag });
   }
 
+  TG(null);
   // ---- 2. the roof edge: fascia, gutters with brackets, downpipes, bargeboards
   const gutterRes = { runs: [], pipes: [] };
   if (roof) {
@@ -235,7 +268,9 @@ export function build() {
       const sgn = side === 'S' ? -1 : 1, eave = side === 'S' ? roof.eaveS : roof.eaveN, zU = side === 'S' ? roof.zS : roof.zN, host = side === 'S' ? roof.hostS : roof.hostN, wallY = side === 'S' ? HB.y0 : HB.y1;
       const yF1 = eave + sgn * 0.003, yF0 = eave + sgn * (0.003 + T);   // the fascia board's inner and outer face
       const fz0 = zU - 0.035, fz1 = zU + roof.tv - 0.02;
+      TG('fascia:' + side);
       K.add('trim', box((roof.x0 + roof.x1) / 2, (yF0 + yF1) / 2, (fz0 + fz1) / 2, roof.x1 - roof.x0, T, fz1 - fz0), P.trim, { host, lvl: 0, jit: 0.01 });
+      TG(null);
       const gy = eave + sgn * (0.003 + T + 0.012 + r), gz = fz1 - 0.065, gx0 = roof.x0 + 0.012, gx1 = roof.x1 - 0.012;
       // a half pipe, open at the top: the lower half circle in 8 flat facets
       const seg = 8, pts = []; for (let i = 0; i <= seg; i++) { const a = Math.PI * i / seg; pts.push([gy + Math.cos(a) * r, gz - Math.sin(a) * r]); }
@@ -268,7 +303,11 @@ export function build() {
         add([px, wy(off), zJ0], [px, wy(off + jog), zJ1]); elbow(px, wy(off + jog), zJ1, 1.2); // the jog around the plinth
         add([px, wy(off + jog), zJ1], [px, wy(off + jog), GZ + 0.02]);                         // to the ground
         for (const zc of [2.05, 1.2]) KR.add('hard', cylZ(px, wy(off), zc, pr + 0.008, 0.035, 8), P.steel, { host, lvl: 0, jit: 0 });
-        KR.add('hard', cylZ(px, wy(off + jog), GZ + 0.012, 0.11, 0.02, 10), P.graphite, { host, lvl: 0, jit: 0 });   // the gully
+        KR.add('hard', cylZ(px, wy(off + jog), GZ + 0.012, 0.11, 0.02, 10), P.graphite, { host, lvl: 0, jit: 0 });   // the gully (nothing in the 2026-12-04 design: the data's splash block replaces it, KR draws nothing there)
+        if (splashData) {   // 2026-12-04: the gravel strip along the plinth under the shoe: 0.8 m long, out to 0.8 m from the wall, 3 cm at the wall and falling 2 % away from the house; the data's splash block lies on it (fixtures-gas.js)
+          const gl = 0.8, gd = 0.8, th = 0.03, tz = GZ + 0.03 - 0.02 * gd / 2 - th / 2;
+          K.add('hard', box(px, wy(gd / 2), tz, gl, gd, th, [1, 0, 0, -sgn * Math.atan(0.02)]), P.gravel, { host: HOST(side, 0.1), lvl: 0, jit: 0.06 });
+        }
         R('downpipe', side, px - pr, px + pr, off - pr, off + jog + pr, GZ, zElb, { x: px });
         gutterRes.pipes.push({ side, x: px, d0: off, d1: off + jog, zTop: zNeck, zBottom: GZ + 0.02, wallY });
         item('downpipe', side, { a0: px - pr, a1: px + pr, z0: GZ, z1: zNeck }, { x: px });
@@ -281,7 +320,9 @@ export function build() {
       const len = Math.hypot(y1 - y0, zc(y1) - zc(y0)), g = new THREE.BoxGeometry(x1 - x0, len, H);
       g.applyQuaternion(new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), sgn * roof.tilt));
       g.translate((x0 + x1) / 2, (y0 + y1) / 2, (zc(y0) + zc(y1)) / 2);
+      TG('bargeboard:' + (x0 < roof.x0 + 0.1 ? 'W' : 'E'));
       K.add('trim', g, P.trim, { host: side === 'S' ? roof.hostS : roof.hostN, lvl: 0, jit: 0.01 });
+      TG(null);
     }
     item('bargeboard', 'W', { a0: HB.y0, a1: HB.y1, z0: roof.zS, z1: roof.zS + 3.4 }); item('bargeboard', 'E', { a0: HB.y0, a1: HB.y1, z0: roof.zS, z1: roof.zS + 3.4 });
   }
@@ -289,6 +330,7 @@ export function build() {
   // ---- 3. the clad gables
   if (roof) for (const f of ['W', 'E']) {
     const [aMin, aMax] = O.lim[f], cd = DIM.cladding, bz = cd.bottom, bh = D.wallHost(f, 3);
+    TG('cladding:' + f);
     const holes = [];   // the round window with its band, and the fixtures flush on the gable
     for (const op of ops) if (op.face === f && op.round) holes.push({ round: true, ca: (op.a0 + op.a1) / 2, cz: (op.z0 + op.z1) / 2, R: op.w / 2 + bandOf(op) + 0.06, of: op.label });
     for (const op of ops) if (op.face === f && op.round) {   // a thin round collar over the stepped end of the boards: a clean circle round the window's band
@@ -320,6 +362,7 @@ export function build() {
       }
     }
     item('cladding', f, { a0: aMin, a1: aMax, z0: bz, z1: roof.zS + 3.3 }, { boards: nb, holes: holes.map(h => h.of) });
+    TG(null);
   }
 
   // ---- 3b. the shutters come before the small things of the entrance (number plate, letter box): the room beside every rectangular window that a stack could take
@@ -342,6 +385,7 @@ export function build() {
     const lightTop = Math.max(2.1, ...lights.map(l => l.z1)), cdp = DIM.canopy.depth, tl = DIM.canopy.tilt, zW = Math.max(DIM.canopy.zWall, lightTop + 0.25 + cdp * Math.tan(tl));
     {   // the canopy: a zinc sheet on two steel rails sloping away from the wall, a front rail, a wall rail, two tie rods up to the wall
       const zAt = d => zW - d * Math.tan(tl), d0 = 0.04, d1 = cdp, mid = (ca0 + ca1) / 2;
+      TG('canopy');
       K.add('hard', slopeBox(fr, ca0 - 0.02, ca1 + 0.02, d0, d1 + 0.03, zW + 0.045, 0.03, tl), P.zinc, { host, lvl: 1, jit: 0.015 });
       for (const a of [ca0 + 0.04, ca1 - 0.04, (ca0 + ca1) / 2]) K.add('timber', slopeBox(fr, a - 0.03, a + 0.03, d0, d1, zW + 0.015, 0.1, tl), P.larch, { host, lvl: 1, jit: 0.04 });
       K.add('timber', wb(f, ca0, ca1, d1 - 0.035, d1, zAt(d1) - 0.1, zAt(d1) + 0.015), P.larch, { host, lvl: 1, jit: 0.04 });
@@ -354,19 +398,20 @@ export function build() {
       R('canopy', f, ca0, ca1, 0.004, d1, zAt(d1) - 0.1, zW + 0.1, { of: front.label });
       info.canopy = { face: f, a0: ca0, a1: ca1, depth: d1, zWall: zW, zFront: zAt(d1), underside: zAt(d1) - 0.1, lightTop, center: mid };
       item('canopy', f, { a0: ca0, a1: ca1, z0: zAt(d1) - 0.1, z1: zW + 0.6 });
-      O.add(f, ca0, ca1, zAt(d1) - 0.12, zW + 0.65, 'canopy');
+      O.add(f, ca0, ca1, zAt(d1) - 0.12, zW + 0.65, 'canopy'); TG(null);
     }
     {   // the house number plate, beside the door band, in the shelter of the canopy (invented: the data has no address)
       const pw = 0.22, ph = 0.15, z0 = 1.62, z1 = z0 + ph, aL = front.a0 - bf - 0.05 - pw / 2, aR = front.a1 + bf + 0.05 + pw / 2;
       let a = O.spot(f, aL, pw, z0, z1, 0.6); if (a == null) a = O.spot(f, aR, pw, z0, z1, 0.6);
       if (a != null) {
+        TG('number');
         K.add('trim', wb(f, a - pw / 2 - 0.006, a + pw / 2 + 0.006, 0.004, 0.016, z0 - 0.006, z1 + 0.006), P.trim, { host, lvl: 2, jit: 0 });
         const pg = new THREE.PlaneGeometry(pw, ph).toNonIndexed(), U = PLATE_UV, uva = pg.attributes.uv;   // the texture's plate region, mapped onto the plane
         for (let i = 0; i < uva.count; i++) uva.setXY(i, U.u0 + (U.u1 - U.u0) * uva.getX(i), U.v0 + (U.v1 - U.v0) * uva.getY(i));
         const uvs = Array.from(uva.array); fr.place(pg, a, 0.0165, (z0 + z1) / 2);
         K.add('trim', pg, '#ffffff', { host, lvl: 2, jit: 0, uvs });
         R('number', f, a - pw / 2 - 0.006, a + pw / 2 + 0.006, 0.004, 0.0165, z0 - 0.006, z1 + 0.006); O.add(f, a - pw / 2, a + pw / 2, z0, z1, 'number');
-        info.number = { text: HOUSE_NUMBER, face: f, a, z: (z0 + z1) / 2, invented: true }; item('number', f, { a0: a - pw / 2, a1: a + pw / 2, z0, z1 }, { text: HOUSE_NUMBER });
+        info.number = { text: HOUSE_NUMBER, face: f, a, z: (z0 + z1) / 2, invented: true }; item('number', f, { a0: a - pw / 2, a1: a + pw / 2, z0, z1 }, { text: HOUSE_NUMBER }); TG(null);
       }
     }
     {   // the letter box on the wall, on the far side of the light; else lower or on the other side of the door (the shutters' room is held, step 3b)
@@ -374,25 +419,28 @@ export function build() {
       for (const [zz, pref] of [[1.0, front.a1 + bf + 0.05 + (lights.length ? 0.5 : 0.3)], [0.8, front.a1 + bf + 0.05 + lw / 2], [1.0, front.a0 - bf - 0.05 - lw / 2], [0.8, front.a0 - bf - 0.05 - lw / 2]]) { a = O.spot(f, pref, lw, zz, zz + lh, 1.0, 0.06); if (a != null) { z0 = zz; break; } }
       const z1 = z0 + lh;
       if (a != null) {
+        TG('letterbox');
         K.add('hard', wb(f, a - lw / 2, a + lw / 2, 0.004, 0.11, z0, z1), P.sageDark, { host, lvl: 2, jit: 0.03 });
         K.add('hard', wb(f, a - lw / 2 - 0.01, a + lw / 2 + 0.01, 0.004, 0.125, z1, z1 + 0.014), P.steel, { host, lvl: 2, jit: 0 });
         K.add('hard', wb(f, a - 0.1, a + 0.1, 0.108, 0.118, z1 - 0.1, z1 - 0.085), P.graphite, { host, lvl: 2, jit: 0 });
         R('letterbox', f, a - lw / 2, a + lw / 2, 0.004, 0.125, z0, z1 + 0.014); O.add(f, a - lw / 2, a + lw / 2, z0, z1 + 0.014, 'letterbox'); info.letterbox = { face: f, a, z0, z1 };
-        item('letterbox', f, { a0: a - lw / 2, a1: a + lw / 2, z0, z1 });
+        item('letterbox', f, { a0: a - lw / 2, a1: a + lw / 2, z0, z1 }); TG(null);
       }
     }
     {   // the door mat, two pots with clipped box shrubs
       const ac = (front.a0 + front.a1) / 2, dm = [0.08, 0.62], wm = 0.8, rr = K.rand;
+      TG('doormat');
       K.add('timber', wb(f, ac - wm / 2, ac + wm / 2, dm[0], dm[1], GZD + 0.012, GZD + 0.03), P.coir, { host, lvl: 2, jit: 0.03 });
       K.add('timber', wb(f, ac - wm / 2 + 0.04, ac + wm / 2 - 0.04, dm[0] + 0.04, dm[1] - 0.04, GZD + 0.03, GZD + 0.034), '#6d5436', { host, lvl: 2, jit: 0.03 });
       R('doormat', f, ac - wm / 2, ac + wm / 2, dm[0], dm[1], GZD + 0.012, GZD + 0.034); item('doormat', f, { a0: ac - wm / 2, a1: ac + wm / 2, z0: GZD, z1: 0.034 });
       for (const s of [-1, 1]) {
         const a = ac + s * (front.w / 2 + bf + 0.45), [wx, wy] = fr.world(a, 0.42, 0);
+        TG('pot:' + s);
         K.add('hard', cylZ(wx, wy, GZD + 0.2, 0.14, 0.4, 9, 0.19), P.terracotta, { host, lvl: 2, jit: 0.04 });
         K.add('hard', cylZ(wx, wy, GZD + 0.41, 0.2, 0.04, 9), P.terracotta, { host, lvl: 2, jit: 0.03 });
         plantBall(K, wx, wy, GZD + 0.6, 0.2, host, 2, rr, 0.3, 0); plantBall(K, wx, wy, GZD + 0.8, 0.14, host, 2, rr, 0.4, 0);   // clipped box shrubs: evergreen
-        obst.push({ circle: true, cx: wx, cy: wy, r: 0.24, z0: 0, z1: 0.8, what: 'pot' });
-        item('pot', f, { a0: a - 0.2, a1: a + 0.2, z0: GZD, z1: 0.95 });
+        if (on('pot:' + s)) obst.push({ circle: true, cx: wx, cy: wy, r: 0.24, z0: 0, z1: 0.8, what: 'pot' });
+        item('pot', f, { a0: a - 0.2, a1: a + 0.2, z0: GZD, z1: 0.95 }, { n: s, hostGuid: front.guid }); TG(null);
       }
     }
   }
@@ -402,10 +450,11 @@ export function build() {
       const f = tap.face, fr = FR[f], rr = 0.17, host = D.wallHost(f, 0.5), z0 = 0.34, z1 = z0 + 2 * rr, zc = (z0 + z1) / 2;
       let a = null; for (const c of [-1, 1].flatMap(s => [0.5, 0.65, 0.8, 1.0, 1.2, 1.4].map(k => tap.a + s * k))) { if (!O.hit(f, c - rr - 0.02, c + rr + 0.02, z0, z1, 0.06)) { a = c; break; } }
       if (a != null) {
+        TG('hosereel');
         K.add('hard', wb(f, a - 0.11, a + 0.11, 0.004, 0.02, z0 + 0.05, z1 - 0.05), P.steel, { host, lvl: 2, jit: 0 });
         const along = V3(...FACES[f].out), disc = (r, len, c, dOff, jit) => { const [x, y, z] = fr.world(a, dOff, zc), g = new THREE.CylinderGeometry(r, r, len, 14, 1); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), along)); g.translate(x, y, z); K.add('hard', g, c, { host, lvl: 2, jit }); };
         disc(rr, 0.07, P.hose, 0.09, 0.03); disc(rr + 0.015, 0.012, P.zinc, 0.05, 0); disc(rr + 0.015, 0.012, P.zinc, 0.13, 0); disc(0.05, 0.016, P.steel, 0.14, 0);
-        R('hosereel', f, a - rr, a + rr, 0.004, 0.15, z0, z1); O.add(f, a - rr, a + rr, z0, z1, 'hosereel'); info.hosereel = { face: f, a, near: tap.id }; item('hosereel', f, { a0: a - rr, a1: a + rr, z0, z1 });
+        R('hosereel', f, a - rr, a + rr, 0.004, 0.15, z0, z1); O.add(f, a - rr, a + rr, z0, z1, 'hosereel'); info.hosereel = { face: f, a, near: tap.id }; item('hosereel', f, { a0: a - rr, a1: a + rr, z0, z1 }, { near: tap.id }); TG(null);
       }
     }
   }
@@ -432,6 +481,7 @@ export function build() {
   for (const op of wins) {
     const f = op.face, fr = FR[f], tag = op.label, half = halfOf(op), [zs0, zs1] = zOf(op), host = op.host, n = nClass.get(sizeKey(op)) || NMAX, lf = half / n;
     const d0 = d0Of(n), d1 = d0 + TH, dm = (d0 + d1) / 2;
+    TG('shutter:' + tag);
     const sides = [-1, 1].filter(s => fitsN(op, s, n));
     info.shutterFit.push({ window: tag, face: f, size: sizeKey(op), leaves: n, leafM: +lf.toFixed(3), halfM: +half.toFixed(3), need: [-1, 1].map(s => needN(op, s)),
       sides: [-1, 1].map(s => ({ side: s, stack: sides.includes(s), blockedBy: sides.includes(s) ? [] : O.who(f, ...spanOf(op, s, lf), zs0, zs1, sh.margin, 'w:' + tag, d1 + 0.02) })) });
@@ -458,8 +508,9 @@ export function build() {
       leaves.push({ side: s, H, dirAlong, lf, n, open: [openLo, openHi], closed: [clLo, clHi] });
       item('shutter', f, { a0: openLo, a1: openHi, z0: zs0, z1: zs1 }, { of: tag, side: s });
     }
-    shutters.push({ id: 'facade:shutters:' + tag, window: tag, face: f, idx, leaves, zs0, zs1, closed: false, u: 1, host });
+    if (on('shutter:' + tag)) shutters.push({ id: 'facade:shutters:' + tag, window: tag, face: f, idx, leaves, zs0, zs1, closed: false, u: 1, host });
   }
+  TG(null);
   const flowerBoxes = [];   // flower boxes under the windows that face south or west by true bearing, if the strip under the sill is free
   for (const op of wins) {
     const b = bear(op.face); if (b < 100 || b > 260) continue;
@@ -467,6 +518,7 @@ export function build() {
     let La = null; for (const L2 of [Math.min(op.w - bd.lenFromWindow, 1.7), 1.3, 1.0]) { if (!O.hit(f, ac - L2 / 2, ac + L2 / 2, bz0 - 0.2, bz1, 0.04, 'w:' + tag)) { La = L2; break; } }
     if (La == null) continue;
     const La0 = ac - La / 2, La1 = ac + La / 2, w = 0.018, rr = K.rand;
+    TG('flowerbox:' + tag);
     for (const g of [wb(f, La0, La1, bd.d0, bd.d1, bz0, bz0 + w), wb(f, La0, La1, bd.d1 - w, bd.d1, bz0, bz1), wb(f, La0, La1, bd.d0, bd.d0 + w, bz0, bz1), wb(f, La0, La0 + w, bd.d0 + w, bd.d1 - w, bz0, bz1), wb(f, La1 - w, La1, bd.d0 + w, bd.d1 - w, bz0, bz1)]) K.add('timber', g, P.timber, { host, lvl: 1, jit: 0.04 });
     K.add('timber', wb(f, La0 + w, La1 - w, bd.d0 + w, bd.d1 - w, bz1 - 0.05, bz1 - 0.03), '#3a2c20', { host, lvl: 1, jit: 0.1 });
     for (const a of [La0 + 0.15, La1 - 0.15]) K.add('hard', wb(f, a - 0.015, a + 0.015, 0.004, bd.d1 - 0.01, bz0 - 0.022, bz0), P.steel, { host, lvl: 1, jit: 0 });
@@ -478,8 +530,9 @@ export function build() {
       for (let k = 0; k < 3; k++) { const hh = 0.1 + rr() * 0.1, [x, y, z] = fr.world(a + (rr() - 0.5) * 0.2, bd.d1 + 0.012, bz1 - 0.04 - hh / 2 + 0.02); K.add('plant', box(x, y, z, ax ? 0.03 : 0.016, ax ? 0.016 : 0.03, hh), P.leaf[k % 4], { host, lvl: 1, jit: 0.06, attrs: { aCen: [x, y, z + hh / 2], aKP: [1, 1, rr(), 0] } }); }
     }
     R('flowerbox', f, La0, La1, bd.d0, bd.d1, bz0, bz1, { of: tag }); O.add(f, La0, La1, bz0 - 0.2, bz1 + 0.15, 'b:' + tag); item('flowerbox', f, { a0: La0, a1: La1, z0: bz0, z1: bz1 + 0.15 }, { of: tag });
-    flowerBoxes.push({ window: tag, face: f, a0: La0, a1: La1 });
+    if (on('flowerbox:' + tag)) flowerBoxes.push({ window: tag, face: f, a0: La0, a1: La1 });
   }
+  TG(null);
   for (const s of shutters) s.proxies = s.leaves.map(l => { const m = asProxy(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), PROXY)); m.userData.shutterId = s.id; pick.push({ mesh: m, s, l }); return m; });
 
   // ---- 6. the trellis with the vine (the largest free rectangle of all the faces) and a bench in front of it
@@ -487,6 +540,7 @@ export function build() {
     let best = null; for (const f of FACE_KEYS) { const c = O.largest(f, 0.15, 2.7, DIM.trellis.maxW + 0.3, DIM.trellis.maxH, 0.1); if (c && (!best || c.area > best.area)) best = c; }
     if (best) {
       const f = best.face, fr = FR[f], host = D.wallHost(f, 1), tl = DIM.trellis;
+      TG('trellis');
       const w = Math.min(best.a1 - best.a0 - tl.margin, tl.maxW), h = Math.min(best.z1 - best.z0, tl.maxH), ac = (best.a0 + best.a1) / 2, a0 = ac - w / 2, a1 = ac + w / 2, z0 = best.z0 + 0.05, z1 = z0 + h - 0.05;
       const nV = Math.max(3, Math.round(w / tl.spacing) + 1), nH = Math.max(3, Math.round((z1 - z0) / tl.spacing) + 1), tm = '#6a5339', ax = FACES[f].axis === 'x';
       const posA = i => a0 + w * i / (nV - 1), posZ = j => z0 + (z1 - z0) * j / (nH - 1);
@@ -518,20 +572,22 @@ export function build() {
       }
       // the bench in front of it
       const bw = 1.3, bd0 = 0.1, bd1 = 0.52, sz = 0.45, sx0 = ac - bw / 2, sx1 = ac + bw / 2, bt = P.timberLight, hb = D.wallHost(f, 0.5);
+      TG('bench');
       for (let k = 0; k < 4; k++) { const d0 = bd0 + 0.015 + k * 0.1; K.add('timber', wb(f, sx0, sx1, d0, d0 + 0.088, sz - 0.03, sz), bt, { host: hb, lvl: 2, jit: 0.05 }); }
       for (let k = 0; k < 3; k++) K.add('timber', wb(f, sx0, sx1, bd0 - 0.01, bd0 + 0.015, sz + 0.1 + k * 0.1, sz + 0.18 + k * 0.1, -0.18), bt, { host: hb, lvl: 2, jit: 0.05 });
       for (const a of [sx0 + 0.06, sx1 - 0.06]) { K.add('timber', wb(f, a - 0.03, a + 0.03, bd0 + 0.01, bd1 - 0.03, 0, sz - 0.03), P.timber, { host: hb, lvl: 2, jit: 0.04 }); K.add('timber', wb(f, a - 0.025, a + 0.025, bd0 - 0.02, bd0 + 0.03, sz, sz + 0.45, -0.18), P.timber, { host: hb, lvl: 2, jit: 0.04 }); }
       R('bench', f, sx0, sx1, bd0 - 0.04, bd1, 0, sz + 0.5); O.add(f, sx0, sx1, 0, sz + 0.5, 'bench'); item('bench', f, { a0: sx0, a1: sx1, z0: 0, z1: sz + 0.5 });
       const [wx0, wy0] = fr.world(sx0, bd0 - 0.04, 0), [wx1, wy1] = fr.world(sx1, bd1, 0);
-      obst.push({ x0: Math.min(wx0, wx1) - 0.02, x1: Math.max(wx0, wx1) + 0.02, y0: Math.min(wy0, wy1) - 0.02, y1: Math.max(wy0, wy1) + 0.02, z0: 0, z1: 0.9, what: 'bench' });
+      if (on('bench')) obst.push({ x0: Math.min(wx0, wx1) - 0.02, x1: Math.max(wx0, wx1) + 0.02, y0: Math.min(wy0, wy1) - 0.02, y1: Math.max(wy0, wy1) + 0.02, z0: 0, z1: 0.9, what: 'bench' });
+      TG(null);
     }
   }
   // ---- 7. the sundial, 8. the terrace, the barrel, the lamps
   buildSundial(K, FR, O, D, info, item, R, wb);
-  buildTerrace(K, FR, O, D, info, item, R, gutterRes);
+  buildTerrace(K, FR, O, D, info, item, R, gutterRes, more, on);
   const out = K.build();
   const path = planPath(D, info, obst);
-  return { D, FR, out, path, boxes, items, shutters, pick, info, gutterRes, flowerBoxes, bear, hostsN: D.hosts.length };
+  return { D, FR, out, path, boxes, items, more, kboxes: K.boxes, shutters, pick, info, gutterRes, flowerBoxes, bear, hostsN: D.hosts.length };
 }
 
 // ================================================================ the sundial
@@ -559,6 +615,7 @@ function buildSundial(K, FR, O, D, info, item, R, wb) {
   }
   if (!face) return;
   const fr = FR[face], n = V3(...FACES[face].out), along = V3(...FACES[face].along), up = V3(0, 0, 1), { a: pa, z0: pz0 } = spot, pz1 = pz0 + PH, host = D.wallHost(face, pz0), dP = 0.034;
+  K.tag = 'sundial';
   K.add('trim', wb(face, pa - PW / 2, pa + PW / 2, 0.004, dP, pz0, pz1), '#dcd7ca', { host, lvl: 2, jit: 0.01 });
   for (const [x0, x1, z0, z1] of [[pa - PW / 2, pa + PW / 2, pz1 - 0.025, pz1], [pa - PW / 2, pa + PW / 2, pz0, pz0 + 0.025], [pa - PW / 2, pa - PW / 2 + 0.025, pz0, pz1], [pa + PW / 2 - 0.025, pa + PW / 2, pz0, pz1]]) K.add('hard', wb(face, x0, x1, dP + 0.0025, dP + 0.008, z0, z1), P.steel, { host, lvl: 2, jit: 0 });   // 2.5 mm off the plate's face
   // the lines: the hours with the sun on the wall at the equinox
@@ -596,13 +653,15 @@ function buildSundial(K, FR, O, D, info, item, R, wb) {
   R('sundial', face, pa - PW / 2, pa + PW / 2, 0.004, dP + 0.006, pz0, pz1); O.add(face, pa - PW / 2, pa + PW / 2, pz0, pz1, 'sundial'); item('sundial', face, { a0: pa - PW / 2, a1: pa + PW / 2, z0: pz0, z1: pz1 });
   info.sundial = { face, plate: { a0: pa - PW / 2, a1: pa + PW / 2, z0: pz0, z1: pz1 }, foot: foot.toArray(), tip: tip.toArray(), normal: n.toArray(), pole: pole.toArray(), lines: dials, latitude: site.latitude, northAzimuthDeg: nz, noonHour: 12,
     declinationDeg: +(bearAz(n, nz) - 180).toFixed(1), styleLength: L };
+  K.tag = null;
 }
 // the true azimuth (deg) of a horizontal model vector
 function bearAz(n, nz) { return ((Math.atan2(n.x, n.y) * 180 / Math.PI - nz) % 360 + 360) % 360; }
 
 // ================================================================ the terrace: deck, table, chairs, parasol, planters; the barrel; the lamps
+const rainSplashFromData = () => !!(app.systems && app.systems.nodes && app.systems.nodes.some(n => n.type === 'rain-splash-block'));
 const rainFromData = () => !!(app.systems && app.systems.rain && app.systems.nodes && app.systems.nodes.some(n => n.type === 'rain-gutter'));
-function buildTerrace(K0, FR, O, D, info, item, R, gutterRes) {
+function buildTerrace(K0, FR, O, D, info, item, R, gutterRes, more, on) {
   const K = K0, KR = rainFromData() ? { add() {} } : K0;
   const { HB, ops } = D, rr = K.rand, door = ops.find(o => o.kind === 'door' && o.sliding);
   if (door) {
@@ -612,6 +671,7 @@ function buildTerrace(K0, FR, O, D, info, item, R, gutterRes) {
     const xW = door.a0 - 2.4, xE = door.a1 + 1.0, yA = -1.7, yB = -3.0;
     const z0 = GZ, z1 = 0.02, parts = [[xW, xE, yA, -0.03], [xW, xW + 2.3, yB, yA]];
     let nb = 0;
+    K.tag = 'deck';
     for (const [x0, x1, y0, y1] of parts) {
       if (sur && x1 > sur.x0 - 0.1 && x0 < sur.x1 + 0.1 && y1 > sur.y0 - 0.1 && y0 < sur.y1 + 0.1) continue;   // never over the pool's paving
       const n = Math.round((y1 - y0) / 0.15);
@@ -627,36 +687,48 @@ function buildTerrace(K0, FR, O, D, info, item, R, gutterRes) {
     for (const q of stepRects) K.add('timber', box((q[0] + q[1]) / 2, (q[2] + q[3]) / 2, (z0 + zs) / 2, q[1] - q[0], q[3] - q[2], zs - z0), '#98794f', { host, lvl: 1, jit: 0.04 });
     info.deck = { x0: xW, x1: xE, y0: yB, y1: -0.03, boards: nb, rects: ks.map(([x0, x1, y0, y1]) => ({ x0, x1, y0, y1, z: z1 })), steps: stepRects.map(q => ({ x0: q[0], x1: q[1], y0: q[2], y1: q[3], z: zs })) }; item('deck', f, { a0: xW, a1: xE, z0: z0, z1: z1 });
     // the table, four chairs and a parasol over the L's wide part
+    K.tag = null;
     const tcx = xW + 1.2, tcy = -2.05, tz = z1;
+    K.tag = 'table';
     K.add('timber', cylZ(tcx, tcy, tz + 0.72, 0.5, 0.035, 12), P.timberLight, { host, lvl: 2, jit: 0.04 });
     K.add('hard', cylZ(tcx, tcy, tz + 0.36, 0.035, 0.72, 6), P.steel, { host, lvl: 2, jit: 0 }); K.add('hard', cylZ(tcx, tcy, tz + 0.01, 0.28, 0.02, 10), P.steel, { host, lvl: 2, jit: 0 });
-    obst.push({ circle: true, cx: tcx, cy: tcy, r: 0.55, z0: 0, z1: 0.9, what: 'table' });
+    if (on('table')) obst.push({ circle: true, cx: tcx, cy: tcy, r: 0.55, z0: 0, z1: 0.9, what: 'table' });
+    let chairN = 0;
     for (const [dx, dy, ang] of [[-0.78, 0, 0], [0.78, 0, Math.PI], [0, 0.78, -Math.PI / 2], [0, -0.78, Math.PI / 2]]) {
+      K.tag = 'chair:' + (++chairN);
       const cx = tcx + dx, cy = tcy + dy, M = new THREE.Matrix4().makeRotationZ(ang).setPosition(cx, cy, tz), put = (g, c, jit = 0.04) => K.add('timber', g.applyMatrix4(M), c, { host, lvl: 2, jit });
       // local frame: the chair faces +x... the back is at -x
       put(new THREE.BoxGeometry(0.42, 0.42, 0.03).translate(0, 0, 0.44), P.sage);
       for (const [lx, ly] of [[-0.18, -0.18], [-0.18, 0.18], [0.18, -0.18], [0.18, 0.18]]) put(new THREE.BoxGeometry(0.03, 0.03, 0.43).translate(lx, ly, 0.215), P.timber, 0.03);
       put(new THREE.BoxGeometry(0.03, 0.42, 0.3).translate(-0.2, 0, 0.62), P.sage);
-      obst.push({ circle: true, cx, cy, r: 0.27, z0: 0, z1: 0.9, what: 'chair' });
+      if (on('chair:' + chairN)) { obst.push({ circle: true, cx, cy, r: 0.27, z0: 0, z1: 0.9, what: 'chair' }); more.push({ id: 'chair:' + chairN, kind: 'chair', wall: f, at: { a0: cx - 0.25, a1: cx + 0.25, z0: tz, z1: tz + 0.9 }, hostGuid: null, n: chairN }); }
     }
+    K.tag = 'parasol';
     K.add('hard', cylZ(tcx, tcy, tz + 1.16, 0.018, 2.4, 6), P.steel, { host, lvl: 2, jit: 0 });
+    K.tag = null;
     // the parasol canopy is its own mesh (the cloth material), built around its apex so it can fold
     { const apex = [tcx, tcy, tz + 2.38], seg = 8, r = 1.1, hgt = 0.38, pos = [], cols = [];
       for (let i = 0; i < seg; i++) { const a0 = 2 * Math.PI * i / seg, a1 = 2 * Math.PI * (i + 1) / seg; pos.push(0, 0, 0, Math.cos(a0) * r, Math.sin(a0) * r, -hgt, Math.cos(a1) * r, Math.sin(a1) * r, -hgt); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.computeVertexNormals();
       const base = K.color(P.cream, 0), alt = K.color(P.sage, 0);
-      K.add('cloth', g, '#ffffff', { host, lvl: 2, jit: 0, colors: i => ((Math.floor(i / 3) % 2) ? alt : base) });
-      info.parasol = { apex, radius: r, height: hgt };
+      const onP = on('parasol');
+      if (onP) {
+        K.add('cloth', g, '#ffffff', { host, lvl: 2, jit: 0, colors: i => ((Math.floor(i / 3) % 2) ? alt : base) });
+        info.parasol = { apex, radius: r, height: hgt };
+        (K.boxes.parasol || (K.boxes.parasol = new THREE.Box3())).union(new THREE.Box3(V3(tcx - r, tcy - r, tz + 2.38 - hgt), V3(tcx + r, tcy + r, tz + 2.38)));   // the canopy's geometry is built round its apex
+      }
       R('parasol', 'S', tcx - r, tcx + r, -tcy - r, -tcy + r, tz + 2.0, tz + 2.4);
     }
-    info.furniture = { table: [tcx, tcy], chairs: 4, parasol: !!info.parasol };
+    info.furniture = { table: [tcx, tcy], chairs: chairN, parasol: !!info.parasol };
     item('table', f, { a0: tcx - 0.5, a1: tcx + 0.5, z0: tz, z1: tz + 0.75 }); item('parasol', f, { a0: tcx - 1.1, a1: tcx + 1.1, z0: tz + 2.0, z1: tz + 2.4 });
     for (const x of [door.a0 - 0.45, door.a1 + 0.45]) {   // two planters flanking the door, with grasses
-      const w = 0.5, d = 0.32;
+      const w = 0.5, d = 0.32, pn = x < door.a0 ? -1 : 1;
+      K.tag = 'planter:' + pn;
       K.add('timber', box(x, -0.03 - 0.2, 0.25, w, d, 0.4), P.timber, { host, lvl: 2, jit: 0.04 });
       for (let k = 0; k < 4; k++) plantBall(K, x + (k - 1.5) * 0.11, -0.23 + (rr() - 0.5) * 0.08, 0.55 + rr() * 0.08, 0.11, host, 2, rr, 0.8);
-      obst.push({ x0: x - w / 2, x1: x + w / 2, y0: -0.36, y1: -0.04, z0: 0, z1: 0.8, what: 'planter' }); item('planter', f, { a0: x - w / 2, a1: x + w / 2, z0: 0, z1: 0.7 });
+      if (on('planter:' + pn)) obst.push({ x0: x - w / 2, x1: x + w / 2, y0: -0.36, y1: -0.04, z0: 0, z1: 0.8, what: 'planter' }); item('planter', f, { a0: x - w / 2, a1: x + w / 2, z0: 0, z1: 0.7 }, { n: pn, hostGuid: door.guid });
     }
+    K.tag = null;
   }
   // the rain barrel under the north-east downpipe, fed by a diverter
   const pn = gutterRes.pipes.filter(p => p.side === 'N').sort((a, b) => b.x - a.x)[0];
@@ -678,11 +750,15 @@ function buildTerrace(K0, FR, O, D, info, item, R, gutterRes) {
       const a = V3(path[0][0], path[0][1], 0), b = V3(path[1][0], path[1][1], 0), dir = b.clone().sub(a), len = dir.length(); dir.normalize(); const nrm = V3(-dir.y, dir.x, 0);
       for (const dist of [2.2, 4.4, 6.5]) for (const sd of [-1, 1]) {
         if (dist > len - 0.3) continue;
-        const p = a.clone().addScaledVector(dir, dist).addScaledVector(nrm, sd * 0.95);
+        const p = a.clone().addScaledVector(dir, dist).addScaledVector(nrm, sd * 0.95), lid = 'lamp:' + (info.lampN = (info.lampN || 0) + 1);
+        if (!on(lid)) continue;
+        K.tag = lid;
         K.add('hard', cylZ(p.x, p.y, GZ + 0.2, 0.011, 0.4, 6), P.graphite, { lvl: 2, jit: 0 });
         K.add('hard', cylZ(p.x, p.y, GZ + 0.45, 0.05, 0.07, 8), P.lamp, { lvl: 2, jit: 0, glow: 1 });
         K.add('hard', cylZ(p.x, p.y, GZ + 0.5, 0.058, 0.014, 8), P.graphite, { lvl: 2, jit: 0 });
         info.lamps.push([+p.x.toFixed(2), +p.y.toFixed(2)]);
+        more.push({ id: lid, kind: 'lamp', wall: null, at: { x: p.x, y: p.y, z0: GZ, z1: GZ + 0.52 }, hostGuid: null, n: info.lampN });
+        K.tag = null;
       }
     } }
 }
@@ -700,6 +776,7 @@ function planPath(D, info, obst) {
   for (const d of deck) { R2(d.x0, d.x1, d.y0, d.y1, 0.07, 'deck'); R2(d.x0 - 0.32, d.x1 + 0.32, d.y0 - 0.32, d.y1, 0.02, 'deck step'); }   // the deck's steps run round its open sides (0.3 m): no stone under them
   // the porch slabs and their steps at the doors (land-view.js registers them as walking surfaces before the façade starts): no stone under them either
   for (const s of (app.walkSurfaces ? app.walkSurfaces.list : [])) if (/^porch-/.test(s.id) && s.box) R2(s.box[0], s.box[2], s.box[1], s.box[3], 0.05, s.id);
+  if (rainSplashFromData() && D.roof) for (const px of [HB.x0 + DIM.gutter.pipeX, HB.x1 - DIM.gutter.pipeX]) { R2(px - 0.4, px + 0.4, HB.y0 - 0.8, HB.y0, 0.08, 'gravel strip'); R2(px - 0.4, px + 0.4, HB.y1, HB.y1 + 0.8, 0.08, 'gravel strip'); }   // the gravel strips under the downpipe shoes (and the data's splash blocks on them): no stone lies there
   const pool = app.systems && app.systems.pool && app.systems.pool.footprint, box2 = a => ({ x0: Math.min(...a.map(p => p[0])), x1: Math.max(...a.map(p => p[0])), y0: Math.min(...a.map(p => p[1])), y1: Math.max(...a.map(p => p[1])) });
   let surround = null;
   if (pool) {
@@ -760,6 +837,9 @@ function planPath(D, info, obst) {
       for (let k = 0; k < n; k++) { const st = mk(best.xc + (k % 2 ? 0.1 : -0.1), yA - k * (yA - yB) / (n - 1), 0.22); if (!blocked(st.x, st.y, st.R) && disc(st.x, st.y, st.R)) stones.push({ ...st, row: 0, branch: true }); }
     }
   }
+  stones.forEach((s, i) => { s.id = 'stone:' + String(i + 1).padStart(3, '0'); });
+  const GG = gardenGate();   // the data's stones replace the page's own (same polygons, tones and heights when the data was captured from it); a stone that is not in the data is not drawn
+  if (GG && GG.stones) { stones.length = 0; for (const q of GG.stones) stones.push({ id: q.id, x: q.x, y: q.y, R: Math.max(...q.verts.map(v => Math.hypot(v[0], v[1]))), v: q.verts, up: q.up, tone: q.tone, moss: q.moss, shade: q.shade, row: q.row, branch: !!q.branch }); }
   return { stones, blocked, rects, circles, deck, surround, rows: [0.9, 1.46], bed: { d0: 0.62, d1: 1.74, loop } };
 }
 const STONE_TONES = ['#a39f94', '#b3aa97', '#9b978c', '#bdb4a0', '#8f8d84'], MOSS = '#74855a', GRAVEL = '#a89f8c';
@@ -977,8 +1057,20 @@ export function initFacade() {
     shutters: () => built.shutters.map(s => ({ id: s.id, window: s.window, face: s.face, closed: s.closed, u: s.u, leaves: s.leaves.length, sides: s.leaves.map(l => l.side) })), setShutters,
     sundial: () => built.info.sundial, parasol: () => ({ open: parasolOpen > 0.5, t: parasolOpen, wanted: parasolWanted() }), hosts: () => built.D.hosts.slice(), layout: () => built.info,
     hiddenHosts: () => built.D.hosts.filter((g, i) => SH.uHide.value[i] > 0.5), uniforms: () => ({ flower: SH.uFlower.value, dry: SH.uDry.value, autumn: SH.uAutumn.value, bare: SH.uBare.value, cover: SH.uCover.value, amp: SH.uAmp.value, time: SH.uTime.value, glow: SH.uGlowK.value, wet: SH.uWet.value }),
-    path: () => ({ stones: built.path.stones.map(q => ({ x: q.x, y: q.y, R: q.R, z: q.z, verts: q.v.map(v => [q.x + v[0], q.y + v[1]]), row: q.row, branch: !!q.branch, moss: q.moss > 0 })), count: built.path.stones.length, deck: built.path.deck, surround: built.path.surround, rows: built.path.rows, groundZ: groundAt(6, 5), triangles: pathMesh ? pathMesh.geometry.attributes.position.count / 3 : 0 }),
+    path: () => ({ stones: built.path.stones.map(q => ({ id: q.id, x: q.x, y: q.y, R: q.R, z: q.z, verts: q.v.map(v => [q.x + v[0], q.y + v[1]]), rel: q.v, up: q.up, tone: q.tone, mossK: q.moss, shade: q.shade, row: q.row, branch: !!q.branch, moss: q.moss > 0 })), count: built.path.stones.length, deck: built.path.deck, surround: built.path.surround, rows: built.path.rows, groundZ: groundAt(6, 5), triangles: pathMesh ? pathMesh.geometry.attributes.position.count / 3 : 0 }),
     reseat,
+    // every item of the garden and the outside of the house that this module draws: id, kind, the element of the house it is attached to (host), its place on the wall, the bounding box of what was drawn
+    // (model frame, metres: x0 y0 z0 x1 y1 z1) and what it was built from. The land data's `garden` section lists the same ids; an id that is not in it is not drawn (land.js garden()).
+    items: () => {
+      const bx = id => { const b = built.kboxes[id]; return b && !b.isEmpty() ? [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z].map(v => +v.toFixed(3)) : null; };
+      const I = built.info, fit = Object.fromEntries((I.shutterFit || []).map(f => [f.window, f]));
+      const par = i => (i.kind === 'shutter' ? (fit[i.of] ? { leaves: fit[i.of].leaves, leafM: fit[i.of].leafM, halfM: fit[i.of].halfM, sides: i.sides || [i.side] } : null)
+        : i.kind === 'flowerbox' ? { lengthM: +(i.at.a1 - i.at.a0).toFixed(3) } : i.kind === 'number' ? { text: i.text, invented: true } : i.kind === 'sundial' && I.sundial ? { declinationDeg: I.sundial.declinationDeg, styleLengthM: +I.sundial.styleLength.toFixed(3) }
+        : i.kind === 'deck' && I.deck ? { rects: I.deck.rects, steps: I.deck.steps } : i.kind === 'parasol' && I.parasol ? { radiusM: I.parasol.radius } : i.kind === 'trellis' && I.trellis ? { areaM2: I.trellis.area } : null);
+      const own = [...built.items.filter(i => !i.services), ...built.more].map(i => ({ id: i.id, kind: i.kind, face: i.wall || null, of: i.of || null, n: i.n ?? null, near: i.near || null, host: i.hostGuid ?? null, at: i.at, box: bx(i.id), params: par(i) }));
+      const st = built.path.stones.map(q => { const xs = q.v.map(v => q.x + v[0]), ys = q.v.map(v => q.y + v[1]), g = groundAt(q.x, q.y); return { id: q.id, kind: 'stone', face: null, of: null, n: null, host: null, at: { x: q.x, y: q.y }, box: [Math.min(...xs), Math.min(...ys), g - 0.03, Math.max(...xs), Math.max(...ys), g + q.up].map(v => +v.toFixed(3)), params: { row: q.row, branch: !!q.branch } }; });
+      return [...own, ...st];
+    },
     obstacles: () => obst.map(o => ({ ...o })), meshes: () => Object.fromEntries(Object.entries(meshes).map(([k, m]) => [k, { vertices: m.mesh.geometry.drawRange.count, visible: m.mesh.visible }])), group: () => group,
   };
   app.facade = api;

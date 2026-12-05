@@ -5,6 +5,8 @@
 import { app } from './app.js';
 import { t, locale } from './i18n.js';
 import { $, esc } from './shared.js';
+import * as THREE from 'three';
+import { PROXY, asProxy } from './batch.js';
 
 const KINDS = ['root-zone-run', 'root-zone-run-at-maturity', 'foundation-near', 'pool-shell-near', 'crown-overhangs-roof', 'crown-near-overhead-line', 'root-protection-area-run'];
 const dateText = d => { if (!d) return ''; const dt = new Date(Date.UTC(2025, 0, d.doy)); return dt.toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }); };
@@ -12,6 +14,7 @@ const dateText = d => { if (!d) return ''; const dt = new Date(Date.UTC(2025, 0,
 export function initLandUi() {
   const L = app.land; if (!L || L.ui) return null;
   let card = null, openConf = false;
+  const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
   const sunDate = () => { try { return app.sun.get().date; } catch { return ''; } };
   const yearsText = n => (n === 0 ? t('today') : t('+{n} years', { n }) + ' · ' + (new Date().getFullYear() + n));
 
@@ -99,7 +102,38 @@ export function initLandUi() {
   document.addEventListener('input', e => { const i = e.target.closest && e.target.closest('input[data-land="years"]'); if (i && box() && box().contains(i)) L.setYears(+i.value); });
   document.addEventListener('click', e => { const c = e.target.closest && e.target.closest('#landSec [data-land-conf]'); if (c) gotoConflict(c.dataset.landConf); });
   app.on('land', e => { if (!e) return; if (e.what === 'select') { const id = L.selected(); if (id) showCard(id); else if (card) card.hidden = true; } else if (e.what === 'years' && card && !card.hidden && L.selected()) showCard(L.selected()); });
-  L.ui = { html, sync, card: cardData, showCard, hideCard, gotoConflict, phenoLines };
+  // ------------------------------------------------------------ the garden of the data (2026-12-04): what stands on the plot and hangs on the house, one inspector card per item
+  // The free-standing and the small things are pickable through an invisible box of the data (the trim, the stones and the patches are not: a click on a window or the lawn must
+  // keep selecting the window or the lawn); every item is found by id through app.land.garden() and the tools list_garden and get_garden_item.
+  const GD = L.garden && L.garden(), gardenProxies = [];
+  if (GD && app.registerPickable && app.registerInfo) {
+    const PICK = new Set(['pot', 'planter', 'bench', 'trellis', 'sundial', 'number', 'letterbox', 'hosereel', 'canopy', 'deck', 'table', 'chair', 'parasol', 'lamp', 'rock', 'flag', 'weathervane', 'fence-section']);
+    const kindName = k => (GD.kindNames && GD.kindNames[k] ? L.pick(GD.kindNames[k]) : k);
+    for (const it of GD.items) {
+      if (!PICK.has(it.kind) || !it.box) continue;
+      const [x0, y0, z0, x1, y1, z1] = it.box, m = asProxy(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), PROXY));
+      m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.scale.set(Math.max(0.08, x1 - x0), Math.max(0.08, y1 - y0), Math.max(0.08, z1 - z0)); m.name = 'hit';   /* the name every invisible hit proxy of the page has: the land check does not count them as drawn things */ m.userData.garden = it.id;
+      app.scene.add(m); m.updateMatrixWorld(); gardenProxies.push(m);
+      app.registerPickable(m, 'garden:' + it.id, { label: GD.label(it), kind: 'garden', hint: () => t('Garden item of the land data: designed, not a survey') });
+    }
+    app.registerInfo(thing => {
+      if (thing.kind !== 'pickable' || typeof thing.id !== 'string' || !thing.id.startsWith('garden:')) return null;
+      const it = GD.byId[thing.id.slice(7)]; if (!it) return null;
+      const box = document.createElement('div'), row = (k, v) => { const d = document.createElement('div'); d.className = 'kv'; const b = document.createElement('b'); b.textContent = k + ' '; d.append(b, document.createTextNode(v)); box.appendChild(d); };
+      const cov = (L.covers().find(c => c.id === it.cover) || {}).label || it.cover, soil = (L.soils().find(c => c.id === it.soil) || {}).label || it.soil, node = it.host && app.nodeByGuid && app.nodeByGuid.get(it.host), tree = L.plant(it.nearestTree);
+      row(t('Garden item:'), GD.label(it)); row(t('Kind:'), kindName(it.kind));
+      row(t('Size:'), it.size.map(v => v.toFixed(2)).join(' × ') + ' m');
+      row(t('Stands on:'), cap(cov) + ' · ' + String(soil).replace(/ \(.*$/, '') + ' · ' + t('terrain height') + ' ' + it.terrainZ.toFixed(2) + ' m');
+      if (it.host) row(t('Attached to:'), (node ? node.l : it.hostLabel || it.host) + (it.hostRole ? ' (' + t(it.hostRole === 'roof' ? 'roof' : it.hostRole === 'wall' ? 'wall' : it.hostRole === 'door' ? 'door' : 'window') + ')' : ''));
+      row(t('On the plot:'), it.plotPosition === 'inside' ? t('inside the plot') : t('on the edge, between the plot and the fence'));
+      if (tree) row(t('Nearest tree:'), L.speciesName(tree.species) + ', ' + it.nearestTreeDistM.toFixed(1) + ' m' + (it.underCrown ? ' (' + t('under its crown') + ')' : ''));
+      row(t('Pool:'), it.poolDistM.toFixed(1) + ' m ' + t('from the pool paving'));
+      if (it.overRun) row(t('Buried run:'), t('stands over a buried pipe or cable') + ' (' + it.nearestRun + ')'); else if (it.nearestRun) row(t('Buried run:'), it.nearestRunDistM.toFixed(1) + ' m ' + t('to the nearest one') + ' (' + it.nearestRun + ')');
+      row(t('Decoration:'), t('designed, from the land data (garden section): not a survey') + (it.kind === 'number' ? ' · ' + t('the number 12 is invented') : ''));
+      return box;
+    });
+  }
+  L.ui = { html, sync, card: cardData, showCard, hideCard, gotoConflict, phenoLines, garden: () => ({ pickable: gardenProxies.map(m => m.userData.garden) }) };
   app.emit('land', { what: 'ui' });
   return L.ui;
 }

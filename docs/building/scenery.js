@@ -16,7 +16,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { app } from './app.js';
-import { initFlag, FLAG_SPOT } from './flag.js';
+import { initFlag, FLAG_SPOT, flagSpotFromData } from './flag.js';
 import { initLandView } from './land-view.js';   // the terrain, the kinds of land and the root space (only started when the land file is there)
 import { initLandTrees, patchTreeMaterial } from './land-trees.js';   // growth and the foliage that follows the temperature
 import { CS_UNI, CS_GLSL, initCloudShadows } from './cloud-shadows.js';   // the passing cloud shadows: the shared field, its GLSL and its start
@@ -412,9 +412,28 @@ function layout(R) {
   return L;
 }
 
+// The land data's garden section (2026-12-04, land.js garden()) is the source of the rocks, the fence sections, the shrubs outside the plot and the flower and tuft patches: each list is the
+// data's items in the order of the page's own layout, an item that is not in the data is not drawn. Without the section the page's own lists stand.
+function gardenLists(L) {
+  const GD = app.land && app.land.garden ? app.land.garden() : null; if (!GD) return;
+  const ord = kind => GD.of(kind).sort((a, b) => a.order - b.order);
+  const tag = (x, y, s, rot) => { const e = [x, y]; if (s != null) e.dScale = s; if (rot != null) e.dRot = rot; return e; };
+  L.rocks = ord('rock').map(i => tag(i.x, i.y, i.scale, i.rotation));
+  L.fence = ord('fence-section').map(i => [i.x, i.y, i.angle, i.stretch]);
+  const plants = new Set((app.land.plants ? app.land.plants() : []).map(p => p.id));
+  const pos = Object.fromEntries((app.land.plants ? app.land.plants() : []).map(p => [p.id, p]));
+  L.bushes = (GD.bushOrder || []).filter(id => GD.ids.has(id) || plants.has(id)).map(id => { const g = GD.byId[id], p = pos[id]; return g ? tag(g.x, g.y, g.scale, g.rotation) : tag(p.x, p.y, null, null); });
+  const stems = kind => [].concat(...ord(kind).map(i => i.stems || [])).sort((a, b) => a[4] - b[4]).map(q => tag(q[0], q[1], q[2], q[3]));   // q[4]: the place in the page's own list, so every instance keeps its random colour
+  L.tufts = stems('tuft-patch');
+  L.flowers = stems('flower-patch');
+  L.garden_ = true;
+}
+
 // ---------- building ----------
 function build() {
+  flagSpotFromData();
   const R = rng(20261128), L = layout(R); app.scenery_layout = L;
+  gardenLists(L);   // the data's rocks, fence, shrubs outside the plot and patches replace the lists of the page's own layout (the random numbers are still drawn as before)
   const G = buildGeometries(R);
   const m1 = litMaterial({ sway: 0.02 }), m2 = litMaterial({ sway: 0.9, side: THREE.DoubleSide, flat: false });
   const land = app.land && app.land.h ? app.land : null, hz = land ? (x, y) => land.h(x, y) : () => 0;   // with the land layer everything stands on the terrain
@@ -425,9 +444,10 @@ function build() {
   const make = (name, geo, mat, list, { scale = [0.8, 1.3], tilt = 0, palette = null, z = 0, stretch = null, cast = false, receive = false, onItem = null } = {}) => {
     const n = list.length, im = new THREE.InstancedMesh(geo, mat, Math.max(1, n));
     for (let i = 0; i < n; i++) {
-      const e = list[i], rs = scale[0] + R() * (scale[1] - scale[0]), s = e[4] != null ? e[4] : rs;
+      const e = list[i], rs = scale[0] + R() * (scale[1] - scale[0]), s0 = e[4] != null ? e[4] : rs, s = e.dScale != null ? e.dScale : s0;   // dScale, dRot: the garden data's size and turn of this instance
       if (onItem) onItem(e, s, i);
-      Q.setFromAxisAngle(Z, e[2] != null ? e[2] : R() * Math.PI * 2); S.set(s * (stretch ? e[3] : 1), s, s); P.set(e[0], e[1], z + hz(e[0], e[1]));
+      const rot0 = e[2] != null ? e[2] : R() * Math.PI * 2;
+      Q.setFromAxisAngle(Z, e.dRot != null ? e.dRot : rot0); S.set(s * (stretch ? e[3] : 1), s, s); P.set(e[0], e[1], z + hz(e[0], e[1]));
       M.compose(P, Q, S); im.setMatrixAt(i, M);
       if (palette) col.set(palette[Math.floor(R() * palette.length)]); else col.setScalar(0.85 + R() * 0.3);
       im.setColorAt(i, col);
@@ -581,6 +601,19 @@ function syncControls() {
   if (q('scenShade')) q('scenShade').checked = state.treesShade;
 }
 
+// the instances of a mesh (treeA, treeB, bush, rock, tuft, flower, fence) as { x, y, z, s (xy), sz, rot (about z), stretch (fence) }: for the checks and for the capture of the layout into the land data
+function instancesOf(name) {
+  const im = inst[name]; if (!im) return null;
+  const M = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), E = new THREE.Euler(), out = [];
+  if (!im.geometry.boundingBox) im.geometry.computeBoundingBox();
+  const bb = new THREE.Box3(), r3 = v => Math.round(v * 1000) / 1000;   // box: the bounding box of the instance's mesh, in the model frame (the drawn extent; axis aligned)
+  for (let i = 0; i < im.count; i++) {
+    im.getMatrixAt(i, M); M.decompose(P, Q, S); E.setFromQuaternion(Q, 'ZYX'); bb.copy(im.geometry.boundingBox).applyMatrix4(M);
+    out.push({ x: P.x, y: P.y, z: P.z, sx: S.x, s: S.y, sz: S.z, rot: E.z, box: [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z].map(r3) });
+  }
+  return out;
+}
+
 export function initScenery() {
   if (built) return app.scenery;
   const mq = matchMedia('(prefers-reduced-motion: reduce)'); reduced = mq.matches;
@@ -593,7 +626,7 @@ export function initScenery() {
     import('./tree-detail.js').then(m => m.initTreeDetail(ctx)).catch(e => console.warn('[building] tree detail', e && e.message));   // branches inside the crowns and the fallen leaves (tree-detail.js)
     import('./land-ui.js').then(m => m.initLandUi()).catch(e => console.warn('[building] land section', e && e.message));   // the Land section of the Display panel and the card of a plant
   }
-  app.scenery = { landscapeFade: v => { U.uLsFade.value = v; app.requestRender(); }, set, get, setWeather, gust: m => { U.uWind.value = state.wind * wx.windMul * m; }, shadeTargets, on: () => state.on, layout: () => app.scenery_layout, shadowBoxes: () => (state.on ? shadowBoxes : []) };
+  app.scenery = { instances: instancesOf, landscapeFade: v => { U.uLsFade.value = v; app.requestRender(); }, set, get, setWeather, gust: m => { U.uWind.value = state.wind * wx.windMul * m; }, shadeTargets, on: () => state.on, layout: () => app.scenery_layout, shadowBoxes: () => (state.on ? shadowBoxes : []) };
   app.on('sunlight', onSun); app.on('moon', onMoon);
   app.on('quality', applyLevel);
   addEventListener('resize', () => { U.uCell.value = Math.max(1, Math.floor(app.renderer.getPixelRatio())); U.uPR.value = app.renderer.getPixelRatio(); });

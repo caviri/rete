@@ -16,6 +16,9 @@ export default {
     'Next channel': 'Canal siguiente', 'Previous channel': 'Canal anterior', 'Hide signal info': 'Ocultar la info de señal', 'Signal info': 'Info de señal',
     'State': 'Estado', 'Channel': 'Canal', 'Picture quality': 'Calidad de imagen', 'not powered': 'sin alimentación', 'no signal': 'sin señal', 'HDMI input': 'Entrada HDMI',
     'Rete Aerial': 'Rete Antena', 'Rete Weather': 'Rete Tiempo', 'Rete Test': 'Rete Ajuste', 'House monitor': 'Monitor de la casa',
+    'Trackpad: scroll looks around': 'Panel táctil: el desplazamiento mira alrededor', 'Auto': 'Automático', 'On': 'Activado',
+    'In first person and flight. Auto looks around with a two-finger scroll and keeps the mouse wheel for the instruments; a pinch zooms.': 'En primera persona y en vuelo. Automático mira alrededor con un desplazamiento de dos dedos y deja la rueda del ratón para los instrumentos; el gesto de pellizco hace zoom.',
+    'Trackpad: scroll looks around (auto, on, off)': 'Panel táctil: el desplazamiento mira alrededor (automático, sí, no)',
   },
   de: {
     'W A S D move · Shift run · Ctrl or C crouch · Space jump · Space ×2 fly · mouse look · click or E use · 1–9 tools · Tab more · T stick · right click menu · X or Esc free the mouse · F leave': 'W A S D gehen · Umschalt rennen · Strg oder C ducken · Leertaste springen · Leertaste ×2 fliegen · Maus umsehen · Klick oder E benutzen · 1–9 Werkzeuge · Tab mehr · T anbringen · Rechtsklick Menü · X oder Esc geben die Maus frei · F verlassen',
@@ -32,5 +35,8 @@ export default {
     'Next channel': 'Nächster Sender', 'Previous channel': 'Voriger Sender', 'Hide signal info': 'Signalinfo ausblenden', 'Signal info': 'Signalinfo',
     'State': 'Zustand', 'Channel': 'Sender', 'Picture quality': 'Bildqualität', 'not powered': 'ohne Strom', 'no signal': 'kein Signal', 'HDMI input': 'HDMI-Eingang',
     'Rete Aerial': 'Rete Antenne', 'Rete Weather': 'Rete Wetter', 'Rete Test': 'Rete Test', 'House monitor': 'Hausmonitor',
+    'Trackpad: scroll looks around': 'Trackpad: Scrollen schaut sich um', 'Auto': 'Automatisch', 'On': 'An',
+    'In first person and flight. Auto looks around with a two-finger scroll and keeps the mouse wheel for the instruments; a pinch zooms.': 'In der Ich-Perspektive und im Flug. Automatisch schaut sich mit dem Zwei-Finger-Scrollen um und lässt das Mausrad für die Instrumente; Zusammenziehen zoomt.',
+    'Trackpad: scroll looks around (auto, on, off)': 'Trackpad: Scrollen schaut sich um (automatisch, an, aus)',
   },
 };

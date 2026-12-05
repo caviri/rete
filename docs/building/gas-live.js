@@ -51,6 +51,8 @@ export function initGas(svc, data) {
   const fanW = {}; if (H && H.stages) for (const [s, o] of Object.entries(H.stages)) fanW[s] = o.fanW; else Object.assign(fanW, { 'stage-1': 35, 'stage-2': 55, 'stage-3': 85, boost: 140 });
   const heatLossWhM3K = (RULE('rule-hood-capture').heatLossWhPerM3K) || 0.34, alarmLel = (G && G.safety && G.safety.detector && G.safety.detector.alarmPctLel) || 10;
   const veRun = data.runs.find(r => r.id === 'duct-ve-kueche'), veFlow = (veRun && veRun.props && veRun.props.flowM3h) || 60, INF = zone.effectiveAirChangesPerHour ?? 0.2;
+  // 2026-12-04 data: air.js (the CO2 of every room, the kitchen's too) owns room-co2; this module keeps the humidity, the LEL and the warnings, and gives air.js the hob's CO2 (api.co2Source)
+  const airOwnsCo2 = () => !!(app.air && app.air.active), co2Now = () => { try { const r = airOwnsCo2() && kitchen && app.air.state().rooms[kitchen]; return r ? r.co2Ppm : S.co2; } catch { return S.co2; } };
   const SV = () => app.statevars, st = id => { try { return app.getState(id); } catch { return undefined; } };
   const isLive = id => { try { return svc.isLive(id); } catch { return false; } }, name = id => svc.names.thing(id);
   const animOk = () => { const sc = app.scenery && app.scenery.get && app.scenery.get(); let red = false; try { red = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* none */ } return !!(sc && sc.on && sc.animate && !sc.still) && !red && !document.hidden; };
@@ -272,7 +274,7 @@ export function initGas(svc, data) {
     const sv = SV(); if (!sv) return;
     try {
       const P = powerKw(), c = flow() > 0 ? capture() : 0, T = roomT();
-      if (kitchen) { sv.writeSim('room-co2', [[kitchen, Math.round(S.co2)]]); sv.writeSim('room-relative-humidity', [[kitchen, +clamp(100 * S.ah / satAh(T), 0, 100).toFixed(1)]]); }
+      if (kitchen) { if (!airOwnsCo2()) sv.writeSim('room-co2', [[kitchen, Math.round(S.co2)]]); sv.writeSim('room-relative-humidity', [[kitchen, +clamp(100 * S.ah / satAh(T), 0, 100).toFixed(1)]]); }
       if (hobT) { if (sv.has('gas-hob-power')) sv.writeSim('gas-hob-power', [['gas-hob', P]]); if (sv.has('gas-consumption')) sv.writeSim('gas-consumption', [['gas-hob', +(P / HI).toFixed(3)]]); }
       if (svc.thingFor('gas-detector') && sv.has('gas-kitchen-concentration')) sv.writeSim('gas-kitchen-concentration', [['gas-detector', +clamp(S.lel, 0, 100).toFixed(1)]]);
       if (svc.thingFor(regId) && sv.has('gas-pressure-after-regulator')) sv.writeSim('gas-pressure-after-regulator', [[regId, svc.thingFor(regId).live ? (G && G.practice && G.practice.nominalPressureMbar) || 50 : 0]]);
@@ -349,7 +351,7 @@ export function initGas(svc, data) {
       const out = [chip('sim|gas', t('Source'), () => ({ text: t('Simulated (propane model on the page clock)'), tone: 'off' }))];
       try { for (const c of cyls) out.push(gauge('gas-cylinder-content', c, c === cyls[0])); } catch { /* none */ }
       out.push(chip('burners|gas', t('Burners'), () => ({ text: burners.map((x, i) => (i + 1) + ' ' + dl('stateValues', st(x.id), st(x.id)) + (S.lit.get(x.id) ? '' : '')).join(' · '), tone: anyLit() ? 'on' : 'off' })));
-      out.push(chip('co2|gas', t('Kitchen CO₂'), () => ({ text: Math.round(S.co2) + ' ppm', tone: S.co2 > 1400 ? 'bad' : 'on' })));
+      out.push(chip('co2|gas', t('Kitchen CO₂'), () => ({ text: Math.round(co2Now()) + ' ppm', tone: co2Now() > 1400 ? 'bad' : 'on' })));
       out.push(chip('today|gas', t('Propane today'), () => { const td = todayOf(); return { text: td.kg.toFixed(2) + ' kg · ' + (td.kg * HI).toFixed(1) + ' kWh', tone: 'on' }; }));
       out.push(chip('hood|gas', t('Extract hood'), () => ({ text: dl('stateValues', stage(), stage()) + ' · ' + Math.round(flow()) + ' m³/h', tone: flow() > 0 ? 'on' : 'off' })));
       return out; } });
@@ -375,10 +377,11 @@ export function initGas(svc, data) {
     burners: () => burners.map((x, i) => ({ n: i + 1, id: x.id, kind: x.d.props.burnerKind, kw: x.d.props.nominalKw, state: st(x.id), lit: !!S.lit.get(x.id), byHand: !!S.manual.get(x.id), live: x.live, flame: S.lit.get(x.id) ? FLAME_FRAC[st(x.id)] || 0 : 0 })),
     setBurner: (n, level) => { const x = typeof n === 'number' ? burners[n - 1] : burners.find(b => b.id === n); if (!x) throw new Error(`No burner "${n}" (1 to ${burners.length}).`); if (!(level in FR)) throw new Error(`"${level}" is not a burner level (${Object.keys(FR).join(', ')}).`); app.setState(x.id, level); return { id: x.id, state: st(x.id), lit: !!S.lit.get(x.id) }; },
     replaceCylinder, leak, leakRate: () => S.leak, testDetector, resetAlarm, resetSolenoid, openCabinet, cabinetOpen: () => HOOKS.cabinetOpen,
-    kitchen: () => ({ co2Ppm: Math.round(S.co2), relativeHumidityPct: +clamp(100 * S.ah / satAh(roomT()), 0, 100).toFixed(1), lelPct: +S.lel.toFixed(2), volumeM3: V, air: air(), captured: capture(), gainW: SENS_KW * powerKw() * 1000 * (1 - capture()), windowsOpen: windowsOpen(), simulated: true }),
+    kitchen: () => ({ co2Ppm: Math.round(co2Now()), relativeHumidityPct: +clamp(100 * S.ah / satAh(roomT()), 0, 100).toFixed(1), lelPct: +S.lel.toFixed(2), volumeM3: V, air: air(), captured: capture(), gainW: SENS_KW * powerKw() * 1000 * (1 - capture()), windowsOpen: windowsOpen(), simulated: true }),
     today: () => ({ ...todayOf(), kwhHi: todayOf().kg * HI, kwhHs: todayOf().kg * (fuel.hsKwhPerKg || 13.98) }), warnings: () => S.warnings.slice(),
     constants: { HI, KGKW, fractions: FR, co2KgPerKwh: CO2_KW, waterKgPerKwh: WATER_KW, sensibleKwPerKw: SENS_KW, alarmLelPct: alarmLel, volumeM3: V, extractPointM3h: veFlow, infiltrationPerHour: INF, co2OutdoorPpm: CO2_OUT },
-    step: h => { advance(h); return api.kitchen(); },   // advance the model without moving the clock (tests, WebMCP); the clock's own events do the same
+    co2Source: () => ({ room: kitchen, co2M3h: CO2_KW * powerKw() * (1 - capture()) / RHO_CO2, exchangeM3h: air().Qgen + air().Qhood, hoodM3h: air().Qhood }),   // for air.js: the hob's CO2 (m3/h of CO2 that stays in the room) and the outdoor air that the kitchen exchanges without its windows
+    step: h => { advance(h); if (airOwnsCo2()) app.air.step(h * 3600); return api.kitchen(); },   // advance the model without moving the clock (tests, WebMCP); the clock's own events do the same
   };
   app.gas = api;
   app.hood = hoodT ? {
@@ -407,7 +410,7 @@ export function initGas(svc, data) {
         io.kv([[t('Stage'), app.hood.stage()], [t('Operation'), app.hood.phase()], [t('Extract flow'), Math.round(app.hood.flow()) + ' m³/h'], [t('Make-up air flap'), st('hood-makeup-air-flap') || '-'], [t('Capture at the hob'), Math.round(100 * app.hood.capture()) + ' %']]); } });
     app.terminal.register({ name: 'rain', summary: t('The roof water: barrel, diverter, rain garden'), usage: 'rain [water <litres>]', group: 'services',
       run(args, io) { if (!app.rain) { io.error(t('This data has no rainwater.')); return; } const [w, l] = words(args); if (w === 'water') { try { app.rain.waterGarden(+l || 20); } catch (e) { io.error(e.message); return; } }
-        const r = app.rain.state(); io.kv([[t('Rain'), r.rate.toFixed(1) + ' mm/h'], [t('Barrel'), Math.round(r.level) + ' / ' + r.capacityL + ' l'], [t('Diverter'), r.diverter], [t('Rain garden today'), Math.round(r.garden.litresToday) + ' l']]); } });
+        const r = app.rain.state(); io.kv([[t('Rain'), r.rate.toFixed(1) + ' mm/h'], [t('Barrel'), Math.round(r.level) + ' / ' + r.capacityL + ' l'], [t('Diverter'), r.diverter], r.splash ? [t('At the splash blocks today'), Math.round(Object.values(r.splash).reduce((a, q) => a + q.litresToday, 0)) + ' l'] : [t('Rain garden today'), Math.round(r.garden.litresToday) + ' l']]); } });
     return true;
   };
   if (!regTerminal()) app.on('terminal-ready', regTerminal);

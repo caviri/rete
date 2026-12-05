@@ -19,8 +19,8 @@ document.title = t('FZK-Haus 3D Explorer — a building as a knowledge graph');
 
 const DATA = 'https://data.graphplaza.com/cad/fzk-viewer.json';
 // Optional systems layer, on R2; 404 until it is uploaded. Nothing is kept in docs/.
-export const SYSTEMS_JSON = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-03.json';
-export const SYSTEMS_RETE = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-03.rete';
+export const SYSTEMS_JSON = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-04.json';
+export const SYSTEMS_RETE = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-04.rete';
 // the lines of the bill of quantities are a separate file (the main file is under the size at which they are split off); fetched when the Materials sheet's Quantities view opens
 export const SYSTEMS_QUANTITIES = SYSTEMS_JSON.replace(/.json$/, '.quantities.json');
 app.SYSTEMS_JSON = SYSTEMS_JSON; app.SYSTEMS_RETE = SYSTEMS_RETE; app.SYSTEMS_QUANTITIES = SYSTEMS_QUANTITIES;
@@ -29,8 +29,8 @@ export const WEATHER_JSON = 'https://data.graphplaza.com/cad/fzk-haus-weather-20
 export const WEATHER_RETE = 'https://data.graphplaza.com/cad/fzk-haus-weather-2026-11-29.rete';
 app.WEATHER_JSON = WEATHER_JSON; app.WEATHER_RETE = WEATHER_RETE;
 // Optional land layer (terrain, kinds of land, trees and shrubs with their root space, growth, foliage by temperature), on R2; 404 until it is uploaded: the page keeps its flat ground. See land.js and CONTRACT.md of the data.
-export const LAND_JSON = 'https://data.graphplaza.com/cad/fzk-haus-land-2026-11-30.json';
-export const LAND_RETE = 'https://data.graphplaza.com/cad/fzk-haus-land-2026-11-30.rete';
+export const LAND_JSON = 'https://data.graphplaza.com/cad/fzk-haus-land-2026-12-04.json';
+export const LAND_RETE = 'https://data.graphplaza.com/cad/fzk-haus-land-2026-12-04.rete';
 app.LAND_JSON = LAND_JSON; app.LAND_RETE = LAND_RETE;
 
 let resolveReady;
@@ -49,7 +49,11 @@ const ld = {
     const li = ldEl && ldEl.querySelector(`[data-step="${id}"]`); if (li) { li.classList.remove('on', 'done', 'fail'); li.classList.add(state); }
     if (state !== 'on') this.bar(({ model: 40, finish: 60, services: 80, around: 100 })[id] || 0);
   },
-  bar(pct) { const i = ldEl && ldEl.querySelector('#bar>i'); if (i) i.style.width = Math.max(parseFloat(i.style.width) || 0, pct) + '%'; },   // never goes back
+  bar(pct) {   // never goes back; the number under it (and in the small card) says the same
+    const i = ldEl && ldEl.querySelector('#bar>i'); if (!i) return;
+    const v = Math.min(100, Math.max(parseFloat(i.style.width) || 0, pct)); i.style.width = v + '%';
+    const n = ldEl.querySelector('#ldPct'); if (n) n.textContent = Math.round(v) + ' %';
+  },
   mini() { if (ldEl) ldEl.classList.add('mini'); },
   end() { if (!ldEl) return; ldEl.classList.add('out'); setTimeout(() => { ldEl.style.display = 'none'; }, 480); },
   fail(id) { this.step(id, 'fail'); },
@@ -245,6 +249,7 @@ async function boot() {
   // ---- the services layer, the tools and the scenery
   let W = null;
   if (systems) { try { W = await bootServices(systems); } catch (e) { console.error('[building] the services layer failed to start', e); } }
+  ld.bar(72);
   if (!W) W = await import('./webmcp.js');
   W.wireWebMcp();
   if (app.svc) W.addTools(W.systemsTools());
@@ -253,8 +258,14 @@ async function boot() {
   mark('tools');
   ld.step('services', app.svc ? 'done' : 'fail'); ld.step('around', 'on');
   try { await app.loadScenery(); } catch (e) { console.error('[building] the scenery failed to start', e); }
+  ld.bar(88);
   const wxJson = await weatherJsonP;
   if (wxJson) { try { (await import('./weather.js')).initWeather(wxJson); await app.loadWeather(); } catch (e) { console.error('[building] the weather layer failed to start', e); } }
+  if (app.svc && app.systems && (app.systems.air || app.systems.acoustics)) {   // data 2026-12-04: CO2 and wind in every room, room acoustics (after the weather: the wind comes from it)
+    try { if (app.systems.air) (await import('./air.js')).initAir(); } catch (e) { console.error('[building] the air model failed to start', e); }
+    try { if (app.systems.acoustics) (await import('./acoustics.js')).initAcoustics(); } catch (e) { console.error('[building] the room acoustics failed to start', e); }
+  }
+  ld.bar(95);
   try { (await import('./facade.js')).initFacade(); mark('facade'); } catch (e) { console.error('[building] the façade decoration failed to start', e); }   // after the weather: the plants follow its frost rule
   ld.step('around', 'done'); ld.end();
   app.renderNow();

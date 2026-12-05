@@ -66,7 +66,7 @@ const main = async () => {
   const shot = async (name) => { if (SHOTS) await page.screenshot({ path: SHOTS + name + ".png" }); };
   const START = [8.6, 1.3, -Math.PI / 4];
   const home = () => ev((s) => window.reteBuilding.walk.teleport(s[0], s[1], { yaw: s[2], storey: 0 }), START);
-  await ev(async () => { await window.reteBuilding.walk.enter({ lock: false }); await window.reteBuilding.loadWalk(); });
+  await ev(async () => { await window.reteBuilding.walk.enter({ lock: false }); await window.reteBuilding.loadWalk(); if (window.reteBuilding.walk.setBodyMotion) window.reteBuilding.walk.setBodyMotion(false); });   // no head bob (walk.js): the crouch is measured on the eye alone
   await page.waitForFunction(() => window.reteBuilding.tools && window.reteBuilding.tools.visible(), null, { timeout: 30000 });
   await home(); await page.waitForTimeout(400);
 
@@ -102,6 +102,34 @@ const main = async () => {
   await home();
   const cw = await ev(async () => { const X = window.__ex, A = window.reteBuilding; X.kd("Control", "ControlLeft"); const w0 = A.walk.info(); const pr = X.kd("w", "KeyW", { ctrl: true }); const r = await X.run(700); X.ku("w", "KeyW"); X.ku("Control", "ControlLeft"); return { pr, dist: r.dist }; });
   check(cw.pr === true && cw.dist > 0.15, "Ctrl+W is prevented (what a page can) and still walks: " + JSON.stringify(cw));
+  {   // mouse captured: Ctrl + any other key is cancelled and reaches no shortcut of the page; with the cursor free the shortcuts are back
+    const cs = await ev(async () => {
+      const X = window.__ex, A = window.reteBuilding, nap = (ms) => new Promise((r) => setTimeout(r, ms)), was = A.walk.info().mouse, out = {}; A.walk.captureMouse(); await nap(100); out.mouse0 = A.walk.info().mouse;
+      const side0 = JSON.stringify(A.shell.state());
+      X.kd("Control", "ControlLeft"); // dispatched on the body as a real key press is (on the window itself every listener would be "at target" and run in the order of registration); S is left out: Ctrl+S walks back
+      const press = (k) => { const e = new KeyboardEvent("keydown", { key: k, code: "Key" + k.toUpperCase(), bubbles: true, cancelable: true, ctrlKey: true }); document.body.dispatchEvent(e); return e.defaultPrevented; };
+      out.captured = ["u", "p", "f", "r", "j", "b", "k", "z"].map(press); X.ku("Control", "ControlLeft");
+      await nap(300); out.shellSame = JSON.stringify(A.shell.state()) === side0; if (!out.shellSame) out.shell = [side0, JSON.stringify(A.shell.state())]; out.palette = !!(document.querySelector("#palette") && !document.querySelector("#palette").hidden && document.querySelector("#palette").offsetParent);
+      if (A.walk.info().crouch > 0) { X.kd("Control", "ControlLeft"); X.ku("Control", "ControlLeft"); await X.waitFor(() => A.walk.info().crouch === 0, 4000); }
+      A.walk.freeMouse(); await nap(100); out.mouse1 = A.walk.info().mouse;
+      out.free = press("y");   // a key the page has no shortcut for: not cancelled by the walk with the cursor free
+      if (was === "free") A.walk.freeMouse(); else A.walk.captureMouse(); await nap(100);
+      return out;
+    });
+    check(cs.mouse0 === "captured" && cs.captured.every((v) => v === true) && cs.shellSame && !cs.palette && cs.mouse1 === "free" && cs.free === false, "mouse captured: Ctrl + U, P, F, R, J, B, K, Z are cancelled and open nothing; with the cursor free the walk cancels nothing: " + JSON.stringify(cs));
+  }
+  {   // the walker's body: standing still the camera breathes a few millimetres (the eye the walker reports does not move); none with the page's animation off or setBodyMotion(false)
+    const bm = await ev(async () => {
+      const A = window.reteBuilding, nap = (ms) => new Promise((r) => setTimeout(r, ms)), an0 = A.scenery.get().animate;
+      const range = async (ms) => { const zs = [], t0 = performance.now(); while (performance.now() - t0 < ms) { zs.push(A.walk.bodyMotion().offsetM); await new Promise((r) => requestAnimationFrame(r)); } return +((Math.max(...zs) - Math.min(...zs)) * 1000).toFixed(2); };
+      A.scenery.set({ animate: true }); A.walk.setBodyMotion(true); await nap(300); const on = await range(3000), info = A.walk.bodyMotion();
+      A.scenery.set({ animate: false }); await nap(600); const still = await range(1000);
+      A.scenery.set({ animate: true }); A.walk.setBodyMotion(false); await nap(300); const off = await range(1000);
+      A.scenery.set({ animate: an0 });
+      return { on, still, off, info };
+    });
+    check(bm.on >= 2 && bm.on <= 8 && bm.still <= 0.3 && bm.off <= 0.3 && bm.info.on === true, "standing still the camera breathes 2 to 8 mm in 3 s (the body's own offset); not with the animation off, not with setBodyMotion(false) (mm): " + JSON.stringify(bm));
+  }
   // Cmd: the keyup drops every held key
   await home();
   const mc = await ev(async () => {

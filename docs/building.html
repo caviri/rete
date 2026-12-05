@@ -295,6 +295,7 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
   @media (max-width:640px){#loading.mini .ld-steps{grid-auto-flow:row;gap:3px}}
   @media (prefers-reduced-motion:reduce){#loading,#loading .ld-card{transition:none}#loading .ld-l{animation:none;stroke-dashoffset:0}#loading .ld-sun{animation:none;opacity:1}#loading .ld-steps li.on::before{animation:none;border-top-color:var(--accent)}}
   #bar{width:220px;height:5px;background:var(--s3);border-radius:4px;overflow:hidden} #bar>i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+  #ldPct{font-size:var(--fs-sm);color:var(--dim);font-variant-numeric:tabular-nums;min-width:4ch;text-align:center}
   #loading[style*="display: none"]{pointer-events:none}
   .pop{position:absolute;z-index:11;background:var(--s1);border:1px solid var(--line2);border-radius:var(--r3);box-shadow:var(--shadow-2);padding:var(--sp-3);width:min(320px,calc(100% - 24px))}
   .pop h3{margin:0 0 6px;font-size:var(--fs-md)}
@@ -640,6 +641,7 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
             <div class="ld-title">FZK-Haus</div>
             <div class="ld-sub" data-i18n>Loading the building…</div>
             <div id="bar"><i></i></div>
+            <div id="ldPct" aria-hidden="true">0 %</div>
             <ol class="ld-steps">
               <li data-step="model"><span data-i18n>The model</span></li>
               <li data-step="finish"><span data-i18n>Materials, doors and windows</span></li>

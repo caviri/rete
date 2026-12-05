@@ -11,13 +11,14 @@ import { dynGas } from './fixtures-gas.js';
 import { initTv } from './tv-live.js';
 
 const rad = d => d * Math.PI / 180;
-const USE = new Set(['wood-stove', 'tv-set', 'dc-isolator']);   // a click or "use" on these changes their state
+const USE = new Set(['wood-stove', 'stove-door', 'tv-set', 'dc-isolator']);   // a click or "use" on these changes their state
 
 export function dynExtra(t, s, { refresh }) {
   const type = t.d.type, d = t.dyn;
   dynGas(t, s, { refresh });   // the propane installation, the extract hood's parts, the rainwater things (fixtures-gas.js)
   if (type === 'dc-isolator' && d.rot) { const a = s === 'open' ? Math.PI / 2 : 0; if (Math.abs(d.rot.rotation.x - a) > 1e-4) { d.rot.rotation.x = a; poseDyn(d.rot); app.requestRender(); } }
   if ((type === 'flue-damper' || type === 'backflow-valve') && d.lever) { /* the generic lever code of systems.js moves it */ }
+  if (type === 'stove-door' && d.door) { const a = s === 'open' ? -Math.PI * 100 / 180 : 0; if (Math.abs(d.door.rotation.z - a) > 1e-4) { d.door.rotation.z = a; poseDyn(d.door); if (d.pane) { d.pane.rotation.z = a; poseDyn(d.pane); } app.requestRender(); } }   // the stove's glass door swings about its left edge
   if (type === 'tv-dish' && d.dish) { const a = s === 'misaligned' ? rad(14) : 0; if (Math.abs(d.dish.rotation.z - a) > 1e-4) { d.dish.rotation.z = a; d.rim.rotation.z = a; poseDyn(d.dish); poseDyn(d.rim); app.requestRender(); } }
   if (type === 'tv-set' && d.led) { const v = s === 'standby' ? 2 : 0; if (d.led.userData.glow !== v) { d.led.userData.glow = v; refresh(t); } }
 }
