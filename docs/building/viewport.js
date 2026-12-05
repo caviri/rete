@@ -35,6 +35,7 @@ import * as SEC from './section.js';
 import { reset, resetText, captureDefaults, captureLayers } from './reset.js';
 import { initGround } from './ground.js';
 import { initRooms } from './rooms.js';
+import { castVisible } from './batch.js';
 import './outline.js';   // the outline of what is selected (app.outline), drawn after each pane: post() below
 import { t, fmtNum } from './i18n.js';
 
@@ -475,7 +476,7 @@ export function pick(cx, cy, paneId) {
 }
 function pickCore() {
   let best = null;
-  for (const h of ray.intersectObject(app.house, true)) {
+  for (const h of castVisible(ray, [app.house])) {
     const o = h.object;
     if (o.isSprite || o.userData.storey != null || !deepVisible(o)) continue;
     if ((o.userData.alpha ?? 1) <= 0.2) continue;
@@ -485,7 +486,7 @@ function pickCore() {
     if (guid && app.nodeByGuid.has(guid)) { best = { id: guid, dist: h.distance, point: h.point.toArray() }; break; }
   }
   if (app.pickables && app.pickables.size) {
-    const hs = ray.intersectObjects([...app.pickables.keys()], true).filter(h => deepVisible(h.object));
+    const hs = castVisible(ray, [...app.pickables.keys()]).filter(h => deepVisible(h.object));
     if (hs.length && (!best || hs[0].distance < best.dist)) { let q = hs[0].object; while (q && !q.userData.pickId) q = q.parent; if (q) best = { id: q.userData.pickId, dist: hs[0].distance, pick: true, point: hs[0].point.toArray() }; }
   }
   return best;

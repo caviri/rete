@@ -8,6 +8,7 @@ import { t, dl, fmtNum, fmtDate, searchVariants } from './i18n.js';
 import { dn, QNS, makeExamples, runEntry, exampleAvailable, runSparql, toResult, floorOf, setStore, getStore, kindsText } from './queries.js';
 import { CATEGORIES, CATEGORY_NOTES } from './examples.js';
 import { icon } from './icons.js';
+import { castVisible } from './batch.js';
 import { renderInspector, bindInspector } from './inspector.js';
 
 const SELECT_COLOR = 0xffd54a, ROOM_COLOR = 0x4ade80, ELEM_COLOR = 0xff9f43, RESULT_COLOR = 0x33d6ff, CHECK_COLOR = 0xffb454;
@@ -503,7 +504,7 @@ function pickAt(clientX, clientY) {
   mouse.x = ((clientX - r.left) / r.width) * 2 - 1; mouse.y = -((clientY - r.top) / r.height) * 2 + 1;
   ray.setFromCamera(mouse, app.camera);
   let best = null;
-  for (const h of ray.intersectObject(app.house, true)) {
+  for (const h of castVisible(ray, [app.house])) {
     const o = h.object;
     if (o.isSprite || o.userData.storey != null || !deepVisible(o)) continue;
     if ((o.userData.alpha ?? 1) <= 0.2) continue;   // dimmed context is not picked (its look is in the batches; the proxy keeps the alpha)
@@ -513,7 +514,7 @@ function pickAt(clientX, clientY) {
     if (guid && app.nodeByGuid.has(guid)) { best = { id: guid, dist: h.distance }; break; }
   }
   if (pickables.size) {
-    const hs = ray.intersectObjects([...pickables.keys()], true).filter(h => deepVisible(h.object));
+    const hs = castVisible(ray, [...pickables.keys()]).filter(h => deepVisible(h.object));
     if (hs.length && (!best || hs[0].distance < best.dist)) { let p = hs[0].object; while (p && !p.userData.pickId) p = p.parent; if (p) best = { id: p.userData.pickId, dist: hs[0].distance, pick: true }; }
   }
   return best;

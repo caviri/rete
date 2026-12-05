@@ -32,6 +32,7 @@ import { rect3d, ui as pageUi, saveUi } from './shared.js';
 import { t as tr } from './i18n.js';
 import { roomName, elemName } from './classes.js';
 import { createLook, requestLock, lookEventName, wheelIntent, wheelLook, pinchBy, pinchFov, view as pinchView, setTrackpadMode } from './mouse-look.js';
+import { castVisible } from './batch.js';
 import { createSwim } from './swim.js';
 import { createStairWalk } from './stair-walk.js';
 import { createStepWalk } from './step-walk.js';
@@ -414,7 +415,7 @@ function aim(ndc = null, far = REACH, any = false) {
   app.camera.updateMatrixWorld(true);   // the camera may have moved since the last frame (mouse look, a teleport)
   ray.setFromCamera(new THREE.Vector2(ndc ? ndc.x : 0, ndc ? ndc.y : 0), app.camera); ray.far = far;
   const list = solid.filter(o => o.visible).concat(app.pickables ? [...app.pickables.keys()] : []);
-  const hits = nf(() => ray.intersectObjects(list, true));
+  const hits = nf(() => castVisible(ray, list));
   for (const h of hits) {
     let o = h.object, guid = null, pick = null;
     while (o) { if (o.userData.pickId) pick = pick || o.userData.pickId; if (o.userData.guid) { guid = o.userData.guid; break; } o = o.parent; }

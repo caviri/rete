@@ -11,6 +11,7 @@ import { app } from './app.js';
 import { t, fmtNum } from './i18n.js';
 import { ui } from './shared.js';
 import { roomName, elemName } from './classes.js';
+import { castVisible } from './batch.js';
 
 const V3 = THREE.Vector3;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -30,7 +31,7 @@ export function castAll(origin, dir, far = 80) {   // every hit, nearest first (
   app.house.updateMatrixWorld(true);
   rc.set(origin, dir); rc.far = far; rc.camera = app.camera;   // sprites (the markers of fixtures) need the camera to be ray cast
   const list = solid().filter(o => o.visible).concat(app.pickables ? [...app.pickables.keys()] : []);
-  const hits = rc.intersectObjects(list, true).filter(h => { for (let o = h.object; o; o = o.parent) if (!o.visible) return false; return !h.object.isSprite && !h.object.isLine; });
+  const hits = castVisible(rc, list).filter(h => { for (let o = h.object; o; o = o.parent) if (!o.visible) return false; return !h.object.isSprite && !h.object.isLine; });
   const out = [];
   for (const h of hits) {
     let o = h.object, guid = null, pick = null, thing = null;

@@ -723,6 +723,10 @@ workstation, so these are the CPU's share of a frame, not a phone's frame rate):
   rays are unchanged. The thermal camera, which draws the house from its proxies, calls `drawProxies(true)` around its pass.
 - **No search of the scene per frame.** rooms.js looked `statevarColour` up by name in the whole scene before every frame; it keeps the group now.
 - **No ray cast under a drag.** The hover pick ran on every pointer move, also while a finger or a held button was turning the camera.
+- **Ray casts skip hidden subtrees.** `Raycaster.intersectObjects` tests every triangle of any mesh whose box the ray meets, hidden or not. About 170 hidden cable and pipe
+  proxies have boxes as big as the house, so one cast read 57,000 triangles (1.8 MB of garbage, 5 to 10 ms) and the callers then dropped the hits. `castVisible(raycaster, roots)`
+  (batch.js) is the same cast without the hidden subtrees; the tools' `cast`, the walk's aim, the picks of ui.js and viewport.js and the measure tool use it. Measured in the tools
+  check: 202 MB to 19 MB of allocations per 100 casts, and the browser's peak in the 4 GB container from 4.1 GB (about half the runs killed) to 2.2 GB.
 
 Not measured on a real phone: the numbers above come from emulation. `preserveDrawingBuffer` (needed by the four-view layout) is still on;
 on a phone's GPU it has a cost that this set-up cannot measure.

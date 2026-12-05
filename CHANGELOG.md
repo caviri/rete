@@ -185,6 +185,10 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Changed
 
+- **FZK-Haus: ray casts skip what is hidden.** Aiming, picking, measuring and the instruments tested every triangle of about 170 hidden cable and pipe
+  proxies on each cast (57,000 triangles, about 1.8 MB of garbage and 5 to 10 ms) and then dropped the hits. They now step over hidden subtrees
+  (`castVisible` in batch.js): the same hits on visible objects, a tenth of the garbage. The browser's memory grew by gigabytes during the instruments' tests and ran
+  out in a 4 GB container; the tools check now peaks at about 2.2 GB.
 - **The FZK-Haus page on a phone.** It draws nothing while nobody touches
   it at low quality (it drew about 40 frames a second before), a frame
   costs about a third less CPU, the house fits a portrait screen, and low
