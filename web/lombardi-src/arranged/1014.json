@@ -1,0 +1,595 @@
+{
+ "networkId": "1014",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "480",
+   "name": "Ron Rewald",
+   "x": 1291,
+   "y": 852,
+   "type": "Person",
+   "lines": [
+    "Ron",
+    "Rewald"
+   ]
+  },
+  {
+   "id": "479",
+   "name": "John Mason CIA 1953-80",
+   "x": 1519,
+   "y": 658,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Mason",
+    "CIA 1953-80"
+   ]
+  },
+  {
+   "id": "478",
+   "name": "arms deal",
+   "x": 1597,
+   "y": 1165,
+   "type": "Institution",
+   "lines": [
+    "arms",
+    "deal"
+   ]
+  },
+  {
+   "id": "477",
+   "name": "Sanjay Gandhi",
+   "x": 1778,
+   "y": 1300,
+   "type": "Person",
+   "lines": [
+    "Sanjay",
+    "Gandhi"
+   ]
+  },
+  {
+   "id": "476",
+   "name": "Gen Lon Nol r.Cambodia",
+   "x": 1295,
+   "y": 1307,
+   "type": "Person",
+   "lines": [
+    "Gen Lon",
+    "Nol",
+    "r.Cambodia"
+   ]
+  },
+  {
+   "id": "475",
+   "name": "joint venture",
+   "x": 1515,
+   "y": 457,
+   "type": "Institution",
+   "lines": [
+    "joint",
+    "venture"
+   ]
+  },
+  {
+   "id": "474",
+   "name": "Hawaii Polo Club",
+   "x": 1634,
+   "y": 799,
+   "type": "Institution",
+   "lines": [
+    "Hawaii",
+    "Polo",
+    "Club"
+   ]
+  },
+  {
+   "id": "473",
+   "name": "Lt. Col. Bo Gritz",
+   "x": 1239,
+   "y": 544,
+   "type": "Person",
+   "lines": [
+    "Lt. Col. Bo",
+    "Gritz"
+   ]
+  },
+  {
+   "id": "472",
+   "name": "Gen Hunter Harris fmr cmdr USAF Pac Com",
+   "x": 1061,
+   "y": 695,
+   "type": "Person",
+   "lines": [
+    "Gen Hunter",
+    "Harris",
+    "fmr cmdr USAF Pac",
+    "Com"
+   ]
+  },
+  {
+   "id": "471",
+   "name": "Bishop Baldwin et al",
+   "x": 718,
+   "y": 818,
+   "type": "Person",
+   "lines": [
+    "Bishop",
+    "Baldwin",
+    "et al"
+   ]
+  },
+  {
+   "id": "470",
+   "name": "Eugene Welch CIA chief Hawaii 1976-8",
+   "x": 1287,
+   "y": 1081,
+   "type": "Person",
+   "lines": [
+    "Eugene",
+    "Welch",
+    "CIA chief Hawaii",
+    "1976-8"
+   ]
+  },
+  {
+   "id": "469",
+   "name": "Sue Wilson NSA 1971-9",
+   "x": 463,
+   "y": 965,
+   "type": "Person",
+   "lines": [
+    "Sue",
+    "Wilson",
+    "NSA 1971-9"
+   ]
+  },
+  {
+   "id": "468",
+   "name": "CMI Investments",
+   "x": 1047,
+   "y": 1024,
+   "type": "Institution",
+   "lines": [
+    "CMI",
+    "Investments"
+   ]
+  },
+  {
+   "id": "467",
+   "name": "Charles Richardson dir CIA foreign resources dir",
+   "x": 1071,
+   "y": 1335,
+   "type": "Person",
+   "lines": [
+    "Charles",
+    "Richardson",
+    "dir CIA foreign",
+    "resources dir"
+   ]
+  },
+  {
+   "id": "466",
+   "name": "Jack Kindschi CIA chief Hawaii 1978-80",
+   "x": 453,
+   "y": 677,
+   "type": "Person",
+   "lines": [
+    "Jack",
+    "Kindschi",
+    "CIA chief Hawaii",
+    "1978-80"
+   ]
+  },
+  {
+   "id": "465",
+   "name": "ALS Consult",
+   "x": 285,
+   "y": 756,
+   "type": "Institution",
+   "lines": [
+    "ALS",
+    "Consult"
+   ]
+  },
+  {
+   "id": "464",
+   "name": "Robert Junks contract CIA",
+   "x": 889,
+   "y": 432,
+   "type": "Person",
+   "lines": [
+    "Robert",
+    "Junks",
+    "contract CIA"
+   ]
+  },
+  {
+   "id": "463",
+   "name": "John Sager fmr CIA chief Moscow",
+   "x": 440,
+   "y": 1228,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Sager",
+    "fmr CIA chief",
+    "Moscow"
+   ]
+  },
+  {
+   "id": "462",
+   "name": "Cdn. Far East Trade",
+   "x": 267,
+   "y": 928,
+   "type": "Institution",
+   "lines": [
+    "Cdn.",
+    "Far",
+    "East",
+    "Trade"
+   ]
+  },
+  {
+   "id": "461",
+   "name": "Gen Arnold Brawell fmr chief USAF Pac Com",
+   "x": 789,
+   "y": 316,
+   "type": "Person",
+   "lines": [
+    "Gen Arnold",
+    "Brawell",
+    "fmr chief USAF",
+    "Pac Com"
+   ]
+  },
+  {
+   "id": "460",
+   "name": "Sunlin \"Sonny\" Wong",
+   "x": 658,
+   "y": 1113,
+   "type": "Person",
+   "lines": [
+    "Sunlin \"Sonny\"",
+    "Wong"
+   ]
+  },
+  {
+   "id": "459",
+   "name": "Jack Rardin CIA chief hawaii 1980-",
+   "x": 329,
+   "y": 1107,
+   "type": "Person",
+   "lines": [
+    "Jack",
+    "Rardin",
+    "CIA chief hawaii",
+    "1980-"
+   ]
+  },
+  {
+   "id": "458",
+   "name": "H & M Ents.",
+   "x": 319,
+   "y": 486,
+   "type": "Institution",
+   "lines": [
+    "H &",
+    "M",
+    "Ents."
+   ]
+  },
+  {
+   "id": "457",
+   "name": "Bruce Smith",
+   "x": 150,
+   "y": 332,
+   "type": "Person",
+   "lines": [
+    "Bruce",
+    "Smith"
+   ]
+  },
+  {
+   "id": "456",
+   "name": "Russel Kim Korean CIA",
+   "x": 834,
+   "y": 1294,
+   "type": "Person",
+   "lines": [
+    "Russel Kim",
+    "Korean",
+    "CIA"
+   ]
+  },
+  {
+   "id": "455",
+   "name": "Hawaii estate",
+   "x": 1060,
+   "y": 1439,
+   "type": "Institution",
+   "lines": [
+    "Hawaii",
+    "estate"
+   ]
+  },
+  {
+   "id": "454",
+   "name": "Gen. Eugene Forrester fmr cmdr US Army West",
+   "x": 594,
+   "y": 1294,
+   "type": "Person",
+   "lines": [
+    "Gen. Eugene",
+    "Forrester",
+    "fmr cmdr US Army",
+    "West"
+   ]
+  },
+  {
+   "id": "453",
+   "name": "Richard Spiker",
+   "x": 516,
+   "y": 446,
+   "type": "Person",
+   "lines": [
+    "Richard",
+    "Spiker"
+   ]
+  },
+  {
+   "id": "452",
+   "name": "Hawaii Nat. BK",
+   "x": 623,
+   "y": 310,
+   "type": "Institution",
+   "lines": [
+    "Hawaii",
+    "Nat.",
+    "BK"
+   ]
+  },
+  {
+   "id": "451",
+   "name": "Clarence Gunderson USAF intel.",
+   "x": 727,
+   "y": 540,
+   "type": "Person",
+   "lines": [
+    "Clarence",
+    "Gunderson",
+    "USAF intel."
+   ]
+  },
+  {
+   "id": "450",
+   "name": "Enrique Zabel",
+   "x": 1691,
+   "y": 279,
+   "type": "Person",
+   "lines": [
+    "Enrique",
+    "Zabel"
+   ]
+  },
+  {
+   "id": "449",
+   "name": "Ferdinand Marcos r. Philippines",
+   "x": 1850,
+   "y": 132,
+   "type": "Person",
+   "lines": [
+    "Ferdinand",
+    "Marcos",
+    "r. Philippines"
+   ]
+  },
+  {
+   "id": "448",
+   "name": "Lt. Gov John Waihee (Hawaii)",
+   "x": 1593,
+   "y": 962,
+   "type": "Person",
+   "lines": [
+    "Lt. Gov John Waihee",
+    "(Hawaii)"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "480",
+   "o": "479",
+   "b": 0.398
+  },
+  {
+   "s": "480",
+   "o": "478",
+   "b": 0.06
+  },
+  {
+   "s": "480",
+   "o": "476",
+   "b": 0.1
+  },
+  {
+   "s": "480",
+   "o": "475",
+   "b": 0.02
+  },
+  {
+   "s": "480",
+   "o": "474",
+   "b": -0.02
+  },
+  {
+   "s": "480",
+   "o": "473",
+   "b": 0.208
+  },
+  {
+   "s": "480",
+   "o": "472",
+   "b": -0.079
+  },
+  {
+   "s": "480",
+   "o": "471",
+   "b": 0.0
+  },
+  {
+   "s": "480",
+   "o": "470",
+   "b": 0.04
+  },
+  {
+   "s": "480",
+   "o": "468",
+   "b": -0.09
+  },
+  {
+   "s": "480",
+   "o": "448",
+   "b": -0.176
+  },
+  {
+   "s": "477",
+   "o": "478",
+   "b": -0.0
+  },
+  {
+   "s": "476",
+   "o": "455",
+   "b": -0.119
+  },
+  {
+   "s": "473",
+   "o": "472",
+   "b": -0.04
+  },
+  {
+   "s": "472",
+   "o": "471",
+   "b": 0.04
+  },
+  {
+   "s": "471",
+   "o": "465",
+   "b": 0.033
+  },
+  {
+   "s": "471",
+   "o": "463",
+   "b": -0.0
+  },
+  {
+   "s": "471",
+   "o": "462",
+   "b": 0.08
+  },
+  {
+   "s": "471",
+   "o": "458",
+   "b": 0.06
+  },
+  {
+   "s": "470",
+   "o": "468",
+   "b": 0.138
+  },
+  {
+   "s": "469",
+   "o": "471",
+   "b": -0.241
+  },
+  {
+   "s": "468",
+   "o": "471",
+   "b": 0.12
+  },
+  {
+   "s": "467",
+   "o": "468",
+   "b": 0.02
+  },
+  {
+   "s": "466",
+   "o": "471",
+   "b": -0.04
+  },
+  {
+   "s": "464",
+   "o": "471",
+   "b": -0.02
+  },
+  {
+   "s": "461",
+   "o": "471",
+   "b": -0.02
+  },
+  {
+   "s": "460",
+   "o": "471",
+   "b": 0.16
+  },
+  {
+   "s": "459",
+   "o": "471",
+   "b": 0.12
+  },
+  {
+   "s": "457",
+   "o": "458",
+   "b": -0.14
+  },
+  {
+   "s": "456",
+   "o": "471",
+   "b": 0.001
+  },
+  {
+   "s": "456",
+   "o": "455",
+   "b": -0.06
+  },
+  {
+   "s": "454",
+   "o": "471",
+   "b": -0.1
+  },
+  {
+   "s": "453",
+   "o": "471",
+   "b": 0.08
+  },
+  {
+   "s": "453",
+   "o": "452",
+   "b": -0.06
+  },
+  {
+   "s": "452",
+   "o": "471",
+   "b": -0.055
+  },
+  {
+   "s": "451",
+   "o": "471",
+   "b": -0.08
+  },
+  {
+   "s": "450",
+   "o": "475",
+   "b": 0.0
+  },
+  {
+   "s": "449",
+   "o": "450",
+   "b": -0.1
+  }
+ ]
+}

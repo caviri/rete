@@ -36,6 +36,7 @@ WASM = NOMOD / "rete_wasm_bg.wasm"
 WORKER_JS = WEB / "yasgui-src" / "worker.js"      # shared, not forked
 APP_JS = WEB / "lombardi-src" / "app.js"
 POSITIONS = WEB / "lombardi-src" / "positions"   # <networkId>.json, traced off the photographs
+ARRANGED = WEB / "lombardi-src" / "arranged"     # <networkId>.json, generated, NOT his placement
 TEMPLATE = WEB / "lombardi.template.html"
 DEFAULT_OUT = ROOT / "docs" / "lombardi.html"
 
@@ -51,12 +52,12 @@ def b64(path: pathlib.Path) -> str:
     return base64.b64encode(path.read_bytes()).decode("ascii")
 
 
-def traced_json() -> str:
-    """Every traced sheet as {networkId: {w, h, c, p: {actorId: [x, y]}, l: {actorId:
+def sheets_json(folder: pathlib.Path) -> str:
+    """Every sheet in `folder` as {networkId: {w, h, c, p: {actorId: [x, y]}, l: {actorId:
     [line, ...]}}}, compact (c is the colour of the paper in the photograph, l the
     lines he wrote each name on)."""
     out = {}
-    for f in sorted(POSITIONS.glob("*.json")):
+    for f in sorted(folder.glob("*.json")):
         d = json.loads(f.read_text(encoding="utf-8"))
         if d["networkId"] != f.stem:
             die(f"{f}: networkId {d['networkId']!r} does not match the file name")
@@ -88,6 +89,9 @@ def traced_json() -> str:
         pers = [n["id"] for n in d["nodes"] if n.get("type") == "Person"]
         if inst or pers:
             out[f.stem]["i"], out[f.stem]["n"] = inst, pers
+        for r in d.get("arcs", []):
+            if r["s"] not in p or r["o"] not in p:
+                die(f"{f}: arc {r['s']}>{r['o']} refers to a node that is not on the sheet")
         # the curve fitted to each drawn arc, by "source>target", in file order:
         # a number is the bow of a circular arc, a pair the control point of a Bezier
         arcs = {}
@@ -101,6 +105,14 @@ def traced_json() -> str:
                 die(f"{f}: paper {paper!r} is not a #rrggbb colour")
             out[f.stem]["c"] = paper
     return json.dumps(out, separators=(",", ":"), ensure_ascii=True)
+
+
+def arranged_json() -> str:
+    """The generated arrangements, same form. A sheet is traced or arranged, never both."""
+    both = sorted(f.stem for f in ARRANGED.glob("*.json") if (POSITIONS / f.name).exists())
+    if both:
+        die(f"sheets with both a traced and an arranged file: {', '.join(both)}")
+    return sheets_json(ARRANGED)
 
 
 def main() -> None:
@@ -154,13 +166,14 @@ def main() -> None:
         .replace("__WASM_B64__", wasm_b64)
         .replace("__RETE_URL__", args.rete_url)
         .replace("__BUILD_STAMP__", f"Built {datetime.date.today().isoformat()} from {sha}.")
-        .replace("__TRACED_JSON__", traced_json())
+        .replace("__TRACED_JSON__", sheets_json(POSITIONS))
+        .replace("__ARRANGED_JSON__", arranged_json())
         # app.js last: it must not contain the other placeholders
         .replace("__APP_JS__", APP_JS.read_text(encoding="utf-8").rstrip())
     )
 
     for ph in ("__GLUE_JS__", "__WORKER_JS__", "__WASM_B64__", "__RETE_URL__",
-               "__BUILD_STAMP__", "__TRACED_JSON__", "__APP_JS__"):
+               "__BUILD_STAMP__", "__TRACED_JSON__", "__ARRANGED_JSON__", "__APP_JS__"):
         if ph in html:
             die(f"unreplaced template placeholder: {ph}")
 
@@ -170,6 +183,7 @@ def main() -> None:
     print(f"build_lombardi_page: wrote {out}")
     print(f"  rete wasm: {wasm_bytes:>9,} bytes")
     print(f"  traced:    {len(list(POSITIONS.glob('*.json'))):>9,} sheets")
+    print(f"  arranged:  {len(list(ARRANGED.glob('*.json'))):>9,} sheets")
     print(f"  output:    {out.stat().st_size:>9,} bytes")
 
 

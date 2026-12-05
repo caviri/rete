@@ -1,0 +1,262 @@
+{
+ "networkId": "1039",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "13723",
+   "name": "United Savings Bank",
+   "x": 150,
+   "y": 774,
+   "type": "Institution",
+   "lines": [
+    "United",
+    "Savings",
+    "Bank"
+   ]
+  },
+  {
+   "id": "13720",
+   "name": "Univest",
+   "x": 383,
+   "y": 752,
+   "type": "Institution",
+   "lines": [
+    "Univest"
+   ]
+  },
+  {
+   "id": "13718",
+   "name": "Reagan",
+   "x": 491,
+   "y": 147,
+   "type": "Person",
+   "lines": [
+    "Reagan"
+   ]
+  },
+  {
+   "id": "2473",
+   "name": "RNC",
+   "x": 578,
+   "y": 351,
+   "type": "Institution",
+   "lines": [
+    "RNC"
+   ]
+  },
+  {
+   "id": "5956",
+   "name": "Shenker",
+   "x": 725,
+   "y": 1425,
+   "type": "Person",
+   "lines": [
+    "Shenker"
+   ]
+  },
+  {
+   "id": "13714",
+   "name": "Phil Pilkington",
+   "x": 780,
+   "y": 1200,
+   "type": "Person",
+   "lines": [
+    "Phil",
+    "Pilkington"
+   ]
+  },
+  {
+   "id": "13712",
+   "name": "Wayne Newton",
+   "x": 571,
+   "y": 927,
+   "type": "Person",
+   "lines": [
+    "Wayne",
+    "Newton"
+   ]
+  },
+  {
+   "id": "13710",
+   "name": "Frank Fahrenkopf",
+   "x": 635,
+   "y": 621,
+   "type": "Person",
+   "lines": [
+    "Frank",
+    "Fahrenkopf"
+   ]
+  },
+  {
+   "id": "13708",
+   "name": "Bullhead City Rd Park",
+   "x": 832,
+   "y": 883,
+   "type": "Institution",
+   "lines": [
+    "Bullhead",
+    "City",
+    "Rd",
+    "Park"
+   ]
+  },
+  {
+   "id": "2277",
+   "name": "[3]",
+   "x": 1850,
+   "y": 594,
+   "type": "Year",
+   "lines": [
+    "[3]"
+   ]
+  },
+  {
+   "id": "13705",
+   "name": "Rossmiller",
+   "x": 1656,
+   "y": 308,
+   "type": "Person",
+   "lines": [
+    "Rossmiller"
+   ]
+  },
+  {
+   "id": "13703",
+   "name": "1986",
+   "x": 1610,
+   "y": 556,
+   "type": "Year",
+   "lines": [
+    "1986"
+   ]
+  },
+  {
+   "id": "13701",
+   "name": "CIA guy",
+   "x": 1575,
+   "y": 969,
+   "type": "Person",
+   "lines": [
+    "CIA",
+    "guy"
+   ]
+  },
+  {
+   "id": "2291",
+   "name": "[2]",
+   "x": 1410,
+   "y": 768,
+   "type": "Year",
+   "lines": [
+    "[2]"
+   ]
+  },
+  {
+   "id": "13698",
+   "name": "Jan-85",
+   "x": 1138,
+   "y": 866,
+   "type": "Year",
+   "lines": [
+    "Jan-85"
+   ]
+  },
+  {
+   "id": "2468",
+   "name": "[1]",
+   "x": 1214,
+   "y": 1114,
+   "type": "Year",
+   "lines": [
+    "[1]"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "13723",
+   "o": "13720",
+   "b": -0.258
+  },
+  {
+   "s": "2473",
+   "o": "13718",
+   "b": -0.08
+  },
+  {
+   "s": "13714",
+   "o": "5956",
+   "b": -0.06
+  },
+  {
+   "s": "13714",
+   "o": "13708",
+   "b": -0.172
+  },
+  {
+   "s": "13712",
+   "o": "13720",
+   "b": 0.052
+  },
+  {
+   "s": "13712",
+   "o": "13708",
+   "b": 0.04
+  },
+  {
+   "s": "13710",
+   "o": "13720",
+   "b": -0.1
+  },
+  {
+   "s": "13710",
+   "o": "2473",
+   "b": -0.04
+  },
+  {
+   "s": "13710",
+   "o": "13708",
+   "b": -0.1
+  },
+  {
+   "s": "13703",
+   "o": "2277",
+   "b": -0.063
+  },
+  {
+   "s": "13703",
+   "o": "13705",
+   "b": 0.0
+  },
+  {
+   "s": "13701",
+   "o": "2291",
+   "b": -0.0
+  },
+  {
+   "s": "2291",
+   "o": "13703",
+   "b": 0.02
+  },
+  {
+   "s": "13698",
+   "o": "13708",
+   "b": -0.14
+  },
+  {
+   "s": "13698",
+   "o": "2291",
+   "b": -0.12
+  },
+  {
+   "s": "2468",
+   "o": "13698",
+   "b": -0.02
+  }
+ ]
+}

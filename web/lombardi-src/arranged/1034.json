@@ -1,0 +1,1093 @@
+{
+ "networkId": "1034",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "3251",
+   "name": "Carlos Schurmann",
+   "x": 693,
+   "y": 982,
+   "type": "Person",
+   "lines": [
+    "Carlos",
+    "Schurmann"
+   ]
+  },
+  {
+   "id": "13984",
+   "name": "Younger",
+   "x": 264,
+   "y": 147,
+   "type": "Person",
+   "lines": [
+    "Younger"
+   ]
+  },
+  {
+   "id": "13981",
+   "name": "Lagan",
+   "x": 1017,
+   "y": 553,
+   "type": "Institution",
+   "lines": [
+    "Lagan"
+   ]
+  },
+  {
+   "id": "13979",
+   "name": "Valdivesio",
+   "x": 861,
+   "y": 1072,
+   "type": "Person",
+   "lines": [
+    "Valdivesio"
+   ]
+  },
+  {
+   "id": "3252",
+   "name": "Nasser Beydoun",
+   "x": 727,
+   "y": 869,
+   "type": "Person",
+   "lines": [
+    "Nasser",
+    "Beydoun"
+   ]
+  },
+  {
+   "id": "13976",
+   "name": "Montecinos",
+   "x": 863,
+   "y": 772,
+   "type": "Person",
+   "lines": [
+    "Montecinos"
+   ]
+  },
+  {
+   "id": "13973",
+   "name": "Paraguay",
+   "x": 632,
+   "y": 1090,
+   "type": "Institution",
+   "lines": [
+    "Paraguay"
+   ]
+  },
+  {
+   "id": "13972",
+   "name": "Hans Mayers",
+   "x": 511,
+   "y": 1193,
+   "type": "Person",
+   "lines": [
+    "Hans",
+    "Mayers"
+   ]
+  },
+  {
+   "id": "13969",
+   "name": "ITICO",
+   "x": 918,
+   "y": 1196,
+   "type": "Institution",
+   "lines": [
+    "ITICO"
+   ]
+  },
+  {
+   "id": "13968",
+   "name": "Alan Sanders",
+   "x": 984,
+   "y": 1356,
+   "type": "Person",
+   "lines": [
+    "Alan",
+    "Sanders"
+   ]
+  },
+  {
+   "id": "13966",
+   "name": "Ed Johnson",
+   "x": 838,
+   "y": 1425,
+   "type": "Person",
+   "lines": [
+    "Ed",
+    "Johnson"
+   ]
+  },
+  {
+   "id": "3256",
+   "name": "Ronald Griffin",
+   "x": 605,
+   "y": 1347,
+   "type": "Person",
+   "lines": [
+    "Ronald",
+    "Griffin"
+   ]
+  },
+  {
+   "id": "13963",
+   "name": "Swiss Mgmt",
+   "x": 714,
+   "y": 1416,
+   "type": "Institution",
+   "lines": [
+    "Swiss",
+    "Mgmt"
+   ]
+  },
+  {
+   "id": "13961",
+   "name": "Teledyne",
+   "x": 759,
+   "y": 1241,
+   "type": "Institution",
+   "lines": [
+    "Teledyne"
+   ]
+  },
+  {
+   "id": "3261",
+   "name": "Jorge Ochoa",
+   "x": 970,
+   "y": 929,
+   "type": "Person",
+   "lines": [
+    "Jorge",
+    "Ochoa"
+   ]
+  },
+  {
+   "id": "3250",
+   "name": "Augusto Giangrandini",
+   "x": 979,
+   "y": 1040,
+   "type": "Person",
+   "lines": [
+    "Augusto",
+    "Giangrandini"
+   ]
+  },
+  {
+   "id": "14192",
+   "name": "Anthony Mijares",
+   "x": 1610,
+   "y": 803,
+   "type": "Person",
+   "lines": [
+    "Anthony",
+    "Mijares"
+   ]
+  },
+  {
+   "id": "13955",
+   "name": "Swissco Grp Ctr",
+   "x": 1593,
+   "y": 709,
+   "type": "Institution",
+   "lines": [
+    "Swissco",
+    "Grp",
+    "Ctr"
+   ]
+  },
+  {
+   "id": "13953",
+   "name": "Orlando Corp Ctr",
+   "x": 1727,
+   "y": 231,
+   "type": "Institution",
+   "lines": [
+    "Orlando",
+    "Corp",
+    "Ctr"
+   ]
+  },
+  {
+   "id": "13951",
+   "name": "Swiss Props",
+   "x": 1638,
+   "y": 350,
+   "type": "Institution",
+   "lines": [
+    "Swiss",
+    "Props"
+   ]
+  },
+  {
+   "id": "13949",
+   "name": "Angelica Gardens",
+   "x": 1446,
+   "y": 386,
+   "type": "Institution",
+   "lines": [
+    "Angelica",
+    "Gardens"
+   ]
+  },
+  {
+   "id": "13947",
+   "name": "Conseld Bk",
+   "x": 1532,
+   "y": 332,
+   "type": "Institution",
+   "lines": [
+    "Conseld",
+    "Bk"
+   ]
+  },
+  {
+   "id": "13945",
+   "name": "Miami Lotus Plaza",
+   "x": 1442,
+   "y": 287,
+   "type": "Institution",
+   "lines": [
+    "Miami",
+    "Lotus",
+    "Plaza"
+   ]
+  },
+  {
+   "id": "13943",
+   "name": "1st Union",
+   "x": 1850,
+   "y": 787,
+   "type": "Institution",
+   "lines": [
+    "1st",
+    "Union"
+   ]
+  },
+  {
+   "id": "13941",
+   "name": "Sc Bk",
+   "x": 1717,
+   "y": 731,
+   "type": "Institution",
+   "lines": [
+    "Sc",
+    "Bk"
+   ]
+  },
+  {
+   "id": "13939",
+   "name": "Victoria Lakes",
+   "x": 1660,
+   "y": 614,
+   "type": "Institution",
+   "lines": [
+    "Victoria",
+    "Lakes"
+   ]
+  },
+  {
+   "id": "13937",
+   "name": "Sun Bank",
+   "x": 1595,
+   "y": 468,
+   "type": "Institution",
+   "lines": [
+    "Sun",
+    "Bank"
+   ]
+  },
+  {
+   "id": "13935",
+   "name": "Royal Palm N",
+   "x": 1684,
+   "y": 521,
+   "type": "Institution",
+   "lines": [
+    "Royal",
+    "Palm",
+    "N"
+   ]
+  },
+  {
+   "id": "13933",
+   "name": "Carlos Rickerton",
+   "x": 1365,
+   "y": 1157,
+   "type": "Person",
+   "lines": [
+    "Carlos",
+    "Rickerton"
+   ]
+  },
+  {
+   "id": "13931",
+   "name": "James Theberge",
+   "x": 1452,
+   "y": 1083,
+   "type": "Person",
+   "lines": [
+    "James",
+    "Theberge"
+   ]
+  },
+  {
+   "id": "13929",
+   "name": "DC",
+   "x": 1308,
+   "y": 976,
+   "type": "Institution",
+   "lines": [
+    "DC"
+   ]
+  },
+  {
+   "id": "13926",
+   "name": "Swissco Mgmt",
+   "x": 1203,
+   "y": 573,
+   "type": "Institution",
+   "lines": [
+    "Swissco",
+    "Mgmt"
+   ]
+  },
+  {
+   "id": "13923",
+   "name": "Indosuez Bank",
+   "x": 1143,
+   "y": 1119,
+   "type": "Institution",
+   "lines": [
+    "Indosuez",
+    "Bank"
+   ]
+  },
+  {
+   "id": "1066",
+   "name": "BCCI",
+   "x": 1250,
+   "y": 641,
+   "type": "Institution",
+   "lines": [
+    "BCCI"
+   ]
+  },
+  {
+   "id": "3216",
+   "name": "Manuel Rojas",
+   "x": 1168,
+   "y": 932,
+   "type": "Person",
+   "lines": [
+    "Manuel",
+    "Rojas"
+   ]
+  },
+  {
+   "id": "3210",
+   "name": "Roberto Martinez",
+   "x": 1257,
+   "y": 749,
+   "type": "Person",
+   "lines": [
+    "Roberto",
+    "Martinez"
+   ]
+  },
+  {
+   "id": "13918",
+   "name": "Swissco Dev",
+   "x": 1464,
+   "y": 577,
+   "type": "Institution",
+   "lines": [
+    "Swissco",
+    "Dev"
+   ]
+  },
+  {
+   "id": "13916",
+   "name": "Patricio Aylwin",
+   "x": 1440,
+   "y": 961,
+   "type": "Person",
+   "lines": [
+    "Patricio",
+    "Aylwin"
+   ]
+  },
+  {
+   "id": "13914",
+   "name": "pres campaign",
+   "x": 1317,
+   "y": 849,
+   "type": "Institution",
+   "lines": [
+    "pres",
+    "campaign"
+   ]
+  },
+  {
+   "id": "184",
+   "name": "Carlos Cardoen",
+   "x": 1140,
+   "y": 728,
+   "type": "Person",
+   "lines": [
+    "Carlos",
+    "Cardoen"
+   ]
+  },
+  {
+   "id": "13911",
+   "name": "Bell Heli",
+   "x": 929,
+   "y": 321,
+   "type": "Institution",
+   "lines": [
+    "Bell",
+    "Heli"
+   ]
+  },
+  {
+   "id": "13909",
+   "name": "Bailey",
+   "x": 989,
+   "y": 244,
+   "type": "Person",
+   "lines": [
+    "Bailey"
+   ]
+  },
+  {
+   "id": "13907",
+   "name": "Pettus",
+   "x": 1077,
+   "y": 360,
+   "type": "Person",
+   "lines": [
+    "Pettus"
+   ]
+  },
+  {
+   "id": "13905",
+   "name": "Moore",
+   "x": 1072,
+   "y": 269,
+   "type": "Person",
+   "lines": [
+    "Moore"
+   ]
+  },
+  {
+   "id": "177",
+   "name": "John Grecian",
+   "x": 884,
+   "y": 179,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Grecian"
+   ]
+  },
+  {
+   "id": "176",
+   "name": "Paul Grecian",
+   "x": 798,
+   "y": 177,
+   "type": "Person",
+   "lines": [
+    "Paul",
+    "Grecian"
+   ]
+  },
+  {
+   "id": "173",
+   "name": "Terry Byrne",
+   "x": 731,
+   "y": 238,
+   "type": "Person",
+   "lines": [
+    "Terry",
+    "Byrne"
+   ]
+  },
+  {
+   "id": "5426",
+   "name": "Arochem",
+   "x": 985,
+   "y": 1176,
+   "type": "Institution",
+   "lines": [
+    "Arochem"
+   ]
+  },
+  {
+   "id": "3234",
+   "name": "Anees Wadi",
+   "x": 150,
+   "y": 843,
+   "type": "Person",
+   "lines": [
+    "Anees",
+    "Wadi"
+   ]
+  },
+  {
+   "id": "13897",
+   "name": "Bayoil",
+   "x": 769,
+   "y": 1056,
+   "type": "Institution",
+   "lines": [
+    "Bayoil"
+   ]
+  },
+  {
+   "id": "5405",
+   "name": "Bay Inds",
+   "x": 292,
+   "y": 808,
+   "type": "Institution",
+   "lines": [
+    "Bay",
+    "Inds"
+   ]
+  },
+  {
+   "id": "13894",
+   "name": "Oil",
+   "x": 564,
+   "y": 956,
+   "type": "Institution",
+   "lines": [
+    "Oil"
+   ]
+  },
+  {
+   "id": "3241",
+   "name": "Chris Drogoul",
+   "x": 463,
+   "y": 856,
+   "type": "Person",
+   "lines": [
+    "Chris",
+    "Drogoul"
+   ]
+  },
+  {
+   "id": "13889",
+   "name": "Henderson",
+   "x": 511,
+   "y": 176,
+   "type": "Person",
+   "lines": [
+    "Henderson"
+   ]
+  },
+  {
+   "id": "13887",
+   "name": "BTE Valante",
+   "x": 625,
+   "y": 466,
+   "type": "Institution",
+   "lines": [
+    "BTE",
+    "Valante"
+   ]
+  },
+  {
+   "id": "13885",
+   "name": "Ellingbird",
+   "x": 303,
+   "y": 567,
+   "type": "Person",
+   "lines": [
+    "Ellingbird"
+   ]
+  },
+  {
+   "id": "13883",
+   "name": "Reunert SA",
+   "x": 463,
+   "y": 587,
+   "type": "Institution",
+   "lines": [
+    "Reunert",
+    "SA"
+   ]
+  },
+  {
+   "id": "198",
+   "name": "Govt Iraq",
+   "x": 501,
+   "y": 755,
+   "type": "Institution",
+   "lines": [
+    "Govt",
+    "Iraq"
+   ]
+  },
+  {
+   "id": "244",
+   "name": "BNL",
+   "x": 642,
+   "y": 757,
+   "type": "Institution",
+   "lines": [
+    "BNL"
+   ]
+  },
+  {
+   "id": "186",
+   "name": "Ind Cardoen",
+   "x": 849,
+   "y": 895,
+   "type": "Institution",
+   "lines": [
+    "Ind",
+    "Cardoen"
+   ]
+  },
+  {
+   "id": "195",
+   "name": "Allivane",
+   "x": 829,
+   "y": 403,
+   "type": "Institution",
+   "lines": [
+    "Allivane"
+   ]
+  },
+  {
+   "id": "13877",
+   "name": "Global Heli",
+   "x": 964,
+   "y": 486,
+   "type": "Institution",
+   "lines": [
+    "Global",
+    "Heli"
+   ]
+  },
+  {
+   "id": "2096",
+   "name": "RBS",
+   "x": 370,
+   "y": 249,
+   "type": "Institution",
+   "lines": [
+    "RBS"
+   ]
+  },
+  {
+   "id": "4191",
+   "name": "Matra",
+   "x": 533,
+   "y": 347,
+   "type": "Institution",
+   "lines": [
+    "Matra"
+   ]
+  },
+  {
+   "id": "13873",
+   "name": "Jim Guerin",
+   "x": 347,
+   "y": 431,
+   "type": "Person",
+   "lines": [
+    "Jim",
+    "Guerin"
+   ]
+  },
+  {
+   "id": "13871",
+   "name": "Sales to Iraq",
+   "x": 690,
+   "y": 587,
+   "type": "Institution",
+   "lines": [
+    "Sales",
+    "to",
+    "Iraq"
+   ]
+  },
+  {
+   "id": "13870",
+   "name": "ISC",
+   "x": 498,
+   "y": 490,
+   "type": "Institution",
+   "lines": [
+    "ISC"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "3251",
+   "o": "186",
+   "b": -0.06
+  },
+  {
+   "s": "13984",
+   "o": "2096",
+   "b": -0.02
+  },
+  {
+   "s": "13981",
+   "o": "195",
+   "b": 0.0
+  },
+  {
+   "s": "13979",
+   "o": "186",
+   "b": 0.308
+  },
+  {
+   "s": "3252",
+   "o": "186",
+   "b": 0.02
+  },
+  {
+   "s": "13976",
+   "o": "186",
+   "b": -0.02
+  },
+  {
+   "s": "13972",
+   "o": "13973",
+   "b": 0.06
+  },
+  {
+   "s": "13968",
+   "o": "13969",
+   "b": -0.04
+  },
+  {
+   "s": "13966",
+   "o": "13961",
+   "b": -0.02
+  },
+  {
+   "s": "3256",
+   "o": "13961",
+   "b": 0.08
+  },
+  {
+   "s": "13963",
+   "o": "13961",
+   "b": 0.08
+  },
+  {
+   "s": "3261",
+   "o": "186",
+   "b": -0.1
+  },
+  {
+   "s": "3250",
+   "o": "186",
+   "b": 0.08
+  },
+  {
+   "s": "14192",
+   "o": "13918",
+   "b": 0.12
+  },
+  {
+   "s": "13951",
+   "o": "13953",
+   "b": -0.04
+  },
+  {
+   "s": "13947",
+   "o": "13918",
+   "b": 0.04
+  },
+  {
+   "s": "13943",
+   "o": "13941",
+   "b": 0.0
+  },
+  {
+   "s": "13941",
+   "o": "13918",
+   "b": -0.04
+  },
+  {
+   "s": "13937",
+   "o": "13918",
+   "b": -0.16
+  },
+  {
+   "s": "13933",
+   "o": "13929",
+   "b": -0.092
+  },
+  {
+   "s": "13931",
+   "o": "13929",
+   "b": -0.02
+  },
+  {
+   "s": "3216",
+   "o": "13923",
+   "b": -0.023
+  },
+  {
+   "s": "13918",
+   "o": "13955",
+   "b": -0.12
+  },
+  {
+   "s": "13918",
+   "o": "13951",
+   "b": 0.04
+  },
+  {
+   "s": "13918",
+   "o": "13949",
+   "b": -0.187
+  },
+  {
+   "s": "13918",
+   "o": "13945",
+   "b": 0.0
+  },
+  {
+   "s": "13918",
+   "o": "13939",
+   "b": 0.0
+  },
+  {
+   "s": "13918",
+   "o": "13935",
+   "b": 0.0
+  },
+  {
+   "s": "13916",
+   "o": "13914",
+   "b": -0.179
+  },
+  {
+   "s": "184",
+   "o": "13981",
+   "b": 0.059
+  },
+  {
+   "s": "184",
+   "o": "13929",
+   "b": 0.07
+  },
+  {
+   "s": "184",
+   "o": "186",
+   "b": 0.12
+  },
+  {
+   "s": "184",
+   "o": "13926",
+   "b": -0.06
+  },
+  {
+   "s": "184",
+   "o": "1066",
+   "b": 0.1
+  },
+  {
+   "s": "184",
+   "o": "3216",
+   "b": 0.12
+  },
+  {
+   "s": "184",
+   "o": "3210",
+   "b": 0.02
+  },
+  {
+   "s": "184",
+   "o": "13918",
+   "b": -0.02
+  },
+  {
+   "s": "184",
+   "o": "13914",
+   "b": -0.04
+  },
+  {
+   "s": "184",
+   "o": "13877",
+   "b": 0.04
+  },
+  {
+   "s": "13911",
+   "o": "13877",
+   "b": 0.215
+  },
+  {
+   "s": "13909",
+   "o": "13877",
+   "b": 0.06
+  },
+  {
+   "s": "13907",
+   "o": "13877",
+   "b": 0.04
+  },
+  {
+   "s": "13905",
+   "o": "13877",
+   "b": -0.06
+  },
+  {
+   "s": "177",
+   "o": "195",
+   "b": -0.133
+  },
+  {
+   "s": "176",
+   "o": "195",
+   "b": 0.04
+  },
+  {
+   "s": "173",
+   "o": "195",
+   "b": -0.06
+  },
+  {
+   "s": "5426",
+   "o": "13923",
+   "b": 0.06
+  },
+  {
+   "s": "5426",
+   "o": "13897",
+   "b": 0.549
+  },
+  {
+   "s": "3234",
+   "o": "5405",
+   "b": -0.251
+  },
+  {
+   "s": "13897",
+   "o": "186",
+   "b": -0.0
+  },
+  {
+   "s": "13897",
+   "o": "13894",
+   "b": -0.1
+  },
+  {
+   "s": "3241",
+   "o": "244",
+   "b": 0.1
+  },
+  {
+   "s": "13889",
+   "o": "4191",
+   "b": 0.1
+  },
+  {
+   "s": "13887",
+   "o": "13871",
+   "b": 0.12
+  },
+  {
+   "s": "13885",
+   "o": "13883",
+   "b": 0.0
+  },
+  {
+   "s": "13883",
+   "o": "13871",
+   "b": 0.1
+  },
+  {
+   "s": "198",
+   "o": "5405",
+   "b": 0.08
+  },
+  {
+   "s": "198",
+   "o": "13894",
+   "b": 0.08
+  },
+  {
+   "s": "198",
+   "o": "13871",
+   "b": 0.0
+  },
+  {
+   "s": "244",
+   "o": "186",
+   "b": -0.06
+  },
+  {
+   "s": "244",
+   "o": "198",
+   "b": -0.02
+  },
+  {
+   "s": "244",
+   "o": "13871",
+   "b": -0.16
+  },
+  {
+   "s": "186",
+   "o": "13973",
+   "b": 0.02
+  },
+  {
+   "s": "186",
+   "o": "13969",
+   "b": -0.14
+  },
+  {
+   "s": "186",
+   "o": "13961",
+   "b": -0.02
+  },
+  {
+   "s": "186",
+   "o": "13871",
+   "b": 0.14
+  },
+  {
+   "s": "195",
+   "o": "13871",
+   "b": 0.106
+  },
+  {
+   "s": "13877",
+   "o": "13871",
+   "b": -0.08
+  },
+  {
+   "s": "2096",
+   "o": "4191",
+   "b": 0.223
+  },
+  {
+   "s": "4191",
+   "o": "13871",
+   "b": -0.156
+  },
+  {
+   "s": "13873",
+   "o": "13870",
+   "b": 0.0
+  },
+  {
+   "s": "13870",
+   "o": "13871",
+   "b": 0.08
+  }
+ ]
+}

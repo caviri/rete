@@ -1,0 +1,1973 @@
+{
+ "networkId": "1024",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "10787",
+   "name": "Duney Alamo",
+   "x": 787,
+   "y": 809,
+   "type": "Person",
+   "lines": [
+    "Duney",
+    "Alamo"
+   ]
+  },
+  {
+   "id": "10784",
+   "name": "WFC de Panama SA",
+   "x": 1188,
+   "y": 838,
+   "type": "Institution",
+   "lines": [
+    "WFC de",
+    "Panama",
+    "SA"
+   ]
+  },
+  {
+   "id": "10782",
+   "name": "1982: bankrupt",
+   "x": 1186,
+   "y": 972,
+   "type": "FinalInfo",
+   "lines": [
+    "1982: bankrupt"
+   ]
+  },
+  {
+   "id": "10778",
+   "name": "Vicente Carrodeguas",
+   "x": 877,
+   "y": 946,
+   "type": "Person",
+   "lines": [
+    "Vicente",
+    "Carrodeguas"
+   ]
+  },
+  {
+   "id": "3796",
+   "name": "Francisco Fernandez",
+   "x": 990,
+   "y": 968,
+   "type": "Person",
+   "lines": [
+    "Francisco",
+    "Fernandez"
+   ]
+  },
+  {
+   "id": "10774",
+   "name": "David Morse",
+   "x": 329,
+   "y": 844,
+   "type": "Person",
+   "lines": [
+    "David",
+    "Morse"
+   ]
+  },
+  {
+   "id": "10772",
+   "name": "Mobutu Sese Seko r.Zaire",
+   "x": 354,
+   "y": 940,
+   "type": "Person",
+   "lines": [
+    "Mobutu Sese",
+    "Seko",
+    "r.Zaire"
+   ]
+  },
+  {
+   "id": "10770",
+   "name": "Surrey and Morse - DC -",
+   "x": 464,
+   "y": 917,
+   "type": "Institution",
+   "lines": [
+    "Surrey and",
+    "Morse",
+    "- DC -"
+   ]
+  },
+  {
+   "id": "899",
+   "name": "Walter S. Surrey ex-OSS",
+   "x": 654,
+   "y": 827,
+   "type": "Person",
+   "lines": [
+    "Walter S.",
+    "Surrey",
+    "ex-OSS"
+   ]
+  },
+  {
+   "id": "10767",
+   "name": "1982: convicted",
+   "x": 931,
+   "y": 1101,
+   "type": "FinalInfo",
+   "lines": [
+    "1982: convicted"
+   ]
+  },
+  {
+   "id": "3791",
+   "name": "Nelson Rockefeller vp US 1974-7",
+   "x": 802,
+   "y": 1121,
+   "type": "Person",
+   "lines": [
+    "Nelson",
+    "Rockefeller",
+    "vp US 1974-7"
+   ]
+  },
+  {
+   "id": "10764",
+   "name": "Guillermo Hernandez-Cartaya chmn",
+   "x": 850,
+   "y": 1006,
+   "type": "Person",
+   "lines": [
+    "Guillermo",
+    "Hernandez-Cartaya",
+    "chmn"
+   ]
+  },
+  {
+   "id": "10762",
+   "name": "1977: collapsed; net worth -$55 mil",
+   "x": 966,
+   "y": 846,
+   "type": "FinalInfo",
+   "lines": [
+    "1977: collapsed; net",
+    "worth -$55 mil"
+   ]
+  },
+  {
+   "id": "10760",
+   "name": "\"Gallego\" Aldreguia",
+   "x": 813,
+   "y": 756,
+   "type": "Person",
+   "lines": [
+    "\"Gallego\"",
+    "Aldreguia"
+   ]
+  },
+  {
+   "id": "10758",
+   "name": "Fesnando Capablanca",
+   "x": 929,
+   "y": 892,
+   "type": "Person",
+   "lines": [
+    "Fesnando",
+    "Capablanca"
+   ]
+  },
+  {
+   "id": "10756",
+   "name": "1977: forced to resign",
+   "x": 1069,
+   "y": 1438,
+   "type": "FinalInfo",
+   "lines": [
+    "1977: forced to resign"
+   ]
+  },
+  {
+   "id": "10754",
+   "name": "National Bank of Georgia - Atlanta -",
+   "x": 931,
+   "y": 1454,
+   "type": "Institution",
+   "lines": [
+    "National",
+    "Bank of",
+    "Georgia",
+    "- Atlanta -"
+   ]
+  },
+  {
+   "id": "10752",
+   "name": "1976: forced to resign",
+   "x": 865,
+   "y": 1301,
+   "type": "FinalInfo",
+   "lines": [
+    "1976: forced to resign"
+   ]
+  },
+  {
+   "id": "10750",
+   "name": "Bert Lance dir OMB 1977",
+   "x": 993,
+   "y": 1349,
+   "type": "Person",
+   "lines": [
+    "Bert",
+    "Lance",
+    "dir OMB 1977"
+   ]
+  },
+  {
+   "id": "3808",
+   "name": "Reginald Denton",
+   "x": 943,
+   "y": 1215,
+   "type": "Person",
+   "lines": [
+    "Reginald",
+    "Denton"
+   ]
+  },
+  {
+   "id": "10747",
+   "name": "US Commerce dept",
+   "x": 1038,
+   "y": 1140,
+   "type": "Institution",
+   "lines": [
+    "US",
+    "Commerce",
+    "dept"
+   ]
+  },
+  {
+   "id": "10745",
+   "name": "Foreign Credit Insurance Assoc",
+   "x": 990,
+   "y": 1046,
+   "type": "Institution",
+   "lines": [
+    "Foreign",
+    "Credit",
+    "Insurance",
+    "Assoc"
+   ]
+  },
+  {
+   "id": "10742",
+   "name": "BCCI SA - Lux -",
+   "x": 455,
+   "y": 1196,
+   "type": "Institution",
+   "lines": [
+    "BCCI",
+    "SA",
+    "- Lux -"
+   ]
+  },
+  {
+   "id": "10740",
+   "name": "Sheik Zayed chmn UAE",
+   "x": 355,
+   "y": 1263,
+   "type": "Person",
+   "lines": [
+    "Sheik",
+    "Zayed",
+    "chmn UAE"
+   ]
+  },
+  {
+   "id": "916",
+   "name": "Sheik Humaid of Ajman",
+   "x": 238,
+   "y": 1162,
+   "type": "Person",
+   "lines": [
+    "Sheik",
+    "Humaid",
+    "of Ajman"
+   ]
+  },
+  {
+   "id": "10737",
+   "name": "Govt of Ajman",
+   "x": 368,
+   "y": 1143,
+   "type": "Institution",
+   "lines": [
+    "Govt of",
+    "Ajman"
+   ]
+  },
+  {
+   "id": "10734",
+   "name": "Mayari SA - Panama -",
+   "x": 719,
+   "y": 986,
+   "type": "Institution",
+   "lines": [
+    "Mayari",
+    "SA",
+    "- Panama -"
+   ]
+  },
+  {
+   "id": "10732",
+   "name": "Inver SA - Panama -",
+   "x": 694,
+   "y": 1099,
+   "type": "Institution",
+   "lines": [
+    "Inver",
+    "SA",
+    "- Panama -"
+   ]
+  },
+  {
+   "id": "10729",
+   "name": "Sarfinanz Zug AG - Switz -",
+   "x": 544,
+   "y": 1225,
+   "type": "Institution",
+   "lines": [
+    "Sarfinanz",
+    "Zug",
+    "AG",
+    "- Switz -"
+   ]
+  },
+  {
+   "id": "10727",
+   "name": "Favevar AG - Zürich -",
+   "x": 629,
+   "y": 1182,
+   "type": "Institution",
+   "lines": [
+    "Favevar",
+    "AG",
+    "- Zürich -"
+   ]
+  },
+  {
+   "id": "10725",
+   "name": "1977: bankrupt; worth - $37mil",
+   "x": 371,
+   "y": 1053,
+   "type": "FinalInfo",
+   "lines": [
+    "1977: bankrupt; worth -",
+    "$37mil"
+   ]
+  },
+  {
+   "id": "10722",
+   "name": "Amaco NV - Neth Ant -",
+   "x": 705,
+   "y": 903,
+   "type": "Institution",
+   "lines": [
+    "Amaco",
+    "NV",
+    "- Neth Ant -"
+   ]
+  },
+  {
+   "id": "10719",
+   "name": "Aratex NV - Caymans -",
+   "x": 549,
+   "y": 939,
+   "type": "Institution",
+   "lines": [
+    "Aratex",
+    "NV",
+    "- Caymans -"
+   ]
+  },
+  {
+   "id": "927",
+   "name": "Ajman Arab Bank",
+   "x": 537,
+   "y": 1069,
+   "type": "Institution",
+   "lines": [
+    "Ajman",
+    "Arab",
+    "Bank"
+   ]
+  },
+  {
+   "id": "10716",
+   "name": "Arab Unibank Shares - Ajman -",
+   "x": 634,
+   "y": 986,
+   "type": "Institution",
+   "lines": [
+    "Arab",
+    "Unibank",
+    "Shares",
+    "- Ajman -"
+   ]
+  },
+  {
+   "id": "10713",
+   "name": "Intercontinental Dev. - Miami -",
+   "x": 514,
+   "y": 826,
+   "type": "Institution",
+   "lines": [
+    "Intercontinental",
+    "Dev.",
+    "- Miami -"
+   ]
+  },
+  {
+   "id": "3899",
+   "name": "WFC Insurance - Miami -",
+   "x": 505,
+   "y": 653,
+   "type": "Institution",
+   "lines": [
+    "WFC",
+    "Insurance",
+    "- Miami -"
+   ]
+  },
+  {
+   "id": "10710",
+   "name": "Neo-Gulf Assoc. - Ajman -",
+   "x": 453,
+   "y": 736,
+   "type": "Institution",
+   "lines": [
+    "Neo-Gulf",
+    "Assoc.",
+    "- Ajman -"
+   ]
+  },
+  {
+   "id": "10708",
+   "name": "Neo Floridian Dev. - Miami",
+   "x": 623,
+   "y": 715,
+   "type": "Institution",
+   "lines": [
+    "Neo",
+    "Floridian",
+    "Dev.",
+    "-",
+    "Miami"
+   ]
+  },
+  {
+   "id": "10706",
+   "name": "Immob. De Invessiones - El Salvador -",
+   "x": 508,
+   "y": 426,
+   "type": "Institution",
+   "lines": [
+    "Immob. De",
+    "Invessiones",
+    "- El Salvador -"
+   ]
+  },
+  {
+   "id": "10704",
+   "name": "Technica Immobiliaria - Guatemala -",
+   "x": 465,
+   "y": 519,
+   "type": "Institution",
+   "lines": [
+    "Technica",
+    "Immobiliaria",
+    "- Guatemala -"
+   ]
+  },
+  {
+   "id": "3799",
+   "name": "Caesar's Palace - Vegas -",
+   "x": 538,
+   "y": 736,
+   "type": "Institution",
+   "lines": [
+    "Caesar's",
+    "Palace",
+    "- Vegas -"
+   ]
+  },
+  {
+   "id": "10699",
+   "name": "Dominien Mortgage - Miami -",
+   "x": 708,
+   "y": 714,
+   "type": "Institution",
+   "lines": [
+    "Dominien",
+    "Mortgage",
+    "- Miami -"
+   ]
+  },
+  {
+   "id": "3793",
+   "name": "Juan Romanach",
+   "x": 716,
+   "y": 648,
+   "type": "Person",
+   "lines": [
+    "Juan",
+    "Romanach"
+   ]
+  },
+  {
+   "id": "10696",
+   "name": "Santo Trafficante",
+   "x": 553,
+   "y": 586,
+   "type": "Person",
+   "lines": [
+    "Santo",
+    "Trafficante"
+   ]
+  },
+  {
+   "id": "10694",
+   "name": "Intl Medical Centers - Miami -",
+   "x": 253,
+   "y": 512,
+   "type": "Institution",
+   "lines": [
+    "Intl",
+    "Medical",
+    "Centers",
+    "- Miami -"
+   ]
+  },
+  {
+   "id": "3795",
+   "name": "Miguel Recarey",
+   "x": 381,
+   "y": 505,
+   "type": "Person",
+   "lines": [
+    "Miguel",
+    "Recarey"
+   ]
+  },
+  {
+   "id": "10691",
+   "name": "real estate deals",
+   "x": 347,
+   "y": 374,
+   "type": "Institution",
+   "lines": [
+    "real",
+    "estate",
+    "deals"
+   ]
+  },
+  {
+   "id": "3818",
+   "name": "Jeb Bush",
+   "x": 377,
+   "y": 263,
+   "type": "Person",
+   "lines": [
+    "Jeb",
+    "Bush"
+   ]
+  },
+  {
+   "id": "10688",
+   "name": "defaulted on $4 mil loan",
+   "x": 488,
+   "y": 118,
+   "type": "FinalInfo",
+   "lines": [
+    "defaulted on $4 mil loan"
+   ]
+  },
+  {
+   "id": "10686",
+   "name": "Bush Realty Inc. - Miami -",
+   "x": 515,
+   "y": 227,
+   "type": "Institution",
+   "lines": [
+    "Bush",
+    "Realty",
+    "Inc.",
+    "- Miami -"
+   ]
+  },
+  {
+   "id": "10684",
+   "name": "1990: guilty",
+   "x": 690,
+   "y": 176,
+   "type": "FinalInfo",
+   "lines": [
+    "1990: guilty"
+   ]
+  },
+  {
+   "id": "3820",
+   "name": "Camilo Padreda",
+   "x": 649,
+   "y": 292,
+   "type": "Person",
+   "lines": [
+    "Camilo",
+    "Padreda"
+   ]
+  },
+  {
+   "id": "10681",
+   "name": "Neo Floridian de Centroamerica - Panama -",
+   "x": 592,
+   "y": 516,
+   "type": "Institution",
+   "lines": [
+    "Neo",
+    "Floridian de",
+    "Centroamerica",
+    "- Panama -"
+   ]
+  },
+  {
+   "id": "10679",
+   "name": "US dept HUD",
+   "x": 814,
+   "y": 304,
+   "type": "Institution",
+   "lines": [
+    "US",
+    "dept",
+    "HUD"
+   ]
+  },
+  {
+   "id": "3901",
+   "name": "Rinaldo Cartaya",
+   "x": 733,
+   "y": 326,
+   "type": "Person",
+   "lines": [
+    "Rinaldo",
+    "Cartaya"
+   ]
+  },
+  {
+   "id": "10675",
+   "name": "Sen. Lloyd Bentsen (D - Texas)",
+   "x": 754,
+   "y": 562,
+   "type": "Person",
+   "lines": [
+    "Sen. Lloyd Bentsen (D -",
+    "Texas)"
+   ]
+  },
+  {
+   "id": "10673",
+   "name": "Brownsville Country Club - Texas -",
+   "x": 744,
+   "y": 433,
+   "type": "Institution",
+   "lines": [
+    "Brownsville",
+    "Country",
+    "Club",
+    "- Texas -"
+   ]
+  },
+  {
+   "id": "10671",
+   "name": "Lincoln Consolidated - Texas -",
+   "x": 824,
+   "y": 651,
+   "type": "Institution",
+   "lines": [
+    "Lincoln",
+    "Consolidated",
+    "- Texas -"
+   ]
+  },
+  {
+   "id": "10667",
+   "name": "Marcelo Hernandez",
+   "x": 1072,
+   "y": 636,
+   "type": "Person",
+   "lines": [
+    "Marcelo",
+    "Hernandez"
+   ]
+  },
+  {
+   "id": "10665",
+   "name": "Vannie Cook",
+   "x": 894,
+   "y": 453,
+   "type": "Person",
+   "lines": [
+    "Vannie",
+    "Cook"
+   ]
+  },
+  {
+   "id": "10663",
+   "name": "Jefferson Savings and Loan - Texas -",
+   "x": 914,
+   "y": 578,
+   "type": "Institution",
+   "lines": [
+    "Jefferson",
+    "Savings and",
+    "Loan",
+    "- Texas -"
+   ]
+  },
+  {
+   "id": "10660",
+   "name": "1975: consured by SEC",
+   "x": 875,
+   "y": 523,
+   "type": "FinalInfo",
+   "lines": [
+    "1975: consured by SEC"
+   ]
+  },
+  {
+   "id": "3855",
+   "name": "Ronnie Ewton",
+   "x": 940,
+   "y": 645,
+   "type": "Person",
+   "lines": [
+    "Ronnie",
+    "Ewton"
+   ]
+  },
+  {
+   "id": "3872",
+   "name": "Alma Chiari",
+   "x": 1083,
+   "y": 444,
+   "type": "Person",
+   "lines": [
+    "Alma",
+    "Chiari"
+   ]
+  },
+  {
+   "id": "10655",
+   "name": "1985: convicted",
+   "x": 1167,
+   "y": 267,
+   "type": "FinalInfo",
+   "lines": [
+    "1985: convicted"
+   ]
+  },
+  {
+   "id": "3870",
+   "name": "Ray Corona",
+   "x": 1168,
+   "y": 368,
+   "type": "Person",
+   "lines": [
+    "Ray",
+    "Corona"
+   ]
+  },
+  {
+   "id": "900",
+   "name": "Moscow Narodny Bank",
+   "x": 976,
+   "y": 427,
+   "type": "Institution",
+   "lines": [
+    "Moscow",
+    "Narodny",
+    "Bank"
+   ]
+  },
+  {
+   "id": "10651",
+   "name": "1979: guilty",
+   "x": 1105,
+   "y": 711,
+   "type": "FinalInfo",
+   "lines": [
+    "1979: guilty"
+   ]
+  },
+  {
+   "id": "10648",
+   "name": "Kaki Argomaniz",
+   "x": 1001,
+   "y": 695,
+   "type": "Person",
+   "lines": [
+    "Kaki",
+    "Argomaniz"
+   ]
+  },
+  {
+   "id": "10645",
+   "name": "1977: OCC takes control",
+   "x": 1213,
+   "y": 436,
+   "type": "FinalInfo",
+   "lines": [
+    "1977: OCC takes control"
+   ]
+  },
+  {
+   "id": "10641",
+   "name": "1978: guilty",
+   "x": 1444,
+   "y": 469,
+   "type": "FinalInfo",
+   "lines": [
+    "1978: guilty"
+   ]
+  },
+  {
+   "id": "10638",
+   "name": "SE Distributors - Florida -",
+   "x": 1349,
+   "y": 449,
+   "type": "Institution",
+   "lines": [
+    "SE",
+    "Distributors",
+    "- Florida -"
+   ]
+  },
+  {
+   "id": "3866",
+   "name": "Gustavo Villoldo",
+   "x": 1255,
+   "y": 514,
+   "type": "Person",
+   "lines": [
+    "Gustavo",
+    "Villoldo"
+   ]
+  },
+  {
+   "id": "3865",
+   "name": "Sheila Arango",
+   "x": 1322,
+   "y": 640,
+   "type": "Person",
+   "lines": [
+    "Sheila",
+    "Arango"
+   ]
+  },
+  {
+   "id": "10633",
+   "name": "Julio Nasser-David",
+   "x": 1226,
+   "y": 750,
+   "type": "Person",
+   "lines": [
+    "Julio",
+    "Nasser-David"
+   ]
+  },
+  {
+   "id": "3862",
+   "name": "Gustavo Cachaldora",
+   "x": 1075,
+   "y": 394,
+   "type": "Person",
+   "lines": [
+    "Gustavo",
+    "Cachaldora"
+   ]
+  },
+  {
+   "id": "905",
+   "name": "ESM Securities - Tampa -",
+   "x": 1033,
+   "y": 537,
+   "type": "Institution",
+   "lines": [
+    "ESM",
+    "Securities",
+    "- Tampa -"
+   ]
+  },
+  {
+   "id": "10629",
+   "name": "Nat Bank of So Florida - Hinleah -",
+   "x": 1120,
+   "y": 568,
+   "type": "Institution",
+   "lines": [
+    "Nat",
+    "Bank of",
+    "So",
+    "Florida",
+    "- Hinleah -"
+   ]
+  },
+  {
+   "id": "3844",
+   "name": "Stephen Arky",
+   "x": 1230,
+   "y": 572,
+   "type": "Person",
+   "lines": [
+    "Stephen",
+    "Arky"
+   ]
+  },
+  {
+   "id": "10626",
+   "name": "1985: indicted; fled",
+   "x": 1579,
+   "y": 478,
+   "type": "FinalInfo",
+   "lines": [
+    "1985: indicted; fled"
+   ]
+  },
+  {
+   "id": "3419",
+   "name": "Perez Sandoval",
+   "x": 1431,
+   "y": 598,
+   "type": "Person",
+   "lines": [
+    "Perez",
+    "Sandoval"
+   ]
+  },
+  {
+   "id": "3841",
+   "name": "UFASA - Caracas -",
+   "x": 1612,
+   "y": 716,
+   "type": "Institution",
+   "lines": [
+    "UFASA",
+    "- Caracas -"
+   ]
+  },
+  {
+   "id": "10617",
+   "name": "Osvaldo Cisneros",
+   "x": 1523,
+   "y": 649,
+   "type": "Person",
+   "lines": [
+    "Osvaldo",
+    "Cisneros"
+   ]
+  },
+  {
+   "id": "10615",
+   "name": "Banco del Estado - Bogota -",
+   "x": 1102,
+   "y": 844,
+   "type": "Institution",
+   "lines": [
+    "Banco del",
+    "Estado",
+    "- Bogota -"
+   ]
+  },
+  {
+   "id": "10613",
+   "name": "1982: indicted",
+   "x": 1218,
+   "y": 687,
+   "type": "FinalInfo",
+   "lines": [
+    "1982: indicted"
+   ]
+  },
+  {
+   "id": "10610",
+   "name": "Union Financiera Hipotecaria - Panama -",
+   "x": 1547,
+   "y": 901,
+   "type": "Institution",
+   "lines": [
+    "Union",
+    "Financiera",
+    "Hipotecaria",
+    "- Panama -"
+   ]
+  },
+  {
+   "id": "3836",
+   "name": "Lynn Miller",
+   "x": 1737,
+   "y": 946,
+   "type": "Person",
+   "lines": [
+    "Lynn",
+    "Miller"
+   ]
+  },
+  {
+   "id": "3835",
+   "name": "Mercantile Trust - St. Louis -",
+   "x": 1648,
+   "y": 820,
+   "type": "Institution",
+   "lines": [
+    "Mercantile",
+    "Trust",
+    "- St. Louis -"
+   ]
+  },
+  {
+   "id": "10606",
+   "name": "1977: bankrupt; worth - $18mil",
+   "x": 1547,
+   "y": 966,
+   "type": "FinalInfo",
+   "lines": [
+    "1977: bankrupt; worth -",
+    "$18mil"
+   ]
+  },
+  {
+   "id": "3838",
+   "name": "Robert van Buren",
+   "x": 1762,
+   "y": 884,
+   "type": "Person",
+   "lines": [
+    "Robert",
+    "van Buren"
+   ]
+  },
+  {
+   "id": "10603",
+   "name": "Midlantic NE - Newark -",
+   "x": 1633,
+   "y": 904,
+   "type": "Institution",
+   "lines": [
+    "Midlantic",
+    "NE",
+    "- Newark -"
+   ]
+  },
+  {
+   "id": "10601",
+   "name": "Jaime Mosquera",
+   "x": 1277,
+   "y": 835,
+   "type": "Person",
+   "lines": [
+    "Jaime",
+    "Mosquera"
+   ]
+  },
+  {
+   "id": "3839",
+   "name": "Union City Bancorp - Caymans -",
+   "x": 1501,
+   "y": 1028,
+   "type": "Institution",
+   "lines": [
+    "Union",
+    "City",
+    "Bancorp",
+    "- Caymans -"
+   ]
+  },
+  {
+   "id": "3833",
+   "name": "Union de Bancos - Panama -",
+   "x": 1426,
+   "y": 800,
+   "type": "Institution",
+   "lines": [
+    "Union de",
+    "Bancos",
+    "- Panama -"
+   ]
+  },
+  {
+   "id": "10595",
+   "name": "Randall Attkisson",
+   "x": 1553,
+   "y": 784,
+   "type": "Person",
+   "lines": [
+    "Randall",
+    "Attkisson"
+   ]
+  },
+  {
+   "id": "10593",
+   "name": "Juan Pou",
+   "x": 1339,
+   "y": 578,
+   "type": "Person",
+   "lines": [
+    "Juan",
+    "Pou"
+   ]
+  },
+  {
+   "id": "10591",
+   "name": "Soc. Financiera Credival - Caracas -",
+   "x": 1584,
+   "y": 583,
+   "type": "Institution",
+   "lines": [
+    "Soc.",
+    "Financiera",
+    "Credival",
+    "- Caracas -"
+   ]
+  },
+  {
+   "id": "10589",
+   "name": "William Isaacs FDIC 1978-",
+   "x": 1683,
+   "y": 639,
+   "type": "Person",
+   "lines": [
+    "William",
+    "Isaacs",
+    "FDIC 1978-"
+   ]
+  },
+  {
+   "id": "10587",
+   "name": "First National Bank - Kentucky -",
+   "x": 1482,
+   "y": 717,
+   "type": "Institution",
+   "lines": [
+    "First",
+    "National",
+    "Bank",
+    "- Kentucky -"
+   ]
+  },
+  {
+   "id": "10585",
+   "name": "1977: closed",
+   "x": 1505,
+   "y": 1083,
+   "type": "FinalInfo",
+   "lines": [
+    "1977: closed"
+   ]
+  },
+  {
+   "id": "10582",
+   "name": "Union de Bancos - Bogota -",
+   "x": 1397,
+   "y": 967,
+   "type": "Institution",
+   "lines": [
+    "Union de",
+    "Bancos",
+    "- Bogota -"
+   ]
+  },
+  {
+   "id": "10580",
+   "name": "Christian Mosquera",
+   "x": 1274,
+   "y": 1138,
+   "type": "Person",
+   "lines": [
+    "Christian",
+    "Mosquera"
+   ]
+  },
+  {
+   "id": "10578",
+   "name": "Momamend Colombia Venez. - Bogota -",
+   "x": 1394,
+   "y": 884,
+   "type": "Institution",
+   "lines": [
+    "Momamend",
+    "Colombia",
+    "Venez.",
+    "- Bogota -"
+   ]
+  },
+  {
+   "id": "10576",
+   "name": "IDEMA - Bogota -",
+   "x": 1373,
+   "y": 1065,
+   "type": "Institution",
+   "lines": [
+    "IDEMA",
+    "- Bogota -"
+   ]
+  },
+  {
+   "id": "10574",
+   "name": "Govt of Colombia",
+   "x": 1288,
+   "y": 995,
+   "type": "Institution",
+   "lines": [
+    "Govt of",
+    "Colombia"
+   ]
+  },
+  {
+   "id": "10572",
+   "name": "Aero-condor - Bogota -",
+   "x": 1083,
+   "y": 935,
+   "type": "Institution",
+   "lines": [
+    "Aero-condor",
+    "- Bogota -"
+   ]
+  },
+  {
+   "id": "10570",
+   "name": "Union of Cuban Revolution Orgs - Miami -",
+   "x": 827,
+   "y": 876,
+   "type": "Institution",
+   "lines": [
+    "Union of",
+    "Cuban",
+    "Revolution",
+    "Orgs",
+    "- Miami -"
+   ]
+  },
+  {
+   "id": "3780",
+   "name": "World Finance Corp - Miami -",
+   "x": 907,
+   "y": 784,
+   "type": "Institution",
+   "lines": [
+    "World",
+    "Finance",
+    "Corp",
+    "- Miami -"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "10787",
+   "o": "3780",
+   "b": 0.06
+  },
+  {
+   "s": "10784",
+   "o": "3833",
+   "b": 0.04
+  },
+  {
+   "s": "10782",
+   "o": "10615",
+   "b": 0.04
+  },
+  {
+   "s": "10778",
+   "o": "3780",
+   "b": 0.0
+  },
+  {
+   "s": "3796",
+   "o": "3780",
+   "b": -0.06
+  },
+  {
+   "s": "10774",
+   "o": "10770",
+   "b": -0.02
+  },
+  {
+   "s": "10772",
+   "o": "10770",
+   "b": -0.12
+  },
+  {
+   "s": "899",
+   "o": "10770",
+   "b": -0.12
+  },
+  {
+   "s": "899",
+   "o": "3780",
+   "b": -0.08
+  },
+  {
+   "s": "10767",
+   "o": "10778",
+   "b": 0.02
+  },
+  {
+   "s": "10767",
+   "o": "3796",
+   "b": -0.0
+  },
+  {
+   "s": "10767",
+   "o": "10764",
+   "b": -0.119
+  },
+  {
+   "s": "10764",
+   "o": "3791",
+   "b": 0.06
+  },
+  {
+   "s": "10764",
+   "o": "3780",
+   "b": -0.0
+  },
+  {
+   "s": "10762",
+   "o": "3780",
+   "b": 0.08
+  },
+  {
+   "s": "10760",
+   "o": "3780",
+   "b": 0.02
+  },
+  {
+   "s": "10758",
+   "o": "3780",
+   "b": 0.141
+  },
+  {
+   "s": "10756",
+   "o": "10750",
+   "b": 0.02
+  },
+  {
+   "s": "10752",
+   "o": "3808",
+   "b": 0.04
+  },
+  {
+   "s": "10750",
+   "o": "10754",
+   "b": 0.1
+  },
+  {
+   "s": "3808",
+   "o": "10750",
+   "b": 0.065
+  },
+  {
+   "s": "3808",
+   "o": "10745",
+   "b": -0.12
+  },
+  {
+   "s": "10747",
+   "o": "10745",
+   "b": -0.04
+  },
+  {
+   "s": "10742",
+   "o": "927",
+   "b": -0.06
+  },
+  {
+   "s": "10740",
+   "o": "10742",
+   "b": -0.204
+  },
+  {
+   "s": "10740",
+   "o": "10737",
+   "b": -0.08
+  },
+  {
+   "s": "916",
+   "o": "10737",
+   "b": 0.0
+  },
+  {
+   "s": "10737",
+   "o": "927",
+   "b": 0.06
+  },
+  {
+   "s": "10734",
+   "o": "10732",
+   "b": -0.06
+  },
+  {
+   "s": "10732",
+   "o": "10727",
+   "b": -0.0
+  },
+  {
+   "s": "10727",
+   "o": "10729",
+   "b": -0.02
+  },
+  {
+   "s": "10725",
+   "o": "927",
+   "b": -0.04
+  },
+  {
+   "s": "10722",
+   "o": "10719",
+   "b": 0.061
+  },
+  {
+   "s": "10719",
+   "o": "927",
+   "b": 0.16
+  },
+  {
+   "s": "10719",
+   "o": "10713",
+   "b": 0.12
+  },
+  {
+   "s": "927",
+   "o": "10729",
+   "b": 0.1
+  },
+  {
+   "s": "927",
+   "o": "10727",
+   "b": 0.16
+  },
+  {
+   "s": "10716",
+   "o": "927",
+   "b": 0.121
+  },
+  {
+   "s": "10708",
+   "o": "10713",
+   "b": 0.1
+  },
+  {
+   "s": "10708",
+   "o": "3899",
+   "b": -0.04
+  },
+  {
+   "s": "10708",
+   "o": "10710",
+   "b": -0.08
+  },
+  {
+   "s": "10708",
+   "o": "10681",
+   "b": -0.287
+  },
+  {
+   "s": "10699",
+   "o": "3799",
+   "b": -0.16
+  },
+  {
+   "s": "3793",
+   "o": "3780",
+   "b": 0.04
+  },
+  {
+   "s": "10696",
+   "o": "10699",
+   "b": 0.18
+  },
+  {
+   "s": "10696",
+   "o": "3793",
+   "b": 0.12
+  },
+  {
+   "s": "3795",
+   "o": "10696",
+   "b": 0.08
+  },
+  {
+   "s": "3795",
+   "o": "10694",
+   "b": 0.02
+  },
+  {
+   "s": "3795",
+   "o": "10691",
+   "b": -0.06
+  },
+  {
+   "s": "3818",
+   "o": "10691",
+   "b": 0.0
+  },
+  {
+   "s": "3818",
+   "o": "10686",
+   "b": -0.112
+  },
+  {
+   "s": "10688",
+   "o": "10686",
+   "b": -0.02
+  },
+  {
+   "s": "10686",
+   "o": "3820",
+   "b": 0.04
+  },
+  {
+   "s": "10684",
+   "o": "3820",
+   "b": -0.06
+  },
+  {
+   "s": "3820",
+   "o": "10673",
+   "b": 0.06
+  },
+  {
+   "s": "10681",
+   "o": "10706",
+   "b": 0.04
+  },
+  {
+   "s": "10681",
+   "o": "10704",
+   "b": -0.06
+  },
+  {
+   "s": "10681",
+   "o": "10673",
+   "b": 0.256
+  },
+  {
+   "s": "10679",
+   "o": "10673",
+   "b": 0.14
+  },
+  {
+   "s": "3901",
+   "o": "10673",
+   "b": -0.02
+  },
+  {
+   "s": "10675",
+   "o": "10671",
+   "b": 0.1
+  },
+  {
+   "s": "10671",
+   "o": "10663",
+   "b": -0.02
+  },
+  {
+   "s": "10667",
+   "o": "10663",
+   "b": -0.093
+  },
+  {
+   "s": "10665",
+   "o": "10663",
+   "b": -0.12
+  },
+  {
+   "s": "10663",
+   "o": "10673",
+   "b": -0.227
+  },
+  {
+   "s": "10663",
+   "o": "905",
+   "b": 0.14
+  },
+  {
+   "s": "10660",
+   "o": "3855",
+   "b": 0.06
+  },
+  {
+   "s": "3855",
+   "o": "905",
+   "b": -0.02
+  },
+  {
+   "s": "3872",
+   "o": "10629",
+   "b": 0.12
+  },
+  {
+   "s": "10655",
+   "o": "3870",
+   "b": -0.02
+  },
+  {
+   "s": "3870",
+   "o": "10629",
+   "b": -0.1
+  },
+  {
+   "s": "10651",
+   "o": "10648",
+   "b": 0.16
+  },
+  {
+   "s": "10648",
+   "o": "3780",
+   "b": 0.0
+  },
+  {
+   "s": "10648",
+   "o": "10629",
+   "b": -0.08
+  },
+  {
+   "s": "10645",
+   "o": "10629",
+   "b": 0.0
+  },
+  {
+   "s": "10641",
+   "o": "10593",
+   "b": -0.02
+  },
+  {
+   "s": "3866",
+   "o": "10629",
+   "b": 0.06
+  },
+  {
+   "s": "3866",
+   "o": "10638",
+   "b": -0.1
+  },
+  {
+   "s": "3865",
+   "o": "3866",
+   "b": 0.04
+  },
+  {
+   "s": "3865",
+   "o": "10593",
+   "b": 0.18
+  },
+  {
+   "s": "10633",
+   "o": "3865",
+   "b": 0.19
+  },
+  {
+   "s": "3862",
+   "o": "10629",
+   "b": 0.08
+  },
+  {
+   "s": "10629",
+   "o": "905",
+   "b": 0.0
+  },
+  {
+   "s": "10629",
+   "o": "900",
+   "b": -0.06
+  },
+  {
+   "s": "3844",
+   "o": "905",
+   "b": -0.1
+  },
+  {
+   "s": "3844",
+   "o": "10629",
+   "b": 0.02
+  },
+  {
+   "s": "10626",
+   "o": "3419",
+   "b": 0.219
+  },
+  {
+   "s": "3419",
+   "o": "3844",
+   "b": 0.08
+  },
+  {
+   "s": "3419",
+   "o": "3833",
+   "b": -0.04
+  },
+  {
+   "s": "3419",
+   "o": "10591",
+   "b": -0.241
+  },
+  {
+   "s": "3841",
+   "o": "10591",
+   "b": -0.047
+  },
+  {
+   "s": "10617",
+   "o": "3419",
+   "b": 0.0
+  },
+  {
+   "s": "10617",
+   "o": "10591",
+   "b": -0.156
+  },
+  {
+   "s": "10617",
+   "o": "3841",
+   "b": 0.131
+  },
+  {
+   "s": "10617",
+   "o": "3833",
+   "b": -0.02
+  },
+  {
+   "s": "10615",
+   "o": "10633",
+   "b": 0.04
+  },
+  {
+   "s": "10613",
+   "o": "10667",
+   "b": 0.671
+  },
+  {
+   "s": "10613",
+   "o": "10601",
+   "b": -0.0
+  },
+  {
+   "s": "3836",
+   "o": "3835",
+   "b": 0.081
+  },
+  {
+   "s": "3835",
+   "o": "3833",
+   "b": 0.031
+  },
+  {
+   "s": "10606",
+   "o": "3833",
+   "b": 0.01
+  },
+  {
+   "s": "3838",
+   "o": "10603",
+   "b": -0.078
+  },
+  {
+   "s": "10603",
+   "o": "3833",
+   "b": 0.021
+  },
+  {
+   "s": "10601",
+   "o": "10615",
+   "b": -0.02
+  },
+  {
+   "s": "10601",
+   "o": "3833",
+   "b": 0.08
+  },
+  {
+   "s": "10601",
+   "o": "10582",
+   "b": 0.429
+  },
+  {
+   "s": "3833",
+   "o": "3841",
+   "b": -0.0
+  },
+  {
+   "s": "3833",
+   "o": "10610",
+   "b": -0.059
+  },
+  {
+   "s": "3833",
+   "o": "10582",
+   "b": 0.02
+  },
+  {
+   "s": "3833",
+   "o": "3839",
+   "b": 0.08
+  },
+  {
+   "s": "10595",
+   "o": "3833",
+   "b": 0.04
+  },
+  {
+   "s": "10595",
+   "o": "10587",
+   "b": 0.1
+  },
+  {
+   "s": "10593",
+   "o": "10629",
+   "b": 0.0
+  },
+  {
+   "s": "10593",
+   "o": "10638",
+   "b": 0.1
+  },
+  {
+   "s": "10589",
+   "o": "10587",
+   "b": 0.14
+  },
+  {
+   "s": "10587",
+   "o": "3833",
+   "b": -0.1
+  },
+  {
+   "s": "10587",
+   "o": "10593",
+   "b": -0.08
+  },
+  {
+   "s": "10587",
+   "o": "10591",
+   "b": -0.06
+  },
+  {
+   "s": "10587",
+   "o": "10578",
+   "b": -0.34
+  },
+  {
+   "s": "10585",
+   "o": "10582",
+   "b": -0.04
+  },
+  {
+   "s": "10582",
+   "o": "10576",
+   "b": -0.14
+  },
+  {
+   "s": "10582",
+   "o": "10578",
+   "b": -0.04
+  },
+  {
+   "s": "10580",
+   "o": "10574",
+   "b": -0.08
+  },
+  {
+   "s": "10574",
+   "o": "10578",
+   "b": -0.04
+  },
+  {
+   "s": "10574",
+   "o": "10576",
+   "b": 0.1
+  },
+  {
+   "s": "10574",
+   "o": "10572",
+   "b": -0.0
+  },
+  {
+   "s": "3780",
+   "o": "10784",
+   "b": -0.0
+  },
+  {
+   "s": "3780",
+   "o": "10615",
+   "b": 0.22
+  },
+  {
+   "s": "3780",
+   "o": "10745",
+   "b": -0.167
+  },
+  {
+   "s": "3780",
+   "o": "10734",
+   "b": 0.0
+  },
+  {
+   "s": "3780",
+   "o": "10722",
+   "b": 0.02
+  },
+  {
+   "s": "3780",
+   "o": "10716",
+   "b": -0.1
+  },
+  {
+   "s": "3780",
+   "o": "10708",
+   "b": 0.04
+  },
+  {
+   "s": "3780",
+   "o": "10699",
+   "b": -0.06
+  },
+  {
+   "s": "3780",
+   "o": "10671",
+   "b": 0.1
+  },
+  {
+   "s": "3780",
+   "o": "10663",
+   "b": 0.02
+  },
+  {
+   "s": "3780",
+   "o": "3855",
+   "b": 0.12
+  },
+  {
+   "s": "3780",
+   "o": "10629",
+   "b": 0.0
+  },
+  {
+   "s": "3780",
+   "o": "10572",
+   "b": -0.02
+  },
+  {
+   "s": "3780",
+   "o": "10570",
+   "b": -0.08
+  }
+ ]
+}

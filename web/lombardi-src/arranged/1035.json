@@ -1,0 +1,326 @@
+{
+ "networkId": "1035",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "1177",
+   "name": "World News Wire",
+   "x": 548,
+   "y": 1376,
+   "type": "Institution",
+   "lines": [
+    "World",
+    "News",
+    "Wire"
+   ]
+  },
+  {
+   "id": "1579",
+   "name": "UPI",
+   "x": 333,
+   "y": 1104,
+   "type": "Institution",
+   "lines": [
+    "UPI"
+   ]
+  },
+  {
+   "id": "14238",
+   "name": "Inst Research Net",
+   "x": 708,
+   "y": 799,
+   "type": "Institution",
+   "lines": [
+    "Inst",
+    "Research",
+    "Net"
+   ]
+  },
+  {
+   "id": "14235",
+   "name": "Data Broad",
+   "x": 523,
+   "y": 977,
+   "type": "Institution",
+   "lines": [
+    "Data",
+    "Broad"
+   ]
+  },
+  {
+   "id": "1178",
+   "name": "Biotech Corp Infotechnology",
+   "x": 780,
+   "y": 1083,
+   "type": "Institution",
+   "lines": [
+    "Biotech",
+    "Corp",
+    "Infotechnology"
+   ]
+  },
+  {
+   "id": "1183",
+   "name": "Stephen Bolen",
+   "x": 150,
+   "y": 667,
+   "type": "Person",
+   "lines": [
+    "Stephen",
+    "Bolen"
+   ]
+  },
+  {
+   "id": "1186",
+   "name": "Mitchell Young",
+   "x": 233,
+   "y": 367,
+   "type": "Person",
+   "lines": [
+    "Mitchell",
+    "Young"
+   ]
+  },
+  {
+   "id": "1184",
+   "name": "Gary Prince",
+   "x": 440,
+   "y": 196,
+   "type": "Person",
+   "lines": [
+    "Gary",
+    "Prince"
+   ]
+  },
+  {
+   "id": "14229",
+   "name": "FNN",
+   "x": 514,
+   "y": 613,
+   "type": "Institution",
+   "lines": [
+    "FNN"
+   ]
+  },
+  {
+   "id": "1185",
+   "name": "Allan Tessler",
+   "x": 844,
+   "y": 310,
+   "type": "Person",
+   "lines": [
+    "Allan",
+    "Tessler"
+   ]
+  },
+  {
+   "id": "1187",
+   "name": "Daniel Tessler",
+   "x": 1117,
+   "y": 236,
+   "type": "Person",
+   "lines": [
+    "Daniel",
+    "Tessler"
+   ]
+  },
+  {
+   "id": "14225",
+   "name": "53rd St Venture",
+   "x": 1377,
+   "y": 355,
+   "type": "Institution",
+   "lines": [
+    "53rd",
+    "St",
+    "Venture"
+   ]
+  },
+  {
+   "id": "14222",
+   "name": "Wm Hamilton",
+   "x": 1850,
+   "y": 796,
+   "type": "Person",
+   "lines": [
+    "Wm",
+    "Hamilton"
+   ]
+  },
+  {
+   "id": "14220",
+   "name": "Inslaw",
+   "x": 1574,
+   "y": 673,
+   "type": "Institution",
+   "lines": [
+    "Inslaw"
+   ]
+  },
+  {
+   "id": "14219",
+   "name": "Eliat Richardson",
+   "x": 1798,
+   "y": 436,
+   "type": "Person",
+   "lines": [
+    "Eliat",
+    "Richardson"
+   ]
+  },
+  {
+   "id": "1169",
+   "name": "Dominic Laiti",
+   "x": 1537,
+   "y": 1335,
+   "type": "Person",
+   "lines": [
+    "Dominic",
+    "Laiti"
+   ]
+  },
+  {
+   "id": "1167",
+   "name": "Hadron",
+   "x": 1399,
+   "y": 1046,
+   "type": "Institution",
+   "lines": [
+    "Hadron"
+   ]
+  },
+  {
+   "id": "1166",
+   "name": "Earl W. Brian",
+   "x": 1107,
+   "y": 1141,
+   "type": "Person",
+   "lines": [
+    "Earl W.",
+    "Brian"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "1177",
+   "o": "1579",
+   "b": -0.06
+  },
+  {
+   "s": "1579",
+   "o": "14235",
+   "b": 0.0
+  },
+  {
+   "s": "14238",
+   "o": "14235",
+   "b": 0.02
+  },
+  {
+   "s": "14235",
+   "o": "14229",
+   "b": -0.0
+  },
+  {
+   "s": "1178",
+   "o": "1177",
+   "b": -0.1
+  },
+  {
+   "s": "1178",
+   "o": "14238",
+   "b": 0.12
+  },
+  {
+   "s": "1178",
+   "o": "14235",
+   "b": 0.1
+  },
+  {
+   "s": "1178",
+   "o": "14229",
+   "b": 0.12
+  },
+  {
+   "s": "1183",
+   "o": "14229",
+   "b": 0.06
+  },
+  {
+   "s": "1186",
+   "o": "14229",
+   "b": 0.08
+  },
+  {
+   "s": "1184",
+   "o": "14229",
+   "b": 0.04
+  },
+  {
+   "s": "14229",
+   "o": "1579",
+   "b": 0.0
+  },
+  {
+   "s": "14229",
+   "o": "14238",
+   "b": -0.14
+  },
+  {
+   "s": "1185",
+   "o": "14229",
+   "b": 0.08
+  },
+  {
+   "s": "1187",
+   "o": "1185",
+   "b": 0.04
+  },
+  {
+   "s": "1187",
+   "o": "14225",
+   "b": 0.02
+  },
+  {
+   "s": "14225",
+   "o": "14220",
+   "b": 0.209
+  },
+  {
+   "s": "14222",
+   "o": "14220",
+   "b": -0.04
+  },
+  {
+   "s": "14219",
+   "o": "14220",
+   "b": 0.02
+  },
+  {
+   "s": "1169",
+   "o": "1167",
+   "b": 0.06
+  },
+  {
+   "s": "1167",
+   "o": "14220",
+   "b": -0.16
+  },
+  {
+   "s": "1166",
+   "o": "1178",
+   "b": -0.08
+  },
+  {
+   "s": "1166",
+   "o": "1167",
+   "b": -0.304
+  }
+ ]
+}

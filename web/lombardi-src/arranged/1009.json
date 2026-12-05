@@ -1,0 +1,628 @@
+{
+ "networkId": "1009",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "385",
+   "name": "Haci Mirza",
+   "x": 332,
+   "y": 379,
+   "type": "Person",
+   "lines": [
+    "Haci",
+    "Mirza"
+   ]
+  },
+  {
+   "id": "384",
+   "name": "Berik Celenk",
+   "x": 459,
+   "y": 263,
+   "type": "Person",
+   "lines": [
+    "Berik",
+    "Celenk"
+   ]
+  },
+  {
+   "id": "383",
+   "name": "Independence Bank - Los Angeles",
+   "x": 837,
+   "y": 207,
+   "type": "Institution",
+   "lines": [
+    "Independence",
+    "Bank",
+    "-",
+    "Los",
+    "Angeles"
+   ]
+  },
+  {
+   "id": "382",
+   "name": "?",
+   "x": 1790,
+   "y": 587,
+   "type": "Person",
+   "lines": [
+    "?"
+   ]
+  },
+  {
+   "id": "381",
+   "name": "Fincantieri Navali Riuniti - Genua -",
+   "x": 1577,
+   "y": 341,
+   "type": "Institution",
+   "lines": [
+    "Fincantieri",
+    "Navali",
+    "Riuniti",
+    "- Genua -"
+   ]
+  },
+  {
+   "id": "380",
+   "name": "Dto Melara LaSpezia - Italy -",
+   "x": 1637,
+   "y": 417,
+   "type": "Person",
+   "lines": [
+    "Dto Melara",
+    "LaSpezia",
+    "- Italy -"
+   ]
+  },
+  {
+   "id": "170",
+   "name": "Saddam Hussein",
+   "x": 1385,
+   "y": 118,
+   "type": "Person",
+   "lines": [
+    "Saddam",
+    "Hussein"
+   ]
+  },
+  {
+   "id": "198",
+   "name": "Govt Iraq",
+   "x": 1365,
+   "y": 343,
+   "type": "Institution",
+   "lines": [
+    "Govt",
+    "Iraq"
+   ]
+  },
+  {
+   "id": "379",
+   "name": "Yasar Musullulu",
+   "x": 208,
+   "y": 710,
+   "type": "Person",
+   "lines": [
+    "Yasar",
+    "Musullulu"
+   ]
+  },
+  {
+   "id": "378",
+   "name": "Paul Waridel",
+   "x": 214,
+   "y": 870,
+   "type": "Person",
+   "lines": [
+    "Paul",
+    "Waridel"
+   ]
+  },
+  {
+   "id": "377",
+   "name": "arms trading network",
+   "x": 544,
+   "y": 472,
+   "type": "Person",
+   "lines": [
+    "arms",
+    "trading",
+    "network"
+   ]
+  },
+  {
+   "id": "376",
+   "name": "Ropex - Los Angeles -",
+   "x": 859,
+   "y": 421,
+   "type": "Institution",
+   "lines": [
+    "Ropex",
+    "- Los Angeles -"
+   ]
+  },
+  {
+   "id": "375",
+   "name": "Wanis Koyomejian",
+   "x": 814,
+   "y": 578,
+   "type": "Person",
+   "lines": [
+    "Wanis",
+    "Koyomejian"
+   ]
+  },
+  {
+   "id": "374",
+   "name": "Schrader Int'l Bank - NY -",
+   "x": 1321,
+   "y": 666,
+   "type": "Institution",
+   "lines": [
+    "Schrader",
+    "Int'l",
+    "Bank",
+    "- NY -"
+   ]
+  },
+  {
+   "id": "373",
+   "name": "Argin Corp",
+   "x": 1481,
+   "y": 805,
+   "type": "Institution",
+   "lines": [
+    "Argin",
+    "Corp"
+   ]
+  },
+  {
+   "id": "372",
+   "name": "CIA Directorate of Oper.",
+   "x": 1411,
+   "y": 994,
+   "type": "Institution",
+   "lines": [
+    "CIA",
+    "Directorate of",
+    "Oper."
+   ]
+  },
+  {
+   "id": "371",
+   "name": "Franz Muheim",
+   "x": 1136,
+   "y": 378,
+   "type": "Person",
+   "lines": [
+    "Franz",
+    "Muheim"
+   ]
+  },
+  {
+   "id": "370",
+   "name": "Swiss Bank Corp - Zurich -",
+   "x": 1154,
+   "y": 584,
+   "type": "Institution",
+   "lines": [
+    "Swiss",
+    "Bank",
+    "Corp",
+    "- Zurich -"
+   ]
+  },
+  {
+   "id": "369",
+   "name": "Alfred Reber",
+   "x": 894,
+   "y": 1132,
+   "type": "Person",
+   "lines": [
+    "Alfred",
+    "Reber"
+   ]
+  },
+  {
+   "id": "368",
+   "name": "Afghan rebels",
+   "x": 1181,
+   "y": 1011,
+   "type": "Person",
+   "lines": [
+    "Afghan",
+    "rebels"
+   ]
+  },
+  {
+   "id": "367",
+   "name": "Mohammed Shakarchi",
+   "x": 893,
+   "y": 753,
+   "type": "Person",
+   "lines": [
+    "Mohammed",
+    "Shakarchi"
+   ]
+  },
+  {
+   "id": "366",
+   "name": "Magharian brothers",
+   "x": 704,
+   "y": 850,
+   "type": "Person",
+   "lines": [
+    "Magharian",
+    "brothers"
+   ]
+  },
+  {
+   "id": "365",
+   "name": "heroin dealing network",
+   "x": 453,
+   "y": 764,
+   "type": "Person",
+   "lines": [
+    "heroin",
+    "dealing",
+    "network"
+   ]
+  },
+  {
+   "id": "364",
+   "name": "Ivan Tachkov",
+   "x": 557,
+   "y": 1211,
+   "type": "Person",
+   "lines": [
+    "Ivan",
+    "Tachkov"
+   ]
+  },
+  {
+   "id": "363",
+   "name": "Stoyan Panov",
+   "x": 438,
+   "y": 1110,
+   "type": "Person",
+   "lines": [
+    "Stoyan",
+    "Panov"
+   ]
+  },
+  {
+   "id": "362",
+   "name": "Globus - Sofia -",
+   "x": 636,
+   "y": 997,
+   "type": "Institution",
+   "lines": [
+    "Globus",
+    "- Sofia -"
+   ]
+  },
+  {
+   "id": "361",
+   "name": "R.E. Gut",
+   "x": 994,
+   "y": 1454,
+   "type": "Person",
+   "lines": [
+    "R.E.",
+    "Gut"
+   ]
+  },
+  {
+   "id": "360",
+   "name": "Credit Suisse - Zurich -",
+   "x": 1048,
+   "y": 1253,
+   "type": "Institution",
+   "lines": [
+    "Credit",
+    "Suisse",
+    "- Zurich -"
+   ]
+  },
+  {
+   "id": "359",
+   "name": "Shakarchi Trading AG - Zurich -",
+   "x": 996,
+   "y": 933,
+   "type": "Institution",
+   "lines": [
+    "Shakarchi",
+    "Trading",
+    "AG",
+    "- Zurich -"
+   ]
+  },
+  {
+   "id": "358",
+   "name": "M.Kopp",
+   "x": 1276,
+   "y": 1316,
+   "type": "Person",
+   "lines": [
+    "M.Kopp"
+   ]
+  },
+  {
+   "id": "357",
+   "name": "Elizabeth Kopp Swiss justice minister 1988-9",
+   "x": 1501,
+   "y": 1258,
+   "type": "Person",
+   "lines": [
+    "Elizabeth Kopp",
+    "Swiss",
+    "justice minister",
+    "1988-9"
+   ]
+  },
+  {
+   "id": "356",
+   "name": "Kapital Beratung AG - Zurich -",
+   "x": 1521,
+   "y": 602,
+   "type": "Institution",
+   "lines": [
+    "Kapital",
+    "Beratung",
+    "AG",
+    "- Zurich -"
+   ]
+  },
+  {
+   "id": "355",
+   "name": "Hans Kopp",
+   "x": 1332,
+   "y": 1088,
+   "type": "Person",
+   "lines": [
+    "Hans",
+    "Kopp"
+   ]
+  },
+  {
+   "id": "354",
+   "name": "Trans K.B Investm't - Zurich -",
+   "x": 1574,
+   "y": 894,
+   "type": "Institution",
+   "lines": [
+    "Trans",
+    "K.B",
+    "Investm't",
+    "- Zurich -"
+   ]
+  },
+  {
+   "id": "353",
+   "name": "Rudei Ernst",
+   "x": 1792,
+   "y": 966,
+   "type": "Person",
+   "lines": [
+    "Rudei",
+    "Ernst"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "385",
+   "o": "377",
+   "b": 0.02
+  },
+  {
+   "s": "384",
+   "o": "377",
+   "b": -0.12
+  },
+  {
+   "s": "381",
+   "o": "198",
+   "b": 0.414
+  },
+  {
+   "s": "380",
+   "o": "198",
+   "b": -0.02
+  },
+  {
+   "s": "170",
+   "o": "198",
+   "b": -0.028
+  },
+  {
+   "s": "198",
+   "o": "370",
+   "b": -0.072
+  },
+  {
+   "s": "379",
+   "o": "365",
+   "b": 0.14
+  },
+  {
+   "s": "378",
+   "o": "365",
+   "b": 0.04
+  },
+  {
+   "s": "377",
+   "o": "376",
+   "b": 0.08
+  },
+  {
+   "s": "376",
+   "o": "383",
+   "b": -0.1
+  },
+  {
+   "s": "376",
+   "o": "370",
+   "b": 0.0
+  },
+  {
+   "s": "375",
+   "o": "376",
+   "b": 0.1
+  },
+  {
+   "s": "374",
+   "o": "370",
+   "b": -0.04
+  },
+  {
+   "s": "373",
+   "o": "374",
+   "b": -0.249
+  },
+  {
+   "s": "372",
+   "o": "373",
+   "b": 0.06
+  },
+  {
+   "s": "371",
+   "o": "370",
+   "b": 0.04
+  },
+  {
+   "s": "370",
+   "o": "356",
+   "b": -0.02
+  },
+  {
+   "s": "370",
+   "o": "359",
+   "b": 0.06
+  },
+  {
+   "s": "369",
+   "o": "359",
+   "b": -0.0
+  },
+  {
+   "s": "368",
+   "o": "372",
+   "b": -0.02
+  },
+  {
+   "s": "367",
+   "o": "375",
+   "b": -0.08
+  },
+  {
+   "s": "367",
+   "o": "359",
+   "b": -0.06
+  },
+  {
+   "s": "366",
+   "o": "365",
+   "b": 0.1
+  },
+  {
+   "s": "366",
+   "o": "359",
+   "b": 0.08
+  },
+  {
+   "s": "365",
+   "o": "377",
+   "b": 0.08
+  },
+  {
+   "s": "365",
+   "o": "362",
+   "b": 0.158
+  },
+  {
+   "s": "364",
+   "o": "362",
+   "b": 0.12
+  },
+  {
+   "s": "363",
+   "o": "362",
+   "b": -0.1
+  },
+  {
+   "s": "362",
+   "o": "359",
+   "b": -0.06
+  },
+  {
+   "s": "361",
+   "o": "360",
+   "b": 0.22
+  },
+  {
+   "s": "359",
+   "o": "368",
+   "b": 0.18
+  },
+  {
+   "s": "359",
+   "o": "360",
+   "b": 0.119
+  },
+  {
+   "s": "358",
+   "o": "360",
+   "b": 0.04
+  },
+  {
+   "s": "356",
+   "o": "382",
+   "b": -0.124
+  },
+  {
+   "s": "356",
+   "o": "380",
+   "b": 0.02
+  },
+  {
+   "s": "356",
+   "o": "381",
+   "b": 0.06
+  },
+  {
+   "s": "355",
+   "o": "359",
+   "b": 0.04
+  },
+  {
+   "s": "355",
+   "o": "358",
+   "b": -0.0
+  },
+  {
+   "s": "355",
+   "o": "357",
+   "b": 0.16
+  },
+  {
+   "s": "355",
+   "o": "354",
+   "b": 0.0
+  },
+  {
+   "s": "354",
+   "o": "356",
+   "b": -0.02
+  },
+  {
+   "s": "353",
+   "o": "354",
+   "b": 0.0
+  }
+ ]
+}
