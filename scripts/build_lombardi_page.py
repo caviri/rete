@@ -52,8 +52,9 @@ def b64(path: pathlib.Path) -> str:
 
 
 def traced_json() -> str:
-    """Every traced sheet as {networkId: {w, h, c, p: {actorId: [x, y]}}}, compact
-    (c is the colour of the paper in the photograph)."""
+    """Every traced sheet as {networkId: {w, h, c, p: {actorId: [x, y]}, l: {actorId:
+    [line, ...]}}}, compact (c is the colour of the paper in the photograph, l the
+    lines he wrote each name on)."""
     out = {}
     for f in sorted(POSITIONS.glob("*.json")):
         d = json.loads(f.read_text(encoding="utf-8"))
@@ -68,6 +69,19 @@ def traced_json() -> str:
                 die(f"{f}: node {n['id']} is off the sheet")
             p[n["id"]] = [n["x"], n["y"]]
         out[f.stem] = {"w": w, "h": h, "p": p}
+        # the lines each name was written on; a single figure (a year) needs none
+        lines = {}
+        for n in d["nodes"]:
+            ls = n.get("lines")
+            if not ls or n.get("type", "").startswith("Year"):
+                continue
+            if not (isinstance(ls, list) and all(isinstance(x, str) and x for x in ls)):
+                die(f"{f}: node {n['id']} has malformed lines")
+            if "".join("".join(ls).split()) != "".join(n["name"].split()):
+                die(f"{f}: node {n['id']} lines do not spell its name")
+            lines[n["id"]] = ls
+        if lines:
+            out[f.stem]["l"] = lines
         # what each node is on THIS sheet: the digitization types a node per
         # drawing, and the graph keeps one type per actor
         inst = [n["id"] for n in d["nodes"] if n.get("type") in ("Institution", "MergedInstitution")]

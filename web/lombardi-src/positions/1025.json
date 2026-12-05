@@ -11,623 +11,1053 @@
    "name": "Space Research Corp - US/Canada -",
    "x": 517,
    "y": 388,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Space",
+    "Research",
+    "Corp",
+    "- US/Canada -"
+   ]
   },
   {
    "id": "11064",
    "name": "First Penn Bank - Phila -",
    "x": 714,
    "y": 265,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "First",
+    "Penn",
+    "Bank",
+    "- Phila -"
+   ]
   },
   {
    "id": "739",
    "name": "Volkskas Bank - Pretoria -",
    "x": 1062,
    "y": 268,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Volkskas",
+    "Bank",
+    "- Pretoria -"
+   ]
   },
   {
    "id": "744",
    "name": "Armscor of South Africa - Pretoria -",
    "x": 1266,
    "y": 388,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Armscor",
+    "of South",
+    "Africa",
+    "- Pretoria -"
+   ]
   },
   {
    "id": "11066",
    "name": "Commercial Credit Corp - Canada -",
    "x": 697,
    "y": 397,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Commercial",
+    "Credit",
+    "Corp",
+    "- Canada -"
+   ]
   },
   {
    "id": "11068",
    "name": "Gerry Bull founder, chmn",
    "x": 835,
    "y": 440,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Gerry",
+    "Bull",
+    "founder, chmn"
+   ]
   },
   {
    "id": "11699",
    "name": "1980: plead guilty to arms smuggling; 6 months in prison/2",
    "x": 925,
    "y": 342,
-   "type": "FinalInfo"
+   "type": "FinalInfo",
+   "lines": [
+    "1980: plead guilty to",
+    "arms smuggling;",
+    "6 months in prison/2"
+   ]
   },
   {
    "id": "11743",
    "name": "1980: plead guilty to arms smuggling; 6 months in prison/1",
    "x": 290,
    "y": 1020,
-   "type": "FinalInfo"
+   "type": "FinalInfo",
+   "lines": [
+    "1980: plead guilty to",
+    "arms smuggling;",
+    "6 months in prison/1"
+   ]
   },
   {
    "id": "11058",
    "name": "Stanley Pottinger",
    "x": 527,
    "y": 192,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Stanley",
+    "Pottinger"
+   ]
   },
   {
    "id": "11060",
    "name": "Sterling Cole dir IAEC",
    "x": 600,
    "y": 195,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sterling",
+    "Cole",
+    "dir IAEC"
+   ]
   },
   {
    "id": "11062",
    "name": "Robert Bennett",
    "x": 680,
    "y": 193,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Robert",
+    "Bennett"
+   ]
   },
   {
    "id": "745",
    "name": "Col. P.M. Lombard",
    "x": 1100,
    "y": 190,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Col. P.M.",
+    "Lombard"
+   ]
   },
   {
    "id": "11802",
    "name": "Deny Zeederberg",
    "x": 1172,
    "y": 190,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Deny",
+    "Zeederberg"
+   ]
   },
   {
    "id": "742",
    "name": "Piet Smith",
    "x": 1250,
    "y": 190,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Piet",
+    "Smith"
+   ]
   },
   {
    "id": "741",
    "name": "Cmdt. Piet Marais",
    "x": 1320,
    "y": 190,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Cmdt. Piet",
+    "Marais"
+   ]
   },
   {
    "id": "11195",
    "name": "P.W. Botha pm 1978-84",
    "x": 980,
    "y": 425,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "P.W.",
+    "Botha",
+    "pm 1978-84"
+   ]
   },
   {
    "id": "736",
    "name": "South African Defense Ministry",
    "x": 1127,
    "y": 432,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "South",
+    "African",
+    "Defense",
+    "Ministry"
+   ]
   },
   {
    "id": "11191",
    "name": "Holden Roberto cmdr. Angolan FNLA",
    "x": 1085,
    "y": 500,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Holden",
+    "Roberto",
+    "cmdr. Angolan",
+    "FNLA"
+   ]
   },
   {
    "id": "737",
    "name": "Mobutu Sese Seko r. Zaire 1964-",
    "x": 965,
    "y": 510,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Mobutu",
+    "Sese Seko",
+    "r. Zaire 1964-"
+   ]
   },
   {
    "id": "11184",
    "name": "P&E Eustice Ltd. - J'berg -",
    "x": 1128,
    "y": 527,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "P&E",
+    "Eustice",
+    "Ltd.",
+    "- J'berg -"
+   ]
   },
   {
    "id": "729",
    "name": "Int'l Signal & Control - Penn -",
    "x": 1190,
    "y": 550,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Int'l",
+    "Signal &",
+    "Control",
+    "- Penn -"
+   ]
   },
   {
    "id": "728",
    "name": "James Guerin",
    "x": 1140,
    "y": 605,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "James",
+    "Guerin"
+   ]
   },
   {
    "id": "733",
    "name": "Cementation Engineers - J'berg -",
    "x": 1038,
    "y": 575,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Cementation",
+    "Engineers",
+    "- J'berg -"
+   ]
   },
   {
    "id": "95",
    "name": "Mark Thatcher",
    "x": 940,
    "y": 578,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Mark",
+    "Thatcher"
+   ]
   },
   {
    "id": "730",
    "name": "M.J. Smith",
    "x": 895,
    "y": 632,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "M.J.",
+    "Smith"
+   ]
   },
   {
    "id": "731",
    "name": "J. Swart",
    "x": 1045,
    "y": 670,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "J.",
+    "Swart"
+   ]
   },
   {
    "id": "11155",
    "name": "Atlas Aircraft Corp - So Afr. -",
    "x": 1000,
    "y": 713,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Atlas",
+    "Aircraft",
+    "Corp",
+    "- So Afr. -"
+   ]
   },
   {
    "id": "11089",
    "name": "Frank Nel",
    "x": 1088,
    "y": 720,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Frank",
+    "Nel"
+   ]
   },
   {
    "id": "732",
    "name": "Steve Adams",
    "x": 905,
    "y": 765,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Steve",
+    "Adams"
+   ]
   },
   {
    "id": "721",
    "name": "Jacobus Coetzee",
    "x": 1295,
    "y": 722,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jacobus",
+    "Coetzee"
+   ]
   },
   {
    "id": "11178",
    "name": "Credite Bank - Antwerp -",
    "x": 1396,
    "y": 660,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Credite",
+    "Bank",
+    "- Antwerp -"
+   ]
   },
   {
    "id": "703",
    "name": "SIDEM",
    "x": 1407,
    "y": 752,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "SIDEM"
+   ]
   },
   {
    "id": "718",
    "name": "Commerce Int'l - Brussels -",
    "x": 1372,
    "y": 780,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Commerce",
+    "Int'l",
+    "- Brussels -"
+   ]
   },
   {
    "id": "11173",
    "name": "Tampella Industries - Helsinki -",
    "x": 1378,
    "y": 855,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Tampella",
+    "Industries",
+    "- Helsinki -"
+   ]
   },
   {
    "id": "11175",
    "name": "Heckler und Koch - Oberndorf - W Ger",
    "x": 1378,
    "y": 940,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Heckler",
+    "und Koch",
+    "- Oberndorf -",
+    "W Ger"
+   ]
   },
   {
    "id": "11170",
    "name": "John Clancey CIA c. 1970s",
    "x": 1325,
    "y": 885,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "John",
+    "Clancey",
+    "CIA c. 1970s"
+   ]
   },
   {
    "id": "719",
    "name": "Colet Trading Est. - Liecht -",
    "x": 1260,
    "y": 950,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Colet",
+    "Trading",
+    "Est.",
+    "- Liecht -"
+   ]
   },
   {
    "id": "11166",
    "name": "1979: target of US Customs probe",
    "x": 1390,
    "y": 1100,
-   "type": "FinalInfo"
+   "type": "FinalInfo",
+   "lines": [
+    "1979: target of US",
+    "Customs probe"
+   ]
   },
   {
    "id": "11806",
    "name": "1981: target of US Customs probe",
    "x": 1410,
    "y": 495,
-   "type": "FinalInfo"
+   "type": "FinalInfo",
+   "lines": [
+    "1981: target of US",
+    "Customs probe"
+   ]
   },
   {
    "id": "11125",
    "name": "1979: target of US Customs probe; co dissolved; paid $100k fine",
    "x": 360,
    "y": 500,
-   "type": "FinalInfo"
+   "type": "FinalInfo",
+   "lines": [
+    "1979: target of US",
+    "Customs probe; co",
+    "dissolved; paid $100k",
+    "fine"
+   ]
   },
   {
    "id": "657",
    "name": "1980: target of US Customs probe",
    "x": 275,
    "y": 860,
-   "type": "FinalInfo"
+   "type": "FinalInfo",
+   "lines": [
+    "1980: target of US",
+    "Customs probe"
+   ]
   },
   {
    "id": "11809",
    "name": "1978: died after mysterious fall down staircase",
    "x": 1300,
    "y": 1310,
-   "type": "FinalInfo"
+   "type": "FinalInfo",
+   "lines": [
+    "1978: died after",
+    "mysterious fall",
+    "down staircase"
+   ]
   },
   {
    "id": "708",
    "name": "Joseph Severin",
    "x": 1180,
    "y": 1165,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Joseph",
+    "Severin"
+   ]
   },
   {
    "id": "722",
    "name": "South African Marine - NY -",
    "x": 1060,
    "y": 910,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "South",
+    "African",
+    "Marine",
+    "- NY -"
+   ]
   },
   {
    "id": "11098",
    "name": "Globus Reitcrai - Hamburg -",
    "x": 835,
    "y": 945,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Globus",
+    "Reitcrai",
+    "- Hamburg -"
+   ]
   },
   {
    "id": "11093",
    "name": "Barreros Hermanos Int'l - Barcelona -",
    "x": 770,
    "y": 880,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Barreros",
+    "Hermanos",
+    "Int'l",
+    "- Barcelona -"
+   ]
   },
   {
    "id": "677",
    "name": "Canadian Technical Industries",
    "x": 730,
    "y": 800,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Canadian",
+    "Technical",
+    "Industries"
+   ]
   },
   {
    "id": "676",
    "name": "Patrick Giles",
    "x": 635,
    "y": 830,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Patrick",
+    "Giles"
+   ]
   },
   {
    "id": "724",
    "name": "Space Capital Int'l - Amsterdam -",
    "x": 883,
    "y": 832,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Space",
+    "Capital",
+    "Int'l",
+    "- Amsterdam -"
+   ]
   },
   {
    "id": "720",
    "name": "Sommerset Chemicals - So Afr -",
    "x": 1293,
    "y": 808,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Sommerset",
+    "Chemicals",
+    "- So Afr -"
+   ]
   },
   {
    "id": "706",
    "name": "Jack Frost",
    "x": 1235,
    "y": 1030,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jack",
+    "Frost"
+   ]
   },
   {
    "id": "11148",
    "name": "FFE Int'l - Belgium -",
    "x": 1160,
    "y": 1108,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "FFE",
+    "Int'l",
+    "- Belgium -"
+   ]
   },
   {
    "id": "707",
    "name": "Jacques Heymann",
    "x": 1130,
    "y": 1030,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jacques",
+    "Heymann"
+   ]
   },
   {
    "id": "11102",
    "name": "Poudreries Reunis de Belgique - Brussels -",
    "x": 1010,
    "y": 1050,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Poudreries",
+    "Reunis de",
+    "Belgique",
+    "- Brussels -"
+   ]
   },
   {
    "id": "11112",
    "name": "H&amp;FI - Belgium -",
    "x": 963,
    "y": 1180,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "H&amp;FI",
+    "- Belgium -"
+   ]
   },
   {
    "id": "704",
    "name": "Colet Trading Est. - Canada -",
    "x": 805,
    "y": 1120,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Colet",
+    "Trading",
+    "Est.",
+    "- Canada -"
+   ]
   },
   {
    "id": "667",
    "name": "SRC Int'l - Brussels -",
    "x": 653,
    "y": 1135,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "SRC",
+    "Int'l",
+    "- Brussels -"
+   ]
   },
   {
    "id": "665",
    "name": "Luis Palacio",
    "x": 612,
    "y": 1085,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Luis",
+    "Palacio"
+   ]
   },
   {
    "id": "668",
    "name": "Paul Rigo",
    "x": 718,
    "y": 1075,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Paul",
+    "Rigo"
+   ]
   },
   {
    "id": "666",
    "name": "Explosives Rio Tinto - Spain -",
    "x": 730,
    "y": 1198,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Explosives",
+    "Rio",
+    "Tinto",
+    "- Spain -"
+   ]
   },
   {
    "id": "711",
    "name": "Saad Gabr",
    "x": 908,
    "y": 1115,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Saad",
+    "Gabr"
+   ]
   },
   {
    "id": "712",
    "name": "Shaul Eisenberg",
    "x": 815,
    "y": 1230,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Shaul",
+    "Eisenberg"
+   ]
   },
   {
    "id": "713",
    "name": "Dov Peleg",
    "x": 950,
    "y": 1225,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Dov",
+    "Peleg"
+   ]
   },
   {
    "id": "714",
    "name": "Yitzhak Rabin",
    "x": 1073,
    "y": 1195,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Yitzhak",
+    "Rabin"
+   ]
   },
   {
    "id": "715",
    "name": "Israel Defense Ministry",
    "x": 993,
    "y": 1272,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Israel",
+    "Defense",
+    "Ministry"
+   ]
   },
   {
    "id": "11116",
    "name": "Israel Military Industries - Tel Aviv -",
    "x": 885,
    "y": 1310,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Israel",
+    "Military",
+    "Industries",
+    "- Tel Aviv -"
+   ]
   },
   {
    "id": "11118",
    "name": "Eurometaal BV - Holland -",
    "x": 463,
    "y": 1025,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Eurometaal",
+    "BV",
+    "- Holland -"
+   ]
   },
   {
    "id": "671",
    "name": "Eurosystems - Brussels -",
    "x": 647,
    "y": 970,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Euro",
+    "systems",
+    "- Brussels -"
+   ]
   },
   {
    "id": "670",
    "name": "Saudi National Guard",
    "x": 560,
    "y": 888,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Saudi",
+    "National",
+    "Guard"
+   ]
   },
   {
    "id": "11140",
    "name": "Societe Generale de Belgique - Brussels -",
    "x": 752,
    "y": 1022,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Societe",
+    "Generale de",
+    "Belgique",
+    "- Brussels -"
+   ]
   },
   {
    "id": "11142",
    "name": "Gechem - Brussels -",
    "x": 885,
    "y": 1040,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Gechem",
+    "- Brussels -"
+   ]
   },
   {
    "id": "673",
    "name": "Jean Duronsoy",
    "x": 770,
    "y": 965,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jean",
+    "Duronsoy"
+   ]
   },
   {
    "id": "660",
    "name": "Dutch Defense Ministry",
    "x": 376,
    "y": 672,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Dutch",
+    "Defense",
+    "Ministry"
+   ]
   },
   {
    "id": "11123",
    "name": "SRC/US - N.Tray Vt -",
    "x": 350,
    "y": 833,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "SRC/",
+    "US",
+    "- N.Tray Vt -"
+   ]
   },
   {
    "id": "11127",
    "name": "Rodgers Gregory",
    "x": 455,
    "y": 905,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Rodgers",
+    "Gregory"
+   ]
   },
   {
    "id": "11130",
    "name": "Chamberlain Manufactoring - Scranton -",
    "x": 403,
    "y": 965,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Chamberlain",
+    "Manufactoring",
+    "- Scranton -"
+   ]
   },
   {
    "id": "659",
    "name": "Paragon Holdings - Caymans -",
    "x": 433,
    "y": 765,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Paragon",
+    "Holdings",
+    "- Caymans -"
+   ]
   },
   {
    "id": "725",
    "name": "Shefford Electronics - Quebec -",
    "x": 680,
    "y": 710,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Shefford",
+    "Electronics",
+    "- Quebec -"
+   ]
   },
   {
    "id": "678",
    "name": "Klaus Urbatzka",
    "x": 770,
    "y": 718,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Klaus",
+    "Urbatzka"
+   ]
   },
   {
    "id": "11085",
    "name": "Seagrams Corp - Montreal -",
    "x": 845,
    "y": 677,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Seagrams",
+    "Corp",
+    "- Montreal -"
+   ]
   },
   {
    "id": "11081",
    "name": "EDPER Corp - Canada -",
    "x": 693,
    "y": 630,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "EDPER",
+    "Corp",
+    "- Canada -"
+   ]
   },
   {
    "id": "679",
    "name": "Ed Bronfman",
    "x": 765,
    "y": 602,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Ed",
+    "Bronfman"
+   ]
   },
   {
    "id": "681",
    "name": "Peter Bronfman",
    "x": 795,
    "y": 628,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Peter",
+    "Bronfman"
+   ]
   },
   {
    "id": "11079",
    "name": "Arthur Cockwell",
    "x": 690,
    "y": 553,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Arthur",
+    "Cockwell"
+   ]
   },
   {
    "id": "11077",
    "name": "Great West Saddlery - Canada -",
    "x": 590,
    "y": 533,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Great",
+    "West",
+    "Saddlery",
+    "- Canada -"
+   ]
   },
   {
    "id": "11074",
    "name": "Arthur D. Little Co. Cambridge Mass",
    "x": 768,
    "y": 530,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Arthur D.",
+    "Little",
+    "Co.",
+    "Cambridge",
+    "Mass"
+   ]
   },
   {
    "id": "685",
    "name": "Gen. James Gavin",
    "x": 865,
    "y": 545,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Gen. James",
+    "Gavin"
+   ]
   },
   {
    "id": "687",
    "name": "Jean de Valpine",
    "x": 780,
    "y": 497,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jean",
+    "de Valpine"
+   ]
   },
   {
    "id": "688",
    "name": "Memorial Drive Trust",
    "x": 670,
    "y": 497,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Memorial",
+    "Drive",
+    "Trust"
+   ]
   }
  ],
  "arcs": [

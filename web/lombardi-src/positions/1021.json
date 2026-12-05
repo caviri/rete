@@ -11,14 +11,21 @@
    "name": "Khashoggi",
    "x": 1167,
    "y": 527,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Khashoggi"
+   ]
   },
   {
    "id": "8269",
    "name": "$37 mil missing",
    "x": 1033,
    "y": 541,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "$37 mil",
+    "missing"
+   ]
   },
   {
    "id": "8267",
@@ -46,126 +53,193 @@
    "name": "1st Nat Bk Louisville",
    "x": 642,
    "y": 415,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "1st Nat",
+    "Bk Louisville"
+   ]
   },
   {
    "id": "8257",
    "name": "Sheik Zayed",
    "x": 594,
    "y": 98,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sheik",
+    "Zayed"
+   ]
   },
   {
    "id": "8255",
    "name": "Sheik of Ajman",
    "x": 603,
    "y": 267,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sheik",
+    "of",
+    "Ajman"
+   ]
   },
   {
    "id": "8259",
    "name": "FCIA",
    "x": 766,
    "y": 230,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "FCIA"
+   ]
   },
   {
    "id": "891",
    "name": "Ajman Arab Bank",
    "x": 518,
    "y": 466,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Ajman",
+    "Arab",
+    "Bank"
+   ]
   },
   {
    "id": "8252",
    "name": "Mercantile Trust St Louis",
    "x": 628,
    "y": 640,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Mercantile",
+    "Trust St Louis"
+   ]
   },
   {
    "id": "8250",
    "name": "Cisneros Bros",
    "x": 716,
    "y": 622,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Cisneros Bros"
+   ]
   },
   {
    "id": "8248",
    "name": "1st Kentucky",
    "x": 748,
    "y": 592,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "1st Kentucky"
+   ]
   },
   {
    "id": "8246",
    "name": "\"BCCl\"",
    "x": 806,
    "y": 552,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "\"BCCl\""
+   ]
   },
   {
    "id": "8244",
    "name": "Panama",
    "x": 662,
    "y": 603,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Panama"
+   ]
   },
   {
    "id": "8242",
    "name": "Braz",
    "x": 596,
    "y": 592,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Braz"
+   ]
   },
   {
    "id": "8240",
    "name": "Colombia",
    "x": 515,
    "y": 586,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Colombia"
+   ]
   },
   {
    "id": "8238",
    "name": "Perez Sandoval agent",
    "x": 440,
    "y": 590,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Perez",
+    "Sandoval",
+    "agent"
+   ]
   },
   {
    "id": "8236",
    "name": "Ven.",
    "x": 495,
    "y": 553,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Ven."
+   ]
   },
   {
    "id": "8234",
    "name": "WFC",
    "x": 580,
    "y": 527,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "WFC"
+   ]
   },
   {
    "id": "8232",
    "name": "Austin business man",
    "x": 1112,
    "y": 662,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Austin",
+    "business",
+    "man"
+   ]
   },
   {
    "id": "8230",
    "name": "St. Louis bank",
    "x": 640,
    "y": 775,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "St.",
+    "Louis",
+    "bank"
+   ]
   },
   {
    "id": "8227",
    "name": "ESM",
    "x": 871,
    "y": 603,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "ESM"
+   ]
   },
   {
    "id": "8225",
@@ -179,21 +253,30 @@
    "name": "Cachaldron",
    "x": 1930,
    "y": 790,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Cachaldron"
+   ]
   },
   {
    "id": "8218",
    "name": "Villoldo",
    "x": 1855,
    "y": 763,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Villoldo"
+   ]
   },
   {
    "id": "8216",
    "name": "Pou",
    "x": 1790,
    "y": 797,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Pou"
+   ]
   },
   {
    "id": "2712",
@@ -207,7 +290,12 @@
    "name": "First Nat Bk Louisville",
    "x": 1658,
    "y": 748,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "First",
+    "Nat Bk",
+    "Louisville"
+   ]
   },
   {
    "id": "2737",
@@ -221,105 +309,156 @@
    "name": "HC",
    "x": 1370,
    "y": 741,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "HC"
+   ]
   },
   {
    "id": "8207",
    "name": "July 1978",
    "x": 1397,
    "y": 870,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "July",
+    "1978"
+   ]
   },
   {
    "id": "8205",
    "name": "Corona Jr.",
    "x": 1150,
    "y": 838,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Corona Jr."
+   ]
   },
   {
    "id": "8203",
    "name": "Fernandez",
    "x": 1075,
    "y": 822,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Fernandez"
+   ]
   },
   {
    "id": "8201",
    "name": "Samos",
    "x": 965,
    "y": 848,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Samos"
+   ]
   },
   {
    "id": "8199",
    "name": "NBSF 1971",
    "x": 1035,
    "y": 918,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "NBSF",
+    "1971"
+   ]
   },
   {
    "id": "8197",
    "name": "NBSF",
    "x": 630,
    "y": 943,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "NBSF"
+   ]
   },
   {
    "id": "8195",
    "name": "Big Fix says 71",
    "x": 140,
    "y": 830,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Big Fix",
+    "says 71"
+   ]
   },
   {
    "id": "8187",
    "name": "Trafficante",
    "x": 510,
    "y": 398,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Trafficante"
+   ]
   },
   {
    "id": "8185",
    "name": "Surrey",
    "x": 360,
    "y": 462,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Surrey"
+   ]
   },
   {
    "id": "8183",
    "name": "Kaki",
    "x": 280,
    "y": 495,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Kaki"
+   ]
   },
   {
    "id": "8181",
    "name": "Jefferson Savings",
    "x": 548,
    "y": 692,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Jefferson",
+    "Savings"
+   ]
   },
   {
    "id": "8179",
    "name": "WFC 1970",
    "x": 362,
    "y": 560,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "WFC",
+    "1970"
+   ]
   },
   {
    "id": "8177",
    "name": "Hernandez Cartaya",
    "x": 170,
    "y": 575,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Hernandez",
+    "Cartaya"
+   ]
   },
   {
    "id": "8176",
    "name": "C&S",
    "x": 182,
    "y": 380,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "C&S"
+   ]
   }
  ],
  "arcs": [

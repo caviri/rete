@@ -11,399 +11,598 @@
    "name": "AK",
    "x": 210,
    "y": 402,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "AK"
+   ]
   },
   {
    "id": "11641",
    "name": "Sy Miller",
    "x": 298,
    "y": 430,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sy",
+    "Miller"
+   ]
   },
   {
    "id": "3415",
    "name": "Renda",
    "x": 404,
    "y": 470,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Renda"
+   ]
   },
   {
    "id": "11642",
    "name": "CPAD",
    "x": 246,
    "y": 562,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "CPAD"
+   ]
   },
   {
    "id": "11644",
    "name": "Haiti",
    "x": 175,
    "y": 607,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Haiti"
+   ]
   },
   {
    "id": "11646",
    "name": "Lucky Coast",
    "x": 185,
    "y": 640,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Lucky",
+    "Coast"
+   ]
   },
   {
    "id": "11648",
    "name": "hotel",
    "x": 140,
    "y": 722,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "hotel"
+   ]
   },
   {
    "id": "11651",
    "name": "Arab Intl Bank",
    "x": 340,
    "y": 596,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Arab",
+    "Intl Bank"
+   ]
   },
   {
    "id": "11660",
    "name": "Arabras",
    "x": 405,
    "y": 626,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Arabras"
+   ]
   },
   {
    "id": "11653",
    "name": "Casino",
    "x": 309,
    "y": 678,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Casino"
+   ]
   },
   {
    "id": "11657",
    "name": "Schwimmer",
    "x": 490,
    "y": 508,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Schwimmer"
+   ]
   },
   {
    "id": "11655",
    "name": "1st United",
    "x": 522,
    "y": 608,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "1st",
+    "United"
+   ]
   },
   {
    "id": "11692",
    "name": "Sheetmetal workers Local 38",
    "x": 425,
    "y": 255,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Sheetmetal",
+    "workers Local 38"
+   ]
   },
   {
    "id": "11690",
    "name": "Teamsters Local 810",
    "x": 497,
    "y": 318,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Teamsters Local",
+    "810"
+   ]
   },
   {
    "id": "11663",
    "name": "81",
    "x": 665,
    "y": 603,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "81"
+   ]
   },
   {
    "id": "11665",
    "name": "82",
    "x": 826,
    "y": 592,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "82"
+   ]
   },
   {
    "id": "11667",
    "name": "83",
    "x": 988,
    "y": 589,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "83"
+   ]
   },
   {
    "id": "11669",
    "name": "84",
    "x": 1154,
    "y": 574,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "84"
+   ]
   },
   {
    "id": "11671",
    "name": "85",
    "x": 1338,
    "y": 557,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "85"
+   ]
   },
   {
    "id": "11673",
    "name": "86",
    "x": 1493,
    "y": 539,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "86"
+   ]
   },
   {
    "id": "11696",
    "name": "AG Becker?",
    "x": 650,
    "y": 320,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "AG Becker?"
+   ]
   },
   {
    "id": "11698",
    "name": "Prudential Bach",
    "x": 722,
    "y": 350,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Prudential",
+    "Bach"
+   ]
   },
   {
    "id": "11720",
    "name": "Saudis?",
    "x": 876,
    "y": 328,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Saudis?"
+   ]
   },
   {
    "id": "11738",
    "name": "Paul Castellano?",
    "x": 965,
    "y": 250,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Paul",
+    "Castellano?"
+   ]
   },
   {
    "id": "11740",
    "name": "Bureau of Indian Affairs??",
    "x": 1090,
    "y": 265,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Bureau of Indian",
+    "Affairs??"
+   ]
   },
   {
    "id": "11755",
    "name": "BofA ?",
    "x": 1253,
    "y": 328,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "BofA ?"
+   ]
   },
   {
    "id": "11676",
    "name": "Penn Square",
    "x": 445,
    "y": 820,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Penn",
+    "Square"
+   ]
   },
   {
    "id": "382",
    "name": "?",
    "x": 425,
    "y": 1030,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "?"
+   ]
   },
   {
    "id": "11679",
    "name": "16 S&Ls 2 banks",
    "x": 577,
    "y": 795,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "16 S&Ls",
+    "2 banks"
+   ]
   },
   {
    "id": "11681",
    "name": "San Brequito",
    "x": 487,
    "y": 833,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "San",
+    "Brequito"
+   ]
   },
   {
    "id": "11687",
    "name": "BB",
    "x": 465,
    "y": 888,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "BB"
+   ]
   },
   {
    "id": "11683",
    "name": "NMiss S&L",
    "x": 515,
    "y": 915,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "NMiss",
+    "S&L"
+   ]
   },
   {
    "id": "11685",
    "name": "Union officials",
    "x": 600,
    "y": 930,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Union",
+    "officials"
+   ]
   },
   {
    "id": "11712",
    "name": "Centennial",
    "x": 727,
    "y": 712,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Centennial"
+   ]
   },
   {
    "id": "11714",
    "name": "Hansen",
    "x": 760,
    "y": 742,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Hansen"
+   ]
   },
   {
    "id": "11716",
    "name": "Piombo",
    "x": 722,
    "y": 785,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Piombo"
+   ]
   },
   {
    "id": "11718",
    "name": "Sid Shah",
    "x": 738,
    "y": 850,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sid",
+    "Shah"
+   ]
   },
   {
    "id": "11736",
    "name": "Empire S&L",
    "x": 870,
    "y": 790,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Empire",
+    "S&L"
+   ]
   },
   {
    "id": "11722",
    "name": "Indian Springs",
    "x": 807,
    "y": 975,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Indian",
+    "Springs"
+   ]
   },
   {
    "id": "11724",
    "name": "Russo",
    "x": 765,
    "y": 914,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Russo"
+   ]
   },
   {
    "id": "11726",
    "name": "Lemaster",
    "x": 905,
    "y": 925,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Lemaster"
+   ]
   },
   {
    "id": "11728",
    "name": "Straw borrowers $ 3.7 mil",
    "x": 825,
    "y": 1055,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Straw borrowers",
+    "$ 3.7 mil"
+   ]
   },
   {
    "id": "11700",
    "name": "Consolid",
    "x": 708,
    "y": 962,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Consolid"
+   ]
   },
   {
    "id": "3411",
    "name": "Robt Ferrante",
    "x": 640,
    "y": 978,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Robt",
+    "Ferrante"
+   ]
   },
   {
    "id": "11703",
    "name": "Sea Side",
    "x": 718,
    "y": 1030,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Sea",
+    "Side"
+   ]
   },
   {
    "id": "11709",
    "name": "Hawaii RE",
    "x": 873,
    "y": 1330,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Hawaii",
+    "RE"
+   ]
   },
   {
    "id": "11707",
    "name": "Switz",
    "x": 680,
    "y": 1323,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Switz"
+   ]
   },
   {
    "id": "11705",
    "name": "Palace Hotel & Casino PR",
    "x": 582,
    "y": 1235,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Palace",
+    "Hotel &",
+    "Casino",
+    "PR"
+   ]
   },
   {
    "id": "11694",
    "name": "Haiku",
    "x": 820,
    "y": 1158,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Haiku"
+   ]
   },
   {
    "id": "11734",
    "name": "F Winkler",
    "x": 958,
    "y": 1143,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "F Winkler"
+   ]
   },
   {
    "id": "11732",
    "name": "L Winkler",
    "x": 925,
    "y": 1237,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "L Winkler"
+   ]
   },
   {
    "id": "563",
    "name": "Sam Daily",
    "x": 805,
    "y": 1255,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sam",
+    "Daily"
+   ]
   },
   {
    "id": "11744",
    "name": "Coronado",
    "x": 1020,
    "y": 782,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Coronado"
+   ]
   },
   {
    "id": "11742",
    "name": "Flushing Fed",
    "x": 918,
    "y": 683,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Flushing",
+    "Fed"
+   ]
   },
   {
    "id": "11751",
    "name": "1st United Fin Corp",
    "x": 1090,
    "y": 678,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "1st United",
+    "Fin Corp"
+   ]
   },
   {
    "id": "2632",
    "name": "?/1",
    "x": 1140,
    "y": 778,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "?/1"
+   ]
   },
   {
    "id": "11747",
    "name": "1st United Partners 4",
    "x": 1055,
    "y": 1025,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "1st United",
+    "Partners 4"
+   ]
   },
   {
    "id": "2292",
@@ -417,56 +616,80 @@
    "name": "Mainland",
    "x": 1205,
    "y": 860,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Mainland"
+   ]
   },
   {
    "id": "11759",
    "name": "Shenker ?",
    "x": 1210,
    "y": 677,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Shenker ?"
+   ]
   },
   {
    "id": "1673",
    "name": "San Marino S&L",
    "x": 1270,
    "y": 745,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "San Marino S&L"
+   ]
   },
   {
    "id": "11762",
    "name": "Bank of Irvine",
    "x": 1372,
    "y": 640,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Bank of Irvine"
+   ]
   },
   {
    "id": "11781",
    "name": "Brazil",
    "x": 1658,
    "y": 340,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Brazil"
+   ]
   },
   {
    "id": "11783",
    "name": "Switz/2",
    "x": 1715,
    "y": 380,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Switz/2"
+   ]
   },
   {
    "id": "11786",
    "name": "?/3",
    "x": 1765,
    "y": 262,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "?/3"
+   ]
   },
   {
    "id": "2659",
    "name": "?/2",
    "x": 1850,
    "y": 328,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "?/2"
+   ]
   },
   {
    "id": "2469",
@@ -480,126 +703,190 @@
    "name": "CBFin",
    "x": 1285,
    "y": 1340,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "CBFin"
+   ]
   },
   {
    "id": "11771",
    "name": "Bazarian",
    "x": 1352,
    "y": 1380,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Bazarian"
+   ]
   },
   {
    "id": "11769",
    "name": "Rapp",
    "x": 1365,
    "y": 1432,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Rapp"
+   ]
   },
   {
    "id": "11766",
    "name": "Smith",
    "x": 1475,
    "y": 1420,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Smith"
+   ]
   },
   {
    "id": "2699",
    "name": "CIA",
    "x": 1545,
    "y": 1410,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "CIA"
+   ]
   },
   {
    "id": "3416",
    "name": "Fl Ctr Bank",
    "x": 1400,
    "y": 1495,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Fl Ctr",
+    "Bank"
+   ]
   },
   {
    "id": "11774",
    "name": "85/2",
    "x": 1248,
    "y": 1442,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "85/2"
+   ]
   },
   {
    "id": "11776",
    "name": "Renda/2",
    "x": 1125,
    "y": 1440,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Renda/2"
+   ]
   },
   {
    "id": "11779",
    "name": "1st B&T Duncan Ok",
    "x": 1500,
    "y": 1503,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "1st B&T",
+    "Duncan Ok"
+   ]
   },
   {
    "id": "11788",
    "name": "AK/2 ?",
    "x": 200,
    "y": 872,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "AK/2 ?"
+   ]
   },
   {
    "id": "4363",
    "name": "81/2",
    "x": 238,
    "y": 978,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "81/2"
+   ]
   },
   {
    "id": "11790",
    "name": "Central Bk NY",
    "x": 270,
    "y": 1060,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Central",
+    "Bk",
+    "NY"
+   ]
   },
   {
    "id": "11802",
    "name": "US & European banks",
    "x": 150,
    "y": 1075,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "US &",
+    "European",
+    "banks"
+   ]
   },
   {
    "id": "567",
    "name": "Houston Holding",
    "x": 268,
    "y": 1140,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Houston",
+    "Holding"
+   ]
   },
   {
    "id": "11796",
    "name": "Steve Samos req agent?",
    "x": 370,
    "y": 1130,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Steve",
+    "Samos",
+    "req agent?"
+   ]
   },
   {
    "id": "11792",
    "name": "?/4",
    "x": 318,
    "y": 1175,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "?/4"
+   ]
   },
   {
    "id": "11798",
    "name": "L. Iorizzo",
    "x": 150,
    "y": 1245,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "L. Iorizzo"
+   ]
   },
   {
    "id": "11794",
    "name": "Vantage Petroleum",
    "x": 308,
    "y": 1245,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Vantage",
+    "Petroleum"
+   ]
   }
  ],
  "arcs": [

@@ -11,406 +11,627 @@
    "name": "Teamster",
    "x": 1462,
    "y": 1378,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Teamster"
+   ]
   },
   {
    "id": "7606",
    "name": "Jackie Presser",
    "x": 1618,
    "y": 1228,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jackie",
+    "Presser"
+   ]
   },
   {
    "id": "7604",
    "name": "Murder Inc",
    "x": 1727,
    "y": 1058,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Murder",
+    "Inc"
+   ]
   },
   {
    "id": "7602",
    "name": "Abe \"The Trigger\" Chapman",
    "x": 1450,
    "y": 1160,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Abe \"The",
+    "Trigger\" Chapman"
+   ]
   },
   {
    "id": "7600",
    "name": "Kenneth Kidwell",
    "x": 1455,
    "y": 1003,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Kenneth",
+    "Kidwell"
+   ]
   },
   {
    "id": "7598",
    "name": "Mitchell Brown",
    "x": 1550,
    "y": 838,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Mitchell",
+    "Brown"
+   ]
   },
   {
    "id": "7593",
    "name": "Norm Jenson",
    "x": 1520,
    "y": 700,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Norm",
+    "Jenson"
+   ]
   },
   {
    "id": "7590",
    "name": "Faka Fin",
    "x": 1258,
    "y": 693,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Faka",
+    "Fin"
+   ]
   },
   {
    "id": "7588",
    "name": "John Lapaglia",
    "x": 1365,
    "y": 570,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "John",
+    "Lapaglia"
+   ]
   },
   {
    "id": "7585",
    "name": "Lincoln",
    "x": 1478,
    "y": 212,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Lincoln"
+   ]
   },
   {
    "id": "7583",
    "name": "Roy Norton",
    "x": 1540,
    "y": 82,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Roy Norton"
+   ]
   },
   {
    "id": "7581",
    "name": "Intercapital",
    "x": 1342,
    "y": 142,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Inter",
+    "capital"
+   ]
   },
   {
    "id": "7578",
    "name": "Maxim",
    "x": 1015,
    "y": 1280,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Maxim"
+   ]
   },
   {
    "id": "7574",
    "name": "St. Corwahis",
    "x": 865,
    "y": 1027,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "St.",
+    "Corwahis"
+   ]
   },
   {
    "id": "7572",
    "name": "Cracker Bk",
    "x": 1035,
    "y": 1015,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Cracker",
+    "Bk"
+   ]
   },
   {
    "id": "7570",
    "name": "Eureka Fed",
    "x": 1230,
    "y": 1030,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Eureka",
+    "Fed"
+   ]
   },
   {
    "id": "7567",
    "name": "Don Dixon",
    "x": 1265,
    "y": 1300,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Don",
+    "Dixon"
+   ]
   },
   {
    "id": "578",
    "name": "TCSPF",
    "x": 1197,
    "y": 1435,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "TCSPF"
+   ]
   },
   {
    "id": "7564",
    "name": "Murietta HS",
    "x": 1040,
    "y": 1520,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Murietta",
+    "HS"
+   ]
   },
   {
    "id": "7562",
    "name": "Penn Sq",
    "x": 740,
    "y": 1475,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Penn",
+    "Sq"
+   ]
   },
   {
    "id": "7557",
    "name": "Vernon",
    "x": 1120,
    "y": 1370,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Vernon"
+   ]
   },
   {
    "id": "7555",
    "name": "Tom Nevis",
    "x": 1140,
    "y": 1298,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Tom",
+    "Nevis"
+   ]
   },
   {
    "id": "7553",
    "name": "Jr",
    "x": 968,
    "y": 1360,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Jr"
+   ]
   },
   {
    "id": "7551",
    "name": "Station House",
    "x": 870,
    "y": 1325,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Station",
+    "House"
+   ]
   },
   {
    "id": "7549",
    "name": "Chas Knapp",
    "x": 390,
    "y": 1455,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Chas",
+    "Knapp"
+   ]
   },
   {
    "id": "7547",
    "name": "FCA",
    "x": 565,
    "y": 1420,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "FCA"
+   ]
   },
   {
    "id": "577",
    "name": "Dunes Vegas",
    "x": 785,
    "y": 1325,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Dunes",
+    "Vegas"
+   ]
   },
   {
    "id": "7543",
    "name": "Valley Bk",
    "x": 745,
    "y": 1245,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Valley",
+    "Bk"
+   ]
   },
   {
    "id": "356",
    "name": "?",
    "x": 750,
    "y": 1015,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "?"
+   ]
   },
   {
    "id": "7537",
    "name": "San Marino",
    "x": 735,
    "y": 815,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "San",
+    "Marino"
+   ]
   },
   {
    "id": "7536",
    "name": "Ed Forde",
    "x": 850,
    "y": 757,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Ed",
+    "Forde"
+   ]
   },
   {
    "id": "7534",
    "name": "John B. Anderson",
    "x": 960,
    "y": 1190,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "John B.",
+    "Anderson"
+   ]
   },
   {
    "id": "7532",
    "name": "Treasury Casino",
    "x": 940,
    "y": 918,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Treasury",
+    "Casino"
+   ]
   },
   {
    "id": "7530",
    "name": "Al Yarbrow",
    "x": 660,
    "y": 1130,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Al",
+    "Yarbrow"
+   ]
   },
   {
    "id": "7528",
    "name": "Marvin Shenker",
    "x": 895,
    "y": 1415,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Marvin",
+    "Shenker"
+   ]
   },
   {
    "id": "7526",
    "name": "John Boreta",
    "x": 630,
    "y": 1260,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "John",
+    "Boreta"
+   ]
   },
   {
    "id": "1650",
    "name": "Wayne Reeder",
    "x": 390,
    "y": 1300,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Wayne",
+    "Reeder"
+   ]
   },
   {
    "id": "7523",
    "name": "Robt Ferrante",
    "x": 520,
    "y": 1125,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Robt",
+    "Ferrante"
+   ]
   },
   {
    "id": "7521",
    "name": "PR Casino",
    "x": 312,
    "y": 1405,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "PR",
+    "Casino"
+   ]
   },
   {
    "id": "7518",
    "name": "Blion field",
    "x": 410,
    "y": 1205,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Blion",
+    "field"
+   ]
   },
   {
    "id": "7515",
    "name": "Wim Smith",
    "x": 268,
    "y": 1270,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Wim",
+    "Smith"
+   ]
   },
   {
    "id": "7513",
    "name": "Renda",
    "x": 160,
    "y": 1295,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Renda"
+   ]
   },
   {
    "id": "7511",
    "name": "Fl Ctr Bank",
    "x": 232,
    "y": 1135,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Fl",
+    "Ctr Bank"
+   ]
   },
   {
    "id": "7509",
    "name": "Mike Rapp",
    "x": 120,
    "y": 1002,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Mike",
+    "Rapp"
+   ]
   },
   {
    "id": "7505",
    "name": "Charles Bazarian",
    "x": 460,
    "y": 1030,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Charles",
+    "Bazarian"
+   ]
   },
   {
    "id": "7502",
    "name": "Perez Sandoval",
    "x": 215,
    "y": 885,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Perez",
+    "Sandoval"
+   ]
   },
   {
    "id": "2686",
    "name": "Marvin Warner",
    "x": 135,
    "y": 565,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Marvin",
+    "Warner"
+   ]
   },
   {
    "id": "7499",
    "name": "Home St.",
    "x": 213,
    "y": 737,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Home",
+    "St."
+   ]
   },
   {
    "id": "7494",
    "name": "Phila proj",
    "x": 475,
    "y": 365,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Phila",
+    "proj"
+   ]
   },
   {
    "id": "7491",
    "name": "Az proj",
    "x": 527,
    "y": 462,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Az proj"
+   ]
   },
   {
    "id": "7489",
    "name": "Freedom S&L Tampa",
    "x": 420,
    "y": 750,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Freedom",
+    "S&L",
+    "Tampa"
+   ]
   },
   {
    "id": "7497",
    "name": "other",
    "x": 436,
    "y": 260,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "other"
+   ]
   },
   {
    "id": "7487",
    "name": "Cons.",
    "x": 615,
    "y": 1015,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Cons."
+   ]
   },
   {
    "id": "7485",
    "name": "Sig Kohnen",
    "x": 570,
    "y": 760,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sig",
+    "Kohnen"
+   ]
   },
   {
    "id": "7483",
    "name": "CB Fin",
    "x": 622,
    "y": 880,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "CB",
+    "Fin"
+   ]
   },
   {
    "id": "7481",
    "name": "S o. Chicago",
    "x": 745,
    "y": 640,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "S",
+    "o.",
+    "Chicago"
+   ]
   },
   {
    "id": "1597",
    "name": "FAB",
    "x": 810,
    "y": 692,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "FAB"
+   ]
   },
   {
    "id": "7478",
    "name": "Crosslands NY",
    "x": 868,
    "y": 655,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Cross",
+    "lands",
+    "NY"
+   ]
   },
   {
    "id": "7476",
@@ -424,14 +645,22 @@
    "name": "So Fla Savings",
    "x": 1233,
    "y": 505,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "So Fla",
+    "Savings"
+   ]
   },
   {
    "id": "7471",
    "name": "1st Fed Palm",
    "x": 975,
    "y": 540,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "1st Fed",
+    "Palm"
+   ]
   },
   {
    "id": "2487",
@@ -445,63 +674,97 @@
    "name": "Hilton Head",
    "x": 1235,
    "y": 312,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Hilton",
+    "Head"
+   ]
   },
   {
    "id": "7465",
    "name": "Harris",
    "x": 1015,
    "y": 295,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Harris"
+   ]
   },
   {
    "id": "7463",
    "name": "Bobby Ginn",
    "x": 1085,
    "y": 175,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Bobby",
+    "Ginn"
+   ]
   },
   {
    "id": "7461",
    "name": "Concordin",
    "x": 1000,
    "y": 157,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Concordin"
+   ]
   },
   {
    "id": "7459",
    "name": "Richard Swann",
    "x": 1015,
    "y": 80,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Richard",
+    "Swann"
+   ]
   },
   {
    "id": "7457",
    "name": "Amer Pion",
    "x": 870,
    "y": 180,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Amer",
+    "Pion"
+   ]
   },
   {
    "id": "7455",
    "name": "Copar",
    "x": 772,
    "y": 205,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Copar"
+   ]
   },
   {
    "id": "7453",
    "name": "Cuyahoga Wrecking",
    "x": 665,
    "y": 170,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Cuya",
+    "hoga",
+    "Wrecking"
+   ]
   },
   {
    "id": "7452",
    "name": "Phil Schwab",
    "x": 765,
    "y": 425,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Phil",
+    "Schwab"
+   ]
   }
  ],
  "arcs": [

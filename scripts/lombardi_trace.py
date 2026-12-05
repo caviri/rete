@@ -14,6 +14,17 @@ MoMA photographs with these helpers:
   arcs    <network.json> <image> <positions.json> [overlay.png]
                                           fit a curve to each drawn arc and record
                                           it in the positions file
+  lines guess  <positions> <guess.json>
+                                          a starting break for each name, in a review file
+                                          to correct by eye against the photograph
+  lines sheets <positions> <image> <guess.json> <outdir> [per-sheet]
+                                          contact sheets of the crops, each labelled
+                                          with id, name and the guessed break
+  lines fix    <guess.json> <fixes.txt>   corrections read off the photograph, one per
+                                          line: id|first line|second line|...  (id|?
+                                          when the name cannot be read)
+  lines apply  <positions> <guess.json>   write the reviewed breaks into the positions
+                                          file as a "lines" field on each node
 
 Coordinates are pixels of the photograph, origin top-left. The photographs
 themselves stay at moma.org and are not part of this repository.
@@ -338,8 +349,136 @@ def cmd_arcs(net, image, positions, overlay=None):
     return 0
 
 
+def _seed(name, kind):
+    """A starting break to be checked against the photograph: a circled company
+    one word to a line, a person's last word on its own line, a trailing
+    "- place -" kept whole, a note wrapped at about 24 characters."""
+    words = name.split()
+    tail = []
+    if len(words) > 3 and words[-1] == "-" and "-" in words[:-1]:
+        j = len(words) - 2 - words[:-1][::-1].index("-")
+        words, tail = words[:j], [" ".join(words[j:])]
+    if kind in ("FinalInfo", "Final"):
+        out, cur = [], ""
+        for w in words:
+            if cur and len(cur) + 1 + len(w) > 24:
+                out.append(cur)
+                cur = w
+            else:
+                cur = (cur + " " + w).strip()
+        return out + ([cur] if cur else []) + tail
+    if kind in ("Institution", "MergedInstitution"):
+        return words + tail
+    if len(words) >= 2:
+        return [" ".join(words[:-1]), words[-1]] + tail
+    return words + tail
+
+
+def lines_guess(positions, out):
+    pos = json.loads(pathlib.Path(positions).read_text(encoding="utf-8"))
+    guess = {}
+    for n in pos["nodes"]:
+        guess[n["id"]] = {"name": n["name"], "type": n.get("type", "?"), "lines": _seed(n["name"], n.get("type", "?"))}
+    pathlib.Path(out).write_text(json.dumps(guess, indent=1, ensure_ascii=False) + "\n",
+                                 encoding="utf-8", newline="\n")
+    two = sum(1 for g in guess.values() if len(g["lines"]) > 1)
+    print(f"{len(guess)} names, {two} on more than one line -> {out}")
+
+
+def lines_sheets(positions, image, guess, outdir, per=24):
+    from PIL import Image, ImageDraw
+    per = int(per)
+    pos = json.loads(pathlib.Path(positions).read_text(encoding="utf-8"))
+    gs = json.loads(pathlib.Path(guess).read_text(encoding="utf-8"))
+    im = Image.open(image).convert("RGB")
+    out = pathlib.Path(outdir)
+    out.mkdir(parents=True, exist_ok=True)
+    cw, ch, z, cols = 250, 96, 2, 3
+    lab_h = 34
+    f = _font(13)
+    cells = []
+    for n in pos["nodes"]:
+        g = gs.get(n["id"])
+        if n.get("type", "").startswith("Year"):
+            continue                    # one figure, one line
+        x0, y0 = n["x"] - cw // 2, n["y"] - ch // 2
+        t = im.crop((x0, y0, x0 + cw, y0 + ch)).resize((cw * z, ch * z), Image.LANCZOS)
+        cell = Image.new("RGB", (cw * z, ch * z + lab_h), "white")
+        cell.paste(t, (0, 0))
+        dr = ImageDraw.Draw(cell)
+        dr.line([(cw, ch - 6), (cw, ch + 6)], fill=(230, 0, 0), width=1)
+        dr.rectangle([0, 0, cw * z - 1, ch * z + lab_h - 1], outline=(150, 150, 150))
+        shown = " / ".join(g["lines"]) if g and g.get("lines") else "?"
+        dr.text((3, ch * z + 2), f'{n["id"]} {n.get("type", "?")[:5]}', fill=(0, 0, 160), font=f)
+        dr.text((3, ch * z + 17), shown[:75], fill=(0, 0, 0), font=f)
+        cells.append(cell)
+    rows = (per + cols - 1) // cols
+    for s in range(0, len(cells), per):
+        chunk = cells[s:s + per]
+        sheet = Image.new("RGB", (cols * cw * z, rows * (ch * z + lab_h)), "white")
+        for i, c in enumerate(chunk):
+            sheet.paste(c, ((i % cols) * cw * z, (i // cols) * (ch * z + lab_h)))
+        name = out / f"{pathlib.Path(positions).stem}_{s // per + 1:02d}.png"
+        sheet.save(name)
+        print(name)
+
+
+def _flat(parts):
+    """The letters of some lines, spaces left out: he sometimes breaks inside a
+    hyphenated word (Neo- / Florida), which is still the same name."""
+    return "".join("".join(parts).split())
+
+
+def lines_fix(guess, fixes):
+    path = pathlib.Path(guess)
+    gs = json.loads(path.read_text(encoding="utf-8"))
+    for row in pathlib.Path(fixes).read_text(encoding="utf-8").splitlines():
+        row = row.strip()
+        if not row or row.startswith("#"):
+            continue
+        i, *parts = row.split("|")
+        i = i.strip()
+        if i not in gs:
+            sys.exit(f"unknown id {i}")
+        parts = [q.strip() for q in parts]
+        gs[i]["lines"] = None if parts == ["?"] else parts
+        if gs[i]["lines"] and _flat(parts) != _flat([gs[i]["name"]]):
+            sys.exit(f'{i}: {parts} does not spell {gs[i]["name"]!r}')
+    path.write_text(json.dumps(gs, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+
+
+def lines_apply(positions, guess):
+    """Write each reviewed break into the node as "lines". A name whose entry has
+    "lines": null (unreadable on the photograph) is left without the field."""
+    path = pathlib.Path(positions)
+    pos = json.loads(path.read_text(encoding="utf-8"))
+    gs = json.loads(pathlib.Path(guess).read_text(encoding="utf-8"))
+    put = skip = 0
+    for n in pos["nodes"]:
+        g = gs.get(n["id"])
+        n.pop("lines", None)
+        if not g or not g.get("lines"):
+            skip += 1
+            print("no lines:", n["id"], n["name"])
+            continue
+        if _flat(g["lines"]) != _flat([n["name"]]):
+            sys.exit(f'lines of {n["id"]} do not spell the name: {g["lines"]} vs {n["name"]!r}')
+        n["lines"] = list(g["lines"])
+        put += 1
+    path.write_text(json.dumps(pos, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    print(f"{put} names got lines, {skip} without")
+
+
+def cmd_lines(sub=None, *args):
+    subs = {"guess": lines_guess, "sheets": lines_sheets, "fix": lines_fix, "apply": lines_apply}
+    if sub not in subs:
+        sys.exit(__doc__)
+    return subs[sub](*args)
+
+
 if __name__ == "__main__":
-    cmds = {"nodes": cmd_nodes, "build": cmd_build, "arcs": cmd_arcs, "tiles": cmd_tiles, "overlay": cmd_overlay, "check": cmd_check}
+    cmds = {"nodes": cmd_nodes, "build": cmd_build, "arcs": cmd_arcs, "tiles": cmd_tiles, "overlay": cmd_overlay, "check": cmd_check,
+            "lines": cmd_lines}
     if len(sys.argv) < 2 or sys.argv[1] not in cmds:
         sys.exit(__doc__)
     sys.exit(cmds[sys.argv[1]](*sys.argv[2:]) or 0)
