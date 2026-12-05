@@ -491,7 +491,7 @@ function renderResultLayer() {
 }
 function frameSet(idxs, picks = []) {
   const objs = idxs.map(i => objOf(nodeAt(i))).filter(Boolean);
-  if (app.svc) for (const id of picks) { const th = app.svc.thingFor(id); if (th && th.obj && th.obj.visible !== false) objs.push(th.obj); }   // the services things of the result are framed too
+  if (app.svc) for (const id of picks) { const th = app.svc.thingFor(id); if (th && th.obj && th.obj.visible !== false) objs.push(th.obj); else if (!th && app.basement && app.basement.has(id)) { const o = app.basement.objectFor(id); if (o) objs.push(o); } }   // the services things of the result are framed too
   if (objs.length) app.focus(objs, { distance: undefined });
 }
 

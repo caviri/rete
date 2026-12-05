@@ -24,12 +24,36 @@ export function components(geom) {
   for (let t = 0; t < nt; t++) { const a = find(vid[idx(t, 0)]), b = find(vid[idx(t, 1)]), c = find(vid[idx(t, 2)]); par[b] = a; par[find(c)] = find(a); }
   const by = new Map();
   for (let t = 0; t < nt; t++) { const r = find(vid[idx(t, 0)]); if (!by.has(r)) by.set(r, []); by.get(r).push(t); }
-  return [...by.values()].map(tris => {
-    const box = new THREE.Box3(), v = new THREE.Vector3();
-    tris.forEach(t => { for (let q = 0; q < 3; q++) { v.fromBufferAttribute(P, idx(t, q)); box.expandByPoint(v); } });
-    const size = box.getSize(new THREE.Vector3());
-    return { tris, box, size, center: box.getCenter(new THREE.Vector3()), minDim: Math.min(size.x, size.y, size.z), maxDim: Math.max(size.x, size.y, size.z), vol: size.x * size.y * size.z };
-  });
+  return [...by.values()].map(tris => componentOf(geom, tris));
+}
+function componentOf(geom, tris) {
+  const P = geom.attributes.position, I = geom.index, idx = (t, q) => I ? I.getX(t * 3 + q) : t * 3 + q;
+  const box = new THREE.Box3(), v = new THREE.Vector3();
+  tris.forEach(t => { for (let q = 0; q < 3; q++) { v.fromBufferAttribute(P, idx(t, q)); box.expandByPoint(v); } });
+  const size = box.getSize(new THREE.Vector3());
+  return { tris, box, size, center: box.getCenter(new THREE.Vector3()), minDim: Math.min(size.x, size.y, size.z), maxDim: Math.max(size.x, size.y, size.z), vol: size.x * size.y * size.z };
+}
+// A swing door whose IFC mesh welds the lining (jambs and head, in the wall) and the leaf into one solid: the leaf is every triangle inside the opening
+// (the width of the data's leaf less the lining on each side, up to the head), and a triangle lying ON the opening's edge belongs to the lining when its
+// face looks into the opening and to the leaf when it looks at the lining. Returns { frame, leaf } components, or null when the mesh is not of that kind.
+function splitLining(geom, comp, whole, wAx, leafW) {
+  const P = geom.attributes.position, I = geom.index, wI = wAx === 'x' ? 0 : 1, eps = 0.0015;
+  const fw = (whole.max[wAx] - whole.min[wAx] - leafW) / 2;
+  if (!(fw > 0.005 && fw < 0.15)) return null;
+  const wl = whole.min[wAx] + fw, wh = whole.max[wAx] - fw, zt = whole.max.z - fw;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  const frameT = [], leafT = [];
+  for (const t of comp.tris) {
+    const vs = [a, b, c].map((v, q) => v.fromBufferAttribute(P, I ? I.getX(t * 3 + q) : t * 3 + q));
+    const w = vs.map(v => v.getComponent(wI)), z = vs.map(v => v.z);
+    if (!w.every(x => x >= wl - eps && x <= wh + eps) || !z.every(x => x <= zt + eps)) { frameT.push(t); continue; }
+    n.crossVectors(b.clone().sub(a), c.clone().sub(a));
+    const on = (arr, v) => arr.every(x => Math.abs(x - v) < eps);
+    const lining = (on(w, wl) && n.getComponent(wI) > 0) || (on(w, wh) && n.getComponent(wI) < 0) || (on(z, zt) && n.z < 0);   // the face looks into the opening
+    (lining ? frameT : leafT).push(t);
+  }
+  if (!frameT.length || !leafT.length) return null;
+  return { frame: componentOf(geom, frameT), leaf: componentOf(geom, leafT) };
 }
 export function subGeometry(geom, comps, shift) {
   const P = geom.attributes.position, N = geom.attributes.normal, I = geom.index;
@@ -230,8 +254,10 @@ function articulate(node, mesh) {
   } else {
     let leafComps = comps;
     const big = comps[0], rest = comps.slice(1);
+    let split = null;
     if (rest.length && rest.every(c => big.box.clone().expandByScalar(0.12).containsPoint(c.center)) && big.size[wAx] > 1.2) { frame = [big]; leafComps = rest; }
-    units = [{ comps: leafComps, roles: leafComps.map(c => partRole(c, frame.length > 0)) }];
+    else if (kind === 'door' && od && od.width > 0.3 && (split = splitLining(geom, big, whole, wAx, od.width))) { frame = [split.frame]; leafComps = [split.leaf, ...rest]; }   // the lining stays in the wall, only the leaf (and its handles) swings
+    units = [{ comps: leafComps, roles: leafComps.map(c => split && c === split.leaf ? 'leaf' : partRole(c, frame.length > 0)) }];
   }
   const grp = new THREE.Group(); grp.name = mesh.name; grp.userData.guid = guid; grp.userData.kind = kind;
   const zero = new THREE.Vector3();

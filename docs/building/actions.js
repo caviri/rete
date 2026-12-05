@@ -31,6 +31,8 @@ function defineAll() {
     // the swimming pool, the land and the radio signals: the same panels as the phone and the hotbar open, from the Simulate menu and the palette
     { id: 'sim.pool', title: 'Swimming pool…', group: 'Simulate', enabled: () => (app.pool && app.pool.openSection ? false : t('needs the swimming pool of the services file')), run: () => app.pool.openSection() },
     { id: 'sim.land', title: 'Land and plants…', group: 'Simulate', enabled: () => (app.land && app.land.ui ? false : t('needs the land file')), run: () => openLandSection() },
+    { id: 'sim.acoustics', title: 'Acoustics…', group: 'Simulate', enabled: () => (app.acousticsUi ? false : t('needs the acoustics of the services file')), run: () => app.acousticsUi.open() },
+    { id: 'sim.gases', title: 'Gases and CO₂…', group: 'Simulate', enabled: () => (app.airUi ? false : t('needs the air model of the services file')), run: () => app.airUi.open() },
     { id: 'sim.signals', title: 'Radio signals…', group: 'Simulate', enabled: () => (app.signals && app.signals.openPanel ? false : t('the signals are not loaded yet')), run: () => app.signals.openPanel() },
     // modes and layout
     { id: 'cam.orbit', title: 'Camera: orbit', group: 'View', keys: 'O', inWalk: true, run: () => (app.mode === 'walk' ? app.walk.leave() : has('camera.setMode') ? app.camera.setMode('orbit') : undefined) },
@@ -355,6 +357,7 @@ function simulateMenu() {
   items.push({ heading: t('Year') }, ...['year.open'].filter(id => getCommand(id)).map(id => cmdItem(id)));
   items.push({ heading: t('Energy and weather') }, { label: t('Energy'), keys: 'G E', disabled: () => (app.systems && app.systems.energy ? false : t('needs the energy section of the services file')), run: () => runCommand('tab.energy') }, { label: t('Weather'), keys: 'G W', disabled: () => (app.weather ? false : t('needs the weather layer')), run: () => runCommand('tab.weather') });
   items.push({ heading: t('Pool, land and signals') }, cmdItem('sim.pool'), cmdItem('sim.land'), cmdItem('sim.signals'));
+  items.push({ heading: t('Air and sound') }, cmdItem('sim.gases'), cmdItem('sim.acoustics'));
   items.push({ heading: t('Scenarios') });
   if (app.svc) {
     const sc = app.svc.data.scenarios;

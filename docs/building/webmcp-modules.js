@@ -12,6 +12,7 @@ export function moduleTools() {
   const obj = (properties, required) => ({ type: 'object', properties: properties || {}, required: required || [], additionalProperties: false });
   const photos = () => { if (!app.photos) throw new Error('The camera is not started yet (the page is still loading).'); return app.photos; };
   const pool = () => { if (!app.pool) throw new Error('This page has no swimming pool: the services file has no pool section.'); return app.pool; };
+  const drain = () => { if (!app.poolDrain) throw new Error('This page has no pool draining plant: the services file is older than 2026-12-05.'); return app.poolDrain; };
   const gas = () => { if (!app.gas) throw new Error('This page has no gas installation: the services file is older than 2026-12-01.'); return app.gas; };
   const land = () => { if (!app.land) throw new Error('This page has no land layer: the land file is not there, the ground is flat.'); return app.land; };
   const session = () => { if (!app.session) throw new Error('The session graph is not loaded.'); return app.session; };
@@ -111,6 +112,30 @@ export function moduleTools() {
       description: 'Pick an instrument up (its id from list_placed_instruments) or, with all true, every placed instrument.',
       inputSchema: obj({ id: { type: 'string' }, all: { type: 'boolean' } }),
       execute: async a => { await app.loadWalk(); const T = tools(); if (a && a.all) return { removed: T.clearPlaced() }; if (!a || !a.id) throw new Error('Give an id (list_placed_instruments) or all: true.'); const ok = T.pickUp(String(a.id)); if (!ok) throw new Error('No placed instrument "' + a.id + '".'); return { removed: 1, id: a.id }; } },
+    // ---- the designed cellar and the emptying of the pool (basement.js, pool-drain.js; data 2026-12-05)
+    { name: 'get_basement', annotations: ro,
+      description: 'The designed cellar (not part of the KIT house model): its two rooms (storey -1, area, clear height, what is not modelled), the elements drawn, the stair, the opening cut in the ground slab, the hatch and the door with their states.',
+      inputSchema: obj(),
+      execute: async () => { const B = app.basement; if (!B) throw new Error('This page has no cellar: the services file is older than 2026-12-05.'); return brief(round({ designed: true, rooms: B.rooms(), elements: B.elements(), stair: B.stair(), opening: B.opening(), hatch: B.hatch(), door: B.door(), visible: B.visible(), notModelled: B.notModelled() })); } },
+    { name: 'get_pool_drain', annotations: ro,
+      description: 'Emptying the pool through the designed plant in the cellar (SIMULATED with typical values): water left in the pool, litres in the buffer tank, the drain valve, the tank outlet valve, the diverter, the drain pump, the flow, what went to the sewer, and the next step of the procedure (goal drain or refill).',
+      inputSchema: obj({ goal: { type: 'string', enum: ['drain', 'refill'] } }),
+      execute: async a => { const P = drain(); if (a && a.goal) P.goal(a.goal); return round({ ...P.state(), steps: P.steps() }); } },
+    { name: 'pool_drain_step',
+      description: 'One step of emptying or refilling the pool, the way a person does it: thing is drain-valve or drain-tank-valve (tool must be valve-key: their square spindle does not turn by hand), drain-diverter (by hand: tank, sewer or pool), drain-pump (by hand: on or off; off resets a trip), pool-pump (off or auto), cellar-hatch (open or closed). minutes lets the page clock run afterwards (the water moves on the clock). A wrong order is harmless and answered with what happened. Returns the state and the next step.',
+      inputSchema: obj({ thing: { type: 'string' }, state: { type: 'string' }, tool: { type: 'string', enum: ['hand', 'valve-key'] }, minutes: { type: 'number', minimum: 0, maximum: 600 } }),
+      execute: async a => {
+        const P = drain(), ids = P.ids; a = a || {};
+        if (a.thing) {
+          const id = String(a.thing), ok = [ids.valve, ids.tankValve, ids.diverter, ids.pump, ids.circ, ids.hatch];
+          if (!ok.includes(id)) throw new Error('Not a thing of the procedure: use one of ' + ok.join(', ') + '.');
+          if (P.needsKey(id) && a.tool !== 'valve-key') throw new Error('The ' + id + ' has a square spindle: it turns only with the valve key (tool: "valve-key").');
+          if (id === ids.circ) pool().set({ pump: a.state === 'off' ? 'off' : a.state === 'on' ? 'on' : 'auto' });
+          else { if (!app.states(id).includes(String(a.state))) throw new Error('State of ' + id + ': one of ' + app.states(id).join(', ') + '.'); app.setState(id, String(a.state)); }
+        }
+        if (a.minutes > 0) P.run(a.minutes);
+        return round({ ...P.state(), steps: P.steps() });
+      } },
     // ---- the propane hob, the extract hood, the rainwater (gas-live.js, rain-live.js; data 2026-12-01 / 2026-12-02)
     { name: 'get_gas_state', annotations: ro,
       description: 'The propane installation of the kitchen (simulated on the page clock): the two cylinders (state, content in kg and as a fraction), the regulator, the entry valve, the solenoid valve, the detector (state, % of the lower explosion limit), the four burners (level, lit or not, by hand or with the spark), the heat input in kW and the propane use now in kg/h, propane used today in kg and kWh, the kitchen air (CO2 ppm, relative humidity, air change terms, what the hood captures), the extract hood (stage, phase, flow, flap) and the warnings. Needs the services file of 2026-12-01 or later.',
