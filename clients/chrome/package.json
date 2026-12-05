@@ -1,7 +1,7 @@
 {
   "name": "retelens",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.7.11",
   "description": "Retelens: a Chrome extension that opens .rete graph files where they are hosted (Hugging Face, GitHub, Zenodo, any URL).",
   "license": "Apache-2.0",
   "type": "module",

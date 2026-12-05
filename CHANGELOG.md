@@ -5,6 +5,14 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ## [Unreleased]
 
+## [0.7.11] - 2026-12-05
+
+0.7.11 writes and reads the same formats as 0.7.0 (writes 0x08, reads 0x05 to 0x08).
+No answer changes: the new join plan and the faster arithmetic give the same
+results, and `rete cypher` `MATCH (n) RETURN n` now returns its nodes. A
+`--memory-budget-mb` build with `--pyramid-algo types` now writes a pyramid,
+so the same command makes a different file.
+
 ### Added
 
 - **FZK-Haus: simpler rainwater (services data 2026-12-04, designed).** Each downpipe now discharges at its foot, next to the house: it ends 0.15 m above the ground in an open shoe over a precast splash block (about 0.30 x 0.60 x 0.06 m, new node type `rain-splash-block`) that lies on a gravel strip along the plinth, which falls 2 % away from the house. The gullies, the two soakaway pits, the inspection chamber, the pit under the rain garden and all buried rainwater pipes are gone from this version; the rain garden stays in the land graph as a hollow and only takes surface water. The barrel and the diverter stay (the second diverter state is labelled "to the ground"; its id is still `to-drain`). On the page a stream falls from each shoe while it rains and a sheet of water grows on the block and the gravel in front with the rain rate and fades after the rain; `app.rain.garden()` answers with 0 l and `app.rain.splash(id)` is new. Water released next to the foundation is not ideal: the data says so in the block's note. Versions 2026-12-01 to 2026-12-03 are unchanged.
@@ -179,6 +187,11 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Changed
 
+- **Retelens, the Claude Desktop extension and the Blender add-on name the
+  release version in their sources.** Their manifests read 0.0.0 or 0.1.0;
+  the builds stamped the right version into what they shipped, except the
+  Blender add-on's `bl_info`, which older Blenders show. `sync_versions.py`
+  now sets and checks them with every other channel.
 - **The FZK-Haus page on a phone.** It draws nothing while nobody touches
   it at low quality (it drew about 40 frames a second before), a frame
   costs about a third less CPU, the house fits a portrait screen, and low

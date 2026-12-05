@@ -12,7 +12,7 @@ The add-on registers under the "rete" tab in the 3D viewport's sidebar (press N)
 bl_info = {
     "name": "rete — knowledge graphs in 3D",
     "author": "Carlos Vivar Rios",
-    "version": (0, 1, 0),
+    "version": (0, 7, 11),
     "blender": (4, 2, 0),
     "location": "3D Viewport ▸ Sidebar ▸ rete",
     "description": (
