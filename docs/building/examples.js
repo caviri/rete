@@ -558,11 +558,11 @@ export function catalogue(env) {
   ?u brick:feeds s:cooker-hood ; rdfs:label ?label ; sys:nodeType ?type . FILTER(LANG(?label) = ${L})
 } ORDER BY ?type`, { expect: '2 rows', min: 2 });
   // ======================= Conduits, openings that clash with runs, openable openings (the services file of 2026-12-03; the expected rows are the data's own: queries-2026-12-03/example-68 to 72) =======================
-  add('network', 'conduit-runs', t('Data and television cables in conduits'), t('The 14 data and antenna cables inside the house with the size of their conduit and how they are laid: all concealed in the wall; the cables light up.'), 'services',
+  add('network', 'conduit-runs', t('Data and television cables in conduits'), t('The 16 data and antenna cables inside the house with the size of their conduit and how they are laid: all concealed in the wall; the cables light up.'), 'services',
     `SELECT ?run ?size ?laying ?r WHERE {
   ?r a sys:Cable ; sys:signal ?sig ; sys:conduitSize ?size ; sys:laying ?laying . FILTER(?sig IN ("data", "antenna"))
   BIND(STRAFTER(STR(?r), "https://w3id.org/rete/cad/fzk-haus/sys/") AS ?run)
-} ORDER BY ?run`, { highlight: ['r'], hide: ['r'], link: { run: 'r' }, labelCols: [], expect: '14 cables, all in the wall (M20, one M32 for the satellite coax)', min: 14 });
+} ORDER BY ?run`, { highlight: ['r'], hide: ['r'], link: { run: 'r' }, labelCols: [], expect: '16 cables, all concealed (M20, one M32 for the satellite coax); the two of the cellar go down through the floor', min: 16 });
   add('network', 'outlets-with-sockets', t('Data and TV outlets in the same wall as a power socket'), t('Each data or television outlet with the circuits of the sockets in the same wall: the conduit of a signal cable and the mains share a wall, never a conduit.'), 'services',
     `SELECT DISTINCT ?outlet ?circuit ?o WHERE {
   ?o sys:nodeType ?t ; sys:onWall ?w . FILTER(?t IN ("data-outlet", "tv-outlet"))

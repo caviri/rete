@@ -96,7 +96,7 @@ const main = async () => {
     for (const n of a.systems.nodes.filter((q) => q.storey === -1 || q.id === "cellar-hatch")) {
       const th = a.svc.thingFor(n.id), o = th && (th.obj || th.group || th.mesh);
       if (!o) { out.things.push({ id: n.id, drawn: false }); continue; }
-      const b = new Box3().setFromObject(o), c = b.getCenter(new V3()), tol = Math.max(...n.size) / 2 + 0.12;
+      const b = new Box3().setFromObject(o), c = b.getCenter(new V3()), tol = Math.max(...(n.size || n.typicalSize)) / 2 + 0.12;   // a node with a typical size (smoke detector, data outlet, the store socket: 2026-12-05, second batch) keeps it in typicalSize
       out.things.push({ id: n.id, drawn: true, d: +Math.hypot(c.x - n.p[0], c.y - n.p[1], c.z - n.p[2]).toFixed(3), ok: Math.abs(c.x - n.p[0]) < tol && Math.abs(c.y - n.p[1]) < tol && Math.abs(c.z - n.p[2]) < tol });
     }
     return out;

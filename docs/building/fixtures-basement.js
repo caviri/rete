@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { EXACT, LIT, GLOW } from './fixtures-things.js';
 
 const T = THREE, PI = Math.PI;
-export const BASEMENT_TYPES = ['floor-hatch', 'cellar-door', 'cellar-sump', 'drain-tee', 'drain-valve', 'drain-pump', 'drain-diverter', 'drain-tank'];
+export const BASEMENT_TYPES = ['floor-hatch', 'cellar-door', 'cellar-sump', 'drain-tee', 'drain-valve', 'drain-pump', 'drain-diverter', 'drain-tank', 'sump-pump', 'cellar-floor-drain'];
 export const DIVERTER_ANGLE = { tank: 0, sewer: -PI / 2, pool: PI };   // the lever turns about the wall normal: east, up, west
 export const HATCH_OPEN = -PI / 2, DOOR_OPEN = PI / 2, SPINDLE_OPEN = PI / 2;
 
@@ -58,6 +58,21 @@ export function installBasement(h) {
     const t = tools(k, n), [x, y, z] = n.p, top = z + D.h / 2;
     t.box('grate', x, y, top + 0.004, D.w, D.d, 0.008);
     for (let i = -3; i <= 3; i++) t.box('dark', x + i * 0.05, y, top + 0.009, 0.012, D.d - 0.04, 0.002);
+  };
+  // the floor drain of the plant room: a small grating flush with the floor (the pipe to the sump is in the slab)
+  BUILD['cellar-floor-drain'] = (k, n, D) => {
+    const t = tools(k, n), [x, y, z] = n.p, top = z + D.h / 2;
+    t.box('grate', x, y, top + 0.002, D.w, D.d, 0.004);
+    for (let i = -2; i <= 2; i++) t.box('dark', x + i * 0.025, y, top + 0.005, 0.008, D.d - 0.03, 0.002);
+  };
+  // the sump pump: a submersible pump standing in the pit under the grating (so it is seen in x-ray, in a section and when it is selected): the body, the strainer plate, the handle, the discharge on top and the float on its cable
+  BUILD['sump-pump'] = (k, n, D) => {
+    const t = tools(k, n), [x, y, z] = n.p, z0 = z - D.h / 2;
+    t.cyl('drainpump', 'z', x, y, z0 + 0.12, 0.085, 0.22, 0.085, 20);
+    t.cyl('dark', 'z', x, y, z0 + 0.012, 0.09, 0.024, 0.09, 20);
+    t.cyl('pvcgrey', 'z', x, y, z0 + 0.25, 0.022, 0.06);
+    t.box('dark', x, y, z0 + 0.235, 0.15, 0.012, 0.012);
+    t.sph('levelblue', x + 0.09, y, z0 + 0.15, 0.028);
   };
   BUILD['drain-tee'] = (k, n) => {
     const t = tools(k, n), [x, y, z] = n.p, draw = () => { t.sph('pvcgrey', x, y, z, 0.05); t.cyl('pvcgrey', 'x', x, y, z, 0.04, 0.2); t.cyl('pvcgrey', 'y', x, y + 0.06, z, 0.04, 0.12); };
