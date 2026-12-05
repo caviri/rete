@@ -16,7 +16,7 @@
 // The roof: planes fitted from the roof slabs (roofBuild), roofAt(x, y), the things that block on it (roofBlockers); gOff() follows the plane while W.roof is set (walk.js owns the state).
 //
 // The eye: eye = floor + eye height + W.zOff (jump) + gOff() (this module's static surface, see below) + W.sz (the step in progress, 0 when still). One writer of the camera:
-// walk.js places it; this module only keeps W.sz, and only on foot on the ground floor (flying, swimming, the stair, the glide in and the upper floor reset it to 0).
+// walk.js places it; this module only keeps W.sz, and only on foot on the ground floor (flying, swimming, the stair (the scripted climb and a flight walked by hand), the glide in and the upper floor reset it to 0).
 // app.walk.stepStats() -> { count, hops, last, log }, event 'step' { kind: 'step' | 'hop', dz, dur, over }. No DOM here.
 import * as THREE from 'three';
 import { app } from './app.js';
@@ -172,7 +172,7 @@ export function createStepWalk(c) {
   }
 
   // ---- the pulses
-  const active = () => W.active && !W.flying && !W.climbing && !W.gliding && W.storey === 0 && !c.swimming();
+  const active = () => W.active && !W.flying && !W.climbing && !W.gliding && W.storey === 0 && W.fz == null && !c.swimming();   // not on a flight by hand (stair-walk.js: the eye follows the tread, W.fz)
   const airborne = () => (W.zOff || 0) > 0.002 || !!W.vz;
   const calm = () => reduced();
   function sync() { pulses = []; W.sz = 0; cur = null; }

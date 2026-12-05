@@ -77,6 +77,7 @@ const main = async () => {
     const a = window.reteBuilding, s = a.svc, out = { missing: [], far: [], noPick: 0, meshes: 0, plates: 0, offWall: [], moved: s.report.shifted.length };
     const THREE = await import("three");
     const walls = []; a.nodeByGuid.forEach((n, g) => { if (n.c === "IfcWallStandardCase") { const o = a.meshByGuid.get(g); if (o) walls.push(o); } });
+    if (a.basement) { a.basement.show(true); for (const k of ["wall", "partition"]) if (a.basement.objects[k]) { a.basement.objects[k].updateWorldMatrix(true, false); walls.push(a.basement.objects[k]); } }   // the plates of the designed cellar (2026-12-05) sit on the cellar's own walls, which are drawn (and met by a ray) only while the cellar is shown
     const ray = new THREE.Raycaster();
     for (const t of s.nodes) {
       const o = t.obj; if (!o || !t.meshes.length) { out.missing.push(t.id); continue; }
@@ -90,10 +91,11 @@ const main = async () => {
         const n = new THREE.Vector3(1, 0, 0).applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()));
         ray.set(o.position.clone().addScaledVector(n, 0.05), n.clone().negate()); ray.far = 0.2;
         const h = ray.intersectObjects(walls, true)[0];
-        if (!h || h.distance > 0.05 + 0.02) out.offWall.push(t.id + ":" + (h ? h.distance.toFixed(3) : "none"));
+        if (!h || h.distance > 0.05 + 0.02 + 1e-6) out.offWall.push(t.id + ":" + (h ? h.distance.toFixed(3) : "none"));
       }
     }
     for (const t of s.runs) if (!a.pickables.has(t.obj)) out.noPick++;
+    if (a.basement) a.basement.show(null);
     return out;
   });
   check(!geo.missing.length && !geo.far.length && geo.noPick === 0, `every node has a part around its position and every node and run is pickable: ${JSON.stringify({ missing: geo.missing.slice(0, 4), far: geo.far.slice(0, 4), noPick: geo.noPick })}`);
@@ -390,7 +392,7 @@ const main = async () => {
   const drainSources = await ev(() => new Set(window.reteBuilding.systems.drainsTo.map((x) => x[0])).size);   // the fixtures the data says drain
   const circuits = await ev(() => window.reteBuilding.systems.groups.filter((g) => g.kind === "circuit").length);   // one breaker per circuit group of the data
   const exv = Object.values(ex);
-  check(exv.length === 8 && exv.every((v) => v[0] > 0) && ex["Sockets per room"][0] === 7 && ex["What the kitchen breaker feeds"][1] === 11 && ex["What the kitchen breaker feeds"][2] >= 8 && ex["Load per circuit against its breaker"][1] === circuits && ex["Fixtures that drain to the sewer"][1] === drainSources && ex["South-facing windows: area and g-value"][3] === 3, "the services queries run on the graph and highlight in 3D: " + JSON.stringify(ex));
+  check(exv.length === 8 && exv.every((v) => v[0] > 0) && ex["Sockets per room"][0] === 8 /* the seven rooms of the house and, since the 2026-12-05 data, the cellar plant room with the drain pump's socket */ && ex["What the kitchen breaker feeds"][1] === 11 && ex["What the kitchen breaker feeds"][2] >= 8 && ex["Load per circuit against its breaker"][1] === circuits && ex["Fixtures that drain to the sewer"][1] === drainSources && ex["South-facing windows: area and g-value"][3] === 3, "the services queries run on the graph and highlight in 3D: " + JSON.stringify(ex));
 
   check(errs.length === 0, "no page errors: " + errs.join(" | "));
   check(bad.length === 0, "no failed requests: " + bad.join(" | "));

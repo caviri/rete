@@ -19,6 +19,8 @@ export default {
     'Trackpad: scroll looks around': 'Panel táctil: el desplazamiento mira alrededor', 'Auto': 'Automático', 'On': 'Activado',
     'In first person and flight. Auto looks around with a two-finger scroll and keeps the mouse wheel for the instruments; a pinch zooms.': 'En primera persona y en vuelo. Automático mira alrededor con un desplazamiento de dos dedos y deja la rueda del ratón para los instrumentos; el gesto de pellizco hace zoom.',
     'Trackpad: scroll looks around (auto, on, off)': 'Panel táctil: el desplazamiento mira alrededor (automático, sí, no)',
+    'Stairs: climb automatically': 'Escaleras: subir automáticamente',
+    'Off: you walk onto the stair and climb it step by step. On: E, a click or walking into the stair climbs it for you.': 'Desactivado: subes tú, peldaño a peldaño, caminando sobre la escalera. Activado: E, un clic o caminar hacia la escalera la sube por ti.',
   },
   de: {
     'W A S D move · Shift run · Ctrl or C crouch · Space jump · Space ×2 fly · mouse look · click or E use · 1–9 tools · Tab more · T stick · right click menu · X or Esc free the mouse · F leave': 'W A S D gehen · Umschalt rennen · Strg oder C ducken · Leertaste springen · Leertaste ×2 fliegen · Maus umsehen · Klick oder E benutzen · 1–9 Werkzeuge · Tab mehr · T anbringen · Rechtsklick Menü · X oder Esc geben die Maus frei · F verlassen',
@@ -38,5 +40,7 @@ export default {
     'Trackpad: scroll looks around': 'Trackpad: Scrollen schaut sich um', 'Auto': 'Automatisch', 'On': 'An',
     'In first person and flight. Auto looks around with a two-finger scroll and keeps the mouse wheel for the instruments; a pinch zooms.': 'In der Ich-Perspektive und im Flug. Automatisch schaut sich mit dem Zwei-Finger-Scrollen um und lässt das Mausrad für die Instrumente; Zusammenziehen zoomt.',
     'Trackpad: scroll looks around (auto, on, off)': 'Trackpad: Scrollen schaut sich um (automatisch, an, aus)',
+    'Stairs: climb automatically': 'Treppen: automatisch hinaufgehen',
+    'Off: you walk onto the stair and climb it step by step. On: E, a click or walking into the stair climbs it for you.': 'Aus: Sie gehen selbst auf die Treppe und steigen Stufe für Stufe. An: E, ein Klick oder das Hineingehen in die Treppe steigt für Sie.',
   },
 };

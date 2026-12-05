@@ -189,6 +189,7 @@ const main = async () => {
   // ---- walking into the stair's foot starts the climb, S turns back: from where you began to where you began
   const T = await ev(async () => {
     const { a, sleep, key, W, until, rec } = window.__st, out = {};
+    a.walk.setStairsAuto(true);   // the scripted climb on walking into the foot is the "Stairs: climb automatically" setting (off by default: the stair is walked by hand, check_building_stairwalk.mjs)
     a.walk.teleport(5.9, 2.0, { storey: 0, yaw: -0.9 }); W().cr = 0; await sleep(100);
     let p0 = { x: W().x, y: W().y, yaw: W().yaw };
     key("w"); out.started = await until(() => { if (!W().climbing) p0 = { x: W().x, y: W().y, yaw: W().yaw }; return W().climbing; }, 8000); key("w", false);
@@ -200,6 +201,7 @@ const main = async () => {
     out.p0 = p0; out.zTop = SB.reduce((m, s) => Math.max(m, s[3]), 0); out.zEnd = a.walk.info().z;
     return out;
   });
+  await ev(() => window.reteBuilding.walk.setStairsAuto(false));
   check(T.started, "walking into the foot of the stair (W held) starts the climb: " + JSON.stringify(T));
   check(T.end.cancelled && T.end.reversed >= 1 && T.end.storey === 0 && !T.end.climbing && Math.hypot(T.end.x - T.from.x, T.end.y - T.from.y) < 0.02, "S during the climb returns to where it began, on the ground floor: " + JSON.stringify(T));
   check(T.zTop > T.zEnd + 0.3 && Math.abs(T.zEnd - 1.65 - 0.001) < 0.03, "the eye went up the stair and came back down standing: " + JSON.stringify([T.zTop, T.zEnd]));

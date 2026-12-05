@@ -337,6 +337,7 @@ export function buildRoomDecor(rooms) {
       const base = spec[0] === 'planks' ? TX.planks(spec[1], 1.2) : TX.tiles(spec[1], spec[2] || '#8f8c85', 1.2);
       const f = asProxy(new THREE.Mesh(new THREE.PlaneGeometry(size.x - 0.03, size.y - 0.03), PROXY));   // 1.5 cm short of each wall, so neighbouring floors never overlap
       f.position.set((r.box.min.x + r.box.max.x) / 2, (r.box.min.y + r.box.max.y) / 2, r.floorZ + 0.012);
+      for (const h of app.floorHoles || []) { const g = h.cut(f.position.x, f.position.y, size.x - 0.03, size.y - 0.03); if (g) { f.geometry.dispose(); f.geometry = g; f.userData.hole = h.rect; } }   // an opening in the floor (basement.js: the cellar stair): the floor finish has the same hole as the slab
       f.userData.storey = r.storey; f.name = 'floor-' + r.label;
       floors.add(f);
       f.updateMatrixWorld(true);

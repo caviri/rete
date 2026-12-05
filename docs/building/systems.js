@@ -114,6 +114,7 @@ export function initSystems(data) {
     const q = new THREE.Quaternion(), res = { pos: p.clone(), quat: q, how: 'free' };
     if (node.system === 'kit') return { pos: new THREE.Vector3(...kitCentre(node)), quat: q, how: 'kit' };   // the homemade CO2 kit (2026-12-04) is drawn from each node's own box (fixtures-kit.js), exactly where the data puts it
     const yaw =d => new THREE.Quaternion().setFromAxisAngle(Z, Math.atan2(d.y, d.x));
+    if (node.storey === -1) { if (dir) q.copy(yaw(dir)); if (CEILING.has(type) && sz) res.pos.z = p.z + sz[2] / 2; res.how = 'cellar'; return res; }   // the designed cellar (2026-12-05) is not in the house model: no wall or ceiling to cast on, the thing is drawn where the data puts it (a ceiling fixture hangs from the top of its box)
     if (EXACT.has(type) || POOL_SET.has(type)) { if (dir && !WORLD.has(type)) q.copy(yaw(dir)); return res; }   // the pool's things too: drawn where the data puts them (fixtures-pool.js)   // the things of 2026-11-30 stand exactly where the data puts them (their own drawings know their wall)
     if (CEILING.has(type) && !dir) {
       const h = cast(p.clone().add(new THREE.Vector3(0, 0, -0.3)), Z, 0.75);

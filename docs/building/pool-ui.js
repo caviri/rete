@@ -45,6 +45,7 @@ export function initPoolUi(model) {
       </div>
       <div class="pool-cmp"><div class="bar"><button class="btn sm" type="button" id="poolCmp">${esc(t('Cover: open against closed overnight'))}</button></div>
         ${cmp ? `<table class="tbl"><tr><th></th><th>${esc(t('open'))}</th><th>${esc(t('closed'))}</th></tr><tr><td>${esc(t('Water temperature change'))}</td><td>${f1(cmp.open.dT)} K</td><td>${f1(cmp.closed.dT)} K</td></tr><tr><td>${esc(t('Evaporation'))}</td><td>${f1(cmp.open.evapMm)} mm</td><td>${f1(cmp.closed.evapMm)} mm</td></tr></table><p class="note">${esc(t('From 18:00 to 08:00, no heating, from the day of the clock; simulated.'))}</p>` : ''}</div>`;
+    if (app.poolDrain) { body.insertAdjacentHTML('beforeend', app.poolDrain.sectionHtml()); app.poolDrain.bindSection(body); }   // emptying the pool: levels, valves, pump and the next step (pool-drain.js)
     const on = (id, ev, fn) => { const el = body.querySelector('#' + id); if (el) el.addEventListener(ev, fn); };
     const setv = k => e => { try { model.set({ [k]: e.target.value }); } catch (er) { app.log && app.log('warn', 'pool', er.message); } };
     on('poolPump', 'change', setv('pump')); on('poolHp', 'change', setv('heatPump')); on('poolCover', 'change', setv('cover')); on('poolValve', 'change', setv('valve')); on('poolLights', 'change', setv('lights')); on('poolSeason', 'change', setv('season'));
@@ -55,7 +56,7 @@ export function initPoolUi(model) {
   let busy = false, tm = 0;
   const later = () => { if (!sec.open || busy) return; clearTimeout(tm); tm = setTimeout(() => { if (body.contains(document.activeElement) && /SELECT|INPUT/.test(document.activeElement.tagName)) return; busy = true; try { draw(); } finally { busy = false; } }, 150); };
   sec.addEventListener('toggle', () => { if (sec.open) draw(); });
-  app.on('pool', later); app.on('time', later);
+  app.on('pool', later); app.on('time', later); app.on('pooldrain', later);
   // the readings: the pool as a whole (the variables of the water, the filter and the flow switch already have their gauges from the data's state variables)
   if (app.readings && app.readings.register) {
     const chip = (key, label, get) => ({ kind: 'chip', key, label, get });
