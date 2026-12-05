@@ -296,6 +296,7 @@ names the version:
 |---|---|
 | the workspace and the exact `rete-core` pins the publishable crates carry | |
 | every client manifest: Python, npm, R, Java, and `rete-server` (`clients/server/pyproject.toml`) | |
+| the sources of Retelens (`clients/chrome`), the Claude Desktop extension (`clients/mcpb`) and the Blender add-on (`blender_manifest.toml`, `bl_info`), and the npm lockfiles' own entries | their builds stamp the version into what they ship; this keeps the sources the same, where they read 0.0.0 and 0.1.0 until 0.7.11 |
 | the PyPI floors: `rete-graph>=` in `clients/server/pyproject.toml`, `clients/blender/{build.sh,Dockerfile}` | a release builds the server image and the Blender add-on from the wheels of its own run, so a floor may name a version PyPI does not serve yet; only a local `docker build` (or `pip install ./clients/server`) resolves it from PyPI, after the release |
 | the Binder pin in `binder/requirements.txt` | mybinder.org resolves it from PyPI at launch, so a Binder launch from `main` fails between the merge and the tag's PyPI upload (about half an hour); nothing in CI reads it |
 

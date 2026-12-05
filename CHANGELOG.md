@@ -14,6 +14,23 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 - **FZK-Haus: the stair is yours to climb.** In first person the stair is no longer a scripted climb: walk onto it with W A S D or the stick, the eye follows each tread (a riser at a time, a wall is not climbed), stop half way and you stay, turn round and walk to go down. The sides of the flight and the opening of the upper floor are solid, the walker is slower on the stair, Shift and crouch work there, and the storey in the minimap, the rooms and the tools changes half way up. The old behaviour (E, a click or walking into the stair climbs it for you) is kept as the setting "Stairs: climb automatically", off by default, in Spanish and German. Other stairs can be added with `app.walk.addStair({ from, to, width, risers })` (documented in `docs/building/README.md`).
 - **FZK-Haus: Acoustics and Gases sections in the Services panel (simulated).** Two sections of their own, next to the swimming pool, for the air and acoustics models that so far had a block in the Thermal panel. Acoustics: per room the reverberation time and the level in dB(A), what makes noise now, what the open doors do, and a tint of the room floors by level. Gases: CO2 per room in ppm with the colour scale and thresholds of the data, the CO2 sources now, the air changes, the ventilation unit and the wind, a reset of the air, and the propane service (appliances burning, cylinders, solenoid valve, detector). Both update while open, have a palette command each (Simulate menu), and are in Spanish and German. There is no history of the CO2 in the model, so no sparkline.
 
+### Changed
+
+- **FZK-Haus: ray casts skip what is hidden.** Aiming, picking, measuring and the instruments tested every triangle of about 170 hidden cable and pipe
+  proxies on each cast (57,000 triangles, about 1.8 MB of garbage and 5 to 10 ms) and then dropped the hits. They now step over hidden subtrees
+  (`castVisible` in batch.js): the same hits on visible objects, a tenth of the garbage. The browser's memory grew by gigabytes during the instruments' tests and ran
+  out in a 4 GB container; the tools check now peaks at about 2.2 GB.
+
+## [0.7.11] - 2026-12-05
+
+0.7.11 writes and reads the same formats as 0.7.0 (writes 0x08, reads 0x05 to 0x08).
+No answer changes: the new join plan and the faster arithmetic give the same
+results, and `rete cypher` `MATCH (n) RETURN n` now returns its nodes. A
+`--memory-budget-mb` build with `--pyramid-algo types` now writes a pyramid,
+so the same command makes a different file.
+
+### Added
+
 - **FZK-Haus: simpler rainwater (services data 2026-12-04, designed).** Each downpipe now discharges at its foot, next to the house: it ends 0.15 m above the ground in an open shoe over a precast splash block (about 0.30 x 0.60 x 0.06 m, new node type `rain-splash-block`) that lies on a gravel strip along the plinth, which falls 2 % away from the house. The gullies, the two soakaway pits, the inspection chamber, the pit under the rain garden and all buried rainwater pipes are gone from this version; the rain garden stays in the land graph as a hollow and only takes surface water. The barrel and the diverter stay (the second diverter state is labelled "to the ground"; its id is still `to-drain`). On the page a stream falls from each shoe while it rains and a sheet of water grows on the block and the gravel in front with the rain rate and fades after the rain; `app.rain.garden()` answers with 0 l and `app.rain.splash(id)` is new. Water released next to the foundation is not ideal: the data says so in the block's note. Versions 2026-12-01 to 2026-12-03 are unchanged.
 
 - **FZK-Haus: the garden is data (land data 2026-12-04, designed).** The fence and its gate, rocks, 8 more shrubs, patches of tufts, the stone path, the terrace with table, chairs and parasol, pots, lamps, the sundial, the flag, the weathervane and everything that hangs on the house (shutters per window, flower boxes, the number plate 12, the trellis) are items of the land graph with a box, a host and links to the ground, the nearest tree, the pool and the buried runs; the page reads them back (an item that is not in the data is not drawn), a click says what the data says, `list_garden` and `get_garden_item` list them, and the far trees, the far landscape and the birds stay page scenery on purpose. The land file is local until it is uploaded; without a `garden` section the page keeps its own layout.
@@ -186,10 +203,11 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Changed
 
-- **FZK-Haus: ray casts skip what is hidden.** Aiming, picking, measuring and the instruments tested every triangle of about 170 hidden cable and pipe
-  proxies on each cast (57,000 triangles, about 1.8 MB of garbage and 5 to 10 ms) and then dropped the hits. They now step over hidden subtrees
-  (`castVisible` in batch.js): the same hits on visible objects, a tenth of the garbage. The browser's memory grew by gigabytes during the instruments' tests and ran
-  out in a 4 GB container; the tools check now peaks at about 2.2 GB.
+- **Retelens, the Claude Desktop extension and the Blender add-on name the
+  release version in their sources.** Their manifests read 0.0.0 or 0.1.0;
+  the builds stamped the right version into what they shipped, except the
+  Blender add-on's `bl_info`, which older Blenders show. `sync_versions.py`
+  now sets and checks them with every other channel.
 - **The FZK-Haus page on a phone.** It draws nothing while nobody touches
   it at low quality (it drew about 40 frames a second before), a frame
   costs about a third less CPU, the house fits a portrait screen, and low

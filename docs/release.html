@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.10</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -877,6 +877,7 @@ names the version:</p>
 <table><thead><tr><th>what</th><th>note</th></tr></thead><tbody>
 <tr><td>the workspace and the exact <code>rete-core</code> pins the publishable crates carry</td><td></td></tr>
 <tr><td>every client manifest: Python, npm, R, Java, and <code>rete-server</code> (<code>clients/server/pyproject.toml</code>)</td><td></td></tr>
+<tr><td>the sources of Retelens (<code>clients/chrome</code>), the Claude Desktop extension (<code>clients/mcpb</code>) and the Blender add-on (<code>blender_manifest.toml</code>, <code>bl_info</code>), and the npm lockfiles' own entries</td><td>their builds stamp the version into what they ship; this keeps the sources the same, where they read 0.0.0 and 0.1.0 until 0.7.11</td></tr>
 <tr><td>the PyPI floors: <code>rete-graph&gt;=</code> in <code>clients/server/pyproject.toml</code>, <code>clients/blender/{build.sh,Dockerfile}</code></td><td>a release builds the server image and the Blender add-on from the wheels of its own run, so a floor may name a version PyPI does not serve yet; only a local <code>docker build</code> (or <code>pip install ./clients/server</code>) resolves it from PyPI, after the release</td></tr>
 <tr><td>the Binder pin in <code>binder/requirements.txt</code></td><td>mybinder.org resolves it from PyPI at launch, so a Binder launch from <code>main</code> fails between the merge and the tag's PyPI upload (about half an hour); nothing in CI reads it</td></tr>
 </tbody></table>
