@@ -1,0 +1,1539 @@
+{
+ "networkId": "1004",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "2494",
+   "name": "Von Roll - Switz -",
+   "x": 1627,
+   "y": 636,
+   "type": "Institution",
+   "lines": [
+    "Von",
+    "Roll",
+    "- Switz -"
+   ]
+  },
+  {
+   "id": "2493",
+   "name": "Toxic Waste project - Ohio -",
+   "x": 1515,
+   "y": 761,
+   "type": "Institution",
+   "lines": [
+    "Toxic",
+    "Waste",
+    "project",
+    "- Ohio -"
+   ]
+  },
+  {
+   "id": "2260",
+   "name": "J.P. Morgan - NY -",
+   "x": 1542,
+   "y": 629,
+   "type": "Institution",
+   "lines": [
+    "J.P.",
+    "Morgan",
+    "- NY -"
+   ]
+  },
+  {
+   "id": "2283",
+   "name": "Waste Tech Inc.",
+   "x": 1432,
+   "y": 671,
+   "type": "Institution",
+   "lines": [
+    "Waste",
+    "Tech",
+    "Inc."
+   ]
+  },
+  {
+   "id": "2263",
+   "name": "Rothmann Int'l",
+   "x": 983,
+   "y": 1446,
+   "type": "Institution",
+   "lines": [
+    "Rothmann",
+    "Int'l"
+   ]
+  },
+  {
+   "id": "2262",
+   "name": "Cartier Int'l",
+   "x": 893,
+   "y": 1393,
+   "type": "Institution",
+   "lines": [
+    "Cartier",
+    "Int'l"
+   ]
+  },
+  {
+   "id": "2492",
+   "name": "Mt. Blanc co.",
+   "x": 1089,
+   "y": 1448,
+   "type": "Institution",
+   "lines": [
+    "Mt.",
+    "Blanc",
+    "co."
+   ]
+  },
+  {
+   "id": "2265",
+   "name": "Rembrandt Group - So.Afr. -",
+   "x": 1010,
+   "y": 1317,
+   "type": "Institution",
+   "lines": [
+    "Rembrandt",
+    "Group",
+    "- So.Afr. -"
+   ]
+  },
+  {
+   "id": "2268",
+   "name": "Anton Rupert",
+   "x": 1064,
+   "y": 1142,
+   "type": "Person",
+   "lines": [
+    "Anton",
+    "Rupert"
+   ]
+  },
+  {
+   "id": "2491",
+   "name": "UBS - Switz -",
+   "x": 1261,
+   "y": 775,
+   "type": "Institution",
+   "lines": [
+    "UBS",
+    "- Switz -"
+   ]
+  },
+  {
+   "id": "2269",
+   "name": "Mikel Faulkner",
+   "x": 1099,
+   "y": 1035,
+   "type": "Person",
+   "lines": [
+    "Mikel",
+    "Faulkner"
+   ]
+  },
+  {
+   "id": "2270",
+   "name": "Frontier Oil - Denver -",
+   "x": 1173,
+   "y": 946,
+   "type": "Institution",
+   "lines": [
+    "Frontier",
+    "Oil",
+    "- Denver -"
+   ]
+  },
+  {
+   "id": "2271",
+   "name": "Tesoro Oil",
+   "x": 1248,
+   "y": 1247,
+   "type": "Institution",
+   "lines": [
+    "Tesoro",
+    "Oil"
+   ]
+  },
+  {
+   "id": "2490",
+   "name": "Richmont Group - Switz -",
+   "x": 1129,
+   "y": 1234,
+   "type": "Institution",
+   "lines": [
+    "Richmont",
+    "Group",
+    "- Switz -"
+   ]
+  },
+  {
+   "id": "2266",
+   "name": "Hawaii real estate",
+   "x": 1087,
+   "y": 968,
+   "type": "Institution",
+   "lines": [
+    "Hawaii",
+    "real",
+    "estate"
+   ]
+  },
+  {
+   "id": "2276",
+   "name": "Int'l Mins & Resources",
+   "x": 984,
+   "y": 1118,
+   "type": "Institution",
+   "lines": [
+    "Int'l",
+    "Mins &",
+    "Resources"
+   ]
+  },
+  {
+   "id": "2277",
+   "name": "No. Amer. Resources - BWI -",
+   "x": 1144,
+   "y": 1102,
+   "type": "Institution",
+   "lines": [
+    "No.",
+    "Amer.",
+    "Resources",
+    "- BWI -"
+   ]
+  },
+  {
+   "id": "2272",
+   "name": "Alan Quasha",
+   "x": 1309,
+   "y": 1098,
+   "type": "Person",
+   "lines": [
+    "Alan",
+    "Quasha"
+   ]
+  },
+  {
+   "id": "2275",
+   "name": "Wayne Quasha",
+   "x": 1324,
+   "y": 1205,
+   "type": "Person",
+   "lines": [
+    "Wayne",
+    "Quasha"
+   ]
+  },
+  {
+   "id": "2274",
+   "name": "William Quasha esq.",
+   "x": 1367,
+   "y": 1265,
+   "type": "Person",
+   "lines": [
+    "William",
+    "Quasha",
+    "esq."
+   ]
+  },
+  {
+   "id": "2489",
+   "name": "Ferdinand Marcos",
+   "x": 1434,
+   "y": 1359,
+   "type": "Person",
+   "lines": [
+    "Ferdinand",
+    "Marcos"
+   ]
+  },
+  {
+   "id": "2488",
+   "name": "[7]",
+   "x": 1727,
+   "y": 829,
+   "type": "Institution",
+   "lines": [
+    "[7]"
+   ]
+  },
+  {
+   "id": "2487",
+   "name": "91/3",
+   "x": 1577,
+   "y": 796,
+   "type": "Year"
+  },
+  {
+   "id": "2279",
+   "name": "Two weeks later Saddam Hussein invades Kuwait",
+   "x": 1652,
+   "y": 758,
+   "type": "FinalInfo",
+   "lines": [
+    "Two weeks later Saddam",
+    "Hussein invades Kuwait"
+   ]
+  },
+  {
+   "id": "2280",
+   "name": "July 1990: Bush bails out with profit",
+   "x": 1608,
+   "y": 698,
+   "type": "FinalInfo",
+   "lines": [
+    "July 1990: Bush bails",
+    "out with profit"
+   ]
+  },
+  {
+   "id": "2287",
+   "name": "E-Z Serve - Houston -",
+   "x": 1258,
+   "y": 920,
+   "type": "Institution",
+   "lines": [
+    "E-Z",
+    "Serve",
+    "- Houston -"
+   ]
+  },
+  {
+   "id": "2288",
+   "name": "85/3",
+   "x": 1068,
+   "y": 796,
+   "type": "Year"
+  },
+  {
+   "id": "2289",
+   "name": "Theodore Brunn",
+   "x": 922,
+   "y": 1051,
+   "type": "Person",
+   "lines": [
+    "Theodore",
+    "Brunn"
+   ]
+  },
+  {
+   "id": "2486",
+   "name": "Harvard Endow",
+   "x": 833,
+   "y": 1083,
+   "type": "Institution",
+   "lines": [
+    "Harvard",
+    "Endow"
+   ]
+  },
+  {
+   "id": "2319",
+   "name": "Phillip Uzielli",
+   "x": 655,
+   "y": 905,
+   "type": "Person",
+   "lines": [
+    "Phillip",
+    "Uzielli"
+   ]
+  },
+  {
+   "id": "2291",
+   "name": "84/3",
+   "x": 941,
+   "y": 796,
+   "type": "Year"
+  },
+  {
+   "id": "2485",
+   "name": "[6]",
+   "x": 1384,
+   "y": 1199,
+   "type": "Institution",
+   "lines": [
+    "[6]"
+   ]
+  },
+  {
+   "id": "2484",
+   "name": "Harken Energy - Dallas -",
+   "x": 1229,
+   "y": 1095,
+   "type": "Institution",
+   "lines": [
+    "Harken",
+    "Energy",
+    "- Dallas -"
+   ]
+  },
+  {
+   "id": "2483",
+   "name": "[5]",
+   "x": 987,
+   "y": 846,
+   "type": "Institution",
+   "lines": [
+    "[5]"
+   ]
+  },
+  {
+   "id": "2482",
+   "name": "[4]",
+   "x": 831,
+   "y": 872,
+   "type": "Institution",
+   "lines": [
+    "[4]"
+   ]
+  },
+  {
+   "id": "2338",
+   "name": "Mercer Reynolds",
+   "x": 543,
+   "y": 995,
+   "type": "Person",
+   "lines": [
+    "Mercer",
+    "Reynolds"
+   ]
+  },
+  {
+   "id": "2337",
+   "name": "William Dewitt",
+   "x": 472,
+   "y": 873,
+   "type": "Person",
+   "lines": [
+    "William",
+    "Dewitt"
+   ]
+  },
+  {
+   "id": "2339",
+   "name": "82/2",
+   "x": 686,
+   "y": 796,
+   "type": "Year"
+  },
+  {
+   "id": "2278",
+   "name": "[3]",
+   "x": 315,
+   "y": 1008,
+   "type": "Institution",
+   "lines": [
+    "[3]"
+   ]
+  },
+  {
+   "id": "2481",
+   "name": "Spectrum Seven Oil - Tex -",
+   "x": 431,
+   "y": 955,
+   "type": "Institution",
+   "lines": [
+    "Spectrum",
+    "Seven",
+    "Oil",
+    "- Tex -"
+   ]
+  },
+  {
+   "id": "2281",
+   "name": "90/3",
+   "x": 1449,
+   "y": 796,
+   "type": "Year"
+  },
+  {
+   "id": "2284",
+   "name": "Michael Ameen",
+   "x": 1680,
+   "y": 460,
+   "type": "Person",
+   "lines": [
+    "Michael",
+    "Ameen"
+   ]
+  },
+  {
+   "id": "2480",
+   "name": "Sheik Isa bin Khalifah",
+   "x": 1652,
+   "y": 393,
+   "type": "Person",
+   "lines": [
+    "Sheik",
+    "Isa",
+    "bin Khalifah"
+   ]
+  },
+  {
+   "id": "2285",
+   "name": "Bahrain oil deal",
+   "x": 1532,
+   "y": 488,
+   "type": "Institution",
+   "lines": [
+    "Bahrain",
+    "oil",
+    "deal"
+   ]
+  },
+  {
+   "id": "2479",
+   "name": "Mike Edwards",
+   "x": 1424,
+   "y": 383,
+   "type": "Person",
+   "lines": [
+    "Mike",
+    "Edwards"
+   ]
+  },
+  {
+   "id": "2478",
+   "name": "Dave Edwards",
+   "x": 1448,
+   "y": 443,
+   "type": "Person",
+   "lines": [
+    "Dave",
+    "Edwards"
+   ]
+  },
+  {
+   "id": "2294",
+   "name": "88/3",
+   "x": 1322,
+   "y": 796,
+   "type": "Year"
+  },
+  {
+   "id": "2297",
+   "name": "Talat Othman",
+   "x": 1225,
+   "y": 565,
+   "type": "Person",
+   "lines": [
+    "Talat",
+    "Othman"
+   ]
+  },
+  {
+   "id": "2296",
+   "name": "Neth Antilles Co.",
+   "x": 1220,
+   "y": 636,
+   "type": "Institution",
+   "lines": [
+    "Neth",
+    "Antilles Co."
+   ]
+  },
+  {
+   "id": "2295",
+   "name": "Worthen Nat Bk - Ark -",
+   "x": 1111,
+   "y": 230,
+   "type": "Institution",
+   "lines": [
+    "Worthen",
+    "Nat",
+    "Bk",
+    "- Ark -"
+   ]
+  },
+  {
+   "id": "2298",
+   "name": "Saudi Arab Finance",
+   "x": 1204,
+   "y": 223,
+   "type": "Institution",
+   "lines": [
+    "Saudi",
+    "Arab",
+    "Finance"
+   ]
+  },
+  {
+   "id": "2299",
+   "name": "UBME - Dubai -",
+   "x": 1238,
+   "y": 306,
+   "type": "Institution",
+   "lines": [
+    "UBME",
+    "- Dubai -"
+   ]
+  },
+  {
+   "id": "2300",
+   "name": "Beirut Riyadh Bank",
+   "x": 1026,
+   "y": 239,
+   "type": "Institution",
+   "lines": [
+    "Beirut",
+    "Riyadh",
+    "Bank"
+   ]
+  },
+  {
+   "id": "2320",
+   "name": "Saudi Bank - Paris -",
+   "x": 922,
+   "y": 393,
+   "type": "Institution",
+   "lines": [
+    "Saudi",
+    "Bank",
+    "- Paris -"
+   ]
+  },
+  {
+   "id": "2301",
+   "name": "Sheik Abdullah Taha Bakhsh",
+   "x": 1094,
+   "y": 419,
+   "type": "Person",
+   "lines": [
+    "Sheik Abdullah Taha",
+    "Bakhsh"
+   ]
+  },
+  {
+   "id": "2302",
+   "name": "Stephens Inc. - Ark -",
+   "x": 1341,
+   "y": 519,
+   "type": "Institution",
+   "lines": [
+    "Stephens",
+    "Inc.",
+    "- Ark -"
+   ]
+  },
+  {
+   "id": "2303",
+   "name": "Sheik Khalifah",
+   "x": 1196,
+   "y": 156,
+   "type": "Person",
+   "lines": [
+    "Sheik",
+    "Khalifah"
+   ]
+  },
+  {
+   "id": "929",
+   "name": "Agha Hasan Abedi",
+   "x": 1093,
+   "y": 162,
+   "type": "Person",
+   "lines": [
+    "Agha Hasan",
+    "Abedi"
+   ]
+  },
+  {
+   "id": "2477",
+   "name": "BCCI - Lux -",
+   "x": 1139,
+   "y": 339,
+   "type": "Institution",
+   "lines": [
+    "BCCI",
+    "- Lux -"
+   ]
+  },
+  {
+   "id": "932",
+   "name": "Ghaith Pharaon",
+   "x": 953,
+   "y": 322,
+   "type": "Person",
+   "lines": [
+    "Ghaith",
+    "Pharaon"
+   ]
+  },
+  {
+   "id": "2476",
+   "name": "Sid Bass",
+   "x": 1594,
+   "y": 205,
+   "type": "Person",
+   "lines": [
+    "Sid",
+    "Bass"
+   ]
+  },
+  {
+   "id": "2475",
+   "name": "Bass Bros - FtWorth -",
+   "x": 1505,
+   "y": 304,
+   "type": "Institution",
+   "lines": [
+    "Bass",
+    "Bros",
+    "- FtWorth -"
+   ]
+  },
+  {
+   "id": "2309",
+   "name": "Jackson Stephens",
+   "x": 1298,
+   "y": 425,
+   "type": "Person",
+   "lines": [
+    "Jackson",
+    "Stephens"
+   ]
+  },
+  {
+   "id": "2307",
+   "name": "Amer S&L - Calif -",
+   "x": 1370,
+   "y": 124,
+   "type": "Institution",
+   "lines": [
+    "Amer",
+    "S&L",
+    "- Calif -"
+   ]
+  },
+  {
+   "id": "2308",
+   "name": "Robert Bass",
+   "x": 1347,
+   "y": 264,
+   "type": "Person",
+   "lines": [
+    "Robert",
+    "Bass"
+   ]
+  },
+  {
+   "id": "2474",
+   "name": "RNC",
+   "x": 1215,
+   "y": 401,
+   "type": "Institution",
+   "lines": [
+    "RNC"
+   ]
+  },
+  {
+   "id": "2311",
+   "name": "86/3",
+   "x": 1195,
+   "y": 796,
+   "type": "Year"
+  },
+  {
+   "id": "2473",
+   "name": "George H.W. Bush",
+   "x": 1063,
+   "y": 517,
+   "type": "Person",
+   "lines": [
+    "George H.W.",
+    "Bush"
+   ]
+  },
+  {
+   "id": "2472",
+   "name": "Bush Energy",
+   "x": 835,
+   "y": 626,
+   "type": "Institution",
+   "lines": [
+    "Bush",
+    "Energy"
+   ]
+  },
+  {
+   "id": "2471",
+   "name": "John Connally",
+   "x": 753,
+   "y": 232,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Connally"
+   ]
+  },
+  {
+   "id": "2323",
+   "name": "Main Bank - Houston -",
+   "x": 837,
+   "y": 374,
+   "type": "Institution",
+   "lines": [
+    "Main",
+    "Bank",
+    "- Houston -"
+   ]
+  },
+  {
+   "id": "2292",
+   "name": "[2]",
+   "x": 727,
+   "y": 815,
+   "type": "Institution",
+   "lines": [
+    "[2]"
+   ]
+  },
+  {
+   "id": "2321",
+   "name": "Osama bin Laden",
+   "x": 692,
+   "y": 282,
+   "type": "Person",
+   "lines": [
+    "Osama",
+    "bin Laden"
+   ]
+  },
+  {
+   "id": "2322",
+   "name": "Sheik Salim bin Laden",
+   "x": 743,
+   "y": 408,
+   "type": "Person",
+   "lines": [
+    "Sheik",
+    "Salim",
+    "bin Laden"
+   ]
+  },
+  {
+   "id": "2336",
+   "name": "83/2",
+   "x": 813,
+   "y": 796,
+   "type": "Year"
+  },
+  {
+   "id": "2470",
+   "name": "Saudi Arab Mkts.",
+   "x": 634,
+   "y": 387,
+   "type": "Institution",
+   "lines": [
+    "Saudi",
+    "Arab",
+    "Mkts."
+   ]
+  },
+  {
+   "id": "2317",
+   "name": "SWAPS - Houston -",
+   "x": 645,
+   "y": 470,
+   "type": "Institution",
+   "lines": [
+    "SWAPS",
+    "- Houston -"
+   ]
+  },
+  {
+   "id": "2469",
+   "name": "[1]",
+   "x": 630,
+   "y": 689,
+   "type": "Institution",
+   "lines": [
+    "[1]"
+   ]
+  },
+  {
+   "id": "2468",
+   "name": "Skyways Aircraft - Tex -",
+   "x": 549,
+   "y": 446,
+   "type": "Institution",
+   "lines": [
+    "Skyways",
+    "Aircraft",
+    "- Tex -"
+   ]
+  },
+  {
+   "id": "540",
+   "name": "Farhad Azima",
+   "x": 452,
+   "y": 693,
+   "type": "Person",
+   "lines": [
+    "Farhad",
+    "Azima"
+   ]
+  },
+  {
+   "id": "2333",
+   "name": "81/1",
+   "x": 559,
+   "y": 796,
+   "type": "Year"
+  },
+  {
+   "id": "2467",
+   "name": "JBA - Houston -",
+   "x": 593,
+   "y": 553,
+   "type": "Institution",
+   "lines": [
+    "JBA",
+    "- Houston -"
+   ]
+  },
+  {
+   "id": "2330",
+   "name": "Cotopax - Caymans -",
+   "x": 372,
+   "y": 667,
+   "type": "Institution",
+   "lines": [
+    "Cotopax",
+    "- Caymans -"
+   ]
+  },
+  {
+   "id": "2331",
+   "name": "80/1",
+   "x": 432,
+   "y": 796,
+   "type": "Year"
+  },
+  {
+   "id": "2466",
+   "name": "Jim Bath",
+   "x": 712,
+   "y": 587,
+   "type": "Person",
+   "lines": [
+    "Jim",
+    "Bath"
+   ]
+  },
+  {
+   "id": "2465",
+   "name": "BBI - Houston",
+   "x": 508,
+   "y": 530,
+   "type": "Institution",
+   "lines": [
+    "BBI",
+    "-",
+    "Houston"
+   ]
+  },
+  {
+   "id": "2464",
+   "name": "Sen. Lloyd Bentson Jr.",
+   "x": 273,
+   "y": 464,
+   "type": "Person",
+   "lines": [
+    "Sen. Lloyd",
+    "Bentson Jr."
+   ]
+  },
+  {
+   "id": "2328",
+   "name": "Lan Bentson",
+   "x": 384,
+   "y": 477,
+   "type": "Person",
+   "lines": [
+    "Lan",
+    "Bentson"
+   ]
+  },
+  {
+   "id": "2463",
+   "name": "Arbusto Energy - Tex -",
+   "x": 926,
+   "y": 585,
+   "type": "Institution",
+   "lines": [
+    "Arbusto",
+    "Energy",
+    "- Tex -"
+   ]
+  },
+  {
+   "id": "2462",
+   "name": "George W. Bush \"Jr\"",
+   "x": 966,
+   "y": 657,
+   "type": "Person",
+   "lines": [
+    "George W. Bush",
+    "\"Jr\""
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "2494",
+   "o": "2283",
+   "b": -0.08
+  },
+  {
+   "s": "2260",
+   "o": "2283",
+   "b": 0.02
+  },
+  {
+   "s": "2283",
+   "o": "2493",
+   "b": 0.04
+  },
+  {
+   "s": "2265",
+   "o": "2263",
+   "b": 0.04
+  },
+  {
+   "s": "2265",
+   "o": "2262",
+   "b": 0.12
+  },
+  {
+   "s": "2265",
+   "o": "2492",
+   "b": 0.04
+  },
+  {
+   "s": "2268",
+   "o": "2265",
+   "b": 0.06
+  },
+  {
+   "s": "2268",
+   "o": "2490",
+   "b": 0.04
+  },
+  {
+   "s": "2268",
+   "o": "2270",
+   "b": -0.06
+  },
+  {
+   "s": "2491",
+   "o": "2283",
+   "b": -0.1
+  },
+  {
+   "s": "2491",
+   "o": "2294",
+   "b": 0.0
+  },
+  {
+   "s": "2491",
+   "o": "2270",
+   "b": 0.257
+  },
+  {
+   "s": "2269",
+   "o": "2270",
+   "b": 0.12
+  },
+  {
+   "s": "2490",
+   "o": "2277",
+   "b": 0.049
+  },
+  {
+   "s": "2276",
+   "o": "2291",
+   "b": 0.16
+  },
+  {
+   "s": "2277",
+   "o": "2266",
+   "b": 0.16
+  },
+  {
+   "s": "2277",
+   "o": "2276",
+   "b": -0.08
+  },
+  {
+   "s": "2277",
+   "o": "2484",
+   "b": 0.04
+  },
+  {
+   "s": "2272",
+   "o": "2270",
+   "b": -0.021
+  },
+  {
+   "s": "2272",
+   "o": "2271",
+   "b": -0.0
+  },
+  {
+   "s": "2272",
+   "o": "2277",
+   "b": 0.1
+  },
+  {
+   "s": "2275",
+   "o": "2277",
+   "b": -0.12
+  },
+  {
+   "s": "2274",
+   "o": "2272",
+   "b": 0.299
+  },
+  {
+   "s": "2274",
+   "o": "2275",
+   "b": -0.06
+  },
+  {
+   "s": "2489",
+   "o": "2274",
+   "b": -0.14
+  },
+  {
+   "s": "2487",
+   "o": "2488",
+   "b": 0.22
+  },
+  {
+   "s": "2279",
+   "o": "2281",
+   "b": 0.06
+  },
+  {
+   "s": "2288",
+   "o": "2266",
+   "b": -0.08
+  },
+  {
+   "s": "2288",
+   "o": "2277",
+   "b": -0.0
+  },
+  {
+   "s": "2288",
+   "o": "2311",
+   "b": -0.04
+  },
+  {
+   "s": "2288",
+   "o": "2287",
+   "b": 0.1
+  },
+  {
+   "s": "2289",
+   "o": "2291",
+   "b": -0.04
+  },
+  {
+   "s": "2486",
+   "o": "2291",
+   "b": -0.14
+  },
+  {
+   "s": "2319",
+   "o": "2336",
+   "b": 0.08
+  },
+  {
+   "s": "2291",
+   "o": "2288",
+   "b": 0.12
+  },
+  {
+   "s": "2484",
+   "o": "2291",
+   "b": 0.238
+  },
+  {
+   "s": "2484",
+   "o": "2485",
+   "b": 0.04
+  },
+  {
+   "s": "2482",
+   "o": "2483",
+   "b": 0.1
+  },
+  {
+   "s": "2482",
+   "o": "2292",
+   "b": -0.14
+  },
+  {
+   "s": "2338",
+   "o": "2339",
+   "b": 0.0
+  },
+  {
+   "s": "2337",
+   "o": "2339",
+   "b": -0.02
+  },
+  {
+   "s": "2339",
+   "o": "2336",
+   "b": -0.08
+  },
+  {
+   "s": "2481",
+   "o": "2339",
+   "b": 0.02
+  },
+  {
+   "s": "2481",
+   "o": "2278",
+   "b": -0.0
+  },
+  {
+   "s": "2281",
+   "o": "2487",
+   "b": 0.14
+  },
+  {
+   "s": "2281",
+   "o": "2280",
+   "b": 0.083
+  },
+  {
+   "s": "2281",
+   "o": "2285",
+   "b": 0.126
+  },
+  {
+   "s": "2284",
+   "o": "2285",
+   "b": 0.02
+  },
+  {
+   "s": "2480",
+   "o": "2285",
+   "b": 0.06
+  },
+  {
+   "s": "2479",
+   "o": "2302",
+   "b": 0.08
+  },
+  {
+   "s": "2478",
+   "o": "2302",
+   "b": -0.18
+  },
+  {
+   "s": "2294",
+   "o": "2281",
+   "b": 0.06
+  },
+  {
+   "s": "2297",
+   "o": "2294",
+   "b": -0.12
+  },
+  {
+   "s": "2297",
+   "o": "2296",
+   "b": 0.0
+  },
+  {
+   "s": "2296",
+   "o": "2491",
+   "b": 0.08
+  },
+  {
+   "s": "2296",
+   "o": "2294",
+   "b": -0.06
+  },
+  {
+   "s": "2301",
+   "o": "2297",
+   "b": 0.02
+  },
+  {
+   "s": "2301",
+   "o": "2296",
+   "b": -0.22
+  },
+  {
+   "s": "2301",
+   "o": "2295",
+   "b": -0.08
+  },
+  {
+   "s": "2301",
+   "o": "2298",
+   "b": -0.04
+  },
+  {
+   "s": "2301",
+   "o": "2299",
+   "b": 0.1
+  },
+  {
+   "s": "2301",
+   "o": "2300",
+   "b": 0.06
+  },
+  {
+   "s": "2301",
+   "o": "2320",
+   "b": 0.102
+  },
+  {
+   "s": "2301",
+   "o": "2477",
+   "b": 0.635
+  },
+  {
+   "s": "2302",
+   "o": "2283",
+   "b": -0.02
+  },
+  {
+   "s": "2302",
+   "o": "2285",
+   "b": -0.203
+  },
+  {
+   "s": "2302",
+   "o": "2294",
+   "b": 0.06
+  },
+  {
+   "s": "2302",
+   "o": "2477",
+   "b": 0.02
+  },
+  {
+   "s": "2303",
+   "o": "2477",
+   "b": -0.0
+  },
+  {
+   "s": "929",
+   "o": "2477",
+   "b": 0.06
+  },
+  {
+   "s": "932",
+   "o": "2477",
+   "b": 0.0
+  },
+  {
+   "s": "932",
+   "o": "2323",
+   "b": 0.08
+  },
+  {
+   "s": "2476",
+   "o": "2475",
+   "b": -0.02
+  },
+  {
+   "s": "2475",
+   "o": "2285",
+   "b": 0.08
+  },
+  {
+   "s": "2309",
+   "o": "2302",
+   "b": -0.006
+  },
+  {
+   "s": "2309",
+   "o": "2474",
+   "b": 0.1
+  },
+  {
+   "s": "2308",
+   "o": "2475",
+   "b": -0.02
+  },
+  {
+   "s": "2308",
+   "o": "2307",
+   "b": 0.02
+  },
+  {
+   "s": "2308",
+   "o": "2474",
+   "b": -0.169
+  },
+  {
+   "s": "2311",
+   "o": "2270",
+   "b": -0.099
+  },
+  {
+   "s": "2311",
+   "o": "2294",
+   "b": 0.1
+  },
+  {
+   "s": "2311",
+   "o": "2483",
+   "b": 0.04
+  },
+  {
+   "s": "2473",
+   "o": "2474",
+   "b": 0.02
+  },
+  {
+   "s": "2471",
+   "o": "2323",
+   "b": -0.02
+  },
+  {
+   "s": "2321",
+   "o": "2322",
+   "b": 0.02
+  },
+  {
+   "s": "2322",
+   "o": "2320",
+   "b": -0.156
+  },
+  {
+   "s": "2336",
+   "o": "2482",
+   "b": 0.185
+  },
+  {
+   "s": "2469",
+   "o": "2292",
+   "b": 0.02
+  },
+  {
+   "s": "540",
+   "o": "2333",
+   "b": 0.392
+  },
+  {
+   "s": "2333",
+   "o": "2469",
+   "b": 0.02
+  },
+  {
+   "s": "2330",
+   "o": "2331",
+   "b": 0.08
+  },
+  {
+   "s": "2466",
+   "o": "2472",
+   "b": -0.0
+  },
+  {
+   "s": "2466",
+   "o": "2462",
+   "b": 0.064
+  },
+  {
+   "s": "2466",
+   "o": "2323",
+   "b": 0.06
+  },
+  {
+   "s": "2466",
+   "o": "2322",
+   "b": -0.12
+  },
+  {
+   "s": "2466",
+   "o": "2336",
+   "b": -0.1
+  },
+  {
+   "s": "2466",
+   "o": "2470",
+   "b": 0.035
+  },
+  {
+   "s": "2466",
+   "o": "2317",
+   "b": 0.04
+  },
+  {
+   "s": "2466",
+   "o": "2469",
+   "b": 0.06
+  },
+  {
+   "s": "2466",
+   "o": "2468",
+   "b": 0.0
+  },
+  {
+   "s": "2466",
+   "o": "2333",
+   "b": 0.12
+  },
+  {
+   "s": "2466",
+   "o": "2467",
+   "b": 0.0
+  },
+  {
+   "s": "2466",
+   "o": "2331",
+   "b": -0.06
+  },
+  {
+   "s": "2466",
+   "o": "2465",
+   "b": 0.04
+  },
+  {
+   "s": "2328",
+   "o": "2465",
+   "b": -0.04
+  },
+  {
+   "s": "2328",
+   "o": "2464",
+   "b": -0.0
+  },
+  {
+   "s": "2462",
+   "o": "2311",
+   "b": -0.1
+  },
+  {
+   "s": "2462",
+   "o": "2473",
+   "b": 0.16
+  },
+  {
+   "s": "2462",
+   "o": "2472",
+   "b": -0.119
+  },
+  {
+   "s": "2462",
+   "o": "2463",
+   "b": 0.0
+  }
+ ]
+}

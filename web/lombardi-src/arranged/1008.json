@@ -1,0 +1,1463 @@
+{
+ "networkId": "1008",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "1933",
+   "name": "1986: target of probe in US",
+   "x": 541,
+   "y": 374,
+   "type": "FinalInfo",
+   "lines": [
+    "1986: target of probe in",
+    "US"
+   ]
+  },
+  {
+   "id": "1932",
+   "name": "White House/NSC staff operations",
+   "x": 635,
+   "y": 289,
+   "type": "Institution",
+   "lines": [
+    "White",
+    "House/NSC",
+    "staff",
+    "operations"
+   ]
+  },
+  {
+   "id": "1931",
+   "name": "1982: convicted of arms dealing etc.; sentenced to life",
+   "x": 419,
+   "y": 1435,
+   "type": "FinalInfo",
+   "lines": [
+    "1982: convicted of arms",
+    "dealing etc.; sentenced",
+    "to life"
+   ]
+  },
+  {
+   "id": "1930",
+   "name": "Edwin Wilson CIA 1951-?",
+   "x": 496,
+   "y": 1350,
+   "type": "Person",
+   "lines": [
+    "Edwin",
+    "Wilson",
+    "CIA 1951-?"
+   ]
+  },
+  {
+   "id": "1929",
+   "name": "Arcadia Ltd. - Liberia -",
+   "x": 568,
+   "y": 1241,
+   "type": "Institution",
+   "lines": [
+    "Arcadia",
+    "Ltd.",
+    "- Liberia -"
+   ]
+  },
+  {
+   "id": "1928",
+   "name": "Theodore Shackley CIA 1951-79",
+   "x": 484,
+   "y": 1160,
+   "type": "Person",
+   "lines": [
+    "Theodore",
+    "Shackley",
+    "CIA 1951-79"
+   ]
+  },
+  {
+   "id": "1927",
+   "name": "1989: forced to resign post",
+   "x": 214,
+   "y": 1078,
+   "type": "FinalInfo",
+   "lines": [
+    "1989: forced to resign",
+    "post"
+   ]
+  },
+  {
+   "id": "1926",
+   "name": "Gen. Richard Secord (USAF) dep asst sec Defence 1981-3",
+   "x": 401,
+   "y": 1071,
+   "type": "Person",
+   "lines": [
+    "Gen. Richard Secord",
+    "(USAF)",
+    "dep asst sec",
+    "Defence 1981-3"
+   ]
+  },
+  {
+   "id": "1925",
+   "name": "1983: plead guilty to fraud; finded; paid $ 10 k",
+   "x": 369,
+   "y": 914,
+   "type": "FinalInfo",
+   "lines": [
+    "1983: plead guilty to",
+    "fraud; finded; paid $ 10",
+    "k"
+   ]
+  },
+  {
+   "id": "1924",
+   "name": "Security Systems International - Bermuda -",
+   "x": 574,
+   "y": 1078,
+   "type": "Institution",
+   "lines": [
+    "Security",
+    "Systems",
+    "International",
+    "- Bermuda -"
+   ]
+  },
+  {
+   "id": "1923",
+   "name": "Thomas Clines CIA 1949-78",
+   "x": 534,
+   "y": 964,
+   "type": "Person",
+   "lines": [
+    "Thomas",
+    "Clines",
+    "CIA 1949-78"
+   ]
+  },
+  {
+   "id": "1922",
+   "name": "1983: plead guilty to fraud; finded; paid $ 3 mil+",
+   "x": 559,
+   "y": 868,
+   "type": "FinalInfo",
+   "lines": [
+    "1983: plead guilty to",
+    "fraud; finded; paid $ 3",
+    "mil+"
+   ]
+  },
+  {
+   "id": "1921",
+   "name": "Egyptian American Transport Service Co. - Va -",
+   "x": 696,
+   "y": 935,
+   "type": "Institution",
+   "lines": [
+    "Egyptian",
+    "American",
+    "Transport",
+    "Service Co.",
+    "- Va -"
+   ]
+  },
+  {
+   "id": "1920",
+   "name": "George Selman",
+   "x": 842,
+   "y": 958,
+   "type": "Person",
+   "lines": [
+    "George",
+    "Selman"
+   ]
+  },
+  {
+   "id": "1919",
+   "name": "Southern Air Transport - Miami -",
+   "x": 850,
+   "y": 828,
+   "type": "Institution",
+   "lines": [
+    "Southern",
+    "Air",
+    "Transport",
+    "- Miami -"
+   ]
+  },
+  {
+   "id": "1918",
+   "name": "Evergreen International Airlines - Marana AZ -",
+   "x": 762,
+   "y": 789,
+   "type": "Institution",
+   "lines": [
+    "Evergreen",
+    "International",
+    "Airlines",
+    "- Marana AZ -"
+   ]
+  },
+  {
+   "id": "1917",
+   "name": "David Gann",
+   "x": 811,
+   "y": 713,
+   "type": "Person",
+   "lines": [
+    "David",
+    "Gann"
+   ]
+  },
+  {
+   "id": "1916",
+   "name": "Robert Rase",
+   "x": 925,
+   "y": 897,
+   "type": "Person",
+   "lines": [
+    "Robert",
+    "Rase"
+   ]
+  },
+  {
+   "id": "1915",
+   "name": "1984: bankrupt",
+   "x": 583,
+   "y": 587,
+   "type": "FinalInfo",
+   "lines": [
+    "1984: bankrupt"
+   ]
+  },
+  {
+   "id": "1914",
+   "name": "Republic Bank - Kansas City -",
+   "x": 711,
+   "y": 639,
+   "type": "Institution",
+   "lines": [
+    "Republic",
+    "Bank",
+    "- Kansas City -"
+   ]
+  },
+  {
+   "id": "1913",
+   "name": "1983: bankrupt",
+   "x": 939,
+   "y": 976,
+   "type": "FinalInfo",
+   "lines": [
+    "1983: bankrupt"
+   ]
+  },
+  {
+   "id": "1912",
+   "name": "Mansoor Rasnavad",
+   "x": 825,
+   "y": 895,
+   "type": "Person",
+   "lines": [
+    "Mansoor",
+    "Rasnavad"
+   ]
+  },
+  {
+   "id": "1911",
+   "name": "1989: failed; net worth $ 63 mil",
+   "x": 1082,
+   "y": 1085,
+   "type": "FinalInfo",
+   "lines": [
+    "1989: failed; net worth",
+    "$ 63 mil"
+   ]
+  },
+  {
+   "id": "570",
+   "name": "Ruben Marquez",
+   "x": 1217,
+   "y": 1094,
+   "type": "Person",
+   "lines": [
+    "Ruben",
+    "Marquez"
+   ]
+  },
+  {
+   "id": "1910",
+   "name": "Coronado Savings & Loan - Kansas City -",
+   "x": 1195,
+   "y": 936,
+   "type": "Institution",
+   "lines": [
+    "Coronado",
+    "Savings &",
+    "Loan",
+    "- Kansas City -"
+   ]
+  },
+  {
+   "id": "1909",
+   "name": "1989: collapsed",
+   "x": 553,
+   "y": 683,
+   "type": "FinalInfo",
+   "lines": [
+    "1989: collapsed"
+   ]
+  },
+  {
+   "id": "1908",
+   "name": "Utica National Bank - Tulsa -",
+   "x": 674,
+   "y": 727,
+   "type": "Institution",
+   "lines": [
+    "Utica",
+    "National",
+    "Bank",
+    "- Tulsa -"
+   ]
+  },
+  {
+   "id": "1907",
+   "name": "Sherbrook Inc. - New York -",
+   "x": 1385,
+   "y": 1009,
+   "type": "Institution",
+   "lines": [
+    "Sherbrook",
+    "Inc.",
+    "- New York -"
+   ]
+  },
+  {
+   "id": "1906",
+   "name": "Arab International Bank - Riyadh -",
+   "x": 1061,
+   "y": 967,
+   "type": "Institution",
+   "lines": [
+    "Arab",
+    "International",
+    "Bank",
+    "- Riyadh -"
+   ]
+  },
+  {
+   "id": "1905",
+   "name": "Int'l Mgmt & Trust - Panama -",
+   "x": 1577,
+   "y": 1454,
+   "type": "Institution",
+   "lines": [
+    "Int'l",
+    "Mgmt &",
+    "Trust",
+    "- Panama -"
+   ]
+  },
+  {
+   "id": "577",
+   "name": "Steve Samos",
+   "x": 1525,
+   "y": 1353,
+   "type": "Person",
+   "lines": [
+    "Steve",
+    "Samos"
+   ]
+  },
+  {
+   "id": "1904",
+   "name": "1987: convicted of conspiracy",
+   "x": 1786,
+   "y": 836,
+   "type": "FinalInfo",
+   "lines": [
+    "1987: convicted of",
+    "conspiracy"
+   ]
+  },
+  {
+   "id": "563",
+   "name": "Sam Daily",
+   "x": 1631,
+   "y": 841,
+   "type": "Person",
+   "lines": [
+    "Sam",
+    "Daily"
+   ]
+  },
+  {
+   "id": "1903",
+   "name": "1990: plead guilty to fraud",
+   "x": 1777,
+   "y": 745,
+   "type": "FinalInfo",
+   "lines": [
+    "1990: plead guilty to",
+    "fraud"
+   ]
+  },
+  {
+   "id": "564",
+   "name": "Franklin Winkler",
+   "x": 1627,
+   "y": 774,
+   "type": "Person",
+   "lines": [
+    "Franklin",
+    "Winkler"
+   ]
+  },
+  {
+   "id": "1902",
+   "name": "1984: collapsed",
+   "x": 1758,
+   "y": 937,
+   "type": "FinalInfo",
+   "lines": [
+    "1984: collapsed"
+   ]
+  },
+  {
+   "id": "1901",
+   "name": "Rexford State Bank - Kansas -",
+   "x": 1607,
+   "y": 915,
+   "type": "Institution",
+   "lines": [
+    "Rexford",
+    "State",
+    "Bank",
+    "- Kansas -"
+   ]
+  },
+  {
+   "id": "1900",
+   "name": "1989: indicted for fraud; fled to Israel",
+   "x": 1725,
+   "y": 1051,
+   "type": "FinalInfo",
+   "lines": [
+    "1989: indicted for",
+    "fraud; fled to Israel"
+   ]
+  },
+  {
+   "id": "565",
+   "name": "Leslie Winkler",
+   "x": 1575,
+   "y": 1026,
+   "type": "Person",
+   "lines": [
+    "Leslie",
+    "Winkler"
+   ]
+  },
+  {
+   "id": "1899",
+   "name": "c. 1978: indicted for racketeering",
+   "x": 1764,
+   "y": 1230,
+   "type": "FinalInfo",
+   "lines": [
+    "c. 1978: indicted for",
+    "racketeering"
+   ]
+  },
+  {
+   "id": "566",
+   "name": "Lawrence Iorizzo",
+   "x": 1634,
+   "y": 1168,
+   "type": "Person",
+   "lines": [
+    "Lawrence",
+    "Iorizzo"
+   ]
+  },
+  {
+   "id": "1898",
+   "name": "Houston Holdings - Panama -",
+   "x": 1494,
+   "y": 1218,
+   "type": "Institution",
+   "lines": [
+    "Houston",
+    "Holdings",
+    "- Panama -"
+   ]
+  },
+  {
+   "id": "1897",
+   "name": "1989: plead guilty to fraud; paid $ 10 mil",
+   "x": 1208,
+   "y": 1192,
+   "type": "FinalInfo",
+   "lines": [
+    "1989: plead guilty to",
+    "fraud; paid $ 10 mil"
+   ]
+  },
+  {
+   "id": "576",
+   "name": "Mario Renda",
+   "x": 1228,
+   "y": 1032,
+   "type": "Person",
+   "lines": [
+    "Mario",
+    "Renda"
+   ]
+  },
+  {
+   "id": "1896",
+   "name": "Central National Bank - New York -",
+   "x": 1402,
+   "y": 1095,
+   "type": "Institution",
+   "lines": [
+    "Central",
+    "National",
+    "Bank",
+    "- New York -"
+   ]
+  },
+  {
+   "id": "1895",
+   "name": "1983: target of probe in US",
+   "x": 1450,
+   "y": 947,
+   "type": "FinalInfo",
+   "lines": [
+    "1983: target of probe in",
+    "US"
+   ]
+  },
+  {
+   "id": "1894",
+   "name": "1978: FBI opens racketeering probe",
+   "x": 1689,
+   "y": 298,
+   "type": "FinalInfo",
+   "lines": [
+    "1978: FBI opens",
+    "racketeering probe"
+   ]
+  },
+  {
+   "id": "1893",
+   "name": "Tropicana Casino - Vegas -",
+   "x": 1595,
+   "y": 378,
+   "type": "Institution",
+   "lines": [
+    "Tropicana",
+    "Casino",
+    "- Vegas -"
+   ]
+  },
+  {
+   "id": "1892",
+   "name": "1983: convicted of basketeering",
+   "x": 1647,
+   "y": 477,
+   "type": "FinalInfo",
+   "lines": [
+    "1983: convicted of",
+    "basketeering"
+   ]
+  },
+  {
+   "id": "1891",
+   "name": "1983: convicted of skimming casinos",
+   "x": 1646,
+   "y": 578,
+   "type": "FinalInfo",
+   "lines": [
+    "1983: convicted of",
+    "skimming casinos"
+   ]
+  },
+  {
+   "id": "539",
+   "name": "Carl Caruso",
+   "x": 1495,
+   "y": 615,
+   "type": "Person",
+   "lines": [
+    "Carl",
+    "Caruso"
+   ]
+  },
+  {
+   "id": "1890",
+   "name": "Carl Civella",
+   "x": 1485,
+   "y": 513,
+   "type": "Person",
+   "lines": [
+    "Carl",
+    "Civella"
+   ]
+  },
+  {
+   "id": "537",
+   "name": "Carmen Civella",
+   "x": 1400,
+   "y": 572,
+   "type": "Person",
+   "lines": [
+    "Carmen",
+    "Civella"
+   ]
+  },
+  {
+   "id": "1889",
+   "name": "First United Fund - NY -",
+   "x": 1311,
+   "y": 907,
+   "type": "Institution",
+   "lines": [
+    "First",
+    "United",
+    "Fund",
+    "- NY -"
+   ]
+  },
+  {
+   "id": "572",
+   "name": "Peter Wright",
+   "x": 1313,
+   "y": 590,
+   "type": "Person",
+   "lines": [
+    "Peter",
+    "Wright"
+   ]
+  },
+  {
+   "id": "1888",
+   "name": "Haiku Holdings - Honolulu -",
+   "x": 1443,
+   "y": 860,
+   "type": "Institution",
+   "lines": [
+    "Haiku",
+    "Holdings",
+    "- Honolulu -"
+   ]
+  },
+  {
+   "id": "560",
+   "name": "Owen Cudney",
+   "x": 1360,
+   "y": 728,
+   "type": "Person",
+   "lines": [
+    "Owen",
+    "Cudney"
+   ]
+  },
+  {
+   "id": "1887",
+   "name": "1984: convicted of bribery & pimping; served 16 months 1989: sued by FDIC",
+   "x": 1074,
+   "y": 508,
+   "type": "FinalInfo",
+   "lines": [
+    "1984: convicted of",
+    "bribery & pimping;",
+    "served 16 months 1989:",
+    "sued by FDIC"
+   ]
+  },
+  {
+   "id": "1886",
+   "name": "Samuel Doe r. Liberia 1980-90",
+   "x": 969,
+   "y": 676,
+   "type": "Person",
+   "lines": [
+    "Samuel",
+    "Doe",
+    "r. Liberia",
+    "1980-90"
+   ]
+  },
+  {
+   "id": "1885",
+   "name": "Anthony Russo",
+   "x": 1099,
+   "y": 675,
+   "type": "Person",
+   "lines": [
+    "Anthony",
+    "Russo"
+   ]
+  },
+  {
+   "id": "1884",
+   "name": "1984: collapsed; net worth -$20 mil",
+   "x": 1403,
+   "y": 676,
+   "type": "FinalInfo",
+   "lines": [
+    "1984: collapsed; net",
+    "worth -$20 mil"
+   ]
+  },
+  {
+   "id": "1883",
+   "name": "1983: died in mysterious car crash",
+   "x": 1132,
+   "y": 866,
+   "type": "FinalInfo",
+   "lines": [
+    "1983: died in mysterious",
+    "car crash"
+   ]
+  },
+  {
+   "id": "557",
+   "name": "William Lemaster",
+   "x": 1130,
+   "y": 764,
+   "type": "Person",
+   "lines": [
+    "William",
+    "Lemaster"
+   ]
+  },
+  {
+   "id": "1882",
+   "name": "Global International Airways - Hongkong -",
+   "x": 804,
+   "y": 607,
+   "type": "Institution",
+   "lines": [
+    "Global",
+    "International",
+    "Airways",
+    "- Hongkong -"
+   ]
+  },
+  {
+   "id": "1881",
+   "name": "Race Aviation - Miami -",
+   "x": 693,
+   "y": 420,
+   "type": "Institution",
+   "lines": [
+    "Race",
+    "Aviation",
+    "- Miami -"
+   ]
+  },
+  {
+   "id": "1880",
+   "name": "Fariborz Azima",
+   "x": 842,
+   "y": 537,
+   "type": "Person",
+   "lines": [
+    "Fariborz",
+    "Azima"
+   ]
+  },
+  {
+   "id": "543",
+   "name": "Farzin Azima",
+   "x": 839,
+   "y": 464,
+   "type": "Person",
+   "lines": [
+    "Farzin",
+    "Azima"
+   ]
+  },
+  {
+   "id": "1879",
+   "name": "1985: sued by FDIC; settled",
+   "x": 1008,
+   "y": 428,
+   "type": "FinalInfo",
+   "lines": [
+    "1985: sued by FDIC;",
+    "settled"
+   ]
+  },
+  {
+   "id": "1878",
+   "name": "1989: bankrupt",
+   "x": 922,
+   "y": 252,
+   "type": "FinalInfo",
+   "lines": [
+    "1989: bankrupt"
+   ]
+  },
+  {
+   "id": "1877",
+   "name": "Capitol Air - Smyrna TN -",
+   "x": 960,
+   "y": 366,
+   "type": "Institution",
+   "lines": [
+    "Capitol",
+    "Air",
+    "- Smyrna TN -"
+   ]
+  },
+  {
+   "id": "540",
+   "name": "Farhad Azima",
+   "x": 1008,
+   "y": 569,
+   "type": "Person",
+   "lines": [
+    "Farhad",
+    "Azima"
+   ]
+  },
+  {
+   "id": "1876",
+   "name": "Global International Airways - Kansas City -",
+   "x": 957,
+   "y": 769,
+   "type": "Institution",
+   "lines": [
+    "Global",
+    "International",
+    "Airways",
+    "- Kansas City -"
+   ]
+  },
+  {
+   "id": "1875",
+   "name": "jat fuel brokerage",
+   "x": 1113,
+   "y": 591,
+   "type": "Institution",
+   "lines": [
+    "jat",
+    "fuel",
+    "brokerage"
+   ]
+  },
+  {
+   "id": "1874",
+   "name": "Jay Finn",
+   "x": 1114,
+   "y": 408,
+   "type": "Person",
+   "lines": [
+    "Jay",
+    "Finn"
+   ]
+  },
+  {
+   "id": "1873",
+   "name": "1984: bankrupt; net work -$197 mil",
+   "x": 1127,
+   "y": 118,
+   "type": "FinalInfo",
+   "lines": [
+    "1984: bankrupt; net work",
+    "-$197 mil"
+   ]
+  },
+  {
+   "id": "533",
+   "name": "Joey \"Doves\" Aiuppa",
+   "x": 1307,
+   "y": 494,
+   "type": "Person",
+   "lines": [
+    "Joey \"Doves\"",
+    "Aiuppa"
+   ]
+  },
+  {
+   "id": "1872",
+   "name": "1988: bankrupt; net workth -$117 mil",
+   "x": 1474,
+   "y": 348,
+   "type": "FinalInfo",
+   "lines": [
+    "1988: bankrupt; net",
+    "workth -$117 mil"
+   ]
+  },
+  {
+   "id": "1871",
+   "name": "Indian Springs State Bank - Kansas City -",
+   "x": 1258,
+   "y": 674,
+   "type": "Institution",
+   "lines": [
+    "Indian",
+    "Springs",
+    "State",
+    "Bank",
+    "- Kansas City -"
+   ]
+  },
+  {
+   "id": "532",
+   "name": "Allen Dorfman",
+   "x": 1354,
+   "y": 338,
+   "type": "Person",
+   "lines": [
+    "Allen",
+    "Dorfman"
+   ]
+  },
+  {
+   "id": "531",
+   "name": "Morris Shenker",
+   "x": 1137,
+   "y": 250,
+   "type": "Person",
+   "lines": [
+    "Morris",
+    "Shenker"
+   ]
+  },
+  {
+   "id": "1870",
+   "name": "Dunes hotel & Casino - Vegas -",
+   "x": 1321,
+   "y": 427,
+   "type": "Institution",
+   "lines": [
+    "Dunes",
+    "hotel &",
+    "Casino",
+    "- Vegas -"
+   ]
+  },
+  {
+   "id": "1869",
+   "name": "Teamsters Central States Pension Fund",
+   "x": 1269,
+   "y": 281,
+   "type": "Institution",
+   "lines": [
+    "Teamsters",
+    "Central",
+    "States",
+    "Pension",
+    "Fund"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "1933",
+   "o": "1881",
+   "b": 0.16
+  },
+  {
+   "s": "1932",
+   "o": "1881",
+   "b": 0.04
+  },
+  {
+   "s": "1931",
+   "o": "1930",
+   "b": 0.12
+  },
+  {
+   "s": "1930",
+   "o": "1929",
+   "b": -0.04
+  },
+  {
+   "s": "1929",
+   "o": "1924",
+   "b": 0.12
+  },
+  {
+   "s": "1928",
+   "o": "1924",
+   "b": -0.373
+  },
+  {
+   "s": "1927",
+   "o": "1926",
+   "b": -0.02
+  },
+  {
+   "s": "1926",
+   "o": "1924",
+   "b": 0.061
+  },
+  {
+   "s": "1925",
+   "o": "1923",
+   "b": -0.02
+  },
+  {
+   "s": "1924",
+   "o": "1921",
+   "b": 0.1
+  },
+  {
+   "s": "1923",
+   "o": "1924",
+   "b": 0.1
+  },
+  {
+   "s": "1923",
+   "o": "1921",
+   "b": 0.0
+  },
+  {
+   "s": "1922",
+   "o": "1921",
+   "b": -0.208
+  },
+  {
+   "s": "1920",
+   "o": "1876",
+   "b": -0.04
+  },
+  {
+   "s": "1919",
+   "o": "1876",
+   "b": 0.06
+  },
+  {
+   "s": "1918",
+   "o": "1876",
+   "b": -0.0
+  },
+  {
+   "s": "1917",
+   "o": "1876",
+   "b": -0.0
+  },
+  {
+   "s": "1916",
+   "o": "1876",
+   "b": -0.1
+  },
+  {
+   "s": "1915",
+   "o": "1914",
+   "b": 0.04
+  },
+  {
+   "s": "1914",
+   "o": "1876",
+   "b": 0.06
+  },
+  {
+   "s": "1913",
+   "o": "1876",
+   "b": 0.1
+  },
+  {
+   "s": "1912",
+   "o": "1876",
+   "b": -0.14
+  },
+  {
+   "s": "1911",
+   "o": "1910",
+   "b": -0.16
+  },
+  {
+   "s": "570",
+   "o": "1910",
+   "b": 0.0
+  },
+  {
+   "s": "1910",
+   "o": "1876",
+   "b": 0.02
+  },
+  {
+   "s": "1910",
+   "o": "1888",
+   "b": -0.0
+  },
+  {
+   "s": "1909",
+   "o": "1908",
+   "b": -0.02
+  },
+  {
+   "s": "1908",
+   "o": "1876",
+   "b": -0.14
+  },
+  {
+   "s": "1907",
+   "o": "1888",
+   "b": 0.06
+  },
+  {
+   "s": "1906",
+   "o": "1876",
+   "b": -0.06
+  },
+  {
+   "s": "577",
+   "o": "1905",
+   "b": -0.04
+  },
+  {
+   "s": "577",
+   "o": "1898",
+   "b": -0.12
+  },
+  {
+   "s": "1904",
+   "o": "563",
+   "b": 0.0
+  },
+  {
+   "s": "563",
+   "o": "1888",
+   "b": -0.06
+  },
+  {
+   "s": "1903",
+   "o": "564",
+   "b": -0.1
+  },
+  {
+   "s": "564",
+   "o": "1888",
+   "b": 0.127
+  },
+  {
+   "s": "1902",
+   "o": "1901",
+   "b": -0.02
+  },
+  {
+   "s": "1901",
+   "o": "1888",
+   "b": -0.0
+  },
+  {
+   "s": "1900",
+   "o": "565",
+   "b": 0.12
+  },
+  {
+   "s": "565",
+   "o": "1888",
+   "b": -0.04
+  },
+  {
+   "s": "1899",
+   "o": "566",
+   "b": -0.22
+  },
+  {
+   "s": "566",
+   "o": "565",
+   "b": 0.04
+  },
+  {
+   "s": "566",
+   "o": "1898",
+   "b": -0.08
+  },
+  {
+   "s": "1897",
+   "o": "576",
+   "b": -0.04
+  },
+  {
+   "s": "576",
+   "o": "1907",
+   "b": 0.08
+  },
+  {
+   "s": "576",
+   "o": "1906",
+   "b": 0.119
+  },
+  {
+   "s": "576",
+   "o": "1889",
+   "b": 0.06
+  },
+  {
+   "s": "1896",
+   "o": "1898",
+   "b": -0.02
+  },
+  {
+   "s": "1895",
+   "o": "1889",
+   "b": -0.12
+  },
+  {
+   "s": "1894",
+   "o": "1893",
+   "b": -0.0
+  },
+  {
+   "s": "1892",
+   "o": "1890",
+   "b": 0.0
+  },
+  {
+   "s": "1891",
+   "o": "539",
+   "b": -0.08
+  },
+  {
+   "s": "539",
+   "o": "1871",
+   "b": -0.08
+  },
+  {
+   "s": "1890",
+   "o": "1893",
+   "b": 0.1
+  },
+  {
+   "s": "1890",
+   "o": "539",
+   "b": -0.12
+  },
+  {
+   "s": "1890",
+   "o": "537",
+   "b": 0.08
+  },
+  {
+   "s": "1889",
+   "o": "1910",
+   "b": 0.285
+  },
+  {
+   "s": "1889",
+   "o": "1896",
+   "b": 0.0
+  },
+  {
+   "s": "1889",
+   "o": "1871",
+   "b": -0.147
+  },
+  {
+   "s": "572",
+   "o": "1871",
+   "b": 0.04
+  },
+  {
+   "s": "560",
+   "o": "1871",
+   "b": -0.02
+  },
+  {
+   "s": "1887",
+   "o": "1885",
+   "b": 0.06
+  },
+  {
+   "s": "1885",
+   "o": "1876",
+   "b": 0.08
+  },
+  {
+   "s": "1885",
+   "o": "1886",
+   "b": -0.188
+  },
+  {
+   "s": "1885",
+   "o": "1871",
+   "b": 0.04
+  },
+  {
+   "s": "1884",
+   "o": "1871",
+   "b": -0.04
+  },
+  {
+   "s": "1883",
+   "o": "557",
+   "b": 0.0
+  },
+  {
+   "s": "557",
+   "o": "1876",
+   "b": -0.1
+  },
+  {
+   "s": "557",
+   "o": "1871",
+   "b": 0.099
+  },
+  {
+   "s": "1880",
+   "o": "1881",
+   "b": 0.02
+  },
+  {
+   "s": "1880",
+   "o": "1876",
+   "b": 0.08
+  },
+  {
+   "s": "1880",
+   "o": "540",
+   "b": 0.02
+  },
+  {
+   "s": "543",
+   "o": "1882",
+   "b": 0.25
+  },
+  {
+   "s": "543",
+   "o": "1881",
+   "b": 0.02
+  },
+  {
+   "s": "543",
+   "o": "540",
+   "b": -0.06
+  },
+  {
+   "s": "1879",
+   "o": "540",
+   "b": -0.168
+  },
+  {
+   "s": "1878",
+   "o": "1877",
+   "b": 0.08
+  },
+  {
+   "s": "540",
+   "o": "1876",
+   "b": -0.16
+  },
+  {
+   "s": "540",
+   "o": "1877",
+   "b": -0.06
+  },
+  {
+   "s": "540",
+   "o": "1871",
+   "b": 0.229
+  },
+  {
+   "s": "1876",
+   "o": "1921",
+   "b": -0.1
+  },
+  {
+   "s": "1876",
+   "o": "1886",
+   "b": 0.08
+  },
+  {
+   "s": "1876",
+   "o": "1882",
+   "b": -0.084
+  },
+  {
+   "s": "1876",
+   "o": "1875",
+   "b": 0.013
+  },
+  {
+   "s": "1874",
+   "o": "1875",
+   "b": 0.02
+  },
+  {
+   "s": "1873",
+   "o": "531",
+   "b": 0.0
+  },
+  {
+   "s": "533",
+   "o": "532",
+   "b": -0.18
+  },
+  {
+   "s": "1872",
+   "o": "1870",
+   "b": 0.036
+  },
+  {
+   "s": "1871",
+   "o": "1890",
+   "b": 0.058
+  },
+  {
+   "s": "1871",
+   "o": "537",
+   "b": -0.105
+  },
+  {
+   "s": "1871",
+   "o": "1888",
+   "b": 0.02
+  },
+  {
+   "s": "1871",
+   "o": "1876",
+   "b": 0.06
+  },
+  {
+   "s": "1871",
+   "o": "1875",
+   "b": 0.14
+  },
+  {
+   "s": "1871",
+   "o": "533",
+   "b": 0.617
+  },
+  {
+   "s": "1871",
+   "o": "1870",
+   "b": 0.02
+  },
+  {
+   "s": "532",
+   "o": "1869",
+   "b": 0.06
+  },
+  {
+   "s": "531",
+   "o": "1874",
+   "b": -0.021
+  },
+  {
+   "s": "1869",
+   "o": "531",
+   "b": 0.04
+  },
+  {
+   "s": "1869",
+   "o": "1870",
+   "b": 0.08
+  }
+ ]
+}

@@ -1,0 +1,667 @@
+{
+ "networkId": "1027",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "3260",
+   "name": "Smitty Vosko",
+   "x": 849,
+   "y": 120,
+   "type": "Person",
+   "lines": [
+    "Smitty",
+    "Vosko"
+   ]
+  },
+  {
+   "id": "3259",
+   "name": "Peter Shaddick",
+   "x": 651,
+   "y": 219,
+   "type": "Person",
+   "lines": [
+    "Peter",
+    "Shaddick"
+   ]
+  },
+  {
+   "id": "12067",
+   "name": "Bayoil Bahamas",
+   "x": 831,
+   "y": 370,
+   "type": "Institution",
+   "lines": [
+    "Bayoil",
+    "Bahamas"
+   ]
+  },
+  {
+   "id": "5236",
+   "name": "?/3",
+   "x": 1043,
+   "y": 569,
+   "type": "Person"
+  },
+  {
+   "id": "230",
+   "name": "Carlos Cardoen",
+   "x": 954,
+   "y": 332,
+   "type": "Person",
+   "lines": [
+    "Carlos",
+    "Cardoen"
+   ]
+  },
+  {
+   "id": "12060",
+   "name": "Cardoen",
+   "x": 845,
+   "y": 598,
+   "type": "Institution",
+   "lines": [
+    "Cardoen"
+   ]
+  },
+  {
+   "id": "12057",
+   "name": "Bay Inds",
+   "x": 686,
+   "y": 679,
+   "type": "Institution",
+   "lines": [
+    "Bay",
+    "Inds"
+   ]
+  },
+  {
+   "id": "3252",
+   "name": "Anees Wadi",
+   "x": 452,
+   "y": 571,
+   "type": "Person",
+   "lines": [
+    "Anees",
+    "Wadi"
+   ]
+  },
+  {
+   "id": "2107",
+   "name": "Roy Ricks",
+   "x": 150,
+   "y": 731,
+   "type": "Person",
+   "lines": [
+    "Roy",
+    "Ricks"
+   ]
+  },
+  {
+   "id": "12053",
+   "name": "Meed Intl",
+   "x": 369,
+   "y": 753,
+   "type": "Institution",
+   "lines": [
+    "Meed",
+    "Intl"
+   ]
+  },
+  {
+   "id": "12050",
+   "name": "David Chalmers Jr",
+   "x": 827,
+   "y": 1013,
+   "type": "Person",
+   "lines": [
+    "David",
+    "Chalmers Jr"
+   ]
+  },
+  {
+   "id": "12047",
+   "name": "Coral",
+   "x": 466,
+   "y": 1031,
+   "type": "Institution",
+   "lines": [
+    "Coral"
+   ]
+  },
+  {
+   "id": "12045",
+   "name": "David Chalmers Sr",
+   "x": 595,
+   "y": 1198,
+   "type": "Person",
+   "lines": [
+    "David",
+    "Chalmers Sr"
+   ]
+  },
+  {
+   "id": "12043",
+   "name": "Iraq Govt",
+   "x": 682,
+   "y": 852,
+   "type": "Institution",
+   "lines": [
+    "Iraq",
+    "Govt"
+   ]
+  },
+  {
+   "id": "2486",
+   "name": "[1]",
+   "x": 610,
+   "y": 1442,
+   "type": "Institution",
+   "lines": [
+    "[1]"
+   ]
+  },
+  {
+   "id": "12040",
+   "name": "Coastal",
+   "x": 697,
+   "y": 1148,
+   "type": "Institution",
+   "lines": [
+    "Coastal"
+   ]
+  },
+  {
+   "id": "3263",
+   "name": "Oscar Wyatt",
+   "x": 817,
+   "y": 1372,
+   "type": "Person",
+   "lines": [
+    "Oscar",
+    "Wyatt"
+   ]
+  },
+  {
+   "id": "3265",
+   "name": "Michael Linehan",
+   "x": 1292,
+   "y": 1451,
+   "type": "Person",
+   "lines": [
+    "Michael",
+    "Linehan"
+   ]
+  },
+  {
+   "id": "12036",
+   "name": "Steve Wyatt",
+   "x": 1053,
+   "y": 1353,
+   "type": "Person",
+   "lines": [
+    "Steve",
+    "Wyatt"
+   ]
+  },
+  {
+   "id": "2706",
+   "name": "?/2",
+   "x": 1431,
+   "y": 1415,
+   "type": "Person"
+  },
+  {
+   "id": "12032",
+   "name": "Delaney Petro",
+   "x": 1277,
+   "y": 1182,
+   "type": "Institution",
+   "lines": [
+    "Delaney",
+    "Petro"
+   ]
+  },
+  {
+   "id": "3270",
+   "name": "Manuel Rojas",
+   "x": 1170,
+   "y": 243,
+   "type": "Person",
+   "lines": [
+    "Manuel",
+    "Rojas"
+   ]
+  },
+  {
+   "id": "12028",
+   "name": "Indonesia",
+   "x": 1330,
+   "y": 391,
+   "type": "Institution",
+   "lines": [
+    "Indonesia"
+   ]
+  },
+  {
+   "id": "12026",
+   "name": "Bayoil USA",
+   "x": 994,
+   "y": 758,
+   "type": "Institution",
+   "lines": [
+    "Bayoil",
+    "USA"
+   ]
+  },
+  {
+   "id": "12024",
+   "name": "PR Refinery",
+   "x": 1687,
+   "y": 715,
+   "type": "Institution",
+   "lines": [
+    "PR",
+    "Refinery"
+   ]
+  },
+  {
+   "id": "12022",
+   "name": "E&Y",
+   "x": 1427,
+   "y": 542,
+   "type": "Institution",
+   "lines": [
+    "E&Y"
+   ]
+  },
+  {
+   "id": "12020",
+   "name": "Bank Bruxels Lambt",
+   "x": 1599,
+   "y": 504,
+   "type": "Institution",
+   "lines": [
+    "Bank",
+    "Bruxels",
+    "Lambt"
+   ]
+  },
+  {
+   "id": "12018",
+   "name": "Swiss Bank Corp",
+   "x": 1746,
+   "y": 982,
+   "type": "Institution",
+   "lines": [
+    "Swiss",
+    "Bank",
+    "Corp"
+   ]
+  },
+  {
+   "id": "12016",
+   "name": "Skop Bank",
+   "x": 1716,
+   "y": 432,
+   "type": "Institution",
+   "lines": [
+    "Skop",
+    "Bank"
+   ]
+  },
+  {
+   "id": "12014",
+   "name": "Chase",
+   "x": 1850,
+   "y": 723,
+   "type": "Institution",
+   "lines": [
+    "Chase"
+   ]
+  },
+  {
+   "id": "12012",
+   "name": "Arochem Caymans",
+   "x": 1801,
+   "y": 569,
+   "type": "Institution",
+   "lines": [
+    "Arochem",
+    "Caymans"
+   ]
+  },
+  {
+   "id": "12010",
+   "name": "Vincent Dispennza",
+   "x": 1549,
+   "y": 357,
+   "type": "Person",
+   "lines": [
+    "Vincent",
+    "Dispennza"
+   ]
+  },
+  {
+   "id": "12008",
+   "name": "Banque Indosuez",
+   "x": 1596,
+   "y": 940,
+   "type": "Institution",
+   "lines": [
+    "Banque",
+    "Indosuez"
+   ]
+  },
+  {
+   "id": "12006",
+   "name": "Jos Shepard",
+   "x": 1827,
+   "y": 870,
+   "type": "Person",
+   "lines": [
+    "Jos",
+    "Shepard"
+   ]
+  },
+  {
+   "id": "12003",
+   "name": "Arochem",
+   "x": 1443,
+   "y": 762,
+   "type": "Institution",
+   "lines": [
+    "Arochem"
+   ]
+  },
+  {
+   "id": "12001",
+   "name": "Roy W \"Will\" Harris",
+   "x": 1242,
+   "y": 953,
+   "type": "Person",
+   "lines": [
+    "Roy W \"Will\"",
+    "Harris"
+   ]
+  },
+  {
+   "id": "356",
+   "name": "?",
+   "x": 1762,
+   "y": 1226,
+   "type": "Person",
+   "lines": [
+    "?"
+   ]
+  },
+  {
+   "id": "11999",
+   "name": "USA Petro",
+   "x": 1508,
+   "y": 1100,
+   "type": "Institution",
+   "lines": [
+    "USA",
+    "Petro"
+   ]
+  },
+  {
+   "id": "12172",
+   "name": "John Moller",
+   "x": 1621,
+   "y": 1340,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Moller"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "3260",
+   "o": "12067",
+   "b": -0.04
+  },
+  {
+   "s": "3259",
+   "o": "12067",
+   "b": 0.08
+  },
+  {
+   "s": "230",
+   "o": "3270",
+   "b": 0.02
+  },
+  {
+   "s": "230",
+   "o": "12060",
+   "b": 0.02
+  },
+  {
+   "s": "12057",
+   "o": "12026",
+   "b": -0.0
+  },
+  {
+   "s": "3252",
+   "o": "12057",
+   "b": 0.08
+  },
+  {
+   "s": "3252",
+   "o": "12053",
+   "b": 0.04
+  },
+  {
+   "s": "2107",
+   "o": "12053",
+   "b": 0.12
+  },
+  {
+   "s": "12050",
+   "o": "12026",
+   "b": -0.06
+  },
+  {
+   "s": "12045",
+   "o": "12050",
+   "b": -0.08
+  },
+  {
+   "s": "12045",
+   "o": "12047",
+   "b": 0.1
+  },
+  {
+   "s": "12045",
+   "o": "2486",
+   "b": -0.08
+  },
+  {
+   "s": "12043",
+   "o": "12026",
+   "b": -0.06
+  },
+  {
+   "s": "12043",
+   "o": "12060",
+   "b": -0.02
+  },
+  {
+   "s": "12043",
+   "o": "12057",
+   "b": 0.04
+  },
+  {
+   "s": "12043",
+   "o": "12053",
+   "b": 0.02
+  },
+  {
+   "s": "12043",
+   "o": "12047",
+   "b": -0.12
+  },
+  {
+   "s": "12043",
+   "o": "12040",
+   "b": 0.02
+  },
+  {
+   "s": "3263",
+   "o": "2486",
+   "b": -0.149
+  },
+  {
+   "s": "3263",
+   "o": "12040",
+   "b": 0.0
+  },
+  {
+   "s": "3265",
+   "o": "12032",
+   "b": -0.06
+  },
+  {
+   "s": "12036",
+   "o": "3263",
+   "b": -0.02
+  },
+  {
+   "s": "12036",
+   "o": "12032",
+   "b": -0.172
+  },
+  {
+   "s": "12032",
+   "o": "2706",
+   "b": -0.1
+  },
+  {
+   "s": "12032",
+   "o": "12001",
+   "b": 0.0
+  },
+  {
+   "s": "12028",
+   "o": "3270",
+   "b": 0.14
+  },
+  {
+   "s": "12026",
+   "o": "12067",
+   "b": -0.1
+  },
+  {
+   "s": "12026",
+   "o": "5236",
+   "b": 0.0
+  },
+  {
+   "s": "12026",
+   "o": "12060",
+   "b": 0.04
+  },
+  {
+   "s": "12026",
+   "o": "12001",
+   "b": -0.194
+  },
+  {
+   "s": "12020",
+   "o": "12003",
+   "b": -0.1
+  },
+  {
+   "s": "12018",
+   "o": "12003",
+   "b": 0.1
+  },
+  {
+   "s": "12016",
+   "o": "12003",
+   "b": -0.06
+  },
+  {
+   "s": "12014",
+   "o": "12003",
+   "b": 0.22
+  },
+  {
+   "s": "12010",
+   "o": "12003",
+   "b": -0.0
+  },
+  {
+   "s": "12008",
+   "o": "12003",
+   "b": 0.433
+  },
+  {
+   "s": "12006",
+   "o": "12003",
+   "b": 0.02
+  },
+  {
+   "s": "12003",
+   "o": "12032",
+   "b": 0.12
+  },
+  {
+   "s": "12003",
+   "o": "12028",
+   "b": -0.04
+  },
+  {
+   "s": "12003",
+   "o": "12026",
+   "b": -0.16
+  },
+  {
+   "s": "12003",
+   "o": "12024",
+   "b": -0.08
+  },
+  {
+   "s": "12003",
+   "o": "12022",
+   "b": 0.04
+  },
+  {
+   "s": "12003",
+   "o": "12012",
+   "b": 0.0
+  },
+  {
+   "s": "12003",
+   "o": "11999",
+   "b": -0.06
+  },
+  {
+   "s": "12001",
+   "o": "12003",
+   "b": -0.258
+  },
+  {
+   "s": "11999",
+   "o": "12001",
+   "b": 0.127
+  },
+  {
+   "s": "11999",
+   "o": "356",
+   "b": -0.052
+  },
+  {
+   "s": "12172",
+   "o": "11999",
+   "b": -0.063
+  }
+ ]
+}

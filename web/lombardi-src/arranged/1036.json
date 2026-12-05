@@ -1,0 +1,580 @@
+{
+ "networkId": "1036",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "14715",
+   "name": "BCCI Hk",
+   "x": 825,
+   "y": 697,
+   "type": "Institution",
+   "lines": [
+    "BCCI",
+    "Hk"
+   ]
+  },
+  {
+   "id": "14713",
+   "name": "Lippo City",
+   "x": 941,
+   "y": 587,
+   "type": "Institution",
+   "lines": [
+    "Lippo",
+    "City"
+   ]
+  },
+  {
+   "id": "14710",
+   "name": "Bk Central Asia",
+   "x": 1078,
+   "y": 456,
+   "type": "Institution",
+   "lines": [
+    "Bk",
+    "Central",
+    "Asia"
+   ]
+  },
+  {
+   "id": "14708",
+   "name": "Salim Liem Group",
+   "x": 1147,
+   "y": 233,
+   "type": "Institution",
+   "lines": [
+    "Salim",
+    "Liem",
+    "Group"
+   ]
+  },
+  {
+   "id": "14706",
+   "name": "Liem S. Liong",
+   "x": 1335,
+   "y": 118,
+   "type": "Person",
+   "lines": [
+    "Liem S.",
+    "Liong"
+   ]
+  },
+  {
+   "id": "14704",
+   "name": "Suharto",
+   "x": 1513,
+   "y": 237,
+   "type": "Person",
+   "lines": [
+    "Suharto"
+   ]
+  },
+  {
+   "id": "14702",
+   "name": "Cent Bk Indonesia",
+   "x": 1470,
+   "y": 458,
+   "type": "Institution",
+   "lines": [
+    "Cent",
+    "Bk",
+    "Indonesia"
+   ]
+  },
+  {
+   "id": "14700",
+   "name": "Mikey Kantor",
+   "x": 1777,
+   "y": 1218,
+   "type": "Person",
+   "lines": [
+    "Mikey",
+    "Kantor"
+   ]
+  },
+  {
+   "id": "14698",
+   "name": "Charles Mannat",
+   "x": 1618,
+   "y": 1406,
+   "type": "Person",
+   "lines": [
+    "Charles",
+    "Mannat"
+   ]
+  },
+  {
+   "id": "14696",
+   "name": "Manatt Phelps",
+   "x": 1561,
+   "y": 1184,
+   "type": "Institution",
+   "lines": [
+    "Manatt",
+    "Phelps"
+   ]
+  },
+  {
+   "id": "14694",
+   "name": "Gov't China",
+   "x": 1850,
+   "y": 613,
+   "type": "Institution",
+   "lines": [
+    "Gov't",
+    "China"
+   ]
+  },
+  {
+   "id": "14692",
+   "name": "China Resources",
+   "x": 1654,
+   "y": 652,
+   "type": "Institution",
+   "lines": [
+    "China",
+    "Resources"
+   ]
+  },
+  {
+   "id": "14690",
+   "name": "John Muney",
+   "x": 1588,
+   "y": 818,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Muney"
+   ]
+  },
+  {
+   "id": "14687",
+   "name": "HK Chinese Bk",
+   "x": 1382,
+   "y": 727,
+   "type": "Institution",
+   "lines": [
+    "HK",
+    "Chinese",
+    "Bk"
+   ]
+  },
+  {
+   "id": "14684",
+   "name": "Lippo US",
+   "x": 1130,
+   "y": 1047,
+   "type": "Institution",
+   "lines": [
+    "Lippo",
+    "US"
+   ]
+  },
+  {
+   "id": "14681",
+   "name": "Lippo Bk",
+   "x": 1342,
+   "y": 981,
+   "type": "Institution",
+   "lines": [
+    "Lippo",
+    "Bk"
+   ]
+  },
+  {
+   "id": "14679",
+   "name": "John Huang",
+   "x": 1282,
+   "y": 1207,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Huang"
+   ]
+  },
+  {
+   "id": "2482",
+   "name": "[5]",
+   "x": 1049,
+   "y": 1453,
+   "type": "Institution",
+   "lines": [
+    "[5]"
+   ]
+  },
+  {
+   "id": "14675",
+   "name": "Hip Hong",
+   "x": 1063,
+   "y": 1221,
+   "type": "Institution",
+   "lines": [
+    "Hip",
+    "Hong"
+   ]
+  },
+  {
+   "id": "14672",
+   "name": "SBA",
+   "x": 503,
+   "y": 345,
+   "type": "Institution",
+   "lines": [
+    "SBA"
+   ]
+  },
+  {
+   "id": "14670",
+   "name": "Vernon Weaver",
+   "x": 638,
+   "y": 294,
+   "type": "Person",
+   "lines": [
+    "Vernon",
+    "Weaver"
+   ]
+  },
+  {
+   "id": "14668",
+   "name": "1st Nat Bk Mena",
+   "x": 391,
+   "y": 715,
+   "type": "Institution",
+   "lines": [
+    "1st",
+    "Nat",
+    "Bk",
+    "Mena"
+   ]
+  },
+  {
+   "id": "2308",
+   "name": "Jackson Stephens",
+   "x": 150,
+   "y": 474,
+   "type": "Person",
+   "lines": [
+    "Jackson",
+    "Stephens"
+   ]
+  },
+  {
+   "id": "2481",
+   "name": "[4]",
+   "x": 339,
+   "y": 521,
+   "type": "Institution",
+   "lines": [
+    "[4]"
+   ]
+  },
+  {
+   "id": "14664",
+   "name": "Lippo Fin Inv",
+   "x": 609,
+   "y": 577,
+   "type": "Institution",
+   "lines": [
+    "Lippo",
+    "Fin",
+    "Inv"
+   ]
+  },
+  {
+   "id": "14662",
+   "name": "Mark Grabmyer",
+   "x": 723,
+   "y": 1385,
+   "type": "Person",
+   "lines": [
+    "Mark",
+    "Grabmyer"
+   ]
+  },
+  {
+   "id": "2277",
+   "name": "[3]",
+   "x": 825,
+   "y": 1199,
+   "type": "Institution",
+   "lines": [
+    "[3]"
+   ]
+  },
+  {
+   "id": "14658",
+   "name": "Tyson",
+   "x": 820,
+   "y": 1028,
+   "type": "Institution",
+   "lines": [
+    "Tyson"
+   ]
+  },
+  {
+   "id": "14656",
+   "name": "Joseph Giroir",
+   "x": 455,
+   "y": 1184,
+   "type": "Person",
+   "lines": [
+    "Joseph",
+    "Giroir"
+   ]
+  },
+  {
+   "id": "2291",
+   "name": "[2]",
+   "x": 645,
+   "y": 1041,
+   "type": "Institution",
+   "lines": [
+    "[2]"
+   ]
+  },
+  {
+   "id": "2468",
+   "name": "[1]",
+   "x": 703,
+   "y": 878,
+   "type": "Institution",
+   "lines": [
+    "[1]"
+   ]
+  },
+  {
+   "id": "14651",
+   "name": "Lippo Group",
+   "x": 985,
+   "y": 847,
+   "type": "Institution",
+   "lines": [
+    "Lippo",
+    "Group"
+   ]
+  },
+  {
+   "id": "14650",
+   "name": "Mochtar Riady",
+   "x": 1118,
+   "y": 693,
+   "type": "Person",
+   "lines": [
+    "Mochtar",
+    "Riady"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "14708",
+   "o": "14710",
+   "b": 0.41
+  },
+  {
+   "s": "14706",
+   "o": "14708",
+   "b": 0.1
+  },
+  {
+   "s": "14704",
+   "o": "14706",
+   "b": 0.04
+  },
+  {
+   "s": "14704",
+   "o": "14702",
+   "b": 0.121
+  },
+  {
+   "s": "14702",
+   "o": "14687",
+   "b": -0.08
+  },
+  {
+   "s": "14700",
+   "o": "14696",
+   "b": -0.02
+  },
+  {
+   "s": "14698",
+   "o": "14696",
+   "b": 0.04
+  },
+  {
+   "s": "14696",
+   "o": "14681",
+   "b": 0.14
+  },
+  {
+   "s": "14694",
+   "o": "14692",
+   "b": -0.045
+  },
+  {
+   "s": "14692",
+   "o": "14687",
+   "b": 0.093
+  },
+  {
+   "s": "14690",
+   "o": "14687",
+   "b": 0.061
+  },
+  {
+   "s": "14681",
+   "o": "14687",
+   "b": -0.218
+  },
+  {
+   "s": "14679",
+   "o": "14684",
+   "b": -0.02
+  },
+  {
+   "s": "14679",
+   "o": "14681",
+   "b": -0.0
+  },
+  {
+   "s": "14679",
+   "o": "14675",
+   "b": -0.06
+  },
+  {
+   "s": "14675",
+   "o": "2482",
+   "b": -0.08
+  },
+  {
+   "s": "14672",
+   "o": "14664",
+   "b": 0.02
+  },
+  {
+   "s": "14670",
+   "o": "14672",
+   "b": 0.247
+  },
+  {
+   "s": "14670",
+   "o": "14664",
+   "b": 0.06
+  },
+  {
+   "s": "2308",
+   "o": "2481",
+   "b": 0.02
+  },
+  {
+   "s": "14664",
+   "o": "14668",
+   "b": -0.1
+  },
+  {
+   "s": "14664",
+   "o": "2481",
+   "b": -0.08
+  },
+  {
+   "s": "14662",
+   "o": "2277",
+   "b": -0.06
+  },
+  {
+   "s": "2277",
+   "o": "14651",
+   "b": 0.12
+  },
+  {
+   "s": "14658",
+   "o": "14651",
+   "b": -0.16
+  },
+  {
+   "s": "14656",
+   "o": "2291",
+   "b": 0.107
+  },
+  {
+   "s": "2291",
+   "o": "14658",
+   "b": 0.12
+  },
+  {
+   "s": "2291",
+   "o": "14651",
+   "b": -0.08
+  },
+  {
+   "s": "2468",
+   "o": "2291",
+   "b": -0.04
+  },
+  {
+   "s": "2468",
+   "o": "14651",
+   "b": 0.18
+  },
+  {
+   "s": "14651",
+   "o": "14687",
+   "b": 0.0
+  },
+  {
+   "s": "14651",
+   "o": "14715",
+   "b": -0.1
+  },
+  {
+   "s": "14651",
+   "o": "14713",
+   "b": 0.04
+  },
+  {
+   "s": "14651",
+   "o": "14710",
+   "b": 0.152
+  },
+  {
+   "s": "14651",
+   "o": "14687",
+   "b": -0.04
+  },
+  {
+   "s": "14651",
+   "o": "14684",
+   "b": 0.0
+  },
+  {
+   "s": "14651",
+   "o": "14681",
+   "b": 0.02
+  },
+  {
+   "s": "14651",
+   "o": "14675",
+   "b": 0.06
+  },
+  {
+   "s": "14651",
+   "o": "14675",
+   "b": 0.0
+  },
+  {
+   "s": "14651",
+   "o": "14664",
+   "b": -0.02
+  },
+  {
+   "s": "14650",
+   "o": "14651",
+   "b": 0.0
+  }
+ ]
+}

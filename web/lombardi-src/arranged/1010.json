@@ -1,0 +1,389 @@
+{
+ "networkId": "1010",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "1597",
+   "name": "Pres. George Bush",
+   "x": 201,
+   "y": 1213,
+   "type": "Person",
+   "lines": [
+    "Pres. George",
+    "Bush"
+   ]
+  },
+  {
+   "id": "1596",
+   "name": "Houstonian Hotel & Conf Ctr",
+   "x": 412,
+   "y": 1080,
+   "type": "Institution",
+   "lines": [
+    "Houstonian",
+    "Hotel &",
+    "Conf",
+    "Ctr"
+   ]
+  },
+  {
+   "id": "1595",
+   "name": "Unknown investors",
+   "x": 162,
+   "y": 958,
+   "type": "Person",
+   "lines": [
+    "Unknown",
+    "investors"
+   ]
+  },
+  {
+   "id": "1594",
+   "name": "Baby Stan",
+   "x": 416,
+   "y": 1347,
+   "type": "Person",
+   "lines": [
+    "Baby",
+    "Stan"
+   ]
+  },
+  {
+   "id": "1593",
+   "name": "Russo Co",
+   "x": 648,
+   "y": 879,
+   "type": "Institution",
+   "lines": [
+    "Russo Co"
+   ]
+  },
+  {
+   "id": "1592",
+   "name": "Lytie Center",
+   "x": 471,
+   "y": 702,
+   "type": "Institution",
+   "lines": [
+    "Lytie",
+    "Center"
+   ]
+  },
+  {
+   "id": "1158",
+   "name": "Joe Russo",
+   "x": 1082,
+   "y": 741,
+   "type": "Person",
+   "lines": [
+    "Joe",
+    "Russo"
+   ]
+  },
+  {
+   "id": "1591",
+   "name": "Russo Group",
+   "x": 1060,
+   "y": 1104,
+   "type": "Institution",
+   "lines": [
+    "Russo",
+    "Group"
+   ]
+  },
+  {
+   "id": "1590",
+   "name": "New UPI",
+   "x": 1470,
+   "y": 973,
+   "type": "Institution",
+   "lines": [
+    "New",
+    "UPI"
+   ]
+  },
+  {
+   "id": "1589",
+   "name": "Wells Fargo Bk",
+   "x": 1368,
+   "y": 704,
+   "type": "Institution",
+   "lines": [
+    "Wells",
+    "Fargo",
+    "Bk"
+   ]
+  },
+  {
+   "id": "1588",
+   "name": "Lamar S&L",
+   "x": 1198,
+   "y": 978,
+   "type": "Institution",
+   "lines": [
+    "Lamar",
+    "S&L"
+   ]
+  },
+  {
+   "id": "1587",
+   "name": "Sunbelt",
+   "x": 844,
+   "y": 663,
+   "type": "Institution",
+   "lines": [
+    "Sunbelt"
+   ]
+  },
+  {
+   "id": "1586",
+   "name": "1st South",
+   "x": 846,
+   "y": 498,
+   "type": "Institution",
+   "lines": [
+    "1st",
+    "South"
+   ]
+  },
+  {
+   "id": "1585",
+   "name": "Champion",
+   "x": 1338,
+   "y": 554,
+   "type": "Institution",
+   "lines": [
+    "Champion"
+   ]
+  },
+  {
+   "id": "1584",
+   "name": "San Jacinto",
+   "x": 935,
+   "y": 981,
+   "type": "Institution",
+   "lines": [
+    "San",
+    "Jacinto"
+   ]
+  },
+  {
+   "id": "1583",
+   "name": "American Svgs",
+   "x": 1013,
+   "y": 370,
+   "type": "Institution",
+   "lines": [
+    "American",
+    "Svgs"
+   ]
+  },
+  {
+   "id": "1582",
+   "name": "1st Savings Orange",
+   "x": 1220,
+   "y": 350,
+   "type": "Institution",
+   "lines": [
+    "1st",
+    "Savings",
+    "Orange"
+   ]
+  },
+  {
+   "id": "1174",
+   "name": "Drew Piperi",
+   "x": 1088,
+   "y": 128,
+   "type": "Person",
+   "lines": [
+    "Drew",
+    "Piperi"
+   ]
+  },
+  {
+   "id": "1581",
+   "name": "Ronald Piperi",
+   "x": 1307,
+   "y": 118,
+   "type": "Person",
+   "lines": [
+    "Ronald",
+    "Piperi"
+   ]
+  },
+  {
+   "id": "1580",
+   "name": "UPI",
+   "x": 1609,
+   "y": 1221,
+   "type": "Institution",
+   "lines": [
+    "UPI"
+   ]
+  },
+  {
+   "id": "1165",
+   "name": "Mario Vazquez Rana",
+   "x": 1699,
+   "y": 868,
+   "type": "Person",
+   "lines": [
+    "Mario Vazquez",
+    "Rana"
+   ]
+  },
+  {
+   "id": "1579",
+   "name": "FAB",
+   "x": 1685,
+   "y": 1454,
+   "type": "Institution",
+   "lines": [
+    "FAB"
+   ]
+  },
+  {
+   "id": "1066",
+   "name": "BCCI",
+   "x": 1838,
+   "y": 1321,
+   "type": "Institution",
+   "lines": [
+    "BCCI"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "1597",
+   "o": "1596",
+   "b": -0.0
+  },
+  {
+   "s": "1595",
+   "o": "1596",
+   "b": 0.06
+  },
+  {
+   "s": "1594",
+   "o": "1596",
+   "b": 0.22
+  },
+  {
+   "s": "1593",
+   "o": "1596",
+   "b": 0.1
+  },
+  {
+   "s": "1593",
+   "o": "1592",
+   "b": 0.121
+  },
+  {
+   "s": "1158",
+   "o": "1593",
+   "b": 0.16
+  },
+  {
+   "s": "1158",
+   "o": "1591",
+   "b": 0.04
+  },
+  {
+   "s": "1158",
+   "o": "1590",
+   "b": 0.1
+  },
+  {
+   "s": "1158",
+   "o": "1583",
+   "b": 0.12
+  },
+  {
+   "s": "1590",
+   "o": "1580",
+   "b": -0.1
+  },
+  {
+   "s": "1589",
+   "o": "1158",
+   "b": 0.02
+  },
+  {
+   "s": "1588",
+   "o": "1158",
+   "b": -0.14
+  },
+  {
+   "s": "1587",
+   "o": "1158",
+   "b": -0.04
+  },
+  {
+   "s": "1586",
+   "o": "1158",
+   "b": -0.06
+  },
+  {
+   "s": "1585",
+   "o": "1158",
+   "b": -0.04
+  },
+  {
+   "s": "1584",
+   "o": "1158",
+   "b": -0.02
+  },
+  {
+   "s": "1583",
+   "o": "1174",
+   "b": 0.08
+  },
+  {
+   "s": "1582",
+   "o": "1158",
+   "b": 0.02
+  },
+  {
+   "s": "1174",
+   "o": "1582",
+   "b": -0.02
+  },
+  {
+   "s": "1581",
+   "o": "1174",
+   "b": -0.0
+  },
+  {
+   "s": "1581",
+   "o": "1582",
+   "b": -0.0
+  },
+  {
+   "s": "1580",
+   "o": "1579",
+   "b": 0.06
+  },
+  {
+   "s": "1580",
+   "o": "1066",
+   "b": -0.08
+  },
+  {
+   "s": "1165",
+   "o": "1590",
+   "b": 0.08
+  },
+  {
+   "s": "1066",
+   "o": "1579",
+   "b": -0.313
+  }
+ ]
+}

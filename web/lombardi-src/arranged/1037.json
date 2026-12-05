@@ -1,0 +1,312 @@
+{
+ "networkId": "1037",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "1232",
+   "name": "Afran Nezmaddin",
+   "x": 1767,
+   "y": 626,
+   "type": "Person",
+   "lines": [
+    "Afran",
+    "Nezmaddin"
+   ]
+  },
+  {
+   "id": "1229",
+   "name": "Abdullah Hassan Masry",
+   "x": 1627,
+   "y": 1135,
+   "type": "Person",
+   "lines": [
+    "Abdullah Hassan",
+    "Masry"
+   ]
+  },
+  {
+   "id": "1228",
+   "name": "Hala Ahmed al-Umran",
+   "x": 1791,
+   "y": 1050,
+   "type": "Person",
+   "lines": [
+    "Hala Ahmed",
+    "al-Umran"
+   ]
+  },
+  {
+   "id": "1595",
+   "name": "UPI",
+   "x": 1387,
+   "y": 537,
+   "type": "Institution",
+   "lines": [
+    "UPI"
+   ]
+  },
+  {
+   "id": "1227",
+   "name": "Ali al-Hederthy",
+   "x": 1850,
+   "y": 833,
+   "type": "Person",
+   "lines": [
+    "Ali",
+    "al-Hederthy"
+   ]
+  },
+  {
+   "id": "13555",
+   "name": "Kamal Adham",
+   "x": 150,
+   "y": 532,
+   "type": "Person",
+   "lines": [
+    "Kamal",
+    "Adham"
+   ]
+  },
+  {
+   "id": "1065",
+   "name": "BCCI",
+   "x": 399,
+   "y": 488,
+   "type": "Institution",
+   "lines": [
+    "BCCI"
+   ]
+  },
+  {
+   "id": "13551",
+   "name": "Capcom",
+   "x": 325,
+   "y": 734,
+   "type": "Institution",
+   "lines": [
+    "Capcom"
+   ]
+  },
+  {
+   "id": "13549",
+   "name": "Robt Magness",
+   "x": 597,
+   "y": 692,
+   "type": "Person",
+   "lines": [
+    "Robt",
+    "Magness"
+   ]
+  },
+  {
+   "id": "356",
+   "name": "?",
+   "x": 937,
+   "y": 1252,
+   "type": "Person",
+   "lines": [
+    "?"
+   ]
+  },
+  {
+   "id": "1220",
+   "name": "John Malone",
+   "x": 891,
+   "y": 1027,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Malone"
+   ]
+  },
+  {
+   "id": "13543",
+   "name": "TCI",
+   "x": 867,
+   "y": 787,
+   "type": "Institution",
+   "lines": [
+    "TCI"
+   ]
+  },
+  {
+   "id": "1223",
+   "name": "Ted Turner",
+   "x": 1290,
+   "y": 1319,
+   "type": "Person",
+   "lines": [
+    "Ted",
+    "Turner"
+   ]
+  },
+  {
+   "id": "13540",
+   "name": "CNN",
+   "x": 1120,
+   "y": 1400,
+   "type": "Institution",
+   "lines": [
+    "CNN"
+   ]
+  },
+  {
+   "id": "13538",
+   "name": "Turner Broadcast",
+   "x": 1159,
+   "y": 1021,
+   "type": "Institution",
+   "lines": [
+    "Turner",
+    "Broadcast"
+   ]
+  },
+  {
+   "id": "13536",
+   "name": "Middle East Broadcast Ctr",
+   "x": 1530,
+   "y": 810,
+   "type": "Institution",
+   "lines": [
+    "Middle",
+    "East",
+    "Broadcast",
+    "Ctr"
+   ]
+  },
+  {
+   "id": "13534",
+   "name": "Khalid al Ibrahim",
+   "x": 1607,
+   "y": 402,
+   "type": "Person",
+   "lines": [
+    "Khalid",
+    "al Ibrahim"
+   ]
+  },
+  {
+   "id": "1666",
+   "name": "King Fahd",
+   "x": 1696,
+   "y": 172,
+   "type": "Person",
+   "lines": [
+    "King",
+    "Fahd"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "1232",
+   "o": "13536",
+   "b": 0.1
+  },
+  {
+   "s": "1229",
+   "o": "13536",
+   "b": -0.04
+  },
+  {
+   "s": "1228",
+   "o": "13536",
+   "b": 0.1
+  },
+  {
+   "s": "1227",
+   "o": "13536",
+   "b": 0.16
+  },
+  {
+   "s": "13555",
+   "o": "13551",
+   "b": -0.001
+  },
+  {
+   "s": "13555",
+   "o": "1065",
+   "b": 0.06
+  },
+  {
+   "s": "1065",
+   "o": "13551",
+   "b": 0.02
+  },
+  {
+   "s": "1065",
+   "o": "13549",
+   "b": -0.049
+  },
+  {
+   "s": "13549",
+   "o": "13551",
+   "b": -0.06
+  },
+  {
+   "s": "13549",
+   "o": "13543",
+   "b": 0.14
+  },
+  {
+   "s": "356",
+   "o": "13538",
+   "b": 0.02
+  },
+  {
+   "s": "1220",
+   "o": "13543",
+   "b": -0.02
+  },
+  {
+   "s": "1220",
+   "o": "356",
+   "b": 0.197
+  },
+  {
+   "s": "1220",
+   "o": "13538",
+   "b": -0.04
+  },
+  {
+   "s": "13543",
+   "o": "13538",
+   "b": -0.08
+  },
+  {
+   "s": "1223",
+   "o": "13538",
+   "b": -0.0
+  },
+  {
+   "s": "13538",
+   "o": "13540",
+   "b": -0.0
+  },
+  {
+   "s": "13538",
+   "o": "13536",
+   "b": -0.293
+  },
+  {
+   "s": "13536",
+   "o": "1595",
+   "b": 0.12
+  },
+  {
+   "s": "13534",
+   "o": "13536",
+   "b": 0.086
+  },
+  {
+   "s": "1666",
+   "o": "13534",
+   "b": 0.08
+  }
+ ]
+}
