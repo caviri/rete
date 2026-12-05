@@ -1,0 +1,624 @@
+{
+ "networkId": "1038",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "13442",
+   "name": "Monte Carlo Casino",
+   "x": 1665,
+   "y": 575,
+   "type": "Institution",
+   "lines": [
+    "Monte",
+    "Carlo",
+    "Casino"
+   ]
+  },
+  {
+   "id": "13440",
+   "name": "ICB Bahamas subsid",
+   "x": 1540,
+   "y": 633,
+   "type": "Institution",
+   "lines": [
+    "ICB",
+    "Bahamas",
+    "subsid"
+   ]
+  },
+  {
+   "id": "13438",
+   "name": "Kuwaiti interests",
+   "x": 1784,
+   "y": 1352,
+   "type": "Institution",
+   "lines": [
+    "Kuwaiti",
+    "interests"
+   ]
+  },
+  {
+   "id": "13436",
+   "name": "Saudi interests",
+   "x": 1635,
+   "y": 1399,
+   "type": "Institution",
+   "lines": [
+    "Saudi",
+    "interests"
+   ]
+  },
+  {
+   "id": "13434",
+   "name": "Sheik Suleiman",
+   "x": 1850,
+   "y": 1193,
+   "type": "Person",
+   "lines": [
+    "Sheik",
+    "Suleiman"
+   ]
+  },
+  {
+   "id": "13432",
+   "name": "Intra Bank Beirut",
+   "x": 1687,
+   "y": 1225,
+   "type": "Institution",
+   "lines": [
+    "Intra",
+    "Bank",
+    "Beirut"
+   ]
+  },
+  {
+   "id": "13430",
+   "name": "Intra Bahamas Trust",
+   "x": 1571,
+   "y": 1085,
+   "type": "Institution",
+   "lines": [
+    "Intra",
+    "Bahamas",
+    "Trust"
+   ]
+  },
+  {
+   "id": "5762",
+   "name": "Ferdman",
+   "x": 1647,
+   "y": 874,
+   "type": "Person",
+   "lines": [
+    "Ferdman"
+   ]
+  },
+  {
+   "id": "13427",
+   "name": "Atlas Bank Bahamas",
+   "x": 1511,
+   "y": 912,
+   "type": "Institution",
+   "lines": [
+    "Atlas",
+    "Bank",
+    "Bahamas"
+   ]
+  },
+  {
+   "id": "13425",
+   "name": "BONS",
+   "x": 1301,
+   "y": 875,
+   "type": "Institution",
+   "lines": [
+    "BONS"
+   ]
+  },
+  {
+   "id": "13423",
+   "name": "CIBC",
+   "x": 1386,
+   "y": 833,
+   "type": "Institution",
+   "lines": [
+    "CIBC"
+   ]
+  },
+  {
+   "id": "13421",
+   "name": "Resorts",
+   "x": 1471,
+   "y": 282,
+   "type": "Institution",
+   "lines": [
+    "Resorts"
+   ]
+  },
+  {
+   "id": "13419",
+   "name": "IOS",
+   "x": 1595,
+   "y": 364,
+   "type": "Institution",
+   "lines": [
+    "IOS"
+   ]
+  },
+  {
+   "id": "13417",
+   "name": "ODB",
+   "x": 1466,
+   "y": 450,
+   "type": "Institution",
+   "lines": [
+    "ODB"
+   ]
+  },
+  {
+   "id": "13415",
+   "name": "Mossad",
+   "x": 1363,
+   "y": 553,
+   "type": "Institution",
+   "lines": [
+    "Mossad"
+   ]
+  },
+  {
+   "id": "5763",
+   "name": "ICB",
+   "x": 1369,
+   "y": 696,
+   "type": "Institution",
+   "lines": [
+    "ICB"
+   ]
+  },
+  {
+   "id": "13412",
+   "name": "Pullman",
+   "x": 1152,
+   "y": 679,
+   "type": "Person",
+   "lines": [
+    "Pullman"
+   ]
+  },
+  {
+   "id": "13410",
+   "name": "Barclays",
+   "x": 952,
+   "y": 794,
+   "type": "Institution",
+   "lines": [
+    "Barclays"
+   ]
+  },
+  {
+   "id": "13408",
+   "name": "Devine",
+   "x": 996,
+   "y": 409,
+   "type": "Person",
+   "lines": [
+    "Devine"
+   ]
+  },
+  {
+   "id": "13406",
+   "name": "2 Vegas Casinos",
+   "x": 862,
+   "y": 445,
+   "type": "Institution",
+   "lines": [
+    "2",
+    "Vegas",
+    "Casinos"
+   ]
+  },
+  {
+   "id": "13404",
+   "name": "Former Nev Lt Gov Clifford Jones",
+   "x": 1024,
+   "y": 529,
+   "type": "Person",
+   "lines": [
+    "Former Nev Lt Gov Clifford",
+    "Jones"
+   ]
+  },
+  {
+   "id": "13402",
+   "name": "Hoffa",
+   "x": 871,
+   "y": 173,
+   "type": "Person",
+   "lines": [
+    "Hoffa"
+   ]
+  },
+  {
+   "id": "13400",
+   "name": "Allied Empire",
+   "x": 894,
+   "y": 320,
+   "type": "Institution",
+   "lines": [
+    "Allied",
+    "Empire"
+   ]
+  },
+  {
+   "id": "13397",
+   "name": "Malnik",
+   "x": 770,
+   "y": 553,
+   "type": "Person",
+   "lines": [
+    "Malnik"
+   ]
+  },
+  {
+   "id": "13395",
+   "name": "Bank World Commerce",
+   "x": 931,
+   "y": 609,
+   "type": "Institution",
+   "lines": [
+    "Bank",
+    "World",
+    "Commerce"
+   ]
+  },
+  {
+   "id": "13392",
+   "name": "Siegelbaum",
+   "x": 738,
+   "y": 745,
+   "type": "Person",
+   "lines": [
+    "Siegelbaum"
+   ]
+  },
+  {
+   "id": "5760",
+   "name": "Lansky",
+   "x": 634,
+   "y": 595,
+   "type": "Person",
+   "lines": [
+    "Lansky"
+   ]
+  },
+  {
+   "id": "13389",
+   "name": "Bobby Baker",
+   "x": 367,
+   "y": 536,
+   "type": "Person",
+   "lines": [
+    "Bobby",
+    "Baker"
+   ]
+  },
+  {
+   "id": "13387",
+   "name": "Levinson",
+   "x": 486,
+   "y": 645,
+   "type": "Person",
+   "lines": [
+    "Levinson"
+   ]
+  },
+  {
+   "id": "13385",
+   "name": "Wheeler",
+   "x": 387,
+   "y": 774,
+   "type": "Person",
+   "lines": [
+    "Wheeler"
+   ]
+  },
+  {
+   "id": "13382",
+   "name": "DK Ludwig",
+   "x": 150,
+   "y": 1383,
+   "type": "Person",
+   "lines": [
+    "DK",
+    "Ludwig"
+   ]
+  },
+  {
+   "id": "13380",
+   "name": "Kings Inn Hotel",
+   "x": 249,
+   "y": 1303,
+   "type": "Institution",
+   "lines": [
+    "Kings",
+    "Inn",
+    "Hotel"
+   ]
+  },
+  {
+   "id": "13378",
+   "name": "Sam Cohen Leases",
+   "x": 348,
+   "y": 1202,
+   "type": "Institution",
+   "lines": [
+    "Sam",
+    "Cohen",
+    "Leases"
+   ]
+  },
+  {
+   "id": "13376",
+   "name": "Miami Nat Bk",
+   "x": 436,
+   "y": 1064,
+   "type": "Institution",
+   "lines": [
+    "Miami",
+    "Nat",
+    "Bk"
+   ]
+  },
+  {
+   "id": "13374",
+   "name": "Poller",
+   "x": 547,
+   "y": 1074,
+   "type": "Person",
+   "lines": [
+    "Poller"
+   ]
+  },
+  {
+   "id": "13372",
+   "name": "Reiner",
+   "x": 399,
+   "y": 881,
+   "type": "Person",
+   "lines": [
+    "Reiner"
+   ]
+  },
+  {
+   "id": "13370",
+   "name": "E&I est 1963 Germany",
+   "x": 558,
+   "y": 868,
+   "type": "Institution",
+   "lines": [
+    "E&I",
+    "est",
+    "1963",
+    "Germany"
+   ]
+  },
+  {
+   "id": "13369",
+   "name": "Flamingo Hotel",
+   "x": 653,
+   "y": 1038,
+   "type": "Institution",
+   "lines": [
+    "Flamingo",
+    "Hotel"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "13442",
+   "o": "13440",
+   "b": -0.08
+  },
+  {
+   "s": "13440",
+   "o": "5763",
+   "b": -0.02
+  },
+  {
+   "s": "13438",
+   "o": "13432",
+   "b": 0.215
+  },
+  {
+   "s": "13436",
+   "o": "13432",
+   "b": -0.04
+  },
+  {
+   "s": "13434",
+   "o": "13432",
+   "b": 0.18
+  },
+  {
+   "s": "13432",
+   "o": "13430",
+   "b": 0.02
+  },
+  {
+   "s": "5762",
+   "o": "13427",
+   "b": 0.02
+  },
+  {
+   "s": "13427",
+   "o": "13430",
+   "b": 0.16
+  },
+  {
+   "s": "13427",
+   "o": "5763",
+   "b": 0.0
+  },
+  {
+   "s": "13425",
+   "o": "5763",
+   "b": -0.04
+  },
+  {
+   "s": "13423",
+   "o": "5763",
+   "b": 0.1
+  },
+  {
+   "s": "13421",
+   "o": "13417",
+   "b": 0.02
+  },
+  {
+   "s": "13419",
+   "o": "13417",
+   "b": -0.06
+  },
+  {
+   "s": "13417",
+   "o": "5763",
+   "b": 0.04
+  },
+  {
+   "s": "13415",
+   "o": "5763",
+   "b": 0.407
+  },
+  {
+   "s": "13412",
+   "o": "5763",
+   "b": -0.081
+  },
+  {
+   "s": "13412",
+   "o": "13395",
+   "b": -0.145
+  },
+  {
+   "s": "13408",
+   "o": "13395",
+   "b": -0.02
+  },
+  {
+   "s": "13406",
+   "o": "13395",
+   "b": 0.06
+  },
+  {
+   "s": "13404",
+   "o": "13395",
+   "b": -0.075
+  },
+  {
+   "s": "13402",
+   "o": "13400",
+   "b": 0.06
+  },
+  {
+   "s": "13400",
+   "o": "13395",
+   "b": 0.08
+  },
+  {
+   "s": "13397",
+   "o": "13395",
+   "b": 0.06
+  },
+  {
+   "s": "13395",
+   "o": "13410",
+   "b": -0.06
+  },
+  {
+   "s": "13392",
+   "o": "13395",
+   "b": 0.1
+  },
+  {
+   "s": "13392",
+   "o": "13370",
+   "b": -0.04
+  },
+  {
+   "s": "5760",
+   "o": "13397",
+   "b": -0.12
+  },
+  {
+   "s": "5760",
+   "o": "13392",
+   "b": 0.02
+  },
+  {
+   "s": "5760",
+   "o": "13387",
+   "b": 0.0
+  },
+  {
+   "s": "13389",
+   "o": "13387",
+   "b": -0.08
+  },
+  {
+   "s": "13387",
+   "o": "13370",
+   "b": -0.0
+  },
+  {
+   "s": "13385",
+   "o": "13370",
+   "b": 0.04
+  },
+  {
+   "s": "13382",
+   "o": "13380",
+   "b": 0.0
+  },
+  {
+   "s": "13378",
+   "o": "13380",
+   "b": -0.12
+  },
+  {
+   "s": "13378",
+   "o": "13376",
+   "b": -0.12
+  },
+  {
+   "s": "13374",
+   "o": "13376",
+   "b": -0.14
+  },
+  {
+   "s": "13374",
+   "o": "13370",
+   "b": -0.0
+  },
+  {
+   "s": "13372",
+   "o": "13370",
+   "b": -0.245
+  },
+  {
+   "s": "13370",
+   "o": "13376",
+   "b": 0.1
+  },
+  {
+   "s": "13369",
+   "o": "13370",
+   "b": 0.1
+  }
+ ]
+}

@@ -1,0 +1,438 @@
+{
+ "networkId": "1041",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "14692",
+   "name": "Merv Griffin",
+   "x": 217,
+   "y": 372,
+   "type": "Person",
+   "lines": [
+    "Merv",
+    "Griffin"
+   ]
+  },
+  {
+   "id": "14690",
+   "name": "Donald Trump",
+   "x": 375,
+   "y": 482,
+   "type": "Person",
+   "lines": [
+    "Donald",
+    "Trump"
+   ]
+  },
+  {
+   "id": "14688",
+   "name": "Bahama Props acq by Vesco",
+   "x": 314,
+   "y": 780,
+   "type": "Institution",
+   "lines": [
+    "Bahama",
+    "Props",
+    "acq",
+    "by",
+    "Vesco"
+   ]
+  },
+  {
+   "id": "14686",
+   "name": "Resorts/2",
+   "x": 516,
+   "y": 667,
+   "type": "Institution"
+  },
+  {
+   "id": "14684",
+   "name": "est interntl",
+   "x": 982,
+   "y": 739,
+   "type": "Institution",
+   "lines": [
+    "est",
+    "interntl"
+   ]
+  },
+  {
+   "id": "6626",
+   "name": "Resorts",
+   "x": 764,
+   "y": 737,
+   "type": "Institution",
+   "lines": [
+    "Resorts"
+   ]
+  },
+  {
+   "id": "14681",
+   "name": "est Vortac Bank",
+   "x": 1051,
+   "y": 596,
+   "type": "Institution",
+   "lines": [
+    "est",
+    "Vortac",
+    "Bank"
+   ]
+  },
+  {
+   "id": "5761",
+   "name": "Vesco",
+   "x": 1186,
+   "y": 1102,
+   "type": "Institution",
+   "lines": [
+    "Vesco"
+   ]
+  },
+  {
+   "id": "14678",
+   "name": "Paint Division unexc",
+   "x": 1503,
+   "y": 1366,
+   "type": "Institution",
+   "lines": [
+    "Paint",
+    "Division",
+    "unexc"
+   ]
+  },
+  {
+   "id": "14676",
+   "name": "Goulandris 4.5 mil",
+   "x": 1437,
+   "y": 808,
+   "type": "Person",
+   "lines": [
+    "Goulandris",
+    "4.5",
+    "mil"
+   ]
+  },
+  {
+   "id": "5727",
+   "name": "ICB",
+   "x": 1039,
+   "y": 1454,
+   "type": "Institution",
+   "lines": [
+    "ICB"
+   ]
+  },
+  {
+   "id": "14672",
+   "name": "Swiss bank",
+   "x": 1032,
+   "y": 1243,
+   "type": "Institution",
+   "lines": [
+    "Swiss",
+    "bank"
+   ]
+  },
+  {
+   "id": "6627",
+   "name": "IOS",
+   "x": 796,
+   "y": 1291,
+   "type": "Institution",
+   "lines": [
+    "IOS"
+   ]
+  },
+  {
+   "id": "14669",
+   "name": "Fid trust",
+   "x": 888,
+   "y": 1102,
+   "type": "Institution",
+   "lines": [
+    "Fid",
+    "trust"
+   ]
+  },
+  {
+   "id": "14667",
+   "name": "Delafield & Delafield 15 mil",
+   "x": 1216,
+   "y": 658,
+   "type": "Institution",
+   "lines": [
+    "Delafield &",
+    "Delafield",
+    "15",
+    "mil"
+   ]
+  },
+  {
+   "id": "14665",
+   "name": "acquired Bahamas Developer",
+   "x": 1399,
+   "y": 997,
+   "type": "Institution",
+   "lines": [
+    "acquired",
+    "Bahamas",
+    "Developer"
+   ]
+  },
+  {
+   "id": "14663",
+   "name": "Paradise deal",
+   "x": 1391,
+   "y": 1202,
+   "type": "Institution",
+   "lines": [
+    "Paradise",
+    "deal"
+   ]
+  },
+  {
+   "id": "14661",
+   "name": "Bfg Burger",
+   "x": 914,
+   "y": 931,
+   "type": "Institution",
+   "lines": [
+    "Bfg",
+    "Burger"
+   ]
+  },
+  {
+   "id": "14659",
+   "name": "Mary Carter/2",
+   "x": 1783,
+   "y": 1076,
+   "type": "Institution"
+  },
+  {
+   "id": "14657",
+   "name": "Restruc 1957",
+   "x": 1587,
+   "y": 995,
+   "type": "Institution",
+   "lines": [
+    "Restruc",
+    "1957"
+   ]
+  },
+  {
+   "id": "14655",
+   "name": "Mary Carter",
+   "x": 1184,
+   "y": 883,
+   "type": "Institution",
+   "lines": [
+    "Mary",
+    "Carter"
+   ]
+  },
+  {
+   "id": "14653",
+   "name": "Lowell Thomas",
+   "x": 1752,
+   "y": 603,
+   "type": "Person",
+   "lines": [
+    "Lowell",
+    "Thomas"
+   ]
+  },
+  {
+   "id": "14651",
+   "name": "Thos Dewey",
+   "x": 1711,
+   "y": 459,
+   "type": "Person",
+   "lines": [
+    "Thos",
+    "Dewey"
+   ]
+  },
+  {
+   "id": "14649",
+   "name": "Richard Pisten",
+   "x": 1326,
+   "y": 331,
+   "type": "Person",
+   "lines": [
+    "Richard",
+    "Pisten"
+   ]
+  },
+  {
+   "id": "14647",
+   "name": "Crosby Miller/2",
+   "x": 1471,
+   "y": 538,
+   "type": "Institution"
+  },
+  {
+   "id": "14645",
+   "name": "Crosby Miller",
+   "x": 1548,
+   "y": 287,
+   "type": "Institution",
+   "lines": [
+    "Crosby",
+    "Miller"
+   ]
+  },
+  {
+   "id": "14644",
+   "name": "Schafer Man",
+   "x": 1624,
+   "y": 118,
+   "type": "Institution",
+   "lines": [
+    "Schafer",
+    "Man"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "14692",
+   "o": "14690",
+   "b": -0.0
+  },
+  {
+   "s": "14690",
+   "o": "14686",
+   "b": -0.1
+  },
+  {
+   "s": "14688",
+   "o": "14686",
+   "b": -0.16
+  },
+  {
+   "s": "14686",
+   "o": "6626",
+   "b": 0.331
+  },
+  {
+   "s": "14684",
+   "o": "14655",
+   "b": -0.06
+  },
+  {
+   "s": "6626",
+   "o": "14655",
+   "b": 0.06
+  },
+  {
+   "s": "14681",
+   "o": "14655",
+   "b": -0.036
+  },
+  {
+   "s": "5761",
+   "o": "14655",
+   "b": -0.04
+  },
+  {
+   "s": "14676",
+   "o": "14655",
+   "b": -0.12
+  },
+  {
+   "s": "5727",
+   "o": "14672",
+   "b": 0.22
+  },
+  {
+   "s": "14672",
+   "o": "14655",
+   "b": -0.1
+  },
+  {
+   "s": "14672",
+   "o": "6627",
+   "b": 0.14
+  },
+  {
+   "s": "14669",
+   "o": "6627",
+   "b": 0.08
+  },
+  {
+   "s": "14669",
+   "o": "14655",
+   "b": 0.02
+  },
+  {
+   "s": "14667",
+   "o": "14655",
+   "b": -0.0
+  },
+  {
+   "s": "14665",
+   "o": "14655",
+   "b": -0.074
+  },
+  {
+   "s": "14663",
+   "o": "14678",
+   "b": -0.04
+  },
+  {
+   "s": "14661",
+   "o": "14655",
+   "b": -0.096
+  },
+  {
+   "s": "14659",
+   "o": "14657",
+   "b": 0.175
+  },
+  {
+   "s": "14657",
+   "o": "14655",
+   "b": 0.06
+  },
+  {
+   "s": "14655",
+   "o": "14663",
+   "b": 0.0
+  },
+  {
+   "s": "14653",
+   "o": "14647",
+   "b": -0.08
+  },
+  {
+   "s": "14651",
+   "o": "14647",
+   "b": 0.12
+  },
+  {
+   "s": "14649",
+   "o": "14647",
+   "b": -0.019
+  },
+  {
+   "s": "14647",
+   "o": "14655",
+   "b": -0.04
+  },
+  {
+   "s": "14645",
+   "o": "14647",
+   "b": 0.02
+  },
+  {
+   "s": "14644",
+   "o": "14645",
+   "b": 0.02
+  }
+ ]
+}

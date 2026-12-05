@@ -1,0 +1,459 @@
+{
+ "networkId": "1011",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "97",
+   "name": "Maj David Walleer ex SAS",
+   "x": 971,
+   "y": 531,
+   "type": "Person",
+   "lines": [
+    "Maj David",
+    "Walleer",
+    "ex SAS"
+   ]
+  },
+  {
+   "id": "96",
+   "name": "Col Jim Johnson ex SAS",
+   "x": 878,
+   "y": 575,
+   "type": "Person",
+   "lines": [
+    "Col Jim",
+    "Johnson",
+    "ex SAS"
+   ]
+  },
+  {
+   "id": "95",
+   "name": "Bill Casey dir CIA",
+   "x": 1768,
+   "y": 290,
+   "type": "Person",
+   "lines": [
+    "Bill",
+    "Casey",
+    "dir CIA"
+   ]
+  },
+  {
+   "id": "94",
+   "name": "David Hart",
+   "x": 161,
+   "y": 534,
+   "type": "Person",
+   "lines": [
+    "David",
+    "Hart"
+   ]
+  },
+  {
+   "id": "93",
+   "name": "Saladin Security",
+   "x": 659,
+   "y": 118,
+   "type": "Institution",
+   "lines": [
+    "Saladin",
+    "Security"
+   ]
+  },
+  {
+   "id": "92",
+   "name": "Thor Security Systems",
+   "x": 1601,
+   "y": 1098,
+   "type": "Institution",
+   "lines": [
+    "Thor",
+    "Security",
+    "Systems"
+   ]
+  },
+  {
+   "id": "91",
+   "name": "Maj Anthony Hill",
+   "x": 1663,
+   "y": 1324,
+   "type": "Person",
+   "lines": [
+    "Maj Anthony",
+    "Hill"
+   ]
+  },
+  {
+   "id": "90",
+   "name": "Thor Security Consult",
+   "x": 1839,
+   "y": 1080,
+   "type": "Institution",
+   "lines": [
+    "Thor",
+    "Security",
+    "Consult"
+   ]
+  },
+  {
+   "id": "89",
+   "name": "arms deals",
+   "x": 737,
+   "y": 852,
+   "type": "Institution",
+   "lines": [
+    "arms",
+    "deals"
+   ]
+  },
+  {
+   "id": "88",
+   "name": "Lt Col Oliver North",
+   "x": 1607,
+   "y": 420,
+   "type": "Person",
+   "lines": [
+    "Lt Col Oliver",
+    "North"
+   ]
+  },
+  {
+   "id": "87",
+   "name": "Udall Res",
+   "x": 1418,
+   "y": 570,
+   "type": "Institution",
+   "lines": [
+    "Udall",
+    "Res"
+   ]
+  },
+  {
+   "id": "86",
+   "name": "Chet Nagel ex CIA",
+   "x": 171,
+   "y": 1042,
+   "type": "Person",
+   "lines": [
+    "Chet",
+    "Nagel",
+    "ex CIA"
+   ]
+  },
+  {
+   "id": "85",
+   "name": "Etab. Landon",
+   "x": 468,
+   "y": 1454,
+   "type": "Institution",
+   "lines": [
+    "Etab.",
+    "Landon"
+   ]
+  },
+  {
+   "id": "84",
+   "name": "Kms",
+   "x": 1166,
+   "y": 748,
+   "type": "Institution",
+   "lines": [
+    "Kms"
+   ]
+  },
+  {
+   "id": "83",
+   "name": "Sir Archie Hamilton",
+   "x": 322,
+   "y": 371,
+   "type": "Person",
+   "lines": [
+    "Sir",
+    "Archie",
+    "Hamilton"
+   ]
+  },
+  {
+   "id": "82",
+   "name": "Sultan Qaboos",
+   "x": 844,
+   "y": 1236,
+   "type": "Person",
+   "lines": [
+    "Sultan",
+    "Qaboos"
+   ]
+  },
+  {
+   "id": "81",
+   "name": "Saladin Trnd",
+   "x": 483,
+   "y": 167,
+   "type": "Institution",
+   "lines": [
+    "Saladin",
+    "Trnd"
+   ]
+  },
+  {
+   "id": "80",
+   "name": "Oman",
+   "x": 976,
+   "y": 1007,
+   "type": "Institution",
+   "lines": [
+    "Oman"
+   ]
+  },
+  {
+   "id": "79",
+   "name": "Gulf au",
+   "x": 582,
+   "y": 1014,
+   "type": "Institution",
+   "lines": [
+    "Gulf",
+    "au"
+   ]
+  },
+  {
+   "id": "78",
+   "name": "Brig Tim Landon",
+   "x": 568,
+   "y": 1247,
+   "type": "Person",
+   "lines": [
+    "Brig Tim",
+    "Landon"
+   ]
+  },
+  {
+   "id": "77",
+   "name": "Lloyds",
+   "x": 1081,
+   "y": 360,
+   "type": "Institution",
+   "lines": [
+    "Lloyds"
+   ]
+  },
+  {
+   "id": "76",
+   "name": "Thos Nelson",
+   "x": 926,
+   "y": 287,
+   "type": "Institution",
+   "lines": [
+    "Thos",
+    "Nelson"
+   ]
+  },
+  {
+   "id": "75",
+   "name": "Saladin Holding",
+   "x": 623,
+   "y": 420,
+   "type": "Institution",
+   "lines": [
+    "Saladin",
+    "Holding"
+   ]
+  },
+  {
+   "id": "74",
+   "name": "Mark Thatcher",
+   "x": 382,
+   "y": 654,
+   "type": "Person",
+   "lines": [
+    "Mark",
+    "Thatcher"
+   ]
+  },
+  {
+   "id": "73",
+   "name": "Maj Russel West ex sAS",
+   "x": 1393,
+   "y": 940,
+   "type": "Person",
+   "lines": [
+    "Maj Russel",
+    "West",
+    "ex sAS"
+   ]
+  },
+  {
+   "id": "72",
+   "name": "Landons Bayley",
+   "x": 421,
+   "y": 943,
+   "type": "Institution",
+   "lines": [
+    "Landons",
+    "Bayley"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "97",
+   "o": "84",
+   "b": 0.06
+  },
+  {
+   "s": "97",
+   "o": "75",
+   "b": 0.12
+  },
+  {
+   "s": "96",
+   "o": "84",
+   "b": 0.02
+  },
+  {
+   "s": "96",
+   "o": "76",
+   "b": 0.06
+  },
+  {
+   "s": "96",
+   "o": "77",
+   "b": 0.0
+  },
+  {
+   "s": "96",
+   "o": "75",
+   "b": -0.02
+  },
+  {
+   "s": "96",
+   "o": "89",
+   "b": -0.08
+  },
+  {
+   "s": "95",
+   "o": "88",
+   "b": -0.02
+  },
+  {
+   "s": "94",
+   "o": "83",
+   "b": -0.04
+  },
+  {
+   "s": "92",
+   "o": "90",
+   "b": 0.0
+  },
+  {
+   "s": "91",
+   "o": "92",
+   "b": -0.1
+  },
+  {
+   "s": "89",
+   "o": "79",
+   "b": -0.126
+  },
+  {
+   "s": "89",
+   "o": "72",
+   "b": 0.1
+  },
+  {
+   "s": "89",
+   "o": "80",
+   "b": -0.08
+  },
+  {
+   "s": "88",
+   "o": "87",
+   "b": -0.14
+  },
+  {
+   "s": "87",
+   "o": "84",
+   "b": 0.18
+  },
+  {
+   "s": "86",
+   "o": "72",
+   "b": 0.0
+  },
+  {
+   "s": "83",
+   "o": "75",
+   "b": 0.223
+  },
+  {
+   "s": "82",
+   "o": "80",
+   "b": -0.065
+  },
+  {
+   "s": "80",
+   "o": "84",
+   "b": -0.0
+  },
+  {
+   "s": "79",
+   "o": "72",
+   "b": 0.029
+  },
+  {
+   "s": "78",
+   "o": "72",
+   "b": 0.361
+  },
+  {
+   "s": "78",
+   "o": "85",
+   "b": 0.08
+  },
+  {
+   "s": "78",
+   "o": "82",
+   "b": 0.04
+  },
+  {
+   "s": "75",
+   "o": "93",
+   "b": 0.16
+  },
+  {
+   "s": "75",
+   "o": "81",
+   "b": 0.12
+  },
+  {
+   "s": "75",
+   "o": "74",
+   "b": -0.02
+  },
+  {
+   "s": "74",
+   "o": "94",
+   "b": -0.06
+  },
+  {
+   "s": "74",
+   "o": "72",
+   "b": 0.046
+  },
+  {
+   "s": "73",
+   "o": "84",
+   "b": 0.1
+  },
+  {
+   "s": "73",
+   "o": "92",
+   "b": 0.04
+  }
+ ]
+}

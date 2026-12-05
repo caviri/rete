@@ -9,8 +9,9 @@
  * comes from one of two places. For the sheets whose photograph could be read,
  * every name sits where he put it: the positions under lombardi-src/positions/
  * were traced off the MoMA photographs (scripts/lombardi_trace.py) and the
- * photograph lies behind the redrawing. For the rest the placement is a force
- * layout, with two things carrying his hand across: arcs are drawn as CIRCULAR
+ * photograph lies behind the redrawing. 37 more have an arrangement in his
+ * style (lombardi-src/arranged/): generated, not his placement, no photograph.
+ * For the rest the placement is a force layout, with two things carrying his hand across: arcs are drawn as CIRCULAR
  * ARCS (never straight lines), and the year markers are pinned along the bottom
  * in date order, the timeline he ruled across the foot of so many sheets.
  */
@@ -274,7 +275,7 @@ let PAPER = PAPER0;   // the colour of the sheet that is open
 /* The colour of a drawing's own paper: the median of its photograph where there
  * is one (his sketchbook pages are a cooler cream than the big sheets), else the
  * page's default. */
-const paperOf = (w) => (w && (TRACED[localName(w.w)] || {}).c) || PAPER0;
+const paperOf = (w) => (w && (placedOf(localName(w.w)) || {}).c) || PAPER0;
 
 /* Paper, not a flat fill: a tile of drawing-paper tooth (fine fibre lit from one
  * side) with a slow mottling over it, in greys near white so that it can be
@@ -550,6 +551,10 @@ function layout(nodes, edges, seed, ratio) {
  * the page, keyed by network id, for a .rete published before the placements
  * were added to it. */
 const TRACED = (typeof LOMBARDI_TRACED === "object" && LOMBARDI_TRACED) || {};
+/* The generated arrangements, same shape, for sheets that were not traced. They
+ * are not his placement: no photograph goes under them. */
+const ARRANGED = (typeof LOMBARDI_ARRANGED === "object" && LOMBARDI_ARRANGED) || {};
+const placedOf = (id) => TRACED[id] || ARRANGED[id];
 
 function tracedFromRows(rows, iri) {
   if (!rows || !rows.length) return null;
@@ -589,10 +594,12 @@ function placeTraced(nodes, edges, tr) {
 }
 
 function arrangeNodes() {
-  const tr = state.places || TRACED[localName(state.work.w)];
+  const id = localName(state.work.w);
+  const tr = state.places || placedOf(id);
   LS = tr ? 1.25 : 1;
   PAPER = paperOf(state.work);
-  state.traced = !!tr;
+  state.traced = !!state.places || !!TRACED[id];
+  state.arranged = !!tr && !state.traced;
   state.looseCount = 0;
   if (tr) state.looseCount = placeTraced(state.nodes, state.edges, tr);
   else layout(state.nodes, state.edges, state.work.w, aspectFromDims(state.work.dims));
@@ -763,6 +770,7 @@ const state = {
   notation: new Map(),   // arc class IRI → {label, drawn}
   sel: null, view: { x: 0, y: 0, w: W, h: H },
   traced: false,         // this sheet's names sit at their traced positions
+  arranged: false,       // …or at a generated arrangement in his style (no photograph)
   looseCount: 0,         // …except this many, which have no mark on the paper
   fitW: W,               // view width that shows the whole sheet
   // arrange / trace mode:
@@ -772,7 +780,7 @@ const state = {
 
 /* The photograph lies under the sheet whenever the names were traced off it, or
  * while someone is tracing. */
-const photoOn = () => (state.traced || state.trace) && !!state.image;
+const photoOn = () => (state.traced || state.trace) && !state.arranged && !!state.image;
 
 function drawSheet(keepView) {
   const svg = $("sheet");
@@ -829,7 +837,7 @@ function drawSheet(keepView) {
   for (const d of state.nodes) d.box = boxOf(d);
   const rand = rng(state.work.w + "|arcs");
   const mid = middleOf(state.nodes);
-  const fitted = state.traced ? (TRACED[localName(state.work.w)] || {}).a : null;
+  const fitted = state.traced || state.arranged ? (placedOf(localName(state.work.w)) || {}).a : null;
   const taken = new Map();       // how many arcs of each source>target are drawn so far
   state.edges.forEach((e, i) => {
     const a = state.byId.get(e.s), b = state.byId.get(e.o);
@@ -1115,6 +1123,9 @@ function updateArrangeAvailability() {
 
 function baseNote() {
   const n = `${state.nodes.length} names · ${state.edges.length} arcs`;
+  if (state.arranged) {
+    return `${n} · arranged in his style, not traced · click any name`;
+  }
   if (state.traced) {
     return `${n} · placed as on the original sheet` +
       (state.looseCount ? ` · ${state.looseCount} without a mark of their own` : "") +
@@ -1415,7 +1426,7 @@ async function openWork(iri, focusNode) {
  * so a company can arrive as a Person because it is one on another sheet. A
  * traced sheet knows what each of its nodes is on that sheet. */
 function sheetKinds(iri, nodes) {
-  const tr = TRACED[localName(iri)];
+  const tr = placedOf(localName(iri));
   if (!tr || !tr.i) return;
   const inst = new Set(tr.i), pers = new Set(tr.n || []);
   for (const d of nodes) {
@@ -1435,7 +1446,7 @@ const tracedWorks = new Set(Object.keys(TRACED));   // network ids with real pos
 function ratioOf(w) {
   const t = thumbs.get(w.w);
   if (t) return t.ratio;
-  const tr = TRACED[localName(w.w)];
+  const tr = placedOf(localName(w.w));
   if (tr) return tr.w / tr.h;
   return aspectFromDims(w.dims) || 1 / 0.70;
 }
@@ -1462,12 +1473,14 @@ function paintWorks(filter) {
     `<span class="ht">${esc(w.title)}</span>` +
     `<span class="hm">${metaOf(w)}</span></button>`;
   const his = list.filter((w) => tracedWorks.has(localName(w.w)));
-  const rest = list.filter((w) => !tracedWorks.has(localName(w.w)));
+  const arr = list.filter((w) => !tracedWorks.has(localName(w.w)) && ARRANGED[localName(w.w)]);
+  const rest = list.filter((w) => !tracedWorks.has(localName(w.w)) && !ARRANGED[localName(w.w)]);
   const file = (title, note, ws) => ws.length
     ? `<h3>${title} <span>${ws.length}</span></h3><p class="fnote">${note}</p>` +
       `<div class="cardrow">${ws.map(cardOf).join("")}</div>` : "";
   $("cards").innerHTML =
     file("As he placed them", "Every name where Lombardi wrote it, over the photograph of the sheet.", his) +
+    file("Arranged in his style", "His connections and his notation; the names are placed by rules measured on his traced sheets, not where he put them.", arr) +
     file("Redrawn", "His connections and his notation; the arrangement is the browser's.", rest) ||
     `<p class="hempty">nothing matches</p>`;
   $("cards").querySelectorAll(".hcard").forEach((el) =>
@@ -1498,7 +1511,7 @@ function thumbOf(w, nodes, edges, tr) {
   let arcs = "", dots = "";
   const mid = middleOf(nodes);
   const taken = new Map();
-  if (tr && !tr.a) tr = Object.assign({}, tr, { a: (TRACED[localName(w.w)] || {}).a });
+  if (tr && !tr.a) tr = Object.assign({}, tr, { a: (placedOf(localName(w.w)) || {}).a });
   edges.forEach((e, i) => {
     const a = at.get(e.s), b = at.get(e.o);
     if (!a || !b) return;
@@ -1547,7 +1560,7 @@ async function buildThumbs() {
     const nodes = [...(nodesOf.get(w.w) || new Map()).values()].sort(byNodeId);
     if (!nodes.length) continue;
     sheetKinds(w.w, nodes);
-    const tr = tracedFromRows(placesOf.get(w.w), w.w) || TRACED[localName(w.w)] || null;
+    const tr = tracedFromRows(placesOf.get(w.w), w.w) || placedOf(localName(w.w)) || null;
     try { thumbs.set(w.w, thumbOf(w, nodes, arcsOf.get(w.w) || [], tr)); } catch (_) { continue; }
     const t = thumbs.get(w.w);
     document.querySelectorAll("[data-thumb]").forEach((el) => {
@@ -1765,7 +1778,7 @@ function wireStage() {
   $("resetpos").onclick = () => {
     try { localStorage.removeItem(posKey()); } catch (_) {}
     arrangeNodes();
-    drawSheet(); flash(state.traced ? "back to the traced positions" : "layout reset");
+    drawSheet(); flash(state.traced ? "back to the traced positions" : state.arranged ? "back to the arrangement" : "layout reset");
   };
   $("ldjson").onchange = (e) => { if (e.target.files[0]) importPositions(e.target.files[0]); e.target.value = ""; };
 
