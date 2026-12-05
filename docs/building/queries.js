@@ -227,6 +227,9 @@ export const cleanTerm = t => {
 };
 // a thing of the services layer: <base + id>
 export const pickOf = t => { if (!t || String(t)[0] !== '<') return null; const b = app.systems && app.systems.base; const iri = String(t).slice(1, -1); return b && iri.startsWith(b) ? iri.slice(b.length) : null; };
+// a thing a result can name and light up: a thing of the services layer, or a room or the door of the designed cellar (basement.js)
+export const isPick = id => !!((app.svc && app.svc.has(id)) || (app.basement && app.basement.has(id)));
+export const pickKind = id => { if (app.basement && app.basement.isRoom(id)) return 'rooms'; const th = app.svc && app.svc.thingFor(id); return th && th.kind === 'run' ? 'runs' : th && th.system === 'structure' ? 'structure' : 'devices'; };
 export const resolveNode = t => {
   if (!t || String(t)[0] !== '<') return null; const iri = String(t).slice(1, -1);
   return iri.startsWith(IRI_BASE) ? app.nodeByGuid.get(iri.slice(IRI_BASE.length)) : null;
@@ -270,14 +273,14 @@ export function toResult(label, j, opts = {}) {
     const r = {}, refs = {};
     for (const v of j.vars) {
       r[v] = cleanTerm(row[v]); const nn = resolveNode(row[v]); if (nn) refs[v] = { i: nn.i };
-      const pid = pickOf(row[v]); if (pid && app.svc && app.svc.has(pid)) { r[v] = 's:' + pid; refs[v] = { p: pid }; }
+      const pid = pickOf(row[v]); if (pid && isPick(pid)) { r[v] = 's:' + pid; refs[v] = { p: pid }; }
     }
     for (const [vis, src] of Object.entries(link)) if (refs[src] && !refs[vis]) refs[vis] = refs[src];
     let first = null;
     for (const v of j.vars) {
       if (only && !only.has(v)) continue; const ref = refs[v]; if (!ref) continue; if (!first) first = ref;
       if (ref.i != null) { if (!seen.has(ref.i)) { seen.add(ref.i); idxs.push(ref.i); if (app.graph.nodes[ref.i].k === 'Space') kinds.rooms++; else kinds.elements++; } }
-      else if (!seenP.has(ref.p)) { seenP.add(ref.p); picks.push(ref.p); const th = app.svc && app.svc.thingFor(ref.p); if (th && th.kind === 'run') kinds.runs++; else if (th && th.system === 'structure') kinds.structure++; else kinds.devices++; }
+      else if (!seenP.has(ref.p)) { seenP.add(ref.p); picks.push(ref.p); kinds[pickKind(ref.p)]++; }
     }
     if (Object.keys(refs).length) r.__ref = refs;
     if (first) { if (first.i != null) r.__i = first.i; else r.__p = first.p; }
@@ -290,7 +293,7 @@ export function kindsText(r) {
   let k = r.kinds;
   if (!k) { k = { rooms: 0, elements: 0, devices: 0, runs: 0, structure: 0 };   // a result that did not come from toResult (a scenario, a validation): count what it holds
     for (const i of r.idxs || []) { const n = app.graph.nodes[i]; if (n && n.k === 'Space') k.rooms++; else k.elements++; }
-    for (const id of r.picks || []) { const th = app.svc && app.svc.thingFor(id); if (th && th.kind === 'run') k.runs++; else if (th && th.system === 'structure') k.structure++; else k.devices++; } }
+    for (const id of r.picks || []) k[pickKind(id)]++; }
   const parts = [[k.rooms, t('rooms')], [k.elements, t('house elements')], [k.devices, t('devices')], [k.runs, t('cables and pipes')], [k.structure, t('structure parts')]];
   return parts.filter(p => p[0]).map(p => p[1] + ' ' + p[0]).join(' · ');
 }

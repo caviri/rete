@@ -389,10 +389,11 @@ const main = async () => {
     }
     return out;
   });
-  const drainSources = await ev(() => new Set(window.reteBuilding.systems.drainsTo.map((x) => x[0])).size);   // the fixtures the data says drain
+  // the fixtures the data says drain and whose drain reaches the sewer connection along the feeds (brick:feeds+): the cellar tank drains into the cellar sump, which is a dead end of the network
+  const drainSources = await ev(() => { const S = window.reteBuilding.systems, adj = new Map(); for (const [a, b] of S.feeds) (adj.get(a) || adj.set(a, []).get(a)).push(b); const reach = (a) => { const seen = new Set(), st = [a]; while (st.length) for (const y of adj.get(st.pop()) || []) if (!seen.has(y)) { seen.add(y); st.push(y); } return seen; }; return new Set(S.drainsTo.filter(([, d]) => reach(d).has("sewer-connection")).map((x) => x[0])).size; });
   const circuits = await ev(() => window.reteBuilding.systems.groups.filter((g) => g.kind === "circuit").length);   // one breaker per circuit group of the data
   const exv = Object.values(ex);
-  check(exv.length === 8 && exv.every((v) => v[0] > 0) && ex["Sockets per room"][0] === 8 /* the seven rooms of the house and, since the 2026-12-05 data, the cellar plant room with the drain pump's socket */ && ex["What the kitchen breaker feeds"][1] === 11 && ex["What the kitchen breaker feeds"][2] >= 8 && ex["Load per circuit against its breaker"][1] === circuits && ex["Fixtures that drain to the sewer"][1] === drainSources && ex["South-facing windows: area and g-value"][3] === 3, "the services queries run on the graph and highlight in 3D: " + JSON.stringify(ex));
+  check(exv.length === 8 && exv.every((v) => v[0] > 0) && ex["Sockets per room"][0] === 8 && ex["Sockets per room"][3] === 7 && ex["Sockets per room"][1] === 1 && ex["Sockets per room"][1] + ex["Sockets per room"][3] === ex["Sockets per room"][0] /* every row lights up: the seven rooms of the house (matched) and, since the 2026-12-05 data, the cellar plant room with the drain pump's socket (a pick) */ && ex["What the kitchen breaker feeds"][1] === 11 && ex["What the kitchen breaker feeds"][2] >= 8 && ex["Load per circuit against its breaker"][1] === circuits && ex["Fixtures that drain to the sewer"][1] === drainSources && ex["South-facing windows: area and g-value"][3] === 3, "the services queries run on the graph and highlight in 3D: " + JSON.stringify(ex));
 
   check(errs.length === 0, "no page errors: " + errs.join(" | "));
   check(bad.length === 0, "no failed requests: " + bad.join(" | "));

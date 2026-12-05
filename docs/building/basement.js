@@ -226,18 +226,38 @@ export function initBasement(svc) {
     else if (!want && flightOn) { try { w.removeStair('cellar'); } catch { /* gone */ } flightOn = false; }
   }
   function roomAt(x, y) { for (const r of rooms) if (x >= r.box.min.x && x <= r.box.max.x && y >= r.box.min.y && y <= r.box.max.y) return r; return null; }
+  // ---------- a query result or the selection that names a cellar room or the cellar door ----------
+  // The cellar's rooms and its door are things of the combined graph like the house's rooms: a result row that names one lights its floor (the door is lit by the
+  // services layer), a click in Results selects it, and the cellar is drawn while one of them is in the result or selected, so the highlight can be seen.
+  const cellarIds = new Set([...rooms.map(r => r.id), doorId]);
+  let resIds = new Set(), selId = null, paintKey = '';
+  app.on('result', e => { resIds = new Set(((e && e.picks) || []).filter(id => cellarIds.has(id))); app.requestRender(); });
+  app.on('resultclear', () => { resIds = new Set(); app.requestRender(); });
+  app.on('select', e => { selId = e && e.kind === 'pickable' && cellarIds.has(e.id) ? e.id : null; app.requestRender(); });
+  const resultShown = () => !(app.uiView && app.uiView.resultVisible === false);
+  const involved = () => !!selId || (resIds.size > 0 && resultShown());
+  function paint() {
+    const key = [selId, resultShown() ? [...resIds].join() : ''].join('|'); if (key === paintKey) return; paintKey = key;
+    for (const r of rooms) {
+      const sel = selId === r.id, res = resultShown() && resIds.has(r.id), m = r.floor.material;
+      m.color.set(sel ? '#ffd54a' : '#33d6ff'); m.opacity = sel ? 0.55 : res ? 0.45 : 0; m.needsUpdate = true;
+      r.outline.visible = sel || res; r.outline.material.color.set(sel ? '#ffd54a' : '#33d6ff'); r.outline.material.opacity = 0.9;
+    }
+    app.requestRender();
+  }
   // ---------- when the cellar is drawn ----------
   let forced = null, shown = null;
   const sectionOn = () => !!(app.section && app.section.anyEnabled && app.section.anyEnabled());
   function wantVisible() {
     if (forced != null) return forced;
+    if (involved()) return true;
     if (anim.hatch > 0 || hatchOpen()) return true;
     if (svc && ((svc.isXray && svc.isXray()) || svc.isolated)) return true;
     if (sectionOn()) return true;
     if (app.camera.position.z < -0.25 && inPlan(app.camera.position.x, app.camera.position.y)) return true;
     return walkerBelow();
   }
-  function syncVisible() { const v = wantVisible(); if (v !== shown) { shown = v; root.visible = v; syncLights(); } }   // the two lights stay in the scene at intensity 0: switching a light's presence would recompile every material
+  function syncVisible() { paint(); const v = wantVisible(); if (v !== shown) { shown = v; root.visible = v; syncLights(); } }   // the two lights stay in the scene at intensity 0: switching a light's presence would recompile every material
   if (app.addBeforeRender) app.addBeforeRender(syncVisible);
   function sync() { syncObstacles(); syncFlight(); syncLights(); animate(); syncVisible(); }
   app.on('state', e => { if (!e || e.id === hatchId || e.id === doorId || /cellar/.test(String(e.id))) { sync(); app.emit('basement', { hatch: st(hatchId), door: st(doorId) }); } else syncLights(); });
@@ -287,6 +307,8 @@ export function initBasement(svc) {
     data: B, cut: () => ({ ...(cutInfo || { hole: false }), layers: cutLayers.slice() }), objects, root,
     rooms: () => rooms.map(r => ({ id: r.id, name: r.name, label: r.label, storey: -1, area: r.area, volumeM3: r.volumeM3, floorZ: r.z0, ceilingZ: r.z1, designed: true, modelled: { ...r.modelled }, typicalTemperatureC: r.typicalTemperatureC, nodes: r.nodes.slice(), box: [r.box.min.x, r.box.min.y, r.box.min.z, r.box.max.x, r.box.max.y, r.box.max.z] })),
     room: id => api.rooms().find(r => r.id === id) || null,
+    has: id => cellarIds.has(id), isRoom: id => rooms.some(r => r.id === id),   // a thing of the cellar a result can name: a room or the cellar door
+    objectFor: id => { const r = rooms.find(x => x.id === id); if (r) return r.floor; const x = id === doorId ? th(id) : null; return x && x.obj ? x.obj : null; },
     roomAt: (x, y) => { const r = roomAt(x, y); return r ? r.id : null; },
     elements: () => B.elements.map(e => ({ id: e.id, kind: e.kind, box: e.box.slice(), material: e.material, mesh: 'basement-' + e.kind })),
     stair: () => ({ ...S, registered: flightOn, mesh: 'basement-stair' }), flight: flightDesc, opening: () => ({ ...O, cut: api.cut() }),

@@ -5,7 +5,7 @@
 import { app } from './app.js';
 import { $, esc, shortTerm } from './shared.js';
 import { icon } from './icons.js';
-import { getEngine, resolveNode, pickOf } from './queries.js';
+import { getEngine, resolveNode, pickOf, isPick } from './queries.js';
 import { makeEditor } from './console.js';
 import { t, L, has as hasT } from './i18n.js';
 import { nf } from './queries.js';
@@ -17,7 +17,7 @@ const exs = () => ((app.systems && app.systems.shaclExamples) || []).map(e => ({
 const term = t => { t = String(t == null ? '' : t); return t[0] === '<' || t[0] === '"' || t.startsWith('_:') ? t : '<' + t + '>'; };
 function thingOf(t) {
   const x = term(t); const n = resolveNode(x); if (n) return { i: n.i, id: n.n };
-  const p = pickOf(x); if (p && app.svc && app.svc.has(p)) return { p, id: p };
+  const p = pickOf(x); if (p && isPick(p)) return { p, id: p };
   return null;
 }
 export const supported = async () => { try { const g = await getEngine(); return typeof g.shacl === 'function'; } catch { return false; } };

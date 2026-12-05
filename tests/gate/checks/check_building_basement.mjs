@@ -183,6 +183,36 @@ const main = async () => {
   check(WK.callsOpen <= DRAW_CALL_BUDGET + 60, "draw calls with the hatch open, in first person: " + WK.callsOpen);
   check(errs.length === 0, "no page errors: " + J(errs.slice(0, 4)));
 
+  // ---- a query result and a click in Results that name the cellar: the rooms and the door are things of the graph like the rooms of the house
+  const HL = await ev(async () => {
+    const { a, sleep, calls } = window.__b, out = {};
+    const floor = (id) => a.scene.getObjectByName("basement-room-" + id);
+    a.setState && a.setState("cellar-hatch", "closed"); await sleep(300);
+    out.before = { visible: a.basement.visible(), calls: calls() };
+    const q = await import("/building/queries.js");
+    const run = async (text) => { const j = await q.runSparql(text); a.showResult(Object.assign(q.toResult("t", j), { query: text, source: "custom" }), { open: false }); await sleep(500); a.renderNow(); return j; };
+    const j = await run("PREFIX bot: <https://w3id.org/bot#> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT ?r ?l WHERE { ?r a bot:Space ; rdfs:label ?l . FILTER(LANG(?l) = \"en\") }");
+    const info = a.lastQueryInfo(), res = a.results.get();
+    out.rooms = { rows: j.rows.length, matched: info.matched, picks: a.resultPicks.slice(), kinds: res.kinds, text: q.kindsText(res), visible: a.basement.visible(),
+      floors: a.basement.rooms().map((r) => { const m = floor(r.id).material; return [r.id, +m.opacity.toFixed(2), m.color.getHexString()]; }), cellarRow: res.rows.filter((r) => r.__ref && r.__ref.r && r.__ref.r.p).length };
+    const tr = [...document.querySelectorAll("#results tbody tr")].find((x) => /Cellar store/.test(x.textContent));
+    if (tr) { (tr.querySelector("td.ref") || tr).click(); await sleep(500); }
+    const si = a.selectedInfo(); out.click = { sel: si && si.id, floor: floor("cellar-store").material.opacity, color: floor("cellar-store").material.color.getHexString(), cam: [a.camera.position.x, a.camera.position.y, a.camera.position.z].map((v) => +v.toFixed(1)), target: a.controls.target.toArray().map((v) => +v.toFixed(1)) };
+    a.clearSelection(); a.clearResult(); await sleep(400); a.renderNow();
+    out.after = { visible: a.basement.visible(), opac: a.basement.rooms().map((r) => floor(r.id).material.opacity) };
+    const j2 = await run("PREFIX cad: <https://w3id.org/rete/cad#> SELECT ?e WHERE { ?e cad:ifcClass \"IfcDoor\" }");
+    out.door = { rows: j2.rows.length, matched: a.lastQueryInfo().matched, picks: a.resultPicks.slice(), visible: a.basement.visible() };
+    a.clearResult(); await sleep(300);
+    return out;
+  });
+  notes.highlight = HL;
+  const ids = B.rooms.map((x) => x.id);
+  check(HL.before.visible === false && HL.rooms.visible === true && HL.after.visible === false, "the cellar is drawn while a result names its rooms and is gone again when the result is cleared: " + J([HL.before.visible, HL.rooms.visible, HL.after.visible]));
+  check(HL.rooms.rows === HL.rooms.matched + HL.rooms.picks.length && HL.rooms.matched === 7 && J(HL.rooms.picks.slice().sort()) === J(ids.slice().sort()) && HL.rooms.kinds.rooms === 9 && /9/.test(HL.rooms.text), "every row of the rooms query is highlighted, the 7 rooms of the house and the 2 of the cellar (rows == matched + picks): " + J(HL.rooms));
+  check(HL.rooms.floors.every((f) => f[1] > 0.3 && f[2] === "33d6ff") && HL.after.opac.every((o) => o === 0), "the cellar rooms' floors take the result colour and lose it when the result is cleared: " + J([HL.rooms.floors, HL.after.opac]));
+  check(HL.click.sel === "cellar-store" && HL.click.color === "ffd54a" && HL.click.floor > 0.3, "a click on a cellar row in Results selects that cellar room and lights it as selected: " + J(HL.click));
+  check(HL.door.rows === 6 && HL.door.matched === 5 && J(HL.door.picks) === J(["cellar-door"]) && HL.door.visible === true, "the doors query highlights the cellar door as well as the 5 doors of the house: " + J(HL.door));
+
   // ---- Spanish
   const es = await open("es");
   const ES = await es.page.evaluate(async () => {

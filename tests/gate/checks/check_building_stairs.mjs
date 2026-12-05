@@ -255,7 +255,7 @@ const main = async () => {
   // ---- an idle page renders nothing after the climb
   const idle = await ev(async () => { const { a, sleep } = window.__st; a.walk.leave(); let last = a.frameCount, quiet = 0; for (let i = 0; i < 40 && quiet < 1000; i++) { await sleep(250); if (a.frameCount === last) quiet += 250; else { quiet = 0; last = a.frameCount; } } const c0 = a.frameCount; await sleep(1500); return a.frameCount - c0; });
   // when it fails, the render debug of the page (scene.js app.renderDebug) says what asked for the frames
-  const causes = idle === 0 ? null : await ev(async () => { const { a, sleep } = window.__st; a.renderDebug.clear(); a.renderDebug.enable(); await sleep(1500); const f = a.renderDebug.frames(); a.renderDebug.disable(); return f.slice(-4).map((x) => JSON.stringify(x).slice(0, 400)); });
+  const causes = idle === 0 ? null : await ev(async () => { const { a, sleep } = window.__st; const P = () => ({ cam: a.camera.position.toArray().map((v) => +v.toFixed(5)), tgt: a.controls.target.toArray().map((v) => +v.toFixed(5)), mode: a.mode, enabled: a.controls.enabled, walk: a.walk.info().active }); const p0 = P(); a.renderDebug.clear(); a.renderDebug.enable(); await sleep(1500); const f = a.renderDebug.frames(); a.renderDebug.disable(); return [JSON.stringify({ before: p0, after: P() })].concat(f.slice(-4).map((x) => JSON.stringify(x).slice(0, 400))); });   // the camera and the orbit target before and after: does something keep moving them?
   check(idle === 0, "an idle page renders nothing after the climb: " + idle + " frames" + (causes ? "; asked for by: " + causes.join(" || ") : ""));
   check(errs.length === 0, "no page errors: " + JSON.stringify(errs.slice(0, 4)));
 
