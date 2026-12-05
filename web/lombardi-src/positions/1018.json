@@ -11,532 +11,898 @@
    "name": "Lakes Plaza - Miami -",
    "x": 912,
    "y": 770,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Lakes",
+    "Plaza",
+    "- Miami -"
+   ]
   },
   {
    "id": "3277",
    "name": "Southeast Bank - Miami -",
    "x": 857,
    "y": 890,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Southeast",
+    "Bank",
+    "- Miami -"
+   ]
   },
   {
    "id": "3276",
    "name": "Swissco Corporate Center - Miami -",
    "x": 833,
    "y": 783,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Swissco",
+    "Corporate",
+    "Center",
+    "- Miami -"
+   ]
   },
   {
    "id": "3275",
    "name": "Anthony Mijares",
    "x": 775,
    "y": 830,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Anthony",
+    "Mijares"
+   ]
   },
   {
    "id": "3274",
    "name": "Royal Palm North - Miami -",
    "x": 690,
    "y": 765,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Royal",
+    "Palm",
+    "North",
+    "- Miami -"
+   ]
   },
   {
    "id": "3273",
    "name": "Orlando Corporate Center",
    "x": 575,
    "y": 830,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Orlando",
+    "Corporate",
+    "Center"
+   ]
   },
   {
    "id": "3272",
    "name": "Swissco Properties G.P. - Miami -",
    "x": 603,
    "y": 758,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Swissco",
+    "Properties",
+    "G.P.",
+    "- Miami -"
+   ]
   },
   {
    "id": "3271",
    "name": "Victoria Lakes - Miami -",
    "x": 581,
    "y": 695,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Victoria",
+    "Lakes",
+    "- Miami -"
+   ]
   },
   {
    "id": "3270",
    "name": "Angelica Gardens - Miami -",
    "x": 878,
    "y": 690,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Angelica",
+    "Gardens",
+    "- Miami -"
+   ]
   },
   {
    "id": "3269",
    "name": "Swissco Develop. Co. - Miami -",
    "x": 749,
    "y": 692,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Swissco",
+    "Develop.",
+    "Co.",
+    "- Miami -"
+   ]
   },
   {
    "id": "3268",
    "name": "Bell Helicopter Co. - Texas -",
    "x": 765,
    "y": 372,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Bell",
+    "Helicopter",
+    "Co.",
+    "- Texas -"
+   ]
   },
   {
    "id": "3267",
    "name": "Clem Bailey",
    "x": 830,
    "y": 348,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Clem",
+    "Bailey"
+   ]
   },
   {
    "id": "3266",
    "name": "Dan Pettus",
    "x": 818,
    "y": 408,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Dan",
+    "Pettus"
+   ]
   },
   {
    "id": "3265",
    "name": "Mike Robbins",
    "x": 797,
    "y": 455,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Mike",
+    "Robbins"
+   ]
   },
   {
    "id": "3264",
    "name": "Col. Carlos Rickerton",
    "x": 1282,
    "y": 880,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Col. Carlos",
+    "Rickerton"
+   ]
   },
   {
    "id": "3263",
    "name": "James Theberge US amb",
    "x": 1210,
    "y": 880,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "James",
+    "Theberge",
+    "US amb"
+   ]
   },
   {
    "id": "3262",
    "name": "Jorge Ochoa",
    "x": 1190,
    "y": 645,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jorge",
+    "Ochoa"
+   ]
   },
   {
    "id": "3261",
    "name": "Cardoen Industries - Wash DC -",
    "x": 1203,
    "y": 762,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Cardoen",
+    "Industries",
+    "- Wash",
+    "DC -"
+   ]
   },
   {
    "id": "3260",
    "name": "Integrated Technologies Int'l Co.",
    "x": 1134,
    "y": 785,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Integrated",
+    "Technologies",
+    "Int'l",
+    "Co."
+   ]
   },
   {
    "id": "3259",
    "name": "Alan Sanders ex-CIA",
    "x": 1130,
    "y": 890,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Alan",
+    "Sanders",
+    "ex-CIA"
+   ]
   },
   {
    "id": "3258",
    "name": "Edward Johnson",
    "x": 1045,
    "y": 985,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Edward",
+    "Johnson"
+   ]
   },
   {
    "id": "3257",
    "name": "Ronald Griffin",
    "x": 940,
    "y": 985,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Ronald",
+    "Griffin"
+   ]
   },
   {
    "id": "3256",
    "name": "Teledyne Indusries Inc - Los Angeles -",
    "x": 1050,
    "y": 905,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Teledyne",
+    "Indusries",
+    "Inc",
+    "- Los Angeles -"
+   ]
   },
   {
    "id": "3255",
    "name": "Raul Montecinos",
    "x": 1057,
    "y": 755,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Raul",
+    "Montecinos"
+   ]
   },
   {
    "id": "3254",
    "name": "Juan Valdivesio",
    "x": 1020,
    "y": 672,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Juan",
+    "Valdivesio"
+   ]
   },
   {
    "id": "3253",
    "name": "Nasser Beydoun",
    "x": 1010,
    "y": 585,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Nasser",
+    "Beydoun"
+   ]
   },
   {
    "id": "3252",
    "name": "Carlos Schurmann",
    "x": 1010,
    "y": 500,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Carlos",
+    "Schurmann"
+   ]
   },
   {
    "id": "3251",
    "name": "Augusto Giangrandini",
    "x": 1010,
    "y": 460,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Augusto",
+    "Giangrandini"
+   ]
   },
   {
    "id": "3250",
    "name": "Lagan Investment S.A. - Panama -",
    "x": 862,
    "y": 308,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Lagan",
+    "Investment",
+    "S.A.",
+    "- Panama -"
+   ]
   },
   {
    "id": "177",
    "name": "John Grecian",
    "x": 995,
    "y": 340,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "John",
+    "Grecian"
+   ]
   },
   {
    "id": "176",
    "name": "Paul Grecian",
    "x": 1075,
    "y": 370,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Paul",
+    "Grecian"
+   ]
   },
   {
    "id": "3249",
    "name": "Allivane Int'l - Glasgow -",
    "x": 1212,
    "y": 360,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Allivane",
+    "Int'l",
+    "- Glasgow -"
+   ]
   },
   {
    "id": "173",
    "name": "Terry Byrne",
    "x": 1105,
    "y": 400,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Terry",
+    "Byrne"
+   ]
   },
   {
    "id": "672",
    "name": "James Guerin",
    "x": 1245,
    "y": 455,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "James",
+    "Guerin"
+   ]
   },
   {
    "id": "671",
    "name": "Int'l Signal &amp; Control - Penn -",
    "x": 1322,
    "y": 540,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Int'l",
+    "Signal &amp;",
+    "Control",
+    "- Penn -"
+   ]
   },
   {
    "id": "3248",
    "name": "Royal Bank of Scotland - Edin -",
    "x": 1160,
    "y": 545,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Royal",
+    "Bank of",
+    "Scotland",
+    "- Edin -"
+   ]
   },
   {
    "id": "3247",
    "name": "Geo. Lord Younger",
    "x": 1100,
    "y": 483,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Geo. Lord",
+    "Younger"
+   ]
   },
   {
    "id": "3246",
    "name": "Matrix Churchill - Coventry -",
    "x": 1270,
    "y": 580,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Matrix",
+    "Churchill",
+    "- Coventry -"
+   ]
   },
   {
    "id": "3245",
    "name": "GTE Valenite - Mich -",
    "x": 1265,
    "y": 672,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "GTE",
+    "Valenite",
+    "- Mich -"
+   ]
   },
   {
    "id": "3244",
    "name": "Reunert - South Africa -",
    "x": 1308,
    "y": 728,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Reunert",
+    "- South",
+    "Africa -"
+   ]
   },
   {
    "id": "3243",
    "name": "Industrias Cardoen S.A. - Santiago -",
    "x": 1103,
    "y": 628,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Industrias",
+    "Cardoen",
+    "S.A.",
+    "- Santiago -"
+   ]
   },
   {
    "id": "3242",
    "name": "Chris Drogoul",
    "x": 1368,
    "y": 780,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Chris",
+    "Drogoul"
+   ]
   },
   {
    "id": "3241",
    "name": "Nerio Nesi",
    "x": 1362,
    "y": 918,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Nerio",
+    "Nesi"
+   ]
   },
   {
    "id": "3240",
    "name": "arms and arms-for-oil deals",
    "x": 1418,
    "y": 676,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "arms",
+    "and arms-",
+    "for-oil",
+    "deals"
+   ]
   },
   {
    "id": "3239",
    "name": "Banca Nazionale del Lavoro - Atlanta/Rome -",
    "x": 1307,
    "y": 845,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Banca",
+    "Nazionale",
+    "del Lavoro",
+    "- Atlanta/",
+    "Rome -"
+   ]
   },
   {
    "id": "3238",
    "name": "Saddam Hussein r. Iraq 1979 -",
    "x": 1262,
    "y": 975,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Saddam",
+    "Hussein",
+    "r. Iraq",
+    "1979 -"
+   ]
   },
   {
    "id": "2068",
    "name": "Roy Ricks",
    "x": 1190,
    "y": 1030,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Roy",
+    "Ricks"
+   ]
   },
   {
    "id": "3237",
    "name": "MEED Int'l - London -",
    "x": 1160,
    "y": 1100,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "MEED",
+    "Int'l",
+    "- London -"
+   ]
   },
   {
    "id": "3236",
    "name": "Govt of Iraq",
    "x": 1328,
    "y": 1038,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Govt",
+    "of",
+    "Iraq"
+   ]
   },
   {
    "id": "3235",
    "name": "Anees Wadi",
    "x": 1090,
    "y": 1175,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Anees",
+    "Wadi"
+   ]
   },
   {
    "id": "3234",
    "name": "Bay Industries - Santa Monica -",
    "x": 1205,
    "y": 1155,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Bay",
+    "Industries",
+    "- Santa",
+    "Monica -"
+   ]
   },
   {
    "id": "3233",
    "name": "Coral Petroleum - Houston -",
    "x": 1013,
    "y": 1098,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Coral",
+    "Petroleum",
+    "- Houston -"
+   ]
   },
   {
    "id": "3232",
    "name": "crude oil deals",
    "x": 1172,
    "y": 962,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "crude",
+    "oil",
+    "deals"
+   ]
   },
   {
    "id": "3231",
    "name": "Coastal Corp - Houston -",
    "x": 903,
    "y": 1043,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Coastal",
+    "Corp",
+    "- Houston -"
+   ]
   },
   {
    "id": "475",
    "name": "joint venture",
    "x": 788,
    "y": 1058,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "joint",
+    "venture"
+   ]
   },
   {
    "id": "3230",
    "name": "D. Bay Chalmers Sr.",
    "x": 845,
    "y": 1115,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "D. Bay",
+    "Chalmers Sr."
+   ]
   },
   {
    "id": "3229",
    "name": "D. Bay Chalmers Jr.",
    "x": 880,
    "y": 1170,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "D. Bay",
+    "Chalmers Jr."
+   ]
   },
   {
    "id": "3228",
    "name": "Peter Shaddick",
    "x": 730,
    "y": 1010,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Peter",
+    "Shaddick"
+   ]
   },
   {
    "id": "3227",
    "name": "Smitty Vosko",
    "x": 680,
    "y": 1068,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Smitty",
+    "Vosko"
+   ]
   },
   {
    "id": "3226",
    "name": "Bayoil USA - Bahamas -",
    "x": 775,
    "y": 1145,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Bayoil",
+    "USA",
+    "- Bahamas -"
+   ]
   },
   {
    "id": "3225",
    "name": "Bayoil USA - Stamford CT -",
    "x": 965,
    "y": 1222,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Bayoil",
+    "USA",
+    "- Stamford",
+    "CT -"
+   ]
   },
   {
    "id": "3224",
    "name": "Oscar Wyatt",
    "x": 772,
    "y": 970,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Oscar",
+    "Wyatt"
+   ]
   },
   {
    "id": "3223",
    "name": "Steven Wyatt",
    "x": 720,
    "y": 905,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Steven",
+    "Wyatt"
+   ]
   },
   {
    "id": "3222",
    "name": "Michael Linehan",
    "x": 648,
    "y": 830,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Michael",
+    "Linehan"
+   ]
   },
   {
    "id": "3221",
    "name": "Delaney Petroleum - London -",
    "x": 658,
    "y": 965,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Delaney",
+    "Petroleum",
+    "- London -"
+   ]
   },
   {
    "id": "3220",
    "name": "Will Harris",
    "x": 590,
    "y": 950,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Will",
+    "Harris"
+   ]
   },
   {
    "id": "3219",
    "name": "Arochem Corp Stamford CT",
    "x": 637,
    "y": 1100,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Arochem",
+    "Corp",
+    "Stamford",
+    "CT"
+   ]
   },
   {
    "id": "3218",
    "name": "Indonesia feedgrain deal",
    "x": 514,
    "y": 920,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Indonesia",
+    "feedgrain",
+    "deal"
+   ]
   },
   {
    "id": "3217",
    "name": "Manuel Rojas",
    "x": 490,
    "y": 735,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Manuel",
+    "Rojas"
+   ]
   },
   {
    "id": "3216",
    "name": "BCCI Miami",
    "x": 545,
    "y": 635,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "BCCI",
+    "Miami"
+   ]
   },
   {
    "id": "3215",
    "name": "Patricio Aylwin pres Chile 1990-",
    "x": 810,
    "y": 625,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Patricio",
+    "Aylwin",
+    "pres Chile 1990-"
+   ]
   },
   {
    "id": "3214",
    "name": "pres election campaign",
    "x": 727,
    "y": 560,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "pres",
+    "election",
+    "campaign"
+   ]
   },
   {
    "id": "3213",
    "name": "Swissco Mgmt Group - Miami -",
    "x": 920,
    "y": 630,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Swissco",
+    "Mgmt",
+    "Group",
+    "- Miami -"
+   ]
   },
   {
    "id": "3212",
    "name": "Global Helicopter Technology - Texas -",
    "x": 934,
    "y": 425,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Global",
+    "Helicopter",
+    "Technology",
+    "- Texas -"
+   ]
   },
   {
    "id": "3211",
    "name": "Roberto Martinez",
    "x": 700,
    "y": 418,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Roberto",
+    "Martinez"
+   ]
   },
   {
    "id": "3210",
    "name": "Carlos Cardoen",
    "x": 562,
    "y": 507,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Carlos",
+    "Cardoen"
+   ]
   }
  ],
  "arcs": [

@@ -11,133 +11,202 @@
    "name": "Bernie Cornfeld",
    "x": 105,
    "y": 728,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Bernie",
+    "Cornfeld"
+   ]
   },
   {
    "id": "5784",
    "name": "Dreyfus",
    "x": 212,
    "y": 720,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Dreyfus"
+   ]
   },
   {
    "id": "5783",
    "name": "56",
    "x": 330,
    "y": 490,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "56"
+   ]
   },
   {
    "id": "5782",
    "name": "60",
    "x": 475,
    "y": 490,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "60"
+   ]
   },
   {
    "id": "5781",
    "name": "62",
    "x": 573,
    "y": 490,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "62"
+   ]
   },
   {
    "id": "5780",
    "name": "US expatriates",
    "x": 405,
    "y": 240,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "US",
+    "expatriates"
+   ]
   },
   {
    "id": "5779",
    "name": "Dreyfus Fund",
    "x": 340,
    "y": 700,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Dreyfus",
+    "Fund"
+   ]
   },
   {
    "id": "5778",
    "name": "Citibank",
    "x": 385,
    "y": 655,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Citibank"
+   ]
   },
   {
    "id": "5777",
    "name": "Arthur Lipper",
    "x": 455,
    "y": 805,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Arthur Lipper"
+   ]
   },
   {
    "id": "5776",
    "name": "US funds",
    "x": 455,
    "y": 874,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "US funds"
+   ]
   },
   {
    "id": "5775",
    "name": "IIT",
    "x": 468,
    "y": 568,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "IIT"
+   ]
   },
   {
    "id": "5774",
    "name": "H Buhl",
    "x": 525,
    "y": 518,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "H Buhl"
+   ]
   },
   {
    "id": "5771",
    "name": "FOF",
    "x": 578,
    "y": 560,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "FOF"
+   ]
   },
   {
    "id": "5770",
    "name": "Lt Gov Ky Wyatt",
    "x": 548,
    "y": 625,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Lt",
+    "Gov",
+    "Ky",
+    "Wyatt"
+   ]
   },
   {
    "id": "5768",
    "name": "Gov Pat Brown",
    "x": 600,
    "y": 610,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Gov",
+    "Pat",
+    "Brown"
+   ]
   },
   {
    "id": "5769",
    "name": "US mutual funds",
    "x": 590,
    "y": 690,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "US mutual",
+    "funds"
+   ]
   },
   {
    "id": "5767",
    "name": "IIT/2 $ 200 mil",
    "x": 635,
    "y": 632,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "IIT/2",
+    "$ 200 mil"
+   ]
   },
   {
    "id": "5773",
    "name": "Foreign investors",
    "x": 555,
    "y": 185,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Foreign",
+    "investors"
+   ]
   },
   {
    "id": "5772",
    "name": "Credit Suisse",
    "x": 503,
    "y": 680,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Credit",
+    "Suisse"
+   ]
   },
   {
    "id": "2486",
@@ -151,49 +220,76 @@
    "name": "ODB Geneva",
    "x": 688,
    "y": 572,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "ODB",
+    "Geneva"
+   ]
   },
   {
    "id": "5765",
    "name": "Willkie Farr & Gallagher US atty",
    "x": 665,
    "y": 325,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Willkie",
+    "Farr & Gallagher",
+    "US atty"
+   ]
   },
   {
    "id": "5764",
    "name": "Rosenbaum",
    "x": 680,
    "y": 238,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Rosenbaum"
+   ]
   },
   {
    "id": "5763",
    "name": "ICB",
    "x": 743,
    "y": 248,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "ICB"
+   ]
   },
   {
    "id": "5762",
    "name": "Ferdman",
    "x": 810,
    "y": 185,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Ferdman"
+   ]
   },
   {
    "id": "5761",
    "name": "So American & miscellaneous hot money",
    "x": 718,
    "y": 78,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "So American &",
+    "miscellaneous",
+    "hot",
+    "money"
+   ]
   },
   {
    "id": "5760",
    "name": "Lansky",
    "x": 827,
    "y": 222,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Lansky"
+   ]
   },
   {
    "id": "2305",
@@ -207,42 +303,66 @@
    "name": "Lansky apt proj",
    "x": 780,
    "y": 757,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Lansky",
+    "apt proj"
+   ]
   },
   {
    "id": "5758",
    "name": "65",
    "x": 798,
    "y": 476,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "65"
+   ]
   },
   {
    "id": "5757",
    "name": "SEC case",
    "x": 800,
    "y": 310,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "SEC",
+    "case"
+   ]
   },
   {
    "id": "5756",
    "name": "Seymour Lazar",
    "x": 872,
    "y": 370,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Seymour",
+    "Lazar"
+   ]
   },
   {
    "id": "5755",
    "name": "IOS Panama",
    "x": 770,
    "y": 525,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "IOS",
+    "Panama"
+   ]
   },
   {
    "id": "5754",
    "name": "InvCont Services NY",
    "x": 830,
    "y": 585,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "InvCont",
+    "Services",
+    "NY"
+   ]
   },
   {
    "id": "2319",
@@ -256,315 +376,475 @@
    "name": "Arthur Andersen",
    "x": 943,
    "y": 258,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Arthur",
+    "Andersen"
+   ]
   },
   {
    "id": "5752",
    "name": "Prince Bernhard",
    "x": 1015,
    "y": 368,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Prince",
+    "Bernhard"
+   ]
   },
   {
    "id": "5751",
    "name": "ILI",
    "x": 885,
    "y": 512,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "ILI"
+   ]
   },
   {
    "id": "5750",
    "name": "John Templeton",
    "x": 895,
    "y": 552,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "John",
+    "Templeton"
+   ]
   },
   {
    "id": "5749",
    "name": "j.v. Rothschild Exp",
    "x": 880,
    "y": 690,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "j.v.",
+    "Rothschild Exp"
+   ]
   },
   {
    "id": "5748",
    "name": "Rothschild",
    "x": 885,
    "y": 830,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Rothschild"
+   ]
   },
   {
    "id": "5747",
    "name": "Alger Fund",
    "x": 925,
    "y": 630,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Alger",
+    "Fund"
+   ]
   },
   {
    "id": "5746",
    "name": "Resorts Int",
    "x": 1020,
    "y": 690,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Resorts Int"
+   ]
   },
   {
    "id": "5745",
    "name": "Fid Trust",
    "x": 985,
    "y": 548,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Fid",
+    "Trust"
+   ]
   },
   {
    "id": "5744",
    "name": "Clapp",
    "x": 1005,
    "y": 497,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Clapp"
+   ]
   },
   {
    "id": "5743",
    "name": "Cowatt",
    "x": 1027,
    "y": 530,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Cowatt"
+   ]
   },
   {
    "id": "5742",
    "name": "Sayad",
    "x": 1040,
    "y": 557,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sayad"
+   ]
   },
   {
    "id": "5741",
    "name": "Joel Martin",
    "x": 970,
    "y": 750,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Joel",
+    "Martin"
+   ]
   },
   {
    "id": "5740",
    "name": "67",
    "x": 1076,
    "y": 455,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "67"
+   ]
   },
   {
    "id": "5738",
    "name": "Eon Corp",
    "x": 1135,
    "y": 565,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Eon",
+    "Corp"
+   ]
   },
   {
    "id": "5739",
    "name": "IIT/3 $ 474 mil",
    "x": 1085,
    "y": 585,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "IIT/3",
+    "$ 474",
+    "mil"
+   ]
   },
   {
    "id": "5737",
    "name": "settle w/ SEC",
    "x": 1120,
    "y": 270,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "settle w/",
+    "SEC"
+   ]
   },
   {
    "id": "5736",
    "name": "68",
    "x": 1226,
    "y": 445,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "68"
+   ]
   },
   {
    "id": "5735",
    "name": "Sir Eric",
    "x": 1165,
    "y": 372,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sir",
+    "Eric"
+   ]
   },
   {
    "id": "5733",
    "name": "James Roosevelt",
    "x": 1345,
    "y": 380,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "James",
+    "Roosevelt"
+   ]
   },
   {
    "id": "5734",
    "name": "C&L",
    "x": 1248,
    "y": 243,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "C&L"
+   ]
   },
   {
    "id": "5732",
    "name": "IPI $ 50 mill re cash",
    "x": 1170,
    "y": 495,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "IPI",
+    "$ 50 mill re",
+    "cash"
+   ]
   },
   {
    "id": "5731",
    "name": "IIT/4",
    "x": 1215,
    "y": 565,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "IIT/4"
+   ]
   },
   {
    "id": "5730",
    "name": "ICC",
    "x": 1218,
    "y": 692,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "ICC"
+   ]
   },
   {
    "id": "5725",
    "name": "VCL Intl re",
    "x": 1250,
    "y": 500,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "VCL",
+    "Intl",
+    "re"
+   ]
   },
   {
    "id": "5729",
    "name": "Vesco",
    "x": 1220,
    "y": 792,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Vesco"
+   ]
   },
   {
    "id": "5728",
    "name": "BofA",
    "x": 1140,
    "y": 942,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "BofA"
+   ]
   },
   {
    "id": "5727",
    "name": "Prudential",
    "x": 1235,
    "y": 990,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Prudential"
+   ]
   },
   {
    "id": "5726",
    "name": "CUC",
    "x": 1343,
    "y": 562,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "CUC"
+   ]
   },
   {
    "id": "5724",
    "name": "69",
    "x": 1420,
    "y": 438,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "69"
+   ]
   },
   {
    "id": "5723",
    "name": "Canada Fund",
    "x": 1350,
    "y": 490,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Canada",
+    "Fund"
+   ]
   },
   {
    "id": "5722",
    "name": "Gulf & Western",
    "x": 1320,
    "y": 688,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Gulf &",
+    "Western"
+   ]
   },
   {
    "id": "5721",
    "name": "John M King",
    "x": 1430,
    "y": 792,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "John M King"
+   ]
   },
   {
    "id": "5719",
    "name": "King Resources",
    "x": 1415,
    "y": 685,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "King",
+    "Resources"
+   ]
   },
   {
    "id": "5720",
    "name": "FOF/2",
    "x": 1415,
    "y": 545,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "FOF/2"
+   ]
   },
   {
    "id": "5714",
    "name": "Global Nat Reso",
    "x": 1515,
    "y": 545,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Global",
+    "Nat Reso"
+   ]
   },
   {
    "id": "5718",
    "name": "Nixon",
    "x": 1400,
    "y": 995,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Nixon"
+   ]
   },
   {
    "id": "5717",
    "name": "Stans",
    "x": 1460,
    "y": 1025,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Stans"
+   ]
   },
   {
    "id": "5716",
    "name": "Sinai oil",
    "x": 1500,
    "y": 885,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Sinai oil"
+   ]
   },
   {
    "id": "5715",
    "name": "Mitchell",
    "x": 1500,
    "y": 985,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Mitchell"
+   ]
   },
   {
    "id": "5713",
    "name": "70",
    "x": 1596,
    "y": 438,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "70"
+   ]
   },
   {
    "id": "5712",
    "name": "$ 2 bil assets",
    "x": 1575,
    "y": 505,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "$ 2",
+    "bil",
+    "assets"
+   ]
   },
   {
    "id": "5711",
    "name": "IOS Brazil",
    "x": 1650,
    "y": 530,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "IOS",
+    "Brazil"
+   ]
   },
   {
    "id": "5710",
    "name": "Rapid American",
    "x": 1540,
    "y": 250,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Rapid",
+    "American"
+   ]
   },
   {
    "id": "5709",
    "name": "M. Riklis",
    "x": 1470,
    "y": 340,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "M. Riklis"
+   ]
   },
   {
    "id": "2473",
@@ -662,7 +942,11 @@
    "name": "10k acres Palm Springs",
    "x": 1580,
    "y": 1115,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "10k acres",
+    "Palm Springs"
+   ]
   }
  ],
  "arcs": [
