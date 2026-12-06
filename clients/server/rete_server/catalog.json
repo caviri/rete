@@ -2516,7 +2516,7 @@
      "title": "★ Graph + vector tiles in ONE .rete (option C)",
      "tip": "This dataset is ONE .rete file that holds BOTH the RDF graph AND a PMTiles vector basemap (a kind-7 section). The SPARQL below runs on the graph; Output → Tiles range-reads the vector tiles from the SAME file (the browser parses the 1 KB header for the section's byte offset, then faults tiles from there). The features the query returns light up in green — here Spain's regions. One immutable, content-hashed, range-queryable file = graph + map tiles.",
      "reason": null,
-     "sparql": "PREFIX g: <https://w3id.org/rete/geoadmin/prop/>\nPREFIX schema: <http://schema.org/>\nPREFIX geo: <http://www.opengis.net/ont/geosparql#>\nPREFIX class: <https://w3id.org/rete/geoadmin/class/>\nSELECT ?s ?region ?boundary WHERE {\n  ?s a class:Region ; g:country \"ES\" ; schema:name ?region ; geo:asWKT ?boundary .\n}"
+     "sparql": "PREFIX g: <https://geoadmin.rete/prop/>\nPREFIX geo: <http://www.opengis.net/ont/geosparql#>\nPREFIX class: <https://geoadmin.rete/class/>\nSELECT ?s ?region ?boundary WHERE {\n  ?s a class:Region ; g:country \"ES\" ; g:name ?region ; geo:asWKT ?boundary .\n}"
     },
     {
      "title": "The graph still works (countries)",
