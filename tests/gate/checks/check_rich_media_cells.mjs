@@ -16,7 +16,7 @@ const FIXTURE = `<${FIX}/row/1> <${FIX}/title> "First card" .
 <${FIX}/row/2> <${FIX}/title> "Second card" .
 <${FIX}/row/2> <${FIX}/image> <${FIX}/media/two.jpg> .
 <${FIX}/row/3> <${FIX}/title> "Third card" .
-<${FIX}/row/3> <${FIX}/image> <${FIX}/media/three.jpg> .`;
+<${FIX}/row/3> <${FIX}/image> <${FIX}/media/three.avif> .`;
 
 const TABLE_QUERY = `SELECT ?title ?image ?pdf ?audio ?video ?spin ?model ?iiif ?page ?markdown WHERE {
   ?row <${FIX}/title> ?title ; <${FIX}/image> ?image .
@@ -82,7 +82,7 @@ async function routeFixtures(page) {
         }),
       });
     }
-    if (/\/media\/(one|two|three)\.jpg$/.test(url)) {
+    if (/\/media\/(one|two|three)\.(jpg|avif)$/.test(url)) {
       return route.fulfill({ contentType: "image/svg+xml", body: IMAGE });
     }
     if (url.endsWith("/page/one")) {
@@ -137,6 +137,14 @@ async function runQuery(page, query, view = "table") {
     view,
     { timeout: 30000 },
   );
+}
+
+// Before any column type is forced: an address ending in an image extension is
+// drawn as a picture, AVIF included (the davidrumsey 4K copies are .avif).
+async function checkAutoImages(page) {
+  const shown = await page.locator("#out table tbody td.thumb-cell img.cell-thumb")
+    .evaluateAll((imgs) => imgs.map((img) => new URL(img.src).pathname).sort());
+  assert.deepEqual(shown, ["/media/one.jpg", "/media/three.avif", "/media/two.jpg"]);
 }
 
 async function setType(page, column, type) {
@@ -265,6 +273,7 @@ try {
   await page.waitForFunction(() => window.PlaygroundEditor && document.getElementById("buildBtn"), undefined, { timeout: 60000 });
   await buildFixture(page);
   await runQuery(page, TABLE_QUERY);
+  await checkAutoImages(page);
   await checkRenderers(page);
   await checkCards(page);
   assert.deepEqual(errors, []);

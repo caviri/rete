@@ -6832,7 +6832,7 @@ self.onmessage = function (e) {
       /patrinum\.ch\/nanna\/(thumbnail|record-thumb)\//i.test(v) ||
       // ECAL (BiblioMaker) book covers, also extension-less: …/BM_DOCUMENT_COVER_PAGE[_THUMBNAIL]/<id>
       /bibliomaker\.ch[:/][^"]*BM_DOCUMENT_COVER_PAGE/i.test(v) ||
-      /\.(jpe?g|png|gif|svg|webp)$/i.test(String(v).split("?")[0]);
+      /\.(jpe?g|png|gif|svg|webp|avifs?)$/i.test(String(v).split("?")[0]);
   }
   function thumbUrl(v) {
     const https = httpsUpgrade(v);
@@ -8100,7 +8100,7 @@ self.onmessage = function (e) {
   function fmtExt(url) { const m = /\.([a-z0-9]{2,5})(\?|#|$)/i.exec(String(url).split("?")[0]); return m ? m[1].toUpperCase() : ""; }
   // A friendly file-type label from a MIME type — used when the URL has no
   // extension (e.g. an xeno-canto `/download` that serves `audio/mpeg`).
-  const MIME_TYPE = { "audio/mpeg": "MP3", "audio/mp3": "MP3", "audio/wav": "WAV", "audio/x-wav": "WAV", "audio/ogg": "OGG", "audio/flac": "FLAC", "audio/aac": "AAC", "audio/mp4": "M4A", "audio/webm": "WEBM", "video/mp4": "MP4", "video/webm": "WEBM", "video/ogg": "OGV", "video/quicktime": "MOV", "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP", "image/gif": "GIF", "image/svg+xml": "SVG", "model/gltf-binary": "GLB", "model/gltf+json": "GLTF" };
+  const MIME_TYPE = { "audio/mpeg": "MP3", "audio/mp3": "MP3", "audio/wav": "WAV", "audio/x-wav": "WAV", "audio/ogg": "OGG", "audio/flac": "FLAC", "audio/aac": "AAC", "audio/mp4": "M4A", "audio/webm": "WEBM", "video/mp4": "MP4", "video/webm": "WEBM", "video/ogg": "OGV", "video/quicktime": "MOV", "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP", "image/avif": "AVIF", "image/gif": "GIF", "image/svg+xml": "SVG", "model/gltf-binary": "GLB", "model/gltf+json": "GLTF" };
   function mimeToType(ct) { if (!ct) return ""; ct = String(ct).split(";")[0].trim().toLowerCase(); if (MIME_TYPE[ct]) return MIME_TYPE[ct]; const sub = ct.split("/")[1] || ""; return sub ? sub.replace(/^x-/, "").toUpperCase().slice(0, 5) : ""; }
   function fmtDims(d) { const mx = Math.max(d.x, d.y, d.z); const u = mx < 0.01 ? 1000 : mx < 1 ? 100 : 1, s = mx < 0.01 ? "mm" : mx < 1 ? "cm" : "m"; const r = (v) => (v * u).toFixed(mx * u < 10 ? 1 : 0); return r(d.x) + "×" + r(d.y) + "×" + r(d.z) + " " + s; }
   function niceSI(x) { if (!isFinite(x) || x <= 0) return 0; const p = Math.pow(10, Math.floor(Math.log10(x))); const f = x / p; return (f >= 5 ? 5 : f >= 2 ? 2 : 1) * p; }
@@ -15065,7 +15065,12 @@ function cardCostHtml(cost) {
   // still running, and the Run button is Run again.
   async function mcpAfterRun(waitMs) {
     await mcpSleep(150);
-    const busy = () => !!document.querySelector(".panel.active .netspin, .panel.active .file-meter:not(.fm-done):not(.in-memory), .panel.active .fed-live:not(.fed-done)") ||
+    // Results are drawn in the panes of the results band, below the panels,
+    // so look there as well as in the tab: a federated run shows only its live
+    // log while it works, and leaves the Run button as it is.
+    const working = [".panel.active", ".results-band .result-pane:not(.hidden)"]
+      .map((w) => `${w} .netspin, ${w} .file-meter:not(.fm-done):not(.in-memory), ${w} .fed-live:not(.fed-done)`).join(", ");
+    const busy = () => !!document.querySelector(working) ||
       $("run").textContent.trim() === "Cancel" || sqlm.running;
     const done = await mcpWait(() => !busy(), waitMs);
     return { finished: done, summary: ($(state.mode === "sql" ? "sqlModeMeta" : "qmeta") || {}).textContent || "", shown: mcpPanelText() };

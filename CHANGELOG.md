@@ -21,6 +21,12 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   (`castVisible` in batch.js): the same hits on visible objects, a tenth of the garbage. The browser's memory grew by gigabytes during the instruments' tests and ran
   out in a 4 GB container; the tools check now peaks at about 2.2 GB.
 
+### Fixed
+
+- **Playground: AVIF pictures.** An address ending in `.avif` (or `.avifs`) is drawn as a picture, as `.jpg` and `.webp` addresses are. The 4K AVIF copies in the davidrumsey examples showed as plain links.
+- **Playground WebMCP: the tools that run a query wait for a federated run.** `select_example`, `show_query` and `run_tab` reported a federated query finished, with an empty result, about 0.2 s after it started, while the page went on working. This hit all 46 federated catalog examples. The wait looked for activity only inside the active panel, but results are drawn in the results band below it, and a federated run leaves the Run button as it is. It now also looks in the visible result pane. A gate check serves a federation partner slowly and asserts the tool waits for the merged answer.
+- **geoadmin-tiles: the starred example highlights the regions again.** "Graph + vector tiles in ONE .rete" asked for the IRIs of its sibling dataset geoadmin and returned 0 rows, so the map highlighted nothing. It now uses the file's own IRIs and highlights Spain's 19 regions. Its share card is refreshed.
+
 ## [0.7.11] - 2026-12-05
 
 0.7.11 writes and reads the same formats as 0.7.0 (writes 0x08, reads 0x05 to 0x08).
