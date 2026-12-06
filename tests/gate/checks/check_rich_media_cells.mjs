@@ -141,8 +141,10 @@ async function runQuery(page, query, view = "table") {
 
 // Before any column type is forced: an address ending in an image extension is
 // drawn as a picture, AVIF included (the davidrumsey 4K copies are .avif).
+// Only the plain image cells: the ?iiif column also becomes a thumbnail (of
+// one.jpg) once its manifest arrives, which may or may not be before this runs.
 async function checkAutoImages(page) {
-  const shown = await page.locator("#out table tbody td.thumb-cell img.cell-thumb")
+  const shown = await page.locator("#out table tbody td.thumb-cell:not(.iiif-cell) img.cell-thumb")
     .evaluateAll((imgs) => imgs.map((img) => new URL(img.src).pathname).sort());
   assert.deepEqual(shown, ["/media/one.jpg", "/media/three.avif", "/media/two.jpg"]);
 }
