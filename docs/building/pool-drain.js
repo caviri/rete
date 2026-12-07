@@ -310,7 +310,7 @@ export function initPoolDrain(svc, data) {
   if (app.registerReset) app.registerReset('simulation', () => { const ch = S.sewerM3 > 0 || S.gauged.drain || S.gauged.refill; reset(); return ch ? 'pool draining' : false; }, 'pool draining', () => ({ sewerM3: S.sewerM3 }));
   if (app.modelStates) app.modelStates.push(id => id === ID.pump && st(ID.pump) === 'tripped');
   app.on('time', onTime); app.on('ready', () => { provide(); pose(); }); app.on('svclive', publish);
-  const api = { data: D, ids: ID, state, hint, steps, goal: g => { if (g === 'drain' || g === 'refill') { S.goal = g; publish(); app.emit('pooldrain', { state: state() }); } return S.goal; }, gauge, readGauge, fillLock, useKey, needsKey: id => KEY.has(id), sectionHtml, bindSection, run, reset, step, etaEmptyH,
+  const api = { data: D, ids: ID, state, hint, steps, goal: g => { if (g === 'drain' || g === 'refill') { S.goal = g; publish(); app.emit('pooldrain', { state: state() }); } return S.goal; }, gauge, readGauge, fillLock, useKey, needsKey: id => KEY.has(id), sectionHtml, bindSection, run, reset, step, etaEmptyH, toolName,
     wrongOrder: () => (D.wrongOrder || []).map(w => ({ id: w.id, when: w.when, result: w.result, text: tri(w.text), triggered: S.wrongId === w.id })),
     params: () => ({ shutOffHeadM: H0, curveK: K, route: JSON.parse(JSON.stringify(R)), emptyBelowM3: EMPTY, skimmerAirBelowCm: AIR_CM, dryRunTripS: D.pump.dryRunTripS, fillM3h: fillRate() }), flowAt: levelCm => flowOf(R.dischargeZ - (WZ + levelCm / 100), R.frictionR),
     autoClock: v => { if (v != null) { autoClock = !!v; if (autoClock && st(ID.pump) === 'on') driveClock(); } return autoClock; }, toolRegistered: () => toolDone };

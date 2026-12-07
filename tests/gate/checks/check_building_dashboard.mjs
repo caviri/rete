@@ -492,7 +492,7 @@ const main = async () => {
     await stable();
     // the cluster to open: a room among those of 3 to 58 nodes when there is one (its things are drawn in 3D, so Select below has something to select there; measured: with the
     // 2026-12-02 data the largest such cluster is "Outside or no room", whose first nodes are circuits, which have nothing in 3D)
-    const roomLabels = new Set(await ev(() => [...window.reteBuilding.roomByGuid.values()].map((r) => r.label)));
+    const roomLabels = new Set(await ev(() => { const A = window.reteBuilding; return [...A.roomByGuid.values()].flatMap((r) => [r.label, A.i18n.dl("rooms", r.guid, r.label)]).concat(A.basement ? A.basement.rooms().map((r) => r.name) : []); }));   // the clusters carry the names the page shows (names.js), the cellar included
     { const box = await page.locator(".gv canvas").boundingBox(), st = await A("app.graphTab.state()"), cand = st.clusters.filter((x) => x.count >= 3 && x.count <= 58).sort((a, b) => b.count - a.count), c = cand.find((x) => roomLabels.has(x.label)) || cand[0];
       await page.mouse.click(box.x + c.x * st.view.k + st.view.x, box.y + c.y * st.view.k + st.view.y, { button: "right" }); await page.waitForTimeout(250);
       check(await ev(() => !!document.querySelector('.cmenu[data-gv-menu="cluster"] [role="menuitem"][data-id="open"]')), "graph menu: a right click on a cluster offers Open: " + await ev(() => { const m = document.querySelector(".cmenu"); return m ? m.dataset.gvMenu + " " + m.innerText.slice(0, 80) : "no menu"; }) + " at " + JSON.stringify([c.label, c.count, Math.round(c.x * st.view.k + st.view.x), Math.round(c.y * st.view.k + st.view.y), box.width, box.height]));

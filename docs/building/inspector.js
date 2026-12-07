@@ -62,6 +62,7 @@ function propRow(k, v, d) {
   const label = t(niceKey(k));
   if (typeof v === 'boolean') return row(label, v ? t('yes') : t('no'));
   if (typeof v !== 'number') {
+    if (k === 'operatedWith' && app.poolDrain && app.poolDrain.toolName) return row(label, app.poolDrain.toolName(String(v)));   // the tool that turns the valve: its name, not its id
     if (k === 'accessFrom' || k === 'wall') return row(label, guidName(String(v)));   // a pull box: the wall it sits in and the room its cover is in (2026-12-03), by name, not by guid
     const s = k === 'role' ? dn('roles', v, v) : k === 'opening' ? thingName(v, v) : k === 'openingLabel' ? thingName(d.props && d.props.opening, v) : k === 'ifcName' ? thingName(d.guid || d.id, v) : textName(String(v));
     return row(label, s);

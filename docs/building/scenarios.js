@@ -82,8 +82,12 @@ export function defaultState(id) {
 // `disconnected`) counts from its first state that does not block. The data's affected counts are measured from the all-live house, so a scenario that cuts such a device (unplugging the
 // anemometer) is a change, and what lies behind it is affected, not 'already off'.
 const CUT = '__cut';
+const restsClosed = id => { const th = svc.thingFor(id); return !!th && th.system === 'reservoir' && !!svc.normallyClosed && svc.normallyClosed.has(id); };
 export function liveState(id) {
   const d = defaultState(id); if (kindOf(id) !== 'device') return d;
+  // a valve of the house water reservoir that rests closed on purpose (`props.normallyClosed`: the bypass valve and the drain cock) counts from its rest state, as in the page. (The pool's waste branch
+  // is the data's standby branch and is counted as before.)
+  if (restsClosed(id)) return d;
   const th = svc.thingFor(id), b = (BLOCK && th && (BLOCK[th.d.type] || EXTRA_BLOCK[th.d.type])) || [];
   return b.includes(d) ? (app.states(id).find(x => !b.includes(x)) || d) : d;
 }
@@ -266,6 +270,12 @@ export function impactOf(assign) {
   const base = baselineModel(), lm = liveModel(assign);
   const changed = uniq([...[...assign].filter(([id, v]) => v !== liveState(id)).map(([id]) => id), ...(assign.cut ? [...assign.cut] : [])]), ch = new Set(changed);   // a thing the data's scenario cuts counts as changed whatever its state
   const dead = svc.nodes.filter(x => !lm.live(x.id) && !base.deadNodes.has(x.id) && !ch.has(x.id)).map(x => x.id);
+  // a thing that rests closed on purpose (the bypass valve and the drain cock of the water set) is dead at rest, and the data counts it as affected when everything that feeds it is cut (the mains):
+  // nothing flows through it anyway, but the scenario takes its supply away
+  if (svc.normallyClosed) for (const id of svc.normallyClosed) {
+    const ps = svc.parents.get(id) || [];
+    if (restsClosed(id) && base.deadNodes.has(id) && !ch.has(id) && !dead.includes(id) && ps.length && ps.every(p => !lm.live(p)) && ps.some(p => !base.deadNodes.has(p))) dead.push(id);
+  }
   const deadRuns = svc.runs.filter(r => !(lm.live(r.d.from) && lm.live(r.d.to)) && !base.deadRuns.has(r.id)).map(r => r.id);
   const removed = changed.filter(id => kindOf(id) === 'structure' && assign.get(id) === 'removed').map(structId);
   const unsupported = removed.length && app.structure ? app.structure.unsupportedFor(removed).filter(id => !ch.has(id)) : [];
