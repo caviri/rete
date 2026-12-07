@@ -797,7 +797,16 @@ function planPath(D, info, obst) {
   const xs = deck.length ? (Math.min(...deck.map(q => q.x0)) + Math.max(...deck.map(q => q.x1))) / 2 : (HB.x0 + HB.x1) / 2, hp = Math.PI / 2;
   const loop = d => {
     const S = [], line = (x0, y0, x1, y1) => S.push({ len: Math.hypot(x1 - x0, y1 - y0), at: u => [x0 + (x1 - x0) * u, y0 + (y1 - y0) * u] }), arc = (cx, cy, a0) => S.push({ len: d * hp, at: u => [cx + d * Math.cos(a0 + hp * u), cy + d * Math.sin(a0 + hp * u)] });
-    line(xs, HB.y0 - d, HB.x1, HB.y0 - d); arc(HB.x1, HB.y0, -hp); line(HB.x1 + d, HB.y0, HB.x1 + d, HB.y1); arc(HB.x1, HB.y1, 0); line(HB.x1, HB.y1 + d, HB.x0, HB.y1 + d); arc(HB.x0, HB.y1, hp);
+    line(xs, HB.y0 - d, HB.x1, HB.y0 - d);
+    if (app.terrainHole && app.land && app.land.data && app.land.data.garden && app.land.data.garden.reroute) {   // the land data 2026-12-07 routes the ring round the stairwell of the outside cellar stair: the bed follows (same line as the generator's east_line)
+      const arcA = (cx, cy, r, a0, a1) => S.push({ len: Math.abs(a1 - a0) * r, at: u => [cx + r * Math.cos(a0 + (a1 - a0) * u), cy + r * Math.sin(a0 + (a1 - a0) * u)] });
+      const R = app.terrainHole.rect, rf = 1.2 - (d - 0.9), ds = d + 0.2, yc = R[1] - ds - rf, xc = HB.x1 + Math.sqrt((d + rf) ** 2 - (yc - HB.y0) ** 2);
+      const th1 = Math.atan2(yc - HB.y0, xc - HB.x1), ph1 = Math.atan2(HB.y0 - yc, HB.x1 - xc), c2 = [HB.x1 + d + rf, R[3] + ds + rf];
+      arcA(HB.x1, HB.y0, d, -hp, th1); arcA(xc, yc, rf, ph1, hp); line(xc, R[1] - ds, R[2], R[1] - ds);
+      arcA(R[2], R[1], ds, -hp, 0); line(R[2] + ds, R[1], R[2] + ds, R[3]); arcA(R[2], R[3], ds, 0, hp);
+      line(R[2], R[3] + ds, c2[0], R[3] + ds); arcA(c2[0], c2[1], rf, -hp, -Math.PI); line(HB.x1 + d, c2[1], HB.x1 + d, HB.y1);
+    } else { arc(HB.x1, HB.y0, -hp); line(HB.x1 + d, HB.y0, HB.x1 + d, HB.y1); }
+    arc(HB.x1, HB.y1, 0); line(HB.x1, HB.y1 + d, HB.x0, HB.y1 + d); arc(HB.x0, HB.y1, hp);
     line(HB.x0 - d, HB.y1, HB.x0 - d, HB.y0); arc(HB.x0, HB.y0, Math.PI); line(HB.x0, HB.y0 - d, xs, HB.y0 - d);
     const L = S.reduce((a, q) => a + q.len, 0);
     return { L, at: t => { t = Math.min(Math.max(t, 0), L - 1e-9); for (const q of S) { if (t <= q.len) return q.at(t / q.len); t -= q.len; } return S[S.length - 1].at(1); } };

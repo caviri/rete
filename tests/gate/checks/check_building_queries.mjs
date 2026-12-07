@@ -198,8 +198,8 @@ const main = async () => {
   // ---- WebMCP: list_examples sees the catalogue, run_sparql still works
   const mcp = await call("list_examples"), rs = await call("run_sparql", { query: "PREFIX bot: <https://w3id.org/bot#> SELECT (COUNT(?r) AS ?n) WHERE { ?r a bot:Space }", show: false });
   check(mcp.v && mcp.v.examples.length === cat.n && mcp.v.examples.every((x) => x.label && /SELECT/.test(x.query) && /PREFIX/.test(x.query)) && /brick/.test(mcp.v.prefixes) && mcp.v.graph, "list_examples lists the whole catalogue with runnable text: " + (mcp.v && mcp.v.examples.length));
-  const nRooms = await ev(() => window.reteBuilding.roomByGuid.size + (window.reteBuilding.basement ? window.reteBuilding.basement.rooms().length : 0));   // the seven rooms of the house and the two designed cellar rooms of the 2026-12-05 data: all bot:Space
-  check(rs.v && nRooms === 9 && rs.v.rows[0].n.startsWith('"' + nRooms + '"'), "run_sparql still answers on the combined graph (7 rooms of the house + 2 cellar rooms): " + JSON.stringify(rs.v && rs.v.rows));
+  const nRooms = await ev(() => window.reteBuilding.roomByGuid.size + (window.reteBuilding.basement ? window.reteBuilding.basement.rooms().length : 0));   // the seven rooms of the house and the one designed cellar room of the 2026-12-07 data: all bot:Space
+  check(rs.v && nRooms === 8 && rs.v.rows[0].n.startsWith('"' + nRooms + '"'), "run_sparql still answers on the combined graph (7 rooms of the house + 1 cellar room): " + JSON.stringify(rs.v && rs.v.rows));
   notes.listExamplesFields = mcp.v && Object.keys(mcp.v.examples[0]).join(",");
 
   check(errs.length === 0, "no page errors: " + errs.join(" | "));

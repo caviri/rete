@@ -53,7 +53,7 @@ export function parameters(P, data) {
     openBelowCm: -5, closeAtCm: 0, dirtyBar: 0.9, cleanBar: 0.5, riseBarPerH: 0.02, splashCmPerH: 1 / 168,
     phRisePerDay: 0.05, redoxFallPerDay: 20, phTarget: [7.0, 7.6], redoxTarget: [650, 800], phDose: 7.3, redoxDose: 700, acidLPerPh: 60 / 7.65, chlorLPerMv: 110 / 3060,
     filtHours: E.filtrationHoursPerDay || { 5: 7, 6: 9, 7: 10, 8: 10, 9: 7 }, centreHour: (E.profile && E.profile.centreHour) || 13.5, seasonMonths: E.seasonMonths || [5, 6, 7, 8, 9],
-    depthS: B.depthShallowM || 1.2, depthD: B.depthDeepM || 1.6, drainedBelowCm: -30, emptyM3: 0.05,   // the basin's two depths (the floor falls from the shallow to the deep end): level <-> volume when the pool is drained (pool-drain.js)
+    airBelowCm: (data && data.poolDrain && data.poolDrain.pool && data.poolDrain.pool.skimmerAirBelowCm) ?? -12, depthS: B.depthShallowM || 1.2, depthD: B.depthDeepM || 1.6, drainedBelowCm: -30, emptyM3: 0.05,   // the basin's two depths (the floor falls from the shallow to the deep end): level <-> volume when the pool is drained (pool-drain.js)
     dosingKw: 0.06, controlKw: 0.02, lightsKw: 0.07, coverMotorKw: 0.15, coverMoveS: 60, lightsMonths: [6, 7, 8], lightsFrom: 21, lightsTo: 23, annualKwh: E.annualKwh || 1870, monthlyKwh: E.monthlyKwh || null, breakdown: E.annualBreakdownKwh || null,
   };
 }
@@ -198,7 +198,7 @@ export function initPool(svc, data) {
     if (wcache.size > 60) wcache.clear(); wcache.set(key, d); return d;
   }
   const wxAt = (date, h) => { const d = wxDay(date); if (!d) return null; const i = cl(Math.floor(h * 2), 0, d.length - 1); return d[i]; };
-  const avail = () => ({ pump: live(ids.pump) && st(ids.pump) !== 'off', flowPath: live(ids.flow) && live('pool-mp-return'), heatPump: live(ids.hp) && st(ids.hp) !== 'off', fill: live('pool-fill-spout'), control: live('pool-control'),
+  const avail = () => ({ pump: live(ids.pump) && st(ids.pump) !== 'off' && !(S && S.level < p.airBelowCm),   /* below the skimmers (poolDrain rule-drain-pool-level) the circulation pump draws air: no filtering */ flowPath: live(ids.flow) && live('pool-mp-return'), heatPump: live(ids.hp) && st(ids.hp) !== 'off', fill: live('pool-fill-spout'), control: live('pool-control'),
     dosePh: live('pool-dosing-ph') && st('pool-dosing-ph') !== 'off', doseCl: live('pool-dosing-chlorine') && st('pool-dosing-chlorine') !== 'off', lights: live('pool-light-1') || live('pool-light-2') });
   const occupied = () => !!(app.walk && app.walk.swimming && app.walk.swimming());   // the walker is in the water (swim.js): the cover must not close over them
   const cfgOf = () => ({ set, av: avail(), p, hold: occupied(), fillLock: !!(app.poolDrain && app.poolDrain.fillLock && app.poolDrain.fillLock()) });

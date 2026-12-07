@@ -19,8 +19,8 @@ document.title = t('FZK-Haus 3D Explorer — a building as a knowledge graph');
 
 const DATA = 'https://data.graphplaza.com/cad/fzk-viewer.json';
 // Optional systems layer, on R2; 404 until it is uploaded. Nothing is kept in docs/.
-export const SYSTEMS_JSON = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-05.json';
-export const SYSTEMS_RETE = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-05.rete';
+export const SYSTEMS_JSON = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-07.json';
+export const SYSTEMS_RETE = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-07.rete';
 // the lines of the bill of quantities are a separate file (the main file is under the size at which they are split off); fetched when the Materials sheet's Quantities view opens
 export const SYSTEMS_QUANTITIES = SYSTEMS_JSON.replace(/.json$/, '.quantities.json');
 app.SYSTEMS_JSON = SYSTEMS_JSON; app.SYSTEMS_RETE = SYSTEMS_RETE; app.SYSTEMS_QUANTITIES = SYSTEMS_QUANTITIES;
@@ -29,8 +29,8 @@ export const WEATHER_JSON = 'https://data.graphplaza.com/cad/fzk-haus-weather-20
 export const WEATHER_RETE = 'https://data.graphplaza.com/cad/fzk-haus-weather-2026-11-29.rete';
 app.WEATHER_JSON = WEATHER_JSON; app.WEATHER_RETE = WEATHER_RETE;
 // Optional land layer (terrain, kinds of land, trees and shrubs with their root space, growth, foliage by temperature), on R2; 404 until it is uploaded: the page keeps its flat ground. See land.js and CONTRACT.md of the data.
-export const LAND_JSON = 'https://data.graphplaza.com/cad/fzk-haus-land-2026-12-04.json';
-export const LAND_RETE = 'https://data.graphplaza.com/cad/fzk-haus-land-2026-12-04.rete';
+export const LAND_JSON = 'https://data.graphplaza.com/cad/fzk-haus-land-2026-12-07.json';
+export const LAND_RETE = 'https://data.graphplaza.com/cad/fzk-haus-land-2026-12-07.rete';
 app.LAND_JSON = LAND_JSON; app.LAND_RETE = LAND_RETE;
 
 let resolveReady;
@@ -151,6 +151,7 @@ async function bootServices(systems) {
   UI.initSystemsUi(svc);
   try { (await import('./roofwindow.js')).initRoofWindow(svc); } catch (e) { console.error('[building] the roof window failed to start', e); }   // frame, sash, blind, drive and rain rule (roofwindow.js)
   if (systems.basement) { try { (await import('./basement.js')).initBasement(svc); } catch (e) { console.error('[building] the cellar failed to start', e); } }   // the designed cellar (basement.js)
+  if (systems.reservoir) { try { (await import('./reservoir.js')).initReservoir(svc, systems); } catch (e) { console.error('[building] the house water reservoir failed to start', e); } }   // the house water reservoir of the data 2026-12-07: level, booster pump, bypass (reservoir.js)
   try { (await import('./roundwindow.js')).initRoundWindows(); } catch (e) { console.error('[building] the round windows failed to start', e); }   // their API and the inspector rows (the sash itself is built with the other windows: states.js)
   // the thermal day: the section is here, its code loads when it is first opened
   // (the shell has the Thermal panel in the page; opening it loads the model, see shell-init.js)
@@ -209,6 +210,7 @@ async function boot() {
   const [M, S, SUN, UI, SHELL] = await modsP;
   const systems = await systemsP;          // started with the page; the door hinges are in it
   app.systems = systems;
+  if (systems && systems.basement) { try { (await import('./terrain-hole.js')).initTerrainHole(systems); } catch (e) { console.error('[building] the opening in the ground failed', e); } }   // the stairwell of the outside cellar stair cuts the ground, before the land and the scenery make theirs (terrain-hole.js)
   { const lj = await landP; if (lj) { try { (await import('./land.js')).initLand(lj); mark('land'); } catch (e) { console.error('[building] the land layer failed to start', e); } } }   // before the services and the scenery: the ground and the plants follow its terrain
   if (systems) { try { (await import('./statevars.js')).initStateVars(systems); } catch (e) { console.error('[building] the state variables failed to start', e); } }   // before the doors and windows take their states
   SUN.initSun(); M.initMaterials(); S.initStates();
@@ -229,7 +231,7 @@ async function boot() {
   S.buildStates();          // splits doors and windows into parts, hangs the leaves on hinges
   await later();
   try { await (await import('./roofwindow.js')).cutRoof(); } catch (e) { console.error('[building] the roof window hole failed', e); }   // a real hole in Dach-1 and the cut rafter, before the batches are made from them
-  if (systems && systems.basement) { try { (await import('./basement.js')).cutBasement(systems); } catch (e) { console.error('[building] the cellar opening failed', e); } }   // a real hole in the ground slab where the designed cellar stair goes down (data 2026-12-05), before the batches
+  if (systems && systems.basement) { try { (await import('./terrain-hole.js')).cutLawnPlate(); } catch (e) { console.error('[building] the lawn plate opening failed', e); } }   // the lawn plate of the model has the stairwell of the outside cellar stair cut out, before the batches (terrain-hole.js)
   M.applyMaterials(rooms);  // textures, UVs, the batches, floors and name sprites
   app.setRoomLights(rooms);
   await later();

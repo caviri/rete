@@ -78,7 +78,7 @@ const main = async () => {
     const a = window.reteBuilding, s = a.svc, out = { missing: [], far: [], noPick: 0, meshes: 0, plates: 0, offWall: [], moved: s.report.shifted.length };
     const THREE = await import("three");
     const walls = []; a.nodeByGuid.forEach((n, g) => { if (n.c === "IfcWallStandardCase") { const o = a.meshByGuid.get(g); if (o) walls.push(o); } });
-    if (a.basement) { a.basement.show(true); for (const k of ["wall", "partition"]) if (a.basement.objects[k]) { a.basement.objects[k].updateWorldMatrix(true, false); walls.push(a.basement.objects[k]); } }   // the plates of the designed cellar (2026-12-05) sit on the cellar's own walls, which are drawn (and met by a ray) only while the cellar is shown
+    if (a.basement) { a.basement.show(true); for (const k of ["interior", "outside"]) if (a.basement.objects[k]) { a.basement.objects[k].updateWorldMatrix(true, false); walls.push(a.basement.objects[k]); } }   // the plates of the designed cellar (2026-12-07) sit on the cellar's own walls: the interior is drawn (and met by a ray) only while the cellar is shown
     const ray = new THREE.Raycaster();
     for (const t of s.nodes) {
       const o = t.obj; if (!o || !t.meshes.length) { out.missing.push(t.id); continue; }
@@ -175,8 +175,9 @@ const main = async () => {
     return { off, sb, sr, red, amber, sewer: A.svc.thingFor("sewer-connection").live, deadLive: dead.some((id) => A.svc.thingFor(id).live), runsTouch: sr.every((id) => { const d = A.svc.thingFor(id).d; return [d.from, d.to].some((e) => A.svc.isStandby(e)); }) };
   }, [deadIds, nc]);
   notes.restState = rest0;
+  const ncOwn = await ev(() => window.reteBuilding.systems.nodes.filter((n) => n.system === "reservoir" && n.props && n.props.normallyClosed).map((n) => n.id));   // 2026-12-07: the reservoir's bypass valve and drain cock rest closed on purpose too (props.normallyClosed): standby
   check(r.v && nc && JSON.stringify(rest0.off) === JSON.stringify([...deadIds].sort()) && !rest0.deadLive, "reset_states restores everything except what the data starts without supply, exactly (" + deadIds.join(",") + "): dead at rest " + JSON.stringify(rest0.off));
-  check(nc && JSON.stringify(rest0.sb) === JSON.stringify([...nc.nodes].sort()) && nc.runs.every((id) => rest0.sr.includes(id)) && rest0.runsTouch && rest0.sewer === true, "the pool's waste branch (" + (nc && nc.nodes.join(",")) + " and their runs) is STANDBY at rest, the sewer connection is live: " + JSON.stringify([rest0.sb, rest0.sr, rest0.sewer]));
+  check(nc && JSON.stringify(rest0.sb) === JSON.stringify([...new Set([...nc.nodes, ...ncOwn])].sort()) && nc.runs.every((id) => rest0.sr.includes(id)) && rest0.runsTouch && rest0.sewer === true, "the pool's waste branch (" + (nc && nc.nodes.join(",")) + " and their runs) is STANDBY at rest, the sewer connection is live: " + JSON.stringify([rest0.sb, rest0.sr, rest0.sewer]));
   check(rest0.red.length === 0 && JSON.stringify(rest0.amber) === JSON.stringify([...deadIds].sort()), "at rest no thing is marked as failed (no red cross); what the data leaves unplugged on purpose carries the amber standby mark: red " + JSON.stringify(rest0.red) + ", amber " + JSON.stringify(rest0.amber));
 
   // ---- trace
@@ -394,7 +395,7 @@ const main = async () => {
   const drainSources = await ev(() => { const S = window.reteBuilding.systems, adj = new Map(); for (const [a, b] of S.feeds) (adj.get(a) || adj.set(a, []).get(a)).push(b); const reach = (a) => { const seen = new Set(), st = [a]; while (st.length) for (const y of adj.get(st.pop()) || []) if (!seen.has(y)) { seen.add(y); st.push(y); } return seen; }; return new Set(S.drainsTo.filter(([, d]) => reach(d).has("sewer-connection")).map((x) => x[0])).size; });
   const circuits = await ev(() => window.reteBuilding.systems.groups.filter((g) => g.kind === "circuit").length);   // one breaker per circuit group of the data
   const exv = Object.values(ex);
-  check(exv.length === 8 && exv.every((v) => v[0] > 0) && ex["Sockets per room"][0] === 9 && ex["Sockets per room"][3] === 7 && ex["Sockets per room"][1] === 2 && ex["Sockets per room"][1] + ex["Sockets per room"][3] === ex["Sockets per room"][0] /* every row lights up: the seven rooms of the house (matched) and, since the 2026-12-05 data, the two cellar rooms: the plant room with the drain pump's socket and the store with its own (two picks) */ && ex["What the kitchen breaker feeds"][1] === 11 && ex["What the kitchen breaker feeds"][2] >= 8 && ex["Load per circuit against its breaker"][1] === circuits && ex["Fixtures that drain to the sewer"][1] === drainSources && ex["South-facing windows: area and g-value"][3] === 3, "the services queries run on the graph and highlight in 3D: " + JSON.stringify(ex));
+  check(exv.length === 8 && exv.every((v) => v[0] > 0) && ex["Sockets per room"][0] === 8 && ex["Sockets per room"][3] === 7 && ex["Sockets per room"][1] === 1 && ex["Sockets per room"][1] + ex["Sockets per room"][3] === ex["Sockets per room"][0] /* every row lights up: the seven rooms of the house (matched) and, since the 2026-12-07 data, the one cellar room with the sockets of the pumps and the general ones (one pick) */ && ex["What the kitchen breaker feeds"][1] === 11 && ex["What the kitchen breaker feeds"][2] >= 8 && ex["Load per circuit against its breaker"][1] === circuits && ex["Fixtures that drain to the sewer"][1] === drainSources && ex["South-facing windows: area and g-value"][3] === 3, "the services queries run on the graph and highlight in 3D: " + JSON.stringify(ex));
 
   check(errs.length === 0, "no page errors: " + errs.join(" | "));
   check(bad.length === 0, "no failed requests: " + bad.join(" | "));
@@ -449,7 +450,7 @@ const main = async () => {
     return out;
   });
   notes.conduits = { n: cd.n, spare: cd.spare, coax: cd.coax };
-  check(cd.n[0] === 18 && cd.n.slice(0, 2).every((x) => x === 18) && cd.n[2] === 16 && cd.n[3] === 2 && cd.n[4] === 21 && cd.n[5] === 21 && cd.n[6] === 18, "the data has 18 conduits (16 cables, 2 spares; the two Ethernet runs to the cellar are among the cables) and 21 pull boxes and the page has a thing for each: " + JSON.stringify(cd.n));
+  check(cd.n[0] === 18 && cd.n.slice(0, 2).every((x) => x === 18) && cd.n[2] === 16 && cd.n[3] === 2 && cd.n[4] === 20 && cd.n[5] === 20 && cd.n[6] === 18, "the data has 18 conduits (16 cables, 2 spares; the two Ethernet runs to the cellar are among the cables) and 20 pull boxes and the page has a thing for each: " + JSON.stringify(cd.n));
   check(cd.hidden && cd.xray && cd.selRun, "conduit runs and pull boxes are hidden like the in-wall power runs, shown in x-ray, and when their run is selected: " + JSON.stringify([cd.hidden, cd.xray, cd.selRun]));
   check(cd.tubes.every((t) => t.glass && t.size === t.want && t.od / 2 > t.cableR && t.tint === (t.signal === "antenna" ? "ff5ad1" : "a6ff4d")), "every cable in a conduit has a translucent tube, thicker than the cable, tinted by its signal (data lime, television magenta): " + JSON.stringify(cd.tubes.filter((t) => !(t.glass && t.size === t.want && t.od / 2 > t.cableR))));
   check(cd.uv.every((u) => Math.abs(u.outside - u.want) < 0.2 && (u.want > 0 ? u.black >= 1 && u.blackHex === "16181b" : u.black === 0)) && cd.uv.some((u) => u.want > 0), "the stretch outside the house is black (the UV-resistant conduit) where the data says so (layingMixM.outside) and nowhere else: " + JSON.stringify(cd.uv.filter((u) => u.want > 0 || u.black)));
@@ -530,7 +531,7 @@ const main = async () => {
   await quiet();
   await ev(() => { const A = window.reteBuilding; A.svc.setXray(true); if (A.basement && A.basement.show) A.basement.show(true); });
   const pk = [];
-  for (const [id, off, name] of [["cat-wohnen", [0.0, 0.7, -0.4], "pick_data"], ["cab-tv-out-wohnen-1", [0.7, 0.0, -0.4], "pick_tv"], ["cat-cellar-store", [0, -0.8, 0.0], "pick_cellar"]]) {
+  for (const [id, off, name] of [["cat-wohnen", [0.0, 0.7, -0.4], "pick_data"], ["cab-tv-out-wohnen-1", [0.7, 0.0, -0.4], "pick_tv"], ["cat-cellar-2", [0, -0.8, 0.0], "pick_cellar"]]) {
     await ev((sys) => { window.reteBuilding.svc.isolate(sys); }, id.startsWith("cab-tv") ? "tv" : "network");   // in isolate the rest is dimmed context, which a click does not pick: the way a person finds a cable inside a wall
     const at = await aim(id, off); await page.waitForTimeout(500);
     await page.mouse.click(at.x, at.y); await page.waitForTimeout(500); await shot(name);

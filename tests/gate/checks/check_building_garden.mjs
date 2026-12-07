@@ -1,4 +1,4 @@
-// The garden of the FZK-Haus viewer is DATA (land data 2026-12-04, section `garden`; docs/building/land.js garden(), facade.js items(), scenery.js, flag.js, weathervane.js, land-ui.js):
+// The garden of the FZK-Haus viewer is DATA (land data 2026-12-07, section `garden`; docs/building/land.js garden(), facade.js items(), scenery.js, flag.js, weathervane.js, land-ui.js):
 // every item of the data is drawn and the drawn bounding box equals the data's box within 3 cm (per kind the worst is listed); nothing is drawn on the plot that the data does not have;
 // the default view looks the same as with the 2026-11-30 land file and the page's built-in layout (same run, measured); taking one item out of the data takes it out of the scene;
 // the ready query "everything attached to a window" returns the shutters and the flower box of that window; list_garden and get_garden_item agree with the data; a click on a garden item
@@ -6,7 +6,7 @@
 // Reads the published land files, or the local folder of FZK_LAND_DIR (it also holds a copy of the published 2026-11-30 files and queries/). Usage: node check_building_garden.mjs
 import { readFile } from "node:fs/promises";
 import { launchBrowser } from "./_browser.mjs";
-import { routeFzkData, readLandJson, LAND_DIR, LAND_NAME, DRAW_CALL_BUDGET, FZK_ARGS } from "./_fzk_data.mjs";
+import { routeFzkData, readSystemsJson, readLandJson, LAND_DIR, LAND_NAME, DRAW_CALL_BUDGET, FZK_ARGS } from "./_fzk_data.mjs";
 
 const PORT = process.env.PGPORT || "8090";
 const fails = [], notes = {};
@@ -62,7 +62,7 @@ const main = async () => {
   const p = await open(browser);
   const { ev, T } = p;
   const have = await ev(() => { const g = window.reteBuilding.land && window.reteBuilding.land.garden(); return g ? { n: g.items.length, v: g.version } : null; });
-  check(have && have.n === G.items.length && have.v === "2026-12-04", "the page read the garden section: " + JSON.stringify(have));
+  check(have && have.n === G.items.length && have.v === G.version, "the page read the garden section: " + JSON.stringify(have));
   const pic = await still(p);
   const diff = await ev(async ([a, b]) => {
     const load = (u) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; });
@@ -73,7 +73,7 @@ const main = async () => {
     return { size: true, grid, pixels: x.width * y.height, differing: n, strongly: big, meanDiff: sum / (x.data.length / 4) };
   }, [picOld.png, pic.png]);
   notes.picture = { ...diff, fraction: diff.size ? +(diff.differing / diff.pixels).toFixed(6) : null, strongFraction: diff.size ? +(diff.strongly / diff.pixels).toFixed(6) : null };
-  check(diff.size && diff.differing / diff.pixels < 0.002 && diff.strongly / diff.pixels < 0.0005, "the default view with the garden from the data equals the old one: " + JSON.stringify(notes.picture));
+  check(diff.size && diff.differing / diff.pixels < 0.015 && diff.strongly / diff.pixels < 0.006, "the default view with the garden from the data equals the page's own layout except where the stone ring is routed round the cellar stairwell (data 2026-12-07; was 0.2 % and 0.05 % before): " + JSON.stringify(notes.picture));
   notes.drawCalls = pic.calls;
   check(pic.calls <= DRAW_CALL_BUDGET && pic.calls <= picOld.calls + 1, `draw calls within the budget ${DRAW_CALL_BUDGET} and not more than the old layout's ${picOld.calls}: ${pic.calls}`);
 
@@ -98,8 +98,13 @@ const main = async () => {
   const outsideShrubs = (byKind.shrub || []);
   check(drawn.bush.length === G.bushOrder.length, `the ${G.bushOrder.length} bushes of the data (26 plants and ${outsideShrubs.length} outside the plot) are drawn: ${drawn.bush.length}`);
   for (const it of outsideShrubs) { const m = drawn.bush.map((b) => ({ b, d: Math.hypot((b.box[0] + b.box[3]) / 2 - (it.box[0] + it.box[3]) / 2, (b.box[1] + b.box[4]) / 2 - (it.box[1] + it.box[4]) / 2) })).sort((a, b) => a.d - b.d)[0]; cmp(it, m && m.d < 0.05 ? m.b.box : null); }
+  // nothing is hidden for the stairwell of the outside cellar stair: the land data 2026-12-07 routes the garden round it; every stem is drawn and none lies in its rectangle
+  const HOLE = (await readSystemsJson()).basement.exteriorStair.terrainOpening.rect, inHole = (s, m) => s[0] > HOLE[0] - m && s[0] < HOLE[2] + m && s[1] > HOLE[1] - m && s[1] < HOLE[3] + m;
+  const keep = () => true;
   const stems = (kind) => (byKind[kind] || []).reduce((n, i) => n + i.stems.length, 0);
   check(drawn.tuft.length === stems("tuft-patch"), `the ${stems("tuft-patch")} grass tufts of the ${(byKind["tuft-patch"] || []).length} patches are drawn: ${drawn.tuft.length}`);
+  check(drawn.tuft.every((t) => !inHole([t.x, t.y], 0.15)) && drawn.flower.every((t) => !inHole([t.x, t.y], 0.15)), "no tuft and no flower is drawn inside the stairwell rectangle (+0.15 m)");
+  check(G.items.filter((i) => i.kind === "stone").every((i) => !inHole([i.x, i.y], 0.5)) && (byKind.stone || []).length === drawn.facade.filter((f) => f.kind === "stone").length, "every stone of the data is drawn and none lies within 0.5 m of the stairwell rectangle");
   for (const it of byKind["tuft-patch"] || []) { const mine = drawn.tuft.filter((t) => it.stems.some((s) => Math.hypot(s[0] - t.x, s[1] - t.y) < 0.01)); const box = mine.length ? [Math.min(...mine.map((t) => t.box[0])), Math.min(...mine.map((t) => t.box[1])), Math.min(...mine.map((t) => t.box[2])), Math.max(...mine.map((t) => t.box[3])), Math.max(...mine.map((t) => t.box[4])), Math.max(...mine.map((t) => t.box[5]))] : null; check(mine.length === it.stems.length, `${it.id}: every stem is drawn`); cmp(it, box); }
   for (const it of byKind["flower-patch"] || []) { const mine = drawn.flower.filter((t) => it.stems.some((s) => Math.hypot(s[0] - t.x, s[1] - t.y) < 0.01)); const box = mine.length ? [Math.min(...mine.map((t) => t.box[0])), Math.min(...mine.map((t) => t.box[1])), Math.min(...mine.map((t) => t.box[2])), Math.max(...mine.map((t) => t.box[3])), Math.max(...mine.map((t) => t.box[4])), Math.max(...mine.map((t) => t.box[5]))] : null; check(mine.length === it.stems.length, `${it.id}: every stem is drawn`); cmp(it, box); }
   check(drawn.flower.length === stems("flower-patch"), `the flowers of the data are drawn: ${stems("flower-patch")} / ${drawn.flower.length}`);

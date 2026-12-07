@@ -26,8 +26,8 @@ export const CATS = [
   { id: 'network', label: 'Network', color: '#3b82f6' }, { id: 'structure', label: 'Structure', color: '#8d99ae' }, { id: 'weather', label: 'Weather', color: '#5fb3c9' },
   { id: 'energy', label: 'Energy', color: '#2fbf71' }, { id: 'mixed', label: 'Mixed', color: '#a78bfa' },
 ];
-const SYS_CAT = { electrical: 'electrical', lighting: 'electrical', safety: 'electrical', 'water-cold': 'water', 'water-hot': 'water', drainage: 'water', heating: 'climate', ventilation: 'climate', cooling: 'climate', network: 'network', structure: 'structure', energy: 'energy', flue: 'climate', tv: 'network', 'weather-station': 'weather' };
-const NO_WORD = { electrical: 'no power', lighting: 'no power', safety: 'no power', network: 'no connection', 'water-cold': 'no water', 'water-hot': 'no hot water', drainage: 'no drainage', heating: 'no heat', ventilation: 'no air', cooling: 'no cooling', tv: 'no TV signal', 'weather-station': 'no reading', flue: 'no draught' };
+const SYS_CAT = { electrical: 'electrical', lighting: 'electrical', safety: 'electrical', 'water-cold': 'water', 'water-hot': 'water', reservoir: 'water', drainage: 'water', heating: 'climate', ventilation: 'climate', cooling: 'climate', network: 'network', structure: 'structure', energy: 'energy', flue: 'climate', tv: 'network', 'weather-station': 'weather' };
+const NO_WORD = { electrical: 'no power', lighting: 'no power', safety: 'no power', network: 'no connection', 'water-cold': 'no water', reservoir: 'no water', 'water-hot': 'no hot water', drainage: 'no drainage', heating: 'no heat', ventilation: 'no air', cooling: 'no cooling', tv: 'no TV signal', 'weather-station': 'no reading', flue: 'no draught' };
 const EXTRA_BLOCK = { 'street-supply': ['off'], 'street-telecom': ['off'] };   // the same two sources systems.js lets the page switch
 const TAP_TYPES = new Set(['sink', 'basin', 'shower', 'wc', 'outdoor-tap', 'dishwasher', 'washing-machine']);
 const KEY = 'reteBuilding.scenarios.v1';

@@ -1,0 +1,33 @@
+// The 2026-12-07 cellar (basement.js, terrain-hole.js, minimap.js): the page's own sentences. The names of the room, the things and the stair come from the data (`labels`).
+export default {
+  es: {
+    "Outside cellar stair (designed)": "Escalera exterior del sótano (diseñada)",
+    "Cellar structure (designed)": "Estructura del sótano (diseñada)",
+    "Clear width:": "Anchura libre:",
+    "Guard:": "Barandilla:",
+    "{h} m above the kerb, open at the head of the stair": "{h} m sobre el bordillo, abierta en la cabecera de la escalera",
+    "Handrails:": "Pasamanos:",
+    "Kinds:": "Clases:",
+    "Go to the cellar stair": "Ir a la escalera del sótano",
+    "Close the cellar door": "Cerrar la puerta del sótano",
+    "Open the cellar door": "Abrir la puerta del sótano",
+    "Cellar door": "Puerta del sótano",
+    "Cellar stair": "Escalera del sótano",
+    "Superseded By": "Sustituido por",
+  },
+  de: {
+    "Outside cellar stair (designed)": "Kelleraußentreppe (entworfen)",
+    "Cellar structure (designed)": "Kellerkonstruktion (entworfen)",
+    "Clear width:": "Lichte Breite:",
+    "Guard:": "Geländer:",
+    "{h} m above the kerb, open at the head of the stair": "{h} m über der Aufkantung, offen am Treppenkopf",
+    "Handrails:": "Handläufe:",
+    "Kinds:": "Arten:",
+    "Go to the cellar stair": "Zur Kellertreppe gehen",
+    "Close the cellar door": "Kellertür schließen",
+    "Open the cellar door": "Kellertür öffnen",
+    "Cellar door": "Kellertür",
+    "Cellar stair": "Kellertreppe",
+    "Superseded By": "Ersetzt durch",
+  },
+};

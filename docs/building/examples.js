@@ -214,6 +214,23 @@ export function catalogue(env) {
   add('water', 'curb-valve', t('What stops when the outdoor stop valve is closed'), t('Everything downstream of the curb valve in the meter pit, by kind of thing.'), 'services',
     `SELECT ?type (COUNT(?thing) AS ?n) WHERE {\n  s:valve-curb brick:feeds+ ?thing . ?thing sys:nodeType ?type .\n} GROUP BY ?type ORDER BY DESC(?n) ?type`,
     { expect: 'a count per kind', min: 5 });
+  add('water', 'reservoir-sizing', t('The house water reservoir: how it is sized'), t('Persons, litres per person and day, days of autonomy, the usable volume and the tank (designed values): the arithmetic behind the reservoir in the cellar.'), 'services',
+    `SELECT ?persons ?litres ?days ?volume ?height ?diameter WHERE {
+  s:reservoir-sizing sys:persons ?persons ; sys:litresPerPersonDay ?litres ; sys:autonomyDays ?days ;
+    sys:usableVolumeM3 ?volume ; sys:usableHeightM ?height ; sys:insideDiameterM ?diameter
+}`,
+    { expect: 'one row: 4 persons, 125 l, 2 days, 1 m3', min: 1 });
+  add('water', 'reservoir-set', t('The things of the house water reservoir'), t('The tank, float valve, booster pump, pressure vessel and switch, valves and the bypass of the reservoir set in the cellar and the hall; they light up.'), 'services',
+    `SELECT ?label ?type ?x WHERE {
+  ?x sys:system s:system-reservoir ; sys:nodeType ?type ; rdfs:label ?label .
+  FILTER(LANG(?label) = ${L})
+} ORDER BY ?type ?label`,
+    { highlight: ['x'], hide: ['x'], link: { label: 'x' }, labelCols: ['label'], expect: 'the nodes of the reservoir set', min: 8 });
+  add('water', 'meter-feeds', t('What the water meter feeds'), t('Everything downstream of the water meter along the supply links, by kind of thing: the set and the bypass both lead to the house.'), 'services',
+    `SELECT ?type (COUNT(?thing) AS ?n) WHERE {
+  s:water-meter brick:feeds+ ?thing . ?thing sys:nodeType ?type .
+} GROUP BY ?type ORDER BY DESC(?n) ?type`,
+    { expect: 'a count per kind', min: 8 });
   add('water', 'pipes-by-diameter', t('Pipes by system and diameter'), t('Number and total length of the pipes of every system, grouped by nominal diameter.'), 'services',
     `SELECT ?system ?diameterMm (COUNT(?p) AS ?pipes) (ROUND(SUM(?len) * 10) / 10 AS ?metres) WHERE {\n  ?p a sys:Pipe ; sys:system ?sy ; sys:nominalDiameterMm ?diameterMm ; sys:lengthM ?len .\n  ?sy rdfs:label ?system . FILTER(LANG(?system) = ${L})\n} GROUP BY ?system ?diameterMm ORDER BY ?system ?diameterMm`,
     { labelCols: ['system'], expect: 'a row per system and diameter', min: 8 });
