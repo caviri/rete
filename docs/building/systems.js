@@ -379,7 +379,7 @@ export function initSystems(data) {
     return { text: `${word}: ${lab} is ${s}`, by: c, rest };
   };
   // the same sentence for the screen, in the current language (whyText is API and stays English)
-  const nameOf = t => (lang === 'en' ? t.d.label : L(t.d, t.d.label));
+  const nameOf = t => L(t.d, t.d.label);
   const whyDisplay = id => {
     const c = culprit(id); if (!c) return null; const ct = things.get(c), sv = stateOf(ct) || 'cut', s = dl('stateValues', sv, sv);
     const word = tr(atRest(ct) ? 'standby' : NO_WORD[ct.system] || 'not live'), kind = TYPE_WORD[ct.d.type] ? tr(TYPE_WORD[ct.d.type]) : dl('nodeTypes', ct.d.type, ct.d.type);

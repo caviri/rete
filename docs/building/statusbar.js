@@ -93,7 +93,7 @@ export function initStatusbar() {
     if (e.buttons || app.mode !== 'orbit' || (app.viewport && app.viewport.getLayout)) return; hx = e.clientX; hy = e.clientY;   // with the viewport module the 'hover' event says it
     if (hraf) return; hraf = setTimeout(() => {
       hraf = 0; const hit = app.pickAt && app.pickAt(hx, hy); const id = hit ? hit.id : null; if (id === last) return; last = id;
-      const tx = id ? (lang === 'en' ? (app.nodeByGuid.get(id)?.l || (app.svc && app.svc.thingFor(id)?.d.label) || id) : thingName(id)) : '';
+      const tx = id ? thingName(id) : '';
       $('stHover').textContent = tx ? t('Hover: {label}', { label: tx }) : '';
     }, 90);
   });

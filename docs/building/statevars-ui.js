@@ -11,7 +11,7 @@ import { nameOf, dn, varName, levelName, valueName, unitName, stateName, fx, nf 
 // who sets a variable: the data's own word, shown in the language of the page
 const SETBY = { simulation: t('simulation'), sensor: t('sensor'), person: t('person'), data: t('data'), weather: t('weather') };
 const setByName = x => SETBY[x] || x;
-const enumName = (d, v) => { const o = (d.values || []).find(x => x.value === v); return o && lang !== 'en' ? valueName(o) : stateName(v); };
+const enumName = (d, v) => { const o = (d.values || []).find(x => x.value === v); return o ? valueName(o) : stateName(v); };
 
 // the definitions: app.statevars.variables() (same shape: kind is variableKind there) or the data file
 export const defsAll = () => {

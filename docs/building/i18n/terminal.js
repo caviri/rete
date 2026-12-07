@@ -484,7 +484,7 @@ export default {
       "mode": "Modus",
       "allowed": "erlaubt",
       "Needs the services layer.": "Braucht die Ebene der Haustechnik.",
-      "conforms": "erfüllt",
+      "conforms": 'konform',
       "violations": "Verstöße",
       "expected": "erwartet",
       "{name} saved ({kb} KB).": "{name} gespeichert ({kb} KB).",
@@ -542,6 +542,6 @@ export default {
       "Simulate": "Simulieren",
       "Page": "Seite",
       "complete": "vervollständigen",
-      "Look around": "Umschauen"
+      "Look around": 'Umsehen'
   },
 };

@@ -111,7 +111,7 @@ export default {
     "The buffer tank is empty: the dry-run protection stopped the drain pump. Switch it off to reset it.": "Der Pufferbehälter ist leer: Der Trockenlaufschutz hat die Entleerungspumpe gestoppt. Zum Zurücksetzen ausschalten.",
     "The circulation pump was still on: it is stopped, the skimmers would draw air.": "Die Umwälzpumpe lief noch: Sie ist gestoppt, die Skimmer würden Luft ziehen.",
     "The dry-run protection has tripped: switch the drain pump off first to reset it.": "Der Trockenlaufschutz hat ausgelöst: Die Entleerungspumpe zuerst ausschalten, um ihn zurückzusetzen.",
-    "The drain pump has no power: its socket is not live.": "Die Entleerungspumpe hat keinen Strom: Ihre Steckdose ist spannungslos.",
+    "The drain pump has no power: its socket is not live.": "Die Entleerungspumpe hat keinen Strom: seine Steckdose ist spannungslos.",
     "This valve has a square spindle: it turns only with the valve key.": "Dieser Schieber hat einen Vierkant: Er lässt sich nur mit dem Schieberschlüssel drehen.",
     "The valve key fits only the two shut-off valves of the pool draining plant.": "Der Schieberschlüssel passt nur auf die beiden Absperrschieber der Beckenentleerung.",
     "too far: step closer": "zu weit: näher herangehen",

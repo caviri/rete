@@ -1,7 +1,7 @@
 // The roof window (roofwindow.js): the drive, the rain rule and the hand operation, and the state "vent" in the menus.
 export default {
   es: {
-    "{state} is operated by hand at the handle bar: the drive cannot move the sash to or from it. Use the handle.": "{state} se maneja a mano en la barra: el motor no puede llevar la hoja hasta ahí ni sacarla de ahí. Use la manilla.",
+    "{state} is operated by hand at the handle bar: the drive cannot move the sash to or from it. Use the handle.": "{state} se maneja a mano en la barra: el motor no puede llevar la hoja hasta ahí ni sacarla de ahí. Usa la manilla.",
     "The blind cannot be lowered while the sash is turned for cleaning": "No se puede bajar el estor mientras la hoja está girada para limpiar",
     "The blind must be up before the sash is turned for cleaning": "El estor debe estar subido antes de girar la hoja para limpiar",
     "Rain on the roof window ({rate} mm/h) while it is {state}: the drive cannot close it, it is operated by hand. Close it at the handle. The rain wets the reveal and the floor.": "Lluvia sobre la ventana de tejado ({rate} mm/h) en posición {state}: el motor no puede cerrarla, se maneja a mano. Ciérrela con la manilla. La lluvia moja el derrame y el suelo.",
@@ -37,7 +37,7 @@ export default {
     "Set {state} by hand": "{state} von Hand einstellen",
     'Turn for cleaning by hand': 'Von Hand zum Putzen drehen', 'Raise the blind and turn for cleaning by hand': 'Rollo hochfahren und von Hand zum Putzen drehen',
     'Ventilate': 'Lüften',
-    '{what} has no power ({why}). Operate the window by hand at the handle bar.': '{what} hat keinen Strom ({why}). Bedienen Sie das Fenster von Hand an der Griffleiste.',
+    '{what} has no power ({why}). Operate the window by hand at the handle bar.': '{what} hat keinen Strom ({why}). Bediene das Fenster von Hand an der Griffleiste.',
     'The drive of the roof window': 'Der Antrieb des Dachfensters', 'The roller blind': 'Das Rollo',
     'The roof window was opened by command while it rains: the rain automation is paused for {min} minutes': 'Das Dachfenster wurde per Befehl bei Regen geöffnet: die Regenautomatik pausiert {min} Minuten',
     'The roof window was moved by hand at the handle bar: {state}': 'Das Dachfenster wurde von Hand an der Griffleiste bewegt: {state}',

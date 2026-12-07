@@ -274,7 +274,7 @@ export function initStructure(service, d) {
   for (const ev of ['xray', 'isolate', 'section']) app.on(ev, () => syncEmbedded());
   // names for the screen, in the current language (the API above always answers with the English of the data)
   const names = {
-    element: id => { const e = els.get(String(id)) || byGuid.get(String(id)); return e ? (lang === 'en' ? e.label : (e.guid && dl('houseElements', e.guid, '')) || L(e.labels || e.label, e.label)) : String(id); },
+    element: id => { const e = els.get(String(id)) || byGuid.get(String(id)); return e ? (e.guid && dl('houseElements', e.guid, '')) || L(e.labels || e.label, e.label) : String(id); },
     role: r => dl('roles', r, String(r)),
     legend: label => (ROLE_COL[label] ? dl('roles', label, label) : t(label)),
   };

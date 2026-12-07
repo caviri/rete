@@ -21,10 +21,10 @@ export const prettyEn = c => (CLASS_STYLE[c]?.n) || String(c).replace(/^Ifc/, ''
 export const pretty = c => CLASS_STYLE[c] ? t(CLASS_STYLE[c].n) : dl('ifcClasses', c, prettyEn(c));
 export const colOf = c => (CLASS_STYLE[c]?.c) || '#8895aa';
 
-// Names that come from the data. In English they stay what the model calls them (the page has always shown those);
-// in another language the data's own tables give the name, and the model's name is the fallback.
-export const roomName = (guid, fallback) => (lang === 'en' ? fallback : dl('rooms', guid, fallback));
-export const storeyName = (i, fallback) => (lang === 'en' ? fallback : dl('storeys', String(i), fallback));
-export const elemName = n => (lang === 'en' || !n ? (n && n.l) : dl('houseElements', n.n, n.l));
+// Names that come from the data, in every language including English (the model's own names are German): the data's i18n tables give the name, and names.js
+// translates what the tables lack; the model's name is only the last fallback (a house without the services data).
+export const roomName = (guid, fallback) => dl('rooms', guid, fallback);
+export const storeyName = (i, fallback) => dl('storeys', String(i), fallback);
+export const elemName = n => (!n ? n : dl('houseElements', n.n, n.l));
 // every spelling of a name, lower case, for the search box: the original and the translated one
-export const nameForms = (n) => { const o = String(n.l).toLowerCase(); if (lang === 'en') return o; const x = (n.k === 'Space' ? roomName(n.n, n.l) : elemName(n)); return x && x !== n.l ? o + '\n' + String(x).toLowerCase() : o; };
+export const nameForms = (n) => { const o = String(n.l).toLowerCase(); const x = (n.k === 'Space' ? roomName(n.n, n.l) : elemName(n)); return x && x !== n.l ? o + '\n' + String(x).toLowerCase() : o; };

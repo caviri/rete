@@ -91,7 +91,7 @@ export const simText = sim => {
 };
 const nameOfThing = id => {
   const nd = app.nodeByGuid.get(id); if (nd) return nd.k === 'Space' ? roomName(nd.n, nd.l) : elemName(nd);
-  const th = app.svc && app.svc.thingFor && app.svc.thingFor(id); if (th) return (lang === 'en' ? th.d.label : (th.d.labels && (th.d.labels[lang] || th.d.labels.en))) || th.d.label || id;
+  const th = app.svc && app.svc.thingFor && app.svc.thingFor(id); if (th) return app.i18n.L(th.d, th.d.label || id);
   return id;
 };
 function weatherNow() {
