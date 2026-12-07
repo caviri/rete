@@ -522,7 +522,7 @@ function pickAt(clientX, clientY) {
 function setupPicking() {
   const cv = app.renderer.domElement; let down = null;
   cv.addEventListener('pointerdown', e => {
-    if (app.mode !== 'orbit' || e.button !== 0 || e.shiftKey || (app.measure && app.measure.active)) return;
+    if (app.mode !== 'orbit' || e.button !== 0 || e.shiftKey || (app.measure && app.measure.active) || app.pickBlocked) return;   // pickBlocked: a tool that reads the click itself (the wind probe)
     down = [e.clientX, e.clientY];
     const up = ev => {
       removeEventListener('pointerup', up);

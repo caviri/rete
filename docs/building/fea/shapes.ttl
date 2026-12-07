@@ -1,0 +1,136 @@
+# SHACL core shapes of the analysis vocabulary (fea/analysis.ttl). The page's engine runs SHACL core only (no sh:sparql), so every rule is a cardinality, a node kind,
+# a list of values, or an sh:or of such rules. Shapes are checked on the analysis store (the tracked fea/analysis.rete plus the parts the modules register) and in
+# tests/gate/checks/check_building_fea_static.mjs, which also checks that a broken copy of the data is caught.
+# One shape per section. Shape IRIs: ans: = https://w3id.org/rete/cad/analysis/shape/ (not in the an: namespace, which is the vocabulary).
+@prefix ans: <https://w3id.org/rete/cad/analysis/shape/> .
+@prefix an: <https://w3id.org/rete/cad/analysis#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix sosa: <http://www.w3.org/ns/sosa/> .
+
+# ---------- a curve member: one material with a Young's modulus, one section, at least one building element ----------
+ans:curve-member a sh:NodeShape ;
+  rdfs:label "Curve member"@en , "Pieza lineal"@es , "Stabelement"@de ;
+  sh:message "A curve member needs exactly one material, a material class with a Young's modulus, exactly one section and at least one building element it idealises."@en ,
+    "Una pieza lineal necesita exactamente un material, una clase de material con módulo de Young, exactamente una sección y al menos un elemento del edificio que idealiza."@es ,
+    "Ein Stabelement braucht genau einen Baustoff, eine Baustoffklasse mit Elastizitätsmodul, genau einen Querschnitt und mindestens ein Bauteil, das es idealisiert."@de ;
+  sh:targetClass an:CurveMember ;
+  sh:property [ sh:path an:hasMaterial ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path an:materialClass ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path ( an:materialClass an:hasPropertyValue an:property ) ; sh:hasValue an:youngsModulus ] ;
+  sh:property [ sh:path an:hasSection ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path an:idealises ; sh:minCount 1 ] .
+
+# ---------- a surface member: one material with a Young's modulus, one thickness, at least one building element ----------
+ans:surface-member a sh:NodeShape ;
+  rdfs:label "Surface member"@en , "Pieza superficial"@es , "Flächenelement"@de ;
+  sh:message "A surface member needs exactly one material, a material class with a Young's modulus, exactly one thickness and at least one building element it idealises."@en ,
+    "Una pieza superficial necesita exactamente un material, una clase de material con módulo de Young, exactamente un espesor y al menos un elemento del edificio que idealiza."@es ,
+    "Ein Flächenelement braucht genau einen Baustoff, eine Baustoffklasse mit Elastizitätsmodul, genau eine Dicke und mindestens ein Bauteil, das es idealisiert."@de ;
+  sh:targetClass an:SurfaceMember ;
+  sh:property [ sh:path an:hasMaterial ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path an:materialClass ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path ( an:materialClass an:hasPropertyValue an:property ) ; sh:hasValue an:youngsModulus ] ;
+  sh:property [ sh:path an:thickness ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:Literal ] ;
+  sh:property [ sh:path an:idealises ; sh:minCount 1 ] .
+
+# ---------- a load: a number, a unit and a case ----------
+ans:load a sh:NodeShape ;
+  rdfs:label "Load"@en , "Carga"@es , "Last"@de ;
+  sh:message "A load needs a numeric value, a unit and a load case."@en , "Una carga necesita un valor numérico, una unidad y un caso de carga."@es , "Eine Last braucht einen Zahlenwert, eine Einheit und einen Lastfall."@de ;
+  sh:targetClass an:Load , an:LineLoad , an:AreaLoad , an:PointLoad , an:SelfWeight ;
+  sh:property [ sh:path qudt:numericValue ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:Literal ] ;
+  sh:property [ sh:path qudt:unit ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+  sh:property [ sh:path an:inCase ; sh:minCount 1 ; sh:maxCount 1 ] .
+
+# ---------- a result: a run, a feature of interest, an observed property, a value and a unit ----------
+ans:result a sh:NodeShape ;
+  rdfs:label "Result"@en , "Resultado"@es , "Ergebnis"@de ;
+  sh:message "A result needs the run that made it, a feature of interest, an observed property, a value and a unit."@en ,
+    "Un resultado necesita la ejecución que lo hizo, un elemento de interés, una propiedad observada, un valor y una unidad."@es ,
+    "Ein Ergebnis braucht den Lauf, der es erzeugt hat, ein Untersuchungsobjekt, eine beobachtete Größe, einen Wert und eine Einheit."@de ;
+  sh:targetClass an:Result , an:Reaction ;
+  sh:property [ sh:path prov:wasGeneratedBy ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path sosa:hasFeatureOfInterest ; sh:minCount 1 ] ;
+  sh:property [ sh:path sosa:observedProperty ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path sosa:hasSimpleResult ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:Literal ] ;
+  sh:property [ sh:path qudt:unit ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] .
+
+# ---------- a run: a start time, a solver, a status, a model ----------
+ans:run a sh:NodeShape ;
+  rdfs:label "Run"@en , "Ejecución"@es , "Lauf"@de ;
+  sh:message "A run needs a start time, a solver, a status (verified, unverified or failed) and the model it solved."@en ,
+    "Una ejecución necesita una hora de inicio, un solucionador, un estado (verified, unverified o failed) y el modelo que resolvió."@es ,
+    "Ein Lauf braucht eine Startzeit, einen Löser, einen Status (verified, unverified oder failed) und das gelöste Modell."@de ;
+  sh:targetClass an:Run ;
+  sh:property [ sh:path prov:startedAtTime ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path an:solver ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path an:status ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( "verified" "unverified" "failed" ) ] ;
+  sh:property [ sh:path an:ofModel ; sh:minCount 1 ; sh:maxCount 1 ] .
+
+# ---------- an override: the input, its default and its value ----------
+ans:override a sh:NodeShape ;
+  rdfs:label "Override"@en , "Valor cambiado"@es , "Überschriebener Wert"@de ;
+  sh:message "An override names the input it changes, its default value and its new value."@en ,
+    "Un valor cambiado nombra la entrada que modifica, su valor por defecto y su valor nuevo."@es ,
+    "Ein überschriebener Wert nennt die geänderte Eingabe, ihren Standardwert und ihren neuen Wert."@de ;
+  sh:targetClass an:Override ;
+  sh:property [ sh:path an:ofInput ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path an:defaultValue ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path an:value ; sh:minCount 1 ; sh:maxCount 1 ] .
+
+# ---------- a property value: property, number, unit, quantity kind, origin ----------
+ans:property-value a sh:NodeShape ;
+  rdfs:label "Property value"@en , "Valor de propiedad"@es , "Eigenschaftswert"@de ;
+  sh:message "A property value needs a property, a number, a unit, a quantity kind and an origin (data, standard class value, typical value or assumed value)."@en ,
+    "Un valor de propiedad necesita una propiedad, un número, una unidad, un tipo de magnitud y un origen (datos, valor de clase normativa, valor típico o valor supuesto)."@es ,
+    "Ein Eigenschaftswert braucht eine Eigenschaft, eine Zahl, eine Einheit, eine Größenart und eine Herkunft (Daten, Normklassenwert, typischer Wert oder angenommener Wert)."@de ;
+  sh:targetClass an:PropertyValue , an:BoundaryCoefficient ;
+  sh:property [ sh:path an:property ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path qudt:numericValue ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:Literal ; sh:minInclusive 0 ] ;
+  sh:property [ sh:path qudt:unit ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+  sh:property [ sh:path qudt:hasQuantityKind ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+  sh:property [ sh:path an:origin ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( an:FromData an:StandardClassValue an:TypicalValue an:AssumedValue ) ] .
+
+# ---------- a standard class value names its source ----------
+ans:property-value-source a sh:NodeShape ;
+  rdfs:label "Source of a standard class value"@en , "Fuente de un valor de clase normativa"@es , "Quelle eines Normklassenwerts"@de ;
+  sh:message "A value whose origin is a standard class value needs a dcterms:source that says which standard and class."@en ,
+    "Un valor cuyo origen es un valor de clase normativa necesita un dcterms:source que diga qué norma y clase."@es ,
+    "Ein Wert, dessen Herkunft ein Normklassenwert ist, braucht eine dcterms:source, die Norm und Klasse nennt."@de ;
+  sh:targetClass an:PropertyValue , an:BoundaryCoefficient ;
+  sh:or ( [ sh:not [ sh:property [ sh:path an:origin ; sh:hasValue an:StandardClassValue ] ] ]
+          [ sh:property [ sh:path dcterms:source ; sh:minCount 1 ; sh:nodeKind sh:Literal ] ] ) .
+
+# ---------- an equation: LaTeX, content MathML, labels in three languages, an output and symbols ----------
+ans:equation a sh:NodeShape ;
+  rdfs:label "Equation"@en , "Ecuación"@es , "Gleichung"@de ;
+  sh:message "An equation needs LaTeX, content MathML, a label and a comment in English, Spanish and German, at least one output and at least one symbol."@en ,
+    "Una ecuación necesita LaTeX, MathML de contenido, una etiqueta y un comentario en inglés, español y alemán, al menos una salida y al menos un símbolo."@es ,
+    "Eine Gleichung braucht LaTeX, Inhalts-MathML, ein Label und einen Kommentar auf Englisch, Spanisch und Deutsch, mindestens eine Ausgabe und mindestens ein Symbol."@de ;
+  sh:targetClass an:Equation ;
+  sh:property [ sh:path an:latex ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:Literal ] ;
+  sh:property [ sh:path an:contentMathml ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:Literal ] ;
+  sh:property [ sh:path rdfs:label ; sh:minCount 3 ; sh:languageIn ( "en" "es" "de" ) ; sh:uniqueLang true ] ;
+  sh:property [ sh:path rdfs:comment ; sh:minCount 3 ; sh:languageIn ( "en" "es" "de" ) ; sh:uniqueLang true ] ;
+  sh:property [ sh:path an:output ; sh:minCount 1 ] ;
+  sh:property [ sh:path an:hasSymbol ; sh:minCount 1 ] ;
+  sh:property [ sh:path an:domain ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path an:implementedIn ; sh:minCount 1 ; sh:nodeKind sh:Literal ] .
+
+# ---------- a symbol: name, label, role; a quantity kind and a unit unless it is an index ----------
+ans:symbol a sh:NodeShape ;
+  rdfs:label "Symbol"@en , "Símbolo"@es , "Symbol"@de ;
+  sh:message "A symbol needs a name, a label in English, Spanish and German and a role; unless its role is index it also needs a quantity kind and a unit."@en ,
+    "Un símbolo necesita un nombre, una etiqueta en inglés, español y alemán y un rol; salvo que su rol sea index, también necesita un tipo de magnitud y una unidad."@es ,
+    "Ein Symbol braucht einen Namen, ein Label auf Englisch, Spanisch und Deutsch und eine Rolle; außer bei der Rolle index braucht es auch eine Größenart und eine Einheit."@de ;
+  sh:targetClass an:Symbol ;
+  sh:property [ sh:path an:symbol ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:Literal ] ;
+  sh:property [ sh:path rdfs:label ; sh:minCount 3 ; sh:languageIn ( "en" "es" "de" ) ; sh:uniqueLang true ] ;
+  sh:property [ sh:path an:role ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( "input" "output" "constant" "parameter" "index" ) ] ;
+  sh:or ( [ sh:property [ sh:path an:role ; sh:hasValue "index" ] ]
+          [ sh:property [ sh:path qudt:hasQuantityKind ; sh:minCount 1 ] ; sh:property [ sh:path qudt:unit ; sh:minCount 1 ] ] ) .

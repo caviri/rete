@@ -43,7 +43,7 @@ const main = async () => {
     const app = window.reteBuilding, W = await import("/building/webmcp.js");
     const arrays = [W.buildingTools(), W.shellTools(), app.svc ? W.systemsTools() : [], W.perfTools()];
     try { arrays.push((await import("/building/webmcp-viewport.js")).viewportTools(app)); } catch (e) { /* no viewport tools */ }
-    try { arrays.push((await import("/building/webmcp-features.js")).featureTools()); } catch (e) { /* no feature tools */ }
+    try { arrays.push((await import("/building/webmcp-features.js")).featureTools()); } catch (e) { /* no feature tools */ } try { arrays.push((await import("/building/bridges-tools.js")).bridgesTools(), (await import("/building/fea-materials-tools.js")).feaMaterialsTools()); } catch (e) { /* no analysis tools */ }
     try { const M = await import("/building/webmcp-modules.js"); arrays.push(M.moduleTools(), await M.delegatedTools()); } catch (e) { /* no module tools */ }   // photos, session, pool, land, placed instruments, signals, year overview
     const L = window.reteBuildingTools.list();
     return { reg: window.__reg, ann: window.reteWebMCP, listed: L.map((t) => t.name), expected: arrays.flat().map((t) => t.name), schemas: L.every((t) => t.inputSchema && t.inputSchema.type === "object" && typeof t.description === "string" && t.description.length > 10) };

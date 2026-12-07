@@ -126,6 +126,12 @@ app.loadThermal = () => thermalP || (thermalP = (async () => {
   const th = TH.initThermal(app.svc); TU.initThermalUi(app.svc, th); mark('thermal');
   return th;
 })());
+// the analysis properties of the materials (fea-materials.js): read from the tracked fea/analysis.rete when an analysis first needs them
+let feaMatP = null;
+app.loadFeaMaterials = () => feaMatP || (feaMatP = import('./fea-materials.js').then(m => m.initFeaMaterials()).catch(e => { feaMatP = null; throw e; }));
+// the structural analysis (fea-run.js: app.fea): loaded when the Structure pane opens or a tool asks
+let feaP = null;
+app.loadFea = () => feaP || (feaP = import('./fea-run.js').then(m => m.initFea()).catch(e => { feaP = null; throw e; }));
 // the energy model and its tab: loaded when the Energy tab opens, an energy thing is picked or app.energy.open() is called (energy.js, energy-ui.js)
 app.loadEnergy = () => energyP || (energyP = (async () => {
   if (!app.svc || !(app.systems && app.systems.energy)) throw new Error('The energy model needs the services layer with an energy section (the 2026-11-29 systems file).');

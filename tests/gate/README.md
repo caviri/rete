@@ -247,8 +247,11 @@ you on failure and uploads its own byte-exact artifacts either way.
 
 The FZK-Haus browser checks (`checks/check_building_*.mjs`) do not run in CI: they need
 a GPU to be quick, and the runners have none. CI runs only `check_building_static`
-(no browser: modules parse, imports exist, es/de keys and placeholders match, every
+and `check_building_fea_solvers` (no browser; the first: modules parse, imports exist, es/de keys and placeholders match, every
 check parses, `building.html` names existing files, one data version per set).
+`check_building_fea_static` (no browser either) reads the Turtle sources of `docs/building/fea/` and fails on an equation without valid content MathML, a symbol per identifier, QUDT kind and unit, three languages or an existing implementation, and when the tracked `analysis.rete` does not hold the triples of its sources.
+`check_building_fea_solvers` checks the finite element kernel of the structure analysis (`docs/building/fea/`): frames, shells, springs, the sparse solver, 2D heat and the worker protocol against closed forms and independent solutions; it prints a table of computed and exact values.
+`check_building_fea_kernel` (no browser) is the shorter kernel check with the numbers of the README table "Structure (FEA)": beams and portal frame against closed forms and a stiffness-method solver, patch tests, Navier plates with convergence, equilibrium and self weight, 1D wall U, conservation and the worker protocol. The browser checks `check_building_fea` (structure), `check_building_fea_bridges`, `check_building_fea_equations` and `check_building_fea_materials` run from the UI with real input and compare the pane with SPARQL on the analysis store; each is one `--only=` name of `run-building.sh`.
 Before sending a PR that touches the building page, run all of them here and paste the
 table they print into the PR:
 
