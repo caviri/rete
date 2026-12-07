@@ -67,7 +67,7 @@ export function initAcousticsUi(api) {
       <label class="opt"><input type="checkbox" id="acouTint"${tint.on ? ' checked' : ''}>${esc(t('Tint the rooms by level in dB(A)'))}</label>
       ${tint.on ? `<div class="note" id="acouLegend">${legend} dB(A) · ${esc(t('grey: no level'))}</div>` : ''}
       ${rows}<p class="note" id="acouNow">${esc(nowText)}</p><p class="note">${esc(doorText)}</p>${manual}
-      <p class="note">${esc(t('Reverberation at 500 Hz: dry below {a} s, normal up to {b} s, echoing above.', { a: api.words.dryBelowS, b: api.words.echoingAboveS }))}</p>`;
+      <p class="note">${esc(t('Reverberation at 500 Hz: dry below {a} s, normal up to {b} s, echoing above.', { a: fmtNum(api.words.dryBelowS), b: fmtNum(api.words.echoingAboveS) }))}</p>`;
     body.querySelectorAll('[data-g]').forEach(el => { el.onclick = () => select(el.dataset.g); });
     body.querySelectorAll('select[data-src]').forEach(el => { el.onchange = () => { try { api.setMode(el.dataset.src, el.value); } catch (er) { app.log && app.log('warn', 'acoustics', er.message); } }; });
     const cb = body.querySelector('#acouTint'); if (cb) cb.onchange = () => { setTint(cb.checked); draw(); };

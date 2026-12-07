@@ -4,7 +4,7 @@ export default {
   es: {
     'W A S D move · Shift run · Ctrl or C crouch · Space jump · Space ×2 fly · mouse look · click or E use · 1–9 tools · Tab more · T stick · right click menu · X or Esc free the mouse · F leave': 'W A S D mover · Mayús correr · Ctrl o C agacharse · Espacio saltar · Espacio ×2 volar · ratón mirar · clic o E usar · 1–9 herramientas · Tab más · T fijar · clic derecho menú · X o Esc liberan el ratón · F salir',
     'No antenna outlet': 'Sin toma de antena', 'FZK-Haus from above, a slow turn': 'FZK-Haus desde arriba, un giro lento',
-    'Weather forecast': 'Previsión del tiempo', 'No weather source is active': 'Ninguna fuente meteorológica activa',
+    'Weather forecast': 'Previsión del tiempo', 'No weather source is active': 'No hay ninguna fuente meteorológica activa',
     'today {lo} to {hi} °C': 'hoy de {lo} a {hi} °C', 'wind {v} m/s': 'viento {v} m/s', 'rain {v} mm/h': 'lluvia {v} mm/h',
     'From the weather graph of this page': 'Del grafo del tiempo de esta página', 'Test card': 'Carta de ajuste',
     'House status': 'Estado de la casa', 'simulated': 'simulado', 'Solar now': 'Solar ahora', 'Battery': 'Batería', 'House load': 'Consumo de la casa',
@@ -41,6 +41,6 @@ export default {
     'In first person and flight. Auto looks around with a two-finger scroll and keeps the mouse wheel for the instruments; a pinch zooms.': 'In der Ich-Perspektive und im Flug. Automatisch schaut sich mit dem Zwei-Finger-Scrollen um und lässt das Mausrad für die Instrumente; Zusammenziehen zoomt.',
     'Trackpad: scroll looks around (auto, on, off)': 'Trackpad: Scrollen schaut sich um (automatisch, an, aus)',
     'Stairs: climb automatically': 'Treppen: automatisch hinaufgehen',
-    'Off: you walk onto the stair and climb it step by step. On: E, a click or walking into the stair climbs it for you.': 'Aus: Sie gehen selbst auf die Treppe und steigen Stufe für Stufe. An: E, ein Klick oder das Hineingehen in die Treppe steigt für Sie.',
+    'Off: you walk onto the stair and climb it step by step. On: E, a click or walking into the stair climbs it for you.': 'Aus: Du gehst selbst auf die Treppe und steigst Stufe für Stufe. An: E, ein Klick oder das Hineingehen in die Treppe lässt dich hinaufsteigen.',
   },
 };

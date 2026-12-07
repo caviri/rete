@@ -120,7 +120,7 @@ export function nameForId(id) {
 export const allStateful = () => uniq([...svc.nodes.filter(x => kindOf(x.id)).map(x => x.id), ...[...openings().keys()].filter(kindOf), ...[...structIds().keys()].filter(i => !svc.thingFor(i))]);
 const sysLabel = id => (id === 'house' ? t('House') : app.svc && app.svc.names ? app.svc.names.system(id) : id);
 export const systemName = sysLabel;
-const PRESET_LABELS = { data: 'As in the data', clear: 'Clear', overcast: 'Overcast', rain: 'Rain', snow: 'Snow', fog: 'Fog', heatwave: 'Heat wave', coldsnap: 'Cold snap', storm: 'Thunderstorm' };   // the names the Weather panel uses (weather.js)
+const PRESET_LABELS = { data: 'As in the data', clear: 'Clear sky', overcast: 'Overcast', rain: 'Rain', snow: 'Snow', fog: 'Fog', heatwave: 'Heat wave', coldsnap: 'Cold snap', storm: 'Thunderstorm' };   // the names the Weather panel uses (weather.js)
 export const presetName = id => (id === 'custom' ? t('custom') : PRESET_LABELS[id] ? t(PRESET_LABELS[id]) : String(id));
 export function categoryOf(id) { return SYS_CAT[id] || null; }
 
@@ -153,7 +153,7 @@ export function docCategory(doc) {
 }
 export const catOf = doc => { const c = docCategory(doc); return CATS.find(x => x.id === c) || CATS[CATS.length - 1]; };
 export const docName = doc => (doc._data ? nameOf(doc._data) : (doc.labels && (doc.labels[lang] || doc.labels.en)) || doc.id || t('Untitled scenario'));
-export const docDesc = doc => (doc._data ? (lang === 'en' ? doc.description : L(doc._data.descriptions, doc.description)) : (doc.descriptions && (doc.descriptions[lang] || doc.descriptions.en)) || doc.description || '');
+export const docDesc = doc => (doc._data ? L(doc._data.descriptions, doc.description) : (doc.descriptions && (doc.descriptions[lang] || doc.descriptions.en)) || doc.description || '');
 export function blank(over = {}) { return { id: '', source: 'mine', labels: { en: '', es: '', de: '' }, description: '', descriptions: { en: '', es: '', de: '' }, category: '', icon: 'bolt', tags: [], steps: [], expect: { shaclTurtle: '', labels: {} }, ...over }; }
 const slug = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'scenario';
 export function newId(base) { let id = 'my-' + slug(base), n = 1; const have = new Set([...builtins, ...mine].map(d => d.id)); while (have.has(id)) id = 'my-' + slug(base) + '-' + (++n); return id; }

@@ -1686,7 +1686,7 @@ Object.assign(GraphView.prototype, {
     const NAMES = {
       shape: [['circle', t('Circles')], ['box', t('Boxes')], ['square', t('Squares')]],
       edges: [['straight', t('Straight')], ['curved', t('Curved')], ['orthogonal', t('Right-angled')]],
-      layout: [['force', t('Clustered')], ['layered', t('Layered')], ['grid', t('Grid')]],
+      layout: [['force', t('Clustered')], ['layered', t('Layered')], ['grid', t('Grid layout')]],
       direction: [['auto', t('Automatic')], ['right', t('Left to right')], ['down', t('Top down')]],
       edgeStrength: [['subtle', t('Subtle')], ['normal', t('Normal')], ['strong', t('Strong')]],
       nodeArt: [['none', t('None')], ['icon', t('Icons')], ['thumbnail', t('Thumbnails')]],

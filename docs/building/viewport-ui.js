@@ -11,7 +11,7 @@ const MODES = [['material', t('Material')], ['role', t('Role')], ['load-bearing'
 const CUTS = [['none', t('As it is')], ['trench', t('Trench')], ['hidden', t('Hidden')]];
 const NA = t('not available yet');
 // the legend of the structure colours: a few fixed texts, else a role id
-const legendName = l => (lang !== 'en' && has('structure.names.legend') ? app.structure.names.legend(l) : hasT(l) ? t(l) : dn('roles', l, l));
+const legendName = l => (has('structure.names.legend') ? app.structure.names.legend(l) : hasT(l) ? t(l) : dn('roles', l, l));
 
 export const sectionState = () => (has('section.get') ? app.section.get() : null);
 

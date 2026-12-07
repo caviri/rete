@@ -63,13 +63,13 @@ function propRow(k, v, d) {
   if (typeof v === 'boolean') return row(label, v ? t('yes') : t('no'));
   if (typeof v !== 'number') {
     if (k === 'accessFrom' || k === 'wall') return row(label, guidName(String(v)));   // a pull box: the wall it sits in and the room its cover is in (2026-12-03), by name, not by guid
-    const s = lang === 'en' ? textName(String(v)) : k === 'role' ? dn('roles', v, v) : k === 'opening' ? thingName(v, v) : k === 'openingLabel' ? thingName(d.props && d.props.opening, v) : k === 'ifcName' ? thingName(d.guid || d.id, v) : textName(String(v));
+    const s = k === 'role' ? dn('roles', v, v) : k === 'opening' ? thingName(v, v) : k === 'openingLabel' ? thingName(d.props && d.props.opening, v) : k === 'ifcName' ? thingName(d.guid || d.id, v) : textName(String(v));
     return row(label, s);
   }
   const u = UNITS.find(([re]) => re.test(k));
   return row(label, lang === 'en' ? String(v) : nf(v), { unit: u ? u[1] : '' });
 }
-const constrName = id => { if (lang === 'en') return id; const th = app.systems && app.systems.thermal, c = th && [...(th.constructions || []), ...(th.glazings || [])].find(x => x.id === id); return c ? nameOf(c, id) : id; };
+const constrName = id => { const th = app.systems && app.systems.thermal, c = th && [...(th.constructions || []), ...(th.glazings || [])].find(x => x.id === id); return c ? nameOf(c, id) : id; };
 const structEls = () => (app.systems && app.systems.structure && app.systems.structure.elements) || [];
 const labelOfKey = key => { const n = app.nodeByGuid.get(key); if (n) return houseName(n); const th = app.svc && app.svc.thingFor(key); if (th) return nameOf(th.d); const e = structEls().find(x => x.id === key); return e ? nameOf(e, e.name || e.id) : key; };
 const kindName = k => (k === 'cable' ? t('cable') : k === 'pipe' ? t('pipe') : dn('nodeTypes', k, k));
@@ -246,7 +246,7 @@ function roomBlocks(n) {
   const sys = app.systems; if (!sys) return '';
   const z = sys.thermal && sys.thermal.zones.find(x => x.room === n.n), r = sys.rooms && sys.rooms.find(x => x.guid === n.n);
   const out = [];
-  if (z || r) out.push(sec(t('Zone'), props([row(t('Floor area'), fmt.area(z ? z.floorAreaM2 : r.area)), row(t('Volume'), (z ? z.volumeM3 : r.volumeM3) + ' m³'), row(t('Set point'), z ? fmt.temp(z.setpointC) : ''), row(t('Design heat load'), z ? z.heatLoadW + ' W' : r && r.heatLoadW + ' W'), row(t('Air changes'), z ? t('{a} per h ({b} with heat recovery)', { a: z.airChangesPerHour, b: z.effectiveAirChangesPerHour }) : ''), row(t('Internal gains'), z ? z.internalGainsW + ' W' : '')])));
+  if (z || r) out.push(sec(t('Zone'), props([row(t('Floor area'), fmt.area(z ? z.floorAreaM2 : r.area)), row(t('Volume'), (z ? z.volumeM3 : r.volumeM3) + ' m³'), row(t('Set point'), z ? fmt.temp(z.setpointC) : ''), row(t('Design heat load'), z ? z.heatLoadW + ' W' : r && r.heatLoadW + ' W'), row(t('Air changes'), z ? t('{a} per h ({b} with heat recovery)', { a: (+z.airChangesPerHour).toLocaleString(app.i18n.locale), b: (+z.effectiveAirChangesPerHour).toLocaleString(app.i18n.locale) }) : ''), row(t('Internal gains'), z ? z.internalGainsW + ' W' : '')])));
   const defs = applicable('room'), items = defs.map(d => ({ d, id: n.n, ctx: {} }));
   if (items.length) out.push(sec(t('State variables'), '<div data-vars="room"></div>', { count: items.length }));
   const surfs = sys.thermal ? sys.thermal.surfaces.filter(s => s.room === n.n) : [];
@@ -375,7 +375,7 @@ function actions(id, o) {
   out.push(actBtn('graph', 'graph', t('Show in graph')));
   return `<div class="ins-act">${prim.join('')}${out.join('')}</div>`;
 }
-const headHtml = h => `<header class="ins-head"><div class="ins-top"><span class="ins-ico">${kindIcon(h.icon)}</span><div class="ins-tt"><div class="t">${esc(h.title)}</div>${h.sub.length ? `<div class="ins-sub">${esc(h.sub.filter(Boolean).join(' · '))}</div>` : ''}</div></div><div class="ins-chips">${h.chips.join('')}</div>${h.why || ''}${h.acts || ''}</header>`;
+const headHtml = h => `<header class="ins-head"><div class="ins-top"><span class="ins-ico">${kindIcon(h.icon)}</span><div class="ins-tt"><div class="t">${esc(h.title)}</div>${h.sub.length ? `<div class="ins-sub">${esc(h.sub.filter(Boolean).join(' · '))}</div>` : ''}${h.orig && h.orig !== h.title ? `<div class="ins-orig" data-model-name>${esc(t('Name in the model:'))} <code>${esc(h.orig)}</code></div>` : ''}</div></div><div class="ins-chips">${h.chips.join('')}</div>${h.why || ''}${h.acts || ''}</header>`;
 
 // ---------- the location ----------
 function focusObjs(objs) { try { const l = objs.filter(Boolean); if (l.length && app.focus && app.mode === 'orbit') app.focus(l); } catch { /* no focus */ } }
@@ -412,14 +412,14 @@ export function renderInspector(el, sel, deps) {
   if (!sel) { el.innerHTML = emptyHtml(); el._ins = { select, nodeAt }; const sc0 = el.closest('.pane-body'); if (sc0) sc0.scrollTop = 0; syncHist(); return; }
   const pick = !!sel.pick, surface = sel.surface;
   const iri = iriOf(sel), fills = [];
-  let title = '', icon0 = 'generic', sub = [], chips = [], whyHtml = '', acts = '', secs = [], varItems = [], crumbRow0 = null, id0 = null, source = '', more = true;
+  let orig = '', title = '', icon0 = 'generic', sub = [], chips = [], whyHtml = '', acts = '', secs = [], varItems = [], crumbRow0 = null, id0 = null, source = '', more = true;
   const th = pick && app.svc ? app.svc.thingFor(sel.id) : null;
   curKind = surface ? 'surface' : pick ? (th ? (th.kind === 'run' ? 'run' : th.system === 'structure' ? 'structure' : 'device') : 'item') : sel.k === 'Space' ? 'room' : structEls().some(e => (e.guid || e.id) === sel.n) ? 'structure' : 'element';
   const sourceChip = (ifc, note) => `<div class="ins-src">${chip(ifc ? t('From the IFC model') : t('Designed, not in the IFC'))}${note ? `<span class="note">${esc(note)}</span>` : ''}</div>`;
   const note1 = t('A designed example, not part of the original IFC model.');
   if (surface) {
     const s = surface; id0 = s.id; icon0 = 'wall';
-    title = lang !== 'en' && app.statevars && app.statevars.names ? app.statevars.names.thing(s.id) : t('Surface {id}', { id: s.id });
+    title = app.statevars && app.statevars.names ? app.statevars.names.thing(s.id) : t('Surface {id}', { id: s.id });
     sub = [dn('surfaceKinds', s.kind, s.kind), dn('boundaryKinds', s.boundary, s.boundary)];
     chips = [chip(dn('surfaceKinds', s.kind, s.kind)), chip(dn('boundaryKinds', s.boundary, s.boundary))];
     const rn = (app.nodeByGuid.get(s.room) || {});
@@ -432,7 +432,7 @@ export function renderInspector(el, sel, deps) {
     id0 = sel.id; const obj = sel.obj;
     if (th) {
       const svc = app.svc, d = th.d, sysName = dn('systems', th.system, svc.sys.get(th.system).label), isRun = th.kind === 'run', isStruct = th.system === 'structure';
-      title = lang === 'en' ? sel.l : nameOf(d, sel.l); icon0 = iconKeyOf(d.type, d.kind);
+      title = nameOf(d, sel.l); orig = d.label || sel.l; icon0 = iconKeyOf(d.type, d.kind);
       const rid = !isRun && d.room ? { id: d.room, label: th.room ? roomLabel(th.room) : '' } : null;
       sub = [typeName(d), !isRun ? storeyName(d.storey) : sysName, th.room ? roomLabel(th.room) : null];
       chips.push(`<span class="chip cs"><i style="background:${esc(svc.sys.get(th.system).color)}"></i>${esc(sysName)}</span>`);
@@ -488,13 +488,13 @@ export function renderInspector(el, sel, deps) {
       if (rr.length) secs.push(sec(t('Rules'), `<ul class="ins-rules">${rr.map(([r, on, extra]) => `<li><b>${esc(nameOf(r))}</b>${on ? ' ' + chip(t('in effect'), 'warn') : ''}${extra ? `<div class="note">${esc(extra)}</div>` : ''}<div class="note">${esc(L(r.descriptions, r.description))}</div></li>`).join('')}</ul>`, { def: false, count: rr.length }));
       source = sourceChip(isStruct && sb ? !!sb.el.fromIfc : false, isStruct && sb && sb.el.fromIfc ? '' : note1);
     } else {
-      title = sel.l; icon0 = 'generic'; sub = [sel.meta && sel.meta.kind ? dn('nodeTypes', sel.meta.kind, sel.meta.kind) : t('item')]; chips = [chip(sub[0])];
+      title = sel.l; orig = sel.l; icon0 = 'generic'; sub = [sel.meta && sel.meta.kind ? dn('nodeTypes', sel.meta.kind, sel.meta.kind) : t('item')]; chips = [chip(sub[0])];
       acts = actions(sel.id, { obj, icon: 'generic' }); source = '';
     }
   } else {
     const n = sel, isRoom = n.k === 'Space', rel = relatedOf(n), o = app.meshByGuid.get(n.n); id0 = n.n;
     const sb = !isRoom ? structureBlock(n.n) : null, isStruct = !!sb;
-    title = houseName(n); icon0 = isRoom ? 'room' : iconKeyOf(n.c, sb && sb.el.role);
+    title = houseName(n); orig = n.l; icon0 = isRoom ? 'room' : iconKeyOf(n.c, sb && sb.el.role);
     sub = [isRoom ? t('Room') : ifcName(n.c), n.st >= 0 ? floorOf(n) : null];
     const st = app.getState(n.n);
     chips = [chip(isRoom ? t('room') : t('element'))]; if (st) chips.push(chip(stateName(st), toneOf(st)));
@@ -520,7 +520,7 @@ export function renderInspector(el, sel, deps) {
   // the build-up and the materials of the element (materials section of the services file): filled when the Materials module has loaded
   let matSec = ''; const matId = surface ? null : pick ? sel.id : sel.n;
   { const M0 = app.systems && app.systems.materials; if (matId && M0 && M0.byElement && M0.byElement[matId]) matSec = sec(t('Material'), '<div data-slot="material"></div>', { def: true }); }
-  const head = headHtml({ icon: icon0, title, sub, chips, why: whyHtml, acts });
+  const head = headHtml({ icon: icon0, title, orig, sub, chips, why: whyHtml, acts });
   const srcBody = `${source}${iri ? `<div class="ins-iri">${code(iri)}</div>` : ''}${iri ? `<div class="ins-src-act"><button class="btn sm" type="button" data-act="copy" title="${esc(t('Copy the IRI'))}">${icon('copy')}IRI</button>${sel.n || pick || surface ? `<button class="btn sm" type="button" data-act="turtle" title="${esc(t('Download the facts of this thing as Turtle'))}">${icon('download')}Turtle</button>` : ''}</div>` : ''}`;
   const srcSec = srcBody ? sec(t('Source'), srcBody, { def: false }) : '';
   const facts = iri ? sec(t('Facts'), '<div id="facts"><p class="note">' + esc(t('Opens the triples of this thing from the graph.')) + '</p></div>', { def: false, cls: 'facts-sec' }) : '';
@@ -696,7 +696,7 @@ function injectCss() {
 .ins .ins-meter{height:4px;border-radius:2px;background:var(--s3);margin:2px 0 6px;overflow:hidden}.ins .ins-meter i{display:block;height:100%;background:var(--accent)}.ins .ins-meter i.hi{background:var(--warn)}
 .ins .ins-rules{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--sp-2)}.ins .ins-rules .note{margin:2px 0 0}
 .ins .ins-src{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;margin:0 0 var(--sp-2)}.ins .ins-src .note{margin:0;flex:1 1 140px}
-.ins .ins-iri{margin:0 0 var(--sp-2)}.ins .ins-src-act{display:flex;gap:6px;flex-wrap:wrap}
+.ins .ins-orig{margin:2px 0 0;font-size:var(--fs-xs,11px);color:var(--dim)}.ins .ins-orig code{font-size:11px}.ins .ins-iri{margin:0 0 var(--sp-2)}.ins .ins-src-act{display:flex;gap:6px;flex-wrap:wrap}
 .ins .ins-more:not(:empty){border-top:1px solid var(--line)}
 .ins .ins-more>.sec{margin:0 !important}
 .ins .live-ok{color:var(--ok)}.ins .live-bad{color:var(--bad)}

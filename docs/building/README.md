@@ -69,6 +69,7 @@ Shell (the dashboard; none of these draws in the 3D scene):
 | `materials-boot.js` | the part of the Materials section that is there from the start: `app.loadMaterials()`, `app.materialSwatch(id)`, the rail hook and the terminal commands `materials`, `material`, `buildup`, `quantities`, `purchase` |
 | `materials-ui.js`, `swatches.js` | the Materials section (see below): the catalogue with drawn samples, the material detail, the build-up sections, the bill of quantities, the purchase list; `app.materialsUi`; loaded when the panel opens |
 | `station.js` | the garden weather station (a virtual instrument: the weather source's values for the site, wind corrected to 2.5 m, driven through `app.statevars.provide` for the data's `ws-*` and `reading-available` variables); written by the 3D side's pass |
+| `names.js` | the names the data owns in the page language, English included (`modelText`, `modelName`, the numbered families and the model's words; see "Names that come from the data") |
 | `i18n.js`, `i18n/*.js` | the interface language: `t()`, `L()`, `dl()`, number and date formats, the packs (`materials.js` has the Materials section) |
 | `shared.js`, `icons.js`, `classes.js` | helpers (`$`, `esc`, `ui` saved state, `fmt` units, `has(path)`, `rect3d`), inline SVG icons, names of classes, rooms and elements |
 | `webmcp.js`, `webmcp-viewport.js`, `webmcp-features.js` | the WebMCP tools: `buildingTools()` (house), `shellTools()`, `systemsTools()`, `perfTools()`, `viewportTools(app)`, `featureTools()` (energy, weather, readings, graph, display, language, context) |
@@ -185,6 +186,57 @@ Names the data owns (devices, rooms, scenarios, systems) come from `labels` and 
 data's `i18n.houseElements` lacks are in `i18n/panels.js` for now. Ids, state values used in logic, SPARQL, IRIs and WebMCP tool names are never translated.
 `check_building_i18n.mjs` fails on a literal passed to `t()` without both translations, on mismatched placeholders, and on any text of the page in es or de that is
 still English (sentinels) after every panel, tab, menu and card has been opened.
+
+Rules the audit enforces on top of that:
+
+- One English text, one translation. The English text is the key, so the same key in two packs must carry the same text; the later pack wins at load, which used
+  to hide a different word in the earlier one. A word with two meanings gets two English keys ("Grid layout" for the graph, "Grid" for the mains; "Clear sky"
+  for the weather preset, "Clear" for the button; "Fill the pool", "Data channel", "Number of layers").
+- One address per language: Spanish uses "tú" ("Haz clic", "Elige"), German uses "du" ("Klicke", "Wähle"). No "usted" and no "Sie".
+- Text drawn into a canvas or a texture (instrument screens, the phone, the minimap, the pool display) goes through `t()` like any other text. Numbers shown to a person
+  go through `fmtNum` (or `nf` of the module) and dates through `fmtDate` / `locale`, never `toFixed` or `toLocaleString()` without the locale: Spanish and German write a
+  decimal comma.
+- The language is fixed per page load (`setLang` reloads), so nothing already on screen has to be redrawn when it changes.
+
+### The translation audit (`check_building_i18n_audit.mjs`)
+
+`node tests/gate/checks/check_building_i18n_audit.mjs --static` needs no browser (the static check runs it too); without `--static` it also opens the page in en, es
+and de, wide and at 390 px, and visits every surface: all rail panes with their folded sections, every bottom tab, every menu and submenu, the palette with a few
+searches, settings, the four About sections, each tour step, an inspector for each kind of element and device, the context menus (door, wall, device, garden item,
+terrain), the scenario editor, the terminal help, first person with every instrument and its screen text, the Simulate panels, the list of commands with their
+disabled reasons, the notices the safe commands raise and the log. Every text, `title`, `aria-label`, `placeholder` and `<option>` that shows up is judged once, on the
+surface where it first appears.
+
+Static findings: S1 a `t()` literal without an es or de text; S3 a translation equal to its English source (the legitimately equal words are in `UNITS` and `COGNATES`,
+per language, in the check); S4 one key with two different translations in two packs; S5 a user-facing literal (`.textContent`, `.title`, `setAttribute('aria-label')`,
+`label:`, `hint:`, `>Text<` in a template ...) that no pack has as a key; S6 the same for `docs/building.html` without `data-i18n`. S2 (pack keys no source mentions)
+is only listed: many keys are looked up from the data (a property id, a material), so it cannot fail. Browser findings: in es and de a text that equals an English
+source, or is made of English words only, or has a number with a decimal point; in en a text with Spanish or German letters or that equals a translation. What the data
+owns is not judged: the names of the model and every word of the data's own strings (`app.systems`, `app.land.data`), plus `tests/gate/.cache/tr-names-inventory.json`
+when it exists. A text that is meant to stay as it is (a command name in the terminal help, a WebMCP tool name) is excluded in the check with its reason.
+
+The findings are written to `tests/gate/.cache/tr-ui-findings.json` (counts per language and surface, the texts, the orphan keys) and every text seen to
+`tr-ui-texts-<language>[-390].json`, both git-ignored. To add a string: write `t('English text')` in the module, add the key with `es` and `de` to the pack of that
+module (`node` can append it; keep the placeholders), run the audit with `--static`, then the browser audit through `tests/gate/run-building.sh --only=i18n_audit`.
+
+### Names that come from the data (`names.js`)
+
+The house is a German IFC sample, so its rooms, storeys and elements have German model names ("Wohnen", "Innentuer-1", "EG-Fenster-4", "Wand-Ext-ERDG-1"), and a few
+texts of the published data (frozen: never edited) embed them ("Antenna outlet TV/SAT/radio, Wohnen, south wall"). The page shows every such name in its language,
+English included:
+
+- The data's own names come first: `i18n.rooms`, `i18n.storeys`, `i18n.houseElements` and the others of `app.systems.i18n`, and the `labels` of a thing, through
+  `dl()` and `L()` (`i18n.js`), `roomName`, `storeyName`, `elemName` (`classes.js`) and `nameOf`, `houseName`, `thingName` (`queries.js`). There is no
+  English shortcut that shows the model's name any more.
+- `names.js` covers what the data does not: `modelText(s)` is the last step of `L()` and `dl()`, so every name from the data passes it. A string that is a model name goes
+  through the data's names, then through the numbered families of `FAMILIES` (`Innentuer-3` is "Interior door 3" / "Puerta interior 3" / "Innentür 3"); the model's room,
+  storey and part words inside a longer text come from `WORDS` ("Wohnen" is "living room" / "salón" / "Wohnen"). Plain text without a model name is returned as it is.
+- The model's own name stays reachable: the inspector has a line "Name in the model" (`data-model-name`), the search finds both the model's and the translated name
+  (`nameForms`), WebMCP tools keep `label` / `name` and add `displayName`, raw SPARQL results stay raw data.
+
+To add a name: a word of the model goes into `WORDS` with its three texts, a numbered family into `FAMILIES`; a name of the house itself needs nothing (the data's
+tables have it). `check_building_names.mjs` builds its detector from the data (every German word of the model) and fails when one shows in English or Spanish on any
+surface, or when a model spelling ("Innentuer", "Buero") shows in German.
 
 ### Add a reset hook
 
@@ -380,7 +432,7 @@ Fixtures do not block the walker.
 
 Reset: `registerReset(scope, fn, label, get)`, `resetHooks`, `resetSnapshot()`, `reset(scope)`, `resetText(x)` (see "Add a reset hook").
 
-Language: `app.i18n = { lang, locale, LANGS, t, L, dl, has, missing, setLang, applyStatic }`; `searchVariants(q)` and `gloss(s)` in `i18n.js` (search synonyms such as
+Language: `app.i18n = { lang, locale, LANGS, t, L, dl, has, missing, setLang, applyStatic, modelText }`; `searchVariants(q)` and `gloss(s)` in `i18n.js` (search synonyms such as
 "enchufe" for a socket, and the glossary words that override the data's own).
 
 Sun and moon: `sun.setPathVisible(b)`, `sun.pathVisible()`, `sun.setYearVisible(b)`, `sun.yearVisible()` (the arcs of the sun over the year), `app.moon = { get(), position(), times(),
