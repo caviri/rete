@@ -291,7 +291,7 @@ export function initPoolDrain(svc, data) {
       ${row(t('Drain pump'), chip(s.pump) + (s.flowM3h > 0 ? ` · ${f1(s.flowM3h)} m³/h` : '') + (s.pump === 'tripped' ? ' <span class="chip bad">' + esc(t('dry-run protection')) + '</span>' : ''))}
       ${row(t('Auto-fill'), `<b>${esc(s.autoFill.filling ? t('open') : t('closed'))}</b>${al}`)}
       ${row(t('To the sewer'), `<b>${f1(s.toSewerM3)} m³</b>`)}${eta}
-      ${row(t('Procedure'), `<select id="poolDrainGoal" aria-label="${esc(t('Procedure'))}"><option value="drain"${s.goal === 'drain' ? ' selected' : ''}>${esc(t('empty the pool'))}</option><option value="refill"${s.goal === 'refill' ? ' selected' : ''}>${esc(t('refill from the mains'))}</option></select>`)}
+      ${row(t('What to do'), `<select id="poolDrainGoal" aria-label="${esc(t('What to do'))}"><option value="drain"${s.goal === 'drain' ? ' selected' : ''}>${esc(t('empty the pool'))}</option><option value="refill"${s.goal === 'refill' ? ' selected' : ''}>${esc(t('refill from the mains'))}</option></select>`)}
       <ol class="pd-steps" id="poolDrainSteps" style="margin:4px 0 4px 18px;padding:0;font-size:.92em">${list.map(x => `<li data-step="${x.step}" data-done="${x.done ? 1 : 0}"${x.step === cur ? ' aria-current="step" style="font-weight:600"' : ''}>${x.done ? '&#10003; ' : ''}${esc(x.text)} <i>(${esc(toolName(x.tool))})</i></li>`).join('')}</ol>
       <p class="note" id="poolDrainHint"><b>${esc(h.done ? t('Done') : t('Next step'))}</b>: ${esc(h.text)}${h.note ? ' ' + esc(h.note) : ''}${!h.done && h.tool ? ' <i>(' + esc(t('tool')) + ': ' + esc(toolName(h.tool)) + ')</i>' : ''}${h.thing ? ' <button class="btn sm" type="button" id="poolDrainShow" data-id="' + esc(h.onRun || h.thing) + '">' + esc(t('Show')) + '</button>' : ''}</p>
       ${s.message ? `<p class="note" id="poolDrainMsg">${esc(s.message)}</p>` : ''}
@@ -310,7 +310,7 @@ export function initPoolDrain(svc, data) {
   if (app.registerReset) app.registerReset('simulation', () => { const ch = S.sewerM3 > 0 || S.gauged.drain || S.gauged.refill; reset(); return ch ? 'pool draining' : false; }, 'pool draining', () => ({ sewerM3: S.sewerM3 }));
   if (app.modelStates) app.modelStates.push(id => id === ID.pump && st(ID.pump) === 'tripped');
   app.on('time', onTime); app.on('ready', () => { provide(); pose(); }); app.on('svclive', publish);
-  const api = { data: D, ids: ID, state, hint, steps, goal: g => { if (g === 'drain' || g === 'refill') { S.goal = g; publish(); app.emit('pooldrain', { state: state() }); } return S.goal; }, gauge, readGauge, fillLock, useKey, needsKey: id => KEY.has(id), sectionHtml, bindSection, run, reset, step, etaEmptyH,
+  const api = { data: D, ids: ID, state, hint, steps, goal: g => { if (g === 'drain' || g === 'refill') { S.goal = g; publish(); app.emit('pooldrain', { state: state() }); } return S.goal; }, gauge, readGauge, fillLock, useKey, needsKey: id => KEY.has(id), sectionHtml, bindSection, run, reset, step, etaEmptyH, toolName,
     wrongOrder: () => (D.wrongOrder || []).map(w => ({ id: w.id, when: w.when, result: w.result, text: tri(w.text), triggered: S.wrongId === w.id })),
     params: () => ({ shutOffHeadM: H0, curveK: K, route: JSON.parse(JSON.stringify(R)), emptyBelowM3: EMPTY, skimmerAirBelowCm: AIR_CM, dryRunTripS: D.pump.dryRunTripS, fillM3h: fillRate() }), flowAt: levelCm => flowOf(R.dischargeZ - (WZ + levelCm / 100), R.frictionR),
     autoClock: v => { if (v != null) { autoClock = !!v; if (autoClock && st(ID.pump) === 'on') driveClock(); } return autoClock; }, toolRegistered: () => toolDone };

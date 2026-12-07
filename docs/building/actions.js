@@ -238,10 +238,10 @@ async function downloadGraph(which) {
   try {
     const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
     const buf = await r.arrayBuffer(); download(name, 'application/octet-stream', buf);
-    app.log && app.log('info', 'user', 'Downloaded ' + name, { url, bytes: buf.byteLength });
+    app.log && app.log('info', 'user', t('Downloaded {name}', { name }), { url, bytes: buf.byteLength });
     app.notify(t('{name} saved ({kb} KB). Open it with the rete CLI or the playground.', { name, kb: Math.round(buf.byteLength / 1024) }), { ms: 5000 });
     return { name, bytes: buf.byteLength, url };
-  } catch (e) { app.notify(t('Could not download {name}: {error}', { name, error: e.message || e })); app.log && app.log('warn', 'user', 'Download failed: ' + name, { url, error: String(e.message || e) }); return null; }
+  } catch (e) { app.notify(t('Could not download {name}: {error}', { name, error: e.message || e })); app.log && app.log('warn', 'user', t('Download failed: {name}', { name }), { url, error: String(e.message || e) }); return null; }
 }
 function download(name, type, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 async function exportThermalCsv() { await app.loadThermal(); const th = app.thermal; if (!th.last()) th.run(); download(`fzk-haus-thermal-${th.last().date}.csv`, 'text/csv', th.csv()); app.notify(t('Thermal day exported')); app.log('info', 'user', t('Exported the thermal day as CSV')); }

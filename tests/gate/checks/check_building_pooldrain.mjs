@@ -8,7 +8,11 @@
 // reverse: valve closed (key), pump off, pool-fill-valve open (hand: closing it stops the make-up), the auto-fill tops the pool up from the mains at the pool model's rate with a gauge
 // check on pool-autofill-valve, the circulation pump back on at the skimmers. The auto-fill is locked out while the drain valve is open or the pump runs. Spanish and German; the
 // WebMCP tools do the same and refuse a key valve without the key. No tank anywhere in the page.
-// The walker reaches the plant through app APIs here (teleport onto storey -1): the way in (outside stair, door) is the job of check_building_basement.
+// The walker reaches the plant through app APIs here (teleport onto storey -1), on purpose: the way in (down the outside stair with W held, E on the door, in, across the room
+// and back up) is walked once with real key presses in check_building_basement.mjs, and a second long walk here would only repeat it. The valves, the pump and the keys are used
+// here as a person does (aim, real click or key).
+// Step 3 (the water gauge on the suction side) reads the drain valve in practice: the buried pipe stubs are not pickable, so the crosshair cannot meet the pipe itself. The
+// check tries the pipe first and then the valve and the pump, and says which one answered (notes.gauge0); the reading is the same flow on all of them.
 // Needs FZK_SYSTEMS_DIR (and FZK_LAND_DIR) as the other check_building*.mjs. Usage: FZK_SYSTEMS_DIR=... node check_building_pooldrain.mjs
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";

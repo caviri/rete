@@ -552,7 +552,7 @@ function registerTerminal() {
       if (sub === 'close') { close(); return true; }
       if (sub === 'summary') { printSummary(io); return true; }
       if (sub === 'compute') { io.dim(t('Computing…')); const r = await Y.compute({ source: a[1], force: a[2] === 'force' }); io.text(r.state + (r.complete ? '' : ' (' + t('not complete') + ')')); printSummary(io); return true; }
-      if (sub === 'channels') { io.table(['id', t('Channel'), t('Unit'), t('Year')], Y.channelList().map(d => { const g = Y.aggregate(d.id); return { id: d.id, n: d.label, u: d.unit, y: g && fin(g.year) ? nfx(g.year, d.decimals) : '–' }; }), { keys: ['id', 'n', 'u', 'y'], page: 60 }); return true; }
+      if (sub === 'channels') { io.table(['id', t('Data channel'), t('Unit'), t('Year')], Y.channelList().map(d => { const g = Y.aggregate(d.id); return { id: d.id, n: d.label, u: d.unit, y: g && fin(g.year) ? nfx(g.year, d.decimals) : '–' }; }), { keys: ['id', 'n', 'u', 'y'], page: 60 }); return true; }
       if (sub === 'top' || sub === 'bottom') { const id = a[1]; if (!Y.channelDef(id)) throw new Error(t('No channel "{id}". Try: year channels', { id })); const d = Y.channelDef(id); io.table([t('Day'), d.label], Y.find(id, sub, +a[2] || 5).map(f => ({ d: f.date, v: vtext(d, f.value) })), { keys: ['d', 'v'] }); return true; }
       throw new Error(t('Unknown: year {sub}', { sub }));
     } });

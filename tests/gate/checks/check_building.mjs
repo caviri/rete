@@ -211,7 +211,7 @@ const main = async () => {
   r = await call("list_examples");
   check(r.v && r.v.examples.length >= 6 && /SELECT/.test(r.v.examples[0].query), "list_examples");
   r = await call("run_sparql", { query: "PREFIX bot: <https://w3id.org/bot#> SELECT (COUNT(?s) AS ?n) WHERE { ?s a bot:Space }" });
-  check(r.v && r.v.kind === "select" && /^"9"/.test(r.v.rows[0].n), "run_sparql counts the 9 rooms (the 7 of the house and, since the 2026-12-05 data, the 2 of the designed cellar): " + JSON.stringify(r).slice(0, 160));
+  check(r.v && r.v.kind === "select" && /^"8"/.test(r.v.rows[0].n), "run_sparql counts the 8 rooms (the 7 of the house and, since the 2026-12-07 data, the one designed cellar under the whole footprint): " + JSON.stringify(r).slice(0, 160));
   check(await ev(() => { const a = window.reteBuilding; return !!a.results.get() && a.results.get().label === "Agent query" && /Agent query/.test(document.getElementById("footer-title").textContent) && document.querySelectorAll("#results tbody tr").length === 1; }), "the page shows the agent's query result (Results tab)");
   r = await call("run_sparql", { query: "ASK { ?s ?p ?o }" });
   check(r.v && r.v.kind === "ask" && r.v.boolean === true, "run_sparql ASK");

@@ -1,6 +1,8 @@
 // The 2026-12-07 cellar (basement.js, terrain-hole.js, minimap.js): the page's own sentences. The names of the room, the things and the stair come from the data (`labels`).
 export default {
   es: {
+    "Operated With": "Se acciona con",
+    "Normally Closed": "Normalmente cerrada",
     "Outside cellar stair (designed)": "Escalera exterior del sótano (diseñada)",
     "Cellar structure (designed)": "Estructura del sótano (diseñada)",
     "Clear width:": "Anchura libre:",
@@ -16,6 +18,8 @@ export default {
     "Superseded By": "Sustituido por",
   },
   de: {
+    "Operated With": "Bedient mit",
+    "Normally Closed": "Normalerweise geschlossen",
     "Outside cellar stair (designed)": "Kelleraußentreppe (entworfen)",
     "Cellar structure (designed)": "Kellerkonstruktion (entworfen)",
     "Clear width:": "Lichte Breite:",

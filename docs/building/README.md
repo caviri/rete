@@ -69,6 +69,7 @@ Shell (the dashboard; none of these draws in the 3D scene):
 | `materials-boot.js` | the part of the Materials section that is there from the start: `app.loadMaterials()`, `app.materialSwatch(id)`, the rail hook and the terminal commands `materials`, `material`, `buildup`, `quantities`, `purchase` |
 | `materials-ui.js`, `swatches.js` | the Materials section (see below): the catalogue with drawn samples, the material detail, the build-up sections, the bill of quantities, the purchase list; `app.materialsUi`; loaded when the panel opens |
 | `station.js` | the garden weather station (a virtual instrument: the weather source's values for the site, wind corrected to 2.5 m, driven through `app.statevars.provide` for the data's `ws-*` and `reading-available` variables); written by the 3D side's pass |
+| `names.js` | the names the data owns in the page language, English included (`modelText`, `modelName`, the numbered families and the model's words; see "Names that come from the data") |
 | `i18n.js`, `i18n/*.js` | the interface language: `t()`, `L()`, `dl()`, number and date formats, the packs (`materials.js` has the Materials section) |
 | `shared.js`, `icons.js`, `classes.js` | helpers (`$`, `esc`, `ui` saved state, `fmt` units, `has(path)`, `rect3d`), inline SVG icons, names of classes, rooms and elements |
 | `webmcp.js`, `webmcp-viewport.js`, `webmcp-features.js` | the WebMCP tools: `buildingTools()` (house), `shellTools()`, `systemsTools()`, `perfTools()`, `viewportTools(app)`, `featureTools()` (energy, weather, readings, graph, display, language, context) |
@@ -186,6 +187,57 @@ data's `i18n.houseElements` lacks are in `i18n/panels.js` for now. Ids, state va
 `check_building_i18n.mjs` fails on a literal passed to `t()` without both translations, on mismatched placeholders, and on any text of the page in es or de that is
 still English (sentinels) after every panel, tab, menu and card has been opened.
 
+Rules the audit enforces on top of that:
+
+- One English text, one translation. The English text is the key, so the same key in two packs must carry the same text; the later pack wins at load, which used
+  to hide a different word in the earlier one. A word with two meanings gets two English keys ("Grid layout" for the graph, "Grid" for the mains; "Clear sky"
+  for the weather preset, "Clear" for the button; "Fill the pool", "Data channel", "Number of layers").
+- One address per language: Spanish uses "tú" ("Haz clic", "Elige"), German uses "du" ("Klicke", "Wähle"). No "usted" and no "Sie".
+- Text drawn into a canvas or a texture (instrument screens, the phone, the minimap, the pool display) goes through `t()` like any other text. Numbers shown to a person
+  go through `fmtNum` (or `nf` of the module) and dates through `fmtDate` / `locale`, never `toFixed` or `toLocaleString()` without the locale: Spanish and German write a
+  decimal comma.
+- The language is fixed per page load (`setLang` reloads), so nothing already on screen has to be redrawn when it changes.
+
+### The translation audit (`check_building_i18n_audit.mjs`)
+
+`node tests/gate/checks/check_building_i18n_audit.mjs --static` needs no browser (the static check runs it too); without `--static` it also opens the page in en, es
+and de, wide and at 390 px, and visits every surface: all rail panes with their folded sections, every bottom tab, every menu and submenu, the palette with a few
+searches, settings, the four About sections, each tour step, an inspector for each kind of element and device, the context menus (door, wall, device, garden item,
+terrain), the scenario editor, the terminal help, first person with every instrument and its screen text, the Simulate panels, the list of commands with their
+disabled reasons, the notices the safe commands raise and the log. Every text, `title`, `aria-label`, `placeholder` and `<option>` that shows up is judged once, on the
+surface where it first appears.
+
+Static findings: S1 a `t()` literal without an es or de text; S3 a translation equal to its English source (the legitimately equal words are in `UNITS` and `COGNATES`,
+per language, in the check); S4 one key with two different translations in two packs; S5 a user-facing literal (`.textContent`, `.title`, `setAttribute('aria-label')`,
+`label:`, `hint:`, `>Text<` in a template ...) that no pack has as a key; S6 the same for `docs/building.html` without `data-i18n`. S2 (pack keys no source mentions)
+is only listed: many keys are looked up from the data (a property id, a material), so it cannot fail. Browser findings: in es and de a text that equals an English
+source, or is made of English words only, or has a number with a decimal point; in en a text with Spanish or German letters or that equals a translation. What the data
+owns is not judged: the names of the model and every word of the data's own strings (`app.systems`, `app.land.data`), plus `tests/gate/.cache/tr-names-inventory.json`
+when it exists. A text that is meant to stay as it is (a command name in the terminal help, a WebMCP tool name) is excluded in the check with its reason.
+
+The findings are written to `tests/gate/.cache/tr-ui-findings.json` (counts per language and surface, the texts, the orphan keys) and every text seen to
+`tr-ui-texts-<language>[-390].json`, both git-ignored. To add a string: write `t('English text')` in the module, add the key with `es` and `de` to the pack of that
+module (`node` can append it; keep the placeholders), run the audit with `--static`, then the browser audit through `tests/gate/run-building.sh --only=i18n_audit`.
+
+### Names that come from the data (`names.js`)
+
+The house is a German IFC sample, so its rooms, storeys and elements have German model names ("Wohnen", "Innentuer-1", "EG-Fenster-4", "Wand-Ext-ERDG-1"), and a few
+texts of the published data (frozen: never edited) embed them ("Antenna outlet TV/SAT/radio, Wohnen, south wall"). The page shows every such name in its language,
+English included:
+
+- The data's own names come first: `i18n.rooms`, `i18n.storeys`, `i18n.houseElements` and the others of `app.systems.i18n`, and the `labels` of a thing, through
+  `dl()` and `L()` (`i18n.js`), `roomName`, `storeyName`, `elemName` (`classes.js`) and `nameOf`, `houseName`, `thingName` (`queries.js`). There is no
+  English shortcut that shows the model's name any more.
+- `names.js` covers what the data does not: `modelText(s)` is the last step of `L()` and `dl()`, so every name from the data passes it. A string that is a model name goes
+  through the data's names, then through the numbered families of `FAMILIES` (`Innentuer-3` is "Interior door 3" / "Puerta interior 3" / "Innentür 3"); the model's room,
+  storey and part words inside a longer text come from `WORDS` ("Wohnen" is "living room" / "salón" / "Wohnen"). Plain text without a model name is returned as it is.
+- The model's own name stays reachable: the inspector has a line "Name in the model" (`data-model-name`), the search finds both the model's and the translated name
+  (`nameForms`), WebMCP tools keep `label` / `name` and add `displayName`, raw SPARQL results stay raw data.
+
+To add a name: a word of the model goes into `WORDS` with its three texts, a numbered family into `FAMILIES`; a name of the house itself needs nothing (the data's
+tables have it). `check_building_names.mjs` builds its detector from the data (every German word of the model) and fails when one shows in English or Spanish on any
+surface, or when a model spelling ("Innentuer", "Buero") shows in German.
+
 ### Add a reset hook
 
 `app.registerReset(scope, fn, label, get)` (`app.js`): `scope` is `'view'`, `'states'`, `'time'` or `'simulation'`; `fn(changed)` puts the module's state back as on a
@@ -259,7 +311,7 @@ changes made in the page into steps. Only the scenarios of the data travel in th
 | What | Kind | Where it comes from |
 | --- | --- | --- |
 | the house (walls, slabs, roof, doors, windows, stair, rooms) | real sample data | the IFC4 sample AC20-FZK-Haus of KIT (`fzk-haus.glb`, `fzk-viewer.json`, `fzk-haus-2016-12-21.rete`) |
-| the services, the structure, the energy system, the pool, the gas, the hood, the rainwater, the materials and quantities | designed (synthetic, CC0) | `fzk-haus-systems-2026-12-05.*`; a plausible design, not a survey |
+| the services, the structure, the energy system, the pool, the gas, the hood, the rainwater, the materials and quantities | designed (synthetic, CC0) | `fzk-haus-systems-2026-12-07.*`; a plausible design, not a survey |
 | the weather | real, public | PVGIS typical year and the 2025 ERA5 reanalysis through Open-Meteo, hourly (`fzk-haus-weather-2026-11-29.*`, CC BY 4.0, attribution in About) |
 | the land (terrain, covers, soils, 8 trees and 26 shrubs, roots, growth, phenology) and the garden (the fence and its gate, rocks, 8 more shrubs, patches of tufts, the stone path, the terrace, the furniture, pots, lamps, the sundial, the flag, the weathervane, and what hangs on the house) | designed and typical (`synthetic: true`) | `fzk-haus-land-2026-12-07.*` |
 | CO2 in every room with wind and stack through the open windows and doors (`air.js`), reverberation times and sound levels in the rooms (`acoustics.js`) | simulated by the page | simple zone and room-acoustics formulas on the data's openings, pressure coefficients, absorption and sound reduction (typical values, textbook formulas); estimates, not measurements and not a flow or sound simulation |
@@ -380,7 +432,7 @@ Fixtures do not block the walker.
 
 Reset: `registerReset(scope, fn, label, get)`, `resetHooks`, `resetSnapshot()`, `reset(scope)`, `resetText(x)` (see "Add a reset hook").
 
-Language: `app.i18n = { lang, locale, LANGS, t, L, dl, has, missing, setLang, applyStatic }`; `searchVariants(q)` and `gloss(s)` in `i18n.js` (search synonyms such as
+Language: `app.i18n = { lang, locale, LANGS, t, L, dl, has, missing, setLang, applyStatic, modelText }`; `searchVariants(q)` and `gloss(s)` in `i18n.js` (search synonyms such as
 "enchufe" for a socket, and the glossary words that override the data's own).
 
 Sun and moon: `sun.setPathVisible(b)`, `sun.pathVisible()`, `sun.setYearVisible(b)`, `sun.yearVisible()` (the arcs of the sun over the year), `app.moon = { get(), position(), times(),
@@ -416,7 +468,7 @@ Other events: `state`, `select`, `mode`, `time`, `site`, `layer`, `visibility`, 
 | Set | Addresses | Notes |
 | --- | --- | --- |
 | the house | `https://data.graphplaza.com/cad/fzk-haus.glb`, `fzk-viewer.json`, `fzk-haus-2016-12-21.rete` | IFC4 sample of KIT (AC20-FZK-Haus); on R2 |
-| the building services | `.../cad/fzk-haus-systems-2026-12-05.json` and `.rete` | a designed, synthetic layer (CC0 1.0); contract: `CONTRACT.md` of the data (`rete/data/cad/systems`) |
+| the building services | `.../cad/fzk-haus-systems-2026-12-07.json` and `.rete` | a designed, synthetic layer (CC0 1.0); contract: `CONTRACT.md` of the data (`rete/data/cad/systems`) |
 | the weather | `.../cad/fzk-haus-weather-2026-11-29.json` and `.rete` | PVGIS typical year and the 2025 reanalysis, hourly, CC BY 4.0, attribution required (`sources[].attribution`); contract: `CONTRACT.md` in `rete/data/cad/weather` |
 | the land | `.../cad/fzk-haus-land-2026-12-07.json` and `.rete` | designed and typical (`synthetic: true`): terrain, covers, soils, 8 trees and 26 shrubs with root space, growth, phenology, and the `garden` section (local until it is uploaded; the 2026-11-30 file is published and has no garden); contract: `CONTRACT.md` in `rete/data/cad/land`; optional: without it the ground is flat and the plants procedural |
 
@@ -438,14 +490,14 @@ published, and lists them in its `notes.notRun`.
 - **Scenarios** (`scenarios.js`, `scenario-view.js`, `scenario-editor.js`, `state-graph.js`): a card per scenario with the data's count, preview without changing state, SPARQL-selected steps, record, a state graph and SHACL
   expectations; a scenario cuts a thing by the state the supply rule blocks on (`cutState`: off, closed, disconnected, misaligned ...).
 - **Flight and instruments** (`walk.js`, `tools.js`): see the table above; `set_flying`, `list_instruments`, `select_instrument`, `take_measurement`, `get_measurements` are the tools.
-- **The data version**: the page asks for `fzk-haus-systems-2026-12-07.*` (and `.quantities.json`), `fzk-haus-weather-2026-11-29.*` and `fzk-haus-land-2026-12-07.*`; the weather file is published, the 2026-12-07 services file (the 2026-12-05 one with the cellar under the whole house, the outside stairwell, the house water reservoir and the pool drain without a tank) and the 2026-12-07 land file (the garden rerouted round the cellar stairwell) are local until they are uploaded (the land file of 2026-11-30 is published; the page falls back to its own layout when the land file has no `garden` section); `FZK_SYSTEMS_DIR`, `FZK_WEATHER_DIR` and `FZK_LAND_DIR` route them to a local folder to try a version that is not.
+- **The data version**: the page asks for `fzk-haus-systems-2026-12-07.*` (and `.quantities.json`), `fzk-haus-weather-2026-11-29.*` and `fzk-haus-land-2026-12-07.*`; the weather file is published, the 2026-12-07 services file (the cellar under the whole house, the outside stairwell, the house water reservoir and the pool drain to the sewer) and the 2026-12-07 land file (the garden rerouted round the cellar stairwell) are local until they are uploaded (the land file of 2026-11-30 is published; the page falls back to its own layout when the land file has no `garden` section); `FZK_SYSTEMS_DIR`, `FZK_WEATHER_DIR` and `FZK_LAND_DIR` route them to a local folder to try a version that is not.
 
 ## Materials (`materials-ui.js`, `swatches.js`, `materials-boot.js`)
 
 The services file of 2026-11-30 has a `materials` section (CONTRACT.md, "Materials and quantities"): a catalogue of materials in categories, each with properties (value, unit, source class
 `standardTypical`, `assumption` or `fromIfc`, a range where given) and a `swatch` (colour, roughness, metalness, a pattern keyword with parameters); build-ups with ordered layers and
 computed and declared U-values; quantity lines per element and material; a purchase list; `byElement` (the elements by IFC GUID, node id or run id, with their build-ups and
-materials). The quantity lines are in a second file, `fzk-haus-systems-2026-12-05.quantities.json` (`app.SYSTEMS_QUANTITIES`), fetched when the sheet's Quantities view first opens.
+materials). The quantity lines are in a second file, `fzk-haus-systems-2026-12-07.quantities.json` (`app.SYSTEMS_QUANTITIES`), fetched when the sheet's Quantities view first opens.
 Everything is also in the `.rete` (`sys:Material`, `sys:BuildUp`, `sys:Layer`, `sys:QuantityLine`, `sys:PurchaseItem`); the page's material examples run on it.
 
 - Where it lives: a rail entry **Materials** (side panel: the catalogue with samples, search, category chips, sort, "only what the IFC names"; a click opens one material) and a bottom tab **Materials** right after Scenarios (`#tp-materials`, command `tab.materials`, key G B). The tab has four sub-views: **All materials** (every material in one sortable table or as cards: sample, name, category, where used, density, conductivity, specific heat, vapour resistance, fire class, net quantity, mass, purchase lines; column chooser, text filter, category chips, numeric ranges, a totals row, Show in 3D per row and for the listed set, CSV of the visible rows; above it a row of preset questions and the SPARQL of the current filters, collapsible, with Open in SPARQL: the rows of a preset equal that query's result), **Build-ups**, **Quantities** and **Purchase list**. `app.materialsUi.openSheet(view, id)` opens the tab at a sub-view; `tableState()` and `setTable()` read and set the table.
@@ -506,7 +558,7 @@ The services data of 2026-12-07 has a `basement` section. It is designed: the KI
 - **When the interior is drawn.** Only when it can be seen: the door open or swinging, x-ray, a section cut, a result or the selection naming the room or the door, the walker below ground, or a camera below ground inside the cellar or the stairwell. `app.basement.why()` names the reason. Closed and seen from above it costs no draw call.
 - **The terrain is open over the stairwell.** Page side only: `terrain-hole.js` cuts `basement.exteriorStair.terrainOpening.rect` out of the ground plane, the contact shadow and the scenery ground with one shader discard, and out of the model's lawn plate by triangle before the batches. Nothing of the garden is hidden: the land data 2026-12-07 routes the stepping stones, tufts and flowers round the stairwell, and `facade.js` lays the gravel bed round it when the land data has `garden.reroute`. Ray and pixel tests in `check_building_basement.mjs` look down the stairwell and through the open door at low, medium and high quality.
 - **The rooms and the door in results.** `app.basement.rooms()`: the one room, with area, clear height and volume; it is in the search list, has a card in the inspector, is storey -1 of the minimap (full 12 x 10 footprint, columns and beams shown) and is `bot:Space` in the combined graph, so every rooms query returns 8 rows. A result row that names the room or the door is a pick: `app.basement.has(id)`, `isRoom(id)`, `objectFor(id)`; the floor takes the result colour and a click in Results selects and frames it. The per-room SHACL examples still report the same three violations as on 2026-12-04, none in the cellar.
-- **First person.** The flight is registered with `app.walk.addStair()` all the time (it is outside). The walker goes down with W, E opens the door, the cellar is the walker's storey -1 (`app.walkLevels`, `app.walkRoomAt`). Walls, columns, the plant and the tank are obstacles; beams are above the head.
+- **First person.** The flight is registered with `app.walk.addStair()` all the time (it is outside). The walker goes down with W, E opens the door, the cellar is the walker's storey -1 (`app.walkLevels`, `app.walkRoomAt`). Walls, columns, the plant and the reservoir tank are obstacles; beams are above the head.
 - **What the room has.** Following the house's own per-room rules (`basement.electrics.rulesOfTheHouse`, measured: about 17.5 m2 per ceiling light and 4.2 m of wall per socket): 6 ceiling lights on 3 switches, a light and a switch for the stairwell, 10 sockets (2 for the pump sets on C4, 8 general on the new circuit C22), 2 smoke detectors (C8, linked with the living room's) and 2 Cat 6a data outlets. All designed.
 - **The sump.** `cellar-floor-drain` and the stair-foot gully end in `cellar-sump`; `cellar-sump-pump` (typical 0.4 kW, described, not simulated) lifts it to the pressure line to the pool's waste line, so there is a `brick:feeds` path from every cellar drain to `sewer-connection`.
 - **Not done on purpose.** The IFC ground slab is not cut. The load paths of the `structure` section are not recomputed.
@@ -522,6 +574,7 @@ The drain pump in the cellar sends the pool water straight to the sewer. There i
 - **Locks.** While the valve is open or the pump runs, the auto-fill is locked out. Below the skimmers (-12 cm) the circulation pump stays off.
 - **Refill.** The reverse: close the valve with the key, pump off, open the pool fill valve by hand; the auto-fill tops the pool up from the mains at 1.2 m3/h. Check it with the gauge; switch the circulation pump on when the water is back at the skimmers.
 - **Wrong order.** Harmless and explained: the pump on with the valve closed (trips), the valve open with the pump off (nothing moves), a key valve by hand (does not turn), the circulation pump left on (stopped).
+- **Known limits.** In the data the pool's auto-fill valve (`pool-autofill-valve`) stands inside the box of the chlorine dosing pump (z 0.03 to 0.17 m against 0.075 to 0.625 m), so the crosshair often meets the pump first; the data is not changed, the check reads the make-up flow on the mains branch's own valve when the auto-fill valve cannot be aimed at. The buried pipe stubs are not pickable, so the water gauge on the suction side reads the drain valve, which carries the same flow.
 - **API and WebMCP.** `app.poolDrain` (`state()`, `hint()`, `steps()`, `goal()`, `run(minutes)`, `useKey(id)`); tools `get_pool_drain`, `pool_drain_step`. Test: `check_building_pooldrain.mjs`.
 
 ## The house water reservoir (`reservoir.js`, `fixtures-reservoir.js`, `i18n/reservoir.js`)
@@ -530,6 +583,7 @@ The cellar holds a designed water reservoir for the house (data 2026-12-07, sect
 
 - **States.** The pump (off, on, tripped), the valves and the bypass work like other devices (E, click, inspector); the level (`res-level`), flow and pressure are variables on the page clock. The water gauge reads level, flow and pressure on the tank, pump and switch.
 - **Mains cut.** With the curb valve or the set's inlet valve closed, the house keeps its water from the tank: the level falls with the demand (500 l a day on average, 3 m3/h while a tap is open, designed), at zero the pump runs dry, its protection trips after 10 s and the fixtures lose water. With the mains back the float valve refills at 1.5 m3/h. The scenario `water-curb-closed` still lists what depends on the mains; the live state shows the house supplied until the tank is empty.
+- **In the scenarios.** The bypass valve and the drain cock rest closed on purpose (`props.normallyClosed`): the pure scenario model counts them from that state, like the page, and counts the bypass as affected when the mains are cut (the data's sets do). With the pump's supply cut and the bypass closed, `valve-main` is dead, so the whole cold-water side is affected.
 - **Simplifications.** Any open tap draws the 3 m3/h peak; the pressure is 4.0 bar at rest and 3.25 bar while the pump runs, not a real pressure cycle.
 - **API and WebMCP.** `app.reservoir`; tools `get_reservoir`, `run_reservoir`. Test: `check_building_reservoir.mjs`.
 

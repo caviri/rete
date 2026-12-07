@@ -94,7 +94,7 @@ export function initBasement(svc) {
   for (const r of rooms) {
     const sz = r.box.getSize(new V3()), fl = new THREE.Mesh(new THREE.PlaneGeometry(sz.x - 0.02, sz.y - 0.02), roomMat.clone()); fl.position.set(r.center.x, r.center.y, r.z0 + 0.012); fl.raycast = hiddenRay; fl.name = 'basement-room-' + r.id; fl.userData.basementRoom = r.id; interior.add(fl); r.floor = fl;
     const ln = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(sz.x, sz.y, sz.z)), lineMat.clone()); ln.position.copy(r.center); ln.raycast = () => {}; ln.visible = false; interior.add(ln); r.outline = ln;
-    if (app.registerPickable) pickOff.push(app.registerPickable(fl, r.id, { label: t('{room} (designed cellar, storey -1, {area} m², not in the thermal, CO2 and acoustics models)', { room: r.name, area: r.area }), kind: 'basement-room', hint: () => r.name }));
+    if (app.registerPickable) pickOff.push(app.registerPickable(fl, r.id, { label: t('{room} (designed cellar, storey -1, {area} m², not in the thermal, CO2 and acoustics models)', { room: r.name, area: fmtNum(r.area) }), kind: 'basement-room', hint: () => r.name }));
   }
   // the light of the cellar: one point light per switch group (`basement.lights[]`: sw-cellar-1..3), at the middle of the group's ceiling lights, on while a fixture of the group is lit.
   // Three lights, made once at intensity 0 (switching a light's presence would recompile every material); no shadows; a cellar that is not drawn does not light the rooms above.

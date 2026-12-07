@@ -1,8 +1,7 @@
-// The 2026-12-05 data: the designed cellar (basement.js) and the emptying of the pool through the plant in it (pool-drain.js). The names of the rooms, the things, the
+// The 2026-12-07 data: the designed cellar (basement.js) and the emptying of the pool through the plant in it (pool-drain.js). The names of the rooms, the things, the
 // states and the steps of the procedure come from the data (`labels`, `i18n`, `poolDrain.procedure`); these are the page's own sentences.
 export default {
   es: {
-    "Cellar (designed)": "Sótano (diseñado)",
     "Designed: the cellar is not part of the KIT house model. The page draws it from the services data.": "Diseñado: el sótano no forma parte del modelo de la casa del KIT. La página lo dibuja a partir de los datos de instalaciones.",
     "Storey:": "Planta:",
     "Floor area:": "Superficie:",
@@ -25,7 +24,6 @@ export default {
     "full": "lleno",
   },
   de: {
-    "Cellar (designed)": "Keller (entworfen)",
     "Designed: the cellar is not part of the KIT house model. The page draws it from the services data.": "Entworfen: Der Keller gehört nicht zum Hausmodell des KIT. Die Seite zeichnet ihn aus den Daten der Haustechnik.",
     "Storey:": "Geschoss:",
     "Floor area:": "Fläche:",

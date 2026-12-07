@@ -245,7 +245,6 @@ const names = {
   state: x => dl('stateValues', x, x),
   thing: id => {
     const th = thingOf(id); if (!th) return String(id);
-    if (lang === 'en') return th.label;
     if (th.kind === 'room') return roomName(th.id, th.label);
     if (th.kind === 'surface') { const s = th.surface; return t('{kind} of {room} ({boundary})', { kind: dl('surfaceKinds', s.kind, s.kind), room: roomName(s.room, roomLabelOf(s.room) || '?'), boundary: dl('boundaryKinds', s.boundary, s.boundary) }); }
     if (th.kind === 'opening' || th.kind === 'structure') return dl('houseElements', th.id, th.label);

@@ -62,7 +62,7 @@ const main = async () => {
   check(r.ok && (await A("app.selectedInfo() && app.selectedInfo().kind === 'room' && app.selectedInfo().label === 'Küche'")), "select Küche selects the room (the same selection a click makes)");
   r = await run("unselect"); check(r.ok && (await A("app.selectedInfo() == null")), "unselect clears the selection");
   r = await run("select Fenster");
-  check(!r.ok && /matches \d+ things/.test(r.output) && /EG-Fenster/.test(r.output), "an ambiguous name prints a numbered list and does not select");
+  check(!r.ok && /matches \d+ things/.test(r.output) && /Window \d, ground floor/.test(r.output), "an ambiguous name prints a numbered list (names in the page language) and does not select");
   r = await run("select 2"); check(r.ok && (await A("/Fenster/.test(app.selectedInfo().label)")), "select 2 picks the second of the list");
   r = await run("info"); check(r.ok && /class: IfcWindow/.test(r.output), "info prints the facts of the selection");
   r = await run("goto Wohnen"); check(r.ok && (await A("app.selectedInfo() && app.selectedInfo().label === 'Wohnen'")), "goto <room> frames and selects the room in orbit");
@@ -186,12 +186,12 @@ const main = async () => {
   await page.click(".tm-confirm .primary"); await page.waitForTimeout(600);
   check(await ev(() => /p1[\s\S]*p2[\s\S]*p3/.test(document.getElementById("tmOut").textContent) && /3 lines ran/.test(document.getElementById("tmOut").textContent)), "Run runs the pasted lines in order");
   // output rows are clickable
-  await run("ls rooms"); await page.click('#tmOut tr.click >> text=Küche'); check(await A("app.selectedInfo() && app.selectedInfo().label === 'Küche'"), "a row of a result table selects the thing in 3D");
+  await run("ls rooms"); await page.click('#tmOut tr.click >> text=Kitchen'); /* the table shows the name in the page language */ check(await A("app.selectedInfo() && app.selectedInfo().label === 'Küche'"), "a row of a result table selects the thing in 3D");
   r = await run("tool get_state"); check(await ev(() => !!document.querySelector("#tmOut details.tm-det") || !!document.querySelector("#tmOut pre.tm-json")), "JSON output is drawn (collapsible when long)");
   const logged = await ev(() => window.reteBuilding.logs.query({ source: "terminal", limit: 500 }).length); check(logged > 60, `every command is in the log with the source terminal (${logged})`);
   // the prompt follows the camera and the room
   await run("mode walk"); await run("goto Küche"); await page.waitForTimeout(300);
-  check(await ev(() => /^fzk:first-person\/Küche ›$/.test(document.getElementById("tmPs").textContent.trim())), "the prompt reads fzk:first-person/Küche › in first person: " + (await ev(() => document.getElementById("tmPs").textContent)));
+  check(await ev(() => /^fzk:first-person\/Kitchen ›$/.test(document.getElementById("tmPs").textContent.trim())), "the prompt reads fzk:first-person/Kitchen › in first person: " + (await ev(() => document.getElementById("tmPs").textContent)));
 
   // ---------- the search box ("spotlight") ----------
   const spot = async (key) => { await page.keyboard.press(key); await page.waitForTimeout(250); return ev(() => !!document.getElementById("palette")); };
@@ -204,11 +204,11 @@ const main = async () => {
   check(await spot("/"), "\"/\" opens the search box from orbit");
   await page.keyboard.type("kuch"); await page.waitForTimeout(250);
   const g1 = await ev(() => ({ groups: [...document.querySelectorAll("#palList .pg")].map((g) => g.textContent), opts: [...document.querySelectorAll("#palList [role=option]")].map((o) => o.textContent) }));
-  check(g1.opts.some((o) => /Küche/.test(o) && /Room/.test(o)) && g1.groups.includes("Rooms"), "fuzzy search finds the room under Rooms: " + JSON.stringify(g1).slice(0, 240));
+  check(g1.opts.some((o) => /Kitchen/.test(o) && /Room/.test(o)) && g1.groups.includes("Rooms"), "fuzzy search finds the room under Rooms: " + JSON.stringify(g1).slice(0, 240));
   await page.keyboard.press("Enter"); await page.waitForTimeout(300);
   check(await A("app.selectedInfo() && app.selectedInfo().label === 'Küche'"), "Enter selects it");
   await page.keyboard.press("/"); await page.waitForTimeout(250);
-  check(await ev(() => document.querySelector("#palList .pg").textContent === "Recent" && /Küche/.test(document.querySelector("#palList [role=option]").textContent)), "with the input empty the recent choice comes first");
+  check(await ev(() => document.querySelector("#palList .pg").textContent === "Recent" && /Kitchen/.test(document.querySelector("#palList [role=option]").textContent)), "with the input empty the recent choice comes first");
   await page.keyboard.press("Escape");
   await page.keyboard.press("/"); await page.waitForTimeout(200); await page.keyboard.type("xray"); await page.waitForTimeout(200); check(await ev(() => [...document.querySelectorAll("#palList [role=option]")].some((o) => /x-ray/i.test(o.textContent))), "an English id or word finds the command (x-ray)"); await page.keyboard.press("Escape");
   await page.keyboard.press("/"); await page.waitForTimeout(200); await page.keyboard.type("set_sun"); await page.waitForTimeout(200); check(await ev(() => [...document.querySelectorAll("#palList .pg")].some((g) => g.textContent === "Tools") && [...document.querySelectorAll("#palList [role=option]")].some((o) => /set_sun/.test(o.textContent))), "WebMCP tools are found under Tools"); await page.keyboard.press("Escape");

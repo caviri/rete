@@ -3,8 +3,8 @@
 // the browser nothing is registered; the tools are still on window.reteBuildingTools.
 import * as THREE from 'three';
 import { app } from './app.js';
-import { pretty } from './classes.js';
-import { QNS, PRE_SERVICES, runSparql, toResult, cleanTerm } from './queries.js';
+import { pretty, roomName, elemName, storeyName } from './classes.js';
+import { QNS, PRE_SERVICES, runSparql, toResult, cleanTerm, thingName, nameOf } from './queries.js';
 
 const MCP_MAX = 18000;
 
@@ -21,7 +21,8 @@ const r2 = v => Math.round(v * 100) / 100;
 const roomsArr = () => [...app.roomByGuid.values()];
 function findRoom(x) {
   const s = String(x || '').toLowerCase();
-  const r = roomsArr().find(r => r.guid === x) || roomsArr().find(r => r.label.toLowerCase() === s) || roomsArr().find(r => r.label.toLowerCase().startsWith(s) && s);
+  const dn = r => roomName(r.guid, r.label).toLowerCase();   // the model's name or the name in the page language
+  const r = roomsArr().find(r => r.guid === x) || roomsArr().find(r => r.label.toLowerCase() === s || dn(r) === s) || roomsArr().find(r => (r.label.toLowerCase().startsWith(s) || dn(r).startsWith(s)) && s);
   if (!r) throw new Error('No room "' + x + '". Rooms: ' + roomsArr().map(r => r.label).join(', ') + '.');
   return r;
 }
@@ -29,7 +30,9 @@ function findNode(x) {
   if (x == null || x === '') throw new Error('id is required (an element GUID or its unique label).');
   const n = app.nodeByGuid.get(String(x));
   if (n) return n;
-  let by = app.graph.nodes.filter(n => n.l.toLowerCase() === String(x).toLowerCase());
+  const q = String(x).toLowerCase();
+  let by = app.graph.nodes.filter(n => n.l.toLowerCase() === q);
+  if (!by.length) by = app.graph.nodes.filter(n => String(elemName(n)).toLowerCase() === q);   // the name in the page language
   if (by.length > 1) by = by.filter(n => n.c !== 'IfcOpeningElement');
   if (by.length === 1) return by[0];
   if (by.length > 1) throw new Error(`"${x}" is ambiguous (${by.length} elements); use a GUID from list_elements.`);
@@ -38,7 +41,7 @@ function findNode(x) {
 const storeyIdx = s => {
   if (s == null || s === '') return null;
   if (typeof s === 'number' || /^\d+$/.test(String(s))) { const i = +s; if (i < 0 || i >= app.graph.storeys.length) throw new Error('storey must be 0..' + (app.graph.storeys.length - 1)); return i; }
-  const i = app.graph.storeys.findIndex(t => t.l.toLowerCase().startsWith(String(s).toLowerCase()));
+  const i = app.graph.storeys.findIndex((t, k) => t.l.toLowerCase().startsWith(String(s).toLowerCase()) || String(storeyName(k, t.l)).toLowerCase().startsWith(String(s).toLowerCase()));
   if (i < 0) throw new Error('No storey "' + s + '". Storeys: ' + app.graph.storeys.map((t, k) => k + ' ' + t.l).join(', ') + '.');
   return i;
 };
@@ -58,7 +61,7 @@ function pageState() {
     selection: app.selectedInfo(), visible: app.getVisibility(), colourMode: app.getColourMode(),
     sun: (({ date, time, azimuthDeg, elevationDeg, isDay }) => ({ date, time, azimuthDeg, elevationDeg, isDay }))(sunJson()),
     quality: app.getQuality(), interiorLights: app.getInteriorLights(), mode: app.mode, walk: walkState(),
-    counts: counts(), open: sts.filter(s => s.state !== 'closed').map(s => ({ id: s.id, label: s.label, state: s.state })),
+    counts: counts(), open: sts.filter(s => s.state !== 'closed').map(s => ({ id: s.id, label: s.label, displayName: thingName(s.id, s.label), state: s.state })),
     lastQuery: app.lastQueryInfo(), loading: !app.ready, systemsLayer: !!app.systems,
   };
 }
@@ -69,7 +72,7 @@ function sunJson() {
 }
 function roomInfo(r) {
   const s = r.box.getSize(new THREE.Vector3());
-  return { id: r.guid, label: r.label, storey: r.storey, storeyLabel: app.graph.storeys[r.storey]?.l, floorAreaM2: r2(s.x * s.y), centre: [r2(r.center.x), r2(r.center.y), r2(r.floorZ)], size: [r2(s.x), r2(s.y), r2(s.z)] };
+  return { id: r.guid, label: r.label, displayName: roomName(r.guid, r.label), storey: r.storey, storeyLabel: app.graph.storeys[r.storey]?.l, storeyDisplayName: storeyName(r.storey, app.graph.storeys[r.storey]?.l), floorAreaM2: r2(s.x * s.y), centre: [r2(r.center.x), r2(r.center.y), r2(r.floorZ)], size: [r2(s.x), r2(s.y), r2(s.z)] };
 }
 
 export function buildingTools() {
@@ -86,9 +89,9 @@ export function buildingTools() {
         let cls = null; if (a.class) cls = app.normClass(a.class);
         const st = storeyIdx(a.storey); const room = a.room ? findRoom(a.room) : null;
         const txt = a.text ? String(a.text).toLowerCase() : null;
-        const pool = app.graph.nodes.filter(n => n.k !== 'Space' && (!cls || n.c === cls) && (st == null || n.st === st) && (!room || (n.bd || []).includes(room.node.i)) && (!txt || n.l.toLowerCase().includes(txt)));
+        const pool = app.graph.nodes.filter(n => n.k !== 'Space' && (!cls || n.c === cls) && (st == null || n.st === st) && (!room || (n.bd || []).includes(room.node.i)) && (!txt || n.l.toLowerCase().includes(txt) || String(elemName(n)).toLowerCase().includes(txt)));
         const lim = Math.min(200, Math.max(1, Math.floor(+a.limit) || 50));
-        const items = pool.slice(0, lim).map(n => { const o = { id: n.n, label: n.l, class: n.c, storey: n.st >= 0 ? n.st : null }; const s = app.getState(n.n); if (s) o.state = s; const r = roomOfNode(n); if (r.length) o.rooms = r; return o; });
+        const items = pool.slice(0, lim).map(n => { const o = { id: n.n, label: n.l, displayName: elemName(n), class: n.c, storey: n.st >= 0 ? n.st : null }; const s = app.getState(n.n); if (s) o.state = s; const r = roomOfNode(n); if (r.length) o.rooms = r; return o; });
         return { total: pool.length, returned: items.length, items };
       } },
     { name: 'select_element',
@@ -110,7 +113,7 @@ export function buildingTools() {
         if (want === 'walk') {
           let [x, y] = app.walk.findFree(r.center.x, r.center.y, r.storey);
           if (app.walk.active) app.walk.teleport(x, y, { storey: r.storey }); else app.walk.enter({ x, y, storey: r.storey, yaw: 0, lock: false });
-          return { mode: 'walk', walk: walkState(), room: r.label };
+          return { mode: 'walk', walk: walkState(), room: r.label, displayName: roomName(r.guid, r.label) };
         }
         if (app.walk.active) app.walk.leave();
         app.setVisibility({ storeys: app.graph.storeys.map((s, i) => i) });
@@ -119,10 +122,10 @@ export function buildingTools() {
     { name: 'set_element_state',
       description: 'Open, close or tilt a door or window. Doors: closed, open. Windows: closed, tilted, open. The leaf swings on its hinge; use list_states for ids and what is allowed.',
       inputSchema: obj({ id: { type: 'string', description: 'GUID or unique label of a door or window.' }, state: { type: 'string', enum: ['closed', 'open', 'tilted'] } }, ['id', 'state']),
-      execute: async a => { const n = findNode(a.id); app.setState(n.n, a.state); return { id: n.n, label: n.l, state: app.getState(n.n), allowed: app.states(n.n) }; } },
+      execute: async a => { const n = findNode(a.id); app.setState(n.n, a.state); return { id: n.n, label: n.l, displayName: elemName(n), state: app.getState(n.n), allowed: app.states(n.n) }; } },
     { name: 'list_states', annotations: ro,
       description: 'Everything that has a state (doors and windows), with its current state and the allowed values.',
-      inputSchema: obj(), execute: async () => ({ items: app.stateList().map(s => ({ id: s.id, label: s.label, kind: s.kind, state: s.state, allowed: s.values })) }) },
+      inputSchema: obj(), execute: async () => ({ items: app.stateList().map(s => ({ id: s.id, label: s.label, displayName: thingName(s.id, s.label), kind: s.kind, state: s.state, allowed: s.values })) }) },
     { name: 'get_sun', annotations: ro,
       description: 'Where the sun is: date, local time, azimuth (degrees clockwise from true north), elevation, whether it is day, the direction toward the sun in the model frame, and sunrise, solar noon and sunset for that date. Also the site (latitude, longitude, time zone, true north).',
       inputSchema: obj(), execute: async () => sunJson() },
@@ -301,7 +304,7 @@ export async function addExtraTools() {
 
 // ---------- the services layer ----------
 const capList = (obj, key, max = MCP_MAX) => { while (JSON.stringify(obj).length > max && obj[key].length > 1) { obj[key] = obj[key].slice(0, Math.floor(obj[key].length * 0.8)); obj.truncated = true; } return obj; };
-const thingRef = t => ({ id: t.id, label: t.d.label, type: t.d.type || t.d.kind, system: t.system });
+const thingRef = t => ({ id: t.id, label: t.d.label, displayName: nameOf(t.d), type: t.d.type || t.d.kind, system: t.system });
 export function systemsTools() {
   const ro = { readOnlyHint: true };
   const obj = (properties, required) => ({ type: 'object', properties: properties || {}, required: required || [], additionalProperties: false });

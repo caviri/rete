@@ -3,7 +3,7 @@
 //   defineCommands([{ id, title, group, keys?, run(arg), enabled?() -> a reason string (disabled) | false, true or nothing (can run), checked?() }])
 //   keys: 'Mod+K' (Ctrl on Windows and Linux, Cmd on macOS), 'Shift+F', 'I', or a sequence 'G C' (press G, then C).
 import { app } from './app.js';
-import { t } from './i18n.js';
+import { t, lang } from './i18n.js';
 
 const cmds = new Map();
 export const THEN = ' ' + t('then') + ' ';   // "G then C"
@@ -31,7 +31,9 @@ export async function runCommand(id, arg) {
 // ---- key labels and matching ----
 export function keyLabel(spec, en = false) {
   if (!spec) return '';
-  return spec.split(' ').map(k => k.split('+').map(p => p === 'Mod' ? (isMac ? '⌘' : 'Ctrl') : p === 'Shift' && isMac ? '⇧' : p).join(isMac ? '' : '+')).join(en ? ' then ' : THEN);
+  // the caps of a Spanish or German keyboard are not the English words: Strg, Umschalt, Eingabe / Mayús, Intro
+  const cap = lang === 'de' ? { Mod: 'Strg', Shift: 'Umschalt', Enter: 'Eingabe', Backspace: 'Rücktaste', Delete: 'Entf' } : lang === 'es' ? { Shift: 'Mayús', Enter: 'Intro', Backspace: 'Retroceso', Delete: 'Supr' } : {};
+  return spec.split(' ').map(k => k.split('+').map(p => p === 'Mod' ? (isMac ? '⌘' : cap.Mod || 'Ctrl') : p === 'Shift' && isMac ? '⇧' : cap[p] || p).join(isMac ? '' : '+')).join(en ? ' then ' : THEN);
 }
 function matches(e, spec) {
   const parts = spec.split('+'), key = parts.pop();

@@ -124,10 +124,10 @@ export function catalogue(env) {
   add('spaces', 'areas', t('Floor area, volume and window area of each room'), t('The thermal zone of every room: floor area, air volume and glazed area, largest first.'), ['house', 'services'],
     `SELECT ?room ?area ?volume ?windows ?r WHERE {\n  ?z a sys:Zone ; sys:room ?r ; sys:floorAreaM2 ?area ; sys:volumeM3 ?volume ; sys:windowAreaM2 ?windows .\n  ?r rdfs:label ?room . FILTER(LANG(?room) = ${L})\n} ORDER BY DESC(?area)`,
     { highlight: ['r'], hide: ['r'], link: { room: 'r' }, labelCols: ['room'], expect: 'seven rooms', min: 7 });
-  add('spaces', 'adjacent', t('Rooms next to the living room'), t('Spatial topology: rooms sharing a boundary with the living room (Wohnen), via cad:adjacentSpace derived from IFC space boundaries.'), 'house',
+  add('spaces', 'adjacent', t('Rooms next to the living room'), t('Spatial topology: rooms sharing a boundary with the living room, via cad:adjacentSpace derived from IFC space boundaries.'), 'house',
     `SELECT ?neighbour ?n WHERE {\n  ?w cad:ifcName "Wohnen" ; cad:adjacentSpace ?n .\n  ?n rdfs:label ?neighbour . FILTER(LANG(?neighbour) = ${L})\n} ORDER BY ?neighbour`,
     { highlight: ['n'], hide: ['n'], link: { neighbour: 'n' }, labelCols: ['neighbour'], expect: 'six neighbours', min: 5 });
-  add('spaces', 'kitchen-walls', t('Walls that enclose the kitchen'), t('Which walls physically bound the kitchen (Küche): IfcRelSpaceBoundary as cad:boundsSpace.'), 'house',
+  add('spaces', 'kitchen-walls', t('Walls that enclose the kitchen'), t('Which walls physically bound the kitchen: IfcRelSpaceBoundary as cad:boundsSpace.'), 'house',
     `SELECT ?wall ?e WHERE {\n  ?k cad:ifcName "Küche" .\n  ?e cad:boundsSpace ?k ; cad:ifcClass "IfcWallStandardCase" ; rdfs:label ?wall .\n  FILTER(LANG(?wall) = ${L})\n} ORDER BY ?wall`,
     { highlight: ['e'], hide: ['e'], link: { wall: 'e' }, labelCols: ['wall'], expect: 'the walls round the kitchen', min: 3 });
   add('spaces', 'walls-per-room', t('How many walls enclose each room'), t('A per-room wall count: the enclosure degree of every space, from the boundary graph.'), 'house',
@@ -159,10 +159,10 @@ export function catalogue(env) {
   add('structure', 'roof-members', t('Timber roof members by role and strength class'), t('Rafters, purlins and the ridge beam counted by role and strength class.'), 'services',
     `SELECT ?role ?class (COUNT(?m) AS ?n) WHERE {\n  ?m sys:strengthClass ?class ; sys:woodRole ?role .\n} GROUP BY ?role ?class ORDER BY DESC(?n)`,
     { expect: 'a few roles', min: 3 });
-  add('structure', 'rafter-path', t('What carries a rafter, down to the ground'), t('The whole load path under the rafter Sparren-1: purlins, ring beams, walls, foundations; the supports light up.'), 'services',
+  add('structure', 'rafter-path', t('What carries a rafter, down to the ground'), t('The whole load path under the first rafter: purlins, ring beams, walls, foundations; the supports light up.'), 'services',
     `SELECT ?support ?label ?x WHERE {\n  ?r cad:ifcName "Sparren-1" ; sys:bearsOn+ ?x .\n  ?x rdfs:label ?label . FILTER(LANG(?label) = ${L})\n  BIND(?label AS ?support)\n} ORDER BY ?label`,
     { highlight: ['x'], hide: ['x'], link: { support: 'x' }, labelCols: ['support', 'label'], expect: 'about sixty supports', min: 20 });
-  add('structure', 'wall-carries', t('What the north exterior wall carries'), t('Everything that rests on the wall Wand-Ext-ERDG-2, directly or through other parts.'), 'services',
+  add('structure', 'wall-carries', t('What the north exterior wall carries'), t('Everything that rests on the north exterior wall, directly or through other parts.'), 'services',
     `SELECT ?thing ?label ?x WHERE {\n  ?w cad:ifcName "Wand-Ext-ERDG-2" . ?x sys:bearsOn+ ?w .\n  ?x rdfs:label ?label . FILTER(LANG(?label) = ${L})\n  BIND(?label AS ?thing)\n} ORDER BY ?label`,
     { highlight: ['x'], hide: ['x'], link: { thing: 'x' }, labelCols: ['thing', 'label'], expect: 'about seventy parts', min: 20 });
   add('structure', 'carried-by', t('What carries the selected thing'), t('Every support below the selected element, all the way down the sys:bearsOn chain. Select a wall, a beam or a rafter first.'), 'services',
