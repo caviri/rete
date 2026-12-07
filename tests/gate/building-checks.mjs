@@ -53,5 +53,6 @@ export const BUILDING_CHECKS = [
   ["check_building_trackpad", "FZK-Haus trackpad: a two-finger scroll looks around and a pinch zooms in first person and flight, the mouse wheel still switches instruments, the setting, the aim stays at the crosshair after the lock is released until the cursor moves", 300000],
   ["check_building_phone", "FZK-Haus on a phone: starts at low and still, the note that a desktop shows more, portrait framing, picking through the proxy layer, a touch drag, no WebGL", 300000],
   ["check_building_depth", "FZK-Haus depth: a detail a few mm in front of a body stays in front from 5 to 250 m in every mode and drawing, the near plane, the near-coplanar pairs", 600000],
+  ["check_building_vision", "FZK-Haus vision modes: Thermal, Noise and Air repaint the whole house with the colours of their legend at the model's values, the storeys as layers (isolate, explode), a state change recolours the right room, the probe reads the model, Normal comes back pixel-identical with the same draw calls, idle when nothing moves, section and X-ray combine, a registered mode, WebMCP, first person, reduced motion, es, de and a phone", 480000],
   ["check_building_dashboard", "FZK-Haus dashboard: the shell, menus, links, the inspector, memory over ten rounds, timing, themes, phone widths, no services", 2700000],
 ];

@@ -522,7 +522,7 @@ function pickAt(clientX, clientY) {
 function setupPicking() {
   const cv = app.renderer.domElement; let down = null;
   cv.addEventListener('pointerdown', e => {
-    if (app.mode !== 'orbit' || e.button !== 0 || e.shiftKey || (app.measure && app.measure.active)) return;
+    if (app.mode !== 'orbit' || e.button !== 0 || e.shiftKey || (app.measure && app.measure.active) || (app.vision && app.vision.active())) return;   // in a vision mode a click reads the value (vision-ui.js), the proxies are not where the storeys are drawn
     down = [e.clientX, e.clientY];
     const up = ev => {
       removeEventListener('pointerup', up);
@@ -533,7 +533,7 @@ function setupPicking() {
     addEventListener('pointerup', up);
   });
   cv.addEventListener('dblclick', e => {
-    if (app.mode !== 'orbit') return;
+    if (app.mode !== 'orbit' || (app.vision && app.vision.active())) return;
     const hit = pickAt(e.clientX, e.clientY);
     if (hit && app.getState(hit.id) && ['door', 'window'].includes(app.stateList().find(s => s.id === hit.id)?.kind)) app.toggleState(hit.id);
   });

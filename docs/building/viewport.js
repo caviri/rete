@@ -291,8 +291,9 @@ function draw3d(p, scissor) {
   else { R.setScissorTest(false); R.setViewport(0, 0, stageSize.w, stageSize.h); }
   SEC.beginPane('3d'); SEC.showHandles(true);
   const hide = app.ground && app.ground.getCutaway && app.ground.getCutaway() === 'hidden'; if (hide) cutawayHide(true);
-  R.render(app.scene, app.camera);
-  if (app.outline) app.outline.post(app.camera, scissor ? { x: r.x, y: stageSize.h - r.y - r.h, w: r.w, h: r.h } : { x: 0, y: 0, w: stageSize.w, h: stageSize.h });
+  const vis = app.vision && app.vision.render(R, app.scene, app.camera);   // a vision mode (vision.js) draws the house itself; false in Normal
+  if (!vis) R.render(app.scene, app.camera);
+  if (app.outline && !vis) app.outline.post(app.camera, scissor ? { x: r.x, y: stageSize.h - r.y - r.h, w: r.w, h: r.h } : { x: 0, y: 0, w: stageSize.w, h: stageSize.h });
   if (hide) cutawayHide(false);
   SEC.showHandles(false);
   stats.drawCalls = R.info.render.calls; stats.frameCalls += R.info.render.calls; stats.frameTris += R.info.render.triangles; stats.framePanes++;

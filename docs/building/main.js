@@ -247,6 +247,7 @@ async function boot() {
   app.interactive = true; mark('interactive');
   app.emit('interactive', {});
   import('./small-screen.js').then(m => m.initSmallScreen()).catch(e => console.error('[building] the phone note did not start', e));
+  import('./vision-boot.js').then(m => m.initVisionBoot()).catch(e => console.error('[building] the vision modes did not start', e));   // the stand-in, the key and the chip; vision.js loads on first use
   import('./photos-boot.js').then(m => m.initPhotosBoot()).catch(e => console.error('[building] the camera did not start', e));   // the button and the keys; photos.js loads on first use
   await paint();
 
