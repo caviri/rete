@@ -33,7 +33,7 @@
 //   scenario         the active scenario: ses:activeScenario on the scenario state (urn:rete:building:scenario:<id>), ses:changed / ses:affected on the things it touches
 // Budget: ~15,000 to 25,000 triples for a typical session. The merged store of all four graphs is built on demand (queries.js), never on every change.
 import { app } from './app.js';
-import { t, lang } from './i18n.js';
+import { t, lang, locale } from './i18n.js';
 import { inputsPart, RUN_SCOPES, SCOPE_LABEL, getters as inputGetters, inventoryKeys } from './session-inputs.js';
 
 const HOUSE = 'https://w3id.org/rete/cad/fzk-haus/', SX = HOUSE + 'ses/', WX = HOUSE + 'wx/', SES = 'https://w3id.org/rete/cad/session#', SYS = 'https://w3id.org/rete/cad/sys#';
@@ -435,7 +435,7 @@ export function aboutBlock() {
   const h = document.createElement('strong'); h.textContent = t('About the session graph'); box.append(h);
   const intro = document.createElement('p'); intro.className = 'note'; intro.textContent = t('What the page computes, as a graph: the sun and the moon, the thermal day, the energy day, the weather the models used, the live state of every thing and the measurements. Built when asked, in the vocabulary of the weather graph.'); box.append(intro);
   if (!s.built) { box.append(row(t('State'), t('not built yet'))); return box; }
-  box.append(row(t('Triples'), s.triples.toLocaleString() + ' · ' + s.observations.toLocaleString() + ' ' + t('observations')), row(t('Built'), new Date(s.at).toLocaleTimeString() + ' · ' + s.ms + ' ms' + (s.dirty ? ' · ' + t('stale') : '')),
+  box.append(row(t('Triples'), s.triples.toLocaleString(locale) + ' · ' + s.observations.toLocaleString(locale) + ' ' + t('observations')), row(t('Built'), new Date(s.at).toLocaleTimeString(locale) + ' · ' + s.ms + ' ms' + (s.dirty ? ' · ' + t('stale') : '')),
     row(t('Contains'), Object.entries(s.counts).map(([k, v]) => k + ' ' + v).join(' · ')), row(t('Data it refers to'), s.versions.join(', ') || '—'));
   const voc = document.createElement('details'), vs = document.createElement('summary'), ul = document.createElement('ul'); vs.textContent = t('Vocabulary'); ul.style.margin = '4px 0 4px 16px'; ul.style.padding = '0';
   for (const [k, v] of HEADER_VOCAB) { const li = document.createElement('li'); li.className = 'note'; li.textContent = k + ': ' + v; ul.append(li); } voc.append(vs, ul); box.append(voc);
