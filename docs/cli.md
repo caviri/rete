@@ -1010,7 +1010,7 @@ elsewhere they may land on the bar's line.
 
 ## Validating
 
-### `rete validate <inputs…> [--format nt|nq|ttl] [--strict] [--quoted-triple-syntax rdf12|rdf-star]`
+### `rete validate <inputs…> [--format nt|nq|ttl] [--strict] [--quoted-triple-syntax rdf12|rdf-star] [--memory-budget-mb N]`
 Parse RDF input(s) without building, to check they are well-formed
 N-Triples/N-Quads/Turtle. Reports statement and named-graph counts, or exits
 non-zero with a precise parse error (file, line, column).
@@ -1019,6 +1019,15 @@ non-zero with a precise parse error (file, line, column).
 rete validate data.ttl
 curl -s https://host/data.nt | rete validate - --format nt
 ```
+
+`validate` reads the input once and keeps counters, so its memory does not grow
+with the input: about 10 MB for 50 million statements, gzipped or not. The only
+thing that can grow is the set of distinct named graph names it counts. That
+count is exact; the set spills to disk when it passes `--memory-budget-mb`
+(default 512, spill in `--tmp-dir`, default the system temporary directory), so
+a file with millions of graphs still validates in a small budget. A JSON-LD or
+YAML-LD document is the exception: it is expanded whole and needs the memory for
+that. `--progress` shows where a long run is, as on [`build`](#progress).
 
 It also reports **invalid IRIs**, because "it parses" and "it is valid RDF" are
 different claims and only the second one predicts whether a dump will load
