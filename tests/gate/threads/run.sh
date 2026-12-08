@@ -30,7 +30,7 @@ done
 # service, the repo's convention); skipped when they are already in tests/gate/.cache.
 OUT="$ROOT/tests/gate/.cache/threads"
 have=1
-for f in ev.rete tiny.rete; do [ -f "$OUT/$f" ] || have=0; done
+for f in ev.rete evfat.rete tiny.rete; do [ -f "$OUT/$f" ] || have=0; done
 [ "$BIG" = 1 ] && [ ! -f "$OUT/ev1m.rete" ] && have=0
 if [ "$have" = 0 ]; then
   ARGS=()
@@ -45,5 +45,5 @@ CHECKS="check_engine.mjs"
 [ "$MODE" = playground ] && CHECKS="check_engine.mjs check_playground.mjs"
 [ "$MODE" = bench ] && CHECKS="bench_threads.mjs"
 rc=0
-docker run --rm --name "$NAME-$MODE" -m 4g --shm-size=1g   -e RETE_THREADS="${RETE_THREADS:-4}" -e RETE_BENCH_THREADS="${RETE_BENCH_THREADS:-2,4,8}"   -e RETE_BENCH_REPS="${RETE_BENCH_REPS:-5}" -e RETE_BENCH_PATH="${RETE_BENCH_PATH:-lazy}" -e RETE_BENCH_CASES="${RETE_BENCH_CASES:-}" -e RETE_BENCH_LIMITS="${RETE_BENCH_LIMITS:-}" -e RETE_BENCH_LATENCY="${RETE_BENCH_LATENCY:-40}"   -v "$ROOT:/work" -w /work/tests/gate mcr.microsoft.com/playwright:v1.49.0-jammy   bash -c '[ -d node_modules/playwright ] || npm ci --no-audit --no-fund >/dev/null 2>&1; rc=0; for c in $0; do node threads/$c || rc=$?; done; exit $rc' "$CHECKS" || rc=$?
+docker run --rm --name "$NAME-$MODE" -m 4g --shm-size=1g   -e RETE_THREADS="${RETE_THREADS:-4}" -e RETE_BENCH_THREADS="${RETE_BENCH_THREADS:-2,4,8}"   -e RETE_BENCH_REPS="${RETE_BENCH_REPS:-5}" -e RETE_BENCH_PATH="${RETE_BENCH_PATH:-lazy}" -e RETE_BENCH_CASES="${RETE_BENCH_CASES:-}" -e RETE_BENCH_LIMITS="${RETE_BENCH_LIMITS:-}" -e RETE_BENCH_BASELINE="${RETE_BENCH_BASELINE:-}" -e RETE_BENCH_LATENCY="${RETE_BENCH_LATENCY:-40}"   -v "$ROOT:/work" -w /work/tests/gate mcr.microsoft.com/playwright:v1.49.0-jammy   bash -c '[ -d node_modules/playwright ] || npm ci --no-audit --no-fund >/dev/null 2>&1; rc=0; for c in $0; do node threads/$c || rc=$?; done; exit $rc' "$CHECKS" || rc=$?
 exit "$rc"

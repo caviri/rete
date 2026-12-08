@@ -7,6 +7,9 @@
 //   RETE_BENCH_PATH=lazy|mem   lazy (default): the file opened over HTTP Range; mem: its bytes in
 //                              the engine's memory (no network, no block cache: the CPU alone)
 //   RETE_BENCH_CASES=0,1,3     only these cases (by index)
+//   RETE_BENCH_BASELINE=engine-before   also measure the default engine unpacked in
+//                              tests/gate/.cache/threads/engine-before/ (rete_wasm.js, rete_wasm_bg.wasm):
+//                              an earlier build of docs/engine/, to see what a change cost it
 //   RETE_BENCH_LIMITS=1        run every query under the playground's default limits (512 MB fetched,
 //                              5,000,000 rows held, 1,000,000 result rows, no time limit)
 //
@@ -34,6 +37,7 @@ const REPS = +(process.env.RETE_BENCH_REPS || 5);
 const LATENCY = +(process.env.RETE_BENCH_LATENCY || 40);
 const PORT = +(process.env.RETE_THREADS_PORT || 8290);
 const PATH_MODE = process.env.RETE_BENCH_PATH === "mem" ? "mem" : "lazy";
+const BASELINE = process.env.RETE_BENCH_BASELINE || "";
 const LIMITS = process.env.RETE_BENCH_LIMITS === "1" ? { maxFetchBytes: 512 * 1048576, maxRowsHeld: 5000000, maxResultRows: 1000000 } : null;
 const t = expect("threads_bench");
 const X = "PREFIX x: <http://ex/> ";
@@ -68,11 +72,11 @@ async function main() {
     const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${PORT}/harness/index.html`);
     await page.waitForFunction(() => window.harnessReady);
-    const mk = (key, engine, n) => page.evaluate(([k, e, c]) => { window.__w ??= {}; return window.rpcWorker(e, c).then((w) => { window.__w[k] = w; return w.info; }); }, [key, engine, n]);
+    const mk = (key, engine, n) => page.evaluate(([k, e, c, b]) => { window.__w ??= {}; return window.rpcWorker(e, c, { baseline: b }).then((w) => { window.__w[k] = w; return w.info; }); }, [key, engine, n, BASELINE]);
     const call = (key, cmd, args) => page.evaluate(([k, c, a]) => window.__w[k].call(c, a), [key, cmd, args]);
     const drop = (key) => page.evaluate((k) => { window.__w[k].terminate(); delete window.__w[k]; }, key);
 
-    const configs = [["default", "default", 1], ["threads x1", "threads", 1], ...THREADS.map((n) => [`threads x${n}`, "threads", n])];
+    const configs = [...(BASELINE ? [["baseline", "baseline", 1]] : []), ["default", "default", 1], ["threads x1", "threads", 1], ...THREADS.map((n) => [`threads x${n}`, "threads", n])];
     const url = `http://127.0.0.1:${PORT}/data/${DATA}`;
     const slow = `http://127.0.0.1:${PORT + 1}/data/${DATA}`;
     const cell = {}; // case -> config -> median ms

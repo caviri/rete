@@ -360,6 +360,9 @@
         // the live counter (live "5 requests · 775 KB", final "0 range req").
         var openReq = pReq, openBytes = pBytes;
         var before = JSON.parse(g.stats());
+        // The threaded engine counts the queries it cut into slices; the delta says
+        // whether this one ran on the pool (a test hook, and what Diagnostics may show).
+        var sharded0 = typeof wasm_bindgen.sharded_queries === "function" ? wasm_bindgen.sharded_queries() : 0;
         if (!pLen && before.fileLength) {
           pLen = before.fileLength;
           lenOf[m.url] = pLen;
@@ -385,6 +388,7 @@
             serviceRequests: (after.serviceRequests || 0) - (before.serviceRequests || 0),
             sessionBytes: after.bytes,
             sessionRequests: after.requests,
+            sharded: (typeof wasm_bindgen.sharded_queries === "function" ? wasm_bindgen.sharded_queries() : 0) - sharded0,
             cached: (after.requests - before.requests) + openReq === 0
           };
           self.postMessage({ type: "result", id: m.id, ok: true, json: JSON.stringify(res), log: fetchLog });
@@ -3703,7 +3707,7 @@ self.onmessage = function (e) {
     const cores = navigator.hardwareConcurrency || "?";
     let html;
     if (dec.use) {
-      html = "<b>Threaded</b> — remote queries run on " + dec.n + " threads (this device reports " + cores + "). A grouped query is cut into slices, one per thread; every other query runs on one. Answers are the same.";
+      html = "<b>Threaded</b> — remote queries run on " + dec.n + " threads (this device reports " + cores + "). A grouped query is cut into slices, one per thread; every other query runs on one. Answers are the same, and the Limits above count what all the threads fetch and hold.";
       if (run && run.variant !== "threads") html += " The engine now running was started before this changed; the next remote query uses threads.";
     } else {
       html = "<b>Single thread</b> — " + esc(dec.why) + ".";

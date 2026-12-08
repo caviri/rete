@@ -389,6 +389,13 @@ editor, to the Cypher tab, to federated sources and to the agent tools
 and a button that opens the limits; the page, the worker and the file's cache are
 as they were, and Cancel and Esc work as before.
 
+**Limits and the threaded engine.** Limits do not turn threads off. On the
+opt-in [threaded engine](parallel-browser.md#limits-and-threads) a grouped query
+still runs on the pool, and every worker counts against the same limits: the bytes
+they fetch add up, the rows they hold are summed over the threads (so the rows
+limit is the query's, not each worker's), and a limit spent on any of them stops
+all of them and gives the one error.
+
 Why these numbers. The catalog's own examples were run over HTTP from the
 command line (323 examples, a sample of 90 datasets): the median fetches 1.9 MB,
 the 99th percentile 111 MB and the largest 143 MB, so 512 MB leaves 3.5 times

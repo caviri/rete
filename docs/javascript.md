@@ -181,8 +181,10 @@ graph answers the next query, and a file's cache keeps what was fetched. The
 Python spelling is `limits={"max_rows_held": …, "max_fetch_bytes": …, "timeout":
 …, "max_result_rows": …}` on the edge calls, with `timeout` in seconds. A remote
 file of up to 8 MiB is fetched whole when it is opened, so a query on it fetches
-nothing and `maxFetchBytes` cannot stop it. See
-[Limits in the browser](browser.md#limits).
+nothing and `maxFetchBytes` cannot stop it. On the opt-in threaded engine
+(`init({ threads })`) limits and threads work together: the pool's workers share
+the query's limits, see [Parallelism in the browser](parallel-browser.md#limits-and-threads).
+See [Limits in the browser](browser.md#limits).
 
 ### Why did a FILTER return nothing? `lastWarnings()`
 

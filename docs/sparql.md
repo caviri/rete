@@ -217,7 +217,19 @@ says whether its reads are local with `RangeReader::is_local`.
 
 The thread count is the machine's cores, at most 16. `RETE_QUERY_THREADS=N`
 sets it, `1` turns it off, and a library caller uses
-`rete_core::query::set_query_threads`. The browser engine has one thread.
+`rete_core::query::set_query_threads`. The default browser engine has one thread;
+the opt-in threaded build runs the same slicing on a pool of Web Workers
+([Parallelism in the browser](parallel-browser.md)).
+
+**Under [query limits](#limits)** a sliced query keeps its threads. Each worker
+works for the query's limits: the bytes they fetch are one count; the rows they
+hold are added up (two workers that each hold 3 million rows trip a limit of 5
+million, since both are in memory at once); the clock is read by every thread; and
+a limit that runs out on any thread is *marked*, never unwound, so the others stop
+at their next check and the calling thread reports the one error. A budget spent
+on a worker therefore gives the same error, and no partial answer, as one spent on
+the calling thread. Only a query under a memory guard (`rete card
+--memory-budget-mb`, which watches one thread) stays on one thread.
 
 On the 2018 nanopublication dump (378.7 M quads, 43.2 M graphs, a local file,
 `--memory 4g`, 16 threads), the same rows each time:
@@ -329,9 +341,10 @@ The error is `SparqlError::Budget` in Rust; no partial result is returned. The
 limits are checked at operator boundaries and every thousand or so rows, so the
 amount reached can be a little past the limit. A row is one slot per query
 variable, so the memory a rows limit bounds is the limit times the row width.
-A `SERVICE` to a `.rete` file counts its reads and rows here too. A query under
-limits runs on the calling thread (a grouped query does not fan out to worker
-threads). The same flags are on `rete sparql-url`, where `--max-fetch-mb` also
+A `SERVICE` to a `.rete` file counts its reads and rows here too. A grouped
+query under limits still fans out to its worker threads (see [Threads](#threads)):
+every worker counts against the same budgets, so a limit is the query's, not each
+thread's. The same flags are on `rete sparql-url`, where `--max-fetch-mb` also
 counts what the open fetched: a remote file of up to 8 MiB is fetched whole by
 the open, so its query reads nothing from the network and the open is the cost.
 On `rete federate` they bound the federation as a whole, see

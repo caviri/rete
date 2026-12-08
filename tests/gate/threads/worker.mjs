@@ -9,7 +9,10 @@ const memGraphs = new Map(); // url -> W.Graph over the bytes, for a limited in-
 const now = () => performance.now();
 
 const H = {
-  async init({ engine, base, threads }) {
+  // engine "baseline": another build of the default engine (the files of docs/engine/ as
+  // they were at some commit), unpacked under .cache/threads/<baseline> and served as
+  // /data/<baseline>/: what a change to the default engine is measured against.
+  async init({ engine, base, threads, baseline }) {
     if (engine === "threads") {
       W = await import(`${base}/docs/rete_wasm_threads.js`);
       await W.default({ module_or_path: `${base}/docs/rete_wasm_threads_bg.wasm` });
@@ -17,6 +20,9 @@ const H = {
         await W.initThreadPool(threads);
         W.set_query_threads(threads);
       }
+    } else if (engine === "baseline") {
+      W = await import(`${base}/data/${baseline}/rete_wasm.js`);
+      await W.default({ module_or_path: `${base}/data/${baseline}/rete_wasm_bg.wasm` });
     } else {
       W = await import(`${base}/docs/engine/rete_wasm.js`);
       await W.default({ module_or_path: `${base}/docs/engine/rete_wasm_bg.wasm` });
@@ -75,9 +81,9 @@ const H = {
   },
   // Any command, with a thrown budget error handed back as data: { error: { name,
   // message, budget, limit, reached } }, or { r } when it did not throw.
-  async attempt({ cmd, args }) {
+  async attempt({ run, input }) {
     try {
-      return { r: await H[cmd](args) };
+      return { r: await H[run](input) };
     } catch (e) {
       return { error: { name: e && e.name, message: String(e && e.message), budget: e && e.budget, limit: e && e.limit, reached: e && e.reached } };
     }

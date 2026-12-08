@@ -169,7 +169,7 @@ async function main() {
     // partial answer, and leaves the page and the pool working.
     const GENEROUS = { maxRowsHeld: 1e9, maxFetchBytes: 1e12, timeoutMs: 3600000, maxResultRows: 1e9 };
     const within = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${what}: no answer in ${ms} ms (a worker is stuck?)`)), ms))]);
-    const attempt = (key, cmd, args) => within(call(key, "attempt", { cmd, args }), 120000, `${key} ${cmd}`);
+    const attempt = (key, run, input) => within(call(key, "attempt", { run, input }), 120000, `${key} ${run}`);
     let shardedLimited = 0;
     for (const mode of ["query", "mem"]) {
       for (const [name, q] of CORPUS) {
@@ -190,11 +190,12 @@ async function main() {
     // Spent limits, on the threaded engine and (the same names) on the default one.
     const GROUPS = CORPUS[1][1];       // 97 groups
     const MANY = CORPUS[18][1];        // many groups per slice: partial aggregates of thousands
-    const JOIN = CORPUS[4][1];
+    const AGG = CORPUS[17][1];         // an aggregate over an expression: runs on the pool over HTTP Range
+    const fat = `${base}/data/evfat.rete`; // past the 8 MiB a lazy open fetches whole
     const stillWorks = async (label) => {
       // The pool is not stuck and the page is usable: the same worker fans out again, and the answers are right.
-      const r = await within(call(T, "query", { url: ev, q: GROUPS }), 120000, `${label}: the pool after a stopped query`);
-      const want = await call(S, "query", { url: ev, q: GROUPS });
+      const r = await within(call(T, "query", { url: ev, q: AGG }), 120000, `${label}: the pool after a stopped query`);
+      const want = await call(S, "query", { url: ev, q: AGG });
       same(`${label}: the next query is right`, r.out, want.out);
       t.ok(`${label}: the pool still fans out`, r.sharded > 0);
       t.deepEqual(`${label}: no page error`, pageErrors, []);
@@ -213,23 +214,24 @@ async function main() {
     }
     // The fetch limit: half of what a cold run of the query reads. (Each run opens the file afresh.)
     const cold = async (key, limits) => {
-      await call(key, "open", { url: ev });
-      return attempt(key, "query", { url: ev, q: JOIN, limits });
+      await call(key, "open", { url: fat });
+      return attempt(key, "query", { url: fat, q: AGG, limits });
     };
     const full = await cold(T, null);
     t.ok("fetched: the cold query reads something", full.r && full.r.bytes > 100000, JSON.stringify(full).slice(0, 200));
+    t.ok("fetched: the cold query ran on the pool", full.r.sharded > 0);
     const half = Math.floor(full.r.bytes / 2);
     const fa = await cold(S, { maxFetchBytes: half });
     const fb = await cold(T, { maxFetchBytes: half });
     t.ok("fetched: the default engine stops at half of what it reads", fa.error && fa.error.budget === "maxFetchBytes" && fa.error.limit === half, JSON.stringify(fa).slice(0, 300));
     t.ok("fetched: the threaded engine stops at half of what it reads", fb.error && fb.error.budget === "maxFetchBytes" && fb.error.limit === half && fb.error.reached > half, JSON.stringify(fb).slice(0, 300));
-    await call(T, "open", { url: ev });
     await stillWorks("after fetched");
     // The time limit: a third of what the query takes on the pool.
-    await call(T, "open", { url: ev });
-    const warm = await call(T, "query", { url: ev, q: JOIN });
-    const ta = await attempt(S, "query", { url: ev, q: JOIN, limits: { timeoutMs: 1 } });
-    const tb = await attempt(T, "query", { url: ev, q: JOIN, limits: { timeoutMs: Math.max(1, Math.floor(warm.ms / 3)) } });
+    await call(T, "open", { url: fat });
+    const warm = await call(T, "query", { url: fat, q: AGG });
+    t.ok("time: the query runs on the pool over a file read with Range", warm.sharded > 0);
+    const ta = await attempt(S, "query", { url: fat, q: AGG, limits: { timeoutMs: 1 } });
+    const tb = await attempt(T, "query", { url: fat, q: AGG, limits: { timeoutMs: Math.max(1, Math.floor(warm.ms / 3)) } });
     t.ok("time: the default engine stops with the named error", ta.error && ta.error.budget === "timeoutMs", JSON.stringify(ta).slice(0, 300));
     t.ok("time: the threaded engine stops with the named error", tb.error && tb.error.budget === "timeoutMs", JSON.stringify(tb).slice(0, 300));
     await stillWorks("after time");

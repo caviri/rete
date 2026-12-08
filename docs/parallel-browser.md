@@ -51,12 +51,9 @@ on one thread on purpose, because they would be wrong or would deadlock:
 - A query with a `SERVICE` block, to an endpoint or to another `.rete`. The
   block is a synchronous request made from the worker that runs the query; it is
   never made from inside a slice.
-- A query run under a limit guard, and any query started from inside a pool
-  worker. (Query limits cannot be set from the browser API at all: `rete-core`
-  refuses them on every `wasm32` build, the threaded one included, with "query
-  limits are not available on wasm32", because they stop a query by unwinding and
-  wasm aborts on panic. We checked this in the source; the browser API has no way
-  to ask for one, so there is nothing to run.)
+- Any query started from inside a pool worker.
+
+Query limits do not turn the pool off (see "Limits and threads" below).
 
 The answers are the same either way. The harness below checks that, to the byte,
 over a corpus that includes `SERVICE` to an endpoint and to a second `.rete`,
