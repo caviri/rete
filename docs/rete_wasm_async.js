@@ -3462,7 +3462,7 @@ let wasm_bindgen = (function(exports) {
               let ret = call();
               while (wasm.asyncify_get_state() === 1) {
                 wasm.asyncify_stop_unwind();
-                __reteRes = await __retePending;
+                __reteRes = await __reteAwait();
                 wasm.asyncify_start_rewind(__reteAD);
                 ret = call();
               }
