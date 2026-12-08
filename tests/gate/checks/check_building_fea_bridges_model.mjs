@@ -1,6 +1,6 @@
-// Thermal bridges model (docs/building/bridges-model.js), no browser, no network: the plain wall against the U-value of the page, flux conservation, psi
+// Thermal bridges model (docs/building/bridges-model.js), no browser: the plain wall against the U-value of the page, flux conservation, psi
 // independent of the length of the plain parts, psi at three refinements, the homogeneous wall without a bridge, plausible values, a line of the grid at every
-// interface, the direction of a conductivity change. Reads the services data from FZK_SYSTEMS_DIR (default D:/pro/Links/rete/data/cad/_next/systems-1207).
+// interface, the direction of a conductivity change. Reads the services data from FZK_SYSTEMS_DIR, or fetches the published file when that is not set.
 // Prints a table and a final JSON verdict, exit code 0 on PASS. Node 18 safe.
 import { readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -11,8 +11,8 @@ import { wallUValue, interfaceTemperatures, filmCoefficient, temperatureFactor }
 
 void pathToFileURL;
 const HERE = dirname(fileURLToPath(import.meta.url));
-const DIR = process.env.FZK_SYSTEMS_DIR || "D:/pro/Links/rete/data/cad/_next/systems-1207";
-const data = JSON.parse(await readFile(join(DIR, "fzk-haus-systems-2026-12-07.json"), "utf8"));
+const DIR = process.env.FZK_SYSTEMS_DIR || "", FILE = "fzk-haus-systems-2026-12-07.json";
+const data = DIR ? JSON.parse(await readFile(join(DIR, FILE), "utf8")) : await (await fetch("https://data.graphplaza.com/cad/" + FILE)).json();
 const rows = [], fails = [], notes = {};
 const fmt = (v) => (typeof v === "number" ? (v === 0 ? "0" : Math.abs(v) < 1e-3 || Math.abs(v) >= 1e6 ? v.toExponential(4) : v.toPrecision(7)) : String(v));
 function check(name, c, e, tol, scale = 0) {
