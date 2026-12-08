@@ -2085,6 +2085,18 @@ rete reach deps.rete --predicate '<http://ex/dependsOn>' --seed '<http://ex/log4
 rete reach g.rete --predicate '<http://ex/knows>' --seeds-file seeds.txt --parallel --count
 ```
 
+### `rete edges <file-or-url> [--predicate IRI…] [--graph IRI… | --union-default-graph] [--with-predicate] [--ids dense|dictionary] [--format csv|bin|npy] [-o PATH] [--nodes PATH] [--query SPARQL] [--nulls error|keep|drop] [--chunk N] [--max-result-rows N] [--max-fetch-mb N] [--timeout-s S] [--max-rows-held N]`
+The graph as integers for numeric code: every triple whose object is a node, as
+`src,dst[,pred]` ids read from the index with no term decoded (CSV, raw `uint32`
+or a NumPy `.npy` of shape `(edges, columns)`). `--ids dense` numbers the nodes
+`0..n` and `--nodes` writes the map back; `--query` takes the columns of a SELECT
+instead. Works on a URL and prints the bytes and requests. See
+[The graph as integers](edges.md).
+
+```sh
+rete edges graph.rete --predicate http://xmlns.com/foaf/0.1/knows --format npy -o edges.npy --nodes nodes.npy
+```
+
 ## Over HTTP
 
 Both URL commands work against `http://` and `https://` hosts that honor `Range`

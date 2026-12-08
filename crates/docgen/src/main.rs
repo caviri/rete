@@ -107,6 +107,7 @@ const PAGES: &[(&str, &str)] = &[
     ("conformance.md", "SPARQL 1.1 conformance"),
     ("neuro-showcase-guide.md", "Neuromorphology"),
     ("graph-algorithms.md", "Graph algorithms"),
+    ("edges.md", "The graph as integers"),
     ("star-joins.md", "Star joins"),
     ("build-and-publish.md", "Build and publish"),
     ("query-and-analyze.md", "Query and analyze"),
@@ -173,6 +174,7 @@ const NAV_CHILDREN: &[(&str, &[(&str, &str)])] = &[
         "query-and-analyze.md",
         &[
             ("graph-algorithms.md", "Graph algorithms"),
+            ("edges.md", "The graph as integers"),
             ("star-joins.md", "Star joins"),
             ("federation.md", "Federation"),
             ("reasoning.md", "Reasoning"),
@@ -452,6 +454,7 @@ fn parent_for(md: &str) -> Option<&'static str> {
         | "topic-modeling.md"
         | "multi-criteria.md"
         | "graph-algorithms.md"
+        | "edges.md"
         | "star-joins.md" => "query-and-analyze.md",
         "SPEC.md"
         | "rust-api.md"
@@ -2233,7 +2236,7 @@ mod tests {
     #[test]
     fn registry_and_sidebar_are_complete_unique_and_classified() {
         use std::collections::HashSet;
-        assert_eq!(super::PAGES.len(), 73);
+        assert_eq!(super::PAGES.len(), 74);
         let published: HashSet<_> = super::PAGES.iter().map(|p| p.0).collect();
         assert_eq!(published.len(), super::PAGES.len());
         assert_eq!(super::SECTIONS.len(), 4);

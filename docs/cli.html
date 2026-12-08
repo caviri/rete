@@ -570,6 +570,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="query-and-analyze.md"><summary>Query and analyze</summary><ul class="nav-sub"><li><a href="query-and-analyze.html">Overview</a></li>
         <li><a href="graph-algorithms.html">Graph algorithms</a></li>
+        <li><a href="edges.html">The graph as integers</a></li>
         <li><a href="star-joins.html">Star joins</a></li>
         <li><a href="federation.html">Federation</a></li>
         <li><a href="reasoning.html">Reasoning</a></li>
@@ -2406,6 +2407,15 @@ rete reach deps.rete --predicate '&lt;http://ex/dependsOn&gt;' --seed '&lt;http:
 
 # Many seeds at once, in parallel:
 rete reach g.rete --predicate '&lt;http://ex/knows&gt;' --seeds-file seeds.txt --parallel --count
+</code></pre>
+<h3 id="rete-edges-file-or-url---predicate-iri---graph-iri----union-default-graph---with-predicate---ids-densedictionary---format-csvbinnpy--o-path---nodes-path---query-sparql---nulls-errorkeepdrop---chunk-n---max-result-rows-n---max-fetch-mb-n---timeout-s-s---max-rows-held-n"><code>rete edges &lt;file-or-url&gt; [--predicate IRI…] [--graph IRI… | --union-default-graph] [--with-predicate] [--ids dense|dictionary] [--format csv|bin|npy] [-o PATH] [--nodes PATH] [--query SPARQL] [--nulls error|keep|drop] [--chunk N] [--max-result-rows N] [--max-fetch-mb N] [--timeout-s S] [--max-rows-held N]</code></h3>
+<p>The graph as integers for numeric code: every triple whose object is a node, as
+<code>src,dst[,pred]</code> ids read from the index with no term decoded (CSV, raw <code>uint32</code>
+or a NumPy <code>.npy</code> of shape <code>(edges, columns)</code>). <code>--ids dense</code> numbers the nodes
+<code>0..n</code> and <code>--nodes</code> writes the map back; <code>--query</code> takes the columns of a SELECT
+instead. Works on a URL and prints the bytes and requests. See
+<a href="edges.html">The graph as integers</a>.</p>
+<pre><code class="language-sh">rete edges graph.rete --predicate http://xmlns.com/foaf/0.1/knows --format npy -o edges.npy --nodes nodes.npy
 </code></pre>
 <h2 id="over-http">Over HTTP</h2>
 <p>Both URL commands work against <code>http://</code> and <code>https://</code> hosts that honor <code>Range</code>

@@ -67,6 +67,12 @@ cache). Results are identical. To keep reads
 strictly sequential, set `globalThis.reteReadMany = null` before the first
 `open()`.
 
+## The graph as integers
+
+`g.edges()`, `g.csr()`, `g.edgeChunks()`, `g.queryEdges()` and `g.nodeTerms()` return
+`Uint32Array`s (copies, safe across wasm memory growth) with no term decoded.
+See [The graph as integers](edges.md).
+
 ## Query results
 
 `query()` returns `{variable: Term}` rows for SELECT, a boolean for ASK, and

@@ -203,6 +203,36 @@ export class Graph {
       every?: number;
     },
   ): ResultRows;
+  // --- the graph as integers ---
+
+  /** How many nodes the file numbers: its own node ids are `0..nodeCount`. */
+  readonly nodeCount: number;
+  /**
+   * The edges (triples whose object is a node) as integer arrays, no term
+   * decoded. Arrays are copies out of wasm memory: valid after memory growth,
+   * transferable to a Worker.
+   */
+  edges(opts?: EdgeOptions & { withPredicate?: boolean }): EdgeSet;
+  /** The same edges in chunks of at least `chunkEdges`; iterate for `{src, dst, pred}`. */
+  edgeChunks(chunkEdges?: number, opts?: EdgeOptions & { withPredicate?: boolean }): EdgeChunks;
+  /** The graph as a CSR, from the sorted index without a comparison sort when it comes in order. */
+  csr(opts?: EdgeOptions & { direction?: "out" | "in"; simple?: boolean }): Csr;
+  /** The columns of a SELECT as node-id arrays. */
+  queryEdges(
+    query: string,
+    opts?: {
+      vars?: string | string[];
+      nulls?: "error" | "keep" | "drop";
+      ids?: "dense" | "dictionary";
+      reason?: boolean;
+      unionDefault?: boolean;
+    },
+  ): QueryEdges;
+  /** Terms of node ids (`null` if unknown); with `nodes`, the ids are dense. */
+  nodeTerms(ids: ArrayLike<number>, opts?: { nodes?: Uint32Array }): (string | null)[];
+  /** Predicate tokens of 1-based predicate ids. */
+  predicateTerms(ids: ArrayLike<number>): (string | null)[];
+
   /**
    * Plan running `query` as chunks split by the values of `variable`, or throw
    * saying why that would change the answer (ORDER BY, an aggregate not
@@ -284,6 +314,66 @@ export function build(
   format?: "nt" | "nq" | "ttl" | "trig" | "jelly" | "jsonld" | "yamlld",
   opts?: { quotedTripleSyntax?: QuotedTripleSyntax },
 ): Promise<Uint8Array>;
+
+/** Which edges, and how the nodes are numbered. */
+export interface EdgeOptions {
+  /** One predicate IRI or several; default all. */
+  predicate?: string | string[];
+  /** One named graph IRI or several (merged); default the default graph. */
+  graph?: string | string[];
+  /** The default graph merged with every named graph. */
+  unionDefault?: boolean;
+  /** `"dense"` (default): nodes `0..n` with a `nodes` map; `"dictionary"`: the file's ids. */
+  ids?: "dense" | "dictionary";
+}
+export interface FetchCount {
+  bytes: number;
+  requests: number;
+}
+export interface EdgeSet {
+  src: Uint32Array;
+  dst: Uint32Array;
+  pred?: Uint32Array;
+  /** Dense: `nodes[i]` is the file's node id of dense id `i`. */
+  nodes?: Uint32Array;
+  length: number;
+  nodeCount: number;
+  ids: "dense" | "dictionary";
+  missingPredicates: string[];
+  sortedBySource: boolean;
+  fetched: FetchCount;
+}
+export interface EdgeChunks extends Iterable<{ src: Uint32Array; dst: Uint32Array; pred?: Uint32Array }> {
+  nodes?: Uint32Array;
+  nodeCount: number;
+  ids: "dense" | "dictionary";
+  missingPredicates: string[];
+  free(): void;
+}
+export interface Csr {
+  indptr: Uint32Array;
+  indices: Uint32Array;
+  nodes?: Uint32Array;
+  nodeCount: number;
+  rowsInIndexOrder: boolean;
+  direction: "out" | "in";
+  ids: "dense" | "dictionary";
+  missingPredicates: string[];
+  fetched: FetchCount;
+  transpose(): Csr;
+}
+export interface QueryEdges {
+  vars: string[];
+  columns: Uint32Array[];
+  nodes?: Uint32Array;
+  nodeCount: number;
+  queryRows: number;
+  nulls: number;
+  ids: "dense" | "dictionary";
+  fetched: FetchCount;
+}
+/** The id a null cell holds under `nulls: "keep"`. */
+export const NO_NODE: number;
 
 /** Initialize the wasm engine explicitly (open()/build() do it lazily). */
 export function init(source?: BufferSource | WebAssembly.Module | URL | string | null): Promise<void>;

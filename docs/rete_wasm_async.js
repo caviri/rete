@@ -5,6 +5,291 @@ let wasm_bindgen = (function(exports) {
     }
 
     /**
+     * A CSR. `indptr` is a `Uint32Array` (a wasm32 module cannot hold more than
+     * 2^32 edges); the call fails if the graph has more.
+     */
+    class CsrArrays {
+        static __wrap(ptr) {
+            const obj = Object.create(CsrArrays.prototype);
+            obj.__wbg_ptr = ptr;
+            CsrArraysFinalization.register(obj, obj.__wbg_ptr, obj);
+            return obj;
+        }
+        __destroy_into_raw() {
+            const ptr = this.__wbg_ptr;
+            this.__wbg_ptr = 0;
+            CsrArraysFinalization.unregister(this);
+            return ptr;
+        }
+        free() {
+            const ptr = this.__destroy_into_raw();
+            wasm.__wbg_csrarrays_free(ptr, 0);
+        }
+        /**
+         * The other end of each edge, grouped by row.
+         * @returns {Uint32Array}
+         */
+        indices() {
+            const ret = wasm.csrarrays_indices(this.__wbg_ptr);
+            var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+            wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+            return v1;
+        }
+        /**
+         * `node_count + 1` row offsets.
+         * @returns {Uint32Array}
+         */
+        indptr() {
+            const ret = wasm.csrarrays_indptr(this.__wbg_ptr);
+            if (ret[3]) {
+                throw takeObject(ret[2]);
+            }
+            var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+            wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+            return v1;
+        }
+        /**
+         * JSON `{"direction":"out"|"in","missingPredicates":[…]}`.
+         * @returns {string}
+         */
+        meta() {
+            let deferred1_0;
+            let deferred1_1;
+            try {
+                const ret = wasm.csrarrays_meta(this.__wbg_ptr);
+                deferred1_0 = ret[0];
+                deferred1_1 = ret[1];
+                return getStringFromWasm0(ret[0], ret[1]);
+            } finally {
+                wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+            }
+        }
+        /**
+         * How many nodes (rows).
+         * @returns {number}
+         */
+        node_count() {
+            const ret = wasm.csrarrays_node_count(this.__wbg_ptr);
+            return ret >>> 0;
+        }
+        /**
+         * Dense numbering: the file's node id of each dense id.
+         * @returns {Uint32Array | undefined}
+         */
+        nodes() {
+            const ret = wasm.csrarrays_nodes(this.__wbg_ptr);
+            let v1;
+            if (ret[0] !== 0) {
+                v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+                wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+            }
+            return v1;
+        }
+        /**
+         * Did the index give the rows in order, with no scatter?
+         * @returns {boolean}
+         */
+        rows_in_index_order() {
+            const ret = wasm.csrarrays_rows_in_index_order(this.__wbg_ptr);
+            return ret !== 0;
+        }
+        /**
+         * The same graph with the rows the other way round, from memory.
+         * @returns {CsrArrays}
+         */
+        transpose() {
+            const ret = wasm.csrarrays_transpose(this.__wbg_ptr);
+            return CsrArrays.__wrap(ret);
+        }
+    }
+    if (Symbol.dispose) CsrArrays.prototype[Symbol.dispose] = CsrArrays.prototype.free;
+    exports.CsrArrays = CsrArrays;
+
+    /**
+     * Edge columns. Each getter returns a new `Uint32Array`.
+     */
+    class EdgeArrays {
+        static __wrap(ptr) {
+            const obj = Object.create(EdgeArrays.prototype);
+            obj.__wbg_ptr = ptr;
+            EdgeArraysFinalization.register(obj, obj.__wbg_ptr, obj);
+            return obj;
+        }
+        __destroy_into_raw() {
+            const ptr = this.__wbg_ptr;
+            this.__wbg_ptr = 0;
+            EdgeArraysFinalization.unregister(this);
+            return ptr;
+        }
+        free() {
+            const ptr = this.__destroy_into_raw();
+            wasm.__wbg_edgearrays_free(ptr, 0);
+        }
+        /**
+         * Target node of each edge.
+         * @returns {Uint32Array}
+         */
+        dst() {
+            const ret = wasm.edgearrays_dst(this.__wbg_ptr);
+            var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+            wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+            return v1;
+        }
+        /**
+         * Are there no edges?
+         * @returns {boolean}
+         */
+        is_empty() {
+            const ret = wasm.edgearrays_is_empty(this.__wbg_ptr);
+            return ret !== 0;
+        }
+        /**
+         * How many edges.
+         * @returns {number}
+         */
+        len() {
+            const ret = wasm.edgearrays_len(this.__wbg_ptr);
+            return ret >>> 0;
+        }
+        /**
+         * JSON `{"missingPredicates":[…],"sortedBySource":bool}`.
+         * @returns {string}
+         */
+        meta() {
+            let deferred1_0;
+            let deferred1_1;
+            try {
+                const ret = wasm.edgearrays_meta(this.__wbg_ptr);
+                deferred1_0 = ret[0];
+                deferred1_1 = ret[1];
+                return getStringFromWasm0(ret[0], ret[1]);
+            } finally {
+                wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+            }
+        }
+        /**
+         * How many nodes the ids range over.
+         * @returns {number}
+         */
+        node_count() {
+            const ret = wasm.edgearrays_node_count(this.__wbg_ptr);
+            return ret >>> 0;
+        }
+        /**
+         * Dense numbering: the file's node id of each dense id (`undefined` for
+         * `ids: "dictionary"`).
+         * @returns {Uint32Array | undefined}
+         */
+        nodes() {
+            const ret = wasm.edgearrays_nodes(this.__wbg_ptr);
+            let v1;
+            if (ret[0] !== 0) {
+                v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+                wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+            }
+            return v1;
+        }
+        /**
+         * Predicate id of each edge (`undefined` unless `withPredicate`).
+         * @returns {Uint32Array | undefined}
+         */
+        pred() {
+            const ret = wasm.edgearrays_pred(this.__wbg_ptr);
+            let v1;
+            if (ret[0] !== 0) {
+                v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+                wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+            }
+            return v1;
+        }
+        /**
+         * Source node of each edge.
+         * @returns {Uint32Array}
+         */
+        src() {
+            const ret = wasm.edgearrays_src(this.__wbg_ptr);
+            var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+            wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+            return v1;
+        }
+    }
+    if (Symbol.dispose) EdgeArrays.prototype[Symbol.dispose] = EdgeArrays.prototype.free;
+    exports.EdgeArrays = EdgeArrays;
+
+    /**
+     * A chunked read of the edges.
+     */
+    class EdgeStream {
+        static __wrap(ptr) {
+            const obj = Object.create(EdgeStream.prototype);
+            obj.__wbg_ptr = ptr;
+            EdgeStreamFinalization.register(obj, obj.__wbg_ptr, obj);
+            return obj;
+        }
+        __destroy_into_raw() {
+            const ptr = this.__wbg_ptr;
+            this.__wbg_ptr = 0;
+            EdgeStreamFinalization.unregister(this);
+            return ptr;
+        }
+        free() {
+            const ptr = this.__destroy_into_raw();
+            wasm.__wbg_edgestream_free(ptr, 0);
+        }
+        /**
+         * JSON `{"missingPredicates":[…]}`.
+         * @returns {string}
+         */
+        meta() {
+            let deferred1_0;
+            let deferred1_1;
+            try {
+                const ret = wasm.edgestream_meta(this.__wbg_ptr);
+                deferred1_0 = ret[0];
+                deferred1_1 = ret[1];
+                return getStringFromWasm0(ret[0], ret[1]);
+            } finally {
+                wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+            }
+        }
+        /**
+         * The next chunk of at least `max_edges` edges, `undefined` at the end.
+         * @param {number} max_edges
+         * @returns {EdgeArrays | undefined}
+         */
+        next_chunk(max_edges) {
+            const ret = wasm.edgestream_next_chunk(this.__wbg_ptr, max_edges);
+            if (ret[2]) {
+                throw takeObject(ret[1]);
+            }
+            return ret[0] === 0 ? undefined : EdgeArrays.__wrap(ret[0]);
+        }
+        /**
+         * How many nodes the ids range over.
+         * @returns {number}
+         */
+        node_count() {
+            const ret = wasm.edgestream_node_count(this.__wbg_ptr);
+            return ret >>> 0;
+        }
+        /**
+         * Dense numbering: the file's node id of each dense id.
+         * @returns {Uint32Array | undefined}
+         */
+        nodes() {
+            const ret = wasm.edgestream_nodes(this.__wbg_ptr);
+            let v1;
+            if (ret[0] !== 0) {
+                v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+                wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+            }
+            return v1;
+        }
+    }
+    if (Symbol.dispose) EdgeStream.prototype[Symbol.dispose] = EdgeStream.prototype.free;
+    exports.EdgeStream = EdgeStream;
+
+    /**
      * A `.rete` opened **once** and kept resident, so a client (the playground's
      * cached/in-memory mode) can run many queries on a big file without re-copying
      * the whole buffer into wasm and re-decoding its dictionary on every call. The
@@ -54,6 +339,52 @@ let wasm_bindgen = (function(exports) {
             } finally {
                 wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
             }
+        }
+        /**
+         * The graph as a CSR (`direction`: `"out"` or `"in"`, `simple`).
+         * @param {string} options
+         * @returns {CsrArrays}
+         */
+        csr(options) {
+            const ptr0 = passStringToWasm0(options, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.graph_csr(this.__wbg_ptr, ptr0, len0);
+            if (ret[2]) {
+                throw takeObject(ret[1]);
+            }
+            return CsrArrays.__wrap(ret[0]);
+        }
+        /**
+         * The same edges in chunks (`EdgeStream.next_chunk(maxEdges)`), for a graph
+         * that should not be held whole. Dense numbering reads the index twice.
+         * @param {string} options
+         * @returns {EdgeStream}
+         */
+        edge_chunks(options) {
+            const ptr0 = passStringToWasm0(options, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.graph_edge_chunks(this.__wbg_ptr, ptr0, len0);
+            if (ret[2]) {
+                throw takeObject(ret[1]);
+            }
+            return EdgeStream.__wrap(ret[0]);
+        }
+        /**
+         * The edges as integer columns, no term decoded: every triple of the
+         * graph whose object is a node (not a literal). `options` is a JSON object
+         * (`predicates`, `graph`, `union`, `withPredicate`, `ids`: `"dense"` or
+         * `"dictionary"`). See `rete_core::edges` and docs/graph-algorithms.md.
+         * @param {string} options
+         * @returns {EdgeArrays}
+         */
+        edges(options) {
+            const ptr0 = passStringToWasm0(options, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.graph_edges(this.__wbg_ptr, ptr0, len0);
+            if (ret[2]) {
+                throw takeObject(ret[1]);
+            }
+            return EdgeArrays.__wrap(ret[0]);
         }
         /**
          * See [`file_layout`].
@@ -131,6 +462,39 @@ let wasm_bindgen = (function(exports) {
             return this;
         }
         /**
+         * How many nodes the file numbers: its own node ids are `0..node_count`.
+         * @returns {number}
+         */
+        node_count() {
+            const ret = wasm.graph_node_count(this.__wbg_ptr);
+            return ret >>> 0;
+        }
+        /**
+         * The terms of these file node ids, a JSON array (`null` for an unknown id).
+         * @param {Uint32Array} ids
+         * @returns {string}
+         */
+        node_terms(ids) {
+            let deferred3_0;
+            let deferred3_1;
+            try {
+                const ptr0 = passArray32ToWasm0(ids, wasm.__wbindgen_malloc);
+                const len0 = WASM_VECTOR_LEN;
+                const ret = wasm.graph_node_terms(this.__wbg_ptr, ptr0, len0);
+                var ptr2 = ret[0];
+                var len2 = ret[1];
+                if (ret[3]) {
+                    ptr2 = 0; len2 = 0;
+                    throw takeObject(ret[2]);
+                }
+                deferred3_0 = ptr2;
+                deferred3_1 = len2;
+                return getStringFromWasm0(ptr2, len2);
+            } finally {
+                wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+            }
+        }
+        /**
          * Plan running `query` as chunks split by the values of `var` — see
          * `rete_core::partition_plan`. JSON `{var, form, keys_query,
          * keys_from_where, offset, limit, dedupe}`, or an error saying why the
@@ -159,6 +523,25 @@ let wasm_bindgen = (function(exports) {
                 return getStringFromWasm0(ptr3, len3);
             } finally {
                 wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+            }
+        }
+        /**
+         * The terms of these predicate ids (1-based), a JSON array.
+         * @param {Uint32Array} ids
+         * @returns {string}
+         */
+        predicate_terms(ids) {
+            let deferred2_0;
+            let deferred2_1;
+            try {
+                const ptr0 = passArray32ToWasm0(ids, wasm.__wbindgen_malloc);
+                const len0 = WASM_VECTOR_LEN;
+                const ret = wasm.graph_predicate_terms(this.__wbg_ptr, ptr0, len0);
+                deferred2_0 = ret[0];
+                deferred2_1 = ret[1];
+                return getStringFromWasm0(ret[0], ret[1]);
+            } finally {
+                wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
             }
         }
         /**
@@ -286,6 +669,24 @@ let wasm_bindgen = (function(exports) {
             } finally {
                 wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
             }
+        }
+        /**
+         * The columns of a SELECT as node ids (`vars`, `nulls`, `ids`, `reason`,
+         * `union` in `options`).
+         * @param {string} query
+         * @param {string} options
+         * @returns {QueryColumns}
+         */
+        query_edges(query, options) {
+            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(options, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            const ret = wasm.graph_query_edges(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            if (ret[2]) {
+                throw takeObject(ret[1]);
+            }
+            return QueryColumns.__wrap(ret[0]);
         }
         /**
          * As [`query`], with explicit opt-in toggles: `reason` (OWL 2 QL
@@ -811,6 +1212,97 @@ let wasm_bindgen = (function(exports) {
     exports.QuadCursor = QuadCursor;
 
     /**
+     * The columns of a SELECT as node ids.
+     */
+    class QueryColumns {
+        static __wrap(ptr) {
+            const obj = Object.create(QueryColumns.prototype);
+            obj.__wbg_ptr = ptr;
+            QueryColumnsFinalization.register(obj, obj.__wbg_ptr, obj);
+            return obj;
+        }
+        __destroy_into_raw() {
+            const ptr = this.__wbg_ptr;
+            this.__wbg_ptr = 0;
+            QueryColumnsFinalization.unregister(this);
+            return ptr;
+        }
+        free() {
+            const ptr = this.__destroy_into_raw();
+            wasm.__wbg_querycolumns_free(ptr, 0);
+        }
+        /**
+         * Column `i`, in the order of `vars()`.
+         * @param {number} i
+         * @returns {Uint32Array}
+         */
+        column(i) {
+            const ret = wasm.querycolumns_column(this.__wbg_ptr, i);
+            if (ret[3]) {
+                throw takeObject(ret[2]);
+            }
+            var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+            wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+            return v1;
+        }
+        /**
+         * How many nodes the ids range over.
+         * @returns {number}
+         */
+        node_count() {
+            const ret = wasm.querycolumns_node_count(this.__wbg_ptr);
+            return ret >>> 0;
+        }
+        /**
+         * Dense numbering: the file's node id of each dense id.
+         * @returns {Uint32Array | undefined}
+         */
+        nodes() {
+            const ret = wasm.querycolumns_nodes(this.__wbg_ptr);
+            let v1;
+            if (ret[0] !== 0) {
+                v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+                wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+            }
+            return v1;
+        }
+        /**
+         * Null cells kept, or rows dropped.
+         * @returns {number}
+         */
+        nulls() {
+            const ret = wasm.querycolumns_nulls(this.__wbg_ptr);
+            return ret >>> 0;
+        }
+        /**
+         * Rows the query had.
+         * @returns {number}
+         */
+        query_rows() {
+            const ret = wasm.querycolumns_query_rows(this.__wbg_ptr);
+            return ret >>> 0;
+        }
+        /**
+         * The variables, a JSON array.
+         * @returns {string}
+         */
+        vars() {
+            let deferred1_0;
+            let deferred1_1;
+            try {
+                const ret = wasm.querycolumns_vars(this.__wbg_ptr);
+                deferred1_0 = ret[0];
+                deferred1_1 = ret[1];
+                return getStringFromWasm0(ret[0], ret[1]);
+            } finally {
+                wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+            }
+        }
+    }
+    if (Symbol.dispose) QueryColumns.prototype[Symbol.dispose] = QueryColumns.prototype.free;
+    exports.QueryColumns = QueryColumns;
+
+    /**
      * A **lazy, resumable cursor** over the quads of an open `.rete` — the engine
      * side of `for await (const [s, p, o, g] of graph.dump())` in the JS client.
      *
@@ -1015,6 +1507,52 @@ let wasm_bindgen = (function(exports) {
             }
         }
         /**
+         * The graph as a CSR (`direction`: `"out"` or `"in"`, `simple`).
+         * @param {string} options
+         * @returns {CsrArrays}
+         */
+        csr(options) {
+            const ptr0 = passStringToWasm0(options, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.remotegraph_csr(this.__wbg_ptr, ptr0, len0);
+            if (ret[2]) {
+                throw takeObject(ret[1]);
+            }
+            return CsrArrays.__wrap(ret[0]);
+        }
+        /**
+         * The same edges in chunks (`EdgeStream.next_chunk(maxEdges)`), for a graph
+         * that should not be held whole. Dense numbering reads the index twice.
+         * @param {string} options
+         * @returns {EdgeStream}
+         */
+        edge_chunks(options) {
+            const ptr0 = passStringToWasm0(options, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.remotegraph_edge_chunks(this.__wbg_ptr, ptr0, len0);
+            if (ret[2]) {
+                throw takeObject(ret[1]);
+            }
+            return EdgeStream.__wrap(ret[0]);
+        }
+        /**
+         * The edges as integer columns, no term decoded: every triple of the
+         * graph whose object is a node (not a literal). `options` is a JSON object
+         * (`predicates`, `graph`, `union`, `withPredicate`, `ids`: `"dense"` or
+         * `"dictionary"`). See `rete_core::edges` and docs/graph-algorithms.md.
+         * @param {string} options
+         * @returns {EdgeArrays}
+         */
+        edges(options) {
+            const ptr0 = passStringToWasm0(options, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.remotegraph_edges(this.__wbg_ptr, ptr0, len0);
+            if (ret[2]) {
+                throw takeObject(ret[1]);
+            }
+            return EdgeArrays.__wrap(ret[0]);
+        }
+        /**
          * See [`graph_names`].
          * @returns {string}
          */
@@ -1070,6 +1608,39 @@ let wasm_bindgen = (function(exports) {
             return this;
         }
         /**
+         * How many nodes the file numbers: its own node ids are `0..node_count`.
+         * @returns {number}
+         */
+        node_count() {
+            const ret = wasm.remotegraph_node_count(this.__wbg_ptr);
+            return ret >>> 0;
+        }
+        /**
+         * The terms of these file node ids, a JSON array (`null` for an unknown id).
+         * @param {Uint32Array} ids
+         * @returns {string}
+         */
+        node_terms(ids) {
+            let deferred3_0;
+            let deferred3_1;
+            try {
+                const ptr0 = passArray32ToWasm0(ids, wasm.__wbindgen_malloc);
+                const len0 = WASM_VECTOR_LEN;
+                const ret = wasm.remotegraph_node_terms(this.__wbg_ptr, ptr0, len0);
+                var ptr2 = ret[0];
+                var len2 = ret[1];
+                if (ret[3]) {
+                    ptr2 = 0; len2 = 0;
+                    throw takeObject(ret[2]);
+                }
+                deferred3_0 = ptr2;
+                deferred3_1 = len2;
+                return getStringFromWasm0(ptr2, len2);
+            } finally {
+                wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+            }
+        }
+        /**
          * See [`Graph::partition_plan`]. Reads the dictionary entries of the
          * query's constants and the resident tile directory — no tile data.
          * @param {string} query
@@ -1096,6 +1667,25 @@ let wasm_bindgen = (function(exports) {
                 return getStringFromWasm0(ptr3, len3);
             } finally {
                 wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+            }
+        }
+        /**
+         * The terms of these predicate ids (1-based), a JSON array.
+         * @param {Uint32Array} ids
+         * @returns {string}
+         */
+        predicate_terms(ids) {
+            let deferred2_0;
+            let deferred2_1;
+            try {
+                const ptr0 = passArray32ToWasm0(ids, wasm.__wbindgen_malloc);
+                const len0 = WASM_VECTOR_LEN;
+                const ret = wasm.remotegraph_predicate_terms(this.__wbg_ptr, ptr0, len0);
+                deferred2_0 = ret[0];
+                deferred2_1 = ret[1];
+                return getStringFromWasm0(ret[0], ret[1]);
+            } finally {
+                wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
             }
         }
         /**
@@ -1187,6 +1777,24 @@ let wasm_bindgen = (function(exports) {
             } finally {
                 wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
             }
+        }
+        /**
+         * The columns of a SELECT as node ids (`vars`, `nulls`, `ids`, `reason`,
+         * `union` in `options`).
+         * @param {string} query
+         * @param {string} options
+         * @returns {QueryColumns}
+         */
+        query_edges(query, options) {
+            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(options, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            const ret = wasm.remotegraph_query_edges(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            if (ret[2]) {
+                throw takeObject(ret[1]);
+            }
+            return QueryColumns.__wrap(ret[0]);
         }
         /**
          * As [`query`], with explicit opt-in toggles — see [`Graph::query_opts`].
@@ -3774,12 +4382,24 @@ let wasm_bindgen = (function(exports) {
         };
     }
 
+    const CsrArraysFinalization = (typeof FinalizationRegistry === 'undefined')
+        ? { register: () => {}, unregister: () => {} }
+        : new FinalizationRegistry(ptr => wasm.__wbg_csrarrays_free(ptr, 1));
+    const EdgeArraysFinalization = (typeof FinalizationRegistry === 'undefined')
+        ? { register: () => {}, unregister: () => {} }
+        : new FinalizationRegistry(ptr => wasm.__wbg_edgearrays_free(ptr, 1));
+    const EdgeStreamFinalization = (typeof FinalizationRegistry === 'undefined')
+        ? { register: () => {}, unregister: () => {} }
+        : new FinalizationRegistry(ptr => wasm.__wbg_edgestream_free(ptr, 1));
     const GraphFinalization = (typeof FinalizationRegistry === 'undefined')
         ? { register: () => {}, unregister: () => {} }
         : new FinalizationRegistry(ptr => wasm.__wbg_graph_free(ptr, 1));
     const QuadCursorFinalization = (typeof FinalizationRegistry === 'undefined')
         ? { register: () => {}, unregister: () => {} }
         : new FinalizationRegistry(ptr => wasm.__wbg_quadcursor_free(ptr, 1));
+    const QueryColumnsFinalization = (typeof FinalizationRegistry === 'undefined')
+        ? { register: () => {}, unregister: () => {} }
+        : new FinalizationRegistry(ptr => wasm.__wbg_querycolumns_free(ptr, 1));
     const QueryRowsFinalization = (typeof FinalizationRegistry === 'undefined')
         ? { register: () => {}, unregister: () => {} }
         : new FinalizationRegistry(ptr => wasm.__wbg_queryrows_free(ptr, 1));
@@ -3883,6 +4503,11 @@ let wasm_bindgen = (function(exports) {
         return result;
     }
 
+    function getArrayU32FromWasm0(ptr, len) {
+        ptr = ptr >>> 0;
+        return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+    }
+
     function getArrayU8FromWasm0(ptr, len) {
         ptr = ptr >>> 0;
         return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
@@ -3898,6 +4523,14 @@ let wasm_bindgen = (function(exports) {
 
     function getStringFromWasm0(ptr, len) {
         return decodeText(ptr >>> 0, len);
+    }
+
+    let cachedUint32ArrayMemory0 = null;
+    function getUint32ArrayMemory0() {
+        if (cachedUint32ArrayMemory0 === null || cachedUint32ArrayMemory0.byteLength === 0) {
+            cachedUint32ArrayMemory0 = new Uint32Array(wasm.memory.buffer);
+        }
+        return cachedUint32ArrayMemory0;
     }
 
     let cachedUint8ArrayMemory0 = null;
@@ -3925,6 +4558,13 @@ let wasm_bindgen = (function(exports) {
 
     function isLikeNone(x) {
         return x === undefined || x === null;
+    }
+
+    function passArray32ToWasm0(arg, malloc) {
+        const ptr = malloc(arg.length * 4, 4) >>> 0;
+        getUint32ArrayMemory0().set(arg, ptr / 4);
+        WASM_VECTOR_LEN = arg.length;
+        return ptr;
     }
 
     function passArray8ToWasm0(arg, malloc) {
@@ -4016,6 +4656,7 @@ let wasm_bindgen = (function(exports) {
         wasm = instance.exports;
         wasmModule = module;
         cachedDataViewMemory0 = null;
+        cachedUint32ArrayMemory0 = null;
         cachedUint8ArrayMemory0 = null;
         wasm.__wbindgen_start();
         return wasm;

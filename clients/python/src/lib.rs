@@ -12,6 +12,7 @@
 //! and rete-core's `parallel` feature (rayon, off on Pyodide) spreads a build's
 //! sorts and compression and a query's dictionary decodes across the machine.
 
+mod edges;
 #[cfg(not(target_os = "emscripten"))]
 mod local;
 mod readers;
@@ -449,6 +450,180 @@ impl Graph {
     #[getter]
     fn terms(&self) -> u64 {
         self.rete.header().term_count
+    }
+
+    // --- the graph as integers -----------------------------------------
+    //
+    // Arrays cross as little-endian `u32` bytes (see `edges.rs`); the pure-Python
+    // layer turns them into numpy arrays or memoryviews.
+
+    /// How many nodes the file numbers: the file's node ids are
+    /// `0..node_count`.
+    #[getter]
+    fn node_count(&self) -> u32 {
+        self.rete.dictionary().node_count()
+    }
+
+    /// The edges as integer columns: `(src, dst, pred, nodes, node_count,
+    /// missing_predicates, sorted_by_source)`, the arrays as `u32` bytes. See
+    /// `rete_core::edges`. `graph` is a list of named graphs, `union_default_graph`
+    /// the default graph merged with all of them; neither: the default graph.
+    #[pyo3(signature = (*, predicates=Vec::new(), graph=None, union_default_graph=false,
+                        with_predicate=false, dense=true, max_rows_held=None,
+                        max_fetch_bytes=None, timeout=None, max_result_rows=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn edges_raw<'py>(
+        &self,
+        py: Python<'py>,
+        predicates: Vec<String>,
+        graph: Option<Vec<String>>,
+        union_default_graph: bool,
+        with_predicate: bool,
+        dense: bool,
+        max_rows_held: Option<u64>,
+        max_fetch_bytes: Option<u64>,
+        timeout: Option<f64>,
+        max_result_rows: Option<u64>,
+    ) -> PyResult<edges::EdgesOut<'py>> {
+        let spec = edges::spec(
+            predicates,
+            edges::scope(graph, union_default_graph)?,
+            with_predicate,
+            edges::limits(max_rows_held, max_fetch_bytes, timeout, max_result_rows),
+        );
+        self.fresh_verdict();
+        let e = py
+            .detach(|| rete_core::edges::edges(&self.rete, &spec, edges::ids_space(dense)))
+            .map_err(edges::err)?;
+        self.incomplete_guard()?;
+        Ok(edges::edges_out(py, e, with_predicate))
+    }
+
+    /// A chunked read of the same edges (an `EdgeStream`): for a graph that
+    /// should not be held whole. Dense numbering reads the index twice.
+    #[pyo3(signature = (*, predicates=Vec::new(), graph=None, union_default_graph=false,
+                        with_predicate=false, dense=true, max_rows_held=None,
+                        max_fetch_bytes=None, timeout=None, max_result_rows=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn edge_stream(
+        &self,
+        py: Python<'_>,
+        predicates: Vec<String>,
+        graph: Option<Vec<String>>,
+        union_default_graph: bool,
+        with_predicate: bool,
+        dense: bool,
+        max_rows_held: Option<u64>,
+        max_fetch_bytes: Option<u64>,
+        timeout: Option<f64>,
+        max_result_rows: Option<u64>,
+    ) -> PyResult<edges::EdgeStream> {
+        let spec = edges::spec(
+            predicates,
+            edges::scope(graph, union_default_graph)?,
+            with_predicate,
+            edges::limits(max_rows_held, max_fetch_bytes, timeout, max_result_rows),
+        );
+        self.fresh_verdict();
+        let s = edges::EdgeStream::new(py, self.rete.clone(), spec, dense)?;
+        self.incomplete_guard()?;
+        Ok(s)
+    }
+
+    /// The graph as a CSR (a `CsrHandle`): row offsets and the other end of
+    /// each edge, built from the index without a comparison sort.
+    #[pyo3(signature = (*, predicates=Vec::new(), graph=None, union_default_graph=false,
+                        dense=true, direction="out", simple=false, max_rows_held=None,
+                        max_fetch_bytes=None, timeout=None, max_result_rows=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn csr_raw(
+        &self,
+        py: Python<'_>,
+        predicates: Vec<String>,
+        graph: Option<Vec<String>>,
+        union_default_graph: bool,
+        dense: bool,
+        direction: &str,
+        simple: bool,
+        max_rows_held: Option<u64>,
+        max_fetch_bytes: Option<u64>,
+        timeout: Option<f64>,
+        max_result_rows: Option<u64>,
+    ) -> PyResult<edges::CsrHandle> {
+        let spec = edges::spec(
+            predicates,
+            edges::scope(graph, union_default_graph)?,
+            false,
+            edges::limits(max_rows_held, max_fetch_bytes, timeout, max_result_rows),
+        );
+        let opts = edges::csr_opts(dense, direction, simple)?;
+        self.fresh_verdict();
+        let csr = py
+            .detach(|| rete_core::edges::csr(&self.rete, &spec, opts))
+            .map_err(edges::err)?;
+        self.incomplete_guard()?;
+        Ok(edges::CsrHandle { csr })
+    }
+
+    /// The columns of a SELECT as node ids: `(vars, columns, nodes,
+    /// node_count, query_rows, nulls)`. See `rete_core::edges::query_edges`.
+    #[pyo3(signature = (query, *, vars=Vec::new(), nulls="error", dense=true, reason=false,
+                        union_default_graph=false, max_rows_held=None, max_fetch_bytes=None,
+                        timeout=None, max_result_rows=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn query_edges_raw<'py>(
+        &self,
+        py: Python<'py>,
+        query: &str,
+        vars: Vec<String>,
+        nulls: &str,
+        dense: bool,
+        reason: bool,
+        union_default_graph: bool,
+        max_rows_held: Option<u64>,
+        max_fetch_bytes: Option<u64>,
+        timeout: Option<f64>,
+        max_result_rows: Option<u64>,
+    ) -> PyResult<edges::QueryOut<'py>> {
+        let opts = QueryOpts {
+            reason,
+            union_default_graph,
+            limits: edges::limits(max_rows_held, max_fetch_bytes, timeout, max_result_rows),
+            ..QueryOpts::default()
+        };
+        let out = edges::query(py, &self.rete, query, vars, nulls, dense, opts)?;
+        self.incomplete_guard()?;
+        Ok(out)
+    }
+
+    /// The terms of these node ids (file ids, `u32` bytes), `None` for an id
+    /// the file does not have. Only the dictionary chunks the ids are in are
+    /// read.
+    #[pyo3(signature = (ids, *, max_fetch_bytes=None, timeout=None))]
+    fn node_terms(
+        &self,
+        py: Python<'_>,
+        ids: &[u8],
+        max_fetch_bytes: Option<u64>,
+        timeout: Option<f64>,
+    ) -> PyResult<Vec<Option<String>>> {
+        let ids = edges::ids_of(ids)?;
+        let limits = edges::limits(None, max_fetch_bytes, timeout, None);
+        self.fresh_verdict();
+        let out = py
+            .detach(|| rete_core::edges::node_terms(&self.rete, &ids, limits))
+            .map_err(edges::err)?;
+        self.incomplete_guard()?;
+        Ok(out)
+    }
+
+    /// The terms of these predicate ids (1-based, `u32` bytes).
+    fn predicate_terms(&self, py: Python<'_>, ids: &[u8]) -> PyResult<Vec<Option<String>>> {
+        let ids = edges::ids_of(ids)?;
+        self.fresh_verdict();
+        let out = py.detach(|| rete_core::edges::predicate_terms(&self.rete, &ids));
+        self.incomplete_guard()?;
+        Ok(out)
     }
 
     fn __repr__(&self) -> String {
@@ -1100,6 +1275,8 @@ fn federate(
 #[pymodule(gil_used = true)]
 fn _rete(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Graph>()?;
+    m.add_class::<edges::CsrHandle>()?;
+    m.add_class::<edges::EdgeStream>()?;
     m.add("BusyError", m.py().get_type::<BusyError>())?;
     #[cfg(not(target_os = "emscripten"))]
     m.add_class::<local::LocalGraph>()?;
