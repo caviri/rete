@@ -1503,13 +1503,21 @@ build's own messages. The fields are stable:</p>
 <p>On Unix the bar reads stderr through a pipe so that other lines land above it;
 elsewhere they may land on the bar's line.</p>
 <h2 id="validating">Validating</h2>
-<h3 id="rete-validate-inputs---format-ntnqttl---strict---quoted-triple-syntax-rdf12rdf-star"><code>rete validate &lt;inputs…&gt; [--format nt|nq|ttl] [--strict] [--quoted-triple-syntax rdf12|rdf-star]</code></h3>
+<h3 id="rete-validate-inputs---format-ntnqttl---strict---quoted-triple-syntax-rdf12rdf-star---memory-budget-mb-n"><code>rete validate &lt;inputs…&gt; [--format nt|nq|ttl] [--strict] [--quoted-triple-syntax rdf12|rdf-star] [--memory-budget-mb N]</code></h3>
 <p>Parse RDF input(s) without building, to check they are well-formed
 N-Triples/N-Quads/Turtle. Reports statement and named-graph counts, or exits
 non-zero with a precise parse error (file, line, column).</p>
 <pre><code class="language-sh">rete validate data.ttl
 curl -s https://host/data.nt | rete validate - --format nt
 </code></pre>
+<p><code>validate</code> reads the input once and keeps counters, so its memory does not grow
+with the input: about 10 MB for 50 million statements, gzipped or not. The only
+thing that can grow is the set of distinct named graph names it counts. That
+count is exact; the set spills to disk when it passes <code>--memory-budget-mb</code>
+(default 512, spill in <code>--tmp-dir</code>, default the system temporary directory), so
+a file with millions of graphs still validates in a small budget. A JSON-LD or
+YAML-LD document is the exception: it is expanded whole and needs the memory for
+that. <code>--progress</code> shows where a long run is, as on <a href="#progress"><code>build</code></a>.</p>
 <p>It also reports <strong>invalid IRIs</strong>, because "it parses" and "it is valid RDF" are
 different claims and only the second one predicts whether a dump will load
 anywhere else. <code>--strict</code> turns the report into a non-zero exit.</p>
