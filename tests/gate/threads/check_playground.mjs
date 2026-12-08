@@ -23,10 +23,16 @@ const servers = [];
 const serve = (args) => servers.push(spawn(process.execPath, [join(HERE, "server.mjs"), ...args], { stdio: ["ignore", "ignore", "inherit"] }));
 const Q = `PREFIX x: <http://ex/> SELECT ?c (COUNT(?e) AS ?n) WHERE { ?e x:cat ?c } GROUP BY ?c ORDER BY ?c`;
 
+// A grouped query joined to a SERVICE endpoint (server.mjs answers POST /sparql): the
+// block is a sync XHR from the engine's worker, and the query must not fan out.
+const svcQ = (port) => `PREFIX x: <http://ex/> SELECT ?lab (COUNT(?e) AS ?n) WHERE { ?e x:cat ?c . SERVICE <http://127.0.0.1:${port}/sparql> { ?c <http://ex/lab> ?lab } } GROUP BY ?lab ORDER BY ?lab`;
+
 async function visit(browser, port, { on = false } = {}) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   const errors = [];
+  const threadAssets = [];
+  page.on("request", (r) => { if (/rete_wasm_threads/.test(r.url())) threadAssets.push(r.url().split("/").pop()); });
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
   if (on) await page.addInitScript(() => { try { localStorage.setItem("threadsMode", "auto"); } catch (e) { /* none */ } });
   await page.goto(`http://127.0.0.1:${port}/docs/playground.html#url=${encodeURIComponent(`http://127.0.0.1:${port}/data/ev.rete`)}&mode=sparql`, { waitUntil: "domcontentloaded" });
@@ -34,11 +40,15 @@ async function visit(browser, port, { on = false } = {}) {
   await page.waitForTimeout(2000);
   await page.evaluate((q) => window.PlaygroundEditor.setText("q", q), Q);
   const out = await runWithRetry(page, { steps: 60 });
-  const info = await page.evaluate(() => window.__reteEngineInfo());
   const table = await page.evaluate(() => Array.from(document.querySelectorAll("#out table tbody tr")).map((r) => r.textContent.replace(/\s+/g, " ").trim()));
+  // The same page, a second query: a SERVICE block (the engine's own XHR, off the pool).
+  await page.evaluate((q) => window.PlaygroundEditor.setText("q", q), svcQ(port));
+  const svcOut = await runWithRetry(page, { steps: 60 });
+  const svcTable = await page.evaluate(() => Array.from(document.querySelectorAll("#out table tbody tr")).map((r) => r.textContent.replace(/\s+/g, " ").trim()));
+  const info = await page.evaluate(() => window.__reteEngineInfo());
   const settings = await page.evaluate(() => (document.getElementById("threadsInfo") || {}).textContent || "");
   await ctx.close();
-  return { out, info, table, settings, errors };
+  return { out, info, table, settings, errors, svcOut, svcTable, threadAssets };
 }
 
 async function main() {
@@ -56,8 +66,15 @@ async function main() {
     report.off = { info: off.info, settings: off.settings.slice(0, 200) };
     for (const [name, v] of [["isolated", iso], ["plain", plain], ["off", off]]) {
       t.ok(`${name}: the query returned rows`, v.out.rows > 0, JSON.stringify(v.out).slice(0, 160));
+      t.ok(`${name}: the SERVICE query returned rows`, v.svcOut.rows > 0 && v.svcTable.length > 0, JSON.stringify(v.svcOut).slice(0, 160));
       t.deepEqual(`${name}: no page errors`, v.errors, []);
     }
+    t.deepEqual("the isolated and the plain page agree on the SERVICE query", iso.svcTable, plain.svcTable);
+    t.deepEqual("the setting and the plain page agree on the SERVICE query", off.svcTable, plain.svcTable);
+    // Opt-in: only the page that asked, on an isolated host, fetches the threaded files.
+    t.ok("isolated, setting on: the threaded files were fetched", iso.threadAssets.length > 0, JSON.stringify(iso.threadAssets));
+    t.deepEqual("plain, setting on: the threaded files were never fetched", plain.threadAssets, []);
+    t.deepEqual("isolated, setting untouched: the threaded files were never fetched", off.threadAssets, []);
     t.equal("isolated: the page is cross-origin isolated", iso.info.isolated, true);
     t.equal("isolated: the threaded engine is running", iso.info.running && iso.info.running.variant, "threads");
     t.ok("isolated: more than one thread", iso.info.running && iso.info.running.threads > 1);

@@ -3559,7 +3559,7 @@ self.onmessage = function (e) {
         ? "Firefox (its WebAssembly engine traps on large graphs)"
         : "";
     if (threadsDecision().use) {
-      info.innerHTML = "Not used while the threaded engine is on (see <b>Threads</b> below): its threads read concurrently themselves.";
+      info.innerHTML = "Only for queries the threaded engine does not cut into slices (see <b>Threads</b> below): the slices of a grouped query read from their own threads.";
       return;
     }
     info.innerHTML = state.asyncReadsOn
