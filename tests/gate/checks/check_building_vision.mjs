@@ -1,5 +1,5 @@
-// The VISION MODES of the FZK-Haus viewer (docs/building/vision.js, vision-modes.js, vision-extras.js, vision-ui.js, vision-boot.js): the whole house repainted by one quantity (Thermal, Noise,
-// Air), see-through, the storeys as layers, with a HUD.
+// The VISION MODES of the FZK-Haus viewer (docs/building/vision.js, vision-modes.js, vision-results.js, vision-extras.js, vision-ui.js, vision-boot.js): the whole house repainted by one quantity
+// (Thermal, Noise, Air, and Wind and Structure while their results exist), see-through, the storeys as layers, with a HUD.
 // Checked: nothing is made before a mode is first used (the stand-in, no HUD, the default view's draw calls under the budget); each mode switches on with real input (the key B, the chip and its
 // menu, the HUD's own buttons, the View menu) and the picture changes; the colour of the floor of two rooms with different values is the colour of the legend's palette at the model's value
 // (the inferno ramp in Thermal, viridis in Noise, the data's own CO2 thresholds in Air); readPixels on a floor equals the legend colour; Thermal is not one colour; the noise ramp rises in lightness; the legend names the unit and the range and the tag says SIMULATED or ESTIMATED; Normal comes back
@@ -8,7 +8,7 @@
 // when no source is on and under prefers-reduced-motion, and an idle page draws no frame; the section cut and X-ray combine; a mode registered by another module appears in the switch, the
 // menu and the palette; Spanish and German; a phone width keeps the controls on screen; the first use allocates little (geometries, textures) and no page error. Screenshots of each mode:
 // tests/gate/.cache/vision/.
-// Usage: PGPORT=8090 FZK_SYSTEMS_DIR=... FZK_LAND_DIR=... node check_building_vision.mjs   (about 3 minutes)
+// Usage: PGPORT=8090 FZK_SYSTEMS_DIR=... FZK_LAND_DIR=... node check_building_vision.mjs   (about 4 minutes)
 import { launchBrowser } from "./_browser.mjs";
 import { routeFzkData, FZK_ARGS, DRAW_CALL_BUDGET, readSystemsJson } from "./_fzk_data.mjs";
 import { mkdirSync } from "node:fs";
@@ -74,6 +74,13 @@ const canvasHash = () => {
 };
 // CIE lightness L* of an sRGB colour (0 to 255 a channel)
 const lstar = ([r, g, b]) => { const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }, Y = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b); return Y > 0.008856 ? 116 * Math.cbrt(Y) - 16 : 903.3 * Y; };
+// where two screenshots differ: the bounding box of the differing pixels and how many (decoded in the page), so a failure names the element that changed
+const diffBox = (a, b) => page.evaluate(async ([x, y]) => {
+  const dec = async (b64) => { const bm = await createImageBitmap(await (await fetch("data:image/png;base64," + b64)).blob()), c = new OffscreenCanvas(bm.width, bm.height), g = c.getContext("2d"); g.drawImage(bm, 0, 0); return g.getImageData(0, 0, bm.width, bm.height); };
+  const A = await dec(x), B = await dec(y); let n = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, worst = 0;
+  for (let i = 0; i < A.data.length; i += 4) { const d = Math.abs(A.data[i] - B.data[i]) + Math.abs(A.data[i + 1] - B.data[i + 1]) + Math.abs(A.data[i + 2] - B.data[i + 2]); if (d) { n++; const px = (i / 4) % A.width, py = Math.floor(i / 4 / A.width); x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py); worst = Math.max(worst, d); } }
+  return { differing: n, box: n ? [x0 + 340, y0 + 60, x1 + 340, y1 + 60] : null, worst };
+}, [a.toString("base64"), b.toString("base64")]);
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const cosine = (a, b) => (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b) || 1);
 // a pixel is "the palette colour at the value" when it points the same way in colour space (the room's glow and the ghost sheets over the floor only add light of the same hue) and is not much darker
@@ -103,7 +110,15 @@ await ev(() => window.reteBuilding.vision.setFx({ scan: false })); await wait(50
 const th = await ev(() => { const A = window.reteBuilding, v = A.vision; return { mode: v.mode(), body: document.body.classList.contains("vision"), hud: !document.getElementById("visionHud").hidden, tag: document.querySelector("#visionHud .vh-tag").textContent, lt: document.querySelector("#visionHud .vh-lt").textContent, legend: v.legend(), info: v.info(), stub: v.stub, modes: v.modes().map((m) => m.id) }; });
 check(th.mode === "thermal" && th.body && th.hud && th.stub === false, "B switches Thermal on and shows the HUD: " + JSON.stringify([th.mode, th.body, th.hud]));
 check(/ESTIMATED/.test(th.tag) && /°C|°F/.test(th.lt), "the thermal tag says ESTIMATED and the legend its unit: " + th.tag + " / " + th.lt);
-check(["normal", "thermal", "noise", "air"].every((m) => th.modes.includes(m)), "the modes are normal, thermal, noise, air: " + th.modes);
+check(["normal", "thermal", "noise", "air", "wind", "structure"].every((m) => th.modes.includes(m)), "the modes are normal, thermal, noise, air, wind, structure: " + th.modes);
+// Wind and Structure exist only with their result: before one is run the chip is disabled with a hint that says what to run first
+const late0 = await ev(() => { const v = window.reteBuilding.vision; const o = {}; for (const id of ["wind", "structure"]) { const m = v.modes().find((x) => x.id === id), b = document.querySelector("#visionHud [data-mode=" + id + "]"); o[id] = { available: m.available, why: m.why, disabled: !!(b && b.disabled), title: b && b.title }; } return o; });
+check(["wind", "structure"].every((id) => late0[id].available === false && late0[id].disabled && /^run the /.test(late0[id].why) && late0[id].title === late0[id].why), "before a result exists the Wind and Structure chips are disabled with a hint to run it first: " + JSON.stringify(late0));
+const setErr = await ev(async () => { try { await window.reteBuilding.vision.setMode("wind"); return null; } catch (e) { return String(e.message); } });
+check(/Wind/.test(setErr || "") && /run the wind/.test(setErr || ""), "setMode('wind') without a result is refused with the hint: " + setErr);
+// the legend names the colour of "not modelled" and it is the colour the picture uses for what has no value
+const nd = await ev(() => { const v = window.reteBuilding.vision, L = v.legend(), s = document.querySelector("#visionHud .vh-nd"); return { text: L.noData, colour: L.noDataColour, shown: s && s.innerText.trim(), swatch: s && getComputedStyle(s.querySelector("i")).backgroundColor }; });
+check(nd.text === "not modelled" && nd.shown === "not modelled" && nd.swatch === "rgb(" + nd.colour.join(", ") + ")", "the legend has a swatch for 'not modelled': " + JSON.stringify(nd));
 check(th.info.cost && th.info.cost.calls > 0 && th.info.cost.calls < 500, "a vision frame draws a few hundred calls at most: " + JSON.stringify(th.info.cost));
 notes.thermalCost = th.info.cost;
 // the house is not one colour: the surfaces of the house (walls, windows, floors, roof, doors) span at least a third of the legend between their 5th and 95th percentile, and no eighth of the legend holds most of them
@@ -172,7 +187,18 @@ check(lvQuiet[WOHNEN] == null && lvQuiet[BAD] == null && Math.hypot(...nQuiet.w)
 if (lv[BAD] != null) { const wantBadTv = await ev((v) => window.reteBuilding.vision.colourFor(v), lv[BAD]); check(likeColour(nTv.b, wantBadTv), "the bath with the television on (" + lv[BAD].toFixed(1) + " dB(A) through the walls) is the palette colour " + JSON.stringify(wantBadTv) + ": " + JSON.stringify(nTv.b)); }
 check(lv[WOHNEN] > lv[BAD] + 5, "the living room is the loudest (the model's own numbers): " + [lv[WOHNEN], lv[BAD]].join(" "));
 check(lstar(nTv.w) > lstar(nQuiet.w) + 25 && lstar(nTv.w) > lstar(nTv.b), "loud is light and quiet is dark (the ramp rises in lightness): " + JSON.stringify([nTv.w, nQuiet.w, nTv.b]));
-check(noiseLeg.unit === "dB(A)" && noiseLeg.tag === "simulated" && noiseLeg.range[0] === 20 && noiseLeg.range[1] === 80, "the noise legend is in dB(A), 20 to 80, tagged simulated: " + JSON.stringify([noiseLeg.unit, noiseLeg.tag, noiseLeg.range]));
+check(noiseLeg.unit === "dB(A)" && noiseLeg.tag === "simulated", "the noise legend is in dB(A), tagged simulated: " + JSON.stringify([noiseLeg.unit, noiseLeg.tag]));
+// the range is automatic by default: robust percentiles of the levels shown, at least 15 dB, holding every level of the rooms with a value; the fixed 20 to 80 is the other choice
+const levels = Object.values(lv).filter((x) => x != null);
+check(noiseLeg.auto === true && noiseLeg.range[1] - noiseLeg.range[0] >= 15 && noiseLeg.range[0] <= Math.min(...levels) + 0.5 && noiseLeg.range[1] >= Math.max(...levels) - 0.5 && noiseLeg.range[1] - noiseLeg.range[0] < 60, "the noise range is automatic (at least 15 dB, round the levels " + Math.min(...levels).toFixed(1) + " to " + Math.max(...levels).toFixed(1) + "): " + JSON.stringify(noiseLeg.range));
+check(JSON.stringify(noiseLeg.preset) === "[20,80]" && noiseLeg.ticks.length === 5, "the noise legend offers the fixed 20 to 80 and has five ticks: " + JSON.stringify([noiseLeg.preset, noiseLeg.ticks]));
+const noisePx = await ev(PIXEL, [WOHNEN]);
+await ev(() => window.reteBuilding.vision.lockRange(true, [20, 80])); await wait(700);
+const fixedLeg = await ev(() => window.reteBuilding.vision.legend()), fixedPx = await ev(PIXEL, [WOHNEN]);
+check(fixedLeg.range[0] === 20 && fixedLeg.range[1] === 80 && fixedLeg.atPreset === true && fixedLeg.auto === false, "the second range option fixes the noise scale at 20 to 80: " + JSON.stringify([fixedLeg.range, fixedLeg.atPreset]));
+check(dist(fixedPx.rgb, noisePx.rgb) > 25, "with the fixed range the living room is painted differently (the automatic range spreads the rooms, 20 to 80 does not): " + JSON.stringify([noisePx.rgb, fixedPx.rgb]));
+await ev(() => window.reteBuilding.vision.lockRange(false)); await wait(600);
+notes.noiseRange = { auto: noiseLeg.range, levels: [Math.min(...levels), Math.max(...levels)] };
 const rings = await ev(() => { const v = window.reteBuilding.vision; return { sources: v.def("noise").emitters().map((e) => ({ id: e.id, rings: e.rings.length, text: e.text })) }; });
 check(rings.sources.some((s) => /sound-tv-set/.test(s.id) && s.rings >= 1), "the television that is on is an emitter with rings: " + JSON.stringify(rings));
 check((await ev(() => window.reteBuilding.isAnimating())) === true, "while a source is on the rings animate (a ticker is running)");
@@ -259,6 +285,49 @@ const atticHit = await ev(() => { const A = window.reteBuilding, r = A.systems.r
 check(!atticHit || atticHit.outside || (atticHit.what && !/Dach|attic|Galerie/i.test(atticHit.room || "")), "with the ground floor alone the attic is not there to be hit: " + JSON.stringify(atticHit));
 await ev(() => window.reteBuilding.vision.setStorey("all"));
 
+// ---- 4b. the cellar layer: one room under the whole footprint, its columns and beams, the outside stairwell and door, the reservoir set. The cellar is not in the thermal, CO2 and
+// acoustics models: in those three modes it has NO value (the "not modelled" grey), never a made up reading.
+step("4b cellar layer");
+const cel = await ev(async () => {
+  const A = window.reteBuilding, v = A.vision, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), o = {};
+  await v.setMode("thermal"); v.setStorey("cellar"); v.setExplode(0.55); await sleep(1500);
+  const st = v.state(), X = st.extras.state, cs = X.cellarStruct, st0 = A.basement.stair();
+  o.rooms = A.basement.rooms().map((r) => [r.id, Math.round(r.area)]);
+  o.volumes = X.vols.filter((x) => x.g === -1).map((x) => [x.guid, x.mesh.visible]);
+  o.struct = cs ? { kinds: [...new Set(cs.pieces.map((p) => p.kind))], treads: cs.pieces.filter((p) => p.kind === "tread").length, columns: cs.pieces.filter((p) => p.kind === "column").length, beams: cs.pieces.filter((p) => p.kind === "beam").length, shown: cs.meshes.map((m) => m.visible) } : null;
+  o.stairTreads = (st0.treads || []).length;
+  const thingTexel = (id) => st.meta.findIndex((m) => m && m.kind === "thing" && m.thing === id);
+  const probe = (id) => { const i = thingTexel(id); return i < 0 ? "no texel" : Number.isFinite(v.texelValue(i)) ? v.texelValue(i) : null; };
+  o.things = {}; for (const mode of ["thermal", "noise", "air"]) { await v.setMode(mode); await sleep(700); o.things[mode] = Object.fromEntries(["res-tank", "res-pump", "res-vessel", "cellar-door"].map((id) => [id, probe(id)])); o[mode + "Values"] = v.values().filter((r) => A.basement.has(r.id) || r.id === "cellar").map((r) => [r.id, r.value, r.text]); o[mode + "RoomValue"] = v.def(mode).roomValue("cellar"); }
+  await v.setMode("thermal"); await sleep(600);
+  v.setStorey("ground"); await sleep(700); o.hiddenWithGround = cs ? cs.meshes.map((m) => m.visible) : null;
+  v.setStorey("cellar"); await sleep(700);
+  return o;
+});
+check(cel.rooms.length === 1 && cel.rooms[0][0] === "cellar" && cel.rooms[0][1] === 107 && cel.volumes.length === 1 && cel.volumes[0][1] === true, "the Cellar layer shows the one cellar room of 107 m2 (not two rooms): " + JSON.stringify([cel.rooms, cel.volumes]));
+check(cel.struct && ["wall", "floor-slab", "ceiling-slab", "column", "beam", "stair-wall", "tread"].every((k) => cel.struct.kinds.includes(k)) && cel.struct.columns === 7 && cel.struct.beams === 5 && cel.struct.treads === cel.stairTreads && cel.struct.treads >= 14 && cel.struct.shown.every(Boolean), "the Cellar layer draws the walls, slabs, 7 columns, 5 beams, the stairwell and its " + cel.stairTreads + " treads: " + JSON.stringify(cel.struct));
+check(cel.hiddenWithGround && cel.hiddenWithGround.every((x) => x === false), "the ground floor alone hides the cellar's structure: " + JSON.stringify(cel.hiddenWithGround));
+for (const mode of ["thermal", "noise", "air"]) {
+  check(cel[mode + "RoomValue"] === null && cel[mode + "Values"].every(([, v]) => v === null) && cel[mode + "Values"].length >= 1, mode + ": the cellar room has no value (no model), not an assumed one: " + JSON.stringify([cel[mode + "RoomValue"], cel[mode + "Values"]]));
+  check(Object.values(cel.things[mode]).every((x) => x === null || x === "no texel"), mode + ": the reservoir tank, pump, vessel and the cellar door have no value: " + JSON.stringify(cel.things[mode]));
+}
+check(!/hatch|trapdoor|Luke/i.test(JSON.stringify([cel, await ev(() => window.reteBuilding.vision.storeys())])), "nothing in the vision answers names the removed hatch");
+// from above with only the cellar shown the structure is drawn: the footprint holds lit pixels (walls, columns, beams) and so does the stairwell (its walls and treads)
+await ev(TOP);
+const cpx = await ev(() => {
+  const A = window.reteBuilding, v = A.vision, cv = A.renderer.domElement, B = A.basement.rooms()[0], S = A.basement.stair(), well = S.rectOuter || (S.terrainOpening && S.terrainOpening.rect);
+  v.setStorey("cellar"); v.setExplode(0); A.renderNow();
+  const c2 = document.createElement("canvas"); c2.width = cv.width; c2.height = cv.height; const g = c2.getContext("2d"); g.drawImage(cv, 0, 0);
+  const lit = (x0, y0, x1, y1, z) => { const P = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => A.camera.position.clone().set(x, y, z).project(A.camera)), xs = P.map((p) => (p.x * 0.5 + 0.5) * cv.width), ys = P.map((p) => (-p.y * 0.5 + 0.5) * cv.height);
+    const a = Math.max(0, Math.floor(Math.min(...xs))), b = Math.max(0, Math.floor(Math.min(...ys))), w = Math.min(cv.width, Math.ceil(Math.max(...xs))) - a, h = Math.min(cv.height, Math.ceil(Math.max(...ys))) - b, d = g.getImageData(a, b, w, h).data; let n = 0, mean = 0;
+    for (let i = 0; i < d.length; i += 4) { const m = Math.max(d[i], d[i + 1], d[i + 2]); if (m > 40) n++; mean += m; } return { lit: n, of: d.length / 4, mean: +(mean / (d.length / 4)).toFixed(1) }; };
+  return { foot: lit(B.box[0], B.box[1], B.box[3], B.box[4], B.floorZ), well: well ? lit(well[0], well[1], well[2], well[3], -1.5) : null, wellRect: well };
+});
+check(cpx.foot.lit > 3000 && cpx.well && cpx.well.lit > 120, "seen from above the Cellar layer is drawn over the whole footprint and over the stairwell: " + JSON.stringify(cpx));
+await page.screenshot({ path: SHOTS + "cellar-thermal.png" });
+await ev(BACK);
+await ev(async () => { const A = window.reteBuilding; A.vision.setStorey("all"); A.vision.setExplode(0); await A.vision.setMode("air"); await new Promise((r) => setTimeout(r, 600)); });
+
 // ---- 5. the section cut and X-ray combine
 step("5 section and x-ray");
 const c0 = await ev(canvasHash);
@@ -286,6 +355,27 @@ await ev(() => window.reteBuilding.vision.setMode("normal")); await wait(800);
 const idleOff = await ev(async () => { const A = window.reteBuilding, f0 = A.frameCount; await new Promise((r) => setTimeout(r, 1200)); return [f0, A.frameCount, A.isAnimating()]; });
 check(idleOff[0] === idleOff[1] && idleOff[2] === false, "back in Normal the page is idle again: " + JSON.stringify(idleOff));
 
+// ---- 6b. what a vision mode costs with the view still: the steady frame (nothing changed) at most 3 times the normal frame, the draw calls within twice the budget, and a frame that recolours
+// (a value changed) well under a second's tenth. Timed with the GPU finished, the median of 30 frames.
+step("6b steady frame cost");
+const cost = await ev(async () => {
+  const A = window.reteBuilding, v = A.vision, gl = A.renderer.getContext(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), o = {};
+  const med = (t) => { t.sort((a, b) => a - b); return +t[t.length >> 1].toFixed(2); };
+  const steady = (n = 30) => { const t = []; for (let i = 0; i < n; i++) { const t0 = performance.now(); A.renderNow(); gl.finish(); t.push(performance.now() - t0); } return { median: med(t), calls: A.renderer.info.render.calls }; };
+  const recolour = (n = 8) => { const t = []; for (let i = 0; i < n; i++) { v.dirty(); const t0 = performance.now(); A.renderNow(); gl.finish(); t.push(performance.now() - t0); } return med(t); };
+  await v.setMode("normal"); await sleep(900); o.normal = steady();
+  for (const m of ["thermal", "noise", "air"]) { await v.setMode(m); await sleep(1300); o[m] = steady(); o[m].recolour = recolour(); await sleep(700); o[m].idleFrames = await (async () => { const f0 = A.frameCount; await sleep(1200); return A.frameCount - f0; })(); }
+  await v.setMode("normal"); await sleep(700);
+  return o;
+});
+for (const m of ["thermal", "noise", "air"]) {
+  check(cost[m].median <= 3 * cost.normal.median, m + ": the steady frame (" + cost[m].median + " ms) is at most 3 times the normal one (" + cost.normal.median + " ms)");
+  check(cost[m].calls <= 2 * DRAW_CALL_BUDGET, m + ": the steady frame draws " + cost[m].calls + " calls, at most twice the budget of " + DRAW_CALL_BUDGET);
+  check(cost[m].recolour < 100, m + ": a frame that recolours the house (values changed) takes " + cost[m].recolour + " ms, under 100");
+}
+check(cost.thermal.idleFrames === 0 && cost.air.idleFrames === 0, "Thermal and Air draw no frame when nothing changes: " + JSON.stringify([cost.thermal.idleFrames, cost.air.idleFrames]));
+notes.cost = cost;
+
 // ---- 7. Normal is the normal picture again
 step("7 normal comes back");
 await ev(QUIET, [doorGuids, winSchlaf.guid]);   // the states the page had when the first picture was taken: the window and the doors shut, nothing on
@@ -293,8 +383,67 @@ await ev(() => { window.reteBuilding.requestRender(); return new Promise((r) => 
 await page.mouse.move(5, 5); await wait(300);
 const after = await page.screenshot({ clip: { x: 340, y: 60, width: 1050, height: 740 } }), afterHash = await ev(canvasHash), post = await ev(() => { const A = window.reteBuilding; A.renderNow(); return { calls: A.renderer.info.render.calls, override: A.scene.overrideMaterial === null, hidden: A.scene.children.filter((c) => c.name === "land" || c.name === "scenery").every((c) => c.visible), mem: { ...A.renderer.info.memory }, hud: document.getElementById("visionHud").hidden, body: document.body.classList.contains("vision") }; });
 check(afterHash === normalHash, "Normal comes back pixel-identical on the canvas: " + normalHash + " vs " + afterHash);
-check(after.equals(normalShot), "Normal comes back pixel-identical in a screenshot of the page");
+const shotsEqual = after.equals(normalShot);
+if (!shotsEqual) { const { writeFileSync } = await import("node:fs"); writeFileSync(SHOTS + "normal-before.png", normalShot); writeFileSync(SHOTS + "normal-after.png", after); }
+check(shotsEqual, "Normal comes back pixel-identical in a screenshot of the page" + (shotsEqual ? "" : ": " + JSON.stringify(await diffBox(normalShot, after)) + " (tests/gate/.cache/vision/normal-before.png and normal-after.png)"));
 check(post.calls === pre.calls && post.override && post.hidden && post.hud && !post.body, "Normal draws the calls it drew before (" + pre.calls + " vs " + post.calls + "), no override material is left, the scenery is back, the HUD is hidden: " + JSON.stringify(post));
+
+// ---- 7b. Wind and Structure: modes that exist only while the result of their pane does. A wind run and a structural run are made, then each is painted on the house with its own palette.
+step("7b wind and structure");
+const wnd = await page.evaluate(async () => {
+  const A = window.reteBuilding, v = A.vision, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), o = {};
+  const W = (await import("/building/wind.js")).initWind(); W.setConditions({ follow: false, speed: 6, fromDeg: 270, quality: "low" }); await W.run({});
+  const C = await import("/building/wind-colors.js"), V = await import("/building/wind-view.js");
+  o.available = v.modes().find((m) => m.id === "wind").available; o.chip = !document.querySelector("#visionHud [data-mode=wind]").disabled;
+  await v.setMode("wind"); await sleep(1200);
+  const L = v.legend(), st = v.state(), E = W.evaluation();
+  o.legend = { unit: L.unit, tag: L.tag, range: L.range, title: L.title, noData: L.noData, first: L.ramp[0], last: L.ramp[L.ramp.length - 1], ticks: L.ticks.map((x) => x.text) };
+  o.palette = { first: C.lut("cp", 0).map(Math.round), last: C.lut("cp", 1).map(Math.round), range: V.CP_RANGE };
+  const texelOf = (id) => st.meta.findIndex((m) => m && m.kind === "surface" && m.face === "out" && m.element === id);
+  const el = E.elements.filter((e) => Number.isFinite(e.meanCp) && texelOf(e.id) >= 0); const hi = el.reduce((a, b) => (b.meanCp > a.meanCp ? b : a)), lo = el.reduce((a, b) => (b.meanCp < a.meanCp ? b : a));
+  o.hi = { id: hi.id, cp: hi.meanCp, texel: v.texelValue(texelOf(hi.id)) }; o.lo = { id: lo.id, cp: lo.meanCp, texel: v.texelValue(texelOf(lo.id)) };
+  o.withValue = [...st.slots[1].vals].filter(Number.isFinite).length; o.inside = st.meta.filter((m, i) => m && m.kind === "surface" && m.face === "in" && Number.isFinite(st.slots[1].vals[i])).length;
+  o.cellar = v.values().length; o.rooms = v.values().slice(0, 3).map((r) => [r.name, r.text]);
+  o.colours = { hi: v.colourFor(hi.meanCp), lo: v.colourFor(lo.meanCp) }; o.cost = v.info().cost;
+  window.__windShot = true;
+  return o;
+});
+check(wnd.available === true && wnd.chip, "after a wind run the Wind chip is available: " + JSON.stringify([wnd.available, wnd.chip]));
+check(wnd.legend.unit === "Cp" && wnd.legend.tag === "simulated" && JSON.stringify(wnd.legend.range) === JSON.stringify(wnd.palette.range) && JSON.stringify(wnd.legend.first) === JSON.stringify(wnd.palette.first) && JSON.stringify(wnd.legend.last) === JSON.stringify(wnd.palette.last), "Wind uses the Wind pane's own RdBu palette and Cp range (wind-colors.js, wind-view.js): " + JSON.stringify([wnd.legend, wnd.palette]));
+check(Math.abs(wnd.hi.texel - wnd.hi.cp) < 1e-4 && Math.abs(wnd.lo.texel - wnd.lo.cp) < 1e-4 && wnd.hi.cp > wnd.lo.cp + 0.3, "the value of a facade element's outside face is the pane's own mean Cp (" + wnd.hi.cp.toFixed(3) + " and " + wnd.lo.cp.toFixed(3) + "): " + JSON.stringify([wnd.hi, wnd.lo]));
+check(wnd.withValue > 20 && wnd.inside === 0, "only outside faces carry a value (" + wnd.withValue + " texels), the inside faces are 'not evaluated': " + wnd.inside);
+check(wnd.colours.hi[0] > wnd.colours.hi[2] && wnd.colours.lo[2] > wnd.colours.lo[0], "pressure is red and suction is blue: " + JSON.stringify(wnd.colours));
+notes.wind = wnd;
+await page.screenshot({ path: SHOTS + "wind.png" });
+const windHash = await ev(canvasHash);
+await ev(async () => { const A = window.reteBuilding; A.vision.setMode("normal"); await new Promise((r) => setTimeout(r, 600)); });
+check(windHash !== normalHash, "the Wind picture differs from the normal one");
+await ev(async () => { const A = window.reteBuilding; await A.vision.setMode("wind"); await new Promise((r) => setTimeout(r, 600)); A.wind.reset(); await new Promise((r) => setTimeout(r, 600)); });
+const windGone = await ev(() => { const v = window.reteBuilding.vision, m = v.modes().find((x) => x.id === "wind"); return { mode: v.mode(), available: m.available, why: m.why, disabled: document.querySelector("#visionHud [data-mode=wind]").disabled }; });
+check(windGone.mode === "normal" && windGone.available === false && windGone.disabled, "resetting the wind result takes the mode away: back to Normal and the chip disabled: " + JSON.stringify(windGone));
+
+const str = await page.evaluate(async () => {
+  const A = window.reteBuilding, v = A.vision, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), o = {};
+  await A.loadFea(); o.before = v.modes().find((m) => m.id === "structure").available; await A.fea.run(); await sleep(400);
+  o.available = v.modes().find((m) => m.id === "structure").available; o.chip = !document.querySelector("#visionHud [data-mode=structure]").disabled;
+  await v.setMode("structure"); await sleep(1200);
+  const L = v.legend(), st = v.state(), run = A.fea.current(), sm = A.fea.summary("char", run);
+  o.legend = { unit: L.unit, tag: L.tag, range: L.range, title: L.title, noData: L.noData, ticks: L.ticks.map((x) => x.text), note: L.note.slice(0, 80) };
+  const utils = [...sm.members, ...sm.plates].filter((x) => Number.isFinite(x.utilisation)); o.maxUtil = Math.max(...utils.map((x) => x.utilisation)); o.entities = utils.length;
+  o.withValue = [...st.slots[1].vals].filter(Number.isFinite).length; o.maxTexel = Math.max(...[...st.slots[1].vals].filter(Number.isFinite));
+  const cs = st.extras.state.cellarStruct, a = cs ? cs.geo.attributes.aVal.array : []; o.cellarValues = a.filter((x) => x > -1e8).length / 36;
+  const SEQ = (await import("/building/fea-view.js")).SEQ; o.seq = [SEQ[0], SEQ[SEQ.length - 1]]; o.ramp = [L.ramp[0], L.ramp[L.ramp.length - 1]];
+  o.rooms = v.values().slice(0, 3).map((r) => [r.name, r.text]); o.cost = v.info().cost;
+  return o;
+});
+check(str.before === false && str.available === true && str.chip, "Structure is unavailable before a run and available after it: " + JSON.stringify([str.before, str.available, str.chip]));
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+check(str.legend.unit === "%" && str.legend.tag === "simulated" && JSON.stringify(str.ramp[0]) === JSON.stringify(hexRgb(str.seq[0])) && JSON.stringify(str.ramp[1]) === JSON.stringify(hexRgb(str.seq[1])), "Structure uses the structure view's palette (fea-view.js SEQ) and says % and simulated: " + JSON.stringify([str.legend, str.seq, str.ramp]));
+check(str.withValue > 10 && Math.abs(str.maxTexel - str.maxUtil) < 1e-6 && str.legend.range[1] >= str.maxUtil && str.legend.range[1] <= Math.max(0.1, str.maxUtil + 0.05) + 1e-9, "the texels carry the run's utilisation (largest " + str.maxUtil.toFixed(3) + ", " + str.entities + " members and slabs, " + str.withValue + " texels): " + JSON.stringify([str.maxTexel, str.legend.range]));
+check(str.cellarValues >= 1, "the pieces of the cellar that the model idealises carry a value too: " + str.cellarValues);
+notes.structure = str;
+await page.screenshot({ path: SHOTS + "structure.png" });
+await ev(async () => { const A = window.reteBuilding; await A.vision.setMode("normal"); await new Promise((r) => setTimeout(r, 600)); });
 
 // ---- 8. a mode that another module registers
 step("8 registry");
@@ -359,7 +508,7 @@ for (const [lang, words] of [["es", { sim: "SIMULADO", est: "ESTIMADO", noise: "
   check(t1.includes(words.sim) && t1.includes(words.noise) && /dB\(A\)/.test(t1), lang + ": the noise HUD speaks the language: " + t1.replace(/\n/g, " | ").slice(0, 300));
   check(t2.includes(words.est), lang + ": the thermal tag is " + words.est);
   check(t3.includes(words.air) && /ppm/.test(t3), lang + ": the air HUD speaks the language");
-  check(!/SIMULATED|ESTIMATED|Storeys|Explode|Legend|no model|range (auto|fixed|locked)/.test(t1 + t2 + t3), lang + ": no English is left in the HUD: " + (t1 + t2 + t3).replace(/\n/g, " | ").slice(0, 300));
+  check(!/SIMULATED|ESTIMATED|Storeys|Explode|Legend|no model|not modelled|Structure|range (auto|fixed|locked)/.test(t1 + t2 + t3), lang + ": no English is left in the HUD: " + (t1 + t2 + t3).replace(/\n/g, " | ").slice(0, 300));
   const menu = await L.ev(() => window.reteBuilding.vision.storeys().map((s) => s.label).join("|"));
   check(menu.includes(words.cellar) || !/Cellar/.test(menu), lang + ": the cellar layer is named in the language: " + menu);
   check(L.errs.length === 0, lang + ": no page error: " + L.errs.slice(0, 2).join(" | "));

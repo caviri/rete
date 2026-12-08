@@ -1,7 +1,9 @@
 // The built-in vision modes: Thermal, Noise and Air (CO2). Each is one object given to vision.js registerMode(); nothing here draws. See README.md, "Vision modes", for the interface.
 //   Thermal  the surface temperatures of the page's thermal model, the same numbers and warm devices as the thermal camera (thermalcam.js, tool-samples.js), in an inferno-like ramp
-//            (iron and grey on the palette button); the auto range is the 2nd to 98th percentile of what is shown: ESTIMATED
-//   Noise    the level in dB(A) that acoustics.js gives each room (Sabine and the room equation with typical values): SIMULATED. The rings round a source are a picture of that
+//            (iron and grey on the palette button); the auto range is the 2nd to 98th percentile of what is shown: ESTIMATED. The cellar is not in the thermal model: it has no value
+//            (the "not modelled" grey), except a device there that has a value of its own in the data or a stated typical one
+//   Noise    the level in dB(A) that acoustics.js gives each room (Sabine and the room equation with typical values): SIMULATED; the range is automatic (the 2nd to 98th percentile,
+//            at least 15 dB) with the fixed 20 to 80 as the other choice. The rings round a source are a picture of that
 //            result (radius and brightness follow the level of the room, they stop at the walls and come through an open door or an open boundary as the model's `via` says);
 //            there is no wave and no new acoustic calculation here
 //   Air      the CO2 in ppm of each room (air.js), banded by the thresholds of the data's state variable room-co2: SIMULATED
@@ -28,14 +30,15 @@ export function thingPos(id) {
 }
 const thingRoomGuid = (() => { let map = null, key = ''; return id => { const k = String(roomsData().length); if (!map || key !== k) { map = roomByLabel(); key = k; } try { const th = app.svc.thingFor(id); return th && th.room ? map.get(th.room) || null : null; } catch { return null; } }; })();
 // what a texel of a surface, a room or a device belongs to: a room guid, or null (the outside)
-const roomOfMeta = m => (m.kind === 'surface' || m.kind === 'room' ? m.room || null : m.kind === 'thing' ? thingRoomGuid(m.thing) : null);
-function describe(m) {
+const roomOfMeta = m => (m.kind === 'surface' || m.kind === 'room' || m.kind === 'element' ? m.room || null : m.kind === 'thing' ? thingRoomGuid(m.thing) : null);
+export function describe(m) {
   const room = roomOfMeta(m), rn = room ? nameOfRoom(room) : null;
   if (m.kind === 'surface') {
     const n = app.nodeByGuid.get(m.element), nm = n ? elemName(n) : m.s.kind, face = m.face === 'in' ? t('inside face') : t('outside face');
     return { what: nm + ' · ' + face, room: rn };
   }
   if (m.kind === 'room') return { what: t('Object in {room}', { room: rn || '' }), room: rn };
+  if (m.kind === 'element') { const n = app.nodeByGuid.get(m.element); return { what: n ? elemName(n) : t('Object in {room}', { room: rn || '' }), room: rn }; }
   if (m.kind === 'thing') return { what: nameOfThing(m.thing), room: rn };
   return { what: m.kind === 'ground' ? t('Ground') : t('Outdoor air'), room: null };
 }
@@ -50,9 +53,14 @@ const stopsRamp = p => x => { const f = Math.min(1, Math.max(0, x)) * (p.length 
 function pins() {   // warm devices, the pool and the people: marks on the picture, not colours
   const out = [];
   try {
-    for (const d of TC.kit() ? TC.devicesNow() : []) {
-      if (d.kind === 'ambient' || !(d.T >= 40)) continue; const p = thingPos(d.id); if (!p) continue;
-      out.push({ id: d.id, kind: 'device', pos: p, T: d.T, text: nameOfThing(d.id) + ' · ' + S.tempBig(d.T) + ' ' + S.tempUnit() + (d.kind === 'typical' ? ' · ' + t('typical') : '') });
+    // the temperatures are the texel table that the mode just filled (prepare): no second refresh of the thermal model here, which costs tens of ms
+    const T = tk ? tk.temps() : null;
+    for (const q of T ? tk.prov : []) {
+      if (q.meta.kind !== 'thing' || !(T[q.i] >= 40)) continue;
+      const id = q.meta.thing; let dv = null; try { dv = S.deviceSurfaceTemp(app.svc.thingFor(id)); } catch { dv = null; }
+      if (!dv || dv.kind === 'ambient' || (cellarThing(id) && !Number.isFinite(cellarDeviceT(id)))) continue;
+      const p = thingPos(id); if (!p) continue;
+      out.push({ id, kind: 'device', pos: p, T: dv.T, text: nameOfThing(id) + ' · ' + S.tempBig(dv.T) + ' ' + S.tempUnit() + (dv.kind === 'typical' ? ' · ' + t('typical') : '') });
     }
   } catch { /* the thermal model is not there */ }
   out.sort((a, b) => b.T - a.T); out.length = Math.min(out.length, 6);
@@ -62,12 +70,17 @@ function pins() {   // warm devices, the pool and the people: marks on the pictu
   } catch { /* none */ }
   return out;
 }
+const cellarRows = () => (app.basement && app.basement.rooms ? app.basement.rooms().map(r => ({ id: r.id, name: r.name, value: null, text: t('not modelled') })) : []);   // the cellar is in none of the three models
 export const roomCentre = r => { const n = r.polygon.length; let x = 0, y = 0; for (const p of r.polygon) { x += p[0]; y += p[1]; } return [x / n, y / n]; };
 let tk = null, palName = 'inferno';
 // The surfaces of a heated house in winter are two groups, the cold outside and the warm inside, and the warm devices are far above both. The colour bar gives the lower 35 % of the range the dark
 // 15 % of the palette, so the inside faces (a few kelvin apart) get a wide stretch of it: a wall, a window and a floor differ, and a stove or a radiator is the palest colour. The legend is drawn with this ramp.
 const KNEE = 0.35, KNEE_TO = 0.15, warp = x => (x < KNEE ? x * KNEE_TO / KNEE : KNEE_TO + (x - KNEE) * (1 - KNEE_TO) / (1 - KNEE));
 const THERMAL_PALS = { inferno: stopsRamp(INFERNO), iron: x => TC.palAt('iron', x), grey: x => TC.palAt('grey', x) }, PAL_ORDER = ['inferno', 'iron', 'grey'];
+// a device of the cellar (or its stairwell): the thermal model has no air for it, so the camera's fall back (the outdoor air) is not a reading. It has a value only when the data states one or
+// the page has a stated typical value for the kind of device (a lamp that is on); the temperature of the air round it is not a value.
+const cellarThing = id => { try { const th = app.svc.thingFor(id), d = th && th.d; return !!d && (d.room === 'cellar' || d.storey === -1 || th.room === 'cellar'); } catch { return false; } };
+const cellarDeviceT = id => { try { const r = S.deviceSurfaceTemp(app.svc.thingFor(id)); return r && r.kind !== 'ambient' && Number.isFinite(r.T) ? r.T : null; } catch { return null; } };
 const thermal = {
   id: 'thermal', label: () => t('Thermal'), tag: 'estimated', unit: () => S.tempUnit(),
   available: needSvc,
@@ -77,16 +90,16 @@ const thermal = {
   palette: () => palName,
   cyclePalette: () => { palName = PAL_ORDER[(PAL_ORDER.indexOf(palName) + 1) % PAL_ORDER.length]; return palName; },
   prepare: kit => { tk = kit; kit.refresh(); },
-  valueOf: (m, i) => { const v = tk ? tk.temps()[i] : NaN; return Number.isFinite(v) ? v : null; },
+  valueOf: (m, i) => { if (m.kind === 'thing' && cellarThing(m.thing)) return cellarDeviceT(m.thing); const v = tk ? tk.temps()[i] : NaN; return Number.isFinite(v) ? v : null; },
   format: (v, tick) => (v == null ? '--' : S.tempBig(v) + (tick ? '' : ' ' + S.tempUnit())),
   describe: describe,
   ticks: rg => [0, 0.25, 0.5, 0.75, 1].map(f => ({ v: rg[0] + f * (rg[1] - rg[0]), text: S.tempBig(rg[0] + f * (rg[1] - rg[0])) })),
   rooms: () => [...roomsData().map(r => { let T = null; try { T = app.statevars.getValue('room-air-temperature', r.guid); } catch { /* none */ } return { id: r.guid, name: roomName(r.guid, r.label), value: Number.isFinite(T) ? +T.toFixed(1) : null, text: Number.isFinite(T) ? S.tempBig(T) + ' ' + S.tempUnit() : '--' }; }),
-    ...(app.basement && app.basement.rooms ? app.basement.rooms().filter(r => r.typicalTemperatureC != null).map(r => ({ id: r.id, name: r.name, value: r.typicalTemperatureC, text: S.tempBig(r.typicalTemperatureC) + ' ' + S.tempUnit(), assumed: true })) : [])],
-  roomValue: g => { try { const v = app.statevars.getValue('room-air-temperature', g); if (Number.isFinite(v)) return v; } catch { /* none */ } const b = app.basement && app.basement.room ? app.basement.room(g) : null; return b && b.typicalTemperatureC != null ? b.typicalTemperatureC : null; },
+    ...cellarRows()],
+  roomValue: g => { try { const v = app.statevars.getValue('room-air-temperature', g); if (Number.isFinite(v)) return v; } catch { /* none */ } return null; },
   poolValue: () => { try { const w = app.pool && app.pool.state().waterC; return Number.isFinite(w) ? w : null; } catch { return null; } },
   pins,
-  note: () => t('False colour from the page\'s thermal model, not a measurement: the temperatures of the surfaces as the thermal camera paints them; no sun boost outdoors; the cellar is an assumed typical value'),
+  note: () => t('False colour from the page\'s thermal model, not a measurement: the temperatures of the surfaces as the thermal camera paints them; no sun boost outdoors; the cellar is not in the thermal model and has no value'),
 };
 
 // ---------- noise ----------
@@ -129,14 +142,14 @@ const noise = {
   id: 'noise', label: () => t('Noise'), tag: 'simulated', unit: () => 'dB(A)',
   available: () => (app.acoustics && needSvc() === true ? true : t('needs the room acoustics of the data (2026-12-04 or later)')),
   events: ['acoustics', 'state', 'svclive', 'scenario', 'reset'],
-  range: { auto: false, fixed: [20, 80] },
+  range: { auto: true, minSpan: 15, preset: [20, 80] },   // automatic by default (every room sits within a few dB, so the fixed 20 to 80 is one green); the legend's second button fixes 20 to 80
   stops: VIRIDIS,
   prepare: () => { lv = new Map(acRooms().map(r => [r.id, r.levelDbA])); },
   valueOf: m => { const g = roomOfMeta(m); if (!g) return null; const v = lv.get(g); return Number.isFinite(v) ? v : null; },
   format: (v, tick) => (v == null ? '--' : nf(v, tick ? 0 : 1) + (tick ? '' : ' dB(A)')),
   describe,
-  ticks: rg => [20, 35, 50, 65, 80].filter(v => v >= rg[0] && v <= rg[1]).map(v => ({ v, text: String(v) })),
-  rooms: () => acRooms().map(r => ({ id: r.id, name: r.name, value: r.levelDbA == null ? null : +r.levelDbA.toFixed(1), text: r.levelDbA == null ? t('no level') : nf(r.levelDbA, 1) + ' dB(A)', reverberationS: r.t500 })),
+  ticks: rg => [0, 0.25, 0.5, 0.75, 1].map(f => { const v = Math.round(rg[0] + f * (rg[1] - rg[0])); return { v, text: nf(v) }; }),
+  rooms: () => [...acRooms().map(r => ({ id: r.id, name: r.name, value: r.levelDbA == null ? null : +r.levelDbA.toFixed(1), text: r.levelDbA == null ? t('no level') : nf(r.levelDbA, 1) + ' dB(A)', reverberationS: r.t500 })), ...cellarRows()],
   roomValue: g => (lv.has(g) ? lv.get(g) : (acRooms().find(r => r.id === g) || {}).levelDbA ?? null),
   emitters: noiseEmitters,
   note: () => t('Simulated: the level of each room from the room acoustics model (typical sound power levels, Sabine, the separations of the data). The rings are a picture of that result, not a sound simulation: they stop at the walls and come through an open door.'),
@@ -179,7 +192,7 @@ const air = {
   describe,
   ticks: rg => [rg[0], ...levels().slice(1).map(l => l.min), rg[1]].filter(v => v >= rg[0] && v <= rg[1]).map(v => ({ v, text: nf(v) })),
   bands: () => levels().map(l => ({ from: l.min, to: l.max, color: l.color, text: levelName(l) })),
-  rooms: () => { const s = app.air ? app.air.state() : null; return s ? roomsData().filter(r => s.rooms[r.guid]).map(r => { const x = s.rooms[r.guid]; let lvl = null; try { lvl = app.statevars.levelOf('room-co2', r.guid, x.co2Ppm); } catch { /* none */ } return { id: r.guid, name: roomName(r.guid, r.label), value: x.co2Ppm, text: nf(x.co2Ppm) + ' ppm' + (lvl ? ' · ' + levelName(lvl) : ''), level: lvl ? lvl.id : null, persons: x.sources.persons }; }) : []; },
+  rooms: () => { const s = app.air ? app.air.state() : null; return s ? roomsData().filter(r => s.rooms[r.guid]).map(r => { const x = s.rooms[r.guid]; let lvl = null; try { lvl = app.statevars.levelOf('room-co2', r.guid, x.co2Ppm); } catch { /* none */ } return { id: r.guid, name: roomName(r.guid, r.label), value: x.co2Ppm, text: nf(x.co2Ppm) + ' ppm' + (lvl ? ' · ' + levelName(lvl) : ''), level: lvl ? lvl.id : null, persons: x.sources.persons }; }).concat(cellarRows()) : []; },
   roomValue: g => (co2.has(g) ? co2.get(g) : (app.air && app.air.state().rooms[g] ? app.air.state().rooms[g].co2Ppm : null)),
   pins: airPins,
   note: () => t('Simulated: a simple zone model of the air (CO₂ per room, wind and stack through the open windows and doors), not a measurement. Bands are the thresholds of the data.'),

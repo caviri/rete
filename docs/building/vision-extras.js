@@ -1,5 +1,9 @@
 // What the vision modes draw besides the batches (vision.js): the volume of each room as a faint glow in the colour of its value (the cellar in a neutral grey: it is not in the thermal,
-// air and acoustics models), the pool water in the thermal mode, and the expanding rings of a noise source. Everything here is additive and drawn after the batches, depth tested against
+// air and acoustics models), the structure of the cellar (see below), the pool water in the thermal mode, and the expanding rings of a noise source.
+// The cellar's structure (basement.js draws it as meshes of its own, not as batches, and only when it can be seen): the boxes of the data (walls, slabs, columns, beams, the stairwell's walls and
+// kerbs, the 14 treads) are made here once as one mesh with a value per box, and the guard, handrails and pipe stubs of basement.js are drawn with its geometry. A box has a value only when the
+// mode gives one (`elementValue(id)`: the Structure mode does, the others do not): without one it is the "not modelled" grey. The door's lining and leaf and the reservoir set are things
+// of the batches and are painted like every other device. Everything here is additive and drawn after the batches, depth tested against
 // the solid pass, with a handful of meshes made on first use. The rings are a PICTURE of the acoustic model's result, not a sound simulation: the model (acoustics.js) says which rooms a source
 // reaches and at what level and through which opening; a ring is drawn in the source's room from the source, and in a room reached through an open door or an open boundary from that
 // opening; the room's outline is the wall that stops it. Outdoors a ring spreads over the ground and is not drawn over the house. Rings animate only while a source is on and
@@ -42,6 +46,33 @@ void main() {
   float a = mix(ring * 0.95, 0.35, uStill) * fade * uInt + 0.07 * fade * uInt + 0.9 * exp(-d * d * 14.0) * uInt;
   gl_FragColor = vec4(uCol, a * uFade);
 }`;
+const CS_VERT = `attribute float aVal; attribute float aA; varying float vVal; varying float vA; varying vec3 vN; varying vec3 vVd;
+#include <clipping_planes_pars_vertex>
+void main() {
+  vVal = aVal; vA = aA; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  #include <clipping_planes_vertex>
+  vVd = -mvPosition.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * mvPosition;
+}`;
+const CS_FRAG = `precision highp float; uniform sampler2D uRamp; uniform vec2 uRange; uniform vec3 uNoData; uniform float uShell; uniform float uFade; varying float vVal; varying float vA; varying vec3 vN; varying vec3 vVd;
+#include <clipping_planes_pars_fragment>
+void main() {
+  #include <clipping_planes_fragment>
+  bool has = vVal > -1.0e8;
+  vec3 col = has ? texture2D(uRamp, vec2(clamp((vVal - uRange.x) / max(1e-4, uRange.y - uRange.x), 0.0, 1.0) * 0.99609375 + 0.001953125, 0.5)).rgb : uNoData;
+  float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vVd))), 3.0);
+  gl_FragColor = vec4(col * ((has ? 1.0 : 2.2) * vA * uShell * (0.55 + 1.1 * rim)), uFade);
+}`;
+function pushBox(P, N, b) {   // 12 triangles, outward normals; b = [x0, y0, z0, x1, y1, z1]
+  const [x0, y0, z0, x1, y1, z1] = b, X = [x0, x1], Y = [y0, y1], Z = [z0, z1];
+  const quad = (n, c) => { const t = [[0, 1, 2], [0, 2, 3]]; for (const tri of t) for (const k of tri) { P.push(...c[k]); N.push(...n); } };
+  quad([1, 0, 0], [[X[1], Y[0], Z[0]], [X[1], Y[1], Z[0]], [X[1], Y[1], Z[1]], [X[1], Y[0], Z[1]]]);
+  quad([-1, 0, 0], [[X[0], Y[0], Z[0]], [X[0], Y[0], Z[1]], [X[0], Y[1], Z[1]], [X[0], Y[1], Z[0]]]);
+  quad([0, 1, 0], [[X[0], Y[1], Z[0]], [X[0], Y[1], Z[1]], [X[1], Y[1], Z[1]], [X[1], Y[1], Z[0]]]);
+  quad([0, -1, 0], [[X[0], Y[0], Z[0]], [X[1], Y[0], Z[0]], [X[1], Y[0], Z[1]], [X[0], Y[0], Z[1]]]);
+  quad([0, 0, 1], [[X[0], Y[0], Z[1]], [X[1], Y[0], Z[1]], [X[1], Y[1], Z[1]], [X[0], Y[1], Z[1]]]);
+  quad([0, 0, -1], [[X[0], Y[0], Z[0]], [X[0], Y[1], Z[0]], [X[1], Y[1], Z[0]], [X[1], Y[0], Z[0]]]);
+}
+const CS_STRENGTH = { wall: 0.3, 'floor-slab': 0.3, blinding: 0.12, 'ceiling-slab': 0.3, beam: 0.8, column: 0.85, 'stair-wall': 0.25, kerb: 0.25, 'stair-slab': 0.25, tread: 0.4 };
 const mkMat = (frag, vert, defs, u) => { const m = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, defines: defs || {}, uniforms: u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false, clipping: true }); m.clippingPlanes = app.clipPlanes || null; return m; };
 const shapeOf = poly => new THREE.Shape(poly.map(p => new THREE.Vector2(p[0], p[1])));
 
@@ -70,6 +101,30 @@ export function initExtras() {
     for (const r of ground) { g.beginPath(); r.polygon.forEach((p, i) => { const X2 = (p[0] - x0) / W * 128, Y2 = (p[1] - y0) / H * 128; if (i) g.lineTo(X2, Y2); else g.moveTo(X2, Y2); }); g.closePath(); g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); }
     X.mask = new THREE.CanvasTexture(cv); X.mask.minFilter = X.mask.magFilter = THREE.LinearFilter; X.maskBox = new THREE.Vector4(x0, y0, W, H);
   }
+  // ---- the structure of the cellar: the boxes of the data and the treads, one mesh with a value per box; the guard, handrails and pipe stubs with the geometry of basement.js
+  const bm = app.basement;
+  if (bm && bm.elements && bm.stair && cellar.length) {
+    const pieces = [];   // { id, kind, box }
+    for (const e of bm.elements()) if (e.kind !== 'door-frame') pieces.push({ id: e.id, kind: e.kind, box: e.box });
+    for (const [i, tr] of ((bm.stair() || {}).treads || []).entries()) if (tr.box) pieces.push({ id: tr.id || 'tread-' + (i + 1), kind: 'tread', box: tr.box });
+    const P = [], N = [], A = [], first = [];
+    for (const p of pieces) { first.push(P.length / 3); pushBox(P, N, p.box); const n = P.length / 3 - first[first.length - 1]; for (let k = 0; k < n; k++) A.push(CS_STRENGTH[p.kind] ?? 0.3); }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('aA', new THREE.Float32BufferAttribute(A, 1));
+    geo.setAttribute('aVal', new THREE.BufferAttribute(new Float32Array(A.length).fill(-1e9), 1));
+    const cu = { uRamp: { value: null }, uRange: { value: new THREE.Vector2(0, 1) }, uNoData: { value: new THREE.Vector3(...VI.NODATA_RGB.map(c => c / 255)) }, uShell: { value: 0.6 }, uFade: { value: 1 } };
+    const mat = new THREE.ShaderMaterial({ vertexShader: CS_VERT, fragmentShader: CS_FRAG, uniforms: cu, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false, clipping: true });
+    mat.clippingPlanes = app.clipPlanes || null;
+    const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = 1; mesh.frustumCulled = false; scene.add(mesh);
+    const meshes = [mesh];
+    for (const key of ['guard', 'pipe-stubs']) {   // the steel of the stairwell and the buried pipes' stubs: no value in any mode
+      const src = bm.objects && bm.objects[key]; if (!src || !src.geometry) continue;
+      const g = src.geometry.clone(), n = g.attributes.position.count; for (const a of Object.keys(g.attributes)) if (!['position', 'normal'].includes(a)) g.deleteAttribute(a);
+      g.setAttribute('aA', new THREE.BufferAttribute(new Float32Array(n).fill(0.5), 1)); g.setAttribute('aVal', new THREE.BufferAttribute(new Float32Array(n).fill(-1e9), 1));
+      src.updateWorldMatrix(true, false); const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; m.matrix.copy(src.matrixWorld); m.userData.z0 = m.matrix.elements[14]; m.renderOrder = 1; m.frustumCulled = false; scene.add(m); meshes.push(m);
+    }
+    X.cellarStruct = { meshes, geo, pieces, first, cu };
+  }
   // ---- the pool water (thermal): the page's own water plane, its geometry shared, painted by the temperature of the water
   const water = app.scene.getObjectByName('poolWater');
   if (water) {
@@ -89,6 +144,12 @@ export function initExtras() {
       else { v.u.uCol.value.set(0.34, 0.4, 0.52); v.ue.uCol.value.set(0.34, 0.4, 0.52); v.u.uA.value = 0.03; v.ue.uA.value = 0.3; v.has = false; }
     }
     if (X.pool) { const w = def.poolValue ? def.poolValue() : null; const c = Number.isFinite(w) ? colOf(w) : null; X.pool.has = !!c; if (c) X.pool.u.uCol.value.copy(c); }
+    const cs = X.cellarStruct;
+    if (cs) {   // one value per box of the cellar's structure, or none
+      const a = cs.geo.attributes.aVal.array; a.fill(-1e9);
+      cs.pieces.forEach((p, k) => { let v = null; try { v = def.elementValue ? def.elementValue(p.id) : null; } catch { v = null; } if (Number.isFinite(v)) { const end = k + 1 < cs.first.length ? cs.first[k + 1] : a.length; a.fill(v, cs.first[k], end); } });
+      cs.geo.attributes.aVal.needsUpdate = true;
+    }
     rebuildRings(def);
   }
   // ---- the rings
@@ -121,6 +182,12 @@ export function initExtras() {
     const gi = L.findIndex(s => s.graph === 0), now = performance.now() / 1000, still = reduced();
     for (const v of X.vols) { const i = sIdx(v.g); v.mesh.visible = v.edges.visible = shown(i); v.mesh.position.z = v.edges.position.z = offs[i] || 0; }
     if (X.pool) { const k = gi < 0 ? 0 : gi, def = VI.def(VI.mode()); X.pool.mesh.visible = !!(X.pool.has && def && def.poolValue && shown(k)); X.pool.mesh.position.z = X.pool.mesh.userData.z0 + (offs[k] || 0); }
+    const cs = X.cellarStruct;
+    if (cs) {
+      const i = sIdx(-1), z = offs[i] || 0, sl = st.slots[1], on = shown(i) && !!sl && !!sl.ramp;
+      for (const m of cs.meshes) { m.visible = on; if (m.matrixAutoUpdate === false) { m.matrix.elements[14] = m.userData.z0 + z; m.matrixWorldNeedsUpdate = true; } else m.position.z = z; }
+      if (on) { cs.cu.uRamp.value = sl.ramp; cs.cu.uRange.value.set(sl.range[0], sl.range[1]); cs.cu.uShell.value = app.svc && app.svc.isXray && app.svc.isXray() ? 0.28 : 0.6; cs.cu.uFade.value = fade; }
+    }
     for (const r of X.rings) { const i = sIdx(r.g); r.mesh.visible = shown(i); r.mesh.position.z = r.z + (offs[i] || 0); r.u.uT.value = still ? 0 : (now * 0.55) % 1000; r.u.uStill.value = still ? 1 : 0; r.u.uFade.value = fade; }
     R.render(scene, camera);
   }

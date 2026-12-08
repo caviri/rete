@@ -32,7 +32,7 @@ body.vision #hud, body.vision #legend{display:none}
 #visionHud .vh-chips button+button{border-top:1px solid rgba(127,227,255,.25)}
 #visionHud .vh-chips button[aria-pressed="true"],#visionHud .vh-btn[aria-pressed="true"]{background:rgba(127,227,255,.2);color:#fff}
 #visionHud .vh-btn{background:var(--vh2);border:1px solid var(--vh);border-radius:8px}
-#visionHud .vh-legend{position:absolute;right:14px;top:62px;bottom:236px;min-height:150px;max-height:300px;display:flex;flex-direction:column;gap:6px;background:var(--vh2);border:1px solid rgba(127,227,255,.5);border-radius:8px;padding:8px 10px;pointer-events:auto;min-width:92px}
+#visionHud .vh-legend{position:absolute;right:14px;top:62px;bottom:236px;min-height:170px;max-height:320px;display:flex;flex-direction:column;gap:6px;background:var(--vh2);border:1px solid rgba(127,227,255,.5);border-radius:8px;padding:8px 10px;pointer-events:auto;min-width:92px}
 #visionHud .vh-lt{font-size:11px;font-weight:700;letter-spacing:.04em;color:#fff}
 #visionHud .vh-lr{font-size:10.5px;font-weight:600;color:#cdeefa;white-space:nowrap}
 #visionHud .vh-lb{flex:1;display:flex;gap:7px;min-height:90px}
@@ -40,6 +40,8 @@ body.vision #hud, body.vision #legend{display:none}
 #visionHud .vh-ticks{position:relative;flex:1;min-width:46px;font-size:11px;font-weight:600;text-shadow:0 0 3px #000}
 #visionHud .vh-ticks span{position:absolute;left:0;transform:translateY(50%);white-space:nowrap}
 #visionHud .vh-ticks span.band{font-weight:700}
+#visionHud .vh-nd{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:600;color:#9fd0e0;white-space:nowrap}
+#visionHud .vh-nd i{width:14px;height:10px;border:1px solid rgba(255,255,255,.7);border-radius:2px;flex:none}
 #visionHud .vh-lf{display:flex;gap:4px;flex-wrap:wrap;font-size:10.5px;color:#9fd0e0}
 #visionHud .vh-lf button{background:transparent;border:1px solid rgba(127,227,255,.4);border-radius:5px;color:#cdeefa;font:inherit;padding:1px 6px;cursor:pointer}
 #visionHud .vh-lf button[aria-pressed="true"]{background:rgba(127,227,255,.22);color:#fff}
@@ -54,7 +56,7 @@ body.vision #hud, body.vision #legend{display:none}
 @media (max-width:640px){
   #visionHud .vh-bar{top:6px;gap:5px} #visionHud .vh-modes button{padding:7px 8px;font-size:11px} #visionHud .vh-tag{display:none}
   #visionHud .vh-side{top:54px;left:8px;flex-direction:row;align-items:flex-end} #visionHud .vh-chips{flex-direction:row} #visionHud .vh-chips button+button{border-top:0;border-left:1px solid rgba(127,227,255,.25)} #visionHud .vh-chips button,#visionHud .vh-btn{padding:8px 9px}
-  #visionHud .vh-legend{right:8px;top:100px;bottom:auto;height:168px;min-width:78px} #visionHud .vh-note{left:8px;right:8px;transform:none;max-width:none;bottom:8px}
+  #visionHud .vh-legend{right:8px;top:100px;bottom:auto;height:192px;min-width:78px} #visionHud .vh-note{left:8px;right:8px;transform:none;max-width:none;bottom:8px}
 }`;
 const nf = (v, d = 0) => fmtNum(v, { minimumFractionDigits: d, maximumFractionDigits: d });
 const TAGS = { simulated: () => t('SIMULATED'), estimated: () => t('ESTIMATED'), typical: () => t('TYPICAL VALUES') };
@@ -67,7 +69,7 @@ export function initVisionUi() {
   el.innerHTML = `<div class="vh-fx vh-scan" aria-hidden="true"></div><div class="vh-fx vh-vig" aria-hidden="true"></div>
     <div class="vh-bar"><div class="vh-modes" role="group" aria-label="${esc(t('Vision mode'))}"></div><span class="vh-tag" role="status"></span></div>
     <div class="vh-side"><div><div class="vh-cap">${esc(t('Layers'))}</div><div class="vh-chips" role="group" aria-label="${esc(t('Storeys'))}"></div></div><button type="button" class="vh-btn" data-explode aria-pressed="false">${esc(t('Explode'))}</button></div>
-    <div class="vh-legend" role="group" aria-label="${esc(t('Legend'))}"><div class="vh-lt"></div><div class="vh-lr"></div><div class="vh-lb"><canvas width="1" height="64" aria-hidden="true"></canvas><div class="vh-ticks"></div></div><div class="vh-lf"></div></div>
+    <div class="vh-legend" role="group" aria-label="${esc(t('Legend'))}"><div class="vh-lt"></div><div class="vh-lr"></div><div class="vh-lb"><canvas width="1" height="64" aria-hidden="true"></canvas><div class="vh-ticks"></div></div><div class="vh-nd"><i></i><span></span></div><div class="vh-lf"></div></div>
     <div class="vh-note" title=""></div><div class="vh-probe" hidden role="status"></div><div class="vh-pins"></div>`;
   stage.appendChild(el);
   const $ = s => el.querySelector(s), modesBox = $('.vh-modes'), chips = $('.vh-chips'), tag = $('.vh-tag'), probe = $('.vh-probe'), pinsBox = $('.vh-pins'), note = $('.vh-note'), lg = $('.vh-legend');
@@ -76,7 +78,7 @@ export function initVisionUi() {
   // ---- the controls
   function drawModes() {
     const cur = VI.mode();
-    modesBox.innerHTML = VI.modeList().map(m => `<button type="button" data-mode="${esc(m.id)}" aria-pressed="${m.id === cur}" ${m.available ? '' : `disabled title="${esc(m.why || '')}"`}>${esc(m.label)}</button>`).join('');
+    modesBox.innerHTML = VI.modeList().map(m => `<button type="button" data-mode="${esc(m.id)}" aria-pressed="${m.id === cur}" ${m.available ? '' : `disabled title="${esc(m.why || '')}" aria-description="${esc(m.why || '')}"`}>${esc(m.label)}</button>`).join('');
   }
   modesBox.addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b && !b.disabled) VI.setMode(b.dataset.mode).catch(er => app.notify && app.notify(String(er.message || er))); });
   function drawChips() {
@@ -89,7 +91,8 @@ export function initVisionUi() {
   // ---- the legend
   function drawLegend() {
     const L = VI.legend(); if (!L) return;
-    $('.vh-lt').textContent = L.label + ' · ' + L.unit;
+    $('.vh-lt').textContent = (L.title || L.label) + ' · ' + L.unit;
+    const nd = $('.vh-nd'); nd.querySelector('i').style.background = `rgb(${L.noDataColour.join(',')})`; nd.querySelector('span').textContent = L.noData; nd.title = L.noData;
     const tx = L.ticks, fmt = VI.def(L.mode).format, ends = v => (fmt ? fmt(v, true) : String(v));
     $('.vh-lr').textContent = tx.length ? t('{lo} to {hi} {unit}', { lo: ends(L.range[0]), hi: ends(L.range[1]), unit: L.unit }) : '';
     const cv = lg.querySelector('canvas'), g = cv.getContext('2d'); cv.height = 64;
@@ -137,7 +140,7 @@ export function initVisionUi() {
   function showProbe(r, x, y, pinned) {
     if (!r || r.outside) { probe.hidden = true; return; }
     const def = VI.def(VI.mode());
-    probe.innerHTML = `<b>${esc(r.value == null ? t('no model') : r.text)}</b><i>${esc(r.what || '')}${r.room ? ' · ' + esc(r.room) : ''}</i>${r.tag ? `<i>${esc(TAGS[r.tag] ? TAGS[r.tag]() : '')}</i>` : ''}`;
+    probe.innerHTML = `<b>${esc(r.value == null ? (def && def.noData ? def.noData() : t('not modelled')) : r.text)}</b><i>${esc(r.what || '')}${r.room ? ' · ' + esc(r.room) : ''}</i>${r.tag ? `<i>${esc(TAGS[r.tag] ? TAGS[r.tag]() : '')}</i>` : ''}`;
     probe.className = 'vh-probe' + (pinned ? ' pinned' : ''); probe.hidden = false; void def;
     const sr = stage.getBoundingClientRect(); let px = x - sr.left + 14, py = y - sr.top + 14; px = Math.min(px, sr.width - 310); py = Math.min(py, sr.height - 90); probe.style.left = Math.max(4, px) + 'px'; probe.style.top = Math.max(4, py) + 'px';
   }
@@ -168,6 +171,7 @@ export function initVisionUi() {
   }
   app.on('vision', e => {
     if (!e) return;
+    if (e.type === 'availability') { drawModes(); return; }
     if (e.type === 'values' || e.type === 'range') { if (VI.active()) { drawLegend(); drawPins(); } return; }
     if (e.type === 'fx') { el.classList.toggle('noscan', !VI.fx().scan); return; }
     sync();

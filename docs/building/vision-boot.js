@@ -1,17 +1,18 @@
 // The vision modes before they are used (the small part that is there from the start): the stand-in for app.vision, the commands and the key, the chip in the top bar and the items of
 // the View menu. Nothing here imports vision.js; the first use does (app.vision.load()). See vision.js for what the modes are and README.md "Vision modes" for the interface.
-//   B   cycle Normal, Thermal, Noise, Air (also in first person and in flight); a mode is also a command each (vision.thermal ...), a View menu entry and the chip in the top bar.
+//   B   cycle Normal, Thermal, Noise, Air, and Wind and Structure while their results exist (also in first person and in flight); a mode is also a command each (vision.thermal ...), a View menu entry and the chip in the top bar.
 import { app } from './app.js';
 import { t } from './i18n.js';
 import { defineCommands } from './commands.js';
 import { icon } from './icons.js';
+import { lateModes } from './vision-sources.js';
 
 const KEY = 'reteBuilding.vision.v1';
 const prefs = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
 let loadP = null;
 const load = () => loadP || (loadP = (async () => {
-  const [V, M, X, UI] = await Promise.all([import('./vision.js'), import('./vision-modes.js'), import('./vision-extras.js'), import('./vision-ui.js')]);
-  V.initVision(); M.registerBuiltinModes(); X.initExtras(); UI.initVisionUi();
+  const [V, M, R, X, UI] = await Promise.all([import('./vision.js'), import('./vision-modes.js'), import('./vision-results.js'), import('./vision-extras.js'), import('./vision-ui.js')]);
+  V.initVision(); M.registerBuiltinModes(); R.registerResultModes(); X.initExtras(); UI.initVisionUi();
   return app.vision;
 })().catch(e => { loadP = null; throw e; }));
 
@@ -23,7 +24,8 @@ const CSS = `
 @media (max-width:640px){#visionFab{bottom:184px;width:42px;height:40px}}
 body.walking #visionFab,body.flying #visionFab{display:none}
 `;
-const BUILTIN = () => [['normal', t('Normal')], ['thermal', t('Thermal')], ['noise', t('Noise')], ['air', t('Air (CO₂)')]];
+const BUILTIN = () => [['normal', t('Normal')], ['thermal', t('Thermal')], ['noise', t('Noise')], ['air', t('Air (CO₂)')], ...lateModes().map(m => [m.id, m.label])];
+const stubModes = () => BUILTIN().map(([id, label]) => { const late = lateModes().find(m => m.id === id), ok = !late || late.ready(); return ok ? { id, label, available: true } : { id, label, available: false, why: late.why() }; });
 const modeLabel = id => { const m = (app.vision.modes() || []).find(x => x.id === id); return m ? m.label : id; };
 
 export function initVisionBoot() {
@@ -31,7 +33,7 @@ export function initVisionBoot() {
   const fxNow = () => ({ scan: prefs().fx ? prefs().fx.scan !== false : true });
   // the stand-in: reading it is free, using it loads vision.js and the real methods take its place
   app.vision = {
-    stub: true, load, render: () => false, active: () => false, mode: () => 'normal', modes: () => BUILTIN().map(([id, label]) => ({ id, label, available: true })), fx: fxNow,
+    stub: true, load, render: () => false, active: () => false, mode: () => 'normal', modes: stubModes, fx: fxNow,
     setFx: o => { const f = { ...fxNow(), ...o }; try { localStorage.setItem(KEY, JSON.stringify({ ...prefs(), fx: f })); } catch { /* private window */ } app.emit('vision', { type: 'fx', mode: 'normal' }); return f; },
     storeys: () => [], storey: () => 'all', explode: () => 0, state: () => ({ mode: 'normal', storey: 'all', explode: 0, exploded: 0, fade: 0 }),
     ...Object.fromEntries(['setMode', 'cycle', 'setStorey', 'setExplode', 'legend', 'values', 'probeAt', 'lockRange', 'info'].map(n => [n, async (...a) => { const v = await load(); return v[n](...a); }])),
@@ -61,12 +63,12 @@ export function initVisionBoot() {
   const run = id => () => app.vision.setMode(id).catch(note);
   defineCommands([
     { id: 'vision.cycle', title: 'Vision: next mode', group: 'View', keys: 'B', inWalk: true, run: () => app.vision.cycle(1).catch(note) },
-    ...BUILTIN().map(([id]) => ({ id: 'vision.' + id, title: id === 'normal' ? 'Vision: normal' : id === 'thermal' ? 'Vision: thermal' : id === 'noise' ? 'Vision: noise' : 'Vision: air (CO2)', group: 'View', run: run(id) })),
+    ...BUILTIN().map(([id]) => ({ id: 'vision.' + id, title: { normal: 'Vision: normal', thermal: 'Vision: thermal', noise: 'Vision: noise', air: 'Vision: air (CO2)', wind: 'Vision: wind', structure: 'Vision: structure' }[id], group: 'View', run: run(id) })),
     { id: 'vision.explode', title: 'Vision: pull the storeys apart', group: 'View', enabled: () => (app.vision.active() ? false : t('turn a vision mode on first')), run: () => app.vision.setExplode(app.vision.explode() > 0 ? 0 : 0.55) },
     { id: 'vision.scan', title: 'Vision: scanlines and vignette', group: 'View', run: () => app.vision.setFx({ scan: !app.vision.fx().scan }) },
   ]);
   // a mode registered later (wind, structure ...) gets its command too
-  app.on('vision', e => { if (e && e.type === 'registered' && e.id && !['thermal', 'noise', 'air'].includes(e.id)) { const lab = modeLabel(e.id); defineCommands([{ id: 'vision.' + e.id, title: 'Vision: ' + lab, group: 'View', run: run(e.id) }]); } });
+  app.on('vision', e => { if (e && e.type === 'registered' && e.id && !['thermal', 'noise', 'air', 'wind', 'structure'].includes(e.id)) { const lab = modeLabel(e.id); defineCommands([{ id: 'vision.' + e.id, title: 'Vision: ' + lab, group: 'View', run: run(e.id) }]); } });
   return app.vision;
 }
 

@@ -21,7 +21,8 @@ import { storeyName } from './classes.js';
 import * as TC from './thermalcam.js';
 import * as S from './tool-samples.js';
 
-const KEY = 'reteBuilding.vision.v1', FADE_S = 0.24, MAX_STOREYS = 4, NODATA = [0.1, 0.12, 0.17];
+const KEY = 'reteBuilding.vision.v1', FADE_S = 0.24, MAX_STOREYS = 4, NODATA = [0.18, 0.21, 0.25];   // the colour of "not modelled": a neutral blue grey, dark enough that no floor of it reads as a value
+export const NODATA_RGB = NODATA.map(x => Math.round(x * 255));
 export const BG = '#04070d';
 const MODES = new Map();
 export const prefs = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
@@ -34,7 +35,7 @@ const V = {
   storey: 'all', explode: 0, exploded: 0, fx: { scan: prefs().fx ? prefs().fx.scan !== false : true },
   ready: false, kit: null, N: 0, data: null, meta: [], tex: null, slots: [{}, {}], cls: null, counts: null, nPrepared: 0, sto: [], dirty: true, stale: new Set(),
   matSolid: null, matGhost: null, matIdS: null, matIdG: null, quad: null, quadScene: null, quadCam: null, extras: null, rt: null, cam: null,
-  cost: null, passes: 0, frames: 0, subs: new Map(), range: { lock: null }, frameHooks: [], clock: 0,
+  cost: null, passes: 0, frames: 0, subs: new Map(), av: new Map(), elTex: new Map(), cap: 0, range: { lock: null }, frameHooks: [], clock: 0,
 };
 const dispatch = (type, extra) => app.emit('vision', { mode: V.mode, storey: V.storey, explode: V.explode, type, ...extra });
 
@@ -53,6 +54,13 @@ function syncSubscriptions() {   // the events of every registered mode make the
   for (const d of MODES.values()) for (const ev of d.events || []) {
     if (V.subs.has(d.id + ':' + ev)) continue;
     const off = app.on(ev, () => { if (V.mode === d.id || V.from === d.id) markDirty(); }); V.subs.set(d.id + ':' + ev, off || true);
+  }
+  for (const d of MODES.values()) for (const ev of d.availabilityEvents || []) {   // a mode that is there only while a result exists: its chip follows the result
+    if (V.subs.has(d.id + ':av:' + ev)) continue;
+    const off = app.on(ev, () => {
+      const a = availability(d).available; if (V.av.get(d.id) === a) return; V.av.set(d.id, a);   // progress events of a run fire often: only a change counts
+      dispatch('availability', { id: d.id }); if (V.mode === d.id && !a) setMode('normal').catch(() => {});
+    }); V.subs.set(d.id + ':av:' + ev, off || true);
   }
 }
 export function markDirty() { V.dirty = true; if (V.mode !== 'normal' || V.fade > 0) app.requestRender('3d'); }
@@ -82,12 +90,12 @@ export const offsetAtZ = z => offsets()[storeyOfZ(z)] || 0;   // the lift the pi
 const offsets = () => { const L = storeyList(), gi = groundIndex(), gap = 3.4 * V.exploded * (app.mode === 'orbit' ? 1 : 0), o = [0, 0, 0, 0]; L.forEach((s, i) => { o[i] = (i - gi) * gap; }); return o; };
 
 // ---------- the pass materials (lazy) ----------
-const VERT = `attribute float aTid; attribute float aSto; uniform float uOff[${MAX_STOREYS}]; uniform float uShow[${MAX_STOREYS}];
+const VERT = `attribute float aVid; attribute float aSto; uniform float uOff[${MAX_STOREYS}]; uniform float uShow[${MAX_STOREYS}];
 flat varying float vTid; varying float vSh; varying vec3 vN; varying vec3 vWN; varying vec3 vVd;
 #include <clipping_planes_pars_vertex>
 void main() {
   int s = clamp(int(aSto + 0.5), 0, ${MAX_STOREYS - 1});
-  vec3 p = position; p.z += uOff[s]; vSh = uShow[s]; vTid = aTid;
+  vec3 p = position; p.z += uOff[s]; vSh = uShow[s]; vTid = aVid;
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);   // the clip planes see the model as it is, before the storeys move apart
   #include <clipping_planes_vertex>
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -142,9 +150,34 @@ function tex1(data, w, filter) {
 // ---------- preparing (first use) ----------
 // the texel table and the vertices' texel ids come from thermalcam.js; the storey of each vertex is chosen here, once per batch, from the middle of its part
 function counts() {
-  const c = new Float32Array(V.N), sets = [...(app.batchSetList || [])]; let n = 0;
-  for (const set of sets) for (const b of set.batches.values()) if (b.tid) { n++; for (let k = 0; k < b.nv; k++) { const i = b.tid.array[k]; if (i < V.N) c[i]++; } }
+  const c = new Float32Array(V.cap), sets = [...(app.batchSetList || [])]; let n = 0;
+  for (const set of sets) for (const b of set.batches.values()) if (b.tid) { n++; const a = (b.vid || b.tid).array; for (let k = 0; k < b.nv; k++) { const i = a[k]; if (i < V.N) c[i]++; } }
   V.counts = c; V.nPrepared = n;
+}
+// An element that has no thermal surface (a rafter, a purlin, a beam, a column) is drawn with the texel of the room it stands in, or the outdoor air: it cannot carry a value of its own. Each such
+// part gets a texel of its own here (meta { kind: 'element', element, base }, base = the texel it had), in a vertex attribute of our own (aVid; the thermal camera keeps aTid). A mode that has an
+// `elementValue(guid)` gives it a value; every other mode sees the base texel's value and class, so the picture is the one it was. Batches that need none share aTid as aVid (no memory).
+const ELEMENT_ROOM = 1024;
+function prepareElements() {
+  let added = 0;
+  for (const set of app.batchSetList || []) for (const b of set.batches.values()) {
+    if (!b.tid || !b.parts || !b.parts.length || !b.meshes || b.vid) continue;
+    let vid = null;
+    for (const part of b.parts) {
+      let guid = null; for (let o = part.el && part.el.owner; o; o = o.parent) { const u = o.userData || {}; if (u.guid) { guid = u.guid; break; } }
+      if (!guid) continue;
+      const base = b.tid.array[part.v0], bm = V.meta[base]; if (!bm || (bm.kind !== 'room' && bm.kind !== 'outdoor')) continue;
+      const key = guid + '|' + base; let i = V.elTex.get(key);
+      if (i == null) {
+        if (V.meta.length >= V.cap) continue;
+        i = V.meta.length; V.meta.push({ kind: 'element', element: guid, base, room: bm.kind === 'room' ? bm.room : null, i }); V.cls.push(V.cls[base]); V.elTex.set(key, i); added++;
+      }
+      if (!vid) vid = new Float32Array(b.tid.array); vid.fill(i, part.v0, part.v0 + part.vn);
+    }
+    b.vid = vid ? new THREE.BufferAttribute(vid, 1) : b.tid;
+    for (const m of Object.values(b.meshes)) m.geometry.setAttribute('aVid', b.vid);
+  }
+  V.N = V.meta.length; return added;
 }
 function prepareStoreys() {
   const sets = [...(app.batchSetList || [])];
@@ -179,20 +212,19 @@ function classOf(m) {
   }
 }
 function ensureReady() {
-  if (V.ready) { if (V.kit) { V.kit = TC.kit() || V.kit; prepareStoreys(); } return true; }
+  if (V.ready) { if (V.kit) { V.kit = TC.kit() || V.kit; prepareStoreys(); if (prepareElements()) V.dirty = true; } return true; }
   const kit = TC.kit(); if (!kit) return false;
-  V.kit = kit; V.N = kit.temps().length;
+  V.kit = kit; V.N = kit.temps().length; V.cap = V.N + ELEMENT_ROOM;
   const meta = new Array(V.N).fill(null); meta[0] = { kind: 'outdoor' }; meta[1] = { kind: 'ground' };
   for (const p of kit.prov) meta[p.i] = p.meta;
   for (let i = 0; i < V.N; i++) { if (!meta[i]) meta[i] = { kind: 'other' }; meta[i].i = i; }
-  V.meta = meta; V.data = new Float32Array(V.N * 4);
-  V.cls = meta.map(classOf);
-  prepareStoreys(); counts();
+  V.meta = meta; V.cls = meta.map(classOf);
+  prepareElements(); prepareStoreys(); counts();
   V.matSolid = mkMaterial({ SOLID: 1 }, { transparent: true, depthWrite: true });
   V.matGhost = mkMaterial({}, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   V.matIdS = mkMaterial({ SOLID: 1, ID: 1 }, { transparent: false, depthWrite: true });
   V.matIdG = mkMaterial({ ID: 1 }, { transparent: false, depthWrite: true });
-  V.slots = [0, 1].map(() => ({ tex: tex1(new Float32Array(V.N * 4), V.N), ramp: tex1(new Uint8Array(256 * 4), 256), range: [0, 1], mode: null, vals: new Float32Array(V.N) }));
+  V.slots = [0, 1].map(() => ({ tex: tex1(new Float32Array(V.cap * 4), V.cap), ramp: tex1(new Uint8Array(256 * 4), 256), range: [0, 1], mode: null, vals: new Float32Array(V.cap) }));
   V.cam = new THREE.PerspectiveCamera();
   V.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ color: BG, transparent: true, opacity: 1, depthTest: false, depthWrite: false, toneMapped: false }));
   V.quad.frustumCulled = false; V.quadScene = new THREE.Scene(); V.quadScene.add(V.quad); V.quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -203,10 +235,17 @@ function ensureReady() {
 function fillSlot(slot, def) {
   const d = slot.tex.image.data, vals = slot.vals;
   if (def.prepare) { try { def.prepare(V.kit); } catch (e) { console.warn('[vision] ' + def.id + ' prepare', e); } }
+  if (!slot.cls) slot.cls = new Array(V.cap);
   for (let i = 0; i < V.N; i++) {
-    let v = null; try { v = def.valueOf(V.meta[i], i); } catch { v = null; }
+    let m = V.meta[i], v = null;
+    if (m.kind === 'element') {   // the texel of an element without a thermal surface: its own value if the mode has one, else what its base texel has
+      try { v = def.elementValue ? def.elementValue(m.element) : null; } catch { v = null; }
+      if (!Number.isFinite(v)) { m = V.meta[m.base]; try { v = def.valueOf(m, m.i); } catch { v = null; } }
+    } else { try { v = def.valueOf(m, i); } catch { v = null; } }
     const ok = Number.isFinite(v); vals[i] = ok ? v : NaN;
-    d[i * 4] = ok ? v : 0; d[i * 4 + 1] = V.cls[i][0]; d[i * 4 + 2] = ok ? 1 : 0; d[i * 4 + 3] = V.cls[i][1];
+    let c = V.cls[i]; if (def.classOf && ok) { try { c = def.classOf(m, c) || c; } catch { c = V.cls[i]; } }   // a mode may make the faces that carry its value stronger
+    slot.cls[i] = c;
+    d[i * 4] = ok ? v : 0; d[i * 4 + 1] = c[0]; d[i * 4 + 2] = ok ? 1 : 0; d[i * 4 + 3] = c[1];
   }
   slot.tex.needsUpdate = true; slot.mode = def.id;
   slot.range = rangeOf(def, slot); bakeRamp(slot, def);
@@ -217,8 +256,8 @@ function rangeOf(def, slot) {
   if (!r.auto) return typeof r.fixed === 'function' ? r.fixed() : r.fixed.slice();
   // auto: the 2nd to the 98th percentile of the values the picture shows (weighted by the vertices that read each texel; a solid surface counts double), whole units, at least minSpan
   const pts = []; let tot = 0;
-  for (let i = 0; i < V.N; i++) { const v = slot.vals[i]; if (!Number.isFinite(v) || !V.counts[i]) continue; if (r.skip && r.skip(V.meta[i])) continue; const w = V.counts[i] * (V.cls[i][0] > 0.99 ? 2 : 1); pts.push([v, w]); tot += w; }
-  if (!pts.length) return [0, r.minSpan || 6];
+  for (let i = 0; i < V.N; i++) { const v = slot.vals[i]; if (!Number.isFinite(v) || !V.counts[i]) continue; if (r.skip && r.skip(V.meta[i])) continue; const w = V.counts[i] * ((slot.cls ? slot.cls[i] : V.cls[i])[0] > 0.99 ? 2 : 1); pts.push([v, w]); tot += w; }
+  if (!pts.length) return r.preset ? r.preset.slice() : [0, r.minSpan || 6];   // nothing has a value (no source is on): the fixed range, not a made up one
   pts.sort((a, b) => a[0] - b[0]);
   const at = q => { let acc = 0; for (const [v, w] of pts) { acc += w; if (acc >= q * tot) return v; } return pts[pts.length - 1][0]; };
   let lo = Math.floor(at(0.02) - 0.5), hi = Math.ceil(at(0.98) + 0.5); const span = r.minSpan || 6;
@@ -249,6 +288,7 @@ export async function setMode(id) {
   if (id !== 'normal') {
     const d = defOf(id); if (!d) throw new Error('Vision mode: ' + ['normal', ...MODES.keys()].join(', ') + '.');
     const a = availability(d); if (!a.available) throw new Error(d.label() + ': ' + a.why);
+    if (d.load) await d.load();   // a mode that reads a module of its own (wind, structure) loads it on first use
     if (!ready()) { try { await S.ensureThermal(); } catch { /* reported below */ } }
     if (!ensureReady()) throw new Error('The vision modes need the thermal model of the services layer.');
   }
@@ -309,7 +349,7 @@ function pushUniforms() {
 function refresh() {
   const def = defOf(V.mode); if (!def) return;
   if (V.dirty) {
-    V.kit = TC.kit() || V.kit; if (V.kit) V.kit.refresh();
+    V.kit = TC.kit() || V.kit;   // the thermal mode refreshes the temperatures itself (its prepare): the other modes do not read them
     fillSlot(V.slots[1], def); V.dirty = false; dispatch('values');
   }
 }
@@ -393,8 +433,8 @@ export function legend() {
   const slot = V.slots[1], rg = slot.range ? slot.range.slice() : [0, 1];
   const ticks = def.ticks ? def.ticks(rg) : [0, 0.25, 0.5, 0.75, 1].map(f => ({ v: rg[0] + f * (rg[1] - rg[0]) }));
   const ramp = []; for (let i = 0; i < 64; i++) ramp.push(rampOf(def)(i / 63));
-  return { mode: def.id, label: def.label(), unit: unitOf(def), tag: def.tag || '', range: rg, auto: !!(def.range && def.range.auto) && !(V.range.lock && V.range.lock.mode === def.id), locked: !!(V.range.lock && V.range.lock.mode === def.id), preset: def.range && def.range.preset ? def.range.preset.slice() : null, atPreset: !!(V.range.lock && V.range.lock.mode === def.id && V.range.lock.preset),
-    ticks: ticks.map(x => ({ value: x.v, text: x.text || (def.format ? def.format(x.v, true) : String(x.v)) })), bands: def.bands ? def.bands() : null, ramp, note: def.note ? def.note() : '', palette: def.palette ? def.palette() : null, noData: t('no model') };
+  return { mode: def.id, label: def.label(), title: def.title ? def.title() : def.label(), unit: unitOf(def), tag: def.tag || '', range: rg, auto: !!(def.range && def.range.auto) && !(V.range.lock && V.range.lock.mode === def.id), locked: !!(V.range.lock && V.range.lock.mode === def.id), preset: def.range && def.range.preset ? def.range.preset.slice() : null, atPreset: !!(V.range.lock && V.range.lock.mode === def.id && V.range.lock.preset),
+    ticks: ticks.map(x => ({ value: x.v, text: x.text || (def.format ? def.format(x.v, true) : String(x.v)) })), bands: def.bands ? def.bands() : null, ramp, note: def.note ? def.note() : '', palette: def.palette ? def.palette() : null, noData: def.noData ? def.noData() : t('not modelled'), noDataColour: NODATA_RGB.slice() };
 }
 export function values() { const def = defOf(V.mode); return def && def.rooms ? def.rooms() : []; }
 export function lockRange(on, range) {   // on: lock (true), free (false) or toggle (null); range: [lo, hi] in the mode's unit to fix it there instead of at the current numbers (the mode's `range.preset` is one)
