@@ -6,7 +6,7 @@
 //   --latency=MS   delay every answer for /data/ by MS milliseconds
 // Roots: /docs/ -> docs, /data/ -> tests/gate/.cache/threads (RETE_THREADS_DATA),
 // /harness/ -> this directory, /fixtures/ -> tests/gate/.cache.
-// GET /__stats answers { requests, bytes } served from /data/ since /__reset.
+// GET /__stats answers { requests, bytes, sparql } served from /data/ (and POSTs to /sparql) since /__reset.
 import { createServer } from "node:http";
 import { open, stat } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
@@ -27,7 +27,14 @@ const MAPS = [
 ];
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".rete": "application/octet-stream" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const stats = { requests: 0, bytes: 0 };
+const stats = { requests: 0, bytes: 0, sparql: 0 };
+// POST /sparql: a stand-in SPARQL endpoint for SERVICE. It ignores the query and
+// answers three fixed rows (?c ?lab) in the SPARQL JSON format, so the harness can
+// join them with the graph under test; it counts the calls it gets.
+const ENDPOINT_ROWS = ["one", "two", "three"].map((lab, i) => ({
+  c: { type: "uri", value: `http://ex/c/${i + 1}` },
+  lab: { type: "literal", value: lab },
+}));
 
 createServer(async (req, res) => {
   let fh;
@@ -35,7 +42,16 @@ createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const p = decodeURIComponent(url.pathname);
     if (p === "/__stats") { res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }); res.end(JSON.stringify(stats)); return; }
-    if (p === "/__reset") { stats.requests = 0; stats.bytes = 0; res.writeHead(200, { "Access-Control-Allow-Origin": "*" }); res.end("ok"); return; }
+    if (p === "/__reset") { stats.requests = 0; stats.bytes = 0; stats.sparql = 0; res.writeHead(200, { "Access-Control-Allow-Origin": "*" }); res.end("ok"); return; }
+    if (p === "/sparql") {
+      const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type, Accept" };
+      if (req.method === "OPTIONS") { res.writeHead(204, cors); res.end(); return; }
+      for await (const _ of req) { /* the query is not read */ }
+      stats.sparql++;
+      res.writeHead(200, { ...cors, "Content-Type": "application/sparql-results+json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ head: { vars: ["c", "lab"] }, results: { bindings: ENDPOINT_ROWS } }));
+      return;
+    }
     const map = MAPS.find(([prefix]) => p.startsWith(prefix));
     if (!map) { res.writeHead(404); res.end("not found"); return; }
     const rel = normalize(p.slice(map[0].length));

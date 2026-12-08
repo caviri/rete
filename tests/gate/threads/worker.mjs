@@ -46,6 +46,11 @@ const H = {
     const sharded1 = typeof W.sharded_queries === "function" ? W.sharded_queries() : 0;
     return { out, ms, requests: after.requests - before.requests, bytes: after.bytes - before.bytes, sharded: sharded1 - sharded0, heap: W.heap_bytes() };
   },
+  // Cypher: translate in the engine, then run the SPARQL it returns like any query.
+  cypher({ url, q, names = "", format = "json" }) {
+    const sparql = W.cypher_to_sparql(q, names);
+    return { sparql, ...H.query({ url, q: sparql, format }) };
+  },
   async mem({ url, q, format = "json" }) {
     let bytes = bytesCache.get(url);
     if (!bytes) {

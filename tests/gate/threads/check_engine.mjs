@@ -12,7 +12,8 @@
 // sub-selects, HAVING, ORDER BY, property paths, ASK, CONSTRUCT), read three
 // ways: lazily over HTTP Range (the playground's remote path), from bytes in
 // memory, and from a local `File` (which must NOT fan out). Then: a streamed
-// `query_rows_stream`, `reach` vs `reach_parallel`, a file BUILT by each engine,
+// `query_rows_stream`, SERVICE (an endpoint and a second .rete, which must not
+// fan out), Cypher through `cypher_to_sparql`, `reach` vs `reach_parallel`, a file BUILT by each engine,
 // a data host of another origin (CORS, no CORP) under COEP, and the pages
 // without isolation, where the threaded engine must not be asked to start.
 //
@@ -187,6 +188,58 @@ async function main() {
     same("streamed aggregate: total", gb.total, ga.total);
     same("streamed aggregate: page", gb.page, ga.page);
     t.equal("streamed aggregate: the same number of early batches", gb.batches.length, ga.batches.length);
+
+    // --- SERVICE: an endpoint and a second .rete, from the page's worker -----------
+    // The block is a sync XHR (endpoint) or a lazily range-read file (.rete), made
+    // where the query started: a grouped query that holds one never fans out, or the
+    // call would run inside a pool worker (and a `rete-local:` file there is not found).
+    // The endpoint and the second file sit on the data host (CORS, no CORP) under COEP.
+    const epUrl = `http://127.0.0.1:${P_DATA}/sparql`;
+    const svcTiny = `http://127.0.0.1:${P_DATA}/data/tiny.rete`;
+    const SERVICES = [
+      ["endpoint joined to a grouped scan", `${X}SELECT ?lab (COUNT(?e) AS ?n) WHERE { ?e x:cat ?c . SERVICE <${epUrl}> { ?c <http://ex/lab> ?lab } } GROUP BY ?lab ORDER BY ?lab`],
+      ["endpoint on the right of a grouped join", `${X}SELECT ?lab (COUNT(?e) AS ?n) WHERE { SERVICE <${epUrl}> { ?c <http://ex/lab> ?lab } ?e x:cat ?c } GROUP BY ?lab ORDER BY ?lab`],
+      ["endpoint in a UNION branch of a grouped scan", `${X}SELECT (COUNT(*) AS ?n) WHERE { { ?e x:cat <http://ex/c/1> } UNION { SERVICE <${epUrl}> { ?c <http://ex/lab> ?lab } } }`],
+      ["endpoint inside a sub-select", `${X}SELECT (MAX(?n) AS ?m) WHERE { SELECT ?lab (COUNT(?e) AS ?n) WHERE { ?e x:cat ?c . SERVICE <${epUrl}> { ?c <http://ex/lab> ?lab } } GROUP BY ?lab }`],
+      [".rete file joined to a grouped scan", `${X}SELECT ?nm (COUNT(?e) AS ?n) WHERE { ?e x:cat <http://ex/c/1> . SERVICE <${svcTiny}> { ?s <http://schema.org/name> ?nm } } GROUP BY ?nm ORDER BY ?nm`],
+      [".rete file on the outside", `SELECT ?nm (COUNT(*) AS ?n) WHERE { ?s <http://schema.org/name> ?nm . SERVICE <${ev}> { ?e <http://ex/cat> <http://ex/c/1> } } GROUP BY ?nm ORDER BY ?nm`, tiny],
+    ];
+    let shardedService = 0;
+    for (const [name, q, url = ev] of SERVICES) {
+      let a, b;
+      try { a = await call(S, "query", { url, q }); } catch (e) { t.threw(`service: ${name}: default engine`, e); continue; }
+      try { b = await call(T, "query", { url, q }); } catch (e) { t.threw(`service: ${name}: threaded engine`, e); continue; }
+      same(`service: ${name}`, b.out, a.out);
+      t.ok(`service: ${name}: the answer has rows`, (JSON.parse(a.out).rows || []).length > 0, a.out.slice(0, 120));
+      shardedService += b.sharded;
+    }
+    t.equal("service: no query with a SERVICE block ran on the pool", shardedService, 0);
+    // The same through the memory path (bytes in the page) and streamed.
+    for (const [name, q] of SERVICES.slice(0, 2)) {
+      const a = await call(S, "mem", { url: ev, q });
+      const b = await call(T, "mem", { url: ev, q });
+      same(`service (memory): ${name}`, b.out, a.out);
+    }
+    const sq = SERVICES[0][1];
+    const va = await call(S, "rows", { url: ev, q: sq, wanted: 15 });
+    const vb = await call(T, "rows", { url: ev, q: sq, wanted: 15 });
+    same("service (streamed): total", vb.total, va.total);
+    same("service (streamed): first page", vb.page, va.page);
+    const endpointCalls = (await (await fetch(`http://127.0.0.1:${P_DATA}/__stats`)).json()).sparql;
+    t.ok("service: the endpoint was really called", endpointCalls > 0, `calls: ${endpointCalls}`);
+    report.service = { queries: SERVICES.length, endpointCalls };
+
+    // --- Cypher: translated in the engine, run as SPARQL --------------------------
+    const names = JSON.stringify({ base: "http://ex/" });
+    for (const q of [
+      "MATCH (a)-[:knows]->(b) RETURN a, b LIMIT 30",
+      "MATCH (e)-[:cat]->(c) RETURN e, c LIMIT 20",
+    ]) {
+      const a = await call(S, "cypher", { url: ev, q, names });
+      const b = await call(T, "cypher", { url: ev, q, names });
+      same(`cypher: ${q}: the translation`, b.sparql, a.sparql);
+      same(`cypher: ${q}: the rows`, b.out, a.out);
+    }
 
     // --- reach vs reach_parallel ---------------------------------------------
     const seeds = Array.from({ length: 200 }, (_, i) => `http://ex/p/${i * 7}`);
