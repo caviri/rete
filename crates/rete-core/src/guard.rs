@@ -336,6 +336,19 @@ fn tick() {
     }
 }
 
+/// Poll the clock and the fetch counter now, rather than every
+/// [`POLL_EVERY`] ticks: for a caller whose unit of work is a whole batch (a
+/// chunk of edges), where a tick per batch would poll far too rarely.
+pub(crate) fn poll_now() {
+    if ARMED_GUARDS.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    let hit = LIMITS.with(|l| l.try_borrow().ok()?.as_ref()?.poll());
+    if let Some(e) = hit {
+        trip(e);
+    }
+}
+
 /// Bytes just fetched by a range reader. Only counted; the limit is checked at
 /// the next [`check`] or [`rows_held`], never here (the reader may hold a lock).
 #[inline]

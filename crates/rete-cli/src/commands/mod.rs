@@ -11,6 +11,7 @@ pub(crate) mod card_jsonld;
 pub(crate) mod communities;
 pub(crate) mod compress;
 pub(crate) mod cost;
+pub(crate) mod edges;
 pub(crate) mod estimate;
 pub(crate) mod export;
 pub(crate) mod federate;

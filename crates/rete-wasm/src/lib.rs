@@ -13,6 +13,9 @@ use rete_core::{
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
+mod edges;
+pub use edges::{CsrArrays, EdgeArrays, EdgeStream, QueryColumns};
+
 /// Version of Rete-owned JSON object envelopes exposed by the browser API.
 pub const JSON_SCHEMA_VERSION: u8 = 1;
 
@@ -829,6 +832,46 @@ impl Graph {
             wanted,
             every_ms,
         )
+    }
+
+    /// How many nodes the file numbers: its own node ids are `0..node_count`.
+    pub fn node_count(&self) -> u32 {
+        self.rete.dictionary().node_count()
+    }
+
+    /// The edges as integer columns, no term decoded: every triple of the
+    /// graph whose object is a node (not a literal). `options` is a JSON object
+    /// (`predicates`, `graph`, `union`, `withPredicate`, `ids`: `"dense"` or
+    /// `"dictionary"`). See `rete_core::edges` and docs/graph-algorithms.md.
+    pub fn edges(&self, options: &str) -> Result<EdgeArrays, JsValue> {
+        edges::edge_arrays(&self.rete, options)
+    }
+
+    /// The same edges in chunks (`EdgeStream.next_chunk(maxEdges)`), for a graph
+    /// that should not be held whole. Dense numbering reads the index twice.
+    pub fn edge_chunks(&self, options: &str) -> Result<EdgeStream, JsValue> {
+        edges::edge_stream(&self.rete, options)
+    }
+
+    /// The graph as a CSR (`direction`: `"out"` or `"in"`, `simple`).
+    pub fn csr(&self, options: &str) -> Result<CsrArrays, JsValue> {
+        edges::csr(&self.rete, options)
+    }
+
+    /// The columns of a SELECT as node ids (`vars`, `nulls`, `ids`, `reason`,
+    /// `union` in `options`).
+    pub fn query_edges(&self, query: &str, options: &str) -> Result<QueryColumns, JsValue> {
+        edges::query_columns(&self.rete, query, options)
+    }
+
+    /// The terms of these file node ids, a JSON array (`null` for an unknown id).
+    pub fn node_terms(&self, ids: &[u32]) -> Result<String, JsValue> {
+        edges::node_terms(&self.rete, ids)
+    }
+
+    /// The terms of these predicate ids (1-based), a JSON array.
+    pub fn predicate_terms(&self, ids: &[u32]) -> String {
+        edges::predicate_terms(&self.rete, ids)
     }
 
     /// Plan running `query` as chunks split by the values of `var` — see
@@ -1653,6 +1696,61 @@ impl RemoteGraph {
         let s = query_json_with(&self.rete, query, format, "", reason, union_default)?;
         incomplete_guard(&self.rete, "query")?;
         Ok(s)
+    }
+
+    /// How many nodes the file numbers: its own node ids are `0..node_count`.
+    pub fn node_count(&self) -> u32 {
+        self.rete.dictionary().node_count()
+    }
+
+    /// The edges as integer columns, no term decoded: every triple of the
+    /// graph whose object is a node (not a literal). `options` is a JSON object
+    /// (`predicates`, `graph`, `union`, `withPredicate`, `ids`: `"dense"` or
+    /// `"dictionary"`). See `rete_core::edges` and docs/graph-algorithms.md.
+    pub fn edges(&self, options: &str) -> Result<EdgeArrays, JsValue> {
+        self.rete.reset_load_failures();
+        let out = edges::edge_arrays(&self.rete, options)?;
+        incomplete_guard(&self.rete, "edges")?;
+        Ok(out)
+    }
+
+    /// The same edges in chunks (`EdgeStream.next_chunk(maxEdges)`), for a graph
+    /// that should not be held whole. Dense numbering reads the index twice.
+    pub fn edge_chunks(&self, options: &str) -> Result<EdgeStream, JsValue> {
+        self.rete.reset_load_failures();
+        let out = edges::edge_stream(&self.rete, options)?;
+        incomplete_guard(&self.rete, "edges")?;
+        Ok(out)
+    }
+
+    /// The graph as a CSR (`direction`: `"out"` or `"in"`, `simple`).
+    pub fn csr(&self, options: &str) -> Result<CsrArrays, JsValue> {
+        self.rete.reset_load_failures();
+        let out = edges::csr(&self.rete, options)?;
+        incomplete_guard(&self.rete, "edges")?;
+        Ok(out)
+    }
+
+    /// The columns of a SELECT as node ids (`vars`, `nulls`, `ids`, `reason`,
+    /// `union` in `options`).
+    pub fn query_edges(&self, query: &str, options: &str) -> Result<QueryColumns, JsValue> {
+        self.rete.reset_load_failures();
+        let out = edges::query_columns(&self.rete, query, options)?;
+        incomplete_guard(&self.rete, "edges")?;
+        Ok(out)
+    }
+
+    /// The terms of these file node ids, a JSON array (`null` for an unknown id).
+    pub fn node_terms(&self, ids: &[u32]) -> Result<String, JsValue> {
+        self.rete.reset_load_failures();
+        let out = edges::node_terms(&self.rete, ids)?;
+        incomplete_guard(&self.rete, "edges")?;
+        Ok(out)
+    }
+
+    /// The terms of these predicate ids (1-based), a JSON array.
+    pub fn predicate_terms(&self, ids: &[u32]) -> String {
+        edges::predicate_terms(&self.rete, ids)
     }
 
     /// See [`Graph::query_rows`]. The query's reads happen here; each

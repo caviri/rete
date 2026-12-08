@@ -263,6 +263,46 @@ export function engineInfo() {
  */
 const termRow = (row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Term.parse(v)]));
 
+/** The id a null cell holds under `nulls: "keep"`. */
+export const NO_NODE = 0xffffffff;
+
+const asList = (v) => (v == null ? undefined : Array.isArray(v) ? v : [v]);
+
+/** The JSON options object the engine reads, from the camelCase ones. */
+function edgeOptions({ predicate, graph, unionDefault, withPredicate, ids, direction, simple, vars, nulls, reason }) {
+  if (ids !== undefined && ids !== "dense" && ids !== "dictionary") {
+    throw new Error(`ids must be "dense" or "dictionary", not ${JSON.stringify(ids)}`);
+  }
+  return JSON.stringify({
+    predicates: asList(predicate),
+    graph: asList(graph),
+    union: !!unionDefault,
+    withPredicate: !!withPredicate,
+    ids,
+    direction,
+    simple: !!simple,
+    vars: asList(vars),
+    nulls,
+    reason: !!reason,
+  });
+}
+
+function csrObject(h, ids, fetched) {
+  return {
+    indptr: h.indptr(),
+    indices: h.indices(),
+    nodes: ids === "dense" ? h.nodes() : undefined,
+    nodeCount: h.node_count(),
+    rowsInIndexOrder: h.rows_in_index_order(),
+    ids,
+    ...JSON.parse(h.meta()),
+    fetched,
+    transpose() {
+      return csrObject(h.transpose(), ids, { bytes: 0, requests: 0 });
+    },
+  };
+}
+
 export class ResultRows {
   #h;
   #vars;
@@ -381,6 +421,160 @@ export class Graph {
       return new ResultRows(this.#g.query_rows_stream(query, reason, unionDefault, cb, Math.max(0, rows | 0), Math.max(0, +every || 0)));
     }
     return new ResultRows(this.#g.query_rows(query, reason, unionDefault));
+  }
+
+  // --- the graph as integers ---------------------------------------------
+  //
+  // Every array is a fresh Uint32Array, a copy out of wasm memory: it stays
+  // valid when the module's memory grows, and can be posted to a Worker
+  // (transfer `array.buffer` to move it without a copy).
+
+  /** How many nodes the file numbers: its own node ids are `0..nodeCount`. */
+  get nodeCount() {
+    return this.#g.node_count();
+  }
+
+  #edgeCall(fn) {
+    const before = this.#remote ? this.stats() : null;
+    const out = fn();
+    const after = this.#remote ? this.stats() : null;
+    const fetched = before
+      ? { bytes: after.bytes - before.bytes, requests: after.requests - before.requests }
+      : { bytes: 0, requests: 0 };
+    return [out, fetched];
+  }
+
+  /**
+   * The edges as integer arrays, with no term decoded: every triple of the
+   * graph whose object is a node (IRI, blank node or quoted triple, not a
+   * literal). `predicate`: an IRI or an array of them; `graph`: a named graph
+   * IRI or an array (merged); `unionDefault`: the default graph merged with
+   * every named graph, as in `query()`; `withPredicate`: add `pred`;
+   * `ids`: `"dense"` (default; nodes `0..n`, `nodes[i]` is the file id of dense
+   * id `i`) or `"dictionary"` (the file's own ids, `0..nodeCount`).
+   *
+   * Returns `{src, dst, pred, nodes, length, nodeCount, ids, missingPredicates,
+   * sortedBySource, fetched}`. There are no budgets in the browser build (the
+   * engine cannot unwind there); `edgeChunks` bounds memory instead.
+   */
+  edges({ predicate, graph, unionDefault = false, withPredicate = false, ids = "dense" } = {}) {
+    const [h, fetched] = this.#edgeCall(() =>
+      this.#g.edges(edgeOptions({ predicate, graph, unionDefault, withPredicate, ids })),
+    );
+    try {
+      return {
+        src: h.src(),
+        dst: h.dst(),
+        pred: withPredicate ? h.pred() : undefined,
+        nodes: ids === "dense" ? h.nodes() : undefined,
+        length: h.len(),
+        nodeCount: h.node_count(),
+        ids,
+        ...JSON.parse(h.meta()),
+        fetched,
+      };
+    } finally {
+      h.free();
+    }
+  }
+
+  /**
+   * The same edges in chunks, for a graph that should not be held whole: an
+   * iterable of `{src, dst, pred}` (arrays of at least `chunkEdges` edges, the
+   * last shorter). `nodes` (dense) and `nodeCount` are known from the start;
+   * dense numbering reads the index twice. Call `free()` when done early.
+   */
+  edgeChunks(chunkEdges = 1 << 20, { predicate, graph, unionDefault = false, withPredicate = false, ids = "dense" } = {}) {
+    const stream = this.#g.edge_chunks(edgeOptions({ predicate, graph, unionDefault, withPredicate, ids }));
+    const self = this;
+    let released = false;
+    const release = () => {
+      if (!released) {
+        released = true;
+        stream.free();
+      }
+    };
+    return {
+      nodes: ids === "dense" ? stream.nodes() : undefined,
+      nodeCount: stream.node_count(),
+      ids,
+      ...JSON.parse(stream.meta()),
+      free: release,
+      *[Symbol.iterator]() {
+        try {
+          for (;;) {
+            const c = self.#edgeCall(() => stream.next_chunk(chunkEdges))[0];
+            if (!c) return;
+            try {
+              yield { src: c.src(), dst: c.dst(), pred: withPredicate ? c.pred() : undefined };
+            } finally {
+              c.free();
+            }
+          }
+        } finally {
+          release();
+        }
+      },
+    };
+  }
+
+  /**
+   * The graph as a CSR: `indptr` (`nodeCount + 1` offsets) and `indices`, built
+   * from the sorted index without a comparison sort when it gives the rows in
+   * order (`rowsInIndexOrder`). `direction`: `"out"` (a row per source) or
+   * `"in"`; `simple` sorts each row and drops repeats; `transpose()` gives the
+   * other direction from memory. Other options as `edges()`.
+   */
+  csr({ predicate, graph, unionDefault = false, ids = "dense", direction = "out", simple = false } = {}) {
+    const [h, fetched] = this.#edgeCall(() =>
+      this.#g.csr(edgeOptions({ predicate, graph, unionDefault, ids, direction, simple })),
+    );
+    return csrObject(h, ids, fetched);
+  }
+
+  /**
+   * The columns of a SELECT as node-id arrays, with no term decoded:
+   * `{vars, columns, nodes, nodeCount, queryRows, nulls}`; `columns[i]` is the
+   * variable `vars[i]`. A cell that is not a stored node (unbound, a literal, a
+   * BIND value, a term used only as a predicate) throws naming the row and the
+   * variable (`nulls: "error"`, default), is `NO_NODE` (`"keep"`), or drops the
+   * row (`"drop"`).
+   */
+  queryEdges(query, { vars, nulls = "error", ids = "dense", reason = false, unionDefault = false } = {}) {
+    const [h, fetched] = this.#edgeCall(() =>
+      this.#g.query_edges(query, edgeOptions({ vars, nulls, ids, reason, unionDefault })),
+    );
+    try {
+      const names = JSON.parse(h.vars());
+      return {
+        vars: names,
+        columns: names.map((_, i) => h.column(i)),
+        nodes: ids === "dense" ? h.nodes() : undefined,
+        nodeCount: h.node_count(),
+        queryRows: h.query_rows(),
+        nulls: h.nulls(),
+        ids,
+        fetched,
+      };
+    } finally {
+      h.free();
+    }
+  }
+
+  /**
+   * The terms (N-Triples tokens) of these node ids, in order, `null` for an id
+   * the file does not have. Only the dictionary chunks they fall in are read.
+   * With `nodes` (the `nodes` array of a dense result) the ids are dense ids.
+   */
+  nodeTerms(ids, { nodes } = {}) {
+    let file = ids instanceof Uint32Array ? ids : Uint32Array.from(ids);
+    if (nodes) file = file.map((i) => nodes[i]);
+    return JSON.parse(this.#g.node_terms(file));
+  }
+
+  /** The predicate tokens of these predicate ids (1-based, the `pred` column). */
+  predicateTerms(ids) {
+    return JSON.parse(this.#g.predicate_terms(ids instanceof Uint32Array ? ids : Uint32Array.from(ids)));
   }
 
   /**
