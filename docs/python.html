@@ -570,6 +570,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="query-and-analyze.md"><summary>Query and analyze</summary><ul class="nav-sub"><li><a href="query-and-analyze.html">Overview</a></li>
         <li><a href="graph-algorithms.html">Graph algorithms</a></li>
+        <li><a href="edges.html">The graph as integers</a></li>
         <li><a href="star-joins.html">Star joins</a></li>
         <li><a href="federation.html">Federation</a></li>
         <li><a href="reasoning.html">Reasoning</a></li>
@@ -678,6 +679,10 @@ class FsspecReader:
 
 g = rete.open(reader=FsspecReader("s3://my-bucket/data.rete"))
 </code></pre>
+<h2 id="the-graph-as-integers">The graph as integers</h2>
+<p><code>g.edges()</code>, <code>g.csr()</code>, <code>g.edge_chunks()</code>, <code>g.query_edges()</code> and <code>g.node_terms()</code> give
+a graph to numpy, SciPy, NetworkX or PyTorch Geometric as integer arrays with no
+term decoded, locally or over HTTP ranges. See <a href="edges.html">The graph as integers</a>.</p>
 <h2 id="query">Query</h2>
 <pre><code class="language-python">rows = g.query("""
     SELECT ?s ?label WHERE {

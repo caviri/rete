@@ -570,6 +570,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="query-and-analyze.md" open><summary class="nav-context">Query and analyze</summary><ul class="nav-sub"><li><a href="query-and-analyze.html">Overview</a></li>
         <li><a href="graph-algorithms.html" class="nav-current" aria-current="page">Graph algorithms</a></li>
+        <li><a href="edges.html">The graph as integers</a></li>
         <li><a href="star-joins.html">Star joins</a></li>
         <li><a href="federation.html">Federation</a></li>
         <li><a href="reasoning.html">Reasoning</a></li>
@@ -661,6 +662,11 @@ single algorithm runs. And because a <code>.rete</code> can carry its own OWL on
 <code>reason=True</code> turns the class/property hierarchy into projection config: ask
 for a super-property and entailment widens the edge set with every declared
 sub-property, no re-projection needed (see <a href="reasoning.html">Reasoning</a>).</p>
+<h2 id="edges-as-integers">Edges as integers</h2>
+<p>A SPARQL projection decodes every term to a string, and the library then maps the
+strings back to integers. <code>g.edges()</code> (Python), <code>g.edges()</code> (JavaScript) and
+<code>rete edges</code> read the ids straight from the index instead, and <code>g.csr()</code> gives
+the adjacency in CSR form. See <a href="edges.html">The graph as integers</a>.</p>
 <h2 id="what-the-engine-does-natively--no-python-required">What the engine does natively — no Python required</h2>
 <p>Some graph analytics never need an export at all:</p>
 <table><thead><tr><th>Task</th><th>How</th></tr></thead><tbody>
