@@ -3,7 +3,7 @@
 //   * a plain static server           -> the single-threaded engine runs, Settings says
 //                                        WHY (not isolated), and nothing is broken;
 //   * the isolated server, setting untouched -> single-threaded, "your setting" (the default);
-// the first two have the setting turned to "Threads, when the page allows";
+// the first two have the setting turned to "Threads, if the page allows";
 // (the "Single thread" setting is the default: threads are chosen, never assumed), and the same grouped query returns the same rows on all three.
 //
 //   node check_playground.mjs        (run.sh --playground)

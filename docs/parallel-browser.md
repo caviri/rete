@@ -16,7 +16,7 @@ cross-origin isolated (see below); and to ask for it, because nothing starts it
 on its own.
 
 - **In the playground.** Open **Settings**, find **Threads**, and choose
-  "Threads, when the page allows". The next query against a remote graph runs on
+  "Threads, if the page allows". The next query against a remote graph runs on
   a pool of workers (the count is automatic, 2, or a number you type).
   The same panel says which engine is running and, when it is not the threaded
   one, why. The playground reloads itself once into isolation the first time,
@@ -161,7 +161,7 @@ and a shared, imported, bounded memory (2 GiB). The threaded build alone is
 like the others in `docs/wasm-build.json`, and checked by the same CI parity step.
 No `wasm-opt`: the image's Binaryen cannot parse a current nightly's module.
 
-**In the playground.** Settings, Threads: "Threads, when the page allows". The
+**In the playground.** Settings, Threads: "Threads, if the page allows". The
 playground is isolated by default in Chrome, Edge and Firefox (its parallel range
 reads need that, through `coi-serviceworker.js`, see below), so on those the
 choice is enough; elsewhere `?parallel=1` asks for isolation on one visit.
