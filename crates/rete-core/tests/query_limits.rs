@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use rete_core::ingest::assemble_dataset_with_opts;
 use rete_core::{
-    eval_select_rows, BlockCacheReader, Budget, BytesReader, QueryLimits, QueryOpts, QueryOutput,
-    Rete, SparqlError,
+    eval_select_rows, BlockCacheReader, Budget, BytesReader, QueryLimits, QueryOpts, Rete,
+    SparqlError,
 };
 
 const SHAPE2: &str = "SELECT ?c ?p ?t WHERE { VALUES ?c { ex:c0 ex:c1 ex:c2 } \

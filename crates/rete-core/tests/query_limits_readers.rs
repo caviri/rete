@@ -247,3 +247,108 @@ fn a_generous_fetch_limit_answers_as_without_limits_on_every_reader_path() {
         }
     }
 }
+
+/// The other operations that read a lazily opened file: the edge projection, a
+/// federation across sources, and a `SERVICE` to a `.rete` file. Each must see
+/// the bytes its reads fetch, whatever the generation and the reader stack.
+#[test]
+fn a_zero_fetch_limit_stops_the_other_operations_that_read_a_file() {
+    use rete_core::edges::{edges, EdgeError, EdgeSpec, IdSpace};
+    use rete_core::{
+        federate, FederateError, FederateOptions, FederationSource, FileServices, ReteOpener,
+        ReteSource,
+    };
+
+    let zero = QueryLimits {
+        max_fetch_bytes: Some(0),
+        ..QueryLimits::NONE
+    };
+    let roomy = QueryLimits {
+        max_fetch_bytes: Some(1 << 30),
+        ..QueryLimits::NONE
+    };
+    // The file a SERVICE block reads, opened on a given reader stack.
+    struct Opens(Open, Vec<u8>);
+    impl ReteOpener for Opens {
+        fn open(&self, _: &str) -> Result<Option<Rete>, String> {
+            Ok(Some((self.0)(&self.1)))
+        }
+    }
+    let ask = |name: &str| format!("SELECT ?s ?o WHERE {{ ?s <http://ex/{name}> ?o }}");
+
+    let mut missed: Vec<String> = Vec::new();
+    for (generation, image) in images() {
+        for (stack, open) in stacks() {
+            // The edge projection.
+            let rete = open(image);
+            match edges(&rete, &EdgeSpec::new().limits(zero), IdSpace::Dense) {
+                Err(EdgeError::Budget(e)) if e.budget == Budget::FetchedBytes => {}
+                other => missed.push(format!(
+                    "{generation} / {stack} / edges: {:?}",
+                    other.map(|e| e.src.len())
+                )),
+            }
+            let rete = open(image);
+            let all = edges(&rete, &EdgeSpec::new().limits(roomy), IdSpace::Dense).unwrap();
+            assert!(!all.src.is_empty(), "{generation} / {stack}: no edges");
+
+            // A federation: the bytes the source reads count against the whole.
+            let rete = open(image);
+            let sources = [ReteSource::new("a", &rete)];
+            let opts = |limits| FederateOptions {
+                query: QueryOpts {
+                    limits,
+                    ..QueryOpts::default()
+                },
+                ..FederateOptions::default()
+            };
+            match federate(&sources, &ask("knows"), opts(zero), |_| {}) {
+                Err(FederateError::Budget(e)) if e.budget == Budget::FetchedBytes => {}
+                other => missed.push(format!(
+                    "{generation} / {stack} / federate: {:?}",
+                    other.map(|o| o.output)
+                )),
+            }
+            let rete = open(image);
+            let sources = [ReteSource::new("a", &rete)];
+            federate(&sources, &ask("knows"), opts(roomy), |_| {}).unwrap();
+            let _ = sources[0].name();
+
+            // A SERVICE block over the file, from a small in-memory graph.
+            let mut outer = Rete::open(
+                &assemble_dataset_with_opts(
+                    vec![(node(7), "<http://ex/ref>".into(), node(7), None)],
+                    false,
+                    false,
+                    None,
+                    |_, _| Vec::new(),
+                )
+                .0,
+            )
+            .unwrap();
+            outer.set_service_client(Box::new(
+                FileServices::new(None).with_opener(Box::new(Opens(open, image.clone()))),
+            ));
+            let q = format!(
+                "SELECT ?o WHERE {{ ?s <http://ex/ref> ?x . SERVICE <http://files.test/f.rete> {{ ?x <http://ex/knows> ?o }} }}"
+            );
+            match eval_query_with(&outer, &q, with(zero)) {
+                Err(SparqlError::Budget(e)) if e.budget == Budget::FetchedBytes => {}
+                other => missed.push(format!(
+                    "{generation} / {stack} / service: {}",
+                    match other {
+                        Ok(_) => "finished".into(),
+                        Err(e) => e.to_string(),
+                    }
+                )),
+            }
+            eval_query_with(&outer, &q, with(roomy))
+                .unwrap_or_else(|e| panic!("{generation} / {stack} / service: {e}"));
+        }
+    }
+    assert!(
+        missed.is_empty(),
+        "a fetch limit of 0 did not stop:\n{}",
+        missed.join("\n")
+    );
+}
