@@ -82,8 +82,12 @@ export function defaultState(id) {
 // `disconnected`) counts from its first state that does not block. The data's affected counts are measured from the all-live house, so a scenario that cuts such a device (unplugging the
 // anemometer) is a change, and what lies behind it is affected, not 'already off'.
 const CUT = '__cut';
+const restsClosed = id => { const th = svc.thingFor(id); return !!th && th.system === 'reservoir' && !!svc.normallyClosed && svc.normallyClosed.has(id); };
 export function liveState(id) {
   const d = defaultState(id); if (kindOf(id) !== 'device') return d;
+  // a valve of the house water reservoir that rests closed on purpose (`props.normallyClosed`: the bypass valve and the drain cock) counts from its rest state, as in the page. (The pool's waste branch
+  // is the data's standby branch and is counted as before.)
+  if (restsClosed(id)) return d;
   const th = svc.thingFor(id), b = (BLOCK && th && (BLOCK[th.d.type] || EXTRA_BLOCK[th.d.type])) || [];
   return b.includes(d) ? (app.states(id).find(x => !b.includes(x)) || d) : d;
 }
@@ -120,7 +124,7 @@ export function nameForId(id) {
 export const allStateful = () => uniq([...svc.nodes.filter(x => kindOf(x.id)).map(x => x.id), ...[...openings().keys()].filter(kindOf), ...[...structIds().keys()].filter(i => !svc.thingFor(i))]);
 const sysLabel = id => (id === 'house' ? t('House') : app.svc && app.svc.names ? app.svc.names.system(id) : id);
 export const systemName = sysLabel;
-const PRESET_LABELS = { data: 'As in the data', clear: 'Clear', overcast: 'Overcast', rain: 'Rain', snow: 'Snow', fog: 'Fog', heatwave: 'Heat wave', coldsnap: 'Cold snap', storm: 'Thunderstorm' };   // the names the Weather panel uses (weather.js)
+const PRESET_LABELS = { data: 'As in the data', clear: 'Clear sky', overcast: 'Overcast', rain: 'Rain', snow: 'Snow', fog: 'Fog', heatwave: 'Heat wave', coldsnap: 'Cold snap', storm: 'Thunderstorm' };   // the names the Weather panel uses (weather.js)
 export const presetName = id => (id === 'custom' ? t('custom') : PRESET_LABELS[id] ? t(PRESET_LABELS[id]) : String(id));
 export function categoryOf(id) { return SYS_CAT[id] || null; }
 
@@ -153,7 +157,7 @@ export function docCategory(doc) {
 }
 export const catOf = doc => { const c = docCategory(doc); return CATS.find(x => x.id === c) || CATS[CATS.length - 1]; };
 export const docName = doc => (doc._data ? nameOf(doc._data) : (doc.labels && (doc.labels[lang] || doc.labels.en)) || doc.id || t('Untitled scenario'));
-export const docDesc = doc => (doc._data ? (lang === 'en' ? doc.description : L(doc._data.descriptions, doc.description)) : (doc.descriptions && (doc.descriptions[lang] || doc.descriptions.en)) || doc.description || '');
+export const docDesc = doc => (doc._data ? L(doc._data.descriptions, doc.description) : (doc.descriptions && (doc.descriptions[lang] || doc.descriptions.en)) || doc.description || '');
 export function blank(over = {}) { return { id: '', source: 'mine', labels: { en: '', es: '', de: '' }, description: '', descriptions: { en: '', es: '', de: '' }, category: '', icon: 'bolt', tags: [], steps: [], expect: { shaclTurtle: '', labels: {} }, ...over }; }
 const slug = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'scenario';
 export function newId(base) { let id = 'my-' + slug(base), n = 1; const have = new Set([...builtins, ...mine].map(d => d.id)); while (have.has(id)) id = 'my-' + slug(base) + '-' + (++n); return id; }
@@ -266,6 +270,12 @@ export function impactOf(assign) {
   const base = baselineModel(), lm = liveModel(assign);
   const changed = uniq([...[...assign].filter(([id, v]) => v !== liveState(id)).map(([id]) => id), ...(assign.cut ? [...assign.cut] : [])]), ch = new Set(changed);   // a thing the data's scenario cuts counts as changed whatever its state
   const dead = svc.nodes.filter(x => !lm.live(x.id) && !base.deadNodes.has(x.id) && !ch.has(x.id)).map(x => x.id);
+  // a thing that rests closed on purpose (the bypass valve and the drain cock of the water set) is dead at rest, and the data counts it as affected when everything that feeds it is cut (the mains):
+  // nothing flows through it anyway, but the scenario takes its supply away
+  if (svc.normallyClosed) for (const id of svc.normallyClosed) {
+    const ps = svc.parents.get(id) || [];
+    if (restsClosed(id) && base.deadNodes.has(id) && !ch.has(id) && !dead.includes(id) && ps.length && ps.every(p => !lm.live(p)) && ps.some(p => !base.deadNodes.has(p))) dead.push(id);
+  }
   const deadRuns = svc.runs.filter(r => !(lm.live(r.d.from) && lm.live(r.d.to)) && !base.deadRuns.has(r.id)).map(r => r.id);
   const removed = changed.filter(id => kindOf(id) === 'structure' && assign.get(id) === 'removed').map(structId);
   const unsupported = removed.length && app.structure ? app.structure.unsupportedFor(removed).filter(id => !ch.has(id)) : [];

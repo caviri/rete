@@ -252,7 +252,7 @@ function menuFor(source, tg, items) {
 }
 const whyOf = (sIri, oIri) => {
   const b = thingOfIri(oIri), B = b && app.svc && app.svc.thingFor && app.svc.thingFor(b.id); if (!B || !B.why || !B.why.text) return null;
-  return lang !== 'en' && app.svc.names && typeof app.svc.names.why === 'function' ? (app.svc.names.why(B.id) || B.why.text) : B.why.text;
+  return app.svc.names && typeof app.svc.names.why === 'function' ? (app.svc.names.why(B.id) || B.why.text) : B.why.text;
 };
 
 // ---------- the two views: house and services (default), weather ----------
@@ -436,7 +436,7 @@ function stateOf(iri) {
   if (x.pick) {
     const sr = structState(x.id); if (sr) return sr;
     const th = app.svc && app.svc.thingFor(x.id); if (!th) return undefined;
-    if (!th.live) { const why = th.why && (lang !== 'en' && app.svc.names && typeof app.svc.names.why === 'function' ? (app.svc.names.why(th.id) || th.why.text) : th.why.text); return { label: th.why ? t('no supply: {why}', { why }) : t('no supply'), color: '#ff5a5a' }; }
+    if (!th.live) { const why = th.why && (app.svc.names && typeof app.svc.names.why === 'function' ? (app.svc.names.why(th.id) || th.why.text) : th.why.text); return { label: th.why ? t('no supply: {why}', { why }) : t('no supply'), color: '#ff5a5a' }; }
     if (th.hasState && /^(off|closed)$/.test(app.svc.stateOf(th))) return { label: stateName(app.svc.stateOf(th)), color: '#9aa4b2' };
     return undefined;
   }
@@ -447,7 +447,7 @@ function stateOf(iri) {
     let v = null; const th = app.thermal;
     if (th && th.last && th.last() && th.zones) { try { const T = th.tempsAt(app.sun.get().time), z = th.zones.find(x => x.guid === n.n); if (z) v = T[z.i]; } catch { /* no run */ } }
     if (v == null) v = valueOf(n.n, d);
-    const lv = levelOf(d, v, n.n); return lv ? { label: `${lang === 'en' ? lv.label : L(lv, lv.label)} (${fx(v)} °C)`, color: lv.color } : undefined;
+    const lv = levelOf(d, v, n.n); return lv ? { label: `${L(lv, lv.label)} (${fx(v)} °C)`, color: lv.color } : undefined;
   }
   const s = app.getState(n.n); if (s === 'open' || s === 'tilted') return { label: stateName(s), color: '#5aa9ff' };
   return undefined;

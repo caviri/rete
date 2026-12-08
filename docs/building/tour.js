@@ -44,7 +44,7 @@ const STEPS = [
     scene: { xray: true, layers: 'services', query: 'electrical.kitchen-breaker', bottom: 'console', cam: { az: 128, el: 38, k: 0.75 } }, ring: [['#tab-console']], moves: true, needs: 'query' },
   { id: 'rain', title: t('Rain'), text: t('Rain on top of real weather data. The rain is simulated; the Weather panel has snow, fog, a heat wave and more.'),
     scene: { wx: 'rain', side: 'weather', cam: { az: -18, el: 11, k: 1.02 } }, ring: [['#rail-weather']], moves: true, needs: 'weather' },
-  { id: 'inside', title: t('In the living room'), text: t('The living room (Wohnen) in first person. Move with W, A, S, D and look with the mouse.'),
+  { id: 'inside', title: t('In the living room'), text: t('The living room in first person. Move with W, A, S, D and look with the mouse.'),
     scene: { walk: 'wohnen' }, ring: [], moves: true, needs: 'walk' },
   { id: 'end', title: t('Where to find things'), text: t('The menus on top, the Display panel on the left and the command palette (press /) reach everything. The building is the real KIT model; the services, the garden and the numbers are designed and simulated.'),
     scene: { side: 'display', cam: { az: 0, k: 1.05 } }, ring: [['[data-menu="about"]', '#menuAll'], ['#rail-display']], moves: true },
@@ -141,7 +141,7 @@ async function applyStep(i) {
     if (svc.isolated) svc.isolate(null);
     const wantScen = sc.scenario || null, active = svc.activeScenario;
     if (active && active.id !== wantScen) svc.resetStates({ openings: false });
-    if (wantScen && !(svc.activeScenario && svc.activeScenario.id === wantScen)) { try { svc.applyScenario(wantScen); } catch (e) { log('Tour: the scenario failed: ' + (e.message || e)); } }
+    if (wantScen && !(svc.activeScenario && svc.activeScenario.id === wantScen)) { try { svc.applyScenario(wantScen); } catch (e) { log(t('Tour: the scenario failed: {error}', { error: e.message || e })); } }
     const wantLayers = sc.layers === 'services' ? Object.fromEntries(svc.layerState().map(l => [l.id, l.id !== 'structure'])) : o.layers;
     if (wantLayers) for (const l of svc.layerState()) if (l.id in wantLayers && l.visible !== wantLayers[l.id]) { try { svc.setLayer(l.id, wantLayers[l.id]); } catch { /* a layer that went */ } }
     const wantX = !!sc.xray; if (svc.isXray() !== wantX) svc.setXray(wantX);
@@ -169,7 +169,7 @@ async function applyStep(i) {
     if (s.queryId !== sc.query) {
       const k = (app.examples || []).findIndex(e => e.id === sc.query);
       if (k >= 0) {
-        try { s.touched = true; app.console.loadExample(k); s.queryId = sc.query; if (live()) { s.ran = true; await app.console.run(); } } catch (e) { log('Tour: the query failed: ' + (e.message || e)); }
+        try { s.touched = true; app.console.loadExample(k); s.queryId = sc.query; if (live()) { s.ran = true; await app.console.run(); } } catch (e) { log(t('Tour: the query failed: {error}', { error: e.message || e })); }
         // the answer came after the person went on or closed the tour: it does not belong on the screen any more
         if (!live() && s.ran && !(S === s && (s.steps[s.i].scene || {}).query === sc.query)) { s.ran = false; s.queryId = null; if (app.clearResult && !o.hadResult) app.clearResult(); }
       }
@@ -237,10 +237,10 @@ function buildUi() {
 async function goTo(i) {
   if (!S) return state();
   i = Math.max(0, Math.min(S.steps.length - 1, Math.floor(+i) || 0));
-  S.i = i; drawCard(); emit(); log('Tour: step ' + (i + 1) + ' of ' + S.steps.length + ' (' + S.steps[i].id + ')');
+  S.i = i; drawCard(); emit(); log(t('Tour: step {n} of {total} ({id})', { n: i + 1, total: S.steps.length, id: S.steps[i].id }));
   const s = S;
   setTimeout(() => { if (S === s) placeRings(); }, 250); setTimeout(() => { if (S === s) placeRings(); }, 800);
-  try { await applyStep(i); } catch (e) { log('Tour: step ' + (i + 1) + ' failed: ' + (e.message || e)); console.warn('[building] tour step failed', e); }
+  try { await applyStep(i); } catch (e) { log(t('Tour: step {n} failed: {error}', { n: i + 1, error: e.message || e })); console.warn('[building] tour step failed', e); }
   return state();
 }
 const next_ = () => (S ? (S.i >= S.steps.length - 1 ? stop() : goTo(S.i + 1)) : Promise.resolve(state()));
@@ -261,7 +261,7 @@ async function start() {
   const V = app.camera.position.constructor;
   orig.cam = { pos: app.camera.position.clone(), target: new V().copy(app.controls.target) };
   s.ui = buildUi(); s.ui.next.focus({ preventScroll: true });
-  log('Tour started');
+  log(t('Tour started'));
   return goTo(0);
 }
 
@@ -291,8 +291,8 @@ async function stop() {
     if (o.walk && typeof o.walk.x === 'number') { await app.walk.enter({ x: o.walk.x, y: o.walk.y, storey: o.walk.storey, yaw: o.walk.yaw, lock: false, animate: false }); }
     else camera(o.cam);
     app.requestRender && app.requestRender();
-  } catch (e) { log('Tour: closing failed: ' + (e.message || e)); console.warn('[building] tour stop failed', e); }
-  log('Tour closed'); emit();
+  } catch (e) { log(t('Tour: closing failed: {error}', { error: e.message || e })); console.warn('[building] tour stop failed', e); }
+  log(t('Tour closed')); emit();
   return state();
 }
 

@@ -1,0 +1,937 @@
+# The wind model of the FZK-Haus viewer: the vocabulary of the wind run (prefix wind:) and the equations the wind solver (docs/building/wind-solver.js, wind-model.js) really computes, each with LaTeX,
+# strict content MathML, assumptions, validity and its symbols with QUDT quantity kinds and units (README "Analysis panes"). Everything the wind run says is SIMULATED.
+# Written with a generator that is not tracked; this file is the source. Built into fea/analysis.rete by fea/build.sh.
+@prefix an: <https://w3id.org/rete/cad/analysis#> .
+@prefix ax: <https://w3id.org/rete/cad/fzk-haus/an/> .
+@prefix eqn: <https://w3id.org/rete/cad/equations/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+@prefix quantitykind: <http://qudt.org/vocab/quantitykind/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix sosa: <http://www.w3.org/ns/sosa/> .
+
+
+an:WindRun a owl:Class ; rdfs:label "Wind simulation run"@en , "Ejecución de simulación de viento"@es , "Lauf der Windsimulation"@de ; rdfs:subClassOf an:Run ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:WindFacade a owl:Class ; rdfs:label "Facade (a group of wall elements facing one way)"@en , "Fachada (un grupo de elementos de muro orientados igual)"@es , "Fassade (eine Gruppe gleich ausgerichteter Wandelemente)"@de ; rdfs:subClassOf prov:Entity ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:WindRoofPlane a owl:Class ; rdfs:label "Roof plane"@en , "Faldón de cubierta"@es , "Dachfläche"@de ; rdfs:subClassOf prov:Entity ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:WindPedestrianZone a owl:Class ; rdfs:label "The garden at 1.5 m above the ground"@en , "El jardín a 1,5 m sobre el suelo"@es , "Der Garten in 1,5 m Höhe"@de ; rdfs:subClassOf prov:Entity ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:WindReferenceState a owl:Class ; rdfs:label "Reference wind at the height of the house"@en , "Viento de referencia a la altura de la casa"@es , "Bezugswind in Hausdachhöhe"@de ; rdfs:subClassOf prov:Entity ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:windSpeedAt10m a owl:ObjectProperty ; rdfs:label "wind speed at 10 m"@en , "velocidad del viento a 10 m"@es , "Windgeschwindigkeit in 10 m"@de ; qudt:unit unit:M-PER-SEC ; qudt:hasQuantityKind quantitykind:Velocity ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windDirectionFrom a owl:ObjectProperty ; rdfs:label "direction the wind comes from (degrees clockwise from true north)"@en , "dirección de la que viene el viento (grados desde el norte verdadero, en sentido horario)"@es , "Richtung, aus der der Wind kommt (Grad im Uhrzeigersinn ab wahrem Norden)"@de ; qudt:unit unit:DEG ; qudt:hasQuantityKind quantitykind:Angle ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windRoughnessLength a owl:ObjectProperty ; rdfs:label "roughness length of the ground"@en , "longitud de rugosidad del suelo"@es , "Rauigkeitslänge des Bodens"@de ; qudt:unit unit:M ; qudt:hasQuantityKind quantitykind:Length ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windReferenceHeight a owl:ObjectProperty ; rdfs:label "height of the weather's wind speed"@en , "altura de la velocidad del viento del tiempo"@es , "Höhe der Windgeschwindigkeit des Wetters"@de ; qudt:unit unit:M ; qudt:hasQuantityKind quantitykind:Length ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windCellSize a owl:ObjectProperty ; rdfs:label "cell size of the grid"@en , "tamaño de celda de la malla"@es , "Zellgröße des Gitters"@de ; qudt:unit unit:M ; qudt:hasQuantityKind quantitykind:Length ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windDomainLength a owl:ObjectProperty ; rdfs:label "length of the box along the wind"@en , "longitud de la caja según el viento"@es , "Länge der Box in Windrichtung"@de ; qudt:unit unit:M ; qudt:hasQuantityKind quantitykind:Length ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windDomainWidth a owl:ObjectProperty ; rdfs:label "width of the box across the wind"@en , "ancho de la caja transversal al viento"@es , "Breite der Box quer zum Wind"@de ; qudt:unit unit:M ; qudt:hasQuantityKind quantitykind:Length ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windDomainHeight a owl:ObjectProperty ; rdfs:label "height of the box"@en , "altura de la caja"@es , "Höhe der Box"@de ; qudt:unit unit:M ; qudt:hasQuantityKind quantitykind:Length ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windTimeStep a owl:ObjectProperty ; rdfs:label "time step"@en , "paso de tiempo"@es , "Zeitschritt"@de ; qudt:unit unit:SEC ; qudt:hasQuantityKind quantitykind:Time ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windHouseHeight a owl:ObjectProperty ; rdfs:label "height of the house above the ground"@en , "altura de la casa sobre el suelo"@es , "Höhe des Hauses über dem Boden"@de ; qudt:unit unit:M ; qudt:hasQuantityKind quantitykind:Length ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windSpeedAtHouseHeight a owl:ObjectProperty ; rdfs:label "wind speed at the height of the house"@en , "velocidad del viento a la altura de la casa"@es , "Windgeschwindigkeit in Hausdachhöhe"@de ; qudt:unit unit:M-PER-SEC ; qudt:hasQuantityKind quantitykind:Velocity ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windReferenceDynamicPressure a owl:ObjectProperty ; rdfs:label "dynamic pressure of the wind at the height of the house"@en , "presión dinámica del viento a la altura de la casa"@es , "Staudruck des Windes in Hausdachhöhe"@de ; qudt:unit unit:PA ; qudt:hasQuantityKind quantitykind:Pressure ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windAveragingWindow a owl:ObjectProperty ; rdfs:label "time the means are taken over"@en , "tiempo sobre el que se toman las medias"@es , "Zeit, über die gemittelt wird"@de ; qudt:unit unit:SEC ; qudt:hasQuantityKind quantitykind:Time ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windSimulatedTime a owl:ObjectProperty ; rdfs:label "time of wind simulated"@en , "tiempo de viento simulado"@es , "simulierte Windzeit"@de ; qudt:unit unit:SEC ; qudt:hasQuantityKind quantitykind:Time ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windRelaxationTime a owl:ObjectProperty ; rdfs:label "molecular relaxation time in time steps"@en , "tiempo de relajación molecular en pasos de tiempo"@es , "molekulare Relaxationszeit in Zeitschritten"@de ; qudt:unit unit:UNITLESS ; qudt:hasQuantityKind quantitykind:DimensionlessRatio ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windSmagorinskyConstant a owl:ObjectProperty ; rdfs:label "Smagorinsky constant"@en , "constante de Smagorinsky"@es , "Smagorinsky-Konstante"@de ; qudt:unit unit:UNITLESS ; qudt:hasQuantityKind quantitykind:DimensionlessRatio ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windEffectiveReynoldsNumber a owl:ObjectProperty ; rdfs:label "effective Reynolds number based on the height of the house"@en , "número de Reynolds efectivo basado en la altura de la casa"@es , "effektive Reynolds-Zahl bezogen auf die Hausdachhöhe"@de ; qudt:unit unit:UNITLESS ; qudt:hasQuantityKind quantitykind:DimensionlessRatio ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windAirDensity a owl:ObjectProperty ; rdfs:label "density of the air"@en , "densidad del aire"@es , "Dichte der Luft"@de ; qudt:unit unit:KiloGM-PER-M3 ; qudt:hasQuantityKind quantitykind:MassDensity ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windGridCountX a owl:DatatypeProperty ; rdfs:label "cells along the wind"@en , "celdas según el viento"@es , "Zellen in Windrichtung"@de ; rdfs:range xsd:integer ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windGridCountY a owl:DatatypeProperty ; rdfs:label "cells across the wind"@en , "celdas transversales al viento"@es , "Zellen quer zum Wind"@de ; rdfs:range xsd:integer ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windGridCountZ a owl:DatatypeProperty ; rdfs:label "cells in height"@en , "celdas en altura"@es , "Zellen in der Höhe"@de ; rdfs:range xsd:integer ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windCellCount a owl:DatatypeProperty ; rdfs:label "cells of the grid"@en , "celdas de la malla"@es , "Zellen des Gitters"@de ; rdfs:range xsd:integer ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windStepsRun a owl:DatatypeProperty ; rdfs:label "time steps run"@en , "pasos de tiempo ejecutados"@es , "ausgeführte Zeitschritte"@de ; rdfs:range xsd:integer ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windSpinUpSteps a owl:DatatypeProperty ; rdfs:label "time steps of spin-up before the averaging"@en , "pasos de arranque antes del promediado"@es , "Anlaufschritte vor der Mittelung"@de ; rdfs:range xsd:integer ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windAveragingSteps a owl:DatatypeProperty ; rdfs:label "time steps in the averaging window"@en , "pasos en la ventana de promediado"@es , "Schritte im Mittelungsfenster"@de ; rdfs:range xsd:integer ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windSource a owl:DatatypeProperty ; rdfs:label "where the wind of the run came from: weather, manual or default"@en , "de dónde vino el viento de la ejecución: tiempo, manual o por defecto"@es , "woher der Wind des Laufs kam: Wetter, manuell oder Vorgabe"@de ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windResolution a owl:DatatypeProperty ; rdfs:label "resolution level of the run"@en , "nivel de resolución de la ejecución"@es , "Auflösungsstufe des Laufs"@de ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windState a owl:DatatypeProperty ; rdfs:label "state of the run when the graph was written"@en , "estado de la ejecución al escribir el grafo"@es , "Zustand des Laufs beim Schreiben des Graphen"@de ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windSolverChecks a owl:DatatypeProperty ; rdfs:label "the checks that verify the method"@en , "las comprobaciones que verifican el método"@es , "die Prüfungen, die das Verfahren verifizieren"@de ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windLimits a owl:DatatypeProperty ; rdfs:label "what the run is not"@en , "lo que la ejecución no es"@es , "was der Lauf nicht ist"@de ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windWeatherClock a owl:DatatypeProperty ; rdfs:label "the page clock and the weather source at the start"@en , "el reloj de la página y la fuente del tiempo al empezar"@es , "Seitenuhr und Wetterquelle zu Beginn"@de ; rdfs:domain an:WindRun ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windAveraged a owl:DatatypeProperty ; rdfs:label "the results are means over the averaging window"@en , "los resultados son medias sobre la ventana de promediado"@es , "die Ergebnisse sind Mittelwerte über das Mittelungsfenster"@de ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windBearingFrom a owl:DatatypeProperty ; rdfs:label "true bearing the surface faces, degrees clockwise from north"@en , "rumbo verdadero al que mira la superficie, grados desde el norte en sentido horario"@es , "wahre Peilung, nach der die Fläche zeigt, Grad im Uhrzeigersinn ab Nord"@de ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windAtX a owl:DatatypeProperty ; rdfs:label "x coordinate in the model frame, metres"@en , "coordenada x en el sistema del modelo, metros"@es , "x-Koordinate im Modellsystem, Meter"@de ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windAtY a owl:DatatypeProperty ; rdfs:label "y coordinate in the model frame, metres"@en , "coordenada y en el sistema del modelo, metros"@es , "y-Koordinate im Modellsystem, Meter"@de ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windVoxelises a owl:ObjectProperty ; rdfs:label "building element or garden item the run put into its grid"@en , "elemento del edificio o de la parcela que la ejecución puso en su malla"@es , "Bauteil oder Gartenelement, das der Lauf in sein Gitter gelegt hat"@de ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:windConsistsOf a owl:ObjectProperty ; rdfs:label "building element a facade or roof plane is made of"@en , "elemento del edificio del que está hecha una fachada o un faldón"@es , "Bauteil, aus dem eine Fassade oder Dachfläche besteht"@de ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:WindMeanPressureCoefficient a sosa:ObservableProperty ; rdfs:label "mean pressure coefficient"@en , "coeficiente de presión medio"@es , "mittlerer Druckbeiwert"@de ; qudt:hasQuantityKind quantitykind:DimensionlessRatio ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:WindMeanWindPressure a sosa:ObservableProperty ; rdfs:label "mean wind pressure above the free stream"@en , "presión media del viento sobre la corriente libre"@es , "mittlerer Winddruck über der freien Strömung"@de ; qudt:hasQuantityKind quantitykind:Pressure ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:WindReferenceDynamicPressure a sosa:ObservableProperty ; rdfs:label "dynamic pressure of the wind at the height of the house"@en , "presión dinámica del viento a la altura de la casa"@es , "Staudruck des Windes in Hausdachhöhe"@de ; qudt:hasQuantityKind quantitykind:Pressure ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:WindMaximumPedestrianSpeed a sosa:ObservableProperty ; rdfs:label "strongest wind 1.5 m above the ground"@en , "viento más fuerte a 1,5 m del suelo"@es , "stärkster Wind in 1,5 m Höhe"@de ; qudt:hasQuantityKind quantitykind:Velocity ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+an:WindMaximumSpeedUpRatio a sosa:ObservableProperty ; rdfs:label "largest speed-up ratio at pedestrian level"@en , "mayor relación de aceleración a la altura de un peatón"@es , "größtes Beschleunigungsverhältnis in Fußgängerhöhe"@de ; qudt:hasQuantityKind quantitykind:DimensionlessRatio ; rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+eqn:wind-lbm a an:Equation ;
+  rdfs:label "Lattice Boltzmann collision (BGK) of the wind solver"@en , "Colisión de Boltzmann en malla (BGK) del solucionador de viento"@es , "Lattice-Boltzmann-Kollision (BGK) des Windlösers"@de ;
+  rdfs:comment "Each population relaxes towards its equilibrium at the rate 1/tau and takes the forcing term; then it moves one cell along its direction: f_i(x + c_i dt, t + dt) = f_i*(x, t). 19 directions (D3Q19) in every cell of the grid."@en , "Cada población relaja hacia su equilibrio con la tasa 1/tau y recibe el término de fuerza; después avanza una celda en su dirección: f_i(x + c_i dt, t + dt) = f_i*(x, t). 19 direcciones (D3Q19) en cada celda de la malla."@es , "Jede Population relaxiert mit der Rate 1/tau zu ihrem Gleichgewicht und erhält den Kraftterm; dann rückt sie eine Zelle in ihrer Richtung vor: f_i(x + c_i dt, t + dt) = f_i*(x, t). 19 Richtungen (D3Q19) in jeder Gitterzelle."@de ;
+  an:latex "f_i^{*}(\\mathbf{x},t)=f_i-\\frac{1}{\\tau}\\left(f_i-f_i^{eq}\\right)+\\left(1-\\frac{1}{2\\tau}\\right)S_i,\\qquad f_i(\\mathbf{x}+\\mathbf{c}_i\\Delta t,\\,t+\\Delta t)=f_i^{*}(\\mathbf{x},t)" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci><msubsup><mi>f</mi><mi>i</mi><mo>*</mo></msubsup></ci><apply><plus/><apply><minus/><ci><msub><mi>f</mi><mi>i</mi></msub></ci><apply><times/><apply><divide/><cn>1</cn><ci>τ</ci></apply><apply><minus/><ci><msub><mi>f</mi><mi>i</mi></msub></ci><ci><msubsup><mi>f</mi><mi>i</mi><mi>eq</mi></msubsup></ci></apply></apply></apply><apply><times/><apply><minus/><cn>1</cn><apply><divide/><cn>1</cn><apply><times/><cn>2</cn><ci>τ</ci></apply></apply></apply><ci><msub><mi>S</mi><mi>i</mi></msub></ci></apply></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-solver.js step()" ;
+  an:assumption "single relaxation time (BGK); populations stream exactly one cell per step; the flow is nearly incompressible (lattice Mach number about 0.15)"@en , "un solo tiempo de relajación (BGK); las poblaciones avanzan exactamente una celda por paso; el flujo es casi incompresible (número de Mach de la malla cerca de 0,15)"@es , "eine Relaxationszeit (BGK); die Populationen rücken genau eine Zelle je Schritt vor; die Strömung ist nahezu inkompressibel (Gitter-Machzahl etwa 0,15)"@de ;
+  an:validity "accurate to second order in the cell size for low Mach numbers; unstable for tau close to 1/2 without the subgrid closure"@en , "precisión de segundo orden en el tamaño de celda para números de Mach bajos; inestable con tau cercano a 1/2 sin el cierre de subescala"@es , "zweiter Ordnung in der Zellgröße bei kleinen Machzahlen; ohne den Feinstruktur-Ansatz instabil für tau nahe 1/2"@de ;
+  dcterms:source "Qian, d'Humieres and Lallemand (1992), Europhysics Letters 17, 479" ;
+  an:hasSymbol eqn:wind-lbm.f_i_star , eqn:wind-lbm.f_i , eqn:wind-lbm.f_i_eq , eqn:wind-lbm.tau , eqn:wind-lbm.S_i ;
+  an:output eqn:wind-lbm.f_i_star .
+eqn:wind-lbm.f_i_star a an:Symbol ;
+  an:symbol "f_i^*" ;
+  an:latexSymbol "f_i^{*}" ;
+  rdfs:label "population after the collision"@en , "población tras la colisión"@es , "Population nach der Kollision"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+eqn:wind-lbm.f_i a an:Symbol ;
+  an:symbol "f_i" ;
+  an:latexSymbol "f_i" ;
+  rdfs:label "population in direction i"@en , "población en la dirección i"@es , "Population in Richtung i"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+eqn:wind-lbm.f_i_eq a an:Symbol ;
+  an:symbol "f_i^eq" ;
+  an:latexSymbol "f_i^{eq}" ;
+  rdfs:label "equilibrium population"@en , "población de equilibrio"@es , "Gleichgewichtspopulation"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+eqn:wind-lbm.tau a an:Symbol ;
+  an:symbol "τ" ;
+  an:latexSymbol "\\tau" ;
+  rdfs:label "relaxation time in time steps"@en , "tiempo de relajación en pasos de tiempo"@es , "Relaxationszeit in Zeitschritten"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS ;
+  an:valueFrom an:windRelaxationTime .
+eqn:wind-lbm.S_i a an:Symbol ;
+  an:symbol "S_i" ;
+  an:latexSymbol "S_i" ;
+  rdfs:label "forcing term of the population in direction i"@en , "término de fuerza de la población en la dirección i"@es , "Kraftterm der Population in Richtung i"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+
+eqn:wind-equilibrium a an:Equation ;
+  rdfs:label "Equilibrium population of the wind solver"@en , "Población de equilibrio del solucionador de viento"@es , "Gleichgewichtspopulation des Windlösers"@de ;
+  rdfs:comment "The second order expansion of the Maxwell-Boltzmann distribution in the velocity: it fixes density, momentum and the pressure tensor of the fluid. xi_i = c_i . u is given by wind-projection."@en , "El desarrollo de segundo orden de la distribución de Maxwell-Boltzmann en la velocidad: fija la densidad, la cantidad de movimiento y el tensor de presión del fluido. xi_i = c_i . u lo da wind-projection."@es , "Die Entwicklung der Maxwell-Boltzmann-Verteilung in der Geschwindigkeit bis zweiter Ordnung: sie legt Dichte, Impuls und Drucktensor des Fluids fest. xi_i = c_i . u steht in wind-projection."@de ;
+  an:latex "f_i^{eq}=w_i\\,\\rho\\left[1+\\frac{\\xi_i}{c_s^2}+\\frac{\\xi_i^2}{2c_s^4}-\\frac{|\\mathbf{u}|^2}{2c_s^2}\\right],\\qquad \\xi_i=\\mathbf{c}_i\\cdot\\mathbf{u}" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci><msubsup><mi>f</mi><mi>i</mi><mi>eq</mi></msubsup></ci><apply><times/><ci><msub><mi>w</mi><mi>i</mi></msub></ci><ci>ρ</ci><apply><minus/><apply><plus/><cn>1</cn><apply><divide/><ci><msub><mi>ξ</mi><mi>i</mi></msub></ci><apply><power/><ci><msub><mi>c</mi><mi>s</mi></msub></ci><cn>2</cn></apply></apply><apply><divide/><apply><power/><ci><msub><mi>ξ</mi><mi>i</mi></msub></ci><cn>2</cn></apply><apply><times/><cn>2</cn><apply><power/><ci><msub><mi>c</mi><mi>s</mi></msub></ci><cn>4</cn></apply></apply></apply></apply><apply><divide/><apply><power/><ci>u</ci><cn>2</cn></apply><apply><times/><cn>2</cn><apply><power/><ci><msub><mi>c</mi><mi>s</mi></msub></ci><cn>2</cn></apply></apply></apply></apply></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-solver.js step()" ;
+  an:assumption "low Mach number: terms above second order in u are dropped"@en , "número de Mach bajo: se descartan los términos de orden superior a dos en u"@es , "kleine Machzahl: Terme über zweiter Ordnung in u entfallen"@de ;
+  an:validity "speeds well below the lattice speed of sound (u / c_s under 0.25 here)"@en , "velocidades muy inferiores a la del sonido de la malla (u / c_s menor que 0,25 aquí)"@es , "Geschwindigkeiten deutlich unter der Gitter-Schallgeschwindigkeit (u / c_s hier unter 0,25)"@de ;
+  dcterms:source "Qian, d'Humieres and Lallemand (1992), Europhysics Letters 17, 479" ;
+  an:hasSymbol eqn:wind-equilibrium.f_i_eq , eqn:wind-equilibrium.w_i , eqn:wind-equilibrium.rho , eqn:wind-equilibrium.xi_i , eqn:wind-equilibrium.c_s , eqn:wind-equilibrium.u ;
+  an:output eqn:wind-equilibrium.f_i_eq .
+eqn:wind-equilibrium.f_i_eq a an:Symbol ;
+  an:symbol "f_i^eq" ;
+  an:latexSymbol "f_i^{eq}" ;
+  rdfs:label "equilibrium population"@en , "población de equilibrio"@es , "Gleichgewichtspopulation"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+eqn:wind-equilibrium.w_i a an:Symbol ;
+  an:symbol "w_i" ;
+  an:latexSymbol "w_i" ;
+  rdfs:label "weight of direction i (1/3 at rest, 1/18 along an axis, 1/36 along a diagonal)"@en , "peso de la dirección i (1/3 en reposo, 1/18 sobre un eje, 1/36 en diagonal)"@es , "Gewicht der Richtung i (1/3 in Ruhe, 1/18 auf einer Achse, 1/36 diagonal)"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS .
+eqn:wind-equilibrium.rho a an:Symbol ;
+  an:symbol "ρ" ;
+  an:latexSymbol "\\rho" ;
+  rdfs:label "density of the air in the lattice (the sum of the populations)"@en , "densidad del aire en la malla (la suma de las poblaciones)"@es , "Dichte der Luft im Gitter (Summe der Populationen)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+eqn:wind-equilibrium.xi_i a an:Symbol ;
+  an:symbol "ξ_i" ;
+  an:latexSymbol "\\xi_i" ;
+  rdfs:label "velocity projected on direction i, c_i . u"@en , "velocidad proyectada sobre la dirección i, c_i . u"@es , "auf Richtung i projizierte Geschwindigkeit, c_i . u"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-equilibrium.c_s a an:Symbol ;
+  an:symbol "c_s" ;
+  an:latexSymbol "c_s" ;
+  rdfs:label "lattice speed of sound, c0 over the square root of 3"@en , "velocidad del sonido de la malla, c0 entre la raíz de 3"@es , "Schallgeschwindigkeit des Gitters, c0 durch Wurzel aus 3"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-equilibrium.u a an:Symbol ;
+  an:symbol "u" ;
+  an:latexSymbol "|\\mathbf{u}|" ;
+  rdfs:label "speed of the air in the cell"@en , "rapidez del aire en la celda"@es , "Betrag der Luftgeschwindigkeit in der Zelle"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+
+eqn:wind-projection a an:Equation ;
+  rdfs:label "Velocity projected on a lattice direction"@en , "Velocidad proyectada sobre una dirección de la malla"@es , "Auf eine Gitterrichtung projizierte Geschwindigkeit"@de ;
+  rdfs:comment "The scalar product of the lattice velocity of direction i with the velocity of the air in the cell, written with the components."@en , "El producto escalar de la velocidad de malla de la dirección i con la velocidad del aire en la celda, escrito con las componentes."@es , "Das Skalarprodukt der Gittergeschwindigkeit der Richtung i mit der Luftgeschwindigkeit in der Zelle, mit Komponenten geschrieben."@de ;
+  an:latex "\\xi_i=c_{ix}u_x+c_{iy}u_y+c_{iz}u_z" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci><msub><mi>ξ</mi><mi>i</mi></msub></ci><apply><plus/><apply><times/><ci><msub><mi>c</mi><mi>ix</mi></msub></ci><ci><msub><mi>u</mi><mi>x</mi></msub></ci></apply><apply><times/><ci><msub><mi>c</mi><mi>iy</mi></msub></ci><ci><msub><mi>u</mi><mi>y</mi></msub></ci></apply><apply><times/><ci><msub><mi>c</mi><mi>iz</mi></msub></ci><ci><msub><mi>u</mi><mi>z</mi></msub></ci></apply></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-solver.js step()" ;
+  an:assumption "the 19 lattice directions of D3Q19: 0, the 6 axes, the 12 face diagonals"@en , "las 19 direcciones de D3Q19: 0, los 6 ejes, las 12 diagonales de cara"@es , "die 19 Gitterrichtungen von D3Q19: 0, die 6 Achsen, die 12 Flächendiagonalen"@de ;
+  an:validity "always"@en , "siempre"@es , "immer"@de ;
+  an:hasSymbol eqn:wind-projection.xi_i , eqn:wind-projection.c_ix , eqn:wind-projection.c_iy , eqn:wind-projection.c_iz , eqn:wind-projection.u_x , eqn:wind-projection.u_y , eqn:wind-projection.u_z ;
+  an:output eqn:wind-projection.xi_i .
+eqn:wind-projection.xi_i a an:Symbol ;
+  an:symbol "ξ_i" ;
+  an:latexSymbol "\\xi_i" ;
+  rdfs:label "velocity projected on direction i, c_i . u"@en , "velocidad proyectada sobre la dirección i, c_i . u"@es , "auf Richtung i projizierte Geschwindigkeit, c_i . u"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-projection.c_ix a an:Symbol ;
+  an:symbol "c_ix" ;
+  an:latexSymbol "c_{ix}" ;
+  rdfs:label "x component of the lattice velocity of direction i (0, +c0 or -c0)"@en , "componente x de la velocidad de malla de la dirección i (0, +c0 o -c0)"@es , "x-Komponente der Gittergeschwindigkeit der Richtung i (0, +c0 oder -c0)"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-projection.c_iy a an:Symbol ;
+  an:symbol "c_iy" ;
+  an:latexSymbol "c_{iy}" ;
+  rdfs:label "y component of the lattice velocity of direction i"@en , "componente y de la velocidad de malla de la dirección i"@es , "y-Komponente der Gittergeschwindigkeit der Richtung i"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-projection.c_iz a an:Symbol ;
+  an:symbol "c_iz" ;
+  an:latexSymbol "c_{iz}" ;
+  rdfs:label "z component of the lattice velocity of direction i"@en , "componente z de la velocidad de malla de la dirección i"@es , "z-Komponente der Gittergeschwindigkeit der Richtung i"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-projection.u_x a an:Symbol ;
+  an:symbol "u_x" ;
+  an:latexSymbol "u_x" ;
+  rdfs:label "velocity component along x (the wind)"@en , "componente de la velocidad según x (el viento)"@es , "Geschwindigkeitskomponente in x (Windrichtung)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-projection.u_y a an:Symbol ;
+  an:symbol "u_y" ;
+  an:latexSymbol "u_y" ;
+  rdfs:label "velocity component along y"@en , "componente de la velocidad según y"@es , "Geschwindigkeitskomponente in y"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-projection.u_z a an:Symbol ;
+  an:symbol "u_z" ;
+  an:latexSymbol "u_z" ;
+  rdfs:label "velocity component along z (up)"@en , "componente de la velocidad según z (hacia arriba)"@es , "Geschwindigkeitskomponente in z (aufwärts)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+
+eqn:wind-forcing a an:Equation ;
+  rdfs:label "Forcing term of the wind solver (Guo)"@en , "Término de fuerza del solucionador de viento (Guo)"@es , "Kraftterm des Windlösers (Guo)"@de ;
+  rdfs:comment "The body force of drag in a porous cell (a crown, a fence) enters the populations with this term, and the velocity of the cell is shifted by half a step of the acceleration (wind-velocity)."@en , "La fuerza de volumen del arrastre en una celda porosa (una copa, una valla) entra en las poblaciones con este término, y la velocidad de la celda se desplaza medio paso de la aceleración (wind-velocity)."@es , "Die Volumenkraft des Widerstands in einer porösen Zelle (Krone, Zaun) geht mit diesem Term in die Populationen ein, und die Zellgeschwindigkeit wird um einen halben Schritt der Beschleunigung verschoben (wind-velocity)."@de ;
+  an:latex "S_i=w_i\\,\\rho\\,\\Delta t\\left[\\frac{(\\mathbf{c}_i-\\mathbf{u})\\cdot\\mathbf{a}}{c_s^2}+\\frac{\\xi_i\\,(\\mathbf{c}_i\\cdot\\mathbf{a})}{c_s^4}\\right]" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci><msub><mi>S</mi><mi>i</mi></msub></ci><apply><times/><ci><msub><mi>w</mi><mi>i</mi></msub></ci><ci>ρ</ci><ci>Δt</ci><apply><plus/><apply><divide/><apply><plus/><apply><times/><apply><minus/><ci><msub><mi>c</mi><mi>ix</mi></msub></ci><ci><msub><mi>u</mi><mi>x</mi></msub></ci></apply><ci><msub><mi>a</mi><mi>x</mi></msub></ci></apply><apply><times/><apply><minus/><ci><msub><mi>c</mi><mi>iy</mi></msub></ci><ci><msub><mi>u</mi><mi>y</mi></msub></ci></apply><ci><msub><mi>a</mi><mi>y</mi></msub></ci></apply><apply><times/><apply><minus/><ci><msub><mi>c</mi><mi>iz</mi></msub></ci><ci><msub><mi>u</mi><mi>z</mi></msub></ci></apply><ci><msub><mi>a</mi><mi>z</mi></msub></ci></apply></apply><apply><power/><ci><msub><mi>c</mi><mi>s</mi></msub></ci><cn>2</cn></apply></apply><apply><divide/><apply><times/><ci><msub><mi>ξ</mi><mi>i</mi></msub></ci><apply><plus/><apply><times/><ci><msub><mi>c</mi><mi>ix</mi></msub></ci><ci><msub><mi>a</mi><mi>x</mi></msub></ci></apply><apply><times/><ci><msub><mi>c</mi><mi>iy</mi></msub></ci><ci><msub><mi>a</mi><mi>y</mi></msub></ci></apply><apply><times/><ci><msub><mi>c</mi><mi>iz</mi></msub></ci><ci><msub><mi>a</mi><mi>z</mi></msub></ci></apply></apply></apply><apply><power/><ci><msub><mi>c</mi><mi>s</mi></msub></ci><cn>4</cn></apply></apply></apply></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-solver.js step()" ;
+  an:assumption "the acceleration is constant over a step"@en , "la aceleración es constante durante un paso"@es , "die Beschleunigung ist über einen Schritt konstant"@de ;
+  an:validity "second order accurate for a force that varies slowly in space"@en , "precisión de segundo orden para una fuerza que varía despacio en el espacio"@es , "zweiter Ordnung für eine räumlich langsam veränderliche Kraft"@de ;
+  dcterms:source "Guo, Zheng and Shi (2002), Physical Review E 65, 046308" ;
+  an:hasSymbol eqn:wind-forcing.S_i , eqn:wind-forcing.w_i , eqn:wind-forcing.rho , eqn:wind-forcing.Dt , eqn:wind-forcing.c_ix , eqn:wind-forcing.c_iy , eqn:wind-forcing.c_iz , eqn:wind-forcing.u_x , eqn:wind-forcing.u_y , eqn:wind-forcing.u_z , eqn:wind-forcing.a_x , eqn:wind-forcing.a_y , eqn:wind-forcing.a_z , eqn:wind-forcing.xi_i , eqn:wind-forcing.c_s ;
+  an:output eqn:wind-forcing.S_i .
+eqn:wind-forcing.S_i a an:Symbol ;
+  an:symbol "S_i" ;
+  an:latexSymbol "S_i" ;
+  rdfs:label "forcing term of the population in direction i"@en , "término de fuerza de la población en la dirección i"@es , "Kraftterm der Population in Richtung i"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+eqn:wind-forcing.w_i a an:Symbol ;
+  an:symbol "w_i" ;
+  an:latexSymbol "w_i" ;
+  rdfs:label "weight of direction i (1/3 at rest, 1/18 along an axis, 1/36 along a diagonal)"@en , "peso de la dirección i (1/3 en reposo, 1/18 sobre un eje, 1/36 en diagonal)"@es , "Gewicht der Richtung i (1/3 in Ruhe, 1/18 auf einer Achse, 1/36 diagonal)"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS .
+eqn:wind-forcing.rho a an:Symbol ;
+  an:symbol "ρ" ;
+  an:latexSymbol "\\rho" ;
+  rdfs:label "density of the air in the lattice (the sum of the populations)"@en , "densidad del aire en la malla (la suma de las poblaciones)"@es , "Dichte der Luft im Gitter (Summe der Populationen)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+eqn:wind-forcing.Dt a an:Symbol ;
+  an:symbol "Δt" ;
+  an:latexSymbol "\\Delta t" ;
+  rdfs:label "time step"@en , "paso de tiempo"@es , "Zeitschritt"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Time ;
+  qudt:unit unit:SEC ;
+  an:valueFrom an:windTimeStep .
+eqn:wind-forcing.c_ix a an:Symbol ;
+  an:symbol "c_ix" ;
+  an:latexSymbol "c_{ix}" ;
+  rdfs:label "x component of the lattice velocity of direction i (0, +c0 or -c0)"@en , "componente x de la velocidad de malla de la dirección i (0, +c0 o -c0)"@es , "x-Komponente der Gittergeschwindigkeit der Richtung i (0, +c0 oder -c0)"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-forcing.c_iy a an:Symbol ;
+  an:symbol "c_iy" ;
+  an:latexSymbol "c_{iy}" ;
+  rdfs:label "y component of the lattice velocity of direction i"@en , "componente y de la velocidad de malla de la dirección i"@es , "y-Komponente der Gittergeschwindigkeit der Richtung i"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-forcing.c_iz a an:Symbol ;
+  an:symbol "c_iz" ;
+  an:latexSymbol "c_{iz}" ;
+  rdfs:label "z component of the lattice velocity of direction i"@en , "componente z de la velocidad de malla de la dirección i"@es , "z-Komponente der Gittergeschwindigkeit der Richtung i"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-forcing.u_x a an:Symbol ;
+  an:symbol "u_x" ;
+  an:latexSymbol "u_x" ;
+  rdfs:label "velocity component along x (the wind)"@en , "componente de la velocidad según x (el viento)"@es , "Geschwindigkeitskomponente in x (Windrichtung)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-forcing.u_y a an:Symbol ;
+  an:symbol "u_y" ;
+  an:latexSymbol "u_y" ;
+  rdfs:label "velocity component along y"@en , "componente de la velocidad según y"@es , "Geschwindigkeitskomponente in y"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-forcing.u_z a an:Symbol ;
+  an:symbol "u_z" ;
+  an:latexSymbol "u_z" ;
+  rdfs:label "velocity component along z (up)"@en , "componente de la velocidad según z (hacia arriba)"@es , "Geschwindigkeitskomponente in z (aufwärts)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-forcing.a_x a an:Symbol ;
+  an:symbol "a_x" ;
+  an:latexSymbol "a_x" ;
+  rdfs:label "acceleration of the air along x by drag"@en , "aceleración del aire según x por el arrastre"@es , "Beschleunigung der Luft in x durch Widerstand"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Acceleration ;
+  qudt:unit unit:M-PER-SEC2 .
+eqn:wind-forcing.a_y a an:Symbol ;
+  an:symbol "a_y" ;
+  an:latexSymbol "a_y" ;
+  rdfs:label "acceleration along y"@en , "aceleración según y"@es , "Beschleunigung in y"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Acceleration ;
+  qudt:unit unit:M-PER-SEC2 .
+eqn:wind-forcing.a_z a an:Symbol ;
+  an:symbol "a_z" ;
+  an:latexSymbol "a_z" ;
+  rdfs:label "acceleration along z"@en , "aceleración según z"@es , "Beschleunigung in z"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Acceleration ;
+  qudt:unit unit:M-PER-SEC2 .
+eqn:wind-forcing.xi_i a an:Symbol ;
+  an:symbol "ξ_i" ;
+  an:latexSymbol "\\xi_i" ;
+  rdfs:label "velocity projected on direction i, c_i . u"@en , "velocidad proyectada sobre la dirección i, c_i . u"@es , "auf Richtung i projizierte Geschwindigkeit, c_i . u"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-forcing.c_s a an:Symbol ;
+  an:symbol "c_s" ;
+  an:latexSymbol "c_s" ;
+  rdfs:label "lattice speed of sound, c0 over the square root of 3"@en , "velocidad del sonido de la malla, c0 entre la raíz de 3"@es , "Schallgeschwindigkeit des Gitters, c0 durch Wurzel aus 3"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+
+eqn:wind-drag a an:Equation ;
+  rdfs:label "Drag of a porous cell (tree crown, fence)"@en , "Arrastre de una celda porosa (copa de árbol, valla)"@es , "Widerstand einer porösen Zelle (Baumkrone, Zaun)"@de ;
+  rdfs:comment "A tree crown, a shrub or a fence section does not stop the air but slows it with a force that grows with the speed squared. The x component is shown, y and z are the same with u_y and u_z. k = Cd a / 2 for a crown (Cd 0.2, leaf area density a from the leaf fraction of the day) and K / (2 cell size) for a fence with the loss coefficient K = 1.5."@en , "Una copa, un arbusto o un tramo de valla no detiene el aire, lo frena con una fuerza que crece con el cuadrado de la rapidez. Se muestra la componente x; y y z son iguales con u_y y u_z. k = Cd a / 2 para una copa (Cd 0,2, densidad de superficie foliar a según la fracción de hojas del día) y K / (2 tamaño de celda) para una valla con coeficiente de pérdida K = 1,5."@es , "Eine Baumkrone, ein Strauch oder ein Zaunfeld hält die Luft nicht an, bremst sie aber mit einer Kraft, die mit dem Quadrat der Geschwindigkeit wächst. Gezeigt ist die x-Komponente; y und z gleich mit u_y und u_z. k = Cd a / 2 für eine Krone (Cd 0,2, Blattflächendichte a nach dem Blattanteil des Tages) und K / (2 Zellgröße) für einen Zaun mit dem Verlustbeiwert K = 1,5."@de ;
+  an:latex "a_x=-k\\,|\\mathbf{u}|\\,u_x" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci><msub><mi>a</mi><mi>x</mi></msub></ci><apply><minus/><apply><times/><ci>k</ci><ci>u</ci><ci><msub><mi>u</mi><mi>x</mi></msub></ci></apply></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-scene.js obstacles()" ;
+  an:implementedIn "wind-solver.js step()" ;
+  an:assumption "drag coefficient 0.2 and leaf area density 1.2 per metre in full leaf (0.25 bare, 0.8 for a shrub): typical values, not measured; the fence is about half open (K = 1.5): an assumption"@en , "coeficiente de arrastre 0,2 y densidad de superficie foliar 1,2 por metro con hojas (0,25 sin hojas, 0,8 en un arbusto): valores típicos, no medidos; la valla está abierta a la mitad (K = 1,5): una hipótesis"@es , "Widerstandsbeiwert 0,2 und Blattflächendichte 1,2 je Meter belaubt (0,25 kahl, 0,8 beim Strauch): typische Werte, nicht gemessen; der Zaun ist etwa halb offen (K = 1,5): eine Annahme"@de ;
+  an:validity "the same drag law at every speed"@en , "la misma ley de arrastre a cualquier rapidez"@es , "dasselbe Widerstandsgesetz bei jeder Geschwindigkeit"@de ;
+  an:hasSymbol eqn:wind-drag.a_x , eqn:wind-drag.k , eqn:wind-drag.u , eqn:wind-drag.u_x ;
+  an:output eqn:wind-drag.a_x .
+eqn:wind-drag.a_x a an:Symbol ;
+  an:symbol "a_x" ;
+  an:latexSymbol "a_x" ;
+  rdfs:label "acceleration of the air along x by drag"@en , "aceleración del aire según x por el arrastre"@es , "Beschleunigung der Luft in x durch Widerstand"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Acceleration ;
+  qudt:unit unit:M-PER-SEC2 .
+eqn:wind-drag.k a an:Symbol ;
+  an:symbol "k" ;
+  an:latexSymbol "k" ;
+  rdfs:label "drag per metre of a porous cell: half the drag coefficient times the leaf area density, or half the loss coefficient over the cell size"@en , "resistencia por metro de una celda porosa: la mitad del coeficiente de arrastre por la densidad de superficie foliar, o la mitad del coeficiente de pérdida entre el tamaño de celda"@es , "Widerstand je Meter einer porösen Zelle: halber Widerstandsbeiwert mal Blattflächendichte, oder halber Verlustbeiwert durch die Zellgröße"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:InverseLength ;
+  qudt:unit unit:PER-M .
+eqn:wind-drag.u a an:Symbol ;
+  an:symbol "u" ;
+  an:latexSymbol "|\\mathbf{u}|" ;
+  rdfs:label "speed of the air in the cell"@en , "rapidez del aire en la celda"@es , "Betrag der Luftgeschwindigkeit in der Zelle"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-drag.u_x a an:Symbol ;
+  an:symbol "u_x" ;
+  an:latexSymbol "u_x" ;
+  rdfs:label "velocity component along x (the wind)"@en , "componente de la velocidad según x (el viento)"@es , "Geschwindigkeitskomponente in x (Windrichtung)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+
+eqn:wind-density a an:Equation ;
+  rdfs:label "Density from the populations"@en , "Densidad a partir de las poblaciones"@es , "Dichte aus den Populationen"@de ;
+  rdfs:comment "The density of a cell is the sum of its 19 populations."@en , "La densidad de una celda es la suma de sus 19 poblaciones."@es , "Die Dichte einer Zelle ist die Summe ihrer 19 Populationen."@de ;
+  an:latex "\\rho=\\sum_{i=0}^{18} f_i" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci>ρ</ci><apply><sum/><bvar><ci>i</ci></bvar><lowlimit><cn>0</cn></lowlimit><uplimit><cn>18</cn></uplimit><ci><msub><mi>f</mi><mi>i</mi></msub></ci></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-solver.js step()" ;
+  an:assumption "mass is conserved by the collision"@en , "la colisión conserva la masa"@es , "die Kollision erhält die Masse"@de ;
+  an:validity "always"@en , "siempre"@es , "immer"@de ;
+  an:hasSymbol eqn:wind-density.rho , eqn:wind-density.f_i , eqn:wind-density.i ;
+  an:output eqn:wind-density.rho .
+eqn:wind-density.rho a an:Symbol ;
+  an:symbol "ρ" ;
+  an:latexSymbol "\\rho" ;
+  rdfs:label "density of the air in the lattice (the sum of the populations)"@en , "densidad del aire en la malla (la suma de las poblaciones)"@es , "Dichte der Luft im Gitter (Summe der Populationen)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+eqn:wind-density.f_i a an:Symbol ;
+  an:symbol "f_i" ;
+  an:latexSymbol "f_i" ;
+  rdfs:label "population in direction i"@en , "población en la dirección i"@es , "Population in Richtung i"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+eqn:wind-density.i a an:Symbol ;
+  an:symbol "i" ;
+  an:latexSymbol "i" ;
+  rdfs:label "index of the lattice direction, 0 to 18"@en , "índice de la dirección de la malla, de 0 a 18"@es , "Index der Gitterrichtung, 0 bis 18"@de ;
+  an:role "index" .
+
+eqn:wind-velocity a an:Equation ;
+  rdfs:label "Velocity from the populations"@en , "Velocidad a partir de las poblaciones"@es , "Geschwindigkeit aus den Populationen"@de ;
+  rdfs:comment "The x component of the velocity of a cell: the first moment of the populations over the density, plus half a step of the acceleration (the velocity at the middle of the step). y and z are the same."@en , "La componente x de la velocidad de una celda: el primer momento de las poblaciones entre la densidad, más medio paso de la aceleración (la velocidad a mitad de paso). y y z son iguales."@es , "Die x-Komponente der Geschwindigkeit einer Zelle: das erste Moment der Populationen durch die Dichte plus ein halber Schritt der Beschleunigung (die Geschwindigkeit in der Schrittmitte). y und z gleich."@de ;
+  an:latex "u_x=\\frac{1}{\\rho}\\sum_{i=0}^{18} f_i\\,c_{ix}+\\frac{a_x\\,\\Delta t}{2}" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci><msub><mi>u</mi><mi>x</mi></msub></ci><apply><plus/><apply><divide/><apply><sum/><bvar><ci>i</ci></bvar><lowlimit><cn>0</cn></lowlimit><uplimit><cn>18</cn></uplimit><apply><times/><ci><msub><mi>f</mi><mi>i</mi></msub></ci><ci><msub><mi>c</mi><mi>ix</mi></msub></ci></apply></apply><ci>ρ</ci></apply><apply><divide/><apply><times/><ci><msub><mi>a</mi><mi>x</mi></msub></ci><ci>Δt</ci></apply><cn>2</cn></apply></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-solver.js step()" ;
+  an:assumption "momentum is conserved by the collision apart from the force"@en , "la colisión conserva la cantidad de movimiento salvo la fuerza"@es , "die Kollision erhält den Impuls bis auf die Kraft"@de ;
+  an:validity "always"@en , "siempre"@es , "immer"@de ;
+  an:hasSymbol eqn:wind-velocity.u_x , eqn:wind-velocity.rho , eqn:wind-velocity.f_i , eqn:wind-velocity.c_ix , eqn:wind-velocity.a_x , eqn:wind-velocity.Dt , eqn:wind-velocity.i ;
+  an:output eqn:wind-velocity.u_x .
+eqn:wind-velocity.u_x a an:Symbol ;
+  an:symbol "u_x" ;
+  an:latexSymbol "u_x" ;
+  rdfs:label "velocity component along x (the wind)"@en , "componente de la velocidad según x (el viento)"@es , "Geschwindigkeitskomponente in x (Windrichtung)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-velocity.rho a an:Symbol ;
+  an:symbol "ρ" ;
+  an:latexSymbol "\\rho" ;
+  rdfs:label "density of the air in the lattice (the sum of the populations)"@en , "densidad del aire en la malla (la suma de las poblaciones)"@es , "Dichte der Luft im Gitter (Summe der Populationen)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+eqn:wind-velocity.f_i a an:Symbol ;
+  an:symbol "f_i" ;
+  an:latexSymbol "f_i" ;
+  rdfs:label "population in direction i"@en , "población en la dirección i"@es , "Population in Richtung i"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+eqn:wind-velocity.c_ix a an:Symbol ;
+  an:symbol "c_ix" ;
+  an:latexSymbol "c_{ix}" ;
+  rdfs:label "x component of the lattice velocity of direction i (0, +c0 or -c0)"@en , "componente x de la velocidad de malla de la dirección i (0, +c0 o -c0)"@es , "x-Komponente der Gittergeschwindigkeit der Richtung i (0, +c0 oder -c0)"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-velocity.a_x a an:Symbol ;
+  an:symbol "a_x" ;
+  an:latexSymbol "a_x" ;
+  rdfs:label "acceleration of the air along x by drag"@en , "aceleración del aire según x por el arrastre"@es , "Beschleunigung der Luft in x durch Widerstand"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Acceleration ;
+  qudt:unit unit:M-PER-SEC2 .
+eqn:wind-velocity.Dt a an:Symbol ;
+  an:symbol "Δt" ;
+  an:latexSymbol "\\Delta t" ;
+  rdfs:label "time step"@en , "paso de tiempo"@es , "Zeitschritt"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Time ;
+  qudt:unit unit:SEC ;
+  an:valueFrom an:windTimeStep .
+eqn:wind-velocity.i a an:Symbol ;
+  an:symbol "i" ;
+  an:latexSymbol "i" ;
+  rdfs:label "index of the lattice direction, 0 to 18"@en , "índice de la dirección de la malla, de 0 a 18"@es , "Index der Gitterrichtung, 0 bis 18"@de ;
+  an:role "index" .
+
+eqn:wind-pressure a an:Equation ;
+  rdfs:label "Pressure from the lattice density"@en , "Presión a partir de la densidad de la malla"@es , "Druck aus der Gitterdichte"@de ;
+  rdfs:comment "The lattice gas has the equation of state p = rho c_s^2. With the lattice velocity u_L standing for the wind speed U_10, one lattice velocity is U_10 / u_L m/s and the pressure above the free stream is rho_air (U_10 / u_L)^2 (rho_L - 1) / 3 pascal. The same density field gives the same pressure coefficient for every wind speed: the pressure scales with the speed squared."@en , "El gas de la malla tiene la ecuación de estado p = rho c_s^2. Con la velocidad de malla u_L que representa la velocidad del viento U_10, una velocidad de malla vale U_10 / u_L m/s y la presión sobre la corriente libre es rho_air (U_10 / u_L)^2 (rho_L - 1) / 3 pascal. El mismo campo de densidad da el mismo coeficiente de presión para cualquier velocidad del viento: la presión escala con el cuadrado de la velocidad."@es , "Das Gittergas hat die Zustandsgleichung p = rho c_s^2. Steht die Gittergeschwindigkeit u_L für die Windgeschwindigkeit U_10, ist eine Gittergeschwindigkeit U_10 / u_L m/s und der Druck über der freien Strömung rho_air (U_10 / u_L)^2 (rho_L - 1) / 3 Pascal. Dasselbe Dichtefeld gibt für jede Windgeschwindigkeit denselben Druckbeiwert: der Druck skaliert mit dem Quadrat der Geschwindigkeit."@de ;
+  an:latex "p-p_\\infty=\\frac{\\rho_{air}}{3}\\left(\\frac{U_{10}}{u_L}\\right)^2\\left(\\rho_L-1\\right)" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><apply><minus/><ci>p</ci><ci><msub><mi>p</mi><mi>∞</mi></msub></ci></apply><apply><times/><apply><divide/><ci><msub><mi>ρ</mi><mi>air</mi></msub></ci><cn>3</cn></apply><apply><power/><apply><divide/><ci><msub><mi>U</mi><mi>10</mi></msub></ci><ci><msub><mi>u</mi><mi>L</mi></msub></ci></apply><cn>2</cn></apply><apply><minus/><ci><msub><mi>ρ</mi><mi>L</mi></msub></ci><cn>1</cn></apply></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-model.js pressureOfRho()" ;
+  an:assumption "weakly compressible: density differences stand for pressure differences; the reference density 1 is the free stream"@en , "débilmente compresible: las diferencias de densidad representan diferencias de presión; la densidad de referencia 1 es la corriente libre"@es , "schwach kompressibel: Dichteunterschiede stehen für Druckunterschiede; die Bezugsdichte 1 ist die freie Strömung"@de ;
+  an:validity "relative pressure errors of the order of the lattice Mach number squared (about 2 %)"@en , "errores relativos de presión del orden del cuadrado del número de Mach de la malla (cerca del 2 %)"@es , "relative Druckfehler in der Größenordnung des Quadrats der Gitter-Machzahl (etwa 2 %)"@de ;
+  an:hasSymbol eqn:wind-pressure.p , eqn:wind-pressure.p_inf , eqn:wind-pressure.rho_air , eqn:wind-pressure.U_10 , eqn:wind-pressure.u_L , eqn:wind-pressure.rho_L ;
+  an:output eqn:wind-pressure.p .
+eqn:wind-pressure.p a an:Symbol ;
+  an:symbol "p" ;
+  an:latexSymbol "p" ;
+  rdfs:label "pressure"@en , "presión"@es , "Druck"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Pressure ;
+  qudt:unit unit:PA .
+eqn:wind-pressure.p_inf a an:Symbol ;
+  an:symbol "p_∞" ;
+  an:latexSymbol "p_\\infty" ;
+  rdfs:label "pressure of the undisturbed air (the reference of the gauge pressure)"@en , "presión del aire sin perturbar (la referencia de la presión manométrica)"@es , "Druck der ungestörten Luft (Bezug des Überdrucks)"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Pressure ;
+  qudt:unit unit:PA .
+eqn:wind-pressure.rho_air a an:Symbol ;
+  an:symbol "ρ_air" ;
+  an:latexSymbol "\\rho_{air}" ;
+  rdfs:label "density of the air"@en , "densidad del aire"@es , "Dichte der Luft"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 ;
+  an:valueFrom an:windAirDensity ;
+  an:value 1.2 .
+eqn:wind-pressure.U_10 a an:Symbol ;
+  an:symbol "U_10" ;
+  an:latexSymbol "U_{10}" ;
+  rdfs:label "wind speed at 10 m above the ground"@en , "velocidad del viento a 10 m del suelo"@es , "Windgeschwindigkeit in 10 m Höhe"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC ;
+  an:valueFrom an:windSpeedAt10m .
+eqn:wind-pressure.u_L a an:Symbol ;
+  an:symbol "u_L" ;
+  an:latexSymbol "u_L" ;
+  rdfs:label "lattice velocity that stands for the wind at 10 m (a number, 0.07)"@en , "velocidad de malla que representa el viento a 10 m (un número, 0,07)"@es , "Gittergeschwindigkeit für den Wind in 10 m (eine Zahl, 0,07)"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS ;
+  an:value 0.07 .
+eqn:wind-pressure.rho_L a an:Symbol ;
+  an:symbol "ρ_L" ;
+  an:latexSymbol "\\rho_L" ;
+  rdfs:label "lattice density divided by its reference value 1"@en , "densidad de la malla dividida por su valor de referencia 1"@es , "Gitterdichte geteilt durch ihren Bezugswert 1"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS .
+
+eqn:wind-viscosity a an:Equation ;
+  rdfs:label "Viscosity of the lattice fluid"@en , "Viscosidad del fluido de la malla"@es , "Viskosität des Gitterfluids"@de ;
+  rdfs:comment "The kinematic viscosity follows from the relaxation time. The run uses the molecular value tau_0 = 0.508 plus the subgrid part of wind-smagorinsky; the effective Reynolds number is a lattice property, far below the one of real wind."@en , "La viscosidad cinemática sale del tiempo de relajación. La ejecución usa el valor molecular tau_0 = 0,508 más la parte de subescala de wind-smagorinsky; el número de Reynolds efectivo es una propiedad de la malla, muy inferior al del viento real."@es , "Die kinematische Viskosität folgt aus der Relaxationszeit. Der Lauf nimmt den molekularen Wert tau_0 = 0,508 plus den Feinstrukturanteil aus wind-smagorinsky; die effektive Reynolds-Zahl ist eine Gittereigenschaft, weit unter der des echten Windes."@de ;
+  an:latex "\\nu=c_s^2\\left(\\tau-\\tfrac{1}{2}\\right)\\Delta t" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci>ν</ci><apply><times/><apply><power/><ci><msub><mi>c</mi><mi>s</mi></msub></ci><cn>2</cn></apply><apply><minus/><ci>τ</ci><apply><divide/><cn>1</cn><cn>2</cn></apply></apply><ci>Δt</ci></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-solver.js step()" ;
+  an:assumption "Chapman-Enskog expansion of the BGK collision"@en , "desarrollo de Chapman-Enskog de la colisión BGK"@es , "Chapman-Enskog-Entwicklung der BGK-Kollision"@de ;
+  an:validity "tau above 1/2"@en , "tau por encima de 1/2"@es , "tau über 1/2"@de ;
+  dcterms:source "Qian, d'Humieres and Lallemand (1992), Europhysics Letters 17, 479" ;
+  an:hasSymbol eqn:wind-viscosity.nu , eqn:wind-viscosity.c_s , eqn:wind-viscosity.tau , eqn:wind-viscosity.Dt ;
+  an:output eqn:wind-viscosity.nu .
+eqn:wind-viscosity.nu a an:Symbol ;
+  an:symbol "ν" ;
+  an:latexSymbol "\\nu" ;
+  rdfs:label "kinematic viscosity of the lattice fluid"@en , "viscosidad cinemática del fluido de la malla"@es , "kinematische Viskosität des Gitterfluids"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:KinematicViscosity ;
+  qudt:unit unit:M2-PER-SEC .
+eqn:wind-viscosity.c_s a an:Symbol ;
+  an:symbol "c_s" ;
+  an:latexSymbol "c_s" ;
+  rdfs:label "lattice speed of sound, c0 over the square root of 3"@en , "velocidad del sonido de la malla, c0 entre la raíz de 3"@es , "Schallgeschwindigkeit des Gitters, c0 durch Wurzel aus 3"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-viscosity.tau a an:Symbol ;
+  an:symbol "τ" ;
+  an:latexSymbol "\\tau" ;
+  rdfs:label "relaxation time in time steps"@en , "tiempo de relajación en pasos de tiempo"@es , "Relaxationszeit in Zeitschritten"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS ;
+  an:valueFrom an:windRelaxationTime .
+eqn:wind-viscosity.Dt a an:Symbol ;
+  an:symbol "Δt" ;
+  an:latexSymbol "\\Delta t" ;
+  rdfs:label "time step"@en , "paso de tiempo"@es , "Zeitschritt"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Time ;
+  qudt:unit unit:SEC ;
+  an:valueFrom an:windTimeStep .
+
+eqn:wind-smagorinsky a an:Equation ;
+  rdfs:label "Smagorinsky subgrid closure of the wind solver"@en , "Cierre de subescala de Smagorinsky del solucionador de viento"@es , "Smagorinsky-Feinstruktur-Ansatz des Windlösers"@de ;
+  rdfs:comment "The eddies smaller than a cell add a viscosity nu_t = (C_S dx)^2 |S| to the molecular one, with the strain rate taken from the non-equilibrium momentum flux of the cell. Solving tau = tau_0 + nu_t / (c_s^2 dt) for tau gives this closed form (Hou et al.). The cell keeps the flow stable at tau_0 close to 1/2."@en , "Los remolinos menores que una celda añaden una viscosidad nu_t = (C_S dx)^2 |S| a la molecular, con la tasa de deformación tomada del flujo de cantidad de movimiento fuera del equilibrio de la celda. Resolver tau = tau_0 + nu_t / (c_s^2 dt) para tau da esta forma cerrada (Hou et al.). Mantiene estable el flujo con tau_0 cercano a 1/2."@es , "Die Wirbel kleiner als eine Zelle fügen der molekularen eine Viskosität nu_t = (C_S dx)^2 |S| hinzu, mit der Dehnungsrate aus dem Nichtgleichgewichts-Impulsfluss der Zelle. Löst man tau = tau_0 + nu_t / (c_s^2 dt) nach tau auf, entsteht diese geschlossene Form (Hou et al.). Sie hält die Strömung bei tau_0 nahe 1/2 stabil."@de ;
+  an:latex "\\tau=\\frac{1}{2}\\left[\\tau_0+\\sqrt{\\tau_0^2+\\frac{18\\sqrt{2}\\,C_S^2\\,|\\Pi^{neq}|}{\\rho\\,c_0^2}}\\right]" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci>τ</ci><apply><divide/><apply><plus/><ci><msub><mi>τ</mi><mi>0</mi></msub></ci><apply><root/><apply><plus/><apply><power/><ci><msub><mi>τ</mi><mi>0</mi></msub></ci><cn>2</cn></apply><apply><divide/><apply><times/><cn>18</cn><apply><root/><cn>2</cn></apply><apply><power/><ci><msub><mi>C</mi><mi>S</mi></msub></ci><cn>2</cn></apply><ci>Π</ci></apply><apply><times/><ci>ρ</ci><apply><power/><ci><msub><mi>c</mi><mi>0</mi></msub></ci><cn>2</cn></apply></apply></apply></apply></apply></apply><cn>2</cn></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-solver.js step()" ;
+  an:assumption "Smagorinsky constant 0.14 and the filter width equal to the cell size: typical values of the literature, not tuned to this house"@en , "constante de Smagorinsky 0,14 y ancho de filtro igual al tamaño de celda: valores típicos de la literatura, no ajustados a esta casa"@es , "Smagorinsky-Konstante 0,14 und Filterbreite gleich der Zellgröße: typische Literaturwerte, nicht auf dieses Haus abgestimmt"@de ;
+  an:validity "a closure for turbulence that the grid does not resolve; it does not replace a grid fine enough for the flow"@en , "un cierre para la turbulencia que la malla no resuelve; no sustituye una malla suficientemente fina"@es , "ein Ansatz für Turbulenz, die das Gitter nicht auflöst; er ersetzt kein ausreichend feines Gitter"@de ;
+  dcterms:source "Smagorinsky (1963), Monthly Weather Review 91, 99; Hou, Zou, Chen, Doolen and Cogley (1996), Fields Institute Communications 6, 151" ;
+  an:hasSymbol eqn:wind-smagorinsky.tau , eqn:wind-smagorinsky.tau_0 , eqn:wind-smagorinsky.C_S , eqn:wind-smagorinsky.Pi , eqn:wind-smagorinsky.rho , eqn:wind-smagorinsky.c_0 ;
+  an:output eqn:wind-smagorinsky.tau .
+eqn:wind-smagorinsky.tau a an:Symbol ;
+  an:symbol "τ" ;
+  an:latexSymbol "\\tau" ;
+  rdfs:label "relaxation time in time steps"@en , "tiempo de relajación en pasos de tiempo"@es , "Relaxationszeit in Zeitschritten"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS ;
+  an:valueFrom an:windRelaxationTime .
+eqn:wind-smagorinsky.tau_0 a an:Symbol ;
+  an:symbol "τ_0" ;
+  an:latexSymbol "\\tau_0" ;
+  rdfs:label "molecular relaxation time (before the subgrid closure)"@en , "tiempo de relajación molecular (antes del cierre de subescala)"@es , "molekulare Relaxationszeit (vor dem Feinstruktur-Ansatz)"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS ;
+  an:valueFrom an:windRelaxationTime ;
+  an:value 0.508 .
+eqn:wind-smagorinsky.C_S a an:Symbol ;
+  an:symbol "C_S" ;
+  an:latexSymbol "C_S" ;
+  rdfs:label "Smagorinsky constant"@en , "constante de Smagorinsky"@es , "Smagorinsky-Konstante"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS ;
+  an:valueFrom an:windSmagorinskyConstant ;
+  an:value 0.14 .
+eqn:wind-smagorinsky.Pi a an:Symbol ;
+  an:symbol "Π" ;
+  an:latexSymbol "|\\Pi^{neq}|" ;
+  rdfs:label "magnitude of the non-equilibrium momentum flux of the cell"@en , "magnitud del flujo de cantidad de movimiento fuera del equilibrio de la celda"@es , "Betrag des Nichtgleichgewichts-Impulsflusses der Zelle"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Pressure ;
+  qudt:unit unit:PA .
+eqn:wind-smagorinsky.rho a an:Symbol ;
+  an:symbol "ρ" ;
+  an:latexSymbol "\\rho" ;
+  rdfs:label "density of the air in the lattice (the sum of the populations)"@en , "densidad del aire en la malla (la suma de las poblaciones)"@es , "Dichte der Luft im Gitter (Summe der Populationen)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+eqn:wind-smagorinsky.c_0 a an:Symbol ;
+  an:symbol "c_0" ;
+  an:latexSymbol "c_0" ;
+  rdfs:label "lattice speed, cell size over time step"@en , "velocidad de malla, tamaño de celda entre paso de tiempo"@es , "Gittergeschwindigkeit, Zellgröße durch Zeitschritt"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+
+eqn:wind-bounce-back a an:Equation ;
+  rdfs:label "Half-way bounce-back at a wall"@en , "Rebote a medio camino en una pared"@es , "Halbweg-Bounce-Back an einer Wand"@de ;
+  rdfs:comment "A population that would come from a solid cell (the house, a wall) is the post-collision population of the opposite direction of the fluid cell itself: the air does not slip and does not pass; the wall lies half a cell from the fluid. The ground and the sides of the box are free-slip instead (a mirror)."@en , "Una población que vendría de una celda sólida (la casa, una pared) es la población tras la colisión de la dirección opuesta de la propia celda de fluido: el aire no desliza ni atraviesa; la pared está a media celda del fluido. El suelo y los lados de la caja son de deslizamiento libre (un espejo)."@es , "Eine Population, die aus einer festen Zelle (Haus, Wand) käme, ist die Population nach der Kollision der Gegenrichtung der Fluidzelle selbst: die Luft haftet und durchdringt nicht; die Wand liegt eine halbe Zelle vom Fluid. Boden und Seiten der Box sind stattdessen schlupffrei (ein Spiegel)."@de ;
+  an:latex "f_i^{in}(\\mathbf{x},t+\\Delta t)=f_{\\bar i}^{*}(\\mathbf{x},t)" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci><msubsup><mi>f</mi><mi>i</mi><mi>in</mi></msubsup></ci><ci><msubsup><mi>f</mi><mi>ī</mi><mo>*</mo></msubsup></ci></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-solver.js step()" ;
+  an:assumption "no slip on the voxelised surfaces: the staircase of the grid stands for the walls; the surface is within one cell of the real one"@en , "sin deslizamiento en las superficies vóxel: la escalera de la malla representa las paredes; la superficie está a menos de una celda de la real"@es , "Haften an den voxelisierten Flächen: die Treppe des Gitters steht für die Wände; die Fläche liegt innerhalb einer Zelle der echten"@de ;
+  an:validity "second order accurate for a wall parallel to the grid, first order for an oblique one"@en , "precisión de segundo orden para una pared paralela a la malla, de primer orden para una oblicua"@es , "zweiter Ordnung für eine zum Gitter parallele Wand, erster Ordnung für eine schräge"@de ;
+  dcterms:source "Ladd (1994), Journal of Fluid Mechanics 271, 285" ;
+  an:hasSymbol eqn:wind-bounce-back.f_i_in , eqn:wind-bounce-back.f_ibar_star ;
+  an:output eqn:wind-bounce-back.f_i_in .
+eqn:wind-bounce-back.f_i_in a an:Symbol ;
+  an:symbol "f_i^in" ;
+  an:latexSymbol "f_i^{in}" ;
+  rdfs:label "population that arrives at a cell from direction i"@en , "población que llega a una celda desde la dirección i"@es , "Population, die aus Richtung i in einer Zelle ankommt"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+eqn:wind-bounce-back.f_ibar_star a an:Symbol ;
+  an:symbol "f_ī^*" ;
+  an:latexSymbol "f_{\\bar i}^{*}" ;
+  rdfs:label "post-collision population of the opposite direction (the one that left towards the wall)"@en , "población tras la colisión de la dirección opuesta (la que salió hacia la pared)"@es , "Population nach der Kollision der Gegenrichtung (die zur Wand hin abging)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 .
+
+eqn:wind-inflow-profile a an:Equation ;
+  rdfs:label "Logarithmic wind profile at the inlet"@en , "Perfil logarítmico del viento en la entrada"@es , "Logarithmisches Windprofil am Einlass"@de ;
+  rdfs:comment "The wind that comes into the box has the speed of a neutral atmospheric boundary layer over ground of roughness length z_0, scaled so that it is the weather's wind speed at 10 m. The roughness is an assumption (a garden with scattered trees and houses, 0.3 m); the ground of the box itself does not rub: the friction of the ground is in this profile."@en , "El viento que entra en la caja tiene la velocidad de una capa límite atmosférica neutra sobre suelo de longitud de rugosidad z_0, escalada de modo que valga la velocidad del viento del tiempo a 10 m. La rugosidad es una hipótesis (un jardín con árboles y casas dispersos, 0,3 m); el suelo de la caja no roza: la fricción del suelo está en este perfil."@es , "Der Wind, der in die Box eintritt, hat die Geschwindigkeit einer neutralen atmosphärischen Grenzschicht über Boden der Rauigkeitslänge z_0, so skaliert, dass er in 10 m die Windgeschwindigkeit des Wetters ist. Die Rauigkeit ist eine Annahme (ein Garten mit verstreuten Bäumen und Häusern, 0,3 m); der Boden der Box selbst reibt nicht: die Bodenreibung steckt in diesem Profil."@de ;
+  an:latex "U(z)=U_{10}\\,\\frac{\\ln\\left(\\dfrac{z+z_0}{z_0}\\right)}{\\ln\\left(\\dfrac{z_{ref}+z_0}{z_0}\\right)}" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci>U</ci><apply><times/><ci><msub><mi>U</mi><mi>10</mi></msub></ci><apply><divide/><apply><ln/><apply><divide/><apply><plus/><ci>z</ci><ci><msub><mi>z</mi><mi>0</mi></msub></ci></apply><ci><msub><mi>z</mi><mi>0</mi></msub></ci></apply></apply><apply><ln/><apply><divide/><apply><plus/><ci><msub><mi>z</mi><mi>ref</mi></msub></ci><ci><msub><mi>z</mi><mi>0</mi></msub></ci></apply><ci><msub><mi>z</mi><mi>0</mi></msub></ci></apply></apply></apply></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-model.js inflowProfile(), windAt()" ;
+  an:assumption "neutral stability, horizontally uniform terrain, no wind turning with height"@en , "estabilidad neutra, terreno horizontalmente uniforme, sin giro del viento con la altura"@es , "neutrale Schichtung, horizontal gleichförmiges Gelände, keine Winddrehung mit der Höhe"@de ;
+  an:validity "heights from a few z_0 up to about 100 m"@en , "alturas desde unos pocos z_0 hasta unos 100 m"@es , "Höhen von wenigen z_0 bis etwa 100 m"@de ;
+  an:hasSymbol eqn:wind-inflow-profile.U , eqn:wind-inflow-profile.U_10 , eqn:wind-inflow-profile.z , eqn:wind-inflow-profile.z_0 , eqn:wind-inflow-profile.z_ref ;
+  an:output eqn:wind-inflow-profile.U .
+eqn:wind-inflow-profile.U a an:Symbol ;
+  an:symbol "U" ;
+  an:latexSymbol "U(z)" ;
+  rdfs:label "wind speed at height z over the ground"@en , "velocidad del viento a la altura z sobre el suelo"@es , "Windgeschwindigkeit in der Höhe z über dem Boden"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-inflow-profile.U_10 a an:Symbol ;
+  an:symbol "U_10" ;
+  an:latexSymbol "U_{10}" ;
+  rdfs:label "wind speed at 10 m above the ground"@en , "velocidad del viento a 10 m del suelo"@es , "Windgeschwindigkeit in 10 m Höhe"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC ;
+  an:valueFrom an:windSpeedAt10m .
+eqn:wind-inflow-profile.z a an:Symbol ;
+  an:symbol "z" ;
+  an:latexSymbol "z" ;
+  rdfs:label "height above the ground"@en , "altura sobre el suelo"@es , "Höhe über dem Boden"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Length ;
+  qudt:unit unit:M .
+eqn:wind-inflow-profile.z_0 a an:Symbol ;
+  an:symbol "z_0" ;
+  an:latexSymbol "z_0" ;
+  rdfs:label "aerodynamic roughness length of the ground"@en , "longitud de rugosidad aerodinámica del suelo"@es , "aerodynamische Rauigkeitslänge des Bodens"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Length ;
+  qudt:unit unit:M ;
+  an:valueFrom an:windRoughnessLength ;
+  an:value 0.3 .
+eqn:wind-inflow-profile.z_ref a an:Symbol ;
+  an:symbol "z_ref" ;
+  an:latexSymbol "z_{ref}" ;
+  rdfs:label "reference height of the weather data"@en , "altura de referencia de los datos meteorológicos"@es , "Bezugshöhe der Wetterdaten"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:Length ;
+  qudt:unit unit:M ;
+  an:valueFrom an:windReferenceHeight ;
+  an:value 10 .
+
+eqn:wind-dynamic-pressure a an:Equation ;
+  rdfs:label "Dynamic pressure"@en , "Presión dinámica"@es , "Staudruck"@de ;
+  rdfs:comment "Half the density of the air times the speed squared. The reference of the pressure coefficient is the dynamic pressure of the wind at the height of the house."@en , "La mitad de la densidad del aire por la rapidez al cuadrado. La referencia del coeficiente de presión es la presión dinámica del viento a la altura de la casa."@es , "Die halbe Luftdichte mal Geschwindigkeit zum Quadrat. Bezug des Druckbeiwerts ist der Staudruck des Windes in Hausdachhöhe."@de ;
+  an:latex "q=\\tfrac{1}{2}\\,\\rho_{air}\\,U^2" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci>q</ci><apply><times/><apply><divide/><ci><msub><mi>ρ</mi><mi>air</mi></msub></ci><cn>2</cn></apply><apply><power/><ci>U</ci><cn>2</cn></apply></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-model.js unitsOf()" ;
+  an:assumption "incompressible air of the density 1.2 kg/m3"@en , "aire incompresible de densidad 1,2 kg/m3"@es , "inkompressible Luft der Dichte 1,2 kg/m3"@de ;
+  an:validity "speeds well below that of sound"@en , "velocidades muy inferiores a la del sonido"@es , "Geschwindigkeiten weit unter der Schallgeschwindigkeit"@de ;
+  an:hasSymbol eqn:wind-dynamic-pressure.q , eqn:wind-dynamic-pressure.rho_air , eqn:wind-dynamic-pressure.U ;
+  an:output eqn:wind-dynamic-pressure.q .
+eqn:wind-dynamic-pressure.q a an:Symbol ;
+  an:symbol "q" ;
+  an:latexSymbol "q" ;
+  rdfs:label "dynamic pressure"@en , "presión dinámica"@es , "Staudruck"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Pressure ;
+  qudt:unit unit:PA .
+eqn:wind-dynamic-pressure.rho_air a an:Symbol ;
+  an:symbol "ρ_air" ;
+  an:latexSymbol "\\rho_{air}" ;
+  rdfs:label "density of the air"@en , "densidad del aire"@es , "Dichte der Luft"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ;
+  qudt:unit unit:KiloGM-PER-M3 ;
+  an:valueFrom an:windAirDensity ;
+  an:value 1.2 .
+eqn:wind-dynamic-pressure.U a an:Symbol ;
+  an:symbol "U" ;
+  an:latexSymbol "U(z)" ;
+  rdfs:label "wind speed at height z over the ground"@en , "velocidad del viento a la altura z sobre el suelo"@es , "Windgeschwindigkeit in der Höhe z über dem Boden"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+
+eqn:wind-cp a an:Equation ;
+  rdfs:label "Pressure coefficient"@en , "Coeficiente de presión"@es , "Druckbeiwert"@de ;
+  rdfs:comment "The pressure on a surface above the undisturbed air, over the dynamic pressure of the wind at the height of the house. Positive: the wind presses on the surface; negative: it sucks. The mean over the averaging window; read one cell outside the surface. The same Cp holds for every wind speed of the same direction."@en , "La presión sobre una superficie por encima del aire sin perturbar, entre la presión dinámica del viento a la altura de la casa. Positivo: el viento presiona la superficie; negativo: la succiona. La media sobre la ventana de promediado; leída una celda fuera de la superficie. El mismo Cp vale para cualquier velocidad del viento de la misma dirección."@es , "Der Druck auf einer Fläche über der ungestörten Luft, geteilt durch den Staudruck des Windes in Hausdachhöhe. Positiv: der Wind drückt auf die Fläche; negativ: er saugt. Der Mittelwert über das Mittelungsfenster; eine Zelle außerhalb der Fläche gelesen. Dasselbe Cp gilt für jede Windgeschwindigkeit derselben Richtung."@de ;
+  an:latex "C_p=\\frac{p-p_\\infty}{q_H}" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci><msub><mi>C</mi><mi>p</mi></msub></ci><apply><divide/><apply><minus/><ci>p</ci><ci><msub><mi>p</mi><mi>∞</mi></msub></ci></apply><ci><msub><mi>q</mi><mi>H</mi></msub></ci></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-surface.js evaluate(), wind-model.js surfaceCp()" ;
+  an:assumption "the pressure of the first cell of air outside the surface stands for the pressure on it; the mean is over the time of the run after the spin-up"@en , "la presión de la primera celda de aire fuera de la superficie representa la presión sobre ella; la media es sobre el tiempo de la ejecución tras el arranque"@es , "der Druck der ersten Luftzelle außerhalb der Fläche steht für den Druck auf ihr; der Mittelwert gilt für die Laufzeit nach dem Anlauf"@de ;
+  an:validity "relative values of a coarse run, not a wind-engineering assessment"@en , "valores relativos de una ejecución gruesa, no una evaluación de ingeniería del viento"@es , "Relativwerte eines groben Laufs, keine windtechnische Bewertung"@de ;
+  an:hasSymbol eqn:wind-cp.C_p , eqn:wind-cp.p , eqn:wind-cp.p_inf , eqn:wind-cp.q_H ;
+  an:output eqn:wind-cp.C_p .
+eqn:wind-cp.C_p a an:Symbol ;
+  an:symbol "C_p" ;
+  an:latexSymbol "C_p" ;
+  rdfs:label "pressure coefficient"@en , "coeficiente de presión"@es , "Druckbeiwert"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS .
+eqn:wind-cp.p a an:Symbol ;
+  an:symbol "p" ;
+  an:latexSymbol "p" ;
+  rdfs:label "pressure"@en , "presión"@es , "Druck"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Pressure ;
+  qudt:unit unit:PA .
+eqn:wind-cp.p_inf a an:Symbol ;
+  an:symbol "p_∞" ;
+  an:latexSymbol "p_\\infty" ;
+  rdfs:label "pressure of the undisturbed air (the reference of the gauge pressure)"@en , "presión del aire sin perturbar (la referencia de la presión manométrica)"@es , "Druck der ungestörten Luft (Bezug des Überdrucks)"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Pressure ;
+  qudt:unit unit:PA .
+eqn:wind-cp.q_H a an:Symbol ;
+  an:symbol "q_H" ;
+  an:latexSymbol "q_H" ;
+  rdfs:label "dynamic pressure of the wind at the height of the house"@en , "presión dinámica del viento a la altura de la casa"@es , "Staudruck des Windes in Hausdachhöhe"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Pressure ;
+  qudt:unit unit:PA ;
+  an:valueFrom an:windReferenceDynamicPressure .
+
+eqn:wind-speed-up a an:Equation ;
+  rdfs:label "Speed-up ratio at pedestrian level"@en , "Relación de aceleración a la altura de un peatón"@es , "Beschleunigungsverhältnis in Fußgängerhöhe"@de ;
+  rdfs:comment "The speed of the simulated wind 1.5 m above the ground over the speed the undisturbed wind has at that height. Above 1: the house or the trees make the wind faster there; below 1: they shelter it."@en , "La rapidez del viento simulado a 1,5 m del suelo entre la rapidez que el viento sin perturbar tiene a esa altura. Mayor que 1: la casa o los árboles lo aceleran allí; menor que 1: lo protegen."@es , "Die Geschwindigkeit des simulierten Windes 1,5 m über dem Boden geteilt durch die Geschwindigkeit des ungestörten Windes in dieser Höhe. Über 1: Haus oder Bäume machen den Wind dort schneller; unter 1: sie schützen."@de ;
+  an:latex "R=\\frac{|\\mathbf{u}|_{1.5}}{U_{1.5}}" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci>R</ci><apply><divide/><ci><msub><mi>u</mi><mi>ped</mi></msub></ci><ci><msub><mi>U</mi><mi>ped</mi></msub></ci></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-model.js windAt()" ;
+  an:implementedIn "wind.js pedestrianStats()" ;
+  an:assumption "the undisturbed wind is the logarithmic profile of wind-inflow-profile at 1.5 m"@en , "el viento sin perturbar es el perfil logarítmico de wind-inflow-profile a 1,5 m"@es , "der ungestörte Wind ist das logarithmische Profil aus wind-inflow-profile in 1,5 m"@de ;
+  an:validity "a mean over the averaging window; no gusts"@en , "una media sobre la ventana de promediado; sin ráfagas"@es , "ein Mittelwert über das Mittelungsfenster; keine Böen"@de ;
+  an:hasSymbol eqn:wind-speed-up.R , eqn:wind-speed-up.u_ped , eqn:wind-speed-up.U_ped ;
+  an:output eqn:wind-speed-up.R .
+eqn:wind-speed-up.R a an:Symbol ;
+  an:symbol "R" ;
+  an:latexSymbol "R" ;
+  rdfs:label "speed-up ratio at pedestrian level"@en , "relación de aceleración a la altura de un peatón"@es , "Beschleunigungsverhältnis in Fußgängerhöhe"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS ;
+  an:valueFrom an:WindMaximumSpeedUpRatio .
+eqn:wind-speed-up.u_ped a an:Symbol ;
+  an:symbol "u_ped" ;
+  an:latexSymbol "|\\mathbf{u}|_{1.5}" ;
+  rdfs:label "speed of the simulated air 1.5 m above the ground"@en , "rapidez del aire simulado a 1,5 m del suelo"@es , "Betrag der simulierten Luftgeschwindigkeit 1,5 m über dem Boden"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+eqn:wind-speed-up.U_ped a an:Symbol ;
+  an:symbol "U_ped" ;
+  an:latexSymbol "U_{1.5}" ;
+  rdfs:label "undisturbed wind speed 1.5 m above the ground"@en , "velocidad del viento sin perturbar a 1,5 m del suelo"@es , "ungestörte Windgeschwindigkeit 1,5 m über dem Boden"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC .
+
+eqn:wind-lattice-scaling a an:Equation ;
+  rdfs:label "Time step of the wind run"@en , "Paso de tiempo de la ejecución de viento"@es , "Zeitschritt des Windlaufs"@de ;
+  rdfs:comment "One lattice velocity u_L stands for the wind speed U_10, one cell is dx metres: the time step follows. A stronger wind means a shorter step, not a different flow."@en , "Una velocidad de malla u_L representa la velocidad del viento U_10, una celda son dx metros: el paso de tiempo se deduce. Un viento más fuerte significa un paso más corto, no un flujo distinto."@es , "Eine Gittergeschwindigkeit u_L steht für die Windgeschwindigkeit U_10, eine Zelle sind dx Meter: der Zeitschritt folgt. Stärkerer Wind heißt kürzerer Schritt, nicht eine andere Strömung."@de ;
+  an:latex "\\Delta t=\\Delta x\\,\\frac{u_L}{U_{10}}" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci>Δt</ci><apply><times/><ci>Δx</ci><apply><divide/><ci><msub><mi>u</mi><mi>L</mi></msub></ci><ci><msub><mi>U</mi><mi>10</mi></msub></ci></apply></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind-model.js unitsOf()" ;
+  an:assumption "the flow is computed once for a direction at a fixed effective Reynolds number"@en , "el flujo se calcula una vez por dirección con un número de Reynolds efectivo fijo"@es , "die Strömung wird für eine Richtung einmal bei fester effektiver Reynolds-Zahl berechnet"@de ;
+  an:validity "wind speeds above 0.05 m/s; below that the flow is zero"@en , "velocidades del viento superiores a 0,05 m/s; por debajo el flujo es cero"@es , "Windgeschwindigkeiten über 0,05 m/s; darunter ist die Strömung null"@de ;
+  an:hasSymbol eqn:wind-lattice-scaling.Dt , eqn:wind-lattice-scaling.Dx , eqn:wind-lattice-scaling.u_L , eqn:wind-lattice-scaling.U_10 ;
+  an:output eqn:wind-lattice-scaling.Dt .
+eqn:wind-lattice-scaling.Dt a an:Symbol ;
+  an:symbol "Δt" ;
+  an:latexSymbol "\\Delta t" ;
+  rdfs:label "time step"@en , "paso de tiempo"@es , "Zeitschritt"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Time ;
+  qudt:unit unit:SEC ;
+  an:valueFrom an:windTimeStep .
+eqn:wind-lattice-scaling.Dx a an:Symbol ;
+  an:symbol "Δx" ;
+  an:latexSymbol "\\Delta x" ;
+  rdfs:label "cell size"@en , "tamaño de celda"@es , "Zellgröße"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Length ;
+  qudt:unit unit:M ;
+  an:valueFrom an:windCellSize .
+eqn:wind-lattice-scaling.u_L a an:Symbol ;
+  an:symbol "u_L" ;
+  an:latexSymbol "u_L" ;
+  rdfs:label "lattice velocity that stands for the wind at 10 m (a number, 0.07)"@en , "velocidad de malla que representa el viento a 10 m (un número, 0,07)"@es , "Gittergeschwindigkeit für den Wind in 10 m (eine Zahl, 0,07)"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS ;
+  an:value 0.07 .
+eqn:wind-lattice-scaling.U_10 a an:Symbol ;
+  an:symbol "U_10" ;
+  an:latexSymbol "U_{10}" ;
+  rdfs:label "wind speed at 10 m above the ground"@en , "velocidad del viento a 10 m del suelo"@es , "Windgeschwindigkeit in 10 m Höhe"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC ;
+  an:valueFrom an:windSpeedAt10m .
+
+eqn:wind-reynolds a an:Equation ;
+  rdfs:label "Effective Reynolds number of the wind run"@en , "Número de Reynolds efectivo de la ejecución de viento"@es , "Effektive Reynolds-Zahl des Windlaufs"@de ;
+  rdfs:comment "The Reynolds number of the flow the run really computes: the wind at the height of the house times that height over the viscosity of the lattice fluid (molecular plus the mean subgrid part). It is a few hundred to a few thousand; real wind round a house is about 10,000 times higher, which is why the run shows patterns and relative pressures only."@en , "El número de Reynolds del flujo que la ejecución realmente calcula: el viento a la altura de la casa por esa altura entre la viscosidad del fluido de la malla (molecular más la parte de subescala media). Son unos cientos a unos miles; el viento real alrededor de una casa es unas 10.000 veces mayor, por eso la ejecución muestra solo patrones y presiones relativas."@es , "Die Reynolds-Zahl der Strömung, die der Lauf wirklich rechnet: der Wind in Hausdachhöhe mal diese Höhe durch die Viskosität des Gitterfluids (molekular plus mittlerer Feinstrukturanteil). Sie liegt bei einigen hundert bis einigen tausend; echter Wind um ein Haus ist etwa 10.000-mal höher, deshalb zeigt der Lauf nur Muster und Relativdrücke."@de ;
+  an:latex "Re_H=\\frac{U_H\\,H}{\\tfrac{1}{3}\\left(\\bar\\tau-\\tfrac{1}{2}\\right)\\dfrac{\\Delta x^2}{\\Delta t}}" ;
+  an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci><msub><mi>Re</mi><mi>H</mi></msub></ci><apply><divide/><apply><times/><ci><msub><mi>U</mi><mi>H</mi></msub></ci><ci>H</ci></apply><apply><times/><apply><divide/><apply><minus/><ci><msub><mi>τ</mi><mi>m</mi></msub></ci><apply><divide/><cn>1</cn><cn>2</cn></apply></apply><cn>3</cn></apply><apply><divide/><apply><power/><ci>Δx</ci><cn>2</cn></apply><ci>Δt</ci></apply></apply></apply></apply></math>""" ;
+  an:domain an:WindDomain ;
+  an:implementedIn "wind.js summary()" ;
+  an:assumption "the viscosity is the lattice value; the real air viscosity is not used by the solver"@en , "la viscosidad es la de la malla; el solucionador no usa la viscosidad real del aire"@es , "die Viskosität ist der Gitterwert; der Löser benutzt die echte Luftviskosität nicht"@de ;
+  an:validity "an order of magnitude of the resolved flow, not a similarity parameter of the real wind"@en , "un orden de magnitud del flujo resuelto, no un parámetro de semejanza del viento real"@es , "eine Größenordnung der aufgelösten Strömung, kein Ähnlichkeitsparameter des echten Windes"@de ;
+  an:hasSymbol eqn:wind-reynolds.Re_H , eqn:wind-reynolds.U_H , eqn:wind-reynolds.H , eqn:wind-reynolds.tau_m , eqn:wind-reynolds.Dx , eqn:wind-reynolds.Dt ;
+  an:output eqn:wind-reynolds.Re_H .
+eqn:wind-reynolds.Re_H a an:Symbol ;
+  an:symbol "Re_H" ;
+  an:latexSymbol "Re_H" ;
+  rdfs:label "effective Reynolds number of the run, based on the height of the house"@en , "número de Reynolds efectivo de la ejecución, basado en la altura de la casa"@es , "effektive Reynolds-Zahl des Laufs, bezogen auf die Hausdachhöhe"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS ;
+  an:valueFrom an:windEffectiveReynoldsNumber .
+eqn:wind-reynolds.U_H a an:Symbol ;
+  an:symbol "U_H" ;
+  an:latexSymbol "U_H" ;
+  rdfs:label "wind speed at the height of the house"@en , "velocidad del viento a la altura de la casa"@es , "Windgeschwindigkeit in Hausdachhöhe"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ;
+  qudt:unit unit:M-PER-SEC ;
+  an:valueFrom an:windSpeedAtHouseHeight .
+eqn:wind-reynolds.H a an:Symbol ;
+  an:symbol "H" ;
+  an:latexSymbol "H" ;
+  rdfs:label "height of the house above the ground"@en , "altura de la casa sobre el suelo"@es , "Höhe des Hauses über dem Boden"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Length ;
+  qudt:unit unit:M ;
+  an:valueFrom an:windHouseHeight .
+eqn:wind-reynolds.tau_m a an:Symbol ;
+  an:symbol "τ_m" ;
+  an:latexSymbol "\\bar\\tau" ;
+  rdfs:label "mean relaxation time of the run, subgrid part included"@en , "tiempo de relajación medio de la ejecución, con la parte de subescala"@es , "mittlere Relaxationszeit des Laufs einschließlich Feinstrukturanteil"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS .
+eqn:wind-reynolds.Dx a an:Symbol ;
+  an:symbol "Δx" ;
+  an:latexSymbol "\\Delta x" ;
+  rdfs:label "cell size"@en , "tamaño de celda"@es , "Zellgröße"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Length ;
+  qudt:unit unit:M ;
+  an:valueFrom an:windCellSize .
+eqn:wind-reynolds.Dt a an:Symbol ;
+  an:symbol "Δt" ;
+  an:latexSymbol "\\Delta t" ;
+  rdfs:label "time step"@en , "paso de tiempo"@es , "Zeitschritt"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Time ;
+  qudt:unit unit:SEC ;
+  an:valueFrom an:windTimeStep .
+

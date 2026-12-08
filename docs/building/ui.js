@@ -187,7 +187,7 @@ function buildLook() {
     const mcb = $('moonPathCb'), hasMoon = !!(app.moon && app.moon.setPathVisible);
     mcb.disabled = !hasMoon; if (hasMoon) { mcb.checked = !!app.moon.isPathVisible(); mcb.onchange = () => app.moon.setPathVisible(mcb.checked); app.on('moonpath', () => { mcb.checked = !!app.moon.isPathVisible(); }); }
   }
-  const siteIn = () => { const s = sun.site; $('siteLat').value = s.latitude; $('siteLon').value = s.longitude; $('siteTz').value = s.timezone; $('siteNorth').value = +s.northAzimuthDeg.toFixed(2); $('siteName').textContent = s.name || ''; };
+  const siteIn = () => { const s = sun.site; $('siteLat').value = s.latitude; $('siteLon').value = s.longitude; $('siteTz').value = s.timezone; $('siteNorth').value = +s.northAzimuthDeg.toFixed(2); $('siteName').textContent = app.i18n.modelText(s.name || ''); };
   const siteError = m => {   // the messages of sun.setSite, for the screen (the API itself answers in English)
     const tz = /^unknown time zone "(.*)" \(use an IANA name such as Europe\/Berlin\)\.$/.exec(m);
     return tz ? t('unknown time zone "{tz}" (use an IANA name such as Europe/Berlin).', { tz: tz[1] }) : t(m);
@@ -216,6 +216,7 @@ function buildList(q) {
     if (++shown > 400) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = t('… refine the search to see more'); ul.appendChild(li); break; }
     const li = document.createElement('li'); li.tabIndex = -1; li.setAttribute('role', 'option');
     li.innerHTML = `<span>${esc(n.k === 'Space' ? roomName(n.n, n.l) : elemName(n))}${stateBadge(n)}</span><span class="m">${pretty(n.c)}</span>`;
+    const disp = n.k === 'Space' ? roomName(n.n, n.l) : elemName(n); if (disp !== n.l) li.title = t('Name in the model:') + ' ' + n.l;   // the model's own name stays one hover away
     li.onclick = () => select(n);
     ul.appendChild(li);
   }
@@ -306,7 +307,7 @@ export function select(x, opts = {}) {
     const rel = relatedOf(n); ensureVisible([n.i, ...rel.rooms, ...rel.elems]);
     restyle(); if (opts.focus !== false && app.mode === 'orbit') app.focus(objOf(n));
     app.emit('select', { id: n.n, kind: n.k === 'Space' ? 'room' : 'element', node: n, label: n.l });
-    return { id: n.n, kind: n.k === 'Space' ? 'room' : 'element', label: n.l, class: n.c };
+    return { id: n.n, kind: n.k === 'Space' ? 'room' : 'element', label: n.l, displayName: n.k === 'Space' ? roomName(n.n, n.l) : elemName(n), class: n.c };
   }
   for (const [obj, p] of pickables) if (p.id === String(x)) {
     view.selected = { pick: true, id: p.id, obj, meta: p.meta, l: p.meta.label || p.id };
@@ -323,7 +324,7 @@ export function clearSelection() {
 export function selectedInfo() {
   const s = view.selected; if (!s) return null;
   if (s.pick) return { id: s.id, kind: 'pickable', label: s.l };
-  return { id: s.n, kind: s.k === 'Space' ? 'room' : 'element', label: s.l, class: s.c, storey: s.st >= 0 ? app.graph.storeys[s.st].l : null, state: app.getState(s.n) || null };
+  return { id: s.n, kind: s.k === 'Space' ? 'room' : 'element', label: s.l, displayName: s.k === 'Space' ? roomName(s.n, s.l) : elemName(s), class: s.c, storey: s.st >= 0 ? app.graph.storeys[s.st].l : null, state: app.getState(s.n) || null };
 }
 
 // ---------- the inspector ----------
@@ -522,7 +523,7 @@ function pickAt(clientX, clientY) {
 function setupPicking() {
   const cv = app.renderer.domElement; let down = null;
   cv.addEventListener('pointerdown', e => {
-    if (app.mode !== 'orbit' || e.button !== 0 || e.shiftKey || (app.measure && app.measure.active) || (app.vision && app.vision.active())) return;   // in a vision mode a click reads the value (vision-ui.js), the proxies are not where the storeys are drawn
+    if (app.mode !== 'orbit' || e.button !== 0 || e.shiftKey || (app.measure && app.measure.active) || (app.vision && app.vision.active()) || app.pickBlocked) return;   // pickBlocked: a tool that reads the click itself (the wind probe). In a vision mode a click reads the value (vision-ui.js), the proxies are not where the storeys are drawn
     down = [e.clientX, e.clientY];
     const up = ev => {
       removeEventListener('pointerup', up);

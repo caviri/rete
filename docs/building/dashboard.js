@@ -13,7 +13,10 @@ import { showMenu } from './menus.js';
 import { runCommand } from './commands.js';
 import { setTrackpadMode } from './mouse-look.js';
 
-const RAIL = [['explore', t('Explore'), 'explore', t('Explore')], ['display', t('Display'), 'eye', lang === 'en' ? 'Display' : t('Display (rail)')], ['services', t('Services'), 'services', lang === 'en' ? 'Services' : t('Services (rail)')], ['sun', t('Sun and look'), 'sun', t('Sun')], ['thermal', t('Thermal'), 'thermal', t('Thermal')], ['weather', t('Weather'), 'cloud', t('Weather')], ['states', t('States'), 'states', t('States')], ['materials', t('Materials'), 'swatch', t('Materials')], ['query', t('Queries'), 'query', t('Queries')]];
+const RAIL = [['explore', t('Explore'), 'explore', t('Explore')], ['display', t('Display'), 'eye', lang === 'en' ? 'Display' : t('Display (rail)')], ['services', t('Services'), 'services', lang === 'en' ? 'Services' : t('Services (rail)')], ['sun', t('Sun and look'), 'sun', t('Sun')], ['thermal', t('Thermal'), 'thermal', t('Thermal')], ['weather', t('Weather'), 'cloud', t('Weather')], ['states', t('States'), 'states', t('States')], ['materials', t('Materials'), 'swatch', t('Materials')],
+  // the analysis panes (README "Analysis panes"): structure-ui.js, bridges-ui.js, wind-ui.js, equations-ui.js fill them when they open
+  ['structure', t('Structure (FEA)'), 'structure', t('Structure')], ['bridges', t('Thermal bridges'), 'bridge', t('Bridges')], ['wind', t('Wind'), 'wind', t('Wind')], ['equations', t('Equations'), 'sigma', t('Equations')],
+  ['query', t('Queries'), 'query', t('Queries')]];
 const TABS = [['console', 'SPARQL'], ['terminal', t('Terminal')], ['results', t('Results')], ['validate', t('Validate')], ['graph', t('Graph')], ['thermal', t('Thermal')], ['energy', t('Energy')], ['weather', t('Weather')], ['scenarios', t('Scenarios')], ['materials', t('Materials')], ['logs', t('Logs')]];
 const hooks = {}, sideHooks = {};   // id -> [fn]
 const root = document.documentElement;
@@ -76,6 +79,7 @@ export function openSide(id) {
   if (isNarrow()) { ui.insp = false; ui.botOpen = false; } else if (isMedium()) ui.insp = false;
   ui.side = id; document.querySelectorAll('#side .pane').forEach(p => { p.hidden = p.dataset.pane !== id; });
   for (const [k, b] of Object.entries(railEls)) { b.setAttribute('aria-selected', String(k === id)); b.tabIndex = k === id ? 0 : -1; }
+  if (railEls[id] && railEls[id].scrollIntoView) railEls[id].scrollIntoView({ block: 'nearest', inline: 'nearest' });   // the rail scrolls (thirteen entries): keep the open one in view
   layoutChanged(); (sideHooks[id] || []).forEach(f => { try { f(); } catch (e) { console.error('[building] panel hook failed', e); } });
   app.emit('panel', { side: id });
 }

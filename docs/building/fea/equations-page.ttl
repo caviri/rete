@@ -1,0 +1,1829 @@
+# Equations of the page's older models in the pattern of docs/building/README.md, "Analysis panes": the room thermal model of a day (thermal.js), CO2 and wind (air.js),
+# Sabine reverberation and sound levels (acoustics.js), the propane installation and the kitchen air (gas-live.js) and the rainwater (rain-live.js).
+# Each equation is the one the named function computes (same constants, same form), as LaTeX and strict content MathML, with symbols that carry a QUDT quantity kind and unit.
+# The second half (the models of other helpers) is in equations-page-b.ttl. Built into fea/analysis.rete by fea/build.sh.
+# dcterms:source only where a code comment names a standard: air.js names BS 5925 for the constant of the single-sided wind exchange, and says so. thermal.js names Kasten and Young and Meinel
+# in its comments; that is said in the comment of those equations, not as a source, because the code does not give the edition.
+# Everything simulated here carries its assumptions in an:assumption and an:validity; values that are typical or assumed are said so.
+@prefix eqn: <https://w3id.org/rete/cad/equations/> .
+@prefix an: <https://w3id.org/rete/cad/analysis#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+@prefix quantitykind: <http://qudt.org/vocab/quantitykind/> .
+
+# Terms of this file that QUDT does not have: a rate of a concentration, in parts per million per hour and in grams per cubic metre per hour.
+an:ConcentrationRate a qudt:QuantityKind ;
+  rdfs:label "Concentration rate"@en , "Tasa de concentración"@es , "Konzentrationsrate"@de ;
+  rdfs:comment "The change of a concentration per time, such as ppm per hour or grams per cubic metre and hour."@en , "El cambio de una concentración por tiempo, como ppm por hora o gramos por metro cúbico y hora."@es , "Die Änderung einer Konzentration je Zeit, etwa ppm je Stunde oder Gramm je Kubikmeter und Stunde."@de .
+an:PartsPerMillionPerHour a qudt:Unit ;
+  rdfs:label "parts per million per hour"@en , "partes por millón por hora"@es , "Millionstel je Stunde"@de ;
+  qudt:symbol "ppm/h" ;
+  qudt:hasQuantityKind an:ConcentrationRate .
+an:GramPerCubicMetrePerHour a qudt:Unit ;
+  rdfs:label "grams per cubic metre and hour"@en , "gramos por metro cúbico y hora"@es , "Gramm je Kubikmeter und Stunde"@de ;
+  qudt:symbol "g/(m3 h)" ;
+  qudt:hasQuantityKind an:ConcentrationRate .
+
+eqn:room-heat-balance a an:Equation ;
+  rdfs:label "Heat balance of a room"@en , "Balance de calor de una habitación"@es , "Wärmebilanz eines Raumes"@de ;
+  rdfs:comment "One temperature node per room: the stored heat changes with the exchange with the other rooms, the outdoor air and ventilation, the ground, the internal gains, the sun on the windows and the opaque surfaces, and the heating."@en , "Un nodo de temperatura por habitación: el calor almacenado cambia con el intercambio con las otras habitaciones, el aire exterior y la ventilación, el suelo, las ganancias internas, el sol en ventanas y superficies opacas y la calefacción."@es , "Ein Temperaturknoten je Raum: Die gespeicherte Wärme ändert sich durch den Austausch mit den anderen Räumen, der Außenluft samt Lüftung, dem Erdreich, die inneren Gewinne, die Sonne auf Fenstern und opaken Flächen und die Heizung."@de ;
+  an:latex "C \\frac{dT}{dt} = \\sum_j H_{ij} (T_j - T) + H_x (T_{out} - T) + H_g (T_{gnd} - T) + Q_{int} + Q_{sol} + Q_{op} + Q_{heat}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><apply><times/><ci>C</ci><apply><diff/><bvar><ci>t</ci></bvar><ci>T</ci></apply></apply><apply><plus/><apply><sum/><bvar><ci>j</ci></bvar><apply><times/><ci><msub><mi>H</mi><mi>ij</mi></msub></ci><apply><minus/><ci><msub><mi>T</mi><mi>j</mi></msub></ci><ci>T</ci></apply></apply></apply><apply><times/><ci><msub><mi>H</mi><mi>x</mi></msub></ci><apply><minus/><ci><msub><mi>T</mi><mi>out</mi></msub></ci><ci>T</ci></apply></apply><apply><times/><ci><msub><mi>H</mi><mi>g</mi></msub></ci><apply><minus/><ci><msub><mi>T</mi><mi>gnd</mi></msub></ci><ci>T</ci></apply></apply><ci><msub><mi>Q</mi><mi>int</mi></msub></ci><ci><msub><mi>Q</mi><mi>sol</mi></msub></ci><ci><msub><mi>Q</mi><mi>op</mi></msub></ci><ci><msub><mi>Q</mi><mi>heat</mi></msub></ci></apply></apply></math>" ;
+  an:domain an:RoomThermalModel ;
+  an:implementedIn "thermal.js run()" ;
+  an:assumption "Solved in thermal.js by the implicit (backward Euler) step of 600 s, (C/dt + H_x + H_g + sum H_ij) T_new - sum H_ij T_j,new = C/dt T_old + H_x T_out + H_g T_gnd + gains, with a Gaussian elimination, and the day repeated until it closes (change below 0.002 K). One well-mixed node per room. H_x is the outside conductance plus the ventilation conductance (open windows and doors, the extract hood, the air change of the unit, night air); a room whose temperature a person fixed is a fixed node."@en , "Se resuelve en thermal.js con el paso implícito (Euler hacia atrás) de 600 s, (C/dt + H_x + H_g + suma H_ij) T_nueva - suma H_ij T_j,nueva = C/dt T_vieja + H_x T_ext + H_g T_suelo + ganancias, con eliminación de Gauss, y el día se repite hasta que se cierra (cambio menor de 0,002 K). Un nodo bien mezclado por habitación. H_x es la conductancia exterior más la de ventilación (ventanas y puertas abiertas, la campana, el cambio de aire de la unidad, aire nocturno); una habitación cuya temperatura fijó una persona es un nodo fijo."@es , "Gelöst in thermal.js mit dem impliziten Schritt (Euler rückwärts) von 600 s, (C/dt + H_x + H_g + Summe H_ij) T_neu - Summe H_ij T_j,neu = C/dt T_alt + H_x T_außen + H_g T_Erdreich + Gewinne, mit Gauß-Elimination; der Tag wird wiederholt, bis er sich schließt (Änderung unter 0,002 K). Ein gut durchmischter Knoten je Raum. H_x ist der Leitwert nach außen plus der Lüftungsleitwert (offene Fenster und Türen, die Dunstabzugshaube, der Luftwechsel des Geräts, Nachtluft); ein Raum, dessen Temperatur eine Person festlegte, ist ein fester Knoten."@de ;
+  an:validity "A typical day with assumed insulation values, for comparing orientations and what-ifs, not a certified calculation."@en , "Un día típico con valores de aislamiento supuestos, para comparar orientaciones y escenarios, no un cálculo certificado."@es , "Ein typischer Tag mit angenommenen Dämmwerten, zum Vergleichen von Ausrichtungen und Varianten, keine zertifizierte Berechnung."@de ;
+  an:hasSymbol eqn:room-heat-balance.C , eqn:room-heat-balance.T , eqn:room-heat-balance.t , eqn:room-heat-balance.j , eqn:room-heat-balance.T_j , eqn:room-heat-balance.H_ij , eqn:room-heat-balance.H_x , eqn:room-heat-balance.T_out , eqn:room-heat-balance.H_g , eqn:room-heat-balance.T_gnd , eqn:room-heat-balance.Q_int , eqn:room-heat-balance.Q_sol , eqn:room-heat-balance.Q_op , eqn:room-heat-balance.Q_heat ;
+  an:output eqn:room-heat-balance.T .
+eqn:room-heat-balance.C a an:Symbol ;
+  an:symbol "C" ; an:latexSymbol "C" ;
+  rdfs:label "Thermal capacity of the room"@en , "Capacidad térmica de la habitación"@es , "Wärmekapazität des Raumes"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:HeatCapacity ; qudt:unit unit:J-PER-K ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#thermalCapacityJK> .
+eqn:room-heat-balance.T a an:Symbol ;
+  an:symbol "T" ; an:latexSymbol "T" ;
+  rdfs:label "Room air temperature"@en , "Temperatura del aire de la habitación"@es , "Raumlufttemperatur"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+eqn:room-heat-balance.t a an:Symbol ;
+  an:symbol "t" ; an:latexSymbol "t" ;
+  rdfs:label "Time"@en , "Tiempo"@es , "Zeit"@de ;
+  an:role "index" .
+eqn:room-heat-balance.j a an:Symbol ;
+  an:symbol "j" ; an:latexSymbol "j" ;
+  rdfs:label "Neighbouring room"@en , "Habitación vecina"@es , "Nachbarraum"@de ;
+  an:role "index" .
+eqn:room-heat-balance.T_j a an:Symbol ;
+  an:symbol "T_j" ; an:latexSymbol "T_j" ;
+  rdfs:label "Temperature of the neighbouring room j"@en , "Temperatura de la habitación vecina j"@es , "Temperatur des Nachbarraums j"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+eqn:room-heat-balance.H_ij a an:Symbol ;
+  an:symbol "H_ij" ; an:latexSymbol "H_{ij}" ;
+  rdfs:label "Heat conductance to room j (partitions, open boundaries, open interior doors)"@en , "Conductancia térmica a la habitación j (tabiques, límites abiertos, puertas interiores abiertas)"@es , "Wärmeleitwert zu Raum j (Trennbauteile, offene Grenzen, offene Innentüren)"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:ThermalConductance ; qudt:unit unit:W-PER-K .
+eqn:room-heat-balance.H_x a an:Symbol ;
+  an:symbol "H_x" ; an:latexSymbol "H_x" ;
+  rdfs:label "Conductance to the outdoor air (envelope and ventilation)"@en , "Conductancia al aire exterior (envolvente y ventilación)"@es , "Leitwert zur Außenluft (Hülle und Lüftung)"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:ThermalConductance ; qudt:unit unit:W-PER-K .
+eqn:room-heat-balance.T_out a an:Symbol ;
+  an:symbol "T_out" ; an:latexSymbol "T_{out}" ;
+  rdfs:label "Outdoor air temperature"@en , "Temperatura del aire exterior"@es , "Außenlufttemperatur"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+eqn:room-heat-balance.H_g a an:Symbol ;
+  an:symbol "H_g" ; an:latexSymbol "H_g" ;
+  rdfs:label "Conductance to the ground"@en , "Conductancia al suelo"@es , "Leitwert zum Erdreich"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:ThermalConductance ; qudt:unit unit:W-PER-K .
+eqn:room-heat-balance.T_gnd a an:Symbol ;
+  an:symbol "T_gnd" ; an:latexSymbol "T_{gnd}" ;
+  rdfs:label "Ground temperature under the house"@en , "Temperatura del suelo bajo la casa"@es , "Erdreichtemperatur unter dem Haus"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+eqn:room-heat-balance.Q_int a an:Symbol ;
+  an:symbol "Q_int" ; an:latexSymbol "Q_{int}" ;
+  rdfs:label "Internal gains (and the hob heat the hood does not take out)"@en , "Ganancias internas (y el calor de la placa que la campana no extrae)"@es , "Innere Gewinne (und die Kochfeldwärme, die die Haube nicht abführt)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:W ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#internalGainsW> .
+eqn:room-heat-balance.Q_sol a an:Symbol ;
+  an:symbol "Q_sol" ; an:latexSymbol "Q_{sol}" ;
+  rdfs:label "Solar gain through the windows"@en , "Ganancia solar por las ventanas"@es , "Solarer Gewinn durch die Fenster"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:W .
+eqn:room-heat-balance.Q_op a an:Symbol ;
+  an:symbol "Q_op" ; an:latexSymbol "Q_{op}" ;
+  rdfs:label "Sol-air gain of the opaque surfaces"@en , "Ganancia sol-aire de las superficies opacas"@es , "Sol-Air-Gewinn der opaken Flächen"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:W .
+eqn:room-heat-balance.Q_heat a an:Symbol ;
+  an:symbol "Q_heat" ; an:latexSymbol "Q_{heat}" ;
+  rdfs:label "Heating output of the thermostat"@en , "Potencia de calefacción del termostato"@es , "Heizleistung des Thermostats"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:W .
+
+eqn:vent-conductance-air-change a an:Equation ;
+  rdfs:label "Ventilation conductance of an air change rate"@en , "Conductancia de ventilación de una tasa de renovación"@es , "Lüftungsleitwert einer Luftwechselrate"@de ;
+  rdfs:comment "The heat the room loses per kelvin when its air is renewed n times an hour. The code writes the volumetric heat capacity of air as 0.34 Wh per cubic metre and kelvin, 1224 J per cubic metre and kelvin."@en , "El calor que pierde la habitación por kelvin cuando se renueva su aire n veces por hora. El código escribe la capacidad calorífica volumétrica del aire como 0,34 Wh por metro cúbico y kelvin, 1224 J por metro cúbico y kelvin."@es , "Die Wärme, die der Raum je Kelvin verliert, wenn seine Luft n-mal je Stunde erneuert wird. Der Code schreibt die volumetrische Wärmekapazität der Luft als 0,34 Wh je Kubikmeter und Kelvin, 1224 J je Kubikmeter und Kelvin."@de ;
+  an:latex "H_{vent} = \\frac{c\\, V\\, n}{3600}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>H</mi><mi>vent</mi></msub></ci><apply><divide/><apply><times/><ci>c</ci><ci>V</ci><ci>n</ci></apply><cn>3600</cn></apply></apply></math>" ;
+  an:domain an:RoomThermalModel ;
+  an:implementedIn "thermal.js conductances()" ;
+  an:assumption "n is the effective rate (with heat recovery) while the ventilation unit is live and not in summer bypass, else the plain rate; night ventilation adds 2 per hour as a second term with the same form."@en , "n es la tasa efectiva (con recuperación de calor) mientras la unidad de ventilación está activa y no en bypass de verano, si no la tasa simple; la ventilación nocturna añade 2 por hora como segundo término de la misma forma."@es , "n ist die wirksame Rate (mit Wärmerückgewinnung), solange das Lüftungsgerät in Betrieb und nicht im Sommerbypass ist, sonst die einfache Rate; die Nachtlüftung fügt 2 je Stunde als zweiten Term gleicher Form hinzu."@de ;
+  an:hasSymbol eqn:vent-conductance-air-change.H_vent , eqn:vent-conductance-air-change.c , eqn:vent-conductance-air-change.V , eqn:vent-conductance-air-change.n ;
+  an:output eqn:vent-conductance-air-change.H_vent .
+eqn:vent-conductance-air-change.H_vent a an:Symbol ;
+  an:symbol "H_vent" ; an:latexSymbol "H_{vent}" ;
+  rdfs:label "Ventilation conductance"@en , "Conductancia de ventilación"@es , "Lüftungsleitwert"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:ThermalConductance ; qudt:unit unit:W-PER-K .
+eqn:vent-conductance-air-change.c a an:Symbol ;
+  an:symbol "c" ; an:latexSymbol "c" ;
+  rdfs:label "Volumetric heat capacity of air (0.34 Wh/(m3 K))"@en , "Capacidad calorífica volumétrica del aire (0,34 Wh/(m3 K))"@es , "Volumetrische Wärmekapazität der Luft (0,34 Wh/(m3 K))"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:VolumetricHeatCapacity ; qudt:unit unit:J-PER-M3-K ;
+  an:value 1224 .
+eqn:vent-conductance-air-change.V a an:Symbol ;
+  an:symbol "V" ; an:latexSymbol "V" ;
+  rdfs:label "Room volume"@en , "Volumen de la habitación"@es , "Raumvolumen"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Volume ; qudt:unit unit:M3 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#volumeM3> .
+eqn:vent-conductance-air-change.n a an:Symbol ;
+  an:symbol "n" ; an:latexSymbol "n" ;
+  rdfs:label "Air change rate"@en , "Tasa de renovación de aire"@es , "Luftwechselrate"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Frequency ; qudt:unit unit:PER-HR ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#effectiveAirChangesPerHour> ;
+  an:quantityKindNote "The effective rate; the plain rate is sys:airChangesPerHour."@en , "La tasa efectiva; la tasa simple es sys:airChangesPerHour."@es , "Die wirksame Rate; die einfache Rate ist sys:airChangesPerHour."@de .
+
+eqn:vent-conductance-flow a an:Equation ;
+  rdfs:label "Ventilation conductance of an air flow"@en , "Conductancia de ventilación de un caudal"@es , "Lüftungsleitwert eines Luftstroms"@de ;
+  rdfs:comment "The same loss for a given flow: an open window (180 m3/h), a tilted window (40), an open outside door (300), an open interior door (200, as exchange between two rooms) and the hood while it extracts."@en , "La misma pérdida para un caudal dado: ventana abierta (180 m3/h), ventana basculante (40), puerta exterior abierta (300), puerta interior abierta (200, como intercambio entre dos habitaciones) y la campana mientras extrae."@es , "Derselbe Verlust für einen gegebenen Strom: offenes Fenster (180 m3/h), gekipptes Fenster (40), offene Außentür (300), offene Innentür (200, als Austausch zwischen zwei Räumen) und die Haube, solange sie absaugt."@de ;
+  an:latex "H_{open} = \\frac{c\\, Q}{3600}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>H</mi><mi>open</mi></msub></ci><apply><divide/><apply><times/><ci>c</ci><ci>Q</ci></apply><cn>3600</cn></apply></apply></math>" ;
+  an:domain an:RoomThermalModel ;
+  an:implementedIn "thermal.js conductances()" ;
+  an:assumption "The flows are fixed numbers of the page. The roof window and the round gable windows use the free area of their state times an exchange velocity of 0.25 m/s instead (H = c A v)."@en , "Los caudales son números fijos de la página. La ventana de tejado y las ventanas redondas del hastial usan el área libre de su estado por una velocidad de intercambio de 0,25 m/s (H = c A v)."@es , "Die Ströme sind feste Zahlen der Seite. Das Dachfenster und die runden Giebelfenster nehmen stattdessen die freie Fläche ihres Zustands mal eine Austauschgeschwindigkeit von 0,25 m/s (H = c A v)."@de ;
+  an:hasSymbol eqn:vent-conductance-flow.H_open , eqn:vent-conductance-flow.c , eqn:vent-conductance-flow.Q ;
+  an:output eqn:vent-conductance-flow.H_open .
+eqn:vent-conductance-flow.H_open a an:Symbol ;
+  an:symbol "H_open" ; an:latexSymbol "H_{open}" ;
+  rdfs:label "Ventilation conductance of the flow"@en , "Conductancia de ventilación del caudal"@es , "Lüftungsleitwert des Stroms"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:ThermalConductance ; qudt:unit unit:W-PER-K .
+eqn:vent-conductance-flow.c a an:Symbol ;
+  an:symbol "c" ; an:latexSymbol "c" ;
+  rdfs:label "Volumetric heat capacity of air (0.34 Wh/(m3 K))"@en , "Capacidad calorífica volumétrica del aire (0,34 Wh/(m3 K))"@es , "Volumetrische Wärmekapazität der Luft (0,34 Wh/(m3 K))"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:VolumetricHeatCapacity ; qudt:unit unit:J-PER-M3-K ;
+  an:value 1224 .
+eqn:vent-conductance-flow.Q a an:Symbol ;
+  an:symbol "Q" ; an:latexSymbol "Q" ;
+  rdfs:label "Air flow through the opening"@en , "Caudal de aire por el hueco"@es , "Luftstrom durch die Öffnung"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-HR .
+
+eqn:envelope-conductance a an:Equation ;
+  rdfs:label "Conductance of the envelope"@en , "Conductancia de la envolvente"@es , "Leitwert der Gebäudehülle"@de ;
+  rdfs:comment "The conductance of a room to the outside, to the ground or to an unheated space is the sum of U times area of its surfaces on that boundary. U values are read, not computed: the thermal construction or the surface gives them."@en , "La conductancia de una habitación al exterior, al suelo o a un espacio sin calefactar es la suma de U por área de sus superficies en ese límite. Los valores U se leen, no se calculan: los da la construcción térmica o la superficie."@es , "Der Leitwert eines Raumes nach außen, zum Erdreich oder zu einem unbeheizten Raum ist die Summe aus U mal Fläche seiner Flächen an dieser Grenze. Die U-Werte werden gelesen, nicht berechnet: Die thermische Konstruktion oder die Fläche liefert sie."@de ;
+  an:latex "H_{env} = \\sum_k U_k A_k" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>H</mi><mi>env</mi></msub></ci><apply><sum/><bvar><ci>k</ci></bvar><apply><times/><ci><msub><mi>U</mi><mi>k</mi></msub></ci><ci><msub><mi>A</mi><mi>k</mi></msub></ci></apply></apply></apply></math>" ;
+  an:domain an:RoomThermalModel ;
+  an:implementedIn "thermal.js conductances()" ;
+  an:assumption "One-dimensional steady flow through each surface. Surfaces to an unheated space or to a room outside the model count with half of U A. Partitions between two modelled rooms use the mean of the two sides."@en , "Flujo estacionario unidimensional por cada superficie. Las superficies hacia un espacio sin calefactar o una habitación fuera del modelo cuentan con la mitad de U A. Los tabiques entre dos habitaciones modeladas usan la media de los dos lados."@es , "Eindimensionaler stationärer Fluss durch jede Fläche. Flächen zu einem unbeheizten Raum oder einem Raum außerhalb des Modells zählen mit der Hälfte von U A. Trennwände zwischen zwei modellierten Räumen nehmen den Mittelwert beider Seiten."@de ;
+  an:hasSymbol eqn:envelope-conductance.H_env , eqn:envelope-conductance.k , eqn:envelope-conductance.U_k , eqn:envelope-conductance.A_k ;
+  an:output eqn:envelope-conductance.H_env .
+eqn:envelope-conductance.H_env a an:Symbol ;
+  an:symbol "H_env" ; an:latexSymbol "H_{env}" ;
+  rdfs:label "Conductance of the envelope on one boundary"@en , "Conductancia de la envolvente en un límite"@es , "Leitwert der Hülle an einer Grenze"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:ThermalConductance ; qudt:unit unit:W-PER-K .
+eqn:envelope-conductance.k a an:Symbol ;
+  an:symbol "k" ; an:latexSymbol "k" ;
+  rdfs:label "Surface"@en , "Superficie"@es , "Fläche"@de ;
+  an:role "index" .
+eqn:envelope-conductance.U_k a an:Symbol ;
+  an:symbol "U_k" ; an:latexSymbol "U_k" ;
+  rdfs:label "Thermal transmittance of surface k"@en , "Transmitancia térmica de la superficie k"@es , "Wärmedurchgangskoeffizient der Fläche k"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:ThermalTransmittance ; qudt:unit unit:W-PER-M2-K ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#uValue> .
+eqn:envelope-conductance.A_k a an:Symbol ;
+  an:symbol "A_k" ; an:latexSymbol "A_k" ;
+  rdfs:label "Area of surface k"@en , "Área de la superficie k"@es , "Fläche der Fläche k"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#areaM2> .
+
+eqn:surface-irradiance a an:Equation ;
+  rdfs:label "Irradiance on a tilted surface"@en , "Irradiancia sobre una superficie inclinada"@es , "Bestrahlungsstärke auf einer geneigten Fläche"@de ;
+  rdfs:comment "Beam on the surface times the sunlit fraction, plus the isotropic diffuse sky, plus the radiation reflected by the ground (reflectance 0.2)."@en , "Haz sobre la superficie por la fracción soleada, más el cielo difuso isótropo, más la radiación reflejada por el suelo (reflectancia 0,2)."@es , "Direktstrahlung auf die Fläche mal Besonnungsanteil, plus isotroper diffuser Himmel, plus die vom Boden reflektierte Strahlung (Reflexionsgrad 0,2)."@de ;
+  an:latex "I = \\mathrm{DNI}\\, \\max(0, \\cos\\theta)\\, f + \\mathrm{DHI}\\, \\frac{1 + n_z}{2} + \\rho_g\\, \\mathrm{GHI}\\, \\frac{1 - n_z}{2}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>I</ci><apply><plus/><apply><times/><ci>DNI</ci><apply><max/><cn>0</cn><ci>cosθ</ci></apply><ci>f</ci></apply><apply><times/><ci>DHI</ci><apply><divide/><apply><plus/><cn>1</cn><ci><msub><mi>n</mi><mi>z</mi></msub></ci></apply><cn>2</cn></apply></apply><apply><times/><ci><msub><mi>ρ</mi><mi>g</mi></msub></ci><ci>GHI</ci><apply><divide/><apply><minus/><cn>1</cn><ci><msub><mi>n</mi><mi>z</mi></msub></ci></apply><cn>2</cn></apply></apply></apply></apply></math>" ;
+  an:domain an:SolarGeometry ;
+  an:implementedIn "thermal.js run()" ;
+  an:assumption "Isotropic sky, ground reflectance 0.2, a clear sky scaled by the clearness slider or the irradiance of the weather source. f comes from 9 rays per surface against the walls and slabs (windows) or the house (other surfaces)."@en , "Cielo isótropo, reflectancia del suelo 0,2, un cielo despejado escalado por el control de nubosidad o la irradiancia de la fuente meteorológica. f sale de 9 rayos por superficie contra muros y forjados (ventanas) o la casa (otras superficies)."@es , "Isotroper Himmel, Bodenreflexion 0,2, ein klarer Himmel, skaliert mit dem Klarheitsregler oder die Einstrahlung der Wetterquelle. f stammt aus 9 Strahlen je Fläche gegen Wände und Decken (Fenster) oder das Haus (andere Flächen)."@de ;
+  an:hasSymbol eqn:surface-irradiance.I , eqn:surface-irradiance.DNI , eqn:surface-irradiance.cosθ , eqn:surface-irradiance.f , eqn:surface-irradiance.DHI , eqn:surface-irradiance.n_z , eqn:surface-irradiance.ρ_g , eqn:surface-irradiance.GHI ;
+  an:output eqn:surface-irradiance.I .
+eqn:surface-irradiance.I a an:Symbol ;
+  an:symbol "I" ; an:latexSymbol "I" ;
+  rdfs:label "Irradiance on the surface"@en , "Irradiancia sobre la superficie"@es , "Bestrahlungsstärke auf der Fläche"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Irradiance ; qudt:unit unit:W-PER-M2 .
+eqn:surface-irradiance.DNI a an:Symbol ;
+  an:symbol "DNI" ; an:latexSymbol "\\mathrm{DNI}" ;
+  rdfs:label "Direct normal irradiance"@en , "Irradiancia directa normal"@es , "Direkte Normalbestrahlungsstärke"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Irradiance ; qudt:unit unit:W-PER-M2 .
+eqn:surface-irradiance.cosθ a an:Symbol ;
+  an:symbol "cosθ" ; an:latexSymbol "\\cos\\theta" ;
+  rdfs:label "Cosine of the angle between the surface normal and the sun"@en , "Coseno del ángulo entre la normal de la superficie y el sol"@es , "Kosinus des Winkels zwischen Flächennormale und Sonne"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS .
+eqn:surface-irradiance.f a an:Symbol ;
+  an:symbol "f" ; an:latexSymbol "f" ;
+  rdfs:label "Sunlit fraction of the surface (0 to 1)"@en , "Fracción soleada de la superficie (0 a 1)"@es , "Besonnter Anteil der Fläche (0 bis 1)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS .
+eqn:surface-irradiance.DHI a an:Symbol ;
+  an:symbol "DHI" ; an:latexSymbol "\\mathrm{DHI}" ;
+  rdfs:label "Diffuse horizontal irradiance"@en , "Irradiancia difusa horizontal"@es , "Diffuse Horizontalbestrahlungsstärke"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Irradiance ; qudt:unit unit:W-PER-M2 .
+eqn:surface-irradiance.n_z a an:Symbol ;
+  an:symbol "n_z" ; an:latexSymbol "n_z" ;
+  rdfs:label "Vertical component of the surface normal (1 up, 0 wall)"@en , "Componente vertical de la normal (1 arriba, 0 muro)"@es , "Vertikale Komponente der Flächennormalen (1 oben, 0 Wand)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS .
+eqn:surface-irradiance.ρ_g a an:Symbol ;
+  an:symbol "ρ_g" ; an:latexSymbol "\\rho_g" ;
+  rdfs:label "Ground reflectance"@en , "Reflectancia del suelo"@es , "Reflexionsgrad des Bodens"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS ;
+  an:value 0.2 .
+eqn:surface-irradiance.GHI a an:Symbol ;
+  an:symbol "GHI" ; an:latexSymbol "\\mathrm{GHI}" ;
+  rdfs:label "Global horizontal irradiance"@en , "Irradiancia global horizontal"@es , "Globale Horizontalbestrahlungsstärke"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Irradiance ; qudt:unit unit:W-PER-M2 .
+
+eqn:window-solar-gain a an:Equation ;
+  rdfs:label "Solar gain through a window"@en , "Ganancia solar por una ventana"@es , "Solarer Gewinn durch ein Fenster"@de ;
+  rdfs:comment "The irradiance on the glass times the glazed share of the area times the solar factor of the glazing and a factor for the interior blind of the roof window and the louvred shutters."@en , "La irradiancia sobre el vidrio por la parte acristalada del área por el factor solar del acristalamiento y un factor para la persiana interior de la ventana de tejado y los postigos de lamas."@es , "Die Bestrahlungsstärke auf dem Glas mal Glasanteil der Fläche mal g-Wert der Verglasung und ein Faktor für das Innenrollo des Dachfensters und die Lamellenläden."@de ;
+  an:latex "Q_{win} = I\\, A\\, (1 - f_{fr})\\, g\\, k" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>Q</mi><mi>win</mi></msub></ci><apply><times/><ci>I</ci><ci>A</ci><apply><minus/><cn>1</cn><ci><msub><mi>f</mi><mi>fr</mi></msub></ci></apply><ci>g</ci><ci>k</ci></apply></apply></math>" ;
+  an:domain an:RoomThermalModel ;
+  an:implementedIn "thermal.js run()" ;
+  an:assumption "Optional external blinds let 20 % through while the room is above 24 C (fully from 25 C); closed louvred shutters let 15 % through (an assumption of the page); the louvred shutters and the glass g value are typical figures."@en , "Las persianas exteriores opcionales dejan pasar el 20 % con la habitación por encima de 24 C (del todo desde 25 C); los postigos de lamas cerrados dejan pasar el 15 % (una hipótesis de la página); los postigos y el valor g del vidrio son cifras típicas."@es , "Optionale Außenjalousien lassen 20 % durch, solange der Raum über 24 C liegt (ganz ab 25 C); geschlossene Lamellenläden lassen 15 % durch (eine Annahme der Seite); Läden und g-Wert des Glases sind typische Zahlen."@de ;
+  an:hasSymbol eqn:window-solar-gain.Q_win , eqn:window-solar-gain.I , eqn:window-solar-gain.A , eqn:window-solar-gain.f_fr , eqn:window-solar-gain.g , eqn:window-solar-gain.k ;
+  an:output eqn:window-solar-gain.Q_win .
+eqn:window-solar-gain.Q_win a an:Symbol ;
+  an:symbol "Q_win" ; an:latexSymbol "Q_{win}" ;
+  rdfs:label "Solar heat gain of the window"@en , "Ganancia solar de la ventana"@es , "Solarer Wärmegewinn des Fensters"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:W .
+eqn:window-solar-gain.I a an:Symbol ;
+  an:symbol "I" ; an:latexSymbol "I" ;
+  rdfs:label "Irradiance on the window"@en , "Irradiancia sobre la ventana"@es , "Bestrahlungsstärke auf dem Fenster"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Irradiance ; qudt:unit unit:W-PER-M2 .
+eqn:window-solar-gain.A a an:Symbol ;
+  an:symbol "A" ; an:latexSymbol "A" ;
+  rdfs:label "Window area"@en , "Área de la ventana"@es , "Fensterfläche"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#areaM2> .
+eqn:window-solar-gain.f_fr a an:Symbol ;
+  an:symbol "f_fr" ; an:latexSymbol "f_{fr}" ;
+  rdfs:label "Frame fraction of the area"@en , "Fracción de marco del área"@es , "Rahmenanteil der Fläche"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#frameFraction> .
+eqn:window-solar-gain.g a an:Symbol ;
+  an:symbol "g" ; an:latexSymbol "g" ;
+  rdfs:label "Solar factor of the glazing (g value)"@en , "Factor solar del acristalamiento (valor g)"@es , "Gesamtenergiedurchlassgrad der Verglasung (g-Wert)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#gValue> .
+eqn:window-solar-gain.k a an:Symbol ;
+  an:symbol "k" ; an:latexSymbol "k" ;
+  rdfs:label "Factor of the roof window blind and the shutters (1 without)"@en , "Factor de la persiana de la ventana de tejado y los postigos (1 sin ellos)"@es , "Faktor von Dachfensterrollo und Läden (1 ohne)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS .
+
+eqn:opaque-sol-air-gain a an:Equation ;
+  rdfs:label "Sol-air gain of an opaque surface"@en , "Ganancia sol-aire de una superficie opaca"@es , "Sol-Air-Gewinn einer opaken Fläche"@de ;
+  rdfs:comment "The heat that enters through an opaque outside surface because of the absorbed sun, less the long-wave loss to the sky (0.9 times 63 W/m2 times the upward share of the normal), through the outside surface coefficient 25 W/(m2 K)."@en , "El calor que entra por una superficie exterior opaca por el sol absorbido, menos la pérdida de onda larga al cielo (0,9 por 63 W/m2 por la parte hacia arriba de la normal), a través del coeficiente superficial exterior 25 W/(m2 K)."@es , "Die Wärme, die durch eine opake Außenfläche wegen der absorbierten Sonne eintritt, abzüglich des langwelligen Verlusts zum Himmel (0,9 mal 63 W/m2 mal Aufwärtsanteil der Normalen), über den äußeren Übergangskoeffizienten 25 W/(m2 K)."@de ;
+  an:latex "Q_{op} = \\frac{U\\, A\\, (\\alpha\\, I - \\varepsilon\\, L_{sky} \\max(0, n_z))}{h_e}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>Q</mi><mi>op</mi></msub></ci><apply><divide/><apply><times/><ci>U</ci><ci>A</ci><apply><minus/><apply><times/><ci>α</ci><ci>I</ci></apply><apply><times/><ci>ε</ci><ci><msub><mi>L</mi><mi>sky</mi></msub></ci><apply><max/><cn>0</cn><ci><msub><mi>n</mi><mi>z</mi></msub></ci></apply></apply></apply></apply><ci><msub><mi>h</mi><mi>e</mi></msub></ci></apply></apply></math>" ;
+  an:domain an:RoomThermalModel ;
+  an:implementedIn "thermal.js run()" ;
+  an:assumption "Steady state through the surface. Applied at night too (only the sky loss remains). The absorptance, the sky radiation of 63 W/m2 and the emissivity 0.9 are typical figures."@en , "Estado estacionario por la superficie. También de noche (solo queda la pérdida al cielo). La absortancia, la radiación del cielo de 63 W/m2 y la emisividad 0,9 son cifras típicas."@es , "Stationär durch die Fläche. Auch nachts angewandt (nur der Himmelsverlust bleibt). Absorptionsgrad, Himmelsstrahlung von 63 W/m2 und Emissionsgrad 0,9 sind typische Zahlen."@de ;
+  an:hasSymbol eqn:opaque-sol-air-gain.Q_op , eqn:opaque-sol-air-gain.U , eqn:opaque-sol-air-gain.A , eqn:opaque-sol-air-gain.α , eqn:opaque-sol-air-gain.I , eqn:opaque-sol-air-gain.ε , eqn:opaque-sol-air-gain.L_sky , eqn:opaque-sol-air-gain.n_z , eqn:opaque-sol-air-gain.h_e ;
+  an:output eqn:opaque-sol-air-gain.Q_op .
+eqn:opaque-sol-air-gain.Q_op a an:Symbol ;
+  an:symbol "Q_op" ; an:latexSymbol "Q_{op}" ;
+  rdfs:label "Sol-air heat flow into the room"@en , "Flujo de calor sol-aire hacia la habitación"@es , "Sol-Air-Wärmestrom in den Raum"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:W .
+eqn:opaque-sol-air-gain.U a an:Symbol ;
+  an:symbol "U" ; an:latexSymbol "U" ;
+  rdfs:label "Thermal transmittance of the surface"@en , "Transmitancia térmica de la superficie"@es , "Wärmedurchgangskoeffizient der Fläche"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:ThermalTransmittance ; qudt:unit unit:W-PER-M2-K ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#uValue> .
+eqn:opaque-sol-air-gain.A a an:Symbol ;
+  an:symbol "A" ; an:latexSymbol "A" ;
+  rdfs:label "Surface area"@en , "Área de la superficie"@es , "Flächeninhalt"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#areaM2> .
+eqn:opaque-sol-air-gain.α a an:Symbol ;
+  an:symbol "α" ; an:latexSymbol "\\alpha" ;
+  rdfs:label "Solar absorptance"@en , "Absortancia solar"@es , "Solarer Absorptionsgrad"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#solarAbsorptance> .
+eqn:opaque-sol-air-gain.I a an:Symbol ;
+  an:symbol "I" ; an:latexSymbol "I" ;
+  rdfs:label "Irradiance on the surface"@en , "Irradiancia sobre la superficie"@es , "Bestrahlungsstärke auf der Fläche"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Irradiance ; qudt:unit unit:W-PER-M2 .
+eqn:opaque-sol-air-gain.ε a an:Symbol ;
+  an:symbol "ε" ; an:latexSymbol "\\varepsilon" ;
+  rdfs:label "Emissivity for the sky loss"@en , "Emisividad para la pérdida al cielo"@es , "Emissionsgrad für den Himmelsverlust"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS ;
+  an:value 0.9 .
+eqn:opaque-sol-air-gain.L_sky a an:Symbol ;
+  an:symbol "L_sky" ; an:latexSymbol "L_{sky}" ;
+  rdfs:label "Net long-wave radiation to the sky"@en , "Radiación neta de onda larga al cielo"@es , "Netto-Langwellenstrahlung zum Himmel"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:Irradiance ; qudt:unit unit:W-PER-M2 ;
+  an:value 63 .
+eqn:opaque-sol-air-gain.n_z a an:Symbol ;
+  an:symbol "n_z" ; an:latexSymbol "n_z" ;
+  rdfs:label "Vertical component of the surface normal"@en , "Componente vertical de la normal"@es , "Vertikale Komponente der Flächennormalen"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS .
+eqn:opaque-sol-air-gain.h_e a an:Symbol ;
+  an:symbol "h_e" ; an:latexSymbol "h_e" ;
+  rdfs:label "Outside surface coefficient"@en , "Coeficiente superficial exterior"@es , "Äußerer Übergangskoeffizient"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:CoefficientOfHeatTransfer ; qudt:unit unit:W-PER-M2-K ;
+  an:value 25 .
+
+eqn:thermostat-heating a an:Equation ;
+  rdfs:label "Proportional thermostat"@en , "Termostato proporcional"@es , "Proportionaler Thermostat"@de ;
+  rdfs:comment "The underfloor loops and the towel radiator give their design output scaled from 0 to 1 over a band of 1.5 K below the set point. Only when the heat pump, the thermostat and the loop are live."@en , "Los circuitos de suelo radiante y el radiador toallero dan su potencia de diseño escalada de 0 a 1 en una banda de 1,5 K bajo la consigna. Solo con bomba de calor, termostato y circuito activos."@es , "Die Fußbodenschleifen und der Handtuchheizkörper geben ihre Auslegungsleistung, skaliert von 0 bis 1 über ein Band von 1,5 K unter dem Sollwert. Nur wenn Wärmepumpe, Thermostat und Schleife in Betrieb sind."@de ;
+  an:latex "Q_{heat} = Q_{max}\\, \\max\\left(0, \\min\\left(1, \\frac{T_{set} - T}{B}\\right)\\right)" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>Q</mi><mi>heat</mi></msub></ci><apply><times/><ci><msub><mi>Q</mi><mi>max</mi></msub></ci><apply><max/><cn>0</cn><apply><min/><cn>1</cn><apply><divide/><apply><minus/><ci><msub><mi>T</mi><mi>set</mi></msub></ci><ci>T</ci></apply><ci>B</ci></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:RoomThermalModel ;
+  an:implementedIn "thermal.js run()" ;
+  an:assumption "The room temperature at the end of the previous step is used inside each 10-minute step. The power is the design power of the loops, not a heat pump model."@en , "Dentro de cada paso de 10 minutos se usa la temperatura de la habitación al final del paso anterior. La potencia es la de diseño de los circuitos, no un modelo de bomba de calor."@es , "In jedem 10-Minuten-Schritt gilt die Raumtemperatur am Ende des vorigen Schritts. Die Leistung ist die Auslegungsleistung der Schleifen, kein Wärmepumpenmodell."@de ;
+  an:hasSymbol eqn:thermostat-heating.Q_heat , eqn:thermostat-heating.Q_max , eqn:thermostat-heating.T_set , eqn:thermostat-heating.T , eqn:thermostat-heating.B ;
+  an:output eqn:thermostat-heating.Q_heat .
+eqn:thermostat-heating.Q_heat a an:Symbol ;
+  an:symbol "Q_heat" ; an:latexSymbol "Q_{heat}" ;
+  rdfs:label "Heating output"@en , "Potencia de calefacción"@es , "Heizleistung"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:W .
+eqn:thermostat-heating.Q_max a an:Symbol ;
+  an:symbol "Q_max" ; an:latexSymbol "Q_{max}" ;
+  rdfs:label "Design output of the live loops"@en , "Potencia de diseño de los circuitos activos"@es , "Auslegungsleistung der aktiven Schleifen"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:W ;
+  an:valueSource "sum of sys:powerW of the live floor loops and towel radiators of the zone" .
+eqn:thermostat-heating.T_set a an:Symbol ;
+  an:symbol "T_set" ; an:latexSymbol "T_{set}" ;
+  rdfs:label "Set point"@en , "Consigna"@es , "Sollwert"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#setpointC> .
+eqn:thermostat-heating.T a an:Symbol ;
+  an:symbol "T" ; an:latexSymbol "T" ;
+  rdfs:label "Room air temperature"@en , "Temperatura del aire de la habitación"@es , "Raumlufttemperatur"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+eqn:thermostat-heating.B a an:Symbol ;
+  an:symbol "B" ; an:latexSymbol "B" ;
+  rdfs:label "Proportional band"@en , "Banda proporcional"@es , "Proportionalband"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:K ;
+  an:value 1.5 ;
+  an:quantityKindNote "A temperature difference in kelvin."@en , "Una diferencia de temperatura en kelvin."@es , "Eine Temperaturdifferenz in Kelvin."@de .
+
+eqn:outdoor-temperature-day a an:Equation ;
+  rdfs:label "Outdoor temperature of a typical day"@en , "Temperatura exterior de un día típico"@es , "Außentemperatur eines typischen Tages"@de ;
+  rdfs:comment "Without a weather source the outdoor temperature is a cosine between the daily minimum at 03:00 and the maximum at 15:00. The monthly minima and maxima are typical values for Karlsruhe typed in by hand."@en , "Sin fuente meteorológica la temperatura exterior es un coseno entre el mínimo diario a las 03:00 y el máximo a las 15:00. Los mínimos y máximos mensuales son valores típicos de Karlsruhe escritos a mano."@es , "Ohne Wetterquelle ist die Außentemperatur ein Kosinus zwischen dem Tagesminimum um 03:00 und dem Maximum um 15:00. Die Monatsminima und -maxima sind von Hand eingetragene typische Werte für Karlsruhe."@de ;
+  an:latex "T_{out} = T_{mean} + a \\cos\\left(\\frac{2\\pi (h - 15)}{24}\\right), \\quad a = \\frac{T_{max} - T_{min}}{2}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>T</mi><mi>out</mi></msub></ci><apply><plus/><ci><msub><mi>T</mi><mi>mean</mi></msub></ci><apply><times/><ci>a</ci><apply><cos/><apply><divide/><apply><times/><cn>2</cn><pi/><apply><minus/><ci>h</ci><cn>15</cn></apply></apply><cn>24</cn></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:RoomThermalModel ;
+  an:implementedIn "thermal.js run()" ;
+  an:assumption "A typical-day approximation, not weather data; a is half the difference between the daily maximum and minimum."@en , "Una aproximación de día típico, no datos meteorológicos; a es la mitad de la diferencia entre el máximo y el mínimo diarios."@es , "Eine Näherung für einen typischen Tag, keine Wetterdaten; a ist die halbe Differenz zwischen Tagesmaximum und -minimum."@de ;
+  an:hasSymbol eqn:outdoor-temperature-day.T_out , eqn:outdoor-temperature-day.T_mean , eqn:outdoor-temperature-day.a , eqn:outdoor-temperature-day.h ;
+  an:output eqn:outdoor-temperature-day.T_out .
+eqn:outdoor-temperature-day.T_out a an:Symbol ;
+  an:symbol "T_out" ; an:latexSymbol "T_{out}" ;
+  rdfs:label "Outdoor air temperature"@en , "Temperatura del aire exterior"@es , "Außenlufttemperatur"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+eqn:outdoor-temperature-day.T_mean a an:Symbol ;
+  an:symbol "T_mean" ; an:latexSymbol "T_{mean}" ;
+  rdfs:label "Mean of the daily minimum and maximum"@en , "Media del mínimo y el máximo diarios"@es , "Mittel aus Tagesminimum und -maximum"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+eqn:outdoor-temperature-day.a a an:Symbol ;
+  an:symbol "a" ; an:latexSymbol "a" ;
+  rdfs:label "Amplitude (half the daily range)"@en , "Amplitud (mitad del rango diario)"@es , "Amplitude (halbe Tagesspanne)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:K ;
+  an:quantityKindNote "A temperature difference in kelvin."@en , "Una diferencia de temperatura en kelvin."@es , "Eine Temperaturdifferenz in Kelvin."@de .
+eqn:outdoor-temperature-day.h a an:Symbol ;
+  an:symbol "h" ; an:latexSymbol "h" ;
+  rdfs:label "Hour of the day"@en , "Hora del día"@es , "Stunde des Tages"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Time ; qudt:unit unit:HR .
+
+eqn:ground-temperature a an:Equation ;
+  rdfs:label "Ground temperature under the house"@en , "Temperatura del suelo bajo la casa"@es , "Erdreichtemperatur unter dem Haus"@de ;
+  rdfs:comment "The ground under the house is at 10.5 C and moves 0.3 of the way towards the mean outdoor temperature of the day."@en , "El suelo bajo la casa está a 10,5 C y se mueve 0,3 del camino hacia la temperatura exterior media del día."@es , "Das Erdreich unter dem Haus hat 10,5 C und bewegt sich zu 0,3 in Richtung der mittleren Außentemperatur des Tages."@de ;
+  an:latex "T_{gnd} = T_{g0} + k\\, (T_{mean} - T_{g0})" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>T</mi><mi>gnd</mi></msub></ci><apply><plus/><ci><msub><mi>T</mi><mi>g0</mi></msub></ci><apply><times/><ci>k</ci><apply><minus/><ci><msub><mi>T</mi><mi>mean</mi></msub></ci><ci><msub><mi>T</mi><mi>g0</mi></msub></ci></apply></apply></apply></apply></math>" ;
+  an:domain an:RoomThermalModel ;
+  an:implementedIn "thermal.js run()" ;
+  an:assumption "Two assumed numbers of the page (10.5 C and 0.3), not measured."@en , "Dos números supuestos de la página (10,5 C y 0,3), no medidos."@es , "Zwei angenommene Zahlen der Seite (10,5 C und 0,3), nicht gemessen."@de ;
+  an:hasSymbol eqn:ground-temperature.T_gnd , eqn:ground-temperature.T_g0 , eqn:ground-temperature.k , eqn:ground-temperature.T_mean ;
+  an:output eqn:ground-temperature.T_gnd .
+eqn:ground-temperature.T_gnd a an:Symbol ;
+  an:symbol "T_gnd" ; an:latexSymbol "T_{gnd}" ;
+  rdfs:label "Ground temperature"@en , "Temperatura del suelo"@es , "Erdreichtemperatur"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+eqn:ground-temperature.T_g0 a an:Symbol ;
+  an:symbol "T_g0" ; an:latexSymbol "T_{g0}" ;
+  rdfs:label "Mean ground temperature under the house"@en , "Temperatura media del suelo bajo la casa"@es , "Mittlere Erdreichtemperatur unter dem Haus"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C ;
+  an:value 10.5 .
+eqn:ground-temperature.k a an:Symbol ;
+  an:symbol "k" ; an:latexSymbol "k" ;
+  rdfs:label "Share of the outdoor deviation that reaches the ground"@en , "Parte de la desviación exterior que llega al suelo"@es , "Anteil der Außenabweichung, der das Erdreich erreicht"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS ;
+  an:value 0.3 .
+eqn:ground-temperature.T_mean a an:Symbol ;
+  an:symbol "T_mean" ; an:latexSymbol "T_{mean}" ;
+  rdfs:label "Mean outdoor temperature of the day"@en , "Temperatura exterior media del día"@es , "Mittlere Außentemperatur des Tages"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+
+eqn:air-mass-kasten-young a an:Equation ;
+  rdfs:label "Relative air mass"@en , "Masa de aire relativa"@es , "Relative Luftmasse"@de ;
+  rdfs:comment "The relative optical air mass of the sun at the elevation h in degrees. The comment of thermal.js names Kasten and Young for this formula."@en , "La masa de aire óptica relativa del sol a la elevación h en grados. El comentario de thermal.js nombra a Kasten y Young para esta fórmula."@es , "Die relative optische Luftmasse der Sonne bei der Höhe h in Grad. Der Kommentar in thermal.js nennt Kasten und Young für diese Formel."@de ;
+  an:latex "AM = \\frac{1}{\\sin h + 0.50572\\, (h + 6.07995)^{-1.6364}}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>AM</ci><apply><divide/><cn>1</cn><apply><plus/><apply><sin/><apply><divide/><apply><times/><ci>h</ci><pi/></apply><cn>180</cn></apply></apply><apply><times/><cn>0.50572</cn><apply><power/><apply><plus/><ci>h</ci><cn>6.07995</cn></apply><cn>-1.6364</cn></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:SolarGeometry ;
+  an:implementedIn "thermal.js clearSky()" ;
+  an:assumption "Used only above an elevation of 0.2 degrees; below it the sky gives no beam and no diffuse light."@en , "Solo se usa por encima de una elevación de 0,2 grados; por debajo el cielo no da haz ni luz difusa."@es , "Nur oberhalb einer Höhe von 0,2 Grad verwendet; darunter liefert der Himmel weder Direkt- noch Diffuslicht."@de ;
+  an:hasSymbol eqn:air-mass-kasten-young.AM , eqn:air-mass-kasten-young.h ;
+  an:output eqn:air-mass-kasten-young.AM .
+eqn:air-mass-kasten-young.AM a an:Symbol ;
+  an:symbol "AM" ; an:latexSymbol "AM" ;
+  rdfs:label "Relative air mass"@en , "Masa de aire relativa"@es , "Relative Luftmasse"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS .
+eqn:air-mass-kasten-young.h a an:Symbol ;
+  an:symbol "h" ; an:latexSymbol "h" ;
+  rdfs:label "Solar elevation"@en , "Elevación solar"@es , "Sonnenhöhe"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Angle ; qudt:unit unit:DEG .
+
+eqn:extraterrestrial-irradiance a an:Equation ;
+  rdfs:label "Extraterrestrial irradiance of the day"@en , "Irradiancia extraterrestre del día"@es , "Extraterrestrische Bestrahlungsstärke des Tages"@de ;
+  rdfs:comment "The solar constant of the code, 1353 W/m2, corrected for the distance of the Earth on day N of the year."@en , "La constante solar del código, 1353 W/m2, corregida por la distancia de la Tierra el día N del año."@es , "Die Solarkonstante des Codes, 1353 W/m2, korrigiert um den Erdabstand am Tag N des Jahres."@de ;
+  an:latex "I_0 = 1353\\, \\left(1 + 0.033 \\cos\\frac{2\\pi (N - 3)}{365}\\right)" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>I</mi><mi>0</mi></msub></ci><apply><times/><cn>1353</cn><apply><plus/><cn>1</cn><apply><times/><cn>0.033</cn><apply><cos/><apply><divide/><apply><times/><cn>2</cn><pi/><apply><minus/><ci>N</ci><cn>3</cn></apply></apply><cn>365</cn></apply></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:SolarGeometry ;
+  an:implementedIn "thermal.js clearSky()" ;
+  an:assumption "A simple series with the perihelion on day 3; 1353 W/m2 is the value written in the code."@en , "Una serie simple con el perihelio en el día 3; 1353 W/m2 es el valor escrito en el código."@es , "Eine einfache Reihe mit dem Perihel am Tag 3; 1353 W/m2 ist der im Code stehende Wert."@de ;
+  an:hasSymbol eqn:extraterrestrial-irradiance.I_0 , eqn:extraterrestrial-irradiance.N ;
+  an:output eqn:extraterrestrial-irradiance.I_0 .
+eqn:extraterrestrial-irradiance.I_0 a an:Symbol ;
+  an:symbol "I_0" ; an:latexSymbol "I_0" ;
+  rdfs:label "Extraterrestrial irradiance"@en , "Irradiancia extraterrestre"@es , "Extraterrestrische Bestrahlungsstärke"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Irradiance ; qudt:unit unit:W-PER-M2 .
+eqn:extraterrestrial-irradiance.N a an:Symbol ;
+  an:symbol "N" ; an:latexSymbol "N" ;
+  rdfs:label "Day of the year"@en , "Día del año"@es , "Tag des Jahres"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Time ; qudt:unit unit:DAY .
+
+eqn:direct-normal-clear-sky a an:Equation ;
+  rdfs:label "Direct normal irradiance of a clear sky"@en , "Irradiancia directa normal de cielo despejado"@es , "Direkte Normalbestrahlungsstärke bei klarem Himmel"@de ;
+  rdfs:comment "The clear-sky beam: the extraterrestrial irradiance times 0.7 to the power of the air mass to 0.678. The comment of thermal.js names Meinel for this formula. The clearness slider scales it by k squared."@en , "El haz de cielo despejado: la irradiancia extraterrestre por 0,7 elevado a la masa de aire elevada a 0,678. El comentario de thermal.js nombra a Meinel para esta fórmula. El control de nubosidad la escala por k al cuadrado."@es , "Der Direktanteil bei klarem Himmel: die extraterrestrische Bestrahlungsstärke mal 0,7 hoch Luftmasse hoch 0,678. Der Kommentar in thermal.js nennt Meinel für diese Formel. Der Klarheitsregler skaliert sie mit k im Quadrat."@de ;
+  an:latex "DNI = I_0\\, 0.7^{AM^{0.678}}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>DNI</ci><apply><times/><ci><msub><mi>I</mi><mi>0</mi></msub></ci><apply><power/><cn>0.7</cn><apply><power/><ci>AM</ci><cn>0.678</cn></apply></apply></apply></apply></math>" ;
+  an:domain an:SolarGeometry ;
+  an:implementedIn "thermal.js clearSky()" ;
+  an:assumption "A clear sky; the diffuse part is a monthly ratio (ASHRAE, typed in) of this beam."@en , "Cielo despejado; la parte difusa es una razón mensual (ASHRAE, escrita a mano) de este haz."@es , "Klarer Himmel; der Diffusanteil ist ein monatliches Verhältnis (ASHRAE, von Hand eingetragen) dieses Strahls."@de ;
+  an:hasSymbol eqn:direct-normal-clear-sky.DNI , eqn:direct-normal-clear-sky.I_0 , eqn:direct-normal-clear-sky.AM ;
+  an:output eqn:direct-normal-clear-sky.DNI .
+eqn:direct-normal-clear-sky.DNI a an:Symbol ;
+  an:symbol "DNI" ; an:latexSymbol "\\mathrm{DNI}" ;
+  rdfs:label "Direct normal irradiance"@en , "Irradiancia directa normal"@es , "Direkte Normalbestrahlungsstärke"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Irradiance ; qudt:unit unit:W-PER-M2 .
+eqn:direct-normal-clear-sky.I_0 a an:Symbol ;
+  an:symbol "I_0" ; an:latexSymbol "I_0" ;
+  rdfs:label "Extraterrestrial irradiance"@en , "Irradiancia extraterrestre"@es , "Extraterrestrische Bestrahlungsstärke"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Irradiance ; qudt:unit unit:W-PER-M2 .
+eqn:direct-normal-clear-sky.AM a an:Symbol ;
+  an:symbol "AM" ; an:latexSymbol "AM" ;
+  rdfs:label "Relative air mass"@en , "Masa de aire relativa"@es , "Relative Luftmasse"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS .
+
+eqn:co2-balance a an:Equation ;
+  rdfs:label "CO2 balance of a room"@en , "Balance de CO2 de una habitación"@es , "CO2-Bilanz eines Raumes"@de ;
+  rdfs:comment "One well-mixed concentration per room: the CO2 produced (G, in m3/h) plus, for every flow Q into the room, the difference between the concentration it brings and the room concentration."@en , "Una concentración bien mezclada por habitación: el CO2 producido (G, en m3/h) más, por cada caudal Q que entra, la diferencia entre la concentración que trae y la de la habitación."@es , "Eine gut durchmischte Konzentration je Raum: das erzeugte CO2 (G, in m3/h) plus, für jeden Strom Q in den Raum, die Differenz zwischen der mitgebrachten Konzentration und der Raumkonzentration."@de ;
+  an:latex "V \\frac{dC}{dt} = 10^6\\, G + \\sum_k Q_k (C_k - C)" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><apply><times/><ci>V</ci><apply><diff/><bvar><ci>t</ci></bvar><ci>C</ci></apply></apply><apply><plus/><apply><times/><cn>1e6</cn><ci>G</ci></apply><apply><sum/><bvar><ci>k</ci></bvar><apply><times/><ci><msub><mi>Q</mi><mi>k</mi></msub></ci><apply><minus/><ci><msub><mi>C</mi><mi>k</mi></msub></ci><ci>C</ci></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:AirModel ;
+  an:implementedIn "air.js integrate()" ;
+  an:assumption "C in ppm, G in m3/h of CO2, Q in m3/h. Outdoors is 450 ppm. The step is exact, see the equation of the matrix exponential, so a clock that jumps hours is as stable as a small step. Mixing across a large open boundary is not modelled: a source stays in its room unless a flow carries it away."@en , "C en ppm, G en m3/h de CO2, Q en m3/h. El exterior tiene 450 ppm. El paso es exacto, véase la ecuación de la exponencial de matriz, así que un reloj que salta horas es tan estable como un paso pequeño. No se modela la mezcla por un límite abierto grande: una fuente queda en su habitación salvo que un caudal la lleve."@es , "C in ppm, G in m3/h CO2, Q in m3/h. Außen sind es 450 ppm. Der Schritt ist exakt, siehe die Gleichung der Matrixexponentialfunktion, ein Uhrensprung um Stunden ist daher so stabil wie ein kleiner Schritt. Durchmischung über eine große offene Grenze ist nicht modelliert: Eine Quelle bleibt in ihrem Raum, solange kein Strom sie wegträgt."@de ;
+  an:validity "SIMULATED: a simple multi-zone model with typical values (discharge coefficient 0.6, pressure coefficients, leakage at 4 Pa), not a measurement and not a flow simulation."@en , "SIMULADO: un modelo multizona simple con valores típicos (coeficiente de descarga 0,6, coeficientes de presión, fuga a 4 Pa), no una medición ni una simulación de flujo."@es , "SIMULIERT: ein einfaches Mehrzonenmodell mit typischen Werten (Ausflussbeiwert 0,6, Druckbeiwerte, Leckage bei 4 Pa), keine Messung und keine Strömungssimulation."@de ;
+  an:hasSymbol eqn:co2-balance.V , eqn:co2-balance.C , eqn:co2-balance.t , eqn:co2-balance.G , eqn:co2-balance.k , eqn:co2-balance.Q_k , eqn:co2-balance.C_k ;
+  an:output eqn:co2-balance.C .
+eqn:co2-balance.V a an:Symbol ;
+  an:symbol "V" ; an:latexSymbol "V" ;
+  rdfs:label "Room volume"@en , "Volumen de la habitación"@es , "Raumvolumen"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Volume ; qudt:unit unit:M3 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#volumeM3> .
+eqn:co2-balance.C a an:Symbol ;
+  an:symbol "C" ; an:latexSymbol "C" ;
+  rdfs:label "CO2 concentration of the room"@en , "Concentración de CO2 de la habitación"@es , "CO2-Konzentration des Raumes"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:VolumeFraction ; qudt:unit unit:PPM .
+eqn:co2-balance.t a an:Symbol ;
+  an:symbol "t" ; an:latexSymbol "t" ;
+  rdfs:label "Time"@en , "Tiempo"@es , "Zeit"@de ;
+  an:role "index" .
+eqn:co2-balance.G a an:Symbol ;
+  an:symbol "G" ; an:latexSymbol "G" ;
+  rdfs:label "CO2 produced in the room (people, hob, stove door)"@en , "CO2 producido en la habitación (personas, placa, puerta de la estufa)"@es , "In dem Raum erzeugtes CO2 (Personen, Kochfeld, Ofentür)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-HR .
+eqn:co2-balance.k a an:Symbol ;
+  an:symbol "k" ; an:latexSymbol "k" ;
+  rdfs:label "Flow into the room"@en , "Caudal que entra en la habitación"@es , "Strom in den Raum"@de ;
+  an:role "index" .
+eqn:co2-balance.Q_k a an:Symbol ;
+  an:symbol "Q_k" ; an:latexSymbol "Q_k" ;
+  rdfs:label "Air flow k into the room"@en , "Caudal de aire k hacia la habitación"@es , "Luftstrom k in den Raum"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-HR .
+eqn:co2-balance.C_k a an:Symbol ;
+  an:symbol "C_k" ; an:latexSymbol "C_k" ;
+  rdfs:label "CO2 concentration the flow k brings"@en , "Concentración de CO2 que trae el caudal k"@es , "CO2-Konzentration, die der Strom k mitbringt"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFraction ; qudt:unit unit:PPM ;
+  an:valueSource "outdoors: sys:outdoorCo2Ppm (450); from another room: its concentration" .
+
+eqn:co2-exact-step a an:Equation ;
+  rdfs:label "Exact step of the CO2 system"@en , "Paso exacto del sistema de CO2"@es , "Exakter Schritt des CO2-Systems"@de ;
+  rdfs:comment "With the flows constant over a step the seven room equations plus a constant are one linear system dx/dt = M x with x = (C_1 ... C_7, 1); the step is the matrix exponential, computed by scaling and squaring with 16 Taylor terms."@en , "Con los caudales constantes en un paso, las siete ecuaciones de habitación más una constante son un sistema lineal dx/dt = M x con x = (C_1 ... C_7, 1); el paso es la exponencial de matriz, calculada por escalado y cuadrado con 16 términos de Taylor."@es , "Bei konstanten Strömen über einen Schritt sind die sieben Raumgleichungen plus eine Konstante ein lineares System dx/dt = M x mit x = (C_1 ... C_7, 1); der Schritt ist die Matrixexponentialfunktion, berechnet durch Skalieren und Quadrieren mit 16 Taylor-Termen."@de ;
+  an:latex "x_{new} = e^{M\\, \\Delta t}\\, x" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>x</mi><mi>new</mi></msub></ci><apply><times/><apply><exp/><apply><times/><ci>M</ci><ci>Δt</ci></apply></apply><ci>x</ci></apply></apply></math>" ;
+  an:domain an:AirModel ;
+  an:implementedIn "air.js expm()" ;
+  an:assumption "The flows are those at the end of the step (or, for a change of state, those of the time before it). Concentrations are not allowed below zero."@en , "Los caudales son los del final del paso (o, ante un cambio de estado, los del tiempo anterior). No se permiten concentraciones negativas."@es , "Die Ströme sind die am Ende des Schritts (bei einem Zustandswechsel die der Zeit davor). Konzentrationen unter null sind nicht erlaubt."@de ;
+  an:hasSymbol eqn:co2-exact-step.x_new , eqn:co2-exact-step.M , eqn:co2-exact-step.Δt , eqn:co2-exact-step.x ;
+  an:output eqn:co2-exact-step.x_new .
+eqn:co2-exact-step.x_new a an:Symbol ;
+  an:symbol "x_new" ; an:latexSymbol "x_{new}" ;
+  rdfs:label "Concentrations after the step (vector, last entry 1)"@en , "Concentraciones tras el paso (vector, última entrada 1)"@es , "Konzentrationen nach dem Schritt (Vektor, letzter Eintrag 1)"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:VolumeFraction ; qudt:unit unit:PPM ;
+  an:quantityKindNote "A vector of seven concentrations and a constant 1."@en , "Un vector de siete concentraciones y una constante 1."@es , "Ein Vektor aus sieben Konzentrationen und einer Konstanten 1."@de .
+eqn:co2-exact-step.M a an:Symbol ;
+  an:symbol "M" ; an:latexSymbol "M" ;
+  rdfs:label "System matrix (flows over volumes, sources)"@en , "Matriz del sistema (caudales sobre volúmenes, fuentes)"@es , "Systemmatrix (Ströme über Volumen, Quellen)"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Frequency ; qudt:unit unit:PER-HR .
+eqn:co2-exact-step.Δt a an:Symbol ;
+  an:symbol "Δt" ; an:latexSymbol "\\Delta t" ;
+  rdfs:label "Length of the step"@en , "Duración del paso"@es , "Schrittlänge"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Time ; qudt:unit unit:HR .
+eqn:co2-exact-step.x a an:Symbol ;
+  an:symbol "x" ; an:latexSymbol "x" ;
+  rdfs:label "Concentrations before the step (vector, last entry 1)"@en , "Concentraciones antes del paso (vector, última entrada 1)"@es , "Konzentrationen vor dem Schritt (Vektor, letzter Eintrag 1)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFraction ; qudt:unit unit:PPM .
+
+eqn:co2-people-source a an:Equation ;
+  rdfs:label "CO2 produced by people"@en , "CO2 producido por personas"@es , "Von Personen erzeugtes CO2"@de ;
+  rdfs:comment "18 litres per hour at rest, 0.018 m3/h, per person present. Nobody is present by default; the room-occupancy variable of the page sets the number."@en , "18 litros por hora en reposo, 0,018 m3/h, por persona presente. Por defecto no hay nadie; la variable room-occupancy de la página fija el número."@es , "18 Liter je Stunde in Ruhe, 0,018 m3/h, je anwesender Person. Standardmäßig ist niemand da; die Variable room-occupancy der Seite legt die Zahl fest."@de ;
+  an:latex "G = n_p\\, g_p" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>G</ci><apply><times/><ci><msub><mi>n</mi><mi>p</mi></msub></ci><ci><msub><mi>g</mi><mi>p</mi></msub></ci></apply></apply></math>" ;
+  an:domain an:AirModel ;
+  an:implementedIn "air.js sources()" ;
+  an:assumption "A typical figure at rest, not measured."@en , "Una cifra típica en reposo, no medida."@es , "Eine typische Zahl in Ruhe, nicht gemessen."@de ;
+  an:hasSymbol eqn:co2-people-source.G , eqn:co2-people-source.n_p , eqn:co2-people-source.g_p ;
+  an:output eqn:co2-people-source.G .
+eqn:co2-people-source.G a an:Symbol ;
+  an:symbol "G" ; an:latexSymbol "G" ;
+  rdfs:label "CO2 produced by the people"@en , "CO2 producido por las personas"@es , "Von den Personen erzeugtes CO2"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-HR .
+eqn:co2-people-source.n_p a an:Symbol ;
+  an:symbol "n_p" ; an:latexSymbol "n_p" ;
+  rdfs:label "Persons present"@en , "Personas presentes"@es , "Anwesende Personen"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Count ; qudt:unit unit:UNITLESS ;
+  an:valueSource "state variable room-occupancy; default sys:occupancyDefault" .
+eqn:co2-people-source.g_p a an:Symbol ;
+  an:symbol "g_p" ; an:latexSymbol "g_p" ;
+  rdfs:label "CO2 per person"@en , "CO2 por persona"@es , "CO2 je Person"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-HR ;
+  an:valueSource "sys:co2PerPersonLph / 1000" ;
+  an:value 0.018 .
+
+eqn:wind-profile a an:Equation ;
+  rdfs:label "Wind speed with height (power law)"@en , "Velocidad del viento con la altura (ley potencial)"@es , "Windgeschwindigkeit mit der Höhe (Potenzgesetz)"@de ;
+  rdfs:comment "The wind at the height z of an opening from the speed at 10 m."@en , "El viento a la altura z de un hueco a partir de la velocidad a 10 m."@es , "Der Wind in der Höhe z einer Öffnung aus der Geschwindigkeit in 10 m."@de ;
+  an:latex "U_z = U_{10} \\left(\\frac{z}{z_{ref}}\\right)^{\\alpha}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>U</mi><mi>z</mi></msub></ci><apply><times/><ci><msub><mi>U</mi><mi>10</mi></msub></ci><apply><power/><apply><divide/><ci>z</ci><ci><msub><mi>z</mi><mi>ref</mi></msub></ci></apply><ci>α</ci></apply></apply></apply></math>" ;
+  an:domain an:AirModel ;
+  an:implementedIn "air.js solveNetwork()" ;
+  an:assumption "Exponent 0.25 and reference height 10 m (the data's values); for the leakage paths z is the room mid height, never below 1 m."@en , "Exponente 0,25 y altura de referencia 10 m (valores de los datos); para las fugas z es la altura media de la habitación, nunca menos de 1 m."@es , "Exponent 0,25 und Bezugshöhe 10 m (Werte der Daten); für die Leckagepfade ist z die mittlere Raumhöhe, nie unter 1 m."@de ;
+  an:validity "SIMULATED: a simple multi-zone model with typical values (discharge coefficient 0.6, pressure coefficients, leakage at 4 Pa), not a measurement and not a flow simulation."@en , "SIMULADO: un modelo multizona simple con valores típicos (coeficiente de descarga 0,6, coeficientes de presión, fuga a 4 Pa), no una medición ni una simulación de flujo."@es , "SIMULIERT: ein einfaches Mehrzonenmodell mit typischen Werten (Ausflussbeiwert 0,6, Druckbeiwerte, Leckage bei 4 Pa), keine Messung und keine Strömungssimulation."@de ;
+  an:hasSymbol eqn:wind-profile.U_z , eqn:wind-profile.U_10 , eqn:wind-profile.z , eqn:wind-profile.z_ref , eqn:wind-profile.α ;
+  an:output eqn:wind-profile.U_z .
+eqn:wind-profile.U_z a an:Symbol ;
+  an:symbol "U_z" ; an:latexSymbol "U_z" ;
+  rdfs:label "Wind speed at height z"@en , "Velocidad del viento a la altura z"@es , "Windgeschwindigkeit in der Höhe z"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Velocity ; qudt:unit unit:M-PER-SEC .
+eqn:wind-profile.U_10 a an:Symbol ;
+  an:symbol "U_10" ; an:latexSymbol "U_{10}" ;
+  rdfs:label "Wind speed at 10 m (weather source)"@en , "Velocidad del viento a 10 m (fuente meteorológica)"@es , "Windgeschwindigkeit in 10 m (Wetterquelle)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ; qudt:unit unit:M-PER-SEC ;
+  an:valueSource "weather source, sys:wxWindSpeed" .
+eqn:wind-profile.z a an:Symbol ;
+  an:symbol "z" ; an:latexSymbol "z" ;
+  rdfs:label "Height of the opening above the ground floor"@en , "Altura del hueco sobre la planta baja"@es , "Höhe der Öffnung über dem Erdgeschoss"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Height ; qudt:unit unit:M ;
+  an:valueSource "sys:centreHeightM of the opening, above the terrain" .
+eqn:wind-profile.z_ref a an:Symbol ;
+  an:symbol "z_ref" ; an:latexSymbol "z_{ref}" ;
+  rdfs:label "Reference height of the wind speed"@en , "Altura de referencia de la velocidad del viento"@es , "Bezugshöhe der Windgeschwindigkeit"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:Height ; qudt:unit unit:M ;
+  an:value 10 .
+eqn:wind-profile.α a an:Symbol ;
+  an:symbol "α" ; an:latexSymbol "\\alpha" ;
+  rdfs:label "Exponent of the power law"@en , "Exponente de la ley potencial"@es , "Exponent des Potenzgesetzes"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS ;
+  an:value 0.25 .
+
+eqn:pressure-coefficient-interpolation a an:Equation ;
+  rdfs:label "Pressure coefficient by wind angle"@en , "Coeficiente de presión según el ángulo del viento"@es , "Druckbeiwert nach Windwinkel"@de ;
+  rdfs:comment "Linear interpolation in the table of the data (facade, or roof30 for the roof window) at the angle d between where the wind comes from and the outward normal of the opening, folded into 0 to 180 degrees."@en , "Interpolación lineal en la tabla de los datos (fachada, o roof30 para la ventana de tejado) en el ángulo d entre de dónde viene el viento y la normal exterior del hueco, reducido a 0 a 180 grados."@es , "Lineare Interpolation in der Tabelle der Daten (Fassade, oder roof30 für das Dachfenster) beim Winkel d zwischen der Windrichtung und der Außennormalen der Öffnung, auf 0 bis 180 Grad gefaltet."@de ;
+  an:latex "C_p = c_0 + \\frac{d - a_0}{a_1 - a_0} (c_1 - c_0)" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>C</mi><mi>p</mi></msub></ci><apply><plus/><ci><msub><mi>c</mi><mi>0</mi></msub></ci><apply><times/><apply><divide/><apply><minus/><ci>d</ci><ci><msub><mi>a</mi><mi>0</mi></msub></ci></apply><apply><minus/><ci><msub><mi>a</mi><mi>1</mi></msub></ci><ci><msub><mi>a</mi><mi>0</mi></msub></ci></apply></apply><apply><minus/><ci><msub><mi>c</mi><mi>1</mi></msub></ci><ci><msub><mi>c</mi><mi>0</mi></msub></ci></apply></apply></apply></apply></math>" ;
+  an:domain an:AirModel ;
+  an:implementedIn "air.js cpOf()" ;
+  an:assumption "The table values are typical coefficients, not measurements; beyond the last angle of the table the last value holds."@en , "Los valores de la tabla son coeficientes típicos, no mediciones; más allá del último ángulo de la tabla vale el último valor."@es , "Die Tabellenwerte sind typische Beiwerte, keine Messungen; jenseits des letzten Winkels der Tabelle gilt der letzte Wert."@de ;
+  an:hasSymbol eqn:pressure-coefficient-interpolation.C_p , eqn:pressure-coefficient-interpolation.c_0 , eqn:pressure-coefficient-interpolation.d , eqn:pressure-coefficient-interpolation.a_0 , eqn:pressure-coefficient-interpolation.a_1 , eqn:pressure-coefficient-interpolation.c_1 ;
+  an:output eqn:pressure-coefficient-interpolation.C_p .
+eqn:pressure-coefficient-interpolation.C_p a an:Symbol ;
+  an:symbol "C_p" ; an:latexSymbol "C_p" ;
+  rdfs:label "Pressure coefficient"@en , "Coeficiente de presión"@es , "Druckbeiwert"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind an:PressureCoefficient ; qudt:unit unit:UNITLESS .
+eqn:pressure-coefficient-interpolation.c_0 a an:Symbol ;
+  an:symbol "c_0" ; an:latexSymbol "c_0" ;
+  rdfs:label "Table coefficient at the lower angle"@en , "Coeficiente de la tabla en el ángulo inferior"@es , "Tabellenbeiwert beim unteren Winkel"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind an:PressureCoefficient ; qudt:unit unit:UNITLESS ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#cp> .
+eqn:pressure-coefficient-interpolation.d a an:Symbol ;
+  an:symbol "d" ; an:latexSymbol "d" ;
+  rdfs:label "Angle between the wind direction and the opening normal"@en , "Ángulo entre la dirección del viento y la normal del hueco"@es , "Winkel zwischen Windrichtung und Normale der Öffnung"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Angle ; qudt:unit unit:DEG .
+eqn:pressure-coefficient-interpolation.a_0 a an:Symbol ;
+  an:symbol "a_0" ; an:latexSymbol "a_0" ;
+  rdfs:label "Lower angle of the table"@en , "Ángulo inferior de la tabla"@es , "Unterer Winkel der Tabelle"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Angle ; qudt:unit unit:DEG ;
+  an:valueSource "sys:windAngleDeg" .
+eqn:pressure-coefficient-interpolation.a_1 a an:Symbol ;
+  an:symbol "a_1" ; an:latexSymbol "a_1" ;
+  rdfs:label "Upper angle of the table"@en , "Ángulo superior de la tabla"@es , "Oberer Winkel der Tabelle"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Angle ; qudt:unit unit:DEG ;
+  an:valueSource "sys:windAngleDeg" .
+eqn:pressure-coefficient-interpolation.c_1 a an:Symbol ;
+  an:symbol "c_1" ; an:latexSymbol "c_1" ;
+  rdfs:label "Table coefficient at the upper angle"@en , "Coeficiente de la tabla en el ángulo superior"@es , "Tabellenbeiwert beim oberen Winkel"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind an:PressureCoefficient ; qudt:unit unit:UNITLESS ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#cp> .
+
+eqn:stack-pressure-gradient a an:Equation ;
+  rdfs:label "Stack pressure per metre of height"@en , "Presión de chimenea por metro de altura"@es , "Kaminzug-Druck je Meter Höhe"@de ;
+  rdfs:comment "The pressure that a temperature difference between the room and outdoors adds per metre of height. Temperatures are in degrees Celsius in the code and 273.15 is added for kelvin."@en , "La presión que una diferencia de temperatura entre la habitación y el exterior añade por metro de altura. Las temperaturas están en grados Celsius en el código y se suma 273,15 para kelvin."@es , "Der Druck, den ein Temperaturunterschied zwischen Raum und Außenluft je Meter Höhe hinzufügt. Die Temperaturen sind im Code in Grad Celsius, für Kelvin wird 273,15 addiert."@de ;
+  an:latex "S = \\frac{\\rho\\, g\\, (T_i - T_o)}{T_i + 273.15}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>S</ci><apply><divide/><apply><times/><ci>ρ</ci><ci>g</ci><apply><minus/><ci><msub><mi>T</mi><mi>i</mi></msub></ci><ci><msub><mi>T</mi><mi>o</mi></msub></ci></apply></apply><apply><plus/><ci><msub><mi>T</mi><mi>i</mi></msub></ci><ci><msub><mi>T</mi><mi>0</mi></msub></ci></apply></apply></apply></math>" ;
+  an:domain an:AirModel ;
+  an:implementedIn "air.js solveNetwork()" ;
+  an:assumption "Air density 1.2 kg/m3 and g = 9.81 m/s2 are the constants of the code; the room temperature is the state variable room-air-temperature (20 C if absent). No stack term for the leakage paths: they are the reference."@en , "La densidad del aire 1,2 kg/m3 y g = 9,81 m/s2 son las constantes del código; la temperatura de la habitación es la variable room-air-temperature (20 C si falta). Sin término de chimenea en las fugas: son la referencia."@es , "Luftdichte 1,2 kg/m3 und g = 9,81 m/s2 sind die Konstanten des Codes; die Raumtemperatur ist die Zustandsvariable room-air-temperature (20 C, wenn sie fehlt). Kein Kaminterm bei den Leckagepfaden: Sie sind die Referenz."@de ;
+  an:hasSymbol eqn:stack-pressure-gradient.S , eqn:stack-pressure-gradient.ρ , eqn:stack-pressure-gradient.g , eqn:stack-pressure-gradient.T_i , eqn:stack-pressure-gradient.T_o , eqn:stack-pressure-gradient.T_0 ;
+  an:output eqn:stack-pressure-gradient.S .
+eqn:stack-pressure-gradient.S a an:Symbol ;
+  an:symbol "S" ; an:latexSymbol "S" ;
+  rdfs:label "Stack pressure gradient (Pa per metre)"@en , "Gradiente de presión de chimenea (Pa por metro)"@es , "Kaminzug-Druckgradient (Pa je Meter)"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:SpecificWeight ; qudt:unit unit:N-PER-M3 ;
+  an:quantityKindNote "Pascal per metre has the dimension of a force per volume."@en , "Pascal por metro tiene la dimensión de una fuerza por volumen."@es , "Pascal je Meter hat die Dimension einer Kraft je Volumen."@de .
+eqn:stack-pressure-gradient.ρ a an:Symbol ;
+  an:symbol "ρ" ; an:latexSymbol "\\rho" ;
+  rdfs:label "Air density"@en , "Densidad del aire"@es , "Luftdichte"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ; qudt:unit unit:KiloGM-PER-M3 ;
+  an:value 1.2 .
+eqn:stack-pressure-gradient.g a an:Symbol ;
+  an:symbol "g" ; an:latexSymbol "g" ;
+  rdfs:label "Acceleration of gravity"@en , "Aceleración de la gravedad"@es , "Fallbeschleunigung"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:Acceleration ; qudt:unit unit:M-PER-SEC2 ;
+  an:value 9.81 .
+eqn:stack-pressure-gradient.T_i a an:Symbol ;
+  an:symbol "T_i" ; an:latexSymbol "T_i" ;
+  rdfs:label "Room air temperature"@en , "Temperatura del aire de la habitación"@es , "Raumlufttemperatur"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+eqn:stack-pressure-gradient.T_o a an:Symbol ;
+  an:symbol "T_o" ; an:latexSymbol "T_o" ;
+  rdfs:label "Outdoor air temperature"@en , "Temperatura del aire exterior"@es , "Außenlufttemperatur"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+eqn:stack-pressure-gradient.T_0 a an:Symbol ;
+  an:symbol "T_0" ; an:latexSymbol "T_0" ;
+  rdfs:label "Zero of the Celsius scale"@en , "Cero de la escala Celsius"@es , "Nullpunkt der Celsiusskala"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:K ;
+  an:value 273.15 .
+
+eqn:opening-pressure a an:Equation ;
+  rdfs:label "Pressure across an opening"@en , "Presión a través de un hueco"@es , "Druck über einer Öffnung"@de ;
+  rdfs:comment "Inside minus outside: the room pressure plus the stack term at the height of the opening minus the wind suction or pressure."@en , "Interior menos exterior: la presión de la habitación más el término de chimenea a la altura del hueco menos la succión o presión del viento."@es , "Innen minus außen: der Raumdruck plus der Kaminterm in der Höhe der Öffnung minus Windsog oder -druck."@de ;
+  an:latex "dp = p + S\\, z - \\frac{1}{2} \\rho\\, C_p\\, U_z^2" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>dp</ci><apply><minus/><apply><plus/><ci>p</ci><apply><times/><ci>S</ci><ci>z</ci></apply></apply><apply><times/><cn>0.5</cn><ci>ρ</ci><ci><msub><mi>C</mi><mi>p</mi></msub></ci><apply><power/><ci><msub><mi>U</mi><mi>z</mi></msub></ci><cn>2</cn></apply></apply></apply></apply></math>" ;
+  an:domain an:AirModel ;
+  an:implementedIn "air.js solveNetwork()" ;
+  an:assumption "Air density 1.2 kg/m3. The room pressures p are the unknowns of the network equation."@en , "Densidad del aire 1,2 kg/m3. Las presiones de habitación p son las incógnitas de la ecuación de la red."@es , "Luftdichte 1,2 kg/m3. Die Raumdrücke p sind die Unbekannten der Netzgleichung."@de ;
+  an:validity "SIMULATED: a simple multi-zone model with typical values (discharge coefficient 0.6, pressure coefficients, leakage at 4 Pa), not a measurement and not a flow simulation."@en , "SIMULADO: un modelo multizona simple con valores típicos (coeficiente de descarga 0,6, coeficientes de presión, fuga a 4 Pa), no una medición ni una simulación de flujo."@es , "SIMULIERT: ein einfaches Mehrzonenmodell mit typischen Werten (Ausflussbeiwert 0,6, Druckbeiwerte, Leckage bei 4 Pa), keine Messung und keine Strömungssimulation."@de ;
+  an:hasSymbol eqn:opening-pressure.dp , eqn:opening-pressure.p , eqn:opening-pressure.S , eqn:opening-pressure.z , eqn:opening-pressure.ρ , eqn:opening-pressure.C_p , eqn:opening-pressure.U_z ;
+  an:output eqn:opening-pressure.dp .
+eqn:opening-pressure.dp a an:Symbol ;
+  an:symbol "dp" ; an:latexSymbol "\\Delta p" ;
+  rdfs:label "Pressure across the opening (inside minus outside)"@en , "Presión a través del hueco (interior menos exterior)"@es , "Druck über der Öffnung (innen minus außen)"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Pressure ; qudt:unit unit:PA .
+eqn:opening-pressure.p a an:Symbol ;
+  an:symbol "p" ; an:latexSymbol "p" ;
+  rdfs:label "Pressure of the room"@en , "Presión de la habitación"@es , "Druck des Raumes"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Pressure ; qudt:unit unit:PA .
+eqn:opening-pressure.S a an:Symbol ;
+  an:symbol "S" ; an:latexSymbol "S" ;
+  rdfs:label "Stack pressure gradient"@en , "Gradiente de presión de chimenea"@es , "Kaminzug-Druckgradient"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:SpecificWeight ; qudt:unit unit:N-PER-M3 .
+eqn:opening-pressure.z a an:Symbol ;
+  an:symbol "z" ; an:latexSymbol "z" ;
+  rdfs:label "Height of the opening"@en , "Altura del hueco"@es , "Höhe der Öffnung"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Height ; qudt:unit unit:M ;
+  an:valueSource "sys:centreHeightM of the opening, above the terrain" .
+eqn:opening-pressure.ρ a an:Symbol ;
+  an:symbol "ρ" ; an:latexSymbol "\\rho" ;
+  rdfs:label "Air density"@en , "Densidad del aire"@es , "Luftdichte"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ; qudt:unit unit:KiloGM-PER-M3 ;
+  an:value 1.2 .
+eqn:opening-pressure.C_p a an:Symbol ;
+  an:symbol "C_p" ; an:latexSymbol "C_p" ;
+  rdfs:label "Pressure coefficient of the opening"@en , "Coeficiente de presión del hueco"@es , "Druckbeiwert der Öffnung"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind an:PressureCoefficient ; qudt:unit unit:UNITLESS ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#cp> .
+eqn:opening-pressure.U_z a an:Symbol ;
+  an:symbol "U_z" ; an:latexSymbol "U_z" ;
+  rdfs:label "Wind speed at the opening"@en , "Velocidad del viento en el hueco"@es , "Windgeschwindigkeit an der Öffnung"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ; qudt:unit unit:M-PER-SEC .
+
+eqn:opening-flow a an:Equation ;
+  rdfs:label "Flow through an opening (smoothed orifice)"@en , "Caudal por un hueco (orificio suavizado)"@es , "Strom durch eine Öffnung (geglätteter Blende)"@de ;
+  rdfs:comment "The orifice law Q = Cd A sqrt(2/rho) sign(dp) sqrt(abs(dp)), with the root smoothed to dp / (dp^2 + e^2)^(1/4) so that the solver has a derivative at zero. Positive Q flows into the room, in m3/h."@en , "La ley del orificio Q = Cd A raíz(2/rho) signo(dp) raíz(abs(dp)), con la raíz suavizada a dp / (dp^2 + e^2)^(1/4) para que el solucionador tenga derivada en cero. Q positivo entra en la habitación, en m3/h."@es , "Das Blendengesetz Q = Cd A Wurzel(2/rho) Vorzeichen(dp) Wurzel(abs(dp)), mit der Wurzel geglättet zu dp / (dp^2 + e^2)^(1/4), damit der Löser bei null eine Ableitung hat. Positives Q strömt in den Raum, in m3/h."@de ;
+  an:latex "Q = -3600\\, C_d\\, A \\sqrt{\\frac{2}{\\rho}}\\, \\frac{\\Delta p}{(\\Delta p^2 + \\epsilon^2)^{1/4}}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>Q</ci><apply><times/><cn>-3600</cn><ci><msub><mi>C</mi><mi>d</mi></msub></ci><ci>A</ci><apply><root/><apply><divide/><cn>2</cn><ci>ρ</ci></apply></apply><ci>dp</ci><apply><power/><apply><plus/><apply><power/><ci>dp</ci><cn>2</cn></apply><apply><power/><ci>ε</ci><cn>2</cn></apply></apply><cn>-0.25</cn></apply></apply></apply></math>" ;
+  an:domain an:AirModel ;
+  an:implementedIn "air.js solveNetwork()" ;
+  an:assumption "Smoothing below about 5 mPa (e = 0.005 Pa). A is the free area of the current state of the opening (closed, tilted, open); the data's open-state area is sys:openingAreaOpenM2. The roof window areas are effective (Cd 1)."@en , "Suavizado por debajo de unos 5 mPa (e = 0,005 Pa). A es el área libre del estado actual del hueco (cerrado, basculante, abierto); el área del estado abierto en los datos es sys:openingAreaOpenM2. Las áreas de la ventana de tejado son efectivas (Cd 1)."@es , "Glättung unterhalb von etwa 5 mPa (e = 0,005 Pa). A ist die freie Fläche des aktuellen Zustands der Öffnung (geschlossen, gekippt, offen); die Fläche im offenen Zustand in den Daten ist sys:openingAreaOpenM2. Die Flächen des Dachfensters sind wirksam (Cd 1)."@de ;
+  an:validity "SIMULATED: a simple multi-zone model with typical values (discharge coefficient 0.6, pressure coefficients, leakage at 4 Pa), not a measurement and not a flow simulation."@en , "SIMULADO: un modelo multizona simple con valores típicos (coeficiente de descarga 0,6, coeficientes de presión, fuga a 4 Pa), no una medición ni una simulación de flujo."@es , "SIMULIERT: ein einfaches Mehrzonenmodell mit typischen Werten (Ausflussbeiwert 0,6, Druckbeiwerte, Leckage bei 4 Pa), keine Messung und keine Strömungssimulation."@de ;
+  an:hasSymbol eqn:opening-flow.Q , eqn:opening-flow.C_d , eqn:opening-flow.A , eqn:opening-flow.ρ , eqn:opening-flow.dp , eqn:opening-flow.ε ;
+  an:output eqn:opening-flow.Q .
+eqn:opening-flow.Q a an:Symbol ;
+  an:symbol "Q" ; an:latexSymbol "Q" ;
+  rdfs:label "Flow into the room"@en , "Caudal hacia la habitación"@es , "Strom in den Raum"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-HR .
+eqn:opening-flow.C_d a an:Symbol ;
+  an:symbol "C_d" ; an:latexSymbol "C_d" ;
+  rdfs:label "Discharge coefficient"@en , "Coeficiente de descarga"@es , "Ausflussbeiwert"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#dischargeCoefficient> .
+eqn:opening-flow.A a an:Symbol ;
+  an:symbol "A" ; an:latexSymbol "A" ;
+  rdfs:label "Free area of the opening in its state"@en , "Área libre del hueco en su estado"@es , "Freie Fläche der Öffnung in ihrem Zustand"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 ;
+  an:valueSource "sys:openingAreaOpenM2 (open state); other states from the opening free areas" .
+eqn:opening-flow.ρ a an:Symbol ;
+  an:symbol "ρ" ; an:latexSymbol "\\rho" ;
+  rdfs:label "Air density"@en , "Densidad del aire"@es , "Luftdichte"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ; qudt:unit unit:KiloGM-PER-M3 ;
+  an:value 1.2 .
+eqn:opening-flow.dp a an:Symbol ;
+  an:symbol "dp" ; an:latexSymbol "\\Delta p" ;
+  rdfs:label "Pressure across the opening"@en , "Presión a través del hueco"@es , "Druck über der Öffnung"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Pressure ; qudt:unit unit:PA .
+eqn:opening-flow.ε a an:Symbol ;
+  an:symbol "ε" ; an:latexSymbol "\\epsilon" ;
+  rdfs:label "Smoothing pressure"@en , "Presión de suavizado"@es , "Glättungsdruck"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:Pressure ; qudt:unit unit:PA ;
+  an:value 0.005 .
+
+eqn:room-pressure-network a an:Equation ;
+  rdfs:label "Pressure network of the rooms"@en , "Red de presiones de las habitaciones"@es , "Druckmodell der Räume"@de ;
+  rdfs:comment "The seven room pressures are solved so that the flows into every room add to zero: the exterior openings, the leakage path of each room, and the connections between rooms (doors by state, open boundaries) of the form Cd A sqrt(2/rho) sign(dp) sqrt(abs(dp)) with the smoothing of the opening flow."@en , "Las siete presiones de habitación se resuelven para que los caudales que entran en cada habitación sumen cero: los huecos exteriores, la fuga de cada habitación y las conexiones entre habitaciones (puertas según su estado, límites abiertos) de la forma Cd A raíz(2/rho) signo(dp) raíz(abs(dp)) con el suavizado del caudal por hueco."@es , "Die sieben Raumdrücke werden so gelöst, dass die Ströme in jeden Raum null ergeben: die Außenöffnungen, der Leckagepfad jedes Raumes und die Verbindungen zwischen Räumen (Türen nach Zustand, offene Grenzen) der Form Cd A Wurzel(2/rho) Vorzeichen(dp) Wurzel(abs(dp)) mit der Glättung des Öffnungsstroms."@de ;
+  an:latex "\\sum_k Q_k(p) = 0 \\quad \\text{for every room}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><apply><sum/><bvar><ci>k</ci></bvar><apply><ci><msub><mi>Q</mi><mi>k</mi></msub></ci><ci>p</ci></apply></apply><cn>0</cn></apply></math>" ;
+  an:domain an:AirModel ;
+  an:implementedIn "air.js solveNetwork()" ;
+  an:assumption "Damped Newton iteration (a Jacobian solved by Gaussian elimination, a step halved up to 12 times while the residual does not fall, at most 60 iterations, stop below 1e-9 m3/s). A closed house has no net flow. Buoyancy between rooms of different temperature is ignored."@en , "Iteración de Newton amortiguada (un jacobiano resuelto por eliminación de Gauss, un paso que se divide por dos hasta 12 veces mientras el residuo no baja, como máximo 60 iteraciones, parada por debajo de 1e-9 m3/s). Una casa cerrada no tiene flujo neto. Se ignora la flotabilidad entre habitaciones de distinta temperatura."@es , "Gedämpftes Newton-Verfahren (eine Jacobi-Matrix per Gauß-Elimination gelöst, ein bis zu 12-mal halbierter Schritt, solange das Residuum nicht sinkt, höchstens 60 Iterationen, Abbruch unter 1e-9 m3/s). Ein geschlossenes Haus hat keinen Nettostrom. Auftrieb zwischen Räumen verschiedener Temperatur wird ignoriert."@de ;
+  an:validity "SIMULATED: a simple multi-zone model with typical values (discharge coefficient 0.6, pressure coefficients, leakage at 4 Pa), not a measurement and not a flow simulation."@en , "SIMULADO: un modelo multizona simple con valores típicos (coeficiente de descarga 0,6, coeficientes de presión, fuga a 4 Pa), no una medición ni una simulación de flujo."@es , "SIMULIERT: ein einfaches Mehrzonenmodell mit typischen Werten (Ausflussbeiwert 0,6, Druckbeiwerte, Leckage bei 4 Pa), keine Messung und keine Strömungssimulation."@de ;
+  an:hasSymbol eqn:room-pressure-network.p , eqn:room-pressure-network.k , eqn:room-pressure-network.Q_k ;
+  an:output eqn:room-pressure-network.p .
+eqn:room-pressure-network.p a an:Symbol ;
+  an:symbol "p" ; an:latexSymbol "p" ;
+  rdfs:label "Room pressures (vector of seven)"@en , "Presiones de habitación (vector de siete)"@es , "Raumdrücke (Vektor aus sieben)"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Pressure ; qudt:unit unit:PA .
+eqn:room-pressure-network.k a an:Symbol ;
+  an:symbol "k" ; an:latexSymbol "k" ;
+  rdfs:label "Flow path into the room"@en , "Camino de flujo hacia la habitación"@es , "Strömungspfad in den Raum"@de ;
+  an:role "index" .
+eqn:room-pressure-network.Q_k a an:Symbol ;
+  an:symbol "Q_k" ; an:latexSymbol "Q_k" ;
+  rdfs:label "Flow of path k as a function of the pressures"@en , "Caudal del camino k en función de las presiones"@es , "Strom des Pfades k als Funktion der Drücke"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-HR .
+
+eqn:leakage-area a an:Equation ;
+  rdfs:label "Leakage path of a room"@en , "Camino de fuga de una habitación"@es , "Leckagepfad eines Raumes"@de ;
+  rdfs:comment "Each room has one leakage path to the outside whose Cd A passes the infiltration of the data at a reference pressure difference of 4 Pa. It carries no stack term, so the fixed infiltration is not counted twice."@en , "Cada habitación tiene un camino de fuga al exterior cuyo Cd A deja pasar la infiltración de los datos a una diferencia de presión de referencia de 4 Pa. No lleva término de chimenea, así que la infiltración fija no se cuenta dos veces."@es , "Jeder Raum hat einen Leckagepfad nach außen, dessen Cd A die Infiltration der Daten bei einer Bezugsdruckdifferenz von 4 Pa durchlässt. Er hat keinen Kaminterm, die feste Infiltration wird also nicht doppelt gezählt."@de ;
+  an:latex "C_d A = \\frac{Q_{inf} / 3600}{\\sqrt{2\\, \\Delta p_{ref} / \\rho}}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>C</mi><mi>dA</mi></msub></ci><apply><divide/><apply><divide/><ci><msub><mi>Q</mi><mi>inf</mi></msub></ci><cn>3600</cn></apply><apply><root/><apply><divide/><apply><times/><cn>2</cn><ci><msub><mi>Δp</mi><mi>ref</mi></msub></ci></apply><ci>ρ</ci></apply></apply></apply></apply></math>" ;
+  an:domain an:AirModel ;
+  an:implementedIn "air.js initAir()" ;
+  an:assumption "The reference pressure of 4 Pa is the data's; the area is a fitted equivalent, not a measured crack."@en , "La presión de referencia de 4 Pa es la de los datos; el área es un equivalente ajustado, no una rendija medida."@es , "Der Bezugsdruck von 4 Pa stammt aus den Daten; die Fläche ist ein angepasstes Äquivalent, keine gemessene Fuge."@de ;
+  an:validity "SIMULATED: a simple multi-zone model with typical values (discharge coefficient 0.6, pressure coefficients, leakage at 4 Pa), not a measurement and not a flow simulation."@en , "SIMULADO: un modelo multizona simple con valores típicos (coeficiente de descarga 0,6, coeficientes de presión, fuga a 4 Pa), no una medición ni una simulación de flujo."@es , "SIMULIERT: ein einfaches Mehrzonenmodell mit typischen Werten (Ausflussbeiwert 0,6, Druckbeiwerte, Leckage bei 4 Pa), keine Messung und keine Strömungssimulation."@de ;
+  an:hasSymbol eqn:leakage-area.C_dA , eqn:leakage-area.Q_inf , eqn:leakage-area.Δp_ref , eqn:leakage-area.ρ ;
+  an:output eqn:leakage-area.C_dA .
+eqn:leakage-area.C_dA a an:Symbol ;
+  an:symbol "C_dA" ; an:latexSymbol "C_d A" ;
+  rdfs:label "Effective leakage area"@en , "Área efectiva de fuga"@es , "Wirksame Leckagefläche"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 .
+eqn:leakage-area.Q_inf a an:Symbol ;
+  an:symbol "Q_inf" ; an:latexSymbol "Q_{inf}" ;
+  rdfs:label "Infiltration of the room"@en , "Infiltración de la habitación"@es , "Infiltration des Raumes"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-HR ;
+  an:valueSource "sys:infiltrationAch x sys:volumeM3 (air.rooms infiltrationM3h)" .
+eqn:leakage-area.Δp_ref a an:Symbol ;
+  an:symbol "Δp_ref" ; an:latexSymbol "\\Delta p_{ref}" ;
+  rdfs:label "Reference pressure difference"@en , "Diferencia de presión de referencia"@es , "Bezugsdruckdifferenz"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:Pressure ; qudt:unit unit:PA ;
+  an:value 4 .
+eqn:leakage-area.ρ a an:Symbol ;
+  an:symbol "ρ" ; an:latexSymbol "\\rho" ;
+  rdfs:label "Air density"@en , "Densidad del aire"@es , "Luftdichte"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ; qudt:unit unit:KiloGM-PER-M3 ;
+  an:value 1.2 .
+
+eqn:single-sided-wind a an:Equation ;
+  rdfs:label "Single-sided exchange by wind"@en , "Intercambio unilateral por el viento"@es , "Einseitiger Austausch durch Wind"@de ;
+  rdfs:comment "The volume flow exchanged through one opening on one facade when the wind blows: 0.025 times the area times the wind speed at 10 m. The comment of air.js names BS 5925 for the constant 0.025."@en , "El caudal intercambiado por un hueco en una sola fachada cuando sopla el viento: 0,025 por el área por la velocidad del viento a 10 m. El comentario de air.js nombra BS 5925 para la constante 0,025."@es , "Der Volumenstrom, der durch eine Öffnung an einer Fassade bei Wind ausgetauscht wird: 0,025 mal Fläche mal Windgeschwindigkeit in 10 m. Der Kommentar in air.js nennt BS 5925 für die Konstante 0,025."@de ;
+  an:latex "Q_w = 0.025\\, A\\, U_{10}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>Q</mi><mi>w</mi></msub></ci><apply><times/><cn>0.025</cn><ci>A</ci><ci><msub><mi>U</mi><mi>10</mi></msub></ci></apply></apply></math>" ;
+  an:domain an:AirModel ;
+  an:implementedIn "air.js solveNetwork()" ;
+  an:assumption "Used only when the open openings of a connected group of rooms are all on one facade; with two facades the network alone is used."@en , "Solo se usa cuando los huecos abiertos de un grupo de habitaciones conectadas están todos en una fachada; con dos fachadas se usa solo la red."@es , "Nur verwendet, wenn die offenen Öffnungen einer Gruppe verbundener Räume alle an einer Fassade liegen; bei zwei Fassaden gilt allein das Netz."@de ;
+  an:validity "SIMULATED: a simple multi-zone model with typical values (discharge coefficient 0.6, pressure coefficients, leakage at 4 Pa), not a measurement and not a flow simulation."@en , "SIMULADO: un modelo multizona simple con valores típicos (coeficiente de descarga 0,6, coeficientes de presión, fuga a 4 Pa), no una medición ni una simulación de flujo."@es , "SIMULIERT: ein einfaches Mehrzonenmodell mit typischen Werten (Ausflussbeiwert 0,6, Druckbeiwerte, Leckage bei 4 Pa), keine Messung und keine Strömungssimulation."@de ;
+  dcterms:source "BS 5925 (as named in the comment of air.js)" ;
+  an:hasSymbol eqn:single-sided-wind.Q_w , eqn:single-sided-wind.A , eqn:single-sided-wind.U_10 ;
+  an:output eqn:single-sided-wind.Q_w .
+eqn:single-sided-wind.Q_w a an:Symbol ;
+  an:symbol "Q_w" ; an:latexSymbol "Q_w" ;
+  rdfs:label "Wind-driven exchange flow"@en , "Caudal de intercambio por el viento"@es , "Windgetriebener Austauschstrom"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-SEC .
+eqn:single-sided-wind.A a an:Symbol ;
+  an:symbol "A" ; an:latexSymbol "A" ;
+  rdfs:label "Free area of the opening"@en , "Área libre del hueco"@es , "Freie Fläche der Öffnung"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 .
+eqn:single-sided-wind.U_10 a an:Symbol ;
+  an:symbol "U_10" ; an:latexSymbol "U_{10}" ;
+  rdfs:label "Wind speed at 10 m"@en , "Velocidad del viento a 10 m"@es , "Windgeschwindigkeit in 10 m"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ; qudt:unit unit:M-PER-SEC .
+
+eqn:single-sided-stack a an:Equation ;
+  rdfs:label "Single-sided exchange by stack effect"@en , "Intercambio unilateral por efecto chimenea"@es , "Einseitiger Austausch durch Kaminwirkung"@de ;
+  rdfs:comment "The exchange through one opening driven by the temperature difference over the height H of the opening."@en , "El intercambio por un hueco debido a la diferencia de temperatura sobre la altura H del hueco."@es , "Der Austausch durch eine Öffnung, getrieben von der Temperaturdifferenz über die Höhe H der Öffnung."@de ;
+  an:latex "Q_s = C_d \\frac{A}{3} \\sqrt{\\frac{g\\, H\\, |T_i - T_o|}{T_i + 273.15}}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>Q</mi><mi>s</mi></msub></ci><apply><times/><ci><msub><mi>C</mi><mi>d</mi></msub></ci><apply><divide/><ci>A</ci><cn>3</cn></apply><apply><root/><apply><divide/><apply><times/><ci>g</ci><ci>H</ci><apply><abs/><apply><minus/><ci><msub><mi>T</mi><mi>i</mi></msub></ci><ci><msub><mi>T</mi><mi>o</mi></msub></ci></apply></apply></apply><apply><plus/><ci><msub><mi>T</mi><mi>i</mi></msub></ci><ci><msub><mi>T</mi><mi>0</mi></msub></ci></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:AirModel ;
+  an:implementedIn "air.js solveNetwork()" ;
+  an:assumption "g = 9.81 m/s2. Temperatures in degrees Celsius, 273.15 added for kelvin."@en , "g = 9,81 m/s2. Temperaturas en grados Celsius, se suma 273,15 para kelvin."@es , "g = 9,81 m/s2. Temperaturen in Grad Celsius, für Kelvin wird 273,15 addiert."@de ;
+  an:validity "SIMULATED: a simple multi-zone model with typical values (discharge coefficient 0.6, pressure coefficients, leakage at 4 Pa), not a measurement and not a flow simulation."@en , "SIMULADO: un modelo multizona simple con valores típicos (coeficiente de descarga 0,6, coeficientes de presión, fuga a 4 Pa), no una medición ni una simulación de flujo."@es , "SIMULIERT: ein einfaches Mehrzonenmodell mit typischen Werten (Ausflussbeiwert 0,6, Druckbeiwerte, Leckage bei 4 Pa), keine Messung und keine Strömungssimulation."@de ;
+  an:hasSymbol eqn:single-sided-stack.Q_s , eqn:single-sided-stack.C_d , eqn:single-sided-stack.A , eqn:single-sided-stack.g , eqn:single-sided-stack.H , eqn:single-sided-stack.T_i , eqn:single-sided-stack.T_o , eqn:single-sided-stack.T_0 ;
+  an:output eqn:single-sided-stack.Q_s .
+eqn:single-sided-stack.Q_s a an:Symbol ;
+  an:symbol "Q_s" ; an:latexSymbol "Q_s" ;
+  rdfs:label "Stack-driven exchange flow"@en , "Caudal de intercambio por chimenea"@es , "Kamingetriebener Austauschstrom"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-SEC .
+eqn:single-sided-stack.C_d a an:Symbol ;
+  an:symbol "C_d" ; an:latexSymbol "C_d" ;
+  rdfs:label "Discharge coefficient"@en , "Coeficiente de descarga"@es , "Ausflussbeiwert"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#dischargeCoefficient> .
+eqn:single-sided-stack.A a an:Symbol ;
+  an:symbol "A" ; an:latexSymbol "A" ;
+  rdfs:label "Free area of the opening"@en , "Área libre del hueco"@es , "Freie Fläche der Öffnung"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 .
+eqn:single-sided-stack.g a an:Symbol ;
+  an:symbol "g" ; an:latexSymbol "g" ;
+  rdfs:label "Acceleration of gravity"@en , "Aceleración de la gravedad"@es , "Fallbeschleunigung"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:Acceleration ; qudt:unit unit:M-PER-SEC2 ;
+  an:value 9.81 .
+eqn:single-sided-stack.H a an:Symbol ;
+  an:symbol "H" ; an:latexSymbol "H" ;
+  rdfs:label "Height of the opening"@en , "Altura del hueco"@es , "Höhe der Öffnung"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Height ; qudt:unit unit:M ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#heightM> .
+eqn:single-sided-stack.T_i a an:Symbol ;
+  an:symbol "T_i" ; an:latexSymbol "T_i" ;
+  rdfs:label "Room air temperature"@en , "Temperatura del aire de la habitación"@es , "Raumlufttemperatur"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+eqn:single-sided-stack.T_o a an:Symbol ;
+  an:symbol "T_o" ; an:latexSymbol "T_o" ;
+  rdfs:label "Outdoor air temperature"@en , "Temperatura del aire exterior"@es , "Außenlufttemperatur"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+eqn:single-sided-stack.T_0 a an:Symbol ;
+  an:symbol "T_0" ; an:latexSymbol "T_0" ;
+  rdfs:label "Zero of the Celsius scale"@en , "Cero de la escala Celsius"@es , "Nullpunkt der Celsiusskala"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:K ;
+  an:value 273.15 .
+
+eqn:single-sided-exchange a an:Equation ;
+  rdfs:label "Single-sided exchange, wind and stack combined"@en , "Intercambio unilateral, viento y chimenea combinados"@es , "Einseitiger Austausch, Wind und Kamin kombiniert"@de ;
+  rdfs:comment "The wind and the stack flows are combined as the root of the sum of squares and the result, in m3/h, goes in and out of the room (the same volume both ways)."@en , "Los caudales de viento y chimenea se combinan como la raíz de la suma de cuadrados y el resultado, en m3/h, entra y sale de la habitación (el mismo volumen en ambos sentidos)."@es , "Die Ströme durch Wind und Kamin werden als Wurzel der Quadratsumme kombiniert, und das Ergebnis in m3/h geht in den Raum hinein und heraus (dasselbe Volumen in beide Richtungen)."@de ;
+  an:latex "Q_{ss} = 3600 \\sqrt{Q_w^2 + Q_s^2}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>Q</mi><mi>ss</mi></msub></ci><apply><times/><cn>3600</cn><apply><root/><apply><plus/><apply><power/><ci><msub><mi>Q</mi><mi>w</mi></msub></ci><cn>2</cn></apply><apply><power/><ci><msub><mi>Q</mi><mi>s</mi></msub></ci><cn>2</cn></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:AirModel ;
+  an:implementedIn "air.js solveNetwork()" ;
+  an:assumption "The exchange is added to the CO2 balance as an inflow of outdoor air and an equal outflow."@en , "El intercambio se añade al balance de CO2 como entrada de aire exterior y una salida igual."@es , "Der Austausch geht als Zustrom von Außenluft und gleich großer Abstrom in die CO2-Bilanz ein."@de ;
+  an:validity "SIMULATED: a simple multi-zone model with typical values (discharge coefficient 0.6, pressure coefficients, leakage at 4 Pa), not a measurement and not a flow simulation."@en , "SIMULADO: un modelo multizona simple con valores típicos (coeficiente de descarga 0,6, coeficientes de presión, fuga a 4 Pa), no una medición ni una simulación de flujo."@es , "SIMULIERT: ein einfaches Mehrzonenmodell mit typischen Werten (Ausflussbeiwert 0,6, Druckbeiwerte, Leckage bei 4 Pa), keine Messung und keine Strömungssimulation."@de ;
+  an:hasSymbol eqn:single-sided-exchange.Q_ss , eqn:single-sided-exchange.Q_w , eqn:single-sided-exchange.Q_s ;
+  an:output eqn:single-sided-exchange.Q_ss .
+eqn:single-sided-exchange.Q_ss a an:Symbol ;
+  an:symbol "Q_ss" ; an:latexSymbol "Q_{ss}" ;
+  rdfs:label "Single-sided exchange flow"@en , "Caudal de intercambio unilateral"@es , "Einseitiger Austauschstrom"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-HR .
+eqn:single-sided-exchange.Q_w a an:Symbol ;
+  an:symbol "Q_w" ; an:latexSymbol "Q_w" ;
+  rdfs:label "Wind-driven part"@en , "Parte debida al viento"@es , "Windanteil"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-SEC .
+eqn:single-sided-exchange.Q_s a an:Symbol ;
+  an:symbol "Q_s" ; an:latexSymbol "Q_s" ;
+  rdfs:label "Stack-driven part"@en , "Parte debida a la chimenea"@es , "Kaminanteil"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-SEC .
+
+eqn:absorption-area a an:Equation ;
+  rdfs:label "Equivalent absorption area of a room"@en , "Área de absorción equivalente de una habitación"@es , "Äquivalente Absorptionsfläche eines Raumes"@de ;
+  rdfs:comment "The sum of area times absorption coefficient of the surfaces, plus the furniture allowance of the data, plus the open area of every interior door that is open (absorption 1). Computed at 500 Hz and at 1 kHz."@en , "La suma de área por coeficiente de absorción de las superficies, más la asignación de mobiliario de los datos, más el área abierta de cada puerta interior abierta (absorción 1). Se calcula a 500 Hz y a 1 kHz."@es , "Die Summe aus Fläche mal Absorptionsgrad der Flächen, plus der Möblierungszuschlag der Daten, plus die offene Fläche jeder offenen Innentür (Absorption 1). Berechnet bei 500 Hz und bei 1 kHz."@de ;
+  an:latex "A = \\sum_i S_i \\alpha_i + A_f + A_d" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>A</ci><apply><plus/><apply><sum/><bvar><ci>i</ci></bvar><apply><times/><ci><msub><mi>S</mi><mi>i</mi></msub></ci><ci><msub><mi>α</mi><mi>i</mi></msub></ci></apply></apply><ci><msub><mi>A</mi><mi>f</mi></msub></ci><ci><msub><mi>A</mi><mi>d</mi></msub></ci></apply></apply></math>" ;
+  an:domain an:AcousticsModel ;
+  an:implementedIn "acoustics.js absorption()" ;
+  an:assumption "Typical absorption coefficients of the data (plaster 0.02, plasterboard 0.06, tiles 0.01, parquet 0.07, glass 0.04, door leaves 0.06 at 500 Hz). The open boundaries between rooms are surfaces of the data with absorption 1."@en , "Coeficientes de absorción típicos de los datos (yeso 0,02, cartón yeso 0,06, azulejos 0,01, parqué 0,07, vidrio 0,04, hojas de puerta 0,06 a 500 Hz). Los límites abiertos entre habitaciones son superficies de los datos con absorción 1."@es , "Typische Absorptionsgrade der Daten (Putz 0,02, Gipskarton 0,06, Fliesen 0,01, Parkett 0,07, Glas 0,04, Türblätter 0,06 bei 500 Hz). Die offenen Grenzen zwischen Räumen sind Flächen der Daten mit Absorption 1."@de ;
+  an:validity "SIMULATED: textbook formulas with typical absorption values and sound power levels, not a measurement and not a sound simulation. Flanking paths and the direct field are ignored."@en , "SIMULADO: fórmulas de libro con valores típicos de absorción y niveles de potencia sonora, no una medición ni una simulación del sonido. Se ignoran las vías de flanco y el campo directo."@es , "SIMULIERT: Lehrbuchformeln mit typischen Absorptionswerten und Schallleistungspegeln, keine Messung und keine Schallsimulation. Flankenwege und Direktfeld werden ignoriert."@de ;
+  an:hasSymbol eqn:absorption-area.A , eqn:absorption-area.i , eqn:absorption-area.S_i , eqn:absorption-area.α_i , eqn:absorption-area.A_f , eqn:absorption-area.A_d ;
+  an:output eqn:absorption-area.A .
+eqn:absorption-area.A a an:Symbol ;
+  an:symbol "A" ; an:latexSymbol "A" ;
+  rdfs:label "Equivalent absorption area"@en , "Área de absorción equivalente"@es , "Äquivalente Absorptionsfläche"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:EquivalentAbsorptionArea ; qudt:unit unit:M2 .
+eqn:absorption-area.i a an:Symbol ;
+  an:symbol "i" ; an:latexSymbol "i" ;
+  rdfs:label "Surface of the room"@en , "Superficie de la habitación"@es , "Fläche des Raumes"@de ;
+  an:role "index" .
+eqn:absorption-area.S_i a an:Symbol ;
+  an:symbol "S_i" ; an:latexSymbol "S_i" ;
+  rdfs:label "Area of surface i"@en , "Área de la superficie i"@es , "Fläche der Fläche i"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#areaM2> .
+eqn:absorption-area.α_i a an:Symbol ;
+  an:symbol "α_i" ; an:latexSymbol "\\alpha_i" ;
+  rdfs:label "Absorption coefficient of surface i"@en , "Coeficiente de absorción de la superficie i"@es , "Absorptionsgrad der Fläche i"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#alpha500> ;
+  an:quantityKindNote "sys:alpha500 at 500 Hz; sys:alpha1000 at 1 kHz."@en , "sys:alpha500 a 500 Hz; sys:alpha1000 a 1 kHz."@es , "sys:alpha500 bei 500 Hz; sys:alpha1000 bei 1 kHz."@de .
+eqn:absorption-area.A_f a an:Symbol ;
+  an:symbol "A_f" ; an:latexSymbol "A_f" ;
+  rdfs:label "Furniture absorption"@en , "Absorción del mobiliario"@es , "Absorption der Möblierung"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 ;
+  an:valueSource "sys:furnitureAbsorptionM2" .
+eqn:absorption-area.A_d a an:Symbol ;
+  an:symbol "A_d" ; an:latexSymbol "A_d" ;
+  rdfs:label "Open area of the open interior doors"@en , "Área abierta de las puertas interiores abiertas"@es , "Offene Fläche der offenen Innentüren"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 ;
+  an:valueSource "sys:openAreaM2 of the open doors (air connections)" .
+
+eqn:sabine-reverberation a an:Equation ;
+  rdfs:label "Reverberation time (Sabine)"@en , "Tiempo de reverberación (Sabine)"@es , "Nachhallzeit (Sabine)"@de ;
+  rdfs:comment "The reverberation time of a room from its volume and its equivalent absorption area, with the constant 0.161 s/m of the code. With every interior door closed the result equals the design value of the data within 0.02 s."@en , "El tiempo de reverberación de una habitación a partir de su volumen y su área de absorción equivalente, con la constante 0,161 s/m del código. Con todas las puertas interiores cerradas el resultado iguala el valor de diseño de los datos con 0,02 s de margen."@es , "Die Nachhallzeit eines Raumes aus seinem Volumen und seiner äquivalenten Absorptionsfläche, mit der Konstante 0,161 s/m des Codes. Bei allen geschlossenen Innentüren stimmt das Ergebnis mit dem Auslegungswert der Daten auf 0,02 s überein."@de ;
+  an:latex "T = \\frac{0.161\\, V}{A}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>T</ci><apply><divide/><apply><times/><cn>0.161</cn><ci>V</ci></apply><ci>A</ci></apply></apply></math>" ;
+  an:domain an:AcousticsModel ;
+  an:implementedIn "acoustics.js initAcoustics()" ;
+  an:assumption "Diffuse sound field. The words of the page (dry below 0.4 s, normal up to 0.8 s, echoing above) are typical for living rooms."@en , "Campo sonoro difuso. Las palabras de la página (seco por debajo de 0,4 s, normal hasta 0,8 s, con eco por encima) son típicas de salas de estar."@es , "Diffuses Schallfeld. Die Wörter der Seite (trocken unter 0,4 s, normal bis 0,8 s, hallig darüber) sind typisch für Wohnräume."@de ;
+  an:validity "SIMULATED: textbook formulas with typical absorption values and sound power levels, not a measurement and not a sound simulation. Flanking paths and the direct field are ignored."@en , "SIMULADO: fórmulas de libro con valores típicos de absorción y niveles de potencia sonora, no una medición ni una simulación del sonido. Se ignoran las vías de flanco y el campo directo."@es , "SIMULIERT: Lehrbuchformeln mit typischen Absorptionswerten und Schallleistungspegeln, keine Messung und keine Schallsimulation. Flankenwege und Direktfeld werden ignoriert."@de ;
+  an:hasSymbol eqn:sabine-reverberation.T , eqn:sabine-reverberation.V , eqn:sabine-reverberation.A ;
+  an:output eqn:sabine-reverberation.T .
+eqn:sabine-reverberation.T a an:Symbol ;
+  an:symbol "T" ; an:latexSymbol "T" ;
+  rdfs:label "Reverberation time"@en , "Tiempo de reverberación"@es , "Nachhallzeit"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:ReverberationTime ; qudt:unit unit:SEC ;
+  an:valueSource "design value sys:reverberationT500S for comparison" .
+eqn:sabine-reverberation.V a an:Symbol ;
+  an:symbol "V" ; an:latexSymbol "V" ;
+  rdfs:label "Room volume"@en , "Volumen de la habitación"@es , "Raumvolumen"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Volume ; qudt:unit unit:M3 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#volumeM3> .
+eqn:sabine-reverberation.A a an:Symbol ;
+  an:symbol "A" ; an:latexSymbol "A" ;
+  rdfs:label "Equivalent absorption area"@en , "Área de absorción equivalente"@es , "Äquivalente Absorptionsfläche"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:EquivalentAbsorptionArea ; qudt:unit unit:M2 .
+
+eqn:reverberant-level a an:Equation ;
+  rdfs:label "Sound level in the source room"@en , "Nivel sonoro en la habitación de la fuente"@es , "Schallpegel im Quellraum"@de ;
+  rdfs:comment "Only the reverberant field is used: the sound power level plus 10 log10 of 4 over the absorption area, which is the mean of the 500 Hz and 1 kHz areas. The direct field is ignored."@en , "Solo se usa el campo reverberante: el nivel de potencia sonora más 10 log10 de 4 sobre el área de absorción, que es la media de las áreas de 500 Hz y 1 kHz. Se ignora el campo directo."@es , "Nur das Hallfeld wird benutzt: der Schallleistungspegel plus 10 log10 von 4 durch die Absorptionsfläche, das Mittel der Flächen bei 500 Hz und 1 kHz. Das Direktfeld wird ignoriert."@de ;
+  an:latex "L_p = L_w + 10 \\log_{10}\\frac{4}{A}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>L</mi><mi>p</mi></msub></ci><apply><plus/><ci><msub><mi>L</mi><mi>w</mi></msub></ci><apply><times/><cn>10</cn><apply><log/><logbase><cn>10</cn></logbase><apply><divide/><cn>4</cn><ci>A</ci></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:AcousticsModel ;
+  an:implementedIn "acoustics.js compute()" ;
+  an:assumption "The level is A-weighted (dB(A)); a source is on when its device is on in the page, and the washing machine is a choice of the user because the data has no state for it."@en , "El nivel está ponderado A (dB(A)); una fuente está encendida cuando su aparato lo está en la página, y la lavadora es una elección del usuario porque los datos no tienen estado para ella."@es , "Der Pegel ist A-bewertet (dB(A)); eine Quelle ist an, wenn ihr Gerät auf der Seite an ist, und die Waschmaschine ist eine Wahl des Nutzers, weil die Daten keinen Zustand dafür haben."@de ;
+  an:validity "SIMULATED: textbook formulas with typical absorption values and sound power levels, not a measurement and not a sound simulation. Flanking paths and the direct field are ignored."@en , "SIMULADO: fórmulas de libro con valores típicos de absorción y niveles de potencia sonora, no una medición ni una simulación del sonido. Se ignoran las vías de flanco y el campo directo."@es , "SIMULIERT: Lehrbuchformeln mit typischen Absorptionswerten und Schallleistungspegeln, keine Messung und keine Schallsimulation. Flankenwege und Direktfeld werden ignoriert."@de ;
+  an:hasSymbol eqn:reverberant-level.L_p , eqn:reverberant-level.L_w , eqn:reverberant-level.A ;
+  an:output eqn:reverberant-level.L_p .
+eqn:reverberant-level.L_p a an:Symbol ;
+  an:symbol "L_p" ; an:latexSymbol "L_p" ;
+  rdfs:label "Sound pressure level in the room"@en , "Nivel de presión sonora en la habitación"@es , "Schalldruckpegel im Raum"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:SoundPressureLevel ; qudt:unit unit:DeciB .
+eqn:reverberant-level.L_w a an:Symbol ;
+  an:symbol "L_w" ; an:latexSymbol "L_w" ;
+  rdfs:label "Sound power level of the source (A-weighted)"@en , "Nivel de potencia sonora de la fuente (ponderado A)"@es , "Schallleistungspegel der Quelle (A-bewertet)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:SoundPowerLevel ; qudt:unit unit:DeciB ;
+  an:valueSource "sys:soundPowerDba of the mode of the source" .
+eqn:reverberant-level.A a an:Symbol ;
+  an:symbol "A" ; an:latexSymbol "A" ;
+  rdfs:label "Absorption area (mean of 500 Hz and 1 kHz)"@en , "Área de absorción (media de 500 Hz y 1 kHz)"@es , "Absorptionsfläche (Mittel aus 500 Hz und 1 kHz)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:EquivalentAbsorptionArea ; qudt:unit unit:M2 .
+
+eqn:level-through-element a an:Equation ;
+  rdfs:label "Level in a neighbouring room through one element"@en , "Nivel en una habitación vecina a través de un elemento"@es , "Pegel im Nachbarraum durch ein Bauteil"@de ;
+  rdfs:comment "The level of the source room minus the sound reduction of the separating element plus 10 log10 of its area over the absorption area of the receiving room. The levels of several elements and sources add as energy; one more step goes through the neighbour into the rooms next to it, not back."@en , "El nivel de la habitación de la fuente menos el aislamiento del elemento separador más 10 log10 de su área sobre el área de absorción de la habitación receptora. Los niveles de varios elementos y fuentes se suman como energía; un paso más va a través del vecino a las habitaciones contiguas, no de vuelta."@es , "Der Pegel des Quellraums minus die Schalldämmung des trennenden Bauteils plus 10 log10 seiner Fläche durch die Absorptionsfläche des Empfangsraums. Die Pegel mehrerer Bauteile und Quellen addieren sich als Energie; ein weiterer Schritt geht durch den Nachbarn in die angrenzenden Räume, nicht zurück."@de ;
+  an:latex "L_2 = L_1 - R + 10 \\log_{10}\\frac{S}{A_2}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>L</mi><mi>2</mi></msub></ci><apply><plus/><apply><minus/><ci><msub><mi>L</mi><mi>1</mi></msub></ci><ci>R</ci></apply><apply><times/><cn>10</cn><apply><log/><logbase><cn>10</cn></logbase><apply><divide/><ci>S</ci><ci><msub><mi>A</mi><mi>2</mi></msub></ci></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:AcousticsModel ;
+  an:implementedIn "acoustics.js compute()" ;
+  an:assumption "R is the weighted sound reduction index of the element from the data (mass law, typical): a door 27 dB closed and 5 dB open, an open boundary R = 0. No flanking transmission, no frequency dependence beyond the two bands."@en , "R es el índice de reducción sonora ponderado del elemento según los datos (ley de masa, típico): una puerta 27 dB cerrada y 5 dB abierta, un límite abierto R = 0. Sin transmisión por flancos, sin dependencia de la frecuencia más allá de las dos bandas."@es , "R ist das bewertete Schalldämm-Maß des Bauteils aus den Daten (Massengesetz, typisch): eine Tür 27 dB geschlossen und 5 dB offen, eine offene Grenze R = 0. Keine Flankenübertragung, keine Frequenzabhängigkeit über die zwei Bänder hinaus."@de ;
+  an:validity "SIMULATED: textbook formulas with typical absorption values and sound power levels, not a measurement and not a sound simulation. Flanking paths and the direct field are ignored."@en , "SIMULADO: fórmulas de libro con valores típicos de absorción y niveles de potencia sonora, no una medición ni una simulación del sonido. Se ignoran las vías de flanco y el campo directo."@es , "SIMULIERT: Lehrbuchformeln mit typischen Absorptionswerten und Schallleistungspegeln, keine Messung und keine Schallsimulation. Flankenwege und Direktfeld werden ignoriert."@de ;
+  an:hasSymbol eqn:level-through-element.L_2 , eqn:level-through-element.L_1 , eqn:level-through-element.R , eqn:level-through-element.S , eqn:level-through-element.A_2 ;
+  an:output eqn:level-through-element.L_2 .
+eqn:level-through-element.L_2 a an:Symbol ;
+  an:symbol "L_2" ; an:latexSymbol "L_2" ;
+  rdfs:label "Level in the receiving room"@en , "Nivel en la habitación receptora"@es , "Pegel im Empfangsraum"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:SoundPressureLevel ; qudt:unit unit:DeciB .
+eqn:level-through-element.L_1 a an:Symbol ;
+  an:symbol "L_1" ; an:latexSymbol "L_1" ;
+  rdfs:label "Level in the source room"@en , "Nivel en la habitación de la fuente"@es , "Pegel im Quellraum"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:SoundPressureLevel ; qudt:unit unit:DeciB .
+eqn:level-through-element.R a an:Symbol ;
+  an:symbol "R" ; an:latexSymbol "R" ;
+  rdfs:label "Sound reduction index of the element"@en , "Índice de reducción sonora del elemento"@es , "Schalldämm-Maß des Bauteils"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:SoundReductionIndex ; qudt:unit unit:DeciB ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#rwDb> .
+eqn:level-through-element.S a an:Symbol ;
+  an:symbol "S" ; an:latexSymbol "S" ;
+  rdfs:label "Area of the separating element"@en , "Área del elemento separador"@es , "Fläche des trennenden Bauteils"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#areaM2> .
+eqn:level-through-element.A_2 a an:Symbol ;
+  an:symbol "A_2" ; an:latexSymbol "A_2" ;
+  rdfs:label "Absorption area of the receiving room"@en , "Área de absorción de la habitación receptora"@es , "Absorptionsfläche des Empfangsraums"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:EquivalentAbsorptionArea ; qudt:unit unit:M2 .
+
+eqn:level-energy-sum a an:Equation ;
+  rdfs:label "Sum of sound levels as energy"@en , "Suma de niveles sonoros como energía"@es , "Summe von Schallpegeln als Energie"@de ;
+  rdfs:comment "Levels of several sources or elements add as energy, not as numbers: 10 log10 of the sum of 10 to the power L over 10."@en , "Los niveles de varias fuentes o elementos se suman como energía, no como números: 10 log10 de la suma de 10 elevado a L sobre 10."@es , "Pegel mehrerer Quellen oder Bauteile addieren sich als Energie, nicht als Zahlen: 10 log10 der Summe von 10 hoch L durch 10."@de ;
+  an:latex "L = 10 \\log_{10} \\sum_k 10^{L_k / 10}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>L</ci><apply><times/><cn>10</cn><apply><log/><logbase><cn>10</cn></logbase><apply><sum/><bvar><ci>k</ci></bvar><apply><power/><cn>10</cn><apply><divide/><ci><msub><mi>L</mi><mi>k</mi></msub></ci><cn>10</cn></apply></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:AcousticsModel ;
+  an:implementedIn "acoustics.js sumDb()" ;
+  an:assumption "Incoherent sources."@en , "Fuentes incoherentes."@es , "Inkohärente Quellen."@de ;
+  an:validity "SIMULATED: textbook formulas with typical absorption values and sound power levels, not a measurement and not a sound simulation. Flanking paths and the direct field are ignored."@en , "SIMULADO: fórmulas de libro con valores típicos de absorción y niveles de potencia sonora, no una medición ni una simulación del sonido. Se ignoran las vías de flanco y el campo directo."@es , "SIMULIERT: Lehrbuchformeln mit typischen Absorptionswerten und Schallleistungspegeln, keine Messung und keine Schallsimulation. Flankenwege und Direktfeld werden ignoriert."@de ;
+  an:hasSymbol eqn:level-energy-sum.L , eqn:level-energy-sum.k , eqn:level-energy-sum.L_k ;
+  an:output eqn:level-energy-sum.L .
+eqn:level-energy-sum.L a an:Symbol ;
+  an:symbol "L" ; an:latexSymbol "L" ;
+  rdfs:label "Total level"@en , "Nivel total"@es , "Gesamtpegel"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:SoundPressureLevel ; qudt:unit unit:DeciB .
+eqn:level-energy-sum.k a an:Symbol ;
+  an:symbol "k" ; an:latexSymbol "k" ;
+  rdfs:label "Source or element"@en , "Fuente o elemento"@es , "Quelle oder Bauteil"@de ;
+  an:role "index" .
+eqn:level-energy-sum.L_k a an:Symbol ;
+  an:symbol "L_k" ; an:latexSymbol "L_k" ;
+  rdfs:label "Level of k"@en , "Nivel de k"@es , "Pegel von k"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:SoundPressureLevel ; qudt:unit unit:DeciB .
+
+eqn:composite-sound-reduction a an:Equation ;
+  rdfs:label "Effective sound reduction of several elements"@en , "Aislamiento efectivo de varios elementos"@es , "Resultierende Schalldämmung mehrerer Bauteile"@de ;
+  rdfs:comment "The elements between two rooms act in parallel: the effective index is minus 10 log10 of the area-weighted mean transmission coefficient 10 to the power minus R over 10."@en , "Los elementos entre dos habitaciones actúan en paralelo: el índice efectivo es menos 10 log10 de la media ponderada por áreas del coeficiente de transmisión 10 elevado a menos R sobre 10."@es , "Die Bauteile zwischen zwei Räumen wirken parallel: Das resultierende Maß ist minus 10 log10 des flächengewichteten Mittels des Transmissionsgrades 10 hoch minus R durch 10."@de ;
+  an:latex "R_{eff} = -10 \\log_{10} \\frac{\\sum_i S_i\\, 10^{-R_i / 10}}{\\sum_i S_i}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>R</mi><mi>eff</mi></msub></ci><apply><times/><cn>-10</cn><apply><log/><logbase><cn>10</cn></logbase><apply><divide/><apply><sum/><bvar><ci>i</ci></bvar><apply><times/><ci><msub><mi>S</mi><mi>i</mi></msub></ci><apply><power/><cn>10</cn><apply><divide/><apply><times/><cn>-1</cn><ci><msub><mi>R</mi><mi>i</mi></msub></ci></apply><cn>10</cn></apply></apply></apply></apply><apply><sum/><bvar><ci>i</ci></bvar><ci><msub><mi>S</mi><mi>i</mi></msub></ci></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:AcousticsModel ;
+  an:implementedIn "acoustics.js composite()" ;
+  an:assumption "Area-weighted transmission of the elements as composite() does it; doors by their state, open boundaries with R = 0."@en , "Transmisión ponderada por áreas de los elementos como lo hace composite(); puertas según su estado, límites abiertos con R = 0."@es , "Flächengewichtete Transmission der Bauteile, wie composite() sie berechnet; Türen nach ihrem Zustand, offene Grenzen mit R = 0."@de ;
+  an:validity "SIMULATED: textbook formulas with typical absorption values and sound power levels, not a measurement and not a sound simulation. Flanking paths and the direct field are ignored."@en , "SIMULADO: fórmulas de libro con valores típicos de absorción y niveles de potencia sonora, no una medición ni una simulación del sonido. Se ignoran las vías de flanco y el campo directo."@es , "SIMULIERT: Lehrbuchformeln mit typischen Absorptionswerten und Schallleistungspegeln, keine Messung und keine Schallsimulation. Flankenwege und Direktfeld werden ignoriert."@de ;
+  an:hasSymbol eqn:composite-sound-reduction.R_eff , eqn:composite-sound-reduction.i , eqn:composite-sound-reduction.S_i , eqn:composite-sound-reduction.R_i ;
+  an:output eqn:composite-sound-reduction.R_eff .
+eqn:composite-sound-reduction.R_eff a an:Symbol ;
+  an:symbol "R_eff" ; an:latexSymbol "R_{eff}" ;
+  rdfs:label "Effective sound reduction index"@en , "Índice de reducción sonora efectivo"@es , "Resultierendes Schalldämm-Maß"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:SoundReductionIndex ; qudt:unit unit:DeciB .
+eqn:composite-sound-reduction.i a an:Symbol ;
+  an:symbol "i" ; an:latexSymbol "i" ;
+  rdfs:label "Element between the rooms"@en , "Elemento entre las habitaciones"@es , "Bauteil zwischen den Räumen"@de ;
+  an:role "index" .
+eqn:composite-sound-reduction.S_i a an:Symbol ;
+  an:symbol "S_i" ; an:latexSymbol "S_i" ;
+  rdfs:label "Area of element i"@en , "Área del elemento i"@es , "Fläche des Bauteils i"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#areaM2> .
+eqn:composite-sound-reduction.R_i a an:Symbol ;
+  an:symbol "R_i" ; an:latexSymbol "R_i" ;
+  rdfs:label "Sound reduction index of element i"@en , "Índice de reducción sonora del elemento i"@es , "Schalldämm-Maß des Bauteils i"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:SoundReductionIndex ; qudt:unit unit:DeciB ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#rwDb> .
+
+eqn:level-difference a an:Equation ;
+  rdfs:label "Level difference between two rooms"@en , "Diferencia de nivel entre dos habitaciones"@es , "Pegeldifferenz zwischen zwei Räumen"@de ;
+  rdfs:comment "The difference of the levels of two rooms with diffuse fields in both: the effective sound reduction plus 10 log10 of the absorption area of the receiving room over the area of the separation."@en , "La diferencia de los niveles de dos habitaciones con campos difusos en ambas: el aislamiento efectivo más 10 log10 del área de absorción de la habitación receptora sobre el área de la separación."@es , "Die Differenz der Pegel zweier Räume mit diffusen Feldern in beiden: die resultierende Schalldämmung plus 10 log10 der Absorptionsfläche des Empfangsraums durch die Fläche der Trennung."@de ;
+  an:latex "D = R_{eff} + 10 \\log_{10}\\frac{A_r}{S}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>D</ci><apply><plus/><ci><msub><mi>R</mi><mi>eff</mi></msub></ci><apply><times/><cn>10</cn><apply><log/><logbase><cn>10</cn></logbase><apply><divide/><ci><msub><mi>A</mi><mi>r</mi></msub></ci><ci>S</ci></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:AcousticsModel ;
+  an:implementedIn "acoustics.js between()" ;
+  an:assumption "Diffuse fields in both rooms; the absorption areas are the means of the two bands."@en , "Campos difusos en ambas habitaciones; las áreas de absorción son las medias de las dos bandas."@es , "Diffuse Felder in beiden Räumen; die Absorptionsflächen sind die Mittel der beiden Bänder."@de ;
+  an:validity "SIMULATED: textbook formulas with typical absorption values and sound power levels, not a measurement and not a sound simulation. Flanking paths and the direct field are ignored."@en , "SIMULADO: fórmulas de libro con valores típicos de absorción y niveles de potencia sonora, no una medición ni una simulación del sonido. Se ignoran las vías de flanco y el campo directo."@es , "SIMULIERT: Lehrbuchformeln mit typischen Absorptionswerten und Schallleistungspegeln, keine Messung und keine Schallsimulation. Flankenwege und Direktfeld werden ignoriert."@de ;
+  an:hasSymbol eqn:level-difference.D , eqn:level-difference.R_eff , eqn:level-difference.A_r , eqn:level-difference.S ;
+  an:output eqn:level-difference.D .
+eqn:level-difference.D a an:Symbol ;
+  an:symbol "D" ; an:latexSymbol "D" ;
+  rdfs:label "Level difference"@en , "Diferencia de nivel"@es , "Pegeldifferenz"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:SoundReductionIndex ; qudt:unit unit:DeciB ;
+  an:quantityKindNote "A level difference in decibel; the nearest quantity kind of QUDT is the sound reduction index."@en , "Una diferencia de nivel en decibelios; el tipo de magnitud más cercano de QUDT es el índice de reducción sonora."@es , "Eine Pegeldifferenz in Dezibel; die nächste Größenart in QUDT ist das Schalldämm-Maß."@de .
+eqn:level-difference.R_eff a an:Symbol ;
+  an:symbol "R_eff" ; an:latexSymbol "R_{eff}" ;
+  rdfs:label "Effective sound reduction index"@en , "Índice de reducción sonora efectivo"@es , "Resultierendes Schalldämm-Maß"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:SoundReductionIndex ; qudt:unit unit:DeciB .
+eqn:level-difference.A_r a an:Symbol ;
+  an:symbol "A_r" ; an:latexSymbol "A_r" ;
+  rdfs:label "Absorption area of the receiving room"@en , "Área de absorción de la habitación receptora"@es , "Absorptionsfläche des Empfangsraums"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:EquivalentAbsorptionArea ; qudt:unit unit:M2 .
+eqn:level-difference.S a an:Symbol ;
+  an:symbol "S" ; an:latexSymbol "S" ;
+  rdfs:label "Area of the separation"@en , "Área de la separación"@es , "Fläche der Trennung"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#areaM2> .
+
+eqn:outdoor-free-field-level a an:Equation ;
+  rdfs:label "Level of an outdoor source at the house"@en , "Nivel de una fuente exterior en la casa"@es , "Pegel einer Außenquelle am Haus"@de ;
+  rdfs:comment "A point source on hard ground radiating into a half space: the power level minus 8 minus 20 log10 of the distance to the nearest corner of a room outline (at least 1 m). The level is given at the house, not inside the rooms."@en , "Una fuente puntual sobre suelo duro que irradia a un semiespacio: el nivel de potencia menos 8 menos 20 log10 de la distancia a la esquina más cercana del contorno de una habitación (al menos 1 m). El nivel se da en la casa, no dentro de las habitaciones."@es , "Eine Punktquelle auf hartem Boden, die in den Halbraum strahlt: der Leistungspegel minus 8 minus 20 log10 des Abstands zur nächsten Ecke eines Raumumrisses (mindestens 1 m). Der Pegel gilt am Haus, nicht in den Räumen."@de ;
+  an:latex "L_p = L_w - 8 - 20 \\log_{10} r" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>L</mi><mi>p</mi></msub></ci><apply><minus/><apply><minus/><ci><msub><mi>L</mi><mi>w</mi></msub></ci><cn>8</cn></apply><apply><times/><cn>20</cn><apply><log/><logbase><cn>10</cn></logbase><ci>r</ci></apply></apply></apply></apply></math>" ;
+  an:domain an:AcousticsModel ;
+  an:implementedIn "acoustics.js outdoorLevel()" ;
+  an:assumption "Free field, no air absorption, no screening. The data has no facade sound reduction, so the sound is not carried into the rooms."@en , "Campo libre, sin absorción del aire, sin apantallamiento. Los datos no tienen aislamiento de fachada, así que el sonido no se lleva a las habitaciones."@es , "Freifeld, keine Luftabsorption, keine Abschirmung. Die Daten haben keine Fassadendämmung, der Schall wird daher nicht in die Räume getragen."@de ;
+  an:validity "SIMULATED: textbook formulas with typical absorption values and sound power levels, not a measurement and not a sound simulation. Flanking paths and the direct field are ignored."@en , "SIMULADO: fórmulas de libro con valores típicos de absorción y niveles de potencia sonora, no una medición ni una simulación del sonido. Se ignoran las vías de flanco y el campo directo."@es , "SIMULIERT: Lehrbuchformeln mit typischen Absorptionswerten und Schallleistungspegeln, keine Messung und keine Schallsimulation. Flankenwege und Direktfeld werden ignoriert."@de ;
+  an:hasSymbol eqn:outdoor-free-field-level.L_p , eqn:outdoor-free-field-level.L_w , eqn:outdoor-free-field-level.r ;
+  an:output eqn:outdoor-free-field-level.L_p .
+eqn:outdoor-free-field-level.L_p a an:Symbol ;
+  an:symbol "L_p" ; an:latexSymbol "L_p" ;
+  rdfs:label "Level at the house"@en , "Nivel en la casa"@es , "Pegel am Haus"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:SoundPressureLevel ; qudt:unit unit:DeciB .
+eqn:outdoor-free-field-level.L_w a an:Symbol ;
+  an:symbol "L_w" ; an:latexSymbol "L_w" ;
+  rdfs:label "Sound power level of the source"@en , "Nivel de potencia sonora de la fuente"@es , "Schallleistungspegel der Quelle"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:SoundPowerLevel ; qudt:unit unit:DeciB ;
+  an:valueSource "sys:soundPowerDba of the mode of the source" .
+eqn:outdoor-free-field-level.r a an:Symbol ;
+  an:symbol "r" ; an:latexSymbol "r" ;
+  rdfs:label "Distance to the nearest corner of the house"@en , "Distancia a la esquina más cercana de la casa"@es , "Abstand zur nächsten Ecke des Hauses"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Length ; qudt:unit unit:M .
+
+eqn:gas-consumption a an:Equation ;
+  rdfs:label "Propane consumption of the burners"@en , "Consumo de propano de los quemadores"@es , "Propanverbrauch der Brenner"@de ;
+  rdfs:comment "The mass flow of propane is the heat input of the lit burners divided by the heating value. A burner's input is its nominal power times a fraction of its knob level (low 0.3, medium 0.6, high 1). The service cylinder loses that mass; below 0.5 kg it is empty and the regulator changes over."@en , "El caudal másico de propano es la potencia térmica de los quemadores encendidos dividida por el poder calorífico. La potencia de un quemador es su potencia nominal por una fracción de su nivel de mando (bajo 0,3, medio 0,6, alto 1). La bombona en servicio pierde esa masa; por debajo de 0,5 kg está vacía y el regulador conmuta."@es , "Der Massenstrom Propan ist die Wärmezufuhr der brennenden Brenner geteilt durch den Heizwert. Die Zufuhr eines Brenners ist seine Nennleistung mal ein Anteil seiner Reglerstufe (niedrig 0,3, mittel 0,6, hoch 1). Die Betriebsflasche verliert diese Masse; unter 0,5 kg ist sie leer, und der Regler schaltet um."@de ;
+  an:latex "\\dot m = \\frac{1000 \\sum_b f_b P_b}{H_i}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>m</mi><mi>dot</mi></msub></ci><apply><divide/><apply><times/><cn>1000</cn><apply><sum/><bvar><ci>b</ci></bvar><apply><times/><ci><msub><mi>f</mi><mi>b</mi></msub></ci><ci><msub><mi>P</mi><mi>b</mi></msub></ci></apply></apply></apply><ci><msub><mi>H</mi><mi>i</mi></msub></ci></apply></apply></math>" ;
+  an:domain an:GasModel ;
+  an:implementedIn "gas-live.js advance()" ;
+  an:assumption "Heating value Hi 12.88 kWh/kg (12 880 Wh/kg) as written in the code; P in kW, so the factor 1000 gives W. 1 kW burns 0.0776 kg/h. The gas heating value and the fractions are typical figures."@en , "Poder calorífico inferior Hi 12,88 kWh/kg (12 880 Wh/kg) como está en el código; P en kW, así que el factor 1000 da W. 1 kW quema 0,0776 kg/h. El poder calorífico y las fracciones son cifras típicas."@es , "Heizwert Hi 12,88 kWh/kg (12 880 Wh/kg) wie im Code; P in kW, der Faktor 1000 ergibt W. 1 kW verbrennt 0,0776 kg/h. Heizwert und Anteile sind typische Zahlen."@de ;
+  an:validity "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:hasSymbol eqn:gas-consumption.m_dot , eqn:gas-consumption.b , eqn:gas-consumption.f_b , eqn:gas-consumption.P_b , eqn:gas-consumption.H_i ;
+  an:output eqn:gas-consumption.m_dot .
+eqn:gas-consumption.m_dot a an:Symbol ;
+  an:symbol "m_dot" ; an:latexSymbol "\\dot m" ;
+  rdfs:label "Propane mass flow"@en , "Caudal másico de propano"@es , "Propan-Massenstrom"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:MassFlowRate ; qudt:unit unit:KiloGM-PER-HR .
+eqn:gas-consumption.b a an:Symbol ;
+  an:symbol "b" ; an:latexSymbol "b" ;
+  rdfs:label "Lit burner"@en , "Quemador encendido"@es , "Brennender Brenner"@de ;
+  an:role "index" .
+eqn:gas-consumption.f_b a an:Symbol ;
+  an:symbol "f_b" ; an:latexSymbol "f_b" ;
+  rdfs:label "Fraction of the nominal power at the knob level"@en , "Fracción de la potencia nominal en el nivel del mando"@es , "Anteil der Nennleistung bei der Reglerstufe"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS ;
+  an:valueSource "rule-gas-consumption: low 0.3, medium 0.6, high 1" .
+eqn:gas-consumption.P_b a an:Symbol ;
+  an:symbol "P_b" ; an:latexSymbol "P_b" ;
+  rdfs:label "Nominal power of burner b"@en , "Potencia nominal del quemador b"@es , "Nennleistung des Brenners b"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:KiloW ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#nominalKw> .
+eqn:gas-consumption.H_i a an:Symbol ;
+  an:symbol "H_i" ; an:latexSymbol "H_i" ;
+  rdfs:label "Heating value of propane"@en , "Poder calorífico del propano"@es , "Heizwert von Propan"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:HeatingValue ; qudt:unit unit:W-HR-PER-KiloGM ;
+  an:value 12880 .
+
+eqn:kitchen-air-change a an:Equation ;
+  rdfs:label "Air change of the kitchen"@en , "Renovación de aire de la cocina"@es , "Luftwechsel der Küche"@de ;
+  rdfs:comment "The kitchen is one well-mixed box: its air change per hour is the sum of the generic exchange (the extract point while the ventilation unit runs plus 0.2 per hour of infiltration), the open or tilted kitchen windows (180 or 40 m3/h each) and the flow of the hood, over the volume."@en , "La cocina es una caja bien mezclada: su renovación por hora es la suma del intercambio genérico (el punto de extracción mientras funciona la unidad de ventilación más 0,2 por hora de infiltración), las ventanas abiertas o basculantes de la cocina (180 o 40 m3/h cada una) y el caudal de la campana, sobre el volumen."@es , "Die Küche ist ein gut durchmischter Kasten: Ihr Luftwechsel je Stunde ist die Summe des allgemeinen Austauschs (der Absaugpunkt, solange das Lüftungsgerät läuft, plus 0,2 je Stunde Infiltration), der offenen oder gekippten Küchenfenster (je 180 oder 40 m3/h) und des Haubenstroms, geteilt durch das Volumen."@de ;
+  an:latex "n = \\frac{Q_{gen} + Q_{win} + Q_{hood}}{V}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>n</ci><apply><divide/><apply><plus/><ci><msub><mi>Q</mi><mi>gen</mi></msub></ci><ci><msub><mi>Q</mi><mi>win</mi></msub></ci><ci><msub><mi>Q</mi><mi>hood</mi></msub></ci></apply><ci>V</ci></apply></apply></math>" ;
+  an:domain an:GasModel ;
+  an:implementedIn "gas-live.js air()" ;
+  an:assumption "Air.js gives the same kitchen its own CO2 balance when the air data is present; this equation is the one of gas-live.js, which keeps the humidity and the gas."@en , "Air.js da a la misma cocina su propio balance de CO2 cuando están los datos de aire; esta ecuación es la de gas-live.js, que conserva la humedad y el gas."@es , "Air.js gibt derselben Küche eine eigene CO2-Bilanz, wenn die Luftdaten vorhanden sind; diese Gleichung ist die von gas-live.js, das Feuchte und Gas behält."@de ;
+  an:validity "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:hasSymbol eqn:kitchen-air-change.n , eqn:kitchen-air-change.Q_gen , eqn:kitchen-air-change.Q_win , eqn:kitchen-air-change.Q_hood , eqn:kitchen-air-change.V ;
+  an:output eqn:kitchen-air-change.n .
+eqn:kitchen-air-change.n a an:Symbol ;
+  an:symbol "n" ; an:latexSymbol "n" ;
+  rdfs:label "Air change rate of the kitchen"@en , "Tasa de renovación de aire de la cocina"@es , "Luftwechselrate der Küche"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Frequency ; qudt:unit unit:PER-HR .
+eqn:kitchen-air-change.Q_gen a an:Symbol ;
+  an:symbol "Q_gen" ; an:latexSymbol "Q_{gen}" ;
+  rdfs:label "Generic exchange (extract point and infiltration)"@en , "Intercambio genérico (punto de extracción e infiltración)"@es , "Allgemeiner Austausch (Absaugpunkt und Infiltration)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-HR .
+eqn:kitchen-air-change.Q_win a an:Symbol ;
+  an:symbol "Q_win" ; an:latexSymbol "Q_{win}" ;
+  rdfs:label "Flow of the open or tilted windows"@en , "Caudal de las ventanas abiertas o basculantes"@es , "Strom der offenen oder gekippten Fenster"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-HR .
+eqn:kitchen-air-change.Q_hood a an:Symbol ;
+  an:symbol "Q_hood" ; an:latexSymbol "Q_{hood}" ;
+  rdfs:label "Effective flow of the extract hood"@en , "Caudal efectivo de la campana extractora"@es , "Wirksamer Strom der Dunstabzugshaube"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-HR .
+eqn:kitchen-air-change.V a an:Symbol ;
+  an:symbol "V" ; an:latexSymbol "V" ;
+  rdfs:label "Volume of the kitchen"@en , "Volumen de la cocina"@es , "Volumen der Küche"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Volume ; qudt:unit unit:M3 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#volumeM3> .
+
+eqn:kitchen-co2-source a an:Equation ;
+  rdfs:label "CO2 source of the gas hob"@en , "Fuente de CO2 de la placa de gas"@es , "CO2-Quelle des Gaskochfelds"@de ;
+  rdfs:comment "The CO2 of combustion that stays in the kitchen, in ppm per hour: 0.2329 kg of CO2 per hour and kW of input, times the input, times the share the hood does not capture, over the density of CO2 and the volume."@en , "El CO2 de la combustión que queda en la cocina, en ppm por hora: 0,2329 kg de CO2 por hora y kW de potencia, por la potencia, por la parte que la campana no captura, sobre la densidad del CO2 y el volumen."@es , "Das Verbrennungs-CO2, das in der Küche bleibt, in ppm je Stunde: 0,2329 kg CO2 je Stunde und kW Zufuhr, mal Zufuhr, mal der Anteil, den die Haube nicht erfasst, durch Dichte von CO2 und Volumen."@de ;
+  an:latex "S_{CO2} = \\frac{10^6\\, k_c\\, P\\, (1 - c)}{\\rho_c\\, V}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>S</mi><mi>CO2</mi></msub></ci><apply><divide/><apply><times/><cn>1e6</cn><ci><msub><mi>k</mi><mi>c</mi></msub></ci><ci>P</ci><apply><minus/><cn>1</cn><ci>c</ci></apply></apply><apply><times/><ci><msub><mi>ρ</mi><mi>c</mi></msub></ci><ci>V</ci></apply></apply></apply></math>" ;
+  an:domain an:GasModel ;
+  an:implementedIn "gas-live.js advance()" ;
+  an:assumption "Emission factor and CO2 density are the figures of the code (0.2329 kg/h per kW, 1.84 kg/m3), typical values. The capture c is that of the hood stage (0.55, 0.70, 0.80, 0.85) while it extracts, else 0."@en , "El factor de emisión y la densidad del CO2 son las cifras del código (0,2329 kg/h por kW, 1,84 kg/m3), valores típicos. La captura c es la de la etapa de la campana (0,55; 0,70; 0,80; 0,85) mientras extrae, si no 0."@es , "Emissionsfaktor und CO2-Dichte sind die Zahlen des Codes (0,2329 kg/h je kW, 1,84 kg/m3), typische Werte. Die Erfassung c ist die der Haubenstufe (0,55; 0,70; 0,80; 0,85), solange sie absaugt, sonst 0."@de ;
+  an:validity "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:hasSymbol eqn:kitchen-co2-source.S_CO2 , eqn:kitchen-co2-source.k_c , eqn:kitchen-co2-source.P , eqn:kitchen-co2-source.c , eqn:kitchen-co2-source.ρ_c , eqn:kitchen-co2-source.V ;
+  an:output eqn:kitchen-co2-source.S_CO2 .
+eqn:kitchen-co2-source.S_CO2 a an:Symbol ;
+  an:symbol "S_CO2" ; an:latexSymbol "S_{CO2}" ;
+  rdfs:label "CO2 source in the kitchen air"@en , "Fuente de CO2 en el aire de la cocina"@es , "CO2-Quelle in der Küchenluft"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind an:ConcentrationRate ; qudt:unit an:PartsPerMillionPerHour .
+eqn:kitchen-co2-source.k_c a an:Symbol ;
+  an:symbol "k_c" ; an:latexSymbol "k_c" ;
+  rdfs:label "CO2 emitted per kW of gas input (0.2329 kg/h per kW)"@en , "CO2 emitido por kW de potencia de gas (0,2329 kg/h por kW)"@es , "Emittiertes CO2 je kW Gaszufuhr (0,2329 kg/h je kW)"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:MassFlowRate ; qudt:unit unit:KiloGM-PER-KiloW-HR ;
+  an:value 0.2329 ;
+  an:quantityKindNote "A mass per energy, kg per kWh."@en , "Una masa por energía, kg por kWh."@es , "Eine Masse je Energie, kg je kWh."@de .
+eqn:kitchen-co2-source.P a an:Symbol ;
+  an:symbol "P" ; an:latexSymbol "P" ;
+  rdfs:label "Heat input of the lit burners"@en , "Potencia térmica de los quemadores encendidos"@es , "Wärmezufuhr der brennenden Brenner"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:KiloW .
+eqn:kitchen-co2-source.c a an:Symbol ;
+  an:symbol "c" ; an:latexSymbol "c" ;
+  rdfs:label "Capture efficiency of the hood"@en , "Eficiencia de captura de la campana"@es , "Erfassungsgrad der Haube"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS .
+eqn:kitchen-co2-source.ρ_c a an:Symbol ;
+  an:symbol "ρ_c" ; an:latexSymbol "\\rho_c" ;
+  rdfs:label "Density of CO2"@en , "Densidad del CO2"@es , "Dichte von CO2"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ; qudt:unit unit:KiloGM-PER-M3 ;
+  an:value 1.84 .
+eqn:kitchen-co2-source.V a an:Symbol ;
+  an:symbol "V" ; an:latexSymbol "V" ;
+  rdfs:label "Volume of the kitchen"@en , "Volumen de la cocina"@es , "Volumen der Küche"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Volume ; qudt:unit unit:M3 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#volumeM3> .
+
+eqn:kitchen-humidity-source a an:Equation ;
+  rdfs:label "Water vapour source of the gas hob"@en , "Fuente de vapor de agua de la placa de gas"@es , "Wasserdampfquelle des Gaskochfelds"@de ;
+  rdfs:comment "The water vapour of the combustion (0.1266 kg/h per kW) plus the cooking steam (0.296 kg/h per kW), per kW of input, times the share the hood does not capture, per volume, in grams per cubic metre and hour."@en , "El vapor de agua de la combustión (0,1266 kg/h por kW) más el vapor de cocción (0,296 kg/h por kW), por kW de potencia, por la parte que la campana no captura, por volumen, en gramos por metro cúbico y hora."@es , "Der Wasserdampf der Verbrennung (0,1266 kg/h je kW) plus der Kochdampf (0,296 kg/h je kW), je kW Zufuhr, mal der von der Haube nicht erfasste Anteil, je Volumen, in Gramm je Kubikmeter und Stunde."@de ;
+  an:latex "S_{ah} = \\frac{1000\\, (k_w + k_s)\\, P\\, (1 - c)}{V}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>S</mi><mi>ah</mi></msub></ci><apply><divide/><apply><times/><cn>1000</cn><apply><plus/><ci><msub><mi>k</mi><mi>w</mi></msub></ci><ci><msub><mi>k</mi><mi>s</mi></msub></ci></apply><ci>P</ci><apply><minus/><cn>1</cn><ci>c</ci></apply></apply><ci>V</ci></apply></apply></math>" ;
+  an:domain an:GasModel ;
+  an:implementedIn "gas-live.js advance()" ;
+  an:assumption "Both factors are typical figures of the code, not measured."@en , "Ambos factores son cifras típicas del código, no medidas."@es , "Beide Faktoren sind typische Zahlen des Codes, nicht gemessen."@de ;
+  an:validity "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:hasSymbol eqn:kitchen-humidity-source.S_ah , eqn:kitchen-humidity-source.k_w , eqn:kitchen-humidity-source.k_s , eqn:kitchen-humidity-source.P , eqn:kitchen-humidity-source.c , eqn:kitchen-humidity-source.V ;
+  an:output eqn:kitchen-humidity-source.S_ah .
+eqn:kitchen-humidity-source.S_ah a an:Symbol ;
+  an:symbol "S_ah" ; an:latexSymbol "S_{ah}" ;
+  rdfs:label "Absolute humidity source"@en , "Fuente de humedad absoluta"@es , "Quelle der absoluten Feuchte"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind an:ConcentrationRate ; qudt:unit an:GramPerCubicMetrePerHour .
+eqn:kitchen-humidity-source.k_w a an:Symbol ;
+  an:symbol "k_w" ; an:latexSymbol "k_w" ;
+  rdfs:label "Water vapour of the combustion per kW (0.1266 kg/h per kW)"@en , "Vapor de agua de la combustión por kW (0,1266 kg/h por kW)"@es , "Wasserdampf der Verbrennung je kW (0,1266 kg/h je kW)"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:MassFlowRate ; qudt:unit unit:KiloGM-PER-KiloW-HR ;
+  an:value 0.1266 ;
+  an:quantityKindNote "A mass per energy, kg per kWh."@en , "Una masa por energía, kg por kWh."@es , "Eine Masse je Energie, kg je kWh."@de .
+eqn:kitchen-humidity-source.k_s a an:Symbol ;
+  an:symbol "k_s" ; an:latexSymbol "k_s" ;
+  rdfs:label "Cooking steam per kW (0.296 kg/h per kW)"@en , "Vapor de cocción por kW (0,296 kg/h por kW)"@es , "Kochdampf je kW (0,296 kg/h je kW)"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:MassFlowRate ; qudt:unit unit:KiloGM-PER-KiloW-HR ;
+  an:value 0.296 ;
+  an:quantityKindNote "A mass per energy, kg per kWh."@en , "Una masa por energía, kg por kWh."@es , "Eine Masse je Energie, kg je kWh."@de .
+eqn:kitchen-humidity-source.P a an:Symbol ;
+  an:symbol "P" ; an:latexSymbol "P" ;
+  rdfs:label "Heat input of the lit burners"@en , "Potencia térmica de los quemadores encendidos"@es , "Wärmezufuhr der brennenden Brenner"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:KiloW .
+eqn:kitchen-humidity-source.c a an:Symbol ;
+  an:symbol "c" ; an:latexSymbol "c" ;
+  rdfs:label "Capture efficiency of the hood"@en , "Eficiencia de captura de la campana"@es , "Erfassungsgrad der Haube"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS .
+eqn:kitchen-humidity-source.V a an:Symbol ;
+  an:symbol "V" ; an:latexSymbol "V" ;
+  rdfs:label "Volume of the kitchen"@en , "Volumen de la cocina"@es , "Volumen der Küche"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Volume ; qudt:unit unit:M3 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#volumeM3> .
+
+eqn:kitchen-co2-step a an:Equation ;
+  rdfs:label "Exact step of the kitchen CO2"@en , "Paso exacto del CO2 de la cocina"@es , "Exakter Schritt des Küchen-CO2"@de ;
+  rdfs:comment "The solution of dC/dt = S - n (C - C0) over a step: the concentration moves towards the outdoor value C0 (450 ppm) with the rate n and rises by the source S over n."@en , "La solución de dC/dt = S - n (C - C0) en un paso: la concentración se acerca al valor exterior C0 (450 ppm) con la tasa n y sube por la fuente S sobre n."@es , "Die Lösung von dC/dt = S - n (C - C0) über einen Schritt: Die Konzentration nähert sich dem Außenwert C0 (450 ppm) mit der Rate n und steigt um die Quelle S durch n."@de ;
+  an:latex "C_{new} = C_0 + (C - C_0)\\, e^{-n \\Delta t} + \\frac{S}{n} (1 - e^{-n \\Delta t})" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>C</mi><mi>new</mi></msub></ci><apply><plus/><ci><msub><mi>C</mi><mi>0</mi></msub></ci><apply><times/><apply><minus/><ci>C</ci><ci><msub><mi>C</mi><mi>0</mi></msub></ci></apply><apply><exp/><apply><times/><cn>-1</cn><ci>n</ci><ci>Δt</ci></apply></apply></apply><apply><times/><apply><divide/><ci>S</ci><ci>n</ci></apply><apply><minus/><cn>1</cn><apply><exp/><apply><times/><cn>-1</cn><ci>n</ci><ci>Δt</ci></apply></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:GasModel ;
+  an:implementedIn "gas-live.js advance()" ;
+  an:assumption "The step is the exact solution for constant coefficients (an exponential), so a long step is as stable as a short one; the code splits a jump of the clock where a cylinder runs empty."@en , "El paso es la solución exacta con coeficientes constantes (una exponencial), así que un paso largo es tan estable como uno corto; el código parte un salto del reloj donde una bombona se vacía."@es , "Der Schritt ist die exakte Lösung bei konstanten Koeffizienten (eine Exponentialfunktion), ein langer Schritt ist daher so stabil wie ein kurzer; der Code teilt einen Uhrensprung dort, wo eine Flasche leer wird."@de ;
+  an:validity "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:hasSymbol eqn:kitchen-co2-step.C_new , eqn:kitchen-co2-step.C_0 , eqn:kitchen-co2-step.C , eqn:kitchen-co2-step.n , eqn:kitchen-co2-step.Δt , eqn:kitchen-co2-step.S ;
+  an:output eqn:kitchen-co2-step.C_new .
+eqn:kitchen-co2-step.C_new a an:Symbol ;
+  an:symbol "C_new" ; an:latexSymbol "C_{new}" ;
+  rdfs:label "CO2 after the step"@en , "CO2 tras el paso"@es , "CO2 nach dem Schritt"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:VolumeFraction ; qudt:unit unit:PPM .
+eqn:kitchen-co2-step.C_0 a an:Symbol ;
+  an:symbol "C_0" ; an:latexSymbol "C_0" ;
+  rdfs:label "Outdoor CO2 concentration"@en , "Concentración exterior de CO2"@es , "Außen-CO2-Konzentration"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:VolumeFraction ; qudt:unit unit:PPM ;
+  an:valueSource "sys:outdoorCo2Ppm" ;
+  an:value 450 .
+eqn:kitchen-co2-step.C a an:Symbol ;
+  an:symbol "C" ; an:latexSymbol "C" ;
+  rdfs:label "CO2 before the step"@en , "CO2 antes del paso"@es , "CO2 vor dem Schritt"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFraction ; qudt:unit unit:PPM .
+eqn:kitchen-co2-step.n a an:Symbol ;
+  an:symbol "n" ; an:latexSymbol "n" ;
+  rdfs:label "Air change rate"@en , "Tasa de renovación de aire"@es , "Luftwechselrate"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Frequency ; qudt:unit unit:PER-HR .
+eqn:kitchen-co2-step.Δt a an:Symbol ;
+  an:symbol "Δt" ; an:latexSymbol "\\Delta t" ;
+  rdfs:label "Length of the step"@en , "Duración del paso"@es , "Schrittlänge"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Time ; qudt:unit unit:HR .
+eqn:kitchen-co2-step.S a an:Symbol ;
+  an:symbol "S" ; an:latexSymbol "S" ;
+  rdfs:label "CO2 source"@en , "Fuente de CO2"@es , "CO2-Quelle"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind an:ConcentrationRate ; qudt:unit an:PartsPerMillionPerHour .
+
+eqn:kitchen-humidity-step a an:Equation ;
+  rdfs:label "Exact step of the kitchen humidity"@en , "Paso exacto de la humedad de la cocina"@es , "Exakter Schritt der Küchenfeuchte"@de ;
+  rdfs:comment "The same exponential for the absolute humidity: it moves towards the value ah0 of 50 % relative humidity at the room temperature and rises by the source S over n."@en , "La misma exponencial para la humedad absoluta: se acerca al valor ah0 de 50 % de humedad relativa a la temperatura de la habitación y sube por la fuente S sobre n."@es , "Dieselbe Exponentialfunktion für die absolute Feuchte: Sie nähert sich dem Wert ah0 bei 50 % relativer Feuchte der Raumtemperatur und steigt um die Quelle S durch n."@de ;
+  an:latex "ah_{new} = ah_0 + (ah - ah_0)\\, e^{-n \\Delta t} + \\frac{S}{n} (1 - e^{-n \\Delta t})" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>ah</mi><mi>new</mi></msub></ci><apply><plus/><ci><msub><mi>ah</mi><mi>0</mi></msub></ci><apply><times/><apply><minus/><ci>ah</ci><ci><msub><mi>ah</mi><mi>0</mi></msub></ci></apply><apply><exp/><apply><times/><cn>-1</cn><ci>n</ci><ci>Δt</ci></apply></apply></apply><apply><times/><apply><divide/><ci>S</ci><ci>n</ci></apply><apply><minus/><cn>1</cn><apply><exp/><apply><times/><cn>-1</cn><ci>n</ci><ci>Δt</ci></apply></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:GasModel ;
+  an:implementedIn "gas-live.js advance()" ;
+  an:assumption "The step is the exact solution for constant coefficients (an exponential), so a long step is as stable as a short one; the code splits a jump of the clock where a cylinder runs empty."@en , "El paso es la solución exacta con coeficientes constantes (una exponencial), así que un paso largo es tan estable como uno corto; el código parte un salto del reloj donde una bombona se vacía."@es , "Der Schritt ist die exakte Lösung bei konstanten Koeffizienten (eine Exponentialfunktion), ein langer Schritt ist daher so stabil wie ein kurzer; der Code teilt einen Uhrensprung dort, wo eine Flasche leer wird."@de ;
+  an:validity "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:hasSymbol eqn:kitchen-humidity-step.ah_new , eqn:kitchen-humidity-step.ah_0 , eqn:kitchen-humidity-step.ah , eqn:kitchen-humidity-step.n , eqn:kitchen-humidity-step.Δt , eqn:kitchen-humidity-step.S ;
+  an:output eqn:kitchen-humidity-step.ah_new .
+eqn:kitchen-humidity-step.ah_new a an:Symbol ;
+  an:symbol "ah_new" ; an:latexSymbol "ah_{new}" ;
+  rdfs:label "Absolute humidity after the step"@en , "Humedad absoluta tras el paso"@es , "Absolute Feuchte nach dem Schritt"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:MassConcentration ; qudt:unit unit:GM-PER-M3 .
+eqn:kitchen-humidity-step.ah_0 a an:Symbol ;
+  an:symbol "ah_0" ; an:latexSymbol "ah_0" ;
+  rdfs:label "Absolute humidity of 50 % relative humidity at the room temperature"@en , "Humedad absoluta de 50 % de humedad relativa a la temperatura de la habitación"@es , "Absolute Feuchte bei 50 % relativer Feuchte der Raumtemperatur"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassConcentration ; qudt:unit unit:GM-PER-M3 ;
+  an:valueSource "0.5 x saturation vapour density of the room temperature" .
+eqn:kitchen-humidity-step.ah a an:Symbol ;
+  an:symbol "ah" ; an:latexSymbol "ah" ;
+  rdfs:label "Absolute humidity before the step"@en , "Humedad absoluta antes del paso"@es , "Absolute Feuchte vor dem Schritt"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassConcentration ; qudt:unit unit:GM-PER-M3 .
+eqn:kitchen-humidity-step.n a an:Symbol ;
+  an:symbol "n" ; an:latexSymbol "n" ;
+  rdfs:label "Air change rate"@en , "Tasa de renovación de aire"@es , "Luftwechselrate"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Frequency ; qudt:unit unit:PER-HR .
+eqn:kitchen-humidity-step.Δt a an:Symbol ;
+  an:symbol "Δt" ; an:latexSymbol "\\Delta t" ;
+  rdfs:label "Length of the step"@en , "Duración del paso"@es , "Schrittlänge"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Time ; qudt:unit unit:HR .
+eqn:kitchen-humidity-step.S a an:Symbol ;
+  an:symbol "S" ; an:latexSymbol "S" ;
+  rdfs:label "Water vapour source"@en , "Fuente de vapor de agua"@es , "Wasserdampfquelle"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind an:ConcentrationRate ; qudt:unit an:GramPerCubicMetrePerHour .
+
+eqn:saturation-vapour-density a an:Equation ;
+  rdfs:label "Saturation vapour density of air"@en , "Densidad de vapor de saturación del aire"@es , "Sättigungsdampfdichte der Luft"@de ;
+  rdfs:comment "A cubic polynomial fit of the saturation vapour density in grams per cubic metre against the temperature in degrees Celsius."@en , "Un ajuste polinómico cúbico de la densidad de vapor de saturación en gramos por metro cúbico frente a la temperatura en grados Celsius."@es , "Eine kubische Polynomanpassung der Sättigungsdampfdichte in Gramm je Kubikmeter über der Temperatur in Grad Celsius."@de ;
+  an:latex "ah_{sat} = 5.018 + 0.32321\\, T + 8.1847\\cdot 10^{-3} T^2 + 3.1243\\cdot 10^{-4} T^3" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>ah</mi><mi>sat</mi></msub></ci><apply><plus/><cn>5.018</cn><apply><times/><cn>0.32321</cn><ci>T</ci></apply><apply><times/><cn>8.1847e-3</cn><apply><power/><ci>T</ci><cn>2</cn></apply></apply><apply><times/><cn>3.1243e-4</cn><apply><power/><ci>T</ci><cn>3</cn></apply></apply></apply></apply></math>" ;
+  an:domain an:GasModel ;
+  an:implementedIn "gas-live.js satAh()" ;
+  an:assumption "A fit for 0 to 40 C; the coefficients are those of the code."@en , "Un ajuste para 0 a 40 C; los coeficientes son los del código."@es , "Eine Anpassung für 0 bis 40 C; die Koeffizienten sind die des Codes."@de ;
+  an:validity "0 to 40 C."@en , "0 a 40 C."@es , "0 bis 40 C."@de ;
+  an:hasSymbol eqn:saturation-vapour-density.ah_sat , eqn:saturation-vapour-density.T ;
+  an:output eqn:saturation-vapour-density.ah_sat .
+eqn:saturation-vapour-density.ah_sat a an:Symbol ;
+  an:symbol "ah_sat" ; an:latexSymbol "ah_{sat}" ;
+  rdfs:label "Saturation vapour density"@en , "Densidad de vapor de saturación"@es , "Sättigungsdampfdichte"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:MassConcentration ; qudt:unit unit:GM-PER-M3 .
+eqn:saturation-vapour-density.T a an:Symbol ;
+  an:symbol "T" ; an:latexSymbol "T" ;
+  rdfs:label "Air temperature"@en , "Temperatura del aire"@es , "Lufttemperatur"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+
+eqn:kitchen-relative-humidity a an:Equation ;
+  rdfs:label "Relative humidity of the kitchen"@en , "Humedad relativa de la cocina"@es , "Relative Feuchte der Küche"@de ;
+  rdfs:comment "The absolute humidity over the saturation value at the room temperature, in percent, limited to 0 to 100."@en , "La humedad absoluta sobre el valor de saturación a la temperatura de la habitación, en porcentaje, limitada a 0 a 100."@es , "Die absolute Feuchte durch den Sättigungswert bei der Raumtemperatur, in Prozent, auf 0 bis 100 begrenzt."@de ;
+  an:latex "RH = 100\\, \\frac{ah}{ah_{sat}}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>RH</ci><apply><times/><cn>100</cn><apply><divide/><ci>ah</ci><ci><msub><mi>ah</mi><mi>sat</mi></msub></ci></apply></apply></apply></math>" ;
+  an:domain an:GasModel ;
+  an:implementedIn "gas-live.js publish()" ;
+  an:assumption "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:hasSymbol eqn:kitchen-relative-humidity.RH , eqn:kitchen-relative-humidity.ah , eqn:kitchen-relative-humidity.ah_sat ;
+  an:output eqn:kitchen-relative-humidity.RH .
+eqn:kitchen-relative-humidity.RH a an:Symbol ;
+  an:symbol "RH" ; an:latexSymbol "RH" ;
+  rdfs:label "Relative humidity"@en , "Humedad relativa"@es , "Relative Feuchte"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:PERCENT .
+eqn:kitchen-relative-humidity.ah a an:Symbol ;
+  an:symbol "ah" ; an:latexSymbol "ah" ;
+  rdfs:label "Absolute humidity"@en , "Humedad absoluta"@es , "Absolute Feuchte"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassConcentration ; qudt:unit unit:GM-PER-M3 .
+eqn:kitchen-relative-humidity.ah_sat a an:Symbol ;
+  an:symbol "ah_sat" ; an:latexSymbol "ah_{sat}" ;
+  rdfs:label "Saturation vapour density"@en , "Densidad de vapor de saturación"@es , "Sättigungsdampfdichte"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassConcentration ; qudt:unit unit:GM-PER-M3 .
+
+eqn:gas-leak-mass-step a an:Equation ;
+  rdfs:label "Exact step of the propane in the kitchen air"@en , "Paso exacto del propano en el aire de la cocina"@es , "Exakter Schritt des Propans in der Küchenluft"@de ;
+  rdfs:comment "An inside leak mixes into the kitchen: dm/dt = leak - n m, solved exactly over a step. The leak runs only while the solenoid valve is open and the socket live; the detector alarm at 10 % of the lower explosion limit closes the valve (latching)."@en , "Una fuga interior se mezcla con la cocina: dm/dt = fuga - n m, resuelta exactamente en un paso. La fuga corre solo mientras la electroválvula está abierta y la toma con tensión; la alarma del detector al 10 % del límite inferior de explosividad cierra la válvula (con enclavamiento)."@es , "Ein Leck im Innern mischt sich in die Küche: dm/dt = Leck - n m, über einen Schritt exakt gelöst. Das Leck läuft nur, solange das Magnetventil offen und die Dose unter Spannung ist; der Detektoralarm bei 10 % der unteren Explosionsgrenze schließt das Ventil (selbsthaltend)."@de ;
+  an:latex "m_{new} = m\\, e^{-n \\Delta t} + \\frac{q}{n} (1 - e^{-n \\Delta t})" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>m</mi><mi>new</mi></msub></ci><apply><plus/><apply><times/><ci>m</ci><apply><exp/><apply><times/><cn>-1</cn><ci>n</ci><ci>Δt</ci></apply></apply></apply><apply><times/><apply><divide/><ci>q</ci><ci>n</ci></apply><apply><minus/><cn>1</cn><apply><exp/><apply><times/><cn>-1</cn><ci>n</ci><ci>Δt</ci></apply></apply></apply></apply></apply></apply></math>" ;
+  an:domain an:GasModel ;
+  an:implementedIn "gas-live.js advance()" ;
+  an:assumption "The step is the exact solution for constant coefficients (an exponential), so a long step is as stable as a short one; the code splits a jump of the clock where a cylinder runs empty."@en , "El paso es la solución exacta con coeficientes constantes (una exponencial), así que un paso largo es tan estable como uno corto; el código parte un salto del reloj donde una bombona se vacía."@es , "Der Schritt ist die exakte Lösung bei konstanten Koeffizienten (eine Exponentialfunktion), ein langer Schritt ist daher so stabil wie ein kurzer; der Code teilt einen Uhrensprung dort, wo eine Flasche leer wird."@de ;
+  an:validity "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:hasSymbol eqn:gas-leak-mass-step.m_new , eqn:gas-leak-mass-step.m , eqn:gas-leak-mass-step.n , eqn:gas-leak-mass-step.Δt , eqn:gas-leak-mass-step.q ;
+  an:output eqn:gas-leak-mass-step.m_new .
+eqn:gas-leak-mass-step.m_new a an:Symbol ;
+  an:symbol "m_new" ; an:latexSymbol "m_{new}" ;
+  rdfs:label "Propane in the kitchen air after the step"@en , "Propano en el aire de la cocina tras el paso"@es , "Propan in der Küchenluft nach dem Schritt"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:Mass ; qudt:unit unit:KiloGM .
+eqn:gas-leak-mass-step.m a an:Symbol ;
+  an:symbol "m" ; an:latexSymbol "m" ;
+  rdfs:label "Propane in the kitchen air before the step"@en , "Propano en el aire de la cocina antes del paso"@es , "Propan in der Küchenluft vor dem Schritt"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Mass ; qudt:unit unit:KiloGM .
+eqn:gas-leak-mass-step.n a an:Symbol ;
+  an:symbol "n" ; an:latexSymbol "n" ;
+  rdfs:label "Air change rate"@en , "Tasa de renovación de aire"@es , "Luftwechselrate"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Frequency ; qudt:unit unit:PER-HR .
+eqn:gas-leak-mass-step.Δt a an:Symbol ;
+  an:symbol "Δt" ; an:latexSymbol "\\Delta t" ;
+  rdfs:label "Length of the step"@en , "Duración del paso"@es , "Schrittlänge"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Time ; qudt:unit unit:HR .
+eqn:gas-leak-mass-step.q a an:Symbol ;
+  an:symbol "q" ; an:latexSymbol "q" ;
+  rdfs:label "Leak rate (set by the user)"@en , "Caudal de fuga (fijado por el usuario)"@es , "Leckrate (vom Nutzer gesetzt)"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:MassFlowRate ; qudt:unit unit:KiloGM-PER-HR .
+
+eqn:gas-lel-percent a an:Equation ;
+  rdfs:label "Gas concentration in percent of the lower explosion limit"@en , "Concentración de gas en porcentaje del límite inferior de explosividad"@es , "Gaskonzentration in Prozent der unteren Explosionsgrenze"@de ;
+  rdfs:comment "The propane mass in the kitchen air over its gas density and the volume gives the volume fraction; over the lower explosion limit of 1.7 % by volume it is the percentage that the detector reads."@en , "La masa de propano en el aire de la cocina sobre su densidad de gas y el volumen da la fracción en volumen; sobre el límite inferior de explosividad de 1,7 % en volumen es el porcentaje que lee el detector."@es , "Die Propanmasse in der Küchenluft durch ihre Gasdichte und das Volumen ergibt den Volumenanteil; durch die untere Explosionsgrenze von 1,7 Vol.-% ist es der Prozentwert, den der Detektor liest."@de ;
+  an:latex "LEL = 100\\, \\frac{m}{\\rho_g\\, V\\, \\lambda}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci>LEL</ci><apply><times/><cn>100</cn><apply><divide/><ci>m</ci><apply><times/><ci><msub><mi>ρ</mi><mi>g</mi></msub></ci><ci>V</ci><ci>λ</ci></apply></apply></apply></apply></math>" ;
+  an:domain an:GasModel ;
+  an:implementedIn "gas-live.js advance()" ;
+  an:assumption "The gas density 2.019 kg/m3 and the limit 1.7 % are the figures of the code (typical values for propane). Well-mixed box. The detector goes to alarm at 10 %."@en , "La densidad del gas 2,019 kg/m3 y el límite 1,7 % son las cifras del código (valores típicos del propano). Caja bien mezclada. El detector pasa a alarma al 10 %."@es , "Die Gasdichte 2,019 kg/m3 und die Grenze 1,7 % sind die Zahlen des Codes (typische Werte für Propan). Gut durchmischter Kasten. Der Detektor geht bei 10 % in Alarm."@de ;
+  an:validity "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:hasSymbol eqn:gas-lel-percent.LEL , eqn:gas-lel-percent.m , eqn:gas-lel-percent.ρ_g , eqn:gas-lel-percent.V , eqn:gas-lel-percent.λ ;
+  an:output eqn:gas-lel-percent.LEL .
+eqn:gas-lel-percent.LEL a an:Symbol ;
+  an:symbol "LEL" ; an:latexSymbol "LEL" ;
+  rdfs:label "Percent of the lower explosion limit"@en , "Porcentaje del límite inferior de explosividad"@es , "Prozent der unteren Explosionsgrenze"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:PERCENT ;
+  an:valueSource "detector reading sys:kitchenGasLelPct; alarm sys:lelAlarmPct" .
+eqn:gas-lel-percent.m a an:Symbol ;
+  an:symbol "m" ; an:latexSymbol "m" ;
+  rdfs:label "Propane in the kitchen air"@en , "Propano en el aire de la cocina"@es , "Propan in der Küchenluft"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Mass ; qudt:unit unit:KiloGM .
+eqn:gas-lel-percent.ρ_g a an:Symbol ;
+  an:symbol "ρ_g" ; an:latexSymbol "\\rho_g" ;
+  rdfs:label "Density of propane gas"@en , "Densidad del gas propano"@es , "Dichte von Propangas"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:MassDensity ; qudt:unit unit:KiloGM-PER-M3 ;
+  an:value 2.019 .
+eqn:gas-lel-percent.V a an:Symbol ;
+  an:symbol "V" ; an:latexSymbol "V" ;
+  rdfs:label "Volume of the kitchen"@en , "Volumen de la cocina"@es , "Volumen der Küche"@de ;
+  an:role "parameter" ;
+  qudt:hasQuantityKind quantitykind:Volume ; qudt:unit unit:M3 ;
+  an:valueFrom <https://w3id.org/rete/cad/sys#volumeM3> .
+eqn:gas-lel-percent.λ a an:Symbol ;
+  an:symbol "λ" ; an:latexSymbol "\\lambda" ;
+  rdfs:label "Lower explosion limit by volume (1.7 %)"@en , "Límite inferior de explosividad en volumen (1,7 %)"@es , "Untere Explosionsgrenze nach Volumen (1,7 %)"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS ;
+  an:value 0.017 .
+
+eqn:hob-sensible-gain a an:Equation ;
+  rdfs:label "Heat of the hob that stays in the kitchen"@en , "Calor de la placa que queda en la cocina"@es , "Kochfeldwärme, die in der Küche bleibt"@de ;
+  rdfs:comment "0.70 kW of sensible heat per kW of input, times the share the hood does not capture. It is an internal gain of the kitchen in the room heat balance."@en , "0,70 kW de calor sensible por kW de potencia, por la parte que la campana no captura. Es una ganancia interna de la cocina en el balance de calor."@es , "0,70 kW fühlbare Wärme je kW Zufuhr, mal der Anteil, den die Haube nicht erfasst. Sie ist ein innerer Gewinn der Küche in der Wärmebilanz."@de ;
+  an:latex "Q_{hob} = 1000\\, k_h\\, P\\, (1 - c)" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>Q</mi><mi>hob</mi></msub></ci><apply><times/><cn>1000</cn><ci><msub><mi>k</mi><mi>h</mi></msub></ci><ci>P</ci><apply><minus/><cn>1</cn><ci>c</ci></apply></apply></apply></math>" ;
+  an:domain an:RoomThermalModel ;
+  an:implementedIn "gas-live.js app.thermalExtra" ;
+  an:assumption "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:validity "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:hasSymbol eqn:hob-sensible-gain.Q_hob , eqn:hob-sensible-gain.k_h , eqn:hob-sensible-gain.P , eqn:hob-sensible-gain.c ;
+  an:output eqn:hob-sensible-gain.Q_hob .
+eqn:hob-sensible-gain.Q_hob a an:Symbol ;
+  an:symbol "Q_hob" ; an:latexSymbol "Q_{hob}" ;
+  rdfs:label "Heat of the hob into the kitchen"@en , "Calor de la placa hacia la cocina"@es , "Kochfeldwärme in die Küche"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:W .
+eqn:hob-sensible-gain.k_h a an:Symbol ;
+  an:symbol "k_h" ; an:latexSymbol "k_h" ;
+  rdfs:label "Sensible heat per kW of input"@en , "Calor sensible por kW de potencia"@es , "Fühlbare Wärme je kW Zufuhr"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS ;
+  an:value 0.7 .
+eqn:hob-sensible-gain.P a an:Symbol ;
+  an:symbol "P" ; an:latexSymbol "P" ;
+  rdfs:label "Heat input of the lit burners"@en , "Potencia térmica de los quemadores encendidos"@es , "Wärmezufuhr der brennenden Brenner"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:KiloW .
+eqn:hob-sensible-gain.c a an:Symbol ;
+  an:symbol "c" ; an:latexSymbol "c" ;
+  rdfs:label "Capture efficiency of the hood"@en , "Eficiencia de captura de la campana"@es , "Erfassungsgrad der Haube"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ; qudt:unit unit:UNITLESS .
+
+eqn:hood-heat-loss a an:Equation ;
+  rdfs:label "Ventilation heat loss of the extract hood"@en , "Pérdida de calor por ventilación de la campana"@es , "Lüftungswärmeverlust der Dunstabzugshaube"@de ;
+  rdfs:comment "While the hood extracts, the kitchen loses 0.34 Wh per cubic metre and kelvin times the effective flow times the temperature difference, without heat recovery. In the room heat balance it is a ventilation conductance of c times the flow."@en , "Mientras la campana extrae, la cocina pierde 0,34 Wh por metro cúbico y kelvin por el caudal efectivo por la diferencia de temperatura, sin recuperación de calor. En el balance de calor es una conductancia de ventilación de c por el caudal."@es , "Solange die Haube absaugt, verliert die Küche 0,34 Wh je Kubikmeter und Kelvin mal wirksamen Strom mal Temperaturdifferenz, ohne Wärmerückgewinnung. In der Wärmebilanz ist es ein Lüftungsleitwert von c mal Strom."@de ;
+  an:latex "Q_{loss} = \\frac{c\\, Q_{hood}\\, (T_i - T_o)}{3600}" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>Q</mi><mi>loss</mi></msub></ci><apply><divide/><apply><times/><ci>c</ci><ci><msub><mi>Q</mi><mi>hood</mi></msub></ci><apply><minus/><ci><msub><mi>T</mi><mi>i</mi></msub></ci><ci><msub><mi>T</mi><mi>o</mi></msub></ci></apply></apply><cn>3600</cn></apply></apply></math>" ;
+  an:domain an:RoomThermalModel ;
+  an:implementedIn "gas-live.js app.thermalExtra" ;
+  an:assumption "Reported for the day of the hood as heatLossW; zero when the room is not warmer than outdoors."@en , "Se informa para el día de la campana como heatLossW; cero cuando la habitación no está más caliente que el exterior."@es , "Für den Tag der Haube als heatLossW gemeldet; null, wenn der Raum nicht wärmer als außen ist."@de ;
+  an:validity "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:hasSymbol eqn:hood-heat-loss.Q_loss , eqn:hood-heat-loss.c , eqn:hood-heat-loss.Q_hood , eqn:hood-heat-loss.T_i , eqn:hood-heat-loss.T_o ;
+  an:output eqn:hood-heat-loss.Q_loss .
+eqn:hood-heat-loss.Q_loss a an:Symbol ;
+  an:symbol "Q_loss" ; an:latexSymbol "Q_{loss}" ;
+  rdfs:label "Heat loss through the hood"@en , "Pérdida de calor por la campana"@es , "Wärmeverlust durch die Haube"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:HeatFlowRate ; qudt:unit unit:W .
+eqn:hood-heat-loss.c a an:Symbol ;
+  an:symbol "c" ; an:latexSymbol "c" ;
+  rdfs:label "Volumetric heat capacity of air (0.34 Wh/(m3 K))"@en , "Capacidad calorífica volumétrica del aire (0,34 Wh/(m3 K))"@es , "Volumetrische Wärmekapazität der Luft (0,34 Wh/(m3 K))"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:VolumetricHeatCapacity ; qudt:unit unit:J-PER-M3-K ;
+  an:value 1224 .
+eqn:hood-heat-loss.Q_hood a an:Symbol ;
+  an:symbol "Q_hood" ; an:latexSymbol "Q_{hood}" ;
+  rdfs:label "Effective flow of the hood"@en , "Caudal efectivo de la campana"@es , "Wirksamer Strom der Haube"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:VolumeFlowRate ; qudt:unit unit:M3-PER-HR ;
+  an:valueSource "sys:extractM3hByStage of the stage" .
+eqn:hood-heat-loss.T_i a an:Symbol ;
+  an:symbol "T_i" ; an:latexSymbol "T_i" ;
+  rdfs:label "Kitchen air temperature"@en , "Temperatura del aire de la cocina"@es , "Küchenlufttemperatur"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+eqn:hood-heat-loss.T_o a an:Symbol ;
+  an:symbol "T_o" ; an:latexSymbol "T_o" ;
+  rdfs:label "Outdoor air temperature"@en , "Temperatura del aire exterior"@es , "Außenlufttemperatur"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Temperature ; qudt:unit unit:DEG_C .
+
+eqn:roof-runoff-volume a an:Equation ;
+  rdfs:label "Rain water from a downpipe"@en , "Agua de lluvia de un bajante"@es , "Regenwasser eines Fallrohrs"@de ;
+  rdfs:comment "Every downpipe takes half a roof slope, 35.75 m2, with a runoff coefficient of 1: one millimetre of rain on one square metre is one litre, so the volume in litres is the roof area times the rain rate in mm/h times the time in hours."@en , "Cada bajante recoge media vertiente, 35,75 m2, con coeficiente de escorrentía 1: un milímetro de lluvia sobre un metro cuadrado es un litro, así que el volumen en litros es el área de cubierta por la intensidad de lluvia en mm/h por el tiempo en horas."@es , "Jedes Fallrohr nimmt eine halbe Dachfläche auf, 35,75 m2, mit Abflussbeiwert 1: Ein Millimeter Regen auf einem Quadratmeter ist ein Liter, das Volumen in Litern ist also Dachfläche mal Regenrate in mm/h mal Zeit in Stunden."@de ;
+  an:latex "V_r = A_{roof}\\, R\\, \\Delta t" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>V</mi><mi>r</mi></msub></ci><apply><times/><ci><msub><mi>A</mi><mi>roof</mi></msub></ci><ci>R</ci><ci>Δt</ci></apply></apply></math>" ;
+  an:domain an:RainModel ;
+  an:implementedIn "rain-live.js advance()" ;
+  an:assumption "The rain rate is the precipitation of the weather source at the page time; a typical roof area and no losses (runoff coefficient 1), so a simulated figure."@en , "La intensidad de lluvia es la precipitación de la fuente meteorológica en el tiempo de la página; un área de cubierta típica y sin pérdidas (coeficiente de escorrentía 1), por tanto una cifra simulada."@es , "Die Regenrate ist der Niederschlag der Wetterquelle zur Seitenzeit; eine typische Dachfläche und keine Verluste (Abflussbeiwert 1), also eine simulierte Zahl."@de ;
+  an:validity "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:hasSymbol eqn:roof-runoff-volume.V_r , eqn:roof-runoff-volume.A_roof , eqn:roof-runoff-volume.R , eqn:roof-runoff-volume.Δt ;
+  an:output eqn:roof-runoff-volume.V_r .
+eqn:roof-runoff-volume.V_r a an:Symbol ;
+  an:symbol "V_r" ; an:latexSymbol "V_r" ;
+  rdfs:label "Water volume from the roof"@en , "Volumen de agua de la cubierta"@es , "Wasservolumen vom Dach"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:LiquidVolume ; qudt:unit unit:L .
+eqn:roof-runoff-volume.A_roof a an:Symbol ;
+  an:symbol "A_roof" ; an:latexSymbol "A_{roof}" ;
+  rdfs:label "Roof area of one downpipe"@en , "Área de cubierta de un bajante"@es , "Dachfläche eines Fallrohrs"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:Area ; qudt:unit unit:M2 ;
+  an:valueSource "sys:roofAreaM2 of the downpipe" ;
+  an:value 35.75 .
+eqn:roof-runoff-volume.R a an:Symbol ;
+  an:symbol "R" ; an:latexSymbol "R" ;
+  rdfs:label "Rain rate"@en , "Intensidad de lluvia"@es , "Regenrate"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Velocity ; qudt:unit unit:MilliM-PER-HR ;
+  an:valueSource "weather source, sys:wxPrecipitationRate" ;
+  an:quantityKindNote "A depth per time, millimetres per hour."@en , "Una profundidad por tiempo, milímetros por hora."@es , "Eine Tiefe je Zeit, Millimeter je Stunde."@de .
+eqn:roof-runoff-volume.Δt a an:Symbol ;
+  an:symbol "Δt" ; an:latexSymbol "\\Delta t" ;
+  rdfs:label "Length of the step"@en , "Duración del paso"@es , "Schrittlänge"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:Time ; qudt:unit unit:HR .
+
+eqn:rain-barrel-level a an:Equation ;
+  rdfs:label "Fill level of the rain barrel"@en , "Nivel de llenado del barril de lluvia"@es , "Füllstand der Regentonne"@de ;
+  rdfs:comment "While the diverter is on to-barrel the whole downpipe water runs into the barrel; the level cannot exceed the capacity of 250 litres and the excess leaves through the overflow. At 240 litres or more the diverter rule sends the water to the ground."@en , "Mientras el desviador está en to-barrel toda el agua del bajante va al barril; el nivel no puede superar la capacidad de 250 litros y el exceso sale por el rebosadero. Con 240 litros o más la regla del desviador manda el agua al suelo."@es , "Solange die Weiche auf to-barrel steht, läuft das ganze Fallrohrwasser in die Tonne; der Füllstand kann die Kapazität von 250 Litern nicht überschreiten, der Überschuss geht über den Überlauf ab. Ab 240 Litern schickt die Regel der Weiche das Wasser auf den Boden."@de ;
+  an:latex "L_{new} = \\min(L_{cap}, L + V_r)" ;
+  an:contentMathml "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><eq/><ci><msub><mi>L</mi><mi>new</mi></msub></ci><apply><min/><ci><msub><mi>L</mi><mi>cap</mi></msub></ci><apply><plus/><ci>L</ci><ci><msub><mi>V</mi><mi>r</mi></msub></ci></apply></apply></apply></math>" ;
+  an:domain an:RainModel ;
+  an:implementedIn "rain-live.js advance()" ;
+  an:assumption "Nothing evaporates or leaks from the barrel; watering the garden takes litres out separately."@en , "Nada se evapora ni se pierde del barril; regar el jardín saca litros por separado."@es , "Aus der Tonne verdunstet oder leckt nichts; das Gießen des Gartens entnimmt Liter gesondert."@de ;
+  an:validity "SIMULATED on the page clock, with typical values and assumptions, not measured."@en , "SIMULADO con el reloj de la página, con valores típicos y supuestos, no medido."@es , "SIMULIERT auf der Seitenuhr, mit typischen Werten und Annahmen, nicht gemessen."@de ;
+  an:hasSymbol eqn:rain-barrel-level.L_new , eqn:rain-barrel-level.L_cap , eqn:rain-barrel-level.L , eqn:rain-barrel-level.V_r ;
+  an:output eqn:rain-barrel-level.L_new .
+eqn:rain-barrel-level.L_new a an:Symbol ;
+  an:symbol "L_new" ; an:latexSymbol "L_{new}" ;
+  rdfs:label "Barrel content after the step"@en , "Contenido del barril tras el paso"@es , "Tonneninhalt nach dem Schritt"@de ;
+  an:role "output" ;
+  qudt:hasQuantityKind quantitykind:LiquidVolume ; qudt:unit unit:L .
+eqn:rain-barrel-level.L_cap a an:Symbol ;
+  an:symbol "L_cap" ; an:latexSymbol "L_{cap}" ;
+  rdfs:label "Capacity of the barrel"@en , "Capacidad del barril"@es , "Fassungsvermögen der Tonne"@de ;
+  an:role "constant" ;
+  qudt:hasQuantityKind quantitykind:LiquidVolume ; qudt:unit unit:L ;
+  an:valueSource "rain.sizing.barrel.volumeL of the data" ;
+  an:value 250 .
+eqn:rain-barrel-level.L a an:Symbol ;
+  an:symbol "L" ; an:latexSymbol "L" ;
+  rdfs:label "Barrel content before the step"@en , "Contenido del barril antes del paso"@es , "Tonneninhalt vor dem Schritt"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:LiquidVolume ; qudt:unit unit:L .
+eqn:rain-barrel-level.V_r a an:Symbol ;
+  an:symbol "V_r" ; an:latexSymbol "V_r" ;
+  rdfs:label "Water volume from the roof"@en , "Volumen de agua de la cubierta"@es , "Wasservolumen vom Dach"@de ;
+  an:role "input" ;
+  qudt:hasQuantityKind quantitykind:LiquidVolume ; qudt:unit unit:L .

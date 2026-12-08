@@ -72,12 +72,12 @@ const main = async () => {
   const probe = () => ev(() => {
     const a = window.reteBuilding, m = a.minimap, w = a.walk.info(), i = m.info(), p = m.toPoint(w.x, w.y), c = m.canvas, d = c.width / c.clientWidth;
     const px = c.getContext("2d").getImageData(Math.round(p.x * d), Math.round(p.y * d), 1, 1).data;
-    return { w, i, p, px: [...px], d };
+    return { w, i, p, px: [...px], d, shown: w.roomId ? a.i18n.dl("rooms", w.roomId, w.room) : null };   // the walker's room by its model name, the minimap's by the name in the page language
   });
   let s = await probe();
   check(s.i.mode === "walk" && s.i.marker && Math.hypot(s.i.marker.x - s.p.x, s.i.marker.y - s.p.y) < 0.6, "first person: the marker is at toPoint(walker): " + JSON.stringify([s.i.marker, s.p]));
   check(s.px[3] > 200 && s.px[2] > 150 && s.px[0] < 140, "first person: the canvas has the marker's colour at the walker: " + s.px.join());
-  check(s.i.room && s.i.room === s.w.room && s.i.roomId === s.w.roomId, "first person: the room is the walker's room: " + s.i.room + " / " + s.w.room);
+  check(s.i.room && s.i.room === s.shown && s.i.roomId === s.w.roomId, "first person: the room is the walker's room: " + s.i.room + " / " + s.shown + " (model name " + s.w.room + ")");
   const before = s;
   await ev(() => { const a = window.reteBuilding, w = a.walk.info(); a.walk.teleport(w.x + 1.2, w.y + 0.4, { yaw: w.yaw + 1.1 }); });
   await nextFrame(page, fp); await page.waitForTimeout(500);

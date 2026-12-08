@@ -68,6 +68,7 @@ export function initStatusbar() {
     if (st === 'weather') txt = t('Graph: weather');
     else if (st === 'land') txt = t('Graph: land');
     else if (st === 'all') txt = t('Graph: house, services, weather and land merged');
+    else if (st === 'analysis') txt = t('Graph: house, services and analyses');
     else if (st === 'session' || st === 'allsession') { const s = ses(); txt = (st === 'session' ? t('Graph: session · {triples}', { triples: tri(s && s.built ? s.triples : null) }) : t('Graph: merged + session')) + (stale() ? ' · ' + t('stale') : ''); }
     else txt = g ? (g.combined ? t('Graph: house + services · {triples}', { triples: tri(g.triples) }) : t('Graph: house only · {triples}', { triples: tri(g.triples) })) : t('Graph: not loaded yet');
     put($('stGraph'), 'graph', txt);
@@ -93,7 +94,7 @@ export function initStatusbar() {
     if (e.buttons || app.mode !== 'orbit' || (app.viewport && app.viewport.getLayout)) return; hx = e.clientX; hy = e.clientY;   // with the viewport module the 'hover' event says it
     if (hraf) return; hraf = setTimeout(() => {
       hraf = 0; const hit = app.pickAt && app.pickAt(hx, hy); const id = hit ? hit.id : null; if (id === last) return; last = id;
-      const tx = id ? (lang === 'en' ? (app.nodeByGuid.get(id)?.l || (app.svc && app.svc.thingFor(id)?.d.label) || id) : thingName(id)) : '';
+      const tx = id ? thingName(id) : '';
       $('stHover').textContent = tx ? t('Hover: {label}', { label: tx }) : '';
     }, 90);
   });

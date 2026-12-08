@@ -29,7 +29,7 @@
 //   not modelled air through the walls' pores, buoyancy between rooms of different temperature, mixing by turbulent exchange across a large open boundary (so a source stays in its room
 //                unless a flow carries it away), wind shadow of trees and neighbours, the CO2 of the air in the ventilation ducts, the stove's combustion air (taken from outside).
 //
-// API: app.air = { active, state(), flows(), wind(), step(dtSeconds), reset(), occupancy(), setOccupancy(room, n), constants }, event 'air'.
+// API: app.air = { active, state(), flows(), wind(), step(dtSeconds), reset(), setWindPressures(map | null) (optional, off by default: the wind simulation's mean pressure in Pa on each opening replaces the table's wind term), windOverride(), occupancy(), setOccupancy(room, n), constants }, event 'air'.
 import { app } from './app.js';
 import { t, L, dl, fmtNum } from './i18n.js';
 import { esc } from './shared.js';
@@ -112,13 +112,14 @@ export function initAir() {
   };
 
   // ---------- the flows ----------
+  let SIMP = null;   // optional: the mean wind pressure (Pa) on each opening from the wind simulation (app.wind.windowPressures()), set by setWindPressures; null = the table of the data above (the default)
   const S = { C: rooms.map(() => C_OUT), last: null, flows: null, key: null, dirty: true, spill: { active: false, cold: false, under: false }, stoveSince: null, lastReal: 0, warned: false, people: [], sources: [], pub: rooms.map(() => C_OUT) };
   function solveNetwork(w, Tout) {
     const U10 = w.speed, qOf = z => 0.5 * RHO * Math.pow(U10 * Math.pow(Math.max(z, 1) / UREF, ALPHA), 2);
     const Cpmean = (cpOf('facade', w.fromDeg, 0) + cpOf('facade', w.fromDeg, 90) + cpOf('facade', w.fromDeg, 180) + cpOf('facade', w.fromDeg, 270)) / 4;
     const Ti = rooms.map(r => roomT(r.i)), Sr = Ti.map(T => RHO * G * (T - Tout) / (T + K0));
     const ex = [];   // exterior paths: opening or leak
-    for (const o of openings) { const A = areaOf(o); if (A <= 0) continue; const z = o.centreHeightAboveGroundM, cp = cpOf(o.pressureCoefficientTable, w.fromDeg, o.azimuthDeg), cd = o.dischargeCoefficient ?? CD; ex.push({ o, id: o.guid, i: o.i, c: cd * A * Math.sqrt(2 / RHO), z, wind: qOf(z) * cp, A, cd }); }
+    for (const o of openings) { const A = areaOf(o); if (A <= 0) continue; const z = o.centreHeightAboveGroundM, cp = cpOf(o.pressureCoefficientTable, w.fromDeg, o.azimuthDeg), cd = o.dischargeCoefficient ?? CD; ex.push({ o, id: o.guid, i: o.i, c: cd * A * Math.sqrt(2 / RHO), z, wind: SIMP && SIMP[o.guid] != null ? SIMP[o.guid] : qOf(z) * cp, A, cd }); }
     const nOpen = ex.length;
     for (const r of rooms) if (leakCdA[r.i] > 0) ex.push({ leak: true, id: 'leak-' + r.guid, i: r.i, c: leakCdA[r.i] * Math.sqrt(2 / RHO), z: 0, wind: qOf(r.zMid) * Cpmean, A: 0 });
     const cn = conns.map(c => ({ c, a: c.a, b: c.b, k: CD * connArea(c) * Math.sqrt(2 / RHO) })).filter(x => x.k > 0);
@@ -276,9 +277,10 @@ export function initAir() {
   }
   const wind = () => { const w = weatherNow(); return { speed: +w.speed.toFixed(2), fromDeg: Math.round(w.fromDeg), outdoorC: +w.T.toFixed(1), weatherActive: w.active, simulated: w.simulated }; };
   function step(dtSeconds) { const h = (+dtSeconds || 0) / 3600; if (!(h > 0)) return state(); catchUp(true, false); integrate(h, false); return state(); }
-  function reset() { S.C = rooms.map(() => C_OUT); S.dirty = true; S.p = null; S.spill = { active: false, cold: false, under: false }; S.sources = []; S.warned = false; S.last = clock(); publish(true); app.emit('air', { what: 'reset' }); }
+  function reset() { SIMP = null; S.C = rooms.map(() => C_OUT); S.dirty = true; S.p = null; S.spill = { active: false, cold: false, under: false }; S.sources = []; S.warned = false; S.last = clock(); publish(true); app.emit('air', { what: 'reset' }); }
+  function setWindPressures(map) { SIMP = map && Object.keys(map).length ? { ...map } : null; S.dirty = true; S.key = null; scheduleUi(); app.emit('air'); return !!SIMP; }
   const api = {
-    active: true, state, flows, wind, step, reset, rooms: () => rooms.map(r => ({ guid: r.guid, name: nameOf(r.i), volumeM3: r.V })),
+    active: true, state, flows, wind, step, reset, setWindPressures, windOverride: () => !!SIMP, rooms: () => rooms.map(r => ({ guid: r.guid, name: nameOf(r.i), volumeM3: r.V })),
     occupancy: () => Object.fromEntries(rooms.map(r => [r.guid, occ(r.i)])),
     setOccupancy: (room, n) => { const r = rooms.find(x => x.guid === room || x.label === room || nameOf(x.i) === room); if (!r) throw new Error('No room "' + room + '".'); catchUp(true, true); SV().setValue('room-occupancy', r.guid, +n); touch(); return occ(r.i); },
     formulas: () => FORMULAS, constants: { rho: RHO, cd: CD, windProfileAlpha: ALPHA, co2PerPersonM3h: CO2_PERSON, outdoorCo2Ppm: C_OUT, leakageReferencePa: 4 }, simulated: true,

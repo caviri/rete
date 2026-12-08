@@ -14,7 +14,7 @@ export default {
     'Ventilation unit: {state}': 'Ventilación: {state}', 'running': 'en marcha', 'hood: {stage}': 'campana: {stage}',
     'Propane service': 'Servicio de propano', 'Simulated: the propane installation of the kitchen (two cylinders, no gas meter in the data).': 'Simulado: la instalación de propano de la cocina (dos botellas, sin contador de gas en los datos).',
     'Appliances burning': 'Aparatos encendidos', 'burner {n}': 'fuego {n}', 'Cylinders': 'Botellas', 'Solenoid valve': 'Electroválvula', 'Gas detector': 'Detector de gas',
-    'of the lower explosion limit': 'del límite inferior de explosividad', 'Leak': 'Fuga', 'Gas alarm: the solenoid valve is closed and the burners are out. Open a window.': 'Alarma de gas: la electroválvula está cerrada y los fuegos apagados. Abra una ventana.',
+    'of the lower explosion limit': 'del límite inferior de explosividad', 'Leak': 'Fuga', 'Gas alarm: the solenoid valve is closed and the burners are out. Open a window.': 'Alarma de gas: la electroválvula está cerrada y los fuegos apagados. Abre una ventana.',
     'Propane today': 'Propano hoy',
   },
   de: {

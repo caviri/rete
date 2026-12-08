@@ -298,7 +298,7 @@ const main = async () => {
 
   // ---- 9b. the stone path: a loop round the house, irregular stones on free ground, meeting the front path, the doormat and the deck, on the ground's height; one draw call
   {
-    const pdat = await ev(() => { const A = window.reteBuilding; return { path: A.facade.path(), obst: A.facade.obstacles(), pool: A.systems.pool && A.systems.pool.footprint, kc: A.systems.services.keepClear, gz: A.ground ? A.ground.position.z : -0.03, land: !!(A.land && A.land.h),
+    const pdat = await ev(() => { const A = window.reteBuilding; return { hole: A.terrainHole && A.terrainHole.rect, path: A.facade.path(), obst: A.facade.obstacles(), pool: A.systems.pool && A.systems.pool.footprint, kc: A.systems.services.keepClear, gz: A.ground ? A.ground.position.z : -0.03, land: !!(A.land && A.land.h),
       porch: (A.walkSurfaces ? A.walkSurfaces.list : []).filter((s) => /^porch-/.test(s.id) && s.box).map((s) => ({ id: s.id, x0: s.box[0], y0: s.box[1], x1: s.box[2], y1: s.box[3] })) }; });
     const PS = pdat.path.stones, HB = D.HB, box2 = (a) => ({ x0: Math.min(...a.map((p) => p[0])), x1: Math.max(...a.map((p) => p[0])), y0: Math.min(...a.map((p) => p[1])), y1: Math.max(...a.map((p) => p[1])) });
     const inR = (p, r, m = 0) => p[0] > r.x0 - m && p[0] < r.x1 + m && p[1] > r.y0 - m && p[1] < r.y1 + m;
@@ -328,18 +328,28 @@ const main = async () => {
     }
     check(overlaps === 0, "no two stones overlap: " + overlaps);
     // a loop: the stones and the deck form one chain (gaps under 25 cm), and every point of the loop 1.15 m from the walls is on a stone or the deck
-    const nodes = PS.map((s) => ({ x: s.x, y: s.y, R: s.R })), N = nodes.length, par = nodes.map((_, i) => i), find = (i) => (par[i] === i ? i : (par[i] = find(par[i])));
+    const J2 = JSON.stringify, nodes = PS.map((s) => ({ x: s.x, y: s.y, R: s.R })), N = nodes.length, par = nodes.map((_, i) => i), find = (i) => (par[i] === i ? i : (par[i] = find(par[i])));
     for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) if (Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y) - nodes[i].R - nodes[j].R <= 0.25) par[find(i)] = find(j);
     // the deck has a step round its open sides (0.3 m): the chain is joined by the deck and its step
     const deckNear = (i) => deck.some((d) => dRect([nodes[i].x, nodes[i].y], { x0: d.x0 - 0.3, x1: d.x1 + 0.3, y0: d.y0 - 0.3, y1: d.y1 }) - nodes[i].R <= 0.25), comps = new Set(nodes.map((_, i) => find(i)));
     const viaDeck = new Set(); nodes.forEach((_, i) => { if (deckNear(i)) viaDeck.add(find(i)); });
     check(comps.size - [...comps].filter((c) => viaDeck.has(c)).length === 0 && viaDeck.size <= 2 && viaDeck.size >= 1, "the stones form one band that is joined by the deck (a loop): components " + comps.size + ", touching the deck " + viaDeck.size);
-    let uncovered = 0; const loopPts = [], W_ = HB.x1 - HB.x0, H_ = HB.y1 - HB.y0, d1_ = 1.15;
+    let uncovered = 0, detour = 0; const loopPts = [], W_ = HB.x1 - HB.x0, H_ = HB.y1 - HB.y0, d1_ = 1.15;
     for (let t = 0; t <= 1; t += 1 / 220) { const L = 2 * (W_ + H_) + 2 * Math.PI * d1_; let s = t * L, x, y;
       const segs = [[W_, (u) => [HB.x0 + u, HB.y0 - d1_]], [d1_ * Math.PI / 2, (u) => [HB.x1 + d1_ * Math.sin(u / d1_), HB.y0 - d1_ * Math.cos(u / d1_)]], [H_, (u) => [HB.x1 + d1_, HB.y0 + u]], [d1_ * Math.PI / 2, (u) => [HB.x1 + d1_ * Math.cos(u / d1_), HB.y1 + d1_ * Math.sin(u / d1_)]], [W_, (u) => [HB.x1 - u, HB.y1 + d1_]], [d1_ * Math.PI / 2, (u) => [HB.x0 - d1_ * Math.sin(u / d1_), HB.y1 + d1_ * Math.cos(u / d1_)]], [H_, (u) => [HB.x0 - d1_, HB.y1 - u]], [d1_ * Math.PI / 2, (u) => [HB.x0 - d1_ * Math.cos(u / d1_), HB.y0 - d1_ * Math.sin(u / d1_)]]];
       for (const [len, f] of segs) { if (s <= len) { [x, y] = f(s); break; } s -= len; } if (x == null) continue; loopPts.push([x, y]);
+      // the ring is rerouted round the open stairwell of the outside cellar stair (land data 2026-12-07, garden.reroute): along the east wall, where the 1.15 m loop would cross the stairwell and
+      // the detour, the ring is checked below; the rest of the loop is as before
+      const H = pdat.hole, inDetour = H && x >= HB.x1 && y > H[1] - 2.7 && y < H[3] + 2.7;
+      if (inDetour) { detour++; continue; }
       if (!(PS.some((q) => Math.hypot(q.x - x, q.y - y) <= q.R + 0.3) || deck.some((d) => inR([x, y], d, 0.35)))) uncovered++; }
-    check(uncovered <= 3, "the loop 1.15 m from the walls is on stones or the deck all the way round (corners included): uncovered samples " + uncovered + " of " + loopPts.length);
+    check(uncovered <= 3, "the loop 1.15 m from the walls is on stones or the deck all the way round except where it is rerouted round the cellar stairwell (corners included): uncovered samples " + uncovered + " of " + (loopPts.length - detour));
+    {   // the rerouted part: stones on the stairwell's south, east and north sides, none in it or within 0.5 m of it, and the loop around it is one chain (the band check above)
+      const H = pdat.hole;
+      check(!!H && detour >= 6 && detour <= 60, "the stairwell rectangle is known and the loop samples it replaces are a short stretch: " + JSON.stringify([H, detour]));
+      const side = (f) => PS.filter(f).length;
+      check(H && side((q) => q.x > H[2] + 0.2 && q.y > H[1] - 0.3 && q.y < H[3] + 0.3) >= 2 && side((q) => q.y < H[1] - 0.3 && q.x > H[0] && q.x < H[2] + 0.5) >= 4 && side((q) => q.y > H[3] + 0.3 && q.x > H[0] && q.x < H[2] + 0.5) >= 4 && PS.every((q) => !(q.x > H[0] - 0.5 && q.x < H[2] + 0.5 && q.y > H[1] - 0.5 && q.y < H[3] + 0.5)), "stones go round the stairwell on its south, east and north sides and none lies within 0.5 m of it: " + J2(H && [side((q) => q.x > H[2] + 0.2 && q.y > H[1] - 0.3 && q.y < H[3] + 0.3), side((q) => q.y < H[1] - 0.3 && q.x > H[0] && q.x < H[2] + 0.5), side((q) => q.y > H[3] + 0.3 && q.x > H[0] && q.x < H[2] + 0.5)]));
+    }
     // meets the front path (its centre line from the data), the doormat and the deck within 15 cm
     const kp = pdat.kc.path, gapPoly = (s, f) => Math.min(...s.verts.map((v) => f(v)));
     const dSeg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t); };

@@ -40,7 +40,7 @@ export function initPoolUi(model) {
         ${row(t('Valve position'), `<select id="poolValve" aria-label="${esc(t('Valve position'))}">${['filter', 'backwash', 'rinse', 'waste', 'recirculate', 'closed'].map(v => opt(v, v, s.valve)).join('')}</select>`)}
         ${row(t('Lights'), `<select id="poolLights" aria-label="${esc(t('Lights'))}">${opt('auto', 'auto', set.lights)}${opt('on', 'on', set.lights)}${opt('off', 'off', set.lights)}</select>`)}
         ${row(t('Pool season'), `<select id="poolSeason" aria-label="${esc(t('Pool season'))}">${opt('season', 'May to September', set.season)}${opt('all', 'all year', set.season)}${opt('off', 'off', set.season)}</select>`)}
-        <div class="bar"><button class="btn sm" type="button" id="poolRd">${esc(t('Readings'))}</button><button class="btn sm" type="button" id="poolBw">${esc(t('Backwash now'))}</button><button class="btn sm" type="button" id="poolFill">${esc(t('Fill'))}</button>
+        <div class="bar"><button class="btn sm" type="button" id="poolRd">${esc(t('Readings'))}</button><button class="btn sm" type="button" id="poolBw">${esc(t('Backwash now'))}</button><button class="btn sm" type="button" id="poolFill">${esc(t('Fill the pool'))}</button>
           <label><input type="checkbox" id="poolAuto"${set.autoFill !== false ? ' checked' : ''}> ${esc(t('Auto-fill'))}</label></div>
       </div>
       <div class="pool-cmp"><div class="bar"><button class="btn sm" type="button" id="poolCmp">${esc(t('Cover: open against closed overnight'))}</button></div>

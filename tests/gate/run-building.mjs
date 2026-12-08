@@ -16,7 +16,7 @@ const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith("--" + k
 const GL = process.env.FZK_GL || "gpu"; process.env.FZK_GL = GL;
 const ONLY = arg("only", "").split(",").filter(Boolean), PORT = +arg("port", "8170"), WORKERS = +arg("workers", "2");
 // alone: frame times, motion, and the queries' time bound (relative to a calibration query, but a neighbour's load slows the long queries more than the short one)
-const ALONE = new Set(["check_building_look", "check_building_steps", "check_building_swim", "check_building_stairs", "check_building_extras", "check_building_year", "check_building_queries", "check_building_tools"]);
+const ALONE = new Set(["check_building_wind", "check_building_wind_solver", "check_building_look", "check_building_steps", "check_building_swim", "check_building_stairs", "check_building_extras", "check_building_year", "check_building_queries", "check_building_tools"]);
 const list = BUILDING_CHECKS.filter(([n]) => !ONLY.length || ONLY.some((o) => n === o || n === "check_building_" + o));
 if (!list.length) { console.error("no check matches --only=" + ONLY.join(",")); process.exit(2); }
 

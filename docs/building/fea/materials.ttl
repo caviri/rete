@@ -1,0 +1,193 @@
+# The analysis property table of the FZK-Haus viewer: for each material of the house and services data that an analysis needs, the class it is ASSUMED to be
+# and the mechanical properties of that class. Densities and thermal conductivities are NOT here: they are in the services data (sys:Material) and are read from there.
+# Every value says where it comes from (an:origin):
+#   an:StandardClassValue  the tabulated value of a named class in a named standard (dcterms:source says which); only where the number is certain
+#   an:TypicalValue        a typical textbook order of magnitude, no citation
+#   an:AssumedValue        an assumption of this page, no citation
+# The class itself is an assumption unless the data names it (an:classOrigin). Nothing here is a measured value or a product datum.
+# Built into fea/analysis.rete by fea/build.sh. To add a material or a class see docs/building/README.md, "Finite element analysis".
+@prefix an: <https://w3id.org/rete/cad/analysis#> .
+@prefix amat: <https://w3id.org/rete/cad/analysis/material/> .
+@prefix s: <https://w3id.org/rete/cad/fzk-haus/sys/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+@prefix quantitykind: <http://qudt.org/vocab/quantitykind/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# ---------- which class each material of the data is taken to be ----------
+
+s:mat-timber-softwood-c24 an:assumedClass amat:C24 ; an:alternativeClass amat:C16 , amat:C30 , amat:GL24h ;
+  an:classOrigin an:FromData ;
+  an:classReason "The data names the strength class of the roof timber: C24 (the IFC has the members, the class is the data's assumption)."@en ,
+    "Los datos nombran la clase resistente de la madera de la cubierta: C24 (el IFC tiene las piezas, la clase es una hipótesis de los datos)."@es ,
+    "Die Daten nennen die Festigkeitsklasse des Dachholzes: C24 (das IFC enthält die Bauteile, die Klasse ist eine Annahme der Daten)."@de .
+
+s:mat-concrete-rc-c25-30 an:assumedClass amat:C25-30 ; an:alternativeClass amat:C20-25 , amat:C30-37 ;
+  an:classOrigin an:FromData ;
+  an:classReason "The data names the concrete class of slabs, beams and ring beams: C25/30."@en ,
+    "Los datos nombran la clase de hormigón de losas, vigas y zunchos: C25/30."@es ,
+    "Die Daten nennen die Betonklasse der Decken, Balken und Ringanker: C25/30."@de .
+
+s:mat-concrete-wu-c25-30 an:assumedClass amat:C25-30 ; an:alternativeClass amat:C20-25 , amat:C30-37 ;
+  an:classOrigin an:FromData ;
+  an:classReason "The designed cellar is water-resisting reinforced concrete C25/30 in the data."@en ,
+    "El sótano proyectado es de hormigón armado impermeable C25/30 según los datos."@es ,
+    "Der geplante Keller ist laut Daten aus wasserundurchlässigem Stahlbeton C25/30."@de .
+
+s:mat-block-lightweight-concrete an:assumedClass amat:LAC4-masonry ;
+  an:classOrigin an:AssumedValue ;
+  an:classReason "The IFC says lightweight concrete (Leichtbeton); the data assumes blocks of compressive strength class 4 in lightweight mortar. The masonry is taken as one homogeneous material."@en ,
+    "El IFC dice hormigón ligero (Leichtbeton); los datos suponen bloques de clase de resistencia a compresión 4 con mortero ligero. La fábrica se toma como un material homogéneo."@es ,
+    "Das IFC nennt Leichtbeton; die Daten nehmen Steine der Druckfestigkeitsklasse 4 in Leichtmörtel an. Das Mauerwerk wird als ein homogener Baustoff betrachtet."@de .
+
+s:mat-steel-s235 an:assumedClass amat:S235 ;
+  an:classOrigin an:FromData ;
+  an:classReason "The data names the steel of the wind bracing: S235."@en , "Los datos nombran el acero del arriostramiento: S235."@es , "Die Daten nennen den Stahl der Windrispen: S235."@de .
+
+s:mat-insulation-xps an:assumedClass amat:XPS-300 ;
+  an:classOrigin an:FromData ;
+  an:classReason "The data gives the board's compressive stress class CS(10)300; its stiffness under the ground slab is an assumption."@en ,
+    "Los datos dan la clase de tensión de compresión CS(10)300 de la plancha; su rigidez bajo la solera es una hipótesis."@es ,
+    "Die Daten nennen die Druckspannungsklasse CS(10)300 der Platte; ihre Steifigkeit unter der Bodenplatte ist eine Annahme."@de .
+
+s:mat-soil-sand-gravel an:assumedClass amat:soil-sand-gravel ;
+  an:classOrigin an:AssumedValue ;
+  an:classReason "The data assumes sand and gravel with a design bearing resistance of 200 kN/m2; there is no ground investigation."@en ,
+    "Los datos suponen arena y grava con una resistencia de cálculo de 200 kN/m2; no hay estudio geotécnico."@es ,
+    "Die Daten nehmen Sand und Kies mit einem Bemessungswert des Sohlwiderstands von 200 kN/m2 an; ein Baugrundgutachten gibt es nicht."@de .
+
+# ---------- the classes ----------
+# Timber: an orthotropic material. The frame elements use the stiffness along the grain (E0,mean) and the mean shear modulus; nothing in the model loads timber across
+# the grain. Mean stiffness, characteristic strength: the stiffness is for deflections, the strength only for the ratio "stress / characteristic strength".
+
+amat:C24 a an:MaterialClass ; an:family "softwood, strength graded" ;
+  rdfs:label "Softwood C24"@en , "Madera de conífera C24"@es , "Nadelholz C24"@de ;
+  an:simplification "Orthotropic timber is used along the grain only: E0,mean and G,mean in beam elements; no creep, no moisture or load duration factors."@en ,
+    "La madera ortótropa se usa solo en la dirección de la fibra: E0,mean y G,mean en elementos de barra; sin fluencia ni factores de humedad o duración de la carga."@es ,
+    "Das orthotrope Holz wird nur in Faserrichtung verwendet: E0,mean und G,mean in Stabelementen; kein Kriechen, keine Feuchte- oder Lasteinwirkungsdauerbeiwerte."@de ;
+  an:hasPropertyValue amat:C24.E , amat:C24.G , amat:C24.fk , amat:C24.fc , amat:C24.fv , amat:C24.E90 .
+amat:C24.E a an:PropertyValue ; an:property an:youngsModulus ; qudt:numericValue 11000 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ModulusOfElasticity ; an:origin an:StandardClassValue ; dcterms:source "EN 338, class C24: E0,mean" .
+amat:C24.G a an:PropertyValue ; an:property an:shearModulus ; qudt:numericValue 690 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ShearModulus ; an:origin an:StandardClassValue ; dcterms:source "EN 338, class C24: G,mean" .
+amat:C24.fk a an:PropertyValue ; an:property an:characteristicStrength ; an:strengthKind "bending" ; qudt:numericValue 24 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:Stress ; an:origin an:StandardClassValue ; dcterms:source "EN 338, class C24: fm,k" .
+amat:C24.fc a an:PropertyValue ; an:property an:compressiveStrength ; qudt:numericValue 21 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:Stress ; an:origin an:StandardClassValue ; dcterms:source "EN 338, class C24: fc,0,k" .
+amat:C24.fv a an:PropertyValue ; an:property an:shearStrength ; qudt:numericValue 4 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ShearStress ; an:origin an:StandardClassValue ; dcterms:source "EN 338, class C24: fv,k" .
+amat:C24.E90 a an:PropertyValue ; an:property an:youngsModulusAcross ; qudt:numericValue 370 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ModulusOfElasticity ; an:origin an:StandardClassValue ; dcterms:source "EN 338, class C24: E90,mean" ;
+  an:note "Listed to show the orthotropy; no element uses it."@en , "Se indica para mostrar la ortotropía; ningún elemento lo usa."@es , "Zur Darstellung der Orthotropie aufgeführt; kein Element verwendet ihn."@de .
+
+amat:C16 a an:MaterialClass ; an:family "softwood, strength graded" ;
+  rdfs:label "Softwood C16"@en , "Madera de conífera C16"@es , "Nadelholz C16"@de ;
+  an:hasPropertyValue amat:C16.E , amat:C16.G , amat:C16.fk .
+amat:C16.E a an:PropertyValue ; an:property an:youngsModulus ; qudt:numericValue 8000 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ModulusOfElasticity ; an:origin an:StandardClassValue ; dcterms:source "EN 338, class C16: E0,mean" .
+amat:C16.G a an:PropertyValue ; an:property an:shearModulus ; qudt:numericValue 500 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ShearModulus ; an:origin an:StandardClassValue ; dcterms:source "EN 338, class C16: G,mean" .
+amat:C16.fk a an:PropertyValue ; an:property an:characteristicStrength ; an:strengthKind "bending" ; qudt:numericValue 16 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:Stress ; an:origin an:StandardClassValue ; dcterms:source "EN 338, class C16: fm,k" .
+
+amat:C30 a an:MaterialClass ; an:family "softwood, strength graded" ;
+  rdfs:label "Softwood C30"@en , "Madera de conífera C30"@es , "Nadelholz C30"@de ;
+  an:hasPropertyValue amat:C30.E , amat:C30.G , amat:C30.fk .
+amat:C30.E a an:PropertyValue ; an:property an:youngsModulus ; qudt:numericValue 12000 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ModulusOfElasticity ; an:origin an:StandardClassValue ; dcterms:source "EN 338, class C30: E0,mean" .
+amat:C30.G a an:PropertyValue ; an:property an:shearModulus ; qudt:numericValue 750 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ShearModulus ; an:origin an:StandardClassValue ; dcterms:source "EN 338, class C30: G,mean" .
+amat:C30.fk a an:PropertyValue ; an:property an:characteristicStrength ; an:strengthKind "bending" ; qudt:numericValue 30 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:Stress ; an:origin an:StandardClassValue ; dcterms:source "EN 338, class C30: fm,k" .
+
+amat:GL24h a an:MaterialClass ; an:family "glued laminated timber" ;
+  rdfs:label "Glulam GL24h"@en , "Madera laminada encolada GL24h"@es , "Brettschichtholz GL24h"@de ;
+  an:hasPropertyValue amat:GL24h.E , amat:GL24h.G , amat:GL24h.fk .
+amat:GL24h.E a an:PropertyValue ; an:property an:youngsModulus ; qudt:numericValue 11500 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ModulusOfElasticity ; an:origin an:StandardClassValue ; dcterms:source "EN 14080, class GL24h: E0,g,mean" .
+amat:GL24h.G a an:PropertyValue ; an:property an:shearModulus ; qudt:numericValue 650 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ShearModulus ; an:origin an:StandardClassValue ; dcterms:source "EN 14080, class GL24h: Gg,mean" .
+amat:GL24h.fk a an:PropertyValue ; an:property an:characteristicStrength ; an:strengthKind "bending" ; qudt:numericValue 24 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:Stress ; an:origin an:StandardClassValue ; dcterms:source "EN 14080, class GL24h: fm,g,k" .
+
+# Concrete: isotropic, linear, the UNCRACKED gross section (reinforcement not counted). A cracked slab or beam is softer: an:stiffnessFactor (1 by default) scales E
+# for a what-if. "Stress / characteristic strength" in compression uses fck; the bending tension of the uncracked section against fctm only indicates cracking.
+
+amat:C25-30 a an:MaterialClass ; an:family "normal weight concrete" ;
+  rdfs:label "Concrete C25/30"@en , "Hormigón C25/30"@es , "Beton C25/30"@de ;
+  an:simplification "Isotropic and linear with the mean modulus Ecm on the uncracked gross section; reinforcement, cracking, creep and shrinkage are not modelled. A stiffness factor below 1 imitates cracking as a what-if."@en ,
+    "Isótropo y lineal con el módulo medio Ecm sobre la sección bruta sin fisurar; no se modelan la armadura, la fisuración, la fluencia ni la retracción. Un factor de rigidez menor que 1 imita la fisuración como hipótesis."@es ,
+    "Isotrop und linear mit dem mittleren Modul Ecm am ungerissenen Bruttoquerschnitt; Bewehrung, Rissbildung, Kriechen und Schwinden werden nicht abgebildet. Ein Steifigkeitsfaktor unter 1 ahmt die Rissbildung als Variante nach."@de ;
+  an:hasPropertyValue amat:C25-30.E , amat:C25-30.nu , amat:C25-30.fk , amat:C25-30.ft , amat:C25-30.kE .
+amat:C25-30.E a an:PropertyValue ; an:property an:youngsModulus ; qudt:numericValue 31000 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ModulusOfElasticity ; an:origin an:StandardClassValue ; dcterms:source "EN 1992-1-1, table 3.1, C25/30: Ecm" .
+amat:C25-30.nu a an:PropertyValue ; an:property an:poissonRatio ; qudt:numericValue 0.2 ; qudt:unit unit:UNITLESS ; qudt:hasQuantityKind quantitykind:PoissonRatio ; an:origin an:StandardClassValue ; dcterms:source "EN 1992-1-1, 3.1.3: uncracked concrete" .
+amat:C25-30.fk a an:PropertyValue ; an:property an:characteristicStrength ; an:strengthKind "compression" ; qudt:numericValue 25 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:Stress ; an:origin an:StandardClassValue ; dcterms:source "EN 1992-1-1, table 3.1, C25/30: fck" .
+amat:C25-30.ft a an:PropertyValue ; an:property an:tensileStrength ; qudt:numericValue 2.6 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:Stress ; an:origin an:StandardClassValue ; dcterms:source "EN 1992-1-1, table 3.1, C25/30: fctm" .
+amat:C25-30.kE a an:PropertyValue ; an:property an:stiffnessFactor ; qudt:numericValue 1 ; qudt:unit unit:UNITLESS ; qudt:hasQuantityKind quantitykind:DimensionlessRatio ; an:origin an:AssumedValue ;
+  an:note "1 = uncracked. Cracked members in bending are often taken at roughly a third to a half of the gross stiffness; that range is a typical order, not a rule."@en ,
+    "1 = sin fisurar. Las piezas fisuradas a flexión suelen tomarse con aproximadamente un tercio a la mitad de la rigidez bruta; ese rango es un orden típico, no una regla."@es ,
+    "1 = ungerissen. Gerissene Biegebauteile werden oft mit etwa einem Drittel bis der Hälfte der Bruttosteifigkeit angesetzt; dieser Bereich ist eine typische Größenordnung, keine Regel."@de .
+
+amat:C20-25 a an:MaterialClass ; an:family "normal weight concrete" ;
+  rdfs:label "Concrete C20/25"@en , "Hormigón C20/25"@es , "Beton C20/25"@de ;
+  an:hasPropertyValue amat:C20-25.E , amat:C20-25.nu , amat:C20-25.fk , amat:C20-25.ft , amat:C20-25.kE .
+amat:C20-25.E a an:PropertyValue ; an:property an:youngsModulus ; qudt:numericValue 30000 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ModulusOfElasticity ; an:origin an:StandardClassValue ; dcterms:source "EN 1992-1-1, table 3.1, C20/25: Ecm" .
+amat:C20-25.nu a an:PropertyValue ; an:property an:poissonRatio ; qudt:numericValue 0.2 ; qudt:unit unit:UNITLESS ; qudt:hasQuantityKind quantitykind:PoissonRatio ; an:origin an:StandardClassValue ; dcterms:source "EN 1992-1-1, 3.1.3: uncracked concrete" .
+amat:C20-25.fk a an:PropertyValue ; an:property an:characteristicStrength ; an:strengthKind "compression" ; qudt:numericValue 20 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:Stress ; an:origin an:StandardClassValue ; dcterms:source "EN 1992-1-1, table 3.1, C20/25: fck" .
+amat:C20-25.ft a an:PropertyValue ; an:property an:tensileStrength ; qudt:numericValue 2.2 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:Stress ; an:origin an:StandardClassValue ; dcterms:source "EN 1992-1-1, table 3.1, C20/25: fctm" .
+amat:C20-25.kE a an:PropertyValue ; an:property an:stiffnessFactor ; qudt:numericValue 1 ; qudt:unit unit:UNITLESS ; qudt:hasQuantityKind quantitykind:DimensionlessRatio ; an:origin an:AssumedValue .
+
+amat:C30-37 a an:MaterialClass ; an:family "normal weight concrete" ;
+  rdfs:label "Concrete C30/37"@en , "Hormigón C30/37"@es , "Beton C30/37"@de ;
+  an:hasPropertyValue amat:C30-37.E , amat:C30-37.nu , amat:C30-37.fk , amat:C30-37.ft , amat:C30-37.kE .
+amat:C30-37.E a an:PropertyValue ; an:property an:youngsModulus ; qudt:numericValue 33000 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ModulusOfElasticity ; an:origin an:StandardClassValue ; dcterms:source "EN 1992-1-1, table 3.1, C30/37: Ecm" .
+amat:C30-37.nu a an:PropertyValue ; an:property an:poissonRatio ; qudt:numericValue 0.2 ; qudt:unit unit:UNITLESS ; qudt:hasQuantityKind quantitykind:PoissonRatio ; an:origin an:StandardClassValue ; dcterms:source "EN 1992-1-1, 3.1.3: uncracked concrete" .
+amat:C30-37.fk a an:PropertyValue ; an:property an:characteristicStrength ; an:strengthKind "compression" ; qudt:numericValue 30 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:Stress ; an:origin an:StandardClassValue ; dcterms:source "EN 1992-1-1, table 3.1, C30/37: fck" .
+amat:C30-37.ft a an:PropertyValue ; an:property an:tensileStrength ; qudt:numericValue 2.9 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:Stress ; an:origin an:StandardClassValue ; dcterms:source "EN 1992-1-1, table 3.1, C30/37: fctm" .
+amat:C30-37.kE a an:PropertyValue ; an:property an:stiffnessFactor ; qudt:numericValue 1 ; qudt:unit unit:UNITLESS ; qudt:hasQuantityKind quantitykind:DimensionlessRatio ; an:origin an:AssumedValue .
+
+# Masonry of lightweight concrete blocks: blocks and mortar joints as ONE homogeneous isotropic material, loaded only along the wall's height (walls are vertical line
+# supports in the model). Both numbers are assumptions of the order usual for low-strength block masonry; they are not from a table.
+
+amat:LAC4-masonry a an:MaterialClass ; an:family "masonry, lightweight concrete blocks" ;
+  rdfs:label "Lightweight concrete block masonry, block class 4 (assumed)"@en , "Fábrica de bloques de hormigón ligero, bloque de clase 4 (supuesta)"@es , "Mauerwerk aus Leichtbetonsteinen, Steinfestigkeitsklasse 4 (angenommen)"@de ;
+  an:simplification "Units and joints homogenised, isotropic, linear; only vertical compression is modelled, no bending, no shear wall action, no buckling."@en ,
+    "Piezas y juntas homogeneizadas, isótropo, lineal; solo se modela la compresión vertical, sin flexión, sin acción de muro a cortante, sin pandeo."@es ,
+    "Steine und Fugen homogenisiert, isotrop, linear; nur vertikaler Druck wird abgebildet, keine Biegung, keine Scheibenwirkung, kein Knicken."@de ;
+  an:hasPropertyValue amat:LAC4-masonry.E , amat:LAC4-masonry.nu , amat:LAC4-masonry.fk .
+amat:LAC4-masonry.E a an:PropertyValue ; an:property an:youngsModulus ; qudt:numericValue 2000 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ModulusOfElasticity ; an:origin an:AssumedValue ;
+  an:note "Assumption: about a thousand times the assumed characteristic compressive strength of the masonry."@en , "Hipótesis: unas mil veces la resistencia característica a compresión supuesta de la fábrica."@es , "Annahme: etwa das Tausendfache der angenommenen charakteristischen Mauerwerksdruckfestigkeit."@de .
+amat:LAC4-masonry.nu a an:PropertyValue ; an:property an:poissonRatio ; qudt:numericValue 0.2 ; qudt:unit unit:UNITLESS ; qudt:hasQuantityKind quantitykind:PoissonRatio ; an:origin an:AssumedValue .
+amat:LAC4-masonry.fk a an:PropertyValue ; an:property an:characteristicStrength ; an:strengthKind "compression" ; qudt:numericValue 2 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:Stress ; an:origin an:AssumedValue ;
+  an:note "Assumption: masonry of class 4 blocks (4 N/mm2) in a mortar of about 5 N/mm2 reaches roughly half the block strength."@en , "Hipótesis: una fábrica de bloques de clase 4 (4 N/mm2) con mortero de unos 5 N/mm2 alcanza aproximadamente la mitad de la resistencia del bloque."@es , "Annahme: Mauerwerk aus Steinen der Klasse 4 (4 N/mm2) in Mörtel mit etwa 5 N/mm2 erreicht ungefähr die halbe Steinfestigkeit."@de .
+
+amat:S235 a an:MaterialClass ; an:family "structural steel" ;
+  rdfs:label "Structural steel S235"@en , "Acero estructural S235"@es , "Baustahl S235"@de ;
+  an:simplification "Isotropic, linear; the bracing flats work in both directions here although a thin flat only carries tension."@en ,
+    "Isótropo, lineal; aquí las pletinas del arriostramiento trabajan en ambos sentidos aunque una pletina delgada solo resiste tracción."@es ,
+    "Isotrop, linear; die Windrispen wirken hier in beide Richtungen, obwohl ein dünnes Flachstahlband nur Zug aufnimmt."@de ;
+  an:hasPropertyValue amat:S235.E , amat:S235.G , amat:S235.nu , amat:S235.fk .
+amat:S235.E a an:PropertyValue ; an:property an:youngsModulus ; qudt:numericValue 210000 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ModulusOfElasticity ; an:origin an:StandardClassValue ; dcterms:source "EN 1993-1-1, 3.2.6" .
+amat:S235.G a an:PropertyValue ; an:property an:shearModulus ; qudt:numericValue 81000 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ShearModulus ; an:origin an:StandardClassValue ; dcterms:source "EN 1993-1-1, 3.2.6" .
+amat:S235.nu a an:PropertyValue ; an:property an:poissonRatio ; qudt:numericValue 0.3 ; qudt:unit unit:UNITLESS ; qudt:hasQuantityKind quantitykind:PoissonRatio ; an:origin an:StandardClassValue ; dcterms:source "EN 1993-1-1, 3.2.6" .
+amat:S235.fk a an:PropertyValue ; an:property an:characteristicStrength ; an:strengthKind "yield" ; qudt:numericValue 235 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:Stress ; an:origin an:StandardClassValue ; dcterms:source "EN 1993-1-1, table 3.1, S235, thickness up to 40 mm: fy" .
+
+amat:XPS-300 a an:MaterialClass ; an:family "extruded polystyrene board" ;
+  rdfs:label "XPS board, compressive stress class 300 kPa"@en , "Plancha de XPS, clase de tensión de compresión 300 kPa"@es , "XPS-Platte, Druckspannungsklasse 300 kPa"@de ;
+  an:simplification "A linear elastic bed (springs) between the ground slab and the cellar ceiling; no creep."@en , "Un lecho elástico lineal (muelles) entre la solera y el techo del sótano; sin fluencia."@es , "Eine linear elastische Bettung (Federn) zwischen Bodenplatte und Kellerdecke; kein Kriechen."@de ;
+  an:hasPropertyValue amat:XPS-300.E .
+amat:XPS-300.E a an:PropertyValue ; an:property an:youngsModulus ; qudt:numericValue 15 ; qudt:unit unit:MegaPA ; qudt:hasQuantityKind quantitykind:ModulusOfElasticity ; an:origin an:TypicalValue ;
+  an:note "Typical order for boards of this class (roughly 10 to 20 MPa); an assumption."@en , "Orden típico para planchas de esta clase (aproximadamente de 10 a 20 MPa); una hipótesis."@es , "Typische Größenordnung für Platten dieser Klasse (etwa 10 bis 20 MPa); eine Annahme."@de .
+
+amat:soil-sand-gravel a an:MaterialClass ; an:family "soil" ;
+  rdfs:label "Sand and gravel (assumed ground)"@en , "Arena y grava (terreno supuesto)"@es , "Sand und Kies (angenommener Baugrund)"@de ;
+  an:simplification "A Winkler bed: independent linear springs under the cellar floor slab, which also take tension (no lift-off); no settlement over time."@en ,
+    "Un lecho de Winkler: muelles lineales independientes bajo la losa del sótano, que también admiten tracción (sin despegue); sin asientos en el tiempo."@es ,
+    "Eine Winkler-Bettung: unabhängige lineare Federn unter der Kellersohle, die auch Zug aufnehmen (kein Abheben); keine zeitabhängigen Setzungen."@de ;
+  an:hasPropertyValue amat:soil-sand-gravel.ks .
+amat:soil-sand-gravel.ks a an:PropertyValue ; an:property an:subgradeModulus ; qudt:numericValue 30000 ; qudt:unit unit:KiloN-PER-M3 ; qudt:hasQuantityKind an:SubgradeModulus ; an:origin an:TypicalValue ;
+  an:note "Typical order for medium dense sand and gravel (roughly 20 to 100 MN/m3); an assumption. It changes settlements a lot and member forces little."@en ,
+    "Orden típico para arena y grava de compacidad media (aproximadamente de 20 a 100 MN/m3); una hipótesis. Cambia mucho los asientos y poco los esfuerzos."@es ,
+    "Typische Größenordnung für mitteldicht gelagerten Sand und Kies (etwa 20 bis 100 MN/m3); eine Annahme. Sie ändert die Setzungen stark und die Schnittgrößen wenig."@de .
+
+# ---------- surface resistances of the heat conduction sections ----------
+amat:film-inside a an:BoundaryCoefficient ; rdfs:label "Internal surface resistance, horizontal heat flow"@en , "Resistencia superficial interior, flujo de calor horizontal"@es , "Innerer Wärmeübergangswiderstand, horizontaler Wärmestrom"@de ;
+  an:property an:surfaceResistance ; qudt:numericValue 0.13 ; qudt:unit unit:M2-K-PER-W ; qudt:hasQuantityKind quantitykind:ThermalInsulance ; an:origin an:StandardClassValue ; dcterms:source "EN ISO 6946: Rsi, horizontal heat flow" .
+amat:film-inside-down a an:BoundaryCoefficient ; rdfs:label "Internal surface resistance, heat flow downwards"@en , "Resistencia superficial interior, flujo de calor descendente"@es , "Innerer Wärmeübergangswiderstand, Wärmestrom abwärts"@de ;
+  an:property an:surfaceResistance ; qudt:numericValue 0.17 ; qudt:unit unit:M2-K-PER-W ; qudt:hasQuantityKind quantitykind:ThermalInsulance ; an:origin an:StandardClassValue ; dcterms:source "EN ISO 6946: Rsi, heat flow downwards" .
+amat:film-inside-up a an:BoundaryCoefficient ; rdfs:label "Internal surface resistance, heat flow upwards"@en , "Resistencia superficial interior, flujo de calor ascendente"@es , "Innerer Wärmeübergangswiderstand, Wärmestrom aufwärts"@de ;
+  an:property an:surfaceResistance ; qudt:numericValue 0.10 ; qudt:unit unit:M2-K-PER-W ; qudt:hasQuantityKind quantitykind:ThermalInsulance ; an:origin an:StandardClassValue ; dcterms:source "EN ISO 6946: Rsi, heat flow upwards" .
+amat:film-outside a an:BoundaryCoefficient ; rdfs:label "External surface resistance"@en , "Resistencia superficial exterior"@es , "Äußerer Wärmeübergangswiderstand"@de ;
+  an:property an:surfaceResistance ; qudt:numericValue 0.04 ; qudt:unit unit:M2-K-PER-W ; qudt:hasQuantityKind quantitykind:ThermalInsulance ; an:origin an:StandardClassValue ; dcterms:source "EN ISO 6946: Rse" .
+amat:film-inside-mould a an:BoundaryCoefficient ; rdfs:label "Internal surface resistance for the surface temperature factor"@en , "Resistencia superficial interior para el factor de temperatura superficial"@es , "Innerer Wärmeübergangswiderstand für den Temperaturfaktor"@de ;
+  an:property an:surfaceResistance ; qudt:numericValue 0.25 ; qudt:unit unit:M2-K-PER-W ; qudt:hasQuantityKind quantitykind:ThermalInsulance ; an:origin an:StandardClassValue ; dcterms:source "EN ISO 13788: Rsi for the assessment of surface humidity on opaque surfaces" .
+amat:film-ground a an:BoundaryCoefficient ; rdfs:label "Surface resistance at the soil boundary of a section"@en , "Resistencia superficial en el borde de terreno de una sección"@es , "Übergangswiderstand am Erdreichrand eines Schnitts"@de ;
+  an:property an:surfaceResistance ; qudt:numericValue 0 ; qudt:unit unit:M2-K-PER-W ; qudt:hasQuantityKind quantitykind:ThermalInsulance ; an:origin an:AssumedValue ;
+  an:note "The far soil boundary is held at the ground temperature (no film)."@en , "El borde lejano del terreno se mantiene a la temperatura del terreno (sin película)."@es , "Der ferne Erdreichrand wird auf Erdreichtemperatur gehalten (kein Übergang)."@de .

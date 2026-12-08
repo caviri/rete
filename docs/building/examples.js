@@ -27,6 +27,7 @@ export const CATEGORIES = [
   { id: 'materials', title: 'Materials and quantities' },
   { id: 'gas', title: 'Gas and extract air' },
   { id: 'kit', title: 'The CO2 monitor kit' },
+  { id: 'equations', title: 'Equations' },
   { id: 'checks', title: 'Checks' },
   { id: 'session', title: 'Session' },
 ];
@@ -47,6 +48,7 @@ export const CATEGORY_NOTES = {
   land: 'The land (designed and typical): trees, ground, soil and root space, and joins with the services and the weather in the merged store.',
   materials: 'What the house is made of: materials, build-ups with their U-values, the bill of quantities and the purchase list.',
   gas: 'The propane installation of the kitchen, its path and states, and the extract hood with its make-up air (services file of 2026-12-02).',
+  equations: 'The equations the models of the page compute with: which analysis run used them, what feeds each symbol, which use a quantity kind, by model family.',
   checks: 'Yes or no design questions, one verdict per row.',
   session: 'What the page computes (sun, thermal day, energy day, weather used, live state, measurements) as a graph built when asked, joined to the other three.',
 };
@@ -122,10 +124,10 @@ export function catalogue(env) {
   add('spaces', 'areas', t('Floor area, volume and window area of each room'), t('The thermal zone of every room: floor area, air volume and glazed area, largest first.'), ['house', 'services'],
     `SELECT ?room ?area ?volume ?windows ?r WHERE {\n  ?z a sys:Zone ; sys:room ?r ; sys:floorAreaM2 ?area ; sys:volumeM3 ?volume ; sys:windowAreaM2 ?windows .\n  ?r rdfs:label ?room . FILTER(LANG(?room) = ${L})\n} ORDER BY DESC(?area)`,
     { highlight: ['r'], hide: ['r'], link: { room: 'r' }, labelCols: ['room'], expect: 'seven rooms', min: 7 });
-  add('spaces', 'adjacent', t('Rooms next to the living room'), t('Spatial topology: rooms sharing a boundary with the living room (Wohnen), via cad:adjacentSpace derived from IFC space boundaries.'), 'house',
+  add('spaces', 'adjacent', t('Rooms next to the living room'), t('Spatial topology: rooms sharing a boundary with the living room, via cad:adjacentSpace derived from IFC space boundaries.'), 'house',
     `SELECT ?neighbour ?n WHERE {\n  ?w cad:ifcName "Wohnen" ; cad:adjacentSpace ?n .\n  ?n rdfs:label ?neighbour . FILTER(LANG(?neighbour) = ${L})\n} ORDER BY ?neighbour`,
     { highlight: ['n'], hide: ['n'], link: { neighbour: 'n' }, labelCols: ['neighbour'], expect: 'six neighbours', min: 5 });
-  add('spaces', 'kitchen-walls', t('Walls that enclose the kitchen'), t('Which walls physically bound the kitchen (Küche): IfcRelSpaceBoundary as cad:boundsSpace.'), 'house',
+  add('spaces', 'kitchen-walls', t('Walls that enclose the kitchen'), t('Which walls physically bound the kitchen: IfcRelSpaceBoundary as cad:boundsSpace.'), 'house',
     `SELECT ?wall ?e WHERE {\n  ?k cad:ifcName "Küche" .\n  ?e cad:boundsSpace ?k ; cad:ifcClass "IfcWallStandardCase" ; rdfs:label ?wall .\n  FILTER(LANG(?wall) = ${L})\n} ORDER BY ?wall`,
     { highlight: ['e'], hide: ['e'], link: { wall: 'e' }, labelCols: ['wall'], expect: 'the walls round the kitchen', min: 3 });
   add('spaces', 'walls-per-room', t('How many walls enclose each room'), t('A per-room wall count: the enclosure degree of every space, from the boundary graph.'), 'house',
@@ -157,10 +159,10 @@ export function catalogue(env) {
   add('structure', 'roof-members', t('Timber roof members by role and strength class'), t('Rafters, purlins and the ridge beam counted by role and strength class.'), 'services',
     `SELECT ?role ?class (COUNT(?m) AS ?n) WHERE {\n  ?m sys:strengthClass ?class ; sys:woodRole ?role .\n} GROUP BY ?role ?class ORDER BY DESC(?n)`,
     { expect: 'a few roles', min: 3 });
-  add('structure', 'rafter-path', t('What carries a rafter, down to the ground'), t('The whole load path under the rafter Sparren-1: purlins, ring beams, walls, foundations; the supports light up.'), 'services',
+  add('structure', 'rafter-path', t('What carries a rafter, down to the ground'), t('The whole load path under the first rafter: purlins, ring beams, walls, foundations; the supports light up.'), 'services',
     `SELECT ?support ?label ?x WHERE {\n  ?r cad:ifcName "Sparren-1" ; sys:bearsOn+ ?x .\n  ?x rdfs:label ?label . FILTER(LANG(?label) = ${L})\n  BIND(?label AS ?support)\n} ORDER BY ?label`,
     { highlight: ['x'], hide: ['x'], link: { support: 'x' }, labelCols: ['support', 'label'], expect: 'about sixty supports', min: 20 });
-  add('structure', 'wall-carries', t('What the north exterior wall carries'), t('Everything that rests on the wall Wand-Ext-ERDG-2, directly or through other parts.'), 'services',
+  add('structure', 'wall-carries', t('What the north exterior wall carries'), t('Everything that rests on the north exterior wall, directly or through other parts.'), 'services',
     `SELECT ?thing ?label ?x WHERE {\n  ?w cad:ifcName "Wand-Ext-ERDG-2" . ?x sys:bearsOn+ ?w .\n  ?x rdfs:label ?label . FILTER(LANG(?label) = ${L})\n  BIND(?label AS ?thing)\n} ORDER BY ?label`,
     { highlight: ['x'], hide: ['x'], link: { thing: 'x' }, labelCols: ['thing', 'label'], expect: 'about seventy parts', min: 20 });
   add('structure', 'carried-by', t('What carries the selected thing'), t('Every support below the selected element, all the way down the sys:bearsOn chain. Select a wall, a beam or a rafter first.'), 'services',
@@ -872,6 +874,208 @@ SELECT ?month ?frost_nights ?coldest_C ?species ?sensitivity ?forcing_degC_days 
   ?r prov:used sx:input-drivers-air-temperature . ?o prov:wasGeneratedBy ?r ; ses:kind ?kind . BIND(STRAFTER(STR(?r), "run-") AS ?run)
 } GROUP BY ?run ?kind ORDER BY ?run ?kind`,
     { expect: 'the runs that read the temperature and their results', min: 2, level: 'advanced' });
+
+  // ======================= Material analysis properties (fea-materials-ui.js; the analysis store: house, services, the tracked analysis table and what the analyses wrote) =======================
+  add('cross', 'analysis-properties', t('Material properties used by the analyses and where they come from'), t('For each material with an analysis class: the class, then every property the structural and thermal analyses take (value, unit, origin: standard value, typical, assumption, or the data, and the source of a standard value), and the value you changed it to, if any. SIMULATED and assumed values, not measurements.'), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+PREFIX dcterms: <http://purl.org/dc/terms/>
+SELECT ?material ?class ?property ?value ?unit ?origin ?source ?changed_to WHERE {
+  ?m an:assumedClass ?cls . ?m rdfs:label ?material . FILTER(LANG(?material) = ${L})
+  ?cls rdfs:label ?class . FILTER(LANG(?class) = ${L})
+  { ?cls an:hasPropertyValue ?pv . ?pv an:property ?prop ; qudt:numericValue ?value ; qudt:unit ?u ; an:origin ?o .
+    OPTIONAL { ?pv dcterms:source ?source }
+    OPTIONAL { ?ov a an:Override ; an:onMaterial ?m ; an:ofInput ?pv ; an:value ?changed_to }
+    BIND(STRAFTER(STR(?prop), "#") AS ?property) BIND(REPLACE(STR(?u), "^.*/", "") AS ?unit) BIND(STRAFTER(STR(?o), "#") AS ?origin) }
+  UNION
+  { ?m sys:hasProperty ?p . ?p sys:propertyName ?property ; qudt:value ?value ; qudt:unit ?u2 ; sys:valueSource ?origin .
+    FILTER(?property IN ("densityKgM3", "thermalConductivityWmK", "specificHeatJkgK")) BIND(REPLACE(STR(?u2), "^.*/", "") AS ?unit) }
+} ORDER BY ?material ?property`,
+    { store: 'analysis', labelCols: ['material'], expect: 'one row per property of every material that has an analysis class', min: 20, level: 'advanced' });
+  add('cross', 'analysis-overrides', t('What did I override in the material properties'), t('Every analysis property or class you changed: the material, the property, the default and the new value with its unit, in the order you made them. Empty until you change one in a material card or with the tool set_material_property.'), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+SELECT ?material ?what ?default_value ?new_value ?unit ?when WHERE {
+  ?ov a an:Override ; an:onMaterial ?m ; an:ofInput ?in ; an:defaultValue ?default_value ; an:value ?new_value ; prov:generatedAtTime ?when .
+  ?m rdfs:label ?material . FILTER(LANG(?material) = ${L})
+  OPTIONAL { ?ov an:property ?prop }
+  OPTIONAL { ?ov qudt:unit ?u }
+  BIND(COALESCE(STRAFTER(STR(?prop), "#"), "class") AS ?what) BIND(REPLACE(STR(?u), "^.*/", "") AS ?unit)
+} ORDER BY ?when`,
+    { store: 'analysis', labelCols: ['material'], expect: 'one row per override, none until you change a value', min: 0, allowEmpty: true, level: 'advanced' });
+
+  // ======================= Wind (wind-graph.js; the analysis store: what the last wind run wrote). SIMULATED: a coarse run, nothing before the first run =======================
+  const WNOTE = t('Run the wind simulation first (Wind pane); the answer is the last run.');
+  const WPRE = `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+PREFIX sosa: <http://www.w3.org/ns/sosa/>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+PREFIX qudt: <http://qudt.org/schema/qudt/>`;
+  const WLAST = `?run a an:WindRun ; prov:startedAtTime ?t . FILTER NOT EXISTS { ?other a an:WindRun ; prov:startedAtTime ?t2 . FILTER (?t2 > ?t) }`;
+  add('cross', 'wind-facades', t('Facades and roof planes by mean pressure coefficient'), t('The wall and roof elements of each facade or roof plane of the last wind run, the most pressed first: the mean Cp and mean pressure of the surface they belong to. SIMULATED. {note}', { note: WNOTE }), 'analysis',
+    `${WPRE}
+SELECT ?surface ?cp ?pa ?el WHERE {
+  ${WLAST}
+  ?obs a sosa:Observation ; prov:wasGeneratedBy ?run ; sosa:observedProperty an:WindMeanPressureCoefficient ; sosa:hasFeatureOfInterest ?s ; sosa:hasSimpleResult ?cp .
+  ?s rdfs:label ?surface ; an:windConsistsOf ?el . FILTER(LANG(?surface) = ${L})
+  OPTIONAL { ?pobs prov:wasGeneratedBy ?run ; sosa:observedProperty an:WindMeanWindPressure ; sosa:hasFeatureOfInterest ?s ; sosa:hasSimpleResult ?pa }
+} ORDER BY DESC(?cp)`,
+    { store: 'analysis', highlight: ['el'], link: { element: 'el' }, labelCols: ['surface'], expect: 'one row per wall or roof element of a facade or roof plane of the last wind run; none before the first run', min: 0, allowEmpty: true, level: 'basic' });
+  add('cross', 'wind-windows', t('Windows on the windward side'), t('The windows and doors of the last wind run with a positive mean pressure coefficient (the wind presses on them), the most pressed first, with the mean pressure in Pa. SIMULATED. {note}', { note: WNOTE }), 'analysis',
+    `${WPRE}
+SELECT ?name ?cp ?pa ?w WHERE {
+  ${WLAST}
+  ?obs a sosa:Observation ; prov:wasGeneratedBy ?run ; sosa:observedProperty an:WindMeanPressureCoefficient ; sosa:hasFeatureOfInterest ?w ; sosa:hasSimpleResult ?cp .
+  ?w rdfs:label ?name ; a ?cls . FILTER(?cls IN (cad:IfcWindow, cad:IfcDoor)) FILTER(?cp > 0) FILTER(LANG(?name) = ${L})
+  OPTIONAL { ?pobs prov:wasGeneratedBy ?run ; sosa:observedProperty an:WindMeanWindPressure ; sosa:hasFeatureOfInterest ?w ; sosa:hasSimpleResult ?pa }
+} ORDER BY DESC(?cp)`,
+    { store: 'analysis', highlight: ['w'], link: { window: 'w' }, labelCols: ['name'], expect: 'the windows and doors the wind of the last run presses on; none before the first run', min: 0, allowEmpty: true, level: 'basic' });
+  add('cross', 'wind-pedestrian', t('Where is the pedestrian-level wind strongest'), t('The strongest wind 1.5 m above the ground in the garden of the last run, its speed against the undisturbed wind and where it is (x, y in the model frame). SIMULATED. {note}', { note: WNOTE }), 'analysis',
+    `${WPRE}
+SELECT ?speed ?ratio ?x ?y WHERE {
+  ${WLAST}
+  ?obs a sosa:Observation ; prov:wasGeneratedBy ?run ; sosa:observedProperty an:WindMaximumPedestrianSpeed ; sosa:hasSimpleResult ?speed ; an:windAtX ?x ; an:windAtY ?y .
+  ?robs prov:wasGeneratedBy ?run ; sosa:observedProperty an:WindMaximumSpeedUpRatio ; sosa:hasSimpleResult ?ratio .
+}`,
+    { store: 'analysis', expect: 'one row: the strongest wind at 1.5 m of the last run; none before the first run', min: 0, allowEmpty: true, level: 'basic' });
+  add('cross', 'wind-parameters', t('Parameters of the last wind run'), t('Every parameter of the last wind run with its value and unit: the wind (speed, direction, roughness), the grid (cell size, box), the time step, the steps, the averaging window and the effective Reynolds number. SIMULATED. {note}', { note: WNOTE }), 'analysis',
+    `${WPRE}
+SELECT ?parameter ?value ?u WHERE {
+  ${WLAST}
+  ?run ?p ?node . ?node qudt:numericValue ?value ; qudt:unit ?unit . FILTER(STRSTARTS(STR(?p), "https://w3id.org/rete/cad/analysis#wind"))
+  BIND(STRAFTER(STR(?p), "#") AS ?parameter) BIND(STRAFTER(STR(?unit), "vocab/unit/") AS ?u)
+} ORDER BY ?parameter`,
+    { store: 'analysis', expect: 'one row per parameter of the last wind run; none before the first run', min: 0, allowEmpty: true, level: 'advanced' });
+  add('cross', 'wind-equations', t('Equations the last wind run used'), t('The equations the last wind run read, with their LaTeX: the lattice Boltzmann equation, the equilibrium, the viscosity, the Smagorinsky closure, the moments, the inflow profile, the pressure coefficient. SIMULATED. {note}', { note: WNOTE }), 'analysis',
+    `${WPRE}
+SELECT ?equation ?latex WHERE {
+  ${WLAST}
+  ?run prov:used ?eq . ?eq a an:Equation ; rdfs:label ?equation ; an:latex ?latex . FILTER(LANG(?equation) = ${L})
+} ORDER BY ?equation`,
+    { store: 'analysis', expect: 'the 17 equations the last wind run read; none before the first run', min: 0, allowEmpty: true, level: 'advanced' });
+
+
+  // ======================= Thermal bridges (bridges-run.js; the analysis store; empty until a section has been run in the Bridges pane or with run_bridge) =======================
+  add('cross', 'bridges-psi', t('Junctions by psi (thermal bridges)'), t('The thermal bridge sections you ran, by linear thermal transmittance psi in W/(m K), the largest first, with the building elements each one idealises (highlighted in 3D). The last run of each section. SIMULATED 2D steady conduction, not a building physics design check. Empty until you run a section in the Bridges pane.'), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+SELECT ?junction ?psi ?run ?el WHERE {
+  { SELECT ?sec (MAX(STR(?t0)) AS ?tm) WHERE { ?o0 sosa:observedProperty an:psiValue ; sosa:hasFeatureOfInterest ?sec ; prov:wasGeneratedBy ?r0 . ?r0 prov:startedAtTime ?t0 } GROUP BY ?sec }
+  ?o sosa:observedProperty an:psiValue ; sosa:hasSimpleResult ?psi ; sosa:hasFeatureOfInterest ?sec ; prov:wasGeneratedBy ?run .
+  ?run prov:startedAtTime ?t . FILTER(STR(?t) = ?tm)
+  ?sec rdfs:label ?junction ; an:idealises ?el .
+} ORDER BY DESC(?psi)`,
+    { store: 'analysis', highlight: ['el'], hide: ['el'], link: { junction: 'el' }, labelCols: ['junction'], expect: 'one row per element of each section run, none until a section has been run', min: 0, allowEmpty: true, level: 'advanced' });
+  add('cross', 'bridges-fRsi', t('Minimum inner surface temperature and fRsi by junction'), t('For the last run of each thermal bridge section: the lowest temperature of the inner surface in degrees C and the temperature factor fRsi (an indicator, not a mould or condensation assessment), the lowest first, with the elements the section idealises. SIMULATED. Empty until you run a section in the Bridges pane.'), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+SELECT ?junction ?min_temperature_c ?fRsi ?el WHERE {
+  { SELECT ?sec (MAX(STR(?t0)) AS ?tm) WHERE { ?o0 sosa:observedProperty an:minSurfaceTemperature ; sosa:hasFeatureOfInterest ?sec ; prov:wasGeneratedBy ?r0 . ?r0 prov:startedAtTime ?t0 } GROUP BY ?sec }
+  ?o sosa:observedProperty an:minSurfaceTemperature ; sosa:hasSimpleResult ?min_temperature_c ; sosa:hasFeatureOfInterest ?sec ; prov:wasGeneratedBy ?run .
+  ?run prov:startedAtTime ?t . FILTER(STR(?t) = ?tm)
+  ?sec rdfs:label ?junction ; an:idealises ?el .
+  OPTIONAL { ?f sosa:observedProperty an:fRsi ; prov:wasGeneratedBy ?run ; sosa:hasSimpleResult ?fRsi }
+} ORDER BY ?min_temperature_c`,
+    { store: 'analysis', highlight: ['el'], hide: ['el'], link: { junction: 'el' }, labelCols: ['junction'], expect: 'one row per element of each section run, none until a section has been run', min: 0, allowEmpty: true, level: 'advanced' });
+
+  // ======================= Structure (fea-run.js; the analysis store; empty until the analysis has been run in the Structure pane or with run_structure) =======================
+  add('structure', 'fea-utilisation', t('Members by utilisation (structural analysis)'), t('The members and slabs of the last structural run, in the ultimate combination, by utilisation: the largest normal stress over the characteristic strength of the material class, in per cent, with the building element each one idealises. SIMULATED, an indicator of the model, not a code check. Empty until you run the analysis in the Structure pane.'), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+SELECT ?member ?utilisation_percent ?stress_mpa ?el WHERE {
+  ?o sosa:observedProperty an:utilisation ; sosa:hasSimpleResult ?u ; sosa:hasFeatureOfInterest ?m ; prov:wasGeneratedBy ?run ; an:inCase <https://w3id.org/rete/cad/fzk-haus/an/fea-combo-uls> .
+  ?run an:ofModel ?mdl_run . ?mdl_run a an:StructuralModel . ?run prov:startedAtTime ?t_run .
+  { SELECT (MAX(STR(?ts)) AS ?tmax) WHERE { ?rr an:ofModel ?mm . ?mm a an:StructuralModel . ?rr prov:startedAtTime ?ts } } FILTER(STR(?t_run) = ?tmax)
+  OPTIONAL { ?s sosa:observedProperty an:normalStress ; sosa:hasFeatureOfInterest ?m ; prov:wasGeneratedBy ?run ; an:inCase <https://w3id.org/rete/cad/fzk-haus/an/fea-combo-uls> ; sosa:hasSimpleResult ?stress_mpa }
+  ?m an:idealises ?el ; rdfs:label ?member . FILTER(LANG(?member) = ${L})
+  BIND(ROUND(?u * 1000) / 10 AS ?utilisation_percent)
+} ORDER BY DESC(?u) LIMIT 40`,
+    { store: 'analysis', highlight: ['el'], hide: ['el'], link: { member: 'el' }, labelCols: ['member'], expect: 'one row per building element of each member, none until the analysis has run', min: 0, allowEmpty: true, level: 'advanced' });
+  add('structure', 'fea-reactions', t('Support reactions and their sum against the total load'), t('For every load case and combination of the last structural run: the total applied load in kN, the total of the support reactions in kN and the difference in per cent (global equilibrium). Empty until you run the analysis.'), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+SELECT ?case ?applied_kn ?reaction_kn ?difference_percent WHERE {
+  ?a sosa:observedProperty an:totalAppliedLoad ; sosa:hasSimpleResult ?applied_kn ; an:inCase ?c ; prov:wasGeneratedBy ?run .
+  ?b sosa:observedProperty an:totalReaction ; sosa:hasSimpleResult ?reaction_kn ; an:inCase ?c ; prov:wasGeneratedBy ?run .
+  ?run an:ofModel ?mdl_run . ?mdl_run a an:StructuralModel . ?run prov:startedAtTime ?t_run .
+  { SELECT (MAX(STR(?ts)) AS ?tmax) WHERE { ?rr an:ofModel ?mm . ?mm a an:StructuralModel . ?rr prov:startedAtTime ?ts } } FILTER(STR(?t_run) = ?tmax)
+  OPTIONAL { ?c rdfs:label ?l . FILTER(LANG(?l) = ${L}) }
+  BIND(COALESCE(?l, STRAFTER(STR(?c), "fea-")) AS ?case)
+  BIND(ROUND(ABS(?applied_kn - ?reaction_kn) / ?applied_kn * 1e8) / 1e6 AS ?difference_percent)
+} ORDER BY ?case`,
+    { store: 'analysis', labelCols: ['case'], expect: 'one row per load case and combination, none until the analysis has run', min: 0, allowEmpty: true, level: 'advanced' });
+  add('structure', 'fea-stressed-elements', t('Which building elements does the most stressed member represent'), t('The member of the last run with the highest utilisation in the ultimate combination, the building elements of the house graph it idealises (they are highlighted in 3D) and their material. Empty until you run the analysis.'), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+SELECT ?member ?utilisation_percent ?el ?material WHERE {
+  { SELECT ?m ?u WHERE {
+      ?o sosa:observedProperty an:utilisation ; sosa:hasSimpleResult ?u ; sosa:hasFeatureOfInterest ?m ; prov:wasGeneratedBy ?run ; an:inCase <https://w3id.org/rete/cad/fzk-haus/an/fea-combo-uls> .
+      ?run an:ofModel ?mdl_run . ?mdl_run a an:StructuralModel . ?run prov:startedAtTime ?t_run .
+  { SELECT (MAX(STR(?ts)) AS ?tmax) WHERE { ?rr an:ofModel ?mm . ?mm a an:StructuralModel . ?rr prov:startedAtTime ?ts } } FILTER(STR(?t_run) = ?tmax)
+    } ORDER BY DESC(?u) LIMIT 1 }
+  ?m an:idealises ?el ; rdfs:label ?member . FILTER(LANG(?member) = ${L})
+  OPTIONAL { ?m an:hasMaterial ?mat . ?mat rdfs:label ?material . FILTER(LANG(?material) = ${L}) }
+  BIND(ROUND(?u * 1000) / 10 AS ?utilisation_percent)
+}`,
+    { store: 'analysis', highlight: ['el'], hide: ['el'], link: { member: 'el' }, labelCols: ['member'], expect: 'the building elements of the most stressed member, none until the analysis has run', min: 0, allowEmpty: true, level: 'advanced' });
+  add('structure', 'fea-run-diff', t('What changed between two structural runs'), t('For each member whose utilisation differs between the last run and an earlier one: the two values in per cent and the change in percentage points, the largest change first. Run the analysis, change a parameter or a material property, and run again. Empty until there are two runs.'), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+SELECT ?member ?earlier_run ?earlier_percent ?last_run ?last_percent ?change_points WHERE {
+  ?o2 sosa:observedProperty an:utilisation ; sosa:hasSimpleResult ?u2 ; sosa:hasFeatureOfInterest ?m ; prov:wasGeneratedBy ?run2 ; an:inCase <https://w3id.org/rete/cad/fzk-haus/an/fea-combo-uls> .
+  ?o1 sosa:observedProperty an:utilisation ; sosa:hasSimpleResult ?u1 ; sosa:hasFeatureOfInterest ?m ; prov:wasGeneratedBy ?run1 ; an:inCase <https://w3id.org/rete/cad/fzk-haus/an/fea-combo-uls> .
+  ?run2 an:ofModel ?mdl_run2 . ?mdl_run2 a an:StructuralModel . ?run2 prov:startedAtTime ?t_run2 .
+  { SELECT (MAX(STR(?ts)) AS ?tmax) WHERE { ?rr an:ofModel ?mm . ?mm a an:StructuralModel . ?rr prov:startedAtTime ?ts } } FILTER(STR(?t_run2) = ?tmax)
+  ?run1 an:ofModel ?mdl1 . ?mdl1 a an:StructuralModel . FILTER(?run1 != ?run2)
+  ?m rdfs:label ?member . FILTER(LANG(?member) = ${L})
+  BIND(STRAFTER(STR(?run1), "fea-run-") AS ?earlier_run) BIND(STRAFTER(STR(?run2), "fea-run-") AS ?last_run)
+  BIND(ROUND(?u1 * 1000) / 10 AS ?earlier_percent) BIND(ROUND(?u2 * 1000) / 10 AS ?last_percent) BIND(ROUND((?u2 - ?u1) * 1000) / 10 AS ?change_points)
+  FILTER(ABS(?u2 - ?u1) > 0.0005)
+} ORDER BY DESC(ABS(?u2 - ?u1)) LIMIT 40`,
+    { store: 'analysis', labelCols: ['member'], expect: 'a row per member that changed, none until two runs differ', min: 0, allowEmpty: true, level: 'advanced' });
+  add('structure', 'fea-run-inputs', t('Parameters and material changes behind each structural run'), t('Every structural run of this session with the parameters it used (mesh size, soil modulus, loads, factors) and its status, solver and input hash; the material overrides it used are the ones in the question about overrides. Empty until you run the analysis.'), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+SELECT ?run ?status ?parameter ?value ?hash WHERE {
+  ?r a an:Run ; an:ofModel ?mdl ; an:status ?status ; an:inputHash ?hash ; prov:used ?p . ?mdl a an:StructuralModel .
+  ?p a an:Parameter ; rdfs:label ?parameter ; an:value ?value .
+  BIND(STRAFTER(STR(?r), "fea-run-") AS ?run)
+} ORDER BY ?run ?parameter`,
+    { store: 'analysis', labelCols: ['run'], expect: 'a row per parameter of each run, none until the analysis has run', min: 0, allowEmpty: true, level: 'advanced' });
+
+  // ======================= Equations (equations-ui.js; the analysis store: the tracked analysis file holds the equations, the runs of this session are parts of it) =======================
+  const eqRun = t('Run an analysis first (Structure, Bridges or Wind pane); the answer is the latest run.');
+  add('equations', 'used-by-run', t('Equations used by this run'), t('The equations the latest analysis run read: label, LaTeX and the module and function that compute them. {note}', { note: eqRun }), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+SELECT ?equation ?latex ?implemented_in ?run WHERE {
+  ?run a an:Run ; prov:startedAtTime ?t . FILTER NOT EXISTS { ?other a an:Run ; prov:startedAtTime ?t2 . FILTER (?t2 > ?t) }
+  ?run prov:used ?eq . ?eq a an:Equation ; rdfs:label ?equation ; an:latex ?latex ; an:implementedIn ?implemented_in .
+  FILTER (LANG(?equation) = ${L})
+} ORDER BY ?equation`,
+    { store: 'analysis', expect: 'the equations of the latest run, none until an analysis has been run', min: 0, allowEmpty: true, level: 'advanced' });
+  add('equations', 'value-origin', t('Where does this value come from'), t('For each kind of result of the analyses: the equation that produced it, the symbols of that equation and the property of the graph that feeds each symbol. {note}', { note: eqRun }), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+SELECT DISTINCT ?result_kind ?equation ?symbol ?meaning ?property WHERE {
+  ?obs a an:Result ; an:byEquation ?eq ; sosa:observedProperty ?kind .
+  ?eq rdfs:label ?equation ; an:hasSymbol ?s . ?s an:symbol ?symbol ; rdfs:label ?meaning . OPTIONAL { ?s an:valueFrom ?from }
+  BIND (STRAFTER(STR(?kind), "#") AS ?result_kind) BIND (COALESCE(STRAFTER(STR(?from), "#"), "") AS ?property)
+  FILTER (LANG(?equation) = ${L} && LANG(?meaning) = ${L})
+} ORDER BY ?result_kind ?equation ?symbol`,
+    { store: 'analysis', expect: 'one row per symbol of the equation behind each kind of result, none until an analysis has been run', min: 0, allowEmpty: true, level: 'advanced' });
+  add('equations', 'thermal-conductivity', t('All equations that use thermal conductivity'), t('Every symbol with the quantity kind thermal conductivity, the equation it belongs to, the model family and the module that computes it.'), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+PREFIX quantitykind: <http://qudt.org/vocab/quantitykind/>
+SELECT ?equation ?symbol ?meaning ?model_family ?implemented_in WHERE {
+  ?s qudt:hasQuantityKind quantitykind:ThermalConductivity ; an:symbol ?symbol ; rdfs:label ?meaning .
+  ?eq an:hasSymbol ?s ; rdfs:label ?equation ; an:implementedIn ?implemented_in ; an:domain ?d . ?d rdfs:label ?model_family .
+  FILTER (LANG(?equation) = ${L} && LANG(?meaning) = ${L} && LANG(?model_family) = ${L})
+} ORDER BY ?model_family ?equation`,
+    { store: 'analysis', expect: 'the equations of heat conduction and of the room model that take a conductivity', min: 3 });
+  add('equations', 'by-family', t('Equations by model family'), t('How many equations and symbols each model family of the page has.'), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+SELECT ?model_family (COUNT(DISTINCT ?eq) AS ?equations) (COUNT(DISTINCT ?s) AS ?symbols) WHERE {
+  ?eq a an:Equation ; an:domain ?d ; an:hasSymbol ?s . ?d rdfs:label ?model_family . FILTER (LANG(?model_family) = ${L})
+} GROUP BY ?model_family ORDER BY DESC(?equations)`,
+    { store: 'analysis', expect: 'one row per model family of the page', min: 5 });
+  add('equations', 'symbols-without-property', t('Symbols without a graph property'), t('The inputs and parameters of the equations that no property of the graph feeds: the model code sets them. They are where the graph and the code are not yet linked.'), 'analysis',
+    `PREFIX an: <https://w3id.org/rete/cad/analysis#>
+SELECT ?equation ?symbol ?meaning ?role ?quantity_kind WHERE {
+  ?eq a an:Equation ; rdfs:label ?equation ; an:hasSymbol ?s . ?s an:symbol ?symbol ; rdfs:label ?meaning ; an:role ?role .
+  OPTIONAL { ?s qudt:hasQuantityKind ?k } BIND (COALESCE(STRAFTER(STR(?k), "quantitykind/"), "") AS ?quantity_kind)
+  FILTER (?role IN ("input", "parameter") && LANG(?equation) = ${L} && LANG(?meaning) = ${L})
+  FILTER NOT EXISTS { ?s an:valueFrom ?x } FILTER NOT EXISTS { ?s an:value ?v }
+} ORDER BY ?equation ?symbol`,
+    { store: 'analysis', expect: 'the input symbols that the model code sets itself', min: 20, level: 'advanced' });
 
   return E;
 }
