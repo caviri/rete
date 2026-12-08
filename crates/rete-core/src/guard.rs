@@ -462,8 +462,8 @@ fn with_state<R>(f: impl FnOnce(&Arc<Shared>) -> R) -> Option<R> {
     LIMITS.with(|l| l.try_borrow().ok()?.as_ref().map(f))
 }
 
-/// Counts one unit of work (the evaluator's per-row [`check`]) and, every
-/// [`POLL_EVERY`] ticks, polls the clock and the fetch counter. The first tick
+/// Counts one unit of work (the evaluator's per-row [`check`]) and, every 1024
+/// ticks, polls the clock and the fetch counter. The first tick
 /// polls, so a zero timeout stops at once. Returns whether the query is stopped.
 fn tick() -> bool {
     let (stopped, hit) = with_state(|s| {
@@ -509,8 +509,8 @@ pub(crate) fn live() -> Result<(), BudgetExceeded> {
     }
 }
 
-/// Poll the clock and the fetch counter now, rather than every
-/// [`POLL_EVERY`] ticks: for a caller whose unit of work is a whole batch (a
+/// Poll the clock and the fetch counter now, rather than every 1024
+/// ticks: for a caller whose unit of work is a whole batch (a
 /// chunk of edges, a request), where a tick per batch would poll far too rarely.
 /// Returns whether the query is stopped.
 pub fn poll() -> bool {
