@@ -532,6 +532,29 @@ pub(crate) fn why_url(
     Ok(())
 }
 
+/// `limits` for a query that runs after an open that already fetched `opened`
+/// bytes: the fetch limit is what is left, and an open that went past it is the
+/// budget error, as a query that passed it would be.
+pub(crate) fn charge_open(
+    mut limits: rete_core::QueryLimits,
+    opened: u64,
+) -> anyhow::Result<rete_core::QueryLimits> {
+    if let Some(limit) = limits.max_fetch_bytes {
+        if opened > limit {
+            anyhow::bail!(
+                "{}",
+                rete_core::BudgetExceeded {
+                    budget: rete_core::Budget::FetchedBytes,
+                    limit,
+                    reached: opened,
+                }
+            );
+        }
+        limits.max_fetch_bytes = Some(limit - opened);
+    }
+    Ok(limits)
+}
+
 #[cfg(test)]
 mod front_reader_tests {
     use super::*;
@@ -622,27 +645,4 @@ mod front_reader_tests {
             "only the follow-up left memory"
         );
     }
-}
-
-/// `limits` for a query that runs after an open that already fetched `opened`
-/// bytes: the fetch limit is what is left, and an open that went past it is the
-/// budget error, as a query that passed it would be.
-pub(crate) fn charge_open(
-    mut limits: rete_core::QueryLimits,
-    opened: u64,
-) -> anyhow::Result<rete_core::QueryLimits> {
-    if let Some(limit) = limits.max_fetch_bytes {
-        if opened > limit {
-            anyhow::bail!(
-                "{}",
-                rete_core::BudgetExceeded {
-                    budget: rete_core::Budget::FetchedBytes,
-                    limit,
-                    reached: opened,
-                }
-            );
-        }
-        limits.max_fetch_bytes = Some(limit - opened);
-    }
-    Ok(limits)
 }

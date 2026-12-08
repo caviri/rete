@@ -6112,24 +6112,15 @@ impl Rete {
         o: Option<&str>,
     ) -> Option<Pattern> {
         let sid = match s {
-            Some(t) => match self.dict.subject_id(t) {
-                Some(id) => Some(id),
-                None => return None,
-            },
+            Some(t) => Some(self.dict.subject_id(t)?),
             None => None,
         };
         let pid = match p {
-            Some(t) => match self.dict.predicate_id(t) {
-                Some(id) => Some(id),
-                None => return None,
-            },
+            Some(t) => Some(self.dict.predicate_id(t)?),
             None => None,
         };
         let oid = match o {
-            Some(t) => match self.dict.object_id(t) {
-                Some(id) => Some(id),
-                None => return None,
-            },
+            Some(t) => Some(self.dict.object_id(t)?),
             None => None,
         };
         Some((sid, pid, oid))

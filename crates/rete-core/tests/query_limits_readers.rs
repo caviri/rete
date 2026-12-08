@@ -329,10 +329,8 @@ fn a_zero_fetch_limit_stops_the_other_operations_that_read_a_file() {
             outer.set_service_client(Box::new(
                 FileServices::new(None).with_opener(Box::new(Opens(open, image.clone()))),
             ));
-            let q = format!(
-                "SELECT ?o WHERE {{ ?s <http://ex/ref> ?x . SERVICE <http://files.test/f.rete> {{ ?x <http://ex/knows> ?o }} }}"
-            );
-            match eval_query_with(&outer, &q, with(zero)) {
+            let q = "SELECT ?o WHERE { ?s <http://ex/ref> ?x . SERVICE <http://files.test/f.rete> { ?x <http://ex/knows> ?o } }";
+            match eval_query_with(&outer, q, with(zero)) {
                 Err(SparqlError::Budget(e)) if e.budget == Budget::FetchedBytes => {}
                 other => missed.push(format!(
                     "{generation} / {stack} / service: {}",
@@ -342,7 +340,7 @@ fn a_zero_fetch_limit_stops_the_other_operations_that_read_a_file() {
                     }
                 )),
             }
-            eval_query_with(&outer, &q, with(roomy))
+            let _ = eval_query_with(&outer, q, with(roomy))
                 .unwrap_or_else(|e| panic!("{generation} / {stack} / service: {e}"));
         }
     }

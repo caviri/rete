@@ -267,7 +267,7 @@ impl<R: RangeReader> BlockCacheReader<R> {
         let mut st = self.cache.lock().unwrap();
         st.tick += 1;
         let tick = st.tick;
-        for (&(first, last), blob) in runs.iter().zip(blobs.into_iter()) {
+        for (&(first, last), blob) in runs.iter().zip(blobs) {
             let span_start = first * self.block;
             for b in first..=last {
                 let lo = (b * self.block - span_start) as usize;
