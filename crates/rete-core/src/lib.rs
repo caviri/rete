@@ -352,3 +352,7 @@ pub use triples::{GroupDirectory, Triple, TripleBlock, TripleBlockBuilder, ZoneM
 // outer doc here would move their intra-doc links to this scope).
 #[cfg(feature = "http")]
 pub mod http;
+
+// Exact distinct counts in bounded memory (`rete validate`). Native only; last in the
+// file so it moves no line above it.
+pub mod distinct;

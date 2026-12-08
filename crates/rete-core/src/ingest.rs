@@ -105,7 +105,7 @@ impl QuotedTripleSurface {
 
 /// The one-line hint appended to a Turtle/TriG parse error when the input looks
 /// like RDF 1.2 and was read as RDF-star (the explicit opt-out).
-const RDF12_SURFACE_HINT: &str = "\nhint: this input contains `<<(`, the RDF 1.2 triple-term \
+pub const RDF12_SURFACE_HINT: &str = "\nhint: this input contains `<<(`, the RDF 1.2 triple-term \
      syntax, which `--quoted-triple-syntax rdf-star` does not read. Leave the flag off (rdf12 \
      is the default) to read it.";
 
