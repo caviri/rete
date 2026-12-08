@@ -29,10 +29,10 @@ crate-type = ["cdylib", "rlib"]
 # OFF by default. The default wasm build stays single-threaded and `file://`-able.
 default = []
 # EXPERIMENTAL browser multithreading. Pulls in rayon (via rete-core/parallel)
-# and wasm-bindgen-rayon's Web-Worker-backed thread pool. Requires a nightly +
-# build-std wasm build AND a cross-origin-isolated (COOP/COEP) server — see
-# scripts/build_playground_threads.sh and scripts/serve_coi.py. NOT for the
-# normal `web/pkg` build.
+# and wasm-bindgen-rayon's Web-Worker-backed thread pool. Needs the pinned nightly
+# with build-std (scripts/build_wasm_threads.sh, run by scripts/build_wasm.sh) and a
+# cross-origin-isolated page (COOP/COEP): docs/parallel-browser.md. A separate
+# artifact (docs/rete_wasm_threads*), never the default engine.
 threads = ["rete-core/parallel", "dep:wasm-bindgen-rayon"]
 # EXPERIMENTAL Asyncify reads. Routes every remote range read through one async
 # import (`env.rete_fetch_ranges`, a `Promise.all` of `fetch`) instead of sync

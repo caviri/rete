@@ -1289,6 +1289,15 @@ RETURN b, b.name LIMIT 25</pre>
           <p class="microcopy" id="asyncReadsInfo"></p>
         </section>
         <section class="rc-section">
+          <div class="rc-line">
+            <label class="microcopy">Threads
+              <select id="threadsMode" style="max-width:100%"><option value="off">Single thread (default)</option><option value="auto">Threads, if the page allows</option></select>
+            </label>
+            <label class="microcopy">count <input type="number" id="threadsCount" class="rc-num" min="1" max="64" placeholder="auto" /></label>
+          </div>
+          <p class="microcopy" id="threadsInfo"></p>
+        </section>
+        <section class="rc-section">
           <label class="rc-toggle"><input type="checkbox" id="parallelToggle" /> <span>Parallel range reads</span> <span class="rc-exp">faster · experimental</span></label>
           <p class="microcopy" id="parallelInfo"></p>
           <div class="rc-line">

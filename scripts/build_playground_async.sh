@@ -25,9 +25,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Pinned in .devcontainer/Dockerfile. Generation must never install or float a
-# toolchain at runtime: that would make a release depend on the build date.
-ASYNCIFY_TOOLCHAIN="${ASYNCIFY_TOOLCHAIN:-nightly-2026-07-01}"
+# Pinned in scripts/wasm_nightly_pin.sh (and baked into .devcontainer/Dockerfile).
+# Generation must never install or float a toolchain at runtime: that would make
+# a release depend on the build date.
+source scripts/wasm_nightly_pin.sh
 command -v node >/dev/null || { echo "node is required (use the devcontainer image)" >&2; exit 1; }
 command -v wasm-opt >/dev/null || { echo "wasm-opt is required (use the devcontainer image)" >&2; exit 1; }
 rustup run "$ASYNCIFY_TOOLCHAIN" rustc --version >/dev/null 2>&1 || {

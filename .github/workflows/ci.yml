@@ -133,6 +133,9 @@ jobs:
               - 'docs/rete_wasm_bg.wasm'
               - 'docs/rete_wasm_async.js'
               - 'docs/rete_wasm_async.wasm'
+              - 'docs/rete_wasm_threads.js'
+              - 'docs/rete_wasm_threads_bg.wasm'
+              - 'docs/rete_wasm_threads_worker.js'
               - 'docs/wasm-build.json'
               - 'docs/coi-serviceworker.js'
               - '.devcontainer/**'
@@ -188,6 +191,9 @@ jobs:
               - 'docs/playground.html'
               - 'docs/rete_wasm_async.js'
               - 'docs/rete_wasm_async.wasm'
+              - 'docs/rete_wasm_threads.js'
+              - 'docs/rete_wasm_threads_bg.wasm'
+              - 'docs/rete_wasm_threads_worker.js'
               - 'docs/coi-serviceworker.js'
               #   - the published-dataset contract: a lock change says the bytes
               #     on R2 that these checks read have changed.
@@ -498,7 +504,7 @@ jobs:
           # diff on them was a silent no-op) and docs/rete_wasm.js/_bg.wasm
           # never existed. docs/engine is refreshed by build_wasm.sh now, so
           # the ESM copy the standalone docs pages import is guarded too.
-          GUARDED=(docs/playground.html docs/yasgui.html docs/engine docs/rete_wasm_async.js docs/rete_wasm_async.wasm)
+          GUARDED=(docs/playground.html docs/yasgui.html docs/engine docs/rete_wasm_async.js docs/rete_wasm_async.wasm docs/rete_wasm_threads.js docs/rete_wasm_threads_bg.wasm docs/rete_wasm_threads_worker.js)
           if git diff --quiet -- "${GUARDED[@]}"; then
             echo "browser artifacts: byte-identical to this commit."
             exit 0
@@ -529,6 +535,9 @@ jobs:
             docs/rete_wasm_bg.wasm
             docs/rete_wasm_async.js
             docs/rete_wasm_async.wasm
+            docs/rete_wasm_threads.js
+            docs/rete_wasm_threads_bg.wasm
+            docs/rete_wasm_threads_worker.js
             docs/wasm-build.json
           if-no-files-found: error
           retention-days: 1
@@ -745,7 +754,7 @@ jobs:
             -e GITHUB_SHA="$HEAD_SHA" -e RETE_SOURCE_REVISION="$HEAD_SHA" \
             -e RETE_BUILD_STAMP="$BUILD_STAMP" \
             -v "$PWD:/work" -w /work "${{ needs.image.outputs.tag }}" \
-            sh -lc 'set -eu; git config --global --add safe.directory /work; bash scripts/build_wasm.sh; rm -rf target/playground-preview; install -d target/playground-preview; install -m 0644 docs/playground.html docs/rete_wasm_async.js docs/rete_wasm_async.wasm docs/coi-serviceworker.js docs/wasm-build.json target/playground-preview/'
+            sh -lc 'set -eu; git config --global --add safe.directory /work; bash scripts/build_wasm.sh; rm -rf target/playground-preview; install -d target/playground-preview; install -m 0644 docs/playground.html docs/rete_wasm_async.js docs/rete_wasm_async.wasm docs/rete_wasm_threads.js docs/rete_wasm_threads_bg.wasm docs/rete_wasm_threads_worker.js docs/coi-serviceworker.js docs/wasm-build.json target/playground-preview/'
       - name: Upload only the static preview allowlist
         uses: actions/upload-artifact@v7
         with:

@@ -3683,6 +3683,9 @@ fn auto_block(len: u64) -> u64 {
 struct RemoteReader {
     counting: std::sync::Arc<CountingReader<XhrRangeReader>>,
     base: u64,
+    /// A browser `File` (`rete-local:`), not a URL: its reads are bound to this thread.
+    #[cfg_attr(not(feature = "threads"), allow(dead_code))]
+    local: bool,
 }
 
 impl RemoteReader {
@@ -3694,6 +3697,7 @@ impl RemoteReader {
         Ok(Self {
             counting: std::sync::Arc::new(CountingReader::new(xhr)),
             base,
+            local: is_local_url(url),
         })
     }
 
@@ -3785,6 +3789,11 @@ fn open_reader(reader: &RemoteReader, services: bool) -> Result<Rete, JsValue> {
     // memory whatever the budget.
     rete.set_memory_budget(budget);
     rete.set_spill_threshold(None);
+    // A browser `File` is read with `FileReaderSync` on a `Blob` that belongs to
+    // THIS worker's JS realm: no pool thread can read it, so a query over it
+    // never fans out (see `rete_core::Rete::set_reads_thread_bound`).
+    #[cfg(feature = "threads")]
+    rete.set_reads_thread_bound(reader.local);
     // SERVICE blocks federate to remote SPARQL endpoints over sync XHR, or to
     // `.rete` files over the range reader.
     if services {
@@ -4489,18 +4498,70 @@ fn format_shacl_text(report: &ValidationReport) -> String {
     out
 }
 
-// --- EXPERIMENTAL: real browser-thread parallelism (feature = "threads") ------
+// --- Browser threads (feature = "threads") -----------------------------------
 //
-// Only compiled when the `threads` feature is on (a nightly + build-std wasm
-// build, served cross-origin-isolated). The default build never sees any of
-// this, so it stays single-threaded and `file://`-able.
+// Only compiled in the threaded engine (`scripts/build_wasm_threads.sh`: a
+// nightly + build-std wasm build over one shared memory, served cross-origin
+// isolated). The default build never sees any of this, so it stays
+// single-threaded and `file://`-able.
+//
+// What runs on the pool is a grouped query (`rete_core::query_threads`, the
+// same slicing the native engine uses) and `reach_parallel`. Everything else is
+// as serial as in the default engine. The threaded engine must live in a Web
+// Worker: a pool thread blocks on `Atomics.wait`, which a page's main thread may
+// not call.
+
+// The threaded engine's allocator: small blocks off the system allocator's one
+// lock (docs/parallel-browser.md, crates/rete-wasm/src/slot_alloc.rs). The default
+// engine keeps the system allocator.
+#[cfg(any(test, all(feature = "threads", target_arch = "wasm32")))]
+mod slot_alloc;
+#[cfg(all(feature = "threads", target_arch = "wasm32"))]
+#[global_allocator]
+static ALLOCATOR: slot_alloc::SlotAlloc = slot_alloc::SlotAlloc::new();
+
+#[cfg(all(feature = "threads", feature = "asyncify"))]
+compile_error!("`threads` and `asyncify` are two different engines: build one or the other");
 
 /// Re-export wasm-bindgen-rayon's thread-pool initializer. JS MUST
-/// `await initThreadPool(n)` once (after the module `init()`) before calling
-/// [`reach_parallel`], or any rayon use will panic. Backed by Web Workers +
-/// `SharedArrayBuffer`, so the page must be cross-origin isolated (COOP/COEP).
+/// `await initThreadPool(n)` once (after the module `init()`), and then call
+/// [`set_query_threads`] with the same `n`; until then nothing runs on the pool
+/// and [`reach_parallel`] would run on the calling thread alone. Backed by Web
+/// Workers + `SharedArrayBuffer`, so the page must be cross-origin isolated
+/// (COOP/COEP).
 #[cfg(feature = "threads")]
 pub use wasm_bindgen_rayon::init_thread_pool;
+
+/// How many threads a grouped query may use, once the pool of that size is up
+/// (`await initThreadPool(n)` first: the engine then waits for workers that
+/// must exist). `1` turns the fan-out off again. Process-wide, like the pool.
+/// The rows a query returns do not depend on it.
+#[cfg(feature = "threads")]
+#[wasm_bindgen]
+pub fn set_query_threads(n: u32) -> Result<(), JsValue> {
+    if !(1..=64).contains(&n) {
+        return Err(js_error(format!("set_query_threads: {n} is not in 1..=64")));
+    }
+    rete_core::query::set_query_threads(n as usize);
+    Ok(())
+}
+
+/// How many threads a grouped query may use now (1 = one thread): see
+/// [`set_query_threads`].
+#[cfg(feature = "threads")]
+#[wasm_bindgen]
+pub fn query_threads() -> u32 {
+    rete_core::query::query_threads() as u32
+}
+
+/// Grouped queries (subqueries included) answered on several threads so far in
+/// this instance. A counter for a host that wants to know whether a query
+/// really took the threaded path.
+#[cfg(feature = "threads")]
+#[wasm_bindgen]
+pub fn sharded_queries() -> f64 {
+    rete_core::query::sharded_queries() as f64
+}
 
 /// Multi-source transitive reachability run on **real browser threads** via
 /// `wasm-bindgen-rayon` — the threaded twin of [`reach`]. Same arguments, same
@@ -4509,7 +4570,8 @@ pub use wasm_bindgen_rayon::init_thread_pool;
 /// instead of the serial loop. Use it to benchmark the 14× batch-reachability
 /// workload against [`reach`] in the browser.
 ///
-/// Requires `await initThreadPool(navigator.hardwareConcurrency)` first.
+/// Requires `await initThreadPool(n)` first; without a pool the tasks run on
+/// the calling thread.
 #[cfg(feature = "threads")]
 #[wasm_bindgen]
 pub fn reach_parallel(

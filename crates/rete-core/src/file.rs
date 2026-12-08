@@ -4332,6 +4332,9 @@ pub struct Rete {
     /// The file is read lazily through a reader whose reads are round trips
     /// (not [`RangeReader::is_local`]): see [`Rete::reads_are_remote`].
     remote_reads: std::sync::atomic::AtomicBool,
+    /// The reader can only be used from the thread that opened it: see
+    /// [`Rete::set_reads_thread_bound`].
+    thread_bound_reads: std::sync::atomic::AtomicBool,
     /// The open `0x06` file (header, root, reader), for a `0x06` open.
     v06: Option<std::sync::Arc<crate::v06::open::V06File>>,
 }
@@ -4442,6 +4445,7 @@ impl Rete {
             service_error: std::sync::Mutex::new(None),
             spill_threshold: std::sync::atomic::AtomicU64::new(u64::MAX),
             remote_reads: std::sync::atomic::AtomicBool::new(false),
+            thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: None,
         })
     }
@@ -5667,6 +5671,7 @@ impl Rete {
             service_error: std::sync::Mutex::new(None),
             spill_threshold: std::sync::atomic::AtomicU64::new(u64::MAX),
             remote_reads: std::sync::atomic::AtomicBool::new(false),
+            thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: None,
         })
     }
@@ -5708,6 +5713,7 @@ impl Rete {
             service_error: std::sync::Mutex::new(None),
             spill_threshold: std::sync::atomic::AtomicU64::new(u64::MAX),
             remote_reads: std::sync::atomic::AtomicBool::new(false),
+            thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: Some(f),
         };
         #[cfg(not(target_arch = "wasm32"))]
@@ -5769,6 +5775,21 @@ impl Rete {
     /// read-ahead when each read is a request.
     pub fn reads_are_remote(&self) -> bool {
         self.remote_reads.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Declare that this file's reader can only be used from the thread that
+    /// holds it, so no query may fan out over threads. The browser's local
+    /// `File` is such a source: a `Blob` handle belongs to the JS realm of one
+    /// worker, and another thread cannot read it. Default: not bound.
+    pub fn set_reads_thread_bound(&self, bound: bool) {
+        self.thread_bound_reads
+            .store(bound, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// See [`Rete::set_reads_thread_bound`].
+    pub fn reads_thread_bound(&self) -> bool {
+        self.thread_bound_reads
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn open_ranged_lazy_inner<R: RangeReader + Send + Sync + 'static>(
@@ -5905,6 +5926,7 @@ impl Rete {
             service_error: std::sync::Mutex::new(None),
             spill_threshold: std::sync::atomic::AtomicU64::new(u64::MAX),
             remote_reads: std::sync::atomic::AtomicBool::new(false),
+            thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: None,
         };
         // A lazy open is the path for files too big to read whole, and the

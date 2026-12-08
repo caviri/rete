@@ -325,6 +325,16 @@ browsers; turning it off in Settings is remembered, and `?parallel=0` or
 `?parallel=1` decides for one visit. The CDN-loaded DuckDB-Wasm and SQLite
 backends (the SQL tab, Explore) work under it.
 
+**Threaded engine (opt-in, same switch).** On an isolated page the playground
+can run a second engine build, `docs/rete_wasm_threads*`, which cuts a grouped
+query (`GROUP BY` / `COUNT` / `SUM` ...) into slices over a pool of Web Workers
+that share one memory. It is **off by default**: it helps big grouped scans and
+does nothing for other queries. Turn it on in **Settings, Threads**; where the page is not
+isolated or the browser has no `SharedArrayBuffer`, the ordinary engine runs
+anyway and Settings says which engine it is and why. Nothing is
+different on the default page. What it gains and costs, with numbers:
+[Parallelism in the browser](parallel-browser.md).
+
 `why_triples` exposes the same result-provenance path as `rete why`. It resolves
 the optional triple pattern through `Rete::query_with_provenance` and returns
 browser-style camelCase fields: `resultCount`, `matchedPattern`,

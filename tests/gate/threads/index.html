@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>rete threads harness</title>
+<body>rete threads harness</body>
+<script type="module">
+// window.rpcWorker(engine, threads) -> { call(cmd, args), terminate() }: one module
+// worker running one engine ("default" | "threads") — see worker.mjs.
+let seq = 0;
+window.rpcWorker = async (engine, threads, extra = {}) => {
+  const w = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+  const pending = new Map();
+  w.onmessage = (e) => {
+    const p = pending.get(e.data.id);
+    if (!p) return;
+    pending.delete(e.data.id);
+    e.data.ok ? p.resolve(e.data.r) : p.reject(new Error(e.data.error));
+  };
+  w.onerror = (e) => { for (const p of pending.values()) p.reject(new Error("worker error: " + (e.message || e.filename))); pending.clear(); };
+  const call = (cmd, args = {}) => new Promise((resolve, reject) => {
+    const id = ++seq;
+    pending.set(id, { resolve, reject });
+    w.postMessage({ id, cmd, ...args });
+  });
+  const info = await call("init", { engine, threads, base: location.origin, ...extra });
+  return { call, info, terminate: () => w.terminate() };
+};
+window.harnessReady = true;
+</script>
