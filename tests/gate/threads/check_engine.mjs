@@ -200,6 +200,8 @@ async function main() {
       ["endpoint joined to a grouped scan", `${X}SELECT ?lab (COUNT(?e) AS ?n) WHERE { ?e x:cat ?c . SERVICE <${epUrl}> { ?c <http://ex/lab> ?lab } } GROUP BY ?lab ORDER BY ?lab`],
       ["endpoint on the right of a grouped join", `${X}SELECT ?lab (COUNT(?e) AS ?n) WHERE { SERVICE <${epUrl}> { ?c <http://ex/lab> ?lab } ?e x:cat ?c } GROUP BY ?lab ORDER BY ?lab`],
       ["endpoint in a UNION branch of a grouped scan", `${X}SELECT (COUNT(*) AS ?n) WHERE { { ?e x:cat <http://ex/c/1> } UNION { SERVICE <${epUrl}> { ?c <http://ex/lab> ?lab } } }`],
+      ["endpoint in a UNION branch next to a long scan", `${X}SELECT (COUNT(*) AS ?n) WHERE { { ?e x:cat ?c } UNION { SERVICE <${epUrl}> { ?c <http://ex/lab> ?lab } } }`],
+      ["endpoint in a UNION branch of a join", `${X}SELECT ?c (COUNT(*) AS ?n) WHERE { { ?e x:cat ?c } UNION { SERVICE <${epUrl}> { ?c <http://ex/lab> ?lab } } } GROUP BY ?c ORDER BY ?c LIMIT 5`],
       ["endpoint inside a sub-select", `${X}SELECT (MAX(?n) AS ?m) WHERE { SELECT ?lab (COUNT(?e) AS ?n) WHERE { ?e x:cat ?c . SERVICE <${epUrl}> { ?c <http://ex/lab> ?lab } } GROUP BY ?lab }`],
       [".rete file joined to a grouped scan", `${X}SELECT ?nm (COUNT(?e) AS ?n) WHERE { ?e x:cat <http://ex/c/1> . SERVICE <${svcTiny}> { ?s <http://schema.org/name> ?nm } } GROUP BY ?nm ORDER BY ?nm`],
       [".rete file on the outside", `SELECT ?nm (COUNT(*) AS ?n) WHERE { ?s <http://schema.org/name> ?nm . SERVICE <${ev}> { ?e <http://ex/cat> <http://ex/c/1> } } GROUP BY ?nm ORDER BY ?nm`, tiny],
