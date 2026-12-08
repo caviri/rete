@@ -50,6 +50,15 @@ def big_select(base):
 # The answer a client sees
 # --------------------------------------------------------------------------- #
 
+def test_gql_query_answers_like_sparql_query_and_shows_the_sparql(server):
+    doc = tool_json(call(server, "gql_query", {
+        "dataset": PEOPLE, "query": "MATCH (a)-[:knows]->(b) RETURN a.name AS who, b.name AS friend"}))
+    assert doc["table"] == [{"who": "Alice", "friend": "Bob"}]
+    assert "<http://ex.org/knows>" in doc["sparql"] and doc["truncated"] is False
+    with pytest.raises(Exception, match="no edge label named `hates`"):
+        call(server, "gql_query", {"dataset": PEOPLE, "query": "MATCH (a)-[:hates]->(b) RETURN b"})
+
+
 def test_small_answer_is_unchanged(server):
     result = call(server, "sparql_query", {"dataset": PEOPLE, "query": PEOPLE_ALL})
     doc = tool_json(result)
