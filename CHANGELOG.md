@@ -7,6 +7,28 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **SPARQL 1.2 functions.** `LANGDIR`, `STRLANGDIR`, `hasLANG` and `hasLANGDIR`.
+  String functions keep a base direction on their result, and two strings are
+  compatible only when language and direction agree. `VERSION "1.2"` may follow
+  the `PREFIX` lines (SPARQL 1.2's prologue), as `VERSION "1.1"` may.
+
+- **SPARQL 1.2 reifiers: `<< s p o ~ ?r >>`, `s p o ~ ?r` and `s p o {| … |}`.** They
+  read as the SPARQL 1.2 sugar for `?r rdf:reifies <<( s p o )>>`; the grammar is
+  the SPARQL 1.2 one (`spargebra` 0.4, `sparql-12`), used as a front end to the
+  existing parser, in queries and in SPARQL Update (`INSERT DATA`, templates;
+  `rete_core::parse_update`). They were refused by name before.
+
+- **RDF/XML 1.2 input** (`oxrdfxml` 0.2): `rdf:parseType="Triple"`, `its:dir`,
+  `rdf:version` and `rdf:annotation`. A build without the `rdf12-turtle` feature
+  still reads RDF/XML 1.1 only.
+
+- **`quoted_triple_syntax` on queries.** `--quoted-triple-syntax rdf12|rdf-star` on
+  `rete sparql`, `sparql-url`, `federate`, `serve` and `local query|update`;
+  `QueryOpts::quoted_triple_syntax` in Rust; `quoted_triple_syntax=` on
+  `Graph.query`, `query_raw`, `query_df`, `federate` and `LocalGraph.update` in
+  Python. `VERSION "1.2"` / `VERSION "1.1"` in the query says the same, and is the
+  way in the browser, R, Java and the other clients.
+
 - **A memory-bounded build can be stopped and resumed.** `rete build --memory-budget-mb N` with an output file keeps its spill and a `state.json` of checkpoints (each sealed chunk, the merge, the remap, each permutation, the quad, text, label and card stages); SIGTERM/SIGINT or any error stops it with exit code 75 and prints the command that continues it. `--resume` continues and writes the same bytes as an uninterrupted build (apart from the build record); `--discard-spill` starts over; `--no-checkpoint` keeps the old behaviour. A changed input, option or state version is refused, naming the field. On 20 M triples at 512 MiB checkpointing took 126 s against 114 s and the spill peak was 494 MiB against 457 MiB. A stop inside the remap or the final write repeats that stage; inside the dictionary merge it loses at most two minutes of merging. See [the CLI reference](docs/cli.md).
 
 - **`SERVICE <file.rete> { … }`: join two files in one query, no server.** An
@@ -67,6 +89,35 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 - **FZK-Haus: Acoustics and Gases sections in the Services panel (simulated).** Two sections of their own, next to the swimming pool, for the air and acoustics models that so far had a block in the Thermal panel. Acoustics: per room the reverberation time and the level in dB(A), what makes noise now, what the open doors do, and a tint of the room floors by level. Gases: CO2 per room in ppm with the colour scale and thresholds of the data, the CO2 sources now, the air changes, the ventilation unit and the wind, a reset of the air, and the propane service (appliances burning, cylinders, solenoid valve, detector). Both update while open, have a palette command each (Simulate menu), and are in Spanish and German. There is no history of the CO2 in the model, so no sparkline.
 
 ### Changed
+
+- **BREAKING: SPARQL 1.2 is the default reading of queries and updates.** In a
+  query or update with no `VERSION`, `<< s p o >>` is now a SPARQL 1.2 reified
+  triple (sugar for `?r rdf:reifies <<( s p o )>>`), not an RDF-star quoted
+  triple as a subject. On a file built from RDF 1.2 input it finds the reifiers;
+  on a file built with `--quoted-triple-syntax rdf-star` (or from N-Triples-star)
+  it now finds nothing. For those files pass `--quoted-triple-syntax rdf-star`
+  (`quoted_triple_syntax="rdf-star"`) or start the query with `VERSION "1.1"`.
+  `<<( s p o )>>` is a triple term under both. The starter queries of a card's
+  star layer begin `VERSION "1.1"` (every release ignores the line). Text the
+  engine writes for itself (a `SERVICE` block's query) now spells a quoted triple
+  `<<( s p o )>>`. Measured on 400,000 annotated statements: an annotation
+  `?a ?b ?c {| :q ?v |}` joins on `TRIPLE(?a, ?b, ?c)` and runs in 0.4 s (it took
+  over 120 s as a filter over a cross product), and a `TRIPLE()` bind that cannot
+  fail is a hash-join key, which also makes the hand-written
+  `BIND(TRIPLE(...))` form linear.
+
+- **SPARQL results carry RDF 1.2 terms the SPARQL 1.2 way.** A base direction is
+  `"xml:lang": "ar", "its:dir": "rtl"` (it was `"xml:lang": "ar--rtl"`), and a
+  triple term is `{"type": "triple", "value": {"subject": …, "predicate": …,
+  "object": …}}`: in `rete sparql --json`, `rete serve`, `rete-server` (JSON, CSV,
+  TSV and the home view) and the readers of `SERVICE` and the playground, which also
+  take the old spelling. The text output and CONSTRUCT print a triple term as
+  `<<( s p o )>>`. JSON-LD export writes `@direction`.
+
+- **SHACL shapes are read as RDF 1.2** (they were read by the RDF-star reader, which
+  rejected `<<( … )>>` and `VERSION`). The browser's `QuadCursor` writes triple
+  terms as `<<( s p o )>>` by default, as `rete export` does. The JSON-LD and HDT
+  refusals say "triple terms", in RDF 1.2 words.
 
 - **BREAKING: RDF 1.2 is the default reading of Turtle and TriG.** In a Turtle
   or TriG input, `<< s p o >>` is now an RDF 1.2 reifier (`_:r rdf:reifies
