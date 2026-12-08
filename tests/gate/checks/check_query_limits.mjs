@@ -32,7 +32,7 @@ const noLimits = { on: true, fetchMb: null, timeS: null, rowsHeld: null, resultR
 const only = (k, v) => ({ ...noLimits, [k]: v });
 
 // In-page builds, as base64 (a Uint8Array crosses the bridge as a number array).
-const buildJoin = () => {
+const buildJoin = (B) => {
   const lines = [];
   for (let i = 0; i < 3000; i++) lines.push(`<${B}s${i}> <${B}group> <${B}g/${i % 10}> .`);
   const bytes = wasm_bindgen.build(lines.join("\n"), "nt");
@@ -40,12 +40,12 @@ const buildJoin = () => {
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 };
-const buildWide = () => {
+const buildWide = (B) => {
   const lines = [];
   let seed = 20260108;
   const noise = () => {
     let s = "";
-    for (let k = 0; k < 90; k++) {
+    for (let k = 0; k < 160; k++) {
       seed = (seed * 1103515245 + 12345) & 0x7fffffff;
       s += ((seed >>> 8) & 0x7fffff).toString(36).padStart(5, "0") + "-";
     }
@@ -66,6 +66,9 @@ const pageErrors = [];
 const openPage = async (browser, { limits, asyncReads = false, lazy = false }) => {
   const page = await browser.newPage();
   page.on("pageerror", (e) => pageErrors.push(String(e).slice(0, 200)));
+  // Which engine ran: the Asyncify build is a separate wasm the page fetches only when it uses it.
+  page.asyncRequests = [];
+  page.on("request", (r) => { if (/rete_wasm_async/.test(r.url())) page.asyncRequests.push(r.url()); });
   await page.addInitScript(([lim, async, lazyAboveMB]) => {
     try {
       localStorage.setItem("asyncReadsOn", async ? "1" : "0");
@@ -112,6 +115,9 @@ const run = async (page, query) => {
   }));
 };
 
+// Lift the time limit through the agent tool, as a person would empty its box.
+const liftTime = (page) => page.evaluate(() => window.retePlaygroundTools.call("set_settings", { limits: { timeoutMs: null } }));
+
 const tripped = (name, r, headline, advice) => {
   t.match(`${name}:headline`, r.headline, headline, "the error must say which limit it was");
   t.match(`${name}:advice`, r.advice, advice, "the message must give the amounts and the way out");
@@ -126,8 +132,8 @@ const main = async () => {
   let wideBytes = null;
   try {
     const b = await openPage(browser, {});
-    joinBytes = Buffer.from(await b.evaluate(buildJoin), "base64");
-    wideBytes = Buffer.from(await b.evaluate(buildWide), "base64");
+    joinBytes = Buffer.from(await b.evaluate(buildJoin, B), "base64");
+    wideBytes = Buffer.from(await b.evaluate(buildWide, B), "base64");
     await b.close();
     t.ok("wide fixture is many MB", wideBytes.length > 4 * 1024 * 1024, `it is ${wideBytes.length} bytes: a scan has to read far past a small limit`);
 
@@ -184,7 +190,9 @@ const main = async () => {
         await attach(page, joinBytes);
         const r = await run(page, q);
         tripped(`memory:${name}`, r, headline, advice);
-        // The same graph, the same limits, a small question.
+        // The same graph, the same limits, a small question (a zero time limit stops
+        // that one too, so that limit is lifted first).
+        if (name === "time") await liftTime(page);
         const ok = await run(page, SMALL_Q);
         t.equal(`memory:${name}:after`, ok.rows, 3, "the page must answer the next query");
         t.equal(`memory:${name}:after:error`, ok.headline, "", "and show no error");
@@ -213,7 +221,12 @@ const main = async () => {
         await attach(page, bytes);
         const r = await run(page, q);
         tripped(`lazy-${engine}:${name}`, r, headline, advice);
+        t.equal(`lazy-${engine}:${name}:engine`, page.asyncRequests.length > 0, asyncReads,
+          "the query must have run on the engine the case names (the Asyncify wasm is fetched only when used)");
+        t.equal(`lazy-${engine}:${name}:local`, await page.evaluate(() => window.__reteOpenFacts().local), true,
+          "the file must have been opened lazily, so the query runs in the worker");
         // The worker is the same one: no reset, no trap, and the file still serves.
+        if (name === "time") await liftTime(page);
         const ok = await run(page, SMALL_Q);
         t.equal(`lazy-${engine}:${name}:after`, ok.rows, 3, "the worker must answer the next query");
         t.equal(`lazy-${engine}:${name}:after:error`, ok.headline, "", "and show no error");
