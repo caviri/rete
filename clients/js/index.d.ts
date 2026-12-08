@@ -315,6 +315,28 @@ export function build(
   opts?: { quotedTripleSyntax?: QuotedTripleSyntax },
 ): Promise<Uint8Array>;
 
+/** Options for the opt-in multi-threaded engine (browser Web Worker, cross-origin isolated). */
+export interface InitOptions {
+  /** `true` / `"auto"` (up to 4 workers, never more than the cores) or a number of workers. */
+  threads?: boolean | "auto" | number;
+  /** URL of `rete_wasm_threads.js`; default the file next to this module. */
+  threadsEngine?: string | URL;
+  /** URL of `rete_wasm_threads_bg.wasm`; default next to `threadsEngine`. */
+  threadsWasm?: string | URL;
+}
+
+/**
+ * Initialize the wasm engine explicitly (open()/build() do it lazily). With
+ * `{ threads }` the multi-threaded engine is used where it can run and the
+ * single-threaded one otherwise; see {@link engineInfo} for which and why.
+ */
+export function init(
+  source?: BufferSource | WebAssembly.Module | URL | string | InitOptions | null,
+  options?: InitOptions | null,
+): Promise<void>;
+
+/** Which engine runs after `init()`, and why not the threaded one when it does not. */
+export function engineInfo(): { engine: "default" | "threads"; threads: number; reason: string };
 /** Which edges, and how the nodes are numbered. */
 export interface EdgeOptions {
   /** One predicate IRI or several; default all. */

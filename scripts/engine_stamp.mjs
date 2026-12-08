@@ -36,6 +36,7 @@ export const PACKAGES = [
   { dir: "web/pkg", rebuild: REBUILD("wasm") },
   { dir: "web/pkg-nomodules", rebuild: REBUILD("wasm") },
   { dir: "web/pkg-nomodules-async", rebuild: REBUILD("wasm-async") },
+  { dir: "web/pkg-threads", rebuild: REBUILD("wasm-threads") },
 ];
 
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");

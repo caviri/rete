@@ -7,6 +7,25 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **A multi-threaded browser engine, opt-in, with a fallback.** A second build of
+  the engine (`docs/rete_wasm_threads.js`, `_bg.wasm`, `_worker.js`; built by
+  `scripts/build_wasm_threads.sh`, which `scripts/build_wasm.sh` runs with the others) runs
+  grouped queries (`GROUP BY` and the aggregates) and batch reach on a pool of Web Workers
+  over one shared memory. It is off by default: the playground uses it only when Settings,
+  Threads asks for it on a cross-origin isolated page, and says which engine runs and why;
+  the default page never requests a threaded file and stays single-threaded and
+  `file://`-able. The JS client takes `init({ threads })` in a Web Worker and reports
+  `engineInfo()`; the npm package does not carry the threaded files. A local `File`, the
+  dictionary decode and a query with a `SERVICE` block never fan out. Needs the pinned nightly
+  (`scripts/wasm_nightly_pin.sh`) and a page served with COOP and COEP; Node is not
+  supported. It has its own small-block allocator (`crates/rete-wasm/src/slot_alloc.rs`):
+  with the system allocator's single lock a second thread made a grouped scan slower, not
+  faster (`COUNT` per group over 5 million triples, in memory: 124 ms on one thread, 219 on
+  two, 812 on four); with it the same query takes 100, 45 and 51 ms, and over HTTP a grouped
+  query is 20 to 35 percent faster on two threads (memory peaks about a quarter higher). A new gate tier,
+  `bash tests/gate/gate.sh --threads`, checks that both engines return identical results,
+  `SERVICE` (an endpoint and a second `.rete`), streamed rows and Cypher included.
+  See [Parallelism in the browser](docs/parallel-browser.md).
 - **The graph as integers: an id-level edge projection.** `rete_core::edges`, `rete edges`, `Graph.edges / edge_chunks / csr / query_edges / node_terms` in Python (numpy views over the engine's bytes, optional Arrow) and the same in the JS client and `rete-wasm` (`Uint32Array` copies) read a graph's edges as integer columns straight from the index, with no term decoded: every triple whose object is a node, optionally only some predicates, in the default graph, a named graph, several, or the union. Nodes come back dense (`0..n`, with the map to the file's ids) or as the file's own ids; `node_terms` decodes only the ids asked for. Any SELECT can give its node variables as id columns, with an unbound, literal or computed cell an error, a sentinel or a dropped row. A CSR (forward or reverse) is built from the sorted index with no comparison sort when it gives the rows in order. Chunked reads keep one chunk in memory; the native query budgets apply. `rete edges` writes csv, raw `uint32` or `.npy`. No format change. See [The graph as integers](docs/edges.md).
 - **`rete manifest` version 2: several writers can publish to one graph, on disk or in an S3-compatible bucket.** The manifest file becomes a small head that names an immutable revision (parent, generation, request id and the pinned segment log); a write stages its segments and the candidate revision at content-addressed keys, then replaces the head only if it is still the one it read (a lock and an atomic rename on local disk; `If-None-Match: *` then `If-Match` against R2, S3, MinIO or RustFS, signed with SigV4, no SDK). A write is **committed**, **already committed** (a retry with the same `--request-id` returns the first receipt, even after other commits or a compaction; the same id for a different operation is an error), or a **conflict** (`--expected-revision`); exit status 0, 10 and 11. Insert-only batches are rebased over inserts and compactions within `--retries`; deletes, replacements and anything unknown conflict; blank nodes of a batch stay scoped to it. Compaction is pinned to one revision and starts over if the head moves. Version 1 stays readable and writable; `rete manifest migrate` upgrades in place and an older `rete` refuses the result. `status` and `query` take `--revision`. See [concurrent writers](docs/manifest.md#concurrent-writers-version-2).
 

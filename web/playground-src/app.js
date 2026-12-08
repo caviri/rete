@@ -74,6 +74,17 @@
         return !IS_IOS && !IS_GECKO;
       } catch (e) { return !(IS_IOS || IS_GECKO); }
     })(),
+    // Threaded engine (wasm threads over a SharedArrayBuffer, a pool of Web
+    // Workers): used by the remote worker only when the page is cross-origin
+    // isolated. "off" (the DEFAULT: measured, the pool did not beat one thread on the benchmark
+    // set, docs/parallel-browser.md) runs the single-threaded engine; "auto" uses the pool when it can.
+    // threadsCount 0 = auto. threadsFailed: why it could not start in this
+    // session (the page then runs the single-threaded engine, silently).
+    // engineRunning: what the remote worker is actually running, once it is up.
+    threadsMode: (() => { try { return localStorage.getItem("threadsMode") === "auto" ? "auto" : "off"; } catch (e) { return "off"; } })(),
+    threadsCount: (() => { try { const n = parseInt(localStorage.getItem("threadsCount") || "", 10); return n >= 1 && n <= 64 ? n : 0; } catch (e) { return 0; } })(),
+    threadsFailed: null,
+    engineRunning: null,
     // Map view: which slippy-tile basemap sits behind the geometry ("none" =
     // the offline equirectangular vectors). localStorage-backed so it persists.
     mapBasemap: (() => { try { return localStorage.getItem("mapBasemap") || "none"; } catch (e) { return "none"; } })(),
@@ -276,6 +287,22 @@
       wasm_bindgen.register_local_file(list[i].url, list[i].file);
     }
   }
+  // The threaded engine is an ES module with its own pool of workers: import it
+  // here, start the pool, and from then on answer to the name the rest of this
+  // harness uses. Anything that fails rejects the init, and the page falls back to
+  // the single-threaded engine on its own.
+  function startThreaded(t) {
+    return import(t.url).then(function (T) {
+      return T.default({ module_or_path: t.wasmUrl }).then(function () {
+        return T.initThreadPool(t.n);
+      }).then(function () {
+        T.set_query_threads(t.n);
+        var shim = function () { return Promise.resolve(); };
+        Object.keys(T).forEach(function (k) { shim[k] = T[k]; });
+        wasm_bindgen = shim;
+      });
+    });
+  }
   self.onmessage = function (e) {
     var m = e.data;
     if (m.type === "init") {
@@ -283,14 +310,14 @@
       self.__poolSize = m.poolSize;   // ?workers=N, or null = auto
       // The registrations are part of readiness: a query posted straight after
       // init awaits readiness, so it must not observe a half-registered engine.
-      ready = wasm_bindgen(m.bytes).then(function () { _registerLocals(m.locals); });
+      ready = (m.threads ? startThreaded(m.threads) : wasm_bindgen(m.bytes)).then(function () { _registerLocals(m.locals); });
       // A wasm instantiate failure (CompileError, or OOM allocating the module's
       // memory on a low-RAM device) MUST be reported — otherwise no "ready" is
       // ever posted and the main thread awaits readiness forever ("querying…", no
       // rows, no error). Post an initError so it can reject + surface.
       ready.then(
-        function () { self.postMessage({ type: "ready" }); },
-        function (err) { self.postMessage({ type: "initError", error: (err && err.stack) || String((err && err.message) || err) }); }
+        function () { self.postMessage({ type: "ready", engine: { variant: m.threads ? "threads" : (ASYNC ? "async" : "sync"), threads: m.threads ? m.threads.n : 1 } }); },
+        function (err) { self.postMessage({ type: "initError", threads: !!m.threads, error: (err && err.stack) || String((err && err.message) || err) }); }
       );
       return;
     }
@@ -760,6 +787,15 @@ self.onmessage = function (e) {
     });
   } catch (e) { /* test hook only */ }
 
+  // Headless test hook (threads tier): which engine the remote worker runs and
+  // why — what Settings shows, as data.
+  try {
+    window.__reteEngineInfo = () => {
+      const dec = threadsDecision();
+      return { running: remoteWorker ? state.engineRunning : null, label: engineLabel(), threads: dec.use ? dec.n : 1, why: dec.use ? "" : dec.why, isolated: !!window.crossOriginIsolated, failed: state.threadsFailed };
+    };
+  } catch (e) { /* test hook only */ }
+
   // Hard-cancel a running remote query: a synchronous wasm query can't be
   // interrupted cooperatively, so we terminate the worker (it rebuilds on the
   // next query) and reject anything in flight.
@@ -834,9 +870,32 @@ self.onmessage = function (e) {
     ]).then((a) => { asyncGlueText = a[0]; asyncWasmBytes = new Uint8Array(a[1]); });
   }
 
+  // Should the remote worker run the threaded engine, and with how many threads?
+  // Only on a page that is cross-origin isolated (SharedArrayBuffer is not there
+  // otherwise), and never against the user's "single thread" setting. The reason
+  // is kept for Settings and the diagnostics: a page that silently ran the other
+  // engine would be a page nobody could reason about. The threaded engine reads
+  // with synchronous XHR from every pool thread, so it replaces the Asyncify
+  // reader rather than adding to it.
+  const THREADS_AUTO_MAX = 2;
+  function threadsDecision() {
+    if (state.threadsMode === "off") return { use: false, why: "single thread (the default; Settings, Threads, turns the pool on)" };
+    if (state.threadsFailed) return { use: false, why: "the threaded engine did not start: " + state.threadsFailed };
+    if (IS_IOS) return { use: false, why: "not on iPhone/iPad (the browser's WebAssembly memory limits)" };
+    if (!window.crossOriginIsolated) return { use: false, why: "this page is not cross-origin isolated" };
+    if (typeof SharedArrayBuffer === "undefined" || typeof Atomics === "undefined") return { use: false, why: "no SharedArrayBuffer in this browser" };
+    const cores = navigator.hardwareConcurrency || 1;
+    if (cores < 2) return { use: false, why: "this device reports one CPU thread" };
+    const n = state.threadsCount || Math.min(cores, THREADS_AUTO_MAX);
+    return { use: n >= 2, n, why: n >= 2 ? "" : "one thread asked for" };
+  }
+  function threadsAssetUrl(name) { return new URL(name, location.href).href; }
+
   function ensureRemoteWorker() {
     if (remoteReady) return remoteReady; // built, or building (avoid a double-build race)
-    const wantAsync = !!state.asyncReadsOn;
+    const dec = threadsDecision();
+    const threaded = !!dec.use;
+    const wantAsync = !!state.asyncReadsOn && !threaded;
     // If the async assets can't be fetched (a deploy without the ~8 MB variant, or a
     // network blip), DON'T hard-fail the query — degrade to the always-present sync
     // wasm. asyncOn reflects what actually loaded.
@@ -861,7 +920,13 @@ self.onmessage = function (e) {
       };
       remoteWorker.onmessage = (e) => {
         const m = e.data;
-        if (m.type === "ready") { clearTimeout(watchdog); if (remoteResolveReady) remoteResolveReady(); return; }
+        if (m.type === "ready") {
+          clearTimeout(watchdog);
+          state.engineRunning = m.engine || { variant: asyncOn ? "async" : "sync", threads: 1 };
+          try { renderThreads(); } catch (e) { /* settings not drawn yet */ }
+          if (remoteResolveReady) remoteResolveReady();
+          return;
+        }
         if (m.type === "initError") { failWorker(new Error("The engine couldn't start in your browser: " + m.error)); return; }
         if (m.type === "progress") {
           // Live counters survive a mid-query wasm trap — the error report uses
@@ -895,14 +960,25 @@ self.onmessage = function (e) {
       // the UI forever — time out and reject so the query surfaces a real error.
       const watchdog = setTimeout(() => failWorker(new Error("the engine didn't start in time — please try again")), 30000);
       remoteWorker.postMessage({
-        type: "init", bytes: asyncOn ? asyncWasmBytes : b64ToBytes(RETE_WASM_B64),
+        type: "init", bytes: threaded ? null : asyncOn ? asyncWasmBytes : b64ToBytes(RETE_WASM_B64),
+        threads: threaded ? { url: threadsAssetUrl("rete_wasm_threads.js"), wasmUrl: threadsAssetUrl("rete_wasm_threads_bg.wasm"), n: dec.n } : null,
         fetchSrc: FETCH_WORKER_SRC, poolSize: parallelWorkerCount(),
         // Every local file this session knows about — a rebuilt worker holds a
         // FRESH wasm instance, and its registration map starts empty. Files are
         // posted by reference (structured clone of a Blob copies no bytes).
         locals: [...localFiles].map(([url, file]) => ({ url, file })),
       });
-      return rp;
+      // The threaded engine could not start (its files are missing, the pool
+      // refused, the browser lacks a feature): say why in Settings, and run the
+      // single-threaded engine instead. The query that asked never sees it.
+      return threaded ? rp.catch((err) => {
+        state.threadsFailed = String((err && err.message) || err).replace("The engine couldn't start in your browser: ", "").split("\n")[0].slice(0, 160);
+        console.warn("threaded engine failed; using the single-threaded one:", err);
+        try { if (remoteWorker === w) remoteWorker.terminate(); } catch (e) { /* gone */ }
+        if (remoteWorker === w) { remoteWorker = null; remoteReady = null; remoteResolveReady = null; remoteRejectReady = null; }
+        try { renderThreads(); } catch (e) { /* settings not drawn yet */ }
+        return ensureRemoteWorker();
+      }) : rp;
     });
     remoteReady.catch(() => { remoteWorker = null; remoteReady = null; }); // let a failed build retry
     return remoteReady;
@@ -3484,11 +3560,64 @@ self.onmessage = function (e) {
       : IS_GECKO
         ? "Firefox (its WebAssembly engine traps on large graphs)"
         : "";
+    if (threadsDecision().use) {
+      info.innerHTML = "Only for queries the threaded engine does not cut into slices (see <b>Threads</b> below): the slices of a grouped query read from their own threads.";
+      return;
+    }
     info.innerHTML = state.asyncReadsOn
       ? "<b>On</b> — each remote query fetches its byte ranges concurrently (the asyncify wasm). Faster on the big/lazy datasets." +
         (fragileBrowser ? ` <b>On ${fragileBrowser} this can crash a query</b>; if a remote query fails, turn this off.` : "")
       : "<b>Off</b> — remote reads are sequential on the plain wasm (the same engine cached datasets use)." +
         (fragileBrowser ? ` Recommended on ${fragileBrowser} — it avoids the crash the concurrent reader can hit.` : " Turn on for faster reads on a desktop browser.");
+  }
+
+  // Threaded engine settings: "Single thread" forces the default engine; the
+  // number of threads is auto (cores, at most THREADS_AUTO_MAX) or a number.
+  // Both rebuild the remote worker, which holds the engine, at the next query.
+  function setThreadsMode(mode, count) {
+    state.threadsMode = mode === "auto" ? "auto" : "off";
+    if (count !== undefined) state.threadsCount = count >= 1 && count <= 64 ? count : 0;
+    state.threadsFailed = null; // a changed setting is a new try
+    try {
+      localStorage.setItem("threadsMode", state.threadsMode);
+      localStorage.setItem("threadsCount", String(state.threadsCount || ""));
+    } catch (e) { /* private mode */ }
+    cancelRemote();
+  }
+  // What the remote worker runs, in words: for Settings, the diagnostics and the
+  // error report. Before the first remote query there is no worker yet, so it
+  // says what the next one will run.
+  function engineLabel() {
+    const run = state.engineRunning;
+    if (run && remoteWorker) {
+      return run.variant === "threads" ? "threaded (" + run.threads + " threads, sync XHR from each)"
+        : run.variant === "async" ? "asyncify (concurrent reads)" : "sync XHR (reliable reader)";
+    }
+    const dec = threadsDecision();
+    if (dec.use) return "threaded (" + dec.n + " threads) on the next remote query";
+    return state.asyncReadsOn ? "asyncify (concurrent reads)" : "sync XHR (reliable reader)";
+  }
+  function renderThreads() {
+    const sel = $("threadsMode"); if (sel) sel.value = state.threadsMode;
+    const num = $("threadsCount"); if (num) num.value = state.threadsCount || "";
+    const info = $("threadsInfo");
+    if (!info) return;
+    const dec = threadsDecision();
+    const run = state.engineRunning && remoteWorker ? state.engineRunning : null;
+    const cores = navigator.hardwareConcurrency || "?";
+    let html;
+    if (dec.use) {
+      html = "<b>Threaded</b> — remote queries run on " + dec.n + " threads (this device reports " + cores + "). A grouped query is cut into slices, one per thread; every other query runs on one. Answers are the same.";
+      if (run && run.variant !== "threads") html += " The engine now running was started before this changed; the next remote query uses threads.";
+    } else {
+      html = "<b>Single thread</b> — " + esc(dec.why) + ".";
+      if (!window.crossOriginIsolated && state.threadsMode !== "off") {
+        html += " Threads need a cross-origin isolated page: <b>Parallel range reads</b> above reloads into one (Chrome, Edge, Firefox).";
+      }
+    }
+    html += " <span class=\"microcopy\">Engine: " + esc(engineLabel()) + ".</span>";
+    info.innerHTML = html;
+    if (num) num.disabled = state.threadsMode === "off";
   }
 
   // ── SPARQL assistant: an in-browser WebGPU LLM (Transformers.js) ───────────
@@ -4017,7 +4146,7 @@ self.onmessage = function (e) {
   function openSettings() {
     rcPrevTotal = -1; rcPrevCount = -1; rcLastGrowAt = 0;
     renderStorage(); renderSession();
-    renderRangeCache(); renderParallel(); renderAsyncReads(); renderCacheList();
+    renderRangeCache(); renderParallel(); renderAsyncReads(); renderThreads(); renderCacheList();
     $("settingsModal").classList.remove("hidden");
     // Poll while open so the cache size/bars tick up live as a running query caches.
     if (rcLiveTimer) clearInterval(rcLiveTimer);
@@ -9361,7 +9490,8 @@ self.onmessage = function (e) {
       if (rem.fileLength) push("file-size", formatBytes(rem.fileLength));
     } catch (_e) { /* ignore */ }
     L.push("dataset: " + (state.dataset || "?") + " · load: " + (state.activeSource || "?"));
-    push("engine", state.asyncReadsOn ? "asyncify (concurrent reads)" : "sync XHR (reliable reader)");
+    push("engine", engineLabel());
+    push("threads", threadsDecision().use ? threadsDecision().n : "1 (" + threadsDecision().why + ")");
     push("range-cache", !!state.rangeCacheOn);
     try { push("reason (OWL QL)", !!($("owlReason") && $("owlReason").checked)); } catch (_e) { /* ignore */ }
     try { push("union default graph (⛁ All graphs)", unionGraphsOn()); } catch (_e) { /* ignore */ }
@@ -10954,7 +11084,7 @@ self.onmessage = function (e) {
     // BOTH the plain runner and the federated planner (where the opted-out graph
     // may only be the JOIN PARTNER — and a per-source failure would surface as a
     // clean-looking 0-row join) run on the reliable reader.
-    if (state.asyncReadsOn) {
+    if (state.asyncReadsOn && !threadsDecision().use) {
       const wantsSync = (key) => (CATALOG.datasets || []).some((d) => d.key === key && d.syncReader);
       if (wantsSync(state.dataset) || state.fedSources.some((s) => wantsSync(s.key))) {
         state.readerNote = "reliable reader (dataset opt-out)";
@@ -11152,7 +11282,7 @@ self.onmessage = function (e) {
       // rewind transform is not reliable across the reasoner's longer-lived
       // materialization call. Select the plain worker before starting instead of
       // risking a plausible-looking empty result.
-      if (reason && state.asyncReadsOn) {
+      if (reason && state.asyncReadsOn && !threadsDecision().use) {
         readerNote = "reliable reader (reasoning)";
         setAsyncReads(false);
         renderAsyncReads();
@@ -11179,7 +11309,7 @@ self.onmessage = function (e) {
         // garbage in ~4 ms) — when the async reader is on, treat it as an
         // async-reader casualty and retry on the plain WASM, not as a network
         // blip to bounce back to the user.
-        if (state.asyncReadsOn && (isAsyncReaderTrap(msg) || /could not determine length/i.test(msg))) {
+        if (state.asyncReadsOn && !(state.engineRunning && state.engineRunning.variant === "threads") && (isAsyncReaderTrap(msg) || /could not determine length/i.test(msg))) {
           readerNote = "reliable reader fallback";
           setAsyncReads(false);
           renderAsyncReads();
@@ -12958,6 +13088,8 @@ self.onmessage = function (e) {
     // the asyncify (fetch) wasm; off means the sync-XHR wasm — different binaries.
     push("remote-lazy", state.remote ? "yes" : "no (in-memory)");
     push("async-reads (asyncify fetch variant)", state.remote ? !!state.asyncReadsOn : "n/a");
+    push("engine", state.remote ? engineLabel() : "n/a");
+    push("threads", state.remote ? (threadsDecision().use ? threadsDecision().n : "1 (" + threadsDecision().why + ")") : "n/a");
     push("range-cache", !!state.rangeCacheOn);
     try { push("reason (OWL QL)", !!($("owlReason") && $("owlReason").checked)); } catch (_e) { /* ignore */ }
     try { push("union default graph (⛁ All graphs)", unionGraphsOn()); } catch (_e) { /* ignore */ }
@@ -14642,7 +14774,9 @@ function cardCostHtml(cost) {
         else delete document.documentElement.dataset.theme;
       };
     } }
-    { const a = $("asyncReadsToggle"); if (a) a.onchange = (e) => { setAsyncReads(e.target.checked); renderAsyncReads(); }; }
+    { const a = $("asyncReadsToggle"); if (a) a.onchange = (e) => { setAsyncReads(e.target.checked); renderAsyncReads(); renderThreads(); }; }
+    { const m = $("threadsMode"); if (m) m.onchange = (e) => { setThreadsMode(e.target.value); renderThreads(); renderAsyncReads(); }; }
+    { const n = $("threadsCount"); if (n) n.onchange = (e) => { const v = parseInt(e.target.value, 10); setThreadsMode(state.threadsMode, v >= 1 ? v : 0); renderThreads(); }; }
     $("rangeCacheToggle").onchange = (e) => { setRangeCache(e.target.checked); renderRangeCache(); };
     $("clearRangeCacheBtn").onclick = async () => { await clearRangeCache(); renderRangeCache(); };
     { const ai = $("aiModelId"); if (ai) { ai.value = (() => { try { return localStorage.getItem("aiModelId") || ""; } catch (e) { return ""; } })();
@@ -15323,6 +15457,8 @@ function cardCostHtml(cost) {
       reason: !!($("owlReason") && $("owlReason").checked),
       allGraphs: unionGraphsOn(),
       concurrentReads: !!state.asyncReadsOn,      // remote reads run concurrently (the asyncify engine)
+      threads: threadsDecision().use ? threadsDecision().n : 1, // the threaded engine's thread count (1: single-threaded; needs a cross-origin isolated page)
+      engine: engineLabel(),
       persistRanges: !!state.rangeCacheOn,        // byte ranges fetched from remote files are kept in IndexedDB across reloads
       parallelReads: !!window.crossOriginIsolated, // needs a reload with ?parallel=1; not settable from a tool
       fetchWorkers: parallelWorkerCount(),

@@ -5,9 +5,16 @@
 #   bash tests/gate/gate.sh fast       # static + node harness only (~15 s)
 #   bash tests/gate/gate.sh --only=worldcup   # a single browser check
 #   bash tests/gate/gate.sh --deployed # also probe the live GitHub Pages site (informational)
+#   bash tests/gate/gate.sh --threads  # the threaded-engine tier on its own (threads/run.sh), not part of a full run
 #
 # Green gate = safe to commit. Red gate = fix before committing.
 set -e
+# The threads tier is its own entry (it needs the nightly-built threaded engine, which
+# a plain gate run does not): bash tests/gate/gate.sh --threads [--playground|--bench]
+if [ "${1:-}" = "--threads" ]; then
+  shift
+  exec bash "$(dirname "${BASH_SOURCE[0]}")/threads/run.sh" "$@"
+fi
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 ROOT="$(git rev-parse --show-toplevel)"
 mkdir -p "$ROOT/tests/gate/.cache"

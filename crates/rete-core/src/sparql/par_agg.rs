@@ -71,8 +71,20 @@
 //! context's. A table built for all slices is the table the single thread's
 //! hash join builds.
 //!
-//! Native builds with the `parallel` feature only. `RETE_QUERY_THREADS=1` (or
-//! [`set_query_threads`]) turns it off.
+//! Native builds with the `parallel` feature run it on threads of their own;
+//! `RETE_QUERY_THREADS=1` (or [`set_query_threads`]) turns it off.
+//!
+//! **In the browser** (`wasm32` with the `parallel` feature: the threaded
+//! engine of `rete-wasm`) the workers are tasks on rayon's pool, which
+//! `wasm-bindgen-rayon` backs with Web Workers over one shared memory, and the
+//! calling thread merges exactly as it does natively (`rayon::in_place_scope`
+//! is the counterpart of `std::thread::scope`: the closure stays on the
+//! caller, the spawns go to the pool). Nothing here may run before the pool
+//! exists, or the calling thread would wait for workers nobody runs, so a wasm
+//! build does not fan out until the host has called [`set_query_threads`] with
+//! the pool's size (the default there is one thread). A file whose reads are
+//! bound to the calling thread ([`crate::Rete::set_reads_thread_bound`]: a
+//! browser `File` read with `FileReaderSync`) is never split.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -90,6 +102,7 @@ pub fn sharded_queries() -> u64 {
 }
 
 /// The most threads used when nothing says otherwise.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 const DEFAULT_MAX_THREADS: usize = 16;
 
 /// Set how many threads a grouped query may run on (`1`: always one thread;
@@ -107,6 +120,13 @@ pub fn query_threads() -> usize {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+fn default_threads() -> usize {
+    // No pool until the host starts one and says so: see the module notes.
+    1
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn default_threads() -> usize {
     static DEFAULT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *DEFAULT.get_or_init(|| {
@@ -194,6 +214,7 @@ mod threaded {
     /// A worker's stack: the main thread's usual 8 MiB, not a spawned
     /// thread's 2 MiB, since a worker evaluates the same (possibly deeply
     /// nested) plan the calling thread would.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     const WORKER_STACK: usize = 8 << 20;
 
     /// The floor of a worker's share of the term memos.
@@ -202,6 +223,59 @@ mod threaded {
     thread_local! {
         /// Set on a worker thread: a subquery it evaluates must not fan out again.
         static IN_WORKER: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Marks the thread a worker task runs on, and clears the mark when the
+    /// task ends. A native worker is a thread of its own, but a task on
+    /// rayon's pool runs on a thread that outlives it and takes other work.
+    struct WorkerMark;
+
+    impl WorkerMark {
+        fn new() -> Self {
+            IN_WORKER.with(|w| w.set(true));
+            WorkerMark
+        }
+    }
+
+    impl Drop for WorkerMark {
+        fn drop(&mut self) {
+            IN_WORKER.with(|w| w.set(false));
+        }
+    }
+
+    /// A worker, ready to be started.
+    type Task<'env> = Box<dyn FnOnce() + Send + 'env>;
+
+    /// Run `body` with a function that starts a worker alongside the calling
+    /// thread (`false`: it could not be started). The workers are all finished
+    /// when this returns. Native: a scoped thread each, with the stack a plan
+    /// this deep needs.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn with_workers<'env, R>(body: impl FnOnce(&dyn Fn(Task<'env>) -> bool) -> R) -> R {
+        std::thread::scope(|scope| {
+            let start = |job: Task<'env>| {
+                std::thread::Builder::new()
+                    .name("rete-query".into())
+                    .stack_size(WORKER_STACK)
+                    .spawn_scoped(scope, job)
+                    .is_ok()
+            };
+            body(&start)
+        })
+    }
+
+    /// Browser: a task each on rayon's pool (the one `wasm-bindgen-rayon`
+    /// started, whose size the host gave to `set_query_threads`). The stack is
+    /// the pool thread's.
+    #[cfg(target_arch = "wasm32")]
+    fn with_workers<'env, R>(body: impl FnOnce(&dyn Fn(Task<'env>) -> bool) -> R) -> R {
+        rayon::in_place_scope(|scope| {
+            let start = |job: Task<'env>| {
+                scope.spawn(move |_| job());
+                true
+            };
+            body(&start)
+        })
     }
 
     /// The plan nodes a grouped query is split on, by address.
@@ -428,6 +502,19 @@ mod threaded {
         }
     }
 
+    /// Does the plan hold a `SERVICE` block anywhere (sub-selects included)?
+    fn has_service(p: &Plan) -> bool {
+        match p {
+            Plan::Service { .. } => true,
+            Plan::Join(a, b) | Plan::Union(a, b) | Plan::Minus(a, b) | Plan::LeftJoin(a, b, _) => {
+                has_service(a) || has_service(b)
+            }
+            Plan::Filter(_, i) | Plan::Extend(_, _, i) | Plan::Graph(_, i) => has_service(i),
+            Plan::Subquery(sub) => has_service(&sub.plan),
+            Plan::Bgp(_) | Plan::Path(..) | Plan::Values(..) | Plan::DistinctUnion { .. } => false,
+        }
+    }
+
     /// May the right side of a join be evaluated whole and built into a
     /// table? The shapes the single thread hash-joins. Not the ones it would
     /// rather push the left rows into (VALUES, a UNION of patterns, an
@@ -526,7 +613,11 @@ mod threaded {
         g: &'q GroupSpec,
     ) -> Option<Vec<Row>> {
         let threads = query_threads();
-        if threads < 2 || IN_WORKER.with(Cell::get) || crate::guard::armed_here() {
+        if threads < 2
+            || IN_WORKER.with(Cell::get)
+            || crate::guard::armed_here()
+            || ctx.rete.reads_thread_bound()
+        {
             return None;
         }
         // Slices are tile ranges of the file; local edits laid over it are
@@ -535,6 +626,12 @@ mod threaded {
             return None;
         }
         if g.pre.iter().any(|(_, e)| expr_has_exists(e)) {
+            return None;
+        }
+        // A `SERVICE` block is a network call (sync XHR) or a second file the
+        // opener reads from the calling thread's realm: it runs where the
+        // query started, never inside a slice.
+        if has_service(&sel.plan) {
             return None;
         }
         let mut sp = Split::default();
@@ -641,7 +738,7 @@ mod threaded {
         let mut merger = Merger::default();
         let mut failed = false;
 
-        std::thread::scope(|scope| {
+        with_workers(|start| {
             for _ in 0..workers {
                 let tx = tx.clone();
                 let (claims, wake, abort, too_many, give_up) =
@@ -650,7 +747,7 @@ mod threaded {
                     // A worker that panics never sends its slice: the others
                     // must not wait for the merge to pass it.
                     let _stop = OnPanic(give_up);
-                    IN_WORKER.with(|w| w.set(true));
+                    let _mark = WorkerMark::new();
                     diag::begin();
                     let wctx = job.worker_ctx();
                     let wctx = &wctx;
@@ -695,12 +792,7 @@ mod threaded {
                 };
                 // A thread that cannot be started is one worker fewer; with
                 // none at all no slice arrives and the attempt fails.
-                if std::thread::Builder::new()
-                    .name("rete-query".into())
-                    .stack_size(WORKER_STACK)
-                    .spawn_scoped(scope, worker)
-                    .is_err()
-                {
+                if !start(Box::new(worker)) {
                     break;
                 }
             }
@@ -802,14 +894,14 @@ mod threaded {
         let (dtx, drx) = mpsc::channel::<diag::Taken>();
         let mut out = Vec::new();
 
-        std::thread::scope(|scope| {
+        with_workers(|start| {
             for _ in 0..workers {
                 let dtx = dtx.clone();
                 let (claims, wake, abort, give_up, senders) =
                     (&claims, &wake, &abort, &give_up, &senders);
                 let worker = move || {
                     let _stop = OnPanic(give_up);
-                    IN_WORKER.with(|w| w.set(true));
+                    let _mark = WorkerMark::new();
                     diag::begin();
                     let wctx = job.worker_ctx();
                     let wctx = &wctx;
@@ -863,12 +955,7 @@ mod threaded {
                     }
                     let _ = dtx.send(diag::take());
                 };
-                if std::thread::Builder::new()
-                    .name("rete-query".into())
-                    .stack_size(WORKER_STACK)
-                    .spawn_scoped(scope, worker)
-                    .is_err()
-                {
+                if !start(Box::new(worker)) {
                     // Fewer workers; with none, no slice would ever be taken.
                     give_up();
                     break;

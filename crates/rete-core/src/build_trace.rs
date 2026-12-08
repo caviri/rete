@@ -402,7 +402,10 @@ pub fn enabled_features() -> Vec<&'static str> {
     if cfg!(feature = "compression") {
         f.push("compression");
     }
-    if cfg!(feature = "parallel") {
+    // Not on wasm: the threaded browser engine has the feature but writes the same
+    // bytes as the single-threaded one (every parallel build step keeps its order),
+    // and a file must not say which of the two built it.
+    if cfg!(all(feature = "parallel", not(target_arch = "wasm32"))) {
         f.push("parallel");
     }
     if cfg!(feature = "rdf12-turtle") {
