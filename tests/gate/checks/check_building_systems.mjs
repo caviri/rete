@@ -8,7 +8,8 @@
 // Usage: FZK_SYSTEMS_DIR=D:/.../data/cad/systems node check_building_systems.mjs
 import { launchBrowser } from "./_browser.mjs";
 import { routeFzkData, DRAW_CALL_BUDGET, FZK_ARGS, SYSTEMS_NAME } from "./_fzk_data.mjs";
-import { readFile } from "node:fs/promises";
+import { readFile, mkdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 
 const PORT = process.env.PGPORT || "8090";
 const DIR = process.env.FZK_SYSTEMS_DIR || "";
@@ -77,6 +78,7 @@ const main = async () => {
     const a = window.reteBuilding, s = a.svc, out = { missing: [], far: [], noPick: 0, meshes: 0, plates: 0, offWall: [], moved: s.report.shifted.length };
     const THREE = await import("three");
     const walls = []; a.nodeByGuid.forEach((n, g) => { if (n.c === "IfcWallStandardCase") { const o = a.meshByGuid.get(g); if (o) walls.push(o); } });
+    if (a.basement) { a.basement.show(true); for (const k of ["interior", "outside"]) if (a.basement.objects[k]) { a.basement.objects[k].updateWorldMatrix(true, false); walls.push(a.basement.objects[k]); } }   // the plates of the designed cellar (2026-12-07) sit on the cellar's own walls: the interior is drawn (and met by a ray) only while the cellar is shown
     const ray = new THREE.Raycaster();
     for (const t of s.nodes) {
       const o = t.obj; if (!o || !t.meshes.length) { out.missing.push(t.id); continue; }
@@ -90,10 +92,11 @@ const main = async () => {
         const n = new THREE.Vector3(1, 0, 0).applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()));
         ray.set(o.position.clone().addScaledVector(n, 0.05), n.clone().negate()); ray.far = 0.2;
         const h = ray.intersectObjects(walls, true)[0];
-        if (!h || h.distance > 0.05 + 0.02) out.offWall.push(t.id + ":" + (h ? h.distance.toFixed(3) : "none"));
+        if (!h || h.distance > 0.05 + 0.02 + 1e-6) out.offWall.push(t.id + ":" + (h ? h.distance.toFixed(3) : "none"));
       }
     }
     for (const t of s.runs) if (!a.pickables.has(t.obj)) out.noPick++;
+    if (a.basement) a.basement.show(null);
     return out;
   });
   check(!geo.missing.length && !geo.far.length && geo.noPick === 0, `every node has a part around its position and every node and run is pickable: ${JSON.stringify({ missing: geo.missing.slice(0, 4), far: geo.far.slice(0, 4), noPick: geo.noPick })}`);
@@ -172,8 +175,9 @@ const main = async () => {
     return { off, sb, sr, red, amber, sewer: A.svc.thingFor("sewer-connection").live, deadLive: dead.some((id) => A.svc.thingFor(id).live), runsTouch: sr.every((id) => { const d = A.svc.thingFor(id).d; return [d.from, d.to].some((e) => A.svc.isStandby(e)); }) };
   }, [deadIds, nc]);
   notes.restState = rest0;
+  const ncOwn = await ev(() => window.reteBuilding.systems.nodes.filter((n) => n.system === "reservoir" && n.props && n.props.normallyClosed).map((n) => n.id));   // 2026-12-07: the reservoir's bypass valve and drain cock rest closed on purpose too (props.normallyClosed): standby
   check(r.v && nc && JSON.stringify(rest0.off) === JSON.stringify([...deadIds].sort()) && !rest0.deadLive, "reset_states restores everything except what the data starts without supply, exactly (" + deadIds.join(",") + "): dead at rest " + JSON.stringify(rest0.off));
-  check(nc && JSON.stringify(rest0.sb) === JSON.stringify([...nc.nodes].sort()) && nc.runs.every((id) => rest0.sr.includes(id)) && rest0.runsTouch && rest0.sewer === true, "the pool's waste branch (" + (nc && nc.nodes.join(",")) + " and their runs) is STANDBY at rest, the sewer connection is live: " + JSON.stringify([rest0.sb, rest0.sr, rest0.sewer]));
+  check(nc && JSON.stringify(rest0.sb) === JSON.stringify([...new Set([...nc.nodes, ...ncOwn])].sort()) && nc.runs.every((id) => rest0.sr.includes(id)) && rest0.runsTouch && rest0.sewer === true, "the pool's waste branch (" + (nc && nc.nodes.join(",")) + " and their runs) is STANDBY at rest, the sewer connection is live: " + JSON.stringify([rest0.sb, rest0.sr, rest0.sewer]));
   check(rest0.red.length === 0 && JSON.stringify(rest0.amber) === JSON.stringify([...deadIds].sort()), "at rest no thing is marked as failed (no red cross); what the data leaves unplugged on purpose carries the amber standby mark: red " + JSON.stringify(rest0.red) + ", amber " + JSON.stringify(rest0.amber));
 
   // ---- trace
@@ -387,10 +391,11 @@ const main = async () => {
     }
     return out;
   });
-  const drainSources = await ev(() => new Set(window.reteBuilding.systems.drainsTo.map((x) => x[0])).size);   // the fixtures the data says drain
+  // the fixtures the data says drain and whose drain reaches the sewer connection along the feeds (brick:feeds+): the cellar tank and the cellar floor drain drain into the sump, whose pump lifts it to the pool's waste line and so to the gully and the sewer connection (2026-12-05, second batch)
+  const drainSources = await ev(() => { const S = window.reteBuilding.systems, adj = new Map(); for (const [a, b] of S.feeds) (adj.get(a) || adj.set(a, []).get(a)).push(b); const reach = (a) => { const seen = new Set(), st = [a]; while (st.length) for (const y of adj.get(st.pop()) || []) if (!seen.has(y)) { seen.add(y); st.push(y); } return seen; }; return new Set(S.drainsTo.filter(([, d]) => reach(d).has("sewer-connection")).map((x) => x[0])).size; });
   const circuits = await ev(() => window.reteBuilding.systems.groups.filter((g) => g.kind === "circuit").length);   // one breaker per circuit group of the data
   const exv = Object.values(ex);
-  check(exv.length === 8 && exv.every((v) => v[0] > 0) && ex["Sockets per room"][0] === 7 && ex["What the kitchen breaker feeds"][1] === 11 && ex["What the kitchen breaker feeds"][2] >= 8 && ex["Load per circuit against its breaker"][1] === circuits && ex["Fixtures that drain to the sewer"][1] === drainSources && ex["South-facing windows: area and g-value"][3] === 3, "the services queries run on the graph and highlight in 3D: " + JSON.stringify(ex));
+  check(exv.length === 8 && exv.every((v) => v[0] > 0) && ex["Sockets per room"][0] === 8 && ex["Sockets per room"][3] === 7 && ex["Sockets per room"][1] === 1 && ex["Sockets per room"][1] + ex["Sockets per room"][3] === ex["Sockets per room"][0] /* every row lights up: the seven rooms of the house (matched) and, since the 2026-12-07 data, the one cellar room with the sockets of the pumps and the general ones (one pick) */ && ex["What the kitchen breaker feeds"][1] === 11 && ex["What the kitchen breaker feeds"][2] >= 8 && ex["Load per circuit against its breaker"][1] === circuits && ex["Fixtures that drain to the sewer"][1] === drainSources && ex["South-facing windows: area and g-value"][3] === 3, "the services queries run on the graph and highlight in 3D: " + JSON.stringify(ex));
 
   check(errs.length === 0, "no page errors: " + errs.join(" | "));
   check(bad.length === 0, "no failed requests: " + bad.join(" | "));
@@ -445,12 +450,12 @@ const main = async () => {
     return out;
   });
   notes.conduits = { n: cd.n, spare: cd.spare, coax: cd.coax };
-  check(cd.n[0] === 16 && cd.n.slice(0, 2).every((x) => x === 16) && cd.n[2] === 14 && cd.n[3] === 2 && cd.n[4] === 19 && cd.n[5] === 19 && cd.n[6] === 16, "the data has 16 conduits (14 cables, 2 spares) and 19 pull boxes and the page has a thing for each: " + JSON.stringify(cd.n));
+  check(cd.n[0] === 18 && cd.n.slice(0, 2).every((x) => x === 18) && cd.n[2] === 16 && cd.n[3] === 2 && cd.n[4] === 20 && cd.n[5] === 20 && cd.n[6] === 18, "the data has 18 conduits (16 cables, 2 spares; the two Ethernet runs to the cellar are among the cables) and 20 pull boxes and the page has a thing for each: " + JSON.stringify(cd.n));
   check(cd.hidden && cd.xray && cd.selRun, "conduit runs and pull boxes are hidden like the in-wall power runs, shown in x-ray, and when their run is selected: " + JSON.stringify([cd.hidden, cd.xray, cd.selRun]));
-  check(cd.tubes.every((t) => t.glass && t.size === t.want && t.od / 2 > t.cableR && t.tint === (t.signal === "antenna" ? "f0a23c" : "2fd3c4")), "every cable in a conduit has a translucent tube, thicker than the cable, tinted by its signal (data teal, television amber): " + JSON.stringify(cd.tubes.filter((t) => !(t.glass && t.size === t.want && t.od / 2 > t.cableR))));
+  check(cd.tubes.every((t) => t.glass && t.size === t.want && t.od / 2 > t.cableR && t.tint === (t.signal === "antenna" ? "ff5ad1" : "a6ff4d")), "every cable in a conduit has a translucent tube, thicker than the cable, tinted by its signal (data lime, television magenta): " + JSON.stringify(cd.tubes.filter((t) => !(t.glass && t.size === t.want && t.od / 2 > t.cableR))));
   check(cd.uv.every((u) => Math.abs(u.outside - u.want) < 0.2 && (u.want > 0 ? u.black >= 1 && u.blackHex === "16181b" : u.black === 0)) && cd.uv.some((u) => u.want > 0), "the stretch outside the house is black (the UV-resistant conduit) where the data says so (layingMixM.outside) and nowhere else: " + JSON.stringify(cd.uv.filter((u) => u.want > 0 || u.black)));
   check(cd.spare.length === 2 && cd.spare.every((x) => x.glass && x.hex === "dfe6ef" && x.meshes === 1 && x.params >= 2 * Math.floor(x.len / 0.23)), "the spare conduits are one dashed, translucent, pale tube each (no cable): " + JSON.stringify(cd.spare));
-  check(cd.pb.every((p) => !p.unknown && p.parts >= 4 && Math.max(...p.size) < 0.2 && p.faces !== false && p.label), "the 19 pull boxes are real flush boxes with a lid (at least four parts, under 20 cm), their lid faces the room of props.accessFrom, labelled in es and de: " + JSON.stringify(cd.pb.filter((p) => p.unknown || p.parts < 4 || Math.max(...p.size) >= 0.2 || p.faces === false || !p.label)));
+  check(cd.pb.every((p) => !p.unknown && p.parts >= 4 && Math.max(...p.size) < 0.2 && p.faces !== false && p.label), "the 21 pull boxes are real flush boxes with a lid (at least four parts, under 20 cm), their lid faces the room of props.accessFrom, labelled in es and de: " + JSON.stringify(cd.pb.filter((p) => p.unknown || p.parts < 4 || Math.max(...p.size) >= 0.2 || p.faces === false || !p.label)));
   const tvx = await ev(async () => {
     const a = window.reteBuilding, T = a.tv, o = {}; if (!T) return null;
     if (a.weather && a.weather.setScenario) a.weather.setScenario({ rain: 0 });
@@ -462,6 +467,94 @@ const main = async () => {
   notes.tv = tvx && { sat: tvx.sat && tvx.sat.level, dtt: tvx.dtt && tvx.dtt.level, cut: tvx.cut && [tvx.cut.status, tvx.cut.reason], want: tvx.want };
   check(!tvx || (tvx.want && tvx.sat.connected && tvx.sat.level === tvx.want[0] && tvx.dtt.level === tvx.want[1] && tvx.cut.status === "none" && tvx.cut.connected === false && !!tvx.cut.reason && tvx.back.connected === true), "the television still gets its signal through the conduits (the outlet levels are the data's recomputed.after: satellite " + (tvx && tvx.want && tvx.want[0]) + ", terrestrial " + (tvx && tvx.want && tvx.want[1]) + " dBuV) and tv-coax-cut gives no signal with the reason: " + JSON.stringify(notes.tv));
   check(cd.feeds.every((f) => f[1] && f[2]) && cd.coax.suppliers === 1 && cd.coax.dependants === 1 && cd.coax.hung.length >= 5 && cd.msOff.every((l) => l === false) && cd.liveAfter, "every pull box has its supplier in the data's feeds and is live; the sealed entry box still has one supplier and one dependant; the multiswitch's pull boxes lose supply with it: " + JSON.stringify([cd.coax, cd.msOff]));
+
+  // ---- the data (Ethernet) and television cables (2026-12-05, second batch; the cellar's two Ethernet runs are among them): every run of the data is drawn along its whole path, hidden like the other
+  // in-wall runs, shown in x-ray and by "Isolate one system" in the Services panel; data, television and power differ in colour and the Services panel has a row (swatch) for each system; a click selects a run
+  // and the inspector names its cable and its two ends. Screenshots of what was seen go to tests/gate/.cache/building/n3-data-*.png
+  const SHOT = fileURLToPath(new URL("../.cache/building/", import.meta.url));
+  await mkdir(SHOT, { recursive: true });
+  const shot = async (name) => { await page.screenshot({ path: SHOT + "n3-data-" + name + ".png" }); };
+  const look = (pos, tgt) => ev(([p, t]) => { const A = window.reteBuilding; if (A.animateCam && A.animateCam.cancel) A.animateCam.cancel(); A.camera.position.set(...p); A.controls.target.set(...t); A.camera.lookAt(...t); A.controls.update(); A.renderNow(); }, [pos, tgt]);
+  const dc = await ev(async () => {
+    const A = window.reteBuilding, s = A.svc, S = A.systems, THREE = await import("three"), F = await import("/building/fixtures.js"), o = {};
+    A.clearSelection(); s.clearTrace(); s.resetStates(); s.isolate(null); s.setXray(false); if (A.section) A.section.reset();
+    const sig = (r) => r.props && r.props.signal, len = (r) => r.path.reduce((q, p, i) => q + (i ? Math.hypot(p[0] - r.path[i - 1][0], p[1] - r.path[i - 1][1], p[2] - r.path[i - 1][2]) : 0), 0);
+    const kinds = { data: S.runs.filter((r) => sig(r) === "data"), antenna: S.runs.filter((r) => sig(r) === "antenna") };
+    const bodies = (t) => t.meshes.filter((m) => !m.userData.conduit && !m.userData.clips);
+    const drawn = (r) => { const t = s.thingFor(r.id); if (!t || !bodies(t).length) return false; const box = new THREE.Box3(), pb = new THREE.Box3(), rad = F.runRadius(r);
+      for (const m of bodies(t)) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); } for (const p of r.path) pb.expandByPoint(new THREE.Vector3(...p));
+      return ["x", "y", "z"].every((k) => box.min[k] <= pb.min[k] + 0.001 && box.max[k] >= pb.max[k] - 0.001 && box.min[k] >= pb.min[k] - rad - 0.06 && box.max[k] <= pb.max[k] + rad + 0.06); };
+    for (const [k, rs] of Object.entries(kinds)) {
+      const ts = rs.map((r) => s.thingFor(r.id));
+      o[k] = { n: rs.length, things: ts.filter(Boolean).length, drawn: rs.filter(drawn).length, notDrawn: rs.filter((r) => !drawn(r)).map((r) => r.id), lengthM: +rs.reduce((q, r) => q + len(r), 0).toFixed(2), propM: +rs.reduce((q, r) => q + r.props.lengthM, 0).toFixed(2), hidden: ts.every((t) => !t.obj.visible), systems: [...new Set(rs.map((r) => r.system))] };
+      s.setXray(true); o[k].xray = ts.every((t) => t.obj.visible); s.setXray(false);
+      s.isolate(k === "data" ? "network" : "tv"); o[k].shown = ts.every((t) => t.obj.visible); s.isolate(null);
+    }
+    o.cellar = kinds.data.filter((r) => /cellar/.test(r.id)).map((r) => r.id);
+    // colours: the drawn cable of a data run, of a television run, of a power cable, and the tubes' tints
+    const hex = (m) => m.userData.mats.live.color.getHexString(), cableOf = (id) => bodies(s.thingFor(id))[0];
+    const power = S.runs.find((r) => r.system === "electrical" && r.kind === "cable" && !(r.props && r.props.conduit));
+    o.col = { data: hex(cableOf(kinds.data[0].id)), antenna: hex(cableOf(kinds.antenna[0].id)), power: hex(cableOf(power.id)), tubeData: F.CONDUIT_TINT["conduit-data"], tubeAntenna: F.CONDUIT_TINT["conduit-tv"] };
+    const C = (h) => new THREE.Color("#" + h.replace("#", "")), D = (a, b) => { const x = C(a), y = C(b); return +Math.hypot(x.r - y.r, x.g - y.g, x.b - y.b).toFixed(2); };
+    o.dist = { dataAntenna: D(o.col.data, o.col.antenna), dataPower: D(o.col.data, o.col.power), antennaPower: D(o.col.antenna, o.col.power), tubeDataTubeAntenna: D(o.col.tubeData, o.col.tubeAntenna), tubeDataPower: D(o.col.tubeData, o.col.power), tubeAntennaPower: D(o.col.tubeAntenna, o.col.power) };
+    // the legend: a row with a swatch in the system's colour for each system of the data runs and for the power cables
+    const rows = [...document.querySelectorAll("#layers label.sys")].map((l) => ({ text: l.textContent, bg: l.querySelector(".swatch").style.backgroundColor }));
+    o.legend = ["network", "tv", "electrical"].map((id) => { const sy = S.systems.find((x) => x.id === id), lb = s.layerState().find((x) => x.id === id), row = rows.find((r) => r.text.includes(lb.label)); const c = new THREE.Color(sy.color).getHexString();
+      const m = row && row.bg.match(/\d+/g); return { id, label: lb.label, row: !!row, swatch: m ? m.map((v) => (+v).toString(16).padStart(2, "0")).join("") : null, want: c, runs: lb.runs }; });
+    // the thickness: the cable's and its tube's diameter in mm
+    o.mm = { cable: +(2000 * F.runRadius(kinds.data[0])).toFixed(1), tube: { M20: 20, M25: 25, M32: 32 }[kinds.data[0].props.conduitSize] };
+    // the ready query that lights the cables
+    const k = A.examples.findIndex((x) => x.id === "network.conduit-runs"); o.q = null;
+    if (k >= 0) { document.querySelectorAll(".qbtn")[k].click(); const label = A.examples[k].label;
+      await new Promise((res) => { let n = 0; const iv = setInterval(() => { n++; if (document.getElementById("footer-title").textContent === label && A.results.get() && A.results.get().label === label || n > 300) { clearInterval(iv); res(); } }, 100); });
+      const ids = [...kinds.data, ...kinds.antenna].map((r) => r.id);
+      o.q = { rows: document.querySelectorAll("#results tbody tr").length, lit: ids.filter((id) => s.thingFor(id).tint != null).length, shown: ids.filter((id) => s.thingFor(id).obj.visible).length, want: ids.length }; A.clearResult(); }
+    s.setXray(false); s.isolate(null);
+    return o;
+  });
+  notes.dataTv = dc;
+  check(dc.data.n === 10 && dc.antenna.n === 6 && dc.cellar.length === 2, "the data has 10 data (Ethernet, telephone) and 6 television runs, two of the data runs go to the cellar: " + JSON.stringify([dc.data.n, dc.antenna.n, dc.cellar]));
+  for (const k of ["data", "antenna"]) {
+    check(dc[k].things === dc[k].n && dc[k].drawn === dc[k].n && Math.abs(dc[k].lengthM - dc[k].propM) < 0.05 * dc[k].n, "every " + k + " run of the data is drawn (a thing with a mesh that lies along its whole path) and its length is the data's lengthM: " + JSON.stringify(dc[k]));
+    check(dc[k].hidden && dc[k].xray && dc[k].shown, "the " + k + " runs are hidden like the other in-wall runs, drawn in x-ray and drawn by \"Isolate one system\" of the Services panel: " + JSON.stringify([dc[k].hidden, dc[k].xray, dc[k].shown]));
+  }
+  check(Object.values(dc.dist).every((d) => d > 0.3), "data, television and power cables differ in colour (cable and tube tint, distance in RGB above 0.3): " + JSON.stringify([dc.col, dc.dist]));
+  check(dc.legend.every((l) => l.row && l.swatch === l.want && l.runs > 0), "the Services panel has a row with the system's colour for network, television and electrical: " + JSON.stringify(dc.legend));
+  check(dc.q && dc.q.rows === dc.q.want && dc.q.lit === dc.q.want && dc.q.shown === dc.q.want, "the ready query 'Data and television cables in conduits' lists every data and television run, lights them and draws them although they are concealed: " + JSON.stringify(dc.q));
+  // ---- seen: screenshots (orbit, near, the cellar) and a click on three runs, each in its own place: a data run in the house, a television run, a data run to the cellar
+  const aim = (id, off) => ev(([id_, off_]) => { const A = window.reteBuilding, r = A.systems.runs.find((x) => x.id === id_), V = A.camera.position.constructor; A.clearSelection(); if (A.animateCam && A.animateCam.cancel) A.animateCam.cancel();
+    let best = 0, bi = 1; for (let i = 1; i < r.path.length; i++) { const l = Math.hypot(r.path[i][0] - r.path[i - 1][0], r.path[i][1] - r.path[i - 1][1], r.path[i][2] - r.path[i - 1][2]); if (l > best) { best = l; bi = i; } }
+    const a = r.path[bi - 1], b = r.path[bi], mid = new V((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+    A.camera.position.set(mid.x + off_[0], mid.y + off_[1], mid.z + off_[2]); A.controls.target.copy(mid); A.camera.lookAt(mid); A.controls.update(); A.renderNow();
+    const rc = A.renderer.domElement.getBoundingClientRect(), v = mid.clone().project(A.camera); return { x: rc.left + (v.x + 1) / 2 * rc.width, y: rc.top + (1 - v.y) / 2 * rc.height, mid: mid.toArray(), seg: [a, b] }; }, [id, off]);
+  const quiet = () => ev(() => { const A = window.reteBuilding; A.shell.closeSide(); A.shell.closeBottom(); });   // a bigger 3D view for the pictures
+  await quiet();
+  await ev(() => { const A = window.reteBuilding; A.svc.setXray(true); if (A.basement && A.basement.show) A.basement.show(true); });
+  const pk = [];
+  for (const [id, off, name] of [["cat-wohnen", [0.0, 0.7, -0.4], "pick_data"], ["cab-tv-out-wohnen-1", [0.7, 0.0, -0.4], "pick_tv"], ["cat-cellar-2", [0, -0.8, 0.0], "pick_cellar"]]) {
+    await ev((sys) => { window.reteBuilding.svc.isolate(sys); }, id.startsWith("cab-tv") ? "tv" : "network");   // in isolate the rest is dimmed context, which a click does not pick: the way a person finds a cable inside a wall
+    const at = await aim(id, off); await page.waitForTimeout(500);
+    await page.mouse.click(at.x, at.y); await page.waitForTimeout(500); await shot(name);
+    pk.push(await ev((id_) => { const A = window.reteBuilding, si = A.selectedInfo(), r = A.systems.runs.find((x) => x.id === id_), txt = (document.getElementById("info") || document.body).textContent;
+      return { id: id_, sel: si && si.id, cable: r.props.cable || null, hasCable: !!r.props.cable && txt.includes(r.props.cable), hasEnds: !!document.querySelector('#info [data-go="' + r.from + '"]') && !!document.querySelector('#info [data-go="' + r.to + '"]'), signal: r.props.signal, hasConduit: txt.includes(r.props.conduit) || /conduit/i.test(txt) }; }, id));
+  }
+  await ev(() => { window.reteBuilding.svc.isolate(null); });
+  notes.dataTvPicks = pk;
+  check(pk.every((p) => p.sel === p.id), "a click on a data run, a television run and a data run to the cellar selects it: " + JSON.stringify(pk.map((p) => [p.id, p.sel])));
+  check(pk.every((p) => p.hasEnds && p.hasConduit && p.hasCable), "the inspector names its cable (Cat 6a S/FTP, the coax), its conduit and its two ends: " + JSON.stringify(pk));
+  // orbit and near views: normal (nothing of the cables), x-ray, one system isolated, the cellar, near the switch and the Flur wall
+  await ev(() => { const A = window.reteBuilding; A.clearSelection(); A.shell.closeInspector(); A.svc.setXray(false); A.svc.isolate(null); if (A.basement && A.basement.show) A.basement.show(false); });
+  await look([-7, -13, 9], [6, 4, 1.5]); await page.waitForTimeout(600); await shot("orbit_normal");
+  await ev(() => { window.reteBuilding.svc.setXray(true); }); await page.waitForTimeout(600); await shot("orbit_xray");
+  await ev(() => { window.reteBuilding.svc.isolate("network"); }); await page.waitForTimeout(600); await shot("orbit_isolate_network");
+  await ev(() => { window.reteBuilding.svc.isolate("tv"); }); await page.waitForTimeout(600); await shot("orbit_isolate_tv");
+  await ev(() => { const A = window.reteBuilding; A.svc.isolate("network"); if (A.basement && A.basement.show) A.basement.show(true); }); await look([13, -5, 3], [8.5, 2.5, -1.5]); await page.waitForTimeout(700); await shot("cellar_isolate_network");
+  await look([4.5, 1.2, 1.6], [8, 4.2, 0.6]); await page.waitForTimeout(600); await shot("near_floor_isolate_network");
+  await ev(() => { const A = window.reteBuilding; A.svc.isolate(null); A.svc.setXray(true); }); await look([2.2, 3.0, 1.8], [3.7, 4.3, 1.8]); await page.waitForTimeout(600); await shot("near_switch_xray");
+  const walk = await ev(async () => { const A = window.reteBuilding; try { await A.camera.setMode("walk", { position: [3.0, 5.2, 0.0], look: [1, -0.9, 0.35] }); return A.camera.getMode(); } catch (e) { return String(e); } });
+  await page.waitForTimeout(700); await shot("walk_flur_xray");
+  await ev(async () => { const A = window.reteBuilding; try { await A.camera.setMode("orbit"); } catch (e) { /* stays */ } A.svc.setXray(false); A.svc.isolate(null); if (A.basement && A.basement.show) A.basement.show(false); A.clearSelection(); });
+  notes.dataTvWalk = walk;
 
   // ---- no run crosses a window or door: through the opening (its clear outline, 1 cm in, within the wall) or in front of it (0.3 m either side of the wall,
   // inside the outline); pipes in the floor build-up under a door threshold are not in the way. The 2026-12-02 data has nine such runs (the owner saw three

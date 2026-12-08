@@ -162,5 +162,55 @@ export function featureTools() {
       description: 'The actions the right-click menu offers for a thing (an element, room or device id), or for empty ground and sky when id is left out. Returns their ids and labels (in the page language) and whether each is disabled.',
       inputSchema: obj({ id: { type: 'string' } }),
       execute: async a => { const m = await import('./contextmenu.js'); const guid = a.id && !app.nodeByGuid.has(a.id) ? ((app.graph.nodes.find(n => n.l === a.id) || {}).n || a.id) : a.id; const items = m.itemsFor(a.id ? { id: guid } : null); return { id: a.id || null, actions: items.filter(x => !x.sep).map(x => ({ id: x.id, label: x.label, heading: !!x.heading, disabled: x.disabled || false })) }; } },
+    // ---- the homemade CO2 monitor kit of the 2026-12-04 data (kit.js)
+    { name: 'get_kit', annotations: ro,
+      description: 'The homemade CO2 monitor kit on the side table next to the wood stove in the living room (a designed, homemade example that is not part of the house controls): its parts, the 30 pins, the 12 wires (colour, from pin, to pin), the thresholds (green below 800 ppm, amber 800 to 1200, red above), the firmware source text, the CO2 of the living room now, whether the kit has power, and which LED is lit. Set the living room CO2 with set_value (variable room-co2) to see the LED change; trip RCD 1 and the kit is dark. Pass firmware: false to leave the source text out.',
+      inputSchema: obj({ firmware: { type: 'boolean', description: 'Include the firmware source text. Default true.' } }),
+      execute: async a => { if (!app.kit) throw new Error('This page has no CO2 kit: the services file is older than 2026-12-04.'); return app.kit.describe({ firmware: !a || a.firmware !== false }); } },
+    // ---- air and acoustics (air.js, acoustics.js; the services file of 2026-12-04): SIMULATED simple models
+    { name: 'get_air', annotations: ro,
+      description: 'The air model (SIMULATED, a simple multi-zone model, not a flow simulation): CO2 in ppm, air changes per hour and the flows in m3/h of each room, the flows through each open or tilted opening and between rooms (direction, what drives it: wind, stack or both), the wind it uses (speed m/s and the direction it comes from, degrees from true north) and the formulas in words. Needs the services file of 2026-12-04.',
+      inputSchema: obj(),
+      execute: async () => { if (!app.air) throw new Error('This page has no air model: the services file is older than 2026-12-04 (no air section).'); return round({ simulated: true, wind: app.air.wind(), ...app.air.state(), flows: app.air.flows().filter(f => f.m3h > 0.05 || f.singleSidedExchangeM3h > 0), formulas: app.air.formulas() }); } },
+    { name: 'run_air',
+      description: 'Advance the air model by some minutes with the CURRENT states of the windows, doors, people (room-occupancy), hood, ventilation unit and weather, without moving the page clock, and return the CO2 of every room afterwards. Simulated.',
+      inputSchema: obj({ minutes: { type: 'number', minimum: 0.1, maximum: 1440, description: 'Minutes to advance. Default 10.' } }),
+      execute: async a => { if (!app.air) throw new Error('This page has no air model: the services file is older than 2026-12-04 (no air section).'); const m = a && a.minutes != null ? +a.minutes : 10; const s = app.air.step(m * 60); return round({ simulated: true, minutes: m, wind: app.air.wind(), rooms: Object.fromEntries(Object.entries(s.rooms).map(([g, r]) => [g, { name: r.name, co2Ppm: r.co2Ppm, airChangePerHour: r.airChangePerHour }])) }); } },
+    { name: 'get_acoustics', annotations: ro,
+      description: 'Room acoustics (SIMULATED, textbook formulas with typical values): per room the reverberation time at 500 Hz and 1 kHz by Sabine (with the data design values, the word dry / normal / echoing and the absorption area), the sound level in dB(A) now (null when no source is on and none is next door) and what makes it, the sound sources with their mode and power level, and the formulas and what is ignored. Needs the services file of 2026-12-04.',
+      inputSchema: obj(),
+      execute: async () => { if (!app.acoustics) throw new Error('This page has no acoustics model: the services file is older than 2026-12-04 (no acoustics section).'); return round({ simulated: true, rooms: app.acoustics.rooms(), sources: app.acoustics.sources(), words: app.acoustics.words, formulas: app.acoustics.formulas() }); } },
+    { name: 'get_sound_between', annotations: ro,
+      description: 'Two rooms: the separating elements between them (walls, floors, doors by their state, open boundaries) with their sound reduction Rw, the effective Rw, and the level difference D = Rw_eff + 10 log10(A_receiving / S) from the first room into the second and back. Simulated. Rooms by name or id from get_acoustics.',
+      inputSchema: obj({ roomA: { type: 'string' }, roomB: { type: 'string' } }, ['roomA', 'roomB']),
+      execute: async a => { if (!app.acoustics) throw new Error('This page has no acoustics model: the services file is older than 2026-12-04 (no acoustics section).'); return round({ simulated: true, ...app.acoustics.between(String(a.roomA), String(a.roomB)) }); } },
+    // ---- the garden of the land data 2026-12-04 (land.js garden(), facade.js items()): everything on the plot and hanging on the house besides the trees; designed, typical
+    { name: 'list_garden', annotations: ro,
+      description: 'The garden and the decoration of the outside of the house from the land data (designed, typical, not a survey): the fence, rocks, shrubs outside the plot, patches, the stone path, the terrace deck, table, chairs, parasol, pots, planters, lamps, the sundial, the flag, the weathervane and what hangs on the house (shutters, flower boxes, number plate and more). Per kind: how many; with kind: every item of that kind with its id, label, 3D box (x0 y0 z0 x1 y1 z1, metres, house frame), the house element it is attached to and what it stands on. kind "backdrop" says what stays page scenery on purpose.',
+      inputSchema: obj({ kind: { type: 'string', description: 'One kind, for example shutter, flowerbox, rock, fence-section, stone, deck, table, chair, lamp, flag, weathervane, number, pot, planter, shrub. Without it: the counts by kind.' } }),
+      execute: async a => {
+        const g = app.land && app.land.garden && app.land.garden(); if (!g) throw new Error('This page has no garden data: the land file is not there or older than 2026-12-04 (no garden section), so the page draws its own layout.');
+        if (a && a.kind === 'backdrop') return { backdrop: g.backdrop, note: 'These stay page scenery on purpose: not in the graph, no position or size.' };
+        if (!a || !a.kind) return { count: g.items.length, kinds: g.kinds, fence: { sections: g.fence.sections, lengthM: g.fence.lengthM, gate: g.fence.gate }, drawnByServices: g.drawnByServices, backdrop: { farTrees: g.backdrop.far_trees, birds: g.backdrop.birds, fireflies: g.backdrop.fireflies }, version: g.version, designed: true };
+        const l = g.items.filter(i => i.kind === a.kind); if (!l.length) throw new Error('No garden items of kind "' + a.kind + '". Kinds: ' + Object.keys(g.kinds).join(', ') + '.');
+        return round({ kind: a.kind, count: l.length, items: l.map(i => ({ id: i.id, label: text(i.labels), box: i.box, host: i.host || null, of: i.of || null, cover: i.cover, plotPosition: i.plotPosition })) });
+      } },
+    { name: 'get_garden_item', annotations: ro,
+      description: 'One item of the garden data by its id (from list_garden, for example shutter:EG-Fenster-3, rock:07, deck, flag): kind, labels in the three languages, size, 3D box, the house element it is attached to, what it stands on (cover, soil, terrain height), the plot position, the nearest tree, the distance to the pool, the nearest buried run and whether it stands over one. Designed, typical values; the number plate "12" is invented.',
+      inputSchema: obj({ id: { type: 'string' } }, ['id']),
+      execute: async a => {
+        const g = app.land && app.land.garden && app.land.garden(); if (!g) throw new Error('This page has no garden data: the land file is not there or older than 2026-12-04.');
+        const i = g.byId[String(a.id)]; if (!i) throw new Error('No garden item "' + a.id + '". Use list_garden.');
+        const { stems, stone, ...rest } = i; return round({ ...rest, stems: stems ? stems.length : undefined, stoneVertices: stone ? stone.verts.length : undefined, designed: true });
+      } },
+    // ---- the guided tour (tour.js, loaded on first use)
+    { name: 'start_tour',
+      description: 'Start the guided tour of the basics: about eight steps in which the page moves the point of view, sets what the step is about (the evening sun, x-ray, a tripped RCD, a ready query, rain, first person in the living room) and shows a short card. The person closes it with Esc or Close and the page is put back as it was. Optionally start at step (0-based). Returns the tour state and the steps.',
+      inputSchema: obj({ step: { type: 'integer', minimum: 0, description: 'Step to start at. Default 0.' } }),
+      execute: async a => { const m = await import('./tour.js'), tour = m.initTour(); if (!tour.state().active) await tour.start(); if (a && a.step) await tour.goTo(a.step); return { ...tour.state(), available: tour.steps() }; } },
+    { name: 'get_tour', annotations: ro,
+      description: 'The state of the guided tour (active, step 0-based or -1, number of steps, step id) and its steps (id, title, text) in the page language. The tour is started with start_tour.',
+      inputSchema: obj(),
+      execute: async () => { const m = await import('./tour.js'), tour = m.initTour(); return { ...tour.state(), available: tour.steps() }; } },
   ];
 }

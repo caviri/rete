@@ -1,6 +1,6 @@
-# Chrome — Retelens
+# Chrome and Firefox — Retelens
 
-Retelens is a browser extension for Chrome and Brave that opens `.rete` files where they are hosted.
+Retelens is a browser extension for Chrome, Brave and Firefox that opens `.rete` files where they are hosted.
 It also opens PMTiles maps, and on request turns a web page's schema.org data into a graph.
 A `.rete` link normally downloads the file. With Retelens the page instead
 shows the file's Dataset Card, tables from its example queries, the results as
@@ -22,6 +22,23 @@ first query after reading about 12 MB.
 Each release attaches the same extension as `retelens-<version>.zip`. It is
 built with the engine of that release, so it reads what that release's CLI
 writes.
+
+### Firefox
+
+The same extension runs in Firefox 140 or later, from a build of its own. It
+is not on addons.mozilla.org yet, so for now it loads as a temporary add-on:
+
+1. Download [retelens-firefox.zip](https://github.com/caviri/rete/releases/latest/download/retelens-firefox.zip)
+   from the latest release.
+2. Open `about:debugging`, choose **This Firefox**.
+3. Choose **Load Temporary Add-on** and pick the zip.
+
+Each release attaches it as `retelens-firefox-<version>.zip` too, with the
+same engine as the Chrome zip.
+
+Firefox removes a temporary add-on when it quits, so repeat this after a
+restart. Everything else in this guide applies; the differences are under
+[Differences in Firefox](#differences-in-firefox).
 
 ## Where it works
 
@@ -223,6 +240,27 @@ archive (by default from `data.graphplaza.com`) when it is opened.
 | `scripting` | Load the graph view and the maps into a page only when they are first opened; read a page's data when you ask |
 | `activeTab` | *Read this page's data*: access to the page you are on, only when you choose it |
 | `contextMenus`, `storage` | The right-click menus; settings, recent files and the off switches |
+
+## Differences in Firefox
+
+- **Site access is a permission you can take back.** Firefox lists the sites
+  Retelens works on (Hugging Face, GitHub, Zenodo) under the add-on's
+  Permissions in the Add-ons Manager. They are granted when it is installed;
+  if you turn one off, Retelens stops working inside that site's pages, and the
+  standalone viewer still opens files from any site you allow. The
+  "all sites" and per-site prompts work as in Chrome.
+- **A `.rete` download is stopped after it starts.** Firefox cannot hold a
+  download while Retelens decides, so a `.rete` file that is not caught by a
+  link (the redirect rules catch most) is cancelled, deleted and opened in the
+  viewer, and the downloads panel can flash first. A link with `download=1`
+  and the viewer's Download button still download.
+- **Shortcut and menus.** The *Read this page's data* shortcut has no key until
+  you set one (Add-ons Manager, the gear, Manage Extension Shortcuts). The
+  right-click menus are the same.
+- **A closed tab can lose the last saved ranges.** Firefox writes them to the
+  cache a little later than Chrome; closing the tab in the first moments after a
+  first result can leave a second visit reading a bit more.
+- Not tested on Firefox for Android.
 
 ## Limits
 

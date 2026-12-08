@@ -31,6 +31,8 @@ function defineAll() {
     // the swimming pool, the land and the radio signals: the same panels as the phone and the hotbar open, from the Simulate menu and the palette
     { id: 'sim.pool', title: 'Swimming pool…', group: 'Simulate', enabled: () => (app.pool && app.pool.openSection ? false : t('needs the swimming pool of the services file')), run: () => app.pool.openSection() },
     { id: 'sim.land', title: 'Land and plants…', group: 'Simulate', enabled: () => (app.land && app.land.ui ? false : t('needs the land file')), run: () => openLandSection() },
+    { id: 'sim.acoustics', title: 'Acoustics…', group: 'Simulate', enabled: () => (app.acousticsUi ? false : t('needs the acoustics of the services file')), run: () => app.acousticsUi.open() },
+    { id: 'sim.gases', title: 'Gases and CO₂…', group: 'Simulate', enabled: () => (app.airUi ? false : t('needs the air model of the services file')), run: () => app.airUi.open() },
     { id: 'sim.signals', title: 'Radio signals…', group: 'Simulate', enabled: () => (app.signals && app.signals.openPanel ? false : t('the signals are not loaded yet')), run: () => app.signals.openPanel() },
     // modes and layout
     { id: 'cam.orbit', title: 'Camera: orbit', group: 'View', keys: 'O', inWalk: true, run: () => (app.mode === 'walk' ? app.walk.leave() : has('camera.setMode') ? app.camera.setMode('orbit') : undefined) },
@@ -42,6 +44,7 @@ function defineAll() {
     // that has no inWalk flag while walking or flying, so this one never fires then
     { id: 'view.xray', title: 'Toggle x-ray', group: 'View', keys: 'X', inWalk: false, enabled: needSvc, run: () => sv().setXray(!sv().isXray()) },
     { id: 'walk.mouse', title: 'In first person: free or capture the mouse', group: 'View', keyNote: 'X', enabled: () => t('handled in first person mode'), run: () => {} },
+    { id: 'walk.trackpad', title: 'Trackpad: scroll looks around (auto, on, off)', group: 'View', run: () => { const o = ['auto', 'on', 'off'], v = o[(o.indexOf(ui.trackpad || 'auto') + 1) % 3]; app.shell.setTrackpad(v); app.notify && app.notify(t('Trackpad: scroll looks around') + ': ' + t(v === 'auto' ? 'Auto' : v === 'on' ? 'On' : 'Off'), { ms: 2500 }); } },
     { id: 'view.zen', title: 'Focus the viewport', group: 'View', keys: 'Z', run: () => app.shell.toggleZen() },
     { id: 'view.reset', title: 'Reset the view', group: 'View', keys: 'H', run: () => doReset('view') },
     { id: 'view.sunpath', title: 'Toggle the sun path', group: 'View', run: () => app.sun.setPathVisible(!$('pathCb').checked) },
@@ -92,6 +95,7 @@ function defineAll() {
     { id: 'reset.undo', title: 'Undo the last reset', group: 'Tools', keys: 'Mod+Z', global: false, enabled: () => (lastSnap ? false : t('nothing to undo')), run: () => undoReset() },
     { id: 'about.open', title: 'About this page', group: 'About', run: () => import('./about.js').then(m => m.openAbout('page')) },
     { id: 'about.mcp', title: 'WebMCP tools', group: 'About', run: () => import('./about.js').then(m => m.openAbout('webmcp')) },
+    { id: 'tour.start', title: 'Take the tour', group: 'About', run: () => app.tour.start() },
     { id: 'settings', title: 'Settings: theme, density, units', group: 'General', run: () => app.shell.openSettings() },
     { id: 'theme.toggle', title: 'Switch between the dark and the light theme', group: 'General', run: () => app.shell.setTheme(ui.theme === 'dark' ? 'light' : 'dark') },
     { id: 'fullscreen', title: 'Full screen', group: 'General', run: () => $('fullBtn').click() },
@@ -234,10 +238,10 @@ async function downloadGraph(which) {
   try {
     const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
     const buf = await r.arrayBuffer(); download(name, 'application/octet-stream', buf);
-    app.log && app.log('info', 'user', 'Downloaded ' + name, { url, bytes: buf.byteLength });
+    app.log && app.log('info', 'user', t('Downloaded {name}', { name }), { url, bytes: buf.byteLength });
     app.notify(t('{name} saved ({kb} KB). Open it with the rete CLI or the playground.', { name, kb: Math.round(buf.byteLength / 1024) }), { ms: 5000 });
     return { name, bytes: buf.byteLength, url };
-  } catch (e) { app.notify(t('Could not download {name}: {error}', { name, error: e.message || e })); app.log && app.log('warn', 'user', 'Download failed: ' + name, { url, error: String(e.message || e) }); return null; }
+  } catch (e) { app.notify(t('Could not download {name}: {error}', { name, error: e.message || e })); app.log && app.log('warn', 'user', t('Download failed: {name}', { name }), { url, error: String(e.message || e) }); return null; }
 }
 function download(name, type, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 async function exportThermalCsv() { await app.loadThermal(); const th = app.thermal; if (!th.last()) th.run(); download(`fzk-haus-thermal-${th.last().date}.csv`, 'text/csv', th.csv()); app.notify(t('Thermal day exported')); app.log('info', 'user', t('Exported the thermal day as CSV')); }
@@ -353,6 +357,7 @@ function simulateMenu() {
   items.push({ heading: t('Year') }, ...['year.open'].filter(id => getCommand(id)).map(id => cmdItem(id)));
   items.push({ heading: t('Energy and weather') }, { label: t('Energy'), keys: 'G E', disabled: () => (app.systems && app.systems.energy ? false : t('needs the energy section of the services file')), run: () => runCommand('tab.energy') }, { label: t('Weather'), keys: 'G W', disabled: () => (app.weather ? false : t('needs the weather layer')), run: () => runCommand('tab.weather') });
   items.push({ heading: t('Pool, land and signals') }, cmdItem('sim.pool'), cmdItem('sim.land'), cmdItem('sim.signals'));
+  items.push({ heading: t('Air and sound') }, cmdItem('sim.gases'), cmdItem('sim.acoustics'));
   items.push({ heading: t('Scenarios') });
   if (app.svc) {
     const sc = app.svc.data.scenarios;
@@ -385,6 +390,7 @@ function toolsMenu() {
 }
 function aboutMenu() {
   return [
+    { label: t('Take the tour'), run: () => runCommand('tour.start') },
     { label: t('About this page'), run: () => runCommand('about.open') },
     { label: t('Keyboard shortcuts'), keys: '?', run: () => runCommand('help.shortcuts') },
     { label: t('WebMCP tools'), run: () => runCommand('about.mcp') },
@@ -461,6 +467,10 @@ export function initActions() {
   $('settingsBtn').onclick = () => app.shell.openSettings();
   $('openConsole') && ($('openConsole').onclick = () => app.shell.openTab('console'));
   Object.assign(app, { commands: { list: () => listCommands().map(c => ({ id: c.id, title: c.titleEn, group: c.groupEn, keys: c.keys || null, disabled: disabledReason(c) })), run: runCommand } });
+  // the guided tour (tour.js) is imported when it starts; until then app.tour answers for itself
+  let tourP = null; const idle = { active: false, step: -1, steps: 0, id: null }, tour = () => tourP || (tourP = import('./tour.js').then(m => m.initTour()));
+  const ifLoaded = name => async (...a) => (tourP ? (await tourP)[name](...a) : idle);
+  app.tour = { start: async () => (await tour()).start(), stop: ifLoaded('stop'), next: ifLoaded('next'), prev: ifLoaded('prev'), goTo: ifLoaded('goTo'), state: () => idle };
   app.resetShell = doReset; app.undoReset = undoReset; app.link = { encode: encodeLink, url: linkUrl, apply: applyLink };
 }
 export { esc, saveUi };

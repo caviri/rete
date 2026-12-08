@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { app } from './app.js';
 import { t } from './i18n.js';
 import * as S from './tool-samples.js';
+import { drawProxies } from './batch.js';
 
 export const W = 160, H = 120, FOV = 23, T0 = -50, TS = 150, GAP_HAND = 100, GAP_PLACED = 700, HOLD_MS = 2500, EMISSIVITY = 0.95;
 const hex = h => [(h >> 16 & 255), (h >> 8 & 255), (h & 255)];
@@ -144,11 +145,13 @@ function begin(mat, camera, skyColour, rtOn) {
   const R = app.renderer, scene = app.scene, st = { hidden: [], fog: scene.fog, bg: scene.background, om: scene.overrideMaterial, ca: R.getClearAlpha(), nu: R.shadowMap.needsUpdate };
   R.getClearColor(_cc); st.cc = _cc.clone(); collect(scene, st.hidden); for (const o of st.hidden) o.visible = false;
   scene.fog = null; scene.background = null; scene.overrideMaterial = mat; R.shadowMap.needsUpdate = false; R.setClearColor(skyColour, 1);
+  drawProxies(true);   // this pass draws the house from its proxies (batch.js keeps them off the cameras' layer otherwise)
   void camera; void rtOn; return st;
 }
 function end(st) {
   const R = app.renderer, scene = app.scene;
   for (const o of st.hidden) o.visible = true;
+  drawProxies(false);
   scene.fog = st.fog; scene.background = st.bg; scene.overrideMaterial = st.om; R.shadowMap.needsUpdate = st.nu; R.setClearColor(st.cc, st.ca);
 }
 function setPal(mat, name) { const p = PALS[name] || PALS.iron, u = mat.uniforms.uPal.value; for (let i = 0; i < 8; i++) u[i].set(p[i][0] / 255, p[i][1] / 255, p[i][2] / 255); }

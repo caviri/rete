@@ -29,7 +29,7 @@ export const RUN_ALL = async (arg) => {
   const calib = { ms: Math.round(Math.min(...cal) * 10) / 10, stores };
   const iriThing = (term) => {   // an independent reading of "a thing the page knows": a house guid, or a services id of the page
     if (!term || term[0] !== "<") return null; const iri = term.slice(1, -1);
-    if (A.systems.base && iri.startsWith(A.systems.base)) { const id = iri.slice(A.systems.base.length); return A.svc && A.svc.has(id) ? "s:" + id : null; }
+    if (A.systems.base && iri.startsWith(A.systems.base)) { const id = iri.slice(A.systems.base.length); return (A.svc && A.svc.has(id)) || (A.basement && A.basement.has(id)) ? "s:" + id : null; }   // a thing of the services layer, or a room or the door of the designed cellar
     if (iri.startsWith(base)) { const g = iri.slice(base.length); return A.nodeByGuid.has(g) ? "h:" + g : null; }
     return null;
   };

@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.10</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -578,6 +578,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><a href="python.html">Python</a></li>
         <li><a href="javascript.html">JavaScript</a></li>
         <li><a href="r.html">R</a></li>
+        <li><a href="duckdb.html">DuckDB</a></li>
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="integrations.md"><summary>Tools and integrations</summary><ul class="nav-sub"><li><a href="integrations.html">Overview</a></li>
         <li><a href="plaza-guide.html">Plaza</a></li>
@@ -835,9 +836,21 @@ triple-union — and a per-source banner reports the rows and bytes each source
 contributed. Each source keeps its own lazy reader, so two remote <code>.rete</code> files
 are read independently and lazily into one merge; it is orchestrated in the
 playground's JS over the existing single-source query paths, so no extra engine
-code runs. An example can pre-load its partner with one click. A <strong>live line ticks
-during the query</strong> — <code>N/M sources answered · range requests · MB · elapsed</code> — so a
-long multi-source fan-out isn't a silent spinner.</p>
+code runs. An example can pre-load its partner with one click.</p>
+<p>The sources run <strong>at once</strong>: the current dataset on the page's engine worker,
+every other remote file on a small pool of engine workers (up to four, fewer
+on small devices). A file keeps its worker for the visit, so its blocks and
+dictionary stay warm across runs. While a query runs, the output shows:</p>
+<ul>
+<li>a line per source: waiting, running or answered, with its requests, bytes,
+rows and time, and a strip of the file where each mark is a part the engine
+fetched (bright while recent);</li>
+<li>a log of every query a source was asked (the <code>ASK</code> probes of a join, each
+step's sub-query) and what it answered;</li>
+<li>for a union <code>SELECT</code>, the merged rows as they arrive, with the time to the
+first row.</li>
+</ul>
+<p>The whole log stays under the result, closed.</p>
 <h3 id="beyond-union--cross-source-joins-and-sharded-datasets">Beyond union — cross-source joins and sharded datasets</h3>
 <p>The playground goes past the CLI's union: it also does a <strong>term-level cross-source
 JOIN</strong> — one BGP split across sources and joined on the shared variables — so the

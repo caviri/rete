@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.10</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -578,6 +578,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><a href="python.html">Python</a></li>
         <li><a href="javascript.html">JavaScript</a></li>
         <li><a href="r.html">R</a></li>
+        <li><a href="duckdb.html">DuckDB</a></li>
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="integrations.md"><summary>Tools and integrations</summary><ul class="nav-sub"><li><a href="integrations.html">Overview</a></li>
         <li><a href="plaza-guide.html">Plaza</a></li>
@@ -683,6 +684,57 @@ work offline; a dataset with PMTiles can also offer <strong>Tiles</strong>. Use 
 or Split by community for individual geometry and dates: <strong>Progressive</strong> uses
 summary data and returns approximate answers. See <a href="geosparql.html">GeoSPARQL</a>
 and <a href="media-companions.html">Media &amp; SQL companions</a> for examples and media types.</p>
+<h2 id="sql">Ask in SQL</h2>
+<p>The <strong>SQL</strong> tab shows the open graph as tables, the way the
+<a href="duckdb.html">DuckDB extension</a> does. Each class is a table and each predicate a
+column. A predicate with several values per subject is a LIST column. The
+sidebar lists the tables, largest first; click one to query it.</p>
+<p>A query reads the tables it names from the graph and loads them into
+<a href="https://duckdb.org/docs/api/wasm/overview">DuckDB-Wasm</a>, which runs the SQL in
+the page. DuckDB-Wasm loads from jsDelivr on the first run. <strong>Rows per table</strong>
+sets how many subjects of each class are read: 10,000 at first for a graph in
+memory, 1,000 for a remote file, where each table costs range requests. A
+query that is only <code>SELECT … FROM</code> one table <code>LIMIT n</code> reads n rows of it. While
+the tables are read, the file meter shows the step, the parts of the file
+being fetched, and what was read of it so far (see
+<a href="#the-file-meter">below</a>). The result line shows the total.</p>
+<p>The result streams in: the first rows show as soon as DuckDB sends them, and
+more are drawn, 200 at a time, as you scroll the table. The page keeps the
+first 100,000 rows and counts the rest. While a query runs, <strong>Run SQL</strong> becomes
+<strong>Stop</strong>. A query DuckDB is still working on is cancelled. If DuckDB does not
+answer within a second and a half, it is restarted, and the tables are read
+again on the next run.</p>
+<p>The extension's functions work here too, so a query moves between the page and
+DuckDB:</p>
+<table><thead><tr><th>Function</th><th>Gives</th></tr></thead><tbody>
+<tr><td><code>rete_tables()</code>, <code>rete_columns()</code></td><td>the tables and their columns</td></tr>
+<tr><td><code>rete_table('name')</code></td><td>one table; the class IRI works as the name</td></tr>
+<tr><td><code>rete_sparql('SELECT …')</code></td><td>a SPARQL result as a table</td></tr>
+<tr><td><code>rete_triples(s := '…', p := '…', o := '…')</code></td><td>the matching triples</td></tr>
+</tbody></table>
+<p>In the page they read the open graph, so a file argument, as in
+<code>rete_table('graph.rete', 'person')</code>, is ignored. A <code>WHERE</code> filters the rows
+read; it does not reach into the graph. Write the filter in SPARQL with
+<code>rete_sparql</code> when the table is larger than the rows you can read.</p>
+<h2 id="cypher">Ask in Cypher</h2>
+<p>The <strong>Cypher</strong> tab takes a small read-only subset of Cypher:
+<code>MATCH … [WHERE …] RETURN … [LIMIT n]</code>. The playground translates it to
+SPARQL and runs that through the same console, so the outputs, Cancel,
+History and the cost line all work as they do for SPARQL.</p>
+<p>Names come from the open dataset's schema. A label such as <code>Person</code> matches
+a class, and a relationship or property such as <code>knows</code> or <code>name</code> matches a
+predicate, by its local name or its label. The sidebar lists the names you
+can use; click one to insert it. A name the schema does not have, or one
+that fits two terms, is an error that says which names exist. Any IRI works
+in backticks: <code>(n:`http://xmlns.com/foaf/0.1/Person`)</code>.</p>
+<p>The examples are built from the dataset's own classes and relations. Under
+the editor you can see the SPARQL that each query becomes; <strong>Open in SPARQL
+console</strong> carries it over so you can go on from there. A link to the tab
+keeps the query: <code>#dataset=scholar&amp;mode=cypher&amp;cq=MATCH (n) RETURN n LIMIT 5</code>.</p>
+<p>Writes, <code>OPTIONAL MATCH</code>, <code>WITH</code>, aggregations, <code>ORDER BY</code> and relationship
+properties are not supported, and the error message says so. See
+<a href="compatibility.html#could-it-speak-cypher-too">Could it speak Cypher too?</a> for
+the whole subset.</p>
 <h2 id="watching-the-bytes-and-the-caches">Read the cost, then explore further</h2>
 <p>On a remote graph the result line reports
 <code>N range requests / M KB fetched / file is X MB</code>.
@@ -690,11 +742,25 @@ These are bytes read, not a promise that every query reads a
 small fraction. Open <strong>requests</strong> for the actual ranges. Run the query again:
 <code>0 new bytes</code> means the session cache supplied its reads, even if query
 computation still took time.</p>
+<p>While a <code>SELECT</code> on a remote graph runs, its rows show as they are found, in
+the output you chose (Graph and Tiles show them as a table): the first at
+once, then each new one within a tenth of a second, up to the 500 rows a
+table holds (2,000 in the other outputs), with how many rows it has found so
+far and how long the first row took. Under a table, a few empty rows with
+spinners say it is still working. The result replaces them when the query
+ends. <strong>Cancel</strong> stops the query and keeps those rows, marked as a part of the
+result. A query with <code>ORDER BY</code> or an aggregate has no row before its end, so
+it shows only the file meter. Cypher runs the same way.</p>
+<p>A table shows its rows in pages: <strong>«</strong> <strong>‹</strong> <em>Rows 1–100 of N</em> <strong>›</strong> <strong>»</strong> and
+<strong>Rows per page</strong> (100, 250 or 500) under it. A remote table reads its
+first 500 rows; a later page is read from the result the engine keeps, when
+you open it. After another query runs that result is gone, and the table
+says to run its query again.</p>
 <p><strong>Settings &gt; Persist fetched ranges across reloads</strong> keeps fetched blocks in
-IndexedDB; whole-file caches are separate. The optional isolated <strong>Parallel
-range reads</strong> worker pool reloads to enable isolation and disables CDN-loaded
-DuckDB/SQLite backends while active. The default Chromium concurrent reader
-does not require this setting.</p>
+IndexedDB; whole-file caches are separate. <strong>Parallel range reads</strong> fetches a
+query's ranges across a pool of workers. It is on by default (not in Safari,
+which cannot isolate the page this way): the first visit reloads once into
+cross-origin isolation. Turning it off in Settings is remembered.</p>
 <p><a id="beyond-sparql-the-other-modes"></a>
 The same source supports other ways to investigate it:</p>
 <table><thead><tr><th>Mode</th><th>What to do next</th></tr></thead><tbody>
@@ -721,10 +787,35 @@ it. See <a href="getting-started.html">Getting started</a> and <a href="hosting.
 <p><a id="federation-query-several-sources-as-one"></a>
 <strong>+ Add source</strong> also lets you query several files together, including
 cross-source joins for flat basic graph patterns. Nested query shapes have
-limits; read <a href="federation.html#in-the-playground">Federation</a>. A SPARQL endpoint
+limits; read <a href="federation.html#in-the-playground">Federation</a>. The sources run
+at once. While they do, each has a line with its state and a strip of its
+file whose marks are the parts being read, a log says what each source was
+asked and what it answered, and a <code>SELECT</code>'s merged rows appear as they
+arrive. The log stays under the result. A SPARQL endpoint
 with <strong>live</strong> enabled becomes the query target and permits updates. Connected
 to <code>rete serve</code>, this lets you edit the live graph and download a snapshot;
 <code>#endpoint=&lt;url&gt;</code> opens an endpoint directly.</p>
+<h3 id="the-file-meter">The file meter</h3>
+<p>While the playground waits on the engine, it shows the file meter, as on the
+landing page: a strip of the whole file, from byte 0 to its size, with a mark
+for each part a read fetched. A mark is bright while it is new and dimmer
+after; the parts earlier runs fetched from the same file stay faint. Above the
+strip, what the run is doing; under it, what was read of the file, in how
+many requests and how long: <em>Read 12.0 MB of a 1.16 GB file (1.0%) · 32
+requests · 4.8 s</em>. The SPARQL and Cypher console, SHACL, the SQL tab and the
+other reads of a remote file (schema, coherence, reach, provenance) show it. A
+graph held in this tab is one full bar: nothing goes over the network. A
+federation shows a strip for each remote source.</p>
+<p>Over the strip, a histogram shows the heat of the file in this tab: how many
+times each byte was fetched, by earlier runs and this one, counted exactly over
+the fetched byte ranges. A bar stands for a part of the file (a slice as wide
+as the bar) and is as tall as the most any of its bytes was fetched. Fetched
+once is green, twice amber, three or four times orange, five or more red; a
+scan that reads a region once stays green however many requests it took. The
+strip's marks take the same colours, by their own bytes, and so do a
+federation's strips. The line under it says how much was fetched again, in how
+many parts and up to how many times: <em>Heat in this tab: 1.5 MB fetched again,
+in 5 parts of the file, up to 12×</em>. A reload starts the heat over.</p>
 <h2 id="sharing">Share the answer and its settings</h2>
 <p>Press <strong>Share</strong>, or use an example chip's link button. Catalog examples and
 datasets have preview pages under <code>q/</code> and <code>d/</code> that open the corresponding
@@ -763,8 +854,10 @@ WebMCP nothing is registered and the page works as before.</p>
 <tr><td><code>get_schema</code></td><td>classes with counts and the relations between them</td></tr>
 <tr><td><code>list_examples</code></td><td>the example queries of the dataset, with their SPARQL</td></tr>
 <tr><td><code>run_sparql</code></td><td>the rows of a SELECT, ASK, CONSTRUCT or DESCRIBE; 50 by default, 500 at most</td></tr>
+<tr><td><code>sql_query</code></td><td>the rows of SQL over the graph's tables (the <a href="#sql">SQL tab</a>); 50 by default, 500 at most</td></tr>
+<tr><td><code>run_cypher</code></td><td>the rows of a read-only Cypher query, with the SPARQL it ran; names come from the dataset's schema</td></tr>
 <tr><td><code>find_entities</code></td><td>labels that start with some letters, with their IRIs</td></tr>
-<tr><td><code>read_page</code></td><td>the text the active tab shows</td></tr>
+<tr><td><code>read_page</code></td><td>the text the active tab shows and its result line; in the Cypher tab also the query and the SPARQL it becomes</td></tr>
 <tr><td><code>describe_dataset</code></td><td>one answer about a dataset: what it is, its size and licence, its example queries by title, its largest classes</td></tr>
 <tr><td><code>get_settings</code></td><td>output view, strategy, reasoning, concurrent reads, kept byte ranges, theme</td></tr>
 <tr><td><code>get_cache</code></td><td>how much of each remote file the browser holds, and the whole files cached</td></tr>
@@ -776,7 +869,7 @@ WebMCP nothing is registered and the page works as before.</p>
 <tr><td><code>open_dataset</code></td><td>opens a catalog dataset by key, or any <code>.rete</code> by its https address</td></tr>
 <tr><td><code>show_query</code></td><td>puts a query in the editor and runs it with the output you name</td></tr>
 <tr><td><code>select_example</code></td><td>loads an example and runs it</td></tr>
-<tr><td><code>open_tab</code></td><td>switches to SPARQL, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build</td></tr>
+<tr><td><code>open_tab</code></td><td>switches to SPARQL, SQL, Cypher, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build</td></tr>
 <tr><td><code>run_tab</code></td><td>presses Run in the active tab</td></tr>
 <tr><td><code>build_rete</code></td><td>builds a <code>.rete</code> from RDF text (N-Triples, N-Quads, Turtle, TriG, JSON-LD, RDF/XML), keeps it in this browser and opens it</td></tr>
 <tr><td><code>download_rete</code></td><td>saves the built file through the browser's download</td></tr>
@@ -792,7 +885,7 @@ you run it yourself.</p>
 each call while it runs, and <strong>Settings → Agents</strong> lists them all: the tool,
 its arguments, whether it worked, how long it took. With <strong>Follow the agent</strong>
 on, which is the default, the reading tools show what they read: a query from
-<code>run_sparql</code> lands in the editor with its result, <code>get_dataset_card</code> opens the
+<code>run_sparql</code> or <code>sql_query</code> lands in its editor with the result, <code>get_dataset_card</code> opens the
 card, <code>get_schema</code> brings the Schema tab forward. Turn it off and the reading
 tools leave the page as it is.</p>
 <p>To try it, use a Chrome that has WebMCP (149 or later, with

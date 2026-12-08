@@ -73,6 +73,7 @@ Binding failures throw JavaScript `Error` objects rather than strings.
 | `summary_overview(bytes)` | `{ schemaVersion, round, communities, predicateTotals: [["<iri>",count]] }` |
 | `progressive_query(bytes, query)` | SELECT/ASK envelope for summary-safe COUNT/ASK shapes, plus `progressive` metadata |
 | `query(bytes, query, format)` | any SPARQL form, tagged by `kind` (see below) |
+| `cypher_to_sparql(query, names)` | the SPARQL `SELECT` string for a read-only [Cypher subset](compatibility.md#could-it-speak-cypher-too) query; reads no file. `names` is a JSON string: `"{}"` or `{"base":"http://ex/"}` maps a bare name `X` to `<base + X>`, and `{"classes":[…],"predicates":[…],"labels":{iri:label},"typePredicate":iri}` looks names up in a schema, as the playground's Cypher tab does. A query outside the subset, or a name that matches nothing or more than one term, throws an `Error` whose message starts with `Cypher error:` |
 | `communities(bytes, round?)` | `[{ community, size, triples }, …]` (Louvain decomposition) |
 | `query_communities(bytes, query, round?)` | a SELECT evaluated with the community-split strategy (stars per community, global joins — exact rows), plus `communities: [{ community, subjects, rows }]` |
 | `pyramid_tree(bytes)` | the full community pyramid: per dendrogram round, every community's node/triple counts and its parent at the next-coarser round |
@@ -87,7 +88,7 @@ Binding failures throw JavaScript `Error` objects rather than strings.
 | `new Graph(bytes)` → `.query`, `.query_reasoned`, `.query_opts`, `.query_rows`, `.query_triples`, `.prefix_search`, `.text_search`, `.why_triples`, `.schema`, `.reach`, `.shacl`, `.reason`, `.query_communities`, `.pyramid_tree`, `.file_layout`, `.info`, `.graph_names` | a file opened **once** and kept resident in memory, so repeated calls reuse the decoded dictionary/index — the stateful local mirror of the free functions |
 | `new RemoteGraph(url)` → `.query(query, format)`, `.query_reasoned`, `.query_opts`, `.query_rows`, `.prefix_search`, `.text_search`, `.stats()`, `.content_hash()` | **worker-only**: a remote URL opened **once** and kept resident, so repeated queries reuse the block cache + faulted tiles + decoded dictionary (see [Caching remote reads](#caching-remote-reads)) |
 | `Graph.query_rows(query, reason, union_default)` / `RemoteGraph.query_rows(…)` → `QueryRows` | a SELECT run to a **result handle**: the rows stay dictionary ids. `.len()` is the exact row count, `.vars()` the variables (JSON array), `.page(offset, limit)` the envelope of `query` for that window (`kind`, `vars`, `rows`, plus `offset`, `total`, and `warnings` when there are any), decoded as one batch of dictionary reads. `query` decodes every term of every row first: a first page of 25 rows of a 653,639-row result costs 181 MB of dictionary over the network, through a handle 0.2 MB. An `ORDER BY` still decodes its sort keys for every row. SELECT only (anything else throws); `.free()` it when done. In the Asyncify build the driven calls are `reteQueryRowsRemote(g, query, reason, union)` and `reteRowsPageRemote(h, offset, limit)` |
-| `Graph.query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms)` / `RemoteGraph.query_rows_stream(…)` → `QueryRows` | as `query_rows`, and while the query runs `on_rows(json)` gets its first `wanted` rows decoded (the envelope of `page`, plus `total`, the rows found so far, and `"partial": true`), in batches that double or come `every_ms` apart, then the count alone. Never called by a query with an aggregate or `ORDER BY`, which has no row before its end. `on_rows` must not call back into the graph. The Asyncify build has no driven call for it |
+| `Graph.query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms)` / `RemoteGraph.query_rows_stream(…)` → `QueryRows` | as `query_rows`, and while the query runs `on_rows(json)` gets its first `wanted` rows decoded (the envelope of `page`, plus `total`, the rows found so far, and `"partial": true`), in batches that double or come `every_ms` apart, then the count alone. Never called by a query with an aggregate or `ORDER BY`, which has no row before its end. `on_rows` must not call back into the graph. In the Asyncify build the driven call is `reteQueryRowsStreamRemote(g, query, reason, union, on_rows, wanted, every_ms)`; `on_rows` runs once per batch however often the query suspends |
 | `reason(bytes, graph?)` | OWL RL / RDFS coherence over an in-memory graph: `{ kind:"reasoning", coherent, inferredCount, inconsistencies:[{kind,detail}] }` |
 | `check_schema(bytes)` | index-free Tier-0 schema coherence: `{ kind:"schemaCoherence", coherent, schemaPoints:[{kind,detail}], readsIndex:false }` |
 | `check_schema_url(url)` | **worker-only**: Tier-0 schema coherence over a remote URL from ~2–3 ranges (header + dictionary + pyramid-meta, never the triple index), plus `remote:{…}` |
@@ -308,16 +309,18 @@ catalog object's size, content hash, and format byte. Run
 `uv run python scripts/check_dataset_catalog.py --all` before a release to probe
 all URLs with a browser-style Range request and verify the lock.
 
-**Parallel range reads (opt-in).** Sequential synchronous XHR serialises a
+**Parallel range reads.** Sequential synchronous XHR serialises a
 query's round trips. With cross-origin isolation the explorer can read the
 faulted ranges in parallel: a pool of fetch workers pulls them (each a
 synchronous XHR, parallel across the pool) into a `SharedArrayBuffer`,
 `Atomics`-coordinated, and the engine blocks until they land — `read_at` falls
 back to sequential when isolation is unavailable, so there is never a
-regression. Static hosts don't send COOP/COEP, so it is **opt-in via
-`?parallel=1`** (a bundled `coi-serviceworker.js` injects the headers and the
-page reloads once); the default page stays un-isolated so the cross-origin
-DuckDB-WASM / SQLite backends keep working.
+regression. Static hosts don't send COOP/COEP, so a bundled
+`coi-serviceworker.js` injects the headers and the page reloads once. It is
+on by default except in Safari (no COEP `credentialless`) and in automated
+browsers; turning it off in Settings is remembered, and `?parallel=0` or
+`?parallel=1` decides for one visit. The CDN-loaded DuckDB-Wasm and SQLite
+backends (the SQL tab, Explore) work under it.
 
 `why_triples` exposes the same result-provenance path as `rete why`. It resolves
 the optional triple pattern through `Rete::query_with_provenance` and returns

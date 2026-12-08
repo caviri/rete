@@ -23,6 +23,30 @@ import * as THREE from 'three';
 import { app } from './app.js';
 
 export const PROXY = new THREE.MeshBasicMaterial({ visible: false });   // not drawn, still ray cast
+// A proxy is not drawn, but the renderer handled each of the 2,000 on every frame (frustum test, geometry update) before it looked at the material.
+// So the proxies live on a layer of their own that no camera has: the renderer steps over them at once. Ray casts still see them (every Raycaster
+// gets the layer, below). A pass that draws the house from its proxies with a material of its own (the thermal camera) calls drawProxies(true)
+// before and drawProxies(false) after: for that pass they are on the cameras' layer too, whichever camera draws. The selection outline flags the
+// meshes it draws with layers of its own (outline.js), which works as before.
+export const PROXY_LAYER = 1;
+const proxies = new Set();
+export function asProxy(mesh) { mesh.material = PROXY; mesh.layers.set(PROXY_LAYER); proxies.add(mesh); return mesh; }
+export function drawProxies(on) { for (const m of proxies) { if (on) m.layers.enable(0); else m.layers.disable(0); } }
+for (const k of ['intersectObject', 'intersectObjects']) {
+  const f = THREE.Raycaster.prototype[k];
+  THREE.Raycaster.prototype[k] = function (...a) { this.layers.enable(PROXY_LAYER); return f.apply(this, a); };
+}
+// Raycaster.intersectObjects steps into every child, visible or not, and tests every triangle of any mesh whose bounding box the ray meets. The services
+// layer keeps about 170 hidden cable and pipe proxies (tubes along the whole house: 700 triangles each, boxes as big as the house), so one cast read 57,000
+// triangles, 1.8 MB of short-lived garbage and 5 to 10 ms, and the callers throw away every hit on an invisible object afterwards. This is the same cast
+// without the hidden subtrees: the hits are the ones intersectObjects gives that have no invisible object between the hit and the root given. Callers still
+// check the ancestors of the roots (deepVisible) where they did before.
+export function castVisible(rc, objects, out = []) {
+  rc.layers.enable(PROXY_LAYER);
+  const walk = o => { if (!o.visible) return; if (o.layers.test(rc.layers)) o.raycast(rc, out); const c = o.children; for (let i = 0; i < c.length; i++) walk(c[i]); };
+  for (const o of objects) walk(o);
+  return out.sort((a, b) => a.distance - b.distance);
+}
 const NOOP = () => {};
 // flow animation (systems.js drives it): uFlowT is the clock in seconds, uFlowShow 1 while the animation runs (0: no pulses)
 export const FLOW = { t: { value: 0 }, show: { value: 0 } };

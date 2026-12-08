@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.10</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -578,6 +578,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><a href="python.html">Python</a></li>
         <li><a href="javascript.html">JavaScript</a></li>
         <li><a href="r.html">R</a></li>
+        <li><a href="duckdb.html">DuckDB</a></li>
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="integrations.md"><summary>Tools and integrations</summary><ul class="nav-sub"><li><a href="integrations.html">Overview</a></li>
         <li><a href="plaza-guide.html">Plaza</a></li>
@@ -676,6 +677,7 @@ Binding failures throw JavaScript <code>Error</code> objects rather than strings
 <tr><td><code>summary_overview(bytes)</code></td><td><code>{ schemaVersion, round, communities, predicateTotals: [["&lt;iri&gt;",count]] }</code></td></tr>
 <tr><td><code>progressive_query(bytes, query)</code></td><td>SELECT/ASK envelope for summary-safe COUNT/ASK shapes, plus <code>progressive</code> metadata</td></tr>
 <tr><td><code>query(bytes, query, format)</code></td><td>any SPARQL form, tagged by <code>kind</code> (see below)</td></tr>
+<tr><td><code>cypher_to_sparql(query, names)</code></td><td>the SPARQL <code>SELECT</code> string for a read-only <a href="compatibility.html#could-it-speak-cypher-too">Cypher subset</a> query; reads no file. <code>names</code> is a JSON string: <code>"{}"</code> or <code>{"base":"http://ex/"}</code> maps a bare name <code>X</code> to <code>&lt;base + X&gt;</code>, and <code>{"classes":[…],"predicates":[…],"labels":{iri:label},"typePredicate":iri}</code> looks names up in a schema, as the playground's Cypher tab does. A query outside the subset, or a name that matches nothing or more than one term, throws an <code>Error</code> whose message starts with <code>Cypher error:</code></td></tr>
 <tr><td><code>communities(bytes, round?)</code></td><td><code>[{ community, size, triples }, …]</code> (Louvain decomposition)</td></tr>
 <tr><td><code>query_communities(bytes, query, round?)</code></td><td>a SELECT evaluated with the community-split strategy (stars per community, global joins — exact rows), plus <code>communities: [{ community, subjects, rows }]</code></td></tr>
 <tr><td><code>pyramid_tree(bytes)</code></td><td>the full community pyramid: per dendrogram round, every community's node/triple counts and its parent at the next-coarser round</td></tr>
@@ -690,7 +692,7 @@ Binding failures throw JavaScript <code>Error</code> objects rather than strings
 <tr><td><code>new Graph(bytes)</code> → <code>.query</code>, <code>.query_reasoned</code>, <code>.query_opts</code>, <code>.query_rows</code>, <code>.query_triples</code>, <code>.prefix_search</code>, <code>.text_search</code>, <code>.why_triples</code>, <code>.schema</code>, <code>.reach</code>, <code>.shacl</code>, <code>.reason</code>, <code>.query_communities</code>, <code>.pyramid_tree</code>, <code>.file_layout</code>, <code>.info</code>, <code>.graph_names</code></td><td>a file opened <strong>once</strong> and kept resident in memory, so repeated calls reuse the decoded dictionary/index — the stateful local mirror of the free functions</td></tr>
 <tr><td><code>new RemoteGraph(url)</code> → <code>.query(query, format)</code>, <code>.query_reasoned</code>, <code>.query_opts</code>, <code>.query_rows</code>, <code>.prefix_search</code>, <code>.text_search</code>, <code>.stats()</code>, <code>.content_hash()</code></td><td><strong>worker-only</strong>: a remote URL opened <strong>once</strong> and kept resident, so repeated queries reuse the block cache + faulted tiles + decoded dictionary (see <a href="#caching-remote-reads">Caching remote reads</a>)</td></tr>
 <tr><td><code>Graph.query_rows(query, reason, union_default)</code> / <code>RemoteGraph.query_rows(…)</code> → <code>QueryRows</code></td><td>a SELECT run to a <strong>result handle</strong>: the rows stay dictionary ids. <code>.len()</code> is the exact row count, <code>.vars()</code> the variables (JSON array), <code>.page(offset, limit)</code> the envelope of <code>query</code> for that window (<code>kind</code>, <code>vars</code>, <code>rows</code>, plus <code>offset</code>, <code>total</code>, and <code>warnings</code> when there are any), decoded as one batch of dictionary reads. <code>query</code> decodes every term of every row first: a first page of 25 rows of a 653,639-row result costs 181 MB of dictionary over the network, through a handle 0.2 MB. An <code>ORDER BY</code> still decodes its sort keys for every row. SELECT only (anything else throws); <code>.free()</code> it when done. In the Asyncify build the driven calls are <code>reteQueryRowsRemote(g, query, reason, union)</code> and <code>reteRowsPageRemote(h, offset, limit)</code></td></tr>
-<tr><td><code>Graph.query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms)</code> / <code>RemoteGraph.query_rows_stream(…)</code> → <code>QueryRows</code></td><td>as <code>query_rows</code>, and while the query runs <code>on_rows(json)</code> gets its first <code>wanted</code> rows decoded (the envelope of <code>page</code>, plus <code>total</code>, the rows found so far, and <code>"partial": true</code>), in batches that double or come <code>every_ms</code> apart, then the count alone. Never called by a query with an aggregate or <code>ORDER BY</code>, which has no row before its end. <code>on_rows</code> must not call back into the graph. The Asyncify build has no driven call for it</td></tr>
+<tr><td><code>Graph.query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms)</code> / <code>RemoteGraph.query_rows_stream(…)</code> → <code>QueryRows</code></td><td>as <code>query_rows</code>, and while the query runs <code>on_rows(json)</code> gets its first <code>wanted</code> rows decoded (the envelope of <code>page</code>, plus <code>total</code>, the rows found so far, and <code>"partial": true</code>), in batches that double or come <code>every_ms</code> apart, then the count alone. Never called by a query with an aggregate or <code>ORDER BY</code>, which has no row before its end. <code>on_rows</code> must not call back into the graph. In the Asyncify build the driven call is <code>reteQueryRowsStreamRemote(g, query, reason, union, on_rows, wanted, every_ms)</code>; <code>on_rows</code> runs once per batch however often the query suspends</td></tr>
 <tr><td><code>reason(bytes, graph?)</code></td><td>OWL RL / RDFS coherence over an in-memory graph: <code>{ kind:"reasoning", coherent, inferredCount, inconsistencies:[{kind,detail}] }</code></td></tr>
 <tr><td><code>check_schema(bytes)</code></td><td>index-free Tier-0 schema coherence: <code>{ kind:"schemaCoherence", coherent, schemaPoints:[{kind,detail}], readsIndex:false }</code></td></tr>
 <tr><td><code>check_schema_url(url)</code></td><td><strong>worker-only</strong>: Tier-0 schema coherence over a remote URL from ~2–3 ranges (header + dictionary + pyramid-meta, never the triple index), plus <code>remote:{…}</code></td></tr>
@@ -888,16 +890,18 @@ redirect or token. Every published <code>.rete</code> must use stable format gen
 catalog object's size, content hash, and format byte. Run
 <code>uv run python scripts/check_dataset_catalog.py --all</code> before a release to probe
 all URLs with a browser-style Range request and verify the lock.</p>
-<p><strong>Parallel range reads (opt-in).</strong> Sequential synchronous XHR serialises a
+<p><strong>Parallel range reads.</strong> Sequential synchronous XHR serialises a
 query's round trips. With cross-origin isolation the explorer can read the
 faulted ranges in parallel: a pool of fetch workers pulls them (each a
 synchronous XHR, parallel across the pool) into a <code>SharedArrayBuffer</code>,
 <code>Atomics</code>-coordinated, and the engine blocks until they land — <code>read_at</code> falls
 back to sequential when isolation is unavailable, so there is never a
-regression. Static hosts don't send COOP/COEP, so it is <strong>opt-in via
-<code>?parallel=1</code></strong> (a bundled <code>coi-serviceworker.js</code> injects the headers and the
-page reloads once); the default page stays un-isolated so the cross-origin
-DuckDB-WASM / SQLite backends keep working.</p>
+regression. Static hosts don't send COOP/COEP, so a bundled
+<code>coi-serviceworker.js</code> injects the headers and the page reloads once. It is
+on by default except in Safari (no COEP <code>credentialless</code>) and in automated
+browsers; turning it off in Settings is remembered, and <code>?parallel=0</code> or
+<code>?parallel=1</code> decides for one visit. The CDN-loaded DuckDB-Wasm and SQLite
+backends (the SQL tab, Explore) work under it.</p>
 <p><code>why_triples</code> exposes the same result-provenance path as <code>rete why</code>. It resolves
 the optional triple pattern through <code>Rete::query_with_provenance</code> and returns
 browser-style camelCase fields: <code>resultCount</code>, <code>matchedPattern</code>,

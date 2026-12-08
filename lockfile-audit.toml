@@ -42,6 +42,10 @@ lockfile = "generated"
 ships = "rete_ffi.wasm inside the Java client JAR"
 
 [[cargo]]
+path = "clients/duckdb"
+ships = "the DuckDB extension (rete-duckdb-<version>-<platform>.zip on the GitHub release)"
+
+[[cargo]]
 path = "clients/tauri/src-tauri"
 ships = "the Rete File Explorer installers (macOS and Windows only, desktop-release.yml)"
 
@@ -85,7 +89,7 @@ skip = "experiment, ships nothing"
 [[exception]]
 id = "RUSTSEC-2026-0194"
 crate = "quick-xml"
-lockfiles = [".", "clients/python", "clients/r/src/rust", "clients/java/ffi", "clients/tauri/src-tauri", "fuzz"]
+lockfiles = [".", "clients/python", "clients/r/src/rust", "clients/java/ffi", "clients/duckdb", "clients/tauri/src-tauri", "fuzz"]
 reason = """
 quick-xml 0.37.5: quadratic duplicate-attribute scan, fixed in 0.41. Every
 published oxrdfxml and sparesults (latest checked: oxrdfxml 0.2.5 and
@@ -98,7 +102,7 @@ review_by = 2027-01-21
 [[exception]]
 id = "RUSTSEC-2026-0195"
 crate = "quick-xml"
-lockfiles = [".", "clients/python", "clients/r/src/rust", "clients/java/ffi", "clients/tauri/src-tauri", "fuzz"]
+lockfiles = [".", "clients/python", "clients/r/src/rust", "clients/java/ffi", "clients/duckdb", "clients/tauri/src-tauri", "fuzz"]
 reason = """
 quick-xml 0.37.5: unbounded namespace-declaration allocation in NsReader, fixed
 in 0.41. Same blocker and same exposure as RUSTSEC-2026-0194."""
@@ -191,3 +195,17 @@ serde_with (through tauri-utils) names its optional chrono dependency in weak
 feature names. The newest serde_with (3.24) and tauri-utils (2.10) do the same,
 so no update removes it. Check again on each Tauri upgrade."""
 review_by = 2027-02-19
+
+[[exception]]
+id = "RUSTSEC-2026-0543"
+crate = "chrono"
+lockfiles = ["clients/duckdb"]
+reason = """
+chrono is unmaintained (informational, no vulnerability, no patched release).
+Unlike the Tauri entry above, it IS compiled into the DuckDB extension: the
+duckdb crate (1.20001.0, the stable C API binding) depends on arrow
+unconditionally, and arrow-array/-arith/-cast depend on chrono. The extension
+never calls arrow or chrono itself (no Arrow vtab, no time arithmetic: dates and
+timestamps are parsed in clients/duckdb/src/lib.rs). Remove when duckdb-rs makes
+arrow optional or arrow drops chrono; check on each duckdb crate bump."""
+review_by = 2027-03-04

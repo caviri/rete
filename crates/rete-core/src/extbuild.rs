@@ -261,13 +261,24 @@ pub struct ExternalBuildOptions {
     /// the spill, so it holds to `memory_budget` like the rest.
     pub derive: Option<crate::derived::DeriveOpts>,
     /// A community pyramid to write as it is (`None`, the default: no pyramid).
-    /// The build computes none; `rete convert` passes the source file's.
+    /// `rete convert` passes the source file's.
     pub pyramid: Option<CarriedPyramid>,
     /// Make the build resumable (`extbuild_resume`): checkpoints in the spill
     /// directory, kept when the build stops. `None` (the default) is the
     /// build as it was: a spill directory of its own, removed when the build
     /// ends, kept only when a failure leaves the sections whole.
     pub resume: Option<crate::extbuild_resume::ResumeOptions>,
+    /// Compute the `types` community pyramid (`--pyramid-algo types`, the
+    /// `rdf:type` partition) from the finished sections when no `pyramid` is
+    /// carried. It holds the default graph's id-triples (12 bytes each), a
+    /// community per node and a class per typed subject, so it is skipped,
+    /// with a note, when those come to more than half the budget, and when no
+    /// subject has a type (Louvain, the in-memory build's fallback, needs the
+    /// whole graph). A subject with several types takes the smallest class
+    /// id, as the SCHEMA section's pass does (the in-RAM build takes the first
+    /// it reads, so there the two pyramids can differ). `false` (the default):
+    /// no pyramid.
+    pub types_pyramid: bool,
 }
 
 /// The community pyramid of another file of the same statements, to be
@@ -351,6 +362,7 @@ impl Default for ExternalBuildOptions {
             derive: Some(crate::derived::DeriveOpts::default()),
             pyramid: None,
             resume: None,
+            types_pyramid: false,
         }
     }
 }
@@ -1058,6 +1070,17 @@ where
                     levels,
                 ))
             }
+            None if opts.types_pyramid => {
+                progress::begin(Phase::Pyramid, None, Unit::None);
+                let built = types_pyramid(
+                    crate::extbuild_v06::SharedImage(base.clone()),
+                    default_count,
+                    budget,
+                    opts.type_override.as_deref(),
+                )?;
+                trace::lap(Phase::Pyramid);
+                built
+            }
             None => None,
         };
         let (label_section, schema_section) = if done(Stage::Sections) {
@@ -1268,6 +1291,7 @@ fn core_fingerprint(opts: &ExternalBuildOptions) -> std::collections::BTreeMap<S
     put("type-predicate", format!("{:?}", opts.type_override));
     put("text-index", format!("{:?}", opts.text_index));
     put("named-graphs", format!("{:?}", opts.graphs));
+    put("types-pyramid", opts.types_pyramid.to_string());
     put("derive-iris", format!("{:?}", opts.derive));
     put(
         "frequent-objects",
@@ -1389,6 +1413,71 @@ fn restore_caller(
     if let (Some(blob), Some(f)) = (blob, cfg.as_mut().and_then(|c| c.caller.as_mut())) {
         f(crate::extbuild_resume::CallerEvent::Restore(stage, &blob));
     }
+}
+
+/// The `types` pyramid of the finished sections, read through the image they
+/// make up: see [`ExternalBuildOptions::types_pyramid`]. `None` when it is
+/// skipped, which the build says.
+fn types_pyramid(
+    image: crate::extbuild_v06::SharedImage,
+    triples: u64,
+    budget: u64,
+    type_override: Option<&str>,
+) -> Result<Option<(Vec<u8>, u16)>, ExtBuildError> {
+    let rete = crate::Rete::open_ranged_lazy(image).map_err(file_err)?;
+    let dict = rete.dictionary();
+    let nodes = dict.node_count() as u64;
+    let subjects = dict.shared_count() as u64 + dict.subject_only_count() as u64;
+    // The id-triples, the partition's community per node, and the class
+    // term each typed subject's descriptor is tallied under.
+    let need = triples * 12 + nodes * 8 + subjects * 160;
+    if need > budget / 2 {
+        eprintln!(
+            "extbuild: no types pyramid: {triples} statements and {nodes} nodes need about \
+             {} MiB, more than half the {} MiB budget",
+            need >> 20,
+            budget >> 20
+        );
+        return Ok(None);
+    }
+    let _ = rete.set_memory_budget(Some(budget / 4));
+    // In OSP order: the descriptors decode the object of every statement, one
+    // at a time, and with the objects ascending each dictionary chunk is
+    // decoded once. In SPO order they came at random, and a chunk of large
+    // literals (16 photographs of 1.1 MB) was decoded again for each of them:
+    // 2 min 44 s on 7.9 M statements, against seconds. Nothing the pyramid
+    // computes depends on the order: a subject still takes its smallest class
+    // first (the objects ascend), and the rest are counts, minima and maxima.
+    // Without OSP, SPO.
+    use crate::index::IndexPermutation::{Osp, Spo};
+    let index = rete.default_index();
+    let mut spo: Vec<(u32, u32, u32)> = Vec::with_capacity(triples as usize);
+    let stored = index.for_each_in_order(Osp, &mut |o, s, p| spo.push((s, p, o)))
+        || index.for_each_in_order(Spo, &mut |s, p, o| spo.push((s, p, o)));
+    if !stored {
+        eprintln!("extbuild: no types pyramid: the build stores neither OSP nor SPO");
+        return Ok(None);
+    }
+    if rete.index_incomplete() {
+        return Err(ExtBuildError::Ingest(crate::ingest::IngestError::Io(
+            "the pyramid pass could not read the statements back".into(),
+        )));
+    }
+    let built = crate::file::build_types_pyramid_meta(
+        dict,
+        &spo,
+        crate::file::DEFAULT_TILE_BUDGET,
+        type_override,
+        crate::file::PyramidLayout::CommunityOnly,
+    );
+    match &built {
+        Some((bytes, levels)) => eprintln!(
+            "extbuild: types pyramid: {levels} level(s), {} bytes",
+            bytes.len()
+        ),
+        None => eprintln!("extbuild: no types pyramid: no subject has a type"),
+    }
+    Ok(built)
 }
 
 /// Raise the `scratch_peak_bytes` counter to what the spill directory holds
@@ -4317,6 +4406,144 @@ mod tests {
             bytes_floor, reference,
             "single-chunk external build must be byte-identical"
         );
+    }
+
+    /// A typed graph with no duplicates, some untyped nodes, and coordinates
+    /// for the descriptors' extents. Every fifth subject has two types, the
+    /// smaller class listed first when `smaller_first`, else last: the in-RAM
+    /// build takes the first one it reads, the bounded build the smallest.
+    fn typed_quads(untyped_only: bool, smaller_first: bool) -> Vec<RawQuad> {
+        const T: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+        const LAT: &str = "<http://www.w3.org/2003/01/geo/wgs84_pos#lat>";
+        let mut q: Vec<RawQuad> = Vec::new();
+        for i in 0..600usize {
+            let s = format!("<http://ex/s{i}>");
+            if !untyped_only {
+                let mut classes = vec![i % 4];
+                if i % 5 == 0 {
+                    classes.push((i + 3) % 4);
+                    classes.sort_unstable();
+                    if !smaller_first {
+                        classes.reverse();
+                    }
+                }
+                for c in classes {
+                    q.push((s.clone(), T.into(), format!("<http://ex/C{c}>"), None));
+                }
+            }
+            let o = format!("<http://ex/s{}>", (i * 7 + 1) % 600);
+            q.push((s.clone(), "<http://ex/knows>".into(), o, None));
+            q.push((
+                s.clone(),
+                "<http://ex/name>".into(),
+                format!("\"n{i}\""),
+                None,
+            ));
+            if i % 3 == 0 {
+                let lat = format!("\"{}\"^^<http://www.w3.org/2001/XMLSchema#decimal>", i % 90);
+                q.push((s, LAT.into(), lat, None));
+            }
+        }
+        for i in 0..50usize {
+            let s = format!("<http://ex/u{i}>");
+            q.push((
+                s,
+                "<http://ex/knows>".into(),
+                format!("<http://ex/s{i}>"),
+                None,
+            ));
+        }
+        q
+    }
+
+    fn build_ext_types(quads: Vec<RawQuad>) -> (Vec<u8>, BuildStats) {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("rete-extbuild-types-{}-{seq}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("out.rete");
+        let stats = build_external(
+            |visit| {
+                for q in quads.iter().cloned() {
+                    visit(q)?;
+                }
+                Ok(())
+            },
+            &out,
+            ExternalBuildOptions {
+                memory_budget: 0,
+                tmp_dir: Some(dir.clone()),
+                types_pyramid: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let bytes = std::fs::read(&out).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        (bytes, stats)
+    }
+
+    /// `--memory-budget-mb --pyramid-algo types`: the pyramid the bounded
+    /// build reads back from its own index is the in-RAM `types` build's when
+    /// each subject's smallest class comes first, and it is the same whatever
+    /// order the input lists a subject's types in.
+    #[test]
+    fn external_types_pyramid_is_the_in_ram_one() {
+        let quads = typed_quads(false, true);
+        let opts = ingest::AssembleOptions {
+            with_pyramid: true,
+            algo: crate::PyramidAlgo::Types,
+            pyramid_layout: crate::file::PyramidLayout::CommunityOnly,
+            graph_layout: GraphLayout::Quad,
+            ..ingest::AssembleOptions::legacy()
+        };
+        let reference = {
+            let quads = quads.clone();
+            let (bytes, stats) = ingest::assemble_dataset_streaming_opts(
+                move |visit: &mut dyn FnMut(RawQuad)| {
+                    for q in quads.iter().cloned() {
+                        visit(q);
+                    }
+                    Ok(())
+                },
+                &opts,
+                |_, _, _| Vec::new(),
+            )
+            .unwrap();
+            assert_eq!(stats.pyramid_levels, 1);
+            as_v06(bytes)
+        };
+        let (ext, stats) = build_ext_types(quads);
+        assert_eq!(stats.pyramid_levels, 1);
+        let want = crate::Rete::open(&reference).unwrap();
+        let got = crate::Rete::open(&ext).unwrap();
+        let (want, got) = (want.pyramid().unwrap(), got.pyramid().unwrap());
+        assert!(!got.summary.is_empty() && !got.descriptors.is_empty());
+        assert_eq!(got, want);
+        // The two-typed subjects moved: C1's to C0, C2's to C1, C3's to C2.
+        let sizes: Vec<_> = got
+            .descriptors
+            .iter()
+            .map(|d| d.class_counts[0].1)
+            .collect();
+        assert_eq!(sizes, vec![180, 150, 150, 120]);
+        // The larger class listed first: the in-RAM build would follow the
+        // input, the bounded one still takes the smallest.
+        let (late, _) = build_ext_types(typed_quads(false, false));
+        let late = crate::Rete::open(&late).unwrap();
+        assert_eq!(late.pyramid().unwrap(), got);
+    }
+
+    /// No subject has a type: no pyramid (Louvain, the in-RAM fallback, is not
+    /// run), and the build is otherwise the one without the flag.
+    #[test]
+    fn external_types_pyramid_skips_an_untyped_graph() {
+        let quads = typed_quads(true, true);
+        let (ext, stats) = build_ext_types(quads.clone());
+        assert_eq!(stats.pyramid_levels, 0);
+        assert!(crate::Rete::open(&ext).unwrap().pyramid().is_none());
+        assert_eq!(ext, build_ext(quads, 0).0);
     }
 
     /// Mega-group inputs (one predicate dominating the graph — the Crossref

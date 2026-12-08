@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const T = THREE, V = (a, b, c) => new T.Vector3(a, b, c), UPV = V(0, 1, 0);
 // drawn exactly at the point of the data: never pulled onto a wall behind it (systems.js place())
 export const EXACT = new Set(['dc-isolator', 'check-valve', 'pressure-relief-valve', 'tundish', 'expansion-vessel', 'tank-port', 'immersion-heater', 'temperature-sensor', 'fill-connection',
-  'combustion-air-intake', 'wood-stove', 'flue-damper', 'chimney-tee', 'chimney', 'chimney-flashing', 'chimney-cap', 'backflow-valve', 'water-filter', 'pressure-reducer', 'water-meter',
+  'combustion-air-intake', 'wood-stove', 'stove-door', 'flue-damper', 'chimney-tee', 'chimney', 'chimney-flashing', 'chimney-cap', 'backflow-valve', 'water-filter', 'pressure-reducer', 'water-meter',
   'weather-mast', 'pull-box', 'data-logger', 'sensor-connection', 'air-temperature-sensor', 'humidity-sensor', 'barometer', 'cup-anemometer', 'wind-vane', 'rain-gauge', 'pyranometer',
   'tv-mast', 'tv-dish', 'tv-lnb', 'tv-antenna', 'tv-multiswitch', 'tv-set', 'conduit-pull-box']);
 export const WORLD = new Set(['tv-dish', 'tv-lnb', 'chimney-flashing', 'chimney-tee', 'tv-antenna']);   // no yaw: made in model axes
@@ -99,6 +99,14 @@ export function installExtra(h) {
     k.box('black', 0.022, 0.36, 0.4, D.d / 2 + 0.011, 0, 0.04); k.box('chrome', 0.02, 0.012, 0.16, D.d / 2 + 0.03, 0.16, 0.04); k.box('black', 0.01, 0.2, 0.05, D.d / 2 + 0.006, 0, -D.h / 2 + lg + 0.07);
     k.cyl('black', 0.075, 0.05, 'z', 0, 0, D.h / 2 + 0.025);
     k.part('lamp', lampMat('#ff7a1c'), new T.BoxGeometry(0.004, 0.26, 0.28), D.d / 2 + 0.024, 0, 0.04);   // the glass of the door: glows when lit
+  };
+  // the glass door of the stove (2026-12-04 data, type stove-door, states closed and open): a black frame and a pane that turn together about the left edge, 100 degrees into the room. Closed, the
+  // pane lies in front of the stove's own glass (which glows when the stove is lit); open, the fire is seen directly. things-live.js turns the parts ('door', 'pane').
+  BUILD['stove-door'] = (k, n, D) => {
+    const bar = (w, h, y, z) => nd(new T.BoxGeometry(D.d, w, h).translate(0, y, z)), t = 0.03;
+    const frame = mergeGeometries([bar(D.w, t, 0, D.h / 2 - t / 2), bar(D.w, t, 0, -D.h / 2 + t / 2), bar(t, D.h - 2 * t, -D.w / 2 + t / 2, 0), bar(t, D.h - 2 * t, D.w / 2 - t / 2, 0), nd(new T.BoxGeometry(0.02, 0.012, 0.1).translate(0.018, D.w / 2 - 0.03, 0))]);
+    dynPart(k, 'door', mat('black'), frame, V(0, -D.w / 2, 0));
+    dynPart(k, 'pane', mat('glass'), nd(new T.BoxGeometry(0.006, D.w - 2 * t, D.h - 2 * t)), V(0, -D.w / 2, 0));
   };
   BUILD['combustion-air-intake'] = (k) => { k.cyl('abs', 0.075, 0.016, 'x', 0.008); k.torus('graphite', 0.07, 0.006, 'x', 0.016); k.cyl('louvre', 0.052, 0.01, 'x', 0.021); k.cyl('dark', 0.03, 0.01, 'x', 0.026); };
   BUILD['flue-damper'] = (k) => { k.cyl('black', 0.078, 0.12, 'z'); k.torus('chim', 0.08, 0.005, 'z', 0, 0, 0.05); k.torus('chim', 0.08, 0.005, 'z', 0, 0, -0.05); k.cyl('black', 0.008, 0.08, 'x', 0.08); k.part('lever', mat('black'), new T.BoxGeometry(0.1, 0.012, 0.012), 0.12, 0, 0); };

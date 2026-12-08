@@ -4,12 +4,12 @@ import { t, L, dl, lang, fmtNum } from './i18n.js';
 
 // a number with a fixed count of decimals: as toFixed in English, in the language's own format otherwise
 export const nf = (v, d = 1) => (lang === 'en' ? (+v).toFixed(d) : fmtNum(+v, { minimumFractionDigits: d, maximumFractionDigits: d }));
-// a display name from the data's tables; in English the label the code already has (the data's English text is the same)
-export const dn = (table, id, fallback) => (lang === 'en' ? (fallback ?? String(id ?? '')) : dl(table, id, fallback));
+// a display name from the data's tables, in the page language (English too: the data has an English name for what the model names in German)
+export const dn = (table, id, fallback) => dl(table, id, fallback);
 // the state values the shell knows by name (doors, windows, devices); a value it does not know is shown as it is
 export const stateName = s => dn('stateValues', s, { open: t('open'), closed: t('closed'), tilted: t('tilted'), on: t('on'), off: t('off') }[s] || s);
-// a thing of the data (a scenario, a device) by its own name: its labels[lang], in English the label the code already has
-export const Lx = x => (lang === 'en' ? x.label : L(x));
+// a thing of the data (a scenario, a device) by its own name: its labels[lang]
+export const Lx = x => L(x);
 // the reset scopes
 export const scopeName = s => ({ view: t('view'), states: t('states'), time: t('time'), simulation: t('simulation'), all: t('all') }[s] || s);
 

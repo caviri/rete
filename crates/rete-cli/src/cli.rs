@@ -1,6 +1,7 @@
 //! Native command-line interface.
-use crate::{commands, cypher};
+use crate::commands;
 use clap::{CommandFactory, Parser, Subcommand};
+use rete_core::cypher;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -239,9 +240,13 @@ enum Command {
         /// sort key), so a `.nq`/TriG input needs no `--collapse-graphs`.
         /// `--text-index` (any scope) is a second external sort over the
         /// literal words inside the same budget, spilling to the same
-        /// `--tmp-dir`. Limits: N-Triples/N-Quads/Turtle/TriG only (gzipped or
-        /// not — RDF/XML is the one syntax that must be converted first),
-        /// implies `--no-pyramid`, and excludes `--materialize`/`--reason`.
+        /// `--tmp-dir`. With `--pyramid-algo types` it writes the `rdf:type`
+        /// pyramid, read back from the finished index when the default graph's
+        /// id-triples fit half the budget (it says when they do not); with
+        /// Louvain, the default, it writes no pyramid. Limits:
+        /// N-Triples/N-Quads/Turtle/TriG only (gzipped or not — RDF/XML is the
+        /// one syntax that must be converted first), and excludes
+        /// `--materialize`/`--reason`.
         #[arg(long = "memory-budget-mb")]
         memory_budget_mb: Option<u64>,
         /// Directory for the external build's spill files (default: alongside
@@ -419,8 +424,9 @@ enum Command {
         #[arg(long)]
         memory_budget_mb: Option<u64>,
         /// Project the size of a `--no-pyramid` build (what the huge graphs use).
-        /// A `--memory-budget-mb` build never writes a pyramid, so with a budget
-        /// this changes nothing.
+        /// A `--memory-budget-mb` build writes no pyramid unless it is given
+        /// `--pyramid-algo types`, and that pyramid is a few KB, so with a
+        /// budget this changes nothing.
         #[arg(long)]
         no_pyramid: bool,
         /// The build will write a label index (`--label-index`).
@@ -1844,6 +1850,11 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                         discard: discard_spill,
                         no_checkpoint,
                     },
+                    // Louvain needs the whole graph; the `rdf:type`
+                    // partition is one pass over the finished index.
+                    !no_pyramid
+                        && rete_core::PyramidAlgo::from_cli(&pyramid_algo)
+                            == Some(rete_core::PyramidAlgo::Types),
                 )
             } else {
                 commands::build::build(

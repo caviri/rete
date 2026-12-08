@@ -5,7 +5,7 @@
 // source, the log and the status bar like any other command. APIs the other agents are still adding (flow animation, the blurred backdrop)
 // are feature-detected with has(): the control is shown disabled, with a tooltip, until they exist.
 //   key=value   what `display.set` takes: class:IfcWall=on, storey:1=off, roof=on, names=off, rooms=fill, layer:heating=on, xray=on,
-//               scenery=on, landscape=on, cloudshadows=on, lights=on, sunpath=on, sunyear=on, moonpath=on, loops=on, tap:ID=on, colour=class, flow=on, backdrop=on, layout=quad, highlight=outline|fill, quality=low, classes=all|none, services=all|none
+//               scenery=on, landscape=on, cloudshadows=on, marksight=on, lights=on, sunpath=on, sunyear=on, moonpath=on, loops=on, tap:ID=on, colour=class, flow=on, backdrop=on, layout=quad, highlight=outline|fill, quality=low, classes=all|none, services=all|none
 import { app } from './app.js';
 import { $, esc, has, dn, ui as sharedUi } from './shared.js';
 import { t } from './i18n.js';
@@ -36,6 +36,7 @@ function read(key) {
     case 'names': return vis().roomNames;
     case 'layer': { const l = app.svc && app.svc.layerState().find(x => x.id === id); return !!(l && l.visible); }
     case 'xray': return !!(app.svc && app.svc.isXray());
+    case 'marksight': return !!(app.marks && app.marks.get().sightOnly);
     case 'wx': return app.weather ? !!app.weather.fx()[id] : false;
     case 'minimap': return !!(app.minimap && app.minimap.enabled());
     case 'tools': return app.tools ? app.tools.enabled() : sharedUi.toolsOff !== true;
@@ -84,6 +85,7 @@ export async function applySetting(spec) {
     case 'cloudshadows': if (!app.cloudShadows) { await app.loadScenery(); if (!app.cloudShadows) throw new Error(NA()); } app.cloudShadows.set({ visible: on }); break;
     case 'wx': if (!app.weather) throw new Error(t('needs the weather layer')); if (!['light', 'clouds', 'rain', 'wind'].includes(id)) throw new Error('Unknown weather effect "' + id + '" (light, clouds, rain, wind).'); app.weather.setFx({ [id]: on }); break;
     case 'lights': app.setInteriorLights(on); break;
+    case 'marksight': if (!app.marks) throw new Error(NA()); app.marks.set({ sightOnly: on }); break;
     case 'sunpath': app.sun.setPathVisible(on); break;
     case 'colour': app.setColourMode(val); break;
     case 'loops': if (!has('svc.setFloorLoops')) throw new Error(NA()); app.svc.setFloorLoops(on); break;
@@ -125,7 +127,7 @@ function snapshot() {
     vis: vis(), rooms: has('rooms.getStyle') ? app.rooms.getStyle() : null, colour: app.getColourMode(), highlight: readSeg('highlight'), scenery: read('scenery'), lights: app.getInteriorLights(), sunpath: read('sunpath'),
     layers: app.svc ? Object.fromEntries(app.svc.layerState().map(l => [l.id, l.visible])) : null, xray: app.svc ? app.svc.isXray() : false, iso: app.svc ? app.svc.isolated : null,
     flow: has('svc.isFlowAnimation') ? app.svc.isFlowAnimation() : null, backdrop: has('viewport.getBackdrop') ? app.viewport.getBackdrop() : null, layout: layout(), quality: app.getQuality(),
-    loops: has('svc.floorLoopsVisible') ? app.svc.floorLoopsVisible() : null, moonpath: read('moonpath'), sunyear: read('sunyear'), taps: has('svc.tapList') ? app.svc.tapList().filter(x => x.open).map(x => x.id) : null,
+    loops: has('svc.floorLoopsVisible') ? app.svc.floorLoopsVisible() : null, moonpath: read('moonpath'), sunyear: read('sunyear'), marksight: read('marksight'), taps: has('svc.tapList') ? app.svc.tapList().filter(x => x.open).map(x => x.id) : null,
   };
 }
 async function restore(s) {
@@ -137,6 +139,7 @@ async function restore(s) {
   app.setInteriorLights(!!s.lights); app.sun.setPathVisible(!!s.sunpath);
   if (app.moon && app.moon.setPathVisible) app.moon.setPathVisible(!!s.moonpath);
   if (app.sun.setYearVisible) app.sun.setYearVisible(!!s.sunyear);
+  if (app.marks) app.marks.set({ sightOnly: !!s.marksight });
   if (s.loops != null && has('svc.setFloorLoops')) app.svc.setFloorLoops(!!s.loops);
   if (s.taps && has('svc.setTap')) for (const x of app.svc.tapList()) { const w = s.taps.includes(x.id); if (x.open !== w) app.svc.setTap(x.id, w); }
   if (s.flow != null && has('svc.setFlowAnimation')) app.svc.setFlowAnimation(!!s.flow);
@@ -196,7 +199,7 @@ function build() {
   if (app.svc) {
     services = `${app.svc.sysList.map(s => opt('layer:' + s.id, dn('systems', s.id, s.label), { swatch: s.color, meta: String(app.svc.counts(s.id)) })).join('')}
       <div class="bar" style="margin-top:4px"><button class="btn sm" type="button" data-act="services-all">${esc(t('Show all'))}</button><button class="btn sm" type="button" data-act="services-none">${esc(t('Hide all'))}</button></div>
-      ${opt('xray', t('X-ray: see through walls, floors and roof'))}${opt('loops', t('Underfloor heating loops'), { disabled: !has('svc.setFloorLoops') })}`;
+      ${opt('xray', t('X-ray: see through walls, floors and roof'))}${opt('marksight', t('Problem marks only in sight'), { disabled: !app.marks, why: t('The X over a device without supply, the pause sign and the warning over what lost its support are drawn only where the thing itself can be seen: a mark behind a wall, a floor or the roof is hidden. Off, every mark shows through the walls. With x-ray on they all show.') })}${opt('loops', t('Underfloor heating loops'), { disabled: !has('svc.setFloorLoops') })}`;
     if (has('svc.tapList') && has('svc.setTap')) services += `<div class="grp">${esc(t('Taps'))}</div>${app.svc.tapList().map(x => opt('tap:' + x.id, thingName(x.id, x.label))).join('')}`;
   } else services = `<p class="note">${esc(t('The services layer is not loaded'))}</p>`;
   const light = `${opt('scenery', t('Sky, ground and trees'))}${opt('landscape', t('Distant landscape'), { disabled: !app.landscape })}${opt('cloudshadows', t('Cloud shadows'), { disabled: !app.cloudShadows, why: t('Cloud shadows pass over the house and the ground as the weather\'s cloud cover decides; they move only while the scenery animation is on.') })}${opt('branches', t('Branches in the trees'), { disabled: !app.treeDetail, why: t('Real branches inside the crowns of the trees and shrubs that lose their leaves: they show as the leaves thin out and cast their own shadows. Off at quality low.') })}${opt('leaves', t('Fallen leaves'), { disabled: !app.treeDetail, why: t('The leaves of the trees that lose them lie under them and downwind, on the lawn and on the snow, and decay over the winter. Leaves in the air only while the scenery animation runs. Off at quality low.') })}${opt('lights', t('Interior lights'))}${opt('sunpath', t('Sun path'))}${opt('sunyear', t('Sun paths of the year'), { disabled: !(app.sun && app.sun.setYearVisible) })}${opt('moonpath', t('Moon path'), { disabled: !(app.moon && app.moon.setPathVisible) })}${seg('colour', t('Colours'), COLOURS())}`;
@@ -277,6 +280,6 @@ export function initDisplayPanel() {
   app.shell.onSide('display', onOpen);
   app.shell.onSide('sun', drawMoon); for (const ev of ['time', 'site', 'ready']) app.on(ev, drawMoon);
   // the events that change what is shown, from any source: one pass per burst (a microtask, no timer, no frame)
-  for (const ev of ['visibility', 'layer', 'xray', 'isolate', 'quality', 'colourmode', 'lights', 'backdrop', 'mode', 'roomstyle', 'highlight', 'sunpath', 'scenery', 'layout', 'viewport', 'flow', 'flowanimation', 'floorloops', 'moonpath', 'sunyear', 'svclive', 'reset', 'ready', 'weather', 'minimap', 'landscape', 'land', 'treedetail']) app.on(ev, schedule);
+  for (const ev of ['visibility', 'layer', 'xray', 'isolate', 'quality', 'colourmode', 'lights', 'backdrop', 'mode', 'roomstyle', 'highlight', 'sunpath', 'scenery', 'layout', 'marks', 'viewport', 'flow', 'flowanimation', 'floorloops', 'moonpath', 'sunyear', 'svclive', 'reset', 'ready', 'weather', 'minimap', 'landscape', 'land', 'treedetail']) app.on(ev, schedule);
   capture(); app.on('ready', capture);
 }
