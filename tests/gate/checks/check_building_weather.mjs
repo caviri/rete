@@ -174,7 +174,7 @@ const main = async () => {
     const a = window.reteBuilding, W = a.weather, o = {}; W.setSource("tmy"); a.sun.set({ date: "2026-06-21", time: 14 });
     const win = a.systems.openings.find((x) => x.exterior && x.kind === "window" && x.operation !== "fixed" && x.operation !== "centre-pivot-round"); const room = a.systems.rooms.find((r) => r.guid === win.rooms[0]);
     a.setState(win.guid, "open", { instant: true }); a.logs.clear(); W.setScenario("rain"); await new Promise((r) => setTimeout(r, 200));
-    o.rain = a.logs.entries().filter((e) => e.source === "weather" && /raining/.test(e.message)).map((e) => e.message); o.room = room.label;
+    o.rain = a.logs.entries().filter((e) => e.source === "weather" && /raining/.test(e.message)).map((e) => e.message); o.room = a.i18n.dl("rooms", room.guid, room.label);   // the name as the page shows it (names.js), not the IFC spelling 
     a.setState(win.guid, "closed", { instant: true }); W.setScenario("snow"); a.sun.set({ date: "2026-01-15", time: 12 }); await new Promise((r) => setTimeout(r, 200));
     o.ground = W.ground(); o.snow = a.logs.entries().filter((e) => e.source === "weather" && /snow/.test(e.message)).map((e) => e.message);
     a.logs.clear(); W.setScenario("storm"); await new Promise((r) => setTimeout(r, 200)); o.storm = a.logs.entries().filter((e) => e.source === "weather" && /Storm wind/.test(e.message)).map((e) => e.message);

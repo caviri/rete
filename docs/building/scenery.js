@@ -509,6 +509,7 @@ function build() {
   dome = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 16), skyMaterial()); dome.renderOrder = -9; dome.frustumCulled = false; dome.name = 'skyDome'; dome.raycast = () => {};
   groundMesh = new THREE.Mesh(new THREE.CircleGeometry(900, 48), litMaterial({ ground: true, colors: false, flat: false }));
   groundMesh.position.z = -0.03; groundMesh.receiveShadow = true; groundMesh.name = 'sceneryGround'; groundMesh.raycast = () => {};
+  if (app.terrainHole) app.terrainHole.patch(groundMesh.material, 'sceneryGround');   // the stairwell of the outside cellar stair is cut out of the ground (terrain-hole.js)
   group.add(dome, groundMesh, nature); app.scene.add(group);
   built = true;
 }

@@ -225,6 +225,13 @@ if (!ONLY_STATIC) {
     const kinds = new Set();
     for (const n of sysNodes) { if (kinds.has(n.type)) continue; kinds.add(n.type); if (kinds.size > 30) break; await sel("device:" + n.type, n.id); }
     A.clearSelection && A.clearSelection();
+    // the cellar: its room, every thing the data puts in it (the door, the plant, the reservoir, the lights, the drains) and what the three cellar tools return, as text of the page
+    if (A.basement && A.basement.data) {
+      for (const r of A.basement.rooms()) await sel("cellar-room:" + r.id, r.id);
+      for (const r of A.basement.data.rooms) for (const id of r.nodes) await sel("cellar-thing:" + id, id);
+      A.clearSelection && A.clearSelection();
+      if (window.reteBuildingTools) for (const [n, a] of [["get_basement", {}], ["get_reservoir", {}], ["get_pool_drain", {}]]) { cur = "webmcp:" + n; try { const r = await window.reteBuildingTools.call(n, a), strs = []; const walkR = (o, k, d) => { if (d > 8 || o == null) return; if (typeof o === "string") { if (!/^(id|thing|tool|kind|state|unit|tag|route|goal|storey|material|system|type)$/.test(k) && !/Id$/.test(k)) strs.push(o); } else if (typeof o === "object") for (const [kk, v] of Object.entries(o)) walkR(v, kk, d + 1); }; walkR(r, "", 0); putText(strs); } catch (e) { (out.errors ||= new Set()).add(n + " " + String(e).slice(0, 80)); } }
+    }
     // context menu: wall, door, device, garden item, terrain
     if (A.contextMenu) {
       const tryCtx = async (name, target) => surf("context:" + name, async () => { A.contextMenu.open(320, 300, target); await sleep(300); }, 100);

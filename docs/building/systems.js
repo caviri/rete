@@ -27,7 +27,7 @@ const INDOOR_LIGHTS = new Set(['light-ceiling', 'light-spot', 'light-wall']);
 const LEDS = new Set(['smoke-detector', 'access-point', 'router', 'net-switch', 'fibre-entry', 'hrv-unit', 'dishwasher', 'washing-machine', 'ac-indoor', 'hybrid-inverter', 'utility-meter']);
 export const COL = { select: 0xffd54a, trace: 0x33d6ff, scen: 0xff5a5a, scenOff: 0xffa13d, result: 0x33d6ff };
 const CONDUIT_SCALE = 1.5;   // 2026-12-05: the tube of a data or television conduit is drawn half as thick again as the conduit, so it reads at the distance of an orbit view (like the cables, which are drawn thicker than they are)
-const NO_WORD = { electrical: 'no power', lighting: 'no power', safety: 'no power', network: 'no connection', 'water-cold': 'no water', 'water-hot': 'no hot water', drainage: 'no drainage', heating: 'no heat', ventilation: 'no air', cooling: 'no cooling' };
+const NO_WORD = { electrical: 'no power', lighting: 'no power', safety: 'no power', network: 'no connection', 'water-cold': 'no water', reservoir: 'no water', 'water-hot': 'no hot water', drainage: 'no drainage', heating: 'no heat', ventilation: 'no air', cooling: 'no cooling' };
 // the sources of the street connections have no state in the data (`states`); the page gives them on/off so that a power cut at the street or a cut phone line can be played, and `off` blocks what they feed
 const safeStates = type => (/^street-/.test(type) ? ['on', 'off'] : type === 'plant-house' ? ['closed', 'open'] : null);   // plant-house: the data gives it no state; the page gives its door one   // the data's `states` has every type since 2026-11-30; this is only for older files
 const EXTRA_BLOCK = { 'street-supply': ['off'], 'street-telecom': ['off'] };
@@ -245,7 +245,7 @@ export function initSystems(data) {
   // ---------- flow: what each run can carry, and how it looks ----------
   // [pulse spacing m, speed m/s] per system; only runs and the underfloor loops move. The direction is the direction of the
   // run's path, which is the direction of `feeds` (supply to load; drain to stack) in the data.
-  const FLOW_LOOK = { pool: [0.45, 1.3], electrical: [0.7, 2.2], lighting: [0.7, 2.2], safety: [0.7, 2.2], network: [0.5, 1.6], 'water-cold': [0.5, 0.55], 'water-hot': [0.5, 0.55], heating: [0.55, 0.4], ventilation: [1.1, 1.1], cooling: [0.55, 0.4], drainage: [0.6, 0.5], gas: [0.5, 0.7] };
+  const FLOW_LOOK = { pool: [0.45, 1.3], electrical: [0.7, 2.2], lighting: [0.7, 2.2], safety: [0.7, 2.2], network: [0.5, 1.6], 'water-cold': [0.5, 0.55], reservoir: [0.5, 0.55], 'water-hot': [0.5, 0.55], heating: [0.55, 0.4], ventilation: [1.1, 1.1], cooling: [0.55, 0.4], drainage: [0.6, 0.5], gas: [0.5, 0.7] };
   function flowSpec(t) { return (t.kind === 'run' || t.d.type === 'floor-loop') ? FLOW_LOOK[t.system] || null : null; }
   // The energy side (energy.js tells what the model says through setEnergyLive): the strings carry current while the sun is on the array, the battery
   // cable while it charges or discharges (backwards while charging: the path runs from the battery to the inverter), the service cable and the
@@ -349,11 +349,13 @@ export function initSystems(data) {
 
   // ---------- what is live ----------
   let memo = new Map();
+  // 2026-12-07: the house water reservoir (reservoir.js) keeps its water while the mains are cut: the tank is live while it holds water, whatever feeds it (the float valve is dead then). Only app.reservoir says so.
+  const held = id => { const rv = app.reservoir; return !!(rv && rv.holds && rv.holds(id)); };
   const liveOf = id => {
     if (memo.has(id)) return memo.get(id);
     memo.set(id, true);                       // a cycle does not block itself
     const t = things.get(id); let ok = !t || enabled(t);
-    if (ok) ok = blockers(id).length === 0;
+    if (ok) ok = held(id) || blockers(id).length === 0;
     memo.set(id, ok); return ok;
   };
   // the parents that stop a thing: every feeder must be live, except where the data's rule `supply-any-of` makes the feeders alternatives (gas-changeover: live when ONE cylinder is not empty)
@@ -439,7 +441,7 @@ export function initSystems(data) {
         if (t.kind === 'node') on = true;
         else if (app.rain && app.rain.owns(t.id)) on = app.rain.flowing(t.id);   // the rainwater runs carry water while it rains (rain-live.js)
         else if (t.system === 'drainage') on = drain.has(t.d.from);
-        else if (t.system === 'water-cold' || t.system === 'water-hot') on = anyBelow(t.d.to, inUse, wm);
+        else if (t.system === 'water-cold' || t.system === 'water-hot' || t.system === 'reservoir') on = anyBelow(t.d.to, inUse, wm);
         else if (t.system === 'heating') on = anyBelow(t.d.to, heatSink, hm);
         else if (/^duct-hood-/.test(t.id)) on = !!(app.hood && app.hood.flow && app.hood.flow() > 0);   // the hood's exhaust duct carries air while the fan extracts (gas-live.js)
         else if (t.system === 'ventilation') on = [t.d.from, t.d.to].every(x => { const n = things.get(x); return !n || n.d.type !== 'cooker-hood' || !!(app.hood && app.hood.flow && app.hood.flow() > 0); });
@@ -766,6 +768,7 @@ export function initSystems(data) {
     }
     // what `off` means in the data: the thing is cut, whatever its type (the closure of brick:feeds behind it is what the scenario affects); a thing with a state also goes to the one that does not do its job
     busy = true; try { for (const o of s.off) { const t = things.get(o); if (t && t.hasState) app.setState(o, OFFS(t)); if (t) cutSet.add(o); } } finally { busy = false; }
+    const rv = app.reservoir; if (rv && rv.suspend) rv.suspend(true);   // the scenario's effect is what depends on the cut (the data's list); the reservoir's reserve is shown by the live state afterwards
     nodes.forEach(dynFor); recompute();
     // a redundant supply (kind `redundant-supply`): nothing downstream is lost; what CHANGES is affected: the changeover regulator and the other feeder (the reserve cylinder takes over)
     const swapped = []; for (const [node, alt] of anyOf) { const cut = [...alt].filter(a => s.off.includes(a)), rest = [...alt].filter(a => !s.off.includes(a) && things.get(a) && things.get(a).live); if (cut.length && rest.length && things.get(node) && things.get(node).live) swapped.push(node, ...rest); }
@@ -773,6 +776,7 @@ export function initSystems(data) {
     const expect = new Set(s.affected), got = new Set(affected);
     const result = { id, label: s.label, description: s.description, off: s.off, affected, affectedRuns: runs.filter(r => !r.live && (!baseDead.has(r.id) || down.has(r.id))).map(r => r.id), expected: s.affected.length, same: expect.size === got.size && [...expect].every(x => got.has(x)), sparql: s.sparql };
     active = result;
+    if (rv && rv.suspend) { rv.suspend(false); recompute(); }
     const offSet = new Set(s.off);
     setTint('scen', [...affected, ...s.off, ...result.affectedRuns], i => (offSet.has(i) ? COL.scenOff : COL.scen));
     for (const x of [...affected, ...s.off]) { const l = layers.get(things.get(x)?.system); if (l && !l.isVisible()) l.setVisible(true); }
@@ -792,7 +796,9 @@ export function initSystems(data) {
       const model = new Set(s.affected);
       return { graphCount: ids.size, modelCount: model.size, same: true, approximate: true, note: 'The graph query lists everything downstream, which would be lost without a reserve; the exact set is what changes over.', result: toResult(s.label + ' (graph)', j), rows: j.rows.length, graphUrl: app.graphSource || null };
     }
+    const rv = app.reservoir, held = rv && rv.suspend && rv.suspended && !rv.suspended(); if (held) { rv.suspend(true); recompute(); }   // the data's list is what depends on the cut, without the reserve
     const model = new Set(nodes.filter(affects(s, downOf(s))).map(t => t.id));
+    if (held) { rv.suspend(false); recompute(); }
     const same = ids.size === model.size && [...ids].every(x => model.has(x));
     return { graphCount: ids.size, modelCount: model.size, same, result: toResult(s.label + ' (graph)', j), rows: j.rows.length, graphUrl: app.graphSource || null };
   }

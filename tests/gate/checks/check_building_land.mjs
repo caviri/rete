@@ -1,4 +1,4 @@
-// The land layer of the FZK-Haus viewer (docs/building/land.js, land-view.js, land-trees.js, land-ui.js; data fzk-haus-land-2026-12-04.json, CONTRACT.md next to it):
+// The land layer of the FZK-Haus viewer (docs/building/land.js, land-view.js, land-trees.js, land-ui.js; data fzk-haus-land-2026-12-07.json, CONTRACT.md next to it):
 // the terrain mesh against the recipe, the pads, no lawn over the pool or in the house, everything standing on the ground, the walker's eye along a walk across the hollow, the covers and
 // soils by pick, the 8 trees and 26 shrubs at the data's places and sizes (and the pre-land layout), the root volumes, the conflict click, the years slider, the phenology dates on both weather
 // sources against the contract, the crowns in January and July, the shading interface, the page without the land file, an idle page, Spanish and German.

@@ -27,7 +27,7 @@ if (typeof document !== 'undefined') document.documentElement.lang = lang;
 
 const dict = {};
 export const missing = new Set();   // English texts asked for in another language and not found (for the check)
-const PACKS = ['shell', 'panels', 'view', 'scene', 'interact', 'energy', 'weather', 'minimap', 'features', 'tools', 'terminal', 'scenarios', 'materials', 'session', 'photos', 'year', 'signals', 'pool', 'clouds', 'roofwindow', 'facade', 'land', 'extras', 'trees', 'gas', 'conduits', 'tour', 'kit', 'basement', 'air', 'acoustics', 'topics', 'names'];
+const PACKS = ['shell', 'panels', 'view', 'scene', 'interact', 'energy', 'weather', 'minimap', 'features', 'tools', 'terminal', 'scenarios', 'materials', 'session', 'photos', 'year', 'signals', 'pool', 'clouds', 'roofwindow', 'facade', 'land', 'extras', 'trees', 'gas', 'conduits', 'tour', 'kit', 'basement', 'pooldrain', 'cellar', 'reservoir', 'air', 'acoustics', 'topics', 'names'];
 if (lang !== 'en') {
   const mods = await Promise.all(PACKS.map(p => import(`./i18n/${p}.js`).catch(e => { console.warn('i18n: ' + p + ' did not load', e); return null; })));
   for (const m of mods) if (m && m.default && m.default[lang]) Object.assign(dict, m.default[lang]);

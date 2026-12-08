@@ -301,8 +301,9 @@ export function createStairWalk(ctx) {
   // where may the walker go from here? { x, y, storey, fl, z, k, kind } or null (a solid). Nothing is changed; apply() does.
   const flightFloor = (f, z) => { for (const lv of [f.lo, f.hi]) if (lv && lv.storey != null && Math.abs(lv.z - z) <= STEP_UP) return lv.storey; return null; };
   function move(nx, ny, again) {
-    const W = ctx.W, list = all(), feet = W.fl ? W.ft : ctx.floorZ(W.storey);
-    const keepers = list.filter(f => f.keep(nx, ny));
+    const W = ctx.W, list = all(), feet = W.fl ? W.ft : ctx.groundZ();   // off a flight the feet are on the ground under them (outdoors the terrain: the outside cellar stair is entered from the garden, 0.30 m under the floor of the house)
+    const spans = f => W.fl === f || ((f.lo.storey == null || W.storey >= f.lo.storey) && (f.hi.storey == null || W.storey <= f.hi.storey));   // a flight is in the way only for the storeys it joins: the house's spiral stair is no obstacle in the cellar below it
+    const keepers = list.filter(f => f.keep(nx, ny) && spans(f));
     if (!keepers.length) {   // outside every flight: the floor the walker's feet are on (off a flight: the storey whose floor is under the feet)
       const st = W.fl ? (nearestStorey(feet) ?? flightFloor(W.fl, feet)) : W.storey;   // flightFloor: a floor the flight itself names ({ z, storey }: the cellar is no storey of the house)
       return st != null && ctx.walkable(nx, ny, st) ? { x: nx, y: ny, storey: st, fl: null } : null;

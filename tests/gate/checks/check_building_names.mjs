@@ -87,6 +87,12 @@ const walk = (page, light) => page.evaluate(async (light) => {
     for (const r of sys.runs) { const k = r.system + "|" + r.kind; if (kinds.has(k)) continue; kinds.add(k); await sel(r.id, "select:run:" + k); }
     for (const e of (A.structure && A.structure.list ? A.structure.list() : [])) { const k = "st:" + e.role; if (kinds.has(k) && !light) continue; kinds.add(k); await sel(e.id || e.guid, "select:structure:" + e.role); }
   }
+  // the cellar: its room, the things in it, and what the three cellar tools return
+  if (A.basement && A.basement.data) {
+    for (const r of A.basement.rooms()) await sel(r.id, "select:cellar-room:" + r.id);
+    for (const r of A.basement.data.rooms) for (const id of r.nodes) await sel(id, "select:cellar-thing:" + id);
+    if (window.reteBuildingTools) for (const n of ["get_basement", "get_reservoir", "get_pool_drain"]) await step("tool:" + n, async () => { const r = await window.reteBuildingTools.call(n, {}); const walkR = (o, d) => { if (d > 8 || o == null) return; if (typeof o === "string") add(o, "tool:" + n); else if (typeof o === "object") for (const v of Object.values(o)) walkR(v, d + 1); }; walkR(r, 0); }, 50);
+  }
   A.clearSelection();
   // search
   const search = document.getElementById("search"); S.openSide("explore");

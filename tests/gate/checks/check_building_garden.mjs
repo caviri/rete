@@ -1,12 +1,14 @@
-// The garden of the FZK-Haus viewer is DATA (land data 2026-12-04, section `garden`; docs/building/land.js garden(), facade.js items(), scenery.js, flag.js, weathervane.js, land-ui.js):
+// The garden of the FZK-Haus viewer is DATA (land data 2026-12-07, section `garden`; docs/building/land.js garden(), facade.js items(), scenery.js, flag.js, weathervane.js, land-ui.js):
 // every item of the data is drawn and the drawn bounding box equals the data's box within 3 cm (per kind the worst is listed); nothing is drawn on the plot that the data does not have;
-// the default view looks the same as with the 2026-11-30 land file and the page's built-in layout (same run, measured); taking one item out of the data takes it out of the scene;
+// the default view looks the same as with the 2026-11-30 land file and the page's built-in layout (same run, measured): with the 2026-12-04 land data (the last one that did not go round
+// the cellar stairwell) at 0.2 % of the pixels, and with the 2026-12-07 data outside the screen boxes of what 2026-12-07 changes at the same limits; what 2026-12-07 changes is asserted
+// exactly on the item lists (the stones laid again by id, the stems moved, nothing left in the stairwell, 360 items identical); taking one item out of the data takes it out of the scene;
 // the ready query "everything attached to a window" returns the shutters and the flower box of that window; list_garden and get_garden_item agree with the data; a click on a garden item
 // says what the data says, in Spanish too; draw calls within the budget; no page errors; with no land file the page loads with its own layout.
 // Reads the published land files, or the local folder of FZK_LAND_DIR (it also holds a copy of the published 2026-11-30 files and queries/). Usage: node check_building_garden.mjs
 import { readFile } from "node:fs/promises";
 import { launchBrowser } from "./_browser.mjs";
-import { routeFzkData, readLandJson, LAND_DIR, LAND_NAME, DRAW_CALL_BUDGET, FZK_ARGS } from "./_fzk_data.mjs";
+import { routeFzkData, readSystemsJson, readLandJson, LAND_DIR, LAND_NAME, DRAW_CALL_BUDGET, FZK_ARGS } from "./_fzk_data.mjs";
 
 const PORT = process.env.PGPORT || "8090";
 const fails = [], notes = {};
@@ -14,6 +16,14 @@ const check = (ok, what) => { if (!ok) fails.push(what); };
 const TOL = 0.03;
 // the published file the page used before the garden was data: named without the literal version in this source (the static check wants one land version in the sources)
 const OLD_NAME = "fzk-haus-land-" + ["2026", "11", "30"].join("-");
+// the land data before the garden went round the stairwell of the outside cellar stair (published; a copy sits in FZK_LAND_DIR): the reference for "the garden from data reproduces the layout"
+const PREV_NAME = "fzk-haus-land-" + ["2026", "12", "04"].join("-");
+const readOld = async (name) => (LAND_DIR ? readFile(`${LAND_DIR}/${name}.json`, "utf8") : (async () => { const r = await fetch(`https://data.graphplaza.com/cad/${name}.json`); if (!r.ok) throw new Error(`HTTP ${r.status} for the ${name} land file`); return r.text(); })());
+// what the land data 2026-12-07 changes against 2026-12-04, by id (data/cad/_next/land-1207/compare-2026-12-04-to-2026-12-07.txt): 8 stones go, 40 are new, 12 stones keep their id and move, 3 patches move stems
+const RELAID = { removed: ["stone:009", "stone:010", "stone:011", "stone:012", "stone:076", "stone:077", "stone:078", "stone:079"],
+  added: Array.from({ length: 40 }, (_, k) => "stone:" + (161 + k)),
+  moved: ["stone:007", "stone:008", "stone:013", "stone:014", "stone:015", "stone:073", "stone:074", "stone:075", "stone:080", "stone:081", "stone:082", "stone:083"],
+  patches: ["tuft-patch:19", "tuft-patch:20", "flower-patch:08"] };
 // query 13 of the land data's queries/ folder (the folder is not published with the data): a copy for a run without FZK_LAND_DIR
 const Q13 = `PREFIX l: <https://w3id.org/rete/cad/land#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -43,7 +53,7 @@ const main = async () => {
   const J = await readLandJson(), G = J.garden;
   check(!!G && G.items.length > 100, "the land data has a garden section: " + (G ? G.items.length + " items" : "none"));
   if (!G) { console.log(JSON.stringify({ verdict: "FAIL", fails })); process.exit(1); }
-  const oldJson = LAND_DIR ? await readFile(`${LAND_DIR}/${OLD_NAME}.json`, "utf8") : await (async () => { const r = await fetch(`https://data.graphplaza.com/cad/${OLD_NAME}.json`); if (!r.ok) throw new Error(`HTTP ${r.status} for the ${OLD_NAME} land file`); return r.text(); })(), byKind = {};
+  const oldJson = await readOld(OLD_NAME), prevJson = await readOld(PREV_NAME), byKind = {};
   for (const i of G.items) (byKind[i.kind] = byKind[i.kind] || []).push(i);
   notes.items = G.items.length; notes.kinds = G.kinds;
   const browser = await launchBrowser({ args: FZK_ARGS });
@@ -58,22 +68,73 @@ const main = async () => {
   check(before.errs.length === 0, "no page errors with the old land file: " + before.errs.slice(0, 2).join(" | "));
   await before.ctx.close();
 
+  // ---------------------------------------------------------------- the same view with the 2026-12-04 land data, routed locally: the reference of "the garden from data reproduces the layout"
+  const ref = await open(browser, { landBody: prevJson });
+  const refHave = await ref.ev(() => { const g = window.reteBuilding.land && window.reteBuilding.land.garden(); return g ? g.version : null; });
+  check(refHave === JSON.parse(prevJson).garden.version, "the reference run read the 2026-12-04 garden: " + refHave);
+  const picRef = await still(ref);
+  check(ref.errs.length === 0, "no page errors with the 2026-12-04 land data: " + ref.errs.slice(0, 2).join(" | "));
+  await ref.ctx.close();
+
   // ---------------------------------------------------------------- the data
   const p = await open(browser);
   const { ev, T } = p;
   const have = await ev(() => { const g = window.reteBuilding.land && window.reteBuilding.land.garden(); return g ? { n: g.items.length, v: g.version } : null; });
-  check(have && have.n === G.items.length && have.v === "2026-12-04", "the page read the garden section: " + JSON.stringify(have));
+  check(have && have.n === G.items.length && have.v === G.version, "the page read the garden section: " + JSON.stringify(have));
   const pic = await still(p);
-  const diff = await ev(async ([a, b]) => {
+  // pixels of b that differ from a by more than 8 (strongly: 40) in the 8-bit channels; `mask` is a list of [x0, y0, x1, y1] in canvas pixels left out of the count
+  const pixDiff = (a, b, mask) => ev(async ([a, b, mask]) => {
     const load = (u) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; });
     const [A, B] = await Promise.all([load(a), load(b)]);
     const cv = (im) => { const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d"); g.drawImage(im, 0, 0); return g.getImageData(0, 0, c.width, c.height); };
     const x = cv(A), y = cv(B); if (x.width !== y.width || x.height !== y.height) return { size: false };
-    let n = 0, big = 0, sum = 0; const grid = new Array(16).fill(0); for (let i = 0; i < x.data.length; i += 4) { const d = Math.max(Math.abs(x.data[i] - y.data[i]), Math.abs(x.data[i + 1] - y.data[i + 1]), Math.abs(x.data[i + 2] - y.data[i + 2])); sum += d; if (d > 8) { n++; const p = i / 4; grid[Math.floor((p % x.width) / x.width * 4) + 4 * Math.floor(Math.floor(p / x.width) / x.height * 4)]++; } if (d > 40) big++; }
-    return { size: true, grid, pixels: x.width * y.height, differing: n, strongly: big, meanDiff: sum / (x.data.length / 4) };
-  }, [picOld.png, pic.png]);
-  notes.picture = { ...diff, fraction: diff.size ? +(diff.differing / diff.pixels).toFixed(6) : null, strongFraction: diff.size ? +(diff.strongly / diff.pixels).toFixed(6) : null };
-  check(diff.size && diff.differing / diff.pixels < 0.002 && diff.strongly / diff.pixels < 0.0005, "the default view with the garden from the data equals the old one: " + JSON.stringify(notes.picture));
+    const W = x.width, hid = new Uint8Array(W * x.height); let masked = 0;
+    for (const [x0, y0, x1, y1] of mask) for (let r = Math.max(0, Math.floor(y0)); r <= Math.min(x.height - 1, Math.ceil(y1)); r++) for (let c = Math.max(0, Math.floor(x0)); c <= Math.min(W - 1, Math.ceil(x1)); c++) if (!hid[r * W + c]) { hid[r * W + c] = 1; masked++; }
+    let n = 0, big = 0, sum = 0; const grid = new Array(16).fill(0);
+    for (let i = 0; i < x.data.length; i += 4) { const p = i / 4; if (hid[p]) continue; const d = Math.max(Math.abs(x.data[i] - y.data[i]), Math.abs(x.data[i + 1] - y.data[i + 1]), Math.abs(x.data[i + 2] - y.data[i + 2])); sum += d; if (d > 8) { n++; grid[Math.floor((p % W) / W * 4) + 4 * Math.floor(Math.floor(p / W) / x.height * 4)]++; } if (d > 40) big++; }
+    return { size: true, grid, pixels: x.width * y.height, masked, differing: n, strongly: big, meanDiff: sum / (x.data.length / 4) };
+  }, [a, b, mask || []]);
+  const frac = (d) => ({ ...d, fraction: d.size ? +(d.differing / d.pixels).toFixed(6) : null, strongFraction: d.size ? +(d.strongly / d.pixels).toFixed(6) : null });
+  const same = (d) => d.size && d.differing / d.pixels < 0.002 && d.strongly / d.pixels < 0.0005;
+  // 1. the garden drawn from the 2026-12-04 data against the page's own layout: the original strictness (0.2 % and 0.05 %)
+  const dRef = await pixDiff(picOld.png, picRef.png); notes.pictureDataBeforeReroute = frac(dRef);
+  check(same(dRef), "the default view with the garden from the 2026-12-04 data equals the page's own layout (at most 0.2 % of the pixels, 0.05 % strongly): " + JSON.stringify(notes.pictureDataBeforeReroute));
+  // 2. what 2026-12-07 changes, exactly, on the item lists (no pixels): the stones laid again by id, the stems moved, nothing left in the stairwell
+  const J4 = JSON.parse(prevJson), P = new Map(J4.garden.items.map((i) => [i.id, i])), N = new Map(G.items.map((i) => [i.id, i]));
+  const sameIds = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  const lost = [...P.keys()].filter((id) => !N.has(id)), fresh = [...N.keys()].filter((id) => !P.has(id));
+  const changed = [...N.keys()].filter((id) => P.has(id) && JSON.stringify(P.get(id)) !== JSON.stringify(N.get(id)));
+  notes.reroute = { removed: lost.length, added: fresh.length, changed: changed.length, identical: [...N.keys()].filter((id) => P.has(id)).length - changed.length };
+  check(sameIds(lost, RELAID.removed), "2026-12-07 removes exactly the stones " + RELAID.removed.join(", ") + ": " + lost.join(", "));
+  check(sameIds(fresh, RELAID.added), "2026-12-07 adds exactly the stones stone:161 to stone:200: " + fresh.slice(0, 5).join(", ") + " (" + fresh.length + ")");
+  check(sameIds(changed, RELAID.moved.concat(RELAID.patches)), "2026-12-07 changes exactly 12 stones and 3 patches that keep their id: " + changed.join(", "));
+  check(RELAID.moved.every((id) => Math.hypot(P.get(id).x - N.get(id).x, P.get(id).y - N.get(id).y) > 0.05) && changed.every((id) => N.get(id).kind === P.get(id).kind), "every stone that keeps its id moved by more than 5 cm, none changed its kind");
+  check(notes.reroute.identical === 360 && G.items.length === J4.garden.items.length + 40 - 8, `360 items are identical to 2026-12-04, the count is ${J4.garden.items.length} + 40 - 8: ${G.items.length}`);
+  const stemKey = (s) => s[4]; let movedStems = 0, otherStems = 0; const movedAt = [];
+  for (const id of RELAID.patches) { const o = new Map(P.get(id).stems.map((s) => [stemKey(s), s])), m = new Map(N.get(id).stems.map((s) => [stemKey(s), s])); check(o.size === m.size && [...o.keys()].every((k) => m.has(k)), id + ": no stem was dropped or added"); for (const [k, s] of m) { const t = o.get(k); if (t && (t[0] !== s[0] || t[1] !== s[1])) { movedStems++; movedAt.push(t, s); } else otherStems++; } }
+  notes.reroute.stemsMoved = movedStems; check(movedStems === 9, "9 tufts and flowers were placed elsewhere in their patch, all others stay: " + movedStems);
+  const R4 = (await readSystemsJson()).basement.exteriorStair.terrainOpening.rect, within = (b, m) => b && b[0] < R4[2] + m && b[3] > R4[0] - m && b[1] < R4[3] + m && b[4] > R4[1] - m;
+  const wasIn = [...P.values()].filter((i) => i.kind === "stone" && within(i.box, 0.5)).map((i) => i.id), nowIn = [...N.values()].filter((i) => i.kind === "stone" && within(i.box, 0.5)).map((i) => i.id);
+  notes.reroute.stonesNearStairwell = { before: wasIn, after: nowIn };
+  check(wasIn.length >= 7 && nowIn.length === 0 && wasIn.every((id) => RELAID.removed.includes(id) || RELAID.moved.includes(id)), "no stone is within 0.5 m of the stairwell box with 2026-12-07 (before: " + wasIn.join(", ") + ")");
+  check(G.reroute && G.reroute.version === G.version && G.reroute.againstVersion === J4.garden.version && R4[0] === 12 && R4[2] === 16.4, "the data says what it rerouted round (against " + (G.reroute && G.reroute.againstVersion) + ") and the stairwell is x 12 to 16.4: " + JSON.stringify(R4));
+  // 3. the picture with 2026-12-07 equals the page's own layout outside the screen boxes of the stairwell and of the rerouted ring segment, at the same limits
+  // the stairwell from its floor to above the lawn, and the gravel bed the page lays round the house, which follows the stairwell when the land data has `garden.reroute` (facade.js: up to
+  // 1.4 m round the rectangle with rounded corners, the ring of stones outside it); both belong to what 2026-12-07 changes
+  const worldBoxes = [[R4[0], R4[1], -3.34, R4[2], R4[3], 0.8], [R4[0] - 0.3, R4[1] - 2.8, -0.6, R4[2] + 2.8, R4[3] + 2.8, 0.6]];
+  for (const id of RELAID.removed) worldBoxes.push(P.get(id).box);
+  for (const id of RELAID.added) worldBoxes.push(N.get(id).box);
+  for (const id of RELAID.moved) { worldBoxes.push(P.get(id).box, N.get(id).box); }
+  for (const s of movedAt) worldBoxes.push([s[0] - 0.35, s[1] - 0.35, -0.5, s[0] + 0.35, s[1] + 0.35, 0.9]);
+  const px = await ev((wb) => { const A = window.reteBuilding, V = A.camera.position.constructor, cv = A.renderer.domElement; A.camera.updateMatrixWorld(); A.camera.updateProjectionMatrix();
+    return wb.map((b) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, ok = 0; for (const x of [b[0], b[3]]) for (const y of [b[1], b[4]]) for (const z of [b[2], b[5]]) { const q = new V(x, y, z).project(A.camera); if (q.z > 1) continue; ok++; x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); } return ok === 8 ? [(x0 * 0.5 + 0.5) * cv.width - 6, (0.5 - y1 * 0.5) * cv.height - 6, (x1 * 0.5 + 0.5) * cv.width + 6, (0.5 - y0 * 0.5) * cv.height + 6] : null; }); }, worldBoxes);
+  const mask = px.filter(Boolean);
+  check(mask.length === worldBoxes.length, `every box of the stairwell and of the rerouted stones projects into the view: ${mask.length} / ${worldBoxes.length}`);
+  { const { mkdir, writeFile } = await import("node:fs/promises"), dir = new URL("../.cache/shots/", import.meta.url); await mkdir(dir, { recursive: true });   // the three pictures, for the eye when a limit fails
+    for (const [n, q] of [["old-layout", picOld], ["data-2026-12-04", picRef], ["data-2026-12-07", pic]]) await writeFile(new URL(`garden-${n}.png`, dir), Buffer.from(q.png.split(",")[1], "base64")); notes.mask = mask.map((m) => m.map(Math.round)); }
+  const diff = await pixDiff(picOld.png, pic.png, mask); notes.picture = frac(diff); notes.picture.maskedFraction = diff.size ? +(diff.masked / diff.pixels).toFixed(4) : null;
+  check(diff.size && diff.masked / diff.pixels < 0.1, "the mask (stairwell and rerouted ring) covers less than 10 % of the frame, so the comparison still says something: " + notes.picture.maskedFraction);
+  check(same(diff), "the default view with the garden from the 2026-12-07 data equals the page's own layout outside the stairwell and the rerouted ring segment (at most 0.2 % of the pixels, 0.05 % strongly): " + JSON.stringify(notes.picture));
   notes.drawCalls = pic.calls;
   check(pic.calls <= DRAW_CALL_BUDGET && pic.calls <= picOld.calls + 1, `draw calls within the budget ${DRAW_CALL_BUDGET} and not more than the old layout's ${picOld.calls}: ${pic.calls}`);
 
@@ -98,8 +159,12 @@ const main = async () => {
   const outsideShrubs = (byKind.shrub || []);
   check(drawn.bush.length === G.bushOrder.length, `the ${G.bushOrder.length} bushes of the data (26 plants and ${outsideShrubs.length} outside the plot) are drawn: ${drawn.bush.length}`);
   for (const it of outsideShrubs) { const m = drawn.bush.map((b) => ({ b, d: Math.hypot((b.box[0] + b.box[3]) / 2 - (it.box[0] + it.box[3]) / 2, (b.box[1] + b.box[4]) / 2 - (it.box[1] + it.box[4]) / 2) })).sort((a, b) => a.d - b.d)[0]; cmp(it, m && m.d < 0.05 ? m.b.box : null); }
+  // nothing is hidden for the stairwell of the outside cellar stair: the land data 2026-12-07 routes the garden round it; every stem is drawn and none lies in its rectangle
+  const HOLE = R4, inHole = (s, m) => s[0] > HOLE[0] - m && s[0] < HOLE[2] + m && s[1] > HOLE[1] - m && s[1] < HOLE[3] + m;
   const stems = (kind) => (byKind[kind] || []).reduce((n, i) => n + i.stems.length, 0);
   check(drawn.tuft.length === stems("tuft-patch"), `the ${stems("tuft-patch")} grass tufts of the ${(byKind["tuft-patch"] || []).length} patches are drawn: ${drawn.tuft.length}`);
+  check(drawn.tuft.every((t) => !inHole([t.x, t.y], 0.15)) && drawn.flower.every((t) => !inHole([t.x, t.y], 0.15)), "no tuft and no flower is drawn inside the stairwell rectangle (+0.15 m)");
+  check(G.items.filter((i) => i.kind === "stone").every((i) => !inHole([i.x, i.y], 0.5)) && (byKind.stone || []).length === drawn.facade.filter((f) => f.kind === "stone").length, "every stone of the data is drawn and none lies within 0.5 m of the stairwell rectangle");
   for (const it of byKind["tuft-patch"] || []) { const mine = drawn.tuft.filter((t) => it.stems.some((s) => Math.hypot(s[0] - t.x, s[1] - t.y) < 0.01)); const box = mine.length ? [Math.min(...mine.map((t) => t.box[0])), Math.min(...mine.map((t) => t.box[1])), Math.min(...mine.map((t) => t.box[2])), Math.max(...mine.map((t) => t.box[3])), Math.max(...mine.map((t) => t.box[4])), Math.max(...mine.map((t) => t.box[5]))] : null; check(mine.length === it.stems.length, `${it.id}: every stem is drawn`); cmp(it, box); }
   for (const it of byKind["flower-patch"] || []) { const mine = drawn.flower.filter((t) => it.stems.some((s) => Math.hypot(s[0] - t.x, s[1] - t.y) < 0.01)); const box = mine.length ? [Math.min(...mine.map((t) => t.box[0])), Math.min(...mine.map((t) => t.box[1])), Math.min(...mine.map((t) => t.box[2])), Math.max(...mine.map((t) => t.box[3])), Math.max(...mine.map((t) => t.box[4])), Math.max(...mine.map((t) => t.box[5]))] : null; check(mine.length === it.stems.length, `${it.id}: every stem is drawn`); cmp(it, box); }
   check(drawn.flower.length === stems("flower-patch"), `the flowers of the data are drawn: ${stems("flower-patch")} / ${drawn.flower.length}`);
@@ -147,14 +212,14 @@ const main = async () => {
   await p.ctx.close();
 
   // ---------------------------------------------------------------- one item less in the data, one less in the scene
-  const mod = JSON.parse(JSON.stringify(J)), gone = ["shutter:EG-Fenster-3", "rock:05", "fence:007", "lamp:2", "stone:010", "pot:-1", "chair:3", "shrub-28"].filter((id) => mod.garden.items.some((i) => i.id === id));
+  const mod = JSON.parse(JSON.stringify(J)), gone = ["shutter:EG-Fenster-3", "rock:05", "fence:007", "lamp:2", "stone:020", "pot:-1", "chair:3", "shrub-28"].filter((id) => mod.garden.items.some((i) => i.id === id));
   mod.garden.items = mod.garden.items.filter((i) => !gone.includes(i.id)); mod.garden.itemCount = mod.garden.items.length;
   const q = await open(browser, { landBody: JSON.stringify(mod) });
   const less = await q.ev(() => { const A = window.reteBuilding, S = A.scenery, ids = A.facade.items().map((i) => i.id); return { ids, rocks: S.instances("rock").length, fence: S.instances("fence").length, bush: S.instances("bush").length, shut: A.facade.shutters().map((s) => s.window), stones: ids.filter((i) => i.startsWith("stone:")).length, meshes: A.facade.meshes() }; });
   const sum = (m) => Object.values(m).reduce((n, x) => n + x.vertices, 0), full = drawn.meshes;
   notes.removed = gone;
   check(gone.length >= 6, "items were taken out of the data: " + gone.join(", "));
-  check(!less.ids.includes("shutter:EG-Fenster-3") && !less.shut.includes("EG-Fenster-3") && !less.ids.includes("pot:-1") && !less.ids.includes("chair:3") && !less.ids.includes("lamp:2") && !less.ids.includes("stone:010"), "the shutters of window 3, a pot, a chair, a lamp and a stone are gone from the façade");
+  check(!less.ids.includes("shutter:EG-Fenster-3") && !less.shut.includes("EG-Fenster-3") && !less.ids.includes("pot:-1") && !less.ids.includes("chair:3") && !less.ids.includes("lamp:2") && !less.ids.includes("stone:020"), "the shutters of window 3, a pot, a chair, a lamp and a stone are gone from the façade");
   check(less.rocks === rocks.length - 1 && less.fence === fence.length - 1 && less.bush === G.bushOrder.length - 1, `one rock, one fence section and one shrub less in the scene: ${less.rocks} / ${less.fence} / ${less.bush}`);
   check(sum(less.meshes) < sum(full), `the façade meshes lost vertices: ${sum(full)} -> ${sum(less.meshes)}`);
   check(q.errs.length === 0, "no page errors with items taken out: " + q.errs.slice(0, 2).join(" | "));

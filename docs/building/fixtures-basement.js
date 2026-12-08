@@ -1,16 +1,16 @@
-// The things of the designed cellar and of the pool draining plant (data 2026-12-05, `basement` and `poolDrain`): the drawings of their node types from three.js
+// The things of the designed cellar and of the pool draining plant (data 2026-12-07, `basement` and `poolDrain`): the drawings of their node types from three.js
 // primitives, at true size, at the points of the data. installBasement() is called by fixtures.js with its kit. The types are EXACT (systems.js place()): drawn where
 // the data puts them, never pulled onto a wall (the cellar's walls are not elements of the house model). Everything is modelled in WORLD axes and converted to the node's
 // frame (x = its `dir`, y = across, z = up), like fixtures-pool.js.
-// What moves is a `dynamic` part, posed by basement.js (the hatch leaf, the door leaf) and pool-drain.js (the spindles of the two valves, the diverter's lever, the level
-// bar of the tank, the trip lamp of the pump).
+// What moves is a `dynamic` part, posed by basement.js (the door leaf) and pool-drain.js (the spindle of the drain valve, the trip lamp of the pump).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { app } from './app.js';
 import { EXACT, LIT, GLOW } from './fixtures-things.js';
 
-const T = THREE, PI = Math.PI;
-export const BASEMENT_TYPES = ['floor-hatch', 'cellar-door', 'cellar-sump', 'drain-tee', 'drain-valve', 'drain-pump', 'drain-diverter', 'drain-tank', 'sump-pump', 'cellar-floor-drain'];
-export const DIVERTER_ANGLE = { tank: 0, sewer: -PI / 2, pool: PI };   // the lever turns about the wall normal: east, up, west
-export const HATCH_OPEN = -PI / 2, DOOR_OPEN = PI / 2, SPINDLE_OPEN = PI / 2;
+const T = THREE, PI = Math.PI, T_merge = gs => mergeGeometries(gs, false);
+export const BASEMENT_TYPES = ['cellar-door', 'cellar-sump', 'drain-tee', 'drain-valve', 'drain-pump', 'sump-pump', 'cellar-floor-drain'];
+export const DOOR_OPEN = PI / 2, SPINDLE_OPEN = PI / 2;   // DOOR_OPEN: the data's hinge.openAngleDeg is 90 (basement.js reads the data; this is the fallback)
 
 export function installBasement(h) {
   const { BUILD, PAL, mat, lampMat } = h;
@@ -35,24 +35,19 @@ export function installBasement(h) {
     return o;
   };
 
-  // the floor hatch: a thin steel rim in the opening and the oak leaf, which turns up about its north edge (the data's hinge)
-  BUILD['floor-hatch'] = (k, n, D) => {
-    const t = tools(k, n), [x, y] = n.p, L = D.d, W = D.w, y1 = y + W / 2;
-    t.box('hatchsteel', x, y1 - 0.006, -0.03, L, 0.012, 0.02);   // the hinge bar: the body (first piece)
-    const leaf = new T.BoxGeometry(L - 0.012, W - 0.012, 0.04).translate(0, -(W - 0.012) / 2 - 0.006, -0.008);   // its top is flush with the floor finish of the room (12 mm over the slab)
-    const ring = new T.TorusGeometry(0.035, 0.006, 6, 16).translate(0, -W + 0.12, 0.016);
-    t.part('leaf', 'oak', leaf, x, y1, 0);
-    t.part('ring', 'hatchsteel', ring, x, y1, 0);
-  };
-  // the cellar door: a steel frame in the partition and the leaf on its west jamb, opening into the store
-  BUILD['cellar-door'] = (k, n, D) => {
-    const t = tools(k, n), [x, y, z] = n.p, W = D.w, H = D.h, x0 = x - W / 2, z0 = z - H / 2;
-    t.box('hatchsteel', x, y, z0 + H - 0.02, W, 0.13, 0.04);   // the head of the frame: the body
-    t.box('hatchsteel', x0 + 0.02, y, z, 0.04, 0.13, H); t.box('hatchsteel', x0 + W - 0.02, y, z, 0.04, 0.13, H);
-    const leaf = new T.BoxGeometry(W - 0.09, 0.04, H - 0.05).translate((W - 0.09) / 2, 0, 0);
-    const handle = new T.BoxGeometry(0.12, 0.09, 0.02).translate(W - 0.2, 0, 0.0);
-    t.part('leaf', 'cellardoor', leaf, x0 + 0.045, y, z - 0.005);
-    t.part('handle', 'hatchsteel', handle, x0 + 0.045, y, z - 0.005);
+  // the exterior cellar door (data 2026-12-07, `basement.door`): the LINING (frame: two jambs, the head and the threshold, `door.frame[]`) is the static body of the thing and never
+  // moves; only the LEAF is a dynamic part, hinged on the south jamb about the data's `hinge.axis`, and it swings into the cellar (basement.js poses it). The boxes are the data's.
+  BUILD['cellar-door'] = (k, n) => {
+    const t = tools(k, n), Dr = app.systems && app.systems.basement && app.systems.basement.door;
+    if (!Dr || !Array.isArray(Dr.frame) || !Dr.leaf || !Dr.hinge) return;
+    const ctr = b => [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], size = b => [b[3] - b[0], b[4] - b[1], b[5] - b[2]];
+    for (const f of [...Dr.frame].sort((a, b) => (a.id.endsWith('head') ? -1 : 0) - (b.id.endsWith('head') ? -1 : 0))) t.box('hatchsteel', ...ctr(f.box), ...size(f.box));   // the head first: the body
+    const [a0, a1] = Dr.hinge.axis, hx = a0[0], hy = a0[1], pz = (a0[2] + a1[2]) / 2, lb = Dr.leaf.box, [sx, sy, sz] = size(lb), [cx, cy, cz] = ctr(lb);
+    const leaf = new T.BoxGeometry(sx, sy, sz).translate(cx - hx, cy - hy, cz - pz);   // closed, in world axes round the hinge: it turns about +z
+    const hy1 = lb[4] - 0.09, hz = pz - 0.1;   // the lever handles on both faces, near the free edge, a metre above the floor
+    const handle = T_merge([new T.BoxGeometry(0.03, 0.025, 0.14).translate(lb[3] + 0.015 - hx, hy1 - hy, hz - pz), new T.BoxGeometry(0.03, 0.025, 0.14).translate(lb[0] - 0.015 - hx, hy1 - hy, hz - pz)]);
+    t.part('leaf', 'cellardoor', leaf, hx, hy, pz);
+    t.part('handle', 'hatchsteel', handle, hx, hy, pz);
   };
   BUILD['cellar-sump'] = (k, n, D) => {   // the grating flush with the floor (the pit is inside the slab)
     const t = tools(k, n), [x, y, z] = n.p, top = z + D.h / 2;
@@ -94,22 +89,5 @@ export function installBasement(h) {
     t.box('dark', x + 0.06, y - 0.085, z + 0.1, 0.09, 0.05, 0.06);   // the terminal box with the protection relay
     t.part('lamp', lampMat('#66e08a'), new T.SphereGeometry(0.009, 8, 6), x + 0.04, y - 0.112, z + 0.11);
     t.part('trip', 'tripred', new T.SphereGeometry(0.011, 8, 6), x + 0.08, y - 0.112, z + 0.11);
-  };
-  BUILD['drain-diverter'] = (k, n) => {
-    const t = tools(k, n), [x, y, z] = n.p;
-    t.sph('gatevalve', x, y, z, 0.06); t.cyl('pvcgrey', 'x', x, y, z, 0.036, 0.16); t.cyl('pvcgrey', 'z', x, y, z, 0.036, 0.16); t.cyl('gatevalve', 'y', x, y - 0.05, z, 0.03, 0.05);
-    const lever = new T.BoxGeometry(0.13, 0.016, 0.02).translate(0.055, 0, 0);
-    t.part('lever', 'tripred', lever, x, y - 0.085, z);
-  };
-  // the buffer tank: a vertical cylinder on a plinth with a lid, and a sight strip on the room side whose blue bar is the water level
-  BUILD['drain-tank'] = (k, n, D) => {
-    const t = tools(k, n), [x, y, z] = n.p, r = D.w / 2, z0 = z - D.h / 2;
-    t.cyl('tankpe', 'z', x, y, z, r, D.h - 0.06, r, 32);
-    t.cyl('tanklid', 'z', x, y, z0 + D.h - 0.02, r - 0.03, 0.04, r - 0.03, 32); t.cyl('tanklid', 'z', x, y, z0 + D.h + 0.02, 0.2, 0.05);
-    t.box('graphite', x, y, z0 - 0.025, D.w + 0.06, D.w + 0.06, 0.05);
-    t.box('sight', x - r - 0.004, y, z, 0.01, 0.07, D.h - 0.3);
-    const bar = new T.BoxGeometry(0.008, 0.045, 1).translate(0, 0, 0.5);
-    const lv = t.part('level', 'levelblue', bar, x - r - 0.011, y, z0 + 0.1); lv.userData.span = D.h - 0.3 - 0.06; lv.scale.z = 0.001;
-    k.hitSpec = { at: [0, 0, 0], size: [r * 1.41, r * 1.41, D.h] };   // the click box is the square inside the round tank: the corners of a box round it would hide the valves and the pump next to it
   };
 }
