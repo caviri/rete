@@ -13,30 +13,32 @@
 //! How it works.
 //! - A request of at most [`MAX_SMALL`] bytes (alignment at most 16) is rounded up
 //!   to a multiple of 16 and served from one of [`SLOTS`] slots. A slot is a
-//!   spin lock with a free list per size class and a bump region carved from
-//!   256 KiB chunks of the system allocator. The slot is picked from the address
+//!   spin lock with a free list per size class. The slot is picked from the address
 //!   of a local variable, which lies in the calling thread's own stack, so a
 //!   thread keeps hitting its own slot and two threads rarely share one. (There
 //!   is no thread-local to read: wasm-bindgen allocates a thread's TLS block with
 //!   the global allocator before that thread has one.) Any slot is correct for any
 //!   thread, since every slot is locked; the choice only decides who contends.
-//! - A block is freed into the free list of the slot of the thread that frees it,
-//!   which is often not the slot that allocated it (a worker builds a row, the
-//!   calling thread drops it). So a slot keeps its freed blocks of a size class in
-//!   a current list and at most one full batch of `SPILL` blocks; when a second
-//!   batch fills, the older goes to a shared stack of the class, and a slot that
-//!   runs dry takes its spare batch, else one from the shared stack, before it
-//!   carves a new block. Without
-//!   that, memory would grow with every query by what one side allocates and the
-//!   other frees. A batch is linked through its last block, which also says where
-//!   the batch begins, so taking and giving one is a few stores under one lock.
+//! - A block that is freed goes on the list of the slot of the thread that frees
+//!   it, which is often not the slot that allocated it (a worker builds a row, the
+//!   calling thread drops it). A slot keeps, per size class, a current list and at
+//!   most one full batch of `SPILL` blocks. When a second batch fills, the older
+//!   one goes to a shared stack of the class, which holds at most `SHARED_CAP`
+//!   batches; past that the batch goes back to the system allocator, block by
+//!   block, so a burst of small blocks does not stay small blocks for good. A
+//!   slot that runs dry takes its spare batch, else one from the shared stack,
+//!   else asks the system allocator for one block. Without the shared stack,
+//!   memory would grow with every query by what one side allocates and the other
+//!   frees. A batch is linked through its last block, which also says where the
+//!   batch begins, so taking and giving one is a few stores under one lock.
 //! - Larger blocks, and anything aligned beyond 16, go to the system allocator.
 //!   Which of the two owns a block is decided by its layout, which the caller
 //!   gives back unchanged on `dealloc`.
 //!
-//! Small blocks are never returned to the system allocator. A wasm memory does not
-//! shrink either, so the cost is that freed small blocks cannot be reused for large
-//! ones; the peak is measured in the bench (`heapEndMB`) next to the system allocator's.
+//! What it keeps is bounded: at most `2 * SPILL` freed blocks per class in a slot
+//! (a thread uses about one slot) and `SHARED_CAP * SPILL` per class on the shared
+//! stack. The peak is measured in the bench (`heapEndMB`) next to the system
+//! allocator's.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::UnsafeCell;
@@ -49,10 +51,11 @@ const CLASSES: usize = MAX_SMALL / GRAIN;
 /// Slots, and the stack-address granularity that picks one (1 MiB).
 const SLOTS: usize = 64;
 const SLOT_SHIFT: u32 = 20;
-/// What a slot takes from the system allocator at once.
-const CHUNK: usize = 256 * 1024;
+/// Batches the shared stack of one class keeps; a batch past that is given back to
+/// the system allocator, which can reuse the memory for any size.
+const SHARED_CAP: usize = 8;
 /// The size of a batch moved between a slot and the shared stack of its class.
-const SPILL: usize = 2048;
+const SPILL: usize = 256;
 
 /// A freed block. Its first word links the list. The last block of a batch on
 /// the shared stack uses both words: `next` is the last block of the next batch
@@ -86,8 +89,6 @@ const EMPTY_LIST: List = List {
 
 struct SlotData {
     free: [List; CLASSES],
-    bump: usize,
-    end: usize,
 }
 
 struct Slot {
@@ -103,8 +104,6 @@ const NEW_SLOT: Slot = Slot {
     lock: AtomicBool::new(false),
     data: UnsafeCell::new(SlotData {
         free: [EMPTY_LIST; CLASSES],
-        bump: 0,
-        end: 0,
     }),
 };
 
@@ -113,6 +112,7 @@ const NEW_SLOT: Slot = Slot {
 struct Shared {
     lock: AtomicBool,
     tops: UnsafeCell<[*mut Node; CLASSES]>,
+    batches: UnsafeCell<[usize; CLASSES]>,
 }
 
 // SAFETY: `tops` is touched only with `lock` held.
@@ -135,6 +135,7 @@ impl SlotAlloc {
             shared: Shared {
                 lock: AtomicBool::new(false),
                 tops: UnsafeCell::new([std::ptr::null_mut(); CLASSES]),
+                batches: UnsafeCell::new([0; CLASSES]),
             },
         }
     }
@@ -142,6 +143,13 @@ impl SlotAlloc {
     #[inline(always)]
     fn small(layout: &Layout) -> bool {
         layout.size() <= MAX_SMALL && layout.align() <= GRAIN
+    }
+
+    /// What the system allocator is asked for, and given back, for a class.
+    #[inline(always)]
+    fn block_layout(class: usize) -> Layout {
+        // SAFETY: a nonzero multiple of 16 and a power of two alignment.
+        unsafe { Layout::from_size_align_unchecked((class + 1) * GRAIN, GRAIN) }
     }
 
     #[inline(always)]
@@ -205,6 +213,7 @@ unsafe impl GlobalAlloc for SlotAlloc {
                 let last = *top;
                 if !last.is_null() {
                     *top = (*last).next;
+                    (*self.shared.batches.get())[class] -= 1;
                 }
                 unlock(&self.shared.lock);
                 if !last.is_null() {
@@ -222,21 +231,10 @@ unsafe impl GlobalAlloc for SlotAlloc {
             unlock(&slot.lock);
             return block.cast();
         }
-        // Nothing freed to reuse: carve a new block.
-        let size = (class + 1) * GRAIN;
-        if data.bump + size > data.end {
-            let chunk = System.alloc(Layout::from_size_align_unchecked(CHUNK, GRAIN));
-            if chunk.is_null() {
-                unlock(&slot.lock);
-                return chunk;
-            }
-            data.bump = chunk as usize;
-            data.end = chunk as usize + CHUNK;
-        }
-        let block = data.bump as *mut u8;
-        data.bump += size;
+        // Nothing freed to reuse: one block from the system allocator, outside
+        // the slot's lock.
         unlock(&slot.lock);
-        block
+        System.alloc(Self::block_layout(class))
     }
 
     #[inline]
@@ -256,15 +254,25 @@ unsafe impl GlobalAlloc for SlotAlloc {
         }
         list.head = node;
         list.len += 1;
+        let mut give_back = std::ptr::null_mut::<Node>();
         if list.len == SPILL {
-            // A full batch. The one kept back before it goes to the shared stack.
+            // A full batch. The one kept back before it goes to the shared stack,
+            // or back to the system allocator when the stack is full.
             if !list.spare_head.is_null() {
                 let last = list.spare_tail;
                 lock(&self.shared.lock);
-                let top = &mut (*self.shared.tops.get())[class];
-                (*last).next = *top;
-                (*last).batch_head = list.spare_head;
-                *top = last;
+                let batches = &mut (*self.shared.batches.get())[class];
+                if *batches < SHARED_CAP {
+                    let top = &mut (*self.shared.tops.get())[class];
+                    (*last).next = std::ptr::null_mut();
+                    (*last).batch_head = list.spare_head;
+                    (*last).next = *top;
+                    *top = last;
+                    *batches += 1;
+                } else {
+                    give_back = list.spare_head;
+                    (*last).next = std::ptr::null_mut();
+                }
                 unlock(&self.shared.lock);
             }
             list.spare_head = list.head;
@@ -274,6 +282,12 @@ unsafe impl GlobalAlloc for SlotAlloc {
             list.len = 0;
         }
         unlock(&slot.lock);
+        let layout = Self::block_layout(class);
+        while !give_back.is_null() {
+            let next = (*give_back).next;
+            System.dealloc(give_back.cast(), layout);
+            give_back = next;
+        }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
