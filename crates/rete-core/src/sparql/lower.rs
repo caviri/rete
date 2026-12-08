@@ -70,7 +70,7 @@ pub(super) fn parse_query(query: &str) -> Result<Query, SparqlError> {
     Query::parse(&text, None).map_err(|e| SparqlError::Parse(e.to_string()))
 }
 
-/// Parse a SPARQL Update the way [`parse_query`] parses a query: a leading
+/// Parse a SPARQL Update the way `parse_query` parses a query: a leading
 /// `VERSION`, SPARQL 1.2 reifiers and triple terms in `INSERT DATA` and
 /// templates. `surface` is the reading when the text has no `VERSION`.
 pub fn parse_update(
