@@ -93,6 +93,19 @@ impl SortRecord for (String, String, String) {
     }
 }
 
+/// One string: the distinct-name counts (`crate::distinct`).
+impl SortRecord for String {
+    fn write_to(&self, out: &mut Vec<u8>) {
+        write_str(out, self);
+    }
+    fn read_from<R: Read>(r: &mut R) -> std::io::Result<Option<Self>> {
+        read_str(r, None)
+    }
+    fn mem_size(&self) -> usize {
+        self.len() + 24
+    }
+}
+
 /// Fixed-width id pairs (`(subject, class)` type assignments).
 impl SortRecord for (u32, u32) {
     fn write_to(&self, out: &mut Vec<u8>) {

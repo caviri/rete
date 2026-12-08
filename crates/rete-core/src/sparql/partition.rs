@@ -261,6 +261,7 @@ pub(super) fn plan(rete: &Rete, query: &str, var: &str) -> Result<PartitionPlan,
         base_iri: None,
     }
     .to_string();
+    let keys_query = super::sparql12::spell_triple_terms(&keys_query).into_owned();
 
     let projects_var = s
         .projected

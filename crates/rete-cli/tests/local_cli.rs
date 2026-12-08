@@ -372,7 +372,7 @@ fn snapshot_compiles_what_queries_see() {
     let f = fixture();
     update(
         &f,
-        "INSERT DATA { <urn:a> <urn:p> 1 . <urn:a> <urn:p> \"x\"@en .
+        "VERSION \"1.1\" INSERT DATA { <urn:a> <urn:p> 1 . <urn:a> <urn:p> \"x\"@en .
                        << <urn:a> <urn:p> 1 >> <urn:says> <urn:b> .
                        GRAPH <urn:g> { <urn:a> <urn:p> 2 } }",
     );

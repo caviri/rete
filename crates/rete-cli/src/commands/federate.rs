@@ -123,6 +123,7 @@ impl FederationSource for CliSource<'_> {
 ///
 /// This is UNION federation (no cross-file joins). Per-source diagnostics go to
 /// stderr.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn federate(
     sources: &[String],
     query: &str,
@@ -131,6 +132,7 @@ pub(crate) fn federate(
     disjoint: bool,
     union_default_graph: bool,
     limits: QueryLimits,
+    surface: rete_core::ingest::QuotedTripleSurface,
 ) -> anyhow::Result<()> {
     let cli_sources: Vec<CliSource> = sources
         .iter()
@@ -146,6 +148,7 @@ pub(crate) fn federate(
         query: QueryOpts {
             union_default_graph,
             limits,
+            quoted_triple_syntax: surface,
             ..QueryOpts::default()
         },
     };

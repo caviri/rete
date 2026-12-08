@@ -300,6 +300,13 @@ g = rete.open(rete.build(ttl_text, "ttl"))
 rete.Builder().add_file("dump.trig", quoted_triple_syntax="rdf-star").run()
 ```
 
+**Querying.** `Graph.query()`, `query_raw()`, `query_df()`, `LocalGraph.update()` and
+`rete.federate()` read `<< s p o >>`, `~ r` and `{| … |}` as SPARQL 1.2 reifiers
+(sugar for `?r rdf:reifies <<( s p o )>>`, which is what a file built from RDF 1.2
+input holds). For a file built with `quoted_triple_syntax="rdf-star"`, pass
+`quoted_triple_syntax="rdf-star"` to the same calls, or start the query with
+`VERSION "1.1"`. `<<( s p o )>>` is a triple term under both.
+
 **Writing.** `Graph.to_nquads()` spells a quoted triple as the RDF 1.2 triple
 term `<<( s p o )>>` by default, which Oxigraph/pyoxigraph 0.5 and Jena 5 load;
 `quoted_triple_syntax="rdf-star"` writes rete's stored `<<s p o>>`. RDF 1.2 has

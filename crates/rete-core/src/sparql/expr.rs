@@ -445,6 +445,8 @@ fn is_boolean_builtin(f: Builtin) -> bool {
             | Builtin::IsLiteral
             | Builtin::IsNumeric
             | Builtin::IsTriple
+            | Builtin::HasLang
+            | Builtin::HasLangDir
             | Builtin::Contains
             | Builtin::StrStarts
             | Builtin::StrEnds
@@ -528,10 +530,24 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
         Builtin::Object => {
             crate::ingest::quoted_triple_parts(&a0()?).map(|(_, _, x)| Arc::from(x.as_str()))
         }
-        Builtin::TripleTerm => {
+        // TRIPLE(s, p, o) is an error unless the subject is an IRI or blank node
+        // and the predicate an IRI (SPARQL 1.2). The internal `QuotedToken`
+        // skips the check; its arguments come from triples that exist, RDF-star
+        // ones with a quoted subject included.
+        Builtin::TripleTerm | Builtin::QuotedToken => {
             let sub = a0()?;
             let pred = args.get(1).and_then(|e| e.value(ctx, b))?;
             let obj = args.get(2).and_then(|e| e.value(ctx, b))?;
+            if f == Builtin::TripleTerm {
+                if sub.starts_with('"') || crate::terms::is_quoted_triple(&sub) {
+                    diag::bad_arg(f, 1, &sub);
+                    return None;
+                }
+                if !is_iri(&pred) || crate::terms::is_quoted_triple(&pred) {
+                    diag::bad_arg(f, 2, &pred);
+                    return None;
+                }
+            }
             Some(Arc::from(format!("<<{sub} {pred} {obj}>>")))
         }
         // STRLEN/UCASE/LCASE/SUBSTR/ENCODE_FOR_URI and the hashes require a STRING
@@ -637,6 +653,39 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
                 return None;
             };
             Some(Arc::from(make_literal(&v, None, Some(dt))))
+        }
+        // LANGDIR(literal) → the base direction as a plain literal (`"rtl"`),
+        // `""` for a literal without one; a non-literal is an error.
+        Builtin::LangDir => {
+            let a = arg(0)?;
+            if !a.starts_with('"') {
+                diag::not_a_literal(f, &a);
+                return None;
+            }
+            Some(Arc::from(format!(
+                "\"{}\"",
+                crate::terms::lang_dir(&a).unwrap_or_default()
+            )))
+        }
+        // STRLANGDIR(string, lang, dir): a directional language string. The
+        // direction must be exactly `ltr` or `rtl`.
+        Builtin::StrLangDir => {
+            let v = simple_arg(f, &arg(0)?)?;
+            let lang = lex_string_arg(f, 2, &arg(1)?)?;
+            if !is_language_tag(&lang) {
+                diag::bad_arg(f, 2, &arg(1)?);
+                return None;
+            }
+            let dir = lex_string_arg(f, 3, &arg(2)?)?;
+            if dir != "ltr" && dir != "rtl" {
+                diag::bad_arg(f, 3, &arg(2)?);
+                return None;
+            }
+            Some(Arc::from(make_literal(
+                &v,
+                Some(&format!("{lang}--{dir}")),
+                None,
+            )))
         }
         Builtin::StrLang => {
             let v = simple_arg(f, &arg(0)?)?;
@@ -892,7 +941,13 @@ const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 fn string_arg(token: &str) -> Option<Option<String>> {
     if !is_iri(token) && token.starts_with('"') {
         if let Some(l) = lang_of(token).filter(|l| !l.is_empty()) {
-            return Some(Some(l));
+            // RDF 1.2: the base direction travels with the tag (`ar--rtl`), so
+            // two strings are compatible only with the same direction and a
+            // string function keeps the direction on its result.
+            return Some(Some(match crate::terms::lang_dir(token) {
+                Some(d) => format!("{l}--{d}"),
+                None => l,
+            }));
         }
         if datatype_iri(token).as_deref() == Some(XSD_STRING) {
             return Some(None);
@@ -1318,6 +1373,19 @@ fn func_bool(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<bool> {
         Builtin::IsNumeric => val(0).map(|t| is_numeric_term(&t)),
         // RDF-star: is the argument a quoted triple (`<<s p o>>`)?
         Builtin::IsTriple => val(0).map(|t| crate::terms::is_quoted_triple(&t)),
+        // SPARQL 1.2 hasLANG / hasLANGDIR: whether a term is a literal with a
+        // language tag / a base direction; false for any other bound term.
+        Builtin::HasLang | Builtin::HasLangDir => {
+            let t = val(0)?;
+            if !t.starts_with('"') {
+                return Some(false);
+            }
+            Some(if f == Builtin::HasLang {
+                crate::terms::lang_tag(&t).is_some_and(|l| !l.is_empty())
+            } else {
+                crate::terms::lang_dir(&t).is_some()
+            })
+        }
         Builtin::Contains => two(|a, c| a.contains(c), diag::MISS_CONTAINS),
         Builtin::StrStarts => two(|a, c| a.starts_with(c), diag::MISS_STRSTARTS),
         Builtin::StrEnds => two(|a, c| a.ends_with(c), diag::MISS_STRENDS),

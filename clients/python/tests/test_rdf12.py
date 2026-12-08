@@ -227,3 +227,42 @@ def test_blank_nodes_of_separate_parses_stay_distinct():
     # Two parses queued in one Builder are two documents, too.
     both = rete.Builder().add(ANON, "ttl").add(ANON, "ttl", quoted_triple_syntax="rdf12").run()
     assert len(set(_blank_subjects(both))) == 2
+
+
+# --- querying -----------------------------------------------------------------
+
+EX = "http://example.test/"
+PFX = f"PREFIX ex: <{EX}> "
+
+
+def test_query_reads_sparql12_reifiers_by_default():
+    g = rete.open(rete.build(TTL12, "ttl"))
+    by_reifier = g.query(PFX + "SELECT ?w WHERE { << ex:bob ex:knows ex:dave >> ex:source ?w }")
+    assert [r["w"].value for r in by_reifier] == [EX + "wiki"]
+    # An annotation, and a named reifier.
+    since = g.query(PFX + "SELECT ?y WHERE { ex:erin ex:knows ex:frank {| ex:since ?y |} }")
+    assert [r["y"].value for r in since] == ["2020"]
+    named = g.query(PFX + "SELECT ?r WHERE { ex:erin ex:knows ex:frank ~ ?r . ?r ex:since ?y }")
+    assert len(named) == 1 and named[0]["r"].kind == "bnode"
+
+
+def test_query_rdf_star_reading_is_the_opt_out():
+    star = rete.open(rete.build(NT_SUBJECT, "nt"))
+    q = "SELECT ?w WHERE { << <http://ex/a> <http://ex/p> <http://ex/b> >> <http://ex/src> ?w }"
+    assert star.query(q) == []  # a SPARQL 1.2 reifier: not what this file holds
+    assert [r["w"].value for r in star.query(q, quoted_triple_syntax="rdf-star")] == [
+        "http://ex/wiki"
+    ]
+    assert len(star.query("VERSION '1.1' " + q)) == 1
+    with pytest.raises(ValueError):
+        star.query(q, quoted_triple_syntax="turtle")
+
+
+def test_query_results_carry_directions_and_triple_terms():
+    g = rete.open(rete.build(TTL12, "ttl"))
+    rows = g.query(PFX + "SELECT ?n (LANGDIR(?n) AS ?d) (LANG(?n) AS ?l) WHERE { ex:gina ex:name ?n }")
+    assert rows[0]["d"].value == "ltr" and rows[0]["l"].value == "en"
+    t = g.query(PFX + "SELECT ?t WHERE { ex:alice ex:says ?t }")[0]["t"]
+    assert t.kind == "triple" and t.value.startswith("<<")
+    assert g.query(PFX + "ASK { ex:gina ex:name ?n FILTER(hasLANGDIR(?n)) }") is True
+    assert g.query(PFX + "ASK { ex:gina ex:name 'Gina'@en--ltr }") is True

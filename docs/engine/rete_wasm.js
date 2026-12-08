@@ -776,9 +776,10 @@ export class QuadCursor {
      * How [`next_nquads`](Self::next_nquads) spells a quoted triple — the
      * values of `rete export --quoted-triple-syntax`:
      *
-     * - `"rdf-star"` (or `""`; the cursor's initial state): `<<s p o>>`, the
-     *   stored token, verbatim — what this cursor always wrote.
-     * - `"rdf12"`: the RDF 1.2 triple term `<<( s p o )>>`, nested terms too,
+     * - `"rdf-star"`: `<<s p o>>`, the stored token, verbatim — what this cursor
+     *   wrote before 0.8.
+     * - `"rdf12"` (or `""`; the cursor's initial state, as in `rete export`):
+     *   the RDF 1.2 triple term `<<( s p o )>>`, nested terms too,
      *   which current RDF 1.2 parsers (Oxigraph 0.5, Jena 5) load. RDF 1.2
      *   admits a triple term in object position only, so a quoted triple in a
      *   statement's subject/predicate (or in another's subject) makes the next

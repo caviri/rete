@@ -238,12 +238,14 @@ impl Graph {
     /// the Python wrapper parses it into values. `reason=True` turns on OWL 2
     /// QL entailment by query rewriting; `union_default_graph=True` lets a
     /// pattern outside `GRAPH` match every graph (see `QueryOpts`).
+    /// `quoted_triple_syntax` is how `<< s p o >>` in a query without a `VERSION`
+    /// is read: `"rdf12"` (the default: a SPARQL 1.2 reifier) or `"rdf-star"`.
     ///
     /// `services={iri: graph}` registers open graphs for this and later
     /// queries: `SERVICE <iri> { … }` is then answered by that graph, joined
     /// on terms (the two files' dictionaries differ), with no server. See
     /// `register_service`.
-    #[pyo3(signature = (query, *, reason=false, union_default_graph=false, services=None))]
+    #[pyo3(signature = (query, *, reason=false, union_default_graph=false, services=None, quoted_triple_syntax=""))]
     fn query(
         &self,
         py: Python<'_>,
@@ -251,7 +253,9 @@ impl Graph {
         reason: bool,
         union_default_graph: bool,
         services: Option<std::collections::HashMap<String, Py<Graph>>>,
+        quoted_triple_syntax: &str,
     ) -> PyResult<String> {
+        let surface = quoted_triple_surface(quoted_triple_syntax)?;
         for (iri, g) in services.into_iter().flatten() {
             self.services.register(&iri, g.borrow(py).rete.clone());
         }
@@ -263,6 +267,7 @@ impl Graph {
                 let opts = QueryOpts {
                     reason,
                     union_default_graph,
+                    quoted_triple_syntax: surface,
                     ..QueryOpts::default()
                 };
                 eval_query_with_warnings(&self.rete, query, opts)
@@ -1194,7 +1199,8 @@ fn build_dataset(
 /// that account and in errors. A query whose ORDER BY, LIMIT or aggregates cannot
 /// be merged across sources is refused (a `ValueError`).
 #[pyfunction]
-#[pyo3(signature = (graphs, names, query, *, route=true, disjoint=false, union_default_graph=false))]
+#[pyo3(signature = (graphs, names, query, *, route=true, disjoint=false, union_default_graph=false, quoted_triple_syntax=""))]
+#[allow(clippy::too_many_arguments)]
 fn federate(
     py: Python<'_>,
     graphs: Vec<PyRef<'_, Graph>>,
@@ -1203,7 +1209,9 @@ fn federate(
     route: bool,
     disjoint: bool,
     union_default_graph: bool,
+    quoted_triple_syntax: &str,
 ) -> PyResult<String> {
+    let surface = quoted_triple_surface(quoted_triple_syntax)?;
     if graphs.len() != names.len() {
         return Err(PyValueError::new_err("graphs and names differ in length"));
     }
@@ -1224,6 +1232,7 @@ fn federate(
                 disjoint,
                 query: QueryOpts {
                     union_default_graph,
+                    quoted_triple_syntax: surface,
                     ..QueryOpts::default()
                 },
             };

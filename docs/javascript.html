@@ -784,7 +784,9 @@ written as the RDF 1.2 triple term <code>&lt;&lt;( s p o )&gt;&gt;</code>, which
 Jena 5 load, and a subject-position one (no RDF 1.2 spelling) makes the stream
 throw; <code>"rdf-star"</code> writes rete's stored <code>&lt;&lt;s p o&gt;&gt;</code>. <code>card().signals.quoted_triples</code>
 says whether a file holds any, measured from its header on read, so files built
-before the signal existed answer it too. See <a href="interop.html">Interop</a>.</p>
+before the signal existed answer it too. In a query, <code>&lt;&lt; s p o &gt;&gt;</code>, <code>~ r</code> and
+<code>{| … |}</code> are SPARQL 1.2 reifiers; for a file built with <code>"rdf-star"</code> start the
+query with <code>VERSION "1.1"</code>. See <a href="interop.html">Interop</a>.</p>
 <h2 id="comunica-and-the-rdfjs-ecosystem">Comunica (and the RDF/JS ecosystem)</h2>
 <p>From <strong>0.2.0</strong> the package ships <code>ReteSource</code>, an RDF/JS Source that plugs
 <code>.rete</code> files into <a href="https://comunica.dev">Comunica</a>, LDflex, GraphQL-LD,

@@ -105,7 +105,7 @@ impl QuotedTripleSurface {
 
 /// The one-line hint appended to a Turtle/TriG parse error when the input looks
 /// like RDF 1.2 and was read as RDF-star (the explicit opt-out).
-const RDF12_SURFACE_HINT: &str = "\nhint: this input contains `<<(`, the RDF 1.2 triple-term \
+pub const RDF12_SURFACE_HINT: &str = "\nhint: this input contains `<<(`, the RDF 1.2 triple-term \
      syntax, which `--quoted-triple-syntax rdf-star` does not read. Leave the flag off (rdf12 \
      is the default) to read it.";
 
@@ -275,6 +275,32 @@ fn bytecount_newlines(input: &str) -> usize {
     input.as_bytes().iter().filter(|&&b| b == b'\n').count()
 }
 
+/// The statement with its closing `.` taken off: the line, or the line without a
+/// trailing `# comment`, which N-Triples and N-Quads allow after the dot. The
+/// comment is looked for only when the line does not end in a dot, so the common
+/// line costs nothing.
+fn strip_final_dot(line: &str) -> Option<&str> {
+    if let Some(s) = line.strip_suffix('.') {
+        return Some(s.trim_end());
+    }
+    let b = line.as_bytes();
+    let (mut i, mut in_iri, mut in_str) = (0, false, false);
+    while i < b.len() {
+        match b[i] {
+            b'\\' if in_str => i += 1,
+            b'"' if !in_iri => in_str = !in_str,
+            b'<' if !in_str => in_iri = true,
+            b'>' if !in_str => in_iri = false,
+            b'#' if !in_str && !in_iri => {
+                return line[..i].trim_end().strip_suffix('.').map(str::trim_end);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
 /// Parse one N-Quads line into a quad, or `None` for a blank/comment line.
 /// Shared by the whole-text [`parse_quads`] and the streaming [`parse_reader`].
 fn parse_nq_line(
@@ -286,10 +312,8 @@ fn parse_nq_line(
     if line.is_empty() || line.starts_with('#') {
         return Ok(None);
     }
-    let stripped = line
-        .strip_suffix('.')
-        .ok_or(IngestError::Line(lineno, "missing trailing '.'"))?
-        .trim_end();
+    let stripped =
+        strip_final_dot(line).ok_or(IngestError::Line(lineno, "missing trailing '.'"))?;
     let (s, rest) = take_term(stripped).ok_or(IngestError::Line(lineno, "bad subject"))?;
     let (p, rest) =
         take_term(rest.trim_start()).ok_or(IngestError::Line(lineno, "bad predicate"))?;
@@ -320,10 +344,8 @@ fn parse_nt_line(
     if line.is_empty() || line.starts_with('#') {
         return Ok(None);
     }
-    let stripped = line
-        .strip_suffix('.')
-        .ok_or(IngestError::Line(lineno, "missing trailing '.'"))?
-        .trim_end();
+    let stripped =
+        strip_final_dot(line).ok_or(IngestError::Line(lineno, "missing trailing '.'"))?;
     let (s, rest) = take_term(stripped).ok_or(IngestError::Line(lineno, "bad subject"))?;
     let (p, rest) =
         take_term(rest.trim_start()).ok_or(IngestError::Line(lineno, "bad predicate"))?;
@@ -516,22 +538,7 @@ pub fn stream_reader_audited_surface<R: std::io::BufRead>(
             "{format}: a JSON-LD document is expanded whole, so it cannot be streamed from a \
              reader; build without --memory-budget-mb, or convert it to N-Quads first"
         ))),
-        "rdfxml" => {
-            for r in oxrdfxml::RdfXmlParser::new().for_reader(reader) {
-                let t = r.map_err(|e| IngestError::RdfXml(e.to_string()))?;
-                let q = (
-                    t.subject.to_string(),
-                    t.predicate.to_string(),
-                    t.object.to_string(),
-                    None,
-                );
-                audit_quad(audit.as_deref_mut(), &q.0, &q.1, &q.2, None, || {
-                    "rdf/xml".into()
-                })?;
-                f(q);
-            }
-            Ok(())
-        }
+        "rdfxml" => rdf12::rdfxml_stream(reader, audit, f),
         other => Err(IngestError::UnknownFormat(other.to_string())),
     }
 }
@@ -653,6 +660,30 @@ mod rdf12 {
         }
     }
 
+    /// Stream RDF/XML **1.2** (`oxrdfxml` 0.2 with `rdf-12`): `rdf:parseType="Triple"`
+    /// triple terms, `rdf:annotation` reifiers, `its:dir` base directions and
+    /// `rdf:version`, on top of RDF/XML 1.1. A 1.1 document reads the same.
+    pub(super) fn rdfxml_stream<R: std::io::Read>(
+        reader: R,
+        mut audit: Option<&mut IriAudit>,
+        f: &mut dyn FnMut(RawQuad),
+    ) -> Result<(), IngestError> {
+        for r in oxrdfxml12::RdfXmlParser::new().for_reader(reader) {
+            let t = r.map_err(|e| IngestError::RdfXml(e.to_string()))?;
+            let q = (
+                t.subject.to_string(),
+                t.predicate.to_string(),
+                fold_triple_term(t.object.to_string()),
+                None,
+            );
+            audit_quad(audit.as_deref_mut(), &q.0, &q.1, &q.2, None, || {
+                "rdf/xml".into()
+            })?;
+            f(q);
+        }
+        Ok(())
+    }
+
     /// `super::graph_token` for `oxrdf` 0.3's `GraphName` — the same rule, a
     /// different crate version, which is exactly why it cannot be shared.
     fn graph_token(g: &oxrdf12::GraphName) -> Option<String> {
@@ -715,7 +746,30 @@ mod rdf12 {
 /// RDF-star reading is never substituted in silence.
 #[cfg(not(feature = "rdf12-turtle"))]
 mod rdf12 {
-    use super::{IngestError, IriAudit, RawQuad};
+    use super::{audit_quad, IngestError, IriAudit, RawQuad};
+
+    /// RDF/XML 1.1 only: a document that uses a 1.2 construct is refused by the
+    /// parser as malformed.
+    pub(super) fn rdfxml_stream<R: std::io::Read>(
+        reader: R,
+        mut audit: Option<&mut IriAudit>,
+        f: &mut dyn FnMut(RawQuad),
+    ) -> Result<(), IngestError> {
+        for r in oxrdfxml::RdfXmlParser::new().for_reader(reader) {
+            let t = r.map_err(|e| IngestError::RdfXml(e.to_string()))?;
+            let q = (
+                t.subject.to_string(),
+                t.predicate.to_string(),
+                t.object.to_string(),
+                None,
+            );
+            audit_quad(audit.as_deref_mut(), &q.0, &q.1, &q.2, None, || {
+                "rdf/xml".into()
+            })?;
+            f(q);
+        }
+        Ok(())
+    }
 
     pub(super) fn stream<R: std::io::Read>(
         reader: R,
@@ -822,14 +876,9 @@ fn parse_text_surface(
 /// XML serialization — is a different language; convert it with owlready2 first.)
 pub fn parse_rdfxml(text: &str) -> Result<Vec<RawTriple>, IngestError> {
     let mut out = Vec::new();
-    for r in oxrdfxml::RdfXmlParser::new().for_reader(text.as_bytes()) {
-        let t = r.map_err(|e| IngestError::RdfXml(e.to_string()))?;
-        out.push((
-            t.subject.to_string(),
-            t.predicate.to_string(),
-            t.object.to_string(),
-        ));
-    }
+    rdf12::rdfxml_stream(text.as_bytes(), None, &mut |(s, p, o, _)| {
+        out.push((s, p, o))
+    })?;
     Ok(out)
 }
 
@@ -963,6 +1012,15 @@ pub(crate) fn take_term(s: &str) -> Option<(String, &str)> {
             let (pred, r) = take_term(r.trim_start())?;
             let (obj, r) = take_term(r.trim_start())?;
             let r = r.trim_start();
+            // RDF 1.2: `ttSubject ::= iri | BlankNode`, `predicate ::= iri`; the
+            // RDF-star spelling is more permissive and stays so.
+            if rdf12 {
+                let node =
+                    |t: &str| t.starts_with('<') && !t.starts_with("<<") || t.starts_with("_:");
+                if !node(&subj) || !pred.starts_with('<') || pred.starts_with("<<") {
+                    return None;
+                }
+            }
             let rest = if rdf12 {
                 r.strip_prefix(")>>")?
             } else {
@@ -980,8 +1038,11 @@ pub(crate) fn take_term(s: &str) -> Option<(String, &str)> {
             Some((s[..=end].to_string(), &s[end + 1..]))
         }
         b'_' => {
-            // Blank node: up to whitespace.
-            let end = s.find(char::is_whitespace).unwrap_or(s.len());
+            // Blank node: up to whitespace, or to the `)` / `>` that closes the
+            // triple term it ends (`<<( <s> <p> _:o )>>` may be written `_:o)>>`).
+            let end = s
+                .find(|c: char| c.is_whitespace() || matches!(c, ')' | '<' | '>'))
+                .unwrap_or(s.len());
             Some((s[..end].to_string(), &s[end..]))
         }
         b'"' => {
@@ -1004,8 +1065,16 @@ pub(crate) fn take_term(s: &str) -> Option<(String, &str)> {
                 // RDF 1.1: `"x"^^xsd:string` IS `"x"`; keep the one canonical
                 // spelling, so the two never become two dictionary terms and
                 // a plain query constant matches either input.
-                if &s[end + 3..close] == "http://www.w3.org/2001/XMLSchema#string" {
+                let datatype = &s[end + 3..close];
+                if datatype == "http://www.w3.org/2001/XMLSchema#string" {
                     return Some((s[..end].to_string(), &s[close + 1..]));
+                }
+                // These two are the datatypes of language-tagged literals, which
+                // are written with `@`, never `^^`.
+                if datatype == "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString"
+                    || datatype == "http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString"
+                {
+                    return None;
                 }
                 end = close + 1;
             } else if s[end..].starts_with('@') {
@@ -1018,12 +1087,33 @@ pub(crate) fn take_term(s: &str) -> Option<(String, &str)> {
                 while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'-') {
                     j += 1;
                 }
+                if !is_lang_dir_tag(&s[end + 1..j]) {
+                    return None;
+                }
                 end = j;
             }
             Some((s[..end].to_string(), &s[end..]))
         }
         _ => None,
     }
+}
+
+/// A language tag, optionally with an RDF 1.2 base direction: `en`, `en-GB`,
+/// `ar--rtl`. The tag is `[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*` (BCP 47's subtag
+/// lengths), the direction exactly `ltr` or `rtl`.
+fn is_lang_dir_tag(tag: &str) -> bool {
+    let (lang, dir) = match tag.split_once("--") {
+        Some((l, d)) => (l, Some(d)),
+        None => (tag, None),
+    };
+    if dir.is_some_and(|d| d != "ltr" && d != "rtl") {
+        return false;
+    }
+    let mut parts = lang.split('-');
+    let first = parts.next().unwrap_or("");
+    (1..=8).contains(&first.len())
+        && first.bytes().all(|c| c.is_ascii_alphabetic())
+        && parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|c| c.is_ascii_alphanumeric()))
 }
 
 /// Split a canonical quoted-triple token `<<s p o>>` (RDF-star) into its three

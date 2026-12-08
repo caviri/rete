@@ -979,9 +979,10 @@ each:</p>
 <tr><td>N-Triples / N-Quads <strong>in</strong></td><td>yes</td><td>yes (always — that reader is rete's own)</td></tr>
 <tr><td>Turtle / TriG <strong>in</strong></td><td><code>rete build --quoted-triple-syntax rdf-star</code></td><td><code>--quoted-triple-syntax rdf12</code> (<strong>default</strong> since 0.8.0)</td></tr>
 <tr><td>N-Quads / Turtle / TriG <strong>out</strong></td><td><code>rete export --quoted-triple-syntax rdf-star</code></td><td><code>--quoted-triple-syntax rdf12</code> (<strong>default</strong>)</td></tr>
-<tr><td>SPARQL <strong>query</strong></td><td><code>&lt;&lt; s p o &gt;&gt;</code>: a quoted triple, unless the query declares <code>VERSION "1.2"</code></td><td><code>&lt;&lt;( s p o )&gt;&gt;</code>: a triple term, always; under <code>VERSION "1.2"</code>, <code>&lt;&lt; s p o &gt;&gt;</code> is a reified triple (<code>?r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code>)</td></tr>
+<tr><td>SPARQL <strong>query / update</strong></td><td><code>&lt;&lt; s p o &gt;&gt;</code> under <code>--quoted-triple-syntax rdf-star</code> (or <code>VERSION "1.1"</code>): a quoted triple, matching a quoted subject</td><td><code>&lt;&lt;( s p o )&gt;&gt;</code>: a triple term, always; <code>&lt;&lt; s p o &gt;&gt;</code>, <code>~ r</code> and `{</td></tr>
 </tbody></table>
-<p>Both directions now default to RDF 1.2. Before 0.8.0 the input default was
+<p>Both directions now default to RDF 1.2, and queries and updates are read the
+same way as the files they run on: before 0.8.0 the input default was
 <code>rdf-star</code>, because <code>&lt;&lt;( … )&gt;&gt;</code> is unambiguous but <code>&lt;&lt; s p o &gt;&gt;</code> is not: an
 RDF-star file read as RDF 1.2 <em>parses</em>, with a different graph. The default
 changed anyway, so rete warns instead: a Turtle/TriG input that uses
@@ -1001,14 +1002,18 @@ boundary differed. (rete's own <strong>writers</strong> emit triple terms, not r
 an exported quoted triple comes back as <code>&lt;&lt;( s p o )&gt;&gt;</code>, not as
 <code>_:r rdf:reifies …</code>.)</p>
 <p><strong>Base-direction language strings</strong> (<code>"…"@lang--dir</code>, RDF 1.2's
-<code>rdf:dirLangString</code>) are modelled — <code>DATATYPE</code> reports <code>rdf:dirLangString</code> and
-<code>LANG</code> returns the language subtag — and a leading SPARQL 1.2 <code>VERSION "1.2"</code>
-declaration is accepted (it switches <code>&lt;&lt; … &gt;&gt;</code> in the query to the SPARQL 1.2
-reified triple; see <a href="sparql.html#rdf-star">SPARQL 1.2 triple terms</a>); <code>--quoted-triple-syntax rdf12</code> is also what lets the
-Turtle reader <em>parse</em> the <code>@lang--dir</code> form. Not yet: the new SPARQL 1.2
-direction <em>functions</em> (<code>LANGDIR</code>…). The RDF 1.2 Turtle/TriG reader runs in the
-browser too: the in-browser builder's <strong>Quoted triples</strong> choice defaults to RDF 1.2
-and offers RDF-star beside it; both N-Triples/N-Quads surfaces are always read.</p>
+<code>rdf:dirLangString</code>) are modelled: <code>DATATYPE</code> reports <code>rdf:dirLangString</code>,
+<code>LANG</code> returns the language tag without the direction, and the SPARQL 1.2
+functions <code>LANGDIR</code>, <code>hasLANG</code>, <code>hasLANGDIR</code> and <code>STRLANGDIR</code> exist. SPARQL
+results write the direction as <code>"xml:lang": "ar", "its:dir": "rtl"</code> and a triple
+term as <code>{"type":"triple", …}</code>. <code>--quoted-triple-syntax rdf12</code> is also what lets
+the Turtle reader <em>parse</em> the <code>@lang--dir</code> form; RDF/XML 1.2
+(<code>rdf:parseType="Triple"</code>, <code>its:dir</code>, <code>rdf:version</code>) is read too. The RDF 1.2
+Turtle/TriG reader runs in the browser too: the in-browser builder's <strong>Quoted
+triples</strong> choice defaults to RDF 1.2 and offers RDF-star beside it; both
+N-Triples/N-Quads surfaces are always read. A <code>VERSION "1.1"</code> line at the top of
+a query is how the browser (and any client without the option) asks for the
+RDF-star reading; see <a href="sparql.html#rdf-star">SPARQL 1.2 and RDF-star</a>.</p>
 <p><strong>Current limits (not RDF-incompatible, just unimplemented):</strong> OWL/XML and
 Functional Syntax need an external convert-to-RDF step (above); and there is no
 in-place SPARQL Update — the file is immutable by design, though

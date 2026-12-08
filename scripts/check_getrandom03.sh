@@ -28,7 +28,15 @@ cd "$(dirname "$0")/.."
 # ThreadRng; `rete-core` is listed because it names getrandom 0.3 as a direct
 # dependency so its `wasm-js` feature can pick the browser backend (its own code
 # must not call it; see the source check below).
-COMMON="getrandom oxrdf oxttl rand rand_chacha rand_core rete-core"
+# `oxrdfxml` 0.2 (RDF/XML 1.2) is on the path for the same reason as `oxttl`: it
+# labels anonymous nodes with oxrdf's `BlankNode::default()` and has no use of
+# `rand` or `getrandom` of its own. `spargebra` 0.4 (the SPARQL 1.2 front end
+# that expands reifier and annotation syntax) depends on `rand` directly, for
+# one call: `random::<u128>()` names a fresh variable for an anonymous reifier
+# (src/parser.rs, `Variable::new_unchecked`). That too needs uniqueness, not
+# secrecy: a collision would merge two variables in one query, and nothing
+# derived from the value is secret or leaves the query.
+COMMON="getrandom oxrdf oxrdfxml oxttl rand rand_chacha rand_core rete-core spargebra"
 # The browser engine also reads JSON-LD (the Chicory engine does not). `oxjsonld`
 # is on the path for the same reason as `oxttl`: it depends on `oxrdf` 0.3 for
 # its terms and has no dependency on `rand` or `getrandom` of its own (its

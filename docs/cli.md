@@ -1010,7 +1010,7 @@ elsewhere they may land on the bar's line.
 
 ## Validating
 
-### `rete validate <inputs…> [--format nt|nq|ttl] [--strict] [--quoted-triple-syntax rdf12|rdf-star]`
+### `rete validate <inputs…> [--format nt|nq|ttl] [--strict] [--quoted-triple-syntax rdf12|rdf-star] [--memory-budget-mb N]`
 Parse RDF input(s) without building, to check they are well-formed
 N-Triples/N-Quads/Turtle. Reports statement and named-graph counts, or exits
 non-zero with a precise parse error (file, line, column).
@@ -1019,6 +1019,15 @@ non-zero with a precise parse error (file, line, column).
 rete validate data.ttl
 curl -s https://host/data.nt | rete validate - --format nt
 ```
+
+`validate` reads the input once and keeps counters, so its memory does not grow
+with the input: about 10 MB for 50 million statements, gzipped or not. The only
+thing that can grow is the set of distinct named graph names it counts. That
+count is exact; the set spills to disk when it passes `--memory-budget-mb`
+(default 512, spill in `--tmp-dir`, default the system temporary directory), so
+a file with millions of graphs still validates in a small budget. A JSON-LD or
+YAML-LD document is the exception: it is expanded whole and needs the memory for
+that. `--progress` shows where a long run is, as on [`build`](#progress).
 
 It also reports **invalid IRIs**, because "it parses" and "it is valid RDF" are
 different claims and only the second one predicts whether a dump will load
@@ -1638,7 +1647,7 @@ Evaluate a Basic Graph Pattern. Patterns are separated by ` . `, terms by spaces
 rete bgp data.rete "?x <http://ex/knows> ?y . ?y <http://ex/knows> ?z"
 ```
 
-### `rete sparql <file> ("<query>" | --query-file <path>) [--json] [--entail] [--union-default-graph] [--memory-budget-mb N] [--max-rows-held N] [--max-fetch-mb N] [--timeout-s S] [--max-result-rows N]`
+### `rete sparql <file> ("<query>" | --query-file <path>) [--json] [--entail] [--union-default-graph] [--quoted-triple-syntax rdf12|rdf-star] [--memory-budget-mb N] [--max-rows-held N] [--max-fetch-mb N] [--timeout-s S] [--max-result-rows N]`
 Run SPARQL: `SELECT` / `ASK` / `CONSTRUCT` / `DESCRIBE`. With `--json`, emit
 standard SPARQL Results JSON (for `SELECT`/`ASK`). See [SPARQL support](sparql.md).
 
@@ -1678,6 +1687,18 @@ is merged in memory first, and a `materialized-union` hint on stderr says so.
 The same flag is on `rete sparql-url`, `rete federate` (each source) and
 `rete serve` (every query the endpoint answers). See
 [Union default graph](sparql.md#union-default-graph).
+
+`--quoted-triple-syntax rdf12|rdf-star` says how `<< s p o >>`, `~ r` and
+`{| … |}` in the query are read when it has no `VERSION` declaration, the way
+the same flag does for a Turtle input. The default, `rdf12`, is SPARQL 1.2: a
+reified triple, sugar for `?r rdf:reifies <<( s p o )>>`, which finds what a
+file built from RDF 1.2 input holds. `rdf-star` reads `<< s p o >>` as a quoted
+triple in subject position, which finds what a file built with
+`--quoted-triple-syntax rdf-star` holds. `VERSION "1.2"` or `VERSION "1.1"` at
+the top of the query chooses per query, and `<<( s p o )>>` is a triple term
+under both. The flag is on `rete sparql-url`, `rete federate`, `rete serve`
+(queries and updates) and `rete local query|update` too. See
+[SPARQL 1.2 and RDF-star](sparql.md#rdf-star).
 
 `--max-rows-held`, `--max-fetch-mb`, `--timeout-s` and `--max-result-rows` stop a
 query that would exhaust memory or run on, with an error that names the limit
@@ -1763,7 +1784,7 @@ out-of-memory kill at 16 GB to 876 s at 1.1 GB peak RSS, and a `CONTAINS` count
 over every title from 15.1 GB to 4.0 GB (the default budget, filled by the
 title dictionary chunks).
 
-### `rete serve <file> [--bind addr] [--token t] [--journal path] [--union-default-graph]`
+### `rete serve <file> [--bind addr] [--token t] [--journal path] [--union-default-graph] [--quoted-triple-syntax rdf12|rdf-star]`
 Serve one `.rete` — or a [manifest](manifest.md) of segments (`.json`), whose
 visible fold becomes the served state — as a live **SPARQL 1.1 Protocol
 endpoint — queries and SPARQL Update**. The base file is **never mutated**:
@@ -1823,7 +1844,10 @@ base, each `update` is one SQLite transaction in `<file>.sqlite`, and `query`
 reads the base lazily with the committed edits on top, holding only the edits
 in memory. `snapshot -o out.rete` compiles the edited graph into a new file
 through the memory-bounded builder (never overwrites). `RETE_LOCAL_MAX_EDITS`
-(default 2,000,000) bounds the edits a sidecar holds. Details, concurrency and
+(default 2,000,000) bounds the edits a sidecar holds. `update` and `query`
+take `--quoted-triple-syntax` as `rete sparql` does: by default `<< s p o >>`
+in an update is a SPARQL 1.2 reifier (a blank-node or named reifier plus its
+`rdf:reifies` triple), with `rdf-star` it is a quoted triple. Details, concurrency and
 measurements: [direct-open local editing](https://github.com/caviri/rete/blob/main/crates/rete-cli/README.md#direct-open-local-editing).
 
 ### `rete cost <file-or-url> ("<query>" | --query-file <path>) [--json] [--explain]`
@@ -2332,7 +2356,7 @@ bound term is unknown, the index is skipped entirely and the result is empty.
 rete query-url https://host/data.rete --object '<http://ex/Dave>'
 ```
 
-### `rete sparql-url <url> ("<query>" | --query-file <path>) [--json] [--entail] [--union-default-graph] [--memory-budget-mb N]`
+### `rete sparql-url <url> ("<query>" | --query-file <path>) [--json] [--entail] [--union-default-graph] [--quoted-triple-syntax rdf12|rdf-star] [--memory-budget-mb N]`
 Run a full SPARQL query over HTTP with **lazy tile faulting** (tiled
 files): the open fetches the header, dictionary, pyramid, and the index's
 small tile directories; index tiles are then range-fetched only when the
@@ -2351,7 +2375,7 @@ rete sparql-url https://host/data.rete --query-file lookup.rq   # a long query
 
 ## Federation
 
-### `rete federate <sources…> (--query "<SPARQL>" | --query-file <path>) [--json] [--no-route] [--disjoint] [--union-default-graph] [--max-rows-held N] [--max-fetch-mb N] [--timeout-s S] [--max-result-rows N]`
+### `rete federate <sources…> (--query "<SPARQL>" | --query-file <path>) [--json] [--no-route] [--disjoint] [--union-default-graph] [--quoted-triple-syntax rdf12|rdf-star] [--max-rows-held N] [--max-fetch-mb N] [--timeout-s S] [--max-result-rows N]`
 Run one SPARQL query across several `.rete` **sources** — local file paths and/or
 `http(s)://` URLs, mixed — and merge the results at the **term (string) level**:
 `SELECT` is a bag union (a source's own repeated rows are kept; the same row from

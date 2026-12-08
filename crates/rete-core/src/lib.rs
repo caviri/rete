@@ -317,14 +317,14 @@ pub use shacl::{
     ValidationReport, ValidationResult,
 };
 pub use sparql::{
-    eval_query, eval_query_partitioned, eval_query_reasoned, eval_query_with,
+    dir_token, eval_query, eval_query_partitioned, eval_query_reasoned, eval_query_with,
     eval_query_with_warnings, eval_select_communities, eval_select_rows,
-    eval_select_rows_streaming, eval_sparql, eval_sparql_reasoned, parse_select, partition_plan,
-    query_predicates, routed_triple_pattern, summary_query_shape, warnings_json, Agg, Budget,
-    BudgetExceeded, CommunityPartial, CommunitySelect, FExpr, FederationPlan, GraphTarget,
-    GroupSpec, Op, PartitionPlan, PathAst, Plan, QueryLimits, QueryOpts, QueryOutput, QueryWarning,
-    Rep, RoutedTriplePattern, RowMerge, RowSink, Select, SelectRows, SparqlError,
-    SummaryQueryShape, WarningSeverity,
+    eval_select_rows_streaming, eval_sparql, eval_sparql_reasoned, parse_select, parse_update,
+    partition_plan, query_predicates, routed_triple_pattern, spell_triple_terms,
+    summary_query_shape, warnings_json, Agg, Budget, BudgetExceeded, CommunityPartial,
+    CommunitySelect, FExpr, FederationPlan, GraphTarget, GroupSpec, Op, PartitionPlan, PathAst,
+    Plan, QueryLimits, QueryOpts, QueryOutput, QueryWarning, Rep, RoutedTriplePattern, RowMerge,
+    RowSink, Select, SelectRows, SparqlError, SummaryQueryShape, WarningSeverity,
 };
 #[doc(hidden)]
 #[doc(hidden)]
@@ -353,3 +353,7 @@ pub use triples::{GroupDirectory, Triple, TripleBlock, TripleBlockBuilder, ZoneM
 // outer doc here would move their intra-doc links to this scope).
 #[cfg(feature = "http")]
 pub mod http;
+
+// Exact distinct counts in bounded memory (`rete validate`). Native only; last in the
+// file so it moves no line above it.
+pub mod distinct;
