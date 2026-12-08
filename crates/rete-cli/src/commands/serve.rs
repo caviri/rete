@@ -40,7 +40,7 @@ use spargebra::term::{
     BlankNode, GraphName, GraphNamePattern, GroundQuadPattern, GroundTermPattern, NamedNodePattern,
     QuadPattern, Subject, Term, TermPattern, Triple,
 };
-use spargebra::{GraphUpdateOperation, Query, Update};
+use spargebra::{GraphUpdateOperation, Query};
 
 use super::service_http::HttpServiceClient;
 use crate::commands::range_source::{available_memory, open_local};
@@ -307,7 +307,7 @@ impl Store {
     /// the previous one's effects; every net change is journaled. Returns the
     /// ordered changes for the caller to persist.
     fn changes(&mut self, text: &str) -> Result<Changes, UpdateError> {
-        let parsed = Update::parse(text, None).map_err(|e| anyhow::anyhow!("parse: {e}"))?;
+        let parsed = super::query::parse_update_text(text)?;
         self.materialize()?;
         let mut journal = Vec::new();
         for op in &parsed.operations {
@@ -378,6 +378,7 @@ impl Store {
                     base_iri: None,
                 }
                 .to_string();
+                let query = rete_core::spell_triple_terms(&query);
                 let (_vars, solutions) = rete_core::eval_sparql(&self.rete, &query)
                     .map_err(|e| anyhow::anyhow!("WHERE evaluation: {e}"))?;
                 // Deletes for every solution first, then inserts (per the spec).
@@ -784,8 +785,10 @@ pub(crate) fn serve(
     token: Option<&str>,
     journal: Option<&str>,
     union_default_graph: bool,
+    surface: rete_core::ingest::QuotedTripleSurface,
 ) -> anyhow::Result<()> {
     UNION_DEFAULT_GRAPH.store(union_default_graph, std::sync::atomic::Ordering::Relaxed);
+    super::query::set_default_surface(surface);
     let journal_path = std::path::PathBuf::from(
         journal
             .map(String::from)
@@ -868,6 +871,7 @@ pub(crate) fn serve(
                     QueryOpts {
                         union_default_graph: UNION_DEFAULT_GRAPH
                             .load(std::sync::atomic::Ordering::Relaxed),
+                        quoted_triple_syntax: super::query::default_surface(),
                         ..Default::default()
                     },
                 ) {

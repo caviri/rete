@@ -1,14 +1,16 @@
-//! SPARQL 1.2 triple terms against data written in RDF 1.2 and in RDF-star.
+//! SPARQL 1.2 against data written in RDF 1.2 and in RDF-star.
 //!
-//! The data side has read `<<( s p o )>>` for a while and stores it as the same
-//! `<<s p o>>` token as an RDF-star quoted triple; the query side did not parse
-//! it, so a SPARQL 1.2 query over rete's own files failed. Now `<<( … )>>`
-//! parses as a triple-term pattern everywhere, and `<< … >>` keeps its
-//! SPARQL-star meaning unless the query declares `VERSION "1.2"`, under which
-//! it is a reified triple: `[ rdf:reifies <<( … )>> ]`.
+//! `<<( … )>>` is a triple-term pattern, and by default `<< … >>`, `~ r` and
+//! `{| … |}` are the SPARQL 1.2 reifier forms: sugar for `?r rdf:reifies
+//! <<( … )>>`. `VERSION "1.1"` (or `QueryOpts::quoted_triple_syntax = RdfStar`)
+//! reads `<< … >>` as the SPARQL-star quoted triple a file built the RDF-star
+//! way stores.
 
+use rete_core::ingest::QuotedTripleSurface;
 use rete_core::ingest::{assemble_dataset, parse_statements};
-use rete_core::{eval_query, eval_sparql, QueryOutput, Rete, SparqlError};
+use rete_core::{
+    eval_query, eval_query_with, eval_sparql, QueryOpts, QueryOutput, Rete, SparqlError,
+};
 
 const DATA: &str = r#"<http://ex/snap> <http://ex/inserted> <<( <http://ex/w> <http://ex/title> "T" )>> .
 <http://ex/snap> <http://ex/inserted> <<( <http://ex/w> <http://ex/page> "7" )>> .
@@ -34,9 +36,11 @@ fn col(rete: &Rete, q: &str, var: &str) -> Vec<String> {
 #[test]
 fn a_triple_term_pattern_matches_both_spellings_of_the_data() {
     let rete = rete();
-    for (open, close) in [("<<(", ")>>"), ("<<", ">>")] {
+    // `<<( )>>` everywhere; `<< >>` in the RDF-star reading, where it is the
+    // same token.
+    for (version, open, close) in [("", "<<(", ")>>"), ("VERSION \"1.1\"", "<<", ">>")] {
         let q = format!(
-            "SELECT ?p ?o WHERE {{ <http://ex/snap> <http://ex/inserted> \
+            "{version} SELECT ?p ?o WHERE {{ <http://ex/snap> <http://ex/inserted> \
              {open} <http://ex/w> ?p ?o {close} }}"
         );
         assert_eq!(
@@ -63,33 +67,35 @@ fn a_triple_term_pattern_matches_both_spellings_of_the_data() {
     }
 }
 
+const REIFIED: &str = "SELECT ?src WHERE { << <http://ex/a> <http://ex/b> <http://ex/c> >> \
+                       <http://ex/source> ?src }";
+const QUOTED_SUBJECT: &str = "SELECT ?c WHERE { << <http://ex/a> <http://ex/b> <http://ex/c> >> \
+                              <http://ex/certainty> ?c }";
+
 #[test]
-fn version_12_reads_a_quoted_triple_as_a_reifier() {
+fn a_reified_triple_is_the_default_reading() {
     let rete = rete();
     // SPARQL 1.2: `<< a b c >> :source ?src` is `?r rdf:reifies <<( a b c )>>
-    // . ?r :source ?src` — the reifier `_:r` carries the source.
-    let q = "VERSION \"1.2\" SELECT ?src WHERE { << <http://ex/a> <http://ex/b> <http://ex/c> >> \
-             <http://ex/source> ?src }";
-    assert_eq!(col(&rete, q, "src"), vec!["<http://ex/wiki>"]);
-    // Without the declaration it is the RDF-star quoted triple as a subject.
-    let star = "SELECT ?c WHERE { << <http://ex/a> <http://ex/b> <http://ex/c> >> \
-                <http://ex/certainty> ?c }";
-    assert_eq!(col(&rete, star, "c"), vec!["\"0.9\""]);
-    // ... which the 1.2 reading does not see, and the other way round.
-    let q12_certainty = format!("VERSION \"1.2\" {star}");
-    assert!(col(&rete, &q12_certainty, "c").is_empty());
-    let star_source = "SELECT ?src WHERE { << <http://ex/a> <http://ex/b> <http://ex/c> >> \
-                       <http://ex/source> ?src }";
-    assert!(col(&rete, star_source, "src").is_empty());
+    // . ?r :source ?src` — the reifier `_:r` carries the source. With or
+    // without the declaration.
+    assert_eq!(col(&rete, REIFIED, "src"), vec!["<http://ex/wiki>"]);
+    assert_eq!(
+        col(&rete, &format!("VERSION \"1.2\" {REIFIED}"), "src"),
+        vec!["<http://ex/wiki>"]
+    );
+    // The RDF-star data (a quoted triple as a subject) is not what a 1.2
+    // reifier pattern finds.
+    assert!(col(&rete, QUOTED_SUBJECT, "c").is_empty());
     // Inner variables, and a reifier in object position.
-    let inner = "VERSION \"1.2\" SELECT ?o ?src WHERE { << <http://ex/a> <http://ex/b> ?o >> \
+    let inner = "SELECT ?o ?src WHERE { << <http://ex/a> <http://ex/b> ?o >> \
                  <http://ex/source> ?src }";
     assert_eq!(col(&rete, inner, "o"), vec!["<http://ex/c>"]);
-    // SELECT * does not show the reifier (a blank node, not a variable).
-    let star12 = "VERSION \"1.2\" SELECT * WHERE { << <http://ex/a> <http://ex/b> ?o >> \n                  <http://ex/source> ?src }";
+    // SELECT * does not show the reifier (a blank node, not a variable), and
+    // keeps the variables in the order they are written.
+    let star12 = "SELECT * WHERE { << <http://ex/a> <http://ex/b> ?o >> <http://ex/source> ?src }";
     let (vars, sols) = eval_sparql(&rete, star12).unwrap();
     assert_eq!(sols.len(), 1);
-    assert!(vars.iter().all(|v| v == "o" || v == "src"), "{vars:?}");
+    assert_eq!(vars, vec!["o", "src"]);
     assert!(
         sols[0].keys().all(|k| k == "o" || k == "src"),
         "{:?}",
@@ -98,23 +104,119 @@ fn version_12_reads_a_quoted_triple_as_a_reifier() {
 }
 
 #[test]
+fn rdf_star_data_is_read_with_version_1_1_or_the_option() {
+    let rete = rete();
+    // A quoted triple as a subject, the way a file built with
+    // `--quoted-triple-syntax rdf-star` stores it.
+    assert_eq!(
+        col(&rete, &format!("VERSION \"1.1\" {QUOTED_SUBJECT}"), "c"),
+        vec!["\"0.9\""]
+    );
+    let opts = QueryOpts {
+        quoted_triple_syntax: QuotedTripleSurface::RdfStar,
+        ..QueryOpts::default()
+    };
+    let run = |q: &str| match eval_query_with(&rete, q, opts).unwrap() {
+        QueryOutput::Select(_, rows) => rows.len(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(run(QUOTED_SUBJECT), 1);
+    // ... which the 1.2 reading does not see, and the other way round.
+    assert_eq!(run(REIFIED), 0);
+    assert_eq!(run(&format!("VERSION \"1.2\" {REIFIED}")), 1);
+    assert!(col(&rete, &format!("VERSION \"1.1\" {REIFIED}"), "src").is_empty());
+}
+
+#[test]
+fn named_reifiers_and_annotations_are_sugar_for_reifies() {
+    let rete = rete();
+    // `~ ?r` names the reifier.
+    let named = "SELECT ?r ?s WHERE { << <http://ex/a> <http://ex/b> <http://ex/c> ~ ?r >> \
+                 <http://ex/source> ?s }";
+    let (vars, sols) = eval_sparql(&rete, named).unwrap();
+    assert_eq!(vars, vec!["r", "s"]);
+    assert_eq!(sols.len(), 1);
+    assert!(sols[0]["r"].starts_with("_:"));
+    assert_eq!(sols[0]["s"], "<http://ex/wiki>");
+    // An annotation is the triple plus a reifier carrying the annotation.
+    let annotation = "SELECT ?s WHERE { <http://ex/a> <http://ex/b> <http://ex/c> \
+                      {| <http://ex/source> ?s |} }";
+    assert_eq!(col(&rete, annotation, "s"), vec!["<http://ex/wiki>"]);
+    // The annotated triple has to exist.
+    let missing = "SELECT ?s WHERE { <http://ex/a> <http://ex/b> <http://ex/zzz> \
+                   {| <http://ex/source> ?s |} }";
+    assert!(col(&rete, missing, "s").is_empty());
+    // `s p o ~ ?r` with the reifier used elsewhere.
+    let joined = "SELECT ?s WHERE { ?x ?y ?z ~ ?r . ?r <http://ex/source> ?s }";
+    assert_eq!(col(&rete, joined, "s"), vec!["<http://ex/wiki>"]);
+}
+
+#[test]
 fn what_sparql12_forbids_is_refused() {
     let rete = rete();
     // A reified triple is not an expression in SPARQL 1.2.
-    let expr = "VERSION \"1.2\" SELECT ?t WHERE { BIND(<< <http://ex/a> <http://ex/b> <http://ex/c> >> AS ?t) }";
+    let expr = "SELECT ?t WHERE { BIND(<< <http://ex/a> <http://ex/b> <http://ex/c> >> AS ?t) }";
     assert!(matches!(
         eval_sparql(&rete, expr),
         Err(SparqlError::Parse(_))
     ));
-    // Named reifiers and annotations are refused by name, not misread.
-    let named = "VERSION \"1.2\" SELECT ?r WHERE { << <http://ex/a> <http://ex/b> <http://ex/c> ~ ?r >> <http://ex/source> ?s }";
-    assert!(matches!(
-        eval_sparql(&rete, named),
-        Err(SparqlError::Unsupported(_))
-    ));
-    let annotation = "VERSION \"1.2\" SELECT ?s WHERE { <http://ex/a> <http://ex/b> <http://ex/c> {| <http://ex/source> ?s |} }";
-    assert!(matches!(
-        eval_sparql(&rete, annotation),
-        Err(SparqlError::Unsupported(_))
-    ));
+}
+
+/// An annotation and the same pattern written out agree row for row, on a file
+/// big enough that the plan matters (the annotation form used to be lowered to a
+/// cross product of every reifier with every triple).
+#[test]
+fn an_annotation_equals_its_expansion_and_scales() {
+    let mut nt = String::new();
+    for i in 0..300 {
+        nt.push_str(&format!(
+            "<http://ex/s{i}> <http://ex/p> <http://ex/o{}> .\n\
+             _:r{i} <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> \
+             <<( <http://ex/s{i}> <http://ex/p> <http://ex/o{}> )>> .\n\
+             _:r{i} <http://ex/src> <http://ex/w{}> .\n",
+            i % 7,
+            i % 7,
+            i % 5
+        ));
+    }
+    // A reified statement that is not asserted, and an annotation-less one.
+    nt.push_str(
+        "_:u <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> \
+         <<( <http://ex/x> <http://ex/p> <http://ex/y> )>> .\n\
+         _:u <http://ex/src> <http://ex/wu> .\n",
+    );
+    let quads = parse_statements(&nt, "nt").unwrap();
+    let (bytes, _) = assemble_dataset(quads, &[]);
+    let rete = Rete::open(&bytes).unwrap();
+    let rows = |q: &str| {
+        let (_, sols) = eval_sparql(&rete, q).unwrap();
+        let mut v: Vec<String> = sols
+            .iter()
+            .map(|b| {
+                let mut kv: Vec<_> = b.iter().map(|(k, v)| format!("{k}={v}")).collect();
+                kv.sort();
+                kv.join(" ")
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    let ann = rows("SELECT ?a ?c ?w WHERE { ?a <http://ex/p> ?c {| <http://ex/src> ?w |} }");
+    let expanded = rows(
+        "SELECT ?a ?c ?w WHERE { ?a <http://ex/p> ?c . ?r <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> \
+         <<( ?a <http://ex/p> ?c )>> . ?r <http://ex/src> ?w }",
+    );
+    // 300 annotated triples; the same triple (s_i, o_{i%7}) repeats only by i, so
+    // each is one row. The unasserted `x p y` is not an annotation of anything.
+    assert_eq!(ann.len(), 300);
+    assert_eq!(ann, expanded);
+    // The reifier form alone sees the unasserted statement too.
+    let reified = rows("SELECT ?a ?w WHERE { << ?a <http://ex/p> ?c >> <http://ex/src> ?w }");
+    assert_eq!(reified.len(), 301);
+    // Two annotation blocks on one triple are two reifiers: both rows.
+    let two = rows(
+        "SELECT ?w ?w2 WHERE { <http://ex/s0> <http://ex/p> <http://ex/o0> \
+         {| <http://ex/src> ?w |} {| <http://ex/src> ?w2 |} }",
+    );
+    assert_eq!(two, vec!["w2=<http://ex/w0> w=<http://ex/w0>"]);
 }

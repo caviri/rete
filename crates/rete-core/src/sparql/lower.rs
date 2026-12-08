@@ -6,6 +6,7 @@
 use super::*;
 
 use crate::bgp::{PatternTerm, TriplePattern};
+use crate::ingest::QuotedTripleSurface;
 use spargebra::algebra::{
     AggregateExpression, AggregateFunction, Expression, Function, GraphPattern, OrderExpression,
     PropertyPathExpression, QueryDataset,
@@ -37,42 +38,46 @@ pub(super) fn lower_select(
     Ok(sel)
 }
 
-/// SPARQL 1.2 permits a leading `VERSION "…"` declaration; the pinned parser
-/// (SPARQL 1.1) rejects it. Accept and drop it — there is one query language, so
-/// the version is advisory. Only a declaration at the very start (after leading
-/// whitespace and `#` comments) is removed; `VERSION` anywhere else is untouched.
-/// The result is always a subslice of `query`.
-pub(super) fn strip_version(query: &str) -> &str {
-    let mut rest = query;
-    loop {
-        let t = rest.trim_start();
-        if let Some(after_hash) = t.strip_prefix('#') {
-            match after_hash.split_once('\n') {
-                Some((_, r)) => rest = r, // skip a leading comment line, look again
-                None => return query,     // comment to EOF — no VERSION
-            }
-            continue;
+thread_local! {
+    /// The surface the queries parsed on this thread are read under when they
+    /// carry no `VERSION` declaration; set for the length of one evaluation by
+    /// [`with_surface`] from [`super::QueryOpts::quoted_triple_syntax`].
+    static SURFACE: std::cell::Cell<QuotedTripleSurface> =
+        const { std::cell::Cell::new(QuotedTripleSurface::Rdf12) };
+}
+
+/// Run `f` with `surface` as the default reading of `<< s p o >>` in queries
+/// parsed on this thread. Restores the previous one even if `f` unwinds (a
+/// query stopped by its limits does).
+pub(super) fn with_surface<R>(surface: QuotedTripleSurface, f: impl FnOnce() -> R) -> R {
+    struct Restore(QuotedTripleSurface);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SURFACE.with(|s| s.set(self.0));
         }
-        if t.len() >= 7 && t[..7].eq_ignore_ascii_case("VERSION") {
-            let after = t[7..].trim_start();
-            if let Some(q) = after.chars().next().filter(|c| *c == '"' || *c == '\'') {
-                if let Some(close) = after[q.len_utf8()..].find(q) {
-                    return &after[q.len_utf8() + close + q.len_utf8()..];
-                }
-            }
-        }
-        return query; // no leading VERSION declaration
     }
+    let _restore = Restore(SURFACE.with(|s| s.replace(surface)));
+    f()
 }
 
 /// Parse a SPARQL query — the single entry point, so every caller drops a
-/// SPARQL-1.2 `VERSION` declaration, reads SPARQL 1.2 triple terms
-/// (`<<( s p o )>>`, and under `VERSION "1.2"` reified triples — see
-/// [`super::sparql12`]) and reports a uniform parse error.
+/// SPARQL-1.2 `VERSION` declaration, reads SPARQL 1.2 (reifiers, annotations,
+/// triple terms, the direction functions — see [`super::sparql12`]) and reports
+/// a uniform parse error.
 pub(super) fn parse_query(query: &str) -> Result<Query, SparqlError> {
-    let sparql12 = super::sparql12::is_sparql12(super::sparql12::version(query));
-    let text = super::sparql12::rewrite(strip_version(query), sparql12)?;
+    let text = super::sparql12::translate(query, SURFACE.with(std::cell::Cell::get), false)?;
     Query::parse(&text, None).map_err(|e| SparqlError::Parse(e.to_string()))
+}
+
+/// Parse a SPARQL Update the way [`parse_query`] parses a query: a leading
+/// `VERSION`, SPARQL 1.2 reifiers and triple terms in `INSERT DATA` and
+/// templates. `surface` is the reading when the text has no `VERSION`.
+pub fn parse_update(
+    text: &str,
+    surface: QuotedTripleSurface,
+) -> Result<spargebra::Update, SparqlError> {
+    let text = super::sparql12::translate(text, surface, true)?;
+    spargebra::Update::parse(&text, None).map_err(|e| SparqlError::Parse(e.to_string()))
 }
 
 /// Parse a SPARQL `SELECT` query and lower it to a [`Select`].
@@ -647,6 +652,9 @@ fn build(mut p: &GraphPattern, sel: &mut Select, mut in_where: bool) -> Result<P
                 base_iri: None,
             }
             .to_string();
+            // Text the endpoint (or the file) reads again: triple terms, not
+            // the engine's own `<< s p o >>` token spelling.
+            let query = super::sparql12::spell_triple_terms(&query).into_owned();
             let mut scope = std::collections::BTreeSet::new();
             inner.on_in_scope_variable(|v| {
                 scope.insert(v.as_str().to_string());
@@ -940,6 +948,13 @@ fn convert_expr(e: &Expression) -> Result<FExpr, SparqlError> {
                     "http://www.w3.org/2001/XMLSchema#double" => Builtin::CastDouble,
                     "http://www.w3.org/2001/XMLSchema#boolean" => Builtin::CastBoolean,
                     "http://www.w3.org/2001/XMLSchema#string" => Builtin::CastString,
+                    // SPARQL 1.2 base-direction functions: `sparql12::rewrite`
+                    // spells them as these IRIs, which the pinned parser reads
+                    // as a custom function call.
+                    super::sparql12::FN_LANGDIR => Builtin::LangDir,
+                    super::sparql12::FN_STRLANGDIR => Builtin::StrLangDir,
+                    super::sparql12::FN_HASLANG => Builtin::HasLang,
+                    super::sparql12::FN_HASLANGDIR => Builtin::HasLangDir,
                     // GeoSPARQL geof: functions.
                     "http://www.opengis.net/def/function/geosparql/sfContains" => {
                         Builtin::GeoSfContains
@@ -994,6 +1009,135 @@ fn is_var_quoted(t: &TermPattern) -> bool {
     matches!(t, TermPattern::Triple(inner) if ground_quoted_token(inner).is_none())
 }
 
+/// A quoted-triple pattern whose inner variables are also bound by plain
+/// patterns of the same BGP, as in the SPARQL 1.2 expansion of an annotation
+/// `?a ?b ?c {| :q ?v |}`, which is `?a ?b ?c . ?r rdf:reifies <<( ?a ?b ?c )>> .
+/// ?r :q ?v`.
+///
+/// Lowered with a `sameTerm` filter per inner variable, `?r rdf:reifies ?qt` and
+/// `?a ?b ?c` share no variable, so the BGP is a cross product of every reifier
+/// with every triple. Built from the bound parts instead, `?qt` is
+/// `TRIPLE(?a, ?b, ?c)`: the plain patterns that bind the inner variables run
+/// first, `?qt` is bound by an `Extend` (which cannot fail, so it is a join key),
+/// and the patterns that mention it join on it, one pass over each. Returns
+/// `None` when a quoted pattern has an inner variable no plain pattern binds (or
+/// a blank node), which keeps the single-BGP lowering.
+fn lower_bgp_built(patterns: &[SpTriplePattern], counter: &mut usize) -> Option<Plan> {
+    type Names = std::collections::BTreeSet<String>;
+    let is_q = |tp: &SpTriplePattern| is_var_quoted(&tp.subject) || is_var_quoted(&tp.object);
+    fn inner_vars(inner: &SpTriplePattern, out: &mut Names) {
+        for t in [&inner.subject, &inner.object] {
+            match t {
+                TermPattern::Variable(v) => {
+                    out.insert(v.as_str().to_string());
+                }
+                TermPattern::Triple(n) => inner_vars(n, out),
+                _ => {}
+            }
+        }
+        if let NamedNodePattern::Variable(v) = &inner.predicate {
+            out.insert(v.as_str().to_string());
+        }
+    }
+    let mut inside: Names = Default::default();
+    for tp in patterns.iter().filter(|tp| is_q(tp)) {
+        for t in [&tp.subject, &tp.object] {
+            if let TermPattern::Triple(inner) = t {
+                inner_vars(inner, &mut inside);
+            }
+        }
+    }
+    // The plain patterns that bind one of them go first; the rest of the plain
+    // patterns join afterwards, with the ones that mention the quoted terms.
+    let mut binders: Vec<&SpTriplePattern> = Vec::new();
+    let mut rest: Vec<&SpTriplePattern> = Vec::new();
+    let mut bound: Names = Default::default();
+    for tp in patterns.iter().filter(|tp| !is_q(tp)) {
+        let mut vars: Names = Default::default();
+        for t in [&tp.subject, &tp.object] {
+            if let TermPattern::Variable(v) = t {
+                vars.insert(v.as_str().to_string());
+            }
+        }
+        if let NamedNodePattern::Variable(v) = &tp.predicate {
+            vars.insert(v.as_str().to_string());
+        }
+        if vars.iter().any(|v| inside.contains(v)) {
+            bound.extend(vars);
+            binders.push(tp);
+        } else {
+            rest.push(tp);
+        }
+    }
+    if binders.is_empty() {
+        return None;
+    }
+    fn part(t: &TermPattern, bound: &Names) -> Option<FExpr> {
+        match t {
+            TermPattern::NamedNode(n) => Some(FExpr::Const(n.to_string())),
+            TermPattern::Literal(l) => Some(FExpr::Const(l.to_string())),
+            TermPattern::Variable(v) => bound
+                .contains(v.as_str())
+                .then(|| FExpr::Var(v.as_str().to_string())),
+            TermPattern::BlankNode(_) => None,
+            TermPattern::Triple(inner) => match ground_quoted_token(inner) {
+                Some(tok) => Some(FExpr::Const(tok)),
+                None => triple_of(inner, bound),
+            },
+        }
+    }
+    fn triple_of(inner: &SpTriplePattern, bound: &Names) -> Option<FExpr> {
+        let p = match &inner.predicate {
+            NamedNodePattern::NamedNode(n) => FExpr::Const(n.to_string()),
+            NamedNodePattern::Variable(v) => bound
+                .contains(v.as_str())
+                .then(|| FExpr::Var(v.as_str().to_string()))?,
+        };
+        Some(FExpr::Func(
+            Builtin::TripleTerm,
+            vec![part(&inner.subject, bound)?, p, part(&inner.object, bound)?],
+        ))
+    }
+
+    let mut extends: Vec<(String, FExpr)> = Vec::new();
+    let mut seen: std::collections::BTreeMap<String, String> = Default::default();
+    let mut quoted: Vec<TriplePattern> = Vec::new();
+    for tp in patterns.iter().filter(|tp| is_q(tp)) {
+        let mut term = |t: &TermPattern| -> Option<PatternTerm> {
+            if !is_var_quoted(t) {
+                return Some(term_to_pattern(t));
+            }
+            let TermPattern::Triple(inner) = t else {
+                return None;
+            };
+            let key = format!("{inner:?}");
+            if let Some(v) = seen.get(&key) {
+                return Some(PatternTerm::Var(v.clone()));
+            }
+            let expr = triple_of(inner, &bound)?;
+            *counter += 1;
+            let v = format!("__qt{counter}");
+            seen.insert(key, v.clone());
+            extends.push((v.clone(), expr));
+            Some(PatternTerm::Var(v))
+        };
+        quoted.push(TriplePattern {
+            s: term(&tp.subject)?,
+            p: named_to_pattern(&tp.predicate),
+            o: term(&tp.object)?,
+        });
+    }
+    let mut left = Plan::Bgp(binders.into_iter().map(convert).collect());
+    for (var, expr) in extends {
+        left = Plan::Extend(var, expr, Box::new(left));
+    }
+    let right: Vec<TriplePattern> = quoted
+        .into_iter()
+        .chain(rest.into_iter().map(convert))
+        .collect();
+    Some(Plan::Join(Box::new(left), Box::new(Plan::Bgp(right))))
+}
+
 /// Lower a BGP, desugaring RDF-star quoted-triple patterns with inner variables
 /// (Stage 3b). A quoted position `<< ?s :p ?o >>` is replaced by a fresh variable
 /// `?__qtN`, and the plan is wrapped so the quoted triple's components are
@@ -1008,6 +1152,9 @@ fn lower_bgp(patterns: &[SpTriplePattern], counter: &mut usize) -> Plan {
         .any(|tp| is_var_quoted(&tp.subject) || is_var_quoted(&tp.object))
     {
         return Plan::Bgp(patterns.iter().map(convert).collect());
+    }
+    if let Some(plan) = lower_bgp_built(patterns, counter) {
+        return plan;
     }
 
     // Variables appearing in a REGULAR (non-quoted) position are bound by a scan,
@@ -1223,13 +1370,10 @@ mod tests {
     #[test]
     fn version_parsing_select_only_and_uniform_errors() {
         let q = "  # leading\n VERSION \"1.2\" SELECT * WHERE {}";
-        assert!(strip_version(q).trim_start().starts_with("SELECT"));
         assert!(parse_select(q).is_ok());
-        assert_eq!(strip_version("# comment only"), "# comment only");
-        assert_eq!(
-            strip_version("VERSION invalid SELECT * WHERE {}"),
-            "VERSION invalid SELECT * WHERE {}"
-        );
+        // A `VERSION` after the prefixes is a declaration too (SPARQL 1.2's prologue).
+        assert!(parse_select("PREFIX ex: <http://ex/> VERSION '1.2' SELECT * WHERE {}").is_ok());
+        assert!(parse_select("VERSION invalid SELECT * WHERE {}").is_err());
         assert!(matches!(
             parse_select("ASK {}"),
             Err(SparqlError::Unsupported(_))

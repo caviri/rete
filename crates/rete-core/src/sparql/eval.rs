@@ -268,9 +268,20 @@ fn mark_certain(ctx: &Ctx, plan: &Plan, m: &mut [bool]) {
             }
         }
         Plan::Filter(_, inner) => mark_certain(ctx, inner, m),
-        // A BIND may error (leaving its var unbound), so it is never *certain* —
-        // only the inner's certain slots carry through.
-        Plan::Extend(_, _, inner) => mark_certain(ctx, inner, m),
+        // A BIND may error (leaving its var unbound), so it is *certain* only
+        // when its expression cannot: `TRIPLE(…)` of terms the inner plan always
+        // binds, which is how a quoted-triple pattern is joined with the plain
+        // patterns that bind its parts (see `lower_bgp_built`). Otherwise only
+        // the inner's certain slots carry through.
+        Plan::Extend(v, expr, inner) => {
+            mark_certain(ctx, inner, m);
+            let inner_certain = certain_bound(ctx, inner, m.len());
+            if cannot_fail(ctx, expr, &inner_certain) {
+                if let Some(i) = ctx.slots.slot(v) {
+                    m[i] = true;
+                }
+            }
+        }
         // A subquery's projected (and aggregate/BIND result) variables are
         // reliably bound in each solution it yields.
         Plan::Subquery(sub) => {
@@ -320,6 +331,20 @@ fn mark_certain(ctx: &Ctx, plan: &Plan, m: &mut [bool]) {
                 mark_var(v, m);
             }
         }
+    }
+}
+
+/// Whether evaluating `expr` over a row that binds (at least) the `certain`
+/// slots always yields a value: a constant, a variable certainly bound, or
+/// `TRIPLE(…)` of such, which only joins three terms into a token.
+fn cannot_fail(ctx: &Ctx, expr: &FExpr, certain: &[bool]) -> bool {
+    match expr {
+        FExpr::Const(_) => true,
+        FExpr::Var(v) => ctx.slots.slot(v).is_some_and(|i| certain[i]),
+        FExpr::Func(Builtin::TripleTerm, args) => {
+            args.len() == 3 && args.iter().all(|a| cannot_fail(ctx, a, certain))
+        }
+        _ => false,
     }
 }
 

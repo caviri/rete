@@ -192,6 +192,7 @@ pub(crate) fn sparql(
     union_default_graph: bool,
     memory_budget_mb: Option<u64>,
     limits: rete_core::QueryLimits,
+    surface: rete_core::ingest::QuotedTripleSurface,
     services: &super::service_http::ServiceArgs,
 ) -> anyhow::Result<()> {
     let mut rete = open_local_budget(file, query_budget(memory_budget_mb))?;
@@ -202,6 +203,7 @@ pub(crate) fn sparql(
         reason: entail,
         union_default_graph,
         limits,
+        quoted_triple_syntax: surface,
     };
     let (result, warnings) = rete_core::eval_query_with_warnings(&rete, query, opts)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -216,6 +218,64 @@ pub(crate) fn cypher_cmd(file: &str, query: &str, base: &str, json: bool) -> any
     let result = cypher::eval_cypher(&rete, query, base).map_err(|e| anyhow::anyhow!("{e}"))?;
     print_query_output(&result, json);
     Ok(())
+}
+
+static DEFAULT_RDF_STAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The reading of `<< s p o >>` for the queries and updates a long-running
+/// command (`serve`, `local`) takes over its lifetime; set once at start.
+pub(crate) fn set_default_surface(s: rete_core::ingest::QuotedTripleSurface) {
+    DEFAULT_RDF_STAR.store(
+        s == rete_core::ingest::QuotedTripleSurface::RdfStar,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+pub(crate) fn default_surface() -> rete_core::ingest::QuotedTripleSurface {
+    if DEFAULT_RDF_STAR.load(std::sync::atomic::Ordering::Relaxed) {
+        rete_core::ingest::QuotedTripleSurface::RdfStar
+    } else {
+        rete_core::ingest::QuotedTripleSurface::Rdf12
+    }
+}
+
+/// Parse a SPARQL Update under `surface`, naming a syntax error `parse: …`.
+pub(crate) fn parse_update_surface(
+    text: &str,
+    surface: rete_core::ingest::QuotedTripleSurface,
+) -> anyhow::Result<spargebra::Update> {
+    rete_core::parse_update(text, surface).map_err(|e| match e {
+        rete_core::SparqlError::Parse(m) => anyhow::anyhow!("parse: {m}"),
+        other => anyhow::anyhow!("{other}"),
+    })
+}
+
+/// [`parse_update_surface`] under the process default.
+pub(crate) fn parse_update_text(text: &str) -> anyhow::Result<spargebra::Update> {
+    parse_update_surface(text, default_surface())
+}
+
+/// How `<< s p o >>`, `~ r` and `{| … |}` in a query are read: the mirror of
+/// `rete build --quoted-triple-syntax`, same two values.
+#[derive(clap::Args, Debug, Clone, Default)]
+pub(crate) struct QuerySyntaxArgs {
+    /// How `<< s p o >>`, `~ r` and `{| … |}` in the QUERY are read when it has
+    /// no `VERSION` declaration: `rdf12` (default) — SPARQL 1.2 reifiers, sugar
+    /// for `?r rdf:reifies <<( s p o )>>`, which finds what a file built from
+    /// RDF 1.2 input holds — or `rdf-star`, a quoted triple in subject
+    /// position, which finds what a file built with `--quoted-triple-syntax
+    /// rdf-star` holds. `VERSION "1.2"` and `VERSION "1.1"` at the top of a
+    /// query say the same per query. `<<( s p o )>>` is a triple term under both.
+    #[arg(long = "quoted-triple-syntax", value_parser = ["rdf12", "rdf-star"])]
+    quoted_triple_syntax: Option<String>,
+}
+
+impl QuerySyntaxArgs {
+    pub(crate) fn surface(&self) -> anyhow::Result<rete_core::ingest::QuotedTripleSurface> {
+        super::export::parse_quoted_triple_syntax(
+            self.quoted_triple_syntax.as_deref().unwrap_or("rdf12"),
+        )
+    }
 }
 
 /// Budgets that stop a query with a named error instead of letting it exhaust

@@ -34,6 +34,7 @@ mod sparql12;
 mod value;
 
 pub use crate::guard::{Budget, BudgetExceeded, QueryLimits};
+use crate::ingest::QuotedTripleSurface;
 pub use diag::{warnings_json, QueryWarning, WarningSeverity};
 use eval::{
     ask_solution, instantiate, raw_solutions, run_select, run_select_communities, run_select_ids,
@@ -41,9 +42,10 @@ use eval::{
 pub use fedmerge::{FederationPlan, RowMerge};
 pub(crate) use lower::query_predicates_and_form;
 use lower::{lower_pattern, lower_select, parse_query};
-pub use lower::{parse_select, query_predicates};
+pub use lower::{parse_select, parse_update, query_predicates};
 pub use par_agg::{query_threads, set_query_threads, sharded_queries};
 pub use partition::PartitionPlan;
+pub use sparql12::spell_triple_terms;
 // Re-exported so the sibling modules' `use super::*` can reach the evaluator
 // (expr's FILTER EXISTS evaluates a sub-plan via `eval_plan_in`).
 pub(crate) use eval::eval_plan_in;
@@ -343,6 +345,14 @@ pub enum Builtin {
     LangMatches,
     StrDt,
     StrLang,
+    // SPARQL 1.2 base-direction functions.
+    /// `LANGDIR(lit)` → `"ltr"` / `"rtl"`, or `""`.
+    LangDir,
+    /// `STRLANGDIR(str, lang, dir)`.
+    StrLangDir,
+    /// `hasLANG(lit)` / `hasLANGDIR(lit)` (boolean builtins).
+    HasLang,
+    HasLangDir,
     Iri,
     EncodeForUri,
     Replace,
@@ -888,6 +898,11 @@ pub struct QueryOpts {
     /// Budgets for the query (rows held, bytes fetched, time, result rows); none
     /// by default. Running past one fails the query with [`SparqlError::Budget`].
     pub limits: QueryLimits,
+    /// How `<< s p o >>`, `~ r` and `{| … |}` are read in a query that has no
+    /// `VERSION` declaration: as SPARQL 1.2 reifiers (the default) or as
+    /// SPARQL-star quoted triples, for a file built with
+    /// `--quoted-triple-syntax rdf-star`. See [`QuotedTripleSurface`].
+    pub quoted_triple_syntax: QuotedTripleSurface,
 }
 
 /// [`eval_query`] with explicit [`QueryOpts`] — the single entry point the
@@ -901,7 +916,7 @@ pub fn eval_query_with(
     // are counted on the side (see `diag`); `eval_query_with_warnings` reads
     // them, plain callers just never look.
     diag::begin();
-    let out = run_limited(opts.limits, || {
+    let out = run_limited(opts, || {
         let out = eval_query_inner(rete, query, opts)?;
         check_result(&out)?;
         Ok(out)
@@ -977,7 +992,7 @@ pub fn eval_query_partitioned(
     keys: &[String],
 ) -> Result<(QueryOutput, Vec<QueryWarning>), SparqlError> {
     diag::begin();
-    let out = run_limited(opts.limits, || {
+    let out = run_limited(opts, || {
         let out = eval_partition_inner(rete, query, opts, partition::var_name(var), keys)?;
         check_result(&out)?;
         Ok(out)
@@ -1160,7 +1175,7 @@ fn select_rows_with(
     sink: Option<&mut dyn RowSink>,
 ) -> Result<SelectRows, SparqlError> {
     diag::begin();
-    let out = run_limited(opts.limits, || match parse_query(query)? {
+    let out = run_limited(opts, || match parse_query(query)? {
         Query::Select {
             pattern, dataset, ..
         } => {
@@ -1416,9 +1431,11 @@ fn reverse(ast: PathAst) -> PathAst {
 /// Run an evaluation under `limits` (see [`QueryLimits`]): a budget it runs past
 /// stops it with [`SparqlError::Budget`].
 fn run_limited<T>(
-    limits: QueryLimits,
+    opts: QueryOpts,
     f: impl FnOnce() -> Result<T, SparqlError>,
 ) -> Result<T, SparqlError> {
+    let limits = opts.limits;
+    let f = || lower::with_surface(opts.quoted_triple_syntax, f);
     // Limits stop a query by unwinding; `wasm32` aborts on panic, so a limited
     // query is refused there rather than run without its protection.
     #[cfg(target_arch = "wasm32")]

@@ -131,6 +131,7 @@ pub(crate) fn federate(
     disjoint: bool,
     union_default_graph: bool,
     limits: QueryLimits,
+    surface: rete_core::ingest::QuotedTripleSurface,
 ) -> anyhow::Result<()> {
     let cli_sources: Vec<CliSource> = sources
         .iter()
@@ -146,6 +147,7 @@ pub(crate) fn federate(
         query: QueryOpts {
             union_default_graph,
             limits,
+            quoted_triple_syntax: surface,
             ..QueryOpts::default()
         },
     };
