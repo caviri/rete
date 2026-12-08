@@ -10,8 +10,9 @@ rete federate <source…> --query "<SPARQL>" [--json] [--no-route]
 
 This is an honest **prototype**: it does *union* federation, not distributed
 joins. Read [Limitations](#limitations) before relying on it. (Federating with
-a **live SPARQL endpoint** from *inside* a query is a different feature — the
-SPARQL 1.1 `SERVICE` clause, covered in [SPARQL support](sparql.md).)
+a **live SPARQL endpoint**, or joining with another `.rete` file, from *inside*
+a query is a different feature — the SPARQL 1.1 `SERVICE` clause, covered in
+[SPARQL support](sparql.md).)
 
 The same union+routing federation is also available **in the browser** — the
 [playground](#in-the-playground) turns the SPARQL console into a multi-source
@@ -142,7 +143,9 @@ stdout.
 This is a deliberately honest prototype — it is correct for sharded data and
 clear about what it does **not** do.
 
-- **Union only, no cross-file joins.** A solution that needs a triple from file A
+- **Union only, no cross-file joins** (in `rete federate`; for joins use
+  [`SERVICE <file.rete>`](sparql.md#service-over-a-rete-file), which joins two
+  files on terms with no server). A solution that needs a triple from file A
   joined with a triple from file B (e.g. `?x` from one shard joined to `?y` from
   another) will **not** be found. Each shard is queried in isolation. Cross-file
   joins need a term-level federated BGP engine that ships intermediate bindings

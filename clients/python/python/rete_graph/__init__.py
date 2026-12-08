@@ -323,8 +323,21 @@ class Graph:
 
     # -- querying ---------------------------------------------------------
 
+    def register_service(self, iri: str, graph: "Graph") -> None:
+        """Answer ``SERVICE <iri> { ... }`` in this graph's queries with the
+        open graph ``graph``: two files joined on terms (their dictionaries
+        differ), no server. The IRI is only a name. Replaces an earlier
+        registration for the same IRI.
+        """
+        self._g.register_service(iri, graph._g)
+
     def query(
-        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        services: Optional[Mapping[str, "Graph"]] = None,
     ) -> Union[List[Row], bool, List[Triple]]:
         """Run a SPARQL query.
 
@@ -338,15 +351,25 @@ class Graph:
         query still wins). On a file with a quad index it is read in place; on
         another layout every graph is merged in memory, and
         :meth:`last_warnings` says so.
+        ``services={iri: graph}`` registers open graphs for ``SERVICE <iri>``
+        (see :meth:`register_service`); the registration stays.
         """
         return _decode(
             self.query_raw(
-                query, reason=reason, union_default_graph=union_default_graph
+                query,
+                reason=reason,
+                union_default_graph=union_default_graph,
+                services=services,
             )
         )
 
     def query_raw(
-        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        services: Optional[Mapping[str, "Graph"]] = None,
     ) -> Dict[str, Any]:
         """The engine's raw JSON result envelope, as a dict.
 
@@ -354,8 +377,14 @@ class Graph:
         :meth:`last_warnings`).
         """
         self._warnings = []
+        native = {iri: g._g for iri, g in services.items()} if services else None
         env = json.loads(
-            self._g.query(query, reason=reason, union_default_graph=union_default_graph)
+            self._g.query(
+                query,
+                reason=reason,
+                union_default_graph=union_default_graph,
+                services=native,
+            )
         )
         self._warnings = env.get("warnings", [])
         return env
@@ -375,7 +404,12 @@ class Graph:
         return [dict(w) for w in self._warnings]
 
     def query_df(
-        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        services: Optional[Mapping[str, "Graph"]] = None,
     ):
         """SELECT results as a pandas DataFrame (needs the ``pandas`` extra).
 
@@ -384,7 +418,10 @@ class Graph:
         import pandas  # deferred: only needed by this method
 
         env = self.query_raw(
-            query, reason=reason, union_default_graph=union_default_graph
+            query,
+            reason=reason,
+            union_default_graph=union_default_graph,
+            services=services,
         )
         if env.get("kind") != "select":
             raise ValueError("query_df expects a SELECT query")

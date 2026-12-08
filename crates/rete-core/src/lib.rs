@@ -193,7 +193,8 @@ pub mod query {
     pub use crate::file::TripleProvenance;
     pub use crate::results::{push_json_string, results_envelope_json};
     pub use crate::service::{
-        parse_sparql_json_results, sparql_json_ask, sparql_json_results, ServiceClient,
+        parse_sparql_json_results, sparql_json_ask, sparql_json_results, FileServices, ReteOpener,
+        ServiceClient,
     };
     pub use crate::sparql::{
         eval_query, eval_query_partitioned, eval_query_reasoned, eval_query_with,
@@ -304,13 +305,15 @@ pub use schema_pyramid::build_schema_pyramid;
 #[doc(hidden)]
 pub use schema_section::SchemaMeta;
 #[doc(hidden)]
-pub use service::{parse_sparql_json_results, sparql_json_ask, sparql_json_results, ServiceClient};
+pub use service::{
+    parse_sparql_json_results, sparql_json_ask, sparql_json_results, FileServices, ReteOpener,
+    ServiceClient,
+};
 #[doc(hidden)]
 pub use shacl::{
     validate_shacl, DataGraph, GraphView, ReteGraph, Severity, ShaclError, ShaclShapes,
     ValidationReport, ValidationResult,
 };
-#[doc(hidden)]
 pub use sparql::{
     eval_query, eval_query_partitioned, eval_query_reasoned, eval_query_with,
     eval_query_with_warnings, eval_select_communities, eval_select_rows,
@@ -320,6 +323,12 @@ pub use sparql::{
     GroupSpec, Op, PartitionPlan, PathAst, Plan, QueryLimits, QueryOpts, QueryOutput, QueryWarning,
     Rep, RoutedTriplePattern, RowMerge, RowSink, Select, SelectRows, SparqlError,
     SummaryQueryShape, WarningSeverity,
+};
+#[doc(hidden)]
+#[doc(hidden)]
+pub use sparql::{
+    force_join as force_service_join, take_join_stats as take_service_join_stats,
+    ForcedJoin as ForcedServiceJoin, JoinStats as ServiceJoinStats,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use sysmem::{
