@@ -69,6 +69,40 @@ Two things are different on the threaded engine and are not in the answers:
   that are not cut into slices. The slices of a grouped query read from their own
   threads instead.
 
+## Limits and threads
+
+The playground ships with [query limits](browser.md#limits) on, so every query
+it runs is a limited query. They do not turn the pool off: a grouped query under
+limits is cut into slices like any other, and each worker works for the query's
+limits.
+
+- **Bytes fetched** are one count. Every worker's reads add to it, and a worker
+  asks the limit before it sends a request.
+- **Rows held** are the sum over the threads, not the largest one: two workers that
+  each hold a relation of 3 million rows trip a limit of 5 million, since both are in
+  memory at once. Each thread's last count is kept in its own slot and the slots are
+  added. A relation a worker has dropped still weighs until that worker reports a
+  smaller one, so a query close to its limit can be stopped a little early on a pool
+  (never later).
+- **Time** is read by every thread, each polling the clock every thousand or so
+  units of work.
+- **A spent limit stops everything.** The first thread to find a budget spent
+  marks the query stopped; every other thread sees the mark at its next check, its
+  scans yield nothing, and the slices drain. The thread that started the query
+  returns the same named error as without a pool, and never a partial answer. A
+  worker never unwinds, here or natively (an unwind could not cross the thread
+  boundary, and `wasm32` aborts on panic): it only marks.
+- **A query under a memory guard** (`rete card --memory-budget-mb`, native only)
+  still runs on one thread: that guard watches one thread and cannot stop another.
+
+The check `tests/gate/threads` runs the whole corpus with generous limits armed on
+both engines (the same bytes, and a query fans out exactly when it does without
+limits), then spends each limit on the pool of four: rows held, result rows, bytes
+fetched (half of what the query reads over HTTP Range) and time, and asserts the
+named error, that nothing came back with it, that the same worker answers the next
+query on the pool, and that the page logged no error. `--playground` checks that
+the shipped playground, limits on, runs a grouped query on the pool.
+
 ## What we measured
 
 Chromium (headless, Playwright), a cross-origin-isolated page, a local server,
@@ -110,6 +144,36 @@ How to read it:
   and its own copy of the glue.
 - Artifact size: the threaded `.wasm` is 7.4 MB against 6.2 MB for the default engine,
   plus about 145 KB of glue and a 4.6 KB worker.
+
+### With limits on
+
+The same graph and method, run again with the four queries that matter most,
+limits off and then with the playground's default limits (512 MB fetched,
+5,000,000 rows held, 1,000,000 result rows, no time limit). "Before" is the default
+engine as it was before limits were made to work with threads (`docs/engine/` at
+`0c1096a6`), measured in the same run. Median of 5, milliseconds, 2 threads.
+
+| Query | limits | before | default | pool of 1 | 2 threads |
+|---|---|---|---|---|---|
+| `GROUP BY` / `COUNT` | off | 87 | 87 | 89 | 47 |
+| | on | 90 | 91 | 91 | 47 |
+| `GROUP BY`, `SUM` / `AVG` | off | 292 | 285 | 297 | 196 |
+| | on | 300 | 302 | 332 | 196 |
+| join of 3 patterns + `GROUP BY` | off | 1,535 | 1,389 | 1,715 | 1,373 |
+| | on | 1,446 | 1,509 | 1,909 | 1,383 |
+| `FILTER REGEX` + `GROUP BY` | off | 809 | 832 | 1,044 | 538 |
+| | on | 812 | 832 | 1,055 | 561 |
+
+Two threads still win with limits on: `COUNT` 91 to 47, `SUM`/`AVG` 302 to 196,
+`REGEX` 832 to 561. The join is the exception: 1,509 against 1,383 is not a win,
+and it was not one with limits off either (1,389 against 1,373) on this run, where
+the table above had 2,004 against 1,596. Its two cells differ by about what the
+machine varies by, so we do not claim a gain for it either way. Limits are not the
+cause. The default engine did not get slower: "before" and "default" differ by less than the 5 percent
+this run varies by, in both directions, and limits cost it under 5 percent on
+these queries (`SUM`/`AVG` 285 to 302, the join 1,389 to 1,509, `COUNT` and
+`REGEX` unchanged). The pool of 1 costs the most with limits on (the join 1,715
+to 1,909), which is why the playground never runs it.
 
 ### Why it used to be slower
 
