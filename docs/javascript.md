@@ -142,6 +142,34 @@ the graph. In the browser engine this is `query_rows_stream(query, reason,
 union_default, on_rows, wanted, every_ms)`, where `on_rows` gets each batch as
 a JSON string (the envelope of `page`, plus `total` and `"partial": true`).
 
+### Stopping a query that runs away: `limits` {#limits}
+
+```js
+import { open, BudgetExceededError } from "rete-graph";
+const g = await open("https://example.org/big.rete");
+try {
+  g.query(q, { limits: { maxFetchBytes: 256 << 20, timeoutMs: 60_000, maxRowsHeld: 5e6, maxResultRows: 1e6 } });
+} catch (e) {
+  if (!(e instanceof BudgetExceededError)) throw e;
+  console.log(e.budget, e.limit, e.reached);   // "maxFetchBytes" 268435456 301989888
+}
+```
+
+`limits` is an option of `query`, `queryRaw`, `queryRows` (with or without
+`onRows`; rows the streamed path holds count too), and of `edges`, `edgeChunks`,
+`csr`, `queryEdges` and `nodeTerms`. Each key is optional; `null` or absent is no
+limit and `0` is a limit. A query that passes one stops with a
+`BudgetExceededError`, whose message is the engine's own (`query budget exceeded:
+bytes fetched 301,989,888 > limit 268,435,456`); `budget` names the option to
+raise, and `reached` is what the engine saw when it noticed, which can pass the
+limit by one batch (it checks per batch). No part of the answer is returned, the
+graph answers the next query, and a file's cache keeps what was fetched. The
+Python spelling is `limits={"max_rows_held": …, "max_fetch_bytes": …, "timeout":
+…, "max_result_rows": …}` on the edge calls, with `timeout` in seconds. A remote
+file of up to 8 MiB is fetched whole when it is opened, so a query on it fetches
+nothing and `maxFetchBytes` cannot stop it. See
+[Limits in the browser](browser.md#limits).
+
 ### Why did a FILTER return nothing? `lastWarnings()`
 
 `CONTAINS(?s, "x")` on an IRI, `STRSTARTS(?year, "15")` on an `xsd:integer`,
