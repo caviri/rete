@@ -106,7 +106,7 @@ class Term:
     """One RDF term from a query solution.
 
     ``kind`` is ``"iri"``, ``"literal"``, ``"bnode"`` or ``"triple"`` (an
-    RDF-star quoted triple, kept in its N-Triples surface form). ``value`` is
+    RDF 1.2 triple term or RDF-star quoted triple, kept in its stored ``<<s p o>>`` form). ``value`` is
     the IRI, the literal's lexical form, the blank-node label, or the quoted
     triple text.
     """
@@ -338,6 +338,7 @@ class Graph:
         reason: bool = False,
         union_default_graph: bool = False,
         services: Optional[Mapping[str, "Graph"]] = None,
+        quoted_triple_syntax: str = "",
     ) -> Union[List[Row], bool, List[Triple]]:
         """Run a SPARQL query.
 
@@ -353,6 +354,12 @@ class Graph:
         :meth:`last_warnings` says so.
         ``services={iri: graph}`` registers open graphs for ``SERVICE <iri>``
         (see :meth:`register_service`); the registration stays.
+        ``quoted_triple_syntax`` is how ``<< s p o >>``, ``~ r`` and ``{| … |}`` are
+        read in a query with no ``VERSION``: ``"rdf12"`` (the default; a SPARQL 1.2
+        reifier, ``?r rdf:reifies <<( s p o )>>``) or ``"rdf-star"`` (a quoted triple
+        as a subject, which is what a file built with ``quoted_triple_syntax=
+        "rdf-star"`` holds). ``VERSION "1.1"`` at the top of the query says the
+        second per query.
         """
         return _decode(
             self.query_raw(
@@ -360,6 +367,7 @@ class Graph:
                 reason=reason,
                 union_default_graph=union_default_graph,
                 services=services,
+                quoted_triple_syntax=quoted_triple_syntax,
             )
         )
 
@@ -370,6 +378,7 @@ class Graph:
         reason: bool = False,
         union_default_graph: bool = False,
         services: Optional[Mapping[str, "Graph"]] = None,
+        quoted_triple_syntax: str = "",
     ) -> Dict[str, Any]:
         """The engine's raw JSON result envelope, as a dict.
 
@@ -384,6 +393,7 @@ class Graph:
                 reason=reason,
                 union_default_graph=union_default_graph,
                 services=native,
+                quoted_triple_syntax=quoted_triple_syntax,
             )
         )
         self._warnings = env.get("warnings", [])
@@ -410,6 +420,7 @@ class Graph:
         reason: bool = False,
         union_default_graph: bool = False,
         services: Optional[Mapping[str, "Graph"]] = None,
+        quoted_triple_syntax: str = "",
     ):
         """SELECT results as a pandas DataFrame (needs the ``pandas`` extra).
 
@@ -422,6 +433,7 @@ class Graph:
             reason=reason,
             union_default_graph=union_default_graph,
             services=services,
+            quoted_triple_syntax=quoted_triple_syntax,
         )
         if env.get("kind") != "select":
             raise ValueError("query_df expects a SELECT query")
@@ -860,9 +872,15 @@ class LocalGraph:
         self.source = self._l.path
         self._warnings: List[Dict[str, Any]] = []
 
-    def update(self, sparql: str) -> UpdateReceipt:
-        """Commit one SPARQL Update request (all its operations, or none)."""
-        return UpdateReceipt(*self._l.update(sparql))
+    def update(self, sparql: str, *, quoted_triple_syntax: str = "") -> UpdateReceipt:
+        """Commit one SPARQL Update request (all its operations, or none).
+
+        ``<< s p o >>``, ``~ r`` and ``{| … |}`` are SPARQL 1.2 reifiers unless
+        ``quoted_triple_syntax="rdf-star"`` (or the text starts ``VERSION "1.1"``).
+        """
+        return UpdateReceipt(
+            *self._l.update(sparql, quoted_triple_syntax=quoted_triple_syntax)
+        )
 
     def snapshot(self) -> Graph:
         """An ordinary read-only :class:`Graph` pinned at the latest committed
@@ -870,37 +888,61 @@ class LocalGraph:
         return Graph(self._l.snapshot(), f"{self.source} (local snapshot)")
 
     def query(
-        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        quoted_triple_syntax: str = "",
     ) -> Union[List[Row], bool, List[Triple]]:
         """Like :meth:`Graph.query`, on a fresh snapshot of the edited state."""
         g = self.snapshot()
         try:
             return g.query(
-                query, reason=reason, union_default_graph=union_default_graph
+                query,
+                reason=reason,
+                union_default_graph=union_default_graph,
+                quoted_triple_syntax=quoted_triple_syntax,
             )
         finally:
             self._warnings = g.last_warnings()
 
     def query_raw(
-        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        quoted_triple_syntax: str = "",
     ) -> Dict[str, Any]:
         """Like :meth:`Graph.query_raw`, on a fresh snapshot."""
         g = self.snapshot()
         try:
             return g.query_raw(
-                query, reason=reason, union_default_graph=union_default_graph
+                query,
+                reason=reason,
+                union_default_graph=union_default_graph,
+                quoted_triple_syntax=quoted_triple_syntax,
             )
         finally:
             self._warnings = g.last_warnings()
 
     def query_df(
-        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        quoted_triple_syntax: str = "",
     ):
         """Like :meth:`Graph.query_df`, on a fresh snapshot."""
         g = self.snapshot()
         try:
             return g.query_df(
-                query, reason=reason, union_default_graph=union_default_graph
+                query,
+                reason=reason,
+                union_default_graph=union_default_graph,
+                quoted_triple_syntax=quoted_triple_syntax,
             )
         finally:
             self._warnings = g.last_warnings()
@@ -941,6 +983,7 @@ def federate(
     route: bool = True,
     disjoint: bool = False,
     union_default_graph: bool = False,
+    quoted_triple_syntax: str = "",
 ) -> Federation:
     """Run one SPARQL query over several graphs and merge the results.
 
@@ -972,8 +1015,8 @@ def federate(
     an expression) raises :class:`ValueError`, naming why. A failing source
     raises :class:`RuntimeError`; no partial result is returned.
 
-    ``union_default_graph`` is passed to every source, as for
-    :meth:`Graph.query`.
+    ``union_default_graph`` and ``quoted_triple_syntax`` are passed to every
+    source, as for :meth:`Graph.query`.
     """
     graphs = [s if isinstance(s, Graph) else open(s) for s in sources]
     env = json.loads(
@@ -984,6 +1027,7 @@ def federate(
             route=route,
             disjoint=disjoint,
             union_default_graph=union_default_graph,
+            quoted_triple_syntax=quoted_triple_syntax,
         )
     )
     return Federation(_decode(env), env["federation"]["sources"])

@@ -740,16 +740,66 @@ results — demonstrated on a real ~12 M-triple graph: the same query yields the
 lazily from a CDN, or federated across shards. The tiny conformance fixtures make
 per-mode <em>timing</em> meaningless — that comparison lives in
 <a href="BENCHMARK.html">BENCHMARK</a>, on a graph large enough for it to matter.</p>
+<h2 id="rdf-12-and-sparql-12">RDF 1.2 and SPARQL 1.2</h2>
+<p>The same pinned <code>w3c/rdf-tests</code> revision carries the RDF 1.2 and SPARQL 1.2
+suites (<code>rdf/rdf12</code>, <code>sparql/sparql12</code>). Two scripts run them against the CLI:
+<a href="https://github.com/caviri/rete/blob/main/scripts/sparql_conformance.py"><code>scripts/sparql_conformance.py</code></a>
+on <code>sparql/sparql12</code> for the <strong>query-evaluation</strong> tests (results with triple
+terms and <code>its:dir</code> are compared), and
+<a href="https://github.com/caviri/rete/blob/main/scripts/rdf12_conformance.py"><code>scripts/rdf12_conformance.py</code></a>
+for the <strong>RDF 1.2 syntax and evaluation</strong> tests (N-Triples, N-Quads, Turtle,
+TriG, RDF/XML) and the <strong>SPARQL 1.2 syntax</strong> tests (queries and updates). The
+CI job does not run them yet; the counts below were measured by hand on the
+revision above, before and after the change that made SPARQL 1.2 and RDF 1.2
+the default.</p>
+<table><thead><tr><th>suite</th><th style="text-align: right">before</th><th style="text-align: right">after</th></tr></thead><tbody>
+<tr><td>SPARQL 1.1 query evaluation (the table above)</td><td style="text-align: right">239 / 312</td><td style="text-align: right">239 / 312</td></tr>
+<tr><td>SPARQL 1.2 query evaluation (<code>sparql/sparql12</code>)</td><td style="text-align: right">19 / 63</td><td style="text-align: right">54 / 63</td></tr>
+<tr><td>RDF 1.2 + SPARQL 1.2 syntax and RDF 1.2 evaluation</td><td style="text-align: right">386 / 539</td><td style="text-align: right">508 / 539</td></tr>
+</tbody></table>
+<p>The 539 split as: N-Triples c14n 39 / 41 and syntax 20 / 29, N-Quads c14n 39 / 41
+and syntax 19 / 27, Turtle syntax 74 / 74 and evaluation 32 / 32, TriG syntax
+35 / 35 and evaluation 26 / 26, RDF/XML evaluation 29 / 31, SPARQL 1.2 syntax
+(queries and updates) 195 / 203.</p>
+<p>What is left, so the numbers are not read as more than they are:</p>
+<ul>
+<li><strong>N-Triples and N-Quads, 17 negative-syntax tests.</strong> The reader takes the
+RDF-star spelling <code>&lt;&lt; s p o &gt;&gt;</code> and a triple term as a subject on purpose
+(files written for RDF-star load), so the tests that say those are errors
+fail. A literal subject or predicate inside <code>&lt;&lt;( … )&gt;&gt;</code>, a bad base direction
+or language tag, and <code>^^rdf:langString</code> are refused.</li>
+<li><strong>Whitespace</strong> between a literal and its <code>@lang</code> in four c14n tests (two in
+N-Triples, two in N-Quads), and two RDF/XML evaluation tests (<code>rdf12-xml-an-13</code>
+and <code>-14</code>, which carry an <code>rdf:XMLLiteral</code>; not investigated).</li>
+<li><strong>SPARQL 1.2 evaluation, 9.</strong> Six <code>CONSTRUCT</code> tests whose expected graphs the
+script cannot read (<code>rdflib</code> has no RDF 1.2 parser; they are not scored, not
+failed). <code>ORDER BY</code> over triple terms sorts them by their stored token, not
+part by part, because the dictionary of a file is in that order and the format
+does not change here (1 test). <code>!!?v</code> over an invalid <code>xsd:boolean</code> is <code>false</code>
+here and an error there (1 test). A <code>SELECT</code> expression that reads a variable
+projected earlier in the same <code>SELECT</code> is refused by the pinned parser (1
+test).</li>
+<li><strong>SPARQL 1.2 syntax, 8.</strong> Nested aggregates and a variable repeated in <code>VALUES</code>
+are accepted (the SPARQL 1.1 parser does not check them); a triple term in the
+subject position of a triple term is accepted when written in <code>VALUES</code> or an
+expression; a list as a triple term is accepted; and a prologue with three <code>VERSION</code> lines is
+refused (only the first is read).</li>
+</ul>
+<p>The eval comparison of <code>rdf12_conformance.py</code> erases blank node labels from both
+graphs and compares lines, so it can over-pass on a graph with several blank
+nodes; it never under-passes.</p>
 <h2 id="reproduce">Reproduce</h2>
 <pre><code class="language-sh">REV=$(tr -d '[:space:]' &lt; tests/w3c-rdf-tests.rev)     # the pinned suite
 git init -q rdf-tests
 git -C rdf-tests remote add origin https://github.com/w3c/rdf-tests.git
-git -C rdf-tests sparse-checkout set sparql/sparql11
+git -C rdf-tests sparse-checkout set sparql/sparql11 sparql/sparql12 rdf/rdf12
 git -C rdf-tests fetch -q --depth 1 --filter=blob:none origin "$REV"
 git -C rdf-tests checkout -q FETCH_HEAD
 cargo build --release -p rete-cli
 python scripts/sparql_conformance.py --rete target/release/rete \
   --suite rdf-tests/sparql/sparql11            # add --relaxed for the value column
+python scripts/sparql_conformance.py --rete target/release/rete \n  --suite rdf-tests/sparql/sparql12            # SPARQL 1.2 evaluation
+python scripts/rdf12_conformance.py --rete target/release/rete \n  --suite rdf-tests --list                     # RDF 1.2 + SPARQL 1.2 syntax
 </code></pre>
 
       </article>

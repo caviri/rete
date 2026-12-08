@@ -975,7 +975,7 @@ enum Command {
         ///   is a dump no current tool accepts.
         /// * `rdf-star` — `<<s p o>>`, the RDF-star community-group surface,
         ///   which is also the token rete stores. Read by the oxrdf 0.2 /
-        ///   oxttl 0.1 generation — the versions rete itself links — and by
+        ///   oxttl 0.1 generation — the one before RDF 1.2 — and by
         ///   Jena and GraphDB's RDF-star modes. Choose it for a consumer on
         ///   that stack, or to diff a dump against the dictionary term for
         ///   term.
@@ -1369,6 +1369,8 @@ enum Command {
         #[command(flatten)]
         limits: commands::query::LimitArgs,
         #[command(flatten)]
+        syntax: commands::query::QuerySyntaxArgs,
+        #[command(flatten)]
         services: commands::service_http::ServiceArgs,
     },
     /// Serve a `.rete` as a live SPARQL 1.1 Protocol endpoint — queries AND
@@ -1397,6 +1399,8 @@ enum Command {
         /// and an explicit `FROM` still wins. Off = the standard default graph.
         #[arg(long = "union-default-graph")]
         union_default_graph: bool,
+        #[command(flatten)]
+        syntax: commands::query::QuerySyntaxArgs,
     },
     /// Run a read-only **Cypher subset** by translating it to SPARQL.
     ///
@@ -1503,6 +1507,8 @@ enum Command {
         /// fetch budget across the sources, and the row limits on the merged rows.
         #[command(flatten)]
         limits: commands::query::LimitArgs,
+        #[command(flatten)]
+        syntax: commands::query::QuerySyntaxArgs,
     },
     /// Run a SPARQL query over HTTP, range-fetching the file (no full download).
     #[command(
@@ -1542,6 +1548,8 @@ enum Command {
         memory_budget_mb: Option<u64>,
         #[command(flatten)]
         limits: commands::query::LimitArgs,
+        #[command(flatten)]
+        syntax: commands::query::QuerySyntaxArgs,
         #[command(flatten)]
         services: commands::service_http::ServiceArgs,
     },
@@ -2357,6 +2365,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             union_default_graph,
             memory_budget_mb,
             limits,
+            syntax,
             services,
         } => {
             let query = commands::query_text::read(query, query_file.as_deref())?;
@@ -2368,6 +2377,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 union_default_graph,
                 memory_budget_mb,
                 limits.limits(),
+                syntax.surface()?,
                 &services,
             )
         }
@@ -2377,12 +2387,14 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             token,
             journal,
             union_default_graph,
+            syntax,
         } => commands::serve::serve(
             &file,
             &bind,
             token.as_deref(),
             journal.as_deref(),
             union_default_graph,
+            syntax.surface()?,
         ),
         Command::Cypher {
             file,
@@ -2410,6 +2422,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             union_default_graph,
             memory_budget_mb,
             limits,
+            syntax,
             services,
         } => {
             let query = commands::query_text::read(query, query_file.as_deref())?;
@@ -2421,6 +2434,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 union_default_graph,
                 memory_budget_mb,
                 limits.limits(),
+                syntax.surface()?,
                 &services,
             )
         }
@@ -2440,6 +2454,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             disjoint,
             union_default_graph,
             limits,
+            syntax,
         } => {
             let query = commands::query_text::read(query, query_file.as_deref())?;
             commands::federate::federate(
@@ -2450,6 +2465,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 disjoint,
                 union_default_graph,
                 limits.limits(),
+                syntax.surface()?,
             )
         }
         Command::Local { command } => command.run(),

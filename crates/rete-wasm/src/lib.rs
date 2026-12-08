@@ -1235,9 +1235,10 @@ pub struct QuadCursor {
     buffered: std::vec::IntoIter<TermTriple>,
     rete: Rc<Rete>,
     /// `next_nquads` respells quoted triples into the RDF 1.2 triple-term
-    /// surface `<<( s p o )>>`. Off until [`QuadCursor::set_quoted_triple_syntax`]
-    /// asks for `"rdf12"`, and off whatever is asked when the header says the
-    /// file holds no quoted triple — so such a dump is byte-for-byte unchanged.
+    /// surface `<<( s p o )>>`: on from the start, switched off by
+    /// [`QuadCursor::set_quoted_triple_syntax`] with `"rdf-star"`, and off
+    /// whatever is asked when the header says the file holds no quoted triple —
+    /// so such a dump is byte-for-byte unchanged.
     rdf12: bool,
 }
 
@@ -1287,8 +1288,10 @@ impl QuadCursor {
             o: term(o),
             slot_done: false,
             buffered: Vec::new().into_iter(),
+            // RDF 1.2 triple terms by default, as `rete export` writes them; a
+            // file with no quoted triple is written the same either way.
+            rdf12: rete.header().has_quoted_triples(),
             rete,
-            rdf12: false,
         }
     }
 
@@ -1468,9 +1471,10 @@ impl QuadCursor {
     /// How [`next_nquads`](Self::next_nquads) spells a quoted triple — the
     /// values of `rete export --quoted-triple-syntax`:
     ///
-    /// - `"rdf-star"` (or `""`; the cursor's initial state): `<<s p o>>`, the
-    ///   stored token, verbatim — what this cursor always wrote.
-    /// - `"rdf12"`: the RDF 1.2 triple term `<<( s p o )>>`, nested terms too,
+    /// - `"rdf-star"`: `<<s p o>>`, the stored token, verbatim — what this cursor
+    ///   wrote before 0.8.
+    /// - `"rdf12"` (or `""`; the cursor's initial state, as in `rete export`):
+    ///   the RDF 1.2 triple term `<<( s p o )>>`, nested terms too,
     ///   which current RDF 1.2 parsers (Oxigraph 0.5, Jena 5) load. RDF 1.2
     ///   admits a triple term in object position only, so a quoted triple in a
     ///   statement's subject/predicate (or in another's subject) makes the next
@@ -1480,7 +1484,7 @@ impl QuadCursor {
     /// is written byte-for-byte the same under both.
     pub fn set_quoted_triple_syntax(&mut self, syntax: &str) -> Result<(), JsValue> {
         let surface = if syntax.is_empty() {
-            rete_core::ingest::QuotedTripleSurface::RdfStar
+            rete_core::ingest::QuotedTripleSurface::Rdf12
         } else {
             rete_core::ingest::QuotedTripleSurface::parse(syntax).ok_or_else(|| {
                 js_error(format!(

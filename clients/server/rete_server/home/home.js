@@ -336,13 +336,17 @@
     if (!b) return h("td", { class: "none" }, "");
     if (b.type === "uri") return h("td", {}, h("a", { class: "iri", href: b.value, title: b.value, target: "_blank", rel: "noopener" }, clip(localName(b.value), 80)));
     if (b.type === "bnode") return h("td", { class: "bn" }, "_:" + b.value);
+    if (b.type === "triple") {
+      const part = (t) => (t.type === "uri" ? "<" + t.value + ">" : t.type === "bnode" ? "_:" + t.value : JSON.stringify(t.value));
+      return h("td", { class: "bn" }, "<<( " + ["subject", "predicate", "object"].map((k) => part(b.value[k])).join(" ") + " )>>");
+    }
     const dt = b.datatype || "";
     if (/#(integer|decimal|double|float|long|int|short|nonNegativeInteger|positiveInteger|negativeInteger|unsignedLong|unsignedInt)$/.test(dt) && b.value !== "" && isFinite(Number(b.value))) {
       return h("td", { class: "n", title: b.value }, num(Number(b.value)));
     }
     const lang = b["xml:lang"];
     const long = b.value.length > 300;
-    return h("td", { title: long ? b.value : dt || null }, long ? clip(b.value, 300) : b.value, lang ? h("span", { class: "lang" }, "@" + lang) : null);
+    return h("td", { title: long ? b.value : dt || null }, long ? clip(b.value, 300) : b.value, lang ? h("span", { class: "lang" }, "@" + lang + (b["its:dir"] ? "--" + b["its:dir"] : "")) : null);
   }
   function cellFromValue(v) {
     if (v == null) return h("td", { class: "none" }, "");

@@ -278,16 +278,12 @@ pub struct ShaclShapes {
 }
 
 impl ShaclShapes {
+    /// Read a shapes graph from Turtle, the way `rete build` reads Turtle: as
+    /// RDF 1.2 (triple terms `<<( s p o )>>`, reifiers, `@version`, base
+    /// directions), not the RDF-star reading.
     pub fn parse_turtle(text: &str) -> Result<Self, ShaclError> {
-        let mut triples = Vec::new();
-        for r in oxttl::TurtleParser::new().for_reader(text.as_bytes()) {
-            let t = r.map_err(|e| ShaclError::Parse(e.to_string()))?;
-            triples.push((
-                t.subject.to_string(),
-                t.predicate.to_string(),
-                t.object.to_string(),
-            ));
-        }
+        let triples =
+            crate::ingest::parse_turtle(text).map_err(|e| ShaclError::Parse(e.to_string()))?;
         Ok(Self {
             graph: DataGraph::from_triples(triples),
         })

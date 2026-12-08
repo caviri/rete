@@ -14,7 +14,7 @@ use rete_core::ingest::RawQuad;
 use rete_core::overlay::{canonical_token, Delta};
 use rete_core::Rete;
 use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
-use spargebra::{GraphUpdateOperation, Query, Update};
+use spargebra::{GraphUpdateOperation, Query};
 
 use super::{graph_token, instantiate, instantiate_ground, scope_subject, scope_term};
 use crate::commands::range_source::{
@@ -44,6 +44,8 @@ pub(crate) struct Statement {
     /// Read SPARQL from a file, or - for stdin.
     #[arg(long, value_name = "PATH")]
     query_file: Option<String>,
+    #[command(flatten)]
+    syntax: crate::commands::query::QuerySyntaxArgs,
 }
 
 #[derive(Subcommand)]
@@ -72,7 +74,7 @@ impl LocalCommand {
             Self::Update(input) => {
                 let text = query_text::read(input.text, input.query_file.as_deref())?;
                 let graph = LocalGraph::open(&input.file)?;
-                let receipt = graph.update_receipt(&text)?;
+                let receipt = graph.update_receipt_with(&text, input.syntax.surface()?)?;
                 println!("{} quad change(s) committed", receipt.changes());
             }
             Self::Query { statement, json } => {
@@ -81,7 +83,10 @@ impl LocalCommand {
                 let (result, warnings) = rete_core::eval_query_with_warnings(
                     &snapshot,
                     &text,
-                    rete_core::QueryOpts::default(),
+                    rete_core::QueryOpts {
+                        quoted_triple_syntax: statement.syntax.surface()?,
+                        ..rete_core::QueryOpts::default()
+                    },
                 )
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
                 render::print_query_output_warned(&result, &warnings, json);
@@ -208,8 +213,19 @@ impl LocalGraph {
 
     /// Like [`update`](Self::update), with the inserted and deleted counts.
     pub fn update_receipt(&self, text: &str) -> anyhow::Result<UpdateReceipt> {
+        self.update_receipt_with(text, crate::commands::query::default_surface())
+    }
+
+    /// [`update_receipt`](Self::update_receipt), reading `<< s p o >>`, `~ r` and
+    /// `{| … |}` in the request under `surface` (a `VERSION` declaration in the
+    /// text wins).
+    pub fn update_receipt_with(
+        &self,
+        text: &str,
+        surface: rete_core::ingest::QuotedTripleSurface,
+    ) -> anyhow::Result<UpdateReceipt> {
         let parsed =
-            Update::parse(text, None).map_err(|e| rejected(anyhow::anyhow!("parse: {e}")))?;
+            crate::commands::query::parse_update_surface(text, surface).map_err(rejected)?;
         let mut db = Connection::open(&self.sidecar)?;
         db.busy_timeout(WAIT)?;
         enable_wal(&db)?;
@@ -662,6 +678,7 @@ impl<'t> Writer<'t> {
                     base_iri: None,
                 }
                 .to_string();
+                let query = rete_core::spell_triple_terms(&query);
                 let rete = self.rete()?;
                 let (_vars, solutions) = rete_core::eval_sparql(rete, &query)
                     .map_err(|e| rejected(anyhow::anyhow!("WHERE evaluation: {e}")))?;
