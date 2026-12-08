@@ -46,6 +46,13 @@ single algorithm runs. And because a `.rete` can carry its own OWL ontology,
 for a super-property and entailment widens the edge set with every declared
 sub-property, no re-projection needed (see [Reasoning](reasoning.md)).
 
+## Edges as integers
+
+A SPARQL projection decodes every term to a string, and the library then maps the
+strings back to integers. `g.edges()` (Python), `g.edges()` (JavaScript) and
+`rete edges` read the ids straight from the index instead, and `g.csr()` gives
+the adjacency in CSR form. See [The graph as integers](edges.md).
+
 ## What the engine does natively — no Python required
 
 Some graph analytics never need an export at all:

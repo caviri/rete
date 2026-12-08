@@ -71,6 +71,12 @@ class FsspecReader:
 g = rete.open(reader=FsspecReader("s3://my-bucket/data.rete"))
 ```
 
+## The graph as integers
+
+`g.edges()`, `g.csr()`, `g.edge_chunks()`, `g.query_edges()` and `g.node_terms()` give
+a graph to numpy, SciPy, NetworkX or PyTorch Geometric as integer arrays with no
+term decoded, locally or over HTTP ranges. See [The graph as integers](edges.md).
+
 ## Query
 
 ```python
