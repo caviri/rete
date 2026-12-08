@@ -179,7 +179,10 @@ It is used only in a Worker (the main thread may not block), with `crossOriginIs
 (`Cross-Origin-Opener-Policy: same-origin` plus `Cross-Origin-Embedder-Policy: require-corp` or
 `credentialless`) and `SharedArrayBuffer`. Anywhere else, and always on Node, `init` quietly
 leaves the default engine in place and `engineInfo().reason` says why. `"auto"` is the core count
-capped at 4. Gains and costs: <https://caviri.github.io/rete/docs/parallel-browser.html>.
+capped at 2. The threaded files are not in the npm package (they need a nightly toolchain to
+build) and are built without Unicode `REGEX`, which this package has, so a `REGEX` over non-ASCII text
+can answer differently on the two engines. Gains and costs:
+<https://caviri.github.io/rete/docs/parallel-browser.html>.
 
 ## Building from source
 

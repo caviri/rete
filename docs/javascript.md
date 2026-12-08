@@ -61,10 +61,13 @@ loads the multi-threaded engine build, which runs grouped queries and batch
 reach on a pool of Web Workers. `engineInfo()` returns `{ engine, threads, reason }`;
 wherever the threaded engine cannot run (a main thread, no isolation, no
 `SharedArrayBuffer`, Node, a missing file) the ordinary engine runs and `reason`
-says why. The npm package does not bundle the threaded build (it needs a nightly
-Rust toolchain); take `rete_wasm_threads.js`, `rete_wasm_threads_bg.wasm` and
-`rete_wasm_threads_worker.js` from the repo's `docs/` or the release assets and
-serve the three side by side. See [Parallelism in the browser](parallel-browser.md).
+says why. The npm package does not bundle the threaded build: it needs a nightly
+Rust toolchain, which the npm publish job does not have, and the engine in `docs/`
+is built without the Unicode `REGEX` the npm engine has (so the two would answer a
+`REGEX` with `\w` or `\b` on non-ASCII text differently). Take
+`rete_wasm_threads.js`, `rete_wasm_threads_bg.wasm` and `rete_wasm_threads_worker.js`
+from the repo's `docs/` or the release assets and serve the three side by side.
+See [Parallelism in the browser](parallel-browser.md).
 
 In Node the bridge also serves the engine's **batched reads** in parallel:
 when a query needs a set of ranges at once — the dictionary terms a result

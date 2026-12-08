@@ -875,7 +875,7 @@ self.onmessage = function (e) {
   // engine would be a page nobody could reason about. The threaded engine reads
   // with synchronous XHR from every pool thread, so it replaces the Asyncify
   // reader rather than adding to it.
-  const THREADS_AUTO_MAX = 4;
+  const THREADS_AUTO_MAX = 2;
   function threadsDecision() {
     if (state.threadsMode === "off") return { use: false, why: "single thread (the default; Settings, Threads, turns the pool on)" };
     if (state.threadsFailed) return { use: false, why: "the threaded engine did not start: " + state.threadsFailed };

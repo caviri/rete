@@ -11,14 +11,21 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   the engine (`docs/rete_wasm_threads.js`, `_bg.wasm`, `_worker.js`; built by
   `scripts/build_wasm_threads.sh`, which `scripts/build_wasm.sh` runs with the others) runs
   grouped queries (`GROUP BY` and the aggregates) and batch reach on a pool of Web Workers
-  over one shared memory. The playground can use it (Settings, Threads, off by default: on the
-  measured workloads the pool did not beat one thread) on a cross-origin isolated page, and
-  says which engine runs and why; the default page stays single-threaded and `file://`-able. The JS client takes
-  `init({ threads })` in a Web Worker and reports `engineInfo()`. A local `File` and the
-  dictionary decode never fan out (their reads are bound to one thread). Needs the pinned
-  nightly (`scripts/wasm_nightly_pin.sh`) and a page served with COOP and COEP; Node is
-  not supported. A new gate tier, `bash tests/gate/gate.sh --threads`, checks that both
-  engines return identical results. See [Parallelism in the browser](docs/parallel-browser.md).
+  over one shared memory. It is off by default: the playground uses it only when Settings,
+  Threads asks for it on a cross-origin isolated page, and says which engine runs and why;
+  the default page never requests a threaded file and stays single-threaded and
+  `file://`-able. The JS client takes `init({ threads })` in a Web Worker and reports
+  `engineInfo()`; the npm package does not carry the threaded files. A local `File`, the
+  dictionary decode and a query with a `SERVICE` block never fan out. Needs the pinned nightly
+  (`scripts/wasm_nightly_pin.sh`) and a page served with COOP and COEP; Node is not
+  supported. It has its own small-block allocator (`crates/rete-wasm/src/slot_alloc.rs`):
+  with the system allocator's single lock a second thread made a grouped scan slower, not
+  faster (`COUNT` per group over 5 million triples, in memory: 124 ms on one thread, 219 on
+  two, 812 on four); with it the same query takes 100, 45 and 51 ms, and over HTTP a grouped
+  query is 20 to 35 percent faster on two threads (memory peaks about a quarter higher). A new gate tier,
+  `bash tests/gate/gate.sh --threads`, checks that both engines return identical results,
+  `SERVICE` (an endpoint and a second `.rete`), streamed rows and Cypher included.
+  See [Parallelism in the browser](docs/parallel-browser.md).
 
 - **A memory-bounded build can be stopped and resumed.** `rete build --memory-budget-mb N` with an output file keeps its spill and a `state.json` of checkpoints (each sealed chunk, the merge, the remap, each permutation, the quad, text, label and card stages); SIGTERM/SIGINT or any error stops it with exit code 75 and prints the command that continues it. `--resume` continues and writes the same bytes as an uninterrupted build (apart from the build record); `--discard-spill` starts over; `--no-checkpoint` keeps the old behaviour. A changed input, option or state version is refused, naming the field. On 20 M triples at 512 MiB checkpointing took 126 s against 114 s and the spill peak was 494 MiB against 457 MiB. A stop inside the remap or the final write repeats that stage; inside the dictionary merge it loses at most two minutes of merging. See [the CLI reference](docs/cli.md).
 

@@ -233,7 +233,7 @@ export function init(source = null, options = null) {
 }
 
 /** The auto thread count never goes above this (docs/parallel-browser.md says why). */
-const THREADS_AUTO_MAX = 4;
+const THREADS_AUTO_MAX = 2;
 
 // Why the threaded engine cannot run here, or "" when it can.
 function threadsUnavailable(node) {

@@ -6,9 +6,9 @@
 //! query allocates a couple of small blocks per row (measured: 2.0 million
 //! allocations for a `COUNT` over a million rows, 4.3 million for `SUM`/`AVG`,
 //! 9.4 million for a three-pattern join), so a second thread did not share the
-//! work, it queued for the lock: the same query took 130 ms on one thread, 316 on
-//! two and 554 on four. Giving the small blocks their own lists (this file) took
-//! those to 95, 43 and 34 ms. See `docs/parallel-browser.md`.
+//! work, it queued for the lock: the same query took 124 ms on one thread, 219 on
+//! two and 812 on four (bytes in memory). Giving the small blocks their own lists (this file) took
+//! those to 100, 45 and 51 ms. See `docs/parallel-browser.md`.
 //!
 //! How it works.
 //! - A request of at most [`MAX_SMALL`] bytes (alignment at most 16) is rounded up
