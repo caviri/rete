@@ -1448,14 +1448,9 @@ fn run_limited<T>(
 ) -> Result<T, SparqlError> {
     let limits = opts.limits;
     let f = || lower::with_surface(opts.quoted_triple_syntax, f);
-    // Limits stop a query by unwinding; `wasm32` aborts on panic, so a limited
-    // query is refused there rather than run without its protection.
-    #[cfg(target_arch = "wasm32")]
-    if !limits.is_unlimited() {
-        return Err(SparqlError::Unsupported(
-            "query limits are not available on wasm32",
-        ));
-    }
+    // A time limit with no clock to read (wasm32 before `guard::set_clock`) cannot
+    // be kept: refused, not run unprotected.
+    crate::guard::supports(&limits).map_err(SparqlError::Unsupported)?;
     match crate::guard::with_limits(limits, f) {
         Ok(r) => r,
         Err(e) => Err(SparqlError::Budget(e)),

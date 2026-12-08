@@ -494,8 +494,8 @@ where
         for acc in accs.iter_mut() {
             acc.update(ctx, &r);
         }
-        if groups.len().is_multiple_of(1024) {
-            crate::guard::rows_held(groups.len());
+        if groups.len().is_multiple_of(1024) && crate::guard::rows_held(groups.len()) {
+            break;
         }
         if groups.len() > max_groups {
             return None;

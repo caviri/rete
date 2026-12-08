@@ -149,7 +149,9 @@ pub(super) fn run_block(remote: &Rete, iri: &str, query: &str) -> Result<Vec<Bin
     }
     match out {
         Ok(QueryOutput::Select(_, mut rows)) => {
-            crate::guard::rows_held(rows.len());
+            // The nested run held these under its own limits; a stopped outer
+            // query discards them at its boundary.
+            let _ = crate::guard::rows_held(rows.len());
             crate::service::isolate_blank_nodes(&mut rows, &scope_tag(iri));
             Ok(rows)
         }
@@ -276,7 +278,9 @@ pub(super) fn join<'q>(
     let mut head: Vec<Row> = Vec::new();
     let mut keys: HashSet<Key> = HashSet::new();
     let exhausted = loop {
-        crate::guard::check();
+        if crate::guard::check() {
+            break false;
+        }
         if keys.len() >= cap {
             break false;
         }
@@ -412,8 +416,7 @@ impl BoundJoin<'_> {
             keys.push(key);
             rows.push(row);
         }
-        crate::guard::check();
-        if rows.is_empty() {
+        if crate::guard::check() || rows.is_empty() {
             return;
         }
         // The rows that can match: nothing is asked for the others.
@@ -452,7 +455,9 @@ impl BoundJoin<'_> {
             }
         }
         for (row, key) in rows.into_iter().zip(keys) {
-            crate::guard::check();
+            if crate::guard::check() {
+                break;
+            }
             let mut matched = false;
             if !self.has_blank(&key) {
                 let cands: Vec<usize> = if key.iter().all(Option::is_some) {
@@ -478,7 +483,7 @@ impl BoundJoin<'_> {
                 self.out.push_back(row);
             }
         }
-        crate::guard::rows_held(self.out.len());
+        let _ = crate::guard::rows_held(self.out.len());
     }
 }
 
