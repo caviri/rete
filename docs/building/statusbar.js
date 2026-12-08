@@ -68,6 +68,7 @@ export function initStatusbar() {
     if (st === 'weather') txt = t('Graph: weather');
     else if (st === 'land') txt = t('Graph: land');
     else if (st === 'all') txt = t('Graph: house, services, weather and land merged');
+    else if (st === 'analysis') txt = t('Graph: house, services and analyses');
     else if (st === 'session' || st === 'allsession') { const s = ses(); txt = (st === 'session' ? t('Graph: session · {triples}', { triples: tri(s && s.built ? s.triples : null) }) : t('Graph: merged + session')) + (stale() ? ' · ' + t('stale') : ''); }
     else txt = g ? (g.combined ? t('Graph: house + services · {triples}', { triples: tri(g.triples) }) : t('Graph: house only · {triples}', { triples: tri(g.triples) })) : t('Graph: not loaded yet');
     put($('stGraph'), 'graph', txt);

@@ -174,6 +174,11 @@ export async function delegatedTools() {
   const out = [];
   try { const m = await import('./signals-ui.js'); if (m.webmcpTools) out.push(...m.webmcpTools()); } catch (e) { console.warn('[building] the signals tools did not load', e && e.message); }
   try { if (app.reservoir && app.reservoir.webmcpTools) out.push(...app.reservoir.webmcpTools()); } catch (e) { console.warn('[building] the reservoir tools did not load', e && e.message); }   // reservoir.js: get_reservoir, run_reservoir
+  try { const m = await import('./wind-tools.js'); out.push(...m.windTools()); } catch (e) { console.warn('[building] the wind tools did not load', e && e.message); }   // wind-tools.js: run_wind, get_wind ... (loads the simulation only when called)
+  try { const m = await import('./equations-tools.js'); out.push(...m.equationsTools()); } catch (e) { console.warn('[building] the equations tools did not load', e && e.message); }   // equations-tools.js: list_equations, get_equation, equations_for_result; app.equations loads on first use
+  try { const m = await import('./bridges-tools.js'); out.push(...m.bridgesTools()); } catch (e) { console.warn('[building] the thermal bridge tools did not load', e && e.message); }   // bridges-tools.js: list_bridges, run_bridge, bridge_results (loads the model only when called)
+  try { const m = await import('./fea-materials-tools.js'); out.push(...m.feaMaterialsTools()); } catch (e) { console.warn('[building] the material tools did not load', e && e.message); }   // fea-materials-tools.js: get_material_properties, set_material_property
+  try { const m = await import('./fea-tools.js'); out.push(...m.feaTools()); } catch (e) { console.warn('[building] the structure tools did not load', e && e.message); }   // fea-tools.js: list_analyses, run_structure, get_structure_results, structure_materials_used
   try { const m = await import('./yearview-ui.js'); if (m.yearTools) out.push(...m.yearTools()); } catch (e) { console.warn('[building] the year tools did not load', e && e.message); }
   return out;
 }

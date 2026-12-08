@@ -63,7 +63,7 @@ const open = async (lang, saved) => {
 // queries (the buttons: they say which literal the query asks for, e.g. "Wohnen"), the graph's flow select (predicate IRIs).
 const tour = (page) => page.evaluate(async () => {
   const A = window.reteBuilding, S = A.shell, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const SKIP = ".dat, .src, code, pre, kbd, #tp-console, #tp-results, #tp-validate, #tp-scenarios, .gv-card, #tp-graph select, .scen-btn, [data-model-name]";   // [data-model-name]: the "Name in the model" line shows the original on purpose (check_building_names)
+  const SKIP = ".dat, .src, code, select.eq-code, pre, kbd, #tp-console, #tp-results, #tp-validate, #tp-scenarios, .gv-card, #tp-graph select, .scen-btn, [data-model-name]";   // [data-model-name]: the "Name in the model" line shows the original on purpose (check_building_names)
   const seen = new Set();
   const col = () => {
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;

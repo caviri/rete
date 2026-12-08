@@ -204,7 +204,9 @@ Rules the audit enforces on top of that:
 and de, wide and at 390 px, and visits every surface: all rail panes with their folded sections, every bottom tab, every menu and submenu, the palette with a few
 searches, settings, the four About sections, each tour step, an inspector for each kind of element and device, the context menus (door, wall, device, garden item,
 terrain), the scenario editor, the terminal help, first person with every instrument and its screen text, the Simulate panels, the list of commands with their
-disabled reasons, the notices the safe commands raise and the log. Every text, `title`, `aria-label`, `placeholder` and `<option>` that shows up is judged once, on the
+disabled reasons, the notices the safe commands raise and the log. On a desktop window it also drives the analysis panes with a result in them (`_analysis_panes.mjs`:
+Structure solved with its 3D legend, two Bridges sections solved, Wind finished at low resolution with its tables, one equation open, a material card with a changed value),
+and `check_building_names.mjs` reads the same panes for names of the data in the wrong language. Every text, `title`, `aria-label`, `placeholder` and `<option>` that shows up is judged once, on the
 surface where it first appears.
 
 Static findings: S1 a `t()` literal without an es or de text; S3 a translation equal to its English source (the legitimately equal words are in `UNITS` and `COGNATES`,
@@ -586,6 +588,287 @@ The cellar holds a designed water reservoir for the house (data 2026-12-07, sect
 - **In the scenarios.** The bypass valve and the drain cock rest closed on purpose (`props.normallyClosed`): the pure scenario model counts them from that state, like the page, and counts the bypass as affected when the mains are cut (the data's sets do). With the pump's supply cut and the bypass closed, `valve-main` is dead, so the whole cold-water side is affected.
 - **Simplifications.** Any open tap draws the 3 m3/h peak; the pressure is 4.0 bar at rest and 3.25 bar while the pump runs, not a real pressure cycle.
 - **API and WebMCP.** `app.reservoir`; tools `get_reservoir`, `run_reservoir`. Test: `check_building_reservoir.mjs`.
+
+## Analysis panes
+
+Four rail entries hold the analyses: **Structure** (`structure`, the finite element model of the load-bearing structure), **Bridges** (`bridges`, 2D heat conduction on junctions),
+**Wind** (`wind`) and **Equations** (`equations`, every formula the page computes with, from the graph). Thermal bridges have their own entry because the Thermal panel is the room
+model of a day and a junction is a different model with its own inputs; the equations have their own entry because they belong to every model of the page, not to one pane.
+The rail now has thirteen entries: on a desktop it scrolls when the window is short, on a phone eight are in view and the bar scrolls sideways (nothing was dropped).
+
+Conventions the analysis modules share (structure, bridges, wind):
+
+- **Mount point.** Each pane is in `building.html` with a `.pane-head` and one body element: `#feaSec` (structure), `#bridgeSec` (bridges), `#windSec` (wind), `#eqSec` (equations). A module fills its
+  body the first time its pane opens: `shell-init.js` imports `structure-ui.js`, `bridges-ui.js`, `wind-ui.js` or `equations-ui.js` then and calls its `openStructurePane(body)`, `openBridgesPane(body)`,
+  `openWindPane(body)` or `openEquationsPane(body)` (called again on every opening: return early when the pane is built). Nothing of an analysis is imported or allocated at boot. `wind-ui.js` is a placeholder for its owner to replace.
+- **Strings.** `i18n/analysis.js` has the rail labels and the texts of structure, bridges and equations; `i18n/wind.js` is the wind pane's pack (both are in `PACKS`).
+- **Vocabulary.** Terms: `an:` = `https://w3id.org/rete/cad/analysis#` (`fea/analysis.ttl`, labels and comments in en, es, de). Instances of this house (models, runs, members, load cases, results):
+  `ax:` = `https://w3id.org/rete/cad/fzk-haus/an/`, with a prefix per module in the local name (`ax:fea-...`, `ax:tb-...`, `ax:wind-...`). Equations and their symbols: `eqn:` = `https://w3id.org/rete/cad/equations/`.
+  Reused as they are: `prov:`, `qudt:`, `unit:`, `quantitykind:`, `sosa:`, `bot:`, and the house's and the services' own IRIs for the things a result is about.
+- **A run** is a `prov:Activity` and an `an:Run`: `ax:<module>-run-<n>` with `prov:startedAtTime`, `prov:endedAtTime`, `an:solver` (name and version as text), `an:inputHash`, `an:status` (`verified`, `unverified`, `failed`),
+  `prov:used` every input it read (the model `ax:<module>-model`, each overridden input, each `eqn:` equation it evaluates), `prov:wasAssociatedWith ax:page`. A result is a `sosa:Observation` and an `an:Result` with
+  `sosa:hasFeatureOfInterest` (the member, section or facade, which links to the building element with `an:idealises`), `sosa:observedProperty`, `sosa:hasSimpleResult`, `qudt:unit`, `prov:wasGeneratedBy` the run, and `an:byEquation` the
+  equation that produced it. A value the user changed is an `an:Override` (`an:ofInput`, `an:defaultValue`, `an:value`) that the run `prov:used`. Everything simulated carries `an:simulated true`.
+- **The analysis graph.** `analysis-graph.js` owns `app.analysis`: `registerPart(id, () => ntriplesText)` adds a module's triples, `touch(id)` marks them changed, `nt()`, `stats()`, `graph()`. The Queries store `analysis` is the house and
+  services graph, the tracked `fea/analysis.rete` and every registered part in one store, rebuilt when a part changed and someone asks. Keep a part small: summaries and per-member or per-facade results, never one node per mesh node.
+- **Equations.** One Turtle file per owner in `docs/building/fea/`: `equations.ttl` (structure, heat conduction, materials, loads), `equations-page.ttl` (the page's older models), `equations-wind.ttl` (the wind model: its owner fills it).
+  `fea/build.sh` builds all of them with the ontology and the material table into the tracked `fea/analysis.rete`; `check_building_fea_static` fails when the tracked file is not what the sources build. The pattern, with every term in `fea/analysis.ttl`:
+
+  ```turtle
+  eqn:wall-u-value a an:Equation ;
+    rdfs:label "Thermal transmittance of a layered wall"@en , "..."@es , "..."@de ;
+    rdfs:comment "..."@en , "..."@es , "..."@de ;
+    an:latex "U = \\frac{1}{R_{si} + \\sum_j d_j/\\lambda_j + R_{se}}" ;
+    an:contentMathml """<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><eq/><ci>U</ci><apply><divide/><cn>1</cn><apply><plus/><ci><msub><mi>R</mi><mi>si</mi></msub></ci><apply><sum/><bvar><ci>j</ci></bvar><apply><divide/><ci><msub><mi>d</mi><mi>j</mi></msub></ci><ci><msub><mi>λ</mi><mi>j</mi></msub></ci></apply></apply><ci><msub><mi>R</mi><mi>se</mi></msub></ci></apply></apply></apply></math>""" ;
+    an:domain an:HeatConduction ;                       # the model family (a class of fea/analysis.ttl)
+    an:implementedIn "fea/heat2d.js solveHeat()" ;       # the module and function that really computes it
+    an:assumption "one-dimensional steady flow, homogeneous layers"@en , "..."@es , "..."@de ;
+    an:validity "..."@en , "..."@es , "..."@de ;        # the range it holds in, when there is one
+    dcterms:source "EN ISO 6946" ;                      # only when certain that the source says this
+    an:hasSymbol eqn:wall-u-value.U , eqn:wall-u-value.R_si , eqn:wall-u-value.d_j , eqn:wall-u-value.lambda_j , eqn:wall-u-value.R_se , eqn:wall-u-value.j ;
+    an:output eqn:wall-u-value.U .
+  eqn:wall-u-value.lambda_j a an:Symbol ;
+    an:symbol "λ_j" ; an:latexSymbol "\\lambda_j" ; rdfs:label "thermal conductivity of layer j"@en , "..."@es , "..."@de ;
+    qudt:hasQuantityKind quantitykind:ThermalConductivity ; qudt:unit unit:W-PER-M-K ;
+    an:role "input" ;                                   # input, output, constant, parameter or index
+    an:valueFrom <https://w3id.org/rete/cad/sys#lambda> ;   # the property whose value in the graph feeds this symbol, where one exists
+    an:value 0.035 .                                    # only for a constant or a fixed parameter of the code
+  ```
+  Rules a check enforces (`check_building_fea_static`): an equation has `an:latex`, `an:contentMathml`, labels and comments in en, es and de, `an:implementedIn` naming a file that exists, at least one output and
+  a symbol node for every identifier; a symbol has `an:symbol`, a label in three languages, `an:role`, and (unless its role is `index`) a quantity kind and a unit that are in the list of QUDT terms the check carries.
+  The formula is **strict content MathML** in this subset: `apply`, `eq`, `approx`, `lt`, `gt`, `leq`, `geq`, `plus`, `minus`, `times`, `divide`, `power`, `root` (with `degree`), `exp`, `ln`, `log` (with `logbase`),
+  `sin`, `cos`, `tan`, `arcsin`, `arccos`, `arctan`, `abs`, `min`, `max`, `sum` and `int` (with `bvar`, `lowlimit`, `uplimit`), `diff` and `partialdiff` (with `bvar`, `degree`), `piecewise` (`piece`, `otherwise`), `and`, `or`,
+  `vector`, `matrix`, `matrixrow`, `transpose`, `ci`, `cn`, `pi`, `exponentiale`, `infinity`, and `csymbol` for a named function that is none of these. An identifier with a subscript is
+  `<ci><msub><mi>R</mi><mi>si</mi></msub></ci>` and its symbol node has `an:symbol "R_si"` (base, underscore, subscript; a superscript label `^`): the check matches every `ci` to a symbol of the equation.
+  The page turns the content MathML into presentation MathML and lets the browser draw it (`fea/mathml.js`); the LaTeX is for people who copy the formula.
+  A run says `prov:used eqn:wall-u-value`; a result says `an:byEquation eqn:wall-u-value`. The Equations pane lists what `SELECT` finds; the inspector shows the equation of a selected result with the current values of its symbols.
+
+## Equations (`equations-ui.js`)
+
+The Equations pane lists every `an:Equation` of the tracked `fea/analysis.rete` (all the sources of `fea/build.sh`: the finite element analyses, the page's older models, the wind model). Each entry shows the label and the
+model family (`an:domain`) in the page language and the formula drawn with native MathML (`fea/mathml.js` turns the content MathML into presentation MathML; there is no new library). A search box, a filter by model family and one by
+module (the first word of `an:implementedIn`) narrow the list; a counter says how many equations and symbols are shown. Opening an entry shows the meaning, the model family, the module and function that compute it, the source
+(only when the graph has one: otherwise it says that the formula is what the code computes), a button that copies the LaTeX, the table of symbols (symbol, meaning, quantity kind, unit, role, supplied by, value), the assumptions and the
+validity, and "Used by": the runs of this session that `prov:used` it (read from the store `analysis`, built when the entry opens) and the other equations that share a quantity kind with one of its symbols. A symbol with an
+`an:valueFrom` has a link that runs "where does this value come from" (every thing of the graph that carries that property, on the store `analysis`, shown in the Results tab); its value is the one of the selected thing when
+the thing carries the property (or its material class does), else the range of the values the graph holds, and the cell says which. An equation whose `an:implementedIn` is a test or a check is marked as a textbook formula used only as a check.
+
+- **Add an equation:** write it in the pattern of "Analysis panes" (`fea/equations*.ttl`), run `bash docs/building/fea/build.sh`, nothing else: the pane, the tools and the queries read the graph. A symbol gets its current value only through `an:valueFrom`
+  (a property of the graph) or `an:value` (a constant of the code).
+- **For other panes (the inspector):** `app.equations.card(resultIri | [equationIris], { values, context })` returns a DOM node at once (it has `.ready`) with the formula and one line per symbol with its meaning, quantity kind, unit and
+  current value: `values` is `{ symbolName: number }` for what the caller computed, `context` is `{ element, material, run }` (IRIs) the graph values are read for. A result is an `an:Result` with `an:byEquation`, or a run (then the equations it used).
+  Also `app.equations.list(opts)`, `get(iri)`, `forResult(x)`, `resolve(symbol, context)`, `show(iri)` (opens the pane on one equation). `app.equations` exists from boot as a stand-in that loads `equations-core.js` on first use.
+- **Files:** `equations-core.js` (the API), `equations-ui.js` (the pane), `source-text.js` (the words around a cited standard, in the page language), `equations-tools.js` (WebMCP `list_equations`, `get_equation`, `equations_for_result`), `i18n/equations.js`. Five ready queries are in `examples.js` (category Equations, store `analysis`): equations used by the latest run, where a result
+  value comes from, all equations that use thermal conductivity, equations by model family, symbols without a graph property. The Validate tab has one more shape set, "Equations and analyses" (`fea/shapes.ttl` on the store `analysis`).
+- **Limits:** a symbol's value is read by one query per property and is only as good as the graph: a symbol with no property says so ("set by the model code"); the quantity kinds and units are shown by their QUDT names (no QUDT labels in the file);
+  "used by" lists runs only after an analysis of this session wrote one; the first open of an entry builds the `analysis` store (about a second). Check: `check_building_fea_equations.mjs`.
+
+## Structure results view (`fea-view.js`)
+
+The 3D result view of the structural analysis (simulated: a linear small-strain model for illustration, not a design check). `initFeaView()` defines `app.feaView`; it needs a finished run of `app.fea`.
+`show(opts)`, `update(opts)`, `hide()`, `dispose()`; `opts` = `{setId, quantity, scale | 'auto', ghost, diagram: null | 'N' | 'V' | 'M', diagramScale, reactions, members, plates, quality, xray, range}`.
+
+- **What is drawn.** Members as one merged mesh of rectangular tubes of their real section along the deformed centreline (`frameDeformed`, the exact beam curve, 4 points per frame element), slabs as one
+  mesh from the shell nodes (displaced by `scale` times `u`), the undeformed model as low-opacity lines (members, slab outlines, wall feet), N/V/M ribbons (ordinate scaled so the largest is 0.8 m, times `diagramScale`;
+  M is drawn on the tension side), reaction arrows (soil springs and fixed nodes summed per 1 m cell, length by force, the three largest named in the legend), and a yellow outline of the selected member or slab.
+- **Quantities.** Members: `disp`, `w`, `N` (signed), `V`, `M` (largest of the two planes, per frame element), `sigma`, `utilisation`. Slabs: `disp`, `w`, `mx`, `my`, `mxy` (signed), `vm` (= `sigma`, von Mises of the worse face), `utilisation`.
+  A type without the quantity is grey. Sequential quantities use a cividis-like map, signed ones a blue-white-orange map symmetric about 0 (both colour-blind safe). `legend()` / `renderLegend(el)` give title, unit, min, max and a note; the bar is
+  mounted by itself in `#feaLegend`. Stress-like ranges are clipped at the 99.5th percentile and the note says so. `scale: 'auto'` makes the largest displacement about 0.4 m.
+- **Cost.** Nothing exists while the layer is off: no geometry, no pickable, no listener on the canvas, nothing in the scene (checked: draw calls, triangles, geometries and scene children after `hide()` equal those before `show()`).
+  While on at most 6 draw calls (members, slabs, ghost, diagram, reactions, selection). `stats()` = `{drawCalls, triangles, vertices, bytes}`. The scale slider only rewrites positions. `quality: 'low'` (the default on a phone) uses 3 points per element and 4 stations per diagram.
+- **Probing.** The layer registers no pickables (that would fly the camera to its box at each click). While shown it listens to the canvas: a click whose ray meets a member or slab nearer than the first visible element of the house emits
+  `app.emit('feapick', {kind, id, setId, point, values})` and outlines the entity; any other click reaches the house as before. Section cuts apply (the materials carry the shared planes); `xray: true` turns the house x-ray on while the layer is shown.
+  Also `entityAt(point3, tol)`, `select(id | null)`, `probe(hit)`.
+- **Limits.** Section orientation is not rotated with the deformation (the tubes keep their undeformed axes); member ends are open; the diagram of a member is drawn in one plane (the one with the larger ordinate); the selection outline is a 1 px line.
+  Strings are in `i18n/structure.js`.
+
+## Material analysis properties (`fea-materials-ui.js`)
+
+The block "Analysis properties" shows, for a material that has an analysis class, the numbers the structural and thermal analyses take for it. It is labelled simulated and assumed: nothing in it is measured or product data.
+It is in the Materials panel (the card of a material, after Properties) and in the inspector of an element whose material has a class (a rafter shows timber, a slab concrete).
+
+- **Reading it.** The assumed class comes first, with its reason and a chip: *from the data* when the services file names it, *assumption* when it is this page's guess. Then one row per property (E, G, nu, density, conductivity, specific heat, strengths, the stiffness factor of concrete):
+  value, unit and an origin chip: *data* (density, conductivity and specific heat come from the services data, and the row says whether that file calls them typical, assumed or read from the IFC), *standard value* (the tabulated value of a named class; only
+  these rows show a source), *typical* and *assumption* (no citation), *derived* (G from E and nu). Below: the simplification of the class (timber used along the grain only, uncracked concrete, masonry as one homogeneous material), the other classes one can choose,
+  and "Used by" when `app.fea.usage(materialId)` exists.
+- **Changing a value.** Type a positive number in a row, or pick another class; Reset is per row, per material and for all. "What you changed" lists each override with its default and new value. A change applies to the next run of the analyses; runs already made keep their values.
+- **The record.** Each override is an `an:Override` of the part `fea-materials` of the analysis graph (`an:onMaterial`, `an:ofInput`, `an:defaultValue`, `an:value`, `qudt:unit`, time, `an:simulated true`) and is gone after Reset. Ready queries (category Cross-graph):
+  "Material properties used by the analyses and where they come from" and "What did I override in the material properties" (store `analysis`). Tools: `get_material_properties`, `set_material_property` (`fea-materials-tools.js`).
+- **Load.** `fea-materials-tools.js` is imported at page start and only registers the inspector provider and the two tools. `fea-materials.js` and the `.rete` table load the first time a material card or an inspected element needs them. Strings: `i18n/feamaterials.js`.
+- **Adding a material or a class.** Edit `fea/materials.ttl` (the class and its property values with `an:origin`, or `an:assumedClass` and `an:alternativeClass` for a material of the data), then run `bash docs/building/fea/build.sh`. Nothing in the UI changes.
+- **Limits.** Only the properties in the table can be changed; the surface resistances of the thermal sections are not in the block. A class change drops the values typed for the old class. Overrides are kept for the session, not saved.
+
+## Thermal bridges (`bridges-*.js`)
+
+SIMULATED: 2D steady conduction on sections cut from the services data, for illustration, not a building physics design check. Four sections, all cut through the south wall (`Wand-Ext-ERDG-4`) away from its openings:
+`wall-plain` (the build-up `bu-wall-ext` layer by layer), `slab-edge` (the ground-floor wall on the cellar ceiling slab, with the floor build-up, the plinth insulation, the cellar wall and a 2 m soil block),
+`window` (a plan section through the jamb of EG-Fenster-4: wall, timber frame, glazing) and `cellar` (the cellar wall meeting the floor slab on its blinding, in a soil block 1.5 m beside and below).
+Each says where it is cut (plane origin, axes, extent in house metres) and which elements it idealises (`an:idealises`, the IFC guids or the `sys` ids).
+
+- **Files.** `bridges-model.js` (pure: the sections, the grid, the evaluation; runs in node), `fea/bridges.js` (the closed-form relations the equations name), `bridges-run.js` (parameters, overrides, the worker, the cache per input hash,
+  the analysis graph part `bridges`, `app.bridges`), `bridges-ui.js` (the pane), `bridges-paint.js` (the field on a canvas), `bridges-view.js` (the 3D plane), `bridges-tools.js` (`list_bridges`, `run_bridge`, `bridge_results`).
+- **Formulation.** Rectilinear grid with a line at every interface (cells per interval 2, 4, 8, 16 and a largest cell 4 cm to 5 mm for refinement 1 to 4, soil graded), bilinear Q4 cells, films as Robin edges (`R` from the film table of
+  `fea-materials.js`: 0.13 wall, 0.17 downwards, 0.04 outside), fixed temperature on the far soil edges, adiabatic cuts. U of a plain stack `1 / (Rsi + sum d/lambda + Rse)`; a position with block and mortar joints takes the
+  area-weighted lambda as the page does. `L2D = Phi / (Ti - Te)` with Phi the heat flow through the room's (or the cellar's) boundaries. `psi = L2D - sum U_i l_i (Ti - T_i) / (Ti - Te)` over the plain parts with internal lengths,
+  T_i the temperature on their other side (the factor is 1 with one indoor and one outdoor temperature, EN ISO 10211). `fRsi = (Tsi,min - Te) / (Ti - Te)` from a second solve with the film `mould` (0.25 m2K/W): an indicator, not a mould or
+  condensation assessment, the threshold (0.70) is a typical value you set; it is not given where Ti and Te differ by less than 5 K or for the cellar.
+- **Inputs.** Indoor 20 C (the page's typical room), outdoor the weather now or the data's design temperature (-12 C), cellar air 12 C (assumed, as the data's text says), ground 10.55 C (assumed, `10.5 + 0.3 (mean - 10.5)` of `thermal.js`
+  with the monthly means of the data). Conductivity is the catalogue's; typing another value is an override (through `fea-materials.js` for the materials its table maps, otherwise kept by the pane), used by the next run and written
+  to the graph as `an:Override` with the default; the run `prov:used` it.
+- **Idealised.** The window frame position (the data has none: outer part of the block layer, no insulation return), glazing as a solid whose conductivity gives Ug (an assumption of the data), no spacer or cavities, the aluminium share of the
+  frame dropped; the 5 mm between the cellar ceiling slab and the membrane filled with lean concrete; the plinth insulation stops at -0.20 m as in the data; no insulation or tanking on the cellar walls (none in the data); soil as a gravelly
+  sand with the catalogue's assumed lambda; psi of `slab-edge` counts only the heat from the room air (the cellar's loss is not in it); psi of `cellar` depends on the size of the soil block.
+- **Graph.** Per run `ax:tb-run-<n>` (`an:Run`, `prov:Activity`; solver `heat2d.js`, input hash, status `verified` only when the conservation error is below 1e-9 and the plain wall equals the page's U to 1e-9), the model
+  `ax:tb-model-<section>` (`an:HeatConductionModel`), the section `ax:tb-section-<section>` (`an:Section2D`, `an:cutsElement`, `an:idealises`, `an:atPlane`), boundary conditions, parameters, and the results (`sosa:Observation`, `an:Result`
+  with `an:uValue`, `an:L2D`, `an:psiValue`, `an:minSurfaceTemperature` with its point, `an:fRsi`, `an:heatFlowPerLength`, unit, `an:byEquation`). Ready queries: "Junctions by psi", "Minimum inner surface temperature and fRsi by junction".
+- **3D.** "Show in 3D" puts a textured plane where the section is cut (off by default; no mesh, texture or material exists while it is off; at most 2 draw calls; clipped by the section tool like the house; never ray-tested).
+  It sits inside the wall: use a section cut or x-ray.
+- **Add a section.** Write a `secXxx(ctx, params)` in `bridges-model.js` that returns the rectangles (u0, u1, v0, v1, material, lambda), the boundaries, `classify` (which boundary each exposed face has), the reference reservoir, the plain parts,
+  the plane and the elements, add its id to `SECTION_IDS` and a title, a note and the strings to `bridges-ui.js` and `i18n/bridges.js`.
+- **Verification** (`check_building_fea_bridges_model.mjs`, node; `check_building_fea_bridges.mjs`, browser; default values, refinement 3):
+
+  | check | result |
+  |---|---|
+  | plain wall U from the heat flow against the page's `thermalOf` | 0.291630 against 0.291630, relative difference 3e-13 (the data's declared computed value is 0.292) |
+  | flux conservation, every section, refinements 1 to 4 | below 2e-12 |
+  | psi of the plain wall | 0 (below 1e-9) at every refinement |
+  | psi, plain parts 0.5 m longer | slab edge 4.8e-4, window 5e-6, cellar 7.5e-4 (relative change, limit 1e-3) |
+  | psi at refinements 1, 2, 3 (4), W/(m K) | slab edge 0.1786, 0.1767, 0.1758 (0.1754); window 0.1494, 0.1314, 0.1209 (0.1162); cellar 0.7861, 0.7859, 0.7858 (0.7857) |
+  | minimum inner surface temperature, fRsi (Ti 20, Te -12 C) | wall 18.79 C, 0.930; slab edge 17.43 C, 0.891; window 11.05 C, 0.618; cellar 11.60 C, not given |
+  | time at refinement 3 in node (two solves and the plain wall run) | wall 55 ms (782 cells), slab edge 300 ms (12,726), window 37 ms (2,430), cellar 29 ms (5,467) |
+
+  The window's psi converges slowly (a corner singularity where the frame meets the glazing: -12 %, -8 %, -4 % between levels); the page's default is refinement 3. These are values of the model, not of the building.
+- **Limits.** 3D corners, moisture, thermal mass, convection and radiation in cavities, the spacer, fixings and mortar joints as bridges; the sections are one position each of the south wall, not every junction of the house.
+
+## Structure (FEA) (`structure-ui.js`, `fea-run.js`, `fea-model.js`, `fea/`)
+
+SIMULATED. A linear, small-strain static finite element model of the load-bearing structure, derived from the house graph and solved in the browser, in a Web Worker. It is for illustration: it is **not** a structural design check (no partial safety factors, no stability or buckling, no cracked stiffness, no connection design, no dynamics, no second-order effects). The pane (rail entry Structure) runs it, shows the results, the 3D view (`fea-view.js`, a layer that is off by default) draws them, and the whole analysis is written to the analysis graph (`app.analysis`, store "House + services + analyses" in the SPARQL tab).
+
+- **What is modelled** (`fea-model.js describeStructure`): the four slabs (cellar floor, cellar ceiling, ground slab, upper slab) as flat MITC4 shell plates; the load-bearing walls as lines of vertical springs between the slabs (a wall is a support here, not a shell: its stiffness along its length is what matters for the load path, and a shell wall would need openings meshed); the cellar columns, the cellar downstand beams, the ridge beam (`First`), the eaves purlins, the rafters, collar ties, posts, trimmers and the four steel braces as 3D Timoshenko frame members with their real rectangular sections; the roof joints as pinned bearings (three translation springs, twist held); the ground under the cellar floor as Winkler springs, the XPS under the ground slab as springs; the foundation is the soil bed. 29 elements of the data are not modelled and each says why (`desc.notModelled`, shown in the pane).
+- **Elements** (`fea/frame3d.js`, `fea/shell.js`, `fea/sparse.js`, `fea/fem.js`): 12-dof frame with Timoshenko shear and releases by static condensation, exact fixed-end forces and exact N, V, M and deflection between the ends; 24-dof flat shell (MITC4 transverse shear, Wilson-Taylor Q6 membrane, a small drilling penalty), locking free; springs and pinned links; direct envelope Cholesky on the diagonally scaled matrix with the better of four orderings, `pcg` as a check. A mechanism is reported with the node, its coordinates, the weakest mode and the members attached.
+- **Loads** (`desc.loads`, each item says where it comes from): G1 self weight = density of the material (from the services data) x volume of the graph element, applied to the member that idealises it, so the model weighs exactly what the graph says (checked in every run); G2 permanent loads that are not structure (floor finishes from the build-ups, walls that bear nothing, lintels and wall heads, ring beams, the stair; the list of items in the pane says each one); Q imposed floor load; S snow on the roof (projected on the plan). Combinations: characteristic G + Q + S and ultimate 1.35 G + 1.5 Q + 1.5 psi0 S (EN 1990 fundamental combination, as inputs for illustration). Values are inputs in the pane and are labelled data, standard factor or assumption. The wind pressures of the wind analysis can be added as a case through `nodalNearest` items of the description (not wired in the pane).
+- **Materials** (`fea-materials.js`, `fea/materials.ttl`): E, G, nu, strengths come from the tracked table (assumed class per material, each value with unit, origin and source only where certain); density from the services data. Simplifications are stated per class (timber used along the grain only, concrete uncracked, masonry as one homogeneous material). A value or a class can be changed in the Materials panel; the change is an `an:Override` in the graph and the next run uses it. Runs already made keep their values.
+- **Results and the graph**: displacements, member end forces and N, V, M diagrams, slab moments and stresses, wall foot forces, reactions. Utilisation is the largest normal stress over the characteristic strength of the material class (an indicator). A run is a `prov:Activity` (`ax:fea-run-<n>`: solver, input hash, status verified or unverified, tolerances, parameters, the overrides and the equations it used). A result is a `sosa:Observation` per member and set (utilisation, N, M, V, stress, deflection), per slab (deflection, moment, utilisation, cracking indicator), per wall (force per metre) and per load case (total applied load and total reaction). The mesh is one summarised node; the full field stays in memory (and is the export of the 3D layer). Ready queries: members by utilisation, support reactions against the total load, which building elements the most stressed member represents, what changed between two runs, the parameters of each run. The equations of every result are in `fea/equations.ttl` and the Equations pane.
+- **Where the time goes** (default mesh 0.3 m: 11,825 nodes, 70,950 unknowns, 10,345 shells, 1,209 frames, 6,129 springs): meshing 40 ms, assembly 170 ms, ordering 50 ms, factor 11 s, six solves 0.7 s, recovery 1.5 s, about 14 s in the worker; the factor holds 24.4 million numbers (195 MB), the result sets about 40 MB. The same inputs are not solved again (cache by input hash); a cancel is seen within 100 ms.
+
+**Verification** (`check_building_fea_kernel.mjs`, no browser; `check_building_fea.mjs`, the page):
+
+| Test | Result |
+|---|---|
+| Cantilever tip deflection P L3 / 3EI, tip rotation, Timoshenko P L / G As, torsion T L / G J, axial P L / EA | 1e-15 relative |
+| The same cantilever along a 3D diagonal | 1e-13 |
+| Simply supported beam, 5 q L4 / 384 EI and q L2 / 8; fixed-fixed beam | 1e-14 |
+| Portal frame against an independent planar stiffness-method solver (sway, beam load, rotation) | 2e-15 |
+| Hinge in a beam: moment 0; a hinge between two pins: reported as a mechanism with its node | exact |
+| Membrane and bending patch tests on a skewed five-element patch | 6e-16 and 2e-15 |
+| Shell element: symmetric, rank 18 of 24 (six rigid modes), rigid motion carries no energy | 1e-16 |
+| Simply supported plate, thick (a/t = 20) against the Reissner-Mindlin Navier series: 4x4, 8x8, 16x16 meshes | 2.3 %, 0.53 %, 0.13 % |
+| The same, thin (a/t = 100) against Navier: observed order | 2.3 to 2.5 (locking free) |
+| Clamped plate centre deflection 0.00126 p a4 / D | 0.29 % |
+| Slab on four columns: self weight = rho g V, reactions = loads, direct and pcg solutions | 1e-10, 1e-13 |
+| 1D multilayer wall = analytic R sum (thermal kernel) | 2e-14 |
+| House, every case and combination: global equilibrium, residual, strain energy against work | 2e-6 worst (relative), 1e-10, 4e-12 |
+| House: self weight of the model against density x volume of the graph | 2e-15 |
+
+Plausible values of the house run (default parameters, ultimate combination): largest displacement 65 mm at the east end of the roof (rafters at about L/110 to L/130 under the factored load), slab deflections 5 mm, cellar floor moment 141 kNm/m with a cracking indicator of 4 (the uncracked section is assumed; it would crack), ridge beam `First` at a utilisation of 1.8 (43 MPa against 24 MPa bending strength of the class), reactions 7,938 kN against 7,938 kN applied, the whole structure weighs 4,544 kN. These come from a model with the assumptions above and are not findings about the real FZK-Haus.
+
+**Limits.** Linear and small strain; flat shells with a drilling penalty; walls are springs, not shells; no timber orthotropy across the grain, no creep or load duration; concrete uncracked; masonry homogeneous; eccentricities between the roof members are ignored except the pinned arms at the bearings; the ground is Winkler springs that also take tension; no foundation settlement; the combination factors are inputs, not a code check. Not modelled: 29 small elements (listed with their reasons in the pane).
+
+**How to add** a material or class: edit `fea/materials.ttl` and run `bash docs/building/fea/build.sh`. A load case: add items to `desc.loads` in `fea-model.js` with their source and origin; `fea/mesh.js` has the case of each item kind. An equation: the pattern above, in `fea/equations.ttl`. A WebMCP tool: `fea-tools.js` (`list_analyses`, `run_structure`, `get_structure_results`, `structure_materials_used`).
+
+## Wind (`wind*.js`, `i18n/wind.js`, `fea/equations-wind.ttl`)
+
+SIMULATED: a real three-dimensional flow of the wind round the house, computed in the browser, shown in 3D, with its equations and results as linked data. It is a coarse, illustrative large-eddy-style
+run at a much lower effective Reynolds number than real wind: it shows the pattern of the flow and relative pressures, not a wind-engineering assessment. The layer is **off by default**: nothing of it is
+imported at boot except `wind-tools.js` (the WebMCP tools and the ready queries), the Wind pane imports the simulation when it opens, and no worker, grid, ray test or mesh exists until Run is pressed.
+With the layer off the default view draws the same calls (122, budget 134) and holds the same memory; `reset` takes everything away again.
+
+| Module | Owns |
+| --- | --- |
+| `wind-solver.js` | the lattice Boltzmann solver: D3Q19, BGK collision, Smagorinsky closure, bounce-back walls, slip, inlet and outlet faces, porous cells; typed arrays only, no DOM |
+| `wind-voxel.js` | the grid aligned with the wind and the voxelising of triangles (a closed shell, flood fill from outside, leak detection and thickening), ellipsoids and oriented boxes, porous or solid |
+| `wind-model.js` | units of the lattice, the logarithmic inflow, the schedule of a run, the readings of a field (probe, Cp one cell outside a surface) |
+| `wind-runner.js`, `wind-worker.js` | the run as messages: a module Web Worker, or the page's own thread in slices of 60 ms when workers are missing |
+| `wind-scene.js`, `wind-surface.js` | what the run reads of the page (the IFC triangles, the crowns, the fence, the rooms) and the pressure on the outside of the house: pieces of at most 0.65 m, groups (facade, roof plane, window, door, element), mean Cp and Pa |
+| `wind.js`, `wind-ui.js`, `wind-view.js`, `wind-colors.js` | the controller and `app.wind`, the pane, the 3D layer (skin, streamlines, tracers, cut plane with arrows, the garden at 1.5 m, the box, the probe marker), the colour maps (viridis for speed, RdBu for Cp: both colour-blind safe) |
+| `wind-graph.js`, `wind-tools.js` | the run as RDF (a part of the analysis graph), the tools `run_wind`, `get_wind`, `get_wind_cp`, `get_wind_pressures`, `probe_wind`, `set_wind_view` and five ready queries |
+
+**Method.** A lattice Boltzmann solver, because it is local and explicit (no pressure solve, no matrix), second order accurate with the simplest wall rule, and fast on plain typed arrays: about
+14 million cell updates per second on one thread. D3Q19 with BGK collision and the Smagorinsky subgrid closure (`tau` from the non-equilibrium momentum flux, `Cs` 0.14), molecular `tau0` 0.508. There is
+only this CPU path (the checks run on software GL); no GPU path was built. The grid follows the wind: its x axis is the way the wind blows, so a new direction is a new voxelisation and a new run, and a change
+of speed only rescales (see below). The box is 2.2 house heights upstream, 5 downstream, 2 on each side and 2.2 above the ridge (the blockage is higher than the guidelines for wind engineering say;
+a smaller box was tried and moved the mean Cp of the cube by 0.1, so this is the least that held). Faces: inlet with the logarithmic profile `U(z) = U10 ln((z + z0) / z0) / ln((10 + z0) / z0)` (z0 0.3 m, a garden with scattered trees and houses:
+ASSUMPTION, selectable from 0.03 to 1 m), outlet at the free-stream pressure, top and sides free-slip, the floor free-slip too (the ground's friction is in the inflow profile, a frozen boundary layer),
+the house and the stairwell-free terrain at the pad level as no-slip walls. One lattice velocity stands for the wind speed at 10 m (`u_L` 0.07, Mach about 0.12), so a cell is `h` metres, a step `h u_L / U10` seconds and
+a pressure `rho_air (U10 / u_L)^2 (rho - 1) / 3` pascal.
+
+**What is in the grid.** The IFC elements as they are drawn now (18,000 triangles: walls, slabs, roof, windows, doors; the stair and railings inside are swallowed by the solid), the 8 trees and 34
+shrubs of the land layer as porous ellipsoids (drag `k = Cd a / 2`, `Cd` 0.2, leaf area density 1.2 per metre in leaf, 0.25 bare by the day's phenology, 0.8 for a shrub: typical values) and the 93 fence sections as
+a screen of loss coefficient 1.5 over one cell (ASSUMPTION, about half open). Left out: trunks (thinner than a cell), the terrain relief (under 0.3 m: the floor is the pad level), the pergola, the
+terrace furniture, the pool and the outside cellar stairwell (below grade), the PV modules and the weathervane. The shell is closed by flood fill from outside; when it leaks (a window left open, a gap of
+more than a cell) it is thickened by one cell at a time (twice at most) until the rooms stay solid: the pane says how often. A window is a surface of the house: nothing flows through it.
+
+**Resolution and time** (the `low`, `medium` and `high` cells of 0.8, 0.5 and 0.4 m; measured in the Playwright container on one thread; 10 convective times of spin-up, then 10 of averaging, a convective time `T*` being the house height over the wind at that height):
+
+| Resolution | Cell | Grid (wind from 251 degrees) | Cells | Step | Run (20 T*) | Worker memory | Page heap | Effective Re |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| low | 0.8 m | 82 x 54 x 28 | 123,984 | 10 ms | 30 s | 26 MB | 228 MB | 187 |
+| medium | 0.5 m | 120 x 80 x 40 | 384,000 | 30 ms | 153 s | 78 MB | 290 MB | 301 |
+| high | 0.4 m | 150 x 100 x 50 | 750,000 | 54 ms | 353 s | 149 MB | 368 MB | 378 |
+
+**Why the default is low.** The first answer should come in about half a minute on any machine, a phone included (low is the only level a phone allows: its grid cap is 450,000 cells), and the pattern it shows (windward facade pressed, leeward facade and roof sucked, the strongest garden wind at the corners) is the same at medium and high: the facade means move by under 0.1 in Cp between the levels. Medium takes about 2.5 minutes and high about 6, so they are the user's choice, in the pane, for a run that is to be looked at longer. The auto-downgrade of the page's own quality can step in while a run takes the cores; that is the page's rule, not the simulation's.
+
+The box and so the cell count depend on the wind direction (the grid follows it). One wind direction is one run; the same run serves every wind speed. The numbers are of a shared machine (other containers running), so a quiet one is faster.
+
+
+**Results.** Velocity (streamlines, tracer particles released upwind and moved at the real speed times `max(1, 6 / U10)`, arrows on a cut plane that moves: horizontal, along or across the wind, speed or speed against the
+undisturbed wind or Cp), the speed at 1.5 m over the garden (and the ratio to the undisturbed logarithmic wind at that height: the usual speed-up ratio), the pressure coefficient `Cp = (p - p_inf) / (1/2 rho U_H^2)`
+painted on the house (blue suction, red pressure, one cell outside the surface, `U_H` the wind at the ridge height) with per-facade, per-roof-plane, per-window and per-element means, the probe (a click: speed, the
+direction it comes from, pressure in Pa, Cp, height, speed against the undisturbed wind). The values are instantaneous while the flow develops and **means over the averaging window** after the spin-up; the pane says which.
+Reduced motion: the tracers stand still, the streamlines show the flow, and nothing is drawn while it rests. The flow is computed at one effective Reynolds number (a lattice property, reported by the run: a few hundred to
+a few thousand; real wind round a house is about 10,000 times higher), so Cp is the same for every speed of one direction: **a change of speed rescales the pressures (by the speed squared) and the velocities at once, a turn of
+more than 5 degrees makes the result stale** (and starts a new run when "Run again when the wind turns" is on). The wind is the weather's (`app.weather.now()`, speed at 10 m and the direction it comes from, the site's north
+applied) by default, or set by hand (an override in the graph); below 0.05 m/s there is no flow.
+
+**Couplings.** `app.wind.pressures()` returns the mean pressure in Pa of every facade, roof plane, window and door (and element) with `referenceDynamicPressurePa` and `referenceHeightM`: for the FEA lead's wind load
+case. `app.wind.useInAir(true)` (a checkbox in the pane, off by default and labelled) gives `air.js` the mean pressure of each opening in place of `q Cp` of its table (`app.air.setWindPressures(map)`, `windOverride()`);
+off, the air model and its checks are as before; reset puts it back.
+
+**Linked data.** The run is a `prov:Activity` and `an:WindRun` (`ax:wind-run-N`) in the analysis graph (`wind-graph.js`, the store `analysis`): the parameters as QUDT quantity values (`an:windSpeedAt10m` M-PER-SEC, the
+direction, `an:windRoughnessLength`, `an:windCellSize`, the box, `an:windTimeStep`, the steps and the averaging window, `tau0`, `Cs`, the effective Reynolds number), where the wind came from (the weather's
+`wx:prop-wind-speed` and the day's observation, or two `an:Override`s), the building elements and garden items it voxelised (`an:windVoxelises`), results as `sosa:Observation` + `an:Result` (`an:WindMeanPressureCoefficient`,
+`an:WindMeanWindPressure` in Pa, the reference dynamic pressure, the strongest garden wind with `an:windAtX`, `an:windAtY`) about the house's own IRIs (windows, doors) and about `ax:wind-surface-*` (facades and roof planes, with
+`an:windConsistsOf` their elements), `an:byEquation` and `prov:used` the equations, `an:simulated true`, `an:status unverified` (no measurement exists to compare this run with; the method is verified by the solver check). Only
+the last run is kept; under 2,000 triples, no cell is a node: `app.wind.exportField()` (the pane's button) downloads the whole field as one JSON (float32 in base64: speeds in m/s, pressure in Pa, the solid mask, the grid frame).
+`fea/equations-wind.ttl` holds the 17 equations the solver really computes (collision, forcing, drag, equilibrium, projection, density, velocity, pressure, viscosity, Smagorinsky, bounce-back, inflow profile,
+dynamic pressure, Cp, speed-up, time step, effective Reynolds number), each with LaTeX, strict content MathML, assumptions, validity, symbols with QUDT kind and unit, a source only where it is certain (Qian,
+d'Humieres and Lallemand 1992; Guo, Zheng and Shi 2002; Smagorinsky 1963; Hou et al. 1996; Ladd 1994) and `an:implementedIn` the function. Ready queries (Queries panel, "Wind"): facades and roof planes by mean Cp, windows on
+the windward side, where the pedestrian-level wind is strongest, the parameters of the last run, the equations it used; they run on the `analysis` store after a run. `app.wind = { state(), conditions(), setConditions(), start(), run(),
+pause(), resume(), reset(), results(), pressures(), windowPressures(), probe(p), show(), summary(), exportField(), useInAir(), formulas(), view(), viewStats(), memory(), constants }`, event `wind`.
+
+**Verification.** `check_building_wind_solver.mjs` (node, no browser): 
+
+| Test | Result |
+| --- | --- |
+| mass in a closed box with a moving lid | relative drift 1.1e-10 (double), 1.4e-8 (single) |
+| plane Poiseuille flow against the parabola, 8, 16, 32 cells | relative L2 error 1.1e-2, 2.8e-3, 7.0e-4: order 2.00 |
+| lid-driven cavity, Re 100, against the solver's own 96-cell solution (no published table: see below) | deviation of the 32 and 64 cell solutions 0.011 and 0.0023 of the lid speed (ratio 4.9); the vortex is there |
+| wall-mounted cube in a boundary layer, 6, 9, 12 cells to its side | stagnation Cp against the dynamic pressure at its height 0.98, 0.92, 0.97; mean windward Cp 0.55, 0.56, 0.52; roof -0.43, -0.47, -0.47; sides -0.38, -0.44, -0.43; leeward -0.29, -0.28, -0.27; a bubble behind it (mean u down to -1.3, -1.7, -2.0 m/s at 5 m/s); side asymmetry at most 0.009; mass flux out / in 1.001 |
+| the same field for 5 and 20 m/s | identical lattice fields; pressure x16.000, speed x4.000; two runs bit-identical; zero wind: zero flow |
+| stability | z0 0.03, 0.3 and 1 m: finished, largest lattice speed 0.09 to 0.104 |
+| voxeliser | a closed box of triangles is solid inside at 0, 30, 45 and 90 degrees (volume 1.2 to 1.24 times the true one: the shell takes every cell a surface touches); a box with a wall missing is detected as a leak (1,824 cells) |
+| a gable house of triangles, wind from the west and from the south | west wall +0.44 and south wall +0.52, the opposite and side walls and both roof planes negative; the pattern turns with the wind |
+
+The cavity has no published benchmark in it on purpose: the reference values of Ghia, Ghia and Shin (1982) could not be read from a source here, and numbers quoted from memory are not a benchmark. The check compares the 32 and 64 cell solutions with the solver's own 96 cell one and asks that the error falls with the grid and that the primary vortex is there; it says so in its notes. Poiseuille flow, whose answer is analytic, is the independent test of the wall and force terms. The numbers above are assertions in `tests/gate/checks/check_building_wind_solver.mjs`.
+
+`check_building_wind.mjs` (browser, low resolution): off by default and the default draw calls; a run from the pane's own Run button in a worker; progress, legend with units, Cp skin, streamlines, tracers; windward facade
+positive and highest, leeward and roof negative, windows on both sides; a second direction turns the pattern; the same inputs give identical numbers; doubling the speed multiplies the pressures by 4 with no new run;
+zero wind; the probe by a real click; SPARQL on the analysis store returns the numbers the pane shows (facades, windows, parameters with units, the equations, the strongest garden wind, overrides); the tools;
+the air model unchanged unless asked; reduced motion; reset back to the default draw calls; Spanish and German; a phone; memory, step time and run time bounds; no page errors.
+
+**Limits.** The effective Reynolds number is far below real wind, the wake and the suction on the roof and the leeward side are therefore only as good as a laminar-turbulent compromise at 0.4 to 0.8 m cells; the
+walls are a staircase (volume grown by up to a cell on each side); the weather's speed is a mean, there are no gusts; one direction needs one run; no thermal buoyancy, no rain, no snow drift; the house is closed
+(open windows are not in the flow); nothing is calibrated to a measurement of this house; typical values (roughness, drag, leaf area) are assumptions.
 
 ## Air: CO2 and wind (`air.js`, `i18n/air.js`)
 

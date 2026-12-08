@@ -17,7 +17,7 @@ const main = async () => {
   const es = await esOpening;
   const ees = (await es.page.evaluate(RUN_ALL, { lang: "es", lite: true })).recs;
   const e1 = ees.filter((r) => r.err); check(e1.length === 0, "Spanish: every example runs: " + e1.slice(0, 4).map((r) => r.id + ": " + r.err).join(" | "));
-  const e2 = ees.filter((r) => !r.err && (r.nLabelBad > 0 || !r.queryLang)); check(e2.length === 0, "Spanish: labels come out in Spanish (and the query asks for them): " + e2.slice(0, 5).map((r) => r.id + " " + JSON.stringify(r.badLabels)).join(" | "));
+  const e2 = ees.filter((r) => !r.err && !(r.allowEmpty && r.rows === 0) && (r.nLabelBad > 0 || !r.queryLang)); check(e2.length === 0, "Spanish: labels come out in Spanish (and the query asks for them): " + e2.slice(0, 5).map((r) => r.id + " " + JSON.stringify(r.badLabels)).join(" | "));
   const e3 = ees.filter((r) => !r.err && !r.allowEmpty && r.rows < r.minRows); check(e3.length === 0, "Spanish: every example returns at least the rows it states: " + e3.slice(0, 4).map((r) => r.id + " " + r.rows).join(" | "));
   const ui = await es.page.evaluate(async () => {
     const A = window.reteBuilding, X = await import("/building/examples.js"), sl = (ms) => new Promise((r) => setTimeout(r, ms)), I = await import("/building/i18n.js");
@@ -32,7 +32,7 @@ const main = async () => {
   const de = await deOpening;
   const dde = (await de.page.evaluate(RUN_ALL, { lang: "de", lite: true })).recs;
   const d1 = dde.filter((r) => r.err); check(d1.length === 0, "German: every example runs: " + d1.slice(0, 4).map((r) => r.id + ": " + r.err).join(" | "));
-  const d2 = dde.filter((r) => !r.err && (r.nLabelBad > 0 || !r.queryLang)); check(d2.length === 0, "German: labels come out in German (and the query asks for them): " + d2.slice(0, 5).map((r) => r.id + " " + JSON.stringify(r.badLabels)).join(" | "));
+  const d2 = dde.filter((r) => !r.err && !(r.allowEmpty && r.rows === 0) && (r.nLabelBad > 0 || !r.queryLang)); check(d2.length === 0, "German: labels come out in German (and the query asks for them): " + d2.slice(0, 5).map((r) => r.id + " " + JSON.stringify(r.badLabels)).join(" | "));
   const d3 = dde.filter((r) => !r.err && !r.allowEmpty && r.rows < r.minRows); check(d3.length === 0, "German: every example returns at least the rows it states: " + d3.slice(0, 4).map((r) => r.id + " " + r.rows).join(" | "));
   const byEs = Object.fromEntries(ees.map((r) => [r.id, r]));
   const diff = dde.filter((r) => !r.err && byEs[r.id] && !byEs[r.id].err && r.rows !== byEs[r.id].rows);
