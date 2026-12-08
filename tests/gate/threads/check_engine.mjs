@@ -160,6 +160,90 @@ async function main() {
     }
     await call(T, "setThreads", { n: THREADS });
 
+    // --- query limits armed, on both engines -------------------------------------
+    // The playground arms limits on every query, so a visitor who turns Threads on
+    // must still get the pool. First: generous limits change no byte of any answer
+    // and a query that fanned out without limits fans out with them (lazily, and
+    // from bytes in memory). Then: each limit, spent on the threaded engine with
+    // the whole pool, stops the query with the engine's own named error, never a
+    // partial answer, and leaves the page and the pool working.
+    const GENEROUS = { maxRowsHeld: 1e9, maxFetchBytes: 1e12, timeoutMs: 3600000, maxResultRows: 1e9 };
+    const within = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${what}: no answer in ${ms} ms (a worker is stuck?)`)), ms))]);
+    const attempt = (key, cmd, args) => within(call(key, "attempt", { cmd, args }), 120000, `${key} ${cmd}`);
+    let shardedLimited = 0;
+    for (const mode of ["query", "mem"]) {
+      for (const [name, q] of CORPUS) {
+        const base = await call(S, mode, { url: ev, q });
+        const free = await call(T, mode, { url: ev, q });
+        const a = await call(S, mode, { url: ev, q, limits: GENEROUS });
+        const b = await call(T, mode, { url: ev, q, limits: GENEROUS });
+        same(`limits armed (${mode}): ${name}: the default engine answers as without limits`, a.out, base.out);
+        same(`limits armed (${mode}): ${name}: the threaded engine answers as the default engine`, b.out, a.out);
+        t.equal(`limits armed (${mode}): ${name}: the default engine never fans out`, a.sharded, 0);
+        t.equal(`limits armed (${mode}): ${name}: it fans out exactly when it does without limits`, b.sharded > 0, free.sharded > 0);
+        if (b.sharded > 0) shardedLimited++;
+      }
+    }
+    report.limitsArmed = { sharded: shardedLimited };
+    t.ok("limits armed: queries really ran on the pool", shardedLimited > 0);
+
+    // Spent limits, on the threaded engine and (the same names) on the default one.
+    const GROUPS = CORPUS[1][1];       // 97 groups
+    const MANY = CORPUS[18][1];        // many groups per slice: partial aggregates of thousands
+    const JOIN = CORPUS[4][1];
+    const stillWorks = async (label) => {
+      // The pool is not stuck and the page is usable: the same worker fans out again, and the answers are right.
+      const r = await within(call(T, "query", { url: ev, q: GROUPS }), 120000, `${label}: the pool after a stopped query`);
+      const want = await call(S, "query", { url: ev, q: GROUPS });
+      same(`${label}: the next query is right`, r.out, want.out);
+      t.ok(`${label}: the pool still fans out`, r.sharded > 0);
+      t.deepEqual(`${label}: no page error`, pageErrors, []);
+    };
+    const trips = [
+      ["rows held", "maxRowsHeld", { maxRowsHeld: 500 }, MANY],
+      ["result rows", "maxResultRows", { maxResultRows: 3 }, GROUPS],
+    ];
+    for (const [label, option, limits, q] of trips) {
+      const a = await attempt(S, "query", { url: ev, q, limits });
+      const b = await attempt(T, "query", { url: ev, q, limits });
+      t.ok(`${label}: the default engine stops with the named error`, a.error && a.error.name === "BudgetExceededError" && a.error.budget === option, JSON.stringify(a));
+      t.ok(`${label}: the threaded engine stops with the same error`, b.error && b.error.name === "BudgetExceededError" && b.error.budget === option && b.error.limit === a.error.limit, JSON.stringify(b));
+      t.ok(`${label}: no result came back with it`, !b.r);
+      await stillWorks(`after ${label}`);
+    }
+    // The fetch limit: half of what a cold run of the query reads. (Each run opens the file afresh.)
+    const cold = async (key, limits) => {
+      await call(key, "open", { url: ev });
+      return attempt(key, "query", { url: ev, q: JOIN, limits });
+    };
+    const full = await cold(T, null);
+    t.ok("fetched: the cold query reads something", full.r && full.r.bytes > 100000, JSON.stringify(full).slice(0, 200));
+    const half = Math.floor(full.r.bytes / 2);
+    const fa = await cold(S, { maxFetchBytes: half });
+    const fb = await cold(T, { maxFetchBytes: half });
+    t.ok("fetched: the default engine stops at half of what it reads", fa.error && fa.error.budget === "maxFetchBytes" && fa.error.limit === half, JSON.stringify(fa).slice(0, 300));
+    t.ok("fetched: the threaded engine stops at half of what it reads", fb.error && fb.error.budget === "maxFetchBytes" && fb.error.limit === half && fb.error.reached > half, JSON.stringify(fb).slice(0, 300));
+    await call(T, "open", { url: ev });
+    await stillWorks("after fetched");
+    // The time limit: a third of what the query takes on the pool.
+    await call(T, "open", { url: ev });
+    const warm = await call(T, "query", { url: ev, q: JOIN });
+    const ta = await attempt(S, "query", { url: ev, q: JOIN, limits: { timeoutMs: 1 } });
+    const tb = await attempt(T, "query", { url: ev, q: JOIN, limits: { timeoutMs: Math.max(1, Math.floor(warm.ms / 3)) } });
+    t.ok("time: the default engine stops with the named error", ta.error && ta.error.budget === "timeoutMs", JSON.stringify(ta).slice(0, 300));
+    t.ok("time: the threaded engine stops with the named error", tb.error && tb.error.budget === "timeoutMs", JSON.stringify(tb).slice(0, 300));
+    await stillWorks("after time");
+    // Several stops in a row on one pool, and a query that is fine in between.
+    for (let i = 0; i < 5; i++) {
+      const r = await attempt(T, "query", { url: ev, q: MANY, limits: { maxRowsHeld: 500 } });
+      t.ok(`repeated stop ${i + 1}: still the named error`, r.error && r.error.budget === "maxRowsHeld", JSON.stringify(r).slice(0, 200));
+    }
+    await stillWorks("after repeated stops");
+    // The same from bytes in memory.
+    const mr = await attempt(T, "mem", { url: ev, q: MANY, limits: { maxRowsHeld: 500 } });
+    t.ok("rows held (memory): the threaded engine stops with the named error", mr.error && mr.error.budget === "maxRowsHeld", JSON.stringify(mr).slice(0, 200));
+    await stillWorks("after memory");
+
     // --- a local File: bound to the worker that holds it, so never split ----
     const localUrl = "rete-local:1/ev.rete";
     for (const key of [S, T]) {
