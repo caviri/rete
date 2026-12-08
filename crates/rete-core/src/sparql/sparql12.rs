@@ -135,6 +135,7 @@ pub(super) fn translate(
     })
 }
 
+#[cfg(feature = "rdf12-turtle")]
 /// `SELECT *` projects the variables in the order they first appear in the
 /// query; the SPARQL 1.2 parser spells the projection out in its own order.
 /// Put it back so the columns do not depend on which parser read the query.
@@ -165,6 +166,7 @@ fn restore_select_star(original: &str, printed: String) -> String {
     format!("SELECT {distinct}{}{rest}", vars.join(" "))
 }
 
+#[cfg(feature = "rdf12-turtle")]
 /// Whether the first `SELECT` of `query` (outside strings, IRIs and comments)
 /// is followed by `*` (after an optional `DISTINCT` / `REDUCED`).
 fn top_level_select_is_star(query: &str) -> bool {
@@ -197,6 +199,7 @@ fn top_level_select_is_star(query: &str) -> bool {
     false
 }
 
+#[cfg(feature = "rdf12-turtle")]
 /// Variable names (without `?`/`$`) in order of first appearance.
 fn variables_in_order(query: &str) -> Vec<String> {
     let b = query.as_bytes();

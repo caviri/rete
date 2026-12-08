@@ -16,7 +16,12 @@ const TTL12: &str = concat!(
     ":holder :states <<( :a :b :c )>> .\n",
 );
 
-fn build_ttl(dir: &tempfile::TempDir, name: &str, text: &str, extra: &[&str]) -> std::path::PathBuf {
+fn build_ttl(
+    dir: &tempfile::TempDir,
+    name: &str,
+    text: &str,
+    extra: &[&str],
+) -> std::path::PathBuf {
     let src = dir.path().join(format!("{name}.ttl"));
     std::fs::write(&src, text).unwrap();
     let out = dir.path().join(format!("{name}.rete"));
@@ -63,7 +68,10 @@ fn sparql12_reifiers_and_annotations_are_the_default_query_reading() {
         &format!("{p}SELECT ?c ?w WHERE {{ :a :b ?c {{| :src ?w |}} }}"),
         &[],
     );
-    assert!(out.contains("<http://ex/w1>") && out.contains("<http://ex/w2>"), "{out}");
+    assert!(
+        out.contains("<http://ex/w1>") && out.contains("<http://ex/w2>"),
+        "{out}"
+    );
     // A named reifier is a variable like any other.
     let (out, _) = sparql(
         &f,
@@ -164,7 +172,10 @@ fn results_carry_directions_and_triple_terms_the_sparql12_way() {
         &format!("{p}CONSTRUCT {{ ?h :says ?t }} WHERE {{ ?h :states ?t }}"),
         &[],
     );
-    assert!(out.contains("<<( <http://ex/a> <http://ex/b> <http://ex/c> )>>"), "{out}");
+    assert!(
+        out.contains("<<( <http://ex/a> <http://ex/b> <http://ex/c> )>>"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -193,7 +204,11 @@ fn local_updates_read_sparql12_by_default() {
             .args(extra)
             .output()
             .unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         String::from_utf8(out.stdout).unwrap()
     };
     let out = q("SELECT ?x WHERE { <urn:r> <urn:says> ?x }", &[]);
@@ -203,7 +218,10 @@ fn local_updates_read_sparql12_by_default() {
         &[],
     );
     assert!(out.contains("<urn:b>"), "{out}");
-    let out = q("SELECT ?h WHERE { ?h <urn:states> <<( <urn:a> <urn:p> 1 )>> }", &[]);
+    let out = q(
+        "SELECT ?h WHERE { ?h <urn:states> <<( <urn:a> <urn:p> 1 )>> }",
+        &[],
+    );
     assert!(out.contains("<urn:h>"), "{out}");
     // The opt-out stores a quoted triple as the subject.
     update(
@@ -215,7 +233,10 @@ fn local_updates_read_sparql12_by_default() {
         &["--quoted-triple-syntax", "rdf-star"],
     );
     assert!(out.contains("<urn:d>"), "{out}");
-    let out = q("SELECT ?x WHERE { << <urn:c> <urn:p> 2 >> <urn:says> ?x }", &[]);
+    let out = q(
+        "SELECT ?x WHERE { << <urn:c> <urn:p> 2 >> <urn:says> ?x }",
+        &[],
+    );
     assert!(!out.contains("<urn:d>"), "{out}");
 }
 

@@ -123,6 +123,7 @@ impl FederationSource for CliSource<'_> {
 ///
 /// This is UNION federation (no cross-file joins). Per-source diagnostics go to
 /// stderr.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn federate(
     sources: &[String],
     query: &str,

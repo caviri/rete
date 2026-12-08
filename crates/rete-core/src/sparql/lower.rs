@@ -1600,15 +1600,42 @@ mod tests {
 
     #[test]
     fn rdf_star_lowering_handles_ground_variables_reuse_and_nested_terms() {
+        // RDF-star: a quoted triple is a subject, so `VERSION "1.1"` (by default
+        // `<< >>` is a SPARQL 1.2 reifier).
         for query in [
-            "SELECT * WHERE { << <http://ex/s> <http://ex/p> \"o\" >> <http://ex/a> ?v }",
-            "SELECT * WHERE { << ?s <http://ex/p> ?o >> <http://ex/a> ?v . << ?s <http://ex/p> ?o >> <http://ex/b> ?w }",
-            "SELECT * WHERE { ?s <http://ex/p> ?o . << ?s ?pred ?o >> <http://ex/a> ?v }",
-            "SELECT * WHERE { << << ?s <http://ex/p> ?o >> <http://ex/q> ?inner >> <http://ex/a> ?v }",
+            "VERSION \"1.1\" SELECT * WHERE { << <http://ex/s> <http://ex/p> \"o\" >> <http://ex/a> ?v }",
+            "VERSION \"1.1\" SELECT * WHERE { << ?s <http://ex/p> ?o >> <http://ex/a> ?v . << ?s <http://ex/p> ?o >> <http://ex/b> ?w }",
+            "VERSION \"1.1\" SELECT * WHERE { ?s <http://ex/p> ?o . << ?s ?pred ?o >> <http://ex/a> ?v }",
+            "VERSION \"1.1\" SELECT * WHERE { << << ?s <http://ex/p> ?o >> <http://ex/q> ?inner >> <http://ex/a> ?v }",
         ] {
             let lowered = parse_select(query).unwrap();
             assert!(lowered.star_counter > 0 || matches!(lowered.plan, Plan::Bgp(_)), "{query}");
         }
+    }
+
+    /// An annotation binds its quoted part from the plain pattern next to it:
+    /// `?a ?b ?c {| … |}` is a join on `TRIPLE(?a, ?b, ?c)`, not a cross product
+    /// filtered by `sameTerm`.
+    #[cfg(feature = "rdf12-turtle")]
+    #[test]
+    fn an_annotation_joins_on_the_triple_term_built_from_its_parts() {
+        let lowered =
+            parse_select("SELECT * WHERE { ?a <http://ex/p> ?c {| <http://ex/q> ?v |} }").unwrap();
+        let Plan::Join(left, right) = &lowered.plan else {
+            panic!("not a join: {:?}", lowered.plan);
+        };
+        assert!(
+            matches!(&**left, Plan::Extend(v, FExpr::Func(Builtin::TripleTerm, _), _) if v.starts_with("__qt")),
+            "{left:?}"
+        );
+        assert!(
+            matches!(&**right, Plan::Bgp(p) if p.len() == 2),
+            "{right:?}"
+        );
+        // With nothing plain to bind the parts, the single-BGP lowering stays.
+        let alone =
+            parse_select("SELECT * WHERE { << ?a <http://ex/p> ?c >> <http://ex/q> ?v }").unwrap();
+        assert!(!matches!(alone.plan, Plan::Join(..)), "{:?}", alone.plan);
     }
 
     #[test]

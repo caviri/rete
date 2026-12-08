@@ -724,7 +724,7 @@ mod rdf12 {
 /// RDF-star reading is never substituted in silence.
 #[cfg(not(feature = "rdf12-turtle"))]
 mod rdf12 {
-    use super::{IngestError, IriAudit, RawQuad};
+    use super::{audit_quad, IngestError, IriAudit, RawQuad};
 
     /// RDF/XML 1.1 only: a document that uses a 1.2 construct is refused by the
     /// parser as malformed.
