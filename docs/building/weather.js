@@ -345,4 +345,4 @@ export function initWeather(json) {
   api.stateVariablesRegistered = registerVariables();
   return api;
 }
-export const PRESET_LABELS = { data: 'As in the data', clear: 'Clear', overcast: 'Overcast', rain: 'Rain', snow: 'Snow', fog: 'Fog', heatwave: 'Heat wave', coldsnap: 'Cold snap', storm: 'Thunderstorm' };
+export const PRESET_LABELS = { data: 'As in the data', clear: 'Clear sky', overcast: 'Overcast', rain: 'Rain', snow: 'Snow', fog: 'Fog', heatwave: 'Heat wave', coldsnap: 'Cold snap', storm: 'Thunderstorm' };

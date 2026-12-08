@@ -40,17 +40,30 @@ zoom level" holds end to end.
 
 ## Run it
 
-Build the (standalone) image once, then point it at a `.rete`. It calls the
-rete binary already built at `target/release/rete`, so build that first if you
-haven't (`docker run … rete-dev cargo build --release -p rete-cli`).
+Build the (standalone) image once, then point it at a `.rete`. It calls a Linux
+`rete` binary, which you can take from the CLI image. The last build used
+`wikidata-2025-11-07.rete` (the catalog's `wikidata-100mb`, format `0x08`) with
+rete 0.7.10.
 
 ```sh
 docker build -t rete-graphmap -f experiments/graph-map/Dockerfile experiments/graph-map
+docker create --name rete-bin ghcr.io/caviri/rete-cli:0.7.10
+docker cp rete-bin:/usr/local/bin/rete ./rete && docker rm rete-bin
+curl -LO https://data.graphplaza.com/wikidata-100MB/wikidata-2025-11-07.rete
 
 # from the repo root (mounts the repo so it can read the .rete + the binary):
 docker run --rm -v "${PWD}:/work" -w /work rete-graphmap \
-  data/wikidata-100MB/wikidata.rete -o experiments/graph-map/out
+  wikidata-2025-11-07.rete --rete-bin ./rete -o experiments/graph-map/out
+
+# the topic map reads the same file
+docker run --rm -v "${PWD}:/work" -w /work --entrypoint python rete-graphmap \
+  experiments/graph-map/build_topic_map.py wikidata-2025-11-07.rete \
+  --rete-bin ./rete -o experiments/graph-map/out
 ```
+
+On that file: 4,831 base communities in 3 zoom bands (7, 8, 4,831), a 286 KB
+`graphmap.pmtiles` in 14 s; 153 communities, 12 topics, a 4.1 MB
+`topicmap.pmtiles` in 2.5 min.
 
 Outputs in `out/`:
 
@@ -63,10 +76,11 @@ Outputs in `out/`:
 ### View in the browser
 
 `viewer.html` is a static MapLibre GL page using the `pmtiles://` protocol — no
-build step. Serve the folder and open it:
+build step. Serve the folder and open it. Both map viewers draw a file meter
+(the bytes of the `.pmtiles` fetched so far):
 
 ```sh
-python -m http.server -d experiments/graph-map 8000
+python experiments/graph-map/serve.py 8000      # PMTiles needs Range (206) replies
 # http://localhost:8000/viewer.html         (reads out/graphmap.pmtiles)
 # http://localhost:8000/viewer.html?pmtiles=https://…/graphmap.pmtiles   (remote, range-read)
 ```
@@ -80,7 +94,7 @@ python -m http.server -d experiments/graph-map 8000
 | `--max-base`   | `60000` | cap base communities laid out (keep top-N by connectivity) |
 | `--zoom-pad`   | `2` | extra tile zoom levels past the finest community level (zoom headroom) |
 | `--footprint`  | `55` | half-width (deg) of the centered layout box; smaller ⇒ more zoom-out room |
-| `--rete-bin`   | `./target/release/rete` | rete binary to call |
+| `--rete-bin`   | `./target/release/rete` | rete binary to call (Linux) |
 
 ## What the viewer shows
 

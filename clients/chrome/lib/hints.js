@@ -70,6 +70,8 @@
     return box;
   }
 
-  // globalThis: the same object as window in a page; in Node (clients/mcpb's server) it is where the hints are read
-  globalThis.RetelensHints = { parse, infer, annotate, chips, VIEW_LABEL };
+  // window where there is one, so the other scripts read it as window.RetelensHints: in a Firefox content script globalThis
+  // is not window (a property set on one is not seen on the other); in Chrome and in a page they are the same object.
+  // In Node (clients/mcpb's server) there is no window and it is on globalThis, where the hints are read.
+  (typeof window !== "undefined" ? window : globalThis).RetelensHints = { parse, infer, annotate, chips, VIEW_LABEL };
 })();

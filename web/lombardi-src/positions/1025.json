@@ -1,0 +1,1322 @@
+{
+ "networkId": "1025",
+ "image": {
+  "width": 2000,
+  "height": 1556
+ },
+ "paper": "#ebe8de",
+ "nodes": [
+  {
+   "id": "696",
+   "name": "Space Research Corp - US/Canada -",
+   "x": 517,
+   "y": 388,
+   "type": "Institution"
+  },
+  {
+   "id": "11064",
+   "name": "First Penn Bank - Phila -",
+   "x": 714,
+   "y": 265,
+   "type": "Institution"
+  },
+  {
+   "id": "739",
+   "name": "Volkskas Bank - Pretoria -",
+   "x": 1062,
+   "y": 268,
+   "type": "Institution"
+  },
+  {
+   "id": "744",
+   "name": "Armscor of South Africa - Pretoria -",
+   "x": 1266,
+   "y": 388,
+   "type": "Institution"
+  },
+  {
+   "id": "11066",
+   "name": "Commercial Credit Corp - Canada -",
+   "x": 697,
+   "y": 397,
+   "type": "Institution"
+  },
+  {
+   "id": "11068",
+   "name": "Gerry Bull founder, chmn",
+   "x": 835,
+   "y": 440,
+   "type": "Person"
+  },
+  {
+   "id": "11699",
+   "name": "1980: plead guilty to arms smuggling; 6 months in prison/2",
+   "x": 925,
+   "y": 342,
+   "type": "FinalInfo"
+  },
+  {
+   "id": "11743",
+   "name": "1980: plead guilty to arms smuggling; 6 months in prison/1",
+   "x": 290,
+   "y": 1020,
+   "type": "FinalInfo"
+  },
+  {
+   "id": "11058",
+   "name": "Stanley Pottinger",
+   "x": 527,
+   "y": 192,
+   "type": "Person"
+  },
+  {
+   "id": "11060",
+   "name": "Sterling Cole dir IAEC",
+   "x": 600,
+   "y": 195,
+   "type": "Person"
+  },
+  {
+   "id": "11062",
+   "name": "Robert Bennett",
+   "x": 680,
+   "y": 193,
+   "type": "Person"
+  },
+  {
+   "id": "745",
+   "name": "Col. P.M. Lombard",
+   "x": 1100,
+   "y": 190,
+   "type": "Person"
+  },
+  {
+   "id": "11802",
+   "name": "Deny Zeederberg",
+   "x": 1172,
+   "y": 190,
+   "type": "Person"
+  },
+  {
+   "id": "742",
+   "name": "Piet Smith",
+   "x": 1250,
+   "y": 190,
+   "type": "Person"
+  },
+  {
+   "id": "741",
+   "name": "Cmdt. Piet Marais",
+   "x": 1320,
+   "y": 190,
+   "type": "Institution"
+  },
+  {
+   "id": "11195",
+   "name": "P.W. Botha pm 1978-84",
+   "x": 980,
+   "y": 425,
+   "type": "Person"
+  },
+  {
+   "id": "736",
+   "name": "South African Defense Ministry",
+   "x": 1127,
+   "y": 432,
+   "type": "Institution"
+  },
+  {
+   "id": "11191",
+   "name": "Holden Roberto cmdr. Angolan FNLA",
+   "x": 1085,
+   "y": 500,
+   "type": "Person"
+  },
+  {
+   "id": "737",
+   "name": "Mobutu Sese Seko r. Zaire 1964-",
+   "x": 965,
+   "y": 510,
+   "type": "Person"
+  },
+  {
+   "id": "11184",
+   "name": "P&E Eustice Ltd. - J'berg -",
+   "x": 1128,
+   "y": 527,
+   "type": "Institution"
+  },
+  {
+   "id": "729",
+   "name": "Int'l Signal & Control - Penn -",
+   "x": 1190,
+   "y": 550,
+   "type": "Institution"
+  },
+  {
+   "id": "728",
+   "name": "James Guerin",
+   "x": 1140,
+   "y": 605,
+   "type": "Person"
+  },
+  {
+   "id": "733",
+   "name": "Cementation Engineers - J'berg -",
+   "x": 1038,
+   "y": 575,
+   "type": "Institution"
+  },
+  {
+   "id": "95",
+   "name": "Mark Thatcher",
+   "x": 940,
+   "y": 578,
+   "type": "Person"
+  },
+  {
+   "id": "730",
+   "name": "M.J. Smith",
+   "x": 895,
+   "y": 632,
+   "type": "Person"
+  },
+  {
+   "id": "731",
+   "name": "J. Swart",
+   "x": 1045,
+   "y": 670,
+   "type": "Person"
+  },
+  {
+   "id": "11155",
+   "name": "Atlas Aircraft Corp - So Afr. -",
+   "x": 1000,
+   "y": 713,
+   "type": "Institution"
+  },
+  {
+   "id": "11089",
+   "name": "Frank Nel",
+   "x": 1088,
+   "y": 720,
+   "type": "Person"
+  },
+  {
+   "id": "732",
+   "name": "Steve Adams",
+   "x": 905,
+   "y": 765,
+   "type": "Person"
+  },
+  {
+   "id": "721",
+   "name": "Jacobus Coetzee",
+   "x": 1295,
+   "y": 722,
+   "type": "Person"
+  },
+  {
+   "id": "11178",
+   "name": "Credite Bank - Antwerp -",
+   "x": 1396,
+   "y": 660,
+   "type": "Institution"
+  },
+  {
+   "id": "703",
+   "name": "SIDEM",
+   "x": 1407,
+   "y": 752,
+   "type": "Institution"
+  },
+  {
+   "id": "718",
+   "name": "Commerce Int'l - Brussels -",
+   "x": 1372,
+   "y": 780,
+   "type": "Institution"
+  },
+  {
+   "id": "11173",
+   "name": "Tampella Industries - Helsinki -",
+   "x": 1378,
+   "y": 855,
+   "type": "Institution"
+  },
+  {
+   "id": "11175",
+   "name": "Heckler und Koch - Oberndorf - W Ger",
+   "x": 1378,
+   "y": 940,
+   "type": "Institution"
+  },
+  {
+   "id": "11170",
+   "name": "John Clancey CIA c. 1970s",
+   "x": 1325,
+   "y": 885,
+   "type": "Person"
+  },
+  {
+   "id": "719",
+   "name": "Colet Trading Est. - Liecht -",
+   "x": 1260,
+   "y": 950,
+   "type": "Institution"
+  },
+  {
+   "id": "11166",
+   "name": "1979: target of US Customs probe",
+   "x": 1390,
+   "y": 1100,
+   "type": "FinalInfo"
+  },
+  {
+   "id": "11806",
+   "name": "1981: target of US Customs probe",
+   "x": 1410,
+   "y": 495,
+   "type": "FinalInfo"
+  },
+  {
+   "id": "11125",
+   "name": "1979: target of US Customs probe; co dissolved; paid $100k fine",
+   "x": 360,
+   "y": 500,
+   "type": "FinalInfo"
+  },
+  {
+   "id": "657",
+   "name": "1980: target of US Customs probe",
+   "x": 275,
+   "y": 860,
+   "type": "FinalInfo"
+  },
+  {
+   "id": "11809",
+   "name": "1978: died after mysterious fall down staircase",
+   "x": 1300,
+   "y": 1310,
+   "type": "FinalInfo"
+  },
+  {
+   "id": "708",
+   "name": "Joseph Severin",
+   "x": 1180,
+   "y": 1165,
+   "type": "Person"
+  },
+  {
+   "id": "722",
+   "name": "South African Marine - NY -",
+   "x": 1060,
+   "y": 910,
+   "type": "Institution"
+  },
+  {
+   "id": "11098",
+   "name": "Globus Reitcrai - Hamburg -",
+   "x": 835,
+   "y": 945,
+   "type": "Institution"
+  },
+  {
+   "id": "11093",
+   "name": "Barreros Hermanos Int'l - Barcelona -",
+   "x": 770,
+   "y": 880,
+   "type": "Institution"
+  },
+  {
+   "id": "677",
+   "name": "Canadian Technical Industries",
+   "x": 730,
+   "y": 800,
+   "type": "Institution"
+  },
+  {
+   "id": "676",
+   "name": "Patrick Giles",
+   "x": 635,
+   "y": 830,
+   "type": "Person"
+  },
+  {
+   "id": "724",
+   "name": "Space Capital Int'l - Amsterdam -",
+   "x": 883,
+   "y": 832,
+   "type": "Institution"
+  },
+  {
+   "id": "720",
+   "name": "Sommerset Chemicals - So Afr -",
+   "x": 1293,
+   "y": 808,
+   "type": "Institution"
+  },
+  {
+   "id": "706",
+   "name": "Jack Frost",
+   "x": 1235,
+   "y": 1030,
+   "type": "Person"
+  },
+  {
+   "id": "11148",
+   "name": "FFE Int'l - Belgium -",
+   "x": 1160,
+   "y": 1108,
+   "type": "Institution"
+  },
+  {
+   "id": "707",
+   "name": "Jacques Heymann",
+   "x": 1130,
+   "y": 1030,
+   "type": "Person"
+  },
+  {
+   "id": "11102",
+   "name": "Poudreries Reunis de Belgique - Brussels -",
+   "x": 1010,
+   "y": 1050,
+   "type": "Institution"
+  },
+  {
+   "id": "11112",
+   "name": "H&amp;FI - Belgium -",
+   "x": 963,
+   "y": 1180,
+   "type": "Institution"
+  },
+  {
+   "id": "704",
+   "name": "Colet Trading Est. - Canada -",
+   "x": 805,
+   "y": 1120,
+   "type": "Institution"
+  },
+  {
+   "id": "667",
+   "name": "SRC Int'l - Brussels -",
+   "x": 653,
+   "y": 1135,
+   "type": "Institution"
+  },
+  {
+   "id": "665",
+   "name": "Luis Palacio",
+   "x": 612,
+   "y": 1085,
+   "type": "Person"
+  },
+  {
+   "id": "668",
+   "name": "Paul Rigo",
+   "x": 718,
+   "y": 1075,
+   "type": "Person"
+  },
+  {
+   "id": "666",
+   "name": "Explosives Rio Tinto - Spain -",
+   "x": 730,
+   "y": 1198,
+   "type": "Institution"
+  },
+  {
+   "id": "711",
+   "name": "Saad Gabr",
+   "x": 908,
+   "y": 1115,
+   "type": "Person"
+  },
+  {
+   "id": "712",
+   "name": "Shaul Eisenberg",
+   "x": 815,
+   "y": 1230,
+   "type": "Person"
+  },
+  {
+   "id": "713",
+   "name": "Dov Peleg",
+   "x": 950,
+   "y": 1225,
+   "type": "Person"
+  },
+  {
+   "id": "714",
+   "name": "Yitzhak Rabin",
+   "x": 1073,
+   "y": 1195,
+   "type": "Person"
+  },
+  {
+   "id": "715",
+   "name": "Israel Defense Ministry",
+   "x": 993,
+   "y": 1272,
+   "type": "Institution"
+  },
+  {
+   "id": "11116",
+   "name": "Israel Military Industries - Tel Aviv -",
+   "x": 885,
+   "y": 1310,
+   "type": "Institution"
+  },
+  {
+   "id": "11118",
+   "name": "Eurometaal BV - Holland -",
+   "x": 463,
+   "y": 1025,
+   "type": "Institution"
+  },
+  {
+   "id": "671",
+   "name": "Eurosystems - Brussels -",
+   "x": 647,
+   "y": 970,
+   "type": "Institution"
+  },
+  {
+   "id": "670",
+   "name": "Saudi National Guard",
+   "x": 560,
+   "y": 888,
+   "type": "Institution"
+  },
+  {
+   "id": "11140",
+   "name": "Societe Generale de Belgique - Brussels -",
+   "x": 752,
+   "y": 1022,
+   "type": "Institution"
+  },
+  {
+   "id": "11142",
+   "name": "Gechem - Brussels -",
+   "x": 885,
+   "y": 1040,
+   "type": "Institution"
+  },
+  {
+   "id": "673",
+   "name": "Jean Duronsoy",
+   "x": 770,
+   "y": 965,
+   "type": "Person"
+  },
+  {
+   "id": "660",
+   "name": "Dutch Defense Ministry",
+   "x": 376,
+   "y": 672,
+   "type": "Institution"
+  },
+  {
+   "id": "11123",
+   "name": "SRC/US - N.Tray Vt -",
+   "x": 350,
+   "y": 833,
+   "type": "Institution"
+  },
+  {
+   "id": "11127",
+   "name": "Rodgers Gregory",
+   "x": 455,
+   "y": 905,
+   "type": "Person"
+  },
+  {
+   "id": "11130",
+   "name": "Chamberlain Manufactoring - Scranton -",
+   "x": 403,
+   "y": 965,
+   "type": "Institution"
+  },
+  {
+   "id": "659",
+   "name": "Paragon Holdings - Caymans -",
+   "x": 433,
+   "y": 765,
+   "type": "Institution"
+  },
+  {
+   "id": "725",
+   "name": "Shefford Electronics - Quebec -",
+   "x": 680,
+   "y": 710,
+   "type": "Institution"
+  },
+  {
+   "id": "678",
+   "name": "Klaus Urbatzka",
+   "x": 770,
+   "y": 718,
+   "type": "Person"
+  },
+  {
+   "id": "11085",
+   "name": "Seagrams Corp - Montreal -",
+   "x": 845,
+   "y": 677,
+   "type": "Institution"
+  },
+  {
+   "id": "11081",
+   "name": "EDPER Corp - Canada -",
+   "x": 693,
+   "y": 630,
+   "type": "Institution"
+  },
+  {
+   "id": "679",
+   "name": "Ed Bronfman",
+   "x": 765,
+   "y": 602,
+   "type": "Person"
+  },
+  {
+   "id": "681",
+   "name": "Peter Bronfman",
+   "x": 795,
+   "y": 628,
+   "type": "Person"
+  },
+  {
+   "id": "11079",
+   "name": "Arthur Cockwell",
+   "x": 690,
+   "y": 553,
+   "type": "Person"
+  },
+  {
+   "id": "11077",
+   "name": "Great West Saddlery - Canada -",
+   "x": 590,
+   "y": 533,
+   "type": "Institution"
+  },
+  {
+   "id": "11074",
+   "name": "Arthur D. Little Co. Cambridge Mass",
+   "x": 768,
+   "y": 530,
+   "type": "Institution"
+  },
+  {
+   "id": "685",
+   "name": "Gen. James Gavin",
+   "x": 865,
+   "y": 545,
+   "type": "Person"
+  },
+  {
+   "id": "687",
+   "name": "Jean de Valpine",
+   "x": 780,
+   "y": 497,
+   "type": "Person"
+  },
+  {
+   "id": "688",
+   "name": "Memorial Drive Trust",
+   "x": 670,
+   "y": 497,
+   "type": "Institution"
+  }
+ ],
+ "arcs": [
+  {
+   "s": "11809",
+   "o": "708",
+   "c": [
+    1251,
+    1204
+   ],
+   "fit": 1.0
+  },
+  {
+   "s": "708",
+   "o": "11102",
+   "b": -0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "11806",
+   "o": "744",
+   "c": [
+    1410,
+    405
+   ],
+   "fit": 0.8
+  },
+  {
+   "s": "741",
+   "o": "744",
+   "b": -0.16,
+   "fit": 0.97
+  },
+  {
+   "s": "742",
+   "o": "744",
+   "b": -0.12,
+   "fit": 1.0
+  },
+  {
+   "s": "11802",
+   "o": "744",
+   "b": -0.14,
+   "fit": 1.0
+  },
+  {
+   "s": "745",
+   "o": "744",
+   "c": [
+    1239,
+    276
+   ],
+   "fit": 1.0
+  },
+  {
+   "s": "739",
+   "o": "11064",
+   "b": 0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "11195",
+   "o": "736",
+   "c": [
+    1068,
+    441
+   ],
+   "fit": 0.97
+  },
+  {
+   "s": "736",
+   "o": "744",
+   "b": 0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "737",
+   "o": "11191",
+   "b": 0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "731",
+   "o": "733",
+   "b": 0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "730",
+   "o": "733",
+   "b": 0.12,
+   "fit": 1.0
+  },
+  {
+   "s": "733",
+   "o": "95",
+   "b": -0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "733",
+   "o": "11184",
+   "b": 0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "728",
+   "o": "729",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "11178",
+   "o": "718",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "718",
+   "o": "703",
+   "b": 0.02,
+   "fit": 0.83
+  },
+  {
+   "s": "718",
+   "o": "11175",
+   "b": -0.12,
+   "fit": 1.0
+  },
+  {
+   "s": "718",
+   "o": "11173",
+   "b": 0.0,
+   "fit": 1.0
+  },
+  {
+   "s": "718",
+   "o": "11170",
+   "c": [
+    1360,
+    863
+   ],
+   "fit": 0.9
+  },
+  {
+   "s": "706",
+   "o": "11170",
+   "b": 0.12,
+   "fit": 0.97
+  },
+  {
+   "s": "706",
+   "o": "11148",
+   "b": -0.06,
+   "fit": 0.97
+  },
+  {
+   "s": "11166",
+   "o": "719",
+   "b": 0.26,
+   "fit": 0.79
+  },
+  {
+   "s": "719",
+   "o": "704",
+   "c": [
+    1035,
+    1179
+   ],
+   "fit": 0.96
+  },
+  {
+   "s": "722",
+   "o": "11098",
+   "c": [
+    908,
+    970
+   ],
+   "fit": 1.0
+  },
+  {
+   "s": "721",
+   "o": "744",
+   "b": 0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "721",
+   "o": "724",
+   "b": -0.18,
+   "fit": 0.9
+  },
+  {
+   "s": "707",
+   "o": "706",
+   "b": 0.0,
+   "fit": 0.83
+  },
+  {
+   "s": "707",
+   "o": "724",
+   "b": -0.12,
+   "fit": 0.96
+  },
+  {
+   "s": "707",
+   "o": "11102",
+   "b": -0.1,
+   "fit": 0.97
+  },
+  {
+   "s": "707",
+   "o": "11112",
+   "b": -0.1,
+   "fit": 0.84
+  },
+  {
+   "s": "11148",
+   "o": "11112",
+   "b": -0.08,
+   "fit": 0.88
+  },
+  {
+   "s": "711",
+   "o": "11102",
+   "b": 0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "673",
+   "o": "11142",
+   "c": [
+    780,
+    1024
+   ],
+   "fit": 0.8
+  },
+  {
+   "s": "11140",
+   "o": "11142",
+   "b": 0.02,
+   "fit": 1.0
+  },
+  {
+   "s": "11140",
+   "o": "671",
+   "b": -0.02,
+   "fit": 1.0
+  },
+  {
+   "s": "744",
+   "o": "739",
+   "b": 0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "744",
+   "o": "11191",
+   "b": -0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "744",
+   "o": "11184",
+   "b": -0.08,
+   "fit": 0.97
+  },
+  {
+   "s": "744",
+   "o": "729",
+   "b": -0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "744",
+   "o": "11178",
+   "b": -0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "744",
+   "o": "718",
+   "b": -0.12,
+   "fit": 0.75
+  },
+  {
+   "s": "744",
+   "o": "719",
+   "b": -0.16,
+   "fit": 0.86
+  },
+  {
+   "s": "744",
+   "o": "720",
+   "b": -0.12,
+   "fit": 0.93
+  },
+  {
+   "s": "744",
+   "o": "722",
+   "b": -0.2,
+   "fit": 1.0
+  },
+  {
+   "s": "714",
+   "o": "715",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "715",
+   "o": "11116",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "713",
+   "o": "11116",
+   "b": -0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "712",
+   "o": "711",
+   "b": 0.14,
+   "fit": 0.97
+  },
+  {
+   "s": "712",
+   "o": "11116",
+   "b": 0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "11130",
+   "o": "11123",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "11127",
+   "o": "11123",
+   "b": -0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "11125",
+   "o": "696",
+   "b": -0.2,
+   "fit": 0.75
+  },
+  {
+   "s": "660",
+   "o": "11118",
+   "b": 0.1,
+   "fit": 0.93
+  },
+  {
+   "s": "660",
+   "o": "696",
+   "b": -0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "11118",
+   "o": "11116",
+   "b": 0.16,
+   "fit": 0.83
+  },
+  {
+   "s": "11118",
+   "o": "667",
+   "b": 0.12,
+   "fit": 1.0
+  },
+  {
+   "s": "671",
+   "o": "670",
+   "b": -0.02,
+   "fit": 1.0
+  },
+  {
+   "s": "671",
+   "o": "11118",
+   "b": -0.12,
+   "fit": 1.0
+  },
+  {
+   "s": "11116",
+   "o": "667",
+   "b": -0.16,
+   "fit": 1.0
+  },
+  {
+   "s": "666",
+   "o": "667",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "11112",
+   "o": "11102",
+   "b": 0.16,
+   "fit": 0.93
+  },
+  {
+   "s": "11112",
+   "o": "667",
+   "c": [
+    861,
+    1228
+   ],
+   "fit": 0.94
+  },
+  {
+   "s": "668",
+   "o": "11102",
+   "c": [
+    898,
+    1118
+   ],
+   "fit": 1.0
+  },
+  {
+   "s": "668",
+   "o": "667",
+   "b": -0.12,
+   "fit": 1.0
+  },
+  {
+   "s": "665",
+   "o": "667",
+   "b": 0.0,
+   "fit": 1.0
+  },
+  {
+   "s": "704",
+   "o": "11112",
+   "b": 0.16,
+   "fit": 0.93
+  },
+  {
+   "s": "704",
+   "o": "667",
+   "b": -0.12,
+   "fit": 0.97
+  },
+  {
+   "s": "704",
+   "o": "659",
+   "b": -0.16,
+   "fit": 0.95
+  },
+  {
+   "s": "657",
+   "o": "659",
+   "b": -0.12,
+   "fit": 0.83
+  },
+  {
+   "s": "11102",
+   "o": "720",
+   "b": 0.1,
+   "fit": 0.95
+  },
+  {
+   "s": "724",
+   "o": "677",
+   "b": -0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "732",
+   "o": "733",
+   "c": [
+    1013,
+    643
+   ],
+   "fit": 0.95
+  },
+  {
+   "s": "732",
+   "o": "677",
+   "c": [
+    784,
+    796
+   ],
+   "fit": 0.83
+  },
+  {
+   "s": "11093",
+   "o": "11098",
+   "b": 0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "11093",
+   "o": "696",
+   "b": -0.2,
+   "fit": 0.93
+  },
+  {
+   "s": "11093",
+   "o": "677",
+   "b": -0.02,
+   "fit": 1.0
+  },
+  {
+   "s": "676",
+   "o": "677",
+   "b": 0.12,
+   "fit": 1.0
+  },
+  {
+   "s": "11089",
+   "o": "744",
+   "b": 0.12,
+   "fit": 1.0
+  },
+  {
+   "s": "11089",
+   "o": "11155",
+   "b": -0.1,
+   "fit": 1.0
+  },
+  {
+   "s": "11089",
+   "o": "725",
+   "b": -0.16,
+   "fit": 1.0
+  },
+  {
+   "s": "678",
+   "o": "725",
+   "b": -0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "681",
+   "o": "11081",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "679",
+   "o": "11081",
+   "b": 0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "11081",
+   "o": "11085",
+   "b": 0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "11081",
+   "o": "11077",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "11079",
+   "o": "11077",
+   "b": -0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "11077",
+   "o": "696",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "685",
+   "o": "11074",
+   "b": -0.02,
+   "fit": 1.0
+  },
+  {
+   "s": "11074",
+   "o": "688",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "687",
+   "o": "688",
+   "b": -0.06,
+   "fit": 0.83
+  },
+  {
+   "s": "688",
+   "o": "696",
+   "b": -0.04,
+   "fit": 1.0
+  },
+  {
+   "s": "11699",
+   "o": "11068",
+   "b": 0.26,
+   "fit": 0.97
+  },
+  {
+   "s": "11068",
+   "o": "696",
+   "b": -0.1,
+   "fit": 0.98
+  },
+  {
+   "s": "11066",
+   "o": "696",
+   "b": -0.08,
+   "fit": 1.0
+  },
+  {
+   "s": "11064",
+   "o": "696",
+   "b": 0.06,
+   "fit": 1.0
+  },
+  {
+   "s": "11062",
+   "o": "696",
+   "c": [
+    528,
+    264
+   ],
+   "fit": 1.0
+  },
+  {
+   "s": "11060",
+   "o": "696",
+   "c": [
+    496,
+    288
+   ],
+   "fit": 1.0
+  },
+  {
+   "s": "696",
+   "o": "11123",
+   "b": 0.12,
+   "fit": 0.94
+  },
+  {
+   "s": "696",
+   "o": "667",
+   "b": 0.24,
+   "fit": 0.94
+  },
+  {
+   "s": "696",
+   "o": "659",
+   "b": 0.12,
+   "fit": 0.98
+  },
+  {
+   "s": "696",
+   "o": "11102",
+   "c": [
+    317,
+    949
+   ],
+   "fit": 0.73
+  },
+  {
+   "s": "696",
+   "o": "720",
+   "b": 0.54,
+   "fit": 0.95
+  },
+  {
+   "s": "696",
+   "o": "677",
+   "b": 0.16,
+   "fit": 0.97
+  },
+  {
+   "s": "696",
+   "o": "725",
+   "b": 0.12,
+   "fit": 1.0
+  },
+  {
+   "s": "11058",
+   "o": "696",
+   "b": 0.14,
+   "fit": 1.0
+  }
+ ]
+}

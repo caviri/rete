@@ -14,7 +14,11 @@
 //!
 //! [`RangeReader`]: crate::reader::RangeReader
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
 use crate::bgp::Binding;
+use crate::file::Rete;
 
 /// Executes one SPARQL query against a remote endpoint (the SPARQL Protocol)
 /// and returns its solutions. Implementations own transport, auth, and
@@ -25,6 +29,121 @@ use crate::bgp::Binding;
 /// endpoint in the message, the engine adds no prefix.
 pub trait ServiceClient: Send + Sync {
     fn query(&self, endpoint: &str, query: &str) -> Result<Vec<Binding>, String>;
+
+    /// Is `iri` a `.rete` file this client can open? `Ok(None)` means it is
+    /// not one (or this client opens no files): the block goes to
+    /// [`query`](Self::query) as a SPARQL endpoint, exactly as before. `Ok(Some)`
+    /// is the open file, which the engine queries directly and joins on terms.
+    /// `Err` is a failure to open (named by the message): an error for the
+    /// query, or one empty solution under `SERVICE SILENT`.
+    ///
+    /// Called once per `SERVICE` block per evaluation; implementations should
+    /// cache (see [`FileServices`]).
+    fn open_rete(&self, iri: &str) -> Result<Option<Arc<Rete>>, String> {
+        let _ = iri;
+        Ok(None)
+    }
+}
+
+/// Opens an IRI as a [`Rete`], for [`FileServices`]. The host supplies it: the
+/// CLI backs it with the HTTP reader and local paths, a server with an
+/// allow-list, tests with in-memory graphs. `Ok(None)` = "not a `.rete`" (the
+/// caller then treats the IRI as a SPARQL endpoint); the decision is the
+/// opener's, made from the file's magic number, not the name.
+pub trait ReteOpener: Send + Sync {
+    fn open(&self, iri: &str) -> Result<Option<Rete>, String>;
+}
+
+enum Verdict {
+    File(Arc<Rete>),
+    Endpoint,
+}
+
+/// A [`ServiceClient`] that can also answer `SERVICE <x>` with a `.rete`: a
+/// registry of already-open graphs, an optional [`ReteOpener`] for the rest,
+/// and an optional client for real SPARQL endpoints. Files opened (and the
+/// "this is an endpoint" verdicts) are cached for the life of this object, so
+/// a `SERVICE` evaluated many times opens its file once. Errors are not cached.
+pub struct FileServices {
+    endpoint: Option<Box<dyn ServiceClient>>,
+    opener: Option<Box<dyn ReteOpener>>,
+    registered: Mutex<HashMap<String, Arc<Rete>>>,
+    verdicts: Mutex<HashMap<String, Verdict>>,
+}
+
+impl FileServices {
+    /// `endpoint` serves every IRI that is not a file.
+    pub fn new(endpoint: Option<Box<dyn ServiceClient>>) -> Self {
+        FileServices {
+            endpoint,
+            opener: None,
+            registered: Mutex::new(HashMap::new()),
+            verdicts: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Open unregistered IRIs through `opener`.
+    pub fn with_opener(mut self, opener: Box<dyn ReteOpener>) -> Self {
+        self.opener = Some(opener);
+        self
+    }
+
+    /// Answer `SERVICE <iri>` with `rete`. Replaces an earlier registration.
+    pub fn register(&self, iri: &str, rete: Arc<Rete>) {
+        self.registered
+            .lock()
+            .unwrap()
+            .insert(iri.to_string(), rete);
+    }
+}
+
+impl ServiceClient for FileServices {
+    fn query(&self, endpoint: &str, query: &str) -> Result<Vec<Binding>, String> {
+        match &self.endpoint {
+            Some(c) => c.query(endpoint, query),
+            None => Err(format!("{endpoint}: no SPARQL endpoint client attached")),
+        }
+    }
+
+    fn open_rete(&self, iri: &str) -> Result<Option<Arc<Rete>>, String> {
+        if let Some(r) = self.registered.lock().unwrap().get(iri) {
+            return Ok(Some(r.clone()));
+        }
+        let Some(opener) = &self.opener else {
+            return Ok(None);
+        };
+        // Held across the open: two threads asking for one IRI open it once.
+        let mut verdicts = self.verdicts.lock().unwrap();
+        match verdicts.get(iri) {
+            Some(Verdict::File(r)) => return Ok(Some(r.clone())),
+            Some(Verdict::Endpoint) => return Ok(None),
+            None => {}
+        }
+        match opener.open(iri)? {
+            Some(rete) => {
+                let r = Arc::new(rete);
+                verdicts.insert(iri.to_string(), Verdict::File(r.clone()));
+                Ok(Some(r))
+            }
+            None => {
+                verdicts.insert(iri.to_string(), Verdict::Endpoint);
+                Ok(None)
+            }
+        }
+    }
+}
+
+/// Rename the blank nodes of a block's solutions so they cannot equal a blank
+/// node of the outer query (labels are file-local; two files' `_:b0` are two
+/// nodes). `scope` names the source.
+pub(crate) fn isolate_blank_nodes(bindings: &mut [Binding], scope: &str) {
+    for b in bindings {
+        for v in b.values_mut() {
+            if let Some(label) = v.strip_prefix("_:") {
+                *v = format!("_:svc{scope}.{label}");
+            }
+        }
+    }
 }
 
 /// Parse a SPARQL 1.1 Query Results JSON document (`application/sparql-results+json`)

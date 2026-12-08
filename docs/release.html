@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.10</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -578,6 +578,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><a href="python.html">Python</a></li>
         <li><a href="javascript.html">JavaScript</a></li>
         <li><a href="r.html">R</a></li>
+        <li><a href="duckdb.html">DuckDB</a></li>
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="integrations.md"><summary>Tools and integrations</summary><ul class="nav-sub"><li><a href="integrations.html">Overview</a></li>
         <li><a href="plaza-guide.html">Plaza</a></li>
@@ -636,7 +637,9 @@ floors and the Binder pin (see <a href="#cutting-a-version">Cutting a version</a
 The same PR carries what <code>--set</code> does not own: the lockfiles cargo and npm
 rewrite, <code>codemeta.json</code>, the File Explorer's <code>tauri.conf.json</code>, the
 browser artifacts (<code>scripts/build_wasm.sh</code>; the engine version is compiled
-in), the regenerated docs, and the <code>Unreleased</code> entries of <code>CHANGELOG.md</code>
+in), the example <code>.rete</code> files (<code>scripts/build_examples.sh</code> with the new
+<code>rete</code>; the smoke test fails on a stale one), the regenerated docs, and the
+<code>Unreleased</code> entries of <code>CHANGELOG.md</code>
 moved under <code>## [X.Y.Z] - date</code> (the 0.3.6 cut, #315, is a complete
 example). Run the publish gate before merging:
 <code>docker compose run --rm dev bash scripts/release_check.sh security</code>.</li>
@@ -664,7 +667,8 @@ that happened to match.</p>
 <tr><td><code>release.yml</code> / <code>release identity</code></td><td>checks the tag equals <code>v</code> + the <code>[workspace.package]</code> version, then <code>--check-tag</code></td></tr>
 <tr><td><code>release.yml</code> / <code>draft GitHub release</code></td><td>extracts the <code>## [X.Y.Z]</code> section of <code>CHANGELOG.md</code> (the job <strong>fails</strong> if it is missing or empty) and creates a <strong>draft</strong> release named <code>Rete X.Y.Z</code>, or reuses the one the tag already has</td></tr>
 <tr><td><code>release.yml</code> / native targets, <code>browser WASM bundle</code>, <code>Claude Desktop extension</code></td><td>build the six native archives, the wasm bundle and the <code>.mcpb</code> (<code>rete-X.Y.Z.mcpb</code> and <code>rete.mcpb</code>)</td></tr>
-<tr><td><code>release.yml</code> / <code>Chrome extension</code></td><td>builds the wasm engine and the JS client from the tagged commit, then Retelens on top of them; loads it into Chromium and queries a file before packing <code>retelens-X.Y.Z.zip</code> and <code>retelens.zip</code></td></tr>
+<tr><td><code>release.yml</code> / <code>DuckDB extension</code></td><td>calls <code>duckdb-extension.yml</code>, which builds <code>clients/duckdb</code> for five platforms with DuckDB's extension-ci-tools and packs one <code>rete-duckdb-X.Y.Z-&lt;platform&gt;.zip</code> each</td></tr>
+<tr><td><code>release.yml</code> / <code>Chrome and Firefox extension</code></td><td>builds the wasm engine and the JS client from the tagged commit, then Retelens on top of them; loads it into Chromium and queries a file before packing <code>retelens-X.Y.Z.zip</code> and <code>retelens.zip</code>, then builds it for Firefox, runs its suite on Firefox stable and on 140.17.0 ESR, and packs <code>retelens-firefox-X.Y.Z.zip</code> and <code>retelens-firefox.zip</code></td></tr>
 <tr><td><code>release.yml</code> / <code>rete-graph wheels</code> → <code>Blender add-on</code></td><td>builds the four native <code>rete-graph</code> wheels from the tagged commit (<code>python-wheels.yml</code>), tests the add-on against them, and bundles exactly those wheels into <code>rete-blender-X.Y.Z.zip</code></td></tr>
 <tr><td><code>desktop-release.yml</code> / <code>resolve release</code></td><td>never creates a <code>v*</code> release: it waits (up to 20 min) for the draft and hands its id to the macOS and Windows builders, which upload the File Explorer installers into it</td></tr>
 <tr><td><code>release.yml</code> / <code>checksums, SBOM, attestations, and GitHub release</code></td><td>uploads the archives, WASM bundle, extensions, <code>SHA256SUMS</code> and SBOM with <code>--clobber</code>, then publishes the draft</td></tr>
@@ -738,13 +742,24 @@ It carries the engine of the same commit. Unzip it and load the folder in
 The same bytes are attached as <code>retelens.zip</code>, so
 <code>https://github.com/caviri/rete/releases/latest/download/retelens.zip</code> always
 serves the Latest release's extension.</li>
+<li><code>retelens-firefox-&lt;version&gt;.zip</code> — the same extension <strong>built for Firefox</strong>
+140 or later, with the same engine. Not signed by addons.mozilla.org yet:
+load it with <em>Load Temporary Add-on</em> in <code>about:debugging</code>. The same bytes
+are attached as <code>retelens-firefox.zip</code>.</li>
+<li><code>rete-duckdb-&lt;version&gt;-&lt;platform&gt;.zip</code> — the <strong>DuckDB extension</strong> (SQL over
+<code>.rete</code> files, local or over HTTP range requests), one zip per DuckDB
+platform (<code>linux_amd64</code>, <code>linux_arm64</code>, <code>osx_amd64</code>, <code>osx_arm64</code>,
+<code>windows_amd64</code>), each holding only <code>rete.duckdb_extension</code>. It is built on
+DuckDB's stable C API, so one binary loads in DuckDB 1.2.0 and later. The
+build is <code>duckdb-extension.yml</code>, called from <code>release.yml</code>; <code>SHA256SUMS</code> and
+the attestations cover the zips.</li>
 <li><code>rete_graph-&lt;version&gt;-cp39-abi3-{pyemscripten_2025_0,pyemscripten_2026_0,pyodide_2025_0}_wasm32.whl</code>
 — the <strong>browser Python (Pyodide) wheels</strong>: the two on PyPI and the copy
 retagged for Pyodide 0.29, which is published nowhere else
 (<a href="#the-pyodide-fallback-wheel">why</a>). From the release after 0.3.6.</li>
 </ul>
 <p><code>SHA256SUMS</code> covers every archive, the WASM bundle, and the extensions (the
-<code>.mcpb</code> and the Retelens zip under both names). A
+<code>.mcpb</code> and the Retelens zip under both names, the DuckDB extension zips). A
 CycloneDX JSON SBOM and GitHub artifact attestations are published with the
 release; the SBOM describes the Rust dependency graph and is bound to the
 native and WASM archives, while the extensions carry build provenance only.
@@ -862,6 +877,7 @@ names the version:</p>
 <table><thead><tr><th>what</th><th>note</th></tr></thead><tbody>
 <tr><td>the workspace and the exact <code>rete-core</code> pins the publishable crates carry</td><td></td></tr>
 <tr><td>every client manifest: Python, npm, R, Java, and <code>rete-server</code> (<code>clients/server/pyproject.toml</code>)</td><td></td></tr>
+<tr><td>the sources of Retelens (<code>clients/chrome</code>), the Claude Desktop extension (<code>clients/mcpb</code>) and the Blender add-on (<code>blender_manifest.toml</code>, <code>bl_info</code>), and the npm lockfiles' own entries</td><td>their builds stamp the version into what they ship; this keeps the sources the same, where they read 0.0.0 and 0.1.0 until 0.7.11</td></tr>
 <tr><td>the PyPI floors: <code>rete-graph&gt;=</code> in <code>clients/server/pyproject.toml</code>, <code>clients/blender/{build.sh,Dockerfile}</code></td><td>a release builds the server image and the Blender add-on from the wheels of its own run, so a floor may name a version PyPI does not serve yet; only a local <code>docker build</code> (or <code>pip install ./clients/server</code>) resolves it from PyPI, after the release</td></tr>
 <tr><td>the Binder pin in <code>binder/requirements.txt</code></td><td>mybinder.org resolves it from PyPI at launch, so a Binder launch from <code>main</code> fails between the merge and the tag's PyPI upload (about half an hour); nothing in CI reads it</td></tr>
 </tbody></table>

@@ -40,6 +40,8 @@
   #ctl .sw { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
   #ctl hr { border: 0; border-top: 1px solid #313244; margin: 9px 0; }
   #ctl .lab { color: #9399b2; font-size: 11px; }
+  .src { margin-top: 6px; color: #9399b2; }
+  .src a { color: #89b4fa; }
 </style>
 </head>
 <body>
@@ -47,6 +49,7 @@
   <b>rete graph-map · 3D</b> — the community pyramid as stacked strata: each zoom
   level is a horizontal plane, the lines between planes are <b>parent→child</b>
   links. Drag to orbit. <b>Rotate 90°</b> snaps to the orthographic side view.
+  <div id="src" class="src"></div>
   <div id="z" class="lab" style="margin-top:6px"></div>
 </div>
 <div id="ctl" class="panel">
@@ -60,7 +63,7 @@
   <label><input type="checkbox" id="L-labels" checked /> size labels</label>
   <label><input type="checkbox" id="L-edges" checked /> intra-level links</label>
   <label><input type="checkbox" id="L-links" checked /> parent→child links</label>
-  <label><input type="checkbox" id="L-base" checked /> base→L3 links (60k)</label>
+  <label><input type="checkbox" id="L-base" checked /> base→parent links</label>
   <hr />
   <div class="lab">Strata (top → bottom)</div>
   <div id="legend"></div>
@@ -69,8 +72,20 @@
 <script>
 const params = new URLSearchParams(location.search);
 const R2 = "https://data.graphplaza.com/graph-map";
+// The graph these tiles were built from. Naming it here keeps the page honest.
+const SOURCE = { name: "Wikidata 100 MB", date: "2025-11-07", format: "0x08", rete: "0.7.10",
+                 dir: "wikidata-100mb-2025-11-07", key: "wikidata-100mb" };
 const LOCAL = location.protocol === "file:" || /^(localhost|127|0\.0\.0\.0)/.test(location.hostname);
-const SRC = params.get("data") || (LOCAL ? "out/graphmap-3d.json" : `${R2}/graphmap-3d.json`);
+const SRC = params.get("data") || (LOCAL ? "out/graphmap-3d.json" : `${R2}/${SOURCE.dir}/graphmap-3d.json`);
+// Name the source graph in the panel, with a link to it in the playground.
+// Hidden when the page is pointed at other data with ?pmtiles= / ?meta= / ?data=.
+(() => {
+  const el = document.getElementById("src");
+  if (!el) return;
+  if (params.get("pmtiles") || params.get("meta") || params.get("data")) { el.hidden = true; return; }
+  el.innerHTML = `Graph: <a href="https://graphplaza.com/playground.html#dataset=${SOURCE.key}&amp;load=lazy" ` +
+    `target="_blank" rel="noopener">${SOURCE.name}</a> · ${SOURCE.date} · .rete ${SOURCE.format} · rete ${SOURCE.rete}`;
+})();
 const LEVEL_COLORS = [[243,139,168],[250,179,135],[249,226,175],[166,227,161],[137,180,250],[203,166,247]];
 
 (async () => {

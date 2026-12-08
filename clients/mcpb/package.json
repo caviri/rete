@@ -1,6 +1,6 @@
 {
   "name": "rete-mcpb",
-  "version": "0.1.0",
+  "version": "0.7.11",
   "private": true,
   "description": "Build tooling for rete.mcpb — the rete knowledge-graph desktop extension for Claude.",
   "license": "Apache-2.0",

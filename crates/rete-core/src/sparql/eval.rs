@@ -543,7 +543,7 @@ fn active_index<'a>(
             }
             // Emptiness read off the SPO tile *directory* (already resident on
             // a lazy open) — no tile fetch, no materialization.
-            if named == 1 && rete.default_index().tile_sections()[0].is_empty() {
+            if named == 1 && rete.default_index().stores_nothing() {
                 if let Some((_, gi)) = rete.named_graph_at(0) {
                     return gi;
                 }
@@ -1596,12 +1596,17 @@ pub(crate) fn eval_plan_iter<'q>(
             query,
             ..
         } => {
-            let result = match ctx.rete.service_client() {
-                Some(client) => client.query(endpoint, query),
-                None => Err(format!(
-                    "{endpoint}: no SERVICE client attached to this file handle \
-                     (the host must provide one; the CLI and browser clients do)"
-                )),
+            let result = match super::service_file::resolve(ctx, endpoint) {
+                super::service_file::Target::File(remote) => {
+                    super::service_file::run_block(&remote, endpoint, query)
+                }
+                super::service_file::Target::Failed(e) => Err(e),
+                super::service_file::Target::Endpoint => match ctx.rete.service_client() {
+                    Some(client) => client.query(endpoint, query),
+                    None => Err(format!(
+                        "{endpoint}: no SERVICE client attached to this file handle                          (the host must provide one; the CLI and browser clients do)"
+                    )),
+                },
             };
             match result {
                 Ok(bindings) => Box::new(bindings_to_rows(ctx, bindings).into_iter()),
@@ -2048,7 +2053,7 @@ fn graph_var_walk<'q>(
 /// block's solutions) in this query's slot rows, canonicalizing each term
 /// token so joins compare ids where the term is local. Variables without a
 /// slot (never mentioned outside) are dropped.
-fn bindings_to_rows(ctx: &Ctx, bindings: Vec<Binding>) -> Vec<Row> {
+pub(super) fn bindings_to_rows(ctx: &Ctx, bindings: Vec<Binding>) -> Vec<Row> {
     bindings
         .into_iter()
         .map(|b| {
@@ -2261,8 +2266,10 @@ fn text_contains_pushdown<'q>(
     expr: &'q FExpr,
     inner: &'q Plan,
 ) -> Option<RowIter<'q>> {
-    // A header read: a file without a text index never gets further.
-    if !ctx.rete.has_text_index() {
+    // A header read: a file without a text index never gets further. Nor
+    // does one with local edits that add quads: the index does not hold
+    // their literals.
+    if !ctx.rete.has_text_index() || ctx.rete.delta_adds() {
         return None;
     }
     let mut needles: Vec<Needle> = Vec::new();
@@ -3227,6 +3234,18 @@ fn join_iter<'q>(
     //     2.9 B-triple file and took 40 s and 3.2 GB; the three probe instead.
     //     Past the budget the rows already pulled feed the hash join.
     let mut left_pulled: Option<RowIter<'q>> = None;
+    // `outer ⋈ SERVICE <file> { … }`: the outer rows pushed into the file as
+    // bound lookups, or the block evaluated whole (see `service_file`).
+    if matches!(r, Plan::Service { .. }) {
+        match super::service_file::join(ctx, index, nf, l, r, optional, cond) {
+            Ok(rows) => return rows,
+            Err(pulled) => left_pulled = pulled,
+        }
+    } else if !optional && matches!(l, Plan::Service { .. }) {
+        if let Ok(rows) = super::service_file::join(ctx, index, nf, r, l, false, cond) {
+            return rows;
+        }
+    }
     // `l ⋈ GRAPH ?g { … }` with `?g` bound on the left: a lookup of that graph
     // per left row, never a walk of every graph.
     if let Plan::Graph(GraphTarget::Var(gv), inner) = r {

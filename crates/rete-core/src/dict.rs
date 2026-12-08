@@ -1339,6 +1339,20 @@ impl ChunkedSection {
     ///
     /// [`crate::dictionary::Dictionary::resolve_window`]: the sole caller.
     pub fn resolve_into(&self, jobs: &mut [(u32, usize)], out: &mut [Option<String>]) {
+        self.for_each_resolved(jobs, &mut |slot, term| {
+            out[slot] = Some(String::from_utf8_lossy(term).into_owned());
+        });
+    }
+
+    /// [`resolve_into`](Self::resolve_into) without the output: each term is
+    /// handed to `each(slot, bytes)` as the walk decodes it, and nothing of it
+    /// is kept. The same chunk-ordered single pass, so `jobs` is sorted in
+    /// place by id and `each` is called in ascending id order, once per job
+    /// whose `term(id)` is `Some`, with the bytes `term(id)` would turn into
+    /// its string. For a pass over terms that may be large (a literal that
+    /// embeds a file): memory is the decode buffer and the chunk cache,
+    /// whatever the terms add up to.
+    pub fn for_each_resolved(&self, jobs: &mut [(u32, usize)], each: &mut dyn FnMut(usize, &[u8])) {
         let ri = self.meta.restart_interval as usize;
         if ri == 0 {
             return;
@@ -1383,7 +1397,7 @@ impl ChunkedSection {
         if segments.is_empty() {
             return;
         }
-        self.decode_and_walk(&segments, jobs, out, ri, tc);
+        self.decode_and_walk(&segments, jobs, each, ri, tc);
     }
 
     /// Fault each segment's chunk and fill its slots. The chunk decodes are
@@ -1416,7 +1430,7 @@ impl ChunkedSection {
         &self,
         segments: &[(usize, usize, usize)],
         jobs: &[(u32, usize)],
-        out: &mut [Option<String>],
+        each: &mut dyn FnMut(usize, &[u8]),
         ri: usize,
         tc: u32,
     ) {
@@ -1438,14 +1452,14 @@ impl ChunkedSection {
                 });
                 for (&(ci, s, e), entry) in group.iter().zip(entries) {
                     if let Some(entry) = entry {
-                        self.walk_chunk(ci, &entry, &jobs[s..e], out, ri, tc);
+                        self.walk_chunk(ci, &entry, &jobs[s..e], each, ri, tc);
                     }
                 }
             } else {
                 // Cache-warm: no decode to parallelize, so avoid the dispatch.
                 for &(ci, s, e) in group {
                     if let Some(entry) = self.chunk_entry(ci) {
-                        self.walk_chunk(ci, &entry, &jobs[s..e], out, ri, tc);
+                        self.walk_chunk(ci, &entry, &jobs[s..e], each, ri, tc);
                     }
                 }
             }
@@ -1461,30 +1475,31 @@ impl ChunkedSection {
         &self,
         segments: &[(usize, usize, usize)],
         jobs: &[(u32, usize)],
-        out: &mut [Option<String>],
+        each: &mut dyn FnMut(usize, &[u8]),
         ri: usize,
         tc: u32,
     ) {
         for &(ci, s, e) in segments {
             if let Some(entry) = self.chunk_entry(ci) {
-                self.walk_chunk(ci, &entry, &jobs[s..e], out, ri, tc);
+                self.walk_chunk(ci, &entry, &jobs[s..e], each, ri, tc);
             }
         }
     }
 
-    /// Fill the output slots owned by one chunk: `chunk_jobs` is the id-sorted
-    /// slice of `(id, slot)` jobs that all live in chunk `ci`, and `entry` is
-    /// that chunk's already-faulted body. Walks the chunk's front-coded runs
-    /// once each, forward, picking off every requested id as the decode passes
-    /// it — the single-pass twin of `term(id)`, writing exactly the bytes
-    /// `term(id)` would for each id and leaving a slot None where `term(id)` is
-    /// None (a malformed run entry, past which no larger id in that run decodes).
+    /// Hand over the terms of the jobs owned by one chunk: `chunk_jobs` is the
+    /// id-sorted slice of `(id, slot)` jobs that all live in chunk `ci`, and
+    /// `entry` is that chunk's already-faulted body. Walks the chunk's
+    /// front-coded runs once each, forward, picking off every requested id as
+    /// the decode passes it — the single-pass twin of `term(id)`, calling
+    /// `each(slot, bytes)` with exactly the bytes `term(id)` decodes for each
+    /// id and skipping a job where `term(id)` is None (a malformed run entry,
+    /// past which no larger id in that run decodes).
     fn walk_chunk(
         &self,
         ci: usize,
         entry: &CacheEntry,
         chunk_jobs: &[(u32, usize)],
-        out: &mut [Option<String>],
+        each: &mut dyn FnMut(usize, &[u8]),
         ri: usize,
         tc: u32,
     ) {
@@ -1547,7 +1562,7 @@ impl ChunkedSection {
                         }
                     }
                     if !broken && cur_step == steps {
-                        out[chunk_jobs[k].1] = Some(String::from_utf8_lossy(&buf).into_owned());
+                        each(chunk_jobs[k].1, &buf);
                     }
                 }
                 k += 1;

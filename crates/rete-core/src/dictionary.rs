@@ -388,6 +388,10 @@ pub struct Dictionary {
     /// Rebuilds the terms of the subject-only chunks the file stores no body
     /// for (a derived IRI family, [`crate::derived`]); `None` when it has none.
     derived: Option<crate::derived::DerivedTerms>,
+    /// Terms of local edits that the file does not hold, with ids above every
+    /// range of the file's own (see [`crate::overlay`]); `None` without edits,
+    /// and then no lookup or decode looks at it.
+    pub(crate) overlay: Option<Box<crate::overlay::TermOverlay>>,
 }
 
 /// Which object ids are literals. The literals of a section are one run of
@@ -460,6 +464,7 @@ impl Dictionary {
             multi_bulk: None,
             literal_objects: std::sync::OnceLock::new(),
             derived: None,
+            overlay: None,
         }
     }
 
@@ -649,7 +654,11 @@ impl Dictionary {
 
     /// Total number of distinct terms across all four sections.
     pub fn term_count(&self) -> u32 {
-        self.sections.iter().map(|s| s.term_count()).sum()
+        let base: u32 = self.sections.iter().map(|s| s.term_count()).sum();
+        match &self.overlay {
+            Some(ov) => base.saturating_add(ov.term_count()),
+            None => base,
+        }
     }
 
     /// Set the byte cap of the shared chunk cache (bounded-export phase 2).
@@ -910,6 +919,9 @@ impl Dictionary {
     /// The `(section, section-local id)` of a unified node id — mirrors the
     /// section routing in [`node_term`](Self::node_term).
     fn node_section_id(&self, node: u32) -> Option<(usize, u32)> {
+        if self.overlay.is_some() && node >= self.base_node_count() {
+            return None; // an edit's term: in no section of the file
+        }
         let su = self.subject_only_count();
         let id = node.checked_add(1)?; // `node` may come from a corrupt tile
         Some(if node < self.shared_len.saturating_add(su) {
@@ -966,6 +978,29 @@ impl Dictionary {
         self.role_terms(ids, 2)
     }
 
+    /// [`object_terms`](Self::object_terms) for a pass that must not hold the
+    /// terms: `each(slot, term)` gets the term of `ids[slot]` as it is decoded,
+    /// and nothing is kept, so memory is one term and the chunk cache however
+    /// large the terms are (a window of literals that embed files decodes to
+    /// gigabytes as a `Vec<String>`). Called once for every id
+    /// `object_term(id)` resolves, in ascending id order — the shared block's
+    /// ids are the smaller ones — so for ascending `ids` in slot order; an id
+    /// with no term is skipped.
+    pub fn for_each_object_term(&self, ids: &[ObjectId], each: &mut dyn FnMut(usize, &str)) {
+        let mut shared = Vec::new();
+        let mut rest = Vec::new();
+        for (slot, &id) in ids.iter().enumerate() {
+            if id <= self.shared_len {
+                shared.push((id, slot));
+            } else {
+                rest.push((id - self.shared_len, slot));
+            }
+        }
+        let mut text = |slot: usize, bytes: &[u8]| each(slot, &String::from_utf8_lossy(bytes));
+        self.sections[0].for_each_resolved(&mut shared, &mut text);
+        self.sections[2].for_each_resolved(&mut rest, &mut text);
+    }
+
     /// Shared ids route to section 0, the rest to `own` (1 subjects, 2 objects)
     /// with the shared block subtracted — the routing of `subject_term` /
     /// `object_term`.
@@ -973,8 +1008,20 @@ impl Dictionary {
         let mut out = vec![None; ids.len()];
         let mut shared = Vec::new();
         let mut rest = Vec::new();
+        // Ids of local edits' terms (above the file's own) decode one by one.
+        let last = match (&self.overlay, own) {
+            (None, _) => u32::MAX,
+            (Some(_), 1) => self.shared_len.saturating_add(self.subject_only_count()),
+            (Some(_), _) => self.shared_len.saturating_add(self.object_only_count()),
+        };
         for (slot, &id) in ids.iter().enumerate() {
-            if id <= self.shared_len {
+            if id > last {
+                out[slot] = if own == 1 {
+                    self.subject_term(id)
+                } else {
+                    self.object_term(id)
+                };
+            } else if id <= self.shared_len {
                 shared.push((id, slot));
             } else {
                 rest.push((id - self.shared_len, slot));
@@ -998,6 +1045,15 @@ impl Dictionary {
 
     /// Total distinct graph nodes `N = S + Su + Oo`.
     pub fn node_count(&self) -> u32 {
+        match &self.overlay {
+            Some(ov) => ov.node_count(),
+            None => self.base_node_count(),
+        }
+    }
+
+    /// The nodes of the file itself, `S + Su + Oo`: an id at or past it is
+    /// a local edit's ([`crate::overlay`]).
+    pub(crate) fn base_node_count(&self) -> u32 {
         // Saturating: the counts come from the file, and three hostile ones can
         // sum past u32 (a panic in debug builds, a wrong count in release).
         self.shared_len
@@ -1017,12 +1073,20 @@ impl Dictionary {
     /// (shared or subject-only): the inverse of [`Self::subject_node`]. An
     /// object-only node has none. No term is decoded.
     pub fn node_subject_id(&self, node: NodeId) -> Option<SubjectId> {
-        (node < self.shared_len.saturating_add(self.subject_only_count())).then(|| node + 1)
+        if node < self.shared_len.saturating_add(self.subject_only_count()) {
+            return Some(node + 1);
+        }
+        self.overlay.as_ref()?.node_subject_id(self, node)
     }
 
     /// Unified node ID for an object-role ID: shared stay at `oid-1`, object-only
     /// IDs are shifted past the subject-only block.
     pub fn object_node(&self, oid: ObjectId) -> NodeId {
+        if let Some(ov) = &self.overlay {
+            if let Some(node) = ov.object_node(oid) {
+                return node;
+            }
+        }
         if oid <= self.shared_len {
             oid.saturating_sub(1)
         } else {
@@ -1037,6 +1101,11 @@ impl Dictionary {
     /// (see [`crate::dict::ChunkedSection::term_held`]): `hold` is the
     /// caller's, one per dictionary.
     pub(crate) fn node_term_held(&self, node: NodeId, hold: &mut TermHold) -> Option<String> {
+        if let Some(ov) = &self.overlay {
+            if node >= self.base_node_count() {
+                return ov.node_term(self, node);
+            }
+        }
         let su = self.subject_only_count();
         let id = node.checked_add(1)?;
         let (si, local) = if node < self.shared_len {
@@ -1070,11 +1139,21 @@ impl Dictionary {
         id: PredicateId,
         hold: &mut TermHold,
     ) -> Option<String> {
+        if let Some(ov) = &self.overlay {
+            if id > self.predicate_count() {
+                return ov.predicate_term(self, id);
+            }
+        }
         self.sections[3].term_held(id, &mut hold.0[3])
     }
 
     /// Resolve a unified node ID back to its term.
     pub fn node_term(&self, node: NodeId) -> Option<String> {
+        if let Some(ov) = &self.overlay {
+            if node >= self.base_node_count() {
+                return ov.node_term(self, node);
+            }
+        }
         let su = self.subject_only_count();
         // Checked: `node` may come from a corrupt tile.
         let id = node.checked_add(1)?;
@@ -1089,13 +1168,18 @@ impl Dictionary {
     /// will touch — one coalesced read per section instead of a blocking round
     /// trip per id. Purely a cache warmer (resident sections no-op).
     pub fn prefetch_subject_terms(&self, ids: &[SubjectId]) {
+        // An edit's subject id (above the file's) has nothing to fetch.
+        let last = match &self.overlay {
+            Some(_) => self.shared_len.saturating_add(self.subject_only_count()),
+            None => u32::MAX,
+        };
         self.prefetch_derived(
             ids.iter()
-                .filter(|&&id| id > self.shared_len)
+                .filter(|&&id| id > self.shared_len && id <= last)
                 .map(|&id| id - self.shared_len),
         );
         let mut per_section: [Vec<usize>; 2] = Default::default();
-        for &id in ids {
+        for &id in ids.iter().filter(|&&id| id <= last) {
             let (si, local) = if id <= self.shared_len {
                 (0usize, id)
             } else {
@@ -1160,6 +1244,16 @@ impl Dictionary {
     /// A string literal also matches its other spelling (`"x"` ↔
     /// `"x"^^xsd:string`, one RDF 1.1 term; see [`Self::subject_id`]).
     pub fn node_of_term(&self, term: &str) -> Option<NodeId> {
+        let found = self.base_node_of_term(term);
+        match &self.overlay {
+            Some(ov) if found.is_none() => ov.node_of_term(term),
+            _ => found,
+        }
+    }
+
+    /// [`node_of_term`](Self::node_of_term) in the file's own dictionary, not
+    /// the terms of local edits.
+    pub(crate) fn base_node_of_term(&self, term: &str) -> Option<NodeId> {
         // A string literal in the SPARQL order: both spellings in one search
         // of each section.
         if self.order() == TermOrder::Sparql {
@@ -1271,6 +1365,9 @@ impl Dictionary {
 
     /// [`Self::order_slot`] for a predicate id: always section 3.
     pub fn predicate_order_slot(&self, pid: PredicateId) -> Option<(u8, u32)> {
+        if self.overlay.is_some() && pid > self.predicate_count() {
+            return None; // an edit's predicate: compared as a term
+        }
         self.sections[3].groups()?.is_exact(pid).then_some((3, pid))
     }
 
@@ -1280,13 +1377,21 @@ impl Dictionary {
         if node < self.shared_len.saturating_add(self.subject_only_count()) {
             node.checked_add(1)
         } else {
-            None
+            self.overlay.as_ref()?.node_subject_id(self, node)
         }
     }
 
     /// Object-role ID of a node, or `None` if the node never appears as an
     /// object (a subject-only term).
     pub fn node_as_object_id(&self, node: NodeId) -> Option<ObjectId> {
+        if let Some(ov) = &self.overlay {
+            if let Some(oid) = ov.node_as_object_id(self, node) {
+                return Some(oid);
+            }
+            if node >= self.base_node_count() {
+                return None;
+            }
+        }
         let (s, su) = (self.shared_len, self.subject_only_count());
         if node < s {
             Some(node + 1) // shared
@@ -1307,13 +1412,30 @@ impl Dictionary {
     /// may hold the typed one. The second lookup runs only on a miss, and the
     /// two spellings sort side by side, so it reads no further chunk.
     pub fn subject_id(&self, term: &str) -> Option<SubjectId> {
-        self.subject_id_exact(term)
-            .or_else(|| self.subject_id_exact(&crate::terms::string_literal_alias(term)?))
+        self.base_subject_id(term)
+            .or_else(|| self.overlay.as_ref()?.subject_id(self, term))
     }
 
     /// Object-role ID for `term`, with the same string-literal fallback as
     /// [`Self::subject_id`].
     pub fn object_id(&self, term: &str) -> Option<ObjectId> {
+        self.base_object_id(term)
+            .or_else(|| self.overlay.as_ref()?.object_id(self, term))
+    }
+
+    /// [`predicate_id`](Self::predicate_id) in the file's own dictionary.
+    pub(crate) fn base_predicate_id(&self, term: &str) -> Option<PredicateId> {
+        self.sections[3].id(term)
+    }
+
+    /// [`subject_id`](Self::subject_id) in the file's own dictionary.
+    pub(crate) fn base_subject_id(&self, term: &str) -> Option<SubjectId> {
+        self.subject_id_exact(term)
+            .or_else(|| self.subject_id_exact(&crate::terms::string_literal_alias(term)?))
+    }
+
+    /// [`object_id`](Self::object_id) in the file's own dictionary.
+    pub(crate) fn base_object_id(&self, term: &str) -> Option<ObjectId> {
         self.object_id_exact(term)
             .or_else(|| self.object_id_exact(&crate::terms::string_literal_alias(term)?))
     }
@@ -1345,12 +1467,21 @@ impl Dictionary {
 
     /// Predicate ID for `term` (independent space).
     pub fn predicate_id(&self, term: &str) -> Option<PredicateId> {
-        self.sections[3].id(term)
+        let found = self.sections[3].id(term);
+        match &self.overlay {
+            Some(ov) if found.is_none() => ov.predicate_id(term),
+            _ => found,
+        }
     }
 
     // --- id -> term -------------------------------------------------------
 
     pub fn subject_term(&self, id: SubjectId) -> Option<String> {
+        if let Some(ov) = &self.overlay {
+            if id > self.shared_len.saturating_add(self.subject_only_count()) {
+                return ov.node_term(self, id - 1);
+            }
+        }
         if id <= self.shared_len {
             self.sections[0].term(id)
         } else {
@@ -1359,6 +1490,11 @@ impl Dictionary {
     }
 
     pub fn object_term(&self, id: ObjectId) -> Option<String> {
+        if let Some(ov) = &self.overlay {
+            if let Some(node) = ov.object_node(id) {
+                return self.node_term(node);
+            }
+        }
         if id <= self.shared_len {
             self.sections[0].term(id)
         } else {
@@ -1367,6 +1503,11 @@ impl Dictionary {
     }
 
     pub fn predicate_term(&self, id: PredicateId) -> Option<String> {
+        if let Some(ov) = &self.overlay {
+            if id > self.predicate_count() {
+                return ov.predicate_term(self, id);
+            }
+        }
         self.sections[3].term(id)
     }
 
@@ -1417,6 +1558,30 @@ impl Dictionary {
         }
         w.out.clear();
         w.out.resize(ids.len() * 3, None);
+        if self.overlay.is_some() {
+            // A window holding a local edit's term: decode each id on its own
+            // (the routing below knows only the file's sections).
+            let (subjects, objects, preds) = (
+                self.shared_len.saturating_add(self.subject_only_count()),
+                self.shared_len.saturating_add(self.object_only_count()),
+                self.predicate_count(),
+            );
+            if ids
+                .iter()
+                .any(|&(s, p, o)| s > subjects || p > preds || o > objects)
+            {
+                for &(s, p, o) in ids {
+                    if let (Some(s), Some(p), Some(o)) = (
+                        self.subject_term(s),
+                        self.predicate_term(p),
+                        self.object_term(o),
+                    ) {
+                        emit(&s, &p, &o);
+                    }
+                }
+                return;
+            }
+        }
         for (i, &(s, p, o)) in ids.iter().enumerate() {
             // Subject role: shared (section 0) if `id <= S`, else subject-only
             // (section 1) with the shared block subtracted — the exact routing
@@ -1542,6 +1707,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The streaming walk hands over exactly what `object_terms` resolves,
+    /// shared and object-only ids alike, in slot order for ascending ids, and
+    /// skips an id with no term. The object-only literals are short, long,
+    /// short, the layout whose long middle a slice sized from its ends missed.
+    #[test]
+    fn for_each_object_term_streams_what_object_terms_resolves() {
+        let mut b = DictionaryBuilder::new();
+        for i in 0..300u32 {
+            b.observe(&format!("<s{i}>"), "<p>", &format!("<s{}>", i + 1));
+            let lit = match i {
+                100..=199 => format!("\"{}\"", "x".repeat(20_000 + i as usize)),
+                _ => format!("\"short {i}\""),
+            };
+            b.observe(&format!("<s{i}>"), "<q>", &lit);
+        }
+        let d = b.build();
+        let n = d.shared_count() + d.object_only_count();
+        // 0 and n + 1 have no term.
+        let ids: Vec<u32> = (0..=n + 1).collect();
+        let want = d.object_terms(&ids);
+        let mut got: Vec<(usize, String)> = Vec::new();
+        d.for_each_object_term(&ids, &mut |slot, t| got.push((slot, t.to_string())));
+        let want: Vec<(usize, String)> = want
+            .into_iter()
+            .enumerate()
+            .filter_map(|(slot, t)| t.map(|t| (slot, t)))
+            .collect();
+        assert_eq!(got.len(), n as usize);
+        assert_eq!(got, want);
+        assert!(got.iter().any(|(_, t)| t.len() > 20_000));
     }
 
     #[test]

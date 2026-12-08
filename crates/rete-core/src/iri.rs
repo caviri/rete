@@ -644,6 +644,38 @@ pub struct IriReport {
 }
 
 impl IriReport {
+    /// The report as JSON, for a resumable build's checkpoint (the input is
+    /// not read again once its chunks are sealed, so what it found is kept).
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "statements": self.statements,
+            "occurrences": self.occurrences,
+            "repaired": self.repaired,
+            "counts": self.counts,
+            "samples": self.samples,
+        })
+    }
+
+    /// The inverse of [`to_json`](Self::to_json).
+    pub fn from_json(v: &serde_json::Value) -> Option<IriReport> {
+        let mut r = IriReport {
+            statements: v.get("statements")?.as_u64()?,
+            occurrences: v.get("occurrences")?.as_u64()?,
+            repaired: v.get("repaired")?.as_u64()?,
+            ..Default::default()
+        };
+        let counts = v.get("counts")?.as_array()?;
+        let samples = v.get("samples")?.as_array()?;
+        if counts.len() != DEFECT_CLASSES || samples.len() != DEFECT_CLASSES {
+            return None;
+        }
+        for i in 0..DEFECT_CLASSES {
+            r.counts[i] = counts[i].as_u64()?;
+            r.samples[i] = samples[i].as_str().map(str::to_string);
+        }
+        Some(r)
+    }
+
     /// Record one offending term. Prefer [`IriReport::observe_term`] /
     /// [`IriReport::sanitize`], which classify first.
     fn note(&mut self, defect: IriDefect, token: &str) {

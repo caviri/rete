@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.10</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -578,6 +578,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><a href="python.html">Python</a></li>
         <li><a href="javascript.html">JavaScript</a></li>
         <li><a href="r.html">R</a></li>
+        <li><a href="duckdb.html">DuckDB</a></li>
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="integrations.md"><summary>Tools and integrations</summary><ul class="nav-sub"><li><a href="integrations.html">Overview</a></li>
         <li><a href="plaza-guide.html">Plaza</a></li>
@@ -657,6 +658,7 @@ writes the final sections incrementally. The budget sizes the working buffers;
 it is not an exact process-RSS ceiling, and tile directories still grow with
 the dataset. This path has different feature limits from an in-memory build;
 check the <a href="cli.html">CLI reference</a> before adding an option to it.</p>
+<p>With an output file the build is resumable: <a href="https://github.com/caviri/rete/blob/main/crates/rete-core/src/extbuild_resume.rs"><code>extbuild_resume.rs</code></a> keeps a <code>state.json</code> and hard-links each checkpointed spill file into <code>keep/</code>, so a stage can delete its inputs and a stopped build (<code>--resume</code>, exit 75) continues from its last checkpoint to the same bytes. See <a href="cli.html#building">the CLI reference</a>.</p>
 <p><span id="file-layout"></span>
 Current writers use format <code>0x06</code>: <code>v06/</code> owns its 128-byte header, root block,
 front directories and card region. <code>file.rs</code> dispatches reads for both <code>0x05</code>

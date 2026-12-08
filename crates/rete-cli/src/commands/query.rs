@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::commands::range_source::{open_local_budget, open_local_query, query_budget};
 use crate::commands::render::{print_query_output, print_query_output_warned};
-use crate::cypher;
+use rete_core::cypher;
 
 /// Query a triple pattern: unspecified positions are variables, terms match as
 /// canonical N-Triples tokens.
@@ -183,6 +183,7 @@ pub(crate) fn bgp(file: &str, query: &str) -> anyhow::Result<()> {
 ///
 /// `memory_budget_mb` bounds the lazy open's dictionary, tile and block caches
 /// (see [`query_budget`]); a small file still opens whole.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sparql(
     file: &str,
     query: &str,
@@ -191,10 +192,12 @@ pub(crate) fn sparql(
     union_default_graph: bool,
     memory_budget_mb: Option<u64>,
     limits: rete_core::QueryLimits,
+    services: &super::service_http::ServiceArgs,
 ) -> anyhow::Result<()> {
     let mut rete = open_local_budget(file, query_budget(memory_budget_mb))?;
-    // SERVICE blocks federate to remote SPARQL endpoints over HTTP.
-    rete.set_service_client(Box::new(super::service_http::HttpServiceClient));
+    // SERVICE blocks federate to remote SPARQL endpoints over HTTP, or to
+    // `.rete` files (see `ServiceArgs`).
+    rete.set_service_client(services.client()?);
     let opts = rete_core::QueryOpts {
         reason: entail,
         union_default_graph,

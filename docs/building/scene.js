@@ -22,6 +22,37 @@ export const LEVELS = {
   medium: { pr: 1.5, shadow: 2048, aniso: 4, density: 0.7, fps: 24 },
   high: { pr: 2, shadow: 3072, aniso: 8, density: 1, fps: 60 },
 };
+// A phone: a touch device with a small screen. It starts at low. On a dense screen with cores to spare, low draws at 1.5 device pixels
+// (at 1 it is blocky on a 2.6x screen); a phone that then misses its frames goes back to 1 (autoDowngrade).
+export const isPhone = () => { try { return matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch { return false; } };
+let lowBoost = false;
+const prOf = q => Math.min(devicePixelRatio || 1, q === 'low' && lowBoost ? 1.5 : LEVELS[q].pr);
+
+// Most of the 5,000 objects of the page never move. Object3D.updateMatrix composes the local matrix and marks the world matrix stale for every one of
+// them on every frame; here it does that only when the position, rotation, scale or parent changed since the last time. The matrices are the same.
+{
+  const P = THREE.Object3D.prototype, compose = P.updateMatrix;
+  P.updateMatrix = function () {
+    const p = this.position, q = this.quaternion, s = this.scale; let k = this._mk;
+    if (k && this._mp === this.parent && k[0] === p.x && k[1] === p.y && k[2] === p.z && k[3] === q.x && k[4] === q.y && k[5] === q.z && k[6] === q.w && k[7] === s.x && k[8] === s.y && k[9] === s.z) return;
+    if (!k) k = this._mk = new Float64Array(10);
+    k[0] = p.x; k[1] = p.y; k[2] = p.z; k[3] = q.x; k[4] = q.y; k[5] = q.z; k[6] = q.w; k[7] = s.x; k[8] = s.y; k[9] = s.z; this._mp = this.parent;
+    compose.call(this);
+  };
+  // An object that keeps its own matrix (matrixAutoUpdate off) and writes it by hand used to get its world matrix again on every frame, because every
+  // parent above it marked itself stale each frame. Now a parent only does that when it moved, so such an object is checked here: when its matrix
+  // or its parent changed since the last time, its world matrix is stale (the television's screen stood at a stale place and never animated).
+  const world = P.updateMatrixWorld;
+  P.updateMatrixWorld = function (force) {
+    if (!this.matrixAutoUpdate) {
+      const e = this.matrix.elements; let c = this._me, ch = this._mq !== this.parent;
+      if (!c) { c = this._me = new Float64Array(16); ch = true; }
+      else if (!ch) for (let i = 0; i < 16; i++) if (c[i] !== e[i]) { ch = true; break; }
+      if (ch) { for (let i = 0; i < 16; i++) c[i] = e[i]; this._mq = this.parent; this.matrixWorldNeedsUpdate = true; }
+    }
+    return world.call(this, force);
+  };
+}
 
 let renderer, scene, camera, controls, stage;
 let dirty = true, dirtyAll = true, dirty3d = false, last = performance.now(), shadowDirty = true;
@@ -46,6 +77,7 @@ export function detectQuality() {
   try { const q = new URLSearchParams(location.search).get('quality'); if (LEVELS[q]) { qualityAuto = false; return q; } } catch { /* no URL */ }
   const small = matchMedia('(max-width:860px)').matches || Math.min(screen.width, screen.height) < 600;
   const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 4;
+  lowBoost = isPhone() && (devicePixelRatio || 1) >= 2 && cores >= 6 && mem >= 4;
   if (small || cores <= 2 || mem <= 2) return 'low';       // a phone, or a device with little to spare
   if (cores <= 4 || mem <= 4) return 'medium';
   return 'high';
@@ -107,8 +139,11 @@ export function initScene(stageEl) {
   renderer.localClippingEnabled = true;
   // the three section planes shared by every house and services material; a plane that is off keeps everything (section.js)
   app.clipPlanes = [0, 1, 2].map(() => new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e6));
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, LEVELS[quality].pr));
+  renderer.setPixelRatio(prOf(quality));
   renderer.setSize(w, h);
+  // a phone takes the context away from a page in the background; when it comes back three sets its state up again, and this page, which draws
+  // only when something changed, has to draw once more
+  renderer.domElement.addEventListener('webglcontextrestored', () => { shadowDirty = true; requestRender(); });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -128,6 +163,9 @@ export function initScene(stageEl) {
   // lights: these five are the only lights besides the room lamps, for the whole life of the page
   hemi = new THREE.HemisphereLight(0xcfe3ff, 0x4a4538, 0.8); scene.add(hemi);
   amb = new THREE.AmbientLight(0xfff2e0, 0.3); scene.add(amb);
+  // the flashlight of first person (tools.js), dark until it is switched on. It is in the scene from the first frame on purpose: a light added later makes three.js build
+  // the program of every lit material again (measured: the first pick of the flashlight held the page for 2.8 s, and the second set of programs costs memory)
+  { const fl = new THREE.SpotLight(0xfff1d0, 0, 20, 0.42, 0.6, 2); fl.castShadow = false; scene.add(fl, fl.target); scene.userData.flashSpot = fl; }
   sun = new THREE.DirectionalLight(0xfff1dc, 3);
   sun.castShadow = LEVELS[quality].shadow > 0;
   sun.shadow.mapSize.set(LEVELS[quality].shadow || 1024, LEVELS[quality].shadow || 1024);
@@ -166,7 +204,7 @@ export function initScene(stageEl) {
   Object.assign(app, { scene, camera, renderer, controls, house, HOUSE_CENTER, sky, ground, perf });
   Object.assign(app, {
     requestRender, renderNow, addTicker, animateCam, glideCamera, focus, buildEnv, addBeforeRender,
-    applySun, setMoon, setQuality, refitShadow, setWeatherLight, setCloudShade, cloudShade, getQuality: () => quality, qualityLevels: () => LEVELS, getQualityAuto: () => qualityAuto,
+    applySun, setMoon, setQuality, refitShadow, setWeatherLight, setCloudShade, cloudShade, getQuality: () => quality, qualityLevels: () => LEVELS, getQualityAuto: () => qualityAuto, isPhone,
     setInteriorLights, getInteriorLights: () => lightsOn,
     setRoomLights, interiorLightGroup: interiorGroup,
     getSunDirection: () => sunDir.clone(), frameAll, isAnimating: () => tickers.size > 0, shadowDirty: () => { shadowDirty = true; },
@@ -270,9 +308,9 @@ function frame(now) {
 }
 // A device that keeps missing 20 fps steps down one level (not under WebDriver: tests stay deterministic).
 function autoDowngrade(ms) {
-  if (!qualityAuto || navigator.webdriver || quality === 'low' || document.hidden) return;
+  if (!qualityAuto || navigator.webdriver || (quality === 'low' && !lowBoost) || document.hidden) return;
   frames++; slowAcc += ms;
-  if (frames >= 45) { const avg = slowAcc / frames; frames = 0; slowAcc = 0; if (avg > 50) setQuality(quality === 'high' ? 'medium' : 'low'); }
+  if (frames >= 45) { const avg = slowAcc / frames; frames = 0; slowAcc = 0; if (avg > 50) { if (quality === 'low') lowBoost = false; setQuality(quality === 'high' ? 'medium' : 'low'); } }
 }
 
 // ---------- depth precision ----------
@@ -358,7 +396,7 @@ export function frameAll(snap) {
   if (app.mode === 'walk' || app.mode === 'fly') return;   // as focus(): first person and the flight keep their camera
   const box = app.houseBox || new THREE.Box3().setFromObject(app.house); if (box.isEmpty()) return;
   const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
-  const dist = (Math.max(size.x, size.y, size.z) / 2) / Math.tan(camera.fov * Math.PI / 360) * 1.55;
+  const dist = (Math.max(size.x, size.y, size.z) / 2) / Math.tan(camera.fov * Math.PI / 360) * 1.55 * (camera.aspect < 0.8 ? Math.pow(0.8 / camera.aspect, 1.4) : 1);   // a portrait view (a phone): step back so the house fits its width; a view that is only a little taller than wide keeps the usual distance
   const dir = DEFAULT_VIEW_DIR.clone();
   const pos = c.clone().add(dir.multiplyScalar(dist));
   if (snap) { camera.position.copy(pos); controls.target.copy(c); camera.lookAt(c); controls.update(); requestRender(); }
@@ -459,7 +497,7 @@ export function setQuality(q, silent) {
   q = q === 'high' || q === 'medium' ? q : q === 'low' ? 'low' : (q ? 'high' : quality);
   const L = LEVELS[q], wasShadow = renderer.shadowMap.enabled;
   quality = q;
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, L.pr));
+  renderer.setPixelRatio(prOf(q));
   renderer.setSize(stage.clientWidth || 800, stage.clientHeight || 600);
   renderer.shadowMap.enabled = L.shadow > 0;
   sun.castShadow = L.shadow > 0;

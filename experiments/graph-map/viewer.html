@@ -32,6 +32,23 @@
   #mini-x::before, #mini-x::after { content: ""; position: absolute; left: 50%; top: 50%;
             background: rgba(249,226,175,.5); transform: translate(-50%,-50%); }
   #mini-x::before { width: 9px; height: 1px; } #mini-x::after { width: 1px; height: 9px; }
+  .src { margin-top: 6px; color: #9399b2; }
+  .src a { color: #89b4fa; }
+  /* the file meter: which byte ranges of the .pmtiles this page has fetched */
+  #meter { position: absolute; z-index: 2; bottom: 10px; left: 50%; transform: translateX(-50%);
+           width: min(520px, calc(100vw - 780px)); min-width: 300px; box-sizing: border-box;
+           color: #cdd6f4; font: 12px/1.5 ui-monospace, monospace;
+           background: rgba(10,13,24,.86); padding: 8px 10px; border-radius: 8px; }
+  .strip-wrap { position: relative; height: 34px; border-radius: 9px; overflow: hidden;
+                background: #0b0e17; border: 1px solid #313244; }
+  #strip { width: 100%; height: 100%; display: block; }
+  .strip-cap { position: absolute; bottom: 3px; font: 600 10.5px/1 ui-monospace, monospace;
+               color: #9399b2; opacity: .8; pointer-events: none; }
+  .strip-cap-l { left: 8px; } .strip-cap-r { right: 8px; }
+  .meter-text { margin: 6px 0 0; color: #9399b2; font-variant-numeric: tabular-nums; min-height: 1.5em; }
+  .meter-text b { color: #cdd6f4; } .meter-text .pct { color: #89b4fa; font-weight: 700; }
+  @media (max-width: 920px) { #meter { left: auto; right: 10px; transform: none; bottom: 196px;
+                                       width: min(360px, calc(100vw - 20px)); min-width: 0; } }
 </style>
 </head>
 <body>
@@ -49,10 +66,16 @@
     <label><input type="checkbox" id="L-nodes" checked /> nodes</label>
     <label><input type="checkbox" id="L-labels" checked /> labels</label>
   </div>
+  <div id="src" class="src"></div>
   <div style="margin-top:6px;opacity:.65" id="z"></div>
   <div style="opacity:.55">coords are a layout, not a measurement.</div>
 </div>
 <div id="map"></div>
+<div id="meter">
+  <div class="strip-wrap"><canvas id="strip"></canvas>
+    <span class="strip-cap strip-cap-l">byte 0</span><span class="strip-cap strip-cap-r" id="stripEnd"></span></div>
+  <p class="meter-text" id="meterText">Each mark on the bar is a part of the file this page fetched.</p>
+</div>
 <div id="minimap"></div>
 <div id="mini-x"></div>
 <script>
@@ -60,13 +83,99 @@ const params = new URLSearchParams(location.search);
 // served locally -> local tiles; hosted anywhere else -> direct R2 objects.
 // Override either with ?pmtiles=… / ?meta=…
 const R2 = "https://data.graphplaza.com/graph-map";
+// The graph these tiles were built from. Naming it here keeps the page honest.
+const SOURCE = { name: "Wikidata 100 MB", date: "2025-11-07", format: "0x08", rete: "0.7.10",
+                 dir: "wikidata-100mb-2025-11-07", key: "wikidata-100mb" };
 const LOCAL = location.protocol === "file:" || /^(localhost|127|0\.0\.0\.0)/.test(location.hostname);
-const BASE = LOCAL ? "out" : R2;
+const BASE = LOCAL ? "out" : `${R2}/${SOURCE.dir}`;
 const PM = params.get("pmtiles") || `${BASE}/graphmap.pmtiles`;
 const META = params.get("meta") || `${BASE}/graphmap.json`;
 
+// ---- the file meter ------------------------------------------------------
+// PMTiles reads the archive by HTTP range. This wraps pmtiles' own FetchSource,
+// notes every range it is asked for, and draws them on a strip of the whole file.
+function fileMeter(url) {
+  const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const NEW_MS = 1200, ACCENT = "#89b4fa";
+  const cv = document.getElementById("strip"), capEnd = document.getElementById("stripEnd");
+  const text = document.getElementById("meterText");
+  const inner = new pmtiles.FetchSource(url);
+  const spans = []; let L = 0, raf = 0;
+  const fmtBytes = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB"
+    : (n / 1048576).toFixed(n < 10485760 ? 2 : 1) + " MB";
+  const fmtPct = (p) => (p < 10 ? p.toFixed(1) : Math.round(p)) + "%";
+
+  const source = {
+    getKey: () => url,
+    async getBytes(offset, length, signal, etag) {
+      const r = await inner.getBytes(offset, length, signal, etag);
+      spans.push({ a: offset, z: offset + ((r.data && r.data.byteLength) || length), t: performance.now() });
+      kick();
+      return r;
+    },
+  };
+  const pm = new pmtiles.PMTiles(source);
+  // the file ends where its last section ends
+  pm.getHeader().then((h) => {
+    L = Math.max(h.rootDirectoryOffset + h.rootDirectoryLength, h.jsonMetadataOffset + h.jsonMetadataLength,
+      h.leafDirectoryOffset + h.leafDirectoryLength, h.tileDataOffset + h.tileDataLength);
+    kick();
+  }).catch(() => {});
+
+  function union() {                       // bytes read, overlapping ranges counted once
+    const s = spans.map((x) => [x.a, x.z]).sort((p, q) => p[0] - q[0]);
+    let total = 0, end = -1, start = 0;
+    for (const [a, z] of s) {
+      if (a > end) { if (end >= 0) total += end - start; start = a; end = z; } else if (z > end) end = z;
+    }
+    return end >= 0 ? total + end - start : 0;
+  }
+  function draw() {
+    raf = 0;
+    const ctx = cv.getContext("2d"), r = cv.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = Math.max(1, r.width * dpr); cv.height = Math.max(1, r.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = r.width, H = r.height, now = performance.now();
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#313244";
+    for (let i = 1; i < 10; i++) ctx.fillRect(Math.round(W * i / 10), H - 5, 1, 5);   // a tick every 10 %
+    capEnd.textContent = L ? fmtBytes(L) : "";
+    let anyNew = false;
+    if (L) for (const s of spans) {
+      const fresh = now - s.t < NEW_MS; anyNew = anyNew || fresh;
+      const x0 = (s.a / L) * W, wd = Math.max(2, ((s.z - s.a) / L) * W);
+      ctx.fillStyle = ACCENT; ctx.globalAlpha = fresh ? 1 : 0.35;
+      ctx.fillRect(x0, 4, wd, H - 14);
+      if (fresh && !REDUCED) { ctx.globalAlpha = 0.18; ctx.fillRect(x0 - 3, 0, wd + 6, H - 6); }
+    }
+    ctx.globalAlpha = 1;
+    if (L && spans.length) {
+      const bytes = Math.min(union(), L);
+      text.innerHTML = `Read <b>${fmtBytes(bytes)}</b> of a <b>${fmtBytes(L)}</b> file ` +
+        `<span class="pct">(${fmtPct(bytes / L * 100)})</span> · ${spans.length} request${spans.length === 1 ? "" : "s"}`;
+    }
+    if (anyNew) kick();                    // keep going until the newest mark has settled
+  }
+  function kick() { if (!raf) raf = requestAnimationFrame(draw); }
+  addEventListener("resize", kick);
+  kick();
+  return pm;
+}
+
 const protocol = new pmtiles.Protocol();
+protocol.add(fileMeter(PM));        // the same PMTiles object serves the map and the minimap
 maplibregl.addProtocol("pmtiles", protocol.tile);
+
+// Name the source graph in the panel, with a link to it in the playground.
+// Hidden when the page is pointed at other data with ?pmtiles= / ?meta= / ?data=.
+(() => {
+  const el = document.getElementById("src");
+  if (!el) return;
+  if (params.get("pmtiles") || params.get("meta") || params.get("data")) { el.hidden = true; return; }
+  el.innerHTML = `Graph: <a href="https://graphplaza.com/playground.html#dataset=${SOURCE.key}&amp;load=lazy" ` +
+    `target="_blank" rel="noopener">${SOURCE.name}</a> · ${SOURCE.date} · .rete ${SOURCE.format} · rete ${SOURCE.rete}`;
+})();
 
 // per-level colours (coarse -> fine)
 const LEVEL_COLORS = ["#f38ba8", "#fab387", "#f9e2af", "#a6e3a1", "#89b4fa", "#cba6f7"];

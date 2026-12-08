@@ -180,6 +180,22 @@ services:
       RETE_BROWSER: chromium
     command: ["bash", "-lc", "npm ci --no-audit --no-fund && node run.mjs --catalog=all"]
 
+  # Every example, curated and from each file's own card, run through the
+  # page's WebMCP tools (tests/gate/checks/check_webmcp_sweep.mjs).
+  gate-webmcp:
+    <<: *rete-gate
+    profiles: ["extended-tests"]
+    environment:
+      RETE_BROWSER: chromium
+    command: ["bash", "-lc", "npm ci --no-audit --no-fund && node run.mjs --webmcp-sweep=embedded"]
+
+  gate-webmcp-live:
+    <<: *rete-gate
+    profiles: ["extended-tests"]
+    environment:
+      RETE_BROWSER: chromium
+    command: ["bash", "-lc", "npm ci --no-audit --no-fund && node run.mjs --webmcp-sweep=all"]
+
 volumes:
   # Shared by every project / worktree (see the header): one crate cache.
   cargo-registry:

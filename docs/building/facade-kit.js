@@ -114,10 +114,13 @@ export function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79
 const tmpC = new THREE.Color();
 
 export class Kit {
-  constructor(seed = 20261130) { this.bins = {}; MATS.forEach(k => { this.bins[k] = []; }); this.rand = rng(seed); this.level = 0; }
+  // tag: the id of the garden item the next parts belong to (facade.js sets it before an item's parts); gate(tag) -> false: the item is not in the data, so its parts are not drawn;
+  // boxes[tag]: the bounding box of the parts that were drawn (model frame)
+  constructor(seed = 20261130) { this.bins = {}; MATS.forEach(k => { this.bins[k] = []; }); this.rand = rng(seed); this.level = 0; this.tag = null; this.gate = null; this.boxes = {}; this.skipped = new Set(); }
   color(hex, jit = 0) { tmpC.set(hex); if (jit) { const k = 1 + (this.rand() - 0.5) * 2 * jit; tmpC.multiplyScalar(k); } return tmpC.clone(); }
   // g: a BufferGeometry in world space. o: { host, glow, uv: [u,v] | 'plate', attrs: {aCen: [..]|fn(i)->[..], aKP...}, lvl, jit, colors: fn(i) -> Color }
   add(mat, g, col, o = {}) {
+    if (this.tag && this.gate && !this.gate(this.tag)) { this.skipped.add(this.tag); return g; }
     if (g.index) g = g.toNonIndexed();
     const n = g.attributes.position.count;
     if (g.attributes.uv) g.deleteAttribute('uv');
@@ -135,6 +138,7 @@ export class Kit {
       g.setAttribute(name, new THREE.BufferAttribute(a, size));
     }
     this.bins[mat].push({ g, lvl: o.lvl ?? this.level, n });
+    if (this.tag) { g.computeBoundingBox(); (this.boxes[this.tag] || (this.boxes[this.tag] = new THREE.Box3())).union(g.boundingBox); }
     return g;
   }
   // -> { mat: { geometry, ends: [vertices of level 0, up to level 1, up to level 2] } }

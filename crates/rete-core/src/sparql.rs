@@ -26,6 +26,9 @@ mod par_agg;
 mod partition;
 mod path;
 mod prefetch;
+mod service_file;
+#[doc(hidden)]
+pub use service_file::{force_join, take_join_stats, ForcedJoin, JoinStats};
 mod ql;
 mod sparql12;
 mod value;
@@ -35,7 +38,8 @@ pub use diag::{warnings_json, QueryWarning, WarningSeverity};
 use eval::{
     ask_solution, instantiate, raw_solutions, run_select, run_select_communities, run_select_ids,
 };
-pub use fedmerge::FederationPlan;
+pub use fedmerge::{FederationPlan, RowMerge};
+pub(crate) use lower::query_predicates_and_form;
 use lower::{lower_pattern, lower_select, parse_query};
 pub use lower::{parse_select, query_predicates};
 pub use par_agg::{query_threads, set_query_threads, sharded_queries};
@@ -237,8 +241,18 @@ pub enum Plan {
         vars: Vec<String>,
         /// The inner pattern as a standalone `SELECT`, exactly what is sent.
         query: String,
+        /// The inner pattern itself, kept for the `.rete` case, where the
+        /// outer side's bindings are joined in as a `VALUES` block.
+        block: ServiceBlock,
+        /// The variables in scope of the block (a nested SELECT's hidden
+        /// variables excluded): the ones an outer binding may be pushed to.
+        scope: Vec<String>,
     },
 }
+
+/// The inner graph pattern of a `SERVICE` block (opaque; see [`Plan::Service`]).
+#[derive(Debug, Clone)]
+pub struct ServiceBlock(pub(crate) std::sync::Arc<spargebra::algebra::GraphPattern>);
 
 /// The target of a `GRAPH` block.
 #[derive(Debug, Clone)]

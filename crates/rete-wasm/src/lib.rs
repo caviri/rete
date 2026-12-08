@@ -500,6 +500,57 @@ pub fn schema_packed(bytes: &[u8]) -> Result<String, JsValue> {
     .to_string())
 }
 
+/// Translate a read-only **Cypher subset** query to SPARQL — the translator
+/// behind `rete cypher` (see `rete_core::cypher`). Nothing is evaluated: run the
+/// returned SPARQL like any other query. Throws with a readable message when the
+/// query is outside the subset or a name cannot be resolved.
+///
+/// `names` is JSON saying how labels, relationship types and properties become
+/// IRIs (`""` is the same as `{}`):
+/// - `{"base": "http://ex/"}` or `{}`: a bare name `X` is `<base + X>`.
+/// - `{"classes": [...], "predicates": [...]}`: names are looked up among these
+///   IRIs (a schema's classes and predicates) by local name, then by
+///   `"labels": {iri: label}`, exact first, then ignoring case and punctuation.
+///   `"typePredicate"` sets what a label types with (default `rdf:type`).
+#[wasm_bindgen]
+pub fn cypher_to_sparql(query: &str, names: &str) -> Result<String, JsValue> {
+    use rete_core::cypher::{cypher_to_sparql_with, CypherNames};
+    let spec: serde_json::Value = if names.trim().is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_str(names).map_err(|e| js_error(format!("names: {e}")))?
+    };
+    let strings = |key: &str| -> Option<Vec<String>> {
+        spec.get(key).and_then(|v| v.as_array()).map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
+    };
+    let classes = strings("classes");
+    let predicates = strings("predicates");
+    let mut resolver = if classes.is_some() || predicates.is_some() {
+        CypherNames::from_vocabulary(classes.unwrap_or_default(), predicates.unwrap_or_default())
+    } else {
+        CypherNames::with_base(
+            spec.get("base")
+                .and_then(|v| v.as_str())
+                .unwrap_or(rete_core::cypher::DEFAULT_BASE),
+        )
+    };
+    if let Some(labels) = spec.get("labels").and_then(|v| v.as_object()) {
+        resolver = resolver.with_labels(
+            labels
+                .iter()
+                .filter_map(|(k, v)| v.as_str().map(|v| (k.as_str(), v))),
+        );
+    }
+    if let Some(tp) = spec.get("typePredicate").and_then(|v| v.as_str()) {
+        resolver = resolver.with_type_predicate(tp);
+    }
+    cypher_to_sparql_with(query, &resolver).map_err(err)
+}
+
 /// The embedded **Dataset Card** — the file's own self-description (title,
 /// description, license, provenance, counts, example queries) as the JSON text
 /// it was written with, or `undefined` when the file carries none. Reads the
@@ -3342,6 +3393,50 @@ impl rete_core::ServiceClient for XhrServiceClient {
     }
 }
 
+/// Opens a `SERVICE <iri>` whose path ends in `.rete` as a lazily read file
+/// over the same sync-XHR range reader as [`open_url`]; any other IRI is a
+/// SPARQL endpoint and is not probed (a probe would be a cross-origin range
+/// request at an endpoint that only wants a POST). The file is told from an
+/// endpoint by its magic number, not only its name: a `.rete` name whose bytes
+/// are something else is an error, never a POST. Worker-only, like every read.
+struct XhrOpener;
+
+impl rete_core::ReteOpener for XhrOpener {
+    fn open(&self, iri: &str) -> Result<Option<Rete>, String> {
+        let path = iri.split(['?', '#']).next().unwrap_or(iri);
+        if !path.ends_with(".rete") {
+            return Ok(None);
+        }
+        let msg = |e: JsValue| {
+            js_sys::Reflect::get(&e, &"message".into())
+                .ok()
+                .and_then(|m| m.as_string())
+                .or_else(|| e.as_string())
+                .unwrap_or_else(|| "failed".to_string())
+        };
+        let reader = RemoteReader::open(iri).map_err(|e| format!("{iri}: {}", msg(e)))?;
+        let head = reader
+            .view()
+            .read_at(0, 4.min(reader.len()))
+            .map_err(|e| format!("{iri}: {e}"))?;
+        if head != rete_core::MAGIC {
+            return Err(format!("{iri}: not a .rete file (no RETE magic)"));
+        }
+        open_reader(&reader, false)
+            .map(Some)
+            .map_err(|e| format!("{iri}: {}", msg(e)))
+    }
+}
+
+/// The `SERVICE` client of a browser handle: endpoints over sync XHR, files
+/// over the range reader (see [`XhrOpener`]).
+fn service_client() -> Box<dyn rete_core::ServiceClient> {
+    Box::new(
+        rete_core::FileServices::new(Some(Box::new(XhrServiceClient)))
+            .with_opener(Box::new(XhrOpener)),
+    )
+}
+
 /// Run a SPARQL query against a **remote `.rete` URL**, fetching only the
 /// byte ranges the query needs: header, dictionary chunk directories, tile
 /// directories, then just the touched chunks and tiles (full scans coalesce
@@ -3396,6 +3491,9 @@ fn auto_block(len: u64) -> u64 {
 struct RemoteReader {
     counting: std::sync::Arc<CountingReader<XhrRangeReader>>,
     base: u64,
+    /// A browser `File` (`rete-local:`), not a URL: its reads are bound to this thread.
+    #[cfg_attr(not(feature = "threads"), allow(dead_code))]
+    local: bool,
 }
 
 impl RemoteReader {
@@ -3407,6 +3505,7 @@ impl RemoteReader {
         Ok(Self {
             counting: std::sync::Arc::new(CountingReader::new(xhr)),
             base,
+            local: is_local_url(url),
         })
     }
 
@@ -3476,6 +3575,14 @@ fn open_url(url: &str) -> Result<(RemoteReader, Rete), JsValue> {
     // `read_many`, so a multi-range host coalesces them further. The block size
     // is auto-tuned from the file size (known at open, no download).
     let reader = RemoteReader::open(url)?;
+    let rete = open_reader(&reader, true)?;
+    Ok((reader, rete))
+}
+
+/// Open the file behind `reader` lazily. `services`: attach the `SERVICE`
+/// client (a file opened to answer a `SERVICE` block has none: a block inside
+/// a block is refused).
+fn open_reader(reader: &RemoteReader, services: bool) -> Result<Rete, JsValue> {
     let budget = memory_budget();
     let split = rete_core::split_memory_budget(budget.unwrap_or(u64::MAX));
     let cached = std::sync::Arc::new(
@@ -3494,10 +3601,13 @@ fn open_url(url: &str) -> Result<(RemoteReader, Rete), JsValue> {
     // THIS worker's JS realm: no pool thread can read it, so a query over it
     // never fans out (see `rete_core::Rete::set_reads_thread_bound`).
     #[cfg(feature = "threads")]
-    rete.set_reads_thread_bound(is_local_url(url));
-    // SERVICE blocks federate to remote SPARQL endpoints over sync XHR.
-    rete.set_service_client(Box::new(XhrServiceClient));
-    Ok((reader, rete))
+    rete.set_reads_thread_bound(reader.local);
+    // SERVICE blocks federate to remote SPARQL endpoints over sync XHR, or to
+    // `.rete` files over the range reader.
+    if services {
+        rete.set_service_client(service_client());
+    }
+    Ok(rete)
 }
 
 /// Turn a partial lazy fetch into a hard error: a `*_url` task must never
@@ -4666,8 +4776,9 @@ fn unescape_nt(s: &str) -> String {
 
 fn open(bytes: &[u8]) -> Result<Rete, JsValue> {
     let mut rete = Rete::open(bytes).map_err(err)?;
-    // SERVICE blocks federate to remote SPARQL endpoints over sync XHR.
-    rete.set_service_client(Box::new(XhrServiceClient));
+    // SERVICE blocks federate to remote SPARQL endpoints over sync XHR, or to
+    // `.rete` files over the range reader.
+    rete.set_service_client(service_client());
     Ok(rete)
 }
 

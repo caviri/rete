@@ -19,6 +19,224 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   nightly (`scripts/wasm_nightly_pin.sh`) and a page served with COOP and COEP; Node is
   not supported. A new gate tier, `bash tests/gate/gate.sh --threads`, checks that both
   engines return identical results. See [Parallelism in the browser](docs/parallel-browser.md).
+
+- **A memory-bounded build can be stopped and resumed.** `rete build --memory-budget-mb N` with an output file keeps its spill and a `state.json` of checkpoints (each sealed chunk, the merge, the remap, each permutation, the quad, text, label and card stages); SIGTERM/SIGINT or any error stops it with exit code 75 and prints the command that continues it. `--resume` continues and writes the same bytes as an uninterrupted build (apart from the build record); `--discard-spill` starts over; `--no-checkpoint` keeps the old behaviour. A changed input, option or state version is refused, naming the field. On 20 M triples at 512 MiB checkpointing took 126 s against 114 s and the spill peak was 494 MiB against 457 MiB. A stop inside the remap or the final write repeats that stage; inside the dictionary merge it loses at most two minutes of merging. See [the CLI reference](docs/cli.md).
+
+- **`SERVICE <file.rete> { … }`: join two files in one query, no server.** An
+  IRI whose first bytes are the `RETE` magic number is opened lazily (HTTP
+  ranges, or a local file) and the block is evaluated against it, joined on
+  terms with the rest of the query. Outer rows are pushed into the file in
+  batches as bound lookups (a term the file lacks reads no tile) when the
+  outer side is much smaller than the block; otherwise the block is evaluated
+  once and hash-joined. `SILENT`, `OPTIONAL`, `FILTER` and the query limits
+  (bytes fetched, rows held) apply; blank nodes of two files do not join.
+  `rete sparql` and `rete sparql-url` open http(s) files and take
+  `--service-file IRI=PATH` and `--allow-local-service` for local ones; Rust
+  callers install `FileServices` (an opener, or open graphs registered under
+  an IRI); Python gets `g.query(q, services={iri: other})` and
+  `register_service`; the browser opens `.rete` IRIs over its range reader.
+  Endpoints behave as before. See [SPARQL support](docs/sparql.md#service-over-a-rete-file).
+
+- **Direct-open local editing from Python, and over HTTP in `rete-server`.**
+  `rete.open_local(path)` returns a `LocalGraph` with `update()` (an
+  `UpdateReceipt` of inserted and deleted quads), `query()` / `query_raw()` /
+  `query_df()`, `snapshot()` (an ordinary read-only `Graph`) and `export()`. It
+  is the code behind `rete local`, bound unchanged: the base file is never
+  modified, the edits live in the same `<file>.sqlite`, and Python, the CLI and
+  Rust programs can edit one file at once without losing updates. A bad update
+  is a `ValueError`; a lock held for the whole 5 s wait is the new
+  `rete.BusyError` (a `RuntimeError`). Not available in the Pyodide wheels. In
+  Rust, `LocalGraph::update_receipt` and `local_error_kind` are new, and
+  `rete-cli` has a `jemalloc` feature (on by default) so a library user can
+  leave the allocator out. `rete-server` accepts `POST /sparql/<dataset>`
+  updates (`application/sparql-update` or `update=`) for local files only,
+  when started with `RETE_ALLOW_UPDATES=1` and a token; with no token it
+  refuses. The wheel grows by about 1.5 MB (bundled SQLite and the CLI
+  library).
+
+- **`rete.federate` for Python, and federation in `rete-core`.** The routing and
+  merge of `rete federate` moved into `rete_core::federate`, so every client can
+  use them; Python gets `rete.federate(sources, query)` over open graphs, paths
+  or URLs, with the same modifier rules as the CLI (`disjoint=` for `COUNT` and
+  `SUM`). `rete federate` now takes `--max-rows-held`, `--max-fetch-mb`,
+  `--timeout-s` and `--max-result-rows`, applied to each source. A federated ASK
+  or CONSTRUCT whose sources are all pruned now answers false or no triples
+  instead of an empty SELECT.
+
+- **FZK-Haus: a cellar under the whole house (designed).** One room of 107 m2 and 2.34 m clear under the footprint, with RC walls, columns and downstand beams under the load-bearing walls, reached from outside by an open stairwell on the east facade (guard, handrails, foot drain, a steel door whose lining stays in the wall). It is a design, not part of the KIT model, and says so everywhere. The ground is cut open over the stairwell on the page, nothing in the stairwell appears or disappears when the door opens, and the cellar interior is drawn whenever it can be seen (open door, x-ray, section, selection, walker below). Services data 2026-12-07.
+
+- **FZK-Haus: the cellar has what a room of its size needs, and its sump drains.** Six ceiling lights on three switches, ten sockets (a new circuit C22 for the general ones), two smoke detectors (circuit 8, linked with the others) and two Cat 6a data outlets, by the house's own per-room rules; the floor drains and the stair-foot gully end in a sump with a pump to the sewer line, so 'Which fixtures drain to the sewer' lists them. Typical values, designed.
+
+- **FZK-Haus: a water reservoir for the house.** The cellar holds a 1000 l potable tank (4 persons x 125 l a day x 2 days, designed) with a float valve, a booster pump, a pressure vessel and switch, and a bypass, piped between the water meter and the main valve. With the mains cut the house keeps its water until the tank is empty, then the pump trips. Level, pump and valves are states you can operate; the water gauge reads level, flow and pressure. Typical values, simulated.
+
+- **FZK-Haus: the pool can be emptied.** A drain pump in the cellar sends the pool water straight to the sewer (no tank). Emptying is a procedure, not a button: circulation pump off, the drain valve opened with the valve key, the flow checked with the water gauge, the drain pump on; the level falls on the page clock (about 3.4 h for 44.8 m3, from the data), the dry-run protection trips when the pool is empty, and the refill is the reverse through the auto-fill. Wrong orders are harmless and explained. Typical values, simulated.
+
+- **FZK-Haus: names from the model come out in the page's language, English included.** The house is a German IFC sample, so the English page showed "Wohnen", "Innentuer-1", "EG-Fenster-4" and "Antenna outlet, Wohnen". Every name the data owns now goes through one layer (`names.js`, called by `L()` and `dl()`): the data's own English, Spanish and German names first, the numbered families (`Innentuer-3`, `Sparren-12`, `Wand-Ext-ERDG-2`) by rule, and the model's room and part words inside longer data texts. The inspector has a "Name in the model" line, the search finds the model's name and the translated one, WebMCP tools keep `label` and add `displayName`, raw SPARQL results stay raw. New check `check_building_names` builds its detector from the data and walks every surface in en, es and de.
+
+- **FZK-Haus: a door's frame stays in the wall.** The three interior doors and the front door swung open with their lining, because the IFC mesh welds lining and leaf into one solid. The lining is now cut from the leaf (every triangle inside the opening is the leaf, the faces of the opening that look into it are the lining), so only the leaf and its handle turn about the hinge. The windows and the terrace door were already right. A check asserts, for every door, that the frame is the same open and closed (1 mm), the hinge is in it, the closed leaf is inside it and the leaf moves.
+
+- **FZK-Haus: the stair is yours to climb.** In first person the stair is no longer a scripted climb: walk onto it with W A S D or the stick, the eye follows each tread (a riser at a time, a wall is not climbed), stop half way and you stay, turn round and walk to go down. The sides of the flight and the opening of the upper floor are solid, the walker is slower on the stair, Shift and crouch work there, and the storey in the minimap, the rooms and the tools changes half way up. The old behaviour (E, a click or walking into the stair climbs it for you) is kept as the setting "Stairs: climb automatically", off by default, in Spanish and German. Other stairs can be added with `app.walk.addStair({ from, to, width, risers })` (documented in `docs/building/README.md`).
+
+- **FZK-Haus: Acoustics and Gases sections in the Services panel (simulated).** Two sections of their own, next to the swimming pool, for the air and acoustics models that so far had a block in the Thermal panel. Acoustics: per room the reverberation time and the level in dB(A), what makes noise now, what the open doors do, and a tint of the room floors by level. Gases: CO2 per room in ppm with the colour scale and thresholds of the data, the CO2 sources now, the air changes, the ventilation unit and the wind, a reset of the air, and the propane service (appliances burning, cylinders, solenoid valve, detector). Both update while open, have a palette command each (Simulate menu), and are in Spanish and German. There is no history of the CO2 in the model, so no sparkline.
+
+### Changed
+
+- **BREAKING: RDF 1.2 is the default reading of Turtle and TriG.** In a Turtle
+  or TriG input, `<< s p o >>` is now an RDF 1.2 reifier (`_:r rdf:reifies
+  <<( s p o )>>`), not an RDF-star quoted triple, and `<<( s p o )>>` and
+  `{| … |}` read without a flag. It applies to `rete build`, `rete
+  validate`, the browser builder, and the Python, JavaScript, R, Java and MCPB
+  clients. To keep the old reading, pass `--quoted-triple-syntax rdf-star`
+  (`quoted_triple_syntax="rdf-star"`, `{ quotedTripleSyntax: "rdf-star" }`).
+  `rete export` already wrote RDF 1.2, so an export now builds back into the
+  same graph with no flag. The same bytes are a different graph under each
+  reading, so an input that uses `<< s p o >>`, has no `VERSION "1.2"`
+  directive and was read without the flag now gets one warning on stderr (a
+  `UserWarning` in Python, `console.warn` in JavaScript), and the build record
+  counts it. N-Triples, N-Quads and RDF/XML are unchanged. A build of
+  `rete-core` without the `rdf12-turtle` feature reads plain Turtle and
+  refuses `<<`, `{|` and the rest by name. See
+  [compatibility](docs/compatibility.md#rdf-star--rdf-12--both-and-selectable).
+
+- **`rete local` reads the base and its edits together instead of rebuilding
+  the graph.** A local query opened the base, loaded every quad, applied the
+  SQLite edits and built a new image in memory, on every query and every
+  write: 4 s and 560 MB at 1 M triples, 11 to 18 s and 1.6 GB at 3 M, and a 10 M
+  base could not be edited in 4 GiB. Now the base is read as `rete sparql`
+  reads it (by range above 1 MiB) and the edits are laid over it
+  (`Rete::with_delta` in `rete-core`, new): with 1,000 edits a point query
+  takes 0.01 s and 18 MB at 1 M triples and 0.03 s and 40 MB at 10 M; a
+  one-quad insert 0.01 s. Only the edits are held, about 0.4 to 0.6 KiB per
+  edited quad; `RETE_LOCAL_MAX_EDITS` (default 2,000,000) bounds them, and
+  past it the error names `rete local snapshot`. `INSERT DATA` and `DELETE
+  DATA` look up only the quads they touch. `rete local snapshot` streams the
+  edited graph into the memory-bounded builder (52 s and 1.5 GB at 10 M
+  triples). A query over an edited base runs on one thread and without the
+  file's sorted-range shortcuts, so a full `COUNT(*)` at 10 M triples takes
+  1.0 s instead of 0.10 s. The sidecar layout is now 2; a sidecar written
+  before is refused by name. `rete.open_local()` and `rete-server` updates
+  run this same code; the edit limit and an old sidecar are a `RuntimeError`
+  there (`LocalErrorKind::Other`). `rete sparql` and every reader of a file
+  without edits answer as before, in the same time.
+  See [direct-open local editing](crates/rete-cli/README.md#direct-open-local-editing).
+
+- **Minimum Rust is 1.89** (was 1.87). `rete local` uses SQLite through
+  rusqlite, and the first release with a bundled SQLite past
+  RUSTSEC-2026-0459 needs it.
+
+- **FZK-Haus: the gravel bed round the house is cut by segment.** It was cut over the whole ring, so the rerouting round the cellar stairwell (land data 2026-12-07) moved every quad of it. Now only the part by the stairwell changes. The scenario model counts the water set's bypass valve and drain cock from the state they rest in (closed), as the page does, so the data's affected sets for the power and water scenarios match again.
+
+- **FZK-Haus: ray casts skip what is hidden.** Aiming, picking, measuring and the instruments tested every triangle of about 170 hidden cable and pipe
+  proxies on each cast (57,000 triangles, about 1.8 MB of garbage and 5 to 10 ms) and then dropped the hits. They now step over hidden subtrees
+  (`castVisible` in batch.js): the same hits on visible objects, a tenth of the garbage. The browser's memory grew by gigabytes during the instruments' tests and ran
+  out in a 4 GB container; the tools check now peaks at about 2.2 GB.
+
+- **FZK-Haus: the page's own texts in Spanish and German, audited.** A new check, `check_building_i18n_audit.mjs` (its static part runs inside `check_building_static`), fails on a `t()` key without both translations, on a user-facing literal that skips `t()`, on one key with two different translations in two packs, and, in the browser, on text in the wrong language on any surface in en, es and de, wide and at 390 px. What it found and what is fixed: German was written with both "du" and "Sie" and Spanish with both "tú" and "usted" (now "du" and "tú" throughout); 92 keys had a different word in two packs, and where one English word had two meanings the later pack's word showed in the wrong place (the "Clear" button read "Despejado", the graph's "Grid" layout read "Red", the pool's "Fill" button; each meaning now has its own key); the phone's compass letters, the pool display, the log lines of the tour and of downloads and the session graph's date and clock labels were English; the shortcut caps read "Ctrl" and "Enter" in German (now "Strg", "Eingabe", and "Mayús", "Intro" in Spanish); a few numbers had a decimal point in Spanish and German (section cuts, the reverberation limits, air changes per hour).
+
+### Fixed
+
+- **Playground: AVIF pictures.** An address ending in `.avif` (or `.avifs`) is drawn as a picture, as `.jpg` and `.webp` addresses are. The 4K AVIF copies in the davidrumsey examples showed as plain links.
+
+- **Playground WebMCP: the tools that run a query wait for a federated run.** `select_example`, `show_query` and `run_tab` reported a federated query finished, with an empty result, about 0.2 s after it started, while the page went on working. This hit all 46 federated catalog examples. The wait looked for activity only inside the active panel, but results are drawn in the results band below it, and a federated run leaves the Run button as it is. It now also looks in the visible result pane. A gate check serves a federation partner slowly and asserts the tool waits for the merged answer.
+
+- **geoadmin-tiles: the starred example highlights the regions again.** "Graph + vector tiles in ONE .rete" asked for the IRIs of its sibling dataset geoadmin and returned 0 rows, so the map highlighted nothing. It now uses the file's own IRIs and highlights Spain's 19 regions. Its share card is refreshed.
+
+## [0.7.11] - 2026-12-05
+
+0.7.11 writes and reads the same formats as 0.7.0 (writes 0x08, reads 0x05 to 0x08).
+No answer changes: the new join plan and the faster arithmetic give the same
+results, and `rete cypher` `MATCH (n) RETURN n` now returns its nodes. A
+`--memory-budget-mb` build with `--pyramid-algo types` now writes a pyramid,
+so the same command makes a different file.
+
+### Added
+
+- **FZK-Haus: simpler rainwater (services data 2026-12-04, designed).** Each downpipe now discharges at its foot, next to the house: it ends 0.15 m above the ground in an open shoe over a precast splash block (about 0.30 x 0.60 x 0.06 m, new node type `rain-splash-block`) that lies on a gravel strip along the plinth, which falls 2 % away from the house. The gullies, the two soakaway pits, the inspection chamber, the pit under the rain garden and all buried rainwater pipes are gone from this version; the rain garden stays in the land graph as a hollow and only takes surface water. The barrel and the diverter stay (the second diverter state is labelled "to the ground"; its id is still `to-drain`). On the page a stream falls from each shoe while it rains and a sheet of water grows on the block and the gravel in front with the rain rate and fades after the rain; `app.rain.garden()` answers with 0 l and `app.rain.splash(id)` is new. Water released next to the foundation is not ideal: the data says so in the block's note. Versions 2026-12-01 to 2026-12-03 are unchanged.
+
+- **FZK-Haus: the garden is data (land data 2026-12-04, designed).** The fence and its gate, rocks, 8 more shrubs, patches of tufts, the stone path, the terrace with table, chairs and parasol, pots, lamps, the sundial, the flag, the weathervane and everything that hangs on the house (shutters per window, flower boxes, the number plate 12, the trellis) are items of the land graph with a box, a host and links to the ground, the nearest tree, the pool and the buried runs; the page reads them back (an item that is not in the data is not drawn), a click says what the data says, `list_garden` and `get_garden_item` list them, and the far trees, the far landscape and the birds stay page scenery on purpose. The land file is local until it is uploaded; without a `garden` section the page keeps its own layout.
+
+- **FZK-Haus: CO2 in every room with basic wind (services data 2026-12-04, simulated).** A simple zone model on the page clock: people, the hob, infiltration and the ventilation unit, and the windows and doors that are open or tilted, driven by the weather's wind (what-if included) and the temperature difference. A window on the windward side ventilates more than the same window on the leeward side, two windows on opposite facades give a through flow that follows the wind. A new Air block in the Thermal panel and the tools `get_air` and `run_air`.
+
+- **FZK-Haus: the stove's door adds CO2 (services data 2026-12-04, simulated).** The wood stove has a glass door that can be opened (click it, or use the inspector). With the stove lit and the door open, the living room gets the CO2 of the fire (about 1.55 m3/h at 6 kW, a typical figure) times 0.02, or times 0.10 while the flue spillage rule holds (assumptions); the Air block and `get_air` list it, and the CO2 kit's LED follows the room.
+
+- **FZK-Haus: simple room acoustics (services data 2026-12-04, simulated).** The reverberation time of each room by Sabine (it equals the data's design values with the doors closed; an open door adds absorption), and the level in dB(A) from a television, the hood, the washing machine, the ventilation unit and the others, in the source room and through walls, floors and doors into the next rooms. An Acoustics block in the Thermal panel and the tools `get_acoustics` and `get_sound_between`.
+
+- **FZK-Haus: a homemade CO2 monitor kit on a side table in the living room (services data 2026-12-04).** A designed example, not part of the house's controls: a breadboard, an Arduino Uno-class board, an NDIR CO2 sensor, three LEDs, resistors, a USB power supply and 12 wires in their own colours. The LED that the living room's CO2 asks for is lit (green below 800 ppm, amber to 1200, red above), dark when the kit has no power. The inspector shows the thresholds, the wiring and the firmware with a copy button; the tool `get_kit` and four ready queries cover it.
+
+- **FZK-Haus: trackpad in first person and flight.** A two-finger scroll looks around and a pinch zooms the view, the mouse wheel still switches instruments; Settings has "Trackpad: scroll looks around" (auto, on, off). After X or Esc the aim stays at the crosshair until the cursor has moved more than 4 px.
+
+- **FZK-Haus: a guided tour.** About > Take the tour (or `/`, "Take the tour", or the `start_tour` tool) glides through eight steps of the basics and puts the page back when it ends.
+
+- **FZK-Haus: small things.** The view bobs a little while walking and breathes while standing (camera only, off with reduced motion or `app.walk.setBodyMotion(false)`). The loading screen shows a percentage. In x-ray the data cables are lime and the television cables magenta, and they glow, so they read inside the walls. In first person the right button held zooms in with the bare hand too (a short right click is still the menu). While the mouse is captured, Ctrl plus another key is no shortcut any more (Ctrl is the crouch): the page cancels what a page can, and in fullscreen Chrome and Edge also hold Ctrl+W, T and N.
+
+- **FZK-Haus fixes.** The infrared thermometer reads a device that is warm while it runs (the lit stove 180 C, its flue, a lamp, the television) with the same stated typical value the thermal camera paints; it showed the room air. The first pick of the flashlight no longer holds the page for seconds: its light is in the scene from the start.
+
+- **FZK-Haus: walk on the roof.** In first person the roof is a surface: a flight that comes down over it lands on it, the eye follows both slopes and the ridge, the chimney blocks, walking off the eave is a fall to the ground, and `app.walk.info().on` says where the walker stands.
+
+- **Heat in the playground's file meter.** Over the strip of the file, a
+  histogram shows how many times its bytes were fetched in this tab (earlier
+  runs and the one running, counted exactly over the byte ranges), and bytes
+  fetched more than once turn amber, orange or red, on the histogram and on
+  the strip's marks; a federation's strips take the same colours. The line
+  under it says how much was fetched again, in how many parts of the file and
+  up to how many times. See [The file meter](docs/playground-guide.md#the-file-meter).
+- **A tidier bar under the query editor.** Output and Strategy, each with a
+  small `?` by its caption, and the Labels, Reason and All graphs switches,
+  each with its own, sit on one line; the Sources, SPARQL AI and Run Query on
+  the next, in one frame. A phone keeps its ⚙ Settings.
+
+- **The graph-map and topic-map are rebuilt from a current file.** The tiles
+  now come from `wikidata-2025-11-07.rete` (Wikidata 100 MB, format `0x08`) with
+  the 0.7.10 CLI, and the viewers read them from
+  `graph-map/wikidata-100mb-2025-11-07/` and name the graph, with a link to it in
+  the playground. The two map viewers show a file meter: a strip of the whole
+  `.pmtiles` with a mark for every byte range the page fetched, and a line saying
+  how much of the file was read in how many requests. `build_topic_map.py` reads
+  the `{communities: [...]}` shape `rete communities --json` returns now, and
+  `run_all_shots.sh` uses the repo's own Range server. See
+  [Graph-map and topic-map](docs/graph-map.md).
+
+- **Each example has its `.rete`.** `examples/` carries the built file next to
+  each source (`causal.rete`, `deps.rete`, `papers.rete` and the rest, 18 to
+  30 KB each, with a card), so an example opens or answers a query without a
+  build first. `scripts/build_examples.sh` writes them and the CLI smoke test
+  checks they are what their sources build. The old `docs/examples/causal.rete`
+  (format 0x02, which no current reader opens) is gone.
+
+- **A DuckDB extension: SQL over `.rete` files.** `clients/duckdb` is a Rust
+  extension on DuckDB's stable C API, so one binary per platform loads in
+  DuckDB 1.3.0 and later. A class is a table and a predicate a column
+  (`rete_tables`, `rete_columns`, `rete_table`, with LIST columns for repeated
+  predicates and types read from the values); `rete_sparql` returns a SPARQL
+  result as a table and `rete_triples` (or `FROM 'x.rete'`) the triples. Local
+  paths and `http(s)://` URLs work alike; a remote catalog comes from the card
+  or the SCHEMA section and is never walked. No filter pushdown yet, so a
+  selective `WHERE` reads the whole table. Each release carries
+  `rete-duckdb-<version>-<platform>.zip`; it is not in DuckDB's community
+  registry yet. See [its page](docs/duckdb.md).
+
+- **Retelens for Firefox.** The same extension, built for Firefox 140 or
+  later, does what it does in Chrome: Hugging Face, GitHub and Zenodo pages,
+  the viewer, the redirect of `.rete` links, the saved ranges, the light
+  engine and the streamed rows. Each release attaches
+  `retelens-firefox-<version>.zip` (and `retelens-firefox.zip`); it is not
+  on addons.mozilla.org yet, so it loads as a temporary add-on. Its suite
+  runs on Firefox stable and on 140.17.0 ESR before a release packs it.
+  See [Chrome and Firefox — Retelens](docs/chrome.md#firefox).
+- **A SQL tab in the playground.** The open graph as tables, the way the
+  DuckDB extension sees it: a table per class, a column per predicate, a
+  LIST where a predicate repeats. The sidebar lists the tables; a query reads
+  the ones it names from the graph (up to a set number of rows per table,
+  over HTTP range for a remote file) and DuckDB-Wasm runs the SQL in the
+  page. `rete_tables()`, `rete_columns()`, `rete_table()`, `rete_sparql()` and
+  `rete_triples()` work as in the extension. The result streams in: the
+  first rows show as DuckDB sends them, more are drawn as the table scrolls,
+  and Run turns into Stop while a query runs. While the tables are read, a
+  line shows the range requests, the bytes fetched out of the file's size and
+  the time, and a query that is only `SELECT … FROM` one table `LIMIT n` reads
+  n rows of it (on the 1.16 GB Hugging Face graph, `SELECT * FROM model LIMIT
+  10` went from 32 s and 139 MB to 5 s and 12 MB). Agents get a `sql_query` tool
+  (23 WebMCP tools). See [the playground guide](docs/playground-guide.md#sql).
 - **The FZK-Haus page in Spanish and German, with weather, solar and a bill.**
   The interface and every name from the graphs follow the language (EN, ES,
   DE). A third graph holds hourly weather for the site from two public
@@ -56,29 +274,99 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   fault.
   Data: services 2026-12-03, weather 2026-11-29, land 2026-11-30.
   See [its guide](docs/building-guide.md).
+- **The playground shows a remote query's rows while it runs.** A
+  `SELECT` on a remote graph puts its rows in the output you chose as they
+  are found (up to the 500 a table holds, 2,000 in the other outputs; each
+  within a tenth of a second of being found), with the count so far, and the result replaces them when
+  it ends; Cancel keeps them. Both readers do it: the plain one through
+  `query_rows_stream`, the concurrent (Asyncify) one through a new driven call
+  in its glue. Views other than Table now read their rows through the same
+  result handle. See [the guide](docs/playground-guide.md#watching-the-bytes-and-the-caches).
+- **Playground tables have pages.** Under a table: « ‹ *Rows 1–12 of N* › »
+  and Rows per page (12, 50, 100, 500), in place of Show more. A remote
+  table reads its first 500 rows as before; a later page is read from the
+  result the engine worker keeps (its rows stay ids; only that page is
+  decoded), so every row of a 20,000-row result can be reached. The engine
+  worker now runs its queries one after another, each with its own
+  counters: two posted at once used to interleave on the concurrent reader
+  and could lose rows.
+- **The playground's file meter, in place of the spinner.** While SPARQL,
+  Cypher, SHACL, the SQL tab or another read of a remote file runs, the
+  landing page's strip of the file shows each part fetched (bright while
+  new, the parts of earlier runs faint), byte 0 to the file's size, with
+  what the run is doing above it and *Read X of a Y file (p%) · N requests
+  · T* under it. A graph held in the tab is one full bar. See
+  [the guide](docs/playground-guide.md#the-file-meter).
+- **Federation in the playground runs its sources at once, and shows them.**
+  Remote sources other than the open dataset run on a pool of up to four
+  engine workers instead of one after another, so the eight deps.dev shards
+  are read side by side. While it runs, each source has a line (state,
+  requests, bytes, rows, time) and a strip of its file where the parts
+  being fetched light up, as on the landing page; a log says what each source
+  was asked (the join's `ASK` probes, each step's sub-query) and what it
+  answered, and stays under the result. A union `SELECT` shows its merged
+  rows as they arrive, with the time to the first row. The worker's progress
+  messages now carry the file's length and the byte spans of each fetch.
+  See [Federation](docs/federation.md#in-the-playground).
+- **A Cypher tab in the playground.** Write `MATCH … WHERE … RETURN … LIMIT`
+  against any catalog dataset, bundled or remote. Labels, relationship types
+  and properties are looked up in the file's schema by local name or label
+  (`(p:Paper)-[:cites]->(q:Paper)`), the sidebar lists the names you can use,
+  and the examples come from the dataset's own classes and relations. The
+  SPARQL each query becomes shows under the editor and opens in the SPARQL
+  console with one click; results, Cancel, History and links (`mode=cypher&cq=…`)
+  work as they do for SPARQL. A name that is not in the schema is an error that
+  says which names are. The CLI and the browser share one translator, now in
+  rete-core, exported to JavaScript as `cypher_to_sparql`; agents get a
+  `run_cypher` WebMCP tool, and `read_page` in the Cypher tab returns the
+  query, its SPARQL and the result line. See [the guide](docs/playground-guide.md#cypher).
 
 ### Changed
 
-- **BREAKING: RDF 1.2 is the default reading of Turtle and TriG.** In a Turtle
-  or TriG input, `<< s p o >>` is now an RDF 1.2 reifier (`_:r rdf:reifies
-  <<( s p o )>>`), not an RDF-star quoted triple, and `<<( s p o )>>` and
-  `{| … |}` read without a flag. It applies to `rete build`, `rete
-  validate`, the browser builder, and the Python, JavaScript, R, Java and MCPB
-  clients. To keep the old reading, pass `--quoted-triple-syntax rdf-star`
-  (`quoted_triple_syntax="rdf-star"`, `{ quotedTripleSyntax: "rdf-star" }`).
-  `rete export` already wrote RDF 1.2, so an export now builds back into the
-  same graph with no flag. The same bytes are a different graph under each
-  reading, so an input that uses `<< s p o >>`, has no `VERSION "1.2"`
-  directive and was read without the flag now gets one warning on stderr (a
-  `UserWarning` in Python, `console.warn` in JavaScript), and the build record
-  counts it. N-Triples, N-Quads and RDF/XML are unchanged. A build of
-  `rete-core` without the `rdf12-turtle` feature reads plain Turtle and
-  refuses `<<`, `{|` and the rest by name. See
-  [compatibility](docs/compatibility.md#rdf-star--rdf-12--both-and-selectable).
-- **Minimum Rust is 1.89** (was 1.87). `rete local` uses SQLite through
-  rusqlite, and the first release with a bundled SQLite past
-  RUSTSEC-2026-0459 needs it.
+- **Retelens, the Claude Desktop extension and the Blender add-on name the
+  release version in their sources.** Their manifests read 0.0.0 or 0.1.0;
+  the builds stamped the right version into what they shipped, except the
+  Blender add-on's `bl_info`, which older Blenders show. `sync_versions.py`
+  now sets and checks them with every other channel.
+- **The FZK-Haus page on a phone.** It draws nothing while nobody touches
+  it at low quality (it drew about 40 frames a second before), a frame
+  costs about a third less CPU, the house fits a portrait screen, and low
+  quality is sharper on dense screens. A phone gets a note, once, that the
+  page works there and a desktop shows more. A browser without WebGL is
+  told so in words. In first person, crouch is Left Ctrl or C: Cmd no
+  longer crouches.
+- **FZK-Haus: problem marks only in sight.** A Display switch hides the X
+  of a device without supply when the device is behind a wall, a floor or
+  the roof. Off by default: the marks show through walls as before.
 
+- **Tables show 100 rows a page**, and Rows per page offers 100, 250 or 500
+  (it was 12, 50, 100 or 500).
+- **The playground's mode rail stays in view on a short window.** It scrolled
+  away with the page whenever the window was shorter than the whole rail
+  (about 990 px with the header): it now takes tighter buttons, then icons
+  only (each keeps its tip), so it fits under the header and stays put.
+
+- **`rete build --memory-budget-mb` writes a `types` pyramid.** With
+  `--pyramid-algo types` the memory-bounded build reads the default graph back
+  from its finished index and writes the `rdf:type` pyramid, so `rete summary`
+  and the community views work on such a file. It is the in-RAM build's, except
+  that a subject with several types joins its smallest class, where the in-RAM
+  build takes the first type it reads. It needs 12 bytes per statement and about
+  170 per subject, and when that is more than half the budget, or no subject has
+  a type, the build says so, writes no pyramid, and its build record says none.
+  Louvain, the default, still needs the in-RAM build. See
+  [the memory-bounded build](docs/cli.md#rete-build-inputs--o-outrete---format-nttlnqtrigrdfxmljellyjsonldyamlld---merge-files----graph-per-file---graph-base-iri---context-irifile---fetch-contexts---quoted-triple-syntax-rdf12rdf-star).
+- **Parallel range reads are on by default in the playground.** The page
+  reloads once into cross-origin isolation on the first visit, then fetches
+  each query's ranges across a pool of workers. Safari, which cannot isolate
+  the page this way, and automated browsers keep the sequential reads;
+  turning it off in Settings is remembered, and `?parallel=0` or `?parallel=1`
+  decides for one visit. The SQL tab and the Explore backends (DuckDB-Wasm,
+  SQLite) work under it. On the 1 GB Hugging Face graph a `FILTER` scan
+  went from 17.9 s to 11.9 s.
+- **The playground's details panel stays in view while the workbench
+  scrolls.** It sticks under the headers and scrolls on its own when taller
+  than the window.
 - **A query of two parts, each starting at its own constant, joins them as
   two halves.** Two tables compared by territory and period (`?s1 :table <T1>
   ; :territory ?t . ?o1 :series ?s1 ; :period ?p` and the same for `<T2>`)
@@ -100,6 +388,23 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   check of the page (modules, imports, translations, files, data versions);
   the browser checks, 38 with the dashboard, run on a GPU with
   `bash tests/gate/run-building.sh` before a PR (see `tests/gate/README.md`).
+
+### Fixed
+
+- **A card for a file with large literals ran out of memory.** The card pass
+  decoded the literals of a window of 65,536 ids at once and sized the slice
+  from its first and last term only, so a run of large ones between two small
+  ones was decoded together: a 7.9 M-statement file with 10,548 photographs
+  stored as `xsd:base64Binary` (11 GB as text) was killed at 4 GB under
+  `--memory-budget-mb 2048`. The literals are now read one at a time, and the
+  same file is carded inside the budget. `rete recard` and `rete merge --card`
+  take the same pass.
+- **`rete cypher` `MATCH (n) RETURN n` returned one empty row.** A node with
+  no label or relationship bound nothing. It is now anchored on any triple
+  the node has, and each node comes back once. Text comparisons in `WHERE`
+  match the lexical form, so `n.name = "Alice"` finds `"Alice"@en`. A
+  variable that `MATCH` does not bind is an error, and a full IRI in
+  backticks, `//` comments and a trailing `;` are accepted.
 
 ## [0.7.10] - 2026-11-28
 

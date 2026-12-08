@@ -15,6 +15,7 @@
 //    is kept. A lone big event after a long frame cannot be told from a spike: it is judged the same way (dropped, the view lags behind the
 //    hand, it never jumps). An earlier version used it whole and let a spike through whenever a slow frame came first.
 // Nothing is scaled by the frame time or the device pixel ratio: a delta is an angle whatever the frame rate.
+// The trackpad scroll and pinch (classifyWheel, wheelIntent, wheelLook, pinchBy) are below the mouse filter.
 // ?lookdebug=1 logs every dropped sample to the console; stats() counts (app.walk.lookStats(), app.fly.lookStats()).
 // ?rawmouse=1 asks for raw movement, requestPointerLock({ unadjustedMovement: true }) (Chromium; NotSupportedError falls back to the plain
 // lock). Off by default: raw counts leave out the pointer speed and acceleration the system is set to, so the feel would change with the
@@ -40,6 +41,59 @@ export function requestLock(el) {
   if (!p || typeof p.then !== 'function') { rawOn = false; return p; }   // no promise: a browser that ignores the option
   return p.then(() => { rawOn = true; }, err => { if (err && err.name === 'NotSupportedError') return plain(); throw err; });
 }
+
+// ---------- the trackpad: wheel events that are a hand on a pad, not a wheel ----------
+// A two-finger scroll arrives as a stream of wheel events, a pinch as wheel events with ctrlKey. First person and flight read the scroll as
+// looking around (deltaX turns, deltaY tilts) and the pinch as a zoom; a mouse wheel keeps its old job (instruments, flight speed).
+// classifyWheel(e, mem) tells the two apart per event; `mem` is the caller's memory object ({}), kept between events. A wheel event reads as a
+// trackpad when deltaMode is 0 (pixels) and one of:
+//  - deltaX is not 0 (a wheel has no sideways axis);
+//  - deltaY is not a whole number, or 0 < |deltaY| < 40 (pads send small, fine steps; a wheel notch is 100 or 120 px);
+//  - it comes less than 25 ms after the one before, unless it is a whole wheel step (a multiple of 100 or 120 px): a pad sends a run, a wheel
+//    sends one notch and then a gap.
+// deltaMode 1 or 2 (lines, pages) is always a wheel. A gesture stays what it started as: an event within 300 ms of the last one keeps its kind,
+// except that a gesture that started as a wheel turns into a trackpad on the first sure sign of one (deltaX, fractions, small steps). Whole steps
+// of a wheel that follow a pad gesture within 300 ms are read as the pad's; wait a third of a second after the pad to use the wheel.
+export const WHEEL_GAP_MS = 25, WHEEL_SMALL = 40, WHEEL_KEEP_MS = 300;
+const wheelStep = v => { const a = Math.abs(v); return a >= 100 && Number.isInteger(a) && (a % 100 === 0 || a % 120 === 0); };
+export function classifyWheel(e, mem = {}) {
+  const t = e.timeStamp != null ? e.timeStamp : performance.now();
+  const dx = +e.deltaX || 0, dy = +e.deltaY || 0, ady = Math.abs(dy);
+  if (!dx && !dy) return mem.kind || 'wheel';   // nothing moved: not a sign of either
+  const gap = mem.at != null ? t - mem.at : Infinity, fresh = mem.kind && gap >= 0 && gap < WHEEL_KEEP_MS;
+  let kind, sure = false;
+  if (e.deltaMode) kind = 'wheel';
+  else if (dx !== 0 || !Number.isInteger(dy) || (ady > 0 && ady < WHEEL_SMALL)) { kind = 'trackpad'; sure = true; }
+  else if (gap >= 0 && gap < WHEEL_GAP_MS && !wheelStep(dy)) { kind = 'trackpad'; sure = true; }
+  else kind = 'wheel';
+  if (fresh && !e.deltaMode) { if (mem.kind === 'trackpad') kind = 'trackpad'; else if (!sure) kind = 'wheel'; }
+  mem.kind = kind; mem.at = t;
+  return kind;
+}
+let padMode = 'auto';   // 'auto' (classifyWheel), 'on' (every wheel looks), 'off' (the wheel is always a wheel)
+export const trackpadMode = () => padMode;
+export function setTrackpadMode(m) { padMode = m === 'on' || m === 'off' ? m : 'auto'; return padMode; }
+// what a wheel event means now: 'pinch' (zoom), 'look' (turn the view) or 'wheel' (the old job). Worked out once per event, so every listener agrees.
+const padMem = {}, intents = new WeakMap();
+export function wheelIntent(e) {
+  let w = intents.get(e); if (w) return w;
+  const auto = classifyWheel(e, padMem);
+  w = e.ctrlKey ? (auto === 'trackpad' ? 'pinch' : 'wheel') : padMode === 'on' ? 'look' : padMode === 'off' ? 'wheel' : auto === 'trackpad' ? 'look' : 'wheel';
+  intents.set(e, w); return w;
+}
+// radians per pixel of scroll: 0.0016 turns 800 px (a full comfortable two-finger swipe, with its inertia) by 73 degrees
+export const WHEEL_LOOK_K = 0.0016;
+// [yaw, pitch] change for a wheel event, before the zoom factor: scrolling right looks right, scrolling down looks down (as a mouse moved right / down)
+export function wheelLook(e) {
+  const u = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+  return [-(+e.deltaX || 0) * u * WHEEL_LOOK_K, -(+e.deltaY || 0) * u * WHEEL_LOOK_K];
+}
+// the pinch: view.k is 0 (the mode's own field of view) to 1 (the narrowest); a pinch out (negative deltaY) raises it. 0.012 per px: a full
+// pinch is some 80 px of deltaY in a handful of events.
+export const view = { k: 0 };
+export const PINCH_K = 0.012, FOV_NARROW = 28;
+export function pinchBy(deltaY) { view.k = Math.min(1, Math.max(0, view.k - (+deltaY || 0) * PINCH_K)); return view.k; }
+export const pinchFov = base => base + (FOV_NARROW - base) * view.k;
 
 export function createLook(name = 'look') {
   const S = { skip: 0, held: null, env: 0, envT: 0, lastT: 0, tickAt: 0, gap: 1000 / 60 };

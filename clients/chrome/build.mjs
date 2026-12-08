@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Build Retelens, the Chrome extension, into clients/chrome/build/: the folder Chrome loads with
 // "Load unpacked". With `--zip <file>` it also packs that folder as the Chrome Web Store zip.
+// `--browser firefox` builds the same sources for Firefox into clients/chrome/build-firefox/ (about:debugging, "Load
+// Temporary Add-on"): only the manifest differs (an event page instead of a service worker, the gecko settings).
 //
 // Three inputs, all from the commit being built:
 //   - this folder's sources, copied as they are (RUNTIME below);
@@ -19,8 +21,10 @@ import { crc32, deflateRawSync } from "node:zlib";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..");
-const out = join(here, "build");
 const args = process.argv.slice(2);
+const browser = args.includes("--browser") ? args[args.indexOf("--browser") + 1] : "chrome";
+if (browser !== "chrome" && browser !== "firefox") { console.error(`--browser takes chrome or firefox, not "${browser}"`); process.exit(1); }
+const out = join(here, browser === "firefox" ? "build-firefox" : "build");
 const zipAt = args.includes("--zip") ? resolve(args[args.indexOf("--zip") + 1]) : null;
 
 function workspaceVersion() {
@@ -29,6 +33,22 @@ function workspaceVersion() {
   return m[1];
 }
 const version = workspaceVersion();
+
+// What Firefox's manifest does differently (checked against MDN's browser-compat data, see README "Firefox"):
+//   - no service worker: the same background.js runs as an event page (background.scripts);
+//   - version_name is not read (Firefox takes the plain version);
+//   - browser_specific_settings.gecko: the add-on id (permanent once published on addons.mozilla.org), the oldest
+//     Firefox that has everything used, and the data collection statement AMO asks for (Retelens sends nothing
+//     anywhere).
+// 140 is an ESR: optional_host_permissions needs 128, data_collection_permissions 140, and the rest (scripting.registerContentScripts
+// with persistAcrossSessions 102, storage.session 115, declarativeNetRequest 113, web_accessible_resources with matches 109) is older.
+const GECKO_ID = "hi@h4ck1ng.science";
+const GECKO_MIN = "140.0";
+function forFirefox(m) {
+  delete m.version_name;
+  m.background = { scripts: [m.background.service_worker] };
+  m.browser_specific_settings = { gecko: { id: GECKO_ID, strict_min_version: GECKO_MIN, data_collection_permissions: { required: ["none"] } } };
+}
 // Chrome takes one to four dot-separated integers: a prerelease (0.8.0-rc.1) ships as 0.8.0 and
 // carries its full name in version_name.
 const chromeVersion = version.match(/^\d+\.\d+\.\d+/)[0];
@@ -60,9 +80,26 @@ for (const f of walk(out).filter((f) => f.endsWith(".js"))) {
 const manifest = JSON.parse(readFileSync(join(here, "manifest.json"), "utf8"));
 manifest.version = chromeVersion;
 if (version !== chromeVersion) manifest.version_name = version;
+if (browser === "firefox") forFirefox(manifest);
 writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 
-cpSync(engine, join(out, "vendor", "rete-graph.min.js"));
+if (browser === "firefox") {
+  // Firefox's add-on linter (and so addons.mozilla.org) does not parse a script over 5 MB, and the single-file engine is 8.6 MB
+  // with the wasm embedded as base64 text. It is the same engine, byte for byte, except that the embedded bytes become the URL of a
+  // file of their own: rete-graph hands whatever it was given to the wasm loader, which fetches a URL (the worker is an extension
+  // worker: the page's policy does not apply). The base64 is decoded and compared with dist/rete_wasm_bg.wasm before it is dropped.
+  const wasmFile = join(dirname(engine), "rete_wasm_bg.wasm");
+  if (!existsSync(wasmFile)) { console.error(`no rete_wasm_bg.wasm next to the engine (${wasmFile}): build it first (node clients/js/build.mjs)`); process.exit(1); }
+  const wasm = readFileSync(wasmFile);
+  const js = readFileSync(engine, "utf8");
+  // the embedded wasm is one string literal, base64, passed to the bundler's __toBinary: `$A=pA("AGFzbQ…")`
+  const start = js.indexOf('"AGFzbQ'), end = start < 0 ? -1 : js.indexOf('"', start + 1);
+  const call = start < 0 ? null : js.slice(0, start).match(/[A-Za-z_$][\w$]*\($/);
+  if (!call || js.indexOf('"AGFzbQ', end) >= 0 || js[end + 1] !== ")" || !Buffer.from(js.slice(start + 1, end), "base64").equals(wasm)) throw new Error("the engine bundle does not hold exactly one embedded wasm equal to rete_wasm_bg.wasm: the Firefox build has to be taught the new layout");
+  const url = `new URL("vendor/rete_wasm_bg.wasm",self.location.href).href`;
+  writeFileSync(join(out, "vendor", "rete-graph.min.js"), js.slice(0, start - call[0].length) + url + js.slice(end + 2));
+  cpSync(wasmFile, join(out, "vendor", "rete_wasm_bg.wasm"));
+} else cpSync(engine, join(out, "vendor", "rete-graph.min.js"));
 cpSync(join(repo, "LICENSE"), join(out, "LICENSE"));
 
 // The graph view: one IIFE exposing window.GraphKit, with its layout worker embedded as text (Blob worker)

@@ -32582,14 +32582,14 @@
    "index": 0,
    "view": "tiles",
    "ok": true,
-   "qmeta": "vector tiles · 0 feature(s) highlighted | 0 range req · 0 B of 150.5 MB fetched — served from cache, 0 new bytes · 2900 ms",
+   "qmeta": "vector tiles · 19 feature(s) highlighted | 9 range req · 6.0 MB of 150.5 MB fetched · 13.1 MB cached this session · first row 2.2 s · 3546 ms",
    "count": null,
    "unit": "",
    "columns": [],
    "rows": [],
    "banner": "",
    "error": "",
-   "elapsedMs": 2916,
+   "elapsedMs": 3587,
    "shot": "web/preview/shots/geoadmin-tiles-0.png"
   },
   "geoadmin-tiles:1": {
@@ -32598,7 +32598,7 @@
    "index": 1,
    "view": "table",
    "ok": true,
-   "qmeta": "100 row(s) | 44 range req · 47.0 MB of 150.5 MB fetched (incl. opening the file) · 33.0 MB cached this session · 13872 ms",
+   "qmeta": "100 row(s) | 29 range req · 21.5 MB of 150.5 MB fetched · 34.6 MB cached this session · first row 149 ms · 4042 ms",
    "count": 100,
    "unit": "row",
    "columns": [
@@ -32618,6 +32618,34 @@
    "rows": [
     [
      {
+      "text": "Andorra",
+      "media": false
+     },
+     {
+      "text": "AD",
+      "media": false
+     },
+     {
+      "text": "1.4°1.5°1.6°1.7°1.8°42.4°42.5°42.6°42.7°",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "United Arab Emirates",
+      "media": false
+     },
+     {
+      "text": "AE",
+      "media": false
+     },
+     {
+      "text": "52°53°54°55°56°22°23°24°25°26°27°",
+      "media": false
+     }
+    ],
+    [
+     {
       "text": "Afghanistan",
       "media": false
      },
@@ -32627,6 +32655,20 @@
      },
      {
       "text": "60°65°70°75°30°35°40°",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Antigua & Barbuda",
+      "media": false
+     },
+     {
+      "text": "AG",
+      "media": false
+     },
+     {
+      "text": "−62.2°−62°−61.8°−61.6°−61.4°17°17.2°17.4°17.6°",
       "media": false
      }
     ],
@@ -32646,29 +32688,15 @@
     ],
     [
      {
-      "text": "Algeria",
+      "text": "Armenia",
       "media": false
      },
      {
-      "text": "DZ",
+      "text": "AM",
       "media": false
      },
      {
-      "text": "−10°−5°0°5°10°20°25°30°35°",
-      "media": false
-     }
-    ],
-    [
-     {
-      "text": "Andorra",
-      "media": false
-     },
-     {
-      "text": "AD",
-      "media": false
-     },
-     {
-      "text": "1.4°1.5°1.6°1.7°1.8°42.4°42.5°42.6°42.7°",
+      "text": "44°45°46°39°40°41°",
       "media": false
      }
     ],
@@ -32699,39 +32727,11 @@
       "text": "−100°0°100°200°−200°−100°0°100°",
       "media": false
      }
-    ],
-    [
-     {
-      "text": "Antigua & Barbuda",
-      "media": false
-     },
-     {
-      "text": "AG",
-      "media": false
-     },
-     {
-      "text": "−62.2°−62°−61.8°−61.6°−61.4°17°17.2°17.4°17.6°",
-      "media": false
-     }
-    ],
-    [
-     {
-      "text": "Argentina",
-      "media": false
-     },
-     {
-      "text": "AR",
-      "media": false
-     },
-     {
-      "text": "−80°−70°−60°−50°−50°−40°−30°−20°",
-      "media": false
-     }
     ]
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 14081
+   "elapsedMs": 4084
   },
   "geoadmin:0": {
    "id": "geoadmin:0",

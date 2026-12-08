@@ -502,6 +502,19 @@ mod threaded {
         }
     }
 
+    /// Does the plan hold a `SERVICE` block anywhere (sub-selects included)?
+    fn has_service(p: &Plan) -> bool {
+        match p {
+            Plan::Service { .. } => true,
+            Plan::Join(a, b) | Plan::Union(a, b) | Plan::Minus(a, b) | Plan::LeftJoin(a, b, _) => {
+                has_service(a) || has_service(b)
+            }
+            Plan::Filter(_, i) | Plan::Extend(_, _, i) | Plan::Graph(_, i) => has_service(i),
+            Plan::Subquery(sub) => has_service(&sub.plan),
+            Plan::Bgp(_) | Plan::Path(..) | Plan::Values(..) | Plan::DistinctUnion { .. } => false,
+        }
+    }
+
     /// May the right side of a join be evaluated whole and built into a
     /// table? The shapes the single thread hash-joins. Not the ones it would
     /// rather push the left rows into (VALUES, a UNION of patterns, an
@@ -607,7 +620,18 @@ mod threaded {
         {
             return None;
         }
+        // Slices are tile ranges of the file; local edits laid over it are
+        // not in them.
+        if ctx.rete.has_delta() {
+            return None;
+        }
         if g.pre.iter().any(|(_, e)| expr_has_exists(e)) {
+            return None;
+        }
+        // A `SERVICE` block is a network call (sync XHR) or a second file the
+        // opener reads from the calling thread's realm: it runs where the
+        // query started, never inside a slice.
+        if has_service(&sel.plan) {
             return None;
         }
         let mut sp = Split::default();

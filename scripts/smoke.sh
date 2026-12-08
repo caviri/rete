@@ -348,6 +348,14 @@ check "sparql type-error warning" "warning: CONTAINS received an IRI as argument
 # shellcheck disable=SC2016  # $0/$1/$2 belong to the inner sh -c, not this shell
 check "warning off stdout" "^0 lines$" -- sh -c 'printf "%s lines" "$("$0" sparql "$1" "$2" 2>/dev/null | grep -c warning)"' "$B" "$T/g.rete" "$WQ"
 check "sparql json warnings" '"argKind": "iri"' -- "$B" sparql "$T/g.rete" "$WQ" --json
+# Local editing: the edits live in a SQLite sidecar, queries read both, and a
+# snapshot compiles them into a new file. The base is never written.
+cp "$T/g.rete" "$T/edit.rete"
+check "local update" "2 quad change" -- "$B" local update "$T/edit.rete" "PREFIX e: <http://ex/> DELETE DATA { e:Alice e:knows e:Bob } ; INSERT DATA { e:Alice e:knows e:Carol }"
+check "local query" "Carol" -- "$B" local query "$T/edit.rete" "PREFIX e: <http://ex/> SELECT ?y WHERE { e:Alice e:knows ?y }"
+check "local base untouched" "^same$" -- bash -c "cmp -s '$T/g.rete' '$T/edit.rete' && echo same"
+check "local snapshot" "Carol" -- bash -c "$B local snapshot '$T/edit.rete' -o '$T/edited.rete' && $B sparql '$T/edited.rete' 'PREFIX e: <http://ex/> SELECT ?y WHERE { e:Alice e:knows ?y }'"
+check_code "local limit" 1 "rete local snapshot" -- env RETE_LOCAL_MAX_EDITS=1 "$B" local query "$T/edit.rete" "ASK {}"
 check "cost"       "lazy query open|summary overview" -- "$B" cost "$T/g.rete" "PREFIX e: <http://ex/> SELECT ?y WHERE { e:Alice e:knows ?y }"
 check "cost json"  '"current_engine_access": "lazy-tiles"' -- "$B" cost "$T/g.rete" "PREFIX e: <http://ex/> SELECT ?y WHERE { e:Alice e:knows ?y }" --json
 check "cost lazy open" '"lazy_query_open"' -- "$B" cost "$T/g.rete" "PREFIX e: <http://ex/> SELECT ?y WHERE { e:Alice e:knows ?y }" --json
@@ -367,6 +375,11 @@ $B build "$ROOT/examples/deps.nt" -o "$T/deps.rete" >/dev/null
 check "cypher label" "http://ex/app" -- "$B" cypher "$T/deps.rete" "MATCH (a:Application) RETURN a"
 # Variable-length path → SPARQL `dependsOn+`: what reaches the vulnerable log4x?
 check "cypher varlen" "http://ex/web" -- "$B" cypher "$T/deps.rete" "MATCH (a)-[:dependsOn*]->(b) WHERE b = <http://ex/log4x> RETURN a"
+# A bare node pattern returns nodes (each once), not one empty row.
+check "cypher every node" "http://ex/safejson" -- "$B" cypher "$T/deps.rete" "MATCH (n) RETURN n"
+# A full IRI in backticks is used as written, whatever the base.
+# shellcheck disable=SC2016  # the backticks are Cypher quoting, not a command substitution
+check "cypher iri label" "http://ex/app" -- "$B" cypher "$T/deps.rete" 'MATCH (a:`http://ex/Application`) RETURN a' --base http://other/
 # JSON output path.
 check "cypher json" '"bindings"' -- "$B" cypher "$T/deps.rete" "MATCH (a:Application) RETURN a" --json
 # A query outside the subset must fail cleanly (no panic).
@@ -505,6 +518,10 @@ check "verify tamper"  "FAILED|mismatch"       -- bash -c "$B verify '$T/bad.ret
 # A truncated file must also be rejected without panicking.
 check "verify trunc"   "FAILED|mismatch|Error|malformed" -- bash -c "head -c 80 '$T/g.rete' > '$T/trunc.rete'; $B verify '$T/trunc.rete'; true"
 check "missing file"   "rror|not found|No such"  -- bash -c "$B info '$T/nope.rete'; true"
+
+echo "== examples/*.rete =="
+# Each example source has its .rete next to it: it opens with this rete and is what its source builds (content hash).
+check "examples current" "^examples current" -- env RETE="$B" bash "$ROOT/scripts/build_examples.sh" --check
 
 echo "== exit-code contract =="
 check_code "runtime malformed RDF" 1 "Error|parse|line" -- "$B" validate "$T/bad.nt"

@@ -429,6 +429,7 @@ pub(crate) fn open_url_lazy(
 /// when the query's scans and probes actually touch them. A selective query
 /// reads O(touched tiles), not the whole index. (Pre-tiling v0.1 files fall
 /// back to fetching the index whole.)
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sparql_url(
     url: &str,
     query: &str,
@@ -437,12 +438,14 @@ pub(crate) fn sparql_url(
     union_default_graph: bool,
     memory_budget_mb: Option<u64>,
     limits: rete_core::QueryLimits,
+    services: &super::service_http::ServiceArgs,
 ) -> anyhow::Result<()> {
     let budget = super::range_source::query_budget(memory_budget_mb);
     let (mut rete, reader) = open_url_lazy(url, budget)?;
     let total = reader.len();
-    // SERVICE blocks federate to remote SPARQL endpoints over HTTP.
-    rete.set_service_client(Box::new(super::service_http::HttpServiceClient));
+    // SERVICE blocks federate to remote SPARQL endpoints over HTTP, or to
+    // `.rete` files (see `ServiceArgs`).
+    rete.set_service_client(services.client()?);
     let opts = rete_core::QueryOpts {
         reason: entail,
         union_default_graph,

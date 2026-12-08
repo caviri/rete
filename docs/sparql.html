@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.10</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -578,6 +578,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><a href="python.html">Python</a></li>
         <li><a href="javascript.html">JavaScript</a></li>
         <li><a href="r.html">R</a></li>
+        <li><a href="duckdb.html">DuckDB</a></li>
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="integrations.md"><summary>Tools and integrations</summary><ul class="nav-sub"><li><a href="integrations.html">Overview</a></li>
         <li><a href="plaza-guide.html">Plaza</a></li>
@@ -894,8 +895,9 @@ operating system. None is set by default, so a query runs as it always did.</p>
 limits are checked at operator boundaries and every thousand or so rows, so the
 amount reached can be a little past the limit. A row is one slot per query
 variable, so the memory a rows limit bounds is the limit times the row width.
-A query under limits runs on the calling thread (a grouped query does not fan
-out to worker threads). The same flags are on <code>rete sparql-url</code>. The browser
+A <code>SERVICE</code> to a <code>.rete</code> file counts its reads and rows here too. A query under limits runs on the calling thread (a grouped query does not fan
+out to worker threads). The same flags are on <code>rete sparql-url</code>. On <code>rete federate</code> they bound the
+federation as a whole, see <a href="federation.html#limits">Federated queries</a>. The browser
 build (<code>wasm32</code>) cannot unwind, so it refuses a query that sets a limit rather
 than run it unprotected.</p>
 <h3 id="community-split-evaluation">Community-split evaluation</h3>
@@ -1076,7 +1078,7 @@ exposes a <code>.rete</code> over the SPARQL Protocol — queries <em>and</em> S
 so one rete file can <code>SERVICE</code> against another rete served live.</li>
 <li><code>SERVICE SILENT</code> follows the spec: a failed call degrades to one empty
 solution instead of failing the query.</li>
-<li>The block is sent <strong>as written</strong> (no bound-join injection yet), so keep it
+<li>To a live endpoint the block is sent <strong>as written</strong> (no bound join), so keep it
 selective — an unconstrained pattern asks the remote endpoint for everything
 it knows. Put <code>VALUES</code>/constants inside the block, as above.</li>
 <li>The engine performs no I/O itself: the CLI and the browser client attach the
@@ -1084,6 +1086,54 @@ HTTP transport (<code>ServiceClient</code>); in the browser the endpoint must al
 CORS (the big public ones do).</li>
 <li><code>SERVICE ?endpoint { … }</code> (a variable endpoint) is not supported.</li>
 </ul>
+<h3 id="service-over-a-rete-file"><code>SERVICE</code> over a <code>.rete</code> file</h3>
+<p><code>SERVICE &lt;https://host/path/file.rete&gt; { … }</code> opens that file and evaluates the
+block against it, joined with the rest of the query. Two files, one query, no
+server anywhere:</p>
+<pre><code class="language-sparql">SELECT ?name ?title WHERE {
+  ?p &lt;http://ex/name&gt; ?name .                       # the file being queried
+  SERVICE &lt;https://data.example/works.rete&gt; {       # another file, read by ranges
+    ?p &lt;http://ex/wrote&gt; ?w . ?w &lt;http://ex/title&gt; ?title
+  }
+}
+</code></pre>
+<p>An IRI is a file when the first bytes of what it points to are the <code>RETE</code>
+magic number, whatever the name or <code>Content-Type</code>; anything else is a SPARQL
+endpoint, as before. The verdict is cached per IRI for the session, so a
+file is opened once and an endpoint probed once (a few small requests; a
+name ending in <code>.rete</code> that is not a file is an error, not a POST).</p>
+<p>The two files have different dictionaries, so the join is on terms, not ids.
+When the block is one set of triple patterns and the outer side has at most a
+sixteenth as many distinct values as the block has rows (estimated from the
+tile directories), the outer rows go to the file in batches of 256 as a
+<code>VALUES</code> join on the shared variables: each term is looked up in the file's
+dictionary, a term the file lacks matches nothing and reads no tile, and a
+term it has reads the tiles that hold it. Otherwise the block is evaluated
+whole, once, and joined; a block under 65,536 rows is always evaluated whole,
+which costs less than looking up. A block with <code>OPTIONAL</code>, <code>UNION</code>,
+<code>FILTER</code>, <code>GRAPH</code>, a sub-select or a path is always evaluated whole, so put
+the selective part (constants, <code>VALUES</code>) inside it.</p>
+<ul>
+<li>The block sees the file's default graph; <code>GRAPH &lt;g&gt; { … }</code> and <code>GRAPH ?g { … }</code>
+inside it address the file's named graphs. <code>--union-default-graph</code> and
+<code>--entail</code> apply to the query, not to the file the block reads.</li>
+<li>Blank nodes of two files never join.</li>
+<li><code>SERVICE SILENT</code>: a file that cannot be opened or read gives the single
+empty solution. Without <code>SILENT</code> it is an error, never fewer rows. A
+<code>SERVICE</code> inside a block sent to a file is refused.</li>
+<li>Bytes fetched from the file and rows held count against the query's
+<a href="#limits">limits</a>.</li>
+<li><code>OPTIONAL { SERVICE … }</code>, <code>FILTER</code> across both sides and a <code>SERVICE</code> first in
+the group behave as for any other pattern.</li>
+</ul>
+<p>Who may name what is the caller's choice. <code>rete sparql</code> and <code>rete sparql-url</code>
+open <code>http(s)</code> files; a local file only by name, <code>--service-file IRI=PATH</code>
+(repeatable, the IRI is just the name the query uses), or any <code>file:</code> IRI with
+<code>--allow-local-service</code>. <code>rete serve</code> opens none. In Rust the caller installs a
+<code>FileServices</code> with a <code>ReteOpener</code>, or registers open graphs under an IRI
+(<code>register</code>); Python has <code>g.query(q, services={iri: other})</code> and
+<code>g.register_service(iri, other)</code>. The browser opens <code>.rete</code> IRIs over its range
+reader (worker only); other IRIs are endpoints and are not probed.</p>
 <h2 id="rdf-star">RDF-star</h2>
 <p>rete supports <strong>RDF-star</strong>: a <em>quoted triple</em> <code>&lt;&lt; s p o &gt;&gt;</code> may stand in the
 subject or object position of another triple, so you can make statements <strong>about

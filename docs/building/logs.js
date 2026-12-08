@@ -85,10 +85,10 @@ function onState(e) {
   }, 120);
 }
 const modeName = m => ({ orbit: t('orbit'), walk: t('walk'), fly: t('fly') }[m] || m);
-const qualityName = q => ({ high: t('high'), medium: t('medium'), low: t('low') }[q] || q);
+const qualityName = q => ({ high: t('High'), medium: t('Medium'), low: t('Low') }[q] || q).toLowerCase();
 const colourName = m => ({ realistic: t('realistic'), class: t('class') }[m] || m);
 const vname = id => { if (lang === 'en') return id; const n = app.statevars && app.statevars.names; return n ? n.variable(id) : id; };
-const tname = id => { if (lang === 'en') return id; const n = app.statevars && app.statevars.names; return n ? n.thing(id) : id; };
+const tname = id => { const n = app.statevars && app.statevars.names; return n ? n.thing(id) : id; };
 const onOff = b => (b ? t('on') : t('off'));
 export function subscribeApp() {
   const on = (ev, f) => app.on(ev, f);
@@ -112,7 +112,7 @@ export function subscribeApp() {
   on('interactive', () => log('info', 'data', t('The house is on screen'), { ms: Math.round(performance.now()) }));
   on('ready', e => log('info', 'data', e && e.services ? t('Ready (with the services layer)') : t('Ready (house only)'), { ms: Math.round(performance.now()) }));
   on('layout', e => log('info', 'user', e.maximised ? t('Layout: {layout}, {pane} maximised', { layout: e.layout || '', pane: e.maximised }) : t('Layout: {layout}', { layout: e.layout || '' })));
-  on('section', e => { const on = ['x', 'y', 'z'].filter(a => e && e[a] && e[a].enabled).map(a => a.toUpperCase() + ' ' + (+e[a].position).toFixed(2)); log('info', 'user', t('Section cuts: {cuts}', { cuts: on.join(', ') || t('off') })); });
+  on('section', e => { const on = ['x', 'y', 'z'].filter(a => e && e[a] && e[a].enabled).map(a => a.toUpperCase() + ' ' + nf(e[a].position, 2)); log('info', 'user', t('Section cuts: {cuts}', { cuts: on.join(', ') || t('off') })); });
   on('cutaway', e => log('info', 'user', t('Ground: {mode}', { mode: e.mode || e })));
   on('structure', e => log('info', 'user', e && e.removed && e.removed.length ? t('Structure: {n} removed, {m} lost their support', { n: e.removed.length, m: (e.unsupported || []).length }) : t('Structure: all intact')));
   on('structurecolour', e => log('info', 'user', t('Structure colours: {mode}', { mode: lang === 'en' ? e.mode : ({ material: t('Material'), role: t('Role'), 'load-bearing': t('Load bearing'), 'from-ifc': t('IFC or designed') }[e.mode] || e.mode) })));

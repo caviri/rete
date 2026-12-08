@@ -154,6 +154,74 @@ SPARQL 1.1 `SERVICE` works out of the box: join a `.rete` file against any
 public SPARQL endpoint (Wikidata, DBpedia, …) in one query. See
 [Federated queries](federation.md).
 
+To run one query over several `.rete` files, use `rete.federate`. Sources are
+open graphs or anything `rete.open` takes:
+
+```python
+fed = rete.federate([rete.open("a.rete"), "https://example.org/b.rete"], query)
+fed.result    # merged rows, shaped like Graph.query()
+fed.sources   # per source: name, pruned, contributed
+```
+
+Every source is opened up front and kept for the whole call, unlike the command,
+which opens one at a time: they are all resident together, each with its handle and
+the caches its query faults in, and a graph built from bytes is whole in memory. For
+many or large sources, use `rete federate` or federate a few at a time.
+
+It is the same union federation as `rete federate`: no joins across sources; a
+`SELECT` is a bag (a source's own repeated rows are kept, and the same row from
+several sources counts once under `DISTINCT`, as the sum with `disjoint=True`, else
+as its largest count; see [Duplicate rows](federation.md#duplicate-rows));
+`ORDER BY`, `LIMIT` and `OFFSET` apply to the merged rows; `COUNT` and `SUM`
+merge only with `disjoint=True`; what cannot merge raises `ValueError`. See
+[Federated queries](federation.md#solution-modifiers-and-aggregates).
+
+## Edit a local file: `open_local`
+
+`rete.open_local(path)` edits a local `.rete` with SPARQL Update without
+changing it. It is the same code as `rete local` in the CLI: the base file stays
+as it is, and the edits go to `<file>.sqlite` beside it, so Python, the CLI and
+a Rust program can edit one file at the same time and no committed update is
+lost.
+
+```python
+import rete_graph as rete
+
+g = rete.open_local("graph.rete")
+g.update("INSERT DATA { <urn:counter> <urn:n> 0 }")      # UpdateReceipt(inserted=1, deleted=0)
+g.update("""DELETE { <urn:counter> <urn:n> ?o } INSERT { <urn:counter> <urn:n> ?n }
+            WHERE { <urn:counter> <urn:n> ?o . BIND(?o + 1 AS ?n) }""")
+g.query("SELECT ?n WHERE { <urn:counter> <urn:n> ?n }")  # same rows as Graph.query
+view = g.snapshot()                  # an ordinary read-only Graph, pinned now
+g.export("published.rete")           # a new standalone file; never overwrites
+```
+
+- One `update()` is one transaction: all of its operations, or none. The write
+  lock is taken before the `WHERE` is read, so concurrent increments do not lose
+  updates. The receipt counts quads that entered and left the dataset.
+- `query()`, `query_raw()` and `query_df()` take the same arguments and return
+  the same types as on `Graph`, each on a fresh snapshot of the latest
+  committed state. `snapshot()` is the same thing kept: later updates, by
+  anyone, do not change it.
+- A bad update raises `ValueError` and commits nothing. A database still
+  locked by another process after 5 s raises `rete.BusyError` (a
+  `RuntimeError`); retry it. Anything else (a base file replaced since the
+  edits began, the edit limit below, I/O) is a `RuntimeError`.
+- The graph is not loaded. A query reads the base as `rete.open` reads a file
+  (lazily above 1 MiB) with the committed edits laid over it; only the edits
+  are held in memory, about 0.5 KiB per edited quad. A sidecar holds at most
+  `RETE_LOCAL_MAX_EDITS` edited quads (default 2,000,000); past that, queries
+  and updates that add edits raise `RuntimeError`, and `export()` still
+  compiles them into a new file to edit instead.
+- It needs a local filesystem with file locking, not a network share. Handles
+  can be shared between threads; the GIL is released while they work. Use the
+  `spawn` start method with `multiprocessing`.
+- Not available in the Pyodide wheels (no SQLite file locking):
+  `open_local` raises `ImportError` there.
+- `export()` streams the visible quads into the memory-bounded builder: a new
+  file with query indexes, without the card, text index or pyramid (re-card
+  or rebuild it if you need those). Without edits it copies the base.
+
 ## Build `.rete` files from Python
 
 `rete.build()` produces a complete file image, ready to `open()`, save, or
@@ -361,7 +429,8 @@ any CORS-enabled host.
   not call into the engine (it can hang). With `multiprocessing`, use the
   `spawn` or `forkserver` start method.
 - Errors surface as ordinary exceptions: `ValueError` for bad SPARQL or RDF
-  input, `RuntimeError` for I/O and format problems.
+  input, `RuntimeError` for I/O and format problems; `rete.BusyError` (a
+  `RuntimeError`) when a local edit could not get the write lock.
 
 ## Feature matrix
 
@@ -384,8 +453,8 @@ any CORS-enabled host.
 | Browser Python (Pyodide) | ✅ 0.2.0 | JupyterLite / marimo WASM; no SERVICE, sequential fetches |
 | SHACL validation | ✅ 0.2.2 | `shacl()` — lazy over shape targets |
 | Reachability / communities / provenance (`why`) | ⏳ | planned bindings |
-| Multi-shard federated open | ⏳ | planned |
-| Writes / SPARQL UPDATE | — | `.rete` is immutable; use [`rete serve`](cli.md) |
+| Writes / SPARQL UPDATE | ✅ local files | `open_local()` edits through a SQLite sidecar; a `.rete` itself is immutable. Not on Pyodide |
+| Federation over several files | ✅ | `rete.federate()`; Java, R and wasm still use the CLI |
 
 ## For contributors
 

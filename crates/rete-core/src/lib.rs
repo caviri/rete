@@ -32,6 +32,7 @@ pub mod card_input;
 pub mod card_queries;
 #[doc(hidden)]
 pub mod chunk_cache;
+pub mod cypher;
 #[doc(hidden)]
 pub mod derived;
 #[doc(hidden)]
@@ -41,10 +42,12 @@ pub mod dictionary;
 #[doc(hidden)]
 pub mod extbuild;
 mod extbuild_remap;
+pub mod extbuild_resume;
 mod extbuild_sections;
 mod extbuild_spill;
 mod extbuild_v06;
 mod extsort;
+pub mod federate;
 #[doc(hidden)]
 pub mod file;
 #[doc(hidden)]
@@ -65,6 +68,7 @@ pub mod label_index;
 pub mod manifest;
 #[doc(hidden)]
 pub mod meta;
+pub mod overlay;
 #[cfg(feature = "parallel")]
 #[doc(hidden)]
 pub mod parallel;
@@ -183,10 +187,15 @@ pub mod card {
 /// Stable SPARQL, graph-pattern, federation, and result API.
 pub mod query {
     pub use crate::bgp::{Binding, PatternTerm, TriplePattern};
+    pub use crate::federate::{
+        federate, FederateError, FederateOptions, FederatedOutput, FederationMerge,
+        FederationSource, ReteSource, SourceError, SourceReport,
+    };
     pub use crate::file::TripleProvenance;
     pub use crate::results::{push_json_string, results_envelope_json};
     pub use crate::service::{
-        parse_sparql_json_results, sparql_json_ask, sparql_json_results, ServiceClient,
+        parse_sparql_json_results, sparql_json_ask, sparql_json_results, FileServices, ReteOpener,
+        ServiceClient,
     };
     pub use crate::sparql::{
         eval_query, eval_query_partitioned, eval_query_reasoned, eval_query_with,
@@ -240,6 +249,10 @@ pub use block_cache::{auto_block, BlockCacheReader, DEFAULT_BLOCK, DEFAULT_CACHE
 pub use dict::{terms_decoded, DictSection, DictSectionBuilder};
 #[doc(hidden)]
 pub use dictionary::{Dictionary, DictionaryBuilder};
+pub use federate::{
+    federate, FederateError, FederateOptions, FederatedOutput, FederationMerge, FederationSource,
+    ReteSource, SourceError, SourceReport,
+};
 #[doc(hidden)]
 pub use file::{
     append_sections, attach_build_info, build_pyramid_meta, build_pyramid_meta_algo,
@@ -293,13 +306,15 @@ pub use schema_pyramid::build_schema_pyramid;
 #[doc(hidden)]
 pub use schema_section::SchemaMeta;
 #[doc(hidden)]
-pub use service::{parse_sparql_json_results, sparql_json_ask, sparql_json_results, ServiceClient};
+pub use service::{
+    parse_sparql_json_results, sparql_json_ask, sparql_json_results, FileServices, ReteOpener,
+    ServiceClient,
+};
 #[doc(hidden)]
 pub use shacl::{
     validate_shacl, DataGraph, GraphView, ReteGraph, Severity, ShaclError, ShaclShapes,
     ValidationReport, ValidationResult,
 };
-#[doc(hidden)]
 pub use sparql::{
     eval_query, eval_query_partitioned, eval_query_reasoned, eval_query_with,
     eval_query_with_warnings, eval_select_communities, eval_select_rows,
@@ -307,8 +322,14 @@ pub use sparql::{
     query_predicates, routed_triple_pattern, summary_query_shape, warnings_json, Agg, Budget,
     BudgetExceeded, CommunityPartial, CommunitySelect, FExpr, FederationPlan, GraphTarget,
     GroupSpec, Op, PartitionPlan, PathAst, Plan, QueryLimits, QueryOpts, QueryOutput, QueryWarning,
-    Rep, RoutedTriplePattern, RowSink, Select, SelectRows, SparqlError, SummaryQueryShape,
-    WarningSeverity,
+    Rep, RoutedTriplePattern, RowMerge, RowSink, Select, SelectRows, SparqlError,
+    SummaryQueryShape, WarningSeverity,
+};
+#[doc(hidden)]
+#[doc(hidden)]
+pub use sparql::{
+    force_join as force_service_join, take_join_stats as take_service_join_stats,
+    ForcedJoin as ForcedServiceJoin, JoinStats as ServiceJoinStats,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use sysmem::{

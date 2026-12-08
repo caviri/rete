@@ -9,12 +9,14 @@ on:
     paths:
       - "clients/python/**"
       - "crates/rete-core/**"
+      - "crates/rete-cli/**"
       - "tests/interop/range_ignoring_host.sh"
       - ".github/workflows/python-test.yml"
   pull_request:
     paths:
       - "clients/python/**"
       - "crates/rete-core/**"
+      - "crates/rete-cli/**"
       - "tests/interop/range_ignoring_host.sh"
       - ".github/workflows/python-test.yml"
   workflow_dispatch:

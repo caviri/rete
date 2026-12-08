@@ -9,6 +9,11 @@ re-expanded).
 
 * ``GET ?query=…``; ``POST`` as ``application/x-www-form-urlencoded`` or a raw
   ``application/sparql-query`` body.
+* **Update** (off by default): ``POST`` an ``application/sparql-update`` body or
+  a form with ``update=``. Answers ``204``; ``X-Rete-Inserted`` and
+  ``X-Rete-Deleted`` count the quads. Only with ``RETE_ALLOW_UPDATES=1`` AND a
+  bearer token configured (else ``403``), and only for local files: the base
+  file stays as it is and the edits go to its SQLite sidecar.
 * SELECT/ASK answer ``application/sparql-results+json``; CONSTRUCT/DESCRIBE
   answer ``application/n-triples`` (the same bytes for ``text/turtle``). A
   quoted triple is the RDF 1.2 triple term ``<<( s p o )>>``;
@@ -30,7 +35,7 @@ import orjson
 from fastapi import APIRouter, Request, Response
 
 from . import state
-from .engine import UnknownDataset, UnrepresentableResult
+from .engine import Busy, UnknownDataset, UnrepresentableResult
 
 router = APIRouter(tags=["sparql-protocol"])
 
@@ -38,6 +43,7 @@ MIME_SRJ = "application/sparql-results+json"
 MIME_NT = "application/n-triples"
 MIME_TTL = "text/turtle"
 MIME_SPARQL = "application/sparql-query"
+MIME_UPDATE = "application/sparql-update"
 
 
 def _error(status: int, message: str) -> Response:
@@ -108,6 +114,23 @@ def _respond(dataset: str, query: str, accept: str, quoted_triple_syntax: Option
                     headers=headers)
 
 
+def _update(dataset: str, text: str) -> Response:
+    key, url = _split_source(dataset)
+    if url is not None:
+        return _error(400, "updates are only accepted for local files, not URLs")
+    try:
+        counts = state.service.run_update(key, text)
+    except UnknownDataset as e:
+        return _error(404, str(e))
+    except Exception as e:
+        resp = _error(state.error_status(e), state.describe_error(e))
+        if isinstance(e, Busy):
+            resp.headers["Retry-After"] = "5"
+        return resp
+    return Response(status_code=204, headers={"X-Rete-Inserted": str(counts["inserted"]),
+                                              "X-Rete-Deleted": str(counts["deleted"])})
+
+
 @router.get("/sparql/{dataset:path}")
 def sparql_get(dataset: str, request: Request, query: Optional[str] = None):
     """SPARQL 1.1 Protocol query (GET). Without ``query``: the service description."""
@@ -124,11 +147,18 @@ async def sparql_post(dataset: str, request: Request):
 
     ctype = (request.headers.get("content-type") or "").split(";")[0].strip()
     syntax = request.query_params.get("quoted_triple_syntax")
+    if ctype == MIME_UPDATE:
+        text = (await request.body()).decode("utf-8", "replace")
+        return await run_in_threadpool(_update, dataset, text)
     if ctype == MIME_SPARQL:
         query = (await request.body()).decode("utf-8", "replace")
     elif ctype in ("application/x-www-form-urlencoded", ""):
         form = await request.form()
         query = form.get("query")
+        if form.get("update"):
+            if query:
+                return _error(400, "send either query or update, not both")
+            return await run_in_threadpool(_update, dataset, form.get("update"))
         if not query:
             return _error(400, "missing form parameter: query")
         syntax = form.get("quoted_triple_syntax") or syntax

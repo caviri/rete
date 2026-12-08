@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.10</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -578,6 +578,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><a href="python.html">Python</a></li>
         <li><a href="javascript.html">JavaScript</a></li>
         <li><a href="r.html">R</a></li>
+        <li><a href="duckdb.html">DuckDB</a></li>
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="integrations.md"><summary>Tools and integrations</summary><ul class="nav-sub"><li><a href="integrations.html">Overview</a></li>
         <li><a href="plaza-guide.html">Plaza</a></li>
@@ -787,7 +788,19 @@ pass works on ids and reads its strings back from the finished file. Up to
 0.4.0 the merge also kept every chunk's id remap table until the last chunk was
 rewritten, 4 B per chunk-local term: 15.0 GB for half of OpenCitations Meta,
 which is why that graph had to be split.</p>
-<p><strong>Its spill is compressed, and holds the statements once.</strong> Every spill file
+<p><strong>Stopping and resuming (<code>--resume</code>, <code>--discard-spill</code>, <code>--no-checkpoint</code>).</strong> A memory-bounded build with an output file checkpoints as it goes, so a build that was stopped (SIGTERM, Ctrl-C, a crash, a full disk, a reboot) continues instead of starting over. Its spill lives in a directory named from the output's absolute path (<code>&lt;tmp-dir&gt;/.rete-extbuild-resume-&lt;hash&gt;</code>), with a <code>state.json</code> beside the files. On any stop the spill is kept and the command prints one line, <code>resume with: rete build … --resume</code>, and exits with <strong>75</strong>; on success the spill is deleted. <code>--resume</code> continues the build of the same output; <code>--discard-spill</code> deletes the spill of that output and builds from scratch; a plain build of an output that has a resumable spill refuses and names both. <code>--no-checkpoint</code> keeps the old behaviour (nothing is retained for a resume). <code>state.json</code> is written atomically and synced, and holds the state version, the engine version and source revision, the stage reached, the build's output-affecting options, each input's size, modification time and BLAKE3 digest, every spill file's size and BLAKE3 digest, and the peak and current RSS of each stage. A resume refuses, naming the field with its old and new values, if the version, any option or any input differs; a spill file that is missing, short or altered is refused by name. <code>--memory-budget-mb</code> is the one option a resume may change (the output does not depend on it). Resumed or not, the file has the same bytes as an uninterrupted build apart from the build record (timings, RSS), which describes the run that wrote it.</p>
+<p>What is checkpointed, and what a resume repeats:</p>
+<table><thead><tr><th>Stage</th><th>Checkpoint</th><th>A resume repeats</th></tr></thead><tbody>
+<tr><td>Chunking</td><td>every sealed chunk</td><td>re-reads the input and skips the statements already in sealed chunks (parse only, checked against a running digest); the unsealed tail of one chunk is re-parsed</td></tr>
+<tr><td>Dictionary merge</td><td>every two minutes inside the one k-way pass (the merge writes its outputs sequentially: the checkpoint records the first unhandled term of each space, every output file's length and BLAKE3, and each chunk's remap counters), and when it ends</td><td>reads the checkpointed outputs back to verify them, cuts them to their checkpointed length, skips each chunk's term files past the recorded terms (decoding only), and continues; at most two minutes of merging, plus the predicate merge and the section encoding (not checkpointed), are redone</td></tr>
+<tr><td>Remap</td><td>when the first permutation's runs are written</td><td>the whole remap, if stopped inside it</td></tr>
+<tr><td>Text index</td><td>when its sections are written</td><td>the text pass</td></tr>
+<tr><td>Permutations</td><td>each permutation, once its section is written</td><td>the permutation in progress; the first permutation restarts from the remap checkpoint</td></tr>
+<tr><td>Quad index, labels and schema, card</td><td>each, when done</td><td>the one in progress</td></tr>
+<tr><td>Final write</td><td>none</td><td>the write (a <code>.partial</code> file, deleted and rewritten; the copy deletes spill files as it goes, so the checkpointed files are kept as second hard links until the write ends)</td></tr>
+</tbody></table>
+<p>Chunk files and the checkpointed files are hard-linked into <code>keep/</code>, so a stage can delete its inputs and a resume still finds the exact checkpoint; this costs no copy, but a file stays on disk until the next checkpoint no longer needs it, which raises the spill peak (see the measurements below). Not resumable: a build from stdin (it checkpoints nothing and <code>--resume</code> is refused; the input cannot be read again), and <code>rete convert</code> and <code>rete merge</code>, which have no <code>--resume</code>. A stop inside a stage other than chunking or the dictionary merge loses that stage's work; the longest is the remap. SIGTERM and SIGINT stop at the next safe point and exit 75; SIGKILL and power loss resume from the last checkpoint.
+<strong>Its spill is compressed, and holds the statements once.</strong> Every spill file
 goes through zstd at a fast level, in independent blocks: the statements as
 sorted runs of delta-varint ids (1.6 B per statement in a chunk, about 2 B in a
 sort run, instead of 12), the chunk term files front-coded (16% of their raw
@@ -809,14 +822,25 @@ small sample). The files are byte-identical. <code>RETE_SPILL_ZSTD_LEVEL</code> 
 the delta-varint runs and front-coded terms without zstd; negative levels are
 zstd's faster modes).</p>
 <p>Its sections are byte-identical to the in-RAM <code>--no-pyramid</code> build's of the same
-input. With a card (<code>--card</code>, <code>--card-file</code>, a curated flag) it writes the
+input. It writes no pyramid with Louvain, the default, which needs the whole
+graph in memory. With <code>--pyramid-algo types</code> it writes the <code>rdf:type</code> pyramid:
+once the index sections are on disk it reads the default graph back from them
+and partitions it as the in-RAM build does. That holds 12 bytes per statement
+and about 170 per subject, so on a graph where that is more than half the budget
+the build says so and writes no pyramid, as it does when no subject has a type.
+A subject with several types goes with its smallest class id (the SCHEMA
+section's rule); the in-RAM build takes its first type in input order, so on
+such a graph the two pyramids can differ. With a card (<code>--card</code>, <code>--card-file</code>, a curated flag) it writes the
 <strong>full</strong> card — the derived profile and the starter queries, not counts alone:
 once the index sections are on disk, it streams them into the profile and runs
 every starter query against the file, exactly as
 <a href="#rete-recard-file--o-outrete----in-place---card-file-f----keep-curated---title----no-card-costs---memory-budget-mb-n---verify"><code>rete recard</code></a>
 does (one derivation, so the two write the same card for the same file), inside
 the same <code>--memory-budget-mb</code> (one byte per subject for the class map, the rest
-for the reader's caches). <code>--no-card-costs</code> skips the queries. The card is derived from
+for the reader's caches). The literals are read one at a time, so a file of
+large ones, such as photographs stored as <code>xsd:base64Binary</code>, is carded inside
+the budget; up to 0.7.10 a run of them was decoded at once and the build ran
+out of memory. <code>--no-card-costs</code> skips the queries. The card is derived from
 the finished sections before the output exists, so it goes into the card region
 of the one file the build writes; the starter queries' costs are then measured
 again on the file as written (they are a property of its layout). On input
@@ -2160,6 +2184,14 @@ curl -s --data-urlencode 'query=SELECT * WHERE { ?s ?p ?o } LIMIT 5' http://127.
 curl -s --data-urlencode 'update=INSERT DATA { &lt;http://ex/n1&gt; &lt;http://ex/note&gt; "hello" }' http://127.0.0.1:7878/sparql
 curl -sO http://127.0.0.1:7878/snapshot.rete   # the updated companion .rete
 </code></pre>
+<h3 id="rete-local-updatequerysnapshot-file-"><code>rete local &lt;update|query|snapshot&gt; &lt;file&gt; …</code></h3>
+<p>Edit a local <code>.rete</code> in place of serving it: several processes open the same
+base, each <code>update</code> is one SQLite transaction in <code>&lt;file&gt;.sqlite</code>, and <code>query</code>
+reads the base lazily with the committed edits on top, holding only the edits
+in memory. <code>snapshot -o out.rete</code> compiles the edited graph into a new file
+through the memory-bounded builder (never overwrites). <code>RETE_LOCAL_MAX_EDITS</code>
+(default 2,000,000) bounds the edits a sidecar holds. Details, concurrency and
+measurements: <a href="https://github.com/caviri/rete/blob/main/crates/rete-cli/README.md#direct-open-local-editing">direct-open local editing</a>.</p>
 <h3 id="rete-cost-file-or-url-query----query-file-path---json---explain"><code>rete cost &lt;file-or-url&gt; ("&lt;query&gt;" | --query-file &lt;path&gt;) [--json] [--explain]</code></h3>
 <p>Preview the byte/range-request cost of a SPARQL query without evaluating it.
 The report parses the query, lists the concrete predicates that can drive
@@ -2250,11 +2282,18 @@ engine. Supports <code>MATCH … [WHERE …] RETURN … [LIMIT n]</code>: node p
 property path <code>REL+</code>, one-or-more), simple <code>WHERE</code> comparisons on a property
 (<code>a.age &gt; 30</code>) or identity (<code>a = &lt;iri&gt;</code>) joined by <code>AND</code>/<code>OR</code>, and <code>RETURN</code> of
 variables and/or properties. Writes, <code>OPTIONAL MATCH</code>, <code>WITH</code>, aggregations,
-relationship variables/properties, and multiple labels are rejected with a clear
-error. See <a href="compatibility.html">compatibility</a> for the full subset and the
-name→IRI convention. With <code>--json</code>, emit standard SPARQL Results JSON.</p>
+<code>ORDER BY</code>, relationship variables/properties, and multiple labels are rejected
+with a clear error, and so is a variable that <code>MATCH</code> does not bind. See
+<a href="compatibility.html#could-it-speak-cypher-too">compatibility</a> for the full subset.
+With <code>--json</code>, emit standard SPARQL Results JSON.</p>
 <p>A bare label/relationship/property name <code>X</code> maps to <code>&lt;BASE + X&gt;</code>, where <code>BASE</code>
-defaults to <code>http://ex/</code> and is overridable with <code>--base</code>.</p>
+defaults to <code>http://ex/</code> and is overridable with <code>--base</code>. A full IRI in
+backticks (<code>(a:`http://xmlns.com/foaf/0.1/Person`)</code>) or <code>&lt;iri&gt;</code> is used as
+written. <code>MATCH (n) RETURN n</code> returns each node with at least one triple once,
+and text comparisons match the lexical form, so <code>"Alice"@en</code> matches <code>"Alice"</code>.
+<code>//</code> comments and a trailing <code>;</code> are accepted. The playground's
+<a href="playground-guide.html#cypher">Cypher tab</a> uses the same translator and looks names
+up in the file's schema instead of a base.</p>
 <pre><code class="language-sh">rete cypher deps.rete "MATCH (a:Application) RETURN a"
 rete cypher deps.rete "MATCH (a)-[:dependsOn*]-&gt;(b) WHERE b = &lt;http://ex/log4x&gt; RETURN a"
 </code></pre>
@@ -2579,13 +2618,21 @@ only the tiles the query routes to.</p>
 rete sparql-url https://host/data.rete --query-file lookup.rq   # a long query
 </code></pre>
 <h2 id="federation">Federation</h2>
-<h3 id="rete-federate-sources---query-sparql----query-file-path---json---no-route---disjoint---union-default-graph"><code>rete federate &lt;sources…&gt; (--query "&lt;SPARQL&gt;" | --query-file &lt;path&gt;) [--json] [--no-route] [--disjoint] [--union-default-graph]</code></h3>
+<h3 id="rete-federate-sources---query-sparql----query-file-path---json---no-route---disjoint---union-default-graph---max-rows-held-n---max-fetch-mb-n---timeout-s-s---max-result-rows-n"><code>rete federate &lt;sources…&gt; (--query "&lt;SPARQL&gt;" | --query-file &lt;path&gt;) [--json] [--no-route] [--disjoint] [--union-default-graph] [--max-rows-held N] [--max-fetch-mb N] [--timeout-s S] [--max-result-rows N]</code></h3>
 <p>Run one SPARQL query across several <code>.rete</code> <strong>sources</strong> — local file paths and/or
 <code>http(s)://</code> URLs, mixed — and merge the results at the <strong>term (string) level</strong>:
-<code>SELECT</code> rows are unioned + deduped, <code>ASK</code> is OR'd across sources, <code>CONSTRUCT</code>
-triples are unioned + deduped. <strong>Routing</strong> (default on) reads each source's
+<code>SELECT</code> is a bag union (a source's own repeated rows are kept; the same row from
+several sources counts once under <code>DISTINCT</code>, as the sum under <code>--disjoint</code>, else as
+its largest count over the sources), <code>ASK</code> is OR'd across sources, <code>CONSTRUCT</code>
+triples are unioned (a set). <strong>Routing</strong> (default on) reads each source's
 predicate set from its summary (index never touched) and <strong>prunes</strong> sources whose
-predicates are disjoint from the query's; <code>--no-route</code> queries every source.
+predicates are disjoint from the query's; <code>--no-route</code> queries every source. The query limits (see
+<a href="sparql.html#limits">Query limits</a>) bound the federation as a whole: <code>--timeout-s</code> is one
+deadline across the sources (each gets what is left, none starts after it), <code>--max-fetch-mb</code>
+one fetch budget (the bytes a source's open fetches count, checked after that source),
+and <code>--max-result-rows</code> and <code>--max-rows-held</code> also count the merged rows as they are
+absorbed. A budget run past fails the command with the same error and exit code 1 as
+<code>rete sparql</code>.
 Per-source diagnostics and the queried/pruned tally go to stderr.</p>
 <p>Each source opens the way a single-source query opens it: a URL <strong>lazily</strong>, as
 <code>sparql-url</code> does (dictionary chunks and index tiles fetched as the query
@@ -2635,6 +2682,7 @@ unsupported <code>.rete</code>, HTTP failure, ignored <code>Range</code>, or uns
 <li><code>2</code> — command-line usage error reported by Clap.</li>
 <li><code>3</code> — the command completed its requested check, but the graph failed it:
 SHACL non-conformance or reasoning incoherence.</li>
+<li><code>75</code> — <code>rete build --memory-budget-mb</code> stopped (a signal, an I/O error, a full disk) with a checkpoint kept; the last line says how to resume it (<code>--resume</code>).</li>
 </ul>
 
       </article>
