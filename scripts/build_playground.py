@@ -315,17 +315,26 @@ ASYNC_ENV_JS = """
           try { return getStringFromWasm0(ret[0], ret[1]); }
           finally { wasm.__wbindgen_free(ret[0], ret[1], 1); }
         }
-        exports.reteQueryRemote = function (g, query, format, reasoned, unionDefault) {
+        // The query limits go in as one optional JSON string, the last argument of
+        // the three query exports (an Option<String>: pointer 0 is none). Marshalled
+        // once, like the query, and consumed by the callee.
+        function __reteLimits(limits) {
+          if (!limits) return [0, 0];
+          const ptr = passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+          return [ptr, WASM_VECTOR_LEN];
+        }
+        exports.reteQueryRemote = function (g, query, format, reasoned, unionDefault, limits) {
           return __reteSerial(function () {
             const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
             const ptr1 = passStringToWasm0(format, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len1 = WASM_VECTOR_LEN;
-            // The union-default-graph toggle routes through query_opts (reason +
-            // union as i32 flags). The plain/reasoned exports stay the proven
-            // path when the toggle is off — same marshal-once, raw-driven shape.
-            if (unionDefault) {
-              return __reteCallRaw(function () { return wasm.remotegraph_query_opts(g.__wbg_ptr, ptr0, len0, ptr1, len1, reasoned ? 1 : 0, 1); }, true);
+            const lim = __reteLimits(limits);
+            // The union-default-graph toggle, or any limit, routes through query_opts
+            // (reason + union as i32 flags). The plain/reasoned exports stay the proven
+            // path when neither is set — same marshal-once, raw-driven shape.
+            if (unionDefault || lim[0]) {
+              return __reteCallRaw(function () { return wasm.remotegraph_query_opts(g.__wbg_ptr, ptr0, len0, ptr1, len1, reasoned ? 1 : 0, unionDefault ? 1 : 0, lim[0], lim[1]); }, true);
             }
             const raw = reasoned ? wasm.remotegraph_query_reasoned : wasm.remotegraph_query;
             return __reteCallRaw(function () { return raw(g.__wbg_ptr, ptr0, len0, ptr1, len1); }, true);
@@ -336,12 +345,13 @@ ASYNC_ENV_JS = """
         // reteOpenRemote does; every page is one more raw-driven call (its
         // dictionary chunks are range reads). QueryRows.vars()/len() read no
         // file, so the generated wrappers serve them.
-        exports.reteQueryRowsRemote = function (g, query, reasoned, unionDefault) {
+        exports.reteQueryRowsRemote = function (g, query, reasoned, unionDefault, limits) {
           return __reteSerial(async function () {
             __reteStack();
             const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
-            const call = function () { return wasm.remotegraph_query_rows(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0); };
+            const lim = __reteLimits(limits);
+            const call = function () { return wasm.remotegraph_query_rows(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0, lim[0], lim[1]); };
             let ret = call();
             while (wasm.asyncify_get_state() === 1) {
               wasm.asyncify_stop_unwind();
@@ -362,14 +372,15 @@ ASYNC_ENV_JS = """
         // query as an ordinary import call, so it runs once per batch however
         // many times the query suspends; it must not call back into the engine
         // (the worker's only posts a message).
-        exports.reteQueryRowsStreamRemote = function (g, query, reasoned, unionDefault, onRows, wanted, everyMs) {
+        exports.reteQueryRowsStreamRemote = function (g, query, reasoned, unionDefault, onRows, wanted, everyMs, limits) {
           return __reteSerial(async function () {
             __reteStack();
             const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
+            const lim = __reteLimits(limits);
             const fn = addHeapObject(onRows);
             try {
-              const call = function () { return wasm.remotegraph_query_rows_stream(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0, fn, wanted >>> 0, +everyMs || 0); };
+              const call = function () { return wasm.remotegraph_query_rows_stream(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0, fn, wanted >>> 0, +everyMs || 0, lim[0], lim[1]); };
               let ret = call();
               while (wasm.asyncify_get_state() === 1) {
                 wasm.asyncify_stop_unwind();
