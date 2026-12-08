@@ -9508,8 +9508,14 @@ self.onmessage = function (e) {
     if (!b) return undefined;
     if (b.type === "uri") return "<" + b.value + ">";
     if (b.type === "bnode") return "_:" + b.value;
+    // SPARQL 1.2 results: a triple term is {type: "triple", value: {subject, predicate, object}}.
+    if (b.type === "triple") {
+      const v = b.value || {};
+      return "<<" + endpointTerm(v.subject) + " " + endpointTerm(v.predicate) + " " + endpointTerm(v.object) + ">>";
+    }
     let s = '"' + String(b.value).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
-    if (b["xml:lang"]) return s + "@" + b["xml:lang"];
+    // a base direction is its own member: "xml:lang": "ar", "its:dir": "rtl"
+    if (b["xml:lang"]) return s + "@" + b["xml:lang"] + (b["its:dir"] ? "--" + b["its:dir"] : "");
     if (b.datatype) return s + "^^<" + b.datatype + ">";
     return s;
   }
