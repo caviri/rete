@@ -2395,7 +2395,7 @@ rete federate data/opencitations/cites-2021.rete data/opencitations/cites-2024.r
 rete federate shard-*.rete --query-file lookup.rq --json    # the query from a file
 ```
 
-### `rete manifest <init|add|status|query|seal|compact>`
+### `rete manifest <init|add|status|query|seal|compact|migrate>`
 Manage a **writable logical graph** as an ordered log of immutable `.rete`
 segments plus tombstone (deletion) segments, described by a small JSON
 manifest — grow a dataset across sessions, delete/update quads, query it all
@@ -2413,12 +2413,28 @@ rete manifest seal   g.rete-manifest.json     # journal → segments (stop serve
 rete manifest compact g.rete-manifest.json    # the whole log → ONE fresh .rete
 ```
 
+Version 2 manifests (`init --manifest-version 2`, `migrate`, or any `s3://` URL)
+let several writers publish at once: every write is a conditional replacement
+of a small head file, takes `--request-id`, `--retries` and `--json`, and `add`
+and `seal` also take `--expected-revision`. `status` and `query` take
+`--revision` to read an older, immutable revision. The exit status tells the
+results apart: `0` committed, `10` already committed (the receipt is the
+original), `11` conflict. See [concurrent writers](manifest.md#concurrent-writers-version-2).
+
+```sh
+rete manifest init    g.rete-manifest.json base.rete --manifest-version 2
+rete manifest add     g.rete-manifest.json --adds delta.rete --expected-revision <id> --request-id job-17 --json
+rete manifest migrate g.rete-manifest.json    # version 1 -> 2, in place
+AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… RETE_S3_ENDPOINT=https://… \n  rete manifest add s3://bucket/graphs/g.rete-manifest.json --adds delta.rete
+```
+
 ## Exit codes
 
 - `0` — success.
 - `1` — runtime, data, or network failure: malformed RDF, a missing/corrupt or
   unsupported `.rete`, HTTP failure, ignored `Range`, or unsupported query input.
 - `2` — command-line usage error reported by Clap.
+- `10` and `11` — only `rete manifest` writes on a version-2 manifest: `10` the request id had already been committed (the receipt printed is the first one), `11` the head moved and the change cannot be merged automatically.
 - `3` — the command completed its requested check, but the graph failed it:
   SHACL non-conformance or reasoning incoherence.
 - `75` — `rete build --memory-budget-mb` stopped (a signal, an I/O error, a full disk) with a checkpoint kept; the last line says how to resume it (`--resume`).

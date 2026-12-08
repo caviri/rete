@@ -4,7 +4,7 @@
 
 mod common;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use common::{build, json, rete, Fixture};
 
@@ -331,7 +331,7 @@ fn write(args: &[&str]) -> Write {
     write_with(&[], args)
 }
 
-fn s(p: &PathBuf) -> &str {
+fn s(p: &Path) -> &str {
     p.to_str().unwrap()
 }
 
