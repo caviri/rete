@@ -219,7 +219,6 @@ pub fn fold_entry(
     }
 }
 
-
 // ---------------------------------------------------------------------------
 // Version 2: a mutable head over immutable revisions
 // ---------------------------------------------------------------------------
@@ -489,7 +488,11 @@ impl Revision {
         let parent = match &v["parent"] {
             Value::Null => None,
             Value::String(p) if is_hex(p, 64) => Some(p.to_ascii_lowercase()),
-            other => return Err(err(format!("`parent` must be null or 64 hex chars: {other}"))),
+            other => {
+                return Err(err(format!(
+                    "`parent` must be null or 64 hex chars: {other}"
+                )))
+            }
         };
         let id = v["request"]["id"]
             .as_str()

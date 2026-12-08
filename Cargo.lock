@@ -1431,6 +1431,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "spargebra 0.3.5",
  "tempfile",
  "thiserror",
