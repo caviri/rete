@@ -667,10 +667,13 @@ loads the multi-threaded engine build, which runs grouped queries and batch
 reach on a pool of Web Workers. <code>engineInfo()</code> returns <code>{ engine, threads, reason }</code>;
 wherever the threaded engine cannot run (a main thread, no isolation, no
 <code>SharedArrayBuffer</code>, Node, a missing file) the ordinary engine runs and <code>reason</code>
-says why. The npm package does not bundle the threaded build (it needs a nightly
-Rust toolchain); take <code>rete_wasm_threads.js</code>, <code>rete_wasm_threads_bg.wasm</code> and
-<code>rete_wasm_threads_worker.js</code> from the repo's <code>docs/</code> or the release assets and
-serve the three side by side. See <a href="parallel-browser.html">Parallelism in the browser</a>.</p>
+says why. The npm package does not bundle the threaded build: it needs a nightly
+Rust toolchain, which the npm publish job does not have, and the engine in <code>docs/</code>
+is built without the Unicode <code>REGEX</code> the npm engine has (so the two would answer a
+<code>REGEX</code> with <code>\w</code> or <code>\b</code> on non-ASCII text differently). Take
+<code>rete_wasm_threads.js</code>, <code>rete_wasm_threads_bg.wasm</code> and <code>rete_wasm_threads_worker.js</code>
+from the repo's <code>docs/</code> or the release assets and serve the three side by side.
+See <a href="parallel-browser.html">Parallelism in the browser</a>.</p>
 <p>In Node the bridge also serves the engine's <strong>batched reads</strong> in parallel:
 when a query needs a set of ranges at once — the dictionary terms a result
 decodes, the index tiles a join is about to probe — they are fetched
