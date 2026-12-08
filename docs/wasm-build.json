@@ -1,11 +1,12 @@
 {
   "schemaVersion": 1,
-  "gitCommit": "f07421d9381c7c4bc918f0eaed69bc9a83c59392",
-  "engineSource": "96b38cbd9a4471b1489ca95d29a61b0d31e6fefb6b37cf9cb52ed625f9a5b6d6",
+  "gitCommit": "aa0c2f011daf8ecf4cb746ffed54dea523992f82",
+  "engineSource": "3948ae66f557bece68e317c7e93783d22153a90dcbe806bf59bc47bbe340bbe2",
   "buildStamp": "0.7.11",
   "toolchain": {
     "rust": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
     "nightly": "rustc 1.98.0-nightly (f46ec5218 2026-06-30)",
+    "threadsMaxMemory": 2147483648,
     "wasmPack": "wasm-pack 0.15.0",
     "wasmBindgen": "wasm-bindgen 0.2.122",
     "binaryen": "wasm-opt version 108",
@@ -14,23 +15,33 @@
   "artifacts": [
     {
       "path": "web/pkg/rete_wasm_bg.wasm",
-      "bytes": 6802451,
-      "sha256": "5d22f9a7c325034280649bbc1cf511bb0fb6808c958900a9d761941d437db702"
+      "bytes": 6801369,
+      "sha256": "3db6dcfa629b86911d3cd3ffc57551e78f6b23eb9ff0c2c4872a4d2da72475eb"
     },
     {
       "path": "web/pkg-nomodules/rete_wasm_bg.wasm",
-      "bytes": 6802451,
-      "sha256": "5d22f9a7c325034280649bbc1cf511bb0fb6808c958900a9d761941d437db702"
+      "bytes": 6801369,
+      "sha256": "3db6dcfa629b86911d3cd3ffc57551e78f6b23eb9ff0c2c4872a4d2da72475eb"
     },
     {
       "path": "web/pkg-nomodules-async/rete_wasm_bg.wasm",
-      "bytes": 9554148,
-      "sha256": "00af24ce7997cbfd0885d7ccfc2e7efb5da00606c3bedfe382f3c7666f4cd11d"
+      "bytes": 9568862,
+      "sha256": "ec4688b044dbdafef002e1d35ee5ce1670f0c8734d254348ebb272051a356e9a"
     },
     {
       "path": "docs/rete_wasm_async.wasm",
-      "bytes": 9554148,
-      "sha256": "00af24ce7997cbfd0885d7ccfc2e7efb5da00606c3bedfe382f3c7666f4cd11d"
+      "bytes": 9568862,
+      "sha256": "ec4688b044dbdafef002e1d35ee5ce1670f0c8734d254348ebb272051a356e9a"
+    },
+    {
+      "path": "web/pkg-threads/rete_wasm_bg.wasm",
+      "bytes": 7986983,
+      "sha256": "fcc3e3cc700cc07ce8e1dc708c07924fbc1d65601b6d29678bb4effab5e76694"
+    },
+    {
+      "path": "docs/rete_wasm_threads_bg.wasm",
+      "bytes": 7986983,
+      "sha256": "fcc3e3cc700cc07ce8e1dc708c07924fbc1d65601b6d29678bb4effab5e76694"
     }
   ]
 }
