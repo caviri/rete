@@ -589,6 +589,7 @@ impl Graph {
             reason,
             union_default_graph,
             limits: edges::limits(max_rows_held, max_fetch_bytes, timeout, max_result_rows),
+            ..QueryOpts::default()
         };
         let out = edges::query(py, &self.rete, query, vars, nulls, dense, opts)?;
         self.incomplete_guard()?;

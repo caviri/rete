@@ -119,11 +119,13 @@ const UNION: QueryOpts = QueryOpts {
     limits: QueryLimits::NONE,
     reason: false,
     union_default_graph: true,
+    quoted_triple_syntax: rete_core::ingest::QuotedTripleSurface::Rdf12,
 };
 const PLAIN: QueryOpts = QueryOpts {
     limits: QueryLimits::NONE,
     reason: false,
     union_default_graph: false,
+    quoted_triple_syntax: rete_core::ingest::QuotedTripleSurface::Rdf12,
 };
 
 #[test]
