@@ -283,3 +283,39 @@ fn qualified_value_shapes_disjoint_excludes_overlapping_sibling_matches_from_cou
         "the overlapping thumb is also excluded from the Finger count, leaving exactly four fingers"
     );
 }
+
+/// Shapes are read as RDF 1.2: a triple term and `VERSION` in a shapes file
+/// parse (they were a syntax error under the RDF-star reader), and a data graph
+/// holding a triple term validates against them.
+#[cfg(feature = "rdf12-turtle")]
+#[test]
+fn shapes_read_rdf12_triple_terms() {
+    let shapes = ShaclShapes::parse_turtle(
+        r#"
+        VERSION "1.2"
+        @prefix ex: <http://ex/> .
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+
+        ex:HolderShape a sh:NodeShape ;
+          sh:targetNode ex:holder ;
+          sh:property [
+            sh:path ex:states ;
+            sh:hasValue <<( ex:a ex:b ex:c )>> ;
+            sh:message "holder must state a b c"
+          ] .
+        "#,
+    )
+    .unwrap();
+    let ok = graph(&[(
+        "<http://ex/holder>",
+        "<http://ex/states>",
+        "<<<http://ex/a> <http://ex/b> <http://ex/c>>>",
+    )]);
+    assert!(validate_shacl(&ok, &shapes).conforms);
+    let bad = graph(&[(
+        "<http://ex/holder>",
+        "<http://ex/states>",
+        "<<<http://ex/a> <http://ex/b> <http://ex/d>>>",
+    )]);
+    assert!(!validate_shacl(&bad, &shapes).conforms);
+}

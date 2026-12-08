@@ -297,10 +297,10 @@ pub unsafe extern "C" fn rete_build(
 }
 
 /// [`rete_build`], reading Turtle/TriG `<< … >>` in the named surface: the
-/// `rete build --quoted-triple-syntax` values `"rdf-star"` (the default, as
-/// [`rete_build`]) or `"rdf12"` (the RDF 1.2 reader: `<<( s p o )>>` triple
-/// terms, `<< s p o >>` reifiers, `{| … |}` annotations). An empty syntax is
-/// the default; anything else is an error. `format` also takes `"trig"`.
+/// `rete build --quoted-triple-syntax` values `"rdf12"` (the default, as
+/// [`rete_build`]: `<<( s p o )>>` triple terms, `<< s p o >>` reifiers,
+/// `{| … |}` annotations) or `"rdf-star"` (`<< s p o >>` is a quoted triple).
+/// An empty syntax is the default; anything else is an error. `format` also takes `"trig"`.
 ///
 /// # Safety
 /// The six pointer/length pairs must describe readable module memory.

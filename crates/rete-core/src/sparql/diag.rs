@@ -72,8 +72,16 @@ impl Site {
             }
             Site::Op("+" | "-" | "*" | "/") => Family::Numeric,
             Site::Op(_) => Family::Compare,
-            Site::Fn(Builtin::Lang | Builtin::Datatype) => Family::LiteralAccessor,
-            Site::Fn(Builtin::StrDt | Builtin::StrLang) => Family::Constructor,
+            Site::Fn(
+                Builtin::Lang
+                | Builtin::Datatype
+                | Builtin::LangDir
+                | Builtin::HasLang
+                | Builtin::HasLangDir,
+            ) => Family::LiteralAccessor,
+            Site::Fn(Builtin::StrDt | Builtin::StrLang | Builtin::StrLangDir) => {
+                Family::Constructor
+            }
             Site::Fn(_) => Family::Other,
         }
     }
@@ -619,6 +627,10 @@ pub(crate) fn fn_name(f: Builtin) -> &'static str {
         Builtin::Datatype => "DATATYPE",
         Builtin::StrDt => "STRDT",
         Builtin::StrLang => "STRLANG",
+        Builtin::LangDir => "LANGDIR",
+        Builtin::StrLangDir => "STRLANGDIR",
+        Builtin::HasLang => "hasLANG",
+        Builtin::HasLangDir => "hasLANGDIR",
         _ => "function",
     }
 }

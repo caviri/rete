@@ -32,6 +32,8 @@ oxttl.workspace = true
 oxttl12 = { workspace = true, optional = true }
 oxrdf12 = { workspace = true, optional = true }
 oxrdfxml.workspace = true
+oxrdfxml12 = { workspace = true, optional = true }
+spargebra12 = { workspace = true, optional = true }
 # JSON-LD / YAML-LD input (the `jsonld` feature).
 oxjsonld = { workspace = true, optional = true }
 yaml_serde = { workspace = true, optional = true }
@@ -135,7 +137,7 @@ v06-parity = []
 # N-Quads still take `<<( s p o )>>` everywhere, because that reader is rete's
 # own; asking for `--quoted-triple-syntax rdf12` on Turtle/TriG in such a build
 # is refused by name rather than read as RDF-star.
-rdf12-turtle = ["dep:oxttl12", "dep:oxrdf12"]
+rdf12-turtle = ["dep:oxttl12", "dep:oxrdf12", "dep:oxrdfxml12", "dep:spargebra12"]
 # Read JSON-LD (`jsonld`) and YAML-LD (`yamlld`) as input formats. `oxjsonld`
 # renders terms with `oxrdf` 0.3, so this shares `oxrdf12` with `rdf12-turtle`; a
 # wasm build that turns it on needs the getrandom 0.3 backend `oxrdf` 0.3 wants

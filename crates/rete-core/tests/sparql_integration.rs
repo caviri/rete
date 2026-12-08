@@ -87,6 +87,17 @@ fn col(rete: &Rete, q: &str, var: &str) -> Vec<String> {
     v
 }
 
+/// [`col`] for the RDF-star tests: the data holds quoted triples as subjects, and
+/// `VERSION "1.1"` is how a query says `<< s p o >>` means one (by default it
+/// is a SPARQL 1.2 reifier).
+fn col_star(rete: &Rete, q: &str, var: &str) -> Vec<String> {
+    let text = format!("VERSION \"1.1\" {PREFIX}{q}");
+    let (_, sols) = eval_sparql(rete, &text).unwrap();
+    let mut v: Vec<String> = sols.iter().filter_map(|b| b.get(var).cloned()).collect();
+    v.sort();
+    v
+}
+
 #[test]
 fn rdf_star_ingest_header_flag_and_concrete_query() {
     use rete_core::ingest::{assemble_dataset, parse};
@@ -110,7 +121,7 @@ fn rdf_star_ingest_header_flag_and_concrete_query() {
     assert!(rete.header().has_quoted_triples());
 
     // SPARQL-star: look up an annotation on a KNOWN (concrete) quoted triple.
-    let who = col(
+    let who = col_star(
         &rete,
         &format!(
             "SELECT ?who WHERE {{ << <http://ex/occ1> {rdf} <http://ex/Swallow> >> \
@@ -122,13 +133,13 @@ fn rdf_star_ingest_header_flag_and_concrete_query() {
 
     // The quoted triple is itself a first-class term: it binds as a subject and
     // round-trips in its canonical `<< s p o >>` surface.
-    let subj = col(&rete, "SELECT ?s WHERE { ?s <http://ex/count> \"5\" }", "s");
+    let subj = col_star(&rete, "SELECT ?s WHERE { ?s <http://ex/count> \"5\" }", "s");
     assert_eq!(subj.len(), 1);
     assert!(subj[0].starts_with("<<") && subj[0].ends_with(">>"));
 
     // SPARQL-star builtins: isTRIPLE filters quoted triples; SUBJECT/OBJECT
     // decompose them (so inner-variable queries work via the builtins).
-    let annotated_subjects = col(
+    let annotated_subjects = col_star(
         &rete,
         "SELECT ?s WHERE { ?qt <http://ex/recordedBy> ?who FILTER(isTRIPLE(?qt)) \
          BIND(SUBJECT(?qt) AS ?s) }",
@@ -137,7 +148,7 @@ fn rdf_star_ingest_header_flag_and_concrete_query() {
     assert_eq!(annotated_subjects, vec!["<http://ex/occ1>".to_string()]);
 
     // TRIPLE(s, p, o) constructs a quoted triple in canonical surface.
-    let built = col(
+    let built = col_star(
         &rete,
         "SELECT ?t WHERE { <http://ex/occ1> ?p ?o \
          BIND(TRIPLE(<http://ex/occ1>, ?p, ?o) AS ?t) }",
@@ -170,7 +181,7 @@ fn rdf_star_quoted_triple_patterns() {
 
     // Pattern sugar, EXTRACTION: inner variables are bound from the matched
     // quoted triple.
-    let species = col(
+    let species = col_star(
         &rete,
         &format!("SELECT ?o WHERE {{ << ?s {rdf} ?o >> <http://ex/recordedBy> ?who }}"),
         "o",
@@ -184,7 +195,7 @@ fn rdf_star_quoted_triple_patterns() {
     );
 
     // A CONCRETE inner term filters the match.
-    let who = col(
+    let who = col_star(
         &rete,
         &format!(
             "SELECT ?who WHERE {{ << ?s {rdf} <http://ex/Swallow> >> <http://ex/recordedBy> ?who }}"
@@ -195,7 +206,7 @@ fn rdf_star_quoted_triple_patterns() {
 
     // JOIN: `?occ` is bound by a regular pattern AND appears inside the quoted
     // triple, so the two must unify (only occ1 has a place).
-    let joined = col(
+    let joined = col_star(
         &rete,
         &format!(
             "SELECT ?who WHERE {{ ?occ <http://ex/place> ?p . \
@@ -236,7 +247,7 @@ fn rdf_star_multiple_annotations_on_one_quoted_triple() {
     let rete = Rete::open(&image).unwrap();
 
     // occ1 and occ3 have BOTH annotations; occ2 has only :by, so it is excluded.
-    let who = col(
+    let who = col_star(
         &rete,
         &format!(
             "SELECT ?who WHERE {{ << ?s {rdf} ?o >> <http://ex/by> ?who ; <http://ex/n> ?count }}"
@@ -246,7 +257,7 @@ fn rdf_star_multiple_annotations_on_one_quoted_triple() {
     assert_eq!(who, vec!["\"Lee\"".to_string(), "\"Smith\"".to_string()]);
 
     // And the second annotation's value binds correctly (not crossed).
-    let counts = col(
+    let counts = col_star(
         &rete,
         &format!(
             "SELECT ?count WHERE {{ << ?s {rdf} ?o >> <http://ex/by> ?who ; <http://ex/n> ?count }}"
@@ -645,6 +656,81 @@ fn rdf12_base_direction_and_version() {
             "d"
         ),
         vec![format!("<{plain}>")]
+    );
+
+    // SPARQL 1.2 direction functions.
+    assert_eq!(
+        col(
+            &rete,
+            "SELECT ?d WHERE { ex:s ex:a ?x BIND(LANGDIR(?x) AS ?d) }",
+            "d"
+        ),
+        vec!["\"ltr\""]
+    );
+    assert_eq!(
+        col(
+            &rete,
+            "SELECT ?d WHERE { ex:s ex:b ?x BIND(LANGDIR(?x) AS ?d) }",
+            "d"
+        ),
+        vec!["\"\""]
+    );
+    assert_eq!(
+        col(
+            &rete,
+            "SELECT ?p WHERE { ex:s ?p ?x FILTER(hasLANGDIR(?x)) }",
+            "p"
+        ),
+        vec!["<http://ex/a>"]
+    );
+    assert_eq!(
+        col(
+            &rete,
+            "SELECT ?p WHERE { ex:s ?p ?x FILTER(hasLANG(?x)) }",
+            "p"
+        ),
+        vec!["<http://ex/a>", "<http://ex/b>"]
+    );
+    // STRLANGDIR builds one; a bad direction is an error (unbound).
+    assert_eq!(
+        col(
+            &rete,
+            "SELECT ?v WHERE { BIND(STRLANGDIR(\"abc\", \"ar\", \"rtl\") AS ?v) }",
+            "v"
+        ),
+        vec!["\"abc\"@ar--rtl"]
+    );
+    assert!(col(
+        &rete,
+        "SELECT ?v WHERE { BIND(STRLANGDIR(\"abc\", \"ar\", \"up\") AS ?v) }",
+        "v"
+    )
+    .is_empty());
+    // LANGMATCHES over LANG of a directional literal; sameTerm and = tell the
+    // direction apart; string functions keep it.
+    assert_eq!(
+        col(
+            &rete,
+            "SELECT ?p WHERE { ex:s ?p ?x FILTER(LANGMATCHES(LANG(?x), \"en\")) }",
+            "p"
+        ),
+        vec!["<http://ex/a>", "<http://ex/b>"]
+    );
+    assert_eq!(
+        col(
+            &rete,
+            "SELECT ?p WHERE { ex:s ?p ?x FILTER(?x = \"hello\"@en) }",
+            "p"
+        ),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        col(
+            &rete,
+            "SELECT ?u WHERE { ex:s ex:a ?x BIND(UCASE(?x) AS ?u) }",
+            "u"
+        ),
+        vec!["\"HELLO\"@en--ltr"]
     );
 
     // A leading SPARQL 1.2 VERSION declaration parses and runs (it is dropped).

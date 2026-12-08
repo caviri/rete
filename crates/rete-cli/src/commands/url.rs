@@ -438,6 +438,7 @@ pub(crate) fn sparql_url(
     union_default_graph: bool,
     memory_budget_mb: Option<u64>,
     limits: rete_core::QueryLimits,
+    surface: rete_core::ingest::QuotedTripleSurface,
     services: &super::service_http::ServiceArgs,
 ) -> anyhow::Result<()> {
     let budget = super::range_source::query_budget(memory_budget_mb);
@@ -450,6 +451,7 @@ pub(crate) fn sparql_url(
         reason: entail,
         union_default_graph,
         limits,
+        quoted_triple_syntax: surface,
     };
     let (result, warnings) = rete_core::eval_query_with_warnings(&rete, query, opts)
         .map_err(|e| anyhow::anyhow!("{e}"))?;

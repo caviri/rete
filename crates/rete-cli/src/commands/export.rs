@@ -112,7 +112,7 @@ pub(crate) fn canonical_term(term: &str) -> String {
 ///   an interchange format.
 /// * [`RdfStar`](Self::RdfStar) — `<<s p o>>`, the RDF-star community-group
 ///   surface, which is also rete's storage token and what `oxrdf` 0.2 /
-///   `oxttl` 0.1 — the versions rete itself links — read. Choose it for a
+///   `oxttl` 0.1 — the generation before RDF 1.2 — read. Choose it for a
 ///   consumer on that generation of the stack, or to diff a dump against the
 ///   dictionary term for term.
 ///
@@ -617,9 +617,9 @@ pub(crate) fn export(
     Ok(())
 }
 
-/// Refuse a binary/JSON serialization that has no term kind for a quoted triple.
+/// Refuse a binary/JSON serialization that has no term kind for a triple term.
 ///
-/// HDT and expanded JSON-LD both predate RDF-star and RDF 1.2 and have no
+/// HDT and expanded JSON-LD (1.1) both predate RDF 1.2 and RDF-star and have no
 /// concept of a triple term. Neither noticed: HDT interned
 /// `<<<http://ex/s> <http://ex/p> <http://ex/o>>>` into its dictionary as an
 /// *IRI*, brackets stripped by the same rule that strips a real IRI's, so a
@@ -636,9 +636,9 @@ fn refuse_quoted_triples(rete: &rete_core::Rete, format_label: &str) -> anyhow::
         return Ok(());
     }
     anyhow::bail!(
-        "this file contains RDF-star quoted triples (header flag FLAG_HAS_QUOTED_TRIPLES), and \
-         {format_label} has no term kind for one.\n\
-         Written anyway, a quoted triple would be serialized as though it were an IRI — a file \
+        "this file contains RDF 1.2 triple terms (or RDF-star quoted triples; header flag \
+         FLAG_HAS_QUOTED_TRIPLES), and {format_label} has no term kind for one.\n\
+         Written anyway, a triple term would be serialized as though it were an IRI — a file \
          that loads cleanly and means something else.\n\
          hint: `--format trig` (or `--format nq`) writes them as RDF 1.2 triple terms \
          `<<( s p o )>>`; add `--quoted-triple-syntax rdf-star` for the `<<s p o>>` surface."
@@ -1075,6 +1075,10 @@ fn object_to_jsonld(token: &str) -> serde_json::Value {
             }
             if let Some(lang) = t.get("xml:lang") {
                 obj.insert("@language".into(), lang.clone());
+            }
+            // JSON-LD 1.1 has `@direction` for an RDF 1.2 base direction.
+            if let Some(dir) = t.get("its:dir") {
+                obj.insert("@direction".into(), dir.clone());
             }
             Value::Object(obj)
         }

@@ -15,7 +15,7 @@ pub(crate) fn print_query_output(result: &QueryOutput, json: bool) {
         QueryOutput::Ask(b) => println!("{b}"),
         QueryOutput::Construct(triples) => {
             for (s, p, o) in triples {
-                println!("{s} {p} {o} .");
+                println!("{} {} {} .", shown(s), shown(p), shown(o));
             }
             eprintln!("{} triple(s)", triples.len());
         }
@@ -28,7 +28,7 @@ pub(crate) fn print_query_output(result: &QueryOutput, json: bool) {
                 };
                 let row: Vec<String> = keys
                     .iter()
-                    .map(|k| format!("?{k}={}", sol.get(*k).map(String::as_str).unwrap_or("")))
+                    .map(|k| format!("?{k}={}", sol.get(*k).map_or("".into(), |t| shown(t))))
                     .collect();
                 println!("{}", row.join("  "));
             }
@@ -36,6 +36,13 @@ pub(crate) fn print_query_output(result: &QueryOutput, json: bool) {
         }
         _ => eprintln!("query result kind is not supported by this CLI build"),
     }
+}
+
+/// A term as the text renderers print it: a triple term in its RDF 1.2 spelling
+/// `<<( s p o )>>`, everything else as the engine holds it. A quoted triple in a
+/// subject slot has no RDF 1.2 spelling and keeps the stored `<<s p o>>`.
+fn shown(token: &str) -> std::borrow::Cow<'_, str> {
+    rete_core::terms::rdf12_triple_term(token).unwrap_or(std::borrow::Cow::Borrowed(token))
 }
 
 /// Render a query result as SPARQL Results JSON (W3C
@@ -87,6 +94,12 @@ pub(crate) fn query_output_json(result: &QueryOutput) -> serde_json::Value {
 /// Classify an N-Triples term token into a SPARQL-JSON RDF term object.
 pub(crate) fn term_to_json(token: &str) -> serde_json::Value {
     use serde_json::json;
+    // SPARQL 1.2: a triple term is `{"type":"triple","value":{subject,predicate,object}}`.
+    if rete_core::terms::is_quoted_triple(token) {
+        if let Some(v) = rete_core::service::token_json_term(token) {
+            return v;
+        }
+    }
     if let Some(iri) = token.strip_prefix('<').and_then(|s| s.strip_suffix('>')) {
         return json!({ "type": "uri", "value": iri });
     }
@@ -113,6 +126,12 @@ pub(crate) fn term_to_json(token: &str) -> serde_json::Value {
             return json!({ "type": "literal", "value": value, "datatype": dt });
         }
         if let Some(lang) = rest.strip_prefix('@') {
+            // SPARQL 1.2: the base direction of `ar--rtl` is `"its:dir"`.
+            if let Some((lang, dir)) = lang.split_once("--") {
+                return json!({
+                    "type": "literal", "value": value, "xml:lang": lang, "its:dir": dir
+                });
+            }
             return json!({ "type": "literal", "value": value, "xml:lang": lang });
         }
         return json!({ "type": "literal", "value": value });

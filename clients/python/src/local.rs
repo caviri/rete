@@ -47,9 +47,26 @@ impl LocalGraph {
     }
 
     /// Commit one SPARQL Update request atomically; `(inserted, deleted)`.
-    fn update(&self, py: Python<'_>, text: &str) -> PyResult<(usize, usize)> {
+    /// `quoted_triple_syntax` reads `<< s p o >>` as `"rdf12"` (default) or
+    /// `"rdf-star"`, unless the text has a `VERSION`.
+    #[pyo3(signature = (text, quoted_triple_syntax=""))]
+    fn update(
+        &self,
+        py: Python<'_>,
+        text: &str,
+        quoted_triple_syntax: &str,
+    ) -> PyResult<(usize, usize)> {
+        let surface = if quoted_triple_syntax.is_empty() {
+            rete_core::ingest::QuotedTripleSurface::default()
+        } else {
+            rete_core::ingest::QuotedTripleSurface::parse(quoted_triple_syntax).ok_or_else(|| {
+                pyo3::exceptions::PyValueError::new_err(format!(
+                    "unknown quoted_triple_syntax {quoted_triple_syntax:?} (expected \"rdf12\" or \"rdf-star\")"
+                ))
+            })?
+        };
         let receipt = py
-            .detach(|| self.inner.update_receipt(text))
+            .detach(|| self.inner.update_receipt_with(text, surface))
             .map_err(local_err)?;
         Ok((receipt.inserted, receipt.deleted))
     }
