@@ -96,7 +96,7 @@ export function inputsPart(b, c, H) {
   for (const [k, v] of flatten({ latitude: site.latitude, longitude: site.longitude, elevationM: site.elevationM, northAzimuthDeg: site.northAzimuthDeg, timezone: site.timezone, name: site.name }, '', new Map())) {
     const n = node({ scope: 'site', key: k, value: v, setBy: 'data' }); T(n, I(PROV + 'wasDerivedFrom'), I(baseOf() + 'site'));
   }
-  node({ scope: 'time', key: 'date', value: g.date, label: 'Simulated date' }); node({ scope: 'time', key: 'clockHour', value: +g.time.toFixed(3), label: 'Clock hour of the page', unit: ['h', 'HR'] });
+  node({ scope: 'time', key: 'date', value: g.date, label: 'Simulated date', labelLocal: t('Simulated date') }); node({ scope: 'time', key: 'clockHour', value: +g.time.toFixed(3), label: 'Clock hour of the page', labelLocal: t('Clock hour of the page'), unit: ['h', 'HR'] });
   node({ scope: 'time', key: 'calendarYearAssumption', value: 'the date picks the same month, day and hour of 2025 (source y2025) or of the typical year (tmy), whatever year the clock shows', setBy: 'data' });
   // (d) the parameters of the modules, from their own getters
   for (const [scope, gt] of Object.entries(getters())) {

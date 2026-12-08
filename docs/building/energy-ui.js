@@ -342,9 +342,10 @@ export function initEnergyUi(svc, en) {
   root.addEventListener('change', e => { const c = e.target; if (c && c.dataset && c.dataset.mp) { try { en.setParams({ [c.dataset.mp]: c.checked }); } catch (err) { app.notify && app.notify(err.message); } } });
 
   // ---------- assumptions ----------
+  const tx = s => (app.i18n.lang !== 'en' && app.i18n.has(s) ? app.i18n.t(s) : app.i18n.modelText(s));   // a value of the data that is English text only: the page's translation, else the model's words in it
   function drawAssumptions() {
     S('enAsNote').textContent = t('This is a simple model on typical climate figures: not a yield forecast and not a quote. The tariffs are round figures for a German household, VAT included, not a supplier\'s offer. Every number below is an assumption of the data.');
-    S('enAsList').innerHTML = E.assumptions.concat(en.pvAssumptions).map(a => { const v = a.value === true ? t('yes') : a.value === false ? t('no') : typeof a.value === 'number' ? fmtNum(a.value) : String(a.value); return `<li><b>${esc(nm(a.what))}</b>: ${esc(v)}${a.unit ? ' ' + esc(a.unit) : ''}${a.source === 'assumed' ? ' <span class="muted">· ' + esc(t('assumed: not in the data')) + '</span>' : ''}${a.note ? ' <span class="muted">· ' + esc(nm(a.note)) + '</span>' : ''}</li>`; }).join('');
+    S('enAsList').innerHTML = E.assumptions.concat(en.pvAssumptions).map(a => { const v = a.value === true ? t('yes') : a.value === false ? t('no') : typeof a.value === 'number' ? fmtNum(a.value) : tx(String(a.value)); return `<li><b>${esc(nm(a.what))}</b>: ${esc(v)}${a.unit ? ' ' + esc(tx(a.unit)) : ''}${a.source === 'assumed' ? ' <span class="muted">· ' + esc(t('assumed: not in the data')) + '</span>' : ''}${a.note ? ' <span class="muted">· ' + esc(nm(a.note)) + '</span>' : ''}</li>`; }).join('');
   }
 
   // ---------- the whole tab ----------

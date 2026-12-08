@@ -34,6 +34,7 @@ function build() {
 }
 const roomAt = p => { for (const r of app.roomByGuid.values()) if (r.box.containsPoint(p)) return r.guid; return null; };
 export function insideRoom() { return app.mode === 'walk' || app.mode === 'fly' ? roomAt(app.camera.position) : null; }
+let ovGroup = null;
 function refresh() {
   build(); const outline = style === 'outline' || style === 'floor';
   // with the selection drawn as an outline (outline.js) the selected room is not painted, so the floor style tints its floor here (its border is the outline's)
@@ -45,7 +46,7 @@ function refresh() {
     const fh = h || (g === selRoom ? { color: SEL_FLOOR } : null), fl = floors.get(g); fl.visible = style === 'floor' && !!fh; if (fl.visible) fl.material.color.set(fh.color);
   }
   // the filled volumes of the colour overlay: only in the fill style, never around the camera
-  const ov = app.scene.getObjectByName('statevarColour');
+  const ov = ovGroup && ovGroup.parent ? ovGroup : (ovGroup = app.house.children.find(c => c.name === 'statevarColour') || null);   // statevars.js adds it to the house; not a search of the whole scene on every frame
   if (ov) for (const m of ov.children) if (m.userData.kind === 'vol') m.visible = !!m.userData.want && style === 'fill' && m.userData.room !== inside;
 }
 function repaint(guid) { const o = app.meshByGuid.get(guid); if (o) app.paint(o, o.userData.rawStyle || null); }

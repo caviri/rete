@@ -1,12 +1,33 @@
 // The playground's WebMCP tools: what it registers with a browser that has
 // WebMCP, and that every tool does what it says on a bundled graph and on a
-// graph built in the page. No network: remote files are covered by the lazy
-// checks. Usage: node check_webmcp.mjs
+// graph built in the page, and that the tools which run a query in the page
+// wait for a federated run. No network beyond a server on 127.0.0.1: remote
+// files are covered by the lazy checks. Usage: node check_webmcp.mjs
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
 import { launchBrowser } from "./_browser.mjs";
 
 const PORT = process.env.PGPORT || "8090";
 const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); };
+
+// A .rete over HTTP range, each answer held back `delayMs`.
+function slowRangeServer(bytes, delayMs) {
+  return createServer((req, res) => setTimeout(() => {
+    const common = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "Content-Range,Content-Length,Accept-Ranges", "Accept-Ranges": "bytes" };
+    const m = req.headers.range && /bytes=(\d+)-(\d*)/.exec(req.headers.range);
+    if (m) {
+      const start = Number(m[1]);
+      const end = m[2] ? Math.min(Number(m[2]), bytes.length - 1) : bytes.length - 1;
+      const body = bytes.subarray(start, end + 1);
+      res.writeHead(206, { ...common, "Content-Type": "application/octet-stream", "Content-Range": `bytes ${start}-${end}/${bytes.length}`, "Content-Length": body.length });
+      res.end(body);
+      return;
+    }
+    res.writeHead(200, { ...common, "Content-Type": "application/octet-stream", "Content-Length": bytes.length });
+    res.end(req.method === "HEAD" ? undefined : bytes);
+  }, delayMs));
+}
 
 const main = async () => {
   const browser = await launchBrowser();
@@ -28,7 +49,7 @@ const main = async () => {
     [name, args || {}]);
 
   const reg = await page.evaluate(() => ({ reg: window.__reg, ann: window.reteWebMCP, listed: window.retePlaygroundTools.list().length }));
-  check(reg.ann.supported === true && reg.reg.length === 22 && reg.listed === 22, `22 tools registered (got ${reg.reg.length})`);
+  check(reg.ann.supported === true && reg.reg.length === 24 && reg.listed === 24, `24 tools registered (got ${reg.reg.length})`);
   check(reg.reg.every((t) => t.exec && t.signal && t.type === "object"), "every tool has execute, an object schema and an abort signal");
 
   // Reading tools leave the page alone only with "Follow the agent" off; it is
@@ -63,6 +84,13 @@ const main = async () => {
   check(!!r.err, "run_sparql throws the engine's parse error");
   r = await call("run_sparql", { query: "INSERT DATA { <urn:a> <urn:b> <urn:c> }" });
   check(r.err && /read-only/.test(r.err), "run_sparql refuses an update");
+  r = await call("run_cypher", { query: "MATCH (n) RETURN n LIMIT 5" });
+  check(r.v && r.v.kind === "select" && r.v.rows.length === 5 && /^SELECT DISTINCT \?n/.test(r.v.sparql), "run_cypher returns rows and the SPARQL it ran: " + JSON.stringify(r).slice(0, 200));
+  r = await call("run_cypher", { query: "MATCH (n:NoSuchClassAtAll) RETURN n" });
+  check(r.err && /no label named `NoSuchClassAtAll`/.test(r.err), "run_cypher says which name it could not find: " + JSON.stringify(r).slice(0, 200));
+  r = await call("run_cypher", { query: "MATCH (n) RETURN count(n)" });
+  check(r.err && /count\(\)/.test(r.err), "run_cypher names what the subset lacks");
+  check(await page.evaluate(() => document.getElementById("q").value) === before, "run_cypher leaves the SPARQL editor alone");
 
   r = await call("get_schema");
   check(r.v && r.v.classes.length > 0 && r.bytes <= 18500, "get_schema");
@@ -85,7 +113,7 @@ const main = async () => {
   r = await call("read_page");
   check(r.v && r.v.shown.length > 20, "read_page");
 
-  for (const tab of ["schema", "shacl", "reach", "coherence", "provenance", "explore", "build", "sparql"]) {
+  for (const tab of ["schema", "sql", "shacl", "reach", "coherence", "provenance", "explore", "build", "sparql"]) {
     r = await call("open_tab", { tab });
     check(r.v && r.v.mode === tab, "open_tab " + tab);
   }
@@ -138,7 +166,7 @@ const main = async () => {
     document.getElementById("settingsModalClose").click();
     return out;
   });
-  check(ui.rows > 20 && ui.follow === true && /22 tools/.test(ui.info) && /get_activity/.test(ui.pill), "Settings lists the agent's calls: " + JSON.stringify(ui).slice(0, 200));
+  check(ui.rows > 20 && ui.follow === true && /24 tools/.test(ui.info) && /get_activity/.test(ui.pill), "Settings lists the agent's calls: " + JSON.stringify(ui).slice(0, 200));
   await call("set_settings", { follow_agent: false, strategy: "whole" });
 
   // Build a graph, query it, read its card, save it.
@@ -168,6 +196,23 @@ const main = async () => {
   check(r.v && r.v.dataset === "linked-jazz" && r.v.source === "memory", "open_dataset opens a bundled graph");
   r = await call("find_entities", { prefix: "Miles" });
   check(r.v && r.v.matches.some((m) => /Miles Davis/.test(m.label)), "find_entities on the new graph");
+
+  // A federated run draws only its live log, in the results band below the
+  // panels, and leaves the Run button as it is: show_query must still wait
+  // for its answer. The file is served slowly so the run outlasts a glance.
+  {
+    const server = slowRangeServer(await readFile("/work/tests/gate/.cache/card-fixture.rete"), 400);
+    const port = await new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server.address().port)));
+    const fp = await ctx.newPage();
+    fp.on("pageerror", (e) => errs.push(String(e).slice(0, 200)));
+    const url = encodeURIComponent(`http://127.0.0.1:${port}/slow.rete`);
+    await fp.goto(`http://localhost:${PORT}/playground.html#url=${url}&fed=linked-jazz&mode=sparql`, { waitUntil: "domcontentloaded" });
+    await fp.waitForFunction(() => window.reteWebMCP && !document.getElementById("run").disabled, null, { timeout: 60000 });
+    const fr = await fp.evaluate(() => window.retePlaygroundTools.call("show_query", { query: "SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 3" }));
+    check(fr.finished && /federated 2 source/.test(fr.summary), "show_query waits for a federated run: " + JSON.stringify(fr).slice(0, 200));
+    await fp.close();
+    server.close();
+  }
   check(errs.length === 0, "no page errors: " + errs.join(" | "));
 
   const pass = fails.length === 0;

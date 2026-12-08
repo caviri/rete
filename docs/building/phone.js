@@ -178,7 +178,7 @@ export function paintSkyPlot(g, res, p, cx, cy, R) {
   }
   g.strokeStyle = '#2f5069'; g.lineWidth = 1.5; for (const el of [0, 30, 60]) { g.beginPath(); g.arc(cx, cy, R * (90 - el) / 90, 0, 7); g.stroke(); }
   g.beginPath(); g.moveTo(cx - R, cy); g.lineTo(cx + R, cy); g.moveTo(cx, cy - R); g.lineTo(cx, cy + R); g.stroke();
-  g.fillStyle = COL.dim; g.font = `700 20px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('N', cx, cy - R - 13); g.fillText('E', cx + R + 14, cy); g.fillText('S', cx, cy + R + 13); g.fillText('W', cx - R - 14, cy);
+  g.fillStyle = COL.dim; g.font = `700 20px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t('N'), cx, cy - R - 13); g.fillText(t('E'), cx + R + 14, cy); g.fillText(t('S'), cx, cy + R + 13); g.fillText(t('W'), cx - R - 14, cy);
   for (const s of gn.sats) {
     if (!s.visible) continue; const r = R * (90 - s.el) / 90, x = cx + r * Math.sin(s.az * Math.PI / 180), y = cy - r * Math.cos(s.az * Math.PI / 180);
     const c = s.tracked ? (s.cn0 >= 40 ? COL.ok : COL.warn) : '#7d8a96';

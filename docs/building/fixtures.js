@@ -13,6 +13,9 @@ import { installExtra, NEW_SIZES, CAST } from './fixtures-things.js';
 import { installPool } from './fixtures-pool.js';
 import { installRoofWindow } from './fixtures-roofwindow.js';
 import { installGas } from './fixtures-gas.js';
+import { installKit, kitRunRadius } from './fixtures-kit.js';
+import { installBasement } from './fixtures-basement.js';
+import { installReservoir } from './fixtures-reservoir.js';
 import { depthPairs } from './zfight.js';
 
 // name: [colour, roughness, metalness]
@@ -27,8 +30,10 @@ const PAL = {
   meterwhite: ['#f5f5f5', 0.4, 0], orange: ['#e8731a', 0.5, 0], insulator: ['#c9d6d0', 0.3, 0],
   'conduit-uv': ['#16181b', 0.75, 0.05],   // the UV-resistant conduit outside the house (2026-12-03): solid black
 };
-// the conduits of the data and television cables (2026-12-03), drawn in x-ray as a translucent tube round the cable: one tint per signal, the spare (empty) conduits pale
-export const CONDUIT_TINT = { 'conduit-data': '#2fd3c4', 'conduit-tv': '#f0a23c', 'conduit-spare': '#dfe6ef' };
+// the conduits of the data and television cables (2026-12-03), drawn in x-ray as a translucent tube round the cable: one tint per signal, the spare (empty) conduits pale.
+// The tints are apart from every system colour (electricity is yellow, heating orange, cooling teal): data lime, television magenta. The cable inside glows in the same
+// tint (systems.js), so the two read in the walls from across the garden.
+export const CONDUIT_TINT = { 'conduit-data': '#a6ff4d', 'conduit-tv': '#ff5ad1', 'conduit-spare': '#dfe6ef' };
 // the level of the lawn the page draws (scene.js ground.position.z); the IFC terrain (services.terrainZ) is 0.27 m lower
 export const GZ = -0.03;
 // the ground under a node (the land layer's terrain when it is loaded, else the legacy lawn level): covers, lids and grates of things that come up to the surface sit flush on it
@@ -42,7 +47,7 @@ export function mat(name, sys) {
   let live;
   if (name === 'glass') live = new THREE.MeshStandardMaterial({ color: '#bfe3f2', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide });
   else if (name === 'pitwall') live = new THREE.MeshStandardMaterial({ color: '#a7a9a4', roughness: 0.9, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false });   // concrete rings of the meter pit, seen through the ground
-  else if (CONDUIT_TINT[name]) live = new THREE.MeshStandardMaterial({ color: CONDUIT_TINT[name], roughness: 0.3, metalness: 0, transparent: true, opacity: 0.36, depthWrite: false });   // a conduit tube round a cable: see-through, the cable inside it shows
+  else if (CONDUIT_TINT[name]) live = new THREE.MeshStandardMaterial({ color: CONDUIT_TINT[name], roughness: 0.3, metalness: 0, transparent: true, opacity: name === 'conduit-spare' ? 0.36 : 0.55, depthWrite: false });   // a conduit tube round a cable: see-through, the cable inside it shows
   else {
     const s = name === 'sys' ? [sys || '#8895aa', 0.45, 0.15] : (PAL[name] || PAL.grey);
     live = new THREE.MeshStandardMaterial({ color: s[0], roughness: s[1], metalness: s[2] });
@@ -326,6 +331,9 @@ installPool({ BUILD, PAL, mat, lampMat, GZ, get app() { return app; } });   // t
 installExtra({ BUILD, PAL, mat, lampMat, GZ, get app() { return app; } });   // the 2026-11-30 things: tanks, meter set, stove, chimney, TV, weather station (fixtures-things.js)
 installRoofWindow({ BUILD, PAL, mat, lampMat, GZ });   // the roof window's solar drive: cell, battery, control, motor, rain sensor, blind cassette, radio switch (fixtures-roofwindow.js)
 installGas({ BUILD, PAL, mat, lampMat, GZ, get app() { return app; } });   // the 2026-12-01/02 things: the propane installation, the extract hood's parts, the rainwater things, the TV coax box (fixtures-gas.js)
+installBasement({ BUILD, PAL, mat, lampMat });   // the designed cellar (door, sump, floor drains) and the pool draining plant (valve, pump) (fixtures-basement.js)
+installReservoir({ BUILD, PAL, mat, lampMat });   // the 2026-12-07 house water reservoir: tank, float valve, booster pump, vessel, pressure switch, and the set's valves (fixtures-reservoir.js); after the others: it wraps BUILD.valve and BUILD['check-valve']
+installKit({ BUILD, PAL, mat, lampMat, app });   // the 2026-12-04 homemade CO2 monitor kit: table, breadboard, board, sensor, LEDs, resistors, power supply, pins (fixtures-kit.js)
 function louvre(k, w, h) { k.box('graphite', 0.02, w, h, 0.01); for (let i = 0; i < 6; i++) k.box('louvre', 0.03, w * 0.88, 0.012, 0.025, 0, -h / 2 + 0.03 + i * (h - 0.06) / 5); }
 const DEFAULTS = { 'grid-connection': [0.35, 0.2, 0.5], panel: [0.9, 0.21, 1.4], basin: [0.6, 0.45, 0.2], wc: [0.36, 0.54, 0.4], sink: [0.8, 0.6, 0.9], dishwasher: [0.6, 0.6, 0.85], 'washing-machine': [0.6, 0.6, 0.85], 'cooker-hood': [0.6, 0.45, 0.1],
   'towel-radiator': [0.5, 0.1, 1.2], manifold: [0.6, 0.15, 0.5], 'heat-pump-outdoor': [1, 0.45, 0.8], 'heat-pump-indoor': [0.75, 0.5, 1.8], 'buffer-tank': [0.5, 0.5, 1], 'water-heater': [0.6, 0.6, 1.4], 'hrv-unit': [0.8, 0.55, 0.5], 'ac-indoor': [0.9, 0.2, 0.3], 'ac-outdoor': [0.9, 0.35, 0.7] };
@@ -357,11 +365,13 @@ export function buildNode(node, sysColor) {
   const box = new THREE.Box3(); g.updateMatrixWorld(true);
   const above = meshes.filter(o => !o.userData.under);   // a node that is partly below the ground (the meter pit) is picked by its visible part
   for (const o of above.length ? above : meshes) box.expandByObject(o);
+  const spec = kit.hitSpec || k.hitSpec;   // the homemade kit (fixtures-kit.js): its parts are a few millimetres across, the click box is the part's own box, not the 12 cm that a plate gets
+  if (spec) { const c = new THREE.Vector3(...spec.at); if (box.isEmpty()) box.set(c.clone().sub(new THREE.Vector3(...spec.size).multiplyScalar(0.5)), c.clone().add(new THREE.Vector3(...spec.size).multiplyScalar(0.5))); }
   const sizeV = box.getSize(new THREE.Vector3());
   // a larger invisible box so thin plates are easy to click and to aim at
-  const m = new THREE.Vector3(Math.max(0.12, sizeV.x), Math.max(0.14, sizeV.y), Math.max(0.14, sizeV.z));
+  const m = spec ? new THREE.Vector3(...spec.size) : new THREE.Vector3(Math.max(0.12, sizeV.x), Math.max(0.14, sizeV.y), Math.max(0.14, sizeV.z));
   const hit = new THREE.Mesh(new THREE.BoxGeometry(m.x, m.y, m.z), new THREE.MeshBasicMaterial({ visible: false }));
-  hit.position.copy(box.getCenter(new THREE.Vector3())); hit.name = 'hit'; g.add(hit);
+  if (spec) hit.position.set(...spec.at); else hit.position.copy(box.getCenter(new THREE.Vector3())); hit.name = 'hit'; g.add(hit);
   // the coping and the paving are rings: their box (and the shell's, and the water's while the cover is closed) must not take a click that lands on the cover inside them
   if (node.type === 'pool-coping' || node.type === 'pool-surround' || node.type === 'pool-shell' || node.type === 'pool-water') {
     const r = app.systems && app.systems.pool && app.systems.pool.basin && app.systems.pool.basin.innerRect;
@@ -403,7 +413,7 @@ export function dashedTubeGeometry(pts, r, { on = 0.14, off = 0.09, seg = 10 } =
   return gs.length ? mergeGeometries(gs, false) : null;
 }
 // radius drawn for a run: cables are exaggerated so they read from a distance
-export function runRadius(run) { return run.kind === 'cable' ? Math.max(run.d / 2 * 1.25, 0.0075) : Math.max(run.d / 2, 0.006); }
+export function runRadius(run) { if (run.system === 'kit') return kitRunRadius(run); return run.kind === 'cable' ? Math.max(run.d / 2 * 1.25, 0.0075) : Math.max(run.d / 2, 0.006); }
 
 // serpentine of an underfloor loop inside its rectangle (size [width, depth, h], depth along dir)
 export function loopPath(node) {

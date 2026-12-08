@@ -65,7 +65,7 @@ export function initSystemsUi(svc) {
   const tapsBox = $('tapsBox'), tapsBody = $('tapsBody');
   if (typeof svc.tapList === 'function' && typeof svc.setTap === 'function') {
     const taps = svc.tapList(); $('tapsCount').textContent = String(taps.length);
-    tapsBody.innerHTML = taps.map(x => `<label class="opt"><input type="checkbox" data-tap="${esc(x.id)}" ${x.open ? 'checked' : ''}><span>${esc(lang === 'en' ? x.label : thingName(x.id))}</span></label>`).join('') + `<p class="note" style="margin:2px 0 0">${esc(t('An open tap makes water and drains flow.'))}</p>`;
+    tapsBody.innerHTML = taps.map(x => `<label class="opt"><input type="checkbox" data-tap="${esc(x.id)}" ${x.open ? 'checked' : ''}><span>${esc(thingName(x.id))}</span></label>`).join('') + `<p class="note" style="margin:2px 0 0">${esc(t('An open tap makes water and drains flow.'))}</p>`;
     tapsBody.onchange = e => { const id = e.target.dataset.tap; if (id) { try { svc.setTap(id, e.target.checked); } catch (err) { app.notify(String(err.message || err)); } } };
     const syncTaps = () => { for (const x of svc.tapList()) { const cb = tapsBody.querySelector('[data-tap="' + CSS.escape(x.id) + '"]'); if (cb) cb.checked = x.open; } };
     app.on('svclive', syncTaps); app.on('flow', syncTaps);
@@ -147,7 +147,7 @@ export function initSystemsUi(svc) {
   };
   const drawDevs = () => {
     const f = $('devFilter').value.trim().toLowerCase(), box = $('devList'), by = ui.devGroupBy; box.innerHTML = ''; filtering = !!f;
-    const pool = devs.filter(x => !f || x.d.label.toLowerCase().includes(f) || x.d.type.includes(f) || (lang !== 'en' && (nameOf(x.d).toLowerCase().includes(f) || typeName(x.d).toLowerCase().includes(f))));
+    const pool = devs.filter(x => !f || x.d.label.toLowerCase().includes(f) || x.d.type.includes(f) || nameOf(x.d).toLowerCase().includes(f) || typeName(x.d).toLowerCase().includes(f));
     if (!pool.length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = t('Nothing matches.'); box.append(p); filtering = false; return; }
     for (const g of buildGroups(pool, by)) {
       const el = groupEl(g.key, g.name, g.items);

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "gitCommit": "092bcc547f72995f1d3e9ec69a877c1aba22d1c7",
-  "engineSource": "53402d8c8c190b466cf358e1b7fd2a37a46a5cd367e6379ce44bd385b5782db4",
-  "buildStamp": "0.7.10",
+  "gitCommit": "17b66fe5704195d8ee1e83c82fca497a55762af6",
+  "engineSource": "0744a4ea01611ee8aafb460037577b500479e9fb9b19e775c711207694f7bf9d",
+  "buildStamp": "0.7.11",
   "toolchain": {
     "rust": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
     "nightly": "rustc 1.98.0-nightly (f46ec5218 2026-06-30)",
@@ -14,23 +14,23 @@
   "artifacts": [
     {
       "path": "web/pkg/rete_wasm_bg.wasm",
-      "bytes": 6134397,
-      "sha256": "dfc87fd9b8c9567100703edcd0a02427144f3762b3a65ebb69a4c59b9a425d6d"
+      "bytes": 6204363,
+      "sha256": "b19b43c825e9ec683210aed100e6f7170fb1656ea7e314e10fe2d55e4d085cbc"
     },
     {
       "path": "web/pkg-nomodules/rete_wasm_bg.wasm",
-      "bytes": 6134397,
-      "sha256": "dfc87fd9b8c9567100703edcd0a02427144f3762b3a65ebb69a4c59b9a425d6d"
+      "bytes": 6204363,
+      "sha256": "b19b43c825e9ec683210aed100e6f7170fb1656ea7e314e10fe2d55e4d085cbc"
     },
     {
       "path": "web/pkg-nomodules-async/rete_wasm_bg.wasm",
-      "bytes": 8516081,
-      "sha256": "499d136eae318fb9f1f93782dd7815708bc7e8c80619ea49265f8d59f8ee7817"
+      "bytes": 8622235,
+      "sha256": "638438fe30551984b80b26dc0ca25b90f180728ee0b62b2d060f764e8b83b3e6"
     },
     {
       "path": "docs/rete_wasm_async.wasm",
-      "bytes": 8516081,
-      "sha256": "499d136eae318fb9f1f93782dd7815708bc7e8c80619ea49265f8d59f8ee7817"
+      "bytes": 8622235,
+      "sha256": "638438fe30551984b80b26dc0ca25b90f180728ee0b62b2d060f764e8b83b3e6"
     }
   ]
 }

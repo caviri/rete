@@ -19,10 +19,13 @@ The optional Compose services add broader, slower coverage:
 docker compose run --rm gate-catalog       # Chromium: 73 queries, 11 embedded datasets
 docker compose run --rm gate-catalog-live  # Chromium: all 466 queries, 65 datasets + live R2
 docker compose run --rm gate-firefox       # the regular browser matrix in Firefox
+docker compose run --rm gate-webmcp        # every example of the embedded datasets, through WebMCP
+docker compose run --rm gate-webmcp-live   # every example of every dataset, through WebMCP + live R2 (hours)
 
 # The exhaustive live sweep can use Firefox too, or target one dataset while iterating.
 docker compose run --rm -e RETE_BROWSER=firefox gate-catalog-live
 docker compose run --rm gate node run.mjs --catalog=all --catalog-dataset=worldcup
+docker compose run --rm gate node run.mjs --webmcp-sweep=all --webmcp-dataset=geoadmin
 ```
 
 Those services run `node run.mjs` directly, so they do **not** produce the
@@ -38,6 +41,18 @@ normal G2 matrix independently covers the concurrent Asyncify reader.
 Progress streams case by case. The final machine-readable report is written to
 `tests/gate/.cache/catalog-report-<browser>-<scope>.json`; final failures also
 leave screenshots under `tests/gate/.cache/catalog-failures/`.
+
+The WebMCP sweeps run every example the way an agent does: `open_dataset`,
+`list_examples`, then `select_example` for each index, which runs it with its
+own view, reasoning flag and federation partners. That covers the starter
+queries from each file's own Dataset Card too, which only the page knows. A
+run fails on an error, a timeout, a tool error, a dataset that does not open,
+a missing result line, or a curated example that finds nothing (0 rows, 0
+features highlighted…) unless the catalog marks it `allowEmpty`. Empty card
+starter queries and answers slower than 30 s are listed, not failed.
+`skipCapture` examples are skipped unless `RETE_WEBMCP_RUN_SKIPPED=1`.
+`RETE_WEBMCP_BASE` sweeps another page, such as the deployed one. The report is
+`tests/gate/.cache/webmcp-sweep-<browser>-<scope>.{md,json}`.
 
 Requires Docker (uses the `mcr.microsoft.com/playwright:v1.49.0-jammy` image)
 and network (the lazy checks read the live R2 datasets).

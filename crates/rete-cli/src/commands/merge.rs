@@ -396,6 +396,7 @@ pub(crate) fn merge_cmd(
             card_from_image,
             derive: Some(rete_core::derived::DeriveOpts::default()),
             pyramid: None,
+            types_pyramid: false,
         },
     )
     .map_err(|e| anyhow::anyhow!("{e}"))?;

@@ -228,14 +228,25 @@ the delta-varint runs and front-coded terms without zstd; negative levels are
 zstd's faster modes).
 
 Its sections are byte-identical to the in-RAM `--no-pyramid` build's of the same
-input. With a card (`--card`, `--card-file`, a curated flag) it writes the
+input. It writes no pyramid with Louvain, the default, which needs the whole
+graph in memory. With `--pyramid-algo types` it writes the `rdf:type` pyramid:
+once the index sections are on disk it reads the default graph back from them
+and partitions it as the in-RAM build does. That holds 12 bytes per statement
+and about 170 per subject, so on a graph where that is more than half the budget
+the build says so and writes no pyramid, as it does when no subject has a type.
+A subject with several types goes with its smallest class id (the SCHEMA
+section's rule); the in-RAM build takes its first type in input order, so on
+such a graph the two pyramids can differ. With a card (`--card`, `--card-file`, a curated flag) it writes the
 **full** card — the derived profile and the starter queries, not counts alone:
 once the index sections are on disk, it streams them into the profile and runs
 every starter query against the file, exactly as
 [`rete recard`](#rete-recard-file--o-outrete----in-place---card-file-f----keep-curated---title----no-card-costs---memory-budget-mb-n---verify)
 does (one derivation, so the two write the same card for the same file), inside
 the same `--memory-budget-mb` (one byte per subject for the class map, the rest
-for the reader's caches). `--no-card-costs` skips the queries. The card is derived from
+for the reader's caches). The literals are read one at a time, so a file of
+large ones, such as photographs stored as `xsd:base64Binary`, is carded inside
+the budget; up to 0.7.10 a run of them was decoded at once and the build ran
+out of memory. `--no-card-costs` skips the queries. The card is derived from
 the finished sections before the output exists, so it goes into the card region
 of the one file the build writes; the starter queries' costs are then measured
 again on the file as written (they are a property of its layout). On input
@@ -1919,12 +1930,19 @@ engine. Supports `MATCH … [WHERE …] RETURN … [LIMIT n]`: node patterns
 property path `REL+`, one-or-more), simple `WHERE` comparisons on a property
 (`a.age > 30`) or identity (`a = <iri>`) joined by `AND`/`OR`, and `RETURN` of
 variables and/or properties. Writes, `OPTIONAL MATCH`, `WITH`, aggregations,
-relationship variables/properties, and multiple labels are rejected with a clear
-error. See [compatibility](compatibility.md) for the full subset and the
-name→IRI convention. With `--json`, emit standard SPARQL Results JSON.
+`ORDER BY`, relationship variables/properties, and multiple labels are rejected
+with a clear error, and so is a variable that `MATCH` does not bind. See
+[compatibility](compatibility.md#could-it-speak-cypher-too) for the full subset.
+With `--json`, emit standard SPARQL Results JSON.
 
 A bare label/relationship/property name `X` maps to `<BASE + X>`, where `BASE`
-defaults to `http://ex/` and is overridable with `--base`.
+defaults to `http://ex/` and is overridable with `--base`. A full IRI in
+backticks (`` (a:`http://xmlns.com/foaf/0.1/Person`) ``) or `<iri>` is used as
+written. `MATCH (n) RETURN n` returns each node with at least one triple once,
+and text comparisons match the lexical form, so `"Alice"@en` matches `"Alice"`.
+`//` comments and a trailing `;` are accepted. The playground's
+[Cypher tab](playground-guide.md#cypher) uses the same translator and looks names
+up in the file's schema instead of a base.
 
 ```sh
 rete cypher deps.rete "MATCH (a:Application) RETURN a"

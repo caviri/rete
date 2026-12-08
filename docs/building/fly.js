@@ -11,14 +11,15 @@
 // Keys: W A S D or the arrows move along the view direction and sideways, Space or E up, Ctrl or Q down, Shift is four times faster, the
 // wheel changes the speed, the mouse looks (pointer lock; where that is refused, drag). Touch: the stick at the left moves, the slider at the
 // right goes up and down, drag on the rest of the view looks. It flies through walls and below the ground: that is how the foundations are seen.
+// Trackpad (mouse-look.js): a two-finger scroll looks around (deltaX turns, deltaY tilts; the wheel stays the speed), a pinch narrows the view.
 // The mouse: X frees the pointer (the interface can be clicked, the flight goes on, drag looks); X again locks it. Esc frees it too (the
 // browser does that when the pointer is locked); a second Esc leaves. While fly mode is on, X is stopped before the page's x-ray shortcut.
 //   app.fly: freeMouse(), captureMouse(), toggleMouse(), mouseFree
 import * as THREE from 'three';
 import { app } from './app.js';
-import { rect3d } from './shared.js';
+import { rect3d, ui as pageUi } from './shared.js';
 import { t, fmtNum } from './i18n.js';
-import { createLook, requestLock, lookEventName } from './mouse-look.js';   // the mouse look of first person: no turn from the browser's bad samples
+import { createLook, requestLock, lookEventName, wheelIntent, wheelLook, pinchBy, pinchFov, view as pinchView, setTrackpadMode } from './mouse-look.js';   // the mouse look of first person: no turn from the browser's bad samples
 
 const F = { active: false, yaw: 0, pitch: 0, speed: 4, locked: false, free: false };
 const keys = new Set(), stick = { x: 0, y: 0, id: null }, slide = { v: 0 };
@@ -45,7 +46,7 @@ export function enter(o = {}) {
   if (o.position) c.position.set(...o.position);
   const fw = new THREE.Vector3(0, 0, -1).applyQuaternion(c.quaternion);   // the direction the camera looks in now
   F.yaw = o.yaw != null ? o.yaw : Math.atan2(-fw.x, fw.y); F.pitch = o.pitch != null ? clamp(o.pitch, -1.5, 1.5) : Math.asin(clamp(fw.z, -1, 1));
-  F.active = true; c.fov = 60; c.updateProjectionMatrix(); c.up.set(0, 0, 1);
+  F.active = true; pinchView.k = 0; c.fov = 60; c.updateProjectionMatrix(); c.up.set(0, 0, 1);
   app.mode = 'fly'; app.controls.enabled = false; place(); bound();
   document.body.classList.add('flying'); ui.root.style.display = ''; ui.speed.textContent = fmtNum(F.speed, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' m/s'; ui.stick.style.display = coarse() ? 'block' : 'none'; ui.slider.style.display = coarse() ? 'block' : 'none';
   F.free = false; mlook.reset(1); if (!coarse()) captureMouse(); else ui.help.textContent = helpText();
@@ -70,7 +71,7 @@ export const toggleMouse = () => (F.free ? captureMouse() : freeMouse());
 export function leave(o = {}) {
   if (!F.active) return info();
   F.active = false; F.free = false; if (document.pointerLockElement) try { document.exitPointerLock(); } catch { /* ignore */ }
-  const c = app.camera; c.fov = saved.fov; c.updateProjectionMatrix();
+  const c = app.camera; pinchView.k = 0; c.fov = saved.fov; c.updateProjectionMatrix();
   const f = forward(), d = app.houseBox ? clamp(c.position.distanceTo(app.houseBox.getCenter(new THREE.Vector3())), 3, 40) : 8;   // orbit around a point ahead of the camera
   app.controls.target.copy(c.position).addScaledVector(f, Math.min(d, 15)); if (app.controls.target.z < 0) app.controls.target.z = 0.5; c.lookAt(app.controls.target);
   document.body.classList.remove('flying'); ui.root.style.display = 'none'; keys.clear(); stick.x = stick.y = 0; slide.v = 0;
@@ -132,7 +133,15 @@ export function initFly() {
   cv.addEventListener('pointermove', e => { if (!F.active || !drag || drag.id !== e.pointerId) return; const s = e.pointerType === 'touch' ? 0.005 : 0.004; look(F.yaw - (e.clientX - drag.x) * s, F.pitch - (e.clientY - drag.y) * s); drag.x = e.clientX; drag.y = e.clientY; });
   const up = e => { if (drag && drag.id === e.pointerId) drag = null; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  cv.addEventListener('wheel', e => { if (!F.active) return; e.preventDefault(); e.stopPropagation(); setSpeed(F.speed * Math.exp(-e.deltaY * 0.0012)); }, { passive: false, capture: true });
+  // the wheel changes the speed; a trackpad scroll looks around (with or without the lock) and a pinch narrows the view (mouse-look.js wheelIntent)
+  setTrackpadMode(pageUi.trackpad);
+  cv.addEventListener('wheel', e => {
+    if (!F.active) return; e.preventDefault(); e.stopPropagation();
+    const w = wheelIntent(e);
+    if (w === 'pinch') { pinchBy(e.deltaY); app.camera.fov = pinchFov(60); app.camera.updateProjectionMatrix(); app.requestRender('3d'); return; }
+    if (w === 'look') { const d = wheelLook(e), sn = clamp(app.camera.fov / 60, 0.2, 1); look(F.yaw + d[0] * sn, F.pitch + d[1] * sn); return; }
+    setSpeed(F.speed * Math.exp(-e.deltaY * 0.0012));
+  }, { passive: false, capture: true });
   app.fly = { enter, leave, info, setSpeed, move, look, freeMouse, captureMouse, toggleMouse, lookStats: mlook.stats, get mouseFree() { return F.free; }, get active() { return F.active; } };
   return app.fly;
 }

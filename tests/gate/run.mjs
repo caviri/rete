@@ -1,6 +1,7 @@
 // The regression gate runner — executes inside the Playwright Docker image.
 // Usage: node run.mjs [fast] [--local] [--only=<substr>] [--deployed]
 //        node run.mjs --catalog=embedded|all [--catalog-dataset=<substr>]
+//        node run.mjs --webmcp-sweep=embedded|all [--webmcp-dataset=<substr>]
 //
 // Tiers:
 //   G0 static   — app.js/catalog.js parse, built page inline-scripts parse,
@@ -23,6 +24,8 @@ const only = (args.find((a) => a.startsWith("--only=")) || "").slice(7);
 const DEPLOYED = args.includes("--deployed");
 const CATALOG_SCOPE = (args.find((a) => a.startsWith("--catalog=")) || "").slice(10);
 const CATALOG_DATASET = (args.find((a) => a.startsWith("--catalog-dataset=")) || "").slice(18);
+const WEBMCP_SCOPE = (args.find((a) => a.startsWith("--webmcp-sweep=")) || "").slice(15);
+const WEBMCP_DATASET = (args.find((a) => a.startsWith("--webmcp-dataset=")) || "").slice(17);
 const results = [];
 // Checks this run did NOT execute, and why. They are printed in the summary
 // because `--local` used to drop the live-R2 checks without a word: pull
@@ -459,11 +462,14 @@ const G2 = [
   ["check_worldcup", "desktop lazy DEFAULT (async) · worldcup ex=0 · live R2", 120000, true],
   ["check_lazy_async", "desktop lazy async-forced · mtg GROUP BY · live R2", 240000, true],
   ["check_sync_read", "desktop lazy SYNC-forced · worldcup squad · live R2", 120000, true],
+  ["check_stream_rows", "streamed rows: a slow remote SELECT shows its first rows while it runs (async + sync reader, Table + Cards), the result replaces them, Cancel keeps them, ORDER BY shows none", 300000, false],
   ["check_ios_default", "iPhone UA → auto sync routing + query runs", 120000, true],
   ["check_settings_mobile", "phone-viewport Settings (no overflow, storage, session)", 120000, false],
   ["check_copy", "clipboard: parse-error Copy-log + share button", 90000, false],
   ["check_url_param", "#url= opens an off-catalog .rete; javascript: refused", 120000, false],
-  ["check_webmcp", "WebMCP: 22 agent tools registered; datasets, queries, tabs, settings, caches and an in-page build work through them; the page follows and logs the calls", 240000, false],
+  ["check_webmcp", "WebMCP: 24 agent tools registered; datasets, queries, tabs, settings, caches and an in-page build work through them; the page follows and logs the calls", 240000, false],
+  ["check_sql_mode", "SQL tab: the graph as tables in DuckDB-Wasm, the DuckDB extension's functions and answers, the sql_query tool", 300000, true],
+  ["check_cypher", "Cypher tab: schema names + examples per dataset, live SPARQL, runs through the console's outputs, errors say why, deep link + History round-trip", 240000, false],
   ["check_bim_pair", "BIM pair: the corpus query panel answers, and its WebMCP tools switch project and view and query the corpus", 240000, true],
   // The FZK-Haus browser checks (tests/gate/checks/check_building_*.mjs, 38 of them with the dashboard and the depth check) do not run in CI: the runners have
   // no GPU and the checks need minutes each in software WebGL. They run locally before a PR is sent: tests/gate/run-building.sh (the list and the time limits:
@@ -542,6 +548,31 @@ async function catalogSweep(port) {
   record("G2-catalog", `${scope} catalog examples`, ok, note);
 }
 
+// ---------- optional: every example through the page's WebMCP tools ----------
+// The curated examples AND each file's own card starter queries, run with
+// select_example as an agent runs them; see check_webmcp_sweep.mjs.
+async function webmcpSweep(port) {
+  const scope = WEBMCP_SCOPE || "embedded";
+  const timeout = scope === "all" ? 8 * 60 * 60 * 1000 : 30 * 60 * 1000;
+  const r = await runChild(
+    "node",
+    [`${ROOT}/tests/gate/checks/check_webmcp_sweep.mjs`],
+    { PGPORT: String(port), RETE_WEBMCP_SCOPE: scope, RETE_WEBMCP_DATASET: WEBMCP_DATASET },
+    timeout,
+    `${ROOT}/tests/gate`,
+    true,
+  );
+  const j = lastJson(r.out);
+  const ok = r.code === 0 && j && j.verdict === "PASS";
+  const first = j && j.failures && j.failures[0];
+  const note = ok
+    ? `${j.examples} examples across ${j.datasets} datasets in ${j.browser}, ${j.slow} slow; ${j.reportPath}`
+    : (first
+        ? `${j.failures.length} failed; first ${first.id} ${first.cls}: ${first.said}; ${j.reportPath}`
+        : r.out.slice(-240));
+  record("G2-webmcp", `${scope} examples through WebMCP`, ok, note);
+}
+
 // ---------- optional: deployed page (informational) ----------
 async function deployed() {
   const r = await runChild("node", [`${ROOT}/tests/gate/checks/check_deployed.mjs`], {}, 150000);
@@ -566,8 +597,11 @@ try {
     servers.push(browserServer.process);
     console.log(CATALOG_SCOPE
       ? "── G2 exhaustive catalog browser matrix ──"
-      : "── G2 browser matrix ──");
+      : WEBMCP_SCOPE
+        ? "── G2 every example through WebMCP ──"
+        : "── G2 browser matrix ──");
     if (CATALOG_SCOPE) await catalogSweep(browserServer.port);
+    else if (WEBMCP_SCOPE) await webmcpSweep(browserServer.port);
     else await g2(browserServer.port);
     if (DEPLOYED) { console.log("── live (informational) ──"); await deployed(); }
   }

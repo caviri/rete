@@ -21,7 +21,7 @@ use crate::header::{
 };
 use crate::index::{GraphIndex, IndexPermutation, Pattern, PermSet, NUM_PERMS};
 use crate::meta::{ClassNode, CommunityDescriptor, LevelLinks, LevelRollup, PyramidMeta};
-use crate::pyramid::{build_dendrogram, project_graph, PyramidAlgo};
+use crate::pyramid::{build_dendrogram, project_graph, Dendrogram, PyramidAlgo};
 use crate::reader::RangeReader;
 use crate::tiling::{choose_round_for_budget, summarize, SuperEdge};
 use crate::triples::Triple;
@@ -151,9 +151,55 @@ pub fn build_pyramid_meta_layout(
             }
         }
     };
-    let round = choose_round_for_budget(dict, triples, &dend, budget);
+    pyramid_meta_from(
+        dict,
+        triples,
+        budget,
+        type_override,
+        layout,
+        &dend,
+        &mut lap,
+    )
+}
+
+/// The `types` pyramid ([`PyramidAlgo::Types`]) without the fallback: `None`
+/// when no subject has a usable type, where [`build_pyramid_meta_layout`]
+/// runs Louvain instead. For the memory-bounded build, which can hold the
+/// id-triples and a community per node but not what Louvain needs.
+pub fn build_types_pyramid_meta(
+    dict: &Dictionary,
+    triples: &[(u32, u32, u32)],
+    budget: usize,
+    type_override: Option<&str>,
+    layout: PyramidLayout,
+) -> Option<(Vec<u8>, u16)> {
+    let dend = crate::schema_pyramid::build_type_dendrogram(dict, triples, type_override)?;
+    Some(pyramid_meta_from(
+        dict,
+        triples,
+        budget,
+        type_override,
+        layout,
+        &dend,
+        &mut |_| {},
+    ))
+}
+
+/// Everything downstream of the dendrogram, shared by the algorithms: the
+/// round, the summary, and the layout's descriptors or schema, statistics and
+/// labels.
+fn pyramid_meta_from(
+    dict: &Dictionary,
+    triples: &[(u32, u32, u32)],
+    budget: usize,
+    type_override: Option<&str>,
+    layout: PyramidLayout,
+    dend: &Dendrogram,
+    lap: &mut dyn FnMut(&str),
+) -> (Vec<u8>, u16) {
+    let round = choose_round_for_budget(dict, triples, dend, budget);
     lap("choose_round_for_budget");
-    let summary = summarize(dict, triples, &dend, round);
+    let summary = summarize(dict, triples, dend, round);
     lap("summarize");
     // Attach the v2 schema pyramid (the non-exclusive subClassOf DAG + per-level
     // type rollups + per-level lateral class relations + per-community
@@ -165,7 +211,7 @@ pub fn build_pyramid_meta_layout(
         let descriptors = crate::schema_pyramid::build_community_descriptors(
             dict,
             triples,
-            &dend,
+            dend,
             round,
             type_override,
         );
@@ -183,13 +229,8 @@ pub fn build_pyramid_meta_layout(
         lap("encode");
         return out;
     }
-    let sp = crate::schema_pyramid::build_schema_pyramid_with(
-        dict,
-        triples,
-        &dend,
-        round,
-        type_override,
-    );
+    let sp =
+        crate::schema_pyramid::build_schema_pyramid_with(dict, triples, dend, round, type_override);
     lap("build_schema_pyramid");
     let predicate_stats = compute_predicate_stats(triples);
     lap("compute_predicate_stats");

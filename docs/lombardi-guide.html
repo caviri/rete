@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.10</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -578,6 +578,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><a href="python.html">Python</a></li>
         <li><a href="javascript.html">JavaScript</a></li>
         <li><a href="r.html">R</a></li>
+        <li><a href="duckdb.html">DuckDB</a></li>
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="integrations.md"><summary>Tools and integrations</summary><ul class="nav-sub"><li><a href="integrations.html">Overview</a></li>
         <li><a href="plaza-guide.html">Plaza</a></li>
@@ -625,11 +626,12 @@ names joined by curved lines. This page reads 51 of those drawings live out of
 one <code>lombardi.rete</code> file over HTTP range and redraws each one in the browser —
 nothing pre-rendered, every line comes back out of the graph.</p>
 <figure class="fig-center">
-  <img src="img/lombardi-guide.png" alt="The Redrawing Lombardi app showing a hand-inked-style network drawing (Nugan Hand Bank Sydney) of named entities connected by curved arcs on a cream background, a left sidebar listing 51 drawings with node/arc/year counts, a notation legend mapping line styles to relation types, and a panel showing the SPARQL queries sent to the .rete file with bytes-read counts.">
-  <figcaption>The Nugan Hand Bank drawing redrawn live from the graph, with the sidebar of 51 drawings, the notation legend, and the query log all reading straight out of lombardi.rete.</figcaption>
+  <img src="img/lombardi-guide.png" alt="The Redrawing Lombardi app showing the Astra - Bmarc - Unwin sheet: the pencil photograph of the drawing with each redrawn name lettered on top of the handwritten one, a slider between redrawn and photograph, zoom controls, a left sidebar listing 51 drawings, a notation legend, and a log of the SPARQL queries sent to the .rete file.">
+  <figcaption>The Astra - Bmarc - Unwin sheet: every redrawn name sits on the name Lombardi wrote, with the photograph of the sheet behind it.</figcaption>
 </figure>
 <h2 id="finding-a-drawing">Finding a drawing</h2>
-<p>Search the sidebar's 51 titles (<code>Harken</code>, <code>BCCI</code>, <code>Nugan Hand</code>…), each listed
+<p>The page opens on a sheet of cards, one per drawing, each a thumbnail in the
+proportions of its own sheet; <strong>All drawings</strong> brings it back. Search the sidebar's 51 titles (<code>Harken</code>, <code>BCCI</code>, <code>Nugan Hand</code>…), each listed
 with its node, arc and year-span counts, and pick one to have it redraw on the
 sheet. In Lombardi's hand the <em>line style itself is the meaning</em>, so the
 notation legend beside the drawing is drawn straight from the ontology inside
@@ -641,13 +643,52 @@ small ringed year marker along the timeline at the foot of the sheet. Click any
 name to pull its <strong>index card</strong> — who it reaches, who reaches it, and which
 other sheets it appears on — the browser's equivalent of the 14,500 real cards
 Lombardi kept before he drew a single line.</p>
-<h2 id="tracing-what-he-never-recorded">Tracing what he never recorded</h2>
-<p>For the 17 drawings MoMA holds, an <strong>Arrange</strong> control lays the photographed
-original behind the redrawn names, with a slider that fades it in and out, so
-you can drag each name onto where Lombardi actually placed it — a layer no
-source ever captured, since Tolksdorf digitized who-connects-to-whom, never
-coordinates. The traced positions download as JSON, <strong>Load</strong> reopens a saved
-trace, and <strong>Reset</strong> throws it away for the automatic layout again.</p>
+<h2 id="where-he-put-each-name">Where he put each name</h2>
+<p>Tolksdorf digitized who-connects-to-whom, never coordinates. For 14 of the
+drawings MoMA holds, the names were traced back onto the photograph of the
+sheet, so each one sits where Lombardi wrote it and the photograph lies behind
+the redrawing. A slider fades between the two: all the way to <em>photograph</em> and
+only his own hand is left, with every name still clickable. The other 37 sheets
+keep an automatic layout (the Banco Nazionale del Lavoro drawing is three
+metres wide and its photograph is too small to read).</p>
+<p>On those sheets the arcs are his too: for each drawn line a curve was fitted to
+the pencil in the photograph, a circular arc where he used the compass and a
+Bézier where he did not, so the redrawing bends the way the drawing does. An
+arc whose line could not be found keeps a plain rule (it turns about the middle
+of the sheet). Institutions are circled and arrowheads are solid, as he inked
+them, and the paper takes the colour of the sheet it stands for.</p>
+<p>Zoom with the wheel or a pinch, double-click, the <code>+</code> <code>−</code> <code>0</code> keys or the
+buttons; drag to pan.</p>
+<p>The positions were read off 2000 px photographs and are good to about 15 px. A
+few nodes have no mark of their own on the paper (an unlabelled arrow tip) and
+are set beside what they join, in italics. <strong>Arrange</strong> lets you drag any name
+to correct it, or trace a sheet that has none; the positions download as JSON
+in the format <code>scripts/lombardi_trace.py</code> reads, <strong>Load</strong> reopens a saved
+trace, and <strong>Reset</strong> goes back to the traced positions.</p>
+<p>In the graph each position is a GeoSPARQL feature: a <code>lo:Placement</code> joins an
+actor to a sheet and carries a <code>POINT</code> in pixels of that sheet's photograph
+(origin top-left, y downward), with <code>lo:x</code> and <code>lo:y</code> repeating it as integers.
+Distances between placements of one sheet are pixel distances:</p>
+<pre><code class="language-sparql">PREFIX lo:   &lt;https://w3id.org/rete/lombardi/&gt;
+PREFIX geo:  &lt;http://www.opengis.net/ont/geosparql#&gt;
+PREFIX geof: &lt;http://www.opengis.net/def/function/geosparql/&gt;
+PREFIX uom:  &lt;http://www.opengis.net/def/uom/OGC/1.0/&gt;
+PREFIX rdfs: &lt;http://www.w3.org/2000/01/rdf-schema#&gt;
+
+# the names drawn closest to Bmarc on the Astra - Bmarc - Unwin sheet
+SELECT ?name ?px WHERE {
+  ?here lo:onSheet &lt;http://lombardinetworks.net/network/1000/&gt; ;
+        lo:ofActor/rdfs:label "Bmarc" ; geo:hasGeometry/geo:asWKT ?w0 .
+  ?p lo:onSheet &lt;http://lombardinetworks.net/network/1000/&gt; ;
+     lo:ofActor/rdfs:label ?name ; geo:hasGeometry/geo:asWKT ?w .
+  FILTER(?p != ?here)
+  BIND(ROUND(geof:distance(?w0, ?w, uom:degree)) AS ?px)
+} ORDER BY ?px LIMIT 8
+</code></pre>
+<p><code>geof:sfWithin</code> against a <code>POLYGON</code> picks out a region of a sheet, and plain
+comparisons on <code>lo:x</code> / <code>lo:y</code> answer "left of" and "above". The page carries
+the tracing itself and reads the placements from the graph when the published
+file has them.</p>
 <h2 id="one-graph-not-51">One graph, not 51</h2>
 <p>The 51 titles look like separate posters, but they aren't: Tolksdorf gave the
 same actor the same node id wherever Lombardi drew it again, so hundreds of
