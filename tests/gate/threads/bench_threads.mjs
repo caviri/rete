@@ -4,6 +4,9 @@
 //   node bench_threads.mjs                      (inside the Playwright image; run.sh --bench)
 //   RETE_BENCH_DATA=ev1m.rete  RETE_BENCH_THREADS=1,2,4,8  RETE_BENCH_REPS=5
 //   RETE_BENCH_LATENCY=40      milliseconds the data host adds to each Range answer
+//   RETE_BENCH_PATH=lazy|mem   lazy (default): the file opened over HTTP Range; mem: its bytes in
+//                              the engine's memory (no network, no block cache: the CPU alone)
+//   RETE_BENCH_CASES=0,1,3     only these cases (by index)
 //
 // Configurations, each in a FRESH worker (so the heap is its own):
 //   default        the single-threaded engine
@@ -28,6 +31,7 @@ const THREADS = (process.env.RETE_BENCH_THREADS || "2,4,8").split(",").map(Numbe
 const REPS = +(process.env.RETE_BENCH_REPS || 5);
 const LATENCY = +(process.env.RETE_BENCH_LATENCY || 40);
 const PORT = +(process.env.RETE_THREADS_PORT || 8290);
+const PATH_MODE = process.env.RETE_BENCH_PATH === "mem" ? "mem" : "lazy";
 const t = expect("threads_bench");
 const X = "PREFIX x: <http://ex/> ";
 
@@ -42,6 +46,9 @@ const CASES = [
   ["FILTER REGEX + GROUP BY", `${X}SELECT ?c (COUNT(*) AS ?n) WHERE { ?e x:cat ?c ; x:label ?l . FILTER(REGEX(?l, "7$")) } GROUP BY ?c ORDER BY ?c`],
 ];
 
+const ONLY = process.env.RETE_BENCH_CASES ? process.env.RETE_BENCH_CASES.split(",").map(Number) : null;
+const RUN = ONLY ? CASES.filter((_, i) => ONLY.includes(i)) : CASES;
+
 const servers = [];
 const serve = (args) => { const c = spawn(process.execPath, [join(HERE, "server.mjs"), ...args], { stdio: ["ignore", "ignore", "inherit"] }); servers.push(c); };
 const log = (m) => console.error(`[bench ${new Date().toISOString().slice(11, 19)}] ${m}`);
@@ -53,7 +60,7 @@ async function main() {
   serve([`--port=${PORT + 1}`, "--cors", `--latency=${LATENCY}`]); // another origin, as R2 is: CORS, no CORP
   await new Promise((r) => setTimeout(r, 1200));
   const browser = await launchBrowser();
-  const out = { data: DATA, reps: REPS, latencyMs: LATENCY, cores: null, rows: [], reach: [], cold: [], memory: [], sizes: {} };
+  const out = { path: PATH_MODE, data: DATA, reps: REPS, latencyMs: LATENCY, cores: null, rows: [], reach: [], cold: [], memory: [], sizes: {} };
   try {
     const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${PORT}/harness/index.html`);
@@ -72,12 +79,13 @@ async function main() {
       out.cores = info.cores;
       const heap0 = info.heap;
       await call(label, "open", { url });
-      for (const [name, q] of CASES) {
+      for (const [name, q] of RUN) {
         log(`  ${name}`);
-        await call(label, "query", { url, q }); // warm: the pages the query needs are now cached
+        const cmd = PATH_MODE === "mem" ? "mem" : "query";
+        await call(label, cmd, { url, q }); // warm: the pages the query needs are now cached
         const ms = [];
         let sharded = 0;
-        for (let i = 0; i < REPS; i++) { const r = await call(label, "query", { url, q }); ms.push(r.ms); sharded = r.sharded; }
+        for (let i = 0; i < REPS; i++) { const r = await call(label, cmd, { url, q }); ms.push(r.ms); sharded = r.sharded; }
         (cell[name] ??= {})[label] = { ms: Math.round(median(ms)), sharded };
       }
       // reach: one seed set of 2,000 people, forward over x:knows
@@ -93,7 +101,7 @@ async function main() {
       await drop(label);
     }
     log("rows done");
-    for (const [name] of CASES) out.rows.push({ case: name, ...Object.fromEntries(Object.entries(cell[name]).map(([k, v]) => [k, v.ms])), shardedOnLargest: cell[name][configs[configs.length - 1][0]].sharded });
+    for (const [name] of RUN) out.rows.push({ case: name, ...Object.fromEntries(Object.entries(cell[name]).map(([k, v]) => [k, v.ms])), shardedOnLargest: cell[name][configs[configs.length - 1][0]].sharded });
 
     // Lazy open + the first query, cold, with latency on every Range answer.
     for (const [label, engine, n] of configs) {
@@ -105,7 +113,7 @@ async function main() {
       out.cold.push({ config: label, openPlusFirstQueryMs: Date.now() - t0, queryMs: Math.round(r.ms), requests: r.requests });
       await drop(label);
     }
-    t.ok("the benchmark ran every configuration", out.rows.length === CASES.length);
+    t.ok("the benchmark ran every configuration", out.rows.length === RUN.length);
     report = out;
   } catch (e) {
     report = out;
