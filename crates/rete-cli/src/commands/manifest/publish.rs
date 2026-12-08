@@ -706,3 +706,185 @@ pub(crate) fn sorted(quads: Vec<rete_core::ingest::RawQuad>) -> Vec<rete_core::i
         .into_iter()
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::super::store::{HeadPut, LocalStore, Store, StoreStats, Tag};
+    use super::super::{build_segment_image, stage_bytes};
+    use super::*;
+
+    /// A store whose head writes misbehave on cue, the way a flaky network
+    /// does: the answer is lost, either after the write landed or before.
+    struct Flaky {
+        inner: LocalStore,
+        script: Mutex<Vec<Cue>>,
+    }
+
+    #[derive(Clone, Copy)]
+    enum Cue {
+        LandThenLoseTheAnswer,
+        LoseTheRequest,
+    }
+
+    impl Store for Flaky {
+        fn describe(&self) -> String {
+            self.inner.describe()
+        }
+        fn read_head(&self) -> anyhow::Result<Option<(Vec<u8>, Tag)>> {
+            self.inner.read_head()
+        }
+        fn cas_head(&self, new: &[u8], expected: Option<&Tag>) -> anyhow::Result<HeadPut> {
+            let cue = {
+                let mut s = self.script.lock().unwrap();
+                if s.is_empty() {
+                    None
+                } else {
+                    Some(s.remove(0))
+                }
+            };
+            match cue {
+                None => self.inner.cas_head(new, expected),
+                Some(Cue::LandThenLoseTheAnswer) => {
+                    self.inner.cas_head(new, expected)?;
+                    Ok(HeadPut::Ambiguous("connection reset".into()))
+                }
+                Some(Cue::LoseTheRequest) => Ok(HeadPut::Ambiguous("timeout".into())),
+            }
+        }
+        fn len(&self, rel: &str) -> anyhow::Result<u64> {
+            self.inner.len(rel)
+        }
+        fn read_range(&self, rel: &str, o: u64, l: u64) -> anyhow::Result<Vec<u8>> {
+            self.inner.read_range(rel, o, l)
+        }
+        fn exists(&self, rel: &str) -> anyhow::Result<Option<u64>> {
+            self.inner.exists(rel)
+        }
+        fn put_immutable(&self, rel: &str, data: &[u8]) -> anyhow::Result<()> {
+            self.inner.put_immutable(rel, data)
+        }
+        fn stats(&self) -> Option<StoreStats> {
+            None
+        }
+    }
+
+    fn staged(layout: &Layout, nq: &str, id: &str) -> Staged {
+        let quads = rete_core::ingest::parse_quads(nq).unwrap();
+        let image = build_segment_image(quads, "test").unwrap();
+        stage_bytes(layout, image, "test", false, Some(id)).unwrap()
+    }
+
+    fn intent(id: &str, explicit: bool, expected: Option<String>) -> Intent {
+        Intent {
+            request_id: id.into(),
+            explicit_id: explicit,
+            expected,
+            retries: 4,
+        }
+    }
+
+    /// An S3 PUT that times out may or may not have been applied. Looking the
+    /// request up in committed history settles it, either way, without a
+    /// second commit.
+    #[test]
+    fn an_ambiguous_head_write_is_settled_from_committed_history() {
+        for (cue, attempts) in [(Cue::LandThenLoseTheAnswer, 1), (Cue::LoseTheRequest, 2)] {
+            let dir = tempfile::tempdir().unwrap();
+            let manifest = dir.path().join("g.rete-manifest.json");
+            let path = manifest.to_str().unwrap();
+            let layout = Layout::of(path);
+            let store = Flaky {
+                inner: LocalStore::new(path),
+                script: Mutex::new(vec![]),
+            };
+            let init = commit(
+                &store,
+                &layout,
+                "g",
+                Op::Init {
+                    base: staged(&layout, "<http://ex/a> <http://ex/p> \"1\" .\n", "i"),
+                },
+                &intent("i", true, None),
+            )
+            .unwrap();
+            let WriteOutcome::Committed(r0) = init.outcome else {
+                panic!("init")
+            };
+
+            *store.script.lock().unwrap() = vec![cue];
+            let rep = commit(
+                &store,
+                &layout,
+                "",
+                Op::Batch {
+                    adds: Some(staged(
+                        &layout,
+                        "<http://ex/b> <http://ex/p> \"2\" .\n",
+                        "w",
+                    )),
+                    dels: None,
+                },
+                &intent("w", false, Some(r0.revision.clone())),
+            )
+            .unwrap();
+            let WriteOutcome::Committed(r1) = rep.outcome else {
+                panic!("expected committed, got {:?}", rep.outcome)
+            };
+            assert_eq!(r1.generation, 2, "one commit, not two");
+            assert_eq!(rep.attempts, attempts);
+            let snap = resolve(&store, &layout, None).unwrap().unwrap();
+            assert_eq!(snap.manifest.generation, 2);
+            assert_eq!(snap.manifest.log.len(), 2);
+            assert_eq!(snap.revision.as_deref(), Some(r1.revision.as_str()));
+        }
+    }
+
+    #[test]
+    fn a_version_1_head_is_not_written_by_the_v2_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = dir.path().join("g.rete-manifest.json");
+        let v1 = Manifest {
+            name: "g".into(),
+            generation: 1,
+            log: vec![],
+        };
+        std::fs::write(&manifest, v1.to_json_pretty()).unwrap();
+        let path = manifest.to_str().unwrap();
+        let layout = Layout::of(path);
+        let store = LocalStore::new(path);
+        let e = commit(
+            &store,
+            &layout,
+            "",
+            Op::Batch {
+                adds: Some(staged(
+                    &layout,
+                    "<http://ex/b> <http://ex/p> \"2\" .\n",
+                    "w",
+                )),
+                dels: None,
+            },
+            &intent("w", false, None),
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("migrate"), "{e}");
+    }
+
+    #[test]
+    fn blank_nodes_scope_by_request_and_keep_identity() {
+        let q = |s: &str, o: &str| (s.to_string(), "<p>".to_string(), o.to_string(), None);
+        let batch = vec![q("_:b0", "_:b1"), q("_:b0", "\"lit\""), q("<s>", "_:b1")];
+        let (a, changed) = scope_blank_nodes(batch.clone(), "req-1");
+        let (a2, _) = scope_blank_nodes(batch.clone(), "req-1");
+        let (b, _) = scope_blank_nodes(batch, "req-2");
+        assert!(changed);
+        assert_eq!(a, a2, "a retry produces the very same quads");
+        assert_ne!(a, b, "another request is another scope");
+        assert_eq!(a[0].0, a[1].0, "one label stays one node inside a batch");
+        assert_eq!(a[0].2, a[2].2);
+        assert_eq!(a[1].2, "\"lit\"");
+        assert_eq!(a[2].0, "<s>");
+    }
+}

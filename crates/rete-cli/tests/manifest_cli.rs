@@ -1175,3 +1175,45 @@ impl S3Test {
         ]
     }
 }
+
+/// A compaction is pinned to the revision it started from. If the head moves
+/// while it builds, the proposal is dropped and it starts again on the new
+/// revision; what it staged for the first try stays behind, unreferenced.
+#[test]
+fn compaction_starts_over_when_the_head_moves_during_the_build() {
+    let f = common::fixture();
+    let (manifest, _r0) = init_v2(&f, "<http://ex/a> <http://ex/name> \"A\" .\n");
+    let d1 = segment(&f, "d1", "<http://ex/b> <http://ex/name> \"B\" .\n");
+    assert_eq!(write(&["add", s(&manifest), "--adds", s(&d1)]).code, 0);
+    let input = head_revision(&manifest);
+
+    let barrier = f.path("barrier");
+    std::fs::create_dir_all(&barrier).unwrap();
+    let compacting = spawn_writer(
+        &[("RETE_MANIFEST_BARRIER", barrier.to_str().unwrap())],
+        &["compact", s(&manifest), "--no-pyramid"],
+    );
+    wait_ready(&barrier, 1);
+    // The compaction has built and staged its proposal on `input`. Now the head moves.
+    let d2 = segment(&f, "d2", "<http://ex/c> <http://ex/name> \"C\" .\n");
+    let moved = write(&["add", s(&manifest), "--adds", s(&d2)]);
+    assert_eq!(moved.code, 0, "{}", moved.stderr);
+    std::fs::write(barrier.join("go"), b"").unwrap();
+    let c = parse_write(compacting.wait_with_output().unwrap());
+    assert_eq!((c.code, c.status()), (0, "committed"), "{}", c.stderr);
+    assert_eq!(c.json["attempts"], 2, "the first proposal was dropped");
+
+    let st = status_json(&manifest, true);
+    assert_eq!(st["entries"], 1);
+    assert_eq!(
+        st["parent"], moved.json["revision"],
+        "pinned to the revision it actually folded"
+    );
+    assert_ne!(st["parent"], input.as_str());
+    assert_eq!(values_at(&manifest, None, NAMES, "n"), ["A", "B", "C"]);
+    // Two compacted segments exist on disk; only one is referenced.
+    let compacted = std::fs::read_dir(f.path("g.rete-manifest.d/seg"))
+        .unwrap()
+        .count();
+    assert_eq!(compacted, 5, "base, d1, d2, and two compactions");
+}
