@@ -2691,7 +2691,7 @@ OpenCitations multi-shard example.</p>
                                           &lt;https://doi.org/10.1038/s41586-021-03819-2&gt; } LIMIT 5'
 rete federate shard-*.rete --query-file lookup.rq --json    # the query from a file
 </code></pre>
-<h3 id="rete-manifest-initaddstatusquerysealcompact"><code>rete manifest &lt;init|add|status|query|seal|compact&gt;</code></h3>
+<h3 id="rete-manifest-initaddstatusquerysealcompactmigrate"><code>rete manifest &lt;init|add|status|query|seal|compact|migrate&gt;</code></h3>
 <p>Manage a <strong>writable logical graph</strong> as an ordered log of immutable <code>.rete</code>
 segments plus tombstone (deletion) segments, described by a small JSON
 manifest — grow a dataset across sessions, delete/update quads, query it all
@@ -2706,12 +2706,25 @@ rete manifest status g.rete-manifest.json --count
 rete manifest seal   g.rete-manifest.json     # journal → segments (stop serve first)
 rete manifest compact g.rete-manifest.json    # the whole log → ONE fresh .rete
 </code></pre>
+<p>Version 2 manifests (<code>init --manifest-version 2</code>, <code>migrate</code>, or any <code>s3://</code> URL)
+let several writers publish at once: every write is a conditional replacement
+of a small head file, takes <code>--request-id</code>, <code>--retries</code> and <code>--json</code>, and <code>add</code>
+and <code>seal</code> also take <code>--expected-revision</code>. <code>status</code> and <code>query</code> take
+<code>--revision</code> to read an older, immutable revision. The exit status tells the
+results apart: <code>0</code> committed, <code>10</code> already committed (the receipt is the
+original), <code>11</code> conflict. See <a href="manifest.html#concurrent-writers-version-2">concurrent writers</a>.</p>
+<pre><code class="language-sh">rete manifest init    g.rete-manifest.json base.rete --manifest-version 2
+rete manifest add     g.rete-manifest.json --adds delta.rete --expected-revision &lt;id&gt; --request-id job-17 --json
+rete manifest migrate g.rete-manifest.json    # version 1 -&gt; 2, in place
+AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… RETE_S3_ENDPOINT=https://… \n  rete manifest add s3://bucket/graphs/g.rete-manifest.json --adds delta.rete
+</code></pre>
 <h2 id="exit-codes">Exit codes</h2>
 <ul>
 <li><code>0</code> — success.</li>
 <li><code>1</code> — runtime, data, or network failure: malformed RDF, a missing/corrupt or
 unsupported <code>.rete</code>, HTTP failure, ignored <code>Range</code>, or unsupported query input.</li>
 <li><code>2</code> — command-line usage error reported by Clap.</li>
+<li><code>10</code> and <code>11</code> — only <code>rete manifest</code> writes on a version-2 manifest: <code>10</code> the request id had already been committed (the receipt printed is the first one), <code>11</code> the head moved and the change cannot be merged automatically.</li>
 <li><code>3</code> — the command completed its requested check, but the graph failed it:
 SHACL non-conformance or reasoning incoherence.</li>
 <li><code>75</code> — <code>rete build --memory-budget-mb</code> stopped (a signal, an I/O error, a full disk) with a checkpoint kept; the last line says how to resume it (<code>--resume</code>).</li>

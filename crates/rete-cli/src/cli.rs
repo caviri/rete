@@ -1603,6 +1603,14 @@ enum ManifestCommand {
         /// Logical graph name (default: the manifest's file stem).
         #[arg(long)]
         name: Option<String>,
+        /// Manifest version to create: 1 (one JSON file, one writer at a time) or
+        /// 2 (a head naming immutable revisions, safe for concurrent writers;
+        /// always used for `s3://` manifests). A version-2 `base` is a path
+        /// relative to the current directory (or an http(s):// URL).
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=2))]
+        manifest_version: u8,
+        #[command(flatten)]
+        write: commands::manifest::WriteOpts,
     },
     /// Append one log entry — a built segment and/or a tombstone file — and
     /// bump the generation. This is how independent sessions contribute.
@@ -1615,6 +1623,14 @@ enum ManifestCommand {
         /// A `.rete` of quads this entry deletes (a tombstone segment).
         #[arg(long)]
         dels: Option<String>,
+        /// Version 2: the revision this change was computed against. An
+        /// insert-only batch is rebased over inserts and compactions made since;
+        /// anything else gets a conflict (exit status 11) if the head moved.
+        /// Default: the head as first read.
+        #[arg(long, value_name = "REVISION")]
+        expected_revision: Option<String>,
+        #[command(flatten)]
+        write: commands::manifest::WriteOpts,
     },
     /// Show the log and verify every segment against its `{size, blake3_16}` pin.
     Status {
@@ -1626,6 +1642,10 @@ enum ManifestCommand {
         /// Emit machine-readable JSON.
         #[arg(long)]
         json: bool,
+        /// Version 2: read this revision instead of the head. Revisions are
+        /// immutable, so the answer never changes.
+        #[arg(long, value_name = "REVISION")]
+        revision: Option<String>,
     },
     /// Run SPARQL over the fold as ONE graph: joins across segments resolve
     /// (pattern-level, unlike `federate`'s per-source UNION).
@@ -1650,6 +1670,9 @@ enum ManifestCommand {
         /// OWL 2 QL entailment (see `sparql --entail`).
         #[arg(long)]
         entail: bool,
+        /// Version 2: query this revision instead of the head (see `status`).
+        #[arg(long, value_name = "REVISION")]
+        revision: Option<String>,
     },
     /// Checkpoint a `rete serve` journal: net its `+`/`-` changes, build them
     /// as an adds segment + a tombstone segment, append one log entry, and
@@ -1663,6 +1686,11 @@ enum ManifestCommand {
         /// Directory for the new segment files (default: the manifest's directory).
         #[arg(long)]
         dir: Option<String>,
+        /// Version 2: the revision the journal was written against (see `add`).
+        #[arg(long, value_name = "REVISION")]
+        expected_revision: Option<String>,
+        #[command(flatten)]
+        write: commands::manifest::WriteOpts,
     },
     /// Fold the whole log into ONE fresh `.rete` and reset the manifest to a
     /// single entry. Superseded segments are left on disk.
@@ -1676,6 +1704,17 @@ enum ManifestCommand {
         /// Skip the pyramid build (faster; the file loses semantic-zoom summaries).
         #[arg(long)]
         no_pyramid: bool,
+        #[command(flatten)]
+        write: commands::manifest::WriteOpts,
+    },
+    /// Turn a version-1 manifest into a version-2 head, in place. Stop every
+    /// version-1 writer first: an older `rete` refuses the result, and one that
+    /// is mid-write would not notice the change.
+    Migrate {
+        /// Path to the manifest.
+        manifest: String,
+        #[command(flatten)]
+        write: commands::manifest::WriteOpts,
     },
 }
 
@@ -1725,6 +1764,17 @@ fn run() -> Result<ExitCode, CliError> {
     let cli = Cli::try_parse().map_err(CliError::Usage)?;
     match dispatch(cli.command) {
         Ok(()) => Ok(ExitCode::SUCCESS),
+        Err(error)
+            if error
+                .downcast_ref::<commands::manifest::ExitWith>()
+                .is_some() =>
+        {
+            // A write that was not a plain success: its receipt is already printed.
+            let code = error
+                .downcast_ref::<commands::manifest::ExitWith>()
+                .map_or(1, |e| e.0);
+            Ok(ExitCode::from(code))
+        }
         Err(error) if error.downcast_ref::<commands::build::Resumable>().is_some() => {
             Err(CliError::Resumable(error))
         }
@@ -2431,37 +2481,67 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 manifest,
                 base,
                 name,
-            } => commands::manifest::init(&manifest, &base, name.as_deref()),
+                manifest_version,
+                write,
+            } => commands::manifest::init(
+                &manifest,
+                &base,
+                name.as_deref(),
+                manifest_version,
+                &write,
+            ),
             ManifestCommand::Add {
                 manifest,
                 adds,
                 dels,
-            } => commands::manifest::add(&manifest, adds.as_deref(), dels.as_deref()),
+                expected_revision,
+                write,
+            } => commands::manifest::add(
+                &manifest,
+                adds.as_deref(),
+                dels.as_deref(),
+                expected_revision.as_deref(),
+                &write,
+            ),
             ManifestCommand::Status {
                 manifest,
                 count,
                 json,
-            } => commands::manifest::status(&manifest, count, json),
+                revision,
+            } => commands::manifest::status(&manifest, count, json, revision.as_deref()),
             ManifestCommand::Query {
                 manifest,
                 query,
                 query_file,
                 json,
                 entail,
+                revision,
             } => {
                 let query = commands::query_text::read(query, query_file.as_deref())?;
-                commands::manifest::query(&manifest, &query, json, entail)
+                commands::manifest::query(&manifest, &query, json, entail, revision.as_deref())
             }
             ManifestCommand::Seal {
                 manifest,
                 journal,
                 dir,
-            } => commands::manifest::seal(&manifest, journal.as_deref(), dir.as_deref()),
+                expected_revision,
+                write,
+            } => commands::manifest::seal(
+                &manifest,
+                journal.as_deref(),
+                dir.as_deref(),
+                expected_revision.as_deref(),
+                &write,
+            ),
             ManifestCommand::Compact {
                 manifest,
                 output,
                 no_pyramid,
-            } => commands::manifest::compact(&manifest, output.as_deref(), no_pyramid),
+                write,
+            } => commands::manifest::compact(&manifest, output.as_deref(), no_pyramid, &write),
+            ManifestCommand::Migrate { manifest, write } => {
+                commands::manifest::migrate(&manifest, &write)
+            }
         },
     }
 }
