@@ -385,6 +385,12 @@ check "cypher json" '"bindings"' -- "$B" cypher "$T/deps.rete" "MATCH (a:Applica
 # A query outside the subset must fail cleanly (no panic).
 check "cypher reject" "not supported|Cypher error" -- bash -c "$B cypher '$T/deps.rete' 'CREATE (a) RETURN a'; true"
 
+echo "== gql (names read from the file, translated to SPARQL) =="
+check "gql label" "http://ex/app" -- "$B" gql "$T/deps.rete" "MATCH (a:Application) RETURN a"
+check "gql reach" "http://ex/web" -- "$B" gql "$T/deps.rete" "MATCH (a)-[:DEPENDS_ON]->+(b) WHERE b = <http://ex/log4x> RETURN DISTINCT a"
+check "gql to-sparql" "<http://ex/dependsOn>" -- "$B" gql "$T/deps.rete" "MATCH (a)-[:dependsOn]->(b) RETURN b" --to-sparql
+check "gql unknown name" "no edge label named" -- bash -c "$B gql '$T/deps.rete' 'MATCH (a)-[:nope]->(b) RETURN b' 2>&1; true"
+
 echo "== federate (union across sharded files + routing) =="
 # Two shards that each independently yield complete rows for the query: shard A
 # has Alice & a shared node citing T; shard B has Bob & the same shared node.
