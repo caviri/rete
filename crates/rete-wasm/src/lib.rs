@@ -1579,18 +1579,25 @@ impl RemoteGraph {
         QuadCursor::start(self.rete.clone(), graph, s, p, o)
     }
 
-    /// `{ fileLength, bytes, requests, base }` — CUMULATIVE physical fetches
-    /// since this session opened. The worker diffs successive calls to report a
+    /// `{ fileLength, bytes, requests, base, serviceBytes, serviceRequests }` —
+    /// CUMULATIVE physical fetches
+    /// since this session opened. `serviceBytes` and `serviceRequests` are what
+    /// the `.rete` files opened for `SERVICE` blocks have read (every file this
+    /// instance opened, not only this session's); `bytes` and `requests` are
+    /// the graph itself. The worker diffs successive calls to report a
     /// single query's traffic (a fully cached re-run adds ~0). `fileLength` is
     /// the **graph's** length and `base` the byte offset it starts at: `0` for an
     /// ordinary `.rete`, and the size of the HTML shell for a polyglot file.
     pub fn stats(&self) -> String {
+        let (service_bytes, service_requests) = service_traffic();
         format!(
-            r#"{{"schemaVersion":1,"fileLength":{},"bytes":{},"requests":{},"base":{}}}"#,
+            r#"{{"schemaVersion":1,"fileLength":{},"bytes":{},"requests":{},"base":{},"serviceBytes":{},"serviceRequests":{}}}"#,
             self.reader.len(),
             self.reader.bytes_read(),
             self.reader.requests(),
-            self.reader.base
+            self.reader.base,
+            service_bytes,
+            service_requests
         )
     }
 
@@ -3422,10 +3429,28 @@ impl rete_core::ReteOpener for XhrOpener {
         if head != rete_core::MAGIC {
             return Err(format!("{iri}: not a .rete file (no RETE magic)"));
         }
-        open_reader(&reader, false)
-            .map(Some)
-            .map_err(|e| format!("{iri}: {}", msg(e)))
+        let rete = open_reader(&reader, false).map_err(|e| format!("{iri}: {}", msg(e)))?;
+        SERVICE_READERS.with(|r| r.borrow_mut().push(reader.counting.clone()));
+        Ok(Some(rete))
     }
+}
+
+thread_local! {
+    /// The counting readers of every `.rete` this instance opened to answer a
+    /// `SERVICE` block, so [`RemoteGraph::stats`] can say how much of a query's
+    /// traffic went to those files and not to the graph being queried. A
+    /// `Vec` of `Arc`s: a reader lives as long as the session that opened it.
+    static SERVICE_READERS: std::cell::RefCell<Vec<std::sync::Arc<CountingReader<XhrRangeReader>>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Cumulative `(bytes, requests)` read from the files `SERVICE` blocks opened.
+fn service_traffic() -> (u64, u64) {
+    SERVICE_READERS.with(|r| {
+        r.borrow()
+            .iter()
+            .fold((0, 0), |(b, q), c| (b + c.bytes_read(), q + c.requests()))
+    })
 }
 
 /// The `SERVICE` client of a browser handle: endpoints over sync XHR, files

@@ -791,7 +791,10 @@ limits; read <a href="federation.html#in-the-playground">Federation</a>. The sou
 at once. While they do, each has a line with its state and a strip of its
 file whose marks are the parts being read, a log says what each source was
 asked and what it answered, and a <code>SELECT</code>'s merged rows appear as they
-arrive. The log stays under the result. A SPARQL endpoint
+arrive. The log stays under the result. You can also name a
+file inside the query with <code>SERVICE &lt;https://…/file.rete&gt; { … }</code>; the source chips
+have a button that inserts it, and <a href="federation.html#two-ways-the-sources-strip-or-service-in-the-query">Federation</a>
+says when each way fits. A SPARQL endpoint
 with <strong>live</strong> enabled becomes the query target and permits updates. Connected
 to <code>rete serve</code>, this lets you edit the live graph and download a snapshot;
 <code>#endpoint=&lt;url&gt;</code> opens an endpoint directly.</p>

@@ -1391,8 +1391,12 @@ export class RemoteGraph {
         }
     }
     /**
-     * `{ fileLength, bytes, requests, base }` — CUMULATIVE physical fetches
-     * since this session opened. The worker diffs successive calls to report a
+     * `{ fileLength, bytes, requests, base, serviceBytes, serviceRequests }` —
+     * CUMULATIVE physical fetches
+     * since this session opened. `serviceBytes` and `serviceRequests` are what
+     * the `.rete` files opened for `SERVICE` blocks have read (every file this
+     * instance opened, not only this session's); `bytes` and `requests` are
+     * the graph itself. The worker diffs successive calls to report a
      * single query's traffic (a fully cached re-run adds ~0). `fileLength` is
      * the **graph's** length and `base` the byte offset it starts at: `0` for an
      * ordinary `.rete`, and the size of the HTML shell for a polyglot file.

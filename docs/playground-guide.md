@@ -206,7 +206,10 @@ limits; read [Federation](federation.md#in-the-playground). The sources run
 at once. While they do, each has a line with its state and a strip of its
 file whose marks are the parts being read, a log says what each source was
 asked and what it answered, and a `SELECT`'s merged rows appear as they
-arrive. The log stays under the result. A SPARQL endpoint
+arrive. The log stays under the result. You can also name a
+file inside the query with `SERVICE <https://…/file.rete> { … }`; the source chips
+have a button that inserts it, and [Federation](federation.md#two-ways-the-sources-strip-or-service-in-the-query)
+says when each way fits. A SPARQL endpoint
 with **live** enabled becomes the query target and permits updates. Connected
 to `rete serve`, this lets you edit the live graph and download a snapshot;
 `#endpoint=<url>` opens an endpoint directly.

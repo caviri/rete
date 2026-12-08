@@ -851,6 +851,34 @@ step's sub-query) and what it answered;</li>
 first row.</li>
 </ul>
 <p>The whole log stays under the result, closed.</p>
+<h3 id="two-ways-the-sources-strip-or-service-in-the-query">Two ways: the Sources strip, or <code>SERVICE</code> in the query</h3>
+<p>The playground asks one question across files in two ways, and both stay.</p>
+<ul>
+<li><strong>The Sources strip.</strong> Add a source, write a plain query, and the playground
+plans it: a join when the patterns split across sources, a union when they do
+not. It fits when you do not know which file holds what, when the partner is a
+live endpoint that should answer whatever the other files cannot, and for a
+sharded dataset.</li>
+<li><strong><code>SERVICE</code> in the query.</strong> Name the file yourself:
+<code>SERVICE &lt;https://…/file.rete&gt; { … }</code>. The engine opens that file by ranges and
+joins on terms (<a href="sparql.html#service-over-a-rete-file">how</a>). It fits when you
+know which file answers which pattern: the query says so, means the same in the
+CLI, Python and the browser, and carries no strip to share. A source chip with
+an address has a <strong>SERVICE</strong> button that puts <code>SERVICE &lt;address&gt; { }</code> at the
+cursor. It works over a remote dataset and over one held in memory (the page
+hands the file to the engine worker, which is allowed to make ranged reads).</li>
+</ul>
+<p>For a join they give the same rows. Each example above that adds a partner has a
+sibling called <em>"… (written with SERVICE)"</em> that asks the same thing with no
+partner added; where the two differ the sibling says how. They differ in three
+places: a plain query over two sources is a union, so with <code>SERVICE</code> you write the
+<code>UNION</code> yourself; the strip removes duplicate <code>SELECT</code> rows across sources, so add
+<code>DISTINCT</code>; and the strip sends each pattern to every file that can answer it,
+where <code>SERVICE</code> goes only to the file you named. A <code>SERVICE</code> to a live endpoint
+is sent as written, with no bound join, so keep the block selective.</p>
+<p>If the query has a <code>SERVICE</code> <strong>and</strong> sources are added to the strip, the query runs
+as written on the dataset, the added sources are not used, and the page says so.
+Take the <code>SERVICE</code> out to query them as a federation.</p>
 <h3 id="beyond-union--cross-source-joins-and-sharded-datasets">Beyond union — cross-source joins and sharded datasets</h3>
 <p>The playground goes past the CLI's union: it also does a <strong>term-level cross-source
 JOIN</strong> — one BGP split across sources and joined on the shared variables — so the

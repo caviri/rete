@@ -188,6 +188,7 @@ which number went stale and what it is now.
 | `check_boe_reason` | remote-lazy (live R2) | reliable sync | OWL 2 QL: 0 rows off → rows on |
 | `check_map_geo` | embedded + local PMTiles | local renderer boundary | GeoSPARQL → Tiles canvas, layer, bounds |
 | `check_service_success` | embedded + local endpoint | sync | successful `SERVICE` local/remote join |
+| `check_service_rete` | remote-lazy + in-memory (local fixtures) | **both** | `SERVICE <file.rete>` joins; the federated example and its `SERVICE` sibling agree; sources added + `SERVICE`; the chip's SERVICE button |
 | `check_builder` | in-browser build | sync | N-Quads → `.rete` → named-graph Alice query |
 | `check_cache_mode` | remote-cache (local host) | sync | one full download, then reload with zero reads |
 | `check_optional_tabs` | embedded + local stubs | no WebGPU/model downloads | Ask AI + Semantic/RAG controls and copy |

@@ -575,7 +575,10 @@ open `http(s)` files; a local file only by name, `--service-file IRI=PATH`
 `FileServices` with a `ReteOpener`, or registers open graphs under an IRI
 (`register`); Python has `g.query(q, services={iri: other})` and
 `g.register_service(iri, other)`. The browser opens `.rete` IRIs over its range
-reader (worker only); other IRIs are endpoints and are not probed.
+reader (worker only); other IRIs are endpoints and are not probed. In the
+[playground](federation.md#two-ways-the-sources-strip-or-service-in-the-query) a
+dataset held in memory runs such a query in that worker too, and a file that
+stops answering mid-query is an error, not fewer rows.
 
 ## RDF-star
 
