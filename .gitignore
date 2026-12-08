@@ -22,6 +22,8 @@ __pycache__/
 # smoke.sh checks they are what their sources build).
 !/examples/*.rete
 !crates/rete-core/tests/fixtures/**/*.rete
+# The building page's analysis graph (docs/building/fea/build.sh writes it; check_building_fea_static checks it).
+!/docs/building/fea/analysis.rete
 # Vector-tile basemaps (tippecanoe) paired with a dataset live only in the bucket.
 *.pmtiles
 *.mbtiles
