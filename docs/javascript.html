@@ -731,6 +731,28 @@ requests, so keep <code>rows</code> to what you show. A query with an aggregate 
 calls <code>onRows</code>. The callback runs inside the query: it must not call back into
 the graph. In the browser engine this is <code>query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms)</code>, where <code>on_rows</code> gets each batch as
 a JSON string (the envelope of <code>page</code>, plus <code>total</code> and <code>"partial": true</code>).</p>
+<h3 id="limits">Stopping a query that runs away: <code>limits</code></h3>
+<pre><code class="language-js">import { open, BudgetExceededError } from "rete-graph";
+const g = await open("https://example.org/big.rete");
+try {
+  g.query(q, { limits: { maxFetchBytes: 256 &lt;&lt; 20, timeoutMs: 60_000, maxRowsHeld: 5e6, maxResultRows: 1e6 } });
+} catch (e) {
+  if (!(e instanceof BudgetExceededError)) throw e;
+  console.log(e.budget, e.limit, e.reached);   // "maxFetchBytes" 268435456 301989888
+}
+</code></pre>
+<p><code>limits</code> is an option of <code>query</code>, <code>queryRaw</code>, <code>queryRows</code> (with or without
+<code>onRows</code>; rows the streamed path holds count too), and of <code>edges</code>, <code>edgeChunks</code>,
+<code>csr</code>, <code>queryEdges</code> and <code>nodeTerms</code>. Each key is optional; <code>null</code> or absent is no
+limit and <code>0</code> is a limit. A query that passes one stops with a
+<code>BudgetExceededError</code>, whose message is the engine's own (<code>query budget exceeded: bytes fetched 301,989,888 &gt; limit 268,435,456</code>); <code>budget</code> names the option to
+raise, and <code>reached</code> is what the engine saw when it noticed, which can pass the
+limit by one batch (it checks per batch). No part of the answer is returned, the
+graph answers the next query, and a file's cache keeps what was fetched. The
+Python spelling is <code>limits={"max_rows_held": …, "max_fetch_bytes": …, "timeout": …, "max_result_rows": …}</code> on the edge calls, with <code>timeout</code> in seconds. A remote
+file of up to 8 MiB is fetched whole when it is opened, so a query on it fetches
+nothing and <code>maxFetchBytes</code> cannot stop it. See
+<a href="browser.html#limits">Limits in the browser</a>.</p>
 <h3 id="why-did-a-filter-return-nothing-lastwarnings">Why did a FILTER return nothing? <code>lastWarnings()</code></h3>
 <p><code>CONTAINS(?s, "x")</code> on an IRI, <code>STRSTARTS(?year, "15")</code> on an <code>xsd:integer</code>,
 and <code>CONTAINS(?label, "x"@fr)</code> against an <code>@en</code> label are SPARQL <strong>type
