@@ -516,22 +516,7 @@ pub fn stream_reader_audited_surface<R: std::io::BufRead>(
             "{format}: a JSON-LD document is expanded whole, so it cannot be streamed from a \
              reader; build without --memory-budget-mb, or convert it to N-Quads first"
         ))),
-        "rdfxml" => {
-            for r in oxrdfxml::RdfXmlParser::new().for_reader(reader) {
-                let t = r.map_err(|e| IngestError::RdfXml(e.to_string()))?;
-                let q = (
-                    t.subject.to_string(),
-                    t.predicate.to_string(),
-                    t.object.to_string(),
-                    None,
-                );
-                audit_quad(audit.as_deref_mut(), &q.0, &q.1, &q.2, None, || {
-                    "rdf/xml".into()
-                })?;
-                f(q);
-            }
-            Ok(())
-        }
+        "rdfxml" => rdf12::rdfxml_stream(reader, audit, f),
         other => Err(IngestError::UnknownFormat(other.to_string())),
     }
 }
@@ -653,6 +638,30 @@ mod rdf12 {
         }
     }
 
+    /// Stream RDF/XML **1.2** (`oxrdfxml` 0.2 with `rdf-12`): `rdf:parseType="Triple"`
+    /// triple terms, `rdf:annotation` reifiers, `its:dir` base directions and
+    /// `rdf:version`, on top of RDF/XML 1.1. A 1.1 document reads the same.
+    pub(super) fn rdfxml_stream<R: std::io::Read>(
+        reader: R,
+        mut audit: Option<&mut IriAudit>,
+        f: &mut dyn FnMut(RawQuad),
+    ) -> Result<(), IngestError> {
+        for r in oxrdfxml12::RdfXmlParser::new().for_reader(reader) {
+            let t = r.map_err(|e| IngestError::RdfXml(e.to_string()))?;
+            let q = (
+                t.subject.to_string(),
+                t.predicate.to_string(),
+                fold_triple_term(t.object.to_string()),
+                None,
+            );
+            audit_quad(audit.as_deref_mut(), &q.0, &q.1, &q.2, None, || {
+                "rdf/xml".into()
+            })?;
+            f(q);
+        }
+        Ok(())
+    }
+
     /// `super::graph_token` for `oxrdf` 0.3's `GraphName` — the same rule, a
     /// different crate version, which is exactly why it cannot be shared.
     fn graph_token(g: &oxrdf12::GraphName) -> Option<String> {
@@ -716,6 +725,29 @@ mod rdf12 {
 #[cfg(not(feature = "rdf12-turtle"))]
 mod rdf12 {
     use super::{IngestError, IriAudit, RawQuad};
+
+    /// RDF/XML 1.1 only: a document that uses a 1.2 construct is refused by the
+    /// parser as malformed.
+    pub(super) fn rdfxml_stream<R: std::io::Read>(
+        reader: R,
+        mut audit: Option<&mut IriAudit>,
+        f: &mut dyn FnMut(RawQuad),
+    ) -> Result<(), IngestError> {
+        for r in oxrdfxml::RdfXmlParser::new().for_reader(reader) {
+            let t = r.map_err(|e| IngestError::RdfXml(e.to_string()))?;
+            let q = (
+                t.subject.to_string(),
+                t.predicate.to_string(),
+                t.object.to_string(),
+                None,
+            );
+            audit_quad(audit.as_deref_mut(), &q.0, &q.1, &q.2, None, || {
+                "rdf/xml".into()
+            })?;
+            f(q);
+        }
+        Ok(())
+    }
 
     pub(super) fn stream<R: std::io::Read>(
         reader: R,
@@ -822,14 +854,9 @@ fn parse_text_surface(
 /// XML serialization — is a different language; convert it with owlready2 first.)
 pub fn parse_rdfxml(text: &str) -> Result<Vec<RawTriple>, IngestError> {
     let mut out = Vec::new();
-    for r in oxrdfxml::RdfXmlParser::new().for_reader(text.as_bytes()) {
-        let t = r.map_err(|e| IngestError::RdfXml(e.to_string()))?;
-        out.push((
-            t.subject.to_string(),
-            t.predicate.to_string(),
-            t.object.to_string(),
-        ));
-    }
+    rdf12::rdfxml_stream(text.as_bytes(), None, &mut |(s, p, o, _)| {
+        out.push((s, p, o))
+    })?;
     Ok(out)
 }
 
