@@ -1106,6 +1106,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxrdfxml"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b69a81d41e2ee7d0d296980e6e44d3d2282f558cd82a8b3b4988c2eb06a6e07d"
+dependencies = [
+ "oxilangtag",
+ "oxiri",
+ "oxrdf 0.3.5",
+ "quick-xml",
+ "thiserror",
+]
+
+[[package]]
 name = "oxttl"
 version = "0.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1348,7 +1361,8 @@ dependencies = [
  "oxjsonld",
  "oxrdf 0.2.4",
  "oxrdf 0.3.5",
- "oxrdfxml",
+ "oxrdfxml 0.1.7",
+ "oxrdfxml 0.2.5",
  "oxttl 0.1.8",
  "oxttl 0.2.5",
  "regex",
@@ -1358,7 +1372,8 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2",
- "spargebra",
+ "spargebra 0.3.5",
+ "spargebra 0.4.8",
  "thiserror",
  "ureq",
  "yaml_serde",
@@ -1562,6 +1577,20 @@ dependencies = [
  "oxilangtag",
  "oxiri",
  "oxrdf 0.2.4",
+ "peg",
+ "rand 0.8.8",
+ "thiserror",
+]
+
+[[package]]
+name = "spargebra"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "43d5fd4ba16eea5586aa54227ca2c0a394794a0f82e39c6c98a57cc6877f0230"
+dependencies = [
+ "oxilangtag",
+ "oxiri",
+ "oxrdf 0.3.5",
  "peg",
  "rand 0.8.8",
  "thiserror",

@@ -391,6 +391,7 @@ impl BoundJoin<'_> {
             base_iri: None,
         }
         .to_string();
+        let text = super::sparql12::spell_triple_terms(&text).into_owned();
         (text, pushed)
     }
 

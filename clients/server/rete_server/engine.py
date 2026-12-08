@@ -242,11 +242,65 @@ def _evict(cache_dir: Path, cap: int) -> None:
 _XSD = "http://www.w3.org/2001/XMLSchema#"
 
 
+def triple_parts(token: str) -> Optional[Tuple[str, str, str]]:
+    """The three term tokens inside a stored triple term ``<<s p o>>``, or
+    ``None`` when ``token`` is not one that parses as three terms."""
+    if not (token.startswith("<<") and token.endswith(">>")):
+        return None
+    body, parts, i, n = token[2:-2], [], 0, len(token) - 4
+    while i < n:
+        c = body[i]
+        if c in " 	":
+            i += 1
+            continue
+        start = i
+        if body.startswith("<<", i):  # a nested triple term: to its matching >>
+            depth = 0
+            while i < n:
+                if body.startswith("<<", i):
+                    depth += 1
+                    i += 2
+                elif body.startswith(">>", i) and depth:
+                    depth -= 1
+                    i += 2
+                    if not depth:
+                        break
+                elif body[i] == "<":  # an IRI inside
+                    i = body.find(">", i) + 1 or n
+                else:
+                    i += 1
+        elif c == "<":
+            i = body.find(">", i) + 1 or n
+        elif c == '"':
+            i += 1
+            while i < n and body[i] != '"':
+                i += 2 if body[i] == "\\" else 1
+            i += 1
+            if body.startswith("^^<", i):
+                i = body.find(">", i) + 1 or n
+            elif body.startswith("@", i):
+                while i < n and body[i] not in " 	":
+                    i += 1
+        else:
+            while i < n and body[i] not in " 	":
+                i += 1
+        parts.append(body[start:i])
+    return (parts[0], parts[1], parts[2]) if len(parts) == 3 else None
+
+
 def _term(token: str) -> Tuple[Dict[str, Any], Any]:
     """One engine token → (W3C SPARQL-JSON term, plain Python value)."""
     if token.startswith("<") and not token.startswith("<<") and "\\" not in token:
         iri = token[1:-1]  # the common case, without the general parser
         return {"type": "uri", "value": iri}, iri
+    if token.startswith("<<"):
+        # SPARQL 1.2 results: a triple term is {"type":"triple","value":{subject,
+        # predicate,object}}, each part a term of its own.
+        parts = triple_parts(token)
+        if parts is not None:
+            names = ("subject", "predicate", "object")
+            return ({"type": "triple",
+                     "value": {k: _term(t)[0] for k, t in zip(names, parts)}}, token)
     term = rete.Term.parse(token)
     if term.kind == "iri":
         return {"type": "uri", "value": term.value}, term.value
@@ -257,7 +311,12 @@ def _term(token: str) -> Tuple[Dict[str, Any], Any]:
     if term.datatype:
         entry["datatype"] = term.datatype
     if term.lang:
-        entry["xml:lang"] = term.lang
+        # SPARQL 1.2 results carry a base direction beside the tag:
+        # "xml:lang": "ar", "its:dir": "rtl" (the stored token says `ar--rtl`).
+        lang, _, direction = term.lang.partition("--")
+        entry["xml:lang"] = lang
+        if direction:
+            entry["its:dir"] = direction
     return entry, term.to_python()
 
 

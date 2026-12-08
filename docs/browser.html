@@ -851,8 +851,11 @@ the cache's size. (The free <code>sparql_url</code>
 opens a fresh file each call, so it gets only the within-query block cache —
 use <code>RemoteGraph</code> for cross-query reuse.)</li>
 </ul>
-<p><code>RemoteGraph.stats()</code> returns the session's cumulative <code>{ schemaVersion, fileLength, bytes, requests }</code>; the worker diffs successive calls to report one
-query's physical traffic versus the running session total.</p>
+<p><code>RemoteGraph.stats()</code> returns the session's cumulative <code>{ schemaVersion, fileLength, bytes, requests, base, serviceBytes, serviceRequests }</code>; the worker
+diffs successive calls to report one query's physical traffic versus the running
+session total. <code>serviceBytes</code> and <code>serviceRequests</code> are what the <code>.rete</code> files
+named in <code>SERVICE</code> blocks have read, kept apart from the graph's own <code>bytes</code> and
+<code>requests</code>.</p>
 <ul>
 <li><strong>Across reloads and sessions — an opt-in persistent range cache.</strong> The
 playground's <strong>Settings → Persist fetched ranges across reloads</strong> toggle installs

@@ -1630,6 +1630,111 @@
    "elapsedMs": 543,
    "shot": "web/preview/shots/arxiu-1.png"
   },
+  "arxiu:10": {
+   "id": "arxiu:10",
+   "dataset": "arxiu",
+   "index": 10,
+   "view": "table",
+   "ok": true,
+   "qmeta": "50 row(s) | 51 range req · 13.3 MB of 71.6 MB fetched (incl. opening the file) · 12.9 MB cached this session · 8746 ms · SERVICE files: 6 range req · 1.4 MB",
+   "count": 50,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "Province",
+     "var": "province"
+    },
+    {
+     "label": "Archival unit",
+     "var": "title"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "Girona",
+      "media": false
+     },
+     {
+      "text": "Cementiri d'Agullana. Terme municipal d'Agullana. Comarca de l'Alt Empordà",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Girona",
+      "media": false
+     },
+     {
+      "text": "Cementiri d'Estrada. Terme municipal d'Agullana. Comarca de l'Alt Empordà",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Girona",
+      "media": false
+     },
+     {
+      "text": "Cementiri de Sant Cristòfol dels Horts. Terme municipal de l'Albanyà. Comarca de l'Alt Empordà",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Girona",
+      "media": false
+     },
+     {
+      "text": "Cementiri de Pincaró. Terme municipal de l'Albanyà. Comarca de l'Alt Empordà",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Girona",
+      "media": false
+     },
+     {
+      "text": "Cementiri de Corsavell. Terme municipal de l'Albanyà. Comarca de l'Alt Empordà",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Girona",
+      "media": false
+     },
+     {
+      "text": "Cementiri de Sous. Terme municipal de l'Albanyà. Comarca de l'Alt Empordà",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Girona",
+      "media": false
+     },
+     {
+      "text": "Cementiri de Mare de Déu del Mont. Terme municipal de l'Albanyà. Comarca de l'Alt Empordà",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Girona",
+      "media": false
+     },
+     {
+      "text": "Cementiri de Bassegoda. Terme municipal de l'Albanyà. Comarca de l'Alt Empordà",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 8783
+  },
   "arxiu:2": {
    "id": "arxiu:2",
    "dataset": "arxiu",
@@ -6196,6 +6301,22 @@
    "error": "",
    "elapsedMs": 232
   },
+  "bioexplora:13": {
+   "id": "bioexplora:13",
+   "dataset": "bioexplora",
+   "index": 13,
+   "view": "map",
+   "ok": true,
+   "qmeta": "20 mapped feature(s) | 34 range req · 9.5 MB of 44.3 MB fetched (incl. opening the file) · 9.1 MB cached this session · 8679 ms · SERVICE files: 30 range req · 13.9 MB",
+   "count": null,
+   "unit": "",
+   "columns": [],
+   "rows": [],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 8712,
+   "shot": "web/preview/shots/bioexplora-13.png"
+  },
   "bioexplora:2": {
    "id": "bioexplora:2",
    "dataset": "bioexplora",
@@ -8208,6 +8329,111 @@
    "error": "",
    "elapsedMs": 4454
   },
+  "bne:6": {
+   "id": "bne:6",
+   "dataset": "bne",
+   "index": 6,
+   "view": "table",
+   "ok": true,
+   "qmeta": "100 row(s) | 24 range req · 13.0 MB of 3.48 GB fetched (incl. opening the file) · 12.6 MB cached this session · 188826 ms · SERVICE files: 166 range req · 117.1 MB",
+   "count": 100,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "Person",
+     "var": "person"
+    },
+    {
+     "label": "Viaf",
+     "var": "viaf"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "https://datos.bne.es/resource/XX905358",
+      "media": false
+     },
+     {
+      "text": "http://viaf.org/viaf/100000156",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://datos.bne.es/resource/XX1719801",
+      "media": false
+     },
+     {
+      "text": "http://viaf.org/viaf/100000173",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://datos.bne.es/resource/XX1038560",
+      "media": false
+     },
+     {
+      "text": "http://viaf.org/viaf/10000081",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://datos.bne.es/resource/XX880195",
+      "media": false
+     },
+     {
+      "text": "http://viaf.org/viaf/100001869",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://datos.bne.es/resource/XX929429",
+      "media": false
+     },
+     {
+      "text": "http://viaf.org/viaf/10000372",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://datos.bne.es/resource/XX1333379",
+      "media": false
+     },
+     {
+      "text": "http://viaf.org/viaf/10000386",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://datos.bne.es/resource/XX4809169",
+      "media": false
+     },
+     {
+      "text": "http://viaf.org/viaf/100004153",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://datos.bne.es/resource/XX4978315",
+      "media": false
+     },
+     {
+      "text": "http://viaf.org/viaf/100004410",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 188856
+  },
   "boe:0": {
    "id": "boe:0",
    "dataset": "boe",
@@ -9875,6 +10101,147 @@
    "error": "",
    "elapsedMs": 353,
    "shot": "web/preview/shots/bph-8.png"
+  },
+  "bph:9": {
+   "id": "bph:9",
+   "dataset": "bph",
+   "index": 9,
+   "view": "table",
+   "ok": true,
+   "qmeta": "40 row(s) | 18 range req · 4.3 MB of 54.8 MB fetched (incl. opening the file) · 3.9 MB cached this session · 3353 ms · SERVICE files: 8 range req · 472.8 KB",
+   "count": 40,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "Title",
+     "var": "title"
+    },
+    {
+     "label": "Printer",
+     "var": "printer"
+    },
+    {
+     "label": "Library",
+     "var": "library"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "The History of Barlaam and Josaphat",
+      "media": false
+     },
+     {
+      "text": "Kalt, Nikolaus",
+      "media": false
+     },
+     {
+      "text": "Bayerische Staatsbibliothek",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "The History of Barlaam and Josaphat",
+      "media": false
+     },
+     {
+      "text": "Kalt, Nikolaus",
+      "media": false
+     },
+     {
+      "text": "Herzog August Bibliothek",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "The History of Barlaam and Josaphat",
+      "media": false
+     },
+     {
+      "text": "Kalt, Nikolaus",
+      "media": false
+     },
+     {
+      "text": "Herzogin Anna Amalia Bibliothek",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "The History of Barlaam and Josaphat",
+      "media": false
+     },
+     {
+      "text": "Kalt, Nikolaus",
+      "media": false
+     },
+     {
+      "text": "Staats- und Universitätsbibliothek",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "On Pleasure",
+      "media": false
+     },
+     {
+      "text": "Manutius, Aldus",
+      "media": false
+     },
+     {
+      "text": "Alte Bibliothek des Wilhelmsgymnasiums",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "On Pleasure",
+      "media": false
+     },
+     {
+      "text": "Manutius, Aldus",
+      "media": false
+     },
+     {
+      "text": "Archiwum Archidiecezjalne",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "On Pleasure",
+      "media": false
+     },
+     {
+      "text": "Manutius, Aldus",
+      "media": false
+     },
+     {
+      "text": "Archiwum Archidiecezjalne",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "On Pleasure",
+      "media": false
+     },
+     {
+      "text": "Manutius, Aldus",
+      "media": false
+     },
+     {
+      "text": "Badische Landesbibliothek",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 3390
   },
   "c4dt:0": {
    "id": "c4dt:0",
@@ -13834,6 +14201,91 @@
    "error": "",
    "elapsedMs": 1336
   },
+  "chebi-full:8": {
+   "id": "chebi-full:8",
+   "dataset": "chebi-full",
+   "index": 8,
+   "view": "table",
+   "ok": true,
+   "qmeta": "6 row(s) | 40 range req · 19.9 MB of 151.9 MB fetched (incl. opening the file) · 19.6 MB cached this session · 30270 ms · SERVICE files: 6 range req · 1.1 MB",
+   "count": 6,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "Term",
+     "var": "term"
+    },
+    {
+     "label": "Label",
+     "var": "label"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "http://purl.obolibrary.org/obo/BFO_0000015",
+      "media": false
+     },
+     {
+      "text": "process @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://purl.obolibrary.org/obo/BFO_0000015",
+      "media": false
+     },
+     {
+      "text": "process",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://purl.obolibrary.org/obo/CHEBI_15377",
+      "media": false
+     },
+     {
+      "text": "water",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://purl.obolibrary.org/obo/CHEBI_23367",
+      "media": false
+     },
+     {
+      "text": "molecular entity",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://purl.obolibrary.org/obo/CHEBI_27732",
+      "media": false
+     },
+     {
+      "text": "caffeine",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://purl.obolibrary.org/obo/CHMO_0000228",
+      "media": false
+     },
+     {
+      "text": "spectroscopy",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 30313
+  },
   "chemotion:0": {
    "id": "chemotion:0",
    "dataset": "chemotion",
@@ -14686,6 +15138,91 @@
    "error": "",
    "elapsedMs": 2074
   },
+  "chemotion:8": {
+   "id": "chemotion:8",
+   "dataset": "chemotion",
+   "index": 8,
+   "view": "table",
+   "ok": true,
+   "qmeta": "6 row(s) | 16 range req · 22.1 MB of 7.1 MB fetched (incl. opening the file) · 820.9 KB cached this session · 8007 ms · SERVICE files: 6 range req · 13.1 MB",
+   "count": 6,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "Term",
+     "var": "term"
+    },
+    {
+     "label": "Label",
+     "var": "label"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "http://purl.obolibrary.org/obo/BFO_0000015",
+      "media": false
+     },
+     {
+      "text": "process @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://purl.obolibrary.org/obo/BFO_0000015",
+      "media": false
+     },
+     {
+      "text": "process",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://purl.obolibrary.org/obo/CHEBI_15377",
+      "media": false
+     },
+     {
+      "text": "water",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://purl.obolibrary.org/obo/CHEBI_23367",
+      "media": false
+     },
+     {
+      "text": "molecular entity",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://purl.obolibrary.org/obo/CHEBI_27732",
+      "media": false
+     },
+     {
+      "text": "caffeine",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://purl.obolibrary.org/obo/CHMO_0000228",
+      "media": false
+     },
+     {
+      "text": "spectroscopy",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 8041
+  },
   "cordis:0": {
    "id": "cordis:0",
    "dataset": "cordis",
@@ -15460,6 +15997,147 @@
    "banner": "",
    "error": "",
    "elapsedMs": 1833
+  },
+  "crossref-citations:5": {
+   "id": "crossref-citations:5",
+   "dataset": "crossref-citations",
+   "index": 5,
+   "view": "table",
+   "ok": true,
+   "qmeta": "50 row(s) | 40 range req · 19.5 MB of 31.54 GB fetched (incl. opening the file) · 19.1 MB cached this session · 222933 ms · SERVICE files: 287 range req · 255.9 MB",
+   "count": 50,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "Citing work",
+     "var": "citing"
+    },
+    {
+     "label": "Journal",
+     "var": "journal"
+    },
+    {
+     "label": "Year",
+     "var": "year"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "https://doi.org/10.1002/14356007.w22_w01",
+      "media": false
+     },
+     {
+      "text": "Ullmann's Encyclopedia of Industrial Chemistry",
+      "media": false
+     },
+     {
+      "text": "2023",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://doi.org/10.1002/9780470027318.a9776",
+      "media": false
+     },
+     {
+      "text": "Encyclopedia of Analytical Chemistry",
+      "media": false
+     },
+     {
+      "text": "2022",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://doi.org/10.1002/9780470034590.emrstm1521",
+      "media": false
+     },
+     {
+      "text": "eMagRes",
+      "media": false
+     },
+     {
+      "text": "2016",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://doi.org/10.1002/9781119477099.ch3",
+      "media": false
+     },
+     {
+      "text": "Fluorescent Nanodiamonds",
+      "media": false
+     },
+     {
+      "text": "2018",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://doi.org/10.1002/adfm.201403653",
+      "media": false
+     },
+     {
+      "text": "Advanced Functional Materials",
+      "media": false
+     },
+     {
+      "text": "2014",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://doi.org/10.1002/adfm.201500176",
+      "media": false
+     },
+     {
+      "text": "Advanced Functional Materials",
+      "media": false
+     },
+     {
+      "text": "2015",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://doi.org/10.1002/adfm.201702706",
+      "media": false
+     },
+     {
+      "text": "Advanced Functional Materials",
+      "media": false
+     },
+     {
+      "text": "2017",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://doi.org/10.1002/adfm.201706286",
+      "media": false
+     },
+     {
+      "text": "Advanced Functional Materials",
+      "media": false
+     },
+     {
+      "text": "2018",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 222965
   },
   "crossref:0": {
    "id": "crossref:0",
@@ -28707,6 +29385,127 @@
    "error": "",
    "elapsedMs": 44
   },
+  "fuero_juzgo:10": {
+   "id": "fuero_juzgo:10",
+   "dataset": "fuero_juzgo",
+   "index": 10,
+   "view": "table",
+   "ok": true,
+   "qmeta": "15 row(s) | 8 range req · 628.9 KB of 78.6 KB fetched (incl. opening the file) · 78.6 KB cached this session · 3148 ms",
+   "count": 15,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "Holding library",
+     "var": "library"
+    },
+    {
+     "label": "Country (via Wikidata)",
+     "var": "country"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "Det Kongelige Bibliotek (Biblioteca Real de Dinamarca) @es",
+      "media": false
+     },
+     {
+      "text": "Denmark @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Bibliothèque nationale de France @es",
+      "media": false
+     },
+     {
+      "text": "France @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Bayerische Staatsbibliothek @es",
+      "media": false
+     },
+     {
+      "text": "Germany @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Biblioteca Nacional de Portugal @es",
+      "media": false
+     },
+     {
+      "text": "Portugal @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Real Academia Española @es",
+      "media": false
+     },
+     {
+      "text": "Spain @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Archivo Municipal de Murcia @es",
+      "media": false
+     },
+     {
+      "text": "Spain @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Fundación Bartolomé March @es",
+      "media": false
+     },
+     {
+      "text": "Spain @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Museo do Pobo Galego (fondo Blanco Cicerón) @es",
+      "media": false
+     },
+     {
+      "text": "Spain @en",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 3188
+  },
+  "fuero_juzgo:11": {
+   "id": "fuero_juzgo:11",
+   "dataset": "fuero_juzgo",
+   "index": 11,
+   "view": "map",
+   "ok": true,
+   "qmeta": "13 mapped feature(s) | 0 range req · 0 B of 78.6 KB fetched — 0 new bytes, all served from this session's cache (78.6 KB) · 354 ms",
+   "count": null,
+   "unit": "",
+   "columns": [],
+   "rows": [],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 373,
+   "shot": "web/preview/shots/fuero_juzgo-11.png"
+  },
   "fuero_juzgo:2": {
    "id": "fuero_juzgo:2",
    "dataset": "fuero_juzgo",
@@ -34567,6 +35366,219 @@
    "banner": "",
    "error": "",
    "elapsedMs": 77648
+  },
+  "gharchive-2026-06:7": {
+   "id": "gharchive-2026-06:7",
+   "dataset": "gharchive-2026-06",
+   "index": 7,
+   "view": "table",
+   "ok": true,
+   "qmeta": "25 row(s) | 332 range req · 25.6 MB of 5.99 GB fetched (incl. opening the file) · 25.2 MB cached this session · 142759 ms · SERVICE files: 73 range req · 30.9 MB",
+   "count": 25,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "Year",
+     "var": "year"
+    },
+    {
+     "label": "Month",
+     "var": "month"
+    },
+    {
+     "label": "Repository",
+     "var": "repo"
+    },
+    {
+     "label": "Events",
+     "var": "events"
+    },
+    {
+     "label": "Event kinds",
+     "var": "kinds"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "2025",
+      "media": false
+     },
+     {
+      "text": "7",
+      "media": false
+     },
+     {
+      "text": "https://github.com/Imaging-Plaza/git-metadata-extractor",
+      "media": false
+     },
+     {
+      "text": "10",
+      "media": false
+     },
+     {
+      "text": "3",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "2025",
+      "media": false
+     },
+     {
+      "text": "7",
+      "media": false
+     },
+     {
+      "text": "https://github.com/sdsc-ordes/open-pulse-graph-classifier",
+      "media": false
+     },
+     {
+      "text": "9",
+      "media": false
+     },
+     {
+      "text": "2",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "2025",
+      "media": false
+     },
+     {
+      "text": "7",
+      "media": false
+     },
+     {
+      "text": "https://github.com/sdsc-ordes/imaging-plaza-webapp",
+      "media": false
+     },
+     {
+      "text": "5",
+      "media": false
+     },
+     {
+      "text": "3",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "2025",
+      "media": false
+     },
+     {
+      "text": "7",
+      "media": false
+     },
+     {
+      "text": "https://github.com/sdsc-ordes/didc-pdf-parser",
+      "media": false
+     },
+     {
+      "text": "5",
+      "media": false
+     },
+     {
+      "text": "3",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "2025",
+      "media": false
+     },
+     {
+      "text": "7",
+      "media": false
+     },
+     {
+      "text": "https://github.com/learn2phoenix/CSD",
+      "media": false
+     },
+     {
+      "text": "2",
+      "media": false
+     },
+     {
+      "text": "2",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "2025",
+      "media": false
+     },
+     {
+      "text": "7",
+      "media": false
+     },
+     {
+      "text": "https://github.com/caviri/caviri",
+      "media": false
+     },
+     {
+      "text": "1",
+      "media": false
+     },
+     {
+      "text": "1",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "2025",
+      "media": false
+     },
+     {
+      "text": "7",
+      "media": false
+     },
+     {
+      "text": "https://github.com/google-deepmind/concordia",
+      "media": false
+     },
+     {
+      "text": "1",
+      "media": false
+     },
+     {
+      "text": "1",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "2025",
+      "media": false
+     },
+     {
+      "text": "7",
+      "media": false
+     },
+     {
+      "text": "https://github.com/caviri/CSD",
+      "media": false
+     },
+     {
+      "text": "1",
+      "media": false
+     },
+     {
+      "text": "1",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 142791
   },
   "gharchive:0": {
    "id": "gharchive:0",
@@ -45393,6 +46405,216 @@
    "error": "",
    "elapsedMs": 23
   },
+  "mira:12": {
+   "id": "mira:12",
+   "dataset": "mira",
+   "index": 12,
+   "view": "table",
+   "ok": true,
+   "qmeta": "40 row(s) | 8 range req · 885.4 KB of 110.7 KB fetched (incl. opening the file) · 110.7 KB cached this session · 4583 ms",
+   "count": 40,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "Person",
+     "var": "person"
+    },
+    {
+     "label": "Occupation",
+     "var": "occupation"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "writer @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "archbishop @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "Catholic bishop @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "Catholic priest @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "polymath @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "historian @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "musicologist @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "music theorist @en",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 4624
+  },
+  "mira:13": {
+   "id": "mira:13",
+   "dataset": "mira",
+   "index": 13,
+   "view": "table",
+   "ok": true,
+   "qmeta": "40 row(s) | 0 range req · 0 B of 110.7 KB fetched — 0 new bytes, all served from this session's cache (110.7 KB) · 1770 ms · SERVICE files: 2 range req · 30.1 KB",
+   "count": 40,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "Person",
+     "var": "person"
+    },
+    {
+     "label": "Occupation",
+     "var": "occupation"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "writer @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "archbishop @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "Catholic bishop @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "Catholic priest @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "polymath @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "historian @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "philosopher @en",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Isidore",
+      "media": false
+     },
+     {
+      "text": "music theorist @en",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 1788
+  },
   "mira:2": {
    "id": "mira:2",
    "dataset": "mira",
@@ -51501,6 +52723,147 @@
    "banner": "",
    "error": "",
    "elapsedMs": 503
+  },
+  "nidm:5": {
+   "id": "nidm:5",
+   "dataset": "nidm",
+   "index": 5,
+   "view": "table",
+   "ok": true,
+   "qmeta": "29 row(s) | 8 range req · 503.1 KB of 62.9 KB fetched (incl. opening the file) · 62.9 KB cached this session · 341 ms · SERVICE files: 4 range req · 199.6 KB",
+   "count": 29,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "V2",
+     "var": "v2"
+    },
+    {
+     "label": "Ontoneurolog Def",
+     "var": "ontoneurologDef"
+    },
+    {
+     "label": "Nidm Def",
+     "var": "nidmDef"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "http://www.irisa.fr/visages/team/farooq/ontologies/instrument-owl-lite.owl#neuropsychological...",
+      "media": false
+     },
+     {
+      "text": "\"Neuropsychological assessment is a method of examining the brain by studying its behavioural product. Sinc...",
+      "media": false
+     },
+     {
+      "text": "\"Neuropsychological assessment is a method of examining the brain by studying its behavioural product. Sinc...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://www.irisa.fr/visages/team/farooq/ontologies/instrument-owl-lite.owl#psychological-test",
+      "media": false
+     },
+     {
+      "text": "\"[…] psychological assessment […] involves the intensive study of behavior by means of interviews and stand...",
+      "media": false
+     },
+     {
+      "text": "\"[...] psychological assessment [...] involves the intensive study of behavior by means of interviews and s...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://www.irisa.fr/visages/team/farooq/ontologies/instrument-owl-lite.owl#raw-score",
+      "media": false
+     },
+     {
+      "text": "(M.D. Lezak et al., 2004): “The raw score is the simple sum of correct answers or correct answers minus a p...",
+      "media": false
+     },
+     {
+      "text": "(M.D. Lezak et al., 2004): “The raw score is the simple sum of correct answers or correct answers minus a p...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://www.irisa.fr/visages/team/farooq/ontologies/instrument-owl-lite.owl#behavioural-instru...",
+      "media": false
+     },
+     {
+      "text": "A BEHAVIOURAL INSTRUMENT explores the subject's behavior and provides normative data and consistent measure...",
+      "media": false
+     },
+     {
+      "text": "A BEHAVIOURAL INSTRUMENT explores the subject's behavior and provides normative data and consistent measure...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://www.irisa.fr/visages/team/farooq/ontologies/instrument-owl-lite.owl#bi-coded-scale-item",
+      "media": false
+     },
+     {
+      "text": "A BI-CODED SCALE ITEM refers both to a qualitative value of the measured QUALITY associated to a quantitati...",
+      "media": false
+     },
+     {
+      "text": "A BI-CODED SCALE ITEM refers both to a qualitative value of the measured QUALITY associated to a quantitati...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://www.irisa.fr/visages/team/farooq/ontologies/instrument-owl-lite.owl#coded-variable",
+      "media": false
+     },
+     {
+      "text": "A CODED VARIABLE is an INSTRUMENT VARIABLE which is associated to a SCALE. The CODED VARIABLE measures a QU...",
+      "media": false
+     },
+     {
+      "text": "A CODED VARIABLE is an INSTRUMENT VARIABLE which is associated to a SCALE. The CODED VARIABLE measures a QU...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://www.irisa.fr/visages/team/farooq/ontologies/instrument-owl-lite.owl#numerical-variable",
+      "media": false
+     },
+     {
+      "text": "A NUMERICAL VARIABLE is an INSTRUMENT VARIABLE which measures a QUALITY which has for quales (during a TIME...",
+      "media": false
+     },
+     {
+      "text": "A NUMERICAL VARIABLE is an INSTRUMENT VARIABLE which measures a QUALITY which has for quales (during a TIME...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://www.irisa.fr/visages/team/farooq/ontologies/instrument-owl-lite.owl#qualitative-scale-...",
+      "media": false
+     },
+     {
+      "text": "A QUALITATIVE SCALE ITEM refers to a qualitative value of the measured QUALITY. Each QUALITATIVE SCALE ITEM...",
+      "media": false
+     },
+     {
+      "text": "A QUALITATIVE SCALE ITEM refers to a qualitative value of the measured QUALITY. Each QUALITATIVE SCALE ITEM...",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 374
   },
   "nomisma:0": {
    "id": "nomisma:0",
@@ -57963,6 +59326,255 @@
    "error": "",
    "elapsedMs": 62763
   },
+  "orcid:5": {
+   "id": "orcid:5",
+   "dataset": "orcid",
+   "index": 5,
+   "view": "table",
+   "ok": true,
+   "qmeta": "50 row(s) | 168 range req · 92.5 MB of 16.18 GB fetched (incl. opening the file) · 92.1 MB cached this session · 139886 ms · SERVICE files: 6 range req · 1.6 MB",
+   "count": 50,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "ORCID",
+     "var": "person"
+    },
+    {
+     "label": "Researcher",
+     "var": "name"
+    },
+    {
+     "label": "Role",
+     "var": "role"
+    },
+    {
+     "label": "Organization (ror.rete)",
+     "var": "orgName"
+    },
+    {
+     "label": "City (ror.rete)",
+     "var": "city"
+    },
+    {
+     "label": "Country (ror.rete)",
+     "var": "country"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "https://orcid.org/0000-0001-5013-6844",
+      "media": false
+     },
+     {
+      "text": "Pierre Carbonez",
+      "media": false
+     },
+     {
+      "text": "Head Dosimetry and Calibration Services",
+      "media": false
+     },
+     {
+      "text": "European Organization for Nuclear Research",
+      "media": false
+     },
+     {
+      "text": "Geneva",
+      "media": false
+     },
+     {
+      "text": "Switzerland",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://orcid.org/0000-0001-5068-5499",
+      "media": false
+     },
+     {
+      "text": "Viktoriia Vlasenko",
+      "media": false
+     },
+     {
+      "text": "Software Engineer",
+      "media": false
+     },
+     {
+      "text": "European Organization for Nuclear Research",
+      "media": false
+     },
+     {
+      "text": "Geneva",
+      "media": false
+     },
+     {
+      "text": "Switzerland",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://orcid.org/0000-0001-5196-8327",
+      "media": false
+     },
+     {
+      "text": "Driss Benchekroun",
+      "media": false
+     },
+     {
+      "text": "USER",
+      "media": false
+     },
+     {
+      "text": "European Organization for Nuclear Research",
+      "media": false
+     },
+     {
+      "text": "Geneva",
+      "media": false
+     },
+     {
+      "text": "Switzerland",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://orcid.org/0000-0001-5245-8441",
+      "media": false
+     },
+     {
+      "text": "Federico Ronchetti",
+      "media": false
+     },
+     {
+      "text": "Applied physicist",
+      "media": false
+     },
+     {
+      "text": "European Organization for Nuclear Research",
+      "media": false
+     },
+     {
+      "text": "Geneva",
+      "media": false
+     },
+     {
+      "text": "Switzerland",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://orcid.org/0000-0001-5306-361X",
+      "media": false
+     },
+     {
+      "text": "Davide Bozzato",
+      "media": false
+     },
+     {
+      "text": "Doctoral researcher",
+      "media": false
+     },
+     {
+      "text": "European Organization for Nuclear Research",
+      "media": false
+     },
+     {
+      "text": "Geneva",
+      "media": false
+     },
+     {
+      "text": "Switzerland",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://orcid.org/0000-0001-5306-361X",
+      "media": false
+     },
+     {
+      "text": "Davide Bozzato",
+      "media": false
+     },
+     {
+      "text": "Technical student",
+      "media": false
+     },
+     {
+      "text": "European Organization for Nuclear Research",
+      "media": false
+     },
+     {
+      "text": "Geneva",
+      "media": false
+     },
+     {
+      "text": "Switzerland",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://orcid.org/0000-0001-5306-361X",
+      "media": false
+     },
+     {
+      "text": "Davide Bozzato",
+      "media": false
+     },
+     {
+      "text": "Radiation Protection Physicist",
+      "media": false
+     },
+     {
+      "text": "European Organization for Nuclear Research",
+      "media": false
+     },
+     {
+      "text": "Geneva",
+      "media": false
+     },
+     {
+      "text": "Switzerland",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "https://orcid.org/0000-0001-5393-2205",
+      "media": false
+     },
+     {
+      "text": "Chiara Caprini",
+      "media": false
+     },
+     {
+      "text": "Staff",
+      "media": false
+     },
+     {
+      "text": "European Organization for Nuclear Research",
+      "media": false
+     },
+     {
+      "text": "Geneva",
+      "media": false
+     },
+     {
+      "text": "Switzerland",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 139919
+  },
   "orkg:0": {
    "id": "orkg:0",
    "dataset": "orkg",
@@ -59668,6 +61280,111 @@
    "banner": "",
    "error": "",
    "elapsedMs": 2884
+  },
+  "oss-github-benchmark:8": {
+   "id": "oss-github-benchmark:8",
+   "dataset": "oss-github-benchmark",
+   "index": 8,
+   "view": "table",
+   "ok": true,
+   "qmeta": "53 row(s) | 15 range req · 3.9 MB of 29.8 MB fetched (incl. opening the file) · 3.6 MB cached this session · 4283 ms · SERVICE files: 16 range req · 4.9 MB",
+   "count": 53,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "Property",
+     "var": "p"
+    },
+    {
+     "label": "Value",
+     "var": "o"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "http://schema.org/author",
+      "media": false
+     },
+     {
+      "text": "https://github.com/adynathos",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://schema.org/dateCreated",
+      "media": false
+     },
+     {
+      "text": "2019-08-12T16:50:18Z",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://schema.org/dateCreated",
+      "media": false
+     },
+     {
+      "text": "2019-08-12T16:50:18+00:00",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://schema.org/dateModified",
+      "media": false
+     },
+     {
+      "text": "2024-05-25T02:29:30Z",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://schema.org/description",
+      "media": false
+     },
+     {
+      "text": "Detecting the Unexpected via Image Resynthesis",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://schema.org/identifier",
+      "media": false
+     },
+     {
+      "text": "d7fdf5da-7844-4e4a-a50a-f96238f4eefc",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://schema.org/name",
+      "media": false
+     },
+     {
+      "text": "detecting-the-unexpected",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "http://schema.org/programmingLanguage",
+      "media": false
+     },
+     {
+      "text": "Python",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 4319
   },
   "peirce:0": {
    "id": "peirce:0",
@@ -63665,6 +65382,255 @@
    "banner": "",
    "error": "",
    "elapsedMs": 194080
+  },
+  "ror:5": {
+   "id": "ror:5",
+   "dataset": "ror",
+   "index": 5,
+   "view": "table",
+   "ok": true,
+   "qmeta": "50 row(s) | 17 range req · 4.3 MB of 29.3 MB fetched (incl. opening the file) · 3.9 MB cached this session · 28364 ms · SERVICE files: 94 range req · 55.6 MB",
+   "count": 50,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "Organization",
+     "var": "orgName"
+    },
+    {
+     "label": "City",
+     "var": "city"
+    },
+    {
+     "label": "ORCID (orcid.rete)",
+     "var": "person"
+    },
+    {
+     "label": "Researcher (orcid.rete)",
+     "var": "name"
+    },
+    {
+     "label": "Role (orcid.rete)",
+     "var": "role"
+    },
+    {
+     "label": "Since (orcid.rete)",
+     "var": "start"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "École Polytechnique Fédérale de Lausanne",
+      "media": false
+     },
+     {
+      "text": "Lausanne",
+      "media": false
+     },
+     {
+      "text": "https://orcid.org/0000-0001-5000-0963",
+      "media": false
+     },
+     {
+      "text": "Christeena Mathew",
+      "media": false
+     },
+     {
+      "text": "Doctoral student",
+      "media": false
+     },
+     {
+      "text": "2022",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "École Polytechnique Fédérale de Lausanne",
+      "media": false
+     },
+     {
+      "text": "Lausanne",
+      "media": false
+     },
+     {
+      "text": "https://orcid.org/0000-0001-5000-0963",
+      "media": false
+     },
+     {
+      "text": "Christeena Mathew",
+      "media": false
+     },
+     {
+      "text": "Best poster prize award 2024",
+      "media": false
+     },
+     {
+      "text": "2024",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "École Polytechnique Fédérale de Lausanne",
+      "media": false
+     },
+     {
+      "text": "Lausanne",
+      "media": false
+     },
+     {
+      "text": "https://orcid.org/0000-0001-5017-2546",
+      "media": false
+     },
+     {
+      "text": "Werner Herr",
+      "media": false
+     },
+     {
+      "text": "Collaborator",
+      "media": false
+     },
+     {
+      "text": "2020",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "École Polytechnique Fédérale de Lausanne",
+      "media": false
+     },
+     {
+      "text": "Lausanne",
+      "media": false
+     },
+     {
+      "text": "https://orcid.org/0000-0001-5050-319X",
+      "media": false
+     },
+     {
+      "text": "Soheil Gholami",
+      "media": false
+     },
+     {
+      "text": "Postdoctoral researcher",
+      "media": false
+     },
+     {
+      "text": "2022",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "École Polytechnique Fédérale de Lausanne",
+      "media": false
+     },
+     {
+      "text": "Lausanne",
+      "media": false
+     },
+     {
+      "text": "https://orcid.org/0000-0001-5052-5700",
+      "media": false
+     },
+     {
+      "text": "João Pedro Assunção",
+      "media": false
+     },
+     {
+      "text": "PhD",
+      "media": false
+     },
+     {
+      "text": "2024",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "École Polytechnique Fédérale de Lausanne",
+      "media": false
+     },
+     {
+      "text": "Lausanne",
+      "media": false
+     },
+     {
+      "text": "https://orcid.org/0000-0001-5074-8760",
+      "media": false
+     },
+     {
+      "text": "Manuel Carminati",
+      "media": false
+     },
+     {
+      "text": "Postdoc",
+      "media": false
+     },
+     {
+      "text": "2023",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "École Polytechnique Fédérale de Lausanne",
+      "media": false
+     },
+     {
+      "text": "Lausanne",
+      "media": false
+     },
+     {
+      "text": "https://orcid.org/0000-0001-5106-8687",
+      "media": false
+     },
+     {
+      "text": "Sundar Naganathan",
+      "media": false
+     },
+     {
+      "text": "Postdoctoral fellow",
+      "media": false
+     },
+     {
+      "text": "2017",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "École Polytechnique Fédérale de Lausanne",
+      "media": false
+     },
+     {
+      "text": "Lausanne",
+      "media": false
+     },
+     {
+      "text": "https://orcid.org/0000-0001-5120-9750",
+      "media": false
+     },
+     {
+      "text": "Adrien Doerig",
+      "media": false
+     },
+     {
+      "text": "Outstanding thesis",
+      "media": false
+     },
+     {
+      "text": "2020",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 28398
   },
   "scholar-noisy:0": {
    "id": "scholar-noisy:0",
@@ -71914,6 +73880,219 @@
    "banner": "",
    "error": "",
    "elapsedMs": 4274
+  },
+  "ustc:8": {
+   "id": "ustc:8",
+   "dataset": "ustc",
+   "index": 8,
+   "view": "table",
+   "ok": true,
+   "qmeta": "25 row(s) | 17 range req · 4.8 MB of 1.0 MB fetched (incl. opening the file) · 366.9 KB cached this session · 4203 ms · SERVICE files: 11 range req · 6.4 MB",
+   "count": 25,
+   "unit": "row",
+   "columns": [
+    {
+     "label": "Cover",
+     "var": "cover"
+    },
+    {
+     "label": "Title",
+     "var": "title"
+    },
+    {
+     "label": "Imprint",
+     "var": "imprint"
+    },
+    {
+     "label": "Place",
+     "var": "place"
+    },
+    {
+     "label": "Summary",
+     "var": "summary"
+    }
+   ],
+   "rows": [
+    [
+     {
+      "text": "Open image ↗",
+      "media": true
+     },
+     {
+      "text": "Het merch der zielen, oft Van volcomenheyt alder deuchden: een seer innich ende devoot boecxken, waer in me...",
+      "media": false
+     },
+     {
+      "text": "Antwerpen, Hendrick I Aertssens, 1634",
+      "media": false
+     },
+     {
+      "text": "Antwerpen",
+      "media": false
+     },
+     {
+      "text": "Het merch der zielen (\"The Marrow of Souls\") is a devotional treatise attributed to Johannes Tauler, a 14th...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Open image ↗",
+      "media": true
+     },
+     {
+      "text": "t Nieuwe Jerusalem vertoont in een t'samenspreeckinghe tusschen Christum ende Mariam",
+      "media": false
+     },
+     {
+      "text": "Dordrecht, for François Boels [Hendrick van Esch], 1645",
+      "media": false
+     },
+     {
+      "text": "Dordrecht",
+      "media": false
+     },
+     {
+      "text": "'t Nieuwe Jerusalem (The New Jerusalem) is a devotional dialogue written by Willem Teellinck, a Dutch Refor...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Open image ↗",
+      "media": true
+     },
+     {
+      "text": "De kleyne chirurgie",
+      "media": false
+     },
+     {
+      "text": "Utrecht, Amelis Janssz van Paddenburgh, 1629",
+      "media": false
+     },
+     {
+      "text": "Utrecht",
+      "media": false
+     },
+     {
+      "text": "De kleyne chirurgie ende 't gast-huys boeck (The Small Surgery and the Hospital Book) is a medical treatise...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Open image ↗",
+      "media": true
+     },
+     {
+      "text": "David Ioris, wt Hollandt des eertz-ketters waerachtighe historie",
+      "media": false
+     },
+     {
+      "text": "Delf, Ghedruckt by Jan Andriesz, 1603",
+      "media": false
+     },
+     {
+      "text": "Delft",
+      "media": false
+     },
+     {
+      "text": "David Joris wt Hollandt des eertz-ketters waerachtighe historie (The True History of the Arch-Heretic David...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Open image ↗",
+      "media": true
+     },
+     {
+      "text": "Af-beeldingen van sommighe in Godts-woort ervarene mannen, die bestreden hebben den roomschen antichrist",
+      "media": false
+     },
+     {
+      "text": "Den Haag, Beuckel Cornelisz Nieulandt, 1603",
+      "media": false
+     },
+     {
+      "text": "Den Haag",
+      "media": false
+     },
+     {
+      "text": "Af-beeldingen van sommighe in Godts-woort ervarene mannen (Portraits of Men Learned in the Word of God) is ...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Open image ↗",
+      "media": true
+     },
+     {
+      "text": "Sleutel der devotie: ons openende de deure des hemels",
+      "media": false
+     },
+     {
+      "text": "Amsterdam, Jan Evertsz II Cloppenburgh, 1624",
+      "media": false
+     },
+     {
+      "text": "Amsterdam",
+      "media": false
+     },
+     {
+      "text": "Sleutel der devotie (Key of Devotion) is a four-volume devotional treatise by Willem Teellinck, a 17th-cent...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Open image ↗",
+      "media": true
+     },
+     {
+      "text": "De resurrectione mortuorum libri III",
+      "media": false
+     },
+     {
+      "text": "Amsterdam, typ. and sumptibus Menasseh Ben Israel, 1636",
+      "media": false
+     },
+     {
+      "text": "Amsterdam",
+      "media": false
+     },
+     {
+      "text": "De resurrectione mortuorum libri III (Three Books on the Resurrection of the Dead) is a theological treatis...",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Open image ↗",
+      "media": true
+     },
+     {
+      "text": "Het derde boeck des auteurs zynde hooge ende diepe gronden van't drievoudigh leven des menschen",
+      "media": false
+     },
+     {
+      "text": "s.l. (Northern Netherlands), s.n., [1636]",
+      "media": false
+     },
+     {
+      "text": "s.l. (Northern Netherlands)",
+      "media": false
+     },
+     {
+      "text": "Het derde boeck des auteurs, zynde hooge ende diepe gronden van 't drievoudigh leven des menschen (The Thir...",
+      "media": false
+     }
+    ]
+   ],
+   "banner": "",
+   "error": "",
+   "elapsedMs": 4245
   },
   "vidy:0": {
    "id": "vidy:0",

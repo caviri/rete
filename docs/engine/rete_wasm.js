@@ -776,9 +776,10 @@ export class QuadCursor {
      * How [`next_nquads`](Self::next_nquads) spells a quoted triple — the
      * values of `rete export --quoted-triple-syntax`:
      *
-     * - `"rdf-star"` (or `""`; the cursor's initial state): `<<s p o>>`, the
-     *   stored token, verbatim — what this cursor always wrote.
-     * - `"rdf12"`: the RDF 1.2 triple term `<<( s p o )>>`, nested terms too,
+     * - `"rdf-star"`: `<<s p o>>`, the stored token, verbatim — what this cursor
+     *   wrote before 0.8.
+     * - `"rdf12"` (or `""`; the cursor's initial state, as in `rete export`):
+     *   the RDF 1.2 triple term `<<( s p o )>>`, nested terms too,
      *   which current RDF 1.2 parsers (Oxigraph 0.5, Jena 5) load. RDF 1.2
      *   admits a triple term in object position only, so a quoted triple in a
      *   statement's subject/predicate (or in another's subject) makes the next
@@ -1391,8 +1392,12 @@ export class RemoteGraph {
         }
     }
     /**
-     * `{ fileLength, bytes, requests, base }` — CUMULATIVE physical fetches
-     * since this session opened. The worker diffs successive calls to report a
+     * `{ fileLength, bytes, requests, base, serviceBytes, serviceRequests }` —
+     * CUMULATIVE physical fetches
+     * since this session opened. `serviceBytes` and `serviceRequests` are what
+     * the `.rete` files opened for `SERVICE` blocks have read (every file this
+     * instance opened, not only this session's); `bytes` and `requests` are
+     * the graph itself. The worker diffs successive calls to report a
      * single query's traffic (a fully cached re-run adds ~0). `fileLength` is
      * the **graph's** length and `base` the byte offset it starts at: `0` for an
      * ordinary `.rete`, and the size of the HTML shell for a polyglot file.

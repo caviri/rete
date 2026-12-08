@@ -179,6 +179,19 @@ pub fn parse_sparql_json_results(body: &str) -> Result<Vec<Binding>, String> {
 /// doesn't recognize (the binding is then treated as unbound — never a panic).
 fn json_term_token(term: &serde_json::Value) -> Option<String> {
     let ty = term.get("type")?.as_str()?;
+    // SPARQL 1.2 results: a triple term is `{"type":"triple","value":{"subject":…,
+    // "predicate":…,"object":…}}`, each part a term of its own; rete stores it
+    // as the token `<<s p o>>`.
+    if ty == "triple" {
+        let v = term.get("value")?;
+        let part = |k: &str| json_term_token(v.get(k)?);
+        return Some(format!(
+            "<<{} {} {}>>",
+            part("subject")?,
+            part("predicate")?,
+            part("object")?
+        ));
+    }
     let value = term.get("value")?.as_str()?;
     match ty {
         "uri" => Some(format!("<{value}>")),
@@ -192,6 +205,14 @@ fn json_term_token(term: &serde_json::Value) -> Option<String> {
             if let Some(lang) = term.get("xml:lang").and_then(|l| l.as_str()) {
                 tok.push('@');
                 tok.push_str(lang);
+                // SPARQL 1.2: the base direction is a member of its own
+                // (`"its:dir"`); the stored token spells it `lang--dir`.
+                if let Some(dir) = term.get("its:dir").and_then(|d| d.as_str()) {
+                    if !lang.contains("--") {
+                        tok.push_str("--");
+                        tok.push_str(dir);
+                    }
+                }
             } else if let Some(dt) = term.get("datatype").and_then(|d| d.as_str()) {
                 // xsd:string is the simple-literal datatype — keep the plain
                 // token so it joins with locally-ingested plain literals.
@@ -259,9 +280,17 @@ pub fn sparql_json_ask(boolean: bool) -> String {
 
 /// One N-Triples term token → its JSON result term. `None` for a malformed
 /// token (the binding is then omitted, never a panic).
-fn token_json_term(token: &str) -> Option<serde_json::Value> {
+pub fn token_json_term(token: &str) -> Option<serde_json::Value> {
     use crate::terms;
     use serde_json::json;
+    if terms::is_quoted_triple(token) {
+        let (s, p, o) = crate::ingest::quoted_triple_parts(token)?;
+        return Some(json!({ "type": "triple", "value": {
+            "subject": token_json_term(&s)?,
+            "predicate": token_json_term(&p)?,
+            "object": token_json_term(&o)?,
+        }}));
+    }
     if let Some(iri) = terms::iri_content(token) {
         return Some(json!({ "type": "uri", "value": iri }));
     }
@@ -272,7 +301,14 @@ fn token_json_term(token: &str) -> Option<serde_json::Value> {
         let value = terms::literal_lexical(token)?;
         let lang = terms::lang_tag(token)?;
         if !lang.is_empty() {
-            return Some(json!({ "type": "literal", "value": value, "xml:lang": lang }));
+            // SPARQL 1.2 results carry a base direction beside the tag:
+            // `"xml:lang": "ar", "its:dir": "rtl"`.
+            return Some(match terms::lang_dir(token) {
+                Some(dir) => json!({
+                    "type": "literal", "value": value, "xml:lang": lang, "its:dir": dir
+                }),
+                None => json!({ "type": "literal", "value": value, "xml:lang": lang }),
+            });
         }
         let dt = terms::literal_datatype(token)?;
         if dt == "http://www.w3.org/2001/XMLSchema#string" {
@@ -367,6 +403,46 @@ mod tests {
         assert!(parse_sparql_json_results(&sparql_json_ask(true))
             .unwrap()
             .is_empty());
+    }
+
+    /// SPARQL 1.2 results: a base direction is `"its:dir"` beside `"xml:lang"`
+    /// and a triple term is `{"type":"triple","value":{subject,predicate,object}}`;
+    /// both read back to the tokens rete stores.
+    #[test]
+    fn sparql12_terms_serialize_as_the_12_json_and_read_back() {
+        let dir = token_json_term("\"abc\"@ar--rtl").unwrap();
+        assert_eq!(
+            dir,
+            serde_json::json!({"type":"literal","value":"abc","xml:lang":"ar","its:dir":"rtl"})
+        );
+        let triple = token_json_term(
+            "<<<http://ex/a> <http://ex/b> <<<http://ex/c> <http://ex/d> \"x\"@en--ltr>>>>",
+        )
+        .unwrap();
+        assert_eq!(triple["type"], "triple");
+        assert_eq!(triple["value"]["subject"]["value"], "http://ex/a");
+        assert_eq!(triple["value"]["object"]["type"], "triple");
+        assert_eq!(
+            triple["value"]["object"]["value"]["object"],
+            serde_json::json!({"type":"literal","value":"x","xml:lang":"en","its:dir":"ltr"})
+        );
+        let vars = vec!["d".to_string(), "t".to_string()];
+        let sols = vec![binding_of(&[
+            ("d", "\"abc\"@ar--rtl"),
+            (
+                "t",
+                "<<<http://ex/a> <http://ex/b> <<<http://ex/c> <http://ex/d> \"x\"@en--ltr>>>>",
+            ),
+        ])];
+        let doc = sparql_json_results(&vars, &sols);
+        assert!(!doc.contains("ar--rtl"), "{doc}");
+        assert_eq!(parse_sparql_json_results(&doc).unwrap(), sols);
+        // A reader also takes the older spelling, `"xml:lang": "ar--rtl"`.
+        let old = r#"{"results":{"bindings":[{"d":{"type":"literal","value":"abc","xml:lang":"ar--rtl"}}]}}"#;
+        assert_eq!(
+            parse_sparql_json_results(old).unwrap(),
+            vec![binding_of(&[("d", "\"abc\"@ar--rtl")])]
+        );
     }
 
     fn binding_of(pairs: &[(&str, &str)]) -> Binding {

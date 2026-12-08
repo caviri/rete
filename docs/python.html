@@ -855,6 +855,12 @@ uses <code>&lt;&lt; s p o &gt;&gt;</code> and has no <code>VERSION</code> direct
 <pre><code class="language-python">g = rete.open(rete.build(ttl_text, "ttl"))
 rete.Builder().add_file("dump.trig", quoted_triple_syntax="rdf-star").run()
 </code></pre>
+<p><strong>Querying.</strong> <code>Graph.query()</code>, <code>query_raw()</code>, <code>query_df()</code>, <code>LocalGraph.update()</code> and
+<code>rete.federate()</code> read <code>&lt;&lt; s p o &gt;&gt;</code>, <code>~ r</code> and <code>{| … |}</code> as SPARQL 1.2 reifiers
+(sugar for <code>?r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code>, which is what a file built from RDF 1.2
+input holds). For a file built with <code>quoted_triple_syntax="rdf-star"</code>, pass
+<code>quoted_triple_syntax="rdf-star"</code> to the same calls, or start the query with
+<code>VERSION "1.1"</code>. <code>&lt;&lt;( s p o )&gt;&gt;</code> is a triple term under both.</p>
 <p><strong>Writing.</strong> <code>Graph.to_nquads()</code> spells a quoted triple as the RDF 1.2 triple
 term <code>&lt;&lt;( s p o )&gt;&gt;</code> by default, which Oxigraph/pyoxigraph 0.5 and Jena 5 load;
 <code>quoted_triple_syntax="rdf-star"</code> writes rete's stored <code>&lt;&lt;s p o&gt;&gt;</code>. RDF 1.2 has

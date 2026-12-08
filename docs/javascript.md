@@ -218,7 +218,9 @@ written as the RDF 1.2 triple term `<<( s p o )>>`, which Oxigraph 0.5 and
 Jena 5 load, and a subject-position one (no RDF 1.2 spelling) makes the stream
 throw; `"rdf-star"` writes rete's stored `<<s p o>>`. `card().signals.quoted_triples`
 says whether a file holds any, measured from its header on read, so files built
-before the signal existed answer it too. See [Interop](interop.md).
+before the signal existed answer it too. In a query, `<< s p o >>`, `~ r` and
+`{| … |}` are SPARQL 1.2 reifiers; for a file built with `"rdf-star"` start the
+query with `VERSION "1.1"`. See [Interop](interop.md).
 
 ## Comunica (and the RDF/JS ecosystem) {#comunica-and-the-rdfjs-ecosystem}
 

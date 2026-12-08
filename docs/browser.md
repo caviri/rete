@@ -268,8 +268,11 @@ re-fetches almost nothing. Two layers:
   use `RemoteGraph` for cross-query reuse.)
 
 `RemoteGraph.stats()` returns the session's cumulative `{ schemaVersion,
-fileLength, bytes, requests }`; the worker diffs successive calls to report one
-query's physical traffic versus the running session total.
+fileLength, bytes, requests, base, serviceBytes, serviceRequests }`; the worker
+diffs successive calls to report one query's physical traffic versus the running
+session total. `serviceBytes` and `serviceRequests` are what the `.rete` files
+named in `SERVICE` blocks have read, kept apart from the graph's own `bytes` and
+`requests`.
 
 - **Across reloads and sessions — an opt-in persistent range cache.** The
   playground's **Settings → Persist fetched ranges across reloads** toggle installs

@@ -36,7 +36,7 @@ distance — are covered by a focused set of GeoSPARQL functions; see
 | **Aggregation** | `GROUP BY`, `HAVING`, `COUNT`/`SUM`/`AVG`/`MIN`/`MAX` (incl. `COUNT(DISTINCT …)`) |
 | **Datasets** | `GRAPH <iri>` / `GRAPH ?g`, `FROM` (RDF-merge default graph), `FROM NAMED` (scope which graphs `GRAPH` sees); `EXISTS`, sub-`SELECT`s and `DESCRIBE` honor the active graph. The full-text index (`--text-index`) speeds up `FILTER(CONTAINS(…))` only where it covers the query — the default graph, or every graph with `--text-index-graphs all` — and only over literals: through `STR()` an IRI's text can match too, so `CONTAINS(STR(?o), …)` uses the index only where `?o` is provably a literal (`isLiteral(?o)`, a test on `LANG(?o)`/`DATATYPE(?o)`, or a constant predicate whose objects are all literals); everywhere else the filter scans, with the same rows. Plus an **opt-in, non-standard** [union default graph](#union-default-graph) mode for named-graph-heavy files. |
 | **Output** | SPARQL Results JSON (`--json`), with correct `uri`/`literal`/`bnode` typing, datatype, and `xml:lang`; literal values are properly unescaped |
-| **RDF-star** | Quoted triples `<< s p o >>` in subject/object position — ingest (N-Triples-star & Turtle-star), storage, and SPARQL-star: quoted-triple patterns (incl. inner variables `<< ?s :p ?o >>`) and the `isTRIPLE` / `TRIPLE` / `SUBJECT` / `PREDICATE` / `OBJECT` built-ins. See [below](#rdf-star). |
+| **RDF 1.2 and RDF-star** | Triple terms `<<( s p o )>>`, reifiers `<< s p o >>` / `~ r` / `{\| … \|}` (SPARQL 1.2 sugar for `?r rdf:reifies <<( s p o )>>`), base directions, `LANGDIR` / `hasLANG` / `hasLANGDIR` / `STRLANGDIR`, `isTRIPLE` / `TRIPLE` / `SUBJECT` / `PREDICATE` / `OBJECT`; RDF-star quoted triples with `VERSION "1.1"`. See [below](#rdf-star). |
 | **Reasoning (OWL 2 QL)** | Opt-in ontology-mediated answering by **query rewriting** — no materialization: `rdfs:subClassOf` / `subPropertyOf` hierarchy + `rdfs:domain` / `range` type inference, computed over the raw data. `rete sparql … --entail`, or the playground **🧠 Reason** toggle. See [below](#reasoning-owl-2-ql). |
 
 **`REGEX` and non-ASCII text.** A pattern without metacharacters is a substring
@@ -575,14 +575,22 @@ open `http(s)` files; a local file only by name, `--service-file IRI=PATH`
 `FileServices` with a `ReteOpener`, or registers open graphs under an IRI
 (`register`); Python has `g.query(q, services={iri: other})` and
 `g.register_service(iri, other)`. The browser opens `.rete` IRIs over its range
-reader (worker only); other IRIs are endpoints and are not probed.
+reader (worker only); other IRIs are endpoints and are not probed. In the
+[playground](federation.md#two-ways-the-sources-strip-or-service-in-the-query) a
+dataset held in memory runs such a query in that worker too, and a file that
+stops answering mid-query is an error, not fewer rows.
 
 ## RDF-star
 
-rete supports **RDF-star**: a *quoted triple* `<< s p o >>` may stand in the
-subject or object position of another triple, so you can make statements **about
-statements** — the natural home for provenance and annotation (who recorded a
-fact, when, with what confidence).
+rete stores statements **about statements** — the natural home for provenance
+and annotation (who recorded a fact, when, with what confidence) — and reads
+both ways of writing them. RDF 1.2 has a *triple term* `<<( s p o )>>` as the
+object of a statement, and a *reifier*, an ordinary node with
+`?r rdf:reifies <<( s p o )>>`. RDF-star has a *quoted triple* `<< s p o >>`
+as the subject or object of another triple. The stored token is the same for the
+triple term and the quoted triple, `<<s p o>>`; what differs is the data around
+it, and the query syntax that finds it (below). RDF 1.2 is the default
+everywhere.
 
 ```turtle
 :occ1 a :BarnSwallow .
@@ -605,10 +613,10 @@ shows it. Quoted triples round-trip losslessly through `rete export`, and
 RDF-star and a *reifier* under RDF 1.2, so `rete build` and `rete validate` take
 `--quoted-triple-syntax rdf12|rdf-star` (default `rdf12`) to say which. Under
 `rdf12` a reifier expands to `_:r rdf:reifies <<( s p o )>>` plus a statement
-about `_:r` — ordinary triples, queried with ordinary SPARQL, no `<< >>` pattern
-needed. That is the shape to write a query against if your source is RDF 1.2
-reification rather than RDF-star quoting; the two are different data models and
-rete stores whichever one the file actually contains. See
+about `_:r`: ordinary triples. A query takes the same flag and the same two
+values (below), so a file and the queries over it can both be RDF 1.2, or both
+RDF-star; the two are different data models and rete stores whichever one the
+file actually contains. See
 [`rete build`](cli.md#quoted-triple-syntax-on-input).
 
 **Export surface.** `rete export --format nq|ttl|trig` writes the ratified
@@ -620,33 +628,88 @@ which consumer takes which. RDF 1.2 places a triple term in *object position
 only*, so a subject-position quoted triple is refused by name under `rdf12`
 rather than written as something no parser accepts.
 
-**Query — SPARQL-star.** A quoted triple can appear in a query pattern, with
-constants or inner variables:
+**Query — SPARQL 1.2 (the default).** `<<( s p o )>>` is a **triple term**: a
+pattern for the statement itself, with constants or inner variables, in a
+pattern, `VALUES`, `BIND` or a `CONSTRUCT` template. It matches the stored
+token `<<s p o>>`, so it finds triple terms written in either surface:
 
 ```sparql
-# Who recorded that occ1 is a Barn Swallow?  (concrete quoted triple)
-SELECT ?who WHERE { << :occ1 a :BarnSwallow >> :recordedBy ?who }
-
-# Every recorded identification, with the sighting and species bound from the
-# quoted triple (inner variables):
-SELECT ?occ ?species ?who WHERE {
-  << ?occ a ?species >> :recordedBy ?who
-}
-
-# A quoted variable that is also bound by a regular pattern joins on it:
-SELECT ?who WHERE {
-  ?occ :place ?p .
-  << ?occ a ?species >> :recordedBy ?who     # ?occ unifies across both
-}
+SELECT ?s ?t WHERE { ?snapshot oc:inserted <<( ?s dcterms:title ?t )>> }
 ```
 
-**Built-in functions** inspect and construct quoted triples:
+`<< s p o >>` is a **reified triple**, and `~` and `{| … |}` name and annotate
+one. They are sugar for `?r rdf:reifies <<( s p o )>>`, the shape RDF 1.2 data
+has (a reifier is an ordinary node; a file built from RDF 1.2 input holds
+exactly these triples):
+
+```sparql
+# the source recorded on a reifier of the statement
+SELECT ?src WHERE { << :a :b :c >> :source ?src }
+# = SELECT ?src WHERE { ?r rdf:reifies <<( :a :b :c )>> . ?r :source ?src }
+
+# inner variables; the reifier is a blank node unless you name it with ~
+SELECT ?o ?src WHERE { << :a :b ?o ~ ?r >> :source ?src }
+
+# an annotation: the triple, and a reifier of it that carries the annotation
+SELECT ?a ?c ?w WHERE { ?a :b ?c {| :source ?w |} }
+# = ?a :b ?c . ?r rdf:reifies <<( ?a :b ?c )>> . ?r :source ?w
+```
+
+A reified triple is refused where SPARQL 1.2 forbids one (an expression,
+`VALUES`). The grammar is the SPARQL 1.2 one (`spargebra` 0.4, `sparql-12`);
+rete expands the forms above and hands the result to its own parser, and
+`SELECT *` keeps the order the variables are written in. Annotations and named
+reifiers join their parts with `TRIPLE()` rather than scanning, so they cost
+what the written-out form costs: one pass over the annotations, a lookup when
+the statement is known. An open pattern `<< :a :b ?o >> :source ?x` with
+nothing but the reifier to start from reads every `:source` triple, as the
+written-out form does.
+
+**Files built the RDF-star way.** A file built with `--quoted-triple-syntax
+rdf-star` (or from N-Triples-star) holds a quoted triple as the *subject* of
+the annotating statement, with no `rdf:reifies`. A SPARQL 1.2 reifier pattern
+does not find it, and an RDF-star pattern does not find a reifier. Say which
+you mean:
+
+| query | file built from RDF 1.2 (reifiers) | file built the RDF-star way (quoted subjects) |
+|---|---|---|
+| `<< s p o >> :q ?v`, default | the rows | none |
+| `VERSION "1.1"` first, or `--quoted-triple-syntax rdf-star` | none | the rows |
+| `<<( s p o )>>` as an object, either | the rows | the rows (the token is the same) |
+
+`VERSION "1.2"` and `VERSION "1.1"` at the top of a query (they may follow the
+`PREFIX` lines) pick the reading for that query; without one, the setting of
+the command applies: `--quoted-triple-syntax rdf12|rdf-star` on `rete sparql`,
+`sparql-url`, `federate`, `serve` and `local`; `quoted_triple_syntax` on
+`QueryOpts` in Rust and on `query()` in Python; the same for SPARQL Update.
+`rdf12` is the default everywhere. The two readings are not merged into one
+default, on purpose: matching both a reifier and a quoted subject makes every
+reifier pattern a union of two scans, the second of which finds nothing in a
+file of either pure kind, and in a file that holds both the same statement
+would answer twice. The starter queries of the star layer in a dataset card
+begin `VERSION "1.1"` for that reason; every release ignores a `VERSION` line.
+
+Text the engine writes from a parsed query for itself (a `SERVICE` block, the
+`WHERE` of an update) spells a quoted triple `<<( s p o )>>`, which reads the
+same under both.
+
+**SPARQL 1.2 functions.** `LANGDIR(l)` (`"ltr"`, `"rtl"` or `""`),
+`hasLANG(l)`, `hasLANGDIR(l)`, `STRLANGDIR(s, lang, dir)`, and the term
+functions `TRIPLE`, `SUBJECT`, `PREDICATE`, `OBJECT` and `isTRIPLE` (a triple
+term is an ordinary value: it compares with `=` and `sameTerm`, and sorts after
+every other kind in `ORDER BY`):
 
 | Function | Result |
 |---|---|
-| `isTRIPLE(t)` | whether `t` is a quoted triple |
-| `SUBJECT(t)` / `PREDICATE(t)` / `OBJECT(t)` | the component of a quoted triple |
-| `TRIPLE(s, p, o)` | build a quoted triple from three terms |
+| `isTRIPLE(t)` | whether `t` is a triple term |
+| `SUBJECT(t)` / `PREDICATE(t)` / `OBJECT(t)` | the component of a triple term |
+| `TRIPLE(s, p, o)` | build a triple term from three terms |
+| `LANG(l)` | the language tag, without the direction (`"ar"` for `"x"@ar--rtl`) |
+| `LANGDIR(l)` / `hasLANG(l)` / `hasLANGDIR(l)` | the base direction, whether there is a language, whether there is a direction |
+| `STRLANGDIR(s, lang, dir)` | a directional language string; `dir` is `"ltr"` or `"rtl"` |
+
+String functions keep the direction of their argument, and two strings are
+compatible only when language and direction agree.
 
 ```sparql
 # Equivalent to the inner-variable pattern above, spelled with the built-ins:
@@ -657,62 +720,36 @@ SELECT ?occ ?who WHERE {
 }
 ```
 
-`CONSTRUCT` (and `rete serve`'s SPARQL Update) may build quoted triples in their
-templates. Nested quoting (`<< << … >> :p ?o >>`) works.
+`CONSTRUCT` (and `rete serve`'s SPARQL Update) may build triple terms in their
+templates. Nested terms (`<<( <<( … )>> :p ?o )>>`) work.
 
-**Query — SPARQL 1.2 triple terms.** The ratified spelling `<<( s p o )>>` is a
-**triple-term pattern** in every query, with constants or inner variables, in a
-pattern, `VALUES`, `BIND` or a `CONSTRUCT` template. It matches the same stored
-token as `<< s p o >>`, so it finds triple terms written in either surface:
-
-```sparql
-SELECT ?s ?t WHERE { ?snapshot oc:inserted <<( ?s dcterms:title ?t )>> }
-```
-
-SPARQL 1.2 also changed what `<< s p o >>` means: it is a **reified triple** — a
-reifier `?r` with `?r rdf:reifies <<( s p o )>>` — not a quoted triple. rete
-reads it that way **only when the query starts with `VERSION "1.2"`**; without
-the declaration it keeps its SPARQL-star meaning, so existing queries and the
-starter queries in published cards answer as before:
-
-```sparql
-VERSION "1.2"
-# the source recorded on a reifier of the statement (RDF 1.2 data)
-SELECT ?src WHERE { << :a :b :c >> :source ?src }
-# = SELECT ?src WHERE { ?r rdf:reifies <<( :a :b :c )>> ; :source ?src }
-```
-
-Under the declaration a reified triple is refused where SPARQL 1.2 forbids it
-(an expression, `VALUES`), and two 1.2 forms are refused by name rather than
-read in their SPARQL-star sense: a named reifier `<< s p o ~ ?r >>` and the
-annotation syntax `s p o {| … |}` — write `?r rdf:reifies <<( s p o )>>`
-instead. The parser is `spargebra` 0.3 (SPARQL-star); rete translates the
-SPARQL 1.2 surface before parsing. A SPARQL 1.2 engine (Oxigraph 0.5, Jena 5)
-reads `<< s p o >>` as a reifier too, so a query meant to run on both should
-spell triple terms `<<( s p o )>>`.
+**Results.** SPARQL Results JSON writes a directional literal as
+`{"type":"literal","value":"x","xml:lang":"ar","its:dir":"rtl"}` and a triple
+term as `{"type":"triple","value":{"subject":…,"predicate":…,"object":…}}`,
+each part a term of its own; the readers (`SERVICE` to an endpoint, the
+playground) take both, and an older `"xml:lang":"ar--rtl"` too. The text output
+and the CSV and TSV downloads of `rete-server` print a triple term as
+`<<( s p o )>>`. JSON-LD 1.1 and HDT have no triple terms, so `rete export` of
+a file that holds them to either format is refused rather than written wrong.
 
 **You do not have to write the first one.** A dataset built with `--card` whose
 statements quote other statements ships a `qt-*` family of starter queries in
 its [dataset card](dataset-cards.md#querying-the-star-layer), instantiated with
 its own annotation vocabulary — what gets said about statements, who says it,
 and how much of the data is qualified — and every one of them is run against the
-finished file at build time, so a shipped query is one that answers. Note that
-those bodies are written in the `<< s p o >>` SPARQL-star surface, which rete
-reads as a quoted triple when the query has no `VERSION "1.2"` declaration.
+finished file at build time, so a shipped query is one that answers. Those bodies are
+RDF-star queries, so each starts `VERSION "1.1"`.
 
-**RDF 1.2 interop.** rete's **N-Triples/N-Quads** reader also accepts the
-ratified RDF 1.2 object triple-term syntax `<<( s p o )>>`, mapped to the *same*
-canonical token as `<< s p o >>` — so an RDF 1.2 N-Triples file and an RDF-star
-file are interchangeable. (Turtle and TriG go through `oxttl` 0.1, which reads
-the RDF-star surface only; the export prints a note when it writes a TriG dump
-rete itself could not read back.) RDF 1.2
-**base-direction strings** (`"…"@lang--dir`) are modelled: `DATATYPE` reports
-`rdf:dirLangString` and `LANG` returns the language subtag; a leading SPARQL 1.2
-`VERSION "1.2"` declaration is accepted, and switches `<< … >>` to the reified
-triple described above. RDF 1.2 reification is otherwise ordinary data
-(`?r rdf:reifies <<( s p o )>>`); the new SPARQL 1.2 direction functions are not
-yet supported — see
-[Compatibility](compatibility.md#is-it-compatible-with-rdf).
+**RDF 1.2 everywhere.** N-Triples, N-Quads, Turtle, TriG and RDF/XML are read as
+RDF 1.2 by default: triple terms `<<( s p o )>>`, reifiers `<< s p o >>` and
+`<< s p o ~ :r >>`, annotations `{| … |}`, `VERSION "1.2"` / `@version`, base
+directions `"…"@lang--dir` (RDF/XML: `rdf:parseType="Triple"`, `its:dir`,
+`rdf:version`, `rdf:annotation`), all mapped to the one stored token `<<s p o>>`
+and ordinary triples. RDF 1.2 **base-direction strings** are modelled:
+`DATATYPE` reports `rdf:dirLangString`, `LANG` returns the language tag without
+the direction, and `LANGDIR`, `hasLANG`, `hasLANGDIR` and `STRLANGDIR` exist.
+The way back is `--quoted-triple-syntax rdf-star` on input and on queries, and
+the same flag on `rete export` for the output spelling.
 
 ## Reasoning (OWL 2 QL)
 
@@ -1003,7 +1040,7 @@ Notes:
   (non-ASCII escaped as `\uXXXX`, as a header value must be), and
   `Rete-Warning-Count` the total. Both are left out when there is nothing to
   report. Browsers can read them (`Access-Control-Expose-Headers`). See
-  [`rete serve`](cli.html#rete-serve-file---bind-addr---token-t---journal-path---union-default-graph).
+  [`rete serve`](cli.html#rete-serve-file---bind-addr---token-t---journal-path---union-default-graph---quoted-triple-syntax-rdf12rdf-star).
 
 A function rete doesn't know is never silently false. An unknown name
 (`NOSUCHFN(?x)`) is a parse error, and an extension-function IRI that rete
