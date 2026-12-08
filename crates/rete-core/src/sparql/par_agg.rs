@@ -585,9 +585,17 @@ mod threaded {
         /// The file is read over a network.
         remote: bool,
         workers: usize,
+        /// The query's limits, when it has any: every worker enters them, so
+        /// the budgets are the query's, not each thread's.
+        limits: Option<crate::guard::LimitHandle>,
     }
 
     impl Job<'_, '_> {
+        /// A budget ran out on some thread of this query.
+        fn stopped(&self) -> bool {
+            self.limits.as_ref().is_some_and(|h| h.stopped())
+        }
+
         /// A worker's own context: its share of the memos, the split, and
         /// what is shared.
         fn worker_ctx(&self) -> Ctx<'_> {
@@ -615,7 +623,7 @@ mod threaded {
         let threads = query_threads();
         if threads < 2
             || IN_WORKER.with(Cell::get)
-            || crate::guard::armed_here()
+            || crate::guard::memory_guarded_here()
             || ctx.rete.reads_thread_bound()
         {
             return None;
@@ -693,6 +701,7 @@ mod threaded {
             tiles,
             remote,
             workers: threads.min(n),
+            limits: crate::guard::current(),
         };
         // The slices' groups are merged when every aggregate can be; when one
         // cannot (a set of distinct values), or a slice has too many groups
@@ -705,6 +714,11 @@ mod threaded {
         } else {
             fold_rows(ctx, &job)
         };
+        // A budget spent on any thread: the rows are not the answer and the
+        // query boundary reports the budget, so there is nothing to run again.
+        if job.stopped() {
+            return Some(Vec::new());
+        }
         match outcome {
             Outcome::Done(rows) => {
                 super::SHARDED.fetch_add(1, Ordering::Relaxed);
@@ -748,6 +762,7 @@ mod threaded {
                     // must not wait for the merge to pass it.
                     let _stop = OnPanic(give_up);
                     let _mark = WorkerMark::new();
+                    let _limits = job.limits.as_ref().map(|h| h.enter());
                     diag::begin();
                     let wctx = job.worker_ctx();
                     let wctx = &wctx;
@@ -771,15 +786,17 @@ mod threaded {
                         let rows = eval_plan_iter(wctx, job.active, job.nf, &job.sel.plan)
                             .take_while(|_| {
                                 seen = seen.wrapping_add(1);
-                                !seen.is_multiple_of(4096) || !abort.load(Ordering::Relaxed)
+                                !seen.is_multiple_of(4096)
+                                    || !(abort.load(Ordering::Relaxed) || job.stopped())
                             });
                         let folded =
                             aggregate_partial(wctx, job.active, rows, job.g, MAX_SHARD_GROUPS);
                         if folded.is_none() {
                             too_many.store(true, Ordering::Relaxed);
                         }
-                        let part =
-                            folded.filter(|_| wctx.shard.exact() && !abort.load(Ordering::Relaxed));
+                        let part = folded.filter(|_| {
+                            wctx.shard.exact() && !abort.load(Ordering::Relaxed) && !job.stopped()
+                        });
                         let gone = part.is_none();
                         if gone {
                             give_up();
@@ -902,6 +919,7 @@ mod threaded {
                 let worker = move || {
                     let _stop = OnPanic(give_up);
                     let _mark = WorkerMark::new();
+                    let _limits = job.limits.as_ref().map(|h| h.enter());
                     diag::begin();
                     let wctx = job.worker_ctx();
                     let wctx = &wctx;
@@ -937,7 +955,10 @@ mod threaded {
                             if chunk.len() == ROW_CHUNK {
                                 let full =
                                     std::mem::replace(&mut chunk, Vec::with_capacity(ROW_CHUNK));
-                                if tx.send(full).is_err() || abort.load(Ordering::Relaxed) {
+                                if tx.send(full).is_err()
+                                    || abort.load(Ordering::Relaxed)
+                                    || job.stopped()
+                                {
                                     open = false;
                                     break;
                                 }
@@ -946,7 +967,7 @@ mod threaded {
                         if open && !chunk.is_empty() {
                             open = tx.send(chunk).is_ok();
                         }
-                        if !wctx.shard.exact() {
+                        if !wctx.shard.exact() || job.stopped() {
                             give_up();
                         }
                         if !open || abort.load(Ordering::Relaxed) {

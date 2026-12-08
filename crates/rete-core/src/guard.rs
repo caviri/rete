@@ -56,8 +56,8 @@
 //! The unlimited path is the same in both: a query with no limit (and no memory
 //! guard) pays one relaxed load per check.
 
-use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// The unwind payload of a query stopped by a [`QueryGuard`].
@@ -72,14 +72,14 @@ thread_local! {
     static ARMED: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
 }
 
-/// Is a guard armed on the calling thread? A guard stops the thread that
-/// armed it and no other, so a query it watches must not move its work to
-/// other threads.
+/// Is a memory guard ([`QueryGuard`]) armed on the calling thread? A memory
+/// guard stops the thread that armed it and no other, so a query it watches must
+/// not move its work to other threads. (Query *limits* are not like that: a
+/// worker enters them through a [`LimitHandle`].)
 #[cfg_attr(not(feature = "parallel"), allow(dead_code))]
-pub(crate) fn armed_here() -> bool {
+pub(crate) fn memory_guarded_here() -> bool {
     ARMED_GUARDS.load(Ordering::Relaxed) != 0
-        && (ARMED.with(|a| a.try_borrow().map(|g| g.is_some()).unwrap_or(true))
-            || LIMITS.with(|l| l.try_borrow().map(|g| g.is_some()).unwrap_or(true)))
+        && ARMED.with(|a| a.try_borrow().map(|g| g.is_some()).unwrap_or(true))
 }
 
 /// Resident set size of this process now, in bytes (`VmRSS`); `None` off Linux.
@@ -243,8 +243,11 @@ impl std::error::Error for BudgetExceeded {}
 /// query stopped: every scan then yields nothing and every loop that builds rows
 /// ends, the evaluation drains in the time it takes to walk what is already held,
 /// and the boundary reports the budget instead of the (partial) answer. Both ways
-/// give the same error and never return a partial result. A limited query runs on
-/// the calling thread only (grouped queries do not fan out to worker threads).
+/// give the same error and never return a partial result. A grouped query that
+/// fans out to worker threads keeps its limits: each worker enters the query's
+/// [`LimitHandle`], counts against the same budgets, and **always stops by
+/// marking** (a worker never unwinds, whatever the target), so one budget spent
+/// anywhere stops every thread and the calling thread reports it.
 ///
 /// A **time limit** needs a clock: `std::time::Instant` natively, and on
 /// `wasm32-unknown-unknown` (which has none) one given to [`set_clock`]; without
@@ -327,11 +330,16 @@ pub fn supports(limits: &QueryLimits) -> Result<(), &'static str> {
 
 // ---- the shared state -------------------------------------------------------
 
+/// Slots for the rows each thread of one query holds: the thread that armed the
+/// query (slot 0) and up to `SLOTS - 1` workers.
+const SLOTS: usize = 64;
+
 /// The state of one limited run. **Every field is an atomic or behind a lock**,
 /// never a `Cell`: the state is reachable through [`LimitHandle`] by threads
-/// other than the one that armed it (the rayon workers of the `threads` build of
-/// `rete-wasm` share the module's memory), and a `Cell` there would be a data
-/// race. The thread-local that points at it is only a lookup.
+/// other than the one that armed it (the workers of a fanned-out grouped query:
+/// scoped threads natively, rayon's pool in the `threads` build of `rete-wasm`),
+/// and a `Cell` there would be a data race. The thread-local that points at it is
+/// only a lookup.
 struct Shared {
     limits: QueryLimits,
     /// Stop by marking (wasm32) rather than by unwinding (native).
@@ -339,7 +347,14 @@ struct Shared {
     /// The clock at the start (`None`: no clock, no deadline).
     started: Option<f64>,
     fetched: AtomicU64,
-    ticks: AtomicU32,
+    /// The rows each thread of the query last said it holds (`rows_held`), by
+    /// slot. A thread alone compares its own count with the limit; with workers
+    /// the limit is on the sum, since the relations are held at the same time.
+    held: [AtomicU64; SLOTS],
+    /// Slots 1.. taken by workers (bit `i - 1`).
+    claimed: AtomicU64,
+    /// Workers inside the query now.
+    workers: AtomicUsize,
     /// Set once, by the first budget to trip; read by every check.
     tripped: AtomicBool,
     /// What tripped it (written before `tripped`).
@@ -353,9 +368,56 @@ impl Shared {
             limits,
             cooperative,
             fetched: AtomicU64::new(0),
-            ticks: AtomicU32::new(0),
+            held: std::array::from_fn(|_| AtomicU64::new(0)),
+            claimed: AtomicU64::new(0),
+            workers: AtomicUsize::new(0),
             tripped: AtomicBool::new(false),
             cause: Mutex::new(None),
+        }
+    }
+
+    /// A slot for a worker (never 0); the last one is shared when all are taken.
+    fn claim_slot(&self) -> usize {
+        let mut cur = self.claimed.load(Ordering::Relaxed);
+        loop {
+            let free = (!cur).trailing_zeros() as usize;
+            if free >= SLOTS - 2 {
+                return SLOTS - 1;
+            }
+            match self.claimed.compare_exchange_weak(
+                cur,
+                cur | (1 << free),
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return free + 1,
+                Err(now) => cur = now,
+            }
+        }
+    }
+
+    fn release_slot(&self, slot: usize) {
+        self.held[slot].store(0, Ordering::Relaxed);
+        if slot < SLOTS - 1 {
+            self.claimed.fetch_and(!(1 << (slot - 1)), Ordering::AcqRel);
+        }
+    }
+
+    /// This thread holds `n` rows now; how many does the query hold?
+    fn note_held(&self, slot: usize, n: u64) -> u64 {
+        if slot == SLOTS - 1 {
+            // Shared by several workers: keep the largest, never less than any.
+            self.held[slot].fetch_max(n, Ordering::Relaxed);
+        } else {
+            self.held[slot].store(n, Ordering::Relaxed);
+        }
+        if self.workers.load(Ordering::Relaxed) == 0 {
+            n
+        } else {
+            self.held
+                .iter()
+                .map(|h| h.load(Ordering::Relaxed))
+                .fold(0, u64::saturating_add)
         }
     }
 
@@ -382,7 +444,7 @@ impl Shared {
     /// A budget ran out: unwind (native), or mark and let the caller bail.
     /// Never called with the thread-local borrowed.
     fn raise(&self, e: BudgetExceeded) {
-        if self.cooperative {
+        if self.cooperative || MARK_ONLY.with(Cell::get) {
             self.record(e);
         } else {
             std::panic::resume_unwind(Box::new(Tripped(e)));
@@ -416,8 +478,19 @@ impl Shared {
 
 thread_local! {
     static LIMITS: RefCell<Option<Arc<Shared>>> = const { RefCell::new(None) };
+    /// Units of work this thread has counted since its query began: the clock and
+    /// the fetch counter are polled every [`POLL_EVERY`] of them. Per thread, so
+    /// that the workers of one query do not queue on one counter per row.
+    static TICKS: Cell<u32> = const { Cell::new(0) };
+    /// This thread works for a query another thread armed (a worker entered a
+    /// [`LimitHandle`]): a budget that runs out here is marked, never unwound,
+    /// since an unwind would cross a thread boundary and replace its payload.
+    static MARK_ONLY: Cell<bool> = const { Cell::new(false) };
+    /// Which of the query's slots of held rows this thread writes (0: the
+    /// thread that armed the query).
+    static SLOT: Cell<usize> = const { Cell::new(0) };
     /// A test's choice of how to stop, over the target's default.
-    static FORCE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    static FORCE: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
 /// The unwind payload of a query stopped by a [`QueryLimits`] budget.
@@ -431,7 +504,7 @@ fn cooperative_default() -> bool {
     if cfg!(target_arch = "wasm32") {
         return true;
     }
-    if let Some(on) = FORCE.with(std::cell::Cell::get) {
+    if let Some(on) = FORCE.with(Cell::get) {
         return on;
     }
     static ENV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -467,7 +540,7 @@ fn with_state<R>(f: impl FnOnce(&Arc<Shared>) -> R) -> Option<R> {
 /// polls, so a zero timeout stops at once. Returns whether the query is stopped.
 fn tick() -> bool {
     let (stopped, hit) = with_state(|s| {
-        let t = s.ticks.fetch_add(1, Ordering::Relaxed);
+        let t = TICKS.with(|c| c.replace(c.get().wrapping_add(1)));
         let hit = if t.is_multiple_of(POLL_EVERY) {
             s.poll().map(|e| (s.clone(), e))
         } else {
@@ -560,7 +633,7 @@ pub fn fetched(bytes: u64) {
             .fetched
             .fetch_add(bytes, Ordering::Relaxed)
             .saturating_add(bytes);
-        if s.cooperative {
+        if s.cooperative || MARK_ONLY.with(Cell::get) {
             if let Some(limit) = s.limits.max_fetch_bytes {
                 if total > limit {
                     s.record(BudgetExceeded {
@@ -597,13 +670,16 @@ pub fn rows_held(n: usize) -> bool {
 fn rows_held_armed(n: u64) -> bool {
     let over = with_state(|s| {
         let limit = s.limits.max_rows_held?;
-        (n > limit).then(|| {
+        // The threads of a query hold their relations at the same time: the
+        // limit is on the sum of what each last said it holds.
+        let held = s.note_held(SLOT.with(Cell::get), n);
+        (held > limit).then(|| {
             (
                 s.clone(),
                 BudgetExceeded {
                     budget: Budget::IntermediateRows,
                     limit,
-                    reached: n,
+                    reached: held,
                 },
             )
         })
@@ -675,13 +751,21 @@ pub(crate) fn result_rows(n: usize) -> Result<(), BudgetExceeded> {
 }
 
 /// A handle on the limits armed on a thread, to put the same limits on another
-/// thread that works for the same query ([`LimitHandle::enter`]): its fetches
-/// and ticks count against the one budget, and a budget that trips there marks
-/// the query stopped for every thread. Nothing in the engine fans a limited
-/// query out to threads today (a grouped query stays on the calling thread when
-/// limits are armed); this is what the `threads` build of the browser engine
-/// would need, written now so its state is sound for it. A handle taken from an
-/// *unwinding* query would unwind the worker, so take it from a cooperative one.
+/// thread that works for the same query ([`LimitHandle::enter`]). A grouped query
+/// that fans out (`sparql::par_agg`) gives one to each worker, on scoped threads
+/// natively and on rayon's pool in the `threads` build of the browser engine:
+///
+/// * fetches count against the one budget (the counter is shared);
+/// * rows held count as the **sum** over the threads, each thread's last
+///   [`rows_held`] being its own slot, so two workers that each hold a relation
+///   of 3 million rows trip a 5 million limit, which they should: both are in
+///   memory at once. The sum is of what each thread last said, so a relation that
+///   was dropped without a smaller count after it still weighs, which can only
+///   stop a query that was close to its limit anyway;
+/// * ticks (the clock's polls) are counted per thread;
+/// * a budget that runs out on a worker is **marked, never unwound**, even in a
+///   query that unwinds on its own thread: the mark stops every thread's scans and
+///   loops, and the thread that armed the query reports it.
 #[derive(Clone)]
 pub struct LimitHandle(Arc<Shared>);
 
@@ -693,6 +777,11 @@ pub fn current() -> Option<LimitHandle> {
 /// While it lives, the thread that entered it is limited by the handle's query.
 pub struct LimitScope {
     prev: Option<Arc<Shared>>,
+    mine: Arc<Shared>,
+    slot: usize,
+    prev_slot: usize,
+    prev_mark: bool,
+    prev_ticks: u32,
 }
 
 impl LimitHandle {
@@ -700,7 +789,16 @@ impl LimitHandle {
     pub fn enter(&self) -> LimitScope {
         let prev = LIMITS.with(|l| l.borrow_mut().replace(self.0.clone()));
         ARMED_GUARDS.fetch_add(1, Ordering::Relaxed);
-        LimitScope { prev }
+        self.0.workers.fetch_add(1, Ordering::Relaxed);
+        let slot = self.0.claim_slot();
+        LimitScope {
+            prev,
+            mine: self.0.clone(),
+            slot,
+            prev_slot: SLOT.with(|c| c.replace(slot)),
+            prev_mark: MARK_ONLY.with(|c| c.replace(true)),
+            prev_ticks: TICKS.with(|c| c.replace(0)),
+        }
     }
 
     /// Has the query been stopped?
@@ -711,6 +809,11 @@ impl LimitHandle {
 
 impl Drop for LimitScope {
     fn drop(&mut self) {
+        self.mine.release_slot(self.slot);
+        self.mine.workers.fetch_sub(1, Ordering::Relaxed);
+        SLOT.with(|c| c.set(self.prev_slot));
+        MARK_ONLY.with(|c| c.set(self.prev_mark));
+        TICKS.with(|c| c.set(self.prev_ticks));
         ARMED_GUARDS.fetch_sub(1, Ordering::Relaxed);
         LIMITS.with(|l| {
             if let Ok(mut l) = l.try_borrow_mut() {
@@ -760,6 +863,7 @@ pub(crate) fn with_limits<T>(
     let state = Arc::new(Shared::new(limits, cooperative_default()));
     let prev = LIMITS.with(|l| l.borrow_mut().replace(state.clone()));
     ARMED_GUARDS.fetch_add(1, Ordering::Relaxed);
+    TICKS.with(|c| c.set(0));
     let _restore = Restore {
         prev,
         mine: state.clone(),
@@ -906,6 +1010,83 @@ mod limit_tests {
                 "{cooperative}"
             );
         }
+    }
+
+    /// Rows held count as the sum over the threads of one query, and a worker that
+    /// finishes takes its share back.
+    #[test]
+    fn workers_rows_held_add_up() {
+        for cooperative in [false, true] {
+            let r = cooperative_scope(cooperative, || {
+                with_limits(
+                    QueryLimits {
+                        max_rows_held: Some(100),
+                        ..QueryLimits::NONE
+                    },
+                    || {
+                        let handle = current().expect("armed");
+                        // Alone, 60 is under 100.
+                        assert!(!rows_held(60));
+                        std::thread::scope(|s| {
+                            s.spawn(|| {
+                                let _in = handle.enter();
+                                // 60 here and 60 on the owner: 120 > 100.
+                                assert!(rows_held(60));
+                            });
+                        });
+                        assert!(stopped());
+                    },
+                )
+            });
+            let e = r.unwrap_err();
+            assert_eq!(
+                (e.budget, e.limit, e.reached),
+                (Budget::IntermediateRows, 100, 120),
+                "{cooperative}"
+            );
+        }
+        // Workers that are done are not counted against the next relation.
+        let ok = with_limits(
+            QueryLimits {
+                max_rows_held: Some(100),
+                ..QueryLimits::NONE
+            },
+            || {
+                let handle = current().expect("armed");
+                std::thread::scope(|s| {
+                    s.spawn(|| {
+                        let _in = handle.enter();
+                        assert!(!rows_held(90));
+                    });
+                });
+                assert!(!rows_held(10));
+            },
+        );
+        assert!(ok.is_ok());
+    }
+
+    /// A worker of an unwinding query does not unwind: it marks, so the panic never
+    /// has to cross a thread boundary, and the owner reports the budget.
+    #[test]
+    fn a_worker_of_an_unwinding_query_marks_instead() {
+        let r = cooperative_scope(false, || {
+            with_limits(limits(10), || {
+                let handle = current().expect("armed");
+                let worker = std::thread::scope(|s| {
+                    s.spawn(|| {
+                        let _in = handle.enter();
+                        fetched(50);
+                        // Would unwind with a private payload if it did not mark.
+                        let stopped_now = poll();
+                        (stopped_now, stopped())
+                    })
+                    .join()
+                });
+                assert_eq!(worker.expect("the worker did not unwind"), (true, true));
+                assert!(stopped(), "the owner sees the worker's budget");
+            })
+        });
+        assert_eq!(r.unwrap_err().budget, Budget::FetchedBytes);
     }
 
     #[test]
