@@ -97,7 +97,7 @@ pub(crate) struct TextSpill {
     seen: Vec<bool>,
     /// Records written by the chunks (before any dedup), for the log line.
     records: u64,
-    global: Option<(PathBuf, ZWriter)>,
+    global: Option<(PathBuf, Option<ZWriter>)>,
 }
 
 impl TextSpill {
@@ -186,8 +186,39 @@ impl TextSpill {
     /// Phase 3: open the global spill the chunks are remapped into.
     pub(crate) fn begin_remap(&mut self, path: PathBuf) -> Result<(), ExtBuildError> {
         let w = ZWriter::create(&path)?;
-        self.global = Some((path, w));
+        self.global = Some((path, Some(w)));
         Ok(())
+    }
+
+    /// Checkpoint: close the global spill (every chunk is remapped into it) so
+    /// that its file is whole on disk; [`finish`](Self::finish) then reads it.
+    pub(crate) fn end_remap(&mut self) -> Result<(), ExtBuildError> {
+        if let Some((_, w)) = self.global.as_mut() {
+            if let Some(w) = w.take() {
+                w.finish()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Checkpoint: what a resumed build needs to carry from the chunk phase
+    /// (the records written, the listed predicates seen).
+    pub(crate) fn progress(&self) -> (u64, Vec<bool>) {
+        (self.records, self.seen.clone())
+    }
+
+    /// Checkpoint: put back what [`progress`](Self::progress) gave.
+    pub(crate) fn set_progress(&mut self, records: u64, seen: &[bool]) {
+        self.records = records;
+        if seen.len() == self.seen.len() {
+            self.seen.copy_from_slice(seen);
+        }
+    }
+
+    /// Checkpoint: the remapped, closed global spill a resumed build starts
+    /// [`finish`](Self::finish) from.
+    pub(crate) fn set_global_done(&mut self, path: PathBuf) {
+        self.global = Some((path, None));
     }
 
     /// Phase 3: append chunk `path`'s records to the global spill with their
@@ -198,6 +229,9 @@ impl TextSpill {
         let (_, out) = self.global.as_mut().ok_or(ExtBuildError::Internal(
             "text-index remap before begin_remap",
         ))?;
+        let out = out
+            .as_mut()
+            .ok_or(ExtBuildError::Internal("text-index remap after end_remap"))?;
         if !path.exists() {
             return Ok(());
         }
@@ -235,10 +269,13 @@ impl TextSpill {
         let (global, w) = self.global.take().ok_or(ExtBuildError::Internal(
             "text-index finish before begin_remap",
         ))?;
-        w.finish()?;
+        if let Some(w) = w {
+            w.finish()?;
+        }
         warn_unmatched(&self.scope, &self.seen);
 
         let runs = sort_runs(&global, run_bytes.clamp(1 << 10, MAX_RUN_ARENA), path_of)?;
+        crate::extbuild_resume::failpoint("in:text")?;
         let _ = std::fs::remove_file(&global);
 
         let entries_path = path_of("tok.entries");
@@ -668,6 +705,7 @@ mod tests {
         spill.begin_remap(path_of("global.tok")).unwrap();
         {
             let (_, w) = spill.global.as_mut().unwrap();
+            let w = w.as_mut().unwrap();
             for (t, s) in pairs {
                 let mut rec = Vec::new();
                 write_uvarint(&mut rec, t.len() as u64);

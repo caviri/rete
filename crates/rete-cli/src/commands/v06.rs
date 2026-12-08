@@ -287,6 +287,7 @@ fn convert_bounded(
         },
         out,
         ExternalBuildOptions {
+            resume: None,
             memory_budget: budget,
             tmp_dir: Some(spill_dir.to_path_buf()),
             metadata: Box::new(move |_| card),
@@ -301,6 +302,7 @@ fn convert_bounded(
             card_from_image: None,
             derive,
             pyramid,
+            types_pyramid: false,
         },
     )
     .map_err(|e| anyhow::anyhow!("converting {input}: {e}"))

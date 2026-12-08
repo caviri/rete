@@ -69,6 +69,7 @@ Shell (the dashboard; none of these draws in the 3D scene):
 | `materials-boot.js` | the part of the Materials section that is there from the start: `app.loadMaterials()`, `app.materialSwatch(id)`, the rail hook and the terminal commands `materials`, `material`, `buildup`, `quantities`, `purchase` |
 | `materials-ui.js`, `swatches.js` | the Materials section (see below): the catalogue with drawn samples, the material detail, the build-up sections, the bill of quantities, the purchase list; `app.materialsUi`; loaded when the panel opens |
 | `station.js` | the garden weather station (a virtual instrument: the weather source's values for the site, wind corrected to 2.5 m, driven through `app.statevars.provide` for the data's `ws-*` and `reading-available` variables); written by the 3D side's pass |
+| `names.js` | the names the data owns in the page language, English included (`modelText`, `modelName`, the numbered families and the model's words; see "Names that come from the data") |
 | `i18n.js`, `i18n/*.js` | the interface language: `t()`, `L()`, `dl()`, number and date formats, the packs (`materials.js` has the Materials section) |
 | `shared.js`, `icons.js`, `classes.js` | helpers (`$`, `esc`, `ui` saved state, `fmt` units, `has(path)`, `rect3d`), inline SVG icons, names of classes, rooms and elements |
 | `webmcp.js`, `webmcp-viewport.js`, `webmcp-features.js` | the WebMCP tools: `buildingTools()` (house), `shellTools()`, `systemsTools()`, `perfTools()`, `viewportTools(app)`, `featureTools()` (energy, weather, readings, graph, display, language, context) |
@@ -85,8 +86,10 @@ Shell (the dashboard; none of these draws in the 3D scene):
 | `states.js` | doors and windows split into parts on hinges (swing, tilt, sliding), the state store |
 | `roofwindow.js`, `roofwindow-geom.js`, `fixtures-roofwindow.js` | the roof window of the gallery (data `roofWindow`): a real hole cut in the triangles of the roof slab and the cut rafter clipped before the batches are made (`cutRoof()`), the frame, flashing, sash (top-hung since 2026-12-02: closed, vent, ajar/tilted 10 degrees, open 30, wide 45 swing the bottom edge OUT about the hinge at the top; `cleaning` turns it 160 degrees about the centre pivot, by hand only and with the blind up; the motor works up to `open`; 2026-11-30 data: every angle about the pivot), glass, handle bar, vent flap, reveal and roller blind as plain meshes (7 draw calls), the drive (a state command needs `rw-motor` live; the handle bar works by hand), the rain rule on weather, clock and state events; `app.roofWindow`; the trimmers and stubs are oriented boxes in `structure.js` |
 | `roundwindow.js` | the two round gable windows (data 2026-12-03 `operation: centre-pivot-round`, `roundWindows`): their data as numbers, the fixed ring and the sash geometry that `states.js` `articulateRound()` hangs on a pivot group, `app.roundWindows` and the inspector rows (section "How doors and windows move") |
+| `basement.js`, `terrain-hole.js`, `fixtures-basement.js`, `pool-drain.js`, `i18n/cellar.js`, `i18n/pooldrain.js` | the designed cellar of the 2026-12-07 data (section "The cellar"): walls, columns, beams, the outside stairwell, door, guard, the opening in the terrain, the room of storey -1; and the emptying of the pool (section "Emptying the pool"): the drain model, the valve key |
+| `fixtures-kit.js`, `kit.js`, `i18n/kit.js` | the homemade CO2 monitor kit of the 2026-12-04 data (section "The CO2 kit"): the drawings of its nine node types from each node's `box`, the LED that the living room's CO2 asks for, the kit's card in the inspector, `app.kit`, the tool `get_kit` |
 | `outline.js` | the highlight: a thin glowing yellow outline round what is selected (green, orange, cyan for the related rooms, elements and query results, faint white for hover); the surface keeps its own look. One post step after each pane (masks of the batch parts, edge shader), nothing when nothing is selected; `app.outline` (`set({mode:'outline'|'fill'})`, `info()`), Display > Highlight, `display.set highlight=outline|fill` |
-| `railings.js`, `stair-walk.js`, `fixtures-extra.js` | the guards: the two gallery guards (IfcRailing) and the stair's balustrade are drawn from the IFC geometry into the IFC element's own proxy mesh before the batches are made (`states.js` calls `rebuildGuards()`): newels, a 4.5 cm handrail, a bottom rail (on each tread on the stair) and balusters with at most 10 cm clear, so the element keeps its guid, its pick, its outline and its x-ray/isolate/class/section/thermal look, with no draw call added; palette: dark steel for the gallery, timber for the stair. `mesh.userData.stair` (on the IfcStair mesh) holds the stair's centre, tread angles and heights; `stair-walk.js` walks them (walk.js `climb()`): 15 treads at 0.55 m/s along the slope, one eased step per tread with a small bob and pulse (none with reduced motion), the body turns with the flight, S turns back, going down is the same path from the head, walking into the foot or the head starts it; `app.walk.stairPlan(up)`, `app.walk.climbState()` |
+| `railings.js`, `stair-walk.js`, `fixtures-extra.js` | the guards: the two gallery guards (IfcRailing) and the stair's balustrade are drawn from the IFC geometry into the IFC element's own proxy mesh before the batches are made (`states.js` calls `rebuildGuards()`): newels, a 4.5 cm handrail, a bottom rail (on each tread on the stair) and balusters with at most 10 cm clear, so the element keeps its guid, its pick, its outline and its x-ray/isolate/class/section/thermal look, with no draw call added; palette: dark steel for the gallery, timber for the stair. `mesh.userData.stair` (on the IfcStair mesh) holds the stair's centre, tread angles and heights; `stair-walk.js` takes the flight by hand (the default, see "The stairs" below) or, with the setting "Stairs: climb automatically", walks them as a scripted climb (walk.js `climb()`): 15 treads at 0.55 m/s along the slope, one eased step per tread with a small bob and pulse (none with reduced motion), the body turns with the flight, S turns back, going down is the same path from the head, walking into the foot or the head starts it; `app.walk.stairPlan(up)`, `app.walk.climbState()` |
 | `rooms.js`, `ground.js`, `structure.js`, `statevars.js`, `reset.js` | room outlines, the trench, the structural rule (plinth cut at doors), state variables, reset scopes |
 | `ui.js` | picking, selection, classes, storeys, layers, search, ready queries (`registerLayer`, `registerInfo`, `registerPickable`, `registerSearch`) |
 | `queries.js` | ready SPARQL examples, the wasm engine, result conversion |
@@ -112,10 +115,12 @@ Shell (the dashboard; none of these draws in the 3D scene):
 | `session-graph.js` | the SESSION GRAPH: what the page computes (sun, thermal day, energy, the weather used, live state, measurements) as RDF in the weather graph's vocabulary, built when asked; the Queries store `session`, `app.session` |
 | `thermalcam.js`, `placed-tools.js` | the thermal camera (false colour of the page's own temperatures, labelled ESTIMATED) and instruments stuck on a surface that keep measuring there |
 | `photos-boot.js`, `photos.js`, `annotate.js` | the camera button, keys and commands (small), then on first use the pictures (IndexedDB, nothing leaves the browser) and the drawing editor |
-| `fixtures-gas.js`, `gas-live.js`, `rain-live.js`, `thing-actions.js` | the propane installation, the extract hood and the rainwater of the 2026-12-01/02 data (section "Gas, extract hood, rainwater" below): drawings of 27 node types, the simulation on the page clock, `app.gas`, `app.hood`, `app.rain`, `app.thermalExtra`, the verbs of the context menu and the inspector (`registerActions`) |
+| `air.js`, `acoustics.js`, `i18n/air.js`, `i18n/acoustics.js` | CO2 in every room with wind and stack, and room acoustics (sections below), `app.air`, `app.acoustics`; both need the 2026-12-04 data and do nothing without it |
+| `acoustics-ui.js`, `air-ui.js`, `i18n/topics.js` | the Acoustics and Gases sections of the Services panel (below), `app.acousticsUi`, `app.airUi`; commands `sim.acoustics`, `sim.gases` |
+| `fixtures-gas.js`, `gas-live.js`, `rain-live.js`, `thing-actions.js` | the propane installation, the extract hood and the rainwater of the 2026-12-01/02 data (section "Gas, extract hood, rainwater" below): drawings of 28 node types, the simulation on the page clock, `app.gas`, `app.hood`, `app.rain`, `app.thermalExtra`, the verbs of the context menu and the inspector (`registerActions`) |
 | `tv-live.js`, `things-live.js`, `fixtures-things.js`, `station.js` | the television picture and its signal (below), the stove, the isolator, the dish, the water meter dial, the weather station |
 | `roofwindow.js`, `roofwindow-geom.js`, `fixtures-roofwindow.js` | the roof window (see the 3D table) |
-| `stair-walk.js`, `railings.js`, `fixtures-extra.js` | the climb of the spiral stair along its own path, the guards built from the IFC geometry |
+| `stair-walk.js`, `railings.js`, `fixtures-extra.js` | the stairs: walked by hand (flights from a description, `app.walk.addStair`) or the scripted climb of the spiral stair, the guards built from the IFC geometry |
 | `materials-boot.js`, `materials-ui.js`, `swatches.js` | the Materials section and tab (see below) |
 | `step-walk.js` | the walking surface of first person (`surfaceZ(x, y)`: the terrain and the platforms the modules register in `app.walkSurfaces`: the house floor, the porch and its steps, the deck, the pool paving, the plant house) and the steps between them (an eased step with a small bob, a hop down, a wall above 45 cm); `app.walk.surfaceZ`, `app.walk.stepStats()`, event `step` |
 | `session-inputs.js` | the external inputs of the session graph (parameters, weather drivers, states set from outside, the active scenario, datasets, model constants) as `ses:Input` nodes with `ses:value`, `ses:defaultValue`, `ses:changed`, linked to the runs that read them; `getters()` are the modules' own current values and defaults (compared as text, so 1 and "1" are the same; a what-if value where the data has one counts as changed). On a fresh page no input differs from its default: the example "Inputs changed from their defaults" returns no rows. A state a model sets by its own rule (the pool's cover, pump and heat pump on auto, the auto-fill valve, the weather station's reading flags) is not "set from outside": the modules say so in `app.modelStates` (`app.isModelState(id)`) |
@@ -182,6 +187,57 @@ data's `i18n.houseElements` lacks are in `i18n/panels.js` for now. Ids, state va
 `check_building_i18n.mjs` fails on a literal passed to `t()` without both translations, on mismatched placeholders, and on any text of the page in es or de that is
 still English (sentinels) after every panel, tab, menu and card has been opened.
 
+Rules the audit enforces on top of that:
+
+- One English text, one translation. The English text is the key, so the same key in two packs must carry the same text; the later pack wins at load, which used
+  to hide a different word in the earlier one. A word with two meanings gets two English keys ("Grid layout" for the graph, "Grid" for the mains; "Clear sky"
+  for the weather preset, "Clear" for the button; "Fill the pool", "Data channel", "Number of layers").
+- One address per language: Spanish uses "tú" ("Haz clic", "Elige"), German uses "du" ("Klicke", "Wähle"). No "usted" and no "Sie".
+- Text drawn into a canvas or a texture (instrument screens, the phone, the minimap, the pool display) goes through `t()` like any other text. Numbers shown to a person
+  go through `fmtNum` (or `nf` of the module) and dates through `fmtDate` / `locale`, never `toFixed` or `toLocaleString()` without the locale: Spanish and German write a
+  decimal comma.
+- The language is fixed per page load (`setLang` reloads), so nothing already on screen has to be redrawn when it changes.
+
+### The translation audit (`check_building_i18n_audit.mjs`)
+
+`node tests/gate/checks/check_building_i18n_audit.mjs --static` needs no browser (the static check runs it too); without `--static` it also opens the page in en, es
+and de, wide and at 390 px, and visits every surface: all rail panes with their folded sections, every bottom tab, every menu and submenu, the palette with a few
+searches, settings, the four About sections, each tour step, an inspector for each kind of element and device, the context menus (door, wall, device, garden item,
+terrain), the scenario editor, the terminal help, first person with every instrument and its screen text, the Simulate panels, the list of commands with their
+disabled reasons, the notices the safe commands raise and the log. Every text, `title`, `aria-label`, `placeholder` and `<option>` that shows up is judged once, on the
+surface where it first appears.
+
+Static findings: S1 a `t()` literal without an es or de text; S3 a translation equal to its English source (the legitimately equal words are in `UNITS` and `COGNATES`,
+per language, in the check); S4 one key with two different translations in two packs; S5 a user-facing literal (`.textContent`, `.title`, `setAttribute('aria-label')`,
+`label:`, `hint:`, `>Text<` in a template ...) that no pack has as a key; S6 the same for `docs/building.html` without `data-i18n`. S2 (pack keys no source mentions)
+is only listed: many keys are looked up from the data (a property id, a material), so it cannot fail. Browser findings: in es and de a text that equals an English
+source, or is made of English words only, or has a number with a decimal point; in en a text with Spanish or German letters or that equals a translation. What the data
+owns is not judged: the names of the model and every word of the data's own strings (`app.systems`, `app.land.data`), plus `tests/gate/.cache/tr-names-inventory.json`
+when it exists. A text that is meant to stay as it is (a command name in the terminal help, a WebMCP tool name) is excluded in the check with its reason.
+
+The findings are written to `tests/gate/.cache/tr-ui-findings.json` (counts per language and surface, the texts, the orphan keys) and every text seen to
+`tr-ui-texts-<language>[-390].json`, both git-ignored. To add a string: write `t('English text')` in the module, add the key with `es` and `de` to the pack of that
+module (`node` can append it; keep the placeholders), run the audit with `--static`, then the browser audit through `tests/gate/run-building.sh --only=i18n_audit`.
+
+### Names that come from the data (`names.js`)
+
+The house is a German IFC sample, so its rooms, storeys and elements have German model names ("Wohnen", "Innentuer-1", "EG-Fenster-4", "Wand-Ext-ERDG-1"), and a few
+texts of the published data (frozen: never edited) embed them ("Antenna outlet TV/SAT/radio, Wohnen, south wall"). The page shows every such name in its language,
+English included:
+
+- The data's own names come first: `i18n.rooms`, `i18n.storeys`, `i18n.houseElements` and the others of `app.systems.i18n`, and the `labels` of a thing, through
+  `dl()` and `L()` (`i18n.js`), `roomName`, `storeyName`, `elemName` (`classes.js`) and `nameOf`, `houseName`, `thingName` (`queries.js`). There is no
+  English shortcut that shows the model's name any more.
+- `names.js` covers what the data does not: `modelText(s)` is the last step of `L()` and `dl()`, so every name from the data passes it. A string that is a model name goes
+  through the data's names, then through the numbered families of `FAMILIES` (`Innentuer-3` is "Interior door 3" / "Puerta interior 3" / "Innentür 3"); the model's room,
+  storey and part words inside a longer text come from `WORDS` ("Wohnen" is "living room" / "salón" / "Wohnen"). Plain text without a model name is returned as it is.
+- The model's own name stays reachable: the inspector has a line "Name in the model" (`data-model-name`), the search finds both the model's and the translated name
+  (`nameForms`), WebMCP tools keep `label` / `name` and add `displayName`, raw SPARQL results stay raw data.
+
+To add a name: a word of the model goes into `WORDS` with its three texts, a numbered family into `FAMILIES`; a name of the house itself needs nothing (the data's
+tables have it). `check_building_names.mjs` builds its detector from the data (every German word of the model) and fails when one shows in English or Spanish on any
+surface, or when a model spelling ("Innentuer", "Buero") shows in German.
+
 ### Add a reset hook
 
 `app.registerReset(scope, fn, label, get)` (`app.js`): `scope` is `'view'`, `'states'`, `'time'` or `'simulation'`; `fn(changed)` puts the module's state back as on a
@@ -213,7 +269,7 @@ comes from `app.weather.now()` as before). Only for older data, which lacks them
 
 - **Conduits.** The 14 data and antenna cables inside the house lie in conduits (run props `conduit`, `conduitSize` M20/M25/M32, `laying: in-wall`, `concealed`, `signal` data or antenna, `insideEnvelope`) and two spare
   conduits are runs of kind `duct` with `props.spare`. They are hidden like the in-wall power runs and shown in x-ray, with isolate, in a section, selected, traced or in a result. A cable in a conduit gets a
-  translucent tube round it (`systems.js`, mesh `userData.conduit`: the outer diameter of the size, slightly thicker than the cable; teal for data, amber for television); the stretch outside the walls' outline (the data's
+  translucent tube round it (`systems.js`, mesh `userData.conduit`: the outer diameter of the size, slightly thicker than the cable; lime for data, magenta for television, apart from every system colour; the cable inside glows in the same tint so it reads in the walls); the stretch outside the walls' outline (the data's
   `layingMixM.outside`: the mast stretch of the satellite cable, the weather station's) is UV-resistant conduit, solid black; a spare is one empty dashed tube in pale grey (`dashedTubeGeometry` in `fixtures.js`). The
   inspector's path line says `conduit M20`, its rows have the new props, the labels come from the data in three languages.
 - **Pull boxes** (19 nodes of type `conduit-pull-box`): a flush box with a lid (`fixtures-things.js`: a 47 mm back box, a flange, a 100 mm lid 8 mm proud, two screws and a stripe in the system's colour), drawn at the point
@@ -242,8 +298,8 @@ changes made in the page into steps. Only the scenarios of the data travel in th
 
 ## Keys
 
-`F` first person (the first entry is at the garden gate, facing the front door; later entries return to where you left), `WASD` and the mouse, `Shift` run, `Space` jump, double `Space` fly, `Ctrl`, `Cmd` or `C` crouch, `X` frees the mouse and a click captures it again,
-`E` or a click uses what is under the crosshair, `1` to `9` and `Tab` the hotbar (the wheel too), `T` sticks the instrument in the hand on a surface, `R`, `N`, `G`, `V` act on the instrument in the hand (phone: next app, network, GPS, radio),
+`F` first person (the first entry is at the garden gate, facing the front door; later entries return to where you left), `WASD` and the mouse, `Shift` run, `Space` jump, double `Space` fly, `Ctrl` or `C` crouch, `X` frees the mouse and a click captures it again,
+`E` or a click uses what is under the crosshair, `1` to `9` and `Tab` the hotbar (the mouse wheel too; on a trackpad a two-finger scroll looks around instead and a pinch zooms, see Mouse look), `T` sticks the instrument in the hand on a surface, `R`, `N`, `G`, `V` act on the instrument in the hand (phone: next app, network, GPS, radio),
 `P` takes a picture, `Shift+P` takes one and opens it to draw on, hold `L` for the names on the horizon (room names are in View and Display), `G Y` the year overview, `G B` the Materials tab, `G M` the terminal, `Ctrl+K` or `/` the command palette, `Z` focus the viewport, `H` reset the view, `?` the full list (`commands.js` is the one table).
 
 ## Debug switches
@@ -255,13 +311,15 @@ changes made in the page into steps. Only the scenarios of the data travel in th
 | What | Kind | Where it comes from |
 | --- | --- | --- |
 | the house (walls, slabs, roof, doors, windows, stair, rooms) | real sample data | the IFC4 sample AC20-FZK-Haus of KIT (`fzk-haus.glb`, `fzk-viewer.json`, `fzk-haus-2016-12-21.rete`) |
-| the services, the structure, the energy system, the pool, the gas, the hood, the rainwater, the materials and quantities | designed (synthetic, CC0) | `fzk-haus-systems-2026-12-03.*`; a plausible design, not a survey |
+| the services, the structure, the energy system, the pool, the gas, the hood, the rainwater, the materials and quantities | designed (synthetic, CC0) | `fzk-haus-systems-2026-12-07.*`; a plausible design, not a survey |
 | the weather | real, public | PVGIS typical year and the 2025 ERA5 reanalysis through Open-Meteo, hourly (`fzk-haus-weather-2026-11-29.*`, CC BY 4.0, attribution in About) |
-| the land (terrain, covers, soils, 8 trees and 26 shrubs, roots, growth, phenology) | designed and typical (`synthetic: true`) | `fzk-haus-land-2026-11-30.*` |
+| the land (terrain, covers, soils, 8 trees and 26 shrubs, roots, growth, phenology) and the garden (the fence and its gate, rocks, 8 more shrubs, patches of tufts, the stone path, the terrace, the furniture, pots, lamps, the sundial, the flag, the weathervane, and what hangs on the house) | designed and typical (`synthetic: true`) | `fzk-haus-land-2026-12-07.*` |
+| CO2 in every room with wind and stack through the open windows and doors (`air.js`), reverberation times and sound levels in the rooms (`acoustics.js`) | simulated by the page | simple zone and room-acoustics formulas on the data's openings, pressure coefficients, absorption and sound reduction (typical values, textbook formulas); estimates, not measurements and not a flow or sound simulation |
 | the thermal day, the energy day and year, the bill, the pool's water, the kitchen air, the barrel, the TV link budget | simulated by the page | simple models on the data and the weather (formulas in each module's header); estimates, not measurements |
 | mobile, Wi-Fi, FM, DAB+ and GPS signals, the coverage map, the phone | simulated, invented networks | `signals.js`: typical losses per material and band |
 | the instruments' readings, the thermal camera | simulated | what the page's own models say at that point, labelled estimated or simulated |
-| the façade decoration (shutters, flower boxes, pots, the stone path, the terrace, the parasol, the sundial, the number plate "12"), the flag, the weathervane, the far landscape, the birds | invented decoration | not in any graph, not counted, not queried; the shutters change the thermal gain and the daylight (a simulated factor, 0.15 when closed) |
+| the façade decoration and the garden (shutters, flower boxes, pots, the stone path, the terrace, the parasol, the sundial, the number plate "12", the flag, the weathervane, the fence, rocks, tufts) | designed decoration, in the land graph | items of the `garden` section of the land data (a box, a host, links to the ground, the nearest tree, the pool and the buried runs); the number "12" is invented and labelled so, the flag is the page's own; the shutters change the thermal gain and the daylight (a simulated factor, 0.15 when closed) |
+| the far landscape, the 130 far trees, the birds, the fireflies, the sky | backdrop (invented, page scenery on purpose) | not in any graph; one `backdrop` item of the land data says so |
 
 ## Draw calls
 
@@ -280,7 +338,7 @@ Per part (hide it, count again; the same view):
 | flag | 3 | pole, cloth (animated in its shader), finial |
 | land, pool view, sun path, moon path, the contact shadow | 1 each | |
 
-A weather particle layer adds one call while it is drawn, the roots of the land four when asked, the outline post step two while something is selected.
+The outside stairwell is part of the default view and is merged into two meshes (concrete, steel); the cellar interior is drawn only when it can be seen. Measured 2026-12-07: 122 calls in the default view (budget 134), 125 with the door open, 147 in x-ray, 133 in a section. A weather particle layer adds one call while it is drawn, the roots of the land four when asked, the outline post step two while something is selected.
 
 ## Timing (measured)
 
@@ -292,8 +350,8 @@ through Mesa) a new shader program is slow to build: the selections of the ready
 
 ## Tests
 
-`tests/gate/checks/check_building*.mjs` holds 39 checks. CI runs one, `check_building_static` (no browser: modules, imports, es/de keys, the check files, the page's
-files and data versions). The 38 browser checks run locally before a PR: `bash tests/gate/run-building.sh` (on the GPU; `--swiftshader` without one) runs all of
+`tests/gate/checks/check_building*.mjs` holds 41 checks. CI runs one, `check_building_static` (no browser: modules, imports, es/de keys, the check files, the page's
+files and data versions). The 40 browser checks run locally before a PR: `bash tests/gate/run-building.sh` (on the GPU; `--swiftshader` without one) runs all of
 them, the dashboard and `check_building_depth.mjs` included, and prints the table to paste in the PR; `tests/gate/building-checks.mjs` lists them with what each
 covers and its time limit. `FZK_GL=gpu` (in `_fzk_data.mjs`: every check takes its browser flags from there) uses the GPU, unset SwiftShader; each run prints the
 WebGL renderer it got. On the GPU the whole suite takes about half an hour (two at a time; the dashboard about 8 minutes); in SwiftShader about an hour (two at
@@ -374,7 +432,7 @@ Fixtures do not block the walker.
 
 Reset: `registerReset(scope, fn, label, get)`, `resetHooks`, `resetSnapshot()`, `reset(scope)`, `resetText(x)` (see "Add a reset hook").
 
-Language: `app.i18n = { lang, locale, LANGS, t, L, dl, has, missing, setLang, applyStatic }`; `searchVariants(q)` and `gloss(s)` in `i18n.js` (search synonyms such as
+Language: `app.i18n = { lang, locale, LANGS, t, L, dl, has, missing, setLang, applyStatic, modelText }`; `searchVariants(q)` and `gloss(s)` in `i18n.js` (search synonyms such as
 "enchufe" for a socket, and the glossary words that override the data's own).
 
 Sun and moon: `sun.setPathVisible(b)`, `sun.pathVisible()`, `sun.setYearVisible(b)`, `sun.yearVisible()` (the arcs of the sun over the year), `app.moon = { get(), position(), times(),
@@ -410,9 +468,9 @@ Other events: `state`, `select`, `mode`, `time`, `site`, `layer`, `visibility`, 
 | Set | Addresses | Notes |
 | --- | --- | --- |
 | the house | `https://data.graphplaza.com/cad/fzk-haus.glb`, `fzk-viewer.json`, `fzk-haus-2016-12-21.rete` | IFC4 sample of KIT (AC20-FZK-Haus); on R2 |
-| the building services | `.../cad/fzk-haus-systems-2026-12-03.json` and `.rete` | a designed, synthetic layer (CC0 1.0); contract: `CONTRACT.md` of the data (`rete/data/cad/systems`) |
+| the building services | `.../cad/fzk-haus-systems-2026-12-07.json` and `.rete` | a designed, synthetic layer (CC0 1.0); contract: `CONTRACT.md` of the data (`rete/data/cad/systems`) |
 | the weather | `.../cad/fzk-haus-weather-2026-11-29.json` and `.rete` | PVGIS typical year and the 2025 reanalysis, hourly, CC BY 4.0, attribution required (`sources[].attribution`); contract: `CONTRACT.md` in `rete/data/cad/weather` |
-| the land | `.../cad/fzk-haus-land-2026-11-30.json` and `.rete` | designed and typical (`synthetic: true`): terrain, covers, soils, 8 trees and 26 shrubs with root space, growth, phenology; contract: `CONTRACT.md` in `rete/data/cad/land`; optional: without it the ground is flat and the plants procedural |
+| the land | `.../cad/fzk-haus-land-2026-12-07.json` and `.rete` | designed and typical (`synthetic: true`): terrain, covers, soils, 8 trees and 26 shrubs with root space, growth, phenology, and the `garden` section (local until it is uploaded; the 2026-11-30 file is published and has no garden); contract: `CONTRACT.md` in `rete/data/cad/land`; optional: without it the ground is flat and the plants procedural |
 
 `tests/gate/checks/_fzk_data.mjs` is the one place the checks route the three sets that may not be uploaded yet: `routeFzkData(page | context, {systems, weather, land})`.
 With `FZK_SYSTEMS_DIR` set the two services addresses are answered from that folder, with `FZK_WEATHER_DIR` the two weather addresses, with `FZK_LAND_DIR` the two land addresses; a variable that is not set
@@ -432,14 +490,14 @@ published, and lists them in its `notes.notRun`.
 - **Scenarios** (`scenarios.js`, `scenario-view.js`, `scenario-editor.js`, `state-graph.js`): a card per scenario with the data's count, preview without changing state, SPARQL-selected steps, record, a state graph and SHACL
   expectations; a scenario cuts a thing by the state the supply rule blocks on (`cutState`: off, closed, disconnected, misaligned ...).
 - **Flight and instruments** (`walk.js`, `tools.js`): see the table above; `set_flying`, `list_instruments`, `select_instrument`, `take_measurement`, `get_measurements` are the tools.
-- **The data version**: the page asks for `fzk-haus-systems-2026-12-03.*` (and `.quantities.json`), `fzk-haus-weather-2026-11-29.*` and `fzk-haus-land-2026-11-30.*`, all published; `FZK_SYSTEMS_DIR`, `FZK_WEATHER_DIR` and `FZK_LAND_DIR` route them to a local folder to try a version that is not.
+- **The data version**: the page asks for `fzk-haus-systems-2026-12-07.*` (and `.quantities.json`), `fzk-haus-weather-2026-11-29.*` and `fzk-haus-land-2026-12-07.*`; the weather file is published, the 2026-12-07 services file (the cellar under the whole house, the outside stairwell, the house water reservoir and the pool drain to the sewer) and the 2026-12-07 land file (the garden rerouted round the cellar stairwell) are local until they are uploaded (the land file of 2026-11-30 is published; the page falls back to its own layout when the land file has no `garden` section); `FZK_SYSTEMS_DIR`, `FZK_WEATHER_DIR` and `FZK_LAND_DIR` route them to a local folder to try a version that is not.
 
 ## Materials (`materials-ui.js`, `swatches.js`, `materials-boot.js`)
 
 The services file of 2026-11-30 has a `materials` section (CONTRACT.md, "Materials and quantities"): a catalogue of materials in categories, each with properties (value, unit, source class
 `standardTypical`, `assumption` or `fromIfc`, a range where given) and a `swatch` (colour, roughness, metalness, a pattern keyword with parameters); build-ups with ordered layers and
 computed and declared U-values; quantity lines per element and material; a purchase list; `byElement` (the elements by IFC GUID, node id or run id, with their build-ups and
-materials). The quantity lines are in a second file, `fzk-haus-systems-2026-12-03.quantities.json` (`app.SYSTEMS_QUANTITIES`), fetched when the sheet's Quantities view first opens.
+materials). The quantity lines are in a second file, `fzk-haus-systems-2026-12-07.quantities.json` (`app.SYSTEMS_QUANTITIES`), fetched when the sheet's Quantities view first opens.
 Everything is also in the `.rete` (`sys:Material`, `sys:BuildUp`, `sys:Layer`, `sys:QuantityLine`, `sys:PurchaseItem`); the page's material examples run on it.
 
 - Where it lives: a rail entry **Materials** (side panel: the catalogue with samples, search, category chips, sort, "only what the IFC names"; a click opens one material) and a bottom tab **Materials** right after Scenarios (`#tp-materials`, command `tab.materials`, key G B). The tab has four sub-views: **All materials** (every material in one sortable table or as cards: sample, name, category, where used, density, conductivity, specific heat, vapour resistance, fire class, net quantity, mass, purchase lines; column chooser, text filter, category chips, numeric ranges, a totals row, Show in 3D per row and for the listed set, CSV of the visible rows; above it a row of preset questions and the SPARQL of the current filters, collapsible, with Open in SPARQL: the rows of a preset equal that query's result), **Build-ups**, **Quantities** and **Purchase list**. `app.materialsUi.openSheet(view, id)` opens the tab at a sub-view; `tableState()` and `setTable()` read and set the table.
@@ -474,7 +532,93 @@ Hood: stages off to boost, the interlock (the make-up air flap opens first; a fl
 the formulas in the header of `gas-live.js` (CO2 and humidity as `room-co2` / `room-relative-humidity` of the kitchen, hood capture by stage, open windows, the extract point's flow); heat gain and the hood's ventilation loss
 enter `thermal.js` through `app.thermalExtra`. Rainwater: gutters, downpipes, gullies, diverter and barrel are the data's nodes (the facade no longer draws them: `app.facade.gutters().drawnByFacade`), the barrel fills
 by 35.75 l per mm while the diverter is `to-barrel` (rule at 240 l), the water in the runs flows only while it rains. The Energy tab has a propane line; its cost appears only when a price is typed (what-if, no default).
-The rain garden (cover kind 3 of the land layer) is drawn soaked while it rains (the south-east downpipe always discharges there) and dries with the weather's ground wetness, half again as slowly (`rain-live.js` syncWet, `app.land.setRainGardenWet`).
+The rain garden (cover kind 3 of the land layer) is drawn soaked while it rains and dries with the weather's ground wetness, half again as slowly (`rain-live.js` syncWet, `app.land.setRainGardenWet`).
+Data 2026-12-04 has a simpler rainwater design: no gullies and no buried pipes. Each downpipe ends 0.15 m above the ground in an open shoe over a splash block (node type `rain-splash-block`, `rain-splash-sw/se/nw/ne`, about 0.30 x 0.60 x 0.06 m) that lies on a gravel strip along the plinth, which the facade draws and which falls 2 % away from the house. The water leaves there, next to the foundation, which is not ideal; the gravel and the fall are what keep it off the plinth. The north-east block gets water only while the diverter is `to-drain` (shown as "to the ground") or the full barrel overflows. Nothing is piped to the rain garden any more: `app.rain.garden()` stays at 0 l and the hollow only takes surface water. While it rains a thin stream falls from each shoe and a sheet of water grows on the block and the gravel in front with the rain rate; it fades over about 45 minutes of page clock after the rain stops (`app.rain.splash(id)` = `{wet, flow, litres, litresToday}`). It moves with the clock events, not with frames, so a still level shows it without any loop. With older data (2026-12-01 to 2026-12-03) the gullies, soakaways, chamber and pit are drawn and counted as before.
+
+## The CO2 kit (`fixtures-kit.js`, `kit.js`, `i18n/kit.js`)
+
+The services data of 2026-12-04 has a system `kit`: a homemade CO2 monitor on a small side table next to the wood stove in the living room. It is a designed example, not a survey, and it is not part of the controls of the house: no `controls` link and no rule names it. The only link into the house is the supply, a socket that feeds its USB power supply, so every scenario that cuts that socket reaches it (RCD 1 trips 146 things, six of them are the kit's).
+
+- **What it is.** 42 nodes (the table, the whole kit, a breadboard, an Arduino Uno-class board, an NDIR sensor module of the MH-Z19 kind, three 5 mm LEDs with a 220 ohm resistor each, the USB power supply and 30 pins) and 12 runs (11 jumper wires with `colourHex` and a 3D path, one USB cable). The top-level `kit` has the thresholds, the breadboard grid, the wiring and the firmware source text (CC0).
+- **How it is drawn.** Every node is drawn from its own `box` (the data says so: `size` stays `[w, d, h]`), so `place()` in `systems.js` puts a node of this system at the centre of its box with no rotation and `fixtures-kit.js` draws in world coordinates minus that centre. The table, the board and the sensor are met within a millimetre. The breadboard has its holes as merged boxes, not a texture. A pin is one gold post, 1.2 mm across, a part of its own, so each of the 30 stays pickable; the click box of a part is its own box (a plate gets 12 cm). The wires are tubes of 1.1 mm radius in their own colour (the USB cable 2.5 mm); the click box of a wire is 3 mm.
+- **Draw calls.** Everything goes through the services batch, the materials have no texture and no environment map. The kit adds 2 draw calls (measured 2026-12-04: 93 with it, 91 without, every layer on) (`check_building_kit.mjs` hides its layer and counts); the budget is unchanged.
+- **The LEDs.** `kit.js` lights the LED that the data's thresholds name for the `room-co2` of the living room (green below 800 ppm, amber 800 to 1200 both included, red above 1200), only while the LED has power (`app.svc.thingFor(id).live`). It runs when `room-co2` changes (events `value` and `values`) or the supply changes (`svclive`), never per frame. The thresholds differ from the bands of the variable (800 and 1400) on purpose: the kit is its own design. With RCD 1 tripped the kit is dark; `reset_states` brings it back. `air.js` writes `room-co2` for every room.
+- **The inspector.** Selecting the kit or its board shows what it is, that it is a designed, homemade example and not part of the controls of the house, the thresholds, the wiring as a table (wire colour, from pin, to pin), the 30 pins as buttons, and the firmware in a scrollable monospace block with a copy button. The line that says which LED is lit follows the value while the card is open.
+- **Tools and queries.** `get_kit` (read only) returns the parts, pins, wires, thresholds, firmware, the CO2 now, whether the kit has power and the LED that is lit. The category "The CO2 monitor kit" has the four ready queries 82 to 85 of the data (which pin drives the red LED, what is wired to the sensor, the firmware, everything that feeds the board back to the street).
+- **Typical sizes.** In the 2026-12-04 data every node has a `box` and a `size`; the 269 nodes that had none carry a typical size (`sizeSource: 'typical'`). `initSystems` keeps that size apart as `typicalSize` and leaves `size` as the design gave it, so a plate still goes on its wall and a device still has the dimensions of its drawing. Only the kit is drawn from `box`.
+- **Test.** `check_building_kit.mjs`.
+
+## The cellar (`basement.js`, `terrain-hole.js`, `fixtures-basement.js`, `i18n/cellar.js`)
+
+The services data of 2026-12-07 has a `basement` section. It is designed: the KIT house model has no cellar. The page draws everything from the data.
+
+- **The room.** One room of storey -1 under the whole footprint of the house: 107.16 m2, 2.34 m clear, 250.75 m3. RC walls under the exterior walls, a floor slab, a ceiling slab, seven columns and five downstand beams under the load-bearing internal walls (1.99 m clear under a beam). `basement.elements` has 31 boxes, drawn from the data. The older strip foundations, the pad of the spiral stair and the gravel and blinding layers are superseded by the cellar (`props.supersededBy`) and not drawn. Heat, air, acoustics and the structural design are not modelled; the card and `basement.notModelled` say so.
+- **The way in.** From outside: an open RC stairwell against the east facade, south end, with 15 risers of 0.183 m (14 treads, going 0.25 m), a landing, two retaining walls, a permanent guard with three rails (opening at the head), two handrails and a stair light. The foot of the stair has a gully that drains to the sump. The door is steel, 0.90 x 2.05 m, in the east wall; E or a click opens it. The lining (4 boxes) stays in the wall, only the leaf turns about the data's hinge. There is no hatch and no hole in the living room floor.
+- **What is always drawn.** The stair, retaining walls, kerbs, guard, handrails, door lining, foot drain and the east wall and ceiling slab that close the stairwell. No state changes any of them; only the door leaf moves. (`check_building_basement.mjs` compares their meshes and boxes before and after the door opens.)
+- **When the interior is drawn.** Only when it can be seen: the door open or swinging, x-ray, a section cut, a result or the selection naming the room or the door, the walker below ground, or a camera below ground inside the cellar or the stairwell. `app.basement.why()` names the reason. Closed and seen from above it costs no draw call.
+- **The terrain is open over the stairwell.** Page side only: `terrain-hole.js` cuts `basement.exteriorStair.terrainOpening.rect` out of the ground plane, the contact shadow and the scenery ground with one shader discard, and out of the model's lawn plate by triangle before the batches. Nothing of the garden is hidden: the land data 2026-12-07 routes the stepping stones, tufts and flowers round the stairwell, and `facade.js` lays the gravel bed round it when the land data has `garden.reroute`. Ray and pixel tests in `check_building_basement.mjs` look down the stairwell and through the open door at low, medium and high quality.
+- **The rooms and the door in results.** `app.basement.rooms()`: the one room, with area, clear height and volume; it is in the search list, has a card in the inspector, is storey -1 of the minimap (full 12 x 10 footprint, columns and beams shown) and is `bot:Space` in the combined graph, so every rooms query returns 8 rows. A result row that names the room or the door is a pick: `app.basement.has(id)`, `isRoom(id)`, `objectFor(id)`; the floor takes the result colour and a click in Results selects and frames it. The per-room SHACL examples still report the same three violations as on 2026-12-04, none in the cellar.
+- **First person.** The flight is registered with `app.walk.addStair()` all the time (it is outside). The walker goes down with W, E opens the door, the cellar is the walker's storey -1 (`app.walkLevels`, `app.walkRoomAt`). Walls, columns, the plant and the reservoir tank are obstacles; beams are above the head.
+- **What the room has.** Following the house's own per-room rules (`basement.electrics.rulesOfTheHouse`, measured: about 17.5 m2 per ceiling light and 4.2 m of wall per socket): 6 ceiling lights on 3 switches, a light and a switch for the stairwell, 10 sockets (2 for the pump sets on C4, 8 general on the new circuit C22), 2 smoke detectors (C8, linked with the living room's) and 2 Cat 6a data outlets. All designed.
+- **The sump.** `cellar-floor-drain` and the stair-foot gully end in `cellar-sump`; `cellar-sump-pump` (typical 0.4 kW, described, not simulated) lifts it to the pressure line to the pool's waste line, so there is a `brick:feeds` path from every cellar drain to `sewer-connection`.
+- **Not done on purpose.** The IFC ground slab is not cut. The load paths of the `structure` section are not recomputed.
+- **Draw calls.** 122 in the default view (budget 134), 125 with the door open.
+- **API and WebMCP.** `app.basement` (`rooms()`, `room(id)`, `elements()`, `door()`, `setDoor(s)`, `outside()`, `terrain()`, `why()`, `visible()`, `show(bool)`, `goDown()`); tool `get_basement`.
+
+## Emptying the pool (`pool-drain.js`, `fixtures-basement.js`, `i18n/pooldrain.js`)
+
+The drain pump in the cellar sends the pool water straight to the sewer. There is no tank. The plant is designed and stands along the south wall of the cellar: a tee on the pool's main drain, a suction pipe through the wall, the drain valve, the drain pump with dry-run protection, a check valve and a pressure line to the pool's waste line and the gully. The pump is in the cellar, not in the pool's own plant, because the cellar has the sump, the floor drain and the sewer line and the pool's plant has none of them; the suction is flooded (the pool lies above it). The page simulates the plant with typical values.
+
+- **By hand, with several tools.** Switch the circulation pump off. Open the drain valve with the valve key (a square spindle: the bare hand does not turn it). Check the flow with the water gauge on the suction side. Switch the drain pump on. The Pool section lists the steps, the tool of each and the next hint.
+- **The model.** The flow is where the pump curve (shut-off head 7 m) meets the pipe: 13.7 m3/h at the start and 12.0 m3/h at the end, about 3.4 h for the pool's 44.8 m3 (`poolDrain.routes`, `times`; the page shows what the clock gives). The level falls on the page clock, the water surface and the heat balance follow, an empty pool has no surface and the walker stands on the basin floor. The dry-run protection trips after 10 s without water; switching the pump off resets it.
+- **Locks.** While the valve is open or the pump runs, the auto-fill is locked out. Below the skimmers (-12 cm) the circulation pump stays off.
+- **Refill.** The reverse: close the valve with the key, pump off, open the pool fill valve by hand; the auto-fill tops the pool up from the mains at 1.2 m3/h. Check it with the gauge; switch the circulation pump on when the water is back at the skimmers.
+- **Wrong order.** Harmless and explained: the pump on with the valve closed (trips), the valve open with the pump off (nothing moves), a key valve by hand (does not turn), the circulation pump left on (stopped).
+- **Known limits.** In the data the pool's auto-fill valve (`pool-autofill-valve`) stands inside the box of the chlorine dosing pump (z 0.03 to 0.17 m against 0.075 to 0.625 m), so the crosshair often meets the pump first; the data is not changed, the check reads the make-up flow on the mains branch's own valve when the auto-fill valve cannot be aimed at. The buried pipe stubs are not pickable, so the water gauge on the suction side reads the drain valve, which carries the same flow.
+- **API and WebMCP.** `app.poolDrain` (`state()`, `hint()`, `steps()`, `goal()`, `run(minutes)`, `useKey(id)`); tools `get_pool_drain`, `pool_drain_step`. Test: `check_building_pooldrain.mjs`.
+
+## The house water reservoir (`reservoir.js`, `fixtures-reservoir.js`, `i18n/reservoir.js`)
+
+The cellar holds a designed water reservoir for the house (data 2026-12-07, section `reservoir`, system `reservoir`): a 1000 l potable tank (4 persons x 125 l a day x 2 days, designed), a float valve with an air gap, a booster pump (typical 0.75 kW, 3 m3/h at 40 m) with a 24 l pressure vessel and a pressure switch (2.5 / 4.0 bar, typical), an overflow and a drain cock to the floor drain, and a bypass valve in the hall that rests closed. The set is piped between the water meter and `valve-main`; the old edge between them is replaced by two paths, so `valve-main` is supplied if either path is live (`rule-water-set-or-bypass`, handled like the gas changeover). Every cold fixture is reachable over `brick:feeds+` through the set and through the bypass.
+
+- **States.** The pump (off, on, tripped), the valves and the bypass work like other devices (E, click, inspector); the level (`res-level`), flow and pressure are variables on the page clock. The water gauge reads level, flow and pressure on the tank, pump and switch.
+- **Mains cut.** With the curb valve or the set's inlet valve closed, the house keeps its water from the tank: the level falls with the demand (500 l a day on average, 3 m3/h while a tap is open, designed), at zero the pump runs dry, its protection trips after 10 s and the fixtures lose water. With the mains back the float valve refills at 1.5 m3/h. The scenario `water-curb-closed` still lists what depends on the mains; the live state shows the house supplied until the tank is empty.
+- **In the scenarios.** The bypass valve and the drain cock rest closed on purpose (`props.normallyClosed`): the pure scenario model counts them from that state, like the page, and counts the bypass as affected when the mains are cut (the data's sets do). With the pump's supply cut and the bypass closed, `valve-main` is dead, so the whole cold-water side is affected.
+- **Simplifications.** Any open tap draws the 3 m3/h peak; the pressure is 4.0 bar at rest and 3.25 bar while the pump runs, not a real pressure cycle.
+- **API and WebMCP.** `app.reservoir`; tools `get_reservoir`, `run_reservoir`. Test: `check_building_reservoir.mjs`.
+
+## Air: CO2 and wind (`air.js`, `i18n/air.js`)
+
+SIMULATED, a simple multi-zone model, not a measurement and not a flow simulation. It needs `air` in the services data (2026-12-04); on older data the module does nothing and `app.air` is absent, so the kitchen stays with `gas-live.js`.
+It runs on the page clock (event `time`, at most a few times a second) and when an opening, a person, the hood, the ventilation unit or the weather changes. Nothing is computed per frame.
+
+- **CO2.** One well-mixed room per zone (7): `V dC/dt = 1e6 G + sum over the flows into the room Q (C_source - C)`, with `C` in ppm, `G` in m3/h of CO2 and `Q` in m3/h. The step is exact (a matrix exponential with constant flows), so a clock that jumps hours is as stable as a small step. Outdoors is 450 ppm, the value of the data.
+- **Sources.** People: 0.018 m3/h each (18 litres per hour at rest) times the state variable `room-occupancy` of the room (nobody by default; the data's `occupancy.default` is used only when the page has no such variable). The gas hob: the kitchen's term comes from `app.gas.co2Source()` (`gas-live.js`), which no longer writes `room-co2` while `air.js` runs but keeps the humidity, the LEL and the warnings. The wood stove is closed and room-sealed: with its door closed, or out, no CO2 enters the room. `rule-stove-flue-spillage` is evaluated (cold flue in the first 10 minutes of a fire, or the room pulled below the hot draught by an extract device without make-up air) and the page warns when it holds. The stove's glass door (the node `stove-door`, states `closed` and `open`, the variable `state-stove-door`; a click on it, or the inspector, toggles it) changes that: with the stove lit and the door open the stove's room gets the CO2 of the fire at rated output times a share, all read from `air.stove.doorSpill` (data 2026-12-04): about 1.55 m3/h at 6 kW, times 0.02, or times 0.10 while the spillage rule holds. The figures are typical values and assumptions, not measurements. That is 0.031 m3/h (480 ppm per hour in the living room before ventilation) and 0.155 m3/h. In 4 hours with nothing open the living room goes from 450 to about 1,170 ppm and the kit's LED from green to amber. The hood cannot raise the share: its make-up air flap opens with it and the net extract is zero. The source is listed under the room in the Air block and in `get_air`.
+- **Fixed air changes.** Infiltration 0.1 per hour and the ventilation unit 0.5 per hour while it runs: outdoor air in, the same out. The kitchen uses the numbers of `gas-live.js` (the extract point's 60 m3/h plus 0.2 per hour, plus the hood's flow), so its CO2 is what it was before; the data's 0.6 per hour for the kitchen is lower.
+- **Openings (14).** Free area of the state (closed, tilted, open, the roof window's own states), `Cd` 0.6 (the roof window's areas are effective: 1.0). Pressure across an opening, inside minus outside: `dp = p_room + S z - 0.5 rho Cp U_z^2`, with `U_z = U10 (z / 10)^0.25` (power law, alpha 0.25), `Cp` interpolated linearly from the data's table (facade, roof30) by the angle between where the wind comes from and the opening's outward normal, `S = rho g (Ti - To) / Ti` per metre (rho 1.2, kelvin) and `z` the height above the ground floor. Flow into the room `Q = Cd A sqrt(2 / rho) * sign(dp) sqrt|dp|` (smoothed below 5 mPa).
+- **Network.** The 7 room pressures are solved (damped Newton, a few steps) so that the flows into each room add to zero: the exterior openings, the connections of `air.connections` (an interior door by its state, open area or the 10 mm undercut; an open boundary is always open), and one leakage path per room to the outside that passes the data's infiltration at 4 Pa (its Cp is the mean of the four facades for this wind, no stack term: it is the reference, and the fixed infiltration is not counted twice). A closed house has no net flow.
+- **Single-sided.** When the open openings of a group of connected rooms are all on one facade, the network gives little, so each gets the usual exchange, the same volume in and out: `Q = sqrt(Qw^2 + Qs^2)`, `Qw = 0.025 A U10` (BS 5925), `Qs = Cd (A / 3) sqrt(g H |Ti - To| / Ti)`. With two facades (cross ventilation) the network alone is used. The difference between a windward and a leeward single window comes only from the network (the leakage), so it is small.
+- **What is ignored.** Turbulent mixing across a large open boundary (a source stays in its room unless a flow carries it away), buoyancy between rooms of different temperature, wind shadow of trees and neighbours, the CO2 in the ducts, the stove's combustion air (it comes from outside). `room-air-change-rate` stays with `thermal.js` (its own window flows); `app.air.state()` has the air model's value.
+- **Typical, not measured.** The pressure coefficients, `Cd`, the leakage reference pressure, 18 litres per hour and the single-sided constants are textbook values.
+- **Where.** The Air block is at the bottom of the Thermal panel: per room the CO2 with a small bar and the level word of the state variable, the air changes per hour, one line for the wind and one for the openings that are open (a click on a room selects it). `app.air = { active, state(), flows(), wind(), step(dtSeconds), reset(), setOccupancy(room, n), formulas() }`, event `air`; the tools `get_air` and `run_air`; a reset hook in the simulation scope.
+
+- **Worked example.** The bathroom's window EG-Fenster-2 (azimuth 310, centre 1.7 m, open: 2.03 m2), wind 4 m/s from 310 degrees, outdoors 20 C like indoors, the bathroom door closed. Wind at the window 4 x 0.17^0.25 = 2.57 m/s, Cp 0.6, so the wind pressure is 0.5 x 1.2 x 0.6 x 2.57^2 = 2.4 Pa. Single-sided exchange `Qw = 0.025 x 2.03 x 4` = 0.203 m3/s = 731 m3/h in and out; the leakage network adds a net inflow of 29 m3/h. With the ventilation unit's and the infiltration's 18.8 m3/h the room (31.3 m3) is at 24.9 air changes per hour. At 0 C outdoors the stack term (1.4 Pa at this height, `Qs` = 1,310 m3/h) raises the exchange to 1,500 m3/h (49 air changes per hour). With the window tilted (0.334 m2) and 20 C: 120 m3/h exchange, 5.4 per hour.
+
+## Acoustics (`acoustics.js`, `i18n/acoustics.js`)
+
+SIMULATED, textbook formulas with typical values, not a measurement and not a sound simulation. It needs `acoustics` in the services data (2026-12-04); otherwise `app.acoustics` is absent.
+
+- **Reverberation.** Sabine, `T = 0.161 V / A`, `A = sum(S alpha) + furniture`, at 500 Hz and 1 kHz, from the surfaces and alphas of the data (typical: plaster 0.02, plasterboard 0.06, tiles 0.01, parquet 0.07, glass 0.04, door leaves 0.06 at 500 Hz). The open boundaries between rooms are surfaces with alpha 1 in the data, so the design values contain them; an interior door that is open adds its open area as absorption 1 to both rooms. With all doors closed the result equals the data's design values within 0.02 s (`check_building_acoustics.mjs`). Words (typical for living rooms, at 500 Hz): dry below 0.4 s, normal up to 0.8 s, echoing above.
+- **Level.** A source is on when its device is on in the page (television `on`, the hood fan running on a stage, the ventilation unit, the heat pump unit and the pool pump `on`); the washing machine has no state in the data, so it is a choice in the block or `app.acoustics.setMode`. In the source room only the reverberant field is used (the direct field is ignored): `Lp = Lw + 10 log10(4 / A)`, A the mean of the two bands. Into a neighbouring room through each separating element: `L2 = L1 - R + 10 log10(S / A2)`, summed as energy over the elements and the sources. `R` is the element's `Rw` (mass law, typical; a door 27 dB closed and 5 dB open, by its state; an open boundary of `air.connections` is an opening, R = 0). One more step goes through the neighbour into the rooms next to it, not back. A room with no source on and none next door has no level (`null`).
+- **What is ignored.** Flanking transmission, frequency dependence beyond the two bands, the direct field, structure-borne sound, outdoor sound into the rooms (the data has no facade Rw): an outdoor source (heat pump unit, pool pump) gets a free-field level at the nearest corner of the house, `Lp = Lw - 8 - 20 log10 r`.
+- **Where.** The Acoustics block is next to the Air block in the Thermal panel: per room the reverberation time with its word and the level in dB(A) with the sources that make it (a click selects the room). `app.acoustics = { rooms(), between(roomA, roomB), sources(), setMode(id, mode), formulas() }`, event `acoustics`; the tools `get_acoustics` and `get_sound_between`.
+
+### The Acoustics and Gases sections (`acoustics-ui.js`, `air-ui.js`)
+
+Two `details.sec` sections of the Services panel, like the swimming pool: no rail entry, closed at the start, drawn only while open (on the models' events `acoustics`, `air`, `gas`; no timers). Both say simulated. They read `app.acoustics`, `app.air` and `app.gas`; the blocks in the Thermal panel stay. Open them from the section, the Simulate menu or the palette (`sim.acoustics`, `sim.gases`; `app.acousticsUi.open()`, `app.airUi.open()`).
+
+- **Acoustics.** Per room T500 with its word and the level in dB(A) with the sources that make it, what makes noise now, the open doors and their added absorption, the choice of the sources that have no state in the data, and a switch that tints the room floors by level (a display scale from 30 to 70 dB(A), not a limit; grey is no level). A click on a row selects and frames the room.
+- **Gases.** Per room CO2 in ppm with the level word and the air changes, the legend and thresholds of the state variable `room-co2` (800 and 1400 ppm in the data), a switch that colours the rooms by it (`statevars.colourBy`), the CO2 sources now, the ventilation unit and hood, the wind, what is open to the outside, the reset (`app.air.reset()`), and the propane service from `app.gas` (burners lit, heat input, cylinders, solenoid valve, detector, leak). The data has no gas meter. `air.js` keeps no history, so there is no sparkline.
 
 ## Systems file
 
@@ -598,6 +742,68 @@ The shadow map is redrawn only when the sun moves, a door or window moves or som
 (`autoUpdate` is off) and its camera is fitted to the house each time. Lights are never added or removed (intensity 0 instead),
 so the shader programs stay the same through day, night, lights and layers.
 
+## Problem marks (`marks.js`)
+
+The red X over a device without supply, the amber pause over one that rests and the "!" over what lost its support are sprites drawn over
+everything, so they show through walls. Display has a switch, **Problem marks only in sight** (`set_display marksight=on`, `app.marks.set({ sightOnly })`,
+off by default): a mark then shows only where its thing can be seen, and one behind a wall, a floor or the roof is hidden. The marks test depth
+while it is on; a mark sits on or in a wall, so its depth is pulled 12 cm toward the camera (the picture does not move). With x-ray on every
+mark shows. The red tint of the cables a scenario affects is not a mark and is not changed by the switch.
+
+## The tour (`tour.js`)
+
+About > Take the tour, the command `tour.start` and the WebMCP tools `start_tour` and `get_tour` start a guided tour of the basics: house and orbit, the evening sun,
+x-ray, RCD 1 tripped, a ready SPARQL query with its answer in 3D, simulated rain, first person in the living room (Wohnen), and where to find things. It never starts by itself.
+`tour.js` is imported on first use (`actions.js` puts a stub on `app.tour` that does the import); `app.tour = { start(), stop(), next(), prev(), goTo(i), state() }`,
+`state()` is `{ active, step (0-based, -1 when not active), steps, id }`, event `tour`. A step the page cannot do (no services layer, no weather, no `Wohnen`) is left out.
+
+A step is the whole state it needs (its `scene`), not a change on the step before, so going back and going on are one operation; what a step does not name is what the page was at the
+start. Each step glides the orbit camera (about 2 s, `animateCam`, a jump with `prefers-reduced-motion`), sets its state through the same objects the tools use, and puts a soft ring
+(`#tourRings`, `--accent`) round the control that is its subject. Side panels and bottom tabs are opened only above 900 px; below that they are sheets over the 3D view. The card
+(`#tourCard`) sits at the top left of the stage, away from the middle, and at the bottom above the rail at 640 px and under. Keys: Right or Enter next, Left back, Esc closes (in first person the
+walker keeps the arrows and Enter; Esc and the buttons still work).
+
+Closing (Close, Esc, Finish) does not call `reset`: that would also undo what the person had set before. `start()` keeps a snapshot of what the tour touches (the sun, every state, x-ray,
+isolate, the layers, the scenario, the weather what-if, the selection, the console text, the panels, the camera and the mode) and `stop()` puts each back, then glides the camera home. Not
+restored: a query result the person had on screen before the tour (the tour's own answer replaces it and is cleared). `check_building_tour.mjs` checks all of it. The texts are in `i18n/tour.js`.
+
+## Phones
+
+A phone (`app.isPhone()`: a touch device whose screen is under 600 px on its short side) starts at **low**. Low on a dense screen with 6 cores
+or more draws at 1.5 device pixels, not 1 (at 1 it is blocky on a 2.6x screen); a phone that then keeps missing 20 fps goes back to 1. The
+first time, `small-screen.js` shows a note that the page works there and a desktop shows more of it (closed once, it stays closed:
+`localStorage` `fzk.phoneNote`). `frameAll` steps the camera back on a portrait screen so the house fits the width. Without WebGL the loading
+line says so in words. When the browser gives a lost WebGL context back, the page draws once more (it draws only when something changed).
+
+What made the page slow there, measured 2026-12-04 in Chromium's phone emulation (412 x 915 at 2.625, touch, CPU slowed 4x; the GPU of the
+workstation, so these are the CPU's share of a frame, not a phone's frame rate):
+
+| What | Before | After |
+|---|---|---|
+| Frames drawn in 5 s with nobody touching the page, at low | about 190 | 0 |
+| A one-finger drag, 90th percentile of the frame interval | 67 to 83 ms | 33 ms |
+| `scene.updateMatrixWorld()` | 6.5 ms | 1.6 ms |
+| GPU geometries | 2,154 | 598 |
+
+- **Still means still.** At a level whose `fps` is 0 (low) the flag, the weathervane, the weather station's rotor, the pool and the
+  flow pulses no longer run their tickers (`scenery.get().still`); the vane and the covers go straight to where they belong. The stove's
+  fire and the television keep moving: the person switched them on. A change of level
+  emits `scenery` so they start again above low.
+- **Matrices.** `Object3D.updateMatrix` is replaced (scene.js) by one that composes only when position, rotation, scale or parent changed. Most
+  of the 5,400 objects never move.
+- **Proxies off the cameras' layer.** The 2,000 pick proxies (batch.js `asProxy`) are on layer 1, which no camera has, so the renderer steps
+  over them and never uploads their geometry. Every `Raycaster` gets the layer (patched in batch.js), so picking, the walker and the thermal
+  rays are unchanged. The thermal camera, which draws the house from its proxies, calls `drawProxies(true)` around its pass.
+- **No search of the scene per frame.** rooms.js looked `statevarColour` up by name in the whole scene before every frame; it keeps the group now.
+- **No ray cast under a drag.** The hover pick ran on every pointer move, also while a finger or a held button was turning the camera.
+- **Ray casts skip hidden subtrees.** `Raycaster.intersectObjects` tests every triangle of any mesh whose box the ray meets, hidden or not. About 170 hidden cable and pipe
+  proxies have boxes as big as the house, so one cast read 57,000 triangles (1.8 MB of garbage, 5 to 10 ms) and the callers then dropped the hits. `castVisible(raycaster, roots)`
+  (batch.js) is the same cast without the hidden subtrees; the tools' `cast`, the walk's aim, the picks of ui.js and viewport.js and the measure tool use it. Measured in the tools
+  check: 202 MB to 19 MB of allocations per 100 casts, and the browser's peak in the 4 GB container from 4.1 GB (about half the runs killed) to 2.2 GB.
+
+Not measured on a real phone: the numbers above come from emulation. `preserveDrawingBuffer` (needed by the four-view layout) is still on;
+on a phone's GPU it has a cost that this set-up cannot measure.
+
 ## Scenery
 
 `scenery.js`: a dithered sky dome (Bayer 8x8 anchored to screen pixels; strength is a setting), the sun disc (about 2.5 degrees
@@ -607,6 +813,7 @@ doors stay clear); birds and fireflies. Sway, clouds, birds and fireflies run in
 The animation asks for frames at the level's rate, stops when the tab is hidden or the canvas is off screen, and does not run with
 `prefers-reduced-motion` or wind 0. Trees and the scenery are not pickable and not solid (the walker stays inside the plot, `app.plot`);
 they are hidden in x-ray and isolate. `set_scenery` / the Scenery control: on, dither, wind, trees shade the house.
+With the land file of 2026-12-07 the rocks, the fence sections, the bushes (26 plants and 8 shrubs outside the plot), the patches of tufts and flowers, the flag's and the weathervane's spots are read from its `garden` section (`gardenLists()`): the page still draws the layout of its seeded generator first (so the random numbers stay as they were) and then takes the lists, size and turn of every instance from the data; an item that is not in the data is not drawn. The far ring of 130 trees, the sky, the birds and the fireflies stay page scenery (the data's `backdrop` item says so). `app.scenery.instances(name)` returns each instance with its box.
 
 ## Land (`land.js`, `land-view.js`, `land-trees.js`, `land-ui.js`, `i18n/land.js`)
 
@@ -619,6 +826,17 @@ scales them with the years slider, tints their crowns by the phenology (instance
 (`land-view.js`, 4 draw calls, only when asked, in x-ray or in a ground cutaway; the ground turns translucent over them). The walker's eye adds `walkOff` outdoors (`walk.js`, 0 on the flat pads). Without the file none of this runs. The page holds the ground at the pad level (-0.30) out to 3.5 m from the footprint (the data's apron is 1.5 m: a correction the data should take over) and `land-view.js` builds the house base: a plinth under the exterior walls down to the pad and a porch slab with a step at each door (top -0.035, where the façade's mat and pots stand); `app.groundZ(x, y)` is the one ground height for everything page-drawn.
 The energy model weighs the shade of a crown by `1 - treeLight` and `signals.js` the radio chord by `crowns()[i].w`; both recompute on the `scenery` event the plants emit after growth or a change of foliage.
 Check: `tests/gate/checks/check_building_land.mjs`.
+
+### The garden (land data 2026-12-07: `land.js` garden(), `land-ui.js`, `facade.js` items())
+
+The data's `garden` section (CONTRACT.md of the land data) lists every item of the outside that is not a tree: what hangs on the house (shutters per window, flower boxes, render bands, sills, the trellis, the number plate "12", the canopy, the letter box, the hose reel, the cladding, bargeboards, fascia boards, the plinth band),
+the terrace (deck with its step, table, chairs, parasol, planters), pots, the bench, the sundial, six garden lamps, the stone path with its ~100 stones, the fence sections, 14 rocks, 8 more shrubs, patches of tufts, the flag and the weathervane. Each item has an id (`shutter:EG-Fenster-3`), a box, a host (the IFC guid of the window, wall or roof slab),
+what it stands on and its nearest tree, the pool and buried run. It was captured once from this page (`rete/data/scripts/cad/land/capture_garden.mjs`), and the page now reads it back: **the data decides what exists** (an id that is not in `garden.items` is not drawn: `facade.js` tags every part with its item id
+(`Kit.tag`, `Kit.gate`), `scenery.js` takes its lists from the data, `flag.js` and `weathervane.js` their spots, the stones come from the data's polygons) and **the page's code decides how it looks** (the geometry builders, the flag cloth, the vane, the animation) and where an item goes on the house (the facade module still derives the place of a shutter or a
+flower box from its window, the deck and the table from the terrace door; the data's box says the same place and `check_building_garden.mjs` compares them within 3 cm). Without a `garden` section (no land file, or the 2026-11-30 one) the page draws its own layout, as before.
+Not repeated: the gutters, downpipes, the rain barrel with its diverter and the outdoor lights are things of the services data (`fixtures-gas.js`); the garden section links to them. Selecting: the free-standing and the small items are pickable (an invisible box of the data) and the inspector says what the data says (kind, size, what it stands on, what it is attached to, the nearest tree, the pool,
+a buried run), in Spanish and German too; the trim, the stones and the patches are not pickable (a click on a window or the lawn keeps selecting the window or the lawn); every item is reachable by id: `app.land.garden().byId[id]`, the tools `list_garden` and `get_garden_item`.
+`app.facade.items()` is the read-only list of what the façade module draws (id, kind, host, face, box, parameters), `app.flag.item()` and `app.weathervane.item()` the same for the two. Check: `tests/gate/checks/check_building_garden.mjs`.
 
 ## Trees in detail (`tree-detail.js`, `i18n/trees.js`)
 
@@ -658,15 +876,46 @@ first slides 0.67 m in front of the second, the other two are fixed; the open do
 
 2D obstacles per storey: walls (cut at door openings), doors (while not open; for a sliding door every panel, the moving one where it stands), the edge of the plot, railings, the stair (a circle). Windows
 stay part of the wall. Circle of 0.25 m, 4 cm steps, slide along walls. Upper floor: a ray down must hit the slab and a
-ray up must leave 1.75 m under the roof. The stair is a trigger: E nearby plays a climb of about 4 s (onto the stair, its 3 s of turns, off to
-the exit, each leg eased so the camera never jumps).
+ray up must leave 1.75 m under the roof. The stair is walkable geometry (below); the old trigger, E nearby or walking into it playing a scripted climb (onto the stair, its turns,
+off to the exit, each leg eased so the camera never jumps), is the setting "Stairs: climb automatically" and is off by default.
 
-**Crouch** (walk.js): hold Left Ctrl, Cmd or C, or tap Ctrl/Cmd to toggle. The eye eases 0.65 m down in 0.15 s (`W.cr`, the one eye height the walker writes), the
+### The stairs (walk.js, stair-walk.js)
+
+The stair is taken the way a first person game does it: walk onto it with W A S D or the stick, the eye follows the tread under the feet, stop and you stay, turn round and walk and you go down. Nothing takes the camera and nothing turns the body (the check steers the view with the yaw the way a hand does; on the spiral you turn with the flight). One riser at most is stepped up or down at a time (0.30 m), so a wall is not climbed; the sides of a flight (the balustrade, the column) and its keep-out zone are solid; the eye eases to each tread in about 0.1 s (`W.fz`, read by `gOff()`), the speed on a flight is half the flat one (Shift and crouch scale it as on the flat), the storey (`W.storey`, `info().storey`, the minimap, rooms, tools, sections) changes on the flight when the tread passes half way between the two floors, `info().stair` is `{ id, tread, treads }` on a flight. The spiral has a 90 degree apron of floor at its foot and its head; the head opens onto the gallery through the mouth between the two guards, the rest of the opening stays a void and a guard. Flying takes off from a flight with the eye where it is.
+
+Settings: "Stairs: climb automatically" (Settings, `ui.stairsAuto`, `app.walk.setStairsAuto(bool)`, `app.walk.stairsAuto()`), off by default: on, E, a click and walking into the foot or the head play the scripted climb. `app.walk.climb({ up })` always plays it (the tour and the checks).
+
+**Adding a flight** (the basement stair, any other). `app.walk.addStair(desc)` returns the id; `app.walk.removeStair(id)`; `app.walk.stairs()` lists the flights (`main` is the house's spiral). Call it after `app.loadWalk()` (the storeys are known), as often as needed (an id registered again replaces it). The walker needs no other change: no obstacle, no trigger.
+
+```js
+app.walk.addStair({
+  id: 'cellar',                       // optional, default 'stair-N'
+  from: [4, 2, -2.6], to: [8.5, 2, 0.001],   // straight flight: [x, y, z] of the foot of the first riser (the lower floor) and of the top edge of the last riser (the upper floor)
+  width: 1.0, risers: 14,             // metres, number of risers (risers - 1 treads of depth |to - from| / (risers - 1), rise (to.z - from.z) / risers)
+  lo: 0, hi: 1,                       // optional: the storeys at the foot and at the head ({ z, storey } also); default the storeys whose floor is nearest, else none (W.storey stays)
+});
+app.walk.addStair({ id: 'spiral', mesh: stairMesh });   // a spiral from mesh.userData.stair (railings.js makes it); a mesh without it: its up-facing faces are the treads
+app.walk.addStair({ id: 'spiral2', spiral: { cx, cy, rOut, delta, dir, treads, th, top, rise, floor }, rIn: 0.10 });   // the same record by hand
+```
+
+A straight flight is entered from its two ends only; inside its rectangle (plus 0.25 m at the sides) the walker must stand on a tread, so `app.walk.blocked(x, y, storey)` is true there for the storeys `lo..hi`. The storeys come from `lo`/`hi`; the floor at the head has to be walkable at that storey (the slab under it, the opening cut where the stair rises), the floor at the foot likewise. Check: `tests/gate/checks/check_building_stairwalk.mjs`.
+
+**Crouch** (walk.js): hold Left Ctrl or C, or tap Ctrl to toggle (Cmd is not a crouch key). The eye eases 0.65 m down in 0.15 s (`W.cr`, the one eye height the walker writes), the
 body band and the headroom under a roof slope shrink with it (`blocked(x, y, storey, top)`), the walk is 45 % of its speed. Standing up needs the full headroom
 (`canStand`): under a low slope the walker stays down. Shift is unchanged (run). In the air the crouch is frozen, while flying Ctrl stays "fast", the stair
-climb starts from the crouched eye and ends standing. Browsers: Ctrl+W / Cmd+W closes the tab and a page cannot prevent it outside fullscreen, so a `beforeunload`
-question is armed while Ctrl/Cmd/C is held in first person, the Keyboard Lock API takes W A S D T N Q Space in fullscreen, and C is the safe key. Cmd keyup clears the held
+climb starts from the crouched eye and ends standing. Browsers: Ctrl+W closes the tab and a page cannot prevent it outside fullscreen, so a `beforeunload`
+question is armed while Ctrl or C is held in first person, the Keyboard Lock API takes W A S D T N Q Space in fullscreen, and C is the safe key. Cmd keyup clears the held
 keys (macOS sends none for other keys under Cmd); Ctrl+click is not a context menu while crouched in the lock. `app.walk.info().crouch` is 0..1.
+
+**Ctrl shortcuts in first person** (walk.js): Ctrl is the crouch, so while the mouse is captured Ctrl plus any other key is cancelled and reaches neither the browser's
+shortcut (save, print, find, reload) nor the page's own. With the cursor free (X or Esc) they all work again. Ctrl+W, T, N and Tab cannot be cancelled by a page: in
+fullscreen the Keyboard Lock API holds them (Chromium only); elsewhere the question on leaving is armed while Ctrl or C is held.
+
+**The walker's body** (walk.js, `bodyTick`): on foot the camera rises and falls once per 0.72 m step (12 mm, 20 mm running, less crouched) and breathes 3.5 mm every 4.4 s while
+standing. Only the camera moves: the eye that collides and that `app.walk.info().z` reports does not. None while flying, swimming, on the stair or in a jump, none with
+reduced motion or with the page's animation switched off, and `app.walk.setBodyMotion(false)` turns it off (`app.walk.bodyMotion()` reports it). The loading screen shows the bar's value as a percentage (`#ldPct`).
+
+**Walking on the roof** (walk.js, step-walk.js): the roof is a surface. At load the faces of the roof slabs that look up are grouped by plane (`stepWalk.roofBuild`): two planes of about 30 degrees, each with its outline in plan (the convex hull of its vertices), the ridge belonging to both. `roofAt(x, y)` is a few point-in-polygon tests, so nothing is cast per frame, and walk.js asks it only while the walker is on the roof or a flight is coming down. A flight that comes down over a plane lands on it (the eye 1.65 m over the plane at that point); a double Space above it drops the walker onto it. On the roof `W.roof` is set, `W.storey` is the top storey and the eye is the plane height under the feet + the eye height + a jump (`gOff()` follows the plane, so the eye moves smoothly with the slope); the house under the roof does not block, the room is none. A chimney, the weathervane, a mast or a dish (any thing of the page that rises 0.25 m over the plane, found once from the objects) blocks at the walker's radius; the solar modules, the flashing and the roof window frame are lower and are walked over. Walking past the eave is a fall: the eye keeps its height, the fall is at 6 m/s at most and the landing dips like a hop. Jump and double Space work as on the ground (taking off from the roof keeps the eye height). The upper floor is unchanged: a walker on storey 1 is never lifted onto the roof and its headroom rule stands. `app.walk.info().on` is `roof`, `floor` (a floor of the house), `ground`, `platform` (porch, deck, paving) or `air` while flying; `teleport(x, y, { roof: true })` and `enter({ x, y, roof: true })` stand on the roof; `app.walk.roofPlanes()`, `roofAt(x, y)` and `roofBlockers()` say what was found. `check_building_roofwalk.mjs` checks it.
 
 **Swimming** (swim.js, hooks in walk.js): walking onto the open pool drops the walker in (normal gravity, a splash), then the eye floats 0.14 m above the live water level (never under it, no diving; Ctrl/C ignored, Space a small push, double Space flies off). The head bobs: breathing (+-3 cm, 0.4 Hz) when still, a stroke (+-5-6 cm, about 1 Hz, faster with Shift) while swimming at 40 % (Shift 60 %) of the walking speed; only the eye height moves, reduced motion switches it off. The basin walls hold the swimmer; keep moving against a wall for 0.3 s, or at the ladder at once, to climb out (the walker owns the camera during the rise). A closed cover is a low obstacle at the coping and is refused while someone swims (pool.js: cfg.hold, occupied()); frozen water carries the walker. app.walk.swimming(), app.walk.info().swimming, event swim.
 
@@ -686,3 +935,13 @@ the camera: `animateCam` and `frameAll` do nothing in walk and fly, and the orbi
 `?lookdebug=1` logs each dropped sample to the console; `app.walk.lookStats()` and `app.fly.lookStats()` count them. `?rawmouse=1` asks for raw
 movement (`unadjustedMovement`, Chromium; without support the plain lock): it is off by default because raw counts ignore the system's pointer
 speed and acceleration, so the feel changes; `?rawmouse=0.5` scales them. Check: `tests/gate/checks/check_building_look.mjs`.
+
+**Trackpad.** In first person and in flight a two-finger scroll looks around (sideways turns, up and down tilts, with or without the lock; a full
+swipe of 800 px is about 73 degrees, slower while zoomed) and a pinch zooms the view between the walking field of view and 28 degrees. The mouse wheel
+keeps its job (instruments, flight speed). `classifyWheel` in `mouse-look.js` tells them apart per wheel event: pixels (`deltaMode` 0) with a
+sideways delta, a fractional or small (under 40 px) `deltaY`, or a run less than 25 ms apart (unless it is a whole 100 or 120 px step) is a
+trackpad; lines and pages are a wheel; a gesture keeps its kind for 300 ms. A pinch is a wheel event with `ctrlKey`; the page does not zoom.
+Settings > "Trackpad: scroll looks around" (also the command `walk.trackpad`): auto (the rule above), on (every wheel looks), off (the wheel is
+always a wheel). The setting is kept in the saved UI state (`ui.trackpad`). Pinch zoom works in all three.
+**Leaving the lock.** After X or Esc the cursor reappears where the browser puts it, not at the crosshair. The aim stays at the crosshair, still
+drawn, until the cursor has moved more than 4 px (`app.walk.aimCursor`); then the cursor aims. Check: `tests/gate/checks/check_building_trackpad.mjs`.

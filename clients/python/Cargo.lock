@@ -1036,7 +1036,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "rete-cli"
-version = "0.7.10"
+version = "0.7.11"
 dependencies = [
  "anyhow",
  "blake3",
@@ -1061,7 +1061,7 @@ dependencies = [
 
 [[package]]
 name = "rete-core"
-version = "0.7.10"
+version = "0.7.11"
 dependencies = [
  "blake3",
  "getrandom 0.2.17",
@@ -1090,7 +1090,7 @@ dependencies = [
 
 [[package]]
 name = "rete-python"
-version = "0.7.10"
+version = "0.7.11"
 dependencies = [
  "anyhow",
  "pyo3",
@@ -1234,9 +1234,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.150"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8014e44b4736ed0538adeecded0fce2a272f22dc9578a7eb6b2d9993c74cfb9"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",

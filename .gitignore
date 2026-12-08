@@ -16,17 +16,15 @@ __pycache__/
 # committed; the web/ copy is a local-serving convenience, regenerated).
 /web/atlas-app.html
 
-# Built graph files are artifacts of the .nt/.nq sources in examples/ — rebuild
-# with `rete build` (see README). The sources, not the binaries, are tracked.
+# Built graph files are artifacts: not tracked, except the few below.
 *.rete
+# Each example source's companion, examples/<name>.rete (scripts/build_examples.sh writes them;
+# smoke.sh checks they are what their sources build).
+!/examples/*.rete
 !crates/rete-core/tests/fixtures/**/*.rete
 # Vector-tile basemaps (tippecanoe) paired with a dataset live only in the bucket.
 *.pmtiles
 *.mbtiles
-# …and the tiny causal ontology the explorer's Coherence tasks check, same-origin
-# (it carries OWL axioms the wikidata graph lacks). Rebuild with:
-#   rete build examples/causal.nt -o docs/examples/causal.rete
-!/docs/examples/causal.rete
 # …and the bundled dataset cards the Plaza gallery reads live over HTTP range on
 # GitHub Pages (assembled from web/*.rete by scripts/build_plaza.py).
 !/docs/plaza/data/*.rete
@@ -49,6 +47,8 @@ __pycache__/
 
 # Local engineering notes / scratch plans — not part of the published repo.
 /dev/
+# Planning notes (plans, specs) are local, in dev/: the superpowers skills write them to docs/superpowers/ by default.
+/docs/superpowers/
 
 # Local secrets (JWT_TOKEN etc.) — never commit.
 .env

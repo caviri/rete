@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
   <title>Chrome — Retelens · rete docs</title>
-  <meta name="description" content="Retelens is a browser extension for Chrome and Brave that opens .rete files where they are hosted. It also opens PMTiles maps, and on request turns a web page's schema.org data into a graph." />
+  <meta name="description" content="Retelens is a browser extension for Chrome, Brave and Firefox that opens .rete files where they are hosted. It also opens PMTiles maps, and on request turns a web page's schema.org data into a graph." />
   <link rel="canonical" href="https://caviri.github.io/rete/docs/chrome.html" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rete" />
   <meta property="og:title" content="Chrome — Retelens · rete docs" />
-  <meta property="og:description" content="Retelens is a browser extension for Chrome and Brave that opens .rete files where they are hosted. It also opens PMTiles maps, and on request turns a web page's schema.org data into a graph." />
+  <meta property="og:description" content="Retelens is a browser extension for Chrome, Brave and Firefox that opens .rete files where they are hosted. It also opens PMTiles maps, and on request turns a web page's schema.org data into a graph." />
   <meta property="og:url" content="https://caviri.github.io/rete/docs/chrome.html" />
   <meta property="og:image" content="https://caviri.github.io/rete/og/doc/chrome.png" />
   <meta property="og:image:width" content="1200" />
@@ -18,7 +18,7 @@
   <meta property="og:image:alt" content="Chrome — Retelens · rete docs" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Chrome — Retelens · rete docs" />
-  <meta name="twitter:description" content="Retelens is a browser extension for Chrome and Brave that opens .rete files where they are hosted. It also opens PMTiles maps, and on request turns a web page's schema.org data into a graph." />
+  <meta name="twitter:description" content="Retelens is a browser extension for Chrome, Brave and Firefox that opens .rete files where they are hosted. It also opens PMTiles maps, and on request turns a web page's schema.org data into a graph." />
   <meta name="twitter:image" content="https://caviri.github.io/rete/og/doc/chrome.png" />
   <meta name="rete:section" content="Guides" />
   <script>
@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.10</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -578,6 +578,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><a href="python.html">Python</a></li>
         <li><a href="javascript.html">JavaScript</a></li>
         <li><a href="r.html">R</a></li>
+        <li><a href="duckdb.html">DuckDB</a></li>
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="integrations.md" open><summary class="nav-context">Tools and integrations</summary><ul class="nav-sub"><li><a href="integrations.html">Overview</a></li>
         <li><a href="plaza-guide.html">Plaza</a></li>
@@ -618,8 +619,8 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
     <div class="page">
       <article class="content">
 <p class="parent-link"><a href="integrations.html">Back to Tools and integrations</a></p>
-<h1 id="chrome--retelens">Chrome — Retelens</h1>
-<p>Retelens is a browser extension for Chrome and Brave that opens <code>.rete</code> files where they are hosted.
+<h1 id="chrome-and-firefox--retelens">Chrome and Firefox — Retelens</h1>
+<p>Retelens is a browser extension for Chrome, Brave and Firefox that opens <code>.rete</code> files where they are hosted.
 It also opens PMTiles maps, and on request turns a web page's schema.org data into a graph.
 A <code>.rete</code> link normally downloads the file. With Retelens the page instead
 shows the file's Dataset Card, tables from its example queries, the results as
@@ -641,6 +642,20 @@ from the latest release and unzip it.</li>
 <p>Each release attaches the same extension as <code>retelens-&lt;version&gt;.zip</code>. It is
 built with the engine of that release, so it reads what that release's CLI
 writes.</p>
+<h3 id="firefox">Firefox</h3>
+<p>The same extension runs in Firefox 140 or later, from a build of its own. It
+is not on addons.mozilla.org yet, so for now it loads as a temporary add-on:</p>
+<ol>
+<li>Download <a href="https://github.com/caviri/rete/releases/latest/download/retelens-firefox.zip">retelens-firefox.zip</a>
+from the latest release.</li>
+<li>Open <code>about:debugging</code>, choose <strong>This Firefox</strong>.</li>
+<li>Choose <strong>Load Temporary Add-on</strong> and pick the zip.</li>
+</ol>
+<p>Each release attaches it as <code>retelens-firefox-&lt;version&gt;.zip</code> too, with the
+same engine as the Chrome zip.</p>
+<p>Firefox removes a temporary add-on when it quits, so repeat this after a
+restart. Everything else in this guide applies; the differences are under
+<a href="#differences-in-firefox">Differences in Firefox</a>.</p>
 <h2 id="where-it-works">Where it works</h2>
 <table><thead><tr><th>Where</th><th>What you get</th></tr></thead><tbody>
 <tr><td>Hugging Face dataset</td><td>A viewer in place of "The dataset viewer is not available", a Data Studio tab (full width at <code>/viewer</code>), chips for format, size and licence, and the card in the sidebar</td></tr>
@@ -822,6 +837,27 @@ archive (by default from <code>data.graphplaza.com</code>) when it is opened.</p
 <tr><td><code>activeTab</code></td><td><em>Read this page's data</em>: access to the page you are on, only when you choose it</td></tr>
 <tr><td><code>contextMenus</code>, <code>storage</code></td><td>The right-click menus; settings, recent files and the off switches</td></tr>
 </tbody></table>
+<h2 id="differences-in-firefox">Differences in Firefox</h2>
+<ul>
+<li><strong>Site access is a permission you can take back.</strong> Firefox lists the sites
+Retelens works on (Hugging Face, GitHub, Zenodo) under the add-on's
+Permissions in the Add-ons Manager. They are granted when it is installed;
+if you turn one off, Retelens stops working inside that site's pages, and the
+standalone viewer still opens files from any site you allow. The
+"all sites" and per-site prompts work as in Chrome.</li>
+<li><strong>A <code>.rete</code> download is stopped after it starts.</strong> Firefox cannot hold a
+download while Retelens decides, so a <code>.rete</code> file that is not caught by a
+link (the redirect rules catch most) is cancelled, deleted and opened in the
+viewer, and the downloads panel can flash first. A link with <code>download=1</code>
+and the viewer's Download button still download.</li>
+<li><strong>Shortcut and menus.</strong> The <em>Read this page's data</em> shortcut has no key until
+you set one (Add-ons Manager, the gear, Manage Extension Shortcuts). The
+right-click menus are the same.</li>
+<li><strong>A closed tab can lose the last saved ranges.</strong> Firefox writes them to the
+cache a little later than Chrome; closing the tab in the first moments after a
+first result can leave a second visit reading a bit more.</li>
+<li>Not tested on Firefox for Android.</li>
+</ul>
 <h2 id="limits">Limits</h2>
 <ul>
 <li>It reads the formats its engine reads (0x05 to 0x08). An older file shows an

@@ -14,7 +14,7 @@ import { EXACT, poseDyn } from './fixtures-things.js';
 
 const T = THREE, V = (a, b, c) => new T.Vector3(a, b, c), UPV = V(0, 1, 0), rad = d => d * Math.PI / 180;
 export const GAS_TYPES = ['gas-cabinet-base', 'gas-cabinet', 'gas-cylinder', 'gas-regulator', 'gas-sleeve', 'gas-valve', 'gas-solenoid', 'gas-tae', 'gas-socket', 'gas-hob', 'gas-burner', 'gas-ignition', 'gas-detector',
-  'coax-box', 'rain-gutter', 'rain-downpipe', 'rain-gully', 'rain-diverter', 'rain-barrel', 'rain-soakaway', 'rain-chamber', 'rain-infiltration', 'makeup-air-flap', 'backdraft-damper', 'exhaust-outlet', 'duct-sleeve', 'cooker-hood'];
+  'coax-box', 'rain-gutter', 'rain-downpipe', 'rain-gully', 'rain-splash-block', 'rain-diverter', 'rain-barrel', 'rain-soakaway', 'rain-chamber', 'rain-infiltration', 'makeup-air-flap', 'backdraft-damper', 'exhaust-outlet', 'duct-sleeve', 'cooker-hood'];
 for (const ty of GAS_TYPES) EXACT.add(ty);   // drawn exactly at the point of the data (systems.js place())
 export const BURNER_R = { rapid: 0.058, 'semi-rapid': 0.044, auxiliary: 0.03 };   // outer ring of the burner by kind (hint of the data: flame rings 0.12 / 0.09 / 0.06 m wide)
 export const KNOB_ANGLE = { off: 0, low: rad(55), medium: rad(110), high: rad(165) };
@@ -23,7 +23,9 @@ export const HOODSTAGES = ['off', 'stage-1', 'stage-2', 'stage-3', 'boost'];
 // what the live modules tell the drawings (filled by gas-live.js and rain-live.js)
 export const HOOKS = {
   lit: () => false, flameScale: () => 1, cabinetOpen: false, content: () => 0.5, nightGlow: () => false, alarmBlink: () => true, hoodFlow: () => 0, flapOpen: () => 0, barrelL: () => 40, barrelMax: 250,
+  splash: () => SPLASH_DRY,   // 2026-12-04: {wet, flow} of a splash block, 0 to 1 each (rain-live.js): flow = the water of its downpipe leaves there now, wet = how wet the block and the gravel in front of it are
 };
+const SPLASH_DRY = { wet: 0, flow: 0 };
 
 const nd = g => { g = g.index ? g.toNonIndexed() : g; if (g.attributes.uv) g.deleteAttribute('uv'); return g; };
 const merge = list => mergeGeometries(list.map(nd), false);
@@ -50,7 +52,7 @@ export function installGas(h) {
   Object.assign(PAL, {
     gascab: ['#9aa3a8', 0.5, 0.45], cylblue: ['#b3c4d2', 0.45, 0.25], castiron: ['#2a2b2e', 0.6, 0.5], hobss: ['#363a40', 0.4, 0.5], gcopper: ['#b87333', 0.35, 0.9], hosebk: ['#17181b', 0.8, 0],
     ssteel: ['#c3c8cc', 0.3, 0.9], gzinc: ['#7d848a', 0.5, 0.7], gtimber: ['#5f4b36', 0.8, 0], ggraphite: ['#3a3d42', 0.6, 0.3], ggravel: ['#8c8b85', 0.95, 0], gwater: ['#3f8fe0', 0.2, 0], gdark: ['#23262c', 0.6, 0.1],
-    gplastic: ['#d9d7cf', 0.55, 0], gtile: ['#c7c9c4', 0.9, 0], ggalv: ['#a9b0b6', 0.45, 0.7], gcoil: ['#1c1d20', 0.5, 0.3],
+    gplastic: ['#d9d7cf', 0.55, 0], gtile: ['#c7c9c4', 0.9, 0], ggalv: ['#a9b0b6', 0.45, 0.7], gcoil: ['#1c1d20', 0.5, 0.3], gconc: ['#b4b3ad', 0.92, 0], gconcd: ['#9a9993', 0.95, 0],
   });
   // a part that moves: its geometry is relative to its pivot, which is where the mesh sits (batch.js poses it again when the mesh's matrix changes)
   const pivotPart = (k, name, pair, g, pivot = V(0, 0, 0)) => { const m = k.part(name, pair, nd(g), pivot.x, pivot.y, pivot.z); m.userData.dynamic = true; return m; };
@@ -201,17 +203,32 @@ export function installGas(h) {
     k.put(mat('gzinc'), nd(raw)); k.put(mat('gzinc'), nd(cg));
     for (let y = -L / 2 + 0.3; y < L / 2 - 0.2; y += 0.9) { k.box('steel', 0.006, 0.025, 0.2, -(r + 0.014), y, 0.05); k.box('steel', r * 1.7, 0.025, 0.008, -r * 0.15, y, -r - 0.006); }   // a strap up the fascia (the wall is at -x: dir points out of it) and a cradle under the trough
   };
-  BUILD['rain-downpipe'] = (k, n, D) => {   // the clamps and the swan neck's elbows; the pipe itself is the run between gutter and gully (systems.js)
+  BUILD['rain-downpipe'] = (k, n, D) => {   // the clamps and the swan neck's elbows; the pipe itself is the run between gutter and the shoe (systems.js); 2026-12-04: it ends 0.15 m above the splash block, the shoe is drawn by the block
     const hgt = D.h, z0 = -hgt / 2;
     for (const zc of [2.05, 1.2]) { const z = zc - n.p[2]; k.cyl('steel', 0.048, 0.035, 'z', 0, 0, z); k.box('steel', 0.215, 0.012, 0.012, 0.1075, 0, z); }
     k.sph('gzinc', 0.05, 0, 0, hgt / 2 - 0.0, 1, 1, 1);          // the elbow at the foot of the swan neck
     k.sph('gzinc', 0.05, -0.387, 0, hgt / 2 + 0.0, 1, 1, 1);     // the outlet under the gutter
-    k.cyl('gzinc', 0.048, 0.02, 'z', 0, 0, z0 + 0.02);          // the foot collar over the gully
+    k.cyl('gzinc', 0.048, 0.02, 'z', 0, 0, z0 + 0.02);          // the foot collar above the shoe
   };
   BUILD['rain-gully'] = (k, n, D) => {   // the grate flush with the DRAWN ground (the data's z put it 3.7 cm above the page's ground), the body under it
     const top = app.groundZ(n.p[0], n.p[1]) - n.p[2];
     k.cyl('ggraphite', D.w / 2, D.h, 'z', 0, 0, top - D.h / 2 - 0.008); k.cyl('gdark', D.w * 0.36, 0.006, 'z', 0, 0, top - 0.011);
     for (let i = -2; i <= 2; i++) k.box('ggraphite', 0.012, D.w * 0.6, 0.008, i * 0.032, 0, top - 0.004);
+  };
+  // 2026-12-04: the precast splash block under the open shoe of a downpipe (size [0.30 across, 0.60 along dir, 0.06], dir away from the wall: local +x). It lies on the gravel strip the facade draws along
+  // the plinth, which falls away from the house; the shoe is the bent outlet at the end of the downpipe (the run ends 0.25 m out from the pipe's axis, over the middle of the block, 0.15 m above the
+  // ground). Water: a thin stream from the shoe, a sheet on the block and a sheet on the gravel in front of it; dynGas() poses them from HOOKS.splash (rain-live.js).
+  BUILD['rain-splash-block'] = (k, n, D) => {
+    const top = app.groundZ(n.p[0], n.p[1]) - n.p[2], z0 = top + 0.016, zt = z0 + D.h, zS = (app.systems && app.systems.rain && app.systems.rain.shoe ? app.systems.rain.shoe.z : -0.15) - n.p[2], xe = D.d / 2;   // z0: base of the block, zt: its top, zS: the shoe's axis (the data's z of the shoe)
+    k.box('gconc', D.d, D.w, D.h, 0, 0, z0 + D.h / 2);
+    k.box('gconcd', D.d * 0.78, D.w * 0.7, 0.004, 0.0, 0, zt + 0.001);   // the shallow dish of the block's top
+    k.sph('gzinc', 0.052, -xe + 0.05, 0, zS);                            // the elbow of the shoe at the pipe's axis
+    k.cyl('gzinc', 0.05, 0.05, 'x', -0.012, 0, zS, 0.04);               // the flared mouth, open to the block's middle
+    k.cyl('gdark', 0.034, 0.004, 'x', 0.016, 0, zS);
+    const wet = () => { const m = new T.MeshStandardMaterial({ color: '#6fb4e8', roughness: 0.1, metalness: 0, transparent: true, opacity: 0, depthWrite: false }); return { live: m, dead: m.clone() }; };
+    const stream = pivotPart(k, 'stream', wet(), new T.CylinderGeometry(0.013, 0.009, 1, 6).rotateX(Math.PI / 2), V(0.014, 0, (zS - 0.04 + zt) / 2)); stream.scale.set(0.001, 0.001, 0.001); stream.userData.fall = Math.max(0.02, zS - 0.04 - zt);
+    const sheet = (name, x0, z, len) => { const g = new T.BoxGeometry(1, 1, 1); g.translate(0.5, 0, 0); const m = pivotPart(k, name, wet(), g, V(x0, 0, z)); m.scale.set(0.001, 0.001, 0.001); m.userData.z = z; m.userData.len = len; return m; };   // a sheet starts at x0 and grows along +x
+    sheet('wetBlock', -xe + 0.05, zt + 0.0035, D.d - 0.1); sheet('wetGravel', xe - 0.02, top + 0.0185, 0.95);
   };
   BUILD['rain-diverter'] = (k, n, D) => {
     k.box('gzinc', D.d, D.w, D.h); k.cyl('gzinc', 0.02, 0.07, 'x', D.d / 2 + 0.03, 0, -0.02); k.cyl('steel', 0.01, 0.04, 'z', 0, 0, D.h / 2 + 0.02);
@@ -244,6 +261,13 @@ export function poseFlame(t, frac, flick = 1) {
   if (!on) { if (m.userData.glow) m.userData.glow = 0; }
   m.scale.set(0.8 + 0.2 * Math.min(1, frac), 0.8 + 0.2 * Math.min(1, frac), Math.max(0.01, sz)); poseDyn(m); return true;
 }
+// a water sheet of a splash block (a start-pivot box laid flat): grows along +x with the wetness f (0 to 1), wid across, and fades with it; nothing is allocated
+function setSheet(m, f, wid) {
+  if (!m) return;
+  const on = f > 0.01, sx = on ? m.userData.len * (0.25 + 0.75 * f) : 0.001, sy = on ? wid : 0.001, sz = on ? 0.004 : 0.001, op = on ? 0.14 + 0.44 * f : 0;
+  if (Math.abs(m.scale.x - sx) > 1e-3 || Math.abs(m.scale.y - sy) > 1e-3 || Math.abs(m.scale.z - sz) > 1e-4) { m.scale.set(sx, sy, sz); poseDyn(m); }
+  const p = m.userData.mats; if (Math.abs(p.live.opacity - op) > 0.01) p.live.opacity = p.dead.opacity = op;
+}
 export function dynGas(t, s, { refresh }) {
   const type = t.d.type, d = t.dyn, ch = { v: false }, live = t.live;
   const rot = (m, ax, a) => { if (!m) return; const cur = m.rotation[ax]; if (Math.abs(cur - a) > 1e-4) { m.rotation[ax] = a; poseDyn(m); } };
@@ -266,6 +290,11 @@ export function dynGas(t, s, { refresh }) {
   else if (type === 'makeup-air-flap') { const o = HOOKS.flapOpen ? HOOKS.flapOpen() : (s === 'open' ? 1 : 0); rot(d.blade, 'z', rad(86) * o); setGlow(d.led, s === 'open' ? 1.6 : 0, t, refresh, ch); }
   else if (type === 'backdraft-damper') { const f = HOOKS.hoodFlow() > 0 && s === 'free' ? 1 : 0; rot(d.arm, 'y', rad(34) * f); setGlow(d.led, s === 'stuck-closed' ? 2.4 : 0, t, refresh, ch); }
   else if (type === 'rain-diverter') rot(d.arm, 'z', s === 'to-barrel' ? 0 : Math.PI / 2);
+  else if (type === 'rain-splash-block') {   // flow: a stream from the shoe while the water of this downpipe leaves here; wet: the sheets on the block and the gravel in front, they grow with the rain and fade when it stops
+    const w = HOOKS.splash(t.id), f = w.wet, fl = w.flow, m = d.stream;
+    if (m) { const on = fl > 0.01, s = on ? 0.5 + fl : 0.001, z = on ? m.userData.fall : 0.001; if (Math.abs(m.scale.x - s) > 1e-3 || Math.abs(m.scale.z - z) > 1e-4) { m.scale.set(s, s, z); poseDyn(m); } const p = m.userData.mats, op = on ? 0.6 : 0; if (p.live.opacity !== op) p.live.opacity = p.dead.opacity = op; }
+    setSheet(d.wetBlock, f, 0.1 + 0.14 * f); setSheet(d.wetGravel, f, 0.16 + 0.3 * f);
+  }
   else if (type === 'rain-barrel') { const m = d.water; if (m) { const z = Math.max(0.001, Math.min(1, HOOKS.barrelL() / HOOKS.barrelMax)) * m.userData.gaugeH; if (Math.abs(m.scale.z - z) > 1e-4) { m.scale.z = z; poseDyn(m); } } }
   if (ch.v) refresh(t);
 }

@@ -156,8 +156,13 @@ const shot = async (page, name) => { if (shots) await page.screenshot({ path: jo
 async function until(page, fn, ms = 60000, what = "the page") {
   const end = Date.now() + ms;
   while (Date.now() < end) { if (await page.evaluate(fn).catch(() => false)) return; await page.waitForTimeout(150); }
-  throw new Error("timed out waiting for " + what);
+  // say what the page shows instead
+  const st = await page.evaluate(() => ({ cells: document.querySelectorAll("table td").length, running: !!document.querySelector("[data-rl=running]"), status: (document.querySelector("[data-rl=status]") || {}).textContent || null, text: document.body.innerText.replace(/\s+/g, " ").slice(0, 300) })).catch((e) => String(e));
+  throw new Error("timed out waiting for " + what + ": " + JSON.stringify(st));
 }
+// the query's result is drawn: a table cell and no query running. A table alone is not enough: on a big file the
+// first rows of a SELECT show in a table of their own while it still runs.
+const resultShown = (page, ms = 60000) => until(page, () => !!document.querySelector("table td") && !document.querySelector("[data-rl=running]"), ms, "the result");
 async function openViewer(params) {
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(String(e)));
@@ -172,7 +177,7 @@ async function runQuery(page, q) {
 
 test("table cells: images, IIIF, geometries; a column shown as Markdown", async () => {
   const page = await openViewer({ src: `${base}/rich.rete`, name: "rich.rete", host: "url" });
-  await page.waitForSelector("table td", { timeout: 90000 });
+  await resultShown(page, 90000);
   await runQuery(page, "PREFIX schema: <http://schema.org/> PREFIX ex: <http://example.org/> PREFIX geo: <http://www.opengis.net/ont/geosparql#>\nSELECT ?name ?image ?manifest ?wkt ?note ?place WHERE { ?s schema:name ?name ; schema:image ?image ; geo:asWKT ?wkt ; ex:place ?place ; ex:note ?note . OPTIONAL { ?s ex:manifest ?manifest } } ORDER BY ?name");
   await page.locator("img.rl-thumb").first().waitFor({ timeout: 30000 });
   // (no waitForFunction: it needs unsafe-eval, which the extension pages' CSP does not allow)
@@ -230,7 +235,7 @@ test("table cells: images, IIIF, geometries; a column shown as Markdown", async 
 
 test("column statistics: a histogram, the values, a click filters", async () => {
   const page = await openViewer({ src: `${base}/rich.rete`, name: "rich.rete", host: "url" });
-  await page.waitForSelector("table td", { timeout: 90000 });
+  await resultShown(page, 90000);
   const colors = ["red", "green", "blue"];
   const values = Array.from({ length: 30 }, (_, i) => `(${i * i} "${colors[i % 3]}")`).join(" ");
   await runQuery(page, `SELECT ?n ?colour WHERE { VALUES (?n ?colour) { ${values} } }`);
@@ -254,7 +259,7 @@ test("column statistics: a histogram, the values, a click filters", async () => 
 
 test("query hints pick the view and name the columns; a .pmtiles column is a map layer", async () => {
   const page = await openViewer({ src: `${base}/rich.rete`, name: "rich.rete", host: "url" });
-  await page.waitForSelector("table td", { timeout: 90000 });
+  await resultShown(page, 90000);
   await runQuery(page, `PREFIX schema: <http://schema.org/> PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 # Places with a layer
 # view: map
@@ -293,7 +298,7 @@ test("a .pmtiles URL opens the map viewer with its layers", async () => {
 
 test("dark mode on a host whose colours are oklch (Tailwind v4, Hugging Face): the graph labels stay light", async () => {
   const page = await openViewer({ src: `${base}/rich.rete`, name: "rich.rete", host: "url" });
-  await page.waitForSelector("table td", { timeout: 90000 });
+  await resultShown(page, 90000);
   // what HF computes now: Tailwind v4 colours as oklch()
   await page.addStyleTag({ content: ".dark .dark\\:text-gray-100{color:oklch(0.967 0.003 264.542)!important}.dark .dark\\:bg-gray-950{background-color:oklch(0.13 0.028 261.692)!important}.text-gray-900{color:oklch(0.21 0.034 264.665)!important}" });
   await page.evaluate(() => document.documentElement.classList.add("dark"));
@@ -313,7 +318,7 @@ test("dark mode on a host whose colours are oklch (Tailwind v4, Hugging Face): t
 
 test("the query list filters by words and by view", async () => {
   const page = await openViewer({ src: `${base}/rich.rete`, name: "rich.rete", host: "url" });
-  await page.waitForSelector("table td", { timeout: 90000 });
+  await resultShown(page, 90000);
   const ex = await page.evaluate(() => window.__retelens.session.examples.map((e) => ({ title: e.title, view: e.view })));
   // the Query pill opens the list
   await page.locator('button[aria-haspopup="listbox"]', { hasText: /Query|Starter queries/ }).first().click();
@@ -338,7 +343,7 @@ test("the query list opens in an inline box too (a Hugging Face or Zenodo page h
   const page = await openViewer({ src: `${base}/rich.rete`, name: "rich.rete", host: "url" });
   const mine = [];
   page.on("pageerror", (e) => mine.push(String(e)));
-  await page.waitForSelector("table td", { timeout: 90000 });
+  await resultShown(page, 90000);
   // the Dataset Viewer box of a Hugging Face page: an Explorer in box mode over the same open file
   await page.evaluate(() => {
     const { Explorer } = window.RetelensExplorer;
@@ -363,7 +368,7 @@ test("the query list opens in an inline box too (a Hugging Face or Zenodo page h
 
 test("the SPARQL console colours the query and numbers its lines", async () => {
   const page = await openViewer({ src: `${base}/rich.rete`, name: "rich.rete", host: "url" });
-  await page.waitForSelector("table td", { timeout: 90000 });
+  await resultShown(page, 90000);
   await page.locator('button[data-tab="console"]').click();
   const q = "PREFIX schema: <http://schema.org/>\n# names\nSELECT ?s ?name WHERE {\n  ?s schema:name ?name .\n  FILTER(?name != \"x\")\n}\nLIMIT 5";
   await page.fill('textarea[aria-label="SPARQL query"]', q);
@@ -404,7 +409,7 @@ test("several files: nothing opens until the user picks one; About reads a file'
   // Open: that file, its first rows
   await page.locator("[data-rl=choice][data-name='other.rete']").locator("[data-rl=open-choice]").click();
   await until(page, () => window.__retelens.session.idx === 1 && !!window.__retelens.session.meta, 60000, "the chosen file");
-  await page.waitForSelector("table td", { timeout: 60000 });
+  await resultShown(page, 60000);
   assert.equal(await page.locator("[data-rl=chooser]").count(), 0);
   assert.match(await page.locator("body").textContent(), /other.rete/);
   await page.close();
@@ -415,7 +420,7 @@ test("a slow remote file: the bytes read show while a query runs, Stop ends it, 
   const page = await openViewer({ src: `${base}/big.rete`, name: "big.rete", host: "url", view: "table" });
   const mine = [];
   page.on("pageerror", (e) => mine.push(String(e)));
-  await page.waitForSelector("table td", { timeout: 120000 });
+  await resultShown(page, 120000);
   assert.equal(await page.evaluate(() => window.__retelens.session.meta.mode), "lazy", "read by Range, not whole");
   // every literal is looked at: the engine reads the file block by block, each read 250 ms late
   const slow = 'SELECT ?s ?o WHERE { ?s <http://example.org/v> ?o FILTER(CONTAINS(?o, "zzzzzz")) }';
@@ -457,7 +462,7 @@ test("a slow query shows its first rows while it runs; after Stop they stay; the
   const page = await openViewer({ src: `${base}/big-stream.rete`, name: "big.rete", host: "url" });
   const mine = [];
   page.on("pageerror", (e) => mine.push(String(e)));
-  await page.waitForSelector("table td", { timeout: 120000 });
+  await resultShown(page, 120000);
   // about one literal in 60 has "ab" (or "zz"): the matches come all along a scan that reads the whole file, each
   // read 250 ms late. Each part starts on a cold engine: a Stop starts a new one.
   const scan = (w) => `SELECT ?s ?o WHERE { ?s <http://example.org/v> ?o FILTER(CONTAINS(?o, "${w}")) }`;
@@ -494,7 +499,7 @@ test("a slow query runs: the Schema tab, a file's About and a search answer on t
   const page = await openViewer({ src: `${base}/big-light.rete`, name: "big.rete", host: "url" });
   const mine = [];
   page.on("pageerror", (e) => mine.push(String(e)));
-  await page.waitForSelector("table td", { timeout: 120000 });
+  await resultShown(page, 120000);
   const file = files.get("/big.rete"), delay = file.delay;
   file.delay = 1500; // a query of about 26 reads: well over 30 s
   const lightSeen = () => page.evaluate(() => !!window.__retelens.engine.light);
@@ -542,7 +547,7 @@ test("a slow query runs: the Schema tab, a file's About and a search answer on t
 
 test("the engine frame of a host page runs the light engine too: Schema and the other file's card answer while a query runs", async () => {
   const page = await openViewer({ src: `${base}/rich.rete`, name: "rich.rete", host: "url" });
-  await page.waitForSelector("table td", { timeout: 60000 });
+  await resultShown(page, 60000);
   const file = files.get("/big.rete"), delay = file.delay;
   file.delay = 1500;
   try {
@@ -585,7 +590,7 @@ test("the Graph menu switches file (studio and inline box); an ASK answers", asy
   page.on("pageerror", (e) => mine.push(String(e)));
   const q = new URLSearchParams([["src", `${base}/rich.rete`], ["name", "rich.rete"], ["src", `${base}/other.rete`], ["name", "other.rete"], ["host", "url"], ["file", "other.rete"]]);
   await page.goto(`chrome-extension://${extId}/viewer.html?` + q);
-  await page.waitForSelector("table td", { timeout: 60000 });
+  await resultShown(page, 60000);
   assert.equal(await page.evaluate(() => window.__retelens.session.idx), 1);
   // the studio's Graph menu: other.rete -> rich.rete
   await page.locator('select[aria-label="Graph (2)"]').first().selectOption("0");
@@ -657,8 +662,9 @@ test("a remote file opened a second time reads from the saved bytes; a changed f
   const reads = (path) => requested.filter((p) => p === path).length;
   const visit = async (path) => {
     const before = reads(path), t0 = Date.now();
-    const page = await openViewer({ src: base + path, name: path.slice(1), host: "url" });
-    await page.waitForSelector("table td", { timeout: 120000 });
+    // the table view: the starter's hint would draw a graph, and the rows compared are the result's
+    const page = await openViewer({ src: base + path, name: path.slice(1), host: "url", view: "table" });
+    await resultShown(page, 120000);
     assert.equal(await page.evaluate(() => window.__retelens.session.meta.mode), "lazy");
     await until(page, () => /fetched/.test(document.body.innerText), 30000, "the status line");
     const rows = await page.locator("table tbody tr").allTextContents();
@@ -743,7 +749,7 @@ test("the card shows while the first query runs; Esc stops it; what a query cost
   await page.close();
   // the next visit: the stopped query is remembered as heavy, the other scan starts
   page = await openViewer(url);
-  await page.waitForSelector("table td", { timeout: 120000 });
+  await resultShown(page, 120000);
   assert.equal(await page.evaluate(() => window.__retelens.ex.q), 1, "starts with the query that did not get stopped");
   assert.match(await page.locator('[data-rl=qcost][data-qi="0"]').first().textContent(), COST0, "kept across visits");
   assert.match(await page.locator('[data-rl=qcost][data-qi="1"]').first().textContent(), /^[\d.]+ (ms|s) · [\d.]+ (B|kB|MB)$/, "the cost of the one that ran");
@@ -812,7 +818,7 @@ test("a file whose first example is heavy: the lighter one starts, the heavy one
   const page = await openViewer({ src: `${base}/bigcard-heavy-first.rete`, name: "bigcard-heavy-first.rete", host: "url" });
   await page.locator("[data-rl=running] [data-rl=dataset-about]").waitFor({ timeout: 120000 });
   assert.match(await page.locator("[data-rl=running]").textContent(), /Started with “Strings that start with A”, the lightest of this file's 2 queries/);
-  await page.waitForSelector("table td", { timeout: 120000 });
+  await resultShown(page, 120000);
   const st = await page.evaluate(() => ({ q: window.__retelens.ex.q, first: window.__retelens.session.examples[0].title, url: location.search }));
   assert.equal(st.q, 1);
   assert.equal(st.first, "How many triples", "the list keeps the card's order and the query text");

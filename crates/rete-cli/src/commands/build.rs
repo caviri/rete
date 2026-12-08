@@ -1142,6 +1142,8 @@ pub(crate) fn build_external_cmd(
     type_predicate: Option<&str>,
     sections: BuildSections,
     file_plans: Option<&[super::build_folder::FilePlan]>,
+    resume_args: ResumeArgs,
+    types_pyramid: bool,
 ) -> anyhow::Result<()> {
     if materialize || reason {
         anyhow::bail!(
@@ -1186,6 +1188,32 @@ pub(crate) fn build_external_cmd(
         );
     }
 
+    let out_path = std::path::Path::new(output).to_path_buf();
+    // Where the spill lives: what the core computes too.
+    let spill_parent = tmp_dir
+        .map(std::path::PathBuf::from)
+        .or_else(|| out_path.parent().map(|p| p.to_path_buf()))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    if resume_args.discard {
+        match rete_core::extbuild_resume::discard_spill(&spill_parent, &out_path) {
+            Ok(Some(dir)) => eprintln!("rete: discarded the spill {}", dir.display()),
+            Ok(None) => eprintln!("rete: no spill to discard for {output}"),
+            Err(e) => anyhow::bail!("--discard-spill: {e}"),
+        }
+    }
+    if resume_args.resume && (resume_args.no_checkpoint || uses_stdin) {
+        anyhow::bail!(
+            "--resume: {}",
+            if uses_stdin {
+                "a build from stdin cannot be resumed (the input cannot be read again)"
+            } else {
+                "it needs the checkpoints --no-checkpoint turns off"
+            }
+        );
+    }
+    // Checkpoints: on, unless asked off; a pipe cannot be read again.
+    let checkpointing = !resume_args.no_checkpoint && !uses_stdin;
+
     let rec = std::rc::Rc::new(buildinfo::Recorder::start(&inputs_fmt[..]));
     let curated = if card_args.requested() {
         Some(card::load_curated(&card_args)?)
@@ -1199,8 +1227,12 @@ pub(crate) fn build_external_cmd(
     let flags = RecordFlags {
         command: "build --memory-budget-mb",
         format,
-        no_pyramid: true,
-        pyramid_algo: rete_core::PyramidAlgo::Louvain,
+        no_pyramid: !types_pyramid,
+        pyramid_algo: if types_pyramid {
+            rete_core::PyramidAlgo::Types
+        } else {
+            rete_core::PyramidAlgo::Louvain
+        },
         text_index: text_index.as_ref(),
         materialize: false,
         reason: false,
@@ -1220,7 +1252,6 @@ pub(crate) fn build_external_cmd(
         rec.begin(&mut info);
         std::rc::Rc::new(std::cell::RefCell::new(info))
     };
-    let out_path = std::path::Path::new(output).to_path_buf();
     // Named graphs come from N-Quads and TriG unless they are folded away.
     let named = !collapse_graphs
         && (file_plans.is_some_and(|p| p.iter().any(|f| f.graph.is_some()))
@@ -1258,6 +1289,56 @@ pub(crate) fn build_external_cmd(
             "build",
         ))
     };
+    // A resumable build: checkpoints in the spill directory, kept if the build
+    // stops (see `rete_core::extbuild_resume`).
+    let resume_opts = checkpointing.then(|| {
+        let card_file = card_args
+            .file
+            .as_deref()
+            .and_then(|p| std::fs::read(p).ok())
+            .map(|b| blake3::hash(&b).to_hex().to_string())
+            .unwrap_or_default();
+        let mut o = rete_core::extbuild_resume::ResumeOptions::new(resume_args.resume);
+        o.fingerprint = vec![
+            ("input-format".into(), format.unwrap_or("").into()),
+            (
+                "input-formats".into(),
+                inputs_fmt
+                    .iter()
+                    .map(|(_, f)| *f)
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+            ("collapse-graphs".into(), collapse_graphs.to_string()),
+            ("strict".into(), strict.to_string()),
+            ("quoted-triple-syntax".into(), format!("{surface:?}")),
+            ("card".into(), format!("{card_args:?}")),
+            ("card-file-blake3".into(), card_file),
+            ("card-costs".into(), measure_costs.to_string()),
+            ("file-plans".into(), format!("{file_plans:?}")),
+        ];
+        o.inputs = inputs
+            .iter()
+            .map(|p| {
+                rete_core::extbuild_resume::InputSig::of(p).unwrap_or(
+                    rete_core::extbuild_resume::InputSig {
+                        path: p.clone(),
+                        size: 0,
+                        mtime_ns: None,
+                    },
+                )
+            })
+            .collect();
+        let (rec, audit, info, outcome) =
+            (rec.clone(), audit.clone(), info.clone(), outcome.clone());
+        o.caller = Some(Box::new(move |ev| {
+            caller_state(ev, &rec, &audit, &info, &outcome)
+        }));
+        o
+    });
+    if resume_opts.is_some() {
+        install_stop_handler(resume_command());
+    }
     let stats = rete_core::extbuild::build_external(
         |visit| {
             live::set_total(progress::input_bytes(inputs), Unit::Bytes);
@@ -1323,11 +1404,43 @@ pub(crate) fn build_external_cmd(
             card_from_image,
             derive: sections.derive(),
             pyramid: None,
+            resume: resume_opts,
+            types_pyramid,
         },
     )
-    .map_err(|e| match e {
-        rete_core::extbuild::ExtBuildError::Ingest(inner) => ingest_error(None, inner),
-        other => anyhow::anyhow!("{other}"),
+    .map_err(|e| {
+        // A build stopped after its first checkpoint left a spill that
+        // `--resume` continues.
+        let kept = rete_core::extbuild_resume::has_state(&spill_parent, &out_path);
+        let resumable = matches!(
+            e,
+            rete_core::extbuild::ExtBuildError::Stopped(_)
+                | rete_core::extbuild::ExtBuildError::Io(_)
+        );
+        let base = match e {
+            rete_core::extbuild::ExtBuildError::Ingest(inner) => ingest_error(None, inner),
+            other => anyhow::anyhow!("{other}"),
+        };
+        if !kept {
+            return base;
+        }
+        let dir = rete_core::extbuild_resume::spill_dir_for(&spill_parent, &out_path);
+        let at = rete_core::extbuild_resume::state_summary(&spill_parent, &out_path)
+            .map(|(s, n)| format!(" at the {s} checkpoint ({n} written)"))
+            .unwrap_or_default();
+        if resumable {
+            anyhow::Error::new(Resumable(format!(
+                "{base:#}\nthe build stopped{at}; its spill is kept in {}\nresume with: {}",
+                dir.display(),
+                resume_command()
+            )))
+        } else {
+            anyhow::anyhow!(
+                "{base:#}\nits spill is kept in {}{at}: once the cause is fixed, `--resume` \
+                 continues it, `--discard-spill` deletes it",
+                dir.display()
+            )
+        }
     })?;
     let report = audit.borrow().report.clone();
     finish_full_card(output, &info, &rec, &outcome, memory_budget_mb)?;
@@ -1336,6 +1449,132 @@ pub(crate) fn build_external_cmd(
     print_build_summary(output, &stats, byte_len);
     crate::commands::iri_report::warn_after_build(&report);
     Ok(())
+}
+
+/// `rete build --memory-budget-mb`'s flags about stopping and resuming.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ResumeArgs {
+    /// `--resume`: continue the interrupted build of this output.
+    pub resume: bool,
+    /// `--discard-spill`: delete the interrupted build's spill first.
+    pub discard: bool,
+    /// `--no-checkpoint`: no checkpoints (the build as it was before them).
+    pub no_checkpoint: bool,
+}
+
+/// A build that stopped and can be resumed: `rete` exits with
+/// [`rete_core::extbuild_resume::EXIT_RESUMABLE`].
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub(crate) struct Resumable(pub String);
+
+/// The command line that resumes this build: the one that is running, with
+/// `--resume` added (and `--discard-spill` taken off).
+fn resume_command() -> String {
+    let quote = |a: String| {
+        if !a.is_empty()
+            && a.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_./:=@%+,-".contains(c))
+        {
+            a
+        } else {
+            format!("'{}'", a.replace('\'', "'\''"))
+        }
+    };
+    let mut args: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .filter(|a| a != "--discard-spill")
+        .collect();
+    if !args.iter().any(|a| a == "--resume") {
+        args.push("--resume".into());
+    }
+    if let Some(first) = args.first_mut() {
+        // the binary as it was started, not a path of this machine's build dir
+        *first = "rete".into();
+    }
+    args.into_iter().map(quote).collect::<Vec<_>>().join(" ")
+}
+
+/// SIGINT and SIGTERM (`docker stop`) pause a resumable build: the checkpoints
+/// are the state, so the handler only says how to continue and exits with the
+/// documented code. The unit in flight is abandoned; `--resume` redoes it.
+fn install_stop_handler(command: String) {
+    let _ = ctrlc::set_handler(move || {
+        if rete_core::extbuild_resume::checkpoint_exists() {
+            eprintln!("\nrete: stopped by a signal; the build is paused. Resume with: {command}");
+            std::process::exit(rete_core::extbuild_resume::EXIT_RESUMABLE);
+        }
+        eprintln!("\nrete: stopped by a signal before the first checkpoint; nothing to resume");
+        std::process::exit(1);
+    });
+}
+
+/// The CLI's part of a checkpoint: what only the CLI knows and a resumed build
+/// cannot recompute because it does not read the input again (after the
+/// chunks are sealed) or does not derive the card again (after it is made).
+fn caller_state(
+    ev: rete_core::extbuild_resume::CallerEvent<'_>,
+    rec: &buildinfo::Recorder,
+    audit: &std::cell::RefCell<ingest::IriAudit>,
+    info: &std::cell::RefCell<buildinfo::BuildInfo>,
+    outcome: &CardOutcome,
+) -> Option<String> {
+    use rete_core::extbuild_resume::{CallerEvent, Stage};
+    match ev {
+        CallerEvent::Snapshot(Stage::Chunked) => {
+            let taps: Vec<_> = rec
+                .taps
+                .iter()
+                .map(|t| {
+                    serde_json::json!({
+                        "bytes": t.bytes.get(),
+                        "gzip": t.gzip.get(),
+                        "blake3": t.hasher.borrow().finalize().to_hex().to_string(),
+                    })
+                })
+                .collect();
+            Some(
+                serde_json::json!({
+                    "statements_read": rec.statements_read.get(),
+                    "taps": taps,
+                    "iri": audit.borrow().report.to_json(),
+                    "reifier_notices": REIFIER_NOTICES.load(std::sync::atomic::Ordering::Relaxed),
+                })
+                .to_string(),
+            )
+        }
+        CallerEvent::Restore(Stage::Chunked, s) => {
+            let v: serde_json::Value = serde_json::from_str(s).ok()?;
+            rec.statements_read.set(v["statements_read"].as_u64()?);
+            for (t, j) in rec.taps.iter().zip(v["taps"].as_array()?) {
+                t.bytes.set(j["bytes"].as_u64()?);
+                t.gzip.set(j["gzip"].as_bool()?);
+                *t.fixed.borrow_mut() = j["blake3"].as_str().map(str::to_string);
+            }
+            audit.borrow_mut().report = rete_core::IriReport::from_json(&v["iri"])?;
+            REIFIER_NOTICES.store(
+                v["reifier_notices"].as_u64().unwrap_or(0) as _,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            None
+        }
+        CallerEvent::Snapshot(Stage::Card) => Some(
+            serde_json::json!({
+                "info": serde_json::to_value(&*info.borrow()).ok()?,
+                "meta_len": outcome.meta_len.get(),
+                "failed": outcome.failed.borrow().clone(),
+            })
+            .to_string(),
+        ),
+        CallerEvent::Restore(Stage::Card, s) => {
+            let v: serde_json::Value = serde_json::from_str(s).ok()?;
+            *info.borrow_mut() = serde_json::from_value(v["info"].clone()).ok()?;
+            outcome.meta_len.set(v["meta_len"].as_u64()? as usize);
+            *outcome.failed.borrow_mut() = v["failed"].as_str().map(str::to_string);
+            None
+        }
+        _ => None,
+    }
 }
 
 /// What the card hook of a memory-bounded build leaves for the caller.
@@ -1385,6 +1624,13 @@ pub(crate) fn full_card_hook(
             &iri(),
         ));
         info.spill = Some(rec.spill());
+        // The record describes the file: a `types` pyramid the build skipped
+        // (no subject has a type, or it needs more than half the budget) is
+        // not claimed.
+        if stats.pyramid_levels == 0 {
+            info.params.no_pyramid = true;
+            info.params.pyramid_algo = None;
+        }
         // Without a card there is nothing to derive: the record alone.
         let meta = match curated {
             None => Vec::new(),
@@ -1993,6 +2239,68 @@ mod tests {
         assert!(h.build_len > 0, "a record");
     }
 
+    /// `build --memory-budget-mb --pyramid-algo types`: the record claims the
+    /// `types` pyramid when the file has one, and no pyramid when the build
+    /// skipped it because no subject has a type.
+    #[test]
+    fn bounded_types_pyramid_record_describes_the_file() {
+        const TYPE: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+        let typed = format!(
+            "<http://x/a> {TYPE} <http://x/C> .\n<http://x/a> <http://x/p> <http://x/b> .\n"
+        );
+        let untyped = "<http://x/a> <http://x/p> <http://x/b> .\n".to_string();
+        let pid = std::process::id();
+        for (tag, nt, levels) in [("typed", typed, 1u16), ("untyped", untyped, 0)] {
+            let dir = std::env::temp_dir().join(format!("rete_bounded_types_{tag}_{pid}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let inp = dir.join("in.nt");
+            let out = dir.join("out.rete");
+            std::fs::write(&inp, nt).unwrap();
+            build_external_cmd(
+                &[inp.to_str().unwrap().to_string()],
+                out.to_str().unwrap(),
+                None,
+                64,
+                Some(dir.to_str().unwrap()),
+                false,
+                false,
+                None,
+                false,
+                CardArgs::default(),
+                false,
+                rete_core::PermSet::ALL,
+                rete_core::GraphLayout::Quad,
+                false,
+                ingest::QuotedTripleSurface::default(),
+                None,
+                BuildSections::default(),
+                None,
+                ResumeArgs::default(),
+                true,
+            )
+            .unwrap();
+            let bytes = std::fs::read(&out).unwrap();
+            std::fs::remove_dir_all(&dir).ok();
+            let h = rete_core::v06::Header06::from_bytes(&bytes).unwrap();
+            assert_eq!(h.pyramid_levels, levels, "{tag}: pyramid levels");
+            let record = rete_core::read_build_info(&bytes)
+                .unwrap()
+                .expect("a record");
+            let v: serde_json::Value =
+                serde_json::from_slice(String::from_utf8_lossy(&record).trim_end().as_bytes())
+                    .unwrap();
+            // `no_pyramid` is left out of the record when false.
+            let p = &v["params"];
+            let no_pyramid = p["no_pyramid"].as_bool().unwrap_or(false);
+            assert_eq!(no_pyramid, levels == 0, "{tag}: {p}");
+            if levels > 0 {
+                assert_eq!(p["pyramid_algo"], "types", "{tag}: {p}");
+            } else {
+                assert!(p["pyramid_algo"].is_null(), "{tag}: {p}");
+            }
+        }
+    }
+
     /// `build --materialize` runs the reasoner and bakes RDFS entailments into the
     /// file: `x a C` + `C subClassOf D` yields a queryable `x a D`.
     #[test]
@@ -2151,6 +2459,8 @@ mod tests {
                 None,
                 BuildSections::default(),
                 None,
+                ResumeArgs::default(),
+                false,
             )
             .unwrap();
             let ram_bytes = std::fs::read(&ram).unwrap();

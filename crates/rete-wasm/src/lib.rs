@@ -500,6 +500,57 @@ pub fn schema_packed(bytes: &[u8]) -> Result<String, JsValue> {
     .to_string())
 }
 
+/// Translate a read-only **Cypher subset** query to SPARQL — the translator
+/// behind `rete cypher` (see `rete_core::cypher`). Nothing is evaluated: run the
+/// returned SPARQL like any other query. Throws with a readable message when the
+/// query is outside the subset or a name cannot be resolved.
+///
+/// `names` is JSON saying how labels, relationship types and properties become
+/// IRIs (`""` is the same as `{}`):
+/// - `{"base": "http://ex/"}` or `{}`: a bare name `X` is `<base + X>`.
+/// - `{"classes": [...], "predicates": [...]}`: names are looked up among these
+///   IRIs (a schema's classes and predicates) by local name, then by
+///   `"labels": {iri: label}`, exact first, then ignoring case and punctuation.
+///   `"typePredicate"` sets what a label types with (default `rdf:type`).
+#[wasm_bindgen]
+pub fn cypher_to_sparql(query: &str, names: &str) -> Result<String, JsValue> {
+    use rete_core::cypher::{cypher_to_sparql_with, CypherNames};
+    let spec: serde_json::Value = if names.trim().is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_str(names).map_err(|e| js_error(format!("names: {e}")))?
+    };
+    let strings = |key: &str| -> Option<Vec<String>> {
+        spec.get(key).and_then(|v| v.as_array()).map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
+    };
+    let classes = strings("classes");
+    let predicates = strings("predicates");
+    let mut resolver = if classes.is_some() || predicates.is_some() {
+        CypherNames::from_vocabulary(classes.unwrap_or_default(), predicates.unwrap_or_default())
+    } else {
+        CypherNames::with_base(
+            spec.get("base")
+                .and_then(|v| v.as_str())
+                .unwrap_or(rete_core::cypher::DEFAULT_BASE),
+        )
+    };
+    if let Some(labels) = spec.get("labels").and_then(|v| v.as_object()) {
+        resolver = resolver.with_labels(
+            labels
+                .iter()
+                .filter_map(|(k, v)| v.as_str().map(|v| (k.as_str(), v))),
+        );
+    }
+    if let Some(tp) = spec.get("typePredicate").and_then(|v| v.as_str()) {
+        resolver = resolver.with_type_predicate(tp);
+    }
+    cypher_to_sparql_with(query, &resolver).map_err(err)
+}
+
 /// The embedded **Dataset Card** — the file's own self-description (title,
 /// description, license, provenance, counts, example queries) as the JSON text
 /// it was written with, or `undefined` when the file carries none. Reads the

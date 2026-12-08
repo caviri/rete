@@ -76,7 +76,7 @@ export default {
     "A scenario of the data: read-only.": "Un escenario de los datos: solo lectura.",
     "Duplicate to edit": "Duplicar para editar",
     "Save": "Guardar",
-    "Delete": "Borrar",
+    "Delete": 'Eliminar',
     "A scenario says three things: what changes, what follows from it, and what must still hold.": "Un escenario dice tres cosas: qué cambia, qué se deriva de ello y qué debe seguir cumpliéndose.",
     "What changes: things and the state to put them in, chosen by hand, by picking in 3D or by a SPARQL SELECT; plus weather, date or energy settings.": "Qué cambia: objetos y el estado que se les da, elegidos a mano, pulsando en 3D o con un SELECT de SPARQL; más ajustes del tiempo, la fecha o la energía.",
     "What follows is computed by the page, not written by you: supply along brick:feeds, support along sys:bearsOn, the thermal model.": "Lo que se deriva lo calcula la página, no lo escribes tú: el suministro por brick:feeds, el apoyo por sys:bearsOn, el modelo térmico.",

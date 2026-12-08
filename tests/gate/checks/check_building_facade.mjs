@@ -46,7 +46,7 @@ const main = async () => {
     // the fixtures on the outside: nodes without a room within 20 cm of a wall plane or standing off it up to 1 m
     const lim = { S: [HB.x0, HB.x1], N: [HB.x0, HB.x1], W: [HB.y0, HB.y1], E: [HB.y0, HB.y1] }, fix = [];
     for (const n of S.nodes) {
-      if (!n.p || n.room || n.p[2] < 0 || n.p[2] > 6.2 || /^(perimeter-insulation|strip-foundation|pad-foundation|slab-layer|earth-electrode|rain-gutter|rain-downpipe|rain-gully|rain-diverter|rain-barrel)$/.test(n.type)) continue;   // the plinth and the foundations are no fixtures
+      if (!n.p || n.room || n.p[2] < 0 || n.p[2] > 6.2 || /^(perimeter-insulation|strip-foundation|pad-foundation|slab-layer|earth-electrode|rain-gutter|rain-downpipe|rain-gully|rain-splash-block|rain-diverter|rain-barrel)$/.test(n.type)) continue;   // the plinth and the foundations are no fixtures
       const [x, y, z] = n.p; let face = null, a, d;
       if (y <= HB.y0 + 0.06 && y > HB.y0 - 1) { face = "S"; a = x; d = HB.y0 - y; } else if (y >= HB.y1 - 0.06 && y < HB.y1 + 1) { face = "N"; a = x; d = y - HB.y1; }
       else if (x <= HB.x0 + 0.06 && x > HB.x0 - 1) { face = "W"; a = y; d = HB.x0 - x; } else if (x >= HB.x1 - 0.06 && x < HB.x1 + 1) { face = "E"; a = y; d = x - HB.x1; }
@@ -217,8 +217,20 @@ const main = async () => {
   for (const p of info.gutters.pipes) { const g = info.gutters.runs.find((x) => x.side === p.side); check(p.x > g.x0 && p.x < g.x1, "a downpipe is under its gutter"); check(!D.fix.some((x) => x.face === p.side && p.x > x.a0 - 0.1 && p.x < x.a1 + 0.1 && x.z0 < p.zTop && x.d0 < 0.3), `the downpipe at x=${p.x.toFixed(2)} clears the fixtures`); }
   check(info.items.some((i) => i.kind === "bargeboard" && i.wall === "W") && info.items.some((i) => i.kind === "bargeboard" && i.wall === "E"), "bargeboards on both gables");
   if (info.gutters.drawnByFacade === false) { // 2026-12-02: the data's rain nodes draw the gutters, downpipes, gullies and the barrel; the facade keeps their positions (this info) and draws none of them
-    const nodes = await ev(() => { const A = window.reteBuilding; return A.systems.nodes.filter((n) => /^rain-(downpipe|gully)$/.test(n.type)).map((n) => ({ id: n.id, type: n.type, x: n.p[0], y: n.p[1], foot: n.p[2] - n.size[2] / 2, ground: A.groundZ(n.p[0], n.p[1]), drawn: !!A.svc.thingFor(n.id) })); });
+    const nodes = await ev(() => { const A = window.reteBuilding; return A.systems.nodes.filter((n) => /^rain-(downpipe|gully|splash-block)$/.test(n.type)).map((n) => ({ id: n.id, type: n.type, x: n.p[0], y: n.p[1], foot: n.p[2] - n.size[2] / 2, ground: A.groundZ(n.p[0], n.p[1]), drawn: !!A.svc.thingFor(n.id) })); });
+    const SPL = nodes.some((n) => n.type === "rain-splash-block");   // 2026-12-04: no gully, each downpipe ends 0.15 m above the ground in an open shoe over a splash block
+    if (SPL) {
+      check(nodes.length === 8 && nodes.filter((n) => n.type === "rain-splash-block").length === 4 && nodes.every((n) => n.drawn), "the data's four downpipes and four splash blocks are drawn: " + nodes.length);
+      check(nodes.filter((n) => n.type === "rain-downpipe").every((n) => n.foot - n.ground > 0.1 && n.foot - n.ground < 0.2), "each downpipe ends about 0.15 m above the ground (the open shoe): " + JSON.stringify(nodes.filter((n) => n.type === "rain-downpipe").map((n) => [n.id, +(n.foot - n.ground).toFixed(3)])));
+      const gr = await ev((pipes) => {
+        const A = window.reteBuilding, m = A.facade.group().children.find((o) => o.name === "facade:hard"), P = m.geometry.attributes.position, out = [];
+        for (const p of pipes) { const sg = p.side === "S" ? -1 : 1, g = A.groundZ(p.x, p.wallY + sg * 0.4); let n = 0, zMax = -9, nNear = 0, zNear = -9; for (let i = 0; i < P.count; i++) { const d = sg * (P.getY(i) - p.wallY); if (Math.abs(P.getX(i) - p.x) > 0.41 || P.getZ(i) < g - 0.04 || P.getZ(i) > g + 0.06) continue; if (d > 0.77 && d < 0.83) { n++; zMax = Math.max(zMax, P.getZ(i) - g); } if (d > -0.02 && d < 0.1) { nNear++; zNear = Math.max(zNear, P.getZ(i) - g); } } out.push([p.side, +p.x.toFixed(2), n, +zMax.toFixed(3), nNear, +zNear.toFixed(3)]); }
+        return out;
+      }, info.gutters.pipes);
+      check(gr.every(([, , n, zFar, nNear, zNear]) => n > 0 && nNear > 0 && zFar < 0.02 && zNear - zFar > 0.01), "a gravel strip lies under every shoe, along the plinth, and falls away from the house (higher at the wall than 0.8 m out): " + JSON.stringify(gr));
+    } else {
     check(nodes.length === 8 && nodes.every((n) => n.drawn) && nodes.filter((n) => n.type === "rain-downpipe").every((n) => Math.abs(n.foot - n.ground) < 0.06), "the data's four downpipes and four gullies are drawn and the pipes reach the ground: " + JSON.stringify(nodes.map((n) => [n.id, +(n.foot - n.ground).toFixed(3)])));
+    }
   } else { // the pipes' geometry reaches the ground: the lowest vertex of the hard buffer under each pipe's x
     const low = await ev((pipes) => { const f = window.reteBuilding.facade, m = f.group().children.find((o) => o.name === "facade:hard"), P = m.geometry.attributes.position, out = []; for (const p of pipes) { let z = 9; for (let i = 0; i < P.count; i++) if (Math.abs(P.getX(i) - p.x) < 0.04 && Math.abs(P.getY(i) - (p.side === "S" ? p.wallY - 0.2 : p.wallY + 0.2)) < 0.04) z = Math.min(z, P.getZ(i)); out.push(z); } return out; }, info.gutters.pipes);
     check(low.every((z) => z < 0.01), "the downpipe geometry ends at the ground (gully): " + low.map((z) => +z.toFixed(3)).join());
@@ -286,7 +298,7 @@ const main = async () => {
 
   // ---- 9b. the stone path: a loop round the house, irregular stones on free ground, meeting the front path, the doormat and the deck, on the ground's height; one draw call
   {
-    const pdat = await ev(() => { const A = window.reteBuilding; return { path: A.facade.path(), obst: A.facade.obstacles(), pool: A.systems.pool && A.systems.pool.footprint, kc: A.systems.services.keepClear, gz: A.ground ? A.ground.position.z : -0.03, land: !!(A.land && A.land.h),
+    const pdat = await ev(() => { const A = window.reteBuilding; return { hole: A.terrainHole && A.terrainHole.rect, path: A.facade.path(), obst: A.facade.obstacles(), pool: A.systems.pool && A.systems.pool.footprint, kc: A.systems.services.keepClear, gz: A.ground ? A.ground.position.z : -0.03, land: !!(A.land && A.land.h),
       porch: (A.walkSurfaces ? A.walkSurfaces.list : []).filter((s) => /^porch-/.test(s.id) && s.box).map((s) => ({ id: s.id, x0: s.box[0], y0: s.box[1], x1: s.box[2], y1: s.box[3] })) }; });
     const PS = pdat.path.stones, HB = D.HB, box2 = (a) => ({ x0: Math.min(...a.map((p) => p[0])), x1: Math.max(...a.map((p) => p[0])), y0: Math.min(...a.map((p) => p[1])), y1: Math.max(...a.map((p) => p[1])) });
     const inR = (p, r, m = 0) => p[0] > r.x0 - m && p[0] < r.x1 + m && p[1] > r.y0 - m && p[1] < r.y1 + m;
@@ -316,18 +328,28 @@ const main = async () => {
     }
     check(overlaps === 0, "no two stones overlap: " + overlaps);
     // a loop: the stones and the deck form one chain (gaps under 25 cm), and every point of the loop 1.15 m from the walls is on a stone or the deck
-    const nodes = PS.map((s) => ({ x: s.x, y: s.y, R: s.R })), N = nodes.length, par = nodes.map((_, i) => i), find = (i) => (par[i] === i ? i : (par[i] = find(par[i])));
+    const J2 = JSON.stringify, nodes = PS.map((s) => ({ x: s.x, y: s.y, R: s.R })), N = nodes.length, par = nodes.map((_, i) => i), find = (i) => (par[i] === i ? i : (par[i] = find(par[i])));
     for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) if (Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y) - nodes[i].R - nodes[j].R <= 0.25) par[find(i)] = find(j);
     // the deck has a step round its open sides (0.3 m): the chain is joined by the deck and its step
     const deckNear = (i) => deck.some((d) => dRect([nodes[i].x, nodes[i].y], { x0: d.x0 - 0.3, x1: d.x1 + 0.3, y0: d.y0 - 0.3, y1: d.y1 }) - nodes[i].R <= 0.25), comps = new Set(nodes.map((_, i) => find(i)));
     const viaDeck = new Set(); nodes.forEach((_, i) => { if (deckNear(i)) viaDeck.add(find(i)); });
     check(comps.size - [...comps].filter((c) => viaDeck.has(c)).length === 0 && viaDeck.size <= 2 && viaDeck.size >= 1, "the stones form one band that is joined by the deck (a loop): components " + comps.size + ", touching the deck " + viaDeck.size);
-    let uncovered = 0; const loopPts = [], W_ = HB.x1 - HB.x0, H_ = HB.y1 - HB.y0, d1_ = 1.15;
+    let uncovered = 0, detour = 0; const loopPts = [], W_ = HB.x1 - HB.x0, H_ = HB.y1 - HB.y0, d1_ = 1.15;
     for (let t = 0; t <= 1; t += 1 / 220) { const L = 2 * (W_ + H_) + 2 * Math.PI * d1_; let s = t * L, x, y;
       const segs = [[W_, (u) => [HB.x0 + u, HB.y0 - d1_]], [d1_ * Math.PI / 2, (u) => [HB.x1 + d1_ * Math.sin(u / d1_), HB.y0 - d1_ * Math.cos(u / d1_)]], [H_, (u) => [HB.x1 + d1_, HB.y0 + u]], [d1_ * Math.PI / 2, (u) => [HB.x1 + d1_ * Math.cos(u / d1_), HB.y1 + d1_ * Math.sin(u / d1_)]], [W_, (u) => [HB.x1 - u, HB.y1 + d1_]], [d1_ * Math.PI / 2, (u) => [HB.x0 - d1_ * Math.sin(u / d1_), HB.y1 + d1_ * Math.cos(u / d1_)]], [H_, (u) => [HB.x0 - d1_, HB.y1 - u]], [d1_ * Math.PI / 2, (u) => [HB.x0 - d1_ * Math.cos(u / d1_), HB.y0 - d1_ * Math.sin(u / d1_)]]];
       for (const [len, f] of segs) { if (s <= len) { [x, y] = f(s); break; } s -= len; } if (x == null) continue; loopPts.push([x, y]);
+      // the ring is rerouted round the open stairwell of the outside cellar stair (land data 2026-12-07, garden.reroute): along the east wall, where the 1.15 m loop would cross the stairwell and
+      // the detour, the ring is checked below; the rest of the loop is as before
+      const H = pdat.hole, inDetour = H && x >= HB.x1 && y > H[1] - 2.7 && y < H[3] + 2.7;
+      if (inDetour) { detour++; continue; }
       if (!(PS.some((q) => Math.hypot(q.x - x, q.y - y) <= q.R + 0.3) || deck.some((d) => inR([x, y], d, 0.35)))) uncovered++; }
-    check(uncovered <= 3, "the loop 1.15 m from the walls is on stones or the deck all the way round (corners included): uncovered samples " + uncovered + " of " + loopPts.length);
+    check(uncovered <= 3, "the loop 1.15 m from the walls is on stones or the deck all the way round except where it is rerouted round the cellar stairwell (corners included): uncovered samples " + uncovered + " of " + (loopPts.length - detour));
+    {   // the rerouted part: stones on the stairwell's south, east and north sides, none in it or within 0.5 m of it, and the loop around it is one chain (the band check above)
+      const H = pdat.hole;
+      check(!!H && detour >= 6 && detour <= 60, "the stairwell rectangle is known and the loop samples it replaces are a short stretch: " + JSON.stringify([H, detour]));
+      const side = (f) => PS.filter(f).length;
+      check(H && side((q) => q.x > H[2] + 0.2 && q.y > H[1] - 0.3 && q.y < H[3] + 0.3) >= 2 && side((q) => q.y < H[1] - 0.3 && q.x > H[0] && q.x < H[2] + 0.5) >= 4 && side((q) => q.y > H[3] + 0.3 && q.x > H[0] && q.x < H[2] + 0.5) >= 4 && PS.every((q) => !(q.x > H[0] - 0.5 && q.x < H[2] + 0.5 && q.y > H[1] - 0.5 && q.y < H[3] + 0.5)), "stones go round the stairwell on its south, east and north sides and none lies within 0.5 m of it: " + J2(H && [side((q) => q.x > H[2] + 0.2 && q.y > H[1] - 0.3 && q.y < H[3] + 0.3), side((q) => q.y < H[1] - 0.3 && q.x > H[0] && q.x < H[2] + 0.5), side((q) => q.y > H[3] + 0.3 && q.x > H[0] && q.x < H[2] + 0.5)]));
+    }
     // meets the front path (its centre line from the data), the doormat and the deck within 15 cm
     const kp = pdat.kc.path, gapPoly = (s, f) => Math.min(...s.verts.map((v) => f(v)));
     const dSeg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t); };
@@ -344,6 +366,10 @@ const main = async () => {
     const toBranch = PS.filter((s) => s.branch); check(toBranch.length >= 1 && (!sur || toBranch.every((s) => s.verts.every((v) => !inR(v, sur)))) && (!sur || Math.min(...toBranch.map((s) => gapPoly(s, (v) => dRect(v, sur)))) <= 0.2), "a branch of stepping stones runs from the deck to the pool's paving and stops at its edge: " + toBranch.length);
     const nearPipe = D.fix.length >= 0 && PS.every((s) => ["S", "N"].every((f) => (info.gutters.pipes.filter((p) => p.side === f).every((p) => { const wy = p.wallY, py = wy + (f === "S" ? -1 : 1) * (p.d1); return Math.hypot(s.x - p.x, s.y - py) > s.R + 0.1; }))));
     check(nearPipe, "no stone on a downpipe's gully");
+    const blocks = await ev(() => window.reteBuilding.systems.nodes.filter((n) => n.type === "rain-splash-block").map((n) => ({ p: n.p })));   // 2026-12-04: nor on a splash block or its gravel strip (0.8 m x 0.8 m from the wall, centred on the pipe)
+    const strips = blocks.map((b) => { const south = b.p[1] < (D.HB.y0 + D.HB.y1) / 2; return { x0: b.p[0] - 0.4, x1: b.p[0] + 0.4, y0: south ? D.HB.y0 - 0.8 : D.HB.y1, y1: south ? D.HB.y0 : D.HB.y1 + 0.8 }; });
+    const onStrip = PS.filter((s) => strips.some((r) => s.verts.some((v) => inR(v, r, -0.005)))).map((s) => [+s.x.toFixed(2), +s.y.toFixed(2), +s.R.toFixed(2)]);
+    check(onStrip.length === 0, "no stone lies on a splash block or its gravel strip: " + blocks.length + " blocks, stones on a strip " + JSON.stringify(onStrip.slice(0, 4)));
     // on the ground: within 2 cm of the ground's height; and re-seated when the land layer moves it (a stand-in land layer through the module's own re-seat)
     const hz = await ev(() => { const A = window.reteBuilding, base = A.facade.path(), g0 = base.stones.map((s) => [s.z, A.ground.position.z]); const saved = A.land; A.land = { h: (x, y) => 0.15 + 0.02 * x + 0.01 * y }; A.facade.reseat(); const moved = A.facade.path().stones.map((s) => [s.z, 0.15 + 0.02 * s.x + 0.01 * s.y]); A.land = saved; A.facade.reseat(); const back = A.facade.path().stones.map((s) => [s.z, A.ground.position.z]); return { g0, moved, back }; });
     const worst = (a) => Math.max(...a.map(([z, g]) => Math.abs(z - g)));
@@ -365,11 +391,11 @@ const main = async () => {
     const n0 = await cnt(), withName = A.graph.nodes.filter((n) => /facade|shutter|gutter|trellis|canopy/i.test(n.l + " " + n.c)).length, meshes = [...A.meshByGuid.values()].filter((o) => /facade/.test(o.name || "")).length;
     const listed = document.getElementById("count") ? document.getElementById("count").textContent : "", pick = new Set([...A.pickables.values()].filter((p) => String(p.id).startsWith("facade:")).map((p) => p.id)).size;
     A.facade.set({ visible: false }); const n1 = await cnt(); A.facade.set({ visible: true });
-    const f = await Q.runSparql("SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o . FILTER(CONTAINS(STR(?s), \"facade\")) }", null, { store: "house", quiet: true });
+    const f = await Q.runSparql("SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o . FILTER(CONTAINS(STR(?s), \"facade\") && !CONTAINS(STR(?s), \"/sys/cp-facade-\") && !CONTAINS(STR(?s), \"/sys#facadeAzimuthDeg\")) }", null, { store: "house", quiet: true });
     return { n0, n1, withName, meshes, nodes: A.graph.nodes.length, listed, facadeTriples: f.rows[0].n, pick };
   });
   check(graph.nodes === D.nodes0 && graph.withName === 0 && graph.meshes === 0 && graph.listed === `(${D.nodes0})`, "decoration is not in app.graph, the element list or meshByGuid: " + JSON.stringify(graph));
-  check(graph.n0 === graph.n1 && /"0"/.test(String(graph.facadeTriples)), "the SPARQL graph does not know the decoration: " + JSON.stringify([graph.n0, graph.n1, graph.facadeTriples]));
+  check(graph.n0 === graph.n1 && /"0"/.test(String(graph.facadeTriples)), "the house graph does not know the decoration (the decoration is in the land graph since 2026-12-04, as items of its garden section, checked by check_building_garden; the services' own wind-pressure coefficients named cp-facade-* and the property sys#facadeAzimuthDeg of the air model are not decoration): " + JSON.stringify([graph.n0, graph.n1, graph.facadeTriples]));
   check(graph.pick === 9, "one pickable per shutter pair: " + graph.pick);
   const calls = await ev(async () => {
     const A = window.reteBuilding, c = () => { A.renderNow(); A.renderNow(); return A.renderer.info.render.calls; };

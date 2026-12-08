@@ -356,6 +356,37 @@ ASYNC_ENV_JS = """
             return h;
           });
         };
+        // The streamed result handle (RemoteGraph.query_rows_stream): as
+        // reteQueryRowsRemote, with on_rows marshalled ONCE as a heap object
+        // and released after the last pass. The engine calls it from inside the
+        // query as an ordinary import call, so it runs once per batch however
+        // many times the query suspends; it must not call back into the engine
+        // (the worker's only posts a message).
+        exports.reteQueryRowsStreamRemote = function (g, query, reasoned, unionDefault, onRows, wanted, everyMs) {
+          return __reteSerial(async function () {
+            __reteStack();
+            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const fn = addHeapObject(onRows);
+            try {
+              const call = function () { return wasm.remotegraph_query_rows_stream(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0, fn, wanted >>> 0, +everyMs || 0); };
+              let ret = call();
+              while (wasm.asyncify_get_state() === 1) {
+                wasm.asyncify_stop_unwind();
+                __reteRes = await __reteAwait();
+                wasm.asyncify_start_rewind(__reteAD);
+                ret = call();
+              }
+              if (ret[2]) throw takeObject(ret[1]);
+              const h = Object.create(QueryRows.prototype);
+              h.__wbg_ptr = ret[0];
+              QueryRowsFinalization.register(h, h.__wbg_ptr, h);
+              return h;
+            } finally {
+              dropObject(fn);
+            }
+          });
+        };
         exports.reteRowsPageRemote = function (h, offset, limit) {
           return __reteSerial(function () {
             return __reteCallRaw(function () { return wasm.queryrows_page(h.__wbg_ptr, offset, limit); }, true);

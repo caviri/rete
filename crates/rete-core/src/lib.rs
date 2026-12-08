@@ -32,6 +32,7 @@ pub mod card_input;
 pub mod card_queries;
 #[doc(hidden)]
 pub mod chunk_cache;
+pub mod cypher;
 #[doc(hidden)]
 pub mod derived;
 #[doc(hidden)]
@@ -41,6 +42,7 @@ pub mod dictionary;
 #[doc(hidden)]
 pub mod extbuild;
 mod extbuild_remap;
+pub mod extbuild_resume;
 mod extbuild_sections;
 mod extbuild_spill;
 mod extbuild_v06;

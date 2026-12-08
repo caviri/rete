@@ -427,6 +427,7 @@ fn the_memory_bounded_build_answers_like_the_in_ram_build() {
         },
         &out,
         ExternalBuildOptions {
+            resume: None,
             tmp_dir: Some(dir.clone()),
             graphs: GraphLayout::Quad,
             ..Default::default()
@@ -675,6 +676,7 @@ fn ext_build(tag: &str, round: usize) -> Vec<u8> {
         },
         &out,
         ExternalBuildOptions {
+            resume: None,
             tmp_dir: Some(dir.clone()),
             graphs: GraphLayout::Quad,
             ..Default::default()

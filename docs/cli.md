@@ -190,6 +190,21 @@ pass works on ids and reads its strings back from the finished file. Up to
 rewritten, 4 B per chunk-local term: 15.0 GB for half of OpenCitations Meta,
 which is why that graph had to be split.
 
+**Stopping and resuming (`--resume`, `--discard-spill`, `--no-checkpoint`).** A memory-bounded build with an output file checkpoints as it goes, so a build that was stopped (SIGTERM, Ctrl-C, a crash, a full disk, a reboot) continues instead of starting over. Its spill lives in a directory named from the output's absolute path (`<tmp-dir>/.rete-extbuild-resume-<hash>`), with a `state.json` beside the files. On any stop the spill is kept and the command prints one line, `resume with: rete build … --resume`, and exits with **75**; on success the spill is deleted. `--resume` continues the build of the same output; `--discard-spill` deletes the spill of that output and builds from scratch; a plain build of an output that has a resumable spill refuses and names both. `--no-checkpoint` keeps the old behaviour (nothing is retained for a resume). `state.json` is written atomically and synced, and holds the state version, the engine version and source revision, the stage reached, the build's output-affecting options, each input's size, modification time and BLAKE3 digest, every spill file's size and BLAKE3 digest, and the peak and current RSS of each stage. A resume refuses, naming the field with its old and new values, if the version, any option or any input differs; a spill file that is missing, short or altered is refused by name. `--memory-budget-mb` is the one option a resume may change (the output does not depend on it). Resumed or not, the file has the same bytes as an uninterrupted build apart from the build record (timings, RSS), which describes the run that wrote it.
+
+What is checkpointed, and what a resume repeats:
+
+| Stage | Checkpoint | A resume repeats |
+| --- | --- | --- |
+| Chunking | every sealed chunk | re-reads the input and skips the statements already in sealed chunks (parse only, checked against a running digest); the unsealed tail of one chunk is re-parsed |
+| Dictionary merge | every two minutes inside the one k-way pass (the merge writes its outputs sequentially: the checkpoint records the first unhandled term of each space, every output file's length and BLAKE3, and each chunk's remap counters), and when it ends | reads the checkpointed outputs back to verify them, cuts them to their checkpointed length, skips each chunk's term files past the recorded terms (decoding only), and continues; at most two minutes of merging, plus the predicate merge and the section encoding (not checkpointed), are redone |
+| Remap | when the first permutation's runs are written | the whole remap, if stopped inside it |
+| Text index | when its sections are written | the text pass |
+| Permutations | each permutation, once its section is written | the permutation in progress; the first permutation restarts from the remap checkpoint |
+| Quad index, labels and schema, card | each, when done | the one in progress |
+| Final write | none | the write (a `.partial` file, deleted and rewritten; the copy deletes spill files as it goes, so the checkpointed files are kept as second hard links until the write ends) |
+
+Chunk files and the checkpointed files are hard-linked into `keep/`, so a stage can delete its inputs and a resume still finds the exact checkpoint; this costs no copy, but a file stays on disk until the next checkpoint no longer needs it, which raises the spill peak (see the measurements below). Not resumable: a build from stdin (it checkpoints nothing and `--resume` is refused; the input cannot be read again), and `rete convert` and `rete merge`, which have no `--resume`. A stop inside a stage other than chunking or the dictionary merge loses that stage's work; the longest is the remap. SIGTERM and SIGINT stop at the next safe point and exit 75; SIGKILL and power loss resume from the last checkpoint.
 **Its spill is compressed, and holds the statements once.** Every spill file
 goes through zstd at a fast level, in independent blocks: the statements as
 sorted runs of delta-varint ids (1.6 B per statement in a chunk, about 2 B in a
@@ -213,14 +228,25 @@ the delta-varint runs and front-coded terms without zstd; negative levels are
 zstd's faster modes).
 
 Its sections are byte-identical to the in-RAM `--no-pyramid` build's of the same
-input. With a card (`--card`, `--card-file`, a curated flag) it writes the
+input. It writes no pyramid with Louvain, the default, which needs the whole
+graph in memory. With `--pyramid-algo types` it writes the `rdf:type` pyramid:
+once the index sections are on disk it reads the default graph back from them
+and partitions it as the in-RAM build does. That holds 12 bytes per statement
+and about 170 per subject, so on a graph where that is more than half the budget
+the build says so and writes no pyramid, as it does when no subject has a type.
+A subject with several types goes with its smallest class id (the SCHEMA
+section's rule); the in-RAM build takes its first type in input order, so on
+such a graph the two pyramids can differ. With a card (`--card`, `--card-file`, a curated flag) it writes the
 **full** card — the derived profile and the starter queries, not counts alone:
 once the index sections are on disk, it streams them into the profile and runs
 every starter query against the file, exactly as
 [`rete recard`](#rete-recard-file--o-outrete----in-place---card-file-f----keep-curated---title----no-card-costs---memory-budget-mb-n---verify)
 does (one derivation, so the two write the same card for the same file), inside
 the same `--memory-budget-mb` (one byte per subject for the class map, the rest
-for the reader's caches). `--no-card-costs` skips the queries. The card is derived from
+for the reader's caches). The literals are read one at a time, so a file of
+large ones, such as photographs stored as `xsd:base64Binary`, is carded inside
+the budget; up to 0.7.10 a run of them was decoded at once and the build ran
+out of memory. `--no-card-costs` skips the queries. The card is derived from
 the finished sections before the output exists, so it goes into the card region
 of the one file the build writes; the starter queries' costs are then measured
 again on the file as written (they are a property of its layout). On input
@@ -1904,12 +1930,19 @@ engine. Supports `MATCH … [WHERE …] RETURN … [LIMIT n]`: node patterns
 property path `REL+`, one-or-more), simple `WHERE` comparisons on a property
 (`a.age > 30`) or identity (`a = <iri>`) joined by `AND`/`OR`, and `RETURN` of
 variables and/or properties. Writes, `OPTIONAL MATCH`, `WITH`, aggregations,
-relationship variables/properties, and multiple labels are rejected with a clear
-error. See [compatibility](compatibility.md) for the full subset and the
-name→IRI convention. With `--json`, emit standard SPARQL Results JSON.
+`ORDER BY`, relationship variables/properties, and multiple labels are rejected
+with a clear error, and so is a variable that `MATCH` does not bind. See
+[compatibility](compatibility.md#could-it-speak-cypher-too) for the full subset.
+With `--json`, emit standard SPARQL Results JSON.
 
 A bare label/relationship/property name `X` maps to `<BASE + X>`, where `BASE`
-defaults to `http://ex/` and is overridable with `--base`.
+defaults to `http://ex/` and is overridable with `--base`. A full IRI in
+backticks (`` (a:`http://xmlns.com/foaf/0.1/Person`) ``) or `<iri>` is used as
+written. `MATCH (n) RETURN n` returns each node with at least one triple once,
+and text comparisons match the lexical form, so `"Alice"@en` matches `"Alice"`.
+`//` comments and a trailing `;` are accepted. The playground's
+[Cypher tab](playground-guide.md#cypher) uses the same translator and looks names
+up in the file's schema instead of a base.
 
 ```sh
 rete cypher deps.rete "MATCH (a:Application) RETURN a"
@@ -2379,3 +2412,4 @@ rete manifest compact g.rete-manifest.json    # the whole log → ONE fresh .ret
 - `2` — command-line usage error reported by Clap.
 - `3` — the command completed its requested check, but the graph failed it:
   SHACL non-conformance or reasoning incoherence.
+- `75` — `rete build --memory-budget-mb` stopped (a signal, an I/O error, a full disk) with a checkpoint kept; the last line says how to resume it (`--resume`).

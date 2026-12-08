@@ -26,6 +26,7 @@ export const CATEGORIES = [
   { id: 'land', title: 'Land' },
   { id: 'materials', title: 'Materials and quantities' },
   { id: 'gas', title: 'Gas and extract air' },
+  { id: 'kit', title: 'The CO2 monitor kit' },
   { id: 'checks', title: 'Checks' },
   { id: 'session', title: 'Session' },
 ];
@@ -117,14 +118,14 @@ export function catalogue(env) {
   // ======================= Spaces and architecture =======================
   add('spaces', 'floors', t('Rooms on each floor'), t("The building's spatial breakdown: every storey and the rooms it aggregates (BOT bot:hasSpace)."), 'house',
     `SELECT ?floor ?room ?r WHERE {\n  ?s a bot:Storey ; rdfs:label ?floor ; bot:hasSpace ?r .\n  ?r rdfs:label ?room .\n  FILTER(LANG(?floor) = ${L} && LANG(?room) = ${L})\n} ORDER BY ?floor ?room`,
-    { highlight: ['r'], hide: ['r'], link: { room: 'r' }, labelCols: ['floor', 'room'], expect: 'seven rooms on two storeys', min: 7 });
+    { highlight: ['r'], hide: ['r'], link: { room: 'r' }, labelCols: ['floor', 'room'], expect: 'the seven rooms of the house on two storeys and, with the 2026-12-05 services data, the two designed cellar rooms on storey -1', min: 7 });
   add('spaces', 'areas', t('Floor area, volume and window area of each room'), t('The thermal zone of every room: floor area, air volume and glazed area, largest first.'), ['house', 'services'],
     `SELECT ?room ?area ?volume ?windows ?r WHERE {\n  ?z a sys:Zone ; sys:room ?r ; sys:floorAreaM2 ?area ; sys:volumeM3 ?volume ; sys:windowAreaM2 ?windows .\n  ?r rdfs:label ?room . FILTER(LANG(?room) = ${L})\n} ORDER BY DESC(?area)`,
     { highlight: ['r'], hide: ['r'], link: { room: 'r' }, labelCols: ['room'], expect: 'seven rooms', min: 7 });
-  add('spaces', 'adjacent', t('Rooms next to the living room'), t('Spatial topology: rooms sharing a boundary with the living room (Wohnen), via cad:adjacentSpace derived from IFC space boundaries.'), 'house',
+  add('spaces', 'adjacent', t('Rooms next to the living room'), t('Spatial topology: rooms sharing a boundary with the living room, via cad:adjacentSpace derived from IFC space boundaries.'), 'house',
     `SELECT ?neighbour ?n WHERE {\n  ?w cad:ifcName "Wohnen" ; cad:adjacentSpace ?n .\n  ?n rdfs:label ?neighbour . FILTER(LANG(?neighbour) = ${L})\n} ORDER BY ?neighbour`,
     { highlight: ['n'], hide: ['n'], link: { neighbour: 'n' }, labelCols: ['neighbour'], expect: 'six neighbours', min: 5 });
-  add('spaces', 'kitchen-walls', t('Walls that enclose the kitchen'), t('Which walls physically bound the kitchen (Küche): IfcRelSpaceBoundary as cad:boundsSpace.'), 'house',
+  add('spaces', 'kitchen-walls', t('Walls that enclose the kitchen'), t('Which walls physically bound the kitchen: IfcRelSpaceBoundary as cad:boundsSpace.'), 'house',
     `SELECT ?wall ?e WHERE {\n  ?k cad:ifcName "Küche" .\n  ?e cad:boundsSpace ?k ; cad:ifcClass "IfcWallStandardCase" ; rdfs:label ?wall .\n  FILTER(LANG(?wall) = ${L})\n} ORDER BY ?wall`,
     { highlight: ['e'], hide: ['e'], link: { wall: 'e' }, labelCols: ['wall'], expect: 'the walls round the kitchen', min: 3 });
   add('spaces', 'walls-per-room', t('How many walls enclose each room'), t('A per-room wall count: the enclosure degree of every space, from the boundary graph.'), 'house',
@@ -132,7 +133,7 @@ export function catalogue(env) {
     { highlight: ['r'], hide: ['r'], link: { room: 'r' }, labelCols: ['room'], expect: 'one row per room', min: 6 });
   add('spaces', 'doors', t('Doors: which rooms they connect'), t('Every door with its type, width and the rooms it joins (sys:connectsRoom); the doors light up.'), ['house', 'services'],
     `SELECT ?door ?type ?width ?room ?d WHERE {\n  ?d a cad:IfcDoor ; rdfs:label ?door ; sys:doorType ?type ; sys:widthM ?width ; sys:connectsRoom ?r .\n  ?r rdfs:label ?room .\n  FILTER(LANG(?door) = ${L} && LANG(?room) = ${L})\n} ORDER BY ?door ?room`,
-    { highlight: ['d'], hide: ['d'], link: { door: 'd' }, labelCols: ['door', 'room'], expect: 'the five doors', min: 5 });
+    { highlight: ['d'], hide: ['d'], link: { door: 'd' }, labelCols: ['door', 'room'], expect: 'the five doors of the house and, with the 2026-12-05 services data, the cellar door', min: 5 });
   add('spaces', 'windows', t('Windows of each room, with size'), t('Every window with the room it lights, its width, height and glazed area; the windows light up.'), ['house', 'services'],
     `SELECT ?room ?window ?width ?height (ROUND(?width * ?height * 100) / 100 AS ?area) ?w WHERE {\n  ?w a cad:IfcWindow ; rdfs:label ?window ; sys:widthM ?width ; sys:heightM ?height ; sys:connectsRoom ?r .\n  ?r rdfs:label ?room .\n  FILTER(LANG(?window) = ${L} && LANG(?room) = ${L})\n} ORDER BY ?room DESC(?area)`,
     { highlight: ['w'], hide: ['w'], link: { window: 'w' }, labelCols: ['room', 'window'], expect: 'the eleven windows', min: 11 });
@@ -156,10 +157,10 @@ export function catalogue(env) {
   add('structure', 'roof-members', t('Timber roof members by role and strength class'), t('Rafters, purlins and the ridge beam counted by role and strength class.'), 'services',
     `SELECT ?role ?class (COUNT(?m) AS ?n) WHERE {\n  ?m sys:strengthClass ?class ; sys:woodRole ?role .\n} GROUP BY ?role ?class ORDER BY DESC(?n)`,
     { expect: 'a few roles', min: 3 });
-  add('structure', 'rafter-path', t('What carries a rafter, down to the ground'), t('The whole load path under the rafter Sparren-1: purlins, ring beams, walls, foundations; the supports light up.'), 'services',
+  add('structure', 'rafter-path', t('What carries a rafter, down to the ground'), t('The whole load path under the first rafter: purlins, ring beams, walls, foundations; the supports light up.'), 'services',
     `SELECT ?support ?label ?x WHERE {\n  ?r cad:ifcName "Sparren-1" ; sys:bearsOn+ ?x .\n  ?x rdfs:label ?label . FILTER(LANG(?label) = ${L})\n  BIND(?label AS ?support)\n} ORDER BY ?label`,
     { highlight: ['x'], hide: ['x'], link: { support: 'x' }, labelCols: ['support', 'label'], expect: 'about sixty supports', min: 20 });
-  add('structure', 'wall-carries', t('What the north exterior wall carries'), t('Everything that rests on the wall Wand-Ext-ERDG-2, directly or through other parts.'), 'services',
+  add('structure', 'wall-carries', t('What the north exterior wall carries'), t('Everything that rests on the north exterior wall, directly or through other parts.'), 'services',
     `SELECT ?thing ?label ?x WHERE {\n  ?w cad:ifcName "Wand-Ext-ERDG-2" . ?x sys:bearsOn+ ?w .\n  ?x rdfs:label ?label . FILTER(LANG(?label) = ${L})\n  BIND(?label AS ?thing)\n} ORDER BY ?label`,
     { highlight: ['x'], hide: ['x'], link: { thing: 'x' }, labelCols: ['thing', 'label'], expect: 'about seventy parts', min: 20 });
   add('structure', 'carried-by', t('What carries the selected thing'), t('Every support below the selected element, all the way down the sys:bearsOn chain. Select a wall, a beam or a rafter first.'), 'services',
@@ -206,13 +207,30 @@ export function catalogue(env) {
     { highlight: ['f'], hide: ['f'], link: { fixture: 'f' }, labelCols: ['room', 'fixture'], expect: 'the fixtures', min: 6 });
   add('water', 'drain-to-sewer', t('Fixtures that drain to the sewer'), t('Which fixtures reach the sewer connection through the drainage network.'), 'services',
     `SELECT ?label ?fixture WHERE {\n  ?fixture sys:drainsTo ?d . ?d brick:feeds+ s:sewer-connection .\n  ?fixture rdfs:label ?label . FILTER(LANG(?label) = ${L})\n}`,
-    { highlight: ['fixture'], hide: ['fixture'], link: { label: 'fixture' }, labelCols: ['label'], expect: 'the seven fixtures with a drain', min: 5 });
+    { highlight: ['fixture'], hide: ['fixture'], link: { label: 'fixture' }, labelCols: ['label'], expect: 'the fixtures with a drain that reaches the sewer', min: 5 });
   add('water', 'valves', t('Valves and what each one shuts'), t('Every valve with the number of things it controls and its place; the valves light up.'), 'services',
     `SELECT ?valve ?type (COUNT(?x) AS ?controls) ?v WHERE {\n  ?v a sys:Valve ; sys:nodeType ?type ; rdfs:label ?valve .\n  OPTIONAL { ?v sys:controls ?x }\n  FILTER(LANG(?valve) = ${L})\n} GROUP BY ?v ?valve ?type ORDER BY DESC(?controls) ?valve`,
     { highlight: ['v'], hide: ['v'], link: { valve: 'v' }, labelCols: ['valve'], expect: 'the valves', min: 8 });
   add('water', 'curb-valve', t('What stops when the outdoor stop valve is closed'), t('Everything downstream of the curb valve in the meter pit, by kind of thing.'), 'services',
     `SELECT ?type (COUNT(?thing) AS ?n) WHERE {\n  s:valve-curb brick:feeds+ ?thing . ?thing sys:nodeType ?type .\n} GROUP BY ?type ORDER BY DESC(?n) ?type`,
     { expect: 'a count per kind', min: 5 });
+  add('water', 'reservoir-sizing', t('The house water reservoir: how it is sized'), t('Persons, litres per person and day, days of autonomy, the usable volume and the tank (designed values): the arithmetic behind the reservoir in the cellar.'), 'services',
+    `SELECT ?persons ?litres ?days ?volume ?height ?diameter WHERE {
+  s:reservoir-sizing sys:persons ?persons ; sys:litresPerPersonDay ?litres ; sys:autonomyDays ?days ;
+    sys:usableVolumeM3 ?volume ; sys:usableHeightM ?height ; sys:insideDiameterM ?diameter
+}`,
+    { expect: 'one row: 4 persons, 125 l, 2 days, 1 m3', min: 1 });
+  add('water', 'reservoir-set', t('The things of the house water reservoir'), t('The tank, float valve, booster pump, pressure vessel and switch, valves and the bypass of the reservoir set in the cellar and the hall; they light up.'), 'services',
+    `SELECT ?label ?type ?x WHERE {
+  ?x sys:system s:system-reservoir ; sys:nodeType ?type ; rdfs:label ?label .
+  FILTER(LANG(?label) = ${L})
+} ORDER BY ?type ?label`,
+    { highlight: ['x'], hide: ['x'], link: { label: 'x' }, labelCols: ['label'], expect: 'the nodes of the reservoir set', min: 8 });
+  add('water', 'meter-feeds', t('What the water meter feeds'), t('Everything downstream of the water meter along the supply links, by kind of thing: the set and the bypass both lead to the house.'), 'services',
+    `SELECT ?type (COUNT(?thing) AS ?n) WHERE {
+  s:water-meter brick:feeds+ ?thing . ?thing sys:nodeType ?type .
+} GROUP BY ?type ORDER BY DESC(?n) ?type`,
+    { expect: 'a count per kind', min: 8 });
   add('water', 'pipes-by-diameter', t('Pipes by system and diameter'), t('Number and total length of the pipes of every system, grouped by nominal diameter.'), 'services',
     `SELECT ?system ?diameterMm (COUNT(?p) AS ?pipes) (ROUND(SUM(?len) * 10) / 10 AS ?metres) WHERE {\n  ?p a sys:Pipe ; sys:system ?sy ; sys:nominalDiameterMm ?diameterMm ; sys:lengthM ?len .\n  ?sy rdfs:label ?system . FILTER(LANG(?system) = ${L})\n} GROUP BY ?system ?diameterMm ORDER BY ?system ?diameterMm`,
     { labelCols: ['system'], expect: 'a row per system and diameter', min: 8 });
@@ -557,11 +575,11 @@ export function catalogue(env) {
   ?u brick:feeds s:cooker-hood ; rdfs:label ?label ; sys:nodeType ?type . FILTER(LANG(?label) = ${L})
 } ORDER BY ?type`, { expect: '2 rows', min: 2 });
   // ======================= Conduits, openings that clash with runs, openable openings (the services file of 2026-12-03; the expected rows are the data's own: queries-2026-12-03/example-68 to 72) =======================
-  add('network', 'conduit-runs', t('Data and television cables in conduits'), t('The 14 data and antenna cables inside the house with the size of their conduit and how they are laid: all concealed in the wall; the cables light up.'), 'services',
+  add('network', 'conduit-runs', t('Data and television cables in conduits'), t('The 16 data and antenna cables inside the house with the size of their conduit and how they are laid: all concealed in the wall; the cables light up.'), 'services',
     `SELECT ?run ?size ?laying ?r WHERE {
   ?r a sys:Cable ; sys:signal ?sig ; sys:conduitSize ?size ; sys:laying ?laying . FILTER(?sig IN ("data", "antenna"))
   BIND(STRAFTER(STR(?r), "https://w3id.org/rete/cad/fzk-haus/sys/") AS ?run)
-} ORDER BY ?run`, { highlight: ['r'], hide: ['r'], link: { run: 'r' }, labelCols: [], expect: '14 cables, all in the wall (M20, one M32 for the satellite coax)', min: 14 });
+} ORDER BY ?run`, { highlight: ['r'], hide: ['r'], link: { run: 'r' }, labelCols: [], expect: '16 cables, all concealed (M20, one M32 for the satellite coax); the two of the cellar go down through the floor', min: 16 });
   add('network', 'outlets-with-sockets', t('Data and TV outlets in the same wall as a power socket'), t('Each data or television outlet with the circuits of the sockets in the same wall: the conduit of a signal cable and the mains share a wall, never a conduit.'), 'services',
     `SELECT DISTINCT ?outlet ?circuit ?o WHERE {
   ?o sys:nodeType ?t ; sys:onWall ?w . FILTER(?t IN ("data-outlet", "tv-outlet"))
@@ -591,6 +609,28 @@ export function catalogue(env) {
   OPTIONAL { ?o sys:freeAreaOpenM2 ?a0 . } OPTIONAL { ?o sys:effectiveAreaOpenM2 ?a1 . }
   BIND(COALESCE(?a0, ?a1) AS ?area) BIND(STR(?l) AS ?opening) FILTER(LANG(?l) = ${L})
 } ORDER BY ?opening`, { highlight: ['o'], hide: ['o'], link: { opening: 'o' }, labelCols: ['opening'], expect: '3 rows: the roof window and the two round windows', min: 3 });
+  // ======================= The homemade CO2 monitor kit (the services file of 2026-12-04; the expected rows are the data's own: queries-2026-12-04/example-82 to 85) =======================
+  add('kit', 'red-led-pin', t('Which pin drives the red LED?'), t('The pin of the board that is wired through a resistor to the red LED, and the colour of the jumper wire: D10, a white wire.'), 'services',
+    `SELECT ?pin ?colour ?w WHERE {
+  ?w a sys:Wire ; sys:from ?bp ; sys:to ?ra ; sys:colour ?colour .
+  ?bp sys:pinOf s:kit-board ; sys:pinName ?pin .
+  ?ra sys:pinOf s:kit-resistor-red .
+  ?rb sys:pinOf s:kit-resistor-red ; sys:contactWith ?la . ?la sys:pinOf s:kit-led-red
+}`, { highlight: ['w'], hide: ['w'], link: { pin: 'w' }, labelCols: [], expect: 'one row: D10, white', min: 1 });
+  add('kit', 'sensor-wiring', t('What is wired to the CO2 sensor?'), t('Each pin of the sensor module with the pin it is wired to, on which part, and the colour of the wire.'), 'services',
+    `SELECT ?sensorPin ?otherPin ?otherPart ?colour ?w WHERE {
+  ?w a sys:Wire ; sys:colour ?colour ; sys:from ?a ; sys:to ?b .
+  { ?a sys:pinOf s:kit-sensor ; sys:pinName ?sensorPin . ?b sys:pinName ?otherPin ; sys:pinOf ?op } UNION { ?b sys:pinOf s:kit-sensor ; sys:pinName ?sensorPin . ?a sys:pinName ?otherPin ; sys:pinOf ?op }
+  BIND(STRAFTER(STR(?op), "https://w3id.org/rete/cad/fzk-haus/sys/") AS ?otherPart)
+} ORDER BY ?sensorPin`, { highlight: ['w'], hide: ['w'], link: { sensorPin: 'w' }, labelCols: [], expect: '4 rows: Vin, GND, TX and RX', min: 4 });
+  add('kit', 'firmware', t('The firmware of the kit'), t('The language, the licence and the length of the sketch that runs on the board. The source text is in the inspector of the kit.'), 'services',
+    `SELECT ?language ?licence (STRLEN(?code) AS ?characters) WHERE {
+  ?f a sys:Firmware ; sys:runsOn s:kit-board ; sys:language ?language ; <http://purl.org/dc/terms/license> ?licence ; sys:sourceCode ?code
+}`, { labelCols: [], expect: 'one row: C++ (Arduino), CC0-1.0, 3324 characters', min: 1 });
+  add('kit', 'what-powers-the-kit', t('Everything the board needs, back to the street'), t('Everything that feeds the board, up to the street supply: the power supply, the socket, the breaker and the RCD in the chain.'), 'services',
+    `SELECT ?label ?type ?up WHERE {
+  ?up brick:feeds+ s:kit-board ; rdfs:label ?label ; sys:nodeType ?type . FILTER(LANG(?label) = ${L})
+} ORDER BY ?type ?label`, { highlight: ['up'], hide: ['up'], link: { label: 'up' }, labelCols: ['label'], expect: '46 things, from the street line to the USB power supply', min: 46 });
   // ======================= Checks =======================
   add('checks', 'bathroom-rcd', t('Is every bathroom socket behind an RCD?'), t('Each socket of the bathroom with the residual-current device that protects it; an empty RCD cell would be a fault. The Validate tab has the SHACL version.'), 'services',
     `SELECT ?socket ?rcd ?verdict ?s WHERE {

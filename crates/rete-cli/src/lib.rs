@@ -4,7 +4,6 @@
 mod allocator;
 mod cli;
 mod commands;
-mod cypher;
 mod http;
 
 #[doc(hidden)]

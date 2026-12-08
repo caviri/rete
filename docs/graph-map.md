@@ -21,7 +21,9 @@ Both deliver as a single HTTP **range-readable** `.pmtiles` rendered by MapLibre
 GL in the browser — the same publish-and-query-by-byte-range story as `.rete`
 itself: no server, no full download.
 
-> **Open the live viewers** (tiles range-read from the project's R2 storage):
+> **Open the live viewers** (tiles range-read from the project's R2 storage;
+> built from the [Wikidata 100 MB](https://graphplaza.com/playground.html#dataset=wikidata-100mb&load=lazy)
+> file, 2025-11-07, format `0x08`, with `rete` 0.7.10):
 > [structural map](graph-map/viewer.html) ·
 > [topic map (pyramidal LDA)](graph-map/viewer-topics.html) ·
 > [3D side-elevation — deck.gl](graph-map/viewer-3d.html) ·
@@ -57,8 +59,10 @@ size-weighted centroids upward → coords for every coarser level
 convex hulls + GeoJSON         → tippecanoe → graphmap.pmtiles
 ```
 
-On the 12M-triple Wikidata slice that becomes 4 zoom bands — 38 → 103 → 2,198
-super-communities over 60,000 base communities (a 12 MB `.pmtiles`).
+On the Wikidata 100 MB file (`wikidata-2025-11-07.rete`, 0.7.10 CLI) the
+pyramid's first round has 4,831 communities, joined by 10,406 links. That
+becomes 3 zoom bands: 7 super-communities, then 8, then the 4,831 base
+communities (a 286 KB `.pmtiles`). The pipeline takes about 14 seconds.
 
 ![Structural graph-map, zoomed out — coarse super-communities as hulls](img/graphmap-zoomout.png)
 *Zoomed out: coarse super-communities as translucent hulls, sized by connectivity.*
@@ -72,6 +76,13 @@ size / sub-community count; **click** a node to highlight all its links, then a
 2nd/3rd to show only the links *among* the selected set. A **round minimap**
 (bottom-right) shows the whole graph with a viewport box; a **clear** button and
 **layer toggles** (boundaries / links / nodes / labels) control what's drawn.
+
+**The file meter** (bottom of both map viewers) is a strip of the whole
+`.pmtiles`, `byte 0` on the left and the file size on the right. Every byte
+range the page fetches leaves a mark, bright for a moment and dimmer after, and
+the line under it says how much of the file has been read and in how many
+requests. It is the bar the [landing page](https://graphplaza.com/) draws for
+.rete queries.
 
 ---
 
@@ -102,20 +113,22 @@ per-topic convex hulls + GeoJSON          → tippecanoe → topicmap.pmtiles
   clicking a topic (or its region) isolates it, and **layer toggles** + a
   **show-all** button control the view.
 
-Run on the **1 GB Wikidata bundle** (120 M triples → 140 communities of ≥5
-members, 10 LDA topics), real themes separate cleanly — e.g. rivers
-(*river, abhainn, ruda*), villages (*india, gujarat, village, dorf*),
-settlements (*pierre, saint, selo, oleksandrivka*), people (*michael, richard,
-robert, actor*), British footballers (*brit, futbolista, britanski*), and
-Wikimedia disambiguation pages.
+Run on the same Wikidata 100 MB file, `rete communities` returns 153
+communities of two or more members (two hold 504 and 52; the rest are tiny),
+which become 12 LDA topics under 4 meta-topics in a 4.1 MB `.pmtiles` (about
+2.5 minutes). The topics are mostly places and names, not clean themes: US
+counties and states (*county, condado, contea*; *washington, ohio,
+california*), Wikimedia disambiguation pages (*pagina, disambiguasi*), French
+communes (*saint, pierre, ville, loire*), Nordic and Iberian places
+(*portugal, nord, dinamarca*) and football (*futbol, cup, football*).
 
 ![Semantic topic-map with LDA legend](img/topicmap.png)
 *Topic regions coloured by LDA topic; the legend lists each topic's keywords.
 Click a region or legend row to isolate one topic.*
 
 > **Data note.** Topic modelling wants a *densely linked* graph with rich text.
-> The Wikidata *truthy* slice is link-sparse, so most communities are small;
-> the 1 GB tier still surfaces a handful of large, coherent ones. A citation
+> The Wikidata *truthy* slice is link-sparse, so most communities are small
+> and the topics are loose. A citation
 > network (dense links + abstracts) is the canonical fit — see
 > [Topic modeling](topic-modeling.html).
 
@@ -130,7 +143,7 @@ the **parent→child** links of the community hierarchy. Built with
 it's a true projection you can orbit by dragging.
 
 ![3D stacked-strata side elevation](img/graphmap-3d.png)
-*Level 0 (coarse super-communities) on top down to the 60k base communities as
+*Level 0 (coarse super-communities) on top down to the 4,831 base communities as
 the bottom plane; tan lines are parent→child links between strata.*
 
 **In the viewer** ([`viewer-3d.html`](https://github.com/caviri/rete/blob/main/experiments/graph-map/viewer-3d.html)):
@@ -140,8 +153,9 @@ the bottom plane; tan lines are parent→child links between strata.*
   clipping plane sweeping along the depth axis) — peer at the front strata or
   reveal the whole volume.
 - **Layer toggles** for nodes / **level-floor hulls** / **size labels** /
-  intra-level links / parent→child links / **base→L3 links** (the 60k base
-  communities tethered to their level-3 parents), and a per-level legend.
+  intra-level links / parent→child links / **base→parent
+  links** (the 4,831 base communities tethered to their parents), and a
+  per-level legend.
 
 There are **two implementations** of the 3D view:
 
@@ -161,21 +175,30 @@ There are **two implementations** of the 3D view:
 ## Run it
 
 Both maps share a standalone toolchain image (tippecanoe + python-igraph +
-scikit-learn + pmtiles) and call the rete binary already built at
-`target/release/rete`.
+scikit-learn + pmtiles) and call a Linux `rete` binary. Take the binary from the
+CLI image and download the file (it is `wikidata-100mb` in the catalog):
 
 ```sh
 docker build -t rete-graphmap -f experiments/graph-map/Dockerfile experiments/graph-map
+docker create --name rete-bin ghcr.io/caviri/rete-cli:0.7.10
+docker cp rete-bin:/usr/local/bin/rete ./rete && docker rm rete-bin
+curl -LO https://data.graphplaza.com/wikidata-100MB/wikidata-2025-11-07.rete
 
 # structural map
-docker run --rm -v "${PWD}:/work" -w /work rete-graphmap \
-  data/wikidata-100MB/wikidata.rete -o experiments/graph-map/out
+docker run --rm -v "${PWD}:/work" -w /work --entrypoint python rete-graphmap \
+  experiments/graph-map/build_map.py wikidata-2025-11-07.rete \
+  --rete-bin ./rete -o experiments/graph-map/out
 
 # topic map (LDA)
 docker run --rm -v "${PWD}:/work" -w /work --entrypoint python rete-graphmap \
-  experiments/graph-map/build_topic_map.py data/wikidata-100MB/wikidata.rete \
-  --topics 12 -o experiments/graph-map/out
+  experiments/graph-map/build_topic_map.py wikidata-2025-11-07.rete \
+  --rete-bin ./rete --topics 12 -o experiments/graph-map/out
 ```
+
+The files in `out/` go to
+`https://data.graphplaza.com/graph-map/wikidata-100mb-2025-11-07/`, where the
+viewers read them. The older tiles, built from an earlier file, stay where they
+were.
 
 View with the Range-capable static server (PMTiles needs `206` responses):
 

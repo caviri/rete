@@ -978,6 +978,29 @@ impl Dictionary {
         self.role_terms(ids, 2)
     }
 
+    /// [`object_terms`](Self::object_terms) for a pass that must not hold the
+    /// terms: `each(slot, term)` gets the term of `ids[slot]` as it is decoded,
+    /// and nothing is kept, so memory is one term and the chunk cache however
+    /// large the terms are (a window of literals that embed files decodes to
+    /// gigabytes as a `Vec<String>`). Called once for every id
+    /// `object_term(id)` resolves, in ascending id order — the shared block's
+    /// ids are the smaller ones — so for ascending `ids` in slot order; an id
+    /// with no term is skipped.
+    pub fn for_each_object_term(&self, ids: &[ObjectId], each: &mut dyn FnMut(usize, &str)) {
+        let mut shared = Vec::new();
+        let mut rest = Vec::new();
+        for (slot, &id) in ids.iter().enumerate() {
+            if id <= self.shared_len {
+                shared.push((id, slot));
+            } else {
+                rest.push((id - self.shared_len, slot));
+            }
+        }
+        let mut text = |slot: usize, bytes: &[u8]| each(slot, &String::from_utf8_lossy(bytes));
+        self.sections[0].for_each_resolved(&mut shared, &mut text);
+        self.sections[2].for_each_resolved(&mut rest, &mut text);
+    }
+
     /// Shared ids route to section 0, the rest to `own` (1 subjects, 2 objects)
     /// with the shared block subtracted — the routing of `subject_term` /
     /// `object_term`.
@@ -1684,6 +1707,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The streaming walk hands over exactly what `object_terms` resolves,
+    /// shared and object-only ids alike, in slot order for ascending ids, and
+    /// skips an id with no term. The object-only literals are short, long,
+    /// short, the layout whose long middle a slice sized from its ends missed.
+    #[test]
+    fn for_each_object_term_streams_what_object_terms_resolves() {
+        let mut b = DictionaryBuilder::new();
+        for i in 0..300u32 {
+            b.observe(&format!("<s{i}>"), "<p>", &format!("<s{}>", i + 1));
+            let lit = match i {
+                100..=199 => format!("\"{}\"", "x".repeat(20_000 + i as usize)),
+                _ => format!("\"short {i}\""),
+            };
+            b.observe(&format!("<s{i}>"), "<q>", &lit);
+        }
+        let d = b.build();
+        let n = d.shared_count() + d.object_only_count();
+        // 0 and n + 1 have no term.
+        let ids: Vec<u32> = (0..=n + 1).collect();
+        let want = d.object_terms(&ids);
+        let mut got: Vec<(usize, String)> = Vec::new();
+        d.for_each_object_term(&ids, &mut |slot, t| got.push((slot, t.to_string())));
+        let want: Vec<(usize, String)> = want
+            .into_iter()
+            .enumerate()
+            .filter_map(|(slot, t)| t.map(|t| (slot, t)))
+            .collect();
+        assert_eq!(got.len(), n as usize);
+        assert_eq!(got, want);
+        assert!(got.iter().any(|(_, t)| t.len() > 20_000));
     }
 
     #[test]

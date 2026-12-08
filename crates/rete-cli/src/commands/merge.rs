@@ -378,6 +378,7 @@ pub(crate) fn merge_cmd(
         },
         &out_path,
         rete_core::extbuild::ExternalBuildOptions {
+            resume: None,
             memory_budget: budget,
             tmp_dir: tmp_dir.map(std::path::PathBuf::from),
             // The card, when asked for, is derived from the merged sections
@@ -395,6 +396,7 @@ pub(crate) fn merge_cmd(
             card_from_image,
             derive: Some(rete_core::derived::DeriveOpts::default()),
             pyramid: None,
+            types_pyramid: false,
         },
     )
     .map_err(|e| anyhow::anyhow!("{e}"))?;

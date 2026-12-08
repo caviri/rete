@@ -88,6 +88,33 @@ const handles = await ev((ops) => {
 }, await ev(() => window.reteBuilding.systems.openings));
 check(handles.length >= 3 && handles.every((h) => h.lever && h.moved > 0.3 && near(h.height, 1.05, 0.03) && h.alongLeaf > h.width * 0.8 && h.alongLeaf < h.width), "every interior door leaf carries a lever handle at 1.05 m on the latch side that moves with the leaf: " + JSON.stringify(handles));
 
+// ---- 3b. every door: the frame (lining) stays fixed in the wall opening, open or closed; only the leaf with its handle moves about the hinge ----
+const frames = await ev(() => {
+  const A = window.reteBuilding, P = A.camera.position.constructor, out = [];
+  const boxOf = (g, moving, skip) => {
+    g.updateMatrixWorld(true); const b = { min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9] }; let n = 0;
+    g.traverse((m) => { if (!m.isMesh || !!m.userData.moving !== moving || (skip && skip.includes(m.userData.role))) return; n++; m.geometry.computeBoundingBox(); const bb = m.geometry.boundingBox;
+      for (const x of [bb.min.x, bb.max.x]) for (const y of [bb.min.y, bb.max.y]) for (const z of [bb.min.z, bb.max.z]) { const v = new P(x, y, z).applyMatrix4(m.matrixWorld); for (let k = 0; k < 3; k++) { b.min[k] = Math.min(b.min[k], v.getComponent(k)); b.max[k] = Math.max(b.max[k], v.getComponent(k)); } } });
+    return n ? b : null;
+  };
+  const dist = (a, b) => (a && b) ? Math.max(...[0, 1, 2].map((k) => Math.max(Math.abs(a.min[k] - b.min[k]), Math.abs(a.max[k] - b.max[k])))) : -1;
+  for (const r of A.stateList().filter((x) => x.kind === "door")) {
+    const g = A.meshByGuid.get(r.id), od = A.systems.openings.find((o) => o.guid === r.id); if (!g || !g.isGroup) { out.push({ id: r.label, nogroup: true }); continue; }
+    A.setState(r.id, "closed", { instant: true }); A.settleStates(); const fc = boxOf(g, false), lc = boxOf(g, true, ["handle"]);
+    A.setState(r.id, "open", { instant: true }); A.settleStates(); const fo = boxOf(g, false), lo = boxOf(g, true, ["handle"]);
+    A.setState(r.id, "closed", { instant: true }); A.settleStates();
+    out.push({ id: r.label, hasFrame: !!fc, frameShift: +dist(fc, fo).toFixed(4), leafShift: +dist(lc, lo).toFixed(3),
+      hingeInFrame: !!fc && od.hinge[0] >= fc.min[0] - 0.05 && od.hinge[0] <= fc.max[0] + 0.05 && od.hinge[1] >= fc.min[1] - 0.05 && od.hinge[1] <= fc.max[1] + 0.05,
+      leafInFrame: !!fc && !!lc && [0, 1, 2].every((k) => (od.operation === "sliding" && k === (fc.max[0] - fc.min[0] < fc.max[1] - fc.min[1] ? 0 : 1)) /* a sliding panel runs on a track offset in front of the fixed panel (states.js): only its width and height must stay in the opening */ || lc.min[k] >= fc.min[k] - 0.01 && lc.max[k] <= fc.max[k] + 0.01),
+      frameInWall: !!fc && [...A.nodeByGuid].some(([gw, nd]) => { if (!/^IfcWall/.test(nd.c) || !A.meshByGuid.get(gw)) return false; const o = A.meshByGuid.get(gw); const b = boxOf(o, false) || { min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9] }; const mid = [(fc.min[0] + fc.max[0]) / 2, (fc.min[1] + fc.max[1]) / 2]; return mid[0] >= b.min[0] - 0.02 && mid[0] <= b.max[0] + 0.02 && mid[1] >= b.min[1] - 0.02 && mid[1] <= b.max[1] + 0.02; }) });
+  }
+  return out;
+});
+notes.doorFrames = frames.map((f) => [f.id, f.frameShift, f.leafShift]);
+check(frames.length === 5 && frames.every((f) => f.hasFrame && f.frameShift <= 0.001 && f.leafShift > 0.3), "every door keeps its frame fixed (open and closed the same within 1 mm) and its leaf moves: " + JSON.stringify(frames.map((f) => [f.id, f.hasFrame, f.frameShift, f.leafShift])));
+check(frames.every((f) => f.hingeInFrame && f.leafInFrame), "every door's hinge lies in its frame and its closed leaf lies inside the frame's box: " + JSON.stringify(frames.map((f) => [f.id, f.hingeInFrame, f.leafInFrame])));
+check(frames.every((f) => f.frameInWall), "every door's frame sits in a wall (its middle inside a wall's box, 2 cm): " + JSON.stringify(frames.map((f) => [f.id, f.frameInWall])));
+
 // ---- 4. the railings have balusters ----
 const rails = await ev(() => window.reteBuilding.railings);
 notes.railings = rails.map((r) => ({ bars: r.bars, posts: r.posts, worst: r.worstClearM }));

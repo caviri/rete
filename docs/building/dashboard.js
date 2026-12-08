@@ -11,6 +11,7 @@ import { $, ui, saveUi, isNarrow, isMedium, has, esc, nf } from './shared.js';
 import { t, lang, LANGS, setLang } from './i18n.js';
 import { showMenu } from './menus.js';
 import { runCommand } from './commands.js';
+import { setTrackpadMode } from './mouse-look.js';
 
 const RAIL = [['explore', t('Explore'), 'explore', t('Explore')], ['display', t('Display'), 'eye', lang === 'en' ? 'Display' : t('Display (rail)')], ['services', t('Services'), 'services', lang === 'en' ? 'Services' : t('Services (rail)')], ['sun', t('Sun and look'), 'sun', t('Sun')], ['thermal', t('Thermal'), 'thermal', t('Thermal')], ['weather', t('Weather'), 'cloud', t('Weather')], ['states', t('States'), 'states', t('States')], ['materials', t('Materials'), 'swatch', t('Materials')], ['query', t('Queries'), 'query', t('Queries')]];
 const TABS = [['console', 'SPARQL'], ['terminal', t('Terminal')], ['results', t('Results')], ['validate', t('Validate')], ['graph', t('Graph')], ['thermal', t('Thermal')], ['energy', t('Energy')], ['weather', t('Weather')], ['scenarios', t('Scenarios')], ['materials', t('Materials')], ['logs', t('Logs')]];
@@ -222,6 +223,10 @@ export function syncTop() {
 export function setTheme(t) { ui.theme = t === 'light' ? 'light' : 'dark'; root.dataset.theme = ui.theme; saveUi(); app.emit('theme', { theme: ui.theme }); app.requestRender(); }
 export function setDensity(d) { ui.density = d === 'comfortable' ? 'comfortable' : 'compact'; root.dataset.density = ui.density; saveUi(); layoutChanged(); }
 export function setUnits(u) { ui.units = u === 'imperial' ? 'imperial' : 'metric'; saveUi(); app.emit('units', { units: ui.units }); app.refreshInfo && app.refreshInfo(); }
+// trackpad in first person and flight (mouse-look.js): 'auto' tells a two-finger scroll from a mouse wheel, 'on' lets every wheel look around, 'off' keeps the wheel for the instruments
+export function setTrackpad(m) { ui.trackpad = setTrackpadMode(m); saveUi(); return ui.trackpad; }
+// the stair in first person: by hand (default) or the scripted climb on E and when walking into it (walk.js reads ui.stairsAuto)
+export function setStairsAuto(v) { ui.stairsAuto = v === true || v === 'on'; saveUi(); if (app.walk && app.walk.setStairsAuto) app.walk.setStairsAuto(ui.stairsAuto); return ui.stairsAuto; }
 // switch the language: the page reloads, in the same view (the shareable link carries it)
 export function changeLang(l, quiet) {
   const to = LANGS.find(x => x[0] === l); if (!to || l === lang) return false;
@@ -232,10 +237,10 @@ export function changeLang(l, quiet) {
 export function openSettings() {
   const d = document.createElement('div'); d.className = 'dlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', t('Settings'));
   const row = (label, key, opts, cur = ui[key]) => `<div class="row"><span>${label}</span><div class="seg" role="group" aria-label="${label}">${opts.map(([v, nm]) => `<button class="segb" type="button" data-k="${key}" data-v="${v}" aria-pressed="${cur === v}">${nm}</button>`).join('')}</div></div>`;
-  d.innerHTML = `<div class="dlg-card" style="width:min(380px,94vw)"><div class="dlg-head"><h2>${t('Settings')}</h2><button class="ibtn" type="button" data-x aria-label="${t('Close')}">${icon('close')}</button></div><div class="settings">${row(t('Theme'), 'theme', [['dark', t('Dark')], ['light', t('Light')]])}${row(t('Density'), 'density', [['compact', t('Compact')], ['comfortable', t('Comfortable')]])}${row(t('Units'), 'units', [['metric', t('Metric')], ['imperial', t('Imperial')]])}<p class="note">${t('Units change how the inspector shows lengths and areas. The data stays metric.')}</p>${row(t('Language'), 'lang', LANGS, lang)}</div></div>`;
+  d.innerHTML = `<div class="dlg-card" style="width:min(380px,94vw)"><div class="dlg-head"><h2>${t('Settings')}</h2><button class="ibtn" type="button" data-x aria-label="${t('Close')}">${icon('close')}</button></div><div class="settings">${row(t('Theme'), 'theme', [['dark', t('Dark')], ['light', t('Light')]])}${row(t('Density'), 'density', [['compact', t('Compact')], ['comfortable', t('Comfortable')]])}${row(t('Units'), 'units', [['metric', t('Metric')], ['imperial', t('Imperial')]])}<p class="note">${t('Units change how the inspector shows lengths and areas. The data stays metric.')}</p>${row(t('Language'), 'lang', LANGS, lang)}${row(t('Trackpad: scroll looks around'), 'trackpad', [['auto', t('Auto')], ['on', t('On')], ['off', t('Off')]], ui.trackpad || 'auto')}<p class="note">${t('In first person and flight. Auto looks around with a two-finger scroll and keeps the mouse wheel for the instruments; a pinch zooms.')}</p>${row(t('Stairs: climb automatically'), 'stairs', [['off', t('Off')], ['on', t('On')]], ui.stairsAuto ? 'on' : 'off')}<p class="note">${t('Off: you walk onto the stair and climb it step by step. On: E, a click or walking into the stair climbs it for you.')}</p></div></div>`;
   document.body.append(d);
   const close = () => { d.remove(); $('settingsBtn') && $('settingsBtn').focus(); };
-  d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-x]')) close(); const b = e.target.closest('[data-k]'); if (!b) return; ({ theme: setTheme, density: setDensity, units: setUnits, lang: changeLang })[b.dataset.k](b.dataset.v); d.querySelectorAll(`[data-k="${b.dataset.k}"]`).forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
+  d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-x]')) close(); const b = e.target.closest('[data-k]'); if (!b) return; ({ theme: setTheme, density: setDensity, units: setUnits, lang: changeLang, trackpad: setTrackpad, stairs: setStairsAuto })[b.dataset.k](b.dataset.v); d.querySelectorAll(`[data-k="${b.dataset.k}"]`).forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
   d.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
   const f = d.querySelector('button[aria-pressed="true"]'); f && f.focus();
 }
@@ -312,7 +317,7 @@ export function initDashboard() {
   app.on('mode', syncTop); app.on('quality', syncTop); app.on('layout', syncTop); app.on('viewport', syncTop); app.on('camera-mode', syncTop);
   app.on('select', e => { if (ui.zen) return; if (e && e.id && !isNarrow() && !ui.inspClosed && !ui.insp) openInspector({ auto: true }); else if (e && e.id && isNarrow() && !app.terminalRunning) openInspector({ auto: true }); });   // a selection made by a terminal command does not cover the terminal
   addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented) { if (ui.botMax) { maximiseBottom(false); } } });
-  Object.assign(app, { shell: { openSide, closeSide, toggleSide, openInspector, closeInspector, toggleInspector, openTab, closeBottom, toggleBottom, maximiseBottom, setDock, toggleZen, state, onTab, onSide, setBadge, setTheme, setDensity, setUnits, openSettings, changeLang, notifyResize, RAIL, TABS, syncTop } });
+  Object.assign(app, { shell: { openSide, closeSide, toggleSide, openInspector, closeInspector, toggleInspector, openTab, closeBottom, toggleBottom, maximiseBottom, setDock, toggleZen, state, onTab, onSide, setBadge, setTheme, setDensity, setUnits, setTrackpad, openSettings, changeLang, notifyResize, RAIL, TABS, syncTop } });
   setTimeout(notifyResize, 0);
   return app.shell;
 }

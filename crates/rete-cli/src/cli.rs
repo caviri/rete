@@ -1,6 +1,7 @@
 //! Native command-line interface.
-use crate::{commands, cypher};
+use crate::commands;
 use clap::{CommandFactory, Parser, Subcommand};
+use rete_core::cypher;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -239,15 +240,45 @@ enum Command {
         /// sort key), so a `.nq`/TriG input needs no `--collapse-graphs`.
         /// `--text-index` (any scope) is a second external sort over the
         /// literal words inside the same budget, spilling to the same
-        /// `--tmp-dir`. Limits: N-Triples/N-Quads/Turtle/TriG only (gzipped or
-        /// not — RDF/XML is the one syntax that must be converted first),
-        /// implies `--no-pyramid`, and excludes `--materialize`/`--reason`.
+        /// `--tmp-dir`. With `--pyramid-algo types` it writes the `rdf:type`
+        /// pyramid, read back from the finished index when the default graph's
+        /// id-triples fit half the budget (it says when they do not); with
+        /// Louvain, the default, it writes no pyramid. Limits:
+        /// N-Triples/N-Quads/Turtle/TriG only (gzipped or not — RDF/XML is the
+        /// one syntax that must be converted first), and excludes
+        /// `--materialize`/`--reason`.
         #[arg(long = "memory-budget-mb")]
         memory_budget_mb: Option<u64>,
         /// Directory for the external build's spill files (default: alongside
         /// the output file). Needs free space on the order of the input size.
         #[arg(long = "tmp-dir")]
         tmp_dir: Option<String>,
+        /// With `--memory-budget-mb`: continue the build of this output that
+        /// stopped (a signal, a full disk, a killed container) from its last
+        /// checkpoint, in the same `--tmp-dir`. The input, the output and every
+        /// option that changes the file's bytes must be the ones of the
+        /// stopped build; `--memory-budget-mb` may change. A build stopped by
+        /// SIGINT/SIGTERM exits with code 75 and prints this command.
+        #[arg(
+            long = "resume",
+            requires = "memory_budget_mb",
+            conflicts_with_all = ["discard_spill", "no_checkpoint"]
+        )]
+        resume: bool,
+        /// With `--memory-budget-mb`: delete the spill a stopped build of this
+        /// output left (the hours of work in it), then build from the start. A
+        /// plain build refuses to run beside one.
+        #[arg(
+            long = "discard-spill",
+            requires = "memory_budget_mb",
+            conflicts_with = "no_checkpoint"
+        )]
+        discard_spill: bool,
+        /// With `--memory-budget-mb`: no checkpoints. The spill files are
+        /// deleted as they are consumed, as before they existed, so the disk
+        /// holds less, and a stopped build starts over.
+        #[arg(long = "no-checkpoint", requires = "memory_budget_mb")]
+        no_checkpoint: bool,
         /// Cluster the subjects of the default graph by class: the subject-leading
         /// permutations (SPO, SOP) are written in `(class, subject, predicate,
         /// object)` order, so the subjects of one class are a few contiguous
@@ -393,8 +424,9 @@ enum Command {
         #[arg(long)]
         memory_budget_mb: Option<u64>,
         /// Project the size of a `--no-pyramid` build (what the huge graphs use).
-        /// A `--memory-budget-mb` build never writes a pyramid, so with a budget
-        /// this changes nothing.
+        /// A `--memory-budget-mb` build writes no pyramid unless it is given
+        /// `--pyramid-algo types`, and that pyramid is a few KB, so with a
+        /// budget this changes nothing.
         #[arg(long)]
         no_pyramid: bool,
         /// The build will write a label index (`--label-index`).
@@ -1624,6 +1656,8 @@ enum CliError {
     Usage(clap::Error),
     Runtime(anyhow::Error),
     NonConformance(anyhow::Error),
+    /// A memory-bounded build that stopped with a checkpoint to resume from.
+    Resumable(anyhow::Error),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -1648,6 +1682,10 @@ pub fn run_cli() -> ExitCode {
             eprintln!("Error: {error:#}");
             ExitCode::from(1)
         }
+        Err(CliError::Resumable(error)) => {
+            eprintln!("Error: {error:#}");
+            ExitCode::from(rete_core::extbuild_resume::EXIT_RESUMABLE as u8)
+        }
         Err(CliError::NonConformance(error)) => {
             eprintln!("Error: {error:#}");
             ExitCode::from(3)
@@ -1659,6 +1697,9 @@ fn run() -> Result<ExitCode, CliError> {
     let cli = Cli::try_parse().map_err(CliError::Usage)?;
     match dispatch(cli.command) {
         Ok(()) => Ok(ExitCode::SUCCESS),
+        Err(error) if error.downcast_ref::<commands::build::Resumable>().is_some() => {
+            Err(CliError::Resumable(error))
+        }
         Err(error) if error.downcast_ref::<NonConformance>().is_some() => {
             Err(CliError::NonConformance(error))
         }
@@ -1720,6 +1761,9 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             no_card_costs,
             memory_budget_mb,
             tmp_dir,
+            resume,
+            discard_spill,
+            no_checkpoint,
             cluster_subjects_by_class,
             no_derive_iris,
             permutations,
@@ -1801,6 +1845,16 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                     type_predicate.as_deref(),
                     sections,
                     file_plans,
+                    commands::build::ResumeArgs {
+                        resume,
+                        discard: discard_spill,
+                        no_checkpoint,
+                    },
+                    // Louvain needs the whole graph; the `rdf:type`
+                    // partition is one pass over the finished index.
+                    !no_pyramid
+                        && rete_core::PyramidAlgo::from_cli(&pyramid_algo)
+                            == Some(rete_core::PyramidAlgo::Types),
                 )
             } else {
                 commands::build::build(

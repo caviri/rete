@@ -16,6 +16,7 @@ const near = (a, b, e) => typeof a === "number" && Math.abs(a - b) <= e;
 const data = await readSystemsJson();   // the folder of FZK_SYSTEMS_DIR or the published file (_fzk_data.mjs: one place for the version, retries on the network)
 if (!data.gas || !data.hood || !data.rain) { console.log(JSON.stringify({ verdict: "SKIP", note: "this data has no gas, hood or rain section (before 2026-12-02)" })); process.exit(0); }
 
+const SIMPLE = data.nodes.some((n) => n.type === "rain-splash-block");   // 2026-12-04: each downpipe discharges at its foot over a splash block, nothing is buried or piped to the rain garden
 const browser = await launchBrowser({ args: FZK_ARGS });
 async function openPage(o = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1100, height: 760 }, locale: o.lang || "en" });
@@ -167,7 +168,7 @@ check(hood.fan.fanWh > 20 && hood.fan.heatLossWh > 0 && hood.fan.minutes > 20, "
 check(hood.card && hood.vars.flow === 257 && hood.vars.co2 > 450 && hood.vars.hobKw === 7.5, "the Gas readings card exists and the state variables carry flow, CO2 and the hob power: " + JSON.stringify(hood.vars));
 
 // ---- 4. rain: the barrel, the diverter, the water in the downpipes, the garden ----
-const rain = await ev(async () => {
+const rain = await ev(async (SIMPLE) => {
   const A = window.reteBuilding, R = A.rain, out = {}, st = (id) => A.getState(id);
   A.weather.setScenario({ rain: 5 }); A.scenery.set({ animate: true });
   out.state = R.state(); out.flowingRainy = A.svc.runs.filter((r) => R.owns(r.id) && R.flowing(r.id)).length; out.flowFlags = A.svc.runs.filter((r) => R.owns(r.id)).filter((r) => r.flowing).map((r) => r.id);
@@ -182,21 +183,61 @@ const rain = await ev(async () => {
   A.weather.setScenario({ rain: 0 }); A.sun.set({ time: A.sun.get().time + 0.5 });
   out.dry = { flowing: A.svc.runs.filter((r) => R.owns(r.id)).filter((r) => r.flowing).length, dp: A.svc.flowState().flowing.includes("pipe-rain-dp-sw") };
   A.scenery.set({ animate: false }); out.stillTicker = A.svc.flowState().running;
-  out.nodes = ["rain-gutter-s", "rain-dp-sw", "rain-gully-sw", "rain-diverter", "rain-barrel", "rain-soakaway-sw", "rain-garden-inlet"].map((id) => { const t = A.svc.thingFor(id); return [id, t.system, !t.unknown, A.svc.layerState().find((l) => l.id === t.system) ? true : false]; });
+  out.nodes = (SIMPLE ? ["rain-gutter-s", "rain-dp-sw", "rain-splash-sw", "rain-splash-se", "rain-splash-nw", "rain-splash-ne", "rain-diverter", "rain-barrel"] : ["rain-gutter-s", "rain-dp-sw", "rain-gully-sw", "rain-diverter", "rain-barrel", "rain-soakaway-sw", "rain-garden-inlet"]).map((id) => { const t = A.svc.thingFor(id); return [id, t.system, !t.unknown, A.svc.layerState().find((l) => l.id === t.system) ? true : false]; });
   out.actions = A.thingActions("rain-barrel").map((a) => a.id);
   A.weather.setScenario({ rain: null });
   return out;
-});
+}, SIMPLE);
 notes.rain = { rise: rain.rise, afterFull: rain.afterFull, gardenGain: rain.gardenGain };
-check(rain.state.raining && rain.flowingRainy >= 12 && rain.flowFlags.includes("pipe-rain-dp-sw") && rain.ticker === true && rain.dpFlow, "while it rains and the page animates, water runs in the downpipes (flow flags and the animation): " + JSON.stringify([rain.flowingRainy, rain.ticker, rain.dpFlow]));
+check(rain.state.raining && rain.flowingRainy >= (SIMPLE ? 9 : 12) && rain.flowFlags.includes("pipe-rain-dp-sw") && rain.ticker === true && rain.dpFlow, "while it rains and the page animates, water runs in the downpipes (flow flags and the animation): " + JSON.stringify([rain.flowingRainy, rain.ticker, rain.dpFlow]));
 check(near(rain.rise, rain.expect, 0.5), "the barrel rises by 35.75 l per mm: " + rain.rise + " l for 5 mm in an hour (expected " + rain.expect + ")");
 check(rain.viaClock > 40 + rain.expect, "the page clock does the same (an hour later): " + rain.viaClock);
 check(rain.afterFull.level === 250 && rain.afterFull.div === "to-drain" && rain.afterFull.share === 0 && rain.overAfterClock > 100, "the barrel holds 250 l, the diverter (rule at 240 l) sends the rest to the drain: " + JSON.stringify(rain.afterFull));
-check(rain.gardenGain > 300, "the rain garden gets the east side's water: " + rain.gardenGain + " l per hour of 5 mm/h");
+if (SIMPLE) check(rain.gardenGain === 0 && rain.afterFull.garden === 0, "nothing is piped to the rain garden any more (it only takes surface water): " + rain.gardenGain + " l per hour of 5 mm/h, total " + rain.afterFull.garden);
+else check(rain.gardenGain > 300, "the rain garden gets the east side's water: " + rain.gardenGain + " l per hour of 5 mm/h");
 check(rain.afterWater.level === 150 && rain.afterWater.div === "to-barrel", "'water the garden' takes litres from the barrel and the diverter fills it again: " + JSON.stringify(rain.afterWater));
 check(rain.drainShare.share === 0 && near(rain.drainShare.delta, 0, 0.01), "with the diverter on to-drain the barrel gets no share: " + JSON.stringify(rain.drainShare));
 check(rain.dry.flowing === 0 && rain.dry.dp === false && rain.stillTicker === false, "with no rain, or without animation, nothing flows or animates: " + JSON.stringify([rain.dry, rain.stillTicker]));
-check(rain.nodes.every(([, sys, ok, lay]) => sys === "drainage" && ok && lay) && rain.actions.includes("water"), "gutters, downpipes, gullies, diverter, barrel, soakaway and pit are pickable things of the drainage layer: " + JSON.stringify(rain.nodes));
+check(rain.nodes.every(([, sys, ok, lay]) => sys === "drainage" && ok && lay) && rain.actions.includes("water"), (SIMPLE ? "gutters, downpipes, the four splash blocks, diverter and barrel" : "gutters, downpipes, gullies, diverter, barrel, soakaway and pit") + " are pickable things of the drainage layer: " + JSON.stringify(rain.nodes));
+
+// ---- 4b. 2026-12-04: the splash blocks. Four of them, each fed by its downpipe, none buried, no buried rainwater run; water shows at the foot in rain and not when dry ----
+if (SIMPLE) {
+  const fed = { "rain-splash-sw": ["rain-dp-sw"], "rain-splash-se": ["rain-dp-se"], "rain-splash-nw": ["rain-dp-nw"], "rain-splash-ne": ["rain-diverter", "rain-barrel"] };
+  const feeds = new Set((data.feeds || []).map((f) => f[0] + ">" + f[1]));
+  const blocks = data.nodes.filter((n) => n.type === "rain-splash-block"), rainRuns = data.runs.filter((r) => /^pipe-rain-/.test(r.id));
+  check(blocks.length === 4 && Object.keys(fed).every((id) => blocks.some((b) => b.id === id)), "the data has four splash blocks: " + blocks.map((b) => b.id));
+  check(Object.entries(fed).every(([id, srcs]) => srcs.every((s) => feeds.has(s + ">" + id))), "each splash block is fed by its downpipe (the north-east one by the diverter and the barrel's overflow)");
+  check(blocks.every((b) => b.props.dischargesTo === "ground" && b.props.fallAwayPercent === 2 && /not ideal/.test(b.props.note || "")) && !data.nodes.some((n) => /^rain-(gully|soakaway|chamber|infiltration)/.test(n.type) || n.id === "rain-garden-inlet"), "splash block props (dischargesTo ground, fall 2 %, honest note) and no gully, soakaway, chamber or pit left");
+  check(rainRuns.every((r) => !r.props || (r.props.laying !== "buried" && !r.props.fallPercent)) && blocks.every((b) => b.p[2] > -0.31), "no rainwater run is buried and no splash block is below the ground: " + JSON.stringify(rainRuns.filter((r) => r.props && r.props.laying === "buried").map((r) => r.id)));
+  const sp = await ev(async () => {
+    const A = window.reteBuilding, R = A.rain, out = { geo: [], rain: {}, dry: {}, still: {} }, ids = ["rain-splash-sw", "rain-splash-se", "rain-splash-nw", "rain-splash-ne"];
+    for (const id of ids) {
+      const t = A.svc.thingFor(id), g = A.groundZ(t.d.p[0], t.d.p[1]); const box = (() => { let lo = 1e9, hi = -1e9; t.obj.updateMatrixWorld(true); t.obj.traverse((o) => { if (o.isMesh && o.userData.mats && !o.userData.dynamic && o.userData.mats.live.color.getHexString() === "b4b3ad") { o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); lo = Math.min(lo, b.min.z); hi = Math.max(hi, b.max.z); } }); return [lo, hi]; })();
+      out.geo.push([id, +(box[0] - g).toFixed(3), +(box[1] - g).toFixed(3), Object.keys(t.dyn).sort().join()]);
+    }
+    A.setState("rain-diverter", "to-barrel"); R.step(3, 0);    // dry, the diverter on the barrel
+    const read = () => Object.fromEntries(ids.map((id) => { const t = A.svc.thingFor(id), d = t.dyn; return [id, { wet: +R.splash(id).wet.toFixed(3), flow: +R.splash(id).flow.toFixed(3), sheet: +d.wetBlock.scale.x.toFixed(3), gravel: +d.wetGravel.scale.x.toFixed(3), op: +d.wetBlock.userData.mats.live.opacity.toFixed(3), stream: +d.stream.scale.z.toFixed(3) }]; }));
+    out.dry0 = read();
+    R.step(0.05, 1); out.rain.light = read();                                              // light rain first (the sheets only grow while it rains harder), diverter to-barrel
+    R.step(0.2, 5); out.rain.barrel = read();                                            // rain, diverter to-barrel: the north-east block stays dry
+    A.setState("rain-diverter", "to-drain"); R.step(0.05, 5); out.rain.ground = read();   // the diverter sends the water to the ground: all four
+    R.step(0.05, 20); out.rain.heavy = read();
+    R.step(0.3, 0); out.fading = read(); R.step(3, 0); out.dry = read();
+    A.setState("rain-diverter", "to-barrel");
+    out.garden = R.garden(); out.simple = R.simple; out.state = R.state().splash ? Object.keys(R.state().splash).length : 0;
+    return out;
+  });
+  notes.splash = sp.rain.ground["rain-splash-sw"];
+  check(sp.geo.every(([, lo, hi, dyn]) => lo > -0.03 && lo < 0.04 && hi > 0.05 && hi < 0.14 && dyn === "stream,wetBlock,wetGravel"), "each splash block is drawn on the ground (bottom and top above the drawn ground, with its water parts): " + JSON.stringify(sp.geo));
+  check(Object.values(sp.dry0).every((q) => q.wet === 0 && q.flow === 0 && q.sheet < 0.01 && q.gravel < 0.01 && q.op === 0 && q.stream < 0.01), "dry: no water at the foot of any downpipe: " + JSON.stringify(sp.dry0["rain-splash-sw"]));
+  const b = sp.rain.barrel;
+  check(["rain-splash-sw", "rain-splash-se", "rain-splash-nw"].every((id) => b[id].flow > 0 && b[id].wet > 0 && b[id].sheet > 0.1 && b[id].gravel > 0.1 && b[id].op > 0.1 && b[id].stream > 0.01) && b["rain-splash-ne"].flow === 0 && b["rain-splash-ne"].sheet < 0.01, "in rain water shows at the foot of the three plain downpipes (stream, sheet on the block, sheet on the gravel); the north-east one stays dry while the diverter fills the barrel: " + JSON.stringify([b["rain-splash-sw"], b["rain-splash-ne"]]));
+  check(Object.values(sp.rain.ground).every((q) => q.flow > 0 && q.sheet > 0.1), "the diverter on to-drain puts the north-east water on its block too: " + JSON.stringify(sp.rain.ground["rain-splash-ne"]));
+  const l = sp.rain.light["rain-splash-sw"], hv = sp.rain.heavy["rain-splash-sw"];
+  check(hv.wet > l.wet && hv.gravel > l.gravel && hv.op > l.op, "the water on the block and the gravel grows with the rain rate: " + JSON.stringify([l, hv]));
+  check(sp.fading["rain-splash-sw"].flow === 0 && sp.fading["rain-splash-sw"].wet > 0 && sp.fading["rain-splash-sw"].wet < hv.wet && Object.values(sp.dry).every((q) => q.wet === 0 && q.sheet < 0.01 && q.op === 0 && q.stream < 0.01), "when the rain stops the stream is gone at once, the sheets fade and are gone after a few hours: " + JSON.stringify([sp.fading["rain-splash-sw"], sp.dry["rain-splash-sw"]]));
+  check(sp.garden.litres === 0 && sp.garden.litresToday === 0 && sp.simple === true && sp.state === 4, "app.rain.garden() still answers and pipes 0 litres: " + JSON.stringify(sp.garden));
+}
 
 // ---- 5. every scenario of the data gives the data's affected set ----
 const sc = await ev(async () => {

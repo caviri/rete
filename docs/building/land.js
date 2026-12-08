@@ -3,6 +3,8 @@
 // This module is plain data and arithmetic (no three.js): land-view.js draws the terrain, the covers and the roots, land-trees.js the plants, land-ui.js the Land section.
 //   app.land = { ready, data, h(x, y), terrainZ, walkOff(x, y), covers(), coverAt(x, y), soilAt(x, y), soils(), trees(), plants(), plant(id), setYears(n), years(),
 //                phenology(id?), phenologyDates(species, source?), groundColour(kind), set({ roots, soil, contours, covers }), get(), conflicts(), rev(), mode }
+//   garden(): the data's `garden` section (2026-12-04: the fence, rocks, shrubs outside the plot, patches, the stone path, the terrace, the furniture, what hangs on the house, the flag and the
+//   weathervane) as { ids: Set of the items' page ids, items, byId, of(kind), stones, near(x, y, r), label(item), ... }, or null when the file has none (facade.js, scenery.js, flag.js and weathervane.js then keep their own layout)
 //   events: 'land' { what: 'years' | 'phenology' | 'mode' | 'ready' }
 import { app } from './app.js';
 
@@ -261,6 +263,15 @@ export function initLand(J) {
     rev: () => revN, bump, lang, pick, T: key => J.i18n && J.i18n.stages && J.i18n.stages[key] ? pick(J.i18n.stages[key]) : key,
   };
   const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
+  // ---- the garden section: what is drawn on the plot and its edge besides the plants
+  const GD = (() => {
+    const g = J.garden; if (!g || !Array.isArray(g.items)) return null;
+    const items = g.items, byId = Object.fromEntries(items.map(i => [i.id, i]));
+    const GDi = { ...g, ids: new Set(items.map(i => i.id)), items, byId, of: kind => items.filter(i => i.kind === kind), stones: items.filter(i => i.kind === 'stone').map(i => ({ id: i.id, x: i.x, y: i.y, ...i.stone })),
+      label: i => (i ? pick(i.labels) : ''), kindList: () => [...new Set(items.map(i => i.kind))] };
+    return GDi;
+  })();
+  api.garden = () => GD;
   app.land = api;
   app.registerReset && app.registerReset('view', () => { const ch = S.years !== 0 || S.roots || S.soil || S.contours; if (S.years !== 0) { S.years = 0; bump('years'); } if (S.roots || S.soil || S.contours) { S.roots = S.soil = S.contours = false; S.mode = 'normal'; bump('mode'); } return ch ? 'land' : false; }, 'land', () => ({ years: S.years, roots: S.roots, soil: S.soil, contours: S.contours }));
   // the phenology follows the date and the weather: recomputed on those events only

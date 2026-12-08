@@ -1037,7 +1037,7 @@ fn federate(
         g.fresh_verdict();
     }
     // Plain `&Rete`s cross `detach`; the `PyRef` guards themselves do not.
-    let retes: Vec<&Rete> = graphs.iter().map(|g| &g.rete).collect();
+    let retes: Vec<&Rete> = graphs.iter().map(|g| &*g.rete).collect();
     let got = py
         .detach(|| {
             let sources: Vec<ReteSource> = names
