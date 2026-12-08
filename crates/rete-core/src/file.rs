@@ -5753,7 +5753,9 @@ impl Rete {
         first_read: u64,
     ) -> Result<Self, FileError> {
         let remote = !reader.is_local();
-        let rete = Self::open_ranged_lazy_inner(reader, first_read)?;
+        // A reader that does not tell `guard` what it fetches is told for it.
+        let rete =
+            Self::open_ranged_lazy_inner(crate::reader::FetchCounted::new(reader), first_read)?;
         rete.remote_reads
             .store(remote, std::sync::atomic::Ordering::Relaxed);
         Ok(rete)
