@@ -27,7 +27,7 @@ use pyo3::types::PyBytes;
 #[cfg(not(target_os = "emscripten"))]
 use rete_core::parse_sparql_json_results;
 use rete_core::{
-    eval_query_with_warnings, results_envelope_json, schema_profile, validate_shacl, warnings_json,
+    eval_query_with_warnings, gql_to_sparql, results_envelope_json, schema_profile, validate_shacl, warnings_json,
     Binding, BlockCacheReader, CountingReader, DataGraph, FederateOptions, FileServices, QueryOpts,
     RangeReader, Rete, ReteGraph, ReteSource, ServiceClient, ShaclShapes, DEFAULT_BLOCK,
 };
@@ -282,6 +282,18 @@ impl Graph {
             extra.push_str(&warnings_json(&warnings));
         }
         Ok(results_envelope_json(&out, &extra))
+    }
+
+    /// Translate a GQL read query (`MATCH … RETURN …`) to SPARQL, resolving
+    /// its bare names against this file. The Python wrapper's `gql()` runs the
+    /// result through `query()`.
+    fn gql_to_sparql(&self, py: Python<'_>, query: &str) -> PyResult<String> {
+        self.fresh_verdict();
+        let out = py
+            .detach(|| gql_to_sparql(&self.rete, query))
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.incomplete_guard()?;
+        Ok(out)
     }
 
     /// One bounded slice of a lazy triple dump — the primitive the pure-Python

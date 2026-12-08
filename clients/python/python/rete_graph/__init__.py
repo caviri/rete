@@ -376,6 +376,57 @@ class Graph:
             )
         )
 
+    def gql(
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        services: Optional[Mapping[str, "Graph"]] = None,
+        quoted_triple_syntax: str = "",
+    ) -> List[Row]:
+        """Run a GQL (ISO/IEC 39075) read query: ``MATCH … RETURN …``.
+
+        The query is translated to SPARQL (see :meth:`gql_to_sparql`) and run
+        by :meth:`query`, so it takes the same options and returns the same
+        ``{column: Term}`` rows. Bare names resolve against this file: a label
+        (``:Person``) to one of its classes, an edge label or a property
+        (``:knows``, ``.name``) to one of its predicates, by local name. Write
+        an IRI in backticks to use it as is: ``(n:`http://schema.org/Person`)``.
+        A missing property is absent from the row, like any unbound SPARQL
+        variable.
+        """
+        return self.query(
+            self.gql_to_sparql(query),
+            reason=reason,
+            union_default_graph=union_default_graph,
+            services=services,
+            quoted_triple_syntax=quoted_triple_syntax,
+        )
+
+    def gql_to_sparql(self, query: str) -> str:
+        """The SPARQL a GQL query translates to (raises ``ValueError`` on a
+        name the file does not have, or GQL that is not supported)."""
+        return self._g.gql_to_sparql(query)
+
+    def gql_df(
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        services: Optional[Mapping[str, "Graph"]] = None,
+        quoted_triple_syntax: str = "",
+    ):
+        """:meth:`gql` results as a pandas DataFrame (needs the ``pandas`` extra)."""
+        return self.query_df(
+            self.gql_to_sparql(query),
+            reason=reason,
+            union_default_graph=union_default_graph,
+            services=services,
+            quoted_triple_syntax=quoted_triple_syntax,
+        )
+
     def query_raw(
         self,
         query: str,

@@ -926,3 +926,33 @@ def test_build_record_input_name_can_be_given_for_in_memory_text(nt_text):
     # Unnamed in-memory text keeps its label.
     rec = rete.build_record(rete.Builder().add(nt_text).run())
     assert rec["inputs"][0]["name"] == "string"
+
+
+def test_gql(rete_bytes, serve_bytes):
+    q = "MATCH (p:Person)-[:knows]->(f:Person) RETURN p, f.age AS age"
+    for g in (rete.open(rete_bytes), rete.open(serve_bytes(rete_bytes))):
+        (row,) = g.gql(q)
+        assert row["p"].value == "http://example.org/bob"
+        assert row["age"].to_python() == 42
+        assert "<http://example.org/knows>" in g.gql_to_sparql(q)
+
+    g = rete.open(rete_bytes)
+    rows = g.gql("MATCH (p:Person) RETURN p.age ORDER BY p.age")
+    # bob has no age: the column is absent from his row (NULL).
+    assert [("p_age" in r) for r in rows] == [False, True]
+    with pytest.raises(ValueError, match="no edge label named `hates`"):
+        g.gql("MATCH (a)-[:hates]->(b) RETURN b")
+
+
+def test_gql_takes_the_query_options(rete_bytes):
+    g = rete.open(rete_bytes)
+    q = "MATCH (p:Person) RETURN p.age ORDER BY p.age"
+    plain = g.gql(q)
+    assert len(plain) == 2
+    # The same options as query(): reasoning, union default graph, quoted-triple reading.
+    for kw in ({"reason": True}, {"union_default_graph": True}, {"quoted_triple_syntax": "rdf-star"}):
+        assert g.gql(q, **kw) == plain
+    # gql_df takes them too.
+    pd = pytest.importorskip("pandas")
+    df = g.gql_df(q, quoted_triple_syntax="rdf12")
+    assert isinstance(df, pd.DataFrame) and len(df) == 2
