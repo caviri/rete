@@ -1040,7 +1040,7 @@ Notes:
   (non-ASCII escaped as `\uXXXX`, as a header value must be), and
   `Rete-Warning-Count` the total. Both are left out when there is nothing to
   report. Browsers can read them (`Access-Control-Expose-Headers`). See
-  [`rete serve`](cli.html#rete-serve-file---bind-addr---token-t---journal-path---union-default-graph).
+  [`rete serve`](cli.html#rete-serve-file---bind-addr---token-t---journal-path---union-default-graph---quoted-triple-syntax-rdf12rdf-star).
 
 A function rete doesn't know is never silently false. An unknown name
 (`NOSUCHFN(?x)`) is a parse error, and an extension-function IRI that rete

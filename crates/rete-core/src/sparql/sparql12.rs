@@ -818,6 +818,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "rdf12-turtle")]
     #[test]
     fn directions_and_double_negations_are_spelled_for_the_pinned_parser() {
         let out = tr(
