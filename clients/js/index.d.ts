@@ -242,6 +242,16 @@ export class Graph {
    * `plan.dedupe`, then apply `plan.offset` / `plan.limit`.
    */
   partitionPlan(query: string, variable: string): PartitionPlan;
+  /**
+   * The SPARQL a GQL (ISO/IEC 39075) read query translates to. Bare names
+   * resolve against this file (a label to a class, an edge label or property
+   * to a predicate, by local name); an IRI in backticks is used as written.
+   */
+  gqlToSparql(query: string): string;
+  /** Run a GQL read query (`MATCH … RETURN …`): `gqlToSparql`, then `query`. */
+  gql(query: string, opts?: QueryOptions): Row[];
+  /** `gql` to a result handle, like `queryRows`. */
+  gqlRows(query: string, opts?: { reason?: boolean; unionDefault?: boolean }): ResultRows;
   prefixSearch(prefix: string, limit?: number): { label: string; subject: string }[];
   textSearch(
     words: string | string[],

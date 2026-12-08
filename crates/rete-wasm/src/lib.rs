@@ -734,6 +734,13 @@ impl Graph {
         })
     }
 
+    /// Translate a GQL read query (`MATCH … RETURN …`) to SPARQL, resolving
+    /// its bare names against this file (`rete_core::gql_to_sparql`). Run the
+    /// result with any of the `query*` methods.
+    pub fn gql_to_sparql(&self, query: &str) -> Result<String, JsValue> {
+        rete_core::gql_to_sparql(&self.rete, query).map_err(err)
+    }
+
     /// A **lazy, resumable cursor** over the quads of this graph — the streaming
     /// export path. See [`QuadCursor`]; `graph` selects one graph (`""` = the
     /// default graph), `None` streams the default graph followed by every named
@@ -1799,6 +1806,15 @@ impl RemoteGraph {
         )?;
         incomplete_guard(&self.rete, "query")?;
         Ok(rows)
+    }
+
+    /// See [`Graph::gql_to_sparql`]. Resolving a bare name reads the file's
+    /// predicate list and schema section (a few small range reads, once).
+    pub fn gql_to_sparql(&self, query: &str) -> Result<String, JsValue> {
+        self.rete.reset_load_failures();
+        let s = rete_core::gql_to_sparql(&self.rete, query).map_err(err)?;
+        incomplete_guard(&self.rete, "gql")?;
+        Ok(s)
     }
 
     /// See [`Graph::partition_plan`]. Reads the dictionary entries of the

@@ -628,6 +628,33 @@ export class Graph {
     }
   }
 
+  /**
+   * The SPARQL a GQL (ISO/IEC 39075) read query translates to. Bare names
+   * resolve against this file: a label (`:Person`) to one of its classes, an
+   * edge label or a property (`:knows`, `.name`) to one of its predicates, by
+   * local name; an IRI in backticks is used as written. Throws on a name the
+   * file does not have, or GQL that is not supported.
+   */
+  gqlToSparql(query) {
+    if (typeof this.#g.gql_to_sparql !== "function")
+      throw new Error("this engine build has no GQL (gql_to_sparql); update the wasm");
+    return this.#g.gql_to_sparql(query);
+  }
+
+  /**
+   * Run a GQL read query (`MATCH … RETURN …`): {@link Graph#gqlToSparql}, then
+   * {@link Graph#query}, so the rows are the same `{column: Term}` objects. A
+   * missing property is absent from its row.
+   */
+  gql(query, opts = {}) {
+    return this.query(this.gqlToSparql(query), opts);
+  }
+
+  /** {@link Graph#gql} to a result handle, like {@link Graph#queryRows}. */
+  gqlRows(query, opts = {}) {
+    return this.queryRows(this.gqlToSparql(query), opts);
+  }
+
   /** Label prefix search: `[{label, subject}]` with clean IRIs. */
   prefixSearch(prefix, limit = 20) {
     return JSON.parse(this.#g.prefix_search(prefix, limit)).map(({ label, subject }) => ({
