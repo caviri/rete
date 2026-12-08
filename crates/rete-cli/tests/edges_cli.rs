@@ -344,3 +344,30 @@ fn an_http_url_is_read_with_range_requests_and_counted() {
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(err.contains("range request(s)"), "{err}");
 }
+
+#[test]
+fn a_fetch_limit_stops_a_lazily_opened_local_file() {
+    // Past the first 128 KiB, which a small file is read whole in.
+    let dir = common::fixture();
+    let mut text = String::new();
+    for i in 0..40_000 {
+        text.push_str(&format!(
+            "<http://e/n{i}> <http://e/next> <http://e/n{}> .
+<http://e/n{i}> <http://e/skip> <http://e/n{}> .
+",
+            (i + 1) % 40_000,
+            (i * 7 + 3) % 40_000
+        ));
+    }
+    let src = dir.write("big.nt", text);
+    let out = dir.path("big.rete");
+    common::build(&src, &out, &["--no-pyramid"]);
+    common::rete()
+        .env("RETE_LOCAL_LAZY_ABOVE_MB", "0")
+        .arg("edges")
+        .arg(&out)
+        .args(["--max-fetch-mb", "0"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("bytes fetched"));
+}

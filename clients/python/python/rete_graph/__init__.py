@@ -24,7 +24,7 @@ import os
 import sys
 import warnings
 from dataclasses import dataclass
-from typing import Any, Dict, Iterator, List, Mapping, NamedTuple, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
 from . import _rete
 
@@ -56,6 +56,11 @@ __all__ = [
     "Federation",
     "Term",
     "DEFAULT_GRAPH",
+    "EdgeSet",
+    "EdgeChunks",
+    "Csr",
+    "QueryEdges",
+    "NO_NODE",
 ]
 
 
@@ -708,8 +713,406 @@ class Graph:
         legacy = [{"sparql": s} for s in card.get("example_queries", [])]
         return rich + legacy
 
+    # -- the graph as integers ------------------------------------------------
+
+    @property
+    def node_count(self) -> int:
+        """How many nodes the file numbers. Its own node ids are ``0..node_count``
+        (see :meth:`edges`, ``ids="dictionary"``)."""
+        return self._g.node_count
+
+    def edges(
+        self,
+        *,
+        predicate: Union[str, Sequence[str], None] = None,
+        graph: Union[str, Sequence[str], None] = None,
+        union_default_graph: bool = False,
+        with_predicate: bool = False,
+        ids: str = "dense",
+        limits: Optional[Mapping[str, float]] = None,
+    ) -> "EdgeSet":
+        """The edges as integer arrays, with no term decoded: every triple of
+        the graph whose object is a node (an IRI, a blank node or a quoted
+        triple, not a literal).
+
+        ``predicate``: one IRI or a list, to keep their edges only. ``graph``: a
+        named graph IRI or a list of them (merged); ``union_default_graph=True``:
+        the default graph merged with every named graph, as the same flag of
+        :meth:`query`. Neither: the default graph. ``with_predicate=True`` adds
+        a predicate id per edge (:meth:`predicate_terms` decodes them).
+
+        ``ids="dense"`` (default) numbers the nodes the edges touch ``0..n`` in
+        the order of the file's ids, and the result's ``nodes`` array maps them
+        back. ``ids="dictionary"`` keeps the file's own node ids (``0..node_count``,
+        which also counts literals and nodes these edges do not touch).
+
+        ``limits``: a dict with any of ``max_rows_held`` (edges buffered),
+        ``max_result_rows`` (edges in all), ``max_fetch_bytes`` (a lazy open's
+        range reads) and ``timeout`` (seconds); a call that runs past one raises
+        ``ValueError`` naming it, and returns nothing in part. Not available in
+        the Pyodide build.
+        """
+        kw = _edge_kwargs(predicate, graph, union_default_graph, limits)
+        before = self._fetch_mark()
+        raw = self._g.edges_raw(with_predicate=with_predicate, dense=_dense(ids), **kw)
+        return EdgeSet._from_raw(self, raw, ids, self._fetch_since(before))
+
+    def edge_chunks(
+        self,
+        chunk_edges: int = 1 << 20,
+        *,
+        predicate: Union[str, Sequence[str], None] = None,
+        graph: Union[str, Sequence[str], None] = None,
+        union_default_graph: bool = False,
+        with_predicate: bool = False,
+        ids: str = "dense",
+        limits: Optional[Mapping[str, float]] = None,
+    ) -> "EdgeChunks":
+        """The same edges in chunks, for a graph that should not be held whole:
+        iterate it for ``(src, dst)`` arrays (``(src, dst, pred)`` with
+        ``with_predicate``). Only a chunk is in memory. ``ids="dense"`` reads
+        the index twice (the node set first); ``.nodes`` is the map back.
+        ``limits`` as in :meth:`edges`: ``max_result_rows``, ``timeout`` and
+        ``max_fetch_bytes`` run over the whole read, ``max_rows_held`` bounds a
+        chunk.
+        """
+        kw = _edge_kwargs(predicate, graph, union_default_graph, limits)
+        stream = self._g.edge_stream(with_predicate=with_predicate, dense=_dense(ids), **kw)
+        return EdgeChunks(self, stream, chunk_edges, with_predicate, ids)
+
+    def csr(
+        self,
+        *,
+        predicate: Union[str, Sequence[str], None] = None,
+        graph: Union[str, Sequence[str], None] = None,
+        union_default_graph: bool = False,
+        direction: str = "out",
+        simple: bool = False,
+        ids: str = "dense",
+        limits: Optional[Mapping[str, float]] = None,
+    ) -> "Csr":
+        """The graph as a CSR: ``indptr`` (``n + 1`` offsets, 64-bit) and
+        ``indices``, built from the file's sorted index without a comparison
+        sort when it gives the rows in order (all predicates, or one). Several
+        predicates, a union or a file without the permutation fall back to a
+        linear counting sort; ``csr.rows_in_index_order`` says which happened.
+
+        ``direction="out"``: a row per source, its targets in ``indices``;
+        ``"in"``: a row per target. ``csr.transpose()`` gives the other from
+        memory. ``simple=True`` sorts each row and drops repeats (parallel edges
+        under different predicates, or one triple in several graphs). Arguments
+        otherwise as :meth:`edges`.
+        """
+        kw = _edge_kwargs(predicate, graph, union_default_graph, limits)
+        before = self._fetch_mark()
+        handle = self._g.csr_raw(dense=_dense(ids), direction=direction, simple=simple, **kw)
+        return Csr(self, handle, ids, self._fetch_since(before))
+
+    def query_edges(
+        self,
+        query: str,
+        *,
+        vars: Optional[Sequence[str]] = None,
+        nulls: str = "error",
+        ids: str = "dense",
+        reason: bool = False,
+        union_default_graph: bool = False,
+        limits: Optional[Mapping[str, float]] = None,
+    ) -> "QueryEdges":
+        """The columns of a SELECT as node-id arrays, with no term decoded:
+        ``g.query_edges("SELECT ?s ?o WHERE { ... }")``. ``vars`` picks and orders
+        the variables (default: all projected, in order); any number of columns.
+
+        A cell that is not a stored node (an unbound OPTIONAL, a literal, a value
+        BIND computed, a term the file uses only as a predicate) is handled as
+        ``nulls`` says: ``"error"`` (default) raises ``ValueError`` naming the row
+        and the variable; ``"keep"`` leaves :data:`NO_NODE` in the cell; ``"drop"``
+        leaves the row out. The answer is held whole: for a very large one use
+        :meth:`edges` or page the query.
+        """
+        before = self._fetch_mark()
+        raw = self._g.query_edges_raw(
+            query,
+            vars=list(vars or ()),
+            nulls=nulls,
+            dense=_dense(ids),
+            reason=reason,
+            union_default_graph=union_default_graph,
+            **_limit_kwargs(limits),
+        )
+        return QueryEdges(self, raw, ids, self._fetch_since(before))
+
+    def node_terms(self, ids: Any, *, nodes: Any = None, limits: Optional[Mapping[str, float]] = None) -> List[Optional[str]]:
+        """The terms (N-Triples tokens: ``<iri>``, ``_:b0``, ``"lit"``) of these
+        node ids, in order; ``None`` for an id the file does not have. Only
+        the dictionary chunks the ids fall in are read, in batches, which on a
+        remote file is a few requests for a top-k result.
+
+        ``ids`` are the file's ids, or dense ids when ``nodes`` (the ``nodes``
+        array of the result they came from) is given.
+        """
+        arr = _ids_bytes(ids, nodes)
+        lim = _limit_kwargs(limits)
+        return self._g.node_terms(
+            arr, max_fetch_bytes=lim.get("max_fetch_bytes"), timeout=lim.get("timeout")
+        )
+
+    def predicate_terms(self, ids: Any) -> List[Optional[str]]:
+        """The predicate tokens of these predicate ids (the ``pred`` column of
+        ``edges(with_predicate=True)``; ids are 1-based)."""
+        return self._g.predicate_terms(_ids_bytes(ids, None))
+
+    def _fetch_mark(self) -> Tuple[int, int]:
+        s = self.stats()
+        return s["bytes"], s["requests"]
+
+    def _fetch_since(self, mark: Tuple[int, int]) -> Dict[str, int]:
+        s = self.stats()
+        return {"bytes": s["bytes"] - mark[0], "requests": s["requests"] - mark[1]}
+
     def __repr__(self) -> str:
         return f"<rete_graph.Graph source={self.source!r} quads={self.quads}>"
+
+
+# -- the graph as integers: results ----------------------------------------
+
+#: The id a null cell holds under ``nulls="keep"``: no node has it.
+NO_NODE = 0xFFFFFFFF
+
+_EDGE_IDS = ("dense", "dictionary")
+_LIMIT_KEYS = ("max_rows_held", "max_fetch_bytes", "max_result_rows", "timeout")
+
+
+def _dense(ids: str) -> bool:
+    if ids not in _EDGE_IDS:
+        raise ValueError(f'ids must be "dense" or "dictionary", not {ids!r}')
+    return ids == "dense"
+
+
+def _as_list(value: Union[str, Sequence[str], None]) -> Optional[List[str]]:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return [value]
+    return list(value)
+
+
+def _limit_kwargs(limits: Optional[Mapping[str, float]]) -> Dict[str, Any]:
+    if not limits:
+        return {}
+    unknown = set(limits) - set(_LIMIT_KEYS)
+    if unknown:
+        raise ValueError(f"unknown limits {sorted(unknown)}; known: {list(_LIMIT_KEYS)}")
+    return dict(limits)
+
+
+def _edge_kwargs(predicate, graph, union_default_graph, limits) -> Dict[str, Any]:
+    return dict(
+        predicates=_as_list(predicate) or [],
+        graph=_as_list(graph),
+        union_default_graph=union_default_graph,
+        **_limit_kwargs(limits),
+    )
+
+
+def _array(buf: Optional[bytes], width: int = 4):
+    """A read-only array over the bytes the engine wrote: a numpy array when
+    numpy is installed (no copy), else a ``memoryview`` of unsigned integers."""
+    if buf is None:
+        return None
+    try:
+        import numpy
+    except ImportError:
+        if sys.byteorder != "little":  # pragma: no cover - big-endian hosts
+            import array
+
+            a = array.array("I" if width == 4 else "Q")
+            a.frombytes(buf)
+            a.byteswap()
+            return memoryview(a)
+        return memoryview(buf).cast("I" if width == 4 else "Q")
+    return numpy.frombuffer(buf, dtype="<u4" if width == 4 else "<u8")
+
+
+def _ids_bytes(ids: Any, nodes: Any) -> bytes:
+    """Ids (a numpy array, an array/memoryview or any iterable of ints) as
+    little-endian ``u32`` bytes, mapped through ``nodes`` (dense -> file id)."""
+    try:
+        import numpy
+    except ImportError:
+        numpy = None
+    if numpy is not None:
+        a = numpy.asarray(ids)
+        if a.size and a.dtype.kind not in "ui":
+            raise TypeError("ids must be integers")
+        if nodes is not None:
+            a = numpy.asarray(nodes)[a.astype("int64", copy=False)]
+        return numpy.ascontiguousarray(a, dtype="<u4").tobytes()
+    import array
+
+    seq = [int(i) for i in ids]
+    if nodes is not None:
+        seq = [int(nodes[i]) for i in seq]
+    a = array.array("I", seq)
+    if sys.byteorder != "little":  # pragma: no cover
+        a.byteswap()
+    return a.tobytes()
+
+
+class _Arrays:
+    """What the three results share: the arrays as numpy views (or memoryviews
+    without numpy), the fetch counters of the call, and the decoding helpers."""
+
+    _g: "Graph"
+    nodes: Any
+    ids: str
+    #: ``{"bytes": N, "requests": N}`` physically fetched by the call (zero for
+    #: a file opened in memory or from a local path read whole).
+    fetched: Dict[str, int]
+
+    def terms(self, ids: Any) -> List[Optional[str]]:
+        """The terms of these ids of this result's numbering (dense ids when the
+        result is dense, the file's ids otherwise); ``None`` for an unknown id."""
+        return self._g.node_terms(ids, nodes=self.nodes if self.ids == "dense" else None)
+
+
+class EdgeSet(_Arrays):
+    """Edges as integer arrays (see :meth:`Graph.edges`).
+
+    ``src``, ``dst`` (and ``pred`` with ``with_predicate``) are equal-length
+    arrays of unsigned 32-bit integers, read-only views over the bytes the
+    engine wrote. ``nodes[i]`` is the file's node id of dense id ``i`` (``None``
+    for ``ids="dictionary"``); ``node_count`` is how many nodes the ids range
+    over. ``missing_predicates`` lists requested predicates the file does not
+    have. ``sorted_by_source`` is true when the edges come in source order.
+    """
+
+    def __init__(self, g, src, dst, pred, nodes, node_count, missing, sorted_by_source, ids, fetched):
+        self._g = g
+        self.src, self.dst, self.pred, self.nodes = src, dst, pred, nodes
+        self.node_count = node_count
+        self.missing_predicates = missing
+        self.sorted_by_source = sorted_by_source
+        self.ids = ids
+        self.fetched = fetched
+
+    @classmethod
+    def _from_raw(cls, g, raw, ids, fetched):
+        src, dst, pred, nodes, node_count, missing, sorted_by_source = raw
+        return cls(g, _array(src), _array(dst), _array(pred), _array(nodes), node_count,
+                   missing, sorted_by_source, ids, fetched)
+
+    def __len__(self) -> int:
+        return len(self.src)
+
+    def to_arrow(self):
+        """A ``pyarrow.Table`` of the columns ``src``, ``dst`` (and ``pred``),
+        zero-copy over the same bytes (needs ``pyarrow`` and ``numpy``)."""
+        import pyarrow
+
+        cols = {"src": pyarrow.array(self.src), "dst": pyarrow.array(self.dst)}
+        if self.pred is not None:
+            cols["pred"] = pyarrow.array(self.pred)
+        return pyarrow.table(cols)
+
+    def __repr__(self) -> str:
+        return f"<rete_graph.EdgeSet {len(self)} edges, {self.node_count} nodes, ids={self.ids!r}>"
+
+
+class EdgeChunks(_Arrays):
+    """A chunked read of the edges (see :meth:`Graph.edge_chunks`): iterate it
+    for ``(src, dst)`` or ``(src, dst, pred)`` array tuples. ``nodes`` (dense
+    numbering) and ``node_count`` are known from the start."""
+
+    def __init__(self, g, stream, chunk_edges, with_predicate, ids):
+        self._g = g
+        self._stream = stream
+        self._chunk = max(1, int(chunk_edges))
+        self._with_predicate = with_predicate
+        self.ids = ids
+        self.nodes = _array(stream.nodes())
+        self.node_count = stream.node_count
+        self.missing_predicates = stream.missing_predicates
+        self.fetched: Dict[str, int] = {"bytes": 0, "requests": 0}
+
+    def __iter__(self) -> Iterator[Tuple[Any, ...]]:
+        while True:
+            before = self._g._fetch_mark()
+            raw = self._stream.next_chunk(self._chunk)
+            delta = self._g._fetch_since(before)
+            self.fetched["bytes"] += delta["bytes"]
+            self.fetched["requests"] += delta["requests"]
+            if raw is None:
+                return
+            src, dst, pred = raw
+            if self._with_predicate:
+                yield _array(src), _array(dst), _array(pred)
+            else:
+                yield _array(src), _array(dst)
+
+
+class Csr(_Arrays):
+    """A graph in compressed sparse row form (see :meth:`Graph.csr`): the
+    neighbours of node ``i`` are ``indices[indptr[i]:indptr[i + 1]]``.
+    ``indptr`` is 64-bit (more than 2**32 edges are possible), ``indices`` 32-bit."""
+
+    def __init__(self, g, handle, ids, fetched):
+        self._g = g
+        self._h = handle
+        self.ids = ids
+        self.fetched = fetched
+        self.indptr = _array(handle.indptr(), 8)
+        self.indices = _array(handle.indices())
+        self.nodes = _array(handle.nodes())
+        self.node_count = handle.node_count
+        self.direction = handle.direction
+        self.rows_in_index_order = handle.rows_in_index_order
+        self.missing_predicates = handle.missing_predicates
+
+    def transpose(self) -> "Csr":
+        """The same graph with its rows the other way round (``"out"`` <->
+        ``"in"``), from memory: the file is not read again."""
+        return Csr(self._g, self._h.transpose(), self.ids, {"bytes": 0, "requests": 0})
+
+    def __len__(self) -> int:
+        return len(self.indices)
+
+    def __repr__(self) -> str:
+        return (f"<rete_graph.Csr {self.node_count} nodes, {len(self)} edges, "
+                f"direction={self.direction!r}, ids={self.ids!r}>")
+
+
+class QueryEdges(_Arrays):
+    """The columns of a SELECT as node ids (see :meth:`Graph.query_edges`):
+    ``vars`` names them, ``columns`` holds the arrays in that order, and
+    ``result["s"]`` is one by name. ``query_rows`` counts the query's rows and
+    ``nulls`` the null cells kept (``nulls="keep"``) or rows dropped
+    (``nulls="drop"``)."""
+
+    def __init__(self, g, raw, ids, fetched):
+        vars_, cols, nodes, node_count, query_rows, nulls = raw
+        self._g = g
+        self.vars = list(vars_)
+        self.columns = [_array(c) for c in cols]
+        self.nodes = _array(nodes)
+        self.node_count = node_count
+        self.query_rows = query_rows
+        self.nulls = nulls
+        self.ids = ids
+        self.fetched = fetched
+
+    def __getitem__(self, var: str):
+        return self.columns[self.vars.index(var.lstrip("?$"))]
+
+    def __len__(self) -> int:
+        return len(self.columns[0]) if self.columns else 0
+
+    def to_arrow(self):
+        """A ``pyarrow.Table`` with one column per variable (needs ``pyarrow``
+        and ``numpy``)."""
+        import pyarrow
+
+        return pyarrow.table({v: pyarrow.array(c) for v, c in zip(self.vars, self.columns)})
 
 
 class _XhrRangeReader:
