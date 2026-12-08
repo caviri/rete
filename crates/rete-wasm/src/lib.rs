@@ -4319,6 +4319,15 @@ fn format_shacl_text(report: &ValidationReport) -> String {
 // Worker: a pool thread blocks on `Atomics.wait`, which a page's main thread may
 // not call.
 
+// The threaded engine's allocator: small blocks off the system allocator's one
+// lock (docs/parallel-browser.md, crates/rete-wasm/src/slot_alloc.rs). The default
+// engine keeps the system allocator.
+#[cfg(any(test, all(feature = "threads", target_arch = "wasm32")))]
+mod slot_alloc;
+#[cfg(all(feature = "threads", target_arch = "wasm32"))]
+#[global_allocator]
+static ALLOCATOR: slot_alloc::SlotAlloc = slot_alloc::SlotAlloc::new();
+
 #[cfg(all(feature = "threads", feature = "asyncify"))]
 compile_error!("`threads` and `asyncify` are two different engines: build one or the other");
 
