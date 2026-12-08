@@ -51,13 +51,13 @@ const P = { ready: false, arr: new Float32Array(1024), n: 2, prov: [], tex: null
   overlay: false, ov: null, ovState: null, wide: { cur: null, hold: 0, lock: null }, wideAt: 0, wideSig: '', sky: 0, skyV: 0, hiddenNow: null, timers: new Map(), events: false };
 const world = () => app.scene && app.scene.getObjectByName('toolsWorld');
 
-function alloc(fn) { if (P.n >= P.arr.length) return 0; P.prov.push({ i: P.n, fn }); return P.n++; }
+function alloc(fn, meta) { if (P.n >= P.arr.length) return 0; P.prov.push({ i: P.n, fn, meta: meta || { kind: 'other' } }); return P.n++; }   // meta says what the texel stands for (vision.js reads it to paint the same surfaces by another quantity)
 const sv = (id, thing) => { try { return app.statevars ? app.statevars.getValue(id, thing) : null; } catch { return null; } };
 const outT = () => S.thermalFallback();
 const faceT = (s, face) => { const r = S.surfaceTemp(s, face); return r ? r.T : outT(); };
 const roomTexel = guid => {
   let i = P.roomTex.get(guid); if (i != null) return i;
-  i = alloc(() => { const v = sv('room-air-temperature', guid); return Number.isFinite(v) ? v : outT(); }); P.roomTex.set(guid, i); return i;
+  i = alloc(() => { const v = sv('room-air-temperature', guid); return Number.isFinite(v) ? v : outT(); }, { kind: 'room', room: guid }); P.roomTex.set(guid, i); return i;
 };
 function elTexel(guid) {   // an element without a thermal surface: the air of the room it stands in, else the outdoor air (texel 0)
   if (P.elTex.has(guid)) return P.elTex.get(guid);
@@ -68,7 +68,7 @@ function elTexel(guid) {   // an element without a thermal surface: the air of t
 function thingTexel(id) {
   let i = P.thingTex.get(id); if (i != null) return i;
   const th = app.svc.thingFor(id);
-  i = alloc(() => { try { const r = S.deviceSurfaceTemp(th); return r && Number.isFinite(r.T) ? r.T : outT(); } catch { return outT(); } }); P.thingTex.set(id, i); return i;
+  i = alloc(() => { try { const r = S.deviceSurfaceTemp(th); return r && Number.isFinite(r.T) ? r.T : outT(); } catch { return outT(); } }, { kind: 'thing', thing: id }); P.thingTex.set(id, i); return i;
 }
 const boxDist = (b, x, y, z) => { const dx = Math.max(b[0] - x, 0, x - b[3]), dy = Math.max(b[1] - y, 0, y - b[4]), dz = Math.max(b[2] - z, 0, z - b[5]); return Math.hypot(dx, dy, dz); };
 function surfaceTexel(L, guid, x, y, z, nx, ny, nz) {
@@ -108,7 +108,7 @@ function prepare() {
     if (th && th.surfaces) for (const s of th.surfaces) {
       if (!s.polygon || !s.normal || !s.element) continue;
       let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9; for (const q of s.polygon) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); }
-      const c = { s, n: s.normal, box: [x0, y0, z0, x1, y1, z1], tin: alloc(() => faceT(s, 'in')), tout: alloc(() => faceT(s, 'out')) };
+      const c = { s, n: s.normal, box: [x0, y0, z0, x1, y1, z1], tin: alloc(() => faceT(s, 'in'), { kind: 'surface', face: 'in', s, room: s.room, element: s.element }), tout: alloc(() => faceT(s, 'out'), { kind: 'surface', face: 'out', s, room: s.boundary === 'room' ? s.otherRoom : null, element: s.element }) };
       (P.byEl.get(s.element) || P.byEl.set(s.element, []).get(s.element)).push(c); if (s.kind === 'floor' && !P.floorIn.has(s.room)) P.floorIn.set(s.room, c.tin);
     }
     P.tex = new THREE.DataTexture(P.arr, P.arr.length, 1, THREE.RedFormat, THREE.FloatType); P.tex.minFilter = P.tex.magFilter = THREE.NearestFilter; P.tex.generateMipmaps = false; P.tex.needsUpdate = true;
@@ -314,6 +314,9 @@ function hook() {
 }
 export const info = () => ({ prepared: P.ready, passes: P.passes, cost: P.cost && { ...P.cost }, prepMs: +P.prepMs.toFixed(1), texels: P.n, batches: P.nBatches, vertices: P.nVerts, palette: P.pal, overlay: P.overlay, wideRange: P.wide.cur && P.wide.cur.slice(), size: [W, H], fov: [30.4, FOV] });
 export const passes = () => P.passes;
+// For vision.js (the whole-view modes): the texel table of the pass above. Each entry is { i, fn, meta } with meta { kind: 'surface', face, s, room, element } | { kind: 'room', room } | { kind: 'thing', thing } | { kind: 'other' }; texel 0 is the outdoor air.
+// vision.js draws the same vertices (the aTid attribute prepared here) with its own palette, so the surfaces are chosen once, here. refresh() writes the temperatures into temps().
+export const kit = () => (ensure() ? { prov: P.prov, temps: () => P.arr, refresh: refreshTemps, outdoor: outT, sky: skyT, palette: () => P.pal, pals: PALS, palOrder: PAL_ORDER, rev: () => P.rev, ready: () => P.ready } : null);
 export function temperatureOf(guid, face = 'in') {   // the temperature the camera gives an element's face (a check reads it against the infrared thermometer)
   if (!ensure()) return null; refreshTemps(); const L = P.byEl.get(guid); if (!L || !L.length) return null; return P.arr[face === 'out' ? L[0].tout : L[0].tin];
 }
