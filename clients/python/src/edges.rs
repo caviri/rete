@@ -68,7 +68,7 @@ fn u64_bytes<'py>(py: Python<'py>, values: &[u64]) -> Bound<'py, PyBytes> {
 /// `bytes` of little-endian `u32` as ids; a length that is not a multiple of 4
 /// is an error.
 pub(crate) fn ids_of(bytes: &[u8]) -> PyResult<Vec<u32>> {
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return Err(PyValueError::new_err(
             "ids must be little-endian 32-bit integers (a multiple of 4 bytes)",
         ));
