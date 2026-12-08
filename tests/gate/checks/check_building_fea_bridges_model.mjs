@@ -11,7 +11,7 @@ import { wallUValue, interfaceTemperatures, filmCoefficient, temperatureFactor }
 
 void pathToFileURL;
 const HERE = dirname(fileURLToPath(import.meta.url));
-const DIR = process.env.FZK_SYSTEMS_DIR || "", FILE = "fzk-haus-systems-2026-12-07.json";
+const DIR = process.env.FZK_SYSTEMS_DIR || "", FILE = "fzk-haus-systems-2026-12-08.json";
 const data = DIR ? JSON.parse(await readFile(join(DIR, FILE), "utf8")) : await (await fetch("https://data.graphplaza.com/cad/" + FILE)).json();
 const rows = [], fails = [], notes = {};
 const fmt = (v) => (typeof v === "number" ? (v === 0 ? "0" : Math.abs(v) < 1e-3 || Math.abs(v) >= 1e6 ? v.toExponential(4) : v.toPrecision(7)) : String(v));

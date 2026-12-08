@@ -138,10 +138,14 @@ const pixelOf = (kind, hour, quality) => page.evaluate(async ([kind, hour, quali
   if (!best) return { none: true };
   const d = kind === "roof" ? 9 : 7;
   A.camera.position.set(best.c[0] + best.n[0] * d, best.c[1] + best.n[1] * d, best.c[2] + best.n[2] * d); A.controls.target.set(...best.c); A.camera.updateProjectionMatrix(); A.controls.update();
+  // the façade decoration (shutters, sills, bands) is not the skin: with the services data 2026-12-08 the second shutter stack of EG-Fenster-8 stands on the wall piece this probe picks (the largest
+  // triangle of the windward facade), so the decoration is hidden for the one frame that is read and given back after it
+  const decoVisible = A.facade ? A.facade.get().visible : null; if (A.facade && decoVisible) A.facade.set({ visible: false });
   A.renderNow();
   const gl = A.renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, buf = new Uint8Array(4 * 9);
   gl.readPixels(Math.floor(W / 2) - 1, Math.floor(H / 2) - 1, 3, 3, gl.RGBA, gl.UNSIGNED_BYTE, buf);
   const got = [0, 0, 0]; for (let k = 0; k < 9; k++) for (let q = 0; q < 3; q++) got[q] += buf[4 * k + q] / 9;
+  if (A.facade && decoVisible) { A.facade.set({ visible: true }); A.renderNow(); }
   const want = C.lut("cp", (best.cp - lg.cp[0]) / (lg.cp[1] - lg.cp[0]));
   return { cp: best.cp, got: got.map(Math.round), want: want.map(Math.round), diff: Math.max(...got.map((x, q) => Math.abs(x - want[q]))) };
 }, [kind, hour, quality]);

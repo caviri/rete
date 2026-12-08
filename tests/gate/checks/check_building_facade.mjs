@@ -133,7 +133,7 @@ const main = async () => {
   check(inside.count === 0, "no decoration vertex inside an opening's clear rectangle, a round window or a fixture (shutters open): " + JSON.stringify(inside.bad));
   notes.vertices = inside.n;
 
-  // ---- 4. shutters (the rule since 2026-11-30, the owner's): two stacks per rectangular window, each closing over exactly half the opening, the same leaf width on both
+  // ---- 4. shutters (the rule since 2026-11-30, the owner's; no exception since 2026-12-08): two stacks per rectangular window, each closing over exactly half the opening, the same leaf width on both
   // sides and on every window of the same size, a bi-fold or an accordion (2 to 4 leaves) where one leaf does not open flat against the wall, no single big leaf; open
   // stacks overlap no neighbour, corner, downpipe or fixture (one standing further off the wall than the stack lets it pass behind); every exception is listed
   const SH = info.shutters, shRec = B.filter((b) => b.kind === "shutter"), clRec = B.filter((b) => b.kind === "shutter-closed");
@@ -169,7 +169,17 @@ const main = async () => {
   }
   check(Object.values(bySize).every((s) => s.size === 1), "windows of the same size have the same leaf width: " + JSON.stringify(Object.fromEntries(Object.entries(bySize).map(([k, v]) => [k, [...v]]))));
   notes.shutterRule = FIT.map((x) => `${x.window}: ${x.leaves} x ${x.leafM} m per side (needed ${x.need.join("/")})`); notes.shutterExceptions = exceptions;
-  check(exceptions.length <= 1 && exceptions.every((e) => /EG-Fenster-8: 1 stack.*sock-ac/.test(e)), "every rectangular window has two stacks; the one exception is the A/C socket on the wall beside EG-Fenster-8 (a data item): " + JSON.stringify(exceptions));
+  // 2026-12-08: the A/C service switch beside EG-Fenster-8 moved down below the shutters (the data's sock-ac, z 0.55), so there is no exception any more: every rectangular window has both stacks
+  check(exceptions.length === 0, "every rectangular window has two stacks (no exception; until 2026-12-07 the A/C socket on the wall beside EG-Fenster-8 took the second one): " + JSON.stringify(exceptions));
+  { // and a closure that covers the whole opening when closed: the closed stacks of a window together cover it from edge to edge (1 cm), width and height; zero windows without one
+    const noClosure = wins.filter((x) => !x.round).filter((w) => {
+      const cl = clRec.filter((r) => r.of === w.label).sort((p, q) => p.a0 - q.a0); let reach = w.a0;
+      for (const r of cl) if (r.a0 <= reach + 0.011 && r.z0 <= w.z0 + 0.011 && r.z1 >= w.z1 - 0.011) reach = Math.max(reach, r.a1);
+      return !(cl.length > 0 && reach >= w.a1 - 0.011);
+    }).map((w) => w.label);
+    check(noClosure.length === 0, "every rectangular window has a closure that covers its whole opening when closed: windows without one: " + JSON.stringify(noClosure));
+    notes.windowsWithoutClosure = noClosure;
+  }
   check(!B.some((b) => b.kind === "shutter" && doors.some((d) => d.operation === "sliding" && b.face === d.face && b.a0 < d.a1 && b.a1 > d.a0)), "no shutter on the sliding terrace door");
   check(!B.some((b) => (b.kind === "shutter" || b.kind === "shutter-closed") && wins.some((w) => w.round && b.of === w.label)), "no shutter on the round windows");
   notes.shutterStacks = shRec.length;

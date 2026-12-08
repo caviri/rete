@@ -4,7 +4,7 @@
 // SPARQL count; focus() of a device reveals and selects it; every grouping works; the predicate filter changes the
 // edges; search; the layout settles and stops rendering when idle; list view matches the canvas; ego view, keyboard,
 // highlight and state tints; the strip height and 390 px width.
-// With FZK_SYSTEMS_DIR set (a folder holding fzk-haus-systems-2026-12-07.rete) the R2 file is served from there,
+// With FZK_SYSTEMS_DIR set (a folder holding fzk-haus-systems-2026-12-08.rete) the R2 file is served from there,
 // otherwise the live URL is used. Usage: node check_building_graph.mjs   (PGPORT = static server port)
 import { launchBrowser } from "./_browser.mjs";
 import { routeFzkData, FZK_ARGS } from "./_fzk_data.mjs";
@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 
 const PORT = process.env.PGPORT || "8090";
 const DIR = process.env.FZK_SYSTEMS_DIR;
-const R2 = "https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-07.rete";
+const R2 = "https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-08.rete";
 const SYS = "https://w3id.org/rete/cad/sys#";
 const fails = [];
 const check = (ok, what) => { if (!ok) fails.push(what); };
