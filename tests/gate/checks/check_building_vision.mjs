@@ -2,7 +2,7 @@
 // Air), see-through, the storeys as layers, with a HUD.
 // Checked: nothing is made before a mode is first used (the stand-in, no HUD, the default view's draw calls under the budget); each mode switches on with real input (the key B, the chip and its
 // menu, the HUD's own buttons, the View menu) and the picture changes; the colour of the floor of two rooms with different values is the colour of the legend's palette at the model's value
-// (the same palette as the thermal camera in Thermal, the data's own CO2 thresholds in Air); the legend names the unit and the range and the tag says SIMULATED or ESTIMATED; Normal comes back
+// (the inferno ramp in Thermal, viridis in Noise, the data's own CO2 thresholds in Air); readPixels on a floor equals the legend colour; Thermal is not one colour; the noise ramp rises in lightness; the legend names the unit and the range and the tag says SIMULATED or ESTIMATED; Normal comes back
 // pixel-identical (a screenshot and the canvas) and with the draw calls it had; a storey chip isolates one storey and Explode lifts the storeys; a state change (the television on, a person
 // and a window in the bedroom) changes the colour of the right room and not of a closed-off one; the probe reads the model's own value of the room under the pointer; the rings stop moving
 // when no source is on and under prefers-reduced-motion, and an idle page draws no frame; the section cut and X-ray combine; a mode registered by another module appears in the switch, the
@@ -50,7 +50,7 @@ const QUIET = ([doors, win]) => {
 };
 // the colour of the canvas at the floor of a room, read in the same task as the render (the drawing buffer is valid until the task ends); a 5 x 5 mean round the projected point.
 // The point is the floor of the room at a place where the plan has no wall: the middle of the room's polygon (the largest inscribed box is not needed for this house)
-const PIXEL = ([guid, side]) => {
+const PIXEL = ([guid, side, exact]) => {   // exact: also readPixels of the drawing buffer at the point, and the probe's value there with the legend's colour for it
   const A = window.reteBuilding, r = A.systems.rooms.find((x) => x.guid === guid), poly = r.polygon;
   // the point of the room's floor furthest from its walls (a grid search): no wall, door or stair edge under the pixels
   const segD = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], k = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - a[0] - k * dx, y - a[1] - k * dy); };
@@ -59,15 +59,21 @@ const PIXEL = ([guid, side]) => {
   for (let x = Math.min(...xs); x <= Math.max(...xs); x += 0.1) for (let y = Math.min(...ys); y <= Math.max(...ys); y += 0.1) if (inside(x, y)) { let d = 1e9; for (let i = 0; i < poly.length; i++) d = Math.min(d, segD(x, y, poly[i], poly[(i + 1) % poly.length])); if (d > best) { best = d; cx = x; cy = y; } }
   const z = r.z0 + 0.02 + A.vision.offsetAtZ(r.z0 + 0.5), v = A.camera.position.clone().set(cx, cy, z + (side || 0)).project(A.camera);
   A.renderNow();
+  let gl = null;
+  if (exact) { const g0 = A.renderer.getContext(), c0 = A.renderer.domElement, b = new Uint8Array(4); g0.readPixels(Math.round((v.x * 0.5 + 0.5) * c0.width), Math.round((v.y * 0.5 + 0.5) * c0.height), 1, 1, g0.RGBA, g0.UNSIGNED_BYTE, b); gl = [b[0], b[1], b[2]]; }
   const cv = A.renderer.domElement, c2 = document.createElement("canvas"); c2.width = cv.width; c2.height = cv.height; const g = c2.getContext("2d"); g.drawImage(cv, 0, 0);
   const px = Math.round((v.x * 0.5 + 0.5) * cv.width), py = Math.round((-v.y * 0.5 + 0.5) * cv.height);
   const d = g.getImageData(px - 2, py - 2, 5, 5).data; let rr = 0, gg = 0, bb = 0; for (let i = 0; i < d.length; i += 4) { rr += d[i]; gg += d[i + 1]; bb += d[i + 2]; }
-  const n = d.length / 4; return { rgb: [rr / n, gg / n, bb / n].map((x) => Math.round(x)), at: [px, py], clientAt: [(v.x * 0.5 + 0.5) * cv.clientWidth, (-v.y * 0.5 + 0.5) * cv.clientHeight] };
+  const n = d.length / 4, clientAt = [(v.x * 0.5 + 0.5) * cv.clientWidth, (-v.y * 0.5 + 0.5) * cv.clientHeight], out = { rgb: [rr / n, gg / n, bb / n].map((x) => Math.round(x)), at: [px, py], clientAt };
+  if (exact) { const rc = cv.getBoundingClientRect(), pr = A.vision.probeAt(rc.left + clientAt[0], rc.top + clientAt[1]); out.gl = gl; out.probe = pr && { value: pr.value, kind: pr.kind, what: pr.what }; out.want = pr && pr.value != null ? A.vision.colourFor(pr.value) : null; }
+  return out;
 };
 const canvasHash = () => {
   const A = window.reteBuilding; A.renderNow(); const cv = A.renderer.domElement, c2 = document.createElement("canvas"); c2.width = 480; c2.height = 300; const g = c2.getContext("2d"); g.drawImage(cv, 0, 0, 480, 300);
   const d = g.getImageData(0, 0, 480, 300).data; let h = 0; for (let i = 0; i < d.length; i += 3) h = (h * 31 + d[i]) | 0; return h;
 };
+// CIE lightness L* of an sRGB colour (0 to 255 a channel)
+const lstar = ([r, g, b]) => { const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }, Y = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b); return Y > 0.008856 ? 116 * Math.cbrt(Y) - 16 : 903.3 * Y; };
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const cosine = (a, b) => (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b) || 1);
 // a pixel is "the palette colour at the value" when it points the same way in colour space (the room's glow and the ghost sheets over the floor only add light of the same hue) and is not much darker
@@ -100,6 +106,17 @@ check(/ESTIMATED/.test(th.tag) && /°C|°F/.test(th.lt), "the thermal tag says E
 check(["normal", "thermal", "noise", "air"].every((m) => th.modes.includes(m)), "the modes are normal, thermal, noise, air: " + th.modes);
 check(th.info.cost && th.info.cost.calls > 0 && th.info.cost.calls < 500, "a vision frame draws a few hundred calls at most: " + JSON.stringify(th.info.cost));
 notes.thermalCost = th.info.cost;
+// the house is not one colour: the surfaces of the house (walls, windows, floors, roof, doors) span at least a third of the legend between their 5th and 95th percentile, and no eighth of the legend holds most of them
+const spread = await ev(() => {
+  const V = window.reteBuilding.vision, st = V.state(), rg = V.legend().range, pts = []; let tot = 0;
+  for (let i = 0; i < st.N; i++) { const x = st.slots[1].vals[i]; if (!Number.isFinite(x) || !st.counts[i] || st.meta[i].kind !== "surface") continue; pts.push([x, st.counts[i]]); tot += st.counts[i]; }
+  pts.sort((p, q) => p[0] - q[0]); const at = (q) => { let a = 0; for (const [x, w] of pts) { a += w; if (a >= q * tot) return x; } return pts[pts.length - 1][0]; };
+  const bins = new Array(8).fill(0); for (const [x, w] of pts) bins[Math.min(7, Math.max(0, Math.floor((x - rg[0]) / (rg[1] - rg[0]) * 8)))] += w;
+  return { rg, p5: at(0.05), p95: at(0.95), bins: bins.map((b) => +(b / tot).toFixed(2)) };
+});
+check((spread.p95 - spread.p5) >= (spread.rg[1] - spread.rg[0]) / 3, "Thermal: the surfaces shown span at least a third of the legend (5th to 95th percentile " + spread.p5.toFixed(1) + " to " + spread.p95.toFixed(1) + " in " + spread.rg + ")");
+check(Math.max(...spread.bins) < 0.75, "Thermal: no eighth of the legend holds 75 % of the house surfaces: " + JSON.stringify(spread.bins));
+notes.thermalSpread = spread;
 await page.screenshot({ path: SHOTS + "thermal.png" });
 const thermalShot = await page.screenshot({ clip: { x: 340, y: 60, width: 1050, height: 740 } });
 check(!thermalShot.equals(normalShot), "the Thermal picture differs from the normal one");
@@ -137,7 +154,7 @@ for (const [name, [g, T]] of [["coldest", tLo], ["warmest", tHi]]) {
 const pxA = await ev(PIXEL, [tLo[0]]), pxB = await ev(PIXEL, [tHi[0]]);
 check(dist(pxA.rgb, pxB.rgb) > 25, "the two rooms are painted differently: " + JSON.stringify([pxA.rgb, pxB.rgb]));
 const palName = await ev(() => window.reteBuilding.vision.legend().palette);
-check(palName === "iron", "Thermal uses the thermal camera's palette (iron first): " + palName);
+check(palName === "inferno", "Thermal uses the inferno ramp by default (iron and grey are on the palette button): " + palName);
 
 // Noise: the television on makes the living room loud; the bath stays as it was
 await ev(async () => { const A = window.reteBuilding; await A.vision.setMode("noise"); });
@@ -154,7 +171,7 @@ check(dist(nTv.w, nQuiet.w) > 60, "the television on changes the living room's c
 check(lvQuiet[WOHNEN] == null && lvQuiet[BAD] == null && Math.hypot(...nQuiet.w) < 110 && Math.hypot(...nQuiet.b) < 110, "with no source on there is no level and the rooms are the dark no-data grey: " + JSON.stringify([lvQuiet[WOHNEN], lvQuiet[BAD], nQuiet.w, nQuiet.b]));
 if (lv[BAD] != null) { const wantBadTv = await ev((v) => window.reteBuilding.vision.colourFor(v), lv[BAD]); check(likeColour(nTv.b, wantBadTv), "the bath with the television on (" + lv[BAD].toFixed(1) + " dB(A) through the walls) is the palette colour " + JSON.stringify(wantBadTv) + ": " + JSON.stringify(nTv.b)); }
 check(lv[WOHNEN] > lv[BAD] + 5, "the living room is the loudest (the model's own numbers): " + [lv[WOHNEN], lv[BAD]].join(" "));
-check(nTv.w[0] > nTv.w[2] && nQuiet.w[2] > nQuiet.w[0], "loud is warm (red above blue) and quiet is cold: " + JSON.stringify([nTv.w, nQuiet.w]));
+check(lstar(nTv.w) > lstar(nQuiet.w) + 25 && lstar(nTv.w) > lstar(nTv.b), "loud is light and quiet is dark (the ramp rises in lightness): " + JSON.stringify([nTv.w, nQuiet.w, nTv.b]));
 check(noiseLeg.unit === "dB(A)" && noiseLeg.tag === "simulated" && noiseLeg.range[0] === 20 && noiseLeg.range[1] === 80, "the noise legend is in dB(A), 20 to 80, tagged simulated: " + JSON.stringify([noiseLeg.unit, noiseLeg.tag, noiseLeg.range]));
 const rings = await ev(() => { const v = window.reteBuilding.vision; return { sources: v.def("noise").emitters().map((e) => ({ id: e.id, rings: e.rings.length, text: e.text })) }; });
 check(rings.sources.some((s) => /sound-tv-set/.test(s.id) && s.rings >= 1), "the television that is on is an emitter with rings: " + JSON.stringify(rings));
@@ -180,6 +197,30 @@ check(dist(bPx2.rgb, flurBefore) < 12, "the bath, behind a closed door, keeps it
 await page.screenshot({ path: SHOTS + "air-window.png" });
 const airPins = await ev(() => window.reteBuilding.visionUi.pins());
 check(airPins.some((p) => /3/.test(p.text)), "the three persons are marked: " + JSON.stringify(airPins).slice(0, 300));
+
+// ---- 2b. the pixel is the legend's colour: readPixels of the drawing buffer on the floor of a room equals the legend's colour for the value the probe reads there.
+// To read one surface alone the room glows, rings and pool water are not drawn and the house is cut 0.3 m above the floor (the walls and ceilings above are gone, the floor's solid face stays).
+step("2b pixel equals legend");
+const EXACT_ON = (z) => { const A = window.reteBuilding; window.__xtras = A.vision.state().extras; A.vision.setExtras(null); A.section.set("z", { enabled: true, position: z }); A.requestRender(); return new Promise((r) => setTimeout(r, 400)); };
+const EXACT_OFF = () => { const A = window.reteBuilding; A.vision.setExtras(window.__xtras); A.section.set("z", { enabled: false }); A.requestRender(); };
+const z0Of = (g) => ev((g) => window.reteBuilding.systems.rooms.find((x) => x.guid === g).z0, g);
+const exactCases = [["thermal", tLo[0], "the coldest ground-floor room"], ["thermal", tHi[0], "the warmest ground-floor room"], ["noise", WOHNEN, "the living room with the television on"]];
+for (const [m, g, label] of exactCases) {
+  await ev(async ([m]) => { const A = window.reteBuilding; if (m === "noise") A.setState("tv-set", "on"); await A.vision.setMode(m); A.vision.setStorey("ground"); A.vision.setExplode(0); await new Promise((r) => setTimeout(r, 1200)); }, [m]);
+  await ev(EXACT_ON, await z0Of(g) + 0.3);
+  const ex = await ev(PIXEL, [g, 0, true]);
+  await ev(EXACT_OFF);
+  const okKind = ex.probe && ex.probe.value != null && ex.probe.kind === "surface";
+  check(okKind && ex.want && ex.gl && Math.max(...ex.gl.map((c, i) => Math.abs(c - ex.want[i]))) <= 3, m + ": readPixels on the floor of " + label + " is the legend colour for its value: " + JSON.stringify(ex));
+  notes["exact_" + m + "_" + label] = ex;
+}
+await ev(() => window.reteBuilding.setState("tv-set", "standby"));
+// the noise ramp rises in lightness all the way (a sequential ramp: nothing to confuse for a colour-blind reader); the thermal ramp too
+for (const m of ["noise", "thermal"]) {
+  const ramp = await ev(async (m) => { await window.reteBuilding.vision.setMode(m); await new Promise((r) => setTimeout(r, 500)); return window.reteBuilding.vision.legend().ramp; }, m), L = ramp.map(lstar);
+  check(L.every((x, i) => i === 0 || x >= L[i - 1] - 0.05) && L[L.length - 1] - L[0] > 50, m + ": the ramp is monotonic in lightness (" + L[0].toFixed(1) + " to " + L[L.length - 1].toFixed(1) + ", " + ramp.length + " steps)");
+  notes["lightness_" + m] = [L[0], L[L.length - 1]];
+}
 
 // ---- 3. the probe reads the model's value
 step("3 probe");

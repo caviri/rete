@@ -7,7 +7,6 @@ import { app } from './app.js';
 import { t, fmtNum } from './i18n.js';
 import { esc, isNarrow } from './shared.js';
 import * as VI from './vision.js';
-import * as TC from './thermalcam.js';
 
 const CSS = `
 body.vision #hud, body.vision #legend{display:none}
@@ -35,6 +34,7 @@ body.vision #hud, body.vision #legend{display:none}
 #visionHud .vh-btn{background:var(--vh2);border:1px solid var(--vh);border-radius:8px}
 #visionHud .vh-legend{position:absolute;right:14px;top:62px;bottom:236px;min-height:150px;max-height:300px;display:flex;flex-direction:column;gap:6px;background:var(--vh2);border:1px solid rgba(127,227,255,.5);border-radius:8px;padding:8px 10px;pointer-events:auto;min-width:92px}
 #visionHud .vh-lt{font-size:11px;font-weight:700;letter-spacing:.04em;color:#fff}
+#visionHud .vh-lr{font-size:10.5px;font-weight:600;color:#cdeefa;white-space:nowrap}
 #visionHud .vh-lb{flex:1;display:flex;gap:7px;min-height:90px}
 #visionHud .vh-lb canvas{width:14px;height:100%;border:1px solid rgba(255,255,255,.7);border-radius:3px}
 #visionHud .vh-ticks{position:relative;flex:1;min-width:46px;font-size:11px;font-weight:600;text-shadow:0 0 3px #000}
@@ -67,7 +67,7 @@ export function initVisionUi() {
   el.innerHTML = `<div class="vh-fx vh-scan" aria-hidden="true"></div><div class="vh-fx vh-vig" aria-hidden="true"></div>
     <div class="vh-bar"><div class="vh-modes" role="group" aria-label="${esc(t('Vision mode'))}"></div><span class="vh-tag" role="status"></span></div>
     <div class="vh-side"><div><div class="vh-cap">${esc(t('Layers'))}</div><div class="vh-chips" role="group" aria-label="${esc(t('Storeys'))}"></div></div><button type="button" class="vh-btn" data-explode aria-pressed="false">${esc(t('Explode'))}</button></div>
-    <div class="vh-legend" role="group" aria-label="${esc(t('Legend'))}"><div class="vh-lt"></div><div class="vh-lb"><canvas width="1" height="64" aria-hidden="true"></canvas><div class="vh-ticks"></div></div><div class="vh-lf"></div></div>
+    <div class="vh-legend" role="group" aria-label="${esc(t('Legend'))}"><div class="vh-lt"></div><div class="vh-lr"></div><div class="vh-lb"><canvas width="1" height="64" aria-hidden="true"></canvas><div class="vh-ticks"></div></div><div class="vh-lf"></div></div>
     <div class="vh-note" title=""></div><div class="vh-probe" hidden role="status"></div><div class="vh-pins"></div>`;
   stage.appendChild(el);
   const $ = s => el.querySelector(s), modesBox = $('.vh-modes'), chips = $('.vh-chips'), tag = $('.vh-tag'), probe = $('.vh-probe'), pinsBox = $('.vh-pins'), note = $('.vh-note'), lg = $('.vh-legend');
@@ -90,18 +90,22 @@ export function initVisionUi() {
   function drawLegend() {
     const L = VI.legend(); if (!L) return;
     $('.vh-lt').textContent = L.label + ' · ' + L.unit;
+    const tx = L.ticks, fmt = VI.def(L.mode).format, ends = v => (fmt ? fmt(v, true) : String(v));
+    $('.vh-lr').textContent = tx.length ? t('{lo} to {hi} {unit}', { lo: ends(L.range[0]), hi: ends(L.range[1]), unit: L.unit }) : '';
     const cv = lg.querySelector('canvas'), g = cv.getContext('2d'); cv.height = 64;
     L.ramp.forEach((c, i) => { g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; g.fillRect(0, 63 - i, 1, 1); });
     const span = Math.max(1e-6, L.range[1] - L.range[0]), tk = $('.vh-ticks');
     tk.innerHTML = L.ticks.map(x => `<span style="bottom:${((x.value - L.range[0]) / span * 100).toFixed(1)}%">${esc(x.text)}</span>`).join('') + (L.bands || []).map(b => { const mid = Math.min(L.range[1], (b.from + Math.min(b.to, L.range[1] * 1.0)) / 2); return `<span class="band" style="bottom:${(Math.max(0, Math.min(1, (mid - L.range[0]) / span)) * 100).toFixed(1)}%;left:30px;color:${esc(b.color)}">${esc(b.text)}</span>`; }).join('');
-    const pal = L.mode === 'thermal' ? `<button type="button" data-pal title="${esc(t('Palette'))}">${esc(L.palette || '')}</button>` : '';
-    $('.vh-lf').innerHTML = `<button type="button" data-lock aria-pressed="${L.locked}" title="${esc(t('Lock the range'))}">${esc(L.locked ? t('range locked') : L.auto ? t('range auto') : t('range fixed'))}</button>${pal}`;
+    const pal = L.mode === 'thermal' && L.palette ? `<button type="button" data-pal title="${esc(t('Palette'))}">${esc(L.palette)}</button>` : '';
+    const pre = L.preset ? `<button type="button" data-preset aria-pressed="${L.atPreset}" title="${esc(t('A fixed range, the same on every day'))}">${esc(t('{lo} to {hi}', { lo: ends(L.preset[0]), hi: ends(L.preset[1]) }))}</button>` : '';
+    $('.vh-lf').innerHTML = `<button type="button" data-lock aria-pressed="${L.locked && !L.atPreset}" title="${esc(t('Lock the range'))}">${esc(L.locked && !L.atPreset ? t('range locked') : L.auto ? t('range auto') : t('range fixed'))}</button>${pre}${pal}`;
     const nt = L.note || ''; note.textContent = (TAGS[L.tag] ? TAGS[L.tag]() + ' · ' : '') + nt; note.title = nt;
     tag.textContent = TAGS[L.tag] ? TAGS[L.tag]() : '';
   }
   lg.addEventListener('click', e => {
-    if (e.target.closest('[data-lock]')) VI.lockRange();
-    else if (e.target.closest('[data-pal]')) { TC.cyclePalette(); VI.dirty(); }
+    if (e.target.closest('[data-lock]')) VI.lockRange(VI.legend().locked && !VI.legend().atPreset ? false : true);
+    else if (e.target.closest('[data-preset]')) { const L = VI.legend(); VI.lockRange(!L.atPreset, L.preset); }
+    else if (e.target.closest('[data-pal]')) { const d = VI.def(VI.mode()); if (d && d.cyclePalette) d.cyclePalette(); VI.dirty(); }
   });
   // ---- the marks of sources
   const rd = () => { const def = VI.def(VI.mode()); return def ? [...(def.emitters ? def.emitters() : []), ...(def.pins ? def.pins() : [])] : []; };

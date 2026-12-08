@@ -1,5 +1,6 @@
 // The built-in vision modes: Thermal, Noise and Air (CO2). Each is one object given to vision.js registerMode(); nothing here draws. See README.md, "Vision modes", for the interface.
-//   Thermal  the surface temperatures of the page's thermal model, the same numbers, palettes and warm devices as the thermal camera (thermalcam.js, tool-samples.js): ESTIMATED
+//   Thermal  the surface temperatures of the page's thermal model, the same numbers and warm devices as the thermal camera (thermalcam.js, tool-samples.js), in an inferno-like ramp
+//            (iron and grey on the palette button); the auto range is the 2nd to 98th percentile of what is shown: ESTIMATED
 //   Noise    the level in dB(A) that acoustics.js gives each room (Sabine and the room equation with typical values): SIMULATED. The rings round a source are a picture of that
 //            result (radius and brightness follow the level of the room, they stop at the walls and come through an open door or an open boundary as the model's `via` says);
 //            there is no wave and no new acoustic calculation here
@@ -39,6 +40,10 @@ function describe(m) {
   return { what: m.kind === 'ground' ? t('Ground') : t('Outdoor air'), room: null };
 }
 const lerp3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+// Palettes are authored in sRGB, 17 stops each, sampled to the 256 entry lookup of vision.js; the pass shaders write them without conversion, so the pixel is the legend's colour.
+// inferno: matplotlib's inferno at every 1/16 (perceptually uniform, lightness rises with the value); viridis: the same for viridis (uniform, and readable with the common colour vision deficiencies).
+const INFERNO = [[0, 0, 4], [11, 7, 36], [33, 12, 74], [61, 9, 101], [87, 16, 110], [113, 25, 110], [138, 34, 106], [163, 44, 97], [188, 55, 84], [210, 70, 68], [228, 90, 49], [241, 115, 29], [249, 142, 9], [252, 172, 17], [249, 203, 53], [242, 234, 105], [252, 255, 164]];
+const VIRIDIS = [[68, 1, 84], [72, 24, 106], [71, 45, 123], [66, 64, 134], [59, 82, 139], [51, 99, 141], [44, 114, 142], [38, 130, 142], [33, 145, 140], [31, 160, 136], [40, 174, 128], [63, 188, 115], [94, 201, 98], [132, 212, 75], [173, 220, 48], [216, 226, 25], [253, 231, 37]];
 const stopsRamp = p => x => { const f = Math.min(1, Math.max(0, x)) * (p.length - 1), i = Math.min(p.length - 2, Math.floor(f)); return lerp3(p[i], p[i + 1], f - i); };
 
 // ---------- thermal ----------
@@ -58,14 +63,19 @@ function pins() {   // warm devices, the pool and the people: marks on the pictu
   return out;
 }
 export const roomCentre = r => { const n = r.polygon.length; let x = 0, y = 0; for (const p of r.polygon) { x += p[0]; y += p[1]; } return [x / n, y / n]; };
-let tk = null;
+let tk = null, palName = 'inferno';
+// The surfaces of a heated house in winter are two groups, the cold outside and the warm inside, and the warm devices are far above both. The colour bar gives the lower 35 % of the range the dark
+// 15 % of the palette, so the inside faces (a few kelvin apart) get a wide stretch of it: a wall, a window and a floor differ, and a stove or a radiator is the palest colour. The legend is drawn with this ramp.
+const KNEE = 0.35, KNEE_TO = 0.15, warp = x => (x < KNEE ? x * KNEE_TO / KNEE : KNEE_TO + (x - KNEE) * (1 - KNEE_TO) / (1 - KNEE));
+const THERMAL_PALS = { inferno: stopsRamp(INFERNO), iron: x => TC.palAt('iron', x), grey: x => TC.palAt('grey', x) }, PAL_ORDER = ['inferno', 'iron', 'grey'];
 const thermal = {
   id: 'thermal', label: () => t('Thermal'), tag: 'estimated', unit: () => S.tempUnit(),
   available: needSvc,
   events: ['time', 'weather', 'state', 'svclive', 'statevalues', 'value', 'values', 'thermal', 'units', 'scenario', 'scenery', 'lights'],
-  range: { auto: true, minSpan: 6, skip: m => m.kind === 'outdoor' },
-  ramp: x => TC.palAt(TC.kit() ? TC.kit().palette() : 'iron', x),
-  palette: () => (TC.kit() ? TC.kit().palette() : 'iron'),
+  range: { auto: true, minSpan: 6, skip: m => m.kind === 'outdoor', preset: [-10, 30] },
+  ramp: x => THERMAL_PALS[palName](warp(x)),
+  palette: () => palName,
+  cyclePalette: () => { palName = PAL_ORDER[(PAL_ORDER.indexOf(palName) + 1) % PAL_ORDER.length]; return palName; },
   prepare: kit => { tk = kit; kit.refresh(); },
   valueOf: (m, i) => { const v = tk ? tk.temps()[i] : NaN; return Number.isFinite(v) ? v : null; },
   format: (v, tick) => (v == null ? '--' : S.tempBig(v) + (tick ? '' : ' ' + S.tempUnit())),
@@ -80,7 +90,6 @@ const thermal = {
 };
 
 // ---------- noise ----------
-const NOISE = [0x1a237e, 0x1769d6, 0x12b8d8, 0x66e08a, 0xf1e24a, 0xff8c2a, 0xff2e3d, 0xffe7f0].map(hex);
 let lv = new Map();
 const acRooms = () => (app.acoustics ? app.acoustics.rooms() : []);
 function noiseEmitters() {
@@ -121,7 +130,7 @@ const noise = {
   available: () => (app.acoustics && needSvc() === true ? true : t('needs the room acoustics of the data (2026-12-04 or later)')),
   events: ['acoustics', 'state', 'svclive', 'scenario', 'reset'],
   range: { auto: false, fixed: [20, 80] },
-  stops: NOISE,
+  stops: VIRIDIS,
   prepare: () => { lv = new Map(acRooms().map(r => [r.id, r.levelDbA])); },
   valueOf: m => { const g = roomOfMeta(m); if (!g) return null; const v = lv.get(g); return Number.isFinite(v) ? v : null; },
   format: (v, tick) => (v == null ? '--' : nf(v, tick ? 0 : 1) + (tick ? '' : ' dB(A)')),

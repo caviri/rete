@@ -230,11 +230,14 @@ function bakeRamp(slot, def) {
   for (let i = 0; i < 256; i++) { const c = rampOf(def)(i / 255); d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; }
   slot.ramp.needsUpdate = true;
 }
-const rampOf = def => (typeof def.ramp === 'function' ? def.ramp : x => { const p = def.stops, f = Math.min(1, Math.max(0, x)) * (p.length - 1), i = Math.min(p.length - 2, Math.floor(f)), k = f - i, a = p[i], b = p[i + 1]; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; });
+// A ramp is sampled into a 256 entry lookup (that is what the shader reads, nearest): the legend and colourFor() snap to the same entries, so the pixel on screen is the legend's colour.
+// The palettes are authored in sRGB and the pass shaders write their colours as they are (no conversion), so a palette value is the pixel value.
+const rampFn = def => (typeof def.ramp === 'function' ? def.ramp : x => { const p = def.stops, f = Math.min(1, Math.max(0, x)) * (p.length - 1), i = Math.min(p.length - 2, Math.floor(f)), k = f - i, a = p[i], b = p[i + 1]; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; });
+const rampOf = def => { const f = rampFn(def); return x => f(Math.round(Math.min(1, Math.max(0, x)) * 255) / 255).map(Math.round); };
 export const hex = h => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
 export function colourFor(value, id) {   // the colour a value has in the mode's palette and range (what a floor of that value is painted with)
   const d = defOf(id || V.mode); if (!d) return null; const s = V.slots.find(x => x.mode === d.id); const rg = s ? s.range : rangeOf(d, { vals: new Float32Array(0) });
-  const c = rampOf(d)((value - rg[0]) / Math.max(1e-4, rg[1] - rg[0])); return c.map(Math.round);
+  return rampOf(d)((value - rg[0]) / Math.max(1e-4, rg[1] - rg[0]));
 }
 
 // ---------- the mode and its change ----------
@@ -389,14 +392,15 @@ export function legend() {
   const def = defOf(V.mode); if (!def) return null;
   const slot = V.slots[1], rg = slot.range ? slot.range.slice() : [0, 1];
   const ticks = def.ticks ? def.ticks(rg) : [0, 0.25, 0.5, 0.75, 1].map(f => ({ v: rg[0] + f * (rg[1] - rg[0]) }));
-  const ramp = []; for (let i = 0; i < 64; i++) ramp.push(rampOf(def)(i / 63).map(Math.round));
-  return { mode: def.id, label: def.label(), unit: unitOf(def), tag: def.tag || '', range: rg, auto: !!(def.range && def.range.auto) && !(V.range.lock && V.range.lock.mode === def.id), locked: !!(V.range.lock && V.range.lock.mode === def.id),
+  const ramp = []; for (let i = 0; i < 64; i++) ramp.push(rampOf(def)(i / 63));
+  return { mode: def.id, label: def.label(), unit: unitOf(def), tag: def.tag || '', range: rg, auto: !!(def.range && def.range.auto) && !(V.range.lock && V.range.lock.mode === def.id), locked: !!(V.range.lock && V.range.lock.mode === def.id), preset: def.range && def.range.preset ? def.range.preset.slice() : null, atPreset: !!(V.range.lock && V.range.lock.mode === def.id && V.range.lock.preset),
     ticks: ticks.map(x => ({ value: x.v, text: x.text || (def.format ? def.format(x.v, true) : String(x.v)) })), bands: def.bands ? def.bands() : null, ramp, note: def.note ? def.note() : '', palette: def.palette ? def.palette() : null, noData: t('no model') };
 }
 export function values() { const def = defOf(V.mode); return def && def.rooms ? def.rooms() : []; }
-export function lockRange(on) {
+export function lockRange(on, range) {   // on: lock (true), free (false) or toggle (null); range: [lo, hi] in the mode's unit to fix it there instead of at the current numbers (the mode's `range.preset` is one)
   const def = defOf(V.mode); if (!def) return false; const want = on == null ? !V.range.lock : !!on;
-  V.range.lock = want ? { mode: def.id, range: V.slots[1].range.slice() } : null; V.dirty = true; dispatch('range'); app.requestRender('3d'); return !!V.range.lock;
+  const fixed = want && Array.isArray(range) && range.length === 2 && range[1] > range[0] ? range.slice() : null;
+  V.range.lock = want ? { mode: def.id, range: fixed || V.slots[1].range.slice(), preset: !!fixed } : null; V.dirty = true; dispatch('range'); app.requestRender('3d'); return !!V.range.lock;
 }
 export function setFx(o) { if (o && 'scan' in o) { V.fx.scan = !!o.scan; savePrefs({ fx: { scan: V.fx.scan } }); dispatch('fx'); } return { ...V.fx }; }
 export const fx = () => ({ ...V.fx });
