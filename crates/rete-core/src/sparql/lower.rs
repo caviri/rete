@@ -5,6 +5,7 @@
 
 use super::*;
 
+use super::sparql12::dir_token;
 use crate::bgp::{PatternTerm, TriplePattern};
 use crate::ingest::QuotedTripleSurface;
 use spargebra::algebra::{
@@ -531,7 +532,7 @@ fn build(mut p: &GraphPattern, sel: &mut Select, mut in_where: bool) -> Result<P
                 .iter()
                 .map(|row| {
                     row.iter()
-                        .map(|g| g.as_ref().map(|t| t.to_string()))
+                        .map(|g| g.as_ref().map(|t| dir_token(&t.to_string()).into_owned()))
                         .collect()
                 })
                 .collect();
@@ -840,7 +841,7 @@ fn convert_expr(e: &Expression) -> Result<FExpr, SparqlError> {
     Ok(match e {
         Expression::Variable(v) => FExpr::Var(v.as_str().to_string()),
         Expression::NamedNode(n) => FExpr::Const(n.to_string()),
-        Expression::Literal(l) => FExpr::Const(l.to_string()),
+        Expression::Literal(l) => FExpr::Const(dir_token(&l.to_string()).into_owned()),
         Expression::Equal(l, r) => bin(Op::Eq, l, r)?,
         Expression::Greater(l, r) => bin(Op::Gt, l, r)?,
         Expression::GreaterOrEqual(l, r) => bin(Op::Ge, l, r)?,
@@ -1075,7 +1076,7 @@ fn lower_bgp_built(patterns: &[SpTriplePattern], counter: &mut usize) -> Option<
     fn part(t: &TermPattern, bound: &Names) -> Option<FExpr> {
         match t {
             TermPattern::NamedNode(n) => Some(FExpr::Const(n.to_string())),
-            TermPattern::Literal(l) => Some(FExpr::Const(l.to_string())),
+            TermPattern::Literal(l) => Some(FExpr::Const(dir_token(&l.to_string()).into_owned())),
             TermPattern::Variable(v) => bound
                 .contains(v.as_str())
                 .then(|| FExpr::Var(v.as_str().to_string())),
@@ -1094,7 +1095,7 @@ fn lower_bgp_built(patterns: &[SpTriplePattern], counter: &mut usize) -> Option<
                 .then(|| FExpr::Var(v.as_str().to_string()))?,
         };
         Some(FExpr::Func(
-            Builtin::TripleTerm,
+            Builtin::QuotedToken,
             vec![part(&inner.subject, bound)?, p, part(&inner.object, bound)?],
         ))
     }
@@ -1162,8 +1163,15 @@ fn lower_bgp(patterns: &[SpTriplePattern], counter: &mut usize) -> Plan {
     let mut regular_vars: std::collections::BTreeSet<String> = Default::default();
     for tp in patterns {
         for t in [&tp.subject, &tp.object] {
-            if let TermPattern::Variable(v) = t {
-                regular_vars.insert(v.as_str().to_string());
+            match t {
+                TermPattern::Variable(v) => {
+                    regular_vars.insert(v.as_str().to_string());
+                }
+                // A blank node in a pattern is a variable (see `term_to_pattern`).
+                TermPattern::BlankNode(b) => {
+                    regular_vars.insert(b.to_string());
+                }
+                _ => {}
             }
         }
         if let NamedNodePattern::Variable(v) = &tp.predicate {
@@ -1275,9 +1283,10 @@ impl StarRewrite<'_> {
             TermPattern::NamedNode(n) => self
                 .filters
                 .push(star_same(acc, FExpr::Const(n.to_string()))),
-            TermPattern::Literal(l) => self
-                .filters
-                .push(star_same(acc, FExpr::Const(l.to_string()))),
+            TermPattern::Literal(l) => self.filters.push(star_same(
+                acc,
+                FExpr::Const(dir_token(&l.to_string()).into_owned()),
+            )),
             TermPattern::Variable(v) => self.constrain_var(v.as_str(), acc),
             TermPattern::BlankNode(b) => self.constrain_var(&b.to_string(), acc),
             TermPattern::Triple(nested) => {
@@ -1315,7 +1324,7 @@ impl StarRewrite<'_> {
 fn term_to_pattern(t: &TermPattern) -> PatternTerm {
     match t {
         TermPattern::NamedNode(n) => PatternTerm::Const(n.to_string()),
-        TermPattern::Literal(l) => PatternTerm::Const(l.to_string()),
+        TermPattern::Literal(l) => PatternTerm::Const(dir_token(&l.to_string()).into_owned()),
         // A blank node in a query pattern is a non-distinguished variable (and
         // spargebra uses one as the join var when expanding fixed paths like
         // `a/b`). Its label is stable across occurrences, so it joins correctly.
@@ -1342,7 +1351,7 @@ fn ground_quoted_token(tp: &SpTriplePattern) -> Option<String> {
     fn ground(t: &TermPattern) -> Option<String> {
         match t {
             TermPattern::NamedNode(n) => Some(n.to_string()),
-            TermPattern::Literal(l) => Some(l.to_string()),
+            TermPattern::Literal(l) => Some(dir_token(&l.to_string()).into_owned()),
             TermPattern::Triple(inner) => ground_quoted_token(inner),
             TermPattern::BlankNode(_) | TermPattern::Variable(_) => None,
         }
@@ -1625,7 +1634,7 @@ mod tests {
             panic!("not a join: {:?}", lowered.plan);
         };
         assert!(
-            matches!(&**left, Plan::Extend(v, FExpr::Func(Builtin::TripleTerm, _), _) if v.starts_with("__qt")),
+            matches!(&**left, Plan::Extend(v, FExpr::Func(Builtin::QuotedToken, _), _) if v.starts_with("__qt")),
             "{left:?}"
         );
         assert!(

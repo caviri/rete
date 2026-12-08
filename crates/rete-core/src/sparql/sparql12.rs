@@ -39,6 +39,38 @@ use std::borrow::Cow;
 use super::SparqlError;
 use crate::ingest::QuotedTripleSurface;
 
+/// How a base direction travels through the pinned parser, which reads a
+/// language tag as `[a-z]+(-[a-z0-9]+)*` and so rejects `"x"@ar--rtl`: as the
+/// private-use tag `ar-x-retedir-rtl`. [`lexical`] writes it in the query text and
+/// [`dir_token`] turns it back into `ar--rtl` in the token the engine matches on.
+const DIR_MARK: &str = "-x-retedir-";
+
+/// A term token as the engine compares it: a literal that came through the
+/// parser with a direction marker (`"x"@ar-x-retedir-rtl`) written `"x"@ar--rtl`.
+pub fn dir_token(token: &str) -> Cow<'_, str> {
+    if !token.contains(DIR_MARK) {
+        return Cow::Borrowed(token);
+    }
+    let mut out = String::with_capacity(token.len());
+    let mut rest = token;
+    while let Some(i) = rest.find(DIR_MARK) {
+        let head = &rest[..i];
+        // A language tag: after `"@`, tag characters only up to the marker.
+        let in_tag = head.rfind('@').is_some_and(|a| {
+            a > 0
+                && head.as_bytes()[a - 1] == b'"'
+                && head[a + 1..]
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        });
+        out.push_str(head);
+        out.push_str(if in_tag { "--" } else { DIR_MARK });
+        rest = &rest[i + DIR_MARK.len()..];
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
+}
+
 /// The private IRIs the SPARQL 1.2 functions are spelled as for the pinned
 /// parser, which reads an unknown function name as a call to an IRI.
 pub(super) const FN_LANGDIR: &str = "urn:rete:sparql12:LANGDIR";
@@ -238,7 +270,11 @@ enum Open {
 /// triple `<< … >>` (not `<<( … )>>`), an annotation `{| … |}` or a bare
 /// reifier `s p o ~ r`.
 fn needs_front_end(query: &str) -> bool {
-    if !query.contains("<<") && !query.contains("{|") && !query.contains('~') {
+    if !query.contains("<<")
+        && !query.contains("{|")
+        && !query.contains('~')
+        && !query.contains("!!")
+    {
         return false;
     }
     let b = query.as_bytes();
@@ -258,6 +294,8 @@ fn needs_front_end(query: &str) -> bool {
             b'{' if b.get(i + 1) == Some(&b'|') => return true,
             // A reifier after an object: `s p o ~ r`.
             b'~' => return true,
+            // `!!?x`: SPARQL 1.2 allows a negation of a negation.
+            b'!' if b.get(i + 1) == Some(&b'!') => return true,
             _ => i += utf8_len(Some(b[i])),
         }
     }
@@ -274,13 +312,109 @@ fn front_end(text: &str, update: bool) -> Result<String, SparqlError> {
         let u = parser
             .parse_update(text)
             .map_err(|e| SparqlError::Parse(e.to_string()))?;
-        Ok(u.to_string())
+        Ok(rename_template_blank_nodes(u.to_string()))
     } else {
         let q = parser
             .parse_query(text)
             .map_err(|e| SparqlError::Parse(e.to_string()))?;
-        Ok(restore_select_star(text, q.to_string()))
+        Ok(rename_template_blank_nodes(restore_select_star(
+            text,
+            q.to_string(),
+        )))
     }
+}
+
+/// `CONSTRUCT WHERE { << :a :b :c >> :q ?v }` expands to a template and a
+/// pattern that share the reifier's blank node, and so does `INSERT { << … ~ _:r >> … }
+/// WHERE { << … ~ _:r >> … }`. The pinned parser refuses that (a blank node label
+/// belongs to one place), and they are two things: the pattern's is a variable, the
+/// template's a fresh node per solution. Rename the labels inside every
+/// `CONSTRUCT { }`, `INSERT { }` and `DELETE { }` template (`INSERT DATA` has no
+/// pattern to share with).
+#[cfg(feature = "rdf12-turtle")]
+fn rename_template_blank_nodes(printed: String) -> String {
+    let b = printed.as_bytes();
+    let mut out = String::with_capacity(printed.len() + 16);
+    let mut i = 0;
+    while i < b.len() {
+        if let Some(end) = skip_opaque(&printed, i) {
+            out.push_str(&printed[i..end]);
+            i = end;
+            continue;
+        }
+        let word_start =
+            b[i].is_ascii_alphabetic() && (i == 0 || !b[i - 1].is_ascii_alphanumeric());
+        if word_start {
+            let mut j = i;
+            while j < b.len() && b[j].is_ascii_alphabetic() {
+                j += 1;
+            }
+            let word = &printed[i..j];
+            let mut k = j;
+            while k < b.len() && b[k].is_ascii_whitespace() {
+                k += 1;
+            }
+            let template = ["CONSTRUCT", "INSERT", "DELETE"]
+                .iter()
+                .any(|w| word.eq_ignore_ascii_case(w))
+                && b.get(k) == Some(&b'{');
+            if template {
+                // The matching brace.
+                let (mut depth, mut m) = (0usize, k);
+                while m < b.len() {
+                    if let Some(end) = skip_opaque(&printed, m) {
+                        m = end;
+                        continue;
+                    }
+                    match b[m] {
+                        b'{' => depth += 1,
+                        b'}' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    m += 1;
+                }
+                let tpl = &printed[k..m.min(b.len())];
+                out.push_str(&printed[i..k]);
+                out.push_str(&rename_labels(tpl));
+                i = m.min(b.len());
+                continue;
+            }
+            out.push_str(word);
+            i = j;
+            continue;
+        }
+        let n = utf8_len(Some(b[i]));
+        out.push_str(&printed[i..(i + n).min(b.len())]);
+        i += n;
+    }
+    out
+}
+
+/// `_:x` → `_:tx` outside strings, IRIs and comments.
+#[cfg(feature = "rdf12-turtle")]
+fn rename_labels(tpl: &str) -> String {
+    let tb = tpl.as_bytes();
+    let mut template = String::with_capacity(tpl.len() + 8);
+    let mut k = 0;
+    while k < tb.len() {
+        if let Some(end) = skip_opaque(tpl, k) {
+            template.push_str(&tpl[k..end]);
+            k = end;
+        } else if tb[k] == b'_' && tb.get(k + 1) == Some(&b':') {
+            template.push_str("_:t");
+            k += 2;
+        } else {
+            let n = utf8_len(Some(tb[k]));
+            template.push_str(&tpl[k..(k + n).min(tb.len())]);
+            k += n;
+        }
+    }
+    template
 }
 
 #[cfg(not(feature = "rdf12-turtle"))]
@@ -337,7 +471,12 @@ pub fn spell_triple_terms(text: &str) -> Cow<'_, str> {
 /// The lexical pass both surfaces share: triple terms and the 1.2 functions.
 /// Borrowed when there is nothing to rewrite.
 fn lexical(query: &str) -> Cow<'_, str> {
-    if !query.contains("<<(") && !has_function_candidate(query) {
+    if !query.contains("<<(")
+        && !has_function_candidate(query)
+        && !query.contains("--ltr")
+        && !query.contains("--rtl")
+        && !query.contains("!!")
+    {
         return Cow::Borrowed(query);
     }
     let b = query.as_bytes();
@@ -348,6 +487,22 @@ fn lexical(query: &str) -> Cow<'_, str> {
         if let Some(end) = skip_opaque(query, i) {
             out.push_str(&query[i..end]);
             i = end;
+            // A string followed by `@lang--dir`: the tag the pinned parser reads.
+            if matches!(b[i - 1], b'"' | b'\'') && b.get(i) == Some(&b'@') {
+                let tag_end = (i + 1..b.len())
+                    .find(|&k| !(b[k].is_ascii_alphanumeric() || b[k] == b'-'))
+                    .unwrap_or(b.len());
+                let tag = &query[i..tag_end];
+                match tag.split_once("--") {
+                    Some((lang, dir)) if dir == "ltr" || dir == "rtl" => {
+                        out.push_str(lang);
+                        out.push_str(DIR_MARK);
+                        out.push_str(dir);
+                        i = tag_end;
+                    }
+                    _ => {}
+                }
+            }
             continue;
         }
         match b[i] {
@@ -374,6 +529,29 @@ fn lexical(query: &str) -> Cow<'_, str> {
                 stack.pop();
                 out.push_str(">>");
                 i += 2;
+            }
+            // `!!?x`: the pinned grammar takes one `!` before a primary
+            // expression, so each further `!` wraps the rest in parentheses.
+            b'!' if b.get(i + 1) == Some(&b'!') => {
+                let mut bangs = 0;
+                while b.get(i + bangs) == Some(&b'!') && b.get(i + bangs + 1) != Some(&b'=') {
+                    bangs += 1;
+                }
+                let end = primary_end(query, i + bangs);
+                if bangs < 2 || end == i + bangs {
+                    out.push('!');
+                    i += 1;
+                } else {
+                    let inner = lexical(&query[i + bangs..end]);
+                    for _ in 0..bangs {
+                        out.push_str("!(");
+                    }
+                    out.push_str(&inner);
+                    for _ in 0..bangs {
+                        out.push(')');
+                    }
+                    i = end;
+                }
             }
             c if c.is_ascii_alphabetic() => {
                 // A whole word, so a name like `FOOLANGDIR` is not split.
@@ -402,6 +580,66 @@ fn lexical(query: &str) -> Cow<'_, str> {
         }
     }
     Cow::Owned(out)
+}
+
+/// The end of the primary expression starting at `start` (after any spaces):
+/// a variable, a parenthesised expression, a string, an IRI, or a name or
+/// number with an optional argument list. `start` itself when there is none.
+fn primary_end(query: &str, start: usize) -> usize {
+    let b = query.as_bytes();
+    let mut i = start;
+    while i < b.len() && b[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let balanced = |from: usize| -> usize {
+        // `b[from]` is `(`: the index after its `)`.
+        let (mut depth, mut k) = (0usize, from);
+        while k < b.len() {
+            if let Some(end) = skip_opaque(query, k) {
+                k = end;
+                continue;
+            }
+            match b[k] {
+                b'(' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return k + 1;
+                    }
+                }
+                _ => {}
+            }
+            k += 1;
+        }
+        b.len()
+    };
+    match b.get(i) {
+        Some(b'(') => balanced(i),
+        Some(b'"' | b'\'') | Some(b'<') => skip_opaque(query, i).unwrap_or(start),
+        Some(c)
+            if c.is_ascii_alphanumeric()
+                || matches!(c, b'?' | b'$' | b'_' | b':' | b'.' | b'+' | b'-') =>
+        {
+            let mut k = i + 1;
+            while k < b.len()
+                && (b[k].is_ascii_alphanumeric()
+                    || matches!(b[k], b'_' | b':' | b'-' | b'.' | b'?'))
+            {
+                k += 1;
+            }
+            // A function call: the name, then its arguments.
+            let mut j = k;
+            while j < b.len() && b[j] == b' ' {
+                j += 1;
+            }
+            if b.get(j) == Some(&b'(') {
+                balanced(j)
+            } else {
+                k
+            }
+        }
+        _ => start,
+    }
 }
 
 /// Whether `query` might call one of the SPARQL 1.2 functions (a cheap
@@ -578,6 +816,32 @@ mod tests {
                 "SELECT * { ?s ?p << ?a ?b ?c >> }"
             );
         }
+    }
+
+    #[test]
+    fn directions_and_double_negations_are_spelled_for_the_pinned_parser() {
+        let out = tr(
+            "SELECT * { ?s ?p \"a\"@ar--rtl FILTER(?x = 'b'@en-GB--ltr && !!?y && !!(?z) && ?a != ?b) }",
+            Rdf12,
+        );
+        assert!(out.contains("\"a\"@ar-x-retedir-rtl"), "{out}");
+        assert!(out.contains("@en-gb-x-retedir-ltr"), "{out}");
+        assert!(out.contains("!(!(?y))"), "{out}");
+        assert!(out.contains("!(!(?z))"), "{out}");
+        assert!(out.contains("!(?a = ?b)"), "{out}");
+        // The marker goes back to a direction in the token the engine matches.
+        assert_eq!(dir_token("\"a\"@ar-x-retedir-rtl"), "\"a\"@ar--rtl");
+        assert_eq!(
+            dir_token("<<<s> <p> \"a\"@en-x-retedir-ltr>>"),
+            "<<<s> <p> \"a\"@en--ltr>>"
+        );
+        // ... and only there: not in a lexical form.
+        assert_eq!(dir_token("\"x-x-retedir-y\""), "\"x-x-retedir-y\"");
+        // A language tag with no direction is left alone.
+        assert_eq!(
+            tr("SELECT * { ?s ?p \"a\"@en }", Rdf12),
+            "SELECT * { ?s ?p \"a\"@en }"
+        );
     }
 
     #[test]

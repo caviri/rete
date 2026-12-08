@@ -112,7 +112,7 @@ pub(crate) fn canonical_term(term: &str) -> String {
 ///   an interchange format.
 /// * [`RdfStar`](Self::RdfStar) — `<<s p o>>`, the RDF-star community-group
 ///   surface, which is also rete's storage token and what `oxrdf` 0.2 /
-///   `oxttl` 0.1 — the versions rete itself links — read. Choose it for a
+///   `oxttl` 0.1 — the generation before RDF 1.2 — read. Choose it for a
 ///   consumer on that generation of the stack, or to diff a dump against the
 ///   dictionary term for term.
 ///

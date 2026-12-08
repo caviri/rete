@@ -961,7 +961,7 @@ enum Command {
         ///   is a dump no current tool accepts.
         /// * `rdf-star` — `<<s p o>>`, the RDF-star community-group surface,
         ///   which is also the token rete stores. Read by the oxrdf 0.2 /
-        ///   oxttl 0.1 generation — the versions rete itself links — and by
+        ///   oxttl 0.1 generation — the one before RDF 1.2 — and by
         ///   Jena and GraphDB's RDF-star modes. Choose it for a consumer on
         ///   that stack, or to diff a dump against the dictionary term for
         ///   term.

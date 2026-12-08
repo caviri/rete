@@ -442,7 +442,7 @@ fn instantiate(
     let mut term = |t: &TermPattern| -> Option<String> {
         match t {
             TermPattern::NamedNode(n) => Some(n.to_string()),
-            TermPattern::Literal(l) => Some(l.to_string()),
+            TermPattern::Literal(l) => Some(rete_core::dir_token(&l.to_string()).into_owned()),
             TermPattern::Variable(v) => sol.get(v.as_str()).cloned(),
             TermPattern::BlankNode(b) => Some(
                 minted
@@ -518,7 +518,7 @@ fn graph_pattern_token(g: &GraphNamePattern, sol: &rete_core::Binding) -> Option
 fn ground_term(t: &GroundTermPattern, sol: &rete_core::Binding) -> Option<String> {
     match t {
         GroundTermPattern::NamedNode(n) => Some(n.to_string()),
-        GroundTermPattern::Literal(l) => Some(l.to_string()),
+        GroundTermPattern::Literal(l) => Some(rete_core::dir_token(&l.to_string()).into_owned()),
         GroundTermPattern::Variable(v) => sol.get(v.as_str()).cloned(),
         // RDF-star quoted triple in a ground (DELETE) template.
         GroundTermPattern::Triple(tp) => {
@@ -536,7 +536,7 @@ fn ground_term(t: &GroundTermPattern, sol: &rete_core::Binding) -> Option<String
 fn quoted_term_token(t: &TermPattern, sol: &rete_core::Binding) -> Option<String> {
     match t {
         TermPattern::NamedNode(n) => Some(n.to_string()),
-        TermPattern::Literal(l) => Some(l.to_string()),
+        TermPattern::Literal(l) => Some(rete_core::dir_token(&l.to_string()).into_owned()),
         TermPattern::Variable(v) => sol.get(v.as_str()).cloned(),
         TermPattern::BlankNode(_) => None,
         TermPattern::Triple(tp) => {

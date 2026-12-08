@@ -530,10 +530,24 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
         Builtin::Object => {
             crate::ingest::quoted_triple_parts(&a0()?).map(|(_, _, x)| Arc::from(x.as_str()))
         }
-        Builtin::TripleTerm => {
+        // TRIPLE(s, p, o) is an error unless the subject is an IRI or blank node
+        // and the predicate an IRI (SPARQL 1.2). The internal `QuotedToken`
+        // skips the check; its arguments come from triples that exist, RDF-star
+        // ones with a quoted subject included.
+        Builtin::TripleTerm | Builtin::QuotedToken => {
             let sub = a0()?;
             let pred = args.get(1).and_then(|e| e.value(ctx, b))?;
             let obj = args.get(2).and_then(|e| e.value(ctx, b))?;
+            if f == Builtin::TripleTerm {
+                if sub.starts_with('"') || crate::terms::is_quoted_triple(&sub) {
+                    diag::bad_arg(f, 1, &sub);
+                    return None;
+                }
+                if !is_iri(&pred) || crate::terms::is_quoted_triple(&pred) {
+                    diag::bad_arg(f, 2, &pred);
+                    return None;
+                }
+            }
             Some(Arc::from(format!("<<{sub} {pred} {obj}>>")))
         }
         // STRLEN/UCASE/LCASE/SUBSTR/ENCODE_FOR_URI and the hashes require a STRING
@@ -1359,13 +1373,12 @@ fn func_bool(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<bool> {
         Builtin::IsNumeric => val(0).map(|t| is_numeric_term(&t)),
         // RDF-star: is the argument a quoted triple (`<<s p o>>`)?
         Builtin::IsTriple => val(0).map(|t| crate::terms::is_quoted_triple(&t)),
-        // SPARQL 1.2 hasLANG / hasLANGDIR: whether a literal carries a language
-        // tag / a base direction. A term that is not a literal is an error.
+        // SPARQL 1.2 hasLANG / hasLANGDIR: whether a term is a literal with a
+        // language tag / a base direction; false for any other bound term.
         Builtin::HasLang | Builtin::HasLangDir => {
             let t = val(0)?;
             if !t.starts_with('"') {
-                diag::not_a_literal(f, &t);
-                return None;
+                return Some(false);
             }
             Some(if f == Builtin::HasLang {
                 crate::terms::lang_tag(&t).is_some_and(|l| !l.is_empty())

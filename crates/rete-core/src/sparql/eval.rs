@@ -341,7 +341,7 @@ fn cannot_fail(ctx: &Ctx, expr: &FExpr, certain: &[bool]) -> bool {
     match expr {
         FExpr::Const(_) => true,
         FExpr::Var(v) => ctx.slots.slot(v).is_some_and(|i| certain[i]),
-        FExpr::Func(Builtin::TripleTerm, args) => {
+        FExpr::Func(Builtin::QuotedToken, args) => {
             args.len() == 3 && args.iter().all(|a| cannot_fail(ctx, a, certain))
         }
         _ => false,
@@ -688,7 +688,7 @@ fn row_var(ctx: &Ctx, name: &str, b: &Row) -> Option<String> {
 fn inst_term(ctx: &Ctx, t: &TermPattern, b: &Row) -> Option<String> {
     match t {
         TermPattern::NamedNode(n) => Some(n.to_string()),
-        TermPattern::Literal(l) => Some(l.to_string()),
+        TermPattern::Literal(l) => Some(super::sparql12::dir_token(&l.to_string()).into_owned()),
         TermPattern::BlankNode(bn) => Some(bn.to_string()),
         TermPattern::Variable(v) => row_var(ctx, v.as_str(), b),
         // RDF-star: a quoted triple in a CONSTRUCT template instantiates

@@ -45,7 +45,7 @@ use lower::{lower_pattern, lower_select, parse_query};
 pub use lower::{parse_select, parse_update, query_predicates};
 pub use par_agg::{query_threads, set_query_threads, sharded_queries};
 pub use partition::PartitionPlan;
-pub use sparql12::spell_triple_terms;
+pub use sparql12::{dir_token, spell_triple_terms};
 // Re-exported so the sibling modules' `use super::*` can reach the evaluator
 // (expr's FILTER EXISTS evaluates a sub-plan via `eval_plan_in`).
 pub(crate) use eval::eval_plan_in;
@@ -396,6 +396,11 @@ pub enum Builtin {
     // RDF-star / SPARQL-star: construct + inspect quoted triples (`<<s p o>>`).
     /// `TRIPLE(s, p, o)` → the quoted triple term.
     TripleTerm,
+    /// Internal: `TRIPLE(s, p, o)` without the term-kind checks, and total. The
+    /// lowering of a quoted pattern whose parts are bound by plain patterns
+    /// builds the token it looks up with this; a user's `TRIPLE()` is the checked
+    /// [`TripleTerm`](Self::TripleTerm).
+    QuotedToken,
     /// `isTRIPLE(t)` → whether `t` is a quoted triple (a boolean builtin).
     IsTriple,
     /// `SUBJECT(t)` / `PREDICATE(t)` / `OBJECT(t)` → the component of a quoted triple.

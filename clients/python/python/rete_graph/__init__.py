@@ -106,7 +106,7 @@ class Term:
     """One RDF term from a query solution.
 
     ``kind`` is ``"iri"``, ``"literal"``, ``"bnode"`` or ``"triple"`` (an
-    RDF-star quoted triple, kept in its N-Triples surface form). ``value`` is
+    RDF 1.2 triple term or RDF-star quoted triple, kept in its stored ``<<s p o>>`` form). ``value`` is
     the IRI, the literal's lexical form, the blank-node label, or the quoted
     triple text.
     """

@@ -316,7 +316,7 @@ pub use shacl::{
     ValidationReport, ValidationResult,
 };
 pub use sparql::{
-    eval_query, eval_query_partitioned, eval_query_reasoned, eval_query_with,
+    dir_token, eval_query, eval_query_partitioned, eval_query_reasoned, eval_query_with,
     eval_query_with_warnings, eval_select_communities, eval_select_rows,
     eval_select_rows_streaming, eval_sparql, eval_sparql_reasoned, parse_select, parse_update,
     partition_plan, query_predicates, routed_triple_pattern, spell_triple_terms,

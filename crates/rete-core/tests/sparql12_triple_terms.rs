@@ -220,3 +220,110 @@ fn an_annotation_equals_its_expansion_and_scales() {
     );
     assert_eq!(two, vec!["w2=<http://ex/w0> w=<http://ex/w0>"]);
 }
+
+/// Triple terms are ordinary values: `=`, `sameTerm`, `IN` and `ORDER BY` work on
+/// them, and they sort after IRIs, blank nodes and literals.
+#[test]
+fn triple_terms_compare_and_order_like_other_terms() {
+    let rete = rete();
+    let page = "<<( <http://ex/w> <http://ex/page> \"7\" )>>";
+    let title = "<<( <http://ex/w> <http://ex/title> \"T\" )>>";
+    for cond in [
+        format!("?t = {page}"),
+        format!("sameTerm(?t, {page})"),
+        format!("?t IN ({page}, <http://ex/none>)"),
+        format!("?t != {title}"),
+    ] {
+        let q = format!(
+            "SELECT ?t WHERE {{ <http://ex/snap> <http://ex/inserted> ?t FILTER({cond}) }}"
+        );
+        assert_eq!(
+            col(&rete, &q, "t"),
+            vec!["<<<http://ex/w> <http://ex/page> \"7\">>".to_string()],
+            "{cond}"
+        );
+    }
+    let ordered = |dir: &str| {
+        let q = format!(
+            "SELECT ?x WHERE {{ {{ <http://ex/snap> <http://ex/inserted> ?x }} UNION \
+             {{ <http://ex/a> <http://ex/b> ?x }} UNION {{ BIND(\"lit\" AS ?x) }} }} \
+             ORDER BY {dir}(?x)"
+        );
+        let (_, sols) = eval_sparql(&rete, &q).unwrap();
+        sols.iter().map(|b| b["x"].clone()).collect::<Vec<_>>()
+    };
+    let asc = ordered("ASC");
+    assert_eq!(asc.len(), 4, "{asc:?}");
+    assert_eq!(asc[0], "<http://ex/c>");
+    assert_eq!(asc[1], "\"lit\"");
+    assert!(
+        asc[2].starts_with("<<") && asc[3].starts_with("<<"),
+        "{asc:?}"
+    );
+    assert!(asc[2] < asc[3], "{asc:?}");
+    let desc = ordered("DESC");
+    assert_eq!(desc, asc.iter().rev().cloned().collect::<Vec<_>>());
+}
+
+/// SPARQL 1.2 text the pinned parser does not read as written: a directional
+/// literal in a pattern, a FILTER, VALUES or BIND; `!!`; and `TRIPLE()` refusing
+/// a literal subject or a non-IRI predicate.
+#[test]
+fn query_text_with_directional_literals_negations_and_checked_triple() {
+    let nt = "<http://ex/s> <http://ex/label> \"abc\"@ar--rtl .\n\
+              <http://ex/s> <http://ex/label> \"abc\"@ar .\n";
+    let quads = parse_statements(nt, "nt").unwrap();
+    let (bytes, _) = assemble_dataset(quads, &[]);
+    let rete = Rete::open(&bytes).unwrap();
+    let rows = |q: &str| {
+        eval_sparql(&rete, q)
+            .unwrap_or_else(|e| panic!("{q}: {e}"))
+            .1
+    };
+    let n = |q: &str| rows(q).len();
+    // In a triple pattern, a FILTER, VALUES and BIND.
+    assert_eq!(
+        n("SELECT ?s WHERE { ?s <http://ex/label> \"abc\"@ar--rtl }"),
+        1
+    );
+    assert_eq!(
+        n("SELECT ?l WHERE { ?s <http://ex/label> ?l FILTER(?l = \"abc\"@ar--rtl) }"),
+        1
+    );
+    assert_eq!(
+        n("SELECT ?l WHERE { VALUES ?l { \"abc\"@ar--rtl \"zzz\"@ar--ltr } ?s <http://ex/label> ?l }"),
+        1
+    );
+    let r = rows("SELECT ?v ?d WHERE { BIND(\"x\"@en--ltr AS ?v) BIND(LANGDIR(?v) AS ?d) }");
+    assert_eq!(r[0]["v"], "\"x\"@en--ltr");
+    assert_eq!(r[0]["d"], "\"ltr\"");
+    // The direction is part of the term: the same words with the other
+    // direction, or none, are other terms.
+    assert_eq!(
+        n("SELECT ?s WHERE { ?s <http://ex/label> \"abc\"@ar--ltr }"),
+        0
+    );
+    // `!!`.
+    let r = rows("SELECT ?b WHERE { VALUES ?v { true false } BIND(!!?v AS ?b) }");
+    let mut got: Vec<_> = r.iter().map(|x| x["b"].as_str()).collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            "\"false\"^^<http://www.w3.org/2001/XMLSchema#boolean>",
+            "\"true\"^^<http://www.w3.org/2001/XMLSchema#boolean>"
+        ]
+    );
+    // TRIPLE(): a literal subject or a non-IRI predicate is an error (unbound);
+    // anything may be the object.
+    let bound = |q: &str| rows(q)[0].contains_key("t");
+    assert!(bound(
+        "SELECT ?t WHERE { BIND(TRIPLE(<http://ex/a>, <http://ex/b>, \"c\") AS ?t) }"
+    ));
+    assert!(!bound(
+        "SELECT ?t WHERE { BIND(TRIPLE(\"a\", <http://ex/b>, <http://ex/c>) AS ?t) }"
+    ));
+    assert!(!bound(
+        "SELECT ?t WHERE { BIND(TRIPLE(<http://ex/a>, \"b\", <http://ex/c>) AS ?t) }"
+    ));
+}

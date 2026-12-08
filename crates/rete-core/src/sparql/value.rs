@@ -255,6 +255,31 @@ pub(crate) fn compare_classified(op: Op, a: &str, ca: &Class, b: &str, cb: &Clas
     }
 }
 
+/// Part-by-part equality of two triple-term tokens: `false` as soon as a pair of
+/// parts is unequal, a type error when a pair cannot be compared and none is
+/// unequal.
+fn triple_equals(a: &str, b: &str) -> Option<bool> {
+    let (Some((s1, p1, o1)), Some((s2, p2, o2))) = (
+        crate::ingest::quoted_triple_parts(a),
+        crate::ingest::quoted_triple_parts(b),
+    ) else {
+        return Some(false);
+    };
+    let mut error = false;
+    for (x, y) in [(&s1, &s2), (&p1, &p2), (&o1, &o2)] {
+        match equals(x, &classify(x), y, &classify(y)) {
+            Some(true) => {}
+            Some(false) => return Some(false),
+            None => error = true,
+        }
+    }
+    if error {
+        None
+    } else {
+        Some(true)
+    }
+}
+
 /// RDFterm-equal with the §17.3 value comparisons: `Some(bool)`, or `None` for
 /// a type error (two different literals that cannot be compared).
 fn equals(a: &str, ca: &Class, b: &str, cb: &Class) -> Option<bool> {
@@ -263,10 +288,11 @@ fn equals(a: &str, ca: &Class, b: &str, cb: &Class) -> Option<bool> {
         return Some(!matches!(ca, Num(n) if n.to_f64().is_nan()));
     }
     Some(match (ca, cb) {
+        // Two triple terms are equal when their parts are (SPARQL 1.2): the
+        // object `123` equals `123.0` there as it does outside one.
+        (Triple, Triple) => return triple_equals(a, b),
         // Not the same token, and IRIs / blank nodes are equal only to
-        // themselves. (A quoted triple whose object is an equal-valued but
-        // differently spelled literal is reported unequal: rete keeps the
-        // canonical token, so a triple is identified by it.)
+        // themselves.
         (Iri | Blank | Triple, _) | (_, Iri | Blank | Triple) => false,
         (Lang, Lang) => lexical(a) == lexical(b) && tag(a).eq_ignore_ascii_case(tag(b)),
         (Lang, _) | (_, Lang) => false,
