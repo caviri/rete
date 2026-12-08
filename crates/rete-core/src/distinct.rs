@@ -4,7 +4,7 @@
 //!
 //! The strings go into a set. While the set stays under its share of the
 //! budget the answer comes from the set alone and nothing touches the disk.
-//! When it is full it is emptied into an external sort ([`crate::extsort`]),
+//! When it is full it is emptied into an external sort (`extsort`),
 //! which spills sorted, deduplicated runs to a directory of its own and merges
 //! them at the end, so the count is exact whatever the number of distinct
 //! strings, and memory stays at the budget.
