@@ -18,7 +18,7 @@
 // nearer than the first visible element of the house emits 'feapick'; every other click goes on to the house as before. Section cuts apply to the layer (shared planes).
 import * as THREE from 'three';
 import { app } from './app.js';
-import { t } from './i18n.js';
+import { t, lang, fmtNum } from './i18n.js';
 import { frameDeformed, frameStationsOf, shellNodalAverage } from './fea/fem.js';
 import { frameAxes } from './fea/frame3d.js';
 import { castVisible } from './batch.js';
@@ -248,10 +248,12 @@ export function initFeaView() {
     if (clipped != null) notes.push(Q.unit && Q.unit !== '-' ? t('Colours are clipped at the 99.5th percentile; the largest value is {max} {unit}.', { max: fmt(clipped * Q.f), unit: Q.unit }) : t('Colours are clipped at the 99.5th percentile; the largest value is {max}.', { max: fmt(clipped * Q.f) }));
     if (sc !== 0) notes.push(t('Deformation drawn {scale} times larger than it is.', { scale: fmt(sc) }));
     if (S.opts.diagram && S.meshes.diagram && S.diag) notes.push(t('Diagram {kind}: {len} m of ordinate = {value} {unit}.', { kind: S.opts.diagram, len: '0.8', value: fmt(S.diag.maxAbs * DIAG[S.opts.diagram].f / S.opts.diagramScale), unit: DIAG[S.opts.diagram].unit }));
-    if (S.opts.reactions && S.reactionInfo) notes.push(t('Largest reactions: {list}', { list: S.reactionInfo.top.map(r => fmt(r.kN) + ' kN @ (' + r.x.toFixed(1) + ', ' + r.y.toFixed(1) + ')').join('; ') }));
+    if (S.opts.reactions && S.reactionInfo) notes.push(t('Largest reactions: {list}', { list: S.reactionInfo.top.map(r => fmt(r.kN) + ' kN @ (' + fix(r.x, 1) + (lang === 'en' ? ', ' : '; ') + fix(r.y, 1) + ')').join('; ') }));
     S.legend = { title: Q.title(), unit: Q.unit, min: Q.div ? -hi * Q.f : spec.lo * Q.f, max: spec.hi * Q.f, stops: stopsOf(Q.div ? DIV : SEQ), note: notes.join(' '), diverging: Q.div, quantity: q, setId: S.opts.setId, neutral: NEUTRAL };
   }
-  const fmt = v => (Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : Math.abs(v) >= 0.1 ? v.toFixed(2) : v === 0 ? '0' : v.toPrecision(2));
+  // numbers as the page's language writes them (a decimal comma in Spanish and German); English keeps the plain digits
+  const fix = (v, d) => (lang === 'en' ? v.toFixed(d) : fmtNum(+v.toFixed(d), { minimumFractionDigits: d, maximumFractionDigits: d }));
+  const fmt = v => (Math.abs(v) >= 100 ? fix(v, 0) : Math.abs(v) >= 10 ? fix(v, 1) : Math.abs(v) >= 0.1 ? fix(v, 2) : v === 0 ? '0' : lang === 'en' ? v.toPrecision(2) : fmtNum(+v.toPrecision(2), { maximumSignificantDigits: 2 }));
 
   // ---------- the ghost: the undeformed model as lines ----------
   function buildGhost() {

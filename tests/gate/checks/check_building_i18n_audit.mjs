@@ -41,8 +41,8 @@ const SAME = new Set([
 // words that are the same in the language (a justification per group): units and symbols, file formats, loan words and cognates spelled alike
 const UNITS = "min max kwh kwp kw bytes byte hz db lux era era5 ph rete sparql shacl json csv turtle".split(" ");
 const COGNATES = {
-  es: "zinc editor control error general inspector visible factor redox router global dir sat gases firmware material cable cables detector horizontal solar internet no total radio gas sensor terminal normal real vertical final original color panel plan hobby mono".split(" "),
-  de: "solar signal string substring standby pins firmware editor system zone position ports thermostat ellipse polygon text graph imperial band wind horizontal global test info mix name start status format version detail details element material filter display server router video alarm bus panel pool garage balkon rete".split(" "),
+  es: "axial zinc editor control error general inspector visible factor redox router global dir sat gases firmware material cable cables detector horizontal solar internet no total radio gas sensor terminal normal real vertical final original color panel plan hobby mono".split(" "),
+  de: "solar signal string substring standby pins firmware editor system zone position ports thermostat ellipse polygon text graph imperial band wind horizontal global test info mix name start status format version detail details element material filter display server router video alarm bus panel pool garage balkon rete symbol parameter index simulation".split(" "),
 };
 // a terminal usage line ("download current|house|services|weather") is the command's own syntax and stays English
 const sameOk = (k, l) => { const w = k.replace(/\{\w+\}/g, " ").toLowerCase().match(/\p{L}{2,}/gu) || []; return SAME.has(k) || SAME.has(k.replace(/[.…:]+$/, "")) || !w.some((x) => x.length >= 3 && !UNITS.includes(x)) || /^[\p{Lu}\d\s+.\-/_·:]+$/u.test(k) || (k.includes("|") && /^[a-z]/.test(k)) || w.every((x) => UNITS.includes(x) || (COGNATES[l] || []).includes(x) || x.length < 3); };
@@ -51,6 +51,7 @@ const sameOk = (k, l) => { const w = k.replace(/\{\w+\}/g, " ").toLowerCase().ma
 const UNTRANSLATED_OK = new Set([
   "about.js: FZK-Haus", "inspector.js: FZK-Haus", "scenario-editor.js: Turtle",   // brand and format names
   "menus.js: Enter",   // the Enter key cap: written like that on most keyboards
+  "bridges-tools.js: No thermal bridge has been run yet. Call run_bridge.", "wind-tools.js: No wind simulation has been run. Call run_wind.",   // WebMCP tool results are English by design (README, "Add a WebMCP tool")
 ]);
 // whole-line patterns of S5 that are code or CSS and never text
 const CODE_LINE = /^\s*(?:\.|#|@media|@keyframes|const |let |var |import |export |if |for |return )/;
@@ -151,6 +152,7 @@ const CORE = ["en", "es", "de"];
 if (!ONLY_STATIC) {
   const { launchBrowser } = await import("./_browser.mjs");
   const { routeFzkData, FZK_ARGS } = await import("./_fzk_data.mjs");
+  const { installAnalysisDriver } = await import("./_analysis_panes.mjs");
   let inventory = null;
   try { inventory = JSON.parse(await readFile(join(CACHE, "tr-names-inventory.json"), "utf8")); } catch { /* the other agent's list is not there yet */ }
   const flat = (o, out = []) => { if (typeof o === "string") out.push(o); else if (Array.isArray(o)) o.forEach((x) => flat(x, out)); else if (o && typeof o === "object") Object.values(o).forEach((x) => flat(x, out)); return out; };
@@ -232,6 +234,8 @@ if (!ONLY_STATIC) {
       A.clearSelection && A.clearSelection();
       if (window.reteBuildingTools) for (const [n, a] of [["get_basement", {}], ["get_reservoir", {}], ["get_pool_drain", {}]]) { cur = "webmcp:" + n; try { const r = await window.reteBuildingTools.call(n, a), strs = []; const walkR = (o, k, d) => { if (d > 8 || o == null) return; if (typeof o === "string") { if (!/^(id|thing|tool|kind|state|unit|tag|route|goal|storey|material|system|type)$/.test(k) && !/Id$/.test(k)) strs.push(o); } else if (typeof o === "object") for (const [kk, v] of Object.entries(o)) walkR(v, kk, d + 1); }; walkR(r, "", 0); putText(strs); } catch (e) { (out.errors ||= new Set()).add(n + " " + String(e).slice(0, 80)); } }
     }
+    // the analysis panes with a result in them (Structure with its legend, Bridges, Wind with its tables, Equations with one open, the analysis properties of a material): desktop only, the text is the same on a phone
+    if (!phone && window.__driveAnalysis) { try { await window.__driveAnalysis(surf); } catch (e) { (out.errors ||= new Set()).add("analysis: " + String(e).slice(0, 160)); } }
     // context menu: wall, door, device, garden item, terrain
     if (A.contextMenu) {
       const tryCtx = async (name, target) => surf("context:" + name, async () => { A.contextMenu.open(320, 300, target); await sleep(300); }, 100);
@@ -289,17 +293,18 @@ if (!ONLY_STATIC) {
   });
 
   const norm = (s) => s.replace(/\s+/g, " ").trim();
-  const isNoise = (s) => !/\p{L}{3}/u.test(s.replace(/\{\w+\}/g, "")) || /^[\w.+-]+@[\w.-]+$/.test(s) || /^(https?:\/\/|\/|#|\.)/.test(s) || /^[\w.\-/]+\.(js|json|rete|css|html|ttl|nt|csv|png)$/i.test(s) || /^[A-Z]{2,}[\w-]*$/.test(s) || /^[\d\s.,:;%°²³/+\-×·µΩ]+[\p{L}/²³°%µΩ.]{0,6}$/u.test(s);
+  const isNoise = (s) => !/\p{L}{3}/u.test(s.replace(/\{\w+\}/g, "")) || /^[\w.+-]+@[\w.-]+$/.test(s) || /^(https?:\/\/|\/|#|\.)/.test(s) || /^[\w.\-/]+\.(js|json|rete|css|html|ttl|nt|csv|png)( \(\d+\))?$/i.test(s) || /^[A-Z]{2,}[\w-]*$/.test(s) || /^[\d\s.,:;%°²³/+\-×·µΩ]+[\p{L}/²³°%µΩ.]{0,6}$/u.test(s);
   const verdict = (lang, s, names, nameWords, surface) => {
     if (isNoise(s) || names.has(s)) return null;
     if (/^[a-z]+(_[a-z0-9]+)+$/.test(s)) return null;   // a WebMCP tool name: English by design
+    if (/\\[A-Za-z,;:!]/.test(s)) return null;   // the LaTeX source of a formula (the annotation of its MathML) is code, written with a decimal point in every language
     if (surface === "terminal-help" && (/^[a-z][a-z0-9-]*$/.test(s) || /[|<]/.test(s))) return null;   // a terminal command and its usage line are code
     // WebMCP tool descriptions (the "WebMCP tools" section of About) are English by design: agents read them; the section's own texts are covered by the static part
     if (surface === "about:webmcp") return null;
     const toks = (s.toLowerCase().match(/\p{L}{3,}/gu) || []).filter((w) => !nameWords.has(w));
     if (!toks.length) return null;   // only names and words of the data: the data owns it
     // a number with a decimal point where the language writes a comma. Not: a thousands group (1.400, 60.496), a version or standard (1.4404, CC0-1.0), a cable size (3×2.5), an address, a file name
-    if (lang !== "en") { const rest = s.replace(/\b\d{1,3}(\.\d{3})+(?![\d.])/g, " ").replace(/\b1\.4\d{3}\b/g, " "); if (/(^|[^\d.\w×-])\d+\.\d{1,4}(?![\d.]|\w)/.test(rest) && !/https?:|\.\w{2,4}\b|\bv\d|\d\.\d+\.\d/.test(rest.replace(/\d+\.\d+/g, ""))) return "decimal point"; }
+    if (lang !== "en") { const rest = s.replace(/\b(?:table|tabla|Tabelle|clause|apartado|Abschnitt)\s+\d+(?:\.\d+)+/gi, " ").replace(/\b\d{1,3}(\.\d{3})+(?![\d.])/g, " ").replace(/\b1\.4\d{3}\b/g, " "); if (/(^|[^\d.\w×-])\d+\.\d{1,4}(?![\d.]|\w)/.test(rest) && !/https?:|\.\w{2,4}\b|\bv\d|\d\.\d+\.\d/.test(rest.replace(/\d+\.\d+/g, ""))) return "decimal point"; }
     if (lang === "en") {
       if ((s.match(/\p{L}+/gu) || []).some((w) => /[ñ¿¡äöüßÄÖÜáéíóúÁÉÍÓÚ]/.test(w) && !nameWords.has(w.toLowerCase()))) return "Spanish/German characters";
       if ((esVals.has(s) && !(s in all.es)) || (deVals.has(s) && !(s in all.de))) return "equals a translation";
@@ -310,7 +315,7 @@ if (!ONLY_STATIC) {
     if (s in tr && tr[s] !== s && !sameOk(s, lang)) return "equals English source (translation: " + tr[s].slice(0, 40) + ")";
     const eo = EN_ONLY[lang];
     if (toks.length >= 2 && toks.every((w) => eo.has(w) || NEUTRAL.has(w)) && toks.some((w) => eo.has(w))) return "English words";
-    if (toks.length === 1 && toks[0].length >= 5 && eo.has(toks[0])) return "English word";
+    if (toks.length === 1 && toks[0].length >= 5 && eo.has(toks[0]) && !(COGNATES[lang] || []).includes(toks[0])) return "English word";
     return null;
   };
 
@@ -321,11 +326,12 @@ if (!ONLY_STATIC) {
       const mdl = await model(page), names = new Set([...mdl.names, ...invNames]), dataWords = new Set([...mdl.words, ...invNames.flatMap((n) => n.toLowerCase().match(/\p{L}{3,}/gu) || [])]);
       const nameWords = dataWords;
       let surf;
+      if (!phone) await page.evaluate(installAnalysisDriver);
       try { surf = await surfaces(page, phone); } catch (e) { fails.push(`${tag}: surfaces failed: ${String(e).slice(0, 200)}`); surf = {}; }
       const bucket = findings[lang];
       let n = 0;
       for (const [sf, list] of Object.entries(surf)) {
-        if (sf === "errors") { for (const e of list) notes[tag + " enumeration"] = (notes[tag + " enumeration"] || []).concat(e); continue; }
+        if (sf === "errors") { for (const e of list) { notes[tag + " enumeration"] = (notes[tag + " enumeration"] || []).concat(e); if (/^analysis/.test(e)) fails.push(`${tag}: the analysis panes could not be driven: ${e}`); } continue; }
         for (const s0 of list) { const s = norm(s0); n++; const v = verdict(lang, s, names, nameWords, sf.replace(/^phone:/, "")); if (v) add(bucket, (phone ? "phone:" : "") + sf, `${v}: ${s.slice(0, 140)}`); }
       }
       await writeFile(join(CACHE, "tr-ui-texts-" + tag.replace("@", "-") + ".json"), JSON.stringify(surf));

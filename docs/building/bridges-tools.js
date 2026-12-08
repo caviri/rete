@@ -1,5 +1,5 @@
 // WebMCP tools of the thermal bridge analysis: list_bridges, run_bridge, bridge_results. Small on purpose: this module is loaded at boot and loads the analysis (bridges-run.js,
-// bridges-model.js, the FEA worker) only when a tool is called. Registered once, at boot (initBridgesBoot, called by shell-init.js) or when the pane opens. Answers are JSON of a few KB,
+// bridges-model.js, the FEA worker) only when a tool is called. Listed with the page's other tools by webmcp-modules.js (delegatedTools), at boot. Answers are JSON of a few KB,
 // in English, errors say what to do. Everything is SIMULATED: 2D steady conduction, for illustration, not a building physics design check.
 import { app } from './app.js';
 
@@ -34,14 +34,3 @@ export function bridgesTools() {
   ];
 }
 
-let registered = false;
-export function registerBridgesTools() {
-  if (registered) return; registered = true;
-  import('./webmcp.js').then(W => W.addTools(bridgesTools())).catch(e => { registered = false; console.warn('[building] the thermal bridge tools did not register', e && e.message); });
-}
-// at boot: once WebMCP is up (shell-init.js)
-export function initBridgesBoot() {
-  let done = false;
-  const go = () => { if (done) return; done = true; document.removeEventListener('rete:webmcp', go); registerBridgesTools(); };
-  if (window.reteBuildingTools) go(); else document.addEventListener('rete:webmcp', go);
-}

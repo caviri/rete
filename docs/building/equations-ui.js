@@ -4,6 +4,7 @@
 // share a quantity kind. The data layer is equations-core.js (app.equations); this file is only the pane. Opened the first time the pane opens; called again on every opening.
 import { app } from './app.js';
 import { t } from './i18n.js';
+import { sourceText } from './source-text.js';
 import { equations as E, symbolNode, mathNode, valueText } from './equations-core.js';
 import { runSparql, toResult, currentSelection } from './queries.js';
 
@@ -119,7 +120,7 @@ function buildBody(e, item) {
   if (e.checkOnly) box.append(h('p', 'note', t('A textbook formula the page uses only to check a result.')));
   const meta = h('div', 'eq-meta'); meta.append(h('b', '', t('Model family') + ': '), document.createTextNode(e.domainLabel || '—')); box.append(meta);
   const impl = h('div', 'eq-meta'); impl.append(h('b', '', t('Implemented in') + ': ')); { const c = h('code', 'eq-impl', e.implementedIn); c.dataset.impl = e.implementedIn; impl.append(c); } box.append(impl);   // file names are shown with a non-breaking hyphen so the page text carries no raw data id (check_building_i18n)
-  const src = h('div', 'eq-meta'); src.append(h('b', '', t('Source') + ': '), document.createTextNode(e.source || t('none given: the formula is what the code computes'))); box.append(src);
+  const src = h('div', 'eq-meta'); src.append(h('b', '', t('Source') + ': '), document.createTextNode(e.source ? sourceText(e.source) : t('none given: the formula is what the code computes'))); box.append(src);
   const act = h('div', 'eq-actions'), cp = h('button', 'btn eq-copy', t('Copy LaTeX')); cp.type = 'button'; cp.onclick = () => copy(e.latex, cp);
   const rf = h('button', 'btn eq-refresh', t('Refresh values')); rf.type = 'button'; rf.onclick = () => fillValues(e, box);
   act.append(cp, rf); box.append(act, Object.assign(h('div', 'eq-latex'), { textContent: e.latex }));

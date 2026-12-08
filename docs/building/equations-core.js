@@ -23,9 +23,13 @@ import { contentToPresentation, identifiersOf } from './fea/mathml.js';
 
 const AN = NS.an, EQN = NS.eqn, local = s => String(s || '').replace(/^.*[#/]/, '');
 const pickLang = m => (m ? (m[lang] ?? m.en ?? Object.values(m)[0] ?? '') : '');
-const words = s => local(s).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/-PER-/g, ' per ').replace(/-/g, ' ');
-const UNITS = { PA: 'Pa', MegaPA: 'MPa', GigaPA: 'GPa', KiloPA: 'kPa', M: 'm', M2: 'm2', M3: 'm3', MilliM: 'mm', N: 'N', KiloN: 'kN', 'N-M': 'N m', 'KiloN-M': 'kN m', 'W-PER-M-K': 'W/(m K)', 'W-PER-M2-K': 'W/(m2 K)', 'M2-K-PER-W': 'm2 K/W', 'W-PER-M2': 'W/m2', W: 'W', KiloW: 'kW', K: 'K', DEG_C: 'degC', UNITLESS: '1', 'KiloGM-PER-M3': 'kg/m3', 'N-PER-M2': 'N/m2', 'N-PER-M': 'N/m', 'N-M-PER-M': 'N m/m', 'KiloN-M-PER-M': 'kN m/m', 'KiloN-PER-M3': 'kN/m3', 'N-PER-M3': 'N/m3', S: 's', 'M-PER-SEC': 'm/s', 'M-PER-SEC2': 'm/s2', 'J-PER-KiloGM-K': 'J/(kg K)', KiloGM: 'kg', HZ: 'Hz', DEG: 'deg', RAD: 'rad', 'W-PER-M': 'W/m', 'KiloGM-PER-M2': 'kg/m2', PerMetre: '1/m', MetrePerSecondSquared: 'm/s2' };
-export const unitText = u => (u == null ? '' : UNITS[u] ?? local(u).replace(/-PER-/g, '/').replace(/-/g, ' '));
+const KIND_KEY = { Width: 'Width (quantity)', Time: 'Time (quantity)', Irradiance: 'Irradiance (quantity)' };   // the English word means something else in another pack
+const words = s => { const w = local(s).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/-PER-/g, ' per ').replace(/-/g, ' '); return lang === 'en' ? w : t(KIND_KEY[w] || w); };   // the QUDT names of quantity kinds are keys of i18n/equations.js
+const UNITS = { PA: 'Pa', MegaPA: 'MPa', GigaPA: 'GPa', KiloPA: 'kPa', M: 'm', M2: 'm2', M3: 'm3', MilliM: 'mm', N: 'N', KiloN: 'kN', 'N-M': 'N m', 'KiloN-M': 'kN m', 'W-PER-M-K': 'W/(m K)', 'W-PER-M2-K': 'W/(m2 K)', 'M2-K-PER-W': 'm2 K/W', 'W-PER-M2': 'W/m2', W: 'W', KiloW: 'kW', K: 'K', DEG_C: 'degC', UNITLESS: '1', 'KiloGM-PER-M3': 'kg/m3', 'N-PER-M2': 'N/m2', 'N-PER-M': 'N/m', 'N-M-PER-M': 'N m/m', 'KiloN-M-PER-M': 'kN m/m', 'KiloN-PER-M3': 'kN/m3', 'N-PER-M3': 'N/m3', S: 's', 'M-PER-SEC': 'm/s', 'M-PER-SEC2': 'm/s2', 'J-PER-KiloGM-K': 'J/(kg K)', KiloGM: 'kg', HZ: 'Hz', DEG: 'deg', RAD: 'rad', 'W-PER-M': 'W/m', 'KiloGM-PER-M2': 'kg/m2', PerMetre: '1/m', MetrePerSecondSquared: 'm/s2', EuroPerKilowattHour: '€/kWh' };
+const TOK = { KiloGM: 'kg', GM: 'g', KiloW: 'kW', W: 'W', HR: 'h', SEC: 's', SEC2: 's2', MIN: 'min', DAY: 'd', M: 'm', M2: 'm2', M3: 'm3', M4: 'm4', CentiM: 'cm', MilliM: 'mm', MilliSEC: 'ms', MilliV: 'mV', V: 'V', A: 'A', K: 'K', J: 'J', KiloJ: 'kJ', L: 'l', N: 'N', KiloN: 'kN', PA: 'Pa', KiloPA: 'kPa', MegaPA: 'MPa', RAD: 'rad', DEG: 'deg', PERCENT: '%', PPM: 'ppm', BAR: 'bar', DeciB: 'dB' };
+const unitSide = x => x.split('-').map(k => TOK[k] ?? k).join(' ');
+export const unitText = u => { if (u == null) return ''; if (UNITS[u] !== undefined) return UNITS[u]; const l = local(u), [n, d] = l.split('-PER-'); return d == null ? unitSide(l) : (n ? unitSide(n) : '1') + '/' + (/[ ]/.test(unitSide(d)) ? '(' + unitSide(d) + ')' : unitSide(d)); };
+export const fmtUi = v => (lang === 'en' || typeof v !== 'number' || !Number.isFinite(v) ? fmt(v) : fmt(v).replace('.', ','));
 export const fmt = v => { if (typeof v !== 'number' || !Number.isFinite(v)) return String(v); const a = Math.abs(v); if (a !== 0 && (a >= 1e6 || a < 1e-3)) return v.toExponential(3).replace(/\.?0+e/, 'e').replace('e+', 'e'); return String(+v.toPrecision(5)); };
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -141,11 +145,12 @@ export async function resolve(sym, context) {
 }
 // the sentence a card or a table shows for a resolved value
 export function valueText(sym, r, given) {
-  if (given != null) return '= ' + (typeof given === 'number' ? fmt(given) : given) + (sym.unit && unitText(local(sym.unit)) !== '1' ? ' ' + unitText(local(sym.unit)) : '') + ' (' + t('given') + ')';
+  if (given != null) return '= ' + (typeof given === 'number' ? fmtUi(given) : given) + (sym.unit && unitText(local(sym.unit)) !== '1' ? ' ' + unitText(local(sym.unit)) : '') + ' (' + t('given') + ')';
   if (!r) return '';
-  if (r.kind === 'fixed') return '= ' + r.text + ' (' + t('constant of the code') + ')';
-  if (r.kind === 'value') return '= ' + r.text + (r.scoped === false ? ' (' + t('in the graph') + ': ' + local(r.property) + ')' : ' (' + local(r.property) + ')');
-  if (r.kind === 'range') return (r.scoped ? '' : t('in the graph') + ' ') + r.text + ' (' + t('{n} values of {p}', { n: r.n, p: local(r.property) }) + ')';
+  const us = r.unit && r.unit !== '1' ? ' ' + r.unit : '', one = typeof r.value === 'number' ? fmtUi(r.value) + us : r.text, many = typeof r.min === 'number' ? (r.min === r.max ? fmtUi(r.min) : fmtUi(r.min) + ' – ' + fmtUi(r.max)) + us : r.text;
+  if (r.kind === 'fixed') return '= ' + (typeof r.value === 'number' ? fmtUi(r.value) + us : r.text) + ' (' + t('constant of the code') + ')';
+  if (r.kind === 'value') return '= ' + one + (r.scoped === false ? ' (' + t('in the graph') + ': ' + local(r.property) + ')' : ' (' + local(r.property) + ')');
+  if (r.kind === 'range') return (r.scoped ? '' : t('in the graph') + ' ') + many + ' (' + t('{n} values of {p}', { n: r.n, p: local(r.property) }) + ')';
   return r.property ? t('property {p}: no value in the graph yet', { p: local(r.property) }) : '';
 }
 

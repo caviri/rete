@@ -3,10 +3,10 @@
 // SIMULATED: 2D steady conduction, for illustration, not a building physics design check. The model is bridges-model.js, the service bridges-run.js, the drawing bridges-paint.js.
 import { app } from './app.js';
 import { t, L, fmtNum } from './i18n.js';
-import { esc } from './shared.js';
+import { esc, nx } from './shared.js';
+import { thingName, dn } from './queries.js';
 import { paintField, sampleAt, range, cssGradient } from './bridges-paint.js';
 import * as B from './bridges-run.js';
-import { registerBridgesTools } from './bridges-tools.js';
 
 const STYLE = `
 .br-secs{display:flex;flex-direction:column;gap:4px;margin:4px 0}
@@ -40,10 +40,12 @@ const note = id => ({
   window: t('A plan section through the jamb of a window at mid height: wall, timber frame and the edge of the glazing.'),
   cellar: t('The cellar wall meeting the cellar floor slab on its blinding, with a block of soil outside and below.'),
 })[id];
+// the wall a section is cut through: a wall of the house by the name of its language, a wall of the cellar by its own labels
+const wallName = w => (w.wallLabels ? L(w.wallLabels) : dn('houseElements', w.wall, w.wall));
 const cutText = s => {
   const w = s.plane.where || {};
-  if (s.id === 'window') return t('Cut at z = {z} m through the south wall ({wall}) at the jamb of {window} (x = {x} m); axes: u across the wall from outside to inside, v along the wall.', { z: f(w.z, 2), wall: w.wall, window: w.window, x: f(w.x, 2) });
-  return t('Cut at x = {x} m through the south wall ({wall}), from z = {z0} to {z1} m; axes: u across the wall from outside to inside, v up.', { x: f(w.x, 2), wall: w.wall, z0: f(w.zFrom, 2), z1: f(w.zTo, 2) });
+  if (s.id === 'window') return t('Cut at z = {z} m through the south wall ({wall}) at the jamb of {window} (x = {x} m); axes: u across the wall from outside to inside, v along the wall.', { z: f(w.z, 2), wall: wallName(w), window: dn('houseElements', w.window, w.window), x: f(w.x, 2) });
+  return t('Cut at x = {x} m through the south wall ({wall}), from z = {z0} to {z1} m; axes: u across the wall from outside to inside, v up.', { x: f(w.x, 2), wall: wallName(w), z0: f(w.zFrom, 2), z1: f(w.zTo, 2) });
 };
 const tempLabel = k => ({ Ti: t('Indoor temperature (°C)'), Te: t('Outdoor temperature (°C)'), Tc: t('Cellar air temperature (°C, assumed)'), Tg: t('Ground temperature (°C, assumed)') })[k];
 const stageLabel = s => ({ mesh: t('building the grid'), solve: t('solving'), surface: t('surface temperature'), done: t('done'), prepare: t('building the grid') })[s] || s;
@@ -56,12 +58,11 @@ const $ = id => body.querySelector('#' + id);
 export async function openBridgesPane(el) {
   if (!el || el.dataset.ready) return; el.dataset.ready = '1'; body = el; css();
   try { await B.ready(); } catch (e) { el.innerHTML = `<p class="note">${esc(t('The thermal bridges need the services data (materials and basement).'))}</p>`; el.dataset.ready = ''; console.warn('[building] bridges', e && e.message); return; }
-  registerBridgesTools();
   secs = B.sections();
   body.innerHTML = `
     <p class="note" id="brHonest"><b>${esc(t('Simulated: 2D steady conduction, for illustration, not a building physics design check.'))}</b> ${esc(t('It leaves out 3D corners, moisture, thermal mass, convection in cavities and radiation in cavities.'))}</p>
-    <details class="sec" open><summary>${esc(t('Section'))}</summary><div class="sec-b">
-      <div class="br-secs" id="brList" role="group" aria-label="${esc(t('Section'))}"></div>
+    <details class="sec" open><summary>${esc(t('Detail section'))}</summary><div class="sec-b">
+      <div class="br-secs" id="brList" role="group" aria-label="${esc(t('Detail section'))}"></div>
       <p class="note" id="brNote"></p>
       <p class="note" id="brCut"></p>
       <p class="note" id="brIdeal"></p>
@@ -120,7 +121,7 @@ function renderAll() {
   const s = secs.find(x => x.id === cur), p = B.params();
   for (const b of $('brList').children) b.setAttribute('aria-pressed', String(b.dataset.id === cur));
   $('brNote').textContent = note(cur); $('brCut').textContent = cutText(s);
-  $('brIdeal').textContent = t('Idealises: {elements}.', { elements: s.idealises.map(e => e.label).join(', ') });
+  $('brIdeal').textContent = t('Idealises: {elements}.', { elements: s.idealises.map(e => (e.labels ? L(e.labels) : thingName(e.iri.slice(e.iri.lastIndexOf('/') + 1), e.label))).join(', ') });
   $('brIdeal').title = s.idealises.map(e => e.iri).join('\n');
   $('brInputs').innerHTML = ['Ti', 'Te', 'Tc', 'Tg'].filter(k => s.temps.includes(k)).map(k => `<div class="row"><span>${esc(tempLabel(k))}</span><input type="number" class="br-num" data-k="${k}" step="0.5" value="${p[k]}" aria-label="${esc(tempLabel(k))}"></div>`).join('')
     + `<p class="note">${esc(t('Indoor and outdoor start at the page\'s values: 20 °C in a typical room and the outdoor temperature of the weather, or the design temperature of the data.'))}</p>`;
@@ -161,14 +162,14 @@ function renderResults() {
       ${row('cons', t('Conservation error'), r.conservationError, 3, '-', '')}
     </tbody></table></div>
     ${r.fRsiApplies ? `<p class="note">${esc(t('fRsi uses the inner film of the film table for surface temperatures (0.25 m²K/W) and is an indicator only: it is not a mould or condensation assessment. The threshold {thr} is a typical value you can change.', { thr: f(thr, 2) }))}</p>` : `<p class="note">${esc(t('The temperature factor is not given here: the cellar is not a heated room.'))}</p>`}
-    <p class="note">${esc(t('Plain wall check: the heat flow of the plain wall section gives {a} W/(m²·K), the page shows {b} (relative difference {e}).', { a: f(U.uFlow, 6), b: f(U.uPage, 6), e: U.relError.toExponential(1) }))}</p>
+    <p class="note">${esc(t('Plain wall check: the heat flow of the plain wall section gives {a} W/(m²·K), the page shows {b} (relative difference {e}).', { a: f(U.uFlow, 6), b: f(U.uPage, 6), e: nx(U.relError) }))}</p>
     <div class="br-scroll"><table class="br-tbl"><thead><tr><th>${esc(t('Plain part'))}</th><th>U (${unit.U})</th><th>l (m)</th></tr></thead><tbody>${r.comps.map(c => `<tr data-comp="${esc(c.id)}"><td>${esc(compName(c))}</td><td class="num">${f(c.U, 4)}</td><td class="num">${f(c.l, 3)}</td></tr>`).join('')}</tbody></table></div>
     <p class="note">${esc(t('ψ = L2D − Σ U·l·(Ti − Tj)/(Ti − Te) over the plain parts, with internal lengths; Tj is the temperature on the other side of the part. With one indoor and one outdoor temperature the factor is 1 (EN ISO 10211).'))}</p>
     <p class="note"><small>${esc(t('Input hash {hash}; solver {solver}.', { hash: r.hash, solver: 'heat2d.js' }))}</small></p>`;
   const rg = range(r); $('brLo').textContent = f(rg.lo, 1); $('brHi').textContent = f(rg.hi, 1); $('brLeg').hidden = false;
   stale();
 }
-const compName = c => ({ wall: t('Exterior wall'), floor: t('Floor'), frame: t('Window frame'), glazing: t('Glazing') })[c.id] || c.label;
+const compName = c => t(c.label);
 
 function draw() {
   const cv = $('brCv'), r = B.last(cur); if (!cv) return;

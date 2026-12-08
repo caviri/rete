@@ -3,7 +3,7 @@
 // is fea-view.js (a layer, off by default). Everything is SIMULATED: linear small-strain statics for illustration, not a structural design check (README "Structure (FEA)").
 import { app } from './app.js';
 import { t, L } from './i18n.js';
-import { esc, nf } from './shared.js';
+import { esc, nf, nx } from './shared.js';
 
 const kN = v => nf(v / 1000, Math.abs(v) < 1e4 ? 2 : 1), mm = v => nf(v * 1000, Math.abs(v) < 0.01 ? 2 : 1), pc = v => (Number.isFinite(v) ? nf(v * 100, v < 0.1 ? 1 : 0) + ' %' : '-'), mpa = v => nf(v / 1e6, 2);
 const q = (root, id) => root.querySelector('#' + id);
@@ -96,10 +96,10 @@ function build(body) {
     const top = sm.members.filter(x => Number.isFinite(x.utilisation)).sort((a, b) => b.utilisation - a.utilisation).slice(0, 8), plates = sm.plates;
     const maxD = set.maxDisp, ck = r.checks, sup = sm.supports;
     box.innerHTML = `
-      <div class="kv"><b>${esc(t('Status'))}</b> <span class="chip ${r.status === 'verified' ? 'ok' : 'warn'}">${esc(r.status === 'verified' ? t('verified') : t('unverified'))}</span> ${esc(t('equilibrium error {e}, residual {r}, strain energy against work {w}', { e: ck.equilibriumError.toExponential(1), r: ck.residual.toExponential(1), w: ck.energyError.toExponential(1) }))}</div>
+      <div class="kv"><b>${esc(t('Status'))}</b> <span class="chip ${r.status === 'verified' ? 'ok' : 'warn'}">${esc(r.status === 'verified' ? t('verified') : t('unverified'))}</span> ${esc(t('equilibrium error {e}, residual {r}, strain energy against work {w}', { e: nx(ck.equilibriumError), r: nx(ck.residual), w: nx(ck.energyError) }))}</div>
       <div class="kv"><b>${esc(t('Largest displacement'))}</b> ${mm(maxD.value)} mm ${esc(t('at ({x}, {y}, {z}) m', { x: nf(maxD.x, 1), y: nf(maxD.y, 1), z: nf(maxD.z, 1) }))}</div>
-      <div class="kv"><b>${esc(t('Applied load and reactions'))}</b> ${kN(sup.appliedN)} kN ${esc(t('applied'))}, ${kN(sup.reactionN)} kN ${esc(t('reaction'))} (${esc(t('difference'))} ${(sup.balance * 100).toExponential(1)} %)${sup.groups.length ? ' · ' + sup.groups.map(g => esc(g.id) + ' ' + kN(g.fz) + ' kN').join(' · ') : ''}</div>
-      <div class="kv"><b>${esc(t('Self weight'))}</b> ${esc(Number.isFinite(ck.selfWeightError) ? t('the model weighs {w} kN, the graph says {g} kN (difference {d})', { w: kN(-r.results.cases.find(x => x.id === 'G1').sumApplied[2]), g: kN(r.desc.sumGraphWeightN.G1), d: ck.selfWeightError.toExponential(1) }) : '-')}</div>
+      <div class="kv"><b>${esc(t('Applied load and reactions'))}</b> ${kN(sup.appliedN)} kN ${esc(t('applied'))}, ${kN(sup.reactionN)} kN ${esc(t('reaction'))} (${esc(t('difference'))} ${nx(sup.balance * 100)} %)${sup.groups.length ? ' · ' + sup.groups.map(g => esc(g.id === 'fixed-nodes' ? t('fixed nodes') : g.id === 'soil' ? t('soil') : g.id) + ' ' + kN(g.fz) + ' kN').join(' · ') : ''}</div>
+      <div class="kv"><b>${esc(t('Self weight'))}</b> ${esc(Number.isFinite(ck.selfWeightError) ? t('the model weighs {w} kN, the graph says {g} kN (difference {d})', { w: kN(-r.results.cases.find(x => x.id === 'G1').sumApplied[2]), g: kN(r.desc.sumGraphWeightN.G1), d: nx(ck.selfWeightError) }) : '-')}</div>
       <div class="svc-h">${esc(t('Members by utilisation'))}</div>
       <table class="kvt" style="width:100%;font-size:12px"><tbody>${top.map(x => `<tr data-member="${esc(x.id)}" style="cursor:pointer"><td>${esc(L(x.label))}</td><td style="text-align:right"><b>${pc(x.utilisation)}</b></td><td style="text-align:right">${mpa(x.sigma)} MPa</td><td style="text-align:right">${mm(x.deflection)} mm</td></tr>`).join('')}</tbody></table>
       <p class="note">${esc(t('Utilisation here is the largest normal stress divided by the characteristic strength of the material class (compression strength for concrete and masonry, bending strength for timber, yield for steel). It is an indicator of the model, not a code check.'))}</p>
@@ -126,12 +126,12 @@ function build(body) {
     const r = F.current(), M = app.feaMaterials; if (!r || !M) return;
     sel('feaMats').innerHTML = Object.keys(r.desc.materials).map(id => { const m = M.get(id); if (!m) return ''; const u = F.usage(id) || {}; const n = (u.members || []).length + (u.plates || []).length + (u.walls || []).length;
       const ov = M.overrides().filter(o => o.material === id).length;
-      return `<div class="kv"><b>${esc(m.label)}</b> · ${esc(m.cls)} · E ${nf(m.E / 1e9, 2)} GPa · ρ ${nf(m.rho, 0)} kg/m³ · ${m.strength ? esc(m.strength.kind) + ' ' + nf(m.strength.value / 1e6, 1) + ' MPa' : ''} · ${n} ${esc(t('entities'))}${ov ? ' · <b>' + ov + ' ' + esc(t('changed by you')) + '</b>' : ''}</div>`; }).join('')
+      return `<div class="kv"><b>${esc(m.label)}</b> · ${esc(m.cls)} · E ${nf(m.E / 1e9, 2)} GPa · ρ ${nf(m.rho, 0)} kg/m³ · ${m.strength ? esc(t(m.strength.kind)) + ' ' + nf(m.strength.value / 1e6, 1) + ' MPa' : ''} · ${n} ${esc(t('entities'))}${ov ? ' · <b>' + ov + ' ' + esc(t('changed by you')) + '</b>' : ''}</div>`; }).join('')
       + `<p class="note">${esc(t('Properties, their origin and the simplification of each class are in the Materials panel, where you can change a value and run again; every change is recorded in the analysis graph.'))}</p>`;
   }
   function drawAss() {
     const r = F.current(); if (!r) return; const d = r.desc;
-    sel('feaAss').innerHTML = `<ul style="padding-left:16px">${d.assumptions.map(a => `<li><b>${esc(a.weight || '')}</b> ${esc(L(a.text))}</li>`).join('')}</ul><div class="svc-h">${esc(t('Not modelled'))} (${d.notModelled.length})</div><ul style="padding-left:16px;font-size:11px;max-height:160px;overflow:auto">${d.notModelled.map(n => `<li><b>${esc(n.element)}</b> ${esc(L(n.reason))}</li>`).join('')}</ul>`;
+    sel('feaAss').innerHTML = `<ul style="padding-left:16px">${d.assumptions.map(a => `<li><b>${esc(a.weight ? t(a.weight + ' weight') : '')}</b> ${esc(L(a.text))}</li>`).join('')}</ul><div class="svc-h">${esc(t('Not modelled'))} (${d.notModelled.length})</div><ul style="padding-left:16px;font-size:11px;max-height:160px;overflow:auto">${d.notModelled.map(n => `<li><b>${esc(n.element)}</b> ${esc(L(n.reason))}</li>`).join('')}</ul>`;
   }
   // view controls
   function pushView() {
@@ -169,7 +169,7 @@ function registerInspector() {
     const box = document.createElement('div'); box.className = 'fea-info';
     const head = document.createElement('div'); head.className = 'svc-h'; head.textContent = t('Structural analysis (simulated)') + ' · ' + (F.sets(r).find(s => s.id === setId) || {}).label; box.append(head);
     const row = (k, v) => { const e = document.createElement('div'); e.className = 'kv'; const b = document.createElement('b'); b.textContent = k + ' '; e.append(b, document.createTextNode(v)); box.append(e); };
-    if (member) { const x = sm.members.find(y => y.id === member.id); if (x) { row(t('Idealised as'), t('a 3D frame member ({role})', { role: member.role })); row(t('Utilisation'), pc(x.utilisation) + ' (' + mpa(x.sigma) + ' MPa / ' + (x.strength ? mpa(x.strength) + ' MPa ' + x.strengthKind : '-') + ')'); row(t('Largest N, V, M'), kN(x.N.absMax) + ' kN, ' + kN(Math.max(x.Vy.absMax, x.Vz.absMax)) + ' kN, ' + kN(Math.max(x.My.absMax, x.Mz.absMax)) + ' kNm'); row(t('Deflection'), mm(x.deflection) + ' mm (' + nf(x.relDeflection > 0 ? 1 / x.relDeflection : 0, 0) + ' ' + t('of the length, L/') + ')'); } }
+    if (member) { const x = sm.members.find(y => y.id === member.id); if (x) { row(t('Idealised as'), t('a 3D frame member ({role})', { role: member.role })); row(t('Utilisation'), pc(x.utilisation) + ' (' + mpa(x.sigma) + ' MPa / ' + (x.strength ? mpa(x.strength) + ' MPa ' + t(x.strengthKind) : '-') + ')'); row(t('Largest N, V, M'), kN(x.N.absMax) + ' kN, ' + kN(Math.max(x.Vy.absMax, x.Vz.absMax)) + ' kN, ' + kN(Math.max(x.My.absMax, x.Mz.absMax)) + ' kNm'); row(t('Deflection'), mm(x.deflection) + ' mm (' + nf(x.relDeflection > 0 ? 1 / x.relDeflection : 0, 0) + ' ' + t('of the length, L/') + ')'); } }
     if (plate) { const x = sm.plates.find(y => y.id === plate.id); if (x) { row(t('Idealised as'), t('a flat shell slab, {t} m thick', { t: nf(plate.t, 2) })); row(t('Largest deflection'), mm(x.w.value) + ' mm'); row(t('Moments mx, my'), kN(Math.max(Math.abs(x.mx.min), x.mx.max)) + ', ' + kN(Math.max(Math.abs(x.my.min), x.my.max)) + ' kNm/m'); row(t('Stress (von Mises)'), mpa(x.vm) + ' MPa · ' + t('utilisation') + ' ' + pc(x.utilisation)); } }
     if (wall) { const x = sm.walls.find(y => y.id === wall.id); row(t('Idealised as'), t('a line of vertical springs between the slabs')); if (x) row(t('Force at the foot'), kN(x.perMetreN) + ' kN/m'); }
     const p = document.createElement('div'); p.className = 'note'; p.textContent = t('Linear model for illustration, not a design check. Run {n}.', { n: r.n }); box.append(p);

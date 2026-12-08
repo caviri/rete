@@ -1,6 +1,6 @@
 // The page-start part of the material analysis properties (README "Material analysis properties"): small, loads nothing.
 //   - the inspector block: an info provider (app.registerInfo) that answers with an empty slot and fills it from fea-materials-ui.js when an element with a material is shown
-//   - the WebMCP tools get_material_properties and set_material_property, added once the page's tools are wired (fea-materials.js loads only when one is called)
+//   - the WebMCP tools get_material_properties and set_material_property, listed with the page's other tools by webmcp-modules.js (delegatedTools; fea-materials.js loads only when one is called)
 // initFeaMaterialsBoot() is called by shell-init.js. Strings of the block: i18n/feamaterials.js.
 import { app } from './app.js';
 
@@ -65,7 +65,4 @@ export function feaMaterialsTools() {
 export function initFeaMaterialsBoot() {
   if (booted) return; booted = true;
   if (app.registerInfo) app.registerInfo(infoFor);
-  let done = false;
-  const go = () => { if (done) return; done = true; document.removeEventListener('rete:webmcp', go); import('./webmcp.js').then(W => W.addTools(feaMaterialsTools())).catch(e => console.warn('[building] the material analysis tools did not register', e && e.message)); };
-  if (window.reteBuildingTools) go(); else document.addEventListener('rete:webmcp', go);
 }

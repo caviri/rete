@@ -22,6 +22,10 @@ export default {
     'Diagram {kind}: {len} m of ordinate = {value} {unit}.': 'Diagrama {kind}: {len} m de ordenada = {value} {unit}.',
     'Largest reactions: {list}': 'Reacciones mayores: {list}',
     'no value': 'sin valor',
+    'high weight': 'peso alto',
+    'medium weight': 'peso medio',
+    'low weight': 'peso bajo',
+    'fixed nodes': 'nudos fijos',
   },
   de: {
     // fea-view.js
@@ -45,5 +49,9 @@ export default {
     'Diagram {kind}: {len} m of ordinate = {value} {unit}.': 'Diagramm {kind}: {len} m Ordinate = {value} {unit}.',
     'Largest reactions: {list}': 'Größte Auflagerkräfte: {list}',
     'no value': 'kein Wert',
+    'high weight': 'hohes Gewicht',
+    'medium weight': 'mittleres Gewicht',
+    'low weight': 'geringes Gewicht',
+    'fixed nodes': 'feste Knoten',
   },
 };

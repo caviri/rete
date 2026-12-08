@@ -204,7 +204,9 @@ Rules the audit enforces on top of that:
 and de, wide and at 390 px, and visits every surface: all rail panes with their folded sections, every bottom tab, every menu and submenu, the palette with a few
 searches, settings, the four About sections, each tour step, an inspector for each kind of element and device, the context menus (door, wall, device, garden item,
 terrain), the scenario editor, the terminal help, first person with every instrument and its screen text, the Simulate panels, the list of commands with their
-disabled reasons, the notices the safe commands raise and the log. Every text, `title`, `aria-label`, `placeholder` and `<option>` that shows up is judged once, on the
+disabled reasons, the notices the safe commands raise and the log. On a desktop window it also drives the analysis panes with a result in them (`_analysis_panes.mjs`:
+Structure solved with its 3D legend, two Bridges sections solved, Wind finished at low resolution with its tables, one equation open, a material card with a changed value),
+and `check_building_names.mjs` reads the same panes for names of the data in the wrong language. Every text, `title`, `aria-label`, `placeholder` and `<option>` that shows up is judged once, on the
 surface where it first appears.
 
 Static findings: S1 a `t()` literal without an es or de text; S3 a translation equal to its English source (the legitimately equal words are in `UNITS` and `COGNATES`,
@@ -656,7 +658,7 @@ the thing carries the property (or its material class does), else the range of t
 - **For other panes (the inspector):** `app.equations.card(resultIri | [equationIris], { values, context })` returns a DOM node at once (it has `.ready`) with the formula and one line per symbol with its meaning, quantity kind, unit and
   current value: `values` is `{ symbolName: number }` for what the caller computed, `context` is `{ element, material, run }` (IRIs) the graph values are read for. A result is an `an:Result` with `an:byEquation`, or a run (then the equations it used).
   Also `app.equations.list(opts)`, `get(iri)`, `forResult(x)`, `resolve(symbol, context)`, `show(iri)` (opens the pane on one equation). `app.equations` exists from boot as a stand-in that loads `equations-core.js` on first use.
-- **Files:** `equations-core.js` (the API), `equations-ui.js` (the pane), `equations-tools.js` (WebMCP `list_equations`, `get_equation`, `equations_for_result`), `i18n/equations.js`. Five ready queries are in `examples.js` (category Equations, store `analysis`): equations used by the latest run, where a result
+- **Files:** `equations-core.js` (the API), `equations-ui.js` (the pane), `source-text.js` (the words around a cited standard, in the page language), `equations-tools.js` (WebMCP `list_equations`, `get_equation`, `equations_for_result`), `i18n/equations.js`. Five ready queries are in `examples.js` (category Equations, store `analysis`): equations used by the latest run, where a result
   value comes from, all equations that use thermal conductivity, equations by model family, symbols without a graph property. The Validate tab has one more shape set, "Equations and analyses" (`fea/shapes.ttl` on the store `analysis`).
 - **Limits:** a symbol's value is read by one query per property and is only as good as the graph: a symbol with no property says so ("set by the model code"); the quantity kinds and units are shown by their QUDT names (no QUDT labels in the file);
   "used by" lists runs only after an analysis of this session wrote one; the first open of an entry builds the `analysis` store (about a second). Check: `check_building_fea_equations.mjs`.

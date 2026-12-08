@@ -9,6 +9,7 @@
 import { app } from './app.js';
 import { t, L, fmtNum } from './i18n.js';
 import { esc } from './shared.js';
+import { sourceText } from './source-text.js';
 
 const ORDER = ['E', 'G', 'nu', 'rho', 'lambda', 'cp', 'ks', 'kE', 'fk', 'fc', 'ft', 'fv', 'E90'];
 const NAME = { E: "Young's modulus E", G: 'Shear modulus G', nu: "Poisson's ratio ν", rho: 'Density ρ', lambda: 'Thermal conductivity λ', cp: 'Specific heat cp', ks: 'Subgrade modulus ks', kE: 'Stiffness factor kE',
@@ -62,12 +63,12 @@ function rowHtml(m, p) {
   const ov = p.overridden, unit = p.unitLabel ? `<span class="fm-unit">${esc(p.unitLabel)}</span>` : '', noteL = p.note ? L(p.note) : '';
   const dsrc = p.origin === 'data' && p.dataSource ? t(DATA_SRC[p.dataSource] || p.dataSource) : '';
   const meta = [];
-  if (p.origin === 'standard' && p.source) meta.push(`<span class="fm-src" data-source>${esc(p.source)}</span>`);
+  if (p.origin === 'standard' && p.source) meta.push(`<span class="fm-src" data-source>${esc(sourceText(p.source))}</span>`);
   if (dsrc) meta.push(`<span data-datasource>${esc(dsrc)}</span>`);
   if (p.origin === 'derived' && p.source) meta.push(`<span>${esc(p.source)}</span>`);
   if (noteL) meta.push(`<span data-note>${esc(noteL)}</span>`);
   return `<li class="fm-row" data-fm-prop="${esc(p.key)}" data-value="${esc(p.value)}" data-unit="${esc(p.unitLabel)}" data-origin="${esc(p.origin)}" data-overridden="${ov}">
-    <div class="fm-name"><span>${esc(propName(p))}</span>${chip(p.origin)}${ov ? `<span class="fm-chg">${esc(t('changed'))}</span>` : ''}</div>
+    <div class="fm-name"><span>${esc(propName(p))}</span>${chip(p.origin)}${ov ? `<span class="fm-chg">${esc(t('value changed'))}</span>` : ''}</div>
     <div class="fm-val"><input class="inp" type="number" step="any" min="0" inputmode="decimal" data-fm-in="${esc(p.key)}" value="${esc(inputText(p.value))}" aria-label="${esc(propName(p) + (p.unitLabel ? ' (' + p.unitLabel + ')' : ''))}">${unit}${ov ? `<button class="btn sm ghost" type="button" data-fm-reset="${esc(p.key)}">${esc(t('Reset'))}</button>` : ''}</div>
     ${ov ? `<div class="fm-meta" data-default>${esc(t('default {v} {u}', { v: numText(p.default), u: p.unitLabel || '' }).trim())}</div>` : ''}
     ${meta.length ? `<div class="fm-meta">${meta.join(' · ')}</div>` : ''}

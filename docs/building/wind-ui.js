@@ -4,6 +4,7 @@
 import { app } from './app.js';
 import { t, L, fmtNum } from './i18n.js';
 import { esc } from './shared.js';
+import { thingName } from './queries.js';
 import { cssGradient } from './wind-colors.js';
 import { CP_RANGE } from './wind-view.js';
 import { castVisible } from './batch.js';
@@ -120,7 +121,7 @@ export async function openWindPane(body) {
   function drawResults() {
     const s = api.state(), host = $('wnResults'); if (!s.available) { if (s.status === 'calm') host.innerHTML = `<p class="note">${esc(t('Calm: every pressure is zero.'))}</p>`; else if (s.status === 'off') host.innerHTML = `<p class="note">${esc(t('No result yet. Press Run.'))}</p>`; return; }
     const R = api.results(); if (!R.available) return; const ref = R.reference;
-    const label = g => g.label;
+    const label = g => (g.id ? thingName(g.id, g.label) : g.label);   // a window or a door by the name of its language
     const win = R.windows.slice().sort((a, b) => b.meanCp - a.meanCp);
     host.innerHTML = `<p class="note">${esc(R.averaged ? t('Mean over the averaging window ({n} steps).', { n: f0(R.averageSteps) }) : t('Instant values while the flow develops: the mean follows.'))}</p>
       <div class="row"><span>${esc(t('Wind at the height of the house ({h} m)', { h: f1(ref.heightM) }))}</span><b>${f1(ref.speedMs)} m/s</b></div>

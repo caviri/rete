@@ -490,7 +490,7 @@ export function describeStructure(app, materials, params) {
     for (const [nm, f, rs] of groups) {
       if (!rs.length) continue;
       const region = { polys: rs.map(r => r.polygon.map(p => p.slice())), holes: [] }, area = regionArea(region);
-      item('G2', { id: 'finish-ground-' + nm, kind: 'areal', plate: 'ground-slab', region, areaM2: r6(area), pressurePa: f.pa, totalN: f.pa * area, layers: f.layers, element: 'screed-eg', elements: ['screed-eg', 'layer-impact'], value: r4(f.pa / 1000), unit: 'kN/m2', source: SRC.buildUp, origin: 'data', label: T('Floor finish, ground floor (' + nm + ')', 'Acabado de suelo, planta baja (' + nm + ')', 'Bodenbelag Erdgeschoss (' + nm + ')') });
+      item('G2', { id: 'finish-ground-' + nm, kind: 'areal', plate: 'ground-slab', region, areaM2: r6(area), pressurePa: f.pa, totalN: f.pa * area, layers: f.layers, element: 'screed-eg', elements: ['screed-eg', 'layer-impact'], value: r4(f.pa / 1000), unit: 'kN/m2', source: SRC.buildUp, origin: 'data', label: T('Floor finish, ground floor (' + nm + ')', 'Acabado de suelo, planta baja (' + ({ tiles: 'baldosas', parquet: 'parquet' }[nm] || nm) + ')', 'Bodenbelag Erdgeschoss (' + ({ tiles: 'Fliesen', parquet: 'Parkett' }[nm] || nm) + ')') });
       for (const r of rs) for (const p of r.polygon) { gx(p[0], 1, 'room ' + r.label); gy(p[1], 1, 'room ' + r.label); }
     }
     const bu = buildUps.get('bu-floor-upper'), fU = finishPa(bu), g1 = rooms1[0], region = { polys: [g1.polygon.map(p => p.slice())], holes: pUpper.holes.map(h => h.slice()) }, area = regionArea(region);

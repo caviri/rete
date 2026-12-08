@@ -4,6 +4,8 @@ import { t, L, dl, lang, fmtNum } from './i18n.js';
 
 // a number with a fixed count of decimals: as toFixed in English, in the language's own format otherwise
 export const nf = (v, d = 1) => (lang === 'en' ? (+v).toFixed(d) : fmtNum(+v, { minimumFractionDigits: d, maximumFractionDigits: d }));
+// the same for a number in exponent form (1.2e-10): the decimal separator of the language
+export const nx = (v, d = 1) => (lang === 'en' ? (+v).toExponential(d) : (+v).toExponential(d).replace('.', ','));
 // a display name from the data's tables, in the page language (English too: the data has an English name for what the model names in German)
 export const dn = (table, id, fallback) => dl(table, id, fallback);
 // the state values the shell knows by name (doors, windows, devices); a value it does not know is shown as it is

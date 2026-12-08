@@ -254,7 +254,7 @@ export function initWind() {
   const FORMULAS = () => ([
     { id: 'lbm', text: 'f_i(x + c_i, t + 1) = f_i - (f_i - f_i^eq) / tau', where: 'D3Q19 populations, BGK collision' },
     { id: 'feq', text: 'f_i^eq = w_i rho (1 + 3 c_i.u + 4.5 (c_i.u)^2 - 1.5 u.u)', where: 'equilibrium' },
-    { id: 'nu', text: 'nu = (tau - 1/2) / 3 (lattice units)', where: 'viscosity from the relaxation time' },
+    { id: 'nu', text: 'nu = (tau - 1/2) / 3', where: 'viscosity from the relaxation time, in lattice units' },
     { id: 'smag', text: 'tau = (tau0 + sqrt(tau0^2 + 18 sqrt(2) Cs^2 |Pi| / rho)) / 2', where: 'Smagorinsky subgrid closure' },
     { id: 'moments', text: 'rho = sum f_i, rho u = sum f_i c_i, p = rho / 3', where: 'macroscopic moments' },
     { id: 'profile', text: 'U(z) = U10 ln((z + z0) / z0) / ln((10 + z0) / z0)', where: 'inflow, logarithmic law of the wall' },

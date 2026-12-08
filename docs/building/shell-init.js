@@ -23,8 +23,7 @@ export function initShell() {
   initConsole();
   initTerminal();
   initMaterialsBoot();   // the Materials section loads when its panel opens (materials-boot.js)
-  import('./fea-materials-tools.js').then(m => m.initFeaMaterialsBoot()).catch(e => console.warn('[building] the material analysis properties did not start', e));   // small: the inspector provider and two tools; fea-materials.js loads on first use
-  import('./bridges-tools.js').then(m => m.initBridgesBoot()).catch(e => console.warn('[building] the thermal bridge tools did not start', e));   // small: the tools list_bridges, run_bridge, bridge_results; the analysis loads when one is called
+  import('./fea-materials-tools.js').then(m => m.initFeaMaterialsBoot()).catch(e => console.warn('[building] the material analysis properties did not start', e));   // small: the inspector provider (its two tools are listed by webmcp-modules.js); fea-materials.js loads on first use
   import('./signals-ui.js').then(m => m.bootSignals()).catch(e => console.warn('[building] the simulated signals did not start', e));   // defines app.signals; computes nothing until used (signals-ui.js)
   if (app.pendingResult) { const [r, o] = app.pendingResult; app.pendingResult = null; app.results.show(r, o); }
   // the log tab, its unread badge

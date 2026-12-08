@@ -79,7 +79,7 @@ const lineIndex = (xs, x) => { let lo = 0, hi = xs.length - 1; while (lo < hi) {
 // ---------------------------------------------------------------- the sections
 const bbox = (b) => ({ x0: b[0], y0: b[1], z0: b[2], x1: b[3], y1: b[4], z1: b[5] });
 const layerOf = (bu, order) => bu.layers.find(l => l.order === order);
-const house = guid => HOUSE_IRI + guid, sys = id => SYS_IRI + id;
+const house = guid => HOUSE_IRI + guid, sys = id => SYS_IRI + id, part = (d, id) => { const n = (d.nodes || []).find(x => x.id === id) || ((d.basement && d.basement.elements) || []).find(x => x.id === id); return { iri: sys(id), label: n && n.labels ? n.labels.en : id, labels: n && n.labels ? n.labels : null }; };
 const R = (u0, u1, v0, v1, mat, o = {}) => ({ u0, u1, v0, v1, mat, ...o });
 
 // the south exterior wall: its guid, outer plane and a free stretch away from openings and corners
@@ -158,6 +158,7 @@ function secSlabEdge(ctx, p) {
   fl.push({ d: zs.membrane[1] - zs.membrane[0], lambda: ctx.lam(layerOf(fbu, 6).material), mat: layerOf(fbu, 6).material }, { d: leanTop - leanBot, lambda: ctx.lam(lean), mat: lean }, { d: cs.z1 - cs.z0, lambda: ctx.lam(rc), mat: rc });
   const Uf = 1 / (ctx.films.insideDown + ctx.films.insideDown + stackR(fl));
   const Uw = 1 / (ctx.films.inside + ctx.films.outside + wpos.reduce((a, q) => a + q.R, 0));
+  const slabEl = d.structure.elements.find(e => e.name === 'Bodenplatte');
   return {
     id: 'slab-edge', rects, uLines: [-soilW, 0, uEnd], vLines: [zCut, terrain, zs.top, zs.top + lw],
     boundaries: [
@@ -178,11 +179,11 @@ function secSlabEdge(ctx, p) {
     ],
     plane: { ...wallPlane(sw, zCut, zs.top + lw, -soilW, uEnd, 'slab-edge'), where: { wall: sw.wall.name, x: sw.xc, y0: sw.y0, zFrom: zCut, zTo: zs.top + lw } },
     idealises: [
-      { iri: house(sw.wall.guid), label: sw.wall.name }, { iri: house(d.structure.elements.find(e => e.name === 'Bodenplatte').guid), label: 'Bodenplatte' },
-      { iri: sys('cellar-wall-south'), label: 'cellar-wall-south' }, { iri: sys('cellar-ceiling-slab'), label: 'cellar-ceiling-slab' }, { iri: sys('perimeter-insulation-south'), label: 'perimeter-insulation-south' },
-      { iri: sys('layer-xps'), label: 'layer-xps' }, { iri: sys('layer-membrane'), label: 'layer-membrane' },
+      { iri: house(sw.wall.guid), label: sw.wall.name }, { iri: house(slabEl.guid), label: slabEl.name },
+      part(d, 'cellar-wall-south'), part(d, 'cellar-ceiling-slab'), part(d, 'perimeter-insulation-south'),
+      part(d, 'layer-xps'), part(d, 'layer-membrane'),
     ],
-    buildUp: 'bu-wall-ext', temps: ['Ti', 'Te', 'Tc', 'Tg'], lengths: [{ key: 'wall', label: 'wall above the floor', v: lw }, { key: 'floor', label: 'floor', v: lf }],
+    buildUp: 'bu-wall-ext', temps: ['Ti', 'Te', 'Tc', 'Tg'], lengths: [{ key: 'wall', what: 'wall above the floor', v: lw }, { key: 'floor', what: 'floor', v: lf }],
     assumptions: [
       'The cellar below is unheated at an assumed air temperature; the soil outside is a 2 m wide block at an assumed ground temperature, its lower and outer edges at that temperature, the cut through the cellar wall adiabatic.',
       'The plinth insulation ends 0.10 m below the floor slab top as in the data; the 5 mm between the cellar ceiling slab and the membrane is filled with lean concrete so that the stack is closed.',
@@ -224,7 +225,7 @@ function secWindow(ctx, p) {
     ],
     plane: { origin: [x0, sw.y0, zc], axisU: [0, 1, 0], axisV: [1, 0, 0], normal: [0, 0, 1], u: [0, t], v: [-lw, bw + lg], name: 'window', where: { wall: sw.wall.name, window: op.label, x: x0, y0: sw.y0, z: zc } },
     idealises: [{ iri: house(sw.wall.guid), label: sw.wall.name }, { iri: house(op.guid), label: op.label }],
-    buildUp: 'bu-wall-ext', temps: ['Ti', 'Te'], lengths: [{ key: 'wall', label: 'wall', v: lw }, { key: 'glazing', label: 'glazing', v: lg }], frameWidth: bw,
+    buildUp: 'bu-wall-ext', temps: ['Ti', 'Te'], lengths: [{ key: 'wall', what: 'wall', v: lw }, { key: 'glazing', what: 'glazing', v: lg }], frameWidth: bw,
     assumptions: [
       'The data has no frame position: the timber frame sits in the outer part of the block layer, its outer face level with the insulation inside face, with no insulation return on the reveal.',
       'The glazing is a solid of the glazing thickness whose conductivity gives the glazing U-value Ug (an assumption of the data) with the standard films; no spacer, no frame cavities, no radiation in the rebate.',
@@ -265,9 +266,9 @@ function secCellar(ctx, p) {
       { id: 'wall', label: 'Cellar wall against the soil', U: Uw, l: lw, other: 'Tg', stack: [{ d: t, lambda: ctx.lam(rc), mat: rc }, { d: W, lambda: ls, mat: soil }], Rsi: 'inside', Rse: null },
       { id: 'floor', label: 'Cellar floor on the soil', U: Uf, l: lf, other: 'Tg', stack: fl, Rsi: 'insideDown', Rse: null },
     ],
-    plane: { origin: [sw.xc, sw.y0, 0], axisU: [0, 1, 0], axisV: [0, 0, 1], normal: [1, 0, 0], u: [-W, uEnd], v: [zDeep, zTop], name: 'cellar', where: { wall: 'cellar-wall-south', x: sw.xc, y0: sw.y0, zFrom: zDeep, zTo: zTop } },
-    idealises: [{ iri: sys('cellar-wall-south'), label: 'cellar-wall-south' }, { iri: sys('cellar-floor-slab'), label: 'cellar-floor-slab' }, { iri: sys('cellar-blinding'), label: 'cellar-blinding' }],
-    buildUp: null, temps: ['Tc', 'Tg'], lengths: [{ key: 'wall', label: 'wall above the floor', v: lw }, { key: 'floor', label: 'floor', v: lf }],
+    plane: { origin: [sw.xc, sw.y0, 0], axisU: [0, 1, 0], axisV: [0, 0, 1], normal: [1, 0, 0], u: [-W, uEnd], v: [zDeep, zTop], name: 'cellar', where: { wall: 'cellar-wall-south', wallLabels: el('cellar-wall-south').labels, x: sw.xc, y0: sw.y0, zFrom: zDeep, zTo: zTop } },
+    idealises: [part(d, 'cellar-wall-south'), part(d, 'cellar-floor-slab'), part(d, 'cellar-blinding')],
+    buildUp: null, temps: ['Tc', 'Tg'], lengths: [{ key: 'wall', what: 'wall above the floor', v: lw }, { key: 'floor', what: 'floor', v: lf }],
     assumptions: [
       'The cellar air is at an assumed temperature and the ground at an assumed temperature (the formula of thermal.js); the soil is a block 1.5 m beside and 1.5 m below the structure with those temperatures on its outer and lower faces, the cuts adiabatic.',
       'The data has no insulation or tanking on the cellar walls and floor, so none is modelled; the soil is a gravelly sand with an assumed conductivity.',

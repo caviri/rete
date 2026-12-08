@@ -172,7 +172,7 @@ const main = async () => {
   await page.context().close();
 
   // ---- Spanish and German
-  const W = { es: ["Muro exterior corriente", "Simulado", "Campo de temperatura", "Resultados", "Calcular"], de: ["Regelquerschnitt der Außenwand", "Simuliert", "Temperaturfeld", "Ergebnisse", "Berechnen"] };
+  const W = { es: ["Muro exterior corriente", "Simulado", "Campo de temperatura", "Resultados", "Ejecutar"], de: ["Regelquerschnitt der Außenwand", "Simuliert", "Temperaturfeld", "Ergebnisse", "Ausführen"] };
   for (const lang of ["es", "de"]) {
     const X = await open(lang), p = X.page;
     const I0 = await p.evaluate(async () => { const I = await import("/building/i18n.js"); return [...I.missing]; });
