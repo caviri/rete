@@ -1151,6 +1151,12 @@ enum Command {
         /// Path to the `.rete` file.
         file: String,
     },
+    /// Write a graph as integers for numeric code: the edges (source, target,
+    /// optionally predicate) as node ids read from the index, no term decoded.
+    /// `--ids dense` numbers the nodes `0..n` (map them back with `--nodes`),
+    /// `--query` takes the columns of a SELECT instead. Works on a URL (range
+    /// requests). See docs/graph-algorithms.md.
+    Edges(commands::edges::EdgesArgs),
     /// Multi-source transitive reachability over one relation — for each seed,
     /// every node it (transitively) reaches. `--reverse` answers "who reaches the
     /// seed?" (impact analysis). `--parallel` uses the rayon evaluator (one task
@@ -2208,6 +2214,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
         } => commands::reach::reach(
             &file, &predicate, seeds, seeds_file, reverse, parallel, count,
         ),
+        Command::Edges(args) => commands::edges::edges(args),
         Command::Bgp { file, query } => commands::query::bgp(&file, &query),
         Command::Reason {
             file,
