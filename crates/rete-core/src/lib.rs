@@ -54,6 +54,8 @@ pub mod file;
 #[doc(hidden)]
 pub mod geo;
 pub mod geo3;
+/// GQL (ISO/IEC 39075) read queries, translated to SPARQL.
+pub mod gql;
 #[doc(hidden)]
 pub mod guard;
 #[doc(hidden)]
@@ -69,6 +71,7 @@ pub mod label_index;
 pub mod manifest;
 #[doc(hidden)]
 pub mod meta;
+mod names;
 pub mod overlay;
 #[cfg(feature = "parallel")]
 #[doc(hidden)]
@@ -193,6 +196,9 @@ pub mod query {
         FederationSource, ReteSource, SourceError, SourceReport,
     };
     pub use crate::file::TripleProvenance;
+    pub use crate::gql::{
+        eval_gql, eval_gql_with, gql_to_sparql, gql_to_sparql_with, GqlError, Vocabulary,
+    };
     pub use crate::results::{push_json_string, results_envelope_json};
     pub use crate::service::{
         parse_sparql_json_results, sparql_json_ask, sparql_json_results, FileServices, ReteOpener,
@@ -268,6 +274,8 @@ pub use file::{
     PyramidLayout, Rete, SearchView, SummaryView, TermTriple, TripleProvenance, CODEC_NONE,
     CODEC_ZSTD, DEFAULT_EXPORT_BUDGET_MB, DEFAULT_QUERY_BUDGET_MB, DEFAULT_TILE_BUDGET, RDF_TYPE,
 };
+#[doc(hidden)]
+pub use gql::{eval_gql, eval_gql_with, gql_to_sparql, gql_to_sparql_with, GqlError};
 #[doc(hidden)]
 pub use header::{
     Header, HeaderError, Section, SectionKind, CURRENT_FORMAT_VERSION, HEADER_LEN,
