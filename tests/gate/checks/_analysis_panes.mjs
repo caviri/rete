@@ -5,6 +5,8 @@
 //   Wind        a finished run at low resolution, the results, the tables and the formulas
 //   Equations   the list and one equation open (its symbol table and "used by")
 //   Materials   the card of a material with an analysis class, one value changed (the chip, "What you changed"), then reset
+//   Vision      every vision mode on in turn (Thermal with the Cellar layer and Explode, Noise, Air, Wind and Structure with the results the panes made), then back to Normal: the HUD, the legend with
+//               its "not modelled" row, the disabled chips with their hints (before the results exist) and the notes of each mode
 // `installAnalysisDriver` runs in the page (page.evaluate(installAnalysisDriver)) and defines window.__driveAnalysis(step); it only uses what the page offers, no network.
 // The panes are put back as they were (3D layers hidden, the wind reset, the changed value reset) so that the surfaces after it are not changed by it.
 export function installAnalysisDriver() {
@@ -15,6 +17,15 @@ export function installAnalysisDriver() {
     const CONC = "mat-concrete-rc-c25-30";
     const brDone = () => { const r = document.getElementById("brRun"), m = document.getElementById("brMsg"); return r && m && !r.disabled && m.textContent && !m.textContent.includes("…"); };
     const out = { ok: [] };
+
+    const vision = async (mode) => { await A.vision.setMode(mode); await sleep(900); };
+    const visionOff = async () => { try { await A.vision.setMode("normal"); A.vision.setStorey("all"); A.vision.setExplode(0); } catch { /* not on */ } await sleep(500); };
+    // the vision modes that have a model from the start; Wind and Structure are still disabled with their hints (their results come below)
+    await step("vision:thermal", () => vision("thermal"), 400);
+    await step("vision:thermal-cellar", async () => { A.vision.setStorey("cellar"); A.vision.setExplode(0.55); await sleep(900); }, 400);
+    await step("vision:noise", async () => { A.vision.setStorey("all"); A.vision.setExplode(0); await vision("noise"); }, 400);
+    await step("vision:air", () => vision("air"), 400);
+    await step("vision:off", visionOff, 300);
 
     await step("analysis:structure", async () => {
       S.openSide("structure");
@@ -59,6 +70,11 @@ export function installAnalysisDriver() {
       const p = document.getElementById("wnPlane"); if (p && p.options) for (const o of [...p.options].slice(0, 4)) { p.value = o.value; p.dispatchEvent(new Event("change", { bubbles: true })); await sleep(200); }
       await sleep(400);
     }, 400);
+    // the two modes that paint a result: the wind run and the structural run of the steps above are still there
+    await step("vision:wind", () => vision("wind"), 400);
+    await step("vision:structure", () => vision("structure"), 400);
+    await step("vision:structure-cellar", async () => { A.vision.setStorey("cellar"); A.vision.setExplode(0.55); await sleep(900); }, 400);
+    await step("vision:off-again", visionOff, 300);
     await step("analysis:wind-reset", async () => { try { A.wind.reset(); } catch { /* nothing to reset */ } await sleep(300); }, 100);
 
     await step("analysis:equations", async () => {

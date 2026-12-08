@@ -113,6 +113,7 @@ Shell (the dashboard; none of these draws in the 3D scene):
 | `signals.js`, `signals-ui.js`, `phone.js` | SIMULATED mobile, Wi-Fi, FM, DAB+ and GPS signals through the walls, the roof and the trees, the coverage map (Display toggle and the phone), the terminal commands `signal`, `gps`, `wifi`, `radio`, the phone instrument on hotbar page 2 |
 | `yearview.js`, `yearview-ui.js` | the year overview: 365 days x channels (energy, thermal, weather, pool) on the active weather source, a sheet over the 3D view (Simulate menu, `G Y`); its tools are `yearTools()` |
 | `session-graph.js` | the SESSION GRAPH: what the page computes (sun, thermal day, energy, the weather used, live state, measurements) as RDF in the weather graph's vocabulary, built when asked; the Queries store `session`, `app.session` |
+| `vision.js`, `vision-modes.js`, `vision-results.js`, `vision-sources.js`, `vision-extras.js`, `vision-ui.js`, `vision-boot.js`, `i18n/vision.js` | the vision modes: the house repainted by temperature, sound level, CO2, wind pressure or structural utilisation with a see-through shell, the storeys as layers and a HUD (section "Vision modes" below); `app.vision`, key `B`, tools `set_vision_mode`, `get_vision_mode` |
 | `thermalcam.js`, `placed-tools.js` | the thermal camera (false colour of the page's own temperatures, labelled ESTIMATED) and instruments stuck on a surface that keep measuring there |
 | `photos-boot.js`, `photos.js`, `annotate.js` | the camera button, keys and commands (small), then on first use the pictures (IndexedDB, nothing leaves the browser) and the drawing editor |
 | `air.js`, `acoustics.js`, `i18n/air.js`, `i18n/acoustics.js` | CO2 in every room with wind and stack, and room acoustics (sections below), `app.air`, `app.acoustics`; both need the 2026-12-04 data and do nothing without it |
@@ -302,7 +303,7 @@ changes made in the page into steps. Only the scenarios of the data travel in th
 
 `F` first person (the first entry is at the garden gate, facing the front door; later entries return to where you left), `WASD` and the mouse, `Shift` run, `Space` jump, double `Space` fly, `Ctrl` or `C` crouch, `X` frees the mouse and a click captures it again,
 `E` or a click uses what is under the crosshair, `1` to `9` and `Tab` the hotbar (the mouse wheel too; on a trackpad a two-finger scroll looks around instead and a pinch zooms, see Mouse look), `T` sticks the instrument in the hand on a surface, `R`, `N`, `G`, `V` act on the instrument in the hand (phone: next app, network, GPS, radio),
-`P` takes a picture, `Shift+P` takes one and opens it to draw on, hold `L` for the names on the horizon (room names are in View and Display), `G Y` the year overview, `G B` the Materials tab, `G M` the terminal, `Ctrl+K` or `/` the command palette, `Z` focus the viewport, `H` reset the view, `?` the full list (`commands.js` is the one table).
+`P` takes a picture, `Shift+P` takes one and opens it to draw on, hold `L` for the names on the horizon (room names are in View and Display), `G Y` the year overview, `G B` the Materials tab, `G M` the terminal, `Ctrl+K` or `/` the command palette, `B` the next vision mode (Thermal, Noise, Air; also in first person and flight), `Z` focus the viewport, `H` reset the view, `?` the full list (`commands.js` is the one table).
 
 ## Debug switches
 
@@ -352,8 +353,8 @@ through Mesa) a new shader program is slow to build: the selections of the ready
 
 ## Tests
 
-`tests/gate/checks/check_building*.mjs` holds 41 checks. CI runs one, `check_building_static` (no browser: modules, imports, es/de keys, the check files, the page's
-files and data versions). The 40 browser checks run locally before a PR: `bash tests/gate/run-building.sh` (on the GPU; `--swiftshader` without one) runs all of
+`tests/gate/checks/check_building*.mjs` holds 42 checks. CI runs one, `check_building_static` (no browser: modules, imports, es/de keys, the check files, the page's
+files and data versions). The 41 browser checks run locally before a PR: `bash tests/gate/run-building.sh` (on the GPU; `--swiftshader` without one) runs all of
 them, the dashboard and `check_building_depth.mjs` included, and prints the table to paste in the PR; `tests/gate/building-checks.mjs` lists them with what each
 covers and its time limit. `FZK_GL=gpu` (in `_fzk_data.mjs`: every check takes its browser flags from there) uses the GPU, unset SwiftShader; each run prints the
 WebGL renderer it got. On the GPU the whole suite takes about half an hour (two at a time; the dashboard about 8 minutes); in SwiftShader about an hour (two at
@@ -902,6 +903,61 @@ Two `details.sec` sections of the Services panel, like the swimming pool: no rai
 
 - **Acoustics.** Per room T500 with its word and the level in dB(A) with the sources that make it, what makes noise now, the open doors and their added absorption, the choice of the sources that have no state in the data, and a switch that tints the room floors by level (a display scale from 30 to 70 dB(A), not a limit; grey is no level). A click on a row selects and frames the room.
 - **Gases.** Per room CO2 in ppm with the level word and the air changes, the legend and thresholds of the state variable `room-co2` (800 and 1400 ppm in the data), a switch that colours the rooms by it (`statevars.colourBy`), the CO2 sources now, the ventilation unit and hood, the wind, what is open to the outside, the reset (`app.air.reset()`), and the propane service from `app.gas` (burners lit, heat input, cylinders, solenoid valve, detector, leak). The data has no gas meter. `air.js` keeps no history, so there is no sparkline.
+
+## Vision modes (`vision.js`, `vision-modes.js`, `vision-results.js`, `vision-sources.js`, `vision-extras.js`, `vision-ui.js`, `vision-boot.js`, `i18n/vision.js`)
+
+The whole house repainted by one physical quantity, in false colour, with a small HUD: Normal, Thermal, Noise, Air (CO2), and Wind and Structure while a result of those panes exists. The idea is the goggles of a stealth game; nothing else is taken from any game.
+`B` cycles the modes (also in first person and in flight), the chip in the top bar and the View menu choose one, every mode is a command (`vision.thermal`, ...) and the WebMCP tools are `set_vision_mode` and `get_vision_mode`.
+The HUD (mode switch, honesty tag, layers, legend, probe, scanlines) is over the 3D view, also on a phone. A click reads the value of what is under the pointer; in a vision mode it does not select (the pickable proxies stand where the storeys are not drawn).
+
+| Mode | What the colour is | Kind |
+| --- | --- | --- |
+| Thermal | the temperature of every surface from the thermal model: the same numbers and warm devices as the thermal camera; room air and surface temperatures, the outside face by the weather, the pool water; the cellar has no value (it is not in the thermal model). The colours are an inferno-like ramp (dark is cold, pale yellow is hot; the lowest 35 % of the range uses the dark 15 % of it, so the warm inside faces get a wide stretch of the colours); the palette button also offers iron and grey. The range is automatic by default: the 2nd to 98th percentile of the surfaces shown (the sky left out; warm devices count, so they do not set the top), whole degrees, at least 6 K, so the walls, windows, roof and the ground do not end up in one colour. The legend names the range and the unit; the range button locks it where it is, and a second button fixes it at -10 to 30 °C so days can be compared | ESTIMATED |
+| Noise | the level in dB(A) that `acoustics.js` gives each room, in a viridis ramp (dark purple is quiet, yellow is loud), which keeps its order for readers with colour vision deficiencies. The range is automatic by default (the 2nd to 98th percentile of the levels shown, whole dB, at least 15 dB), because every room of this house sits within a few dB and the fixed 20 to 80 makes it one green; the legend's second button fixes 20 to 80. The legend names the range and dB(A). Sources that are on are marked, with rings whose radius and brightness follow the level of the room. The rings are a picture of the model's result and not a sound simulation: the model says which rooms a source reaches and through which opening, a ring is drawn in the source's room from the source and in a neighbour that is reached through an open door or an open boundary from that opening, the walls stop it; outdoors it spreads on the ground and not over the house. They move only while a source is on and motion is allowed | SIMULATED |
+| Air | the CO2 in ppm of each room (`air.js`), 400 to 2000, banded and labelled by the levels of the data's state variable `room-co2`; marks for persons, the gas hob and the stove with its door open | SIMULATED |
+| Wind | the mean pressure coefficient Cp of the outside face of each element from the wind run (`app.wind`, the Wind pane), in the pane's own RdBu map and range (`wind-colors.js`, `CP_RANGE` of `wind-view.js`): blue is suction, red is pressure. The pane draws small pieces of the surface; here a facade wall is one colour, the mean over its outside face (`evaluation().elements`). Inside faces, rooms and the ground are "not evaluated". Available only while a wind result exists; resetting the wind takes the mode away | SIMULATED |
+| Structure | the utilisation (stress over characteristic strength) of the last structural run (`app.fea`), in the cividis-like map of the structure view (`SEQ` of `fea-view.js`), as a percentage on a range from 0 to the largest value rounded up to 5 %. The load set is the one the 3D result view shows, else the characteristic one. Members and slabs carry a value, also the roof timbers and the pieces of the cellar; windows, doors and the masonry walls (line supports in the model) are "not idealised". An indicator, not a code check. Available only after a run | SIMULATED |
+
+The chip of Wind and Structure is disabled with a hint ("run the wind simulation first") until the result exists. What the legend says for a surface that has no value is its last row: a swatch of the neutral grey and "not modelled" ("not evaluated", "not idealised" in Wind and Structure).
+
+**Layers.** In a vision mode the walls, roofs, ceilings and outsides are ghosted (faint sheets and rim lines), floors, devices and what stands in a room are solid, and each room is a faint glow of its colour, so the inside shows from outside in the orbit view.
+**The cellar layer.** The cellar is one room under the whole footprint with its columns, beams and the outside stairwell (see "The cellar"). `basement.js` draws its structure as meshes of its own and only when it can be seen, so the vision modes draw it themselves (`vision-extras.js`): the boxes of `basement.elements()` (walls, slabs, 7 columns, 5 beams, the stairwell's walls and kerbs) and the 14 treads as one mesh with a value per box, the guard, handrails and pipe stubs with the geometry of `basement.js`, and the room's volume and outline. The door and the reservoir set (tank, pump, vessel, valves) are things of the batches and are painted like every device. The cellar is in none of the thermal, CO2 and acoustics models: in those modes the room, its structure and its devices are the "not modelled" grey, never an assumed reading (the 12 °C of the data is a typical value, not a model; no device there has a sound power or a temperature of its own in the data). The Structure mode does give the pieces of the cellar a value (`elementValue(id)`).
+The storeys (cellar, ground, attic) are pulled apart in orbit (the Explode toggle, `setExplode(0..1)`), and one storey can be shown on its own (the chips, `setStorey`). The section cut applies to the vision picture, tested on the model as it is; X-ray makes the shell fainter. First person and flight use the same picture (the storeys stay together there).
+
+**How it is drawn (cost).** No second copy of the scene. `thermalcam.js` already gives each vertex of the batches a texel (the thermal surface of its element and face, the room, the device) and `kit()` exports the table with what each texel is. A mode only says what value a texel has; a float texture holds the values, a 256 entry ramp the colours. Palettes are written in sRGB and the pass shaders write them without conversion, so the pixel on screen is the legend's colour (the legend and `colourFor` snap to the same 256 entries; the check reads one floor pixel and compares). Two passes with `scene.overrideMaterial` draw the batches again (opaque solids, then the ghosts added), a third draws the room glows, the rings and the pool water. The scenery, land and labels are hidden for the passes and put back. The texture, the materials and the per-vertex storey attribute (4 bytes a vertex) are made on the first use of a mode; in Normal nothing runs and the draw calls are those of the default view. A vision frame draws the house twice plus a few meshes of its own: 156 calls (Thermal), 164 (Noise) and 155 (Air) and 350,000 triangles. With the view still a frame takes 2.5 ms against 2.1 ms in Normal (the median of 30 frames with the GPU finished, measured 2026-12-08; `app.vision.info().cost`), and a frame that recolours the house after a model changed 31 ms in Thermal (most of it the thermal model's own refresh), 18 in Noise and 4 in Air; the check asserts at most 3 times the normal frame, twice the draw-call budget and 100 ms. In Normal the default view is as before. The warm-device marks of Thermal read the temperatures the mode just filled, not a second refresh of the model. A part with no thermal surface (rafters, purlins, beams) gets a texel of its own in a vertex attribute of the mode (`aVid`; the thermal camera keeps `aTid`), up to 1024 more texels; every mode without an `elementValue` sees the value and class of the texel it had. It changes when a model's event says so (`time`, `state`, `acoustics`, `air`, ...) and draws only then; the fade, the storeys moving and the rings are the only things that animate. The probe draws one pixel of an ID pass.
+
+**Add a mode.** One object to `app.vision.registerMode(def)` (`vision-results.js` does only that for Wind and Structure; `vision-sources.js` says whether their results exist, for the stand-in and for the modes):
+
+```js
+app.vision.registerMode({
+  id: 'wind', label: () => t('Wind'), tag: 'simulated',          // tag: simulated | estimated | typical, shown on the HUD
+  unit: () => 'Pa',
+  available: () => true,                                           // or a reason string: the mode is then disabled with that text
+  events: ['air', 'weather'],                                      // app events that make the values stale (only while the mode is on)
+  valueOf(meta, i) { return number | null },                       // the value of a texel; null is "no data" (grey)
+  range: { auto: false, fixed: [-30, 30] },                        // or { auto: true, minSpan: 6, skip: meta => ... }
+  stops: [[r, g, b] x 8] /* or */ ramp: x => [r, g, b],            // x in 0..1, colours 0..255
+  format: (v, tick) => text, ticks: rg => [{ v, text }], bands: () => [{ from, to, color, text }],   // optional
+  describe: (meta, value) => ({ what, room }),                    // what the probe says the value belongs to
+  rooms: () => [{ id, name, value, text }],                        // per-room values for get_vision_mode
+  roomValue: guid => number | null,                                // the glow of a room volume (also the cellar's id)
+  pins: () => [{ id, kind: 'source' | 'device' | 'person', pos: [x, y, z], text }],   // marks
+  emitters: () => [{ id, kind: 'source', pos, text, rings: [{ room: guid | null, from: [x, y], level, rmax }] }],   // sources with rings
+  prepare: kit => {}, note: () => text,
+  // optional, for a mode that reads a result: only while it exists, and a module of its own
+  title: () => text,                                               // the legend's title (default: label); noData: () => text, the legend's "not modelled" row
+  availabilityEvents: ['wind'],                                    // app events after which `available` may have changed (the chip follows; a mode that stops being available switches off)
+  load: async () => {},                                            // imported before the first use (wind-view.js, fea-view.js)
+  classOf: (meta, base) => [alpha, rim],                           // make the faces that carry a value stronger (base is the default class of the texel)
+  elementValue: guid => number | null,                             // a value for an element that has no thermal surface (a rafter, a beam: vision.js gives it a texel of its own) and for the cellar's pieces
+  range: { auto: true, minSpan: 15, preset: [20, 80] },            // preset: the legend's second button fixes the range there
+});
+```
+
+`meta` says what a texel is: `{ kind: 'surface', face: 'in' | 'out', s: <thermal surface>, room, element }`, `{ kind: 'room', room }`, `{ kind: 'thing', thing }`, `{ kind: 'outdoor' }`, `{ kind: 'ground' }`, `{ kind: 'other' }` (`i` is its index).
+For a quantity per opening or per facade, read `meta.s` (kind, boundary, normal) and `meta.element`. The mode's strings go through `t()` with es and de in a pack; a mode registered after load gets its command `vision.<id>` by itself.
+`app.vision = { modes(), mode(), setMode(id), cycle(dir), active(), legend(), values(), storeys(), storey(), setStorey(i | 'all'), explode(), setExplode(v), lockRange(on, [lo, hi]), fx(), setFx({ scan }), probeAt(x, y), colourFor(value), info(), registerMode(def), dirty(), onFrame(fn) }`, event `vision` `{ type, mode, storey, explode }`.
+The scanlines and vignette are CSS, on by default, switched in Settings (Vision) and off when the system asks for less motion.
 
 ## Systems file
 
