@@ -287,6 +287,7 @@ fn qualified_value_shapes_disjoint_excludes_overlapping_sibling_matches_from_cou
 /// Shapes are read as RDF 1.2: a triple term and `VERSION` in a shapes file
 /// parse (they were a syntax error under the RDF-star reader), and a data graph
 /// holding a triple term validates against them.
+#[cfg(feature = "rdf12-turtle")]
 #[test]
 fn shapes_read_rdf12_triple_terms() {
     let shapes = ShaclShapes::parse_turtle(

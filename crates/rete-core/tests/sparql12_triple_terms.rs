@@ -6,6 +6,8 @@
 //! reads `<< … >>` as the SPARQL-star quoted triple a file built the RDF-star
 //! way stores.
 
+#![cfg(feature = "rdf12-turtle")]
+
 use rete_core::ingest::QuotedTripleSurface;
 use rete_core::ingest::{assemble_dataset, parse_statements};
 use rete_core::{
