@@ -19,8 +19,8 @@ document.title = t('FZK-Haus 3D Explorer — a building as a knowledge graph');
 
 const DATA = 'https://data.graphplaza.com/cad/fzk-viewer.json';
 // Optional systems layer, on R2; 404 until it is uploaded. Nothing is kept in docs/.
-export const SYSTEMS_JSON = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-07.json';
-export const SYSTEMS_RETE = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-07.rete';
+export const SYSTEMS_JSON = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-08.json';
+export const SYSTEMS_RETE = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-08.rete';
 // the lines of the bill of quantities are a separate file (the main file is under the size at which they are split off); fetched when the Materials sheet's Quantities view opens
 export const SYSTEMS_QUANTITIES = SYSTEMS_JSON.replace(/.json$/, '.quantities.json');
 app.SYSTEMS_JSON = SYSTEMS_JSON; app.SYSTEMS_RETE = SYSTEMS_RETE; app.SYSTEMS_QUANTITIES = SYSTEMS_QUANTITIES;

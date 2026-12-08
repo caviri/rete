@@ -314,7 +314,7 @@ changes made in the page into steps. Only the scenarios of the data travel in th
 | What | Kind | Where it comes from |
 | --- | --- | --- |
 | the house (walls, slabs, roof, doors, windows, stair, rooms) | real sample data | the IFC4 sample AC20-FZK-Haus of KIT (`fzk-haus.glb`, `fzk-viewer.json`, `fzk-haus-2016-12-21.rete`) |
-| the services, the structure, the energy system, the pool, the gas, the hood, the rainwater, the materials and quantities | designed (synthetic, CC0) | `fzk-haus-systems-2026-12-07.*`; a plausible design, not a survey |
+| the services, the structure, the energy system, the pool, the gas, the hood, the rainwater, the materials and quantities | designed (synthetic, CC0) | `fzk-haus-systems-2026-12-08.*`; a plausible design, not a survey |
 | the weather | real, public | PVGIS typical year and the 2025 ERA5 reanalysis through Open-Meteo, hourly (`fzk-haus-weather-2026-11-29.*`, CC BY 4.0, attribution in About) |
 | the land (terrain, covers, soils, 8 trees and 26 shrubs, roots, growth, phenology) and the garden (the fence and its gate, rocks, 8 more shrubs, patches of tufts, the stone path, the terrace, the furniture, pots, lamps, the sundial, the flag, the weathervane, and what hangs on the house) | designed and typical (`synthetic: true`) | `fzk-haus-land-2026-12-07.*` |
 | CO2 in every room with wind and stack through the open windows and doors (`air.js`), reverberation times and sound levels in the rooms (`acoustics.js`) | simulated by the page | simple zone and room-acoustics formulas on the data's openings, pressure coefficients, absorption and sound reduction (typical values, textbook formulas); estimates, not measurements and not a flow or sound simulation |
@@ -353,8 +353,8 @@ through Mesa) a new shader program is slow to build: the selections of the ready
 
 ## Tests
 
-`tests/gate/checks/check_building*.mjs` holds 42 checks. CI runs one, `check_building_static` (no browser: modules, imports, es/de keys, the check files, the page's
-files and data versions). The 41 browser checks run locally before a PR: `bash tests/gate/run-building.sh` (on the GPU; `--swiftshader` without one) runs all of
+`tests/gate/checks/check_building*.mjs` holds 43 checks. CI runs one, `check_building_static` (no browser: modules, imports, es/de keys, the check files, the page's
+files and data versions). `check_building_clearways` needs no browser either (it reads the services JSON). The 41 browser checks run locally before a PR: `bash tests/gate/run-building.sh` (on the GPU; `--swiftshader` without one) runs all of
 them, the dashboard and `check_building_depth.mjs` included, and prints the table to paste in the PR; `tests/gate/building-checks.mjs` lists them with what each
 covers and its time limit. `FZK_GL=gpu` (in `_fzk_data.mjs`: every check takes its browser flags from there) uses the GPU, unset SwiftShader; each run prints the
 WebGL renderer it got. On the GPU the whole suite takes about half an hour (two at a time; the dashboard about 8 minutes); in SwiftShader about an hour (two at
@@ -471,7 +471,7 @@ Other events: `state`, `select`, `mode`, `time`, `site`, `layer`, `visibility`, 
 | Set | Addresses | Notes |
 | --- | --- | --- |
 | the house | `https://data.graphplaza.com/cad/fzk-haus.glb`, `fzk-viewer.json`, `fzk-haus-2016-12-21.rete` | IFC4 sample of KIT (AC20-FZK-Haus); on R2 |
-| the building services | `.../cad/fzk-haus-systems-2026-12-07.json` and `.rete` | a designed, synthetic layer (CC0 1.0); contract: `CONTRACT.md` of the data (`rete/data/cad/systems`) |
+| the building services | `.../cad/fzk-haus-systems-2026-12-08.json` and `.rete` | a designed, synthetic layer (CC0 1.0); contract: `CONTRACT.md` of the data (`rete/data/cad/systems`) |
 | the weather | `.../cad/fzk-haus-weather-2026-11-29.json` and `.rete` | PVGIS typical year and the 2025 reanalysis, hourly, CC BY 4.0, attribution required (`sources[].attribution`); contract: `CONTRACT.md` in `rete/data/cad/weather` |
 | the land | `.../cad/fzk-haus-land-2026-12-07.json` and `.rete` | designed and typical (`synthetic: true`): terrain, covers, soils, 8 trees and 26 shrubs with root space, growth, phenology, and the `garden` section (local until it is uploaded; the 2026-11-30 file is published and has no garden); contract: `CONTRACT.md` in `rete/data/cad/land`; optional: without it the ground is flat and the plants procedural |
 
@@ -493,14 +493,14 @@ published, and lists them in its `notes.notRun`.
 - **Scenarios** (`scenarios.js`, `scenario-view.js`, `scenario-editor.js`, `state-graph.js`): a card per scenario with the data's count, preview without changing state, SPARQL-selected steps, record, a state graph and SHACL
   expectations; a scenario cuts a thing by the state the supply rule blocks on (`cutState`: off, closed, disconnected, misaligned ...).
 - **Flight and instruments** (`walk.js`, `tools.js`): see the table above; `set_flying`, `list_instruments`, `select_instrument`, `take_measurement`, `get_measurements` are the tools.
-- **The data version**: the page asks for `fzk-haus-systems-2026-12-07.*` (and `.quantities.json`), `fzk-haus-weather-2026-11-29.*` and `fzk-haus-land-2026-12-07.*`; the weather file is published, the 2026-12-07 services file (the cellar under the whole house, the outside stairwell, the house water reservoir and the pool drain to the sewer) and the 2026-12-07 land file (the garden rerouted round the cellar stairwell) are local until they are uploaded (the land file of 2026-11-30 is published; the page falls back to its own layout when the land file has no `garden` section); `FZK_SYSTEMS_DIR`, `FZK_WEATHER_DIR` and `FZK_LAND_DIR` route them to a local folder to try a version that is not.
+- **The data version**: the page asks for `fzk-haus-systems-2026-12-08.*` (and `.quantities.json`), `fzk-haus-weather-2026-11-29.*` and `fzk-haus-land-2026-12-07.*`; the weather file is published, the 2026-12-08 services file (the cellar under the whole house, the outside stairwell, the house water reservoir and the pool drain to the sewer, with the pipes, ducts and cables laid clear of every walkway) and the 2026-12-07 land file (the garden rerouted round the cellar stairwell) are local until they are uploaded (the land file of 2026-11-30 is published; the page falls back to its own layout when the land file has no `garden` section); `FZK_SYSTEMS_DIR`, `FZK_WEATHER_DIR` and `FZK_LAND_DIR` route them to a local folder to try a version that is not.
 
 ## Materials (`materials-ui.js`, `swatches.js`, `materials-boot.js`)
 
 The services file of 2026-11-30 has a `materials` section (CONTRACT.md, "Materials and quantities"): a catalogue of materials in categories, each with properties (value, unit, source class
 `standardTypical`, `assumption` or `fromIfc`, a range where given) and a `swatch` (colour, roughness, metalness, a pattern keyword with parameters); build-ups with ordered layers and
 computed and declared U-values; quantity lines per element and material; a purchase list; `byElement` (the elements by IFC GUID, node id or run id, with their build-ups and
-materials). The quantity lines are in a second file, `fzk-haus-systems-2026-12-07.quantities.json` (`app.SYSTEMS_QUANTITIES`), fetched when the sheet's Quantities view first opens.
+materials). The quantity lines are in a second file, `fzk-haus-systems-2026-12-08.quantities.json` (`app.SYSTEMS_QUANTITIES`), fetched when the sheet's Quantities view first opens.
 Everything is also in the `.rete` (`sys:Material`, `sys:BuildUp`, `sys:Layer`, `sys:QuantityLine`, `sys:PurchaseItem`); the page's material examples run on it.
 
 - Where it lives: a rail entry **Materials** (side panel: the catalogue with samples, search, category chips, sort, "only what the IFC names"; a click opens one material) and a bottom tab **Materials** right after Scenarios (`#tp-materials`, command `tab.materials`, key G B). The tab has four sub-views: **All materials** (every material in one sortable table or as cards: sample, name, category, where used, density, conductivity, specific heat, vapour resistance, fire class, net quantity, mass, purchase lines; column chooser, text filter, category chips, numeric ranges, a totals row, Show in 3D per row and for the listed set, CSV of the visible rows; above it a row of preset questions and the SPARQL of the current filters, collapsible, with Open in SPARQL: the rows of a preset equal that query's result), **Build-ups**, **Quantities** and **Purchase list**. `app.materialsUi.openSheet(view, id)` opens the tab at a sub-view; `tableState()` and `setTable()` read and set the table.
@@ -589,6 +589,17 @@ The cellar holds a designed water reservoir for the house (data 2026-12-07, sect
 - **In the scenarios.** The bypass valve and the drain cock rest closed on purpose (`props.normallyClosed`): the pure scenario model counts them from that state, like the page, and counts the bypass as affected when the mains are cut (the data's sets do). With the pump's supply cut and the bypass closed, `valve-main` is dead, so the whole cold-water side is affected.
 - **Simplifications.** Any open tap draws the 3 m3/h peak; the pressure is 4.0 bar at rest and 3.25 bar while the pump runs, not a real pressure cycle.
 - **API and WebMCP.** `app.reservoir`; tools `get_reservoir`, `run_reservoir`. Test: `check_building_reservoir.mjs`.
+
+## Clear walkways (data 2026-12-08, section `clearways`, `check_building_clearways.mjs`)
+
+No pipe, duct, cable or conduit of the services file crosses a place where a person walks. The rule is in the data (`clearways.rule`) and is the same in the generator
+(`clearways.py`, `checks.py`) and in the gate: between 0.10 m and 2.00 m over the walking surface (top of the screed, the cellar floor, the nosing line of the outside
+stair) and farther than 0.30 m from a wall of the room, no run segment passes. The gallery counts only where the roof underside is at least 1.80 m over its floor and not
+over the opening in its floor; the spiral stair and the door openings count whole. The walls of the ground floor are the model's own (`clearways.walls`): the hall is open
+to the kitchen and the living room along y 4.01. Three exceptions, each listed in `clearways.exceptions`: X1 within 0.30 m of a wall (the run follows the wall), X2 within
+0.45 m in plan of one of the two nodes the run connects (the tap, drop or rise at the fixture), X3 within 0.15 m of a cellar beam or column. The 2026-12-07 file had five runs
+that broke it (the reservoir's supply and return and the hot-water pipe across the hall, the antenna bonding cable across the hall at 0.45 m, the water service across the cellar
+at 1.64 m); `clearways.rerouted` has their old and new paths. The page draws what the data says; nothing in the page changed for this.
 
 ## Analysis panes
 

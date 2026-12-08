@@ -53,6 +53,14 @@ const main = async () => {
   const J = await readLandJson(), G = J.garden;
   check(!!G && G.items.length > 100, "the land data has a garden section: " + (G ? G.items.length + " items" : "none"));
   if (!G) { console.log(JSON.stringify({ verdict: "FAIL", fails })); process.exit(1); }
+  // One narrow exception, by id. The land data 2026-12-07 was made while the window EG-Fenster-8 had ONE shutter stack (the A/C service switch stood where the second one goes: sides [-1]).
+  // The services data 2026-12-08 moved the switch down, so the page draws both stacks and the item's box is the data's box plus its mirror image about the window's centre line.
+  // Everything else is compared with the land data as it is. With services 2026-12-07 (the switch at z 1.0) the exception is not made.
+  const EXPECT = {};
+  {
+    const sys = await readSystemsJson(), ac = sys.nodes.find((n) => n.id === "sock-ac"), w8 = sys.openings.find((o) => o.label === "EG-Fenster-8"), it = G.items.find((i) => i.id === "shutter:EG-Fenster-8");
+    if (ac && w8 && it && ac.p[2] < 0.75 && it.params.sides.length === 1) { const c = (w8.box[0][1] + w8.box[1][1]) / 2; EXPECT[it.id] = [it.box[0], Math.min(it.box[1], 2 * c - it.box[4]), it.box[2], it.box[3], Math.max(it.box[4], 2 * c - it.box[1]), it.box[5]]; notes.exceptionByIdBox = { [it.id]: EXPECT[it.id].map((v) => +v.toFixed(3)) }; }
+  }
   const oldJson = await readOld(OLD_NAME), prevJson = await readOld(PREV_NAME), byKind = {};
   for (const i of G.items) (byKind[i.kind] = byKind[i.kind] || []).push(i);
   notes.items = G.items.length; notes.kinds = G.kinds;
@@ -146,7 +154,7 @@ const main = async () => {
     return out;
   });
   const bad = {}, worst = {}, seen = new Set();
-  const cmp = (it, box, what) => { if (!box) { (bad[it.kind] = bad[it.kind] || []).push(it.id + " has no drawn box"); return; } const w = worstOf(it.box, box); worst[it.kind] = Math.max(worst[it.kind] || 0, w); if (w > TOL) { (bad[it.kind] = bad[it.kind] || []).push(`${it.id} ${w.toFixed(3)} m`); if (!notes.firstMismatch) notes.firstMismatch = {}; if (!notes.firstMismatch[it.kind]) notes.firstMismatch[it.kind] = { id: it.id, data: it.box, drawn: box }; } seen.add(it.id); };
+  const cmp = (it, box, what) => { if (!box) { (bad[it.kind] = bad[it.kind] || []).push(it.id + " has no drawn box"); return; } const w = worstOf(EXPECT[it.id] || it.box, box); worst[it.kind] = Math.max(worst[it.kind] || 0, w); if (w > TOL) { (bad[it.kind] = bad[it.kind] || []).push(`${it.id} ${w.toFixed(3)} m`); if (!notes.firstMismatch) notes.firstMismatch = {}; if (!notes.firstMismatch[it.kind]) notes.firstMismatch[it.kind] = { id: it.id, data: it.box, drawn: box }; } seen.add(it.id); };
   const dById = new Map(drawn.facade.map((d) => [d.id, d]));
   for (const it of G.items) {
     if (dById.has(it.id)) cmp(it, dById.get(it.id).box);

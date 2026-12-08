@@ -14,8 +14,9 @@
 //   shutters         louvred shutters on every rectangular window (all on the ground floor), as high as the opening: two stacks, each closing over half of it, of n
 //                    leaves of one width that fold flat onto each other beside the window (1 leaf, a bi-fold, a 3- or 4-leaf accordion): the smallest n that opens
 //                    against the wall on both sides, one n for all windows of a size (the 2 m windows: 4 leaves of 0.285 m, for the room beside EG-Fenster-6);
-//                    a side with no room even then gets none (info.shutterFit says which and why: EG-Fenster-8, the A/C socket on the wall); a fixture standing off
-//                    the wall (the heat pump) lets a stack pass behind it; none on the doors or the round gable windows; open by default; a click opens or closes the pair
+//                    a side with no room even then gets none (info.shutterFit says which and why; with the data of 2026-12-08 every window has both: the A/C service switch
+//                    beside EG-Fenster-8 moved below the shutters); a fixture standing off the wall (the heat pump) lets a stack pass behind it; none on the doors or the
+//                    round gable windows; open by default; a click opens or closes the pair
 //   flower boxes     under the windows that face south or west by true bearing, with geraniums and trailing plants
 //   east             the largest window-free rectangle of all the faces (computed) gets a timber trellis with a Virginia-creeper-like vine, and a bench in front of it
 //   south            a vertical declining sundial for the wall's true azimuth (hour lines from the site latitude and the wall's declination, a polar style), a timber deck in front of
@@ -463,7 +464,7 @@ export function build() {
   // Every rectangular window gets two stacks, one on each side, and each stack closes over exactly HALF the opening (with the hinge offsets): the two meet in the
   // middle and cover it. A stack is n leaves of one width (half / n) hinged in a row that fold flat onto each other beside the window when open: one leaf is a
   // plain shutter, two a bi-fold, three or four an accordion. n is the smallest that opens flat against the wall on BOTH sides of the window, and one n serves
-  // every window of the same size, so their leaves look alike. A side with no room even for n = 4 gets none: info.shutterFit lists it with what is in the way.
+  // every window of the same size, so their leaves look alike. A side with no room even for n = 4 gets none: info.shutterFit lists it with what is in the way (none with the data of 2026-12-08).
   // What stands off the wall further than the stack's depth (a heat pump on its feet) lets the stack pass behind it. Never on the doors or the round windows.
   const sh = DIM.shutter, shutters = [], NMAX = 4, TH = sh.d1 - sh.d0;
   const wins = ops.filter(o => o.kind === 'window' && !o.round).sort((a, b) => a.label.localeCompare(b.label));
