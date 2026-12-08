@@ -205,7 +205,12 @@ pub(crate) fn finish(statements: u64, output: &str) {
     if !core::listening() {
         return;
     }
-    let output_bytes = std::fs::metadata(output).map(|m| m.len()).unwrap_or(0);
+    // `validate` writes nothing: an empty `output` says so.
+    let output_bytes = if output.is_empty() {
+        0
+    } else {
+        std::fs::metadata(output).map(|m| m.len()).unwrap_or(0)
+    };
     let Ok(mut s) = SHARED.lock() else {
         return;
     };
@@ -1148,8 +1153,8 @@ impl Renderer {
                         "elapsed_s": round3(elapsed),
                         "statements": s.statements,
                         "peak_rss_bytes": peak,
-                        "output": s.output,
-                        "output_bytes": s.output_bytes,
+                        "output_bytes": (!s.output.is_empty()).then_some(s.output_bytes),
+                        "output": (!s.output.is_empty()).then_some(s.output),
                         "spill_peak_bytes": (self.spill_peak > 0).then_some(self.spill_peak),
                     }),
                     None => serde_json::json!({
@@ -1184,11 +1189,15 @@ impl Renderer {
                 if self.spill_peak > 0 {
                     line.push_str(&format!(", spill peak {}", fmt_bytes(self.spill_peak)));
                 }
-                line.push_str(&format!(
-                    ", output {} ({})\n",
-                    fmt_decimal_bytes(s.output_bytes),
-                    s.output
-                ));
+                if s.output.is_empty() {
+                    line.push('\n');
+                } else {
+                    line.push_str(&format!(
+                        ", output {} ({})\n",
+                        fmt_decimal_bytes(s.output_bytes),
+                        s.output
+                    ));
+                }
                 self.out.write_str(&line);
             }
             (_, None) => {

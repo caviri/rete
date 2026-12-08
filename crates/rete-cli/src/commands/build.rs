@@ -485,6 +485,12 @@ fn looks_like_non_rdf_owl(text: &str) -> bool {
         || (!head.trim_start().starts_with('<') && head.contains("Ontology("))
 }
 
+/// The hint under an RDF/XML error when the file is really OWL/XML or OWL
+/// Functional Syntax.
+const OWL_HINT: &str = "hint: this looks like OWL/XML or OWL Functional Syntax, which are not \
+     RDF. Convert to RDF/XML or Turtle first (e.g. owlready2, `robot convert`, or Protégé → Save \
+     as → RDF/XML), then build that.";
+
 /// What `--strict` refused, and the three ways forward. Printed under the
 /// parser's own message, which already names the offending IRI and the rule it
 /// breaks.
@@ -613,12 +619,7 @@ fn parse_inputs(
                         // the RDF/XML reader rejects them. Point the user at the fix instead
                         // of leaving a cryptic XML error.
                         if fmt == "rdfxml" && looks_like_non_rdf_owl(&text) {
-                            anyhow::anyhow!(
-                                "{input}: {e}\n\
-                         hint: this looks like OWL/XML or OWL Functional Syntax, which \
-                         are not RDF. Convert to RDF/XML or Turtle first (e.g. owlready2, \
-                         `robot convert`, or Protégé → Save as → RDF/XML), then build that."
-                            )
+                            anyhow::anyhow!("{input}: {e}\n{OWL_HINT}")
                         } else {
                             ingest_error(Some(input), e)
                         }
@@ -645,25 +646,180 @@ fn parse_inputs(
     Ok(quads)
 }
 
+/// What `validate` keeps of an input while it streams past: the first bytes (to
+/// tell OWL/XML from RDF/XML in an error) and whether `<<(` went by (to explain
+/// an RDF 1.2 file read as RDF-star). A few bytes, however large the input.
+#[derive(Default)]
+struct ProbeState {
+    head: Vec<u8>,
+    tail: [u8; 2],
+    tail_len: usize,
+    triple_term: bool,
+}
+
+struct Probe<R> {
+    inner: R,
+    state: std::rc::Rc<std::cell::RefCell<ProbeState>>,
+    /// Look for `<<(` (only needed for the RDF-star surface on Turtle/TriG).
+    scan_triple_term: bool,
+}
+
+impl<R: std::io::Read> std::io::Read for Probe<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        let got = &buf[..n];
+        let mut st = self.state.borrow_mut();
+        if st.head.len() < 4096 {
+            let take = (4096 - st.head.len()).min(n);
+            st.head.extend_from_slice(&got[..take]);
+        }
+        if self.scan_triple_term && !st.triple_term && n > 0 {
+            // `<<(` may straddle two reads: look at the last two bytes of the
+            // previous one together with the start of this one.
+            let mut joined = Vec::with_capacity(st.tail_len + 2);
+            joined.extend_from_slice(&st.tail[..st.tail_len]);
+            joined.extend_from_slice(&got[..got.len().min(2)]);
+            if joined.windows(3).any(|w| w == b"<<(") || got.windows(3).any(|w| w == b"<<(") {
+                st.triple_term = true;
+            }
+            let mut all = st.tail[..st.tail_len].to_vec();
+            all.extend_from_slice(&got[got.len().saturating_sub(2)..]);
+            let from = all.len().saturating_sub(2);
+            let len = all.len() - from;
+            st.tail_len = len;
+            st.tail[..len].copy_from_slice(&all[from..]);
+        }
+        Ok(n)
+    }
+}
+
+/// The default memory budget of `rete validate`, in MiB. Everything it holds is
+/// counters except the set of distinct named graphs, which is what the budget
+/// bounds.
+pub(crate) const VALIDATE_DEFAULT_BUDGET_MB: u64 = 512;
+
+/// Stream one input into `visit`, as `build` would read it, and explain a
+/// failure the way the whole-text path used to (the RDF 1.2 hint, the OWL/XML
+/// hint). Nothing but the parser's own state is held.
+fn stream_input(
+    input: &str,
+    fmt: &str,
+    audit: &mut ingest::IriAudit,
+    surface: ingest::QuotedTripleSurface,
+    visit: &mut dyn FnMut(ingest::RawQuad),
+) -> anyhow::Result<()> {
+    if matches!(fmt, "jsonld" | "yamlld") {
+        // A JSON-LD document is expanded whole: this one cannot stream.
+        let text = read_input(input, None)?;
+        let quads = ingest::parse_jsonld_audited(
+            &text,
+            fmt == "yamlld",
+            &super::jsonld_ctx::options(),
+            Some(audit),
+        )
+        .map_err(|e| ingest_error(Some(input), e))?;
+        quads.into_iter().for_each(visit);
+        return Ok(());
+    }
+    let rd = open_reader_tapped(input, None)?;
+    let state = std::rc::Rc::new(std::cell::RefCell::new(ProbeState::default()));
+    let probe = Probe {
+        inner: rd,
+        state: state.clone(),
+        scan_triple_term: surface == ingest::QuotedTripleSurface::RdfStar
+            && matches!(fmt, "ttl" | "trig"),
+    };
+    let mut br = std::io::BufReader::with_capacity(1 << 20, probe);
+    let r = ingest::stream_reader_audited_surface(&mut br, fmt, Some(&mut *audit), surface, visit);
+    match r {
+        Ok(()) => {
+            if matches!(fmt, "ttl" | "trig" | "rdfxml") {
+                note_reifier(audit, input);
+            }
+            Ok(())
+        }
+        Err(e) => {
+            // Read the rest, so the explanation looks at the whole input as it
+            // did when the input was read whole; nothing is kept.
+            let _ = std::io::copy(&mut br, &mut std::io::sink());
+            let st = state.borrow();
+            let e = match e {
+                ingest::IngestError::Turtle(m) if st.triple_term => {
+                    ingest::IngestError::Turtle(format!("{m}{}", ingest::RDF12_SURFACE_HINT))
+                }
+                ingest::IngestError::TriG(m) if st.triple_term => {
+                    ingest::IngestError::TriG(format!("{m}{}", ingest::RDF12_SURFACE_HINT))
+                }
+                e => e,
+            };
+            if fmt == "rdfxml" && looks_like_non_rdf_owl(&String::from_utf8_lossy(&st.head)) {
+                anyhow::bail!("{input}: {e}\n{OWL_HINT}");
+            }
+            Err(ingest_error(Some(input), e))
+        }
+    }
+}
+
 /// Parse inputs without building — report triple/quad and named-graph counts, or
 /// fail with a clear parse error. The way to check an RDF file (N-Triples /
 /// N-Quads / Turtle) is well-formed before ingesting it.
+///
+/// One streaming pass in bounded memory: statements are counted as they go by,
+/// and the distinct named graphs are counted exactly by a set that spills to an
+/// external sort when it outgrows `budget_mb` (see `rete_core::distinct`). A
+/// JSON-LD / YAML-LD document is the exception: it is expanded whole.
 pub(crate) fn validate(
     inputs: &[String],
     format: Option<&str>,
     strict: bool,
     surface: ingest::QuotedTripleSurface,
+    budget_mb: u64,
+    tmp_dir: Option<&str>,
 ) -> anyhow::Result<()> {
     let mut audit = iri_audit(strict);
-    let quads = parse_inputs(inputs, format, &mut audit, surface, &[], None)?;
-    let named: std::collections::BTreeSet<&String> =
-        quads.iter().filter_map(|(_, _, _, g)| g.as_ref()).collect();
-    let in_default = quads.iter().filter(|(_, _, _, g)| g.is_none()).count();
+    progress::plan(progress::Plan {
+        kind: progress::Kind::InRamText,
+        phases: vec![Phase::Parse],
+        perms: 0,
+        label_index: false,
+    });
+    live::begin(Phase::Parse, progress::input_bytes(inputs), Unit::Bytes);
+    let tmp = tmp_dir
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let mut graphs = rete_core::distinct::DistinctCounter::new(
+        (budget_mb.saturating_mul(1 << 20)).min(usize::MAX as u64) as usize,
+        tmp,
+    );
+    let (mut total, mut in_default) = (0u64, 0u64);
+    let mut io_error: Option<std::io::Error> = None;
+    for input in inputs {
+        let fmt = input_format(input, format);
+        stream_input(input, fmt, &mut audit, surface, &mut |(_, _, _, g)| {
+            total += 1;
+            match g {
+                None => in_default += 1,
+                Some(g) => {
+                    if io_error.is_none() {
+                        if let Err(e) = graphs.add(&g) {
+                            io_error = Some(e);
+                        }
+                    }
+                }
+            }
+            if total & 0xFFF == 0 {
+                live::set_stat(Stat::Statements, total);
+            }
+        })?;
+        if let Some(e) = io_error.take() {
+            anyhow::bail!("{input}: counting the named graphs spilled to disk and failed: {e}");
+        }
+    }
+    live::set_stat(Stat::Statements, total);
+    let named = graphs.finish()?;
+    progress::finish(total, "");
     println!(
-        "valid: {} statement(s) — {} in the default graph, {} named graph(s)",
-        quads.len(),
-        in_default,
-        named.len()
+        "valid: {total} statement(s) — {in_default} in the default graph, {named} named graph(s)"
     );
     // "Parses" and "is valid RDF" are not the same claim, and `validate` is
     // exactly where the difference should be visible.
