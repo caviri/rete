@@ -19,6 +19,7 @@ mod diag;
 mod distinct;
 mod distinct_union;
 mod eval;
+pub(crate) use eval::{borrowed_index, merged_index};
 mod expr;
 mod fedmerge;
 mod lower;
@@ -1057,6 +1058,12 @@ impl SelectRows {
             rows,
             warnings: Vec::new(),
         }
+    }
+
+    /// The projected variables and the rows as ids, for the id-level edge
+    /// projection ([`crate::edges`]).
+    pub(crate) fn raw(&self) -> (&[String], &[Vec<Option<crate::row::Val>>]) {
+        (&self.vars, &self.rows)
     }
 
     /// The diagnostics the query raised, as [`eval_query_with_warnings`] reports

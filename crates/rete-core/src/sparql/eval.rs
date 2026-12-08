@@ -534,36 +534,59 @@ fn active_index<'a>(
     sel: &Select,
     merged: &'a mut Option<GraphIndex>,
 ) -> &'a GraphIndex {
-    match &sel.from[..] {
-        [] if sel.union_default => {
+    if let Some(gi) = borrowed_index(rete, &sel.from, sel.union_default) {
+        return gi;
+    }
+    &*merged.insert(merged_index(rete, &sel.from, sel.union_default))
+}
+
+/// The active default graph when it is one of the file's own indexes, borrowed
+/// as it is: `None` when it has to be built ([`merged_index`]). Shared with the
+/// id-level edge projection ([`crate::edges`]), which scopes its scan the same
+/// way a query does.
+pub(crate) fn borrowed_index<'a>(
+    rete: &'a Rete,
+    from: &[String],
+    union_default: bool,
+) -> Option<&'a GraphIndex> {
+    match from {
+        [] if union_default => {
             // Counted, not listed: listing resolves every graph name.
             let named = rete.named_graph_count();
             if named == 0 {
-                return rete.default_index(); // no named graphs — union is the default graph
+                return Some(rete.default_index()); // no named graphs — union is the default graph
             }
             // Emptiness read off the SPO tile *directory* (already resident on
             // a lazy open) — no tile fetch, no materialization.
             if named == 1 && rete.default_index().stores_nothing() {
                 if let Some((_, gi)) = rete.named_graph_at(0) {
-                    return gi;
+                    return Some(gi);
                 }
             }
+            None
+        }
+        [] => Some(rete.default_index()),
+        [g] => rete.graph_index(g),
+        _ => None,
+    }
+}
+
+/// The active default graph when [`borrowed_index`] has none: a quad index with
+/// graph-last orders is streamed, anything else is merged into a new index.
+pub(crate) fn merged_index(rete: &Rete, from: &[String], union_default: bool) -> GraphIndex {
+    match from {
+        [] if union_default => {
             // A quad index with graph-last orders is streamed, never merged.
             if let Some(u) = rete.union_default_index() {
-                return &*merged.insert(u);
+                return u;
             }
             // Any other layout has no order to stream the union in: its
             // graphs are merged into one index, which reads them all.
             super::diag::union_materialized();
-            &*merged.insert(merge_union_default(rete))
+            merge_union_default(rete)
         }
-        [] => rete.default_index(),
-        [g] => match rete.graph_index(g) {
-            Some(gi) => gi,
-            // A missing graph contributes nothing: an empty merge.
-            None => &*merged.insert(merge_graphs(rete, &sel.from)),
-        },
-        _ => &*merged.insert(merge_graphs(rete, &sel.from)),
+        // A missing graph contributes nothing: an empty merge.
+        _ => merge_graphs(rete, from),
     }
 }
 

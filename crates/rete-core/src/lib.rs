@@ -39,6 +39,7 @@ pub mod derived;
 pub mod dict;
 #[doc(hidden)]
 pub mod dictionary;
+pub mod edges;
 #[doc(hidden)]
 pub mod extbuild;
 mod extbuild_remap;
