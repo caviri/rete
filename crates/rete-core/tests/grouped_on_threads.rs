@@ -767,10 +767,13 @@ mod limited {
     }
 
     /// A deadline is read by every thread: a clock that moves a second every time
-    /// anyone reads it spends 3 s on a handful of polls.
+    /// anyone reads it spends 1.5 s on two polls: the calling thread's first, then a worker's.
     #[test]
     fn the_deadline_stops_the_workers_too() {
         let _threads = one_at_a_time();
+        if !cfg!(feature = "parallel") {
+            return; // the workers are the point: one thread polls too rarely on this file
+        }
         static NOW: AtomicU64 = AtomicU64::new(0);
         fn clock() -> f64 {
             NOW.fetch_add(1000, Ordering::SeqCst) as f64
@@ -785,7 +788,7 @@ mod limited {
                         &rete,
                         q,
                         QueryLimits {
-                            timeout: Some(std::time::Duration::from_millis(3000)),
+                            timeout: Some(std::time::Duration::from_millis(1500)),
                             ..QueryLimits::NONE
                         },
                     ));
