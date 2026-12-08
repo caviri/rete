@@ -208,8 +208,54 @@ export const NO_NODE = 0xffffffff;
 
 const asList = (v) => (v == null ? undefined : Array.isArray(v) ? v : [v]);
 
+/**
+ * A query stopped because it ran past one of its limits (`limits` option). The
+ * message is the engine's own, the one `rete sparql` prints. `budget` is the
+ * option to raise (`"maxRowsHeld"`, `"maxFetchBytes"`, `"timeoutMs"` or
+ * `"maxResultRows"`), `limit` what it was set to and `reached` the amount when
+ * it was noticed (milliseconds for `timeoutMs`), which can overshoot by one batch.
+ * No part of the answer is returned.
+ */
+export class BudgetExceededError extends Error {
+  constructor(message, { budget, limit, reached } = {}) {
+    super(message);
+    this.name = "BudgetExceededError";
+    this.budget = budget;
+    this.limit = limit;
+    this.reached = reached;
+  }
+}
+
+const LIMIT_KEYS = ["maxRowsHeld", "maxFetchBytes", "timeoutMs", "maxResultRows"];
+
+/** The `limits` option as the JSON the engine reads (`undefined` for none). */
+function limitsJson(limits) {
+  if (limits == null) return undefined;
+  if (typeof limits !== "object" || Array.isArray(limits)) throw new TypeError("limits must be an object");
+  const bad = Object.keys(limits).filter((k) => !LIMIT_KEYS.includes(k));
+  if (bad.length) throw new TypeError(`unknown limit ${bad.join(", ")}; the limits are ${LIMIT_KEYS.join(", ")}`);
+  const set = Object.fromEntries(Object.entries(limits).filter(([, v]) => v != null));
+  for (const [k, v] of Object.entries(set)) {
+    if (typeof v !== "number" || !(v >= 0)) throw new TypeError(`limit ${k} must be a non-negative number`);
+  }
+  return Object.keys(set).length ? JSON.stringify(set) : undefined;
+}
+
+/** Run `fn`; the engine's budget error becomes a {@link BudgetExceededError}. */
+function guarded(fn) {
+  try {
+    return fn();
+  } catch (e) {
+    if (e && e.name === "BudgetExceededError" && !(e instanceof BudgetExceededError)) {
+      throw new BudgetExceededError(e.message, e);
+    }
+    throw e;
+  }
+}
+
 /** The JSON options object the engine reads, from the camelCase ones. */
-function edgeOptions({ predicate, graph, unionDefault, withPredicate, ids, direction, simple, vars, nulls, reason }) {
+function edgeOptions({ predicate, graph, unionDefault, withPredicate, ids, direction, simple, vars, nulls, reason, limits }) {
+  const lim = limitsJson(limits);
   if (ids !== undefined && ids !== "dense" && ids !== "dictionary") {
     throw new Error(`ids must be "dense" or "dictionary", not ${JSON.stringify(ids)}`);
   }
@@ -224,6 +270,7 @@ function edgeOptions({ predicate, graph, unionDefault, withPredicate, ids, direc
     vars: asList(vars),
     nulls,
     reason: !!reason,
+    limits: lim ? JSON.parse(lim) : undefined,
   });
 }
 
@@ -313,18 +360,23 @@ export class Graph {
    * The engine's raw JSON result envelope. Carries a `warnings` array when the
    * query raised type errors (see {@link Graph#lastWarnings}).
    */
-  queryRaw(query, { reason = false, unionDefault = false, partition } = {}) {
+  queryRaw(query, { reason = false, unionDefault = false, partition, limits } = {}) {
     this.#warnings = [];
     if (partition && unionDefault) {
       throw new Error("unionDefault cannot be combined with partition");
     }
-    const s = partition
-      ? this.#g.query_partition(query, "json", reason, partition.var, partition.keys)
-      : unionDefault
-        ? this.#g.query_opts(query, "json", reason, true)
-        : reason
-          ? this.#g.query_reasoned(query, "json")
-          : this.#g.query(query, "json");
+    const lim = limitsJson(limits);
+    const s = guarded(() =>
+      partition
+        ? this.#g.query_partition(query, "json", reason, partition.var, partition.keys, lim)
+        : lim !== undefined
+          ? this.#g.query_opts(query, "json", reason, unionDefault, lim)
+          : unionDefault
+            ? this.#g.query_opts(query, "json", reason, true)
+            : reason
+              ? this.#g.query_reasoned(query, "json")
+              : this.#g.query(query, "json"),
+    );
     const env = JSON.parse(s);
     this.#warnings = env.warnings ?? [];
     return env;
@@ -349,8 +401,9 @@ export class Graph {
    * calls it. Decoding a row reads its terms, so keep `rows` to what is shown.
    * `onRows` runs inside the query: it must not call back into this graph.
    */
-  queryRows(query, { reason = false, unionDefault = false, onRows, rows = 100, every = 250 } = {}) {
+  queryRows(query, { reason = false, unionDefault = false, onRows, rows = 100, every = 250, limits } = {}) {
     this.#warnings = [];
+    const lim = limitsJson(limits);
     if (typeof this.#g.query_rows !== "function")
       throw new Error("this engine build has no result handles (query_rows); update the wasm");
     if (onRows && typeof this.#g.query_rows_stream === "function") {
@@ -358,9 +411,11 @@ export class Graph {
         const env = JSON.parse(json);
         onRows({ vars: env.vars ?? [], rows: (env.rows ?? []).map(termRow), total: env.total ?? 0 });
       };
-      return new ResultRows(this.#g.query_rows_stream(query, reason, unionDefault, cb, Math.max(0, rows | 0), Math.max(0, +every || 0)));
+      return new ResultRows(
+        guarded(() => this.#g.query_rows_stream(query, reason, unionDefault, cb, Math.max(0, rows | 0), Math.max(0, +every || 0), lim)),
+      );
     }
-    return new ResultRows(this.#g.query_rows(query, reason, unionDefault));
+    return new ResultRows(guarded(() => this.#g.query_rows(query, reason, unionDefault, lim)));
   }
 
   // --- the graph as integers ---------------------------------------------
@@ -376,7 +431,7 @@ export class Graph {
 
   #edgeCall(fn) {
     const before = this.#remote ? this.stats() : null;
-    const out = fn();
+    const out = guarded(fn);
     const after = this.#remote ? this.stats() : null;
     const fetched = before
       ? { bytes: after.bytes - before.bytes, requests: after.requests - before.requests }
@@ -394,12 +449,13 @@ export class Graph {
    * id `i`) or `"dictionary"` (the file's own ids, `0..nodeCount`).
    *
    * Returns `{src, dst, pred, nodes, length, nodeCount, ids, missingPredicates,
-   * sortedBySource, fetched}`. There are no budgets in the browser build (the
-   * engine cannot unwind there); `edgeChunks` bounds memory instead.
+   * sortedBySource, fetched}`. `limits` (as in `query()`) stops a read that runs
+   * past a budget with a {@link BudgetExceededError}; `edgeChunks` bounds memory
+   * instead, one chunk at a time.
    */
-  edges({ predicate, graph, unionDefault = false, withPredicate = false, ids = "dense" } = {}) {
+  edges({ predicate, graph, unionDefault = false, withPredicate = false, ids = "dense", limits } = {}) {
     const [h, fetched] = this.#edgeCall(() =>
-      this.#g.edges(edgeOptions({ predicate, graph, unionDefault, withPredicate, ids })),
+      this.#g.edges(edgeOptions({ predicate, graph, unionDefault, withPredicate, ids, limits })),
     );
     try {
       return {
@@ -424,8 +480,8 @@ export class Graph {
    * last shorter). `nodes` (dense) and `nodeCount` are known from the start;
    * dense numbering reads the index twice. Call `free()` when done early.
    */
-  edgeChunks(chunkEdges = 1 << 20, { predicate, graph, unionDefault = false, withPredicate = false, ids = "dense" } = {}) {
-    const stream = this.#g.edge_chunks(edgeOptions({ predicate, graph, unionDefault, withPredicate, ids }));
+  edgeChunks(chunkEdges = 1 << 20, { predicate, graph, unionDefault = false, withPredicate = false, ids = "dense", limits } = {}) {
+    const stream = guarded(() => this.#g.edge_chunks(edgeOptions({ predicate, graph, unionDefault, withPredicate, ids, limits })));
     const self = this;
     let released = false;
     const release = () => {
@@ -465,9 +521,9 @@ export class Graph {
    * `"in"`; `simple` sorts each row and drops repeats; `transpose()` gives the
    * other direction from memory. Other options as `edges()`.
    */
-  csr({ predicate, graph, unionDefault = false, ids = "dense", direction = "out", simple = false } = {}) {
+  csr({ predicate, graph, unionDefault = false, ids = "dense", direction = "out", simple = false, limits } = {}) {
     const [h, fetched] = this.#edgeCall(() =>
-      this.#g.csr(edgeOptions({ predicate, graph, unionDefault, ids, direction, simple })),
+      this.#g.csr(edgeOptions({ predicate, graph, unionDefault, ids, direction, simple, limits })),
     );
     return csrObject(h, ids, fetched);
   }
@@ -480,9 +536,9 @@ export class Graph {
    * variable (`nulls: "error"`, default), is `NO_NODE` (`"keep"`), or drops the
    * row (`"drop"`).
    */
-  queryEdges(query, { vars, nulls = "error", ids = "dense", reason = false, unionDefault = false } = {}) {
+  queryEdges(query, { vars, nulls = "error", ids = "dense", reason = false, unionDefault = false, limits } = {}) {
     const [h, fetched] = this.#edgeCall(() =>
-      this.#g.query_edges(query, edgeOptions({ vars, nulls, ids, reason, unionDefault })),
+      this.#g.query_edges(query, edgeOptions({ vars, nulls, ids, reason, unionDefault, limits })),
     );
     try {
       const names = JSON.parse(h.vars());
@@ -506,10 +562,11 @@ export class Graph {
    * the file does not have. Only the dictionary chunks they fall in are read.
    * With `nodes` (the `nodes` array of a dense result) the ids are dense ids.
    */
-  nodeTerms(ids, { nodes } = {}) {
+  nodeTerms(ids, { nodes, limits } = {}) {
     let file = ids instanceof Uint32Array ? ids : Uint32Array.from(ids);
     if (nodes) file = file.map((i) => nodes[i]);
-    return JSON.parse(this.#g.node_terms(file));
+    const lim = limitsJson(limits);
+    return JSON.parse(guarded(() => this.#g.node_terms(file, lim)));
   }
 
   /** The predicate tokens of these predicate ids (1-based, the `pred` column). */

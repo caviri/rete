@@ -24,7 +24,40 @@ export type Quad = [Term, Term, Term, Term | null];
 /** The same, as the engine's raw N-Triples term tokens (`dump({raw: true})`). */
 export type RawQuad = [string, string, string, string | null];
 
+/**
+ * Budgets for one query. A query that passes one stops with a
+ * {@link BudgetExceededError}, never with part of its answer. Every key is
+ * optional (`null` or absent = no limit); `0` is a limit.
+ */
+export interface QueryLimits {
+  /** Most rows one intermediate relation may hold: a join's build side, a sort, a DISTINCT set, the groups of an aggregate. */
+  maxRowsHeld?: number | null;
+  /** Most bytes the query may fetch from the file over HTTP (or from a local file read lazily). */
+  maxFetchBytes?: number | null;
+  /** Most milliseconds the query may run. */
+  timeoutMs?: number | null;
+  /** Most rows in the final result. */
+  maxResultRows?: number | null;
+}
+
+/**
+ * A query stopped because it ran past one of its {@link QueryLimits}. `message`
+ * is the engine's own (the one `rete sparql` prints); `budget` names the option
+ * to raise, `limit` is what it was set to and `reached` the amount when the
+ * engine noticed (it checks per batch, so it can overshoot a little;
+ * milliseconds for `timeoutMs`).
+ */
+export class BudgetExceededError extends Error {
+  name: "BudgetExceededError";
+  budget: keyof QueryLimits;
+  limit: number;
+  reached: number;
+  constructor(message: string, detail?: { budget?: keyof QueryLimits; limit?: number; reached?: number });
+}
+
 export interface QueryOptions {
+  /** Budgets; the query stops with a {@link BudgetExceededError} past one. */
+  limits?: QueryLimits;
   /** OWL 2 QL entailment by query rewriting. */
   reason?: boolean;
   /**
@@ -191,6 +224,8 @@ export class Graph {
     opts?: {
       reason?: boolean;
       unionDefault?: boolean;
+      /** Budgets, as in {@link QueryOptions}; rows held by the streamed path count too. */
+      limits?: QueryLimits;
       /**
        * Sees the rows while the query runs: the first `rows` decoded as they
        * surface, then the growing `total` alone (`rows: []`). Never called by a
@@ -226,10 +261,11 @@ export class Graph {
       ids?: "dense" | "dictionary";
       reason?: boolean;
       unionDefault?: boolean;
+      limits?: QueryLimits;
     },
   ): QueryEdges;
   /** Terms of node ids (`null` if unknown); with `nodes`, the ids are dense. */
-  nodeTerms(ids: ArrayLike<number>, opts?: { nodes?: Uint32Array }): (string | null)[];
+  nodeTerms(ids: ArrayLike<number>, opts?: { nodes?: Uint32Array; limits?: QueryLimits }): (string | null)[];
   /** Predicate tokens of 1-based predicate ids. */
   predicateTerms(ids: ArrayLike<number>): (string | null)[];
 
@@ -317,6 +353,8 @@ export function build(
 
 /** Which edges, and how the nodes are numbered. */
 export interface EdgeOptions {
+  /** Budgets, as in {@link QueryOptions}: edges buffered, edges returned, bytes fetched, time. */
+  limits?: QueryLimits;
   /** One predicate IRI or several; default all. */
   predicate?: string | string[];
   /** One named graph IRI or several (merged); default the default graph. */
