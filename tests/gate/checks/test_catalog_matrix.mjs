@@ -28,7 +28,7 @@ try {
   // +1 dataset; 695 is datacite's R20 and full-text examples, +2 queries; 700 is nanopubs, +5 queries and +1 dataset; 708 is opencitations-index, +8 queries and +1 dataset; 704 is the opencitations key removed, its data is opencitations-meta, -4 queries and -1 dataset). Keeping it is deliberate — it is the
   // tripwire that makes a catalog change visible — but the number is only ever as fresh as the last
   // run of this gate.
-  t.equal("allQueries", all.length, 704, "every catalog query must be in the exhaustive matrix");
+  t.equal("allQueries", all.length, 721, "every catalog query must be in the exhaustive matrix");
   t.equal("embeddedQueries", embedded.length, 69, "the deterministic tier must cover every embedded query");
   t.equal("uniqueCaseIds", new Set(all.map((entry) => entry.id)).size, all.length, "case ids must be unique");
   t.ok("everyCaseHasSparql", all.every((entry) => entry.query.trim()), "every case must carry executable SPARQL");

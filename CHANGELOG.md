@@ -46,6 +46,19 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   `register_service`; the browser opens `.rete` IRIs over its range reader.
   Endpoints behave as before. See [SPARQL support](docs/sparql.md#service-over-a-rete-file).
 
+- **`SERVICE <file.rete>` in the playground, next to the Sources strip.** A query
+  can name a `.rete` file in `SERVICE` and run over a remote dataset or one held
+  in memory (the page runs it in the engine worker so the file can be read by
+  ranges). The strip stays: both ways are there, and
+  [Federated queries](docs/federation.md#two-ways-the-sources-strip-or-service-in-the-query)
+  says when each fits. Every example that adds a partner has a sibling,
+  "… (written with SERVICE)", that asks the same thing in the query. A source
+  chip with an address has a **SERVICE** button that inserts the block. With
+  sources added and a `SERVICE` in the query, the query runs as written and the
+  page says the added sources are not used. The result line counts the files
+  `SERVICE` read apart from the dataset (`RemoteGraph.stats()` gains
+  `serviceBytes` and `serviceRequests`).
+
 - **Direct-open local editing from Python, and over HTTP in `rete-server`.**
   `rete.open_local(path)` returns a `LocalGraph` with `update()` (an
   `UpdateReceipt` of inserted and deleted quads), `query()` / `query_raw()` /
@@ -178,6 +191,12 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 - **Playground WebMCP: the tools that run a query wait for a federated run.** `select_example`, `show_query` and `run_tab` reported a federated query finished, with an empty result, about 0.2 s after it started, while the page went on working. This hit all 46 federated catalog examples. The wait looked for activity only inside the active panel, but results are drawn in the results band below it, and a federated run leaves the Run button as it is. It now also looks in the visible result pane. A gate check serves a federation partner slowly and asserts the tool waits for the merged answer.
 
 - **geoadmin-tiles: the starred example highlights the regions again.** "Graph + vector tiles in ONE .rete" asked for the IRIs of its sibling dataset geoadmin and returned 0 rows, so the map highlighted nothing. It now uses the file's own IRIs and highlights Spain's 19 regions. Its share card is refreshed.
+
+- **One failed fetch no longer breaks the playground's concurrent reader.** When
+  a range fetch failed ("Failed to fetch"), the suspended engine kept the block
+  cache's in-flight marks, so the next read of those blocks panicked (`rete-wasm
+  panic … no_threads.rs`) and the page switched readers. The failed fetch now
+  returns an error to the engine, which unwinds, and the next query runs.
 
 ## [0.7.11] - 2026-12-05
 

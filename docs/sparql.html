@@ -1133,7 +1133,10 @@ open <code>http(s)</code> files; a local file only by name, <code>--service-file
 <code>FileServices</code> with a <code>ReteOpener</code>, or registers open graphs under an IRI
 (<code>register</code>); Python has <code>g.query(q, services={iri: other})</code> and
 <code>g.register_service(iri, other)</code>. The browser opens <code>.rete</code> IRIs over its range
-reader (worker only); other IRIs are endpoints and are not probed.</p>
+reader (worker only); other IRIs are endpoints and are not probed. In the
+<a href="federation.html#two-ways-the-sources-strip-or-service-in-the-query">playground</a> a
+dataset held in memory runs such a query in that worker too, and a file that
+stops answering mid-query is an error, not fewer rows.</p>
 <h2 id="rdf-star">RDF-star</h2>
 <p>rete stores statements <strong>about statements</strong> — the natural home for provenance
 and annotation (who recorded a fact, when, with what confidence) — and reads
