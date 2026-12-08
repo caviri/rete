@@ -89,6 +89,8 @@ Recommended workflow:
    CONTAINS / STRSTARTS / REGEX need strings: wrap an IRI or a number in STR(),
    e.g. CONTAINS(STR(?s), "x"); otherwise the row is silently dropped, even
    under ! (see warnings).
+   gql_query runs the same in GQL (MATCH (p:Person)-[:knows]->(f) RETURN …),
+   names looked up in the graph; the answer shows the SPARQL it became.
 6. find_entities — resolve a name to IRIs before asking about a specific thing.
 7. validate_shacl — data-quality checks with SHACL Core shapes.
 8. build_rete — turn RDF text (Turtle / TriG / N-Triples / N-Quads) into a new
@@ -432,6 +434,7 @@ function jobAnswer(job, offset = 0, limit = MAX_ROWS) {
   const head = {
     dataset: job.dataset,
     job_id: job.id,
+    ...(job.op === "gql" ? { language: "GQL", sparql: job.sparql } : {}),
     ...(job.partition
       ? {
           partition: {
@@ -486,7 +489,7 @@ function jobAnswer(job, offset = 0, limit = MAX_ROWS) {
  * resume) running it in chunks; `keysJob` names a finished job whose rows are
  * the values to run for. The graph is resolved (and checked) here first.
  */
-async function submitQuery(name, query, reason, partitionBy, keysJob, unionDefault = false) {
+async function submitQuery(name, query, reason, partitionBy, keysJob, unionDefault = false, op = "query") {
   if (unionDefault && partitionBy !== undefined) {
     throw new UsageError("union_default_graph cannot be combined with partition_by yet: run it without partition_by (a LIMIT keeps it small) or name the graphs with FROM");
   }
@@ -501,6 +504,7 @@ async function submitQuery(name, query, reason, partitionBy, keysJob, unionDefau
     query,
     reason,
     unionDefault,
+    op,
   };
   if (partitionBy !== undefined) {
     const variable = partitionBy.trim();
@@ -1052,6 +1056,46 @@ server.registerTool(
     // too, so nothing keeps reading for an answer nobody will see — unless
     // the call only joined a split query that was already running. A wait
     // that merely ran out of time leaves it running, to be collected by job id.
+    if (extra?.signal?.aborted && job.createdAt >= called) jobs.cancel(job);
+    return jobs.isTerminal(job) ? jobAnswer(job) : stillRunning(job);
+  }),
+);
+
+server.registerTool(
+  "gql_query",
+  {
+    title: "Run GQL",
+    description:
+      "Run a GQL (ISO/IEC 39075 graph query language) read query — MATCH … RETURN — against a " +
+      "graph. It is translated to SPARQL and run exactly like sparql_query (same waiting, job_id, " +
+      "paging and warnings); the answer carries the `sparql` it became. Names are looked up in " +
+      "the graph: a label (:Person) is one of its classes, an edge label or a property " +
+      "(:knows, .name) one of its predicates, by local name (KNOWS finds knows); a name that " +
+      "matches none, or several, is an error listing them — then write the IRI in backticks, " +
+      "e.g. (n:`http://schema.org/Person`) or n.`rdfs:label`. Supports OPTIONAL MATCH, WHERE, " +
+      "LET, FILTER, quantified edges (-[:R]->{1,3}, ->+), aggregates, ORDER BY, OFFSET/LIMIT, " +
+      "UNION and USE <graph>. Read-only; no path variables, SHORTEST, or edge properties.",
+    inputSchema: {
+      dataset,
+      query: z.string().describe("the GQL query"),
+      reason: z.boolean().optional().describe("OWL 2 QL entailment by query rewriting (default false)"),
+      union_default_graph: z
+        .boolean()
+        .optional()
+        .describe("a pattern outside USE matches the default graph and every named graph, each triple once (non-standard; default false)"),
+      wait_seconds: z
+        .number()
+        .min(0)
+        .max(WAIT_MAX_S)
+        .optional()
+        .describe(`how long to wait before answering with the job id instead (default ${WAIT_DEFAULT_S})`),
+    },
+    annotations: { ...READ_ONLY, openWorldHint: true },
+  },
+  guard(async ({ dataset: name, query, reason = false, union_default_graph = false, wait_seconds }, extra) => {
+    const called = Date.now();
+    const job = await submitQuery(name, query, reason, undefined, undefined, union_default_graph, "gql");
+    await jobs.wait(job, seconds(wait_seconds, WAIT_DEFAULT_S), extra?.signal);
     if (extra?.signal?.aborted && job.createdAt >= called) jobs.cancel(job);
     return jobs.isTerminal(job) ? jobAnswer(job) : stillRunning(job);
   }),

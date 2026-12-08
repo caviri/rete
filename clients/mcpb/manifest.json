@@ -37,6 +37,7 @@
     { "name": "dataset_schema", "description": "Classes and relations with counts, from the file's baked schema pyramid" },
     { "name": "example_queries", "description": "Runnable SPARQL the dataset ships with" },
     { "name": "sparql_query", "description": "Run SPARQL 1.1, optionally with OWL 2 QL reasoning; a slow query comes back as a job instead of timing out" },
+    { "name": "gql_query", "description": "Run a GQL (ISO graph query language) MATCH … RETURN query; it is translated to SPARQL, shown in the answer" },
     { "name": "start_query", "description": "Start a slow SPARQL query in the background and get its job id" },
     { "name": "query_status", "description": "Wait for a query job and see its progress; the first rows once done" },
     { "name": "query_result", "description": "Page through a query's rows, or save them all to a CSV/TSV/JSON file" },

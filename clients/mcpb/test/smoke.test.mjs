@@ -59,6 +59,7 @@ test("serves the declared tools", async (t) => {
     "describe_entity",
     "example_queries",
     "find_entities",
+    "gql_query",
     "graph_view",
     "graph_view_edit",
     "graph_view_expand",
@@ -132,6 +133,30 @@ test("queries a local graph lazily, by file name", async (t) => {
   );
   assert.ok(described.incoming.some((s) => s.p === "https://example.org/knows"));
 
+});
+
+test("gql_query resolves names in the graph and shows its SPARQL", async (t) => {
+  const client = await connect(t, await fixture());
+  const answer = payload(
+    await client.callTool({
+      name: "gql_query",
+      arguments: {
+        dataset: "people",
+        query: "MATCH (p:Person)-[:KNOWS]->(f:Person) RETURN p.`rdfs:label` AS who, f.`rdfs:label` AS friend",
+      },
+    }),
+  );
+  assert.equal(answer.language, "GQL");
+  assert.match(answer.sparql, /<https:\/\/example\.org\/knows>/);
+  assert.equal(answer.count, 1);
+  assert.deepEqual(answer.rows[0], { who: "Ada Lovelace", friend: "Charles Babbage" });
+
+  const bad = await client.callTool({
+    name: "gql_query",
+    arguments: { dataset: "people", query: "MATCH (a)-[:hates]->(b) RETURN b" },
+  });
+  assert.ok(bad.isError);
+  assert.match(bad.content[0].text, /no edge label named `hates`/);
 });
 
 test("a FILTER type error reaches the agent as a warning, not just 0 rows", async (t) => {
