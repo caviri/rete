@@ -196,6 +196,7 @@ export async function delegatedTools() {
   const out = [];
   try { const m = await import('./signals-ui.js'); if (m.webmcpTools) out.push(...m.webmcpTools()); } catch (e) { console.warn('[building] the signals tools did not load', e && e.message); }
   try { if (app.reservoir && app.reservoir.webmcpTools) out.push(...app.reservoir.webmcpTools()); } catch (e) { console.warn('[building] the reservoir tools did not load', e && e.message); }   // reservoir.js: get_reservoir, run_reservoir
+  try { if (app.brick && app.brick.webmcpTools) out.push(...app.brick.webmcpTools()); } catch (e) { console.warn('[building] the Brick tools did not load', e && e.message); }   // brick.js: get_brick
   try { const m = await import('./wind-tools.js'); out.push(...m.windTools()); } catch (e) { console.warn('[building] the wind tools did not load', e && e.message); }   // wind-tools.js: run_wind, get_wind ... (loads the simulation only when called)
   try { const m = await import('./equations-tools.js'); out.push(...m.equationsTools()); } catch (e) { console.warn('[building] the equations tools did not load', e && e.message); }   // equations-tools.js: list_equations, get_equation, equations_for_result; app.equations loads on first use
   try { const m = await import('./bridges-tools.js'); out.push(...m.bridgesTools()); } catch (e) { console.warn('[building] the thermal bridge tools did not load', e && e.message); }   // bridges-tools.js: list_bridges, run_bridge, bridge_results (loads the model only when called)

@@ -40,9 +40,10 @@ const SAME = new Set([
 ]);
 // words that are the same in the language (a justification per group): units and symbols, file formats, loan words and cognates spelled alike
 const UNITS = "min max kwh kwp kw bytes byte hz db lux era era5 ph rete sparql shacl json csv turtle".split(" ");
+// "brick": the name of the Brick ontology (https://brickschema.org), written the same in every language
 const COGNATES = {
-  es: "axial zinc editor control error general inspector visible factor redox router global dir sat gases firmware material cable cables detector horizontal solar internet no total radio gas sensor terminal normal real vertical final original color panel plan hobby mono".split(" "),
-  de: "solar signal string substring standby pins firmware editor system zone position ports thermostat ellipse polygon text graph imperial band wind horizontal global test info mix name start status format version detail details element material filter display server router video alarm bus panel pool garage balkon rete symbol parameter index simulation".split(" "),
+  es: "brick axial zinc editor control error general inspector visible factor redox router global dir sat gases firmware material cable cables detector horizontal solar internet no total radio gas sensor terminal normal real vertical final original color panel plan hobby mono".split(" "),
+  de: "brick solar signal string substring standby pins firmware editor system zone position ports thermostat ellipse polygon text graph imperial band wind horizontal global test info mix name start status format version detail details element material filter display server router video alarm bus panel pool garage balkon rete symbol parameter index simulation".split(" "),
 };
 // a terminal usage line ("download current|house|services|weather") is the command's own syntax and stays English
 const sameOk = (k, l) => { const w = k.replace(/\{\w+\}/g, " ").toLowerCase().match(/\p{L}{2,}/gu) || []; return SAME.has(k) || SAME.has(k.replace(/[.…:]+$/, "")) || !w.some((x) => x.length >= 3 && !UNITS.includes(x)) || /^[\p{Lu}\d\s+.\-/_·:]+$/u.test(k) || (k.includes("|") && /^[a-z]/.test(k)) || w.every((x) => UNITS.includes(x) || (COGNATES[l] || []).includes(x) || x.length < 3); };
@@ -187,7 +188,7 @@ if (!ONLY_STATIC) {
   const surfaces = (page, phone) => page.evaluate(async (phone) => {
     const A = window.reteBuilding, S = A.shell, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const out = {}; let cur = "start";
-    const SKIP = ".dat, .src, code, pre, kbd, #tp-results, #tp-console .out, .gv-card, #tp-graph select, canvas";
+    const SKIP = ".dat, .src, code, pre, kbd, #tp-results, #tp-console .out, .gv-card, #tp-graph select, canvas, [data-quoted]";   // [data-quoted]: Brick's own class labels, definitions and class names, quoted in English from Brick 1.5.0 (docs/building/brick.js); nothing else carries it
     // a text is reported once, on the surface where it first shows up (the page keeps most of its text on screen from one surface to the next)
     const everSeen = new Set(), notices = [];
     { const orig = A.notify; A.notify = (m, o) => { if (m) notices.push(String(m)); return orig && orig.call(A, m, o); }; }

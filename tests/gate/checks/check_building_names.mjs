@@ -62,7 +62,7 @@ const open = async (lang, vp) => {
 // Walk the surfaces. Returns [[text, where]]. `modelLine` texts (the "Name in the model" line) and raw results are not collected.
 const walk = (page, light) => page.evaluate(async (light) => {
   const A = window.reteBuilding, S = A.shell, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const SKIP = ".dat, .src, code, pre, kbd, #tp-console, #tp-results, #tp-validate, .gv-card, #tp-graph select, [data-model-name]";
+  const SKIP = ".dat, .src, code, pre, kbd, #tp-console, #tp-results, #tp-validate, .gv-card, #tp-graph select, [data-model-name], [data-quoted]";   // [data-quoted]: Brick's own class labels, definitions and class names, quoted in English from Brick 1.5.0 (docs/building/brick.js); nothing else carries it
   const seen = new Map(); let where = "start";
   const add = (v, w) => { v = String(v).replace(/\s+/g, " ").trim(); if (v && v.length < 600 && !seen.has(v)) seen.set(v, [v, w || where]); };
   const col = () => {

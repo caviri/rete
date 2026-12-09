@@ -19,8 +19,8 @@ document.title = t('FZK-Haus 3D Explorer — a building as a knowledge graph');
 
 const DATA = 'https://data.graphplaza.com/cad/fzk-viewer.json';
 // Optional systems layer, on R2; 404 until it is uploaded. Nothing is kept in docs/.
-export const SYSTEMS_JSON = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-08.json';
-export const SYSTEMS_RETE = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-08.rete';
+export const SYSTEMS_JSON = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-09.json';
+export const SYSTEMS_RETE = 'https://data.graphplaza.com/cad/fzk-haus-systems-2026-12-09.rete';
 // the lines of the bill of quantities are a separate file (the main file is under the size at which they are split off); fetched when the Materials sheet's Quantities view opens
 export const SYSTEMS_QUANTITIES = SYSTEMS_JSON.replace(/.json$/, '.quantities.json');
 app.SYSTEMS_JSON = SYSTEMS_JSON; app.SYSTEMS_RETE = SYSTEMS_RETE; app.SYSTEMS_QUANTITIES = SYSTEMS_QUANTITIES;
@@ -158,6 +158,7 @@ async function bootServices(systems) {
   try { (await import('./roofwindow.js')).initRoofWindow(svc); } catch (e) { console.error('[building] the roof window failed to start', e); }   // frame, sash, blind, drive and rain rule (roofwindow.js)
   if (systems.basement) { try { (await import('./basement.js')).initBasement(svc); } catch (e) { console.error('[building] the cellar failed to start', e); } }   // the designed cellar (basement.js)
   if (systems.reservoir) { try { (await import('./reservoir.js')).initReservoir(svc, systems); } catch (e) { console.error('[building] the house water reservoir failed to start', e); } }   // the house water reservoir of the data 2026-12-07: level, booster pump, bypass (reservoir.js)
+  if (systems.brick) { try { const br = (await import('./brick.js')).initBrick(svc, systems); if (br) (await import('./brick-ui.js')).initBrickUi(br); } catch (e) { console.error('[building] the Brick layer failed to start', e); } }   // Brick 1.5.0 next to sys: (data 2026-12-09): the inspector card, the classes, the colouring, get_brick (brick.js, brick-ui.js)
   try { (await import('./roundwindow.js')).initRoundWindows(); } catch (e) { console.error('[building] the round windows failed to start', e); }   // their API and the inspector rows (the sash itself is built with the other windows: states.js)
   // the thermal day: the section is here, its code loads when it is first opened
   // (the shell has the Thermal panel in the page; opening it loads the model, see shell-init.js)
