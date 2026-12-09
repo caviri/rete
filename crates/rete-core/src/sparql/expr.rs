@@ -1364,7 +1364,7 @@ fn func_bool(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<bool> {
     match f {
         // The type tests never fail on a bound term; an unbound or erroring
         // argument is an error like any other function's (§17.2).
-        Builtin::IsIri => val(0).map(|t| t.starts_with('<')),
+        Builtin::IsIri => val(0).map(|t| t.starts_with('<') && !t.starts_with("<<")),
         Builtin::IsBlank => val(0).map(|t| t.starts_with("_:")),
         Builtin::IsLiteral => val(0).map(|t| t.starts_with('"')),
         // isNumeric: a literal of a numeric datatype WITH a valid lexical form

@@ -203,6 +203,9 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Fixed
 
+- **An OPTIONAL joined on a variable another OPTIONAL binds, and an OPTIONAL inside an OPTIONAL, no longer evaluate the right side whole.** `OPTIONAL { ?c :isPartOf ?p } OPTIONAL { ?p :title ?t }` for three values of `?c` evaluated every title of the file and hashed it (2.5 s and 2.0 GB on 30 M triples; killed at 4 GB on a billion). A small left side now seeds the right side's index lookups, with SPARQL's left-join semantics for rows where the variable is unbound (0.01 s, 20 MB). See [star joins](docs/star-joins.md).
+- **`<< <s> <p> ?o >> <q> ?x` and the SPARQL 1.2 reifier forms look up the quoted triples with that prefix** (one run of dictionary ids) instead of reading every `<q>` or `rdf:reifies` triple: 3.3 s and 220 MB to 0.01 s and 19 MB at 2 M annotations.- **`isIRI(<<s p o>>)` was true.** A quoted triple is not an IRI.
+
 - **Playground: AVIF pictures.** An address ending in `.avif` (or `.avifs`) is drawn as a picture, as `.jpg` and `.webp` addresses are. The 4K AVIF copies in the davidrumsey examples showed as plain links.
 
 - **Playground WebMCP: the tools that run a query wait for a federated run.** `select_example`, `show_query` and `run_tab` reported a federated query finished, with an empty result, about 0.2 s after it started, while the page went on working. This hit all 46 federated catalog examples. The wait looked for activity only inside the active panel, but results are drawn in the results band below it, and a federated run leaves the Run button as it is. It now also looks in the visible result pane. A gate check serves a federation partner slowly and asserts the tool waits for the merged answer.

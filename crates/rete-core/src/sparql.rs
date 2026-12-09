@@ -27,6 +27,7 @@ mod par_agg;
 mod partition;
 mod path;
 mod prefetch;
+mod seeded;
 mod service_file;
 #[doc(hidden)]
 pub use service_file::{force_join, take_join_stats, ForcedJoin, JoinStats};

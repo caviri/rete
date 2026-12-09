@@ -155,10 +155,53 @@ files that were not rebuilt.
   5.69 GB: most catalog examples are selective lookups and are planned as
   before.
 
+## A small left side seeds the right side
+
+`OPTIONAL { ?c :isPartOf ?p } OPTIONAL { ?p :title ?t }` joins the second
+pattern on `?p`, which only the first OPTIONAL may bind, and the nested spelling
+`OPTIONAL { ?c :isPartOf ?p . OPTIONAL { ?p :title ?t } }` has a whole OPTIONAL
+on the right. The right side was evaluated whole, every title in the file, and
+hashed. On a generated file of 30 M triples (15 M titles) with three works on the
+left, the chain took 2.5 s and 2.0 GB and the nested form 3.0 s and 0.95 GB; with
+`?c :isPartOf ?p` required first it was 0.02 s. On a file of a billion triples
+the first two were killed at 4 GB.
+
+When the left side has fewer rows than the right side's patterns could be probed
+for (a sixteenth of what evaluating them whole reads), its rows now seed the
+right side: each row's bound variables become constants of the index lookups,
+and the right side is never scanned. All three forms take 0.01 to 0.02 s and
+20 MB on that file. Over a lazy reader the same query on a 300,000-title file read
+222 KB instead of 514 KB; the rest is the fixed cost of opening.
+
+A left row that binds none of the variables the right side starts from is
+compatible with every right row, as SPARQL says, so it is merged with the right
+side evaluated whole, once, and only if there is such a row (past 64 of them the
+hash join is used). A right side whose OPTIONAL has a filter, or where seeding
+would narrow an OPTIONAL's own right side (a variable the left side binds that
+the OPTIONAL's left part does not), keeps the hash join.
+
+## Quoted triples by prefix
+
+`<< <s> <p> ?o >> <q> ?x`, and the SPARQL 1.2 reifier forms that mean
+`?r rdf:reifies <<( <s> <p> ?o )>> . ?r <q> ?x`, read every `<q>` (or
+`rdf:reifies`) triple and filtered: 3.3 s and 220 MB at 2 M annotations. A
+quoted triple's token is `<<` s p o `>>`, and the dictionary sorts quoted triples
+by token (bytewise in `0x05` to `0x07`, group 4 of the SPARQL order in `0x08`),
+so the ones that start with `<<s p ` are one run of ids in each section.
+They are found in two chunk reads per section and joined as a `VALUES`, which
+the join probes one by one: 0.01 s and 19 MB on the same file. A test builds
+the same quoted triples in all six kinds of file (`0x05` in both term orders,
+`0x06`, `0x07`, `0x08`, and the memory-bounded builder) and checks that the
+run found for a prefix is exactly the quoted triples that start with it. A
+dictionary with local edits on top is not in the sections' order and keeps the
+scan, as does a filter with no constant subject.
+
 ## Known limits
 
 - A two-hop join over two large predicates with no selective end still builds
   its intermediate result, and can run out of memory.
+- A star's patterns are still scanned one after another, and a `LIMIT` over a
+  star still materializes each side.
 - A file built with `--permutations 3` gets none of the star merge.
 
 ## What it does not change
