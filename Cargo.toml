@@ -64,7 +64,7 @@ spargebra = { version = "0.3", features = ["rdf-star"] }
 # The SPARQL 1.2 grammar (reifiers `<< s p o ~ r >>`, annotations `{| |}`,
 # `LANGDIR`...), used as a front end: it reads the query and the pipeline above
 # gets the expanded text. See `sparql/sparql12.rs`.
-spargebra12 = { package = "spargebra", version = "0.4", features = ["sparql-12"] }
+spargebra12 = { package = "spargebra", version = "=0.4.8", features = ["sparql-12"] }
 serde_json = "1"
 # Range reads from S3/GCS/HTTP and content hashing / compression.
 object_store = "0.11"
