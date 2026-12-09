@@ -956,3 +956,24 @@ def test_gql_takes_the_query_options(rete_bytes):
     pd = pytest.importorskip("pandas")
     df = g.gql_df(q, quoted_triple_syntax="rdf12")
     assert isinstance(df, pd.DataFrame) and len(df) == 2
+
+
+TEXT_PREFIX = "PREFIX text: <http://jena.apache.org/text#> "
+
+
+def test_text_query_property_function(nt_text, rete_bytes):
+    """Jena's `text:query` is part of the SPARQL engine, so this client has it."""
+    g = rete.open(rete.Builder().add(nt_text).text_index().run())
+    rows = g.query(
+        TEXT_PREFIX
+        + 'SELECT ?s ?score WHERE { (?s ?score) text:query "researcher" }'
+    )
+    assert [r["s"].value for r in rows] == ["http://example.org/alice"]
+    assert rows[0]["score"].datatype == "http://www.w3.org/2001/XMLSchema#double"
+    assert rows[0]["score"].to_python() > 0
+
+    # A file built without a text index says how to build one, not "no rows".
+    with pytest.raises(ValueError, match="no text index"):
+        rete.open(rete_bytes).query(
+            TEXT_PREFIX + 'SELECT ?s WHERE { ?s text:query "researcher" }'
+        )

@@ -895,12 +895,28 @@ impl TextIndex {
     /// Subjects whose literals contain a word **starting with** `prefix` — the
     /// union over every token in the `prefix…` range. Sorted, deduped.
     pub fn prefix(&self, prefix: &str) -> Vec<u32> {
+        let hits = self.prefix_hits(prefix, usize::MAX);
+        self.union_postings(&hits)
+    }
+
+    /// [`prefix`](Self::prefix), unless more than `max_tokens` distinct words
+    /// start with `prefix`: then `None`, before any posting is read. Each word
+    /// is a posting read (a range fetch on a remote file), so a caller that
+    /// must not truncate asks for a cap and reports the refusal.
+    pub fn prefix_limited(&self, prefix: &str, max_tokens: usize) -> Option<Vec<u32>> {
+        let hits = self.prefix_hits(prefix, max_tokens);
+        (hits.len() <= max_tokens).then(|| self.union_postings(&hits))
+    }
+
+    /// `(posting_offset, posting_len)` of every token starting with `prefix`,
+    /// stopping once there are more than `cap`.
+    fn prefix_hits(&self, prefix: &str, cap: usize) -> Vec<(u64, u64)> {
         let mut hits: Vec<(u64, u64)> = Vec::new();
         match &self.tokens {
             Tokens::Full(tokens) => {
                 let start = tokens.partition_point(|(t, _, _)| t.as_str() < prefix);
                 for (t, off, len) in &tokens[start..] {
-                    if !t.starts_with(prefix) {
+                    if !t.starts_with(prefix) || hits.len() > cap {
                         break;
                     }
                     hits.push((*off, *len));
@@ -912,7 +928,7 @@ impl TextIndex {
                     let leaf = l.leaf(li);
                     let start = leaf.partition_point(|(t, _, _)| t.as_str() < prefix);
                     for (t, off, len) in &leaf[start..] {
-                        if !t.starts_with(prefix) {
+                        if !t.starts_with(prefix) || hits.len() > cap {
                             break 'leaves;
                         }
                         hits.push((*off, *len));
@@ -927,8 +943,12 @@ impl TextIndex {
                 }
             }
         }
+        hits
+    }
+
+    fn union_postings(&self, hits: &[(u64, u64)]) -> Vec<u32> {
         let mut out = BTreeSet::new();
-        for (off, len) in hits {
+        for &(off, len) in hits {
             if let Some(b) = self.posting_for(off, len) {
                 out.extend(decode_postings(&b));
             }

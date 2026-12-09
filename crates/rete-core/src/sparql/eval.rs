@@ -167,6 +167,14 @@ fn collect_plan_slots(plan: &Plan, slots: &mut Slots) {
                 slots.add(v);
             }
         }
+        Plan::TextQuery(spec) => {
+            if let PatternTerm::Var(v) = &spec.subject {
+                slots.add(v);
+            }
+            for v in spec.score.iter().chain(&spec.literal) {
+                slots.add(v);
+            }
+        }
         Plan::Graph(target, inner) => {
             if let GraphTarget::Var(v) = target {
                 slots.add(v);
@@ -319,6 +327,15 @@ fn mark_certain(ctx: &Ctx, plan: &Plan, m: &mut [bool]) {
         Plan::LeftJoin(l, _, _) | Plan::Minus(l, _) => mark_certain(ctx, l, m),
         // A remote endpoint may leave any variable unbound (OPTIONAL inside the
         // block, a SILENT failure's empty solution) — nothing is certain.
+        // The subject, score and literal are bound in every hit.
+        Plan::TextQuery(spec) => {
+            if let PatternTerm::Var(v) = &spec.subject {
+                mark_var(v, m);
+            }
+            for v in spec.score.iter().chain(&spec.literal) {
+                mark_var(v, m);
+            }
+        }
         Plan::Service { .. } => {}
         Plan::Graph(target, inner) => {
             if let GraphTarget::Var(v) = target {
@@ -414,6 +431,14 @@ fn mark_possible(ctx: &Ctx, plan: &Plan, m: &mut [bool]) {
             mark_possible(ctx, r, m);
         }
         Plan::Minus(l, _) => mark_possible(ctx, l, m),
+        Plan::TextQuery(spec) => {
+            if let PatternTerm::Var(v) = &spec.subject {
+                mark_var(v, m);
+            }
+            for v in spec.score.iter().chain(&spec.literal) {
+                mark_var(v, m);
+            }
+        }
         Plan::Service { vars, .. } | Plan::DistinctUnion { vars, .. } => {
             for v in vars {
                 mark_var(v, m);
@@ -1727,9 +1752,18 @@ pub(crate) fn eval_plan_iter<'q>(
         Plan::DistinctUnion { vars, sources } => {
             super::distinct_union::iter(ctx, index, vars, sources)
         }
+        Plan::TextQuery(spec) => super::text_query::iter(ctx, index, spec, None),
         Plan::Join(l, r) => {
             if ctx.shard.builds(node) {
                 return shared_hash_join(ctx, index, named_filter, node, l, r, false, None);
+            }
+            // `l ⋈ text:query` with the subject bound by `l`: a membership test
+            // against the index, not the whole hit list.
+            if let Plan::TextQuery(spec) = &**r {
+                if let Some(rows) = super::text_query::join_bound(ctx, index, named_filter, l, spec)
+                {
+                    return rows;
+                }
             }
             // VALUES-driven pushdown: substitute few ground rows into the BGP
             // scan instead of scanning the whole pattern and hash-joining.
@@ -2735,7 +2769,7 @@ pub(super) fn expr_has_exists(e: &FExpr) -> bool {
 /// object). Decided from the header alone, so a declined pushdown never faults
 /// the token table; the predicates the scope covers are checked per pattern,
 /// by the caller.
-fn text_index_covers(ctx: &Ctx, index: &GraphIndex) -> bool {
+pub(super) fn text_index_covers(ctx: &Ctx, index: &GraphIndex) -> bool {
     std::ptr::eq(index, ctx.rete.default_index())
         || ctx.rete.header().text_index_covers_named_graphs()
 }

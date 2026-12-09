@@ -29,8 +29,10 @@ mod path;
 mod prefetch;
 mod seeded;
 mod service_file;
+mod text_query;
 #[doc(hidden)]
 pub use service_file::{force_join, take_join_stats, ForcedJoin, JoinStats};
+pub use text_query::{TextExpr, TextQuerySpec, TEXT_QUERY_IRI};
 mod ql;
 mod sparql12;
 mod value;
@@ -77,6 +79,11 @@ pub enum SparqlError {
     /// merged from several sources' answers; the message says why and what to do instead.
     #[error("cannot federate this query: {0}")]
     Federation(String),
+    /// A `text:query` pattern that is malformed, uses query syntax that is not
+    /// supported, or cannot run against this file (no text index, a property or
+    /// graph the index does not cover, an edited view). The message says which.
+    #[error("{0}")]
+    TextQuery(String),
     /// The query ran past one of its [`QueryLimits`]; it was stopped and no
     /// partial result is returned.
     #[error("{0}")]
@@ -229,6 +236,10 @@ pub enum Plan {
     /// solutions, which then join with the surrounding pattern on shared
     /// variables (only the subquery's projected variables are visible outside).
     Subquery(Box<Select>),
+    /// `?s text:query …` — full-text search through the file's text index,
+    /// verified against the candidates' literals where the index alone is not
+    /// exact (see the `text_query` module).
+    TextQuery(Box<TextQuerySpec>),
     /// `SERVICE [SILENT] <endpoint> { … }` — SPARQL 1.1 federated query. The
     /// inner pattern is shipped (as `query`, its re-serialized SPARQL text) to
     /// the remote endpoint through the file's attached
@@ -864,7 +875,7 @@ pub fn eval_select_communities(
     // See `eval_query`: a failed non-SILENT SERVICE call must become an error
     // (and must not linger to poison a later query on the same handle).
     match rete.take_service_error() {
-        Some(e) => Err(SparqlError::Service(e)),
+        Some(e) => Err(pending_error(e)),
         None => out,
     }
 }
@@ -932,7 +943,7 @@ pub fn eval_query_with(
     // pipeline is infallible, like lazy tile fetches) — surface it here so a
     // partial answer is never returned as if it were complete.
     match rete.take_service_error() {
-        Some(e) => Err(SparqlError::Service(e)),
+        Some(e) => Err(pending_error(e)),
         None => out,
     }
 }
@@ -1005,7 +1016,7 @@ pub fn eval_query_partitioned(
         Ok(out)
     });
     let out = match rete.take_service_error() {
-        Some(e) => Err(SparqlError::Service(e)),
+        Some(e) => Err(pending_error(e)),
         None => out,
     }?;
     let warnings = diag::finish(&out);
@@ -1214,8 +1225,17 @@ fn select_rows_with(
     });
     // A failed non-SILENT SERVICE call must become an error, as in `eval_query`.
     match rete.take_service_error() {
-        Some(e) => Err(SparqlError::Service(e)),
+        Some(e) => Err(pending_error(e)),
         None => out,
+    }
+}
+
+/// The error an evaluation recorded out-of-band (the row pipeline is
+/// infallible): a `text:query` that cannot run, or a failed `SERVICE` call.
+fn pending_error(recorded: String) -> SparqlError {
+    match recorded.strip_prefix(text_query::ERROR_MARK) {
+        Some(msg) => SparqlError::TextQuery(msg.to_string()),
+        None => SparqlError::Service(recorded),
     }
 }
 
@@ -1356,7 +1376,7 @@ fn eval_sparql_opts(
     let out = run_select(rete, &sel);
     // See `eval_query`: a failed non-SILENT SERVICE call must become an error.
     match rete.take_service_error() {
-        Some(e) => Err(SparqlError::Service(e)),
+        Some(e) => Err(pending_error(e)),
         None => Ok(out),
     }
 }

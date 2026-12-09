@@ -134,6 +134,9 @@ fn collect_pattern_predicates(p: &GraphPattern, out: &mut std::collections::BTre
         GraphPattern::Bgp { patterns } => {
             for tp in patterns {
                 if let NamedNodePattern::NamedNode(n) = &tp.predicate {
+                    if super::text_query::is_text_query_predicate(n.as_str()) {
+                        continue;
+                    }
                     out.insert(n.to_string());
                 }
             }
@@ -490,7 +493,7 @@ fn build(mut p: &GraphPattern, sel: &mut Select, mut in_where: bool) -> Result<P
         }
     }
     match p {
-        GraphPattern::Bgp { patterns } => Ok(lower_bgp(patterns, &mut sel.star_counter)),
+        GraphPattern::Bgp { patterns } => lower_bgp_text(patterns, &mut sel.star_counter),
         // Join and LeftJoin nest left-deep — `A . B OPTIONAL C OPTIONAL D` is
         // `LeftJoin(LeftJoin(Join(A,B),C),D)`. Recursing straight down that spine
         // costs one (large) stack frame per operand, which overflows the small
@@ -1137,6 +1140,28 @@ fn lower_bgp_built(patterns: &[SpTriplePattern], counter: &mut usize) -> Option<
         .chain(rest.into_iter().map(convert))
         .collect();
     Some(Plan::Join(Box::new(left), Box::new(Plan::Bgp(right))))
+}
+
+/// Lower a BGP, first taking out its `text:query` patterns (and the argument
+/// lists the parser made of them): each becomes a [`Plan::TextQuery`] joined on
+/// the left of what remains, so its hits seed the rest of the BGP.
+fn lower_bgp_text(patterns: &[SpTriplePattern], counter: &mut usize) -> Result<Plan, SparqlError> {
+    let Some((specs, rest)) = super::text_query::extract(patterns)? else {
+        return Ok(lower_bgp(patterns, counter));
+    };
+    let mut plan: Option<Plan> = None;
+    for spec in specs {
+        let next = Plan::TextQuery(Box::new(spec));
+        plan = Some(match plan {
+            None => next,
+            Some(left) => Plan::Join(Box::new(left), Box::new(next)),
+        });
+    }
+    let mut plan = plan.unwrap_or_else(|| Plan::Bgp(Vec::new()));
+    if !rest.is_empty() {
+        plan = Plan::Join(Box::new(plan), Box::new(lower_bgp(&rest, counter)));
+    }
+    Ok(plan)
 }
 
 /// Lower a BGP, desugaring RDF-star quoted-triple patterns with inner variables
