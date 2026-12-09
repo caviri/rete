@@ -1596,6 +1596,12 @@ pub(crate) fn eval_plan_iter<'q>(
             if let Some(rows) = text_contains_pushdown(ctx, index, named_filter, expr, inner) {
                 return rows;
             }
+            // `<< <s> <p> ?o >> <q> ?x`: the quoted triples that start with
+            // `<s> <p>` are one run of ids, looked up once, instead of every
+            // `<q>` triple read and filtered.
+            if let Some(rows) = quoted_prefix_pushdown(ctx, index, named_filter, expr, inner) {
+                return rows;
+            }
             scan_filter(ctx, index, named_filter, expr, inner)
         }
         // A nested SELECT: evaluate it independently, then surface each of its
@@ -2799,6 +2805,141 @@ fn inject_contains_seed(plan: &Plan, sv: &str, values: &Plan) -> Option<Plan> {
     }
 }
 
+/// The conjuncts of a filter condition.
+fn conjuncts<'e>(e: &'e FExpr, out: &mut Vec<&'e FExpr>) {
+    match e {
+        FExpr::And(a, b) => {
+            conjuncts(a, out);
+            conjuncts(b, out);
+        }
+        other => out.push(other),
+    }
+}
+
+/// `sameTerm(SUBJECT(?v), <const>)` (or `PREDICATE`): the variable, which part
+/// of the triple, and the constant.
+fn quoted_part(e: &FExpr) -> Option<(&str, Builtin, &str)> {
+    let FExpr::SameTerm(a, b) = e else {
+        return None;
+    };
+    let (acc, c) = match (&**a, &**b) {
+        (acc @ FExpr::Func(..), FExpr::Const(c)) | (FExpr::Const(c), acc @ FExpr::Func(..)) => {
+            (acc, c)
+        }
+        _ => return None,
+    };
+    match acc {
+        FExpr::Func(f @ (Builtin::Subject | Builtin::Predicate), args) if args.len() == 1 => {
+            match &args[0] {
+                FExpr::Var(v) => Some((v, *f, c)),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// `plan` with the first required-spine BGP that mentions `v` joined to `values`
+/// (through the `BIND`s and filters around it): the seed lands where the
+/// candidates constrain a scan.
+fn inject_values(plan: &Plan, v: &str, values: &Plan) -> Option<Plan> {
+    let mentions = |t: &PatternTerm| matches!(t, PatternTerm::Var(x) if x == v);
+    match plan {
+        Plan::Bgp(patterns) => patterns
+            .iter()
+            .any(|p| mentions(&p.s) || mentions(&p.o))
+            .then(|| Plan::Join(Box::new(values.clone()), Box::new(plan.clone()))),
+        Plan::Extend(x, e, inner) => inject_values(inner, v, values)
+            .map(|ni| Plan::Extend(x.clone(), e.clone(), Box::new(ni))),
+        Plan::Filter(e, inner) => {
+            inject_values(inner, v, values).map(|ni| Plan::Filter(e.clone(), Box::new(ni)))
+        }
+        _ => None,
+    }
+}
+
+/// The BGP [`inject_values`] would seed.
+fn seeded_bgp<'p>(plan: &'p Plan, v: &str) -> Option<&'p [TriplePattern]> {
+    let mentions = |t: &PatternTerm| matches!(t, PatternTerm::Var(x) if x == v);
+    match plan {
+        Plan::Bgp(patterns) => patterns
+            .iter()
+            .any(|p| mentions(&p.s) || mentions(&p.o))
+            .then_some(patterns.as_slice()),
+        Plan::Extend(_, _, inner) | Plan::Filter(_, inner) => seeded_bgp(inner, v),
+        _ => None,
+    }
+}
+
+/// `FILTER(sameTerm(SUBJECT(?qt), <s>) && sameTerm(PREDICATE(?qt), <p>) …)` over
+/// a BGP that scans `?qt`: that is what `<< <s> <p> ?o >> <q> ?x` lowers to, and
+/// so does the SPARQL 1.2 reifier `?r rdf:reifies <<( <s> <p> ?o )>>`. Read as
+/// written, the scan returns every `<q>` triple (or every `rdf:reifies` one) to
+/// throw most of them away: 1.9 s at 2 million annotations, minutes at 532
+/// million.
+///
+/// A quoted triple's token is `<<` + s + ` ` + p + ` ` + o + `>>`, and quoted
+/// triples sort by token, so those that start with `<<s p ` are one run of ids
+/// in each section of the dictionary ([`crate::Dictionary::quoted_triples_with_prefix`]).
+/// They are found in a few chunk reads and joined to the BGP as a `VALUES`,
+/// which the join probes one by one. The filter then runs on the rows as
+/// before, so a candidate that does not match costs nothing but its probe.
+///
+/// `None` (the plan as written) when the filter has no constant subject, the
+/// dictionary cannot say (an edit overlay, a chunk it cannot read), or the
+/// candidates are not few enough, next to what the BGP scans, to be probed.
+fn quoted_prefix_pushdown<'q>(
+    ctx: &'q Ctx<'q>,
+    index: &'q GraphIndex,
+    nf: Option<&'q [String]>,
+    expr: &'q FExpr,
+    inner: &'q Plan,
+) -> Option<RowIter<'q>> {
+    let mut parts = Vec::new();
+    conjuncts(expr, &mut parts);
+    let mut found: Option<(&str, &str, Option<&str>)> = None;
+    for c in &parts {
+        let Some((v, which, constant)) = quoted_part(c) else {
+            continue;
+        };
+        if constant.starts_with("<<") && !constant.ends_with(">>") {
+            continue;
+        }
+        let entry = found.get_or_insert((v, "", None));
+        if entry.0 != v {
+            continue;
+        }
+        match which {
+            Builtin::Subject => entry.1 = constant,
+            _ => entry.2 = Some(constant),
+        }
+    }
+    let (qt, subject, predicate) = found?;
+    let iri = |t: &str| t.starts_with('<') && !t.starts_with("<<");
+    if ctx.shard.active() || !iri(subject) || predicate.is_some_and(|p| !iri(p)) {
+        return None;
+    }
+    let patterns = seeded_bgp(inner, qt)?;
+    // A scan this small is cheaper than the lookups.
+    let budget = crate::bgp::bgp_total_estimate(ctx, index, patterns)
+        .and_then(crate::bgp::probe_row_budget)?;
+    let prefix = match predicate {
+        Some(p) => format!("<<{subject} {p} "),
+        None => format!("<<{subject} "),
+    };
+    let dict = ctx.rete.dictionary();
+    let nodes = dict.quoted_triples_with_prefix(&prefix, budget.min(1 << 16))?;
+    let rows: Vec<Vec<Option<String>>> = nodes
+        .iter()
+        .filter_map(|&n| dict.node_term(n))
+        .map(|t| vec![Some(t)])
+        .collect();
+    let values = Plan::Values(vec![qt.to_string()], rows);
+    let seeded = inject_values(inner, qt, &values)?;
+    let rows: Vec<Row> = crate::guard::collect_held(scan_filter(ctx, index, nf, expr, &seeded));
+    Some(Box::new(rows.into_iter()))
+}
+
 fn values_pushdown(ctx: &Ctx, index: &GraphIndex, l: &Plan, r: &Plan) -> Option<Vec<Row>> {
     let (vals, patterns) = match (l, r) {
         (Plan::Values(v, rows), Plan::Bgp(p)) | (Plan::Bgp(p), Plan::Values(v, rows)) => {
@@ -3401,6 +3542,18 @@ fn join_iter<'q>(
                     None => Box::new(std::iter::empty()),
                 };
             }
+        }
+    }
+    // A right side that is BGPs, joins and OPTIONALs, seeded by the rows of a
+    // small left side: a variable only some left rows bind, or an OPTIONAL
+    // inside the right side, do not make it a whole scan (see `seeded`).
+    if left_pulled.is_none()
+        && matches!(r, Plan::Bgp(_) | Plan::Join(..) | Plan::LeftJoin(..))
+        && !ctx.shard.active()
+    {
+        match super::seeded::join(ctx, index, nf, l, r, optional, cond) {
+            Ok(rows) => return rows,
+            Err(pulled) => left_pulled = pulled,
         }
     }
     // An entailed atom (OWL 2 QL) joined with a side that certainly binds all

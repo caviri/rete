@@ -624,7 +624,7 @@ const PROBE_RATIO: f64 = 16.0;
 /// Is probing `rows` bound rows cheaper than scanning a pattern estimated at
 /// `scan_est` triples?
 fn probe_beats_scan(rows: usize, scan_est: f64) -> bool {
-    scan_est >= limits().probe_floor && (rows as f64) * PROBE_RATIO <= scan_est
+    scan_est >= limits().probe_floor && (rows as f64) * probe_ratio() <= scan_est
 }
 
 /// Many rows asking about a small pattern whose subject they do not bind: scan
@@ -651,7 +651,7 @@ const SMALL_SCAN_RATIO: f64 = 512.0;
 /// ([`probe_beats_scan`]); `None` below the probe floor, where the BGP is
 /// cheap to evaluate either way.
 pub(crate) fn probe_row_budget(est: f64) -> Option<usize> {
-    (est >= limits().probe_floor).then(|| (est / PROBE_RATIO) as usize)
+    (est >= limits().probe_floor).then(|| (est / probe_ratio()) as usize)
 }
 
 /// The smallest tile-directory estimate ([`GraphIndex::estimate_matches`])
@@ -831,13 +831,45 @@ struct PlanLimits {
     hash_build: f64,
 }
 
-#[cfg(test)]
 thread_local! {
     static TEST_LIMITS: std::cell::Cell<Option<PlanLimits>> = const { std::cell::Cell::new(None) };
+    static TEST_RATIO: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `f` with every planner threshold forced (differential tests only): the
+/// probe floor, how many times larger a scan must be than the rows probing it,
+/// the streaming seed size and the hash-build size. A graph small enough to
+/// check against a naive evaluator then takes each join path in turn. Affects
+/// the calling thread alone.
+#[doc(hidden)]
+pub fn with_forced_plan<T>(
+    probe_floor: f64,
+    probe_ratio: f64,
+    stream_seed: f64,
+    hash_build: f64,
+    f: impl FnOnce() -> T,
+) -> T {
+    let saved = (TEST_LIMITS.with(|c| c.get()), TEST_RATIO.with(|c| c.get()));
+    TEST_LIMITS.with(|c| {
+        c.set(Some(PlanLimits {
+            probe_floor,
+            stream_seed,
+            hash_build,
+        }))
+    });
+    TEST_RATIO.with(|c| c.set(Some(probe_ratio)));
+    let out = f();
+    TEST_LIMITS.with(|c| c.set(saved.0));
+    TEST_RATIO.with(|c| c.set(saved.1));
+    out
+}
+
+/// How many times larger than the rows probing it a scan must be to be probed.
+fn probe_ratio() -> f64 {
+    TEST_RATIO.with(|c| c.get()).unwrap_or(PROBE_RATIO)
 }
 
 fn limits() -> PlanLimits {
-    #[cfg(test)]
     if let Some(l) = TEST_LIMITS.with(|c| c.get()) {
         return l;
     }

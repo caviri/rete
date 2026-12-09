@@ -1363,6 +1363,45 @@ impl Dictionary {
         sec.rank(term)
     }
 
+    /// The nodes that are quoted triples whose token starts with `prefix`
+    /// (`<<<s> <p> ` for the triples about `s` and `p`), or `None` when that
+    /// cannot be said: more than `cap` of them, a chunk that cannot be read,
+    /// a dictionary with an edit overlay (its new terms are not in the
+    /// sections' order), or a prefix that is not the start of a triple token.
+    ///
+    /// Quoted triples sort by their token, bytewise, in both term orders
+    /// ([`TermOrder`]: the whole token in the byte order of `0x05` to `0x07`,
+    /// group 4 by token in the SPARQL order of `0x08`), so the triples that
+    /// share a prefix are one run of ids in each of the three node sections.
+    /// The run's ends are found like any term's rank: two chunk reads per
+    /// section, whatever the dictionary holds.
+    pub fn quoted_triples_with_prefix(&self, prefix: &str, cap: usize) -> Option<Vec<NodeId>> {
+        if self.overlay.is_some() || !prefix.starts_with("<<") {
+            return None;
+        }
+        // Tokens that start with `prefix` sort between these two: both are
+        // triple tokens, and the character after the prefix is below U+10FFFF
+        // and above NUL in every stored one.
+        let lo_probe = format!("{prefix}\u{0}>>");
+        let hi_probe = format!("{prefix}\u{10FFFF}>>");
+        let (shared, subject_only) = (self.shared_len, self.subject_only_count());
+        let mut out: Vec<NodeId> = Vec::new();
+        for (si, first_node) in [
+            (0usize, 0u32),
+            (1, shared),
+            (2, shared.checked_add(subject_only)?),
+        ] {
+            let lo = self.rank_in_section(si, &lo_probe)?;
+            let hi = self.rank_in_section(si, &hi_probe)?;
+            if hi < lo || out.len() + (hi - lo) as usize > cap {
+                return None;
+            }
+            // Section-local ids `lo + 1 ..= hi`, numbered from 1.
+            out.extend((lo..hi).map(|k| first_node + k));
+        }
+        Some(out)
+    }
+
     /// [`Self::order_slot`] for a predicate id: always section 3.
     pub fn predicate_order_slot(&self, pid: PredicateId) -> Option<(u8, u32)> {
         if self.overlay.is_some() && pid > self.predicate_count() {
