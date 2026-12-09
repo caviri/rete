@@ -148,3 +148,24 @@ def test_a_replaced_base_is_a_409(data):
         (data / "people.rete").write_bytes(rete.build("<urn:d> <urn:p> <urn:b> .\n", "nt"))
         r = c.post(f"/sparql/{PEOPLE}", content=INSERT, headers={**UPDATE, **BEARER})
         assert r.status_code == 409, r.text
+
+
+def test_the_dataset_info_describes_the_edited_view(data):
+    """After an update the schema route's info counts the edited graph and has
+    a view id of its own, while the content hash is still the base file's."""
+    def info(c):
+        r = c.get(f"/api/datasets/{PEOPLE}/schema", headers=BEARER)
+        assert r.status_code == 200, r.text
+        return r.json()["info"]
+
+    with edit_server(data) as c:
+        before = info(c)
+        assert before["viewId"] == before["contentHash"]
+        assert c.post(f"/sparql/{PEOPLE}", content=INSERT, headers={**UPDATE, **BEARER}).status_code == 204
+        after = info(c)
+        assert after["quads"] == before["quads"] + 1
+        assert after["contentHash"] == before["contentHash"]
+        assert after["viewId"] != before["viewId"]
+        c.post(f"/sparql/{PEOPLE}", content="DELETE WHERE { <http://ex.org/carol> ?p ?o }",
+               headers={**UPDATE, **BEARER})
+        assert info(c) == before

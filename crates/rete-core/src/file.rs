@@ -4297,7 +4297,7 @@ impl NamedGraphsSlot {
 
 /// A read-only, in-memory view over a `.rete` file image.
 pub struct Rete {
-    header: Header,
+    pub(crate) header: Header,
     pub(crate) dict: Dictionary,
     pub(crate) index: std::sync::Arc<GraphIndex>,
     index_section_ranges: [ByteRange; NUM_PERMS],

@@ -220,6 +220,17 @@ g.export("published.rete")           # a new standalone file; never overwrites
   the same types as on `Graph`, each on a fresh snapshot of the latest
   committed state. `snapshot()` is the same thing kept: later updates, by
   anyone, do not change it.
+- A snapshot describes the edited view, not the base. `quads` and `info()`
+  count the visible statements (the base's, plus those the edits add, minus
+  those they delete), and `view_id()` names the view: a hash of the base's
+  content hash and the committed edits. It changes whenever an edit changes
+  what a query sees, and every process that opens the same base and sees the
+  same edits computes the same value. Edits that cancel out (a quad inserted,
+  then deleted) leave no row in the sidecar: the count and `view_id()` are the
+  base's again, and `view_id()` equals `content_hash()`. Key caches on
+  `view_id()`. `content_hash()` stays the hash of the base file's bytes, since
+  the edits are not bytes of any file; `terms` is the base's plus the terms
+  the edits introduce, and does not drop a term the edits leave unused.
 - A bad update raises `ValueError` and commits nothing. A database still
   locked by another process after 5 s raises `rete.BusyError` (a
   `RuntimeError`); retry it. Anything else (a base file replaced since the
@@ -344,7 +355,8 @@ g.text_search("volcano")      # full-text; needs a file built with --text-index
 g.info()                      # {"quads": ..., "terms": ..., "pyramidLevels": ...}
 g.quads, g.terms              # header counts, as properties
 g.graph_names()               # named graphs in a dataset
-g.content_hash()              # blake3-16 hex — a stable cache key
+g.content_hash()              # blake3-16 hex of the file's bytes
+g.view_id()                   # blake3-16 hex — a stable cache key (see below)
 ```
 
 ## SHACL validation

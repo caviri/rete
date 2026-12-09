@@ -240,3 +240,45 @@ def test_the_cli_and_python_edit_the_same_base(base):
     )
     assert out.returncode == 0, out.stderr
     assert '"value": "3"' in out.stdout or '"value":"3"' in out.stdout
+
+
+def _view(path):
+    g = rete.open_local(path).snapshot()
+    return g.quads, g.info()["quads"], g.view_id(), g.content_hash()
+
+
+def test_a_snapshot_describes_the_edited_view_not_the_base(base):
+    g = rete.open_local(base)
+    quads0, info0, view0, hash0 = _view(base)
+    assert (quads0, info0) == (2, 2)
+    assert view0 == hash0 == rete.open(base).content_hash()
+
+    g.update('INSERT DATA { <urn:c> <urn:p> "three" . GRAPH <urn:g> { <urn:c> <urn:p> "x" } }')
+    quads1, info1, view1, hash1 = _view(base)
+    assert (quads1, info1) == (4, 4)
+    assert view1 != view0
+    assert hash1 == hash0, "the file's bytes did not change"
+    assert g.snapshot().info()["viewId"] == view1
+    assert g.snapshot().info()["contentHash"] == hash0
+
+    g.update('DELETE DATA { <urn:a> <urn:p> "one" }')
+    quads2, _, view2, _ = _view(base)
+    assert quads2 == 3 and view2 not in (view0, view1)
+
+    # Another process opening the same base sees the same values.
+    code = (
+        "import sys, rete_graph as r; g = r.open_local(sys.argv[1]).snapshot();"
+        "print(g.quads, g.view_id(), g.content_hash())"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code, str(base)], capture_output=True, text=True, check=True
+    ).stdout.split()
+    assert out == [str(quads2), view2, hash0]
+
+    # Undo both edits: the sidecar holds no row, the view is the base again.
+    g.update('INSERT DATA { <urn:a> <urn:p> "one" }')
+    g.update('DELETE DATA { <urn:c> <urn:p> "three" . GRAPH <urn:g> { <urn:c> <urn:p> "x" } }')
+    assert _view(base) == (2, 2, view0, hash0)
+    # The same edits again are the same view.
+    g.update('INSERT DATA { <urn:c> <urn:p> "three" . GRAPH <urn:g> { <urn:c> <urn:p> "x" } }')
+    assert _view(base)[2] == view1

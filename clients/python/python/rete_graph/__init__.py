@@ -742,7 +742,26 @@ class Graph:
         return json.loads(self._g.stats())
 
     def content_hash(self) -> str:
+        """The hash of the file's bytes (blake3-16, 32 hex digits).
+
+        A :meth:`LocalGraph.snapshot` with edits still answers with its base
+        file's hash: the edits are not bytes of any file. Use :meth:`view_id`
+        as a cache key.
+        """
         return self._g.content_hash()
+
+    def view_id(self) -> str:
+        """What identifies the graph this handle shows (32 hex digits): a
+        stable cache key.
+
+        For a file it is :meth:`content_hash`. For a :meth:`LocalGraph.snapshot`
+        with committed edits it is a hash of the base's content hash and the
+        edits, so it changes whenever an edit changes what a query sees, is the
+        same in every process that opens the same base and sees the same edits,
+        and is the base's own hash again once the edits cancel out. It is not
+        the hash of any file's bytes.
+        """
+        return self._g.view_id()
 
     def card(self) -> Optional[Dict[str, Any]]:
         """The embedded Dataset Card as a dict, or ``None`` if the file has

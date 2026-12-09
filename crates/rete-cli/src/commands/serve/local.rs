@@ -938,6 +938,60 @@ mod tests {
         ));
     }
 
+    /// A snapshot describes the edited view: its statement count and its
+    /// identity follow the edits, an undone edit is the base again, and a
+    /// second handle (another process opens the same files the same way) sees
+    /// the same values. The header's content hash stays the base file's.
+    #[test]
+    fn a_snapshot_counts_and_names_the_edited_view() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = base(dir.path(), 10);
+        let graph = LocalGraph::open(&path).unwrap();
+        let view = |g: &LocalGraph| {
+            let s = g.snapshot().unwrap();
+            (s.header().quad_count, s.view_id(), s.header().content_hash)
+        };
+        let (quads, id0, hash) = view(&graph);
+        assert_eq!(quads, 50);
+        assert_eq!(id0, hash, "no edits: the view is the file");
+
+        graph
+            .update("INSERT DATA { <urn:a> <urn:p> 1 . GRAPH <urn:g> { <urn:a> <urn:p> 2 } }")
+            .unwrap();
+        let (quads1, id1, hash1) = view(&graph);
+        assert_eq!(quads1, 52, "one default and one named quad added");
+        assert_ne!(id1, id0);
+        assert_eq!(hash1, hash, "the base's bytes are unchanged");
+
+        graph
+            .update("DELETE DATA { <http://example.test/s1> <http://example.test/p1> \"name 1\" }")
+            .unwrap();
+        let (quads2, id2, _) = view(&graph);
+        assert_eq!(quads2, 51);
+        assert_ne!(id2, id1);
+
+        // Another handle on the same files agrees; so does a third process,
+        // which is the same computation from the same rows.
+        assert_eq!(view(&LocalGraph::open(&path).unwrap()).1, id2);
+
+        // Undo both edits: the count and the id are the base's again.
+        graph
+            .update("DELETE DATA { <urn:a> <urn:p> 1 . GRAPH <urn:g> { <urn:a> <urn:p> 2 } }")
+            .unwrap();
+        graph
+            .update("INSERT DATA { <http://example.test/s1> <http://example.test/p1> \"name 1\" }")
+            .unwrap();
+        assert_eq!(view(&graph), (50, id0, hash));
+        // The same edits made again give the same identity.
+        graph
+            .update("INSERT DATA { <urn:a> <urn:p> 1 . GRAPH <urn:g> { <urn:a> <urn:p> 2 } }")
+            .unwrap();
+        assert_eq!(view(&graph).1, id1);
+        // An update that changes nothing visible changes nothing.
+        graph.update("INSERT DATA { <urn:a> <urn:p> 1 }").unwrap();
+        assert_eq!(view(&graph).1, id1);
+    }
+
     /// Past the edit limit a write, a CLEAR and a query refuse by name, and
     /// the snapshot still compiles the edits.
     #[test]

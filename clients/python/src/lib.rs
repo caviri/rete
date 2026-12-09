@@ -135,6 +135,10 @@ pyo3::create_exception!(
     "Another process held the local write lock for the whole 5 s wait; retry."
 );
 
+fn hex16(bytes: &[u8; 16]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn runtime_err<E: std::fmt::Display>(e: E) -> PyErr {
     PyRuntimeError::new_err(e.to_string())
 }
@@ -347,15 +351,20 @@ impl Graph {
     }
 
     /// Header summary as JSON:
-    /// `{"quads": N, "terms": N, "pyramidLevels": N, "namedGraphs": N}`.
+    /// `{"quads": N, "terms": N, "pyramidLevels": N, "namedGraphs": N,
+    /// "contentHash": "…", "viewId": "…"}`. On a local snapshot with edits
+    /// `quads` and `terms` count the edited view, `contentHash` is still the
+    /// base file's and `viewId` names the view.
     fn info(&self) -> String {
         let h = self.rete.header();
         format!(
-            r#"{{"schemaVersion":{JSON_SCHEMA_VERSION},"quads":{},"terms":{},"pyramidLevels":{},"namedGraphs":{}}}"#,
+            r#"{{"schemaVersion":{JSON_SCHEMA_VERSION},"quads":{},"terms":{},"pyramidLevels":{},"namedGraphs":{},"contentHash":"{}","viewId":"{}"}}"#,
             h.quad_count,
             h.term_count,
             h.pyramid_levels,
-            self.rete.graph_names().len()
+            self.rete.graph_names().len(),
+            hex16(&h.content_hash),
+            hex16(&self.rete.view_id()),
         )
     }
 
@@ -419,14 +428,18 @@ impl Graph {
         )
     }
 
-    /// The file's content hash (blake3-16, hex) — a stable cache key.
+    /// The hash of the file's bytes (blake3-16, hex). A local snapshot with
+    /// edits still answers with its base file's: the edits are not bytes of
+    /// any file. Key a cache on [`view_id`](Self::view_id).
     fn content_hash(&self) -> String {
-        self.rete
-            .header()
-            .content_hash
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
+        hex16(&self.rete.header().content_hash)
+    }
+
+    /// What identifies the graph this handle shows (32 hex digits): the
+    /// content hash for a file, and for a local snapshot with edits a hash of
+    /// the base's content hash and the committed edits. See `Rete::view_id`.
+    fn view_id(&self) -> String {
+        hex16(&self.rete.view_id())
     }
 
     /// The embedded Dataset Card JSON, or `None` when the file carries none.
