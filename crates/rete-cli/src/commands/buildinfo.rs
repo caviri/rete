@@ -452,6 +452,9 @@ pub(crate) struct BuildParams {
     /// `--text-index-fold-accents`: accents are folded in the text index.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub text_index_fold_accents: bool,
+    /// `--text-index-legacy`: the word index of 0.4.0 to 0.7 was written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_index_legacy: bool,
     /// `--materialize`: OWL RL/RDFS entailments were baked into the file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub materialize: bool,
@@ -552,11 +555,13 @@ impl BuildParams {
         self.text_index_exclude.clear();
         self.text_index_positions = false;
         self.text_index_fold_accents = false;
+        self.text_index_legacy = false;
         let Some(scope) = scope else {
             return;
         };
         self.text_index_positions = scope.positions;
         self.text_index_fold_accents = scope.fold_accents;
+        self.text_index_legacy = !scope.is_postings();
         if scope.graphs == TextIndexGraphs::All {
             self.text_index_graphs = Some("all".to_string());
         }
@@ -2290,6 +2295,9 @@ fn command_line(p: &BuildParams) -> String {
     }
     if p.text_index_fold_accents {
         f.push("--text-index-fold-accents".into());
+    }
+    if p.text_index_legacy {
+        f.push("--text-index-legacy".into());
     }
     if p.materialize {
         f.push("--materialize".into());

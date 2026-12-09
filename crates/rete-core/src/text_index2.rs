@@ -113,12 +113,13 @@ pub fn analyze(text: &str, fold: bool) -> Vec<String> {
     }
 }
 
-/// The length a hit stores: exact up to 160 words, then eight steps an octave.
+/// The length a hit stores: exact up to 160 words, then eight steps an octave
+/// (a stored length is at most 9% under the real one).
 pub fn quantize_len(n: usize) -> u8 {
     if n <= 160 {
         return n.clamp(1, 160) as u8;
     }
-    let q = 160.0 + (8.0 * (n as f64 / 160.0).log2()).round();
+    let q = 161.0 + (8.0 * (n as f64 / 161.0).log2()).floor();
     q.clamp(161.0, 255.0) as u8
 }
 
@@ -127,7 +128,7 @@ pub fn dequantize_len(q: u8) -> f64 {
     if q <= 160 {
         f64::from(q.max(1))
     } else {
-        160.0 * ((f64::from(q) - 160.0) / 8.0).exp2()
+        161.0 * ((f64::from(q) - 161.0) / 8.0).exp2()
     }
 }
 

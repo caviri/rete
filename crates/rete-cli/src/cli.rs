@@ -186,6 +186,17 @@ enum Command {
         /// fold the same way. No stemming. Requires `--text-index`.
         #[arg(long = "text-index-fold-accents", requires = "text_index")]
         text_index_fold_accents: bool,
+        /// Write the word index of 0.4.0 to 0.7 (section kind 6, or 11 for some
+        /// predicates: word → subject ids) instead of the postings index, for
+        /// readers older than 0.8 to use. It has no property, term frequency,
+        /// length or position, so `text:query` verifies by reading literals and
+        /// scores without length normalisation. Requires `--text-index`.
+        #[arg(
+            long = "text-index-legacy",
+            requires = "text_index",
+            conflicts_with_all = ["text_index_positions", "text_index_fold_accents"]
+        )]
+        text_index_legacy: bool,
         /// Build a **label index** (a LABEL_INDEX section, kind 8): the display
         /// label of every labelled subject — `rdfs:label`, `skos:prefLabel`/
         /// `altLabel`, `foaf:name`, `dc`/`dcterms:title`, `schema:name`, and
@@ -1080,6 +1091,17 @@ enum Command {
         /// fold the same way. No stemming. Requires `--text-index`.
         #[arg(long = "text-index-fold-accents", requires = "text_index")]
         text_index_fold_accents: bool,
+        /// Write the word index of 0.4.0 to 0.7 (section kind 6, or 11 for some
+        /// predicates: word → subject ids) instead of the postings index, for
+        /// readers older than 0.8 to use. It has no property, term frequency,
+        /// length or position, so `text:query` verifies by reading literals and
+        /// scores without length normalisation. Requires `--text-index`.
+        #[arg(
+            long = "text-index-legacy",
+            requires = "text_index",
+            conflicts_with_all = ["text_index_positions", "text_index_fold_accents"]
+        )]
+        text_index_legacy: bool,
         /// Add a LABEL_INDEX section (same semantics as `build --label-index`).
         /// An input that already has one keeps it either way. The rebuilt file
         /// always carries a SCHEMA section.
@@ -1867,6 +1889,7 @@ fn text_index_scope(
     exclude: &[String],
     positions: bool,
     fold_accents: bool,
+    legacy: bool,
 ) -> anyhow::Result<Option<rete_core::TextIndexScope>> {
     if !enabled {
         return Ok(None);
@@ -1876,7 +1899,14 @@ fn text_index_scope(
         _ => rete_core::TextIndexGraphs::Default,
     };
     rete_core::TextIndexScope::from_options(graphs, include, exclude)
-        .map(|s| s.with_positions(positions).with_fold_accents(fold_accents))
+        .map(|s| {
+            let s = s.with_positions(positions).with_fold_accents(fold_accents);
+            if legacy {
+                s.words()
+            } else {
+                s
+            }
+        })
         .map(Some)
         .map_err(anyhow::Error::msg)
 }
@@ -1905,6 +1935,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             text_index_exclude,
             text_index_positions,
             text_index_fold_accents,
+            text_index_legacy,
             label_index,
             no_schema,
             type_predicate,
@@ -1961,6 +1992,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 &text_index_exclude,
                 text_index_positions,
                 text_index_fold_accents,
+                text_index_legacy,
             )?;
             let card_args = commands::card::CardArgs {
                 enabled: card,
@@ -2303,6 +2335,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             text_index_exclude,
             text_index_positions,
             text_index_fold_accents,
+            text_index_legacy,
             label_index,
             card,
             card_file,
@@ -2321,6 +2354,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 &text_index_exclude,
                 text_index_positions,
                 text_index_fold_accents,
+                text_index_legacy,
             )?,
             type_predicate.as_deref(),
             rete_core::PyramidAlgo::from_cli(&pyramid_algo).unwrap_or_default(),

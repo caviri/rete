@@ -145,11 +145,50 @@ fn build(quads: Vec<RawQuad>, scope: Option<TextIndexScope>) -> Vec<u8> {
     assemble_dataset_with_opts(quads, false, scope, None, |_, _| Vec::new()).0
 }
 
+/// The index layouts every query test runs against: the word index of 0.4.0 to
+/// 0.7 (subject ids, the literals read to verify) and the postings index, alone
+/// and with positions and accent folding.
+fn variants() -> Vec<(&'static str, TextIndexScope)> {
+    vec![
+        ("words", TextIndexScope::default().words()),
+        ("postings", TextIndexScope::default()),
+        ("positions", TextIndexScope::default().with_positions(true)),
+        (
+            "positions+fold",
+            TextIndexScope::default()
+                .with_positions(true)
+                .with_fold_accents(true),
+        ),
+    ]
+}
+
+thread_local! {
+    static VARIANT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Run a test body once per layout; a failure names the layout.
+fn for_each_variant(body: fn()) {
+    for i in 0..variants().len() {
+        VARIANT.with(|v| v.set(i));
+        let name = variants()[i].0;
+        if let Err(e) = std::panic::catch_unwind(body) {
+            eprintln!("layout `{name}` failed");
+            std::panic::resume_unwind(e);
+        }
+    }
+}
+
 fn indexed() -> &'static (Vec<u8>, Vec<Doc>) {
-    static F: std::sync::OnceLock<(Vec<u8>, Vec<Doc>)> = std::sync::OnceLock::new();
-    F.get_or_init(|| {
+    static F: [std::sync::OnceLock<(Vec<u8>, Vec<Doc>)>; 4] = [
+        std::sync::OnceLock::new(),
+        std::sync::OnceLock::new(),
+        std::sync::OnceLock::new(),
+        std::sync::OnceLock::new(),
+    ];
+    let i = VARIANT.with(std::cell::Cell::get);
+    F[i].get_or_init(|| {
         let (q, docs) = graph();
-        (build(q, Some(TextIndexScope::default())), docs)
+        (build(q, Some(variants()[i].1.clone())), docs)
     })
 }
 
@@ -201,6 +240,10 @@ fn phrase(w: &[String], p: &[&str]) -> bool {
 
 #[test]
 fn every_form_of_the_property_function() {
+    for_each_variant(every_form_of_the_property_function_body);
+}
+
+fn every_form_of_the_property_function_body() {
     let (bytes, docs) = indexed();
     let rete = Rete::open(bytes).unwrap();
     let want = oracle(docs, None, |w| has(w, "data"));
@@ -270,6 +313,10 @@ fn every_form_of_the_property_function() {
 
 #[test]
 fn boolean_phrase_and_prefix_queries_agree_with_a_scan() {
+    for_each_variant(boolean_phrase_and_prefix_queries_agree_with_a_scan_body);
+}
+
+fn boolean_phrase_and_prefix_queries_agree_with_a_scan_body() {
     let (bytes, docs) = indexed();
     let rete = Rete::open(bytes).unwrap();
     type Check = fn(&[String]) -> bool;
@@ -327,6 +374,10 @@ fn boolean_phrase_and_prefix_queries_agree_with_a_scan() {
 
 #[test]
 fn a_property_keeps_out_a_subject_whose_other_property_has_the_word() {
+    for_each_variant(a_property_keeps_out_a_subject_whose_other_property_has_the_word_body);
+}
+
+fn a_property_keeps_out_a_subject_whose_other_property_has_the_word_body() {
     let (bytes, _) = indexed();
     let rete = Rete::open(bytes).unwrap();
     let any = subjects(&rete, "SELECT ?s WHERE { ?s text:query \"all about\" }");
@@ -364,6 +415,10 @@ fn scores(rete: &Rete, q: &str) -> Vec<(String, f64)> {
 
 #[test]
 fn the_score_orders_rows_and_a_limit_keeps_the_best() {
+    for_each_variant(the_score_orders_rows_and_a_limit_keeps_the_best_body);
+}
+
+fn the_score_orders_rows_and_a_limit_keeps_the_best_body() {
     let (bytes, _) = indexed();
     let rete = Rete::open(bytes).unwrap();
     let all = scores(
@@ -402,6 +457,10 @@ fn the_score_orders_rows_and_a_limit_keeps_the_best() {
 
 #[test]
 fn a_bound_subject_is_tested_not_searched() {
+    for_each_variant(a_bound_subject_is_tested_not_searched_body);
+}
+
+fn a_bound_subject_is_tested_not_searched_body() {
     let (bytes, docs) = indexed();
     let rete = Rete::open(bytes).unwrap();
     let values = ["o1", "o2", "o3", "o4", "o5", "o6", "best", "split"];
@@ -462,6 +521,10 @@ fn a_bound_subject_is_tested_not_searched() {
 
 #[test]
 fn the_join_with_other_patterns_matches_a_scan() {
+    for_each_variant(the_join_with_other_patterns_matches_a_scan_body);
+}
+
+fn the_join_with_other_patterns_matches_a_scan_body() {
     let (bytes, docs) = indexed();
     let rete = Rete::open(bytes).unwrap();
     let orgs: BTreeSet<String> = (0..300)
@@ -786,6 +849,10 @@ fn a_prefix_that_matches_too_many_words_is_refused_not_truncated() {
 /// closure over a literal's words, against the same graph scanned by hand.
 #[test]
 fn random_queries_equal_a_brute_force_scan() {
+    for_each_variant(random_queries_equal_a_brute_force_scan_body);
+}
+
+fn random_queries_equal_a_brute_force_scan_body() {
     let (bytes, docs) = indexed();
     let rete = Rete::open(bytes).unwrap();
     let mut rng = Rng(99);

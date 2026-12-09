@@ -76,6 +76,11 @@ fn legacy_image(n: usize, graphs: bool, text: bool, labels: bool, pyramid: bool)
 fn image(n: usize, graphs: bool, text: bool, labels: bool, pyramid: bool) -> Vec<u8> {
     let mut o = AssembleOptions::sectioned();
     o.with_text_index = text;
+    if text {
+        static WORDS: std::sync::OnceLock<crate::text_index::TextIndexScope> =
+            std::sync::OnceLock::new();
+        o.text_index_scope = Some(WORDS.get_or_init(|| crate::text_index::TextIndexScope::default().words()));
+    }
     o.label_index = labels;
     o.with_pyramid = pyramid;
     o.graph_layout = GraphLayout::Quad;

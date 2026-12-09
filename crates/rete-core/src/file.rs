@@ -347,7 +347,7 @@ fn compute_label_index(
 pub fn compute_text_index(dict: &Dictionary, triples: &[(u32, u32, u32)]) -> Vec<u8> {
     crate::text_index::build_section(
         dict,
-        &crate::text_index::TextIndexScope::default(),
+        &crate::text_index::TextIndexScope::default().words(),
         triples,
         std::iter::empty(),
         writer_codec(),
