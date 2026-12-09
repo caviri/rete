@@ -2361,9 +2361,13 @@ pub fn write_dataset_with_metadata_v05(
         .then(|| crate::text_index::TextIndex::from_section(text_index, codec).ok())
         .flatten()
         .map(|ti| ti.scope().clone());
-    let text_index_partial = scope
+    let text_index_v2 = scope
         .as_ref()
-        .is_some_and(crate::text_index::TextIndexScope::restricts_predicates);
+        .is_some_and(crate::text_index::TextIndexScope::is_postings);
+    let text_index_partial = !text_index_v2
+        && scope
+            .as_ref()
+            .is_some_and(crate::text_index::TextIndexScope::restricts_predicates);
     let text_index_named = scope
         .as_ref()
         .is_some_and(crate::text_index::TextIndexScope::covers_named_graphs);
@@ -2379,6 +2383,7 @@ pub fn write_dataset_with_metadata_v05(
         metadata,
         text_index,
         text_index_partial,
+        text_index_v2,
         text_index_named,
         codec,
         dict.order(),
@@ -2409,6 +2414,7 @@ pub(crate) fn write_dataset_from_parts(
     metadata: &[u8],
     text_index: &[u8],
     text_index_partial: bool,
+    text_index_v2: bool,
     text_index_named: bool,
     codec: u8,
     term_order: crate::term_order::TermOrder,
@@ -2438,9 +2444,11 @@ pub(crate) fn write_dataset_from_parts(
     // kinds 8 and 9, and starts with its own digest instead: a reader older
     // than 0.4.0 does not see kind 11, so a hashed one would make its `verify`
     // call every such file corrupt. A kind-6 index is hashed, as it always was.
-    let text_index_partial = text_index_partial && !text_index.is_empty();
+    let text_index_v2 = text_index_v2 && !text_index.is_empty();
+    let text_index_partial = text_index_partial && !text_index_v2 && !text_index.is_empty();
+    let self_digested = text_index_partial || text_index_v2;
     let digested;
-    let text_index: &[u8] = if text_index_partial {
+    let text_index: &[u8] = if self_digested {
         digested = crate::text_index::with_partial_digest(text_index);
         &digested
     } else {
@@ -2477,7 +2485,7 @@ pub(crate) fn write_dataset_from_parts(
     parts.push(dict_container);
     parts.push(&index_container);
     parts.push(pyramid_meta);
-    if text_len > 0 && !text_index_partial {
+    if text_len > 0 && !self_digested {
         parts.push(text_index);
     }
     if named_len > 0 {
@@ -2540,6 +2548,7 @@ pub(crate) fn write_dataset_from_parts(
         text_index_offset: if text_len > 0 { text_offset } else { 0 },
         text_index_len: text_len,
         text_index_partial: text_len > 0 && text_index_partial,
+        text_index_v2: text_len > 0 && text_index_v2,
         build_info_offset: 0,
         build_info_len: 0,
         extra_sections: if quad_len > 0 {
@@ -3035,7 +3044,7 @@ pub fn content_hash_parts(header: &Header) -> Vec<(u64, u64)> {
         parts.push((header.pyramid_meta_offset, header.pyramid_meta_len));
     }
     // A kind-11 (predicate-restricted) text index is self-digested instead.
-    if header.text_index_len > 0 && !header.text_index_partial {
+    if header.text_index_len > 0 && !header.text_index_self_digested() {
         parts.push((header.text_index_offset, header.text_index_len));
     }
     if header.named_graphs_len > 0 {
@@ -3164,6 +3173,9 @@ fn self_digested_sections(header: &Header) -> Vec<Section> {
         header.schema_section(),
         header
             .section(crate::header::SectionKind::TextIndexPartial)
+            .filter(|s| s.length > 0),
+        header
+            .section(crate::header::SectionKind::TextIndexPostings)
             .filter(|s| s.length > 0),
     ]
     .into_iter()
@@ -4774,7 +4786,22 @@ impl Rete {
     /// the lazy remote path — a search is an explicit read, and only the queried
     /// posting lists are fetched, not the whole index.
     pub fn text_search(&self, words: &[&str], prefix: Option<&str>, limit: usize) -> Vec<String> {
-        text_search_in(self.text_index(), &self.dict, words, prefix, limit)
+        let named = match self.quad_named() {
+            Some(q) => NamedSrc::Quad(q),
+            None if self.named_graph_count() > 0 => NamedSrc::Graphs(self),
+            None => NamedSrc::None,
+        };
+        text_search_in(
+            self.text_index(),
+            Some(SubjectSource {
+                index: &self.index,
+                named,
+            }),
+            &self.dict,
+            words,
+            prefix,
+            limit,
+        )
     }
 
     /// The default-graph permutation index.
@@ -6812,7 +6839,7 @@ fn v06_layout(f: &crate::v06::open::V06File) -> Vec<LayoutSegment> {
             crate::v06::kind::INDEX_DATA => "tile",
             crate::v06::kind::QUAD_DATA => "named-graphs",
             crate::v06::kind::LABEL_DATA => "label-index",
-            crate::v06::kind::TEXT_DATA => "text-index",
+            crate::v06::kind::TEXT_DATA | crate::v06::kind::TEXT2_DATA => "text-index",
             crate::v06::kind::PYRAMID => "pyramid",
             _ => "directory",
         };
@@ -6838,7 +6865,7 @@ fn v06_slots(
     SectionSlot<crate::label_index::LabelIndex>,
     SectionSlot<crate::schema_section::SchemaMeta>,
 ) {
-    use crate::v06::{P_LABELS, P_PYRAMID, P_SCHEMA, P_TEXT};
+    use crate::v06::{P_LABELS, P_PYRAMID, P_SCHEMA, P_TEXT, P_TEXT2};
     let pyramid = if f.h.has(P_PYRAMID) {
         let a = f.clone();
         PyramidSlot::Lazy {
@@ -6848,7 +6875,7 @@ fn v06_slots(
     } else {
         PyramidSlot::Resident(None)
     };
-    let text_index = if f.h.has(P_TEXT) {
+    let text_index = if f.h.has(P_TEXT) || f.h.has(P_TEXT2) {
         let (a, b) = (f.clone(), f.clone());
         TextIndexSlot::Lazy {
             loader: Box::new(move || a.text_index()?.ok()),
@@ -6967,6 +6994,7 @@ fn resolve_label_hits(
 /// The engine behind [`Rete::text_search`] and [`SearchView::text_search`].
 fn text_search_in(
     ti: Option<&crate::text_index::TextIndex>,
+    src: Option<SubjectSource<'_>>,
     dict: &Dictionary,
     words: &[&str],
     prefix: Option<&str>,
@@ -6975,6 +7003,21 @@ fn text_search_in(
     let Some(ti) = ti else {
         return Vec::new();
     };
+    if ti.is_postings() {
+        // The postings index names literals: the subjects come from the
+        // object-leading permutation of the default graph.
+        let Some(src) = src else {
+            return Vec::new();
+        };
+        let ids = postings_subjects(ti, &src, words, prefix);
+        let page = if limit > 0 { limit.min(ids.len()) } else { ids.len() };
+        dict.prefetch_subject_terms(&ids[..page]);
+        return ids
+            .into_iter()
+            .filter_map(|id| dict.subject_term(id))
+            .take(if limit > 0 { limit } else { usize::MAX })
+            .collect();
+    }
     // Each query word is tokenized exactly as at build time (so "Glucose"
     // matches the stored "glucose"); a word that splits into several tokens
     // requires all of them. AND across every required token + the prefix.
@@ -7020,6 +7063,142 @@ fn text_search_in(
     out
 }
 
+/// Where the named graphs' triples are read from, for a postings index that
+/// covers them.
+enum NamedSrc<'a> {
+    None,
+    Quad(&'a crate::quad::QuadNamed),
+    Graphs(&'a Rete),
+}
+
+/// What turns a postings index's literals into subjects: the default graph's
+/// object-leading permutation and, when the index covers them, the named
+/// graphs.
+struct SubjectSource<'a> {
+    index: &'a GraphIndex,
+    named: NamedSrc<'a>,
+}
+
+impl SubjectSource<'_> {
+    fn prefetch(&self, pats: &[crate::index::Pattern]) {
+        self.index.prefetch_probe_tiles(pats);
+    }
+
+    /// Append the subjects of `(p, o)` in every graph the source reads.
+    fn of_literal(&self, p: u32, o: u32, covers_named: bool, out: &mut Vec<u32>) {
+        let pat = (None, Some(p), Some(o));
+        out.extend(self.index.scan_iter(pat).map(|t| t.0));
+        if covers_named {
+            self.named_scan(pat, out);
+        }
+    }
+
+    /// Does subject `s` hold a literal of `set` in any graph the source reads?
+    fn holds(&self, s: u32, covers_named: bool, set: &std::collections::HashSet<(u32, u32)>) -> bool {
+        let pat = (Some(s), None, None);
+        if self
+            .index
+            .scan_iter(pat)
+            .any(|(_, p, o)| set.contains(&(p, o)))
+        {
+            return true;
+        }
+        if !covers_named {
+            return false;
+        }
+        let mut found = Vec::new();
+        match &self.named {
+            NamedSrc::None => {}
+            NamedSrc::Quad(q) => {
+                if let Some(sc) = q.scan(pat) {
+                    return sc.into_iter().any(|(_, t)| set.contains(&(t.1, t.2)));
+                }
+            }
+            NamedSrc::Graphs(r) => {
+                for i in 0..r.named_graph_count() {
+                    if let Some((_, gi)) = r.named_graph_at(i) {
+                        found.extend(gi.scan_iter(pat).map(|(_, p, o)| (p, o)));
+                    }
+                }
+            }
+        }
+        found.iter().any(|po| set.contains(po))
+    }
+
+    fn named_scan(&self, pat: crate::index::Pattern, out: &mut Vec<u32>) {
+        match &self.named {
+            NamedSrc::None => {}
+            NamedSrc::Quad(q) => {
+                if let Some(sc) = q.scan(pat) {
+                    out.extend(sc.into_iter().map(|(_, t)| t.0));
+                }
+            }
+            NamedSrc::Graphs(r) => {
+                for i in 0..r.named_graph_count() {
+                    if let Some((_, gi)) = r.named_graph_at(i) {
+                        out.extend(gi.scan_iter(pat).map(|t| t.0));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The subjects, ascending, whose literals hold every word of `words` (and a
+/// word starting with `prefix`) in a postings index. The words may sit in
+/// different literals of one subject, as with the word index: the rarest word's
+/// literals give the candidate subjects through the object-leading permutation,
+/// and each other word is checked against the candidates' own literals.
+fn postings_subjects(
+    ti: &crate::text_index::TextIndex,
+    src: &SubjectSource<'_>,
+    words: &[&str],
+    prefix: Option<&str>,
+) -> Vec<u32> {
+    let fold = ti.scope().fold_accents;
+    let named = ti.scope().covers_named_graphs();
+    let mut reqs: Vec<Vec<crate::text_index2::LitHit>> = Vec::new();
+    if let Some(p) = prefix {
+        let p = crate::text_index2::analyze(p, fold)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| p.to_lowercase());
+        reqs.push(
+            ti.lit_hits_prefix(&p, usize::MAX, None)
+                .unwrap_or_default(),
+        );
+    }
+    for w in words {
+        for tok in crate::text_index2::analyze(w, fold) {
+            reqs.push(ti.lit_hits(&tok, None));
+        }
+    }
+    if reqs.is_empty() || reqs.iter().any(Vec::is_empty) {
+        return Vec::new();
+    }
+    reqs.sort_by_key(Vec::len);
+    let mut cands: Vec<u32> = Vec::new();
+    for chunk in reqs[0].chunks(256) {
+        let pats: Vec<crate::index::Pattern> =
+            chunk.iter().map(|h| (None, Some(h.p), Some(h.o))).collect();
+        src.prefetch(&pats);
+        for h in chunk {
+            src.of_literal(h.p, h.o, named, &mut cands);
+        }
+    }
+    cands.sort_unstable();
+    cands.dedup();
+    for req in &reqs[1..] {
+        if cands.is_empty() {
+            break;
+        }
+        let set: std::collections::HashSet<(u32, u32)> =
+            req.iter().map(|h| (h.p, h.o)).collect();
+        cands.retain(|&s| src.holds(s, named, &set));
+    }
+    cands
+}
+
 /// A `.rete` opened for **search only**: the dictionary's chunk directories, and
 /// the TEXT_INDEX / pyramid deferred behind their lazy slots. Nothing else.
 ///
@@ -7048,6 +7227,11 @@ pub struct SearchView {
     pyramid: PyramidSlot,
     text_index: TextIndexSlot,
     labels: SectionSlot<crate::label_index::LabelIndex>,
+    /// The default graph's index, faulted only for a postings text index (its
+    /// literals' subjects come from it).
+    index: SectionSlot<GraphIndex>,
+    /// The named graphs, with the index.
+    named: SectionSlot<crate::quad::QuadNamed>,
 }
 
 impl SearchView {
@@ -7096,12 +7280,32 @@ impl SearchView {
             } else {
                 SectionSlot::Resident(Some(make(&f)?))
             };
+            let index = if f.h.has(crate::v06::P_TEXT2) {
+                let a = f.clone();
+                SectionSlot::Lazy {
+                    loader: Box::new(move || a.index(rc).ok()),
+                    cell: std::sync::OnceLock::new(),
+                }
+            } else {
+                SectionSlot::Resident(None)
+            };
+            let named = if f.h.has(crate::v06::P_TEXT2) && f.h.has(crate::v06::P_QUAD) {
+                let a = f.clone();
+                SectionSlot::Lazy {
+                    loader: Box::new(move || a.quad(rc)?.ok()),
+                    cell: std::sync::OnceLock::new(),
+                }
+            } else {
+                SectionSlot::Resident(None)
+            };
             return Ok(Self {
                 header,
                 dict,
                 pyramid,
                 text_index,
                 labels,
+                index,
+                named,
             });
         }
         let head = reader.read_at(0, HEADER_LEN as u64)?;
@@ -7134,6 +7338,8 @@ impl SearchView {
             pyramid,
             text_index,
             labels,
+            index: SectionSlot::Resident(None),
+            named: SectionSlot::Resident(None),
         })
     }
 
@@ -7171,7 +7377,21 @@ impl SearchView {
         let Some(dict) = self.dict.get() else {
             return Vec::new();
         };
-        text_search_in(self.text_index.index(), dict, words, prefix, limit)
+        let src = self.index.get().map(|index| SubjectSource {
+            index,
+            named: match self.named.get() {
+                Some(q) => NamedSrc::Quad(q),
+                None => NamedSrc::None,
+            },
+        });
+        text_search_in(
+            self.text_index.index(),
+            src,
+            dict,
+            words,
+            prefix,
+            limit,
+        )
     }
 
     /// What that first search will cost — see

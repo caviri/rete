@@ -208,6 +208,15 @@ struct Front {
 /// Leaf-group id of the text index (dictionary 0..4, index 4..10, quad 10..19).
 const TEXT_GROUP: usize = 19;
 
+/// The text index a file carries, and whether it is the postings kind.
+fn text_of(p: &Parts) -> Option<(&super::parts::TextPart, bool)> {
+    match (&p.text2, &p.text) {
+        (Some(t), _) => Some((t, true)),
+        (None, Some(t)) => Some((t, false)),
+        _ => None,
+    }
+}
+
 /// Order in which dictionary sections are laid out (predicates first).
 const DICT_ORDER: [usize; 4] = [3, 0, 1, 2];
 
@@ -349,10 +358,10 @@ fn layout_data(
             });
         }
     }
-    if let Some(t) = &parts.text {
+    if let Some((t, v2)) = text_of(parts) {
         if t.postings.len > 0 {
             secs.push(DataSec {
-                kind: kind::TEXT_DATA,
+                kind: if v2 { kind::TEXT2_DATA } else { kind::TEXT_DATA },
                 segs: vec![Seg {
                     input: t.postings.offset,
                     len: t.postings.len,
@@ -651,7 +660,7 @@ fn build_front(
         ));
     }
     // Text.
-    if let Some(tp) = &parts.text {
+    if let Some((tp, v2)) = text_of(parts) {
         let leaves = leaves_of(
             &tp.tokens,
             t.text,
@@ -662,7 +671,7 @@ fn build_front(
         );
         f.counts.push((TEXT_GROUP, leaves.len()));
         f.units.push((
-            tag::TEXT,
+            if v2 { tag::TEXT2 } else { tag::TEXT },
             encode_text_root(&TextRoot {
                 scope: tp.scope.clone(),
                 n_tokens: tp.tokens.len(),
@@ -1051,7 +1060,11 @@ pub fn assemble_with<W: Write + Seek>(
     }
     if !front.text_leaves.is_empty() {
         fronts.push((
-            kind::TEXT_LEAVES,
+            if parts.text2.is_some() {
+                kind::TEXT2_LEAVES
+            } else {
+                kind::TEXT_LEAVES
+            },
             std::mem::take(&mut front.text_leaves),
             front.leaf_max[3],
         ));
@@ -1184,7 +1197,7 @@ pub fn assemble_with<W: Write + Seek>(
         version: opts.version,
         flags: (if parts.named { F_NAMED } else { 0 })
             | (if parts.quoted { F_QUOTED } else { 0 })
-            | (if parts.text.as_ref().is_some_and(|t| t.named) {
+            | (if text_of(parts).is_some_and(|(t, _)| t.named) {
                 F_TEXT_NAMED
             } else {
                 0
@@ -1265,6 +1278,9 @@ pub fn card_region_len(card_len: u32, build_len: u32) -> u32 {
 
 fn presence_of(p: &Parts) -> u16 {
     let mut x = 0u16;
+    if p.text2.is_some() {
+        x |= P_TEXT2;
+    }
     if let Some(t) = &p.text {
         x |= P_TEXT;
         if t.partial {

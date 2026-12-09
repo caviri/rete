@@ -24,7 +24,7 @@
 //! * [`iter`] / [`join_bound`] — evaluation: candidates from posting lists,
 //!   verification when needed, scores, ordering, limit.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use spargebra::term::{NamedNodePattern, TermPattern, TriplePattern as SpTriplePattern};
@@ -37,6 +37,7 @@ use crate::index::{GraphIndex, Pattern};
 use crate::row::{merge_rows, Ctx, Row, Val};
 use crate::terms::{is_literal, literal_lexical};
 use crate::text_index::{tokenize, TextIndex};
+use crate::text_index2::{analyze, bm25, fold_accents, idf as idf2, LitHit, PosHit};
 
 /// The property function's IRI, so Jena queries run unchanged.
 pub const TEXT_QUERY_IRI: &str = "http://jena.apache.org/text#query";
@@ -980,6 +981,9 @@ pub(super) fn iter<'q>(
         Ok(ti) => ti,
         Err(e) => return fail(ctx, &e),
     };
+    if ti.is_postings() {
+        return iter_postings(ctx, index, spec, restrict, ti);
+    }
     let dict = ctx.rete.dictionary();
     let n = f64::from(dict.shared_count()) + f64::from(dict.subject_only_count());
     let (prep, mut cands) = match prepare(ti, &spec.expr, n.max(1.0)) {
@@ -1170,6 +1174,555 @@ pub(super) fn join_bound<'q>(
         found.into_iter()
     });
     Some(Box::new(rows))
+}
+
+// ---------------------------------------------------------------------------
+// Evaluation over the postings index (kind 12)
+// ---------------------------------------------------------------------------
+
+/// One matching literal: a `(predicate, object)` pair, its length, its score.
+#[derive(Clone, Copy)]
+struct Lit {
+    p: u32,
+    o: u32,
+    score: f64,
+}
+
+/// Intersection by `(p, o)`, scores added.
+fn lits_and(a: &[Lit], b: &[Lit]) -> Vec<Lit> {
+    let (mut i, mut j) = (0, 0);
+    let mut out = Vec::with_capacity(a.len().min(b.len()));
+    while i < a.len() && j < b.len() {
+        match (a[i].p, a[i].o).cmp(&(b[j].p, b[j].o)) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => {
+                out.push(Lit {
+                    score: a[i].score + b[j].score,
+                    ..a[i]
+                });
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Union by `(p, o)`, scores of a literal in both added.
+fn lits_or(a: &[Lit], b: &[Lit]) -> Vec<Lit> {
+    let (mut i, mut j) = (0, 0);
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    while i < a.len() || j < b.len() {
+        if j >= b.len() {
+            out.push(a[i]);
+            i += 1;
+        } else if i >= a.len() {
+            out.push(b[j]);
+            j += 1;
+        } else {
+            match (a[i].p, a[i].o).cmp(&(b[j].p, b[j].o)) {
+                std::cmp::Ordering::Less => {
+                    out.push(a[i]);
+                    i += 1;
+                }
+                std::cmp::Ordering::Greater => {
+                    out.push(b[j]);
+                    j += 1;
+                }
+                std::cmp::Ordering::Equal => {
+                    out.push(Lit {
+                        score: a[i].score + b[j].score,
+                        ..a[i]
+                    });
+                    i += 1;
+                    j += 1;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `a` with the score of `b` added where `b` has the literal (a `should`
+/// clause next to a `must` one: it only adds to the score).
+fn lits_boost(a: &[Lit], b: &[Lit]) -> Vec<Lit> {
+    let mut out = a.to_vec();
+    let mut j = 0;
+    for l in &mut out {
+        while j < b.len() && (b[j].p, b[j].o) < (l.p, l.o) {
+            j += 1;
+        }
+        if j < b.len() && (b[j].p, b[j].o) == (l.p, l.o) {
+            l.score += b[j].score;
+        }
+    }
+    out
+}
+
+/// `a` without the literals of `b`.
+fn lits_minus(a: &[Lit], b: &[Lit]) -> Vec<Lit> {
+    let mut out = Vec::with_capacity(a.len());
+    let mut j = 0;
+    for l in a {
+        while j < b.len() && (b[j].p, b[j].o) < (l.p, l.o) {
+            j += 1;
+        }
+        if !(j < b.len() && (b[j].p, b[j].o) == (l.p, l.o)) {
+            out.push(*l);
+        }
+    }
+    out
+}
+
+/// Phrase frequency of `words` from their positions in one literal.
+fn phrase_freq(lists: &[&[u32]]) -> u32 {
+    let Some((first, rest)) = lists.split_first() else {
+        return 0;
+    };
+    first
+        .iter()
+        .filter(|&&s| {
+            rest.iter()
+                .enumerate()
+                .all(|(k, l)| l.binary_search(&(s + k as u32 + 1)).is_ok())
+        })
+        .count() as u32
+}
+
+/// Evaluation of one query over a postings index.
+struct PostingsEval<'a> {
+    ctx: &'a Ctx<'a>,
+    ti: &'a TextIndex,
+    pred: Option<u32>,
+    fold: bool,
+    positions: bool,
+}
+
+impl PostingsEval<'_> {
+    /// Literals and mean length in the scope the query searches (one property,
+    /// or all).
+    fn stats(&self) -> (u64, f64) {
+        match self.ti.stats() {
+            Some(s) => (s.totals(self.pred).0, s.avg_len(self.pred)),
+            None => (0, 1.0),
+        }
+    }
+
+    fn scored(&self, hits: &[LitHit], idf_w: f64, avgdl: f64) -> Vec<Lit> {
+        hits.iter()
+            .map(|h| Lit {
+                p: h.p,
+                o: h.o,
+                score: bm25(idf_w, f64::from(h.tf), h.qlen, avgdl),
+            })
+            .collect()
+    }
+
+    fn eval(&self, e: &TextExpr) -> Result<Vec<Lit>, String> {
+        if guard::check() {
+            return Ok(Vec::new());
+        }
+        let (n, avgdl) = self.stats();
+        let out = match e {
+            TextExpr::Term(t) => {
+                let hits = self.ti.lit_hits(t, self.pred);
+                self.scored(&hits, idf2(hits.len() as u64, n), avgdl)
+            }
+            TextExpr::Prefix(p) => {
+                let hits = self
+                    .ti
+                    .lit_hits_prefix(p, MAX_PREFIX_WORDS, self.pred)
+                    .ok_or_else(|| {
+                        format!(
+                            "the prefix `{p}*` matches more than {MAX_PREFIX_WORDS} distinct \
+                             words; give a longer prefix"
+                        )
+                    })?;
+                self.scored(&hits, idf2(hits.len() as u64, n), avgdl)
+            }
+            TextExpr::Phrase(words) => self.phrase(words, n, avgdl)?,
+            TextExpr::Bool {
+                must,
+                should,
+                must_not,
+            } => {
+                let mut cur: Option<Vec<Lit>> = None;
+                for m in must {
+                    let r = self.eval(m)?;
+                    cur = Some(match cur {
+                        None => r,
+                        Some(c) => lits_and(&c, &r),
+                    });
+                    if cur.as_ref().is_some_and(Vec::is_empty) {
+                        return Ok(Vec::new());
+                    }
+                }
+                let mut cur = if must.is_empty() {
+                    let mut any: Vec<Lit> = Vec::new();
+                    for s in should {
+                        any = lits_or(&any, &self.eval(s)?);
+                    }
+                    any
+                } else {
+                    let mut c = cur.unwrap_or_default();
+                    for s in should {
+                        c = lits_boost(&c, &self.eval(s)?);
+                    }
+                    c
+                };
+                for m in must_not {
+                    if cur.is_empty() {
+                        break;
+                    }
+                    cur = lits_minus(&cur, &self.eval(m)?);
+                }
+                cur
+            }
+        };
+        Ok(out)
+    }
+
+    /// A phrase: the words' literals in common, then the words in order. With
+    /// positions in the index the order comes from them; without, each
+    /// candidate literal is read and tokenized.
+    fn phrase(&self, words: &[String], n: u64, avgdl: f64) -> Result<Vec<Lit>, String> {
+        let mut weight = 0.0;
+        let mut cands: Option<Vec<LitHit>> = None;
+        for w in words {
+            let hits = self.ti.lit_hits(w, self.pred);
+            weight += idf2(hits.len() as u64, n);
+            cands = Some(match cands {
+                None => hits,
+                Some(c) => hit_and(&c, &hits),
+            });
+            if cands.as_ref().is_some_and(Vec::is_empty) {
+                return Ok(Vec::new());
+            }
+        }
+        let cands = cands.unwrap_or_default();
+        let mut out = Vec::new();
+        if self.positions {
+            let mut preds: Vec<u32> = cands.iter().map(|h| h.p).collect();
+            preds.dedup();
+            let by_word: Vec<Vec<PosHit>> = words
+                .iter()
+                .map(|w| self.ti.positions(w, Some(&preds)))
+                .collect();
+            let mut at = vec![0usize; words.len()];
+            for c in &cands {
+                let mut lists: Vec<&[u32]> = Vec::with_capacity(words.len());
+                for (k, ph) in by_word.iter().enumerate() {
+                    while at[k] < ph.len() && (ph[at[k]].hit.p, ph[at[k]].hit.o) < (c.p, c.o) {
+                        at[k] += 1;
+                    }
+                    match ph.get(at[k]) {
+                        Some(x) if (x.hit.p, x.hit.o) == (c.p, c.o) => {
+                            lists.push(x.positions.as_slice());
+                        }
+                        _ => break,
+                    }
+                }
+                if lists.len() < words.len() {
+                    continue;
+                }
+                let tf = phrase_freq(&lists);
+                if tf > 0 {
+                    out.push(Lit {
+                        p: c.p,
+                        o: c.o,
+                        score: bm25(weight, f64::from(tf), c.qlen, avgdl),
+                    });
+                }
+            }
+        } else {
+            let dict = self.ctx.rete.dictionary();
+            for chunk in cands.chunks(STEP) {
+                if guard::check() {
+                    break;
+                }
+                let nodes: Vec<u32> = chunk.iter().map(|h| dict.object_node(h.o)).collect();
+                dict.prefetch_node_terms(&nodes);
+                for c in chunk {
+                    let Some(term) = dict.object_term(c.o) else {
+                        continue;
+                    };
+                    let Some(text) = literal_lexical(&term) else {
+                        continue;
+                    };
+                    let ws = analyze(&text, self.fold);
+                    let tf = ws
+                        .windows(words.len())
+                        .filter(|win| *win == words)
+                        .count() as u32;
+                    if tf > 0 {
+                        out.push(Lit {
+                            p: c.p,
+                            o: c.o,
+                            score: bm25(weight, f64::from(tf), c.qlen, avgdl),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Intersection of two hit lists by `(p, o)`, keeping the left one.
+fn hit_and(a: &[LitHit], b: &[LitHit]) -> Vec<LitHit> {
+    let (mut i, mut j) = (0, 0);
+    let mut out = Vec::with_capacity(a.len().min(b.len()));
+    while i < a.len() && j < b.len() {
+        match (a[i].p, a[i].o).cmp(&(b[j].p, b[j].o)) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => {
+                out.push(a[i]);
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    out
+}
+
+/// The rows of a postings-index `text:query`: the matching literals, expanded
+/// to their subjects through the object-leading permutation of the active
+/// graph.
+struct Expand<'q> {
+    index: &'q GraphIndex,
+    only: Option<Vec<u32>>,
+}
+
+impl Expand<'_> {
+    /// The hits of `lits[from..to]`, in literal order.
+    fn chunk(&self, lits: &[Lit]) -> Vec<Hit> {
+        let pats: Vec<Pattern> = lits.iter().map(|l| (None, Some(l.p), Some(l.o))).collect();
+        self.index.prefetch_probe_tiles(&pats);
+        let mut out = Vec::new();
+        for l in lits {
+            if guard::check() {
+                break;
+            }
+            for (s, _, _) in self.index.scan_iter((None, Some(l.p), Some(l.o))) {
+                if self
+                    .only
+                    .as_ref()
+                    .is_some_and(|o| o.binary_search(&s).is_err())
+                {
+                    continue;
+                }
+                out.push(Hit {
+                    sid: s,
+                    oid: l.o,
+                    score: l.score,
+                });
+            }
+        }
+        out
+    }
+
+    /// The hits of the literals `lits` held by the given subjects (their own
+    /// triples are read instead of the literals' subjects).
+    fn probe(&self, lits: &[Lit], pred: Option<u32>) -> Vec<Hit> {
+        let map: HashMap<(u32, u32), f64> = lits.iter().map(|l| ((l.p, l.o), l.score)).collect();
+        let only = self.only.as_deref().unwrap_or_default();
+        let pats: Vec<Pattern> = only.iter().map(|&s| (Some(s), pred, None)).collect();
+        self.index.prefetch_probe_tiles(&pats);
+        let mut out = Vec::new();
+        for &s in only {
+            if guard::check() {
+                break;
+            }
+            for (_, p, o) in self.index.scan_iter((Some(s), pred, None)) {
+                if let Some(&score) = map.get(&(p, o)) {
+                    out.push(Hit {
+                        sid: s,
+                        oid: o,
+                        score,
+                    });
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Keep one hit per subject (`per_subject`) or per subject and literal.
+fn keep_new(seen: &mut HashSet<(u32, u32)>, per_subject: bool, h: &Hit) -> bool {
+    seen.insert((h.sid, if per_subject { 0 } else { h.oid }))
+}
+
+/// `text:query` over a postings index.
+fn iter_postings<'q>(
+    ctx: &'q Ctx<'q>,
+    index: &'q GraphIndex,
+    spec: &'q TextQuerySpec,
+    restrict: Option<&[u32]>,
+    ti: &'q TextIndex,
+) -> RowIter<'q> {
+    let dict = ctx.rete.dictionary();
+    let scope = ti.scope();
+    let expr = if scope.fold_accents {
+        match parse(&fold_accents(&spec.query)) {
+            Ok(e) => e,
+            Err(e) => return fail(ctx, &e),
+        }
+    } else {
+        spec.expr.clone()
+    };
+    let pred = match &spec.prop {
+        Some(p) => match dict.predicate_id(p) {
+            Some(id) => Some(id),
+            None => return Box::new(std::iter::empty()),
+        },
+        None => None,
+    };
+    let mut only: Option<Vec<u32>> = restrict.map(<[u32]>::to_vec);
+    if let PatternTerm::Const(t) = &spec.subject {
+        match dict.subject_id(t) {
+            Some(id) => {
+                only = Some(match only {
+                    Some(o) => sort_merge_and(&o, &[id]),
+                    None => vec![id],
+                });
+            }
+            None => return Box::new(std::iter::empty()),
+        }
+    }
+    let ev = PostingsEval {
+        ctx,
+        ti,
+        pred,
+        fold: scope.fold_accents,
+        positions: scope.positions,
+    };
+    let mut lits = match ev.eval(&expr) {
+        Ok(l) => l,
+        Err(e) => return fail(ctx, &e),
+    };
+    if guard::check() || lits.is_empty() {
+        return Box::new(std::iter::empty());
+    }
+    let slot_of = |v: &Option<String>| v.as_ref().and_then(|v| ctx.slots.slot(v));
+    let subject_slot = match &spec.subject {
+        PatternTerm::Var(v) => ctx.slots.slot(v),
+        PatternTerm::Const(_) => None,
+    };
+    let slots = (subject_slot, slot_of(&spec.score), slot_of(&spec.literal));
+    let limit = spec.limit.unwrap_or(usize::MAX);
+    let per_subject = spec.literal.is_none();
+    let ranked = spec.score.is_some();
+    let ex = Expand { index, only };
+    let make_row = move |h: &Hit| -> Row {
+        let dict = ctx.rete.dictionary();
+        let mut r = ctx.slots.empty_row();
+        if let Some(i) = slots.0 {
+            r[i] = Some(Val::Id(i64::from(dict.subject_node(h.sid))));
+        }
+        if let Some(i) = slots.1 {
+            r[i] = Some(Val::Str(Arc::from(format_score(h.score).as_str())));
+        }
+        if let Some(i) = slots.2 {
+            r[i] = Some(Val::Id(i64::from(dict.object_node(h.oid))));
+        }
+        r
+    };
+    // Bound subjects far fewer than the literals: read the subjects' own
+    // triples instead of every literal's subjects.
+    if let Some(o) = &ex.only {
+        if o.len().saturating_mul(16) <= lits.len() {
+            let mut hits = ex.probe(&lits, pred);
+            hits.sort_by(|a, b| {
+                b.score
+                    .partial_cmp(&a.score)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(a.sid.cmp(&b.sid))
+                    .then(a.oid.cmp(&b.oid))
+            });
+            let mut seen = HashSet::new();
+            hits.retain(|h| keep_new(&mut seen, per_subject, h));
+            if !ranked {
+                hits.sort_by_key(|h| (h.sid, h.oid));
+            }
+            hits.truncate(limit);
+            let rows: Vec<Row> = hits.iter().map(&make_row).collect();
+            return Box::new(rows.into_iter());
+        }
+    }
+    if ranked {
+        // Best literals first; stop once `limit` rows are in hand and the next
+        // literal cannot beat the worst of them (ties are settled by subject).
+        lits.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then((a.p, a.o).cmp(&(b.p, b.o)))
+        });
+        let mut kept: Vec<Hit> = Vec::new();
+        let mut seen = HashSet::new();
+        let mut at = 0usize;
+        // The first step is no wider than the demand: a top-20 query expands
+        // the best literals, not 256 of them.
+        let mut step = limit.clamp(1, STEP);
+        while at < lits.len() {
+            if guard::check() {
+                break;
+            }
+            let end = (at + step).min(lits.len());
+            step = STEP;
+            for h in ex.chunk(&lits[at..end]) {
+                if keep_new(&mut seen, per_subject, &h) {
+                    kept.push(h);
+                }
+            }
+            if guard::rows_held(kept.len()) {
+                break;
+            }
+            at = end;
+            if limit != usize::MAX && kept.len() >= limit && at < lits.len() {
+                let mut sc: Vec<f64> = kept.iter().map(|h| h.score).collect();
+                sc.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+                if lits[at].score < sc[limit - 1] {
+                    break;
+                }
+            }
+        }
+        rank(&mut kept);
+        kept.truncate(limit);
+        let rows: Vec<Row> = kept.iter().map(&make_row).collect();
+        return Box::new(rows.into_iter());
+    }
+    // Unranked: literal order, a chunk at a time, and no further than `limit`.
+    let mut seen: HashSet<(u32, u32)> = HashSet::new();
+    let mut at = 0usize;
+    let mut step = limit.clamp(1, STEP);
+    let mut emitted = 0usize;
+    let mut buf: std::vec::IntoIter<Row> = Vec::new().into_iter();
+    Box::new(std::iter::from_fn(move || loop {
+        if let Some(r) = buf.next() {
+            emitted += 1;
+            return Some(r);
+        }
+        if emitted >= limit || guard::check() || at >= lits.len() {
+            return None;
+        }
+        let end = (at + step).min(lits.len());
+        step = STEP;
+        let mut rows: Vec<Row> = Vec::new();
+        for h in ex.chunk(&lits[at..end]) {
+            if keep_new(&mut seen, per_subject, &h) {
+                rows.push(make_row(&h));
+            }
+        }
+        at = end;
+        if guard::rows_held(seen.len()) {
+            return None;
+        }
+        rows.truncate(limit - emitted);
+        buf = rows.into_iter();
+    }))
 }
 
 #[cfg(test)]

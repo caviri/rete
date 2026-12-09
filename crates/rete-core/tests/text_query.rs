@@ -520,6 +520,10 @@ impl RangeReader for Shared {
 
 /// Many organizations, a few of which mention a rare word.
 fn big() -> Vec<u8> {
+    big_with(TextIndexScope::default())
+}
+
+fn big_with(scope: TextIndexScope) -> Vec<u8> {
     let mut q: Vec<RawQuad> = Vec::new();
     for i in 0..250_000u32 {
         let s = iri(&format!("org{i:05}"));
@@ -536,7 +540,7 @@ fn big() -> Vec<u8> {
         };
         q.push((s, NAME.into(), name, None));
     }
-    build(q, Some(TextIndexScope::default()))
+    build(q, Some(scope))
 }
 
 fn lazy(bytes: &[u8]) -> (Rete, Arc<Counting>) {
@@ -584,25 +588,34 @@ fn hits_seed_the_join_and_the_type_pattern_is_not_scanned() {
 
 #[test]
 fn a_lazy_file_reads_only_the_queried_postings_and_candidates() {
-    let bytes = big();
-    let (n, read) = read_by(&bytes, "SELECT ?s WHERE { ?s text:query \"quokka\" }");
-    assert_eq!(n, 5);
-    assert!(
-        read * 4 < bytes.len() as u64,
-        "read {read} of {} bytes",
-        bytes.len()
-    );
-    // With the score and the property, the five candidates' literals are read.
-    let (n, read) = read_by(
-        &bytes,
-        "SELECT ?s ?sc WHERE { (?s ?sc) text:query (schema:name \"quokka\") }",
-    );
-    assert_eq!(n, 5);
-    assert!(
-        read * 4 < bytes.len() as u64,
-        "read {read} of {} bytes",
-        bytes.len()
-    );
+    // The word index holds subject ids: a posting and the subjects' terms. The
+    // postings index holds literals, so the subjects come from the object-
+    // leading permutation: its tiles are read too, which on a file this small
+    // is a large share (the next test measures it on a bigger one).
+    // `(scope, num, den)`: the query may read at most num/den of the file.
+    for (scope, num, den) in [
+        (TextIndexScope::default().words(), 1u64, 4u64),
+        (TextIndexScope::default(), 2u64, 3u64),
+    ] {
+        let bytes = big_with(scope);
+        let (n, read) = read_by(&bytes, "SELECT ?s WHERE { ?s text:query \"quokka\" }");
+        assert_eq!(n, 5);
+        assert!(
+            read * den < bytes.len() as u64 * num,
+            "read {read} of {} bytes",
+            bytes.len()
+        );
+        let (n, read) = read_by(
+            &bytes,
+            "SELECT ?s ?sc WHERE { (?s ?sc) text:query (schema:name \"quokka\") }",
+        );
+        assert_eq!(n, 5);
+        assert!(
+            read * den < bytes.len() as u64 * num,
+            "read {read} of {} bytes",
+            bytes.len()
+        );
+    }
 }
 
 fn error_of(rete: &Rete, q: &str) -> String {

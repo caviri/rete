@@ -3116,7 +3116,7 @@ fn remap_chunks(
         let maps = remaps.load(ci)?;
         // The chunk's literal words, onto the same global subject ids.
         if let Some(text) = text.as_deref_mut() {
-            text.remap_chunk(&tmp.path(&format!("c{ci}.tok")), &maps.subj)?;
+            text.remap_chunk(&tmp.path(&format!("c{ci}.tok")), &maps)?;
         }
         let mut rd = RunReader::<IdTriple>::open(chunk.tri.clone());
         while let Some((s, p, o)) = rd.next()? {
@@ -3768,12 +3768,13 @@ fn spill_image(
     // own 16-byte digest, which the assembler recomputes; zeros stand in.
     let text_offset = b.at();
     if let Some(t) = text {
-        if t.partial {
+        if t.partial || t.v2 {
             b.bytes(&[0u8; crate::header::TEXT_INDEX_PARTIAL_DIGEST_LEN as usize]);
         }
+        let data_kind = if t.v2 { kind::TEXT2_DATA } else { kind::TEXT_DATA };
         b.bytes(&t.head);
-        b.file(&t.table, t.table_len, Some(kind::TEXT_DATA));
-        b.file(&t.postings, t.postings_len, Some(kind::TEXT_DATA));
+        b.file(&t.table, t.table_len, Some(data_kind));
+        b.file(&t.postings, t.postings_len, Some(data_kind));
     }
     let text_len = b.at() - text_offset;
 
@@ -3864,6 +3865,7 @@ fn spill_image(
         text_index_offset: if text_len > 0 { text_offset } else { 0 },
         text_index_len: text_len,
         text_index_partial: text.is_some_and(|t| t.partial),
+        text_index_v2: text.is_some_and(|t| t.v2),
         build_info_offset: 0,
         build_info_len: 0,
         extra_sections: extra,
@@ -5194,8 +5196,9 @@ mod tests {
                 table_len,
                 postings_len: std::fs::metadata(&postings).unwrap().len(),
                 postings,
-                partial: scope.restricts_predicates(),
+                partial: scope.restricts_predicates() && !scope.is_postings(),
                 named: scope.covers_named_graphs(),
+                v2: scope.is_postings(),
             })
         } else {
             None
@@ -5488,6 +5491,21 @@ mod tests {
         ]
     }
 
+    /// Every scope in the word-index layout, in the postings layout, and in the
+    /// postings layout with positions and accent folding.
+    fn text_scopes_all() -> Vec<crate::text_index::TextIndexScope> {
+        text_scopes()
+            .into_iter()
+            .flat_map(|s| {
+                [
+                    s.clone(),
+                    s.clone().words(),
+                    s.with_positions(true).with_fold_accents(true),
+                ]
+            })
+            .collect()
+    }
+
     fn build_reference_text(
         quads: &[RawQuad],
         scope: &crate::text_index::TextIndexScope,
@@ -5560,14 +5578,18 @@ mod tests {
     #[test]
     fn external_text_index_is_byte_identical_to_in_ram() {
         let quads = text_quads();
-        for scope in text_scopes() {
+        for scope in text_scopes_all() {
             let reference = build_reference_text(&quads, &scope);
             let rh = crate::Header::from_bytes(&reference).unwrap();
             assert!(
                 rh.text_index_len > 0,
                 "{scope:?}: the fixture must index something"
             );
-            assert_eq!(rh.text_index_partial, scope.restricts_predicates());
+            assert_eq!(
+                rh.text_index_partial,
+                scope.restricts_predicates() && !scope.is_postings()
+            );
+            assert_eq!(rh.text_index_v2, scope.is_postings());
             assert_eq!(
                 rh.text_index_covers_named_graphs(),
                 scope.covers_named_graphs()

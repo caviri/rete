@@ -446,6 +446,12 @@ pub(crate) struct BuildParams {
     /// `--text-index-exclude`: predicates whose literals are left out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub text_index_exclude: Vec<String>,
+    /// `--text-index-positions`: word positions are stored in the text index.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_index_positions: bool,
+    /// `--text-index-fold-accents`: accents are folded in the text index.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_index_fold_accents: bool,
     /// `--materialize`: OWL RL/RDFS entailments were baked into the file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub materialize: bool,
@@ -544,9 +550,13 @@ impl BuildParams {
         self.text_index_graphs = None;
         self.text_index_include.clear();
         self.text_index_exclude.clear();
+        self.text_index_positions = false;
+        self.text_index_fold_accents = false;
         let Some(scope) = scope else {
             return;
         };
+        self.text_index_positions = scope.positions;
+        self.text_index_fold_accents = scope.fold_accents;
         if scope.graphs == TextIndexGraphs::All {
             self.text_index_graphs = Some("all".to_string());
         }
@@ -2274,6 +2284,12 @@ fn command_line(p: &BuildParams) -> String {
     }
     for iri in &p.text_index_exclude {
         f.push(format!("--text-index-exclude {iri}"));
+    }
+    if p.text_index_positions {
+        f.push("--text-index-positions".into());
+    }
+    if p.text_index_fold_accents {
+        f.push("--text-index-fold-accents".into());
     }
     if p.materialize {
         f.push("--materialize".into());

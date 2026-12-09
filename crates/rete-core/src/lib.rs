@@ -108,6 +108,10 @@ pub mod term_order;
 pub mod terms;
 #[doc(hidden)]
 pub mod text_index;
+#[doc(hidden)]
+pub mod text_index2;
+#[cfg(not(target_arch = "wasm32"))]
+mod text_index2_spill;
 mod text_index_spill;
 #[doc(hidden)]
 pub mod tiling;
@@ -348,8 +352,8 @@ pub use sysmem::{
 pub use terms::{NodeId, ObjectId, PredicateId, SubjectId, TermToken};
 #[doc(hidden)]
 pub use text_index::{
-    tokenize, IntoTextIndex, TextIndex, TextIndexBuilder, TextIndexGraphs, TextIndexPredicates,
-    TextIndexScope,
+    tokenize, IntoTextIndex, TextIndex, TextIndexBuilder, TextIndexFormat, TextIndexGraphs,
+    TextIndexPredicates, TextIndexScope,
 };
 #[doc(hidden)]
 pub use tiling::{choose_round_for_budget, summarize, tile_by_community, SuperEdge, Tile};
