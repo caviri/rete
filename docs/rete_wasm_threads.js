@@ -404,6 +404,33 @@ export class Graph {
         }
     }
     /**
+     * Translate a GQL read query (`MATCH … RETURN …`) to SPARQL, resolving
+     * its bare names against this file (`rete_core::gql_to_sparql`). Run the
+     * result with any of the `query*` methods.
+     * @param {string} query
+     * @returns {string}
+     */
+    gql_to_sparql(query) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.graph_gql_to_sparql(this.__wbg_ptr, ptr0, len0);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
      * See [`graph_names`].
      * @returns {string}
      */
@@ -1540,6 +1567,32 @@ export class RemoteGraph {
         return EdgeArrays.__wrap(ret[0]);
     }
     /**
+     * See [`Graph::gql_to_sparql`]. Resolving a bare name reads the file's
+     * predicate list and schema section (a few small range reads, once).
+     * @param {string} query
+     * @returns {string}
+     */
+    gql_to_sparql(query) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.remotegraph_gql_to_sparql(this.__wbg_ptr, ptr0, len0);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
      * See [`graph_names`].
      * @returns {string}
      */
@@ -2641,6 +2694,44 @@ export function forget_local_file(url) {
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.forget_local_file(ptr0, len0);
     return ret !== 0;
+}
+
+/**
+ * Translate a **GQL** (ISO/IEC 39075) read query to SPARQL against a
+ * vocabulary given as JSON, the way [`cypher_to_sparql`] does: the playground's
+ * GQL tab has the dataset's schema, not the file, at hand. Nothing is
+ * evaluated. Throws with a readable message when the query is outside what is
+ * read or a name cannot be resolved. A file in hand translates with
+ * `Graph.gql_to_sparql(query)`, which reads the names from the file itself.
+ *
+ * `names` is `{"classes": [...], "predicates": [...], "labels": {iri: label},
+ * "typePredicate": iri}`, exactly what `cypher_to_sparql` takes; both look a
+ * bare name up with the same routine.
+ * @param {string} query
+ * @param {string} names
+ * @returns {string}
+ */
+export function gql_to_sparql(query, names) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(names, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.gql_to_sparql(ptr0, len0, ptr1, len1);
+        var ptr3 = ret[0];
+        var len3 = ret[1];
+        if (ret[3]) {
+            ptr3 = 0; len3 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+    }
 }
 
 /**
