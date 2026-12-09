@@ -1099,7 +1099,7 @@ When <code>?s</code> is already bound (<code>VALUES</code>, an earlier pattern) 
 against it instead of listed. On a lazy or remote file only the queried posting
 lists and the candidates' literals are fetched. Query limits (<code>--max-rows-held</code>,
 <code>--max-fetch-mb</code>, <code>--timeout-s</code>) apply to every step.</p>
-<h3 id="errors">Errors</h3>
+<h3 id="text-query-errors">Errors</h3>
 <p>A <code>text:query</code> that cannot be answered is an error, never zero rows:</p>
 <table><thead><tr><th>Cause</th><th>Message says</th></tr></thead><tbody>
 <tr><td>the file has no text index</td><td>build one with <code>rete build --text-index</code></td></tr>

@@ -548,7 +548,7 @@ against it instead of listed. On a lazy or remote file only the queried posting
 lists and the candidates' literals are fetched. Query limits (`--max-rows-held`,
 `--max-fetch-mb`, `--timeout-s`) apply to every step.
 
-### Errors
+### Errors {#text-query-errors}
 
 A `text:query` that cannot be answered is an error, never zero rows:
 
