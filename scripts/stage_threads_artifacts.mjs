@@ -21,6 +21,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { copyFileAtomic, writeFileAtomic } from "./atomic_write.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -99,7 +100,10 @@ worker = once(worker, "await import('../../..')", `await import('./${GLUE}')`, "
 worker = once(worker, "new URL('./workerHelpers.js', import.meta.url)", `new URL('./${WORKER}', import.meta.url)`, "the pool's worker URL");
 
 fs.mkdirSync(outDir, { recursive: true });
-fs.writeFileSync(path.join(outDir, GLUE), glue);
-fs.writeFileSync(path.join(outDir, WORKER), worker);
-fs.copyFileSync(path.join(pkg, "rete_wasm_bg.wasm"), path.join(outDir, WASM));
+// Each file is written beside its destination and renamed over it, with a short
+// retry: replacing the wasm in place failed now and then with EPERM on a Windows
+// bind mount and left the file deleted (see scripts/atomic_write.mjs).
+writeFileAtomic(path.join(outDir, GLUE), glue);
+writeFileAtomic(path.join(outDir, WORKER), worker);
+copyFileAtomic(path.join(pkg, "rete_wasm_bg.wasm"), path.join(outDir, WASM));
 console.log(`>> staged ${GLUE}, ${WORKER}, ${WASM} in ${path.relative(ROOT, outDir) || "."}`);
