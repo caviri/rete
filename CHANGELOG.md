@@ -233,6 +233,13 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Fixed
 
+- **An OPTIONAL joined on a variable another OPTIONAL binds, and an OPTIONAL inside an OPTIONAL, no longer evaluate the right side whole.** `OPTIONAL { ?c :isPartOf ?p } OPTIONAL { ?p :title ?t }` for three values of `?c` evaluated every title of the file and hashed it (2.5 s and 2.0 GB on 30 M triples; killed at 4 GB on a billion). A small left side now seeds the right side's index lookups, with SPARQL's left-join semantics for rows where the variable is unbound (0.01 s, 20 MB). See [star joins](docs/star-joins.md).
+- **`<< <s> <p> ?o >> <q> ?x` and the SPARQL 1.2 reifier forms look up the quoted triples with that prefix** (one run of dictionary ids) instead of reading every `<q>` or `rdf:reifies` triple: 3.3 s and 220 MB to 0.01 s and 19 MB at 2 M annotations.
+- **`isIRI(<<s p o>>)` was true.** A quoted triple is not an IRI.
+- Two patterns that share two variables (the 1,332-row answer that ran out of 4 GB) were fixed in 0.7.10 (join order by fan-out); a unit test pins it and the repro now answers in 0.07 s and 95 MB.
+- A test that compares the engine with a naive nested-loop evaluator on random BGP, OPTIONAL, FILTER, UNION, MINUS, VALUES, GRAPH, quoted-triple, ORDER BY and LIMIT queries (`crates/rete-core/tests/join_differential.rs`, 2,000 cases by default, `RETE_DIFF_CASES` for more) joins the suite.
+
+
 - **`max_fetch_bytes` counted nothing without a block cache.** A lazy open over a reader that does not report its fetches (`RETE_BLOCK_KB=0`, a bare `RangeReader`) charged the query no bytes, for every file generation. Readers now say whether they count (`RangeReader::counts_fetches`): the HTTP reader counts its own requests, the block cache counts what its inner reader does not, and the lazy open counts for any other. A table-driven test runs the three generations (0x05, 0x06, current) through five reader stacks.
 - **`rete sparql-url --max-fetch-mb` could never stop a small file.** A remote file of up to 8 MiB is fetched whole by the open, so the query read nothing from the network and its limit had nothing to count. The open's bytes now count against the flag (`--max-fetch-mb 0` stops at once, naming the bytes).
 - **The streamed-rows path did not count the rows it held.** `query_rows_stream` / `queryRows({ onRows })` / `eval_select_rows_streaming` collected every row without checking `max_rows_held`; they do now.

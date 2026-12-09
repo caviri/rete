@@ -317,9 +317,9 @@ with hundreds of millions of groups does not.
 
 ### Query limits {#limits}
 
-A query can ask for more than any machine holds: two star patterns that share
-two variables, or an `OPTIONAL` whose join variable is bound only inside another
-`OPTIONAL`, can build millions of rows for an answer of a few hundred. Limits
+A query can ask for more than any machine holds: a join of two large
+predicates with no selective end can build millions of rows for an answer of a
+few hundred. Limits
 turn that into an error you can read, instead of a process killed by the
 operating system. None is set by default (the [browser playground](browser.md#limits)
 sets generous ones for you), so a query runs as it always did.
