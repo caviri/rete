@@ -27,6 +27,7 @@ export const CATEGORIES = [
   { id: 'materials', title: 'Materials and quantities' },
   { id: 'gas', title: 'Gas and extract air' },
   { id: 'kit', title: 'The CO2 monitor kit' },
+  { id: 'brick', title: 'Brick' },
   { id: 'equations', title: 'Equations' },
   { id: 'checks', title: 'Checks' },
   { id: 'session', title: 'Session' },
@@ -48,6 +49,7 @@ export const CATEGORY_NOTES = {
   land: 'The land (designed and typical): trees, ground, soil and root space, and joins with the services and the weather in the merged store.',
   materials: 'What the house is made of: materials, build-ups with their U-values, the bill of quantities and the purchase list.',
   gas: 'The propane installation of the kitchen, its path and states, and the extract hood with its make-up air (services file of 2026-12-02).',
+  brick: 'Brick 1.5.0 next to the sys: terms (services file of 2026-12-09): equipment, points, places, systems and what feeds, meters and controls, by Brick class.',
   equations: 'The equations the models of the page compute with: which analysis run used them, what feeds each symbol, which use a quantity kind, by model family.',
   checks: 'Yes or no design questions, one verdict per row.',
   session: 'What the page computes (sun, thermal day, energy day, weather used, live state, measurements) as a graph built when asked, joined to the other three.',
@@ -58,7 +60,7 @@ const PFX = {
   geof3: 'https://w3id.org/rete/geo3/function/', rdfs: 'http://www.w3.org/2000/01/rdf-schema#', brick: 'https://brickschema.org/schema/Brick#',
   sys: 'https://w3id.org/rete/cad/sys#', s: 'https://w3id.org/rete/cad/fzk-haus/sys/', xsd: 'http://www.w3.org/2001/XMLSchema#', skos: 'http://www.w3.org/2004/02/skos/core#',
   dcat: 'http://www.w3.org/ns/dcat#', ses: 'https://w3id.org/rete/cad/session#', sx: 'https://w3id.org/rete/cad/fzk-haus/ses/', prov: 'http://www.w3.org/ns/prov#',
-  sosa: 'http://www.w3.org/ns/sosa/', qudt: 'http://qudt.org/schema/qudt/', w: 'https://w3id.org/rete/cad/weather#', wx: 'https://w3id.org/rete/cad/fzk-haus/wx/', time: 'http://www.w3.org/2006/time#',
+  rec: 'https://w3id.org/rec#', sosa: 'http://www.w3.org/ns/sosa/', qudt: 'http://qudt.org/schema/qudt/', w: 'https://w3id.org/rete/cad/weather#', wx: 'https://w3id.org/rete/cad/fzk-haus/wx/', time: 'http://www.w3.org/2006/time#',
 };
 // the PREFIX lines of a query: the six the console always offers (bot, cad, geo, geo3, geof3, rdfs), then the ones the query uses, in a fixed order
 const BASE = ['bot', 'cad', 'geo', 'geo3', 'geof3', 'rdfs'];
@@ -633,6 +635,53 @@ export function catalogue(env) {
     `SELECT ?label ?type ?up WHERE {
   ?up brick:feeds+ s:kit-board ; rdfs:label ?label ; sys:nodeType ?type . FILTER(LANG(?label) = ${L})
 } ORDER BY ?type ?label`, { highlight: ['up'], hide: ['up'], link: { label: 'up' }, labelCols: ['label'], expect: '46 things, from the street line to the USB power supply', min: 46 });
+  // ======================= Brick 1.5.0 (the services file of 2026-12-09; the queries, their rows and their order are the data's own: section `brick.queries`, numbers 97 to 105) =======================
+  // The SPARQL is the data's, word for word, except the one language value of `VALUES ?lang { }` (the data says which: `langValue`), which follows the page language like `${L}` in the other examples (the check compares them).
+  add('brick', 'equipment-by-class', t("Every piece of equipment by Brick class, with the number of things (a thing with two Brick classes counts in both)"), t("Every class of equipment in the house with the number of things typed with it. Brick's class hierarchy is in the graph, so the subclasses of Equipment are found."), 'services',
+    `SELECT ?class (COUNT(DISTINCT ?e) AS ?n) WHERE {
+  ?e a ?c . ?c rdfs:subClassOf* brick:Equipment . BIND(STRAFTER(STR(?c), "https://brickschema.org/schema/Brick#") AS ?class)
+} GROUP BY ?class ORDER BY DESC(?n) ?class`,
+    { labelCols: [], level: 'basic', expect: '65 rows (example 97 of the data)', min: 65 });
+  add('brick', 'points-kitchen', t("All points of the kitchen (of the room itself and of the equipment in it) with their Brick class and QUDT unit"), t("The points of the kitchen: its own and those of the equipment located in it, with their Brick class and QUDT unit. Every value is simulated."), 'services',
+    `SELECT ?point ?class ?unit WHERE {
+  VALUES ?lang { ${L} } ?room a rec:CookingRoom . { ?p brick:isPointOf ?room } UNION { ?e brick:hasLocation ?room . ?p brick:isPointOf ?e } ?p a ?c . ?c rdfs:subClassOf* brick:Point . ?p rdfs:label ?pl . FILTER(LANG(?pl) = ?lang) OPTIONAL { ?p brick:hasUnit ?u } BIND(STR(?pl) AS ?point) BIND(STRAFTER(STR(?c), "https://brickschema.org/schema/Brick#") AS ?class) BIND(COALESCE(STRAFTER(STR(?u), "http://qudt.org/vocab/unit/"), "") AS ?unit)
+} ORDER BY ?point`,
+    { labelCols: ['point'], level: 'basic', expect: '30 rows (example 98 of the data)', min: 30 });
+  add('brick', 'temperature-sensors', t("All temperature sensor points of the house with what they belong to and the room it is in (a room temperature belongs to the room itself)"), t("Every temperature sensor point with the thing it belongs to and the room that thing is in. A room temperature belongs to the room itself."), 'services',
+    `SELECT ?point ?class ?owner ?room WHERE {
+  VALUES ?lang { ${L} } ?p a ?c . ?c rdfs:subClassOf* brick:Temperature_Sensor . ?p rdfs:label ?pl . FILTER(LANG(?pl) = ?lang) ?p brick:isPointOf ?o . ?o rdfs:label ?ol . FILTER(LANG(?ol) = ?lang) OPTIONAL { ?o brick:hasLocation ?r . ?r rdfs:label ?rl . FILTER(LANG(?rl) = ?lang) } BIND(STR(?pl) AS ?point) BIND(STRAFTER(STR(?c), "https://brickschema.org/schema/Brick#") AS ?class) BIND(STR(?ol) AS ?owner) BIND(COALESCE(STR(?rl), "") AS ?room)
+} ORDER BY ?class ?point`,
+    { labelCols: ['point', 'owner', 'room'], level: 'basic', expect: '23 rows (example 99 of the data)', min: 23 });
+  add('brick', 'main-disconnect-feeds', t("What the main disconnect switch feeds, by Brick class (everything downstream over brick:feeds)"), t("Everything downstream of the main disconnect switch over brick:feeds, counted by Brick class."), 'services',
+    `SELECT ?class (COUNT(DISTINCT ?x) AS ?n) WHERE {
+  ?m a brick:Main_Disconnect_Switch . ?m brick:feeds+ ?x . ?x a ?c . ?c rdfs:subClassOf* brick:Equipment . BIND(STRAFTER(STR(?c), "https://brickschema.org/schema/Brick#") AS ?class)
+} GROUP BY ?class ORDER BY DESC(?n) ?class`,
+    { labelCols: [], level: 'advanced', expect: '45 rows (example 100 of the data)', min: 45 });
+  add('brick', 'pv-array', t("The PV array and its panels (Brick PV_Array, rec:includes, PV_Panel)"), t("The PV array (a Brick collection) and the panels it includes through rec:includes."), 'services',
+    `SELECT ?array ?panel WHERE {
+  VALUES ?lang { ${L} } ?a a brick:PV_Array ; rdfs:label ?al ; rec:includes ?p . ?p a brick:PV_Panel ; rdfs:label ?pl . FILTER(LANG(?al) = ?lang) FILTER(LANG(?pl) = ?lang) BIND(STR(?al) AS ?array) BIND(STR(?pl) AS ?panel)
+} ORDER BY ?panel`,
+    { labelCols: ['array', 'panel'], level: 'basic', expect: '24 rows (example 101 of the data)', min: 24 });
+  add('brick', 'equipment-by-room-type', t("How much equipment is located in each kind of room (RealEstateCore room class, brick:hasLocation)"), t("How many things are located in each kind of room (RealEstateCore class) through brick:hasLocation."), 'services',
+    `SELECT ?roomType (COUNT(DISTINCT ?e) AS ?n) WHERE {
+  ?e brick:hasLocation ?r . ?r a ?t . FILTER(STRSTARTS(STR(?t), "https://w3id.org/rec#")) BIND(STRAFTER(STR(?t), "https://w3id.org/rec#") AS ?roomType)
+} GROUP BY ?roomType ORDER BY DESC(?n) ?roomType`,
+    { labelCols: [], level: 'advanced', expect: '7 rows (example 102 of the data)', min: 7 });
+  add('brick', 'meters', t("The meters and what they meter (brick:meters is given for the two building meters only)"), t("Every meter and what it meters; brick:meters is given for the two building meters only."), 'services',
+    `SELECT ?meter ?metered WHERE {
+  VALUES ?lang { ${L} } ?m a ?c . ?c rdfs:subClassOf* brick:Meter . ?m rdfs:label ?ml . FILTER(LANG(?ml) = ?lang) OPTIONAL { ?m brick:meters ?x . ?x rdfs:label ?xl . FILTER(LANG(?xl) = ?lang) } BIND(STR(?ml) AS ?meter) BIND(COALESCE(STR(?xl), "") AS ?metered)
+} GROUP BY ?m ?meter ?metered ORDER BY ?meter`,
+    { labelCols: ['meter', 'metered'], level: 'basic', expect: '4 rows (example 103 of the data)', min: 4 });
+  add('brick', 'systems', t("The Brick systems of the house and how much equipment each includes (rec:includes)"), t("The Brick systems of the house with the number of things each one includes through rec:includes."), 'services',
+    `SELECT ?system ?class (COUNT(DISTINCT ?e) AS ?equipment) WHERE {
+  VALUES ?lang { ${L} } ?s a ?c . ?c rdfs:subClassOf* brick:System . ?s rdfs:label ?sl . FILTER(LANG(?sl) = ?lang) ?s rec:includes ?e . BIND(STR(?sl) AS ?system) BIND(STRAFTER(STR(?c), "https://brickschema.org/schema/Brick#") AS ?class)
+} GROUP BY ?s ?system ?class ORDER BY ?system ?class`,
+    { labelCols: ['system'], level: 'advanced', expect: '11 rows (example 104 of the data)', min: 11 });
+  add('brick', 'controls', t("What a Brick controller or thermostat controls (brick:controls)"), t("What a Brick controller controls through brick:controls: the pool control box and what it runs."), 'services',
+    `SELECT ?controller ?controlled WHERE {
+  VALUES ?lang { ${L} } ?a brick:controls ?b . ?a rdfs:label ?al . ?b rdfs:label ?bl . FILTER(LANG(?al) = ?lang) FILTER(LANG(?bl) = ?lang) BIND(STR(?al) AS ?controller) BIND(STR(?bl) AS ?controlled)
+} ORDER BY ?controller ?controlled`,
+    { labelCols: ['controller', 'controlled'], level: 'basic', expect: '5 rows (example 105 of the data)', min: 5 });
   // ======================= Checks =======================
   add('checks', 'bathroom-rcd', t('Is every bathroom socket behind an RCD?'), t('Each socket of the bathroom with the residual-current device that protects it; an empty RCD cell would be a fault. The Validate tab has the SHACL version.'), 'services',
     `SELECT ?socket ?rcd ?verdict ?s WHERE {
