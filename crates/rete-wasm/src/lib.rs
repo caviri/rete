@@ -14,6 +14,7 @@ use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 mod edges;
+mod limits;
 pub use edges::{CsrArrays, EdgeArrays, EdgeStream, QueryColumns};
 
 /// Version of Rete-owned JSON object envelopes exposed by the browser API.
@@ -782,14 +783,22 @@ impl Graph {
     /// outside `GRAPH` matches the merge of the default graph and every named
     /// graph, the Virtuoso / GraphDB / Jena TDB mode; non-standard, so plain
     /// [`Graph::query`] never does this).
+    ///
+    /// `limits` is optional JSON, `{"maxRowsHeld":…,"maxFetchBytes":…,"timeoutMs":…,
+    /// "maxResultRows":…}` with every key optional. A query that passes one throws a
+    /// `BudgetExceededError` (`budget`, `limit`, `reached`) and returns nothing in
+    /// part; `query_rows`, `query_rows_stream`, `query_partition`, `node_terms` and the
+    /// `"limits"` member of the edge options take the same. See `limits.rs`.
     pub fn query_opts(
         &self,
         query: &str,
         format: &str,
         reason: bool,
         union_default: bool,
+        limits: Option<String>,
     ) -> Result<String, JsValue> {
-        query_json_with(&self.rete, query, format, "", reason, union_default)
+        let limits = limits::parse(limits.as_deref())?;
+        query_json_with(&self.rete, query, format, "", reason, union_default, limits)
     }
 
     /// Run a SELECT to a **result handle**: the rows stay dictionary ids and
@@ -799,8 +808,10 @@ impl Graph {
         query: &str,
         reason: bool,
         union_default: bool,
+        limits: Option<String>,
     ) -> Result<QueryRows, JsValue> {
-        QueryRows::run(&self.rete, query, reason, union_default, false)
+        let limits = limits::parse(limits.as_deref())?;
+        QueryRows::run(&self.rete, query, reason, union_default, false, limits)
     }
 
     /// As [`query_rows`](Self::query_rows), handing the rows to `on_rows` while
@@ -821,7 +832,9 @@ impl Graph {
         on_rows: &js_sys::Function,
         wanted: usize,
         every_ms: f64,
+        limits: Option<String>,
     ) -> Result<QueryRows, JsValue> {
+        let limits = limits::parse(limits.as_deref())?;
         query_rows_streamed(
             &self.rete,
             query,
@@ -831,6 +844,7 @@ impl Graph {
             on_rows,
             wanted,
             every_ms,
+            limits,
         )
     }
 
@@ -865,8 +879,8 @@ impl Graph {
     }
 
     /// The terms of these file node ids, a JSON array (`null` for an unknown id).
-    pub fn node_terms(&self, ids: &[u32]) -> Result<String, JsValue> {
-        edges::node_terms(&self.rete, ids)
+    pub fn node_terms(&self, ids: &[u32], limits: Option<String>) -> Result<String, JsValue> {
+        edges::node_terms(&self.rete, ids, limits)
     }
 
     /// The terms of these predicate ids (1-based), a JSON array.
@@ -892,8 +906,10 @@ impl Graph {
         reason: bool,
         var: &str,
         keys: Vec<String>,
+        limits: Option<String>,
     ) -> Result<String, JsValue> {
-        query_partition_json(&self.rete, query, format, reason, var, &keys)
+        let limits = limits::parse(limits.as_deref())?;
+        query_partition_json(&self.rete, query, format, reason, var, &keys, limits)
     }
 
     /// See [`query_triples`].
@@ -1133,8 +1149,9 @@ impl QueryRows {
         reason: bool,
         union_default: bool,
         remote: bool,
+        limits: rete_core::QueryLimits,
     ) -> Result<QueryRows, JsValue> {
-        Self::run_with(rete, query, reason, union_default, remote, None)
+        Self::run_with(rete, query, reason, union_default, remote, limits, None)
     }
 
     /// [`run`](Self::run), handing the rows to `sink` as they surface.
@@ -1144,18 +1161,20 @@ impl QueryRows {
         reason: bool,
         union_default: bool,
         remote: bool,
+        limits: rete_core::QueryLimits,
         sink: Option<&mut dyn rete_core::RowSink>,
     ) -> Result<QueryRows, JsValue> {
         let opts = QueryOpts {
             reason,
             union_default_graph: union_default,
+            limits,
             ..QueryOpts::default()
         };
         let rows = match sink {
             Some(sink) => rete_core::eval_select_rows_streaming(rete, query, opts, sink),
             None => rete_core::eval_select_rows(rete, query, opts),
         }
-        .map_err(err)?;
+        .map_err(limits::sparql_error)?;
         Ok(QueryRows {
             rete: rete.clone(),
             rows,
@@ -1208,6 +1227,7 @@ fn query_rows_streamed(
     on_rows: &js_sys::Function,
     wanted: usize,
     every_ms: f64,
+    limits: rete_core::QueryLimits,
 ) -> Result<QueryRows, JsValue> {
     let mut sink = JsRowSink {
         on_rows,
@@ -1215,7 +1235,15 @@ fn query_rows_streamed(
         every_ms,
         last: js_sys::Date::now(),
     };
-    QueryRows::run_with(rete, query, reason, union_default, remote, Some(&mut sink))
+    QueryRows::run_with(
+        rete,
+        query,
+        reason,
+        union_default,
+        remote,
+        limits,
+        Some(&mut sink),
+    )
 }
 
 #[wasm_bindgen]
@@ -1691,9 +1719,11 @@ impl RemoteGraph {
         format: &str,
         reason: bool,
         union_default: bool,
+        limits: Option<String>,
     ) -> Result<String, JsValue> {
         self.rete.reset_load_failures();
-        let s = query_json_with(&self.rete, query, format, "", reason, union_default)?;
+        let limits = limits::parse(limits.as_deref())?;
+        let s = query_json_with(&self.rete, query, format, "", reason, union_default, limits)?;
         incomplete_guard(&self.rete, "query")?;
         Ok(s)
     }
@@ -1741,9 +1771,9 @@ impl RemoteGraph {
     }
 
     /// The terms of these file node ids, a JSON array (`null` for an unknown id).
-    pub fn node_terms(&self, ids: &[u32]) -> Result<String, JsValue> {
+    pub fn node_terms(&self, ids: &[u32], limits: Option<String>) -> Result<String, JsValue> {
         self.rete.reset_load_failures();
-        let out = edges::node_terms(&self.rete, ids)?;
+        let out = edges::node_terms(&self.rete, ids, limits)?;
         incomplete_guard(&self.rete, "edges")?;
         Ok(out)
     }
@@ -1760,9 +1790,11 @@ impl RemoteGraph {
         query: &str,
         reason: bool,
         union_default: bool,
+        limits: Option<String>,
     ) -> Result<QueryRows, JsValue> {
         self.rete.reset_load_failures();
-        let rows = QueryRows::run(&self.rete, query, reason, union_default, true)?;
+        let limits = limits::parse(limits.as_deref())?;
+        let rows = QueryRows::run(&self.rete, query, reason, union_default, true, limits)?;
         incomplete_guard(&self.rete, "query")?;
         Ok(rows)
     }
@@ -1785,8 +1817,10 @@ impl RemoteGraph {
         on_rows: &js_sys::Function,
         wanted: usize,
         every_ms: f64,
+        limits: Option<String>,
     ) -> Result<QueryRows, JsValue> {
         self.rete.reset_load_failures();
+        let limits = limits::parse(limits.as_deref())?;
         let rows = query_rows_streamed(
             &self.rete,
             query,
@@ -1796,6 +1830,7 @@ impl RemoteGraph {
             on_rows,
             wanted,
             every_ms,
+            limits,
         )?;
         incomplete_guard(&self.rete, "query")?;
         Ok(rows)
@@ -1818,9 +1853,11 @@ impl RemoteGraph {
         reason: bool,
         var: &str,
         keys: Vec<String>,
+        limits: Option<String>,
     ) -> Result<String, JsValue> {
         self.rete.reset_load_failures();
-        let s = query_partition_json(&self.rete, query, format, reason, var, &keys)?;
+        let limits = limits::parse(limits.as_deref())?;
+        let s = query_partition_json(&self.rete, query, format, reason, var, &keys, limits)?;
         incomplete_guard(&self.rete, "query")?;
         Ok(s)
     }
@@ -2238,7 +2275,15 @@ fn query_json_opt(
     extra: &str,
     reason: bool,
 ) -> Result<String, JsValue> {
-    query_json_with(rete, query, format, extra, reason, false)
+    query_json_with(
+        rete,
+        query,
+        format,
+        extra,
+        reason,
+        false,
+        rete_core::QueryLimits::NONE,
+    )
 }
 
 /// The full-options variant: `reason` (OWL 2 QL) and `union_default` (the
@@ -2251,6 +2296,7 @@ fn query_json_with(
     extra: &str,
     reason: bool,
     union_default: bool,
+    limits: rete_core::QueryLimits,
 ) -> Result<String, JsValue> {
     let (out, warnings) = eval_query_with_warnings(
         rete,
@@ -2258,10 +2304,11 @@ fn query_json_with(
         QueryOpts {
             reason,
             union_default_graph: union_default,
+            limits,
             ..QueryOpts::default()
         },
     )
-    .map_err(err)?;
+    .map_err(limits::sparql_error)?;
     write_with_warnings(&out, &warnings, format, extra)
 }
 
@@ -2299,14 +2346,16 @@ fn query_partition_json(
     reason: bool,
     var: &str,
     keys: &[String],
+    limits: rete_core::QueryLimits,
 ) -> Result<String, JsValue> {
     let opts = QueryOpts {
         reason,
         union_default_graph: false,
+        limits,
         ..QueryOpts::default()
     };
-    let (out, warnings) =
-        rete_core::eval_query_partitioned(rete, query, opts, var, keys).map_err(err)?;
+    let (out, warnings) = rete_core::eval_query_partitioned(rete, query, opts, var, keys)
+        .map_err(limits::sparql_error)?;
     write_with_warnings(&out, &warnings, format, "")
 }
 
@@ -3291,6 +3340,7 @@ impl RangeReader for XhrRangeReader {
     /// non-206, a short read). On `null` we fall back to the sequential reads
     /// below, which keep the rigorous per-range validation.
     fn read_many(&self, ranges: &[(u64, u64)]) -> std::io::Result<Vec<Vec<u8>>> {
+        refuse_when_stopped()?;
         // Local: the whole batch is sliced in one call, in either build.
         if is_local_url(&self.url) {
             return read_local_ranges(&self.url, ranges);
@@ -3320,11 +3370,26 @@ impl RangeReader for XhrRangeReader {
     }
 }
 
+/// A query that a limit stopped (or whose time ran out: the clock is read here,
+/// at every request) sends nothing more: the engine is already draining what it
+/// holds, and each further request would only spend the bytes the limit was there
+/// to save. The error ends up as a failed tile, which the query boundary reports
+/// as the budget (a stopped query's answer is never returned).
+fn refuse_when_stopped() -> std::io::Result<()> {
+    if rete_core::guard::poll() {
+        return Err(std::io::Error::other(
+            "the query was stopped: a limit was reached",
+        ));
+    }
+    Ok(())
+}
+
 /// The raw transport, below the header cache in [`RangeReader::read_at`].
 impl XhrRangeReader {
     /// One real range request. Never consults the cached header window — this is
     /// what fills it.
     fn fetch_at(&self, offset: u64, len: u64) -> std::io::Result<Vec<u8>> {
+        refuse_when_stopped()?;
         // Local: one `Blob.slice()` + `FileReaderSync`, in either build.
         if is_local_url(&self.url) {
             return read_local_ranges(&self.url, &[(offset, len)])?

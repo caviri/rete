@@ -217,7 +217,19 @@ says whether its reads are local with `RangeReader::is_local`.
 
 The thread count is the machine's cores, at most 16. `RETE_QUERY_THREADS=N`
 sets it, `1` turns it off, and a library caller uses
-`rete_core::query::set_query_threads`. The browser engine has one thread.
+`rete_core::query::set_query_threads`. The default browser engine has one thread;
+the opt-in threaded build runs the same slicing on a pool of Web Workers
+([Parallelism in the browser](parallel-browser.md)).
+
+**Under [query limits](#limits)** a sliced query keeps its threads. Each worker
+works for the query's limits: the bytes they fetch are one count; the rows they
+hold are added up (two workers that each hold 3 million rows trip a limit of 5
+million, since both are in memory at once); the clock is read by every thread; and
+a limit that runs out on any thread is *marked*, never unwound, so the others stop
+at their next check and the calling thread reports the one error. A budget spent
+on a worker therefore gives the same error, and no partial answer, as one spent on
+the calling thread. Only a query under a memory guard (`rete card
+--memory-budget-mb`, which watches one thread) stays on one thread.
 
 On the 2018 nanopublication dump (378.7 M quads, 43.2 M graphs, a local file,
 `--memory 4g`, 16 threads), the same rows each time:
@@ -309,12 +321,13 @@ A query can ask for more than any machine holds: two star patterns that share
 two variables, or an `OPTIONAL` whose join variable is bound only inside another
 `OPTIONAL`, can build millions of rows for an answer of a few hundred. Limits
 turn that into an error you can read, instead of a process killed by the
-operating system. None is set by default, so a query runs as it always did.
+operating system. None is set by default (the [browser playground](browser.md#limits)
+sets generous ones for you), so a query runs as it always did.
 
 | Limit | `rete sparql` flag | Rust (`QueryLimits`) | Counts |
 | --- | --- | --- | --- |
 | Rows held | `--max-rows-held N` | `max_rows_held` | the largest relation the query materialized at once: a join's build side, a hash join's output, a sort, a `DISTINCT` set, the groups of an aggregate |
-| Bytes fetched | `--max-fetch-mb N` | `max_fetch_bytes` | bytes read through the range reader (a lazy open); a file opened whole reads none |
+| Bytes fetched | `--max-fetch-mb N` | `max_fetch_bytes` | bytes the query fetched through the range reader: a lazy local open, or a remote file over HTTP, with or without a block cache; a file opened whole reads none |
 | Time | `--timeout-s S` | `timeout` | wall clock since the query began |
 | Result rows | `--max-result-rows N` | `max_result_rows` | rows of the final answer |
 
@@ -328,11 +341,29 @@ The error is `SparqlError::Budget` in Rust; no partial result is returned. The
 limits are checked at operator boundaries and every thousand or so rows, so the
 amount reached can be a little past the limit. A row is one slot per query
 variable, so the memory a rows limit bounds is the limit times the row width.
-A `SERVICE` to a `.rete` file counts its reads and rows here too. A query under limits runs on the calling thread (a grouped query does not fan
-out to worker threads). The same flags are on `rete sparql-url`. On `rete federate` they bound the
-federation as a whole, see [Federated queries](federation.md#limits). The browser
-build (`wasm32`) cannot unwind, so it refuses a query that sets a limit rather
-than run it unprotected.
+A `SERVICE` to a `.rete` file counts its reads and rows here too. A grouped
+query under limits still fans out to its worker threads (see [Threads](#threads)):
+every worker counts against the same budgets, so a limit is the query's, not each
+thread's. The same flags are on `rete sparql-url`, where `--max-fetch-mb` also
+counts what the open fetched: a remote file of up to 8 MiB is fetched whole by
+the open, so its query reads nothing from the network and the open is the cost.
+On `rete federate` they bound the federation as a whole, see
+[Federated queries](federation.md#limits).
+
+**How a limit stops a query.** Natively the check unwinds the evaluation, and the
+query boundary catches it. `wasm32` is built with `panic = abort` and cannot
+unwind, so there the check only *marks* the query stopped: every index scan then
+yields nothing, every loop that builds rows leaves, a reader sends no further
+request, and the boundary reports the budget in place of whatever came out. The
+error and its text are the same, a partial answer is never returned, and a
+query with no limit pays one relaxed atomic load per check. So the limits work in the
+browser, in the Node client and in Pyodide (the Python wheel on wasm) as they do
+natively, with one difference: a time limit needs a clock, which the browser
+build gets from `Date.now()` and `wasm32-unknown-unknown` has none of its own.
+Rust callers on that target call `rete_core::guard::set_clock`; without one a
+query that sets a time limit is refused. In a browser that is `timeoutMs`; see
+[Limits in the browser](browser.md#limits) and
+[the JavaScript client](javascript.md#limits).
 
 ### Community-split evaluation
 

@@ -12,8 +12,10 @@
 //!   "nulls": "error", "vars": ["s", "o"] }
 //! ```
 //!
-//! Budgets (`QueryLimits`) need unwinding, which `wasm32` does not have, so
-//! there are none here; `max_edges` of a chunk is the memory bound.
+//! Budgets (`QueryLimits`) go in a `"limits"` member of the options, the same
+//! object a query takes (`maxRowsHeld`, `maxFetchBytes`, `timeoutMs`,
+//! `maxResultRows`: see `limits.rs`); a call that passes one throws a
+//! `BudgetExceededError`. `max_edges` of a chunk is the memory bound.
 
 use std::rc::Rc;
 
@@ -104,7 +106,10 @@ pub(crate) fn parse(json: &str) -> Result<Opts, String> {
                 GraphScope::Default
             },
             with_predicate: flag("withPredicate"),
-            limits: Default::default(),
+            limits: match v.get("limits") {
+                None | Some(serde_json::Value::Null) => Default::default(),
+                Some(l) => crate::limits::from_value(l)?,
+            },
         },
         dense,
         direction,
@@ -126,6 +131,15 @@ fn ids(dense: bool) -> IdSpace {
 
 fn js(e: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&e.to_string())
+}
+
+/// An engine error as the exception a call throws: a spent budget is the
+/// `BudgetExceededError` a query throws, the rest a message.
+fn edge_err(e: edges::EdgeError) -> JsValue {
+    match e {
+        edges::EdgeError::Budget(b) => crate::limits::budget_error(&b),
+        e => js(e),
+    }
 }
 
 /// Edge columns. Each getter returns a new `Uint32Array`.
@@ -199,7 +213,11 @@ impl EdgeStream {
     /// The next chunk of at least `max_edges` edges, `undefined` at the end.
     pub fn next_chunk(&mut self, max_edges: usize) -> Result<Option<EdgeArrays>, JsValue> {
         self.rete.reset_load_failures();
-        let Some(mut c) = self.cursor.next_chunk(&self.rete, max_edges).map_err(js)? else {
+        let Some(mut c) = self
+            .cursor
+            .next_chunk(&self.rete, max_edges)
+            .map_err(edge_err)?
+        else {
             return Ok(None);
         };
         if let Some(set) = &self.set {
@@ -339,7 +357,7 @@ impl QueryColumns {
 
 pub(crate) fn edge_arrays(rete: &Rete, opts_json: &str) -> Result<EdgeArrays, JsValue> {
     let o = parse(opts_json).map_err(js)?;
-    let e = edges::edges(rete, &o.spec, ids(o.dense)).map_err(js)?;
+    let e = edges::edges(rete, &o.spec, ids(o.dense)).map_err(edge_err)?;
     Ok(EdgeArrays {
         pred: o.spec.with_predicate.then_some(e.pred),
         nodes: o.dense.then_some(e.nodes),
@@ -354,13 +372,13 @@ pub(crate) fn edge_arrays(rete: &Rete, opts_json: &str) -> Result<EdgeArrays, Js
 pub(crate) fn edge_stream(rete: &Rc<Rete>, opts_json: &str) -> Result<EdgeStream, JsValue> {
     let o = parse(opts_json).map_err(js)?;
     let set = if o.dense {
-        Some(edges::edge_nodes(rete, &o.spec).map_err(js)?)
+        Some(edges::edge_nodes(rete, &o.spec).map_err(edge_err)?)
     } else {
         None
     };
     Ok(EdgeStream {
         rete: rete.clone(),
-        cursor: EdgeCursor::new(rete, &o.spec).map_err(js)?,
+        cursor: EdgeCursor::new(rete, &o.spec).map_err(edge_err)?,
         set,
         with_predicate: o.spec.with_predicate,
     })
@@ -378,7 +396,7 @@ pub(crate) fn csr(rete: &Rete, opts_json: &str) -> Result<CsrArrays, JsValue> {
             simple: o.simple,
         },
     )
-    .map_err(js)?;
+    .map_err(edge_err)?;
     Ok(CsrArrays { csr })
 }
 
@@ -395,18 +413,24 @@ pub(crate) fn query_columns(
         QueryOpts {
             reason: o.reason,
             union_default_graph: o.union,
+            limits: o.spec.limits,
             ..QueryOpts::default()
         },
         &vars,
         o.nulls,
         ids(o.dense),
     )
-    .map_err(js)?;
+    .map_err(edge_err)?;
     Ok(QueryColumns { r })
 }
 
-pub(crate) fn node_terms(rete: &Rete, ids: &[u32]) -> Result<String, JsValue> {
-    let t = edges::node_terms(rete, ids, Default::default()).map_err(js)?;
+pub(crate) fn node_terms(
+    rete: &Rete,
+    ids: &[u32],
+    limits: Option<String>,
+) -> Result<String, JsValue> {
+    let limits = crate::limits::parse(limits.as_deref())?;
+    let t = edges::node_terms(rete, ids, limits).map_err(edge_err)?;
     serde_json::to_string(&t).map_err(js)
 }
 

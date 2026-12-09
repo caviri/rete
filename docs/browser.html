@@ -929,6 +929,61 @@ dictionary chunks. Past it the least recently used entries are dropped and read
 again when a query touches them, so a long session stays inside the 4 GiB a
 wasm heap can hold. <code>set_memory_budget_mb(n)</code>, called before a file is opened,
 changes the budget, and <code>0</code> removes it.</p>
+<h2 id="limits">Limits</h2>
+<p>A tab that fetches 500 MB, or holds fifty million rows in a join, dies with no
+message. A query can carry four limits instead, the same four <code>rete sparql</code> has
+(<a href="sparql.html#limits">Query limits</a>), and a query that passes one stops with an
+error that names it. The browser build cannot unwind, so the engine <em>marks</em> the
+query stopped and every scan, build loop and request ends; what it had is thrown
+away, and the error is returned in its place, never a part of the answer.</p>
+<table><thead><tr><th>Option</th><th>Counts</th><th>Error's <code>budget</code></th></tr></thead><tbody>
+<tr><td><code>maxRowsHeld</code></td><td>rows one intermediate relation holds: a join's build side, a sort, a <code>DISTINCT</code> set, the groups of an aggregate</td><td><code>"maxRowsHeld"</code></td></tr>
+<tr><td><code>maxFetchBytes</code></td><td>bytes the query fetched from the file</td><td><code>"maxFetchBytes"</code></td></tr>
+<tr><td><code>timeoutMs</code></td><td>milliseconds since the query began</td><td><code>"timeoutMs"</code></td></tr>
+<tr><td><code>maxResultRows</code></td><td>rows of the final answer</td><td><code>"maxResultRows"</code></td></tr>
+</tbody></table>
+<p>They are the last argument of <code>query_opts</code>, <code>query_rows</code>, <code>query_rows_stream</code> and
+<code>query_partition</code> on both <code>Graph</code> and <code>RemoteGraph</code>, as a JSON object
+(<code>'{"maxFetchBytes": 268435456, "timeoutMs": 60000}'</code>), a <code>"limits"</code> member of the
+options of <code>edges</code>, <code>edge_chunks</code>, <code>csr</code> and <code>query_edges</code>, and the last
+argument of <code>node_terms</code>. The failure is a thrown <code>Error</code> named
+<code>BudgetExceededError</code> with <code>budget</code>, <code>limit</code> and <code>reached</code>; the
+<a href="javascript.html#limits">JavaScript client</a> wraps this as <code>limits:</code> and
+<code>BudgetExceededError</code>. A time limit reads <code>Date.now()</code>, which the build installs the first
+time a limit is set. The checks run per batch, so the amount reached can pass the
+limit a little. A file of up to 8 MiB is fetched whole when it is opened (before
+any query), so the fetch limit is about what a query reads past that.</p>
+<p><strong>In the playground</strong> they are in Settings, under Limits, <strong>on by default</strong>:
+512 MB fetched, 5,000,000 rows held and 1,000,000 result rows, and no time limit;
+type a number into a box (the time one included) to set it, empty a box for no
+limit on that one, or turn them all off. They apply to the
+editor, to the Cypher tab, to federated sources and to the agent tools
+(<code>get_settings</code> shows them, <code>set_settings</code> changes them, and a stopped
+<code>run_sparql</code> says so). A stopped query shows which limit it was, what it reached,
+and a button that opens the limits; the page, the worker and the file's cache are
+as they were, and Cancel and Esc work as before.</p>
+<p><strong>Limits and the threaded engine.</strong> Limits do not turn threads off. On the
+opt-in <a href="parallel-browser.html#limits-and-threads">threaded engine</a> a grouped query
+still runs on the pool, and every worker counts against the same limits: the bytes
+they fetch add up, the rows they hold are summed over the threads (so the rows
+limit is the query's, not each worker's), and a limit spent on any of them stops
+all of them and gives the one error.</p>
+<p>Why these numbers. The catalog's own examples were run over HTTP from the
+command line (323 examples, a sample of 90 datasets): the median fetches 1.9 MB,
+the 99th percentile 111 MB and the largest 143 MB, so 512 MB leaves 3.5 times
+room over every one and stops a scan of a multi-gigabyte file at a fraction of
+it. Rows held follow the memory a tab has: a row costs about 100 to 200 bytes, so
+5 million is some 0.5 to 1 GB beside the 1 GiB cache budget above, inside what a
+desktop wasm heap holds; the heaviest 62 examples, rerun under these limits,
+were stopped by none of them: 55 finished, and the other seven were still
+running at the test's 100 s cap without having reached one (the result is capped
+at a million rows because the page decodes every row of one). There is no time
+limit by default. Those seven ran past 90 s from the command line and a browser
+is several times slower, so any default short of many minutes would stop the
+catalog's own examples; in a worker <strong>Cancel</strong> ends a long query, and the one query that Cancel
+cannot interrupt, on a graph held in the page itself, is caught by the rows it
+holds long before the clock matters. Set <code>timeoutMs</code> where a limit on time is what
+you want.</p>
 <h3 id="minimal-example">Minimal example</h3>
 <pre><code class="language-js">import init, { info, query_sparql } from "./pkg/rete_wasm.js";
 await init();

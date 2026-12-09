@@ -7,6 +7,11 @@
 //   RETE_BENCH_PATH=lazy|mem   lazy (default): the file opened over HTTP Range; mem: its bytes in
 //                              the engine's memory (no network, no block cache: the CPU alone)
 //   RETE_BENCH_CASES=0,1,3     only these cases (by index)
+//   RETE_BENCH_BASELINE=engine-before   also measure the default engine unpacked in
+//                              tests/gate/.cache/threads/engine-before/ (rete_wasm.js, rete_wasm_bg.wasm):
+//                              an earlier build of docs/engine/, to see what a change cost it
+//   RETE_BENCH_LIMITS=1        run every query under the playground's default limits (512 MB fetched,
+//                              5,000,000 rows held, 1,000,000 result rows, no time limit)
 //
 // Configurations, each in a FRESH worker (so the heap is its own):
 //   default        the single-threaded engine
@@ -32,6 +37,8 @@ const REPS = +(process.env.RETE_BENCH_REPS || 5);
 const LATENCY = +(process.env.RETE_BENCH_LATENCY || 40);
 const PORT = +(process.env.RETE_THREADS_PORT || 8290);
 const PATH_MODE = process.env.RETE_BENCH_PATH === "mem" ? "mem" : "lazy";
+const BASELINE = process.env.RETE_BENCH_BASELINE || "";
+const LIMITS = process.env.RETE_BENCH_LIMITS === "1" ? { maxFetchBytes: 512 * 1048576, maxRowsHeld: 5000000, maxResultRows: 1000000 } : null;
 const t = expect("threads_bench");
 const X = "PREFIX x: <http://ex/> ";
 
@@ -60,16 +67,16 @@ async function main() {
   serve([`--port=${PORT + 1}`, "--cors", `--latency=${LATENCY}`]); // another origin, as R2 is: CORS, no CORP
   await new Promise((r) => setTimeout(r, 1200));
   const browser = await launchBrowser();
-  const out = { path: PATH_MODE, data: DATA, reps: REPS, latencyMs: LATENCY, cores: null, rows: [], reach: [], cold: [], memory: [], sizes: {} };
+  const out = { limits: LIMITS, path: PATH_MODE, data: DATA, reps: REPS, latencyMs: LATENCY, cores: null, rows: [], reach: [], cold: [], memory: [], sizes: {} };
   try {
     const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${PORT}/harness/index.html`);
     await page.waitForFunction(() => window.harnessReady);
-    const mk = (key, engine, n) => page.evaluate(([k, e, c]) => { window.__w ??= {}; return window.rpcWorker(e, c).then((w) => { window.__w[k] = w; return w.info; }); }, [key, engine, n]);
+    const mk = (key, engine, n) => page.evaluate(([k, e, c, b]) => { window.__w ??= {}; return window.rpcWorker(e, c, { baseline: b }).then((w) => { window.__w[k] = w; return w.info; }); }, [key, engine, n, BASELINE]);
     const call = (key, cmd, args) => page.evaluate(([k, c, a]) => window.__w[k].call(c, a), [key, cmd, args]);
     const drop = (key) => page.evaluate((k) => { window.__w[k].terminate(); delete window.__w[k]; }, key);
 
-    const configs = [["default", "default", 1], ["threads x1", "threads", 1], ...THREADS.map((n) => [`threads x${n}`, "threads", n])];
+    const configs = [...(BASELINE ? [["baseline", "baseline", 1]] : []), ["default", "default", 1], ["threads x1", "threads", 1], ...THREADS.map((n) => [`threads x${n}`, "threads", n])];
     const url = `http://127.0.0.1:${PORT}/data/${DATA}`;
     const slow = `http://127.0.0.1:${PORT + 1}/data/${DATA}`;
     const cell = {}; // case -> config -> median ms
@@ -82,10 +89,10 @@ async function main() {
       for (const [name, q] of RUN) {
         log(`  ${name}`);
         const cmd = PATH_MODE === "mem" ? "mem" : "query";
-        await call(label, cmd, { url, q }); // warm: the pages the query needs are now cached
+        await call(label, cmd, { url, q, limits: LIMITS }); // warm: the pages the query needs are now cached
         const ms = [];
         let sharded = 0;
-        for (let i = 0; i < REPS; i++) { const r = await call(label, cmd, { url, q }); ms.push(r.ms); sharded = r.sharded; }
+        for (let i = 0; i < REPS; i++) { const r = await call(label, cmd, { url, q, limits: LIMITS }); ms.push(r.ms); sharded = r.sharded; }
         (cell[name] ??= {})[label] = { ms: Math.round(median(ms)), sharded };
       }
       // reach: one seed set of 2,000 people, forward over x:knows
@@ -109,7 +116,7 @@ async function main() {
       const q = CASES[0][1];
       const t0 = Date.now();
       await call(label, "open", { url: slow });
-      const r = await call(label, "query", { url: slow, q });
+      const r = await call(label, "query", { url: slow, q, limits: LIMITS });
       out.cold.push({ config: label, openPlusFirstQueryMs: Date.now() - t0, queryMs: Math.round(r.ms), requests: r.requests });
       await drop(label);
     }

@@ -116,8 +116,10 @@ const q = g.queryEdges("SELECT ?s ?o WHERE { ... }", { nulls: "drop" });
 
 Every array is a **copy** out of wasm memory, so it stays valid when the module's
 memory grows and can be sent to a Worker (transfer `array.buffer`). The cost is
-the copy: 4 bytes per edge endpoint, once. There are no budgets in the browser
-build (the engine cannot unwind there): `edgeChunks` is how you bound memory.
+the copy: 4 bytes per edge endpoint, once. `edgeChunks` bounds memory by chunk,
+and every call takes `limits: { maxRowsHeld, maxFetchBytes, timeoutMs,
+maxResultRows }` (as `query()` does) and throws a `BudgetExceededError`
+past one.
 
 ## CLI
 
@@ -176,13 +178,18 @@ dictionary chunks of the ids you decode. A whole-graph projection reads the whol
 index and no dictionary at all. `fetched` (Python, JS) and the CLI line report
 the bytes and requests of the call.
 
-On native targets the four budgets of a query apply (`max_rows_held`,
+The four budgets of a query apply on every target (`max_rows_held`,
 `max_result_rows`, `max_fetch_bytes`, `timeout`); a call that passes one fails
 with the budget named and returns nothing in part. `max_rows_held` is the edges
-buffered at once (the chunk, when streaming). Not available in the browser and
-Pyodide builds. *Known gap:* `max_fetch_bytes` counts bytes through the block
-cache and a local lazy open; on a remote `0x06` file it does not see the reads
-(the same for `sparql-url`), so use `timeout` and `max_result_rows` there.
+buffered at once (the chunk, when streaming). `max_fetch_bytes` counts what the
+call fetched through the range reader, with a block cache or without one and
+for every file generation. A remote file of up to 8 MiB is fetched whole when it
+is opened, before the call, so the call itself fetches nothing from it; the CLI's
+`sparql-url` counts what its open fetched too. In the browser and in Pyodide the
+engine cannot unwind, so a spent budget marks the call stopped and the call
+returns the same error instead of its columns (see
+[Query limits](sparql.md#limits)); `timeout` needs the clock the browser build
+installs.
 
 ## Rust
 

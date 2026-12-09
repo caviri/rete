@@ -240,7 +240,9 @@ fn eval_bgp_rows_holding(
             continue; // already consumed by the merge seed or by a star
         }
         // The relation joined so far is the working set a budget bounds.
-        crate::guard::rows_held(rows.len());
+        if crate::guard::rows_held(rows.len()) {
+            break;
+        }
         let t = lowered[idx];
         // Hybrid join: once the running result is small and the next pattern shares
         // an already-bound variable, **probe** it per row through the index instead
@@ -330,7 +332,9 @@ fn eval_bgp_rows_holding(
             let mut next: Vec<Row> = Vec::with_capacity(taken.len());
             for base in windowed(index, taken.into_iter(), bgp_probe_pattern(ctx, t)) {
                 next.extend(probe_rows(ctx, index, t, base));
-                crate::guard::rows_held(next.len());
+                if crate::guard::rows_held(next.len()) {
+                    break;
+                }
             }
             rows = next;
         } else {
@@ -545,7 +549,7 @@ fn try_merge_join(
 
     let mut out: Vec<Row> = Vec::new();
     let (mut i, mut j) = (0usize, 0usize);
-    while i < rows_a.len() && j < rows_b.len() {
+    'merge: while i < rows_a.len() && j < rows_b.len() {
         match rows_a[i].0.cmp(&rows_b[j].0) {
             std::cmp::Ordering::Less => i += 1,
             std::cmp::Ordering::Greater => j += 1,
@@ -577,8 +581,9 @@ fn try_merge_join(
                         }
                         if ok {
                             out.push(row);
-                            if out.len().is_multiple_of(1024) {
-                                crate::guard::rows_held(out.len());
+                            if out.len().is_multiple_of(1024) && crate::guard::rows_held(out.len())
+                            {
+                                break 'merge;
                             }
                         }
                     }
@@ -1292,8 +1297,11 @@ fn triple_row(
     t: &(SlotTerm, SlotTerm, SlotTerm),
     (s_id, p_id, o_id): (u32, u32, u32),
 ) -> Option<Row> {
-    // A query under a memory ceiling ([`crate::guard`]) stops between rows.
-    crate::guard::check();
+    // A query under a memory ceiling or a limit ([`crate::guard`]) stops between
+    // rows: a stopped one has no more.
+    if crate::guard::check() {
+        return None;
+    }
     let dict = ctx.rete.dictionary();
     let s_val = dict.subject_node(s_id) as i64;
     let p_val = pred_val(ctx, &t.1, p_id);
@@ -1697,8 +1705,8 @@ fn pattern_rows(
     for triple in canon_ahead(ctx, t, index.scan_iter((sid, pid, oid))) {
         if let Some(row) = triple_row(ctx, t, triple) {
             rel.push(row);
-            if rel.len().is_multiple_of(1024) {
-                crate::guard::rows_held(rel.len());
+            if rel.len().is_multiple_of(1024) && crate::guard::rows_held(rel.len()) {
+                break;
             }
         }
     }
@@ -3064,7 +3072,9 @@ fn hash_join(
         // No shared variable: Cartesian product. In a connected BGP this only
         // arises for a fully-ground pattern (deduped index ⇒ one matching row),
         // so it acts as an existence filter rather than multiplying rows.
-        crate::guard::rows_held(left.len().saturating_mul(right.len()));
+        if crate::guard::rows_held(left.len().saturating_mul(right.len())) {
+            return Vec::new();
+        }
         let mut out = Vec::with_capacity(left.len() * right.len());
         for l in &left {
             for r in &right {
@@ -3086,12 +3096,12 @@ fn hash_join(
         for r in right {
             buckets.entry(key_of(&r)).or_default().push(r);
         }
-        for l in &left {
+        'probe: for l in &left {
             if let Some(rs) = buckets.get(&key_of(l)) {
                 for r in rs {
                     out.push(fill(l, r));
-                    if out.len().is_multiple_of(1024) {
-                        crate::guard::rows_held(out.len());
+                    if out.len().is_multiple_of(1024) && crate::guard::rows_held(out.len()) {
+                        break 'probe;
                     }
                 }
             }
@@ -3102,7 +3112,7 @@ fn hash_join(
         for l in left {
             buckets.entry(key_of(&l)).or_default().push(l);
         }
-        for r in &right {
+        'probe: for r in &right {
             if let Some(ls) = buckets.get(&key_of(r)) {
                 for l in ls {
                     let mut row = r.clone();
@@ -3112,6 +3122,9 @@ fn hash_join(
                         }
                     }
                     out.push(row);
+                    if out.len().is_multiple_of(1024) && crate::guard::rows_held(out.len()) {
+                        break 'probe;
+                    }
                 }
             }
         }

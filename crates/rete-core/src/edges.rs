@@ -40,10 +40,11 @@
 //!
 //! # Limits
 //!
-//! [`QueryLimits`] apply on native targets: `max_rows_held` bounds the edges
+//! [`QueryLimits`] apply on every target: `max_rows_held` bounds the edges
 //! buffered at once, `max_result_rows` the edges returned in all, `max_fetch_bytes`
-//! the bytes a lazy open fetches, `timeout` the wall clock. On `wasm32` a call
-//! with any limit set is refused, as a query is.
+//! the bytes a lazy open fetches, `timeout` the wall clock. On `wasm32` a limit
+//! stops the read by marking it ([`crate::guard`]) rather than by unwinding, and
+//! a `timeout` needs [`crate::guard::set_clock`].
 
 use crate::dictionary::{Dictionary, LiteralObjects};
 use crate::file::Rete;
@@ -169,7 +170,7 @@ impl EdgeSpec {
 pub enum EdgeError {
     /// A [`QueryLimits`] budget was passed; nothing is returned in part.
     Budget(BudgetExceeded),
-    /// Not available here (limits on `wasm32`, `with_predicate` on a CSR).
+    /// Not available here (`with_predicate` on a CSR, a time limit without a clock).
     Unsupported(&'static str),
     /// A range fetch failed mid-read: the edges would be incomplete.
     Incomplete,
@@ -243,10 +244,7 @@ fn limited<T>(
     limits: QueryLimits,
     f: impl FnOnce() -> Result<T, EdgeError>,
 ) -> Result<T, EdgeError> {
-    #[cfg(target_arch = "wasm32")]
-    if !limits.is_unlimited() {
-        return Err(EdgeError::Unsupported("limits are not available on wasm32"));
-    }
+    guard::supports(&limits).map_err(EdgeError::Unsupported)?;
     guard::with_limits(limits, f)?
 }
 
@@ -481,13 +479,13 @@ fn scan(
     let dict = rete.dictionary();
     let index = scope.index(rete);
     let mut seen = 0usize;
-    guard::poll_now();
+    guard::poll_r()?;
     for &pattern in &plan.patterns {
         let perm = permutation_for(index, pattern, order);
         for (s, p, o) in index.scan_iter_in(pattern, perm, None) {
             seen += 1;
             if seen & 0xFFF == 0 {
-                guard::poll_now();
+                guard::poll_r()?;
             }
             if plan.lit.contains(o) {
                 continue;
@@ -502,7 +500,7 @@ fn scan(
         }
     }
     // The last tiles may have been fetched since the last poll.
-    guard::poll_now();
+    guard::poll_r()?;
     if rete.index_incomplete() {
         return Err(EdgeError::Incomplete);
     }
@@ -513,7 +511,7 @@ fn scan(
 #[inline]
 fn held(n: usize) -> Result<(), EdgeError> {
     if n & 0xFFFF == 0 {
-        guard::rows_held(n);
+        guard::rows_held_r(n)?;
         guard::result_rows(n)?;
     }
     Ok(())
@@ -595,7 +593,7 @@ fn collect(rete: &Rete, spec: &EdgeSpec, ids: IdSpace, order: Order) -> Result<E
         held(out.src.len())?;
         Ok(true)
     })?;
-    guard::rows_held(out.src.len());
+    guard::rows_held_r(out.src.len())?;
     guard::result_rows(out.src.len())?;
     out.sorted_by_source = sorted && !key_dst;
     out.node_count = plan.nodes;
@@ -683,9 +681,9 @@ pub fn for_each_edge_chunk(
                 return Ok(());
             }
             *total += buf.len();
-            guard::rows_held(buf.len());
+            guard::rows_held_r(buf.len())?;
             guard::result_rows(*total)?;
-            guard::poll_now();
+            guard::poll_r()?;
             f(buf)?;
             buf.src.clear();
             buf.dst.clear();
@@ -728,17 +726,14 @@ pub struct EdgeCursor {
     cursor: u64,
     emitted: u64,
     fetched: u64,
-    #[cfg(not(target_arch = "wasm32"))]
-    started: std::time::Instant,
+    /// The clock when the read began (`guard::now_ms`); `None` without one.
+    started: Option<f64>,
 }
 
 impl EdgeCursor {
     /// Start a read. The scope is resolved here (a union may be built).
     pub fn new(rete: &Rete, spec: &EdgeSpec) -> Result<EdgeCursor, EdgeError> {
-        #[cfg(target_arch = "wasm32")]
-        if !spec.limits.is_unlimited() {
-            return Err(EdgeError::Unsupported("limits are not available on wasm32"));
-        }
+        guard::supports(&spec.limits).map_err(EdgeError::Unsupported)?;
         let p = plan(rete, spec)?;
         Ok(EdgeCursor {
             spec: spec.clone(),
@@ -751,8 +746,7 @@ impl EdgeCursor {
             cursor: 0,
             emitted: 0,
             fetched: 0,
-            #[cfg(not(target_arch = "wasm32"))]
-            started: std::time::Instant::now(),
+            started: guard::now_ms(),
         })
     }
 
@@ -776,9 +770,9 @@ impl EdgeCursor {
     ) -> Result<Option<EdgeChunk>, EdgeError> {
         let max_edges = max_edges.max(1);
         let mut limits = self.spec.limits;
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(t) = limits.timeout {
-            limits.timeout = Some(t.saturating_sub(self.started.elapsed()));
+        if let (Some(t), Some(start), Some(now)) = (limits.timeout, self.started, guard::now_ms()) {
+            let spent = std::time::Duration::from_secs_f64(((now - start) / 1000.0).max(0.0));
+            limits.timeout = Some(t.saturating_sub(spent));
         }
         if let Some(b) = limits.max_fetch_bytes {
             limits.max_fetch_bytes = Some(b.saturating_sub(self.fetched));
@@ -826,9 +820,9 @@ impl EdgeCursor {
                     chunk.pred.push(p);
                 }
             }
-            guard::rows_held(chunk.len());
+            guard::rows_held_r(chunk.len())?;
             guard::result_rows(chunk.len())?;
-            guard::poll_now();
+            guard::poll_r()?;
             if done {
                 self.pattern += 1;
                 self.cursor = 0;
@@ -1226,7 +1220,7 @@ pub fn node_terms(
         let mut out = Vec::with_capacity(ids.len());
         for batch in ids.chunks(1 << 16) {
             dict.prefetch_node_terms(batch);
-            guard::poll_now();
+            guard::poll_r()?;
             out.extend(batch.iter().map(|&id| dict.node_term(id)));
         }
         if rete.index_incomplete() {

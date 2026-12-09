@@ -185,9 +185,14 @@
   // rows stay dictionary ids in the engine and only the first page is decoded
   // (the table shows no more), instead of every row of a 650,000-row result.
   var _rowsH = null;
+  // m.limits: the page's query limits as the JSON text the engine reads (or
+  // null). A limited call goes through query_opts, which takes them; the engine
+  // stops a query that passes one with a BudgetExceededError and the worker
+  // stays usable (nothing trapped), so no reset follows.
   function _plainQuery(g, m) {
-    return ASYNC ? wasm_bindgen.reteQueryRemote(g, m.query, m.format, !!m.reason, !!m.union)
-                 : Promise.resolve(m.union ? g.query_opts(m.query, m.format, !!m.reason, true)
+    return ASYNC ? wasm_bindgen.reteQueryRemote(g, m.query, m.format, !!m.reason, !!m.union, m.limits || undefined)
+                 : Promise.resolve(m.limits ? g.query_opts(m.query, m.format, !!m.reason, !!m.union, m.limits)
+                                 : m.union ? g.query_opts(m.query, m.format, !!m.reason, true)
                                            : (m.reason ? g.query_reasoned(m.query, m.format) : g.query(m.query, m.format)));
   }
   // A result handle's rows as the page wants them: the Table's first m.page
@@ -206,8 +211,8 @@
     });
   }
   function _pagedQuery(g, m) {
-    var run = ASYNC ? wasm_bindgen.reteQueryRowsRemote(g, m.query, !!m.reason, !!m.union)
-                    : Promise.resolve().then(function () { return g.query_rows(m.query, !!m.reason, !!m.union); });
+    var run = ASYNC ? wasm_bindgen.reteQueryRowsRemote(g, m.query, !!m.reason, !!m.union, m.limits || undefined)
+                    : Promise.resolve().then(function () { return g.query_rows(m.query, !!m.reason, !!m.union, m.limits || undefined); });
     return _fromHandle(run, g, m);
   }
   // A SELECT whose first rows reach the page while it runs
@@ -220,10 +225,10 @@
     var run;
     if (ASYNC) {
       if (typeof wasm_bindgen.reteQueryRowsStreamRemote !== "function") return null;
-      run = wasm_bindgen.reteQueryRowsStreamRemote(g, m.query, !!m.reason, !!m.union, onRows, m.wanted, m.every);
+      run = wasm_bindgen.reteQueryRowsStreamRemote(g, m.query, !!m.reason, !!m.union, onRows, m.wanted, m.every, m.limits || undefined);
     } else {
       if (typeof g.query_rows_stream !== "function") return null;
-      run = Promise.resolve().then(function () { return g.query_rows_stream(m.query, !!m.reason, !!m.union, onRows, m.wanted, m.every); });
+      run = Promise.resolve().then(function () { return g.query_rows_stream(m.query, !!m.reason, !!m.union, onRows, m.wanted, m.every, m.limits || undefined); });
     }
     return _fromHandle(run, g, m);
   }
@@ -355,6 +360,9 @@
         // the live counter (live "5 requests · 775 KB", final "0 range req").
         var openReq = pReq, openBytes = pBytes;
         var before = JSON.parse(g.stats());
+        // The threaded engine counts the queries it cut into slices; the delta says
+        // whether this one ran on the pool (a test hook, and what Diagnostics may show).
+        var sharded0 = typeof wasm_bindgen.sharded_queries === "function" ? wasm_bindgen.sharded_queries() : 0;
         if (!pLen && before.fileLength) {
           pLen = before.fileLength;
           lenOf[m.url] = pLen;
@@ -380,12 +388,18 @@
             serviceRequests: (after.serviceRequests || 0) - (before.serviceRequests || 0),
             sessionBytes: after.bytes,
             sessionRequests: after.requests,
+            sharded: (typeof wasm_bindgen.sharded_queries === "function" ? wasm_bindgen.sharded_queries() : 0) - sharded0,
             cached: (after.requests - before.requests) + openReq === 0
           };
           self.postMessage({ type: "result", id: m.id, ok: true, json: JSON.stringify(res), log: fetchLog });
         });
       }).catch(function (err) {
-        self.postMessage({ type: "result", id: m.id, ok: false, error: ((err && err.stack) || String((err && err.message) || err)), log: fetchLog });
+        // A spent limit is not a failure of the engine: say which one, plainly
+        // (the page words it), and keep the message the CLI would print.
+        var spent = err && err.name === "BudgetExceededError";
+        self.postMessage({ type: "result", id: m.id, ok: false,
+          error: spent ? String(err.message) : ((err && err.stack) || String((err && err.message) || err)),
+          budget: spent ? { budget: err.budget, limit: err.limit, reached: err.reached } : null, log: fetchLog });
       }).then(turnDone, turnDone);
       }); });
     }
@@ -948,7 +962,7 @@ self.onmessage = function (e) {
           if (!p) return;
           remotePending.delete(m.id);
           if (m.ok) p.resolve({ json: m.json, log: m.log || [] });
-          else { const err = new Error(m.error); err.log = m.log || []; p.reject(err); }
+          else { const err = new Error(m.error); err.log = m.log || []; if (m.budget) { err.name = "BudgetExceededError"; err.budget = m.budget; } p.reject(err); }
         }
       };
       // A worker that throws during init, or a runtime error inside it, would
@@ -1017,7 +1031,7 @@ self.onmessage = function (e) {
       remotePending.set(id, { resolve: (v) => resolve(Object.assign(v, { gen })), reject, url, onRows: onRows || null, onProgress: (opts && opts.onProgress) || null });
       if (slot) slot.ids.add(id);
       (slot ? slot.w : remoteWorker).postMessage({ type: "query", id, url, query, format: fmt || "table", reason: !!reason, union: !!union, page: page || 0,
-        stream: !!onRows, wanted: page > 0 ? page : STREAM_MAX, every: STREAM_EVERY_MS });
+        stream: !!onRows, wanted: page > 0 ? page : STREAM_MAX, every: STREAM_EVERY_MS, limits: limitsJson() });
     }));
   }
 
@@ -3551,6 +3565,92 @@ self.onmessage = function (e) {
     // worker rebuilds on the chosen variant at the next query.
     cancelRemote();
   }
+  // ── Query limits ───────────────────────────────────────────────────────────
+  // What stops a query that would take the tab down: a big join holds millions of
+  // rows, a scan of a huge file fetches gigabytes, and the tab dies with no word.
+  // The engine checks these as it runs (rete_core::guard) and stops with a named
+  // error; the page shows it as a plain message and the worker stays usable.
+  // On by default with generous numbers (docs/browser.md, "Limits", says what the
+  // catalog's own examples need); each can be emptied for no limit, or all turned off.
+  const LIMITS_KEY = "rete.pg.limits";
+  const LIMITS_DEFAULT = Object.freeze({ on: true, fetchMb: 512, timeS: null, rowsHeld: 5000000, resultRows: 1000000 });
+  function loadLimits() {
+    try {
+      const v = JSON.parse(localStorage.getItem(LIMITS_KEY) || "null");
+      if (v && typeof v === "object") {
+        const ok = (x) => x === null || (typeof x === "number" && x >= 0);
+        const out = { on: v.on !== false };
+        for (const k of ["fetchMb", "timeS", "rowsHeld", "resultRows"]) out[k] = ok(v[k]) ? v[k] : LIMITS_DEFAULT[k];
+        return out;
+      }
+    } catch (_e) { /* private mode, or not JSON */ }
+    return { ...LIMITS_DEFAULT };
+  }
+  let pgLimits = loadLimits();
+  function saveLimits() {
+    try { localStorage.setItem(LIMITS_KEY, JSON.stringify(pgLimits)); } catch (_e) { /* private mode */ }
+  }
+  // The limits as the engine's option object, or null for none.
+  function limitsObject() {
+    if (!pgLimits.on) return null;
+    const o = {};
+    if (pgLimits.fetchMb != null) o.maxFetchBytes = Math.round(pgLimits.fetchMb * 1048576);
+    if (pgLimits.timeS != null) o.timeoutMs = Math.round(pgLimits.timeS * 1000);
+    if (pgLimits.rowsHeld != null) o.maxRowsHeld = Math.round(pgLimits.rowsHeld);
+    if (pgLimits.resultRows != null) o.maxResultRows = Math.round(pgLimits.resultRows);
+    return Object.keys(o).length ? o : null;
+  }
+  function limitsJson() { const o = limitsObject(); return o ? JSON.stringify(o) : null; }
+  function renderLimits() {
+    const on = $("limitsOn"); if (on) on.checked = !!pgLimits.on;
+    const fill = (id, v) => { const el = $(id); if (el) { el.value = v == null ? "" : String(v); el.disabled = !pgLimits.on; } };
+    fill("limitFetchMb", pgLimits.fetchMb); fill("limitTimeS", pgLimits.timeS);
+    fill("limitRowsHeld", pgLimits.rowsHeld); fill("limitResultRows", pgLimits.resultRows);
+    const info = $("limitsInfo");
+    if (info) info.textContent = pgLimits.on
+      ? "A query that passes one of these stops with a message saying which, and the page stays as it was. Leave a box empty for no limit on that one. They apply to the editor, the agent tools and every tab that runs SPARQL."
+      : "Off: a query that fetches or holds too much can take the tab down without a word.";
+  }
+  function wireLimits() {
+    const on = $("limitsOn");
+    if (on) on.onchange = () => { pgLimits.on = on.checked; saveLimits(); renderLimits(); };
+    const num = (id, key) => {
+      const el = $(id); if (!el) return;
+      el.onchange = () => {
+        const t = el.value.trim();
+        const n = Number(t);
+        pgLimits[key] = t === "" || !isFinite(n) || n < 0 ? null : n;
+        saveLimits(); renderLimits();
+      };
+    };
+    num("limitFetchMb", "fetchMb"); num("limitTimeS", "timeS"); num("limitRowsHeld", "rowsHeld"); num("limitResultRows", "resultRows");
+    const reset = $("limitsReset");
+    if (reset) reset.onclick = () => { pgLimits = { ...LIMITS_DEFAULT }; saveLimits(); renderLimits(); };
+  }
+  // The plain message for a spent limit: which one, what it was and what the query
+  // reached, and the two ways out. `m` is the engine's own text, "query budget
+  // exceeded: bytes fetched 5,242,880 > limit 1,048,576".
+  function budgetAdvice(m) {
+    const t = /query budget exceeded: (intermediate rows|bytes fetched|elapsed time|result rows) ([\d,]+)(?: ms)? > limit ([\d,]+)/.exec(String(m));
+    const n = (s) => Number(String(s).replace(/,/g, ""));
+    const way = " To let it run, raise it in Settings → Limits. Or narrow the query: a LIMIT, a more selective pattern, a filter first.";
+    if (!t) return { headline: "Stopped at a limit", advice: "This query ran past one of the limits in Settings → Limits." + way };
+    const reached = n(t[2]), limit = n(t[3]);
+    switch (t[1]) {
+      case "bytes fetched":
+        return { headline: "Stopped: it fetched more than the limit",
+          advice: `This query had fetched ${formatBytes(reached)} from the file, past the limit of ${formatBytes(limit)}. It was stopped so the tab stays usable.` + way };
+      case "elapsed time":
+        return { headline: "Stopped: it ran longer than the limit",
+          advice: `This query ran for more than ${(limit / 1000).toLocaleString()} s, the limit.` + way };
+      case "intermediate rows":
+        return { headline: "Stopped: it held too many rows in memory",
+          advice: `One step of this query held ${reached.toLocaleString()} rows at once (the limit is ${limit.toLocaleString()}); a join or sort that big can exhaust a tab's memory.` + way };
+      default:
+        return { headline: "Stopped: the result is bigger than the limit",
+          advice: `The result would have ${reached.toLocaleString()} rows; the limit is ${limit.toLocaleString()}.` + way };
+    }
+  }
   function renderAsyncReads() {
     const t = $("asyncReadsToggle"); if (t) t.checked = !!state.asyncReadsOn;
     const info = $("asyncReadsInfo");
@@ -3607,7 +3707,7 @@ self.onmessage = function (e) {
     const cores = navigator.hardwareConcurrency || "?";
     let html;
     if (dec.use) {
-      html = "<b>Threaded</b> — remote queries run on " + dec.n + " threads (this device reports " + cores + "). A grouped query is cut into slices, one per thread; every other query runs on one. Answers are the same.";
+      html = "<b>Threaded</b> — remote queries run on " + dec.n + " threads (this device reports " + cores + "). A grouped query is cut into slices, one per thread; every other query runs on one. Answers are the same, and the Limits above count what all the threads fetch and hold.";
       if (run && run.variant !== "threads") html += " The engine now running was started before this changed; the next remote query uses threads.";
     } else {
       html = "<b>Single thread</b> — " + esc(dec.why) + ".";
@@ -4146,7 +4246,7 @@ self.onmessage = function (e) {
   function openSettings() {
     rcPrevTotal = -1; rcPrevCount = -1; rcLastGrowAt = 0;
     renderStorage(); renderSession();
-    renderRangeCache(); renderParallel(); renderAsyncReads(); renderThreads(); renderCacheList();
+    renderRangeCache(); renderParallel(); renderAsyncReads(); renderThreads(); renderCacheList(); renderLimits();
     $("settingsModal").classList.remove("hidden");
     // Poll while open so the cache size/bars tick up live as a running query caches.
     if (rcLiveTimer) clearInterval(rcLiveTimer);
@@ -10207,7 +10307,8 @@ self.onmessage = function (e) {
       });
     }
     return new Promise((resolve) => {
-      const r = JSON.parse(fedGraphFor(src).query(q, "table"));
+      const fg = fedGraphFor(src), fl = limitsJson();
+      const r = JSON.parse(fl ? fg.query_opts(q, "table", false, false, fl) : fg.query(q, "table"));
       resolve({ kind: r.kind || kind, vars: r.vars || [], rows: r.rows || [],
         boolean: r.boolean, triples: r.triples || [], bytes: 0, requests: 0 });
     });
@@ -11473,8 +11574,10 @@ self.onmessage = function (e) {
         const roundText = $("round").value.trim();
         raw = state.graph.query_communities(q, roundText === "" ? undefined : Number(roundText));
       } else {
-        raw = union ? state.graph.query_opts(q, queryFmt, !!reason, true)
-                    : (reason ? state.graph.query_reasoned(q, queryFmt) : state.graph.query(q, queryFmt));
+        const lim = limitsJson();
+        raw = lim ? state.graph.query_opts(q, queryFmt, !!reason, !!union, lim)
+              : union ? state.graph.query_opts(q, queryFmt, !!reason, true)
+                      : (reason ? state.graph.query_reasoned(q, queryFmt) : state.graph.query(q, queryFmt));
       }
       const res = JSON.parse(raw);
       const summary = renderResult(res, strategy !== "whole" && fmt === "graph" ? "table" : fmt);
@@ -13038,6 +13141,11 @@ self.onmessage = function (e) {
   // to retry-then-report; query mistakes nudge a fix without alarm.
   function classifyError(message) {
     const m = String(message || "");
+    // A spent limit is the page doing its job, not a failure: say which, and how to go on.
+    if (/query budget exceeded:/i.test(m)) {
+      const b = budgetAdvice(m);
+      return { tone: "user", emoji: "✋", headline: b.headline, advice: b.advice, copyable: false, action: "limits" };
+    }
     // The Cypher translator's message names the mistake (an unknown name, a
     // clause the subset lacks): show it as it is, ahead of the patterns below.
     if (/^cypher error:/i.test(m)) {
@@ -13197,7 +13305,10 @@ self.onmessage = function (e) {
       `<div class="error-box err-${c.tone}">` +
       `<div class="err-headline"><span class="err-emoji">${c.emoji}</span>${esc(c.headline)}</div>` +
       `<div class="err-advice">${esc(c.advice)}</div>` +
+      (c.action === "limits" ? `<div class="err-action"><button type="button" class="secondary" data-open-limits>Open limits</button></div>` : "") +
       tech_html + `</div>`;
+    { const b = $(targetId).querySelector("[data-open-limits]");
+      if (b) b.onclick = () => { openSettings(); const s = $("limitsSection"); if (s && s.scrollIntoView) s.scrollIntoView({ block: "center" }); }; }
     updateResultVisibility();
   }
 
@@ -14777,6 +14888,7 @@ function cardCostHtml(cost) {
     { const a = $("asyncReadsToggle"); if (a) a.onchange = (e) => { setAsyncReads(e.target.checked); renderAsyncReads(); renderThreads(); }; }
     { const m = $("threadsMode"); if (m) m.onchange = (e) => { setThreadsMode(e.target.value); renderThreads(); renderAsyncReads(); }; }
     { const n = $("threadsCount"); if (n) n.onchange = (e) => { const v = parseInt(e.target.value, 10); setThreadsMode(state.threadsMode, v >= 1 ? v : 0); renderThreads(); }; }
+    wireLimits();
     $("rangeCacheToggle").onchange = (e) => { setRangeCache(e.target.checked); renderRangeCache(); };
     $("clearRangeCacheBtn").onclick = async () => { await clearRangeCache(); renderRangeCache(); };
     { const ai = $("aiModelId"); if (ai) { ai.value = (() => { try { return localStorage.getItem("aiModelId") || ""; } catch (e) { return ""; } })();
@@ -15255,6 +15367,18 @@ function cardCostHtml(cost) {
   // Run a query on the open graph and hand back the engine's own JSON. The page
   // is not touched: no editor change, no history entry, no result table.
   async function mcpQuery(q, limit, reason, union) {
+    try {
+      return await mcpQueryRaw(q, limit, reason, union);
+    } catch (e) {
+      // The page's limits (Settings → Limits) apply to an agent as to a person; say
+      // so, and say how to go on, in the one place the agent reads.
+      if (e && /query budget exceeded:/.test(String(e.message))) {
+        throw new Error(e.message + ". The query was stopped by the page's limits (get_settings shows them): narrow the query, or raise a limit with set_settings.");
+      }
+      throw e;
+    }
+  }
+  async function mcpQueryRaw(q, limit, reason, union) {
     if (state.liveEndpoint) throw new Error("A live SPARQL endpoint is connected. Use show_query to run on it, or open a dataset first.");
     if (isUpdateText(q)) throw new Error("SPARQL Update is not supported: the in-browser engine is read-only.");
     if (state.remote) {
@@ -15262,7 +15386,9 @@ function cardCostHtml(cost) {
       return JSON.parse(out.json);
     }
     if (!state.graph) throw new Error("No graph is loaded yet. Call open_dataset first.");
-    const raw = union ? state.graph.query_opts(q, "table", !!reason, true)
+    const lim = limitsJson();
+    const raw = lim ? state.graph.query_opts(q, "table", !!reason, !!union, lim)
+      : union ? state.graph.query_opts(q, "table", !!reason, true)
       : (reason ? state.graph.query_reasoned(q, "table") : state.graph.query(q, "table"));
     return JSON.parse(raw);
   }
@@ -15456,6 +15582,7 @@ function cardCostHtml(cost) {
       strategy: $("strategy").value,
       reason: !!($("owlReason") && $("owlReason").checked),
       allGraphs: unionGraphsOn(),
+      limits: limitsObject(),                     // null when off; maxFetchBytes, timeoutMs, maxRowsHeld, maxResultRows (a missing key is no limit)
       concurrentReads: !!state.asyncReadsOn,      // remote reads run concurrently (the asyncify engine)
       threads: threadsDecision().use ? threadsDecision().n : 1, // the threaded engine's thread count (1: single-threaded; needs a cross-origin isolated page)
       engine: engineLabel(),
@@ -15523,6 +15650,7 @@ function cardCostHtml(cost) {
           all_graphs: { type: "boolean", description: "The default graph is the union of all named graphs." },
           concurrent_reads: { type: "boolean" },
           persist_ranges: { type: "boolean" },
+          limits: { type: ["object", "null"], description: "The query limits (Settings → Limits): an object with any of maxFetchBytes, timeoutMs, maxRowsHeld, maxResultRows (a number, or null for no limit on that one), or null to turn limits off.", properties: { maxFetchBytes: { type: ["number", "null"] }, timeoutMs: { type: ["number", "null"] }, maxRowsHeld: { type: ["number", "null"] }, maxResultRows: { type: ["number", "null"] } }, additionalProperties: false },
           theme: { type: "string", enum: ["system", "light", "dark"] },
           follow_agent: { type: "boolean", description: "Whether reading tools also show in the page what they read." }
         }),
@@ -15534,6 +15662,14 @@ function cardCostHtml(cost) {
           if (typeof a.all_graphs === "boolean" && $("unionGraphs")) $("unionGraphs").checked = a.all_graphs;
           if (typeof a.concurrent_reads === "boolean" && a.concurrent_reads !== !!state.asyncReadsOn) { setAsyncReads(a.concurrent_reads); renderAsyncReads(); }
           if (typeof a.persist_ranges === "boolean" && a.persist_ranges !== !!state.rangeCacheOn) { setRangeCache(a.persist_ranges); renderRangeCache(); }
+          if (a.limits === null) { pgLimits.on = false; saveLimits(); renderLimits(); }
+          else if (a.limits && typeof a.limits === "object") {
+            const set = (key, v, scale) => { if (v === undefined) return; pgLimits[key] = v === null ? null : Math.max(0, Number(v) / scale); };
+            pgLimits.on = true;
+            set("fetchMb", a.limits.maxFetchBytes, 1048576); set("timeS", a.limits.timeoutMs, 1000);
+            set("rowsHeld", a.limits.maxRowsHeld, 1); set("resultRows", a.limits.maxResultRows, 1);
+            saveLimits(); renderLimits();
+          }
           if (a.theme && $("themeSelect")) { $("themeSelect").value = a.theme; $("themeSelect").dispatchEvent(new Event("change")); }
           if (typeof a.follow_agent === "boolean") mcpSetFollow(a.follow_agent);
           updateHash();

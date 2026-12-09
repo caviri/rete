@@ -21,7 +21,8 @@ const PORT = +(process.env.RETE_THREADS_PORT || 8390);
 const t = expect("threads_playground");
 const servers = [];
 const serve = (args) => servers.push(spawn(process.execPath, [join(HERE, "server.mjs"), ...args], { stdio: ["ignore", "ignore", "inherit"] }));
-const Q = `PREFIX x: <http://ex/> SELECT ?c (COUNT(?e) AS ?n) WHERE { ?e x:cat ?c } GROUP BY ?c ORDER BY ?c`;
+// An aggregate that runs on the pool when there is one (a plain COUNT of 97 groups over this file does not).
+const Q = `PREFIX x: <http://ex/> SELECT ?c (SUM(?v * 2 + 1) AS ?s) WHERE { ?e x:cat ?c ; x:val ?v } GROUP BY ?c ORDER BY ?c`;
 
 // A grouped query joined to a SERVICE endpoint (server.mjs answers POST /sparql): the
 // block is a sync XHR from the engine's worker, and the query must not fan out.
@@ -41,14 +42,17 @@ async function visit(browser, port, { on = false } = {}) {
   await page.evaluate((q) => window.PlaygroundEditor.setText("q", q), Q);
   const out = await runWithRetry(page, { steps: 60 });
   const table = await page.evaluate(() => Array.from(document.querySelectorAll("#out table tbody tr")).map((r) => r.textContent.replace(/\s+/g, " ").trim()));
+  // The grouped query's own read: did it run on the pool? (The page's limits are on, as shipped.)
+  const sharded = await page.evaluate(() => { const r = window.__reteOpenFacts && window.__reteOpenFacts().lastRead; return r ? r.sharded : null; });
   // The same page, a second query: a SERVICE block (the engine's own XHR, off the pool).
   await page.evaluate((q) => window.PlaygroundEditor.setText("q", q), svcQ(port));
   const svcOut = await runWithRetry(page, { steps: 60 });
   const svcTable = await page.evaluate(() => Array.from(document.querySelectorAll("#out table tbody tr")).map((r) => r.textContent.replace(/\s+/g, " ").trim()));
+  const limitsOn = await page.evaluate(() => { try { const v = JSON.parse(localStorage.getItem("rete.pg.limits") || "null"); return !v || v.on !== false; } catch (e) { return null; } });
   const info = await page.evaluate(() => window.__reteEngineInfo());
   const settings = await page.evaluate(() => (document.getElementById("threadsInfo") || {}).textContent || "");
   await ctx.close();
-  return { out, info, table, settings, errors, svcOut, svcTable, threadAssets };
+  return { out, info, sharded, limitsOn, table, settings, errors, svcOut, svcTable, threadAssets };
 }
 
 async function main() {
@@ -78,6 +82,11 @@ async function main() {
     t.equal("isolated: the page is cross-origin isolated", iso.info.isolated, true);
     t.equal("isolated: the threaded engine is running", iso.info.running && iso.info.running.variant, "threads");
     t.ok("isolated: more than one thread", iso.info.running && iso.info.running.threads > 1);
+    // The playground ships with limits on, and a visitor who turns threads on still gets the pool.
+    t.equal("isolated: the page's limits are on (the default)", iso.limitsOn, true);
+    t.ok("isolated: the grouped query ran on the pool under the page's limits", iso.sharded > 0, `sharded: ${iso.sharded}`);
+    t.ok("plain: the grouped query did not run on a pool", !plain.sharded, `sharded: ${plain.sharded}`);
+    t.ok("off: the grouped query did not run on a pool", !off.sharded, `sharded: ${off.sharded}`);
     t.ok("isolated: Settings says Threaded", /Threaded/.test(iso.settings), iso.settings.slice(0, 120));
     t.equal("plain: the page is not isolated", plain.info.isolated, false);
     t.ok("plain: a single-thread engine is running", plain.info.running && plain.info.running.variant !== "threads");

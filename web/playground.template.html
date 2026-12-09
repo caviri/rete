@@ -1232,6 +1232,20 @@ RETURN b, b.name LIMIT 25</pre>
         <p class="microcopy">“System” follows your OS preference. The choice is shared with the documentation site.</p>
       </section>
 
+      <!-- Limits: what stops a query that would otherwise take the tab down. -->
+      <section class="rc-section" id="limitsSection">
+        <div class="set-h">Limits</div>
+        <label class="rc-toggle"><input type="checkbox" id="limitsOn" /> <span>Stop a query that runs past a limit</span></label>
+        <p class="microcopy" id="limitsInfo"></p>
+        <div class="rc-line limits-grid">
+          <label class="microcopy">Data fetched, MB <input type="number" id="limitFetchMb" class="rc-num" min="0" step="any" placeholder="none" /></label>
+          <label class="microcopy">Time, seconds <input type="number" id="limitTimeS" class="rc-num" min="0" step="any" placeholder="none" /></label>
+          <label class="microcopy">Rows held in memory <input type="number" id="limitRowsHeld" class="rc-num" min="0" step="1" placeholder="none" /></label>
+          <label class="microcopy">Result rows <input type="number" id="limitResultRows" class="rc-num" min="0" step="1" placeholder="none" /></label>
+        </div>
+        <div class="rc-line"><button id="limitsReset" class="ghost sm" type="button">Back to the defaults</button></div>
+      </section>
+
       <!-- Storage: the honest total of everything this site holds on the device
            (IndexedDB + the Cache API where the AI model weights live), with a
            per-category breakdown and controls that ACTUALLY free it. -->

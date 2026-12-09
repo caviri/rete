@@ -444,6 +444,10 @@ pub(crate) fn sparql_url(
     let budget = super::range_source::query_budget(memory_budget_mb);
     let (mut rete, reader) = open_url_lazy(url, budget)?;
     let total = reader.len();
+    // What the open pulled counts against `--max-fetch-mb` too: it is the command's
+    // total. A small file is fetched whole by the open (up to 8 MiB), so the query
+    // itself would read nothing from the network and no limit could ever stop it.
+    let limits = charge_open(limits, reader.bytes_read())?;
     // SERVICE blocks federate to remote SPARQL endpoints over HTTP, or to
     // `.rete` files (see `ServiceArgs`).
     rete.set_service_client(services.client()?);
@@ -526,6 +530,29 @@ pub(crate) fn why_url(
         total
     );
     Ok(())
+}
+
+/// `limits` for a query that runs after an open that already fetched `opened`
+/// bytes: the fetch limit is what is left, and an open that went past it is the
+/// budget error, as a query that passed it would be.
+pub(crate) fn charge_open(
+    mut limits: rete_core::QueryLimits,
+    opened: u64,
+) -> anyhow::Result<rete_core::QueryLimits> {
+    if let Some(limit) = limits.max_fetch_bytes {
+        if opened > limit {
+            anyhow::bail!(
+                "{}",
+                rete_core::BudgetExceeded {
+                    budget: rete_core::Budget::FetchedBytes,
+                    limit,
+                    reached: opened,
+                }
+            );
+        }
+        limits.max_fetch_bytes = Some(limit - opened);
+    }
+    Ok(limits)
 }
 
 #[cfg(test)]

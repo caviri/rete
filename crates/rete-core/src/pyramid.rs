@@ -110,7 +110,7 @@ impl Graph {
         // Canonical edge order → deterministic accumulation in `from_edges`.
         let mut edge_vec: Vec<(usize, usize, f64)> =
             edges.into_iter().map(|((a, b), w)| (a, b, w)).collect();
-        edge_vec.sort_unstable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        edge_vec.sort_unstable_by_key(|e| (e.0, e.1));
         Graph::from_edges(k, &edge_vec)
     }
 }
