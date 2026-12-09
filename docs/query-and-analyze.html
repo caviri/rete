@@ -594,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -629,7 +630,9 @@ nothing.</p>
 <p>Use the <a href="playground-guide.html">Playground</a> to query without installing anything,
 or choose a <a href="clients.html">language client</a>. The <a href="sparql.html">SPARQL reference</a>
 describes supported syntax and limitations; the <a href="cli.html">CLI reference</a>
-covers query commands and output formats.</p>
+covers query commands and output formats. If you think in property graphs,
+<a href="gql.html">GQL</a> (<code>MATCH (p:Person)-[:knows]-&gt;(f) RETURN …</code>) runs too, translated
+to SPARQL.</p>
 <p>For a specific kind of question:</p>
 <ul>
 <li><a href="geosparql.html">GeoSPARQL</a> filters geometry and time.</li>

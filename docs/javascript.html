@@ -594,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -777,6 +778,13 @@ for (let i = 0; i &lt; keys.length; i += 200) {
 </code></pre>
 <p>Each chunk's rows are term tokens, as in <code>queryRaw</code>. The Claude Desktop
 extension's <code>partition_by</code> does this with checkpoints on disk.</p>
+<h3 id="gql">GQL</h3>
+<p><code>g.gql(q)</code> runs a GQL read query (<code>MATCH … RETURN …</code>) and returns the same
+rows as <code>query()</code>. <code>gqlRows()</code> returns a result handle, and <code>gqlToSparql()</code>
+returns the SPARQL it becomes. Labels, edge labels and properties are looked
+up in the file by local name. See <a href="gql.html">GQL</a>.</p>
+<pre><code class="language-js">g.gql("MATCH (p:Person)-[:knows]-&gt;(f) RETURN p.name AS who, count(f) AS friends");
+</code></pre>
 <h3 id="jelly">Jelly</h3>
 <p>Jelly is a binary RDF format, so it goes in as bytes:
 <code>build(await readFile("data.jelly"), "jelly")</code>. <code>build</code> takes a <code>Uint8Array</code>
@@ -819,6 +827,7 @@ which-level-when table live on the dedicated page:
 <tr><td>Lazy remote open (HTTP Range)</td><td>✅</td><td>Node + browser workers</td></tr>
 <tr><td>OWL 2 QL reasoned queries</td><td>✅</td><td><code>query(q, {reason: true})</code></td></tr>
 <tr><td>Union default graph</td><td>✅</td><td><code>query(q, {unionDefault: true})</code></td></tr>
+<tr><td>GQL read queries</td><td>✅</td><td><code>gql()</code>, <code>gqlRows()</code>, <code>gqlToSparql()</code></td></tr>
 <tr><td>Schema profile, prefix &amp; text search</td><td>✅</td><td>clean IRIs everywhere</td></tr>
 <tr><td>Build from RDF text</td><td>✅</td><td><code>build()</code> — uncompressed, like the playground</td></tr>
 <tr><td>Script-tag single-file build</td><td>✅</td><td><code>dist/rete-graph(.min).js</code>, global <code>rete</code></td></tr>
