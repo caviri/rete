@@ -650,7 +650,7 @@ distance — are covered by a focused set of GeoSPARQL functions; see
 <tr><td><strong>Solution modifiers</strong></td><td><code>DISTINCT</code>, <code>ORDER BY</code> (ASC/DESC), <code>LIMIT</code>, <code>OFFSET</code>, <code>VALUES</code>, <code>BIND</code></td></tr>
 <tr><td><strong>Aggregation</strong></td><td><code>GROUP BY</code>, <code>HAVING</code>, <code>COUNT</code>/<code>SUM</code>/<code>AVG</code>/<code>MIN</code>/<code>MAX</code> (incl. <code>COUNT(DISTINCT …)</code>)</td></tr>
 <tr><td><strong>Datasets</strong></td><td><code>GRAPH &lt;iri&gt;</code> / <code>GRAPH ?g</code>, <code>FROM</code> (RDF-merge default graph), <code>FROM NAMED</code> (scope which graphs <code>GRAPH</code> sees); <code>EXISTS</code>, sub-<code>SELECT</code>s and <code>DESCRIBE</code> honor the active graph. The full-text index (<code>--text-index</code>) speeds up <code>FILTER(CONTAINS(…))</code> only where it covers the query — the default graph, or every graph with <code>--text-index-graphs all</code> — and only over literals: through <code>STR()</code> an IRI's text can match too, so <code>CONTAINS(STR(?o), …)</code> uses the index only where <code>?o</code> is provably a literal (<code>isLiteral(?o)</code>, a test on <code>LANG(?o)</code>/<code>DATATYPE(?o)</code>, or a constant predicate whose objects are all literals); everywhere else the filter scans, with the same rows. Plus an <strong>opt-in, non-standard</strong> <a href="#union-default-graph">union default graph</a> mode for named-graph-heavy files.</td></tr>
-<tr><td><strong>Full-text search</strong></td><td>Jena's <code>text:query</code> property function over the <code>--text-index</code> section: <code>(?s ?score ?literal) text:query (prop "data AND science" 10)</code>, with <code>AND</code>/<code>OR</code>/<code>NOT</code>, phrases and <code>prefix*</code>. See <a href="#text-query">below</a>.</td></tr>
+<tr><td><strong>Full-text search</strong></td><td>Jena's <code>text:query</code> property function over the <code>--text-index</code> postings section: <code>(?s ?score ?literal) text:query (prop "data AND science" 10)</code>, with <code>AND</code>/<code>OR</code>/<code>NOT</code>, phrases and <code>prefix*</code>. See <a href="#text-query">below</a>.</td></tr>
 <tr><td><strong>Output</strong></td><td>SPARQL Results JSON (<code>--json</code>), with correct <code>uri</code>/<code>literal</code>/<code>bnode</code> typing, datatype, and <code>xml:lang</code>; literal values are properly unescaped</td></tr>
 <tr><td><strong>RDF 1.2 and RDF-star</strong></td><td>Triple terms <code>&lt;&lt;( s p o )&gt;&gt;</code>, reifiers <code>&lt;&lt; s p o &gt;&gt;</code> / <code>~ r</code> / <code>{| … |}</code> (SPARQL 1.2 sugar for <code>?r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code>), base directions, <code>LANGDIR</code> / <code>hasLANG</code> / <code>hasLANGDIR</code> / <code>STRLANGDIR</code>, <code>isTRIPLE</code> / <code>TRIPLE</code> / <code>SUBJECT</code> / <code>PREDICATE</code> / <code>OBJECT</code>; RDF-star quoted triples with <code>VERSION "1.1"</code>. See <a href="#rdf-star">below</a>.</td></tr>
 <tr><td><strong>Reasoning (OWL 2 QL)</strong></td><td>Opt-in ontology-mediated answering by <strong>query rewriting</strong> — no materialization: <code>rdfs:subClassOf</code> / <code>subPropertyOf</code> hierarchy + <code>rdfs:domain</code> / <code>range</code> type inference, computed over the raw data. <code>rete sparql … --entail</code>, or the playground <strong>🧠 Reason</strong> toggle. See <a href="#reasoning-owl-2-ql">below</a>.</td></tr>
@@ -1066,39 +1066,60 @@ distinct words is an error asking for a longer prefix; it never covers only some
 of them.</p>
 <h3 id="score">Score</h3>
 <p><code>?score</code> is an <code>xsd:double</code>. For one literal, each query word that matched adds</p>
-<pre><code>idf × tf × (k1 + 1) / (tf + k1)        k1 = 1.2
+<pre><code>idf × tf × (k1 + 1) / (tf + k1 × (1 − b + b × dl / avgdl))        k1 = 1.2, b = 0.75
 </code></pre>
-<p>where <code>tf</code> is how many times the word occurs in the literal, and <code>idf = ln(1 + (N − df + 0.5) / (df + 0.5))</code> with <code>N</code> the number of subjects in the file
-and <code>df</code> the number of subjects whose literals carry the word (the length of its
-posting list). A phrase adds the <code>idf</code> of each of its words times the saturation
-of the phrase's own count; a prefix counts the words it matched, with <code>df</code> the
-subjects it reaches. A subject's score is its best literal's.</p>
-<p>This is BM25 <strong>without length normalisation</strong>, computed from what the index and
-the candidates' literals give. <strong>It is not Lucene's score</strong>, and scores are
-comparable only within one query: do not compare them across queries or files.</p>
+<p>where <code>tf</code> is how many times the word occurs in the literal, <code>dl</code> the literal's
+length in words and <code>avgdl</code> the mean length, and <code>idf = ln(1 + (N − df + 0.5) / (df + 0.5))</code> with <code>N</code> the number of indexed literals and <code>df</code> the number of them
+that carry the word. A <em>literal</em> is a <code>(property, object)</code> pair: the same text
+under two subjects is one literal. A phrase adds the <code>idf</code> of each of its words
+times the saturation of the phrase's own count; a prefix counts the words it
+matched, with <code>df</code> the literals it reaches. A subject's score is its best
+literal's. The index stores <code>tf</code> and a length (exact up to 160 words, then within
+9%) in every hit, and <code>N</code> and the mean length in total and per property, so the
+score needs no literal read. With a property, <code>N</code>, <code>avgdl</code> and <code>df</code> are that
+property's.</p>
+<p>This is BM25, the formula Lucene uses, computed from the index's statistics.
+<strong>It is not Lucene's score</strong>: the analyser, the length encoding and the
+statistics differ, so the numbers differ and so can the order of near-ties. Scores
+are comparable only within one query: do not compare them across queries or
+files. On a file built with <code>--text-index-legacy</code> (the word index of 0.4 to 0.7)
+the score has no length normalisation and counts subjects, as before.</p>
 <p>With <code>?score</code> bound, rows come best first (ties by subject), and a limit keeps
 the top rows. Without it there is no score to rank by: rows come in the file's
 subject order and a limit keeps the first ones.</p>
 <h3 id="how-it-runs">How it runs</h3>
-<p>The index maps a word to the subjects that carry it. It stores no predicate, no
-position and no count, so the query is answered in two steps:</p>
+<p>The index (section kind 12, written by <code>rete build --text-index</code>) maps a word to
+the <strong>literals</strong> that carry it, grouped by property, with the frequency and
+length of the word in each. See <a href="SPEC.html#631-the-postings-index-kind-12">the format</a>.
+A query runs in three steps:</p>
 <ol>
-<li><strong>Candidates</strong> from the posting lists of the query's words (intersections
-and unions of sorted lists; a <code>prefix*</code> is the union of its words).</li>
-<li><strong>Verification</strong>, only when the index alone is not exact: the candidates'
-literals are read and tokenized the way the builder did, and the query is
-matched against each literal. It runs when a property is given, the query has
-<code>AND</code>, <code>NOT</code>, <code>+</code>, <code>-</code> or a phrase, <code>?score</code> or <code>?literal</code> is asked for, or
-the index also holds other graphs. A plain <code>OR</code> of words and prefixes in the
-default graph is answered from the posting lists alone, without reading a
-literal.</li>
+<li><strong>Literals</strong> from the postings of the query's words: a property reads only
+that property's run of each posting, not the others. <code>AND</code>, <code>OR</code>, <code>NOT</code> and
+<code>prefix*</code> are intersections, unions and differences of the sorted literal
+lists, with the scores added.</li>
+<li><strong>Phrases.</strong> A file built with <code>--text-index-positions</code> stores word positions
+in a separate part of each posting, read only for a phrase, so no literal is
+read. Without positions the candidate literals (those that carry every word)
+are read and tokenized the way the builder did, and the phrase is counted in
+each.</li>
+<li><strong>Subjects.</strong> <code>?literal</code> is the literal itself. The subject comes from the
+file's object-leading index (the <code>(property, object)</code> prefix of POS) in the
+graph being evaluated, so the index stores no subject and no graph: a literal
+that is in another graph yields no row here. With <code>?score</code> bound the best
+literals go first and only as many are expanded as <code>limit</code> needs.</li>
 </ol>
 <p>When <code>?s</code> is not bound, <code>text:query</code> runs first and its hits seed the rest of
 the pattern: <code>?s a schema:Organization</code> is looked up once per hit, not scanned.
 When <code>?s</code> is already bound (<code>VALUES</code>, an earlier pattern) the hits are tested
-against it instead of listed. On a lazy or remote file only the queried posting
-lists and the candidates' literals are fetched. Query limits (<code>--max-rows-held</code>,
-<code>--max-fetch-mb</code>, <code>--timeout-s</code>) apply to every step.</p>
+against it instead of listed: with few bound subjects their own literals are
+read. On a lazy or remote file a query fetches the token table, one range per
+queried word (two for a property run past the first 4 KiB of its posting), the
+<code>(property, object)</code> tiles of the subjects it returns, and, for a phrase with no
+stored positions, the candidate literals. Query limits (<code>--max-rows-held</code>,
+<code>--max-fetch-mb</code>, <code>--timeout-s</code>) apply to every step. A file whose index is the
+word index (built before 0.8, or with <code>--text-index-legacy</code>) answers as it
+did: candidate subjects from the posting lists, then verification by reading
+their literals.</p>
 <h3 id="text-query-errors">Errors</h3>
 <p>A <code>text:query</code> that cannot be answered is an error, never zero rows:</p>
 <table><thead><tr><th>Cause</th><th>Message says</th></tr></thead><tbody>
@@ -1112,17 +1133,28 @@ lists and the candidates' literals are fetched. Query limits (<code>--max-rows-h
 predicate-restricted index searches the predicates it covers.</p>
 <h3 id="differences-from-jena">Differences from Jena</h3>
 <table><thead><tr><th></th><th>Jena (Lucene)</th><th>rete</th></tr></thead><tbody>
-<tr><td>analyzer</td><td>configurable per field</td><td>one: lowercased alphanumeric words of 2 or more characters</td></tr>
-<tr><td>score</td><td>Lucene's</td><td>BM25 without length normalisation, <code>xsd:double</code>, per query only</td></tr>
+<tr><td>analyzer</td><td>configurable per field</td><td>one: lowercased alphanumeric words of 2 or more characters; accents folded when the index was built with <code>--text-index-fold-accents</code></td></tr>
+<tr><td>score</td><td>Lucene's BM25</td><td>BM25 with length normalisation (k1 1.2, b 0.75), <code>xsd:double</code>, per query only; the analyser and length encoding differ, so values and near-ties differ</td></tr>
 <tr><td><code>a OR b AND c</code></td><td>Lucene's classic parser makes <code>b</code> and <code>c</code> required</td><td><code>AND</code> binds tighter: <code>a</code> or (<code>b</code> and <code>c</code>)</td></tr>
 <tr><td>fuzzy, boosts, ranges, <code>field:</code>, <code>?</code>, leading wildcards</td><td>yes</td><td>refused by name</td></tr>
-<tr><td>stop words, stemming</td><td>per analyzer</td><td>none: <code>science</code> does not match <code>sciences</code> (use <code>scienc*</code>)</td></tr>
+<tr><td>stop words, stemming</td><td>per analyzer</td><td>none: <code>science</code> does not match <code>sciences</code> (use <code>scienc*</code>); stemming is not planned for the index</td></tr>
 <tr><td>extra result variables (<code>?graph</code>, <code>?prop</code>)</td><td>yes</td><td><code>?score</code> and <code>?literal</code> only</td></tr>
 <tr><td>the query string</td><td>a literal or a variable</td><td>a literal</td></tr>
 <tr><td>a property</td><td>a field of the text index configuration</td><td>any predicate of the file the index covers</td></tr>
 <tr><td>index</td><td>separate Lucene index to configure and keep in step</td><td>a section of the <code>.rete</code> file, built with it</td></tr>
 <tr><td>edited data</td><td>the index follows updates</td><td>an edited view is refused</td></tr>
 </tbody></table>
+<p>The postings index removed three differences the word index had: scores without
+length normalisation, a property checked by reading literals, and phrases that
+needed the literals. The analyser, the score's exact values and the query syntax
+still differ, as the table says. Measured against Jena 6.3 with its Lucene
+text index on 53,596 short claims (<code>aif:claimText</code> of the AIFdb US2016 corpus),
+ten queries, top 20 by score: on the eight queries with a meaningful ranking and
+more than 20 hits the two engines share 14 to 19 of the 20 subjects (16.9 on average),
+and all 6 hits of the one query that has only six. The word index of 0.7 shared
+1 to 17 (7.8 on average) on the same eight.
+A prefix query (<code>gun*</code>) scores every hit alike in Jena,
+so which 20 it returns is arbitrary and the overlap there says nothing.</p>
 <h2 id="union-default-graph">Union default graph (⛁ All graphs)</h2>
 <p>Standard SPARQL scopes a pattern outside <code>GRAPH</code> to the <strong>default graph</strong>, and
 the engine keeps exactly that — the W3C conformance suite runs on it. But many
