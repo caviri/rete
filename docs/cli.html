@@ -2661,7 +2661,11 @@ tiles) rather than the whole index. A range failure mid-query is reported as
 an error, never as silently fewer rows. <code>--memory-budget-mb</code> bounds the
 block, dictionary and tile caches exactly as for <code>rete sparql</code>.
 <code>--union-default-graph</code> is as for <code>rete sparql</code>; on a quad-index file it fetches
-only the tiles the query routes to.</p>
+only the tiles the query routes to. The exception is a small file: one of up to
+8 MiB (<code>RETE_HTTP_WHOLE_MB</code>, <code>0</code> = never) is fetched whole by the open, in two
+requests, and no query on it reads the network again. Those bytes count against
+<code>--max-fetch-mb</code>, so <code>--max-fetch-mb 0</code> stops such a query at once (see
+<a href="sparql.html#limits">Query limits</a>).</p>
 <pre><code class="language-sh">rete sparql-url https://host/data.rete \
   "PREFIX e: &lt;http://ex/&gt; SELECT ?d WHERE { ?d e:dependsOn+ e:log4x }"
 rete sparql-url https://host/data.rete --query-file lookup.rq   # a long query
