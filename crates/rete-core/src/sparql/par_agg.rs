@@ -505,7 +505,8 @@ mod threaded {
     /// Does the plan hold a `SERVICE` block anywhere (sub-selects included)?
     fn has_service(p: &Plan) -> bool {
         match p {
-            Plan::Service { .. } => true,
+            // A `text:query` is evaluated once, whole (it ranks across subjects).
+            Plan::Service { .. } | Plan::TextQuery(_) => true,
             Plan::Join(a, b) | Plan::Union(a, b) | Plan::Minus(a, b) | Plan::LeftJoin(a, b, _) => {
                 has_service(a) || has_service(b)
             }

@@ -35,6 +35,7 @@ distance — are covered by a focused set of GeoSPARQL functions; see
 | **Solution modifiers** | `DISTINCT`, `ORDER BY` (ASC/DESC), `LIMIT`, `OFFSET`, `VALUES`, `BIND` |
 | **Aggregation** | `GROUP BY`, `HAVING`, `COUNT`/`SUM`/`AVG`/`MIN`/`MAX` (incl. `COUNT(DISTINCT …)`) |
 | **Datasets** | `GRAPH <iri>` / `GRAPH ?g`, `FROM` (RDF-merge default graph), `FROM NAMED` (scope which graphs `GRAPH` sees); `EXISTS`, sub-`SELECT`s and `DESCRIBE` honor the active graph. The full-text index (`--text-index`) speeds up `FILTER(CONTAINS(…))` only where it covers the query — the default graph, or every graph with `--text-index-graphs all` — and only over literals: through `STR()` an IRI's text can match too, so `CONTAINS(STR(?o), …)` uses the index only where `?o` is provably a literal (`isLiteral(?o)`, a test on `LANG(?o)`/`DATATYPE(?o)`, or a constant predicate whose objects are all literals); everywhere else the filter scans, with the same rows. Plus an **opt-in, non-standard** [union default graph](#union-default-graph) mode for named-graph-heavy files. |
+| **Full-text search** | Jena's `text:query` property function over the `--text-index` section: `(?s ?score ?literal) text:query (prop "data AND science" 10)`, with `AND`/`OR`/`NOT`, phrases and `prefix*`. See [below](#text-query). |
 | **Output** | SPARQL Results JSON (`--json`), with correct `uri`/`literal`/`bnode` typing, datatype, and `xml:lang`; literal values are properly unescaped |
 | **RDF 1.2 and RDF-star** | Triple terms `<<( s p o )>>`, reifiers `<< s p o >>` / `~ r` / `{\| … \|}` (SPARQL 1.2 sugar for `?r rdf:reifies <<( s p o )>>`), base directions, `LANGDIR` / `hasLANG` / `hasLANGDIR` / `STRLANGDIR`, `isTRIPLE` / `TRIPLE` / `SUBJECT` / `PREDICATE` / `OBJECT`; RDF-star quoted triples with `VERSION "1.1"`. See [below](#rdf-star). |
 | **Reasoning (OWL 2 QL)** | Opt-in ontology-mediated answering by **query rewriting** — no materialization: `rdfs:subClassOf` / `subPropertyOf` hierarchy + `rdfs:domain` / `range` type inference, computed over the raw data. `rete sparql … --entail`, or the playground **🧠 Reason** toggle. See [below](#reasoning-owl-2-ql). |
@@ -440,6 +441,143 @@ the Claude Desktop extension's `partition_by` drives both).
 - Keys are term tokens as the keys query returns them (`<https://…>`,
   `"…"^^<…>`), matched against the dictionary as stored. A variable bound to
   blank nodes cannot be split by: a blank node cannot be named in a chunk.
+
+## Full-text search {#text-query}
+
+`text:query` is Apache Jena's property function, under Jena's IRI
+(`http://jena.apache.org/text#query`), so a Jena query runs as written. It
+searches the file's [text index](cli.html#full-text-index---text-index-and-its-scope)
+(`rete build --text-index`) and joins its hits with the rest of the pattern.
+
+```sparql
+PREFIX schema: <https://schema.org/>
+PREFIX text: <http://jena.apache.org/text#>
+SELECT ?organization ?score WHERE {
+  (?organization ?score) text:query (schema:name "data AND science") .
+  ?organization a schema:Organization .
+} ORDER BY DESC(?score) LIMIT 20
+```
+
+### Forms
+
+| Pattern | Meaning |
+|---|---|
+| `?s text:query "q"` | subjects with a literal that matches `q`, in any predicate the index covers |
+| `?s text:query (schema:name "q")` | only the literals of that property |
+| `?s text:query (schema:name "q" 10)` | at most 10 rows |
+| `?s text:query ("q" 10)` | any property, at most 10 rows |
+| `(?s ?score) text:query …` | also bind the score |
+| `(?s ?score ?literal) text:query …` | also bind the matching literal, one row per matching literal |
+
+The subject can be a constant IRI, which tests that one subject. The query
+string must be a literal (a variable is not supported). The limit is a positive
+integer and counts rows. Anything else in the argument lists is an error that
+names these forms.
+
+A match is a property of **one literal**: `"data AND science"` needs both words
+in the same literal, as in Jena, where each literal is a document. A subject
+matches when one of its literals does.
+
+### Query syntax
+
+| Write | Meaning |
+|---|---|
+| `data science` | either word (the default operator is `OR`, as in Lucene) |
+| `data AND science`, `data OR science` | both, either (`AND`, `OR`, `NOT` in capitals) |
+| `data NOT science`, `data -science` | `data`, without `science` |
+| `+data science` | `data` must match; `science` only adds to the score |
+| `"data science"` | the words next to each other, in that order |
+| `data*` | any word that starts with `data` |
+| `(a OR b) AND c` | parentheses |
+
+Words are lowercased and split on anything that is not a letter or a digit,
+exactly as the index was built, so `Data-Science` is the phrase `"data science"`.
+Words of one character are not in the index and are **ignored**: `a data` is
+`data`. A query with no word left (`"a"`) is an error. `AND` binds tighter than
+the implicit `OR`. A query that is only `NOT` words (`NOT data`, `-data`) is an
+error: it needs a word that must match.
+
+Refused by name, never read as something else: fuzzy and proximity search
+(`~`), boosts (`^`), `field:word` (give the property as the first argument),
+ranges (`[a TO z]`, `{a TO z}`), the `?` wildcard, a leading or inner `*`,
+backslash escapes and `!`, `&&`, `||` (write `NOT`, `AND`, `OR`). Quote text
+that needs one of these characters. A `prefix*` that expands to more than 1,024
+distinct words is an error asking for a longer prefix; it never covers only some
+of them.
+
+### Score
+
+`?score` is an `xsd:double`. For one literal, each query word that matched adds
+
+    idf × tf × (k1 + 1) / (tf + k1)        k1 = 1.2
+
+where `tf` is how many times the word occurs in the literal, and `idf =
+ln(1 + (N − df + 0.5) / (df + 0.5))` with `N` the number of subjects in the file
+and `df` the number of subjects whose literals carry the word (the length of its
+posting list). A phrase adds the `idf` of each of its words times the saturation
+of the phrase's own count; a prefix counts the words it matched, with `df` the
+subjects it reaches. A subject's score is its best literal's.
+
+This is BM25 **without length normalisation**, computed from what the index and
+the candidates' literals give. **It is not Lucene's score**, and scores are
+comparable only within one query: do not compare them across queries or files.
+
+With `?score` bound, rows come best first (ties by subject), and a limit keeps
+the top rows. Without it there is no score to rank by: rows come in the file's
+subject order and a limit keeps the first ones.
+
+### How it runs
+
+The index maps a word to the subjects that carry it. It stores no predicate, no
+position and no count, so the query is answered in two steps:
+
+1. **Candidates** from the posting lists of the query's words (intersections
+   and unions of sorted lists; a `prefix*` is the union of its words).
+2. **Verification**, only when the index alone is not exact: the candidates'
+   literals are read and tokenized the way the builder did, and the query is
+   matched against each literal. It runs when a property is given, the query has
+   `AND`, `NOT`, `+`, `-` or a phrase, `?score` or `?literal` is asked for, or
+   the index also holds other graphs. A plain `OR` of words and prefixes in the
+   default graph is answered from the posting lists alone, without reading a
+   literal.
+
+When `?s` is not bound, `text:query` runs first and its hits seed the rest of
+the pattern: `?s a schema:Organization` is looked up once per hit, not scanned.
+When `?s` is already bound (`VALUES`, an earlier pattern) the hits are tested
+against it instead of listed. On a lazy or remote file only the queried posting
+lists and the candidates' literals are fetched. Query limits (`--max-rows-held`,
+`--max-fetch-mb`, `--timeout-s`) apply to every step.
+
+### Errors {#text-query-errors}
+
+A `text:query` that cannot be answered is an error, never zero rows:
+
+| Cause | Message says |
+|---|---|
+| the file has no text index | build one with `rete build --text-index` |
+| the property is outside the index's scope (`--text-index-include` / `--text-index-exclude`) | which property, and the scope |
+| the pattern runs in a named graph (`GRAPH`, `FROM`) or the union default graph and the index covers only the default graph | rebuild with `--text-index-graphs all` |
+| the file is an edited view (`Rete::with_delta`, `rete local`) | the index was built with the file and cannot see the edits |
+| malformed arguments, unsupported syntax, a query with no word | what is wrong, and the accepted forms |
+
+With `--text-index-graphs all`, `GRAPH <g> { ?s text:query "q" }` and `GRAPH ?g
+{ … }` work, each graph answering from its own literals. Without a property, a
+predicate-restricted index searches the predicates it covers.
+
+### Differences from Jena
+
+| | Jena (Lucene) | rete |
+|---|---|---|
+| analyzer | configurable per field | one: lowercased alphanumeric words of 2 or more characters |
+| score | Lucene's | BM25 without length normalisation, `xsd:double`, per query only |
+| `a OR b AND c` | Lucene's classic parser makes `b` and `c` required | `AND` binds tighter: `a` or (`b` and `c`) |
+| fuzzy, boosts, ranges, `field:`, `?`, leading wildcards | yes | refused by name |
+| stop words, stemming | per analyzer | none: `science` does not match `sciences` (use `scienc*`) |
+| extra result variables (`?graph`, `?prop`) | yes | `?score` and `?literal` only |
+| the query string | a literal or a variable | a literal |
+| a property | a field of the text index configuration | any predicate of the file the index covers |
+| index | separate Lucene index to configure and keep in step | a section of the `.rete` file, built with it |
+| edited data | the index follows updates | an edited view is refused |
 
 ## Union default graph (⛁ All graphs) {#union-default-graph}
 

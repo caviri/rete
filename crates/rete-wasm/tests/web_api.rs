@@ -68,3 +68,28 @@ fn malformed_file_is_a_javascript_error() {
         "bindings must throw Error objects, not strings"
     );
 }
+
+/// `text:query` is SPARQL-level, so the browser engine has it. A file built in
+/// the browser has no text index, and the property function says so (naming the
+/// way to build one) instead of answering no rows.
+#[wasm_bindgen_test]
+fn text_query_without_a_text_index_is_a_named_error() {
+    let bytes = fixture();
+    let graph = Graph::new(&bytes).expect("stable writer output should open");
+    let error = match graph.query(
+        "PREFIX text: <http://jena.apache.org/text#> SELECT ?s WHERE { ?s text:query \"bob\" }",
+        "json",
+    ) {
+        Ok(rows) => panic!("answered instead of failing: {rows}"),
+        Err(error) => error,
+    };
+    assert!(error.is_instance_of::<Error>());
+    let message = error
+        .dyn_into::<Error>()
+        .map(|e| String::from(e.message()))
+        .unwrap_or_default();
+    assert!(
+        message.contains("no text index") && message.contains("--text-index"),
+        "{message}"
+    );
+}

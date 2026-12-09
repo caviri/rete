@@ -650,6 +650,7 @@ distance — are covered by a focused set of GeoSPARQL functions; see
 <tr><td><strong>Solution modifiers</strong></td><td><code>DISTINCT</code>, <code>ORDER BY</code> (ASC/DESC), <code>LIMIT</code>, <code>OFFSET</code>, <code>VALUES</code>, <code>BIND</code></td></tr>
 <tr><td><strong>Aggregation</strong></td><td><code>GROUP BY</code>, <code>HAVING</code>, <code>COUNT</code>/<code>SUM</code>/<code>AVG</code>/<code>MIN</code>/<code>MAX</code> (incl. <code>COUNT(DISTINCT …)</code>)</td></tr>
 <tr><td><strong>Datasets</strong></td><td><code>GRAPH &lt;iri&gt;</code> / <code>GRAPH ?g</code>, <code>FROM</code> (RDF-merge default graph), <code>FROM NAMED</code> (scope which graphs <code>GRAPH</code> sees); <code>EXISTS</code>, sub-<code>SELECT</code>s and <code>DESCRIBE</code> honor the active graph. The full-text index (<code>--text-index</code>) speeds up <code>FILTER(CONTAINS(…))</code> only where it covers the query — the default graph, or every graph with <code>--text-index-graphs all</code> — and only over literals: through <code>STR()</code> an IRI's text can match too, so <code>CONTAINS(STR(?o), …)</code> uses the index only where <code>?o</code> is provably a literal (<code>isLiteral(?o)</code>, a test on <code>LANG(?o)</code>/<code>DATATYPE(?o)</code>, or a constant predicate whose objects are all literals); everywhere else the filter scans, with the same rows. Plus an <strong>opt-in, non-standard</strong> <a href="#union-default-graph">union default graph</a> mode for named-graph-heavy files.</td></tr>
+<tr><td><strong>Full-text search</strong></td><td>Jena's <code>text:query</code> property function over the <code>--text-index</code> section: <code>(?s ?score ?literal) text:query (prop "data AND science" 10)</code>, with <code>AND</code>/<code>OR</code>/<code>NOT</code>, phrases and <code>prefix*</code>. See <a href="#text-query">below</a>.</td></tr>
 <tr><td><strong>Output</strong></td><td>SPARQL Results JSON (<code>--json</code>), with correct <code>uri</code>/<code>literal</code>/<code>bnode</code> typing, datatype, and <code>xml:lang</code>; literal values are properly unescaped</td></tr>
 <tr><td><strong>RDF 1.2 and RDF-star</strong></td><td>Triple terms <code>&lt;&lt;( s p o )&gt;&gt;</code>, reifiers <code>&lt;&lt; s p o &gt;&gt;</code> / <code>~ r</code> / <code>{| … |}</code> (SPARQL 1.2 sugar for <code>?r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code>), base directions, <code>LANGDIR</code> / <code>hasLANG</code> / <code>hasLANGDIR</code> / <code>STRLANGDIR</code>, <code>isTRIPLE</code> / <code>TRIPLE</code> / <code>SUBJECT</code> / <code>PREDICATE</code> / <code>OBJECT</code>; RDF-star quoted triples with <code>VERSION "1.1"</code>. See <a href="#rdf-star">below</a>.</td></tr>
 <tr><td><strong>Reasoning (OWL 2 QL)</strong></td><td>Opt-in ontology-mediated answering by <strong>query rewriting</strong> — no materialization: <code>rdfs:subClassOf</code> / <code>subPropertyOf</code> hierarchy + <code>rdfs:domain</code> / <code>range</code> type inference, computed over the raw data. <code>rete sparql … --entail</code>, or the playground <strong>🧠 Reason</strong> toggle. See <a href="#reasoning-owl-2-ql">below</a>.</td></tr>
@@ -1012,6 +1013,116 @@ finished ones hold enough.</p>
 blank nodes cannot be split by: a blank node cannot be named in a chunk.</p>
 </li>
 </ul>
+<h2 id="text-query">Full-text search</h2>
+<p><code>text:query</code> is Apache Jena's property function, under Jena's IRI
+(<code>http://jena.apache.org/text#query</code>), so a Jena query runs as written. It
+searches the file's <a href="cli.html#full-text-index---text-index-and-its-scope">text index</a>
+(<code>rete build --text-index</code>) and joins its hits with the rest of the pattern.</p>
+<pre><code class="language-sparql">PREFIX schema: &lt;https://schema.org/&gt;
+PREFIX text: &lt;http://jena.apache.org/text#&gt;
+SELECT ?organization ?score WHERE {
+  (?organization ?score) text:query (schema:name "data AND science") .
+  ?organization a schema:Organization .
+} ORDER BY DESC(?score) LIMIT 20
+</code></pre>
+<h3 id="forms">Forms</h3>
+<table><thead><tr><th>Pattern</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>?s text:query "q"</code></td><td>subjects with a literal that matches <code>q</code>, in any predicate the index covers</td></tr>
+<tr><td><code>?s text:query (schema:name "q")</code></td><td>only the literals of that property</td></tr>
+<tr><td><code>?s text:query (schema:name "q" 10)</code></td><td>at most 10 rows</td></tr>
+<tr><td><code>?s text:query ("q" 10)</code></td><td>any property, at most 10 rows</td></tr>
+<tr><td><code>(?s ?score) text:query …</code></td><td>also bind the score</td></tr>
+<tr><td><code>(?s ?score ?literal) text:query …</code></td><td>also bind the matching literal, one row per matching literal</td></tr>
+</tbody></table>
+<p>The subject can be a constant IRI, which tests that one subject. The query
+string must be a literal (a variable is not supported). The limit is a positive
+integer and counts rows. Anything else in the argument lists is an error that
+names these forms.</p>
+<p>A match is a property of <strong>one literal</strong>: <code>"data AND science"</code> needs both words
+in the same literal, as in Jena, where each literal is a document. A subject
+matches when one of its literals does.</p>
+<h3 id="query-syntax">Query syntax</h3>
+<table><thead><tr><th>Write</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>data science</code></td><td>either word (the default operator is <code>OR</code>, as in Lucene)</td></tr>
+<tr><td><code>data AND science</code>, <code>data OR science</code></td><td>both, either (<code>AND</code>, <code>OR</code>, <code>NOT</code> in capitals)</td></tr>
+<tr><td><code>data NOT science</code>, <code>data -science</code></td><td><code>data</code>, without <code>science</code></td></tr>
+<tr><td><code>+data science</code></td><td><code>data</code> must match; <code>science</code> only adds to the score</td></tr>
+<tr><td><code>"data science"</code></td><td>the words next to each other, in that order</td></tr>
+<tr><td><code>data*</code></td><td>any word that starts with <code>data</code></td></tr>
+<tr><td><code>(a OR b) AND c</code></td><td>parentheses</td></tr>
+</tbody></table>
+<p>Words are lowercased and split on anything that is not a letter or a digit,
+exactly as the index was built, so <code>Data-Science</code> is the phrase <code>"data science"</code>.
+Words of one character are not in the index and are <strong>ignored</strong>: <code>a data</code> is
+<code>data</code>. A query with no word left (<code>"a"</code>) is an error. <code>AND</code> binds tighter than
+the implicit <code>OR</code>. A query that is only <code>NOT</code> words (<code>NOT data</code>, <code>-data</code>) is an
+error: it needs a word that must match.</p>
+<p>Refused by name, never read as something else: fuzzy and proximity search
+(<code>~</code>), boosts (<code>^</code>), <code>field:word</code> (give the property as the first argument),
+ranges (<code>[a TO z]</code>, <code>{a TO z}</code>), the <code>?</code> wildcard, a leading or inner <code>*</code>,
+backslash escapes and <code>!</code>, <code>&amp;&amp;</code>, <code>||</code> (write <code>NOT</code>, <code>AND</code>, <code>OR</code>). Quote text
+that needs one of these characters. A <code>prefix*</code> that expands to more than 1,024
+distinct words is an error asking for a longer prefix; it never covers only some
+of them.</p>
+<h3 id="score">Score</h3>
+<p><code>?score</code> is an <code>xsd:double</code>. For one literal, each query word that matched adds</p>
+<pre><code>idf × tf × (k1 + 1) / (tf + k1)        k1 = 1.2
+</code></pre>
+<p>where <code>tf</code> is how many times the word occurs in the literal, and <code>idf = ln(1 + (N − df + 0.5) / (df + 0.5))</code> with <code>N</code> the number of subjects in the file
+and <code>df</code> the number of subjects whose literals carry the word (the length of its
+posting list). A phrase adds the <code>idf</code> of each of its words times the saturation
+of the phrase's own count; a prefix counts the words it matched, with <code>df</code> the
+subjects it reaches. A subject's score is its best literal's.</p>
+<p>This is BM25 <strong>without length normalisation</strong>, computed from what the index and
+the candidates' literals give. <strong>It is not Lucene's score</strong>, and scores are
+comparable only within one query: do not compare them across queries or files.</p>
+<p>With <code>?score</code> bound, rows come best first (ties by subject), and a limit keeps
+the top rows. Without it there is no score to rank by: rows come in the file's
+subject order and a limit keeps the first ones.</p>
+<h3 id="how-it-runs">How it runs</h3>
+<p>The index maps a word to the subjects that carry it. It stores no predicate, no
+position and no count, so the query is answered in two steps:</p>
+<ol>
+<li><strong>Candidates</strong> from the posting lists of the query's words (intersections
+and unions of sorted lists; a <code>prefix*</code> is the union of its words).</li>
+<li><strong>Verification</strong>, only when the index alone is not exact: the candidates'
+literals are read and tokenized the way the builder did, and the query is
+matched against each literal. It runs when a property is given, the query has
+<code>AND</code>, <code>NOT</code>, <code>+</code>, <code>-</code> or a phrase, <code>?score</code> or <code>?literal</code> is asked for, or
+the index also holds other graphs. A plain <code>OR</code> of words and prefixes in the
+default graph is answered from the posting lists alone, without reading a
+literal.</li>
+</ol>
+<p>When <code>?s</code> is not bound, <code>text:query</code> runs first and its hits seed the rest of
+the pattern: <code>?s a schema:Organization</code> is looked up once per hit, not scanned.
+When <code>?s</code> is already bound (<code>VALUES</code>, an earlier pattern) the hits are tested
+against it instead of listed. On a lazy or remote file only the queried posting
+lists and the candidates' literals are fetched. Query limits (<code>--max-rows-held</code>,
+<code>--max-fetch-mb</code>, <code>--timeout-s</code>) apply to every step.</p>
+<h3 id="text-query-errors">Errors</h3>
+<p>A <code>text:query</code> that cannot be answered is an error, never zero rows:</p>
+<table><thead><tr><th>Cause</th><th>Message says</th></tr></thead><tbody>
+<tr><td>the file has no text index</td><td>build one with <code>rete build --text-index</code></td></tr>
+<tr><td>the property is outside the index's scope (<code>--text-index-include</code> / <code>--text-index-exclude</code>)</td><td>which property, and the scope</td></tr>
+<tr><td>the pattern runs in a named graph (<code>GRAPH</code>, <code>FROM</code>) or the union default graph and the index covers only the default graph</td><td>rebuild with <code>--text-index-graphs all</code></td></tr>
+<tr><td>the file is an edited view (<code>Rete::with_delta</code>, <code>rete local</code>)</td><td>the index was built with the file and cannot see the edits</td></tr>
+<tr><td>malformed arguments, unsupported syntax, a query with no word</td><td>what is wrong, and the accepted forms</td></tr>
+</tbody></table>
+<p>With <code>--text-index-graphs all</code>, <code>GRAPH &lt;g&gt; { ?s text:query "q" }</code> and <code>GRAPH ?g { … }</code> work, each graph answering from its own literals. Without a property, a
+predicate-restricted index searches the predicates it covers.</p>
+<h3 id="differences-from-jena">Differences from Jena</h3>
+<table><thead><tr><th></th><th>Jena (Lucene)</th><th>rete</th></tr></thead><tbody>
+<tr><td>analyzer</td><td>configurable per field</td><td>one: lowercased alphanumeric words of 2 or more characters</td></tr>
+<tr><td>score</td><td>Lucene's</td><td>BM25 without length normalisation, <code>xsd:double</code>, per query only</td></tr>
+<tr><td><code>a OR b AND c</code></td><td>Lucene's classic parser makes <code>b</code> and <code>c</code> required</td><td><code>AND</code> binds tighter: <code>a</code> or (<code>b</code> and <code>c</code>)</td></tr>
+<tr><td>fuzzy, boosts, ranges, <code>field:</code>, <code>?</code>, leading wildcards</td><td>yes</td><td>refused by name</td></tr>
+<tr><td>stop words, stemming</td><td>per analyzer</td><td>none: <code>science</code> does not match <code>sciences</code> (use <code>scienc*</code>)</td></tr>
+<tr><td>extra result variables (<code>?graph</code>, <code>?prop</code>)</td><td>yes</td><td><code>?score</code> and <code>?literal</code> only</td></tr>
+<tr><td>the query string</td><td>a literal or a variable</td><td>a literal</td></tr>
+<tr><td>a property</td><td>a field of the text index configuration</td><td>any predicate of the file the index covers</td></tr>
+<tr><td>index</td><td>separate Lucene index to configure and keep in step</td><td>a section of the <code>.rete</code> file, built with it</td></tr>
+<tr><td>edited data</td><td>the index follows updates</td><td>an edited view is refused</td></tr>
+</tbody></table>
 <h2 id="union-default-graph">Union default graph (⛁ All graphs)</h2>
 <p>Standard SPARQL scopes a pattern outside <code>GRAPH</code> to the <strong>default graph</strong>, and
 the engine keeps exactly that — the W3C conformance suite runs on it. But many
