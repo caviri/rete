@@ -655,3 +655,69 @@ fn a_human_label_names_an_opaque_iri() {
         "{s}"
     );
 }
+
+// ------------------------------------------------ three-valued logic, by hand
+
+#[test]
+fn a_missing_property_is_unknown_not_false() {
+    let rete = fixture();
+    // Carol has no age: `NOT (age > 30)` is unknown for her, so she is out,
+    // as in GQL; Bob (28) is in.
+    assert_eq!(
+        col(&rete, "MATCH (p:Person) WHERE NOT p.age > 30 RETURN p.name"),
+        ["\"Bob\""]
+    );
+    // `IS NULL OR …` keeps her.
+    assert_eq!(
+        sorted(col(
+            &rete,
+            "MATCH (p:Person) WHERE p.age IS NULL OR p.age > 30 RETURN p.name"
+        )),
+        ["\"Alice\"", "\"Carol\""]
+    );
+    // An OR across two properties: either may be missing.
+    assert_eq!(
+        sorted(col(
+            &rete,
+            "MATCH (p:Person) WHERE p.age > 30 OR p.name = 'Carol' RETURN p.name"
+        )),
+        ["\"Alice\"", "\"Carol\""]
+    );
+}
+
+#[test]
+fn aggregates_over_nothing_and_over_missing_values() {
+    let rete = fixture();
+    // No match: one row with a zero count, as in GQL.
+    let (_, r) = rows(&rete, "MATCH (p:Person) WHERE p.age > 100 RETURN count(*) AS c");
+    assert_eq!(r.len(), 1);
+    assert!(r[0][0].starts_with("\"0\""), "{r:?}");
+    // count(x) skips NULLs; count(*) does not.
+    let (_, r) = rows(
+        &rete,
+        "MATCH (p:Person) RETURN count(p.age) AS with_age, count(*) AS all",
+    );
+    assert!(r[0][0].starts_with("\"2\"") && r[0][1].starts_with("\"3\""), "{r:?}");
+}
+
+#[test]
+fn distinct_order_offset_and_limit_compose() {
+    let rete = fixture();
+    assert_eq!(
+        col(
+            &rete,
+            "MATCH (p:Person)-[:knows]->(f) RETURN DISTINCT f.name ORDER BY f.name DESC OFFSET 1 LIMIT 1"
+        ),
+        ["\"Bob\""]
+    );
+}
+
+#[test]
+fn a_string_with_a_quote_cannot_break_out_of_the_query() {
+    let rete = fixture();
+    // The text is a literal, not SPARQL: it matches nothing and runs fine.
+    let q = "MATCH (p:Person) WHERE p.name = '\" } UNION { ?s ?p ?o } #' RETURN p";
+    assert!(col(&rete, q).is_empty());
+    let s = gql_to_sparql(&rete, q).unwrap();
+    assert!(s.contains(r#"\" } UNION { ?s ?p ?o } #"#), "{s}");
+}

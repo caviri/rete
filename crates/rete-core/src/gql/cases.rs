@@ -183,7 +183,7 @@ pub(super) fn render() -> String {
         out,
         "{supported} features are supported and {refused} are refused, each by name. \
          Every row is a test: the query shown is translated (and, for a supported feature, run \
-         on a small graph) and a refused one must fail with the words in the last column.\n"
+         on a small graph) and a refused one must fail with an error that names it.\n"
     );
     let mut groups: Vec<&str> = Vec::new();
     for c in CASES {
