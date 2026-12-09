@@ -347,8 +347,11 @@ pub(crate) struct LimitArgs {
     #[arg(long = "max-rows-held", value_name = "ROWS")]
     max_rows_held: Option<u64>,
     /// Stop when the query has fetched more than this many MiB through the range
-    /// reader (a lazy local open, or a remote file). A file opened whole reads
-    /// nothing, so it is not limited by this.
+    /// reader (a lazy local open, or a remote file). A remote file of up to 8 MiB
+    /// is fetched whole by the open, before any query runs: `sparql-url` and
+    /// `federate` count those bytes against this limit (`--max-fetch-mb 0` stops
+    /// at once), `gql` and `edges` on a URL do not. A local file opened whole
+    /// reads nothing and is not limited by this.
     #[arg(long = "max-fetch-mb", value_name = "MIB")]
     max_fetch_mb: Option<u64>,
     /// Stop after this many seconds of evaluation (fractions allowed).

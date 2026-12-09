@@ -99,6 +99,34 @@ impl Delta {
         self.quads.is_empty()
     }
 
+    /// A 128-bit digest of the edits: the same for the same set of edited
+    /// quads and memberships, whatever order they were recorded in. It is
+    /// what tells two deltas over one file apart (see [`Rete::view_id`]).
+    pub fn digest(&self) -> [u8; 16] {
+        // The sum of one hash per edit: independent of the map's order.
+        let mut sum = 0u128;
+        for (q, present) in self.iter() {
+            let mut h = blake3::Hasher::new();
+            for term in [Some(&q.0), Some(&q.1), Some(&q.2), q.3.as_ref()] {
+                match term {
+                    Some(t) => {
+                        h.update(&[1]);
+                        h.update(&(t.len() as u64).to_le_bytes());
+                        h.update(t.as_bytes());
+                    }
+                    None => {
+                        h.update(&[0]);
+                    }
+                }
+            }
+            h.update(&[u8::from(present)]);
+            let mut one = [0u8; 16];
+            one.copy_from_slice(&h.finalize().as_bytes()[..16]);
+            sum = sum.wrapping_add(u128::from_le_bytes(one));
+        }
+        sum.to_le_bytes()
+    }
+
     /// The membership recorded for `quad` (canonical terms), if any.
     pub fn get(&self, quad: &RawQuad) -> Option<bool> {
         self.quads.get(quad).copied()
@@ -142,6 +170,16 @@ impl Rete {
     /// Nothing of the file is read beyond the dictionary lookups of the
     /// edited terms. A delta already attached is replaced. An empty delta
     /// gives the file back as it is.
+    ///
+    /// The view describes itself, not the file. Its header's `quad_count` is
+    /// the file's plus the quads the delta adds, minus those it deletes, and
+    /// `term_count` the file's plus the terms the edits introduce (a term the
+    /// edits leave unused is still counted). The count is exact when every
+    /// edit differs from the file (an added quad the file lacks, a deleted
+    /// one it has), which is how `rete local`'s sidecar stores its rows; a
+    /// delta with other edits is not checked against the file, so its count is
+    /// off by those. The header's `content_hash` stays the file's, since it
+    /// names the file's bytes; [`view_id`](Self::view_id) names the view.
     pub fn with_delta(self, delta: &Delta) -> Result<Rete, OverlayError> {
         let mut rete = self.without_delta();
         if delta.is_empty() {
@@ -206,6 +244,23 @@ impl Rete {
                 Some(name) => named.push((name.to_owned(), adds, dels)),
             }
         }
+        // The view's own size and identity (see the notes on `with_delta`).
+        let present = delta.iter().filter(|&(_, p)| p).count() as u64;
+        let absent = delta.len() as u64 - present;
+        let (file_quads, file_terms) = (rete.header.quad_count, rete.header.term_count);
+        let mut id = blake3::Hasher::new();
+        id.update(b"rete view 1");
+        id.update(&rete.header.content_hash);
+        id.update(&delta.digest());
+        let mut view_id = [0u8; 16];
+        view_id.copy_from_slice(&id.finalize().as_bytes()[..16]);
+        ov.view = Some(FileView {
+            quad_count: file_quads,
+            term_count: file_terms,
+            id: view_id,
+        });
+        rete.header.quad_count = file_quads.saturating_add(present).saturating_sub(absent);
+        rete.header.term_count = file_terms.saturating_add(u64::from(ov.term_count()));
         rete.dict.overlay = Some(Box::new(ov));
         if let Some((adds, dels)) = default {
             let base = Arc::clone(&rete.index);
@@ -225,6 +280,10 @@ impl Rete {
     /// This file without the delta [`with_delta`](Self::with_delta) laid
     /// over it (as it was opened). A file without one is returned as it is.
     pub fn without_delta(mut self) -> Rete {
+        if let Some(view) = self.dict.overlay.as_ref().and_then(|ov| ov.view.as_ref()) {
+            self.header.quad_count = view.quad_count;
+            self.header.term_count = view.term_count;
+        }
         self.dict.overlay = None;
         if let Some(d) = &self.index.delta {
             self.index = Arc::clone(&d.base);
@@ -318,6 +377,22 @@ impl Rete {
                     .is_some_and(|n| d.base_node_of_term(n) == Some(node))
                     || base.graph_at(d, i, false).is_some_and(|(_, gi)| used(gi))
             }),
+        }
+    }
+
+    /// What identifies the graph this handle shows: the file's content hash
+    /// while no delta is laid over it, otherwise a hash of that hash and the
+    /// delta ([`Delta::digest`]). It is a function of the file and the set of
+    /// edits alone, so two handles on the same file and edits agree, in any
+    /// process, and any edit that changes what a query sees changes it. A
+    /// delta that cancels out (edits undone, so the sidecar holds none) is
+    /// the file again, and so is its id. Unlike the header's `content_hash`,
+    /// it is not the hash of any file's bytes: use it as a cache key, never
+    /// to verify a download.
+    pub fn view_id(&self) -> [u8; 16] {
+        match self.dict.overlay.as_ref().and_then(|ov| ov.view.as_ref()) {
+            Some(view) => view.id,
+            None => self.header.content_hash,
         }
     }
 
@@ -492,6 +567,8 @@ pub(crate) struct TermOverlay {
     /// New predicate `P + 1 + k` is `preds[k]`.
     preds: Vec<Box<str>>,
     pred_of: HashMap<Box<str>, u32>,
+    /// The file's size and the view's identity, set once the delta is encoded.
+    view: Option<FileView>,
     /// Added and deleted quads laid over the file.
     pub(crate) adds: usize,
     pub(crate) dels: usize,
@@ -499,6 +576,13 @@ pub(crate) struct TermOverlay {
     /// quad uses any more (found on first use).
     tombstoned: Vec<u32>,
     dead: OnceLock<HashSet<u32>>,
+}
+
+/// What the header said before a delta changed it, and the view's identity.
+struct FileView {
+    quad_count: u64,
+    term_count: u64,
+    id: [u8; 16],
 }
 
 impl TermOverlay {
@@ -708,6 +792,7 @@ impl<'d, 'q> TermBuilder<'d, 'q> {
                 promoted_subjects: HashSet::new(),
                 preds: Vec::new(),
                 pred_of: HashMap::new(),
+                view: None,
                 adds: 0,
                 dels: 0,
                 tombstoned: Vec::new(),

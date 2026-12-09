@@ -736,3 +736,77 @@ fn an_edited_file_is_read_lazily() {
         img.len()
     );
 }
+
+/// A view reports its own size and identity: the count is the file's plus the
+/// additions minus the deletions, in every layout, resident and lazy; the id
+/// follows the set of edits (not their order), and no edits is the file.
+#[test]
+fn a_view_counts_and_names_itself() {
+    for (i, l) in LAYOUTS.iter().enumerate() {
+        let mut rng = Rng(0xC0FFEE + i as u64);
+        let base = base_quads(&mut rng, 120, true);
+        let img = image(base.clone(), *l);
+        for file in opens(&img) {
+            let (quads, terms, hash) = (
+                file.header().quad_count,
+                file.header().term_count,
+                file.header().content_hash,
+            );
+            assert_eq!(file.view_id(), hash, "an unedited file is its own view");
+
+            // Rows that differ from the file, as a sidecar stores them.
+            let (mut d, mut gone, mut added) = (Delta::new(), 0u64, 0u64);
+            for q in base.iter().step_by(7) {
+                d.remove(q.clone());
+                gone += 1;
+            }
+            for k in 0..10 {
+                d.add((iri(&format!("new{k}")), iri("p0"), "\"fresh\"".into(), None));
+                d.add((
+                    iri("new"),
+                    iri("p0"),
+                    iri(&format!("o{k}")),
+                    Some(iri("gNew")),
+                ));
+                added += 2;
+            }
+            let view = file.with_delta(&d).unwrap();
+            assert_eq!(view.header().quad_count, quads + added - gone);
+            assert_eq!(view.header().content_hash, hash, "the file's bytes' hash");
+            assert!(view.header().term_count > terms, "new terms are counted");
+            assert_ne!(view.view_id(), hash);
+            // The count is what a walk of the visible quads finds.
+            let mut walked = 0u64;
+            view.for_each_quad::<()>(&mut |_| {
+                walked += 1;
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(walked, view.header().quad_count);
+
+            // The same edits recorded in another order are the same view.
+            let mut again = Delta::new();
+            let mut all: Vec<_> = d.iter().map(|(q, p)| (q.clone(), p)).collect();
+            all.reverse();
+            for (q, p) in all {
+                again.set(q, p);
+            }
+            let id = view.view_id();
+            let view = view.with_delta(&again).unwrap();
+            assert_eq!(view.view_id(), id);
+            // One more edit is another view; its undo is the first one again.
+            let mut more = again.clone();
+            more.add((iri("extra"), iri("p0"), "\"x\"".into(), None));
+            let view = view.with_delta(&more).unwrap();
+            assert_ne!(view.view_id(), id);
+            assert_eq!(view.header().quad_count, quads + added - gone + 1);
+            let view = view.with_delta(&again).unwrap();
+            assert_eq!(view.view_id(), id);
+            // No edits: the file, with its own header back.
+            let back = view.with_delta(&Delta::new()).unwrap();
+            assert_eq!(back.view_id(), hash);
+            assert_eq!(back.header().quad_count, quads);
+            assert_eq!(back.header().term_count, terms);
+        }
+    }
+}

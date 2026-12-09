@@ -9,7 +9,7 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use rete_cli::{local_error_kind, LocalErrorKind};
 
-use crate::{attach_services, BusyError, Graph};
+use crate::{attach_services, BusyError, EditLimitError, Graph};
 use std::sync::Arc;
 
 /// Map a `LocalGraph` failure to the exception the caller can act on.
@@ -18,6 +18,7 @@ fn local_err(e: anyhow::Error) -> PyErr {
     match local_error_kind(&e) {
         LocalErrorKind::Rejected => PyValueError::new_err(msg),
         LocalErrorKind::Busy => BusyError::new_err(msg),
+        LocalErrorKind::EditLimit => EditLimitError::new_err(msg),
         _ => PyRuntimeError::new_err(msg),
     }
 }

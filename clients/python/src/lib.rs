@@ -135,6 +135,59 @@ pyo3::create_exception!(
     "Another process held the local write lock for the whole 5 s wait; retry."
 );
 
+pyo3::create_exception!(
+    rete_graph,
+    QueryBudgetError,
+    PyValueError,
+    "A query, edge call or federation ran past one of its limits (limits=). \
+     Nothing is returned in part. A ValueError, as the edge calls always raised, \
+     but a class of its own: catch it before ValueError to tell a spent budget \
+     from a query that does not parse. Has .budget (the limits key), .limit and \
+     .reached (seconds for timeout)."
+);
+
+/// A spent budget as [`QueryBudgetError`], carrying which limit, its value and
+/// the amount reached.
+pub(crate) fn budget_err(b: rete_core::BudgetExceeded) -> PyErr {
+    use rete_core::Budget;
+    let (key, scale) = match b.budget {
+        Budget::IntermediateRows => ("max_rows_held", 1.0),
+        Budget::FetchedBytes => ("max_fetch_bytes", 1.0),
+        Budget::ElapsedMs => ("timeout", 0.001),
+        Budget::ResultRows => ("max_result_rows", 1.0),
+    };
+    let err = QueryBudgetError::new_err(b.to_string());
+    Python::attach(|py| {
+        let value = err.value(py);
+        let number = |n: u64| -> Py<PyAny> {
+            if scale == 1.0 {
+                n.into_pyobject(py).map(|o| o.into_any().unbind()).unwrap()
+            } else {
+                (n as f64 * scale)
+                    .into_pyobject(py)
+                    .map(|o| o.into_any().unbind())
+                    .unwrap()
+            }
+        };
+        // Attributes are a convenience: a failure to set one never hides the error.
+        let _ = value.setattr("budget", key);
+        let _ = value.setattr("limit", number(b.limit));
+        let _ = value.setattr("reached", number(b.reached));
+    });
+    err
+}
+
+pyo3::create_exception!(
+    rete_graph,
+    EditLimitError,
+    PyRuntimeError,
+    "The local sidecar holds more edited quads than RETE_LOCAL_MAX_EDITS allows;      compile them with LocalGraph.export() and edit that file."
+);
+
+fn hex16(bytes: &[u8; 16]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn runtime_err<E: std::fmt::Display>(e: E) -> PyErr {
     PyRuntimeError::new_err(e.to_string())
 }
@@ -246,7 +299,12 @@ impl Graph {
     /// queries: `SERVICE <iri> { … }` is then answered by that graph, joined
     /// on terms (the two files' dictionaries differ), with no server. See
     /// `register_service`.
-    #[pyo3(signature = (query, *, reason=false, union_default_graph=false, services=None, quoted_triple_syntax=""))]
+    ///
+    /// `max_rows_held`, `max_fetch_bytes`, `timeout` (seconds) and
+    /// `max_result_rows` bound the query as the edge calls' `limits` do; one
+    /// run past stops it with `QueryBudgetError` and returns nothing in part.
+    #[pyo3(signature = (query, *, reason=false, union_default_graph=false, services=None, quoted_triple_syntax="", max_rows_held=None, max_fetch_bytes=None, timeout=None, max_result_rows=None))]
+    #[allow(clippy::too_many_arguments)]
     fn query(
         &self,
         py: Python<'_>,
@@ -255,6 +313,10 @@ impl Graph {
         union_default_graph: bool,
         services: Option<std::collections::HashMap<String, Py<Graph>>>,
         quoted_triple_syntax: &str,
+        max_rows_held: Option<u64>,
+        max_fetch_bytes: Option<u64>,
+        timeout: Option<f64>,
+        max_result_rows: Option<u64>,
     ) -> PyResult<String> {
         let surface = quoted_triple_surface(quoted_triple_syntax)?;
         for (iri, g) in services.into_iter().flatten() {
@@ -269,11 +331,14 @@ impl Graph {
                     reason,
                     union_default_graph,
                     quoted_triple_syntax: surface,
-                    ..QueryOpts::default()
+                    limits: edges::limits(max_rows_held, max_fetch_bytes, timeout, max_result_rows),
                 };
                 eval_query_with_warnings(&self.rete, query, opts)
             })
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            .map_err(|e| match e {
+                rete_core::SparqlError::Budget(b) => budget_err(b),
+                e => PyValueError::new_err(e.to_string()),
+            })?;
         self.incomplete_guard()?;
         let mut extra = format!(r#","schemaVersion":{JSON_SCHEMA_VERSION}"#);
         // FILTER type errors (CONTAINS on an IRI, …): an optional member, only
@@ -347,15 +412,20 @@ impl Graph {
     }
 
     /// Header summary as JSON:
-    /// `{"quads": N, "terms": N, "pyramidLevels": N, "namedGraphs": N}`.
+    /// `{"quads": N, "terms": N, "pyramidLevels": N, "namedGraphs": N,
+    /// "contentHash": "…", "viewId": "…"}`. On a local snapshot with edits
+    /// `quads` and `terms` count the edited view, `contentHash` is still the
+    /// base file's and `viewId` names the view.
     fn info(&self) -> String {
         let h = self.rete.header();
         format!(
-            r#"{{"schemaVersion":{JSON_SCHEMA_VERSION},"quads":{},"terms":{},"pyramidLevels":{},"namedGraphs":{}}}"#,
+            r#"{{"schemaVersion":{JSON_SCHEMA_VERSION},"quads":{},"terms":{},"pyramidLevels":{},"namedGraphs":{},"contentHash":"{}","viewId":"{}"}}"#,
             h.quad_count,
             h.term_count,
             h.pyramid_levels,
-            self.rete.graph_names().len()
+            self.rete.graph_names().len(),
+            hex16(&h.content_hash),
+            hex16(&self.rete.view_id()),
         )
     }
 
@@ -419,14 +489,18 @@ impl Graph {
         )
     }
 
-    /// The file's content hash (blake3-16, hex) — a stable cache key.
+    /// The hash of the file's bytes (blake3-16, hex). A local snapshot with
+    /// edits still answers with its base file's: the edits are not bytes of
+    /// any file. Key a cache on [`view_id`](Self::view_id).
     fn content_hash(&self) -> String {
-        self.rete
-            .header()
-            .content_hash
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
+        hex16(&self.rete.header().content_hash)
+    }
+
+    /// What identifies the graph this handle shows (32 hex digits): the
+    /// content hash for a file, and for a local snapshot with edits a hash of
+    /// the base's content hash and the committed edits. See `Rete::view_id`.
+    fn view_id(&self) -> String {
+        hex16(&self.rete.view_id())
     }
 
     /// The embedded Dataset Card JSON, or `None` when the file carries none.
@@ -1213,7 +1287,7 @@ fn build_dataset(
 /// that account and in errors. A query whose ORDER BY, LIMIT or aggregates cannot
 /// be merged across sources is refused (a `ValueError`).
 #[pyfunction]
-#[pyo3(signature = (graphs, names, query, *, route=true, disjoint=false, union_default_graph=false, quoted_triple_syntax=""))]
+#[pyo3(signature = (graphs, names, query, *, route=true, disjoint=false, union_default_graph=false, quoted_triple_syntax="", max_rows_held=None, max_fetch_bytes=None, timeout=None, max_result_rows=None))]
 #[allow(clippy::too_many_arguments)]
 fn federate(
     py: Python<'_>,
@@ -1224,6 +1298,10 @@ fn federate(
     disjoint: bool,
     union_default_graph: bool,
     quoted_triple_syntax: &str,
+    max_rows_held: Option<u64>,
+    max_fetch_bytes: Option<u64>,
+    timeout: Option<f64>,
+    max_result_rows: Option<u64>,
 ) -> PyResult<String> {
     let surface = quoted_triple_surface(quoted_triple_syntax)?;
     if graphs.len() != names.len() {
@@ -1247,6 +1325,8 @@ fn federate(
                 query: QueryOpts {
                     union_default_graph,
                     quoted_triple_syntax: surface,
+                    // The limits bound the federation as a whole.
+                    limits: edges::limits(max_rows_held, max_fetch_bytes, timeout, max_result_rows),
                     ..QueryOpts::default()
                 },
             };
@@ -1257,9 +1337,7 @@ fn federate(
         .map_err(|e| match e {
             rete_core::FederateError::Query(_) => PyValueError::new_err(e.to_string()),
             rete_core::FederateError::Source { .. } => PyRuntimeError::new_err(e.to_string()),
-            // Python sets no limits yet; were one set, it is the caller's own
-            // budget run past, which `Graph.query` raises as a `ValueError` too.
-            rete_core::FederateError::Budget(_) => PyValueError::new_err(e.to_string()),
+            rete_core::FederateError::Budget(b) => budget_err(b),
         })?;
     for g in &graphs {
         g.incomplete_guard()?;
@@ -1291,6 +1369,8 @@ fn _rete(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<edges::CsrHandle>()?;
     m.add_class::<edges::EdgeStream>()?;
     m.add("BusyError", m.py().get_type::<BusyError>())?;
+    m.add("EditLimitError", m.py().get_type::<EditLimitError>())?;
+    m.add("QueryBudgetError", m.py().get_type::<QueryBudgetError>())?;
     #[cfg(not(target_os = "emscripten"))]
     m.add_class::<local::LocalGraph>()?;
     m.add_function(wrap_pyfunction!(open_path, m)?)?;

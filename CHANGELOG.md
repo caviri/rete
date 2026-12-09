@@ -7,75 +7,38 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **Query limits: a query that would exhaust memory or run on stops with a named error.** Four budgets, none set by default: the rows one intermediate relation holds (`--max-rows-held`), the bytes fetched through the range reader (`--max-fetch-mb`), seconds of evaluation (`--timeout-s`) and the rows of the answer (`--max-result-rows`). They are flags of `rete sparql`, `sparql-url`, `gql` and `edges`, and of `rete federate`, where they bound the federation as a whole; in Rust they are `QueryLimits` in `QueryOpts::limits` (`rete_core::guard`). A query that runs past one stops with `query budget exceeded: intermediate rows 1,048,576 > limit 100,000` (`SparqlError::Budget`), exits 1 and returns nothing in part. The checks run at operator boundaries and every thousand or so rows, so the amount reached can be a little past the limit. See [Query limits](docs/sparql.md#limits).
+  - **Bytes fetched** are counted through the range reader, with a block cache or without one, for every file generation: readers say whether they count (`RangeReader::counts_fetches`), the HTTP reader counts its own requests, the block cache counts what its inner reader does not, and the lazy open counts for any other. A table-driven test runs the three generations (0x05, 0x06, current) through five reader stacks. A remote file of up to 8 MiB is fetched whole by the open, so on `rete sparql-url` and `rete federate` the open's bytes count against the flag (`--max-fetch-mb 0` stops at once, naming the bytes); `gql` and `edges` on a URL count only what the query fetches after the open.
+  - **Rows held** are counted on the streamed-rows path too (`query_rows_stream`, `queryRows({ onRows })`, `eval_select_rows_streaming`).
+  - **Threads.** A grouped query keeps its threads under limits. Each worker (a scoped thread natively, a pool worker in the threaded browser engine) works for the query's limits: the bytes fetched are one count, the rows held are the sum over the threads, every thread reads the clock, and a limit spent on any of them is marked (a worker never unwinds, so nothing crosses a thread boundary) and stops all of them with the one named error, never a partial answer. A query under a memory guard (`rete card --memory-budget-mb`) still runs on one thread. The checks count per thread, not on one shared atomic. The threads gate tier runs its corpus with limits armed on both engines and spends each limit on the pool. See [Parallelism in the browser](docs/parallel-browser.md#limits-and-threads).
+  - **Browser, Node client and Pyodide.** The limits (`maxRowsHeld`, `maxFetchBytes`, `timeoutMs`, `maxResultRows`) work on `wasm32`, which cannot unwind. A check that finds a budget spent marks the query stopped; every index scan then yields nothing, every loop that builds rows ends, the reader sends no further request, and the boundary returns the same `query budget exceeded: …` error instead of a partial answer. The unlimited path is unchanged within noise (a three-pattern join and a grouped `COUNT` over 5 M triples, native and wasm, median of five). A time limit needs a clock: the browser build installs one, and Rust callers on `wasm32-unknown-unknown` call `rete_core::guard::set_clock`. `rete-wasm` takes the limits as the last argument of `query_opts`, `query_rows`, `query_rows_stream`, `query_partition` and `node_terms`, and as a `"limits"` member of the options of the edge calls; they throw a `BudgetExceededError` with `budget`, `limit` and `reached`. The JavaScript client takes `limits: { maxRowsHeld, maxFetchBytes, timeoutMs, maxResultRows }` on `query`, `queryRaw`, `queryRows`, `edges`, `edgeChunks`, `csr`, `queryEdges` and `nodeTerms`, and exports `BudgetExceededError`. The limit state is atomics behind an `Arc` (`rete_core::guard::LimitHandle`), sound for the rayon workers of the `threads` build. See [Limits in the browser](docs/browser.md#limits).
+  - **Playground.** Settings, Limits: on by default (512 MB fetched, 5,000,000 rows held, 1,000,000 result rows, no time limit; each can be set or emptied, or all turned off): the numbers cover every example of a 323-example sample of the catalog with room. A stopped query says which limit it was, what it reached and how to raise it; the page and the worker carry on. The editor, the Cypher tab, federated sources and the WebMCP tools (`run_sparql`, `get_settings`, `set_settings`) all honour them. The new gate check `check_query_limits` trips each one on an in-memory graph and on a lazy local file under both engines.
+  - **Python.** `limits={"max_rows_held", "max_fetch_bytes", "timeout", "max_result_rows"}` (`timeout` in seconds) on `Graph.query`, `query_raw`, `query_df`, `gql`, `gql_df`, `LocalGraph.query*` and `rete.federate`, as the edge calls already took. A spent budget raises `rete.QueryBudgetError`, a `ValueError` of its own with `budget`, `limit` and `reached`, so it can be told from a query that does not parse; the edge calls raise it too. See [Python](docs/python.md#limits).
+
+- **`rete local`: edit a `.rete` file without changing it.** `rete local update <base> '<SPARQL Update>'` commits one update request, `rete local query <base> '<SPARQL>'` (`--json`) reads the base with every committed edit, and `rete local snapshot <base> -o <new.rete>` writes the current dataset as a standalone file. `update` and `query` also take `--query-file PATH` (`-` for standard input) and `--quoted-triple-syntax`. The base is never modified. The edits go to a SQLite database in WAL mode beside it (`<base>.sqlite`, with SQLite's `-wal` and `-shm`) that holds only the quads that differ from the base and is pinned to the base's content hash, so a replaced base is refused by name. Any number of processes can read and write at once without losing an update: a request is one durable transaction (all its operations or none), and the writer takes SQLite's write lock before it reads the `WHERE` of a `DELETE`/`INSERT`, so concurrent read-modify-write requests do not lose updates. A lock held for the whole 5 s wait is an error to retry. `LOAD` and `USING` are refused by name. See [direct-open local editing](crates/rete-cli/README.md#direct-open-local-editing).
+  - **Reads without loading.** A query reads the base as `rete sparql` reads a file (lazily by range above 1 MiB) with the edits laid over it (`Rete::with_delta` in `rete-core`), so only the edits are held in memory, about 0.4 to 0.6 KiB per edited quad. With 1,000 edits a point query takes 0.01 s and 18 MB at 1 M triples and 0.03 s and 40 MB at 10 M, and a one-quad insert 0.01 s. An earlier design that loaded every quad and rebuilt an image for each query and write took 4 s and 560 MB at 1 M triples and 11 to 18 s and 1.6 GB at 3 M, and could not edit a 10 M base in 4 GiB. `INSERT DATA` and `DELETE DATA` look up only the quads they touch. A query over an edited base runs on one thread and without the file's sorted-range shortcuts, so a full `COUNT(*)` at 10 M triples takes 1.0 s instead of 0.10 s; `rete sparql` and every reader of a file without edits answer as before, in the same time. The sidecar layout is 2; one written by an earlier build (layout 1) is refused by name.
+  - **Edit limit.** `RETE_LOCAL_MAX_EDITS` (default 2,000,000) bounds the edited quads a query or a write holds. Past it the error names `rete local snapshot`, which does not hold them: it streams the edited graph into the memory-bounded builder (52 s and 1.5 GB at 10 M triples) and writes a new file with query indexes, without the card, text index or pyramid, never over an existing path. Without edits it copies the base.
+  - **A snapshot describes the edited view, not the base.** Its statement count is exact (the base's plus the quads the edits add, minus those they delete), and `view_id` names it: a hash of the base's content hash and the committed edits (`Rete::view_id`; `Graph.view_id()` in Python, and `contentHash` and `viewId` in `Graph.info()`). It changes whenever an edit changes what a query sees, is the same in every process that sees the same edits, and is the base's own hash again once the edits cancel out. `content_hash()` stays the hash of the base file's bytes, since the edits are not bytes of any file; key caches on `view_id`.
+  - **Rust.** `rete_cli::LocalGraph` (`open`, `update`, `update_receipt` with the inserted and deleted counts, `query`, `snapshot`, `export`) is the code behind the command. `local_error_kind` tells `Rejected` (a bad request), `Busy` (retry), `EditLimit` (retrying cannot help) and `Other`. `rete-cli` has a `jemalloc` feature, on by default, so a library user can leave the allocator out.
+  - **Python.** `rete.open_local(path)` returns a `LocalGraph` with `update()` (an `UpdateReceipt` of inserted and deleted quads), `query()`, `query_raw()`, `query_df()`, `snapshot()` (an ordinary read-only `Graph`) and `export()`. A bad update is a `ValueError` and commits nothing; a lock held for the whole wait is `rete.BusyError` and the edit limit is `rete.EditLimitError`, both `RuntimeError` subclasses; anything else (a replaced base, I/O) is a `RuntimeError`. Not available in the Pyodide wheels. The wheel grows by about 1.5 MB (bundled SQLite and the CLI library).
+  - **rete-server.** With `RETE_ALLOW_UPDATES=1` and a token, `POST /sparql/<dataset>` takes a SPARQL Update (`application/sparql-update` or `update=`) for local files only; with no token it answers 403. It answers 204 with `X-Rete-Inserted` and `X-Rete-Deleted`, 400 for a bad update, 503 with `Retry-After` for a busy file, 409 for a replaced base and 507 with `X-Rete-Error: edit-limit` for the edit limit (a read of a sidecar past the limit answers 507 too).
+
+- **`rete.federate` for Python, and federation in `rete-core`.** The routing and
+  merge of `rete federate` moved into `rete_core::federate`, so every client can
+  use them; Python gets `rete.federate(sources, query)` over open graphs, paths
+  or URLs, with the same modifier rules as the CLI (`disjoint=` for `COUNT` and
+  `SUM`). `rete federate` now takes `--max-rows-held`, `--max-fetch-mb`,
+  `--timeout-s` and `--max-result-rows`, which bound the federation as a whole
+  (one deadline and one fetch budget across the sources; see Query limits),
+  and Python's `rete.federate` takes `limits=`. A federated ASK
+  or CONSTRUCT whose sources are all pruned now answers false or no triples
+  instead of an empty SELECT.
+
 - **GQL read queries.** GQL (ISO/IEC 39075) `MATCH … RETURN …` is translated to SPARQL and run by the same engine, with the same options and limits: `rete gql <file-or-url> "<query>"` (`--to-sparql` or `--explain` prints the translation), `gql()` / `gql_df()` / `gql_to_sparql()` in Python, `gql()` / `gqlRows()` / `gqlToSparql()` in JavaScript, `rete_gql()` / `rete_gql_to_sparql()` in R, `gql()` / `gqlToSparql()` in Java, the `gql_query` tool of the Claude Desktop extension, `POST /api/gql` and a `gql_query` MCP tool on rete-server, a GQL tab in the playground next to Cypher (names and examples from the dataset's schema, the SPARQL it ran, a link and History that bring the query back, a `run_gql` WebMCP tool), and `rete_core::{gql_to_sparql, eval_gql}`. It reads `MATCH`, `OPTIONAL MATCH`, `LET`, `FILTER`, label expressions, quantified edges (`{m,n}`, `+`, `*`), aggregates with `GROUP BY`, `ORDER BY`, `OFFSET`/`LIMIT`, `UNION` and `USE <graph>`. Bare names are looked up in the file, by the IRI's local name. Writes, path variables, `SHORTEST`, edge properties, `WITH`, `CASE` and `EXISTS` are refused by name. `docs/gql.md` has a feature table generated from the tests and the list of where rete's reading differs from the standard.
-- **Query limits work in the browser, the Node client and Pyodide.** The four limits of `rete sparql` (`maxRowsHeld`, `maxFetchBytes`, `timeoutMs`, `maxResultRows`) used to be refused on `wasm32`, which cannot unwind. A check that finds a budget spent now marks the query stopped; every index scan then yields nothing, every loop that builds rows ends, the reader sends no further request, and the boundary returns the same `query budget exceeded: …` error instead of a partial answer. The unlimited path is unchanged within noise (a three-pattern join and a grouped `COUNT` over 5 M triples, native and wasm, median of five). `rete-wasm` takes the limits as the last argument of `query_opts`, `query_rows`, `query_rows_stream`, `query_partition` and `node_terms`, and as a `"limits"` member of the options of the edge calls; they throw a `BudgetExceededError` with `budget`, `limit` and `reached`. The JavaScript client takes `limits: { maxRowsHeld, maxFetchBytes, timeoutMs, maxResultRows }` on `query`, `queryRaw`, `queryRows`, `edges`, `edgeChunks`, `csr`, `queryEdges` and `nodeTerms`, and exports `BudgetExceededError`. The limit state is atomics behind an `Arc` (`rete_core::guard::LimitHandle`), sound for the rayon workers of the `threads` build. See [Limits in the browser](docs/browser.md#limits).
-- **Playground: Settings → Limits.** On by default (512 MB fetched, 5,000,000 rows held, 1,000,000 result rows, no time limit; each can be set or emptied, or all turned off): the numbers cover every example of a 323-example sample of the catalog with room. A stopped query says which limit it was, what it reached and how to raise it; the page and the worker carry on. The editor, the Cypher tab, federated sources and the WebMCP tools (`run_sparql`, `get_settings`, `set_settings`) all honour them. The new gate check `check_query_limits` trips each one on an in-memory graph and on a lazy local file under both engines.
 
-- **A multi-threaded browser engine, opt-in, with a fallback.** A second build of
-  the engine (`docs/rete_wasm_threads.js`, `_bg.wasm`, `_worker.js`; built by
-  `scripts/build_wasm_threads.sh`, which `scripts/build_wasm.sh` runs with the others) runs
-  grouped queries (`GROUP BY` and the aggregates) and batch reach on a pool of Web Workers
-  over one shared memory. It is off by default: the playground uses it only when Settings,
-  Threads asks for it on a cross-origin isolated page, and says which engine runs and why;
-  the default page never requests a threaded file and stays single-threaded and
-  `file://`-able. The JS client takes `init({ threads })` in a Web Worker and reports
-  `engineInfo()`; the npm package does not carry the threaded files. A local `File`, the
-  dictionary decode and a query with a `SERVICE` block never fan out. Needs the pinned nightly
-  (`scripts/wasm_nightly_pin.sh`) and a page served with COOP and COEP; Node is not
-  supported. It has its own small-block allocator (`crates/rete-wasm/src/slot_alloc.rs`):
-  with the system allocator's single lock a second thread made a grouped scan slower, not
-  faster (`COUNT` per group over 5 million triples, in memory: 124 ms on one thread, 219 on
-  two, 812 on four); with it the same query takes 100, 45 and 51 ms, and over HTTP a grouped
-  query is 20 to 35 percent faster on two threads (memory peaks about a quarter higher). A new gate tier,
-  `bash tests/gate/gate.sh --threads`, checks that both engines return identical results,
-  `SERVICE` (an endpoint and a second `.rete`), streamed rows and Cypher included.
-  See [Parallelism in the browser](docs/parallel-browser.md).
-- **A grouped query keeps its threads under query limits.** A query with limits used to run on
-  the calling thread, so the playground, which now ships with limits on, would have given a
-  visitor who turned Threads on no parallelism at all. Now each worker (a scoped thread
-  natively, a pool worker in the threaded browser engine) works for the query's limits: the
-  bytes fetched are one count, the rows held are the sum over the threads, every thread
-  reads the clock, and a limit spent on any of them is marked (a worker never unwinds, so
-  nothing crosses a thread boundary) and stops all of them with the one named error, never a
-  partial answer. A query under a memory guard (`rete card --memory-budget-mb`) still runs
-  on one thread. The limit checks count per thread now, not on one shared atomic. The threads
-  gate tier runs its corpus with limits armed on both engines and spends each limit on the
-  pool. See [Parallelism in the browser](docs/parallel-browser.md#limits-and-threads).
 - **The graph as integers: an id-level edge projection.** `rete_core::edges`, `rete edges`, `Graph.edges / edge_chunks / csr / query_edges / node_terms` in Python (numpy views over the engine's bytes, optional Arrow) and the same in the JS client and `rete-wasm` (`Uint32Array` copies) read a graph's edges as integer columns straight from the index, with no term decoded: every triple whose object is a node, optionally only some predicates, in the default graph, a named graph, several, or the union. Nodes come back dense (`0..n`, with the map to the file's ids) or as the file's own ids; `node_terms` decodes only the ids asked for. Any SELECT can give its node variables as id columns, with an unbound, literal or computed cell an error, a sentinel or a dropped row. A CSR (forward or reverse) is built from the sorted index with no comparison sort when it gives the rows in order. Chunked reads keep one chunk in memory; the native query budgets apply. `rete edges` writes csv, raw `uint32` or `.npy`. No format change. See [The graph as integers](docs/edges.md).
+
 - **`rete manifest` version 2: several writers can publish to one graph, on disk or in an S3-compatible bucket.** The manifest file becomes a small head that names an immutable revision (parent, generation, request id and the pinned segment log); a write stages its segments and the candidate revision at content-addressed keys, then replaces the head only if it is still the one it read (a lock and an atomic rename on local disk; `If-None-Match: *` then `If-Match` against R2, S3, MinIO or RustFS, signed with SigV4, no SDK). A write is **committed**, **already committed** (a retry with the same `--request-id` returns the first receipt, even after other commits or a compaction; the same id for a different operation is an error), or a **conflict** (`--expected-revision`); exit status 0, 10 and 11. Insert-only batches are rebased over inserts and compactions within `--retries`; deletes, replacements and anything unknown conflict; blank nodes of a batch stay scoped to it. Compaction is pinned to one revision and starts over if the head moves. Version 1 stays readable and writable; `rete manifest migrate` upgrades in place and an older `rete` refuses the result. `status` and `query` take `--revision`. See [concurrent writers](docs/manifest.md#concurrent-writers-version-2).
-
-- **SPARQL 1.2 functions.** `LANGDIR`, `STRLANGDIR`, `hasLANG` and `hasLANGDIR`.
-  String functions keep a base direction on their result, and two strings are
-  compatible only when language and direction agree. `VERSION "1.2"` may follow
-  the `PREFIX` lines (SPARQL 1.2's prologue), as `VERSION "1.1"` may.
-
-- **SPARQL 1.2 reifiers: `<< s p o ~ ?r >>`, `s p o ~ ?r` and `s p o {| … |}`.** They
-  read as the SPARQL 1.2 sugar for `?r rdf:reifies <<( s p o )>>`; the grammar is
-  the SPARQL 1.2 one (`spargebra` 0.4, `sparql-12`), used as a front end to the
-  existing parser, in queries and in SPARQL Update (`INSERT DATA`, templates;
-  `rete_core::parse_update`). They were refused by name before.
-
-- **RDF/XML 1.2 input** (`oxrdfxml` 0.2): `rdf:parseType="Triple"`, `its:dir`,
-  `rdf:version` and `rdf:annotation`. A build without the `rdf12-turtle` feature
-  still reads RDF/XML 1.1 only.
-
-- **`quoted_triple_syntax` on queries.** `--quoted-triple-syntax rdf12|rdf-star` on
-  `rete sparql`, `sparql-url`, `federate`, `serve` and `local query|update`;
-  `QueryOpts::quoted_triple_syntax` in Rust; `quoted_triple_syntax=` on
-  `Graph.query`, `query_raw`, `query_df`, `federate` and `LocalGraph.update` in
-  Python. `VERSION "1.2"` / `VERSION "1.1"` in the query says the same, and is the
-  way in the browser, R, Java and the other clients.
-- **`rete validate` runs in bounded memory, on inputs of any size.** It used to
-  hold every statement as four Strings (about 220 bytes each, 2.1 GB at 10 M
-  statements, killed in 4 GiB at 50 M). It now reads once and keeps counters:
-  peak RSS is about 10 MB from 1 M to 50 M statements, N-Triples, Turtle or
-  gzip. The one count that needs state, the distinct named graphs, stays exact:
-  it is held in a set that spills to an external sort past `--memory-budget-mb`
-  (default 512; `--tmp-dir` for the spill). `--progress` works as on `build`.
-  The report, the warnings and the errors are unchanged. JSON-LD and YAML-LD
-  documents are still expanded whole.
-
-- **A memory-bounded build can be stopped and resumed.** `rete build --memory-budget-mb N` with an output file keeps its spill and a `state.json` of checkpoints (each sealed chunk, the merge, the remap, each permutation, the quad, text, label and card stages); SIGTERM/SIGINT or any error stops it with exit code 75 and prints the command that continues it. `--resume` continues and writes the same bytes as an uninterrupted build (apart from the build record); `--discard-spill` starts over; `--no-checkpoint` keeps the old behaviour. A changed input, option or state version is refused, naming the field. On 20 M triples at 512 MiB checkpointing took 126 s against 114 s and the spill peak was 494 MiB against 457 MiB. A stop inside the remap or the final write repeats that stage; inside the dictionary merge it loses at most two minutes of merging. See [the CLI reference](docs/cli.md).
 
 - **`SERVICE <file.rete> { … }`: join two files in one query, no server.** An
   IRI whose first bytes are the `RETE` magic number is opened lazily (HTTP
@@ -105,31 +68,59 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   `SERVICE` read apart from the dataset (`RemoteGraph.stats()` gains
   `serviceBytes` and `serviceRequests`).
 
-- **Direct-open local editing from Python, and over HTTP in `rete-server`.**
-  `rete.open_local(path)` returns a `LocalGraph` with `update()` (an
-  `UpdateReceipt` of inserted and deleted quads), `query()` / `query_raw()` /
-  `query_df()`, `snapshot()` (an ordinary read-only `Graph`) and `export()`. It
-  is the code behind `rete local`, bound unchanged: the base file is never
-  modified, the edits live in the same `<file>.sqlite`, and Python, the CLI and
-  Rust programs can edit one file at once without losing updates. A bad update
-  is a `ValueError`; a lock held for the whole 5 s wait is the new
-  `rete.BusyError` (a `RuntimeError`). Not available in the Pyodide wheels. In
-  Rust, `LocalGraph::update_receipt` and `local_error_kind` are new, and
-  `rete-cli` has a `jemalloc` feature (on by default) so a library user can
-  leave the allocator out. `rete-server` accepts `POST /sparql/<dataset>`
-  updates (`application/sparql-update` or `update=`) for local files only,
-  when started with `RETE_ALLOW_UPDATES=1` and a token; with no token it
-  refuses. The wheel grows by about 1.5 MB (bundled SQLite and the CLI
-  library).
+- **SPARQL 1.2 functions.** `LANGDIR`, `STRLANGDIR`, `hasLANG` and `hasLANGDIR`.
+  String functions keep a base direction on their result, and two strings are
+  compatible only when language and direction agree. `VERSION "1.2"` may follow
+  the `PREFIX` lines (SPARQL 1.2's prologue), as `VERSION "1.1"` may.
 
-- **`rete.federate` for Python, and federation in `rete-core`.** The routing and
-  merge of `rete federate` moved into `rete_core::federate`, so every client can
-  use them; Python gets `rete.federate(sources, query)` over open graphs, paths
-  or URLs, with the same modifier rules as the CLI (`disjoint=` for `COUNT` and
-  `SUM`). `rete federate` now takes `--max-rows-held`, `--max-fetch-mb`,
-  `--timeout-s` and `--max-result-rows`, applied to each source. A federated ASK
-  or CONSTRUCT whose sources are all pruned now answers false or no triples
-  instead of an empty SELECT.
+- **SPARQL 1.2 reifiers: `<< s p o ~ ?r >>`, `s p o ~ ?r` and `s p o {| … |}`.** They
+  read as the SPARQL 1.2 sugar for `?r rdf:reifies <<( s p o )>>`; the grammar is
+  the SPARQL 1.2 one (`spargebra` 0.4, `sparql-12`), used as a front end to the
+  existing parser, in queries and in SPARQL Update (`INSERT DATA`, templates;
+  `rete_core::parse_update`). They were refused by name before.
+
+- **RDF/XML 1.2 input** (`oxrdfxml` 0.2): `rdf:parseType="Triple"`, `its:dir`,
+  `rdf:version` and `rdf:annotation`. A build without the `rdf12-turtle` feature
+  still reads RDF/XML 1.1 only.
+
+- **`quoted_triple_syntax` on queries.** `--quoted-triple-syntax rdf12|rdf-star` on
+  `rete sparql`, `sparql-url`, `federate`, `serve` and `local query|update`;
+  `QueryOpts::quoted_triple_syntax` in Rust; `quoted_triple_syntax=` on
+  `Graph.query`, `query_raw`, `query_df`, `federate` and `LocalGraph.update` in
+  Python. `VERSION "1.2"` / `VERSION "1.1"` in the query says the same, and is the
+  way in the browser, R, Java and the other clients.
+
+- **`rete validate` runs in bounded memory, on inputs of any size.** It used to
+  hold every statement as four Strings (about 220 bytes each, 2.1 GB at 10 M
+  statements, killed in 4 GiB at 50 M). It now reads once and keeps counters:
+  peak RSS is about 10 MB from 1 M to 50 M statements, N-Triples, Turtle or
+  gzip. The one count that needs state, the distinct named graphs, stays exact:
+  it is held in a set that spills to an external sort past `--memory-budget-mb`
+  (default 512; `--tmp-dir` for the spill). `--progress` works as on `build`.
+  The report, the warnings and the errors are unchanged. JSON-LD and YAML-LD
+  documents are still expanded whole.
+
+- **A memory-bounded build can be stopped and resumed.** `rete build --memory-budget-mb N` with an output file keeps its spill and a `state.json` of checkpoints (each sealed chunk, the merge, the remap, each permutation, the quad, text, label and card stages); SIGTERM/SIGINT or any error stops it with exit code 75 and prints the command that continues it. `--resume` continues and writes the same bytes as an uninterrupted build (apart from the build record); `--discard-spill` starts over; `--no-checkpoint` keeps the old behaviour. A changed input, option or state version is refused, naming the field. On 20 M triples at 512 MiB checkpointing took 126 s against 114 s and the spill peak was 494 MiB against 457 MiB. A stop inside the remap or the final write repeats that stage; inside the dictionary merge it loses at most two minutes of merging. See [the CLI reference](docs/cli.md).
+
+- **A multi-threaded browser engine, opt-in, with a fallback.** A second build of
+  the engine (`docs/rete_wasm_threads.js`, `_bg.wasm`, `_worker.js`; built by
+  `scripts/build_wasm_threads.sh`, which `scripts/build_wasm.sh` runs with the others) runs
+  grouped queries (`GROUP BY` and the aggregates) and batch reach on a pool of Web Workers
+  over one shared memory. It is off by default: the playground uses it only when Settings,
+  Threads asks for it on a cross-origin isolated page, and says which engine runs and why;
+  the default page never requests a threaded file and stays single-threaded and
+  `file://`-able. The JS client takes `init({ threads })` in a Web Worker and reports
+  `engineInfo()`; the npm package does not carry the threaded files. A local `File`, the
+  dictionary decode and a query with a `SERVICE` block never fan out. Needs the pinned nightly
+  (`scripts/wasm_nightly_pin.sh`) and a page served with COOP and COEP; Node is not
+  supported. It has its own small-block allocator (`crates/rete-wasm/src/slot_alloc.rs`):
+  with the system allocator's single lock a second thread made a grouped scan slower, not
+  faster (`COUNT` per group over 5 million triples, in memory: 124 ms on one thread, 219 on
+  two, 812 on four); with it the same query takes 100, 45 and 51 ms, and over HTTP a grouped
+  query is 20 to 35 percent faster on two threads (memory peaks about a quarter higher). A new gate tier,
+  `bash tests/gate/gate.sh --threads`, checks that both engines return identical results,
+  `SERVICE` (an endpoint and a second `.rete`), streamed rows and Cypher included.
+  See [Parallelism in the browser](docs/parallel-browser.md).
 
 - **FZK-Haus: a cellar under the whole house (designed).** One room of 107 m2 and 2.34 m clear under the footprint, with RC walls, columns and downstand beams under the load-bearing walls, reached from outside by an open stairwell on the east facade (guard, handrails, foot drain, a steel door whose lining stays in the wall). It is a design, not part of the KIT model, and says so everywhere. The ground is cut open over the stairwell on the page, nothing in the stairwell appears or disappears when the door opens, and the cellar interior is drawn whenever it can be seen (open door, x-ray, section, selection, walker below). Services data 2026-12-07.
 
@@ -149,7 +140,6 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Changed
 
-- **Cypher and GQL look a name up with one routine.** A bare label, relationship type or property resolves to its class or predicate in one shared function, so a name means the same in `rete cypher`, the playground's Cypher tab and GQL, and an unknown or ambiguous one is reported in the same words. The Cypher grammar and the SPARQL it emits are unchanged.
 - **BREAKING: SPARQL 1.2 is the default reading of queries and updates.** In a
   query or update with no `VERSION`, `<< s p o >>` is now a SPARQL 1.2 reified
   triple (sugar for `?r rdf:reifies <<( s p o )>>`), not an RDF-star quoted
@@ -165,19 +155,6 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   over 120 s as a filter over a cross product), and a `TRIPLE()` bind that cannot
   fail is a hash-join key, which also makes the hand-written
   `BIND(TRIPLE(...))` form linear.
-
-- **SPARQL results carry RDF 1.2 terms the SPARQL 1.2 way.** A base direction is
-  `"xml:lang": "ar", "its:dir": "rtl"` (it was `"xml:lang": "ar--rtl"`), and a
-  triple term is `{"type": "triple", "value": {"subject": …, "predicate": …,
-  "object": …}}`: in `rete sparql --json`, `rete serve`, `rete-server` (JSON, CSV,
-  TSV and the home view) and the readers of `SERVICE` and the playground, which also
-  take the old spelling. The text output and CONSTRUCT print a triple term as
-  `<<( s p o )>>`. JSON-LD export writes `@direction`.
-
-- **SHACL shapes are read as RDF 1.2** (they were read by the RDF-star reader, which
-  rejected `<<( … )>>` and `VERSION`). The browser's `QuadCursor` writes triple
-  terms as `<<( s p o )>>` by default, as `rete export` does. The JSON-LD and HDT
-  refusals say "triple terms", in RDF 1.2 words.
 
 - **BREAKING: RDF 1.2 is the default reading of Turtle and TriG.** In a Turtle
   or TriG input, `<< s p o >>` is now an RDF 1.2 reifier (`_:r rdf:reifies
@@ -196,27 +173,20 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   refuses `<<`, `{|` and the rest by name. See
   [compatibility](docs/compatibility.md#rdf-star--rdf-12--both-and-selectable).
 
-- **`rete local` reads the base and its edits together instead of rebuilding
-  the graph.** A local query opened the base, loaded every quad, applied the
-  SQLite edits and built a new image in memory, on every query and every
-  write: 4 s and 560 MB at 1 M triples, 11 to 18 s and 1.6 GB at 3 M, and a 10 M
-  base could not be edited in 4 GiB. Now the base is read as `rete sparql`
-  reads it (by range above 1 MiB) and the edits are laid over it
-  (`Rete::with_delta` in `rete-core`, new): with 1,000 edits a point query
-  takes 0.01 s and 18 MB at 1 M triples and 0.03 s and 40 MB at 10 M; a
-  one-quad insert 0.01 s. Only the edits are held, about 0.4 to 0.6 KiB per
-  edited quad; `RETE_LOCAL_MAX_EDITS` (default 2,000,000) bounds them, and
-  past it the error names `rete local snapshot`. `INSERT DATA` and `DELETE
-  DATA` look up only the quads they touch. `rete local snapshot` streams the
-  edited graph into the memory-bounded builder (52 s and 1.5 GB at 10 M
-  triples). A query over an edited base runs on one thread and without the
-  file's sorted-range shortcuts, so a full `COUNT(*)` at 10 M triples takes
-  1.0 s instead of 0.10 s. The sidecar layout is now 2; a sidecar written
-  before is refused by name. `rete.open_local()` and `rete-server` updates
-  run this same code; the edit limit and an old sidecar are a `RuntimeError`
-  there (`LocalErrorKind::Other`). `rete sparql` and every reader of a file
-  without edits answer as before, in the same time.
-  See [direct-open local editing](crates/rete-cli/README.md#direct-open-local-editing).
+- **SPARQL results carry RDF 1.2 terms the SPARQL 1.2 way.** A base direction is
+  `"xml:lang": "ar", "its:dir": "rtl"` (it was `"xml:lang": "ar--rtl"`), and a
+  triple term is `{"type": "triple", "value": {"subject": …, "predicate": …,
+  "object": …}}`: in `rete sparql --json`, `rete serve`, `rete-server` (JSON, CSV,
+  TSV and the home view) and the readers of `SERVICE` and the playground, which also
+  take the old spelling. The text output and CONSTRUCT print a triple term as
+  `<<( s p o )>>`. JSON-LD export writes `@direction`.
+
+- **SHACL shapes are read as RDF 1.2** (they were read by the RDF-star reader, which
+  rejected `<<( … )>>` and `VERSION`). The browser's `QuadCursor` writes triple
+  terms as `<<( s p o )>>` by default, as `rete export` does. The JSON-LD and HDT
+  refusals say "triple terms", in RDF 1.2 words.
+
+- **Cypher and GQL look a name up with one routine.** A bare label, relationship type or property resolves to its class or predicate in one shared function, so a name means the same in `rete cypher`, the playground's Cypher tab and GQL, and an unknown or ambiguous one is reported in the same words. The Cypher grammar and the SPARQL it emits are unchanged.
 
 - **Minimum Rust is 1.89** (was 1.87). `rete local` uses SQLite through
   rusqlite, and the first release with a bundled SQLite past
@@ -234,15 +204,7 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 ### Fixed
 
 - **An OPTIONAL joined on a variable another OPTIONAL binds, and an OPTIONAL inside an OPTIONAL, no longer evaluate the right side whole.** `OPTIONAL { ?c :isPartOf ?p } OPTIONAL { ?p :title ?t }` for three values of `?c` evaluated every title of the file and hashed it (2.5 s and 2.0 GB on 30 M triples; killed at 4 GB on a billion). A small left side now seeds the right side's index lookups, with SPARQL's left-join semantics for rows where the variable is unbound (0.01 s, 20 MB). See [star joins](docs/star-joins.md).
-- **`<< <s> <p> ?o >> <q> ?x` and the SPARQL 1.2 reifier forms look up the quoted triples with that prefix** (one run of dictionary ids) instead of reading every `<q>` or `rdf:reifies` triple: 3.3 s and 220 MB to 0.01 s and 19 MB at 2 M annotations.
-- **`isIRI(<<s p o>>)` was true.** A quoted triple is not an IRI.
-- Two patterns that share two variables (the 1,332-row answer that ran out of 4 GB) were fixed in 0.7.10 (join order by fan-out); a unit test pins it and the repro now answers in 0.07 s and 95 MB.
-- A test that compares the engine with a naive nested-loop evaluator on random BGP, OPTIONAL, FILTER, UNION, MINUS, VALUES, GRAPH, quoted-triple, ORDER BY and LIMIT queries (`crates/rete-core/tests/join_differential.rs`, 2,000 cases by default, `RETE_DIFF_CASES` for more) joins the suite.
-
-
-- **`max_fetch_bytes` counted nothing without a block cache.** A lazy open over a reader that does not report its fetches (`RETE_BLOCK_KB=0`, a bare `RangeReader`) charged the query no bytes, for every file generation. Readers now say whether they count (`RangeReader::counts_fetches`): the HTTP reader counts its own requests, the block cache counts what its inner reader does not, and the lazy open counts for any other. A table-driven test runs the three generations (0x05, 0x06, current) through five reader stacks.
-- **`rete sparql-url --max-fetch-mb` could never stop a small file.** A remote file of up to 8 MiB is fetched whole by the open, so the query read nothing from the network and its limit had nothing to count. The open's bytes now count against the flag (`--max-fetch-mb 0` stops at once, naming the bytes).
-- **The streamed-rows path did not count the rows it held.** `query_rows_stream` / `queryRows({ onRows })` / `eval_select_rows_streaming` collected every row without checking `max_rows_held`; they do now.
+- **`<< <s> <p> ?o >> <q> ?x` and the SPARQL 1.2 reifier forms look up the quoted triples with that prefix** (one run of dictionary ids) instead of reading every `<q>` or `rdf:reifies` triple: 3.3 s and 220 MB to 0.01 s and 19 MB at 2 M annotations.- **`isIRI(<<s p o>>)` was true.** A quoted triple is not an IRI.
 
 - **Playground: AVIF pictures.** An address ending in `.avif` (or `.avifs`) is drawn as a picture, as `.jpg` and `.webp` addresses are. The 4K AVIF copies in the davidrumsey examples showed as plain links.
 

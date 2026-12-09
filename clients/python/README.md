@@ -82,7 +82,7 @@ g.export("published.rete")
 
 Edits live in `graph.rete.sqlite`, shared with `rete local` (the CLI): several
 processes can update one file without losing updates. A bad update is a
-`ValueError`, a busy lock `rete.BusyError`. Not available in Pyodide. See
+`ValueError`, a busy lock `rete.BusyError`, too many edits `rete.EditLimitError`. Not available in Pyodide. See
 [the docs](https://caviri.github.io/rete/docs/python.html).
 
 ### Stream every quad out

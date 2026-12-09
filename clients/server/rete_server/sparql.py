@@ -35,7 +35,7 @@ import orjson
 from fastapi import APIRouter, Request, Response
 
 from . import state
-from .engine import Busy, UnknownDataset, UnrepresentableResult
+from .engine import Busy, EditLimit, UnknownDataset, UnrepresentableResult
 
 router = APIRouter(tags=["sparql-protocol"])
 
@@ -94,7 +94,10 @@ def _respond(dataset: str, query: str, accept: str, quoted_triple_syntax: Option
     except Exception as e:
         status = state.error_status(e)
         # Engine errors are MalformedQuery (400) per the protocol.
-        return _error(400 if status == 502 else status, state.describe_error(e))
+        resp = _error(400 if status == 502 else status, state.describe_error(e))
+        if isinstance(e, EditLimit):
+            resp.headers["X-Rete-Error"] = "edit-limit"
+        return resp
 
     kind = doc.get("kind")
     warnings = doc.get("warnings") or []
@@ -126,6 +129,8 @@ def _update(dataset: str, text: str) -> Response:
         resp = _error(state.error_status(e), state.describe_error(e))
         if isinstance(e, Busy):
             resp.headers["Retry-After"] = "5"
+        elif isinstance(e, EditLimit):
+            resp.headers["X-Rete-Error"] = "edit-limit"
         return resp
     return Response(status_code=204, headers={"X-Rete-Inserted": str(counts["inserted"]),
                                               "X-Rete-Deleted": str(counts["deleted"])})
