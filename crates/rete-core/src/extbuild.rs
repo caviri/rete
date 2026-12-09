@@ -5642,6 +5642,29 @@ mod tests {
         assert_eq!(search(&scopes[0], "études"), 150);
     }
 
+    /// A resumed build must repeat the flags that shaped the section: positions,
+    /// accent folding and the layout are in the fingerprint.
+    #[test]
+    fn the_fingerprint_names_the_text_index_options() {
+        use crate::text_index::TextIndexScope;
+        let fp = |s: Option<TextIndexScope>| {
+            let o = ExternalBuildOptions {
+                text_index: s,
+                ..Default::default()
+            };
+            core_fingerprint(&o)["text-index"].clone()
+        };
+        let all = [
+            None,
+            Some(TextIndexScope::default()),
+            Some(TextIndexScope::default().with_positions(true)),
+            Some(TextIndexScope::default().with_fold_accents(true)),
+            Some(TextIndexScope::default().words()),
+        ];
+        let prints: std::collections::BTreeSet<String> = all.iter().cloned().map(fp).collect();
+        assert_eq!(prints.len(), all.len());
+    }
+
     /// No literal in scope: no section at all, as the in-RAM build writes none.
     #[test]
     fn external_text_index_with_nothing_in_scope_writes_no_section() {

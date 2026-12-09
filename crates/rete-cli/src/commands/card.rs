@@ -2223,9 +2223,13 @@ mod tests {
         let quads = enriched_fixture();
         let card = derive_card(&quads, 12, 0, CardInput::default());
         let (image, _) =
-            rete_core::ingest::assemble_dataset_with_opts(quads, true, true, None, |_, _| {
-                card.to_json_bytes()
-            });
+            rete_core::ingest::assemble_dataset_with_opts(
+                quads,
+                true,
+                Some(rete_core::TextIndexScope::default().words()),
+                None,
+                |_, _| card.to_json_bytes(),
+            );
         let header = Header::from_bytes(&image).unwrap();
         assert!(header.text_index_len > 0, "the fixture is indexed");
 
