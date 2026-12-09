@@ -68,7 +68,31 @@ impl Site {
     fn family(self) -> Family {
         match self {
             Site::Fn(
-                Builtin::Abs | Builtin::Ceil | Builtin::Floor | Builtin::Round | Builtin::Neg,
+                Builtin::Abs
+                | Builtin::Ceil
+                | Builtin::Floor
+                | Builtin::Round
+                | Builtin::Trunc
+                | Builtin::Neg
+                | Builtin::MathPi
+                | Builtin::MathExp
+                | Builtin::MathExp10
+                | Builtin::MathLog
+                | Builtin::MathLog10
+                | Builtin::MathPow
+                | Builtin::MathSqrt
+                | Builtin::MathSin
+                | Builtin::MathCos
+                | Builtin::MathTan
+                | Builtin::MathAsin
+                | Builtin::MathAcos
+                | Builtin::MathAtan
+                | Builtin::MathAtan2
+                | Builtin::OmE
+                | Builtin::OmRoot
+                | Builtin::OmLog
+                | Builtin::OmMin
+                | Builtin::OmMax,
             ) => Family::Numeric,
             Site::Op("+" | "-" | "*" | "/") => Family::Numeric,
             Site::Op(_) => Family::Compare,
@@ -636,7 +660,27 @@ pub(crate) fn fn_name(f: Builtin) -> &'static str {
         Builtin::Ceil => "CEIL",
         Builtin::Floor => "FLOOR",
         Builtin::Round => "ROUND",
+        Builtin::Trunc => "trunc",
         Builtin::Neg => "unary -",
+        Builtin::MathPi => "math:pi",
+        Builtin::MathExp => "math:exp",
+        Builtin::MathExp10 => "math:exp10",
+        Builtin::MathLog => "math:log",
+        Builtin::MathLog10 => "math:log10",
+        Builtin::MathPow => "math:pow",
+        Builtin::MathSqrt => "math:sqrt",
+        Builtin::MathSin => "math:sin",
+        Builtin::MathCos => "math:cos",
+        Builtin::MathTan => "math:tan",
+        Builtin::MathAsin => "math:asin",
+        Builtin::MathAcos => "math:acos",
+        Builtin::MathAtan => "math:atan",
+        Builtin::MathAtan2 => "math:atan2",
+        Builtin::OmE => "openmath nums1#e",
+        Builtin::OmRoot => "openmath arith1#root",
+        Builtin::OmLog => "openmath transc1#log",
+        Builtin::OmMin => "openmath minmax1#min",
+        Builtin::OmMax => "openmath minmax1#max",
         Builtin::Lang => "LANG",
         Builtin::Datatype => "DATATYPE",
         Builtin::StrDt => "STRDT",

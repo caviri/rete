@@ -31,7 +31,7 @@ distance — are covered by a focused set of GeoSPARQL functions; see
 | **Patterns** | Triple patterns and BGPs evaluated as integer-space hash joins on shared variables; blank nodes as non-distinguished variables |
 | **Algebra** | `OPTIONAL` (left join), `UNION`, `MINUS`, `EXISTS` / `NOT EXISTS` (in a `FILTER` and anywhere else an expression goes: `BIND`, a projected expression, an aggregate's argument, `GROUP BY`, `ORDER BY`), nested `SELECT` **subqueries** (evaluated independently, then joined on shared projected variables) |
 | **Filters** | Comparisons, `&&`/`\|\|`/`!`, arithmetic, `BOUND`, `COALESCE`; built-ins incl. `CONTAINS`, `STRLEN`, `SUBSTR`, `CONCAT`, `STR`, `isIRI`/`isLiteral`/`isBlank`, `DATATYPE`, `LANG`, `REGEX` |
-| **Numbers** | Exact arithmetic with XSD type promotion: integers (128-bit), decimals (exact `+ - *`, 34-digit `/`), IEEE `float` and `double`; `SUM`/`AVG` and `ABS`/`CEIL`/`FLOOR`/`ROUND` keep the type. See [Numbers](#numbers). |
+| **Numbers** | Exact arithmetic with XSD type promotion: integers (128-bit), decimals (exact `+ - *`, 34-digit `/`), IEEE `float` and `double`; `SUM`/`AVG` and `ABS`/`CEIL`/`FLOOR`/`ROUND` keep the type. The XPath `math:` functions (`math:sqrt`, `math:pow`, `math:log`, …) and OpenMath symbols (`arith1#plus`, `transc1#log`, `minmax1#min`, …) as functions. See [Numbers](#numbers). |
 | **Property paths** | `p+`, `p*`, `p?` (zero-length included for `*`/`?`), reverse `^p`, sequence `a/b`, alternative `a\|b` — evaluated goal-directed from a bound endpoint |
 | **Solution modifiers** | `DISTINCT`, `ORDER BY` (ASC/DESC), `LIMIT`, `OFFSET`, `VALUES`, `BIND` |
 | **Aggregation** | `GROUP BY`, `HAVING`, `COUNT`/`SUM`/`AVG`/`MIN`/`MAX` (incl. `COUNT(DISTINCT …)`) |
@@ -1177,7 +1177,7 @@ that reads terms are the same code.
 | `xsd:double` with anything | `xsd:double`; `xsd:float` with `xsd:double` is `xsd:double` |
 | `SUM` | the promoted type of its values; an empty group is the integer `0` |
 | `AVG` | `SUM / COUNT`, so a decimal for integers; an empty group is the integer `0` |
-| `ABS`, `CEIL`, `FLOOR`, `ROUND` | the argument's type |
+| `ABS`, `CEIL`, `FLOOR`, `ROUND`, `trunc` | the argument's type |
 
 `xsd:float` and `xsd:double` are IEEE: `1e0 / 0` is `INF`, `0e0 / 0` is `NaN`.
 A division of integers or decimals by zero is an error, so `?r` stays unbound.
@@ -1211,6 +1211,60 @@ shortest digits that read back as the double (`xsd:decimal(0.1e0)` is `0.1`).
 Before 0.8 rete computed all of this in `f64`: a whole result was always
 `xsd:integer`, integers above 2^53 lost digits, a product above 2^63
 saturated, and a quotient had 15 digits.
+
+### Math functions {#math-functions}
+
+The XPath F&O 3.1 functions in `http://www.w3.org/2005/xpath-functions/math#`
+(declare `PREFIX math: <http://www.w3.org/2005/xpath-functions/math#>`), written
+as in Jena and GraphDB: `math:pi()`, `math:exp(x)`, `math:exp10(x)`,
+`math:log(x)`, `math:log10(x)`, `math:pow(x, y)`, `math:sqrt(x)`,
+`math:sin(x)`, `math:cos(x)`, `math:tan(x)`, `math:asin(x)`, `math:acos(x)`,
+`math:atan(x)` and `math:atan2(y, x)`.
+
+An argument is a number of any type, read as an `xsd:double`; the result is an
+`xsd:double`. An unbound argument gives an unbound result; a string, an IRI or
+another non-number is a type error. The special cases are F&O's: `math:log(0)`
+is `-INF`, `math:log(-1)` is `NaN`, `math:sqrt(-1)` is `NaN`,
+`math:pow(x, 0)` is `1` even for a `NaN` `x`, `math:pow(1, y)` is `1` even for
+a `NaN` `y`, `math:pow(-8, 0.5)` is `NaN`, `math:pow(0e0, -1)` is `INF` and
+`math:pow(-0e0, -1)` is `-INF`, and `math:atan2` takes its quadrant from the
+signs of both arguments, zeros included (`math:atan2(-0e0, -1)` is `-π`).
+
+### OpenMath symbols {#openmath}
+
+A symbol of an OpenMath content dictionary, as the IRI
+`http://www.openmath.org/cd/<cd>#<name>`, can be called as a function. It is
+an alias of the function in the table; nothing else of OpenMath is read. This
+is for queries over equations stored as trees whose operators are OpenMath
+IRIs: the query builds the arithmetic from the stored symbols.
+
+| Symbol | Same as | Arguments |
+|---|---|---|
+| `arith1#plus`, `arith1#times` | `+`, `*` | one or more, folded left; one argument is returned if it is a number |
+| `arith1#minus`, `arith1#divide` | `-`, `/` | two |
+| `arith1#unary_minus` | unary `-` | one |
+| `arith1#power` | `math:pow` | two |
+| `arith1#root(a, n)` | the real n-th root, a double | two. A negative `a` with an odd integer `n` gives the real (negative) root; with any other `n` it is `NaN`; `n = 0` is `NaN`. An exact root of an integer is exact: `root(8, 3)` is `2.0E0` |
+| `arith1#abs` | `ABS` | one |
+| `transc1#exp`, `ln`, `sin`, `cos`, `tan`, `arcsin`, `arccos`, `arctan` | `math:exp`, `log`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan` | one |
+| `transc1#log(base, x)` | log of `x` in that base | two, **the base first** (OpenMath's order) |
+| `nums1#pi`, `nums1#e` | `math:pi()`, the constant e | none |
+| `rounding1#floor`, `ceiling`, `round` | `FLOOR`, `CEIL`, `ROUND` | one |
+| `rounding1#trunc` | toward zero, the type kept | one |
+| `minmax1#min`, `minmax1#max` | the smallest, the largest | one or more, as separate arguments: `minmax1:max(?a, ?b, ?c)`. The arguments are promoted to the widest of their types; a `NaN` gives `NaN` |
+
+The arithmetic aliases use the exact rules above, so
+`arith1:plus(0.1, 0.2)` is the decimal `0.3`. A call with the wrong number of
+arguments is an error that names the function. An OpenMath symbol not in the
+table is an unknown function, as any other unknown IRI is. A stored expression
+tree is not evaluated: only the calls in the query are.
+
+```sparql
+PREFIX arith1: <http://www.openmath.org/cd/arith1#>
+PREFIX minmax1: <http://www.openmath.org/cd/minmax1#>
+SELECT (arith1:plus(?a, arith1:times(?b, ?c)) AS ?v) (minmax1:max(?a, ?b, ?c) AS ?top)
+WHERE { ?e :a ?a ; :b ?b ; :c ?c }
+```
 
 ## Type errors and query warnings {#warnings}
 
@@ -1318,8 +1372,8 @@ implemented`.
 These are **rejected with a clear error** — never silently mis-evaluated:
 
 - **`SERVICE ?var`** — federation to a variable-bound endpoint.
-- **Extension functions** other than the XSD casts, GeoSPARQL `geof:` and
-  `geo3:` ones — the error names the function IRI.
+- **Extension functions** other than the XSD casts, the `math:` functions,
+  the OpenMath symbols above, GeoSPARQL `geof:` and `geo3:` ones — the error names the function IRI.
 - Complex `ORDER BY` **key expressions** beyond a bare variable/constant are not
   yet evaluated for ordering.
 

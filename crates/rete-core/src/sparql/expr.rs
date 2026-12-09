@@ -19,6 +19,7 @@
 
 use std::sync::Arc;
 
+use super::mathfn;
 use super::num::{self, NumErr, Number};
 use super::value;
 use super::*;
@@ -501,6 +502,19 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
         }
         n
     };
+    // Argument `i` as a number, reporting why it is not one.
+    let n_arg = |i: usize| {
+        let a = arg(i)?;
+        let n = value::number(&a);
+        if n.is_none() {
+            if value::numeric(&a).is_some() {
+                diag::overflow(f);
+            } else {
+                diag::not_a_number(f, i + 1, &a);
+            }
+        }
+        n
+    };
     // The xsd:dateTime parts of argument 1, reporting a value that is not one.
     let dtm = || {
         let a = a0()?;
@@ -584,7 +598,34 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
         // not -4 (caught by the Oxigraph differential). Types are kept: a
         // decimal stays a decimal, an integer an integer.
         Builtin::Round => numv(num::round(n0()?, num::Rounding::Round)),
+        Builtin::Trunc => numv(num::round(n0()?, num::Rounding::Trunc)),
         Builtin::Neg => numv(num::neg(n0()?)),
+        // XPath math functions and the OpenMath symbols behind them.
+        Builtin::MathPi
+        | Builtin::MathExp
+        | Builtin::MathExp10
+        | Builtin::MathLog
+        | Builtin::MathLog10
+        | Builtin::MathPow
+        | Builtin::MathSqrt
+        | Builtin::MathSin
+        | Builtin::MathCos
+        | Builtin::MathTan
+        | Builtin::MathAsin
+        | Builtin::MathAcos
+        | Builtin::MathAtan
+        | Builtin::MathAtan2
+        | Builtin::OmE
+        | Builtin::OmRoot
+        | Builtin::OmLog
+        | Builtin::OmMin
+        | Builtin::OmMax => {
+            let mut nums = Vec::with_capacity(args.len());
+            for i in 0..args.len() {
+                nums.push(n_arg(i)?);
+            }
+            Some(Arc::from(mathfn::apply(f, &nums)?.term()))
+        }
         Builtin::Concat => {
             // Every argument must be a string literal (else a type error); the
             // result keeps the common language tag iff all share that same

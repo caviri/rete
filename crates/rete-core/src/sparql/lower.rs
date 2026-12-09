@@ -825,6 +825,109 @@ fn lower_path(p: &PropertyPathExpression) -> Result<PathAst, SparqlError> {
     })
 }
 
+/// How an extension function IRI lowers.
+enum Lowering {
+    /// A built-in with this many arguments (inclusive range).
+    Func(Builtin, usize, usize),
+    /// `a op b op c …` folded to the left, one argument or more.
+    Fold(ArithOp),
+    /// A binary operator.
+    Bin(ArithOp),
+}
+
+/// The lowering of an XPath `math:` function or an OpenMath symbol IRI, or
+/// `None` for any other IRI (an unknown one is an error further on, like any
+/// unknown function).
+fn extension_lowering(iri: &str) -> Option<Lowering> {
+    use super::mathfn::{math_function, MATH_NS, OPENMATH_NS};
+    if let Some(local) = iri.strip_prefix(MATH_NS) {
+        let (b, lo, hi) = math_function(local)?;
+        return Some(Lowering::Func(b, lo, hi));
+    }
+    let (cd, name) = iri.strip_prefix(OPENMATH_NS)?.split_once('#')?;
+    let f = |b, n| Some(Lowering::Func(b, n, n));
+    match (cd, name) {
+        ("arith1", "plus") => Some(Lowering::Fold(ArithOp::Add)),
+        ("arith1", "times") => Some(Lowering::Fold(ArithOp::Mul)),
+        ("arith1", "minus") => Some(Lowering::Bin(ArithOp::Sub)),
+        ("arith1", "divide") => Some(Lowering::Bin(ArithOp::Div)),
+        ("arith1", "unary_minus") => f(Builtin::Neg, 1),
+        ("arith1", "power") => f(Builtin::MathPow, 2),
+        ("arith1", "root") => f(Builtin::OmRoot, 2),
+        ("arith1", "abs") => f(Builtin::Abs, 1),
+        ("transc1", "exp") => f(Builtin::MathExp, 1),
+        ("transc1", "ln") => f(Builtin::MathLog, 1),
+        ("transc1", "sin") => f(Builtin::MathSin, 1),
+        ("transc1", "cos") => f(Builtin::MathCos, 1),
+        ("transc1", "tan") => f(Builtin::MathTan, 1),
+        ("transc1", "arcsin") => f(Builtin::MathAsin, 1),
+        ("transc1", "arccos") => f(Builtin::MathAcos, 1),
+        ("transc1", "arctan") => f(Builtin::MathAtan, 1),
+        ("transc1", "log") => f(Builtin::OmLog, 2),
+        ("nums1", "pi") => f(Builtin::MathPi, 0),
+        ("nums1", "e") => f(Builtin::OmE, 0),
+        ("rounding1", "floor") => f(Builtin::Floor, 1),
+        ("rounding1", "ceiling") => f(Builtin::Ceil, 1),
+        ("rounding1", "round") => f(Builtin::Round, 1),
+        ("rounding1", "trunc") => f(Builtin::Trunc, 1),
+        ("minmax1", "min") => Some(Lowering::Func(Builtin::OmMin, 1, usize::MAX)),
+        ("minmax1", "max") => Some(Lowering::Func(Builtin::OmMax, 1, usize::MAX)),
+        _ => None,
+    }
+}
+
+/// Lower a call to an extension numeric function (see [`extension_lowering`]);
+/// `Ok(None)` when `iri` is not one. A call with the wrong number of arguments
+/// is an error that names the function.
+fn lower_numeric_extension(iri: &str, params: &[Expression]) -> Result<Option<FExpr>, SparqlError> {
+    let Some(how) = extension_lowering(iri) else {
+        return Ok(None);
+    };
+    let (lo, hi) = match &how {
+        Lowering::Func(_, lo, hi) => (*lo, *hi),
+        Lowering::Fold(_) => (1, usize::MAX),
+        Lowering::Bin(_) => (2, 2),
+    };
+    if params.len() < lo || params.len() > hi {
+        let want = match (lo, hi) {
+            (a, usize::MAX) => format!("at least {a}"),
+            (a, b) if a == b => a.to_string(),
+            (a, b) => format!("{a} to {b}"),
+        };
+        return Err(SparqlError::Parse(format!(
+            "function <{iri}> takes {want} argument(s), got {}",
+            params.len()
+        )));
+    }
+    let mut args = params
+        .iter()
+        .map(convert_expr)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(match how {
+        Lowering::Func(b, _, _) => FExpr::Func(b, args),
+        Lowering::Bin(op) => {
+            let r = args.pop().unwrap_or(FExpr::Const(String::new()));
+            let l = args.pop().unwrap_or(FExpr::Const(String::new()));
+            FExpr::Arith(op, Box::new(l), Box::new(r))
+        }
+        Lowering::Fold(op) => {
+            let mut it = args.into_iter();
+            let first = it.next().unwrap_or(FExpr::Const(String::new()));
+            if it.len() == 0 {
+                // One argument: the operator with its identity, so that a
+                // non-number is still the type error it is anywhere else.
+                let identity = if op == ArithOp::Add { "0" } else { "1" };
+                return Ok(Some(FExpr::Arith(
+                    op,
+                    Box::new(first),
+                    Box::new(FExpr::Const(identity.into())),
+                )));
+            }
+            it.fold(first, |acc, e| FExpr::Arith(op, Box::new(acc), Box::new(e)))
+        }
+    }))
+}
+
 /// Translate a `spargebra` expression into the supported [`FExpr`] subset.
 fn convert_expr(e: &Expression) -> Result<FExpr, SparqlError> {
     let bin = |op, l: &Expression, r: &Expression| -> Result<FExpr, SparqlError> {
@@ -888,6 +991,12 @@ fn convert_expr(e: &Expression) -> Result<FExpr, SparqlError> {
             FExpr::Exists(Box::new(plan))
         }
         Expression::FunctionCall(func, params) => {
+            // XPath `math:` functions and OpenMath symbols.
+            if let Function::Custom(nn) = func {
+                if let Some(e) = lower_numeric_extension(nn.as_str(), params)? {
+                    return Ok(e);
+                }
+            }
             let builtin = match func {
                 Function::Str => Builtin::Str,
                 Function::Concat => Builtin::Concat,

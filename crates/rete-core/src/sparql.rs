@@ -23,6 +23,7 @@ pub(crate) use eval::{borrowed_index, merged_index};
 mod expr;
 mod fedmerge;
 mod lower;
+mod mathfn;
 mod num;
 pub(crate) use num::Number;
 mod par_agg;
@@ -343,8 +344,36 @@ pub enum Builtin {
     Ceil,
     Floor,
     Round,
+    /// `trunc` (OpenMath `rounding1`): toward zero, the type kept.
+    Trunc,
     /// Unary minus; negates a double zero to `-0`.
     Neg,
+    // XPath F&O 3.1 `math:` functions (`xsd:double` results).
+    MathPi,
+    MathExp,
+    MathExp10,
+    MathLog,
+    MathLog10,
+    MathPow,
+    MathSqrt,
+    MathSin,
+    MathCos,
+    MathTan,
+    MathAsin,
+    MathAcos,
+    MathAtan,
+    MathAtan2,
+    // OpenMath symbols with no SPARQL or `math:` equivalent.
+    /// `nums1#e`.
+    OmE,
+    /// `arith1#root(a, n)`.
+    OmRoot,
+    /// `transc1#log(base, x)`: the base comes first.
+    OmLog,
+    /// `minmax1#min` over one or more arguments.
+    OmMin,
+    /// `minmax1#max` over one or more arguments.
+    OmMax,
     Concat,
     SubStr,
     StrBefore,

@@ -92,6 +92,24 @@
     EXISTS: "True if a pattern has any solution.",
     NOT: "Negation (NOT EXISTS / NOT IN).",
     AS: "Name a computed value (expr AS ?var).",
+    "MATH:PI": "The constant pi, an xsd:double. Needs PREFIX math: <http://www.w3.org/2005/xpath-functions/math#>.",
+    "MATH:EXP": "e to the power x (xsd:double).",
+    "MATH:EXP10": "10 to the power x (xsd:double).",
+    "MATH:LOG": "Natural logarithm: log(0) is -INF, log(-1) is NaN.",
+    "MATH:LOG10": "Base-10 logarithm.",
+    "MATH:POW": "x to the power y (xsd:double).",
+    "MATH:SQRT": "Square root; NaN for a negative number.",
+    "MATH:SIN": "Sine, argument in radians.",
+    "MATH:COS": "Cosine, argument in radians.",
+    "MATH:TAN": "Tangent, argument in radians.",
+    "MATH:ASIN": "Arc sine; NaN outside [-1, 1].",
+    "MATH:ACOS": "Arc cosine; NaN outside [-1, 1].",
+    "MATH:ATAN": "Arc tangent.",
+    "MATH:ATAN2": "Angle of the point (x, y): atan2(y, x).",
+    ABS: "Absolute value; the numeric type is kept.",
+    CEIL: "Round up to a whole number; the type is kept.",
+    FLOOR: "Round down to a whole number; the type is kept.",
+    ROUND: "Round to the nearest whole number; the type is kept.",
     a: "Shorthand for rdf:type."
   };
 
@@ -100,7 +118,8 @@
     "ORDER BY", "ORDER BY DESC(", "GROUP BY", "HAVING", "LIMIT", "OFFSET", "FROM NAMED",
     "COUNT", "SUM", "AVG", "MIN", "MAX", "SAMPLE", "GROUP_CONCAT", "STR", "STRLEN", "UCASE",
     "LCASE", "CONTAINS", "STRSTARTS", "STRENDS", "CONCAT", "SUBSTR", "COALESCE", "LANG",
-    "DATATYPE", "BOUND", "REGEX", "EXISTS", "NOT EXISTS", "AS"];
+    "DATATYPE", "BOUND", "REGEX", "EXISTS", "NOT EXISTS", "AS", "ABS", "CEIL", "FLOOR", "ROUND",
+    "math:pi()", "math:exp(", "math:exp10(", "math:log(", "math:log10(", "math:pow(", "math:sqrt(", "math:sin(", "math:cos(", "math:tan(", "math:asin(", "math:acos(", "math:atan(", "math:atan2("];
   const SQL_COMPLETIONS = ["SELECT", "FROM", "WHERE", "GROUP BY", "ORDER BY", "HAVING", "LIMIT", "JOIN", "LEFT JOIN",
     "ON", "AS", "AND", "OR", "NOT", "IN", "IS NULL", "IS NOT NULL", "LIKE", "ILIKE", "DISTINCT", "COUNT(*)", "UNNEST",
     "DESC", "ASC", "NULLS LAST", "CASE", "WHEN", "THEN", "ELSE", "END", "WITH", "UNION ALL", "DESCRIBE", "SUMMARIZE"];
@@ -416,7 +435,7 @@
       const base = ed.lang === "sparql" ? SPARQL_COMPLETIONS : ed.lang === "gql" ? GQL_COMPLETIONS : cypher ? CYPHER_COMPLETIONS : TTL_COMPLETIONS;
       base.forEach((text) => {
         if (text.toLowerCase().startsWith(tl) && text.toLowerCase() !== tl)
-          add({ label: text, type: "keyword", detail: KEYWORD_INFO[text.toUpperCase()] || "" });
+          add({ label: text, type: "keyword", detail: KEYWORD_INFO[text.toUpperCase().replace(/\(\)?$/, "")] || "" });
       });
       if (ed.lang === "sparql") {
         const vars = new Set(ed.view.state.doc.toString().match(/[?$][A-Za-z_]\w*/g) || []);
