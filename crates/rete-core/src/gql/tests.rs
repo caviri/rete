@@ -689,7 +689,10 @@ fn a_missing_property_is_unknown_not_false() {
 fn aggregates_over_nothing_and_over_missing_values() {
     let rete = fixture();
     // No match: one row with a zero count, as in GQL.
-    let (_, r) = rows(&rete, "MATCH (p:Person) WHERE p.age > 100 RETURN count(*) AS c");
+    let (_, r) = rows(
+        &rete,
+        "MATCH (p:Person) WHERE p.age > 100 RETURN count(*) AS c",
+    );
     assert_eq!(r.len(), 1);
     assert!(r[0][0].starts_with("\"0\""), "{r:?}");
     // count(x) skips NULLs; count(*) does not.
@@ -697,7 +700,10 @@ fn aggregates_over_nothing_and_over_missing_values() {
         &rete,
         "MATCH (p:Person) RETURN count(p.age) AS with_age, count(*) AS all",
     );
-    assert!(r[0][0].starts_with("\"2\"") && r[0][1].starts_with("\"3\""), "{r:?}");
+    assert!(
+        r[0][0].starts_with("\"2\"") && r[0][1].starts_with("\"3\""),
+        "{r:?}"
+    );
 }
 
 #[test]
