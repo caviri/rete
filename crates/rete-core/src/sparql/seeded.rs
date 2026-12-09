@@ -172,7 +172,7 @@ fn eval<'q>(ctx: &'q Ctx<'q>, index: &'q GraphIndex, node: &Node, seed: &Row, ou
         Node::Empty => {}
         Node::Probe(plan) => {
             let mut j = ProbeJoin::from_plan(ctx, index, plan, seed.clone());
-            while let Some(r) = j.next() {
+            for r in &mut j {
                 out.push(r);
                 if out.len().is_multiple_of(1024) && crate::guard::rows_held(out.len()) {
                     break;

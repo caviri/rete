@@ -9,6 +9,8 @@
 //! spelling and in the SPARQL 1.2 reifier spelling, and the lookup reads a
 //! fraction of the bytes.
 
+#![cfg(feature = "rdf12-turtle")]
+
 use std::sync::{Arc, Mutex};
 
 use rete_core::bgp::with_forced_plan;
@@ -299,6 +301,7 @@ fn the_lookup_returns_the_rows_of_the_scan_in_both_spellings() {
     }
 }
 
+#[cfg(feature = "compression")]
 #[test]
 fn the_lookup_reads_a_fraction_of_the_scan() {
     let (_, bytes) = files(30_000)
