@@ -1688,7 +1688,7 @@ impl ChunkedSection {
     /// not store from one that is absent.
     pub fn lookup(&self, term: &str) -> Lookup {
         let found = self.lookup_inner(term);
-        found.map_or(Lookup::Absent, |l| l)
+        found.unwrap_or(Lookup::Absent)
     }
 
     /// Look up a string literal under both of its spellings in one search:

@@ -203,8 +203,8 @@ unsafe impl GlobalAlloc for SlotAlloc {
         let list = &mut data.free[class];
         if list.head.is_null() {
             if !list.spare_head.is_null() {
-                list.head = std::mem::replace(&mut list.spare_head, std::ptr::null_mut());
-                list.tail = std::mem::replace(&mut list.spare_tail, std::ptr::null_mut());
+                list.head = std::mem::take(&mut list.spare_head);
+                list.tail = std::mem::take(&mut list.spare_tail);
                 list.len = SPILL;
             } else {
                 // Dry: take a batch other slots handed over.

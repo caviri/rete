@@ -3325,6 +3325,9 @@ th .coltype.coltype-on {
 .rc-lbl { display: block; font-weight: 600; font-size: 12.5px; margin-bottom: 5px; }
 .rc-input { width: 100%; max-width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); font-family: "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace; font-size: 12.5px; }
 .rc-num { width: 4.2em; max-width: 100%; box-sizing: border-box; }
+.limits-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13em, 1fr)); gap: 8px 14px; }
+.limits-grid .rc-num { width: 7em; }
+.err-action { margin-top: 8px; }
 /* Storage summary: usage bar + per-category breakdown. */
 .stg-bar { height: 8px; border-radius: 5px; background: var(--line); overflow: hidden; margin: 2px 0 7px; }
 .stg-bar > span { display: block; height: 100%; min-width: 2px; background: var(--accent); border-radius: 5px; transition: width .4s ease; }

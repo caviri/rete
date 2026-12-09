@@ -2,6 +2,8 @@
 # The threads tier's data, built from a tracked generator and a tracked source:
 #   tests/gate/.cache/threads/ev.rete     200,000 events, 20,000 people (1.06 M triples)
 #   tests/gate/.cache/threads/tiny.rete   tests/gate/fixtures/worldcup2026.nt (7 triples)
+#   tests/gate/.cache/threads/evfat.rete  500,000 events, 20,000 people: past the 8 MiB a lazy open fetches whole,
+#                                         so a query on it really reads over HTTP Range (the limit tests of check_engine.mjs)
 #   with --big: ev1m.rete                 1,000,000 events, 50,000 people (5.15 M triples), for bench_threads.mjs
 # Needs the rete CLI: RETE_CLI, else target/release/rete, else it is built with cargo.
 # Runs where cargo is (the dev image); run.sh starts that container.
@@ -25,6 +27,7 @@ build() { # build <events> <people> <out.rete>
   rm -f "$nt"
 }
 [ -f "$OUT/ev.rete" ] || build 200000 20000 "$OUT/ev.rete"
+[ -f "$OUT/evfat.rete" ] || build 500000 20000 "$OUT/evfat.rete"
 [ -f "$OUT/tiny.rete" ] || "$CLI" build "$ROOT/tests/gate/fixtures/worldcup2026.nt" -o "$OUT/tiny.rete" >/dev/null
 if [ "$BIG" = 1 ] && [ ! -f "$OUT/ev1m.rete" ]; then build 1000000 50000 "$OUT/ev1m.rete"; fi
 ls -la "$OUT"

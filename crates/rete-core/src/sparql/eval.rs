@@ -972,9 +972,14 @@ fn finish_select_rows<'a, 'q>(
     if sel.distinct {
         let mut seen: std::collections::HashSet<Row> = std::collections::HashSet::new();
         source = Box::new(source.filter(move |row| {
+            // A stopped query keeps nothing more (it may still be handed rows
+            // already held, which would otherwise all land in the set).
+            if crate::guard::stopped() {
+                return false;
+            }
             let new = seen.insert(row.clone());
-            if new && seen.len().is_multiple_of(1024) {
-                crate::guard::rows_held(seen.len());
+            if new && seen.len().is_multiple_of(1024) && crate::guard::rows_held(seen.len()) {
+                return false;
             }
             new
         }));
@@ -1023,6 +1028,13 @@ fn stream_rows(
     for row in rows {
         out.push(row);
         let n = out.len();
+        // The rows held here count against the row limit like any collected
+        // relation ([`crate::guard::collect_held`]): this loop is the streamed
+        // path's collect, and without the count a streamed query was the one
+        // way past `max_rows_held`.
+        if n.is_multiple_of(1024) && crate::guard::rows_held(n) {
+            break;
+        }
         let flush = if n <= wanted {
             n >= 2 * sent || sink.due()
         } else {
@@ -1056,6 +1068,7 @@ fn stream_rows(
         sink.rows(&vars, decoded, n);
         sent = end;
     }
+    let _ = crate::guard::rows_held(out.len());
     out
 }
 
@@ -1149,7 +1162,9 @@ fn join_rows(
     let mut buckets: HashMap<Vec<Val>, Vec<usize>> = HashMap::new();
     let mut partial: Vec<usize> = Vec::new();
     for (i, row) in right.iter().enumerate() {
-        crate::guard::check();
+        if crate::guard::check() {
+            break;
+        }
         match key
             .iter()
             .map(|&s| row[s].clone())
@@ -1207,7 +1222,9 @@ fn minus_rows(ctx: &Ctx, left: Vec<Row>, right: Vec<Row>) -> Vec<Row> {
     let mut buckets: HashMap<Vec<Val>, Vec<usize>> = HashMap::new();
     let mut partial: Vec<usize> = Vec::new();
     for (i, row) in right.iter().enumerate() {
-        crate::guard::check();
+        if crate::guard::check() {
+            break;
+        }
         match key
             .iter()
             .map(|&s| row[s].clone())
@@ -3110,7 +3127,9 @@ impl JoinTable {
         for (i, row) in right.iter().enumerate() {
             // Building the hash table allocates without producing a row: a query
             // under a memory ceiling ([`crate::guard`]) stops here too.
-            crate::guard::check();
+            if crate::guard::check() {
+                break;
+            }
             match jv
                 .iter()
                 .map(|&s| row[s].clone())

@@ -507,6 +507,7 @@ const G2 = [
   ["check_cache_url", "off-catalog URL cache: size-first consent · zero-network reload + deep link", 240000, false],
   ["check_optional_tabs", "Ask AI + Semantic/RAG initialize without model downloads", 90000, false],
   ["check_local_lazy", "a LOCAL .rete opens through the range reader (both engines) and is never read whole; small files still load whole", 900000, false],
+  ["check_query_limits", "query limits: each of the four trips on an in-memory graph and on a lazy local file (plain and Asyncify engines) as a plain message; the page answers afterwards; agent tools + Settings group honour them", 600000, false],
 ];
 async function g2(port) {
   for (const [name, label, timeout, requiresLiveR2] of G2) {

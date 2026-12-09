@@ -352,6 +352,68 @@ again when a query touches them, so a long session stays inside the 4 GiB a
 wasm heap can hold. `set_memory_budget_mb(n)`, called before a file is opened,
 changes the budget, and `0` removes it.
 
+## Limits {#limits}
+
+A tab that fetches 500 MB, or holds fifty million rows in a join, dies with no
+message. A query can carry four limits instead, the same four `rete sparql` has
+([Query limits](sparql.md#limits)), and a query that passes one stops with an
+error that names it. The browser build cannot unwind, so the engine *marks* the
+query stopped and every scan, build loop and request ends; what it had is thrown
+away, and the error is returned in its place, never a part of the answer.
+
+| Option | Counts | Error's `budget` |
+| --- | --- | --- |
+| `maxRowsHeld` | rows one intermediate relation holds: a join's build side, a sort, a `DISTINCT` set, the groups of an aggregate | `"maxRowsHeld"` |
+| `maxFetchBytes` | bytes the query fetched from the file | `"maxFetchBytes"` |
+| `timeoutMs` | milliseconds since the query began | `"timeoutMs"` |
+| `maxResultRows` | rows of the final answer | `"maxResultRows"` |
+
+They are the last argument of `query_opts`, `query_rows`, `query_rows_stream` and
+`query_partition` on both `Graph` and `RemoteGraph`, as a JSON object
+(`'{"maxFetchBytes": 268435456, "timeoutMs": 60000}'`), a `"limits"` member of the
+options of `edges`, `edge_chunks`, `csr` and `query_edges`, and the last
+argument of `node_terms`. The failure is a thrown `Error` named
+`BudgetExceededError` with `budget`, `limit` and `reached`; the
+[JavaScript client](javascript.md#limits) wraps this as `limits:` and
+`BudgetExceededError`. A time limit reads `Date.now()`, which the build installs the first
+time a limit is set. The checks run per batch, so the amount reached can pass the
+limit a little. A file of up to 8 MiB is fetched whole when it is opened (before
+any query), so the fetch limit is about what a query reads past that.
+
+**In the playground** they are in Settings, under Limits, **on by default**:
+512 MB fetched, 5,000,000 rows held and 1,000,000 result rows, and no time limit;
+type a number into a box (the time one included) to set it, empty a box for no
+limit on that one, or turn them all off. They apply to the
+editor, to the Cypher tab, to federated sources and to the agent tools
+(`get_settings` shows them, `set_settings` changes them, and a stopped
+`run_sparql` says so). A stopped query shows which limit it was, what it reached,
+and a button that opens the limits; the page, the worker and the file's cache are
+as they were, and Cancel and Esc work as before.
+
+**Limits and the threaded engine.** Limits do not turn threads off. On the
+opt-in [threaded engine](parallel-browser.md#limits-and-threads) a grouped query
+still runs on the pool, and every worker counts against the same limits: the bytes
+they fetch add up, the rows they hold are summed over the threads (so the rows
+limit is the query's, not each worker's), and a limit spent on any of them stops
+all of them and gives the one error.
+
+Why these numbers. The catalog's own examples were run over HTTP from the
+command line (323 examples, a sample of 90 datasets): the median fetches 1.9 MB,
+the 99th percentile 111 MB and the largest 143 MB, so 512 MB leaves 3.5 times
+room over every one and stops a scan of a multi-gigabyte file at a fraction of
+it. Rows held follow the memory a tab has: a row costs about 100 to 200 bytes, so
+5 million is some 0.5 to 1 GB beside the 1 GiB cache budget above, inside what a
+desktop wasm heap holds; the heaviest 62 examples, rerun under these limits,
+were stopped by none of them: 55 finished, and the other seven were still
+running at the test's 100 s cap without having reached one (the result is capped
+at a million rows because the page decodes every row of one). There is no time
+limit by default. Those seven ran past 90 s from the command line and a browser
+is several times slower, so any default short of many minutes would stop the
+catalog's own examples; in a worker **Cancel** ends a long query, and the one query that Cancel
+cannot interrupt, on a graph held in the page itself, is caught by the rows it
+holds long before the clock matters. Set `timeoutMs` where a limit on time is what
+you want.
+
 ### Minimal example
 
 ```js

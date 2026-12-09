@@ -499,26 +499,29 @@ let wasm_bindgen = (function(exports) {
         /**
          * The terms of these file node ids, a JSON array (`null` for an unknown id).
          * @param {Uint32Array} ids
+         * @param {string | null} [limits]
          * @returns {string}
          */
-        node_terms(ids) {
-            let deferred3_0;
-            let deferred3_1;
+        node_terms(ids, limits) {
+            let deferred4_0;
+            let deferred4_1;
             try {
                 const ptr0 = passArray32ToWasm0(ids, wasm.__wbindgen_malloc);
                 const len0 = WASM_VECTOR_LEN;
-                const ret = wasm.graph_node_terms(this.__wbg_ptr, ptr0, len0);
-                var ptr2 = ret[0];
-                var len2 = ret[1];
+                var ptr1 = isLikeNone(limits) ? 0 : passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                var len1 = WASM_VECTOR_LEN;
+                const ret = wasm.graph_node_terms(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+                var ptr3 = ret[0];
+                var len3 = ret[1];
                 if (ret[3]) {
-                    ptr2 = 0; len2 = 0;
+                    ptr3 = 0; len3 = 0;
                     throw takeObject(ret[2]);
                 }
-                deferred3_0 = ptr2;
-                deferred3_1 = len2;
-                return getStringFromWasm0(ptr2, len2);
+                deferred4_0 = ptr3;
+                deferred4_1 = len3;
+                return getStringFromWasm0(ptr3, len3);
             } finally {
-                wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+                wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
             }
         }
         /**
@@ -721,32 +724,41 @@ let wasm_bindgen = (function(exports) {
          * outside `GRAPH` matches the merge of the default graph and every named
          * graph, the Virtuoso / GraphDB / Jena TDB mode; non-standard, so plain
          * [`Graph::query`] never does this).
+         *
+         * `limits` is optional JSON, `{"maxRowsHeld":…,"maxFetchBytes":…,"timeoutMs":…,
+         * "maxResultRows":…}` with every key optional. A query that passes one throws a
+         * `BudgetExceededError` (`budget`, `limit`, `reached`) and returns nothing in
+         * part; `query_rows`, `query_rows_stream`, `query_partition`, `node_terms` and the
+         * `"limits"` member of the edge options take the same. See `limits.rs`.
          * @param {string} query
          * @param {string} format
          * @param {boolean} reason
          * @param {boolean} union_default
+         * @param {string | null} [limits]
          * @returns {string}
          */
-        query_opts(query, format, reason, union_default) {
-            let deferred4_0;
-            let deferred4_1;
+        query_opts(query, format, reason, union_default, limits) {
+            let deferred5_0;
+            let deferred5_1;
             try {
                 const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
                 const len0 = WASM_VECTOR_LEN;
                 const ptr1 = passStringToWasm0(format, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
                 const len1 = WASM_VECTOR_LEN;
-                const ret = wasm.graph_query_opts(this.__wbg_ptr, ptr0, len0, ptr1, len1, reason, union_default);
-                var ptr3 = ret[0];
-                var len3 = ret[1];
+                var ptr2 = isLikeNone(limits) ? 0 : passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                var len2 = WASM_VECTOR_LEN;
+                const ret = wasm.graph_query_opts(this.__wbg_ptr, ptr0, len0, ptr1, len1, reason, union_default, ptr2, len2);
+                var ptr4 = ret[0];
+                var len4 = ret[1];
                 if (ret[3]) {
-                    ptr3 = 0; len3 = 0;
+                    ptr4 = 0; len4 = 0;
                     throw takeObject(ret[2]);
                 }
-                deferred4_0 = ptr3;
-                deferred4_1 = len3;
-                return getStringFromWasm0(ptr3, len3);
+                deferred5_0 = ptr4;
+                deferred5_1 = len4;
+                return getStringFromWasm0(ptr4, len4);
             } finally {
-                wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+                wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
             }
         }
         /**
@@ -758,11 +770,12 @@ let wasm_bindgen = (function(exports) {
          * @param {boolean} reason
          * @param {string} _var
          * @param {string[]} keys
+         * @param {string | null} [limits]
          * @returns {string}
          */
-        query_partition(query, format, reason, _var, keys) {
-            let deferred6_0;
-            let deferred6_1;
+        query_partition(query, format, reason, _var, keys, limits) {
+            let deferred7_0;
+            let deferred7_1;
             try {
                 const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
                 const len0 = WASM_VECTOR_LEN;
@@ -772,18 +785,20 @@ let wasm_bindgen = (function(exports) {
                 const len2 = WASM_VECTOR_LEN;
                 const ptr3 = passArrayJsValueToWasm0(keys, wasm.__wbindgen_malloc);
                 const len3 = WASM_VECTOR_LEN;
-                const ret = wasm.graph_query_partition(this.__wbg_ptr, ptr0, len0, ptr1, len1, reason, ptr2, len2, ptr3, len3);
-                var ptr5 = ret[0];
-                var len5 = ret[1];
+                var ptr4 = isLikeNone(limits) ? 0 : passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                var len4 = WASM_VECTOR_LEN;
+                const ret = wasm.graph_query_partition(this.__wbg_ptr, ptr0, len0, ptr1, len1, reason, ptr2, len2, ptr3, len3, ptr4, len4);
+                var ptr6 = ret[0];
+                var len6 = ret[1];
                 if (ret[3]) {
-                    ptr5 = 0; len5 = 0;
+                    ptr6 = 0; len6 = 0;
                     throw takeObject(ret[2]);
                 }
-                deferred6_0 = ptr5;
-                deferred6_1 = len5;
-                return getStringFromWasm0(ptr5, len5);
+                deferred7_0 = ptr6;
+                deferred7_1 = len6;
+                return getStringFromWasm0(ptr6, len6);
             } finally {
-                wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
+                wasm.__wbindgen_free(deferred7_0, deferred7_1, 1);
             }
         }
         /**
@@ -821,12 +836,15 @@ let wasm_bindgen = (function(exports) {
          * @param {string} query
          * @param {boolean} reason
          * @param {boolean} union_default
+         * @param {string | null} [limits]
          * @returns {QueryRows}
          */
-        query_rows(query, reason, union_default) {
+        query_rows(query, reason, union_default, limits) {
             const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
-            const ret = wasm.graph_query_rows(this.__wbg_ptr, ptr0, len0, reason, union_default);
+            var ptr1 = isLikeNone(limits) ? 0 : passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            var len1 = WASM_VECTOR_LEN;
+            const ret = wasm.graph_query_rows(this.__wbg_ptr, ptr0, len0, reason, union_default, ptr1, len1);
             if (ret[2]) {
                 throw takeObject(ret[1]);
             }
@@ -848,13 +866,16 @@ let wasm_bindgen = (function(exports) {
          * @param {Function} on_rows
          * @param {number} wanted
          * @param {number} every_ms
+         * @param {string | null} [limits]
          * @returns {QueryRows}
          */
-        query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms) {
+        query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms, limits) {
             try {
                 const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
                 const len0 = WASM_VECTOR_LEN;
-                const ret = wasm.graph_query_rows_stream(this.__wbg_ptr, ptr0, len0, reason, union_default, addBorrowedObject(on_rows), wanted, every_ms);
+                var ptr1 = isLikeNone(limits) ? 0 : passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                var len1 = WASM_VECTOR_LEN;
+                const ret = wasm.graph_query_rows_stream(this.__wbg_ptr, ptr0, len0, reason, union_default, addBorrowedObject(on_rows), wanted, every_ms, ptr1, len1);
                 if (ret[2]) {
                     throw takeObject(ret[1]);
                 }
@@ -1671,26 +1692,29 @@ let wasm_bindgen = (function(exports) {
         /**
          * The terms of these file node ids, a JSON array (`null` for an unknown id).
          * @param {Uint32Array} ids
+         * @param {string | null} [limits]
          * @returns {string}
          */
-        node_terms(ids) {
-            let deferred3_0;
-            let deferred3_1;
+        node_terms(ids, limits) {
+            let deferred4_0;
+            let deferred4_1;
             try {
                 const ptr0 = passArray32ToWasm0(ids, wasm.__wbindgen_malloc);
                 const len0 = WASM_VECTOR_LEN;
-                const ret = wasm.remotegraph_node_terms(this.__wbg_ptr, ptr0, len0);
-                var ptr2 = ret[0];
-                var len2 = ret[1];
+                var ptr1 = isLikeNone(limits) ? 0 : passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                var len1 = WASM_VECTOR_LEN;
+                const ret = wasm.remotegraph_node_terms(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+                var ptr3 = ret[0];
+                var len3 = ret[1];
                 if (ret[3]) {
-                    ptr2 = 0; len2 = 0;
+                    ptr3 = 0; len3 = 0;
                     throw takeObject(ret[2]);
                 }
-                deferred3_0 = ptr2;
-                deferred3_1 = len2;
-                return getStringFromWasm0(ptr2, len2);
+                deferred4_0 = ptr3;
+                deferred4_1 = len3;
+                return getStringFromWasm0(ptr3, len3);
             } finally {
-                wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+                wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
             }
         }
         /**
@@ -1857,28 +1881,31 @@ let wasm_bindgen = (function(exports) {
          * @param {string} format
          * @param {boolean} reason
          * @param {boolean} union_default
+         * @param {string | null} [limits]
          * @returns {string}
          */
-        query_opts(query, format, reason, union_default) {
-            let deferred4_0;
-            let deferred4_1;
+        query_opts(query, format, reason, union_default, limits) {
+            let deferred5_0;
+            let deferred5_1;
             try {
                 const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
                 const len0 = WASM_VECTOR_LEN;
                 const ptr1 = passStringToWasm0(format, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
                 const len1 = WASM_VECTOR_LEN;
-                const ret = wasm.remotegraph_query_opts(this.__wbg_ptr, ptr0, len0, ptr1, len1, reason, union_default);
-                var ptr3 = ret[0];
-                var len3 = ret[1];
+                var ptr2 = isLikeNone(limits) ? 0 : passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                var len2 = WASM_VECTOR_LEN;
+                const ret = wasm.remotegraph_query_opts(this.__wbg_ptr, ptr0, len0, ptr1, len1, reason, union_default, ptr2, len2);
+                var ptr4 = ret[0];
+                var len4 = ret[1];
                 if (ret[3]) {
-                    ptr3 = 0; len3 = 0;
+                    ptr4 = 0; len4 = 0;
                     throw takeObject(ret[2]);
                 }
-                deferred4_0 = ptr3;
-                deferred4_1 = len3;
-                return getStringFromWasm0(ptr3, len3);
+                deferred5_0 = ptr4;
+                deferred5_1 = len4;
+                return getStringFromWasm0(ptr4, len4);
             } finally {
-                wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+                wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
             }
         }
         /**
@@ -1888,11 +1915,12 @@ let wasm_bindgen = (function(exports) {
          * @param {boolean} reason
          * @param {string} _var
          * @param {string[]} keys
+         * @param {string | null} [limits]
          * @returns {string}
          */
-        query_partition(query, format, reason, _var, keys) {
-            let deferred6_0;
-            let deferred6_1;
+        query_partition(query, format, reason, _var, keys, limits) {
+            let deferred7_0;
+            let deferred7_1;
             try {
                 const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
                 const len0 = WASM_VECTOR_LEN;
@@ -1902,18 +1930,20 @@ let wasm_bindgen = (function(exports) {
                 const len2 = WASM_VECTOR_LEN;
                 const ptr3 = passArrayJsValueToWasm0(keys, wasm.__wbindgen_malloc);
                 const len3 = WASM_VECTOR_LEN;
-                const ret = wasm.remotegraph_query_partition(this.__wbg_ptr, ptr0, len0, ptr1, len1, reason, ptr2, len2, ptr3, len3);
-                var ptr5 = ret[0];
-                var len5 = ret[1];
+                var ptr4 = isLikeNone(limits) ? 0 : passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                var len4 = WASM_VECTOR_LEN;
+                const ret = wasm.remotegraph_query_partition(this.__wbg_ptr, ptr0, len0, ptr1, len1, reason, ptr2, len2, ptr3, len3, ptr4, len4);
+                var ptr6 = ret[0];
+                var len6 = ret[1];
                 if (ret[3]) {
-                    ptr5 = 0; len5 = 0;
+                    ptr6 = 0; len6 = 0;
                     throw takeObject(ret[2]);
                 }
-                deferred6_0 = ptr5;
-                deferred6_1 = len5;
-                return getStringFromWasm0(ptr5, len5);
+                deferred7_0 = ptr6;
+                deferred7_1 = len6;
+                return getStringFromWasm0(ptr6, len6);
             } finally {
-                wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
+                wasm.__wbindgen_free(deferred7_0, deferred7_1, 1);
             }
         }
         /**
@@ -1951,12 +1981,15 @@ let wasm_bindgen = (function(exports) {
          * @param {string} query
          * @param {boolean} reason
          * @param {boolean} union_default
+         * @param {string | null} [limits]
          * @returns {QueryRows}
          */
-        query_rows(query, reason, union_default) {
+        query_rows(query, reason, union_default, limits) {
             const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
-            const ret = wasm.remotegraph_query_rows(this.__wbg_ptr, ptr0, len0, reason, union_default);
+            var ptr1 = isLikeNone(limits) ? 0 : passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            var len1 = WASM_VECTOR_LEN;
+            const ret = wasm.remotegraph_query_rows(this.__wbg_ptr, ptr0, len0, reason, union_default, ptr1, len1);
             if (ret[2]) {
                 throw takeObject(ret[1]);
             }
@@ -1978,13 +2011,16 @@ let wasm_bindgen = (function(exports) {
          * @param {Function} on_rows
          * @param {number} wanted
          * @param {number} every_ms
+         * @param {string | null} [limits]
          * @returns {QueryRows}
          */
-        query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms) {
+        query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms, limits) {
             try {
                 const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
                 const len0 = WASM_VECTOR_LEN;
-                const ret = wasm.remotegraph_query_rows_stream(this.__wbg_ptr, ptr0, len0, reason, union_default, addBorrowedObject(on_rows), wanted, every_ms);
+                var ptr1 = isLikeNone(limits) ? 0 : passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                var len1 = WASM_VECTOR_LEN;
+                const ret = wasm.remotegraph_query_rows_stream(this.__wbg_ptr, ptr0, len0, reason, union_default, addBorrowedObject(on_rows), wanted, every_ms, ptr1, len1);
                 if (ret[2]) {
                     throw takeObject(ret[1]);
                 }
@@ -4105,17 +4141,26 @@ let wasm_bindgen = (function(exports) {
           try { return getStringFromWasm0(ret[0], ret[1]); }
           finally { wasm.__wbindgen_free(ret[0], ret[1], 1); }
         }
-        exports.reteQueryRemote = function (g, query, format, reasoned, unionDefault) {
+        // The query limits go in as one optional JSON string, the last argument of
+        // the three query exports (an Option<String>: pointer 0 is none). Marshalled
+        // once, like the query, and consumed by the callee.
+        function __reteLimits(limits) {
+          if (!limits) return [0, 0];
+          const ptr = passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+          return [ptr, WASM_VECTOR_LEN];
+        }
+        exports.reteQueryRemote = function (g, query, format, reasoned, unionDefault, limits) {
           return __reteSerial(function () {
             const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
             const ptr1 = passStringToWasm0(format, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len1 = WASM_VECTOR_LEN;
-            // The union-default-graph toggle routes through query_opts (reason +
-            // union as i32 flags). The plain/reasoned exports stay the proven
-            // path when the toggle is off — same marshal-once, raw-driven shape.
-            if (unionDefault) {
-              return __reteCallRaw(function () { return wasm.remotegraph_query_opts(g.__wbg_ptr, ptr0, len0, ptr1, len1, reasoned ? 1 : 0, 1); }, true);
+            const lim = __reteLimits(limits);
+            // The union-default-graph toggle, or any limit, routes through query_opts
+            // (reason + union as i32 flags). The plain/reasoned exports stay the proven
+            // path when neither is set — same marshal-once, raw-driven shape.
+            if (unionDefault || lim[0]) {
+              return __reteCallRaw(function () { return wasm.remotegraph_query_opts(g.__wbg_ptr, ptr0, len0, ptr1, len1, reasoned ? 1 : 0, unionDefault ? 1 : 0, lim[0], lim[1]); }, true);
             }
             const raw = reasoned ? wasm.remotegraph_query_reasoned : wasm.remotegraph_query;
             return __reteCallRaw(function () { return raw(g.__wbg_ptr, ptr0, len0, ptr1, len1); }, true);
@@ -4126,12 +4171,13 @@ let wasm_bindgen = (function(exports) {
         // reteOpenRemote does; every page is one more raw-driven call (its
         // dictionary chunks are range reads). QueryRows.vars()/len() read no
         // file, so the generated wrappers serve them.
-        exports.reteQueryRowsRemote = function (g, query, reasoned, unionDefault) {
+        exports.reteQueryRowsRemote = function (g, query, reasoned, unionDefault, limits) {
           return __reteSerial(async function () {
             __reteStack();
             const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
-            const call = function () { return wasm.remotegraph_query_rows(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0); };
+            const lim = __reteLimits(limits);
+            const call = function () { return wasm.remotegraph_query_rows(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0, lim[0], lim[1]); };
             let ret = call();
             while (wasm.asyncify_get_state() === 1) {
               wasm.asyncify_stop_unwind();
@@ -4152,14 +4198,15 @@ let wasm_bindgen = (function(exports) {
         // query as an ordinary import call, so it runs once per batch however
         // many times the query suspends; it must not call back into the engine
         // (the worker's only posts a message).
-        exports.reteQueryRowsStreamRemote = function (g, query, reasoned, unionDefault, onRows, wanted, everyMs) {
+        exports.reteQueryRowsStreamRemote = function (g, query, reasoned, unionDefault, onRows, wanted, everyMs, limits) {
           return __reteSerial(async function () {
             __reteStack();
             const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
+            const lim = __reteLimits(limits);
             const fn = addHeapObject(onRows);
             try {
-              const call = function () { return wasm.remotegraph_query_rows_stream(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0, fn, wanted >>> 0, +everyMs || 0); };
+              const call = function () { return wasm.remotegraph_query_rows_stream(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0, fn, wanted >>> 0, +everyMs || 0, lim[0], lim[1]); };
               let ret = call();
               while (wasm.asyncify_get_state() === 1) {
                 wasm.asyncify_stop_unwind();
@@ -4402,6 +4449,13 @@ let wasm_bindgen = (function(exports) {
             __wbg_setRequestHeader_b5e8e6d03614f3e5: function() { return handleError(function (arg0, arg1, arg2, arg3, arg4) {
                 getObject(arg0).setRequestHeader(getStringFromWasm0(arg1, arg2), getStringFromWasm0(arg3, arg4));
             }, arguments); },
+            __wbg_set_6e30c9374c26414c: function() { return handleError(function (arg0, arg1, arg2) {
+                const ret = Reflect.set(getObject(arg0), getObject(arg1), getObject(arg2));
+                return ret;
+            }, arguments); },
+            __wbg_set_name_3c3fc49c8f747e56: function(arg0, arg1, arg2) {
+                getObject(arg0).name = getStringFromWasm0(arg1, arg2);
+            },
             __wbg_size_9970092b88b1094c: function(arg0) {
                 const ret = getObject(arg0).size;
                 return ret;

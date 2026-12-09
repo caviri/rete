@@ -261,6 +261,23 @@ federation's strips. The line under it says how much was fetched again, in how
 many parts and up to how many times: *Heat in this tab: 1.5 MB fetched again,
 in 5 parts of the file, up to 12×*. A reload starts the heat over.
 
+### When a query is stopped {#limits}
+
+Settings has a **Limits** group, on by default: how much a query may fetch from
+the file (512 MB), how many rows one step may hold in memory (5,000,000), how
+many rows its result may have (1,000,000) and, if you set one, how long it may
+run (no limit by default).
+A query that passes one is stopped, and the result area says which, with the
+amounts and the two ways out: raise it (the **Open limits** button goes to
+Settings), or narrow the query with a `LIMIT` or a more selective pattern.
+Nothing of the stopped query is shown as if it were the answer, and the page
+carries on: the next query runs, the file's cache keeps what it fetched, and
+**Cancel** and <kbd>Esc</kbd> work as before. Empty a box for no limit on that
+one; the checkbox turns all four off. They are kept in this browser, and the
+agent tools see and change the same ones (`get_settings`, `set_settings`).
+[Limits in the browser](browser.md#limits) says what each counts and why these
+numbers.
+
 ## Share the answer and its settings {#sharing}
 
 Press **Share**, or use an example chip's link button. Catalog examples and

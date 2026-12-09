@@ -174,8 +174,8 @@ pub struct FederateOptions {
     ///   absorbed when nothing later shrinks them, else on the finished result.
     ///
     /// A budget that is run past fails the federation with
-    /// [`FederateError::Budget`]; nothing partial is returned. Limits are not
-    /// available on `wasm32` (a federation with any set is refused there).
+    /// [`FederateError::Budget`]; nothing partial is returned. On `wasm32` a time
+    /// limit needs a clock from [`crate::guard::set_clock`], and is refused without one.
     pub query: QueryOpts,
 }
 
@@ -223,16 +223,16 @@ impl std::error::Error for FederateError {}
 /// One deadline for the whole federation.
 struct Deadline {
     total: Option<std::time::Duration>,
-    #[cfg(not(target_arch = "wasm32"))]
-    start: std::time::Instant,
+    /// The limits clock ([`crate::guard::now_ms`]) when the federation began;
+    /// `None` where there is no clock (a time limit is then refused up front).
+    start: Option<f64>,
 }
 
 impl Deadline {
     fn new(total: Option<std::time::Duration>) -> Self {
         Self {
             total,
-            #[cfg(not(target_arch = "wasm32"))]
-            start: std::time::Instant::now(),
+            start: crate::guard::now_ms(),
         }
     }
 
@@ -242,21 +242,19 @@ impl Deadline {
         let Some(total) = self.total else {
             return Ok(None);
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let elapsed = self.start.elapsed();
-            if elapsed >= total {
-                let limit = total.as_millis() as u64;
-                return Err(BudgetExceeded {
-                    budget: Budget::ElapsedMs,
-                    limit,
-                    reached: (elapsed.as_millis() as u64).max(limit + 1),
-                });
-            }
-            Ok(Some(total - elapsed))
+        let (Some(start), Some(now)) = (self.start, crate::guard::now_ms()) else {
+            return Ok(Some(total));
+        };
+        let elapsed = std::time::Duration::from_secs_f64(((now - start) / 1000.0).max(0.0));
+        if elapsed >= total {
+            let limit = total.as_millis() as u64;
+            return Err(BudgetExceeded {
+                budget: Budget::ElapsedMs,
+                limit,
+                reached: (elapsed.as_millis() as u64).max(limit + 1),
+            });
         }
-        #[cfg(target_arch = "wasm32")]
-        Ok(Some(total))
+        Ok(Some(total - elapsed))
     }
 }
 
@@ -279,12 +277,7 @@ pub fn federate<S: FederationSource>(
     on_source: impl FnMut(&SourceReport),
 ) -> Result<FederatedOutput, FederateError> {
     let limits = opts.query.limits;
-    #[cfg(target_arch = "wasm32")]
-    if !limits.is_unlimited() {
-        return Err(FederateError::Query(
-            "query limits are not available on wasm32".into(),
-        ));
-    }
+    crate::guard::supports(&limits).map_err(|m| FederateError::Query(m.into()))?;
     // One armed state around the whole federation: bytes fetched while a
     // source opens its file count, whoever fetched them, and a budget tripped
     // between two evaluations stops the federation, not just a source. The

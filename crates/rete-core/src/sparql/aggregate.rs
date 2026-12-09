@@ -494,8 +494,8 @@ where
         for acc in accs.iter_mut() {
             acc.update(ctx, &r);
         }
-        if groups.len().is_multiple_of(1024) {
-            crate::guard::rows_held(groups.len());
+        if groups.len().is_multiple_of(1024) && crate::guard::rows_held(groups.len()) {
+            break;
         }
         if groups.len() > max_groups {
             return None;
@@ -519,12 +519,12 @@ fn emit_groups(
     let mut out = Vec::new();
     for (key, finals) in groups {
         let mut row = ctx.slots.empty_row();
-        for (slot, val) in by_slots.iter().zip(key.into_iter()) {
+        for (slot, val) in by_slots.iter().zip(key) {
             if let (Some(i), Some(v)) = (slot, val) {
                 row[*i] = Some(v);
             }
         }
-        for ((res_var, _), val) in g.aggs.iter().zip(finals.into_iter()) {
+        for ((res_var, _), val) in g.aggs.iter().zip(finals) {
             if let Some(slot) = ctx.slots.slot(res_var) {
                 if let Some(val) = val {
                     // Canonicalize so the computed value joins/dedups exactly like

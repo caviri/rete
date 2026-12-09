@@ -5,138 +5,21 @@
 //! The two fixtures are the shapes that exhausted memory before limits existed:
 //! two star patterns sharing TWO variables, and an OPTIONAL whose join variable
 //! is bound only inside another OPTIONAL.
+#[path = "support/limit_shapes.rs"]
+mod shapes;
+use shapes::*;
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use rete_core::ingest::{assemble_dataset_with_opts, RawQuad};
+use rete_core::ingest::assemble_dataset_with_opts;
 use rete_core::{
-    eval_query_with, eval_select_rows, BlockCacheReader, Budget, BytesReader, QueryLimits,
-    QueryOpts, QueryOutput, Rete, SparqlError,
+    eval_select_rows, BlockCacheReader, Budget, BytesReader, QueryLimits, QueryOpts, Rete,
+    SparqlError,
 };
-
-const P: &str = "PREFIX ex: <http://ex/> ";
-
-fn iri(s: &str) -> String {
-    format!("<http://ex/{s}>")
-}
-
-fn open(quads: Vec<RawQuad>) -> Rete {
-    let (bytes, _) = assemble_dataset_with_opts(quads, false, false, None, |_, _| Vec::new());
-    Rete::open(&bytes).unwrap()
-}
-
-fn limited(limits: QueryLimits) -> QueryOpts {
-    QueryOpts {
-        limits,
-        ..QueryOpts::default()
-    }
-}
-
-fn rows_limit(n: u64) -> QueryOpts {
-    limited(QueryLimits {
-        max_rows_held: Some(n),
-        ..QueryLimits::NONE
-    })
-}
-
-fn run(rete: &Rete, q: &str, opts: QueryOpts) -> Result<QueryOutput, SparqlError> {
-    eval_query_with(rete, &format!("{P}{q}"), opts)
-}
-
-fn count(out: QueryOutput) -> usize {
-    match out {
-        QueryOutput::Select(_, rows) => rows.len(),
-        other => panic!("{other:?}"),
-    }
-}
-
-fn exceeded(r: Result<QueryOutput, SparqlError>) -> rete_core::BudgetExceeded {
-    match r {
-        Err(SparqlError::Budget(e)) => e,
-        Err(e) => panic!("another error: {e}"),
-        Ok(_) => panic!("the query finished inside its limit"),
-    }
-}
-
-/// Designs evaluated against targets, and measurements of (design, target).
-fn shape1() -> Vec<RawQuad> {
-    let (designs, targets, measures) = (300, 20, 1300);
-    let mut q: Vec<RawQuad> = Vec::new();
-    for d in 0..designs {
-        for t in 0..targets {
-            q.push((
-                iri(&format!("d{d}")),
-                iri("evaluatedAgainst"),
-                iri(&format!("t{t}")),
-                None,
-            ));
-        }
-    }
-    for e in 0..measures {
-        let m = iri(&format!("e{e}"));
-        q.push((
-            m.clone(),
-            iri("ofDesign"),
-            iri(&format!("d{}", e % designs)),
-            None,
-        ));
-        q.push((m.clone(), iri("metric"), "\"kd\"".into(), None));
-        q.push((
-            m.clone(),
-            iri("target"),
-            iri(&format!("t{}", (e * 7) % targets)),
-            None,
-        ));
-        q.push((m, iri("valueNum"), format!("\"{e}\""), None));
-    }
-    q
-}
-
-const SHAPE1: &str = "SELECT (COUNT(*) AS ?n) WHERE { \
-    ?design ex:evaluatedAgainst ?t . \
-    ?e ex:ofDesign ?design ; ex:metric \"kd\" ; ex:target ?t ; ex:valueNum ?v }";
-
-/// Records with a title each; three of them part of a container with a title.
-fn shape2() -> Vec<RawQuad> {
-    let mut q: Vec<RawQuad> = Vec::new();
-    for i in 0..6000 {
-        q.push((
-            iri(&format!("c{i}")),
-            iri("title"),
-            format!("\"title {i}\""),
-            None,
-        ));
-        q.push((
-            iri(&format!("c{i}")),
-            iri("year"),
-            format!("\"{}\"", 1900 + i % 120),
-            None,
-        ));
-    }
-    for i in 0..3 {
-        q.push((
-            iri(&format!("c{i}")),
-            iri("isPartOf"),
-            iri(&format!("c{}", 100 + i)),
-            None,
-        ));
-    }
-    q
-}
 
 const SHAPE2: &str = "SELECT ?c ?p ?t WHERE { VALUES ?c { ex:c0 ex:c1 ex:c2 } \
     OPTIONAL { ?c ex:isPartOf ?p } OPTIONAL { ?p ex:title ?t } }";
-
-fn only_row(out: QueryOutput) -> String {
-    match out {
-        QueryOutput::Select(_, rows) => {
-            assert_eq!(rows.len(), 1);
-            format!("{:?}", rows[0])
-        }
-        other => panic!("{other:?}"),
-    }
-}
 
 #[test]
 fn two_stars_sharing_two_variables_stop_at_the_row_limit() {

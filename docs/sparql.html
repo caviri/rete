@@ -803,7 +803,17 @@ in order), nor is a walk of every graph, nor a pattern with <code>EXISTS</code>.
 says whether its reads are local with <code>RangeReader::is_local</code>.</p>
 <p>The thread count is the machine's cores, at most 16. <code>RETE_QUERY_THREADS=N</code>
 sets it, <code>1</code> turns it off, and a library caller uses
-<code>rete_core::query::set_query_threads</code>. The browser engine has one thread.</p>
+<code>rete_core::query::set_query_threads</code>. The default browser engine has one thread;
+the opt-in threaded build runs the same slicing on a pool of Web Workers
+(<a href="parallel-browser.html">Parallelism in the browser</a>).</p>
+<p><strong>Under <a href="#limits">query limits</a></strong> a sliced query keeps its threads. Each worker
+works for the query's limits: the bytes they fetch are one count; the rows they
+hold are added up (two workers that each hold 3 million rows trip a limit of 5
+million, since both are in memory at once); the clock is read by every thread; and
+a limit that runs out on any thread is <em>marked</em>, never unwound, so the others stop
+at their next check and the calling thread reports the one error. A budget spent
+on a worker therefore gives the same error, and no partial answer, as one spent on
+the calling thread. Only a query under a memory guard (<code>rete card --memory-budget-mb</code>, which watches one thread) stays on one thread.</p>
 <p>On the 2018 nanopublication dump (378.7 M quads, 43.2 M graphs, a local file,
 <code>--memory 4g</code>, 16 threads), the same rows each time:</p>
 <table><thead><tr><th>query</th><th>0.6.1</th><th>one thread</th><th>16 threads</th></tr></thead><tbody>
@@ -883,10 +893,11 @@ with hundreds of millions of groups does not.</p>
 two variables, or an <code>OPTIONAL</code> whose join variable is bound only inside another
 <code>OPTIONAL</code>, can build millions of rows for an answer of a few hundred. Limits
 turn that into an error you can read, instead of a process killed by the
-operating system. None is set by default, so a query runs as it always did.</p>
+operating system. None is set by default (the <a href="browser.html#limits">browser playground</a>
+sets generous ones for you), so a query runs as it always did.</p>
 <table><thead><tr><th>Limit</th><th><code>rete sparql</code> flag</th><th>Rust (<code>QueryLimits</code>)</th><th>Counts</th></tr></thead><tbody>
 <tr><td>Rows held</td><td><code>--max-rows-held N</code></td><td><code>max_rows_held</code></td><td>the largest relation the query materialized at once: a join's build side, a hash join's output, a sort, a <code>DISTINCT</code> set, the groups of an aggregate</td></tr>
-<tr><td>Bytes fetched</td><td><code>--max-fetch-mb N</code></td><td><code>max_fetch_bytes</code></td><td>bytes read through the range reader (a lazy open); a file opened whole reads none</td></tr>
+<tr><td>Bytes fetched</td><td><code>--max-fetch-mb N</code></td><td><code>max_fetch_bytes</code></td><td>bytes the query fetched through the range reader: a lazy local open, or a remote file over HTTP, with or without a block cache; a file opened whole reads none</td></tr>
 <tr><td>Time</td><td><code>--timeout-s S</code></td><td><code>timeout</code></td><td>wall clock since the query began</td></tr>
 <tr><td>Result rows</td><td><code>--max-result-rows N</code></td><td><code>max_result_rows</code></td><td>rows of the final answer</td></tr>
 </tbody></table>
@@ -897,11 +908,28 @@ operating system. None is set by default, so a query runs as it always did.</p>
 limits are checked at operator boundaries and every thousand or so rows, so the
 amount reached can be a little past the limit. A row is one slot per query
 variable, so the memory a rows limit bounds is the limit times the row width.
-A <code>SERVICE</code> to a <code>.rete</code> file counts its reads and rows here too. A query under limits runs on the calling thread (a grouped query does not fan
-out to worker threads). The same flags are on <code>rete sparql-url</code>. On <code>rete federate</code> they bound the
-federation as a whole, see <a href="federation.html#limits">Federated queries</a>. The browser
-build (<code>wasm32</code>) cannot unwind, so it refuses a query that sets a limit rather
-than run it unprotected.</p>
+A <code>SERVICE</code> to a <code>.rete</code> file counts its reads and rows here too. A grouped
+query under limits still fans out to its worker threads (see <a href="#threads">Threads</a>):
+every worker counts against the same budgets, so a limit is the query's, not each
+thread's. The same flags are on <code>rete sparql-url</code>, where <code>--max-fetch-mb</code> also
+counts what the open fetched: a remote file of up to 8 MiB is fetched whole by
+the open, so its query reads nothing from the network and the open is the cost.
+On <code>rete federate</code> they bound the federation as a whole, see
+<a href="federation.html#limits">Federated queries</a>.</p>
+<p><strong>How a limit stops a query.</strong> Natively the check unwinds the evaluation, and the
+query boundary catches it. <code>wasm32</code> is built with <code>panic = abort</code> and cannot
+unwind, so there the check only <em>marks</em> the query stopped: every index scan then
+yields nothing, every loop that builds rows leaves, a reader sends no further
+request, and the boundary reports the budget in place of whatever came out. The
+error and its text are the same, a partial answer is never returned, and a
+query with no limit pays one relaxed atomic load per check. So the limits work in the
+browser, in the Node client and in Pyodide (the Python wheel on wasm) as they do
+natively, with one difference: a time limit needs a clock, which the browser
+build gets from <code>Date.now()</code> and <code>wasm32-unknown-unknown</code> has none of its own.
+Rust callers on that target call <code>rete_core::guard::set_clock</code>; without one a
+query that sets a time limit is refused. In a browser that is <code>timeoutMs</code>; see
+<a href="browser.html#limits">Limits in the browser</a> and
+<a href="javascript.html#limits">the JavaScript client</a>.</p>
 <h3 id="community-split-evaluation">Community-split evaluation</h3>
 <p>The engine can also evaluate a SELECT with a <strong>split-where-sound,
 global-where-not</strong> strategy that always returns exactly the whole-graph

@@ -839,6 +839,21 @@ strip's marks take the same colours, by their own bytes, and so do a
 federation's strips. The line under it says how much was fetched again, in how
 many parts and up to how many times: <em>Heat in this tab: 1.5 MB fetched again,
 in 5 parts of the file, up to 12×</em>. A reload starts the heat over.</p>
+<h3 id="limits">When a query is stopped</h3>
+<p>Settings has a <strong>Limits</strong> group, on by default: how much a query may fetch from
+the file (512 MB), how many rows one step may hold in memory (5,000,000), how
+many rows its result may have (1,000,000) and, if you set one, how long it may
+run (no limit by default).
+A query that passes one is stopped, and the result area says which, with the
+amounts and the two ways out: raise it (the <strong>Open limits</strong> button goes to
+Settings), or narrow the query with a <code>LIMIT</code> or a more selective pattern.
+Nothing of the stopped query is shown as if it were the answer, and the page
+carries on: the next query runs, the file's cache keeps what it fetched, and
+<strong>Cancel</strong> and <kbd>Esc</kbd> work as before. Empty a box for no limit on that
+one; the checkbox turns all four off. They are kept in this browser, and the
+agent tools see and change the same ones (<code>get_settings</code>, <code>set_settings</code>).
+<a href="browser.html#limits">Limits in the browser</a> says what each counts and why these
+numbers.</p>
 <h2 id="sharing">Share the answer and its settings</h2>
 <p>Press <strong>Share</strong>, or use an example chip's link button. Catalog examples and
 datasets have preview pages under <code>q/</code> and <code>d/</code> that open the corresponding

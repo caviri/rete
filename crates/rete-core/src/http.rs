@@ -440,7 +440,24 @@ impl HttpRangeReader {
             }
             let _ = reader.whole.set(body);
         }
+        // What the open itself pulled: counted when it runs inside a limited
+        // query (a `SERVICE` to a URL, a federation's source), not before one.
+        crate::guard::fetched(reader.resident_prefix().min(reader.len));
         Ok(reader)
+    }
+
+    /// Tell [`crate::guard`] what a read just pulled over the network, on the
+    /// calling thread (a batch's workers are not armed). `had_whole`: the whole
+    /// body was already held before the read, so it fetched nothing; a body adopted
+    /// *during* the read is counted whole, once.
+    fn count(&self, had_whole: bool, fetched: u64) {
+        if had_whole {
+            return;
+        }
+        match self.whole.get() {
+            Some(whole) => crate::guard::fetched(whole.len() as u64),
+            None => crate::guard::fetched(fetched),
+        }
     }
 
     /// The URL this reader fetches.
@@ -866,7 +883,16 @@ impl RangeReader for HttpRangeReader {
         if self.policy.trace && self.whole.get().is_none() {
             eprintln!("[http] read {offset}+{len}");
         }
-        self.fetch(offset, len)
+        let had_whole = self.whole.get().is_some();
+        let out = self.fetch(offset, len)?;
+        self.count(had_whole, out.len() as u64);
+        Ok(out)
+    }
+
+    /// This reader tells [`crate::guard`] what it pulls, so a block cache over it
+    /// does not.
+    fn counts_fetches(&self) -> bool {
+        true
     }
 
     /// The planner's probe-vs-scan hint: how many requests
@@ -965,7 +991,9 @@ impl HttpRangeReader {
                 fan_out.min(spans.len())
             );
         }
+        let had_whole = self.whole.get().is_some();
         let blobs = self.fetch_spans(&spans, fan_out)?;
+        self.count(had_whole, blobs.iter().map(|b| b.len() as u64).sum());
         Ok(place
             .into_iter()
             .zip(ranges)
@@ -2175,6 +2203,62 @@ mod tests {
                     "{q} cached={cached}: {n} round trips, want at most {max}"
                 );
             }
+        }
+    }
+
+    /// `max_fetch_bytes` counts what a query pulls over a real HTTP reader, in
+    /// every generation of file: the CLI's `sparql-url` and the Python and R
+    /// clients read through it.
+    #[test]
+    fn a_fetch_limit_stops_a_query_over_http() {
+        use crate::ingest::{assemble_dataset_with_opts, RawQuad};
+        use crate::term_order::{with_builder_order, TermOrder};
+        use crate::v06::write::{convert_image, WriteOpts};
+        use crate::{eval_query_with, BlockCacheReader, QueryLimits, QueryOpts, Rete, SparqlError};
+
+        let node = |n: u32| format!("<http://ex/n/{:08x}/{n:05}>", n.wrapping_mul(0x9E37_79B9));
+        let quads = || -> Vec<RawQuad> {
+            let mut q = Vec::new();
+            for i in 0..30_000u32 {
+                for o in [(i * 7 + 1) % 30_000, (i * 13 + 5) % 30_000] {
+                    q.push((node(i), "<http://ex/knows>".into(), node(o), None));
+                }
+            }
+            q
+        };
+        let five = with_builder_order(TermOrder::Sparql, || {
+            assemble_dataset_with_opts(quads(), false, false, None, |_, _| Vec::new()).0
+        });
+        let current = convert_image(&five, WriteOpts::default()).unwrap();
+        for (name, image) in [("0x05", five), ("current", current)] {
+            let (url, stats) = serve_with(image, ServerMode::HonorRange, Duration::ZERO);
+            // `whole_max: 0`: a small file is not fetched whole by the open, so the
+            // query is what reads it (a whole-fetched file is the open's cost).
+            let policy = FetchPolicy {
+                whole_max: 0,
+                ..FetchPolicy::from_env()
+            };
+            let http = HttpRangeReader::open_with(&url, policy).unwrap();
+            let rete =
+                Rete::open_ranged_lazy(Arc::new(BlockCacheReader::new(http, 64 << 10))).unwrap();
+            let g0 = stats.bytes.load(Ordering::SeqCst);
+            let opts = QueryOpts {
+                limits: QueryLimits {
+                    max_fetch_bytes: Some(0),
+                    ..QueryLimits::NONE
+                },
+                ..QueryOpts::default()
+            };
+            let r = eval_query_with(
+                &rete,
+                "SELECT ?s ?o WHERE { ?s <http://ex/knows> ?o }",
+                opts,
+            );
+            let pulled = stats.bytes.load(Ordering::SeqCst) - g0;
+            assert!(
+                matches!(r, Err(SparqlError::Budget(_))),
+                "{name}: the query pulled {pulled} bytes and was not stopped"
+            );
         }
     }
 }
