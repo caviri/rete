@@ -135,6 +135,13 @@ pyo3::create_exception!(
     "Another process held the local write lock for the whole 5 s wait; retry."
 );
 
+pyo3::create_exception!(
+    rete_graph,
+    EditLimitError,
+    PyRuntimeError,
+    "The local sidecar holds more edited quads than RETE_LOCAL_MAX_EDITS allows;      compile them with LocalGraph.export() and edit that file."
+);
+
 fn hex16(bytes: &[u8; 16]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -1304,6 +1311,7 @@ fn _rete(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<edges::CsrHandle>()?;
     m.add_class::<edges::EdgeStream>()?;
     m.add("BusyError", m.py().get_type::<BusyError>())?;
+    m.add("EditLimitError", m.py().get_type::<EditLimitError>())?;
     #[cfg(not(target_os = "emscripten"))]
     m.add_class::<local::LocalGraph>()?;
     m.add_function(wrap_pyfunction!(open_path, m)?)?;

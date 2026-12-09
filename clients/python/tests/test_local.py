@@ -282,3 +282,34 @@ def test_a_snapshot_describes_the_edited_view_not_the_base(base):
     # The same edits again are the same view.
     g.update('INSERT DATA { <urn:c> <urn:p> "three" . GRAPH <urn:g> { <urn:c> <urn:p> "x" } }')
     assert _view(base)[2] == view1
+
+
+def test_the_edit_limit_is_its_own_exception(base, monkeypatch):
+    monkeypatch.setenv("RETE_LOCAL_MAX_EDITS", "1")
+    g = rete.open_local(base)
+    with pytest.raises(rete.EditLimitError) as err:
+        g.update("INSERT DATA { <urn:x> <urn:p> 1 . <urn:y> <urn:p> 2 }")
+    assert "rete local snapshot" in str(err.value)
+    # Still a RuntimeError, so code written before the class keeps working,
+    # and not a ValueError (a bad request) nor a BusyError (retry later).
+    assert isinstance(err.value, RuntimeError)
+    assert not isinstance(err.value, (ValueError, rete.BusyError))
+    assert g.update("INSERT DATA { <urn:x> <urn:p> 1 }").changes == 1
+    with pytest.raises(rete.EditLimitError):
+        g.update("INSERT DATA { <urn:y> <urn:p> 2 }")
+    # A sidecar past the limit refuses to be read, and can still be exported.
+    monkeypatch.setenv("RETE_LOCAL_MAX_EDITS", "100")
+    g = rete.open_local(base)
+    g.update("INSERT DATA { <urn:y> <urn:p> 2 }")
+    monkeypatch.setenv("RETE_LOCAL_MAX_EDITS", "1")
+    g = rete.open_local(base)
+    with pytest.raises(rete.EditLimitError):
+        g.snapshot()
+    out = base.parent / "out.rete"
+    g.export(out)
+    assert rete.open(out).quads == 4
+    # A replaced base is neither.
+    base.write_bytes(rete.build("<urn:d> <urn:p> <urn:b> .\n", "nt"))
+    with pytest.raises(RuntimeError) as err:
+        rete.open_local(base).update("DELETE WHERE { ?s ?p ?o }")
+    assert not isinstance(err.value, rete.EditLimitError)

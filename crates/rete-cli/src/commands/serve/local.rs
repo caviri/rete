@@ -124,8 +124,12 @@ pub enum LocalErrorKind {
     Rejected,
     /// Another process held the write lock for the whole 5 s wait: retry later.
     Busy,
-    /// Anything else: I/O, a replaced base, a sidecar of an older layout, more
-    /// edits than `RETE_LOCAL_MAX_EDITS` (compile them with `snapshot`).
+    /// The sidecar holds, or the request would leave it holding, more edited
+    /// quads than `RETE_LOCAL_MAX_EDITS`. The request is well formed and
+    /// retrying it cannot help: compile the edits into a new file with
+    /// `snapshot` (the way out), or raise the limit.
+    EditLimit,
+    /// Anything else: I/O, a replaced base, a sidecar of an older layout.
     Other,
 }
 
@@ -134,6 +138,9 @@ pub fn local_error_kind(err: &anyhow::Error) -> LocalErrorKind {
     for cause in err.chain() {
         if cause.is::<Rejected>() {
             return LocalErrorKind::Rejected;
+        }
+        if cause.is::<EditLimit>() {
+            return LocalErrorKind::EditLimit;
         }
         if let Some(e) = cause.downcast_ref::<rusqlite::Error>() {
             if matches!(
@@ -163,6 +170,18 @@ impl std::error::Error for Rejected {
         self.0.source()
     }
 }
+
+/// The edit limit was reached. Displays as the message it carries.
+#[derive(Debug)]
+struct EditLimit(String);
+
+impl std::fmt::Display for EditLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for EditLimit {}
 
 /// Mark `err` as a bad request ([`LocalErrorKind::Rejected`]).
 fn rejected(err: anyhow::Error) -> anyhow::Error {
@@ -395,11 +414,12 @@ fn max_edits() -> anyhow::Result<usize> {
 }
 
 fn too_many_edits(max: usize) -> anyhow::Error {
-    anyhow::anyhow!(
+    EditLimit(format!(
         "more than {max} edited quads: every query holds the edits in memory, so local \
          editing stops here. Compile them into a new file with `rete local snapshot <base> \
          -o <new.rete>` and edit that one (or raise RETE_LOCAL_MAX_EDITS)"
-    )
+    ))
+    .into()
 }
 
 fn overlay_error(e: rete_core::overlay::OverlayError) -> anyhow::Error {
@@ -1011,7 +1031,7 @@ mod tests {
         for e in [write.unwrap_err(), clear.unwrap_err(), read.unwrap_err()] {
             assert!(e.to_string().contains("rete local snapshot"), "{e}");
             // Retrying cannot help, but the request was not at fault either.
-            assert_eq!(local_error_kind(&e), LocalErrorKind::Other);
+            assert_eq!(local_error_kind(&e), LocalErrorKind::EditLimit, "{e}");
         }
         let out = dir.path().join("out.rete");
         graph.export(&out).unwrap();

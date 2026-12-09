@@ -41,12 +41,14 @@ __engine_features__ = tuple(_rete.__engine_features__)
 #: Raised by :class:`LocalGraph` when another process held the write lock for
 #: the whole 5 s wait. A ``RuntimeError``; retrying later is safe.
 BusyError = _rete.BusyError
+EditLimitError = _rete.EditLimitError
 __all__ = [
     "open",
     "open_local",
     "LocalGraph",
     "UpdateReceipt",
     "BusyError",
+    "EditLimitError",
     "build",
     "build_record",
     "verify",
@@ -1331,8 +1333,9 @@ class LocalGraph:
     not available in Pyodide.
 
     Errors: a malformed or failing update is a ``ValueError`` (nothing is
-    committed); a busy database is :class:`BusyError`; anything else
-    (a replaced base, the edit limit, I/O) is a ``RuntimeError``.
+    committed); a busy database is :class:`BusyError`; more edited quads than
+    the limit allows is :class:`EditLimitError`; anything else (a replaced
+    base, I/O) is a ``RuntimeError``. Both are ``RuntimeError`` subclasses.
     """
 
     def __init__(self, path: Union[str, "os.PathLike[str]"]):

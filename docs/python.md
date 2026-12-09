@@ -233,13 +233,15 @@ g.export("published.rete")           # a new standalone file; never overwrites
   the edits introduce, and does not drop a term the edits leave unused.
 - A bad update raises `ValueError` and commits nothing. A database still
   locked by another process after 5 s raises `rete.BusyError` (a
-  `RuntimeError`); retry it. Anything else (a base file replaced since the
-  edits began, the edit limit below, I/O) is a `RuntimeError`.
+  `RuntimeError`); retry it. Reaching the edit limit below raises
+  `rete.EditLimitError` (also a `RuntimeError`): retrying cannot help, so
+  `export()` the edits and edit that file. Anything else (a base file
+  replaced since the edits began, I/O) is a plain `RuntimeError`.
 - The graph is not loaded. A query reads the base as `rete.open` reads a file
   (lazily above 1 MiB) with the committed edits laid over it; only the edits
   are held in memory, about 0.5 KiB per edited quad. A sidecar holds at most
   `RETE_LOCAL_MAX_EDITS` edited quads (default 2,000,000); past that, queries
-  and updates that add edits raise `RuntimeError`, and `export()` still
+  and updates that add edits raise `EditLimitError`, and `export()` still
   compiles them into a new file to edit instead.
 - It needs a local filesystem with file locking, not a network share. Handles
   can be shared between threads; the GIL is released while they work. Use the
