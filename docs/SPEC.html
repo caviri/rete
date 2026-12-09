@@ -1661,7 +1661,7 @@ into a term, compared for equality with one, or reported as one; and a key that
 is <em>not</em> a separator (a truncation, a fixed-size hash) mis-routes <strong>silently</strong> —
 <code>id → term</code>, <code>dump</code> and <code>export</code> route by <code>Δfirst_run</code> and stay byte-perfect
 while <code>term → id</code> returns wrong answers.</p>
-<h3 id="63-full-text-index-text_index-sections-optional">6.3 Full-text index (TEXT_INDEX sections, optional)</h3>
+<h3 id="63-full-text-index-text_index-section-optional">6.3 Full-text index (TEXT_INDEX section, optional)</h3>
 <p>Rete 0.8 writes the <strong>postings index</strong> (§6.3.1, section kind <code>12</code>) for
 <code>--text-index</code>. The word index described first (kinds <code>6</code> and <code>11</code>) is what
 0.4.0 to 0.7 wrote and every reader still reads it, with the behaviour it always

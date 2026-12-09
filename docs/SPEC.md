@@ -1145,7 +1145,7 @@ is *not* a separator (a truncation, a fixed-size hash) mis-routes **silently** �
 `id → term`, `dump` and `export` route by `Δfirst_run` and stay byte-perfect
 while `term → id` returns wrong answers.
 
-### 6.3 Full-text index (TEXT_INDEX sections, optional)
+### 6.3 Full-text index (TEXT_INDEX section, optional)
 
 Rete 0.8 writes the **postings index** (§6.3.1, section kind `12`) for
 `--text-index`. The word index described first (kinds `6` and `11`) is what
