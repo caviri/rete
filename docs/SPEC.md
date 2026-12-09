@@ -1152,6 +1152,11 @@ Rete 0.8 writes the **postings index** (§6.3.1, section kind `12`) for
 0.4.0 to 0.7 wrote and every reader still reads it, with the behaviour it always
 had; `--text-index-legacy` writes it.
 
+Rete 0.8 writes the **postings index** (§6.3.1, section kind `12`) for
+`--text-index`. The word index described first (kinds `6` and `11`) is what
+0.4.0 to 0.7 wrote and every reader still reads it, with the behaviour it always
+had; `--text-index-legacy` writes it.
+
 An **opt-in** section (kind `6`, or `11` when it covers only some predicates —
 see *Where it is stored* below; built with `rete build --text-index`) that maps
 each **word** appearing in a literal to the **subjects** that carry it, so
