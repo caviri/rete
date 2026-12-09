@@ -199,6 +199,17 @@ for (let i = 0; i < keys.length; i += 200) {
 Each chunk's rows are term tokens, as in `queryRaw`. The Claude Desktop
 extension's `partition_by` does this with checkpoints on disk.
 
+### GQL
+
+`g.gql(q)` runs a GQL read query (`MATCH … RETURN …`) and returns the same
+rows as `query()`. `gqlRows()` returns a result handle, and `gqlToSparql()`
+returns the SPARQL it becomes. Labels, edge labels and properties are looked
+up in the file by local name. See [GQL](gql.md).
+
+```js
+g.gql("MATCH (p:Person)-[:knows]->(f) RETURN p.name AS who, count(f) AS friends");
+```
+
 ### Jelly
 
 Jelly is a binary RDF format, so it goes in as bytes:
@@ -254,6 +265,7 @@ which-level-when table live on the dedicated page:
 | Lazy remote open (HTTP Range) | ✅ | Node + browser workers |
 | OWL 2 QL reasoned queries | ✅ | `query(q, {reason: true})` |
 | Union default graph | ✅ | `query(q, {unionDefault: true})` |
+| GQL read queries | ✅ | `gql()`, `gqlRows()`, `gqlToSparql()` |
 | Schema profile, prefix & text search | ✅ | clean IRIs everywhere |
 | Build from RDF text | ✅ | `build()` — uncompressed, like the playground |
 | Script-tag single-file build | ✅ | `dist/rete-graph(.min).js`, global `rete` |

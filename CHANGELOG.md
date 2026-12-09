@@ -7,6 +7,7 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **GQL read queries.** GQL (ISO/IEC 39075) `MATCH … RETURN …` is translated to SPARQL and run by the same engine, with the same options and limits: `rete gql <file-or-url> "<query>"` (`--to-sparql` or `--explain` prints the translation), `gql()` / `gql_df()` / `gql_to_sparql()` in Python, `gql()` / `gqlRows()` / `gqlToSparql()` in JavaScript, `rete_gql()` / `rete_gql_to_sparql()` in R, `gql()` / `gqlToSparql()` in Java, the `gql_query` tool of the Claude Desktop extension, `POST /api/gql` and a `gql_query` MCP tool on rete-server, a GQL tab in the playground next to Cypher (names and examples from the dataset's schema, the SPARQL it ran, a link and History that bring the query back, a `run_gql` WebMCP tool), and `rete_core::{gql_to_sparql, eval_gql}`. It reads `MATCH`, `OPTIONAL MATCH`, `LET`, `FILTER`, label expressions, quantified edges (`{m,n}`, `+`, `*`), aggregates with `GROUP BY`, `ORDER BY`, `OFFSET`/`LIMIT`, `UNION` and `USE <graph>`. Bare names are looked up in the file, by the IRI's local name. Writes, path variables, `SHORTEST`, edge properties, `WITH`, `CASE` and `EXISTS` are refused by name. `docs/gql.md` has a feature table generated from the tests and the list of where rete's reading differs from the standard.
 - **A multi-threaded browser engine, opt-in, with a fallback.** A second build of
   the engine (`docs/rete_wasm_threads.js`, `_bg.wasm`, `_worker.js`; built by
   `scripts/build_wasm_threads.sh`, which `scripts/build_wasm.sh` runs with the others) runs
@@ -134,6 +135,7 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Changed
 
+- **Cypher and GQL look a name up with one routine.** A bare label, relationship type or property resolves to its class or predicate in one shared function, so a name means the same in `rete cypher`, the playground's Cypher tab and GQL, and an unknown or ambiguous one is reported in the same words. The Cypher grammar and the SPARQL it emits are unchanged.
 - **BREAKING: SPARQL 1.2 is the default reading of queries and updates.** In a
   query or update with no `VERSION`, `<< s p o >>` is now a SPARQL 1.2 reified
   triple (sugar for `?r rdf:reifies <<( s p o )>>`), not an RDF-star quoted

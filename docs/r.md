@@ -86,6 +86,17 @@ rete_stats(g)
 makes the lazy story visible: a selective query over a multi-hundred-MB
 remote file typically fetches well under 1% of it.
 
+## GQL
+
+`rete_gql(g, q)` runs a GQL read query (`MATCH … RETURN …`) and returns the
+same `data.frame` as `rete_query()`. `rete_gql_to_sparql()` returns the SPARQL
+it becomes. Labels, edge labels and properties are looked up in the file by
+local name. See [GQL](gql.md).
+
+```r
+rete_gql(g, "MATCH (p:Person)-[:knows]->(f) RETURN p.name AS who, count(f) AS friends")
+```
+
 ## Reasoning
 
 ```r

@@ -141,6 +141,29 @@ properties are not supported, and the error message says so. See
 [Could it speak Cypher too?](compatibility.md#could-it-speak-cypher-too) for
 the whole subset.
 
+## Ask in GQL {#gql}
+
+The **GQL** tab takes [GQL](gql.md) (ISO/IEC 39075) read queries: `MATCH … WHERE …
+RETURN … ORDER BY … LIMIT`, with `OPTIONAL MATCH`, `LET`, `FILTER`, counts and
+the other aggregates, repeated edges such as `->+` and `{1,3}`, and `UNION`. It
+is the Cypher tab with more language: the query is translated to SPARQL in your
+browser and runs through the same console, so the outputs, Cancel, History and
+the cost line work as for SPARQL.
+
+Names come from the dataset's schema and resolve exactly as they do in the
+Cypher tab: a label is a class, an edge label or a property is a predicate,
+matched by local name or label, ignoring case, and an unknown or ambiguous name
+is an error that lists what the dataset has. Click a name under the editor to
+insert it; any IRI works in backticks. The example chips are built from the
+schema (the biggest class, a count, a property, the busiest relationship, the
+most linked node, a reachability query, a two-step path), and each is
+translated before it is offered. The SPARQL each query becomes is under the
+editor, and **Open in SPARQL console** carries it over. A link keeps the query:
+`#dataset=scholar&mode=gql&gq=MATCH (n) RETURN n LIMIT 5`.
+
+Writes, path variables, `SHORTEST`, edge properties, `WITH`, `CASE` and
+`EXISTS` are refused by name. [GQL](gql.md) has the full table.
+
 ## Read the cost, then explore further {#watching-the-bytes-and-the-caches}
 
 On a remote graph the result line reports
@@ -289,8 +312,9 @@ Tools that only read:
 | `run_sparql` | the rows of a SELECT, ASK, CONSTRUCT or DESCRIBE; 50 by default, 500 at most |
 | `sql_query` | the rows of SQL over the graph's tables (the [SQL tab](#sql)); 50 by default, 500 at most |
 | `run_cypher` | the rows of a read-only Cypher query, with the SPARQL it ran; names come from the dataset's schema |
+| `run_gql` | the rows of a [GQL](gql.md) read query, with the SPARQL it ran; names come from the dataset's schema |
 | `find_entities` | labels that start with some letters, with their IRIs |
-| `read_page` | the text the active tab shows and its result line; in the Cypher tab also the query and the SPARQL it becomes |
+| `read_page` | the text the active tab shows and its result line; in the Cypher and GQL tabs also the query and the SPARQL it becomes |
 | `describe_dataset` | one answer about a dataset: what it is, its size and licence, its example queries by title, its largest classes |
 | `get_settings` | output view, strategy, reasoning, concurrent reads, kept byte ranges, theme |
 | `get_cache` | how much of each remote file the browser holds, and the whole files cached |
@@ -304,7 +328,7 @@ Tools that act on the page, as a click would:
 | `open_dataset` | opens a catalog dataset by key, or any `.rete` by its https address |
 | `show_query` | puts a query in the editor and runs it with the output you name |
 | `select_example` | loads an example and runs it |
-| `open_tab` | switches to SPARQL, SQL, Cypher, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build |
+| `open_tab` | switches to SPARQL, SQL, Cypher, GQL, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build |
 | `run_tab` | presses Run in the active tab |
 | `build_rete` | builds a `.rete` from RDF text (N-Triples, N-Quads, Turtle, TriG, JSON-LD, RDF/XML), keeps it in this browser and opens it |
 | `download_rete` | saves the built file through the browser's download |

@@ -506,8 +506,15 @@ are not implemented.
 
 ## Could it speak Cypher too?
 
-`rete cypher` provides a read-only prototype that translates a small Cypher
-subset to SPARQL. It is not full openCypher, and the data models differ.
+Read-only GQL (ISO/IEC 39075, the standard form of Cypher's `MATCH`) runs in
+the CLI (`rete gql`), the Python, JavaScript, R and Java clients, the Claude
+Desktop extension, rete-server and the playground. It is translated to SPARQL,
+and its bare names are looked up in the file. See [GQL](gql.md).
+
+`rete cypher` is the older prototype. It translates a small Cypher subset to
+SPARQL, with names mapped to `--base` + name on the command line and looked up
+in the dataset's schema in the playground's Cypher tab, by the same routine
+GQL uses. It is not full openCypher, and the data models differ.
 
 Cypher targets the **labeled property graph (LPG)** model (Neo4j): nodes and
 relationships both carry a label and arbitrary key/value *properties*. RDF is a
