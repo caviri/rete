@@ -2400,7 +2400,7 @@
      "sparql": "PREFIX dwc: <http://rs.tdwg.org/dwc/terms/>\nPREFIX g: <https://w3id.org/rete/geoadmin/prop/>\nPREFIX schema: <http://schema.org/>\nPREFIX geo: <http://www.opengis.net/ont/geosparql#>\nSELECT ?species ?country ?boundary WHERE {\n  ?s dwc:scientificName ?species ; dwc:countryCode ?code .\n  SERVICE <https://data.graphplaza.com/geoadmin/geoadmin-2026-06-30.rete> {\n    ?a g:iso ?code ; schema:name ?country ; geo:asWKT ?boundary .\n  }\n} LIMIT 20"
     }
    ],
-   "url": "https://data.graphplaza.com/bioexplora/bioexplora-2026-06-30.rete"
+   "url": "https://data.graphplaza.com/bioexplora/bioexplora-2026-12-04.rete"
   },
   {
    "key": "tree-city-inventory",
