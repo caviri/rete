@@ -53,7 +53,7 @@ Generate a token with `python -c "import secrets; print(secrets.token_urlsafe(32
 |---|---|
 | `/mcp` | MCP over streamable HTTP (stateless), with the graph view |
 | `/sparql/<dataset>` | SPARQL 1.1 Protocol: GET or POST, SPARQL-JSON or N-Triples |
-| `/api/…` | REST: datasets, card, schema, examples, search, query, SHACL, status; documented at `/docs` |
+| `/api/…` | REST: datasets, card, schema, examples, search, query, GQL, SHACL, status; documented at `/docs` |
 | `/generated/<name>` | files built by the authoring tools |
 | `/` | the home page (a static shell, open without a token; see below) |
 | `/api/uploads` | `POST` a file, it becomes a dataset (needs authoring on) |

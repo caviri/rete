@@ -39,6 +39,8 @@ RGraph$from_bytes <- function(data) .Call(wrap__RGraph__from_bytes, data)
 
 RGraph$query <- function(query, reason, union_default) .Call(wrap__RGraph__query, self, query, reason, union_default)
 
+RGraph$gql_to_sparql <- function(query) .Call(wrap__RGraph__gql_to_sparql, self, query)
+
 RGraph$info <- function() .Call(wrap__RGraph__info, self)
 
 RGraph$graph_names <- function() .Call(wrap__RGraph__graph_names, self)

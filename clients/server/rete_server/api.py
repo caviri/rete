@@ -58,8 +58,16 @@ class QueryRequest(BaseModel):
                     "term <<( s p o )>>, as `rete export` does by default) or 'rdf-star' (<<s p o>>)")
 
 
+class GqlRequest(QueryRequest):
+    query: str = Field(
+        ..., description="A GQL (ISO/IEC 39075) read query: MATCH ... RETURN .... A label is looked up "
+                         "among the file's classes, an edge label or property among its predicates, "
+                         "by local name; an IRI in backticks is used as written")
+
+
 class QueryResult(BaseModel):
     dataset: Optional[str] = None
+    sparql: Optional[str] = Field(None, description="GQL queries: the SPARQL the query was translated to")
     kind: str
     elapsed_seconds: float
     stats: Dict[str, Any]
@@ -193,6 +201,22 @@ def get_query(q: str, dataset: Optional[str] = None, url: Optional[str] = None,
               quoted_triple_syntax: str = "rdf12"):
     """GET form of POST /api/query."""
     return _json(_call(state.service.run_query, dataset, url, q, reason, limit, quoted_triple_syntax))
+
+
+@router.post("/gql", response_model=None, responses={200: {"model": QueryResult}})
+def post_gql(req: GqlRequest):
+    """Run a GQL read query against a dataset (or any public .rete URL). It is
+    translated to SPARQL (returned as `sparql`) and run like POST /api/query."""
+    return _json(_call(state.service.run_gql, req.dataset, req.url, req.query, req.reason,
+                       req.limit, req.quoted_triple_syntax))
+
+
+@router.get("/gql", response_model=None, responses={200: {"model": QueryResult}})
+def get_gql(q: str, dataset: Optional[str] = None, url: Optional[str] = None,
+            reason: bool = False, limit: Optional[int] = None,
+            quoted_triple_syntax: str = "rdf12"):
+    """GET form of POST /api/gql."""
+    return _json(_call(state.service.run_gql, dataset, url, q, reason, limit, quoted_triple_syntax))
 
 
 @router.post("/query/validate")

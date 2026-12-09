@@ -1945,6 +1945,27 @@ fetched, request count, and `reads_index: false`. Other query shapes fail
 clearly; use `rete sparql` for full-index evaluation or `rete cost --explain` to
 inspect why a query is not summary-answerable yet.
 
+### `rete gql <source> ("<query>" | --query-file <path>) [--to-sparql|--explain] [--json] [--entail] [--union-default-graph] [--quoted-triple-syntax rdf12|rdf-star] [--memory-budget-mb N] [--max-rows-held N] [--max-fetch-mb N] [--timeout-s S] [--max-result-rows N]`
+Run a GQL (ISO/IEC 39075) read query: `MATCH … RETURN …`, with `OPTIONAL
+MATCH`, `LET`, `FILTER`, quantified edges, aggregates, `ORDER BY`,
+`OFFSET`/`LIMIT`, `UNION` and `USE <graph>`. The query is translated to SPARQL
+and evaluated like `rete sparql`. `<source>` is a local path or an `http(s)://`
+URL, which is read lazily as with `rete sparql-url`. `--to-sparql` prints the
+SPARQL and does not run it (`--explain` is the same flag). Every other option
+works as it does for `rete sparql`, the limits and `SERVICE` files included: a
+query past a limit stops with the same named error and exit code 1.
+
+Bare names are looked up in the file, by the IRI's local name. A label
+(`:Person`) is matched against its classes. An edge label or a property
+(`:knows`, `.name`) is matched against its predicates. A name that matches
+nothing, or several IRIs, is an error listing them. Write an IRI in backticks
+to use it as written. See [GQL](gql.md).
+
+```sh
+rete gql people.rete "MATCH (p:Person)-[:knows]->(f) RETURN p.name, count(f) AS n ORDER BY n DESC"
+rete gql people.rete "MATCH (a)-[:knows]->+(b) WHERE a = <http://ex/ada> RETURN DISTINCT b" --to-sparql
+```
+
 ### `rete cypher <file> ("<query>" | --query-file <path>) [--base <iri>] [--json]`
 Run a read-only **Cypher subset** (a prototype). The query is translated to an
 equivalent SPARQL `SELECT` and evaluated by the same engine — no second query

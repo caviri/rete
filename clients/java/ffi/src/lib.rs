@@ -651,6 +651,34 @@ pub unsafe extern "C" fn rete_query_opts(
     }
 }
 
+/// Translate a GQL read query (`MATCH … RETURN …`) to SPARQL, resolving its
+/// bare names against a `.rete` image (`rete_core::gql_to_sparql`). The
+/// success payload is the SPARQL text; run it with [`rete_query`].
+///
+/// # Safety
+/// As [`rete_query`].
+#[no_mangle]
+pub unsafe extern "C" fn rete_gql_to_sparql(
+    bytes_ptr: *const u8,
+    bytes_len: u32,
+    query_ptr: *const u8,
+    query_len: u32,
+) -> *mut u8 {
+    let bytes = borrow(bytes_ptr, bytes_len);
+    let query = match std::str::from_utf8(borrow(query_ptr, query_len)) {
+        Ok(q) => q,
+        Err(e) => return pack(STATUS_ERR, format!("query is not utf-8: {e}").as_bytes()),
+    };
+    let rete = match Rete::open(bytes) {
+        Ok(r) => r,
+        Err(e) => return pack(STATUS_ERR, e.to_string().as_bytes()),
+    };
+    match rete_core::gql_to_sparql(&rete, query) {
+        Ok(s) => pack(STATUS_OK, s.as_bytes()),
+        Err(e) => pack(STATUS_ERR, e.to_string().as_bytes()),
+    }
+}
+
 // --- resident ranged handles -------------------------------------------------
 //
 // A `.rete` is opened once (`rete_ranged_open`) into a resident handle whose
@@ -753,9 +781,35 @@ pub unsafe extern "C" fn rete_handle_query_opts(
         Ok(q) => q,
         Err(e) => return pack(STATUS_ERR, format!("query is not utf-8: {e}").as_bytes()),
     };
-    with_handle(id, |rete| match eval_query_with(rete, query, query_opts(flags)) {
-        Ok(out) => match guard_complete(rete) {
-            Ok(()) => pack(STATUS_OK, results_envelope_json(&out, "").as_bytes()),
+    with_handle(id, |rete| {
+        match eval_query_with(rete, query, query_opts(flags)) {
+            Ok(out) => match guard_complete(rete) {
+                Ok(()) => pack(STATUS_OK, results_envelope_json(&out, "").as_bytes()),
+                Err(e) => pack(STATUS_ERR, e.as_bytes()),
+            },
+            Err(e) => pack(STATUS_ERR, e.to_string().as_bytes()),
+        }
+    })
+}
+
+/// [`rete_gql_to_sparql`] over a ranged handle; refuses a translation made
+/// from an incomplete read of the file's names.
+///
+/// # Safety
+/// As [`rete_handle_query`].
+#[no_mangle]
+pub unsafe extern "C" fn rete_handle_gql_to_sparql(
+    id: u32,
+    q_ptr: *const u8,
+    q_len: u32,
+) -> *mut u8 {
+    let query = match std::str::from_utf8(borrow(q_ptr, q_len)) {
+        Ok(q) => q,
+        Err(e) => return pack(STATUS_ERR, format!("query is not utf-8: {e}").as_bytes()),
+    };
+    with_handle(id, |rete| match rete_core::gql_to_sparql(rete, query) {
+        Ok(s) => match guard_complete(rete) {
+            Ok(()) => pack(STATUS_OK, s.as_bytes()),
             Err(e) => pack(STATUS_ERR, e.as_bytes()),
         },
         Err(e) => pack(STATUS_ERR, e.to_string().as_bytes()),

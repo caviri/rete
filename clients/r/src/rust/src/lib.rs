@@ -119,6 +119,19 @@ impl RGraph {
         results_envelope_json(&out, &format!(r#","schemaVersion":{JSON_SCHEMA_VERSION}"#))
     }
 
+    /// Translate a GQL read query (`MATCH … RETURN …`) to SPARQL, resolving
+    /// its bare names against this file. `rete_gql()` runs the result.
+    fn gql_to_sparql(&self, query: &str) -> String {
+        let out = match rete_core::gql_to_sparql(&self.rete, query) {
+            Ok(out) => out,
+            Err(e) => fail(e),
+        };
+        if self.rete.index_incomplete() {
+            fail("a range fetch failed mid-query; refusing to return incomplete results — retry");
+        }
+        out
+    }
+
     /// Header summary as JSON.
     fn info(&self) -> String {
         let h = self.rete.header();

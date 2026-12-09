@@ -68,6 +68,7 @@ const PAGES: &[(&str, &str)] = &[
     ("graph-map.md", "Graph-map, topic-map & 3D (exp.)"),
     ("cli.md", "CLI reference"),
     ("sparql.md", "SPARQL support"),
+    ("gql.md", "GQL — graph query language"),
     ("geosparql.md", "GeoSPARQL (geometry + time)"),
     ("shacl.md", "SHACL validation"),
     ("reasoning.md", "Reasoning & coherence"),
@@ -146,6 +147,7 @@ const SECTIONS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("cli.md", "CLI"),
             ("sparql.md", "SPARQL support"),
+            ("gql.md", "GQL"),
             ("reference.md", "API and technical reference"),
             ("compatibility.md", "Compatibility and limits"),
         ],
@@ -2236,7 +2238,7 @@ mod tests {
     #[test]
     fn registry_and_sidebar_are_complete_unique_and_classified() {
         use std::collections::HashSet;
-        assert_eq!(super::PAGES.len(), 74);
+        assert_eq!(super::PAGES.len(), 75);
         let published: HashSet<_> = super::PAGES.iter().map(|p| p.0).collect();
         assert_eq!(published.len(), super::PAGES.len());
         assert_eq!(super::SECTIONS.len(), 4);
@@ -2245,8 +2247,8 @@ mod tests {
             .flat_map(|(_, pages)| pages.iter())
             .map(|p| p.0)
             .collect();
-        assert_eq!(visible.len(), 15);
-        assert_eq!(visible.iter().collect::<HashSet<_>>().len(), 15);
+        assert_eq!(visible.len(), 16);
+        assert_eq!(visible.iter().collect::<HashSet<_>>().len(), 16);
         assert!(visible.iter().all(|md| published.contains(md)));
         let mut children = HashSet::new();
         for (parent, entries) in super::NAV_CHILDREN {

@@ -594,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -1069,8 +1070,14 @@ documented subset, not full OWL DL).</p>
 SHACL-SPARQL, SHACL-AF, JavaScript extensions, SHACL 1.2 draft features, and ShEx
 are not implemented.</p>
 <h2 id="could-it-speak-cypher-too">Could it speak Cypher too?</h2>
-<p><code>rete cypher</code> provides a read-only prototype that translates a small Cypher
-subset to SPARQL. It is not full openCypher, and the data models differ.</p>
+<p>Read-only GQL (ISO/IEC 39075, the standard form of Cypher's <code>MATCH</code>) runs in
+the CLI (<code>rete gql</code>), the Python, JavaScript, R and Java clients, the Claude
+Desktop extension, rete-server and the playground. It is translated to SPARQL,
+and its bare names are looked up in the file. See <a href="gql.html">GQL</a>.</p>
+<p><code>rete cypher</code> is the older prototype. It translates a small Cypher subset to
+SPARQL, with names mapped to <code>--base</code> + name on the command line and looked up
+in the dataset's schema in the playground's Cypher tab, by the same routine
+GQL uses. It is not full openCypher, and the data models differ.</p>
 <p>Cypher targets the <strong>labeled property graph (LPG)</strong> model (Neo4j): nodes and
 relationships both carry a label and arbitrary key/value <em>properties</em>. RDF is a
 <strong>triple</strong> model: everything is <code>(subject, predicate, object)</code>. They overlap a

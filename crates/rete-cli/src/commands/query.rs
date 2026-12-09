@@ -1,6 +1,7 @@
 //! The local-query group: evaluate queries against a `.rete` file on disk — a
 //! single triple pattern (`query`), a Basic Graph Pattern (`bgp`), a SPARQL
-//! query (`sparql`), and the read-only Cypher subset (`cypher`). The HTTP/range
+//! query (`sparql`), a GQL query (`gql`), and the read-only Cypher subset
+//! (`cypher`). The HTTP/range
 //! variants live in `commands::url`; the result rendering lives in `main.rs`.
 
 use rete_core::{eval_bgp, ByteRange, PatternTerm, TriplePattern, TripleProvenance};
@@ -208,6 +209,64 @@ pub(crate) fn sparql(
     let (result, warnings) = rete_core::eval_query_with_warnings(&rete, query, opts)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     print_query_output_warned(&result, &warnings, json);
+    Ok(())
+}
+
+/// The switches of `rete gql`.
+pub(crate) struct GqlRun<'a> {
+    pub to_sparql: bool,
+    pub json: bool,
+    pub entail: bool,
+    pub union_default_graph: bool,
+    pub memory_budget_mb: Option<u64>,
+    pub limits: rete_core::QueryLimits,
+    pub surface: rete_core::ingest::QuotedTripleSurface,
+    pub services: &'a super::service_http::ServiceArgs,
+}
+
+/// Run a GQL read query against a local file or an http(s) URL: translate it
+/// with [`rete_core::gql_to_sparql`] (bare names resolve against the file),
+/// then evaluate the SPARQL exactly as `rete sparql` / `rete sparql-url` do.
+pub(crate) fn gql(source: &str, query: &str, run: GqlRun<'_>) -> anyhow::Result<()> {
+    let budget = query_budget(run.memory_budget_mb);
+    let remote = source.starts_with("http://") || source.starts_with("https://");
+    let (mut rete, reader) = if remote {
+        let (rete, reader) = super::url::open_url_lazy(source, budget)?;
+        (rete, Some(reader))
+    } else {
+        (open_local_budget(source, budget)?, None)
+    };
+    let sparql = rete_core::gql_to_sparql(&rete, query).map_err(|e| anyhow::anyhow!("{e}"))?;
+    if run.to_sparql {
+        println!("{sparql}");
+        return Ok(());
+    }
+    rete.set_service_client(run.services.client()?);
+    let opts = rete_core::QueryOpts {
+        reason: run.entail,
+        union_default_graph: run.union_default_graph,
+        limits: run.limits,
+        quoted_triple_syntax: run.surface,
+    };
+    let (result, warnings) = rete_core::eval_query_with_warnings(&rete, &sparql, opts)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    if let Some(reader) = reader {
+        if rete.index_incomplete() {
+            anyhow::bail!(
+                "a range request failed while streaming index tiles from {source}; \
+                 results would be incomplete — retry"
+            );
+        }
+        print_query_output_warned(&result, &warnings, run.json);
+        eprintln!(
+            "(fetched {} bytes in {} range request(s); file is {} bytes)",
+            reader.bytes_read(),
+            reader.requests(),
+            rete_core::RangeReader::len(&*reader)
+        );
+    } else {
+        print_query_output_warned(&result, &warnings, run.json);
+    }
     Ok(())
 }
 

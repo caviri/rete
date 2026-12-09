@@ -632,6 +632,25 @@ class Service:
                 doc["table"] = table
         return doc
 
+    def run_gql(self, dataset: Optional[str], url: Optional[str], query: str,
+                reason: bool = False, row_cap: Optional[int] = None,
+                quoted_triple_syntax: str = "rdf12", shape: str = "both",
+                lane: str = "quick") -> Dict[str, Any]:
+        """Run a GQL read query: translate it to SPARQL on the open graph (bare
+        names are looked up in the file itself), then run that exactly as
+        :meth:`run_query` does. The answer is :meth:`run_query`'s, plus the
+        ``sparql`` it became."""
+        source, _ = self.resolve(dataset, url)
+        handle = self.handle(source, lane)
+        with self._locked(handle):
+            try:
+                sparql = handle.graph.gql_to_sparql(query)
+            except ValueError as e:  # an unknown or ambiguous name, or GQL that is not supported
+                raise RequestError(str(e)) from None
+        doc = self.run_query(dataset, url, sparql, reason, row_cap, quoted_triple_syntax, shape, lane)
+        doc["sparql"] = sparql
+        return doc
+
     def source_of(self, name: str) -> Tuple[str, Dict[str, Any]]:
         """A dataset key, or a public ``.rete`` URL, → ``(source, entry)``."""
         if name.startswith(("http://", "https://")):

@@ -37,6 +37,7 @@ const stableExports = [
   "reason_url",
   "check_schema",
   "cypher_to_sparql",
+  "gql_to_sparql",
 ];
 let browserCardKeys = [];
 
@@ -108,6 +109,32 @@ try {
   // The translated query runs on the engine like any other.
   const cyRows = JSON.parse(graph.query(api.cypher_to_sparql("MATCH (n) RETURN n", ""), "json"));
   t.equal("cypher MATCH (n) rows", JSON.stringify((cyRows.rows || []).map((r) => r.n).sort()),
+    '["<http://example.test/alice>","<http://example.test/bob>"]', "MATCH (n) returns every node once");
+
+  // --- GQL → SPARQL (the playground's GQL tab, `rete gql`) --------------------
+  // Names looked up in a vocabulary, as the playground passes the dataset's
+  // schema (the same JSON as cypher_to_sparql); an error that says why, in
+  // the Cypher translator's words; a refusal by name; and the file's own names.
+  const gqlNames = JSON.stringify({
+    classes: ["http://xmlns.com/foaf/0.1/Person"], predicates: ["<http://xmlns.com/foaf/0.1/knows>"],
+  });
+  t.match("gql_to_sparql resolves to the schema's IRIs",
+    api.gql_to_sparql("MATCH (p:person)-[:KNOWS]->(q) RETURN q", gqlNames),
+    /<http:\/\/xmlns\.com\/foaf\/0\.1\/Person>.*<http:\/\/xmlns\.com\/foaf\/0\.1\/knows> \?q/s);
+  t.match("gql_to_sparql aggregates",
+    api.gql_to_sparql("MATCH (p:Person) RETURN count(*) AS n", gqlNames), /COUNT\(\*\) AS \?n/);
+  let gqlErr = "";
+  try { api.gql_to_sparql("MATCH (p:Persn) RETURN p", gqlNames); }
+  catch (error) { gqlErr = String(error && error.message || error); }
+  t.match("gql_to_sparql explains an unknown name as the Cypher translator does", gqlErr, /no label named `Persn`.*Person/s);
+  gqlErr = "";
+  try { api.gql_to_sparql("MATCH p = (a)-[:knows]->(b) RETURN p", gqlNames); }
+  catch (error) { gqlErr = String(error && error.message || error); }
+  t.match("gql_to_sparql refuses a path variable by name", gqlErr, /path variables/);
+  // The same query against the file itself (Graph.gql_to_sparql reads the names from it).
+  t.match("Graph.gql_to_sparql reads the file's names", graph.gql_to_sparql("MATCH (a)-[:knows]->(b) RETURN b"), /example\.test\/knows/);
+  const gqlRows = JSON.parse(graph.query(graph.gql_to_sparql("MATCH (n) RETURN DISTINCT n"), "json"));
+  t.equal("gql MATCH (n) rows", JSON.stringify((gqlRows.rows || []).map((r) => r.n).sort()),
     '["<http://example.test/alice>","<http://example.test/bob>"]', "MATCH (n) returns every node once");
 
   let malformed;

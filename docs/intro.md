@@ -39,8 +39,9 @@ RDF datasets contain a default graph and may contain named graphs.
 
 Labeled Property Graphs, used by systems such as Neo4j, organize data as nodes
 and edges with properties. RDF uses shared IRIs and triples, with additional
-modeling for statements about edges. Rete stores RDF; its limited read-only
-Cypher translation is described in [Compatibility](compatibility.md).
+modeling for statements about edges. Rete stores RDF. It also runs read-only
+[GQL](gql.md), the ISO property-graph query language, by translating it to
+SPARQL.
 
 <a id="the-standards-plainly"></a>
 The surrounding standards serve different purposes. **RDFS/OWL** express schema

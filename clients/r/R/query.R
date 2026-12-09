@@ -40,6 +40,37 @@ rete_query_raw <- function(graph, query, reason = FALSE, union_default_graph = F
   jsonlite::fromJSON(graph$ptr$query(query, isTRUE(reason), isTRUE(union_default_graph)), simplifyVector = FALSE)
 }
 
+#' Run a GQL query
+#'
+#' Runs a GQL (ISO/IEC 39075) read query, `MATCH ... RETURN ...`, by
+#' translating it to SPARQL ([rete_gql_to_sparql()]) and running that with
+#' [rete_query()], so the result is the same `data.frame`. Bare names resolve
+#' against the file: a label (`:Person`) to one of its classes, an edge label
+#' or a property (`:knows`, `.name`) to one of its predicates, by local name.
+#' Write an IRI in backticks to use it as is. A missing property is `NA`.
+#'
+#' @inheritParams rete_query
+#' @param query A GQL query string.
+#' @return A `data.frame`.
+#' @export
+rete_gql <- function(graph, query, reason = FALSE, union_default_graph = FALSE) {
+  rete_query(graph, rete_gql_to_sparql(graph, query),
+    reason = reason, union_default_graph = union_default_graph
+  )
+}
+
+#' The SPARQL a GQL query translates to
+#'
+#' @param graph A `rete_graph` from [rete_open()].
+#' @param query A GQL query string.
+#' @return The SPARQL query, as a string. An error names a label or property
+#'   the file does not have, or GQL that is not supported.
+#' @export
+rete_gql_to_sparql <- function(graph, query) {
+  stopifnot(inherits(graph, "rete_graph"), is.character(query), length(query) == 1L)
+  graph$ptr$gql_to_sparql(query)
+}
+
 select_to_df <- function(env) {
   vars <- vapply(env$vars, identity, character(1))
   rows <- env$rows

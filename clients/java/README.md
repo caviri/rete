@@ -133,6 +133,11 @@ query against the **union default graph**: a pattern outside `GRAPH` matches the
 default graph and every named graph, a triple stored in several graphs counting
 once. It is not standard SPARQL, so it is off by default.
 
+`gql(gql)` (and `gql(file, gql)`) runs a GQL read query (`MATCH … RETURN …`)
+and returns the same JSON envelope as `query`. `gqlToSparql(…)` returns the
+SPARQL it becomes. Labels, edge labels and properties are looked up in the file
+by local name; see [GQL](../../docs/gql.md).
+
 Measured in this repo's Java image (`--memory=12g`, `-Xmx8g`, one fresh JVM per
 figure, peak RSS from the kernel's `VmHWM`, compiled engine):
 

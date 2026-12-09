@@ -16,7 +16,7 @@
 // view-only; the query is always `view.state.doc` (mirrored to textarea.value).
 //
 // API (on window for the baked app.js):
-//   PlaygroundEditor.enhance(id, lang, ctx)   // lang: "sparql" | "ttl" | "cypher"
+//   PlaygroundEditor.enhance(id, lang, ctx)   // lang: "sparql" | "ttl" | "cypher" | "gql"
 //   PlaygroundEditor.setText(id, text)
 //   PlaygroundEditor.insert(id, text)         // insert at the cursor
 //   PlaygroundEditor.setDecode(id, on) / toggleDecode(id)
@@ -27,7 +27,7 @@
 //   searchEntities:(prefix) => [{ label, subject }],
 //   labelHints:    () => ({ iri: label }) | null,
 //   resolveLabels: (iris) => ({ iri: label }) | Promise<{ iri: label }>
-//   cypherNames:   () => [{ name, kind, iri }]   // "cypher" editors: the
+//   cypherNames:   () => [{ name, kind, iri }]   // "cypher" and "gql" editors: the
 //                  labels, relationship types and properties to complete
 // }
 // ---------------------------------------------------------------------------
@@ -119,8 +119,8 @@
     "UNION", "ASC", "DESC"]));
   // A small stream mode: a name after `:` is a label or relationship type, after
   // `.` a property; backticks quote a name or an IRI; `<…>` is an IRI.
-  const CYPHER_MODE = {
-    name: "cypher",
+  const cypherFamilyMode = (name, keywords) => ({
+    name,
     startState: () => ({ after: "" }),
     token(stream, st) {
       if (stream.eatSpace()) return null;
@@ -155,13 +155,22 @@
       if (stream.match(/^\d+(\.\d+)?/)) { st.after = ""; return "number"; }
       if (stream.match(/^[A-Za-z_][A-Za-z0-9_]*/)) {
         if (st.after) return nameTag();
-        return CYPHER_KEYWORDS.has(stream.current().toUpperCase()) ? "keyword" : "variableName";
+        return keywords.has(stream.current().toUpperCase()) ? "keyword" : "variableName";
       }
       const c = stream.next();
       st.after = c === ":" || c === "." ? c : "";
-      return "-<>=!*".includes(c) ? "operator" : "punctuation";
+      return "-<>=!*+?&|~".includes(c) ? "operator" : "punctuation";
     }
-  };
+  });
+  const CYPHER_MODE = cypherFamilyMode("cypher", CYPHER_KEYWORDS);
+  // GQL: what rete_core::gql reads, plus the words it names when it refuses.
+  const GQL_COMPLETIONS = ["MATCH", "OPTIONAL MATCH", "WHERE", "RETURN", "ORDER BY", "LIMIT", "OFFSET",
+    "GROUP BY", "LET", "FILTER", "UNION", "USE", "DISTINCT", "AS", "AND", "OR", "NOT", "count"];
+  const GQL_KEYWORDS = new Set(GQL_COMPLETIONS.join(" ").toUpperCase().split(/\s+/).concat([
+    "SKIP", "ASC", "DESC", "ALL", "XOR", "IN", "IS", "NULL", "TRUE", "FALSE", "STARTS", "ENDS", "WITH",
+    "CONTAINS", "INSERT", "SET", "DELETE", "REMOVE", "NEXT", "CALL", "YIELD", "FOR", "CASE", "EXISTS",
+    "CAST", "SHORTEST", "TRAIL", "ACYCLIC", "SIMPLE", "ANY", "EXCEPT", "INTERSECT", "OTHERWISE"]));
+  const GQL_MODE = cypherFamilyMode("gql", GQL_KEYWORDS);
 
   // Built-in labels for ubiquitous vocabulary; per-dataset hints + live lookups
   // come from ctx.labelHints()/ctx.resolveLabels().
@@ -321,7 +330,7 @@
   };
   function langExtension(lang) {
     if (lang === "sql") return CM.StreamLanguage.define(SQL_MODE);
-    return CM.StreamLanguage.define(lang === "ttl" ? CM.turtle : lang === "cypher" ? CYPHER_MODE : CM.sparql);
+    return CM.StreamLanguage.define(lang === "ttl" ? CM.turtle : lang === "cypher" ? CYPHER_MODE : lang === "gql" ? GQL_MODE : CM.sparql);
   }
 
   // Build the decode decoration set: a low-opacity mark over each recognised IRI
@@ -384,7 +393,7 @@
   // Keyword + variable + schema + entity completions.
   function completionSource(ed) {
     return (context) => {
-      const cypher = ed.lang === "cypher";
+      const cypher = ed.lang === "cypher" || ed.lang === "gql";
       // A Cypher name is an identifier: `p:Per` completes `Per`, not `p:Per`.
       const word = context.matchBefore(cypher || ed.lang === "sql" ? /[A-Za-z0-9_]+/ : /[<A-Za-z0-9_?$:@/#.\-]+/);
       if (!word || (word.from === word.to && !context.explicit)) return null;
@@ -404,7 +413,7 @@
         if (!options.length) return null;
         return { from: word.from, options: options.slice(0, 30), validFor: /^[A-Za-z0-9_]*$/ };
       }
-      const base = ed.lang === "sparql" ? SPARQL_COMPLETIONS : cypher ? CYPHER_COMPLETIONS : TTL_COMPLETIONS;
+      const base = ed.lang === "sparql" ? SPARQL_COMPLETIONS : ed.lang === "gql" ? GQL_COMPLETIONS : cypher ? CYPHER_COMPLETIONS : TTL_COMPLETIONS;
       base.forEach((text) => {
         if (text.toLowerCase().startsWith(tl) && text.toLowerCase() !== tl)
           add({ label: text, type: "keyword", detail: KEYWORD_INFO[text.toUpperCase()] || "" });

@@ -594,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -645,7 +646,7 @@ if you want one.</p>
 <p>The tools, grouped by what an agent does with them:</p>
 <table><thead><tr><th>Group</th><th>Tools</th></tr></thead><tbody>
 <tr><td>Discover</td><td><code>list_datasets</code> · <code>dataset_card</code> · <code>dataset_schema</code> · <code>example_queries</code></td></tr>
-<tr><td>Query</td><td><code>sparql_query</code> (SELECT/ASK/CONSTRUCT/DESCRIBE, <code>reason=true</code> for OWL 2 QL, any catalog key <strong>or any <code>.rete</code> URL</strong>; a big answer comes back as its first rows and a handle) · <code>result_rows</code> (page through it) · <code>find_entities</code> · <code>describe_entity</code></td></tr>
+<tr><td>Query</td><td><code>gql_query</code> (a <a href="gql.html">GQL</a> <code>MATCH … RETURN …</code>, translated to SPARQL and answered like <code>sparql_query</code>, with the SPARQL it became) · <code>sparql_query</code> (SELECT/ASK/CONSTRUCT/DESCRIBE, <code>reason=true</code> for OWL 2 QL, any catalog key <strong>or any <code>.rete</code> URL</strong>; a big answer comes back as its first rows and a handle) · <code>result_rows</code> (page through it) · <code>find_entities</code> · <code>describe_entity</code></td></tr>
 <tr><td>Validate</td><td><code>validate_query</code> (deterministic SPARQL lint: parse, prefixes, features, vocabulary probes vs a dataset, ontology/subclass checks) · <code>validate_shacl</code> (lazy over shape targets) · <code>shacl_shapes</code> (curated shapes)</td></tr>
 <tr><td>Look</td><td><code>media_preview</code> (one small JPEG of an IIIF manifest page, an IIIF image or a plain image URL a graph points to; public hosts only)</td></tr>
 <tr><td>Show</td><td><code>graph_view</code> (query results, a neighbourhood or the schema as an interactive graph, table, cards or map in the conversation, for clients that render MCP Apps) · <code>graph_view_update</code> · <code>graph_view_state</code></td></tr>

@@ -35,6 +35,7 @@ export class JobManager {
    * Queue a query. `key` names the graph for the workers' caches (it changes
    * when a local file's bytes may have); `target` is what open() takes.
    *
+   * `op: "gql"` runs a GQL query, translated to SPARQL on the worker.
    * `op: "plan"` asks the engine to plan splitting the query by `var`
    * instead of running it; `keys` runs one chunk of such a split. An
    * `internal` job — a step of a partitioned query (partition.mjs) — is not
@@ -62,6 +63,7 @@ export class JobManager {
       env: null, // the engine's result envelope, once done
       plan: null, // op "plan": the engine's partition plan, once done
       contentHash: null, // op "plan": the graph's content hash (null for bytes)
+      sparql: null, // op "gql": the SPARQL the query was translated to
       warnings: [],
       ms: null,
       stats: null,
@@ -239,6 +241,7 @@ export class JobManager {
       job.env = msg.env ?? null;
       job.plan = msg.plan ?? null;
       job.contentHash = msg.contentHash ?? null;
+      job.sparql = msg.sparql ?? null;
       job.warnings = msg.warnings ?? [];
       job.ms = msg.ms;
       job.stats = msg.stats;

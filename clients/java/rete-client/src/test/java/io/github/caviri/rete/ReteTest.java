@@ -76,6 +76,22 @@ class ReteTest {
     }
 
     @Test
+    void runsGqlWithNamesFromTheFile() {
+        try (Rete rete = Rete.load()) {
+            byte[] file = rete.build(NT, "nt");
+            String gql = "MATCH (b)-[:creator]->(a) RETURN b.title AS title, a.name AS name";
+            String sparql = rete.gqlToSparql(file, gql);
+            assertTrue(sparql.contains("<http://purl.org/dc/terms/creator>"), sparql);
+            String json = rete.gql(file, gql);
+            assertTrue(json.contains("\"title\":\"\\\"Rete\\\"\""), json);
+            assertTrue(json.contains("\"name\":\"\\\"Alice\\\"\""), json);
+            ReteException e =
+                    assertThrows(ReteException.class, () -> rete.gql(file, "MATCH (a)-[:hates]->(b) RETURN b"));
+            assertTrue(e.getMessage().contains("no edge label named `hates`"), e.getMessage());
+        }
+    }
+
+    @Test
     void buildsAndInspectsAGraph() {
         try (Rete rete = Rete.load()) {
             byte[] file = rete.build(NT, "nt");

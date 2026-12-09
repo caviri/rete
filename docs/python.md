@@ -154,6 +154,17 @@ stored in several graphs counting once. It is not standard SPARQL, so it is off
 by default; a `FROM` in the query still wins. See
 [Union default graph](sparql.md#union-default-graph) for what it costs.
 
+### GQL
+
+`g.gql(q)` runs a GQL read query (`MATCH … RETURN …`) and returns the same
+rows as `query()`. `gql_df()` returns a DataFrame, and `gql_to_sparql()`
+returns the SPARQL it becomes. Labels, edge labels and properties are looked
+up in the file by local name. See [GQL](gql.md).
+
+```python
+g.gql("MATCH (p:Person)-[:knows]->(f) RETURN p.name AS who, count(f) AS friends")
+```
+
 ### Federation
 
 SPARQL 1.1 `SERVICE` works out of the box: join a `.rete` file against any
@@ -455,6 +466,7 @@ any CORS-enabled host.
 | Custom reader objects | ✅ | `open(reader=...)` — fsspec/S3 |
 | OWL 2 QL reasoned queries | ✅ | `query(..., reason=True)` |
 | Union default graph | ✅ | `query(..., union_default_graph=True)` |
+| GQL read queries | ✅ | `gql()`, `gql_df()`, `gql_to_sparql()` |
 | `SERVICE` federation | ✅ | host-injected HTTP client |
 | Build from RDF text / rdflib objects | ✅ | `build()`, `Builder` |
 | Dataset Card: embed + read back | ✅ | `Builder.card()`, `Graph.card()` (ranged on remote) |

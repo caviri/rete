@@ -594,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -694,6 +695,13 @@ until it returns, as before.</p>
 <p><code>rete_stats()</code> reports the physical traffic since open — the number that
 makes the lazy story visible: a selective query over a multi-hundred-MB
 remote file typically fetches well under 1% of it.</p>
+<h2 id="gql">GQL</h2>
+<p><code>rete_gql(g, q)</code> runs a GQL read query (<code>MATCH … RETURN …</code>) and returns the
+same <code>data.frame</code> as <code>rete_query()</code>. <code>rete_gql_to_sparql()</code> returns the SPARQL
+it becomes. Labels, edge labels and properties are looked up in the file by
+local name. See <a href="gql.html">GQL</a>.</p>
+<pre><code class="language-r">rete_gql(g, "MATCH (p:Person)-[:knows]-&gt;(f) RETURN p.name AS who, count(f) AS friends")
+</code></pre>
 <h2 id="reasoning">Reasoning</h2>
 <pre><code class="language-r">rete_query(g, query, reason = TRUE)
 </code></pre>

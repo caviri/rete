@@ -1408,6 +1408,52 @@ enum Command {
         #[command(flatten)]
         syntax: commands::query::QuerySyntaxArgs,
     },
+    /// Run a GQL (ISO/IEC 39075) read query: `MATCH … RETURN …`, translated
+    /// to SPARQL and evaluated by the same engine.
+    ///
+    /// Bare names resolve against the file: a label (`:Person`) to one of its
+    /// classes, an edge label or a property (`:knows`, `.name`) to one of its
+    /// predicates, by local name. Write an IRI in backticks to use it as is:
+    /// `(n:`http://schema.org/Person`)`. `--to-sparql` prints the SPARQL and
+    /// runs nothing. See docs/gql.md.
+    #[command(
+        group(clap::ArgGroup::new("query_input").required(true)),
+        override_usage = "rete gql [OPTIONS] <SOURCE> <QUERY>\n       \
+                          rete gql [OPTIONS] --query-file <PATH> <SOURCE>"
+    )]
+    Gql {
+        /// Local `.rete` file path or http(s) URL.
+        source: String,
+        /// The GQL query (or `--query-file`).
+        #[arg(group = "query_input")]
+        query: Option<String>,
+        /// Read the query from this file instead (`-` = standard input).
+        #[arg(long = "query-file", value_name = "PATH", group = "query_input")]
+        query_file: Option<String>,
+        /// Print the SPARQL the query translates to, and do not run it.
+        #[arg(long = "to-sparql", visible_alias = "explain")]
+        to_sparql: bool,
+        /// Emit standard SPARQL Results JSON.
+        #[arg(long)]
+        json: bool,
+        /// OWL 2 QL entailment, as `rete sparql --entail`.
+        #[arg(long)]
+        entail: bool,
+        /// Evaluate against the union default graph, as `rete sparql
+        /// --union-default-graph`.
+        #[arg(long = "union-default-graph")]
+        union_default_graph: bool,
+        /// Memory budget in MiB for reading the file, as `rete sparql
+        /// --memory-budget-mb`.
+        #[arg(long = "memory-budget-mb")]
+        memory_budget_mb: Option<u64>,
+        #[command(flatten)]
+        limits: commands::query::LimitArgs,
+        #[command(flatten)]
+        syntax: commands::query::QuerySyntaxArgs,
+        #[command(flatten)]
+        services: commands::service_http::ServiceArgs,
+    },
     /// Run a read-only **Cypher subset** by translating it to SPARQL.
     ///
     /// Prototype `MATCH … [WHERE …] RETURN … [LIMIT n]`. Bare label/rel/property
@@ -2403,6 +2449,35 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             union_default_graph,
             syntax.surface()?,
         ),
+        Command::Gql {
+            source,
+            query,
+            query_file,
+            to_sparql,
+            json,
+            entail,
+            union_default_graph,
+            memory_budget_mb,
+            limits,
+            syntax,
+            services,
+        } => {
+            let query = commands::query_text::read(query, query_file.as_deref())?;
+            commands::query::gql(
+                &source,
+                &query,
+                commands::query::GqlRun {
+                    to_sparql,
+                    json,
+                    entail,
+                    union_default_graph,
+                    memory_budget_mb,
+                    limits: limits.limits(),
+                    surface: syntax.surface()?,
+                    services: &services,
+                },
+            )
+        }
         Command::Cypher {
             file,
             query,

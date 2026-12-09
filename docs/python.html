@@ -594,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -742,6 +743,13 @@ pattern outside <code>GRAPH</code> match the default graph and every named graph
 stored in several graphs counting once. It is not standard SPARQL, so it is off
 by default; a <code>FROM</code> in the query still wins. See
 <a href="sparql.html#union-default-graph">Union default graph</a> for what it costs.</p>
+<h3 id="gql">GQL</h3>
+<p><code>g.gql(q)</code> runs a GQL read query (<code>MATCH … RETURN …</code>) and returns the same
+rows as <code>query()</code>. <code>gql_df()</code> returns a DataFrame, and <code>gql_to_sparql()</code>
+returns the SPARQL it becomes. Labels, edge labels and properties are looked
+up in the file by local name. See <a href="gql.html">GQL</a>.</p>
+<pre><code class="language-python">g.gql("MATCH (p:Person)-[:knows]-&gt;(f) RETURN p.name AS who, count(f) AS friends")
+</code></pre>
 <h3 id="federation">Federation</h3>
 <p>SPARQL 1.1 <code>SERVICE</code> works out of the box: join a <code>.rete</code> file against any
 public SPARQL endpoint (Wikidata, DBpedia, …) in one query. See
@@ -990,6 +998,7 @@ input, <code>RuntimeError</code> for I/O and format problems; <code>rete.BusyErr
 <tr><td>Custom reader objects</td><td>✅</td><td><code>open(reader=...)</code> — fsspec/S3</td></tr>
 <tr><td>OWL 2 QL reasoned queries</td><td>✅</td><td><code>query(..., reason=True)</code></td></tr>
 <tr><td>Union default graph</td><td>✅</td><td><code>query(..., union_default_graph=True)</code></td></tr>
+<tr><td>GQL read queries</td><td>✅</td><td><code>gql()</code>, <code>gql_df()</code>, <code>gql_to_sparql()</code></td></tr>
 <tr><td><code>SERVICE</code> federation</td><td>✅</td><td>host-injected HTTP client</td></tr>
 <tr><td>Build from RDF text / rdflib objects</td><td>✅</td><td><code>build()</code>, <code>Builder</code></td></tr>
 <tr><td>Dataset Card: embed + read back</td><td>✅</td><td><code>Builder.card()</code>, <code>Graph.card()</code> (ranged on remote)</td></tr>

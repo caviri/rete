@@ -555,6 +555,47 @@ pub fn cypher_to_sparql(query: &str, names: &str) -> Result<String, JsValue> {
     cypher_to_sparql_with(query, &resolver).map_err(err)
 }
 
+/// Translate a **GQL** (ISO/IEC 39075) read query to SPARQL against a
+/// vocabulary given as JSON, the way [`cypher_to_sparql`] does: the playground's
+/// GQL tab has the dataset's schema, not the file, at hand. Nothing is
+/// evaluated. Throws with a readable message when the query is outside what is
+/// read or a name cannot be resolved. A file in hand translates with
+/// `Graph.gql_to_sparql(query)`, which reads the names from the file itself.
+///
+/// `names` is `{"classes": [...], "predicates": [...], "labels": {iri: label},
+/// "typePredicate": iri}`, exactly what `cypher_to_sparql` takes; both look a
+/// bare name up with the same routine.
+#[wasm_bindgen]
+pub fn gql_to_sparql(query: &str, names: &str) -> Result<String, JsValue> {
+    let spec: serde_json::Value = if names.trim().is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_str(names).map_err(|e| js_error(format!("names: {e}")))?
+    };
+    let strings = |key: &str| -> Vec<String> {
+        spec.get(key)
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut vocab = rete_core::query::Vocabulary::new(strings("classes"), strings("predicates"));
+    if let Some(labels) = spec.get("labels").and_then(|v| v.as_object()) {
+        vocab = vocab.with_labels(
+            labels
+                .iter()
+                .filter_map(|(k, v)| v.as_str().map(|v| (k.as_str(), v))),
+        );
+    }
+    if let Some(tp) = spec.get("typePredicate").and_then(|v| v.as_str()) {
+        vocab = vocab.with_type_predicate(tp);
+    }
+    rete_core::query::gql_to_sparql_with(&vocab, query).map_err(err)
+}
+
 /// The embedded **Dataset Card** — the file's own self-description (title,
 /// description, license, provenance, counts, example queries) as the JSON text
 /// it was written with, or `undefined` when the file carries none. Reads the
@@ -733,6 +774,13 @@ impl Graph {
                 .filter(|b| !b.is_empty())
                 .map(|b| String::from_utf8_lossy(&b).into_owned()),
         })
+    }
+
+    /// Translate a GQL read query (`MATCH … RETURN …`) to SPARQL, resolving
+    /// its bare names against this file (`rete_core::gql_to_sparql`). Run the
+    /// result with any of the `query*` methods.
+    pub fn gql_to_sparql(&self, query: &str) -> Result<String, JsValue> {
+        rete_core::gql_to_sparql(&self.rete, query).map_err(err)
     }
 
     /// A **lazy, resumable cursor** over the quads of this graph — the streaming
@@ -1834,6 +1882,15 @@ impl RemoteGraph {
         )?;
         incomplete_guard(&self.rete, "query")?;
         Ok(rows)
+    }
+
+    /// See [`Graph::gql_to_sparql`]. Resolving a bare name reads the file's
+    /// predicate list and schema section (a few small range reads, once).
+    pub fn gql_to_sparql(&self, query: &str) -> Result<String, JsValue> {
+        self.rete.reset_load_failures();
+        let s = rete_core::gql_to_sparql(&self.rete, query).map_err(err)?;
+        incomplete_guard(&self.rete, "gql")?;
+        Ok(s)
     }
 
     /// See [`Graph::partition_plan`]. Reads the dictionary entries of the
