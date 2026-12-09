@@ -889,9 +889,9 @@ follows from what the query asks for: the build side of a hash join,
 A <code>GROUP BY</code> with a few hundred groups over billions of rows stays small; one
 with hundreds of millions of groups does not.</p>
 <h3 id="limits">Query limits</h3>
-<p>A query can ask for more than any machine holds: two star patterns that share
-two variables, or an <code>OPTIONAL</code> whose join variable is bound only inside another
-<code>OPTIONAL</code>, can build millions of rows for an answer of a few hundred. Limits
+<p>A query can ask for more than any machine holds: a join of two large
+predicates with no selective end can build millions of rows for an answer of a
+few hundred. Limits
 turn that into an error you can read, instead of a process killed by the
 operating system. None is set by default (the <a href="browser.html#limits">browser playground</a>
 sets generous ones for you), so a query runs as it always did.</p>
