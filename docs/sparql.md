@@ -327,7 +327,7 @@ sets generous ones for you), so a query runs as it always did.
 | Limit | `rete sparql` flag | Rust (`QueryLimits`) | Counts |
 | --- | --- | --- | --- |
 | Rows held | `--max-rows-held N` | `max_rows_held` | the largest relation the query materialized at once: a join's build side, a hash join's output, a sort, a `DISTINCT` set, the groups of an aggregate |
-| Bytes fetched | `--max-fetch-mb N` | `max_fetch_bytes` | bytes the query fetched through the range reader: a lazy local open, or a remote file over HTTP, with or without a block cache; a file opened whole reads none |
+| Bytes fetched | `--max-fetch-mb N` | `max_fetch_bytes` | bytes the query fetched through the range reader: a lazy local open, or a remote file over HTTP, with or without a block cache; a local file opened whole reads none. A remote file of up to 8 MiB is fetched whole by the open, and `sparql-url` and `federate` count those bytes (see below) |
 | Time | `--timeout-s S` | `timeout` | wall clock since the query began |
 | Result rows | `--max-result-rows N` | `max_result_rows` | rows of the final answer |
 
@@ -344,10 +344,18 @@ variable, so the memory a rows limit bounds is the limit times the row width.
 A `SERVICE` to a `.rete` file counts its reads and rows here too. A grouped
 query under limits still fans out to its worker threads (see [Threads](#threads)):
 every worker counts against the same budgets, so a limit is the query's, not each
-thread's. The same flags are on `rete sparql-url`, where `--max-fetch-mb` also
-counts what the open fetched: a remote file of up to 8 MiB is fetched whole by
-the open, so its query reads nothing from the network and the open is the cost.
-On `rete federate` they bound the federation as a whole, see
+thread's. The same flags are on `rete sparql-url`.
+
+**A small remote file is fetched whole by the open.** A file of up to 8 MiB
+(`RETE_HTTP_WHOLE_MB`, `0` = never) is read in full when it is opened, in two
+requests, and the query then reads nothing from the network: the open is the
+whole cost. Those bytes count against `--max-fetch-mb` on `rete sparql-url` and
+on each URL source of `rete federate`, so `--max-fetch-mb 0` stops either at
+once and a limit below the file's size stops it too; the error names the bytes
+fetched. They do not count on `rete gql <url>` or `rete edges <url>`, which
+count only what the query itself fetches after the open (nothing, for such a
+file). A local file opened whole reads no ranges and is not limited by it. On
+`rete federate` the limits bound the federation as a whole, see
 [Federated queries](federation.md#limits).
 
 **How a limit stops a query.** Natively the check unwinds the evaluation, and the

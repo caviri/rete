@@ -1563,6 +1563,11 @@ enum Command {
         syntax: commands::query::QuerySyntaxArgs,
     },
     /// Run a SPARQL query over HTTP, range-fetching the file (no full download).
+    ///
+    /// A file of up to 8 MiB (`RETE_HTTP_WHOLE_MB`, `0` = never) is the exception:
+    /// the open fetches it whole, in two requests, and no query on it reads the
+    /// network again. Those bytes count against `--max-fetch-mb`, so the limit has
+    /// something to stop: `--max-fetch-mb 0` always stops at once.
     #[command(
         group(clap::ArgGroup::new("query_input").required(true)),
         override_usage = "rete sparql-url [OPTIONS] <URL> <QUERY>\n       \
