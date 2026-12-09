@@ -35,10 +35,12 @@ pub(crate) fn limits(
     }
 }
 
-/// An engine error as the exception the rest of the binding raises: a stopped
-/// read is the `RuntimeError` a failed fetch is; the rest are bad arguments.
+/// An engine error as the exception the rest of the binding raises: a spent
+/// budget is a `QueryBudgetError` (a `ValueError`), a stopped read is the
+/// `RuntimeError` a failed fetch is; the rest are bad arguments.
 pub(crate) fn err(e: EdgeError) -> PyErr {
     match e {
+        EdgeError::Budget(b) => crate::budget_err(b),
         EdgeError::Incomplete => PyRuntimeError::new_err(e.to_string()),
         e => PyValueError::new_err(e.to_string()),
     }

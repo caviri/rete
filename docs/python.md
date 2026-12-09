@@ -146,6 +146,41 @@ Embed your own with `Builder.example()` (rich: title + question + SPARQL) or
 over the file's ontology, so it works over lazy remote files without
 materializing anything. See [Reasoning & coherence](reasoning.md).
 
+### Limits
+
+Every call that runs a query takes `limits=`: `query`, `query_raw`, `query_df`,
+`gql`, `gql_df`, `LocalGraph.query` (and its `_raw` and `_df`) and
+`rete.federate`. It is a dict with any of the four budgets of
+[`rete sparql`](sparql.md#limits), the same keys as the `limits` of the
+[edge calls](edges.md#remote-files-and-limits):
+
+| Key | Bounds |
+|---|---|
+| `max_rows_held` | rows one intermediate result may hold (a join's build side, a sort, the groups of an aggregate) |
+| `max_fetch_bytes` | bytes read from a lazily opened file for this query, over the network or from disk |
+| `timeout` | seconds |
+| `max_result_rows` | rows of the answer (SELECT rows, CONSTRUCT triples) |
+
+```python
+try:
+    rows = g.query(q, limits={"timeout": 30, "max_fetch_bytes": 512 << 20})
+except rete.QueryBudgetError as e:
+    print(e.budget, e.limit, e.reached)   # e.g. max_fetch_bytes 536870912 540000000
+```
+
+A query that runs past a limit is stopped and returns nothing in part.
+`rete.QueryBudgetError` is a `ValueError` (the edge calls always raised
+`ValueError` for a spent budget), but a class of its own: catch it before
+`ValueError` to tell it from a query that does not parse. `budget` is the key,
+`limit` and `reached` are in that key's unit (seconds for `timeout`; the check
+runs per batch, so `reached` can be a little past `limit`). An unknown key is a
+plain `ValueError`. With `rete.federate` the limits bound the whole federation
+(see [Federated queries](federation.md#limits)); the bytes of opening a source
+are charged only when `federate` opens it itself, not for an open `Graph` you
+pass. Limits stop a query in the Pyodide wheels too, which cannot unwind: the
+engine marks the query stopped and returns the same error, and `timeout` works
+there (the Pyodide build has a clock).
+
 ### Union default graph
 
 `g.query(q, union_default_graph=True)` (also `query_raw` and `query_df`) lets a
@@ -468,7 +503,10 @@ any CORS-enabled host.
   `spawn` or `forkserver` start method.
 - Errors surface as ordinary exceptions: `ValueError` for bad SPARQL or RDF
   input, `RuntimeError` for I/O and format problems; `rete.BusyError` (a
-  `RuntimeError`) when a local edit could not get the write lock.
+  `RuntimeError`) when a local edit could not get the write lock,
+  `rete.EditLimitError` (a `RuntimeError`) when the edits reached their limit,
+  and `rete.QueryBudgetError` (a `ValueError`) when a query ran past a `limits=`
+  budget.
 
 ## Feature matrix
 

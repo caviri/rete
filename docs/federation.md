@@ -112,8 +112,9 @@ runaway source or a long list of sources cannot slip past them:
 
 A budget run past stops the command with the same error text as `rete sparql`
 (`query budget exceeded: result rows 4 > limit 3`) and exit code 1, and no partial
-result. In Rust it is `FederateError::Budget`; Python sets no limits yet. They are
-not available on `wasm32`.
+result. In Rust it is `FederateError::Budget`; in Python `rete.federate(...,
+limits={...})` raises `QueryBudgetError`. On `wasm32` they work by marking the
+query stopped, as for a single file (see [Query limits](sparql.md#limits)).
 
 ## Routing / pruning (default on)
 
