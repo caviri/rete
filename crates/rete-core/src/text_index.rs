@@ -59,7 +59,7 @@ const MIN_TOKEN_LEN: usize = 2;
 
 /// Most table tokens a [`TextIndex::substring`] piece may match before the
 /// lookup declines (each match is a posting read — a range fetch remotely).
-const SUBSTRING_TOKEN_CAP: usize = 512;
+pub(crate) const SUBSTRING_TOKEN_CAP: usize = 512;
 
 /// Version byte of the scope block this crate writes.
 const SCOPE_BLOCK_VERSION: u8 = 1;
@@ -113,15 +113,40 @@ pub enum TextIndexPredicates {
     Except(Vec<String>),
 }
 
-/// What a text index covers: a graph scope and a predicate filter. The
-/// [`Default`] is the pre-0.4.0 index — the default graph, every predicate —
-/// and it is the one scope that writes no scope block.
+/// Which on-disk layout a text index is written in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TextIndexFormat {
+    /// The postings index (section kind 12, [`crate::text_index2`]): per property,
+    /// literal ids with term frequency and length, BM25 statistics, optional
+    /// positions. What `rete build --text-index` writes since 0.8.
+    #[default]
+    Postings,
+    /// The word index of 0.4.0 to 0.7 (kinds 6 and 11): `token → subject ids`.
+    /// Readers keep reading it; it is written only on request from the library
+    /// ([`TextIndexScope::words`]).
+    Words,
+}
+
+/// What a text index covers: a graph scope and a predicate filter, and for the
+/// postings layout its analyser options. The [`Default`] is the postings index
+/// over the default graph and every predicate, without positions or accent
+/// folding; [`TextIndexScope::words`] gives the pre-0.8 layout, whose default
+/// scope writes no scope block.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TextIndexScope {
     /// The graphs whose literals are indexed.
     pub graphs: TextIndexGraphs,
     /// The predicates whose literals are indexed.
     pub predicates: TextIndexPredicates,
+    /// The section layout.
+    pub format: TextIndexFormat,
+    /// Also store word positions (postings layout only), so phrases are
+    /// answered without reading literals.
+    pub positions: bool,
+    /// Fold accents (`Andalucía` is indexed and searched as `andalucia`;
+    /// postings layout only). Recorded in the index, so the query side folds
+    /// the same way.
+    pub fold_accents: bool,
 }
 
 /// Spell a predicate IRI the way the dictionary stores it: an N-Triples token
@@ -197,13 +222,42 @@ impl TextIndexScope {
                 )
             }
         };
-        Ok(TextIndexScope { graphs, predicates })
+        Ok(TextIndexScope {
+            graphs,
+            predicates,
+            ..TextIndexScope::default()
+        })
+    }
+
+    /// The same scope in the pre-0.8 word-index layout (kinds 6 and 11).
+    pub fn words(mut self) -> Self {
+        self.format = TextIndexFormat::Words;
+        self.positions = false;
+        self.fold_accents = false;
+        self
+    }
+
+    /// Store word positions too (postings layout).
+    pub fn with_positions(mut self, on: bool) -> Self {
+        self.positions = on;
+        self
+    }
+
+    /// Fold accents when indexing and searching (postings layout).
+    pub fn with_fold_accents(mut self, on: bool) -> Self {
+        self.fold_accents = on;
+        self
+    }
+
+    /// Is this the postings layout?
+    pub fn is_postings(&self) -> bool {
+        self.format == TextIndexFormat::Postings
     }
 
     /// The pre-0.4.0 scope (default graph, every predicate) — written with no
     /// scope block.
     pub fn is_default(&self) -> bool {
-        *self == TextIndexScope::default()
+        *self == TextIndexScope::default().words()
     }
 
     /// Does the scope leave some predicate's literals out? Such an index is
@@ -253,16 +307,29 @@ impl TextIndexScope {
             TextIndexGraphs::Default => "default graph",
             TextIndexGraphs::All => "default + named graphs",
         };
-        match &self.predicates {
+        let mut s = match &self.predicates {
             TextIndexPredicates::All => format!("{graphs}, every predicate"),
             TextIndexPredicates::Only(l) => format!("{graphs}, only {}", l.join(" ")),
             TextIndexPredicates::Except(l) => format!("{graphs}, all but {}", l.join(" ")),
+        };
+        if self.positions {
+            s.push_str(", with positions");
         }
+        if self.fold_accents {
+            s.push_str(", accents folded");
+        }
+        s
     }
 
     /// Append the scope block to an uncompressed token table — nothing at all
     /// for the default scope.
     pub(crate) fn encode(&self, out: &mut Vec<u8>) {
+        if self.is_postings() {
+            // The postings layout always carries a block (its options and
+            // statistics); the builders write it with the real statistics.
+            crate::text_index2::encode_block(self, &crate::text_index2::Text2Stats::default(), out);
+            return;
+        }
         if self.is_default() {
             return;
         }
@@ -290,12 +357,17 @@ impl TextIndexScope {
     /// SPARQL pushdown never prunes with coverage it cannot read.
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, FileError> {
         let Some((&version, rest)) = bytes.split_first() else {
-            return Ok(TextIndexScope::default());
+            return Ok(TextIndexScope::default().words());
         };
+        if version == crate::text_index2::BLOCK_VERSION {
+            return crate::text_index2::decode_block(bytes).map(|(scope, _)| scope);
+        }
         if version != SCOPE_BLOCK_VERSION {
             return Ok(TextIndexScope {
                 graphs: TextIndexGraphs::Default,
                 predicates: TextIndexPredicates::Only(Vec::new()),
+                format: TextIndexFormat::Words,
+                ..TextIndexScope::default()
             });
         }
         let bad = FileError::Container("malformed text-index scope block");
@@ -332,7 +404,12 @@ impl TextIndexScope {
             2 => TextIndexPredicates::Except(list),
             _ => return Err(FileError::Container("unknown text-index predicate scope")),
         };
-        Ok(TextIndexScope { graphs, predicates })
+        Ok(TextIndexScope {
+            graphs,
+            predicates,
+            format: TextIndexFormat::Words,
+            ..TextIndexScope::default()
+        })
     }
 }
 
@@ -458,25 +535,33 @@ impl<E: Write, P: Write> SectionWriter<E, P> {
     }
 }
 
-/// Accumulates `token → subjects` and serializes the section.
-#[derive(Default)]
+/// Accumulates `token → subjects` and serializes the word-index section
+/// (kinds 6 and 11); the postings index has its own
+/// [`crate::text_index2::Text2Builder`].
 pub struct TextIndexBuilder {
     postings: BTreeMap<String, BTreeSet<u32>>,
     scope: TextIndexScope,
 }
 
+impl Default for TextIndexBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl TextIndexBuilder {
     /// A builder for the default scope (default graph, every predicate).
     pub fn new() -> Self {
-        Self::default()
+        Self::with_scope(TextIndexScope::default())
     }
 
     /// A builder whose section records `scope` (the caller decides which
-    /// literals to feed it; this only writes the scope block).
+    /// literals to feed it; this only writes the scope block). The section is
+    /// the word index whatever `scope.format` says.
     pub fn with_scope(scope: TextIndexScope) -> Self {
         TextIndexBuilder {
             postings: BTreeMap::new(),
-            scope,
+            scope: scope.words(),
         }
     }
 
@@ -547,6 +632,9 @@ pub(crate) fn build_section<'a>(
     codec: u8,
 ) -> Vec<u8> {
     use crate::terms::{is_literal, literal_lexical};
+    if scope.is_postings() {
+        return crate::text_index2::build_section(dict, scope, default, named, codec);
+    }
     // Resolve the listed predicates to ids once; an IRI the graph never uses as
     // a predicate has no id and can match nothing.
     let listed: Vec<Option<u32>> = scope
@@ -750,12 +838,14 @@ pub struct TextIndex {
     tokens: Tokens,
     postings: Postings,
     scope: TextIndexScope,
+    /// The statistics of a postings index; `None` for the word index.
+    stats: Option<crate::text_index2::Text2Stats>,
 }
 
 impl TextIndex {
     /// Parse a whole section (local): token table + the full postings blob resident.
     pub fn from_section(section: &[u8], codec: u8) -> Result<Self, FileError> {
-        let (tokens, scope, postings_start) = parse_token_table(section, codec)?;
+        let (tokens, scope, stats, postings_start) = parse_token_table_stats(section, codec)?;
         let postings = section
             .get(postings_start..)
             .ok_or(FileError::Container("text-index postings overrun"))?
@@ -764,6 +854,7 @@ impl TextIndex {
             tokens: Tokens::Full(tokens),
             postings: Postings::Resident(postings),
             scope,
+            stats,
         })
     }
 
@@ -774,11 +865,12 @@ impl TextIndex {
         codec: u8,
         loader: Box<dyn Fn(u64, u64) -> Option<Vec<u8>> + Send + Sync>,
     ) -> Result<Self, FileError> {
-        let (tokens, scope, _postings_start) = parse_token_table(prefix, codec)?;
+        let (tokens, scope, stats, _postings_start) = parse_token_table_stats(prefix, codec)?;
         Ok(TextIndex {
             tokens: Tokens::Full(tokens),
             postings: Postings::Remote(loader),
             scope,
+            stats,
         })
     }
 
@@ -789,10 +881,12 @@ impl TextIndex {
         scope_block: &[u8],
         loader: Box<dyn Fn(u64, u64) -> Option<Vec<u8>> + Send + Sync>,
     ) -> Result<Self, FileError> {
+        let (scope, stats) = decode_scope_and_stats(scope_block)?;
         Ok(TextIndex {
             tokens: Tokens::Leafed(tokens),
             postings: Postings::Remote(loader),
-            scope: TextIndexScope::decode(scope_block)?,
+            scope,
+            stats,
         })
     }
 
@@ -957,29 +1051,58 @@ impl TextIndex {
     }
 }
 
-/// [`parse_token_table`] that also returns the raw scope block (empty for
-/// the default scope) — what a `0x06` root stores.
+/// [`parse_token_table_tail`] that also returns the raw scope block (empty for
+/// the default word-index scope, the options and statistics of a postings
+/// index) — what a `0x06` root stores.
 #[allow(clippy::type_complexity)]
 pub(crate) fn parse_token_table_raw(
     bytes: &[u8],
     codec: u8,
 ) -> Result<(Vec<(String, u64, u64)>, TextIndexScope, Vec<u8>, usize), FileError> {
-    let (tokens, scope, end) = parse_token_table(bytes, codec)?;
-    let mut raw = Vec::new();
-    if !scope.is_default() {
-        scope.encode(&mut raw);
+    let (tokens, tail, end) = parse_token_table_tail(bytes, codec)?;
+    let scope = TextIndexScope::decode(&tail)?;
+    Ok((tokens, scope, tail, end))
+}
+
+/// The scope and, for a postings index, its statistics, from a scope block.
+pub(crate) fn decode_scope_and_stats(
+    block: &[u8],
+) -> Result<(TextIndexScope, Option<crate::text_index2::Text2Stats>), FileError> {
+    if block.first() == Some(&crate::text_index2::BLOCK_VERSION) {
+        let (scope, stats) = crate::text_index2::decode_block(block)?;
+        Ok((scope, Some(stats)))
+    } else {
+        Ok((TextIndexScope::decode(block)?, None))
     }
-    Ok((tokens, scope, raw, end))
+}
+
+/// [`parse_token_table_tail`] with the tail decoded.
+#[allow(clippy::type_complexity)]
+fn parse_token_table_stats(
+    bytes: &[u8],
+    codec: u8,
+) -> Result<
+    (
+        Vec<(String, u64, u64)>,
+        TextIndexScope,
+        Option<crate::text_index2::Text2Stats>,
+        usize,
+    ),
+    FileError,
+> {
+    let (tokens, tail, end) = parse_token_table_tail(bytes, codec)?;
+    let (scope, stats) = decode_scope_and_stats(&tail)?;
+    Ok((tokens, scope, stats, end))
 }
 
 /// Parse the token table from a section (or a prefix covering it). Returns the
-/// `(token, off, len)` list, the scope, and the byte offset where the postings
-/// blob begins.
+/// `(token, off, len)` list, the bytes after the last token entry (the scope
+/// block), and the byte offset where the postings blob begins.
 #[allow(clippy::type_complexity)]
-fn parse_token_table(
+fn parse_token_table_tail(
     bytes: &[u8],
     codec: u8,
-) -> Result<(Vec<(String, u64, u64)>, TextIndexScope, usize), FileError> {
+) -> Result<(Vec<(String, u64, u64)>, Vec<u8>, usize), FileError> {
     let (ttlen, n) = read_uvarint(bytes).ok_or(FileError::Container("truncated text-index len"))?;
     let end = n
         .checked_add(ttlen as usize)
@@ -1017,8 +1140,8 @@ fn parse_token_table(
         tokens.push((token.clone(), off, len));
         prev = token;
     }
-    let scope = TextIndexScope::decode(tt.get(pos..).unwrap_or_default())?;
-    Ok((tokens, scope, end))
+    let tail = tt.get(pos..).unwrap_or_default().to_vec();
+    Ok((tokens, tail, end))
 }
 
 /// Decode a posting list: `count` then `count` delta-varint ascending subject ids.
@@ -1040,6 +1163,188 @@ fn decode_postings(bytes: &[u8]) -> Vec<u32> {
         out.push(prev);
     }
     out
+}
+
+// ---------------------------------------------------------------------------
+// Postings index (kind 12): reads
+// ---------------------------------------------------------------------------
+
+use crate::text_index2::{
+    decode_group, decode_positions, merge_hits, parse_dir, Dir, DirErr, GroupEnt, LitHit, PosHit,
+    Text2Stats, HEAD_READ,
+};
+
+impl TextIndex {
+    /// Is this a postings index (kind 12) rather than the word index?
+    pub fn is_postings(&self) -> bool {
+        self.stats.is_some()
+    }
+
+    /// The statistics of a postings index.
+    pub fn stats(&self) -> Option<&Text2Stats> {
+        self.stats.as_ref()
+    }
+
+    /// Posting `(offset, len)` of the exact `token`.
+    fn find_token(&self, token: &str) -> Option<(u64, u64)> {
+        let found = match &self.tokens {
+            Tokens::Full(tokens) => {
+                let i = tokens.partition_point(|(t, _, _)| t.as_str() < token);
+                tokens.get(i).cloned()
+            }
+            Tokens::Leafed(l) => {
+                let leaf = l.leaf(l.leaf_for(token));
+                let i = leaf.partition_point(|(t, _, _)| t.as_str() < token);
+                leaf.get(i).cloned()
+            }
+        };
+        found.filter(|(t, _, _)| t == token).map(|(_, o, l)| (o, l))
+    }
+
+    /// The head of the posting at `(off, len)`: its first bytes and directory.
+    /// One read for a rare word (the first [`HEAD_READ`] bytes cover it), two
+    /// when the directory is longer.
+    fn posting_head(&self, off: u64, len: u64) -> Option<(Vec<u8>, Dir)> {
+        let mut head = self.posting_for(off, len.min(HEAD_READ))?;
+        loop {
+            match parse_dir(&head) {
+                Ok(d) => return Some((head, d)),
+                Err(DirErr::More(n)) if n > head.len() as u64 && n <= len => {
+                    head = self.posting_for(off, n)?;
+                }
+                Err(_) => return None,
+            }
+        }
+    }
+
+    /// Bytes `[start, end)` of the posting at `off`, from `head` when it holds
+    /// them, else by one more read.
+    fn posting_range(&self, off: u64, head: &[u8], start: u64, end: u64) -> Option<Vec<u8>> {
+        if end <= start {
+            return Some(Vec::new());
+        }
+        if end <= head.len() as u64 {
+            return Some(head[start as usize..end as usize].to_vec());
+        }
+        self.posting_for(off + start, end - start)
+    }
+
+    /// Append the hits of the posting at `(off, len)` to `out`: one property's
+    /// run when `pred` is given (the rest of the posting is not read), else all.
+    fn hits_at(&self, off: u64, len: u64, pred: Option<u32>, out: &mut Vec<LitHit>) {
+        let Some((head, dir)) = self.posting_head(off, len) else {
+            return;
+        };
+        let sel: Vec<&GroupEnt> = dir
+            .groups
+            .iter()
+            .filter(|g| pred.is_none_or(|p| g.p == p))
+            .collect();
+        let (Some(first), Some(last)) = (sel.first(), sel.last()) else {
+            return;
+        };
+        let (start, end) = (first.body_off, last.body_off + last.body_len);
+        let Some(bytes) = self.posting_range(off, &head, start, end) else {
+            return;
+        };
+        for g in sel {
+            let b = (g.body_off - start) as usize;
+            if let Some(body) = bytes.get(b..b + g.body_len as usize) {
+                decode_group(g, body, out);
+            }
+        }
+    }
+
+    /// The literals that hold the exact `token` (already analysed), ascending
+    /// by `(predicate, object)`; one property's run only when `pred` is given.
+    pub fn lit_hits(&self, token: &str, pred: Option<u32>) -> Vec<LitHit> {
+        let mut out = Vec::new();
+        if let Some((off, len)) = self.find_token(token) {
+            self.hits_at(off, len, pred, &mut out);
+        }
+        out
+    }
+
+    /// The literals that hold a word starting with `prefix`, merged (their
+    /// frequencies add up); `None` when more than `max_tokens` words start
+    /// with it, before any posting is read.
+    pub fn lit_hits_prefix(
+        &self,
+        prefix: &str,
+        max_tokens: usize,
+        pred: Option<u32>,
+    ) -> Option<Vec<LitHit>> {
+        let hits = self.prefix_hits(prefix, max_tokens);
+        if hits.len() > max_tokens {
+            return None;
+        }
+        let mut out = Vec::new();
+        for (off, len) in hits {
+            self.hits_at(off, len, pred, &mut out);
+        }
+        Some(merge_hits(out))
+    }
+
+    /// The literals that hold a word containing `piece`, merged; `None` when
+    /// more than `cap` table words contain it.
+    pub fn lit_hits_substring(
+        &self,
+        piece: &str,
+        cap: usize,
+        pred: Option<u32>,
+    ) -> Option<Vec<LitHit>> {
+        let matching: Vec<&(String, u64, u64)> = self
+            .all_tokens()
+            .into_iter()
+            .filter(|(t, _, _)| t.contains(piece))
+            .collect();
+        if matching.len() > cap {
+            return None;
+        }
+        let mut out = Vec::new();
+        for (_, off, len) in matching {
+            self.hits_at(*off, *len, pred, &mut out);
+        }
+        Some(merge_hits(out))
+    }
+
+    /// The hits of `token` with their word positions, for the properties in
+    /// `preds` (every property when `None`). Empty when the index stores no
+    /// positions.
+    pub fn positions(&self, token: &str, preds: Option<&[u32]>) -> Vec<PosHit> {
+        if !self.scope.positions {
+            return Vec::new();
+        }
+        let Some((off, len)) = self.find_token(token) else {
+            return Vec::new();
+        };
+        let Some((head, dir)) = self.posting_head(off, len) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for g in dir
+            .groups
+            .iter()
+            .filter(|g| preds.is_none_or(|ps| ps.contains(&g.p)))
+        {
+            let Some(body) = self.posting_range(off, &head, g.body_off, g.body_off + g.body_len)
+            else {
+                continue;
+            };
+            let Some(pos) = self.posting_range(off, &head, g.pos_off, g.pos_off + g.pos_len) else {
+                continue;
+            };
+            let mut hits = Vec::new();
+            decode_group(g, &body, &mut hits);
+            let ps = decode_positions(&pos, &hits);
+            out.extend(
+                hits.into_iter()
+                    .zip(ps)
+                    .map(|(hit, positions)| PosHit { hit, positions }),
+            );
+        }
+        out
+    }
 }
 
 #[cfg(test)]
@@ -1166,26 +1471,32 @@ mod tests {
     #[test]
     fn scope_block_round_trips_and_default_writes_none() {
         let mut tt = Vec::new();
-        TextIndexScope::default().encode(&mut tt);
-        assert!(tt.is_empty(), "the default scope writes no block");
+        TextIndexScope::default().words().encode(&mut tt);
+        assert!(
+            tt.is_empty(),
+            "the default word-index scope writes no block"
+        );
 
         let scopes = [
             TextIndexScope {
                 graphs: TextIndexGraphs::All,
                 predicates: TextIndexPredicates::All,
+                ..TextIndexScope::default().words()
             },
             TextIndexScope::from_options(
                 TextIndexGraphs::Default,
                 Vec::<String>::new(),
                 ["http://purl.org/dc/terms/description", "<http://ex/b>"],
             )
-            .unwrap(),
+            .unwrap()
+            .words(),
             TextIndexScope::from_options(
                 TextIndexGraphs::All,
                 ["http://ex/z", "http://ex/a", "http://ex/z"],
                 Vec::<String>::new(),
             )
-            .unwrap(),
+            .unwrap()
+            .words(),
         ];
         for scope in scopes {
             let mut b = TextIndexBuilder::with_scope(scope.clone());

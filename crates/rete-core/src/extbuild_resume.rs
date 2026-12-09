@@ -304,6 +304,9 @@ pub(crate) struct TextSnap {
     pub postings_len: u64,
     pub partial: bool,
     pub named: bool,
+    /// The postings index (kind 12); a checkpoint from before it reads as false.
+    #[serde(default)]
+    pub v2: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

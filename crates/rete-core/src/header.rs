@@ -138,6 +138,15 @@ pub enum SectionKind {
     /// ([`TEXT_INDEX_PARTIAL_DIGEST_LEN`]) instead; the kind-6 layout follows
     /// it ([`Header::text_index_payload`]).
     TextIndexPartial,
+    /// The **postings** text index (kind 12, `rete build --text-index` since 0.8): a
+    /// token → per-property runs of (literal id, term frequency, length) postings,
+    /// with the statistics BM25 needs, see [`crate::text_index2`]. Its own kind, so
+    /// that a reader which predates it leaves it unopened and scans instead of
+    /// pruning `FILTER(CONTAINS(…))` with subject ids this section does not hold.
+    /// Mapped onto the same `text_index_*` fields as kinds 6 and 11 with
+    /// [`Header::text_index_v2`] set; like kind 11 it is outside the content hash
+    /// and starts with its own 16-byte digest ([`TEXT_INDEX_PARTIAL_DIGEST_LEN`]).
+    TextIndexPostings,
     /// Build-conditions record (timestamp, builder version, build parameters,
     /// measured starter-query costs), stored as an opaque JSON blob owned by the
     /// application layer (the CLI). **Deliberately excluded from the content
@@ -181,6 +190,7 @@ impl SectionKind {
             SectionKind::Schema => 9,
             SectionKind::QuadIndex => 10,
             SectionKind::TextIndexPartial => 11,
+            SectionKind::TextIndexPostings => 12,
             SectionKind::Unknown(k) => k,
         }
     }
@@ -198,6 +208,7 @@ impl SectionKind {
             9 => SectionKind::Schema,
             10 => SectionKind::QuadIndex,
             11 => SectionKind::TextIndexPartial,
+            12 => SectionKind::TextIndexPostings,
             other => SectionKind::Unknown(other),
         }
     }
@@ -274,6 +285,9 @@ pub struct Header {
     /// read) as [`SectionKind::TextIndexPartial`] rather than
     /// [`SectionKind::TextIndex`]. `false` for every file without one.
     pub text_index_partial: bool,
+    /// The text index is the postings kind ([`SectionKind::TextIndexPostings`],
+    /// kind 12) rather than kind 6 or 11. `false` for every file without one.
+    pub text_index_v2: bool,
     /// Build-conditions section (0 if absent). See [`SectionKind::BuildInfo`]:
     /// an opaque per-build record that is **not** covered by the content hash.
     pub build_info_offset: u64,
@@ -358,7 +372,9 @@ impl Header {
         ];
         if self.text_index_len > 0 {
             entries.push(entry(
-                if self.text_index_partial {
+                if self.text_index_v2 {
+                    SectionKind::TextIndexPostings
+                } else if self.text_index_partial {
                     SectionKind::TextIndexPartial
                 } else {
                     SectionKind::TextIndex
@@ -458,6 +474,7 @@ impl Header {
             text_index_offset: 0,
             text_index_len: 0,
             text_index_partial: false,
+            text_index_v2: false,
             build_info_offset: 0,
             build_info_len: 0,
             extra_sections: Vec::new(),
@@ -492,11 +509,19 @@ impl Header {
                     h.text_index_offset = offset;
                     h.text_index_len = length;
                     h.text_index_partial = false;
+                    h.text_index_v2 = false;
                 }
                 SectionKind::TextIndexPartial => {
                     h.text_index_offset = offset;
                     h.text_index_len = length;
                     h.text_index_partial = true;
+                    h.text_index_v2 = false;
+                }
+                SectionKind::TextIndexPostings => {
+                    h.text_index_offset = offset;
+                    h.text_index_len = length;
+                    h.text_index_partial = false;
+                    h.text_index_v2 = true;
                 }
                 SectionKind::BuildInfo => {
                     h.build_info_offset = offset;
@@ -602,12 +627,18 @@ impl Header {
         self.flags & FLAG_TEXT_INDEX_NAMED_GRAPHS != 0
     }
 
+    /// Does the text index carry its own leading 16-byte digest (kind 11 or 12)
+    /// instead of being folded into the content hash?
+    pub fn text_index_self_digested(&self) -> bool {
+        self.text_index_partial || self.text_index_v2
+    }
+
     /// The `(offset, length)` of the text index's payload — the token-table
     /// varint, the token table and the postings. That is the whole section for
     /// kind 6; a kind-11 section starts with its 16-byte self-digest, which this
     /// skips. `(offset, 0)` past a kind-11 section too short for its digest.
     pub fn text_index_payload(&self) -> (u64, u64) {
-        if self.text_index_partial {
+        if self.text_index_self_digested() {
             (
                 self.text_index_offset
                     .saturating_add(TEXT_INDEX_PARTIAL_DIGEST_LEN),
@@ -629,13 +660,18 @@ impl Header {
             SectionKind::Index => (self.root_dir_offset, self.root_dir_len),
             SectionKind::PyramidMeta => (self.pyramid_meta_offset, self.pyramid_meta_len),
             SectionKind::NamedGraphs => (self.named_graphs_offset, self.named_graphs_len),
-            SectionKind::TextIndex if !self.text_index_partial => {
+            SectionKind::TextIndex if !self.text_index_partial && !self.text_index_v2 => {
                 (self.text_index_offset, self.text_index_len)
             }
             SectionKind::TextIndexPartial if self.text_index_partial => {
                 (self.text_index_offset, self.text_index_len)
             }
-            SectionKind::TextIndex | SectionKind::TextIndexPartial => (0, 0),
+            SectionKind::TextIndexPostings if self.text_index_v2 => {
+                (self.text_index_offset, self.text_index_len)
+            }
+            SectionKind::TextIndex
+            | SectionKind::TextIndexPartial
+            | SectionKind::TextIndexPostings => (0, 0),
             SectionKind::BuildInfo => (self.build_info_offset, self.build_info_len),
             SectionKind::LabelIndex
             | SectionKind::Schema
@@ -681,11 +717,19 @@ impl Header {
                 self.text_index_offset = offset;
                 self.text_index_len = length;
                 self.text_index_partial = false;
+                self.text_index_v2 = false;
             }
             SectionKind::TextIndexPartial => {
                 self.text_index_offset = offset;
                 self.text_index_len = length;
                 self.text_index_partial = true;
+                self.text_index_v2 = false;
+            }
+            SectionKind::TextIndexPostings => {
+                self.text_index_offset = offset;
+                self.text_index_len = length;
+                self.text_index_partial = false;
+                self.text_index_v2 = true;
             }
             SectionKind::BuildInfo => {
                 self.build_info_offset = offset;
@@ -764,6 +808,7 @@ mod tests {
             text_index_offset: 0,
             text_index_len: 0,
             text_index_partial: false,
+            text_index_v2: false,
             build_info_offset: 0,
             build_info_len: 0,
             extra_sections: Vec::new(),

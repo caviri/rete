@@ -136,6 +136,7 @@ pub(super) fn text_snap(t: &crate::text_index_spill::TextSection) -> TextSnap {
         postings_len: t.postings_len,
         partial: t.partial,
         named: t.named,
+        v2: t.v2,
     }
 }
 
@@ -148,6 +149,7 @@ pub(super) fn text_from(s: &TextSnap, dir: &Path) -> Option<crate::text_index_sp
         postings_len: s.postings_len,
         partial: s.partial,
         named: s.named,
+        v2: s.v2,
     })
 }
 

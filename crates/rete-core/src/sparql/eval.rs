@@ -2471,9 +2471,41 @@ fn contains_candidates(
         {
             continue;
         }
-        let pieces: Vec<String> = crate::text_index::tokenize(needle).collect();
+        let pieces: Vec<String> =
+            crate::text_index2::analyze(needle, scope.is_postings() && scope.fold_accents);
         if pieces.is_empty() {
             continue; // nothing indexable in the needle — no pruning power
+        }
+        if ti.is_postings() {
+            // The postings index names literals, not subjects: the literals
+            // that hold every piece, then their subjects in this graph through
+            // the object-leading permutation. With no single graph to read
+            // subjects from (a walk over every named graph) it declines.
+            let Some(ix) = index else { continue };
+            let pred_id = match pred {
+                PatternTerm::Const(p) => match ctx.rete.dictionary().predicate_id(p) {
+                    Some(id) => Some(id),
+                    None => {
+                        // The predicate is in no triple: no subject can match.
+                        match &mut seed {
+                            None => seed = Some((sv, BTreeSet::new())),
+                            Some((v, acc)) if *v == sv => acc.clear(),
+                            Some(_) => {}
+                        }
+                        continue;
+                    }
+                },
+                PatternTerm::Var(_) => None,
+            };
+            let Some(cands) = postings_candidates(ti, ix, &pieces, pred_id) else {
+                continue;
+            };
+            match &mut seed {
+                None => seed = Some((sv, cands)),
+                Some((v, acc)) if *v == sv => *acc = acc.intersection(&cands).copied().collect(),
+                Some(_) => {}
+            }
+            continue;
         }
         let mut cands: Option<BTreeSet<u32>> = None;
         let mut usable = true;
@@ -2499,6 +2531,54 @@ fn contains_candidates(
         }
     }
     seed
+}
+
+/// The subjects of the literals that hold every `piece` as part of a word, from
+/// a postings index: the literals first (one property's run when `pred` is
+/// known), then each literal's subjects in `index`. `None` when a piece is not
+/// selective (too many words contain it) or the literals or subjects outgrow
+/// what probing is worth.
+fn postings_candidates(
+    ti: &crate::text_index::TextIndex,
+    index: &GraphIndex,
+    pieces: &[String],
+    pred: Option<u32>,
+) -> Option<std::collections::BTreeSet<u32>> {
+    use std::collections::BTreeSet;
+    let mut lits: Option<BTreeSet<(u32, u32)>> = None;
+    for piece in pieces {
+        let hits = ti.lit_hits_substring(piece, crate::text_index::SUBSTRING_TOKEN_CAP, pred)?;
+        if crate::guard::rows_held(hits.len()) {
+            return None;
+        }
+        let set: BTreeSet<(u32, u32)> = hits.iter().map(|h| (h.p, h.o)).collect();
+        lits = Some(match lits {
+            None => set,
+            Some(acc) => acc.intersection(&set).copied().collect(),
+        });
+    }
+    let lits: Vec<(u32, u32)> = lits.unwrap_or_default().into_iter().collect();
+    if lits.len() > TEXT_PUSHDOWN_MAX_CANDIDATES {
+        return None;
+    }
+    let mut subjects = BTreeSet::new();
+    for chunk in lits.chunks(SEED_STEP_ROWS) {
+        if crate::guard::check() {
+            return None;
+        }
+        let pats: Vec<crate::index::Pattern> = chunk
+            .iter()
+            .map(|&(p, o)| (None, Some(p), Some(o)))
+            .collect();
+        index.prefetch_probe_tiles(&pats);
+        for &(p, o) in chunk {
+            subjects.extend(index.scan_iter((None, Some(p), Some(o))).map(|t| t.0));
+            if subjects.len() > TEXT_PUSHDOWN_MAX_CANDIDATES {
+                return None;
+            }
+        }
+    }
+    Some(subjects)
 }
 
 /// Candidate subjects seeded per step of [`seeded_pushdown`] once past the

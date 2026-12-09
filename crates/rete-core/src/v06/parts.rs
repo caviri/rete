@@ -118,6 +118,8 @@ pub struct Parts {
     pub labels: Option<LabelPart>,
     /// The text index.
     pub text: Option<TextPart>,
+    /// The postings text index (`0x08`); a file has this or `text`, not both.
+    pub text2: Option<TextPart>,
     /// Input range of the community pyramid.
     pub pyramid: Option<ByteRange>,
     /// Class clusters of the subject-leading permutations (`0x07`); empty when
@@ -419,7 +421,7 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
         let prefix = r.read_at(toff, prefix_len)?;
         let (tokens, scope, scope_raw, pstart) =
             crate::text_index::parse_token_table_raw(&prefix, h.block_codec)?;
-        p.text = Some(TextPart {
+        let part = TextPart {
             scope: scope_raw,
             tokens: tokens
                 .into_iter()
@@ -435,7 +437,12 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
             },
             partial: scope.restricts_predicates(),
             named: scope.covers_named_graphs(),
-        });
+        };
+        if h.text_index_v2 {
+            p.text2 = Some(part);
+        } else {
+            p.text = Some(part);
+        }
     }
     if h.pyramid_meta_len > 0 {
         p.pyramid = Some(ByteRange {
@@ -636,6 +643,26 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
             postings: range(kind::TEXT_DATA)?.unwrap_or(ByteRange { offset: 0, len: 0 }),
             partial: h.has(P_TEXT_PARTIAL),
             named: h.flags & F_TEXT_NAMED != 0,
+        });
+    }
+    // Postings text index.
+    if let Some(unit) = root.unit(tag::TEXT2) {
+        let t = decode_text_root(unit)?;
+        let tleaves = whole(kind::TEXT2_LEAVES)?;
+        let mut tokens = Vec::with_capacity(t.n_tokens);
+        for (l, _) in &t.leaves {
+            tokens.extend(decode_token_leaf(
+                &leaf(&tleaves, kind::TEXT2_LEAVES, l)?,
+                l.n,
+            )?);
+        }
+        let (scope, _) = crate::text_index::decode_scope_and_stats(&t.scope)?;
+        p.text2 = Some(TextPart {
+            partial: scope.restricts_predicates(),
+            named: scope.covers_named_graphs(),
+            scope: t.scope,
+            tokens,
+            postings: range(kind::TEXT2_DATA)?.unwrap_or(ByteRange { offset: 0, len: 0 }),
         });
     }
     p.pyramid = range(kind::PYRAMID)?;

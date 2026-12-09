@@ -1885,9 +1885,13 @@ fn finish_assembly<M: IntoMetadata>(
     if with_text_index.is_some() {
         crate::build_trace::lap(crate::build_trace::Phase::TextIndex);
     }
-    let text_index_partial = with_text_index
+    let text_index_v2 = with_text_index
         .as_ref()
-        .is_some_and(crate::text_index::TextIndexScope::restricts_predicates);
+        .is_some_and(crate::text_index::TextIndexScope::is_postings);
+    let text_index_partial = !text_index_v2
+        && with_text_index
+            .as_ref()
+            .is_some_and(crate::text_index::TextIndexScope::restricts_predicates);
     let text_index_named = with_text_index
         .as_ref()
         .is_some_and(crate::text_index::TextIndexScope::covers_named_graphs);
@@ -2025,6 +2029,7 @@ fn finish_assembly<M: IntoMetadata>(
         &blob,
         &text_index,
         text_index_partial,
+        text_index_v2,
         text_index_named,
         codec,
         term_order,

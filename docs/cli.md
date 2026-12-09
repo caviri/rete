@@ -454,17 +454,24 @@ its RDF source.
 
 #### Full-text index: `--text-index` and its scope
 
-`--text-index` adds a TEXT_INDEX section: every word of every literal object in
-the index's **scope** maps to the subjects that carry it. `rete search
---contains` answers from it, and SPARQL uses it to prune a `FILTER(CONTAINS(…))`
-before re-checking every row. Three flags set the scope; each needs
-`--text-index`, and `repyramid` takes them too:
+`--text-index` adds a **postings** text-index section (kind 12, since 0.8):
+every word of every literal object in the index's **scope** maps to the literals
+that carry it, grouped by property, with the word's frequency and the literal's
+length. `rete search --contains` answers from it, SPARQL uses it to prune a
+`FILTER(CONTAINS(…))` before re-checking every row, and `text:query` ranks with
+BM25 from its statistics and checks a property from it (see [Full-text
+search](sparql.md#text-query)). A reader older than 0.8 does not open the
+section and scans instead, which is correct and slower. Flags set the scope and
+the analyser; each needs `--text-index`, and `repyramid` takes them too:
 
 | flag | default | what it covers |
 | --- | --- | --- |
 | `--text-index-graphs default\|all` | `default` | `default`: the default graph's literals — the scope of every index built before 0.4.0. `all`: those and every named graph's. |
 | `--text-index-include <IRI>` | every predicate | only the literals of this predicate; repeat the flag for several |
 | `--text-index-exclude <IRI>` | none left out | every predicate's literals but this one's; repeat for several |
+| `--text-index-positions` | off | also store word positions, so a `text:query` phrase is answered without reading literals. Costs 40 to 120% more section size (below) |
+| `--text-index-fold-accents` | off | fold accents when indexing and searching: `Andalucía` is `andalucia`. Recorded in the index, so queries fold the same way. There is no stemming |
+| `--text-index-legacy` | off | write the word index of 0.4.0 to 0.7 (`word → subject ids`, kind 6, or 11 for some predicates) instead, for readers older than 0.8; no BM25 statistics, no property, no positions. Not with the two flags above |
 
 The IRI is a full one, bare or in `<…>`; a prefixed name is refused, because a
 build has no prefix map to expand it with. Include and exclude do not combine: an
@@ -503,7 +510,7 @@ the file covers rather than on how it was built:
   just without the shortcut. (Before 0.4.0 the pushdown also ran inside `GRAPH`
   against a default-graph index, where it returned no rows at all; from 0.3.0
   to 0.4.1 it dropped the rows whose `STR(?o)` matched an IRI.)
-- **An include/exclude index is stored as section kind 11**, not 6. Readers
+- **A `--text-index-legacy` include/exclude index is stored as section kind 11**, not 6. Readers
   older than 0.4.0 do not know kind 11 and see no text index: `rete search
   --contains` says the file has none, and `CONTAINS` scans. That is on purpose.
   Those readers prune `CONTAINS` with whatever text index they find, as if it
@@ -513,9 +520,49 @@ the file covers rather than on how it was built:
   never less.
 
 A carded build records the flags in its build-info (`text_index_graphs`,
-`text_index_include`, `text_index_exclude`), next to `text_index`.
+`text_index_include`, `text_index_exclude`, `text_index_positions`,
+`text_index_fold_accents`, `text_index_legacy`), next to `text_index`.
 
-**What a scope saves**, measured on the OpenCitations Meta sample (M=1200,
+**Postings index: size, build and query costs.** Three real files, built in RAM
+(`--no-pyramid`): the AIFdb US2016 corpus (473,130 statements, 53,596 short
+claims), the Albalá archive catalogue (927,534 statements, 69,902 Spanish titles)
+and one Ramon Llull OCR file (284 statements, 71 literals of ~200 KB). Section =
+token table + postings.
+
+| file | word index (kind 6) | postings | postings + positions |
+| --- | --: | --: | --: |
+| AIFdb US2016 | 746,329 B | 1,595,690 B (2.1×) | 2,204,815 B (3.0×) |
+| Albalá | 2,842,107 B | 6,300,975 B (2.2×) | 8,660,664 B (3.0×) |
+| Llull OCR | 6,097,994 B | 12,665,398 B (2.1×) | 27,727,600 B (4.5×) |
+
+Build time and peak RSS, same builds (seconds / MB): AIFdb 1.76 / 135 with the word
+index, 1.70 / 144 with postings, 1.70 / 163 with positions; Albalá 5.00
+/ 201, 5.02 / 246, 5.04 / 228; Llull 7.01 / 307, 6.15 / 331, 6.57 / 405 (no text index:
+1.58 / 131, 4.27 / 169, 4.19 / 227). With `--memory-budget-mb 128` on Albalá: 7.9 s and 169 MB for the word index,
+9.3 s and 165 MB for postings, 9.6 s and 166 MB with positions. The postings cost
+more because they point at literals, with a frequency and a length, where the
+word index held one subject id per subject.
+
+Cold lazy reads of the same files (local file through the range reader; KB read,
+and the median of three of the time), word index → postings → postings with
+positions:
+
+| query | AIFdb | Albalá | Llull OCR |
+| --- | --- | --- | --- |
+| a rare word | 128 KB, 2 ms → 301 KB, 3 ms → same | 143 KB → 342 KB → same | 133 KB → 133 KB → 135 KB |
+| a common word (8,726 / 15,474 / 71 subjects) | 136 KB, 3 ms → 445 KB, 14 ms → same | 184 KB, 5 ms → 580 KB, 22 ms → same | 134 KB → 134 KB → 138 KB |
+| one property, `(prop "tax")` | 1,188 KB, 13 ms → 263 KB, 3 ms → same | 2,046 KB, 18 ms → 336 KB, 4 ms → same | 18,509 KB, 456 ms → 134 KB, 1.5 ms → 138 KB |
+| a phrase | 885 KB, 10 ms → 810 KB, 6 ms → **264 KB, 3 ms** | 732 KB → 553 KB → **241 KB** | 18,514 KB, 469 ms → 18,514 KB, 463 ms → **159 KB, 2.5 ms** |
+| top 20 by score, joined | 1,135 KB, 24 ms → 270 KB, 15 ms → 270 KB | 2,591 KB, 42 ms → 412 KB, 22 ms → 413 KB | 18,514 KB, 504 ms → 140 KB, 2.7 ms → 145 KB |
+
+The word index answers a bare word with one posting of subject ids, so it reads
+less there. The postings index reads literals' subjects through the POS tiles
+(the `(property, object)` prefix), which is where its extra 170 to 440 KB go; in
+return a property, a score and a phrase need no literal read, which is where the
+word index paid megabytes. A phrase on a file built without positions still reads
+the candidate literals (Llull, 18.5 MB).
+
+**What a scope saves**, measured with the word index of 0.7 on the OpenCitations Meta sample (M=1200,
 18,869,242 statements) laid out with its provenance **in the default graph**,
 memory-bounded at 3,000 MiB. The file without a text index is 166,562,617 B.
 
@@ -541,7 +588,15 @@ the same 2,178,475 tokens and the same postings, 68.3 MB, +5.4% on the 1.07 GB
 file — so the provenance becomes searchable without moving it out of its
 graphs.
 
-**In the memory-bounded build.** `--text-index`, with any scope, works with
+**In the memory-bounded build.** The postings index spills one record per word of
+each in-scope literal (word, property, object, frequency, length, positions when
+asked for), remaps the chunk-local property and object ids with the tables the
+dictionary merge already produces, sorts them externally by `(word, property,
+object)` and merges them; a posting that outgrows 8 MiB goes to disk while it is
+assembled, and the statistics come out of the same sort. The section is
+byte-identical to the in-RAM build's for every scope and option. The rest of this
+paragraph describes the word index, written with `--text-index-legacy`:
+`--text-index`, with any scope, works with
 `--memory-budget-mb`, and the TEXT_INDEX section is **byte-identical** to the
 in-RAM build's for the same input. Each chunk writes its literal words with
 chunk-local subject ids to `--tmp-dir` while it is sealed. The ids are remapped

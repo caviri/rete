@@ -98,13 +98,14 @@ fn every_scope_answers_contains_like_a_file_without_an_index() {
             "fixture answers nothing: {q}"
         );
     }
-    for (name, scope) in scopes() {
+    for (name, scope) in both_formats() {
         let bytes = build(Some(scope.clone()));
         let rete = Rete::open(&bytes).unwrap();
         assert_eq!(
             rete.header().text_index_partial,
-            scope.restricts_predicates()
+            scope.restricts_predicates() && !scope.is_postings()
         );
+        assert_eq!(rete.header().text_index_v2, scope.is_postings());
         for q in QUERIES {
             assert_eq!(
                 rows(&rete, q),
@@ -115,11 +116,32 @@ fn every_scope_answers_contains_like_a_file_without_an_index() {
     }
 }
 
+/// Every scope in both layouts: the postings index and the word index of
+/// 0.4.0 to 0.7, which readers keep reading.
+fn both_formats() -> Vec<(String, TextIndexScope)> {
+    scopes()
+        .into_iter()
+        .flat_map(|(n, s)| {
+            [
+                (format!("{n} (postings)"), s.clone()),
+                (format!("{n} (words)"), s.words()),
+            ]
+        })
+        .collect()
+}
+
 /// `rete search` reads the same scope: named-graph text only under `all`,
 /// excluded predicates never.
 #[test]
 fn text_search_follows_the_scope() {
+    for words in [false, true] {
+        text_search_follows_the_scope_in(words);
+    }
+}
+
+fn text_search_follows_the_scope_in(words: bool) {
     let search = |scope: TextIndexScope, word: &str| {
+        let scope = if words { scope.words() } else { scope };
         let bytes = build(Some(scope));
         Rete::open(&bytes).unwrap().text_search(&[word], None, 0)
     };
@@ -139,17 +161,26 @@ fn text_search_follows_the_scope() {
     assert_eq!(search(all[4].1.clone(), "modified"), Vec::<String>::new());
 }
 
-/// The default scope is the pre-0.4.0 index, byte for byte: no scope block,
-/// section kind 6.
+/// The default word-index scope is the pre-0.4.0 index, byte for byte: no scope
+/// block, section kind 6. A plain `true` is the postings index, kind 12.
 #[test]
 fn default_scope_is_the_unscoped_index() {
-    let unscoped = {
-        let (b, _) = assemble_dataset_with_opts(quads(), false, true, None, |_, _| Vec::new());
-        b
-    };
-    assert_eq!(build(Some(TextIndexScope::default())), unscoped);
+    let none: [&str; 0] = [];
+    let words = TextIndexScope::default().words();
+    let spelled = TextIndexScope::from_options(TextIndexGraphs::Default, none, none)
+        .unwrap()
+        .words();
+    let unscoped = build(Some(words));
+    assert_eq!(build(Some(spelled)), unscoped);
     let h = rete_core::Header::from_bytes(&unscoped).unwrap();
-    assert!(h.text_index_len > 0 && !h.text_index_partial);
+    assert!(h.text_index_len > 0 && !h.text_index_partial && !h.text_index_v2);
+    let (plain_true, _) = assemble_dataset_with_opts(quads(), false, true, None, |_, _| Vec::new());
+    assert_eq!(build(Some(TextIndexScope::default())), plain_true);
+    let h = rete_core::Header::from_bytes(&plain_true).unwrap();
+    assert!(h.text_index_len > 0 && h.text_index_v2 && !h.text_index_partial);
+    assert!(h
+        .section(SectionKind::TextIndexPostings)
+        .is_some_and(|s| s.length > 0));
 }
 
 // ---------------------------------------------------------------------------
@@ -172,10 +203,33 @@ fn exclude_desc() -> TextIndexScope {
 /// `verify` still catches a flipped byte in the section.
 #[test]
 fn a_restricted_text_index_is_self_digested_not_hashed() {
-    let bytes = build(Some(exclude_desc()));
+    self_digested(true);
+}
+
+/// The postings index (kind 12) is self-digested in the same way, restricted
+/// or not.
+#[test]
+fn a_postings_text_index_is_self_digested_not_hashed() {
+    self_digested(false);
+}
+
+fn self_digested(words: bool) {
+    let scope = if words {
+        exclude_desc().words()
+    } else {
+        exclude_desc()
+    };
+    let bytes = build(Some(scope));
     let h = Header::from_bytes(&bytes).unwrap();
-    assert!(h.text_index_partial);
-    let k11 = h.section(SectionKind::TextIndexPartial).unwrap();
+    assert_eq!(h.text_index_partial, words);
+    assert_eq!(h.text_index_v2, !words);
+    let k11 = h
+        .section(if words {
+            SectionKind::TextIndexPartial
+        } else {
+            SectionKind::TextIndexPostings
+        })
+        .unwrap();
     assert!(h
         .section(SectionKind::TextIndex)
         .is_none_or(|s| s.length == 0));
@@ -229,14 +283,18 @@ fn a_restricted_text_index_is_self_digested_not_hashed() {
 /// coverage off the default graph is decided without the token table.
 #[test]
 fn the_named_graphs_bit_follows_the_scope() {
-    for (name, scope) in scopes() {
+    for (name, scope) in both_formats() {
         let h = Header::from_bytes(&build(Some(scope.clone()))).unwrap();
         assert_eq!(
             h.text_index_covers_named_graphs(),
             scope.covers_named_graphs(),
             "{name}"
         );
-        assert_eq!(h.text_index_partial, scope.restricts_predicates(), "{name}");
+        assert_eq!(
+            h.text_index_partial,
+            scope.restricts_predicates() && !scope.is_postings(),
+            "{name}"
+        );
     }
     assert!(!Header::from_bytes(&build(None))
         .unwrap()

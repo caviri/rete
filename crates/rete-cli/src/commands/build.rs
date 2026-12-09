@@ -2544,10 +2544,17 @@ mod tests {
         std::fs::write(&inp, nq).unwrap();
         let input = [inp.to_str().unwrap().to_string()];
         let none: [&str; 0] = [];
+        let excluding =
+            TextIndexScope::from_options(rete_core::TextIndexGraphs::All, none, ["http://x/desc"])
+                .unwrap();
         let scopes = [
             TextIndexScope::default(),
-            TextIndexScope::from_options(rete_core::TextIndexGraphs::All, none, ["http://x/desc"])
-                .unwrap(),
+            excluding.clone(),
+            TextIndexScope::default()
+                .with_positions(true)
+                .with_fold_accents(true),
+            TextIndexScope::default().words(),
+            excluding.words(),
         ];
         let section = |b: &[u8]| -> (Vec<u8>, bool) {
             if rete_core::v06::open::is_v06(b) {
@@ -2555,8 +2562,13 @@ mod tests {
                 use rete_core::v06::{kind, tag, P_TEXT_PARTIAL};
                 let (h, root) =
                     rete_core::v06::open::read_front(&rete_core::SliceReader::new(b)).unwrap();
-                let mut out = root.unit(tag::TEXT).unwrap().to_vec();
-                for k in [kind::TEXT_LEAVES, kind::TEXT_DATA] {
+                let (t, ks) = if root.unit(tag::TEXT2).is_some() {
+                    (tag::TEXT2, [kind::TEXT2_LEAVES, kind::TEXT2_DATA])
+                } else {
+                    (tag::TEXT, [kind::TEXT_LEAVES, kind::TEXT_DATA])
+                };
+                let mut out = root.unit(t).unwrap().to_vec();
+                for k in ks {
                     let r = root.section(k).unwrap().abs(&h).unwrap();
                     out.extend_from_slice(&b[r.offset as usize..(r.offset + r.len) as usize]);
                 }
@@ -2566,7 +2578,7 @@ mod tests {
             let off = h.text_index_offset as usize;
             (
                 b[off..off + h.text_index_len as usize].to_vec(),
-                h.text_index_partial,
+                h.text_index_partial || h.text_index_v2,
             )
         };
         for scope in scopes {
@@ -2625,7 +2637,10 @@ mod tests {
             let (ext_sec, ext_partial) = section(&ext_bytes);
             assert!(!ram_sec.is_empty());
             assert_eq!(ext_sec, ram_sec, "{scope:?}: TEXT_INDEX sections differ");
-            assert_eq!(ext_partial, scope.restricts_predicates());
+            assert_eq!(
+                ext_partial,
+                scope.restricts_predicates() && !scope.is_postings()
+            );
             assert_eq!(ram_partial, ext_partial);
 
             // The carded external build records the scope it was given.
@@ -2634,7 +2649,8 @@ mod tests {
             )
             .unwrap();
             assert!(info.params.text_index);
-            if scope.is_default() {
+            if scope.graphs == rete_core::TextIndexGraphs::Default && !scope.restricts_predicates()
+            {
                 assert_eq!(info.params.text_index_graphs, None);
                 assert!(info.params.text_index_exclude.is_empty());
             } else {

@@ -132,10 +132,13 @@ enum Command {
         #[arg(long = "pyramid-algo", value_parser = ["louvain", "types"], default_value = "louvain")]
         pyramid_algo: String,
         /// Build a **full-text index** over the literals: every string-literal
-        /// word maps to the subjects that carry it, so `rete search --contains
-        /// <word>` finds entities by content with no scan. Adds a `TextIndex`
-        /// section (off by default; the index can be large on text-heavy graphs).
-        /// Works with `--memory-budget-mb` too: the section is the same bytes.
+        /// word maps to the literals that carry it, grouped by property, with
+        /// term frequency and length (so `text:query` ranks by BM25 and checks a
+        /// property from the index), so `rete search <word>` finds entities by
+        /// content with no scan. Adds a postings text-index section (section
+        /// kind 12; off by default, and it can be large on text-heavy graphs). A
+        /// reader older than 0.8 does not open it and scans. Works with
+        /// `--memory-budget-mb` too: the section is the same bytes.
         #[arg(long = "text-index")]
         text_index: bool,
         /// Which graphs' literals the full-text index covers: `default` — the
@@ -163,9 +166,8 @@ enum Command {
         text_index_include: Vec<String>,
         /// Leave this predicate's literals out of the full-text index — a full
         /// IRI, bare or in `<…>`. Repeat for several (e.g. provenance prose
-        /// and stored SPARQL text). A predicate-restricted index is written as
-        /// section kind 11, which readers older than 0.4.0 do not see, and the
-        /// SPARQL `CONTAINS` pushdown uses it only for predicates it covers.
+        /// and stored SPARQL text). The SPARQL `CONTAINS` pushdown and
+        /// `text:query` use the index only for predicates it covers.
         /// Requires `--text-index`.
         #[arg(
             long = "text-index-exclude",
@@ -173,6 +175,28 @@ enum Command {
             requires = "text_index"
         )]
         text_index_exclude: Vec<String>,
+        /// Also store word positions in the full-text index, so a phrase
+        /// query (`"data science"` in `text:query`) is answered from the
+        /// index without reading the literals. Costs index size. Requires
+        /// `--text-index`.
+        #[arg(long = "text-index-positions", requires = "text_index")]
+        text_index_positions: bool,
+        /// Fold accents in the full-text index: `Andalucía` is indexed and
+        /// searched as `andalucia`. The index records the choice and queries
+        /// fold the same way. No stemming. Requires `--text-index`.
+        #[arg(long = "text-index-fold-accents", requires = "text_index")]
+        text_index_fold_accents: bool,
+        /// Write the word index of 0.4.0 to 0.7 (section kind 6, or 11 for some
+        /// predicates: word → subject ids) instead of the postings index, for
+        /// readers older than 0.8 to use. It has no property, term frequency,
+        /// length or position, so `text:query` verifies by reading literals and
+        /// scores without length normalisation. Requires `--text-index`.
+        #[arg(
+            long = "text-index-legacy",
+            requires = "text_index",
+            conflicts_with_all = ["text_index_positions", "text_index_fold_accents"]
+        )]
+        text_index_legacy: bool,
         /// Build a **label index** (a LABEL_INDEX section, kind 8): the display
         /// label of every labelled subject — `rdfs:label`, `skos:prefLabel`/
         /// `altLabel`, `foaf:name`, `dc`/`dcterms:title`, `schema:name`, and
@@ -1019,7 +1043,7 @@ enum Command {
         #[arg(long = "pyramid-algo", value_parser = ["louvain", "types"], default_value = "louvain")]
         pyramid_algo: String,
         /// Build a full-text (word/CONTAINS) index over the literals as a
-        /// TEXT_INDEX section; same semantics as `build --text-index`.
+        /// postings text-index section; same semantics as `build --text-index`.
         #[arg(long = "text-index")]
         text_index: bool,
         /// Which graphs' literals the full-text index covers: `default` — the
@@ -1047,9 +1071,8 @@ enum Command {
         text_index_include: Vec<String>,
         /// Leave this predicate's literals out of the full-text index — a full
         /// IRI, bare or in `<…>`. Repeat for several (e.g. provenance prose
-        /// and stored SPARQL text). A predicate-restricted index is written as
-        /// section kind 11, which readers older than 0.4.0 do not see, and the
-        /// SPARQL `CONTAINS` pushdown uses it only for predicates it covers.
+        /// and stored SPARQL text). The SPARQL `CONTAINS` pushdown and
+        /// `text:query` use the index only for predicates it covers.
         /// Requires `--text-index`.
         #[arg(
             long = "text-index-exclude",
@@ -1057,6 +1080,28 @@ enum Command {
             requires = "text_index"
         )]
         text_index_exclude: Vec<String>,
+        /// Also store word positions in the full-text index, so a phrase
+        /// query (`"data science"` in `text:query`) is answered from the
+        /// index without reading the literals. Costs index size. Requires
+        /// `--text-index`.
+        #[arg(long = "text-index-positions", requires = "text_index")]
+        text_index_positions: bool,
+        /// Fold accents in the full-text index: `Andalucía` is indexed and
+        /// searched as `andalucia`. The index records the choice and queries
+        /// fold the same way. No stemming. Requires `--text-index`.
+        #[arg(long = "text-index-fold-accents", requires = "text_index")]
+        text_index_fold_accents: bool,
+        /// Write the word index of 0.4.0 to 0.7 (section kind 6, or 11 for some
+        /// predicates: word → subject ids) instead of the postings index, for
+        /// readers older than 0.8 to use. It has no property, term frequency,
+        /// length or position, so `text:query` verifies by reading literals and
+        /// scores without length normalisation. Requires `--text-index`.
+        #[arg(
+            long = "text-index-legacy",
+            requires = "text_index",
+            conflicts_with_all = ["text_index_positions", "text_index_fold_accents"]
+        )]
+        text_index_legacy: bool,
         /// Add a LABEL_INDEX section (same semantics as `build --label-index`).
         /// An input that already has one keeps it either way. The rebuilt file
         /// always carries a SCHEMA section.
@@ -1842,6 +1887,9 @@ fn text_index_scope(
     graphs: &str,
     include: &[String],
     exclude: &[String],
+    positions: bool,
+    fold_accents: bool,
+    legacy: bool,
 ) -> anyhow::Result<Option<rete_core::TextIndexScope>> {
     if !enabled {
         return Ok(None);
@@ -1851,6 +1899,14 @@ fn text_index_scope(
         _ => rete_core::TextIndexGraphs::Default,
     };
     rete_core::TextIndexScope::from_options(graphs, include, exclude)
+        .map(|s| {
+            let s = s.with_positions(positions).with_fold_accents(fold_accents);
+            if legacy {
+                s.words()
+            } else {
+                s
+            }
+        })
         .map(Some)
         .map_err(anyhow::Error::msg)
 }
@@ -1877,6 +1933,9 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             text_index_graphs,
             text_index_include,
             text_index_exclude,
+            text_index_positions,
+            text_index_fold_accents,
+            text_index_legacy,
             label_index,
             no_schema,
             type_predicate,
@@ -1931,6 +1990,9 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 &text_index_graphs,
                 &text_index_include,
                 &text_index_exclude,
+                text_index_positions,
+                text_index_fold_accents,
+                text_index_legacy,
             )?;
             let card_args = commands::card::CardArgs {
                 enabled: card,
@@ -2271,6 +2333,9 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             text_index_graphs,
             text_index_include,
             text_index_exclude,
+            text_index_positions,
+            text_index_fold_accents,
+            text_index_legacy,
             label_index,
             card,
             card_file,
@@ -2287,6 +2352,9 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 &text_index_graphs,
                 &text_index_include,
                 &text_index_exclude,
+                text_index_positions,
+                text_index_fold_accents,
+                text_index_legacy,
             )?,
             type_predicate.as_deref(),
             rete_core::PyramidAlgo::from_cli(&pyramid_algo).unwrap_or_default(),
