@@ -802,7 +802,17 @@ in order), nor is a walk of every graph, nor a pattern with <code>EXISTS</code>.
 says whether its reads are local with <code>RangeReader::is_local</code>.</p>
 <p>The thread count is the machine's cores, at most 16. <code>RETE_QUERY_THREADS=N</code>
 sets it, <code>1</code> turns it off, and a library caller uses
-<code>rete_core::query::set_query_threads</code>. The browser engine has one thread.</p>
+<code>rete_core::query::set_query_threads</code>. The default browser engine has one thread;
+the opt-in threaded build runs the same slicing on a pool of Web Workers
+(<a href="parallel-browser.html">Parallelism in the browser</a>).</p>
+<p><strong>Under <a href="#limits">query limits</a></strong> a sliced query keeps its threads. Each worker
+works for the query's limits: the bytes they fetch are one count; the rows they
+hold are added up (two workers that each hold 3 million rows trip a limit of 5
+million, since both are in memory at once); the clock is read by every thread; and
+a limit that runs out on any thread is <em>marked</em>, never unwound, so the others stop
+at their next check and the calling thread reports the one error. A budget spent
+on a worker therefore gives the same error, and no partial answer, as one spent on
+the calling thread. Only a query under a memory guard (<code>rete card --memory-budget-mb</code>, which watches one thread) stays on one thread.</p>
 <p>On the 2018 nanopublication dump (378.7 M quads, 43.2 M graphs, a local file,
 <code>--memory 4g</code>, 16 threads), the same rows each time:</p>
 <table><thead><tr><th>query</th><th>0.6.1</th><th>one thread</th><th>16 threads</th></tr></thead><tbody>
@@ -897,9 +907,10 @@ sets generous ones for you), so a query runs as it always did.</p>
 limits are checked at operator boundaries and every thousand or so rows, so the
 amount reached can be a little past the limit. A row is one slot per query
 variable, so the memory a rows limit bounds is the limit times the row width.
-A <code>SERVICE</code> to a <code>.rete</code> file counts its reads and rows here too. A query under
-limits runs on the calling thread (a grouped query does not fan out to worker
-threads). The same flags are on <code>rete sparql-url</code>, where <code>--max-fetch-mb</code> also
+A <code>SERVICE</code> to a <code>.rete</code> file counts its reads and rows here too. A grouped
+query under limits still fans out to its worker threads (see <a href="#threads">Threads</a>):
+every worker counts against the same budgets, so a limit is the query's, not each
+thread's. The same flags are on <code>rete sparql-url</code>, where <code>--max-fetch-mb</code> also
 counts what the open fetched: a remote file of up to 8 MiB is fetched whole by
 the open, so its query reads nothing from the network and the open is the cost.
 On <code>rete federate</code> they bound the federation as a whole, see

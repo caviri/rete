@@ -764,8 +764,10 @@ limit by one batch (it checks per batch). No part of the answer is returned, the
 graph answers the next query, and a file's cache keeps what was fetched. The
 Python spelling is <code>limits={"max_rows_held": …, "max_fetch_bytes": …, "timeout": …, "max_result_rows": …}</code> on the edge calls, with <code>timeout</code> in seconds. A remote
 file of up to 8 MiB is fetched whole when it is opened, so a query on it fetches
-nothing and <code>maxFetchBytes</code> cannot stop it. See
-<a href="browser.html#limits">Limits in the browser</a>.</p>
+nothing and <code>maxFetchBytes</code> cannot stop it. On the opt-in threaded engine
+(<code>init({ threads })</code>) limits and threads work together: the pool's workers share
+the query's limits, see <a href="parallel-browser.html#limits-and-threads">Parallelism in the browser</a>.
+See <a href="browser.html#limits">Limits in the browser</a>.</p>
 <h3 id="why-did-a-filter-return-nothing-lastwarnings">Why did a FILTER return nothing? <code>lastWarnings()</code></h3>
 <p><code>CONTAINS(?s, "x")</code> on an IRI, <code>STRSTARTS(?year, "15")</code> on an <code>xsd:integer</code>,
 and <code>CONTAINS(?label, "x"@fr)</code> against an <code>@en</code> label are SPARQL <strong>type
