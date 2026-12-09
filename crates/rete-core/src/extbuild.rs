@@ -3771,7 +3771,11 @@ fn spill_image(
         if t.partial || t.v2 {
             b.bytes(&[0u8; crate::header::TEXT_INDEX_PARTIAL_DIGEST_LEN as usize]);
         }
-        let data_kind = if t.v2 { kind::TEXT2_DATA } else { kind::TEXT_DATA };
+        let data_kind = if t.v2 {
+            kind::TEXT2_DATA
+        } else {
+            kind::TEXT_DATA
+        };
         b.bytes(&t.head);
         b.file(&t.table, t.table_len, Some(data_kind));
         b.file(&t.postings, t.postings_len, Some(data_kind));

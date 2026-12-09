@@ -2471,10 +2471,8 @@ fn contains_candidates(
         {
             continue;
         }
-        let pieces: Vec<String> = crate::text_index2::analyze(
-            needle,
-            scope.is_postings() && scope.fold_accents,
-        );
+        let pieces: Vec<String> =
+            crate::text_index2::analyze(needle, scope.is_postings() && scope.fold_accents);
         if pieces.is_empty() {
             continue; // nothing indexable in the needle — no pruning power
         }
@@ -2568,8 +2566,10 @@ fn postings_candidates(
         if crate::guard::check() {
             return None;
         }
-        let pats: Vec<crate::index::Pattern> =
-            chunk.iter().map(|&(p, o)| (None, Some(p), Some(o))).collect();
+        let pats: Vec<crate::index::Pattern> = chunk
+            .iter()
+            .map(|&(p, o)| (None, Some(p), Some(o)))
+            .collect();
         index.prefetch_probe_tiles(&pats);
         for &(p, o) in chunk {
             subjects.extend(index.scan_iter((None, Some(p), Some(o))).map(|t| t.0));

@@ -361,7 +361,11 @@ fn layout_data(
     if let Some((t, v2)) = text_of(parts) {
         if t.postings.len > 0 {
             secs.push(DataSec {
-                kind: if v2 { kind::TEXT2_DATA } else { kind::TEXT_DATA },
+                kind: if v2 {
+                    kind::TEXT2_DATA
+                } else {
+                    kind::TEXT_DATA
+                },
                 segs: vec![Seg {
                     input: t.postings.offset,
                     len: t.postings.len,

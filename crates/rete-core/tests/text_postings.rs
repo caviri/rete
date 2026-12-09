@@ -111,8 +111,8 @@ fn the_section_round_trips_hits_positions_and_statistics() {
     // Without positions the same hits, and no positions to give.
     let mut b = Text2Builder::new(TextIndexScope::default());
     b.add_literal(1, 10, "data science and data");
-    let plain = TextIndex::from_section(&b.build(rete_core::CODEC_NONE), rete_core::CODEC_NONE)
-        .unwrap();
+    let plain =
+        TextIndex::from_section(&b.build(rete_core::CODEC_NONE), rete_core::CODEC_NONE).unwrap();
     assert_eq!(plain.lit_hits("data", None).len(), 1);
     assert!(plain.positions("data", None).is_empty());
 }
@@ -136,7 +136,10 @@ fn lengths_quantise_and_never_decrease() {
 
 #[test]
 fn accents_fold_the_way_the_index_says() {
-    assert_eq!(fold_accents("Andalucía Ærø Straße"), "Andalucia AEro Strasse");
+    assert_eq!(
+        fold_accents("Andalucía Ærø Straße"),
+        "Andalucia AEro Strasse"
+    );
     assert_eq!(fold_accents("plain"), "plain");
     // A decomposed accent is a letter and a combining mark: dropped.
     assert_eq!(fold_accents("cafe\u{301}"), "cafe");
@@ -191,7 +194,11 @@ fn bm25_matches_a_hand_computed_case() {
                 .unwrap()
         };
         assert_eq!(rows.len(), 2);
-        assert!((score("<http://ex/a>") - 0.6243067).abs() < 2e-6, "got {}", score("<http://ex/a>"));
+        assert!(
+            (score("<http://ex/a>") - 0.6243067).abs() < 2e-6,
+            "got {}",
+            score("<http://ex/a>")
+        );
         assert!((score("<http://ex/c>") - 0.3901917).abs() < 2e-6);
         // Best first.
         assert_eq!(rows[0][0].as_deref(), Some("<http://ex/a>"));
@@ -315,7 +322,11 @@ impl RangeReader for Shared {
 }
 
 fn lazy(bytes: &[u8]) -> (Rete, Arc<Counting>) {
-    let c = Arc::new(Counting(Arc::new(bytes.to_vec()), Mutex::new((0, 0)), Mutex::new(Vec::new())));
+    let c = Arc::new(Counting(
+        Arc::new(bytes.to_vec()),
+        Mutex::new((0, 0)),
+        Mutex::new(Vec::new()),
+    ));
     let r = Rete::open_ranged_lazy_with(Shared(c.clone()), 4096).unwrap();
     (r, c)
 }
@@ -341,7 +352,10 @@ fn phrases_agree_with_and_without_positions_and_terms_do_not_read_them() {
         };
         quads.push((iri(&format!("s{i}")), NAME.into(), lit(&name), None));
     }
-    let with = build(quads.clone(), TextIndexScope::default().with_positions(true));
+    let with = build(
+        quads.clone(),
+        TextIndexScope::default().with_positions(true),
+    );
     let without = build(quads.clone(), TextIndexScope::default());
     assert!(with.len() > without.len(), "positions take room");
     let (a, b) = (Rete::open(&with).unwrap(), Rete::open(&without).unwrap());
@@ -437,8 +451,14 @@ fn a_property_query_reads_only_that_propertys_run_of_the_posting() {
     // The `common` posting is 8,003 hits of ~5 bytes. The description run is
     // three of them: the head read (4 KiB at most) covers it, and the name run
     // is read whole.
-    assert!(p_desc <= 4096, "the description run read {p_desc} bytes of postings");
-    assert!(p_name > 20_000, "the name run read {p_name} bytes of postings");
+    assert!(
+        p_desc <= 4096,
+        "the description run read {p_desc} bytes of postings"
+    );
+    assert!(
+        p_name > 20_000,
+        "the name run read {p_name} bytes of postings"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -473,7 +493,8 @@ fn a_literal_is_looked_up_in_the_graph_being_evaluated() {
     )
     .unwrap();
     for positions in [false, true] {
-        let rete = Rete::open(&build(graph_quads(), all.clone().with_positions(positions))).unwrap();
+        let rete =
+            Rete::open(&build(graph_quads(), all.clone().with_positions(positions))).unwrap();
         // The default graph: only its own subjects, though the index saw all.
         assert_eq!(
             first_column(&rete, "SELECT ?s WHERE { ?s text:query \"alpha\" }"),
@@ -503,7 +524,10 @@ fn a_literal_is_looked_up_in_the_graph_being_evaluated() {
     }
     // A default-scope index names no named-graph literal: an error, not zero rows.
     let rete = Rete::open(&build(graph_quads(), TextIndexScope::default())).unwrap();
-    match select(&rete, "SELECT ?s WHERE { GRAPH ex:g1 { ?s text:query \"alpha\" } }") {
+    match select(
+        &rete,
+        "SELECT ?s WHERE { GRAPH ex:g1 { ?s text:query \"alpha\" } }",
+    ) {
         Err(SparqlError::TextQuery(m)) => assert!(m.contains("--text-index-graphs all"), "{m}"),
         other => panic!("{other:?}"),
     }
@@ -515,7 +539,14 @@ fn a_literal_is_looked_up_in_the_graph_being_evaluated() {
 
 fn many() -> Vec<u8> {
     let q: Vec<RawQuad> = (0..20_000)
-        .map(|i| (iri(&format!("s{i}")), NAME.into(), lit(&format!("common word {i}")), None))
+        .map(|i| {
+            (
+                iri(&format!("s{i}")),
+                NAME.into(),
+                lit(&format!("common word {i}")),
+                None,
+            )
+        })
         .collect();
     build(q, TextIndexScope::default())
 }
@@ -597,12 +628,15 @@ fn contains_pruning_returns_the_rows_of_a_scan() {
     }
     quads.push((iri("x"), NAME.into(), lit("Región Éxito"), None));
     let scan = {
-        let (b, _) = assemble_dataset_with_opts(quads.clone(), false, None, None, |_, _| Vec::new());
+        let (b, _) =
+            assemble_dataset_with_opts(quads.clone(), false, None, None, |_, _| Vec::new());
         Rete::open(&b).unwrap()
     };
     let scopes = [
         TextIndexScope::default(),
-        TextIndexScope::default().with_positions(true).with_fold_accents(true),
+        TextIndexScope::default()
+            .with_positions(true)
+            .with_fold_accents(true),
         TextIndexScope::default().words(),
         TextIndexScope::from_options(
             TextIndexGraphs::Default,
@@ -613,15 +647,12 @@ fn contains_pruning_returns_the_rows_of_a_scan() {
     ];
     for scope in scopes {
         let rete = Rete::open(&build(quads.clone(), scope.clone())).unwrap();
-        for needle in ["Beta 1", "beta", "gamma-3", "Alpha", "ta 4 gam", "Región", "regi", "eta num"] {
-            for pattern in [
-                "?s schema:name ?o",
-                "?s schema:description ?o",
-                "?s ?p ?o",
-            ] {
-                let q = format!(
-                    "SELECT ?s WHERE {{ {pattern} FILTER(CONTAINS(?o, \"{needle}\")) }}"
-                );
+        for needle in [
+            "Beta 1", "beta", "gamma-3", "Alpha", "ta 4 gam", "Región", "regi", "eta num",
+        ] {
+            for pattern in ["?s schema:name ?o", "?s schema:description ?o", "?s ?p ?o"] {
+                let q =
+                    format!("SELECT ?s WHERE {{ {pattern} FILTER(CONTAINS(?o, \"{needle}\")) }}");
                 assert_eq!(
                     first_column(&rete, &q),
                     first_column(&scan, &q),

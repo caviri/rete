@@ -178,7 +178,9 @@ fn default_scope_is_the_unscoped_index() {
     assert_eq!(build(Some(TextIndexScope::default())), plain_true);
     let h = rete_core::Header::from_bytes(&plain_true).unwrap();
     assert!(h.text_index_len > 0 && h.text_index_v2 && !h.text_index_partial);
-    assert!(h.section(SectionKind::TextIndexPostings).is_some_and(|s| s.length > 0));
+    assert!(h
+        .section(SectionKind::TextIndexPostings)
+        .is_some_and(|s| s.length > 0));
 }
 
 // ---------------------------------------------------------------------------

@@ -7010,7 +7010,11 @@ fn text_search_in(
             return Vec::new();
         };
         let ids = postings_subjects(ti, &src, words, prefix);
-        let page = if limit > 0 { limit.min(ids.len()) } else { ids.len() };
+        let page = if limit > 0 {
+            limit.min(ids.len())
+        } else {
+            ids.len()
+        };
         dict.prefetch_subject_terms(&ids[..page]);
         return ids
             .into_iter()
@@ -7094,7 +7098,12 @@ impl SubjectSource<'_> {
     }
 
     /// Does subject `s` hold a literal of `set` in any graph the source reads?
-    fn holds(&self, s: u32, covers_named: bool, set: &std::collections::HashSet<(u32, u32)>) -> bool {
+    fn holds(
+        &self,
+        s: u32,
+        covers_named: bool,
+        set: &std::collections::HashSet<(u32, u32)>,
+    ) -> bool {
         let pat = (Some(s), None, None);
         if self
             .index
@@ -7163,10 +7172,7 @@ fn postings_subjects(
             .into_iter()
             .next()
             .unwrap_or_else(|| p.to_lowercase());
-        reqs.push(
-            ti.lit_hits_prefix(&p, usize::MAX, None)
-                .unwrap_or_default(),
-        );
+        reqs.push(ti.lit_hits_prefix(&p, usize::MAX, None).unwrap_or_default());
     }
     for w in words {
         for tok in crate::text_index2::analyze(w, fold) {
@@ -7192,8 +7198,7 @@ fn postings_subjects(
         if cands.is_empty() {
             break;
         }
-        let set: std::collections::HashSet<(u32, u32)> =
-            req.iter().map(|h| (h.p, h.o)).collect();
+        let set: std::collections::HashSet<(u32, u32)> = req.iter().map(|h| (h.p, h.o)).collect();
         cands.retain(|&s| src.holds(s, named, &set));
     }
     cands
@@ -7384,14 +7389,7 @@ impl SearchView {
                 None => NamedSrc::None,
             },
         });
-        text_search_in(
-            self.text_index.index(),
-            src,
-            dict,
-            words,
-            prefix,
-            limit,
-        )
+        text_search_in(self.text_index.index(), src, dict, words, prefix, limit)
     }
 
     /// What that first search will cost — see

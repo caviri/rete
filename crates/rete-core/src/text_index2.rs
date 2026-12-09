@@ -30,7 +30,7 @@
 //!
 //! The section has the layout of kind 6: `varint token_table_len`, the token table
 //! (compressed) and the postings blob. The token table's tail carries a block
-//! ([`encode_block`]): the scope, the analyser options and the statistics BM25
+//! (the version-2 block): the scope, the analyser options and the statistics BM25
 //! needs: indexed literals and tokens, in total and per predicate. A phrase
 //! query on an index with positions reads the positions part of a posting
 //! only; a query on one property reads only that property's group (the head of
@@ -235,7 +235,9 @@ pub(crate) fn encode_block(scope: &TextIndexScope, stats: &Text2Stats, out: &mut
         write_uvarint(out, p.len() as u64);
         out.extend_from_slice(p.as_bytes());
     }
-    out.push(u8::from(scope.positions) * OPT_POSITIONS | u8::from(scope.fold_accents) * OPT_FOLD);
+    out.push(
+        (u8::from(scope.positions) * OPT_POSITIONS) | (u8::from(scope.fold_accents) * OPT_FOLD),
+    );
     write_uvarint(out, stats.literals);
     write_uvarint(out, stats.tokens);
     write_uvarint(out, stats.per_predicate.len() as u64);
@@ -398,7 +400,12 @@ pub(crate) fn parse_dir(bytes: &[u8]) -> Result<Dir, DirErr> {
         let n = take()?;
         let body_len = take()?;
         let pos_len = take()?;
-        raw.push((u32::try_from(p).map_err(|_| DirErr::Bad)?, n, body_len, pos_len));
+        raw.push((
+            u32::try_from(p).map_err(|_| DirErr::Bad)?,
+            n,
+            body_len,
+            pos_len,
+        ));
     }
     let body_total = raw
         .iter()
@@ -596,8 +603,15 @@ impl PostingAcc {
             return Ok(());
         }
         let new_group = self.last.is_none_or(|(lp, _)| lp != p);
-        let prev_o = if new_group { 0 } else { self.last.map_or(0, |l| l.1) };
-        debug_assert!(self.last.is_none_or(|l| l < (p, o)), "hits arrive ascending");
+        let prev_o = if new_group {
+            0
+        } else {
+            self.last.map_or(0, |l| l.1)
+        };
+        debug_assert!(
+            self.last.is_none_or(|l| l < (p, o)),
+            "hits arrive ascending"
+        );
         if new_group {
             self.groups.push((p, 0, 0, 0));
         }
@@ -605,7 +619,10 @@ impl PostingAcc {
         self.scratch.clear();
         // The delta carries a flag in its low bit: the frequency is above 1 and
         // follows the length byte (as `tf - 1`). Most hits have a frequency of 1.
-        write_uvarint(&mut self.scratch, u64::from(o - prev_o) << 1 | u64::from(tf > 1));
+        write_uvarint(
+            &mut self.scratch,
+            u64::from(o - prev_o) << 1 | u64::from(tf > 1),
+        );
         self.scratch.push(qlen);
         if tf > 1 {
             write_uvarint(&mut self.scratch, u64::from(tf - 1));
@@ -716,7 +733,11 @@ impl Text2Builder {
                 o,
                 tf: pos.len() as u32,
                 qlen,
-                positions: if self.scope.positions { pos } else { Vec::new() },
+                positions: if self.scope.positions {
+                    pos
+                } else {
+                    Vec::new()
+                },
             };
             match self.words.get_mut(w) {
                 Some(v) => v.push(rec),

@@ -119,8 +119,7 @@ fn read_rec(rd: &mut impl BufRead, r: &mut Rec, with_positions: bool) -> std::io
     if with_positions {
         let n = read_varint(rd)?.ok_or_else(eof)?;
         for _ in 0..n {
-            r.positions
-                .push(read_varint(rd)?.ok_or_else(eof)? as u32);
+            r.positions.push(read_varint(rd)?.ok_or_else(eof)? as u32);
         }
     }
     Ok(true)
@@ -140,7 +139,11 @@ pub(crate) fn spill_chunk(
     named: &[(u32, String, String, String)],
 ) -> Result<(), ExtBuildError> {
     let mut w = ZWriter::create(path)?;
-    let named_in_scope = if scope.covers_named_graphs() { named } else { &[] };
+    let named_in_scope = if scope.covers_named_graphs() {
+        named
+    } else {
+        &[]
+    };
     let triples = default
         .iter()
         .map(|(_, p, o)| (p, o))
@@ -153,9 +156,7 @@ pub(crate) fn spill_chunk(
             continue;
         }
         let (Some(pid), Some(oid)) = (dict.predicate_id(p), dict.object_id(o)) else {
-            return Err(ExtBuildError::Internal(
-                "chunk term missing from own dict",
-            ));
+            return Err(ExtBuildError::Internal("chunk term missing from own dict"));
         };
         if !seen.insert((pid, oid)) {
             continue;
@@ -412,8 +413,8 @@ fn sort_runs(
             write_rest(&mut rest, rec.len, rec.tf, &rec.positions, scope.positions);
         }
         let need = rec.token.len() + rest.len();
-        let full = run.bytes() + need + REC_BYTES > run_bytes
-            || run.arena.len() + need > MAX_RUN_ARENA;
+        let full =
+            run.bytes() + need + REC_BYTES > run_bytes || run.arena.len() + need > MAX_RUN_ARENA;
         if !run.recs.is_empty() && (!next || full) {
             let path = path_of(&format!("tok.run{}", runs.len()));
             run.seal(&path)?;
@@ -445,7 +446,8 @@ fn merge_runs<E: Write, P: Write>(
         .iter()
         .map(|p| RunReader::open(p))
         .collect::<Result<_, _>>()?;
-    let mut heap: BinaryHeap<std::cmp::Reverse<(Vec<u8>, u32, u32, usize)>> = BinaryHeap::new();
+    type Item = std::cmp::Reverse<(Vec<u8>, u32, u32, usize)>;
+    let mut heap: BinaryHeap<Item> = BinaryHeap::new();
     for (i, rd) in readers.iter_mut().enumerate() {
         if rd.advance()? {
             heap.push(std::cmp::Reverse((rd.token.clone(), rd.p, rd.o, i)));
@@ -495,7 +497,12 @@ pub(crate) fn finish(
     codec: u8,
     records: u64,
 ) -> Result<Option<crate::text_index_spill::TextSection>, ExtBuildError> {
-    let runs = sort_runs(global, scope, run_bytes.clamp(1 << 10, MAX_RUN_ARENA), path_of)?;
+    let runs = sort_runs(
+        global,
+        scope,
+        run_bytes.clamp(1 << 10, MAX_RUN_ARENA),
+        path_of,
+    )?;
     crate::extbuild_resume::failpoint("in:text")?;
     let _ = std::fs::remove_file(global);
 

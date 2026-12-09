@@ -1451,10 +1451,7 @@ impl PostingsEval<'_> {
                         continue;
                     };
                     let ws = analyze(&text, self.fold);
-                    let tf = ws
-                        .windows(words.len())
-                        .filter(|win| *win == words)
-                        .count() as u32;
+                    let tf = ws.windows(words.len()).filter(|win| *win == words).count() as u32;
                     if tf > 0 {
                         out.push(Lit {
                             p: c.p,

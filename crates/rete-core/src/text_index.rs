@@ -1472,7 +1472,10 @@ mod tests {
     fn scope_block_round_trips_and_default_writes_none() {
         let mut tt = Vec::new();
         TextIndexScope::default().words().encode(&mut tt);
-        assert!(tt.is_empty(), "the default word-index scope writes no block");
+        assert!(
+            tt.is_empty(),
+            "the default word-index scope writes no block"
+        );
 
         let scopes = [
             TextIndexScope {

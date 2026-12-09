@@ -2550,7 +2550,9 @@ mod tests {
         let scopes = [
             TextIndexScope::default(),
             excluding.clone(),
-            TextIndexScope::default().with_positions(true).with_fold_accents(true),
+            TextIndexScope::default()
+                .with_positions(true)
+                .with_fold_accents(true),
             TextIndexScope::default().words(),
             excluding.words(),
         ];
@@ -2647,7 +2649,8 @@ mod tests {
             )
             .unwrap();
             assert!(info.params.text_index);
-            if scope.graphs == rete_core::TextIndexGraphs::Default && !scope.restricts_predicates() {
+            if scope.graphs == rete_core::TextIndexGraphs::Default && !scope.restricts_predicates()
+            {
                 assert_eq!(info.params.text_index_graphs, None);
                 assert!(info.params.text_index_exclude.is_empty());
             } else {
