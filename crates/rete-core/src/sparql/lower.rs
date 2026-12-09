@@ -865,11 +865,8 @@ fn convert_expr(e: &Expression) -> Result<FExpr, SparqlError> {
                 .collect::<Result<Vec<_>, _>>()?,
         ),
         Expression::UnaryPlus(e) => convert_expr(e)?,
-        Expression::UnaryMinus(e) => FExpr::Arith(
-            ArithOp::Sub,
-            Box::new(FExpr::Const("0".into())),
-            Box::new(convert_expr(e)?),
-        ),
+        // A function of its own: `0 - x` would turn `-0.0e0` into `0.0e0`.
+        Expression::UnaryMinus(e) => FExpr::Func(Builtin::Neg, vec![convert_expr(e)?]),
         Expression::If(c, t, e) => FExpr::If(
             Box::new(convert_expr(c)?),
             Box::new(convert_expr(t)?),

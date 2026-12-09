@@ -144,6 +144,23 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Changed
 
+- **BREAKING: SPARQL arithmetic is exact and keeps XSD types (#617).** `+ - * /`,
+  `SUM`, `AVG`, `ABS`, `CEIL`, `FLOOR`, `ROUND` and the numeric casts ran in
+  `f64`. Now they follow SPARQL 1.1 §17.3 type promotion: integer with integer
+  is `xsd:integer` (`/` gives `xsd:decimal`), a decimal is exact, and a float or
+  double stays IEEE. What changes for you: `0.25 * 4` is the decimal `1.0`, not
+  the integer `1`; `1.5e0 * 2` is the double `3.0E0`; `AVG` of integers is a
+  decimal; `SECONDS()` is always a decimal; a double result is written `3.0E0`
+  and a cast to `xsd:double` or `xsd:float` likewise. Integers are 128-bit
+  and exact (`9007199254740993 + 0` was `9007199254740992`); a result beyond
+  about 1.7e38 is now an error (unbound, with an `overflow` warning), where a
+  product beyond 2^63 used to saturate at `9223372036854775807`. Decimals are
+  exact for `+ - *` up to 38 digits and a quotient has 34 significant digits
+  (was 15). `ORDER BY`, `MIN` and `MAX` order integers and decimals exactly.
+  Unary `-` of a double zero is `-0`. Code that compared a computed value's
+  text, or read `DATATYPE()` of arithmetic, sees the new types. See
+  [Numbers](docs/sparql.md#arithmetic).
+
 - **BREAKING: SPARQL 1.2 is the default reading of queries and updates.** In a
   query or update with no `VERSION`, `<< s p o >>` is now a SPARQL 1.2 reified
   triple (sugar for `?r rdf:reifies <<( s p o )>>`), not an RDF-star quoted

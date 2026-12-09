@@ -19,6 +19,7 @@
 
 use std::sync::Arc;
 
+use super::num::{self, NumErr, Number};
 use super::value;
 use super::*;
 use crate::index::GraphIndex;
@@ -38,23 +39,23 @@ impl FExpr {
                 // Both operands as numbers, without their text: the usual
                 // case, and three quarters of the time `?a * (1 - ?b)` took.
                 if let (Some(a), Some(c)) = (l.number(ctx, b), r.number(ctx, b)) {
-                    if let Some(v) = arith(*op, a, c) {
-                        return Some(Arc::from(fmt_num_typed(v)));
+                    if let Ok(v) = arith(*op, a, c) {
+                        return Some(Arc::from(v.term()));
                     }
                 }
                 let (a, _) = arith_operand(*op, 1, l, ctx, b)?;
                 let (c, ct) = arith_operand(*op, 2, r, ctx, b)?;
-                let v = match op {
-                    ArithOp::Add => a + c,
-                    ArithOp::Sub => a - c,
-                    ArithOp::Mul => a * c,
-                    ArithOp::Div if c == 0.0 => {
+                match arith(*op, a, c) {
+                    Ok(v) => Some(Arc::from(v.term())),
+                    Err(NumErr::DivZero) => {
                         diag::div_by_zero(&ct);
-                        return None;
+                        None
                     }
-                    ArithOp::Div => a / c,
-                };
-                Some(Arc::from(fmt_num_typed(v)))
+                    Err(NumErr::Overflow) => {
+                        diag::overflow(diag::Site::arith(*op));
+                        None
+                    }
+                }
             }
             // A boolean built-in (isIRI, CONTAINS, REGEX, …) in value position
             // (BIND, a projected expression, a COALESCE or IF argument) is an
@@ -88,29 +89,18 @@ impl FExpr {
 
     /// The number this expression is, when it is a bound numeric variable, a
     /// numeric constant, or arithmetic on those: exactly the number
-    /// [`Self::value`] would write out and an operator would read back, so a
-    /// nested operation is rounded as its literal would be
-    /// ([`fmt_num_typed`]). `None` for everything else, an error included:
-    /// the caller then evaluates through [`Self::value`], which also reports
-    /// why.
-    fn number(&self, ctx: &Ctx, b: &Row) -> Option<f64> {
+    /// [`Self::value`] would write out and an operator would read back (the
+    /// canonical forms round-trip). `None` for everything else, an error
+    /// included: the caller then evaluates through [`Self::value`], which
+    /// also reports why.
+    fn number(&self, ctx: &Ctx, b: &Row) -> Option<Number> {
         match self {
             FExpr::Var(v) => {
                 let slot = ctx.slots.slot(v)?;
                 ctx.resolver.num(b[slot].as_ref()?)
             }
             FExpr::Const(c) => arith_number(c),
-            FExpr::Arith(op, l, r) => {
-                let v = arith(*op, l.number(ctx, b)?, r.number(ctx, b)?)?;
-                if v.fract() == 0.0 {
-                    // Written as an xsd:integer.
-                    Some((v as i64) as f64)
-                } else if v.is_finite() {
-                    Some(crate::sparql::round15(v))
-                } else {
-                    None
-                }
-            }
+            FExpr::Arith(op, l, r) => arith(*op, l.number(ctx, b)?, r.number(ctx, b)?).ok(),
             _ => None,
         }
     }
@@ -466,7 +456,17 @@ fn is_boolean_builtin(f: Builtin) -> bool {
 /// Evaluate a value-returning built-in (string/numeric); `None` for predicates.
 fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>> {
     let a0 = || args.first().and_then(|e| e.value(ctx, b));
-    let num = |x: f64| -> Option<Arc<str>> { Some(Arc::from(fmt_num_typed(x))) };
+    let int = |x: i128| -> Option<Arc<str>> { Some(Arc::from(num::int_term(x))) };
+    // A numeric built-in's result: a value, or an overflow to report.
+    let numv = |r: Result<Number, NumErr>| -> Option<Arc<str>> {
+        match r {
+            Ok(n) => Some(Arc::from(n.term())),
+            Err(_) => {
+                diag::overflow(f);
+                None
+            }
+        }
+    };
     // Unescaped lexical value of a term token (the text the SPARQL string
     // functions operate on); `make_literal` re-escapes when building results.
     let lex = |t: &str| crate::terms::lexical(t).into_owned();
@@ -490,9 +490,14 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
     // others take a numeric; a string is a type error, whatever its text).
     let n0 = || {
         let a = arg(0)?;
-        let n = value::numeric(&a);
+        let n = value::number(&a);
         if n.is_none() {
-            diag::not_a_number(f, 1, &a);
+            // A valid number an `i128` cannot hold is not a type error.
+            if value::numeric(&a).is_some() {
+                diag::overflow(f);
+            } else {
+                diag::not_a_number(f, 1, &a);
+            }
         }
         n
     };
@@ -559,7 +564,7 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
         Builtin::StrLen => {
             let a = a0()?;
             string_arg_of(f, 0, &a)?;
-            num(lex(&a).chars().count() as f64)
+            int(lex(&a).chars().count() as i128)
         }
         Builtin::UCase => {
             let a = a0()?;
@@ -571,13 +576,15 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
             let lang = string_arg_of(f, 0, &a)?;
             sl(lex(&a).to_lowercase(), lang.as_deref())
         }
-        Builtin::Abs => num(n0()?.abs()),
-        Builtin::Ceil => num(n0()?.ceil()),
-        Builtin::Floor => num(n0()?.floor()),
+        Builtin::Abs => numv(num::abs(n0()?)),
+        Builtin::Ceil => numv(num::round(n0()?, num::Rounding::Ceil)),
+        Builtin::Floor => numv(num::round(n0()?, num::Rounding::Floor)),
         // SPARQL ROUND rounds a tie toward +∞ (`floor(x + 0.5)`), unlike Rust's
-        // `f64::round` which rounds a tie away from zero — so ROUND(-3.5) is -3,
-        // not -4 (caught by the Oxigraph differential).
-        Builtin::Round => num((n0()? + 0.5).floor()),
+        // `f64::round` which rounds a tie away from zero, so ROUND(-3.5) is -3,
+        // not -4 (caught by the Oxigraph differential). Types are kept: a
+        // decimal stays a decimal, an integer an integer.
+        Builtin::Round => numv(num::round(n0()?, num::Rounding::Round)),
+        Builtin::Neg => numv(num::neg(n0()?)),
         Builtin::Concat => {
             // Every argument must be a string literal (else a type error); the
             // result keeps the common language tag iff all share that same
@@ -738,12 +745,13 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
             s(hash_hex(f, &lex(&a)))
         }
         // Date/time accessors over an xsd:dateTime lexical form.
-        Builtin::Year => num(dtm()?.0 as f64),
-        Builtin::Month => num(dtm()?.1 as f64),
-        Builtin::Day => num(dtm()?.2 as f64),
-        Builtin::Hours => num(dtm()?.3 as f64),
-        Builtin::Minutes => num(dtm()?.4 as f64),
-        Builtin::Seconds => num(dtm()?.5),
+        Builtin::Year => int(i128::from(dtm()?.0)),
+        Builtin::Month => int(i128::from(dtm()?.1)),
+        Builtin::Day => int(i128::from(dtm()?.2)),
+        Builtin::Hours => int(i128::from(dtm()?.3)),
+        Builtin::Minutes => int(i128::from(dtm()?.4)),
+        // SECONDS is an xsd:decimal, whole seconds included.
+        Builtin::Seconds => Some(Arc::from(Number::decimal_from_f64(dtm()?.5)?.term())),
         // TZ → the timezone as a simple literal ("Z", "-08:00", or "").
         Builtin::Tz => s(dtm()?.6),
         // TIMEZONE → an xsd:dayTimeDuration; a value with no timezone errors.
@@ -1157,8 +1165,8 @@ fn uuid_v4() -> String {
 /// numeric datatype — `xsd:integer`, `decimal`, `float`, `double` or one
 /// derived from them, such as `xsd:int` — with a valid lexical form; a string
 /// (or other non-numeric) literal is a type error (`None`).
-fn arith_number(token: &str) -> Option<f64> {
-    value::numeric(token)
+fn arith_number(token: &str) -> Option<Number> {
+    value::number(token)
 }
 
 /// The XSD numeric datatype IRIs accepted as a numeric *source* for a cast.
@@ -1200,7 +1208,8 @@ fn cast_to(token: &str, target: Builtin) -> Option<Arc<str>> {
     const NS: &str = "http://www.w3.org/2001/XMLSchema#";
     let dt = datatype_iri(token);
     let is_string_src = dt.as_deref() == Some(XSD_STRING);
-    let is_numeric_src = is_numeric_dt(dt.as_deref());
+    let is_numeric_src = is_numeric_dt(dt.as_deref())
+        || (dt.as_deref().is_some_and(|d| d.starts_with(NS)) && value::numeric(token).is_some());
     let is_bool_src = dt.as_deref() == Some("http://www.w3.org/2001/XMLSchema#boolean");
     let raw = crate::terms::lexical(token);
     let src = raw.trim();
@@ -1213,19 +1222,25 @@ fn cast_to(token: &str, target: Builtin) -> Option<Arc<str>> {
     };
     // The numeric value of a numeric- or boolean-typed source (`true` → 1).
     let bool_true = src == "true" || src == "1";
-    let numeric_src = || -> Option<f64> {
+    let numeric_src = || -> Option<Number> {
         if is_numeric_src {
-            as_number(token)
+            value::number(token)
         } else if is_bool_src {
-            Some(if bool_true { 1.0 } else { 0.0 })
+            Some(Number::Int(i128::from(bool_true)))
         } else {
             None
         }
     };
+    let number = |n: Number| Some(Arc::from(n.term()));
     match target {
         // Numeric/boolean sources canonicalize (0.0 → "0", "0"^^xsd:boolean →
-        // "false"); a string literal or IRI keeps its lexical value.
-        Builtin::CastString if is_numeric_src => typed(fmt_plain(as_number(token)?), "string"),
+        // "false"); a string literal or IRI keeps its lexical value. A number
+        // is written as XPath's `fn:string` does; an integer past an `i128`
+        // keeps its text.
+        Builtin::CastString if is_numeric_src => typed(
+            value::number(token).map_or_else(|| src.to_string(), Number::string_form),
+            "string",
+        ),
         Builtin::CastString if is_bool_src => {
             typed(if bool_true { "true" } else { "false" }.into(), "string")
         }
@@ -1239,7 +1254,7 @@ fn cast_to(token: &str, target: Builtin) -> Option<Arc<str>> {
             _ => None,
         },
         Builtin::CastBoolean if is_numeric_src => typed(
-            if as_number(token)? != 0.0 {
+            if value::numeric(token).is_some_and(|n| n != 0.0 && !n.is_nan()) {
                 "true"
             } else {
                 "false"
@@ -1248,37 +1263,68 @@ fn cast_to(token: &str, target: Builtin) -> Option<Arc<str>> {
             "boolean",
         ),
         Builtin::CastInteger => {
-            let n: i64 = if is_string_src {
-                is_int_lexical(src)
-                    .then(|| src.trim_start_matches('+').parse().ok())
-                    .flatten()?
+            let n = if is_string_src {
+                num::parse_integer(src)?
             } else {
-                numeric_src()?.trunc() as i64
+                match numeric_src()? {
+                    Number::Int(i) => i,
+                    d @ Number::Dec(..) => match num::round(d, num::Rounding::Trunc) {
+                        Ok(Number::Dec(q, _)) => q,
+                        _ => return None,
+                    },
+                    // NaN and the infinities have no integer.
+                    n => {
+                        let v = n.to_f64().trunc();
+                        if !v.is_finite() || v.abs() >= 1.7e38 {
+                            return None;
+                        }
+                        v as i128
+                    }
+                }
             };
-            typed(n.to_string(), "integer")
+            number(Number::Int(n))
         }
         Builtin::CastDecimal => {
-            let v: f64 = if is_string_src {
-                is_decimal_lexical(src)
-                    .then(|| src.parse().ok())
-                    .flatten()?
+            let n = if is_string_src {
+                if !is_decimal_lexical(src) {
+                    return None;
+                }
+                num::parse_decimal(src)?
             } else {
-                numeric_src()?
+                match numeric_src()? {
+                    Number::Int(i) => Number::Dec(i, 0),
+                    d @ Number::Dec(..) => d,
+                    // The shortest digits that read back as the value, as other
+                    // engines do: `xsd:decimal(0.1e0)` is `0.1`.
+                    Number::Float(f) if f.is_finite() => num::parse_decimal(&format!("{f}"))?,
+                    Number::Double(d) => Number::decimal_from_f64(d)?,
+                    Number::Float(_) => return None,
+                }
             };
-            typed(fmt_plain(v), "decimal")
+            number(n)
         }
         Builtin::CastFloat | Builtin::CastDouble => {
-            let v: f64 = if is_string_src {
-                parse_xsd_double(src)?
+            let is_float = matches!(target, Builtin::CastFloat);
+            let n = if is_string_src {
+                let v = parse_xsd_double(src)?;
+                if is_float {
+                    Number::Float(if v.is_finite() {
+                        src.parse().ok()?
+                    } else {
+                        v as f32
+                    })
+                } else {
+                    Number::Double(v)
+                }
             } else {
-                numeric_src()?
+                let n = numeric_src()?;
+                if is_float {
+                    Number::Float(n.to_f32())
+                } else {
+                    Number::Double(n.to_f64())
+                }
             };
-            let ty = if matches!(target, Builtin::CastFloat) {
-                "float"
-            } else {
-                "double"
-            };
-            typed(fmt_plain(v), ty)
+            number(n)
         }
         _ => None,
     }
@@ -1503,16 +1549,16 @@ fn simple_arg(f: Builtin, token: &str) -> Option<String> {
     v
 }
 
-/// `a op c`; `None` for a division by zero (the caller reports it).
+/// `a op c` with XSD type promotion; an error for a zero divisor (integers and
+/// decimals) or a result that does not fit (the caller reports it).
 #[inline]
-fn arith(op: ArithOp, a: f64, c: f64) -> Option<f64> {
-    Some(match op {
-        ArithOp::Add => a + c,
-        ArithOp::Sub => a - c,
-        ArithOp::Mul => a * c,
-        ArithOp::Div if c == 0.0 => return None,
-        ArithOp::Div => a / c,
-    })
+fn arith(op: ArithOp, a: Number, c: Number) -> Result<Number, NumErr> {
+    match op {
+        ArithOp::Add => num::add(a, c),
+        ArithOp::Sub => num::sub(a, c),
+        ArithOp::Mul => num::mul(a, c),
+        ArithOp::Div => num::div(a, c),
+    }
 }
 
 /// One operand of `+ - * /` as a number (with its term, for the division-by-
@@ -1524,7 +1570,7 @@ fn arith_operand(
     e: &FExpr,
     ctx: &Ctx,
     b: &Row,
-) -> Option<(f64, Arc<str>)> {
+) -> Option<(Number, Arc<str>)> {
     let Some(t) = e.value(ctx, b) else {
         missing_operand(diag::Site::arith(op), pos, e);
         return None;
@@ -1532,7 +1578,12 @@ fn arith_operand(
     match arith_number(&t) {
         Some(n) => Some((n, t)),
         None => {
-            diag::not_a_number(diag::Site::arith(op), pos, &t);
+            // A valid number an `i128` cannot hold is not a type error.
+            if value::numeric(&t).is_some() {
+                diag::overflow(diag::Site::arith(op));
+            } else {
+                diag::not_a_number(diag::Site::arith(op), pos, &t);
+            }
             None
         }
     }
@@ -2416,7 +2467,7 @@ mod tests {
     #[test]
     fn lexical_numeric_cast_datetime_and_comparison_helpers_reject_bad_inputs() {
         assert_eq!(arith_number("\"2\""), None);
-        assert_eq!(arith_number("2"), Some(2.0));
+        assert_eq!(arith_number("2"), Some(Number::Int(2)));
         assert!(is_numeric_dt(Some(&format!("{XSD}double"))));
         assert!(!is_numeric_dt(Some(&format!("{XSD}string"))));
         assert!(is_int_lexical("-12"));

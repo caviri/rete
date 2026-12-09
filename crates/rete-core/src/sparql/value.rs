@@ -46,6 +46,7 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
+use super::num::Number;
 use super::Op;
 
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
@@ -198,6 +199,15 @@ fn bare(token: &str) -> Class {
 pub(crate) fn numeric(token: &str) -> Option<f64> {
     match classify(token) {
         Class::Num(n) => Some(n.to_f64()),
+        _ => None,
+    }
+}
+
+/// The numeric value of a term with its XSD type, for exact arithmetic and
+/// SUM / AVG: as [`numeric`], but an integer beyond an `i128` has none.
+pub(crate) fn number(token: &str) -> Option<Number> {
+    match classify(token) {
+        Class::Num(n) => n.number(),
         _ => None,
     }
 }
@@ -487,6 +497,9 @@ pub(crate) struct Num {
     /// digits fit an `i128` (compared exactly, so two 20-digit identifiers one
     /// apart are not equal).
     exact: Option<(i128, u32)>,
+    /// `xsd:decimal` with more digits than `exact` holds: the value rounded to
+    /// what a [`Number`] keeps, for arithmetic (comparisons use `f`).
+    rounded: Option<(i128, u32)>,
 }
 
 impl Num {
@@ -496,6 +509,21 @@ impl Num {
             f,
             f32v: f as f32,
             exact: None,
+            rounded: None,
+        }
+    }
+
+    /// The value as an arithmetic [`Number`] of its own type, or `None` for an
+    /// integer beyond an `i128`.
+    pub(crate) fn number(&self) -> Option<Number> {
+        match self.kind {
+            NumKind::Integer => self.exact.map(|(m, _)| Number::Int(m)),
+            NumKind::Decimal => self
+                .exact
+                .or(self.rounded)
+                .map(|(m, s)| Number::decimal(m, s)),
+            NumKind::Float => Some(Number::Float(self.f32v)),
+            NumKind::Double => Some(Number::Double(self.f)),
         }
     }
 
@@ -511,6 +539,7 @@ impl Num {
             f,
             f32v,
             exact: None,
+            rounded: None,
         })
     }
 
@@ -540,11 +569,19 @@ impl Num {
         }
         let exact = mant.map(|m| (if neg { -m } else { m }, frac.len() as u32));
         let f = lex.parse::<f64>().ok()?;
+        let rounded = match (exact, kind) {
+            (None, NumKind::Decimal) => match super::num::parse_decimal(lex) {
+                Some(Number::Dec(m, s)) => Some((m, s)),
+                _ => None,
+            },
+            _ => None,
+        };
         Some(Num {
             kind,
             f,
             f32v: f as f32,
             exact,
+            rounded,
         })
     }
 
@@ -585,29 +622,69 @@ impl Num {
     /// The ORDER BY order: by value as a double (`-0` = `0`), a NaN after
     /// every number. Total, unlike [`Num::cmp`].
     fn order(&self, other: &Num) -> Ordering {
+        // Two integers / decimals order by their exact values (two integers
+        // above 2^53 one apart are not a tie).
+        if let (Some(x), Some(y)) = (self.exact, other.exact) {
+            if let Some(o) = exact_cmp(x, y) {
+                return o;
+            }
+        }
         let key = |n: &Num| {
             let d = n.as_double();
             (d.is_nan(), if d == 0.0 { 0.0 } else { d })
         };
         let ((nan_a, a), (nan_b, b)) = (key(self), key(other));
-        nan_a.cmp(&nan_b).then_with(|| {
-            if nan_a {
-                Ordering::Equal
-            } else {
-                a.total_cmp(&b)
-            }
-        })
+        nan_a
+            .cmp(&nan_b)
+            .then_with(|| {
+                if nan_a {
+                    Ordering::Equal
+                } else {
+                    a.total_cmp(&b)
+                }
+            })
+            // Equal as doubles, one of them an integer or decimal: the exact
+            // value against the double's, so the order stays transitive
+            // across the two kinds (`2^53 + 1` is above the double `2^53`).
+            .then_with(|| match (self.exact, other.exact) {
+                (Some(e), None) => exact_vs_double(e, other.as_double()),
+                (None, Some(e)) => exact_vs_double(e, self.as_double()).reverse(),
+                _ => Ordering::Equal,
+            })
     }
 }
 
-/// Compare `m1 / 10^s1` with `m2 / 10^s2` exactly; `None` on overflow.
-fn exact_cmp((m1, s1): (i128, u32), (m2, s2): (i128, u32)) -> Option<Ordering> {
-    let scale = |m: i128, by: u32| 10i128.checked_pow(by).and_then(|p| m.checked_mul(p));
-    Some(if s1 >= s2 {
-        m1.cmp(&scale(m2, s1 - s2)?)
+/// An exact value against a double it ties with as a double: exact for a whole
+/// double (below an `i128`), the exact value first for a fractional one.
+fn exact_vs_double(e: (i128, u32), d: f64) -> Ordering {
+    if d.is_finite() && d.fract() == 0.0 && d.abs() < 1.7e38 {
+        exact_cmp(e, (d as i128, 0)).unwrap_or(Ordering::Less)
     } else {
-        scale(m1, s2 - s1)?.cmp(&m2)
-    })
+        Ordering::Less
+    }
+}
+
+/// Compare `m1 / 10^s1` with `m2 / 10^s2` exactly, for scales up to 38; `None`
+/// beyond (the caller compares as doubles).
+pub(crate) fn exact_cmp((m1, s1): (i128, u32), (m2, s2): (i128, u32)) -> Option<Ordering> {
+    use super::num::P10;
+    if s1 > 38 || s2 > 38 {
+        return None;
+    }
+    let by_sign = m1.signum().cmp(&m2.signum());
+    if by_sign != Ordering::Equal || m1 == 0 {
+        return Some(by_sign);
+    }
+    let (a, b) = (m1.unsigned_abs(), m2.unsigned_abs());
+    let (i1, i2) = (a / P10[s1 as usize], b / P10[s2 as usize]);
+    let mag = i1.cmp(&i2).then_with(|| {
+        // Equal integer parts: the fractions, to a common scale (below 10^38).
+        let top = s1.max(s2);
+        let f1 = (a % P10[s1 as usize]) * P10[(top - s1) as usize];
+        let f2 = (b % P10[s2 as usize]) * P10[(top - s2) as usize];
+        f1.cmp(&f2)
+    });
+    Some(if m1 < 0 { mag.reverse() } else { mag })
 }
 
 /// An `xsd:double` / `xsd:float` lexical form (XSD 1.1:
