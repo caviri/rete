@@ -15,7 +15,8 @@
 //!     varint n_groups
 //!     per group, ascending predicate id:
 //!       varint predicate id delta, varint n, varint body_len, varint pos_len
-//!   bodies, one per group:    n × (varint object id delta, varint tf, u8 quantised length)
+//!   bodies, one per group:    n × (varint object id delta << 1 | (tf > 1), u8 quantised length,
+//!                                  [varint tf - 1])
 //!   positions, one per group: per hit, tf × varint position delta      (only with positions)
 //! ```
 //!
@@ -428,12 +429,17 @@ pub(crate) fn decode_group(g: &GroupEnt, body: &[u8], out: &mut Vec<LitHit>) {
             return;
         };
         pos += k;
-        let Some((tf, k)) = read_uvarint(body.get(pos..).unwrap_or_default()) else {
-            return;
-        };
-        pos += k;
         let Some(&q) = body.get(pos) else { return };
         pos += 1;
+        let mut tf = 1u64;
+        if d & 1 == 1 {
+            let Some((extra, k)) = read_uvarint(body.get(pos..).unwrap_or_default()) else {
+                return;
+            };
+            pos += k;
+            tf = tf.saturating_add(extra);
+        }
+        let d = d >> 1;
         prev = prev.wrapping_add(d);
         out.push(LitHit {
             p: g.p,
@@ -597,9 +603,13 @@ impl PostingAcc {
         }
         self.last = Some((p, o));
         self.scratch.clear();
-        write_uvarint(&mut self.scratch, u64::from(o - prev_o));
-        write_uvarint(&mut self.scratch, u64::from(tf));
+        // The delta carries a flag in its low bit: the frequency is above 1 and
+        // follows the length byte (as `tf - 1`). Most hits have a frequency of 1.
+        write_uvarint(&mut self.scratch, u64::from(o - prev_o) << 1 | u64::from(tf > 1));
         self.scratch.push(qlen);
+        if tf > 1 {
+            write_uvarint(&mut self.scratch, u64::from(tf - 1));
+        }
         self.body.extend(&self.scratch)?;
         let g = self.groups.last_mut().expect("a group was just pushed");
         g.1 += 1;

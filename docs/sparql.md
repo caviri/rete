@@ -35,7 +35,7 @@ distance — are covered by a focused set of GeoSPARQL functions; see
 | **Solution modifiers** | `DISTINCT`, `ORDER BY` (ASC/DESC), `LIMIT`, `OFFSET`, `VALUES`, `BIND` |
 | **Aggregation** | `GROUP BY`, `HAVING`, `COUNT`/`SUM`/`AVG`/`MIN`/`MAX` (incl. `COUNT(DISTINCT …)`) |
 | **Datasets** | `GRAPH <iri>` / `GRAPH ?g`, `FROM` (RDF-merge default graph), `FROM NAMED` (scope which graphs `GRAPH` sees); `EXISTS`, sub-`SELECT`s and `DESCRIBE` honor the active graph. The full-text index (`--text-index`) speeds up `FILTER(CONTAINS(…))` only where it covers the query — the default graph, or every graph with `--text-index-graphs all` — and only over literals: through `STR()` an IRI's text can match too, so `CONTAINS(STR(?o), …)` uses the index only where `?o` is provably a literal (`isLiteral(?o)`, a test on `LANG(?o)`/`DATATYPE(?o)`, or a constant predicate whose objects are all literals); everywhere else the filter scans, with the same rows. Plus an **opt-in, non-standard** [union default graph](#union-default-graph) mode for named-graph-heavy files. |
-| **Full-text search** | Jena's `text:query` property function over the `--text-index` section: `(?s ?score ?literal) text:query (prop "data AND science" 10)`, with `AND`/`OR`/`NOT`, phrases and `prefix*`. See [below](#text-query). |
+| **Full-text search** | Jena's `text:query` property function over the `--text-index` postings section: `(?s ?score ?literal) text:query (prop "data AND science" 10)`, with `AND`/`OR`/`NOT`, phrases and `prefix*`. See [below](#text-query). |
 | **Output** | SPARQL Results JSON (`--json`), with correct `uri`/`literal`/`bnode` typing, datatype, and `xml:lang`; literal values are properly unescaped |
 | **RDF 1.2 and RDF-star** | Triple terms `<<( s p o )>>`, reifiers `<< s p o >>` / `~ r` / `{\| … \|}` (SPARQL 1.2 sugar for `?r rdf:reifies <<( s p o )>>`), base directions, `LANGDIR` / `hasLANG` / `hasLANGDIR` / `STRLANGDIR`, `isTRIPLE` / `TRIPLE` / `SUBJECT` / `PREDICATE` / `OBJECT`; RDF-star quoted triples with `VERSION "1.1"`. See [below](#rdf-star). |
 | **Reasoning (OWL 2 QL)** | Opt-in ontology-mediated answering by **query rewriting** — no materialization: `rdfs:subClassOf` / `subPropertyOf` hierarchy + `rdfs:domain` / `range` type inference, computed over the raw data. `rete sparql … --entail`, or the playground **🧠 Reason** toggle. See [below](#reasoning-owl-2-ql). |
@@ -509,18 +509,26 @@ of them.
 
 `?score` is an `xsd:double`. For one literal, each query word that matched adds
 
-    idf × tf × (k1 + 1) / (tf + k1)        k1 = 1.2
+    idf × tf × (k1 + 1) / (tf + k1 × (1 − b + b × dl / avgdl))        k1 = 1.2, b = 0.75
 
-where `tf` is how many times the word occurs in the literal, and `idf =
-ln(1 + (N − df + 0.5) / (df + 0.5))` with `N` the number of subjects in the file
-and `df` the number of subjects whose literals carry the word (the length of its
-posting list). A phrase adds the `idf` of each of its words times the saturation
-of the phrase's own count; a prefix counts the words it matched, with `df` the
-subjects it reaches. A subject's score is its best literal's.
+where `tf` is how many times the word occurs in the literal, `dl` the literal's
+length in words and `avgdl` the mean length, and `idf = ln(1 + (N − df + 0.5) /
+(df + 0.5))` with `N` the number of indexed literals and `df` the number of them
+that carry the word. A *literal* is a `(property, object)` pair: the same text
+under two subjects is one literal. A phrase adds the `idf` of each of its words
+times the saturation of the phrase's own count; a prefix counts the words it
+matched, with `df` the literals it reaches. A subject's score is its best
+literal's. The index stores `tf` and a length (exact up to 160 words, then within
+9%) in every hit, and `N` and the mean length in total and per property, so the
+score needs no literal read. With a property, `N`, `avgdl` and `df` are that
+property's.
 
-This is BM25 **without length normalisation**, computed from what the index and
-the candidates' literals give. **It is not Lucene's score**, and scores are
-comparable only within one query: do not compare them across queries or files.
+This is BM25, the formula Lucene uses, computed from the index's statistics.
+**It is not Lucene's score**: the analyser, the length encoding and the
+statistics differ, so the numbers differ and so can the order of near-ties. Scores
+are comparable only within one query: do not compare them across queries or
+files. On a file built with `--text-index-legacy` (the word index of 0.4 to 0.7)
+the score has no length normalisation and counts subjects, as before.
 
 With `?score` bound, rows come best first (ties by subject), and a limit keeps
 the top rows. Without it there is no score to rank by: rows come in the file's
@@ -528,25 +536,38 @@ subject order and a limit keeps the first ones.
 
 ### How it runs
 
-The index maps a word to the subjects that carry it. It stores no predicate, no
-position and no count, so the query is answered in two steps:
+The index (section kind 12, written by `rete build --text-index`) maps a word to
+the **literals** that carry it, grouped by property, with the frequency and
+length of the word in each. See [the format](SPEC.md#631-the-postings-index-kind-12).
+A query runs in three steps:
 
-1. **Candidates** from the posting lists of the query's words (intersections
-   and unions of sorted lists; a `prefix*` is the union of its words).
-2. **Verification**, only when the index alone is not exact: the candidates'
-   literals are read and tokenized the way the builder did, and the query is
-   matched against each literal. It runs when a property is given, the query has
-   `AND`, `NOT`, `+`, `-` or a phrase, `?score` or `?literal` is asked for, or
-   the index also holds other graphs. A plain `OR` of words and prefixes in the
-   default graph is answered from the posting lists alone, without reading a
-   literal.
+1. **Literals** from the postings of the query's words: a property reads only
+   that property's run of each posting, not the others. `AND`, `OR`, `NOT` and
+   `prefix*` are intersections, unions and differences of the sorted literal
+   lists, with the scores added.
+2. **Phrases.** A file built with `--text-index-positions` stores word positions
+   in a separate part of each posting, read only for a phrase, so no literal is
+   read. Without positions the candidate literals (those that carry every word)
+   are read and tokenized the way the builder did, and the phrase is counted in
+   each.
+3. **Subjects.** `?literal` is the literal itself. The subject comes from the
+   file's object-leading index (the `(property, object)` prefix of POS) in the
+   graph being evaluated, so the index stores no subject and no graph: a literal
+   that is in another graph yields no row here. With `?score` bound the best
+   literals go first and only as many are expanded as `limit` needs.
 
 When `?s` is not bound, `text:query` runs first and its hits seed the rest of
 the pattern: `?s a schema:Organization` is looked up once per hit, not scanned.
 When `?s` is already bound (`VALUES`, an earlier pattern) the hits are tested
-against it instead of listed. On a lazy or remote file only the queried posting
-lists and the candidates' literals are fetched. Query limits (`--max-rows-held`,
-`--max-fetch-mb`, `--timeout-s`) apply to every step.
+against it instead of listed: with few bound subjects their own literals are
+read. On a lazy or remote file a query fetches the token table, one range per
+queried word (two for a property run past the first 4 KiB of its posting), the
+`(property, object)` tiles of the subjects it returns, and, for a phrase with no
+stored positions, the candidate literals. Query limits (`--max-rows-held`,
+`--max-fetch-mb`, `--timeout-s`) apply to every step. A file whose index is the
+word index (built before 0.8, or with `--text-index-legacy`) answers as it
+did: candidate subjects from the posting lists, then verification by reading
+their literals.
 
 ### Errors {#text-query-errors}
 
@@ -568,16 +589,28 @@ predicate-restricted index searches the predicates it covers.
 
 | | Jena (Lucene) | rete |
 |---|---|---|
-| analyzer | configurable per field | one: lowercased alphanumeric words of 2 or more characters |
-| score | Lucene's | BM25 without length normalisation, `xsd:double`, per query only |
+| analyzer | configurable per field | one: lowercased alphanumeric words of 2 or more characters; accents folded when the index was built with `--text-index-fold-accents` |
+| score | Lucene's BM25 | BM25 with length normalisation (k1 1.2, b 0.75), `xsd:double`, per query only; the analyser and length encoding differ, so values and near-ties differ |
 | `a OR b AND c` | Lucene's classic parser makes `b` and `c` required | `AND` binds tighter: `a` or (`b` and `c`) |
 | fuzzy, boosts, ranges, `field:`, `?`, leading wildcards | yes | refused by name |
-| stop words, stemming | per analyzer | none: `science` does not match `sciences` (use `scienc*`) |
+| stop words, stemming | per analyzer | none: `science` does not match `sciences` (use `scienc*`); stemming is not planned for the index |
 | extra result variables (`?graph`, `?prop`) | yes | `?score` and `?literal` only |
 | the query string | a literal or a variable | a literal |
 | a property | a field of the text index configuration | any predicate of the file the index covers |
 | index | separate Lucene index to configure and keep in step | a section of the `.rete` file, built with it |
 | edited data | the index follows updates | an edited view is refused |
+
+The postings index removed three differences the word index had: scores without
+length normalisation, a property checked by reading literals, and phrases that
+needed the literals. The analyser, the score's exact values and the query syntax
+still differ, as the table says. Measured against Jena 6.3 with its Lucene
+text index on 53,596 short claims (`aif:claimText` of the AIFdb US2016 corpus),
+ten queries, top 20 by score: on the eight queries with a meaningful ranking and
+more than 20 hits the two engines share 14 to 19 of the 20 subjects (16.9 on average),
+and all 6 hits of the one query that has only six. The word index of 0.7 shared
+1 to 17 (7.8 on average) on the same eight.
+A prefix query (`gun*`) scores every hit alike in Jena,
+so which 20 it returns is arbitrary and the overlap there says nothing.
 
 ## Union default graph (⛁ All graphs) {#union-default-graph}
 

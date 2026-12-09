@@ -129,7 +129,7 @@ and the small unit roots.
 | 75 | 1 | internal codec id (root units, leaves, card, stats + schema) |
 | 76 | 1 | community pyramid levels (at most 255) |
 | 77 | 1 | **term-id widths**, four 2-bit fields from the low bits: subjects, objects, predicates, graphs. `0` = `u32`, `1` = `u64`, `2`–`3` reserved (a corrupt header). Every writer stamps `0` today and errors rather than truncate an id; this reader refuses any non-zero field at open |
-| 78 | 2 | presence: bit0 text index; bit1 the text index leaves some predicates out (§6.3); bit2 label index; bit3 stats + schema; bit4 community pyramid; bit5 quad index |
+| 78 | 2 | presence: bit0 text index; bit1 the text index leaves some predicates out (§6.3); bit2 label index; bit3 stats + schema; bit4 community pyramid; bit5 quad index; bit6 postings text index (§6.3.1; a file has bit0 or bit6, not both) |
 | 80 | 4 | card offset, within the card region |
 | 84 | 4 | card length (stored, compressed) |
 | 88 | 16 | card digest: BLAKE3 of the stored card, first 16 bytes |
@@ -185,12 +185,14 @@ order:
 | 4 | `quad-leaves` | front | the quad index's graph directory (§6.5), then its tile directories, in leaves |
 | 5 | `label-leaves` | front | the label index's directory nodes (§6.4) |
 | 6 | `text-leaves` | front | the text index's token table, in leaves |
+| 8 | `text2-leaves` | front | `0x08`: the token table of the postings text index (§6.3.1), in leaves |
 | 7 | `label-root` | front | `0x07`: the label index's root node (§6.4), stored as the label index encodes it (already compressed), after every other front section; read only when a label search runs |
 | 16 | `dict` | data | dictionary chunks: predicates, shared, subject-only, object-only |
 | 17 | `index` | data | permutation tiles: SPO, POS, OSP, SOP, PSO, OPS (those the mask stores) |
 | 18 | `quad` | data | quad tiles (§4.5) |
 | 19 | `labels` | data | label data blocks, in key order |
 | 20 | `text` | data | postings, in token order |
+| 23 | `text2` | data | `0x08`: the postings blob of the postings text index (§6.3.1) |
 | 21 | `pyramid` | data | the community pyramid-meta (§7.3); optional and cold, only the overview reads it |
 | 22 | `card-annex` | data | `0x07`: the card fields too big for the hot card (§4.4), the internal codec over a JSON object; optional, cold, always the **last** section |
 
@@ -200,7 +202,7 @@ that does.
 
 The **unit roots** are the first level of every two-level directory, plus the
 small fixed facts that would otherwise cost a read. Tags: `1` dictionary, `2`
-index, `3` quad index, `4` label index, `5` text index, `6` class clusters (`0x07`, only when header flag bit4 is set), `7` derived IRI families (`0x08`, only when header flag bit5 is set). All integers are
+index, `3` quad index, `4` label index, `5` text index, `6` class clusters (`0x07`, only when header flag bit4 is set), `7` derived IRI families (`0x08`, only when header flag bit5 is set), `8` postings text index (`0x08`, presence bit6). All integers are
 unsigned LEB128 varints, byte strings are length-prefixed.
 
 - **Dictionary** (always four sections, in the order shared, subject-only,
@@ -245,6 +247,8 @@ runs and each run's first chunk and chunk count (§5.3).
   to it), and whose length is the preamble's `root_len`.
 - **Text index**: the scope block (§6.3; empty for the default scope), token
   count, then per leaf: entry count, offset, stored length and its first token.
+  The postings text index (tag `8`) has the same shape; its scope block is the
+  version-2 block of §6.3.1, which carries the options and the statistics.
 
 ### 4.3 Leaf directories
 
@@ -527,7 +531,7 @@ addressing — *how many* of those six a given file actually stores is its
 
 | Offset | Size | Field |
 |---|---|---|
-| +0 | 2 | section kind (`1` metadata, `2` dictionary, `3` index, `4` pyramid-meta, `5` named-graphs, `6` text-index, `7` build-info, `8` label-index, `9` schema, `10` quad-index (§6.5), `11` text-index restricted to some predicates (§6.3); other ids reserved for future sections) |
+| +0 | 2 | section kind (`1` metadata, `2` dictionary, `3` index, `4` pyramid-meta, `5` named-graphs, `6` text-index, `7` build-info, `8` label-index, `9` schema, `10` quad-index (§6.5), `11` text-index restricted to some predicates (§6.3), `12` postings text index (§6.3.1); other ids reserved for future sections) |
 | +2 | 2 | section flags (reserved) |
 | +4 | 4 | reserved (zero) |
 | +8 | 8 | section offset |
@@ -1141,7 +1145,12 @@ is *not* a separator (a truncation, a fixed-size hash) mis-routes **silently** �
 `id → term`, `dump` and `export` route by `Δfirst_run` and stay byte-perfect
 while `term → id` returns wrong answers.
 
-### 6.3 Full-text index (TEXT_INDEX section, optional)
+### 6.3 Full-text index (TEXT_INDEX sections, optional)
+
+Rete 0.8 writes the **postings index** (§6.3.1, section kind `12`) for
+`--text-index`. The word index described first (kinds `6` and `11`) is what
+0.4.0 to 0.7 wrote and every reader still reads it, with the behaviour it always
+had; `--text-index-legacy` writes it.
 
 An **opt-in** section (kind `6`, or `11` when it covers only some predicates —
 see *Where it is stored* below; built with `rete build --text-index`) that maps
@@ -1256,7 +1265,77 @@ range read at `text_index offset` and is the honest cost figure; the section
 length alone overstates it several-fold, since the postings blob is never read
 whole.
 
-**Compatibility:** the scope block and kind `11` are optional additions inside
+#### 6.3.1 The postings index (kind 12)
+
+The word index maps a word to subjects. It does not know which property a word
+was in, how often, or where, so `text:query` read each candidate subject's
+literals to check a property, a phrase and a score. The postings index points at
+the **literal** instead. A *literal* here is a `(predicate, object)` pair of the
+index's scope: the same text under two subjects is one literal, under two
+predicates two. Ids are the file's own: the predicate id and the **object id**,
+the id the literal has in the object-leading permutations (POS, OPS). The
+subject is not stored; the engine reads it from the `(p, o)` prefix of POS.
+That also settles named graphs: the section records which literals occur in any
+graph its scope covers (`graphs` in the block), and the engine looks the
+subjects up in the index of the graph it is evaluating, so a literal that is in
+another graph yields no row. The section stores no graph.
+
+The section is `digest(16) | payload` in `0x05` (kind `12`, outside the content
+hash, verified by `digest = blake3(payload)[..16]`, like kind `11`), and in
+`0x08` it is the unit root, leaves and data section of §4.2 and §4.3 (tag `8`,
+kinds `8` and `23`, presence bit6), covered by the root digest and so by the
+content hash. A reader that does not know it does not open it: it sees no text
+index, answers `CONTAINS` by scanning and `rete search --contains` with "no text
+index". The payload has the layout of kind `6` (`varint token_table_len`, the
+compressed token table, the postings blob); a posting is
+
+```
+varint dir_len
+directory (dir_len bytes):
+  varint n_groups
+  per group, ascending predicate id:
+    varint predicate id delta, varint n, varint body_len, varint pos_len
+bodies, one per group:    n × (varint object id delta << 1 | (tf > 1), u8 quantised length, [varint tf - 1])
+positions, one per group: per hit, tf × varint position delta      (pos_len > 0 only with positions)
+```
+
+`tf` is the number of occurrences of the word in the literal (the low bit of the delta says it is above 1, and `tf - 1` then follows the length byte) and the length byte
+the literal's word count: exact up to 160, then eight steps an octave
+(`160 · 2^((q − 160) / 8)`). Object ids ascend within a group, positions are word
+indexes within the literal. A reader fetches the first 4 KiB of a posting; for
+a rare word that is all of it, for a long one it is the directory, which says
+where one property's body is: a query on one property reads that run and no
+other. Positions are read only by a phrase query.
+
+The token table's tail is the **version-2 block** (a reader that finds a block
+version it does not know treats the index as covering nothing, as for
+version 1):
+
+```
+u8      2            # block version
+u8      graphs       # 0 = default graph only, 1 = default + every named graph
+u8      predicates   # 0 = every predicate, 1 = only those listed, 2 = all but those listed
+varint  n, then n × (varint len, bytes)   # predicate IRIs as N-Triples tokens `<…>`, ascending
+u8      options      # bit0 positions are stored, bit1 accents are folded
+varint  literals, varint tokens            # indexed literals and their words, in all
+varint  n, then n × (varint predicate id delta, varint literals, varint tokens)
+```
+
+A literal with no word is not indexed and not counted. The statistics are what
+BM25 needs: `N`, the mean length and, from the posting, `df`. **Analysers:** the
+tokenizer of the word index (Unicode alphanumeric runs, lowercased, two
+characters or more); with the fold option, Latin letters with marks lose them
+first (`Andalucía` → `andalucia`, `ß` → `ss`, `Æ` → `AE`) and combining marks
+are dropped, and the query side folds the same way. There is no stemming.
+
+The scope, the pushdown rules and the over-approximation of §6.3 hold for it
+unchanged: a pushed `FILTER(CONTAINS(…))` takes the literals whose words contain
+each piece of the needle, then their subjects in the active graph, and the
+original filter re-checks every row. Over a single graph only: a walk over every
+named graph (`GRAPH ?g` on a quad file) scans. The memory-bounded build writes
+the same bytes as the in-RAM build, for every scope and option.
+
+**Compatibility of the word index (kinds `6` and `11`):** the scope block and kind `11` are optional additions inside
 `0x05` (Rete 0.4.0): a default-scope index is the same bytes as before, a
 `graphs = 1` kind-`6` index is read by older readers as a plain index (they find
 more subjects than they expect, which their re-verifying filter discards), and a
