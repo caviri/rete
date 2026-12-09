@@ -24,6 +24,8 @@ const ROOTS = [
 ];
 // priority: the specific families first, the broad ones after
 const ORDER = ['meter', 'valve', 'safety', 'pv', 'lighting', 'water', 'electrical', 'hvac', 'ict'];
+// the generic Brick classes: given where Brick has no more specific class and the generic definition is true of the thing (the data's technicalNote says so)
+const GENERIC = ['Equipment', 'Electrical_Equipment', 'ICT_Equipment'];
 const NONE = { id: 'none', label: 'No Brick class', color: '#8a8f98' };
 
 export function initBrick(svc, data) {
@@ -54,7 +56,7 @@ export function initBrick(svc, data) {
 
   const info = name => {
     const c = classes[name]; if (!c) return null;
-    return { name, label: c.label, definition: c.definition, parents: c.parents.slice(), count: c.count, iri: IRI(name) };
+    return { name, label: c.label, definition: c.definition, parents: c.parents.slice(), count: c.count, iri: IRI(name), generic: GENERIC.includes(name) };
   };
   const rootOf = name => {
     const c = classes[name], all = c ? [name, ...c.parents] : [name];
@@ -92,7 +94,7 @@ export function initBrick(svc, data) {
 
   // ---- the summary and the lists
   const counts = () => ({ ...B.counts, places: (B.places || []).length, unmappedTypes: (B.unmapped || []).length });
-  const classList = group => [...groups[group].entries()].map(([name, list]) => { const c = classes[name]; return { name, label: c.label, count: list.length, root: rootOf(name).id, definition: c.definition }; })
+  const classList = group => [...groups[group].entries()].map(([name, list]) => { const c = classes[name]; return { name, label: c.label, count: list.length, root: rootOf(name).id, definition: c.definition, generic: GENERIC.includes(name) }; })
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   // the ids a class stands for in a group: things, the owners of its points, or the classed members of its systems and collections
   function thingsOf(name, group = 'equipment') {
@@ -191,6 +193,7 @@ export function initBrick(svc, data) {
       if (x.parents.length) row(dl_, t('Parent classes'), quoted('span', x.parents.join(', '))).dataset.brickParents = '1';
       row(dl_, t('Class IRI'), link(x.iri, x.iri));
       if (x.definition) { const q = quoted('blockquote', x.definition); q.dataset.brickDefinition = '1'; q.style.cssText = 'margin:4px 0;padding:2px 8px;border-left:2px solid var(--line2)'; body.append(q, quotedNote()); }
+      if (x.generic) { const g = el('p', 'note', t('A generic Brick class: Brick has no more specific class for this kind of thing.')); g.dataset.brickGeneric = '1'; body.append(g); }
       const same = (groups.equipment.get(x.class) || []).length;
       if (same > 1) { const bt = el('button', 'btn sm', t('Select all {n} with this class', { n: same })); bt.type = 'button'; bt.dataset.brickSelect = x.class; bt.style.margin = '4px 0'; bt.onclick = () => { try { selectClass(x.class); } catch (e) { app.notify && app.notify(String(e.message || e)); } }; body.append(bt); }
     } else {
@@ -226,7 +229,7 @@ export function initBrick(svc, data) {
       const x = ofThing(String(a.id)); if (!x) throw new Error('No thing "' + a.id + '" in the services data. Use list_devices or list_rooms for ids.');
       const out = { id: x.id, name: nameOf(x.id), kind: x.kind, simulated: true, points: x.points };
       if (x.kind === 'place') Object.assign(out, { recClass: x.rec, recLabel: x.recLabel, recDefinition: x.recDefinition, recIri: x.recIri });
-      else if (x.class) Object.assign(out, { class: x.class, label: x.label, definition: x.definition, quotedFrom: 'Brick ' + B.version + ' (English)', parents: x.parents, iri: x.iri, root: x.root });
+      else if (x.class) Object.assign(out, { class: x.class, generic: x.generic, genericNote: x.generic ? 'A generic Brick class: Brick has no more specific class for this kind of thing.' : undefined, label: x.label, definition: x.definition, quotedFrom: 'Brick ' + B.version + ' (English)', parents: x.parents, iri: x.iri, root: x.root });
       else Object.assign(out, { class: null, type: x.type, noClassBecause: x.reason ? x.reason.en : 'Brick has no class for this kind of thing.' });
       return out;
     }

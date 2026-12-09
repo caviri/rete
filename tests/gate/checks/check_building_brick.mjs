@@ -58,24 +58,24 @@ const main = async () => {
       A.select(id); await sleep(0);
       const box = info().querySelector("[data-brick]"), cls = box && box.querySelector("[data-brick-class]"), def = box && box.querySelector("[data-brick-definition]"), par = box && box.querySelector("[data-brick-parents]"), a = box && box.querySelector("a");
       out.classed.push({ id, cls: cls && cls.dataset.brickClass, label: cls && cls.textContent, quoted: !!(cls && cls.querySelector("[data-quoted]")), def: def && def.textContent, defQuoted: !!(def && def.dataset.quoted === "Brick " + B.version && def.lang === "en"),
-        parents: par && par.textContent, href: a && a.href, caption: !!(box && /Quoted from Brick 1\.5\.0, in English\./.test(box.textContent)), sec: box && box.tagName });
+        parents: par && par.textContent, href: a && a.href, caption: !!(box && /Quoted from Brick 1\.5\.0, in English\./.test(box.textContent)), generic: box ? (box.querySelector("[data-brick-generic]") || {}).textContent || null : null, sec: box && box.tagName });
     }
     for (const id of none) { A.select(id); await sleep(0); const box = info().querySelector("[data-brick]"), p = box && box.querySelector("[data-brick-none]"); out.none.push({ id, text: p && p.textContent, reasonEn: null, hasClass: !!(box && box.querySelector("[data-brick-class]")) }); }
     for (const id of runs) { A.select(id); await sleep(0); out.runs.push({ id, card: !!info().querySelector("[data-brick]") }); }
     return out;
   }, [classed.map((n) => n.id), plain.map((n) => n.id), data.runs.slice(0, 40).map((r) => r.id), B]);
-  const cB = B.classes, bad1 = [];
+  const cB = B.classes, bad1 = [], GENERIC = ["Equipment", "Electrical_Equipment", "ICT_Equipment"];
   for (const r of insp.classed) {
     const n = classed.find((x) => x.id === r.id), c = cB[n.brick];
-    if (r.cls !== n.brick || r.label !== c.label || !r.quoted || r.def !== c.definition || !r.defQuoted || r.parents !== c.parents.join(", ") || r.href !== B.namespace + n.brick || !r.caption) bad1.push(r.id + ":" + JSON.stringify(r).slice(0, 160));
+    if (r.cls !== n.brick || r.label !== c.label || !r.quoted || r.def !== c.definition || !r.defQuoted || (r.parents || "") !== c.parents.join(", ") || r.href !== B.namespace + n.brick || !r.caption || (GENERIC.includes(n.brick) ? r.generic !== "A generic Brick class: Brick has no more specific class for this kind of thing." : r.generic !== null)) bad1.push(r.id + ":" + JSON.stringify(r).slice(0, 160));
   }
-  check(insp.classed.length === 245 && bad1.length === 0, `every one of the ${classed.length} things with a Brick class shows its class label, Brick's definition marked as quoted English, the parents and the class IRI: ${insp.classed.length} shown, wrong: ` + bad1.slice(0, 3).join(" | "));
+  check(insp.classed.length === classed.length && bad1.length === 0, `every one of the ${classed.length} things with a Brick class shows its class label, Brick's definition marked as quoted English, the parents and the class IRI: ${insp.classed.length} shown, wrong: ` + bad1.slice(0, 3).join(" | "));
   const um = new Map(B.unmapped.map((u) => [u.type, u])), bad2 = [];
   // the reasons are the data's own English; the page writes the model's German names inside them in English (names.js), so the expectation goes through the page's own modelText
   const reasonEn = await ev((rs) => rs.map((x) => window.reteBuilding.i18n.modelText(x, "en")), B.unmapped.map((u) => u.reason.en));
   const reasonOf = new Map(B.unmapped.map((u, i) => [u.type, reasonEn[i]]));
   for (const r of insp.none) { const n = plain.find((x) => x.id === r.id), want = reasonOf.get(n.type) || reasonOf.get(n.id); if (!want || r.hasClass || r.text !== "No Brick class: " + want) bad2.push(r.id + ":" + r.text); }
-  check(insp.none.length === 336 && bad2.length === 0, `every one of the ${plain.length} things without a class says so in one line with the reason of its type from brick.unmapped: ${insp.none.length} shown, wrong: ` + bad2.slice(0, 3).join(" | "));
+  check(insp.none.length === plain.length && bad2.length === 0, `every one of the ${plain.length} things without a class says so in one line with the reason of its type from brick.unmapped: ${insp.none.length} shown, wrong: ` + bad2.slice(0, 3).join(" | "));
   check(insp.runs.every((r) => !r.card), "a cable or pipe shows no Brick card (runs have no class)");
   M.inspector = { classed: insp.classed.length, none: insp.none.length, runs: insp.runs.length };
 
@@ -107,7 +107,7 @@ const main = async () => {
       if (!valueOk || !x.meta.includes(B.classes[p.class].label) || !x.meta.includes(uc) || !x.meta.includes("simulated") || !devOk || x.head !== x.variable) bad3.push(x.pid + ":" + JSON.stringify([x.text, x.v, x.kind]).slice(0, 80));
     }
   }
-  check(nPts === 245 && bad3.length === 0, `every one of the ${B.points.length} points is on its owner's card with its class, unit, "simulated", the observing device or "virtual", and the value of its state variable: ${nPts} read, wrong: ` + bad3.slice(0, 4).join(" | "));
+  check(nPts === B.points.length && bad3.length === 0, `every one of the ${B.points.length} points is on its owner's card with its class, unit, "simulated", the observing device or "virtual", and the value of its state variable: ${nPts} read, wrong: ` + bad3.slice(0, 4).join(" | "));
   const roomCards = await ev(async ([rooms, B]) => {
     const A = window.reteBuilding, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), out = [];
     for (const r of rooms) { if (A.svc.has(r.guid) || r.guid === "cellar") A.select(r.guid); else A.select(A.nodeByGuid.get(r.guid)); await sleep(0); const box = document.getElementById("info").querySelector("[data-brick]"), rec = box && box.querySelector("[data-brick-rec]"), a = box && box.querySelector("a");
@@ -115,7 +115,7 @@ const main = async () => {
     return out;
   }, [rooms, B]);
   const bad4 = roomCards.filter((r) => { const room = rooms.find((x) => x.guid === r.guid), rc = B.recClasses[room.rec]; return r.rec !== room.rec || r.label !== rc.label || r.href !== B.recNamespace + room.rec || r.points !== pointsOf(r.guid).length; });
-  check(roomCards.length === 8 && bad4.length === 0, "each of the 8 rooms (the cellar included) shows its RealEstateCore class with its label and IRI and its points: " + JSON.stringify(bad4.slice(0, 2)));
+  check(roomCards.length === rooms.length && bad4.length === 0, "each of the " + rooms.length + " rooms (the cellar included) shows its RealEstateCore class with its label and IRI and its points: " + JSON.stringify(bad4.slice(0, 2)));
   M.points = { read: nPts, rooms: roomCards.length };
 
   // ---- the values are live: a setpoint and a breaker change and the open card follows
@@ -134,6 +134,8 @@ const main = async () => {
   check(live.b0 === live.bm0 && live.b1 === live.bm1 && live.b1 !== live.b0 && live.b2 === live.b0, "the breaker's On Off Status point follows the breaker (off and back on): " + JSON.stringify([live.b0, live.b1, live.b2]));
   await ev(async () => { const A = window.reteBuilding, sl = (ms) => new Promise((r) => setTimeout(r, ms)); A.select("thermo-flur"); await sl(300); document.querySelector("#info [data-brick]").scrollIntoView({ block: "start" }); await sl(200); });
   await page.screenshot({ path: SHOTS + "inspector-thermostat-en.png" });
+  await ev(async (id) => { const A = window.reteBuilding, sl = (ms) => new Promise((r) => setTimeout(r, ms)); A.select(id); await sl(300); document.querySelector("#info [data-brick]").scrollIntoView({ block: "start" }); await sl(200); }, classed.find((n) => n.type === "socket").id);
+  await page.screenshot({ path: SHOTS + "inspector-socket-en.png" });
 
   // ---- the Brick section of the Services panel
   await ev(async () => { const A = window.reteBuilding; A.clearSelection && A.clearSelection(); A.shell.openSide("services"); const s = document.getElementById("brickSec"); s.open = true; await new Promise((r) => setTimeout(r, 300)); s.scrollIntoView({ block: "start" }); });
@@ -142,15 +144,16 @@ const main = async () => {
     const none = [...s.querySelectorAll("[data-brick-type]")].map((b) => ({ type: b.dataset.brickType, n: parseInt(b.parentElement.querySelector("b").textContent.replace(/[,.]/g, ""), 10) }));
     const v = s.querySelector("[data-brick-validation]"), clone = s.cloneNode(true); clone.querySelectorAll("[data-quoted]").forEach((x) => x.remove());
     return { c: { withClass: c("withClass"), without: c("without"), classes: c("classes"), points: c("points"), systems: c("systems"), places: c("places") }, equipment: grp("equipment"), points: grp("points"), systems: grp("systems"), none,
-      note: s.querySelector("[data-brick-note]").textContent, validation: v && v.textContent, ownText: clone.textContent, link: [...s.querySelectorAll("a")].map((a) => a.href), summary: s.querySelector("summary").textContent };
+      note: s.querySelector("[data-brick-note]").textContent, validation: v && v.textContent, ownText: clone.textContent, link: [...s.querySelectorAll("a")].map((a) => a.href), summary: s.querySelector("summary").textContent, technical: (() => { const d = s.querySelector("[data-brick-technical]"); return d && { open: d.open, summary: d.querySelector("summary").textContent, text: d.querySelector("[data-brick-technical-text]").textContent }; })(), generic: [...s.querySelectorAll("[data-generic]")].map((x) => x.parentElement.querySelector("[data-brick-class]").dataset.brickClass) };
   });
   check(sec.c.withClass === B.counts.nodesWithClass && sec.c.without === B.counts.nodesWithoutClass && sec.c.classes === B.counts.classesUsed && sec.c.points === B.counts.points && sec.c.systems === B.counts.systemsMapped && sec.c.places === B.places.length,
     "the section's counts are the data's: " + JSON.stringify(sec.c));
-  check(sec.note === B.note.en, "the section shows the data's own note (en)");
+  check(sec.note === B.note.en && sec.technical && sec.technical.text === B.technicalNote.en && sec.technical.open === false && sec.technical.summary === "Technical notes", "the section shows the data's short note, and the technical note behind a collapsed Technical notes disclosure: " + JSON.stringify(sec.technical).slice(0, 120));
   const listOk = (rows, map, label) => rows.length === map.size && rows.every((r) => (Array.isArray(map.get(r.name)) ? map.get(r.name).length : -1) === r.n);
   check(listOk(sec.equipment, eqClasses) && listOk(sec.points, ptClasses) && listOk(sec.systems, sysClass), `the class lists are the data's: ${sec.equipment.length} equipment classes, ${sec.points.length} point classes, ${sec.systems.length} system and collection classes, each with its count`);
   const tot = new Map(); for (const g of [sec.equipment, sec.points, sec.systems]) for (const r of g) tot.set(r.name, (tot.get(r.name) || 0) + r.n);
   check(tot.size === Object.keys(B.classes).length && [...tot].every(([c, n]) => B.classes[c] && B.classes[c].count === n), "the counts of the three lists add up, class by class, to the data's counts of the 105 classes");
+  check(JSON.stringify([...new Set(sec.generic)].sort()) === JSON.stringify(GENERIC.filter((g) => eqClasses.has(g) || ptClasses.has(g) || sysClass.has(g)).sort()), "the class lists mark exactly the generic classes as generic: " + sec.generic.join());
   check(sec.none.length === B.unmapped.length && sec.none.every((r) => um.get(r.type) && um.get(r.type).count === r.n), "the types without a class are listed with their counts: " + sec.none.length);
   const V = B.validation, all = V.violations.reduce((a, v) => a + v.count, 0), feeds = V.violations.filter((v) => /feeds/.test(v.shape)).reduce((a, v) => a + v.count, 0);
   check(V.conforms === false && sec.validation && sec.validation.includes(String(all)) && sec.validation.includes(String(feeds)) && sec.validation.includes(String(all - feeds)) && sec.validation.includes(V.tool) && /brick:feeds/.test(sec.validation),
@@ -200,13 +203,13 @@ const main = async () => {
   }, [null]);
   const rootsMap = await ev(() => Object.fromEntries(window.reteBuilding.brick.roots().map((r) => [r.id, r.color])));
   const hexOf = (id) => parseInt(rootsMap[id].slice(1), 16), hx = new Map(col.things);
-  const expectRoot = { Circuit_Breaker: "electrical", Luminaire: "lighting", Isolation_Valve: "valve", Water_Meter: "meter", Smoke_Detector: "safety", Network_Router: "ict", PV_Panel: "pv", Cold_Water_Storage_Tank: "water", Radiant_Panel: "hvac", Thermostat: "hvac", Motor: "other" };
+  const expectRoot = { Circuit_Breaker: "electrical", Luminaire: "lighting", Isolation_Valve: "valve", Water_Meter: "meter", Smoke_Detector: "safety", Network_Router: "ict", Equipment: "other", Electrical_Equipment: "electrical", ICT_Equipment: "ict", PV_Panel: "pv", Cold_Water_Storage_Tank: "water", Radiant_Panel: "hvac", Thermostat: "hvac", Motor: "other" };
   const badCol = [];
   for (const n of classed) { const want = expectRoot[n.brick]; if (want && hx.get(n.id) !== hexOf(want)) badCol.push(n.id + " " + n.brick); if (hx.get(n.id) == null || hx.get(n.id) === hexOf("none")) badCol.push(n.id + " grey/none"); }
   for (const n of plain) if (hx.get(n.id) !== hexOf("none")) badCol.push(n.id + " not grey");
-  check(col.colouring === true && col.things.length === 581 && badCol.length === 0, "colour by class: the classed things take the colour of their root (breakers electrical, luminaires lighting, valves, meters, smoke detectors, routers, PV panels, tanks, radiant panels, thermostats, motors) and the 336 others are grey: " + badCol.slice(0, 4).join(", "));
+  check(col.colouring === true && col.things.length === nodes.length && badCol.length === 0, "colour by class: the classed things take the colour of their root (breakers electrical, luminaires lighting, valves, meters, smoke detectors, routers, PV panels, tanks, radiant panels, thermostats, motors) and the 336 others are grey: " + badCol.slice(0, 4).join(", "));
   check(new Set(Object.values(rootsMap)).size === Object.keys(rootsMap).length, "the roots have different colours");
-  check(col.legend.reduce((a, r) => a + r[1], 0) === 581 && col.legend.some((r) => r[0] === "none" && r[1] === 336), "the legend counts add up to the 581 things, 336 of them without a class: " + JSON.stringify(col.legend));
+  check(col.legend.reduce((a, r) => a + r[1], 0) === nodes.length && col.legend.some((r) => r[0] === "none" && r[1] === plain.length), `the legend counts add up to the ${nodes.length} things, ${plain.length} of them without a class: ` + JSON.stringify(col.legend));
   check(col.on === col.before && col.on <= DRAW_CALL_BUDGET, `colouring adds no draw call (${col.before} then ${col.on}; budget ${DRAW_CALL_BUDGET})`);
   M.drawCalls = { before: col.before, coloured: col.on };
   await ev(async () => { const A = window.reteBuilding, sl = (ms) => new Promise((r) => setTimeout(r, ms)); A.svc.setXray(true); await sl(500); document.getElementById("brickLegend").scrollIntoView({ block: "start" }); await sl(300); });
@@ -229,6 +232,7 @@ const main = async () => {
     const e = qx.list[i]; if (!e) { badQ.push("missing " + q.number); return; }
     const pp = prefs(e.text), want = prefs(q.sparql);
     if (strip(e.text) !== strip(q.sparql)) badQ.push(q.number + " sparql differs");
+    if (!q.langValue || q.langValue !== "en") badQ.push(q.number + " langValue " + q.langValue);
     const used = new Set([...strip(e.text).replace(/<[^>]*>/g, "").replace(/"[^"]*"/g, '""').matchAll(/(?:^|[^\w<:/#.-])([a-z0-9]+):[A-Za-z_]/g)].map((m) => m[1]));
     if (![...used].every((k) => pp.get(k) && pp.get(k) === want.get(k)) || ![...pp].every(([k, v]) => want.get(k) === v || ["bot", "cad", "geo", "geo3", "geof3", "rdfs"].includes(k))) badQ.push(q.number + " prefixes " + [...used].filter((k) => pp.get(k) !== want.get(k)).join());
     if (e.rows !== q.expectedRows) badQ.push(q.number + " rows " + e.rows + " != " + q.expectedRows);
@@ -237,7 +241,7 @@ const main = async () => {
   });
   check(badQ.length === 0, "the nine queries (97 to 105): their SPARQL equals the data's, the page's engine returns the rows the data expects, in the order of the data: " + badQ.join(" | "));
   const raw = await ev(async (qs) => { const Q = await import("/building/queries.js"), out = []; for (const q of qs) { const j = await Q.runSparql(q.sparql, null, { store: "main", quiet: true }); out.push([q.number, j.rows.length]); } return out; }, B.queries.map((q) => ({ number: q.number, sparql: q.sparql })));
-  check(raw.every(([n, r]) => r === B.queries.find((q) => q.number === n).expectedRows), "the data's own query text, run as it is in the page's engine, returns the expected rows: " + JSON.stringify(raw));
+  check(raw.every(([n, r]) => r === B.queries.find((q) => q.number === n).expectedRows), "the data's own query text (language value as it is), run in the page's engine, returns the expected rows: " + JSON.stringify(raw));
   M.queries = qx.list.map((e) => [e.id, e.rows]);
   await ev(async () => { const A = window.reteBuilding, sl = (ms) => new Promise((r) => setTimeout(r, ms)); A.shell.openSide("query"); await sl(300); document.querySelector('.qx-chip[data-cat="brick"]').click(); await sl(200); const row = [...document.querySelectorAll(".qx-row")].filter((r) => !r.hidden)[0]; row.querySelector(".qbtn").click(); await sl(1500); });
   await page.screenshot({ path: SHOTS + "queries-en.png" });
@@ -246,9 +250,9 @@ const main = async () => {
   const gb = await T("get_brick");
   const sumList = (l, k) => l.reduce((a, x) => a + x[k], 0);
   check(!gb.__error && gb.brickVersion === "1.5.0" && gb.simulated === true && gb.counts.nodesWithClass === B.counts.nodesWithClass && gb.counts.points === B.counts.points && gb.counts.classesUsed === B.counts.classesUsed, "get_brick: the summary has the data's counts: " + JSON.stringify(gb).slice(0, 200));
-  check(!gb.__error && gb.classes.equipment.length === eqClasses.size && sumList(gb.classes.equipment, "things") === 245 && gb.classes.equipment.every((c) => c.things === eqClasses.get(c.class).length)
-    && gb.classes.points.length === ptClasses.size && sumList(gb.classes.points, "points") === 245 && gb.classes.points.every((c) => c.points === ptClasses.get(c.class).length) && gb.classes.systems.length === sysClass.size, "get_brick: the classes with their counts equal the data's");
-  check(!gb.__error && gb.withoutClass.length === B.unmapped.length && sumList(gb.withoutClass, "things") === 336 && gb.validation.conforms === false && gb.validation.violations.length === V.violations.length && JSON.stringify(gb).length < 18000, "get_brick: the types without a class, the validation result as the data states it, under the size of a tool result: " + JSON.stringify(gb).length);
+  check(!gb.__error && gb.classes.equipment.length === eqClasses.size && sumList(gb.classes.equipment, "things") === classed.length && gb.classes.equipment.every((c) => c.things === eqClasses.get(c.class).length)
+    && gb.classes.points.length === ptClasses.size && sumList(gb.classes.points, "points") === B.points.length && gb.classes.points.every((c) => c.points === ptClasses.get(c.class).length) && gb.classes.systems.length === sysClass.size, "get_brick: the classes with their counts equal the data's");
+  check(!gb.__error && gb.withoutClass.length === B.unmapped.length && sumList(gb.withoutClass, "things") === plain.length && gb.validation.conforms === false && gb.validation.violations.length === V.violations.length && JSON.stringify(gb).length < 18000, "get_brick: the types without a class, the validation result as the data states it, under the size of a tool result: " + JSON.stringify(gb).length);
   const sampleIds = ["cb-1", "main-switch", "thermo-flur", "pv-s1-m1", "hp-outdoor", "valve-main"].filter((id) => nodes.some((n) => n.id === id));
   const gbi = [];
   for (const id of sampleIds) {
@@ -259,8 +263,8 @@ const main = async () => {
     if (id === "cb-1") { const live2 = await ev((pid) => { const A = window.reteBuilding; const p = A.systems.brick.points.find((x) => x.id === pid); return A.statevars.getValue(p.variable, p.of); }, g.points[0].id); if (g.points[0].value !== live2) gbi.push("cb-1 value " + g.points[0].value + " vs " + live2); }
   }
   check(sampleIds.length >= 5 && gbi.length === 0, "get_brick for a thing: class, label, definition, parents, IRI and points with their value now equal the data and the page's models: " + gbi.join(" | "));
-  const noneThing = plain.find((n) => n.type === "socket"), gn = await T("get_brick", { id: noneThing.id });
-  check(!gn.__error && gn.class === null && gn.noClassBecause === um.get("socket").reason.en, "get_brick for a thing without a class gives the reason of its type: " + JSON.stringify(gn).slice(0, 160));
+  const noneThing = plain[0], gn = await T("get_brick", { id: noneThing.id });
+  check(!gn.__error && gn.class === null && gn.noClassBecause === (um.get(noneThing.type) || um.get(noneThing.id)).reason.en, "get_brick for a thing without a class gives the reason of its type: " + JSON.stringify(gn).slice(0, 160));
   const room = data.rooms[0], gr = await T("get_brick", { id: room.guid });
   check(!gr.__error && gr.kind === "place" && gr.recClass === room.rec && gr.points.length === pointsOf(room.guid).length, "get_brick for a room: its RealEstateCore class and its points");
   const gc = await T("get_brick", { class: "Isolation_Valve" });
@@ -294,14 +298,19 @@ const main = async () => {
       out.exTitles = A.examples.filter((e) => e.category === "brick").map((e) => e.title); out.exDesc = A.examples.filter((e) => e.category === "brick").map((e) => e.description);
       out.quotedN = s.querySelectorAll("[data-quoted]").length;
       const gb = await window.reteBuildingTools.call("get_brick", {}); out.gbNote = gb.note;
+      const Q = await import("/building/queries.js"); out.qs = [];
+      for (const e of A.examples.filter((x) => x.category === "brick")) { const r = await Q.runEntry(e, null, { quiet: true }); out.qs.push({ text: e.text, rows: r.rows.length }); }
       return out;
-    }, [B, "cb-1", plain.find((n) => n.type === "socket").id]);
-    const c = B.classes.Circuit_Breaker, u = um.get("socket"), tl = (q) => q.title[lang];
+    }, [B, "cb-1", plain[0].id]);
+    const c = B.classes.Circuit_Breaker, u = um.get(plain[0].type) || um.get(plain[0].id), tl = (q) => q.title[lang];
     check(r.defText === c.definition && r.defLang === "en" && r.defQuoted === "Brick 1.5.0" && r.label === c.label, `${lang}: Brick's definition and class label stay English and are marked as quoted`);
     check(r.dts.includes(w.cls) && r.cap.includes(w.cap) && r.selBtn.startsWith(w.sel), `${lang}: the card's labels, the quote caption and the select button are translated: ${r.dts.join()}`);
     check(r.none === w.none + u.reason[lang], `${lang}: the line for a thing without a class has the data's reason in the language: ${r.none}`);
     check(r.note === B.note[lang] && r.colour.some((x) => x === w.col), `${lang}: the section shows the data's note in the language and the colouring switch is translated: ${r.colour.join()}`);
     check(JSON.stringify(r.exTitles) === JSON.stringify(B.queries.map(tl)) && r.exDesc.length === 9 && r.exDesc[0] !== en_desc0(), `${lang}: the nine queries have the data's titles in the language: ${r.exTitles[0]}`);
+    { const st = (x) => x.replace(/PREFIX [a-z0-9]+: <[^>]*>\s*/g, "").replace(/\s+/g, " ").trim(), bq = [];
+      B.queries.forEach((q, i) => { const want = q.sparql.replace(`VALUES ?lang { "${q.langValue}" }`, `VALUES ?lang { "${lang}" }`); if (!r.qs[i] || st(r.qs[i].text) !== st(want) || r.qs[i].rows !== q.expectedRows || (q.langValue && !r.qs[i].text.includes(`VALUES ?lang { "${lang}" }`) && q.sparql.includes("VALUES"))) bq.push(q.number + ":" + (r.qs[i] ? r.qs[i].rows : "none")); });
+      check(r.qs.length === 9 && bq.length === 0, `${lang}: the nine queries are the data's with only the language value replaced by "${lang}", and return the expected rows: ` + bq.join(" | ")); }
     check(r.gbNote === B.note.en, `${lang}: the tool get_brick answers in English as every tool does`);
     check(r.group.every((x) => x !== "Systems and collections" && x !== "Without a Brick class" && x !== "Results by shape"), `${lang}: the group headings are translated: ${r.group.join(" | ")}`);
     if (lang === "es") { await p.ev(async () => { document.getElementById("brickSec").scrollIntoView({ block: "start" }); await new Promise((r) => setTimeout(r, 300)); }); await p.page.screenshot({ path: SHOTS + "section-es.png" }); }

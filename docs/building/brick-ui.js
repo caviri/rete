@@ -24,7 +24,7 @@ export function initBrickUi(api) {
 
   function classGroup([g, title, tip]) {
     const list = api.classList(g); if (!list.length) return '';
-    const items = list.map(c => `<div class="row" style="margin:1px 0"><button type="button" class="lnk" data-brick-class="${esc(c.name)}" data-group="${g}" title="${esc(tip.replace('{n}', c.count))}">${q(c.label)}</button><b data-n>${fmtNum(c.count)}</b></div>`).join('');
+    const items = list.map(c => `<div class="row" style="margin:1px 0"><button type="button" class="lnk" data-brick-class="${esc(c.name)}" data-group="${g}" title="${esc(tip.replace('{n}', c.count))}">${q(c.label)}</button>${c.generic ? `<span class="note" data-generic title="${esc(t('A generic Brick class: Brick has no more specific class for this kind of thing.'))}">${esc(t('generic class'))}</span>` : ''}<b data-n>${fmtNum(c.count)}</b></div>`).join('');
     return `<details class="dgrp" data-brick-group="${g}" style="margin:4px 0"><summary><span class="dn">${esc(title)}</span><span class="badge">${list.length}</span></summary><div class="dgb" style="max-height:260px;overflow:auto">${items}</div></details>`;
   }
   function withoutClass() {
@@ -38,13 +38,14 @@ export function initBrickUi(api) {
     const all = V.violations.reduce((a, v) => a + v.count, 0), feeds = V.violations.filter(v => /feeds/.test(v.shape)).reduce((a, v) => a + v.count, 0);
     const detail = V.violations.map(v => `<div style="margin:4px 0"><div class="row" style="margin:0"><span>${esc(/feeds/.test(v.shape) ? t('on brick:feeds') : t('in Brick\'s own file'))}</span><b>${fmtNum(v.count)}</b></div><div class="note" style="margin:0 0 2px 8px"><code>${esc(v.shape)}</code></div><div class="note" lang="en" data-quoted="validation record" style="margin:0 0 2px 8px">${esc(v.why)}</div></div>`).join('');
     return `<h4 style="margin:12px 0 4px">${esc(t('Brick\'s own shapes'))}</h4>
-      <p class="note" data-brick-validation>${esc(t('Brick\'s own shapes ({tool}, Brick {v}) report {n} results on this graph. {m} of them are on brick:feeds edges: a thing with a Brick class feeds a thing without one (Brick has no class for sockets, pipes or fixtures), or feeds a thing the shape does not allow. {k} are in Brick\'s own file. They were not fixed: the supply edges stay, with and without a Brick class on both ends.', { tool: V.tool, v: V.brickVersion, n: fmtNum(all), m: fmtNum(feeds), k: fmtNum(all - feeds) }))}</p>
+      <p class="note" data-brick-validation>${esc(t('Brick\'s own shapes ({tool}, Brick {v}) report {n} results on this graph. {m} of them are on brick:feeds edges: Brick\'s shape for the source does not accept the thing it feeds, often because that thing has no Brick class. {k} are in Brick\'s own file. They were not fixed: the supply edges stay, also where Brick\'s shapes do not accept the pair.', { tool: V.tool, v: V.brickVersion, n: fmtNum(all), m: fmtNum(feeds), k: fmtNum(all - feeds) }))}</p>
       <details class="dgrp"><summary><span class="dn">${esc(t('Results by shape'))}</span></summary><div class="dgb"><div class="note">${esc(t('The record of the check, in English as the tool printed it.'))}</div>${detail}</div></details>`;
   }
   function draw() {
     const c = api.counts(), total = c.nodesWithClass + c.nodesWithoutClass, on = api.colouring(), legend = api.colourLegend();
     const lg = legend.map(r => `<div class="row" data-brick-legend="${esc(r.id)}"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:${esc(r.color)}"></i>${esc(r.label)}</span><b>${fmtNum(r.count)}</b></div>`).join('');
     body.innerHTML = `<p class="note" data-brick-note>${esc(L(B.note))}</p>
+      ${B.technicalNote ? `<details class="dgrp" data-brick-technical style="margin:4px 0"><summary><span class="dn">${esc(t('Technical notes'))}</span></summary><div class="dgb"><p class="note" data-brick-technical-text>${esc(L(B.technicalNote))}</p></div></details>` : ''}
       ${row(t('Things with a Brick class'), `<b data-c="withClass">${fmtNum(c.nodesWithClass)}</b> ${esc(t('of {n}', { n: fmtNum(total) }))}`)}
       ${row(t('Things without one'), `<b data-c="without">${fmtNum(c.nodesWithoutClass)}</b> · ${esc(t('{n} types', { n: fmtNum(c.unmappedTypes) }))}`)}
       ${row(t('Classes used'), `<b data-c="classes">${fmtNum(c.classesUsed)}</b>`)}
