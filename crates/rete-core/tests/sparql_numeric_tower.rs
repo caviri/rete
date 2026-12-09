@@ -512,17 +512,29 @@ fn threaded_sums_equal_the_single_fold() {
     assert_eq!(one[0][1], int(&g0.to_string()));
 }
 
-/// `a - b - c` and `a / b * c` are left-associative (SPARQL 1.1 grammar). The
-/// pinned `spargebra` (0.3.5 and 0.4.6) parses the chain right-recursively:
-/// `Subtract(a, Subtract(b, c))`, with no node for a parenthesis, so the tree
-/// of `10 - 3 - 2` is the tree of `10 - (3 - 2)`. The arithmetic here is right
-/// for the tree it is given; this test records the right answers and fails until
-/// the parser is fixed (run it with `--ignored`).
+/// `a - b - c` and `a / b * c` are left-associative (SPARQL 1.1 grammar).
+/// `spargebra` 0.3.5 and 0.4.6 parse the chain right-recursively, so rete
+/// reads queries with its own fixed copy of the 0.3.5 grammar
+/// (`sparql/parser03.rs`); `sparql_grouping.rs` covers every place an
+/// expression goes.
 #[test]
-#[ignore = "spargebra parses `a - b - c` as `a - (b - c)`"]
 fn operator_chains_are_left_associative() {
+    // Integers.
     assert_eq!(val("10 - 3 - 2"), int("5"));
     assert_eq!(val("1 - 2 + 3"), int("2"));
     assert_eq!(val("8 / 2 * 2"), dec("8.0"));
     assert_eq!(val("100 / 10 / 5"), dec("2.0"));
+    assert_eq!(val("2 - -3"), int("5"));
+    assert_eq!(val("2 -3"), int("-1"));
+    assert_eq!(val("2 * 3 + 4 * 5"), int("26"));
+    assert_eq!(val("(10 - 3) - 2"), int("5"));
+    assert_eq!(val("10 - (3 - 2)"), int("9"));
+    assert_eq!(val("8 / (2 * 2)"), dec("2.0"));
+    // Decimals.
+    assert_eq!(val("10.0 - 3.0 - 2.0"), dec("5.0"));
+    assert_eq!(val("1.5 - 2.5 + 3.5"), dec("2.5"));
+    assert_eq!(val("2.5 -3.5"), dec("-1.0"));
+    assert_eq!(val("10.0 - (3.0 - 2.0)"), dec("9.0"));
+    assert_eq!(val("2.0 - -3.0"), dec("5.0"));
+    assert_eq!(val("0.3 - 0.1 - 0.1"), dec("0.1"));
 }

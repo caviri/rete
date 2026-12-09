@@ -237,6 +237,15 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Fixed
 
+- **`a - b - c`, `a / b / c` and `a - b + c` grouped from the right.** In every
+  release up to 0.7.11, `10 - 3 - 2` was read as `10 - (3 - 2)` and gave 9, not
+  5; `8 / 2 * 2` gave 2, not 8 (the grammar of `spargebra` 0.3.5, which rete read
+  queries with, folds chains of `+ -` and `* /` to the right). rete now carries a
+  copy of that grammar with the chains folded to the left, as SPARQL specifies.
+  Queries with SPARQL 1.2 syntax go through `spargebra` 0.4, which printed
+  `10 - (3 - 2)` back as `10 - 3 - 2`; the printed text now keeps its
+  parentheses. A `SERVICE` block with parenthesised arithmetic is shipped with
+  them too. `spargebra` 0.4 is pinned to 0.4.8, which fixes the same chains.
 - **An OPTIONAL joined on a variable another OPTIONAL binds, and an OPTIONAL inside an OPTIONAL, no longer evaluate the right side whole.** `OPTIONAL { ?c :isPartOf ?p } OPTIONAL { ?p :title ?t }` for three values of `?c` evaluated every title of the file and hashed it (2.5 s and 2.0 GB on 30 M triples; killed at 4 GB on a billion). A small left side now seeds the right side's index lookups, with SPARQL's left-join semantics for rows where the variable is unbound (0.01 s, 20 MB). See [star joins](docs/star-joins.md).
 - **`isIRI(<<s p o>>)` was true.** A quoted triple is not an IRI.
 - **`<< <s> <p> ?o >> <q> ?x` and the SPARQL 1.2 reifier forms look up the quoted triples with that prefix** (one run of dictionary ids) instead of reading every `<q>` or `rdf:reifies` triple: 3.3 s and 220 MB to 0.01 s and 19 MB at 2 M annotations.- **`isIRI(<<s p o>>)` was true.** A quoted triple is not an IRI.

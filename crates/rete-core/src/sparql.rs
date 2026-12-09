@@ -28,6 +28,8 @@ mod num;
 pub(crate) use num::Number;
 mod par_agg;
 mod partition;
+#[rustfmt::skip]
+mod parser03;
 mod path;
 mod prefetch;
 mod seeded;

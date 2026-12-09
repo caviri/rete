@@ -67,7 +67,7 @@ pub(super) fn with_surface<R>(surface: QuotedTripleSurface, f: impl FnOnce() -> 
 /// a uniform parse error.
 pub(super) fn parse_query(query: &str) -> Result<Query, SparqlError> {
     let text = super::sparql12::translate(query, SURFACE.with(std::cell::Cell::get), false)?;
-    Query::parse(&text, None).map_err(|e| SparqlError::Parse(e.to_string()))
+    super::parser03::parse_query(&text, None).map_err(|e| SparqlError::Parse(e.to_string()))
 }
 
 /// Parse a SPARQL Update the way `parse_query` parses a query: a leading
@@ -78,7 +78,7 @@ pub fn parse_update(
     surface: QuotedTripleSurface,
 ) -> Result<spargebra::Update, SparqlError> {
     let text = super::sparql12::translate(text, surface, true)?;
-    spargebra::Update::parse(&text, None).map_err(|e| SparqlError::Parse(e.to_string()))
+    super::parser03::parse_update(&text, None).map_err(|e| SparqlError::Parse(e.to_string()))
 }
 
 /// Parse a SPARQL `SELECT` query and lower it to a [`Select`].
@@ -961,12 +961,17 @@ fn convert_expr(e: &Expression) -> Result<FExpr, SparqlError> {
         Expression::Subtract(l, r) => arith(ArithOp::Sub, l, r)?,
         Expression::Multiply(l, r) => arith(ArithOp::Mul, l, r)?,
         Expression::Divide(l, r) => arith(ArithOp::Div, l, r)?,
-        Expression::Coalesce(items) => FExpr::Coalesce(
-            items
-                .iter()
-                .map(convert_expr)
-                .collect::<Result<Vec<_>, _>>()?,
-        ),
+        Expression::Coalesce(items) => match items.as_slice() {
+            // `COALESCE(x)` is `x`; the parser wraps a parenthesised `+ - * /` in one
+            // so that printing the algebra keeps the parentheses.
+            [only] => convert_expr(only)?,
+            _ => FExpr::Coalesce(
+                items
+                    .iter()
+                    .map(convert_expr)
+                    .collect::<Result<Vec<_>, _>>()?,
+            ),
+        },
         Expression::UnaryPlus(e) => convert_expr(e)?,
         // A function of its own: `0 - x` would turn `-0.0e0` into `0.0e0`.
         Expression::UnaryMinus(e) => FExpr::Func(Builtin::Neg, vec![convert_expr(e)?]),
