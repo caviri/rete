@@ -314,6 +314,40 @@ fn reader_refuses_a_replaced_base() {
         .stderr(predicates::str::contains("different base"));
 }
 
+/// The edit limit is named in the message, and the way out works: the
+/// snapshot compiles the edits (the CLI's side of the `EditLimit` error kind).
+#[test]
+fn the_edit_limit_names_the_way_out_on_the_command_line() {
+    let f = fixture();
+    rete()
+        .env("RETE_LOCAL_MAX_EDITS", "1")
+        .args(["local", "update"])
+        .arg(&f.rete)
+        .arg("INSERT DATA { <urn:a> <urn:p> 1 . <urn:b> <urn:p> 2 }")
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("more than 1 edited quads"))
+        .stderr(predicates::str::contains("rete local snapshot"));
+    update(&f, "INSERT DATA { <urn:a> <urn:p> 1 . <urn:b> <urn:p> 2 }");
+    rete()
+        .env("RETE_LOCAL_MAX_EDITS", "1")
+        .args(["local", "query"])
+        .arg(&f.rete)
+        .arg("ASK { ?s ?p ?o }")
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("rete local snapshot"));
+    let out = f.path("compiled.rete");
+    rete()
+        .env("RETE_LOCAL_MAX_EDITS", "1")
+        .args(["local", "snapshot"])
+        .arg(&f.rete)
+        .arg("-o")
+        .arg(&out)
+        .assert()
+        .success();
+}
+
 #[test]
 fn many_writers_increment_without_losing_updates() {
     let f = fixture();

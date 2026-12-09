@@ -146,6 +146,41 @@ Embed your own with `Builder.example()` (rich: title + question + SPARQL) or
 over the file's ontology, so it works over lazy remote files without
 materializing anything. See [Reasoning & coherence](reasoning.md).
 
+### Limits
+
+Every call that runs a query takes `limits=`: `query`, `query_raw`, `query_df`,
+`gql`, `gql_df`, `LocalGraph.query` (and its `_raw` and `_df`) and
+`rete.federate`. It is a dict with any of the four budgets of
+[`rete sparql`](sparql.md#limits), the same keys as the `limits` of the
+[edge calls](edges.md#remote-files-and-limits):
+
+| Key | Bounds |
+|---|---|
+| `max_rows_held` | rows one intermediate result may hold (a join's build side, a sort, the groups of an aggregate) |
+| `max_fetch_bytes` | bytes read from a lazily opened file for this query, over the network or from disk |
+| `timeout` | seconds |
+| `max_result_rows` | rows of the answer (SELECT rows, CONSTRUCT triples) |
+
+```python
+try:
+    rows = g.query(q, limits={"timeout": 30, "max_fetch_bytes": 512 << 20})
+except rete.QueryBudgetError as e:
+    print(e.budget, e.limit, e.reached)   # e.g. max_fetch_bytes 536870912 540000000
+```
+
+A query that runs past a limit is stopped and returns nothing in part.
+`rete.QueryBudgetError` is a `ValueError` (the edge calls always raised
+`ValueError` for a spent budget), but a class of its own: catch it before
+`ValueError` to tell it from a query that does not parse. `budget` is the key,
+`limit` and `reached` are in that key's unit (seconds for `timeout`; the check
+runs per batch, so `reached` can be a little past `limit`). An unknown key is a
+plain `ValueError`. With `rete.federate` the limits bound the whole federation
+(see [Federated queries](federation.md#limits)); the bytes of opening a source
+are charged only when `federate` opens it itself, not for an open `Graph` you
+pass. Limits stop a query in the Pyodide wheels too, which cannot unwind: the
+engine marks the query stopped and returns the same error, and `timeout` works
+there (the Pyodide build has a clock).
+
 ### Union default graph
 
 `g.query(q, union_default_graph=True)` (also `query_raw` and `query_df`) lets a
@@ -220,15 +255,28 @@ g.export("published.rete")           # a new standalone file; never overwrites
   the same types as on `Graph`, each on a fresh snapshot of the latest
   committed state. `snapshot()` is the same thing kept: later updates, by
   anyone, do not change it.
+- A snapshot describes the edited view, not the base. `quads` and `info()`
+  count the visible statements (the base's, plus those the edits add, minus
+  those they delete), and `view_id()` names the view: a hash of the base's
+  content hash and the committed edits. It changes whenever an edit changes
+  what a query sees, and every process that opens the same base and sees the
+  same edits computes the same value. Edits that cancel out (a quad inserted,
+  then deleted) leave no row in the sidecar: the count and `view_id()` are the
+  base's again, and `view_id()` equals `content_hash()`. Key caches on
+  `view_id()`. `content_hash()` stays the hash of the base file's bytes, since
+  the edits are not bytes of any file; `terms` is the base's plus the terms
+  the edits introduce, and does not drop a term the edits leave unused.
 - A bad update raises `ValueError` and commits nothing. A database still
   locked by another process after 5 s raises `rete.BusyError` (a
-  `RuntimeError`); retry it. Anything else (a base file replaced since the
-  edits began, the edit limit below, I/O) is a `RuntimeError`.
+  `RuntimeError`); retry it. Reaching the edit limit below raises
+  `rete.EditLimitError` (also a `RuntimeError`): retrying cannot help, so
+  `export()` the edits and edit that file. Anything else (a base file
+  replaced since the edits began, I/O) is a plain `RuntimeError`.
 - The graph is not loaded. A query reads the base as `rete.open` reads a file
   (lazily above 1 MiB) with the committed edits laid over it; only the edits
   are held in memory, about 0.5 KiB per edited quad. A sidecar holds at most
   `RETE_LOCAL_MAX_EDITS` edited quads (default 2,000,000); past that, queries
-  and updates that add edits raise `RuntimeError`, and `export()` still
+  and updates that add edits raise `EditLimitError`, and `export()` still
   compiles them into a new file to edit instead.
 - It needs a local filesystem with file locking, not a network share. Handles
   can be shared between threads; the GIL is released while they work. Use the
@@ -344,7 +392,8 @@ g.text_search("volcano")      # full-text; needs a file built with --text-index
 g.info()                      # {"quads": ..., "terms": ..., "pyramidLevels": ...}
 g.quads, g.terms              # header counts, as properties
 g.graph_names()               # named graphs in a dataset
-g.content_hash()              # blake3-16 hex — a stable cache key
+g.content_hash()              # blake3-16 hex of the file's bytes
+g.view_id()                   # blake3-16 hex — a stable cache key (see below)
 ```
 
 ## SHACL validation
@@ -454,7 +503,10 @@ any CORS-enabled host.
   `spawn` or `forkserver` start method.
 - Errors surface as ordinary exceptions: `ValueError` for bad SPARQL or RDF
   input, `RuntimeError` for I/O and format problems; `rete.BusyError` (a
-  `RuntimeError`) when a local edit could not get the write lock.
+  `RuntimeError`) when a local edit could not get the write lock,
+  `rete.EditLimitError` (a `RuntimeError`) when the edits reached their limit,
+  and `rete.QueryBudgetError` (a `ValueError`) when a query ran past a `limits=`
+  budget.
 
 ## Feature matrix
 

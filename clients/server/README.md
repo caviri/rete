@@ -177,7 +177,10 @@ Off by default. With `RETE_ALLOW_UPDATES=1` **and** a token, `POST /sparql/<data
 also takes a SPARQL Update, as an `application/sparql-update` body or an
 `update=` form field. It answers `204` with `X-Rete-Inserted` and
 `X-Rete-Deleted`; a bad update is `400` and commits nothing, a busy file `503`
-(with `Retry-After`), a base replaced since its edits began `409`.
+(with `Retry-After`), a base replaced since its edits began `409`, and a file
+that already holds `RETE_LOCAL_MAX_EDITS` edited quads `507` with
+`X-Rete-Error: edit-limit`. A retry cannot succeed there: compile the edits with
+`rete local snapshot <base> -o <new.rete>`, serve that file, or raise the limit.
 
 ```sh
 curl -X POST "http://localhost:7860/sparql/local/people.rete" \

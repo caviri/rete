@@ -124,8 +124,12 @@ pub enum LocalErrorKind {
     Rejected,
     /// Another process held the write lock for the whole 5 s wait: retry later.
     Busy,
-    /// Anything else: I/O, a replaced base, a sidecar of an older layout, more
-    /// edits than `RETE_LOCAL_MAX_EDITS` (compile them with `snapshot`).
+    /// The sidecar holds, or the request would leave it holding, more edited
+    /// quads than `RETE_LOCAL_MAX_EDITS`. The request is well formed and
+    /// retrying it cannot help: compile the edits into a new file with
+    /// `snapshot` (the way out), or raise the limit.
+    EditLimit,
+    /// Anything else: I/O, a replaced base, a sidecar of an older layout.
     Other,
 }
 
@@ -134,6 +138,9 @@ pub fn local_error_kind(err: &anyhow::Error) -> LocalErrorKind {
     for cause in err.chain() {
         if cause.is::<Rejected>() {
             return LocalErrorKind::Rejected;
+        }
+        if cause.is::<EditLimit>() {
+            return LocalErrorKind::EditLimit;
         }
         if let Some(e) = cause.downcast_ref::<rusqlite::Error>() {
             if matches!(
@@ -163,6 +170,18 @@ impl std::error::Error for Rejected {
         self.0.source()
     }
 }
+
+/// The edit limit was reached. Displays as the message it carries.
+#[derive(Debug)]
+struct EditLimit(String);
+
+impl std::fmt::Display for EditLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for EditLimit {}
 
 /// Mark `err` as a bad request ([`LocalErrorKind::Rejected`]).
 fn rejected(err: anyhow::Error) -> anyhow::Error {
@@ -395,11 +414,12 @@ fn max_edits() -> anyhow::Result<usize> {
 }
 
 fn too_many_edits(max: usize) -> anyhow::Error {
-    anyhow::anyhow!(
+    EditLimit(format!(
         "more than {max} edited quads: every query holds the edits in memory, so local \
          editing stops here. Compile them into a new file with `rete local snapshot <base> \
          -o <new.rete>` and edit that one (or raise RETE_LOCAL_MAX_EDITS)"
-    )
+    ))
+    .into()
 }
 
 fn overlay_error(e: rete_core::overlay::OverlayError) -> anyhow::Error {
@@ -938,6 +958,60 @@ mod tests {
         ));
     }
 
+    /// A snapshot describes the edited view: its statement count and its
+    /// identity follow the edits, an undone edit is the base again, and a
+    /// second handle (another process opens the same files the same way) sees
+    /// the same values. The header's content hash stays the base file's.
+    #[test]
+    fn a_snapshot_counts_and_names_the_edited_view() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = base(dir.path(), 10);
+        let graph = LocalGraph::open(&path).unwrap();
+        let view = |g: &LocalGraph| {
+            let s = g.snapshot().unwrap();
+            (s.header().quad_count, s.view_id(), s.header().content_hash)
+        };
+        let (quads, id0, hash) = view(&graph);
+        assert_eq!(quads, 50);
+        assert_eq!(id0, hash, "no edits: the view is the file");
+
+        graph
+            .update("INSERT DATA { <urn:a> <urn:p> 1 . GRAPH <urn:g> { <urn:a> <urn:p> 2 } }")
+            .unwrap();
+        let (quads1, id1, hash1) = view(&graph);
+        assert_eq!(quads1, 52, "one default and one named quad added");
+        assert_ne!(id1, id0);
+        assert_eq!(hash1, hash, "the base's bytes are unchanged");
+
+        graph
+            .update("DELETE DATA { <http://example.test/s1> <http://example.test/p1> \"name 1\" }")
+            .unwrap();
+        let (quads2, id2, _) = view(&graph);
+        assert_eq!(quads2, 51);
+        assert_ne!(id2, id1);
+
+        // Another handle on the same files agrees; so does a third process,
+        // which is the same computation from the same rows.
+        assert_eq!(view(&LocalGraph::open(&path).unwrap()).1, id2);
+
+        // Undo both edits: the count and the id are the base's again.
+        graph
+            .update("DELETE DATA { <urn:a> <urn:p> 1 . GRAPH <urn:g> { <urn:a> <urn:p> 2 } }")
+            .unwrap();
+        graph
+            .update("INSERT DATA { <http://example.test/s1> <http://example.test/p1> \"name 1\" }")
+            .unwrap();
+        assert_eq!(view(&graph), (50, id0, hash));
+        // The same edits made again give the same identity.
+        graph
+            .update("INSERT DATA { <urn:a> <urn:p> 1 . GRAPH <urn:g> { <urn:a> <urn:p> 2 } }")
+            .unwrap();
+        assert_eq!(view(&graph).1, id1);
+        // An update that changes nothing visible changes nothing.
+        graph.update("INSERT DATA { <urn:a> <urn:p> 1 }").unwrap();
+        assert_eq!(view(&graph).1, id1);
+    }
+
     /// Past the edit limit a write, a CLEAR and a query refuse by name, and
     /// the snapshot still compiles the edits.
     #[test]
@@ -957,7 +1031,7 @@ mod tests {
         for e in [write.unwrap_err(), clear.unwrap_err(), read.unwrap_err()] {
             assert!(e.to_string().contains("rete local snapshot"), "{e}");
             // Retrying cannot help, but the request was not at fault either.
-            assert_eq!(local_error_kind(&e), LocalErrorKind::Other);
+            assert_eq!(local_error_kind(&e), LocalErrorKind::EditLimit, "{e}");
         }
         let out = dir.path().join("out.rete");
         graph.export(&out).unwrap();

@@ -148,3 +148,65 @@ def test_a_replaced_base_is_a_409(data):
         (data / "people.rete").write_bytes(rete.build("<urn:d> <urn:p> <urn:b> .\n", "nt"))
         r = c.post(f"/sparql/{PEOPLE}", content=INSERT, headers={**UPDATE, **BEARER})
         assert r.status_code == 409, r.text
+
+
+def test_the_dataset_info_describes_the_edited_view(data):
+    """After an update the schema route's info counts the edited graph and has
+    a view id of its own, while the content hash is still the base file's."""
+    def info(c):
+        r = c.get(f"/api/datasets/{PEOPLE}/schema", headers=BEARER)
+        assert r.status_code == 200, r.text
+        return r.json()["info"]
+
+    with edit_server(data) as c:
+        before = info(c)
+        assert before["viewId"] == before["contentHash"]
+        assert c.post(f"/sparql/{PEOPLE}", content=INSERT, headers={**UPDATE, **BEARER}).status_code == 204
+        after = info(c)
+        assert after["quads"] == before["quads"] + 1
+        assert after["contentHash"] == before["contentHash"]
+        assert after["viewId"] != before["viewId"]
+        c.post(f"/sparql/{PEOPLE}", content="DELETE WHERE { <http://ex.org/carol> ?p ?o }",
+               headers={**UPDATE, **BEARER})
+        assert info(c) == before
+
+
+def test_the_edit_limit_is_a_507_with_its_own_error_kind(data, monkeypatch):
+    """A file at its edit limit is neither a bad request (400), a busy file
+    (503) nor a replaced base (409): the update is well formed, a retry cannot
+    succeed, and the answer says which way out there is."""
+    monkeypatch.setenv("RETE_LOCAL_MAX_EDITS", "1")
+    two = "INSERT DATA { <urn:a> <urn:p> 1 . <urn:b> <urn:p> 2 }"
+    with edit_server(data) as c:
+        r = c.post(f"/sparql/{PEOPLE}", content=two, headers={**UPDATE, **BEARER})
+        assert r.status_code == 507, r.text
+        assert r.headers["x-rete-error"] == "edit-limit"
+        assert "rete local snapshot" in r.text
+        assert ask(c) is False, "nothing was committed"
+        # Within the limit the same route still works, then fills up.
+        r = c.post(f"/sparql/{PEOPLE}", content=INSERT, headers={**UPDATE, **BEARER})
+        assert r.status_code == 204, r.text
+        r = c.post(f"/sparql/{PEOPLE}", content="INSERT DATA { <urn:a> <urn:p> 1 }",
+                   headers={**UPDATE, **BEARER})
+        assert r.status_code == 507 and r.headers["x-rete-error"] == "edit-limit"
+        # Deleting what was added is allowed: it frees room.
+        r = c.post(f"/sparql/{PEOPLE}", content="DELETE WHERE { <http://ex.org/carol> ?p ?o }",
+                   headers={**UPDATE, **BEARER})
+        assert r.status_code == 204, r.text
+    # A sidecar already past the limit (it was lowered) refuses reads by name too.
+    monkeypatch.setenv("RETE_LOCAL_MAX_EDITS", "100")
+    with edit_server(data) as c:
+        assert c.post(f"/sparql/{PEOPLE}", content=two, headers={**UPDATE, **BEARER}).status_code == 204
+    monkeypatch.setenv("RETE_LOCAL_MAX_EDITS", "1")
+    with edit_server(data) as c:
+        r = c.get(f"/sparql/{PEOPLE}?query={quote(ASK_CAROL)}", headers=BEARER)
+        assert r.status_code == 507 and r.headers["x-rete-error"] == "edit-limit"
+
+
+def test_a_busy_file_and_a_replaced_base_keep_their_statuses(data, monkeypatch):
+    monkeypatch.setenv("RETE_LOCAL_MAX_EDITS", "1")
+    with edit_server(data) as c:
+        assert c.post(f"/sparql/{PEOPLE}", content=INSERT, headers={**UPDATE, **BEARER}).status_code == 204
+        (data / "people.rete").write_bytes(rete.build("<urn:d> <urn:p> <urn:b> .\n", "nt"))
+        r = c.post(f"/sparql/{PEOPLE}", content=INSERT, headers={**UPDATE, **BEARER})
+        assert r.status_code == 409 and "x-rete-error" not in r.headers

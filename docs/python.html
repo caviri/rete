@@ -737,6 +737,35 @@ g.query(g.examples()[0]["sparql"])          # and they just run
 <code>subPropertyOf</code>, <code>domain</code>/<code>range</code> and friends, computed by <strong>query rewriting</strong>
 over the file's ontology, so it works over lazy remote files without
 materializing anything. See <a href="reasoning.html">Reasoning &amp; coherence</a>.</p>
+<h3 id="limits">Limits</h3>
+<p>Every call that runs a query takes <code>limits=</code>: <code>query</code>, <code>query_raw</code>, <code>query_df</code>,
+<code>gql</code>, <code>gql_df</code>, <code>LocalGraph.query</code> (and its <code>_raw</code> and <code>_df</code>) and
+<code>rete.federate</code>. It is a dict with any of the four budgets of
+<a href="sparql.html#limits"><code>rete sparql</code></a>, the same keys as the <code>limits</code> of the
+<a href="edges.html#remote-files-and-limits">edge calls</a>:</p>
+<table><thead><tr><th>Key</th><th>Bounds</th></tr></thead><tbody>
+<tr><td><code>max_rows_held</code></td><td>rows one intermediate result may hold (a join's build side, a sort, the groups of an aggregate)</td></tr>
+<tr><td><code>max_fetch_bytes</code></td><td>bytes read from a lazily opened file for this query, over the network or from disk</td></tr>
+<tr><td><code>timeout</code></td><td>seconds</td></tr>
+<tr><td><code>max_result_rows</code></td><td>rows of the answer (SELECT rows, CONSTRUCT triples)</td></tr>
+</tbody></table>
+<pre><code class="language-python">try:
+    rows = g.query(q, limits={"timeout": 30, "max_fetch_bytes": 512 &lt;&lt; 20})
+except rete.QueryBudgetError as e:
+    print(e.budget, e.limit, e.reached)   # e.g. max_fetch_bytes 536870912 540000000
+</code></pre>
+<p>A query that runs past a limit is stopped and returns nothing in part.
+<code>rete.QueryBudgetError</code> is a <code>ValueError</code> (the edge calls always raised
+<code>ValueError</code> for a spent budget), but a class of its own: catch it before
+<code>ValueError</code> to tell it from a query that does not parse. <code>budget</code> is the key,
+<code>limit</code> and <code>reached</code> are in that key's unit (seconds for <code>timeout</code>; the check
+runs per batch, so <code>reached</code> can be a little past <code>limit</code>). An unknown key is a
+plain <code>ValueError</code>. With <code>rete.federate</code> the limits bound the whole federation
+(see <a href="federation.html#limits">Federated queries</a>); the bytes of opening a source
+are charged only when <code>federate</code> opens it itself, not for an open <code>Graph</code> you
+pass. Limits stop a query in the Pyodide wheels too, which cannot unwind: the
+engine marks the query stopped and returns the same error, and <code>timeout</code> works
+there (the Pyodide build has a clock).</p>
 <h3 id="union-default-graph">Union default graph</h3>
 <p><code>g.query(q, union_default_graph=True)</code> (also <code>query_raw</code> and <code>query_df</code>) lets a
 pattern outside <code>GRAPH</code> match the default graph and every named graph, a triple
@@ -795,15 +824,28 @@ updates. The receipt counts quads that entered and left the dataset.</li>
 the same types as on <code>Graph</code>, each on a fresh snapshot of the latest
 committed state. <code>snapshot()</code> is the same thing kept: later updates, by
 anyone, do not change it.</li>
+<li>A snapshot describes the edited view, not the base. <code>quads</code> and <code>info()</code>
+count the visible statements (the base's, plus those the edits add, minus
+those they delete), and <code>view_id()</code> names the view: a hash of the base's
+content hash and the committed edits. It changes whenever an edit changes
+what a query sees, and every process that opens the same base and sees the
+same edits computes the same value. Edits that cancel out (a quad inserted,
+then deleted) leave no row in the sidecar: the count and <code>view_id()</code> are the
+base's again, and <code>view_id()</code> equals <code>content_hash()</code>. Key caches on
+<code>view_id()</code>. <code>content_hash()</code> stays the hash of the base file's bytes, since
+the edits are not bytes of any file; <code>terms</code> is the base's plus the terms
+the edits introduce, and does not drop a term the edits leave unused.</li>
 <li>A bad update raises <code>ValueError</code> and commits nothing. A database still
 locked by another process after 5 s raises <code>rete.BusyError</code> (a
-<code>RuntimeError</code>); retry it. Anything else (a base file replaced since the
-edits began, the edit limit below, I/O) is a <code>RuntimeError</code>.</li>
+<code>RuntimeError</code>); retry it. Reaching the edit limit below raises
+<code>rete.EditLimitError</code> (also a <code>RuntimeError</code>): retrying cannot help, so
+<code>export()</code> the edits and edit that file. Anything else (a base file
+replaced since the edits began, I/O) is a plain <code>RuntimeError</code>.</li>
 <li>The graph is not loaded. A query reads the base as <code>rete.open</code> reads a file
 (lazily above 1 MiB) with the committed edits laid over it; only the edits
 are held in memory, about 0.5 KiB per edited quad. A sidecar holds at most
 <code>RETE_LOCAL_MAX_EDITS</code> edited quads (default 2,000,000); past that, queries
-and updates that add edits raise <code>RuntimeError</code>, and <code>export()</code> still
+and updates that add edits raise <code>EditLimitError</code>, and <code>export()</code> still
 compiles them into a new file to edit instead.</li>
 <li>It needs a local filesystem with file locking, not a network share. Handles
 can be shared between threads; the GIL is released while they work. Use the
@@ -894,7 +936,8 @@ g.text_search("volcano")      # full-text; needs a file built with --text-index
 g.info()                      # {"quads": ..., "terms": ..., "pyramidLevels": ...}
 g.quads, g.terms              # header counts, as properties
 g.graph_names()               # named graphs in a dataset
-g.content_hash()              # blake3-16 hex — a stable cache key
+g.content_hash()              # blake3-16 hex of the file's bytes
+g.view_id()                   # blake3-16 hex — a stable cache key (see below)
 </code></pre>
 <h2 id="shacl-validation">SHACL validation</h2>
 <p>From <strong>0.2.2</strong>, validate a graph against SHACL Core shapes written in
@@ -988,7 +1031,10 @@ not call into the engine (it can hang). With <code>multiprocessing</code>, use t
 <code>spawn</code> or <code>forkserver</code> start method.</li>
 <li>Errors surface as ordinary exceptions: <code>ValueError</code> for bad SPARQL or RDF
 input, <code>RuntimeError</code> for I/O and format problems; <code>rete.BusyError</code> (a
-<code>RuntimeError</code>) when a local edit could not get the write lock.</li>
+<code>RuntimeError</code>) when a local edit could not get the write lock,
+<code>rete.EditLimitError</code> (a <code>RuntimeError</code>) when the edits reached their limit,
+and <code>rete.QueryBudgetError</code> (a <code>ValueError</code>) when a query ran past a <code>limits=</code>
+budget.</li>
 </ul>
 <h2 id="feature-matrix">Feature matrix</h2>
 <table><thead><tr><th>Capability</th><th>Python</th><th>Notes</th></tr></thead><tbody>

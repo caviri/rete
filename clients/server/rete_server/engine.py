@@ -75,6 +75,12 @@ class UpdateConflict(RuntimeError):
     """The base file under a dataset was replaced since its edits began: 409."""
 
 
+class EditLimit(RuntimeError):
+    """The dataset's edits reached RETE_LOCAL_MAX_EDITS: 507, ``X-Rete-Error:
+    edit-limit``. The update is well formed and a retry cannot succeed; the
+    edits have to be compiled into a new file (``rete local snapshot``)."""
+
+
 class Busy(RuntimeError):
     """The dataset is serving another query and did not free up in time: 503."""
 
@@ -484,7 +490,10 @@ class Service:
                 graph = rete.open(source)
         elif self.settings.allow_updates and os.path.exists(source + ".sqlite"):
             # A file with committed edits: answer from base + edits.
-            graph = rete.open_local(source).snapshot()
+            try:
+                graph = rete.open_local(source).snapshot()
+            except rete.EditLimitError as e:
+                raise EditLimit(str(e)) from None
         else:
             graph = rete.open(source)
         log.info("opened %s in %.2fs", source, time.time() - started)
@@ -511,6 +520,8 @@ class Service:
             receipt = rete.open_local(source).update(text)
         except rete.BusyError as e:
             raise Busy(str(e)) from None
+        except rete.EditLimitError as e:
+            raise EditLimit(str(e)) from None
         except ValueError as e:  # a malformed or failing update; nothing was committed
             raise RequestError(str(e)) from None
         except RuntimeError as e:

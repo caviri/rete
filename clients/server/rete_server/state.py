@@ -19,12 +19,15 @@ service: "Optional[Service]" = None
 
 def error_status(exc: BaseException) -> int:
     """The HTTP status a service error maps to."""
-    from .engine import Busy, QueryTimeout, RequestError, UnknownDataset, UpdateConflict, UpdatesDisabled
+    from .engine import (Busy, EditLimit, QueryTimeout, RequestError, UnknownDataset, UpdateConflict,
+                         UpdatesDisabled)
 
     if isinstance(exc, UpdatesDisabled):
         return 403
     if isinstance(exc, UpdateConflict):
         return 409
+    if isinstance(exc, EditLimit):
+        return 507
     if isinstance(exc, UnknownDataset):
         return 404
     if isinstance(exc, RequestError):
@@ -37,9 +40,9 @@ def error_status(exc: BaseException) -> int:
 
 
 def describe_error(exc: BaseException) -> str:
-    from .engine import Busy, QueryTimeout, RequestError, UpdateConflict, UpdatesDisabled
+    from .engine import Busy, EditLimit, QueryTimeout, RequestError, UpdateConflict, UpdatesDisabled
 
-    if isinstance(exc, (RequestError, Busy, QueryTimeout, UpdatesDisabled, UpdateConflict)):
+    if isinstance(exc, (RequestError, Busy, EditLimit, QueryTimeout, UpdatesDisabled, UpdateConflict)):
         return str(exc)
     return f"{type(exc).__name__}: {exc}"
 

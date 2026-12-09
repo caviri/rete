@@ -41,12 +41,16 @@ __engine_features__ = tuple(_rete.__engine_features__)
 #: Raised by :class:`LocalGraph` when another process held the write lock for
 #: the whole 5 s wait. A ``RuntimeError``; retrying later is safe.
 BusyError = _rete.BusyError
+EditLimitError = _rete.EditLimitError
+QueryBudgetError = _rete.QueryBudgetError
 __all__ = [
     "open",
     "open_local",
     "LocalGraph",
     "UpdateReceipt",
     "BusyError",
+    "EditLimitError",
+    "QueryBudgetError",
     "build",
     "build_record",
     "verify",
@@ -344,6 +348,7 @@ class Graph:
         union_default_graph: bool = False,
         services: Optional[Mapping[str, "Graph"]] = None,
         quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
     ) -> Union[List[Row], bool, List[Triple]]:
         """Run a SPARQL query.
 
@@ -365,6 +370,19 @@ class Graph:
         as a subject, which is what a file built with ``quoted_triple_syntax=
         "rdf-star"`` holds). ``VERSION "1.1"`` at the top of the query says the
         second per query.
+
+        ``limits`` is a dict with any of ``max_rows_held`` (rows one
+        intermediate result may hold: a join's build side, a sort, the groups of
+        an aggregate), ``max_fetch_bytes`` (bytes a lazy open reads over the
+        network or from disk for this query), ``timeout`` (seconds) and
+        ``max_result_rows`` (rows of the answer), the same as the ``limits`` of
+        :meth:`edges`. A query that runs past one is stopped, returns nothing in
+        part and raises :class:`QueryBudgetError`, whose message, ``budget``,
+        ``limit`` and ``reached`` say which and by how much. It is a
+        ``ValueError`` subclass: catch it before ``ValueError`` to tell it from
+        a query that does not parse. An unknown key raises ``ValueError``. The
+        same limits stop a query on Pyodide, which cannot unwind: the engine
+        marks the query stopped and its scans end.
         """
         return _decode(
             self.query_raw(
@@ -373,6 +391,7 @@ class Graph:
                 union_default_graph=union_default_graph,
                 services=services,
                 quoted_triple_syntax=quoted_triple_syntax,
+                limits=limits,
             )
         )
 
@@ -384,6 +403,7 @@ class Graph:
         union_default_graph: bool = False,
         services: Optional[Mapping[str, "Graph"]] = None,
         quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
     ) -> List[Row]:
         """Run a GQL (ISO/IEC 39075) read query: ``MATCH … RETURN …``.
 
@@ -402,6 +422,7 @@ class Graph:
             union_default_graph=union_default_graph,
             services=services,
             quoted_triple_syntax=quoted_triple_syntax,
+            limits=limits,
         )
 
     def gql_to_sparql(self, query: str) -> str:
@@ -417,6 +438,7 @@ class Graph:
         union_default_graph: bool = False,
         services: Optional[Mapping[str, "Graph"]] = None,
         quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
     ):
         """:meth:`gql` results as a pandas DataFrame (needs the ``pandas`` extra)."""
         return self.query_df(
@@ -425,6 +447,7 @@ class Graph:
             union_default_graph=union_default_graph,
             services=services,
             quoted_triple_syntax=quoted_triple_syntax,
+            limits=limits,
         )
 
     def query_raw(
@@ -435,6 +458,7 @@ class Graph:
         union_default_graph: bool = False,
         services: Optional[Mapping[str, "Graph"]] = None,
         quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
     ) -> Dict[str, Any]:
         """The engine's raw JSON result envelope, as a dict.
 
@@ -450,6 +474,7 @@ class Graph:
                 union_default_graph=union_default_graph,
                 services=native,
                 quoted_triple_syntax=quoted_triple_syntax,
+                **_limit_kwargs(limits),
             )
         )
         self._warnings = env.get("warnings", [])
@@ -477,6 +502,7 @@ class Graph:
         union_default_graph: bool = False,
         services: Optional[Mapping[str, "Graph"]] = None,
         quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
     ):
         """SELECT results as a pandas DataFrame (needs the ``pandas`` extra).
 
@@ -490,6 +516,7 @@ class Graph:
             union_default_graph=union_default_graph,
             services=services,
             quoted_triple_syntax=quoted_triple_syntax,
+            limits=limits,
         )
         if env.get("kind") != "select":
             raise ValueError("query_df expects a SELECT query")
@@ -742,7 +769,26 @@ class Graph:
         return json.loads(self._g.stats())
 
     def content_hash(self) -> str:
+        """The hash of the file's bytes (blake3-16, 32 hex digits).
+
+        A :meth:`LocalGraph.snapshot` with edits still answers with its base
+        file's hash: the edits are not bytes of any file. Use :meth:`view_id`
+        as a cache key.
+        """
         return self._g.content_hash()
+
+    def view_id(self) -> str:
+        """What identifies the graph this handle shows (32 hex digits): a
+        stable cache key.
+
+        For a file it is :meth:`content_hash`. For a :meth:`LocalGraph.snapshot`
+        with committed edits it is a hash of the base's content hash and the
+        edits, so it changes whenever an edit changes what a query sees, is the
+        same in every process that opens the same base and sees the same edits,
+        and is the base's own hash again once the edits cancel out. It is not
+        the hash of any file's bytes.
+        """
+        return self._g.view_id()
 
     def card(self) -> Optional[Dict[str, Any]]:
         """The embedded Dataset Card as a dict, or ``None`` if the file has
@@ -812,8 +858,9 @@ class Graph:
         ``limits``: a dict with any of ``max_rows_held`` (edges buffered),
         ``max_result_rows`` (edges in all), ``max_fetch_bytes`` (a lazy open's
         range reads) and ``timeout`` (seconds); a call that runs past one raises
-        ``ValueError`` naming it, and returns nothing in part. Not available in
-        the Pyodide build.
+        :class:`QueryBudgetError` (a ``ValueError``) naming it, and returns
+        nothing in part. The same keys, errors and behaviour as ``limits`` on
+        :meth:`query`.
         """
         kw = _edge_kwargs(predicate, graph, union_default_graph, limits)
         before = self._fetch_mark()
@@ -1312,8 +1359,9 @@ class LocalGraph:
     not available in Pyodide.
 
     Errors: a malformed or failing update is a ``ValueError`` (nothing is
-    committed); a busy database is :class:`BusyError`; anything else
-    (a replaced base, the edit limit, I/O) is a ``RuntimeError``.
+    committed); a busy database is :class:`BusyError`; more edited quads than
+    the limit allows is :class:`EditLimitError`; anything else (a replaced
+    base, I/O) is a ``RuntimeError``. Both are ``RuntimeError`` subclasses.
     """
 
     def __init__(self, path: Union[str, "os.PathLike[str]"]):
@@ -1348,6 +1396,7 @@ class LocalGraph:
         reason: bool = False,
         union_default_graph: bool = False,
         quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
     ) -> Union[List[Row], bool, List[Triple]]:
         """Like :meth:`Graph.query`, on a fresh snapshot of the edited state."""
         g = self.snapshot()
@@ -1357,6 +1406,7 @@ class LocalGraph:
                 reason=reason,
                 union_default_graph=union_default_graph,
                 quoted_triple_syntax=quoted_triple_syntax,
+                limits=limits,
             )
         finally:
             self._warnings = g.last_warnings()
@@ -1368,6 +1418,7 @@ class LocalGraph:
         reason: bool = False,
         union_default_graph: bool = False,
         quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
     ) -> Dict[str, Any]:
         """Like :meth:`Graph.query_raw`, on a fresh snapshot."""
         g = self.snapshot()
@@ -1377,6 +1428,7 @@ class LocalGraph:
                 reason=reason,
                 union_default_graph=union_default_graph,
                 quoted_triple_syntax=quoted_triple_syntax,
+                limits=limits,
             )
         finally:
             self._warnings = g.last_warnings()
@@ -1388,6 +1440,7 @@ class LocalGraph:
         reason: bool = False,
         union_default_graph: bool = False,
         quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
     ):
         """Like :meth:`Graph.query_df`, on a fresh snapshot."""
         g = self.snapshot()
@@ -1397,6 +1450,7 @@ class LocalGraph:
                 reason=reason,
                 union_default_graph=union_default_graph,
                 quoted_triple_syntax=quoted_triple_syntax,
+                limits=limits,
             )
         finally:
             self._warnings = g.last_warnings()
@@ -1438,6 +1492,7 @@ def federate(
     disjoint: bool = False,
     union_default_graph: bool = False,
     quoted_triple_syntax: str = "",
+    limits: Optional[Mapping[str, float]] = None,
 ) -> Federation:
     """Run one SPARQL query over several graphs and merge the results.
 
@@ -1470,7 +1525,14 @@ def federate(
     raises :class:`RuntimeError`; no partial result is returned.
 
     ``union_default_graph`` and ``quoted_triple_syntax`` are passed to every
-    source, as for :meth:`Graph.query`.
+    source, as for :meth:`Graph.query`. ``limits`` bounds the federation as a
+    whole (see :meth:`Graph.query`): the time is one deadline from the start,
+    ``max_fetch_bytes`` is one budget that each source spends from what the
+    earlier ones left (the bytes of opening a source count too, but a source is
+    already open when you pass it, so those are not charged here),
+    ``max_rows_held`` bounds each source's working rows and the merged rows,
+    ``max_result_rows`` bounds the merged result. A spent budget raises
+    :class:`QueryBudgetError` with nothing in part.
     """
     graphs = [s if isinstance(s, Graph) else open(s) for s in sources]
     env = json.loads(
@@ -1482,6 +1544,7 @@ def federate(
             disjoint=disjoint,
             union_default_graph=union_default_graph,
             quoted_triple_syntax=quoted_triple_syntax,
+            **_limit_kwargs(limits),
         )
     )
     return Federation(_decode(env), env["federation"]["sources"])

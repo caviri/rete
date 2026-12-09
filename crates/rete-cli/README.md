@@ -63,7 +63,11 @@ let latest = graph.query("ASK { <urn:a> <urn:p> 1 }")?;
 ```
 
 `update_receipt` returns the inserted and deleted counts, and `local_error_kind`
-tells a bad request (`Rejected`) from a busy database (`Busy`) and the rest.
+tells a bad request (`Rejected`) from a busy database (`Busy`), from the edit
+limit (`EditLimit`: `RETE_LOCAL_MAX_EDITS` edited quads; retrying cannot help,
+compile them with `local snapshot`) and from the rest (`Other`). A snapshot's
+header counts the edited view, and `Rete::view_id` names it (the base's content
+hash when there are no edits, else a hash of that and the edits).
 The Python client (`rete.open_local`) is a binding over this API; build the
 crate with `default-features = false` to leave out the jemalloc allocator
 that only the `rete` executable installs.
