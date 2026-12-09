@@ -3477,6 +3477,7 @@ self.onmessage = function (e) {
     $("libraryBtn").onclick = openLibrary;
     renderExampleDesc(all);
     refreshCypher();
+    refreshGql();
   }
 
   // The always-visible description of the active example, shown inline under the
@@ -4546,8 +4547,11 @@ self.onmessage = function (e) {
     });
   }
 
-  function renderCypherNames() {
-    const box = $("cypherNames");
+  // The names under a query editor; the GQL tab draws the same list under its own.
+  function renderCypherNames(boxId, editorId) {
+    boxId = boxId || "cypherNames";
+    editorId = editorId || "cq";
+    const box = $(boxId);
     if (!box) return;
     const v = cypherVocab();
     if (v.empty) {
@@ -4560,7 +4564,7 @@ self.onmessage = function (e) {
       (list.length > 12 ? `<span class="cy-names-note">+${list.length - 12} more</span>` : "") + `</div>` : "";
     box.innerHTML = row("Labels", v.classes) + row("Relationships", v.rels) + row("Properties", v.props) ||
       `<div class="cy-names-note">The schema lists no classes or predicates.</div>`;
-    $$("#cypherNames [data-cyname]").forEach((b) => { b.onclick = () => insertAtCaret("cq", b.dataset.cyname); });
+    $$("#" + boxId + " [data-cyname]").forEach((b) => { b.onclick = () => insertAtCaret(editorId, b.dataset.cyname); });
   }
 
   // The live "SPARQL it runs" box: re-translated a beat after each edit.
@@ -4643,12 +4647,153 @@ self.onmessage = function (e) {
     scheduleCypherPreview(0);
   }
 
+  // ── GQL ────────────────────────────────────────────────────────────────────
+  // The Cypher tab's sibling: GQL (ISO/IEC 39075) read queries, translated to
+  // SPARQL here in the browser by the engine's own translator (rete_core::gql,
+  // the one behind `rete gql`) and run exactly like a typed SPARQL query. It
+  // shares the SPARQL panel (body.lang-gql) and the names the Cypher tab uses:
+  // both translators look a bare name up with one routine, in the dataset's
+  // classes and predicates, so a name means the same in either tab.
+  let gqTimer = null;
+
+  // GQL → SPARQL with this dataset's names. Throws the translator's message.
+  function gqlTranslate(text) {
+    if (typeof W().gql_to_sparql !== "function") throw new Error("This engine build has no GQL translator.");
+    return W().gql_to_sparql(text, cypherVocab().names);
+  }
+
+  // Examples built from the dataset's own schema, as the Cypher tab's are, but
+  // in GQL's own reach: a count, an ORDER BY and a quantified edge. Each one is
+  // translated before it is offered, so a dataset never gets a broken chip.
+  function gqlExamples() {
+    const v = cypherVocab();
+    const out = [{ fam: "Nodes", label: "Any 25 nodes", q: "MATCH (n) RETURN n LIMIT 25",
+      tip: "Every node with at least one triple, each once." }];
+    const nameOf = (iri, list) => (list.find((t) => t.iri === iri) || {}).name;
+    const top = v.classes[0];
+    if (top) {
+      out.push({ fam: "Label", label: `${top.name} nodes`, q: `MATCH (n:${top.name}) RETURN n LIMIT 25`,
+        tip: `Nodes typed ${top.iri}.` });
+      out.push({ fam: "Count", label: `How many ${top.name}`, q: `MATCH (n:${top.name}) RETURN count(*) AS nodes`,
+        tip: `The number of ${top.iri} nodes, counted by the engine.` });
+      const prop = v.relations.filter((r) => r[0] === top.iri && r[2] === CY_LITERAL).sort((a, b) => b[3] - a[3])[0];
+      const pn = prop && nameOf(prop[1], v.props);
+      if (pn) out.push({ fam: "Property", label: `${top.name}.${pn.replace(/`/g, "")}`,
+        q: `MATCH (n:${top.name}) RETURN n, n.${pn} AS value LIMIT 25`, tip: `Each ${top.name} with its ${prop[1]} value; NULL when it has none.` });
+    }
+    const isClass = (iri) => v.classes.some((c) => c.iri === iri);
+    const edges = v.relations.filter((r) => r[2] !== CY_LITERAL && isClass(r[0]) && isClass(r[2]))
+      .sort((a, b) => b[3] - a[3]);
+    const e1 = edges[0];
+    if (e1) {
+      const [a, p, b] = [nameOf(e1[0], v.classes), nameOf(e1[1], v.rels), nameOf(e1[2], v.classes)];
+      if (a && p && b) {
+        out.push({ fam: "Relationship", label: `${a}-[:${p.replace(/`/g, "")}]->${b}`, view: "graph",
+          q: `MATCH (a:${a})-[:${p}]->(b:${b}) RETURN a, b LIMIT 25`, tip: `${e1[3]} ${e1[1]} links between the two classes in the schema.` });
+        out.push({ fam: "Aggregate", label: `Most linked ${a.replace(/`/g, "")}`,
+          q: `MATCH (a:${a})-[:${p}]->(b:${b}) RETURN a, count(b) AS links ORDER BY links DESC LIMIT 10`,
+          tip: "Group by the first column, count the second, sort. The engine does all three." });
+        out.push({ fam: "Reachability", label: `Reach through ${p.replace(/`/g, "")}`,
+          q: `MATCH (a:${a})-[:${p}]->+(b) RETURN DISTINCT a, b LIMIT 25`,
+          tip: "One or more steps along the edge: one row per pair of end nodes." });
+      }
+      const e2 = edges.find((r) => r[0] === e1[2] && !(r[1] === e1[1] && r[2] === e1[0]));
+      if (e2) {
+        const [p2, c] = [nameOf(e2[1], v.rels), nameOf(e2[2], v.classes)];
+        if (a && p && b && p2 && c) out.push({ fam: "Path", label: `Two steps to ${c.replace(/`/g, "")}`,
+          q: `MATCH (a:${a})-[:${p}]->(b:${b})-[:${p2}]->(c:${c}) RETURN a, c LIMIT 25`, tip: "A two-step path through the schema's busiest relationships." });
+      }
+    }
+    return out.filter((ex) => { try { gqlTranslate(ex.q); return true; } catch (_e) { return false; } });
+  }
+
+  function renderGqlExamples() {
+    const box = $("gqlExamples");
+    if (!box) return;
+    const list = gqlExamples();
+    state.gqlExamples = list;
+    box.innerHTML = list.slice(0, 6).map((ex, i) =>
+      `<button type="button" class="ex-quick-chip" data-gqex="${i}" title="${esc(ex.tip || ex.q)}">` +
+      `<span class="eqfam">${esc(ex.fam)}</span><span class="eqlabel">${esc(ex.label)}</span></button>`).join("");
+    $$("#gqlExamples [data-gqex]").forEach((b) => {
+      b.onclick = () => {
+        const ex = state.gqlExamples[Number(b.dataset.gqex)];
+        if (!ex) return;
+        setEd("gq", ex.q);
+        setView(ex.view || "table");
+        scheduleGqlPreview(0);
+        updateHash();
+      };
+    });
+  }
+
+  // The live "SPARQL it runs" box: re-translated a beat after each edit.
+  function scheduleGqlPreview(delay) {
+    clearTimeout(gqTimer);
+    gqTimer = setTimeout(renderGqlSparql, delay == null ? 200 : delay);
+  }
+  function renderGqlSparql() {
+    const pre = $("gqlSparql");
+    if (!pre) return null;
+    const text = ($("gq").value || "").trim();
+    if (!text) { pre.textContent = ""; pre.classList.remove("cy-err"); return null; }
+    try {
+      const sparql = gqlTranslate(text);
+      pre.textContent = sparql;
+      pre.classList.remove("cy-err");
+      return sparql;
+    } catch (e) {
+      pre.textContent = String((e && e.message) || e);
+      pre.classList.add("cy-err");
+      return null;
+    }
+  }
+
+  // Run: translate, remember what ran (History, the graph's edge label), and
+  // hand the SPARQL to runQuery's ordinary path. Null = nothing to run.
+  function gqlSparqlForRun() {
+    const text = ($("gq").value || "").trim();
+    if (!text) { showError("out", "Enter a GQL query."); return null; }
+    let sparql;
+    try {
+      sparql = gqlTranslate(text);
+    } catch (e) {
+      renderGqlSparql();
+      $("qmeta").textContent = "";
+      showError("out", String((e && e.message) || e));
+      return null;
+    }
+    $("gqlSparql").textContent = sparql;
+    $("gqlSparql").classList.remove("cy-err");
+    // One edge label in the query names the graph view's edges.
+    const types = new Set([...text.replace(/\/\/[^\n]*/g, "").matchAll(/\[\s*(?:[A-Za-z_][A-Za-z0-9_]*)?\s*:\s*(`(?:[^`]|``)+`|<[^>\s]+>|[A-Za-z_][A-Za-z0-9_]*)/g)]
+      .map((m) => m[1].replace(/^`|`$/g, "").replace(/^<|>$/g, "")));
+    state.gqlRun = { gql: text, sparql, edge: types.size === 1 ? cyLocal([...types][0]) : "" };
+    return sparql;
+  }
+
+  // Bring the GQL view up to date with the dataset (see refreshCypher).
+  function refreshGql() {
+    if (state.mode !== "gql") return;
+    if (!state.schema && state.remote && cySchemaUrl !== state.remote.url) {
+      cypherSchemaReady().then(refreshGql);
+    }
+    renderCypherNames("gqlNames", "gq");
+    renderGqlExamples();
+    if (!($("gq").value || "").trim() && state.gqlExamples && state.gqlExamples.length) {
+      const ex = state.gqlExamples.find((e) => e.fam === "Relationship") || state.gqlExamples[state.gqlExamples.length > 1 ? 1 : 0];
+      setEd("gq", ex.q);
+    }
+    scheduleGqlPreview(0);
+  }
+
   function setMode(mode) {
     state.mode = mode;
     $$("#modeTabs button").forEach((btn) => btn.classList.toggle("active", btn.dataset.mode === mode));
-    // Cypher is the SPARQL panel in another language (see the Cypher block).
-    const panelMode = mode === "cypher" ? "sparql" : mode;
+    // Cypher and GQL are the SPARQL panel in another language (see their blocks).
+    const panelMode = mode === "cypher" || mode === "gql" ? "sparql" : mode;
     document.body.classList.toggle("lang-cypher", mode === "cypher");
+    document.body.classList.toggle("lang-gql", mode === "gql");
     $$(".panel").forEach((panel) => panel.classList.toggle("active", panel.dataset.panel === panelMode));
     // Sidebar sections are contextual: a section tagged with data-modes only
     // shows for the active tab, so the column stays short (no inner scrollbar).
@@ -4661,6 +4806,7 @@ self.onmessage = function (e) {
     if (mode === "schema" && state.remote && !state.schema) ensureRemoteSchema();
     if (mode === "schema") ensureOntologyDocs();   // ReSpec-style TBox reference
     if (mode === "cypher") refreshCypher();
+    if (mode === "gql") refreshGql();
     updateResultVisibility();
     updateHash();
     if (mrbUpdate) mrbUpdate(); // the phone Run bar only shows in SPARQL mode
@@ -6767,7 +6913,7 @@ self.onmessage = function (e) {
 
   function updateResultVisibility() {
     $$(".result-pane").forEach((pane) => pane.classList.add("hidden"));
-    if (state.mode === "sparql" || state.mode === "cypher") {
+    if (state.mode === "sparql" || state.mode === "cypher" || state.mode === "gql") {
       $("out").classList.remove("hidden");
       if ($("commOut").innerHTML.trim()) $("commOut").classList.remove("hidden");
     } else if (state.mode === "sql") {
@@ -8747,7 +8893,8 @@ self.onmessage = function (e) {
     if (res.kind !== "select") return [];
     const vars = res.vars || [];
     if (vars.length >= 3) return res.rows.map((r) => [r[vars[0]], r[vars[1]], r[vars[2]]]);
-    const edge = (state.mode === "cypher" && state.cypherRun && state.cypherRun.edge) || "related";
+    const edge = (state.mode === "cypher" && state.cypherRun && state.cypherRun.edge) ||
+      (state.mode === "gql" && state.gqlRun && state.gqlRun.edge) || "related";
     if (vars.length === 2) return res.rows.map((r) => [r[vars[0]], edge, r[vars[1]]]);
     return [];
   }
@@ -11054,9 +11201,11 @@ self.onmessage = function (e) {
 
   function runQuery() {
     // Cypher mode runs the SPARQL its query translates to (see the Cypher block).
-    const q = state.mode === "cypher" ? cypherSparqlForRun() : $("q").value.trim();
-    if (state.mode === "cypher" && q == null) return;
+    // GQL mode does the same with its own translator (see the GQL block).
+    const q = state.mode === "cypher" ? cypherSparqlForRun() : state.mode === "gql" ? gqlSparqlForRun() : $("q").value.trim();
+    if ((state.mode === "cypher" || state.mode === "gql") && q == null) return;
     if (state.mode !== "cypher") state.cypherRun = null;
+    if (state.mode !== "gql") state.gqlRun = null;
     if (!q) return showError("out", "Enter a SPARQL query.");
     const fmt = $("fmt").value;
     // OWL 2 QL reasoning: rewrite the query to include subClassOf/subPropertyOf/
@@ -12148,6 +12297,7 @@ self.onmessage = function (e) {
     $("ontologyDiagram").innerHTML = renderOntologyDiagram(classes, relations);
     $("schemaOut").innerHTML = `<div class="banner">${classes.length} classes and ${relations.length} class-level relations.</div>`;
     refreshCypher();
+    refreshGql();
   }
 
   function localName(term) {
@@ -13043,6 +13193,10 @@ self.onmessage = function (e) {
     if (/^cypher error:/i.test(m)) {
       return { tone: "user", emoji: "✏️", headline: "Let's adjust the query", advice: m.replace(/^cypher error:\s*/i, ""), copyable: true };
     }
+    // The same for GQL: "GQL name: …", "GQL syntax error at offset 9: …", "GQL: …".
+    if (/^gql(?: name| syntax error at offset \d+)?:/i.test(m)) {
+      return { tone: "user", emoji: "✏️", headline: "Let's adjust the query", advice: m.replace(/^gql\b[^:]*:\s*/i, ""), copyable: true };
+    }
     if (/could not determine length|short range|failed to fetch|networkerror|network error|load failed|status\s*0\b|status\s*5\d\d|timeout|connection|err_|range req|ignored Range/i.test(m)) {
       return { tone: "transient", emoji: "🔁", headline: "A hiccup with the remote connection",
         advice: "No worries — this is almost always a momentary blip on the dataset's host, not your query. Just run it again. If it keeps failing, give it a few seconds and retry; the technical details below are there if you need them." };
@@ -13134,6 +13288,10 @@ self.onmessage = function (e) {
       L.push("cypher:\n  " + state.cypherRun.cypher.replace(/\n/g, "\n  "));
       L.push("translated:\n  " + state.cypherRun.sparql);
     }
+    if (state.mode === "gql" && state.gqlRun) {
+      L.push("gql:\n  " + state.gqlRun.gql.replace(/\n/g, "\n  "));
+      L.push("translated:\n  " + state.gqlRun.sparql);
+    }
     L.push("page: " + location.href);
     L.push("agent: " + navigator.userAgent);
     return L.join("\n");
@@ -13214,6 +13372,9 @@ self.onmessage = function (e) {
     if (state.mode === "cypher" && state.cypherRun && entry.query === state.cypherRun.sparql) {
       entry = Object.assign({}, entry, { cypher: state.cypherRun.cypher });
     }
+    if (state.mode === "gql" && state.gqlRun && entry.query === state.gqlRun.sparql) {
+      entry = Object.assign({}, entry, { gql: state.gqlRun.gql });
+    }
     let history = loadHistory();
     history.unshift(entry);
     history = history.slice(0, 18);
@@ -13242,7 +13403,7 @@ self.onmessage = function (e) {
     }
     $("histList").innerHTML = history.map((h, i) =>
       `<article class="history-item" data-hist="${i}">` +
-      `<div class="mono">${h.cypher ? "<b>Cypher</b> " : ""}${esc(shorten((h.cypher || h.query || "").replace(/\s+/g, " "), 90))}</div>` +
+      `<div class="mono">${h.cypher ? "<b>Cypher</b> " : h.gql ? "<b>GQL</b> " : ""}${esc(shorten((h.cypher || h.gql || h.query || "").replace(/\s+/g, " "), 90))}</div>` +
       `<div>${esc(h.dataset)} | ${esc(h.strategy)} | ${esc(h.resultSummary || "")}</div>` +
       `</article>`
     ).join("");
@@ -13251,11 +13412,12 @@ self.onmessage = function (e) {
         const h = loadHistory()[Number(el.dataset.hist)];
         if (!h) return;
         if (h.cypher) setEd("cq", h.cypher);
+        else if (h.gql) setEd("gq", h.gql);
         else setEd("q", h.query || "");
         setView(h.format || "table");
         setStrategy(h.strategy || "whole");
         if (h.dataset && h.dataset !== state.dataset && datasetLoadable(h.dataset)) loadDataset(h.dataset);
-        setMode(h.cypher ? "cypher" : "sparql");
+        setMode(h.cypher ? "cypher" : h.gql ? "gql" : "sparql");
         closeHistory();
       };
     });
@@ -13418,6 +13580,9 @@ self.onmessage = function (e) {
     if (state.mode === "cypher") {
       const cq = ($("cq").value || "").trim();
       if (cq) params.set("cq", cq);
+    } else if (state.mode === "gql") {
+      const gq = ($("gq").value || "").trim();
+      if (gq) params.set("gq", gq);
     } else if (shortEx != null) params.set("ex", String(shortEx));
     else if (q) params.set("q", q);
     history.replaceState(null, "", "#" + params.toString());
@@ -13556,7 +13721,7 @@ self.onmessage = function (e) {
   // Run the primary action of whichever panel is active (the Ctrl/Cmd+Enter target).
   function runActiveMode() {
     ({
-      sparql: runQuery, cypher: runQuery, sql: () => runSqlMode().catch(() => {}), shacl: runShacl, reach: runReach,
+      sparql: runQuery, cypher: runQuery, gql: runQuery, sql: () => runSqlMode().catch(() => {}), shacl: runShacl, reach: runReach,
       provenance: runProvenance, coherence: runCoherence, build: runBuild
     }[state.mode] || runQuery)();
   }
@@ -14319,6 +14484,18 @@ function cardCostHtml(cost) {
       if (f) { closeLoadModal(); loadFromFile(f); }
     };
     $("run").onclick = runQuery;
+    // GQL: the same hand-over (see the Cypher one below).
+    $("gqlOpenSparql").onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const sparql = renderGqlSparql();
+      if (!sparql) return;
+      setEd("q", sparql);
+      state.selectedExample = -1;
+      setMode("sparql");
+      renderExamples();
+      updateHash();
+    };
     // Cypher: hand the translated SPARQL to the SPARQL console. The button sits
     // in the box's <summary>, so it must not also fold the box.
     $("cypherOpenSparql").onclick = (e) => {
@@ -14399,7 +14576,7 @@ function cardCostHtml(cost) {
         // scrolls UP (heading back to edit/re-run) and HIDE it on scroll-down.
         let mrbLastY = window.scrollY;
         mrbUpdate = () => {
-          const eligible = mq.matches && (state.mode === "sparql" || state.mode === "cypher") && runOffScreen();
+          const eligible = mq.matches && (state.mode === "sparql" || state.mode === "cypher" || state.mode === "gql") && runOffScreen();
           const y = window.scrollY, dy = y - mrbLastY;
           mrbLastY = y;
           let on = mrb.classList.contains("on");
@@ -15035,6 +15212,7 @@ function cardCostHtml(cost) {
     } catch (_e) { /* ignore */ }
     enhanceEditor("q", "sparql");
     enhanceEditor("cq", "cypher", () => { scheduleCypherPreview(); if (state.mode === "cypher") updateHash(); });
+    enhanceEditor("gq", "gql", () => { scheduleGqlPreview(); if (state.mode === "gql") updateHash(); });
     enhanceEditor("shapeText", "ttl");
     if (window.PlaygroundEditor) window.PlaygroundEditor.enhance("sqlQ", "sql", { sqlNames: sqlmNames });
     enhanceEditor("buildText", "ttl", scheduleBuildValidation);
@@ -15176,6 +15354,7 @@ function cardCostHtml(cost) {
       renderExamples();
     }
     if (params.get("cq")) setEd("cq", params.get("cq"));
+    if (params.get("gq")) setEd("gq", params.get("gq"));
     setMode(params.get("mode") || "sparql");
     // The toolbar state comes LAST — see applyViewState(): the dataset branch
     // above and selectExample() both write these controls, and the link's values
@@ -15202,8 +15381,8 @@ function cardCostHtml(cost) {
   // Results are plain JSON, kept under ~18 KB, and say when they were cut.
   // docs/playground-guide.md lists the tools.
   const MCP_MAX = 18000;
-  const MCP_MODES = ["sparql", "sql", "cypher", "shacl", "reach", "coherence", "provenance", "schema", "explore", "semantic", "build"];
-  const MCP_RUN_MODES = ["sparql", "sql", "cypher", "shacl", "reach", "coherence", "provenance"];
+  const MCP_MODES = ["sparql", "sql", "cypher", "gql", "shacl", "reach", "coherence", "provenance", "schema", "explore", "semantic", "build"];
+  const MCP_RUN_MODES = ["sparql", "sql", "cypher", "gql", "shacl", "reach", "coherence", "provenance"];
   const MCP_BUILD_FORMATS = ["nt", "nq", "ttl", "trig", "jsonld", "rdfxml"];
   const mcpSleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const mcpClip = (s, n) => { s = s == null ? "" : String(s); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
@@ -15303,7 +15482,7 @@ function cardCostHtml(cost) {
   }
   // What the active tab shows right now, as text.
   function mcpPanelText() {
-    const scope = state.mode === "sparql" || state.mode === "cypher" ? $("out") : state.mode === "sql" ? $("sqlModeOut") : document.querySelector(".panel.active");
+    const scope = state.mode === "sparql" || state.mode === "cypher" || state.mode === "gql" ? $("out") : state.mode === "sql" ? $("sqlModeOut") : document.querySelector(".panel.active");
     if (!scope) return "";
     // Menus (a column's render type, …) would add all their options to the text.
     const menus = [...scope.querySelectorAll("select")].filter((s) => !s.hidden);
@@ -15825,6 +16004,38 @@ function cardCostHtml(cost) {
         }
       },
       {
+        name: "run_gql", annotations: ro,
+        description: "Run a GQL (ISO/IEC 39075) read query (MATCH … WHERE … RETURN … ORDER BY … LIMIT, with OPTIONAL MATCH, LET, FILTER, count() and the other aggregates, quantified edges such as ->+ and {1,3}, UNION) on the open graph and get the rows back, with the SPARQL it became. Names are this dataset's own, looked up by the same routine as run_cypher: a label is a class, an edge label or a property is a predicate, matched by local name or label, ignoring case; any IRI works in backticks, (n:`http://…`). Writes, path variables, SHORTEST, edge properties, WITH, CASE and EXISTS are refused by name. While \"Follow the agent\" is on in Settings (the default) the page shows it in its GQL tab.",
+        inputSchema: obj({
+          query: { type: "string", description: "The GQL text.", maxLength: 20000 },
+          limit: { type: "integer", minimum: 1, maximum: 500, description: "Rows to return. Default 50." }
+        }, ["query"]),
+        execute: async (a) => {
+          const text = String((a && a.query) || "").trim();
+          if (!text) throw new Error("query is empty.");
+          if (!state.graph && !state.remote) throw new Error("No graph is loaded yet. Call open_dataset first.");
+          await cypherSchemaReady();
+          const sparql = gqlTranslate(text);
+          const lim = mcpInt(a && a.limit, 50, 500);
+          const t0 = performance.now();
+          const res = await mcpQuery(sparql, lim, false, false);
+          const out = mcpRows(res, lim);
+          out.sparql = sparql;
+          out.ms = Math.round(performance.now() - t0);
+          if (mcpFollowOn() && !state.liveEndpoint) {
+            closeSource();
+            setEd("gq", text);
+            setMode("gql");
+            setStrategy("whole");
+            updateHash();
+            runQuery();
+            await mcpAfterRun(60000);
+            out.shownInPage = true;
+          }
+          return out;
+        }
+      },
+      {
         name: "find_entities", annotations: ro,
         description: "Find things by the start of their label, using the label index of the file. Returns labels with their IRIs, to use in a query.",
         inputSchema: obj({
@@ -15892,7 +16103,7 @@ function cardCostHtml(cost) {
       },
       {
         name: "open_tab",
-        description: "Switch the playground to one of its tabs: sparql, sql (the graph as tables), cypher (a read-only Cypher subset), shacl (validate against shapes), reach (who is connected to what), coherence, provenance, schema, explore (browse a class as a table), semantic (search by meaning), build (make a .rete). Returns the text the tab shows.",
+        description: "Switch the playground to one of its tabs: sparql, sql (the graph as tables), cypher (a read-only Cypher subset), gql (GQL read queries), shacl (validate against shapes), reach (who is connected to what), coherence, provenance, schema, explore (browse a class as a table), semantic (search by meaning), build (make a .rete). Returns the text the tab shows.",
         inputSchema: obj({ tab: { type: "string", enum: MCP_MODES } }, ["tab"]),
         execute: async (a) => {
           const m = String((a && a.tab) || "");
@@ -15905,7 +16116,7 @@ function cardCostHtml(cost) {
       },
       {
         name: "run_tab",
-        description: "Press the Run button of the active tab (sparql, sql, cypher, shacl, reach, coherence, provenance) with the settings it has, and return what it shows. For a query of your own use run_sparql, show_query, sql_query or run_cypher; for a build use build_rete.",
+        description: "Press the Run button of the active tab (sparql, sql, cypher, gql, shacl, reach, coherence, provenance) with the settings it has, and return what it shows. For a query of your own use run_sparql, show_query, sql_query, run_cypher or run_gql; for a build use build_rete.",
         inputSchema: obj(),
         execute: async () => {
           if (!MCP_RUN_MODES.includes(state.mode)) throw new Error("The " + state.mode + " tab has no Run. Tabs with one: " + MCP_RUN_MODES.join(", "));
@@ -15916,18 +16127,24 @@ function cardCostHtml(cost) {
       },
       {
         name: "read_page", annotations: ro,
-        description: "The text the active tab shows right now (a result table, a schema, a validation report), cut to about 12 KB, with the result line as summary. In the Cypher tab also the Cypher query and the SPARQL it becomes, or why it does not translate. Use it after a person changed something in the page.",
+        description: "The text the active tab shows right now (a result table, a schema, a validation report), cut to about 12 KB, with the result line as summary. In the Cypher and GQL tabs also the query and the SPARQL it becomes, or why it does not translate. Use it after a person changed something in the page.",
         inputSchema: obj(),
         execute: async () => {
           const meta = (id) => ($(id) || {}).textContent || "";
           const m = state.mode;
-          const out = { mode: m, summary: m === "sparql" || m === "cypher" ? meta("qmeta") : m === "sql" ? meta("sqlModeMeta") : "", shown: mcpPanelText() };
+          const out = { mode: m, summary: m === "sparql" || m === "cypher" || m === "gql" ? meta("qmeta") : m === "sql" ? meta("sqlModeMeta") : "", shown: mcpPanelText() };
           if (m === "cypher") {
             // Render now: the box follows the editor only a beat after an edit.
             const sparql = renderCypherSparql();
             out.cypher = ($("cq").value || "").trim();
             if (sparql) out.sparql = sparql;
             else if (out.cypher) out.error = meta("cypherSparql");
+          }
+          if (m === "gql") {
+            const sparql = renderGqlSparql();
+            out.gql = ($("gq").value || "").trim();
+            if (sparql) out.sparql = sparql;
+            else if (out.gql) out.error = meta("gqlSparql");
           }
           return out;
         }

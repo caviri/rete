@@ -3962,6 +3962,9 @@ a.card-chip-iri:hover { border-color: var(--accent); }
    body.lang-cypher on, and each language's own parts carry data-lang. */
 body:not(.lang-cypher) [data-lang="cypher"] { display: none !important; }
 body.lang-cypher [data-lang="sparql"] { display: none !important; }
+/* GQL is the same panel in a third language, with the same parts (.cy-*). */
+body:not(.lang-gql) [data-lang="gql"] { display: none !important; }
+body.lang-gql [data-lang="sparql"] { display: none !important; }
 .cy-names { display: grid; gap: 5px; margin: 8px 0 0; font-size: 12px; }
 .cy-names:empty { display: none; }
 .cy-names-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
