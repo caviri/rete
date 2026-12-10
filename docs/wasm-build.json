@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "gitCommit": "6b4b8f78d0bce49f4582575d2312086504f9f2a4",
-  "engineSource": "20275e8fc49b050d61146049481d8aece46e44912fe00f078b002c3aea6f93a0",
-  "buildStamp": "0.7.11",
+  "gitCommit": "de3d476d840a43a4df66862312950ebe481c201c",
+  "engineSource": "0bd629593549250291a1b7835c867cd21261b61eae070984d6ed7044f3e70694",
+  "buildStamp": "0.8.0",
   "toolchain": {
     "rust": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
     "nightly": "rustc 1.98.0-nightly (f46ec5218 2026-06-30)",
@@ -15,33 +15,33 @@
   "artifacts": [
     {
       "path": "web/pkg/rete_wasm_bg.wasm",
-      "bytes": 7294785,
-      "sha256": "dc0069a37aa54956f89a15cb15188131875af03300acb9607d35b80741937148"
+      "bytes": 7294033,
+      "sha256": "174e5eb06d6c6568982406d7c50ec9e7c3c8253d533c903e9d72b41b0b3e9b07"
     },
     {
       "path": "web/pkg-nomodules/rete_wasm_bg.wasm",
-      "bytes": 7294785,
-      "sha256": "dc0069a37aa54956f89a15cb15188131875af03300acb9607d35b80741937148"
+      "bytes": 7294033,
+      "sha256": "174e5eb06d6c6568982406d7c50ec9e7c3c8253d533c903e9d72b41b0b3e9b07"
     },
     {
       "path": "web/pkg-nomodules-async/rete_wasm_bg.wasm",
-      "bytes": 10234130,
-      "sha256": "2b0af541d8873cf7079b545f2884f2dd13da07c79857a8628fdcafb592dee92e"
+      "bytes": 10234131,
+      "sha256": "9a0367ee9ed89f76ec85cc2479b259fef11dcaa21057c3594cd8d58e872304b2"
     },
     {
       "path": "docs/rete_wasm_async.wasm",
-      "bytes": 10234130,
-      "sha256": "2b0af541d8873cf7079b545f2884f2dd13da07c79857a8628fdcafb592dee92e"
+      "bytes": 10234131,
+      "sha256": "9a0367ee9ed89f76ec85cc2479b259fef11dcaa21057c3594cd8d58e872304b2"
     },
     {
       "path": "web/pkg-threads/rete_wasm_bg.wasm",
-      "bytes": 8474388,
-      "sha256": "1921308575110a950ced3ea2f6f3830515f14f89bc3f2b10713830e84ec4fde4"
+      "bytes": 8474341,
+      "sha256": "0c8e1ea98c598a097282f03e7eff179618a7be180b522477d268eec1b4db38c3"
     },
     {
       "path": "docs/rete_wasm_threads_bg.wasm",
-      "bytes": 8474388,
-      "sha256": "1921308575110a950ced3ea2f6f3830515f14f89bc3f2b10713830e84ec4fde4"
+      "bytes": 8474341,
+      "sha256": "0c8e1ea98c598a097282f03e7eff179618a7be180b522477d268eec1b4db38c3"
     }
   ]
 }
