@@ -2,7 +2,7 @@
 
 [Comunica](https://comunica.dev) is the modular JavaScript SPARQL framework
 behind LDflex, GraphQL-LD, and much of the Solid ecosystem. rete plugs into
-it at two levels — pick by where the joins should run.
+it at three levels — pick by where the joins should run.
 
 ## Level 1 — zero code: rete datasets as SPARQL endpoints
 
@@ -71,24 +71,101 @@ What the source does, precisely:
 - **Zero dependencies** — the package ships its own minimal RDF/JS terms
   and stream (nothing else enters your bundle).
 
+Because Comunica does the joins, a multi-join query over a big remote file
+asks one pattern at a time and is slow: on dblp (2.2 GB) an author's papers
+did not finish in 180 s this way (see the measurements below).
+
+## Level 3 — the Comunica engine: `rete-graph-comunica` {#level-3}
+
+npm `rete-graph-comunica` is Comunica 5 with a query-source-identify actor for
+`.rete` files. Comunica plans the query. Every part of it that touches only
+one file goes to rete as SPARQL, the way Comunica treats a SPARQL endpoint,
+and rete runs it in the same process, reading only the byte ranges it needs.
+No server is involved.
+
+```js
+import { QueryEngine } from "rete-graph-comunica";
+
+const bindings = await (await new QueryEngine().queryBindings(
+  `PREFIX ror: <https://w3id.org/rete/ror#>
+   PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+   SELECT ?org ?name ?city WHERE {
+     ?org ror:countryCode "CH" ; rdfs:label ?name ; ror:locationName ?city .
+   } LIMIT 10`,
+  { sources: ["https://data.graphplaza.com/ror/ror-v1.54.rete"] },
+)).toArray();
+```
+
+The actor takes a URL or path ending in `.rete`, `{ type: "rete", value: url }`
+for a URL without the suffix, and `{ type: "rete", value: graph }` for a graph
+already opened with `rete-graph`. Other sources in the same list go to
+Comunica's other actors. The package also ships a `comunica-sparql-rete`
+command and the actor's Components.js files, for your own Comunica config. Its
+[README](https://github.com/caviri/rete/tree/main/clients/comunica) has both.
+
+What it does, precisely:
+
+- **It takes the same shape of work as Comunica's SPARQL endpoint source**:
+  any operation on one file (except DISTINCT CONSTRUCT), and bind joins as
+  VALUES blocks.
+- **The planner's estimates come from the dataset card**, read as VoID: the
+  triple count, and the predicate and class counts when the card lists all of
+  them. A file without a card answers exact counts by running the subquery.
+- **Rows stay ids until Comunica reads them.** A subquery runs to a result
+  handle with an exact length, and rows are decoded 1,000 at a time.
+- **Options go in the query context**: `rete-graph-comunica:limits` (rete's
+  [query limits](javascript.md#limits) for every subquery), `rete-graph-comunica:onQuery`
+  (a callback with each subquery's SPARQL, time, rows, bytes and requests), and
+  `rete-graph-comunica:mode` (`"pattern"`, for comparison only).
+
+Measured with the prototype of this package (Comunica 5.5.1, rete 0.8 before
+release, Node, one machine, 2026-12-09):
+
+| dblp (2.21 GB, remote): one author's papers | Time | Read |
+|---|---|---|
+| rete alone | 8.5 s | 51 MB |
+| Level 3 | 8.9 s | 51 MB |
+| Level 3 with `mode: "pattern"` (Comunica joins) | 128 s | 427 MB |
+| Level 2, `ReteSource` | did not finish in 180 s | |
+
+Over 12 queries on ROR (31 MB) and dblp, Level 3 stayed within noise of rete
+alone, and returned the same rows.
+
+Across files, Comunica does the joins. A query joining dblp with EPFL
+Infoscience gave the same answer, but took 148 s and read 254 MB, against 15 s
+and 50 MB with rete's own [`SERVICE`](sparql.md#federation-service). Both causes
+are on rete's side:
+
+- Comunica writes the dblp part back as nested groups, each with its own
+  FILTER, and rete does not join across such groups: 56 s for that subquery,
+  against 11 s for the same subquery written flat.
+- Every row that crosses into Comunica is decoded to terms: 769 rows cost
+  74 MB over HTTP.
+
+Until those are fixed, write heavy joins across `.rete` files as one query
+with `SERVICE`.
+
+Limits:
+
+- rete-graph reads remote files with synchronous requests, done by a worker
+  thread. While rete answers a subquery, Comunica's event loop waits. In a
+  browser, run it in a Web Worker or open the file from bytes.
+- It needs Node 22.19 or later, as Comunica 5's HTTP client does.
+
 ## Which level, when
 
 | Situation | Use |
 |---|---|
-| Big remote file, multi-join query | **Level 1** — full pushdown, rete's own joins |
-| Local/embedded file in a JS app | **Level 2** — no server round-trips at all |
-| Mixing rete with TPF / files / other endpoints | either; Comunica federates both |
+| Big remote file, multi-join query, from JavaScript | **Level 3** — rete's own joins, no server |
+| Big remote file, from a tool that speaks only SPARQL endpoints | **Level 1** — the gateway runs the query |
+| Local or embedded file in a JS app | **Level 3**, or **Level 2** for zero dependencies |
+| Mixing rete with TPF, files or other endpoints | **Level 3** (each `.rete` file answers whole subqueries) or **Level 1** |
 | LDflex / GraphQL-LD / Solid libraries | **Level 2** — they consume RDF/JS sources |
 
-Level 3 — native Comunica actors that auto-recognize `.rete` URLs by
-content type — is deliberately not built yet; the two levels above cover
-the use cases without tracking Comunica's actor API across majors. Ask for
-it in the [issues](https://github.com/caviri/rete/issues) if your pipeline
-needs it.
-
-Tests behind this page: the client's suite runs the real
+Tests behind this page: the JavaScript client's suite runs the real
 `@comunica/query-sparql` engine over a `ReteSource` (multi-pattern joins,
-datatype/language fidelity, named graphs), and the published package is
-smoke-tested from a clean `npm install`. See also
+datatype/language fidelity, named graphs). `clients/comunica`'s suite runs its
+engine over files served with HTTP range requests, read from disk and opened
+from bytes, and compares the answers with rete alone. See also
 [the JavaScript client](javascript.md) and
 [triple-store interop](interop.md).

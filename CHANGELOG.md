@@ -5,6 +5,10 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ## [Unreleased]
 
+### Added
+
+- **`rete-graph-comunica`: a Comunica engine for `.rete` files** (npm, `clients/comunica`). Comunica 5 with a query-source-identify actor that sends every subquery on one file to rete as SPARQL, the way Comunica treats a SPARQL endpoint, so rete's own joins run over the file's byte ranges in the same process. Bind joins arrive as VALUES, and the planner reads the dataset card as VoID. It takes URLs and paths ending in `.rete`, `{ type: "rete", value }` for other URLs, and graphs opened with `rete-graph`. It also ships a `comunica-sparql-rete` command and the actor's Components.js files for other Comunica configs. On dblp, an author's papers take 8.9 s and read 51 MB, as with rete alone; with Comunica doing the joins it took 128 s and 427 MB. It is released from the same tag as `rete-graph`, which it takes as a peer dependency, and needs Node 22.19 or later. See [Comunica](docs/comunica.md#level-3).
+
 ## [0.8.0] - 2026-12-10
 
 0.8.0 changes how queries and RDF are read, so check these first. SPARQL 1.2 and RDF 1.2 are now the

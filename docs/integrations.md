@@ -14,7 +14,7 @@ or giving an agent access to graph data.
 | [File Explorer](file-explorer.md) | Inspect local or remote graphs through a file-oriented interface |
 | [SPARQL IDE](yasgui-guide.md) | Write and compare queries in tabs |
 | [Query like a child](query-like-a-child.md) | Build a query from blocks, without writing SPARQL |
-| [Comunica](comunica.md) | Use a `.rete` file as an RDF/JS source |
+| [Comunica](comunica.md) | Query `.rete` files from Comunica: whole subqueries in rete (`rete-graph-comunica`), or a file as an RDF/JS source |
 
 For an existing triple store or SPARQL client,
 [interoperability](interop.md) explains when to export data, use an endpoint

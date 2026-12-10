@@ -281,10 +281,11 @@ const source = new ReteSource(await open(bytesOrUrl));
 // → sources: [source] in any Comunica QueryEngine
 ```
 
-Comunica also talks to rete **with zero code** through the gateway's
-SPARQL endpoints (full query pushdown — prefer it for heavy joins over big
-remote files). Both levels, the exact semantics, and the
-which-level-when table live on the dedicated page:
+For multi-join queries, the npm package `rete-graph-comunica` is a Comunica
+engine that sends every subquery on one `.rete` file to rete, so rete's own
+joins run, with no server. Comunica also talks to rete **with zero code**
+through the gateway's SPARQL endpoints. The three levels, the exact semantics,
+measurements and the which-level-when table live on the dedicated page:
 **[Comunica — rete in the RDF/JS ecosystem](comunica.md)**.
 
 ## Feature matrix
@@ -301,6 +302,7 @@ which-level-when table live on the dedicated page:
 | Script-tag single-file build | ✅ | `dist/rete-graph(.min).js`, global `rete` |
 | TypeScript types | ✅ | bundled `index.d.ts` |
 | RDF/JS Source (Comunica, LDflex, GraphQL-LD) | ✅ 0.2.0 | `ReteSource` — see [Comunica](#comunica-and-the-rdfjs-ecosystem) |
+| Comunica engine with whole subqueries in rete | ✅ | npm `rete-graph-comunica` — see [Comunica](comunica.md#level-3) |
 | `SERVICE` federation | ✅* | via the engine; same worker/Node constraint |
 | Dataset Card / embedded examples | ✅ | `card()` (with `signals.quoted_triples`), `examples()` |
 | RDF 1.2 Turtle/TriG in, triple terms out | ✅ | `quotedTripleSyntax` on `build()` and the N-Quads writers |
