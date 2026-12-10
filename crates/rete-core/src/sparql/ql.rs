@@ -267,6 +267,12 @@ fn plan_var_occurrences(plan: &Plan, c: &mut HashMap<String, usize>) {
                 term(&tp.o, c);
             }
         }
+        Plan::TextQuery(spec) => {
+            term(&spec.subject, c);
+            for v in spec.score.iter().chain(&spec.literal) {
+                *c.entry(v.clone()).or_insert(0) += 1;
+            }
+        }
     }
 }
 

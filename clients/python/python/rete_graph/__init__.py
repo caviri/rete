@@ -22,8 +22,9 @@ import io
 import json
 import os
 import sys
+import warnings
 from dataclasses import dataclass
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
 from . import _rete
 
@@ -36,15 +37,34 @@ __engine_version__ = _rete.__engine_version__
 #: ``RAYON_NUM_THREADS``) and ``http`` (the CLI's range reader behind
 #: ``open(url)``); a Pyodide wheel lists neither.
 __engine_features__ = tuple(_rete.__engine_features__)
+
+#: Raised by :class:`LocalGraph` when another process held the write lock for
+#: the whole 5 s wait. A ``RuntimeError``; retrying later is safe.
+BusyError = _rete.BusyError
+EditLimitError = _rete.EditLimitError
+QueryBudgetError = _rete.QueryBudgetError
 __all__ = [
     "open",
+    "open_local",
+    "LocalGraph",
+    "UpdateReceipt",
+    "BusyError",
+    "EditLimitError",
+    "QueryBudgetError",
     "build",
     "build_record",
     "verify",
     "Builder",
     "Graph",
+    "federate",
+    "Federation",
     "Term",
     "DEFAULT_GRAPH",
+    "EdgeSet",
+    "EdgeChunks",
+    "Csr",
+    "QueryEdges",
+    "NO_NODE",
 ]
 
 
@@ -95,7 +115,7 @@ class Term:
     """One RDF term from a query solution.
 
     ``kind`` is ``"iri"``, ``"literal"``, ``"bnode"`` or ``"triple"`` (an
-    RDF-star quoted triple, kept in its N-Triples surface form). ``value`` is
+    RDF 1.2 triple term or RDF-star quoted triple, kept in its stored ``<<s p o>>`` form). ``value`` is
     the IRI, the literal's lexical form, the blank-node label, or the quoted
     triple text.
     """
@@ -287,6 +307,21 @@ def _open_text_sink(dest: Any) -> Tuple[Any, Any]:
     return handle, handle.close
 
 
+def _decode(env: Dict[str, Any]) -> Union[List[Row], bool, List[Triple]]:
+    """A result envelope as Python values (see :meth:`Graph.query`)."""
+    kind = env.get("kind")
+    if kind == "select":
+        return [
+            {var: Term.parse(tok) for var, tok in row.items()}
+            for row in env["rows"]
+        ]
+    if kind == "ask":
+        return env["boolean"]
+    if kind == "construct":
+        return [tuple(Term.parse(t) for t in triple) for triple in env["triples"]]
+    raise ValueError(f"unexpected result kind: {kind!r}")
+
+
 class Graph:
     """A ``.rete`` graph opened for querying (local, remote, or in-memory)."""
 
@@ -297,8 +332,23 @@ class Graph:
 
     # -- querying ---------------------------------------------------------
 
+    def register_service(self, iri: str, graph: "Graph") -> None:
+        """Answer ``SERVICE <iri> { ... }`` in this graph's queries with the
+        open graph ``graph``: two files joined on terms (their dictionaries
+        differ), no server. The IRI is only a name. Replaces an earlier
+        registration for the same IRI.
+        """
+        self._g.register_service(iri, graph._g)
+
     def query(
-        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        services: Optional[Mapping[str, "Graph"]] = None,
+        quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
     ) -> Union[List[Row], bool, List[Triple]]:
         """Run a SPARQL query.
 
@@ -312,24 +362,103 @@ class Graph:
         query still wins). On a file with a quad index it is read in place; on
         another layout every graph is merged in memory, and
         :meth:`last_warnings` says so.
+        ``services={iri: graph}`` registers open graphs for ``SERVICE <iri>``
+        (see :meth:`register_service`); the registration stays.
+        ``quoted_triple_syntax`` is how ``<< s p o >>``, ``~ r`` and ``{| … |}`` are
+        read in a query with no ``VERSION``: ``"rdf12"`` (the default; a SPARQL 1.2
+        reifier, ``?r rdf:reifies <<( s p o )>>``) or ``"rdf-star"`` (a quoted triple
+        as a subject, which is what a file built with ``quoted_triple_syntax=
+        "rdf-star"`` holds). ``VERSION "1.1"`` at the top of the query says the
+        second per query.
+
+        ``limits`` is a dict with any of ``max_rows_held`` (rows one
+        intermediate result may hold: a join's build side, a sort, the groups of
+        an aggregate), ``max_fetch_bytes`` (bytes a lazy open reads over the
+        network or from disk for this query), ``timeout`` (seconds) and
+        ``max_result_rows`` (rows of the answer), the same as the ``limits`` of
+        :meth:`edges`. A query that runs past one is stopped, returns nothing in
+        part and raises :class:`QueryBudgetError`, whose message, ``budget``,
+        ``limit`` and ``reached`` say which and by how much. It is a
+        ``ValueError`` subclass: catch it before ``ValueError`` to tell it from
+        a query that does not parse. An unknown key raises ``ValueError``. The
+        same limits stop a query on Pyodide, which cannot unwind: the engine
+        marks the query stopped and its scans end.
         """
-        env = self.query_raw(
-            query, reason=reason, union_default_graph=union_default_graph
+        return _decode(
+            self.query_raw(
+                query,
+                reason=reason,
+                union_default_graph=union_default_graph,
+                services=services,
+                quoted_triple_syntax=quoted_triple_syntax,
+                limits=limits,
+            )
         )
-        kind = env.get("kind")
-        if kind == "select":
-            return [
-                {var: Term.parse(tok) for var, tok in row.items()}
-                for row in env["rows"]
-            ]
-        if kind == "ask":
-            return env["boolean"]
-        if kind == "construct":
-            return [tuple(Term.parse(t) for t in triple) for triple in env["triples"]]
-        raise ValueError(f"unexpected result kind: {kind!r}")
+
+    def gql(
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        services: Optional[Mapping[str, "Graph"]] = None,
+        quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
+    ) -> List[Row]:
+        """Run a GQL (ISO/IEC 39075) read query: ``MATCH … RETURN …``.
+
+        The query is translated to SPARQL (see :meth:`gql_to_sparql`) and run
+        by :meth:`query`, so it takes the same options and returns the same
+        ``{column: Term}`` rows. Bare names resolve against this file: a label
+        (``:Person``) to one of its classes, an edge label or a property
+        (``:knows``, ``.name``) to one of its predicates, by local name. Write
+        an IRI in backticks to use it as is: ``(n:`http://schema.org/Person`)``.
+        A missing property is absent from the row, like any unbound SPARQL
+        variable.
+        """
+        return self.query(
+            self.gql_to_sparql(query),
+            reason=reason,
+            union_default_graph=union_default_graph,
+            services=services,
+            quoted_triple_syntax=quoted_triple_syntax,
+            limits=limits,
+        )
+
+    def gql_to_sparql(self, query: str) -> str:
+        """The SPARQL a GQL query translates to (raises ``ValueError`` on a
+        name the file does not have, or GQL that is not supported)."""
+        return self._g.gql_to_sparql(query)
+
+    def gql_df(
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        services: Optional[Mapping[str, "Graph"]] = None,
+        quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
+    ):
+        """:meth:`gql` results as a pandas DataFrame (needs the ``pandas`` extra)."""
+        return self.query_df(
+            self.gql_to_sparql(query),
+            reason=reason,
+            union_default_graph=union_default_graph,
+            services=services,
+            quoted_triple_syntax=quoted_triple_syntax,
+            limits=limits,
+        )
 
     def query_raw(
-        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        services: Optional[Mapping[str, "Graph"]] = None,
+        quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
     ) -> Dict[str, Any]:
         """The engine's raw JSON result envelope, as a dict.
 
@@ -337,8 +466,16 @@ class Graph:
         :meth:`last_warnings`).
         """
         self._warnings = []
+        native = {iri: g._g for iri, g in services.items()} if services else None
         env = json.loads(
-            self._g.query(query, reason=reason, union_default_graph=union_default_graph)
+            self._g.query(
+                query,
+                reason=reason,
+                union_default_graph=union_default_graph,
+                services=native,
+                quoted_triple_syntax=quoted_triple_syntax,
+                **_limit_kwargs(limits),
+            )
         )
         self._warnings = env.get("warnings", [])
         return env
@@ -358,7 +495,14 @@ class Graph:
         return [dict(w) for w in self._warnings]
 
     def query_df(
-        self, query: str, *, reason: bool = False, union_default_graph: bool = False
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        services: Optional[Mapping[str, "Graph"]] = None,
+        quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
     ):
         """SELECT results as a pandas DataFrame (needs the ``pandas`` extra).
 
@@ -367,7 +511,12 @@ class Graph:
         import pandas  # deferred: only needed by this method
 
         env = self.query_raw(
-            query, reason=reason, union_default_graph=union_default_graph
+            query,
+            reason=reason,
+            union_default_graph=union_default_graph,
+            services=services,
+            quoted_triple_syntax=quoted_triple_syntax,
+            limits=limits,
         )
         if env.get("kind") != "select":
             raise ValueError("query_df expects a SELECT query")
@@ -620,7 +769,26 @@ class Graph:
         return json.loads(self._g.stats())
 
     def content_hash(self) -> str:
+        """The hash of the file's bytes (blake3-16, 32 hex digits).
+
+        A :meth:`LocalGraph.snapshot` with edits still answers with its base
+        file's hash: the edits are not bytes of any file. Use :meth:`view_id`
+        as a cache key.
+        """
         return self._g.content_hash()
+
+    def view_id(self) -> str:
+        """What identifies the graph this handle shows (32 hex digits): a
+        stable cache key.
+
+        For a file it is :meth:`content_hash`. For a :meth:`LocalGraph.snapshot`
+        with committed edits it is a hash of the base's content hash and the
+        edits, so it changes whenever an edit changes what a query sees, is the
+        same in every process that opens the same base and sees the same edits,
+        and is the base's own hash again once the edits cancel out. It is not
+        the hash of any file's bytes.
+        """
+        return self._g.view_id()
 
     def card(self) -> Optional[Dict[str, Any]]:
         """The embedded Dataset Card as a dict, or ``None`` if the file has
@@ -654,8 +822,407 @@ class Graph:
         legacy = [{"sparql": s} for s in card.get("example_queries", [])]
         return rich + legacy
 
+    # -- the graph as integers ------------------------------------------------
+
+    @property
+    def node_count(self) -> int:
+        """How many nodes the file numbers. Its own node ids are ``0..node_count``
+        (see :meth:`edges`, ``ids="dictionary"``)."""
+        return self._g.node_count
+
+    def edges(
+        self,
+        *,
+        predicate: Union[str, Sequence[str], None] = None,
+        graph: Union[str, Sequence[str], None] = None,
+        union_default_graph: bool = False,
+        with_predicate: bool = False,
+        ids: str = "dense",
+        limits: Optional[Mapping[str, float]] = None,
+    ) -> "EdgeSet":
+        """The edges as integer arrays, with no term decoded: every triple of
+        the graph whose object is a node (an IRI, a blank node or a quoted
+        triple, not a literal).
+
+        ``predicate``: one IRI or a list, to keep their edges only. ``graph``: a
+        named graph IRI or a list of them (merged); ``union_default_graph=True``:
+        the default graph merged with every named graph, as the same flag of
+        :meth:`query`. Neither: the default graph. ``with_predicate=True`` adds
+        a predicate id per edge (:meth:`predicate_terms` decodes them).
+
+        ``ids="dense"`` (default) numbers the nodes the edges touch ``0..n`` in
+        the order of the file's ids, and the result's ``nodes`` array maps them
+        back. ``ids="dictionary"`` keeps the file's own node ids (``0..node_count``,
+        which also counts literals and nodes these edges do not touch).
+
+        ``limits``: a dict with any of ``max_rows_held`` (edges buffered),
+        ``max_result_rows`` (edges in all), ``max_fetch_bytes`` (a lazy open's
+        range reads) and ``timeout`` (seconds); a call that runs past one raises
+        :class:`QueryBudgetError` (a ``ValueError``) naming it, and returns
+        nothing in part. The same keys, errors and behaviour as ``limits`` on
+        :meth:`query`.
+        """
+        kw = _edge_kwargs(predicate, graph, union_default_graph, limits)
+        before = self._fetch_mark()
+        raw = self._g.edges_raw(with_predicate=with_predicate, dense=_dense(ids), **kw)
+        return EdgeSet._from_raw(self, raw, ids, self._fetch_since(before))
+
+    def edge_chunks(
+        self,
+        chunk_edges: int = 1 << 20,
+        *,
+        predicate: Union[str, Sequence[str], None] = None,
+        graph: Union[str, Sequence[str], None] = None,
+        union_default_graph: bool = False,
+        with_predicate: bool = False,
+        ids: str = "dense",
+        limits: Optional[Mapping[str, float]] = None,
+    ) -> "EdgeChunks":
+        """The same edges in chunks, for a graph that should not be held whole:
+        iterate it for ``(src, dst)`` arrays (``(src, dst, pred)`` with
+        ``with_predicate``). Only a chunk is in memory. ``ids="dense"`` reads
+        the index twice (the node set first); ``.nodes`` is the map back.
+        ``limits`` as in :meth:`edges`: ``max_result_rows``, ``timeout`` and
+        ``max_fetch_bytes`` run over the whole read, ``max_rows_held`` bounds a
+        chunk.
+        """
+        kw = _edge_kwargs(predicate, graph, union_default_graph, limits)
+        stream = self._g.edge_stream(with_predicate=with_predicate, dense=_dense(ids), **kw)
+        return EdgeChunks(self, stream, chunk_edges, with_predicate, ids)
+
+    def csr(
+        self,
+        *,
+        predicate: Union[str, Sequence[str], None] = None,
+        graph: Union[str, Sequence[str], None] = None,
+        union_default_graph: bool = False,
+        direction: str = "out",
+        simple: bool = False,
+        ids: str = "dense",
+        limits: Optional[Mapping[str, float]] = None,
+    ) -> "Csr":
+        """The graph as a CSR: ``indptr`` (``n + 1`` offsets, 64-bit) and
+        ``indices``, built from the file's sorted index without a comparison
+        sort when it gives the rows in order (all predicates, or one). Several
+        predicates, a union or a file without the permutation fall back to a
+        linear counting sort; ``csr.rows_in_index_order`` says which happened.
+
+        ``direction="out"``: a row per source, its targets in ``indices``;
+        ``"in"``: a row per target. ``csr.transpose()`` gives the other from
+        memory. ``simple=True`` sorts each row and drops repeats (parallel edges
+        under different predicates, or one triple in several graphs). Arguments
+        otherwise as :meth:`edges`.
+        """
+        kw = _edge_kwargs(predicate, graph, union_default_graph, limits)
+        before = self._fetch_mark()
+        handle = self._g.csr_raw(dense=_dense(ids), direction=direction, simple=simple, **kw)
+        return Csr(self, handle, ids, self._fetch_since(before))
+
+    def query_edges(
+        self,
+        query: str,
+        *,
+        vars: Optional[Sequence[str]] = None,
+        nulls: str = "error",
+        ids: str = "dense",
+        reason: bool = False,
+        union_default_graph: bool = False,
+        limits: Optional[Mapping[str, float]] = None,
+    ) -> "QueryEdges":
+        """The columns of a SELECT as node-id arrays, with no term decoded:
+        ``g.query_edges("SELECT ?s ?o WHERE { ... }")``. ``vars`` picks and orders
+        the variables (default: all projected, in order); any number of columns.
+
+        A cell that is not a stored node (an unbound OPTIONAL, a literal, a value
+        BIND computed, a term the file uses only as a predicate) is handled as
+        ``nulls`` says: ``"error"`` (default) raises ``ValueError`` naming the row
+        and the variable; ``"keep"`` leaves :data:`NO_NODE` in the cell; ``"drop"``
+        leaves the row out. The answer is held whole: for a very large one use
+        :meth:`edges` or page the query.
+        """
+        before = self._fetch_mark()
+        raw = self._g.query_edges_raw(
+            query,
+            vars=list(vars or ()),
+            nulls=nulls,
+            dense=_dense(ids),
+            reason=reason,
+            union_default_graph=union_default_graph,
+            **_limit_kwargs(limits),
+        )
+        return QueryEdges(self, raw, ids, self._fetch_since(before))
+
+    def node_terms(self, ids: Any, *, nodes: Any = None, limits: Optional[Mapping[str, float]] = None) -> List[Optional[str]]:
+        """The terms (N-Triples tokens: ``<iri>``, ``_:b0``, ``"lit"``) of these
+        node ids, in order; ``None`` for an id the file does not have. Only
+        the dictionary chunks the ids fall in are read, in batches, which on a
+        remote file is a few requests for a top-k result.
+
+        ``ids`` are the file's ids, or dense ids when ``nodes`` (the ``nodes``
+        array of the result they came from) is given.
+        """
+        arr = _ids_bytes(ids, nodes)
+        lim = _limit_kwargs(limits)
+        return self._g.node_terms(
+            arr, max_fetch_bytes=lim.get("max_fetch_bytes"), timeout=lim.get("timeout")
+        )
+
+    def predicate_terms(self, ids: Any) -> List[Optional[str]]:
+        """The predicate tokens of these predicate ids (the ``pred`` column of
+        ``edges(with_predicate=True)``; ids are 1-based)."""
+        return self._g.predicate_terms(_ids_bytes(ids, None))
+
+    def _fetch_mark(self) -> Tuple[int, int]:
+        s = self.stats()
+        return s["bytes"], s["requests"]
+
+    def _fetch_since(self, mark: Tuple[int, int]) -> Dict[str, int]:
+        s = self.stats()
+        return {"bytes": s["bytes"] - mark[0], "requests": s["requests"] - mark[1]}
+
     def __repr__(self) -> str:
         return f"<rete_graph.Graph source={self.source!r} quads={self.quads}>"
+
+
+# -- the graph as integers: results ----------------------------------------
+
+#: The id a null cell holds under ``nulls="keep"``: no node has it.
+NO_NODE = 0xFFFFFFFF
+
+_EDGE_IDS = ("dense", "dictionary")
+_LIMIT_KEYS = ("max_rows_held", "max_fetch_bytes", "max_result_rows", "timeout")
+
+
+def _dense(ids: str) -> bool:
+    if ids not in _EDGE_IDS:
+        raise ValueError(f'ids must be "dense" or "dictionary", not {ids!r}')
+    return ids == "dense"
+
+
+def _as_list(value: Union[str, Sequence[str], None]) -> Optional[List[str]]:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return [value]
+    return list(value)
+
+
+def _limit_kwargs(limits: Optional[Mapping[str, float]]) -> Dict[str, Any]:
+    if not limits:
+        return {}
+    unknown = set(limits) - set(_LIMIT_KEYS)
+    if unknown:
+        raise ValueError(f"unknown limits {sorted(unknown)}; known: {list(_LIMIT_KEYS)}")
+    return dict(limits)
+
+
+def _edge_kwargs(predicate, graph, union_default_graph, limits) -> Dict[str, Any]:
+    return dict(
+        predicates=_as_list(predicate) or [],
+        graph=_as_list(graph),
+        union_default_graph=union_default_graph,
+        **_limit_kwargs(limits),
+    )
+
+
+def _array(buf: Optional[bytes], width: int = 4):
+    """A read-only array over the bytes the engine wrote: a numpy array when
+    numpy is installed (no copy), else a ``memoryview`` of unsigned integers."""
+    if buf is None:
+        return None
+    try:
+        import numpy
+    except ImportError:
+        if sys.byteorder != "little":  # pragma: no cover - big-endian hosts
+            import array
+
+            a = array.array("I" if width == 4 else "Q")
+            a.frombytes(buf)
+            a.byteswap()
+            return memoryview(a)
+        return memoryview(buf).cast("I" if width == 4 else "Q")
+    return numpy.frombuffer(buf, dtype="<u4" if width == 4 else "<u8")
+
+
+def _ids_bytes(ids: Any, nodes: Any) -> bytes:
+    """Ids (a numpy array, an array/memoryview or any iterable of ints) as
+    little-endian ``u32`` bytes, mapped through ``nodes`` (dense -> file id)."""
+    try:
+        import numpy
+    except ImportError:
+        numpy = None
+    if numpy is not None:
+        a = numpy.asarray(ids)
+        if a.size and a.dtype.kind not in "ui":
+            raise TypeError("ids must be integers")
+        if nodes is not None:
+            a = numpy.asarray(nodes)[a.astype("int64", copy=False)]
+        return numpy.ascontiguousarray(a, dtype="<u4").tobytes()
+    import array
+
+    seq = [int(i) for i in ids]
+    if nodes is not None:
+        seq = [int(nodes[i]) for i in seq]
+    a = array.array("I", seq)
+    if sys.byteorder != "little":  # pragma: no cover
+        a.byteswap()
+    return a.tobytes()
+
+
+class _Arrays:
+    """What the three results share: the arrays as numpy views (or memoryviews
+    without numpy), the fetch counters of the call, and the decoding helpers."""
+
+    _g: "Graph"
+    nodes: Any
+    ids: str
+    #: ``{"bytes": N, "requests": N}`` physically fetched by the call (zero for
+    #: a file opened in memory or from a local path read whole).
+    fetched: Dict[str, int]
+
+    def terms(self, ids: Any) -> List[Optional[str]]:
+        """The terms of these ids of this result's numbering (dense ids when the
+        result is dense, the file's ids otherwise); ``None`` for an unknown id."""
+        return self._g.node_terms(ids, nodes=self.nodes if self.ids == "dense" else None)
+
+
+class EdgeSet(_Arrays):
+    """Edges as integer arrays (see :meth:`Graph.edges`).
+
+    ``src``, ``dst`` (and ``pred`` with ``with_predicate``) are equal-length
+    arrays of unsigned 32-bit integers, read-only views over the bytes the
+    engine wrote. ``nodes[i]`` is the file's node id of dense id ``i`` (``None``
+    for ``ids="dictionary"``); ``node_count`` is how many nodes the ids range
+    over. ``missing_predicates`` lists requested predicates the file does not
+    have. ``sorted_by_source`` is true when the edges come in source order.
+    """
+
+    def __init__(self, g, src, dst, pred, nodes, node_count, missing, sorted_by_source, ids, fetched):
+        self._g = g
+        self.src, self.dst, self.pred, self.nodes = src, dst, pred, nodes
+        self.node_count = node_count
+        self.missing_predicates = missing
+        self.sorted_by_source = sorted_by_source
+        self.ids = ids
+        self.fetched = fetched
+
+    @classmethod
+    def _from_raw(cls, g, raw, ids, fetched):
+        src, dst, pred, nodes, node_count, missing, sorted_by_source = raw
+        return cls(g, _array(src), _array(dst), _array(pred), _array(nodes), node_count,
+                   missing, sorted_by_source, ids, fetched)
+
+    def __len__(self) -> int:
+        return len(self.src)
+
+    def to_arrow(self):
+        """A ``pyarrow.Table`` of the columns ``src``, ``dst`` (and ``pred``),
+        zero-copy over the same bytes (needs ``pyarrow`` and ``numpy``)."""
+        import pyarrow
+
+        cols = {"src": pyarrow.array(self.src), "dst": pyarrow.array(self.dst)}
+        if self.pred is not None:
+            cols["pred"] = pyarrow.array(self.pred)
+        return pyarrow.table(cols)
+
+    def __repr__(self) -> str:
+        return f"<rete_graph.EdgeSet {len(self)} edges, {self.node_count} nodes, ids={self.ids!r}>"
+
+
+class EdgeChunks(_Arrays):
+    """A chunked read of the edges (see :meth:`Graph.edge_chunks`): iterate it
+    for ``(src, dst)`` or ``(src, dst, pred)`` array tuples. ``nodes`` (dense
+    numbering) and ``node_count`` are known from the start."""
+
+    def __init__(self, g, stream, chunk_edges, with_predicate, ids):
+        self._g = g
+        self._stream = stream
+        self._chunk = max(1, int(chunk_edges))
+        self._with_predicate = with_predicate
+        self.ids = ids
+        self.nodes = _array(stream.nodes())
+        self.node_count = stream.node_count
+        self.missing_predicates = stream.missing_predicates
+        self.fetched: Dict[str, int] = {"bytes": 0, "requests": 0}
+
+    def __iter__(self) -> Iterator[Tuple[Any, ...]]:
+        while True:
+            before = self._g._fetch_mark()
+            raw = self._stream.next_chunk(self._chunk)
+            delta = self._g._fetch_since(before)
+            self.fetched["bytes"] += delta["bytes"]
+            self.fetched["requests"] += delta["requests"]
+            if raw is None:
+                return
+            src, dst, pred = raw
+            if self._with_predicate:
+                yield _array(src), _array(dst), _array(pred)
+            else:
+                yield _array(src), _array(dst)
+
+
+class Csr(_Arrays):
+    """A graph in compressed sparse row form (see :meth:`Graph.csr`): the
+    neighbours of node ``i`` are ``indices[indptr[i]:indptr[i + 1]]``.
+    ``indptr`` is 64-bit (more than 2**32 edges are possible), ``indices`` 32-bit."""
+
+    def __init__(self, g, handle, ids, fetched):
+        self._g = g
+        self._h = handle
+        self.ids = ids
+        self.fetched = fetched
+        self.indptr = _array(handle.indptr(), 8)
+        self.indices = _array(handle.indices())
+        self.nodes = _array(handle.nodes())
+        self.node_count = handle.node_count
+        self.direction = handle.direction
+        self.rows_in_index_order = handle.rows_in_index_order
+        self.missing_predicates = handle.missing_predicates
+
+    def transpose(self) -> "Csr":
+        """The same graph with its rows the other way round (``"out"`` <->
+        ``"in"``), from memory: the file is not read again."""
+        return Csr(self._g, self._h.transpose(), self.ids, {"bytes": 0, "requests": 0})
+
+    def __len__(self) -> int:
+        return len(self.indices)
+
+    def __repr__(self) -> str:
+        return (f"<rete_graph.Csr {self.node_count} nodes, {len(self)} edges, "
+                f"direction={self.direction!r}, ids={self.ids!r}>")
+
+
+class QueryEdges(_Arrays):
+    """The columns of a SELECT as node ids (see :meth:`Graph.query_edges`):
+    ``vars`` names them, ``columns`` holds the arrays in that order, and
+    ``result["s"]`` is one by name. ``query_rows`` counts the query's rows and
+    ``nulls`` the null cells kept (``nulls="keep"``) or rows dropped
+    (``nulls="drop"``)."""
+
+    def __init__(self, g, raw, ids, fetched):
+        vars_, cols, nodes, node_count, query_rows, nulls = raw
+        self._g = g
+        self.vars = list(vars_)
+        self.columns = [_array(c) for c in cols]
+        self.nodes = _array(nodes)
+        self.node_count = node_count
+        self.query_rows = query_rows
+        self.nulls = nulls
+        self.ids = ids
+        self.fetched = fetched
+
+    def __getitem__(self, var: str):
+        return self.columns[self.vars.index(var.lstrip("?$"))]
+
+    def __len__(self) -> int:
+        return len(self.columns[0]) if self.columns else 0
+
+    def to_arrow(self):
+        """A ``pyarrow.Table`` with one column per variable (needs ``pyarrow``
+        and ``numpy``)."""
+        import pyarrow
+
+        return pyarrow.table({v: pyarrow.array(c) for v, c in zip(self.vars, self.columns)})
 
 
 class _XhrRangeReader:
@@ -756,6 +1323,233 @@ def open(
     return Graph(_rete.open_path(path), path)
 
 
+class UpdateReceipt(NamedTuple):
+    """What one committed :meth:`LocalGraph.update` changed.
+
+    A request's operations run in order, so a quad inserted and then deleted by
+    the same request counts once in each.
+    """
+
+    inserted: int
+    deleted: int
+
+    @property
+    def changes(self) -> int:
+        """``inserted + deleted``."""
+        return self.inserted + self.deleted
+
+
+class LocalGraph:
+    """A local ``.rete`` you can edit with SPARQL Update, without changing it.
+
+    The base file is never modified. Edits live in an adjacent SQLite database
+    (``<file>.sqlite``) pinned to the base's content hash; the CLI
+    (``rete local``), Rust programs and other Python processes edit the same
+    base through the same sidecar, and no committed update is lost. One
+    :meth:`update` call is one transaction. Every read sees the latest
+    committed state at the moment of the call.
+
+    The graph is not loaded: a query reads the base as :func:`open` reads a
+    file (lazily above 1 MiB) with the committed edits laid over it, and only
+    the edits are held in memory (about 0.5 KiB per edited quad). A sidecar
+    holds at most ``RETE_LOCAL_MAX_EDITS`` edited quads (default 2,000,000);
+    past that, queries and updates that add edits are refused, and
+    :meth:`export` still compiles them into a new file to edit instead.
+    Needs a local filesystem with file locking (not a network share), and is
+    not available in Pyodide.
+
+    Errors: a malformed or failing update is a ``ValueError`` (nothing is
+    committed); a busy database is :class:`BusyError`; more edited quads than
+    the limit allows is :class:`EditLimitError`; anything else (a replaced
+    base, I/O) is a ``RuntimeError``. Both are ``RuntimeError`` subclasses.
+    """
+
+    def __init__(self, path: Union[str, "os.PathLike[str]"]):
+        if not hasattr(_rete, "LocalGraph"):
+            raise ImportError(
+                "local editing needs SQLite file locking, which this build "
+                "does not have (Pyodide/browser); use a native rete-graph wheel"
+            )
+        self._l = _rete.LocalGraph(os.fspath(path))
+        self.source = self._l.path
+        self._warnings: List[Dict[str, Any]] = []
+
+    def update(self, sparql: str, *, quoted_triple_syntax: str = "") -> UpdateReceipt:
+        """Commit one SPARQL Update request (all its operations, or none).
+
+        ``<< s p o >>``, ``~ r`` and ``{| … |}`` are SPARQL 1.2 reifiers unless
+        ``quoted_triple_syntax="rdf-star"`` (or the text starts ``VERSION "1.1"``).
+        """
+        return UpdateReceipt(
+            *self._l.update(sparql, quoted_triple_syntax=quoted_triple_syntax)
+        )
+
+    def snapshot(self) -> Graph:
+        """An ordinary read-only :class:`Graph` pinned at the latest committed
+        state: later updates, by anyone, do not change it."""
+        return Graph(self._l.snapshot(), f"{self.source} (local snapshot)")
+
+    def query(
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
+    ) -> Union[List[Row], bool, List[Triple]]:
+        """Like :meth:`Graph.query`, on a fresh snapshot of the edited state."""
+        g = self.snapshot()
+        try:
+            return g.query(
+                query,
+                reason=reason,
+                union_default_graph=union_default_graph,
+                quoted_triple_syntax=quoted_triple_syntax,
+                limits=limits,
+            )
+        finally:
+            self._warnings = g.last_warnings()
+
+    def query_raw(
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
+    ) -> Dict[str, Any]:
+        """Like :meth:`Graph.query_raw`, on a fresh snapshot."""
+        g = self.snapshot()
+        try:
+            return g.query_raw(
+                query,
+                reason=reason,
+                union_default_graph=union_default_graph,
+                quoted_triple_syntax=quoted_triple_syntax,
+                limits=limits,
+            )
+        finally:
+            self._warnings = g.last_warnings()
+
+    def query_df(
+        self,
+        query: str,
+        *,
+        reason: bool = False,
+        union_default_graph: bool = False,
+        quoted_triple_syntax: str = "",
+        limits: Optional[Mapping[str, float]] = None,
+    ):
+        """Like :meth:`Graph.query_df`, on a fresh snapshot."""
+        g = self.snapshot()
+        try:
+            return g.query_df(
+                query,
+                reason=reason,
+                union_default_graph=union_default_graph,
+                quoted_triple_syntax=quoted_triple_syntax,
+                limits=limits,
+            )
+        finally:
+            self._warnings = g.last_warnings()
+
+    def last_warnings(self) -> List[Dict[str, Any]]:
+        """Diagnostics from the most recent query (see :meth:`Graph.last_warnings`)."""
+        return [dict(w) for w in self._warnings]
+
+    def export(self, path: Union[str, "os.PathLike[str]"]) -> str:
+        """Write the latest committed state to a new standalone ``.rete`` file
+        that :func:`open` reads. Refuses to overwrite an existing path."""
+        path = os.fspath(path)
+        self._l.export(path)
+        return path
+
+    def __repr__(self) -> str:
+        return f"<rete LocalGraph {self.source!r}>"
+
+
+def open_local(path: Union[str, "os.PathLike[str]"]) -> LocalGraph:
+    """Open a local ``.rete`` for editing with SPARQL Update (see :class:`LocalGraph`)."""
+    return LocalGraph(path)
+@dataclass
+class Federation:
+    """The outcome of :func:`federate`."""
+
+    #: The merged result, shaped like :meth:`Graph.query`.
+    result: Union[List[Row], bool, List[Triple]]
+    #: One dict per source, in order: ``name``, ``pruned``, ``contributed`` and
+    #: ``routingError`` (``None`` unless routing could not read its predicates).
+    sources: List[Dict[str, Any]]
+
+
+def federate(
+    sources: "List[Union[Graph, str, os.PathLike[str]]]",
+    query: str,
+    *,
+    route: bool = True,
+    disjoint: bool = False,
+    union_default_graph: bool = False,
+    quoted_triple_syntax: str = "",
+    limits: Optional[Mapping[str, float]] = None,
+) -> Federation:
+    """Run one SPARQL query over several graphs and merge the results.
+
+    Each source is an open :class:`Graph` or anything :func:`open` takes (a path
+    or ``http(s)://`` URL, both opened lazily). **Every source is opened up front
+    and kept for the whole call** (the ``rete federate`` command opens one at a
+    time): all of them are resident together, each with its handle and the
+    caches its query faults in, and a graph built from bytes
+    (:func:`build`) is whole in memory. For many or large sources, run the
+    command line instead, or federate a few at a time yourself.
+
+    A SELECT is a bag, like the query on one file: a row a source returns twice
+    is two rows, and with one source the answer is exactly :meth:`Graph.query`'s.
+    The same row from *different* sources counts once under ``DISTINCT`` (or
+    ``REDUCED``); with ``disjoint=True`` the sources' rows are simply added; by
+    default its count is the largest over the sources, which is what overlapping
+    copies of one graph give (a triple stored in two files is not answered
+    twice). ASK is true if any source says so, CONSTRUCT triples are unioned
+    (a set). There are no joins across sources.
+
+    ``route=True`` skips a source whose predicates (read from its summary)
+    cannot match the query's.
+
+    Over two or more sources, ``ORDER BY``, ``OFFSET`` and ``LIMIT`` apply to the
+    merged rows, and ``COUNT``, ``SUM``, ``MIN`` and ``MAX`` merge across
+    sources. ``COUNT`` and ``SUM`` only with ``disjoint=True`` (no triple is
+    stored in two sources); otherwise a triple held twice would count twice.
+    What cannot merge (``AVG``, ``GROUP_CONCAT``, ``HAVING``, an ``ORDER BY`` on
+    an expression) raises :class:`ValueError`, naming why. A failing source
+    raises :class:`RuntimeError`; no partial result is returned.
+
+    ``union_default_graph`` and ``quoted_triple_syntax`` are passed to every
+    source, as for :meth:`Graph.query`. ``limits`` bounds the federation as a
+    whole (see :meth:`Graph.query`): the time is one deadline from the start,
+    ``max_fetch_bytes`` is one budget that each source spends from what the
+    earlier ones left (the bytes of opening a source count too, but a source is
+    already open when you pass it, so those are not charged here),
+    ``max_rows_held`` bounds each source's working rows and the merged rows,
+    ``max_result_rows`` bounds the merged result. A spent budget raises
+    :class:`QueryBudgetError` with nothing in part.
+    """
+    graphs = [s if isinstance(s, Graph) else open(s) for s in sources]
+    env = json.loads(
+        _rete.federate(
+            [g._g for g in graphs],
+            [g.source for g in graphs],
+            query,
+            route=route,
+            disjoint=disjoint,
+            union_default_graph=union_default_graph,
+            quoted_triple_syntax=quoted_triple_syntax,
+            **_limit_kwargs(limits),
+        )
+    )
+    return Federation(_decode(env), env["federation"]["sources"])
+
+
 # rdflib Datasets label their default graph with this IRI; when serialized to
 # N-Quads it must not become a named graph in the .rete file.
 _RDFLIB_DEFAULT_GRAPH = "<urn:x-rdflib:default>"
@@ -814,7 +1608,25 @@ def verify(image: bytes) -> bool:
     return _rete.verify_image(bytes(image))
 
 
-def build(source: Any, format: str = "nt", *, quoted_triple_syntax: str = "rdf-star") -> bytes:
+def _surface(source: Any, fmt: str, quoted_triple_syntax: Optional[str]) -> str:
+    """The value to hand the engine for ``quoted_triple_syntax``. Not given means
+    the default, RDF 1.2 (``""``); and then a Turtle/TriG source that uses
+    ``<< s p o >>`` with no ``VERSION`` directive earns a :class:`UserWarning`,
+    because the same bytes mean a quoted triple to RDF-star."""
+    if quoted_triple_syntax is not None:
+        return quoted_triple_syntax
+    if fmt in ("ttl", "trig") and isinstance(source, (str, bytes)):
+        note = _rete.reifier_notice(source)
+        if note:
+            warnings.warn(
+                f"{note}: pass quoted_triple_syntax='rdf-star'.",
+                UserWarning,
+                stacklevel=3,
+            )
+    return ""
+
+
+def build(source: Any, format: str = "nt", *, quoted_triple_syntax: Optional[str] = None) -> bytes:
     """Build a complete ``.rete`` file image, ready for :func:`open`.
 
     ``source`` is either RDF **text** (``format`` = ``"nt"``, ``"nq"`` —
@@ -825,14 +1637,15 @@ def build(source: Any, format: str = "nt", *, quoted_triple_syntax: str = "rdf-s
 
     ``quoted_triple_syntax`` decides what Turtle/TriG ``<< s p o >>`` means,
     with the values and default of ``rete build --quoted-triple-syntax``:
-    ``"rdf-star"`` (default) reads it as a quoted triple, exactly as every
-    earlier release did; ``"rdf12"`` reads RDF 1.2 — ``<<( s p o )>>`` is a
-    triple term, ``<< s p o >>`` a reifier, ``{| … |}`` an annotation. The
-    same bytes are two different graphs under the two, so it is chosen, not
-    detected. N-Triples, N-Quads and RDF/XML ignore it (their reader takes
-    both spellings). Reading RDF 1.2 Turtle as ``"rdf-star"`` is an error that
-    names ``"rdf12"``. (The Pyodide wheel has no RDF 1.2 Turtle reader and
-    refuses ``"rdf12"`` for Turtle/TriG by name.)
+    ``"rdf12"`` (default) reads RDF 1.2 — ``<<( s p o )>>`` is a triple term,
+    ``<< s p o >>`` a reifier, ``{| … |}`` an annotation; ``"rdf-star"`` reads
+    ``<< s p o >>`` as a quoted triple, which is what releases before 0.8 did
+    by default. The same bytes are two different graphs under the two, so a
+    Turtle/TriG source that uses ``<< s p o >>`` with no ``VERSION "1.2"`` and
+    no explicit ``quoted_triple_syntax`` raises a :class:`UserWarning`.
+    N-Triples, N-Quads and RDF/XML ignore it (their reader takes both
+    spellings). (The Pyodide wheel has no RDF 1.2 Turtle reader: it reads plain
+    Turtle/TriG and refuses ``<<``, ``{|`` and the rest by name.)
 
     This is the one-shot path with defaults. For step-by-step configuration —
     a Dataset Card, pyramid options, the full-text index — use :class:`Builder`.
@@ -840,7 +1653,7 @@ def build(source: Any, format: str = "nt", *, quoted_triple_syntax: str = "rdf-s
     compresses harder, and never holds the whole graph in memory.
     """
     text, fmt = _as_text_source(source, format)
-    return _rete.build(text, fmt, quoted_triple_syntax)
+    return _rete.build(text, fmt, _surface(text, fmt, quoted_triple_syntax))
 
 
 _FORMAT_BY_SUFFIX = {
@@ -909,7 +1722,7 @@ class Builder:
         source: Any,
         format: str = "nt",
         *,
-        quoted_triple_syntax: str = "rdf-star",
+        quoted_triple_syntax: Optional[str] = None,
         name: Optional[str] = None,
     ) -> "Builder":
         """Queue RDF text (``"nt"``/``"nq"``/``"ttl"``/``"trig"``/``"rdfxml"``),
@@ -920,8 +1733,9 @@ class Builder:
         :func:`build`. ``name`` is how the build record names this input
         (a file name, never a path); without it the record says ``string`` or
         ``bytes``."""
+        text, fmt = _as_text_source(source, format)
         self._sources.append(
-            (*_as_text_source(source, format), quoted_triple_syntax, name)
+            (text, fmt, _surface(text, fmt, quoted_triple_syntax), name)
         )
         self._invalidate()
         return self
@@ -931,7 +1745,7 @@ class Builder:
         path: Union[str, "os.PathLike[str]"],
         format: Optional[str] = None,
         *,
-        quoted_triple_syntax: str = "rdf-star",
+        quoted_triple_syntax: Optional[str] = None,
     ) -> "Builder":
         """Queue an RDF file; the format is inferred from the suffix
         (``.nt``, ``.nq``, ``.ttl``, ``.trig``, ``.rdf``/``.owl``/``.xml``,
@@ -947,10 +1761,13 @@ class Builder:
             )
         if fmt == "jelly":  # binary: the file's bytes, not text
             with io.open(fspath, "rb") as fb:
-                self._sources.append((fb.read(), fmt, quoted_triple_syntax, name))
+                self._sources.append((fb.read(), fmt, quoted_triple_syntax or "", name))
         else:
             with io.open(fspath, "r", encoding="utf-8") as fh:
-                self._sources.append((fh.read(), fmt, quoted_triple_syntax, name))
+                text = fh.read()
+                self._sources.append(
+                    (text, fmt, _surface(text, fmt, quoted_triple_syntax), name)
+                )
         self._invalidate()
         return self
 

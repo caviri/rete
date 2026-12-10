@@ -443,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "docgen"
-version = "0.7.11"
+version = "0.8.0"
 dependencies = [
  "pulldown-cmark",
 ]
@@ -469,6 +469,18 @@ dependencies = [
  "libc",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "fallible-iterator"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
+
+[[package]]
+name = "fallible-streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
 name = "fastrand"
@@ -773,6 +785,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
+name = "libsqlite3-sys"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "vcpkg",
+]
+
+[[package]]
 name = "libyaml-rs"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -913,15 +936,15 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
 name = "oxigraph"
-version = "0.5.8"
+version = "0.5.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4ee83ce0422e6dce39a325810a9c66af71577a0a6fb5d887764bf3ae6304667"
+checksum = "9b993c12c391a7733c93171f9d07fbd80e4b99060ce3e4c76e0875cb3e63d0a8"
 dependencies = [
  "dashmap",
  "getrandom 0.3.4",
  "libc",
  "oxiri",
- "oxrdf 0.3.3",
+ "oxrdf 0.3.5",
  "oxrdfio",
  "oxsdatatypes",
  "rand 0.9.4",
@@ -929,7 +952,7 @@ dependencies = [
  "siphasher",
  "sparesults",
  "spareval",
- "spargebra 0.4.6",
+ "spargebra 0.4.8",
  "thiserror",
 ]
 
@@ -950,13 +973,13 @@ checksum = "54b4ed3a7192fa19f5f48f99871f2755047fabefd7f222f12a1df1773796a102"
 
 [[package]]
 name = "oxjsonld"
-version = "0.2.5"
+version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6e1380a504a8571763f13b8bcad629ff90d0300d47d8a519f3c6c599625840e"
+checksum = "f1554d73123a75723a4e0a4d400a3fb19ca09673563a2557090267729622fcb2"
 dependencies = [
  "json-event-parser",
  "oxiri",
- "oxrdf 0.3.3",
+ "oxrdf 0.3.5",
  "ryu-js",
  "thiserror",
 ]
@@ -975,9 +998,9 @@ dependencies = [
 
 [[package]]
 name = "oxrdf"
-version = "0.3.3"
+version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0afd5c28e4a399c57ee2bc3accd40c7b671fdc7b6537499f14e95b265af7d7e0"
+checksum = "08037a3c3cf580d065caec6a864cf97f51be219862d95c691a48c7543406d675"
 dependencies = [
  "hex",
  "oxilangtag",
@@ -990,14 +1013,14 @@ dependencies = [
 
 [[package]]
 name = "oxrdfio"
-version = "0.2.5"
+version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "696223589ecbcab06b1a5df9b527dc25b0c656160cca38752fdb3878a5d3dd03"
+checksum = "e8e92599fc40510b01a1fa55548dffcc7160dde5cf1776e14b150a5cbcc607b4"
 dependencies = [
  "oxjsonld",
- "oxrdf 0.3.3",
- "oxrdfxml 0.2.3",
- "oxttl 0.2.3",
+ "oxrdf 0.3.5",
+ "oxrdfxml 0.2.5",
+ "oxttl 0.2.5",
  "thiserror",
 ]
 
@@ -1016,22 +1039,22 @@ dependencies = [
 
 [[package]]
 name = "oxrdfxml"
-version = "0.2.3"
+version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd5516ae083d09bc57ec65ed5ee97701481725de6ffaa83d968ab42a96157ba1"
+checksum = "b69a81d41e2ee7d0d296980e6e44d3d2282f558cd82a8b3b4988c2eb06a6e07d"
 dependencies = [
  "oxilangtag",
  "oxiri",
- "oxrdf 0.3.3",
+ "oxrdf 0.3.5",
  "quick-xml",
  "thiserror",
 ]
 
 [[package]]
 name = "oxsdatatypes"
-version = "0.2.2"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06fa874d87eae638daae9b4e3198864fe2cce68589f227c0b2cf5b62b1530516"
+checksum = "034779b2d182d5069cd28b1f921ba334cad708ab1340db9776312464b6874b78"
 dependencies = [
  "thiserror",
 ]
@@ -1051,14 +1074,14 @@ dependencies = [
 
 [[package]]
 name = "oxttl"
-version = "0.2.3"
+version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f03fd471bd54c23d76631c0a2677aa4bb308d905f6e491ee35dcb0732b7c5c6c"
+checksum = "c2f5a5c0e82734bb66c9e2a82839bafca5cc129531c51b92f428a4f43405793d"
 dependencies = [
  "memchr",
  "oxilangtag",
  "oxiri",
- "oxrdf 0.3.3",
+ "oxrdf 0.3.5",
  "thiserror",
 ]
 
@@ -1391,7 +1414,7 @@ dependencies = [
 
 [[package]]
 name = "rete-cli"
-version = "0.7.11"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -1404,9 +1427,11 @@ dependencies = [
  "oxttl 0.1.8",
  "predicates",
  "rete-core",
+ "rusqlite",
  "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "spargebra 0.3.5",
  "tempfile",
  "thiserror",
@@ -1418,20 +1443,24 @@ dependencies = [
 
 [[package]]
 name = "rete-core"
-version = "0.7.11"
+version = "0.8.0"
 dependencies = [
  "blake3",
  "getrandom 0.2.17",
  "getrandom 0.3.4",
  "md-5",
+ "oxilangtag",
  "oxiri",
  "oxjsonld",
  "oxrdf 0.2.4",
- "oxrdf 0.3.3",
+ "oxrdf 0.3.5",
  "oxrdfxml 0.1.7",
+ "oxrdfxml 0.2.5",
  "oxttl 0.1.8",
- "oxttl 0.2.3",
+ "oxttl 0.2.5",
+ "peg",
  "proptest",
+ "rand 0.8.6",
  "rayon",
  "regex",
  "regex-lite",
@@ -1441,6 +1470,7 @@ dependencies = [
  "sha1",
  "sha2",
  "spargebra 0.3.5",
+ "spargebra 0.4.8",
  "thiserror",
  "ureq",
  "yaml_serde",
@@ -1449,14 +1479,14 @@ dependencies = [
 
 [[package]]
 name = "rete-graph"
-version = "0.7.11"
+version = "0.8.0"
 dependencies = [
  "rete-core",
 ]
 
 [[package]]
 name = "rete-wasm"
-version = "0.7.11"
+version = "0.8.0"
 dependencies = [
  "js-sys",
  "rete-core",
@@ -1486,6 +1516,19 @@ name = "roff"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "323c417e1d9665a65b263ec744ba09030cfb277e9daa0b018a4ab62e57bc8189"
+
+[[package]]
+name = "rusqlite"
+version = "0.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
+dependencies = [
+ "bitflags",
+ "fallible-iterator",
+ "fallible-streaming-iterator",
+ "libsqlite3-sys",
+ "smallvec",
+]
 
 [[package]]
 name = "rustc-hash"
@@ -1627,9 +1670,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.150"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8014e44b4736ed0538adeecded0fce2a272f22dc9578a7eb6b2d9993c74cfb9"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -1692,28 +1735,28 @@ checksum = "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03"
 
 [[package]]
 name = "sparesults"
-version = "0.3.3"
+version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e13362decdcbeb3fefadff1631238c835c112027221e83d217cc5779f5a81c2"
+checksum = "dd0fd25bd7e7eb2af56a45bc65ca768a246a50163db9215fc26da002135f6ece"
 dependencies = [
  "json-event-parser",
  "memchr",
- "oxrdf 0.3.3",
+ "oxrdf 0.3.5",
  "quick-xml",
  "thiserror",
 ]
 
 [[package]]
 name = "spareval"
-version = "0.2.6"
+version = "0.2.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c8eab80b96dc836e4cf8fda72daa67ccc0244dc5303be5d4566e8fd04adbdde5"
+checksum = "072b1b44c9003e54a7b0817b65ce156d94ab46250dcefe0f24a9b3cc4020c1c6"
 dependencies = [
  "hex",
  "json-event-parser",
  "md-5",
  "oxiri",
- "oxrdf 0.3.3",
+ "oxrdf 0.3.5",
  "oxsdatatypes",
  "rand 0.9.4",
  "regex",
@@ -1721,7 +1764,7 @@ dependencies = [
  "sha1",
  "sha2",
  "sparesults",
- "spargebra 0.4.6",
+ "spargebra 0.4.8",
  "sparopt",
  "thiserror",
 ]
@@ -1742,13 +1785,13 @@ dependencies = [
 
 [[package]]
 name = "spargebra"
-version = "0.4.6"
+version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46715eb957d1fe960cbbc0b713da8f78e2cb19df315b48fb09c9467a1c84f656"
+checksum = "43d5fd4ba16eea5586aa54227ca2c0a394794a0f82e39c6c98a57cc6877f0230"
 dependencies = [
  "oxilangtag",
  "oxiri",
- "oxrdf 0.3.3",
+ "oxrdf 0.3.5",
  "peg",
  "rand 0.9.4",
  "thiserror",
@@ -1756,13 +1799,13 @@ dependencies = [
 
 [[package]]
 name = "sparopt"
-version = "0.3.6"
+version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aed7a854b8ea67618f8ce69aabb0e904d7704226060e9d5a2930eb3136c3fa3b"
+checksum = "8c1d1327a49bef5f6f294a2ddcf01635c5449a0654e9a35d3f50d7a45e4ecc78"
 dependencies = [
- "oxrdf 0.3.3",
+ "oxrdf 0.3.5",
  "rand 0.9.4",
- "spargebra 0.4.6",
+ "spargebra 0.4.8",
 ]
 
 [[package]]
@@ -1960,6 +2003,12 @@ name = "utf8parse"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
+
+[[package]]
+name = "vcpkg"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "version_check"

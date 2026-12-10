@@ -1151,11 +1151,12 @@ const TEMPLATES: &[Template] = &[
     // --- Statements about statements (RDF-star) ---
     //
     // Emitted only for a dataset whose own statements were seen to quote
-    // other statements, and written in the RDF-star surface `<< s p o >>`,
-    // which is what the SPARQL parser accepts (`docs/sparql.md#rdf-star`).
-    // The RDF 1.2 spelling `<<( s p o )>>` is an EXPORT surface, not a query
-    // one, and a body written in it would not parse — the worst thing a card
-    // can carry.
+    // other statements, and written in the RDF-star surface `<< s p o >>`
+    // under an explicit `VERSION "1.1"`: by default `<< s p o >>` in a query is
+    // a SPARQL 1.2 reifier, which is not what such a file holds (a quoted
+    // triple as a subject), and the declaration says so in the query itself,
+    // wherever it is run. Every engine drops a `VERSION` line, including the
+    // frozen ones, and `<<( s p o )>>` is only read by 0.8 and later.
     //
     // None of these has a `named_body`: the profile they are instantiated from
     // is derived from the default graph, so on a named-graph-only file the
@@ -1170,7 +1171,7 @@ const TEMPLATES: &[Template] = &[
         // object, so one row shows both the assertion and what qualifies it.
         // The annotation predicate is pinned rather than left a variable so
         // the scan routes on a predicate instead of walking the whole index.
-        body: "SELECT ?s ?p ?o ?value WHERE { << ?s ?p ?o >> {{ANNOTATION_PRED}} ?value } LIMIT 25",
+        body: "VERSION \"1.1\" SELECT ?s ?p ?o ?value WHERE { << ?s ?p ?o >> {{ANNOTATION_PRED}} ?value } LIMIT 25",
         named_body: None,
         mixed_body: None,
         tier: Tier::Index,
@@ -1192,7 +1193,7 @@ const TEMPLATES: &[Template] = &[
         // The annotation schema: the `ov-pred-hist` of the star layer. The
         // annotation predicate is a variable here on purpose — that IS the
         // question — so the gate is the pure "such statements exist" bool.
-        body: "SELECT ?about (COUNT(*) AS ?n) WHERE { << ?s ?p ?o >> ?about ?value } GROUP BY ?about ORDER BY DESC(?n) LIMIT 50",
+        body: "VERSION \"1.1\" SELECT ?about (COUNT(*) AS ?n) WHERE { << ?s ?p ?o >> ?about ?value } GROUP BY ?about ORDER BY DESC(?n) LIMIT 50",
         named_body: None,
         mixed_body: None,
         tier: Tier::Index,
@@ -1215,7 +1216,7 @@ const TEMPLATES: &[Template] = &[
         // "Count assertions by whatever qualifies them" — the recorder, the
         // source, the confidence band. Grouping on the VALUE, not on the
         // predicate, is what makes this a different question from `qt-about`.
-        body: "SELECT ?value (COUNT(*) AS ?n) WHERE { << ?s ?p ?o >> {{ANNOTATION_PRED}} ?value } GROUP BY ?value ORDER BY DESC(?n) LIMIT 50",
+        body: "VERSION \"1.1\" SELECT ?value (COUNT(*) AS ?n) WHERE { << ?s ?p ?o >> {{ANNOTATION_PRED}} ?value } GROUP BY ?value ORDER BY DESC(?n) LIMIT 50",
         named_body: None,
         mixed_body: None,
         tier: Tier::Index,
@@ -1242,7 +1243,7 @@ const TEMPLATES: &[Template] = &[
         // second enumeration. The two predicates conjoined here are the ONE
         // pair the derivation saw on a single statement
         // (`signals.annotated_statement`), never two independent maxima.
-        body: "SELECT (COUNT(*) AS ?asserted) (COUNT(?value) AS ?qualified) WHERE { ?s {{ANNOTATED_PRED}} ?o OPTIONAL { << ?s {{ANNOTATED_PRED}} ?o >> {{ANNOTATION_PRED}} ?value } }",
+        body: "VERSION \"1.1\" SELECT (COUNT(*) AS ?asserted) (COUNT(?value) AS ?qualified) WHERE { ?s {{ANNOTATED_PRED}} ?o OPTIONAL { << ?s {{ANNOTATED_PRED}} ?o >> {{ANNOTATION_PRED}} ?value } }",
         named_body: None,
         mixed_body: None,
         tier: Tier::Index,
@@ -1255,7 +1256,7 @@ const TEMPLATES: &[Template] = &[
         bounded: Some(Bounded {
             title: "How much of the data is qualified? (1,000 assertions)",
             question: "Of a sample of 1,000 statements of the most-annotated kind, how many carry an annotation?",
-            body: "SELECT (COUNT(*) AS ?asserted) (COUNT(?value) AS ?qualified) WHERE { { SELECT ?s ?o WHERE { ?s {{ANNOTATED_PRED}} ?o } LIMIT 1000 } OPTIONAL { << ?s {{ANNOTATED_PRED}} ?o >> {{ANNOTATION_PRED}} ?value } }",
+            body: "VERSION \"1.1\" SELECT (COUNT(*) AS ?asserted) (COUNT(?value) AS ?qualified) WHERE { { SELECT ?s ?o WHERE { ?s {{ANNOTATED_PRED}} ?o } LIMIT 1000 } OPTIONAL { << ?s {{ANNOTATED_PRED}} ?o >> {{ANNOTATION_PRED}} ?value } }",
             named_body: None,
             requires: &[Cap::AnnotatedPred, Cap::AnnotationPred],
             nonempty: NonEmpty::Aggregate,
@@ -1271,7 +1272,7 @@ const TEMPLATES: &[Template] = &[
         // one shape and not the other: a query written for the subject
         // position returns nothing at all on an object-position file (and the
         // header's presence bit cannot tell them apart).
-        body: "SELECT ?s ?qs ?qp ?qo WHERE { ?s {{QUOTING_PRED}} << ?qs ?qp ?qo >> } LIMIT 25",
+        body: "VERSION \"1.1\" SELECT ?s ?qs ?qp ?qo WHERE { ?s {{QUOTING_PRED}} << ?qs ?qp ?qo >> } LIMIT 25",
         named_body: None,
         mixed_body: None,
         tier: Tier::Index,

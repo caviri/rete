@@ -14,7 +14,11 @@
 //!
 //! [`RangeReader`]: crate::reader::RangeReader
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
 use crate::bgp::Binding;
+use crate::file::Rete;
 
 /// Executes one SPARQL query against a remote endpoint (the SPARQL Protocol)
 /// and returns its solutions. Implementations own transport, auth, and
@@ -25,6 +29,121 @@ use crate::bgp::Binding;
 /// endpoint in the message, the engine adds no prefix.
 pub trait ServiceClient: Send + Sync {
     fn query(&self, endpoint: &str, query: &str) -> Result<Vec<Binding>, String>;
+
+    /// Is `iri` a `.rete` file this client can open? `Ok(None)` means it is
+    /// not one (or this client opens no files): the block goes to
+    /// [`query`](Self::query) as a SPARQL endpoint, exactly as before. `Ok(Some)`
+    /// is the open file, which the engine queries directly and joins on terms.
+    /// `Err` is a failure to open (named by the message): an error for the
+    /// query, or one empty solution under `SERVICE SILENT`.
+    ///
+    /// Called once per `SERVICE` block per evaluation; implementations should
+    /// cache (see [`FileServices`]).
+    fn open_rete(&self, iri: &str) -> Result<Option<Arc<Rete>>, String> {
+        let _ = iri;
+        Ok(None)
+    }
+}
+
+/// Opens an IRI as a [`Rete`], for [`FileServices`]. The host supplies it: the
+/// CLI backs it with the HTTP reader and local paths, a server with an
+/// allow-list, tests with in-memory graphs. `Ok(None)` = "not a `.rete`" (the
+/// caller then treats the IRI as a SPARQL endpoint); the decision is the
+/// opener's, made from the file's magic number, not the name.
+pub trait ReteOpener: Send + Sync {
+    fn open(&self, iri: &str) -> Result<Option<Rete>, String>;
+}
+
+enum Verdict {
+    File(Arc<Rete>),
+    Endpoint,
+}
+
+/// A [`ServiceClient`] that can also answer `SERVICE <x>` with a `.rete`: a
+/// registry of already-open graphs, an optional [`ReteOpener`] for the rest,
+/// and an optional client for real SPARQL endpoints. Files opened (and the
+/// "this is an endpoint" verdicts) are cached for the life of this object, so
+/// a `SERVICE` evaluated many times opens its file once. Errors are not cached.
+pub struct FileServices {
+    endpoint: Option<Box<dyn ServiceClient>>,
+    opener: Option<Box<dyn ReteOpener>>,
+    registered: Mutex<HashMap<String, Arc<Rete>>>,
+    verdicts: Mutex<HashMap<String, Verdict>>,
+}
+
+impl FileServices {
+    /// `endpoint` serves every IRI that is not a file.
+    pub fn new(endpoint: Option<Box<dyn ServiceClient>>) -> Self {
+        FileServices {
+            endpoint,
+            opener: None,
+            registered: Mutex::new(HashMap::new()),
+            verdicts: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Open unregistered IRIs through `opener`.
+    pub fn with_opener(mut self, opener: Box<dyn ReteOpener>) -> Self {
+        self.opener = Some(opener);
+        self
+    }
+
+    /// Answer `SERVICE <iri>` with `rete`. Replaces an earlier registration.
+    pub fn register(&self, iri: &str, rete: Arc<Rete>) {
+        self.registered
+            .lock()
+            .unwrap()
+            .insert(iri.to_string(), rete);
+    }
+}
+
+impl ServiceClient for FileServices {
+    fn query(&self, endpoint: &str, query: &str) -> Result<Vec<Binding>, String> {
+        match &self.endpoint {
+            Some(c) => c.query(endpoint, query),
+            None => Err(format!("{endpoint}: no SPARQL endpoint client attached")),
+        }
+    }
+
+    fn open_rete(&self, iri: &str) -> Result<Option<Arc<Rete>>, String> {
+        if let Some(r) = self.registered.lock().unwrap().get(iri) {
+            return Ok(Some(r.clone()));
+        }
+        let Some(opener) = &self.opener else {
+            return Ok(None);
+        };
+        // Held across the open: two threads asking for one IRI open it once.
+        let mut verdicts = self.verdicts.lock().unwrap();
+        match verdicts.get(iri) {
+            Some(Verdict::File(r)) => return Ok(Some(r.clone())),
+            Some(Verdict::Endpoint) => return Ok(None),
+            None => {}
+        }
+        match opener.open(iri)? {
+            Some(rete) => {
+                let r = Arc::new(rete);
+                verdicts.insert(iri.to_string(), Verdict::File(r.clone()));
+                Ok(Some(r))
+            }
+            None => {
+                verdicts.insert(iri.to_string(), Verdict::Endpoint);
+                Ok(None)
+            }
+        }
+    }
+}
+
+/// Rename the blank nodes of a block's solutions so they cannot equal a blank
+/// node of the outer query (labels are file-local; two files' `_:b0` are two
+/// nodes). `scope` names the source.
+pub(crate) fn isolate_blank_nodes(bindings: &mut [Binding], scope: &str) {
+    for b in bindings {
+        for v in b.values_mut() {
+            if let Some(label) = v.strip_prefix("_:") {
+                *v = format!("_:svc{scope}.{label}");
+            }
+        }
+    }
 }
 
 /// Parse a SPARQL 1.1 Query Results JSON document (`application/sparql-results+json`)
@@ -60,6 +179,19 @@ pub fn parse_sparql_json_results(body: &str) -> Result<Vec<Binding>, String> {
 /// doesn't recognize (the binding is then treated as unbound — never a panic).
 fn json_term_token(term: &serde_json::Value) -> Option<String> {
     let ty = term.get("type")?.as_str()?;
+    // SPARQL 1.2 results: a triple term is `{"type":"triple","value":{"subject":…,
+    // "predicate":…,"object":…}}`, each part a term of its own; rete stores it
+    // as the token `<<s p o>>`.
+    if ty == "triple" {
+        let v = term.get("value")?;
+        let part = |k: &str| json_term_token(v.get(k)?);
+        return Some(format!(
+            "<<{} {} {}>>",
+            part("subject")?,
+            part("predicate")?,
+            part("object")?
+        ));
+    }
     let value = term.get("value")?.as_str()?;
     match ty {
         "uri" => Some(format!("<{value}>")),
@@ -73,6 +205,14 @@ fn json_term_token(term: &serde_json::Value) -> Option<String> {
             if let Some(lang) = term.get("xml:lang").and_then(|l| l.as_str()) {
                 tok.push('@');
                 tok.push_str(lang);
+                // SPARQL 1.2: the base direction is a member of its own
+                // (`"its:dir"`); the stored token spells it `lang--dir`.
+                if let Some(dir) = term.get("its:dir").and_then(|d| d.as_str()) {
+                    if !lang.contains("--") {
+                        tok.push_str("--");
+                        tok.push_str(dir);
+                    }
+                }
             } else if let Some(dt) = term.get("datatype").and_then(|d| d.as_str()) {
                 // xsd:string is the simple-literal datatype — keep the plain
                 // token so it joins with locally-ingested plain literals.
@@ -140,9 +280,17 @@ pub fn sparql_json_ask(boolean: bool) -> String {
 
 /// One N-Triples term token → its JSON result term. `None` for a malformed
 /// token (the binding is then omitted, never a panic).
-fn token_json_term(token: &str) -> Option<serde_json::Value> {
+pub fn token_json_term(token: &str) -> Option<serde_json::Value> {
     use crate::terms;
     use serde_json::json;
+    if terms::is_quoted_triple(token) {
+        let (s, p, o) = crate::ingest::quoted_triple_parts(token)?;
+        return Some(json!({ "type": "triple", "value": {
+            "subject": token_json_term(&s)?,
+            "predicate": token_json_term(&p)?,
+            "object": token_json_term(&o)?,
+        }}));
+    }
     if let Some(iri) = terms::iri_content(token) {
         return Some(json!({ "type": "uri", "value": iri }));
     }
@@ -153,7 +301,14 @@ fn token_json_term(token: &str) -> Option<serde_json::Value> {
         let value = terms::literal_lexical(token)?;
         let lang = terms::lang_tag(token)?;
         if !lang.is_empty() {
-            return Some(json!({ "type": "literal", "value": value, "xml:lang": lang }));
+            // SPARQL 1.2 results carry a base direction beside the tag:
+            // `"xml:lang": "ar", "its:dir": "rtl"`.
+            return Some(match terms::lang_dir(token) {
+                Some(dir) => json!({
+                    "type": "literal", "value": value, "xml:lang": lang, "its:dir": dir
+                }),
+                None => json!({ "type": "literal", "value": value, "xml:lang": lang }),
+            });
         }
         let dt = terms::literal_datatype(token)?;
         if dt == "http://www.w3.org/2001/XMLSchema#string" {
@@ -248,6 +403,46 @@ mod tests {
         assert!(parse_sparql_json_results(&sparql_json_ask(true))
             .unwrap()
             .is_empty());
+    }
+
+    /// SPARQL 1.2 results: a base direction is `"its:dir"` beside `"xml:lang"`
+    /// and a triple term is `{"type":"triple","value":{subject,predicate,object}}`;
+    /// both read back to the tokens rete stores.
+    #[test]
+    fn sparql12_terms_serialize_as_the_12_json_and_read_back() {
+        let dir = token_json_term("\"abc\"@ar--rtl").unwrap();
+        assert_eq!(
+            dir,
+            serde_json::json!({"type":"literal","value":"abc","xml:lang":"ar","its:dir":"rtl"})
+        );
+        let triple = token_json_term(
+            "<<<http://ex/a> <http://ex/b> <<<http://ex/c> <http://ex/d> \"x\"@en--ltr>>>>",
+        )
+        .unwrap();
+        assert_eq!(triple["type"], "triple");
+        assert_eq!(triple["value"]["subject"]["value"], "http://ex/a");
+        assert_eq!(triple["value"]["object"]["type"], "triple");
+        assert_eq!(
+            triple["value"]["object"]["value"]["object"],
+            serde_json::json!({"type":"literal","value":"x","xml:lang":"en","its:dir":"ltr"})
+        );
+        let vars = vec!["d".to_string(), "t".to_string()];
+        let sols = vec![binding_of(&[
+            ("d", "\"abc\"@ar--rtl"),
+            (
+                "t",
+                "<<<http://ex/a> <http://ex/b> <<<http://ex/c> <http://ex/d> \"x\"@en--ltr>>>>",
+            ),
+        ])];
+        let doc = sparql_json_results(&vars, &sols);
+        assert!(!doc.contains("ar--rtl"), "{doc}");
+        assert_eq!(parse_sparql_json_results(&doc).unwrap(), sols);
+        // A reader also takes the older spelling, `"xml:lang": "ar--rtl"`.
+        let old = r#"{"results":{"bindings":[{"d":{"type":"literal","value":"abc","xml:lang":"ar--rtl"}}]}}"#;
+        assert_eq!(
+            parse_sparql_json_results(old).unwrap(),
+            vec![binding_of(&[("d", "\"abc\"@ar--rtl")])]
+        );
     }
 
     fn binding_of(pairs: &[(&str, &str)]) -> Binding {

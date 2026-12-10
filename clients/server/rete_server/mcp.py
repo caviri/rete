@@ -55,6 +55,8 @@ Recommended workflow:
    which argument and what to change. Read them before concluding the data
    has no match. `validate_query` checks a query (and its IRIs against the
    graph) before you run it.
+   `gql_query(dataset, query)` takes a GQL `MATCH ... RETURN ...` instead and
+   shows the SPARQL it became; names are looked up in the graph.
 6. `find_entities(dataset, text)` — resolve a name to entity IRIs first when
    a question mentions a specific thing; `describe_entity` shows one.
 7. `validate_shacl(dataset, shapes)` — SHACL Core data-quality checks;
@@ -161,6 +163,27 @@ def build_mcp(author: bool, settings=None) -> FastMCP:
         background task with a longer time limit."""
         doc = await run_blocking(
             state.service.run_query, dataset, url, query, reason, limit, quoted_triple_syntax,
+            lane=lane(), progress=progress, label=f"querying {dataset or url}")
+        return shape_sparql(doc)
+
+    @tool(task=TASK_CONFIG)
+    async def gql_query(dataset: Optional[str] = None, query: str = "", reason: bool = False,
+                        url: Optional[str] = None, limit: Optional[int] = None,
+                        quoted_triple_syntax: str = "rdf12",
+                        progress: Progress = Progress()) -> Dict[str, Any]:
+        """Run a GQL (ISO/IEC 39075) read query, `MATCH (p:Person)-[:knows]->(f)
+        WHERE p.age > 30 RETURN p.name, count(f) AS friends ORDER BY friends DESC
+        LIMIT 10`, against a dataset key or a public .rete URL via `url`. It is
+        translated to SPARQL (returned as `sparql`) and answered like sparql_query,
+        with the same `table`, `warnings`, big-answer handle and `limit`. Names
+        are the graph's own: a label is one of its classes, an edge label or a
+        property one of its predicates, matched by local name ignoring case; an
+        unknown or ambiguous name is an error that lists what the graph has, and
+        an IRI in backticks is used as written. Writes, path variables, edge
+        properties, WITH and CASE are refused by name. Use sparql_query for
+        anything GQL cannot say."""
+        doc = await run_blocking(
+            state.service.run_gql, dataset, url, query, reason, limit, quoted_triple_syntax,
             lane=lane(), progress=progress, label=f"querying {dataset or url}")
         return shape_sparql(doc)
 

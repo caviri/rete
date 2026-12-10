@@ -139,6 +139,14 @@ impl<R: RangeReader> BlockCacheReader<R> {
         (offset / self.block..=(offset + len - 1) / self.block).all(|b| st.map.contains_key(&b))
     }
 
+    /// Tell [`crate::guard`] about bytes just fetched through the inner reader,
+    /// unless the inner reader tells it itself ([`RangeReader::counts_fetches`]).
+    fn count(&self, bytes: u64) {
+        if !self.inner.counts_fetches() {
+            crate::guard::fetched(bytes);
+        }
+    }
+
     /// Does the inner reader already hold `[offset, offset+len)` in memory?
     fn held(&self, offset: u64, len: u64) -> bool {
         offset
@@ -240,6 +248,7 @@ impl<R: RangeReader> BlockCacheReader<R> {
             i = j;
         }
         let blobs = self.inner.read_many(&spans)?;
+        self.count(blobs.iter().map(|b| b.len() as u64).sum());
         if blobs.len() != spans.len() {
             return Err(std::io::Error::other("block fetch returned wrong count"));
         }
@@ -258,7 +267,7 @@ impl<R: RangeReader> BlockCacheReader<R> {
         let mut st = self.cache.lock().unwrap();
         st.tick += 1;
         let tick = st.tick;
-        for (&(first, last), blob) in runs.iter().zip(blobs.into_iter()) {
+        for (&(first, last), blob) in runs.iter().zip(blobs) {
             let span_start = first * self.block;
             for b in first..=last {
                 let lo = (b * self.block - span_start) as usize;
@@ -333,6 +342,7 @@ impl<R: RangeReader> BlockCacheReader<R> {
                 None => {
                     let blen = ((b + 1) * self.block).min(self.len) - block_start;
                     fetched = self.inner.read_at(block_start, blen)?;
+                    self.count(fetched.len() as u64);
                     &fetched
                 }
             };
@@ -356,6 +366,11 @@ impl<R: RangeReader> BlockCacheReader<R> {
 impl<R: RangeReader> RangeReader for BlockCacheReader<R> {
     fn is_local(&self) -> bool {
         self.inner.is_local()
+    }
+
+    /// The cache counts the fetches of the reader under it (see `count`).
+    fn counts_fetches(&self) -> bool {
+        true
     }
 
     fn len(&self) -> u64 {
@@ -443,6 +458,7 @@ impl<R: RangeReader> RangeReader for BlockCacheReader<R> {
         if !rest.is_empty() {
             let asked: Vec<(u64, u64)> = rest.iter().map(|r| r.1).collect();
             let got = self.inner.read_many_scattered(&asked)?;
+            self.count(got.iter().map(|b| b.len() as u64).sum());
             if got.len() != asked.len() {
                 return Err(std::io::Error::other("scattered read returned wrong count"));
             }

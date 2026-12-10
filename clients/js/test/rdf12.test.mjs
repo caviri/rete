@@ -73,8 +73,9 @@ test("reads RDF 1.2 TriG", async () => {
   assert.deepEqual(g.graphNames(), ["http://example.test/g"]);
 });
 
-test("rdf-star is the default reader, and unchanged", async () => {
-  await assert.rejects(build(TTL12, "ttl"), /rdf12/);
+test("rdf12 is the default reader; rdf-star is the opt-out", async () => {
+  assert.equal((await open(await build(TTL12, "ttl"))).quads, 7);
+  await assert.rejects(build(TTL12, "ttl", { quotedTripleSyntax: "rdf-star" }), /rdf12/);
   await assert.rejects(build(PLAIN, "nt", { quotedTripleSyntax: "rdf13" }), /quoted-triple syntax/);
   // The same file under both values: its content hash (every section and the
   // card). The build record beside them carries the browser's clock.
@@ -83,8 +84,27 @@ test("rdf-star is the default reader, and unchanged", async () => {
   assert.equal(await hashOf(await build(PLAIN, "nt", { quotedTripleSyntax: "rdf-star" })), plain);
   assert.equal(await hashOf(await build(PLAIN, "nt", { quotedTripleSyntax: "rdf12" })), plain);
   // The same Turtle bytes are two graphs under the two readers.
-  assert.equal((await open(await build(TTL_STAR, "ttl"))).quads, 1);
+  assert.equal((await open(await build(TTL_STAR, "ttl"))).quads, 2);
   assert.equal((await open(await build(TTL_STAR, "ttl", { quotedTripleSyntax: "rdf12" }))).quads, 2);
+  assert.equal((await open(await build(TTL_STAR, "ttl", { quotedTripleSyntax: "rdf-star" }))).quads, 1);
+});
+
+test("the default reader warns about << >> with no VERSION, once, and only then", async () => {
+  const warnings = [];
+  const orig = console.warn;
+  console.warn = (m) => warnings.push(String(m));
+  try {
+    await build(TTL_STAR, "ttl");
+    await build(TTL_STAR, "ttl", { quotedTripleSyntax: "rdf12" });
+    await build(TTL_STAR, "ttl", { quotedTripleSyntax: "rdf-star" });
+    await build('VERSION "1.2"\n' + TTL_STAR, "ttl");
+    await build(TTL12.replace(/<< ex:bob ex:knows ex:dave >> ex:source ex:wiki ./, ""), "ttl");
+  } finally {
+    console.warn = orig;
+  }
+  assert.equal(warnings.length, 1, warnings.join("\n"));
+  assert.match(warnings[0], /RDF 1.2 reifier/);
+  assert.match(warnings[0], /rdf-star/);
 });
 
 // --- writing -----------------------------------------------------------------

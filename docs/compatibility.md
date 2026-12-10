@@ -406,20 +406,24 @@ each:
 | | RDF-star `<< s p o >>` | RDF 1.2 `<<( s p o )>>` |
 | --- | --- | --- |
 | N-Triples / N-Quads **in** | yes | yes (always — that reader is rete's own) |
-| Turtle / TriG **in** | `rete build --quoted-triple-syntax rdf-star` (**default**) | `--quoted-triple-syntax rdf12` |
+| Turtle / TriG **in** | `rete build --quoted-triple-syntax rdf-star` | `--quoted-triple-syntax rdf12` (**default** since 0.8.0) |
 | N-Quads / Turtle / TriG **out** | `rete export --quoted-triple-syntax rdf-star` | `--quoted-triple-syntax rdf12` (**default**) |
-| SPARQL **query** | `<< s p o >>`: a quoted triple, unless the query declares `VERSION "1.2"` | `<<( s p o )>>`: a triple term, always; under `VERSION "1.2"`, `<< s p o >>` is a reified triple (`?r rdf:reifies <<( s p o )>>`) |
+| SPARQL **query / update** | `<< s p o >>` under `--quoted-triple-syntax rdf-star` (or `VERSION "1.1"`): a quoted triple, matching a quoted subject | `<<( s p o )>>`: a triple term, always; `<< s p o >>`, `~ r` and `{| … |}` by default (`rdf12`, or `VERSION "1.2"`): SPARQL 1.2 reifiers, sugar for `?r rdf:reifies <<( s p o )>>` |
 
-The two input defaults look inconsistent and are not: `<<( … )>>` is
-unambiguous, so reading an RDF 1.2 file as RDF-star fails loudly, whereas
-reading an RDF-star file as RDF 1.2 succeeds with a *different graph*. The
-export default optimises for who can read the dump; the input default optimises
-for not silently changing what a file means. Composing the two makes rete a
+Both directions now default to RDF 1.2, and queries and updates are read the
+same way as the files they run on: before 0.8.0 the input default was
+`rdf-star`, because `<<( … )>>` is unambiguous but `<< s p o >>` is not: an
+RDF-star file read as RDF 1.2 *parses*, with a different graph. The default
+changed anyway, so rete warns instead: a Turtle/TriG input that uses
+`<< s p o >>`, has no `VERSION "1.2"` directive, and was read without the flag
+gets one warning on stderr naming `--quoted-triple-syntax rdf-star` (see
+[`rete build`](cli.md#quoted-triple-syntax-on-input)). To keep the old reading,
+pass `--quoted-triple-syntax rdf-star`. Composing the two flags makes rete a
 **translator** between the RDF-star and RDF 1.2 worlds — see
 [Triple-store interop](interop.md#rete-as-a-translator-between-the-two-worlds).
 
 **RDF 1.2 reification is supported on input**, and needed no storage change:
-under `--quoted-triple-syntax rdf12` the Turtle/TriG reader takes `rdf:reifies`,
+under `--quoted-triple-syntax rdf12` (the default) the Turtle/TriG reader takes `rdf:reifies`,
 the `<< s p o >>` *reifier* form and Turtle-1.2 **annotation syntax**
 (`{| … |}`), all of which expand to ordinary statements — a blank node, an IRI
 and a term — that rete has always stored and SPARQL has always queried. rete's
@@ -429,14 +433,18 @@ an exported quoted triple comes back as `<<( s p o )>>`, not as
 `_:r rdf:reifies …`.)
 
 **Base-direction language strings** (`"…"@lang--dir`, RDF 1.2's
-`rdf:dirLangString`) are modelled — `DATATYPE` reports `rdf:dirLangString` and
-`LANG` returns the language subtag — and a leading SPARQL 1.2 `VERSION "1.2"`
-declaration is accepted (it switches `<< … >>` in the query to the SPARQL 1.2
-reified triple; see [SPARQL 1.2 triple terms](sparql.md#rdf-star)); `--quoted-triple-syntax rdf12` is also what lets the
-Turtle reader *parse* the `@lang--dir` form. Not yet: the new SPARQL 1.2
-direction *functions* (`LANGDIR`…). The RDF 1.2 Turtle/TriG reader runs in the
-browser too: the in-browser builder's **Quoted triples: RDF 1.2** choice reads
-it, beside RDF-star Turtle/TriG and both N-Triples/N-Quads surfaces.
+`rdf:dirLangString`) are modelled: `DATATYPE` reports `rdf:dirLangString`,
+`LANG` returns the language tag without the direction, and the SPARQL 1.2
+functions `LANGDIR`, `hasLANG`, `hasLANGDIR` and `STRLANGDIR` exist. SPARQL
+results write the direction as `"xml:lang": "ar", "its:dir": "rtl"` and a triple
+term as `{"type":"triple", …}`. `--quoted-triple-syntax rdf12` is also what lets
+the Turtle reader *parse* the `@lang--dir` form; RDF/XML 1.2
+(`rdf:parseType="Triple"`, `its:dir`, `rdf:version`) is read too. The RDF 1.2
+Turtle/TriG reader runs in the browser too: the in-browser builder's **Quoted
+triples** choice defaults to RDF 1.2 and offers RDF-star beside it; both
+N-Triples/N-Quads surfaces are always read. A `VERSION "1.1"` line at the top of
+a query is how the browser (and any client without the option) asks for the
+RDF-star reading; see [SPARQL 1.2 and RDF-star](sparql.md#rdf-star).
 
 **Current limits (not RDF-incompatible, just unimplemented):** OWL/XML and
 Functional Syntax need an external convert-to-RDF step (above); and there is no
@@ -498,8 +506,15 @@ are not implemented.
 
 ## Could it speak Cypher too?
 
-`rete cypher` provides a read-only prototype that translates a small Cypher
-subset to SPARQL. It is not full openCypher, and the data models differ.
+Read-only GQL (ISO/IEC 39075, the standard form of Cypher's `MATCH`) runs in
+the CLI (`rete gql`), the Python, JavaScript, R and Java clients, the Claude
+Desktop extension, rete-server and the playground. It is translated to SPARQL,
+and its bare names are looked up in the file. See [GQL](gql.md).
+
+`rete cypher` is the older prototype. It translates a small Cypher subset to
+SPARQL, with names mapped to `--base` + name on the command line and looked up
+in the dataset's schema in the playground's Cypher tab, by the same routine
+GQL uses. It is not full openCypher, and the data models differ.
 
 Cypher targets the **labeled property graph (LPG)** model (Neo4j): nodes and
 relationships both carry a label and arbitrary key/value *properties*. RDF is a

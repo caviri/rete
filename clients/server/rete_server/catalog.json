@@ -1077,6 +1077,12 @@
      "tip": "The whole point of the IRI design: this repo IRI exists in BOTH graphs. Add open-pulse as a second source (preloaded here) and the one subject resolves facts from both — the benchmark's description, licence, institution and metric counters, plus Open-Pulse's schema:author, programmingLanguage and pulse:discipline. 2,432 repositories, 302 orgs and 11,263 people are shared this way.",
      "reason": null,
      "sparql": "SELECT ?p ?o WHERE { <https://github.com/cvlab-epfl/detecting-the-unexpected> ?p ?o } ORDER BY ?p"
+    },
+    {
+     "title": "🔗 Merge with Open-Pulse on a shared repository (written with SERVICE)",
+     "tip": "The same question as \"🔗 Merge with Open-Pulse on a shared repository\", asked the other way. That example adds open-pulse as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nBoth files describe one repository. A plain query over two sources is a union; here the UNION is written out, and DISTINCT stands in for the strip's removal of duplicate rows across sources. The rows are the same.",
+     "reason": null,
+     "sparql": "SELECT DISTINCT ?p ?o WHERE {\n  { <https://github.com/cvlab-epfl/detecting-the-unexpected> ?p ?o }\n  UNION\n  { SERVICE <https://data.graphplaza.com/open-pulse/open-pulse-2026-06.rete> { <https://github.com/cvlab-epfl/detecting-the-unexpected> ?p ?o } }\n} ORDER BY ?p"
     }
    ],
    "shacl_shapes": [
@@ -2108,6 +2114,12 @@
      "tip": "The real federation: ONE query split across TWO datasets and JOINED. NIDM adopted OntoNeuroLOG's instrument ontology at v3.0 (neurolog.unice.fr) while the ontoneurolog dataset holds it at v2.2 (irisa.fr); this file ships owl:sameAs links bridging the two. The playground routes ?v3 owl:sameAs ?v2 + ?v3 skos:definition to NIDM and ?v2 rdfs:comment to ontoneurolog (the only source with rdfs:comment), meeting on the shared ?v2 - so each concept (the ?v2 IRI names it, e.g. .../questionnaire) shows BOTH definitions, v2.2 and v3.0, both CDISC-sourced. 29 concepts defined on both sides; ontoneurolog is pre-added as a second source (see the Sources strip).",
      "reason": null,
      "sparql": "PREFIX owl: <http://www.w3.org/2002/07/owl#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX skos: <http://www.w3.org/2004/02/skos/core#>\nSELECT ?v2 ?ontoneurologDef ?nidmDef WHERE {\n  ?v3 owl:sameAs ?v2 .\n  ?v3 skos:definition ?nidmDef .\n  ?v2 rdfs:comment ?ontoneurologDef .\n}"
+    },
+    {
+     "title": "★ Cross-source: NIDM instruments × OntoNeuroLOG definitions (written with SERVICE)",
+     "tip": "The same question as \"★ Cross-source: NIDM instruments × OntoNeuroLOG definitions\", asked the other way. That example adds ontoneurolog as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nIt is a join, so the rows are the same: SERVICE joins on the shared variable just as the strip does.",
+     "reason": null,
+     "sparql": "PREFIX owl: <http://www.w3.org/2002/07/owl#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX skos: <http://www.w3.org/2004/02/skos/core#>\nSELECT ?v2 ?ontoneurologDef ?nidmDef WHERE {\n  ?v3 owl:sameAs ?v2 .\n  ?v3 skos:definition ?nidmDef .\n  SERVICE <https://data.graphplaza.com/ontoneurolog/ontoneurolog-v2.2.rete> {\n    ?v2 rdfs:comment ?ontoneurologDef .\n  }\n}"
     }
    ],
    "shacl_shapes": [
@@ -2267,6 +2279,18 @@
      "tip": "Manuscripts carrying vernacular Old-Irish content (mira:category = 'Vernacular content') - the famous glossed books (Würzburg, Milan, St Gall...) where Irish scholars wrote their own language between the Latin lines. Joined to the IIIF image where digitised: click a folio to read the glosses.",
      "reason": null,
      "sparql": "PREFIX mira: <https://mira.ie/prop/>\nPREFIX wdt: <http://www.wikidata.org/prop/direct/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?manuscript ?iiif WHERE {\n  ?m mira:category <https://mira.ie/entity/category/vern> ; rdfs:label ?manuscript .\n  OPTIONAL { ?m wdt:P6108 ?iiif }\n}"
+    },
+    {
+     "title": "Cross-source JOIN: MIrA people × live Wikidata (written with SERVICE)",
+     "tip": "The same question as \"Cross-source JOIN: MIrA people × live Wikidata\", asked the other way. That example adds Wikidata as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nThe block goes to Wikidata as written, with no bound join, so the entities it asks about are written into it with VALUES (13 of them: the ones the file links to). The strip injects them for you. The rows are the same today; the list would not follow the file if its links changed. LIMIT 40 takes the first 40 either way; when there are more rows the ones shown can differ.",
+     "reason": null,
+     "sparql": "PREFIX owl: <http://www.w3.org/2002/07/owl#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX wdt: <http://www.wikidata.org/prop/direct/>\nSELECT ?person ?occupation WHERE {\n  ?p owl:sameAs ?wd ; rdfs:label ?person .\n  SERVICE <https://query.wikidata.org/sparql> {\n    VALUES ?wd { <http://www.wikidata.org/entity/Q43689> <http://www.wikidata.org/entity/Q42191504> <http://www.wikidata.org/entity/Q8018> <http://www.wikidata.org/entity/Q609201> <http://www.wikidata.org/entity/Q265283> <http://www.wikidata.org/entity/Q5852633> <http://www.wikidata.org/entity/Q166876> <http://www.wikidata.org/entity/Q44248> <http://www.wikidata.org/entity/Q184500> <http://www.wikidata.org/entity/Q94276> <http://www.wikidata.org/entity/Q41064> <http://www.wikidata.org/entity/Q2609522> <http://www.wikidata.org/entity/Q561251> }\n    ?wd wdt:P106 ?occ . ?occ rdfs:label ?occupation .\n    FILTER(LANG(?occupation) = \"en\")\n  }\n} LIMIT 40"
+    },
+    {
+     "title": "Same join, but via a shareable mapping linkset (written with SERVICE)",
+     "tip": "The same question as \"Same join, but via a shareable mapping linkset\", asked the other way. That example adds mira-wikidata and Wikidata as sources and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nThree sources, two SERVICE blocks: the linkset file and Wikidata. The block goes to Wikidata as written, with no bound join, so the entities it asks about are written into it with VALUES (13 of them: the ones the file links to). The strip injects them for you. The rows are the same today; the list would not follow the file if its links changed. LIMIT 40 takes the first 40 either way; when there are more rows the ones shown can differ.",
+     "reason": null,
+     "sparql": "PREFIX skos: <http://www.w3.org/2004/02/skos/core#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX wdt: <http://www.wikidata.org/prop/direct/>\nSELECT ?person ?occupation WHERE {\n  SERVICE <https://data.graphplaza.com/mira-wikidata/mira-wikidata-2026-06-29.rete> { ?p skos:exactMatch ?wd }\n  ?p rdfs:label ?person .\n  SERVICE <https://query.wikidata.org/sparql> {\n    VALUES ?wd { <http://www.wikidata.org/entity/Q43689> <http://www.wikidata.org/entity/Q42191504> <http://www.wikidata.org/entity/Q8018> <http://www.wikidata.org/entity/Q609201> <http://www.wikidata.org/entity/Q265283> <http://www.wikidata.org/entity/Q5852633> <http://www.wikidata.org/entity/Q166876> <http://www.wikidata.org/entity/Q44248> <http://www.wikidata.org/entity/Q184500> <http://www.wikidata.org/entity/Q94276> <http://www.wikidata.org/entity/Q41064> <http://www.wikidata.org/entity/Q2609522> <http://www.wikidata.org/entity/Q561251> }\n    ?wd wdt:P106 ?occ . ?occ rdfs:label ?occupation .\n    FILTER(LANG(?occupation) = \"en\")\n  }\n} LIMIT 40"
     }
    ],
    "url": "https://data.graphplaza.com/mira/mira-v1.0.rete"
@@ -2368,6 +2392,12 @@
      "tip": "A taxonomic + geographic slice: every Cerambycidae (longhorn beetle) specimen with its species, catalogue number and collection locality. Change 'Cerambycidae' to any family — Helicidae (snails), Muridae (rodents), Formicidae (ants)...",
      "reason": null,
      "sparql": "PREFIX dwc: <http://rs.tdwg.org/dwc/terms/>\nSELECT ?species ?cat ?locality WHERE {\n  ?s dwc:family \"Cerambycidae\" ; dwc:scientificName ?species ; dwc:catalogNumber ?cat .\n  OPTIONAL { ?s dwc:locality ?locality }\n} LIMIT 40"
+    },
+    {
+     "title": "★ FEDERATED: specimen → its country's boundary polygon (written with SERVICE)",
+     "tip": "The same question as \"★ FEDERATED: specimen → its country's boundary polygon\", asked the other way. That example adds geoadmin as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nIt is a join, so the rows are the same: SERVICE joins on the shared variable just as the strip does.",
+     "reason": null,
+     "sparql": "PREFIX dwc: <http://rs.tdwg.org/dwc/terms/>\nPREFIX g: <https://w3id.org/rete/geoadmin/prop/>\nPREFIX schema: <http://schema.org/>\nPREFIX geo: <http://www.opengis.net/ont/geosparql#>\nSELECT ?species ?country ?boundary WHERE {\n  ?s dwc:scientificName ?species ; dwc:countryCode ?code .\n  SERVICE <https://data.graphplaza.com/geoadmin/geoadmin-2026-06-30.rete> {\n    ?a g:iso ?code ; schema:name ?country ; geo:asWKT ?boundary .\n  }\n} LIMIT 20"
     }
    ],
    "url": "https://data.graphplaza.com/bioexplora/bioexplora-2026-06-30.rete"
@@ -4126,6 +4156,12 @@
      "tip": "Federation is a kind of SPARQL. This pre-loads chebi-full (the entire ChEBI ontology, 8.83M triples) as a second source - see the Sources strip. The same query resolves five terms across BOTH files: chemotion answers the CHMO method + BFO process labels, chebi-full answers the CHEBI chemical labels - no single file has all five. Run it and the result merges both, with a per-source byte/row breakdown. Both are remote-lazy, so each answers over HTTP range; remove the chip to query chemotion alone.",
      "reason": null,
      "sparql": "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX obo: <http://purl.obolibrary.org/obo/>\nSELECT ?term ?label WHERE {\n  VALUES ?term { obo:CHEBI_15377 obo:CHEBI_27732 obo:CHMO_0000228 obo:BFO_0000015 obo:CHEBI_23367 }\n  ?term rdfs:label ?label\n} ORDER BY ?term"
+    },
+    {
+     "title": "Federation: resolve terms across chemotion + ChEBI (written with SERVICE)",
+     "tip": "The same question as \"Federation: resolve terms across chemotion + ChEBI\", asked the other way. That example adds chebi-full as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nNeither file has all five labels. A plain query over two sources is a union; here the UNION is written out, and DISTINCT stands in for the strip's removal of duplicate rows across sources. The rows are the same.",
+     "reason": null,
+     "sparql": "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX obo: <http://purl.obolibrary.org/obo/>\nSELECT DISTINCT ?term ?label WHERE {\n  VALUES ?term { obo:CHEBI_15377 obo:CHEBI_27732 obo:CHMO_0000228 obo:BFO_0000015 obo:CHEBI_23367 }\n  { ?term rdfs:label ?label }\n  UNION\n  { SERVICE <https://data.graphplaza.com/chebi-full/chebi-full-v252.rete> { ?term rdfs:label ?label } }\n} ORDER BY ?term"
     }
    ],
    "shacl_shapes": [
@@ -4216,6 +4252,12 @@
      "tip": "Federation is a kind of SPARQL. This example pre-loads chemotion as a second source (see the Sources strip): no single file resolves all five labels - chebi-full answers the CHEBI_* terms, chemotion answers CHMO/BFO. Run it and the result merges both, with a per-source breakdown. Remove the chip to query chebi-full alone.",
      "reason": null,
      "sparql": "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX obo: <http://purl.obolibrary.org/obo/>\nSELECT ?term ?label WHERE {\n  VALUES ?term { obo:CHEBI_15377 obo:CHEBI_27732 obo:CHEBI_23367 obo:CHMO_0000228 obo:BFO_0000015 }\n  ?term rdfs:label ?label\n} ORDER BY ?term"
+    },
+    {
+     "title": "Federation: resolve 5 terms across 2 ontologies (written with SERVICE)",
+     "tip": "The same question as \"Federation: resolve 5 terms across 2 ontologies\", asked the other way. That example adds chemotion as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nNeither file has all five labels. A plain query over two sources is a union; here the UNION is written out, and DISTINCT stands in for the strip's removal of duplicate rows across sources. The rows are the same.",
+     "reason": null,
+     "sparql": "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX obo: <http://purl.obolibrary.org/obo/>\nSELECT DISTINCT ?term ?label WHERE {\n  VALUES ?term { obo:CHEBI_15377 obo:CHEBI_27732 obo:CHEBI_23367 obo:CHMO_0000228 obo:BFO_0000015 }\n  { ?term rdfs:label ?label }\n  UNION\n  { SERVICE <https://data.graphplaza.com/chemotion/chemotion-2025-07-28.rete> { ?term rdfs:label ?label } }\n} ORDER BY ?term"
     }
    ],
    "shacl_shapes": [
@@ -4606,6 +4648,12 @@
      "tip": "A URL-ID column: the BNE links each authority to the wider web - rdfs:seeAlso to Wikipedia, owl:sameAs to VIAF, DBpedia, GND, the Library of Congress, IdRef and data.bnf.fr. Here, all of Cervantes's outbound links (they render as clickable cells - set the column type to Link if needed). This is the federation hub: the same ids bne, databnf and Biblissima share to mean the same person.",
      "reason": null,
      "sparql": "PREFIX bne: <https://datos.bne.es/def/>\nPREFIX owl: <http://www.w3.org/2002/07/owl#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?link WHERE {\n  ?s bne:P5001 \"Cervantes Saavedra, Miguel de\" .\n  { ?s owl:sameAs ?link } UNION { ?s rdfs:seeAlso ?link }\n} LIMIT 50"
+    },
+    {
+     "title": "Federation: authority links across BNE + BnF (written with SERVICE)",
+     "tip": "The same question as \"Federation: authority links across BNE + BnF\", asked the other way. That example adds databnf as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nBoth national libraries align people to VIAF. A plain query over two sources is a union, so here the UNION is written out, and DISTINCT stands in for the strip's removal of duplicate rows. The one difference is the LIMIT: the strip runs the query on each file with its own LIMIT 100 and merges (up to 200 rows), where one query with a UNION has one LIMIT, so 100 rows.",
+     "reason": null,
+     "sparql": "PREFIX owl: <http://www.w3.org/2002/07/owl#>\nSELECT DISTINCT ?person ?viaf WHERE {\n  { ?person owl:sameAs ?viaf . FILTER(CONTAINS(STR(?viaf), \"viaf.org\")) }\n  UNION\n  { SERVICE <https://data.graphplaza.com/databnf-full/databnf-full-2026-06-27.rete> {\n      ?person owl:sameAs ?viaf . FILTER(CONTAINS(STR(?viaf), \"viaf.org\")) } }\n} LIMIT 100"
     }
    ],
    "url": "https://data.graphplaza.com/bne-full/bne-full-2026-06-29.rete"
@@ -4850,6 +4898,12 @@
      "tip": "The AI-inferred related-works links (efmo:relatedBook) as a node-link graph - each book joined to the titles it is connected to (citations, influences, same-work editions). A small influence neighbourhood of the collection.",
      "reason": null,
      "sparql": "PREFIX schema: <http://schema.org/>\nPREFIX dct: <http://purl.org/dc/terms/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX skos: <http://www.w3.org/2004/02/skos/core#>\nPREFIX geo: <http://www.opengis.net/ont/geosparql#>\nPREFIX efmo: <https://data.embassyofthefreemind.com/ontology#>\nCONSTRUCT {\n  ?b rdfs:label ?bl . ?b efmo:relatedBook ?r . ?r rdfs:label ?rl\n} WHERE {\n  ?b efmo:relatedBook ?r ; rdfs:label ?bl . ?r rdfs:label ?rl\n}\nLIMIT 200"
+    },
+    {
+     "title": "Federation: where are these books held? (via USTC) (written with SERVICE)",
+     "tip": "The same question as \"Federation: where are these books held? (via USTC)\", asked the other way. That example adds ustc as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nIt is a join, so the rows are the same: SERVICE joins on the shared variable as the strip does. A LIMIT takes the first rows either way, so when there are more rows than the limit the ones shown can differ.",
+     "reason": null,
+     "sparql": "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX schema: <http://schema.org/>\nPREFIX u: <https://www.ustc.ac.uk/ontology#>\nSELECT ?title ?printer ?library WHERE {\n  ?book a schema:Book ; rdfs:label ?title ; rdfs:seeAlso ?ed .\n  SERVICE <https://data.graphplaza.com/ustc/ustc-2026-07-01.rete> {\n    ?ed u:printer ?p . ?p rdfs:label ?printer .\n    ?ed u:heldBy ?l . ?l rdfs:label ?library\n  }\n}\nLIMIT 40"
     }
    ],
    "url": "https://data.graphplaza.com/bph/bph-2026-07-01.rete"
@@ -4919,6 +4973,12 @@
      "tip": "A CROSS-SOURCE join. This pre-loads the bph (Embassy of the Free Mind) graph as a second source (see the Sources strip). Each USTC edition back-links u:embassyBook -> the Embassy book; the query then pulls that book's cover image + AI summary from bph and shows them beside USTC's imprint and place - two catalogues describing the same physical book, joined on the shared identity. Remove the bph chip to query USTC alone.",
      "reason": null,
      "sparql": "PREFIX u: <https://www.ustc.ac.uk/ontology#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX schema: <http://schema.org/>\nPREFIX efmo: <https://data.embassyofthefreemind.com/ontology#>\nSELECT ?cover ?title ?imprint ?place ?summary WHERE {\n  ?e a u:Edition ; rdfs:label ?title ; u:imprint ?imprint ;\n     u:place ?place ; u:embassyBook ?book .\n  ?book schema:image ?cover ; efmo:summary ?summary\n}\nLIMIT 25"
+    },
+    {
+     "title": "Federation: Embassy cover ⋈ USTC record (written with SERVICE)",
+     "tip": "The same question as \"Federation: Embassy cover ⋈ USTC record\", asked the other way. That example adds bph as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nIt is a join, so the rows are the same: SERVICE joins on the shared variable as the strip does.",
+     "reason": null,
+     "sparql": "PREFIX u: <https://www.ustc.ac.uk/ontology#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX schema: <http://schema.org/>\nPREFIX efmo: <https://data.embassyofthefreemind.com/ontology#>\nSELECT ?cover ?title ?imprint ?place ?summary WHERE {\n  ?e a u:Edition ; rdfs:label ?title ; u:imprint ?imprint ;\n     u:place ?place ; u:embassyBook ?book .\n  SERVICE <https://data.graphplaza.com/bph/bph-2026-07-01.rete> {\n    ?book schema:image ?cover ; efmo:summary ?summary\n  }\n}\nLIMIT 25"
     }
    ],
    "url": "https://data.graphplaza.com/ustc/ustc-2026-07-01.rete"
@@ -5005,6 +5065,18 @@
      "tip": "The same cross-source join, but asking Wikidata for wdt:P625 (coordinate location) instead of the country - and rendered on the map. Each pin is a library that holds a Fuero Juzgo witness, placed by live Wikidata coordinates: Munich, Paris, Oxford, Madrid, El Escorial, Lisbon, Stockholm, Copenhagen, Washington, New York.\nSwitch Output to Table to read the raw WKT; the geography IS the reception history of the code.",
      "reason": null,
      "sparql": "PREFIX fjo: <https://w3id.org/fuero-juzgo/ontology#>\nPREFIX owl: <http://www.w3.org/2002/07/owl#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX wdt: <http://www.wikidata.org/prop/direct/>\nSELECT DISTINCT ?library ?wkt WHERE {\n  ?w fjo:heldBy ?lib .\n  ?lib owl:sameAs ?wd ; rdfs:label ?library .\n  ?wd wdt:P625 ?wkt .\n}"
+    },
+    {
+     "title": "Cross-source JOIN: the libraries' countries (live Wikidata) (written with SERVICE)",
+     "tip": "The same question as \"Cross-source JOIN: the libraries' countries (live Wikidata)\", asked the other way. That example adds Wikidata as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nThe block goes to Wikidata as written, with no bound join, so the entities it asks about are written into it with VALUES (15 of them: the ones the file links to). The strip injects them for you. The rows are the same today; the list would not follow the file if its links changed.",
+     "reason": null,
+     "sparql": "PREFIX fjo: <https://w3id.org/fuero-juzgo/ontology#>\nPREFIX owl: <http://www.w3.org/2002/07/owl#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX wdt: <http://www.wikidata.org/prop/direct/>\nSELECT DISTINCT ?library ?country WHERE {\n  ?w fjo:heldBy ?lib .\n  ?lib owl:sameAs ?wd ; rdfs:label ?library .\n  SERVICE <https://query.wikidata.org/sparql> {\n    VALUES ?wd { <http://www.wikidata.org/entity/Q11993457> <http://www.wikidata.org/entity/Q125881048> <http://www.wikidata.org/entity/Q131454> <http://www.wikidata.org/entity/Q18669971> <http://www.wikidata.org/entity/Q193563> <http://www.wikidata.org/entity/Q2420849> <http://www.wikidata.org/entity/Q245966> <http://www.wikidata.org/entity/Q256507> <http://www.wikidata.org/entity/Q3089563> <http://www.wikidata.org/entity/Q3848863> <http://www.wikidata.org/entity/Q750403> <http://www.wikidata.org/entity/Q82133> <http://www.wikidata.org/entity/Q867885> <http://www.wikidata.org/entity/Q933136> <http://www.wikidata.org/entity/Q953058> }\n    ?wd wdt:P17 ?c . ?c rdfs:label ?country .\n    FILTER(LANG(?country) = \"en\")\n  }\n}\nORDER BY ?country"
+    },
+    {
+     "title": "🌍 The holding libraries on a live-Wikidata map (written with SERVICE)",
+     "tip": "The same question as \"🌍 The holding libraries on a live-Wikidata map\", asked the other way. That example adds Wikidata as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nThe block goes to Wikidata as written, with no bound join, so the entities it asks about are written into it with VALUES (15 of them: the ones the file links to). The strip injects them for you. The rows are the same today; the list would not follow the file if its links changed. The map plots the same 13 features.",
+     "reason": null,
+     "sparql": "PREFIX fjo: <https://w3id.org/fuero-juzgo/ontology#>\nPREFIX owl: <http://www.w3.org/2002/07/owl#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX wdt: <http://www.wikidata.org/prop/direct/>\nSELECT DISTINCT ?library ?wkt WHERE {\n  ?w fjo:heldBy ?lib .\n  ?lib owl:sameAs ?wd ; rdfs:label ?library .\n  SERVICE <https://query.wikidata.org/sparql> {\n    VALUES ?wd { <http://www.wikidata.org/entity/Q11993457> <http://www.wikidata.org/entity/Q125881048> <http://www.wikidata.org/entity/Q131454> <http://www.wikidata.org/entity/Q18669971> <http://www.wikidata.org/entity/Q193563> <http://www.wikidata.org/entity/Q2420849> <http://www.wikidata.org/entity/Q245966> <http://www.wikidata.org/entity/Q256507> <http://www.wikidata.org/entity/Q3089563> <http://www.wikidata.org/entity/Q3848863> <http://www.wikidata.org/entity/Q750403> <http://www.wikidata.org/entity/Q82133> <http://www.wikidata.org/entity/Q867885> <http://www.wikidata.org/entity/Q933136> <http://www.wikidata.org/entity/Q953058> }\n    ?wd wdt:P625 ?wkt .\n  }\n}"
     }
    ],
    "url": "https://data.graphplaza.com/fuero_juzgo/fuero_juzgo-2026-07-06.rete"
@@ -6719,6 +6791,12 @@
      "tip": "About 3% of the documents are multi-page PDFs, not single images. Their first page is rendered to a WebP (via PyMuPDF) so they still show in the gallery; arx:originalImage links the full PDF on Gencat.\nFilter by arx:contentType to separate PDFs from photographs.",
      "reason": null,
      "sparql": "PREFIX schema: <http://schema.org/>\nPREFIX arx: <https://w3id.org/rete/arxiu#>\nSELECT ?image ?title ?original WHERE {\n  ?u arx:contentType \"PDF\" ; schema:name ?title ; arx:originalImage ?original .\n  OPTIONAL { ?u schema:image ?image }\n} LIMIT 24"
+    },
+    {
+     "title": "🔗 Federated: each unit's province (joins geoadmin) (written with SERVICE)",
+     "tip": "The same question as \"🔗 Federated: each unit's province (joins geoadmin)\", asked the other way. That example adds geoadmin as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nThe strip removes duplicate rows across sources and geoadmin names a province in several languages, so this one is SELECT DISTINCT. Same rows with the same filter; with LIMIT 50 the 50 shown can differ.",
+     "reason": null,
+     "sparql": "PREFIX schema: <http://schema.org/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?province ?title WHERE {\n  ?d schema:contentLocation ?p .\n  ?d schema:name ?title .\n  SERVICE <https://data.graphplaza.com/geoadmin/geoadmin-2026-06-30.rete> {\n    ?p rdfs:label ?province .\n  }\n} LIMIT 50"
     }
    ],
    "shacl_shapes": [
@@ -7044,6 +7122,12 @@
      "tip": "The real federation: ONE query split across TWO files and JOINED on the shared node https://ror.org/01ggx4157 — CERN. orcid.rete (1.3B triples) answers who lists it and as what; ror.rete answers what the org IS — official name, city, country — because ORCID's disambiguation kept ROR's canonical IRIs.\nThe planner routes each pattern by which file answers its predicate (orc:* → orcid, ror:* → ror), so keep the org columns on ror-only predicates like ror:name. Remove the ror chip and watch those columns go unanswered.",
      "reason": null,
      "sparql": "PREFIX orc: <https://w3id.org/rete/orcid#>\nPREFIX ror: <https://w3id.org/rete/ror#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?person ?name ?role ?orgName ?city ?country WHERE {\n  ?a orc:affiliationWith <https://ror.org/01ggx4157> ;\n     orc:affiliationOf ?person ;\n     orc:roleTitle ?role .\n  ?person rdfs:label ?name .\n  <https://ror.org/01ggx4157> ror:name ?orgName ;\n       ror:locationName ?city ;\n       ror:countryName ?country .\n} LIMIT 50"
+    },
+    {
+     "title": "🔗 Cross-source JOIN: CERN's people ⋈ its ROR org card (written with SERVICE)",
+     "tip": "The same question as \"🔗 Cross-source JOIN: CERN's people ⋈ its ROR org card\", asked the other way. That example adds ror as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nThe block shares no variable with the rest: it looks up one organisation, and the rows join as a product. Same 50 rows as the other.",
+     "reason": null,
+     "sparql": "PREFIX orc: <https://w3id.org/rete/orcid#>\nPREFIX ror: <https://w3id.org/rete/ror#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?person ?name ?role ?orgName ?city ?country WHERE {\n  ?a orc:affiliationWith <https://ror.org/01ggx4157> ;\n     orc:affiliationOf ?person ;\n     orc:roleTitle ?role .\n  ?person rdfs:label ?name .\n  SERVICE <https://data.graphplaza.com/ror/ror-v1.54.rete> {\n    <https://ror.org/01ggx4157> ror:name ?orgName ;\n         ror:locationName ?city ;\n         ror:countryName ?country .\n  }\n} LIMIT 50"
     }
    ],
    "shacl_shapes": [
@@ -7191,6 +7275,12 @@
      "tip": "This one runs over TWO graphs at once — the July-2025 sibling preloads as a second source. The same person, one year apart: summer 2025 reviewing PRs on sdsc-ordes/open-pulse-graph-classifier and pushing Imaging-Plaza work; June 2026 building sdsc-ordes/open-pulse and caviri/rete — the engine this playground runs on.\nBIND(year(?t))/month(?t) buckets the merged timeline so each era lands in its own rows; actors keep the same https://github.com/{login} IRI in both files, which is what makes the union just work.",
      "reason": null,
      "sparql": "PREFIX gh: <https://w3id.org/rete/gharchive#>\nPREFIX prov: <http://www.w3.org/ns/prov#>\nSELECT ?year ?month ?repo (COUNT(*) AS ?events) (COUNT(DISTINCT ?type) AS ?kinds)\nWHERE {\n  ?ev prov:wasAssociatedWith <https://github.com/caviri> ;\n      a ?type ; gh:repo ?repo ; prov:atTime ?t .\n  BIND(year(?t) AS ?year) BIND(month(?t) AS ?month)\n} GROUP BY ?year ?month ?repo ORDER BY ?year DESC(?events) LIMIT 50"
+    },
+    {
+     "title": "🔭 Two summers of one researcher — across BOTH datasets (written with SERVICE)",
+     "tip": "The same question as \"🔭 Two summers of one researcher — across BOTH datasets\", asked the other way. That example adds gharchive as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nTwo months, one question. A plain query over two files is a union; here the UNION is written out. The months do not overlap, so each group comes from one file and the counts are the same.",
+     "reason": null,
+     "sparql": "PREFIX gh: <https://w3id.org/rete/gharchive#>\nPREFIX prov: <http://www.w3.org/ns/prov#>\nSELECT ?year ?month ?repo (COUNT(*) AS ?events) (COUNT(DISTINCT ?type) AS ?kinds)\nWHERE {\n  { ?ev prov:wasAssociatedWith <https://github.com/caviri> ;\n        a ?type ; gh:repo ?repo ; prov:atTime ?t }\n  UNION\n  { SERVICE <https://data.graphplaza.com/gharchive/gharchive-2025-07-31.rete> {\n      ?ev prov:wasAssociatedWith <https://github.com/caviri> ;\n          a ?type ; gh:repo ?repo ; prov:atTime ?t } }\n  BIND(year(?t) AS ?year) BIND(month(?t) AS ?month)\n} GROUP BY ?year ?month ?repo ORDER BY ?year DESC(?events) LIMIT 50"
     }
    ],
    "url": "https://data.graphplaza.com/gharchive/gharchive-2026-06-30.rete"
@@ -7249,6 +7339,12 @@
      "tip": "The join in the other direction: ror.rete resolves https://ror.org/02s376052 to EPFL (École Polytechnique Fédérale de Lausanne, Lausanne); the 17.5 GB orcid.rete — preloaded as a second source — answers who lists that same node, in what role, since when.\nThe planner routes each pattern by which file answers its predicate (ror:* here, orc:* there); the bound org keeps the billion-triple side to a few range reads. Swap the ROR id to poll any institution's people.",
      "reason": null,
      "sparql": "PREFIX orc: <https://w3id.org/rete/orcid#>\nPREFIX ror: <https://w3id.org/rete/ror#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?orgName ?city ?person ?name ?role ?start WHERE {\n  <https://ror.org/02s376052> ror:name ?orgName ;\n       ror:locationName ?city .\n  ?a orc:affiliationWith <https://ror.org/02s376052> ;\n     orc:affiliationOf ?person ;\n     orc:roleTitle ?role ;\n     orc:startYear ?start .\n  ?person rdfs:label ?name .\n} LIMIT 50"
+    },
+    {
+     "title": "🔗 Cross-source JOIN: who lists EPFL? (live from the 1.3B ORCID graph) (written with SERVICE)",
+     "tip": "The same question as \"🔗 Cross-source JOIN: who lists EPFL? (live from the 1.3B ORCID graph)\", asked the other way. That example adds orcid as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nThe block shares no variable with the rest. A LIMIT outside a SERVICE is not pushed into it, so the file would first return every affiliation of the organisation; the LIMIT 50 is therefore written inside the block, as a sub-select. The answer is the same kind as the other's: 50 affiliations of the organisation.",
+     "reason": null,
+     "sparql": "PREFIX orc: <https://w3id.org/rete/orcid#>\nPREFIX ror: <https://w3id.org/rete/ror#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?orgName ?city ?person ?name ?role ?start WHERE {\n  <https://ror.org/02s376052> ror:name ?orgName ;\n       ror:locationName ?city .\n  SERVICE <https://data.graphplaza.com/orcid/orcid-2025-10-01.rete> {\n    SELECT ?person ?name ?role ?start WHERE {\n      ?a orc:affiliationWith <https://ror.org/02s376052> ;\n         orc:affiliationOf ?person ;\n         orc:roleTitle ?role ;\n         orc:startYear ?start .\n      ?person rdfs:label ?name .\n    } LIMIT 50\n  }\n}"
     }
    ],
    "shacl_shapes": [
@@ -7687,6 +7783,12 @@
      "tip": "A reference value the shared DOI normaliser cannot read (spaces inside, no 10.NNNN/ prefix) is never minted as an IRI: it stays on the citing work as cx:citedDOIText, counted in the tally.",
      "reason": null,
      "sparql": "PREFIX cx: <https://w3id.org/rete/crossref#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?work ?text WHERE {\n  ?work cx:citedDOIText ?text .\n} LIMIT 25"
+    },
+    {
+     "title": "Who cites the diamond-thermometry Nature paper? (written with SERVICE)",
+     "tip": "The same question as \"Who cites the diamond-thermometry Nature paper?\", asked the other way. That example adds crossref as a source and writes a plain query; here no source is added, and the query names the partner itself with SERVICE.\nIt is a join on ?citing, as the strip's is. LIMIT 50 takes the first 50 either way and there are more citing works than that, so the 50 shown can differ.",
+     "reason": null,
+     "sparql": "PREFIX cx: <https://w3id.org/rete/crossref#>\nSELECT ?citing ?journal ?year WHERE {\n  ?citing cx:cites <https://doi.org/10.1038/nature12373> .\n  SERVICE <https://data.graphplaza.com/crossref/crossref.rete> {\n    ?citing cx:containerTitle ?journal .\n    ?citing cx:issuedYear ?year .\n  }\n} LIMIT 50"
     }
    ],
    "url": "https://data.graphplaza.com/crossref/crossref-citations-2026-03.rete"

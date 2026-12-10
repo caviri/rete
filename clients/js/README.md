@@ -122,11 +122,13 @@ graph, not how you peek at one — for that, run a `LIMIT` query.
 The CLI's `--quoted-triple-syntax` vocabulary and defaults, in both directions:
 
 ```js
-// Reading: what Turtle/TriG `<< s p o >>` means. "rdf-star" (default) = a quoted
-// triple, as before; "rdf12" = RDF 1.2 (`<<( s p o )>>` triple terms, `<< … >>`
-// reifiers, `{| … |}` annotations). N-Triples/N-Quads ignore it.
-await build(ttlText, "ttl", { quotedTripleSyntax: "rdf12" });
-await build(trigText, "trig", { quotedTripleSyntax: "rdf12" });
+// Reading: what Turtle/TriG `<< s p o >>` means. "rdf12" (default) = RDF 1.2
+// (`<<( s p o )>>` triple terms, `<< … >>` reifiers, `{| … |}` annotations);
+// "rdf-star" = a quoted triple, which is what releases before 0.8 did by default.
+// N-Triples/N-Quads ignore it. With no option given, text that uses `<< s p o >>`
+// and has no `VERSION` directive logs a `console.warn`.
+await build(ttlText, "ttl");
+await build(trigText, "trig", { quotedTripleSyntax: "rdf-star" });
 
 // Writing: the N-Quads writers spell a quoted triple as the RDF 1.2 triple term
 // `<<( s p o )>>` by default — what Oxigraph 0.5 and Jena 5 load. "rdf-star"
@@ -159,6 +161,28 @@ g.stats();                 // { fileLength, bytes, requests }
 
 Passing bytes still works and is right for small files; `file://` is the way
 to keep big ones out of memory.
+
+## Threads (opt-in, browser Worker only)
+
+The package ships the single-threaded engine and nothing changes unless you ask. A second,
+multi-threaded build (`rete_wasm_threads.js` + `rete_wasm_threads_bg.wasm` + its worker, in the
+repo's `docs/` and in each release) can run grouped queries and batch reach on a pool of Web
+Workers:
+
+```js
+// inside a Web Worker on a cross-origin-isolated page
+await init({ threads: "auto", threadsEngine: "/engine/rete_wasm_threads.js" });
+console.log(engineInfo()); // { engine: "threads", threads: 4, reason: "..." }
+```
+
+It is used only in a Worker (the main thread may not block), with `crossOriginIsolated`
+(`Cross-Origin-Opener-Policy: same-origin` plus `Cross-Origin-Embedder-Policy: require-corp` or
+`credentialless`) and `SharedArrayBuffer`. Anywhere else, and always on Node, `init` quietly
+leaves the default engine in place and `engineInfo().reason` says why. `"auto"` is the core count
+capped at 2. The threaded files are not in the npm package (they need a nightly toolchain to
+build) and are built without Unicode `REGEX`, which this package has, so a `REGEX` over non-ASCII text
+can answer differently on the two engines. Gains and costs:
+<https://caviri.github.io/rete/docs/parallel-browser.html>.
 
 ## Building from source
 

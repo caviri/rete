@@ -486,7 +486,7 @@ fn comparison_matrix_agrees_with_oxigraph() {
         // Numeric functions and arithmetic take numbers only.
         (format!("{p}SELECT ?s (ABS(?v) AS ?a) WHERE {{ ?s ex:v ?v }}"), false),
         (format!("{p}SELECT ?s (?v + 1 AS ?a) WHERE {{ ?s ex:v ?v }}"), false),
-        (format!("{p}SELECT ?s (STR(?n + 1) AS ?a) WHERE {{ ?s ex:n ?n }}"), false),
+        (format!("{p}SELECT ?s (xsd:string(?n + 1) AS ?a) WHERE {{ ?s ex:n ?n }}"), false),
     ];
     let mut failures = Vec::new();
     for (q, ordered) in &queries {

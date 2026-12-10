@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.8.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -570,6 +570,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="query-and-analyze.md"><summary>Query and analyze</summary><ul class="nav-sub"><li><a href="query-and-analyze.html">Overview</a></li>
         <li><a href="graph-algorithms.html">Graph algorithms</a></li>
+        <li><a href="edges.html">The graph as integers</a></li>
         <li><a href="star-joins.html">Star joins</a></li>
         <li><a href="federation.html">Federation</a></li>
         <li><a href="reasoning.html">Reasoning</a></li>
@@ -593,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -648,8 +650,9 @@ a number, or a date. A named graph groups statements under another identifier;
 RDF datasets contain a default graph and may contain named graphs.</p>
 <p>Labeled Property Graphs, used by systems such as Neo4j, organize data as nodes
 and edges with properties. RDF uses shared IRIs and triples, with additional
-modeling for statements about edges. Rete stores RDF; its limited read-only
-Cypher translation is described in <a href="compatibility.html">Compatibility</a>.</p>
+modeling for statements about edges. Rete stores RDF. It also runs read-only
+<a href="gql.html">GQL</a>, the ISO property-graph query language, by translating it to
+SPARQL.</p>
 <p><a id="the-standards-plainly"></a>
 The surrounding standards serve different purposes. <strong>RDFS/OWL</strong> express schema
 and logical relationships; <strong>SHACL</strong> checks required data shapes; <strong>SPARQL</strong> asks

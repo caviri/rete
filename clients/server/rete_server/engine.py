@@ -67,6 +67,20 @@ class UnrepresentableResult(RequestError):
     """A CONSTRUCT result the requested quoted-triple surface cannot spell."""
 
 
+class UpdatesDisabled(RuntimeError):
+    """Updates are off, or no token protects them: the route answers 403."""
+
+
+class UpdateConflict(RuntimeError):
+    """The base file under a dataset was replaced since its edits began: 409."""
+
+
+class EditLimit(RuntimeError):
+    """The dataset's edits reached RETE_LOCAL_MAX_EDITS: 507, ``X-Rete-Error:
+    edit-limit``. The update is well formed and a retry cannot succeed; the
+    edits have to be compiled into a new file (``rete local snapshot``)."""
+
+
 class Busy(RuntimeError):
     """The dataset is serving another query and did not free up in time: 503."""
 
@@ -234,11 +248,65 @@ def _evict(cache_dir: Path, cap: int) -> None:
 _XSD = "http://www.w3.org/2001/XMLSchema#"
 
 
+def triple_parts(token: str) -> Optional[Tuple[str, str, str]]:
+    """The three term tokens inside a stored triple term ``<<s p o>>``, or
+    ``None`` when ``token`` is not one that parses as three terms."""
+    if not (token.startswith("<<") and token.endswith(">>")):
+        return None
+    body, parts, i, n = token[2:-2], [], 0, len(token) - 4
+    while i < n:
+        c = body[i]
+        if c in " 	":
+            i += 1
+            continue
+        start = i
+        if body.startswith("<<", i):  # a nested triple term: to its matching >>
+            depth = 0
+            while i < n:
+                if body.startswith("<<", i):
+                    depth += 1
+                    i += 2
+                elif body.startswith(">>", i) and depth:
+                    depth -= 1
+                    i += 2
+                    if not depth:
+                        break
+                elif body[i] == "<":  # an IRI inside
+                    i = body.find(">", i) + 1 or n
+                else:
+                    i += 1
+        elif c == "<":
+            i = body.find(">", i) + 1 or n
+        elif c == '"':
+            i += 1
+            while i < n and body[i] != '"':
+                i += 2 if body[i] == "\\" else 1
+            i += 1
+            if body.startswith("^^<", i):
+                i = body.find(">", i) + 1 or n
+            elif body.startswith("@", i):
+                while i < n and body[i] not in " 	":
+                    i += 1
+        else:
+            while i < n and body[i] not in " 	":
+                i += 1
+        parts.append(body[start:i])
+    return (parts[0], parts[1], parts[2]) if len(parts) == 3 else None
+
+
 def _term(token: str) -> Tuple[Dict[str, Any], Any]:
     """One engine token → (W3C SPARQL-JSON term, plain Python value)."""
     if token.startswith("<") and not token.startswith("<<") and "\\" not in token:
         iri = token[1:-1]  # the common case, without the general parser
         return {"type": "uri", "value": iri}, iri
+    if token.startswith("<<"):
+        # SPARQL 1.2 results: a triple term is {"type":"triple","value":{subject,
+        # predicate,object}}, each part a term of its own.
+        parts = triple_parts(token)
+        if parts is not None:
+            names = ("subject", "predicate", "object")
+            return ({"type": "triple",
+                     "value": {k: _term(t)[0] for k, t in zip(names, parts)}}, token)
     term = rete.Term.parse(token)
     if term.kind == "iri":
         return {"type": "uri", "value": term.value}, term.value
@@ -249,7 +317,12 @@ def _term(token: str) -> Tuple[Dict[str, Any], Any]:
     if term.datatype:
         entry["datatype"] = term.datatype
     if term.lang:
-        entry["xml:lang"] = term.lang
+        # SPARQL 1.2 results carry a base direction beside the tag:
+        # "xml:lang": "ar", "its:dir": "rtl" (the stored token says `ar--rtl`).
+        lang, _, direction = term.lang.partition("--")
+        entry["xml:lang"] = lang
+        if direction:
+            entry["its:dir"] = direction
     return entry, term.to_python()
 
 
@@ -415,10 +488,51 @@ class Service:
                 graph = rete.open(reader=reader)
             else:
                 graph = rete.open(source)
+        elif self.settings.allow_updates and os.path.exists(source + ".sqlite"):
+            # A file with committed edits: answer from base + edits.
+            try:
+                graph = rete.open_local(source).snapshot()
+            except rete.EditLimitError as e:
+                raise EditLimit(str(e)) from None
         else:
             graph = rete.open(source)
         log.info("opened %s in %.2fs", source, time.time() - started)
         return Handle(graph=graph, source=source, reader=reader)
+
+    def run_update(self, dataset: str, text: str) -> Dict[str, int]:
+        """Commit one SPARQL Update request on a dataset that is a local file.
+
+        The base file is never modified: edits go to the file's SQLite sidecar
+        (``rete_graph.open_local``), shared with ``rete local`` and other
+        programs. Off unless ``allow_updates`` is set AND a bearer token is
+        configured; remote (URL) datasets are never writable.
+        """
+        if not self.settings.allow_updates:
+            raise UpdatesDisabled("this server does not accept updates (start it with RETE_ALLOW_UPDATES=1)")
+        if not self.settings.tokens:
+            raise UpdatesDisabled("updates need a token: set RETE_TOKEN as well as RETE_ALLOW_UPDATES")
+        if not hasattr(rete, "open_local"):
+            raise UpdatesDisabled("this rete-graph build has no local editing")
+        source, entry = self.resolve(dataset, None)
+        if entry.get("kind") not in ("local", "published") or not entry.get("local_path"):
+            raise RequestError(f"{dataset!r} is not a local file; only local files accept updates")
+        try:
+            receipt = rete.open_local(source).update(text)
+        except rete.BusyError as e:
+            raise Busy(str(e)) from None
+        except rete.EditLimitError as e:
+            raise EditLimit(str(e)) from None
+        except ValueError as e:  # a malformed or failing update; nothing was committed
+            raise RequestError(str(e)) from None
+        except RuntimeError as e:
+            if "different base" in str(e):
+                raise UpdateConflict(str(e)) from None
+            raise
+        # Readers reopen from base + edits on their next call.
+        with self._handles_lock:
+            for key in (source, f"{source}#long"):
+                self._handles.pop(key, None)
+        return {"inserted": receipt.inserted, "deleted": receipt.deleted}
 
     def _limit(self, lane: str) -> float:
         """The time limit of a lane: quick calls, or long work (a task)."""
@@ -527,6 +641,25 @@ class Service:
                 doc["results"] = {"bindings": bindings}
             if table is not None:
                 doc["table"] = table
+        return doc
+
+    def run_gql(self, dataset: Optional[str], url: Optional[str], query: str,
+                reason: bool = False, row_cap: Optional[int] = None,
+                quoted_triple_syntax: str = "rdf12", shape: str = "both",
+                lane: str = "quick") -> Dict[str, Any]:
+        """Run a GQL read query: translate it to SPARQL on the open graph (bare
+        names are looked up in the file itself), then run that exactly as
+        :meth:`run_query` does. The answer is :meth:`run_query`'s, plus the
+        ``sparql`` it became."""
+        source, _ = self.resolve(dataset, url)
+        handle = self.handle(source, lane)
+        with self._locked(handle):
+            try:
+                sparql = handle.graph.gql_to_sparql(query)
+            except ValueError as e:  # an unknown or ambiguous name, or GQL that is not supported
+                raise RequestError(str(e)) from None
+        doc = self.run_query(dataset, url, sparql, reason, row_cap, quoted_triple_syntax, shape, lane)
+        doc["sparql"] = sparql
         return doc
 
     def source_of(self, name: str) -> Tuple[str, Dict[str, Any]]:

@@ -42,10 +42,7 @@ impl GraphIndex {
     /// graph of `quad`: see the module documentation.
     pub(crate) fn union_of(base: Arc<GraphIndex>, quad: QuadSrc) -> GraphIndex {
         let mut gi = GraphIndex::empty_with(PermSet::CORE);
-        let base_empty = base
-            .perms()
-            .iter()
-            .all(|p| base.tile_sections()[p.section_index()].is_empty());
+        let base_empty = base.stores_nothing();
         gi.union = Some(Box::new(UnionOverlay {
             base,
             quad,

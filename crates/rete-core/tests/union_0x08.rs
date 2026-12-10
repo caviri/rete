@@ -16,19 +16,25 @@ use rete_core::query::{eval_query_with, set_query_threads, sharded_queries};
 use rete_core::v06::write::{convert_image, WriteOpts};
 use rete_core::v06::{open::read_front, F_DERIVED};
 use rete_core::write_opts::{set_write_options, write_options};
-use rete_core::{PermSet, PyramidAlgo, QueryOpts, QueryOutput, RangeReader, Rete, SliceReader};
+use rete_core::{
+    PermSet, PyramidAlgo, QueryLimits, QueryOpts, QueryOutput, RangeReader, Rete, SliceReader,
+};
 
 const CI: &str = "https://w3id.org/oc/index/ci/";
 const BR: &str = "https://w3id.org/oc/meta/br/";
 const CITO: &str = "http://purl.org/spar/cito/";
 
 const UNION: QueryOpts = QueryOpts {
+    limits: QueryLimits::NONE,
     reason: false,
     union_default_graph: true,
+    quoted_triple_syntax: rete_core::ingest::QuotedTripleSurface::Rdf12,
 };
 const PLAIN: QueryOpts = QueryOpts {
+    limits: QueryLimits::NONE,
     reason: false,
     union_default_graph: false,
+    quoted_triple_syntax: rete_core::ingest::QuotedTripleSurface::Rdf12,
 };
 
 fn mix(mut x: u64) -> u64 {

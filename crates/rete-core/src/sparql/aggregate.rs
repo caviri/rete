@@ -17,8 +17,9 @@ use std::sync::Arc;
 use crate::row::{Ctx, Row, Val};
 
 use super::distinct::DistinctSet;
+use super::num::{self, Number};
 use super::value::OrderKey;
-use super::{fmt_num_typed, lexical, Agg, ExistsCache, GroupSpec};
+use super::{lexical, Agg, ExistsCache, GroupSpec};
 use crate::index::GraphIndex;
 
 /// A single aggregate's running state — updated per row, finalized once per group.
@@ -55,12 +56,12 @@ enum Accum {
     },
     Sum {
         slot: Option<usize>,
-        sum: f64,
+        sum: Number,
         err: bool,
     },
     Avg {
         slot: Option<usize>,
-        sum: f64,
+        sum: Number,
         /// Elements that are not errors — `Count(M)`.
         count: u64,
         /// `Sum(M)` is an error: an error element, or a non-numeric value.
@@ -100,12 +101,12 @@ impl Accum {
             },
             Agg::Sum(v) => Accum::Sum {
                 slot: slot(v),
-                sum: 0.0,
+                sum: Number::Int(0),
                 err: false,
             },
             Agg::Avg(v) => Accum::Avg {
                 slot: slot(v),
-                sum: 0.0,
+                sum: Number::Int(0),
                 count: 0,
                 err: false,
             },
@@ -178,7 +179,7 @@ impl Accum {
                     return;
                 };
                 match ctx.resolver.num(v) {
-                    Some(x) => *sum += x,
+                    Some(x) => add_into(sum, x, err),
                     None => *err = true,
                 }
             }
@@ -196,7 +197,7 @@ impl Accum {
                         return;
                     }
                     match ctx.resolver.num(v) {
-                        Some(x) => *sum += x,
+                        Some(x) => add_into(sum, x, err),
                         None => *err = true, // op:numeric-add rejects it
                     }
                 }
@@ -300,7 +301,7 @@ impl Accum {
     /// e.g. a type error or an out-of-scope variable).
     fn finalize(self) -> Option<String> {
         match self {
-            Accum::CountStar(n) => Some(fmt_num_typed(n as f64)),
+            Accum::CountStar(n) => Some(num::int_term(i128::from(n))),
             Accum::Count {
                 slot,
                 distinct,
@@ -308,30 +309,26 @@ impl Accum {
                 seen,
             } => {
                 if slot.is_none() {
-                    return Some(fmt_num_typed(0.0)); // COUNT of an out-of-scope var is 0
+                    return Some(num::int_term(0)); // COUNT of an out-of-scope var is 0
                 }
-                let c = if distinct {
-                    seen.count() as f64
-                } else {
-                    n as f64
-                };
-                Some(fmt_num_typed(c))
+                let c = if distinct { seen.count() } else { n };
+                Some(num::int_term(i128::from(c)))
             }
             // A value that is not a number makes the aggregate an error
             // (unbound); a group with no value sums to 0 (§18.5.1.3).
-            Accum::Sum { sum, err, .. } => (!err).then(|| fmt_num_typed(sum)),
+            Accum::Sum { sum, err, .. } => (!err).then(|| sum.term()),
             Accum::Avg {
                 sum, count, err, ..
             } => {
                 if count == 0 {
                     // Count(M) = 0: an empty group, or one no row of which has
                     // a value — AVG is 0 either way (§18.5.1.4).
-                    return Some(fmt_num_typed(0.0));
+                    return Some(num::int_term(0));
                 }
                 if err {
                     return None; // Sum(M) is an error, and so is Sum / Count
                 }
-                Some(fmt_num_typed(sum / count as f64))
+                average(sum, count)
             }
             Accum::Sample { val, .. } => val.map(|t| t.to_string()),
             Accum::GroupConcat {
@@ -494,6 +491,9 @@ where
         for acc in accs.iter_mut() {
             acc.update(ctx, &r);
         }
+        if groups.len().is_multiple_of(1024) && crate::guard::rows_held(groups.len()) {
+            break;
+        }
         if groups.len() > max_groups {
             return None;
         }
@@ -516,12 +516,12 @@ fn emit_groups(
     let mut out = Vec::new();
     for (key, finals) in groups {
         let mut row = ctx.slots.empty_row();
-        for (slot, val) in by_slots.iter().zip(key.into_iter()) {
+        for (slot, val) in by_slots.iter().zip(key) {
             if let (Some(i), Some(v)) = (slot, val) {
                 row[*i] = Some(v);
             }
         }
-        for ((res_var, _), val) in g.aggs.iter().zip(finals.into_iter()) {
+        for ((res_var, _), val) in g.aggs.iter().zip(finals) {
             if let Some(slot) = ctx.slots.slot(res_var) {
                 if let Some(val) = val {
                     // Canonicalize so the computed value joins/dedups exactly like
@@ -561,11 +561,11 @@ pub(super) enum Partial {
     /// `COUNT(*)` and `COUNT(?v)`.
     Count(u64),
     Sum {
-        sum: f64,
+        sum: Number,
         err: bool,
     },
     Avg {
-        sum: f64,
+        sum: Number,
         count: u64,
         err: bool,
     },
@@ -636,7 +636,7 @@ impl Partial {
         match (self, next) {
             (Partial::Count(a), Partial::Count(b)) => *a += b,
             (Partial::Sum { sum, err }, Partial::Sum { sum: s, err: e }) => {
-                *sum += s;
+                add_into(sum, s, err);
                 *err |= e;
             }
             (
@@ -647,7 +647,7 @@ impl Partial {
                     err: e,
                 },
             ) => {
-                *sum += s;
+                add_into(sum, s, err);
                 *count += c;
                 *err |= e;
             }
@@ -708,16 +708,16 @@ impl Partial {
     /// As [`Accum::finalize`].
     fn finalize(self) -> Option<String> {
         match self {
-            Partial::Count(n) => Some(fmt_num_typed(n as f64)),
-            Partial::Sum { sum, err } => (!err).then(|| fmt_num_typed(sum)),
+            Partial::Count(n) => Some(num::int_term(i128::from(n))),
+            Partial::Sum { sum, err } => (!err).then(|| sum.term()),
             Partial::Avg { sum, count, err } => {
                 if count == 0 {
-                    return Some(fmt_num_typed(0.0));
+                    return Some(num::int_term(0));
                 }
                 if err {
                     return None;
                 }
-                Some(fmt_num_typed(sum / count as f64))
+                average(sum, count)
             }
             Partial::Sample(val) => val.map(String::from),
             Partial::Concat { sep, parts, err } => {
@@ -816,6 +816,24 @@ impl Merger {
     }
 }
 
+/// `*sum += x`, an overflow making the aggregate an error.
+fn add_into(sum: &mut Number, x: Number, err: &mut bool) {
+    match num::add(*sum, x) {
+        Ok(s) => *sum = s,
+        Err(_) => {
+            super::diag::overflow(super::diag::Site::Op("SUM"));
+            *err = true;
+        }
+    }
+}
+
+/// `sum / count` (AVG): an integer or decimal sum gives a decimal.
+fn average(sum: Number, count: u64) -> Option<String> {
+    num::div(sum, Number::Int(i128::from(count)))
+        .ok()
+        .map(Number::term)
+}
+
 #[cfg(test)]
 /// Test helper: fold `members` through a single [`Accum`] — the batch view of the
 /// streaming path, so the assertions below exercise the exact per-row logic.
@@ -886,46 +904,46 @@ mod tests {
 
         assert_eq!(
             compute_agg(&ctx, &Agg::CountStar { distinct: false }, &rows),
-            Some(fmt_num_typed(4.0))
+            Some(num::int_term(4))
         );
         assert_eq!(
             compute_agg(&ctx, &Agg::Count("v".into(), false), &rows),
-            Some(fmt_num_typed(3.0))
+            Some(num::int_term(3))
         );
         assert_eq!(
             compute_agg(&ctx, &Agg::Count("v".into(), true), &rows),
-            Some(fmt_num_typed(2.0))
+            Some(num::int_term(2))
         );
         assert_eq!(
             compute_agg(&ctx, &Agg::Count("missing".into(), true), &rows),
-            Some(fmt_num_typed(0.0))
+            Some(num::int_term(0))
         );
         assert_eq!(
             compute_agg(&ctx, &Agg::Sum("v".into()), &bound),
-            Some(fmt_num_typed(5.0))
+            Some(num::int_term(5))
         );
         assert_eq!(
             compute_agg(&ctx, &Agg::Avg("v".into()), &bound),
-            Some(fmt_num_typed(5.0 / 3.0))
+            Some(num::div(Number::Int(5), Number::Int(3)).unwrap().term())
         );
         // The row without a value is left out: the same sum, the same average.
         assert_eq!(
             compute_agg(&ctx, &Agg::Sum("v".into()), &rows),
-            Some(fmt_num_typed(5.0))
+            Some(num::int_term(5))
         );
         assert_eq!(
             compute_agg(&ctx, &Agg::Avg("v".into()), &rows),
-            Some(fmt_num_typed(5.0 / 3.0))
+            Some(num::div(Number::Int(5), Number::Int(3)).unwrap().term())
         );
         // An out-of-scope variable has no value in any row: SUM and AVG are
         // 0, as for an empty group.
         assert_eq!(
             compute_agg(&ctx, &Agg::Sum("missing".into()), &rows),
-            Some(fmt_num_typed(0.0))
+            Some(num::int_term(0))
         );
         assert_eq!(
             compute_agg(&ctx, &Agg::Avg("missing".into()), &rows),
-            Some(fmt_num_typed(0.0))
+            Some(num::int_term(0))
         );
         assert_eq!(
             compute_agg(&ctx, &Agg::Sample("text".into()), &rows),
@@ -1018,11 +1036,11 @@ mod tests {
         // "", COUNT is 0, MIN / MAX / SAMPLE have nothing to return.
         assert_eq!(
             compute_agg(&ctx, &Agg::Avg("v".into()), &[]),
-            Some(fmt_num_typed(0.0))
+            Some(num::int_term(0))
         );
         assert_eq!(
             compute_agg(&ctx, &Agg::Sum("missing".into()), &[]),
-            Some(fmt_num_typed(0.0))
+            Some(num::int_term(0))
         );
         assert_eq!(
             compute_agg(
@@ -1078,7 +1096,7 @@ mod tests {
         );
         assert_eq!(
             ctx.resolver.num(grouped[0][result].as_ref().unwrap()),
-            Some(8.0)
+            Some(Number::Int(8))
         );
         assert_eq!(
             &*ctx
@@ -1089,7 +1107,7 @@ mod tests {
         );
         assert_eq!(
             ctx.resolver.num(grouped[1][result].as_ref().unwrap()),
-            Some(4.0)
+            Some(Number::Int(4))
         );
 
         let empty = GroupSpec {
@@ -1101,7 +1119,7 @@ mod tests {
         assert_eq!(grouped.len(), 1);
         assert_eq!(
             ctx.resolver.num(grouped[0][result].as_ref().unwrap()),
-            Some(0.0)
+            Some(Number::Int(0))
         );
     }
 }

@@ -89,12 +89,15 @@ Recommended workflow:
    CONTAINS / STRSTARTS / REGEX need strings: wrap an IRI or a number in STR(),
    e.g. CONTAINS(STR(?s), "x"); otherwise the row is silently dropped, even
    under ! (see warnings).
+   gql_query runs the same in GQL (MATCH (p:Person)-[:knows]->(f) RETURN …),
+   names looked up in the graph; the answer shows the SPARQL it became.
 6. find_entities — resolve a name to IRIs before asking about a specific thing.
 7. validate_shacl — data-quality checks with SHACL Core shapes.
 8. build_rete — turn RDF text (Turtle / TriG / N-Triples / N-Quads) into a new
    .rete file in a granted folder; it is queryable immediately by its file name.
-   For RDF 1.2 Turtle/TriG (<<( s p o )>>, reifiers, {| … |}) pass
-   quoted_triple_syntax="rdf12"; the default reads << s p o >> as RDF-star.
+   Turtle/TriG is read as RDF 1.2 (<<( s p o )>>, reifiers, {| … |}); for a
+   file written for RDF-star, where << s p o >> is a quoted triple, pass
+   quoted_triple_syntax="rdf-star".
 9. load_rdf — make RDF shared in the chat queryable (below).
 
 Files the user shares in the chat:
@@ -240,8 +243,8 @@ const guard = (fn) => async (args, extra) => {
     if (error instanceof UsageError) return fail(error);
     const message = error?.message ?? String(error);
     // First line only — but keep the engine's `hint:` line, which is where it
-    // says what to change (e.g. that RDF 1.2 Turtle needs
-    // quoted_triple_syntax "rdf12").
+    // says what to change (e.g. that RDF 1.2 Turtle is not read under
+    // quoted_triple_syntax "rdf-star").
     const [first, ...rest] = message.split("\n");
     const hint = rest.find((line) => line.trimStart().startsWith("hint:"));
     return fail(new Error(hint ? `${first}\n${hint.trim()}` : first));
@@ -431,6 +434,7 @@ function jobAnswer(job, offset = 0, limit = MAX_ROWS) {
   const head = {
     dataset: job.dataset,
     job_id: job.id,
+    ...(job.op === "gql" ? { language: "GQL", sparql: job.sparql } : {}),
     ...(job.partition
       ? {
           partition: {
@@ -485,7 +489,7 @@ function jobAnswer(job, offset = 0, limit = MAX_ROWS) {
  * resume) running it in chunks; `keysJob` names a finished job whose rows are
  * the values to run for. The graph is resolved (and checked) here first.
  */
-async function submitQuery(name, query, reason, partitionBy, keysJob, unionDefault = false) {
+async function submitQuery(name, query, reason, partitionBy, keysJob, unionDefault = false, op = "query") {
   if (unionDefault && partitionBy !== undefined) {
     throw new UsageError("union_default_graph cannot be combined with partition_by yet: run it without partition_by (a LIMIT keeps it small) or name the graphs with FROM");
   }
@@ -500,6 +504,7 @@ async function submitQuery(name, query, reason, partitionBy, keysJob, unionDefau
     query,
     reason,
     unionDefault,
+    op,
   };
   if (partitionBy !== undefined) {
     const variable = partitionBy.trim();
@@ -1057,6 +1062,46 @@ server.registerTool(
 );
 
 server.registerTool(
+  "gql_query",
+  {
+    title: "Run GQL",
+    description:
+      "Run a GQL (ISO/IEC 39075 graph query language) read query — MATCH … RETURN — against a " +
+      "graph. It is translated to SPARQL and run exactly like sparql_query (same waiting, job_id, " +
+      "paging and warnings); the answer carries the `sparql` it became. Names are looked up in " +
+      "the graph: a label (:Person) is one of its classes, an edge label or a property " +
+      "(:knows, .name) one of its predicates, by local name (KNOWS finds knows); a name that " +
+      "matches none, or several, is an error listing them — then write the IRI in backticks, " +
+      "e.g. (n:`http://schema.org/Person`) or n.`rdfs:label`. Supports OPTIONAL MATCH, WHERE, " +
+      "LET, FILTER, quantified edges (-[:R]->{1,3}, ->+), aggregates, ORDER BY, OFFSET/LIMIT, " +
+      "UNION and USE <graph>. Read-only; no path variables, SHORTEST, or edge properties.",
+    inputSchema: {
+      dataset,
+      query: z.string().describe("the GQL query"),
+      reason: z.boolean().optional().describe("OWL 2 QL entailment by query rewriting (default false)"),
+      union_default_graph: z
+        .boolean()
+        .optional()
+        .describe("a pattern outside USE matches the default graph and every named graph, each triple once (non-standard; default false)"),
+      wait_seconds: z
+        .number()
+        .min(0)
+        .max(WAIT_MAX_S)
+        .optional()
+        .describe(`how long to wait before answering with the job id instead (default ${WAIT_DEFAULT_S})`),
+    },
+    annotations: { ...READ_ONLY, openWorldHint: true },
+  },
+  guard(async ({ dataset: name, query, reason = false, union_default_graph = false, wait_seconds }, extra) => {
+    const called = Date.now();
+    const job = await submitQuery(name, query, reason, undefined, undefined, union_default_graph, "gql");
+    await jobs.wait(job, seconds(wait_seconds, WAIT_DEFAULT_S), extra?.signal);
+    if (extra?.signal?.aborted && job.createdAt >= called) jobs.cancel(job);
+    return jobs.isTerminal(job) ? jobAnswer(job) : stillRunning(job);
+  }),
+);
+
+server.registerTool(
   "start_query",
   {
     title: "Start a SPARQL query in the background",
@@ -1322,14 +1367,14 @@ server.registerTool(
         .enum(["rdf-star", "rdf12"])
         .optional()
         .describe(
-          "what Turtle/TriG `<< s p o >>` means: rdf-star (default) = a quoted triple; " +
-            "rdf12 = RDF 1.2, where `<<( s p o )>>` is a triple term, `<< … >>` a reifier " +
-            "and `{| … |}` an annotation. Ignored for nt/nq",
+          "what Turtle/TriG `<< s p o >>` means: rdf12 (default) = RDF 1.2, where " +
+            "`<<( s p o )>>` is a triple term, `<< … >>` a reifier and `{| … |}` an annotation; " +
+            "rdf-star = a quoted triple. Ignored for nt/nq",
         ),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
-  guard(async ({ rdf, path, output_path, format, quoted_triple_syntax = "rdf-star" }) => {
+  guard(async ({ rdf, path, output_path, format, quoted_triple_syntax }) => {
     format ??= (path === undefined ? undefined : formatOf(path)) ?? "ttl";
     const input = await rdfInput(rdf, path, format);
     if (dirs.length === 0) {
@@ -1384,7 +1429,7 @@ server.registerTool(
       quoted_triple_syntax: z
         .enum(["rdf-star", "rdf12"])
         .optional()
-        .describe("as for build_rete: rdf12 reads RDF 1.2 Turtle/TriG (default rdf-star)"),
+        .describe("as for build_rete: rdf12 (default) reads RDF 1.2 Turtle/TriG, rdf-star a quoted triple"),
       save_as: z
         .string()
         .optional()
@@ -1392,7 +1437,7 @@ server.registerTool(
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
-  guard(async ({ name, rdf, path, format, append = false, quoted_triple_syntax = "rdf-star", save_as }) => {
+  guard(async ({ name, rdf, path, format, append = false, quoted_triple_syntax, save_as }) => {
     format ??= path === undefined ? undefined : (formatOf(name) ?? formatOf(path));
     const text = await rdfInput(rdf, path, format);
     const loaded = await store.loadChat(name, text, {

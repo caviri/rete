@@ -59,6 +59,7 @@ test("serves the declared tools", async (t) => {
     "describe_entity",
     "example_queries",
     "find_entities",
+    "gql_query",
     "graph_view",
     "graph_view_edit",
     "graph_view_expand",
@@ -132,6 +133,30 @@ test("queries a local graph lazily, by file name", async (t) => {
   );
   assert.ok(described.incoming.some((s) => s.p === "https://example.org/knows"));
 
+});
+
+test("gql_query resolves names in the graph and shows its SPARQL", async (t) => {
+  const client = await connect(t, await fixture());
+  const answer = payload(
+    await client.callTool({
+      name: "gql_query",
+      arguments: {
+        dataset: "people",
+        query: "MATCH (p:Person)-[:KNOWS]->(f:Person) RETURN p.`rdfs:label` AS who, f.`rdfs:label` AS friend",
+      },
+    }),
+  );
+  assert.equal(answer.language, "GQL");
+  assert.match(answer.sparql, /<https:\/\/example\.org\/knows>/);
+  assert.equal(answer.count, 1);
+  assert.deepEqual(answer.rows[0], { who: "Ada Lovelace", friend: "Charles Babbage" });
+
+  const bad = await client.callTool({
+    name: "gql_query",
+    arguments: { dataset: "people", query: "MATCH (a)-[:hates]->(b) RETURN b" },
+  });
+  assert.ok(bad.isError);
+  assert.match(bad.content[0].text, /no edge label named `hates`/);
 });
 
 test("a FILTER type error reaches the agent as a warning, not just 0 rows", async (t) => {
@@ -333,11 +358,11 @@ ex:ada ex:knows ex:charles {| ex:since "1833" |} .
 test("builds RDF 1.2 Turtle and TriG when asked, and says how by default", async (t) => {
   const client = await connect(t, await fixture());
 
-  // The default reader is RDF-star, exactly as `rete build`; RDF 1.2 input
-  // through it is refused naming the flag.
+  // The default reader is RDF 1.2, exactly as `rete build`; RDF 1.2 input
+  // through the rdf-star opt-out is refused naming the way back.
   const refused = await client.callTool({
     name: "build_rete",
-    arguments: { rdf: TTL12, output_path: "star", format: "ttl" },
+    arguments: { rdf: TTL12, output_path: "star", format: "ttl", quoted_triple_syntax: "rdf-star" },
   });
   assert.ok(refused.isError);
   assert.match(refused.content[0].text, /rdf12/);
@@ -345,7 +370,7 @@ test("builds RDF 1.2 Turtle and TriG when asked, and says how by default", async
   const built = payload(
     await client.callTool({
       name: "build_rete",
-      arguments: { rdf: TTL12, output_path: "rdf12", format: "ttl", quoted_triple_syntax: "rdf12" },
+      arguments: { rdf: TTL12, output_path: "rdf12", format: "ttl" },
     }),
   );
   // A triple term; the annotated triple + its reifier + the annotation.
@@ -358,7 +383,6 @@ test("builds RDF 1.2 Turtle and TriG when asked, and says how by default", async
         rdf: `@prefix ex: <https://example.org/> .\nex:g { ${TTL12.split("\n").slice(1).join("\n")} }\n`,
         output_path: "rdf12-trig",
         format: "trig",
-        quoted_triple_syntax: "rdf12",
       },
     }),
   );

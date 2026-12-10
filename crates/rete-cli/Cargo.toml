@@ -18,11 +18,18 @@ include = ["src/**", "tests/**", "build.rs", "Cargo.toml", "README.md", "LICENSE
 name = "rete"
 path = "src/main.rs"
 
+[features]
+default = ["jemalloc"]
+# jemalloc as the executable's global allocator (see the dependency below). A
+# library user such as the Python wheel builds with `default-features = false`
+# so the host process keeps its own allocator.
+jemalloc = ["dep:tikv-jemallocator"]
+
 [dependencies]
 # The CLI is always native, so it enables rete-core's `parallel` (rayon) feature
 # to back `rete reach --parallel`, and `http` for the shared HTTP(S) range
 # reader. (wasm builds rete-core without either.)
-rete-core = { version = "=0.7.11", path = "../rete-core", features = ["parallel", "http"] }
+rete-core = { version = "=0.8.0", path = "../rete-core", features = ["parallel", "http"] }
 anyhow.workspace = true
 clap.workspace = true
 clap_complete = "4"
@@ -51,13 +58,19 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 # `rete serve` — the minimal synchronous HTTP server behind the SPARQL endpoint
 # (no async runtime; the engine is synchronous anyway).
 tiny_http = "0.12"
-# Graceful Ctrl-C shutdown for `rete serve` (also flushes coverage/profiling data).
-ctrlc = "3"
+rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
+tempfile = "3.20"
+# Graceful Ctrl-C / SIGTERM shutdown for `rete serve` (also flushes coverage/profiling
+# data), and the stop of a resumable `rete build --memory-budget-mb` (build.rs).
+ctrlc = { version = "3", features = ["termination"] }
 # SPARQL *Update* parsing for `rete serve` (queries go through rete-core).
 spargebra.workspace = true
 # BLAKE3 of each build input, hashed while it streams (the build record). Already
 # in the tree: rete-core's content hash is BLAKE3.
 blake3.workspace = true
+# SHA-256 and HMAC for Signature Version 4 requests to an S3-compatible store
+# (`rete manifest` on `s3://`). Already in the tree: rete-core uses it too.
+sha2 = "0.10"
 
 # `--progress=bar` routes stderr through a pipe so the build's own lines print
 # above the bar, and asks the terminal its width: dup/dup2/pipe/poll and the
@@ -70,7 +83,6 @@ rustix = { version = "1.1", default-features = false, features = ["std", "event"
 [dev-dependencies]
 assert_cmd = "2.0"
 predicates = "3.1"
-tempfile = "3.20"
 serde_json.workspace = true
 
 # jemalloc as the global allocator wherever it builds (not MSVC). A bounded
@@ -80,6 +92,6 @@ serde_json.workspace = true
 # 14.75 GiB file while the live heap stayed within it. jemalloc's size-class
 # segregation and timed purging keep RSS at the live heap. Pinned exactly:
 # allocator behavior is what the export memory bound is measured against.
-# See docs/cli.md (`--memory-budget-mb`) and src/main.rs.
+# See docs/cli.md (`--memory-budget-mb`) and src/allocator.rs.
 [target.'cfg(not(target_env = "msvc"))'.dependencies]
-tikv-jemallocator = "=0.6.1"
+tikv-jemallocator = { version = "=0.6.1", optional = true }

@@ -133,16 +133,71 @@ lazily from a CDN, or federated across shards. The tiny conformance fixtures mak
 per-mode *timing* meaningless — that comparison lives in
 [BENCHMARK](BENCHMARK.html), on a graph large enough for it to matter.
 
+## RDF 1.2 and SPARQL 1.2
+
+The same pinned `w3c/rdf-tests` revision carries the RDF 1.2 and SPARQL 1.2
+suites (`rdf/rdf12`, `sparql/sparql12`). Two scripts run them against the CLI:
+[`scripts/sparql_conformance.py`](https://github.com/caviri/rete/blob/main/scripts/sparql_conformance.py)
+on `sparql/sparql12` for the **query-evaluation** tests (results with triple
+terms and `its:dir` are compared), and
+[`scripts/rdf12_conformance.py`](https://github.com/caviri/rete/blob/main/scripts/rdf12_conformance.py)
+for the **RDF 1.2 syntax and evaluation** tests (N-Triples, N-Quads, Turtle,
+TriG, RDF/XML) and the **SPARQL 1.2 syntax** tests (queries and updates). The
+CI job does not run them yet; the counts below were measured by hand on the
+revision above, before and after the change that made SPARQL 1.2 and RDF 1.2
+the default.
+
+| suite | before | after |
+|---|--:|--:|
+| SPARQL 1.1 query evaluation (the table above) | 239 / 312 | 239 / 312 |
+| SPARQL 1.2 query evaluation (`sparql/sparql12`) | 19 / 63 | 54 / 63 |
+| RDF 1.2 + SPARQL 1.2 syntax and RDF 1.2 evaluation | 386 / 539 | 508 / 539 |
+
+The 539 split as: N-Triples c14n 39 / 41 and syntax 20 / 29, N-Quads c14n 39 / 41
+and syntax 19 / 27, Turtle syntax 74 / 74 and evaluation 32 / 32, TriG syntax
+35 / 35 and evaluation 26 / 26, RDF/XML evaluation 29 / 31, SPARQL 1.2 syntax
+(queries and updates) 195 / 203.
+
+What is left, so the numbers are not read as more than they are:
+
+- **N-Triples and N-Quads, 17 negative-syntax tests.** The reader takes the
+  RDF-star spelling `<< s p o >>` and a triple term as a subject on purpose
+  (files written for RDF-star load), so the tests that say those are errors
+  fail. A literal subject or predicate inside `<<( … )>>`, a bad base direction
+  or language tag, and `^^rdf:langString` are refused.
+- **Whitespace** between a literal and its `@lang` in four c14n tests (two in
+  N-Triples, two in N-Quads), and two RDF/XML evaluation tests (`rdf12-xml-an-13`
+  and `-14`, which carry an `rdf:XMLLiteral`; not investigated).
+- **SPARQL 1.2 evaluation, 9.** Six `CONSTRUCT` tests whose expected graphs the
+  script cannot read (`rdflib` has no RDF 1.2 parser; they are not scored, not
+  failed). `ORDER BY` over triple terms sorts them by their stored token, not
+  part by part, because the dictionary of a file is in that order and the format
+  does not change here (1 test). `!!?v` over an invalid `xsd:boolean` is `false`
+  here and an error there (1 test). A `SELECT` expression that reads a variable
+  projected earlier in the same `SELECT` is refused by the pinned parser (1
+  test).
+- **SPARQL 1.2 syntax, 8.** Nested aggregates and a variable repeated in `VALUES`
+  are accepted (the SPARQL 1.1 parser does not check them); a triple term in the
+  subject position of a triple term is accepted when written in `VALUES` or an
+  expression; a list as a triple term is accepted; and a prologue with three `VERSION` lines is
+  refused (only the first is read).
+
+The eval comparison of `rdf12_conformance.py` erases blank node labels from both
+graphs and compares lines, so it can over-pass on a graph with several blank
+nodes; it never under-passes.
+
 ## Reproduce
 
 ```sh
 REV=$(tr -d '[:space:]' < tests/w3c-rdf-tests.rev)     # the pinned suite
 git init -q rdf-tests
 git -C rdf-tests remote add origin https://github.com/w3c/rdf-tests.git
-git -C rdf-tests sparse-checkout set sparql/sparql11
+git -C rdf-tests sparse-checkout set sparql/sparql11 sparql/sparql12 rdf/rdf12
 git -C rdf-tests fetch -q --depth 1 --filter=blob:none origin "$REV"
 git -C rdf-tests checkout -q FETCH_HEAD
 cargo build --release -p rete-cli
 python scripts/sparql_conformance.py --rete target/release/rete \
   --suite rdf-tests/sparql/sparql11            # add --relaxed for the value column
+python scripts/sparql_conformance.py --rete target/release/rete \n  --suite rdf-tests/sparql/sparql12            # SPARQL 1.2 evaluation
+python scripts/rdf12_conformance.py --rete target/release/rete \n  --suite rdf-tests --list                     # RDF 1.2 + SPARQL 1.2 syntax
 ```

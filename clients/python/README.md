@@ -71,6 +71,20 @@ g.info(), g.quads, g.content_hash()
 SPARQL 1.1 `SERVICE` federation works out of the box — join a `.rete` file
 against any public SPARQL endpoint in one query.
 
+### Edit a local file
+
+```python
+g = rete.open_local("graph.rete")      # the file is never modified
+g.update("INSERT DATA { <urn:a> <urn:p> 1 }")
+g.query("SELECT ?o WHERE { <urn:a> <urn:p> ?o }")
+g.export("published.rete")
+```
+
+Edits live in `graph.rete.sqlite`, shared with `rete local` (the CLI): several
+processes can update one file without losing updates. A bad update is a
+`ValueError`, a busy lock `rete.BusyError`, too many edits `rete.EditLimitError`. Not available in Pyodide. See
+[the docs](https://caviri.github.io/rete/docs/python.html).
+
 ### Stream every quad out
 
 `iter_quads()` is a generator over the whole dataset — default graph first,
@@ -168,6 +182,28 @@ class FsspecReader:
 
 g = rete.open(reader=FsspecReader("s3://my-bucket/data.rete", anon=False))
 ```
+
+### Federate over several graphs
+
+`rete.federate` runs one query over several graphs and unions the results.
+Sources are open `Graph`s or anything `rete.open` takes (paths, URLs).
+
+```python
+fed = rete.federate(
+    [rete.open("crossref.rete"), "https://data.graphplaza.com/datacite/datacite.rete"],
+    "SELECT ?title WHERE { ?w <http://www.w3.org/2000/01/rdf-schema#label> ?title }",
+)
+fed.result    # merged rows, shaped like Graph.query()
+fed.sources   # per source: name, pruned, contributed
+```
+
+SELECT rows are deduplicated, ASK is an OR, CONSTRUCT triples are unioned.
+There are no joins across sources, and a source whose predicates cannot match
+the query is skipped (`route=False` turns that off). Over two or more sources
+`ORDER BY`, `OFFSET` and `LIMIT` apply to the merged rows, and `COUNT`, `SUM`,
+`MIN` and `MAX` merge across sources, `COUNT` and `SUM` only with
+`disjoint=True`. Whatever cannot merge (`AVG`, `GROUP_CONCAT`, `HAVING`)
+raises `ValueError` with the reason.
 
 ## Building from source
 

@@ -6,12 +6,12 @@ name = "rete-python"
 # Kept in lockstep with pyproject.toml's [project] version, and with the engine's
 # major.minor, by scripts/sync_versions.py (--check runs in CI). __version__ comes
 # from here (CARGO_PKG_VERSION), the wheel metadata from pyproject.
-version = "0.7.11"
+version = "0.8.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/caviri/rete"
 homepage = "https://caviri.github.io/rete/"
-rust-version = "1.87"
+rust-version = "1.89"
 description = "Python bindings for the rete cloud-native RDF graph file format."
 publish = false
 
@@ -48,3 +48,11 @@ rete-core = { path = "../../crates/rete-core", features = ["compression", "paral
 # SERVICE federation's HTTP client, mirroring rete-cli (rustls via the `tls`
 # feature — no system OpenSSL anywhere wheels land).
 ureq = { version = "2", default-features = false, features = ["tls"] }
+
+# Direct-open local editing (`rete.open_local`): the CLI's `LocalGraph`, bound
+# as it is so Python and `rete local` edit one base through one sidecar format.
+# SQLite file locking does not exist on Pyodide, so the emscripten build never
+# sees this dependency. `default-features = false` drops the CLI's jemalloc: a
+# Python extension must not install a second global allocator.
+rete-cli = { path = "../../crates/rete-cli", default-features = false }
+anyhow = "1"

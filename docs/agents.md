@@ -32,7 +32,7 @@ The tools, grouped by what an agent does with them:
 | Group | Tools |
 |---|---|
 | Discover | `list_datasets` · `dataset_card` · `dataset_schema` · `example_queries` |
-| Query | `sparql_query` (SELECT/ASK/CONSTRUCT/DESCRIBE, `reason=true` for OWL 2 QL, any catalog key **or any `.rete` URL**; a big answer comes back as its first rows and a handle) · `result_rows` (page through it) · `find_entities` · `describe_entity` |
+| Query | `gql_query` (a [GQL](gql.md) `MATCH … RETURN …`, translated to SPARQL and answered like `sparql_query`, with the SPARQL it became) · `sparql_query` (SELECT/ASK/CONSTRUCT/DESCRIBE, `reason=true` for OWL 2 QL, any catalog key **or any `.rete` URL**; a big answer comes back as its first rows and a handle) · `result_rows` (page through it) · `find_entities` · `describe_entity` |
 | Validate | `validate_query` (deterministic SPARQL lint: parse, prefixes, features, vocabulary probes vs a dataset, ontology/subclass checks) · `validate_shacl` (lazy over shape targets) · `shacl_shapes` (curated shapes) |
 | Look | `media_preview` (one small JPEG of an IIIF manifest page, an IIIF image or a plain image URL a graph points to; public hosts only) |
 | Show | `graph_view` (query results, a neighbourhood or the schema as an interactive graph, table, cards or map in the conversation, for clients that render MCP Apps) · `graph_view_update` · `graph_view_state` |

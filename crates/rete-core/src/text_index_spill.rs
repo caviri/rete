@@ -69,6 +69,9 @@ pub(crate) struct TextSection {
     /// The scope covers the named graphs: the header's
     /// `FLAG_TEXT_INDEX_NAMED_GRAPHS` bit.
     pub(crate) named: bool,
+    /// The postings index (kind 12, [`crate::text_index2`]), which starts with
+    /// its 16-byte self-digest like kind 11.
+    pub(crate) v2: bool,
 }
 
 impl TextSection {
@@ -80,7 +83,7 @@ impl TextSection {
     /// Section length in the file: the payload, behind a kind-11 section's
     /// 16-byte digest.
     pub(crate) fn len(&self) -> u64 {
-        let digest = if self.partial {
+        let digest = if self.partial || self.v2 {
             crate::header::TEXT_INDEX_PARTIAL_DIGEST_LEN
         } else {
             0
@@ -97,7 +100,7 @@ pub(crate) struct TextSpill {
     seen: Vec<bool>,
     /// Records written by the chunks (before any dedup), for the log line.
     records: u64,
-    global: Option<(PathBuf, ZWriter)>,
+    global: Option<(PathBuf, Option<ZWriter>)>,
 }
 
 impl TextSpill {
@@ -139,6 +142,21 @@ impl TextSpill {
         default: &[(String, String, String)],
         named: &[(u32, String, String, String)],
     ) -> Result<(), ExtBuildError> {
+        if self.scope.is_postings() {
+            let scope = self.scope.clone();
+            let mut records = 0u64;
+            crate::text_index2_spill::spill_chunk(
+                &scope,
+                &mut |p| self.covered(p),
+                &mut records,
+                path,
+                dict,
+                default,
+                named,
+            )?;
+            self.records += records;
+            return Ok(());
+        }
         let mut w = ZWriter::create(path)?;
         let named_in_scope = if self.scope.covers_named_graphs() {
             named
@@ -186,18 +204,60 @@ impl TextSpill {
     /// Phase 3: open the global spill the chunks are remapped into.
     pub(crate) fn begin_remap(&mut self, path: PathBuf) -> Result<(), ExtBuildError> {
         let w = ZWriter::create(&path)?;
-        self.global = Some((path, w));
+        self.global = Some((path, Some(w)));
         Ok(())
+    }
+
+    /// Checkpoint: close the global spill (every chunk is remapped into it) so
+    /// that its file is whole on disk; [`finish`](Self::finish) then reads it.
+    pub(crate) fn end_remap(&mut self) -> Result<(), ExtBuildError> {
+        if let Some((_, w)) = self.global.as_mut() {
+            if let Some(w) = w.take() {
+                w.finish()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Checkpoint: what a resumed build needs to carry from the chunk phase
+    /// (the records written, the listed predicates seen).
+    pub(crate) fn progress(&self) -> (u64, Vec<bool>) {
+        (self.records, self.seen.clone())
+    }
+
+    /// Checkpoint: put back what [`progress`](Self::progress) gave.
+    pub(crate) fn set_progress(&mut self, records: u64, seen: &[bool]) {
+        self.records = records;
+        if seen.len() == self.seen.len() {
+            self.seen.copy_from_slice(seen);
+        }
+    }
+
+    /// Checkpoint: the remapped, closed global spill a resumed build starts
+    /// [`finish`](Self::finish) from.
+    pub(crate) fn set_global_done(&mut self, path: PathBuf) {
+        self.global = Some((path, None));
     }
 
     /// Phase 3: append chunk `path`'s records to the global spill with their
     /// subjects remapped through `subj` (chunk-local id − 1 → global id), then
     /// delete the chunk file. A chunk that never wrote one (the empty-input
     /// placeholder) contributes nothing.
-    pub(crate) fn remap_chunk(&mut self, path: &Path, subj: &[u32]) -> Result<(), ExtBuildError> {
+    pub(crate) fn remap_chunk(
+        &mut self,
+        path: &Path,
+        maps: &crate::extbuild_remap::ChunkRemap,
+    ) -> Result<(), ExtBuildError> {
+        let subj = &maps.subj;
         let (_, out) = self.global.as_mut().ok_or(ExtBuildError::Internal(
             "text-index remap before begin_remap",
         ))?;
+        let out = out
+            .as_mut()
+            .ok_or(ExtBuildError::Internal("text-index remap after end_remap"))?;
+        if self.scope.is_postings() {
+            return crate::text_index2_spill::remap_chunk(&self.scope, out, path, maps);
+        }
         if !path.exists() {
             return Ok(());
         }
@@ -235,10 +295,23 @@ impl TextSpill {
         let (global, w) = self.global.take().ok_or(ExtBuildError::Internal(
             "text-index finish before begin_remap",
         ))?;
-        w.finish()?;
+        if let Some(w) = w {
+            w.finish()?;
+        }
         warn_unmatched(&self.scope, &self.seen);
+        if self.scope.is_postings() {
+            return crate::text_index2_spill::finish(
+                &global,
+                &self.scope,
+                path_of,
+                run_bytes,
+                codec,
+                self.records,
+            );
+        }
 
         let runs = sort_runs(&global, run_bytes.clamp(1 << 10, MAX_RUN_ARENA), path_of)?;
+        crate::extbuild_resume::failpoint("in:text")?;
         let _ = std::fs::remove_file(&global);
 
         let entries_path = path_of("tok.entries");
@@ -295,6 +368,7 @@ impl TextSpill {
             postings_len,
             partial: self.scope.restricts_predicates(),
             named: self.scope.covers_named_graphs(),
+            v2: false,
         };
         eprintln!(
             "extbuild: text index — {} token(s) from {} record(s), {} byte(s) ({}{})",
@@ -664,10 +738,11 @@ mod tests {
     fn spill_section(pairs: &[(&str, u32)], scope: TextIndexScope, run_bytes: usize) -> Vec<u8> {
         let dir = tmpdir("sec");
         let path_of = |n: &str| dir.join(n);
-        let mut spill = TextSpill::new(scope);
+        let mut spill = TextSpill::new(scope.words());
         spill.begin_remap(path_of("global.tok")).unwrap();
         {
             let (_, w) = spill.global.as_mut().unwrap();
+            let w = w.as_mut().unwrap();
             for (t, s) in pairs {
                 let mut rec = Vec::new();
                 write_uvarint(&mut rec, t.len() as u64);
@@ -910,7 +985,7 @@ mod tests {
         }
         let dict = db.build();
         let read_back = |scope: TextIndexScope| -> Vec<(String, u32)> {
-            let mut spill = TextSpill::new(scope);
+            let mut spill = TextSpill::new(scope.words());
             let path = dir.join("c0.tok");
             spill.spill_chunk(&path, &dict, &default, &named).unwrap();
             let mut rd = ZReader::open(&path).unwrap();

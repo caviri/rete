@@ -107,7 +107,7 @@ pub(crate) struct Resolver<'a> {
     /// also a node, else itself).
     canon_pred: RefCell<HashMap<i64, i64>>,
     /// value → parsed number (memoized `as_number`).
-    nums: RefCell<HashMap<Val, Option<f64>>>,
+    nums: RefCell<HashMap<Val, Option<crate::sparql::Number>>>,
     /// Approximate heap held by `nums`.
     nums_bytes: std::cell::Cell<usize>,
     /// Byte cap of each memo ([`MEMO_CAP_BYTES`]; tests lower it).
@@ -741,7 +741,7 @@ impl<'a> Resolver<'a> {
     }
 
     /// The numeric value of `v` (literal lexical form or bare number), memoized.
-    pub(crate) fn num(&self, v: &Val) -> Option<f64> {
+    pub(crate) fn num(&self, v: &Val) -> Option<crate::sparql::Number> {
         // A computed value (`SUM(?a * ?b)` reads one per row) is rarely seen
         // twice, and hashing its text to look it up costs more than reading
         // the number: 410 ns against 50 ns.
@@ -969,12 +969,15 @@ mod tests {
             .node_of_term("\"42\"^^<http://www.w3.org/2001/XMLSchema#integer>")
             .unwrap() as i64;
         for _ in 0..4 {
-            assert_eq!(resolver.num(&Val::Id(n)), Some(42.0));
+            assert_eq!(
+                resolver.num(&Val::Id(n)),
+                Some(crate::sparql::Number::Int(42))
+            );
             assert_eq!(
                 resolver.num(&Val::Str(Arc::from(
                     "\"7\"^^<http://www.w3.org/2001/XMLSchema#integer>"
                 ))),
-                Some(7.0)
+                Some(crate::sparql::Number::Int(7))
             );
             assert!(resolver.nums_bytes.get() <= resolver.memo_cap);
         }
@@ -1049,8 +1052,14 @@ mod tests {
             Val::Str(Arc::from("<unknown>"))
         );
 
-        assert_eq!(resolver.num(&Val::Id(number)), Some(42.0));
-        assert_eq!(resolver.num(&Val::Id(number)), Some(42.0));
+        assert_eq!(
+            resolver.num(&Val::Id(number)),
+            Some(crate::sparql::Number::Int(42))
+        );
+        assert_eq!(
+            resolver.num(&Val::Id(number)),
+            Some(crate::sparql::Number::Int(42))
+        );
         let bad = resolver.canon_term("\"not-a-number\"");
         assert_eq!(resolver.num(&bad), None);
         assert_eq!(resolver.num(&bad), None);

@@ -580,3 +580,223 @@ fn a_filter_below_the_binds_keeps_the_same_rows() {
         sel.plan
     );
 }
+
+/// A query under limits fans out like any other, and the limits are the query's:
+/// generous ones leave the rows as they were, a spent one stops every worker and
+/// comes out as the budget error, never a partial answer. Both ways of stopping
+/// (unwinding on the calling thread, marking as `wasm32` does) must agree.
+mod limited {
+    use super::*;
+    use rete_core::guard::{cooperative_scope, set_clock};
+    use rete_core::RangeReader;
+    use rete_core::{eval_query_with, Budget, QueryLimits, QueryOpts, SparqlError};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+
+    /// A far reader that also tells how many bytes it served.
+    struct Metered(Vec<u8>, Arc<AtomicU64>);
+
+    impl RangeReader for Metered {
+        fn len(&self) -> u64 {
+            self.0.len() as u64
+        }
+
+        fn read_at(&self, offset: u64, len: u64) -> std::io::Result<Vec<u8>> {
+            self.1.fetch_add(len, Ordering::Relaxed);
+            let (a, b) = (offset as usize, (offset + len) as usize);
+            self.0
+                .get(a..b)
+                .map(<[u8]>::to_vec)
+                .ok_or_else(|| std::io::Error::other("read past the end"))
+        }
+    }
+
+    fn opts(limits: QueryLimits) -> QueryOpts {
+        QueryOpts {
+            limits,
+            ..QueryOpts::default()
+        }
+    }
+
+    fn generous() -> QueryLimits {
+        QueryLimits {
+            max_rows_held: Some(1 << 40),
+            max_fetch_bytes: Some(1 << 40),
+            timeout: Some(std::time::Duration::from_secs(3600)),
+            max_result_rows: Some(1 << 40),
+        }
+    }
+
+    fn select(rete: &Rete, q: &str, limits: QueryLimits) -> Result<Vec<String>, SparqlError> {
+        match eval_query_with(rete, &format!("{P}{q}"), opts(limits))? {
+            QueryOutput::Select(vars, rows) => Ok(std::iter::once(format!("{vars:?}"))
+                .chain(rows.into_iter().map(|b| format!("{b:?}")))
+                .collect()),
+            other => panic!("unexpected output {other:?}"),
+        }
+    }
+
+    fn budget(r: Result<Vec<String>, SparqlError>) -> rete_core::BudgetExceeded {
+        match r {
+            Err(SparqlError::Budget(e)) => e,
+            Err(e) => panic!("another error: {e}"),
+            Ok(rows) => panic!("finished inside its limit with {} rows", rows.len()),
+        }
+    }
+
+    /// A merged aggregate, a hash join and a fold of rows (`COUNT(DISTINCT)`).
+    const SPLIT: [&str; 3] = [
+        "SELECT ?s (COUNT(?v) AS ?n) (SUM(?v) AS ?sum) WHERE { GRAPH ?g { ?s ex:score ?v } } \
+         GROUP BY ?s ORDER BY ?s",
+        "SELECT ?e (COUNT(*) AS ?n) WHERE { GRAPH ?h { ?np ex:hasAssertion ?a } \
+         GRAPH ?pv { ?a ex:evidence ?e } } GROUP BY ?e ORDER BY ?e",
+        "SELECT ?e (COUNT(DISTINCT ?x) AS ?n) WHERE { GRAPH ?pv { ?x ex:evidence ?e } } \
+         GROUP BY ?e ORDER BY ?e",
+    ];
+
+    #[test]
+    fn generous_limits_change_nothing_and_still_split() {
+        let _threads = one_at_a_time();
+        let rete = file();
+        for cooperative in [false, true] {
+            cooperative_scope(cooperative, || {
+                for q in SPLIT {
+                    set_query_threads(1);
+                    let one = select(&rete, q, QueryLimits::NONE).unwrap();
+                    set_query_threads(4);
+                    let before = sharded_queries();
+                    let four = select(&rete, q, generous()).unwrap();
+                    assert_eq!(one, four, "{cooperative}: {q}");
+                    if cfg!(feature = "parallel") {
+                        assert!(
+                            sharded_queries() > before,
+                            "a limited query fans out ({cooperative}): {q}"
+                        );
+                    }
+                }
+            });
+        }
+        set_query_threads(0);
+    }
+
+    #[test]
+    fn a_spent_budget_stops_every_worker_the_same_way() {
+        let _threads = one_at_a_time();
+        let rete = file();
+        let tight = [
+            (
+                Budget::IntermediateRows,
+                QueryLimits {
+                    max_rows_held: Some(3),
+                    ..QueryLimits::NONE
+                },
+            ),
+            (
+                Budget::ResultRows,
+                QueryLimits {
+                    max_result_rows: Some(3),
+                    ..QueryLimits::NONE
+                },
+            ),
+        ];
+        for cooperative in [false, true] {
+            cooperative_scope(cooperative, || {
+                for threads in [1, 4] {
+                    set_query_threads(threads);
+                    for q in SPLIT {
+                        for (want, limits) in tight {
+                            let e = budget(select(&rete, q, limits));
+                            assert_eq!(e.budget, want, "{cooperative}, {threads}: {q}");
+                            assert!(e.reached > e.limit);
+                        }
+                        // The handle answers again straight after.
+                        assert!(select(&rete, q, generous()).unwrap().len() > 1);
+                    }
+                }
+            });
+        }
+        set_query_threads(0);
+    }
+
+    /// The fetch counter is one: the workers' reads and the calling thread's add up.
+    #[test]
+    fn bytes_fetched_by_the_workers_count_against_one_limit() {
+        let _threads = one_at_a_time();
+        let bytes = image(GraphLayout::Quad);
+        let q = SPLIT[0];
+        // What the whole query reads, through a fresh lazy open.
+        set_query_threads(4);
+        let open = || {
+            let served = Arc::new(AtomicU64::new(0));
+            let far =
+                Rete::open_ranged_lazy_with(Metered(bytes.clone(), served.clone()), 1024).unwrap();
+            let opened = served.load(Ordering::Relaxed);
+            (far, served, opened)
+        };
+        let (far, served, opened) = open();
+        let before = sharded_queries();
+        assert!(select(&far, q, generous()).unwrap().len() > 1);
+        if cfg!(feature = "parallel") {
+            assert!(
+                sharded_queries() > before,
+                "the far scan is cut into slices"
+            );
+        }
+        let total = served.load(Ordering::Relaxed) - opened;
+        set_query_threads(0);
+        assert!(total > 4096, "the query reads the file: {total}");
+        for cooperative in [false, true] {
+            cooperative_scope(cooperative, || {
+                for threads in [1, 4] {
+                    set_query_threads(threads);
+                    let (far, _, _) = open();
+                    let e = budget(select(
+                        &far,
+                        q,
+                        QueryLimits {
+                            max_fetch_bytes: Some(total / 2),
+                            ..QueryLimits::NONE
+                        },
+                    ));
+                    assert_eq!(e.budget, Budget::FetchedBytes, "{cooperative}, {threads}");
+                    assert!(e.reached > total / 2);
+                }
+            });
+        }
+        set_query_threads(0);
+    }
+
+    /// A deadline is read by every thread: a clock that moves a second every time
+    /// anyone reads it spends 1.5 s on two polls: the calling thread's first, then a worker's.
+    #[test]
+    fn the_deadline_stops_the_workers_too() {
+        let _threads = one_at_a_time();
+        if !cfg!(feature = "parallel") {
+            return; // the workers are the point: one thread polls too rarely on this file
+        }
+        static NOW: AtomicU64 = AtomicU64::new(0);
+        fn clock() -> f64 {
+            NOW.fetch_add(1000, Ordering::SeqCst) as f64
+        }
+        let rete = file();
+        set_clock(Some(clock));
+        for cooperative in [false, true] {
+            cooperative_scope(cooperative, || {
+                set_query_threads(4);
+                for q in SPLIT {
+                    let e = budget(select(
+                        &rete,
+                        q,
+                        QueryLimits {
+                            timeout: Some(std::time::Duration::from_millis(1500)),
+                            ..QueryLimits::NONE
+                        },
+                    ));
+                    assert_eq!(e.budget, Budget::ElapsedMs, "{cooperative}: {q}");
+                }
+            });
+        }
+        set_clock(None);
+        set_query_threads(0);
+    }
+}

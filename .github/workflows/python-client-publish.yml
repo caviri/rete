@@ -83,7 +83,7 @@ jobs:
       # different exception-handling ABIs, and a wheel built with the wrong
       # one crashes at import ("cannot resolve symbol invoke_*"):
       #   cp313 / Pyodide 0.29: nightly (pyodide-build passes -Z emscripten
-      #     flags; nightly must be >= 1.87 for the workspace MSRV yet old
+      #     flags; nightly must be >= 1.89 for the workspace MSRV yet old
       #     enough to still carry -Z emscripten-wasm-eh) + build-std, because
       #     that nightly's PREBUILT emscripten std lacks wasm-EH.
       #   cp314 / Pyodide 314: stable 1.93 — wasm-EH is the default there,

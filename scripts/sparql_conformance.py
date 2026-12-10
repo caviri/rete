@@ -64,17 +64,26 @@ def _lit_key(value, dt, lang):
     return ("lit", value, dt, (lang or "").lower())
 
 
+def term_key(t: dict):
+    """One result term, comparable. A bnode's label is not compared; a triple term
+    (SPARQL 1.2: {"type": "triple", "value": {subject, predicate, object}}) is its
+    three parts; a base direction (`its:dir`) is part of the language tag."""
+    ty = t.get("type")
+    if ty == "bnode":
+        return ("bnode",)
+    if ty == "triple":
+        v = t["value"]
+        return ("triple", term_key(v["subject"]), term_key(v["predicate"]), term_key(v["object"]))
+    if ty in ("literal", "typed-literal"):
+        lang = t.get("xml:lang") or t.get("lang")
+        if lang and t.get("its:dir"):
+            lang = f"{lang}--{t['its:dir']}"
+        return _lit_key(t.get("value"), t.get("datatype"), lang)
+    return ("uri", t.get("value"))
+
+
 def norm_solution(b: dict) -> frozenset:
-    out = []
-    for var, t in b.items():
-        ty = t.get("type")
-        if ty == "bnode":
-            out.append((var, "bnode"))  # relaxed: bnode identity not compared
-        elif ty in ("literal", "typed-literal"):
-            out.append((var, _lit_key(t.get("value"), t.get("datatype"), t.get("xml:lang") or t.get("lang"))))
-        else:
-            out.append((var, "uri", t.get("value")))
-    return frozenset(out)
+    return frozenset((var, term_key(t)) for var, t in b.items())
 
 
 def parse_srj(text: str):
@@ -83,6 +92,22 @@ def parse_srj(text: str):
         return ("ask", bool(d["boolean"]))
     rows = d.get("results", {}).get("bindings", [])
     return ("select", Counter(norm_solution(b) for b in rows))
+
+
+def srx_term(child) -> dict:
+    """One SRX term element as the JSON term `term_key` reads."""
+    tag = child.tag.split("}")[-1]
+    if tag == "uri":
+        return {"type": "uri", "value": child.text}
+    if tag == "bnode":
+        return {"type": "bnode", "value": child.text}
+    if tag == "triple":  # SPARQL 1.2: <triple><subject>…</subject><predicate>…</predicate><object>…</object></triple>
+        parts = {p.tag.split("}")[-1]: srx_term(list(p)[0]) for p in child}
+        return {"type": "triple", "value": parts}
+    return {"type": "literal", "value": child.text or "",
+            "datatype": child.get("datatype"),
+            "xml:lang": child.get("{http://www.w3.org/XML/1998/namespace}lang"),
+            "its:dir": child.get("{http://www.w3.org/2005/11/its}dir")}
 
 
 def parse_srx(text: str):
@@ -94,17 +119,7 @@ def parse_srx(text: str):
     for res in root.findall(f"{{{RS}}}results/{{{RS}}}result"):
         sol = {}
         for binding in res.findall(f"{{{RS}}}binding"):
-            name = binding.get("name")
-            child = list(binding)[0]
-            tag = child.tag.split("}")[-1]
-            if tag == "uri":
-                sol[name] = {"type": "uri", "value": child.text}
-            elif tag == "bnode":
-                sol[name] = {"type": "bnode", "value": child.text}
-            else:  # literal
-                sol[name] = {"type": "literal", "value": child.text or "",
-                             "datatype": child.get("datatype"),
-                             "xml:lang": child.get("{http://www.w3.org/XML/1998/namespace}lang")}
+            sol[binding.get("name")] = srx_term(list(binding)[0])
         rows.append(sol)
     return ("select", Counter(norm_solution(b) for b in rows))
 

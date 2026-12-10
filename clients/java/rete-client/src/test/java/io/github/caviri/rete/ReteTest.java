@@ -28,7 +28,7 @@ class ReteTest {
     @Test
     void reportsEngineVersion() {
         try (Rete rete = Rete.load()) {
-            assertEquals("0.7.11", rete.version());
+            assertEquals("0.8.0", rete.version());
         }
     }
 
@@ -72,6 +72,22 @@ class ReteTest {
             assertThrows(ReteException.class, () -> rete.build("not bytes", "jelly"));
             byte[] cut = java.util.Arrays.copyOf(jelly(), jelly().length - 5);
             assertThrows(ReteException.class, () -> rete.build(cut, "jelly"));
+        }
+    }
+
+    @Test
+    void runsGqlWithNamesFromTheFile() {
+        try (Rete rete = Rete.load()) {
+            byte[] file = rete.build(NT, "nt");
+            String gql = "MATCH (b)-[:creator]->(a) RETURN b.title AS title, a.name AS name";
+            String sparql = rete.gqlToSparql(file, gql);
+            assertTrue(sparql.contains("<http://purl.org/dc/terms/creator>"), sparql);
+            String json = rete.gql(file, gql);
+            assertTrue(json.contains("\"title\":\"\\\"Rete\\\"\""), json);
+            assertTrue(json.contains("\"name\":\"\\\"Alice\\\"\""), json);
+            ReteException e =
+                    assertThrows(ReteException.class, () -> rete.gql(file, "MATCH (a)-[:hates]->(b) RETURN b"));
+            assertTrue(e.getMessage().contains("no edge label named `hates`"), e.getMessage());
         }
     }
 

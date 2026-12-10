@@ -93,6 +93,19 @@ impl SortRecord for (String, String, String) {
     }
 }
 
+/// One string: the distinct-name counts (`crate::distinct`).
+impl SortRecord for String {
+    fn write_to(&self, out: &mut Vec<u8>) {
+        write_str(out, self);
+    }
+    fn read_from<R: Read>(r: &mut R) -> std::io::Result<Option<Self>> {
+        read_str(r, None)
+    }
+    fn mem_size(&self) -> usize {
+        self.len() + 24
+    }
+}
+
 /// Fixed-width id pairs (`(subject, class)` type assignments).
 impl SortRecord for (u32, u32) {
     fn write_to(&self, out: &mut Vec<u8>) {
@@ -237,6 +250,27 @@ impl<T: SortRecord> ExtSorter<T> {
     /// Records pushed so far (before deduplication).
     pub(crate) fn pushed(&self) -> u64 {
         self.pushed
+    }
+
+    /// Checkpoint (`extbuild_resume`): spill what is buffered into a run and
+    /// return the runs' file names (inside the sorter's directory) with the
+    /// count pushed. The merged output is the same wherever the runs are cut.
+    pub(crate) fn snapshot(&mut self) -> std::io::Result<(Vec<String>, u64)> {
+        self.spill()?;
+        let names = self
+            .runs
+            .iter()
+            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .collect();
+        Ok((names, self.pushed))
+    }
+
+    /// The sorter a [`snapshot`](Self::snapshot) described: `self` is a fresh
+    /// one of the same name, directory and kind.
+    pub(crate) fn restore(mut self, runs: &[String], pushed: u64) -> Self {
+        self.runs = runs.iter().map(|n| self.dir.join(n)).collect();
+        self.pushed = pushed;
+        self
     }
 
     fn spill(&mut self) -> std::io::Result<()> {

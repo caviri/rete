@@ -74,6 +74,17 @@
         return !IS_IOS && !IS_GECKO;
       } catch (e) { return !(IS_IOS || IS_GECKO); }
     })(),
+    // Threaded engine (wasm threads over a SharedArrayBuffer, a pool of Web
+    // Workers): used by the remote worker only when the page is cross-origin
+    // isolated. "off" (the DEFAULT: measured, the pool did not beat one thread on the benchmark
+    // set, docs/parallel-browser.md) runs the single-threaded engine; "auto" uses the pool when it can.
+    // threadsCount 0 = auto. threadsFailed: why it could not start in this
+    // session (the page then runs the single-threaded engine, silently).
+    // engineRunning: what the remote worker is actually running, once it is up.
+    threadsMode: (() => { try { return localStorage.getItem("threadsMode") === "auto" ? "auto" : "off"; } catch (e) { return "off"; } })(),
+    threadsCount: (() => { try { const n = parseInt(localStorage.getItem("threadsCount") || "", 10); return n >= 1 && n <= 64 ? n : 0; } catch (e) { return 0; } })(),
+    threadsFailed: null,
+    engineRunning: null,
     // Map view: which slippy-tile basemap sits behind the geometry ("none" =
     // the offline equirectangular vectors). localStorage-backed so it persists.
     mapBasemap: (() => { try { return localStorage.getItem("mapBasemap") || "none"; } catch (e) { return "none"; } })(),
@@ -174,9 +185,14 @@
   // rows stay dictionary ids in the engine and only the first page is decoded
   // (the table shows no more), instead of every row of a 650,000-row result.
   var _rowsH = null;
+  // m.limits: the page's query limits as the JSON text the engine reads (or
+  // null). A limited call goes through query_opts, which takes them; the engine
+  // stops a query that passes one with a BudgetExceededError and the worker
+  // stays usable (nothing trapped), so no reset follows.
   function _plainQuery(g, m) {
-    return ASYNC ? wasm_bindgen.reteQueryRemote(g, m.query, m.format, !!m.reason, !!m.union)
-                 : Promise.resolve(m.union ? g.query_opts(m.query, m.format, !!m.reason, true)
+    return ASYNC ? wasm_bindgen.reteQueryRemote(g, m.query, m.format, !!m.reason, !!m.union, m.limits || undefined)
+                 : Promise.resolve(m.limits ? g.query_opts(m.query, m.format, !!m.reason, !!m.union, m.limits)
+                                 : m.union ? g.query_opts(m.query, m.format, !!m.reason, true)
                                            : (m.reason ? g.query_reasoned(m.query, m.format) : g.query(m.query, m.format)));
   }
   // A result handle's rows as the page wants them: the Table's first m.page
@@ -195,8 +211,8 @@
     });
   }
   function _pagedQuery(g, m) {
-    var run = ASYNC ? wasm_bindgen.reteQueryRowsRemote(g, m.query, !!m.reason, !!m.union)
-                    : Promise.resolve().then(function () { return g.query_rows(m.query, !!m.reason, !!m.union); });
+    var run = ASYNC ? wasm_bindgen.reteQueryRowsRemote(g, m.query, !!m.reason, !!m.union, m.limits || undefined)
+                    : Promise.resolve().then(function () { return g.query_rows(m.query, !!m.reason, !!m.union, m.limits || undefined); });
     return _fromHandle(run, g, m);
   }
   // A SELECT whose first rows reach the page while it runs
@@ -209,10 +225,10 @@
     var run;
     if (ASYNC) {
       if (typeof wasm_bindgen.reteQueryRowsStreamRemote !== "function") return null;
-      run = wasm_bindgen.reteQueryRowsStreamRemote(g, m.query, !!m.reason, !!m.union, onRows, m.wanted, m.every);
+      run = wasm_bindgen.reteQueryRowsStreamRemote(g, m.query, !!m.reason, !!m.union, onRows, m.wanted, m.every, m.limits || undefined);
     } else {
       if (typeof g.query_rows_stream !== "function") return null;
-      run = Promise.resolve().then(function () { return g.query_rows_stream(m.query, !!m.reason, !!m.union, onRows, m.wanted, m.every); });
+      run = Promise.resolve().then(function () { return g.query_rows_stream(m.query, !!m.reason, !!m.union, onRows, m.wanted, m.every, m.limits || undefined); });
     }
     return _fromHandle(run, g, m);
   }
@@ -276,6 +292,22 @@
       wasm_bindgen.register_local_file(list[i].url, list[i].file);
     }
   }
+  // The threaded engine is an ES module with its own pool of workers: import it
+  // here, start the pool, and from then on answer to the name the rest of this
+  // harness uses. Anything that fails rejects the init, and the page falls back to
+  // the single-threaded engine on its own.
+  function startThreaded(t) {
+    return import(t.url).then(function (T) {
+      return T.default({ module_or_path: t.wasmUrl }).then(function () {
+        return T.initThreadPool(t.n);
+      }).then(function () {
+        T.set_query_threads(t.n);
+        var shim = function () { return Promise.resolve(); };
+        Object.keys(T).forEach(function (k) { shim[k] = T[k]; });
+        wasm_bindgen = shim;
+      });
+    });
+  }
   self.onmessage = function (e) {
     var m = e.data;
     if (m.type === "init") {
@@ -283,14 +315,14 @@
       self.__poolSize = m.poolSize;   // ?workers=N, or null = auto
       // The registrations are part of readiness: a query posted straight after
       // init awaits readiness, so it must not observe a half-registered engine.
-      ready = wasm_bindgen(m.bytes).then(function () { _registerLocals(m.locals); });
+      ready = (m.threads ? startThreaded(m.threads) : wasm_bindgen(m.bytes)).then(function () { _registerLocals(m.locals); });
       // A wasm instantiate failure (CompileError, or OOM allocating the module's
       // memory on a low-RAM device) MUST be reported — otherwise no "ready" is
       // ever posted and the main thread awaits readiness forever ("querying…", no
       // rows, no error). Post an initError so it can reject + surface.
       ready.then(
-        function () { self.postMessage({ type: "ready" }); },
-        function (err) { self.postMessage({ type: "initError", error: (err && err.stack) || String((err && err.message) || err) }); }
+        function () { self.postMessage({ type: "ready", engine: { variant: m.threads ? "threads" : (ASYNC ? "async" : "sync"), threads: m.threads ? m.threads.n : 1 } }); },
+        function (err) { self.postMessage({ type: "initError", threads: !!m.threads, error: (err && err.stack) || String((err && err.message) || err) }); }
       );
       return;
     }
@@ -328,6 +360,9 @@
         // the live counter (live "5 requests · 775 KB", final "0 range req").
         var openReq = pReq, openBytes = pBytes;
         var before = JSON.parse(g.stats());
+        // The threaded engine counts the queries it cut into slices; the delta says
+        // whether this one ran on the pool (a test hook, and what Diagnostics may show).
+        var sharded0 = typeof wasm_bindgen.sharded_queries === "function" ? wasm_bindgen.sharded_queries() : 0;
         if (!pLen && before.fileLength) {
           pLen = before.fileLength;
           lenOf[m.url] = pLen;
@@ -349,14 +384,22 @@
             requests: after.requests - before.requests,
             openBytes: openBytes,
             openRequests: openReq,
+            serviceBytes: (after.serviceBytes || 0) - (before.serviceBytes || 0),
+            serviceRequests: (after.serviceRequests || 0) - (before.serviceRequests || 0),
             sessionBytes: after.bytes,
             sessionRequests: after.requests,
+            sharded: (typeof wasm_bindgen.sharded_queries === "function" ? wasm_bindgen.sharded_queries() : 0) - sharded0,
             cached: (after.requests - before.requests) + openReq === 0
           };
           self.postMessage({ type: "result", id: m.id, ok: true, json: JSON.stringify(res), log: fetchLog });
         });
       }).catch(function (err) {
-        self.postMessage({ type: "result", id: m.id, ok: false, error: ((err && err.stack) || String((err && err.message) || err)), log: fetchLog });
+        // A spent limit is not a failure of the engine: say which one, plainly
+        // (the page words it), and keep the message the CLI would print.
+        var spent = err && err.name === "BudgetExceededError";
+        self.postMessage({ type: "result", id: m.id, ok: false,
+          error: spent ? String(err.message) : ((err && err.stack) || String((err && err.message) || err)),
+          budget: spent ? { budget: err.budget, limit: err.limit, reached: err.reached } : null, log: fetchLog });
       }).then(turnDone, turnDone);
       }); });
     }
@@ -758,6 +801,15 @@ self.onmessage = function (e) {
     });
   } catch (e) { /* test hook only */ }
 
+  // Headless test hook (threads tier): which engine the remote worker runs and
+  // why — what Settings shows, as data.
+  try {
+    window.__reteEngineInfo = () => {
+      const dec = threadsDecision();
+      return { running: remoteWorker ? state.engineRunning : null, label: engineLabel(), threads: dec.use ? dec.n : 1, why: dec.use ? "" : dec.why, isolated: !!window.crossOriginIsolated, failed: state.threadsFailed };
+    };
+  } catch (e) { /* test hook only */ }
+
   // Hard-cancel a running remote query: a synchronous wasm query can't be
   // interrupted cooperatively, so we terminate the worker (it rebuilds on the
   // next query) and reject anything in flight.
@@ -832,9 +884,32 @@ self.onmessage = function (e) {
     ]).then((a) => { asyncGlueText = a[0]; asyncWasmBytes = new Uint8Array(a[1]); });
   }
 
+  // Should the remote worker run the threaded engine, and with how many threads?
+  // Only on a page that is cross-origin isolated (SharedArrayBuffer is not there
+  // otherwise), and never against the user's "single thread" setting. The reason
+  // is kept for Settings and the diagnostics: a page that silently ran the other
+  // engine would be a page nobody could reason about. The threaded engine reads
+  // with synchronous XHR from every pool thread, so it replaces the Asyncify
+  // reader rather than adding to it.
+  const THREADS_AUTO_MAX = 2;
+  function threadsDecision() {
+    if (state.threadsMode === "off") return { use: false, why: "single thread (the default; Settings, Threads, turns the pool on)" };
+    if (state.threadsFailed) return { use: false, why: "the threaded engine did not start: " + state.threadsFailed };
+    if (IS_IOS) return { use: false, why: "not on iPhone/iPad (the browser's WebAssembly memory limits)" };
+    if (!window.crossOriginIsolated) return { use: false, why: "this page is not cross-origin isolated" };
+    if (typeof SharedArrayBuffer === "undefined" || typeof Atomics === "undefined") return { use: false, why: "no SharedArrayBuffer in this browser" };
+    const cores = navigator.hardwareConcurrency || 1;
+    if (cores < 2) return { use: false, why: "this device reports one CPU thread" };
+    const n = state.threadsCount || Math.min(cores, THREADS_AUTO_MAX);
+    return { use: n >= 2, n, why: n >= 2 ? "" : "one thread asked for" };
+  }
+  function threadsAssetUrl(name) { return new URL(name, location.href).href; }
+
   function ensureRemoteWorker() {
     if (remoteReady) return remoteReady; // built, or building (avoid a double-build race)
-    const wantAsync = !!state.asyncReadsOn;
+    const dec = threadsDecision();
+    const threaded = !!dec.use;
+    const wantAsync = !!state.asyncReadsOn && !threaded;
     // If the async assets can't be fetched (a deploy without the ~8 MB variant, or a
     // network blip), DON'T hard-fail the query — degrade to the always-present sync
     // wasm. asyncOn reflects what actually loaded.
@@ -859,7 +934,13 @@ self.onmessage = function (e) {
       };
       remoteWorker.onmessage = (e) => {
         const m = e.data;
-        if (m.type === "ready") { clearTimeout(watchdog); if (remoteResolveReady) remoteResolveReady(); return; }
+        if (m.type === "ready") {
+          clearTimeout(watchdog);
+          state.engineRunning = m.engine || { variant: asyncOn ? "async" : "sync", threads: 1 };
+          try { renderThreads(); } catch (e) { /* settings not drawn yet */ }
+          if (remoteResolveReady) remoteResolveReady();
+          return;
+        }
         if (m.type === "initError") { failWorker(new Error("The engine couldn't start in your browser: " + m.error)); return; }
         if (m.type === "progress") {
           // Live counters survive a mid-query wasm trap — the error report uses
@@ -881,7 +962,7 @@ self.onmessage = function (e) {
           if (!p) return;
           remotePending.delete(m.id);
           if (m.ok) p.resolve({ json: m.json, log: m.log || [] });
-          else { const err = new Error(m.error); err.log = m.log || []; p.reject(err); }
+          else { const err = new Error(m.error); err.log = m.log || []; if (m.budget) { err.name = "BudgetExceededError"; err.budget = m.budget; } p.reject(err); }
         }
       };
       // A worker that throws during init, or a runtime error inside it, would
@@ -893,14 +974,25 @@ self.onmessage = function (e) {
       // the UI forever — time out and reject so the query surfaces a real error.
       const watchdog = setTimeout(() => failWorker(new Error("the engine didn't start in time — please try again")), 30000);
       remoteWorker.postMessage({
-        type: "init", bytes: asyncOn ? asyncWasmBytes : b64ToBytes(RETE_WASM_B64),
+        type: "init", bytes: threaded ? null : asyncOn ? asyncWasmBytes : b64ToBytes(RETE_WASM_B64),
+        threads: threaded ? { url: threadsAssetUrl("rete_wasm_threads.js"), wasmUrl: threadsAssetUrl("rete_wasm_threads_bg.wasm"), n: dec.n } : null,
         fetchSrc: FETCH_WORKER_SRC, poolSize: parallelWorkerCount(),
         // Every local file this session knows about — a rebuilt worker holds a
         // FRESH wasm instance, and its registration map starts empty. Files are
         // posted by reference (structured clone of a Blob copies no bytes).
         locals: [...localFiles].map(([url, file]) => ({ url, file })),
       });
-      return rp;
+      // The threaded engine could not start (its files are missing, the pool
+      // refused, the browser lacks a feature): say why in Settings, and run the
+      // single-threaded engine instead. The query that asked never sees it.
+      return threaded ? rp.catch((err) => {
+        state.threadsFailed = String((err && err.message) || err).replace("The engine couldn't start in your browser: ", "").split("\n")[0].slice(0, 160);
+        console.warn("threaded engine failed; using the single-threaded one:", err);
+        try { if (remoteWorker === w) remoteWorker.terminate(); } catch (e) { /* gone */ }
+        if (remoteWorker === w) { remoteWorker = null; remoteReady = null; remoteResolveReady = null; remoteRejectReady = null; }
+        try { renderThreads(); } catch (e) { /* settings not drawn yet */ }
+        return ensureRemoteWorker();
+      }) : rp;
     });
     remoteReady.catch(() => { remoteWorker = null; remoteReady = null; }); // let a failed build retry
     return remoteReady;
@@ -939,7 +1031,7 @@ self.onmessage = function (e) {
       remotePending.set(id, { resolve: (v) => resolve(Object.assign(v, { gen })), reject, url, onRows: onRows || null, onProgress: (opts && opts.onProgress) || null });
       if (slot) slot.ids.add(id);
       (slot ? slot.w : remoteWorker).postMessage({ type: "query", id, url, query, format: fmt || "table", reason: !!reason, union: !!union, page: page || 0,
-        stream: !!onRows, wanted: page > 0 ? page : STREAM_MAX, every: STREAM_EVERY_MS });
+        stream: !!onRows, wanted: page > 0 ? page : STREAM_MAX, every: STREAM_EVERY_MS, limits: limitsJson() });
     }));
   }
 
@@ -3399,6 +3491,7 @@ self.onmessage = function (e) {
     $("libraryBtn").onclick = openLibrary;
     renderExampleDesc(all);
     refreshCypher();
+    refreshGql();
   }
 
   // The always-visible description of the active example, shown inline under the
@@ -3473,6 +3566,92 @@ self.onmessage = function (e) {
     // worker rebuilds on the chosen variant at the next query.
     cancelRemote();
   }
+  // ── Query limits ───────────────────────────────────────────────────────────
+  // What stops a query that would take the tab down: a big join holds millions of
+  // rows, a scan of a huge file fetches gigabytes, and the tab dies with no word.
+  // The engine checks these as it runs (rete_core::guard) and stops with a named
+  // error; the page shows it as a plain message and the worker stays usable.
+  // On by default with generous numbers (docs/browser.md, "Limits", says what the
+  // catalog's own examples need); each can be emptied for no limit, or all turned off.
+  const LIMITS_KEY = "rete.pg.limits";
+  const LIMITS_DEFAULT = Object.freeze({ on: true, fetchMb: 512, timeS: null, rowsHeld: 5000000, resultRows: 1000000 });
+  function loadLimits() {
+    try {
+      const v = JSON.parse(localStorage.getItem(LIMITS_KEY) || "null");
+      if (v && typeof v === "object") {
+        const ok = (x) => x === null || (typeof x === "number" && x >= 0);
+        const out = { on: v.on !== false };
+        for (const k of ["fetchMb", "timeS", "rowsHeld", "resultRows"]) out[k] = ok(v[k]) ? v[k] : LIMITS_DEFAULT[k];
+        return out;
+      }
+    } catch (_e) { /* private mode, or not JSON */ }
+    return { ...LIMITS_DEFAULT };
+  }
+  let pgLimits = loadLimits();
+  function saveLimits() {
+    try { localStorage.setItem(LIMITS_KEY, JSON.stringify(pgLimits)); } catch (_e) { /* private mode */ }
+  }
+  // The limits as the engine's option object, or null for none.
+  function limitsObject() {
+    if (!pgLimits.on) return null;
+    const o = {};
+    if (pgLimits.fetchMb != null) o.maxFetchBytes = Math.round(pgLimits.fetchMb * 1048576);
+    if (pgLimits.timeS != null) o.timeoutMs = Math.round(pgLimits.timeS * 1000);
+    if (pgLimits.rowsHeld != null) o.maxRowsHeld = Math.round(pgLimits.rowsHeld);
+    if (pgLimits.resultRows != null) o.maxResultRows = Math.round(pgLimits.resultRows);
+    return Object.keys(o).length ? o : null;
+  }
+  function limitsJson() { const o = limitsObject(); return o ? JSON.stringify(o) : null; }
+  function renderLimits() {
+    const on = $("limitsOn"); if (on) on.checked = !!pgLimits.on;
+    const fill = (id, v) => { const el = $(id); if (el) { el.value = v == null ? "" : String(v); el.disabled = !pgLimits.on; } };
+    fill("limitFetchMb", pgLimits.fetchMb); fill("limitTimeS", pgLimits.timeS);
+    fill("limitRowsHeld", pgLimits.rowsHeld); fill("limitResultRows", pgLimits.resultRows);
+    const info = $("limitsInfo");
+    if (info) info.textContent = pgLimits.on
+      ? "A query that passes one of these stops with a message saying which, and the page stays as it was. Leave a box empty for no limit on that one. They apply to the editor, the agent tools and every tab that runs SPARQL."
+      : "Off: a query that fetches or holds too much can take the tab down without a word.";
+  }
+  function wireLimits() {
+    const on = $("limitsOn");
+    if (on) on.onchange = () => { pgLimits.on = on.checked; saveLimits(); renderLimits(); };
+    const num = (id, key) => {
+      const el = $(id); if (!el) return;
+      el.onchange = () => {
+        const t = el.value.trim();
+        const n = Number(t);
+        pgLimits[key] = t === "" || !isFinite(n) || n < 0 ? null : n;
+        saveLimits(); renderLimits();
+      };
+    };
+    num("limitFetchMb", "fetchMb"); num("limitTimeS", "timeS"); num("limitRowsHeld", "rowsHeld"); num("limitResultRows", "resultRows");
+    const reset = $("limitsReset");
+    if (reset) reset.onclick = () => { pgLimits = { ...LIMITS_DEFAULT }; saveLimits(); renderLimits(); };
+  }
+  // The plain message for a spent limit: which one, what it was and what the query
+  // reached, and the two ways out. `m` is the engine's own text, "query budget
+  // exceeded: bytes fetched 5,242,880 > limit 1,048,576".
+  function budgetAdvice(m) {
+    const t = /query budget exceeded: (intermediate rows|bytes fetched|elapsed time|result rows) ([\d,]+)(?: ms)? > limit ([\d,]+)/.exec(String(m));
+    const n = (s) => Number(String(s).replace(/,/g, ""));
+    const way = " To let it run, raise it in Settings → Limits. Or narrow the query: a LIMIT, a more selective pattern, a filter first.";
+    if (!t) return { headline: "Stopped at a limit", advice: "This query ran past one of the limits in Settings → Limits." + way };
+    const reached = n(t[2]), limit = n(t[3]);
+    switch (t[1]) {
+      case "bytes fetched":
+        return { headline: "Stopped: it fetched more than the limit",
+          advice: `This query had fetched ${formatBytes(reached)} from the file, past the limit of ${formatBytes(limit)}. It was stopped so the tab stays usable.` + way };
+      case "elapsed time":
+        return { headline: "Stopped: it ran longer than the limit",
+          advice: `This query ran for more than ${(limit / 1000).toLocaleString()} s, the limit.` + way };
+      case "intermediate rows":
+        return { headline: "Stopped: it held too many rows in memory",
+          advice: `One step of this query held ${reached.toLocaleString()} rows at once (the limit is ${limit.toLocaleString()}); a join or sort that big can exhaust a tab's memory.` + way };
+      default:
+        return { headline: "Stopped: the result is bigger than the limit",
+          advice: `The result would have ${reached.toLocaleString()} rows; the limit is ${limit.toLocaleString()}.` + way };
+    }
+  }
   function renderAsyncReads() {
     const t = $("asyncReadsToggle"); if (t) t.checked = !!state.asyncReadsOn;
     const info = $("asyncReadsInfo");
@@ -3482,11 +3661,64 @@ self.onmessage = function (e) {
       : IS_GECKO
         ? "Firefox (its WebAssembly engine traps on large graphs)"
         : "";
+    if (threadsDecision().use) {
+      info.innerHTML = "Only for queries the threaded engine does not cut into slices (see <b>Threads</b> below): the slices of a grouped query read from their own threads.";
+      return;
+    }
     info.innerHTML = state.asyncReadsOn
       ? "<b>On</b> — each remote query fetches its byte ranges concurrently (the asyncify wasm). Faster on the big/lazy datasets." +
         (fragileBrowser ? ` <b>On ${fragileBrowser} this can crash a query</b>; if a remote query fails, turn this off.` : "")
       : "<b>Off</b> — remote reads are sequential on the plain wasm (the same engine cached datasets use)." +
         (fragileBrowser ? ` Recommended on ${fragileBrowser} — it avoids the crash the concurrent reader can hit.` : " Turn on for faster reads on a desktop browser.");
+  }
+
+  // Threaded engine settings: "Single thread" forces the default engine; the
+  // number of threads is auto (cores, at most THREADS_AUTO_MAX) or a number.
+  // Both rebuild the remote worker, which holds the engine, at the next query.
+  function setThreadsMode(mode, count) {
+    state.threadsMode = mode === "auto" ? "auto" : "off";
+    if (count !== undefined) state.threadsCount = count >= 1 && count <= 64 ? count : 0;
+    state.threadsFailed = null; // a changed setting is a new try
+    try {
+      localStorage.setItem("threadsMode", state.threadsMode);
+      localStorage.setItem("threadsCount", String(state.threadsCount || ""));
+    } catch (e) { /* private mode */ }
+    cancelRemote();
+  }
+  // What the remote worker runs, in words: for Settings, the diagnostics and the
+  // error report. Before the first remote query there is no worker yet, so it
+  // says what the next one will run.
+  function engineLabel() {
+    const run = state.engineRunning;
+    if (run && remoteWorker) {
+      return run.variant === "threads" ? "threaded (" + run.threads + " threads, sync XHR from each)"
+        : run.variant === "async" ? "asyncify (concurrent reads)" : "sync XHR (reliable reader)";
+    }
+    const dec = threadsDecision();
+    if (dec.use) return "threaded (" + dec.n + " threads) on the next remote query";
+    return state.asyncReadsOn ? "asyncify (concurrent reads)" : "sync XHR (reliable reader)";
+  }
+  function renderThreads() {
+    const sel = $("threadsMode"); if (sel) sel.value = state.threadsMode;
+    const num = $("threadsCount"); if (num) num.value = state.threadsCount || "";
+    const info = $("threadsInfo");
+    if (!info) return;
+    const dec = threadsDecision();
+    const run = state.engineRunning && remoteWorker ? state.engineRunning : null;
+    const cores = navigator.hardwareConcurrency || "?";
+    let html;
+    if (dec.use) {
+      html = "<b>Threaded</b> — remote queries run on " + dec.n + " threads (this device reports " + cores + "). A grouped query is cut into slices, one per thread; every other query runs on one. Answers are the same, and the Limits above count what all the threads fetch and hold.";
+      if (run && run.variant !== "threads") html += " The engine now running was started before this changed; the next remote query uses threads.";
+    } else {
+      html = "<b>Single thread</b> — " + esc(dec.why) + ".";
+      if (!window.crossOriginIsolated && state.threadsMode !== "off") {
+        html += " Threads need a cross-origin isolated page: <b>Parallel range reads</b> above reloads into one (Chrome, Edge, Firefox).";
+      }
+    }
+    html += " <span class=\"microcopy\">Engine: " + esc(engineLabel()) + ".</span>";
+    info.innerHTML = html;
+    if (num) num.disabled = state.threadsMode === "off";
   }
 
   // ── SPARQL assistant: an in-browser WebGPU LLM (Transformers.js) ───────────
@@ -4015,7 +4247,7 @@ self.onmessage = function (e) {
   function openSettings() {
     rcPrevTotal = -1; rcPrevCount = -1; rcLastGrowAt = 0;
     renderStorage(); renderSession();
-    renderRangeCache(); renderParallel(); renderAsyncReads(); renderCacheList();
+    renderRangeCache(); renderParallel(); renderAsyncReads(); renderThreads(); renderCacheList(); renderLimits();
     $("settingsModal").classList.remove("hidden");
     // Poll while open so the cache size/bars tick up live as a running query caches.
     if (rcLiveTimer) clearInterval(rcLiveTimer);
@@ -4415,8 +4647,11 @@ self.onmessage = function (e) {
     });
   }
 
-  function renderCypherNames() {
-    const box = $("cypherNames");
+  // The names under a query editor; the GQL tab draws the same list under its own.
+  function renderCypherNames(boxId, editorId) {
+    boxId = boxId || "cypherNames";
+    editorId = editorId || "cq";
+    const box = $(boxId);
     if (!box) return;
     const v = cypherVocab();
     if (v.empty) {
@@ -4429,7 +4664,7 @@ self.onmessage = function (e) {
       (list.length > 12 ? `<span class="cy-names-note">+${list.length - 12} more</span>` : "") + `</div>` : "";
     box.innerHTML = row("Labels", v.classes) + row("Relationships", v.rels) + row("Properties", v.props) ||
       `<div class="cy-names-note">The schema lists no classes or predicates.</div>`;
-    $$("#cypherNames [data-cyname]").forEach((b) => { b.onclick = () => insertAtCaret("cq", b.dataset.cyname); });
+    $$("#" + boxId + " [data-cyname]").forEach((b) => { b.onclick = () => insertAtCaret(editorId, b.dataset.cyname); });
   }
 
   // The live "SPARQL it runs" box: re-translated a beat after each edit.
@@ -4512,12 +4747,153 @@ self.onmessage = function (e) {
     scheduleCypherPreview(0);
   }
 
+  // ── GQL ────────────────────────────────────────────────────────────────────
+  // The Cypher tab's sibling: GQL (ISO/IEC 39075) read queries, translated to
+  // SPARQL here in the browser by the engine's own translator (rete_core::gql,
+  // the one behind `rete gql`) and run exactly like a typed SPARQL query. It
+  // shares the SPARQL panel (body.lang-gql) and the names the Cypher tab uses:
+  // both translators look a bare name up with one routine, in the dataset's
+  // classes and predicates, so a name means the same in either tab.
+  let gqTimer = null;
+
+  // GQL → SPARQL with this dataset's names. Throws the translator's message.
+  function gqlTranslate(text) {
+    if (typeof W().gql_to_sparql !== "function") throw new Error("This engine build has no GQL translator.");
+    return W().gql_to_sparql(text, cypherVocab().names);
+  }
+
+  // Examples built from the dataset's own schema, as the Cypher tab's are, but
+  // in GQL's own reach: a count, an ORDER BY and a quantified edge. Each one is
+  // translated before it is offered, so a dataset never gets a broken chip.
+  function gqlExamples() {
+    const v = cypherVocab();
+    const out = [{ fam: "Nodes", label: "Any 25 nodes", q: "MATCH (n) RETURN n LIMIT 25",
+      tip: "Every node with at least one triple, each once." }];
+    const nameOf = (iri, list) => (list.find((t) => t.iri === iri) || {}).name;
+    const top = v.classes[0];
+    if (top) {
+      out.push({ fam: "Label", label: `${top.name} nodes`, q: `MATCH (n:${top.name}) RETURN n LIMIT 25`,
+        tip: `Nodes typed ${top.iri}.` });
+      out.push({ fam: "Count", label: `How many ${top.name}`, q: `MATCH (n:${top.name}) RETURN count(*) AS nodes`,
+        tip: `The number of ${top.iri} nodes, counted by the engine.` });
+      const prop = v.relations.filter((r) => r[0] === top.iri && r[2] === CY_LITERAL).sort((a, b) => b[3] - a[3])[0];
+      const pn = prop && nameOf(prop[1], v.props);
+      if (pn) out.push({ fam: "Property", label: `${top.name}.${pn.replace(/`/g, "")}`,
+        q: `MATCH (n:${top.name}) RETURN n, n.${pn} AS value LIMIT 25`, tip: `Each ${top.name} with its ${prop[1]} value; NULL when it has none.` });
+    }
+    const isClass = (iri) => v.classes.some((c) => c.iri === iri);
+    const edges = v.relations.filter((r) => r[2] !== CY_LITERAL && isClass(r[0]) && isClass(r[2]))
+      .sort((a, b) => b[3] - a[3]);
+    const e1 = edges[0];
+    if (e1) {
+      const [a, p, b] = [nameOf(e1[0], v.classes), nameOf(e1[1], v.rels), nameOf(e1[2], v.classes)];
+      if (a && p && b) {
+        out.push({ fam: "Relationship", label: `${a}-[:${p.replace(/`/g, "")}]->${b}`, view: "graph",
+          q: `MATCH (a:${a})-[:${p}]->(b:${b}) RETURN a, b LIMIT 25`, tip: `${e1[3]} ${e1[1]} links between the two classes in the schema.` });
+        out.push({ fam: "Aggregate", label: `Most linked ${a.replace(/`/g, "")}`,
+          q: `MATCH (a:${a})-[:${p}]->(b:${b}) RETURN a, count(b) AS links ORDER BY links DESC LIMIT 10`,
+          tip: "Group by the first column, count the second, sort. The engine does all three." });
+        out.push({ fam: "Reachability", label: `Reach through ${p.replace(/`/g, "")}`,
+          q: `MATCH (a:${a})-[:${p}]->+(b) RETURN DISTINCT a, b LIMIT 25`,
+          tip: "One or more steps along the edge: one row per pair of end nodes." });
+      }
+      const e2 = edges.find((r) => r[0] === e1[2] && !(r[1] === e1[1] && r[2] === e1[0]));
+      if (e2) {
+        const [p2, c] = [nameOf(e2[1], v.rels), nameOf(e2[2], v.classes)];
+        if (a && p && b && p2 && c) out.push({ fam: "Path", label: `Two steps to ${c.replace(/`/g, "")}`,
+          q: `MATCH (a:${a})-[:${p}]->(b:${b})-[:${p2}]->(c:${c}) RETURN a, c LIMIT 25`, tip: "A two-step path through the schema's busiest relationships." });
+      }
+    }
+    return out.filter((ex) => { try { gqlTranslate(ex.q); return true; } catch (_e) { return false; } });
+  }
+
+  function renderGqlExamples() {
+    const box = $("gqlExamples");
+    if (!box) return;
+    const list = gqlExamples();
+    state.gqlExamples = list;
+    box.innerHTML = list.slice(0, 6).map((ex, i) =>
+      `<button type="button" class="ex-quick-chip" data-gqex="${i}" title="${esc(ex.tip || ex.q)}">` +
+      `<span class="eqfam">${esc(ex.fam)}</span><span class="eqlabel">${esc(ex.label)}</span></button>`).join("");
+    $$("#gqlExamples [data-gqex]").forEach((b) => {
+      b.onclick = () => {
+        const ex = state.gqlExamples[Number(b.dataset.gqex)];
+        if (!ex) return;
+        setEd("gq", ex.q);
+        setView(ex.view || "table");
+        scheduleGqlPreview(0);
+        updateHash();
+      };
+    });
+  }
+
+  // The live "SPARQL it runs" box: re-translated a beat after each edit.
+  function scheduleGqlPreview(delay) {
+    clearTimeout(gqTimer);
+    gqTimer = setTimeout(renderGqlSparql, delay == null ? 200 : delay);
+  }
+  function renderGqlSparql() {
+    const pre = $("gqlSparql");
+    if (!pre) return null;
+    const text = ($("gq").value || "").trim();
+    if (!text) { pre.textContent = ""; pre.classList.remove("cy-err"); return null; }
+    try {
+      const sparql = gqlTranslate(text);
+      pre.textContent = sparql;
+      pre.classList.remove("cy-err");
+      return sparql;
+    } catch (e) {
+      pre.textContent = String((e && e.message) || e);
+      pre.classList.add("cy-err");
+      return null;
+    }
+  }
+
+  // Run: translate, remember what ran (History, the graph's edge label), and
+  // hand the SPARQL to runQuery's ordinary path. Null = nothing to run.
+  function gqlSparqlForRun() {
+    const text = ($("gq").value || "").trim();
+    if (!text) { showError("out", "Enter a GQL query."); return null; }
+    let sparql;
+    try {
+      sparql = gqlTranslate(text);
+    } catch (e) {
+      renderGqlSparql();
+      $("qmeta").textContent = "";
+      showError("out", String((e && e.message) || e));
+      return null;
+    }
+    $("gqlSparql").textContent = sparql;
+    $("gqlSparql").classList.remove("cy-err");
+    // One edge label in the query names the graph view's edges.
+    const types = new Set([...text.replace(/\/\/[^\n]*/g, "").matchAll(/\[\s*(?:[A-Za-z_][A-Za-z0-9_]*)?\s*:\s*(`(?:[^`]|``)+`|<[^>\s]+>|[A-Za-z_][A-Za-z0-9_]*)/g)]
+      .map((m) => m[1].replace(/^`|`$/g, "").replace(/^<|>$/g, "")));
+    state.gqlRun = { gql: text, sparql, edge: types.size === 1 ? cyLocal([...types][0]) : "" };
+    return sparql;
+  }
+
+  // Bring the GQL view up to date with the dataset (see refreshCypher).
+  function refreshGql() {
+    if (state.mode !== "gql") return;
+    if (!state.schema && state.remote && cySchemaUrl !== state.remote.url) {
+      cypherSchemaReady().then(refreshGql);
+    }
+    renderCypherNames("gqlNames", "gq");
+    renderGqlExamples();
+    if (!($("gq").value || "").trim() && state.gqlExamples && state.gqlExamples.length) {
+      const ex = state.gqlExamples.find((e) => e.fam === "Relationship") || state.gqlExamples[state.gqlExamples.length > 1 ? 1 : 0];
+      setEd("gq", ex.q);
+    }
+    scheduleGqlPreview(0);
+  }
+
   function setMode(mode) {
     state.mode = mode;
     $$("#modeTabs button").forEach((btn) => btn.classList.toggle("active", btn.dataset.mode === mode));
-    // Cypher is the SPARQL panel in another language (see the Cypher block).
-    const panelMode = mode === "cypher" ? "sparql" : mode;
+    // Cypher and GQL are the SPARQL panel in another language (see their blocks).
+    const panelMode = mode === "cypher" || mode === "gql" ? "sparql" : mode;
     document.body.classList.toggle("lang-cypher", mode === "cypher");
+    document.body.classList.toggle("lang-gql", mode === "gql");
     $$(".panel").forEach((panel) => panel.classList.toggle("active", panel.dataset.panel === panelMode));
     // Sidebar sections are contextual: a section tagged with data-modes only
     // shows for the active tab, so the column stays short (no inner scrollbar).
@@ -4530,6 +4906,7 @@ self.onmessage = function (e) {
     if (mode === "schema" && state.remote && !state.schema) ensureRemoteSchema();
     if (mode === "schema") ensureOntologyDocs();   // ReSpec-style TBox reference
     if (mode === "cypher") refreshCypher();
+    if (mode === "gql") refreshGql();
     updateResultVisibility();
     updateHash();
     if (mrbUpdate) mrbUpdate(); // the phone Run bar only shows in SPARQL mode
@@ -6636,7 +7013,7 @@ self.onmessage = function (e) {
 
   function updateResultVisibility() {
     $$(".result-pane").forEach((pane) => pane.classList.add("hidden"));
-    if (state.mode === "sparql" || state.mode === "cypher") {
+    if (state.mode === "sparql" || state.mode === "cypher" || state.mode === "gql") {
       $("out").classList.remove("hidden");
       if ($("commOut").innerHTML.trim()) $("commOut").classList.remove("hidden");
     } else if (state.mode === "sql") {
@@ -8616,7 +8993,8 @@ self.onmessage = function (e) {
     if (res.kind !== "select") return [];
     const vars = res.vars || [];
     if (vars.length >= 3) return res.rows.map((r) => [r[vars[0]], r[vars[1]], r[vars[2]]]);
-    const edge = (state.mode === "cypher" && state.cypherRun && state.cypherRun.edge) || "related";
+    const edge = (state.mode === "cypher" && state.cypherRun && state.cypherRun.edge) ||
+      (state.mode === "gql" && state.gqlRun && state.gqlRun.edge) || "related";
     if (vars.length === 2) return res.rows.map((r) => [r[vars[0]], edge, r[vars[1]]]);
     return [];
   }
@@ -9359,7 +9737,8 @@ self.onmessage = function (e) {
       if (rem.fileLength) push("file-size", formatBytes(rem.fileLength));
     } catch (_e) { /* ignore */ }
     L.push("dataset: " + (state.dataset || "?") + " · load: " + (state.activeSource || "?"));
-    push("engine", state.asyncReadsOn ? "asyncify (concurrent reads)" : "sync XHR (reliable reader)");
+    push("engine", engineLabel());
+    push("threads", threadsDecision().use ? threadsDecision().n : "1 (" + threadsDecision().why + ")");
     push("range-cache", !!state.rangeCacheOn);
     try { push("reason (OWL QL)", !!($("owlReason") && $("owlReason").checked)); } catch (_e) { /* ignore */ }
     try { push("union default graph (⛁ All graphs)", unionGraphsOn()); } catch (_e) { /* ignore */ }
@@ -9508,8 +9887,14 @@ self.onmessage = function (e) {
     if (!b) return undefined;
     if (b.type === "uri") return "<" + b.value + ">";
     if (b.type === "bnode") return "_:" + b.value;
+    // SPARQL 1.2 results: a triple term is {type: "triple", value: {subject, predicate, object}}.
+    if (b.type === "triple") {
+      const v = b.value || {};
+      return "<<" + endpointTerm(v.subject) + " " + endpointTerm(v.predicate) + " " + endpointTerm(v.object) + ">>";
+    }
     let s = '"' + String(b.value).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
-    if (b["xml:lang"]) return s + "@" + b["xml:lang"];
+    // a base direction is its own member: "xml:lang": "ar", "its:dir": "rtl"
+    if (b["xml:lang"]) return s + "@" + b["xml:lang"] + (b["its:dir"] ? "--" + b["its:dir"] : "");
     if (b.datatype) return s + "^^<" + b.datatype + ">";
     return s;
   }
@@ -10069,7 +10454,8 @@ self.onmessage = function (e) {
       });
     }
     return new Promise((resolve) => {
-      const r = JSON.parse(fedGraphFor(src).query(q, "table"));
+      const fg = fedGraphFor(src), fl = limitsJson();
+      const r = JSON.parse(fl ? fg.query_opts(q, "table", false, false, fl) : fg.query(q, "table"));
       resolve({ kind: r.kind || kind, vars: r.vars || [], rows: r.rows || [],
         boolean: r.boolean, triples: r.triples || [], bytes: 0, requests: 0 });
     });
@@ -10496,6 +10882,7 @@ self.onmessage = function (e) {
     const extra = state.fedSources.map((s) =>
       `<span class="fed-chip"><span class="fed-chip-name" title="${esc(s.label)}">${esc(s.label)}</span>` +
       `<span class="fed-chip-kind">${s.kind === "remote" ? "lazy" + (partnerShards(s).length ? ` · ${partnerShards(s).length + 1} shards` : "") : s.kind === "endpoint" ? "endpoint" : "in-memory"}</span>` +
+      (fedServiceIri(s) ? `<button type="button" class="fed-svc" data-fedservice="${s.id}" title="Insert SERVICE &lt;${esc(fedServiceIri(s))}&gt; { } at the cursor, to use this source from the query itself" aria-label="Insert SERVICE for ${esc(s.label)}">SERVICE</button>` : "") +
       `<button type="button" class="fed-x" data-fedremove="${s.id}" title="Remove this source" aria-label="Remove ${esc(s.label)}">×</button></span>`).join("");
     const sh = shardSources();
     const shardChip = sh.length
@@ -10601,6 +10988,28 @@ self.onmessage = function (e) {
       (src.key && s.key === src.key && s.kind === src.kind));
     if (!dup) { state.fedSources.push(src); renderFedBar(); updateHash(); }
     closeFedPop();
+  }
+  // The IRI a source answers to in SERVICE <iri> { }: its file URL or endpoint.
+  // A source with none (nothing at an address: a bundled dataset, a local file) has
+  // no button. An address carrying an access token is left out, so the token
+  // cannot end up in a query that gets shared.
+  function fedServiceIri(src) {
+    let iri = null;
+    // One logical graph in several files has no single file to name.
+    if (partnerShards(src).length) return null;
+    if (src.kind === "endpoint") iri = src.endpoint;
+    else if (src.kind === "remote") iri = src.url;
+    else if (src.kind === "memory" && src.key && !isEmbedded(src.key)) iri = remoteUrlFor(src.key);
+    return iri && /^https?:\/\//i.test(iri) && !/[?&]token=/i.test(iri) && !/[<>"\s]/.test(iri) ? iri : null;
+  }
+  function insertServiceFor(id) {
+    const src = state.fedSources.find((x) => x.id === id);
+    const iri = src && fedServiceIri(src);
+    if (!iri) return;
+    const text = `SERVICE <${iri}> {\n  \n}`;
+    if (window.PlaygroundEditor && PlaygroundEditor.insert && PlaygroundEditor.editors.q) PlaygroundEditor.insert("q", text);
+    else { const q = $("q"); q.value = q.value + (q.value && !q.value.endsWith("\n") ? "\n" : "") + text; }
+    $("qmeta").textContent = `inserted SERVICE for ${src.label} — put the patterns inside the braces`;
   }
   function removeFedSource(id) {
     state.fedSources = state.fedSources.filter((s) => s.id !== id);
@@ -10828,11 +11237,76 @@ self.onmessage = function (e) {
     }).catch(() => { /* the explainer must never break a rendered result */ });
   }
 
+  // --- SERVICE next to the Sources strip ----------------------------------
+  // A query can name its sources itself: SERVICE <https://…/file.rete> { … }.
+  // The engine opens that file by ranges and joins, so the strip is not needed.
+  // These read the query text only; comments and strings are blanked first, so
+  // a `#` inside an IRI or the word SERVICE in a comment does not count.
+  function serviceTargets(q) {
+    const IRI = /^<[^<>"{}|^`\\\s]*>/;
+    const bare = String(q || "").split("\n").map((line) => {
+      let out = "", iri = false, quote = "";
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (quote) { out += c; if (c === "\\") out += line[++i] || ""; else if (c === quote) quote = ""; continue; }
+        if (iri) { out += c; if (c === ">") iri = false; continue; }
+        if (c === "#") break;
+        if (c === '"' || c === "'") { quote = c; out += c; continue; }
+        if (c === "<" && IRI.test(line.slice(i))) iri = true;
+        out += c;
+      }
+      return out;
+    }).join("\n").replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""');
+    const out = [];
+    const re = /\bSERVICE\s+(?:SILENT\s+)?(?:<([^<>\s]*)>|[?$][A-Za-z0-9_]+)/gi;
+    let m;
+    while ((m = re.exec(bare))) out.push(m[1] || null);   // null: a variable endpoint
+    return out;
+  }
+  function hasServiceClause(q) { return serviceTargets(q).length > 0; }
+  // The browser engine opens an IRI as a file only when its path ends in .rete
+  // (anything else is a SPARQL endpoint and is POSTed to): the rule of XhrOpener.
+  function serviceReteTargets(q) {
+    return serviceTargets(q).filter((iri) => iri && /\.rete$/i.test(iri.split(/[?#]/)[0]));
+  }
+
+  // An in-memory dataset cannot read a SERVICE file: the page thread may not make
+  // the synchronous ranged reads. Hand the resident bytes to the engine worker as
+  // a local file instead, so the dataset is read through the same path as any
+  // other and the SERVICE block can use the range reader. One File per resident
+  // graph; the previous one is forgotten when the graph changes.
+  let embeddedSvc = { bytes: null, url: null };
+  function embeddedServiceUrl() {
+    if (embeddedSvc.bytes !== state.bytes) {
+      if (embeddedSvc.url) localFiles.delete(embeddedSvc.url);
+      const name = ((state.dataset || "dataset") + ".rete").replace(/[^A-Za-z0-9._-]/g, "_");
+      embeddedSvc = { bytes: state.bytes, url: registerLocalFile(new File([state.bytes], name)) };
+    }
+    return embeddedSvc.url;
+  }
+  // Sources added in the strip and a SERVICE in the query: the query runs as
+  // written, on the dataset, and the added sources are left out. Say so, once.
+  function serviceSourcesNote() {
+    const n = state.fedSources.length;
+    const names = state.fedSources.map((s) => s.label).join(", ");
+    return `<div class="note fed-service-note">This query names its sources with <code>SERVICE</code>, ` +
+      `so it runs as written on ${esc(currentDatasetLabel())}. The added source${n === 1 ? "" : "s"} ` +
+      `(${esc(names)}) ${n === 1 ? "is" : "are"} not used. ` +
+      `Take <code>SERVICE</code> out to query ${n === 1 ? "it" : "them"} as a federation.</div>`;
+  }
+  // What the .rete files named in the query cost, apart from the dataset's own reads.
+  function serviceReadNote(r) {
+    return r && (r.serviceRequests || r.serviceBytes)
+      ? ` · SERVICE files: ${r.serviceRequests} range req · ${formatBytes(r.serviceBytes)}` : "";
+  }
+
   function runQuery() {
     // Cypher mode runs the SPARQL its query translates to (see the Cypher block).
-    const q = state.mode === "cypher" ? cypherSparqlForRun() : $("q").value.trim();
-    if (state.mode === "cypher" && q == null) return;
+    // GQL mode does the same with its own translator (see the GQL block).
+    const q = state.mode === "cypher" ? cypherSparqlForRun() : state.mode === "gql" ? gqlSparqlForRun() : $("q").value.trim();
+    if ((state.mode === "cypher" || state.mode === "gql") && q == null) return;
     if (state.mode !== "cypher") state.cypherRun = null;
+    if (state.mode !== "gql") state.gqlRun = null;
     if (!q) return showError("out", "Enter a SPARQL query.");
     const fmt = $("fmt").value;
     // OWL 2 QL reasoning: rewrite the query to include subClassOf/subPropertyOf/
@@ -10860,7 +11334,7 @@ self.onmessage = function (e) {
     // BOTH the plain runner and the federated planner (where the opted-out graph
     // may only be the JOIN PARTNER — and a per-source failure would surface as a
     // clean-looking 0-row join) run on the reliable reader.
-    if (state.asyncReadsOn) {
+    if (state.asyncReadsOn && !threadsDecision().use) {
       const wantsSync = (key) => (CATALOG.datasets || []).some((d) => d.key === key && d.syncReader);
       if (wantsSync(state.dataset) || state.fedSources.some((s) => wantsSync(s.key))) {
         state.readerNote = "reliable reader (dataset opt-out)";
@@ -10868,19 +11342,34 @@ self.onmessage = function (e) {
         renderAsyncReads();
       }
     }
-    if (fedActive()) return runFederated(q, fmt);
+    // A SERVICE in the query names its own sources. With sources added in the
+    // strip, run the query as written (see serviceSourcesNote). A sharded
+    // dataset keeps its shard fan-out: the shards are the dataset, not extra sources.
+    const usesService = hasServiceClause(q);
+    const serviceOverStrip = usesService && state.fedSources.length > 0 && !shardSources().length;
+    if (fedActive() && !serviceOverStrip) {
+      // The "runs as written" note belongs to the run that made it.
+      const co = $("commOut");
+      if (co && co.querySelector(".fed-service-note")) co.innerHTML = "";
+      return runFederated(q, fmt);
+    }
+    // An in-memory dataset reads a SERVICE .rete through the engine worker.
+    const embeddedViaWorker = !state.remote && !!state.bytes && serviceReteTargets(q).length > 0;
+    const readTarget = state.remote ? state.remote.url : (embeddedViaWorker ? embeddedServiceUrl() : null);
     // Clear the previous message and show the network spinner. We deliberately
     // KEEP state.lastResult: the reuse guard already requires the query text,
     // dataset, strategy and remote-ness to match before re-rendering, so a stale
     // cache is never reused — and keeping it lets a switch to a serialization
     // view (TTL/JSON-LD) and back to a row view re-render with no re-run.
-    $("commOut").innerHTML = "";
+    $("commOut").innerHTML = serviceOverStrip ? serviceSourcesNote() : "";
     $("reqLogBtn").classList.add("hidden");
     // While it runs, the file meter: the parts of the file the query reads,
-    // or one full bar for a graph held in this tab.
+    // or one full bar for a graph held in this tab (which still reads the
+    // files its SERVICE blocks name, through the worker).
     const meter = fileMeter(state.remote
       ? { url: state.remote.url, caption: "Querying…", cls: "query-meter" }
-      : { memory: true, memLen: (state.bytes && state.bytes.length) || 0, caption: "Querying…", cls: "query-meter" });
+      : { memory: true, memLen: (state.bytes && state.bytes.length) || 0,
+          caption: readTarget ? "Reading the SERVICE file…" : "Querying…", cls: "query-meter" });
     $("out").replaceChildren(meter.node);
     meter.paint();
     updateResultVisibility();
@@ -10888,7 +11377,7 @@ self.onmessage = function (e) {
     // Remote lazy mode: route through the worker (range reads), render async with
     // LIVE progress — a 1 GB graph can take many range fetches, so show running
     // request count, bytes fetched (of the file size) and elapsed, plus a Cancel.
-    if (state.remote) {
+    if (readTarget) {
       const t0 = performance.now();
       const meta = (CATALOG.datasetMeta && CATALOG.datasetMeta[state.dataset]) || {};
       const ofSize = meta.size ? " of " + meta.size : "";
@@ -11043,7 +11532,7 @@ self.onmessage = function (e) {
       // rewind transform is not reliable across the reasoner's longer-lived
       // materialization call. Select the plain worker before starting instead of
       // risking a plausible-looking empty result.
-      if (reason && state.asyncReadsOn) {
+      if (reason && state.asyncReadsOn && !threadsDecision().use) {
         readerNote = "reliable reader (reasoning)";
         setAsyncReads(false);
         renderAsyncReads();
@@ -11058,7 +11547,7 @@ self.onmessage = function (e) {
       const invokeRemote = () => {
         if (streamed) { $("out").replaceChildren(meter.node); meter.step("Querying…"); }
         streamed = null;
-        return remoteSparql(state.remote.url, q, remoteFmt, reason, union, fmt === "table" ? TABLE_PAGE : 0, streamOn ? onRows : null);
+        return remoteSparql(readTarget, q, remoteFmt, reason, union, fmt === "table" ? TABLE_PAGE : 0, streamOn ? onRows : null);
       };
       invokeRemote().catch((e) => {
         const msg = String((e && e.message) || e);
@@ -11070,7 +11559,7 @@ self.onmessage = function (e) {
         // garbage in ~4 ms) — when the async reader is on, treat it as an
         // async-reader casualty and retry on the plain WASM, not as a network
         // blip to bounce back to the user.
-        if (state.asyncReadsOn && (isAsyncReaderTrap(msg) || /could not determine length/i.test(msg))) {
+        if (state.asyncReadsOn && !(state.engineRunning && state.engineRunning.variant === "threads") && (isAsyncReaderTrap(msg) || /could not determine length/i.test(msg))) {
           readerNote = "reliable reader fallback";
           setAsyncReads(false);
           renderAsyncReads();
@@ -11085,7 +11574,7 @@ self.onmessage = function (e) {
         // switch re-renders rather than re-runs.
         // `partial`: the table's page of a longer result (res.total rows). Another
         // view needs every row, so it re-runs instead of re-rendering this.
-        state.lastResult = { res, rowShaped: remoteFmt === "table", q, strategy: "remote", remote: true, dataset: state.dataset, union,
+        state.lastResult = { res, rowShaped: remoteFmt === "table", q, strategy: "remote", remote: !!state.remote, dataset: state.dataset, union,
           partial: typeof res.total === "number" && res.total > (res.rows || []).length };
         tableHandleGen = out.gen || null;
         let summary;
@@ -11106,9 +11595,15 @@ self.onmessage = function (e) {
         const cacheNote = req === 0
           ? ` — 0 new bytes, all served from this session's cache (${formatBytes(r.sessionBytes || 0)})`
           : (r.sessionBytes != null ? ` · ${formatBytes(r.sessionBytes)} cached this session` : "");
-        $("qmeta").textContent = `${summary} | ${req} range req · ` +
-          `${formatBytes(rbytes)} of ${formatBytes(r.fileLength || 0)} fetched${openNote}${cacheNote}` +
-          `${firstAt ? ` · first row ${firstRowText()}` : ""} · ${dt.toFixed(0)} ms` +
+        const firstNote = firstAt ? ` · first row ${firstRowText()}` : "";
+        $("qmeta").textContent = (state.remote
+          ? `${summary} | ${req} range req · ` +
+            `${formatBytes(rbytes)} of ${formatBytes(r.fileLength || 0)} fetched${openNote}${cacheNote}`
+          // An in-memory dataset read through the worker: its own reads come from
+          // memory, so only the SERVICE files' traffic is a network cost.
+          : `${summary} | in-memory dataset${serviceReadNote(r) || " · no SERVICE file read"}`) +
+          (state.remote ? serviceReadNote(r) : "") +
+          `${firstNote} · ${dt.toFixed(0)} ms` +
           (readerNote ? ` · ${readerNote}` : "") +
           (union ? " · ⛁ union default graph (non-standard)" : "");
         maybeExplainEmptyDefaultGraph(q, res);
@@ -11228,8 +11723,10 @@ self.onmessage = function (e) {
         const roundText = $("round").value.trim();
         raw = state.graph.query_communities(q, roundText === "" ? undefined : Number(roundText));
       } else {
-        raw = union ? state.graph.query_opts(q, queryFmt, !!reason, true)
-                    : (reason ? state.graph.query_reasoned(q, queryFmt) : state.graph.query(q, queryFmt));
+        const lim = limitsJson();
+        raw = lim ? state.graph.query_opts(q, queryFmt, !!reason, !!union, lim)
+              : union ? state.graph.query_opts(q, queryFmt, !!reason, true)
+                      : (reason ? state.graph.query_reasoned(q, queryFmt) : state.graph.query(q, queryFmt));
       }
       const res = JSON.parse(raw);
       const summary = renderResult(res, strategy !== "whole" && fmt === "graph" ? "table" : fmt);
@@ -11903,6 +12400,7 @@ self.onmessage = function (e) {
     $("ontologyDiagram").innerHTML = renderOntologyDiagram(classes, relations);
     $("schemaOut").innerHTML = `<div class="banner">${classes.length} classes and ${relations.length} class-level relations.</div>`;
     refreshCypher();
+    refreshGql();
   }
 
   function localName(term) {
@@ -12324,11 +12822,11 @@ self.onmessage = function (e) {
   const VALIDATE_CAP = 3_000_000; // ~3 MB of text — above this, validate on build only
   let validateTimer = null;
   function firstLine(s) { return String(s).split("\n")[0].replace(/^Error:\s*/, "").slice(0, 140); }
-  // The engine appends a CLI-worded hint (`--quoted-triple-syntax rdf12`) on a
-  // second line when an RDF-star parse fails on `<<(`, and firstLine drops it.
-  // Say the same thing in this page's own terms.
+  // The engine appends a CLI-worded hint on a second line when an RDF-star
+  // parse fails on `<<(`, and firstLine drops it. Say the same thing in this
+  // page's own terms.
   function rdf12Advice(e) {
-    return /--quoted-triple-syntax rdf12/.test(String(e))
+    return /this input contains `<<\(`, the RDF 1\.2/.test(String(e))
       ? " — this looks like RDF 1.2 (it contains <<( … )>>): set Quoted triples to RDF 1.2."
       : "";
   }
@@ -12383,8 +12881,8 @@ self.onmessage = function (e) {
     // live syntax-validation path can share this function without paying for a
     // card it does not care about.
     // Turtle/TriG `<< … >>` is read in the surface the "Quoted triples" select
-    // names — RDF-star by default, byte-identical to `build_with_card`.
-    const qts = ($("buildQtSyntax") || {}).value || "rdf-star";
+    // names — RDF 1.2 by default, byte-identical to `build_with_card`.
+    const qts = ($("buildQtSyntax") || {}).value || "rdf12";
     return W().build_with_card_syntax(parts.join("\n"), buildFmt, cardJson || "", qts);
   }
 
@@ -12793,10 +13291,19 @@ self.onmessage = function (e) {
   // to retry-then-report; query mistakes nudge a fix without alarm.
   function classifyError(message) {
     const m = String(message || "");
+    // A spent limit is the page doing its job, not a failure: say which, and how to go on.
+    if (/query budget exceeded:/i.test(m)) {
+      const b = budgetAdvice(m);
+      return { tone: "user", emoji: "✋", headline: b.headline, advice: b.advice, copyable: false, action: "limits" };
+    }
     // The Cypher translator's message names the mistake (an unknown name, a
     // clause the subset lacks): show it as it is, ahead of the patterns below.
     if (/^cypher error:/i.test(m)) {
       return { tone: "user", emoji: "✏️", headline: "Let's adjust the query", advice: m.replace(/^cypher error:\s*/i, ""), copyable: true };
+    }
+    // The same for GQL: "GQL name: …", "GQL syntax error at offset 9: …", "GQL: …".
+    if (/^gql(?: name| syntax error at offset \d+)?:/i.test(m)) {
+      return { tone: "user", emoji: "✏️", headline: "Let's adjust the query", advice: m.replace(/^gql\b[^:]*:\s*/i, ""), copyable: true };
     }
     if (/could not determine length|short range|failed to fetch|networkerror|network error|load failed|status\s*0\b|status\s*5\d\d|timeout|connection|err_|range req|ignored Range/i.test(m)) {
       return { tone: "transient", emoji: "🔁", headline: "A hiccup with the remote connection",
@@ -12843,6 +13350,8 @@ self.onmessage = function (e) {
     // the asyncify (fetch) wasm; off means the sync-XHR wasm — different binaries.
     push("remote-lazy", state.remote ? "yes" : "no (in-memory)");
     push("async-reads (asyncify fetch variant)", state.remote ? !!state.asyncReadsOn : "n/a");
+    push("engine", state.remote ? engineLabel() : "n/a");
+    push("threads", state.remote ? (threadsDecision().use ? threadsDecision().n : "1 (" + threadsDecision().why + ")") : "n/a");
     push("range-cache", !!state.rangeCacheOn);
     try { push("reason (OWL QL)", !!($("owlReason") && $("owlReason").checked)); } catch (_e) { /* ignore */ }
     try { push("union default graph (⛁ All graphs)", unionGraphsOn()); } catch (_e) { /* ignore */ }
@@ -12886,6 +13395,10 @@ self.onmessage = function (e) {
     if (state.mode === "cypher" && state.cypherRun) {
       L.push("cypher:\n  " + state.cypherRun.cypher.replace(/\n/g, "\n  "));
       L.push("translated:\n  " + state.cypherRun.sparql);
+    }
+    if (state.mode === "gql" && state.gqlRun) {
+      L.push("gql:\n  " + state.gqlRun.gql.replace(/\n/g, "\n  "));
+      L.push("translated:\n  " + state.gqlRun.sparql);
     }
     L.push("page: " + location.href);
     L.push("agent: " + navigator.userAgent);
@@ -12950,7 +13463,10 @@ self.onmessage = function (e) {
       `<div class="error-box err-${c.tone}">` +
       `<div class="err-headline"><span class="err-emoji">${c.emoji}</span>${esc(c.headline)}</div>` +
       `<div class="err-advice">${esc(c.advice)}</div>` +
+      (c.action === "limits" ? `<div class="err-action"><button type="button" class="secondary" data-open-limits>Open limits</button></div>` : "") +
       tech_html + `</div>`;
+    { const b = $(targetId).querySelector("[data-open-limits]");
+      if (b) b.onclick = () => { openSettings(); const s = $("limitsSection"); if (s && s.scrollIntoView) s.scrollIntoView({ block: "center" }); }; }
     updateResultVisibility();
   }
 
@@ -12966,6 +13482,9 @@ self.onmessage = function (e) {
   function saveHistory(entry) {
     if (state.mode === "cypher" && state.cypherRun && entry.query === state.cypherRun.sparql) {
       entry = Object.assign({}, entry, { cypher: state.cypherRun.cypher });
+    }
+    if (state.mode === "gql" && state.gqlRun && entry.query === state.gqlRun.sparql) {
+      entry = Object.assign({}, entry, { gql: state.gqlRun.gql });
     }
     let history = loadHistory();
     history.unshift(entry);
@@ -12995,7 +13514,7 @@ self.onmessage = function (e) {
     }
     $("histList").innerHTML = history.map((h, i) =>
       `<article class="history-item" data-hist="${i}">` +
-      `<div class="mono">${h.cypher ? "<b>Cypher</b> " : ""}${esc(shorten((h.cypher || h.query || "").replace(/\s+/g, " "), 90))}</div>` +
+      `<div class="mono">${h.cypher ? "<b>Cypher</b> " : h.gql ? "<b>GQL</b> " : ""}${esc(shorten((h.cypher || h.gql || h.query || "").replace(/\s+/g, " "), 90))}</div>` +
       `<div>${esc(h.dataset)} | ${esc(h.strategy)} | ${esc(h.resultSummary || "")}</div>` +
       `</article>`
     ).join("");
@@ -13004,11 +13523,12 @@ self.onmessage = function (e) {
         const h = loadHistory()[Number(el.dataset.hist)];
         if (!h) return;
         if (h.cypher) setEd("cq", h.cypher);
+        else if (h.gql) setEd("gq", h.gql);
         else setEd("q", h.query || "");
         setView(h.format || "table");
         setStrategy(h.strategy || "whole");
         if (h.dataset && h.dataset !== state.dataset && datasetLoadable(h.dataset)) loadDataset(h.dataset);
-        setMode(h.cypher ? "cypher" : "sparql");
+        setMode(h.cypher ? "cypher" : h.gql ? "gql" : "sparql");
         closeHistory();
       };
     });
@@ -13171,6 +13691,9 @@ self.onmessage = function (e) {
     if (state.mode === "cypher") {
       const cq = ($("cq").value || "").trim();
       if (cq) params.set("cq", cq);
+    } else if (state.mode === "gql") {
+      const gq = ($("gq").value || "").trim();
+      if (gq) params.set("gq", gq);
     } else if (shortEx != null) params.set("ex", String(shortEx));
     else if (q) params.set("q", q);
     history.replaceState(null, "", "#" + params.toString());
@@ -13309,7 +13832,7 @@ self.onmessage = function (e) {
   // Run the primary action of whichever panel is active (the Ctrl/Cmd+Enter target).
   function runActiveMode() {
     ({
-      sparql: runQuery, cypher: runQuery, sql: () => runSqlMode().catch(() => {}), shacl: runShacl, reach: runReach,
+      sparql: runQuery, cypher: runQuery, gql: runQuery, sql: () => runSqlMode().catch(() => {}), shacl: runShacl, reach: runReach,
       provenance: runProvenance, coherence: runCoherence, build: runBuild
     }[state.mode] || runQuery)();
   }
@@ -14072,6 +14595,18 @@ function cardCostHtml(cost) {
       if (f) { closeLoadModal(); loadFromFile(f); }
     };
     $("run").onclick = runQuery;
+    // GQL: the same hand-over (see the Cypher one below).
+    $("gqlOpenSparql").onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const sparql = renderGqlSparql();
+      if (!sparql) return;
+      setEd("q", sparql);
+      state.selectedExample = -1;
+      setMode("sparql");
+      renderExamples();
+      updateHash();
+    };
     // Cypher: hand the translated SPARQL to the SPARQL console. The button sits
     // in the box's <summary>, so it must not also fold the box.
     $("cypherOpenSparql").onclick = (e) => {
@@ -14152,7 +14687,7 @@ function cardCostHtml(cost) {
         // scrolls UP (heading back to edit/re-run) and HIDE it on scroll-down.
         let mrbLastY = window.scrollY;
         mrbUpdate = () => {
-          const eligible = mq.matches && (state.mode === "sparql" || state.mode === "cypher") && runOffScreen();
+          const eligible = mq.matches && (state.mode === "sparql" || state.mode === "cypher" || state.mode === "gql") && runOffScreen();
           const y = window.scrollY, dy = y - mrbLastY;
           mrbLastY = y;
           let on = mrb.classList.contains("on");
@@ -14183,6 +14718,8 @@ function cardCostHtml(cost) {
     $("fedChips").addEventListener("click", (e) => {
       const live = e.target.closest("[data-liveremove]");
       if (live) return disconnectLiveEndpoint();
+      const sv = e.target.closest("[data-fedservice]");
+      if (sv) return insertServiceFor(sv.getAttribute("data-fedservice"));
       const x = e.target.closest("[data-fedremove]");
       if (x) removeFedSource(x.getAttribute("data-fedremove"));
     });
@@ -14525,7 +15062,10 @@ function cardCostHtml(cost) {
         else delete document.documentElement.dataset.theme;
       };
     } }
-    { const a = $("asyncReadsToggle"); if (a) a.onchange = (e) => { setAsyncReads(e.target.checked); renderAsyncReads(); }; }
+    { const a = $("asyncReadsToggle"); if (a) a.onchange = (e) => { setAsyncReads(e.target.checked); renderAsyncReads(); renderThreads(); }; }
+    { const m = $("threadsMode"); if (m) m.onchange = (e) => { setThreadsMode(e.target.value); renderThreads(); renderAsyncReads(); }; }
+    { const n = $("threadsCount"); if (n) n.onchange = (e) => { const v = parseInt(e.target.value, 10); setThreadsMode(state.threadsMode, v >= 1 ? v : 0); renderThreads(); }; }
+    wireLimits();
     $("rangeCacheToggle").onchange = (e) => { setRangeCache(e.target.checked); renderRangeCache(); };
     $("clearRangeCacheBtn").onclick = async () => { await clearRangeCache(); renderRangeCache(); };
     { const ai = $("aiModelId"); if (ai) { ai.value = (() => { try { return localStorage.getItem("aiModelId") || ""; } catch (e) { return ""; } })();
@@ -14784,6 +15324,7 @@ function cardCostHtml(cost) {
     } catch (_e) { /* ignore */ }
     enhanceEditor("q", "sparql");
     enhanceEditor("cq", "cypher", () => { scheduleCypherPreview(); if (state.mode === "cypher") updateHash(); });
+    enhanceEditor("gq", "gql", () => { scheduleGqlPreview(); if (state.mode === "gql") updateHash(); });
     enhanceEditor("shapeText", "ttl");
     if (window.PlaygroundEditor) window.PlaygroundEditor.enhance("sqlQ", "sql", { sqlNames: sqlmNames });
     enhanceEditor("buildText", "ttl", scheduleBuildValidation);
@@ -14925,6 +15466,7 @@ function cardCostHtml(cost) {
       renderExamples();
     }
     if (params.get("cq")) setEd("cq", params.get("cq"));
+    if (params.get("gq")) setEd("gq", params.get("gq"));
     setMode(params.get("mode") || "sparql");
     // The toolbar state comes LAST — see applyViewState(): the dataset branch
     // above and selectExample() both write these controls, and the link's values
@@ -14951,8 +15493,8 @@ function cardCostHtml(cost) {
   // Results are plain JSON, kept under ~18 KB, and say when they were cut.
   // docs/playground-guide.md lists the tools.
   const MCP_MAX = 18000;
-  const MCP_MODES = ["sparql", "sql", "cypher", "shacl", "reach", "coherence", "provenance", "schema", "explore", "semantic", "build"];
-  const MCP_RUN_MODES = ["sparql", "sql", "cypher", "shacl", "reach", "coherence", "provenance"];
+  const MCP_MODES = ["sparql", "sql", "cypher", "gql", "shacl", "reach", "coherence", "provenance", "schema", "explore", "semantic", "build"];
+  const MCP_RUN_MODES = ["sparql", "sql", "cypher", "gql", "shacl", "reach", "coherence", "provenance"];
   const MCP_BUILD_FORMATS = ["nt", "nq", "ttl", "trig", "jsonld", "rdfxml"];
   const mcpSleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const mcpClip = (s, n) => { s = s == null ? "" : String(s); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
@@ -15004,6 +15546,18 @@ function cardCostHtml(cost) {
   // Run a query on the open graph and hand back the engine's own JSON. The page
   // is not touched: no editor change, no history entry, no result table.
   async function mcpQuery(q, limit, reason, union) {
+    try {
+      return await mcpQueryRaw(q, limit, reason, union);
+    } catch (e) {
+      // The page's limits (Settings → Limits) apply to an agent as to a person; say
+      // so, and say how to go on, in the one place the agent reads.
+      if (e && /query budget exceeded:/.test(String(e.message))) {
+        throw new Error(e.message + ". The query was stopped by the page's limits (get_settings shows them): narrow the query, or raise a limit with set_settings.");
+      }
+      throw e;
+    }
+  }
+  async function mcpQueryRaw(q, limit, reason, union) {
     if (state.liveEndpoint) throw new Error("A live SPARQL endpoint is connected. Use show_query to run on it, or open a dataset first.");
     if (isUpdateText(q)) throw new Error("SPARQL Update is not supported: the in-browser engine is read-only.");
     if (state.remote) {
@@ -15011,7 +15565,9 @@ function cardCostHtml(cost) {
       return JSON.parse(out.json);
     }
     if (!state.graph) throw new Error("No graph is loaded yet. Call open_dataset first.");
-    const raw = union ? state.graph.query_opts(q, "table", !!reason, true)
+    const lim = limitsJson();
+    const raw = lim ? state.graph.query_opts(q, "table", !!reason, !!union, lim)
+      : union ? state.graph.query_opts(q, "table", !!reason, true)
       : (reason ? state.graph.query_reasoned(q, "table") : state.graph.query(q, "table"));
     return JSON.parse(raw);
   }
@@ -15052,7 +15608,7 @@ function cardCostHtml(cost) {
   }
   // What the active tab shows right now, as text.
   function mcpPanelText() {
-    const scope = state.mode === "sparql" || state.mode === "cypher" ? $("out") : state.mode === "sql" ? $("sqlModeOut") : document.querySelector(".panel.active");
+    const scope = state.mode === "sparql" || state.mode === "cypher" || state.mode === "gql" ? $("out") : state.mode === "sql" ? $("sqlModeOut") : document.querySelector(".panel.active");
     if (!scope) return "";
     // Menus (a column's render type, …) would add all their options to the text.
     const menus = [...scope.querySelectorAll("select")].filter((s) => !s.hidden);
@@ -15205,7 +15761,10 @@ function cardCostHtml(cost) {
       strategy: $("strategy").value,
       reason: !!($("owlReason") && $("owlReason").checked),
       allGraphs: unionGraphsOn(),
+      limits: limitsObject(),                     // null when off; maxFetchBytes, timeoutMs, maxRowsHeld, maxResultRows (a missing key is no limit)
       concurrentReads: !!state.asyncReadsOn,      // remote reads run concurrently (the asyncify engine)
+      threads: threadsDecision().use ? threadsDecision().n : 1, // the threaded engine's thread count (1: single-threaded; needs a cross-origin isolated page)
+      engine: engineLabel(),
       persistRanges: !!state.rangeCacheOn,        // byte ranges fetched from remote files are kept in IndexedDB across reloads
       parallelReads: !!window.crossOriginIsolated, // needs a reload with ?parallel=1; not settable from a tool
       fetchWorkers: parallelWorkerCount(),
@@ -15270,6 +15829,7 @@ function cardCostHtml(cost) {
           all_graphs: { type: "boolean", description: "The default graph is the union of all named graphs." },
           concurrent_reads: { type: "boolean" },
           persist_ranges: { type: "boolean" },
+          limits: { type: ["object", "null"], description: "The query limits (Settings → Limits): an object with any of maxFetchBytes, timeoutMs, maxRowsHeld, maxResultRows (a number, or null for no limit on that one), or null to turn limits off.", properties: { maxFetchBytes: { type: ["number", "null"] }, timeoutMs: { type: ["number", "null"] }, maxRowsHeld: { type: ["number", "null"] }, maxResultRows: { type: ["number", "null"] } }, additionalProperties: false },
           theme: { type: "string", enum: ["system", "light", "dark"] },
           follow_agent: { type: "boolean", description: "Whether reading tools also show in the page what they read." }
         }),
@@ -15281,6 +15841,14 @@ function cardCostHtml(cost) {
           if (typeof a.all_graphs === "boolean" && $("unionGraphs")) $("unionGraphs").checked = a.all_graphs;
           if (typeof a.concurrent_reads === "boolean" && a.concurrent_reads !== !!state.asyncReadsOn) { setAsyncReads(a.concurrent_reads); renderAsyncReads(); }
           if (typeof a.persist_ranges === "boolean" && a.persist_ranges !== !!state.rangeCacheOn) { setRangeCache(a.persist_ranges); renderRangeCache(); }
+          if (a.limits === null) { pgLimits.on = false; saveLimits(); renderLimits(); }
+          else if (a.limits && typeof a.limits === "object") {
+            const set = (key, v, scale) => { if (v === undefined) return; pgLimits[key] = v === null ? null : Math.max(0, Number(v) / scale); };
+            pgLimits.on = true;
+            set("fetchMb", a.limits.maxFetchBytes, 1048576); set("timeS", a.limits.timeoutMs, 1000);
+            set("rowsHeld", a.limits.maxRowsHeld, 1); set("resultRows", a.limits.maxResultRows, 1);
+            saveLimits(); renderLimits();
+          }
           if (a.theme && $("themeSelect")) { $("themeSelect").value = a.theme; $("themeSelect").dispatchEvent(new Event("change")); }
           if (typeof a.follow_agent === "boolean") mcpSetFollow(a.follow_agent);
           updateHash();
@@ -15572,6 +16140,38 @@ function cardCostHtml(cost) {
         }
       },
       {
+        name: "run_gql", annotations: ro,
+        description: "Run a GQL (ISO/IEC 39075) read query (MATCH … WHERE … RETURN … ORDER BY … LIMIT, with OPTIONAL MATCH, LET, FILTER, count() and the other aggregates, quantified edges such as ->+ and {1,3}, UNION) on the open graph and get the rows back, with the SPARQL it became. Names are this dataset's own, looked up by the same routine as run_cypher: a label is a class, an edge label or a property is a predicate, matched by local name or label, ignoring case; any IRI works in backticks, (n:`http://…`). Writes, path variables, SHORTEST, edge properties, WITH, CASE and EXISTS are refused by name. While \"Follow the agent\" is on in Settings (the default) the page shows it in its GQL tab.",
+        inputSchema: obj({
+          query: { type: "string", description: "The GQL text.", maxLength: 20000 },
+          limit: { type: "integer", minimum: 1, maximum: 500, description: "Rows to return. Default 50." }
+        }, ["query"]),
+        execute: async (a) => {
+          const text = String((a && a.query) || "").trim();
+          if (!text) throw new Error("query is empty.");
+          if (!state.graph && !state.remote) throw new Error("No graph is loaded yet. Call open_dataset first.");
+          await cypherSchemaReady();
+          const sparql = gqlTranslate(text);
+          const lim = mcpInt(a && a.limit, 50, 500);
+          const t0 = performance.now();
+          const res = await mcpQuery(sparql, lim, false, false);
+          const out = mcpRows(res, lim);
+          out.sparql = sparql;
+          out.ms = Math.round(performance.now() - t0);
+          if (mcpFollowOn() && !state.liveEndpoint) {
+            closeSource();
+            setEd("gq", text);
+            setMode("gql");
+            setStrategy("whole");
+            updateHash();
+            runQuery();
+            await mcpAfterRun(60000);
+            out.shownInPage = true;
+          }
+          return out;
+        }
+      },
+      {
         name: "find_entities", annotations: ro,
         description: "Find things by the start of their label, using the label index of the file. Returns labels with their IRIs, to use in a query.",
         inputSchema: obj({
@@ -15639,7 +16239,7 @@ function cardCostHtml(cost) {
       },
       {
         name: "open_tab",
-        description: "Switch the playground to one of its tabs: sparql, sql (the graph as tables), cypher (a read-only Cypher subset), shacl (validate against shapes), reach (who is connected to what), coherence, provenance, schema, explore (browse a class as a table), semantic (search by meaning), build (make a .rete). Returns the text the tab shows.",
+        description: "Switch the playground to one of its tabs: sparql, sql (the graph as tables), cypher (a read-only Cypher subset), gql (GQL read queries), shacl (validate against shapes), reach (who is connected to what), coherence, provenance, schema, explore (browse a class as a table), semantic (search by meaning), build (make a .rete). Returns the text the tab shows.",
         inputSchema: obj({ tab: { type: "string", enum: MCP_MODES } }, ["tab"]),
         execute: async (a) => {
           const m = String((a && a.tab) || "");
@@ -15652,7 +16252,7 @@ function cardCostHtml(cost) {
       },
       {
         name: "run_tab",
-        description: "Press the Run button of the active tab (sparql, sql, cypher, shacl, reach, coherence, provenance) with the settings it has, and return what it shows. For a query of your own use run_sparql, show_query, sql_query or run_cypher; for a build use build_rete.",
+        description: "Press the Run button of the active tab (sparql, sql, cypher, gql, shacl, reach, coherence, provenance) with the settings it has, and return what it shows. For a query of your own use run_sparql, show_query, sql_query, run_cypher or run_gql; for a build use build_rete.",
         inputSchema: obj(),
         execute: async () => {
           if (!MCP_RUN_MODES.includes(state.mode)) throw new Error("The " + state.mode + " tab has no Run. Tabs with one: " + MCP_RUN_MODES.join(", "));
@@ -15663,18 +16263,24 @@ function cardCostHtml(cost) {
       },
       {
         name: "read_page", annotations: ro,
-        description: "The text the active tab shows right now (a result table, a schema, a validation report), cut to about 12 KB, with the result line as summary. In the Cypher tab also the Cypher query and the SPARQL it becomes, or why it does not translate. Use it after a person changed something in the page.",
+        description: "The text the active tab shows right now (a result table, a schema, a validation report), cut to about 12 KB, with the result line as summary. In the Cypher and GQL tabs also the query and the SPARQL it becomes, or why it does not translate. Use it after a person changed something in the page.",
         inputSchema: obj(),
         execute: async () => {
           const meta = (id) => ($(id) || {}).textContent || "";
           const m = state.mode;
-          const out = { mode: m, summary: m === "sparql" || m === "cypher" ? meta("qmeta") : m === "sql" ? meta("sqlModeMeta") : "", shown: mcpPanelText() };
+          const out = { mode: m, summary: m === "sparql" || m === "cypher" || m === "gql" ? meta("qmeta") : m === "sql" ? meta("sqlModeMeta") : "", shown: mcpPanelText() };
           if (m === "cypher") {
             // Render now: the box follows the editor only a beat after an edit.
             const sparql = renderCypherSparql();
             out.cypher = ($("cq").value || "").trim();
             if (sparql) out.sparql = sparql;
             else if (out.cypher) out.error = meta("cypherSparql");
+          }
+          if (m === "gql") {
+            const sparql = renderGqlSparql();
+            out.gql = ($("gq").value || "").trim();
+            if (sparql) out.sparql = sparql;
+            else if (out.gql) out.error = meta("gqlSparql");
           }
           return out;
         }

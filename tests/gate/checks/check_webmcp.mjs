@@ -49,7 +49,7 @@ const main = async () => {
     [name, args || {}]);
 
   const reg = await page.evaluate(() => ({ reg: window.__reg, ann: window.reteWebMCP, listed: window.retePlaygroundTools.list().length }));
-  check(reg.ann.supported === true && reg.reg.length === 24 && reg.listed === 24, `24 tools registered (got ${reg.reg.length})`);
+  check(reg.ann.supported === true && reg.reg.length === 25 && reg.listed === 25, `25 tools registered (got ${reg.reg.length})`);
   check(reg.reg.every((t) => t.exec && t.signal && t.type === "object"), "every tool has execute, an object schema and an abort signal");
 
   // Reading tools leave the page alone only with "Follow the agent" off; it is
@@ -91,6 +91,15 @@ const main = async () => {
   r = await call("run_cypher", { query: "MATCH (n) RETURN count(n)" });
   check(r.err && /count\(\)/.test(r.err), "run_cypher names what the subset lacks");
   check(await page.evaluate(() => document.getElementById("q").value) === before, "run_cypher leaves the SPARQL editor alone");
+  r = await call("run_gql", { query: "MATCH (n) RETURN n LIMIT 5" });
+  check(r.v && r.v.kind === "select" && r.v.rows.length === 5 && /^SELECT/.test(r.v.sparql), "run_gql returns rows and the SPARQL it ran: " + JSON.stringify(r).slice(0, 200));
+  r = await call("run_gql", { query: "MATCH (n) RETURN count(*) AS c" });
+  check(r.v && r.v.kind === "select" && r.v.rows.length === 1 && /COUNT\(\*\)/.test(r.v.sparql), "run_gql runs what the Cypher subset lacks, a count: " + JSON.stringify(r).slice(0, 200));
+  r = await call("run_gql", { query: "MATCH (n:NoSuchClassAtAll) RETURN n" });
+  check(r.err && /no label named `NoSuchClassAtAll`/.test(r.err), "run_gql says which name it could not find, in run_cypher's words: " + JSON.stringify(r).slice(0, 200));
+  r = await call("run_gql", { query: "MATCH p = (a)-[:x]->(b) RETURN p" });
+  check(r.err && /path variables/.test(r.err), "run_gql names what it refuses: " + JSON.stringify(r).slice(0, 200));
+  check(await page.evaluate(() => document.getElementById("q").value) === before, "run_gql leaves the SPARQL editor alone");
 
   r = await call("get_schema");
   check(r.v && r.v.classes.length > 0 && r.bytes <= 18500, "get_schema");
@@ -166,7 +175,7 @@ const main = async () => {
     document.getElementById("settingsModalClose").click();
     return out;
   });
-  check(ui.rows > 20 && ui.follow === true && /24 tools/.test(ui.info) && /get_activity/.test(ui.pill), "Settings lists the agent's calls: " + JSON.stringify(ui).slice(0, 200));
+  check(ui.rows > 20 && ui.follow === true && /25 tools/.test(ui.info) && /get_activity/.test(ui.pill), "Settings lists the agent's calls: " + JSON.stringify(ui).slice(0, 200));
   await call("set_settings", { follow_agent: false, strategy: "whole" });
 
   // Build a graph, query it, read its card, save it.

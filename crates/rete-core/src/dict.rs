@@ -25,7 +25,7 @@ pub const ABSENT: u32 = 0;
 /// Also the group size, so a larger value means fewer (larger) parallel
 /// dispatches — amortizing the per-dispatch cost on the tight-budget path where
 /// real decoding happens.
-#[cfg(feature = "parallel")]
+#[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
 const PAR_DECODE_FANOUT: usize = 32;
 
 /// A small, dedicated rayon pool for parallel chunk decode. Separate from (and
@@ -34,7 +34,7 @@ const PAR_DECODE_FANOUT: usize = 32;
 /// under parallel decode — is a small constant, not the machine's full core
 /// count. Decode is memory-bandwidth/CPU bound and a handful of threads saturate
 /// it, so this bounds peak RSS without materially costing throughput. Built once.
-#[cfg(feature = "parallel")]
+#[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
 fn decode_pool() -> &'static rayon::ThreadPool {
     use std::sync::OnceLock;
     static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
@@ -1425,7 +1425,7 @@ impl ChunkedSection {
     /// The decode runs on a small dedicated pool ([`decode_pool`]), so the number
     /// of worker threads (and their allocator arenas) is bounded regardless of
     /// the machine's core count.
-    #[cfg(feature = "parallel")]
+    #[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
     fn decode_and_walk(
         &self,
         segments: &[(usize, usize, usize)],
@@ -1466,9 +1466,11 @@ impl ChunkedSection {
         }
     }
 
-    /// Serial fallback for builds without the `parallel` feature (wasm, and
-    /// `--no-default-features`): fault and walk one chunk at a time.
-    #[cfg(not(feature = "parallel"))]
+    /// Serial fallback: builds without the `parallel` feature, and every wasm
+    /// build (the threaded browser engine included: a chunk fault is a read of
+    /// the file, and a `Blob` read belongs to one thread; see `par_agg`). Fault
+    /// and walk one chunk at a time.
+    #[cfg(not(all(feature = "parallel", not(target_arch = "wasm32"))))]
     fn decode_and_walk(
         &self,
         segments: &[(usize, usize, usize)],
@@ -1686,7 +1688,7 @@ impl ChunkedSection {
     /// not store from one that is absent.
     pub fn lookup(&self, term: &str) -> Lookup {
         let found = self.lookup_inner(term);
-        found.map_or(Lookup::Absent, |l| l)
+        found.unwrap_or(Lookup::Absent)
     }
 
     /// Look up a string literal under both of its spellings in one search:

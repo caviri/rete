@@ -83,6 +83,10 @@ class Settings:
     allow_urls: bool = True
     # Allow `url=` to reach loopback / private / link-local addresses.
     allow_private_urls: bool = False
+    # Accept SPARQL Update on POST /sparql/<dataset> for datasets that are local
+    # files (never remote URLs). Needs a bearer token as well: with no token
+    # configured, updates are refused whatever this says.
+    allow_updates: bool = False
     # suggest_vocabulary, check_ontology, build_rete, causal_diagram.
     author: bool = True
     generated_dir: Path = field(default_factory=lambda: Path("/tmp/rete-generated"))
@@ -138,6 +142,7 @@ class Settings:
         s.allow_urls = _flag(e.get("RETE_ALLOW_URLS"), s.allow_urls)
         s.allow_private_urls = _flag(e.get("RETE_ALLOW_PRIVATE_URLS"), s.allow_private_urls)
         s.author = _flag(e.get("RETE_AUTHOR"), s.author)
+        s.allow_updates = _flag(e.get("RETE_ALLOW_UPDATES"), s.allow_updates)
         if e.get("RETE_GENERATED_DIR"):
             s.generated_dir = Path(e["RETE_GENERATED_DIR"])
         s.upload_max_mb = int(e.get("RETE_UPLOAD_MAX_MB") or s.upload_max_mb)

@@ -90,9 +90,12 @@ class Rdf12Test {
     }
 
     @Test
-    void rdfStarDefaultIsUnchanged() {
+    void rdf12IsTheDefaultAndRdfStarTheOptOut() {
         try (Rete rete = Rete.load()) {
-            ReteException refused = assertThrows(ReteException.class, () -> rete.build(TTL, "ttl"));
+            // Reifiers carry random blank-node ids, so compare the graph's size.
+            assertTrue(rete.info(rete.build(TTL, "ttl")).contains("\"quads\":7"));
+            ReteException refused =
+                assertThrows(ReteException.class, () -> rete.build(TTL, "ttl", "rdf-star"));
             assertTrue(refused.getMessage().contains("rdf12"), refused.getMessage());
             assertThrows(ReteException.class, () -> rete.build(TTL, "ttl", "rdf13"));
             String nt = "<http://example.test/a> <http://example.test/p> \"x\" .\n";

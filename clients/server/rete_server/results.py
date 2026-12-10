@@ -206,6 +206,8 @@ def is_big(doc: Dict[str, Any], max_rows: int, max_bytes: int) -> bool:
 
 def _nt_term(b: Dict[str, Any]) -> str:
     kind, value = b["type"], b["value"]
+    if kind == "triple":  # RDF 1.2 triple term
+        return "<<( " + " ".join(_nt_term(value[k]) for k in ("subject", "predicate", "object")) + " )>>"
     if kind == "uri":
         return f"<{value}>"
     if kind == "bnode":
@@ -213,10 +215,17 @@ def _nt_term(b: Dict[str, Any]) -> str:
     esc = (value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
            .replace("\r", "\\r").replace("\t", "\\t"))
     if "xml:lang" in b:
-        return f'"{esc}"@{b["xml:lang"]}'
+        direction = f'--{b["its:dir"]}' if "its:dir" in b else ""
+        return f'"{esc}"@{b["xml:lang"]}{direction}'
     if "datatype" in b:
         return f'"{esc}"^^<{b["datatype"]}>'
     return f'"{esc}"'
+
+
+def _csv_cell(b: Dict[str, Any]) -> str:
+    """A CSV cell is the term's value; a triple term, which has none, is its
+    RDF 1.2 text."""
+    return _nt_term(b) if b["type"] == "triple" else b["value"]
 
 
 def _line(cells: List[str], dialect: str) -> bytes:
@@ -242,7 +251,7 @@ def render(store: ResultStore, rid: str, fmt: str) -> Iterator[bytes]:
         if fmt == "csv":
             yield _line(variables, "excel")
             for _, b in store.rows(rid):
-                yield _line([b[v]["value"] if v in b else "" for v in variables], "excel")
+                yield _line([_csv_cell(b[v]) if v in b else "" for v in variables], "excel")
         else:  # the SPARQL TSV form: N-Triples terms, tab separated
             yield ("\t".join("?" + v for v in variables) + "\n").encode()
             for _, b in store.rows(rid):

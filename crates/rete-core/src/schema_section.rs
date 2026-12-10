@@ -313,6 +313,182 @@ impl SchemaAccumulator {
         &self.ids
     }
 
+    /// Checkpoint of a resumable build (`extbuild_resume`): every counter and
+    /// the position inside the current groups, as bytes. The ids are not in
+    /// it (the build derives them from its merge facts). Maps are written in
+    /// key order, so the same state is the same bytes.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn save_state(&self) -> Vec<u8> {
+        fn opt(out: &mut Vec<u8>, v: Option<u32>) {
+            write_uvarint(out, v.map_or(0, |x| x as u64 + 1));
+        }
+        fn pairs(out: &mut Vec<u8>, v: &[(u32, u32)]) {
+            write_uvarint(out, v.len() as u64);
+            for &(a, b) in v {
+                write_uvarint(out, a as u64);
+                write_uvarint(out, b as u64);
+            }
+        }
+        let mut o = Vec::new();
+        let mut keys: Vec<_> = self.pstats.keys().copied().collect();
+        keys.sort_unstable();
+        write_uvarint(&mut o, keys.len() as u64);
+        for k in keys {
+            write_uvarint(&mut o, k as u64);
+            for x in self.pstats[&k] {
+                write_uvarint(&mut o, x);
+            }
+        }
+        opt(&mut o, self.cur_s);
+        opt(&mut o, self.cur_p);
+        write_uvarint(&mut o, self.run_sp);
+        write_uvarint(&mut o, self.shape.len() as u64);
+        for &x in &self.shape {
+            write_uvarint(&mut o, x as u64);
+        }
+        let mut shapes: Vec<_> = self.shapes.iter().collect();
+        shapes.sort_unstable();
+        write_uvarint(&mut o, shapes.len() as u64);
+        for (shape, n) in shapes {
+            write_uvarint(&mut o, shape.len() as u64);
+            for &x in shape {
+                write_uvarint(&mut o, x as u64);
+            }
+            write_uvarint(&mut o, *n);
+        }
+        o.push(self.shapes_frozen as u8);
+        match self.cur_po {
+            Some((a, b)) => {
+                o.push(1);
+                write_uvarint(&mut o, a as u64);
+                write_uvarint(&mut o, b as u64);
+            }
+            None => o.push(0),
+        }
+        write_uvarint(&mut o, self.run_po);
+        let mut inst: Vec<_> = self.instance.iter().collect();
+        inst.sort_unstable();
+        write_uvarint(&mut o, inst.len() as u64);
+        for (k, n) in inst {
+            write_uvarint(&mut o, *k as u64);
+            write_uvarint(&mut o, *n);
+        }
+        pairs(&mut o, &self.subclass);
+        pairs(&mut o, &self.disjoint);
+        pairs(&mut o, &self.equivalent);
+        let mut links: Vec<_> = self.links.iter().collect();
+        links.sort_unstable();
+        write_uvarint(&mut o, links.len() as u64);
+        for (&(a, b, c), n) in links {
+            write_uvarint(&mut o, a as u64);
+            write_uvarint(&mut o, b as u64);
+            write_uvarint(&mut o, c as u64);
+            write_uvarint(&mut o, *n);
+        }
+        o
+    }
+
+    /// The inverse of [`save_state`](Self::save_state): replace this
+    /// accumulator's counters (its ids stay) with the saved ones. `None` for
+    /// bytes that do not parse.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn load_state(&mut self, b: &[u8]) -> Option<()> {
+        struct R<'a>(&'a [u8]);
+        impl R<'_> {
+            fn u(&mut self) -> Option<u64> {
+                let (v, n) = read_uvarint(self.0)?;
+                self.0 = &self.0[n..];
+                Some(v)
+            }
+            fn u32(&mut self) -> Option<u32> {
+                u32::try_from(self.u()?).ok()
+            }
+            fn opt(&mut self) -> Option<Option<u32>> {
+                let v = self.u()?;
+                Some(if v == 0 {
+                    None
+                } else {
+                    Some(u32::try_from(v - 1).ok()?)
+                })
+            }
+            fn byte(&mut self) -> Option<u8> {
+                let (&b, rest) = self.0.split_first()?;
+                self.0 = rest;
+                Some(b)
+            }
+            fn pairs(&mut self) -> Option<Vec<(u32, u32)>> {
+                let n = self.u()?;
+                let mut v = Vec::new();
+                for _ in 0..n {
+                    v.push((self.u32()?, self.u32()?));
+                }
+                Some(v)
+            }
+        }
+        let mut r = R(b);
+        let mut pstats = HashMap::new();
+        for _ in 0..r.u()? {
+            let k = r.u32()?;
+            let mut v = [0u64; 5];
+            for x in &mut v {
+                *x = r.u()?;
+            }
+            pstats.insert(k, v);
+        }
+        let cur_s = r.opt()?;
+        let cur_p = r.opt()?;
+        let run_sp = r.u()?;
+        let mut shape = Vec::new();
+        for _ in 0..r.u()? {
+            shape.push(r.u32()?);
+        }
+        let mut shapes = HashMap::new();
+        for _ in 0..r.u()? {
+            let mut k = Vec::new();
+            for _ in 0..r.u()? {
+                k.push(r.u32()?);
+            }
+            shapes.insert(k, r.u()?);
+        }
+        let shapes_frozen = r.byte()? != 0;
+        let cur_po = match r.byte()? {
+            0 => None,
+            _ => Some((r.u32()?, r.u32()?)),
+        };
+        let run_po = r.u()?;
+        let mut instance = HashMap::new();
+        for _ in 0..r.u()? {
+            let k = r.u32()?;
+            instance.insert(k, r.u()?);
+        }
+        let subclass = r.pairs()?;
+        let disjoint = r.pairs()?;
+        let equivalent = r.pairs()?;
+        let mut links = HashMap::new();
+        for _ in 0..r.u()? {
+            let k = (r.u32()?, r.u32()?, r.u32()?);
+            links.insert(k, r.u()?);
+        }
+        if !r.0.is_empty() {
+            return None;
+        }
+        self.pstats = pstats;
+        self.cur_s = cur_s;
+        self.cur_p = cur_p;
+        self.run_sp = run_sp;
+        self.shape = shape;
+        self.shapes = shapes;
+        self.shapes_frozen = shapes_frozen;
+        self.cur_po = cur_po;
+        self.run_po = run_po;
+        self.instance = instance;
+        self.subclass = subclass;
+        self.disjoint = disjoint;
+        self.equivalent = equivalent;
+        self.links = links;
+        Some(())
+    }
+
     fn end_sp(&mut self) {
         if let Some(p) = self.cur_p.take() {
             let e = self.pstats.entry(p).or_default();

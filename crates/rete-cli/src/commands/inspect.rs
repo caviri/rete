@@ -269,7 +269,9 @@ pub(crate) fn stats(file: &str) -> anyhow::Result<()> {
             "  text index: {} bytes (full-text — `rete search {} --contains <word>`){}",
             h.text_index_len,
             file,
-            if h.text_index_partial {
+            if h.text_index_v2 {
+                "; postings with BM25 statistics (section kind 12)"
+            } else if h.text_index_partial {
                 "; some predicates only (section kind 11)"
             } else {
                 ""

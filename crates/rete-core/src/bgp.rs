@@ -239,6 +239,10 @@ fn eval_bgp_rows_holding(
         if (k < 2 && merged[k]) || done[idx] {
             continue; // already consumed by the merge seed or by a star
         }
+        // The relation joined so far is the working set a budget bounds.
+        if crate::guard::rows_held(rows.len()) {
+            break;
+        }
         let t = lowered[idx];
         // Hybrid join: once the running result is small and the next pattern shares
         // an already-bound variable, **probe** it per row through the index instead
@@ -328,6 +332,9 @@ fn eval_bgp_rows_holding(
             let mut next: Vec<Row> = Vec::with_capacity(taken.len());
             for base in windowed(index, taken.into_iter(), bgp_probe_pattern(ctx, t)) {
                 next.extend(probe_rows(ctx, index, t, base));
+                if crate::guard::rows_held(next.len()) {
+                    break;
+                }
             }
             rows = next;
         } else {
@@ -341,7 +348,7 @@ fn eval_bgp_rows_holding(
                 .then(|| star_stream(ctx, index, &lowered, &star, None))
                 .flatten();
             if let Some((stream, star_slots)) = joined {
-                let rel: Vec<Row> = stream.collect();
+                let rel: Vec<Row> = crate::guard::collect_held(stream);
                 rows = hash_join(rows, &bound, rel, &star_slots);
                 for &m in &star {
                     done[m] = true;
@@ -542,7 +549,7 @@ fn try_merge_join(
 
     let mut out: Vec<Row> = Vec::new();
     let (mut i, mut j) = (0usize, 0usize);
-    while i < rows_a.len() && j < rows_b.len() {
+    'merge: while i < rows_a.len() && j < rows_b.len() {
         match rows_a[i].0.cmp(&rows_b[j].0) {
             std::cmp::Ordering::Less => i += 1,
             std::cmp::Ordering::Greater => j += 1,
@@ -574,6 +581,10 @@ fn try_merge_join(
                         }
                         if ok {
                             out.push(row);
+                            if out.len().is_multiple_of(1024) && crate::guard::rows_held(out.len())
+                            {
+                                break 'merge;
+                            }
                         }
                     }
                 }
@@ -613,7 +624,7 @@ const PROBE_RATIO: f64 = 16.0;
 /// Is probing `rows` bound rows cheaper than scanning a pattern estimated at
 /// `scan_est` triples?
 fn probe_beats_scan(rows: usize, scan_est: f64) -> bool {
-    scan_est >= limits().probe_floor && (rows as f64) * PROBE_RATIO <= scan_est
+    scan_est >= limits().probe_floor && (rows as f64) * probe_ratio() <= scan_est
 }
 
 /// Many rows asking about a small pattern whose subject they do not bind: scan
@@ -640,7 +651,7 @@ const SMALL_SCAN_RATIO: f64 = 512.0;
 /// ([`probe_beats_scan`]); `None` below the probe floor, where the BGP is
 /// cheap to evaluate either way.
 pub(crate) fn probe_row_budget(est: f64) -> Option<usize> {
-    (est >= limits().probe_floor).then(|| (est / PROBE_RATIO) as usize)
+    (est >= limits().probe_floor).then(|| (est / probe_ratio()) as usize)
 }
 
 /// The smallest tile-directory estimate ([`GraphIndex::estimate_matches`])
@@ -820,13 +831,45 @@ struct PlanLimits {
     hash_build: f64,
 }
 
-#[cfg(test)]
 thread_local! {
     static TEST_LIMITS: std::cell::Cell<Option<PlanLimits>> = const { std::cell::Cell::new(None) };
+    static TEST_RATIO: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `f` with every planner threshold forced (differential tests only): the
+/// probe floor, how many times larger a scan must be than the rows probing it,
+/// the streaming seed size and the hash-build size. A graph small enough to
+/// check against a naive evaluator then takes each join path in turn. Affects
+/// the calling thread alone.
+#[doc(hidden)]
+pub fn with_forced_plan<T>(
+    probe_floor: f64,
+    probe_ratio: f64,
+    stream_seed: f64,
+    hash_build: f64,
+    f: impl FnOnce() -> T,
+) -> T {
+    let saved = (TEST_LIMITS.with(|c| c.get()), TEST_RATIO.with(|c| c.get()));
+    TEST_LIMITS.with(|c| {
+        c.set(Some(PlanLimits {
+            probe_floor,
+            stream_seed,
+            hash_build,
+        }))
+    });
+    TEST_RATIO.with(|c| c.set(Some(probe_ratio)));
+    let out = f();
+    TEST_LIMITS.with(|c| c.set(saved.0));
+    TEST_RATIO.with(|c| c.set(saved.1));
+    out
+}
+
+/// How many times larger than the rows probing it a scan must be to be probed.
+fn probe_ratio() -> f64 {
+    TEST_RATIO.with(|c| c.get()).unwrap_or(PROBE_RATIO)
 }
 
 fn limits() -> PlanLimits {
-    #[cfg(test)]
     if let Some(l) = TEST_LIMITS.with(|c| c.get()) {
         return l;
     }
@@ -1286,8 +1329,11 @@ fn triple_row(
     t: &(SlotTerm, SlotTerm, SlotTerm),
     (s_id, p_id, o_id): (u32, u32, u32),
 ) -> Option<Row> {
-    // A query under a memory ceiling ([`crate::guard`]) stops between rows.
-    crate::guard::check();
+    // A query under a memory ceiling or a limit ([`crate::guard`]) stops between
+    // rows: a stopped one has no more.
+    if crate::guard::check() {
+        return None;
+    }
     let dict = ctx.rete.dictionary();
     let s_val = dict.subject_node(s_id) as i64;
     let p_val = pred_val(ctx, &t.1, p_id);
@@ -1691,6 +1737,9 @@ fn pattern_rows(
     for triple in canon_ahead(ctx, t, index.scan_iter((sid, pid, oid))) {
         if let Some(row) = triple_row(ctx, t, triple) {
             rel.push(row);
+            if rel.len().is_multiple_of(1024) && crate::guard::rows_held(rel.len()) {
+                break;
+            }
         }
     }
     Some((rel, slots))
@@ -1829,6 +1878,9 @@ fn pattern_scan_bytes(ctx: &Ctx, index: &GraphIndex, t: &(SlotTerm, SlotTerm, Sl
 pub(crate) fn routed_scan_bytes(index: &GraphIndex, pattern: Pattern) -> u64 {
     if let Some(u) = index.union() {
         return u.routed_bytes(pattern);
+    }
+    if let Some(d) = index.delta() {
+        return d.routed_bytes(pattern);
     }
     let sections = index.tile_sections();
     let mut best = u64::MAX;
@@ -3052,6 +3104,9 @@ fn hash_join(
         // No shared variable: Cartesian product. In a connected BGP this only
         // arises for a fully-ground pattern (deduped index ⇒ one matching row),
         // so it acts as an existence filter rather than multiplying rows.
+        if crate::guard::rows_held(left.len().saturating_mul(right.len())) {
+            return Vec::new();
+        }
         let mut out = Vec::with_capacity(left.len() * right.len());
         for l in &left {
             for r in &right {
@@ -3073,10 +3128,13 @@ fn hash_join(
         for r in right {
             buckets.entry(key_of(&r)).or_default().push(r);
         }
-        for l in &left {
+        'probe: for l in &left {
             if let Some(rs) = buckets.get(&key_of(l)) {
                 for r in rs {
                     out.push(fill(l, r));
+                    if out.len().is_multiple_of(1024) && crate::guard::rows_held(out.len()) {
+                        break 'probe;
+                    }
                 }
             }
         }
@@ -3086,7 +3144,7 @@ fn hash_join(
         for l in left {
             buckets.entry(key_of(&l)).or_default().push(l);
         }
-        for r in &right {
+        'probe: for r in &right {
             if let Some(ls) = buckets.get(&key_of(r)) {
                 for l in ls {
                     let mut row = r.clone();
@@ -3096,6 +3154,9 @@ fn hash_join(
                         }
                     }
                     out.push(row);
+                    if out.len().is_multiple_of(1024) && crate::guard::rows_held(out.len()) {
+                        break 'probe;
+                    }
                 }
             }
         }

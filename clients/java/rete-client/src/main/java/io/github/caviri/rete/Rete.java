@@ -187,6 +187,7 @@ public final class Rete implements AutoCloseable {
 
     private final ExportFunction queryFn;
     private final ExportFunction queryOptsFn;
+    private final ExportFunction gqlFn;
     private final ExportFunction scanFn;
     private final ExportFunction graphsFn;
     private final ExportFunction scanInGraphFn;
@@ -196,6 +197,7 @@ public final class Rete implements AutoCloseable {
     private final ExportFunction handleInfoFn;
     private final ExportFunction handleQueryFn;
     private final ExportFunction handleQueryOptsFn;
+    private final ExportFunction handleGqlFn;
     private final ExportFunction handleGraphsFn;
     private final ExportFunction handleScanInGraphFn;
     private final ExportFunction handleScanQuadsFn;
@@ -236,6 +238,7 @@ public final class Rete implements AutoCloseable {
         this.infoFn = instance.export("rete_info");
         this.queryFn = instance.export("rete_query");
         this.queryOptsFn = instance.export("rete_query_opts");
+        this.gqlFn = instance.export("rete_gql_to_sparql");
         this.scanFn = instance.export("rete_scan");
         this.graphsFn = instance.export("rete_graphs");
         this.scanInGraphFn = instance.export("rete_scan_in_graph");
@@ -245,6 +248,7 @@ public final class Rete implements AutoCloseable {
         this.handleInfoFn = instance.export("rete_handle_info");
         this.handleQueryFn = instance.export("rete_handle_query");
         this.handleQueryOptsFn = instance.export("rete_handle_query_opts");
+        this.handleGqlFn = instance.export("rete_handle_gql_to_sparql");
         this.handleGraphsFn = instance.export("rete_handle_graphs");
         this.handleScanInGraphFn = instance.export("rete_handle_scan_in_graph");
         this.handleScanQuadsFn = instance.export("rete_handle_scan_quads");
@@ -474,12 +478,13 @@ public final class Rete implements AutoCloseable {
      * {@code << … >>}: the {@code rete build --quoted-triple-syntax} values.
      *
      * <ul>
-     *   <li>{@code "rdf-star"} (or {@code ""}): {@code << s p o >>} is a quoted
-     *       triple. The same bytes as {@link #build(String, String)}.</li>
-     *   <li>{@code "rdf12"}: the RDF 1.2 reader. {@code <<( s p o )>>} is a
-     *       triple term, {@code << s p o >>} a reifier (a blank node that
+     *   <li>{@code "rdf12"} (or {@code ""}): the RDF 1.2 reader. {@code <<( s p o )>>}
+     *       is a triple term, {@code << s p o >>} a reifier (a blank node that
      *       {@code rdf:reifies} the triple term), {@code {| … |}} an
-     *       annotation, {@code "…"@lang--dir} a directional literal.</li>
+     *       annotation, {@code "…"@lang--dir} a directional literal. The same
+     *       bytes as {@link #build(String, String)}.</li>
+     *   <li>{@code "rdf-star"}: {@code << s p o >>} is a quoted triple, which is
+     *       what releases before 0.8 read by default.</li>
      * </ul>
      *
      * <p>The same Turtle file is a different graph under each, and nothing in
@@ -488,7 +493,7 @@ public final class Rete implements AutoCloseable {
      *
      * @param rdf    the RDF source text
      * @param format {@code "nt"}, {@code "nq"}, {@code "ttl"} or {@code "trig"}
-     * @param quotedTripleSyntax {@code "rdf-star"}, {@code "rdf12"} or {@code ""}
+     * @param quotedTripleSyntax {@code "rdf12"}, {@code "rdf-star"} or {@code ""}
      * @return the raw {@code .rete} file bytes
      * @throws ReteException if the RDF cannot be parsed, is empty, or the
      *     syntax is not one of the values above
@@ -578,6 +583,39 @@ public final class Rete implements AutoCloseable {
             free.apply(bytesPtr, reteFile.length);
             free.apply(queryPtr, queryBytes.length);
         }
+    }
+
+    /**
+     * The SPARQL a GQL (ISO/IEC 39075) read query translates to. Bare names
+     * resolve against the file: a label ({@code :Person}) to one of its
+     * classes, an edge label or a property ({@code :knows}, {@code .name}) to
+     * one of its predicates, by local name; an IRI in backticks is used as
+     * written.
+     *
+     * @throws ReteException on a name the file does not have, or GQL that is
+     *     not supported
+     */
+    public String gqlToSparql(byte[] reteFile, String gql) {
+        byte[] queryBytes = gql.getBytes(StandardCharsets.UTF_8);
+        int bytesPtr = writeInput(reteFile);
+        int queryPtr = writeInput(queryBytes);
+        try {
+            long resultPtr =
+                    gqlFn.apply(bytesPtr, reteFile.length, queryPtr, queryBytes.length)[0];
+            return new String(readResult(resultPtr), StandardCharsets.UTF_8);
+        } finally {
+            free.apply(bytesPtr, reteFile.length);
+            free.apply(queryPtr, queryBytes.length);
+        }
+    }
+
+    /**
+     * Run a GQL read query ({@code MATCH … RETURN …}): {@link
+     * #gqlToSparql(byte[], String)}, then {@link #query(byte[], String)}, so the
+     * result is the same JSON envelope.
+     */
+    public String gql(byte[] reteFile, String gql) {
+        return query(reteFile, gqlToSparql(reteFile, gql));
     }
 
     /**
@@ -807,6 +845,23 @@ public final class Rete implements AutoCloseable {
         } finally {
             free.apply(qPtr, q.length);
         }
+    }
+
+    /** GQL to SPARQL against the open {@code .rete} (see {@link #gqlToSparql(byte[], String)}). */
+    public String gqlToSparql(String gql) {
+        checkOpen();
+        byte[] q = gql.getBytes(StandardCharsets.UTF_8);
+        int qPtr = writeInput(q);
+        try {
+            return new String(readResult(handleGqlFn.apply(handle, qPtr, q.length)[0]), StandardCharsets.UTF_8);
+        } finally {
+            free.apply(qPtr, q.length);
+        }
+    }
+
+    /** A GQL read query over the open {@code .rete} (see {@link #gql(byte[], String)}). */
+    public String gql(String gql) {
+        return query(gqlToSparql(gql));
     }
 
     /** Named graphs of the open {@code .rete} (see {@link #graphs(byte[])}). */

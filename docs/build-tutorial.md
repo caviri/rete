@@ -477,7 +477,7 @@ each phase, the peak memory, and the cost of each starter query:
       front end   : cli
       engine      : rete-cli 0.5.0, commit 7ec430d6d87c58a4, x86_64-unknown-linux-gnu (release); features: compression, parallel, rdf12-turtle, unicode-regex
       host        : linux x86_64
-      command     : rete build --permutations 6 --named-graphs quad --pyramid-algo types --label-index --quoted-triple-syntax rdf-star --tile-kib 64 --dict-chunk-kib 64 --zstd-level 9 --card-file solar-card.json
+      command     : rete build --permutations 6 --named-graphs quad --pyramid-algo types --label-index --quoted-triple-syntax rdf12 --tile-kib 64 --dict-chunk-kib 64 --zstd-level 9 --card-file solar-card.json
       card file   : solar-card.json (639 B, blake3 06fed5bdc91190a2…)
       writer      : zstd, 64 KiB tiles, 64 KiB dictionary chunks, zstd level 9 (sized frames)
       card top-N  : 100
@@ -784,6 +784,8 @@ dictionary, remaps the chunks to global ids, and builds each index with an
 external sort. The sections move from the spill into the output one by one and
 are deleted as they are copied. The [CLI reference](cli.md#building) has the
 details. At any moment it holds a chunk or a merge buffer, not the graph.
+
+If the build is stopped (Ctrl-C, `docker stop`, a crash) it keeps its spill and exits with code 75; run the same command with `--resume` to continue from the last checkpoint, or `--discard-spill` to start over. The file written is the same as an uninterrupted build's.
 
 What the measurements show:
 

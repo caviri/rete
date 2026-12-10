@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.8.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -570,6 +570,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="query-and-analyze.md"><summary>Query and analyze</summary><ul class="nav-sub"><li><a href="query-and-analyze.html">Overview</a></li>
         <li><a href="graph-algorithms.html">Graph algorithms</a></li>
+        <li><a href="edges.html">The graph as integers</a></li>
         <li><a href="star-joins.html">Star joins</a></li>
         <li><a href="federation.html">Federation</a></li>
         <li><a href="reasoning.html">Reasoning</a></li>
@@ -593,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -628,7 +630,7 @@ path, an HTTP(S) URL, or a raw vector</strong> and queries it with SPARQL, retur
 ordinary data frames — remote files are read lazily over HTTP <code>Range</code>
 requests, so a selective query over a multi-GB file fetches kilobytes, never
 the file.</p>
-<pre><code class="language-r"># Straight from GitHub — needs Rust ≥ 1.87 on PATH (https://rustup.rs):
+<pre><code class="language-r"># Straight from GitHub — needs Rust ≥ 1.89 on PATH (https://rustup.rs):
 install.packages("remotes")
 remotes::install_github("caviri/rete", subdir = "clients/r", build = FALSE)
 
@@ -693,6 +695,13 @@ until it returns, as before.</p>
 <p><code>rete_stats()</code> reports the physical traffic since open — the number that
 makes the lazy story visible: a selective query over a multi-hundred-MB
 remote file typically fetches well under 1% of it.</p>
+<h2 id="gql">GQL</h2>
+<p><code>rete_gql(g, q)</code> runs a GQL read query (<code>MATCH … RETURN …</code>) and returns the
+same <code>data.frame</code> as <code>rete_query()</code>. <code>rete_gql_to_sparql()</code> returns the SPARQL
+it becomes. Labels, edge labels and properties are looked up in the file by
+local name. See <a href="gql.html">GQL</a>.</p>
+<pre><code class="language-r">rete_gql(g, "MATCH (p:Person)-[:knows]-&gt;(f) RETURN p.name AS who, count(f) AS friends")
+</code></pre>
 <h2 id="reasoning">Reasoning</h2>
 <pre><code class="language-r">rete_query(g, query, reason = TRUE)
 </code></pre>
@@ -755,11 +764,11 @@ Text with <code>"jelly"</code> is an error.</p>
 <code>rete build --quoted-triple-syntax</code>:</p>
 <pre><code class="language-r">ttl &lt;- '@prefix ex: &lt;http://example.org/&gt; .
 ex:alice ex:says &lt;&lt;( ex:bob ex:knows ex:carol )&gt;&gt; .'
-g &lt;- rete_open(rete_build(ttl, "ttl", quoted_triple_syntax = "rdf12"))
+g &lt;- rete_open(rete_build(ttl, "ttl"))
 </code></pre>
-<p><code>"rdf-star"</code> (the default) reads what every earlier release read; <code>"rdf12"</code>
-reads <code>&lt;&lt;( s p o )&gt;&gt;</code> triple terms, <code>&lt;&lt; … &gt;&gt;</code> reifiers and <code>{| … |}</code>
-annotations. N-Triples, N-Quads and RDF/XML ignore it. <code>rete_card(g)$signals$quoted_triples</code>
+<p><code>"rdf12"</code> (the default since 0.8.0) reads <code>&lt;&lt;( s p o )&gt;&gt;</code> triple terms,
+<code>&lt;&lt; … &gt;&gt;</code> reifiers and <code>{| … |}</code> annotations; <code>"rdf-star"</code> reads what every
+earlier release read by default. N-Triples, N-Quads and RDF/XML ignore it. <code>rete_card(g)$signals$quoted_triples</code>
 says whether a file holds quoted triples and which surfaces <code>rete export</code> can
 write them in, measured from the header on read, so every existing file
 answers it. (The R client has no RDF text export; use <code>rete export</code>.)</p>

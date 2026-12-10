@@ -493,12 +493,13 @@ impl V06File {
 
     /// The text index (leafed token table), if the file has one.
     pub fn text_index(&self) -> Option<Result<crate::text_index::TextIndex, FileError>> {
-        let unit = self.root.unit(tag::TEXT)?;
+        let (utag, kleaves, kdata) = text_kinds(&self.root)?;
+        let unit = self.root.unit(utag)?;
         Some((|| {
             let t = decode_text_root(unit)?;
-            let leaves_base = self.section(kind::TEXT_LEAVES).map_or(0, |r| r.offset);
+            let leaves_base = self.section(kleaves).map_or(0, |r| r.offset);
             let data = self
-                .section(kind::TEXT_DATA)
+                .section(kdata)
                 .unwrap_or(ByteRange { offset: 0, len: 0 });
             let leaves = t
                 .leaves
@@ -517,7 +518,7 @@ impl V06File {
                     self.fetch(),
                     self.h.internal_codec,
                 )
-                .with_max_block(self.bound(kind::TEXT_LEAVES)),
+                .with_max_block(self.bound(kleaves)),
             );
             let r = self.reader.clone();
             let loader = Box::new(move |off: u64, len: u64| {
@@ -533,8 +534,8 @@ impl V06File {
     /// Stored bytes of the token table (all leaves) — what a substring search
     /// would read; a word lookup reads one leaf.
     pub fn token_table_bytes(&self) -> Option<u64> {
-        self.root.unit(tag::TEXT)?;
-        Some(self.section(kind::TEXT_LEAVES).map_or(0, |r| r.len))
+        let (_, leaves, _) = text_kinds(&self.root)?;
+        Some(self.section(leaves).map_or(0, |r| r.len))
     }
 
     /// The label index, if the file has one.
@@ -802,11 +803,23 @@ pub fn read_pyramid<R: RangeReader + ?Sized>(r: &R) -> Result<Option<Vec<u8>>, F
     read_section(r, &h, &root, kind::PYRAMID)
 }
 
+/// The root tag and the two section kinds of the text index a file carries:
+/// the postings index when there is one, else the word index.
+pub(crate) fn text_kinds(root: &Root06) -> Option<(u8, u8, u8)> {
+    if root.unit(tag::TEXT2).is_some() {
+        Some((tag::TEXT2, kind::TEXT2_LEAVES, kind::TEXT2_DATA))
+    } else if root.unit(tag::TEXT).is_some() {
+        Some((tag::TEXT, kind::TEXT_LEAVES, kind::TEXT_DATA))
+    } else {
+        None
+    }
+}
+
 /// Stored bytes of the text index's token table (all leaves).
 pub fn read_token_table_bytes<R: RangeReader + ?Sized>(r: &R) -> Option<u64> {
     let (_, root) = read_front(r).ok()?;
-    root.unit(tag::TEXT)?;
-    Some(root.section(kind::TEXT_LEAVES).map_or(0, |s| s.len))
+    let (_, leaves, _) = text_kinds(&root)?;
+    Some(root.section(leaves).map_or(0, |s| s.len))
 }
 
 /// A reader holding only some ranges of a file in memory (the borrowed-reader
@@ -895,12 +908,7 @@ pub fn read_signals<R: RangeReader + ?Sized>(
 ) -> Result<(Option<(u64, u64)>, Option<(u64, Option<u64>)>), FileError> {
     let (_, root) = read_front(r)?;
     let len = |k: u8| root.section(k).map_or(0, |s| s.len);
-    let text = root.unit(tag::TEXT).map(|_| {
-        (
-            len(kind::TEXT_LEAVES) + len(kind::TEXT_DATA),
-            len(kind::TEXT_LEAVES),
-        )
-    });
+    let text = text_kinds(&root).map(|(_, leaves, data)| (len(leaves) + len(data), len(leaves)));
     let labels = match root.unit(tag::LABELS) {
         None => None,
         Some(u) => {

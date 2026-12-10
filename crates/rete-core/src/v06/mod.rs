@@ -142,6 +142,9 @@ pub const P_SCHEMA: u16 = 8;
 pub const P_PYRAMID: u16 = 16;
 /// Presence bit: the quad index.
 pub const P_QUAD: u16 = 32;
+/// Presence bit: a postings text index ([`crate::text_index2`], kind 12 in `0x05`).
+/// An older reader does not look at it and sees no text index.
+pub const P_TEXT2: u16 = 64;
 
 /// Section kinds of the root's section table.
 #[allow(missing_docs)]
@@ -160,23 +163,29 @@ pub mod kind {
     pub const PYRAMID: u8 = 21;
     /// `0x07`: the label index's root node (front, after the other leaves).
     pub const LABEL_ROOT: u8 = 7;
+    /// `0x08`: the token-table leaves of the postings text index (front).
+    pub const TEXT2_LEAVES: u8 = 8;
+    /// `0x08`: the postings blob of the postings text index.
+    pub const TEXT2_DATA: u8 = 23;
     /// `0x07`: card fields too big for the hot card (the last data section).
     pub const CARD_ANNEX: u8 = 22;
 
     /// Every kind, in file order (front kinds, then data kinds).
-    pub const ORDER: [u8; 14] = [
+    pub const ORDER: [u8; 16] = [
         SCHEMA,
         DICT_LEAVES,
         INDEX_LEAVES,
         QUAD_LEAVES,
         LABEL_LEAVES,
         TEXT_LEAVES,
+        TEXT2_LEAVES,
         LABEL_ROOT,
         DICT_DATA,
         INDEX_DATA,
         QUAD_DATA,
         LABEL_DATA,
         TEXT_DATA,
+        TEXT2_DATA,
         PYRAMID,
         CARD_ANNEX,
     ];
@@ -200,6 +209,8 @@ pub mod kind {
             QUAD_DATA => "quad",
             LABEL_DATA => "labels",
             TEXT_DATA => "text",
+            TEXT2_LEAVES => "text2-leaves",
+            TEXT2_DATA => "text2",
             PYRAMID => "pyramid",
             LABEL_ROOT => "label-root",
             CARD_ANNEX => "card-annex",
@@ -221,6 +232,8 @@ pub mod tag {
     pub const QUAD: u8 = 3;
     pub const LABELS: u8 = 4;
     pub const TEXT: u8 = 5;
+    /// The postings text index (`0x08`).
+    pub const TEXT2: u8 = 8;
     /// `0x07`: the class clusters of the subject-leading permutations.
     pub const CLUSTER: u8 = 6;
     /// `0x08`: the derived IRI families of the subject-only dictionary section.
@@ -1490,7 +1503,7 @@ pub fn logical_header(h: &Header06) -> crate::header::Header {
     if h.has(P_QUAD) {
         flags |= crate::header::FLAG_QUAD_INDEX;
     }
-    if h.flags & F_TEXT_NAMED != 0 && h.has(P_TEXT) {
+    if h.flags & F_TEXT_NAMED != 0 && (h.has(P_TEXT) || h.has(P_TEXT2)) {
         flags |= crate::header::FLAG_TEXT_INDEX_NAMED_GRAPHS;
     }
     let present = |bit: u16| if h.has(bit) { 1u64 } else { 0 };
@@ -1541,8 +1554,9 @@ pub fn logical_header(h: &Header06) -> crate::header::Header {
         named_graphs_len: 0,
         schema_meta_len: 0,
         text_index_offset: end,
-        text_index_len: present(P_TEXT),
+        text_index_len: present(P_TEXT) | present(P_TEXT2),
         text_index_partial: h.has(P_TEXT_PARTIAL),
+        text_index_v2: h.has(P_TEXT2),
         build_info_offset: end,
         build_info_len: h.build_len as u64,
         perms: h.perms(),

@@ -146,6 +146,11 @@ __PLAYGROUND_CSS__
         <span class="rail-name">Cypher</span>
         <span class="rail-tip"><b>Cypher</b>A read-only Cypher subset, translated to SPARQL in your browser and run on the same engine.</span>
       </button>
+      <button type="button" data-mode="gql">
+        <svg class="rail-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6.5" r="2.6"/><circle cx="18" cy="6.5" r="2.6"/><circle cx="12" cy="18" r="2.6"/><path d="M8.6 6.5h6.8M7.3 8.8l3.4 6.9M16.7 8.8l-3.4 6.9"/></svg>
+        <span class="rail-name">GQL</span>
+        <span class="rail-tip"><b>GQL</b>The ISO graph query language, read-only: MATCH … RETURN, translated to SPARQL in your browser and run on the same engine.</span>
+      </button>
       <button type="button" data-mode="shacl">
         <svg class="rail-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.4-3 8.2-7 10-4-1.8-7-5.6-7-10V6l7-3Z"/><path d="M8.8 12l2.2 2.2 4.2-4.4"/></svg>
         <span class="rail-name">SHACL</span>
@@ -242,6 +247,22 @@ RETURN b, b.name LIMIT 25</pre>
           </ul>
         </div>
       </section>
+      <section data-modes="gql">
+        <h2>GQL</h2>
+        <div class="inspector-block cy-help">
+          <p class="microcopy">ISO/IEC 39075 <code>MATCH … WHERE … RETURN</code>, read-only. Each query becomes one SPARQL <code>SELECT</code> in your browser, by the same translator as <code>rete gql</code>, and runs on this dataset like any SPARQL query.</p>
+          <pre class="cy-help-code">MATCH (a:Person)-[:knows]-&gt;(b)
+WHERE a.age &gt; 30
+RETURN a, count(b) AS friends
+ORDER BY friends DESC LIMIT 10</pre>
+          <ul class="microcopy">
+            <li><b>Names</b> come from this dataset's schema, as in the Cypher tab: a label is a class, an edge label or property a predicate, matched by local name or label, ignoring case. Click a name under the editor to insert it. Any IRI works in backticks.</li>
+            <li><code>OPTIONAL MATCH</code>, <code>LET</code>, <code>FILTER</code>, <code>GROUP BY</code>, <code>ORDER BY</code>, <code>OFFSET</code>, <code>UNION</code> and the aggregates <code>count sum avg min max</code> work. <code>-[:R]-&gt;+</code> and <code>{1,3}</code> repeat an edge.</li>
+            <li>A property the node lacks is NULL. A property with two values gives two rows.</li>
+            <li>Refused by name: writes, path variables, <code>SHORTEST</code>, edge properties, <code>WITH</code>, <code>CASE</code>, <code>EXISTS</code>. The error says which. <a href="gql.html">The full table</a>.</li>
+          </ul>
+        </div>
+      </section>
       <section data-modes="sparql shacl reach provenance">
         <h2>Selected Example</h2>
         <div id="exampleInfo" class="inspector-block"></div>
@@ -280,6 +301,8 @@ RETURN b, b.name LIMIT 25</pre>
           <div>
             <h1 data-lang="sparql">SPARQL Console</h1>
             <p class="microcopy" data-lang="sparql">Default path for exact queries, summary-safe progressive queries, and graph rendering.</p>
+            <h1 data-lang="gql">GQL</h1>
+            <p class="microcopy" data-lang="gql">ISO/IEC 39075 read queries. Each one is translated to SPARQL in your browser and runs on the same engine, with the same outputs. The SPARQL it ran is shown under the editor.</p>
             <h1 data-lang="cypher">Cypher</h1>
             <p class="microcopy" data-lang="cypher">A read-only Cypher subset. Each query is translated to SPARQL in your browser and runs on the same engine, with the same outputs. The SPARQL it ran is shown under the editor.</p>
           </div>
@@ -301,6 +324,15 @@ RETURN b, b.name LIMIT 25</pre>
         <details id="cypherSparqlBox" class="cy-sparql" data-lang="cypher" open>
           <summary><span>SPARQL it runs</span><button id="cypherOpenSparql" type="button" class="ed-tool" title="Open this SPARQL in the SPARQL console to edit it further">Open in SPARQL console</button></summary>
           <pre id="cypherSparql" class="cy-sparql-text" aria-live="polite"></pre>
+        </details>
+        <div id="gqlExamples" class="ex-quick cy-examples" aria-label="GQL examples for this dataset" data-lang="gql"></div>
+        <div class="ed-row" data-lang="gql">
+          <textarea id="gq" spellcheck="false" aria-label="GQL query"></textarea>
+        </div>
+        <div id="gqlNames" class="cy-names" data-lang="gql" aria-label="Names in this dataset"></div>
+        <details id="gqlSparqlBox" class="cy-sparql" data-lang="gql" open>
+          <summary><span>SPARQL it runs</span><button id="gqlOpenSparql" type="button" class="ed-tool" title="Open this SPARQL in the SPARQL console to edit it further">Open in SPARQL console</button></summary>
+          <pre id="gqlSparql" class="cy-sparql-text" aria-live="polite"></pre>
         </details>
         <div class="console-controls">
         <div id="fedBar" class="fed-bar">
@@ -668,11 +700,11 @@ RETURN b, b.name LIMIT 25</pre>
                   <option value="rdfxml">RDF/XML (.owl)</option>
                 </select>
               </label>
-              <label class="builder-fmt" title="How Turtle/TriG reads &lt;&lt; &hellip; &gt;&gt;. RDF-star: a quoted triple. RDF 1.2: &lt;&lt;( s p o )&gt;&gt; is a triple term and &lt;&lt; s p o &gt;&gt; a reifier. The same file is a different graph under each, so you choose. N-Triples/N-Quads read both spellings either way.">
+              <label class="builder-fmt" title="How Turtle/TriG reads &lt;&lt; &hellip; &gt;&gt;. RDF 1.2 (default): &lt;&lt;( s p o )&gt;&gt; is a triple term and &lt;&lt; s p o &gt;&gt; a reifier. RDF-star: &lt;&lt; s p o &gt;&gt; is a quoted triple. The same file is a different graph under each, so you choose. N-Triples/N-Quads read both spellings either way.">
                 <span>Quoted triples</span>
                 <select id="buildQtSyntax">
-                  <option value="rdf-star">RDF-star</option>
                   <option value="rdf12">RDF 1.2</option>
+                  <option value="rdf-star">RDF-star</option>
                 </select>
               </label>
             </header>
@@ -680,8 +712,9 @@ RETURN b, b.name LIMIT 25</pre>
               (<code>.nt</code>), N-Quads (<code>.nq</code>), Turtle (<code>.ttl</code>), TriG (<code>.trig</code>), JSON-LD
               (<code>.jsonld</code> / <code>.json</code>) and RDF/XML (<code>.rdf</code> / <code>.owl</code>). Uploading sets
               the Format from the file's extension; JSON-LD and RDF/XML are converted in your browser before building.
-              Turtle and TriG written for <strong>RDF 1.2</strong> (<code>&lt;&lt;( s p o )&gt;&gt;</code> triple terms, reifiers,
-              <code>{| &hellip; |}</code> annotations) need <em>Quoted triples: RDF 1.2</em>.</p>
+              Turtle and TriG are read as <strong>RDF 1.2</strong> (<code>&lt;&lt;( s p o )&gt;&gt;</code> triple terms, reifiers,
+              <code>{| &hellip; |}</code> annotations). A file written for RDF-star, where <code>&lt;&lt; s p o &gt;&gt;</code>
+              is a quoted triple, needs <em>Quoted triples: RDF-star</em>.</p>
             <textarea id="buildText" spellcheck="false"></textarea>
             <div class="builder-row">
               <label class="file-button" title="Upload an .nt / .nq / .ttl / .jsonld / .rdf / .owl file (the format is set from its extension)">
@@ -1231,6 +1264,20 @@ RETURN b, b.name LIMIT 25</pre>
         <p class="microcopy">“System” follows your OS preference. The choice is shared with the documentation site.</p>
       </section>
 
+      <!-- Limits: what stops a query that would otherwise take the tab down. -->
+      <section class="rc-section" id="limitsSection">
+        <div class="set-h">Limits</div>
+        <label class="rc-toggle"><input type="checkbox" id="limitsOn" /> <span>Stop a query that runs past a limit</span></label>
+        <p class="microcopy" id="limitsInfo"></p>
+        <div class="rc-line limits-grid">
+          <label class="microcopy">Data fetched, MB <input type="number" id="limitFetchMb" class="rc-num" min="0" step="any" placeholder="none" /></label>
+          <label class="microcopy">Time, seconds <input type="number" id="limitTimeS" class="rc-num" min="0" step="any" placeholder="none" /></label>
+          <label class="microcopy">Rows held in memory <input type="number" id="limitRowsHeld" class="rc-num" min="0" step="1" placeholder="none" /></label>
+          <label class="microcopy">Result rows <input type="number" id="limitResultRows" class="rc-num" min="0" step="1" placeholder="none" /></label>
+        </div>
+        <div class="rc-line"><button id="limitsReset" class="ghost sm" type="button">Back to the defaults</button></div>
+      </section>
+
       <!-- Storage: the honest total of everything this site holds on the device
            (IndexedDB + the Cache API where the AI model weights live), with a
            per-category breakdown and controls that ACTUALLY free it. -->
@@ -1272,6 +1319,15 @@ RETURN b, b.name LIMIT 25</pre>
         <section class="rc-section">
           <label class="rc-toggle"><input type="checkbox" id="asyncReadsToggle" /> <span>Concurrent reads</span> <span class="rc-exp">faster</span></label>
           <p class="microcopy" id="asyncReadsInfo"></p>
+        </section>
+        <section class="rc-section">
+          <div class="rc-line">
+            <label class="microcopy">Threads
+              <select id="threadsMode" style="max-width:100%"><option value="off">Single thread (default)</option><option value="auto">Threads, if the page allows</option></select>
+            </label>
+            <label class="microcopy">count <input type="number" id="threadsCount" class="rc-num" min="1" max="64" placeholder="auto" /></label>
+          </div>
+          <p class="microcopy" id="threadsInfo"></p>
         </section>
         <section class="rc-section">
           <label class="rc-toggle"><input type="checkbox" id="parallelToggle" /> <span>Parallel range reads</span> <span class="rc-exp">faster · experimental</span></label>

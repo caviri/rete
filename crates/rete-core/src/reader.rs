@@ -72,6 +72,18 @@ pub trait RangeReader {
     fn is_local(&self) -> bool {
         false
     }
+
+    /// Does this reader report the bytes it really fetches to
+    /// [`crate::guard::fetched`], so that a query's `max_fetch_bytes` sees them?
+    /// A transport that knows its own requests (the HTTP reader, the browser's
+    /// reader) and the block cache (which counts what its inner reader is asked
+    /// for) say yes. A reader that does not is wrapped by the lazy open, which
+    /// counts every read it serves that is not already in memory
+    /// ([`resident_prefix`](Self::resident_prefix)); a wrapper reports what it
+    /// wraps. Counting twice would charge a query for a read twice.
+    fn counts_fetches(&self) -> bool {
+        false
+    }
 }
 
 /// Sharing a reader (e.g. keeping a counting handle while a lazily-faulting
@@ -79,6 +91,10 @@ pub trait RangeReader {
 impl<R: RangeReader + ?Sized> RangeReader for std::sync::Arc<R> {
     fn is_local(&self) -> bool {
         (**self).is_local()
+    }
+
+    fn counts_fetches(&self) -> bool {
+        (**self).counts_fetches()
     }
 
     fn len(&self) -> u64 {
@@ -175,6 +191,10 @@ impl<R: RangeReader> RangeReader for CountingReader<R> {
         self.inner.is_local()
     }
 
+    fn counts_fetches(&self) -> bool {
+        self.inner.counts_fetches()
+    }
+
     fn len(&self) -> u64 {
         self.inner.len()
     }
@@ -239,6 +259,10 @@ impl<R> OffsetReader<R> {
 impl<R: RangeReader> RangeReader for OffsetReader<R> {
     fn is_local(&self) -> bool {
         self.inner.is_local()
+    }
+
+    fn counts_fetches(&self) -> bool {
+        self.inner.counts_fetches()
     }
 
     fn len(&self) -> u64 {
@@ -366,6 +390,10 @@ impl<R: RangeReader> RangeReader for PrefixReader<R> {
         self.inner.is_local()
     }
 
+    fn counts_fetches(&self) -> bool {
+        self.inner.counts_fetches()
+    }
+
     fn len(&self) -> u64 {
         self.inner.len()
     }
@@ -391,6 +419,75 @@ impl<R: RangeReader> RangeReader for PrefixReader<R> {
 
     fn resident_prefix(&self) -> u64 {
         (self.prefix.len() as u64).max(self.inner.resident_prefix())
+    }
+}
+
+/// A reader that tells [`crate::guard`] what it serves, for the lazy open of a
+/// reader that does not ([`RangeReader::counts_fetches`]). Every byte it hands
+/// out that the inner reader did not already hold in memory is a fetched byte.
+/// Over a reader that does count, it counts nothing.
+pub(crate) struct FetchCounted<R> {
+    inner: R,
+    count: bool,
+}
+
+impl<R: RangeReader> FetchCounted<R> {
+    pub(crate) fn new(inner: R) -> Self {
+        let count = !inner.counts_fetches();
+        FetchCounted { inner, count }
+    }
+
+    fn tell(&self, ranges: impl Iterator<Item = (u64, u64)>) {
+        if self.count {
+            let held = self.inner.resident_prefix();
+            let bytes: u64 = ranges
+                .filter(|&(o, l)| o.saturating_add(l) > held)
+                .map(|(_, l)| l)
+                .sum();
+            if bytes > 0 {
+                crate::guard::fetched(bytes);
+            }
+        }
+    }
+}
+
+impl<R: RangeReader> RangeReader for FetchCounted<R> {
+    fn is_local(&self) -> bool {
+        self.inner.is_local()
+    }
+
+    fn counts_fetches(&self) -> bool {
+        true
+    }
+
+    fn len(&self) -> u64 {
+        self.inner.len()
+    }
+
+    fn read_at(&self, offset: u64, len: u64) -> std::io::Result<Vec<u8>> {
+        let out = self.inner.read_at(offset, len)?;
+        self.tell(std::iter::once((offset, out.len() as u64)));
+        Ok(out)
+    }
+
+    fn read_many(&self, ranges: &[(u64, u64)]) -> std::io::Result<Vec<Vec<u8>>> {
+        let out = self.inner.read_many(ranges)?;
+        self.tell(ranges.iter().zip(&out).map(|(r, b)| (r.0, b.len() as u64)));
+        Ok(out)
+    }
+
+    fn read_many_scattered(&self, ranges: &[(u64, u64)]) -> std::io::Result<Vec<Vec<u8>>> {
+        let out = self.inner.read_many_scattered(ranges)?;
+        self.tell(ranges.iter().zip(&out).map(|(r, b)| (r.0, b.len() as u64)));
+        Ok(out)
+    }
+
+    fn concurrency(&self) -> usize {
+        self.inner.concurrency()
+    }
+
+    fn resident_prefix(&self) -> u64 {
+        self.inner.resident_prefix()
     }
 }
 

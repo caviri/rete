@@ -11,7 +11,7 @@
 use std::sync::{Arc, Mutex};
 
 use rete_core::ingest::{assemble_dataset_with_layout, GraphLayout, RawQuad};
-use rete_core::query::{eval_query_with, set_query_threads, sharded_queries};
+use rete_core::query::{eval_query_with, set_query_threads, sharded_queries, QueryLimits};
 use rete_core::v06::write::{convert_image, WriteOpts};
 use rete_core::v06::{kind, open::read_front};
 use rete_core::write_opts::{set_write_options, write_options};
@@ -25,12 +25,16 @@ fn iri(s: &str) -> String {
 }
 
 const UNION: QueryOpts = QueryOpts {
+    limits: QueryLimits::NONE,
     reason: false,
     union_default_graph: true,
+    quoted_triple_syntax: rete_core::ingest::QuotedTripleSurface::Rdf12,
 };
 const PLAIN: QueryOpts = QueryOpts {
+    limits: QueryLimits::NONE,
     reason: false,
     union_default_graph: false,
+    quoted_triple_syntax: rete_core::ingest::QuotedTripleSurface::Rdf12,
 };
 
 /// Builds are serialised: the writer's tile size and the legacy switch are

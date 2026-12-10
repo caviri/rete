@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.8.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -570,6 +570,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="query-and-analyze.md"><summary>Query and analyze</summary><ul class="nav-sub"><li><a href="query-and-analyze.html">Overview</a></li>
         <li><a href="graph-algorithms.html">Graph algorithms</a></li>
+        <li><a href="edges.html">The graph as integers</a></li>
         <li><a href="star-joins.html">Star joins</a></li>
         <li><a href="federation.html">Federation</a></li>
         <li><a href="reasoning.html">Reasoning</a></li>
@@ -593,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -661,6 +663,19 @@ the engine stay simple and synchronous):</p>
 <p>On a main thread, either fetch the bytes yourself (small files) or run the
 graph in a worker — the pattern the playground uses. Hosts must send CORS
 headers and honor <code>Range</code> (<a href="hosting.html">Hosting your .rete</a>).</p>
+<p><strong>Threads (opt-in).</strong> In a Web Worker on a cross-origin-isolated page,
+<code>await init({ threads: "auto", threadsEngine: "/engine/rete_wasm_threads.js" })</code>
+loads the multi-threaded engine build, which runs grouped queries and batch
+reach on a pool of Web Workers. <code>engineInfo()</code> returns <code>{ engine, threads, reason }</code>;
+wherever the threaded engine cannot run (a main thread, no isolation, no
+<code>SharedArrayBuffer</code>, Node, a missing file) the ordinary engine runs and <code>reason</code>
+says why. The npm package does not bundle the threaded build: it needs a nightly
+Rust toolchain, which the npm publish job does not have, and the engine in <code>docs/</code>
+is built without the Unicode <code>REGEX</code> the npm engine has (so the two would answer a
+<code>REGEX</code> with <code>\w</code> or <code>\b</code> on non-ASCII text differently). Take
+<code>rete_wasm_threads.js</code>, <code>rete_wasm_threads_bg.wasm</code> and <code>rete_wasm_threads_worker.js</code>
+from the repo's <code>docs/</code> or the release assets and serve the three side by side.
+See <a href="parallel-browser.html">Parallelism in the browser</a>.</p>
 <p>In Node the bridge also serves the engine's <strong>batched reads</strong> in parallel:
 when a query needs a set of ranges at once — the dictionary terms a result
 decodes, the index tiles a join is about to probe — they are fetched
@@ -672,6 +687,10 @@ venue and year for 100 of them 19–25 s instead of 46–65 s (two runs, cold
 cache). Results are identical. To keep reads
 strictly sequential, set <code>globalThis.reteReadMany = null</code> before the first
 <code>open()</code>.</p>
+<h2 id="the-graph-as-integers">The graph as integers</h2>
+<p><code>g.edges()</code>, <code>g.csr()</code>, <code>g.edgeChunks()</code>, <code>g.queryEdges()</code> and <code>g.nodeTerms()</code> return
+<code>Uint32Array</code>s (copies, safe across wasm memory growth) with no term decoded.
+See <a href="edges.html">The graph as integers</a>.</p>
 <h2 id="query-results">Query results</h2>
 <p><code>query()</code> returns <code>{variable: Term}</code> rows for SELECT, a boolean for ASK, and
 <code>[s, p, o]</code> <code>Term</code> triples for CONSTRUCT/DESCRIBE. A <code>Term</code> has <code>.kind</code>
@@ -726,6 +745,30 @@ requests, so keep <code>rows</code> to what you show. A query with an aggregate 
 calls <code>onRows</code>. The callback runs inside the query: it must not call back into
 the graph. In the browser engine this is <code>query_rows_stream(query, reason, union_default, on_rows, wanted, every_ms)</code>, where <code>on_rows</code> gets each batch as
 a JSON string (the envelope of <code>page</code>, plus <code>total</code> and <code>"partial": true</code>).</p>
+<h3 id="limits">Stopping a query that runs away: <code>limits</code></h3>
+<pre><code class="language-js">import { open, BudgetExceededError } from "rete-graph";
+const g = await open("https://example.org/big.rete");
+try {
+  g.query(q, { limits: { maxFetchBytes: 256 &lt;&lt; 20, timeoutMs: 60_000, maxRowsHeld: 5e6, maxResultRows: 1e6 } });
+} catch (e) {
+  if (!(e instanceof BudgetExceededError)) throw e;
+  console.log(e.budget, e.limit, e.reached);   // "maxFetchBytes" 268435456 301989888
+}
+</code></pre>
+<p><code>limits</code> is an option of <code>query</code>, <code>queryRaw</code>, <code>queryRows</code> (with or without
+<code>onRows</code>; rows the streamed path holds count too), and of <code>edges</code>, <code>edgeChunks</code>,
+<code>csr</code>, <code>queryEdges</code> and <code>nodeTerms</code>. Each key is optional; <code>null</code> or absent is no
+limit and <code>0</code> is a limit. A query that passes one stops with a
+<code>BudgetExceededError</code>, whose message is the engine's own (<code>query budget exceeded: bytes fetched 301,989,888 &gt; limit 268,435,456</code>); <code>budget</code> names the option to
+raise, and <code>reached</code> is what the engine saw when it noticed, which can pass the
+limit by one batch (it checks per batch). No part of the answer is returned, the
+graph answers the next query, and a file's cache keeps what was fetched. The
+Python spelling is <code>limits={"max_rows_held": …, "max_fetch_bytes": …, "timeout": …, "max_result_rows": …}</code> on the edge calls, with <code>timeout</code> in seconds. A remote
+file of up to 8 MiB is fetched whole when it is opened, so a query on it fetches
+nothing and <code>maxFetchBytes</code> cannot stop it. On the opt-in threaded engine
+(<code>init({ threads })</code>) limits and threads work together: the pool's workers share
+the query's limits, see <a href="parallel-browser.html#limits-and-threads">Parallelism in the browser</a>.
+See <a href="browser.html#limits">Limits in the browser</a>.</p>
 <h3 id="why-did-a-filter-return-nothing-lastwarnings">Why did a FILTER return nothing? <code>lastWarnings()</code></h3>
 <p><code>CONTAINS(?s, "x")</code> on an IRI, <code>STRSTARTS(?year, "15")</code> on an <code>xsd:integer</code>,
 and <code>CONTAINS(?label, "x"@fr)</code> against an <code>@en</code> label are SPARQL <strong>type
@@ -759,6 +802,13 @@ for (let i = 0; i &lt; keys.length; i += 200) {
 </code></pre>
 <p>Each chunk's rows are term tokens, as in <code>queryRaw</code>. The Claude Desktop
 extension's <code>partition_by</code> does this with checkpoints on disk.</p>
+<h3 id="gql">GQL</h3>
+<p><code>g.gql(q)</code> runs a GQL read query (<code>MATCH … RETURN …</code>) and returns the same
+rows as <code>query()</code>. <code>gqlRows()</code> returns a result handle, and <code>gqlToSparql()</code>
+returns the SPARQL it becomes. Labels, edge labels and properties are looked
+up in the file by local name. See <a href="gql.html">GQL</a>.</p>
+<pre><code class="language-js">g.gql("MATCH (p:Person)-[:knows]-&gt;(f) RETURN p.name AS who, count(f) AS friends");
+</code></pre>
 <h3 id="jelly">Jelly</h3>
 <p>Jelly is a binary RDF format, so it goes in as bytes:
 <code>build(await readFile("data.jelly"), "jelly")</code>. <code>build</code> takes a <code>Uint8Array</code>
@@ -770,15 +820,18 @@ the browser engine fetches nothing. Use the CLI's <code>--context</code> for tha
 <h3 id="rdf-12-and-quoted-triples">RDF 1.2 and quoted triples</h3>
 <p>The CLI's <code>--quoted-triple-syntax</code> vocabulary and defaults, in both directions.
 <code>build(text, "ttl" | "trig", { quotedTripleSyntax })</code> reads Turtle/TriG
-<code>&lt;&lt; s p o &gt;&gt;</code> as a quoted triple under <code>"rdf-star"</code> (the default, as before) or
-as RDF 1.2 under <code>"rdf12"</code> (<code>&lt;&lt;( s p o )&gt;&gt;</code> triple terms, <code>&lt;&lt; … &gt;&gt;</code> reifiers,
-<code>{| … |}</code> annotations). <code>nquads()</code> / <code>writeNQuads()</code> / <code>toNQuads()</code> take
+<code>&lt;&lt; s p o &gt;&gt;</code> as RDF 1.2 under <code>"rdf12"</code> (the default since 0.8.0: <code>&lt;&lt;( s p o )&gt;&gt;</code>
+triple terms, <code>&lt;&lt; … &gt;&gt;</code> reifiers, <code>{| … |}</code> annotations) or as a quoted triple
+under <code>"rdf-star"</code>. With the option left out, text that uses <code>&lt;&lt; s p o &gt;&gt;</code> and
+has no <code>VERSION</code> directive logs a <code>console.warn</code>. <code>nquads()</code> / <code>writeNQuads()</code> / <code>toNQuads()</code> take
 <code>{ quotedTripleSyntax }</code> too, defaulting to <code>"rdf12"</code>: a quoted triple is
 written as the RDF 1.2 triple term <code>&lt;&lt;( s p o )&gt;&gt;</code>, which Oxigraph 0.5 and
 Jena 5 load, and a subject-position one (no RDF 1.2 spelling) makes the stream
 throw; <code>"rdf-star"</code> writes rete's stored <code>&lt;&lt;s p o&gt;&gt;</code>. <code>card().signals.quoted_triples</code>
 says whether a file holds any, measured from its header on read, so files built
-before the signal existed answer it too. See <a href="interop.html">Interop</a>.</p>
+before the signal existed answer it too. In a query, <code>&lt;&lt; s p o &gt;&gt;</code>, <code>~ r</code> and
+<code>{| … |}</code> are SPARQL 1.2 reifiers; for a file built with <code>"rdf-star"</code> start the
+query with <code>VERSION "1.1"</code>. See <a href="interop.html">Interop</a>.</p>
 <h2 id="comunica-and-the-rdfjs-ecosystem">Comunica (and the RDF/JS ecosystem)</h2>
 <p>From <strong>0.2.0</strong> the package ships <code>ReteSource</code>, an RDF/JS Source that plugs
 <code>.rete</code> files into <a href="https://comunica.dev">Comunica</a>, LDflex, GraphQL-LD,
@@ -798,6 +851,7 @@ which-level-when table live on the dedicated page:
 <tr><td>Lazy remote open (HTTP Range)</td><td>✅</td><td>Node + browser workers</td></tr>
 <tr><td>OWL 2 QL reasoned queries</td><td>✅</td><td><code>query(q, {reason: true})</code></td></tr>
 <tr><td>Union default graph</td><td>✅</td><td><code>query(q, {unionDefault: true})</code></td></tr>
+<tr><td>GQL read queries</td><td>✅</td><td><code>gql()</code>, <code>gqlRows()</code>, <code>gqlToSparql()</code></td></tr>
 <tr><td>Schema profile, prefix &amp; text search</td><td>✅</td><td>clean IRIs everywhere</td></tr>
 <tr><td>Build from RDF text</td><td>✅</td><td><code>build()</code> — uncompressed, like the playground</td></tr>
 <tr><td>Script-tag single-file build</td><td>✅</td><td><code>dist/rete-graph(.min).js</code>, global <code>rete</code></td></tr>
@@ -808,6 +862,7 @@ which-level-when table live on the dedicated page:
 <tr><td>RDF 1.2 Turtle/TriG in, triple terms out</td><td>✅</td><td><code>quotedTripleSyntax</code> on <code>build()</code> and the N-Quads writers</td></tr>
 <tr><td>Custom headers / custom readers</td><td>⏳</td><td>planned</td></tr>
 <tr><td>Builder (card, pyramid options)</td><td>⏳</td><td>use <code>build()</code> or the Python/CLI builders</td></tr>
+<tr><td>Editing a local file (SPARQL Update)</td><td>—</td><td>the SQLite sidecar of <code>rete local</code> / Python <code>open_local()</code> needs file locking, which wasm32 does not have. Send updates to a <a href="https://github.com/caviri/rete/tree/main/clients/server#updates"><code>rete-server</code></a> or <code>rete serve</code> over HTTP instead</td></tr>
 </tbody></table>
 <p>For contributors — how the package builds its engine from the crates, the
 sync-XHR bridge, and the release procedure:

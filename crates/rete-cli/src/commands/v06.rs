@@ -287,6 +287,7 @@ fn convert_bounded(
         },
         out,
         ExternalBuildOptions {
+            resume: None,
             memory_budget: budget,
             tmp_dir: Some(spill_dir.to_path_buf()),
             metadata: Box::new(move |_| card),

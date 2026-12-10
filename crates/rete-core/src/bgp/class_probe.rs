@@ -359,7 +359,9 @@ impl ClassProbe<'_> {
         out: &mut std::collections::VecDeque<Row>,
     ) {
         if i == self.lowered.len() {
-            crate::guard::check();
+            if crate::guard::check() {
+                return;
+            }
             out.push_back(row.clone());
             return;
         }

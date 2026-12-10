@@ -140,3 +140,39 @@ def test_unknown_quoted_triple_syntax_is_a_client_error(client):
 def test_graph_without_quoted_triples_is_unchanged(client):
     r = _sparql(client, PEOPLE, f"CONSTRUCT {{ ?s {KNOWS} ?o }} WHERE {{ ?s {KNOWS} ?o }}")
     assert r.text == f"{ALICE} {KNOWS} {BOB} .\n"
+
+
+# --------------------------------------------------------------------------- #
+# GQL: translated to SPARQL on the open graph, then run like any query
+# --------------------------------------------------------------------------- #
+
+GQL_NAMES = "MATCH (a)-[:knows]->(b) RETURN a.name AS who, b.name AS friend"
+
+
+def test_gql_rest_runs_and_shows_the_sparql(client):
+    r = client.post("/api/gql", json={"dataset": PEOPLE, "query": GQL_NAMES})
+    assert r.status_code == 200, r.text
+    doc = r.json()
+    assert doc["kind"] == "select"
+    assert doc["table"] == [{"who": "Alice", "friend": "Bob"}]
+    assert f"?a <{EX}knows> ?b" in doc["sparql"]
+    assert doc["warnings"] == []
+    # The GET form is the same answer.
+    g = client.get("/api/gql", params={"dataset": PEOPLE, "q": GQL_NAMES})
+    assert g.status_code == 200 and g.json()["table"] == doc["table"]
+
+
+def test_gql_unknown_name_is_a_client_error_that_says_why(client):
+    r = client.post("/api/gql", json={"dataset": PEOPLE, "query": "MATCH (a)-[:hates]->(b) RETURN b"})
+    assert r.status_code == 400
+    assert "no edge label named `hates`" in r.text
+    r = client.post("/api/gql", json={"dataset": PEOPLE, "query": "INSERT (:Person)"})
+    assert r.status_code == 400 and "read-only" in r.text
+
+
+def test_gql_honours_the_row_cap_like_sparql(client):
+    r = client.post("/api/gql", json={"dataset": PEOPLE, "limit": 1,
+                                      "query": "MATCH (a) WHERE a.name IS NOT NULL RETURN a.name"})
+    assert r.status_code == 200, r.text
+    doc = r.json()
+    assert len(doc["table"]) == 1 and doc["truncated"] is True

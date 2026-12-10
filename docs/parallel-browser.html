@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
   <title>Parallel in browser (exp.) · rete docs</title>
-  <meta name="description" content="The default offline playground runs single-threaded — it is a single self-contained file://-able page. This page explains the options and documents the experimental threaded playground that actually…" />
+  <meta name="description" content="rete has two browser engines. The default one is single-threaded, needs no special server, and works from a file:// page." />
   <link rel="canonical" href="https://caviri.github.io/rete/docs/parallel-browser.html" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rete" />
   <meta property="og:title" content="Parallel in browser (exp.) · rete docs" />
-  <meta property="og:description" content="The default offline playground runs single-threaded — it is a single self-contained file://-able page. This page explains the options and documents the experimental threaded playground that actually…" />
+  <meta property="og:description" content="rete has two browser engines. The default one is single-threaded, needs no special server, and works from a file:// page." />
   <meta property="og:url" content="https://caviri.github.io/rete/docs/parallel-browser.html" />
   <meta property="og:image" content="https://caviri.github.io/rete/og/doc/parallel-browser.png" />
   <meta property="og:image:width" content="1200" />
@@ -18,7 +18,7 @@
   <meta property="og:image:alt" content="Parallel in browser (exp.) · rete docs" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Parallel in browser (exp.) · rete docs" />
-  <meta name="twitter:description" content="The default offline playground runs single-threaded — it is a single self-contained file://-able page. This page explains the options and documents the experimental threaded playground that actually…" />
+  <meta name="twitter:description" content="rete has two browser engines. The default one is single-threaded, needs no special server, and works from a file:// page." />
   <meta name="twitter:image" content="https://caviri.github.io/rete/og/doc/parallel-browser.png" />
   <meta name="rete:section" content="Reference" />
   <script>
@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.8.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -570,6 +570,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="query-and-analyze.md"><summary>Query and analyze</summary><ul class="nav-sub"><li><a href="query-and-analyze.html">Overview</a></li>
         <li><a href="graph-algorithms.html">Graph algorithms</a></li>
+        <li><a href="edges.html">The graph as integers</a></li>
         <li><a href="star-joins.html">Star joins</a></li>
         <li><a href="federation.html">Federation</a></li>
         <li><a href="reasoning.html">Reasoning</a></li>
@@ -593,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md" open><summary class="nav-context">API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -619,74 +621,301 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
     <div class="page">
       <article class="content">
 <p class="parent-link"><a href="reference.html">Back to API and technical reference</a></p>
-<h1 id="parallelism-in-the-browser-experimental">Parallelism in the browser (experimental)</h1>
-<p>The default offline playground runs <strong>single-threaded</strong> — it is a single
-self-contained <code>file://</code>-able page. This page explains the options and documents
-the <strong>experimental threaded playground</strong> that actually runs the engine on
-multiple browser threads, plus the shared-memory path that is scaffolded but
-version-fragile.</p>
-<h2 id="the-three-options">The three options</h2>
-<table><thead><tr><th>Approach</th><th>What it is</th><th>For rete</th><th>Catch</th></tr></thead><tbody>
-<tr><td><strong>Web Workers (message passing)</strong> ✅</td><td>Spawn N workers, each a full wasm instance + a copy of the data; partition the seeds, run serial <code>reach</code> per slice, merge results</td><td>Fits batch reachability (embarrassingly parallel); <strong>works on any plain static server — no special headers</strong></td><td>Copies the graph per worker</td></tr>
-<tr><td><strong><code>wasm-bindgen-rayon</code></strong> (WASM threads)</td><td><code>rayon</code> on a pool of Web Workers over <code>SharedArrayBuffer</code> + atomics</td><td>Would run the existing <code>batch_reach_parallel</code> multicore with minimal code change</td><td>Needs <strong>nightly + <code>-Z build-std</code></strong> to build, and the page must be served <strong>cross-origin isolated</strong> (COOP/COEP); also version-fragile (see below)</td></tr>
-<tr><td><strong>WebGPU</strong></td><td>GPU compute shaders (WGSL)</td><td>Could do batch reach as sparse-matrix frontier expansion</td><td>Specialized kernels only; the dictionary/triple model isn't GPU-native; uneven browser support. A research-grade backend.</td></tr>
+<h1 id="parallelism-in-the-browser">Parallelism in the browser</h1>
+<p>rete has two browser engines. The default one is single-threaded, needs no
+special server, and works from a <code>file://</code> page. The second one,
+<code>docs/rete_wasm_threads.js</code>, is the same engine built with WebAssembly threads:
+a pool of Web Workers over one shared memory, which splits grouped queries
+(<code>GROUP BY</code> with <code>COUNT</code>, <code>SUM</code>, ...) into slices. It is <strong>opt-in and off by
+default</strong>. On a big grouped scan it is faster with two to four threads; on
+everything else it is the same speed or a little slower. This page says what it
+does, how to turn it on, what it needs, and what we measured.</p>
+<h2 id="turning-it-on">Turning it on</h2>
+<p>You need three things: a Chromium, Edge or Firefox on a desktop; a page that is
+cross-origin isolated (see below); and to ask for it, because nothing starts it
+on its own.</p>
+<ul>
+<li><strong>In the playground.</strong> Open <strong>Settings</strong>, find <strong>Threads</strong>, and choose
+"Threads, if the page allows". The next query against a remote graph runs on
+a pool of workers (the count is automatic, 2, or a number you type).
+The same panel says which engine is running and, when it is not the threaded
+one, why. The playground reloads itself once into isolation the first time,
+where the browser allows it (Chrome, Edge, Firefox; not Safari or iOS, and not
+in an automated browser). <code>?parallel=1</code> asks for that on one visit.</li>
+<li><strong>In your own page or worker.</strong> Serve it with the two isolation headers below,
+copy the three <code>rete_wasm_threads*</code> files from <code>docs/</code> (or a release) next to
+each other, and call <code>init({ threads: "auto", threadsEngine: "..." })</code> from a
+Web Worker. See "In the JS client".</li>
+<li><strong>Nothing else changes.</strong> Until you do this, the page never requests a
+threaded file, and it runs the single-threaded engine everywhere. Where the
+threaded engine cannot run (no isolation, Safari and iOS, a <code>file://</code> page, Node,
+the browser's main thread, a missing file, a pool that fails to start) the
+single-threaded engine runs, with the same answers, and the playground's
+Settings or <code>engineInfo().reason</code> says why.</li>
+</ul>
+<h2 id="what-runs-in-parallel">What runs in parallel</h2>
+<ul>
+<li>A grouped query whose scan can be cut into slices (the same code the native
+<code>parallel</code> feature uses): <code>GROUP BY</code> aggregates, with joins, <code>FILTER</code>s,
+<code>OPTIONAL</code> and <code>UNION</code> on the way.</li>
+<li><code>reach_parallel</code>: batch reachability, one task per seed.</li>
+</ul>
+<p>Everything else (a plain <code>SELECT</code>, <code>ORDER BY</code>, a property path, <code>ASK</code>,
+<code>CONSTRUCT</code>, streamed rows) runs on one thread, as before. Some things are kept
+on one thread on purpose, because they would be wrong or would deadlock:</p>
+<ul>
+<li>A local <code>File</code> opened in the page. A <code>Blob</code> belongs to the worker that holds
+it, so a pool worker cannot read it.</li>
+<li>Decoding dictionary terms in parallel (rayon on the calling thread would block
+the page).</li>
+<li>A query with a <code>SERVICE</code> block, to an endpoint or to another <code>.rete</code>. The
+block is a synchronous request made from the worker that runs the query; it is
+never made from inside a slice.</li>
+<li>Any query started from inside a pool worker.</li>
+</ul>
+<p>Query limits do not turn the pool off (see "Limits and threads" below).</p>
+<p>The answers are the same either way. The harness below checks that, to the byte,
+over a corpus that includes <code>SERVICE</code> to an endpoint and to a second <code>.rete</code>,
+streamed rows and a Cypher query.</p>
+<p>Two things are different on the threaded engine and are not in the answers:</p>
+<ul>
+<li>The live request and byte meter in the playground counts what the worker that
+runs the query reads. A query cut into slices reads from the pool's threads, so
+the meter does not move until the query ends; the totals in the result line are
+correct.</li>
+<li>Parallel range reads (the playground's fetch-worker pool) serve the queries
+that are not cut into slices. The slices of a grouped query read from their own
+threads instead.</li>
+</ul>
+<h2 id="limits-and-threads">Limits and threads</h2>
+<p>The playground ships with <a href="browser.html#limits">query limits</a> on, so every query
+it runs is a limited query. They do not turn the pool off: a grouped query under
+limits is cut into slices like any other, and each worker works for the query's
+limits.</p>
+<ul>
+<li><strong>Bytes fetched</strong> are one count. Every worker's reads add to it, and a worker
+asks the limit before it sends a request.</li>
+<li><strong>Rows held</strong> are the sum over the threads, not the largest one: two workers that
+each hold a relation of 3 million rows trip a limit of 5 million, since both are in
+memory at once. Each thread's last count is kept in its own slot and the slots are
+added. A relation a worker has dropped still weighs until that worker reports a
+smaller one, so a query close to its limit can be stopped a little early on a pool
+(never later).</li>
+<li><strong>Time</strong> is read by every thread, each polling the clock every thousand or so
+units of work.</li>
+<li><strong>A spent limit stops everything.</strong> The first thread to find a budget spent
+marks the query stopped; every other thread sees the mark at its next check, its
+scans yield nothing, and the slices drain. The thread that started the query
+returns the same named error as without a pool, and never a partial answer. A
+worker never unwinds, here or natively (an unwind could not cross the thread
+boundary, and <code>wasm32</code> aborts on panic): it only marks.</li>
+<li><strong>A query under a memory guard</strong> (<code>rete card --memory-budget-mb</code>, native only)
+still runs on one thread: that guard watches one thread and cannot stop another.</li>
+</ul>
+<p>The check <code>tests/gate/threads</code> runs the whole corpus with generous limits armed on
+both engines (the same bytes, and a query fans out exactly when it does without
+limits), then spends each limit on the pool of four: rows held, result rows, bytes
+fetched (half of what the query reads over HTTP Range) and time, and asserts the
+named error, that nothing came back with it, that the same worker answers the next
+query on the pool, and that the page logged no error. <code>--playground</code> checks that
+the shipped playground, limits on, runs a grouped query on the pool.</p>
+<h2 id="what-we-measured">What we measured</h2>
+<p>Chromium (headless, Playwright), a cross-origin-isolated page, a local server,
+a graph of 5.15 million triples (1,000,000 events, 50,000 people), the file
+opened lazily over HTTP Range. The machine reports 32 logical CPUs and was shared
+with other jobs while this ran, so a single cell can be 20 percent off. Median of
+5 timed runs after one warm-up, milliseconds; the engine runs in a Web Worker.</p>
+<table><thead><tr><th>Query</th><th>default</th><th>threaded, pool of 1</th><th>2 threads</th><th>4 threads</th><th>8 threads</th></tr></thead><tbody>
+<tr><td><code>GROUP BY</code> / <code>COUNT</code> (97 groups)</td><td>99</td><td>93</td><td>67</td><td>53</td><td>73</td></tr>
+<tr><td><code>GROUP BY</code>, <code>SUM</code> / <code>AVG</code></td><td>396</td><td>408</td><td>266</td><td>251</td><td>306</td></tr>
+<tr><td><code>COUNT(DISTINCT)</code> per group</td><td>223</td><td>208</td><td>154</td><td>269</td><td>608</td></tr>
+<tr><td>join of 3 patterns + <code>GROUP BY</code></td><td>2,004</td><td>2,174</td><td>1,596</td><td>1,689</td><td>1,622</td></tr>
+<tr><td><code>FILTER REGEX</code> + <code>GROUP BY</code></td><td>943</td><td>1,212</td><td>668</td><td>565</td><td>416</td></tr>
+<tr><td><code>ORDER BY ... LIMIT 25</code></td><td>294</td><td>269</td><td>273</td><td>264</td><td>259</td></tr>
+<tr><td><code>ORDER BY</code> deep <code>OFFSET</code></td><td>17,485</td><td>17,772</td><td>16,750</td><td>15,388</td><td>16,020</td></tr>
+<tr><td><code>x:knows+</code> property path</td><td>59</td><td>73</td><td>84</td><td>74</td><td>74</td></tr>
+<tr><td>reach, 2,000 seeds (in memory)</td><td>9</td><td>15</td><td>11</td><td>13</td><td>10</td></tr>
+<tr><td>open + first query, 40 ms per request</td><td>319</td><td>287</td><td>245</td><td>243</td><td>247</td></tr>
 </tbody></table>
-<p>The <strong>working</strong> in-browser-parallel demo is the <strong>Web Worker pool</strong>: it needs no
-special serving setup, so it is the recommended approach. <strong>WebGPU</strong> is a future,
-workload-specific backend, not a general "make it parallel" switch.</p>
-<h2 id="the-working-demo-a-web-worker-pool-message-passing">The working demo: a Web Worker pool (message passing)</h2>
-<p>The experimental threaded playground uses a <strong>Web Worker pool with message
-passing</strong> — no <code>SharedArrayBuffer</code>, no cross-origin isolation:</p>
+<p>How to read it:</p>
 <ul>
-<li><strong><code>web/playground-threads.html</code></strong> — the page; it spawns
-<code>navigator.hardwareConcurrency</code> workers, splits the seed list across them,
-and merges the results.</li>
-<li><strong><code>web/reach-worker.js</code></strong> — each worker is its own WASM instance running
-serial <code>reach</code> over its slice of seeds.</li>
+<li>Only the <code>GROUP BY</code> rows are split across threads; the <code>ORDER BY</code>, path and
+reach rows ran on one thread in every column, so their differences are noise
+or the cost of the threaded build itself (shared memory, atomics).</li>
+<li><strong>Grouped scans are faster with 2 threads, by 20 to 35 percent</strong> on the plain
+aggregates, the join and <code>REGEX</code> (<code>COUNT</code> 99 to 67, <code>SUM</code> 396 to 266, the join
+2,004 to 1,596, <code>REGEX</code> 943 to 668). More threads help <code>COUNT</code> and <code>REGEX</code> a bit
+more and hurt <code>COUNT(DISTINCT)</code>, whose workers hand every row to one fold.
+Measured on bytes in memory (no network), 2 threads cut <code>COUNT</code> from 99 to 45
+and <code>SUM</code> from 429 to 262. That is a gain, not a multiple: these queries are short.</li>
+<li>A pool of one costs 0 to 20 percent over the default engine on the same query
+(the threaded build itself); the playground never runs it.</li>
+<li>Memory: the engine's linear memory ended at 472 to 488 MB for the threaded
+configurations against 382 MB for the default engine on this run, about a
+quarter more. The pool itself adds little (the figure is the same for 1 and 8
+threads); the rest is the allocator below. Each worker also holds its own stack
+and its own copy of the glue.</li>
+<li>Artifact size: the threaded <code>.wasm</code> is 7.4 MB against 6.2 MB for the default engine,
+plus about 145 KB of glue and a 4.6 KB worker.</li>
 </ul>
-<p>Because it is plain message passing, <strong>it runs on any static server</strong> — no
-<code>Cross-Origin-Opener-Policy</code> / <code>Cross-Origin-Embedder-Policy</code> headers required.</p>
-<pre><code class="language-sh"># 1. Stage a big graph to make parallelism matter:
-cp data/opencitations/enriched-all.rete web/        # ~590k triples
-
-# 2. Serve web/ with ANY static server (the bundled one works, but COOP/COEP
-#    is NOT required — any plain static host is fine):
-python3 scripts/serve_coi.py 8080 web
-
-# 3. Open the experimental page (NOT file://, because workers need http(s)):
-#    http://localhost:8080/playground-threads.html
+<h3 id="with-limits-on">With limits on</h3>
+<p>The same graph and method, run again with the four queries that matter most,
+limits off and then with the playground's default limits (512 MB fetched,
+5,000,000 rows held, 1,000,000 result rows, no time limit). "Before" is the default
+engine as it was before limits were made to work with threads (<code>docs/engine/</code> at
+<code>0c1096a6</code>), measured in the same run. Median of 5, milliseconds, 2 threads.</p>
+<table><thead><tr><th>Query</th><th>limits</th><th>before</th><th>default</th><th>pool of 1</th><th>2 threads</th></tr></thead><tbody>
+<tr><td><code>GROUP BY</code> / <code>COUNT</code></td><td>off</td><td>87</td><td>87</td><td>89</td><td>47</td></tr>
+<tr><td></td><td>on</td><td>90</td><td>91</td><td>91</td><td>47</td></tr>
+<tr><td><code>GROUP BY</code>, <code>SUM</code> / <code>AVG</code></td><td>off</td><td>292</td><td>285</td><td>297</td><td>196</td></tr>
+<tr><td></td><td>on</td><td>300</td><td>302</td><td>332</td><td>196</td></tr>
+<tr><td>join of 3 patterns + <code>GROUP BY</code></td><td>off</td><td>1,535</td><td>1,389</td><td>1,715</td><td>1,373</td></tr>
+<tr><td></td><td>on</td><td>1,446</td><td>1,509</td><td>1,909</td><td>1,383</td></tr>
+<tr><td><code>FILTER REGEX</code> + <code>GROUP BY</code></td><td>off</td><td>809</td><td>832</td><td>1,044</td><td>538</td></tr>
+<tr><td></td><td>on</td><td>812</td><td>832</td><td>1,055</td><td>561</td></tr>
+</tbody></table>
+<p>Two threads still win with limits on: <code>COUNT</code> 91 to 47, <code>SUM</code>/<code>AVG</code> 302 to 196,
+<code>REGEX</code> 832 to 561. The join is the exception: 1,509 against 1,383 is not a win,
+and it was not one with limits off either (1,389 against 1,373) on this run, where
+the table above had 2,004 against 1,596. Its two cells differ by about what the
+machine varies by, so we do not claim a gain for it either way. Limits are not the
+cause. The default engine did not get slower: "before" and "default" differ by less than the 5 percent
+this run varies by, in both directions, and limits cost it under 5 percent on
+these queries (<code>SUM</code>/<code>AVG</code> 285 to 302, the join 1,389 to 1,509, <code>COUNT</code> and
+<code>REGEX</code> unchanged). The pool of 1 costs the most with limits on (the join 1,715
+to 1,909), which is why the playground never runs it.</p>
+<h3 id="why-it-used-to-be-slower">Why it used to be slower</h3>
+<p>An earlier build of this engine was slower with every added thread: the same
+<code>COUNT</code> took 124 ms on one thread, 219 on two and 812 on four (bytes in memory). We measured where
+the time went rather than guessing.</p>
+<ul>
+<li><strong>Not the network and not the block cache.</strong> The same slowdown shows on bytes
+already in memory (<code>RETE_BENCH_PATH=mem</code>), where no read happens at all.</li>
+<li><strong>Not the pool or the slicing.</strong> The allocation counts are the same on one, two and four
+threads (a counting allocator in the threaded build: 2.0 million allocations for
+the <code>COUNT</code> over a million rows, 4.3 million for <code>SUM</code>/<code>AVG</code>, 9.4 million for the
+join, about two to nine small blocks per row), and one thread of the threaded
+build is as fast as the default engine on <code>COUNT</code> and <code>SUM</code>.</li>
+<li><strong>The allocator.</strong> With atomics, wasm32's allocator (dlmalloc) is one global
+lock, and a thread that finds it taken sleeps in <code>Atomics.wait</code>. Several
+million allocations from several threads queue on it. Replacing it with a
+small-block allocator that has a lock per thread's slot
+(<code>crates/rete-wasm/src/slot_alloc.rs</code>, the threaded build only) took the same
+in-memory <code>COUNT</code> to 100 ms on one thread, 45 on two and 51 on four, with
+everything else in the engine unchanged. That is the evidence: it is the lock.</li>
+</ul>
+<p>What we did not try: fewer allocations per row in <code>rete-core</code> (the join still
+allocates 9 million small blocks, and the single-thread engine would gain too: the
+new allocator made one thread faster as well, 124 to 100 ms on <code>COUNT</code>, which
+suggests the default engine would gain from a faster allocator; that was not
+measured on the default build and not changed, since the default engine must not
+get slower), a coarser
+slice split, and a dedicated fetcher so a lazy remote scan reads its tiles ahead
+without a synchronous XHR from each worker.</p>
+<p>So: the threaded engine is correct and, on big grouped scans, 20 to 35 percent faster
+at two threads, for about a quarter more memory; it does nothing for other queries,
+and for short ones it can cost. It stays opt-in, and the playground ships with
+<strong>Settings, Threads</strong> set to "Single thread". Try it on your own query before
+keeping it on.</p>
+<h2 id="using-it">Using it</h2>
+<p><strong>Build.</strong> <code>bash scripts/build_wasm.sh</code> builds every browser artifact, including
+the threaded one, in the dev image (<code>docker compose run --rm wasm</code>). It needs the
+pinned nightly with <code>rust-src</code> (<code>scripts/wasm_nightly_pin.sh</code>), <code>-Z build-std</code>,
+and a shared, imported, bounded memory (2 GiB). The threaded build alone is
+<code>scripts/build_wasm_threads.sh</code>. Output: <code>docs/rete_wasm_threads.js</code>,
+<code>docs/rete_wasm_threads_bg.wasm</code> and <code>docs/rete_wasm_threads_worker.js</code>, stamped
+like the others in <code>docs/wasm-build.json</code>, and checked by the same CI parity step.
+No <code>wasm-opt</code>: the image's Binaryen cannot parse a current nightly's module.</p>
+<p><strong>In the playground.</strong> Settings, Threads: "Threads, if the page allows". The
+playground is isolated by default in Chrome, Edge and Firefox (its parallel range
+reads need that, through <code>coi-serviceworker.js</code>, see below), so on those the
+choice is enough; elsewhere <code>?parallel=1</code> asks for isolation on one visit.
+Settings and the Diagnostics panel say which engine runs and why not, if it does
+not. The thread count is automatic (the CPU's thread count, at most 2: in the
+table below 2 threads beat the default engine on every grouped row, while 4 and 8
+are slower on <code>COUNT(DISTINCT)</code>, and every extra worker costs a stack and a startup) or a
+number you type.</p>
+<p><strong>In the JS client</strong>, inside a Web Worker on an isolated page:</p>
+<pre><code class="language-js">await init({ threads: "auto", threadsEngine: "/engine/rete_wasm_threads.js" });
+engineInfo(); // { engine: "threads", threads: 4, reason: "..." }
 </code></pre>
-<p>The page benchmarks <strong>serial <code>reach</code> vs the Web-Worker pool</strong> over many seeds,
-shows the wall-time of each, the speedup, and the worker count, and asserts the
-two result sets are identical before trusting the timing.</p>
-<h2 id="the-scaffolded-but-fragile-shared-memory-path">The scaffolded (but fragile) shared-memory path</h2>
-<p>The <code>wasm-bindgen-rayon</code> / <code>SharedArrayBuffer</code> shared-memory path is also
-scaffolded, but it is <strong>version-fragile</strong>: it hit a
-<code>DataCloneError: # could not be cloned</code> from a wasm-bindgen ↔ wasm-bindgen-rayon
-version mismatch. The Web-Worker approach above is the recommended one. The
-shared-memory scaffolding:</p>
-<ul>
-<li><strong><code>rete-wasm</code> <code>threads</code> feature</strong> → <code>wasm-bindgen-rayon</code> + <code>rete-core/parallel</code>;
-exports <code>init_thread_pool</code> and <code>reach_parallel</code> (the threaded twin of <code>reach</code>).
-Off by default — the normal build is unchanged and stays <code>file://</code>-able.</li>
-<li><strong><code>scripts/build_playground_threads.sh</code></strong> — the nightly/<code>build-std</code>/atomics build.</li>
-<li><strong><code>scripts/serve_coi.py</code></strong> — a Range-capable static server that <em>can</em> add the
-COOP/COEP headers (needed only for this shared-memory path; the Web-Worker
-demo doesn't require them).</li>
-</ul>
-<h3 id="why-cross-origin-isolation-for-the-shared-memory-path-only">Why cross-origin isolation (for the shared-memory path only)</h3>
-<p><code>SharedArrayBuffer</code> (which a shared-memory worker pool needs) is only exposed
-when the page sends:</p>
+<p>It is browser-only. Node is not supported (<code>wasm-bindgen-rayon</code> targets
+the browser's Worker model and we did not try it there), and the main thread is
+refused because a pool cannot block it. Any refusal falls back to the bundled
+engine and <code>engineInfo().reason</code> says why.</p>
+<p><strong>Not in the npm package.</strong> The publish job builds the package with the stable
+toolchain, and the threaded engine needs the pinned nightly with <code>rust-src</code>
+(<code>-Z build-std</code>). Adding a nightly build to the npm job would make the stable
+package depend on it, and we could not run that job here to prove it. There is a
+second reason: the engines in <code>docs/</code> are built without the <code>unicode-regex</code>
+feature (it adds about 160 KB gzip), while the npm engine has it, so a threaded
+engine taken from <code>docs/</code> answers a <code>REGEX</code> with <code>\w</code> or <code>\b</code> over non-ASCII text
+differently from the npm engine it replaces. The package therefore leaves it
+out. Copy the three files from <code>docs/</code> or from a release (<code>rete-wasm-&lt;version&gt;.tar.gz</code>
+carries them under <code>docs/</code>) and mind that difference.</p>
+<h2 id="cross-origin-isolation">Cross-origin isolation</h2>
+<p><code>SharedArrayBuffer</code> exists only on a page served with both:</p>
 <pre><code>Cross-Origin-Opener-Policy: same-origin
-Cross-Origin-Embedder-Policy: require-corp
+Cross-Origin-Embedder-Policy: require-corp      (or: credentialless)
 </code></pre>
-<p>A <code>file://</code> page can't be isolated, and GitHub Pages doesn't send these by
-default — which is part of why the <strong>stable</strong> playground stays single-threaded and
-self-contained, and why the working parallel demo uses message-passing Web
-Workers instead.</p>
-<p>This page is <strong>experimental</strong> and exists to explore real in-browser multicore.
-The stable path remains the native <code>parallel</code> feature (<code>rete reach --parallel</code>,
-the <a href="BENCHMARK.html">Benchmarks</a>) and the offline single-threaded
+<p>What that breaks:</p>
+<ul>
+<li>Every cross-origin subresource has to opt in. With <code>require-corp</code> a
+cross-origin <code>fetch()</code> needs CORS (<code>Access-Control-Allow-Origin</code>); an <code>&lt;img&gt;</code>,
+<code>&lt;script&gt;</code> or worker script without CORS needs
+<code>Cross-Origin-Resource-Policy: cross-origin</code>. With <code>credentialless</code>, no-CORS
+requests go out without cookies instead, and need nothing.</li>
+<li><code>COOP: same-origin</code> cuts the page off from cross-origin popups it opens, so
+OAuth popups and <code>window.opener</code> stop working.</li>
+<li>The cross-origin DuckDB-WASM and SQLite backends in the playground load worker
+scripts from a CDN. They work under <code>credentialless</code>, which is what the
+service worker sends.</li>
+<li>A <code>file://</code> page cannot be isolated at all.</li>
+</ul>
+<p><strong>Our data host.</strong> <code>curl -sI</code> on <code>https://data.graphplaza.com/...</code> (R2) answers
+<code>Accept-Ranges: bytes</code>, <code>Access-Control-Allow-Origin: *</code> and
+<code>Access-Control-Expose-Headers: Content-Range,Content-Length,Accept-Ranges,ETag</code>,
+and the preflight allows <code>Range</code>. It sends no <code>Cross-Origin-Resource-Policy</code>.
+Reading a <code>.rete</code> from there is a CORS <code>fetch</code>/XHR, so it loads under COEP
+<code>require-corp</code> and <code>credentialless</code> alike; the harness checks exactly that
+against a local server that behaves the same way. A file served without CORS
+would not load under <code>require-corp</code>, isolated or not.</p>
+<p><strong><code>coi-serviceworker.js</code></strong> is how a static host that cannot set headers (GitHub
+Pages, Hugging Face) gets isolated anyway. It registers a service worker that
+re-serves the top-level page with COOP <code>same-origin</code> and COEP <code>credentialless</code>,
+and the page reloads once. The playground loads it by default (its parallel range
+reads use it), except in Safari, on iOS, in automated browsers, or when you turn
+parallel reads off in Settings or with <code>?parallel=0</code>. The risks: a first load that reloads itself, a
+service worker that outlives the experiment (the page offers a "deregister"
+message and the landing page has a kill switch), caching that keeps an old page
+(it revalidates every navigation to avoid that), and the COOP effects above. It
+is <strong>not enabled on the default playground</strong>, and nothing here changes that.</p>
+<p><strong>Making the default site isolated</strong> would take three things: response headers on
+the host (GitHub Pages cannot send them, so a host change, or the service worker
+for everyone); dropping or isolating the CDN-hosted DuckDB and SQLite backends;
+and a decision that a first-visit reload is acceptable. Given the measurements
+above, we would not do it for threads. It stays an isolated route, which any
+host that sets the two headers (or <code>?parallel=1</code>) already is.</p>
+<h2 id="the-check">The check</h2>
+<p><code>bash tests/gate/gate.sh --threads</code> (or <code>tests/gate/threads/run.sh</code>) is its own
+tier and is not part of a full gate run. In Chromium it opens a lazily read
+200,000-event graph on the default and the threaded engine and compares
+the answers to the byte over a corpus of aggregates, <code>DISTINCT</code>, joins,
+<code>OPTIONAL</code>, <code>EXISTS</code>, <code>UNION</code>, sub-selects, <code>HAVING</code>, <code>ORDER BY</code>, paths, <code>ASK</code>,
+<code>CONSTRUCT</code> and deeply nested queries, read lazily, from bytes in memory and from
+a local <code>File</code> (which must not fan out). It also checks the pool at several
+sizes, streamed rows, <code>SERVICE</code> to an endpoint and to a second <code>.rete</code> (in a
+grouped scan, on its own, in a <code>UNION</code>, in a sub-select, in memory and streamed),
+a Cypher query through <code>cypher_to_sparql</code>, <code>reach</code> against <code>reach_parallel</code>, a file
+built by each engine, a data host of another origin under COEP, and the plain page,
+where the threaded engine must refuse to start. <code>--playground</code> adds the
+playground's own choice (isolated, plain, setting off), a <code>SERVICE</code> query in each,
+and that only the page that asked fetched a threaded file; <code>--bench</code> prints the
+table above (<code>RETE_BENCH_PATH=mem</code> runs it on bytes in memory, which takes the
+network and the block cache out; <code>RETE_BENCH_CASES=0,1,3</code> picks cases).
+The allocator has its own unit tests, run natively: <code>cargo test -p rete-wasm --lib slot_alloc</code>.</p>
+<p>Stable parallelism stays where it was proven: the native <code>parallel</code> feature
+(<code>rete reach --parallel</code>, <a href="BENCHMARK.html">Benchmarks</a>) and the offline
 <a href="playground.html">playground</a>.</p>
 
       </article>

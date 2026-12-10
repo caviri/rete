@@ -1,9 +1,9 @@
 // The playground's in-browser builder ingests RDF 1.2 Turtle and TriG.
 //
-// Through the real UI: pick the format, set "Quoted triples: RDF 1.2", paste,
-// build, open the bytes, and query the reifiers. Also asserts the RDF-star
-// default still refuses the same Turtle, naming the choice, so the new select
-// changes nothing for anyone who leaves it alone. No network is involved.
+// Through the real UI: pick the format, leave "Quoted triples" on its default
+// (RDF 1.2), paste, build, open the bytes, and query the reifiers. Also asserts
+// the RDF-star choice refuses the same Turtle, naming the way back. No network
+// is involved.
 import { launchBrowser } from "./_browser.mjs";
 
 const TTL = `@prefix ex: <http://example.test/> .
@@ -47,7 +47,9 @@ const main = async () => {
   await page.waitForFunction(() => window.PlaygroundEditor && document.getElementById("buildBtn"), { timeout: 60000 });
   await page.click("#buildBtn");
 
-  // The default surface must refuse RDF 1.2 Turtle, and say what to choose.
+  // The default select is RDF 1.2; the RDF-star choice must refuse RDF 1.2
+  // Turtle, and say what to choose.
+  const defaultSyntax = await page.evaluate(() => document.getElementById("buildQtSyntax").value);
   const refused = await build(page, "ttl", "rdf-star", TTL, "rdf12-refused");
   const trig = await build(page, "trig", "rdf12", TRIG, "rdf12-trig");
   const ttl = await build(page, "ttl", "rdf12", TTL, "rdf12-ttl");
@@ -68,6 +70,7 @@ const main = async () => {
   }));
 
   const checks = {
+    rdf12IsTheDefaultChoice: defaultSyntax === "rdf12",
     rdfStarRefusesNamingRdf12: /failed/i.test(refused.out) && /set Quoted triples to RDF 1\.2/.test(refused.out) && !refused.canOpen,
     trigBuilt: trig.canOpen && /\b3 triples\b/.test(trig.meta),
     turtleBuilt: ttl.canOpen && /\b7 triples\b/.test(ttl.meta),

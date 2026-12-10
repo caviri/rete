@@ -768,7 +768,7 @@ impl<'a, 'b> Decoder<'a, 'b> {
     ) -> Res<Option<String>> {
         fn generalized<T>(what: &str) -> Res<T> {
             bad(format!(
-                "generalized RDF is not supported ({what}); rete stores RDF 1.1 / RDF-star terms"
+                "generalized RDF is not supported ({what}); rete stores RDF 1.2 terms (triple terms included)"
             ))
         }
         let Some((kind, b)) = slot else {

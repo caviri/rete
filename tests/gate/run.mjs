@@ -467,9 +467,10 @@ const G2 = [
   ["check_settings_mobile", "phone-viewport Settings (no overflow, storage, session)", 120000, false],
   ["check_copy", "clipboard: parse-error Copy-log + share button", 90000, false],
   ["check_url_param", "#url= opens an off-catalog .rete; javascript: refused", 120000, false],
-  ["check_webmcp", "WebMCP: 24 agent tools registered; datasets, queries, tabs, settings, caches and an in-page build work through them; the page follows and logs the calls", 240000, false],
+  ["check_webmcp", "WebMCP: 25 agent tools registered; datasets, queries, tabs, settings, caches and an in-page build work through them; the page follows and logs the calls", 240000, false],
   ["check_sql_mode", "SQL tab: the graph as tables in DuckDB-Wasm, the DuckDB extension's functions and answers, the sql_query tool", 300000, true],
   ["check_cypher", "Cypher tab: schema names + examples per dataset, live SPARQL, runs through the console's outputs, errors say why, deep link + History round-trip", 240000, false],
+  ["check_gql", "GQL tab: schema names + examples per dataset, live SPARQL, a count / ORDER BY / quantified edge run, a name means the same as in the Cypher tab, errors say why, deep link + History round-trip", 240000, false],
   ["check_bim_pair", "BIM pair: the corpus query panel answers, and its WebMCP tools switch project and view and query the corpus", 240000, true],
   // The FZK-Haus browser checks (tests/gate/checks/check_building_*.mjs, 38 of them with the dashboard and the depth check) do not run in CI: the runners have
   // no GPU and the checks need minutes each in software WebGL. They run locally before a PR is sent: tests/gate/run-building.sh (the list and the time limits:
@@ -501,13 +502,15 @@ const G2 = [
   ["check_ontology_docs", "ReSpec-style ontology reference (classes+props+definitions) renders, incl. dblp", 150000, true],
   ["check_map_geo", "embedded GeoSPARQL → Tiles · local PMTiles fixture", 90000, false],
   ["check_service_success", "successful SERVICE join · local SPARQL JSON endpoint", 90000, false],
+  ["check_service_rete", "SERVICE <file.rete> over a lazy and an in-memory dataset, both engines · federated example = SERVICE sibling · strip + SERVICE note · chip button · every fed example has its sibling", 240000, false],
   ["check_builder", "in-browser N-Quads build → open bytes → query Alice", 90000, false],
-  ["check_builder_rdf12", "in-browser build reads RDF 1.2 Turtle + TriG (Quoted triples: RDF 1.2); RDF-star default refuses <<( by name", 150000, false],
+  ["check_builder_rdf12", "in-browser build reads RDF 1.2 Turtle + TriG (Quoted triples: RDF 1.2); RDF 1.2 is the default choice; the RDF-star choice refuses <<( by name", 150000, false],
   ["check_builder_card","in-browser build writes the file's Dataset Card (CLI-identical validation; derived profile + build record absent, not empty)", 150000, false],
   ["check_cache_mode", "whole-file cache persists across reload · zero second read", 120000, false],
   ["check_cache_url", "off-catalog URL cache: size-first consent · zero-network reload + deep link", 240000, false],
   ["check_optional_tabs", "Ask AI + Semantic/RAG initialize without model downloads", 90000, false],
   ["check_local_lazy", "a LOCAL .rete opens through the range reader (both engines) and is never read whole; small files still load whole", 900000, false],
+  ["check_query_limits", "query limits: each of the four trips on an in-memory graph and on a lazy local file (plain and Asyncify engines) as a plain message; the page answers afterwards; agent tools + Settings group honour them", 600000, false],
 ];
 async function g2(port) {
   for (const [name, label, timeout, requiresLiveR2] of G2) {

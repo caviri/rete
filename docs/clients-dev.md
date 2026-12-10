@@ -34,7 +34,8 @@ floors, MSRV) never see binding-only changes.
 
 ```
 clients/python/
-  Cargo.toml               # cdylib `_rete`; pyo3 abi3-py39, rete-core, ureq
+  Cargo.toml               # cdylib `_rete`; pyo3 abi3-py39, rete-core, ureq,
+                           # rete-cli (native only: LocalGraph, see below)
   pyproject.toml           # maturin backend; the PyPI version lives HERE
   src/lib.rs               # bindings, mirroring the wasm Graph/RemoteGraph
   src/readers.rs           # Local (pread) / Http (rete-core's) / Py (callback) readers
@@ -54,6 +55,12 @@ Design invariants worth keeping:
   `http` (the CLI's HTTP reader: 16 in flight, coalesced, retried, bounded
   whole-body fallback); `AnyReader` must forward `concurrency()` as well as
   `read_many`, or the planner sees a serial reader.
+- `rete.open_local()` is `rete_cli::LocalGraph` bound as it is (`src/local.rs`),
+  so the CLI, Rust and Python edit one base through one SQLite sidecar. The
+  crate depends on `rete-cli` with `default-features = false` (no jemalloc: an
+  extension must not install a global allocator) and only off emscripten; the
+  Pyodide build never sees rusqlite. That dependency adds about 1.5 MB to the
+  wheel, and `python-test.yml` now also runs on `crates/rete-cli/**`.
 - The engine emits N-Triples tokens (`<iri>`); the pure-Python layer converts
   them to clean values everywhere (`Term`, `schema()`, `graph_names()`,
   searches). Keep new bindings consistent with that.
@@ -164,7 +171,7 @@ JupyterLite, marimo WASM. How it works, all behind
   1. **A dated nightly** (`nightly-2025-06-01`): pyodide-build drives cargo
      with `-Z` emscripten flags — nightly-only, and *newer* nightlies dropped
      `-Z emscripten-wasm-eh` once it became the default. The window is
-     ≥ 1.87 (the workspace MSRV) and pre-removal. Set it via
+     ≥ 1.89 (the workspace MSRV) and pre-removal. Set it via
      `RUSTUP_TOOLCHAIN` — the repo's `rust-toolchain.toml` stable pin
      silently overrides `rustup default` otherwise.
   2. **`build-std`** (`CARGO_UNSTABLE_BUILD_STD=std,panic_abort,panic_unwind`
@@ -372,7 +379,7 @@ into the source tarball:
 2. `LICENSE.note` must list every vendored crate and its license
    (`rextendr::write_license_note()`).
 3. The DESCRIPTION already carries the required
-   `SystemRequirements: Cargo (Rust's package manager), rustc >= 1.87`; keep
+   `SystemRequirements: Cargo (Rust's package manager), rustc >= 1.89`; keep
    the version in sync with the workspace MSRV.
 4. Stage the standalone package first — `scripts/r_cran_prep.sh <dir>
    [--vendor]` embeds a self-contained `rete-core` via `cargo package`

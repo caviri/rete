@@ -126,7 +126,7 @@ fn in_ram_build_records_flags_inputs_counts_and_run() {
     assert_eq!(p["named_graphs"], "quad");
     assert_eq!(p["strict"], false);
     assert_eq!(p["collapse_graphs"], false);
-    assert_eq!(p["quoted_triple_syntax"], "rdf-star");
+    assert_eq!(p["quoted_triple_syntax"], "rdf12");
     assert_eq!(p["label_index"], true);
     assert_eq!(p["text_index"], true);
     assert_eq!(p["card_costs"], true);

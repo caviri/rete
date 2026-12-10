@@ -1,6 +1,6 @@
 Package: rete
 Title: Query Local and Remote 'rete' RDF Graph Files with SPARQL
-Version: 0.7.11
+Version: 0.8.0
 Authors@R:
     person("Carlos", "Vivar Rios", , "carlos.vivarrios@epfl.ch", role = c("aut", "cre"))
 Description: Client for the 'rete' single-file RDF graph format: open a
@@ -16,7 +16,7 @@ URL: https://github.com/caviri/rete, https://caviri.github.io/rete/
 BugReports: https://github.com/caviri/rete/issues
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-SystemRequirements: Cargo (Rust's package manager), rustc >= 1.87
+SystemRequirements: Cargo (Rust's package manager), rustc >= 1.89
 Depends:
     R (>= 4.2)
 Imports:
