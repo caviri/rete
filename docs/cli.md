@@ -471,7 +471,6 @@ the analyser; each needs `--text-index`, and `repyramid` takes them too:
 | `--text-index-exclude <IRI>` | none left out | every predicate's literals but this one's; repeat for several |
 | `--text-index-positions` | off | also store word positions, so a `text:query` phrase is answered without reading literals. Costs 40 to 120% more section size (below) |
 | `--text-index-fold-accents` | off | fold accents when indexing and searching: `Andalucía` is `andalucia`. Recorded in the index, so queries fold the same way. There is no stemming |
-| `--text-index-legacy` | off | write the word index of 0.4.0 to 0.7 (`word → subject ids`, kind 6, or 11 for some predicates) instead, for readers older than 0.8; no BM25 statistics, no property, no positions. Not with the two flags above |
 
 The IRI is a full one, bare or in `<…>`; a prefixed name is refused, because a
 build has no prefix map to expand it with. Include and exclude do not combine: an
@@ -510,7 +509,7 @@ the file covers rather than on how it was built:
   just without the shortcut. (Before 0.4.0 the pushdown also ran inside `GRAPH`
   against a default-graph index, where it returned no rows at all; from 0.3.0
   to 0.4.1 it dropped the rows whose `STR(?o)` matched an IRI.)
-- **A `--text-index-legacy` include/exclude index is stored as section kind 11**, not 6. Readers
+- **An include/exclude word index (0.4 to 0.7) is stored as section kind 11**, not 6. Readers
   older than 0.4.0 do not know kind 11 and see no text index: `rete search
   --contains` says the file has none, and `CONTAINS` scans. That is on purpose.
   Those readers prune `CONTAINS` with whatever text index they find, as if it
@@ -595,7 +594,7 @@ dictionary merge already produces, sorts them externally by `(word, property,
 object)` and merges them; a posting that outgrows 8 MiB goes to disk while it is
 assembled, and the statistics come out of the same sort. The section is
 byte-identical to the in-RAM build's for every scope and option. The rest of this
-paragraph describes the word index, written with `--text-index-legacy`:
+paragraph describes the word index of 0.4 to 0.7:
 `--text-index`, with any scope, works with
 `--memory-budget-mb`, and the TEXT_INDEX section is **byte-identical** to the
 in-RAM build's for the same input. Each chunk writes its literal words with

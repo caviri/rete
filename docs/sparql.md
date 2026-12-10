@@ -528,7 +528,7 @@ This is BM25, the formula Lucene uses, computed from the index's statistics.
 **It is not Lucene's score**: the analyser, the length encoding and the
 statistics differ, so the numbers differ and so can the order of near-ties. Scores
 are comparable only within one query: do not compare them across queries or
-files. On a file built with `--text-index-legacy` (the word index of 0.4 to 0.7)
+files. On a file built before 0.8 (the word index of 0.4 to 0.7)
 the score has no length normalisation and counts subjects, as before.
 
 With `?score` bound, rows come best first (ties by subject), and a limit keeps
@@ -566,7 +566,7 @@ queried word (two for a property run past the first 4 KiB of its posting), the
 `(property, object)` tiles of the subjects it returns, and, for a phrase with no
 stored positions, the candidate literals. Query limits (`--max-rows-held`,
 `--max-fetch-mb`, `--timeout-s`) apply to every step. A file whose index is the
-word index (built before 0.8, or with `--text-index-legacy`) answers as it
+word index (a file built before 0.8) answers as it
 did: candidate subjects from the posting lists, then verification by reading
 their literals.
 

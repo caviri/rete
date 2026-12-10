@@ -193,6 +193,7 @@ enum Command {
         /// scores without length normalisation. Requires `--text-index`.
         #[arg(
             long = "text-index-legacy",
+            hide = true,
             requires = "text_index",
             conflicts_with_all = ["text_index_positions", "text_index_fold_accents"]
         )]
@@ -1098,6 +1099,7 @@ enum Command {
         /// scores without length normalisation. Requires `--text-index`.
         #[arg(
             long = "text-index-legacy",
+            hide = true,
             requires = "text_index",
             conflicts_with_all = ["text_index_positions", "text_index_fold_accents"]
         )]
