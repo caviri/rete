@@ -676,7 +676,7 @@ that happened to match.</p>
 <tr><td><code>release.yml</code> / <code>checksums, SBOM, attestations, and GitHub release</code></td><td>uploads the archives, WASM bundle, extensions, <code>SHA256SUMS</code> and SBOM with <code>--clobber</code>, then publishes the draft</td></tr>
 <tr><td><code>release.yml</code> / <code>protected crates.io publishing</code></td><td>runs in the <code>crates-io</code> environment (<code>v*</code> tags only, no reviewer), re-runs the <code>cargo audit</code>/<code>cargo deny</code> gate, publishes through trusted publishing, and attaches the receipt</td></tr>
 <tr><td><code>python-client-publish.yml</code></td><td>tests the binding, builds the four native wheels (<code>python-wheels.yml</code>), the two Pyodide wheels and the sdist, then publishes them to PyPI in the <code>pypi</code> environment (<code>v*</code> tags only); its <code>Pyodide wheels into the GitHub release</code> job waits (up to 20 min) for the draft, like the File Explorer builders, and uploads the two Pyodide wheels plus the legacy-tagged copy for Pyodide 0.29</td></tr>
-<tr><td><code>js-client-publish.yml</code></td><td>builds the wasm engine, tests and packs <code>rete-graph</code>, runs <code>npm publish --dry-run</code>, then publishes that tarball with provenance in the <code>npm</code> environment (<code>v*</code> tags only)</td></tr>
+<tr><td><code>js-client-publish.yml</code></td><td>builds the wasm engine, tests and packs <code>rete-graph</code>, builds and tests <code>rete-graph-comunica</code> on that tarball and packs it, runs <code>npm publish --dry-run</code> on both, then publishes them with provenance in the <code>npm</code> environment (<code>v*</code> tags only), <code>rete-graph</code> first; <code>rete-graph-comunica</code> only once the repository variable <code>NPM_PUBLISH_COMUNICA</code> is <code>true</code> (see below)</td></tr>
 <tr><td><code>docker-publish.yml</code></td><td>builds <code>rete-server</code> (on the two Linux wheels it builds from the tagged commit; the build fails unless the image carries rete-graph X.Y.Z), <code>rete-cli</code> and <code>rete-dev</code> for amd64 and arm64, and pushes them to ghcr.io as <code>X.Y.Z</code>, <code>X.Y</code> and <code>latest</code></td></tr>
 </tbody></table>
 <p>None of them waits for another, except the File Explorer builders and the
@@ -851,7 +851,7 @@ hold no secrets, and every registry trusts a workflow identity instead
 <table><thead><tr><th>registry</th><th>workflow / job</th><th>environment</th><th>how it authenticates</th></tr></thead><tbody>
 <tr><td>crates.io</td><td><code>release.yml</code> / <code>protected crates.io publishing</code></td><td><code>crates-io</code> (<code>v*</code> tags only)</td><td><code>rust-lang/crates-io-auth-action</code> trades OIDC for a short-lived token, revoked after the job</td></tr>
 <tr><td>PyPI</td><td><code>python-client-publish.yml</code> / <code>publish to PyPI</code></td><td><code>pypi</code> (<code>v*</code> tags only)</td><td><code>uv publish --trusted-publishing always</code> (no attestations uploaded)</td></tr>
-<tr><td>npm</td><td><code>js-client-publish.yml</code> / <code>publish to npm</code></td><td><code>npm</code> (<code>v*</code> tags only)</td><td>the npm CLI (≥ 11.5.1) trades OIDC for a short-lived token; <code>--provenance</code> signs the build</td></tr>
+<tr><td>npm</td><td><code>js-client-publish.yml</code> / <code>publish to npm</code> (<code>rete-graph</code>, <code>rete-graph-comunica</code>)</td><td><code>npm</code> (<code>v*</code> tags only)</td><td>the npm CLI (≥ 11.5.1) trades OIDC for a short-lived token; <code>--provenance</code> signs the build</td></tr>
 </tbody></table>
 <p>None of the three environments has a required reviewer: the tag is the
 approval. What guards them is the tag-only deployment policy, the short-lived
@@ -865,6 +865,15 @@ the <em>calling</em> workflow's filename, which would be <code>release.yml</code
 publishes only the tarball the <code>build</code> job tested, and only for a pushed <code>v*</code>
 tag; a <code>workflow_dispatch</code> run is a dry run
 (<a href="clients-dev.html#releasing-to-npm">details</a>).</p>
+<p>Each npm package has its own trusted-publisher entry, and npm saves one only
+for a package that exists. <code>rete-graph-comunica</code> therefore needs one setup
+before a tag can publish it: publish its first version by hand from a
+2FA-enabled login (<code>npm publish</code> of the tarball the <code>build</code> job uploads as
+<code>npm-tarball-comunica</code>), add its trusted publisher (GitHub Actions, <code>caviri</code> /
+<code>rete</code>, workflow <code>js-client-publish.yml</code>, environment <code>npm</code>), then set the
+repository variable <code>NPM_PUBLISH_COMUNICA</code> to <code>true</code>. Until then the
+workflow builds, tests and dry-runs it on every tag and skips its publish.
+This is how <code>rete-graph</code> started: 0.1.0 was published by hand.</p>
 <p>npm is phasing out granular tokens that bypass 2FA: they lost account and
 package-management actions in July 2026, and from January 2027 they can only
 stage a publish for a maintainer to approve. That is the notice
