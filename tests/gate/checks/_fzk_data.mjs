@@ -1,6 +1,6 @@
-// Routing of the three FZK-Haus data sets that change with the page (services, weather, land), shared by the check_building*.mjs checks. All three are published
-// (services 2026-12-07, weather 2026-11-29, land 2026-12-07); the folders below route a version that is not.
-//   FZK_SYSTEMS_DIR  folder holding fzk-haus-systems-2026-12-07.json|.rete   (answers the two services URLs)
+// Routing of the three FZK-Haus data sets that change with the page (services, weather, land), shared by the check_building*.mjs checks. The page asks for
+// services 2026-12-09, weather 2026-11-29 and land 2026-12-07; the folders below route a version that is not published (the services 2026-12-09 file is local until it is uploaded).
+//   FZK_SYSTEMS_DIR  folder holding fzk-haus-systems-2026-12-09.json|.rete   (answers the two services URLs)
 //   FZK_WEATHER_DIR  folder holding fzk-haus-weather-2026-11-29.json|.rete   (answers the two weather URLs)
 //   FZK_LAND_DIR     folder holding fzk-haus-land-2026-12-07.json|.rete        (answers the two land URLs: terrain, covers, soils, plants, roots, growth, phenology, the garden)
 // A variable that is not set leaves the live R2 address alone (what CI does).
@@ -8,7 +8,7 @@
 // the page then runs as the plain house viewer.
 import { readFile } from "node:fs/promises";
 
-export const SYSTEMS_NAME = "fzk-haus-systems-2026-12-07";
+export const SYSTEMS_NAME = "fzk-haus-systems-2026-12-09";
 export const WEATHER_NAME = "fzk-haus-weather-2026-11-29";
 export const LAND_NAME = "fzk-haus-land-2026-12-07";
 export const SYSTEMS_DIR = process.env.FZK_SYSTEMS_DIR || "";

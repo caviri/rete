@@ -1,0 +1,1204 @@
+# The analysis vocabulary of the FZK-Haus viewer: finite element models and runs of structure and heat conduction, their loads, materials, results, assumptions and the equations they use.
+# Namespace an: https://w3id.org/rete/cad/analysis#   Instances of this house: ax: https://w3id.org/rete/cad/fzk-haus/an/   Equations: eqn: https://w3id.org/rete/cad/equations/
+# Reused as they are (checked): ifcOWL IFC4 ADD2 TC1 (only as rdfs:subClassOf targets of project classes and as values of an:actionType, an:actionSource, an:groupType, an:memberType:
+# the project classes are simplified views aligned to ifcOWL by subclass, not ifcOWL instance data), BOT, QUDT, PROV-O, SOSA, OPM, SIO. Nothing established covers a finite element
+# model, mesh, element formulation, boundary condition, result field or override: those are project terms. The layers of the services graph are NOT redefined here: a wall is read
+# from sys:Layer (https://w3id.org/rete/cad/sys#Layer) with sys:layerOrder, sys:layerMaterial and sys:thicknessM, a material from sys:Material.
+# Edit this file directly. Built into fea/analysis.rete by fea/build.sh and checked by tests/gate/checks/check_building_fea_static.mjs.
+@prefix an: <https://w3id.org/rete/cad/analysis#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+@prefix quantitykind: <http://qudt.org/vocab/quantitykind/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix sosa: <http://www.w3.org/ns/sosa/> .
+@prefix opm: <https://w3id.org/opm#> .
+@prefix sio: <http://semanticscience.org/resource/> .
+@prefix bot: <https://w3id.org/bot#> .
+@prefix ifc: <https://standards.buildingsmart.org/IFC/DEV/IFC4/ADD2_TC1/OWL#> .
+
+<https://w3id.org/rete/cad/analysis#> a owl:Ontology ;
+  dcterms:title "Analysis vocabulary of the FZK-Haus viewer"@en , "Vocabulario de análisis del visor FZK-Haus"@es , "Analyse-Vokabular des FZK-Haus-Viewers"@de ;
+  dcterms:description "Terms for finite element analyses of a building (structural frames and plates, two-dimensional heat conduction), their runs, results, assumptions and equations, aligned to ifcOWL, BOT, QUDT, PROV-O, SOSA and OPM by subclass."@en ,
+    "Términos para análisis de elementos finitos de un edificio (barras y placas estructurales, conducción de calor bidimensional), sus ejecuciones, resultados, hipótesis y ecuaciones, alineados con ifcOWL, BOT, QUDT, PROV-O, SOSA y OPM por subclase."@es ,
+    "Begriffe für Finite-Elemente-Analysen eines Gebäudes (Tragwerksstäbe und -platten, zweidimensionale Wärmeleitung), ihre Läufe, Ergebnisse, Annahmen und Gleichungen, per Unterklasse an ifcOWL, BOT, QUDT, PROV-O, SOSA und OPM angelehnt."@de ;
+  dcterms:created "2026-12-07"^^xsd:date ;
+  dcterms:license <https://creativecommons.org/publicdomain/zero/1.0/> ;
+  owl:versionInfo "0.1.0" .
+
+# ---------- Models, runs, results ----------
+
+an:AnalysisModel a owl:Class ;
+  rdfs:label "Analysis model"@en , "Modelo de análisis"@es , "Analysemodell"@de ;
+  rdfs:comment "The input of one analysis: what is idealised, with which materials, loads and boundary conditions. A simulation model, not the building."@en , "La entrada de un análisis: qué se idealiza, con qué materiales, cargas y condiciones de contorno. Un modelo de simulación, no el edificio."@es , "Die Eingabe einer Analyse: was idealisiert wird, mit welchen Baustoffen, Lasten und Randbedingungen. Ein Simulationsmodell, nicht das Gebäude."@de ;
+  rdfs:subClassOf prov:Entity ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:StructuralModel a owl:Class ;
+  rdfs:label "Structural model"@en , "Modelo estructural"@es , "Tragwerksmodell"@de ;
+  rdfs:comment "A finite element model of the load-bearing structure: frames, plates, springs and loads. Aligned to ifcOWL by subclass; it is a simplified view, not ifcOWL instance data."@en , "Un modelo de elementos finitos de la estructura portante: barras, placas, muelles y cargas. Alineado con ifcOWL por subclase; es una vista simplificada, no datos de instancia de ifcOWL."@es , "Ein Finite-Elemente-Modell des Tragwerks: Stäbe, Platten, Federn und Lasten. Per Unterklasse an ifcOWL angelehnt; eine vereinfachte Sicht, keine ifcOWL-Instanzdaten."@de ;
+  rdfs:subClassOf an:AnalysisModel , ifc:IfcStructuralAnalysisModel ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:HeatConductionModel a owl:Class ;
+  rdfs:label "Heat conduction model"@en , "Modelo de conducción de calor"@es , "Wärmeleitungsmodell"@de ;
+  rdfs:comment "A steady two-dimensional heat conduction model of a cut through a junction (thermal bridge)."@en , "Un modelo estacionario de conducción de calor bidimensional de un corte por una unión (puente térmico)."@es , "Ein stationäres zweidimensionales Wärmeleitungsmodell eines Schnitts durch einen Anschluss (Wärmebrücke)."@de ;
+  rdfs:subClassOf an:AnalysisModel ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:WindModel a owl:Class ;
+  rdfs:label "Wind model"@en , "Modelo de viento"@es , "Windmodell"@de ;
+  rdfs:comment "A model of the wind around the house. Its terms are owned by the wind analysis."@en , "Un modelo del viento alrededor de la casa. Sus términos pertenecen al análisis de viento."@es , "Ein Modell des Windes um das Haus. Seine Begriffe gehören zur Windanalyse."@de ;
+  rdfs:subClassOf an:AnalysisModel ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Run a owl:Class ;
+  rdfs:label "Run"@en , "Ejecución"@es , "Lauf"@de ;
+  rdfs:comment "One execution of a solver on a model: when, with which solver and input, and whether it could be verified."@en , "Una ejecución de un solucionador sobre un modelo: cuándo, con qué solucionador y entrada, y si se pudo verificar."@es , "Eine Ausführung eines Lösers auf einem Modell: wann, mit welchem Löser und welcher Eingabe, und ob sie verifiziert werden konnte."@de ;
+  rdfs:subClassOf prov:Activity ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Result a owl:Class ;
+  rdfs:label "Result"@en , "Resultado"@es , "Ergebnis"@de ;
+  rdfs:comment "One computed value of a run, about one member, section or station. An observation of the simulated model, never a measurement."@en , "Un valor calculado de una ejecución, sobre una pieza, sección o punto. Una observación del modelo simulado, nunca una medición."@es , "Ein berechneter Wert eines Laufs, zu einem Bauteil, Schnitt oder Punkt. Eine Beobachtung des simulierten Modells, nie eine Messung."@de ;
+  rdfs:subClassOf sosa:Observation ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:ResultProperty a owl:Class ;
+  rdfs:label "Result property"@en , "Propiedad de resultado"@es , "Ergebnisgröße"@de ;
+  rdfs:comment "A quantity a result reports (deflection, bending moment, U-value ...), with its quantity kind and default unit."@en , "Una magnitud que un resultado indica (flecha, momento flector, valor U ...), con su tipo de magnitud y su unidad por defecto."@es , "Eine Größe, die ein Ergebnis angibt (Durchbiegung, Biegemoment, U-Wert ...), mit Größenart und Standardeinheit."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Reaction a owl:Class ;
+  rdfs:label "Reaction"@en , "Reacción"@es , "Auflagerreaktion"@de ;
+  rdfs:comment "A result that is the force a support, spring or bearing takes. Aligned to ifcOWL IfcStructuralPointReaction only in spirit: it is a project class."@en , "Un resultado que es la fuerza que toma un apoyo, muelle o rótula."@es , "Ein Ergebnis, das die Kraft ist, die ein Auflager, eine Feder oder ein Gelenk aufnimmt."@de ;
+  rdfs:subClassOf an:Result ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Override a owl:Class ;
+  rdfs:label "Override"@en , "Valor cambiado"@es , "Überschriebener Wert"@de ;
+  rdfs:comment "A value the person changed from its default. The run uses it and the default stays on record."@en , "Un valor que la persona cambió respecto al valor por defecto. La ejecución lo usa y el valor por defecto queda registrado."@es , "Ein Wert, den die Person gegenüber dem Standardwert geändert hat. Der Lauf verwendet ihn, der Standardwert bleibt festgehalten."@de ;
+  rdfs:subClassOf prov:Entity , opm:CurrentPropertyState ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Parameter a owl:Class ;
+  rdfs:label "Parameter"@en , "Parámetro"@es , "Parameter"@de ;
+  rdfs:comment "An input of a model that is not a material property: mesh size, soil modulus, an option, a load value, a combination factor, a boundary temperature."@en , "Una entrada de un modelo que no es una propiedad de material: tamaño de malla, módulo del terreno, una opción, un valor de carga, un coeficiente de combinación, una temperatura de contorno."@es , "Eine Eingabe eines Modells, die keine Baustoffeigenschaft ist: Netzweite, Bettungsmodul, eine Option, ein Lastwert, ein Kombinationsbeiwert, eine Randtemperatur."@de ;
+  rdfs:subClassOf prov:Entity ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Assumption a owl:Class ;
+  rdfs:label "Assumption"@en , "Hipótesis"@es , "Annahme"@de ;
+  rdfs:comment "Something the model takes to be true without data, with a weight for how much it matters."@en , "Algo que el modelo da por cierto sin datos, con un peso según su importancia."@es , "Etwas, das das Modell ohne Daten als wahr annimmt, mit einem Gewicht für seine Bedeutung."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Origin a owl:Class ;
+  rdfs:label "Origin of a value"@en , "Origen de un valor"@es , "Herkunft eines Wertes"@de ;
+  rdfs:comment "Where a number comes from: the data, a standard class table, a typical value or an assumption."@en , "De dónde viene un número: los datos, una tabla normativa, un valor típico o una hipótesis."@es , "Woher eine Zahl stammt: die Daten, eine Normtabelle, ein typischer Wert oder eine Annahme."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:FromData a an:Origin ;
+  rdfs:label "From the data"@en , "De los datos"@es , "Aus den Daten"@de ;
+  rdfs:comment "The value or class is stated in the project data."@en , "El valor o la clase figura en los datos del proyecto."@es , "Der Wert oder die Klasse steht in den Projektdaten."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:StandardClassValue a an:Origin ;
+  rdfs:label "Standard class value"@en , "Valor de clase normativa"@es , "Normklassenwert"@de ;
+  rdfs:comment "The tabulated value of a named class in a named standard (dcterms:source says which)."@en , "El valor tabulado de una clase nombrada en una norma nombrada (dcterms:source dice cuál)."@es , "Der tabellierte Wert einer benannten Klasse in einer benannten Norm (dcterms:source nennt sie)."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:TypicalValue a an:Origin ;
+  rdfs:label "Typical value"@en , "Valor típico"@es , "Typischer Wert"@de ;
+  rdfs:comment "A typical order of magnitude from textbooks, with no citation."@en , "Un orden de magnitud típico de libros de texto, sin cita."@es , "Eine typische Größenordnung aus Lehrbüchern, ohne Quellenangabe."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:AssumedValue a an:Origin ;
+  rdfs:label "Assumed value"@en , "Valor supuesto"@es , "Angenommener Wert"@de ;
+  rdfs:comment "An assumption of this page, with no citation."@en , "Una hipótesis de esta página, sin cita."@es , "Eine Annahme dieser Seite, ohne Quellenangabe."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:solver a owl:DatatypeProperty ;
+  rdfs:label "solver"@en , "solucionador"@es , "Löser"@de ;
+  rdfs:comment "The name of the solver, as text."@en , "El nombre del solucionador, como texto."@es , "Der Name des Lösers als Text."@de ;
+  rdfs:domain an:Run ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:solverVersion a owl:DatatypeProperty ;
+  rdfs:label "solver version"@en , "versión del solucionador"@es , "Löserversion"@de ;
+  rdfs:comment "The version of the solver, as text."@en , "La versión del solucionador, como texto."@es , "Die Version des Lösers als Text."@de ;
+  rdfs:domain an:Run ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:inputHash a owl:DatatypeProperty ;
+  rdfs:label "input hash"@en , "huella de la entrada"@es , "Eingabe-Hash"@de ;
+  rdfs:comment "A hash of everything the run read, so two runs with the same hash had the same input."@en , "Una huella de todo lo que leyó la ejecución; dos ejecuciones con la misma huella tuvieron la misma entrada."@es , "Ein Hash von allem, was der Lauf gelesen hat; zwei Läufe mit gleichem Hash hatten dieselbe Eingabe."@de ;
+  rdfs:domain an:Run ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:status a owl:DatatypeProperty ;
+  rdfs:label "status"@en , "estado"@es , "Status"@de ;
+  rdfs:comment "Whether the run could be verified: \"verified\", \"unverified\" or \"failed\"."@en , "Si la ejecución se pudo verificar: \"verified\", \"unverified\" o \"failed\"."@es , "Ob der Lauf verifiziert werden konnte: \"verified\", \"unverified\" oder \"failed\"."@de ;
+  rdfs:domain an:Run ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:residual a owl:DatatypeProperty ;
+  rdfs:label "residual"@en , "residuo"@es , "Residuum"@de ;
+  rdfs:comment "The relative residual of the linear system, norm(f - K u) / norm(f)."@en , "El residuo relativo del sistema lineal, norm(f - K u) / norm(f)."@es , "Das relative Residuum des linearen Systems, norm(f - K u) / norm(f)."@de ;
+  rdfs:domain an:Run ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:equilibriumError a owl:DatatypeProperty ;
+  rdfs:label "equilibrium error"@en , "error de equilibrio"@es , "Gleichgewichtsfehler"@de ;
+  rdfs:comment "The largest relative difference between the applied loads and the reactions, forces and moments separately."@en , "La mayor diferencia relativa entre las cargas aplicadas y las reacciones, fuerzas y momentos por separado."@es , "Die größte relative Differenz zwischen äußeren Lasten und Auflagerreaktionen, Kräfte und Momente getrennt."@de ;
+  rdfs:domain an:Run ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:positiveDefinite a owl:DatatypeProperty ;
+  rdfs:label "positive definite"@en , "definida positiva"@es , "positiv definit"@de ;
+  rdfs:comment "True when the stiffness (or conduction) matrix was positive definite, so the model is stable."@en , "Verdadero cuando la matriz de rigidez (o de conducción) era definida positiva, es decir, el modelo es estable."@es , "Wahr, wenn die Steifigkeits- (oder Leitfähigkeits-)Matrix positiv definit war, das Modell also stabil ist."@de ;
+  rdfs:domain an:Run ;
+  rdfs:range xsd:boolean ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:tolerance a owl:DatatypeProperty ;
+  rdfs:label "tolerance"@en , "tolerancia"@es , "Toleranz"@de ;
+  rdfs:comment "The limit a check of the run is compared with."@en , "El límite con el que se compara una comprobación de la ejecución."@es , "Die Grenze, mit der eine Prüfung des Laufs verglichen wird."@de ;
+  rdfs:domain an:Run ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:dofCount a owl:DatatypeProperty ;
+  rdfs:label "degrees of freedom"@en , "grados de libertad"@es , "Freiheitsgrade"@de ;
+  rdfs:comment "The number of unknowns of the system."@en , "El número de incógnitas del sistema."@es , "Die Anzahl der Unbekannten des Systems."@de ;
+  rdfs:domain an:Run ;
+  rdfs:range xsd:integer ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:solveMilliseconds a owl:DatatypeProperty ;
+  rdfs:label "solve time (ms)"@en , "tiempo de resolución (ms)"@es , "Rechenzeit (ms)"@de ;
+  rdfs:comment "The time the solver took, in milliseconds."@en , "El tiempo que tardó el solucionador, en milisegundos."@es , "Die Zeit des Lösers in Millisekunden."@de ;
+  rdfs:domain an:Run ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:ofModel a owl:ObjectProperty ;
+  rdfs:label "of model"@en , "del modelo"@es , "des Modells"@de ;
+  rdfs:comment "The model a run solved or a mesh belongs to."@en , "El modelo que resolvió una ejecución o al que pertenece una malla."@es , "Das Modell, das ein Lauf gelöst hat oder zu dem ein Netz gehört."@de ;
+  rdfs:range an:AnalysisModel ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:ofCase a owl:ObjectProperty ;
+  rdfs:label "of case"@en , "del caso"@es , "des Lastfalls"@de ;
+  rdfs:comment "The load case or combination a result or a combination term is about."@en , "El caso de carga o combinación a que se refiere un resultado o un término de combinación."@es , "Der Lastfall oder die Kombination, auf die sich ein Ergebnis oder ein Kombinationsglied bezieht."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:byEquation a owl:ObjectProperty ;
+  rdfs:label "by equation"@en , "por la ecuación"@es , "durch Gleichung"@de ;
+  rdfs:comment "The equation that produced a result."@en , "La ecuación que produjo un resultado."@es , "Die Gleichung, die ein Ergebnis erzeugt hat."@de ;
+  rdfs:domain an:Result ;
+  rdfs:range an:Equation ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:atPoint a owl:DatatypeProperty ;
+  rdfs:label "at point"@en , "en el punto"@es , "am Punkt"@de ;
+  rdfs:comment "The place of a result, as WKT text (a POINT in metres, house axes)."@en , "El lugar de un resultado, como texto WKT (un POINT en metros, ejes de la casa)."@es , "Der Ort eines Ergebnisses als WKT-Text (ein POINT in Metern, Hausachsen)."@de ;
+  rdfs:domain an:Result ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:atStation a owl:DatatypeProperty ;
+  rdfs:label "at station"@en , "en la sección"@es , "an der Stelle"@de ;
+  rdfs:comment "The distance along a member, in metres from its first node."@en , "La distancia a lo largo de una pieza, en metros desde su primer nodo."@es , "Der Abstand entlang eines Bauteils in Metern ab seinem ersten Knoten."@de ;
+  rdfs:domain an:Result ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:ofInput a owl:ObjectProperty ;
+  rdfs:label "of input"@en , "de la entrada"@es , "der Eingabe"@de ;
+  rdfs:comment "The input (parameter or property value) an override changes."@en , "La entrada (parámetro o valor de propiedad) que cambia un valor cambiado."@es , "Die Eingabe (Parameter oder Eigenschaftswert), die ein überschriebener Wert ändert."@de ;
+  rdfs:domain an:Override ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:defaultValue a owl:DatatypeProperty ;
+  rdfs:label "default value"@en , "valor por defecto"@es , "Standardwert"@de ;
+  rdfs:comment "The value an input has when nobody changes it."@en , "El valor de una entrada cuando nadie lo cambia."@es , "Der Wert einer Eingabe, wenn ihn niemand ändert."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:value a owl:DatatypeProperty ;
+  rdfs:label "value"@en , "valor"@es , "Wert"@de ;
+  rdfs:comment "A number or text value of an input, an override or a symbol. The unit is in qudt:unit or in the symbol."@en , "Un valor numérico o de texto de una entrada, un valor cambiado o un símbolo. La unidad está en qudt:unit o en el símbolo."@es , "Ein Zahlen- oder Textwert einer Eingabe, eines überschriebenen Wertes oder eines Symbols. Die Einheit steht in qudt:unit oder im Symbol."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:weight a owl:DatatypeProperty ;
+  rdfs:label "weight"@en , "peso"@es , "Gewicht"@de ;
+  rdfs:comment "How much an assumption matters: \"low\", \"medium\" or \"high\"."@en , "Cuánto importa una hipótesis: \"low\", \"medium\" o \"high\"."@es , "Wie stark eine Annahme ins Gewicht fällt: \"low\", \"medium\" oder \"high\"."@de ;
+  rdfs:domain an:Assumption ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:hasAssumption a owl:ObjectProperty ;
+  rdfs:label "has assumption"@en , "tiene la hipótesis"@es , "hat Annahme"@de ;
+  rdfs:comment "Links a model, member or result to an assumption it depends on."@en , "Une un modelo, pieza o resultado con una hipótesis de la que depende."@es , "Verbindet ein Modell, Bauteil oder Ergebnis mit einer Annahme, von der es abhängt."@de ;
+  rdfs:range an:Assumption ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:simulated a owl:DatatypeProperty ;
+  rdfs:label "simulated"@en , "simulado"@es , "simuliert"@de ;
+  rdfs:comment "True on everything a model computed: it is not a measurement."@en , "Verdadero en todo lo que calculó un modelo: no es una medición."@es , "Wahr bei allem, was ein Modell berechnet hat: keine Messung."@de ;
+  rdfs:range xsd:boolean ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:idealises a owl:ObjectProperty ;
+  rdfs:label "idealises"@en , "idealiza"@es , "idealisiert"@de ;
+  rdfs:comment "The building element(s) an analysis entity stands for: a bot:Element, an IFC element IRI of the house graph or a node IRI of the services graph."@en , "El o los elementos del edificio que representa una entidad del análisis: un bot:Element, un IRI de elemento IFC del grafo de la casa o un IRI de nodo del grafo de servicios."@es , "Das oder die Bauteile, für die eine Analyseentität steht: ein bot:Element, eine IFC-Element-IRI des Hausgraphen oder eine Knoten-IRI des Dienstegraphen."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:hasMember a owl:ObjectProperty ;
+  rdfs:label "has member"@en , "tiene la pieza"@es , "hat Bauteil"@de ;
+  rdfs:comment "Links a model or group to a member, support or section it contains."@en , "Une un modelo o grupo con una pieza, apoyo o sección que contiene."@es , "Verbindet ein Modell oder eine Gruppe mit einem enthaltenen Bauteil, Auflager oder Schnitt."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:notModelled a owl:DatatypeProperty ;
+  rdfs:label "not modelled"@en , "no modelado"@es , "nicht modelliert"@de ;
+  rdfs:comment "A thing the model leaves out, said in words. Use an:reason on the same node for why."@en , "Algo que el modelo deja fuera, dicho con palabras. Use an:reason en el mismo nodo para el porqué."@es , "Etwas, das das Modell weglässt, in Worten. Mit an:reason am selben Knoten die Begründung."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:reason a owl:DatatypeProperty ;
+  rdfs:label "reason"@en , "motivo"@es , "Grund"@de ;
+  rdfs:comment "Why something is not modelled, assumed or refused, in text."@en , "Por qué algo no se modela, se supone o se rechaza, en texto."@es , "Warum etwas nicht modelliert, angenommen oder abgelehnt wird, als Text."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+
+# ---------- Structure ----------
+
+an:CurveMember a owl:Class ;
+  rdfs:label "Curve member"@en , "Pieza lineal"@es , "Stabelement"@de ;
+  rdfs:comment "A beam, column, rafter, ring beam or brace idealised as a line with a section. Simplified view aligned to ifcOWL by subclass."@en , "Una viga, pilar, cabio, zuncho o arriostramiento idealizado como una línea con una sección. Vista simplificada alineada con ifcOWL por subclase."@es , "Ein Balken, Stütze, Sparren, Ringanker oder eine Aussteifung als Linie mit Querschnitt. Vereinfachte Sicht, per Unterklasse an ifcOWL angelehnt."@de ;
+  rdfs:subClassOf ifc:IfcStructuralCurveMember ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:SurfaceMember a owl:Class ;
+  rdfs:label "Surface member"@en , "Pieza superficial"@es , "Flächenelement"@de ;
+  rdfs:comment "A slab, floor plate or wall idealised as a plate with a thickness."@en , "Una losa, forjado o muro idealizado como una placa con un espesor."@es , "Eine Decke, Bodenplatte oder Wand als Platte mit Dicke."@de ;
+  rdfs:subClassOf ifc:IfcStructuralSurfaceMember ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:LineSupport a owl:Class ;
+  rdfs:label "Line support"@en , "Apoyo lineal"@es , "Linienlager"@de ;
+  rdfs:comment "A wall idealised as a row of vertical springs along its length."@en , "Un muro idealizado como una fila de muelles verticales a lo largo de su longitud."@es , "Eine Wand als Reihe vertikaler Federn entlang ihrer Länge."@de ;
+  rdfs:subClassOf ifc:IfcStructuralCurveConnection ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:PointConnection a owl:Class ;
+  rdfs:label "Point connection"@en , "Conexión puntual"@es , "Punktlager"@de ;
+  rdfs:comment "A pinned bearing at a point (three translational springs)."@en , "Un apoyo articulado en un punto (tres muelles de traslación)."@es , "Ein gelenkiges Auflager in einem Punkt (drei Translationsfedern)."@de ;
+  rdfs:subClassOf ifc:IfcStructuralPointConnection ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:ElasticBed a owl:Class ;
+  rdfs:label "Elastic bed"@en , "Lecho elástico"@es , "Elastische Bettung"@de ;
+  rdfs:comment "A bed of independent springs under a plate: the ground (Winkler) or an insulation board."@en , "Un lecho de muelles independientes bajo una placa: el terreno (Winkler) o una plancha aislante."@es , "Eine Bettung aus unabhängigen Federn unter einer Platte: der Baugrund (Winkler) oder eine Dämmplatte."@de ;
+  rdfs:subClassOf ifc:IfcStructuralItem ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Section a owl:Class ;
+  rdfs:label "Section"@en , "Sección"@es , "Querschnitt"@de ;
+  rdfs:comment "The cross section of a curve member: dimensions and the properties derived from them."@en , "La sección transversal de una pieza lineal: dimensiones y propiedades derivadas."@es , "Der Querschnitt eines Stabelements: Maße und daraus abgeleitete Kennwerte."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:width a owl:DatatypeProperty ;
+  rdfs:label "width"@en , "ancho"@es , "Breite"@de ;
+  rdfs:comment "Section width b in metres."@en , "Ancho b de la sección en metros."@es , "Querschnittsbreite b in Metern."@de ;
+  rdfs:domain an:Section ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:depth a owl:DatatypeProperty ;
+  rdfs:label "depth"@en , "canto"@es , "Höhe"@de ;
+  rdfs:comment "Section depth h in metres."@en , "Canto h de la sección en metros."@es , "Querschnittshöhe h in Metern."@de ;
+  rdfs:domain an:Section ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:thickness a owl:DatatypeProperty ;
+  rdfs:label "thickness"@en , "espesor"@es , "Dicke"@de ;
+  rdfs:comment "Thickness of a plate in metres."@en , "Espesor de una placa en metros."@es , "Dicke einer Platte in Metern."@de ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:area a owl:DatatypeProperty ;
+  rdfs:label "area"@en , "área"@es , "Fläche"@de ;
+  rdfs:comment "Cross section area A in square metres."@en , "Área A de la sección en metros cuadrados."@es , "Querschnittsfläche A in Quadratmetern."@de ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:secondMomentStrong a owl:DatatypeProperty ;
+  rdfs:label "second moment, strong axis"@en , "momento de inercia, eje fuerte"@es , "Flächenträgheitsmoment, starke Achse"@de ;
+  rdfs:comment "Second moment of area about the strong axis, in m4."@en , "Momento de inercia respecto al eje fuerte, en m4."@es , "Flächenträgheitsmoment um die starke Achse in m4."@de ;
+  rdfs:domain an:Section ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:secondMomentWeak a owl:DatatypeProperty ;
+  rdfs:label "second moment, weak axis"@en , "momento de inercia, eje débil"@es , "Flächenträgheitsmoment, schwache Achse"@de ;
+  rdfs:comment "Second moment of area about the weak axis, in m4."@en , "Momento de inercia respecto al eje débil, en m4."@es , "Flächenträgheitsmoment um die schwache Achse in m4."@de ;
+  rdfs:domain an:Section ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:sectionModulus a owl:DatatypeProperty ;
+  rdfs:label "section modulus"@en , "módulo resistente"@es , "Widerstandsmoment"@de ;
+  rdfs:comment "Elastic section modulus about the strong axis, in m3."@en , "Módulo resistente elástico respecto al eje fuerte, en m3."@es , "Elastisches Widerstandsmoment um die starke Achse in m3."@de ;
+  rdfs:domain an:Section ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:hasSection a owl:ObjectProperty ;
+  rdfs:label "has section"@en , "tiene la sección"@es , "hat Querschnitt"@de ;
+  rdfs:comment "The section of a curve member."@en , "La sección de una pieza lineal."@es , "Der Querschnitt eines Stabelements."@de ;
+  rdfs:domain an:CurveMember ;
+  rdfs:range an:Section ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:hasMaterial a owl:ObjectProperty ;
+  rdfs:label "has material"@en , "tiene el material"@es , "hat Baustoff"@de ;
+  rdfs:comment "The material of the services graph (sys:Material) a member is made of."@en , "El material del grafo de servicios (sys:Material) del que está hecha una pieza."@es , "Der Baustoff des Dienstegraphen (sys:Material), aus dem ein Bauteil besteht."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:materialClass a owl:ObjectProperty ;
+  rdfs:label "material class"@en , "clase de material"@es , "Baustoffklasse"@de ;
+  rdfs:comment "The material class (an:MaterialClass) the analysis takes the member to have."@en , "La clase de material (an:MaterialClass) que el análisis supone en la pieza."@es , "Die Baustoffklasse (an:MaterialClass), die die Analyse für das Bauteil annimmt."@de ;
+  rdfs:range an:MaterialClass ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:usesPropertyValue a owl:ObjectProperty ;
+  rdfs:label "uses property value"@en , "usa el valor de propiedad"@es , "verwendet Eigenschaftswert"@de ;
+  rdfs:comment "The property value a member or an equation symbol took its number from."@en , "El valor de propiedad del que una pieza o un símbolo de ecuación tomó su número."@es , "Der Eigenschaftswert, dem ein Bauteil oder ein Gleichungssymbol seine Zahl entnommen hat."@de ;
+  rdfs:range an:PropertyValue ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:length a owl:DatatypeProperty ;
+  rdfs:label "length"@en , "longitud"@es , "Länge"@de ;
+  rdfs:comment "Length of a member in metres."@en , "Longitud de una pieza en metros."@es , "Länge eines Bauteils in Metern."@de ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:memberType a owl:ObjectProperty ;
+  rdfs:label "member type"@en , "tipo de pieza"@es , "Bauteilart"@de ;
+  rdfs:comment "How a member is joined: an ifcOWL individual such as ifc:RIGID_JOINED_MEMBER or ifc:PIN_JOINED_MEMBER, or how a plate acts (ifc:BENDING_ELEMENT, ifc:MEMBRANE_ELEMENT, ifc:SHELL)."@en , "Cómo se une una pieza: un individuo de ifcOWL como ifc:RIGID_JOINED_MEMBER o ifc:PIN_JOINED_MEMBER, o cómo trabaja una placa (ifc:BENDING_ELEMENT, ifc:MEMBRANE_ELEMENT, ifc:SHELL)."@es , "Wie ein Bauteil angeschlossen ist: ein ifcOWL-Individuum wie ifc:RIGID_JOINED_MEMBER oder ifc:PIN_JOINED_MEMBER, oder wie eine Platte wirkt (ifc:BENDING_ELEMENT, ifc:MEMBRANE_ELEMENT, ifc:SHELL)."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:role a owl:DatatypeProperty ;
+  rdfs:label "role"@en , "función"@es , "Rolle"@de ;
+  rdfs:comment "The role of a member in the structure (text such as \"rafter\"), or of an equation symbol: input, output, constant, parameter or index."@en , "La función de una pieza en la estructura (texto como \"cabio\"), o de un símbolo de ecuación: input, output, constant, parameter o index."@es , "Die Rolle eines Bauteils im Tragwerk (Text wie \"Sparren\") oder eines Gleichungssymbols: input, output, constant, parameter oder index."@de ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:LoadCase a owl:Class ;
+  rdfs:label "Load case"@en , "Caso de carga"@es , "Lastfall"@de ;
+  rdfs:comment "One kind of action solved alone: dead load, imposed load, snow, wind."@en , "Un tipo de acción resuelto solo: peso propio, sobrecarga de uso, nieve, viento."@es , "Eine Einwirkungsart, einzeln gelöst: Eigengewicht, Nutzlast, Schnee, Wind."@de ;
+  rdfs:subClassOf ifc:IfcStructuralLoadCase ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:LoadCombination a owl:Class ;
+  rdfs:label "Load combination"@en , "Combinación de cargas"@es , "Lastkombination"@de ;
+  rdfs:comment "A sum of load cases, each times a factor."@en , "Una suma de casos de carga, cada uno por un coeficiente."@es , "Eine Summe von Lastfällen, jeweils mit einem Faktor."@de ;
+  rdfs:subClassOf ifc:IfcStructuralLoadGroup ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:CombinationTerm a owl:Class ;
+  rdfs:label "Combination term"@en , "Término de combinación"@es , "Kombinationsglied"@de ;
+  rdfs:comment "One load case with its factor inside a combination."@en , "Un caso de carga con su coeficiente dentro de una combinación."@es , "Ein Lastfall mit seinem Faktor in einer Kombination."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:hasTerm a owl:ObjectProperty ;
+  rdfs:label "has term"@en , "tiene el término"@es , "hat Glied"@de ;
+  rdfs:comment "A term of a load combination."@en , "Un término de una combinación de cargas."@es , "Ein Glied einer Lastkombination."@de ;
+  rdfs:domain an:LoadCombination ;
+  rdfs:range an:CombinationTerm ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:factor a owl:DatatypeProperty ;
+  rdfs:label "factor"@en , "coeficiente"@es , "Faktor"@de ;
+  rdfs:comment "The factor a load case is multiplied by in a combination."@en , "El coeficiente por el que se multiplica un caso de carga en una combinación."@es , "Der Faktor, mit dem ein Lastfall in einer Kombination multipliziert wird."@de ;
+  rdfs:domain an:CombinationTerm ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Load a owl:Class ;
+  rdfs:label "Load"@en , "Carga"@es , "Last"@de ;
+  rdfs:comment "A load with a numeric value and a unit (qudt:numericValue, qudt:unit), on an entity, in a case."@en , "Una carga con un valor numérico y una unidad (qudt:numericValue, qudt:unit), sobre una entidad, en un caso."@es , "Eine Last mit Zahlenwert und Einheit (qudt:numericValue, qudt:unit), auf einer Entität, in einem Fall."@de ;
+  rdfs:subClassOf qudt:QuantityValue ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:LineLoad a owl:Class ;
+  rdfs:label "Line load"@en , "Carga lineal"@es , "Linienlast"@de ;
+  rdfs:comment "A force per length on a curve member."@en , "Una fuerza por longitud sobre una pieza lineal."@es , "Eine Kraft je Länge auf ein Stabelement."@de ;
+  rdfs:subClassOf an:Load , ifc:IfcStructuralCurveAction ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:AreaLoad a owl:Class ;
+  rdfs:label "Area load"@en , "Carga superficial"@es , "Flächenlast"@de ;
+  rdfs:comment "A force per area on a surface member."@en , "Una fuerza por área sobre una pieza superficial."@es , "Eine Kraft je Fläche auf ein Flächenelement."@de ;
+  rdfs:subClassOf an:Load , ifc:IfcStructuralSurfaceAction ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:PointLoad a owl:Class ;
+  rdfs:label "Point load"@en , "Carga puntual"@es , "Punktlast"@de ;
+  rdfs:comment "A single force at a node or a point of a member."@en , "Una fuerza única en un nodo o un punto de una pieza."@es , "Eine Einzelkraft an einem Knoten oder einem Punkt eines Bauteils."@de ;
+  rdfs:subClassOf an:Load ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:SelfWeight a owl:Class ;
+  rdfs:label "Self weight"@en , "Peso propio"@es , "Eigengewicht"@de ;
+  rdfs:comment "The weight of a member itself: density times volume times gravity."@en , "El peso de la propia pieza: densidad por volumen por gravedad."@es , "Das Gewicht des Bauteils selbst: Dichte mal Volumen mal Erdbeschleunigung."@de ;
+  rdfs:subClassOf an:Load ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:onEntity a owl:ObjectProperty ;
+  rdfs:label "on entity"@en , "sobre la entidad"@es , "auf Entität"@de ;
+  rdfs:comment "The member, support or section a load acts on."@en , "La pieza, apoyo o sección sobre la que actúa una carga."@es , "Das Bauteil, Auflager oder der Schnitt, auf den eine Last wirkt."@de ;
+  rdfs:domain an:Load ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:inCase a owl:ObjectProperty ;
+  rdfs:label "in case"@en , "en el caso"@es , "im Fall"@de ;
+  rdfs:comment "The load case a load belongs to."@en , "El caso de carga al que pertenece una carga."@es , "Der Lastfall, zu dem eine Last gehört."@de ;
+  rdfs:domain an:Load ;
+  rdfs:range an:LoadCase ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:actionType a owl:ObjectProperty ;
+  rdfs:label "action type"@en , "tipo de acción"@es , "Einwirkungsart"@de ;
+  rdfs:comment "Permanent or variable, as an ifcOWL individual (ifc:PERMANENT_G, ifc:VARIABLE_Q)."@en , "Permanente o variable, como un individuo de ifcOWL (ifc:PERMANENT_G, ifc:VARIABLE_Q)."@es , "Ständig oder veränderlich, als ifcOWL-Individuum (ifc:PERMANENT_G, ifc:VARIABLE_Q)."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:actionSource a owl:ObjectProperty ;
+  rdfs:label "action source"@en , "origen de la acción"@es , "Einwirkungsquelle"@de ;
+  rdfs:comment "What causes the action, as an ifcOWL individual (ifc:DEAD_LOAD_G, ifc:LIVE_LOAD_Q, ifc:SNOW_S, ifc:WIND_W)."@en , "Qué causa la acción, como un individuo de ifcOWL (ifc:DEAD_LOAD_G, ifc:LIVE_LOAD_Q, ifc:SNOW_S, ifc:WIND_W)."@es , "Was die Einwirkung verursacht, als ifcOWL-Individuum (ifc:DEAD_LOAD_G, ifc:LIVE_LOAD_Q, ifc:SNOW_S, ifc:WIND_W)."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:groupType a owl:ObjectProperty ;
+  rdfs:label "group type"@en , "tipo de grupo"@es , "Gruppenart"@de ;
+  rdfs:comment "Whether a load group is a case, a combination or a group, as an ifcOWL individual (ifc:LOAD_CASE, ifc:LOAD_COMBINATION, ifc:LOAD_GROUP)."@en , "Si un grupo de cargas es un caso, una combinación o un grupo, como individuo de ifcOWL (ifc:LOAD_CASE, ifc:LOAD_COMBINATION, ifc:LOAD_GROUP)."@es , "Ob eine Lastgruppe ein Fall, eine Kombination oder eine Gruppe ist, als ifcOWL-Individuum (ifc:LOAD_CASE, ifc:LOAD_COMBINATION, ifc:LOAD_GROUP)."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:justification a owl:DatatypeProperty ;
+  rdfs:label "justification"@en , "justificación"@es , "Begründung"@de ;
+  rdfs:comment "Why a value was chosen, in text with a language tag."@en , "Por qué se eligió un valor, en texto con etiqueta de idioma."@es , "Warum ein Wert gewählt wurde, als Text mit Sprachkennzeichen."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:origin a owl:ObjectProperty ;
+  rdfs:label "origin"@en , "origen"@es , "Herkunft"@de ;
+  rdfs:comment "Where a number comes from: one of the an:Origin individuals."@en , "De dónde viene un número: uno de los individuos de an:Origin."@es , "Woher eine Zahl stammt: eines der Individuen von an:Origin."@de ;
+  rdfs:range an:Origin ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Mesh a owl:Class ;
+  rdfs:label "Mesh"@en , "Malla"@es , "Netz"@de ;
+  rdfs:comment "The division of a model into elements: counts, size and quality."@en , "La división de un modelo en elementos: cantidades, tamaño y calidad."@es , "Die Einteilung eines Modells in Elemente: Anzahlen, Größe und Güte."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:hasMesh a owl:ObjectProperty ;
+  rdfs:label "has mesh"@en , "tiene la malla"@es , "hat Netz"@de ;
+  rdfs:comment "The mesh of a model."@en , "La malla de un modelo."@es , "Das Netz eines Modells."@de ;
+  rdfs:domain an:AnalysisModel ;
+  rdfs:range an:Mesh ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:elementFormulation a owl:ObjectProperty ;
+  rdfs:label "element formulation"@en , "formulación del elemento"@es , "Elementansatz"@de ;
+  rdfs:comment "The element formulation a mesh uses."@en , "La formulación de elemento que usa una malla."@es , "Der Elementansatz, den ein Netz verwendet."@de ;
+  rdfs:domain an:Mesh ;
+  rdfs:range an:ElementFormulation ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:elementCount a owl:DatatypeProperty ;
+  rdfs:label "element count"@en , "número de elementos"@es , "Elementanzahl"@de ;
+  rdfs:comment "The number of elements of a mesh."@en , "El número de elementos de una malla."@es , "Die Anzahl der Elemente eines Netzes."@de ;
+  rdfs:domain an:Mesh ;
+  rdfs:range xsd:integer ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:nodeCount a owl:DatatypeProperty ;
+  rdfs:label "node count"@en , "número de nodos"@es , "Knotenanzahl"@de ;
+  rdfs:comment "The number of nodes of a mesh."@en , "El número de nodos de una malla."@es , "Die Anzahl der Knoten eines Netzes."@de ;
+  rdfs:domain an:Mesh ;
+  rdfs:range xsd:integer ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:meshSize a owl:DatatypeProperty ;
+  rdfs:label "mesh size"@en , "tamaño de malla"@es , "Netzweite"@de ;
+  rdfs:comment "The target element size in metres."@en , "El tamaño objetivo del elemento en metros."@es , "Die Ziel-Elementgröße in Metern."@de ;
+  rdfs:domain an:Mesh ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:maxAspectRatio a owl:DatatypeProperty ;
+  rdfs:label "largest aspect ratio"@en , "mayor relación de aspecto"@es , "größtes Seitenverhältnis"@de ;
+  rdfs:comment "The largest ratio of the longer to the shorter side of an element."@en , "La mayor relación entre el lado más largo y el más corto de un elemento."@es , "Das größte Verhältnis der längeren zur kürzeren Seite eines Elements."@de ;
+  rdfs:domain an:Mesh ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:ElementFormulation a owl:Class ;
+  rdfs:label "Element formulation"@en , "Formulación de elemento"@es , "Elementansatz"@de ;
+  rdfs:comment "The mathematical form of a finite element: its unknowns, shape functions and the equations it is built from."@en , "La forma matemática de un elemento finito: sus incógnitas, funciones de forma y las ecuaciones de que se construye."@es , "Die mathematische Form eines finiten Elements: Unbekannte, Ansatzfunktionen und die Gleichungen, aus denen es entsteht."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:usesEquation a owl:ObjectProperty ;
+  rdfs:label "uses equation"@en , "usa la ecuación"@es , "verwendet Gleichung"@de ;
+  rdfs:comment "An equation an element formulation or a solver step is built from."@en , "Una ecuación de la que se construye una formulación de elemento o un paso del solucionador."@es , "Eine Gleichung, aus der ein Elementansatz oder ein Löserschritt aufgebaut ist."@de ;
+  rdfs:range an:Equation ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Frame3DTimoshenko a an:ElementFormulation ;
+  rdfs:label "3D frame element, Timoshenko"@en , "Elemento de barra 3D, Timoshenko"@es , "3D-Stabelement, Timoshenko"@de ;
+  rdfs:comment "Two nodes, six degrees of freedom each, bending with shear deformation, St Venant torsion, end releases (fea/frame3d.js)."@en , "Dos nodos, seis grados de libertad cada uno, flexión con deformación por cortante, torsión de Saint Venant, articulaciones en los extremos (fea/frame3d.js)."@es , "Zwei Knoten, je sechs Freiheitsgrade, Biegung mit Schubverformung, St.-Venant-Torsion, Endgelenke (fea/frame3d.js)."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:ShellMITC4 a an:ElementFormulation ;
+  rdfs:label "MITC4 shell"@en , "Lámina MITC4"@es , "MITC4-Schale"@de ;
+  rdfs:comment "Four-node flat shell: Reissner-Mindlin plate with MITC4 shear and a membrane with incompatible modes (fea/shell.js)."@en , "Lámina plana de cuatro nodos: placa de Reissner-Mindlin con cortante MITC4 y membrana con modos incompatibles (fea/shell.js)."@es , "Flache Vierknotenschale: Reissner-Mindlin-Platte mit MITC4-Schub und Membran mit inkompatiblen Moden (fea/shell.js)."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:AxialSpring a an:ElementFormulation ;
+  rdfs:label "Axial spring / Winkler bed"@en , "Muelle axial / lecho de Winkler"@es , "Axialfeder / Winkler-Bettung"@de ;
+  rdfs:comment "A linear spring between two nodes or a node and the ground; many of them make a Winkler bed or a wall line support (fea/fem.js)."@en , "Un muelle lineal entre dos nodos o entre un nodo y el terreno; muchos forman un lecho de Winkler o un apoyo lineal de muro (fea/fem.js)."@es , "Eine lineare Feder zwischen zwei Knoten oder einem Knoten und dem Baugrund; viele bilden eine Winkler-Bettung oder ein Wandlinienlager (fea/fem.js)."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:ConductionQ4 a an:ElementFormulation ;
+  rdfs:label "Bilinear Q4 conduction element"@en , "Elemento de conducción Q4 bilineal"@es , "Bilineares Q4-Wärmeleitungselement"@de ;
+  rdfs:comment "A bilinear rectangle with one temperature per corner, exact for a rectangle (fea/heat2d.js)."@en , "Un rectángulo bilineal con una temperatura por esquina, exacto para un rectángulo (fea/heat2d.js)."@es , "Ein bilineares Rechteck mit einer Temperatur je Ecke, für ein Rechteck exakt (fea/heat2d.js)."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+
+# ---------- Heat conduction ----------
+
+an:Section2D a owl:Class ;
+  rdfs:label "Section 2D"@en , "Corte 2D"@es , "Schnitt 2D"@de ;
+  rdfs:comment "A plane cut through a junction of building elements, the domain of a heat conduction model. It joins elements, so it resembles a bot:Interface, but a bot:Interface is the surface two elements share; this is a model domain, so it is only related by comment."@en , "Un corte plano por una unión de elementos del edificio, el dominio de un modelo de conducción de calor. Une elementos, por lo que recuerda a bot:Interface, pero bot:Interface es la superficie que comparten dos elementos; esto es un dominio de modelo, por eso solo se relaciona en el comentario."@es , "Ein ebener Schnitt durch einen Anschluss von Bauteilen, das Gebiet eines Wärmeleitungsmodells. Er verbindet Bauteile und ähnelt daher bot:Interface; bot:Interface ist aber die gemeinsame Fläche zweier Bauteile, dies hier ist ein Modellgebiet, daher nur im Kommentar verwandt."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:cutsElement a owl:ObjectProperty ;
+  rdfs:label "cuts element"@en , "corta el elemento"@es , "schneidet Bauteil"@de ;
+  rdfs:comment "A building element (IFC or services graph) a 2D section passes through."@en , "Un elemento del edificio (IFC o grafo de servicios) que atraviesa un corte 2D."@es , "Ein Bauteil (IFC oder Dienstegraph), das ein 2D-Schnitt durchquert."@de ;
+  rdfs:domain an:Section2D ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:atPlane a owl:DatatypeProperty ;
+  rdfs:label "at plane"@en , "en el plano"@es , "in der Ebene"@de ;
+  rdfs:comment "The plane of a 2D section as text (WKT line or \"x=2.4 m\")."@en , "El plano de un corte 2D como texto (línea WKT o \"x=2,4 m\")."@es , "Die Ebene eines 2D-Schnitts als Text (WKT-Linie oder \"x=2,4 m\")."@de ;
+  rdfs:domain an:Section2D ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:BoundaryCondition a owl:Class ;
+  rdfs:label "Boundary condition"@en , "Condición de contorno"@es , "Randbedingung"@de ;
+  rdfs:comment "What holds on an edge of a heat conduction section: a film to air at a temperature, a fixed temperature, or no heat flow."@en , "Lo que rige en un borde de un corte de conducción de calor: una película con aire a una temperatura, una temperatura fija o ningún flujo de calor."@es , "Was an einem Rand eines Wärmeleitungsschnitts gilt: ein Übergang zur Luft bei einer Temperatur, eine feste Temperatur oder kein Wärmestrom."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:hasBoundary a owl:ObjectProperty ;
+  rdfs:label "has boundary"@en , "tiene el contorno"@es , "hat Rand"@de ;
+  rdfs:comment "A boundary condition of a section or model."@en , "Una condición de contorno de un corte o modelo."@es , "Eine Randbedingung eines Schnitts oder Modells."@de ;
+  rdfs:range an:BoundaryCondition ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:hasCoefficient a owl:ObjectProperty ;
+  rdfs:label "has coefficient"@en , "tiene el coeficiente"@es , "hat Beiwert"@de ;
+  rdfs:comment "The surface resistance (an:BoundaryCoefficient) a film boundary uses. Used in place of a property named an:surfaceResistance, which is a material property here."@en , "La resistencia superficial (an:BoundaryCoefficient) que usa un contorno con película. Se usa en lugar de una propiedad llamada an:surfaceResistance, que aquí es una propiedad de material."@es , "Der Wärmeübergangswiderstand (an:BoundaryCoefficient), den ein Rand mit Übergang verwendet. Anstelle einer Eigenschaft namens an:surfaceResistance, die hier eine Baustoffeigenschaft ist."@de ;
+  rdfs:domain an:BoundaryCondition ;
+  rdfs:range an:BoundaryCoefficient ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:temperature a owl:DatatypeProperty ;
+  rdfs:label "temperature"@en , "temperatura"@es , "Temperatur"@de ;
+  rdfs:comment "The temperature of a boundary or an input, in degrees Celsius."@en , "La temperatura de un contorno o una entrada, en grados Celsius."@es , "Die Temperatur eines Randes oder einer Eingabe in Grad Celsius."@de ;
+  rdfs:range xsd:decimal ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:boundaryKind a owl:DatatypeProperty ;
+  rdfs:label "boundary kind"@en , "tipo de contorno"@es , "Randart"@de ;
+  rdfs:comment "The kind of boundary: \"robin\" (film), \"dirichlet\" (fixed temperature) or \"adiabatic\" (no flow)."@en , "El tipo de contorno: \"robin\" (película), \"dirichlet\" (temperatura fija) o \"adiabatic\" (sin flujo)."@es , "Die Art des Randes: \"robin\" (Übergang), \"dirichlet\" (feste Temperatur) oder \"adiabatic\" (kein Strom)."@de ;
+  rdfs:domain an:BoundaryCondition ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+
+# ---------- Materials ----------
+
+an:MaterialClass a owl:Class ;
+  rdfs:label "Material class"@en , "Clase de material"@es , "Baustoffklasse"@de ;
+  rdfs:comment "A named class of a material (a timber strength class, a concrete class, a steel grade) with its property values."@en , "Una clase nombrada de un material (clase resistente de madera, clase de hormigón, calidad de acero) con sus valores de propiedad."@es , "Eine benannte Klasse eines Baustoffs (Festigkeitsklasse Holz, Betonklasse, Stahlsorte) mit ihren Eigenschaftswerten."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:PropertyValue a owl:Class ;
+  rdfs:label "Property value"@en , "Valor de propiedad"@es , "Eigenschaftswert"@de ;
+  rdfs:comment "The value of one property of a material class, with unit, quantity kind and origin."@en , "El valor de una propiedad de una clase de material, con unidad, tipo de magnitud y origen."@es , "Der Wert einer Eigenschaft einer Baustoffklasse, mit Einheit, Größenart und Herkunft."@de ;
+  rdfs:subClassOf qudt:QuantityValue ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:BoundaryCoefficient a owl:Class ;
+  rdfs:label "Boundary coefficient"@en , "Coeficiente de contorno"@es , "Randbeiwert"@de ;
+  rdfs:comment "A surface film resistance used at the edge of a heat conduction section."@en , "Una resistencia superficial de película usada en el borde de un corte de conducción de calor."@es , "Ein Wärmeübergangswiderstand am Rand eines Wärmeleitungsschnitts."@de ;
+  rdfs:subClassOf an:PropertyValue ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:MaterialProperty a owl:Class ;
+  rdfs:label "Material property"@en , "Propiedad de material"@es , "Baustoffeigenschaft"@de ;
+  rdfs:comment "A property of a material that an analysis needs (Young's modulus, strength, subgrade modulus, surface resistance)."@en , "Una propiedad de un material que necesita un análisis (módulo de Young, resistencia, módulo de balasto, resistencia superficial)."@es , "Eine Baustoffeigenschaft, die eine Analyse braucht (Elastizitätsmodul, Festigkeit, Bettungsmodul, Wärmeübergangswiderstand)."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:assumedClass a owl:ObjectProperty ;
+  rdfs:label "assumed class"@en , "clase supuesta"@es , "angenommene Klasse"@de ;
+  rdfs:comment "The class the analysis takes a material of the data to be."@en , "La clase que el análisis supone para un material de los datos."@es , "Die Klasse, die die Analyse für einen Baustoff der Daten annimmt."@de ;
+  rdfs:range an:MaterialClass ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:alternativeClass a owl:ObjectProperty ;
+  rdfs:label "alternative class"@en , "clase alternativa"@es , "alternative Klasse"@de ;
+  rdfs:comment "Another class the person may choose instead of the assumed one."@en , "Otra clase que la persona puede elegir en lugar de la supuesta."@es , "Eine andere Klasse, die die Person statt der angenommenen wählen kann."@de ;
+  rdfs:range an:MaterialClass ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:classOrigin a owl:ObjectProperty ;
+  rdfs:label "class origin"@en , "origen de la clase"@es , "Herkunft der Klasse"@de ;
+  rdfs:comment "Whether the data names the class (an:FromData) or the analysis assumes it."@en , "Si los datos nombran la clase (an:FromData) o la supone el análisis."@es , "Ob die Daten die Klasse nennen (an:FromData) oder die Analyse sie annimmt."@de ;
+  rdfs:range an:Origin ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:classReason a owl:DatatypeProperty ;
+  rdfs:label "class reason"@en , "motivo de la clase"@es , "Begründung der Klasse"@de ;
+  rdfs:comment "Why the class was assumed, in words."@en , "Por qué se supuso la clase, con palabras."@es , "Warum die Klasse angenommen wurde, in Worten."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:family a owl:DatatypeProperty ;
+  rdfs:label "family"@en , "familia"@es , "Familie"@de ;
+  rdfs:comment "The family of a material class as text, such as \"softwood, strength graded\"."@en , "La familia de una clase de material como texto, por ejemplo \"madera de conífera clasificada\"."@es , "Die Familie einer Baustoffklasse als Text, etwa \"Nadelholz, sortiert\"."@de ;
+  rdfs:domain an:MaterialClass ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:simplification a owl:DatatypeProperty ;
+  rdfs:label "simplification"@en , "simplificación"@es , "Vereinfachung"@de ;
+  rdfs:comment "What the model simplifies about the material, in words."@en , "Qué simplifica el modelo del material, con palabras."@es , "Was das Modell am Baustoff vereinfacht, in Worten."@de ;
+  rdfs:domain an:MaterialClass ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:hasPropertyValue a owl:ObjectProperty ;
+  rdfs:label "has property value"@en , "tiene el valor de propiedad"@es , "hat Eigenschaftswert"@de ;
+  rdfs:comment "A property value of a material class."@en , "Un valor de propiedad de una clase de material."@es , "Ein Eigenschaftswert einer Baustoffklasse."@de ;
+  rdfs:domain an:MaterialClass ;
+  rdfs:range an:PropertyValue ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:property a owl:ObjectProperty ;
+  rdfs:label "property"@en , "propiedad"@es , "Eigenschaft"@de ;
+  rdfs:comment "Which material property a property value is."@en , "Qué propiedad de material es un valor de propiedad."@es , "Welche Baustoffeigenschaft ein Eigenschaftswert ist."@de ;
+  rdfs:domain an:PropertyValue ;
+  rdfs:range an:MaterialProperty ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:strengthKind a owl:DatatypeProperty ;
+  rdfs:label "strength kind"@en , "tipo de resistencia"@es , "Festigkeitsart"@de ;
+  rdfs:comment "For a characteristic strength: \"bending\", \"compression\" or \"yield\"."@en , "Para una resistencia característica: \"bending\", \"compression\" o \"yield\"."@es , "Bei einer charakteristischen Festigkeit: \"bending\", \"compression\" oder \"yield\"."@de ;
+  rdfs:domain an:PropertyValue ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:note a owl:DatatypeProperty ;
+  rdfs:label "note"@en , "nota"@es , "Anmerkung"@de ;
+  rdfs:comment "A short remark on a value, in words."@en , "Una observación corta sobre un valor, con palabras."@es , "Eine kurze Anmerkung zu einem Wert, in Worten."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:youngsModulus a an:MaterialProperty ;
+  rdfs:label "Young's modulus"@en , "Módulo de Young"@es , "Elastizitätsmodul"@de ;
+  rdfs:comment "The stiffness along the main direction (along the grain for timber)."@en , "La rigidez en la dirección principal (a lo largo de la fibra en la madera)."@es , "Die Steifigkeit in Hauptrichtung (bei Holz in Faserrichtung)."@de ;
+  qudt:hasQuantityKind quantitykind:ModulusOfElasticity ;
+  qudt:unit unit:MegaPA ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:youngsModulusAcross a an:MaterialProperty ;
+  rdfs:label "Young's modulus across the grain"@en , "Módulo de Young perpendicular a la fibra"@es , "Elastizitätsmodul quer zur Faser"@de ;
+  rdfs:comment "The stiffness across the grain of timber. Listed to show the orthotropy; no element uses it."@en , "La rigidez perpendicular a la fibra de la madera. Se indica para mostrar la ortotropía; ningún elemento la usa."@es , "Die Steifigkeit quer zur Faser von Holz. Zur Darstellung der Orthotropie aufgeführt; kein Element verwendet sie."@de ;
+  qudt:hasQuantityKind quantitykind:ModulusOfElasticity ;
+  qudt:unit unit:MegaPA ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:shearModulus a an:MaterialProperty ;
+  rdfs:label "Shear modulus"@en , "Módulo de cortante"@es , "Schubmodul"@de ;
+  rdfs:comment "The shear stiffness G."@en , "La rigidez a cortante G."@es , "Die Schubsteifigkeit G."@de ;
+  qudt:hasQuantityKind quantitykind:ShearModulus ;
+  qudt:unit unit:MegaPA ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:poissonRatio a an:MaterialProperty ;
+  rdfs:label "Poisson's ratio"@en , "Coeficiente de Poisson"@es , "Querdehnzahl"@de ;
+  rdfs:comment "The ratio of lateral to axial strain."@en , "La relación entre la deformación lateral y la axial."@es , "Das Verhältnis von Quer- zu Längsdehnung."@de ;
+  qudt:hasQuantityKind quantitykind:PoissonRatio ;
+  qudt:unit unit:UNITLESS ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:characteristicStrength a an:MaterialProperty ;
+  rdfs:label "Characteristic strength"@en , "Resistencia característica"@es , "Charakteristische Festigkeit"@de ;
+  rdfs:comment "The strength used for the ratio stress over strength; an:strengthKind says which one."@en , "La resistencia usada para la relación tensión / resistencia; an:strengthKind dice cuál."@es , "Die Festigkeit für das Verhältnis Spannung zu Festigkeit; an:strengthKind sagt welche."@de ;
+  qudt:hasQuantityKind quantitykind:Stress ;
+  qudt:unit unit:MegaPA ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:compressiveStrength a an:MaterialProperty ;
+  rdfs:label "Compressive strength"@en , "Resistencia a compresión"@es , "Druckfestigkeit"@de ;
+  rdfs:comment "The characteristic compressive strength."@en , "La resistencia característica a compresión."@es , "Die charakteristische Druckfestigkeit."@de ;
+  qudt:hasQuantityKind quantitykind:Stress ;
+  qudt:unit unit:MegaPA ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:tensileStrength a an:MaterialProperty ;
+  rdfs:label "Tensile strength"@en , "Resistencia a tracción"@es , "Zugfestigkeit"@de ;
+  rdfs:comment "The tensile strength (for concrete the mean value, which only indicates cracking)."@en , "La resistencia a tracción (en hormigón el valor medio, que solo indica fisuración)."@es , "Die Zugfestigkeit (bei Beton der Mittelwert, der nur auf Rissbildung hinweist)."@de ;
+  qudt:hasQuantityKind quantitykind:Stress ;
+  qudt:unit unit:MegaPA ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:shearStrength a an:MaterialProperty ;
+  rdfs:label "Shear strength"@en , "Resistencia a cortante"@es , "Schubfestigkeit"@de ;
+  rdfs:comment "The characteristic shear strength."@en , "La resistencia característica a cortante."@es , "Die charakteristische Schubfestigkeit."@de ;
+  qudt:hasQuantityKind quantitykind:ShearStress ;
+  qudt:unit unit:MegaPA ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:stiffnessFactor a an:MaterialProperty ;
+  rdfs:label "Stiffness factor"@en , "Factor de rigidez"@es , "Steifigkeitsbeiwert"@de ;
+  rdfs:comment "A factor on the stiffness; 1 is the gross section, below 1 imitates cracking as a what-if."@en , "Un factor sobre la rigidez; 1 es la sección bruta, menos de 1 imita la fisuración como hipótesis."@es , "Ein Faktor auf die Steifigkeit; 1 ist der Bruttoquerschnitt, kleiner als 1 ahmt Rissbildung als Variante nach."@de ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:subgradeModulus a an:MaterialProperty ;
+  rdfs:label "Subgrade modulus"@en , "Módulo de balasto"@es , "Bettungsmodul"@de ;
+  rdfs:comment "The pressure per settlement of a soil bed (Winkler)."@en , "La presión por asiento de un lecho de terreno (Winkler)."@es , "Der Druck je Setzung einer Baugrundbettung (Winkler)."@de ;
+  qudt:hasQuantityKind an:SubgradeModulus ;
+  qudt:unit unit:KiloN-PER-M3 ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:surfaceResistance a an:MaterialProperty ;
+  rdfs:label "Surface resistance"@en , "Resistencia superficial"@es , "Wärmeübergangswiderstand"@de ;
+  rdfs:comment "The resistance of the air film at a surface."@en , "La resistencia de la película de aire en una superficie."@es , "Der Widerstand der Luftschicht an einer Oberfläche."@de ;
+  qudt:hasQuantityKind quantitykind:ThermalInsulance ;
+  qudt:unit unit:M2-K-PER-W ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+
+# ---------- Result properties ----------
+
+an:maxDeflection a an:ResultProperty ;
+  rdfs:label "Largest deflection"@en , "Flecha máxima"@es , "Größte Durchbiegung"@de ;
+  rdfs:comment "The largest displacement of the structure (length of the translation vector)."@en , "El mayor desplazamiento de la estructura (módulo del vector de traslación)."@es , "Die größte Verschiebung des Tragwerks (Betrag des Verschiebungsvektors)."@de ;
+  qudt:hasQuantityKind quantitykind:Displacement ;
+  qudt:unit unit:MilliM ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:relativeDeflection a an:ResultProperty ;
+  rdfs:label "Deflection relative to the chord"@en , "Flecha relativa a la cuerda"@es , "Durchbiegung bezogen auf die Sehne"@de ;
+  rdfs:comment "A deflection divided by the span, as a ratio."@en , "Una flecha dividida por la luz, como relación."@es , "Eine Durchbiegung geteilt durch die Stützweite, als Verhältnis."@de ;
+  qudt:hasQuantityKind quantitykind:DimensionlessRatio ;
+  qudt:unit unit:UNITLESS ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:axialForce a an:ResultProperty ;
+  rdfs:label "Axial force N"@en , "Esfuerzo axil N"@es , "Normalkraft N"@de ;
+  rdfs:comment "The axial force in a member, tension positive."@en , "El esfuerzo axil en una pieza, tracción positiva."@es , "Die Normalkraft in einem Bauteil, Zug positiv."@de ;
+  qudt:hasQuantityKind quantitykind:Force ;
+  qudt:unit unit:KiloN ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:shearForce a an:ResultProperty ;
+  rdfs:label "Shear force V"@en , "Esfuerzo cortante V"@es , "Querkraft V"@de ;
+  rdfs:comment "The shear force in a member."@en , "El esfuerzo cortante en una pieza."@es , "Die Querkraft in einem Bauteil."@de ;
+  qudt:hasQuantityKind quantitykind:Force ;
+  qudt:unit unit:KiloN ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:bendingMoment a an:ResultProperty ;
+  rdfs:label "Bending moment M"@en , "Momento flector M"@es , "Biegemoment M"@de ;
+  rdfs:comment "The bending moment in a member."@en , "El momento flector en una pieza."@es , "Das Biegemoment in einem Bauteil."@de ;
+  qudt:hasQuantityKind quantitykind:BendingMomentOfForce ;
+  qudt:unit unit:KiloN-M ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:plateMoment a an:ResultProperty ;
+  rdfs:label "Plate bending moment m (per length)"@en , "Momento flector de placa m (por longitud)"@es , "Plattenmoment m (je Länge)"@de ;
+  rdfs:comment "The bending moment of a plate per metre of width."@en , "El momento flector de una placa por metro de ancho."@es , "Das Biegemoment einer Platte je Meter Breite."@de ;
+  qudt:hasQuantityKind an:MomentPerLength ;
+  qudt:unit unit:KiloN-M-PER-M ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:normalStress a an:ResultProperty ;
+  rdfs:label "Normal stress"@en , "Tensión normal"@es , "Normalspannung"@de ;
+  rdfs:comment "The normal stress, axial plus bending."@en , "La tensión normal, axil más flexión."@es , "Die Normalspannung, Normalkraft plus Biegung."@de ;
+  qudt:hasQuantityKind quantitykind:NormalStress ;
+  qudt:unit unit:MegaPA ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:shearStress a an:ResultProperty ;
+  rdfs:label "Shear stress"@en , "Tensión tangencial"@es , "Schubspannung"@de ;
+  rdfs:comment "The shear stress, 1.5 V / A for a rectangle."@en , "La tensión tangencial, 1,5 V / A para un rectángulo."@es , "Die Schubspannung, 1,5 V / A beim Rechteck."@de ;
+  qudt:hasQuantityKind quantitykind:ShearStress ;
+  qudt:unit unit:MegaPA ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:utilisation a an:ResultProperty ;
+  rdfs:label "Utilisation"@en , "Aprovechamiento"@es , "Ausnutzung"@de ;
+  rdfs:comment "A stress divided by a characteristic strength. An indicator of the model, not a code check."@en , "Una tensión dividida por una resistencia característica. Un indicador del modelo, no una comprobación normativa."@es , "Eine Spannung geteilt durch eine charakteristische Festigkeit. Ein Indikator des Modells, kein Normnachweis."@de ;
+  qudt:hasQuantityKind an:Utilisation ;
+  qudt:unit unit:UNITLESS ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:crackingIndicator a an:ResultProperty ;
+  rdfs:label "Cracking indicator"@en , "Indicador de fisuración"@es , "Rissindikator"@de ;
+  rdfs:comment "The tensile bending stress of the uncracked section divided by the mean tensile strength; above 1 cracking is likely."@en , "La tensión de tracción por flexión de la sección sin fisurar dividida por la resistencia media a tracción; por encima de 1 la fisuración es probable."@es , "Die Biegezugspannung des ungerissenen Querschnitts geteilt durch die mittlere Zugfestigkeit; über 1 ist Rissbildung wahrscheinlich."@de ;
+  qudt:hasQuantityKind an:Utilisation ;
+  qudt:unit unit:UNITLESS ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:reactionForce a an:ResultProperty ;
+  rdfs:label "Reaction force"@en , "Fuerza de reacción"@es , "Auflagerkraft"@de ;
+  rdfs:comment "The force a support, spring or bearing takes."@en , "La fuerza que toma un apoyo, muelle o rótula."@es , "Die Kraft, die ein Auflager, eine Feder oder ein Gelenk aufnimmt."@de ;
+  qudt:hasQuantityKind quantitykind:Force ;
+  qudt:unit unit:KiloN ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:bedPressure a an:ResultProperty ;
+  rdfs:label "Bed pressure"@en , "Presión sobre el lecho"@es , "Bettungsdruck"@de ;
+  rdfs:comment "The pressure a plate puts on its elastic bed."@en , "La presión que una placa ejerce sobre su lecho elástico."@es , "Der Druck, den eine Platte auf ihre Bettung ausübt."@de ;
+  qudt:hasQuantityKind quantitykind:Pressure ;
+  qudt:unit unit:KiloN-PER-M2 ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:wallForcePerLength a an:ResultProperty ;
+  rdfs:label "Wall force per length"@en , "Fuerza de muro por longitud"@es , "Wandkraft je Länge"@de ;
+  rdfs:comment "The vertical force a wall line support takes per metre of wall."@en , "La fuerza vertical que toma un apoyo lineal de muro por metro de muro."@es , "Die vertikale Kraft, die ein Wandlinienlager je Meter Wand aufnimmt."@de ;
+  qudt:hasQuantityKind quantitykind:ForcePerLength ;
+  qudt:unit unit:KiloN-PER-M ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:totalAppliedLoad a an:ResultProperty ;
+  rdfs:label "Total applied load"@en , "Carga total aplicada"@es , "Summe der Lasten"@de ;
+  rdfs:comment "The sum of the applied loads of a case."@en , "La suma de las cargas aplicadas de un caso."@es , "Die Summe der angreifenden Lasten eines Falls."@de ;
+  qudt:hasQuantityKind quantitykind:Force ;
+  qudt:unit unit:KiloN ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:totalReaction a an:ResultProperty ;
+  rdfs:label "Total reaction"@en , "Reacción total"@es , "Summe der Reaktionen"@de ;
+  rdfs:comment "The sum of the reactions of a case."@en , "La suma de las reacciones de un caso."@es , "Die Summe der Reaktionen eines Falls."@de ;
+  qudt:hasQuantityKind quantitykind:Force ;
+  qudt:unit unit:KiloN ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:heatFlowPerLength a an:ResultProperty ;
+  rdfs:label "Heat flow per length"@en , "Flujo de calor por longitud"@es , "Wärmestrom je Länge"@de ;
+  rdfs:comment "The heat flow through a section per metre of depth."@en , "El flujo de calor por un corte por metro de profundidad."@es , "Der Wärmestrom durch einen Schnitt je Meter Tiefe."@de ;
+  qudt:hasQuantityKind an:HeatFlowPerLength ;
+  qudt:unit unit:W-PER-M ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:uValue a an:ResultProperty ;
+  rdfs:label "U-value"@en , "Valor U"@es , "U-Wert"@de ;
+  rdfs:comment "The thermal transmittance of a building element."@en , "La transmitancia térmica de un elemento del edificio."@es , "Der Wärmedurchgangskoeffizient eines Bauteils."@de ;
+  qudt:hasQuantityKind quantitykind:ThermalTransmittance ;
+  qudt:unit unit:W-PER-M2-K ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:psiValue a an:ResultProperty ;
+  rdfs:label "Linear thermal transmittance psi"@en , "Transmitancia térmica lineal psi"@es , "Längenbezogener Wärmedurchgangskoeffizient psi"@de ;
+  rdfs:comment "The extra heat loss per metre of a junction."@en , "La pérdida de calor adicional por metro de una unión."@es , "Der zusätzliche Wärmeverlust je Meter eines Anschlusses."@de ;
+  qudt:hasQuantityKind an:LinearThermalTransmittance ;
+  qudt:unit unit:W-PER-M-K ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:minSurfaceTemperature a an:ResultProperty ;
+  rdfs:label "Lowest inner surface temperature"@en , "Temperatura superficial interior mínima"@es , "Niedrigste raumseitige Oberflächentemperatur"@de ;
+  rdfs:comment "The lowest temperature on the inside surface of a section."@en , "La temperatura más baja en la superficie interior de un corte."@es , "Die niedrigste Temperatur an der Innenoberfläche eines Schnitts."@de ;
+  qudt:hasQuantityKind quantitykind:CelsiusTemperature ;
+  qudt:unit unit:DEG_C ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:fRsi a an:ResultProperty ;
+  rdfs:label "Temperature factor fRsi"@en , "Factor de temperatura fRsi"@es , "Temperaturfaktor fRsi"@de ;
+  rdfs:comment "The lowest inner surface temperature relative to the indoor-outdoor difference."@en , "La temperatura superficial interior más baja relativa a la diferencia interior-exterior."@es , "Die niedrigste raumseitige Oberflächentemperatur bezogen auf die Innen-Außen-Differenz."@de ;
+  qudt:hasQuantityKind an:TemperatureFactor ;
+  qudt:unit unit:UNITLESS ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:L2D a an:ResultProperty ;
+  rdfs:label "2D coupling coefficient L2D"@en , "Coeficiente de acoplamiento 2D L2D"@es , "2D-Leitwert L2D"@de ;
+  rdfs:comment "The heat flow per metre and per kelvin through a whole section."@en , "El flujo de calor por metro y por kelvin por un corte completo."@es , "Der Wärmestrom je Meter und je Kelvin durch einen ganzen Schnitt."@de ;
+  qudt:hasQuantityKind an:CouplingCoefficient ;
+  qudt:unit unit:W-PER-M-K ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+
+# ---------- Equations ----------
+
+an:Equation a owl:Class ;
+  rdfs:label "Equation"@en , "Ecuación"@es , "Gleichung"@de ;
+  rdfs:comment "A formula the page computes with, as LaTeX and content MathML, with its symbols, assumptions and the function that implements it."@en , "Una fórmula con la que calcula la página, en LaTeX y MathML de contenido, con sus símbolos, hipótesis y la función que la implementa."@es , "Eine Formel, mit der die Seite rechnet, als LaTeX und Inhalts-MathML, mit Symbolen, Annahmen und der Funktion, die sie umsetzt."@de ;
+  rdfs:subClassOf sio:SIO_000368 ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Symbol a owl:Class ;
+  rdfs:label "Symbol"@en , "Símbolo"@es , "Symbol"@de ;
+  rdfs:comment "A variable or constant of one equation, with its quantity kind and unit."@en , "Una variable o constante de una ecuación, con su tipo de magnitud y su unidad."@es , "Eine Variable oder Konstante einer Gleichung, mit Größenart und Einheit."@de ;
+  rdfs:subClassOf sio:SIO_000367 ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:latex a owl:DatatypeProperty ;
+  rdfs:label "LaTeX"@en , "LaTeX"@es , "LaTeX"@de ;
+  rdfs:comment "The formula as LaTeX text, for people who copy it."@en , "La fórmula como texto LaTeX, para quien la copia."@es , "Die Formel als LaTeX-Text, zum Kopieren."@de ;
+  rdfs:subPropertyOf qudt:latexDefinition ;
+  rdfs:domain an:Equation ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:contentMathml a owl:DatatypeProperty ;
+  rdfs:label "content MathML"@en , "MathML de contenido"@es , "Inhalts-MathML"@de ;
+  rdfs:comment "The formula as strict content MathML (the subset of the page), the source of the drawn formula."@en , "La fórmula en MathML de contenido estricto (el subconjunto de la página), fuente de la fórmula dibujada."@es , "Die Formel als striktes Inhalts-MathML (die Teilmenge der Seite), Quelle der gezeichneten Formel."@de ;
+  rdfs:subPropertyOf qudt:mathMLdefinition ;
+  rdfs:domain an:Equation ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:ModelDomain a owl:Class ;
+  rdfs:label "Model domain"@en , "Dominio de modelo"@es , "Modellbereich"@de ;
+  rdfs:comment "The family of models an equation belongs to."@en , "La familia de modelos a la que pertenece una ecuación."@es , "Die Modellfamilie, zu der eine Gleichung gehört."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:domain a owl:ObjectProperty ;
+  rdfs:label "domain"@en , "dominio"@es , "Bereich"@de ;
+  rdfs:comment "The model domain of an equation."@en , "El dominio de modelo de una ecuación."@es , "Der Modellbereich einer Gleichung."@de ;
+  rdfs:domain an:Equation ;
+  rdfs:range an:ModelDomain ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:implementedIn a owl:DatatypeProperty ;
+  rdfs:label "implemented in"@en , "implementada en"@es , "umgesetzt in"@de ;
+  rdfs:comment "The file and function that really compute the equation, as text such as \"fea/frame3d.js rectSection()\"."@en , "El archivo y la función que realmente calculan la ecuación, como texto, por ejemplo \"fea/frame3d.js rectSection()\"."@es , "Die Datei und Funktion, die die Gleichung tatsächlich berechnen, als Text, etwa \"fea/frame3d.js rectSection()\"."@de ;
+  rdfs:domain an:Equation ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:assumption a owl:DatatypeProperty ;
+  rdfs:label "assumption"@en , "hipótesis"@es , "Annahme"@de ;
+  rdfs:comment "What the equation assumes, in words."@en , "Lo que supone la ecuación, con palabras."@es , "Was die Gleichung voraussetzt, in Worten."@de ;
+  rdfs:domain an:Equation ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:validity a owl:DatatypeProperty ;
+  rdfs:label "validity"@en , "validez"@es , "Gültigkeit"@de ;
+  rdfs:comment "The range in which the equation holds, in words."@en , "El rango en que vale la ecuación, con palabras."@es , "Der Bereich, in dem die Gleichung gilt, in Worten."@de ;
+  rdfs:domain an:Equation ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:hasSymbol a owl:ObjectProperty ;
+  rdfs:label "has symbol"@en , "tiene el símbolo"@es , "hat Symbol"@de ;
+  rdfs:comment "A symbol of an equation."@en , "Un símbolo de una ecuación."@es , "Ein Symbol einer Gleichung."@de ;
+  rdfs:domain an:Equation ;
+  rdfs:range an:Symbol ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:output a owl:ObjectProperty ;
+  rdfs:label "output"@en , "salida"@es , "Ausgabe"@de ;
+  rdfs:comment "The symbol an equation computes."@en , "El símbolo que calcula una ecuación."@es , "Das Symbol, das eine Gleichung berechnet."@de ;
+  rdfs:domain an:Equation ;
+  rdfs:range an:Symbol ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:symbol a owl:DatatypeProperty ;
+  rdfs:label "symbol"@en , "símbolo"@es , "Symbol"@de ;
+  rdfs:comment "The name of a symbol: base, underscore, subscript (\"R_si\"), or \"^\" for a superscript."@en , "El nombre de un símbolo: base, guion bajo, subíndice (\"R_si\"), o \"^\" para un superíndice."@es , "Der Name eines Symbols: Basis, Unterstrich, Index (\"R_si\"), oder \"^\" für einen Exponenten."@de ;
+  rdfs:subPropertyOf qudt:symbol ;
+  rdfs:domain an:Symbol ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:latexSymbol a owl:DatatypeProperty ;
+  rdfs:label "LaTeX symbol"@en , "símbolo LaTeX"@es , "LaTeX-Symbol"@de ;
+  rdfs:comment "The symbol as LaTeX text."@en , "El símbolo como texto LaTeX."@es , "Das Symbol als LaTeX-Text."@de ;
+  rdfs:subPropertyOf qudt:latexSymbol ;
+  rdfs:domain an:Symbol ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:valueFrom a owl:ObjectProperty ;
+  rdfs:label "value from"@en , "valor de"@es , "Wert aus"@de ;
+  rdfs:comment "The property of the graph whose value feeds a symbol (an IRI)."@en , "La propiedad del grafo cuyo valor alimenta un símbolo (un IRI)."@es , "Die Eigenschaft des Graphen, deren Wert ein Symbol speist (eine IRI)."@de ;
+  rdfs:domain an:Symbol ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:valueSource a owl:DatatypeProperty ;
+  rdfs:label "value source"@en , "fuente del valor"@es , "Wertquelle"@de ;
+  rdfs:comment "Where in the model the value of a symbol is read, as text (for example \"section.A\")."@en , "Dónde se lee en el modelo el valor de un símbolo, como texto (por ejemplo \"section.A\")."@es , "Wo im Modell der Wert eines Symbols gelesen wird, als Text (zum Beispiel \"section.A\")."@de ;
+  rdfs:domain an:Symbol ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:quantityKindNote a owl:DatatypeProperty ;
+  rdfs:label "quantity kind note"@en , "nota sobre el tipo de magnitud"@es , "Hinweis zur Größenart"@de ;
+  rdfs:comment "Why a symbol has the quantity kind it has when no kind fits exactly."@en , "Por qué un símbolo tiene el tipo de magnitud que tiene cuando ninguno encaja exactamente."@es , "Warum ein Symbol die Größenart hat, die es hat, wenn keine genau passt."@de ;
+  rdfs:domain an:Symbol ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:StructuralMechanics a an:ModelDomain ;
+  rdfs:label "Structural mechanics"@en , "Mecánica estructural"@es , "Tragwerksmechanik"@de ;
+  rdfs:comment "Frames, plates, springs and linear statics."@en , "Barras, placas, muelles y estática lineal."@es , "Stäbe, Platten, Federn und lineare Statik."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:HeatConduction a an:ModelDomain ;
+  rdfs:label "Heat conduction"@en , "Conducción de calor"@es , "Wärmeleitung"@de ;
+  rdfs:comment "Steady conduction in solids and layered walls."@en , "Conducción estacionaria en sólidos y muros en capas."@es , "Stationäre Wärmeleitung in Festkörpern und mehrschichtigen Wänden."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Loads a an:ModelDomain ;
+  rdfs:label "Loads"@en , "Cargas"@es , "Lasten"@de ;
+  rdfs:comment "Self weight, snow, imposed loads and their combination."@en , "Peso propio, nieve, sobrecargas y su combinación."@es , "Eigengewicht, Schnee, Nutzlasten und ihre Kombination."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:MaterialsModel a an:ModelDomain ;
+  rdfs:label "Materials"@en , "Materiales"@es , "Baustoffe"@de ;
+  rdfs:comment "Material constitutive laws and section properties."@en , "Leyes constitutivas de materiales y propiedades de sección."@es , "Stoffgesetze und Querschnittswerte."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:RoomThermalModel a an:ModelDomain ;
+  rdfs:label "Room thermal model"@en , "Modelo térmico de habitaciones"@es , "Raumthermikmodell"@de ;
+  rdfs:comment "The room temperature model of a day."@en , "El modelo de temperatura de habitaciones de un día."@es , "Das Raumtemperaturmodell eines Tages."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:AirModel a an:ModelDomain ;
+  rdfs:label "Air and ventilation"@en , "Aire y ventilación"@es , "Luft und Lüftung"@de ;
+  rdfs:comment "CO2, openings and wind-driven air flow."@en , "CO2, huecos y flujo de aire por el viento."@es , "CO2, Öffnungen und windgetriebene Luftströmung."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:AcousticsModel a an:ModelDomain ;
+  rdfs:label "Acoustics"@en , "Acústica"@es , "Akustik"@de ;
+  rdfs:comment "Reverberation and sound transmission."@en , "Reverberación y transmisión del sonido."@es , "Nachhall und Schallübertragung."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:PoolModel a an:ModelDomain ;
+  rdfs:label "Swimming pool"@en , "Piscina"@es , "Schwimmbecken"@de ;
+  rdfs:comment "Water balance and heat of the pool."@en , "Balance de agua y calor de la piscina."@es , "Wasserbilanz und Wärme des Beckens."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:ReservoirModel a an:ModelDomain ;
+  rdfs:label "Water reservoir"@en , "Depósito de agua"@es , "Wasserspeicher"@de ;
+  rdfs:comment "The house water reservoir and its pump."@en , "El depósito de agua de la casa y su bomba."@es , "Der Hauswasserspeicher und seine Pumpe."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:EnergyModel a an:ModelDomain ;
+  rdfs:label "Energy"@en , "Energía"@es , "Energie"@de ;
+  rdfs:comment "Photovoltaics, battery, tariff and the electricity bill."@en , "Fotovoltaica, batería, tarifa y la factura de electricidad."@es , "Photovoltaik, Batterie, Tarif und die Stromrechnung."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:SolarGeometry a an:ModelDomain ;
+  rdfs:label "Solar geometry"@en , "Geometría solar"@es , "Sonnengeometrie"@de ;
+  rdfs:comment "Sun position and shading."@en , "Posición del sol y sombras."@es , "Sonnenstand und Verschattung."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:GasModel a an:ModelDomain ;
+  rdfs:label "Gas"@en , "Gas"@es , "Gas"@de ;
+  rdfs:comment "The propane installation."@en , "La instalación de propano."@es , "Die Propananlage."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:RainModel a an:ModelDomain ;
+  rdfs:label "Rain and rainwater"@en , "Lluvia y agua de lluvia"@es , "Regen und Regenwasser"@de ;
+  rdfs:comment "Rain, roof runoff and storage."@en , "Lluvia, escorrentía de cubierta y almacenamiento."@es , "Regen, Dachabfluss und Speicherung."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:SignalModel a an:ModelDomain ;
+  rdfs:label "Signals"@en , "Señales"@es , "Signale"@de ;
+  rdfs:comment "Network and television signal levels."@en , "Niveles de señal de red y televisión."@es , "Pegel von Netz- und Fernsehsignalen."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:WindDomain a an:ModelDomain ;
+  rdfs:label "Wind"@en , "Viento"@es , "Wind"@de ;
+  rdfs:comment "The wind analysis. The model domain individual; the model class is an:WindModel."@en , "El análisis de viento. El individuo de dominio de modelo; la clase del modelo es an:WindModel."@es , "Die Windanalyse. Das Individuum des Modellbereichs; die Modellklasse ist an:WindModel."@de ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+
+# ---------- Quantity kinds and units of the project ----------
+
+an:LinearThermalTransmittance a qudt:QuantityKind ;
+  rdfs:label "Linear thermal transmittance"@en , "Transmitancia térmica lineal"@es , "Längenbezogener Wärmedurchgangskoeffizient"@de ;
+  rdfs:comment "Heat flow per metre of length and per kelvin (psi of a thermal bridge). No QUDT kind has this."@en , "Flujo de calor por metro de longitud y por kelvin (psi de un puente térmico). Ningún tipo de QUDT lo tiene."@es , "Wärmestrom je Meter Länge und je Kelvin (psi einer Wärmebrücke). Keine QUDT-Größenart hat dies."@de ;
+  qudt:applicableUnit unit:W-PER-M-K ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:TemperatureFactor a qudt:QuantityKind ;
+  rdfs:label "Temperature factor"@en , "Factor de temperatura"@es , "Temperaturfaktor"@de ;
+  rdfs:comment "The temperature factor fRsi, a ratio of temperature differences."@en , "El factor de temperatura fRsi, una relación de diferencias de temperatura."@es , "Der Temperaturfaktor fRsi, ein Verhältnis von Temperaturdifferenzen."@de ;
+  qudt:applicableUnit unit:UNITLESS ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:PressureCoefficient a qudt:QuantityKind ;
+  rdfs:label "Pressure coefficient"@en , "Coeficiente de presión"@es , "Druckbeiwert"@de ;
+  rdfs:comment "The wind pressure coefficient Cp."@en , "El coeficiente de presión del viento Cp."@es , "Der Windruckbeiwert Cp."@de ;
+  qudt:applicableUnit unit:UNITLESS ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Utilisation a qudt:QuantityKind ;
+  rdfs:label "Utilisation"@en , "Aprovechamiento"@es , "Ausnutzung"@de ;
+  rdfs:comment "A stress or force divided by a resistance."@en , "Una tensión o fuerza dividida por una resistencia."@es , "Eine Spannung oder Kraft geteilt durch einen Widerstand."@de ;
+  qudt:applicableUnit unit:UNITLESS ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:SubgradeModulus a qudt:QuantityKind ;
+  rdfs:label "Subgrade modulus"@en , "Módulo de balasto"@es , "Bettungsmodul"@de ;
+  rdfs:comment "Pressure per settlement of a bed, in force per volume."@en , "Presión por asiento de un lecho, en fuerza por volumen."@es , "Druck je Setzung einer Bettung, Kraft je Volumen."@de ;
+  qudt:applicableUnit unit:N-PER-M3 , unit:KiloN-PER-M3 ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:MomentPerLength a qudt:QuantityKind ;
+  rdfs:label "Moment per length"@en , "Momento por longitud"@es , "Moment je Länge"@de ;
+  rdfs:comment "A plate moment per metre of width (N m / m). Distinct from a torque per length."@en , "Un momento de placa por metro de ancho (N m / m). Distinto de un par por longitud."@es , "Ein Plattenmoment je Meter Breite (N m / m). Verschieden von einem Moment je Länge als Torsion."@de ;
+  qudt:applicableUnit unit:N-M-PER-M , unit:KiloN-M-PER-M ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:CouplingCoefficient a qudt:QuantityKind ;
+  rdfs:label "Coupling coefficient"@en , "Coeficiente de acoplamiento"@es , "Leitwert"@de ;
+  rdfs:comment "The 2D thermal coupling coefficient of a section, W per metre and kelvin; also the conductance of a 2D element per metre of depth."@en , "El coeficiente de acoplamiento térmico 2D de un corte, W por metro y kelvin; también la conductancia de un elemento 2D por metro de profundidad."@es , "Der 2D-Leitwert eines Schnitts, W je Meter und Kelvin; auch der Leitwert eines 2D-Elements je Meter Tiefe."@de ;
+  qudt:applicableUnit unit:W-PER-M-K ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:HeatFlowPerLength a qudt:QuantityKind ;
+  rdfs:label "Heat flow per length"@en , "Flujo de calor por longitud"@es , "Wärmestrom je Länge"@de ;
+  rdfs:comment "Heat flow through a section per metre of depth."@en , "Flujo de calor por un corte por metro de profundidad."@es , "Wärmestrom durch einen Schnitt je Meter Tiefe."@de ;
+  qudt:applicableUnit unit:W-PER-M ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:Curvature a qudt:QuantityKind ;
+  rdfs:label "Curvature"@en , "Curvatura"@es , "Krümmung"@de ;
+  rdfs:comment "The curvature of a bent plate or beam, per metre."@en , "La curvatura de una placa o viga flectada, por metro."@es , "Die Krümmung einer gebogenen Platte oder eines Balkens, je Meter."@de ;
+  qudt:applicableUnit an:PerMetre ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:PerMetre a qudt:Unit ;
+  rdfs:label "per metre"@en , "por metro"@es , "je Meter"@de ;
+  rdfs:comment "The unit 1/m. Minted for curvature because the checked QUDT list has no reciprocal metre."@en , "La unidad 1/m. Creada para la curvatura porque la lista de QUDT comprobada no tiene metro recíproco."@es , "Die Einheit 1/m. Für die Krümmung angelegt, weil die geprüfte QUDT-Liste keinen reziproken Meter hat."@de ;
+  qudt:symbol "1/m" ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .
+
+an:MetrePerSecondSquared a qudt:Unit ;
+  rdfs:label "metre per second squared"@en , "metro por segundo al cuadrado"@es , "Meter je Sekunde zum Quadrat"@de ;
+  rdfs:comment "The unit m/s2 of an acceleration. Minted because the checked QUDT list has none."@en , "La unidad m/s2 de una aceleración. Creada porque la lista de QUDT comprobada no la tiene."@es , "Die Einheit m/s2 einer Beschleunigung. Angelegt, weil die geprüfte QUDT-Liste keine hat."@de ;
+  qudt:symbol "m/s2" ;
+  rdfs:isDefinedBy <https://w3id.org/rete/cad/analysis#> .

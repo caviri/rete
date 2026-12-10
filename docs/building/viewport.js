@@ -291,8 +291,9 @@ function draw3d(p, scissor) {
   else { R.setScissorTest(false); R.setViewport(0, 0, stageSize.w, stageSize.h); }
   SEC.beginPane('3d'); SEC.showHandles(true);
   const hide = app.ground && app.ground.getCutaway && app.ground.getCutaway() === 'hidden'; if (hide) cutawayHide(true);
-  R.render(app.scene, app.camera);
-  if (app.outline) app.outline.post(app.camera, scissor ? { x: r.x, y: stageSize.h - r.y - r.h, w: r.w, h: r.h } : { x: 0, y: 0, w: stageSize.w, h: stageSize.h });
+  const vis = app.vision && app.vision.render(R, app.scene, app.camera);   // a vision mode (vision.js) draws the house itself; false in Normal
+  if (!vis) R.render(app.scene, app.camera);
+  if (app.outline && !vis) app.outline.post(app.camera, scissor ? { x: r.x, y: stageSize.h - r.y - r.h, w: r.w, h: r.h } : { x: 0, y: 0, w: stageSize.w, h: stageSize.h });
   if (hide) cutawayHide(false);
   SEC.showHandles(false);
   stats.drawCalls = R.info.render.calls; stats.frameCalls += R.info.render.calls; stats.frameTris += R.info.render.triangles; stats.framePanes++;
@@ -564,7 +565,7 @@ function setupInput() {
     e.stopPropagation(); const d = act.down; act.pts.delete(e.pointerId);
     if (act.pts.size < 2) act.pinch = null;
     if (act.pts.size === 0) {
-      if (d && d.moved <= 4 && d.button === 0 && e.type === 'pointerup') {
+      if (d && d.moved <= 4 && d.button === 0 && e.type === 'pointerup' && !app.pickBlocked) {
         const hit = pick(e.clientX, e.clientY, act.id);
         if (hit && app.select) { try { app.select(hit.id); } catch (err) { console.warn(err.message); } }
         else if (!hit && app.clearSelection && app.selectedInfo && app.selectedInfo()) app.clearSelection();

@@ -126,7 +126,7 @@ function graphLabel() {
     el.innerHTML = `${icon('graph')}<span><b>${esc(nm)}</b> · ${si && si.triples != null ? t('{n} triples', { n: n(si.triples) }) + (si.ms ? ' · ' + t('built in {ms} ms', { ms: si.ms }) : '') : esc(t('Graph loads on the first run'))}${stale ? ' · <b class="warn">' + esc(t('stale: the page changed since')) + '</b> <button type="button" class="btn sm" id="conRebuild">' + esc(t('Rebuild')) + '</button>' : ''}</span>`;
     const rb = $('conRebuild'); if (rb) rb.onclick = async () => { rb.disabled = true; conMsg(esc(t('Rebuilding…'))); try { await rebuildStore(st, m => { if (m) conMsg(esc(m)); }); conMsg(esc(t('Rebuilt.'))); } catch (e) { conMsg(esc(e.message || String(e)), 'err'); } graphLabel(); };
   }
-  else el.innerHTML = `${icon('graph')}<span><b>${st === 'all' ? t('House + services + weather') : t('Weather only')}</b> · ${si && si.triples != null ? t('{n} triples', { n: n(si.triples) }) + (si.ms ? ' · ' + t('built in {ms} ms', { ms: si.ms }) : '') : esc(t('Graph loads on the first run'))}</span>`;
+  else el.innerHTML = `${icon('graph')}<span><b>${st === 'all' ? t('House + services + weather') : st === 'analysis' ? t('House + services + analyses') : st === 'land' ? t('Land only') : t('Weather only')}</b> · ${si && si.triples != null ? t('{n} triples', { n: n(si.triples) }) + (si.ms ? ' · ' + t('built in {ms} ms', { ms: si.ms }) : '') : esc(t('Graph loads on the first run'))}</span>`;
 }
 // the "About this graph" block of the session graph (counts, when built, what it holds, the vocabulary, the two shapes) under the editor while a session store is chosen
 let aboutOpen = false;
@@ -181,7 +181,7 @@ function prepFor(ex) { prepEx = ex && ex.prepare ? ex : null; const b = $('conPr
 const exampleText = ex => (ex.text != null ? ex.text : QNS + (ex.pre || '') + '\n' + ex.q);
 function storeFill() {
   const st = $('conStore'); if (!st) return;
-  st.innerHTML = [['main', t('House + services')], ['all', t('House + services + weather')], ['weather', t('Weather only')], ['land', t('Land only')], ['session', t('Session (computed)')], ['allsession', t('Everything: house + services + weather + session')]].filter(([v]) => v === 'main' || (v === 'land' ? !!app.land : v === 'session' || v === 'allsession' ? !!app.session : app.weather || !app.WEATHER_RETE)).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
+  st.innerHTML = [['main', t('House + services')], ['all', t('House + services + weather')], ['weather', t('Weather only')], ['land', t('Land only')], ['session', t('Session (computed)')], ['allsession', t('Everything: house + services + weather + session')], ['analysis', t('House + services + analyses')]].filter(([v]) => v === 'main' || v === 'analysis' || (v === 'land' ? !!app.land : v === 'session' || v === 'allsession' ? !!app.session : app.weather || !app.WEATHER_RETE)).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('');
   st.value = getStore();
 }
 // load an example into the editor, on the store it needs

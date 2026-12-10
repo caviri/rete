@@ -108,9 +108,10 @@ export async function runEntry(e, onMsg, opts = {}) {
 let wasmMod = null, mainEngine = null, mainLoading = null, mainBytes = null, weatherEngine = null, landEngine = null, allEngine = null, allLoading = null, storeMode = 'main';
 const storeInfos = {};
 export const getStore = () => storeMode;
-export function setStore(mode) { if (!['main', 'weather', 'land', 'all', 'session', 'allsession'].includes(mode)) throw new Error('store must be main, weather, land, all, session or allsession'); if (mode === storeMode) return; storeMode = mode; app.queryStore = mode; app.emit('store', { store: mode }); }
+export function setStore(mode) { if (!['main', 'weather', 'land', 'all', 'session', 'allsession', 'analysis'].includes(mode)) throw new Error('store must be main, weather, land, all, session, allsession or analysis'); if (mode === storeMode) return; storeMode = mode; app.queryStore = mode; app.emit('store', { store: mode }); }
 export const storeInfo = mode => storeInfos[mode] || null;
-async function wasm() { if (!wasmMod) { wasmMod = await import('../engine/rete_wasm.js'); await wasmMod.default(); } return wasmMod; }
+let wasmLoading = null;   // one flight: a second caller must not get the module before its wasm is initialised
+async function wasm() { if (!wasmMod) { if (!wasmLoading) wasmLoading = (async () => { const m = await import('../engine/rete_wasm.js'); await m.default(); wasmMod = m; })(); await wasmLoading; } return wasmMod; }
 async function fetchBytes(urls) {
   for (const url of urls) { try { const r = await fetch(url); if (!r.ok) continue; return { url, bytes: new Uint8Array(await r.arrayBuffer()) }; } catch { /* try the next */ } }
   return null;
@@ -121,6 +122,7 @@ export function getEngine(onMsg, store = 'main') {
   if (store === 'all') return allGraph(onMsg);
   if (store === 'session') return sessionGraph();
   if (store === 'allsession') return allSessionGraph(onMsg);
+  if (store === 'analysis') return analysisGraph(onMsg);
   if (mainEngine) return Promise.resolve(mainEngine);
   if (mainLoading) return mainLoading;
   mainLoading = (async () => {
@@ -220,6 +222,34 @@ function allSessionGraph(onMsg, force) {
   })();
   allSessLoading.then(() => { allSessLoading = null; }, () => { allSessLoading = null; });
   return allSessLoading;
+}
+// ---- the analysis store (analysis-graph.js): the house and services graph, the tracked fea/analysis.rete (vocabulary, material table, equations) and what the
+// analyses of this session wrote (models, runs, results), in one store. Built when asked and built again when a part changed since (a second or less).
+let anaEngine = null, anaLoading = null, anaBaseText = null, anaKey = '';
+export const engineModule = () => wasm();
+export const analysisStale = () => !!anaEngine && !!app.analysis && anaKey !== app.analysis.key();
+async function analysisGraph(onMsg) {
+  if (!app.analysis) await import('./analysis-graph.js');
+  if (anaEngine && anaKey === app.analysis.key()) return anaEngine;
+  if (anaLoading) return anaLoading;
+  anaLoading = (async () => {
+    const m = await wasm(), t0 = performance.now();
+    if (!anaBaseText) {
+      const main = await getEngine(onMsg, 'main'), table = await app.analysis.table(); let text = '';
+      if (onMsg) onMsg(t('building one store from the house, the services and the analyses…'));
+      for (const g of [main, table]) { const c = g.quads(null, null, null, null); try { for (;;) { const part = c.next_nquads(50000); if (!part) break; text += part; } } finally { c.free(); } }
+      anaBaseText = text;
+    }
+    const key = app.analysis.key(), bytes = m.build_bytes(new TextEncoder().encode(anaBaseText + app.analysis.nt()), 'nq', '', ''), g = new m.Graph(bytes), old = anaEngine; anaEngine = g; anaKey = key;
+    if (old) { try { old.free(); } catch { /* gone */ } }
+    let triples = null; try { triples = JSON.parse(g.info()).quads; } catch { /* older engine */ }
+    const ms = Math.round(performance.now() - t0); storeInfos.analysis = { triples, bytes: bytes.length, ms };
+    if (app.log) app.log('info', 'data', `${t('One store built from the house, the services and the analyses')} · ${t('{n} triples', { n: triples })} · ${t('{n} bytes', { n: bytes.length })} · ${ms} ms`);
+    if (onMsg) onMsg(''); app.emit('graph', app.graphInfo);
+    return g;
+  })();
+  anaLoading.then(() => { anaLoading = null; }, () => { anaLoading = null; });
+  return anaLoading;
 }
 export const cleanTerm = t => {
   if (t == null) return ''; if (String(t)[0] === '<') return String(t).slice(1, -1);

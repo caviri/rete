@@ -476,6 +476,9 @@ const G2 = [
   // no GPU and the checks need minutes each in software WebGL. They run locally before a PR is sent: tests/gate/run-building.sh (the list and the time limits:
   // tests/gate/building-checks.mjs). check_building_static (no browser) stays in this list.
   ["check_building_static", "FZK-Haus, no browser: every module parses as an ES module and its imports exist, es and de have the same keys and placeholders, every check parses, building.html names existing files, one data version per set", 60000, false],
+  ["check_building_fea_static", "FZK-Haus analysis sources, no browser: every equation has LaTeX, valid content MathML, a symbol for every identifier, QUDT kinds and units, labels in en/es/de and an existing implementation; materials, ontology and SHACL shapes; the tracked analysis.rete holds exactly the triples of its sources", 60000, false],
+  ["check_building_fea_solvers", "FZK-Haus FEA kernel, no browser: frames, shells, springs, sparse solver, 2D heat and the worker protocol against closed forms and independent solutions (docs/building/fea/)", 600000, false],
+  ["check_building_fea_kernel", "FZK-Haus FEA kernel, no browser: cantilever and beams, portal frame against a stiffness-method solver, patch tests, Navier plates with convergence, equilibrium and self weight, 1D wall U, 2D conduction, the worker protocol, MathML", 120000, false],
   ["check_load_modal","Load pre-modal: drop/URL/examples routes; URL route end to end; phone width", 150000, false],
   ["check_default_graph_hint", "empty-default-graph explainer (resident + carded remote); absent on ordinary files", 180000, false],
   ["check_card_examples", "the file's OWN card queries populate the examples panel (off-catalog + local + catalog supplement; deduped; zero-row kept)", 240000, false],

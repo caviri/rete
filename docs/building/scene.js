@@ -328,7 +328,9 @@ function updateClip() {
   if (app.mode === 'walk') { near = cl(0.08 + 0.02 * Math.max(0, dHouse - 2), 0.08, 0.4); far = 450; }
   else if (app.mode === 'fly') { const clear = Math.min(dHouse, Math.max(0, camera.position.z - (app.groundZ ? app.groundZ(camera.position.x, camera.position.y) : 0))); near = cl(0.3 * clear, 0.1, 2); far = 1100; }
   else { near = cl(0.35 * dHouse, 0.1, 2); far = 1100; }
-  if (Math.abs(near - camera.near) > camera.near * 0.08 || far !== camera.far) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); }
+  // exactly the formula, not a band round the last value: with a band (8 %) the near plane of a view depended on where the camera had been, so the same camera drew a different pixel or
+  // two after a trip away and back (a detail at the edge of a depth step flipped; found by a vision-mode check that compares screenshots). The picture is a function of the camera again.
+  if (near !== camera.near || far !== camera.far) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); }
 }
 // ---------- camera ----------
 // A move of the orbit camera to another point of view: the target slides, the camera swings around it on an arc (distance,

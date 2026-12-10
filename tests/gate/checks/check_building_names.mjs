@@ -13,6 +13,7 @@
 import { launchBrowser } from "./_browser.mjs";
 import { routeFzkData, FZK_ARGS } from "./_fzk_data.mjs";
 import { loadData, sourceTokens, rawNames, collect } from "./_names_lib.mjs";
+import { installAnalysisDriver } from "./_analysis_panes.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -61,7 +62,7 @@ const open = async (lang, vp) => {
 // Walk the surfaces. Returns [[text, where]]. `modelLine` texts (the "Name in the model" line) and raw results are not collected.
 const walk = (page, light) => page.evaluate(async (light) => {
   const A = window.reteBuilding, S = A.shell, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const SKIP = ".dat, .src, code, pre, kbd, #tp-console, #tp-results, #tp-validate, .gv-card, #tp-graph select, [data-model-name]";
+  const SKIP = ".dat, .src, code, pre, kbd, #tp-console, #tp-results, #tp-validate, .gv-card, #tp-graph select, [data-model-name], [data-quoted]";   // [data-quoted]: Brick's own class labels, definitions and class names, quoted in English from Brick 1.5.0 (docs/building/brick.js); nothing else carries it
   const seen = new Map(); let where = "start";
   const add = (v, w) => { v = String(v).replace(/\s+/g, " ").trim(); if (v && v.length < 600 && !seen.has(v)) seen.set(v, [v, w || where]); };
   const col = () => {
@@ -93,6 +94,8 @@ const walk = (page, light) => page.evaluate(async (light) => {
     for (const r of A.basement.data.rooms) for (const id of r.nodes) await sel(id, "select:cellar-thing:" + id);
     if (window.reteBuildingTools) for (const n of ["get_basement", "get_reservoir", "get_pool_drain"]) await step("tool:" + n, async () => { const r = await window.reteBuildingTools.call(n, {}); const walkR = (o, d) => { if (d > 8 || o == null) return; if (typeof o === "string") add(o, "tool:" + n); else if (typeof o === "object") for (const v of Object.values(o)) walkR(v, d + 1); }; walkR(r, 0); }, 50);
   }
+  // the analysis panes with a result in them (Structure, Bridges, Wind, Equations, the analysis properties of a material): their member, section and element names are the data's
+  if (window.__driveAnalysis) { try { await window.__driveAnalysis(step); } catch (e) { add("ERROR " + e.message, "walker:analysis"); } }
   A.clearSelection();
   // search
   const search = document.getElementById("search"); S.openSide("explore");
@@ -198,6 +201,7 @@ const MORE = (page, lang) => page.evaluate(async ({ want, queries }) => {
 const PALETTE = async (page, q) => { await page.keyboard.press("Control+K"); await page.waitForSelector("#palette input", { timeout: 5000 }); await page.keyboard.type(q, { delay: 20 }); await page.waitForTimeout(500); const t = await page.evaluate(() => document.getElementById("palList") ? document.getElementById("palList").textContent : ""); await page.keyboard.press("Escape"); await page.waitForTimeout(200); return t; };
 for (const lang of ["en", "es", "de"]) {
   const { ctx, page, errs } = await open(lang);
+  await page.evaluate(installAnalysisDriver);
   const w = await walk(page, REPORT ? false : true);
   const h = hits(w.seen, lang);
   result[lang] = { n: w.seen.length, hits: h, tools: w.tools, seen: REPORT ? w.seen : null };

@@ -227,6 +227,7 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
   .rb[aria-selected="true"]::before{content:"";position:absolute;left:-3px;top:8px;bottom:8px;width:3px;border-radius:2px;background:var(--accent)}
   .rb .ico{width:19px;height:19px}
   #rail .grow{flex:1}
+  #rail{overflow-y:auto;overflow-x:hidden;scrollbar-width:none} #rail::-webkit-scrollbar{display:none} .rb{flex:0 0 auto}   /* thirteen entries: a short window scrolls the rail */
   #side{grid-column:2;grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--s1);border-right:1px solid var(--line);overflow:hidden;position:relative}
   #side[hidden]{display:none !important}
   .pane{display:flex;flex-direction:column;min-height:0;flex:1}
@@ -467,8 +468,9 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
     #topright .seg.hide-sm,#topright .hide-sm{display:none}
     #work{grid-template-columns:0 0 minmax(0,1fr) 0;grid-template-rows:minmax(0,1fr)}
     #rail{position:fixed;left:0;right:0;bottom:0;top:auto;height:54px;flex-direction:row;justify-content:space-around;padding:0 2px env(safe-area-inset-bottom);border-right:0;border-top:1px solid var(--line);z-index:40;width:auto}
-    #rail .grow{display:none} .rb{width:auto;flex:1 1 0;min-width:0;height:50px;padding:0}
-    .rb span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* nine entries must fit 390 px */
+    #rail .grow{display:none} .rb{width:auto;flex:1 0 12.5%;min-width:46px;height:50px;padding:0;scroll-snap-align:start}
+    #rail{justify-content:flex-start;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+    .rb span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* thirteen entries: eight are in view at 390 px, the rail scrolls sideways to the rest (dashboard.js keeps the open one in view and fades the edge that has more) */
     .rb[aria-selected="true"]::before{left:8px;right:8px;top:-1px;bottom:auto;width:auto;height:3px}
     #app{padding-bottom:54px}
     #side{position:fixed;left:0;right:0;bottom:54px;top:auto;max-height:62vh;height:62vh;z-index:35;border-right:0;border-top:1px solid var(--line2);border-radius:14px 14px 0 0;box-shadow:var(--shadow-2)}
@@ -608,6 +610,22 @@ try { const u = JSON.parse(localStorage.getItem('reteBuilding.ui.v1') || '{}'); 
       <section class="pane" id="pane-materials" data-pane="materials" aria-label="Materials" data-i18n-aria hidden>
         <div class="pane-head"><h2 data-i18n>Materials</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
         <div class="pane-body"><div id="mtBody"><div class="pad"><p class="note" data-i18n>Loading the materials when this panel opens.</p></div></div></div>
+      </section>
+      <section class="pane" id="pane-structure" data-pane="structure" aria-label="Structure (FEA)" data-i18n-aria hidden>
+        <div class="pane-head"><h2 data-i18n>Structure (FEA)</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
+        <div class="pane-body"><div class="pad" id="feaSec"><p class="note" data-i18n>Loading the structural analysis when this panel opens.</p></div></div>
+      </section>
+      <section class="pane" id="pane-bridges" data-pane="bridges" aria-label="Thermal bridges" data-i18n-aria hidden>
+        <div class="pane-head"><h2 data-i18n>Thermal bridges</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
+        <div class="pane-body"><div class="pad" id="bridgeSec"><p class="note" data-i18n>Loading the thermal bridge analysis when this panel opens.</p></div></div>
+      </section>
+      <section class="pane" id="pane-wind" data-pane="wind" aria-label="Wind" data-i18n-aria hidden>
+        <div class="pane-head"><h2 data-i18n>Wind</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
+        <div class="pane-body"><div class="pad" id="windSec"><p class="note" data-i18n>Loading the wind analysis when this panel opens.</p></div></div>
+      </section>
+      <section class="pane" id="pane-equations" data-pane="equations" aria-label="Equations" data-i18n-aria hidden>
+        <div class="pane-head"><h2 data-i18n>Equations</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>
+        <div class="pane-body"><div class="pad" id="eqSec"><p class="note" data-i18n>Loading the equations when this panel opens.</p></div></div>
       </section>
       <section class="pane" id="pane-query" data-pane="query" aria-label="Ready queries" data-i18n-aria hidden>
         <div class="pane-head"><h2 data-i18n>Ready queries</h2><button class="ibtn" type="button" data-close-side aria-label="Collapse the side panel" data-i18n-aria></button></div>

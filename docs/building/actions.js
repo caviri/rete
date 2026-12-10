@@ -12,6 +12,7 @@ import { icon } from './icons.js';
 import { openSectionPop, sectionState } from './viewport-ui.js';
 import { CLASS_ORDER, CLASS_STYLE, pretty, nameForms, roomName, elemName, storeyName } from './classes.js';
 import { displayCommands } from './display-panel.js';
+import { visionMenuItems } from './vision-boot.js';
 
 const NA = t('not available yet');
 const sv = () => app.svc;
@@ -277,6 +278,7 @@ function viewMenu() {
     rad(t('Realistic'), () => app.getColourMode() === 'realistic', () => app.setColourMode('realistic')),
     rad(t('By class'), () => app.getColourMode() === 'class', () => app.setColourMode('class')),
   ];
+  if (app.vision) items.push(...visionMenuItems());
   items.push({ heading: t('Structure colours') });
   for (const [id, l] of STRUCT_MODES) items.push(rad(l, () => has('structure.getColourMode') && app.structure.getColourMode() === id, () => app.structure.setColourMode(id), { disabled: needApi('structure.setColourMode') }));
   const numeric = defsAll().filter(d => d.variableKind === 'numeric' && d.appliesTo.kind !== 'surface');

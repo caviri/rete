@@ -7,6 +7,12 @@ const r2 = v => (typeof v === 'number' ? Math.round(v * 100) / 100 : v);
 const round = o => { if (Array.isArray(o)) return o.map(round); if (o && typeof o === 'object') return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, round(v)])); return r2(o); };
 const brief = (o, max = 12000) => { let s = JSON.stringify(o); if (s.length <= max) return o; return { truncated: true, note: 'The answer was cut at ' + max + ' characters.', head: s.slice(0, max) }; };
 
+function visionAnswer() {
+  const v = app.vision, on = v.active(), L = on ? v.legend() : null;
+  return round({ mode: v.mode(), modes: v.modes(), legend: L && { label: L.label, unit: L.unit, tag: L.tag, range: L.range, auto: L.auto, locked: L.locked, ticks: L.ticks, bands: L.bands, palette: L.palette, note: L.note },
+    rooms: on ? v.values() : [], storey: v.storey(), storeys: v.storeys(), explode: v.explode(), scanlines: v.fx().scan, simulated: L ? L.tag === 'simulated' : null, cost: on ? v.info().cost : null });
+}
+
 export function moduleTools() {
   const ro = { readOnlyHint: true };
   const obj = (properties, required) => ({ type: 'object', properties: properties || {}, required: required || [], additionalProperties: false });
@@ -166,6 +172,22 @@ export function moduleTools() {
       description: 'The rainwater of the roof (simulated on the page clock): the rain now (mm/h), the barrel level in litres (of 250), the diverter state (to-barrel below 240 l), the share of the north-east downpipe that goes to the barrel, litres that reached the rain garden (data 2026-12-04 and later: none, no pipe leads there; `splash` then gives wet, flow and litres of each of the four splash blocks where the downpipes discharge), and which runs carry water. Optional water_garden litres takes that much from the barrel first. Needs the services file of 2026-12-01 or later.',
       inputSchema: obj({ water_garden: { type: 'number', minimum: 0, maximum: 250, description: 'Litres to take from the barrel for the garden.' } }),
       execute: async a => { if (!app.rain) throw new Error('This page has no rainwater: the services file is older than 2026-12-01.'); if (a && a.water_garden) app.rain.waterGarden(a.water_garden); const s = app.rain.state(); const runs = app.svc.runs.filter(r => app.rain.owns(r.id)).map(r => r.id).filter(id => app.rain.flowing(id)); return round({ ...s, litresPerMmOfRain: app.rain.litresPerMm, flowingRuns: runs }); } },
+    // ---- vision modes: the house repainted by one quantity (vision.js), with the storeys as layers
+    { name: 'set_vision_mode',
+      description: 'Switch the 3D view to a vision mode: "normal", "thermal" (surface temperatures of the thermal model, estimated), "noise" (the level in dB(A) of each room from the room acoustics model, with rings round the sources that are on, simulated) or "air" (CO2 per room with the data\'s thresholds, simulated), "wind" (the pressure coefficient of each element from the last wind run, simulated) or "structure" (the utilisation from the last structural run, simulated; these two only after their run), or a mode another module registered. The house is drawn see-through in these modes, the storeys as layers: "storey" isolates one storey (a number from the list the answer gives, an id such as cellar, ground or attic, or "all"), "explode" (0 to 1) pulls the storeys apart in the orbit view, "lock_range" freezes or frees the colour range, "scanlines" switches the CSS overlay. Returns the same answer as get_vision_mode.',
+      inputSchema: obj({ mode: { type: 'string', description: 'normal, thermal, noise, air, or a registered mode.' }, storey: { type: ['string', 'integer'], description: 'all, a storey index or id.' }, explode: { type: 'number', minimum: 0, maximum: 1 }, lock_range: { type: 'boolean' }, scanlines: { type: 'boolean' } }),
+      execute: async a => {
+        const v = app.vision; if (!v) throw new Error('The vision modes are not started yet (the page is still loading).'); await v.load();
+        if (a && a.mode != null) await v.setMode(a.mode);
+        if (a && a.storey != null) v.setStorey(a.storey);
+        if (a && a.explode != null) v.setExplode(a.explode);
+        if (a && a.lock_range != null) v.lockRange(a.lock_range);
+        if (a && a.scanlines != null) v.setFx({ scan: a.scanlines });
+        await new Promise(r => setTimeout(r, 60)); return visionAnswer();
+      } },
+    { name: 'get_vision_mode', annotations: ro,
+      description: 'The vision mode now (normal, thermal, noise, air ...) with its legend (unit, range, ticks, bands, the palette, whether the range is automatic or locked), the honesty tag (simulated or estimated), the value of every room in the mode (surface air temperature, level in dB(A), CO2 in ppm), the storeys and which is shown, the explode setting, the modes that exist and which are available, and what a render costs (draw calls, milliseconds).',
+      inputSchema: obj(), execute: async () => { if (!app.vision) throw new Error('The vision modes are not started yet (the page is still loading).'); return visionAnswer(); } },
   ];
 }
 
@@ -174,6 +196,12 @@ export async function delegatedTools() {
   const out = [];
   try { const m = await import('./signals-ui.js'); if (m.webmcpTools) out.push(...m.webmcpTools()); } catch (e) { console.warn('[building] the signals tools did not load', e && e.message); }
   try { if (app.reservoir && app.reservoir.webmcpTools) out.push(...app.reservoir.webmcpTools()); } catch (e) { console.warn('[building] the reservoir tools did not load', e && e.message); }   // reservoir.js: get_reservoir, run_reservoir
+  try { if (app.brick && app.brick.webmcpTools) out.push(...app.brick.webmcpTools()); } catch (e) { console.warn('[building] the Brick tools did not load', e && e.message); }   // brick.js: get_brick
+  try { const m = await import('./wind-tools.js'); out.push(...m.windTools()); } catch (e) { console.warn('[building] the wind tools did not load', e && e.message); }   // wind-tools.js: run_wind, get_wind ... (loads the simulation only when called)
+  try { const m = await import('./equations-tools.js'); out.push(...m.equationsTools()); } catch (e) { console.warn('[building] the equations tools did not load', e && e.message); }   // equations-tools.js: list_equations, get_equation, equations_for_result; app.equations loads on first use
+  try { const m = await import('./bridges-tools.js'); out.push(...m.bridgesTools()); } catch (e) { console.warn('[building] the thermal bridge tools did not load', e && e.message); }   // bridges-tools.js: list_bridges, run_bridge, bridge_results (loads the model only when called)
+  try { const m = await import('./fea-materials-tools.js'); out.push(...m.feaMaterialsTools()); } catch (e) { console.warn('[building] the material tools did not load', e && e.message); }   // fea-materials-tools.js: get_material_properties, set_material_property
+  try { const m = await import('./fea-tools.js'); out.push(...m.feaTools()); } catch (e) { console.warn('[building] the structure tools did not load', e && e.message); }   // fea-tools.js: list_analyses, run_structure, get_structure_results, structure_materials_used
   try { const m = await import('./yearview-ui.js'); if (m.yearTools) out.push(...m.yearTools()); } catch (e) { console.warn('[building] the year tools did not load', e && e.message); }
   return out;
 }
