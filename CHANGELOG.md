@@ -5,6 +5,14 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-10
+
+0.8.0 changes how queries and RDF are read, so check these first. SPARQL 1.2 and RDF 1.2 are now the
+default reading: `<< s p o >>` in a query, an update, Turtle or TriG is a reifier unless you ask
+for the old reading. SPARQL arithmetic is exact and keeps its XSD types, so the datatype of a result
+(and the text of a double) changes. `--text-index` writes a new kind of index that readers before
+0.8 do not open (they scan, and the answers stay correct). The minimum Rust is 1.89.
+
 ### Added
 
 - **XPath math functions and OpenMath symbols in SPARQL.** The F&O 3.1 functions
