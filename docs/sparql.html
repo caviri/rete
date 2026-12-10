@@ -646,6 +646,7 @@ distance — are covered by a focused set of GeoSPARQL functions; see
 <tr><td><strong>Patterns</strong></td><td>Triple patterns and BGPs evaluated as integer-space hash joins on shared variables; blank nodes as non-distinguished variables</td></tr>
 <tr><td><strong>Algebra</strong></td><td><code>OPTIONAL</code> (left join), <code>UNION</code>, <code>MINUS</code>, <code>EXISTS</code> / <code>NOT EXISTS</code> (in a <code>FILTER</code> and anywhere else an expression goes: <code>BIND</code>, a projected expression, an aggregate's argument, <code>GROUP BY</code>, <code>ORDER BY</code>), nested <code>SELECT</code> <strong>subqueries</strong> (evaluated independently, then joined on shared projected variables)</td></tr>
 <tr><td><strong>Filters</strong></td><td>Comparisons, <code>&amp;&amp;</code>/<code>||</code>/<code>!</code>, arithmetic, <code>BOUND</code>, <code>COALESCE</code>; built-ins incl. <code>CONTAINS</code>, <code>STRLEN</code>, <code>SUBSTR</code>, <code>CONCAT</code>, <code>STR</code>, <code>isIRI</code>/<code>isLiteral</code>/<code>isBlank</code>, <code>DATATYPE</code>, <code>LANG</code>, <code>REGEX</code></td></tr>
+<tr><td><strong>Numbers</strong></td><td>Exact arithmetic with XSD type promotion: integers (128-bit), decimals (exact <code>+ - *</code>, 34-digit <code>/</code>), IEEE <code>float</code> and <code>double</code>; <code>SUM</code>/<code>AVG</code> and <code>ABS</code>/<code>CEIL</code>/<code>FLOOR</code>/<code>ROUND</code> keep the type. The XPath <code>math:</code> functions (<code>math:sqrt</code>, <code>math:pow</code>, <code>math:log</code>, …) and OpenMath symbols (<code>arith1#plus</code>, <code>transc1#log</code>, <code>minmax1#min</code>, …) as functions. See <a href="#numbers">Numbers</a>.</td></tr>
 <tr><td><strong>Property paths</strong></td><td><code>p+</code>, <code>p*</code>, <code>p?</code> (zero-length included for <code>*</code>/<code>?</code>), reverse <code>^p</code>, sequence <code>a/b</code>, alternative <code>a|b</code> — evaluated goal-directed from a bound endpoint</td></tr>
 <tr><td><strong>Solution modifiers</strong></td><td><code>DISTINCT</code>, <code>ORDER BY</code> (ASC/DESC), <code>LIMIT</code>, <code>OFFSET</code>, <code>VALUES</code>, <code>BIND</code></td></tr>
 <tr><td><strong>Aggregation</strong></td><td><code>GROUP BY</code>, <code>HAVING</code>, <code>COUNT</code>/<code>SUM</code>/<code>AVG</code>/<code>MIN</code>/<code>MAX</code> (incl. <code>COUNT(DISTINCT …)</code>)</td></tr>
@@ -1629,6 +1630,94 @@ false; the W3C test <code>open-world/date-2</code> requires the error). Language
 rete keeps a tag as the data spells it, so <code>sameTerm</code>, joins and <code>DISTINCT</code>
 see <code>"a"@EN</code> and <code>"a"@en</code> as different terms, while <code>=</code> treats them as equal;
 Oxigraph lower-cases tags when it loads data.</p>
+<h2 id="numbers">Numbers</h2>
+<h3 id="arithmetic">Arithmetic and types</h3>
+<p><code>+ - * /</code>, unary <code>-</code>, <code>SUM</code>, <code>AVG</code>, <code>ABS</code>, <code>CEIL</code>, <code>FLOOR</code>, <code>ROUND</code> and the
+numeric casts keep a number's XSD type and never pass through a double unless
+an operand is a float or a double (SPARQL 1.1 §17.3, XPath F&amp;O numeric
+promotion). A fast path that reads numbers from variables and the general path
+that reads terms are the same code.</p>
+<table><thead><tr><th>Operands</th><th>Result</th></tr></thead><tbody>
+<tr><td>integer, integer (<code>xsd:integer</code> and the types derived from it: <code>xsd:int</code>, <code>xsd:long</code>, <code>xsd:nonNegativeInteger</code>, …)</td><td><code>xsd:integer</code>; <code>/</code> gives <code>xsd:decimal</code></td></tr>
+<tr><td>integer, decimal</td><td><code>xsd:decimal</code></td></tr>
+<tr><td><code>xsd:float</code> with an integer or a decimal</td><td><code>xsd:float</code></td></tr>
+<tr><td><code>xsd:double</code> with anything</td><td><code>xsd:double</code>; <code>xsd:float</code> with <code>xsd:double</code> is <code>xsd:double</code></td></tr>
+<tr><td><code>SUM</code></td><td>the promoted type of its values; an empty group is the integer <code>0</code></td></tr>
+<tr><td><code>AVG</code></td><td><code>SUM / COUNT</code>, so a decimal for integers; an empty group is the integer <code>0</code></td></tr>
+<tr><td><code>ABS</code>, <code>CEIL</code>, <code>FLOOR</code>, <code>ROUND</code>, <code>trunc</code></td><td>the argument's type</td></tr>
+</tbody></table>
+<p><code>xsd:float</code> and <code>xsd:double</code> are IEEE: <code>1e0 / 0</code> is <code>INF</code>, <code>0e0 / 0</code> is <code>NaN</code>.
+A division of integers or decimals by zero is an error, so <code>?r</code> stays unbound.</p>
+<p><strong>Integers</strong> are 128-bit: from -170141183460469231731687303715884105728 to
+170141183460469231731687303715884105727. A result outside that range is an
+error (unbound, counted as an <code>overflow</code> <a href="#warnings">warning</a>), never a wrapped,
+saturated or rounded number. <code>SUM</code> is an error in the same case. An integer
+literal outside the range, as an operand, is the same error, not a double.
+Comparison and <code>ORDER BY</code> of integers and decimals are exact up to 38 digits.</p>
+<p><strong>Decimals</strong> are a scaled 128-bit integer, so up to 38 digits and 38 places.
+<code>+</code>, <code>-</code> and <code>*</code> are exact while the result fits; a result that needs more
+digits is rounded half to even to the most that fit (the work is done in 256
+bits, so it is rounded once). <code>/</code> gives 34 significant digits, rounded half to
+even, or fewer when the quotient is exact: <code>1 / 3</code> is
+<code>0.3333333333333333333333333333333333</code> and <code>1 / 8</code> is <code>0.125</code>. <code>0.1 + 0.2</code> is
+<code>0.3</code>.</p>
+<p><strong>Lexical forms</strong> of computed values are canonical: integers as <code>3</code>, decimals
+with at least one place and no exponent (<code>1.0</code>, <code>0.5</code>), doubles and floats as
+<code>3.0E0</code>, <code>1.5E-5</code>, <code>INF</code>, <code>-INF</code>, <code>NaN</code>. <code>xsd:string(x)</code> of a number is XPath's
+<code>fn:string</code>: <code>1000</code> for the double <code>1.0E3</code>, <code>1.0E7</code> from <code>1e7</code>. Values read
+from the data keep their lexical form as stored.</p>
+<p><strong>Casts.</strong> <code>xsd:integer(x)</code> truncates toward zero and is an error for <code>NaN</code>, an
+infinity or a value outside the range. <code>xsd:decimal(x)</code> of a double takes the
+shortest digits that read back as the double (<code>xsd:decimal(0.1e0)</code> is <code>0.1</code>).
+<code>xsd:double("1.5")</code> is <code>1.5E0</code>.</p>
+<p>Before 0.8 rete computed all of this in <code>f64</code>: a whole result was always
+<code>xsd:integer</code>, integers above 2^53 lost digits, a product above 2^63
+saturated, and a quotient had 15 digits.</p>
+<h3 id="math-functions">Math functions</h3>
+<p>The XPath F&amp;O 3.1 functions in <code>http://www.w3.org/2005/xpath-functions/math#</code>
+(declare <code>PREFIX math: &lt;http://www.w3.org/2005/xpath-functions/math#&gt;</code>), written
+as in Jena and GraphDB: <code>math:pi()</code>, <code>math:exp(x)</code>, <code>math:exp10(x)</code>,
+<code>math:log(x)</code>, <code>math:log10(x)</code>, <code>math:pow(x, y)</code>, <code>math:sqrt(x)</code>,
+<code>math:sin(x)</code>, <code>math:cos(x)</code>, <code>math:tan(x)</code>, <code>math:asin(x)</code>, <code>math:acos(x)</code>,
+<code>math:atan(x)</code> and <code>math:atan2(y, x)</code>.</p>
+<p>An argument is a number of any type, read as an <code>xsd:double</code>; the result is an
+<code>xsd:double</code>. An unbound argument gives an unbound result; a string, an IRI or
+another non-number is a type error. The special cases are F&amp;O's: <code>math:log(0)</code>
+is <code>-INF</code>, <code>math:log(-1)</code> is <code>NaN</code>, <code>math:sqrt(-1)</code> is <code>NaN</code>,
+<code>math:pow(x, 0)</code> is <code>1</code> even for a <code>NaN</code> <code>x</code>, <code>math:pow(1, y)</code> is <code>1</code> even for
+a <code>NaN</code> <code>y</code>, <code>math:pow(-8, 0.5)</code> is <code>NaN</code>, <code>math:pow(0e0, -1)</code> is <code>INF</code> and
+<code>math:pow(-0e0, -1)</code> is <code>-INF</code>, and <code>math:atan2</code> takes its quadrant from the
+signs of both arguments, zeros included (<code>math:atan2(-0e0, -1)</code> is <code>-π</code>).</p>
+<h3 id="openmath">OpenMath symbols</h3>
+<p>A symbol of an OpenMath content dictionary, as the IRI
+<code>http://www.openmath.org/cd/&lt;cd&gt;#&lt;name&gt;</code>, can be called as a function. It is
+an alias of the function in the table; nothing else of OpenMath is read. This
+is for queries over equations stored as trees whose operators are OpenMath
+IRIs: the query builds the arithmetic from the stored symbols.</p>
+<table><thead><tr><th>Symbol</th><th>Same as</th><th>Arguments</th></tr></thead><tbody>
+<tr><td><code>arith1#plus</code>, <code>arith1#times</code></td><td><code>+</code>, <code>*</code></td><td>one or more, folded left; one argument is returned if it is a number</td></tr>
+<tr><td><code>arith1#minus</code>, <code>arith1#divide</code></td><td><code>-</code>, <code>/</code></td><td>two</td></tr>
+<tr><td><code>arith1#unary_minus</code></td><td>unary <code>-</code></td><td>one</td></tr>
+<tr><td><code>arith1#power</code></td><td><code>math:pow</code></td><td>two</td></tr>
+<tr><td><code>arith1#root(a, n)</code></td><td>the real n-th root, a double</td><td>two. A negative <code>a</code> with an odd integer <code>n</code> gives the real (negative) root; with any other <code>n</code> it is <code>NaN</code>; <code>n = 0</code> is <code>NaN</code>. An exact root of an integer is exact: <code>root(8, 3)</code> is <code>2.0E0</code></td></tr>
+<tr><td><code>arith1#abs</code></td><td><code>ABS</code></td><td>one</td></tr>
+<tr><td><code>transc1#exp</code>, <code>ln</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>arcsin</code>, <code>arccos</code>, <code>arctan</code></td><td><code>math:exp</code>, <code>log</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>asin</code>, <code>acos</code>, <code>atan</code></td><td>one</td></tr>
+<tr><td><code>transc1#log(base, x)</code></td><td>log of <code>x</code> in that base</td><td>two, <strong>the base first</strong> (OpenMath's order)</td></tr>
+<tr><td><code>nums1#pi</code>, <code>nums1#e</code></td><td><code>math:pi()</code>, the constant e</td><td>none</td></tr>
+<tr><td><code>rounding1#floor</code>, <code>ceiling</code>, <code>round</code></td><td><code>FLOOR</code>, <code>CEIL</code>, <code>ROUND</code></td><td>one</td></tr>
+<tr><td><code>rounding1#trunc</code></td><td>toward zero, the type kept</td><td>one</td></tr>
+<tr><td><code>minmax1#min</code>, <code>minmax1#max</code></td><td>the smallest, the largest</td><td>one or more, as separate arguments: <code>minmax1:max(?a, ?b, ?c)</code>. The arguments are promoted to the widest of their types; a <code>NaN</code> gives <code>NaN</code></td></tr>
+</tbody></table>
+<p>The arithmetic aliases use the exact rules above, so
+<code>arith1:plus(0.1, 0.2)</code> is the decimal <code>0.3</code>. A call with the wrong number of
+arguments is an error that names the function. An OpenMath symbol not in the
+table is an unknown function, as any other unknown IRI is. A stored expression
+tree is not evaluated: only the calls in the query are.</p>
+<pre><code class="language-sparql">PREFIX arith1: &lt;http://www.openmath.org/cd/arith1#&gt;
+PREFIX minmax1: &lt;http://www.openmath.org/cd/minmax1#&gt;
+SELECT (arith1:plus(?a, arith1:times(?b, ?c)) AS ?v) (minmax1:max(?a, ?b, ?c) AS ?top)
+WHERE { ?e :a ?a ; :b ?b ; :c ?c }
+</code></pre>
 <h2 id="warnings">Type errors and query warnings</h2>
 <p>The string functions (<code>CONTAINS</code>, <code>STRSTARTS</code>, <code>STRENDS</code>, <code>STRBEFORE</code>,
 <code>STRAFTER</code>, <code>REGEX</code>, <code>REPLACE</code>, <code>STRLEN</code>, <code>UCASE</code>, <code>LCASE</code>, <code>SUBSTR</code>, <code>CONCAT</code>,
@@ -1649,6 +1738,7 @@ as Oxigraph and Jena do, so these queries return no rows:</p>
 <tr><td><code>FILTER(?year &gt; 2000)</code>, <code>?year</code> the string <code>"2001"</code></td><td>0</td><td><code>&lt;</code> is not defined between a string and a number (§17.3): <code>xsd:integer(?year) &gt; 2000</code></td></tr>
 <tr><td><code>FILTER(?year = 2001)</code>, <code>?year</code> the string <code>"2001"</code></td><td>0</td><td>not an error: a string never equals a number, so <code>=</code> is false. Reported as a hint</td></tr>
 <tr><td><code>BIND(?n / 0 AS ?r)</code></td><td>1, <code>?r</code> unbound</td><td>division by zero is an error</td></tr>
+<tr><td><code>BIND(?a * ?b AS ?r)</code>, the product beyond 128 bits</td><td>1, <code>?r</code> unbound</td><td>an integer result outside the 128-bit range is an error, not a wrapped number; see <a href="#arithmetic">Numbers</a></td></tr>
 <tr><td><code>OPTIONAL { ?s ex:age ?a } FILTER(?a &gt; 18)</code></td><td>rows without an age dropped</td><td>a comparison (or <code>IN</code>) with an unbound operand is an error</td></tr>
 <tr><td><code>FILTER(LANG(?s) = "en")</code>, <code>?s</code> an IRI</td><td>0</td><td><code>LANG</code> / <code>DATATYPE</code> take a literal</td></tr>
 <tr><td><code>BIND(STRDT(?label, xsd:token) AS ?t)</code>, <code>?label</code> is <code>@en</code></td><td>1, <code>?t</code> unbound</td><td><code>STRDT</code> / <code>STRLANG</code> need a simple literal: <code>STRDT(STR(?label), …)</code>; <code>STRDT</code>'s datatype must be an IRI</td></tr>
@@ -1723,8 +1813,8 @@ doesn't implement (e.g. <code>&lt;http://ex.org/fn#match&gt;(?o)</code>) fails w
 <p>These are <strong>rejected with a clear error</strong> — never silently mis-evaluated:</p>
 <ul>
 <li><strong><code>SERVICE ?var</code></strong> — federation to a variable-bound endpoint.</li>
-<li><strong>Extension functions</strong> other than the XSD casts, GeoSPARQL <code>geof:</code> and
-<code>geo3:</code> ones — the error names the function IRI.</li>
+<li><strong>Extension functions</strong> other than the XSD casts, the <code>math:</code> functions,
+the OpenMath symbols above, GeoSPARQL <code>geof:</code> and <code>geo3:</code> ones — the error names the function IRI.</li>
 <li>Complex <code>ORDER BY</code> <strong>key expressions</strong> beyond a bare variable/constant are not
 yet evaluated for ordering.</li>
 </ul>

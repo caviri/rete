@@ -31,6 +31,7 @@ distance — are covered by a focused set of GeoSPARQL functions; see
 | **Patterns** | Triple patterns and BGPs evaluated as integer-space hash joins on shared variables; blank nodes as non-distinguished variables |
 | **Algebra** | `OPTIONAL` (left join), `UNION`, `MINUS`, `EXISTS` / `NOT EXISTS` (in a `FILTER` and anywhere else an expression goes: `BIND`, a projected expression, an aggregate's argument, `GROUP BY`, `ORDER BY`), nested `SELECT` **subqueries** (evaluated independently, then joined on shared projected variables) |
 | **Filters** | Comparisons, `&&`/`\|\|`/`!`, arithmetic, `BOUND`, `COALESCE`; built-ins incl. `CONTAINS`, `STRLEN`, `SUBSTR`, `CONCAT`, `STR`, `isIRI`/`isLiteral`/`isBlank`, `DATATYPE`, `LANG`, `REGEX` |
+| **Numbers** | Exact arithmetic with XSD type promotion: integers (128-bit), decimals (exact `+ - *`, 34-digit `/`), IEEE `float` and `double`; `SUM`/`AVG` and `ABS`/`CEIL`/`FLOOR`/`ROUND` keep the type. The XPath `math:` functions (`math:sqrt`, `math:pow`, `math:log`, …) and OpenMath symbols (`arith1#plus`, `transc1#log`, `minmax1#min`, …) as functions. See [Numbers](#numbers). |
 | **Property paths** | `p+`, `p*`, `p?` (zero-length included for `*`/`?`), reverse `^p`, sequence `a/b`, alternative `a\|b` — evaluated goal-directed from a bound endpoint |
 | **Solution modifiers** | `DISTINCT`, `ORDER BY` (ASC/DESC), `LIMIT`, `OFFSET`, `VALUES`, `BIND` |
 | **Aggregation** | `GROUP BY`, `HAVING`, `COUNT`/`SUM`/`AVG`/`MIN`/`MAX` (incl. `COUNT(DISTINCT …)`) |
@@ -1158,6 +1159,113 @@ rete keeps a tag as the data spells it, so `sameTerm`, joins and `DISTINCT`
 see `"a"@EN` and `"a"@en` as different terms, while `=` treats them as equal;
 Oxigraph lower-cases tags when it loads data.
 
+## Numbers {#numbers}
+
+### Arithmetic and types {#arithmetic}
+
+`+ - * /`, unary `-`, `SUM`, `AVG`, `ABS`, `CEIL`, `FLOOR`, `ROUND` and the
+numeric casts keep a number's XSD type and never pass through a double unless
+an operand is a float or a double (SPARQL 1.1 §17.3, XPath F&O numeric
+promotion). A fast path that reads numbers from variables and the general path
+that reads terms are the same code.
+
+| Operands | Result |
+|---|---|
+| integer, integer (`xsd:integer` and the types derived from it: `xsd:int`, `xsd:long`, `xsd:nonNegativeInteger`, …) | `xsd:integer`; `/` gives `xsd:decimal` |
+| integer, decimal | `xsd:decimal` |
+| `xsd:float` with an integer or a decimal | `xsd:float` |
+| `xsd:double` with anything | `xsd:double`; `xsd:float` with `xsd:double` is `xsd:double` |
+| `SUM` | the promoted type of its values; an empty group is the integer `0` |
+| `AVG` | `SUM / COUNT`, so a decimal for integers; an empty group is the integer `0` |
+| `ABS`, `CEIL`, `FLOOR`, `ROUND`, `trunc` | the argument's type |
+
+`xsd:float` and `xsd:double` are IEEE: `1e0 / 0` is `INF`, `0e0 / 0` is `NaN`.
+A division of integers or decimals by zero is an error, so `?r` stays unbound.
+
+**Integers** are 128-bit: from -170141183460469231731687303715884105728 to
+170141183460469231731687303715884105727. A result outside that range is an
+error (unbound, counted as an `overflow` [warning](#warnings)), never a wrapped,
+saturated or rounded number. `SUM` is an error in the same case. An integer
+literal outside the range, as an operand, is the same error, not a double.
+Comparison and `ORDER BY` of integers and decimals are exact up to 38 digits.
+
+**Decimals** are a scaled 128-bit integer, so up to 38 digits and 38 places.
+`+`, `-` and `*` are exact while the result fits; a result that needs more
+digits is rounded half to even to the most that fit (the work is done in 256
+bits, so it is rounded once). `/` gives 34 significant digits, rounded half to
+even, or fewer when the quotient is exact: `1 / 3` is
+`0.3333333333333333333333333333333333` and `1 / 8` is `0.125`. `0.1 + 0.2` is
+`0.3`.
+
+**Lexical forms** of computed values are canonical: integers as `3`, decimals
+with at least one place and no exponent (`1.0`, `0.5`), doubles and floats as
+`3.0E0`, `1.5E-5`, `INF`, `-INF`, `NaN`. `xsd:string(x)` of a number is XPath's
+`fn:string`: `1000` for the double `1.0E3`, `1.0E7` from `1e7`. Values read
+from the data keep their lexical form as stored.
+
+**Casts.** `xsd:integer(x)` truncates toward zero and is an error for `NaN`, an
+infinity or a value outside the range. `xsd:decimal(x)` of a double takes the
+shortest digits that read back as the double (`xsd:decimal(0.1e0)` is `0.1`).
+`xsd:double("1.5")` is `1.5E0`.
+
+Before 0.8 rete computed all of this in `f64`: a whole result was always
+`xsd:integer`, integers above 2^53 lost digits, a product above 2^63
+saturated, and a quotient had 15 digits.
+
+### Math functions {#math-functions}
+
+The XPath F&O 3.1 functions in `http://www.w3.org/2005/xpath-functions/math#`
+(declare `PREFIX math: <http://www.w3.org/2005/xpath-functions/math#>`), written
+as in Jena and GraphDB: `math:pi()`, `math:exp(x)`, `math:exp10(x)`,
+`math:log(x)`, `math:log10(x)`, `math:pow(x, y)`, `math:sqrt(x)`,
+`math:sin(x)`, `math:cos(x)`, `math:tan(x)`, `math:asin(x)`, `math:acos(x)`,
+`math:atan(x)` and `math:atan2(y, x)`.
+
+An argument is a number of any type, read as an `xsd:double`; the result is an
+`xsd:double`. An unbound argument gives an unbound result; a string, an IRI or
+another non-number is a type error. The special cases are F&O's: `math:log(0)`
+is `-INF`, `math:log(-1)` is `NaN`, `math:sqrt(-1)` is `NaN`,
+`math:pow(x, 0)` is `1` even for a `NaN` `x`, `math:pow(1, y)` is `1` even for
+a `NaN` `y`, `math:pow(-8, 0.5)` is `NaN`, `math:pow(0e0, -1)` is `INF` and
+`math:pow(-0e0, -1)` is `-INF`, and `math:atan2` takes its quadrant from the
+signs of both arguments, zeros included (`math:atan2(-0e0, -1)` is `-π`).
+
+### OpenMath symbols {#openmath}
+
+A symbol of an OpenMath content dictionary, as the IRI
+`http://www.openmath.org/cd/<cd>#<name>`, can be called as a function. It is
+an alias of the function in the table; nothing else of OpenMath is read. This
+is for queries over equations stored as trees whose operators are OpenMath
+IRIs: the query builds the arithmetic from the stored symbols.
+
+| Symbol | Same as | Arguments |
+|---|---|---|
+| `arith1#plus`, `arith1#times` | `+`, `*` | one or more, folded left; one argument is returned if it is a number |
+| `arith1#minus`, `arith1#divide` | `-`, `/` | two |
+| `arith1#unary_minus` | unary `-` | one |
+| `arith1#power` | `math:pow` | two |
+| `arith1#root(a, n)` | the real n-th root, a double | two. A negative `a` with an odd integer `n` gives the real (negative) root; with any other `n` it is `NaN`; `n = 0` is `NaN`. An exact root of an integer is exact: `root(8, 3)` is `2.0E0` |
+| `arith1#abs` | `ABS` | one |
+| `transc1#exp`, `ln`, `sin`, `cos`, `tan`, `arcsin`, `arccos`, `arctan` | `math:exp`, `log`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan` | one |
+| `transc1#log(base, x)` | log of `x` in that base | two, **the base first** (OpenMath's order) |
+| `nums1#pi`, `nums1#e` | `math:pi()`, the constant e | none |
+| `rounding1#floor`, `ceiling`, `round` | `FLOOR`, `CEIL`, `ROUND` | one |
+| `rounding1#trunc` | toward zero, the type kept | one |
+| `minmax1#min`, `minmax1#max` | the smallest, the largest | one or more, as separate arguments: `minmax1:max(?a, ?b, ?c)`. The arguments are promoted to the widest of their types; a `NaN` gives `NaN` |
+
+The arithmetic aliases use the exact rules above, so
+`arith1:plus(0.1, 0.2)` is the decimal `0.3`. A call with the wrong number of
+arguments is an error that names the function. An OpenMath symbol not in the
+table is an unknown function, as any other unknown IRI is. A stored expression
+tree is not evaluated: only the calls in the query are.
+
+```sparql
+PREFIX arith1: <http://www.openmath.org/cd/arith1#>
+PREFIX minmax1: <http://www.openmath.org/cd/minmax1#>
+SELECT (arith1:plus(?a, arith1:times(?b, ?c)) AS ?v) (minmax1:max(?a, ?b, ?c) AS ?top)
+WHERE { ?e :a ?a ; :b ?b ; :c ?c }
+```
+
 ## Type errors and query warnings {#warnings}
 
 The string functions (`CONTAINS`, `STRSTARTS`, `STRENDS`, `STRBEFORE`,
@@ -1181,6 +1289,7 @@ as Oxigraph and Jena do, so these queries return no rows:
 | `FILTER(?year > 2000)`, `?year` the string `"2001"` | 0 | `<` is not defined between a string and a number (§17.3): `xsd:integer(?year) > 2000` |
 | `FILTER(?year = 2001)`, `?year` the string `"2001"` | 0 | not an error: a string never equals a number, so `=` is false. Reported as a hint |
 | `BIND(?n / 0 AS ?r)` | 1, `?r` unbound | division by zero is an error |
+| `BIND(?a * ?b AS ?r)`, the product beyond 128 bits | 1, `?r` unbound | an integer result outside the 128-bit range is an error, not a wrapped number; see [Numbers](#arithmetic) |
 | `OPTIONAL { ?s ex:age ?a } FILTER(?a > 18)` | rows without an age dropped | a comparison (or `IN`) with an unbound operand is an error |
 | `FILTER(LANG(?s) = "en")`, `?s` an IRI | 0 | `LANG` / `DATATYPE` take a literal |
 | `BIND(STRDT(?label, xsd:token) AS ?t)`, `?label` is `@en` | 1, `?t` unbound | `STRDT` / `STRLANG` need a simple literal: `STRDT(STR(?label), …)`; `STRDT`'s datatype must be an IRI |
@@ -1263,8 +1372,8 @@ implemented`.
 These are **rejected with a clear error** — never silently mis-evaluated:
 
 - **`SERVICE ?var`** — federation to a variable-bound endpoint.
-- **Extension functions** other than the XSD casts, GeoSPARQL `geof:` and
-  `geo3:` ones — the error names the function IRI.
+- **Extension functions** other than the XSD casts, the `math:` functions,
+  the OpenMath symbols above, GeoSPARQL `geof:` and `geo3:` ones — the error names the function IRI.
 - Complex `ORDER BY` **key expressions** beyond a bare variable/constant are not
   yet evaluated for ordering.
 

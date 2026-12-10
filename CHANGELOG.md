@@ -7,6 +7,19 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **XPath math functions and OpenMath symbols in SPARQL.** The F&O 3.1 functions
+  in `http://www.w3.org/2005/xpath-functions/math#` (`math:pi`, `exp`, `exp10`,
+  `log`, `log10`, `pow`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`,
+  `atan2`) take any number as an `xsd:double` and return one, with F&O's `NaN`
+  and `INF` cases, so a query written for Jena or GraphDB answers alike. The
+  OpenMath content-dictionary IRIs `http://www.openmath.org/cd/<cd>#<name>`
+  work as aliases: `arith1#plus` / `minus` / `times` / `divide` /
+  `unary_minus` / `power` / `root` / `abs`, `transc1#exp` / `ln` / `log(base, x)`
+  / `sin` / `cos` / `tan` / `arcsin` / `arccos` / `arctan`, `nums1#pi` / `e`,
+  `rounding1#floor` / `ceiling` / `round` / `trunc`, `minmax1#min` / `max`. The
+  arithmetic ones use the exact rules below. In every client that embeds the
+  engine. See [Numbers](docs/sparql.md#numbers).
+
 - **A richer full-text index: postings with BM25 statistics (section kind 12).** `rete build --text-index` now writes an index that points at the literal, grouped by property, with the word's frequency and the literal's length in every hit, and the statistics BM25 needs (indexed literals and mean length, in total and per property). `text:query` checks a property by reading only that property's run of a posting, scores with real BM25 (k1 1.2, b 0.75, length normalised; the earlier score had no length normalisation), and answers a literal's `?literal` directly; the subject comes from the file's object-leading index in the graph being evaluated, so the section stores no subject and no graph, and `--text-index-graphs all` keeps working. `FILTER(CONTAINS(…))` pruning derives its candidate subjects the same way, with the same over-approximation rules, and a walk over every named graph (`GRAPH ?g` on a quad file) scans. New build flags: `--text-index-positions` stores word positions in a separate part of each posting, so a phrase is answered without reading literals; `--text-index-fold-accents` folds accents when indexing and searching (`andalucia` finds `Andalucía`; recorded in the index; there is no stemming); `--text-index-legacy` writes the word index of 0.4 to 0.7 for older readers. A new section kind (12 in `0x05`; presence bit 6, root tag 8 and section kinds 8 and 23 in `0x08`), not a format bump: readers older than 0.8 do not open it and scan, which is correct. Readers keep reading kinds 6 and 11 with their old behaviour. Both builds write it: the memory-bounded build's section is byte-identical to the in-RAM one's, and the resumable build's fingerprint includes the new flags. The section is 2.1 to 2.2× the size of the word index on the three files measured (3.0 to 4.5× with positions), because it points at literals with a frequency and a length; a property, a score and a phrase query read a fraction of what they did (a property query on a 24 MB OCR file: 18.5 MB read before, 134 KB now), and a bare word reads more (the subjects come from POS tiles: +170 to +440 KB). Against Jena's Lucene on 53,596 claims the top 20 shared 14 to 19 subjects per query (the word index: 1 to 17). `rete search` and `rete search-url` read subjects through the same index, so the first search on a remote file now also opens the index's directory. See [Full-text search](docs/sparql.md#text-query), [the CLI](docs/cli.md#full-text-index---text-index-and-its-scope) and SPEC §6.3.1.
 
 - **Full-text search in SPARQL: Jena's `text:query`.** `(?s ?score ?literal) text:query (schema:name "data AND science" 10)` searches the file's text index and joins the hits with the rest of the pattern, under Jena's own IRI (`http://jena.apache.org/text#query`), so Jena queries run unchanged. The forms are `?s text:query "q"`, `(prop "q")`, `(prop "q" limit)` and `("q" limit)`, with `?s`, `(?s ?score)` or `(?s ?score ?literal)` on the left. The query string takes words, `AND` / `OR` / `NOT`, `+word` / `-word`, parentheses, `"phrases"` and `prefix*`; fuzzy `~`, boosts `^`, `field:`, ranges and leading or inner wildcards are refused by name. `?score` is an `xsd:double`, BM25 without length normalisation: not Lucene's score, comparable only within one query. When `?s` is unbound the hits seed the rest of the pattern (a type pattern is probed per hit, not scanned); when it is bound the hits are tested against it. Where the index alone cannot answer (a property, `AND`, `NOT`, a phrase, a score) the candidates' literals are read and tokenized as the builder did. A file with no text index, a property or graph outside the index's scope, an edited view and a prefix over 1,024 words are errors (`SparqlError::TextQuery`), never zero rows. No format change. See [Full-text search](docs/sparql.md#text-query).
@@ -144,6 +157,23 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Changed
 
+- **BREAKING: SPARQL arithmetic is exact and keeps XSD types (#617).** `+ - * /`,
+  `SUM`, `AVG`, `ABS`, `CEIL`, `FLOOR`, `ROUND` and the numeric casts ran in
+  `f64`. Now they follow SPARQL 1.1 §17.3 type promotion: integer with integer
+  is `xsd:integer` (`/` gives `xsd:decimal`), a decimal is exact, and a float or
+  double stays IEEE. What changes for you: `0.25 * 4` is the decimal `1.0`, not
+  the integer `1`; `1.5e0 * 2` is the double `3.0E0`; `AVG` of integers is a
+  decimal; `SECONDS()` is always a decimal; a double result is written `3.0E0`
+  and a cast to `xsd:double` or `xsd:float` likewise. Integers are 128-bit
+  and exact (`9007199254740993 + 0` was `9007199254740992`); a result beyond
+  about 1.7e38 is now an error (unbound, with an `overflow` warning), where a
+  product beyond 2^63 used to saturate at `9223372036854775807`. Decimals are
+  exact for `+ - *` up to 38 digits and a quotient has 34 significant digits
+  (was 15). `ORDER BY`, `MIN` and `MAX` order integers and decimals exactly.
+  Unary `-` of a double zero is `-0`. Code that compared a computed value's
+  text, or read `DATATYPE()` of arithmetic, sees the new types. See
+  [Numbers](docs/sparql.md#arithmetic).
+
 - **BREAKING: SPARQL 1.2 is the default reading of queries and updates.** In a
   query or update with no `VERSION`, `<< s p o >>` is now a SPARQL 1.2 reified
   triple (sugar for `?r rdf:reifies <<( s p o )>>`), not an RDF-star quoted
@@ -207,6 +237,15 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Fixed
 
+- **`a - b - c`, `a / b / c` and `a - b + c` grouped from the right.** In every
+  release up to 0.7.11, `10 - 3 - 2` was read as `10 - (3 - 2)` and gave 9, not
+  5; `8 / 2 * 2` gave 2, not 8 (the grammar of `spargebra` 0.3.5, which rete read
+  queries with, folds chains of `+ -` and `* /` to the right). rete now carries a
+  copy of that grammar with the chains folded to the left, as SPARQL specifies.
+  Queries with SPARQL 1.2 syntax go through `spargebra` 0.4, which printed
+  `10 - (3 - 2)` back as `10 - 3 - 2`; the printed text now keeps its
+  parentheses. A `SERVICE` block with parenthesised arithmetic is shipped with
+  them too. `spargebra` 0.4 is pinned to 0.4.8, which fixes the same chains.
 - **An OPTIONAL joined on a variable another OPTIONAL binds, and an OPTIONAL inside an OPTIONAL, no longer evaluate the right side whole.** `OPTIONAL { ?c :isPartOf ?p } OPTIONAL { ?p :title ?t }` for three values of `?c` evaluated every title of the file and hashed it (2.5 s and 2.0 GB on 30 M triples; killed at 4 GB on a billion). A small left side now seeds the right side's index lookups, with SPARQL's left-join semantics for rows where the variable is unbound (0.01 s, 20 MB). See [star joins](docs/star-joins.md).
 - **`isIRI(<<s p o>>)` was true.** A quoted triple is not an IRI.
 - **`<< <s> <p> ?o >> <q> ?x` and the SPARQL 1.2 reifier forms look up the quoted triples with that prefix** (one run of dictionary ids) instead of reading every `<q>` or `rdf:reifies` triple: 3.3 s and 220 MB to 0.01 s and 19 MB at 2 M annotations.- **`isIRI(<<s p o>>)` was true.** A quoted triple is not an IRI.

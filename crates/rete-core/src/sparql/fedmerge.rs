@@ -41,8 +41,8 @@ use super::value::OrderKey;
 use super::SparqlError;
 use crate::bgp::Binding;
 
+#[cfg(test)]
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
-
 fn refuse(why: impl Into<String>) -> SparqlError {
     SparqlError::Federation(why.into())
 }
@@ -530,98 +530,18 @@ fn fold_groups(g: &Grouping, rows: Vec<Binding>) -> Vec<Binding> {
         .collect()
 }
 
-#[derive(Clone, Copy, PartialEq, PartialOrd)]
-enum Kind {
-    Integer,
-    Decimal,
-    Float,
-    Double,
-}
-
-/// A numeric token as `(kind, integer value, float value)`.
-fn number(tok: &str) -> Option<(Kind, i128, f64)> {
-    let (lex, dt) = match crate::terms::literal_parts(tok) {
-        Some((body, sfx)) => (
-            crate::terms::unescape_literal(body),
-            sfx.strip_prefix("^^<")?.strip_suffix('>')?.to_string(),
-        ),
-        None => (
-            tok.to_string(),
-            format!(
-                "{XSD}{}",
-                if tok.contains(['e', 'E']) {
-                    "double"
-                } else if tok.contains('.') {
-                    "decimal"
-                } else {
-                    "integer"
-                }
-            ),
-        ),
-    };
-    let kind = match dt.strip_prefix(XSD)? {
-        "integer" | "int" | "long" | "short" | "byte" | "nonNegativeInteger"
-        | "positiveInteger" | "nonPositiveInteger" | "negativeInteger" | "unsignedInt"
-        | "unsignedLong" | "unsignedShort" | "unsignedByte" => Kind::Integer,
-        "decimal" => Kind::Decimal,
-        "float" => Kind::Float,
-        "double" => Kind::Double,
-        _ => return None,
-    };
-    let lex = lex.trim();
-    let int = if kind == Kind::Integer {
-        lex.parse::<i128>().ok()?
-    } else {
-        0
-    };
-    let f = match kind {
-        Kind::Integer => int as f64,
-        _ => lex.parse::<f64>().ok()?,
-    };
-    Some((kind, int, f))
-}
-
 fn fold_values(fold: Fold, vals: &[Option<&str>]) -> Option<String> {
     match fold {
         Fold::Count | Fold::Sum => {
             // An unbound total is an error in its source, and so in the sum.
-            let mut kind = Kind::Integer;
-            let mut int: Option<i128> = Some(0);
-            let mut float = 0.0f64;
+            // The same exact arithmetic as rete's own SUM: integers stay
+            // integers, decimals exact, floats and doubles IEEE.
+            let mut sum = super::num::Number::Int(0);
             for v in vals {
-                let (k, i, f) = number(v.as_deref()?)?;
-                if k > kind {
-                    kind = k;
-                }
-                int = int.and_then(|s| s.checked_add(i));
-                float += f;
+                let n = super::value::number(v.as_deref()?)?;
+                sum = super::num::add(sum, n).ok()?;
             }
-            Some(match kind {
-                Kind::Integer => crate::terms::make_literal(
-                    &int?.to_string(),
-                    None,
-                    Some(&format!("{XSD}integer")),
-                ),
-                Kind::Decimal => {
-                    // Shortest form past binary-float noise, as rete's own SUM.
-                    let cleaned: f64 = format!("{float:.14e}").parse().unwrap_or(float);
-                    crate::terms::make_literal(
-                        &cleaned.to_string(),
-                        None,
-                        Some(&format!("{XSD}decimal")),
-                    )
-                }
-                Kind::Float => crate::terms::make_literal(
-                    &format!("{float:E}"),
-                    None,
-                    Some(&format!("{XSD}float")),
-                ),
-                Kind::Double => crate::terms::make_literal(
-                    &format!("{float:E}"),
-                    None,
-                    Some(&format!("{XSD}double")),
-                ),
-            })
+            Some(sum.term())
         }
         Fold::Min | Fold::Max => {
             // A source whose group had no value leaves it unbound: skipped.

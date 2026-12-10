@@ -67,9 +67,33 @@ impl Site {
     /// The family a site belongs to, which decides the hint.
     fn family(self) -> Family {
         match self {
-            Site::Fn(Builtin::Abs | Builtin::Ceil | Builtin::Floor | Builtin::Round) => {
-                Family::Numeric
-            }
+            Site::Fn(
+                Builtin::Abs
+                | Builtin::Ceil
+                | Builtin::Floor
+                | Builtin::Round
+                | Builtin::Trunc
+                | Builtin::Neg
+                | Builtin::MathPi
+                | Builtin::MathExp
+                | Builtin::MathExp10
+                | Builtin::MathLog
+                | Builtin::MathLog10
+                | Builtin::MathPow
+                | Builtin::MathSqrt
+                | Builtin::MathSin
+                | Builtin::MathCos
+                | Builtin::MathTan
+                | Builtin::MathAsin
+                | Builtin::MathAcos
+                | Builtin::MathAtan
+                | Builtin::MathAtan2
+                | Builtin::OmE
+                | Builtin::OmRoot
+                | Builtin::OmLog
+                | Builtin::OmMin
+                | Builtin::OmMax,
+            ) => Family::Numeric,
             Site::Op("+" | "-" | "*" | "/") => Family::Numeric,
             Site::Op(_) => Family::Compare,
             Site::Fn(
@@ -135,7 +159,7 @@ pub struct QueryWarning {
     /// What the argument was: `iri`, `blank-node`, `quoted-triple`, `numeric`,
     /// `typed-literal`, `string`, `language-tagged`, `invalid-number`,
     /// `language-mismatch`, `unbound`, `invalid-regex`, `not-a-datetime`,
-    /// `division-by-zero` (argument 2 of `/`), `incomparable` (a comparison
+    /// `division-by-zero` (argument 2 of `/`), `overflow` (an integer result past 128 bits; argument 0), `incomparable` (a comparison
     /// whose two operands no operator is defined for; argument 0), or, for the
     /// hints, `case-sensitive` and `string-vs-number` (an `=` / `!=` / `IN`
     /// that found a string unequal to the number its text spells; argument 0).
@@ -174,6 +198,8 @@ pub(crate) enum ArgKind {
     InvalidNumber,
     /// The divisor of `/` was zero.
     DivByZero,
+    /// An integer result past 128 bits, or a decimal past 38 digits.
+    Overflow,
     /// A comparison's two operands are a pair §17.3 defines no operator for
     /// (a string and a number under `<`, two IRIs under `<`, two different
     /// literals of an unknown datatype under `=`). Not argument-specific.
@@ -199,6 +225,7 @@ impl ArgKind {
             ArgKind::LangTagged => "language-tagged",
             ArgKind::InvalidNumber => "invalid-number",
             ArgKind::DivByZero => "division-by-zero",
+            ArgKind::Overflow => "overflow",
             ArgKind::Incomparable => "incomparable",
             ArgKind::StringVsNumber => "string-vs-number",
         }
@@ -473,6 +500,16 @@ fn operand_kind(token: &str) -> String {
     }
 }
 
+/// An arithmetic result (or operand) that does not fit an exact number: an
+/// integer beyond 128 bits (about 1.7e38).
+#[cold]
+#[inline(never)]
+pub(crate) fn overflow(site: impl Into<Site>) {
+    record(site, 0, ArgKind::Overflow, || {
+        (String::new(), String::new())
+    });
+}
+
 /// `/` with a zero divisor (`token` is the divisor as written).
 #[cold]
 #[inline(never)]
@@ -623,6 +660,27 @@ pub(crate) fn fn_name(f: Builtin) -> &'static str {
         Builtin::Ceil => "CEIL",
         Builtin::Floor => "FLOOR",
         Builtin::Round => "ROUND",
+        Builtin::Trunc => "trunc",
+        Builtin::Neg => "unary -",
+        Builtin::MathPi => "math:pi",
+        Builtin::MathExp => "math:exp",
+        Builtin::MathExp10 => "math:exp10",
+        Builtin::MathLog => "math:log",
+        Builtin::MathLog10 => "math:log10",
+        Builtin::MathPow => "math:pow",
+        Builtin::MathSqrt => "math:sqrt",
+        Builtin::MathSin => "math:sin",
+        Builtin::MathCos => "math:cos",
+        Builtin::MathTan => "math:tan",
+        Builtin::MathAsin => "math:asin",
+        Builtin::MathAcos => "math:acos",
+        Builtin::MathAtan => "math:atan",
+        Builtin::MathAtan2 => "math:atan2",
+        Builtin::OmE => "openmath nums1#e",
+        Builtin::OmRoot => "openmath arith1#root",
+        Builtin::OmLog => "openmath transc1#log",
+        Builtin::OmMin => "openmath minmax1#min",
+        Builtin::OmMax => "openmath minmax1#max",
         Builtin::Lang => "LANG",
         Builtin::Datatype => "DATATYPE",
         Builtin::StrDt => "STRDT",
@@ -658,8 +716,8 @@ fn family_hint(family: Family, pos: usize, kind: ArgKind) -> Option<&'static str
     Some(match (family, kind) {
         (
             _,
-            Unbound | InvalidRegex | NotDatetime | LangMismatch | DivByZero | Incomparable
-            | StringVsNumber,
+            Unbound | InvalidRegex | NotDatetime | LangMismatch | DivByZero | Overflow
+            | Incomparable | StringVsNumber,
         ) => return None,
         (Family::Numeric, StringLit) => {
             "a string is not a number; cast one that holds a number first, e.g. \
@@ -836,6 +894,12 @@ impl Entry {
                 "guard the divisor, e.g. IF(?d != 0, ?n / ?d, 0), or FILTER(?d != 0) first"
                     .to_string(),
             ),
+            ArgKind::Overflow => (
+                "a result too large to keep exactly".to_string(),
+                "integers hold up to about 1.7e38 and decimals 38 digits; cast an operand to 
+                 xsd:double (IEEE, approximate) if that is acceptable"
+                    .to_string(),
+            ),
             ArgKind::Incomparable | ArgKind::StringVsNumber => {
                 unreachable!("handled by into_comparison_warning")
             }
@@ -846,6 +910,9 @@ impl Entry {
         };
         let mut message = match (self.kind, self.site) {
             (ArgKind::DivByZero, _) => format!("{name} divided by zero in {n}: a SPARQL error"),
+            (ArgKind::Overflow, _) => {
+                format!("{name} gave a result too large for an exact number in {n}: a SPARQL error")
+            }
             (_, Site::Op(_)) => {
                 format!("Operator {name} received {what} as {arg} in {n}: a SPARQL type error")
             }
@@ -854,7 +921,11 @@ impl Entry {
         message.push_str(
             ", which makes a FILTER drop the row, even under ! (BIND leaves the variable unbound)",
         );
-        if !matches!(self.kind, ArgKind::Unbound | ArgKind::DivByZero) && !self.sample.is_empty() {
+        if !matches!(
+            self.kind,
+            ArgKind::Unbound | ArgKind::DivByZero | ArgKind::Overflow
+        ) && !self.sample.is_empty()
+        {
             message.push_str(&format!("; e.g. {}", self.sample));
         }
         message.push_str(&format!(". Hint: {hint}."));

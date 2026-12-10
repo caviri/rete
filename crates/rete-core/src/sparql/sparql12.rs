@@ -309,18 +309,161 @@ fn needs_front_end(query: &str) -> bool {
 fn front_end(text: &str, update: bool) -> Result<String, SparqlError> {
     let parser = spargebra12::SparqlParser::new();
     if update {
-        let u = parser
+        let mut u = parser
             .parse_update(text)
             .map_err(|e| SparqlError::Parse(e.to_string()))?;
+        protect::update(&mut u);
         Ok(rename_template_blank_nodes(u.to_string()))
     } else {
-        let q = parser
+        let mut q = parser
             .parse_query(text)
             .map_err(|e| SparqlError::Parse(e.to_string()))?;
+        protect::query(&mut q);
         Ok(rename_template_blank_nodes(restore_select_star(
             text,
             q.to_string(),
         )))
+    }
+}
+
+/// `spargebra` prints `Subtract(a, Subtract(b, c))` as `a - b - c`: an
+/// `Expression` writes `+ - * /` with no parentheses of its own. The text this
+/// front end hands on is read again, so every arithmetic operand that is itself
+/// arithmetic is wrapped in a one-argument `COALESCE`, which prints as
+/// `COALESCE(b - c)` and means `b - c`; the lowering unwraps it. Without this,
+/// `10 - (3 - 2)` came back as `10 - 3 - 2` and `(1 + 2) * 3` as `1 + 2 * 3`.
+#[cfg(feature = "rdf12-turtle")]
+mod protect {
+    use spargebra12::algebra::{AggregateExpression, Expression, GraphPattern, OrderExpression};
+    use spargebra12::{GraphUpdateOperation, Query, Update};
+
+    fn is_arith(e: &Expression) -> bool {
+        matches!(
+            e,
+            Expression::Add(..)
+                | Expression::Subtract(..)
+                | Expression::Multiply(..)
+                | Expression::Divide(..)
+        )
+    }
+
+    fn operand(e: &mut Expression) {
+        expr(e);
+        if is_arith(e) {
+            let inner = std::mem::replace(e, Expression::Coalesce(Vec::new()));
+            *e = Expression::Coalesce(vec![inner]);
+        }
+    }
+
+    fn expr(e: &mut Expression) {
+        match e {
+            Expression::Add(a, b)
+            | Expression::Subtract(a, b)
+            | Expression::Multiply(a, b)
+            | Expression::Divide(a, b) => {
+                operand(a);
+                operand(b);
+            }
+            Expression::UnaryPlus(a) | Expression::UnaryMinus(a) => operand(a),
+            Expression::Or(a, b)
+            | Expression::And(a, b)
+            | Expression::Equal(a, b)
+            | Expression::SameTerm(a, b)
+            | Expression::Greater(a, b)
+            | Expression::GreaterOrEqual(a, b)
+            | Expression::Less(a, b)
+            | Expression::LessOrEqual(a, b) => {
+                expr(a);
+                expr(b);
+            }
+            Expression::In(a, list) => {
+                expr(a);
+                list.iter_mut().for_each(expr);
+            }
+            Expression::Not(a) => expr(a),
+            Expression::Exists(p) => pattern(p),
+            Expression::If(a, b, c) => {
+                expr(a);
+                expr(b);
+                expr(c);
+            }
+            Expression::Coalesce(v) | Expression::FunctionCall(_, v) => v.iter_mut().for_each(expr),
+            _ => {}
+        }
+    }
+
+    fn pattern(p: &mut GraphPattern) {
+        match p {
+            GraphPattern::Join { left, right }
+            | GraphPattern::Union { left, right }
+            | GraphPattern::Minus { left, right } => {
+                pattern(left);
+                pattern(right);
+            }
+            GraphPattern::LeftJoin {
+                left,
+                right,
+                expression,
+            } => {
+                pattern(left);
+                pattern(right);
+                if let Some(e) = expression {
+                    expr(e);
+                }
+            }
+            GraphPattern::Filter { expr: e, inner } => {
+                expr(e);
+                pattern(inner);
+            }
+            GraphPattern::Extend {
+                inner, expression, ..
+            } => {
+                expr(expression);
+                pattern(inner);
+            }
+            GraphPattern::OrderBy { inner, expression } => {
+                for o in expression.iter_mut() {
+                    match o {
+                        OrderExpression::Asc(e) | OrderExpression::Desc(e) => expr(e),
+                    }
+                }
+                pattern(inner);
+            }
+            GraphPattern::Group {
+                inner, aggregates, ..
+            } => {
+                for (_, a) in aggregates.iter_mut() {
+                    if let AggregateExpression::FunctionCall { expr: e, .. } = a {
+                        expr(e);
+                    }
+                }
+                pattern(inner);
+            }
+            GraphPattern::Graph { inner, .. }
+            | GraphPattern::Project { inner, .. }
+            | GraphPattern::Distinct { inner }
+            | GraphPattern::Reduced { inner }
+            | GraphPattern::Slice { inner, .. }
+            | GraphPattern::Service { inner, .. } => pattern(inner),
+            _ => {}
+        }
+    }
+
+    pub(super) fn query(q: &mut Query) {
+        match q {
+            Query::Select { pattern: p, .. }
+            | Query::Construct { pattern: p, .. }
+            | Query::Describe { pattern: p, .. }
+            | Query::Ask { pattern: p, .. } => pattern(p),
+        }
+    }
+
+    pub(super) fn update(u: &mut Update) {
+        for op in u.operations.iter_mut() {
+            if let GraphUpdateOperation::DeleteInsert { pattern: p, .. } = op {
+                pattern(p);
+            }
+        }
     }
 }
 
