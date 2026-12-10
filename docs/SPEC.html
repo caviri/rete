@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.8.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -1664,12 +1664,8 @@ while <code>term → id</code> returns wrong answers.</p>
 <h3 id="63-full-text-index-text_index-section-optional">6.3 Full-text index (TEXT_INDEX section, optional)</h3>
 <p>Rete 0.8 writes the <strong>postings index</strong> (§6.3.1, section kind <code>12</code>) for
 <code>--text-index</code>. The word index described first (kinds <code>6</code> and <code>11</code>) is what
-0.4.0 to 0.7 wrote and every reader still reads it, with the behaviour it always
-had; <code>--text-index-legacy</code> writes it.</p>
-<p>Rete 0.8 writes the <strong>postings index</strong> (§6.3.1, section kind <code>12</code>) for
-<code>--text-index</code>. The word index described first (kinds <code>6</code> and <code>11</code>) is what
-0.4.0 to 0.7 wrote and every reader still reads it, with the behaviour it always
-had; <code>--text-index-legacy</code> writes it.</p>
+0.4.0 to 0.7 wrote, and every reader still reads it with the behaviour it always
+had.</p>
 <p>An <strong>opt-in</strong> section (kind <code>6</code>, or <code>11</code> when it covers only some predicates —
 see <em>Where it is stored</em> below; built with <code>rete build --text-index</code>) that maps
 each <strong>word</strong> appearing in a literal to the <strong>subjects</strong> that carry it, so
