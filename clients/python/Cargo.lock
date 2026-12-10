@@ -1049,7 +1049,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "rete-cli"
-version = "0.7.11"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -1075,7 +1075,7 @@ dependencies = [
 
 [[package]]
 name = "rete-core"
-version = "0.7.11"
+version = "0.8.0"
 dependencies = [
  "blake3",
  "getrandom 0.2.17",
@@ -1109,7 +1109,7 @@ dependencies = [
 
 [[package]]
 name = "rete-python"
-version = "0.7.11"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "pyo3",
