@@ -63,6 +63,10 @@ path = "clients/js"
 ships = "the npm package rete-graph (no runtime dependencies today; this keeps it that way knowingly)"
 
 [[npm]]
+path = "clients/comunica"
+ships = "the npm package rete-graph-comunica: the Comunica actors and engine it compiles (Comunica 5, rdf-data-factory, asynciterator and their dependencies); rete-graph is its peer, audited above"
+
+[[npm]]
 path = "clients/mcpb"
 ships = "the Claude Desktop extension (rete.mcpb), whose server bundles @modelcontextprotocol/sdk and zod"
 
