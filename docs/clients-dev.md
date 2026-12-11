@@ -245,8 +245,18 @@ artifact rejects newer-format files with `header: unsupported version`).
   needed reads are far apart: the engine merges reads within 64 KiB
   (dictionary) / 4 KiB (tiles), and a batch of one range never reaches the
   hook.
-- CI: `js-test.yml` (paths-filtered: clients/js + rete-wasm + rete-core) and
-  `js-client-publish.yml` (the `v*` release tag only; see below).
+- CI: `js-test.yml` (paths-filtered: clients/js + clients/comunica +
+  rete-wasm + rete-core) and `js-client-publish.yml` (the `v*` release tag
+  only; see below).
+- **`clients/comunica/`** (npm `rete-graph-comunica`) is a Comunica 5 engine
+  built on this package: a query-source-identify actor in TypeScript, its
+  Components.js files (`componentsjs-generator`) and `engine-default.js`
+  (`comunica-compile-config`), the way Comunica's own engines are built. Its
+  dependencies are every package that engine requires, which a test checks.
+  `rete-graph` is its peer, kept out of its lockfile so a release can name a
+  version npm does not have yet; `npm run install:rete-graph` unpacks the
+  tarball `npm pack` made in `clients/js`, and CI tests it on that tarball.
+  Its README has the build steps.
 - Parity backlog vs Python: Dataset Card + embedded examples (needs a
   `card()` export in rete-wasm — an engine change, so the playground gate
   applies), custom headers, a Builder.

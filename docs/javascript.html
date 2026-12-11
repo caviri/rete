@@ -840,10 +840,11 @@ and the Solid ecosystem:</p>
 const source = new ReteSource(await open(bytesOrUrl));
 // → sources: [source] in any Comunica QueryEngine
 </code></pre>
-<p>Comunica also talks to rete <strong>with zero code</strong> through the gateway's
-SPARQL endpoints (full query pushdown — prefer it for heavy joins over big
-remote files). Both levels, the exact semantics, and the
-which-level-when table live on the dedicated page:
+<p>For multi-join queries, the npm package <code>rete-graph-comunica</code> is a Comunica
+engine that sends every subquery on one <code>.rete</code> file to rete, so rete's own
+joins run, with no server. Comunica also talks to rete <strong>with zero code</strong>
+through the gateway's SPARQL endpoints. The three levels, the exact semantics,
+measurements and the which-level-when table live on the dedicated page:
 <strong><a href="comunica.html">Comunica — rete in the RDF/JS ecosystem</a></strong>.</p>
 <h2 id="feature-matrix">Feature matrix</h2>
 <table><thead><tr><th>Capability</th><th>JS</th><th>Notes</th></tr></thead><tbody>
@@ -857,6 +858,7 @@ which-level-when table live on the dedicated page:
 <tr><td>Script-tag single-file build</td><td>✅</td><td><code>dist/rete-graph(.min).js</code>, global <code>rete</code></td></tr>
 <tr><td>TypeScript types</td><td>✅</td><td>bundled <code>index.d.ts</code></td></tr>
 <tr><td>RDF/JS Source (Comunica, LDflex, GraphQL-LD)</td><td>✅ 0.2.0</td><td><code>ReteSource</code> — see <a href="#comunica-and-the-rdfjs-ecosystem">Comunica</a></td></tr>
+<tr><td>Comunica engine with whole subqueries in rete</td><td>✅</td><td>npm <code>rete-graph-comunica</code> — see <a href="comunica.html#level-3">Comunica</a></td></tr>
 <tr><td><code>SERVICE</code> federation</td><td>✅*</td><td>via the engine; same worker/Node constraint</td></tr>
 <tr><td>Dataset Card / embedded examples</td><td>✅</td><td><code>card()</code> (with <code>signals.quoted_triples</code>), <code>examples()</code></td></tr>
 <tr><td>RDF 1.2 Turtle/TriG in, triple terms out</td><td>✅</td><td><code>quotedTripleSyntax</code> on <code>build()</code> and the N-Quads writers</td></tr>

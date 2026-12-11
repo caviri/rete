@@ -1,0 +1,5 @@
+node_modules/
+lib/
+components/
+engine-default.js
+*.tgz

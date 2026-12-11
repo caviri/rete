@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
   <title>Comunica — RDF/JS source · rete docs</title>
-  <meta name="description" content="Comunica is the modular JavaScript SPARQL framework behind LDflex, GraphQL-LD, and much of the Solid ecosystem. rete plugs into it at two levels — pick by where the joins should run." />
+  <meta name="description" content="Comunica is the modular JavaScript SPARQL framework behind LDflex, GraphQL-LD, and much of the Solid ecosystem. rete plugs into it at three levels — pick by where the joins should run." />
   <link rel="canonical" href="https://caviri.github.io/rete/docs/comunica.html" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rete" />
   <meta property="og:title" content="Comunica — RDF/JS source · rete docs" />
-  <meta property="og:description" content="Comunica is the modular JavaScript SPARQL framework behind LDflex, GraphQL-LD, and much of the Solid ecosystem. rete plugs into it at two levels — pick by where the joins should run." />
+  <meta property="og:description" content="Comunica is the modular JavaScript SPARQL framework behind LDflex, GraphQL-LD, and much of the Solid ecosystem. rete plugs into it at three levels — pick by where the joins should run." />
   <meta property="og:url" content="https://caviri.github.io/rete/docs/comunica.html" />
   <meta property="og:image" content="https://caviri.github.io/rete/og/doc/comunica.png" />
   <meta property="og:image:width" content="1200" />
@@ -18,7 +18,7 @@
   <meta property="og:image:alt" content="Comunica — RDF/JS source · rete docs" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Comunica — RDF/JS source · rete docs" />
-  <meta name="twitter:description" content="Comunica is the modular JavaScript SPARQL framework behind LDflex, GraphQL-LD, and much of the Solid ecosystem. rete plugs into it at two levels — pick by where the joins should run." />
+  <meta name="twitter:description" content="Comunica is the modular JavaScript SPARQL framework behind LDflex, GraphQL-LD, and much of the Solid ecosystem. rete plugs into it at three levels — pick by where the joins should run." />
   <meta name="twitter:image" content="https://caviri.github.io/rete/og/doc/comunica.png" />
   <meta name="rete:section" content="Guides" />
   <script>
@@ -624,7 +624,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
 <h1 id="comunica--rete-in-the-rdfjs-ecosystem">Comunica — rete in the RDF/JS ecosystem</h1>
 <p><a href="https://comunica.dev">Comunica</a> is the modular JavaScript SPARQL framework
 behind LDflex, GraphQL-LD, and much of the Solid ecosystem. rete plugs into
-it at two levels — pick by where the joins should run.</p>
+it at three levels — pick by where the joins should run.</p>
 <h2 id="level-1--zero-code-rete-datasets-as-sparql-endpoints">Level 1 — zero code: rete datasets as SPARQL endpoints</h2>
 <p>Every published dataset — and <strong>any</strong> <code>.rete</code> URL on the web — is a
 standard SPARQL 1.1 endpoint via the gateway, and Comunica speaks to
@@ -681,22 +681,90 @@ as nested RDF/JS <code>Quad</code>s.</li>
 <li><strong>Zero dependencies</strong> — the package ships its own minimal RDF/JS terms
 and stream (nothing else enters your bundle).</li>
 </ul>
+<p>Because Comunica does the joins, a multi-join query over a big remote file
+asks one pattern at a time and is slow: on dblp (2.2 GB) an author's papers
+did not finish in 180 s this way (see the measurements below).</p>
+<h2 id="level-3">Level 3 — the Comunica engine: <code>rete-graph-comunica</code></h2>
+<p>npm <code>rete-graph-comunica</code> is Comunica 5 with a query-source-identify actor for
+<code>.rete</code> files. Comunica plans the query. Every part of it that touches only
+one file goes to rete as SPARQL, the way Comunica treats a SPARQL endpoint,
+and rete runs it in the same process, reading only the byte ranges it needs.
+No server is involved.</p>
+<pre><code class="language-js">import { QueryEngine } from "rete-graph-comunica";
+
+const bindings = await (await new QueryEngine().queryBindings(
+  `PREFIX ror: &lt;https://w3id.org/rete/ror#&gt;
+   PREFIX rdfs: &lt;http://www.w3.org/2000/01/rdf-schema#&gt;
+   SELECT ?org ?name ?city WHERE {
+     ?org ror:countryCode "CH" ; rdfs:label ?name ; ror:locationName ?city .
+   } LIMIT 10`,
+  { sources: ["https://data.graphplaza.com/ror/ror-v1.54.rete"] },
+)).toArray();
+</code></pre>
+<p>The actor takes a URL or path ending in <code>.rete</code>, <code>{ type: "rete", value: url }</code>
+for a URL without the suffix, and <code>{ type: "rete", value: graph }</code> for a graph
+already opened with <code>rete-graph</code>. Other sources in the same list go to
+Comunica's other actors. The package also ships a <code>comunica-sparql-rete</code>
+command and the actor's Components.js files, for your own Comunica config. Its
+<a href="https://github.com/caviri/rete/tree/main/clients/comunica">README</a> has both.</p>
+<p>What it does, precisely:</p>
+<ul>
+<li><strong>It takes the same shape of work as Comunica's SPARQL endpoint source</strong>:
+any operation on one file (except DISTINCT CONSTRUCT), and bind joins as
+VALUES blocks.</li>
+<li><strong>The planner's estimates come from the dataset card</strong>, read as VoID: the
+triple count, and the predicate and class counts when the card lists all of
+them. A file without a card answers exact counts by running the subquery.</li>
+<li><strong>Rows stay ids until Comunica reads them.</strong> A subquery runs to a result
+handle with an exact length, and rows are decoded 1,000 at a time.</li>
+<li><strong>Options go in the query context</strong>: <code>rete-graph-comunica:limits</code> (rete's
+<a href="javascript.html#limits">query limits</a> for every subquery), <code>rete-graph-comunica:onQuery</code>
+(a callback with each subquery's SPARQL, time, rows, bytes and requests), and
+<code>rete-graph-comunica:mode</code> (<code>"pattern"</code>, for comparison only).</li>
+</ul>
+<p>Measured with the prototype of this package (Comunica 5.5.1, rete 0.8 before
+release, Node, one machine, 2026-12-09):</p>
+<table><thead><tr><th>dblp (2.21 GB, remote): one author's papers</th><th>Time</th><th>Read</th></tr></thead><tbody>
+<tr><td>rete alone</td><td>8.5 s</td><td>51 MB</td></tr>
+<tr><td>Level 3</td><td>8.9 s</td><td>51 MB</td></tr>
+<tr><td>Level 3 with <code>mode: "pattern"</code> (Comunica joins)</td><td>128 s</td><td>427 MB</td></tr>
+<tr><td>Level 2, <code>ReteSource</code></td><td>did not finish in 180 s</td><td></td></tr>
+</tbody></table>
+<p>Over 12 queries on ROR (31 MB) and dblp, Level 3 stayed within noise of rete
+alone, and returned the same rows.</p>
+<p>Across files, Comunica does the joins. A query joining dblp with EPFL
+Infoscience gave the same answer, but took 148 s and read 254 MB, against 15 s
+and 50 MB with rete's own <a href="sparql.html#federation-service"><code>SERVICE</code></a>. Both causes
+are on rete's side:</p>
+<ul>
+<li>Comunica writes the dblp part back as nested groups, each with its own
+FILTER, and rete does not join across such groups: 56 s for that subquery,
+against 11 s for the same subquery written flat.</li>
+<li>Every row that crosses into Comunica is decoded to terms: 769 rows cost
+74 MB over HTTP.</li>
+</ul>
+<p>Until those are fixed, write heavy joins across <code>.rete</code> files as one query
+with <code>SERVICE</code>.</p>
+<p>Limits:</p>
+<ul>
+<li>rete-graph reads remote files with synchronous requests, done by a worker
+thread. While rete answers a subquery, Comunica's event loop waits. In a
+browser, run it in a Web Worker or open the file from bytes.</li>
+<li>It needs Node 22.19 or later, as Comunica 5's HTTP client does.</li>
+</ul>
 <h2 id="which-level-when">Which level, when</h2>
 <table><thead><tr><th>Situation</th><th>Use</th></tr></thead><tbody>
-<tr><td>Big remote file, multi-join query</td><td><strong>Level 1</strong> — full pushdown, rete's own joins</td></tr>
-<tr><td>Local/embedded file in a JS app</td><td><strong>Level 2</strong> — no server round-trips at all</td></tr>
-<tr><td>Mixing rete with TPF / files / other endpoints</td><td>either; Comunica federates both</td></tr>
+<tr><td>Big remote file, multi-join query, from JavaScript</td><td><strong>Level 3</strong> — rete's own joins, no server</td></tr>
+<tr><td>Big remote file, from a tool that speaks only SPARQL endpoints</td><td><strong>Level 1</strong> — the gateway runs the query</td></tr>
+<tr><td>Local or embedded file in a JS app</td><td><strong>Level 3</strong>, or <strong>Level 2</strong> for zero dependencies</td></tr>
+<tr><td>Mixing rete with TPF, files or other endpoints</td><td><strong>Level 3</strong> (each <code>.rete</code> file answers whole subqueries) or <strong>Level 1</strong></td></tr>
 <tr><td>LDflex / GraphQL-LD / Solid libraries</td><td><strong>Level 2</strong> — they consume RDF/JS sources</td></tr>
 </tbody></table>
-<p>Level 3 — native Comunica actors that auto-recognize <code>.rete</code> URLs by
-content type — is deliberately not built yet; the two levels above cover
-the use cases without tracking Comunica's actor API across majors. Ask for
-it in the <a href="https://github.com/caviri/rete/issues">issues</a> if your pipeline
-needs it.</p>
-<p>Tests behind this page: the client's suite runs the real
+<p>Tests behind this page: the JavaScript client's suite runs the real
 <code>@comunica/query-sparql</code> engine over a <code>ReteSource</code> (multi-pattern joins,
-datatype/language fidelity, named graphs), and the published package is
-smoke-tested from a clean <code>npm install</code>. See also
+datatype/language fidelity, named graphs). <code>clients/comunica</code>'s suite runs its
+engine over files served with HTTP range requests, read from disk and opened
+from bytes, and compares the answers with rete alone. See also
 <a href="javascript.html">the JavaScript client</a> and
 <a href="interop.html">triple-store interop</a>.</p>
 

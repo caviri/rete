@@ -216,6 +216,7 @@ jobs:
               # Only the audited packages' manifests: docs/ carries generated
               # JupyterLite package.json files that are no dependency set.
               - 'clients/js/package.json'
+              - 'clients/comunica/package.json'
               - 'clients/mcpb/package.json'
               - 'web/playground-src/cm6/package.json'
               - 'lockfile-audit.toml'
