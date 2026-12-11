@@ -5261,15 +5261,6 @@ impl Rete {
             probes -= 1;
             let hits = index.match_pattern((Some(sid), None, None));
             if hits.is_empty() {
-                // No triples at this id: jump to the next subject the index
-                // holds (the tile's group directory knows it), instead of
-                // stepping through absent ids one at a time. That is what keeps
-                // a quad-index view — whose tile shared with other graphs has
-                // the conservative range `0..=u32::MAX` — from probing four
-                // billion ids. Only when that lookup cannot answer (a failed
-                // fetch, already recorded) does it fall back to the directory:
-                // if the id falls in a hole BETWEEN tiles, jump to the next
-                // tile's first id.
                 match index.next_leading(IndexPermutation::Spo.section_index(), sid) {
                     Some(next) if next > sid => {
                         sid = next;
@@ -5772,6 +5763,16 @@ impl Rete {
     /// The open `0x06` file (header, root, reader), `None` for a `0x05` open.
     pub fn v06(&self) -> Option<&crate::v06::open::V06File> {
         self.v06.as_deref()
+    }
+
+    /// The `0x09` shape-columnar subject order, when the file carries one.
+    pub fn shape_order(&self) -> Option<Result<crate::v06::shape::ShapeOrder<'_>, FileError>> {
+        let f = self.v06()?;
+        match crate::v06::shape::ShapeOrder::open(&*f.reader, &f.h, &f.root) {
+            Ok(Some(so)) => Some(Ok(so)),
+            Ok(None) => None,
+            Err(e) => Some(Err(e)),
+        }
     }
 
     /// Open via an **owned** [`RangeReader`] with lazy tile faulting (tiled
@@ -11743,6 +11744,7 @@ mod tests {
     /// Operational debugging harness for a REAL on-disk file (ignored; driven
     /// by env vars): step-by-step dump of a bound (p, o) POS routing.
     ///   RETE_DEBUG_FILE=<path.rete> RETE_DEBUG_P=<iri> RETE_DEBUG_O=<iri>
+    #[cfg(unix)]
     #[test]
     #[ignore = "operational tool, driven by RETE_DEBUG_* env vars"]
     fn debug_bound_po_routing() {

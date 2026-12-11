@@ -105,6 +105,7 @@ pub(crate) struct CardCosts {
 /// predicate ids of the new dictionary. Per-graph named graphs (kind 5) are
 /// walked graph by graph and written in the quad index. A `0x08` input is
 /// written again under the current directory-leaf policy, payload copied.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn convert(
     input: &str,
     output: &str,
@@ -113,6 +114,8 @@ pub(crate) fn convert(
     label_index: bool,
     costs: CardCosts,
     derive: Option<rete_core::derived::DeriveOpts>,
+    subject_layout: Option<&str>,
+    perms_override: Option<rete_core::PermSet>,
 ) -> anyhow::Result<()> {
     use rete_core::v06::write::QuadClustering;
     // The sorts that derive the quad orders spill beside the output unless
@@ -140,16 +143,47 @@ pub(crate) fn convert(
         Some(x) => anyhow::bail!("--quad-clustering must be auto, graph or order (got {x})"),
     }
     let reader = super::range_source::RangedSourceReader::open(input)?;
-    let head =
-        rete_core::RangeReader::read_at(&reader, 0, 8.min(rete_core::RangeReader::len(&reader)))?;
-    if rete_core::v06::open::is_v06(&head) && head.get(4) == Some(&rete_core::v06::VERSION) {
-        return rewrite_v06(input, output, &reader, opts);
+    let rlen = rete_core::RangeReader::len(&reader);
+    let head = rete_core::RangeReader::read_at(&reader, 0, MIN_FILE_LEN.min(rlen))?;
+    if rete_core::v06::open::is_v06(&head)
+        && head.get(4).is_some_and(|&v| v >= rete_core::v06::VERSION)
+    {
+        let h06 = rete_core::v06::Header06::from_bytes(&head)?;
+        let in_perms = h06.perms();
+        let in_shapes = (h06.flags & rete_core::v06::F_SHAPES) != 0;
+        let want_perms =
+            perms_override.unwrap_or(if subject_layout == Some("shape") && !in_shapes {
+                rete_core::PermSet::CORE
+            } else if subject_layout == Some("spo") && in_perms == rete_core::PermSet::POS_OSP {
+                rete_core::PermSet::ALL
+            } else {
+                in_perms
+            });
+        let stripping_shapes = subject_layout == Some("spo") && in_shapes;
+        if !stripping_shapes && (want_perms.bits() & !in_perms.bits()) == 0 {
+            if subject_layout.is_none() && perms_override.is_some() && in_shapes {
+                opts.shapes = Some(
+                    rete_core::write_opts::ShapeOpts::default()
+                        .with_omit_spo(want_perms == rete_core::PermSet::POS_OSP)
+                        .with_drop_merge_perms(want_perms == rete_core::PermSet::CORE),
+                );
+            }
+            return rewrite_v06(input, output, &reader, opts);
+        }
     }
     let started = std::time::Instant::now();
     // The record says what happened: the source's own record, as it was, with
     // this conversion appended (or just the conversion, for a file without one).
     let in_len = rete_core::RangeReader::len(&reader);
-    let mut conversion = conversion_entry(input, &reader, quad, label_index, derive)?;
+    let mut conversion = conversion_entry(
+        input,
+        &reader,
+        quad,
+        label_index,
+        derive,
+        subject_layout,
+        perms_override,
+    )?;
     let source_record = rete_core::file::read_card_and_build_info_ranged(&reader)
         .map(|(_, record)| record)
         .map_err(|e| anyhow::anyhow!("reading {input}: {e}"))?;
@@ -184,6 +218,8 @@ pub(crate) fn convert(
         &record,
         derive,
         label_index,
+        subject_layout,
+        perms_override,
     ) {
         Ok(s) => s,
         Err(e) => {
@@ -203,8 +239,13 @@ pub(crate) fn convert(
     }
     std::fs::rename(&tmp, output)?;
     let out_len = std::fs::metadata(output).map(|m| m.len()).unwrap_or(0);
+    let out_ver = if rete_core::write_opts::shapes().is_some() {
+        rete_core::v06::VERSION_09
+    } else {
+        rete_core::v06::VERSION
+    };
     eprintln!(
-        "convert: wrote {output} — format 0x08, {out_len} bytes ({:+.2}% vs {in_len} bytes), \
+        "convert: wrote {output} — format 0x{out_ver:02x}, {out_len} bytes ({:+.2}% vs {in_len} bytes), \
          {} statement(s), {} term(s), {:.1}s",
         (out_len as f64 - in_len as f64) * 100.0 / in_len.max(1) as f64,
         stats.statements,
@@ -227,11 +268,20 @@ fn convert_bounded(
     record: &[u8],
     derive: Option<rete_core::derived::DeriveOpts>,
     legacy_labels_to_index: bool,
+    subject_layout: Option<&str>,
+    perms_override: Option<rete_core::PermSet>,
 ) -> anyhow::Result<rete_core::ingest::BuildStats> {
     use rete_core::extbuild::{build_external, ExtBuildError, ExternalBuildOptions};
     let budget = budget_mb.saturating_mul(1 << 20);
     let share = super::merge::reader_share(budget);
     let header = probe.header().clone();
+    let target_perms = perms_override.unwrap_or({
+        if subject_layout == Some("spo") && header.perms == rete_core::PermSet::POS_OSP {
+            rete_core::PermSet::ALL
+        } else {
+            header.perms
+        }
+    });
     let pyramid = carried_pyramid(input, &probe)?;
     let type_override = source_type_predicate(&probe);
     // A file that only has the pyramid's legacy label block gets the label
@@ -292,7 +342,7 @@ fn convert_bounded(
             tmp_dir: Some(spill_dir.to_path_buf()),
             metadata: Box::new(move |_| card),
             build_info: record.to_vec(),
-            perms: header.perms,
+            perms: target_perms,
             label_index,
             schema: true,
             type_override,
@@ -421,6 +471,8 @@ fn conversion_entry(
     quad: Option<&str>,
     label_index: bool,
     derive: Option<rete_core::derived::DeriveOpts>,
+    subject_layout: Option<&str>,
+    perms_override: Option<rete_core::PermSet>,
 ) -> anyhow::Result<super::buildinfo::Conversion> {
     use super::buildinfo as bi;
     let len = rete_core::RangeReader::len(reader);
@@ -439,6 +491,12 @@ fn conversion_entry(
     }
     if rete_core::write_opts::cluster().is_some() {
         command.push_str(" --cluster-subjects-by-class");
+    }
+    if let Some(sl) = subject_layout {
+        command.push_str(&format!(" --subject-layout {sl}"));
+    }
+    if let Some(p) = perms_override {
+        command.push_str(&format!(" --permutations {}", p.len()));
     }
     if derive.is_none() {
         command.push_str(" --no-derive-iris");

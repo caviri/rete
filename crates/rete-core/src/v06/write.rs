@@ -87,6 +87,10 @@ pub struct WriteOpts {
     /// chunks whose terms all derive, when that is worth it. `None` = never.
     /// On by default.
     pub derive: Option<crate::derived::DeriveOpts>,
+    /// Build the `0x09` shape-columnar subject order (`Some`), stamping the
+    /// output `0x09`; `None` leaves the default `0x08` format untouched unless
+    /// the input already carries a shape order.
+    pub shapes: Option<crate::write_opts::ShapeOpts>,
     /// Where this writer spills the sort runs of the `0x07` quad orders and of
     /// class clustering; `None` = the system temporary directory. Per writer,
     /// never shared: another writer in the process may delete its own.
@@ -124,6 +128,12 @@ impl WriteOpts {
         self.cluster = c;
         self
     }
+
+    /// These options with the `0x09` shape order on (`Some`) or off.
+    pub fn with_shapes(mut self, s: Option<crate::write_opts::ShapeOpts>) -> Self {
+        self.shapes = s;
+        self
+    }
 }
 
 impl Default for WriteOpts {
@@ -135,6 +145,7 @@ impl Default for WriteOpts {
             version: VERSION,
             cluster: crate::write_opts::cluster(),
             derive: Some(crate::derived::DeriveOpts::default()),
+            shapes: crate::write_opts::shapes(),
             spill_dir: None,
         }
     }
@@ -404,6 +415,21 @@ fn layout_data(
                 }],
                 measure: None,
                 known_max: 0,
+                inline: None,
+            });
+        }
+    }
+    if let Some(sh) = &parts.shape {
+        if sh.data.len > 0 {
+            secs.push(DataSec {
+                kind: kind::SHAPE_DATA,
+                segs: vec![Seg {
+                    input: sh.data.offset,
+                    len: sh.data.len,
+                    raw: true,
+                }],
+                measure: None,
+                known_max: sh.data_max,
                 inline: None,
             });
         }
@@ -705,6 +731,9 @@ fn build_front(
             }),
         ));
     }
+    if let Some(sh) = &parts.shape {
+        f.units.push((tag::SHAPES, sh.unit.clone()));
+    }
     f
 }
 
@@ -850,9 +879,17 @@ pub fn assemble_with<W: Write + Seek>(
     parts: &Parts,
     input: &dyn RangeReader,
     out: &mut W,
-    opts: WriteOpts,
+    mut opts: WriteOpts,
     hooks: &mut Hooks<'_>,
 ) -> Result<Written, FileError> {
+    if parts.shape.is_some() {
+        if opts.version < VERSION {
+            return Err(FileError::Container(
+                "the 0x09 shape order requires a SPARQL-ordered generation",
+            ));
+        }
+        opts.version = VERSION_09;
+    }
     // The terms' order is part of the generation: a `0x08` file holds its
     // dictionary in the SPARQL order, an older one in byte order, and a reader
     // searches with the one its version names.
@@ -898,6 +935,36 @@ pub fn assemble_with<W: Write + Seek>(
                 return assemble_with(&derived, input, out, opts.with_derive(None), hooks);
             }
         }
+    }
+    let shape_opts = opts.shapes.or_else(|| {
+        parts
+            .omit_spo
+            .then(|| crate::write_opts::ShapeOpts::default().with_omit_spo(true))
+    });
+    if opts.version >= VERSION && super::shape::needed(parts, shape_opts) {
+        if let Some(mut so) = shape_opts {
+            if parts.omit_spo {
+                so.omit_spo = true;
+            }
+            let (derived, extras) = super::shape::derive(
+                parts,
+                input,
+                so,
+                opts.internal_codec,
+                opts.spill_dir.as_deref(),
+            )?;
+            let layered = super::neworders::Layered::new(input, &extras);
+            let mut next = opts.clone();
+            next.version = VERSION_09;
+            next.derive = None;
+            next.shapes = None;
+            return assemble_with(&derived, &layered, out, next, hooks);
+        }
+    }
+    if parts.omit_spo && parts.shape.is_none() {
+        return Err(FileError::Container(
+            "POS+OSP without SPO requires the 0x09 shape order",
+        ));
     }
     let codec = opts.internal_codec;
     if parts.pyramid_levels > u8::MAX as u16 {
@@ -957,6 +1024,10 @@ pub fn assemble_with<W: Write + Seek>(
     //  2. The leaf lists add at most `list_cap` to the root of one leaf per
     //     directory; past that every directory's leaves double, beyond `max`.
     let pol = opts.leaves;
+    let max_sections = kind::ORDER
+        .iter()
+        .filter(|&&k| parts.shape.is_some() || !kind::is_v09_only(k))
+        .count();
     let root_len_of = |front: &Front| {
         Root06 {
             sections: vec![
@@ -967,7 +1038,7 @@ pub fn assemble_with<W: Write + Seek>(
                     len: 0,
                     digest: [0; 16]
                 };
-                kind::ORDER.len()
+                max_sections
             ],
             units: front.units.clone(),
         }
@@ -1088,6 +1159,11 @@ pub fn assemble_with<W: Write + Seek>(
             std::mem::take(&mut front.text_leaves),
             front.leaf_max[3],
         ));
+    }
+    if let Some(sh) = &parts.shape {
+        if !sh.leaves.is_empty() {
+            fronts.push((kind::SHAPE_LEAVES, sh.leaves.clone(), sh.leaves_max));
+        }
     }
     // The label index's root node: cold, read only by a label search.
     if let (Some(l), true) = (&parts.labels, has_v07(opts.version)) {
@@ -1237,7 +1313,8 @@ pub fn assemble_with<W: Write + Seek>(
                 F_BLOBS
             } else {
                 0
-            }),
+            })
+            | (if parts.shape.is_some() { F_SHAPES } else { 0 }),
         content_hash: [0; 16],
         file_len: data_offset + data_len + FOOTER.len() as u64,
         root_len,
@@ -1323,6 +1400,9 @@ fn presence_of(p: &Parts) -> u16 {
     }
     if p.quad.as_ref().is_some_and(|q| q.graph_count > 0) {
         x |= P_QUAD;
+    }
+    if p.shape.is_some() {
+        x |= P_SHAPES;
     }
     x
 }

@@ -319,3 +319,87 @@ pub fn set_cluster(c: Option<ClusterOpts>) {
         *g = c;
     }
 }
+
+/// The shape-order section (`0x09`, `--subject-layout shape`): the writer's
+/// limits and index-deduplication knobs. Data-driven otherwise: which shapes
+/// get columns is decided from the file's own counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShapeOpts {
+    /// Row-encoded bytes a shape tile is cut at (the SPO tile budget).
+    pub tile_budget: usize,
+    /// Stored bytes a group of tiles is cut at (a column range of one group
+    /// is one read).
+    pub group_cap: u64,
+    /// Subject ids per map block.
+    pub block_ids: u32,
+    /// Uncompressed bytes a directory leaf is cut at.
+    pub leaf_target: usize,
+    /// Frame placement (the unit root's layout byte): 1, column-major groups;
+    /// 2, self-delimiting runs with run pointers in the map (one tile per
+    /// group, `group_cap` unused).
+    pub layout: u8,
+    /// Drop the three merge-join orders (`SOP`, `PSO`, `OPS`) when writing the
+    /// shape section (used when converting a 6-perm file to 3-perm + shape).
+    pub drop_merge_perms: bool,
+    /// Drop `SPO` (plus `SOP`, `PSO`, `OPS`) from the stored `0x09` index once
+    /// `ShapeOrder` has been derived from it (`--permutations 2`, `POS + OSP`).
+    pub omit_spo: bool,
+}
+
+/// Default of [`ShapeOpts::group_cap`].
+pub const DEFAULT_SHAPE_GROUP_CAP: u64 = 4 << 20;
+/// Default of [`ShapeOpts::block_ids`].
+pub const DEFAULT_SHAPE_BLOCK_IDS: u32 = 4096;
+/// Default of [`ShapeOpts::layout`].
+pub const DEFAULT_SHAPE_LAYOUT: u8 = 1;
+
+impl ShapeOpts {
+    /// Configure whether `SPO` is omitted after deriving `ShapeOrder` (`POS + OSP`).
+    pub fn with_omit_spo(mut self, omit: bool) -> Self {
+        self.omit_spo = omit;
+        self
+    }
+
+    /// Configure whether the merge-join orders (`SOP`, `PSO`, `OPS`) are dropped.
+    pub fn with_drop_merge_perms(mut self, drop_merge: bool) -> Self {
+        self.drop_merge_perms = drop_merge;
+        self
+    }
+}
+
+impl Default for ShapeOpts {
+    /// The defaults; placement experiments may override them with
+    /// `RETE_SHAPE_LAYOUT` (1 or 2), `RETE_SHAPE_GROUP_KIB` (0 = one tile per
+    /// group) and `RETE_SHAPE_BLOCK_IDS`.
+    fn default() -> Self {
+        ShapeOpts {
+            tile_budget: tile_budget(),
+            group_cap: env_parse::<u64>("RETE_SHAPE_GROUP_KIB")
+                .map_or(DEFAULT_SHAPE_GROUP_CAP, |k| k << 10),
+            block_ids: env_parse::<u32>("RETE_SHAPE_BLOCK_IDS")
+                .filter(|&n| n > 0)
+                .unwrap_or(DEFAULT_SHAPE_BLOCK_IDS),
+            leaf_target: crate::v06::LEAF_START,
+            layout: env_parse::<u8>("RETE_SHAPE_LAYOUT")
+                .filter(|&l| l == 1 || l == 2)
+                .unwrap_or(DEFAULT_SHAPE_LAYOUT),
+            drop_merge_perms: false,
+            omit_spo: false,
+        }
+    }
+}
+
+static SHAPES: std::sync::Mutex<Option<ShapeOpts>> = std::sync::Mutex::new(None);
+
+/// The shape-order section the writers add, `None` = off (the default).
+/// Process-wide like [`cluster`].
+pub fn shapes() -> Option<ShapeOpts> {
+    SHAPES.lock().ok().and_then(|g| *g)
+}
+
+/// Turn the shape-order section on (with these limits) or off.
+pub fn set_shapes(s: Option<ShapeOpts>) {
+    if let Ok(mut g) = SHAPES.lock() {
+        *g = s;
+    }
+}

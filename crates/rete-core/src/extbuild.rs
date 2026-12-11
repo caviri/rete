@@ -514,6 +514,20 @@ where
                 .into(),
         ));
     }
+    let omit_spo_09 = opts.perms == crate::index::PermSet::POS_OSP;
+    if (omit_spo_09 || crate::write_opts::shapes().is_some())
+        && crate::build_record::writes_legacy()
+    {
+        return Err(ExtBuildError::Unsupported(
+            "the shape order (--subject-layout shape) needs format 0x09: RETE_WRITE_FORMAT=5 cannot carry it"
+                .into(),
+        ));
+    }
+    let build_perms = if omit_spo_09 {
+        crate::index::PermSet::CORE
+    } else {
+        opts.perms
+    };
     let mut resume_cfg = opts.resume.take();
     if resume_cfg.is_some() && opts.pyramid.is_some() {
         return Err(ExtBuildError::Unsupported(
@@ -836,8 +850,7 @@ where
         Some(n) => (n as usize, n as usize),
         None => (run_len, quad_run_len),
     };
-    let first = opts
-        .perms
+    let first = build_perms
         .iter()
         .next()
         .ok_or(ExtBuildError::Internal("no permutation to index"))?;
@@ -942,7 +955,7 @@ where
     // Each permutation merges the spilled default triples once (fewer after
     // the first, which drops duplicates): `done` steps to k·N as the k-th ends.
     let spilled: u64 = chunks.iter().map(|c| c.triple_count).sum();
-    let order: Vec<crate::index::IndexPermutation> = opts.perms.iter().collect();
+    let order: Vec<crate::index::IndexPermutation> = build_perms.iter().collect();
     let perm_count = order.len() as u64;
     progress::begin(
         Phase::IndexPermutations,
@@ -1053,7 +1066,7 @@ where
             progress::begin(Phase::NamedGraphs, Some(perm_count * quads), Unit::Records);
         }
         let q = if has_named {
-            let q = build_quad_section(&tmp, quad_runs, quad_run_len, opts.perms, codec)?;
+            let q = build_quad_section(&tmp, quad_runs, quad_run_len, build_perms, codec)?;
             eprintln!(
                 "extbuild: quad index — {} named graph(s), {} unique quad(s), {} byte(s)",
                 q.graph_count, q.quad_count, q.len
@@ -1098,7 +1111,7 @@ where
             quad.as_ref(),
             quad_count,
             codec,
-            opts.perms,
+            build_perms,
             None,
             &[],
             None,
@@ -1356,6 +1369,7 @@ fn core_fingerprint(opts: &ExternalBuildOptions) -> std::collections::BTreeMap<S
         "cluster-subjects",
         format!("{:?}", crate::write_opts::cluster()),
     );
+    put("shapes", format!("{:?}", crate::write_opts::shapes()));
     put("dict-restart-interval", env_restart_interval().to_string());
     put("codec", crate::file::writer_codec().to_string());
     for var in ["RETE_QUAD_CLUSTERING", "RETE_WRITE_FORMAT"] {
@@ -3929,6 +3943,11 @@ fn spill_image(
     });
     b.bytes(&crate::header::MAGIC);
 
+    let (image_perms, omit_spo_09) = if perms == crate::index::PermSet::POS_OSP {
+        (crate::index::PermSet::CORE, true)
+    } else {
+        (perms, false)
+    };
     let header = Header {
         version: crate::header::LEGACY_FORMAT_VERSION,
         flags: FLAG_TILE_SYNOPSIS
@@ -3951,6 +3970,11 @@ fn spill_image(
                 crate::header::FLAG_SPARQL_TERM_ORDER
             } else {
                 0
+            }
+            | if omit_spo_09 {
+                crate::header::FLAG_OMIT_SPO_09
+            } else {
+                0
             },
         metadata_offset: HEADER_LEN as u64,
         metadata_len: 0,
@@ -3964,7 +3988,7 @@ fn spill_image(
         block_codec: codec,
         pyramid_levels,
         id_widths: 0,
-        perms,
+        perms: image_perms,
         quad_count,
         term_count: dict.term_count,
         content_hash: [0; 16],

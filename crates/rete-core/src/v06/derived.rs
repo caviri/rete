@@ -279,13 +279,24 @@ fn object_texts(
     Ok(out)
 }
 
+/// Where `Deriver` reads `(subject, object)` rows from.
+enum DeriverSource<'a> {
+    Tiles {
+        cols: Vec<Column>,
+        tiles: &'a [(TileEnt, u64)],
+    },
+    Shapes {
+        so: Box<super::shape::ShapeOrder<'a>>,
+        preds: Vec<u32>,
+    },
+}
+
 /// Rebuilds the terms of the subject-only chunks of one family.
 pub(crate) struct Deriver<'a> {
     parts: &'a Parts,
     input: &'a dyn RangeReader,
     fam: &'a Family,
-    cols: Vec<Column>,
-    tiles: &'a [(TileEnt, u64)],
+    source: DeriverSource<'a>,
     shared: u32,
 }
 
@@ -309,9 +320,35 @@ impl<'a> Deriver<'a> {
         let pso = IndexPermutation::Pso.section_index();
         let spo = IndexPermutation::Spo.section_index();
         let find = |si: usize| parts.index.iter().find(|p| p.si == si);
-        let (order, perm) = match (find(pso), find(spo)) {
-            (Some(p), _) => (Order::Pso, p),
-            (None, Some(p)) if !parts.cluster.iter().any(|c| c.si == spo) => (Order::Spo, p),
+        let source = match (find(pso), find(spo)) {
+            (Some(p), _) => DeriverSource::Tiles {
+                cols: preds
+                    .iter()
+                    .map(|&pr| Column::new(Order::Pso, pr, &p.tiles))
+                    .collect(),
+                tiles: &p.tiles,
+            },
+            (None, Some(p)) if !parts.cluster.iter().any(|c| c.si == spo) => DeriverSource::Tiles {
+                cols: preds
+                    .iter()
+                    .map(|&pr| Column::new(Order::Spo, pr, &p.tiles))
+                    .collect(),
+                tiles: &p.tiles,
+            },
+            _ if parts.shape.is_some() => {
+                let (h, root) = super::open::read_front(input)?;
+                match super::shape::ShapeOrder::open(input, &h, &root)? {
+                    Some(so) => DeriverSource::Shapes {
+                        so: Box::new(so),
+                        preds,
+                    },
+                    None => {
+                        return Ok(Err(
+                            "the file claims a shape order, but none opened".to_string()
+                        ))
+                    }
+                }
+            }
             _ => {
                 return Ok(Err(
                     "the file has neither PSO nor an unclustered SPO to read the inputs from"
@@ -319,16 +356,11 @@ impl<'a> Deriver<'a> {
                 ))
             }
         };
-        let cols = preds
-            .iter()
-            .map(|&p| Column::new(order, p, &perm.tiles))
-            .collect();
         Ok(Ok(Deriver {
             parts,
             input,
             fam,
-            cols,
-            tiles: &perm.tiles,
+            source,
             shared: parts.dict[0].term_count,
         }))
     }
@@ -362,8 +394,23 @@ impl<'a> Deriver<'a> {
         let hi = last.saturating_add(cnt.saturating_sub(1) as u32);
         let codec = self.parts.block_codec;
         let mut rows = Vec::with_capacity(n);
-        for c in self.cols.iter_mut() {
-            rows.push(c.rows(self.input, codec, self.tiles, lo, hi)?);
+        match &mut self.source {
+            DeriverSource::Tiles { cols, tiles } => {
+                for c in cols.iter_mut() {
+                    rows.push(c.rows(self.input, codec, tiles, lo, hi)?);
+                }
+            }
+            DeriverSource::Shapes { so, preds } => {
+                for &pred in preds.iter() {
+                    let mut col = Vec::new();
+                    for s in lo..=hi {
+                        for o in so.objects(s, pred)? {
+                            col.push((s, o));
+                        }
+                    }
+                    rows.push(col);
+                }
+            }
         }
         // Per chunk, the object ids of each term (or the chunk fails).
         let mut ids: Vec<Option<Vec<u32>>> = Vec::with_capacity(cis.len());

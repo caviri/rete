@@ -77,10 +77,20 @@ impl V06File {
             return Err(FileError::Container("0x06 root digest mismatch"));
         }
         let root = Root06::decode(&root_bytes, h.internal_codec)?;
+        if (h.flags & F_SHAPES != 0) != root.unit(tag::SHAPES).is_some() {
+            return Err(FileError::Container(
+                "0x09 shape flag and shape root disagree",
+            ));
+        }
         for s in &root.sections {
             if h.version == VERSION_06 && kind::is_v07_only(s.kind) {
                 return Err(FileError::Container(
                     "0x06 file has a section only 0x07 defines",
+                ));
+            }
+            if h.version < VERSION_09 && kind::is_v09_only(s.kind) {
+                return Err(FileError::Container(
+                    "file before 0x09 has a section only 0x09 defines",
                 ));
             }
             let a = s.abs(&h)?;
@@ -487,6 +497,9 @@ impl V06File {
                 crate::index::ClusterRuns::new(c.classes, &c.run_tiles),
             );
         }
+        if let Some(so) = super::shape::SharedShapeOrder::from_file_shared(self)? {
+            index = index.with_shapes(so);
+        }
         index.set_read_concurrency(read_concurrency);
         Ok(index)
     }
@@ -628,11 +641,16 @@ impl V06File {
             .map(|mut v| {
                 v.tile_max = self.bound(kind::QUAD_DATA);
                 v.leaf_max = self.bound(kind::QUAD_LEAVES);
+                let quad_perms = if self.h.perms() == crate::index::PermSet::POS_OSP {
+                    crate::index::PermSet::CORE
+                } else {
+                    self.h.perms()
+                };
                 crate::quad::QuadNamed::new_v06(
                     self.reader.clone(),
                     v,
                     self.h.block_codec,
-                    self.h.perms(),
+                    quad_perms,
                     read_concurrency,
                 )
             }),

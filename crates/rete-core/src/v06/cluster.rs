@@ -89,7 +89,7 @@ fn par_map<T: Sync, R: Send>(v: &[T], f: impl Fn(&T) -> R + Sync + Send) -> Vec<
     v.iter().map(f).collect()
 }
 
-fn decode(codec: u8, stored: &[u8]) -> Result<Vec<Row>, FileError> {
+pub(super) fn decode(codec: u8, stored: &[u8]) -> Result<Vec<Row>, FileError> {
     let body = crate::file::decompress(codec, stored)?;
     let block = TripleBlock::parse(&body).map_err(|_| bad("a permutation tile does not decode"))?;
     let rows = block.triples();
@@ -101,7 +101,7 @@ fn decode(codec: u8, stored: &[u8]) -> Result<Vec<Row>, FileError> {
 
 /// Read and decode `tiles` (in order) in batches, calling `f` with each tile's
 /// rows.
-fn for_each_tile(
+pub(super) fn for_each_tile(
     codec: u8,
     input: &dyn RangeReader,
     tiles: &[(TileEnt, u64)],
@@ -288,7 +288,7 @@ impl<'a> RunCursor<'a> {
 
 /// A tiler cutting like the ordinary writers (`StreamingTiler`, `build_tiles`):
 /// whole leading-id groups to the budget, an oversize group cut mid-group.
-struct RunTiler {
+pub(super) struct RunTiler {
     budget: usize,
     tile: Vec<Row>,
     tile_size: usize,
@@ -298,7 +298,7 @@ struct RunTiler {
 }
 
 impl RunTiler {
-    fn new(budget: usize) -> Self {
+    pub(super) fn new(budget: usize) -> Self {
         RunTiler {
             budget,
             tile: Vec::new(),
@@ -309,7 +309,7 @@ impl RunTiler {
         }
     }
 
-    fn push(&mut self, t: Row, emit: &mut dyn FnMut(Vec<Row>)) {
+    pub(super) fn push(&mut self, t: Row, emit: &mut dyn FnMut(Vec<Row>)) {
         if let Some(&(ga, _, _)) = self.group.first() {
             if t.0 != ga {
                 self.close_group(emit);
@@ -343,7 +343,7 @@ impl RunTiler {
         self.tile.append(&mut self.group);
     }
 
-    fn finish(mut self, emit: &mut dyn FnMut(Vec<Row>)) {
+    pub(super) fn finish(mut self, emit: &mut dyn FnMut(Vec<Row>)) {
         self.close_group(emit);
         if !self.tile.is_empty() {
             emit(std::mem::take(&mut self.tile));

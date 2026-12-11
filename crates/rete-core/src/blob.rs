@@ -328,11 +328,13 @@ impl BlobSpill {
         std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(len))?;
         // The index is cut, not rewritten: the kept lines are its prefix, and
         // the file is the one a checkpoint links.
-        let idx = std::fs::OpenOptions::new()
+        let mut idx = std::fs::OpenOptions::new()
             .create(true)
-            .append(true)
+            .write(true)
+            .truncate(false)
             .open(&idx_path)?;
         idx.set_len(kept.len() as u64)?;
+        std::io::Seek::seek(&mut idx, std::io::SeekFrom::Start(kept.len() as u64))?;
         let mut idx_hash = blake3::Hasher::new();
         idx_hash.update(kept.as_bytes());
         Ok(BlobSpill {

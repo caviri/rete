@@ -48,6 +48,11 @@ pub const LEGACY_FORMAT_VERSION: u8 = 0x05;
 /// `docs/compatibility.md`.
 pub const MIN_STABLE_READ_VERSION: u8 = 0x05;
 
+/// Newest format generation this reader accepts: [`CURRENT_FORMAT_VERSION`]
+/// plus format `0x09` (the shape-order section, written with
+/// `--subject-layout shape`).
+pub const NEWEST_READ_VERSION: u8 = 0x09;
+
 /// Fixed header size in bytes.
 pub const HEADER_LEN: usize = 1024;
 
@@ -102,6 +107,12 @@ pub const FLAG_TEXT_INDEX_NAMED_GRAPHS: u8 = 0b0001_0000;
 /// in the browser, do. The writer of a file refuses to stamp an older
 /// generation on such an image.
 pub const FLAG_SPARQL_TERM_ORDER: u8 = 0b0010_0000;
+
+/// Flag bit of an in-memory `0x05` staging image (paired with
+/// [`FLAG_SPARQL_TERM_ORDER`]): `SPO` was built only so the `0x09` writer can
+/// derive `ShapeOrder`, and must be omitted from the stored `0x09` index
+/// (`--permutations 2`, `POS + OSP`).
+pub const FLAG_OMIT_SPO_09: u8 = 0b0100_0000;
 
 /// Length of the BLAKE3 self-digest that heads a predicate-restricted text
 /// index section ([`SectionKind::TextIndexPartial`], kind 11):
@@ -432,11 +443,11 @@ impl Header {
                     _ => HeaderError::Malformed06("unreadable"),
                 });
         }
-        if !(MIN_STABLE_READ_VERSION..=CURRENT_FORMAT_VERSION).contains(&b[4]) {
+        if !(MIN_STABLE_READ_VERSION..=NEWEST_READ_VERSION).contains(&b[4]) {
             return Err(HeaderError::UnsupportedVersion {
                 found: b[4],
                 min: MIN_STABLE_READ_VERSION,
-                max: CURRENT_FORMAT_VERSION,
+                max: NEWEST_READ_VERSION,
             });
         }
         let u16_at = |o: usize| u16::from_le_bytes(b[o..o + 2].try_into().unwrap());
@@ -936,7 +947,7 @@ mod tests {
                 HeaderError::UnsupportedVersion {
                     found,
                     min: 0x05,
-                    max: 0x08
+                    max: 0x09
                 } if *found == old
             ));
             assert!(error
@@ -944,7 +955,7 @@ mod tests {
                 .contains("Pre-1.0 files must be rebuilt from RDF source with `rete build`"));
         }
 
-        for unsupported in [0x00, 0x09, 0xff] {
+        for unsupported in [0x00, 0x0a, 0xff] {
             let mut bytes = current;
             bytes[4] = unsupported;
             assert!(matches!(
@@ -952,7 +963,7 @@ mod tests {
                 Err(HeaderError::UnsupportedVersion {
                     found,
                     min: 0x05,
-                    max: 0x08
+                    max: 0x09
                 }) if found == unsupported
             ));
         }

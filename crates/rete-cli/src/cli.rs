@@ -343,28 +343,24 @@ enum Command {
             value_parser = clap::value_parser!(u64).range(1..)
         )]
         blobs: Option<u64>,
-        /// How many index permutations to store: `6` (default) or `3`.
-        ///
-        /// `6` stores SPO, POS, OSP, SOP, PSO and OPS. `3` stores only SPO,
-        /// POS and OSP — the orders that decide *routing*. Those three tie the
-        /// longest bound prefix on all eight triple-pattern shapes, so a
-        /// 3-permutation file answers every query with the same rows, from the
-        /// same tiles. What it gives up is the sort-merge join: SOP/PSO/OPS
-        /// exist only to hand a join two streams already sorted on the join
-        /// key, and without them the planner falls back to its hash/probe path
-        /// for the three (bound-set, join-column) shapes they covered — most
-        /// visibly `?s :p ?o . ?s :q ?o2`, the subject star.
-        ///
-        /// The three orders are typically ~40% of a built file. Measure your
-        /// own workload before choosing: `rete cost` reports bytes and requests
-        /// for a query against either build.
-        ///
-        /// **A 3-permutation file is not readable by a Rete older than this
-        /// one** — it errors on the index container's section count rather
-        /// than answering wrongly, but it does error. Keep the default for
-        /// anything published.
-        #[arg(long = "permutations", value_parser = ["3", "6"], default_value = "6")]
-        permutations: String,
+        /// How default-graph subject lookups are stored: `spo` (default — format
+        /// `0x08` tiled triple permutations) or `shape` (format `0x09`
+        /// shape-columnar subject section, `F_SHAPES = 0x80`). With `shape`,
+        /// `--permutations` defaults to `3` (`SPO/POS/OSP`, dropping the three
+        /// merge-join orders `SOP/PSO/OPS`) and also accepts `2` (`POS/OSP`,
+        /// omitting `SPO` altogether).
+        #[arg(
+            long = "subject-layout",
+            value_parser = ["spo", "shape"],
+            default_value = "spo",
+            conflicts_with = "cluster_subjects_by_class"
+        )]
+        subject_layout: String,
+        /// How many index permutations to store: `6` (default for `--subject-layout spo`),
+        /// `3` (default for `--subject-layout shape`), or `2` (`POS + OSP`, valid only
+        /// with `--subject-layout shape`).
+        #[arg(long = "permutations", value_parser = ["2", "3", "6"])]
+        permutations: Option<String>,
         /// How to store the **named graphs**. Format `0x07` has one layout,
         /// `quad` (the default): the **quad index** (SPEC.md §6.5), every
         /// named-graph quad stored four times, as GSPO (graph first, behind a
@@ -589,8 +585,8 @@ enum Command {
     Verify {
         /// Path to the `.rete` file.
         file: String,
-        /// Check only this section of a 0x06 file (`dict`, `index`, `quad`,
-        /// `labels`, `text`, `pyramid`, `schema`, or a `*-leaves` directory).
+        /// Check only this section of a 0x06..=0x09 file (`dict`, `index`, `quad`,
+        /// `labels`, `text`, `pyramid`, `schema`, `shape`, or a `*-leaves` directory).
         #[arg(long)]
         section: Option<String>,
     },
@@ -622,6 +618,19 @@ enum Command {
         /// written in subject order again.
         #[arg(long = "cluster-subjects-by-class")]
         cluster_subjects_by_class: bool,
+        /// Default-graph subject layout of the converted file (`spo` or `shape`).
+        /// `--subject-layout shape` writes format `0x09` (`F_SHAPES`) and defaults
+        /// `--permutations` to `3` (`SPO/POS/OSP`).
+        #[arg(
+            long = "subject-layout",
+            value_parser = ["spo", "shape"],
+            conflicts_with = "cluster_subjects_by_class"
+        )]
+        subject_layout: Option<String>,
+        /// Index permutations to store in the converted file (`2`, `3`, or `6`;
+        /// `2` requires `--subject-layout shape`).
+        #[arg(long = "permutations", value_parser = ["2", "3", "6"])]
+        permutations: Option<String>,
         /// Keep every IRI as text (`rete build --no-derive-iris`), also in a
         /// file the builder would find derivable IRIs in. A derived input
         /// stays derived.
@@ -1974,6 +1983,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             cluster_subjects_by_class,
             no_derive_iris,
             blobs,
+            subject_layout,
             permutations,
             named_graphs,
             strict,
@@ -1985,16 +1995,28 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             rete_core::write_opts::set_cluster(
                 cluster_subjects_by_class.then(rete_core::write_opts::ClusterOpts::default),
             );
+            let shape_mode = subject_layout == "shape";
+            let perm_str = permutations
+                .as_deref()
+                .unwrap_or(if shape_mode { "3" } else { "6" });
+            let perms = match perm_str {
+                "2" if shape_mode => rete_core::PermSet::POS_OSP,
+                "2" => anyhow::bail!(
+                    "--permutations 2 (POS+OSP without SPO) requires --subject-layout shape"
+                ),
+                "3" => rete_core::PermSet::CORE,
+                _ => rete_core::PermSet::ALL,
+            };
+            rete_core::write_opts::set_shapes(shape_mode.then(|| {
+                rete_core::write_opts::ShapeOpts::default()
+                    .with_omit_spo(perms == rete_core::PermSet::POS_OSP)
+            }));
             let _progress = progress.start("build")?;
             let sections = commands::build::BuildSections {
                 label_index,
                 schema: !no_schema,
                 derive_iris: !no_derive_iris,
                 blobs: blobs.map(|n| n as usize),
-            };
-            let perms = match permutations.as_str() {
-                "3" => rete_core::PermSet::CORE,
-                _ => rete_core::PermSet::ALL,
             };
             let graphs = match named_graphs.as_str() {
                 "per-graph" if !commands::v06::writes_legacy() => anyhow::bail!(
@@ -2182,6 +2204,8 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             quad_clustering,
             tmp_dir,
             cluster_subjects_by_class,
+            subject_layout,
+            permutations,
             no_derive_iris,
             no_label_index,
             no_card_costs,
@@ -2190,6 +2214,31 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             rete_core::write_opts::set_cluster(
                 cluster_subjects_by_class.then(rete_core::write_opts::ClusterOpts::default),
             );
+            let perms_override = match (subject_layout.as_deref(), permutations.as_deref()) {
+                (Some("shape"), p) => {
+                    let target = match p.unwrap_or("3") {
+                        "2" => rete_core::PermSet::POS_OSP,
+                        "3" => rete_core::PermSet::CORE,
+                        _ => rete_core::PermSet::ALL,
+                    };
+                    rete_core::write_opts::set_shapes(Some(
+                        rete_core::write_opts::ShapeOpts::default()
+                            .with_omit_spo(target == rete_core::PermSet::POS_OSP)
+                            .with_drop_merge_perms(target == rete_core::PermSet::CORE),
+                    ));
+                    Some(target)
+                }
+                (_, Some("2")) => anyhow::bail!(
+                    "--permutations 2 (POS+OSP without SPO) requires --subject-layout shape"
+                ),
+                (_, p) => {
+                    rete_core::write_opts::set_shapes(None);
+                    p.map(|s| match s {
+                        "3" => rete_core::PermSet::CORE,
+                        _ => rete_core::PermSet::ALL,
+                    })
+                }
+            };
             commands::v06::convert(
                 &input,
                 &output,
@@ -2201,6 +2250,8 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                     memory_budget_mb,
                 },
                 (!no_derive_iris).then(rete_core::derived::DeriveOpts::default),
+                subject_layout.as_deref(),
+                perms_override,
             )
         }
         Command::Search {

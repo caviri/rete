@@ -1199,7 +1199,7 @@ fn in_ram_plan(
             progress::Kind::InRamText
         },
         phases,
-        perms: perms.len(),
+        perms: perms.len().max(3),
         label_index: sections.label_index,
     }
 }
@@ -1250,7 +1250,7 @@ pub(crate) fn external_plan(
     progress::Plan {
         kind,
         phases,
-        perms: perms.len(),
+        perms: perms.len().max(3),
         label_index: sections.label_index,
     }
 }
@@ -1935,6 +1935,10 @@ pub(crate) fn repyramid(
     // `--no-pyramid` — it re-assembles an existing file, it does not re-decide
     // how it was built. Rebuild from source to change the set.
     let perms = rete.header().perms;
+    rete_core::write_opts::set_shapes(rete.shape_order().map(|_| {
+        rete_core::write_opts::ShapeOpts::default()
+            .with_omit_spo(perms == rete_core::PermSet::POS_OSP)
+    }));
     // The named-graph layout is the same kind of fact: a quad-index input
     // stays a quad-index file.
     let graphs = if rete.header().has_quad_index() || !super::v06::writes_legacy() {

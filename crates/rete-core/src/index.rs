@@ -1068,14 +1068,27 @@ impl PermSet {
     /// The three routing permutations {SPO, POS, OSP}: every pattern shape
     /// routes as well as it does with six, no merge-join sort orders.
     pub const CORE: PermSet = PermSet(0b0000_0111);
+    /// Two permutations {POS, OSP}, valid only on a `0x09` file carrying
+    /// `F_SHAPES` (where `ShapeOrder` replaces `SPO` for subject-bound lookups
+    /// and default-graph scans).
+    pub const POS_OSP: PermSet = PermSet(0b0000_0110);
 
     /// Parse a raw mask. `Err` when it is not a superset of [`PermSet::CORE`]
     /// or addresses a permutation this build has no section index for — a
     /// pattern would then route to a permutation the file does not carry, which
     /// is the one failure mode that must never be silent.
     pub fn from_bits(bits: u8) -> Result<PermSet, &'static str> {
+        Self::from_bits_with_shapes(bits, false)
+    }
+
+    /// Parse a raw mask, allowing [`PermSet::POS_OSP`] (`0b000110`) when
+    /// `shapes_09` is true (`version >= 0x09 && (flags & F_SHAPES) != 0`).
+    pub fn from_bits_with_shapes(bits: u8, shapes_09: bool) -> Result<PermSet, &'static str> {
         if bits & !PermSet::ALL.0 != 0 {
             return Err("permutation mask addresses more than six permutations");
+        }
+        if shapes_09 && bits == PermSet::POS_OSP.0 {
+            return Ok(PermSet::POS_OSP);
         }
         if bits & PermSet::CORE.0 != PermSet::CORE.0 {
             return Err("permutation mask must contain SPO, POS and OSP");
@@ -1091,6 +1104,11 @@ impl PermSet {
     /// Is `perm` stored in this file?
     pub fn contains(self, perm: IndexPermutation) -> bool {
         self.0 & (1 << perm.section_index()) != 0
+    }
+
+    /// Is section index `si` (`0..6`) stored in this file?
+    pub fn contains_si(self, si: usize) -> bool {
+        si < NUM_PERMS && (self.0 & (1 << si)) != 0
     }
 
     /// How many permutation sections the file's index container holds.
@@ -1547,6 +1565,8 @@ pub struct GraphIndex {
     /// [`crate::overlay`]): its own sections are empty and every scan goes to
     /// the delta, which reads the base.
     pub(crate) delta: Option<Box<crate::overlay::DeltaIndex>>,
+    /// The `0x09` shape-columnar subject order, when the file carries one.
+    shapes: Option<Arc<crate::v06::shape::SharedShapeOrder>>,
 }
 
 /// One of two iterators of the same items.
@@ -1592,6 +1612,7 @@ impl GraphIndex {
             clusters: Default::default(),
             union: None,
             delta: None,
+            shapes: None,
         }
     }
 
@@ -1712,6 +1733,7 @@ impl GraphIndex {
             clusters: Default::default(),
             union: None,
             delta: None,
+            shapes: None,
         }
     }
 
@@ -1740,6 +1762,7 @@ impl GraphIndex {
             clusters: Default::default(),
             union: None,
             delta: None,
+            shapes: None,
         }
     }
 
@@ -1864,6 +1887,9 @@ impl GraphIndex {
         let mut want: [std::collections::BTreeSet<usize>; NUM_PERMS] = Default::default();
         let mut subjects: [Vec<u32>; NUM_PERMS] = Default::default();
         for &pat in patterns {
+            if self.shape_handles_pattern(pat) {
+                continue;
+            }
             let perm = Self::best_permutation_in(self.perms, pat);
             let [pa, _, _] = perm.order_pattern(pat);
             let si = perm.section_index();
@@ -1925,6 +1951,88 @@ impl GraphIndex {
             clusters: Default::default(),
             union: None,
             delta: None,
+            shapes: None,
+        }
+    }
+
+    /// Attach the `0x09` shape-columnar subject order to this index.
+    pub fn with_shapes(mut self, shapes: Arc<crate::v06::shape::SharedShapeOrder>) -> Self {
+        self.shapes = Some(shapes);
+        self
+    }
+
+    /// The `0x09` shape-columnar subject order, when attached to this index
+    /// (not exposed through a union or delta overlay).
+    pub fn shape_order(&self) -> Option<&crate::v06::shape::SharedShapeOrder> {
+        if self.union.is_some() || self.delta.is_some() {
+            return None;
+        }
+        self.shapes.as_deref()
+    }
+
+    /// Record a failed read on an external section (`ShapeOrder`) serving
+    /// queries on this index.
+    pub(crate) fn mark_load_failed(&self) {
+        self.load_failed
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Does `self.shapes` answer `pattern` directly?
+    #[inline]
+    fn shape_handles_pattern(&self, pattern: Pattern) -> bool {
+        if self.union.is_some() || self.delta.is_some() || self.shapes.is_none() {
+            return false;
+        }
+        match pattern {
+            (Some(_), None, None) | (Some(_), Some(_), None) | (Some(_), Some(_), Some(_)) => true,
+            (None, None, None) => !self.perms.contains(IndexPermutation::Spo),
+            _ => false,
+        }
+    }
+
+    /// Stream `pattern` from `self.shapes` (caller checked [`Self::shape_handles_pattern`]).
+    fn scan_shapes<'a>(
+        &'a self,
+        pattern: Pattern,
+        cut: Option<&dyn Fn(usize, usize) -> (usize, usize)>,
+    ) -> Box<dyn Iterator<Item = Triple> + 'a> {
+        if cut.is_some_and(|c| c(0, 1) != (0, 1)) {
+            return Box::new(std::iter::empty());
+        }
+        let Some(so) = self.shapes.as_deref() else {
+            return Box::new(std::iter::empty());
+        };
+        match pattern {
+            (Some(s), None, None) => match so.subject(s) {
+                Ok(rows) => Box::new(rows.into_iter().map(move |(p, o)| (s, p, o))),
+                Err(_) => {
+                    self.mark_load_failed();
+                    Box::new(std::iter::empty())
+                }
+            },
+            (Some(s), Some(p), None) => match so.objects(s, p) {
+                Ok(objs) => Box::new(objs.into_iter().map(move |o| (s, p, o))),
+                Err(_) => {
+                    self.mark_load_failed();
+                    Box::new(std::iter::empty())
+                }
+            },
+            (Some(s), Some(p), Some(o)) => match so.contains(s, p, o) {
+                Ok(true) => Box::new(std::iter::once((s, p, o))),
+                Ok(false) => Box::new(std::iter::empty()),
+                Err(_) => {
+                    self.mark_load_failed();
+                    Box::new(std::iter::empty())
+                }
+            },
+            (None, None, None) => Box::new(so.scan().filter_map(move |r| match r {
+                Ok((_, t)) => Some(t),
+                Err(_) => {
+                    self.mark_load_failed();
+                    None
+                }
+            })),
+            _ => Box::new(std::iter::empty()),
         }
     }
 
@@ -1968,6 +2076,12 @@ impl GraphIndex {
         let Ok(block) = TripleBlock::parse(entry.body()) else {
             return false;
         };
+        if let Some(dir) = entry.group_dir_if_built() {
+            return dir.first_at_or_after(a) == Some(a);
+        }
+        if entry.take_first_probe() {
+            return block.find_a(a).next().is_some();
+        }
         self.tile_dir(si, ti, &entry, &block).first_at_or_after(a) == Some(a)
     }
 
@@ -2099,6 +2213,15 @@ impl GraphIndex {
         if let Some(d) = &self.delta {
             return d.leading_bounds(si);
         }
+        if si == IndexPermutation::Spo.section_index()
+            && !self.perms.contains(IndexPermutation::Spo)
+        {
+            return self
+                .shapes
+                .as_ref()
+                .filter(|so| so.root().subjects > 0 && so.root().n_ids > 0)
+                .map(|so| (1, so.root().n_ids));
+        }
         let t = &self.sections[si];
         let ranges: Vec<(usize, usize)> = match &self.clusters[si] {
             Some(cr) => cr.runs.clone(),
@@ -2117,6 +2240,15 @@ impl GraphIndex {
     pub(crate) fn next_tile_start(&self, si: usize, sid: u32) -> Option<u32> {
         if let Some(d) = &self.delta {
             return d.next_leading_with(si, sid, |b| b.next_tile_start(si, sid));
+        }
+        if si == IndexPermutation::Spo.section_index()
+            && !self.perms.contains(IndexPermutation::Spo)
+        {
+            return self
+                .shapes
+                .as_ref()
+                .filter(|so| so.root().subjects > 0 && sid <= so.root().n_ids)
+                .map(|_| sid.max(1));
         }
         let t = &self.sections[si];
         let ranges: Vec<(usize, usize)> = match &self.clusters[si] {
@@ -2238,7 +2370,11 @@ impl GraphIndex {
         if let Some(d) = &self.delta {
             return d.base.probe_batch_add(batch, pat);
         }
-        let perm = Self::best_permutation(pat);
+        if self.shape_handles_pattern(pat) {
+            batch.patterns += 1;
+            return true;
+        }
+        let perm = Self::best_permutation_in(self.perms, pat);
         let [pa, pb, pc] = perm.order_pattern(pat);
         let si = perm.section_index();
         let (start, end) = self.tile_span(si, pa);
@@ -2370,10 +2506,16 @@ impl GraphIndex {
             let perm = IndexPermutation::Spo;
             return d.scan((None, None, None), perm, None).0.count() as u32;
         }
-        self.prefetch_span(0, 0, self.sections[0].len());
-        (0..self.sections[0].len())
+        if !self.perms.contains(IndexPermutation::Spo) {
+            if let Some(so) = &self.shapes {
+                return so.root().triples.min(u32::MAX as u64) as u32;
+            }
+        }
+        let si = self.perms.iter().next().map_or(0, |p| p.section_index());
+        self.prefetch_span(si, 0, self.sections[si].len());
+        (0..self.sections[si].len())
             .filter_map(|ti| {
-                let entry = self.tile_entry(0, ti)?;
+                let entry = self.tile_entry(si, ti)?;
                 TripleBlock::parse(entry.body())
                     .ok()
                     .map(|b| b.zone().count)
@@ -2400,7 +2542,24 @@ impl GraphIndex {
         perm: IndexPermutation,
         f: &mut dyn FnMut(u32, u32, u32),
     ) -> bool {
-        if self.union.is_some() || self.delta.is_some() || !self.perms.contains(perm) {
+        if self.union.is_some() || self.delta.is_some() {
+            return false;
+        }
+        if !self.perms.contains(perm) {
+            if perm == IndexPermutation::Spo {
+                if let Some(so) = &self.shapes {
+                    for item in so.scan() {
+                        match item {
+                            Ok((_, (s, p, o))) => f(s, p, o),
+                            Err(_) => {
+                                self.mark_load_failed();
+                                break;
+                            }
+                        }
+                    }
+                    return true;
+                }
+            }
             return false;
         }
         let si = perm.section_index();
@@ -2474,9 +2633,10 @@ impl GraphIndex {
     /// [`best_permutation`](GraphIndex::best_permutation) restricted to the
     /// permutations a file carries.
     pub fn best_permutation_in(perms: PermSet, pattern: Pattern) -> IndexPermutation {
-        let mut best = IndexPermutation::Spo;
+        let mut it = perms.iter();
+        let mut best = it.next().unwrap_or(IndexPermutation::Spo);
         let mut best_score = best.leading_bound(pattern);
-        for perm in perms.iter() {
+        for perm in it {
             let score = perm.leading_bound(pattern);
             if score > best_score {
                 best = perm;
@@ -2626,6 +2786,31 @@ impl GraphIndex {
         if let Some(d) = &self.delta {
             return d.base.scan_plan(pattern);
         }
+        if self.shape_handles_pattern(pattern) {
+            if let Some(so) = &self.shapes {
+                let total_tiles = (so.root().n_tiles + so.root().n_escape) as usize;
+                let sec_bytes = so.data_len();
+                let (routed, tile_bytes) = if pattern.0.is_some() {
+                    let r = usize::from(total_tiles > 0);
+                    let b = if total_tiles == 0 {
+                        0
+                    } else {
+                        sec_bytes / total_tiles.max(1) as u64
+                    };
+                    (r, b)
+                } else {
+                    (total_tiles, sec_bytes)
+                };
+                return ScanPlan {
+                    permutation: IndexPermutation::Spo,
+                    tiles_total: total_tiles,
+                    tiles_routed: routed,
+                    tiles_admitted: routed,
+                    tile_bytes,
+                    section_bytes: sec_bytes,
+                };
+            }
+        }
         let [_, pb, pc] = perm.order_pattern(pattern);
         let si = perm.section_index();
         let tiles = &self.sections[si];
@@ -2689,7 +2874,7 @@ impl GraphIndex {
         max_rows: usize,
     ) -> (Vec<Triple>, u64, bool) {
         let max_rows = max_rows.max(1);
-        let perm = Self::best_permutation(pattern);
+        let perm = Self::best_permutation_in(self.perms, pattern);
         if let Some(u) = &self.union {
             return u.scan_batch(
                 pattern,
@@ -2705,6 +2890,65 @@ impl GraphIndex {
                 max_rows,
                 Self::best_permutation_in(self.perms, pattern),
             );
+        }
+        if self.shape_handles_pattern(pattern) {
+            if let Some(so) = &self.shapes {
+                if pattern.0.is_some() {
+                    if cursor > 0 {
+                        return (Vec::new(), 1, true);
+                    }
+                    let mut out: Vec<Triple> = self.scan_shapes(pattern, None).collect();
+                    out.sort_unstable();
+                    return (out, 1, true);
+                }
+                // Full unbound scan on a 2-perm file: resume by subject id via
+                // the shape map (`next_subject_at_or_after` + `subject`).
+                let last = so.root().n_ids;
+                if so.root().subjects == 0 || last == 0 || cursor > last as u64 {
+                    return (Vec::new(), (last as u64) + 1, true);
+                }
+                let mut sid = (cursor as u32).max(1);
+                let mut out: Vec<Triple> = Vec::new();
+                while sid <= last && out.len() < max_rows {
+                    match so.next_subject_at_or_after(sid) {
+                        Ok(Some(s)) => {
+                            sid = s;
+                            match so.subject(sid) {
+                                Ok(rows) => {
+                                    out.extend(rows.into_iter().map(|(p, o)| (sid, p, o)));
+                                }
+                                Err(_) => {
+                                    self.mark_load_failed();
+                                    return (out, (last as u64) + 1, true);
+                                }
+                            }
+                            if sid == u32::MAX {
+                                return (out, u64::from(u32::MAX) + 1, true);
+                            }
+                            sid += 1;
+                        }
+                        Ok(None) => return (out, (last as u64) + 1, true),
+                        Err(_) => {
+                            self.mark_load_failed();
+                            return (out, (last as u64) + 1, true);
+                        }
+                    }
+                }
+                let more = sid <= last
+                    && match so.next_subject_at_or_after(sid) {
+                        Ok(Some(_)) => true,
+                        Ok(None) => false,
+                        Err(_) => {
+                            self.mark_load_failed();
+                            false
+                        }
+                    };
+                return (
+                    out,
+                    if more { sid as u64 } else { (last as u64) + 1 },
+                    !more,
+                );
+            }
         }
         let [pa, pb, pc] = perm.order_pattern(pattern);
         let si = perm.section_index();
@@ -2740,8 +2984,15 @@ impl GraphIndex {
                     // inside a tile, only across tiles (a mega-group split), so
                     // there is nothing finer to resume at than the tile.
                     Some(a) => {
-                        let dir = self.tile_dir(si, ti, entry.as_ref().unwrap(), &block);
-                        block.scan_from(dir, a, pb, pc)
+                        let e = entry.as_ref().unwrap();
+                        if let Some(dir) = e.group_dir_if_built() {
+                            block.scan_from(dir, a, pb, pc)
+                        } else if e.take_first_probe() {
+                            block.probe_ab(a, pb, pc)
+                        } else {
+                            let dir = self.tile_dir(si, ti, e, &block);
+                            block.scan_from(dir, a, pb, pc)
+                        }
                     }
                     // Fresh tile: no directory needed, so a straight drain never
                     // pays for one.
@@ -2916,6 +3167,9 @@ impl GraphIndex {
         if let Some(d) = &self.delta {
             return Either::Union(d.scan(pattern, perm, cut).0);
         }
+        if self.shape_handles_pattern(pattern) {
+            return Either::Union(self.scan_shapes(pattern, cut));
+        }
         Either::Plain(self.scan_plain(pattern, perm, cut, None))
     }
 
@@ -2938,6 +3192,18 @@ impl GraphIndex {
         match &self.union {
             Some(u) => u.scan_is_ordered(pattern, perm),
             None => {
+                if self.shape_handles_pattern(pattern) {
+                    return match pattern {
+                        (Some(_), Some(_), _) => true,
+                        (Some(_), None, None) => {
+                            matches!(perm, IndexPermutation::Spo | IndexPermutation::Pos)
+                        }
+                        _ => false,
+                    };
+                }
+                if !self.perms.contains(perm) {
+                    return false;
+                }
                 !(self.clusters[perm.section_index()].is_some() && perm.leading_bound(pattern) == 0)
             }
         }
@@ -3037,8 +3303,14 @@ impl GraphIndex {
                 .filter(|b| b.zone().may_contain(pa, pb, pc))
                 .map(|b| match pa {
                     Some(a) => {
-                        let dir = self.tile_dir(si, ti, &entry, &b);
-                        b.scan_from(dir, a, pb, pc).collect()
+                        if let Some(dir) = entry.group_dir_if_built() {
+                            b.scan_from(dir, a, pb, pc).collect()
+                        } else if entry.take_first_probe() {
+                            b.probe_ab(a, pb, pc).collect()
+                        } else {
+                            let dir = self.tile_dir(si, ti, &entry, &b);
+                            b.scan_from(dir, a, pb, pc).collect()
+                        }
                     }
                     None => b.scan(pa, pb, pc).collect(),
                 })
@@ -3180,6 +3452,21 @@ impl GraphIndex {
             return d.estimate(pattern, total);
         }
         let mut best = total as f64;
+        if let (Some(so), Some(s)) = (&self.shapes, pattern.0) {
+            let sr = so.root();
+            if s == 0 || s > sr.n_ids || sr.subjects == 0 {
+                return 0.0;
+            }
+            let mean = (sr.triples as f64 / sr.subjects.max(1) as f64).max(1.0);
+            let est = if pattern.2.is_some() {
+                1.0
+            } else if pattern.1.is_some() {
+                mean.clamp(1.0, 2.0)
+            } else {
+                mean
+            };
+            best = best.min(est);
+        }
         for perm in self.perms.iter() {
             let [pa, pb, pc] = perm.order_pattern(pattern);
             if pa.is_none() {
@@ -3240,6 +3527,19 @@ impl GraphIndex {
     pub(crate) fn next_leading(&self, section: usize, a: u32) -> Option<u32> {
         if let Some(d) = &self.delta {
             return d.next_leading_with(section, a, |b| b.next_leading(section, a));
+        }
+        if section == IndexPermutation::Spo.section_index()
+            && !self.perms.contains(IndexPermutation::Spo)
+        {
+            if let Some(so) = &self.shapes {
+                return match so.next_subject_at_or_after(a) {
+                    Ok(x) => x,
+                    Err(_) => {
+                        self.mark_load_failed();
+                        None
+                    }
+                };
+            }
         }
         if let Some(cr) = &self.clusters[section] {
             // Each run holds its own ascending ids: the least one over the runs.

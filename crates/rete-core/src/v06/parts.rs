@@ -79,6 +79,21 @@ pub struct TextPart {
     pub named: bool,
 }
 
+/// The `0x09` shape-columnar subject order.
+#[derive(Debug, Clone, Default)]
+pub struct ShapePart {
+    /// Encoded `ShapeRoot` unit (`tag::SHAPES`).
+    pub unit: Vec<u8>,
+    /// Compressed `SHAPE_LEAVES` section bytes.
+    pub leaves: Vec<u8>,
+    /// Largest uncompressed block in `leaves`.
+    pub leaves_max: u64,
+    /// Input range of `SHAPE_DATA`.
+    pub data: ByteRange,
+    /// Largest uncompressed block in `data`.
+    pub data_max: u64,
+}
+
 /// Everything a `0x06` file is assembled from.
 #[derive(Debug, Clone, Default)]
 pub struct Parts {
@@ -134,6 +149,11 @@ pub struct Parts {
     /// Derived IRI families of the subject-only dictionary section (`0x08`):
     /// their chunks have no stored body (`clen` 0 in `dict[1]`).
     pub derived: Vec<crate::derived::Family>,
+    /// The `0x09` shape-columnar subject order, when present.
+    pub shape: Option<ShapePart>,
+    /// Transient `0x05` staging flag: derive `ShapeOrder` from `SPO`, then
+    /// omit `SPO` from the stored `0x09` index (`perm_mask = POS + OSP`).
+    pub omit_spo: bool,
 }
 
 fn read(r: &dyn RangeReader, range: ByteRange) -> Result<Vec<u8>, FileError> {
@@ -279,6 +299,8 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
         named: h.has_quads(),
         quoted: h.flags & crate::header::FLAG_HAS_QUOTED_TRIPLES != 0,
         order: h.term_order(),
+        omit_spo: (h.flags & crate::header::FLAG_SPARQL_TERM_ORDER != 0)
+            && (h.flags & crate::header::FLAG_OMIT_SPO_09 != 0),
         ..Default::default()
     };
     if h.metadata_len > 0 {
@@ -676,5 +698,14 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
     }
     p.pyramid = range(kind::PYRAMID)?;
     p.blob = range(kind::BLOB_DATA)?;
+    if let Some(unit) = root.unit(tag::SHAPES) {
+        p.shape = Some(ShapePart {
+            unit: unit.to_vec(),
+            leaves: whole(kind::SHAPE_LEAVES)?,
+            leaves_max: max_block(kind::SHAPE_LEAVES),
+            data: range(kind::SHAPE_DATA)?.unwrap_or(ByteRange { offset: 0, len: 0 }),
+            data_max: max_block(kind::SHAPE_DATA),
+        });
+    }
     Ok(p)
 }

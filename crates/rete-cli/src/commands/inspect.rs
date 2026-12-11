@@ -466,6 +466,28 @@ pub(crate) fn verify_cmd(file: &str, section: Option<&str>) -> anyhow::Result<()
                 bad.push(format!("cluster ({p})"));
             }
         }
+        // The `0x09` shape-columnar subject order: cross-checked against SPO
+        // when stored, or against POS when SPO is omitted (`--permutations 2`).
+        let mut shape_subjects: Option<(usize, &'static str)> = None;
+        if bad.is_empty()
+            && only.is_none_or(|k| {
+                k == rete_core::v06::kind::SHAPE_DATA || k == rete_core::v06::kind::SHAPE_LEAVES
+            })
+        {
+            let h06 = rete_core::v06::Header06::from_bytes(&head)?;
+            if h06.flags & rete_core::v06::F_SHAPES != 0 {
+                let (n, problems) = rete_core::v06::check_shapes(&reader)?;
+                let ref_order = if h06.perms().contains(rete_core::IndexPermutation::Spo) {
+                    "SPO"
+                } else {
+                    "POS"
+                };
+                shape_subjects = Some((n, ref_order));
+                for p in problems {
+                    bad.push(format!("shape ({p})"));
+                }
+            }
+        }
         if bad.is_empty() {
             let checked = if orders > 0 {
                 format!(", and the {orders} quad orders agree")
@@ -488,6 +510,12 @@ pub(crate) fn verify_cmd(file: &str, section: Option<&str>) -> anyhow::Result<()
                 format!("{checked}, and the {clusters} clustered orders hold their classes")
             } else {
                 checked
+            };
+            let checked = match shape_subjects {
+                Some((n, ref_order)) => {
+                    format!("{checked}, and the shape order ({n} subjects) agrees with {ref_order}")
+                }
+                None => checked,
             };
             // The dictionary check rebuilt every dropped chunk and compared it.
             let checked = match derived_chunks(&reader) {
@@ -703,7 +731,8 @@ pub(crate) fn predicates(file: &str) -> anyhow::Result<()> {
 fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> {
     use rete_core::v06::{kind, open};
     use rete_core::v06::{
-        F_BLOBS, F_CLUSTERED, F_DERIVED, F_NAMED, F_QUAD_GRAPH_MAJOR, F_QUOTED, F_TEXT_NAMED,
+        F_BLOBS, F_CLUSTERED, F_DERIVED, F_NAMED, F_QUAD_GRAPH_MAJOR, F_QUOTED, F_SHAPES,
+        F_TEXT_NAMED,
     };
     let (h, root) = open::read_front(reader)?;
     let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
@@ -719,6 +748,7 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
         (F_CLUSTERED, "subjects clustered by class"),
         (F_DERIVED, "IRIs derived from the index"),
         (F_BLOBS, "files in a blob section"),
+        (F_SHAPES, "shape-columnar subject order"),
     ]
     .into_iter()
     .filter(|&(b, _)| h.flags & b != 0)
@@ -754,6 +784,7 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
             (tag::QUAD, "quad"),
             (tag::LABELS, "labels"),
             (tag::TEXT, "text"),
+            (tag::SHAPES, "shapes"),
         ]
         .into_iter()
         .filter_map(|(t, n)| root.unit(t).map(|u| format!("{n} {}", u.len())))
@@ -796,8 +827,24 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
     print_clusters(&root);
     print_derived(&root, h.version);
     print_derive_report(reader, &h);
+    print_shapes(reader, &h, &root);
     print_quad_orders(&h, &root);
     Ok(())
+}
+
+/// Summary of the `0x09` shape-columnar subject order when present.
+fn print_shapes(
+    reader: &LocalRangeReader,
+    h: &rete_core::v06::Header06,
+    root: &rete_core::v06::Root06,
+) {
+    if let Ok(Some(so)) = rete_core::v06::shape::ShapeOrder::open(reader, h, root) {
+        let r = so.root();
+        println!(
+            "  shape order  : {} shape(s), {} subject(s) ({} escaped), {} triple(s), layout {}",
+            r.n_shapes, r.subjects, r.esc_subjects, r.triples, r.layout
+        );
+    }
 }
 
 /// The derived IRI families of a file (SPEC.md section 5.3), from the root alone:

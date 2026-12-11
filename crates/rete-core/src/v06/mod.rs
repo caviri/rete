@@ -31,15 +31,19 @@ pub mod dictcheck;
 pub(crate) mod neworders;
 pub mod open;
 pub mod parts;
+pub mod shape;
 pub use cluster::check_clusters;
 pub use dictcheck::check_dictionary;
 pub use neworders::check_orders;
+pub use shape::check_shapes;
 pub mod write;
 
 #[cfg(test)]
 mod cluster_tests;
 #[cfg(test)]
 mod roundtrip;
+#[cfg(test)]
+mod shape_tests;
 
 use crate::file::FileError;
 use crate::varint::{read_uvarint, write_uvarint};
@@ -52,10 +56,15 @@ pub const VERSION_07: u8 = 0x07;
 /// The first generation of this layout (no annex, label root in the root
 /// block).
 pub const VERSION_06: u8 = 0x06;
+/// Format `0x09`: `0x08` plus the columnar shape-order subject section
+/// ([`kind::SHAPE_LEAVES`], [`kind::SHAPE_DATA`], [`tag::SHAPES`],
+/// [`F_SHAPES`], [`P_SHAPES`]). Written only when `--subject-layout shape` is
+/// requested.
+pub const VERSION_09: u8 = 0x09;
 
 /// Does this module read format byte `v`?
 pub fn reads(v: u8) -> bool {
-    (VERSION_06..=VERSION).contains(&v)
+    (VERSION_06..=VERSION_09).contains(&v)
 }
 
 /// Does generation `v` have what `0x07` added (label root, card annex, the
@@ -127,9 +136,18 @@ pub const F_DERIVED: u8 = 0b10_0000;
 /// A reader that does not know the flag refuses the file by name, rather than
 /// answer with the reference terms.
 pub const F_BLOBS: u8 = 0b100_0000;
+/// Header flag (`0x09`): the file has the shape-order subject section
+/// ([`tag::SHAPES`]).
+pub const F_SHAPES: u8 = 0b1000_0000;
 /// Every header flag this build knows.
-pub const F_KNOWN: u8 =
-    F_NAMED | F_QUOTED | F_TEXT_NAMED | F_QUAD_GRAPH_MAJOR | F_CLUSTERED | F_DERIVED | F_BLOBS;
+pub const F_KNOWN: u8 = F_NAMED
+    | F_QUOTED
+    | F_TEXT_NAMED
+    | F_QUAD_GRAPH_MAJOR
+    | F_CLUSTERED
+    | F_DERIVED
+    | F_BLOBS
+    | F_SHAPES;
 /// `ClusterOrder::si` of the quad index's SPOG (its quad slot).
 pub const QUAD_SPOG: usize = crate::quad7::FIRST_LAST_SLOT;
 /// The most classes a clustered permutation has a run for (the rest are run 0).
@@ -150,6 +168,8 @@ pub const P_QUAD: u16 = 32;
 /// Presence bit: a postings text index ([`crate::text_index2`], kind 12 in `0x05`).
 /// An older reader does not look at it and sees no text index.
 pub const P_TEXT2: u16 = 64;
+/// Presence bit (`0x09`): the shape-order subject section ([`tag::SHAPES`]).
+pub const P_SHAPES: u16 = 1 << 12;
 
 /// Section kinds of the root's section table.
 #[allow(missing_docs)]
@@ -177,9 +197,14 @@ pub mod kind {
     /// `0x08` (header flag `F_BLOBS`): the bytes of stored files
     /// ([`crate::blob`]), raw.
     pub const BLOB_DATA: u8 = 24;
+    /// `0x09`: the shape order's table and directories (front).
+    pub const SHAPE_LEAVES: u8 = 13;
+    /// `0x09`: the shape order's map blocks, column frames and escape tiles
+    /// (before the card annex).
+    pub const SHAPE_DATA: u8 = 30;
 
     /// Every kind, in file order (front kinds, then data kinds).
-    pub const ORDER: [u8; 17] = [
+    pub const ORDER: [u8; 19] = [
         SCHEMA,
         DICT_LEAVES,
         INDEX_LEAVES,
@@ -187,6 +212,7 @@ pub mod kind {
         LABEL_LEAVES,
         TEXT_LEAVES,
         TEXT2_LEAVES,
+        SHAPE_LEAVES,
         LABEL_ROOT,
         DICT_DATA,
         INDEX_DATA,
@@ -196,12 +222,18 @@ pub mod kind {
         TEXT2_DATA,
         PYRAMID,
         BLOB_DATA,
+        SHAPE_DATA,
         CARD_ANNEX,
     ];
 
     /// Kinds only a `0x07` file has.
     pub fn is_v07_only(k: u8) -> bool {
         k == LABEL_ROOT || k == CARD_ANNEX
+    }
+
+    /// Kinds only a `0x09` file has.
+    pub fn is_v09_only(k: u8) -> bool {
+        k == SHAPE_LEAVES || k == SHAPE_DATA
     }
 
     /// A short name, for `verify --section` and `info`.
@@ -224,6 +256,8 @@ pub mod kind {
             LABEL_ROOT => "label-root",
             CARD_ANNEX => "card-annex",
             BLOB_DATA => "blob",
+            SHAPE_LEAVES => "shape-leaves",
+            SHAPE_DATA => "shape",
             _ => "unknown",
         }
     }
@@ -248,6 +282,8 @@ pub mod tag {
     pub const CLUSTER: u8 = 6;
     /// `0x08`: the derived IRI families of the subject-only dictionary section.
     pub const DERIVED: u8 = 7;
+    /// `0x09`: the shape-order subject section (`super::shape`).
+    pub const SHAPES: u8 = 14;
 }
 
 /// The parsed 128-byte header.
@@ -325,7 +361,7 @@ impl Header06 {
         if u16::from_le_bytes([b[6], b[7]]) as usize != HEADER_LEN {
             return Err(FileError::Container("0x06 header length is not 128"));
         }
-        if b[5] & !F_KNOWN != 0 {
+        if u16::from(b[5]) & !u16::from(F_KNOWN) != 0 {
             return Err(FileError::Container(
                 "unsupported .rete feature: this Rete build does not know that header flag",
             ));
@@ -333,6 +369,11 @@ impl Header06 {
         if b[5] & F_DERIVED != 0 && b[4] < VERSION {
             return Err(FileError::Container(
                 "derived IRIs are a format 0x08 feature, this header says an older format",
+            ));
+        }
+        if b[5] & F_SHAPES != 0 && b[4] < VERSION_09 {
+            return Err(FileError::Container(
+                "the shape order is a format 0x09 feature, this header says an older format",
             ));
         }
         let u32_at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
@@ -381,7 +422,8 @@ impl Header06 {
         if card_end > h.card_region_len as u64 || build_end > h.card_region_len as u64 {
             return Err(FileError::Container("0x06 card region overrun"));
         }
-        crate::index::PermSet::from_bits(h.perm_mask)
+        let shapes_09 = h.version >= VERSION_09 && (h.flags & F_SHAPES) != 0;
+        crate::index::PermSet::from_bits_with_shapes(h.perm_mask, shapes_09)
             .map_err(|_| FileError::Container("0x06 permutation mask invalid"))?;
         check_id_widths_byte(h.id_widths)?;
         Ok(h)
@@ -415,7 +457,9 @@ impl Header06 {
     }
     /// The permutations the file carries.
     pub fn perms(&self) -> crate::index::PermSet {
-        crate::index::PermSet::from_bits(self.perm_mask).unwrap_or(crate::index::PermSet::ALL)
+        let shapes_09 = self.version >= VERSION_09 && (self.flags & F_SHAPES) != 0;
+        crate::index::PermSet::from_bits_with_shapes(self.perm_mask, shapes_09)
+            .unwrap_or(crate::index::PermSet::ALL)
     }
     /// Does the file carry this presence bit?
     pub fn has(&self, bit: u16) -> bool {
@@ -485,6 +529,7 @@ pub fn content_hash(h: &Header06) -> [u8; 16] {
     x.update(match h.version {
         VERSION_06 => b"rete/0x06",
         VERSION_07 => b"rete/0x07",
+        VERSION_09 => b"rete/0x09",
         _ => b"rete/0x08",
     });
     x.update(&b[4..8]);

@@ -958,16 +958,18 @@ impl Journal {
             let sig = (m.len(), m.modified().ok());
             cur_stat.insert(name.clone(), sig);
             if let Some((len, digest)) = grow.and_then(|g| g.get(&name)) {
-                // A file being appended to: the writer knows its digest.
-                if *len != sig.0 {
+                // A file being appended to: the writer knows its digest. Query
+                // the opened handle (not `DirEntry::metadata()`, whose NTFS
+                // directory-entry size lags while an append handle is open).
+                let fh = std::fs::OpenOptions::new().write(true).open(e.path())?;
+                fh.sync_all()?;
+                let actual = fh.metadata()?.len();
+                cur_stat.insert(name.clone(), (actual, m.modified().ok()));
+                if *len != actual {
                     return Err(ExtBuildError::Internal(
                         "a growing spill file is not the length its writer reported",
                     ));
                 }
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .open(e.path())?
-                    .sync_all()?;
                 now.insert(
                     name,
                     FileSig {

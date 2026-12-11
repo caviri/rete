@@ -1991,12 +1991,22 @@ fn finish_assembly<M: IntoMetadata>(
         NamedQuads::PerGraph(m) => (m.values().map(|t| t.len() as u64).sum(), 0),
         NamedQuads::Quad { quads, .. } => (0, quads.len() as u64),
     };
-    let rows = (default_triples.len() as u64 + per_graph) * perms.len() as u64 + quad_rows;
+    let omit_spo_09 = perms == crate::index::PermSet::POS_OSP;
+    assert!(
+        !(omit_spo_09 && crate::build_record::writes_legacy()),
+        "POS+OSP without SPO requires format 0x09 (--subject-layout shape)"
+    );
+    let build_perms = if omit_spo_09 {
+        crate::index::PermSet::CORE
+    } else {
+        perms
+    };
+    let rows = (default_triples.len() as u64 + per_graph) * build_perms.len() as u64 + quad_rows;
     progress::begin(Phase::IndexPermutations, Some(rows), Unit::Records);
     let build_index = |triples: Vec<(u32, u32, u32)>| -> crate::GraphIndex {
         let n = triples.len();
         let b = GraphIndexBuilder::from_triples(triples)
-            .with_perms(perms)
+            .with_perms(build_perms)
             .with_progress();
         if n > LOWMEM_TRIPLE_THRESHOLD {
             b.build_seq()
@@ -2021,7 +2031,7 @@ fn finish_assembly<M: IntoMetadata>(
             // carries that one; the legacy `0x05` output (a test hook) keeps
             // the file's whole permutation set.
             let q = if crate::build_record::writes_legacy() {
-                crate::quad::encode_quad_index(quads, perms, codec)
+                crate::quad::encode_quad_index(quads, build_perms, codec)
             } else {
                 crate::quad::encode_quad_gspo(quads, codec)
             }
@@ -2090,13 +2100,16 @@ fn finish_assembly<M: IntoMetadata>(
     .into_iter()
     .filter(|(k, b)| !b.is_empty() || *k != crate::header::BLOB_DATA_05)
     .collect();
-    let bytes = if label_section.is_empty() && schema_section.is_empty() && blob_section.is_empty()
-    {
-        bytes
-    } else {
-        crate::file::append_sections(&bytes, &appended)
-            .expect("appending to an image this function just wrote")
-    };
+    let mut bytes =
+        if label_section.is_empty() && schema_section.is_empty() && blob_section.is_empty() {
+            bytes
+        } else {
+            crate::file::append_sections(&bytes, &appended)
+                .expect("appending to an image this function just wrote")
+        };
+    if omit_spo_09 {
+        bytes[5] |= crate::header::FLAG_OMIT_SPO_09;
+    }
     crate::build_trace::lap(crate::build_trace::Phase::Serialize);
     (bytes, stats)
 }
