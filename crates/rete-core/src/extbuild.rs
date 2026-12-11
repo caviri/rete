@@ -1417,6 +1417,7 @@ where
             &partial,
             &tmp.dir,
             opts.derive,
+            budget,
         )?;
         stats.pyramid_levels = pyramid.as_ref().map_or(0, |(_, l)| *l);
         note_scratch(&tmp);
@@ -4832,6 +4833,7 @@ fn write_v06(
     partial: &PartialFile,
     spill_dir: &Path,
     derive: Option<crate::derived::DeriveOpts>,
+    memory_budget: u64,
 ) -> Result<(), ExtBuildError> {
     let src = crate::extbuild_v06::SharedImage(image.clone());
     let mut parts = crate::v06::parts::from_v05(&src).map_err(file_err)?;
@@ -4862,7 +4864,8 @@ fn write_v06(
             &mut out,
             crate::v06::write::WriteOpts::default()
                 .with_spill_dir(Some(spill_dir.to_path_buf()))
-                .with_derive(derive),
+                .with_derive(derive)
+                .with_memory_budget(Some(memory_budget)),
             &mut crate::v06::write::Hooks {
                 copied: &mut |kind| {
                     if consume {
@@ -5061,6 +5064,7 @@ mod tests {
             &partial,
             &std::env::temp_dir(),
             Some(crate::derived::DeriveOpts::default()),
+            64 << 20,
         )
     }
 
