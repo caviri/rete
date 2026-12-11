@@ -29,10 +29,10 @@ crate-type = ["cdylib", "rlib"]
 # OFF by default. The default wasm build stays single-threaded and `file://`-able.
 default = []
 # EXPERIMENTAL browser multithreading. Pulls in rayon (via rete-core/parallel)
-# and wasm-bindgen-rayon's Web-Worker-backed thread pool. Requires a nightly +
-# build-std wasm build AND a cross-origin-isolated (COOP/COEP) server — see
-# scripts/build_playground_threads.sh and scripts/serve_coi.py. NOT for the
-# normal `web/pkg` build.
+# and wasm-bindgen-rayon's Web-Worker-backed thread pool. Needs the pinned nightly
+# with build-std (scripts/build_wasm_threads.sh, run by scripts/build_wasm.sh) and a
+# cross-origin-isolated page (COOP/COEP): docs/parallel-browser.md. A separate
+# artifact (docs/rete_wasm_threads*), never the default engine.
 threads = ["rete-core/parallel", "dep:wasm-bindgen-rayon"]
 # EXPERIMENTAL Asyncify reads. Routes every remote range read through one async
 # import (`env.rete_fetch_ranges`, a `Promise.all` of `fetch`) instead of sync
@@ -56,7 +56,7 @@ unicode-regex = ["rete-core/unicode-regex"]
 # wasm32-unknown-unknown — this crate always runs in a JS host. `rdf12-turtle`
 # is the RDF 1.2 Turtle/TriG reader (`build_with_card_syntax`); its getrandom
 # 0.3 dependency takes the same browser backend through `wasm-js`.
-rete-core = { version = "=0.7.11", path = "../rete-core", default-features = false, features = ["wasm-js", "rdf12-turtle", "jsonld"] }
+rete-core = { version = "=0.8.0", path = "../rete-core", default-features = false, features = ["wasm-js", "rdf12-turtle", "jsonld"] }
 wasm-bindgen = "0.2"
 serde_json = "1"
 # Sync-XHR range reader for the in-worker remote-query path (`sparql_url`).

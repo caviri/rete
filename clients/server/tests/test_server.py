@@ -105,7 +105,7 @@ def test_mcp_over_streamable_http(server, path):
             return names, doc
 
     names, doc = asyncio.run(go())
-    assert {"sparql_query", "list_datasets", "describe_entity", "causal_diagram"} <= names
+    assert {"sparql_query", "gql_query", "list_datasets", "describe_entity", "causal_diagram"} <= names
     assert doc["table"] == [] and doc["warnings"][0]["argKind"] == "iri"
 
 

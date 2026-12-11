@@ -8,6 +8,7 @@ import { t, dl, fmtNum, fmtDate, searchVariants } from './i18n.js';
 import { dn, QNS, makeExamples, runEntry, exampleAvailable, runSparql, toResult, floorOf, setStore, getStore, kindsText } from './queries.js';
 import { CATEGORIES, CATEGORY_NOTES } from './examples.js';
 import { icon } from './icons.js';
+import { castVisible } from './batch.js';
 import { renderInspector, bindInspector } from './inspector.js';
 
 const SELECT_COLOR = 0xffd54a, ROOM_COLOR = 0x4ade80, ELEM_COLOR = 0xff9f43, RESULT_COLOR = 0x33d6ff, CHECK_COLOR = 0xffb454;
@@ -186,7 +187,7 @@ function buildLook() {
     const mcb = $('moonPathCb'), hasMoon = !!(app.moon && app.moon.setPathVisible);
     mcb.disabled = !hasMoon; if (hasMoon) { mcb.checked = !!app.moon.isPathVisible(); mcb.onchange = () => app.moon.setPathVisible(mcb.checked); app.on('moonpath', () => { mcb.checked = !!app.moon.isPathVisible(); }); }
   }
-  const siteIn = () => { const s = sun.site; $('siteLat').value = s.latitude; $('siteLon').value = s.longitude; $('siteTz').value = s.timezone; $('siteNorth').value = +s.northAzimuthDeg.toFixed(2); $('siteName').textContent = s.name || ''; };
+  const siteIn = () => { const s = sun.site; $('siteLat').value = s.latitude; $('siteLon').value = s.longitude; $('siteTz').value = s.timezone; $('siteNorth').value = +s.northAzimuthDeg.toFixed(2); $('siteName').textContent = app.i18n.modelText(s.name || ''); };
   const siteError = m => {   // the messages of sun.setSite, for the screen (the API itself answers in English)
     const tz = /^unknown time zone "(.*)" \(use an IANA name such as Europe\/Berlin\)\.$/.exec(m);
     return tz ? t('unknown time zone "{tz}" (use an IANA name such as Europe/Berlin).', { tz: tz[1] }) : t(m);
@@ -215,6 +216,7 @@ function buildList(q) {
     if (++shown > 400) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = t('… refine the search to see more'); ul.appendChild(li); break; }
     const li = document.createElement('li'); li.tabIndex = -1; li.setAttribute('role', 'option');
     li.innerHTML = `<span>${esc(n.k === 'Space' ? roomName(n.n, n.l) : elemName(n))}${stateBadge(n)}</span><span class="m">${pretty(n.c)}</span>`;
+    const disp = n.k === 'Space' ? roomName(n.n, n.l) : elemName(n); if (disp !== n.l) li.title = t('Name in the model:') + ' ' + n.l;   // the model's own name stays one hover away
     li.onclick = () => select(n);
     ul.appendChild(li);
   }
@@ -305,7 +307,7 @@ export function select(x, opts = {}) {
     const rel = relatedOf(n); ensureVisible([n.i, ...rel.rooms, ...rel.elems]);
     restyle(); if (opts.focus !== false && app.mode === 'orbit') app.focus(objOf(n));
     app.emit('select', { id: n.n, kind: n.k === 'Space' ? 'room' : 'element', node: n, label: n.l });
-    return { id: n.n, kind: n.k === 'Space' ? 'room' : 'element', label: n.l, class: n.c };
+    return { id: n.n, kind: n.k === 'Space' ? 'room' : 'element', label: n.l, displayName: n.k === 'Space' ? roomName(n.n, n.l) : elemName(n), class: n.c };
   }
   for (const [obj, p] of pickables) if (p.id === String(x)) {
     view.selected = { pick: true, id: p.id, obj, meta: p.meta, l: p.meta.label || p.id };
@@ -322,7 +324,7 @@ export function clearSelection() {
 export function selectedInfo() {
   const s = view.selected; if (!s) return null;
   if (s.pick) return { id: s.id, kind: 'pickable', label: s.l };
-  return { id: s.n, kind: s.k === 'Space' ? 'room' : 'element', label: s.l, class: s.c, storey: s.st >= 0 ? app.graph.storeys[s.st].l : null, state: app.getState(s.n) || null };
+  return { id: s.n, kind: s.k === 'Space' ? 'room' : 'element', label: s.l, displayName: s.k === 'Space' ? roomName(s.n, s.l) : elemName(s), class: s.c, storey: s.st >= 0 ? app.graph.storeys[s.st].l : null, state: app.getState(s.n) || null };
 }
 
 // ---------- the inspector ----------
@@ -491,7 +493,7 @@ function renderResultLayer() {
 }
 function frameSet(idxs, picks = []) {
   const objs = idxs.map(i => objOf(nodeAt(i))).filter(Boolean);
-  if (app.svc) for (const id of picks) { const th = app.svc.thingFor(id); if (th && th.obj && th.obj.visible !== false) objs.push(th.obj); }   // the services things of the result are framed too
+  if (app.svc) for (const id of picks) { const th = app.svc.thingFor(id); if (th && th.obj && th.obj.visible !== false) objs.push(th.obj); else if (!th && app.basement && app.basement.has(id)) { const o = app.basement.objectFor(id); if (o) objs.push(o); } }   // the services things of the result are framed too
   if (objs.length) app.focus(objs, { distance: undefined });
 }
 
@@ -503,7 +505,7 @@ function pickAt(clientX, clientY) {
   mouse.x = ((clientX - r.left) / r.width) * 2 - 1; mouse.y = -((clientY - r.top) / r.height) * 2 + 1;
   ray.setFromCamera(mouse, app.camera);
   let best = null;
-  for (const h of ray.intersectObject(app.house, true)) {
+  for (const h of castVisible(ray, [app.house])) {
     const o = h.object;
     if (o.isSprite || o.userData.storey != null || !deepVisible(o)) continue;
     if ((o.userData.alpha ?? 1) <= 0.2) continue;   // dimmed context is not picked (its look is in the batches; the proxy keeps the alpha)
@@ -513,7 +515,7 @@ function pickAt(clientX, clientY) {
     if (guid && app.nodeByGuid.has(guid)) { best = { id: guid, dist: h.distance }; break; }
   }
   if (pickables.size) {
-    const hs = ray.intersectObjects([...pickables.keys()], true).filter(h => deepVisible(h.object));
+    const hs = castVisible(ray, [...pickables.keys()]).filter(h => deepVisible(h.object));
     if (hs.length && (!best || hs[0].distance < best.dist)) { let p = hs[0].object; while (p && !p.userData.pickId) p = p.parent; if (p) best = { id: p.userData.pickId, dist: hs[0].distance, pick: true }; }
   }
   return best;
@@ -521,7 +523,7 @@ function pickAt(clientX, clientY) {
 function setupPicking() {
   const cv = app.renderer.domElement; let down = null;
   cv.addEventListener('pointerdown', e => {
-    if (app.mode !== 'orbit' || e.button !== 0 || e.shiftKey || (app.measure && app.measure.active)) return;
+    if (app.mode !== 'orbit' || e.button !== 0 || e.shiftKey || (app.measure && app.measure.active) || (app.vision && app.vision.active()) || app.pickBlocked) return;   // pickBlocked: a tool that reads the click itself (the wind probe). In a vision mode a click reads the value (vision-ui.js), the proxies are not where the storeys are drawn
     down = [e.clientX, e.clientY];
     const up = ev => {
       removeEventListener('pointerup', up);
@@ -532,7 +534,7 @@ function setupPicking() {
     addEventListener('pointerup', up);
   });
   cv.addEventListener('dblclick', e => {
-    if (app.mode !== 'orbit') return;
+    if (app.mode !== 'orbit' || (app.vision && app.vision.active())) return;
     const hit = pickAt(e.clientX, e.clientY);
     if (hit && app.getState(hit.id) && ['door', 'window'].includes(app.stateList().find(s => s.id === hit.id)?.kind)) app.toggleState(hit.id);
   });

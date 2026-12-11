@@ -22,6 +22,9 @@ use crate::{Dictionary, DictionaryBuilder, GraphIndexBuilder, PyramidAlgo, DEFAU
 
 mod jelly;
 mod jsonld;
+mod reifier_scan;
+
+pub use reifier_scan::{reifier_notice, ReifierScan, RDF12_REIFIER_NOTICE};
 
 pub use jsonld::{ContextLoader, JsonLdOptions};
 
@@ -33,26 +36,25 @@ pub type RawQuad = (String, String, String, Option<String>);
 
 /// Which **surface** a `<< … >>` in Turtle/TriG input is read as — the input
 /// half of `rete export --quoted-triple-syntax`, same vocabulary, same two
-/// values.
+/// values. The default is [`Rdf12`](Self::Rdf12).
 ///
-/// The flag exists because the two standards give one piece of syntax two
-/// meanings, and no amount of looking at the bytes can tell them apart:
+/// The two standards give one piece of syntax two meanings, and the bytes alone
+/// cannot tell them apart:
 ///
-/// | written            | under [`RdfStar`](Self::RdfStar) | under [`Rdf12`](Self::Rdf12)          |
-/// |--------------------|----------------------------------|---------------------------------------|
-/// | `<< s p o >>`      | a **quoted triple**, one term    | a **reifier**: `_:r rdf:reifies <<( s p o )>>`, plus a blank node standing where it was |
-/// | `<<( s p o )>>`    | a syntax error                   | a **triple term**, object position only |
-/// | `{\| … \|}`         | a syntax error                   | an annotation on the statement before it |
+/// | written            | under [`Rdf12`](Self::Rdf12)          | under [`RdfStar`](Self::RdfStar) |
+/// |--------------------|---------------------------------------|----------------------------------|
+/// | `<< s p o >>`      | a **reifier**: `_:r rdf:reifies <<( s p o )>>`, plus a blank node standing where it was | a **quoted triple**, one term |
+/// | `<<( s p o )>>`    | a **triple term**, object position only | a syntax error                 |
+/// | `{\| … \|}`         | an annotation on the statement before it | a syntax error                 |
 ///
 /// One file, two readings, two different graphs — see the round-trip matrix in
-/// `crates/rete-cli/tests/quoted_triple_surfaces.rs`, which asserts both.
+/// `crates/rete-cli/tests/quoted_triple_surfaces.rs`.
 ///
-/// `<<( s p o )>>` is unambiguous: it is RDF 1.2's and nothing else's. That
-/// asymmetry is why [`RdfStar`](Self::RdfStar) is the **default**. Reading an
-/// RDF-star file as RDF 1.2 silently yields a different graph; reading an
-/// RDF 1.2 file as RDF-star is a hard parse error that names the flag. Only one
-/// of the two mistakes is survivable, so the default is the one that makes the
-/// other mistake loud.
+/// Reading an RDF-star file as RDF 1.2 succeeds with a different graph, so the
+/// default is not silent about it: an input that uses `<< s p o >>` and carries
+/// no `VERSION` directive is reported by [`reifier_notice`] (or, while
+/// streaming, [`IriAudit::scan_reifier`]), and the caller — the CLI, the
+/// clients — says so unless the surface was named explicitly.
 ///
 /// **N-Triples and N-Quads ignore this entirely.** Their reader is rete's own
 /// (`take_term`), it has accepted both `<< s p o >>` and `<<( s p o )>>` since
@@ -64,16 +66,20 @@ pub type RawQuad = (String, String, String, Option<String>);
 /// token `<<s p o>>`. rete's term model is a superset of both: a triple term is
 /// a term, and RDF 1.2 reification is ordinary RDF — a blank node, a predicate
 /// and a term — which rete already stored before this flag existed.
+///
+/// A build without the `rdf12-turtle` feature has no RDF 1.2 Turtle parser: it
+/// reads plain Turtle/TriG under this surface and refuses `<<`, `{|` and the
+/// rest by name, rather than read them as RDF-star.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub enum QuotedTripleSurface {
-    /// `<< s p o >>` is a **quoted triple** (RDF-star), in subject or object
-    /// position — rete's own storage token. The default, and byte-for-byte the
-    /// behaviour every rete release before this flag had.
-    #[default]
-    RdfStar,
     /// `<<( s p o )>>` is a **triple term** and `<< s p o >>` is a **reifier**
-    /// (RDF 1.2), with `{| … |}` annotations read too.
+    /// (RDF 1.2), with `{| … |}` annotations read too. The default.
+    #[default]
     Rdf12,
+    /// `<< s p o >>` is a **quoted triple** (RDF-star), in subject or object
+    /// position — rete's own storage token, and what every release before 0.8
+    /// read by default.
+    RdfStar,
 }
 
 impl QuotedTripleSurface {
@@ -98,12 +104,10 @@ impl QuotedTripleSurface {
 }
 
 /// The one-line hint appended to a Turtle/TriG parse error when the input looks
-/// like RDF 1.2 and was read as RDF-star — i.e. the exact mistake
-/// [`QuotedTripleSurface`]'s default makes, made loud.
-const RDF12_SURFACE_HINT: &str = "\nhint: this input contains `<<(`, the RDF 1.2 triple-term \
-     syntax — which is what `rete export` writes by default. Reading it takes \
-     `--quoted-triple-syntax rdf12`; the default, `rdf-star`, reads `<< s p o >>` as a quoted \
-     triple instead.";
+/// like RDF 1.2 and was read as RDF-star (the explicit opt-out).
+pub const RDF12_SURFACE_HINT: &str = "\nhint: this input contains `<<(`, the RDF 1.2 triple-term \
+     syntax, which `--quoted-triple-syntax rdf-star` does not read. Leave the flag off (rdf12 \
+     is the default) to read it.";
 
 /// Does `text` look like it carries RDF 1.2 triple terms? A deliberately dumb
 /// substring test: `<<(` cannot begin anything else in Turtle, and this is only
@@ -155,15 +159,18 @@ pub enum IngestError {
         "json-ld: the document needs the remote context {0}, and remote contexts are not loaded"
     )]
     JsonLdRemoteContext(String),
-    /// [`QuotedTripleSurface::Rdf12`] was asked for on a Turtle/TriG input, but
-    /// this build of `rete-core` has the `rdf12-turtle` feature off, so the
-    /// RDF 1.2 reader was not compiled in. Refused by name rather than read as
-    /// RDF-star, which would be the wrong graph told in silence.
+    /// A Turtle/TriG input failed to parse in a build of `rete-core` with the
+    /// `rdf12-turtle` feature off, where only plain Turtle/TriG can be read.
+    /// The payload is the parser's own message. If the input used `<<`, `<<(`
+    /// or `{|`, that is why; it is refused by name rather than read as
+    /// RDF-star, which would be a different graph told in silence.
     #[error(
-        "this build cannot read the RDF 1.2 Turtle/TriG surface: rete-core was compiled without \
-         the `rdf12-turtle` feature (N-Triples/N-Quads still accept `<<( s p o )>>`)"
+        "{0}\nhint: if this input uses RDF 1.2 syntax (`<< s p o >>`, `<<( s p o )>>`, `{{| |}}`), \
+         this build cannot read it: rete-core was compiled without the `rdf12-turtle` feature, \
+         so only plain Turtle/TriG is read. N-Triples/N-Quads still accept `<<( s p o )>>`; \
+         `--quoted-triple-syntax rdf-star` reads the RDF-star surface."
     )]
-    Rdf12TurtleUnavailable,
+    Rdf12TurtleUnavailable(String),
     /// The input could not be read (streaming builds surface the path here).
     #[error("io: {0}")]
     Io(String),
@@ -198,6 +205,15 @@ pub struct IriAudit {
     pub strict: bool,
     /// What the parse saw. Constant memory — see [`crate::iri::IriReport`].
     pub report: crate::iri::IriReport,
+    /// Ask the Turtle/TriG reader to watch for `<< s p o >>` in an input with
+    /// no version directive (see [`reifier_notice`]). Only the RDF 1.2 surface
+    /// can raise [`reifier_notice`](Self::reifier_notice); left off, it costs
+    /// nothing.
+    pub scan_reifier: bool,
+    /// Set after an input that [`scan_reifier`](Self::scan_reifier) flagged.
+    /// The caller reads it after each input and clears it, so one input is
+    /// one notice.
+    pub reifier_notice: bool,
 }
 
 impl IriAudit {
@@ -210,7 +226,7 @@ impl IriAudit {
     pub fn refusing() -> Self {
         Self {
             strict: true,
-            report: crate::iri::IriReport::default(),
+            ..Self::default()
         }
     }
 }
@@ -259,6 +275,32 @@ fn bytecount_newlines(input: &str) -> usize {
     input.as_bytes().iter().filter(|&&b| b == b'\n').count()
 }
 
+/// The statement with its closing `.` taken off: the line, or the line without a
+/// trailing `# comment`, which N-Triples and N-Quads allow after the dot. The
+/// comment is looked for only when the line does not end in a dot, so the common
+/// line costs nothing.
+fn strip_final_dot(line: &str) -> Option<&str> {
+    if let Some(s) = line.strip_suffix('.') {
+        return Some(s.trim_end());
+    }
+    let b = line.as_bytes();
+    let (mut i, mut in_iri, mut in_str) = (0, false, false);
+    while i < b.len() {
+        match b[i] {
+            b'\\' if in_str => i += 1,
+            b'"' if !in_iri => in_str = !in_str,
+            b'<' if !in_str => in_iri = true,
+            b'>' if !in_str => in_iri = false,
+            b'#' if !in_str && !in_iri => {
+                return line[..i].trim_end().strip_suffix('.').map(str::trim_end);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
 /// Parse one N-Quads line into a quad, or `None` for a blank/comment line.
 /// Shared by the whole-text [`parse_quads`] and the streaming [`parse_reader`].
 fn parse_nq_line(
@@ -270,10 +312,8 @@ fn parse_nq_line(
     if line.is_empty() || line.starts_with('#') {
         return Ok(None);
     }
-    let stripped = line
-        .strip_suffix('.')
-        .ok_or(IngestError::Line(lineno, "missing trailing '.'"))?
-        .trim_end();
+    let stripped =
+        strip_final_dot(line).ok_or(IngestError::Line(lineno, "missing trailing '.'"))?;
     let (s, rest) = take_term(stripped).ok_or(IngestError::Line(lineno, "bad subject"))?;
     let (p, rest) =
         take_term(rest.trim_start()).ok_or(IngestError::Line(lineno, "bad predicate"))?;
@@ -304,10 +344,8 @@ fn parse_nt_line(
     if line.is_empty() || line.starts_with('#') {
         return Ok(None);
     }
-    let stripped = line
-        .strip_suffix('.')
-        .ok_or(IngestError::Line(lineno, "missing trailing '.'"))?
-        .trim_end();
+    let stripped =
+        strip_final_dot(line).ok_or(IngestError::Line(lineno, "missing trailing '.'"))?;
     let (s, rest) = take_term(stripped).ok_or(IngestError::Line(lineno, "bad subject"))?;
     let (p, rest) =
         take_term(rest.trim_start()).ok_or(IngestError::Line(lineno, "bad predicate"))?;
@@ -445,7 +483,7 @@ pub fn stream_reader_audited<R: std::io::BufRead>(
 /// the dictionary a file lands in does not depend on which reader read it.
 ///
 /// **This entry point does not carry the RDF 1.2 hint** that the text path adds
-/// to a failed RDF-star parse: it is handed a reader, not a string, and sniffing
+/// to a failed `rdf-star` parse: it is handed a reader, not a string, and sniffing
 /// the input would mean buffering the 60 GB file this function exists to avoid
 /// buffering. `rete build --memory-budget-mb file.ttl` therefore reports the raw
 /// parser error; every other route reports the hint.
@@ -457,6 +495,26 @@ pub fn stream_reader_audited_surface<R: std::io::BufRead>(
     f: &mut dyn FnMut(RawQuad),
 ) -> Result<(), IngestError> {
     if surface == QuotedTripleSurface::Rdf12 && matches!(format, "ttl" | "trig") {
+        // The version-directive scan rides along on the bytes the parser reads:
+        // no second pass over the input.
+        if audit.as_deref().is_some_and(|a| a.scan_reifier) {
+            let mut scan = ReifierScan::new();
+            let r = rdf12::stream(
+                reifier_scan::ScanRead {
+                    inner: reader,
+                    scan: &mut scan,
+                },
+                format,
+                audit.as_deref_mut(),
+                f,
+            );
+            if r.is_ok() && scan.notice() {
+                if let Some(a) = audit {
+                    a.reifier_notice = true;
+                }
+            }
+            return r;
+        }
         return rdf12::stream(reader, format, audit, f);
     }
     match format {
@@ -473,29 +531,14 @@ pub fn stream_reader_audited_surface<R: std::io::BufRead>(
             }
             Ok(())
         }
-        "ttl" => turtle_star(reader, audit, f),
-        "trig" => trig_star(reader, audit, f),
+        "ttl" => turtle_star(reader, true, audit, f),
+        "trig" => trig_star(reader, true, audit, f),
         "jelly" => jelly::stream(reader, audit, f),
         "jsonld" | "yamlld" => Err(IngestError::JsonLd(format!(
             "{format}: a JSON-LD document is expanded whole, so it cannot be streamed from a \
              reader; build without --memory-budget-mb, or convert it to N-Quads first"
         ))),
-        "rdfxml" => {
-            for r in oxrdfxml::RdfXmlParser::new().for_reader(reader) {
-                let t = r.map_err(|e| IngestError::RdfXml(e.to_string()))?;
-                let q = (
-                    t.subject.to_string(),
-                    t.predicate.to_string(),
-                    t.object.to_string(),
-                    None,
-                );
-                audit_quad(audit.as_deref_mut(), &q.0, &q.1, &q.2, None, || {
-                    "rdf/xml".into()
-                })?;
-                f(q);
-            }
-            Ok(())
-        }
+        "rdfxml" => rdf12::rdfxml_stream(reader, audit, f),
         other => Err(IngestError::UnknownFormat(other.to_string())),
     }
 }
@@ -508,15 +551,19 @@ pub fn stream_reader_audited_surface<R: std::io::BufRead>(
 /// Its own function, and called directly from both the reader path and the text
 /// path, so that the wasm engine — which reaches only the text path and has no
 /// RDF 1.2 reader compiled in — links this and nothing else.
-fn turtle_star<R: std::io::BufRead>(
+fn turtle_star<R: std::io::Read>(
     reader: R,
+    quoted: bool,
     mut audit: Option<&mut IriAudit>,
     f: &mut dyn FnMut(RawQuad),
 ) -> Result<(), IngestError> {
-    for r in oxttl::TurtleParser::new()
-        .with_quoted_triples()
-        .for_reader(reader)
-    {
+    let parser = oxttl::TurtleParser::new();
+    let parser = if quoted {
+        parser.with_quoted_triples()
+    } else {
+        parser
+    };
+    for r in parser.for_reader(reader) {
         let t = r.map_err(|e| IngestError::Turtle(e.to_string()))?;
         let q = (
             t.subject.to_string(),
@@ -534,15 +581,19 @@ fn turtle_star<R: std::io::BufRead>(
 
 /// [`turtle_star`] for TriG — Turtle plus named-graph blocks (`<g> { … }`), the
 /// shape most large RDF dumps ship in.
-fn trig_star<R: std::io::BufRead>(
+fn trig_star<R: std::io::Read>(
     reader: R,
+    quoted: bool,
     mut audit: Option<&mut IriAudit>,
     f: &mut dyn FnMut(RawQuad),
 ) -> Result<(), IngestError> {
-    for r in oxttl::TriGParser::new()
-        .with_quoted_triples()
-        .for_reader(reader)
-    {
+    let parser = oxttl::TriGParser::new();
+    let parser = if quoted {
+        parser.with_quoted_triples()
+    } else {
+        parser
+    };
+    for r in parser.for_reader(reader) {
         let q = r.map_err(|e| IngestError::TriG(e.to_string()))?;
         let q = (
             q.subject.to_string(),
@@ -609,6 +660,30 @@ mod rdf12 {
         }
     }
 
+    /// Stream RDF/XML **1.2** (`oxrdfxml` 0.2 with `rdf-12`): `rdf:parseType="Triple"`
+    /// triple terms, `rdf:annotation` reifiers, `its:dir` base directions and
+    /// `rdf:version`, on top of RDF/XML 1.1. A 1.1 document reads the same.
+    pub(super) fn rdfxml_stream<R: std::io::Read>(
+        reader: R,
+        mut audit: Option<&mut IriAudit>,
+        f: &mut dyn FnMut(RawQuad),
+    ) -> Result<(), IngestError> {
+        for r in oxrdfxml12::RdfXmlParser::new().for_reader(reader) {
+            let t = r.map_err(|e| IngestError::RdfXml(e.to_string()))?;
+            let q = (
+                t.subject.to_string(),
+                t.predicate.to_string(),
+                fold_triple_term(t.object.to_string()),
+                None,
+            );
+            audit_quad(audit.as_deref_mut(), &q.0, &q.1, &q.2, None, || {
+                "rdf/xml".into()
+            })?;
+            f(q);
+        }
+        Ok(())
+    }
+
     /// `super::graph_token` for `oxrdf` 0.3's `GraphName` — the same rule, a
     /// different crate version, which is exactly why it cannot be shared.
     fn graph_token(g: &oxrdf12::GraphName) -> Option<String> {
@@ -620,7 +695,7 @@ mod rdf12 {
 
     /// Stream one RDF 1.2 Turtle (`"ttl"`) or TriG (`"trig"`) input, auditing
     /// every quad the way the RDF-star reader does.
-    pub(super) fn stream<R: std::io::BufRead>(
+    pub(super) fn stream<R: std::io::Read>(
         reader: R,
         format: &str,
         mut audit: Option<&mut IriAudit>,
@@ -664,25 +739,58 @@ mod rdf12 {
     }
 }
 
-/// The stand-in for [`rdf12`] in a build with `rdf12-turtle` off: it refuses by
-/// name. Reading the file as RDF-star instead would answer a question nobody
-/// asked, with a different graph.
+/// The stand-in for [`rdf12`] in a build with `rdf12-turtle` off: plain
+/// Turtle/TriG still reads (a file with no quoted triples is the same under every
+/// surface), and anything that needs the RDF 1.2 grammar fails with an error that
+/// names the feature. The parser here is told NOT to accept `<< … >>`, so an
+/// RDF-star reading is never substituted in silence.
 #[cfg(not(feature = "rdf12-turtle"))]
 mod rdf12 {
-    use super::{IngestError, IriAudit, RawQuad};
+    use super::{audit_quad, IngestError, IriAudit, RawQuad};
 
-    pub(super) fn stream<R: std::io::BufRead>(
-        _reader: R,
-        _format: &str,
-        _audit: Option<&mut IriAudit>,
-        _f: &mut dyn FnMut(RawQuad),
+    /// RDF/XML 1.1 only: a document that uses a 1.2 construct is refused by the
+    /// parser as malformed.
+    pub(super) fn rdfxml_stream<R: std::io::Read>(
+        reader: R,
+        mut audit: Option<&mut IriAudit>,
+        f: &mut dyn FnMut(RawQuad),
     ) -> Result<(), IngestError> {
-        Err(IngestError::Rdf12TurtleUnavailable)
+        for r in oxrdfxml::RdfXmlParser::new().for_reader(reader) {
+            let t = r.map_err(|e| IngestError::RdfXml(e.to_string()))?;
+            let q = (
+                t.subject.to_string(),
+                t.predicate.to_string(),
+                t.object.to_string(),
+                None,
+            );
+            audit_quad(audit.as_deref_mut(), &q.0, &q.1, &q.2, None, || {
+                "rdf/xml".into()
+            })?;
+            f(q);
+        }
+        Ok(())
+    }
+
+    pub(super) fn stream<R: std::io::Read>(
+        reader: R,
+        format: &str,
+        audit: Option<&mut IriAudit>,
+        f: &mut dyn FnMut(RawQuad),
+    ) -> Result<(), IngestError> {
+        let r = if format == "ttl" {
+            super::turtle_star(reader, false, audit, f)
+        } else {
+            super::trig_star(reader, false, audit, f)
+        };
+        r.map_err(|e| match e {
+            IngestError::Turtle(m) | IngestError::TriG(m) => IngestError::Rdf12TurtleUnavailable(m),
+            other => other,
+        })
     }
 }
 
 /// Parse Turtle into canonical N-Triples-token triples via oxttl, reading
-/// `<< s p o >>` as an RDF-star quoted triple. [`parse_turtle_surface`] chooses.
+/// `<< s p o >>` as an RDF 1.2 reifier. [`parse_turtle_surface`] chooses.
 pub fn parse_turtle(text: &str) -> Result<Vec<RawTriple>, IngestError> {
     parse_turtle_surface(text, QuotedTripleSurface::default())
 }
@@ -700,7 +808,7 @@ pub fn parse_turtle_surface(
 
 /// Parse TriG into canonical quads via oxttl — Turtle plus named-graph blocks
 /// (`<g> { … }`), the shape most large RDF dumps ship in. Reads `<< s p o >>` as
-/// an RDF-star quoted triple; [`parse_trig_surface`] chooses.
+/// an RDF 1.2 reifier; [`parse_trig_surface`] chooses.
 pub fn parse_trig(text: &str) -> Result<Vec<RawQuad>, IngestError> {
     parse_trig_surface(text, QuotedTripleSurface::default())
 }
@@ -739,16 +847,15 @@ fn parse_text_surface(
     let r = if surface == QuotedTripleSurface::Rdf12 {
         rdf12::stream(text.as_bytes(), format, None, &mut |q| out.push(q))
     } else if format == "ttl" {
-        turtle_star(text.as_bytes(), None, &mut |q| out.push(q))
+        turtle_star(text.as_bytes(), true, None, &mut |q| out.push(q))
     } else {
-        trig_star(text.as_bytes(), None, &mut |q| out.push(q))
+        trig_star(text.as_bytes(), true, None, &mut |q| out.push(q))
     };
     match r {
         Ok(()) => Ok(out),
-        // The default surface met `<<(`: that is an RDF 1.2 file being read as
-        // RDF-star, the one mistake this flag exists to prevent, and the parse
-        // error alone ("unexpected character") would send the reader hunting for
-        // a typo that is not there.
+        // The RDF-star opt-out met `<<(`: an RDF 1.2 file read as RDF-star, and
+        // the parse error alone ("unexpected character") would send the reader
+        // hunting for a typo that is not there.
         Err(IngestError::Turtle(m))
             if surface == QuotedTripleSurface::RdfStar && looks_like_rdf12(text) =>
         {
@@ -769,14 +876,9 @@ fn parse_text_surface(
 /// XML serialization — is a different language; convert it with owlready2 first.)
 pub fn parse_rdfxml(text: &str) -> Result<Vec<RawTriple>, IngestError> {
     let mut out = Vec::new();
-    for r in oxrdfxml::RdfXmlParser::new().for_reader(text.as_bytes()) {
-        let t = r.map_err(|e| IngestError::RdfXml(e.to_string()))?;
-        out.push((
-            t.subject.to_string(),
-            t.predicate.to_string(),
-            t.object.to_string(),
-        ));
-    }
+    rdf12::rdfxml_stream(text.as_bytes(), None, &mut |(s, p, o, _)| {
+        out.push((s, p, o))
+    })?;
     Ok(out)
 }
 
@@ -820,7 +922,15 @@ pub fn parse_statements_audited_surface(
         // would build a `Vec<RawQuad>`, rebuild it as a `Vec<RawTriple>` to
         // satisfy that function's signature, and rebuild it as quads again —
         // three copies of every term String on the biggest input rete takes.
-        "ttl" | "trig" => parse_text_surface(text, format, surface)?,
+        "ttl" | "trig" => {
+            let quads = parse_text_surface(text, format, surface)?;
+            if surface == QuotedTripleSurface::Rdf12 {
+                if let Some(a) = audit.as_deref_mut().filter(|a| a.scan_reifier) {
+                    a.reifier_notice = reifier_notice(text);
+                }
+            }
+            quads
+        }
         "rdfxml" => parse_rdfxml(text)?
             .into_iter()
             .map(|(s, p, o)| (s, p, o, None))
@@ -902,6 +1012,15 @@ pub(crate) fn take_term(s: &str) -> Option<(String, &str)> {
             let (pred, r) = take_term(r.trim_start())?;
             let (obj, r) = take_term(r.trim_start())?;
             let r = r.trim_start();
+            // RDF 1.2: `ttSubject ::= iri | BlankNode`, `predicate ::= iri`; the
+            // RDF-star spelling is more permissive and stays so.
+            if rdf12 {
+                let node =
+                    |t: &str| t.starts_with('<') && !t.starts_with("<<") || t.starts_with("_:");
+                if !node(&subj) || !pred.starts_with('<') || pred.starts_with("<<") {
+                    return None;
+                }
+            }
             let rest = if rdf12 {
                 r.strip_prefix(")>>")?
             } else {
@@ -919,8 +1038,11 @@ pub(crate) fn take_term(s: &str) -> Option<(String, &str)> {
             Some((s[..=end].to_string(), &s[end + 1..]))
         }
         b'_' => {
-            // Blank node: up to whitespace.
-            let end = s.find(char::is_whitespace).unwrap_or(s.len());
+            // Blank node: up to whitespace, or to the `)` / `>` that closes the
+            // triple term it ends (`<<( <s> <p> _:o )>>` may be written `_:o)>>`).
+            let end = s
+                .find(|c: char| c.is_whitespace() || matches!(c, ')' | '<' | '>'))
+                .unwrap_or(s.len());
             Some((s[..end].to_string(), &s[end..]))
         }
         b'"' => {
@@ -943,8 +1065,16 @@ pub(crate) fn take_term(s: &str) -> Option<(String, &str)> {
                 // RDF 1.1: `"x"^^xsd:string` IS `"x"`; keep the one canonical
                 // spelling, so the two never become two dictionary terms and
                 // a plain query constant matches either input.
-                if &s[end + 3..close] == "http://www.w3.org/2001/XMLSchema#string" {
+                let datatype = &s[end + 3..close];
+                if datatype == "http://www.w3.org/2001/XMLSchema#string" {
                     return Some((s[..end].to_string(), &s[close + 1..]));
+                }
+                // These two are the datatypes of language-tagged literals, which
+                // are written with `@`, never `^^`.
+                if datatype == "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString"
+                    || datatype == "http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString"
+                {
+                    return None;
                 }
                 end = close + 1;
             } else if s[end..].starts_with('@') {
@@ -957,12 +1087,33 @@ pub(crate) fn take_term(s: &str) -> Option<(String, &str)> {
                 while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'-') {
                     j += 1;
                 }
+                if !is_lang_dir_tag(&s[end + 1..j]) {
+                    return None;
+                }
                 end = j;
             }
             Some((s[..end].to_string(), &s[end..]))
         }
         _ => None,
     }
+}
+
+/// A language tag, optionally with an RDF 1.2 base direction: `en`, `en-GB`,
+/// `ar--rtl`. The tag is `[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*` (BCP 47's subtag
+/// lengths), the direction exactly `ltr` or `rtl`.
+fn is_lang_dir_tag(tag: &str) -> bool {
+    let (lang, dir) = match tag.split_once("--") {
+        Some((l, d)) => (l, Some(d)),
+        None => (tag, None),
+    };
+    if dir.is_some_and(|d| d != "ltr" && d != "rtl") {
+        return false;
+    }
+    let mut parts = lang.split('-');
+    let first = parts.next().unwrap_or("");
+    (1..=8).contains(&first.len())
+        && first.bytes().all(|c| c.is_ascii_alphabetic())
+        && parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|c| c.is_ascii_alphanumeric()))
 }
 
 /// Split a canonical quoted-triple token `<<s p o>>` (RDF-star) into its three
@@ -1734,9 +1885,13 @@ fn finish_assembly<M: IntoMetadata>(
     if with_text_index.is_some() {
         crate::build_trace::lap(crate::build_trace::Phase::TextIndex);
     }
-    let text_index_partial = with_text_index
+    let text_index_v2 = with_text_index
         .as_ref()
-        .is_some_and(crate::text_index::TextIndexScope::restricts_predicates);
+        .is_some_and(crate::text_index::TextIndexScope::is_postings);
+    let text_index_partial = !text_index_v2
+        && with_text_index
+            .as_ref()
+            .is_some_and(crate::text_index::TextIndexScope::restricts_predicates);
     let text_index_named = with_text_index
         .as_ref()
         .is_some_and(crate::text_index::TextIndexScope::covers_named_graphs);
@@ -1874,6 +2029,7 @@ fn finish_assembly<M: IntoMetadata>(
         &blob,
         &text_index,
         text_index_partial,
+        text_index_v2,
         text_index_named,
         codec,
         term_order,
@@ -1980,6 +2136,77 @@ mod tests {
             take_term(r#"<<( <http://ex/s> <http://ex/q> <http://ex/o> )>>"#).unwrap();
         assert_eq!(tok, "<<<http://ex/s> <http://ex/q> <http://ex/o>>>");
         assert_eq!(rest, "");
+    }
+
+    /// Plain Turtle reads under the default surface in every build, with or
+    /// without the RDF 1.2 parser.
+    #[test]
+    fn plain_turtle_reads_under_the_default_surface() {
+        assert_eq!(QuotedTripleSurface::default(), QuotedTripleSurface::Rdf12);
+        let t = parse_turtle("@prefix ex: <http://ex/> . ex:a ex:p ex:b , ex:c .").unwrap();
+        assert_eq!(t.len(), 2);
+    }
+
+    /// With the feature, `<< s p o >>` under the default is a reifier and the
+    /// notice is raised through an audit; the RDF-star opt-out keeps one term.
+    #[cfg(feature = "rdf12-turtle")]
+    #[test]
+    fn default_turtle_surface_is_rdf12_and_notes_an_undeclared_reifier() {
+        let text = "@prefix ex: <http://ex/> . ex:s ex:p << ex:a ex:b ex:c >> .";
+        assert_eq!(parse_turtle(text).unwrap().len(), 2);
+        let star = parse_turtle_surface(text, QuotedTripleSurface::RdfStar).unwrap();
+        assert_eq!(star.len(), 1);
+
+        let mut audit = IriAudit::counting();
+        audit.scan_reifier = true;
+        parse_statements_audited_surface(text, "ttl", Some(&mut audit), QuotedTripleSurface::Rdf12)
+            .unwrap();
+        assert!(audit.reifier_notice);
+        // The streaming reader raises it from the bytes it reads.
+        let mut audit = IriAudit::counting();
+        audit.scan_reifier = true;
+        stream_reader_audited_surface(
+            text.as_bytes(),
+            "ttl",
+            Some(&mut audit),
+            QuotedTripleSurface::Rdf12,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(audit.reifier_notice);
+        // Not asked, or the opt-out, or a directive: nothing.
+        let mut audit = IriAudit::counting();
+        parse_statements_audited_surface(text, "ttl", Some(&mut audit), QuotedTripleSurface::Rdf12)
+            .unwrap();
+        assert!(!audit.reifier_notice);
+        let declared = format!("VERSION \"1.2\"\n{text}");
+        let mut audit = IriAudit::counting();
+        audit.scan_reifier = true;
+        parse_statements_audited_surface(
+            &declared,
+            "ttl",
+            Some(&mut audit),
+            QuotedTripleSurface::Rdf12,
+        )
+        .unwrap();
+        assert!(!audit.reifier_notice);
+    }
+
+    /// Without the feature, `<<` is refused by name, never read as RDF-star.
+    #[cfg(not(feature = "rdf12-turtle"))]
+    #[test]
+    fn without_the_feature_rdf12_syntax_is_refused_by_name() {
+        let e = parse_turtle("@prefix ex: <http://ex/> . ex:s ex:p << ex:a ex:b ex:c >> .")
+            .unwrap_err();
+        assert!(matches!(e, IngestError::Rdf12TurtleUnavailable(_)), "{e}");
+        assert!(e.to_string().contains("rdf12-turtle"), "{e}");
+        // The explicit opt-out still reads RDF-star.
+        let star = parse_turtle_surface(
+            "@prefix ex: <http://ex/> . ex:s ex:p << ex:a ex:b ex:c >> .",
+            QuotedTripleSurface::RdfStar,
+        )
+        .unwrap();
+        assert_eq!(star.len(), 1);
     }
 
     #[test]

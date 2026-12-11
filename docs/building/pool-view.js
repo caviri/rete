@@ -160,7 +160,7 @@ export function initPoolView(model) {
     lights.forEach((o, i) => { const lamp = dyn(o.id, 'plamp'); if (lamp) { const g = on ? 2.2 : 0; if (lamp.userData.glow !== g) { lamp.userData.glow = g; if (th(o.id)) svc.refresh(th(o.id)); } } o.l.intensity = on && dk > 0.15 ? 9 * dk : 0; U.uLamp.value[i].z = 0; U.uLamp.value[i].w = on ? 1 : 0; });
     U.uDark.value = dk; moveCover(); poseCover();
     // the water
-    water.position.z = B.waterZ + s.level / 100; water.visible = true;
+    water.position.z = B.waterZ + s.level / 100; water.visible = !(model.volume && model.volume() <= (model.p.emptyM3 || 0.05));   // an emptied pool (pool-drain.js) has no water surface
     updateLook(); screen();
   }
   function updateLook() {
@@ -191,7 +191,7 @@ export function initPoolView(model) {
       g.textBaseline = 'top'; g.fillStyle = '#7fd4ff'; g.font = 'bold 20px monospace'; g.fillText(t('POOL') + '  ' + (set.pump === 'off' ? t('pump off') : s.bw ? t('backwash') : s.valve), 8, 6);
       g.fillStyle = '#ffd15a'; g.font = 'bold 30px monospace'; g.fillText(s.Tw.toFixed(1) + ' °C', 8, 32); g.font = '18px monospace';
       g.fillStyle = '#e7f6ff'; g.fillText('pH ' + s.ph.toFixed(2) + '   ' + Math.round(s.redox) + ' mV', 8, 72); g.fillText(t('level') + ' ' + (s.level >= 0 ? '+' : '') + s.level.toFixed(1) + ' cm   ' + s.fp.toFixed(2) + ' bar', 8, 94);
-      g.fillStyle = '#9fb7c4'; g.font = '14px monospace'; g.fillText(t('simulated') + (s.hp ? '  HP' : '') + (s.fillOn ? '  FILL' : ''), 8, 118);
+      g.fillStyle = '#9fb7c4'; g.font = '14px monospace'; g.fillText(t('simulated') + (s.hp ? '  ' + t('HP') : '') + (s.fillOn ? '  ' + t('FILL') : ''), 8, 118);
     }
     sc.userData.tex.needsUpdate = true; app.requestRender();
   }

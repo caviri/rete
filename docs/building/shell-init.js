@@ -11,7 +11,7 @@ import { initActions } from './actions.js';
 import { initViewportUi } from './viewport-ui.js';
 import { initValidate } from './validate.js';
 import { initDisplayPanel } from './display-panel.js';
-import { $ } from './shared.js';
+import { $, esc } from './shared.js';
 import { renderExplorer } from './statevars-ui.js';
 import { t } from './i18n.js';
 import { initMaterialsBoot } from './materials-boot.js';
@@ -23,6 +23,7 @@ export function initShell() {
   initConsole();
   initTerminal();
   initMaterialsBoot();   // the Materials section loads when its panel opens (materials-boot.js)
+  import('./fea-materials-tools.js').then(m => m.initFeaMaterialsBoot()).catch(e => console.warn('[building] the material analysis properties did not start', e));   // small: the inspector provider (its two tools are listed by webmcp-modules.js); fea-materials.js loads on first use
   import('./signals-ui.js').then(m => m.bootSignals()).catch(e => console.warn('[building] the simulated signals did not start', e));   // defines app.signals; computes nothing until used (signals-ui.js)
   if (app.pendingResult) { const [r, o] = app.pendingResult; app.pendingResult = null; app.results.show(r, o); }
   // the log tab, its unread badge
@@ -42,6 +43,14 @@ export function initShell() {
     if (!app.svc) { $('thermSec').innerHTML = `<p class="note">${t('The thermal day needs the services layer, which is not loaded.')}</p>`; return; }
     if (!app.thermal) app.loadThermal().catch(e => console.error('[building] thermal failed to load', e));
   });
+  // the analysis panes (README "Analysis panes"): each module is imported the first time its pane opens and fills its own body
+  const analysisPane = (id, body, file, init) => onSide(id, () => {
+    import(file).then(m => m[init](document.getElementById(body))).catch(e => { console.error('[building] ' + file + ' failed to load', e); const b = document.getElementById(body); if (b) b.innerHTML = `<p class="note">${t('This analysis could not be loaded: {why}', { why: esc(e.message || String(e)) })}</p>`; });
+  });
+  analysisPane('structure', 'feaSec', './structure-ui.js', 'openStructurePane');
+  analysisPane('bridges', 'bridgeSec', './bridges-ui.js', 'openBridgesPane');
+  analysisPane('wind', 'windSec', './wind-ui.js', 'openWindPane');
+  analysisPane('equations', 'eqSec', './equations-ui.js', 'openEquationsPane');
   // the energy model loads when its tab opens (the tab is only there with the 2026-11-29 services file)
   onTab('energy', () => { if (!app.svc || !(app.systems && app.systems.energy)) { const p = $('tp-energy'); if (p && !p.firstChild) p.innerHTML = `<div class="empty" style="padding:var(--sp-4)">${t('The energy model needs the services layer with an energy section.')}</div>`; return; } if (!app.energy || app.energy.stub) app.loadEnergy().catch(e => console.error('[building] energy failed to load', e)); });
   // the states panel: the variables of the selection, or the overview

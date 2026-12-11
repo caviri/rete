@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.8.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -570,6 +570,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="query-and-analyze.md"><summary>Query and analyze</summary><ul class="nav-sub"><li><a href="query-and-analyze.html">Overview</a></li>
         <li><a href="graph-algorithms.html">Graph algorithms</a></li>
+        <li><a href="edges.html">The graph as integers</a></li>
         <li><a href="star-joins.html">Star joins</a></li>
         <li><a href="federation.html">Federation</a></li>
         <li><a href="reasoning.html">Reasoning</a></li>
@@ -593,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -646,7 +648,8 @@ so the workspace release gates (<code>--locked</code> checks, feature matrix, co
 floors, MSRV) never see binding-only changes.</p>
 <h2 id="the-python-client">The Python client</h2>
 <pre><code>clients/python/
-  Cargo.toml               # cdylib `_rete`; pyo3 abi3-py39, rete-core, ureq
+  Cargo.toml               # cdylib `_rete`; pyo3 abi3-py39, rete-core, ureq,
+                           # rete-cli (native only: LocalGraph, see below)
   pyproject.toml           # maturin backend; the PyPI version lives HERE
   src/lib.rs               # bindings, mirroring the wasm Graph/RemoteGraph
   src/readers.rs           # Local (pread) / Http (rete-core's) / Py (callback) readers
@@ -665,6 +668,12 @@ with <code>parallel</code> (rayon: builds and dictionary decodes use every core)
 <code>http</code> (the CLI's HTTP reader: 16 in flight, coalesced, retried, bounded
 whole-body fallback); <code>AnyReader</code> must forward <code>concurrency()</code> as well as
 <code>read_many</code>, or the planner sees a serial reader.</li>
+<li><code>rete.open_local()</code> is <code>rete_cli::LocalGraph</code> bound as it is (<code>src/local.rs</code>),
+so the CLI, Rust and Python edit one base through one SQLite sidecar. The
+crate depends on <code>rete-cli</code> with <code>default-features = false</code> (no jemalloc: an
+extension must not install a global allocator) and only off emscripten; the
+Pyodide build never sees rusqlite. That dependency adds about 1.5 MB to the
+wheel, and <code>python-test.yml</code> now also runs on <code>crates/rete-cli/**</code>.</li>
 <li>The engine emits N-Triples tokens (<code>&lt;iri&gt;</code>); the pure-Python layer converts
 them to clean values everywhere (<code>Term</code>, <code>schema()</code>, <code>graph_names()</code>,
 searches). Keep new bindings consistent with that.</li>
@@ -761,7 +770,7 @@ job; change them together or not at all):
 <li><strong>A dated nightly</strong> (<code>nightly-2025-06-01</code>): pyodide-build drives cargo
 with <code>-Z</code> emscripten flags — nightly-only, and <em>newer</em> nightlies dropped
 <code>-Z emscripten-wasm-eh</code> once it became the default. The window is
-≥ 1.87 (the workspace MSRV) and pre-removal. Set it via
+≥ 1.89 (the workspace MSRV) and pre-removal. Set it via
 <code>RUSTUP_TOOLCHAIN</code> — the repo's <code>rust-toolchain.toml</code> stable pin
 silently overrides <code>rustup default</code> otherwise.</li>
 <li><strong><code>build-std</code></strong> (<code>CARGO_UNSTABLE_BUILD_STD=std,panic_abort,panic_unwind</code>
@@ -832,8 +841,18 @@ would bypass — and <code>globalThis.reteReadMany = null</code> before the firs
 needed reads are far apart: the engine merges reads within 64 KiB
 (dictionary) / 4 KiB (tiles), and a batch of one range never reaches the
 hook.</li>
-<li>CI: <code>js-test.yml</code> (paths-filtered: clients/js + rete-wasm + rete-core) and
-<code>js-client-publish.yml</code> (the <code>v*</code> release tag only; see below).</li>
+<li>CI: <code>js-test.yml</code> (paths-filtered: clients/js + clients/comunica +
+rete-wasm + rete-core) and <code>js-client-publish.yml</code> (the <code>v*</code> release tag
+only; see below).</li>
+<li><strong><code>clients/comunica/</code></strong> (npm <code>rete-graph-comunica</code>) is a Comunica 5 engine
+built on this package: a query-source-identify actor in TypeScript, its
+Components.js files (<code>componentsjs-generator</code>) and <code>engine-default.js</code>
+(<code>comunica-compile-config</code>), the way Comunica's own engines are built. Its
+dependencies are every package that engine requires, which a test checks.
+<code>rete-graph</code> is its peer, kept out of its lockfile so a release can name a
+version npm does not have yet; <code>npm run install:rete-graph</code> unpacks the
+tarball <code>npm pack</code> made in <code>clients/js</code>, and CI tests it on that tarball.
+Its README has the build steps.</li>
 <li>Parity backlog vs Python: Dataset Card + embedded examples (needs a
 <code>card()</code> export in rete-wasm — an engine change, so the playground gate
 applies), custom headers, a Builder.</li>
@@ -951,7 +970,7 @@ re-vendor after any engine change.</li>
 <li><code>LICENSE.note</code> must list every vendored crate and its license
 (<code>rextendr::write_license_note()</code>).</li>
 <li>The DESCRIPTION already carries the required
-<code>SystemRequirements: Cargo (Rust's package manager), rustc &gt;= 1.87</code>; keep
+<code>SystemRequirements: Cargo (Rust's package manager), rustc &gt;= 1.89</code>; keep
 the version in sync with the workspace MSRV.</li>
 <li>Stage the standalone package first — <code>scripts/r_cran_prep.sh &lt;dir&gt; [--vendor]</code> embeds a self-contained <code>rete-core</code> via <code>cargo package</code>
 (the path dependency climbs out of the package, so an unstaged

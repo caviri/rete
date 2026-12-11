@@ -74,6 +74,7 @@ Binding failures throw JavaScript `Error` objects rather than strings.
 | `progressive_query(bytes, query)` | SELECT/ASK envelope for summary-safe COUNT/ASK shapes, plus `progressive` metadata |
 | `query(bytes, query, format)` | any SPARQL form, tagged by `kind` (see below) |
 | `cypher_to_sparql(query, names)` | the SPARQL `SELECT` string for a read-only [Cypher subset](compatibility.md#could-it-speak-cypher-too) query; reads no file. `names` is a JSON string: `"{}"` or `{"base":"http://ex/"}` maps a bare name `X` to `<base + X>`, and `{"classes":[…],"predicates":[…],"labels":{iri:label},"typePredicate":iri}` looks names up in a schema, as the playground's Cypher tab does. A query outside the subset, or a name that matches nothing or more than one term, throws an `Error` whose message starts with `Cypher error:` |
+| `gql_to_sparql(query, names)` | the SPARQL `SELECT` string for a read-only [GQL](gql.md) query; reads no file. `names` is the JSON `cypher_to_sparql` takes (`{"classes":[…],"predicates":[…],"labels":{iri:label},"typePredicate":iri}`), and a name is looked up by the same routine, so it means the same in both. A query GQL does not read, or a name that matches nothing or more than one term, throws an `Error` whose message starts with `GQL`. With a file in hand, `new Graph(bytes).gql_to_sparql(query)` (and `RemoteGraph`) read the names from the file itself |
 | `communities(bytes, round?)` | `[{ community, size, triples }, …]` (Louvain decomposition) |
 | `query_communities(bytes, query, round?)` | a SELECT evaluated with the community-split strategy (stars per community, global joins — exact rows), plus `communities: [{ community, subjects, rows }]` |
 | `pyramid_tree(bytes)` | the full community pyramid: per dendrogram round, every community's node/triple counts and its parent at the next-coarser round |
@@ -193,14 +194,14 @@ so in-browser builds write uncompressed sections (codec `NONE`) — every reader
 accepts them, but `rete build` produces a smaller file from the same input.
 This powers the playground's **Build** tab.
 
-`build` also takes `"trig"`. Turtle and TriG read `<< s p o >>` as an
-**RDF-star** quoted triple. For **RDF 1.2** input (`<<( s p o )>>` triple terms,
-`<< s p o >>` reifiers, `{| … |}` annotations, `"…"@lang--dir` literals) call
-`build_with_card_syntax(text, format, cardJson, "rdf12")`, the browser half of
-`rete build --quoted-triple-syntax`. The same Turtle file is a different graph
-under each surface, and nothing in the bytes says which was meant, so the
-caller chooses; under `"rdf-star"` the function is byte-identical to
-`build_with_card`. N-Triples and N-Quads read both spellings either way.
+`build` also takes `"trig"`. Turtle and TriG are read as **RDF 1.2** (`<<( s p o )>>`
+triple terms, `<< s p o >>` reifiers, `{| … |}` annotations, `"…"@lang--dir`
+literals) since 0.8.0. For a file written for RDF-star, where `<< s p o >>` is a
+quoted triple, call `build_with_card_syntax(text, format, cardJson, "rdf-star")`,
+the browser half of `rete build --quoted-triple-syntax`; under `"rdf12"` or `""`
+it is byte-identical to `build_with_card`. `reifier_notice(text)` says whether a
+text uses `<< s p o >>` with no `VERSION` directive, which is the case worth
+warning about. N-Triples and N-Quads read both spellings either way.
 
 `sparql_url` runs full SPARQL against a **remote `.rete` URL without
 downloading it**: it reads the header, the dictionary chunk directories and
@@ -268,8 +269,11 @@ re-fetches almost nothing. Two layers:
   use `RemoteGraph` for cross-query reuse.)
 
 `RemoteGraph.stats()` returns the session's cumulative `{ schemaVersion,
-fileLength, bytes, requests }`; the worker diffs successive calls to report one
-query's physical traffic versus the running session total.
+fileLength, bytes, requests, base, serviceBytes, serviceRequests }`; the worker
+diffs successive calls to report one query's physical traffic versus the running
+session total. `serviceBytes` and `serviceRequests` are what the `.rete` files
+named in `SERVICE` blocks have read, kept apart from the graph's own `bytes` and
+`requests`.
 
 - **Across reloads and sessions — an opt-in persistent range cache.** The
   playground's **Settings → Persist fetched ranges across reloads** toggle installs
@@ -322,6 +326,16 @@ browsers; turning it off in Settings is remembered, and `?parallel=0` or
 `?parallel=1` decides for one visit. The CDN-loaded DuckDB-Wasm and SQLite
 backends (the SQL tab, Explore) work under it.
 
+**Threaded engine (opt-in, same switch).** On an isolated page the playground
+can run a second engine build, `docs/rete_wasm_threads*`, which cuts a grouped
+query (`GROUP BY` / `COUNT` / `SUM` ...) into slices over a pool of Web Workers
+that share one memory. It is **off by default**: it helps big grouped scans and
+does nothing for other queries. Turn it on in **Settings, Threads**; where the page is not
+isolated or the browser has no `SharedArrayBuffer`, the ordinary engine runs
+anyway and Settings says which engine it is and why. Nothing is
+different on the default page. What it gains and costs, with numbers:
+[Parallelism in the browser](parallel-browser.md).
+
 `why_triples` exposes the same result-provenance path as `rete why`. It resolves
 the optional triple pattern through `Rete::query_with_provenance` and returns
 browser-style camelCase fields: `resultCount`, `matchedPattern`,
@@ -337,6 +351,68 @@ dictionary chunks. Past it the least recently used entries are dropped and read
 again when a query touches them, so a long session stays inside the 4 GiB a
 wasm heap can hold. `set_memory_budget_mb(n)`, called before a file is opened,
 changes the budget, and `0` removes it.
+
+## Limits {#limits}
+
+A tab that fetches 500 MB, or holds fifty million rows in a join, dies with no
+message. A query can carry four limits instead, the same four `rete sparql` has
+([Query limits](sparql.md#limits)), and a query that passes one stops with an
+error that names it. The browser build cannot unwind, so the engine *marks* the
+query stopped and every scan, build loop and request ends; what it had is thrown
+away, and the error is returned in its place, never a part of the answer.
+
+| Option | Counts | Error's `budget` |
+| --- | --- | --- |
+| `maxRowsHeld` | rows one intermediate relation holds: a join's build side, a sort, a `DISTINCT` set, the groups of an aggregate | `"maxRowsHeld"` |
+| `maxFetchBytes` | bytes the query fetched from the file | `"maxFetchBytes"` |
+| `timeoutMs` | milliseconds since the query began | `"timeoutMs"` |
+| `maxResultRows` | rows of the final answer | `"maxResultRows"` |
+
+They are the last argument of `query_opts`, `query_rows`, `query_rows_stream` and
+`query_partition` on both `Graph` and `RemoteGraph`, as a JSON object
+(`'{"maxFetchBytes": 268435456, "timeoutMs": 60000}'`), a `"limits"` member of the
+options of `edges`, `edge_chunks`, `csr` and `query_edges`, and the last
+argument of `node_terms`. The failure is a thrown `Error` named
+`BudgetExceededError` with `budget`, `limit` and `reached`; the
+[JavaScript client](javascript.md#limits) wraps this as `limits:` and
+`BudgetExceededError`. A time limit reads `Date.now()`, which the build installs the first
+time a limit is set. The checks run per batch, so the amount reached can pass the
+limit a little. A file of up to 8 MiB is fetched whole when it is opened (before
+any query), so the fetch limit is about what a query reads past that.
+
+**In the playground** they are in Settings, under Limits, **on by default**:
+512 MB fetched, 5,000,000 rows held and 1,000,000 result rows, and no time limit;
+type a number into a box (the time one included) to set it, empty a box for no
+limit on that one, or turn them all off. They apply to the
+editor, to the Cypher tab, to federated sources and to the agent tools
+(`get_settings` shows them, `set_settings` changes them, and a stopped
+`run_sparql` says so). A stopped query shows which limit it was, what it reached,
+and a button that opens the limits; the page, the worker and the file's cache are
+as they were, and Cancel and Esc work as before.
+
+**Limits and the threaded engine.** Limits do not turn threads off. On the
+opt-in [threaded engine](parallel-browser.md#limits-and-threads) a grouped query
+still runs on the pool, and every worker counts against the same limits: the bytes
+they fetch add up, the rows they hold are summed over the threads (so the rows
+limit is the query's, not each worker's), and a limit spent on any of them stops
+all of them and gives the one error.
+
+Why these numbers. The catalog's own examples were run over HTTP from the
+command line (323 examples, a sample of 90 datasets): the median fetches 1.9 MB,
+the 99th percentile 111 MB and the largest 143 MB, so 512 MB leaves 3.5 times
+room over every one and stops a scan of a multi-gigabyte file at a fraction of
+it. Rows held follow the memory a tab has: a row costs about 100 to 200 bytes, so
+5 million is some 0.5 to 1 GB beside the 1 GiB cache budget above, inside what a
+desktop wasm heap holds; the heaviest 62 examples, rerun under these limits,
+were stopped by none of them: 55 finished, and the other seven were still
+running at the test's 100 s cap without having reached one (the result is capped
+at a million rows because the page decodes every row of one). There is no time
+limit by default. Those seven ran past 90 s from the command line and a browser
+is several times slower, so any default short of many minutes would stop the
+catalog's own examples; in a worker **Cancel** ends a long query, and the one query that Cancel
+cannot interrupt, on a graph held in the page itself, is caught by the rows it
+holds long before the clock matters. Set `timeoutMs` where a limit on time is what
+you want.
 
 ### Minimal example
 

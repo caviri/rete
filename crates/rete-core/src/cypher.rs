@@ -63,7 +63,9 @@
 //! aggregations, `AS`, `ORDER BY`, relationship variables/properties
 //! (`[r:REL {since: 2020}]`), and multiple labels per node.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+
+use crate::names::{check_iri, local_name, strip_brackets, NameKind, Names, RDF_TYPE};
 use std::fmt::Write as _;
 
 use crate::{eval_query, QueryOutput, Rete};
@@ -87,25 +89,16 @@ type Result<T> = std::result::Result<T, CypherError>;
 // ---------------------------------------------------------------------------
 // Names → IRIs
 // ---------------------------------------------------------------------------
-
-/// One schema term a name can resolve to.
-#[derive(Debug, Clone)]
-struct Term {
-    /// The IRI, without angle brackets.
-    iri: String,
-    /// A human label for it (e.g. Wikidata's "instance of" for `wdt:P31`).
-    label: Option<String>,
-}
-
 /// How the bare names in a Cypher query (labels, relationship types,
-/// properties) become IRIs. See the module docs.
+/// properties) become IRIs. See the module docs. Looking a name up in a
+/// vocabulary is shared with the GQL front end (the `names` module).
 #[derive(Debug, Clone)]
 pub struct CypherNames {
     base: String,
     /// The typing predicate a label stands for; `None` = `rdf:type` (`a`).
     type_predicate: Option<String>,
     /// `Some` = look names up here instead of prefixing `base`.
-    vocabulary: Option<(Vec<Term>, Vec<Term>)>,
+    vocabulary: Option<Names>,
 }
 
 impl Default for CypherNames {
@@ -133,31 +126,10 @@ impl CypherNames {
         P: IntoIterator,
         P::Item: AsRef<str>,
     {
-        let terms = |items: Vec<String>| -> Vec<Term> {
-            let mut seen = BTreeSet::new();
-            items
-                .into_iter()
-                .map(|s| strip_brackets(&s).to_string())
-                .filter(|iri| !iri.is_empty() && seen.insert(iri.clone()))
-                .map(|iri| Term { iri, label: None })
-                .collect()
-        };
-        let classes = terms(
-            classes
-                .into_iter()
-                .map(|s| s.as_ref().to_string())
-                .collect(),
-        );
-        let predicates = terms(
-            predicates
-                .into_iter()
-                .map(|s| s.as_ref().to_string())
-                .collect(),
-        );
         CypherNames {
             base: DEFAULT_BASE.to_string(),
             type_predicate: None,
-            vocabulary: Some((classes, predicates)),
+            vocabulary: Some(Names::new(classes, predicates)),
         }
     }
 
@@ -170,24 +142,7 @@ impl CypherNames {
         K: AsRef<str>,
         V: AsRef<str>,
     {
-        let labels: BTreeMap<String, String> = labels
-            .into_iter()
-            .map(|(k, v)| {
-                (
-                    strip_brackets(k.as_ref()).to_string(),
-                    v.as_ref().to_string(),
-                )
-            })
-            .collect();
-        if let Some((classes, predicates)) = &mut self.vocabulary {
-            for t in classes.iter_mut().chain(predicates.iter_mut()) {
-                if let Some(l) = labels.get(&t.iri) {
-                    if !l.trim().is_empty() {
-                        t.label = Some(l.trim().to_string());
-                    }
-                }
-            }
-        }
+        self.vocabulary = self.vocabulary.map(|v| v.with_labels(labels));
         self
     }
 
@@ -214,186 +169,21 @@ impl CypherNames {
     fn resolve(&self, kind: NameKind, name: &Name) -> Result<String> {
         let bare = match name {
             Name::Iri(iri) => {
-                check_iri(iri)?;
+                check_iri(iri, false).map_err(CypherError::new)?;
                 return Ok(format!("<{iri}>"));
             }
             Name::Bare(n) => n,
         };
-        let Some((classes, predicates)) = &self.vocabulary else {
+        let Some(names) = &self.vocabulary else {
             let iri = format!("{}{bare}", self.base);
-            check_iri(&iri)?;
+            check_iri(&iri, false).map_err(CypherError::new)?;
             return Ok(format!("<{iri}>"));
         };
-        let terms = match kind {
-            NameKind::Label => classes,
-            NameKind::Relationship | NameKind::Property => predicates,
-        };
-        if terms.is_empty() {
-            return Err(CypherError::new(format!(
-                "this file lists no {} in its schema, so `{bare}` cannot be looked up; write the \
-                 IRI instead, e.g. {}",
-                kind.plural(),
-                kind.example()
-            )));
-        }
-        let want = norm(bare);
-        // Exact local name, then exact label, then either ignoring case and
-        // punctuation. The first pass with a hit decides.
-        for pass in 0..3 {
-            let hits: Vec<&Term> = terms
-                .iter()
-                .filter(|t| match pass {
-                    0 => local_name(&t.iri) == bare.as_str(),
-                    1 => t.label.as_deref() == Some(bare.as_str()),
-                    _ => {
-                        !want.is_empty()
-                            && (norm(local_name(&t.iri)) == want
-                                || t.label.as_deref().map(norm).as_deref() == Some(want.as_str()))
-                    }
-                })
-                .collect();
-            match hits.len() {
-                0 => continue,
-                1 => return Ok(format!("<{}>", hits[0].iri)),
-                _ => {
-                    let list: Vec<String> = hits
-                        .iter()
-                        .take(6)
-                        .map(|t| format!("<{}>", t.iri))
-                        .collect();
-                    return Err(CypherError::new(format!(
-                        "the {} `{bare}` could mean {}; write the one you mean in backticks, \
-                         e.g. `{}`",
-                        kind.word(),
-                        list.join(" or "),
-                        hits[0].iri
-                    )));
-                }
-            }
-        }
-        // Nothing matched: suggest near names, else the first few the schema has.
-        let near: Vec<&Term> = if want.len() >= 3 {
-            terms
-                .iter()
-                .filter(|t| {
-                    let l = norm(local_name(&t.iri));
-                    let lab = t.label.as_deref().map(norm).unwrap_or_default();
-                    l.contains(&want)
-                        || (!l.is_empty() && want.contains(&l))
-                        || (!lab.is_empty() && (lab.contains(&want) || want.contains(&lab)))
-                })
-                .take(6)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let (lead, shown) = if near.is_empty() {
-            (
-                format!("{} include", kind.plural_cap()),
-                terms.iter().take(8).collect::<Vec<_>>(),
-            )
-        } else {
-            ("did you mean".to_string(), near)
-        };
-        let shown: Vec<String> = shown.into_iter().map(display_term).collect();
-        Err(CypherError::new(format!(
-            "no {} named `{bare}` in this file's schema ({lead}: {}). A term the schema does not \
-             list can be written as an IRI, e.g. {}",
-            kind.word(),
-            shown.join(", "),
-            kind.example()
-        )))
+        names
+            .resolve(kind, "relationship type", bare)
+            .map(|iri| format!("<{iri}>"))
+            .map_err(CypherError::new)
     }
-}
-
-const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-
-/// Where a name appears, which decides what it can resolve to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NameKind {
-    Label,
-    Relationship,
-    Property,
-}
-
-impl NameKind {
-    fn word(self) -> &'static str {
-        match self {
-            NameKind::Label => "label",
-            NameKind::Relationship => "relationship type",
-            NameKind::Property => "property",
-        }
-    }
-    fn plural(self) -> &'static str {
-        match self {
-            NameKind::Label => "classes",
-            NameKind::Relationship | NameKind::Property => "predicates",
-        }
-    }
-    fn plural_cap(self) -> &'static str {
-        match self {
-            NameKind::Label => "its classes",
-            NameKind::Relationship | NameKind::Property => "its predicates",
-        }
-    }
-    fn example(self) -> &'static str {
-        match self {
-            NameKind::Label => "(n:`http://xmlns.com/foaf/0.1/Person`)",
-            NameKind::Relationship => "-[:`http://xmlns.com/foaf/0.1/knows`]->",
-            NameKind::Property => "n.`http://xmlns.com/foaf/0.1/name`",
-        }
-    }
-}
-
-fn strip_brackets(s: &str) -> &str {
-    let s = s.trim();
-    s.strip_prefix('<')
-        .and_then(|r| r.strip_suffix('>'))
-        .unwrap_or(s)
-}
-
-/// The part of an IRI after its last `#`, `/` or `:`.
-fn local_name(iri: &str) -> &str {
-    iri.rsplit(['#', '/', ':']).next().unwrap_or(iri)
-}
-
-/// Lowercase, letters and digits only: `instance of`, `instanceOf` and
-/// `instance_of` all read `instanceof`.
-fn norm(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
-fn display_term(t: &Term) -> String {
-    let local = local_name(&t.iri);
-    let shown = if local.is_empty() {
-        format!("<{}>", t.iri)
-    } else if local.chars().all(|c| c.is_alphanumeric() || c == '_') {
-        local.to_string()
-    } else {
-        format!("`{local}`")
-    };
-    match &t.label {
-        Some(l) if norm(l) != norm(local) => format!("{shown} ({l})"),
-        _ => shown,
-    }
-}
-
-/// An IRI must not carry characters SPARQL's IRIREF forbids.
-fn check_iri(iri: &str) -> Result<()> {
-    if iri.is_empty()
-        || iri
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || "<>\"{}|^`\\".contains(c))
-    {
-        return Err(CypherError::new(format!(
-            "`{iri}` is not a usable IRI; a name with spaces or punctuation needs a schema to look \
-             it up in, or the full IRI"
-        )));
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1245,7 +1035,7 @@ fn translate(q: &CypherQuery, names: &CypherNames) -> Result<String> {
             let cur_var = node_var(node, &mut gen);
             triples.extend(label_triple(node, &cur_var)?);
 
-            let pred = names.resolve(NameKind::Relationship, &rel.rel_type)?;
+            let pred = names.resolve(NameKind::Edge, &rel.rel_type)?;
             let pred = if rel.var_length {
                 format!("{pred}+")
             } else {

@@ -30,6 +30,14 @@ are the full references.
 - **Filters/built-ins**: comparisons, `&&`/`||`/`!`, arithmetic, BOUND,
   COALESCE, CONTAINS, STRLEN, SUBSTR, CONCAT, STR, isIRI/isLiteral/
   isBlank, DATATYPE, LANG, REGEX.
+- **Numbers**: exact arithmetic with XSD type promotion (integers 128-bit,
+  decimals exact, `/` of integers is a decimal, float/double IEEE; an integer
+  beyond 128 bits is an error, not a wrong number), ABS/CEIL/FLOOR/ROUND keep
+  the type. The XPath `math:` functions (`PREFIX math:
+  <http://www.w3.org/2005/xpath-functions/math#>`: `pi exp exp10 log log10
+  pow sqrt sin cos tan asin acos atan atan2`, doubles) and OpenMath symbols as
+  function IRIs (`http://www.openmath.org/cd/arith1#plus`, `transc1#log(base,
+  x)`, `minmax1#min`, `rounding1#trunc`, …; see docs/sparql.md#openmath).
 - **Property paths**: `p+ p* p? ^p a/b a|b` — evaluated goal-directed
   **from a bound endpoint**; anchor one end (an IRI or an already-bound
   variable) or the path enumerates far too much.

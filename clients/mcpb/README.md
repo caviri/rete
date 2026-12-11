@@ -46,6 +46,7 @@ No `node_modules` in the archive, no native modules, nothing to install.
 | `dataset_card` | The file's embedded self-description, and its `capabilities`: schema, name search, full-text search (2 small reads, any size) |
 | `dataset_schema` | Classes and relations with counts, from the baked pyramid — or, in a file built without one, the lists its card carries |
 | `example_queries` | Runnable SPARQL the dataset ships with |
+| `gql_query` | A GQL read query (`MATCH … RETURN …`), translated to SPARQL on the query worker and answered like `sparql_query`; the answer carries the `sparql`. Labels, edge labels and properties are looked up in the graph by local name ([GQL](../../docs/gql.md)) |
 | `sparql_query` | SELECT / ASK / CONSTRUCT / DESCRIBE, `reason=true` for OWL 2 QL, `union_default_graph=true` to match every named graph from a pattern outside `GRAPH`; waits up to 40 s, then answers with a `job_id` while the query keeps running. A FILTER type error (CONTAINS on an IRI, …) comes back as `warnings` plus a plain-language line |
 | `start_query` | The same, without waiting: a `job_id` at once. Both take `partition_by`, which runs a long extraction in resumable chunks |
 | `query_status` | Waits up to 45 s for a job; state, reads, bytes, elapsed; the first rows once done. No `job_id`: every job held |
@@ -54,7 +55,7 @@ No `node_modules` in the archive, no native modules, nothing to install.
 | `find_entities` | Label-prefix + full-text search → entity IRIs; a graph with neither index answers at once, saying so and how to find the entity by SPARQL |
 | `describe_entity` | Every statement about one IRI, both directions |
 | `validate_shacl` | SHACL Core report; only the shapes' targets are read |
-| `build_rete` | RDF text (Turtle, TriG, N-Triples, N-Quads) → a new `.rete` in a granted folder, offline; `quoted_triple_syntax: "rdf12"` reads RDF 1.2 Turtle/TriG (default `rdf-star`, as `rete build`) |
+| `build_rete` | RDF text (Turtle, TriG, N-Triples, N-Quads) → a new `.rete` in a granted folder, offline; Turtle/TriG is read as RDF 1.2 by default, as `rete build` does; `quoted_triple_syntax: "rdf-star"` reads `<< s p o >>` as a quoted triple |
 | `load_rdf` | RDF shared in the chat → a graph held in memory, `chat:<name>`, no folder needed; `append` adds a part, `path` reads a file in a granted folder (also a binary `.jelly` file), `save_as` keeps it as a `.rete` |
 
 Every `dataset` argument accepts a local file name or path, a catalogue key,

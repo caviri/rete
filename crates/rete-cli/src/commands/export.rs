@@ -112,14 +112,13 @@ pub(crate) fn canonical_term(term: &str) -> String {
 ///   an interchange format.
 /// * [`RdfStar`](Self::RdfStar) — `<<s p o>>`, the RDF-star community-group
 ///   surface, which is also rete's storage token and what `oxrdf` 0.2 /
-///   `oxttl` 0.1 — the versions rete itself links — read. Choose it for a
+///   `oxttl` 0.1 — the generation before RDF 1.2 — read. Choose it for a
 ///   consumer on that generation of the stack, or to diff a dump against the
 ///   dictionary term for term.
 ///
-/// rete re-ingests either one losslessly, so the round trip is safe both ways —
-/// though which of the two `rete build` assumes when it is *not* told is the
-/// mirror-image question, answered the other way round: see
-/// [`QuotedTripleSurface`](rete_core::ingest::QuotedTripleSurface).
+/// rete re-ingests either one losslessly. `rete build` assumes `rdf12` when it
+/// is not told, so an `rdf-star` dump needs `--quoted-triple-syntax rdf-star` on
+/// the way back in: see [`QuotedTripleSurface`](rete_core::ingest::QuotedTripleSurface).
 ///
 /// The type itself lives in `rete-core` because `rete build` and `rete validate`
 /// take the same flag with the same two values. One vocabulary, two directions,
@@ -210,10 +209,6 @@ pub(crate) struct Respell {
     /// existed — the standing guarantee of #245–#252.
     active: bool,
     refused: Option<anyhow::Error>,
-    /// How many objects were actually respelled, so a note can be printed only
-    /// when one was — the header bit is file-wide, but a single graph may hold
-    /// none.
-    rewrote: u64,
 }
 
 impl Respell {
@@ -222,13 +217,7 @@ impl Respell {
             syntax,
             active: syntax == QuotedTripleSyntax::Rdf12 && header_has_quoted_triples,
             refused: None,
-            rewrote: 0,
         }
-    }
-
-    /// How many triple terms this export wrote in the RDF 1.2 surface.
-    pub(crate) fn rewrote(&self) -> u64 {
-        self.rewrote
     }
 
     /// The object token as it should be written, or `None` once a refusal has
@@ -246,12 +235,7 @@ impl Respell {
             return None;
         }
         match object_surface(self.syntax, s, p, o) {
-            Ok(o) => {
-                if matches!(o, std::borrow::Cow::Owned(_)) {
-                    self.rewrote += 1;
-                }
-                Some(o)
-            }
+            Ok(o) => Some(o),
             Err(e) => {
                 self.refused = Some(e);
                 None
@@ -534,23 +518,17 @@ pub(crate) fn export(
                 // dump is incomplete.
                 Ok(()) => {
                     respell.check()?;
-                    // rete's Turtle/TriG *ingest* now reads either surface, but
-                    // its default is `rdf-star` — the opposite of this writer's
-                    // — because only that direction makes the wrong guess fail
-                    // loudly (see `QuotedTripleSurface`). So the dump is still
-                    // not re-ingestible by a bare `rete build`, and saying so
-                    // here costs one line and saves a parse error. N-Quads has
-                    // no such gap (that path is rete's own tokenizer, which
-                    // takes both surfaces unconditionally), so the note is
-                    // specific to these two formats and to a dump that actually
-                    // contains a triple term.
-                    if respell.rewrote() > 0 {
+                    // An RDF 1.2 dump reads back with no flag (the input
+                    // default). An RDF-star dump is the one that needs it: a
+                    // bare `rete build` would read its `<< s p o >>` as a
+                    // reifier. Say so once, and only when the file holds quoted
+                    // triples. N-Quads has no such gap (rete's own tokenizer
+                    // takes both surfaces).
+                    if qts == QuotedTripleSyntax::RdfStar && rete.header().has_quoted_triples() {
                         eprintln!(
-                            "note: wrote {} RDF 1.2 triple term(s) `<<( s p o )>>`. Reading this \
-                             dump back takes `rete build --quoted-triple-syntax rdf12` (the input \
-                             default is `rdf-star`); or export with `--quoted-triple-syntax \
-                             rdf-star`, or `--format nq`, either of which re-ingests with no flag.",
-                            respell.rewrote()
+                            "note: wrote RDF-star quoted triples `<<s p o>>`. Reading this dump \
+                             back takes `rete build --quoted-triple-syntax rdf-star`; the default \
+                             RDF 1.2 surface or `--format nq` re-ingest with no flag."
                         );
                     }
                 }
@@ -639,9 +617,9 @@ pub(crate) fn export(
     Ok(())
 }
 
-/// Refuse a binary/JSON serialization that has no term kind for a quoted triple.
+/// Refuse a binary/JSON serialization that has no term kind for a triple term.
 ///
-/// HDT and expanded JSON-LD both predate RDF-star and RDF 1.2 and have no
+/// HDT and expanded JSON-LD (1.1) both predate RDF 1.2 and RDF-star and have no
 /// concept of a triple term. Neither noticed: HDT interned
 /// `<<<http://ex/s> <http://ex/p> <http://ex/o>>>` into its dictionary as an
 /// *IRI*, brackets stripped by the same rule that strips a real IRI's, so a
@@ -658,9 +636,9 @@ fn refuse_quoted_triples(rete: &rete_core::Rete, format_label: &str) -> anyhow::
         return Ok(());
     }
     anyhow::bail!(
-        "this file contains RDF-star quoted triples (header flag FLAG_HAS_QUOTED_TRIPLES), and \
-         {format_label} has no term kind for one.\n\
-         Written anyway, a quoted triple would be serialized as though it were an IRI — a file \
+        "this file contains RDF 1.2 triple terms (or RDF-star quoted triples; header flag \
+         FLAG_HAS_QUOTED_TRIPLES), and {format_label} has no term kind for one.\n\
+         Written anyway, a triple term would be serialized as though it were an IRI — a file \
          that loads cleanly and means something else.\n\
          hint: `--format trig` (or `--format nq`) writes them as RDF 1.2 triple terms \
          `<<( s p o )>>`; add `--quoted-triple-syntax rdf-star` for the `<<s p o>>` surface."
@@ -1097,6 +1075,10 @@ fn object_to_jsonld(token: &str) -> serde_json::Value {
             }
             if let Some(lang) = t.get("xml:lang") {
                 obj.insert("@language".into(), lang.clone());
+            }
+            // JSON-LD 1.1 has `@direction` for an RDF 1.2 base direction.
+            if let Some(dir) = t.get("its:dir") {
+                obj.insert("@direction".into(), dir.clone());
             }
             Value::Object(obj)
         }

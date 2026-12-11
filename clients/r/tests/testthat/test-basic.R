@@ -169,3 +169,15 @@ test_that("Jelly is binary: text and truncated input are refused", {
   expect_error(rete_build("not bytes", "jelly"), "binary")
   expect_error(rete_build(JELLY[seq_len(length(JELLY) - 5)], "jelly"), "truncated")
 })
+
+test_that("GQL resolves names from the file", {
+  g <- build_graph()
+  df <- rete_gql(g, "MATCH (p:Person)-[:knows]->(f:Person) RETURN p, f.age AS age")
+  expect_equal(nrow(df), 1)
+  expect_equal(df$p, "http://example.org/bob")
+  expect_identical(df$age, 42L)
+  expect_match(rete_gql_to_sparql(g, "MATCH (a)-[:knows]->(b) RETURN b"), "<http://example.org/knows>", fixed = TRUE)
+  ages <- rete_gql(g, "MATCH (p:Person) RETURN p, p.age ORDER BY p")
+  expect_true(is.na(ages$p_age[ages$p == "http://example.org/bob"]))
+  expect_error(rete_gql(g, "MATCH (a)-[:hates]->(b) RETURN b"), "no edge label named `hates`")
+})

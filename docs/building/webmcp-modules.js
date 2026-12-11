@@ -7,11 +7,18 @@ const r2 = v => (typeof v === 'number' ? Math.round(v * 100) / 100 : v);
 const round = o => { if (Array.isArray(o)) return o.map(round); if (o && typeof o === 'object') return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, round(v)])); return r2(o); };
 const brief = (o, max = 12000) => { let s = JSON.stringify(o); if (s.length <= max) return o; return { truncated: true, note: 'The answer was cut at ' + max + ' characters.', head: s.slice(0, max) }; };
 
+function visionAnswer() {
+  const v = app.vision, on = v.active(), L = on ? v.legend() : null;
+  return round({ mode: v.mode(), modes: v.modes(), legend: L && { label: L.label, unit: L.unit, tag: L.tag, range: L.range, auto: L.auto, locked: L.locked, ticks: L.ticks, bands: L.bands, palette: L.palette, note: L.note },
+    rooms: on ? v.values() : [], storey: v.storey(), storeys: v.storeys(), explode: v.explode(), scanlines: v.fx().scan, simulated: L ? L.tag === 'simulated' : null, cost: on ? v.info().cost : null });
+}
+
 export function moduleTools() {
   const ro = { readOnlyHint: true };
   const obj = (properties, required) => ({ type: 'object', properties: properties || {}, required: required || [], additionalProperties: false });
   const photos = () => { if (!app.photos) throw new Error('The camera is not started yet (the page is still loading).'); return app.photos; };
   const pool = () => { if (!app.pool) throw new Error('This page has no swimming pool: the services file has no pool section.'); return app.pool; };
+  const drain = () => { if (!app.poolDrain) throw new Error('This page has no pool draining plant: the services file is older than 2026-12-07.'); return app.poolDrain; };
   const gas = () => { if (!app.gas) throw new Error('This page has no gas installation: the services file is older than 2026-12-01.'); return app.gas; };
   const land = () => { if (!app.land) throw new Error('This page has no land layer: the land file is not there, the ground is flat.'); return app.land; };
   const session = () => { if (!app.session) throw new Error('The session graph is not loaded.'); return app.session; };
@@ -111,6 +118,39 @@ export function moduleTools() {
       description: 'Pick an instrument up (its id from list_placed_instruments) or, with all true, every placed instrument.',
       inputSchema: obj({ id: { type: 'string' }, all: { type: 'boolean' } }),
       execute: async a => { await app.loadWalk(); const T = tools(); if (a && a.all) return { removed: T.clearPlaced() }; if (!a || !a.id) throw new Error('Give an id (list_placed_instruments) or all: true.'); const ok = T.pickUp(String(a.id)); if (!ok) throw new Error('No placed instrument "' + a.id + '".'); return { removed: 1, id: a.id }; } },
+    // ---- the designed cellar and the emptying of the pool (basement.js, pool-drain.js; data 2026-12-07)
+    { name: 'get_basement', annotations: ro,
+      description: 'The designed cellar (DESIGNED, not part of the KIT house model): one room under the whole footprint (storey -1, area, clear height, what is not modelled), the outside stair against the east facade (risers, going, guard, handrails, the opening cut in the ground, the stones not drawn), the exterior door with its state, whether the interior is drawn now and why (the visibility rule: the outside parts are always there, only the door leaf moves), the lights per switch group.',
+      inputSchema: obj(),
+      execute: async () => {
+        const B = app.basement; if (!B) throw new Error('This page has no cellar: the services file is older than 2026-12-07.');
+        const S = B.stair(), G = S.guard || {}, rooms = B.rooms().map(r => ({ id: r.id, name: r.name, storey: r.storey, area: r.area, volumeM3: r.volumeM3, floorZ: r.floorZ, ceilingZ: r.ceilingZ, designed: r.designed, modelled: r.modelled, typicalTemperatureC: r.typicalTemperatureC, things: r.nodes.length, box: r.box }));
+        const stair = { risers: S.risers, treads: S.treadCount, riseM: S.riseM, goingM: S.goingM, pitchDeg: S.pitchDeg, clearWidthM: S.clearWidthM, landing: S.landing && { x0: S.landing.x0, x1: S.landing.x1, zTop: S.landing.zTop }, head: S.head && { x: S.head.x, groundZ: S.head.groundZ }, guard: { heightAboveKerbM: G.heightAboveKerbM, posts: (G.posts || []).length, rails: (G.rails || []).length, openingAtHead: G.openingAtHead && { x: G.openingAtHead.x, gapM: G.openingAtHead.gapM } }, handrails: (S.handrails || []).length, registeredForFirstPerson: S.registered, drain: S.drain && S.drain.node, light: S.light && S.light.node };
+        return brief(round({ designed: true, rooms, outside: B.outside(), stair, door: B.door(), interiorDrawn: B.visible(), why: B.why(), terrain: B.terrain(), lights: B.lights().map(l => ({ switch: l.switch, lights: l.lights, intensity: l.intensity })), elements: B.elements().length, notModelled: B.notModelled() }));
+      } },
+    { name: 'get_pool_drain', annotations: ro,
+      description: 'Emptying the pool through the designed plant in the cellar (SIMULATED with typical values, DESIGNED, no tank): water left in the pool and its level, the drain valve, the drain pump, the flow (m3/h), what went to the sewer, the time to empty from now and from full (the data figure), the auto-fill (locked while the drain valve is open or the pump runs), the next step of the procedure with its tool (hand, valve-key or water-gauge, goal drain or refill), the steps and the wrong-order cases with what happens.',
+      inputSchema: obj({ goal: { type: 'string', enum: ['drain', 'refill'] } }),
+      execute: async a => { const P = drain(); if (a && a.goal) P.goal(a.goal); return round({ ...P.state(), steps: P.steps(), wrongOrder: P.wrongOrder() }); } },
+    { name: 'pool_drain_step',
+      description: 'One step of emptying or refilling the pool, the way a person does it: thing drain-valve (tool must be valve-key: its square spindle does not turn by hand), drain-pump (by hand: on or off; off resets a trip), pool-pump (by hand: off or auto), pool-fill-valve (by hand: open or closed, the mains branch of the auto-fill). With tool water-gauge and thing a pipe or valve of the plant (for example pipe-drain-suction) or pool-autofill-valve it reads the gauge instead (the check steps of the procedure). minutes lets the page clock run afterwards (the water moves on the clock). A wrong order is harmless and answered with what happened. Returns the state and the next step.',
+      inputSchema: obj({ thing: { type: 'string' }, state: { type: 'string' }, tool: { type: 'string', enum: ['hand', 'valve-key', 'water-gauge'] }, minutes: { type: 'number', minimum: 0, maximum: 600 } }),
+      execute: async a => {
+        const P = drain(), ids = P.ids; a = a || {}; let reading = null;
+        if (a.thing) {
+          const id = String(a.thing);
+          if (a.tool === 'water-gauge') reading = P.readGauge(id);
+          else {
+            const ok = [ids.valve, ids.pump, ids.circ, ids.fillValve];
+            if (!ok.includes(id)) throw new Error('Not a thing of the procedure: use one of ' + ok.join(', ') + ' (or tool water-gauge on a pipe of the plant).');
+            if (P.needsKey(id) && a.tool !== 'valve-key') throw new Error('The ' + id + ' has a square spindle: it turns only with the valve key (tool: "valve-key").');
+            if (id === ids.circ) pool().set({ pump: a.state === 'off' ? 'off' : a.state === 'on' ? 'on' : 'auto' });
+            else { if (!app.states(id).includes(String(a.state))) throw new Error('State of ' + id + ': one of ' + app.states(id).join(', ') + '.'); app.setState(id, String(a.state)); }
+          }
+        }
+        if (a.minutes > 0) P.run(a.minutes);
+        return round({ ...P.state(), steps: P.steps(), ...(reading ? { gauge: reading } : {}) });
+      } },
     // ---- the propane hob, the extract hood, the rainwater (gas-live.js, rain-live.js; data 2026-12-01 / 2026-12-02)
     { name: 'get_gas_state', annotations: ro,
       description: 'The propane installation of the kitchen (simulated on the page clock): the two cylinders (state, content in kg and as a fraction), the regulator, the entry valve, the solenoid valve, the detector (state, % of the lower explosion limit), the four burners (level, lit or not, by hand or with the spark), the heat input in kW and the propane use now in kg/h, propane used today in kg and kWh, the kitchen air (CO2 ppm, relative humidity, air change terms, what the hood captures), the extract hood (stage, phase, flow, flap) and the warnings. Needs the services file of 2026-12-01 or later.',
@@ -132,6 +172,22 @@ export function moduleTools() {
       description: 'The rainwater of the roof (simulated on the page clock): the rain now (mm/h), the barrel level in litres (of 250), the diverter state (to-barrel below 240 l), the share of the north-east downpipe that goes to the barrel, litres that reached the rain garden (data 2026-12-04 and later: none, no pipe leads there; `splash` then gives wet, flow and litres of each of the four splash blocks where the downpipes discharge), and which runs carry water. Optional water_garden litres takes that much from the barrel first. Needs the services file of 2026-12-01 or later.',
       inputSchema: obj({ water_garden: { type: 'number', minimum: 0, maximum: 250, description: 'Litres to take from the barrel for the garden.' } }),
       execute: async a => { if (!app.rain) throw new Error('This page has no rainwater: the services file is older than 2026-12-01.'); if (a && a.water_garden) app.rain.waterGarden(a.water_garden); const s = app.rain.state(); const runs = app.svc.runs.filter(r => app.rain.owns(r.id)).map(r => r.id).filter(id => app.rain.flowing(id)); return round({ ...s, litresPerMmOfRain: app.rain.litresPerMm, flowingRuns: runs }); } },
+    // ---- vision modes: the house repainted by one quantity (vision.js), with the storeys as layers
+    { name: 'set_vision_mode',
+      description: 'Switch the 3D view to a vision mode: "normal", "thermal" (surface temperatures of the thermal model, estimated), "noise" (the level in dB(A) of each room from the room acoustics model, with rings round the sources that are on, simulated) or "air" (CO2 per room with the data\'s thresholds, simulated), "wind" (the pressure coefficient of each element from the last wind run, simulated) or "structure" (the utilisation from the last structural run, simulated; these two only after their run), or a mode another module registered. The house is drawn see-through in these modes, the storeys as layers: "storey" isolates one storey (a number from the list the answer gives, an id such as cellar, ground or attic, or "all"), "explode" (0 to 1) pulls the storeys apart in the orbit view, "lock_range" freezes or frees the colour range, "scanlines" switches the CSS overlay. Returns the same answer as get_vision_mode.',
+      inputSchema: obj({ mode: { type: 'string', description: 'normal, thermal, noise, air, or a registered mode.' }, storey: { type: ['string', 'integer'], description: 'all, a storey index or id.' }, explode: { type: 'number', minimum: 0, maximum: 1 }, lock_range: { type: 'boolean' }, scanlines: { type: 'boolean' } }),
+      execute: async a => {
+        const v = app.vision; if (!v) throw new Error('The vision modes are not started yet (the page is still loading).'); await v.load();
+        if (a && a.mode != null) await v.setMode(a.mode);
+        if (a && a.storey != null) v.setStorey(a.storey);
+        if (a && a.explode != null) v.setExplode(a.explode);
+        if (a && a.lock_range != null) v.lockRange(a.lock_range);
+        if (a && a.scanlines != null) v.setFx({ scan: a.scanlines });
+        await new Promise(r => setTimeout(r, 60)); return visionAnswer();
+      } },
+    { name: 'get_vision_mode', annotations: ro,
+      description: 'The vision mode now (normal, thermal, noise, air ...) with its legend (unit, range, ticks, bands, the palette, whether the range is automatic or locked), the honesty tag (simulated or estimated), the value of every room in the mode (surface air temperature, level in dB(A), CO2 in ppm), the storeys and which is shown, the explode setting, the modes that exist and which are available, and what a render costs (draw calls, milliseconds).',
+      inputSchema: obj(), execute: async () => { if (!app.vision) throw new Error('The vision modes are not started yet (the page is still loading).'); return visionAnswer(); } },
   ];
 }
 
@@ -139,6 +195,13 @@ export function moduleTools() {
 export async function delegatedTools() {
   const out = [];
   try { const m = await import('./signals-ui.js'); if (m.webmcpTools) out.push(...m.webmcpTools()); } catch (e) { console.warn('[building] the signals tools did not load', e && e.message); }
+  try { if (app.reservoir && app.reservoir.webmcpTools) out.push(...app.reservoir.webmcpTools()); } catch (e) { console.warn('[building] the reservoir tools did not load', e && e.message); }   // reservoir.js: get_reservoir, run_reservoir
+  try { if (app.brick && app.brick.webmcpTools) out.push(...app.brick.webmcpTools()); } catch (e) { console.warn('[building] the Brick tools did not load', e && e.message); }   // brick.js: get_brick
+  try { const m = await import('./wind-tools.js'); out.push(...m.windTools()); } catch (e) { console.warn('[building] the wind tools did not load', e && e.message); }   // wind-tools.js: run_wind, get_wind ... (loads the simulation only when called)
+  try { const m = await import('./equations-tools.js'); out.push(...m.equationsTools()); } catch (e) { console.warn('[building] the equations tools did not load', e && e.message); }   // equations-tools.js: list_equations, get_equation, equations_for_result; app.equations loads on first use
+  try { const m = await import('./bridges-tools.js'); out.push(...m.bridgesTools()); } catch (e) { console.warn('[building] the thermal bridge tools did not load', e && e.message); }   // bridges-tools.js: list_bridges, run_bridge, bridge_results (loads the model only when called)
+  try { const m = await import('./fea-materials-tools.js'); out.push(...m.feaMaterialsTools()); } catch (e) { console.warn('[building] the material tools did not load', e && e.message); }   // fea-materials-tools.js: get_material_properties, set_material_property
+  try { const m = await import('./fea-tools.js'); out.push(...m.feaTools()); } catch (e) { console.warn('[building] the structure tools did not load', e && e.message); }   // fea-tools.js: list_analyses, run_structure, get_structure_results, structure_materials_used
   try { const m = await import('./yearview-ui.js'); if (m.yearTools) out.push(...m.yearTools()); } catch (e) { console.warn('[building] the year tools did not load', e && e.message); }
   return out;
 }

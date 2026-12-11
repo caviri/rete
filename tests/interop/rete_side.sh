@@ -75,11 +75,12 @@ case "$STAGE" in
     cp export_trig_12.out   trig12-back.nq
     cp export_trig_star.out trigstar-back.nq
 
-    # The default input surface on an RDF 1.2 dump: a REFUSAL, and one that
-    # names the flag. This is the whole reason the input default is `rdf-star`
-    # while the output default is `rdf12` — the opposite mistake would have
-    # parsed, quietly, into a different graph.
+    # An RDF 1.2 dump read as RDF-star: a REFUSAL, and one that names the flag.
+    # RDF 1.2 is the input default since 0.8, so the RDF-star reading is asked
+    # for here; with no flag the dump reads back (build_trig_default).
     run build_trig_wrong -- "$BIN" build quoted-export.trig -o wrong.rete \
+      --format trig --quoted-triple-syntax rdf-star
+    run build_trig_default -- "$BIN" build quoted-export.trig -o trigdefault.rete \
       --format trig
 
     # And the ambiguity itself, in rete's own terms: the RDF-star TriG read as

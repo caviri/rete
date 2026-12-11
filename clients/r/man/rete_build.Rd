@@ -11,7 +11,7 @@ rete_build(
   pyramid = c("louvain", "types", "none"),
   text_index = FALSE,
   derive_card = FALSE,
-  quoted_triple_syntax = c("rdf-star", "rdf12")
+  quoted_triple_syntax = c("rdf12", "rdf-star")
 )
 }
 \arguments{
@@ -43,27 +43,11 @@ twice more, which is a cost to opt into. Turning it on also holds the
 curated half to the CLI's write-time rules (reserved top level, \code{theme}
 must be a controlled-vocabulary IRI, the \code{extra} bag is bounded).}
 
-\item{quoted_triple_syntax}{What Turtle/TriG \verb{<< s p o >>} means, with the
-values and default of \verb{rete build --quoted-triple-syntax}: \code{"rdf-star"}
-(the default) reads a quoted triple, as every earlier release did;
-\code{"rdf12"} reads RDF 1.2 — \verb{<<( s p o )>>} is a triple term, \verb{<< s p o >>}
-a reifier, \verb{\{| … |\}} an annotation. The same bytes are two different
-graphs under the two, so it is chosen, not detected. N-Triples, N-Quads
-and RDF/XML ignore it. RDF 1.2 Turtle read as \code{"rdf-star"} is an error
-that names \code{"rdf12"}.}
-}
-\value{
-A raw vector holding the file image — pass it to \code{\link[=rete_open]{rete_open()}} or
-write it with \code{writeBin()}.
-}
-\description{
-Assembles a complete, immutable \code{.rete} file — dictionary, triple indexes,
-pyramid, and optionally an embedded Dataset Card — from RDF text. Handy
-for tests and small graphs; for large datasets use the \verb{rete build} CLI,
-which streams and compresses.
-}
-\examples{
-nt <- '<urn:a> <urn:knows> <urn:b> .'
-g <- rete_open(rete_build(nt, card = list(title = "Tiny demo")))
-rete_query(g, "SELECT ?o WHERE { <urn:a> <urn:knows> ?o }")
-}
+\\item{quoted_triple_syntax}{What Turtle/TriG \verb{<< s p o >>} means, with the
+values and default of \verb{rete build --quoted-triple-syntax}: \code{"rdf12"}
+(the default) reads RDF 1.2 — \verb{<<( s p o )>>} is a triple term,
+\verb{<< s p o >>} a reifier, \verb{\{| … |\}} an annotation; \code{"rdf-star"} reads
+\verb{<< s p o >>} as a quoted triple, which is what releases before 0.8 did by
+default. The same bytes are two different graphs under the two, so it is
+chosen, not detected. N-Triples, N-Quads and RDF/XML ignore it. RDF 1.2
+Turtle read as \code{"rdf-star"} is an error that names \code{"rdf12"}.

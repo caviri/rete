@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.8.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -570,6 +570,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="query-and-analyze.md"><summary>Query and analyze</summary><ul class="nav-sub"><li><a href="query-and-analyze.html">Overview</a></li>
         <li><a href="graph-algorithms.html">Graph algorithms</a></li>
+        <li><a href="edges.html">The graph as integers</a></li>
         <li><a href="star-joins.html">Star joins</a></li>
         <li><a href="federation.html">Federation</a></li>
         <li><a href="reasoning.html">Reasoning</a></li>
@@ -593,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html" class="active" aria-current="page">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -644,12 +646,14 @@ distance — are covered by a focused set of GeoSPARQL functions; see
 <tr><td><strong>Patterns</strong></td><td>Triple patterns and BGPs evaluated as integer-space hash joins on shared variables; blank nodes as non-distinguished variables</td></tr>
 <tr><td><strong>Algebra</strong></td><td><code>OPTIONAL</code> (left join), <code>UNION</code>, <code>MINUS</code>, <code>EXISTS</code> / <code>NOT EXISTS</code> (in a <code>FILTER</code> and anywhere else an expression goes: <code>BIND</code>, a projected expression, an aggregate's argument, <code>GROUP BY</code>, <code>ORDER BY</code>), nested <code>SELECT</code> <strong>subqueries</strong> (evaluated independently, then joined on shared projected variables)</td></tr>
 <tr><td><strong>Filters</strong></td><td>Comparisons, <code>&amp;&amp;</code>/<code>||</code>/<code>!</code>, arithmetic, <code>BOUND</code>, <code>COALESCE</code>; built-ins incl. <code>CONTAINS</code>, <code>STRLEN</code>, <code>SUBSTR</code>, <code>CONCAT</code>, <code>STR</code>, <code>isIRI</code>/<code>isLiteral</code>/<code>isBlank</code>, <code>DATATYPE</code>, <code>LANG</code>, <code>REGEX</code></td></tr>
+<tr><td><strong>Numbers</strong></td><td>Exact arithmetic with XSD type promotion: integers (128-bit), decimals (exact <code>+ - *</code>, 34-digit <code>/</code>), IEEE <code>float</code> and <code>double</code>; <code>SUM</code>/<code>AVG</code> and <code>ABS</code>/<code>CEIL</code>/<code>FLOOR</code>/<code>ROUND</code> keep the type. The XPath <code>math:</code> functions (<code>math:sqrt</code>, <code>math:pow</code>, <code>math:log</code>, …) and OpenMath symbols (<code>arith1#plus</code>, <code>transc1#log</code>, <code>minmax1#min</code>, …) as functions. See <a href="#numbers">Numbers</a>.</td></tr>
 <tr><td><strong>Property paths</strong></td><td><code>p+</code>, <code>p*</code>, <code>p?</code> (zero-length included for <code>*</code>/<code>?</code>), reverse <code>^p</code>, sequence <code>a/b</code>, alternative <code>a|b</code> — evaluated goal-directed from a bound endpoint</td></tr>
 <tr><td><strong>Solution modifiers</strong></td><td><code>DISTINCT</code>, <code>ORDER BY</code> (ASC/DESC), <code>LIMIT</code>, <code>OFFSET</code>, <code>VALUES</code>, <code>BIND</code></td></tr>
 <tr><td><strong>Aggregation</strong></td><td><code>GROUP BY</code>, <code>HAVING</code>, <code>COUNT</code>/<code>SUM</code>/<code>AVG</code>/<code>MIN</code>/<code>MAX</code> (incl. <code>COUNT(DISTINCT …)</code>)</td></tr>
 <tr><td><strong>Datasets</strong></td><td><code>GRAPH &lt;iri&gt;</code> / <code>GRAPH ?g</code>, <code>FROM</code> (RDF-merge default graph), <code>FROM NAMED</code> (scope which graphs <code>GRAPH</code> sees); <code>EXISTS</code>, sub-<code>SELECT</code>s and <code>DESCRIBE</code> honor the active graph. The full-text index (<code>--text-index</code>) speeds up <code>FILTER(CONTAINS(…))</code> only where it covers the query — the default graph, or every graph with <code>--text-index-graphs all</code> — and only over literals: through <code>STR()</code> an IRI's text can match too, so <code>CONTAINS(STR(?o), …)</code> uses the index only where <code>?o</code> is provably a literal (<code>isLiteral(?o)</code>, a test on <code>LANG(?o)</code>/<code>DATATYPE(?o)</code>, or a constant predicate whose objects are all literals); everywhere else the filter scans, with the same rows. Plus an <strong>opt-in, non-standard</strong> <a href="#union-default-graph">union default graph</a> mode for named-graph-heavy files.</td></tr>
+<tr><td><strong>Full-text search</strong></td><td>Jena's <code>text:query</code> property function over the <code>--text-index</code> postings section: <code>(?s ?score ?literal) text:query (prop "data AND science" 10)</code>, with <code>AND</code>/<code>OR</code>/<code>NOT</code>, phrases and <code>prefix*</code>. See <a href="#text-query">below</a>.</td></tr>
 <tr><td><strong>Output</strong></td><td>SPARQL Results JSON (<code>--json</code>), with correct <code>uri</code>/<code>literal</code>/<code>bnode</code> typing, datatype, and <code>xml:lang</code>; literal values are properly unescaped</td></tr>
-<tr><td><strong>RDF-star</strong></td><td>Quoted triples <code>&lt;&lt; s p o &gt;&gt;</code> in subject/object position — ingest (N-Triples-star &amp; Turtle-star), storage, and SPARQL-star: quoted-triple patterns (incl. inner variables <code>&lt;&lt; ?s :p ?o &gt;&gt;</code>) and the <code>isTRIPLE</code> / <code>TRIPLE</code> / <code>SUBJECT</code> / <code>PREDICATE</code> / <code>OBJECT</code> built-ins. See <a href="#rdf-star">below</a>.</td></tr>
+<tr><td><strong>RDF 1.2 and RDF-star</strong></td><td>Triple terms <code>&lt;&lt;( s p o )&gt;&gt;</code>, reifiers <code>&lt;&lt; s p o &gt;&gt;</code> / <code>~ r</code> / <code>{| … |}</code> (SPARQL 1.2 sugar for <code>?r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code>), base directions, <code>LANGDIR</code> / <code>hasLANG</code> / <code>hasLANGDIR</code> / <code>STRLANGDIR</code>, <code>isTRIPLE</code> / <code>TRIPLE</code> / <code>SUBJECT</code> / <code>PREDICATE</code> / <code>OBJECT</code>; RDF-star quoted triples with <code>VERSION "1.1"</code>. See <a href="#rdf-star">below</a>.</td></tr>
 <tr><td><strong>Reasoning (OWL 2 QL)</strong></td><td>Opt-in ontology-mediated answering by <strong>query rewriting</strong> — no materialization: <code>rdfs:subClassOf</code> / <code>subPropertyOf</code> hierarchy + <code>rdfs:domain</code> / <code>range</code> type inference, computed over the raw data. <code>rete sparql … --entail</code>, or the playground <strong>🧠 Reason</strong> toggle. See <a href="#reasoning-owl-2-ql">below</a>.</td></tr>
 </tbody></table>
 <p><strong><code>REGEX</code> and non-ASCII text.</strong> A pattern without metacharacters is a substring
@@ -801,7 +805,17 @@ in order), nor is a walk of every graph, nor a pattern with <code>EXISTS</code>.
 says whether its reads are local with <code>RangeReader::is_local</code>.</p>
 <p>The thread count is the machine's cores, at most 16. <code>RETE_QUERY_THREADS=N</code>
 sets it, <code>1</code> turns it off, and a library caller uses
-<code>rete_core::query::set_query_threads</code>. The browser engine has one thread.</p>
+<code>rete_core::query::set_query_threads</code>. The default browser engine has one thread;
+the opt-in threaded build runs the same slicing on a pool of Web Workers
+(<a href="parallel-browser.html">Parallelism in the browser</a>).</p>
+<p><strong>Under <a href="#limits">query limits</a></strong> a sliced query keeps its threads. Each worker
+works for the query's limits: the bytes they fetch are one count; the rows they
+hold are added up (two workers that each hold 3 million rows trip a limit of 5
+million, since both are in memory at once); the clock is read by every thread; and
+a limit that runs out on any thread is <em>marked</em>, never unwound, so the others stop
+at their next check and the calling thread reports the one error. A budget spent
+on a worker therefore gives the same error, and no partial answer, as one spent on
+the calling thread. Only a query under a memory guard (<code>rete card --memory-budget-mb</code>, which watches one thread) stays on one thread.</p>
 <p>On the 2018 nanopublication dump (378.7 M quads, 43.2 M graphs, a local file,
 <code>--memory 4g</code>, 16 threads), the same rows each time:</p>
 <table><thead><tr><th>query</th><th>0.6.1</th><th>one thread</th><th>16 threads</th></tr></thead><tbody>
@@ -876,6 +890,55 @@ follows from what the query asks for: the build side of a hash join,
 <code>GROUP BY</code> groups, <code>SELECT DISTINCT</code> sets, and an <code>ORDER BY</code> without <code>LIMIT</code>.
 A <code>GROUP BY</code> with a few hundred groups over billions of rows stays small; one
 with hundreds of millions of groups does not.</p>
+<h3 id="limits">Query limits</h3>
+<p>A query can ask for more than any machine holds: a join of two large
+predicates with no selective end can build millions of rows for an answer of a
+few hundred. Limits
+turn that into an error you can read, instead of a process killed by the
+operating system. None is set by default (the <a href="browser.html#limits">browser playground</a>
+sets generous ones for you), so a query runs as it always did.</p>
+<table><thead><tr><th>Limit</th><th><code>rete sparql</code> flag</th><th>Rust (<code>QueryLimits</code>)</th><th>Counts</th></tr></thead><tbody>
+<tr><td>Rows held</td><td><code>--max-rows-held N</code></td><td><code>max_rows_held</code></td><td>the largest relation the query materialized at once: a join's build side, a hash join's output, a sort, a <code>DISTINCT</code> set, the groups of an aggregate</td></tr>
+<tr><td>Bytes fetched</td><td><code>--max-fetch-mb N</code></td><td><code>max_fetch_bytes</code></td><td>bytes the query fetched through the range reader: a lazy local open, or a remote file over HTTP, with or without a block cache; a local file opened whole reads none. A remote file of up to 8 MiB is fetched whole by the open, and <code>sparql-url</code> and <code>federate</code> count those bytes (see below)</td></tr>
+<tr><td>Time</td><td><code>--timeout-s S</code></td><td><code>timeout</code></td><td>wall clock since the query began</td></tr>
+<tr><td>Result rows</td><td><code>--max-result-rows N</code></td><td><code>max_result_rows</code></td><td>rows of the final answer</td></tr>
+</tbody></table>
+<p>A query that runs past one stops with an error that names it:</p>
+<pre><code>query budget exceeded: intermediate rows 1,048,576 &gt; limit 100,000
+</code></pre>
+<p>The error is <code>SparqlError::Budget</code> in Rust; no partial result is returned. The
+limits are checked at operator boundaries and every thousand or so rows, so the
+amount reached can be a little past the limit. A row is one slot per query
+variable, so the memory a rows limit bounds is the limit times the row width.
+A <code>SERVICE</code> to a <code>.rete</code> file counts its reads and rows here too. A grouped
+query under limits still fans out to its worker threads (see <a href="#threads">Threads</a>):
+every worker counts against the same budgets, so a limit is the query's, not each
+thread's. The same flags are on <code>rete sparql-url</code>.</p>
+<p><strong>A small remote file is fetched whole by the open.</strong> A file of up to 8 MiB
+(<code>RETE_HTTP_WHOLE_MB</code>, <code>0</code> = never) is read in full when it is opened, in two
+requests, and the query then reads nothing from the network: the open is the
+whole cost. Those bytes count against <code>--max-fetch-mb</code> on <code>rete sparql-url</code> and
+on each URL source of <code>rete federate</code>, so <code>--max-fetch-mb 0</code> stops either at
+once and a limit below the file's size stops it too; the error names the bytes
+fetched. They do not count on <code>rete gql &lt;url&gt;</code> or <code>rete edges &lt;url&gt;</code>, which
+count only what the query itself fetches after the open (nothing, for such a
+file). A local file opened whole reads no ranges and is not limited by it. On
+<code>rete federate</code> the limits bound the federation as a whole, see
+<a href="federation.html#limits">Federated queries</a>.</p>
+<p><strong>How a limit stops a query.</strong> Natively the check unwinds the evaluation, and the
+query boundary catches it. <code>wasm32</code> is built with <code>panic = abort</code> and cannot
+unwind, so there the check only <em>marks</em> the query stopped: every index scan then
+yields nothing, every loop that builds rows leaves, a reader sends no further
+request, and the boundary reports the budget in place of whatever came out. The
+error and its text are the same, a partial answer is never returned, and a
+query with no limit pays one relaxed atomic load per check. So the limits work in the
+browser, in the Node client and in Pyodide (the Python wheel on wasm) as they do
+natively, with one difference: a time limit needs a clock, which the browser
+build gets from <code>Date.now()</code> and <code>wasm32-unknown-unknown</code> has none of its own.
+Rust callers on that target call <code>rete_core::guard::set_clock</code>; without one a
+query that sets a time limit is refused. In a browser that is <code>timeoutMs</code>; see
+<a href="browser.html#limits">Limits in the browser</a> and
+<a href="javascript.html#limits">the JavaScript client</a>.</p>
 <h3 id="community-split-evaluation">Community-split evaluation</h3>
 <p>The engine can also evaluate a SELECT with a <strong>split-where-sound,
 global-where-not</strong> strategy that always returns exactly the whole-graph
@@ -951,6 +1014,148 @@ finished ones hold enough.</p>
 blank nodes cannot be split by: a blank node cannot be named in a chunk.</p>
 </li>
 </ul>
+<h2 id="text-query">Full-text search</h2>
+<p><code>text:query</code> is Apache Jena's property function, under Jena's IRI
+(<code>http://jena.apache.org/text#query</code>), so a Jena query runs as written. It
+searches the file's <a href="cli.html#full-text-index---text-index-and-its-scope">text index</a>
+(<code>rete build --text-index</code>) and joins its hits with the rest of the pattern.</p>
+<pre><code class="language-sparql">PREFIX schema: &lt;https://schema.org/&gt;
+PREFIX text: &lt;http://jena.apache.org/text#&gt;
+SELECT ?organization ?score WHERE {
+  (?organization ?score) text:query (schema:name "data AND science") .
+  ?organization a schema:Organization .
+} ORDER BY DESC(?score) LIMIT 20
+</code></pre>
+<h3 id="forms">Forms</h3>
+<table><thead><tr><th>Pattern</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>?s text:query "q"</code></td><td>subjects with a literal that matches <code>q</code>, in any predicate the index covers</td></tr>
+<tr><td><code>?s text:query (schema:name "q")</code></td><td>only the literals of that property</td></tr>
+<tr><td><code>?s text:query (schema:name "q" 10)</code></td><td>at most 10 rows</td></tr>
+<tr><td><code>?s text:query ("q" 10)</code></td><td>any property, at most 10 rows</td></tr>
+<tr><td><code>(?s ?score) text:query …</code></td><td>also bind the score</td></tr>
+<tr><td><code>(?s ?score ?literal) text:query …</code></td><td>also bind the matching literal, one row per matching literal</td></tr>
+</tbody></table>
+<p>The subject can be a constant IRI, which tests that one subject. The query
+string must be a literal (a variable is not supported). The limit is a positive
+integer and counts rows. Anything else in the argument lists is an error that
+names these forms.</p>
+<p>A match is a property of <strong>one literal</strong>: <code>"data AND science"</code> needs both words
+in the same literal, as in Jena, where each literal is a document. A subject
+matches when one of its literals does.</p>
+<h3 id="query-syntax">Query syntax</h3>
+<table><thead><tr><th>Write</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>data science</code></td><td>either word (the default operator is <code>OR</code>, as in Lucene)</td></tr>
+<tr><td><code>data AND science</code>, <code>data OR science</code></td><td>both, either (<code>AND</code>, <code>OR</code>, <code>NOT</code> in capitals)</td></tr>
+<tr><td><code>data NOT science</code>, <code>data -science</code></td><td><code>data</code>, without <code>science</code></td></tr>
+<tr><td><code>+data science</code></td><td><code>data</code> must match; <code>science</code> only adds to the score</td></tr>
+<tr><td><code>"data science"</code></td><td>the words next to each other, in that order</td></tr>
+<tr><td><code>data*</code></td><td>any word that starts with <code>data</code></td></tr>
+<tr><td><code>(a OR b) AND c</code></td><td>parentheses</td></tr>
+</tbody></table>
+<p>Words are lowercased and split on anything that is not a letter or a digit,
+exactly as the index was built, so <code>Data-Science</code> is the phrase <code>"data science"</code>.
+Words of one character are not in the index and are <strong>ignored</strong>: <code>a data</code> is
+<code>data</code>. A query with no word left (<code>"a"</code>) is an error. <code>AND</code> binds tighter than
+the implicit <code>OR</code>. A query that is only <code>NOT</code> words (<code>NOT data</code>, <code>-data</code>) is an
+error: it needs a word that must match.</p>
+<p>Refused by name, never read as something else: fuzzy and proximity search
+(<code>~</code>), boosts (<code>^</code>), <code>field:word</code> (give the property as the first argument),
+ranges (<code>[a TO z]</code>, <code>{a TO z}</code>), the <code>?</code> wildcard, a leading or inner <code>*</code>,
+backslash escapes and <code>!</code>, <code>&amp;&amp;</code>, <code>||</code> (write <code>NOT</code>, <code>AND</code>, <code>OR</code>). Quote text
+that needs one of these characters. A <code>prefix*</code> that expands to more than 1,024
+distinct words is an error asking for a longer prefix; it never covers only some
+of them.</p>
+<h3 id="score">Score</h3>
+<p><code>?score</code> is an <code>xsd:double</code>. For one literal, each query word that matched adds</p>
+<pre><code>idf × tf × (k1 + 1) / (tf + k1 × (1 − b + b × dl / avgdl))        k1 = 1.2, b = 0.75
+</code></pre>
+<p>where <code>tf</code> is how many times the word occurs in the literal, <code>dl</code> the literal's
+length in words and <code>avgdl</code> the mean length, and <code>idf = ln(1 + (N − df + 0.5) / (df + 0.5))</code> with <code>N</code> the number of indexed literals and <code>df</code> the number of them
+that carry the word. A <em>literal</em> is a <code>(property, object)</code> pair: the same text
+under two subjects is one literal. A phrase adds the <code>idf</code> of each of its words
+times the saturation of the phrase's own count; a prefix counts the words it
+matched, with <code>df</code> the literals it reaches. A subject's score is its best
+literal's. The index stores <code>tf</code> and a length (exact up to 160 words, then within
+9%) in every hit, and <code>N</code> and the mean length in total and per property, so the
+score needs no literal read. With a property, <code>N</code>, <code>avgdl</code> and <code>df</code> are that
+property's.</p>
+<p>This is BM25, the formula Lucene uses, computed from the index's statistics.
+<strong>It is not Lucene's score</strong>: the analyser, the length encoding and the
+statistics differ, so the numbers differ and so can the order of near-ties. Scores
+are comparable only within one query: do not compare them across queries or
+files. On a file built before 0.8 (the word index of 0.4 to 0.7)
+the score has no length normalisation and counts subjects, as before.</p>
+<p>With <code>?score</code> bound, rows come best first (ties by subject), and a limit keeps
+the top rows. Without it there is no score to rank by: rows come in the file's
+subject order and a limit keeps the first ones.</p>
+<h3 id="how-it-runs">How it runs</h3>
+<p>The index (section kind 12, written by <code>rete build --text-index</code>) maps a word to
+the <strong>literals</strong> that carry it, grouped by property, with the frequency and
+length of the word in each. See <a href="SPEC.html#631-the-postings-index-kind-12">the format</a>.
+A query runs in three steps:</p>
+<ol>
+<li><strong>Literals</strong> from the postings of the query's words: a property reads only
+that property's run of each posting, not the others. <code>AND</code>, <code>OR</code>, <code>NOT</code> and
+<code>prefix*</code> are intersections, unions and differences of the sorted literal
+lists, with the scores added.</li>
+<li><strong>Phrases.</strong> A file built with <code>--text-index-positions</code> stores word positions
+in a separate part of each posting, read only for a phrase, so no literal is
+read. Without positions the candidate literals (those that carry every word)
+are read and tokenized the way the builder did, and the phrase is counted in
+each.</li>
+<li><strong>Subjects.</strong> <code>?literal</code> is the literal itself. The subject comes from the
+file's object-leading index (the <code>(property, object)</code> prefix of POS) in the
+graph being evaluated, so the index stores no subject and no graph: a literal
+that is in another graph yields no row here. With <code>?score</code> bound the best
+literals go first and only as many are expanded as <code>limit</code> needs.</li>
+</ol>
+<p>When <code>?s</code> is not bound, <code>text:query</code> runs first and its hits seed the rest of
+the pattern: <code>?s a schema:Organization</code> is looked up once per hit, not scanned.
+When <code>?s</code> is already bound (<code>VALUES</code>, an earlier pattern) the hits are tested
+against it instead of listed: with few bound subjects their own literals are
+read. On a lazy or remote file a query fetches the token table, one range per
+queried word (two for a property run past the first 4 KiB of its posting), the
+<code>(property, object)</code> tiles of the subjects it returns, and, for a phrase with no
+stored positions, the candidate literals. Query limits (<code>--max-rows-held</code>,
+<code>--max-fetch-mb</code>, <code>--timeout-s</code>) apply to every step. A file whose index is the
+word index (a file built before 0.8) answers as it
+did: candidate subjects from the posting lists, then verification by reading
+their literals.</p>
+<h3 id="text-query-errors">Errors</h3>
+<p>A <code>text:query</code> that cannot be answered is an error, never zero rows:</p>
+<table><thead><tr><th>Cause</th><th>Message says</th></tr></thead><tbody>
+<tr><td>the file has no text index</td><td>build one with <code>rete build --text-index</code></td></tr>
+<tr><td>the property is outside the index's scope (<code>--text-index-include</code> / <code>--text-index-exclude</code>)</td><td>which property, and the scope</td></tr>
+<tr><td>the pattern runs in a named graph (<code>GRAPH</code>, <code>FROM</code>) or the union default graph and the index covers only the default graph</td><td>rebuild with <code>--text-index-graphs all</code></td></tr>
+<tr><td>the file is an edited view (<code>Rete::with_delta</code>, <code>rete local</code>)</td><td>the index was built with the file and cannot see the edits</td></tr>
+<tr><td>malformed arguments, unsupported syntax, a query with no word</td><td>what is wrong, and the accepted forms</td></tr>
+</tbody></table>
+<p>With <code>--text-index-graphs all</code>, <code>GRAPH &lt;g&gt; { ?s text:query "q" }</code> and <code>GRAPH ?g { … }</code> work, each graph answering from its own literals. Without a property, a
+predicate-restricted index searches the predicates it covers.</p>
+<h3 id="differences-from-jena">Differences from Jena</h3>
+<table><thead><tr><th></th><th>Jena (Lucene)</th><th>rete</th></tr></thead><tbody>
+<tr><td>analyzer</td><td>configurable per field</td><td>one: lowercased alphanumeric words of 2 or more characters; accents folded when the index was built with <code>--text-index-fold-accents</code></td></tr>
+<tr><td>score</td><td>Lucene's BM25</td><td>BM25 with length normalisation (k1 1.2, b 0.75), <code>xsd:double</code>, per query only; the analyser and length encoding differ, so values and near-ties differ</td></tr>
+<tr><td><code>a OR b AND c</code></td><td>Lucene's classic parser makes <code>b</code> and <code>c</code> required</td><td><code>AND</code> binds tighter: <code>a</code> or (<code>b</code> and <code>c</code>)</td></tr>
+<tr><td>fuzzy, boosts, ranges, <code>field:</code>, <code>?</code>, leading wildcards</td><td>yes</td><td>refused by name</td></tr>
+<tr><td>stop words, stemming</td><td>per analyzer</td><td>none: <code>science</code> does not match <code>sciences</code> (use <code>scienc*</code>); stemming is not planned for the index</td></tr>
+<tr><td>extra result variables (<code>?graph</code>, <code>?prop</code>)</td><td>yes</td><td><code>?score</code> and <code>?literal</code> only</td></tr>
+<tr><td>the query string</td><td>a literal or a variable</td><td>a literal</td></tr>
+<tr><td>a property</td><td>a field of the text index configuration</td><td>any predicate of the file the index covers</td></tr>
+<tr><td>index</td><td>separate Lucene index to configure and keep in step</td><td>a section of the <code>.rete</code> file, built with it</td></tr>
+<tr><td>edited data</td><td>the index follows updates</td><td>an edited view is refused</td></tr>
+</tbody></table>
+<p>The postings index removed three differences the word index had: scores without
+length normalisation, a property checked by reading literals, and phrases that
+needed the literals. The analyser, the score's exact values and the query syntax
+still differ, as the table says. Measured against Jena 6.3 with its Lucene
+text index on 53,596 short claims (<code>aif:claimText</code> of the AIFdb US2016 corpus),
+ten queries, top 20 by score: on the eight queries with a meaningful ranking and
+more than 20 hits the two engines share 14 to 19 of the 20 subjects (16.9 on average),
+and all 6 hits of the one query that has only six. The word index of 0.7 shared
+1 to 17 (7.8 on average) on the same eight.
+A prefix query (<code>gun*</code>) scores every hit alike in Jena,
+so which 20 it returns is arbitrary and the overlap there says nothing.</p>
 <h2 id="union-default-graph">Union default graph (⛁ All graphs)</h2>
 <p>Standard SPARQL scopes a pattern outside <code>GRAPH</code> to the <strong>default graph</strong>, and
 the engine keeps exactly that — the W3C conformance suite runs on it. But many
@@ -1054,7 +1259,7 @@ exposes a <code>.rete</code> over the SPARQL Protocol — queries <em>and</em> S
 so one rete file can <code>SERVICE</code> against another rete served live.</li>
 <li><code>SERVICE SILENT</code> follows the spec: a failed call degrades to one empty
 solution instead of failing the query.</li>
-<li>The block is sent <strong>as written</strong> (no bound-join injection yet), so keep it
+<li>To a live endpoint the block is sent <strong>as written</strong> (no bound join), so keep it
 selective — an unconstrained pattern asks the remote endpoint for everything
 it knows. Put <code>VALUES</code>/constants inside the block, as above.</li>
 <li>The engine performs no I/O itself: the CLI and the browser client attach the
@@ -1062,11 +1267,67 @@ HTTP transport (<code>ServiceClient</code>); in the browser the endpoint must al
 CORS (the big public ones do).</li>
 <li><code>SERVICE ?endpoint { … }</code> (a variable endpoint) is not supported.</li>
 </ul>
+<h3 id="service-over-a-rete-file"><code>SERVICE</code> over a <code>.rete</code> file</h3>
+<p><code>SERVICE &lt;https://host/path/file.rete&gt; { … }</code> opens that file and evaluates the
+block against it, joined with the rest of the query. Two files, one query, no
+server anywhere:</p>
+<pre><code class="language-sparql">SELECT ?name ?title WHERE {
+  ?p &lt;http://ex/name&gt; ?name .                       # the file being queried
+  SERVICE &lt;https://data.example/works.rete&gt; {       # another file, read by ranges
+    ?p &lt;http://ex/wrote&gt; ?w . ?w &lt;http://ex/title&gt; ?title
+  }
+}
+</code></pre>
+<p>An IRI is a file when the first bytes of what it points to are the <code>RETE</code>
+magic number, whatever the name or <code>Content-Type</code>; anything else is a SPARQL
+endpoint, as before. The verdict is cached per IRI for the session, so a
+file is opened once and an endpoint probed once (a few small requests; a
+name ending in <code>.rete</code> that is not a file is an error, not a POST).</p>
+<p>The two files have different dictionaries, so the join is on terms, not ids.
+When the block is one set of triple patterns and the outer side has at most a
+sixteenth as many distinct values as the block has rows (estimated from the
+tile directories), the outer rows go to the file in batches of 256 as a
+<code>VALUES</code> join on the shared variables: each term is looked up in the file's
+dictionary, a term the file lacks matches nothing and reads no tile, and a
+term it has reads the tiles that hold it. Otherwise the block is evaluated
+whole, once, and joined; a block under 65,536 rows is always evaluated whole,
+which costs less than looking up. A block with <code>OPTIONAL</code>, <code>UNION</code>,
+<code>FILTER</code>, <code>GRAPH</code>, a sub-select or a path is always evaluated whole, so put
+the selective part (constants, <code>VALUES</code>) inside it.</p>
+<ul>
+<li>The block sees the file's default graph; <code>GRAPH &lt;g&gt; { … }</code> and <code>GRAPH ?g { … }</code>
+inside it address the file's named graphs. <code>--union-default-graph</code> and
+<code>--entail</code> apply to the query, not to the file the block reads.</li>
+<li>Blank nodes of two files never join.</li>
+<li><code>SERVICE SILENT</code>: a file that cannot be opened or read gives the single
+empty solution. Without <code>SILENT</code> it is an error, never fewer rows. A
+<code>SERVICE</code> inside a block sent to a file is refused.</li>
+<li>Bytes fetched from the file and rows held count against the query's
+<a href="#limits">limits</a>.</li>
+<li><code>OPTIONAL { SERVICE … }</code>, <code>FILTER</code> across both sides and a <code>SERVICE</code> first in
+the group behave as for any other pattern.</li>
+</ul>
+<p>Who may name what is the caller's choice. <code>rete sparql</code> and <code>rete sparql-url</code>
+open <code>http(s)</code> files; a local file only by name, <code>--service-file IRI=PATH</code>
+(repeatable, the IRI is just the name the query uses), or any <code>file:</code> IRI with
+<code>--allow-local-service</code>. <code>rete serve</code> opens none. In Rust the caller installs a
+<code>FileServices</code> with a <code>ReteOpener</code>, or registers open graphs under an IRI
+(<code>register</code>); Python has <code>g.query(q, services={iri: other})</code> and
+<code>g.register_service(iri, other)</code>. The browser opens <code>.rete</code> IRIs over its range
+reader (worker only); other IRIs are endpoints and are not probed. In the
+<a href="federation.html#two-ways-the-sources-strip-or-service-in-the-query">playground</a> a
+dataset held in memory runs such a query in that worker too, and a file that
+stops answering mid-query is an error, not fewer rows.</p>
 <h2 id="rdf-star">RDF-star</h2>
-<p>rete supports <strong>RDF-star</strong>: a <em>quoted triple</em> <code>&lt;&lt; s p o &gt;&gt;</code> may stand in the
-subject or object position of another triple, so you can make statements <strong>about
-statements</strong> — the natural home for provenance and annotation (who recorded a
-fact, when, with what confidence).</p>
+<p>rete stores statements <strong>about statements</strong> — the natural home for provenance
+and annotation (who recorded a fact, when, with what confidence) — and reads
+both ways of writing them. RDF 1.2 has a <em>triple term</em> <code>&lt;&lt;( s p o )&gt;&gt;</code> as the
+object of a statement, and a <em>reifier</em>, an ordinary node with
+<code>?r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code>. RDF-star has a <em>quoted triple</em> <code>&lt;&lt; s p o &gt;&gt;</code>
+as the subject or object of another triple. The stored token is the same for the
+triple term and the quoted triple, <code>&lt;&lt;s p o&gt;&gt;</code>; what differs is the data around
+it, and the query syntax that finds it (below). RDF 1.2 is the default
+everywhere.</p>
 <pre><code class="language-turtle">:occ1 a :BarnSwallow .
 # annotate the statement above:
 &lt;&lt; :occ1 a :BarnSwallow &gt;&gt; :recordedBy :jsmith ;
@@ -1083,12 +1344,12 @@ shows it. Quoted triples round-trip losslessly through <code>rete export</code>,
 <code>rete verify</code> covers them.</p>
 <p><strong>Input surface.</strong> In Turtle/TriG, <code>&lt;&lt; s p o &gt;&gt;</code> is a quoted triple under
 RDF-star and a <em>reifier</em> under RDF 1.2, so <code>rete build</code> and <code>rete validate</code> take
-<code>--quoted-triple-syntax rdf12|rdf-star</code> (default <code>rdf-star</code>) to say which. Under
+<code>--quoted-triple-syntax rdf12|rdf-star</code> (default <code>rdf12</code>) to say which. Under
 <code>rdf12</code> a reifier expands to <code>_:r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code> plus a statement
-about <code>_:r</code> — ordinary triples, queried with ordinary SPARQL, no <code>&lt;&lt; &gt;&gt;</code> pattern
-needed. That is the shape to write a query against if your source is RDF 1.2
-reification rather than RDF-star quoting; the two are different data models and
-rete stores whichever one the file actually contains. See
+about <code>_:r</code>: ordinary triples. A query takes the same flag and the same two
+values (below), so a file and the queries over it can both be RDF 1.2, or both
+RDF-star; the two are different data models and rete stores whichever one the
+file actually contains. See
 <a href="cli.html#quoted-triple-syntax-on-input"><code>rete build</code></a>.</p>
 <p><strong>Export surface.</strong> <code>rete export --format nq|ttl|trig</code> writes the ratified
 <strong>RDF 1.2 triple term</strong> <code>&lt;&lt;( s p o )&gt;&gt;</code> by default — that is what current
@@ -1098,29 +1359,74 @@ parsers read — and <code>--quoted-triple-syntax rdf-star</code> writes the sto
 which consumer takes which. RDF 1.2 places a triple term in <em>object position
 only</em>, so a subject-position quoted triple is refused by name under <code>rdf12</code>
 rather than written as something no parser accepts.</p>
-<p><strong>Query — SPARQL-star.</strong> A quoted triple can appear in a query pattern, with
-constants or inner variables:</p>
-<pre><code class="language-sparql"># Who recorded that occ1 is a Barn Swallow?  (concrete quoted triple)
-SELECT ?who WHERE { &lt;&lt; :occ1 a :BarnSwallow &gt;&gt; :recordedBy ?who }
-
-# Every recorded identification, with the sighting and species bound from the
-# quoted triple (inner variables):
-SELECT ?occ ?species ?who WHERE {
-  &lt;&lt; ?occ a ?species &gt;&gt; :recordedBy ?who
-}
-
-# A quoted variable that is also bound by a regular pattern joins on it:
-SELECT ?who WHERE {
-  ?occ :place ?p .
-  &lt;&lt; ?occ a ?species &gt;&gt; :recordedBy ?who     # ?occ unifies across both
-}
+<p><strong>Query — SPARQL 1.2 (the default).</strong> <code>&lt;&lt;( s p o )&gt;&gt;</code> is a <strong>triple term</strong>: a
+pattern for the statement itself, with constants or inner variables, in a
+pattern, <code>VALUES</code>, <code>BIND</code> or a <code>CONSTRUCT</code> template. It matches the stored
+token <code>&lt;&lt;s p o&gt;&gt;</code>, so it finds triple terms written in either surface:</p>
+<pre><code class="language-sparql">SELECT ?s ?t WHERE { ?snapshot oc:inserted &lt;&lt;( ?s dcterms:title ?t )&gt;&gt; }
 </code></pre>
-<p><strong>Built-in functions</strong> inspect and construct quoted triples:</p>
-<table><thead><tr><th>Function</th><th>Result</th></tr></thead><tbody>
-<tr><td><code>isTRIPLE(t)</code></td><td>whether <code>t</code> is a quoted triple</td></tr>
-<tr><td><code>SUBJECT(t)</code> / <code>PREDICATE(t)</code> / <code>OBJECT(t)</code></td><td>the component of a quoted triple</td></tr>
-<tr><td><code>TRIPLE(s, p, o)</code></td><td>build a quoted triple from three terms</td></tr>
+<p><code>&lt;&lt; s p o &gt;&gt;</code> is a <strong>reified triple</strong>, and <code>~</code> and <code>{| … |}</code> name and annotate
+one. They are sugar for <code>?r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code>, the shape RDF 1.2 data
+has (a reifier is an ordinary node; a file built from RDF 1.2 input holds
+exactly these triples):</p>
+<pre><code class="language-sparql"># the source recorded on a reifier of the statement
+SELECT ?src WHERE { &lt;&lt; :a :b :c &gt;&gt; :source ?src }
+# = SELECT ?src WHERE { ?r rdf:reifies &lt;&lt;( :a :b :c )&gt;&gt; . ?r :source ?src }
+
+# inner variables; the reifier is a blank node unless you name it with ~
+SELECT ?o ?src WHERE { &lt;&lt; :a :b ?o ~ ?r &gt;&gt; :source ?src }
+
+# an annotation: the triple, and a reifier of it that carries the annotation
+SELECT ?a ?c ?w WHERE { ?a :b ?c {| :source ?w |} }
+# = ?a :b ?c . ?r rdf:reifies &lt;&lt;( ?a :b ?c )&gt;&gt; . ?r :source ?w
+</code></pre>
+<p>A reified triple is refused where SPARQL 1.2 forbids one (an expression,
+<code>VALUES</code>). The grammar is the SPARQL 1.2 one (<code>spargebra</code> 0.4, <code>sparql-12</code>);
+rete expands the forms above and hands the result to its own parser, and
+<code>SELECT *</code> keeps the order the variables are written in. Annotations and named
+reifiers join their parts with <code>TRIPLE()</code> rather than scanning, so they cost
+what the written-out form costs: one pass over the annotations, a lookup when
+the statement is known. An open pattern <code>&lt;&lt; :a :b ?o &gt;&gt; :source ?x</code> with
+nothing but the reifier to start from reads every <code>:source</code> triple, as the
+written-out form does.</p>
+<p><strong>Files built the RDF-star way.</strong> A file built with <code>--quoted-triple-syntax rdf-star</code> (or from N-Triples-star) holds a quoted triple as the <em>subject</em> of
+the annotating statement, with no <code>rdf:reifies</code>. A SPARQL 1.2 reifier pattern
+does not find it, and an RDF-star pattern does not find a reifier. Say which
+you mean:</p>
+<table><thead><tr><th>query</th><th>file built from RDF 1.2 (reifiers)</th><th>file built the RDF-star way (quoted subjects)</th></tr></thead><tbody>
+<tr><td><code>&lt;&lt; s p o &gt;&gt; :q ?v</code>, default</td><td>the rows</td><td>none</td></tr>
+<tr><td><code>VERSION "1.1"</code> first, or <code>--quoted-triple-syntax rdf-star</code></td><td>none</td><td>the rows</td></tr>
+<tr><td><code>&lt;&lt;( s p o )&gt;&gt;</code> as an object, either</td><td>the rows</td><td>the rows (the token is the same)</td></tr>
 </tbody></table>
+<p><code>VERSION "1.2"</code> and <code>VERSION "1.1"</code> at the top of a query (they may follow the
+<code>PREFIX</code> lines) pick the reading for that query; without one, the setting of
+the command applies: <code>--quoted-triple-syntax rdf12|rdf-star</code> on <code>rete sparql</code>,
+<code>sparql-url</code>, <code>federate</code>, <code>serve</code> and <code>local</code>; <code>quoted_triple_syntax</code> on
+<code>QueryOpts</code> in Rust and on <code>query()</code> in Python; the same for SPARQL Update.
+<code>rdf12</code> is the default everywhere. The two readings are not merged into one
+default, on purpose: matching both a reifier and a quoted subject makes every
+reifier pattern a union of two scans, the second of which finds nothing in a
+file of either pure kind, and in a file that holds both the same statement
+would answer twice. The starter queries of the star layer in a dataset card
+begin <code>VERSION "1.1"</code> for that reason; every release ignores a <code>VERSION</code> line.</p>
+<p>Text the engine writes from a parsed query for itself (a <code>SERVICE</code> block, the
+<code>WHERE</code> of an update) spells a quoted triple <code>&lt;&lt;( s p o )&gt;&gt;</code>, which reads the
+same under both.</p>
+<p><strong>SPARQL 1.2 functions.</strong> <code>LANGDIR(l)</code> (<code>"ltr"</code>, <code>"rtl"</code> or <code>""</code>),
+<code>hasLANG(l)</code>, <code>hasLANGDIR(l)</code>, <code>STRLANGDIR(s, lang, dir)</code>, and the term
+functions <code>TRIPLE</code>, <code>SUBJECT</code>, <code>PREDICATE</code>, <code>OBJECT</code> and <code>isTRIPLE</code> (a triple
+term is an ordinary value: it compares with <code>=</code> and <code>sameTerm</code>, and sorts after
+every other kind in <code>ORDER BY</code>):</p>
+<table><thead><tr><th>Function</th><th>Result</th></tr></thead><tbody>
+<tr><td><code>isTRIPLE(t)</code></td><td>whether <code>t</code> is a triple term</td></tr>
+<tr><td><code>SUBJECT(t)</code> / <code>PREDICATE(t)</code> / <code>OBJECT(t)</code></td><td>the component of a triple term</td></tr>
+<tr><td><code>TRIPLE(s, p, o)</code></td><td>build a triple term from three terms</td></tr>
+<tr><td><code>LANG(l)</code></td><td>the language tag, without the direction (<code>"ar"</code> for <code>"x"@ar--rtl</code>)</td></tr>
+<tr><td><code>LANGDIR(l)</code> / <code>hasLANG(l)</code> / <code>hasLANGDIR(l)</code></td><td>the base direction, whether there is a language, whether there is a direction</td></tr>
+<tr><td><code>STRLANGDIR(s, lang, dir)</code></td><td>a directional language string; <code>dir</code> is <code>"ltr"</code> or <code>"rtl"</code></td></tr>
+</tbody></table>
+<p>String functions keep the direction of their argument, and two strings are
+compatible only when language and direction agree.</p>
 <pre><code class="language-sparql"># Equivalent to the inner-variable pattern above, spelled with the built-ins:
 SELECT ?occ ?who WHERE {
   ?qt :recordedBy ?who
@@ -1128,53 +1434,33 @@ SELECT ?occ ?who WHERE {
   BIND(SUBJECT(?qt) AS ?occ)
 }
 </code></pre>
-<p><code>CONSTRUCT</code> (and <code>rete serve</code>'s SPARQL Update) may build quoted triples in their
-templates. Nested quoting (<code>&lt;&lt; &lt;&lt; … &gt;&gt; :p ?o &gt;&gt;</code>) works.</p>
-<p><strong>Query — SPARQL 1.2 triple terms.</strong> The ratified spelling <code>&lt;&lt;( s p o )&gt;&gt;</code> is a
-<strong>triple-term pattern</strong> in every query, with constants or inner variables, in a
-pattern, <code>VALUES</code>, <code>BIND</code> or a <code>CONSTRUCT</code> template. It matches the same stored
-token as <code>&lt;&lt; s p o &gt;&gt;</code>, so it finds triple terms written in either surface:</p>
-<pre><code class="language-sparql">SELECT ?s ?t WHERE { ?snapshot oc:inserted &lt;&lt;( ?s dcterms:title ?t )&gt;&gt; }
-</code></pre>
-<p>SPARQL 1.2 also changed what <code>&lt;&lt; s p o &gt;&gt;</code> means: it is a <strong>reified triple</strong> — a
-reifier <code>?r</code> with <code>?r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code> — not a quoted triple. rete
-reads it that way <strong>only when the query starts with <code>VERSION "1.2"</code></strong>; without
-the declaration it keeps its SPARQL-star meaning, so existing queries and the
-starter queries in published cards answer as before:</p>
-<pre><code class="language-sparql">VERSION "1.2"
-# the source recorded on a reifier of the statement (RDF 1.2 data)
-SELECT ?src WHERE { &lt;&lt; :a :b :c &gt;&gt; :source ?src }
-# = SELECT ?src WHERE { ?r rdf:reifies &lt;&lt;( :a :b :c )&gt;&gt; ; :source ?src }
-</code></pre>
-<p>Under the declaration a reified triple is refused where SPARQL 1.2 forbids it
-(an expression, <code>VALUES</code>), and two 1.2 forms are refused by name rather than
-read in their SPARQL-star sense: a named reifier <code>&lt;&lt; s p o ~ ?r &gt;&gt;</code> and the
-annotation syntax <code>s p o {| … |}</code> — write <code>?r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code>
-instead. The parser is <code>spargebra</code> 0.3 (SPARQL-star); rete translates the
-SPARQL 1.2 surface before parsing. A SPARQL 1.2 engine (Oxigraph 0.5, Jena 5)
-reads <code>&lt;&lt; s p o &gt;&gt;</code> as a reifier too, so a query meant to run on both should
-spell triple terms <code>&lt;&lt;( s p o )&gt;&gt;</code>.</p>
+<p><code>CONSTRUCT</code> (and <code>rete serve</code>'s SPARQL Update) may build triple terms in their
+templates. Nested terms (<code>&lt;&lt;( &lt;&lt;( … )&gt;&gt; :p ?o )&gt;&gt;</code>) work.</p>
+<p><strong>Results.</strong> SPARQL Results JSON writes a directional literal as
+<code>{"type":"literal","value":"x","xml:lang":"ar","its:dir":"rtl"}</code> and a triple
+term as <code>{"type":"triple","value":{"subject":…,"predicate":…,"object":…}}</code>,
+each part a term of its own; the readers (<code>SERVICE</code> to an endpoint, the
+playground) take both, and an older <code>"xml:lang":"ar--rtl"</code> too. The text output
+and the CSV and TSV downloads of <code>rete-server</code> print a triple term as
+<code>&lt;&lt;( s p o )&gt;&gt;</code>. JSON-LD 1.1 and HDT have no triple terms, so <code>rete export</code> of
+a file that holds them to either format is refused rather than written wrong.</p>
 <p><strong>You do not have to write the first one.</strong> A dataset built with <code>--card</code> whose
 statements quote other statements ships a <code>qt-*</code> family of starter queries in
 its <a href="dataset-cards.html#querying-the-star-layer">dataset card</a>, instantiated with
 its own annotation vocabulary — what gets said about statements, who says it,
 and how much of the data is qualified — and every one of them is run against the
-finished file at build time, so a shipped query is one that answers. Note that
-those bodies are written in the <code>&lt;&lt; s p o &gt;&gt;</code> SPARQL-star surface, which rete
-reads as a quoted triple when the query has no <code>VERSION "1.2"</code> declaration.</p>
-<p><strong>RDF 1.2 interop.</strong> rete's <strong>N-Triples/N-Quads</strong> reader also accepts the
-ratified RDF 1.2 object triple-term syntax <code>&lt;&lt;( s p o )&gt;&gt;</code>, mapped to the <em>same</em>
-canonical token as <code>&lt;&lt; s p o &gt;&gt;</code> — so an RDF 1.2 N-Triples file and an RDF-star
-file are interchangeable. (Turtle and TriG go through <code>oxttl</code> 0.1, which reads
-the RDF-star surface only; the export prints a note when it writes a TriG dump
-rete itself could not read back.) RDF 1.2
-<strong>base-direction strings</strong> (<code>"…"@lang--dir</code>) are modelled: <code>DATATYPE</code> reports
-<code>rdf:dirLangString</code> and <code>LANG</code> returns the language subtag; a leading SPARQL 1.2
-<code>VERSION "1.2"</code> declaration is accepted, and switches <code>&lt;&lt; … &gt;&gt;</code> to the reified
-triple described above. RDF 1.2 reification is otherwise ordinary data
-(<code>?r rdf:reifies &lt;&lt;( s p o )&gt;&gt;</code>); the new SPARQL 1.2 direction functions are not
-yet supported — see
-<a href="compatibility.html#is-it-compatible-with-rdf">Compatibility</a>.</p>
+finished file at build time, so a shipped query is one that answers. Those bodies are
+RDF-star queries, so each starts <code>VERSION "1.1"</code>.</p>
+<p><strong>RDF 1.2 everywhere.</strong> N-Triples, N-Quads, Turtle, TriG and RDF/XML are read as
+RDF 1.2 by default: triple terms <code>&lt;&lt;( s p o )&gt;&gt;</code>, reifiers <code>&lt;&lt; s p o &gt;&gt;</code> and
+<code>&lt;&lt; s p o ~ :r &gt;&gt;</code>, annotations <code>{| … |}</code>, <code>VERSION "1.2"</code> / <code>@version</code>, base
+directions <code>"…"@lang--dir</code> (RDF/XML: <code>rdf:parseType="Triple"</code>, <code>its:dir</code>,
+<code>rdf:version</code>, <code>rdf:annotation</code>), all mapped to the one stored token <code>&lt;&lt;s p o&gt;&gt;</code>
+and ordinary triples. RDF 1.2 <strong>base-direction strings</strong> are modelled:
+<code>DATATYPE</code> reports <code>rdf:dirLangString</code>, <code>LANG</code> returns the language tag without
+the direction, and <code>LANGDIR</code>, <code>hasLANG</code>, <code>hasLANGDIR</code> and <code>STRLANGDIR</code> exist.
+The way back is <code>--quoted-triple-syntax rdf-star</code> on input and on queries, and
+the same flag on <code>rete export</code> for the output spelling.</p>
 <h2 id="reasoning-owl-2-ql">Reasoning (OWL 2 QL)</h2>
 <p>rete answers ontology-mediated queries by <strong>rewriting the query</strong>, not by
 materializing entailments. That is the OWL 2 QL idea, and it is the profile that
@@ -1344,6 +1630,94 @@ false; the W3C test <code>open-world/date-2</code> requires the error). Language
 rete keeps a tag as the data spells it, so <code>sameTerm</code>, joins and <code>DISTINCT</code>
 see <code>"a"@EN</code> and <code>"a"@en</code> as different terms, while <code>=</code> treats them as equal;
 Oxigraph lower-cases tags when it loads data.</p>
+<h2 id="numbers">Numbers</h2>
+<h3 id="arithmetic">Arithmetic and types</h3>
+<p><code>+ - * /</code>, unary <code>-</code>, <code>SUM</code>, <code>AVG</code>, <code>ABS</code>, <code>CEIL</code>, <code>FLOOR</code>, <code>ROUND</code> and the
+numeric casts keep a number's XSD type and never pass through a double unless
+an operand is a float or a double (SPARQL 1.1 §17.3, XPath F&amp;O numeric
+promotion). A fast path that reads numbers from variables and the general path
+that reads terms are the same code.</p>
+<table><thead><tr><th>Operands</th><th>Result</th></tr></thead><tbody>
+<tr><td>integer, integer (<code>xsd:integer</code> and the types derived from it: <code>xsd:int</code>, <code>xsd:long</code>, <code>xsd:nonNegativeInteger</code>, …)</td><td><code>xsd:integer</code>; <code>/</code> gives <code>xsd:decimal</code></td></tr>
+<tr><td>integer, decimal</td><td><code>xsd:decimal</code></td></tr>
+<tr><td><code>xsd:float</code> with an integer or a decimal</td><td><code>xsd:float</code></td></tr>
+<tr><td><code>xsd:double</code> with anything</td><td><code>xsd:double</code>; <code>xsd:float</code> with <code>xsd:double</code> is <code>xsd:double</code></td></tr>
+<tr><td><code>SUM</code></td><td>the promoted type of its values; an empty group is the integer <code>0</code></td></tr>
+<tr><td><code>AVG</code></td><td><code>SUM / COUNT</code>, so a decimal for integers; an empty group is the integer <code>0</code></td></tr>
+<tr><td><code>ABS</code>, <code>CEIL</code>, <code>FLOOR</code>, <code>ROUND</code>, <code>trunc</code></td><td>the argument's type</td></tr>
+</tbody></table>
+<p><code>xsd:float</code> and <code>xsd:double</code> are IEEE: <code>1e0 / 0</code> is <code>INF</code>, <code>0e0 / 0</code> is <code>NaN</code>.
+A division of integers or decimals by zero is an error, so <code>?r</code> stays unbound.</p>
+<p><strong>Integers</strong> are 128-bit: from -170141183460469231731687303715884105728 to
+170141183460469231731687303715884105727. A result outside that range is an
+error (unbound, counted as an <code>overflow</code> <a href="#warnings">warning</a>), never a wrapped,
+saturated or rounded number. <code>SUM</code> is an error in the same case. An integer
+literal outside the range, as an operand, is the same error, not a double.
+Comparison and <code>ORDER BY</code> of integers and decimals are exact up to 38 digits.</p>
+<p><strong>Decimals</strong> are a scaled 128-bit integer, so up to 38 digits and 38 places.
+<code>+</code>, <code>-</code> and <code>*</code> are exact while the result fits; a result that needs more
+digits is rounded half to even to the most that fit (the work is done in 256
+bits, so it is rounded once). <code>/</code> gives 34 significant digits, rounded half to
+even, or fewer when the quotient is exact: <code>1 / 3</code> is
+<code>0.3333333333333333333333333333333333</code> and <code>1 / 8</code> is <code>0.125</code>. <code>0.1 + 0.2</code> is
+<code>0.3</code>.</p>
+<p><strong>Lexical forms</strong> of computed values are canonical: integers as <code>3</code>, decimals
+with at least one place and no exponent (<code>1.0</code>, <code>0.5</code>), doubles and floats as
+<code>3.0E0</code>, <code>1.5E-5</code>, <code>INF</code>, <code>-INF</code>, <code>NaN</code>. <code>xsd:string(x)</code> of a number is XPath's
+<code>fn:string</code>: <code>1000</code> for the double <code>1.0E3</code>, <code>1.0E7</code> from <code>1e7</code>. Values read
+from the data keep their lexical form as stored.</p>
+<p><strong>Casts.</strong> <code>xsd:integer(x)</code> truncates toward zero and is an error for <code>NaN</code>, an
+infinity or a value outside the range. <code>xsd:decimal(x)</code> of a double takes the
+shortest digits that read back as the double (<code>xsd:decimal(0.1e0)</code> is <code>0.1</code>).
+<code>xsd:double("1.5")</code> is <code>1.5E0</code>.</p>
+<p>Before 0.8 rete computed all of this in <code>f64</code>: a whole result was always
+<code>xsd:integer</code>, integers above 2^53 lost digits, a product above 2^63
+saturated, and a quotient had 15 digits.</p>
+<h3 id="math-functions">Math functions</h3>
+<p>The XPath F&amp;O 3.1 functions in <code>http://www.w3.org/2005/xpath-functions/math#</code>
+(declare <code>PREFIX math: &lt;http://www.w3.org/2005/xpath-functions/math#&gt;</code>), written
+as in Jena and GraphDB: <code>math:pi()</code>, <code>math:exp(x)</code>, <code>math:exp10(x)</code>,
+<code>math:log(x)</code>, <code>math:log10(x)</code>, <code>math:pow(x, y)</code>, <code>math:sqrt(x)</code>,
+<code>math:sin(x)</code>, <code>math:cos(x)</code>, <code>math:tan(x)</code>, <code>math:asin(x)</code>, <code>math:acos(x)</code>,
+<code>math:atan(x)</code> and <code>math:atan2(y, x)</code>.</p>
+<p>An argument is a number of any type, read as an <code>xsd:double</code>; the result is an
+<code>xsd:double</code>. An unbound argument gives an unbound result; a string, an IRI or
+another non-number is a type error. The special cases are F&amp;O's: <code>math:log(0)</code>
+is <code>-INF</code>, <code>math:log(-1)</code> is <code>NaN</code>, <code>math:sqrt(-1)</code> is <code>NaN</code>,
+<code>math:pow(x, 0)</code> is <code>1</code> even for a <code>NaN</code> <code>x</code>, <code>math:pow(1, y)</code> is <code>1</code> even for
+a <code>NaN</code> <code>y</code>, <code>math:pow(-8, 0.5)</code> is <code>NaN</code>, <code>math:pow(0e0, -1)</code> is <code>INF</code> and
+<code>math:pow(-0e0, -1)</code> is <code>-INF</code>, and <code>math:atan2</code> takes its quadrant from the
+signs of both arguments, zeros included (<code>math:atan2(-0e0, -1)</code> is <code>-π</code>).</p>
+<h3 id="openmath">OpenMath symbols</h3>
+<p>A symbol of an OpenMath content dictionary, as the IRI
+<code>http://www.openmath.org/cd/&lt;cd&gt;#&lt;name&gt;</code>, can be called as a function. It is
+an alias of the function in the table; nothing else of OpenMath is read. This
+is for queries over equations stored as trees whose operators are OpenMath
+IRIs: the query builds the arithmetic from the stored symbols.</p>
+<table><thead><tr><th>Symbol</th><th>Same as</th><th>Arguments</th></tr></thead><tbody>
+<tr><td><code>arith1#plus</code>, <code>arith1#times</code></td><td><code>+</code>, <code>*</code></td><td>one or more, folded left; one argument is returned if it is a number</td></tr>
+<tr><td><code>arith1#minus</code>, <code>arith1#divide</code></td><td><code>-</code>, <code>/</code></td><td>two</td></tr>
+<tr><td><code>arith1#unary_minus</code></td><td>unary <code>-</code></td><td>one</td></tr>
+<tr><td><code>arith1#power</code></td><td><code>math:pow</code></td><td>two</td></tr>
+<tr><td><code>arith1#root(a, n)</code></td><td>the real n-th root, a double</td><td>two. A negative <code>a</code> with an odd integer <code>n</code> gives the real (negative) root; with any other <code>n</code> it is <code>NaN</code>; <code>n = 0</code> is <code>NaN</code>. An exact root of an integer is exact: <code>root(8, 3)</code> is <code>2.0E0</code></td></tr>
+<tr><td><code>arith1#abs</code></td><td><code>ABS</code></td><td>one</td></tr>
+<tr><td><code>transc1#exp</code>, <code>ln</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>arcsin</code>, <code>arccos</code>, <code>arctan</code></td><td><code>math:exp</code>, <code>log</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>asin</code>, <code>acos</code>, <code>atan</code></td><td>one</td></tr>
+<tr><td><code>transc1#log(base, x)</code></td><td>log of <code>x</code> in that base</td><td>two, <strong>the base first</strong> (OpenMath's order)</td></tr>
+<tr><td><code>nums1#pi</code>, <code>nums1#e</code></td><td><code>math:pi()</code>, the constant e</td><td>none</td></tr>
+<tr><td><code>rounding1#floor</code>, <code>ceiling</code>, <code>round</code></td><td><code>FLOOR</code>, <code>CEIL</code>, <code>ROUND</code></td><td>one</td></tr>
+<tr><td><code>rounding1#trunc</code></td><td>toward zero, the type kept</td><td>one</td></tr>
+<tr><td><code>minmax1#min</code>, <code>minmax1#max</code></td><td>the smallest, the largest</td><td>one or more, as separate arguments: <code>minmax1:max(?a, ?b, ?c)</code>. The arguments are promoted to the widest of their types; a <code>NaN</code> gives <code>NaN</code></td></tr>
+</tbody></table>
+<p>The arithmetic aliases use the exact rules above, so
+<code>arith1:plus(0.1, 0.2)</code> is the decimal <code>0.3</code>. A call with the wrong number of
+arguments is an error that names the function. An OpenMath symbol not in the
+table is an unknown function, as any other unknown IRI is. A stored expression
+tree is not evaluated: only the calls in the query are.</p>
+<pre><code class="language-sparql">PREFIX arith1: &lt;http://www.openmath.org/cd/arith1#&gt;
+PREFIX minmax1: &lt;http://www.openmath.org/cd/minmax1#&gt;
+SELECT (arith1:plus(?a, arith1:times(?b, ?c)) AS ?v) (minmax1:max(?a, ?b, ?c) AS ?top)
+WHERE { ?e :a ?a ; :b ?b ; :c ?c }
+</code></pre>
 <h2 id="warnings">Type errors and query warnings</h2>
 <p>The string functions (<code>CONTAINS</code>, <code>STRSTARTS</code>, <code>STRENDS</code>, <code>STRBEFORE</code>,
 <code>STRAFTER</code>, <code>REGEX</code>, <code>REPLACE</code>, <code>STRLEN</code>, <code>UCASE</code>, <code>LCASE</code>, <code>SUBSTR</code>, <code>CONCAT</code>,
@@ -1364,6 +1738,7 @@ as Oxigraph and Jena do, so these queries return no rows:</p>
 <tr><td><code>FILTER(?year &gt; 2000)</code>, <code>?year</code> the string <code>"2001"</code></td><td>0</td><td><code>&lt;</code> is not defined between a string and a number (§17.3): <code>xsd:integer(?year) &gt; 2000</code></td></tr>
 <tr><td><code>FILTER(?year = 2001)</code>, <code>?year</code> the string <code>"2001"</code></td><td>0</td><td>not an error: a string never equals a number, so <code>=</code> is false. Reported as a hint</td></tr>
 <tr><td><code>BIND(?n / 0 AS ?r)</code></td><td>1, <code>?r</code> unbound</td><td>division by zero is an error</td></tr>
+<tr><td><code>BIND(?a * ?b AS ?r)</code>, the product beyond 128 bits</td><td>1, <code>?r</code> unbound</td><td>an integer result outside the 128-bit range is an error, not a wrapped number; see <a href="#arithmetic">Numbers</a></td></tr>
 <tr><td><code>OPTIONAL { ?s ex:age ?a } FILTER(?a &gt; 18)</code></td><td>rows without an age dropped</td><td>a comparison (or <code>IN</code>) with an unbound operand is an error</td></tr>
 <tr><td><code>FILTER(LANG(?s) = "en")</code>, <code>?s</code> an IRI</td><td>0</td><td><code>LANG</code> / <code>DATATYPE</code> take a literal</td></tr>
 <tr><td><code>BIND(STRDT(?label, xsd:token) AS ?t)</code>, <code>?label</code> is <code>@en</code></td><td>1, <code>?t</code> unbound</td><td><code>STRDT</code> / <code>STRLANG</code> need a simple literal: <code>STRDT(STR(?label), …)</code>; <code>STRDT</code>'s datatype must be an IRI</td></tr>
@@ -1428,7 +1803,7 @@ standard SPARQL result document: <code>Rete-Warnings</code> holds the same JSON 
 (non-ASCII escaped as <code>\uXXXX</code>, as a header value must be), and
 <code>Rete-Warning-Count</code> the total. Both are left out when there is nothing to
 report. Browsers can read them (<code>Access-Control-Expose-Headers</code>). See
-<a href="cli.html#rete-serve-file---bind-addr---token-t---journal-path---union-default-graph"><code>rete serve</code></a>.</li>
+<a href="cli.html#rete-serve-file---bind-addr---token-t---journal-path---union-default-graph---quoted-triple-syntax-rdf12rdf-star"><code>rete serve</code></a>.</li>
 </ul>
 <p>A function rete doesn't know is never silently false. An unknown name
 (<code>NOSUCHFN(?x)</code>) is a parse error, and an extension-function IRI that rete
@@ -1438,8 +1813,8 @@ doesn't implement (e.g. <code>&lt;http://ex.org/fn#match&gt;(?o)</code>) fails w
 <p>These are <strong>rejected with a clear error</strong> — never silently mis-evaluated:</p>
 <ul>
 <li><strong><code>SERVICE ?var</code></strong> — federation to a variable-bound endpoint.</li>
-<li><strong>Extension functions</strong> other than the XSD casts, GeoSPARQL <code>geof:</code> and
-<code>geo3:</code> ones — the error names the function IRI.</li>
+<li><strong>Extension functions</strong> other than the XSD casts, the <code>math:</code> functions,
+the OpenMath symbols above, GeoSPARQL <code>geof:</code> and <code>geo3:</code> ones — the error names the function IRI.</li>
 <li>Complex <code>ORDER BY</code> <strong>key expressions</strong> beyond a bare variable/constant are not
 yet evaluated for ordering.</li>
 </ul>

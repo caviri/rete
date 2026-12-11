@@ -70,10 +70,15 @@ parentPort.on("message", async ({ job, key, target, op = "query", query, reason,
     const started = Date.now();
     // The raw envelope: rows stay as the engine's term tokens, the compact
     // form the server keeps and converts a page at a time.
+    // op "gql": translate a GQL query to SPARQL here (resolving its names
+    // reads the graph's predicate list and schema), then run that.
+    const sparql = op === "gql" ? graph.gqlToSparql(query) : undefined;
     const result =
       op === "plan"
         ? { plan: graph.partitionPlan(query, variable), contentHash: graph.contentHash() }
-        : { env: graph.queryRaw(query, { reason, unionDefault, partition: keys && { var: variable, keys } }) };
+        : op === "gql"
+          ? { env: graph.queryRaw(sparql, { reason, unionDefault }), sparql }
+          : { env: graph.queryRaw(query, { reason, unionDefault, partition: keys && { var: variable, keys } }) };
     const ms = Date.now() - started;
     const after = graph.stats();
     if (after) lastStats.set(graph, after);

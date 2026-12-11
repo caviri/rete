@@ -363,12 +363,12 @@ fn decode_bodies(bodies: &[Arc<[u8]>], scol: usize) -> Vec<Option<Vec<Row4>>> {
         let mut rows = Vec::new();
         quad7::decode_tile(b, scol, &mut rows).map(|_| rows)
     };
-    #[cfg(feature = "parallel")]
+    #[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
     {
         use rayon::prelude::*;
         bodies.par_iter().map(one).collect()
     }
-    #[cfg(not(feature = "parallel"))]
+    #[cfg(not(all(feature = "parallel", not(target_arch = "wasm32"))))]
     {
         bodies.iter().map(one).collect()
     }

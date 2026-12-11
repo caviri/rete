@@ -12,6 +12,7 @@ import { icon } from './icons.js';
 import { openSectionPop, sectionState } from './viewport-ui.js';
 import { CLASS_ORDER, CLASS_STYLE, pretty, nameForms, roomName, elemName, storeyName } from './classes.js';
 import { displayCommands } from './display-panel.js';
+import { visionMenuItems } from './vision-boot.js';
 
 const NA = t('not available yet');
 const sv = () => app.svc;
@@ -31,6 +32,8 @@ function defineAll() {
     // the swimming pool, the land and the radio signals: the same panels as the phone and the hotbar open, from the Simulate menu and the palette
     { id: 'sim.pool', title: 'Swimming pool…', group: 'Simulate', enabled: () => (app.pool && app.pool.openSection ? false : t('needs the swimming pool of the services file')), run: () => app.pool.openSection() },
     { id: 'sim.land', title: 'Land and plants…', group: 'Simulate', enabled: () => (app.land && app.land.ui ? false : t('needs the land file')), run: () => openLandSection() },
+    { id: 'sim.acoustics', title: 'Acoustics…', group: 'Simulate', enabled: () => (app.acousticsUi ? false : t('needs the acoustics of the services file')), run: () => app.acousticsUi.open() },
+    { id: 'sim.gases', title: 'Gases and CO₂…', group: 'Simulate', enabled: () => (app.airUi ? false : t('needs the air model of the services file')), run: () => app.airUi.open() },
     { id: 'sim.signals', title: 'Radio signals…', group: 'Simulate', enabled: () => (app.signals && app.signals.openPanel ? false : t('the signals are not loaded yet')), run: () => app.signals.openPanel() },
     // modes and layout
     { id: 'cam.orbit', title: 'Camera: orbit', group: 'View', keys: 'O', inWalk: true, run: () => (app.mode === 'walk' ? app.walk.leave() : has('camera.setMode') ? app.camera.setMode('orbit') : undefined) },
@@ -236,10 +239,10 @@ async function downloadGraph(which) {
   try {
     const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
     const buf = await r.arrayBuffer(); download(name, 'application/octet-stream', buf);
-    app.log && app.log('info', 'user', 'Downloaded ' + name, { url, bytes: buf.byteLength });
+    app.log && app.log('info', 'user', t('Downloaded {name}', { name }), { url, bytes: buf.byteLength });
     app.notify(t('{name} saved ({kb} KB). Open it with the rete CLI or the playground.', { name, kb: Math.round(buf.byteLength / 1024) }), { ms: 5000 });
     return { name, bytes: buf.byteLength, url };
-  } catch (e) { app.notify(t('Could not download {name}: {error}', { name, error: e.message || e })); app.log && app.log('warn', 'user', 'Download failed: ' + name, { url, error: String(e.message || e) }); return null; }
+  } catch (e) { app.notify(t('Could not download {name}: {error}', { name, error: e.message || e })); app.log && app.log('warn', 'user', t('Download failed: {name}', { name }), { url, error: String(e.message || e) }); return null; }
 }
 function download(name, type, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 async function exportThermalCsv() { await app.loadThermal(); const th = app.thermal; if (!th.last()) th.run(); download(`fzk-haus-thermal-${th.last().date}.csv`, 'text/csv', th.csv()); app.notify(t('Thermal day exported')); app.log('info', 'user', t('Exported the thermal day as CSV')); }
@@ -275,6 +278,7 @@ function viewMenu() {
     rad(t('Realistic'), () => app.getColourMode() === 'realistic', () => app.setColourMode('realistic')),
     rad(t('By class'), () => app.getColourMode() === 'class', () => app.setColourMode('class')),
   ];
+  if (app.vision) items.push(...visionMenuItems());
   items.push({ heading: t('Structure colours') });
   for (const [id, l] of STRUCT_MODES) items.push(rad(l, () => has('structure.getColourMode') && app.structure.getColourMode() === id, () => app.structure.setColourMode(id), { disabled: needApi('structure.setColourMode') }));
   const numeric = defsAll().filter(d => d.variableKind === 'numeric' && d.appliesTo.kind !== 'surface');
@@ -355,6 +359,7 @@ function simulateMenu() {
   items.push({ heading: t('Year') }, ...['year.open'].filter(id => getCommand(id)).map(id => cmdItem(id)));
   items.push({ heading: t('Energy and weather') }, { label: t('Energy'), keys: 'G E', disabled: () => (app.systems && app.systems.energy ? false : t('needs the energy section of the services file')), run: () => runCommand('tab.energy') }, { label: t('Weather'), keys: 'G W', disabled: () => (app.weather ? false : t('needs the weather layer')), run: () => runCommand('tab.weather') });
   items.push({ heading: t('Pool, land and signals') }, cmdItem('sim.pool'), cmdItem('sim.land'), cmdItem('sim.signals'));
+  items.push({ heading: t('Air and sound') }, cmdItem('sim.gases'), cmdItem('sim.acoustics'));
   items.push({ heading: t('Scenarios') });
   if (app.svc) {
     const sc = app.svc.data.scenarios;

@@ -120,7 +120,8 @@ check "text-index ext = ram"  "^same$"               -- bash -c "same_content '$
 check "search --contains"     "<http://ex/w1>"       -- "$B" search "$T/text-ext.rete" --contains glucose
 check "scope: named graphs"   "<http://ex/w1/prov>"  -- bash -c "$B build '$T/text.nq' -o '$T/text-all.rete' --text-index --text-index-graphs all --memory-budget-mb 64 >/dev/null 2>&1 && $B search '$T/text-all.rete' --contains created"
 check "scope: exclude"        "covers: .*all but <http://ex/desc>" -- bash -c "$B build '$T/text.nq' -o '$T/text-ex.rete' --text-index --text-index-exclude http://ex/desc >/dev/null 2>&1 && $B search '$T/text-ex.rete' --contains modified 2>&1"
-check "scope: stats kind 11"  "some predicates only" -- "$B" stats "$T/text-ex.rete"
+check "scope: stats kind 12"  "postings with BM25 statistics" -- "$B" stats "$T/text-ex.rete"
+check "scope: stats kind 11"  "some predicates only" -- bash -c "$B build '$T/text.nq' -o '$T/text-ex-legacy.rete' --text-index --text-index-legacy --text-index-exclude http://ex/desc >/dev/null 2>&1 && $B stats '$T/text-ex-legacy.rete'"
 check "scope: repyramid"      "<http://ex/w1/prov>"  -- bash -c "$B repyramid '$T/text.rete' -o '$T/text-rp.rete' --text-index --text-index-graphs all >/dev/null 2>&1 && $B search '$T/text-rp.rete' --contains created"
 check_code "scope: needs --text-index" 2 "required" -- "$B" build "$T/text.nq" -o "$T/x.rete" --text-index-exclude http://ex/desc
 
@@ -348,6 +349,14 @@ check "sparql type-error warning" "warning: CONTAINS received an IRI as argument
 # shellcheck disable=SC2016  # $0/$1/$2 belong to the inner sh -c, not this shell
 check "warning off stdout" "^0 lines$" -- sh -c 'printf "%s lines" "$("$0" sparql "$1" "$2" 2>/dev/null | grep -c warning)"' "$B" "$T/g.rete" "$WQ"
 check "sparql json warnings" '"argKind": "iri"' -- "$B" sparql "$T/g.rete" "$WQ" --json
+# Local editing: the edits live in a SQLite sidecar, queries read both, and a
+# snapshot compiles them into a new file. The base is never written.
+cp "$T/g.rete" "$T/edit.rete"
+check "local update" "2 quad change" -- "$B" local update "$T/edit.rete" "PREFIX e: <http://ex/> DELETE DATA { e:Alice e:knows e:Bob } ; INSERT DATA { e:Alice e:knows e:Carol }"
+check "local query" "Carol" -- "$B" local query "$T/edit.rete" "PREFIX e: <http://ex/> SELECT ?y WHERE { e:Alice e:knows ?y }"
+check "local base untouched" "^same$" -- bash -c "cmp -s '$T/g.rete' '$T/edit.rete' && echo same"
+check "local snapshot" "Carol" -- bash -c "$B local snapshot '$T/edit.rete' -o '$T/edited.rete' && $B sparql '$T/edited.rete' 'PREFIX e: <http://ex/> SELECT ?y WHERE { e:Alice e:knows ?y }'"
+check_code "local limit" 1 "rete local snapshot" -- env RETE_LOCAL_MAX_EDITS=1 "$B" local query "$T/edit.rete" "ASK {}"
 check "cost"       "lazy query open|summary overview" -- "$B" cost "$T/g.rete" "PREFIX e: <http://ex/> SELECT ?y WHERE { e:Alice e:knows ?y }"
 check "cost json"  '"current_engine_access": "lazy-tiles"' -- "$B" cost "$T/g.rete" "PREFIX e: <http://ex/> SELECT ?y WHERE { e:Alice e:knows ?y }" --json
 check "cost lazy open" '"lazy_query_open"' -- "$B" cost "$T/g.rete" "PREFIX e: <http://ex/> SELECT ?y WHERE { e:Alice e:knows ?y }" --json
@@ -376,6 +385,12 @@ check "cypher iri label" "http://ex/app" -- "$B" cypher "$T/deps.rete" 'MATCH (a
 check "cypher json" '"bindings"' -- "$B" cypher "$T/deps.rete" "MATCH (a:Application) RETURN a" --json
 # A query outside the subset must fail cleanly (no panic).
 check "cypher reject" "not supported|Cypher error" -- bash -c "$B cypher '$T/deps.rete' 'CREATE (a) RETURN a'; true"
+
+echo "== gql (names read from the file, translated to SPARQL) =="
+check "gql label" "http://ex/app" -- "$B" gql "$T/deps.rete" "MATCH (a:Application) RETURN a"
+check "gql reach" "http://ex/web" -- "$B" gql "$T/deps.rete" "MATCH (a)-[:DEPENDS_ON]->+(b) WHERE b = <http://ex/log4x> RETURN DISTINCT a"
+check "gql to-sparql" "<http://ex/dependsOn>" -- "$B" gql "$T/deps.rete" "MATCH (a)-[:dependsOn]->(b) RETURN b" --to-sparql
+check "gql unknown name" "no edge label named" -- bash -c "$B gql '$T/deps.rete' 'MATCH (a)-[:nope]->(b) RETURN b' 2>&1; true"
 
 echo "== federate (union across sharded files + routing) =="
 # Two shards that each independently yield complete rows for the query: shard A

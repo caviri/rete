@@ -55,6 +55,20 @@ On a main thread, either fetch the bytes yourself (small files) or run the
 graph in a worker — the pattern the playground uses. Hosts must send CORS
 headers and honor `Range` ([Hosting your .rete](hosting.md)).
 
+**Threads (opt-in).** In a Web Worker on a cross-origin-isolated page,
+`await init({ threads: "auto", threadsEngine: "/engine/rete_wasm_threads.js" })`
+loads the multi-threaded engine build, which runs grouped queries and batch
+reach on a pool of Web Workers. `engineInfo()` returns `{ engine, threads, reason }`;
+wherever the threaded engine cannot run (a main thread, no isolation, no
+`SharedArrayBuffer`, Node, a missing file) the ordinary engine runs and `reason`
+says why. The npm package does not bundle the threaded build: it needs a nightly
+Rust toolchain, which the npm publish job does not have, and the engine in `docs/`
+is built without the Unicode `REGEX` the npm engine has (so the two would answer a
+`REGEX` with `\w` or `\b` on non-ASCII text differently). Take
+`rete_wasm_threads.js`, `rete_wasm_threads_bg.wasm` and `rete_wasm_threads_worker.js`
+from the repo's `docs/` or the release assets and serve the three side by side.
+See [Parallelism in the browser](parallel-browser.md).
+
 In Node the bridge also serves the engine's **batched reads** in parallel:
 when a query needs a set of ranges at once — the dictionary terms a result
 decodes, the index tiles a join is about to probe — they are fetched
@@ -66,6 +80,12 @@ venue and year for 100 of them 19–25 s instead of 46–65 s (two runs, cold
 cache). Results are identical. To keep reads
 strictly sequential, set `globalThis.reteReadMany = null` before the first
 `open()`.
+
+## The graph as integers
+
+`g.edges()`, `g.csr()`, `g.edgeChunks()`, `g.queryEdges()` and `g.nodeTerms()` return
+`Uint32Array`s (copies, safe across wasm memory growth) with no term decoded.
+See [The graph as integers](edges.md).
 
 ## Query results
 
@@ -136,6 +156,36 @@ the graph. In the browser engine this is `query_rows_stream(query, reason,
 union_default, on_rows, wanted, every_ms)`, where `on_rows` gets each batch as
 a JSON string (the envelope of `page`, plus `total` and `"partial": true`).
 
+### Stopping a query that runs away: `limits` {#limits}
+
+```js
+import { open, BudgetExceededError } from "rete-graph";
+const g = await open("https://example.org/big.rete");
+try {
+  g.query(q, { limits: { maxFetchBytes: 256 << 20, timeoutMs: 60_000, maxRowsHeld: 5e6, maxResultRows: 1e6 } });
+} catch (e) {
+  if (!(e instanceof BudgetExceededError)) throw e;
+  console.log(e.budget, e.limit, e.reached);   // "maxFetchBytes" 268435456 301989888
+}
+```
+
+`limits` is an option of `query`, `queryRaw`, `queryRows` (with or without
+`onRows`; rows the streamed path holds count too), and of `edges`, `edgeChunks`,
+`csr`, `queryEdges` and `nodeTerms`. Each key is optional; `null` or absent is no
+limit and `0` is a limit. A query that passes one stops with a
+`BudgetExceededError`, whose message is the engine's own (`query budget exceeded:
+bytes fetched 301,989,888 > limit 268,435,456`); `budget` names the option to
+raise, and `reached` is what the engine saw when it noticed, which can pass the
+limit by one batch (it checks per batch). No part of the answer is returned, the
+graph answers the next query, and a file's cache keeps what was fetched. The
+Python spelling is `limits={"max_rows_held": …, "max_fetch_bytes": …, "timeout":
+…, "max_result_rows": …}` on the edge calls, with `timeout` in seconds. A remote
+file of up to 8 MiB is fetched whole when it is opened, so a query on it fetches
+nothing and `maxFetchBytes` cannot stop it. On the opt-in threaded engine
+(`init({ threads })`) limits and threads work together: the pool's workers share
+the query's limits, see [Parallelism in the browser](parallel-browser.md#limits-and-threads).
+See [Limits in the browser](browser.md#limits).
+
 ### Why did a FILTER return nothing? `lastWarnings()`
 
 `CONTAINS(?s, "x")` on an IRI, `STRSTARTS(?year, "15")` on an `xsd:integer`,
@@ -179,6 +229,17 @@ for (let i = 0; i < keys.length; i += 200) {
 Each chunk's rows are term tokens, as in `queryRaw`. The Claude Desktop
 extension's `partition_by` does this with checkpoints on disk.
 
+### GQL
+
+`g.gql(q)` runs a GQL read query (`MATCH … RETURN …`) and returns the same
+rows as `query()`. `gqlRows()` returns a result handle, and `gqlToSparql()`
+returns the SPARQL it becomes. Labels, edge labels and properties are looked
+up in the file by local name. See [GQL](gql.md).
+
+```js
+g.gql("MATCH (p:Person)-[:knows]->(f) RETURN p.name AS who, count(f) AS friends");
+```
+
 ### Jelly
 
 Jelly is a binary RDF format, so it goes in as bytes:
@@ -195,15 +256,18 @@ the browser engine fetches nothing. Use the CLI's `--context` for that.
 
 The CLI's `--quoted-triple-syntax` vocabulary and defaults, in both directions.
 `build(text, "ttl" | "trig", { quotedTripleSyntax })` reads Turtle/TriG
-`<< s p o >>` as a quoted triple under `"rdf-star"` (the default, as before) or
-as RDF 1.2 under `"rdf12"` (`<<( s p o )>>` triple terms, `<< … >>` reifiers,
-`{| … |}` annotations). `nquads()` / `writeNQuads()` / `toNQuads()` take
+`<< s p o >>` as RDF 1.2 under `"rdf12"` (the default since 0.8.0: `<<( s p o )>>`
+triple terms, `<< … >>` reifiers, `{| … |}` annotations) or as a quoted triple
+under `"rdf-star"`. With the option left out, text that uses `<< s p o >>` and
+has no `VERSION` directive logs a `console.warn`. `nquads()` / `writeNQuads()` / `toNQuads()` take
 `{ quotedTripleSyntax }` too, defaulting to `"rdf12"`: a quoted triple is
 written as the RDF 1.2 triple term `<<( s p o )>>`, which Oxigraph 0.5 and
 Jena 5 load, and a subject-position one (no RDF 1.2 spelling) makes the stream
 throw; `"rdf-star"` writes rete's stored `<<s p o>>`. `card().signals.quoted_triples`
 says whether a file holds any, measured from its header on read, so files built
-before the signal existed answer it too. See [Interop](interop.md).
+before the signal existed answer it too. In a query, `<< s p o >>`, `~ r` and
+`{| … |}` are SPARQL 1.2 reifiers; for a file built with `"rdf-star"` start the
+query with `VERSION "1.1"`. See [Interop](interop.md).
 
 ## Comunica (and the RDF/JS ecosystem) {#comunica-and-the-rdfjs-ecosystem}
 
@@ -217,10 +281,11 @@ const source = new ReteSource(await open(bytesOrUrl));
 // → sources: [source] in any Comunica QueryEngine
 ```
 
-Comunica also talks to rete **with zero code** through the gateway's
-SPARQL endpoints (full query pushdown — prefer it for heavy joins over big
-remote files). Both levels, the exact semantics, and the
-which-level-when table live on the dedicated page:
+For multi-join queries, the npm package `rete-graph-comunica` is a Comunica
+engine that sends every subquery on one `.rete` file to rete, so rete's own
+joins run, with no server. Comunica also talks to rete **with zero code**
+through the gateway's SPARQL endpoints. The three levels, the exact semantics,
+measurements and the which-level-when table live on the dedicated page:
 **[Comunica — rete in the RDF/JS ecosystem](comunica.md)**.
 
 ## Feature matrix
@@ -231,16 +296,19 @@ which-level-when table live on the dedicated page:
 | Lazy remote open (HTTP Range) | ✅ | Node + browser workers |
 | OWL 2 QL reasoned queries | ✅ | `query(q, {reason: true})` |
 | Union default graph | ✅ | `query(q, {unionDefault: true})` |
+| GQL read queries | ✅ | `gql()`, `gqlRows()`, `gqlToSparql()` |
 | Schema profile, prefix & text search | ✅ | clean IRIs everywhere |
 | Build from RDF text | ✅ | `build()` — uncompressed, like the playground |
 | Script-tag single-file build | ✅ | `dist/rete-graph(.min).js`, global `rete` |
 | TypeScript types | ✅ | bundled `index.d.ts` |
 | RDF/JS Source (Comunica, LDflex, GraphQL-LD) | ✅ 0.2.0 | `ReteSource` — see [Comunica](#comunica-and-the-rdfjs-ecosystem) |
+| Comunica engine with whole subqueries in rete | ✅ | npm `rete-graph-comunica` — see [Comunica](comunica.md#level-3) |
 | `SERVICE` federation | ✅* | via the engine; same worker/Node constraint |
 | Dataset Card / embedded examples | ✅ | `card()` (with `signals.quoted_triples`), `examples()` |
 | RDF 1.2 Turtle/TriG in, triple terms out | ✅ | `quotedTripleSyntax` on `build()` and the N-Quads writers |
 | Custom headers / custom readers | ⏳ | planned |
 | Builder (card, pyramid options) | ⏳ | use `build()` or the Python/CLI builders |
+| Editing a local file (SPARQL Update) | — | the SQLite sidecar of `rete local` / Python `open_local()` needs file locking, which wasm32 does not have. Send updates to a [`rete-server`](https://github.com/caviri/rete/tree/main/clients/server#updates) or `rete serve` over HTTP instead |
 
 For contributors — how the package builds its engine from the crates, the
 sync-XHR bridge, and the release procedure:

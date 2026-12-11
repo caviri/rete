@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { app } from './app.js';
 import { fmt, $ } from './shared.js';
 import { t } from './i18n.js';
+import { castVisible } from './batch.js';
 
 const group = new THREE.Group(); group.name = 'measure';
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
@@ -13,7 +14,7 @@ const vis = o => { for (; o; o = o.parent) if (!o.visible) return false; return 
 
 function pointAt(x, y) {
   const r = app.renderer.domElement.getBoundingClientRect(); mouse.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1); ray.setFromCamera(mouse, app.camera);
-  for (const h of ray.intersectObject(app.house, true)) { if (h.object.isSprite || !vis(h.object) || (h.object.userData.alpha ?? 1) <= 0.2 || h.object.parent === group) continue; return h.point.clone(); }
+  for (const h of castVisible(ray, [app.house])) { if (h.object.isSprite || !vis(h.object) || (h.object.userData.alpha ?? 1) <= 0.2 || h.object.parent === group) continue; return h.point.clone(); }
   return null;
 }
 function clear() { group.clear(); pts = []; line = null; if (label) label.hidden = true; app.requestRender(); }

@@ -535,6 +535,8 @@ const main = async () => {
   check(!(await ev(() => { const e = document.getElementById("toolbar"); return !!(e && !e.hidden && getComputedStyle(e).display !== "none"); })), "leaving first person hides the hotbar");
   check(await ev(() => window.reteBuilding.camera.fov) !== 28, "the field of view is back after leaving");
   check(errs.length === 0, "no page errors: " + errs.join(" | "));
+  // the English page is done: close it before the Spanish one opens (two whole viewers at once, about 1 GB more at the end of a 4 GB container)
+  await page.context().close();
 
   // ---- Spanish: the names and the screens are in the page language; nothing of the tools is missing
   const es =await openPage(browser, "?lang=es", { width: 1400, height: 820 });

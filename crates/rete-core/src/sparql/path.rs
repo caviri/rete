@@ -328,6 +328,10 @@ pub(super) fn eval_path(
         // Both unbound: enumerate from every node (inherently expensive).
         (PatternTerm::Var(_), PatternTerm::Var(_)) => {
             for start in 0..dict.node_count() {
+                // A term only deleted quads used (local edits) is no node.
+                if ctx.rete.node_is_dead(start) {
+                    continue;
+                }
                 for (e, n) in reach_counted(ctx, index, ast, start, &mut cache) {
                     if let Some(b) = bind_pair(ctx, subj, obj, start, e) {
                         push_n(&mut out, b, n);

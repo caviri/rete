@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.8.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -570,6 +570,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="query-and-analyze.md"><summary>Query and analyze</summary><ul class="nav-sub"><li><a href="query-and-analyze.html">Overview</a></li>
         <li><a href="graph-algorithms.html">Graph algorithms</a></li>
+        <li><a href="edges.html">The graph as integers</a></li>
         <li><a href="star-joins.html">Star joins</a></li>
         <li><a href="federation.html">Federation</a></li>
         <li><a href="reasoning.html">Reasoning</a></li>
@@ -593,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -995,7 +997,7 @@ each phase, the peak memory, and the cost of each starter query:</p>
       front end   : cli
       engine      : rete-cli 0.5.0, commit 7ec430d6d87c58a4, x86_64-unknown-linux-gnu (release); features: compression, parallel, rdf12-turtle, unicode-regex
       host        : linux x86_64
-      command     : rete build --permutations 6 --named-graphs quad --pyramid-algo types --label-index --quoted-triple-syntax rdf-star --tile-kib 64 --dict-chunk-kib 64 --zstd-level 9 --card-file solar-card.json
+      command     : rete build --permutations 6 --named-graphs quad --pyramid-algo types --label-index --quoted-triple-syntax rdf12 --tile-kib 64 --dict-chunk-kib 64 --zstd-level 9 --card-file solar-card.json
       card file   : solar-card.json (639 B, blake3 06fed5bdc91190a2…)
       writer      : zstd, 64 KiB tiles, 64 KiB dictionary chunks, zstd level 9 (sized frames)
       card top-N  : 100
@@ -1266,6 +1268,7 @@ dictionary, remaps the chunks to global ids, and builds each index with an
 external sort. The sections move from the spill into the output one by one and
 are deleted as they are copied. The <a href="cli.html#building">CLI reference</a> has the
 details. At any moment it holds a chunk or a merge buffer, not the graph.</p>
+<p>If the build is stopped (Ctrl-C, <code>docker stop</code>, a crash) it keeps its spill and exits with code 75; run the same command with <code>--resume</code> to continue from the last checkpoint, or <code>--discard-spill</code> to start over. The file written is the same as an uninterrupted build's.</p>
 <p>What the measurements show:</p>
 <ul>
 <li><strong>The file is the same.</strong> The content hash of the 9.9 M file is

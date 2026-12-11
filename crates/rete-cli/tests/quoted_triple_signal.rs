@@ -340,8 +340,8 @@ fn every_statement_query_returns_rows_on_the_file_that_carries_it() {
         .arg("sparql")
         .arg(&file)
         .arg(
-            "SELECT (COUNT(*) AS ?asserted) (COUNT(?value) AS ?qualified) WHERE { ?s \
-             <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ?o OPTIONAL { << ?s \
+            "VERSION \"1.1\" SELECT (COUNT(*) AS ?asserted) (COUNT(?value) AS ?qualified) \
+             WHERE { ?s <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ?o OPTIONAL { << ?s \
              <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ?o >> <http://ex/recordedBy> \
              ?value } }",
         )

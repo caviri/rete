@@ -73,7 +73,7 @@ function why(tool, hit, reachOk) {
   const th = hit.th, sys = th && th.system;
   if (tool === 'multi' && !(th && (th.kind === 'node' || th.kind === 'run') && /^(electrical|safety|lighting|energy)$/.test(sys))) return t('The multimeter sticks on electrical things only: a socket, switch, light, breaker or cable');
   if (tool === 'clamp' && !(th && th.kind === 'run' && /^(electrical|safety)$/.test(sys))) return t('The clamp meter sticks on a cable run only');
-  if (tool === 'water' && !(th && /water/.test(sys || ''))) return t('The water gauge sticks on a tap, valve or pipe only');
+  if (tool === 'water' && !(th && (/water/.test(sys || '') || sys === 'reservoir' || (th.d && th.d.props && th.d.props.waterSystem)))) return t('The water gauge sticks on a tap, valve or pipe only');
   if (list.length >= CAP) return t('Too many instruments: {n} is the most. Pick one up first', { n: CAP });
   if (tool === 'flash' && list.filter(p => p.tool === 'flash').length >= LAMPS) return t('Only {n} flashlights can be left on the wall', { n: LAMPS });
   return null;

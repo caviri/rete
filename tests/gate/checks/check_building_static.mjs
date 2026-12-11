@@ -76,6 +76,13 @@ const main = async () => {
     if (ph.length) fails.push("i18n: placeholders differ from the key's: " + JSON.stringify(ph.slice(0, 6)) + " (" + ph.length + ")");
     notes.i18nKeys = es.length;
   }
+  // the translation audit, its static part: every t() key has es and de, no pack disagrees with another, no user-facing literal skips t() (check_building_i18n_audit.mjs --static)
+  {
+    const r = spawnSync(process.execPath, [join(ROOT, "..", "..", "tests", "gate", "checks", "check_building_i18n_audit.mjs"), "--static"], { encoding: "utf8" });
+    let j = null; try { j = JSON.parse(r.stdout); } catch { /* not JSON */ }
+    if (r.status !== 0) fails.push("i18n audit (static): " + (j ? j.fails.join(" | ").slice(0, 700) : String(r.stderr || r.stdout).slice(0, 400)));
+    else notes.i18nAudit = j && j.notes && j.notes.orphans ? { keys: j.notes.keys } : "ok";
+  }
   // every check file parses (as a module)
   {
     const CHECKS = join(ROOT, "..", "..", "tests", "gate", "checks"), list = (await readdir(CHECKS)).filter((f) => /\.mjs$/.test(f));

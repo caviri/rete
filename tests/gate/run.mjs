@@ -1,6 +1,7 @@
 // The regression gate runner — executes inside the Playwright Docker image.
 // Usage: node run.mjs [fast] [--local] [--only=<substr>] [--deployed]
 //        node run.mjs --catalog=embedded|all [--catalog-dataset=<substr>]
+//        node run.mjs --webmcp-sweep=embedded|all [--webmcp-dataset=<substr>]
 //
 // Tiers:
 //   G0 static   — app.js/catalog.js parse, built page inline-scripts parse,
@@ -23,6 +24,8 @@ const only = (args.find((a) => a.startsWith("--only=")) || "").slice(7);
 const DEPLOYED = args.includes("--deployed");
 const CATALOG_SCOPE = (args.find((a) => a.startsWith("--catalog=")) || "").slice(10);
 const CATALOG_DATASET = (args.find((a) => a.startsWith("--catalog-dataset=")) || "").slice(18);
+const WEBMCP_SCOPE = (args.find((a) => a.startsWith("--webmcp-sweep=")) || "").slice(15);
+const WEBMCP_DATASET = (args.find((a) => a.startsWith("--webmcp-dataset=")) || "").slice(17);
 const results = [];
 // Checks this run did NOT execute, and why. They are printed in the summary
 // because `--local` used to drop the live-R2 checks without a word: pull
@@ -464,14 +467,18 @@ const G2 = [
   ["check_settings_mobile", "phone-viewport Settings (no overflow, storage, session)", 120000, false],
   ["check_copy", "clipboard: parse-error Copy-log + share button", 90000, false],
   ["check_url_param", "#url= opens an off-catalog .rete; javascript: refused", 120000, false],
-  ["check_webmcp", "WebMCP: 24 agent tools registered; datasets, queries, tabs, settings, caches and an in-page build work through them; the page follows and logs the calls", 240000, false],
+  ["check_webmcp", "WebMCP: 25 agent tools registered; datasets, queries, tabs, settings, caches and an in-page build work through them; the page follows and logs the calls", 240000, false],
   ["check_sql_mode", "SQL tab: the graph as tables in DuckDB-Wasm, the DuckDB extension's functions and answers, the sql_query tool", 300000, true],
   ["check_cypher", "Cypher tab: schema names + examples per dataset, live SPARQL, runs through the console's outputs, errors say why, deep link + History round-trip", 240000, false],
+  ["check_gql", "GQL tab: schema names + examples per dataset, live SPARQL, a count / ORDER BY / quantified edge run, a name means the same as in the Cypher tab, errors say why, deep link + History round-trip", 240000, false],
   ["check_bim_pair", "BIM pair: the corpus query panel answers, and its WebMCP tools switch project and view and query the corpus", 240000, true],
   // The FZK-Haus browser checks (tests/gate/checks/check_building_*.mjs, 38 of them with the dashboard and the depth check) do not run in CI: the runners have
   // no GPU and the checks need minutes each in software WebGL. They run locally before a PR is sent: tests/gate/run-building.sh (the list and the time limits:
   // tests/gate/building-checks.mjs). check_building_static (no browser) stays in this list.
   ["check_building_static", "FZK-Haus, no browser: every module parses as an ES module and its imports exist, es and de have the same keys and placeholders, every check parses, building.html names existing files, one data version per set", 60000, false],
+  ["check_building_fea_static", "FZK-Haus analysis sources, no browser: every equation has LaTeX, valid content MathML, a symbol for every identifier, QUDT kinds and units, labels in en/es/de and an existing implementation; materials, ontology and SHACL shapes; the tracked analysis.rete holds exactly the triples of its sources", 60000, false],
+  ["check_building_fea_solvers", "FZK-Haus FEA kernel, no browser: frames, shells, springs, sparse solver, 2D heat and the worker protocol against closed forms and independent solutions (docs/building/fea/)", 600000, false],
+  ["check_building_fea_kernel", "FZK-Haus FEA kernel, no browser: cantilever and beams, portal frame against a stiffness-method solver, patch tests, Navier plates with convergence, equilibrium and self weight, 1D wall U, 2D conduction, the worker protocol, MathML", 120000, false],
   ["check_load_modal","Load pre-modal: drop/URL/examples routes; URL route end to end; phone width", 150000, false],
   ["check_default_graph_hint", "empty-default-graph explainer (resident + carded remote); absent on ordinary files", 180000, false],
   ["check_card_examples", "the file's OWN card queries populate the examples panel (off-catalog + local + catalog supplement; deduped; zero-row kept)", 240000, false],
@@ -495,13 +502,15 @@ const G2 = [
   ["check_ontology_docs", "ReSpec-style ontology reference (classes+props+definitions) renders, incl. dblp", 150000, true],
   ["check_map_geo", "embedded GeoSPARQL → Tiles · local PMTiles fixture", 90000, false],
   ["check_service_success", "successful SERVICE join · local SPARQL JSON endpoint", 90000, false],
+  ["check_service_rete", "SERVICE <file.rete> over a lazy and an in-memory dataset, both engines · federated example = SERVICE sibling · strip + SERVICE note · chip button · every fed example has its sibling", 240000, false],
   ["check_builder", "in-browser N-Quads build → open bytes → query Alice", 90000, false],
-  ["check_builder_rdf12", "in-browser build reads RDF 1.2 Turtle + TriG (Quoted triples: RDF 1.2); RDF-star default refuses <<( by name", 150000, false],
+  ["check_builder_rdf12", "in-browser build reads RDF 1.2 Turtle + TriG (Quoted triples: RDF 1.2); RDF 1.2 is the default choice; the RDF-star choice refuses <<( by name", 150000, false],
   ["check_builder_card","in-browser build writes the file's Dataset Card (CLI-identical validation; derived profile + build record absent, not empty)", 150000, false],
   ["check_cache_mode", "whole-file cache persists across reload · zero second read", 120000, false],
   ["check_cache_url", "off-catalog URL cache: size-first consent · zero-network reload + deep link", 240000, false],
   ["check_optional_tabs", "Ask AI + Semantic/RAG initialize without model downloads", 90000, false],
   ["check_local_lazy", "a LOCAL .rete opens through the range reader (both engines) and is never read whole; small files still load whole", 900000, false],
+  ["check_query_limits", "query limits: each of the four trips on an in-memory graph and on a lazy local file (plain and Asyncify engines) as a plain message; the page answers afterwards; agent tools + Settings group honour them", 600000, false],
 ];
 async function g2(port) {
   for (const [name, label, timeout, requiresLiveR2] of G2) {
@@ -545,6 +554,31 @@ async function catalogSweep(port) {
   record("G2-catalog", `${scope} catalog examples`, ok, note);
 }
 
+// ---------- optional: every example through the page's WebMCP tools ----------
+// The curated examples AND each file's own card starter queries, run with
+// select_example as an agent runs them; see check_webmcp_sweep.mjs.
+async function webmcpSweep(port) {
+  const scope = WEBMCP_SCOPE || "embedded";
+  const timeout = scope === "all" ? 8 * 60 * 60 * 1000 : 30 * 60 * 1000;
+  const r = await runChild(
+    "node",
+    [`${ROOT}/tests/gate/checks/check_webmcp_sweep.mjs`],
+    { PGPORT: String(port), RETE_WEBMCP_SCOPE: scope, RETE_WEBMCP_DATASET: WEBMCP_DATASET },
+    timeout,
+    `${ROOT}/tests/gate`,
+    true,
+  );
+  const j = lastJson(r.out);
+  const ok = r.code === 0 && j && j.verdict === "PASS";
+  const first = j && j.failures && j.failures[0];
+  const note = ok
+    ? `${j.examples} examples across ${j.datasets} datasets in ${j.browser}, ${j.slow} slow; ${j.reportPath}`
+    : (first
+        ? `${j.failures.length} failed; first ${first.id} ${first.cls}: ${first.said}; ${j.reportPath}`
+        : r.out.slice(-240));
+  record("G2-webmcp", `${scope} examples through WebMCP`, ok, note);
+}
+
 // ---------- optional: deployed page (informational) ----------
 async function deployed() {
   const r = await runChild("node", [`${ROOT}/tests/gate/checks/check_deployed.mjs`], {}, 150000);
@@ -569,8 +603,11 @@ try {
     servers.push(browserServer.process);
     console.log(CATALOG_SCOPE
       ? "── G2 exhaustive catalog browser matrix ──"
-      : "── G2 browser matrix ──");
+      : WEBMCP_SCOPE
+        ? "── G2 every example through WebMCP ──"
+        : "── G2 browser matrix ──");
     if (CATALOG_SCOPE) await catalogSweep(browserServer.port);
+    else if (WEBMCP_SCOPE) await webmcpSweep(browserServer.port);
     else await g2(browserServer.port);
     if (DEPLOYED) { console.log("── live (informational) ──"); await deployed(); }
   }

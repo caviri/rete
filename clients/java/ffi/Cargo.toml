@@ -9,12 +9,12 @@
 [package]
 name = "rete-ffi"
 # Kept in lockstep with the engine's version (and clients/java/pom.xml).
-version = "0.7.11"
+version = "0.8.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/caviri/rete"
 homepage = "https://caviri.github.io/rete/"
-rust-version = "1.87"
+rust-version = "1.89"
 description = "C-ABI wasm bindings for querying rete graph files from a JVM (Chicory)."
 publish = false
 

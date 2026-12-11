@@ -9,6 +9,7 @@
 // Changing the language reloads the page (setLang): every module draws its text once, at start.
 // What is never translated: ids, state values used in logic, SPARQL, IRIs, WebMCP tool names and descriptions.
 import { app } from './app.js';
+import { modelText } from './names.js';
 
 export const LANGS = [['en', 'English'], ['es', 'Español'], ['de', 'Deutsch']];
 const KEY = 'reteBuilding.lang';
@@ -26,7 +27,7 @@ if (typeof document !== 'undefined') document.documentElement.lang = lang;
 
 const dict = {};
 export const missing = new Set();   // English texts asked for in another language and not found (for the check)
-const PACKS = ['shell', 'panels', 'view', 'scene', 'interact', 'energy', 'weather', 'minimap', 'features', 'tools', 'terminal', 'scenarios', 'materials', 'session', 'photos', 'year', 'signals', 'pool', 'clouds', 'roofwindow', 'facade', 'land', 'extras', 'trees', 'gas', 'conduits', 'tour', 'kit', 'air', 'acoustics'];
+const PACKS = ['shell', 'panels', 'view', 'scene', 'interact', 'energy', 'weather', 'minimap', 'features', 'tools', 'terminal', 'scenarios', 'materials', 'session', 'photos', 'year', 'signals', 'pool', 'clouds', 'roofwindow', 'facade', 'land', 'extras', 'trees', 'gas', 'conduits', 'tour', 'kit', 'basement', 'pooldrain', 'cellar', 'reservoir', 'air', 'acoustics', 'topics', 'names', 'analysis', 'wind', 'structure', 'bridges', 'equations', 'fearun', 'feamaterials', 'vision', 'brick'];
 if (lang !== 'en') {
   const mods = await Promise.all(PACKS.map(p => import(`./i18n/${p}.js`).catch(e => { console.warn('i18n: ' + p + ' did not load', e); return null; })));
   for (const m of mods) if (m && m.default && m.default[lang]) Object.assign(dict, m.default[lang]);
@@ -50,16 +51,16 @@ const SYN = {
 export function searchVariants(q) { const out = new Set([q]); for (const [a, b] of SYN[lang] || []) if (q.includes(a)) out.add(q.replace(a, b)); return [...out]; }
 export function L(x, fallback) {
   if (x == null) return fallback ?? '';
-  if (typeof x === 'string') return x;
+  if (typeof x === 'string') return modelText(x, lang);
   const o = x.labels || x;
-  return o[lang] ?? o.en ?? x.label ?? fallback ?? "";
+  return modelText(o[lang] ?? o.en ?? x.label ?? fallback ?? "", lang);   // names.js: the model's own words inside a data text come out in the language
 }
 // a display name from the data's tables: systems, nodeTypes, roles, surfaceKinds, boundaryKinds, stateValues, levels,
 // stateVariables, units, rooms, storeys, ifcClasses, houseElements
 export function dl(table, id, fallback) {
   const tb = app.systems && app.systems.i18n && app.systems.i18n[table], e = tb && tb[id];
-  if (e == null) return fallback ?? String(id ?? '');
-  return typeof e === "string" ? e : (e[lang] ?? e.en ?? fallback ?? String(id));
+  if (e == null) return modelText(fallback ?? String(id ?? ''), lang);
+  return modelText(typeof e === "string" ? e : (e[lang] ?? e.en ?? fallback ?? String(id)), lang);
 }
 
 // static markup: data-i18n (text), data-i18n-title, data-i18n-aria (aria-label), data-i18n-ph (placeholder).
@@ -85,4 +86,4 @@ export function setLang(l, url) {
   return true;
 }
 
-app.i18n = { lang, locale, LANGS, t, L, dl, has, missing, setLang, applyStatic };
+app.i18n = { lang, locale, LANGS, t, L, dl, has, missing, setLang, applyStatic, modelText };

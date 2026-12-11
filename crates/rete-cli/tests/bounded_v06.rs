@@ -534,6 +534,7 @@ fn per_graph_is_refused_by_the_bounded_build() {
 fn a_predicate_restricted_text_index_is_identical() {
     let flags = [
         "--text-index",
+        "--text-index-legacy",
         "--text-index-include",
         "http://purl.org/dc/terms/title",
     ];

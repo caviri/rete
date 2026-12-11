@@ -49,6 +49,9 @@ GUARDED = [
     "docs/engine",
     "docs/rete_wasm_async.js",
     "docs/rete_wasm_async.wasm",
+    "docs/rete_wasm_threads.js",
+    "docs/rete_wasm_threads_bg.wasm",
+    "docs/rete_wasm_threads_worker.js",
 ]
 
 # The two places build_playground.py writes the stamp into the page, and the

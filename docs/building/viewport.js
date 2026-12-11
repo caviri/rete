@@ -35,6 +35,7 @@ import * as SEC from './section.js';
 import { reset, resetText, captureDefaults, captureLayers } from './reset.js';
 import { initGround } from './ground.js';
 import { initRooms } from './rooms.js';
+import { castVisible } from './batch.js';
 import './outline.js';   // the outline of what is selected (app.outline), drawn after each pane: post() below
 import { t, fmtNum } from './i18n.js';
 
@@ -290,8 +291,9 @@ function draw3d(p, scissor) {
   else { R.setScissorTest(false); R.setViewport(0, 0, stageSize.w, stageSize.h); }
   SEC.beginPane('3d'); SEC.showHandles(true);
   const hide = app.ground && app.ground.getCutaway && app.ground.getCutaway() === 'hidden'; if (hide) cutawayHide(true);
-  R.render(app.scene, app.camera);
-  if (app.outline) app.outline.post(app.camera, scissor ? { x: r.x, y: stageSize.h - r.y - r.h, w: r.w, h: r.h } : { x: 0, y: 0, w: stageSize.w, h: stageSize.h });
+  const vis = app.vision && app.vision.render(R, app.scene, app.camera);   // a vision mode (vision.js) draws the house itself; false in Normal
+  if (!vis) R.render(app.scene, app.camera);
+  if (app.outline && !vis) app.outline.post(app.camera, scissor ? { x: r.x, y: stageSize.h - r.y - r.h, w: r.w, h: r.h } : { x: 0, y: 0, w: stageSize.w, h: stageSize.h });
   if (hide) cutawayHide(false);
   SEC.showHandles(false);
   stats.drawCalls = R.info.render.calls; stats.frameCalls += R.info.render.calls; stats.frameTris += R.info.render.triangles; stats.framePanes++;
@@ -475,7 +477,7 @@ export function pick(cx, cy, paneId) {
 }
 function pickCore() {
   let best = null;
-  for (const h of ray.intersectObject(app.house, true)) {
+  for (const h of castVisible(ray, [app.house])) {
     const o = h.object;
     if (o.isSprite || o.userData.storey != null || !deepVisible(o)) continue;
     if ((o.userData.alpha ?? 1) <= 0.2) continue;
@@ -485,7 +487,7 @@ function pickCore() {
     if (guid && app.nodeByGuid.has(guid)) { best = { id: guid, dist: h.distance, point: h.point.toArray() }; break; }
   }
   if (app.pickables && app.pickables.size) {
-    const hs = ray.intersectObjects([...app.pickables.keys()], true).filter(h => deepVisible(h.object));
+    const hs = castVisible(ray, [...app.pickables.keys()]).filter(h => deepVisible(h.object));
     if (hs.length && (!best || hs[0].distance < best.dist)) { let q = hs[0].object; while (q && !q.userData.pickId) q = q.parent; if (q) best = { id: q.userData.pickId, dist: hs[0].distance, pick: true, point: hs[0].point.toArray() }; }
   }
   return best;
@@ -563,7 +565,7 @@ function setupInput() {
     e.stopPropagation(); const d = act.down; act.pts.delete(e.pointerId);
     if (act.pts.size < 2) act.pinch = null;
     if (act.pts.size === 0) {
-      if (d && d.moved <= 4 && d.button === 0 && e.type === 'pointerup') {
+      if (d && d.moved <= 4 && d.button === 0 && e.type === 'pointerup' && !app.pickBlocked) {
         const hit = pick(e.clientX, e.clientY, act.id);
         if (hit && app.select) { try { app.select(hit.id); } catch (err) { console.warn(err.message); } }
         else if (!hit && app.clearSelection && app.selectedInfo && app.selectedInfo()) app.clearSelection();

@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.8.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -570,6 +570,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="query-and-analyze.md"><summary>Query and analyze</summary><ul class="nav-sub"><li><a href="query-and-analyze.html">Overview</a></li>
         <li><a href="graph-algorithms.html">Graph algorithms</a></li>
+        <li><a href="edges.html">The graph as integers</a></li>
         <li><a href="star-joins.html">Star joins</a></li>
         <li><a href="federation.html">Federation</a></li>
         <li><a href="reasoning.html">Reasoning</a></li>
@@ -593,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -735,6 +737,24 @@ keeps the query: <code>#dataset=scholar&amp;mode=cypher&amp;cq=MATCH (n) RETURN 
 properties are not supported, and the error message says so. See
 <a href="compatibility.html#could-it-speak-cypher-too">Could it speak Cypher too?</a> for
 the whole subset.</p>
+<h2 id="gql">Ask in GQL</h2>
+<p>The <strong>GQL</strong> tab takes <a href="gql.html">GQL</a> (ISO/IEC 39075) read queries: <code>MATCH … WHERE … RETURN … ORDER BY … LIMIT</code>, with <code>OPTIONAL MATCH</code>, <code>LET</code>, <code>FILTER</code>, counts and
+the other aggregates, repeated edges such as <code>-&gt;+</code> and <code>{1,3}</code>, and <code>UNION</code>. It
+is the Cypher tab with more language: the query is translated to SPARQL in your
+browser and runs through the same console, so the outputs, Cancel, History and
+the cost line work as for SPARQL.</p>
+<p>Names come from the dataset's schema and resolve exactly as they do in the
+Cypher tab: a label is a class, an edge label or a property is a predicate,
+matched by local name or label, ignoring case, and an unknown or ambiguous name
+is an error that lists what the dataset has. Click a name under the editor to
+insert it; any IRI works in backticks. The example chips are built from the
+schema (the biggest class, a count, a property, the busiest relationship, the
+most linked node, a reachability query, a two-step path), and each is
+translated before it is offered. The SPARQL each query becomes is under the
+editor, and <strong>Open in SPARQL console</strong> carries it over. A link keeps the query:
+<code>#dataset=scholar&amp;mode=gql&amp;gq=MATCH (n) RETURN n LIMIT 5</code>.</p>
+<p>Writes, path variables, <code>SHORTEST</code>, edge properties, <code>WITH</code>, <code>CASE</code> and
+<code>EXISTS</code> are refused by name. <a href="gql.html">GQL</a> has the full table.</p>
 <h2 id="watching-the-bytes-and-the-caches">Read the cost, then explore further</h2>
 <p>On a remote graph the result line reports
 <code>N range requests / M KB fetched / file is X MB</code>.
@@ -791,7 +811,10 @@ limits; read <a href="federation.html#in-the-playground">Federation</a>. The sou
 at once. While they do, each has a line with its state and a strip of its
 file whose marks are the parts being read, a log says what each source was
 asked and what it answered, and a <code>SELECT</code>'s merged rows appear as they
-arrive. The log stays under the result. A SPARQL endpoint
+arrive. The log stays under the result. You can also name a
+file inside the query with <code>SERVICE &lt;https://…/file.rete&gt; { … }</code>; the source chips
+have a button that inserts it, and <a href="federation.html#two-ways-the-sources-strip-or-service-in-the-query">Federation</a>
+says when each way fits. A SPARQL endpoint
 with <strong>live</strong> enabled becomes the query target and permits updates. Connected
 to <code>rete serve</code>, this lets you edit the live graph and download a snapshot;
 <code>#endpoint=&lt;url&gt;</code> opens an endpoint directly.</p>
@@ -816,6 +839,21 @@ strip's marks take the same colours, by their own bytes, and so do a
 federation's strips. The line under it says how much was fetched again, in how
 many parts and up to how many times: <em>Heat in this tab: 1.5 MB fetched again,
 in 5 parts of the file, up to 12×</em>. A reload starts the heat over.</p>
+<h3 id="limits">When a query is stopped</h3>
+<p>Settings has a <strong>Limits</strong> group, on by default: how much a query may fetch from
+the file (512 MB), how many rows one step may hold in memory (5,000,000), how
+many rows its result may have (1,000,000) and, if you set one, how long it may
+run (no limit by default).
+A query that passes one is stopped, and the result area says which, with the
+amounts and the two ways out: raise it (the <strong>Open limits</strong> button goes to
+Settings), or narrow the query with a <code>LIMIT</code> or a more selective pattern.
+Nothing of the stopped query is shown as if it were the answer, and the page
+carries on: the next query runs, the file's cache keeps what it fetched, and
+<strong>Cancel</strong> and <kbd>Esc</kbd> work as before. Empty a box for no limit on that
+one; the checkbox turns all four off. They are kept in this browser, and the
+agent tools see and change the same ones (<code>get_settings</code>, <code>set_settings</code>).
+<a href="browser.html#limits">Limits in the browser</a> says what each counts and why these
+numbers.</p>
 <h2 id="sharing">Share the answer and its settings</h2>
 <p>Press <strong>Share</strong>, or use an example chip's link button. Catalog examples and
 datasets have preview pages under <code>q/</code> and <code>d/</code> that open the corresponding
@@ -856,8 +894,9 @@ WebMCP nothing is registered and the page works as before.</p>
 <tr><td><code>run_sparql</code></td><td>the rows of a SELECT, ASK, CONSTRUCT or DESCRIBE; 50 by default, 500 at most</td></tr>
 <tr><td><code>sql_query</code></td><td>the rows of SQL over the graph's tables (the <a href="#sql">SQL tab</a>); 50 by default, 500 at most</td></tr>
 <tr><td><code>run_cypher</code></td><td>the rows of a read-only Cypher query, with the SPARQL it ran; names come from the dataset's schema</td></tr>
+<tr><td><code>run_gql</code></td><td>the rows of a <a href="gql.html">GQL</a> read query, with the SPARQL it ran; names come from the dataset's schema</td></tr>
 <tr><td><code>find_entities</code></td><td>labels that start with some letters, with their IRIs</td></tr>
-<tr><td><code>read_page</code></td><td>the text the active tab shows and its result line; in the Cypher tab also the query and the SPARQL it becomes</td></tr>
+<tr><td><code>read_page</code></td><td>the text the active tab shows and its result line; in the Cypher and GQL tabs also the query and the SPARQL it becomes</td></tr>
 <tr><td><code>describe_dataset</code></td><td>one answer about a dataset: what it is, its size and licence, its example queries by title, its largest classes</td></tr>
 <tr><td><code>get_settings</code></td><td>output view, strategy, reasoning, concurrent reads, kept byte ranges, theme</td></tr>
 <tr><td><code>get_cache</code></td><td>how much of each remote file the browser holds, and the whole files cached</td></tr>
@@ -869,7 +908,7 @@ WebMCP nothing is registered and the page works as before.</p>
 <tr><td><code>open_dataset</code></td><td>opens a catalog dataset by key, or any <code>.rete</code> by its https address</td></tr>
 <tr><td><code>show_query</code></td><td>puts a query in the editor and runs it with the output you name</td></tr>
 <tr><td><code>select_example</code></td><td>loads an example and runs it</td></tr>
-<tr><td><code>open_tab</code></td><td>switches to SPARQL, SQL, Cypher, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build</td></tr>
+<tr><td><code>open_tab</code></td><td>switches to SPARQL, SQL, Cypher, GQL, SHACL, Reach, Coherence, Provenance, Schema, Explore, Semantic or Build</td></tr>
 <tr><td><code>run_tab</code></td><td>presses Run in the active tab</td></tr>
 <tr><td><code>build_rete</code></td><td>builds a <code>.rete</code> from RDF text (N-Triples, N-Quads, Turtle, TriG, JSON-LD, RDF/XML), keeps it in this browser and opens it</td></tr>
 <tr><td><code>download_rete</code></td><td>saves the built file through the browser's download</td></tr>

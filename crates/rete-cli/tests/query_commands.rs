@@ -321,3 +321,78 @@ fn query_file_is_exclusive_and_required_and_reports_bad_files() {
         .code(1)
         .stderr(predicate::str::contains("standard input is empty"));
 }
+
+#[test]
+fn gql_resolves_names_from_the_file() {
+    let fixture = common::fixture();
+    let gql = "MATCH (a)-[:knows]->(b) RETURN a, b.name";
+    let out = common::json(
+        common::rete()
+            .arg("gql")
+            .arg(&fixture.rete)
+            .arg(gql)
+            .arg("--json"),
+    );
+    let rows = out["results"]["bindings"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{out}");
+    assert_eq!(rows[0]["a"]["value"], "http://example.test/alice");
+    assert_eq!(rows[0]["b_name"]["value"], "Bob");
+
+    common::rete()
+        .arg("gql")
+        .arg(&fixture.rete)
+        .arg(gql)
+        .arg("--to-sparql")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "?a <http://example.test/knows> ?b .",
+        ));
+
+    common::rete()
+        .arg("gql")
+        .arg(&fixture.rete)
+        .arg("MATCH (a)-[:nope]->(b) RETURN b")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("no edge label named `nope`"));
+}
+
+#[test]
+fn gql_runs_under_the_limits_and_the_syntax_flags_of_sparql() {
+    let fixture = common::fixture();
+    let gql = "MATCH (a)-[:knows]->(b) RETURN a, b";
+    // A budget stops it by name, exit 1, as it does `rete sparql`.
+    common::rete()
+        .arg("gql")
+        .arg(&fixture.rete)
+        .arg(gql)
+        .args(["--max-result-rows", "0"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains(
+            "query budget exceeded: result rows",
+        ));
+    // Under its limits, and under either reading of quoted triples, it answers.
+    for syntax in ["rdf12", "rdf-star"] {
+        common::rete()
+            .arg("gql")
+            .arg(&fixture.rete)
+            .arg(gql)
+            .args(["--max-result-rows", "10", "--quoted-triple-syntax", syntax])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("example.test/bob"));
+    }
+    // --explain is --to-sparql, and the query can come from a file.
+    let file = fixture.write("q.gql", gql);
+    common::rete()
+        .arg("gql")
+        .arg(&fixture.rete)
+        .arg("--query-file")
+        .arg(&file)
+        .arg("--explain")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("SELECT ?a ?b WHERE"));
+}

@@ -24,7 +24,40 @@ export type Quad = [Term, Term, Term, Term | null];
 /** The same, as the engine's raw N-Triples term tokens (`dump({raw: true})`). */
 export type RawQuad = [string, string, string, string | null];
 
+/**
+ * Budgets for one query. A query that passes one stops with a
+ * {@link BudgetExceededError}, never with part of its answer. Every key is
+ * optional (`null` or absent = no limit); `0` is a limit.
+ */
+export interface QueryLimits {
+  /** Most rows one intermediate relation may hold: a join's build side, a sort, a DISTINCT set, the groups of an aggregate. */
+  maxRowsHeld?: number | null;
+  /** Most bytes the query may fetch from the file over HTTP (or from a local file read lazily). */
+  maxFetchBytes?: number | null;
+  /** Most milliseconds the query may run. */
+  timeoutMs?: number | null;
+  /** Most rows in the final result. */
+  maxResultRows?: number | null;
+}
+
+/**
+ * A query stopped because it ran past one of its {@link QueryLimits}. `message`
+ * is the engine's own (the one `rete sparql` prints); `budget` names the option
+ * to raise, `limit` is what it was set to and `reached` the amount when the
+ * engine noticed (it checks per batch, so it can overshoot a little;
+ * milliseconds for `timeoutMs`).
+ */
+export class BudgetExceededError extends Error {
+  name: "BudgetExceededError";
+  budget: keyof QueryLimits;
+  limit: number;
+  reached: number;
+  constructor(message: string, detail?: { budget?: keyof QueryLimits; limit?: number; reached?: number });
+}
+
 export interface QueryOptions {
+  /** Budgets; the query stops with a {@link BudgetExceededError} past one. */
+  limits?: QueryLimits;
   /** OWL 2 QL entailment by query rewriting. */
   reason?: boolean;
   /**
@@ -191,6 +224,8 @@ export class Graph {
     opts?: {
       reason?: boolean;
       unionDefault?: boolean;
+      /** Budgets, as in {@link QueryOptions}; rows held by the streamed path count too. */
+      limits?: QueryLimits;
       /**
        * Sees the rows while the query runs: the first `rows` decoded as they
        * surface, then the growing `total` alone (`rows: []`). Never called by a
@@ -203,6 +238,37 @@ export class Graph {
       every?: number;
     },
   ): ResultRows;
+  // --- the graph as integers ---
+
+  /** How many nodes the file numbers: its own node ids are `0..nodeCount`. */
+  readonly nodeCount: number;
+  /**
+   * The edges (triples whose object is a node) as integer arrays, no term
+   * decoded. Arrays are copies out of wasm memory: valid after memory growth,
+   * transferable to a Worker.
+   */
+  edges(opts?: EdgeOptions & { withPredicate?: boolean }): EdgeSet;
+  /** The same edges in chunks of at least `chunkEdges`; iterate for `{src, dst, pred}`. */
+  edgeChunks(chunkEdges?: number, opts?: EdgeOptions & { withPredicate?: boolean }): EdgeChunks;
+  /** The graph as a CSR, from the sorted index without a comparison sort when it comes in order. */
+  csr(opts?: EdgeOptions & { direction?: "out" | "in"; simple?: boolean }): Csr;
+  /** The columns of a SELECT as node-id arrays. */
+  queryEdges(
+    query: string,
+    opts?: {
+      vars?: string | string[];
+      nulls?: "error" | "keep" | "drop";
+      ids?: "dense" | "dictionary";
+      reason?: boolean;
+      unionDefault?: boolean;
+      limits?: QueryLimits;
+    },
+  ): QueryEdges;
+  /** Terms of node ids (`null` if unknown); with `nodes`, the ids are dense. */
+  nodeTerms(ids: ArrayLike<number>, opts?: { nodes?: Uint32Array; limits?: QueryLimits }): (string | null)[];
+  /** Predicate tokens of 1-based predicate ids. */
+  predicateTerms(ids: ArrayLike<number>): (string | null)[];
+
   /**
    * Plan running `query` as chunks split by the values of `variable`, or throw
    * saying why that would change the answer (ORDER BY, an aggregate not
@@ -212,6 +278,16 @@ export class Graph {
    * `plan.dedupe`, then apply `plan.offset` / `plan.limit`.
    */
   partitionPlan(query: string, variable: string): PartitionPlan;
+  /**
+   * The SPARQL a GQL (ISO/IEC 39075) read query translates to. Bare names
+   * resolve against this file (a label to a class, an edge label or property
+   * to a predicate, by local name); an IRI in backticks is used as written.
+   */
+  gqlToSparql(query: string): string;
+  /** Run a GQL read query (`MATCH … RETURN …`): `gqlToSparql`, then `query`. */
+  gql(query: string, opts?: QueryOptions): Row[];
+  /** `gql` to a result handle, like `queryRows`. */
+  gqlRows(query: string, opts?: { reason?: boolean; unionDefault?: boolean }): ResultRows;
   prefixSearch(prefix: string, limit?: number): { label: string; subject: string }[];
   textSearch(
     words: string | string[],
@@ -273,8 +349,10 @@ export const wasm: Record<string, (...args: never[]) => unknown>;
 
 /**
  * Build a complete `.rete` file image from RDF text. `quotedTripleSyntax`
- * (default `"rdf-star"`, like `rete build`) decides what Turtle/TriG `<< … >>`
- * means; N-Triples and N-Quads ignore it. Jelly (`"jelly"`) is binary: pass
+ * (default `"rdf12"`, like `rete build`) decides what Turtle/TriG `<< … >>`
+ * means; with it left out, text that uses `<< s p o >>` and has no `VERSION`
+ * directive is read as RDF 1.2 and a warning goes to `console.warn`.
+ * N-Triples and N-Quads ignore it. Jelly (`"jelly"`) is binary: pass
  * the file's bytes. Bytes are also accepted for the text formats (UTF-8).
  */
 export function build(
@@ -282,6 +360,90 @@ export function build(
   format?: "nt" | "nq" | "ttl" | "trig" | "jelly" | "jsonld" | "yamlld",
   opts?: { quotedTripleSyntax?: QuotedTripleSyntax },
 ): Promise<Uint8Array>;
+
+/** Options for the opt-in multi-threaded engine (browser Web Worker, cross-origin isolated). */
+export interface InitOptions {
+  /** `true` / `"auto"` (up to 4 workers, never more than the cores) or a number of workers. */
+  threads?: boolean | "auto" | number;
+  /** URL of `rete_wasm_threads.js`; default the file next to this module. */
+  threadsEngine?: string | URL;
+  /** URL of `rete_wasm_threads_bg.wasm`; default next to `threadsEngine`. */
+  threadsWasm?: string | URL;
+}
+
+/**
+ * Initialize the wasm engine explicitly (open()/build() do it lazily). With
+ * `{ threads }` the multi-threaded engine is used where it can run and the
+ * single-threaded one otherwise; see {@link engineInfo} for which and why.
+ */
+export function init(
+  source?: BufferSource | WebAssembly.Module | URL | string | InitOptions | null,
+  options?: InitOptions | null,
+): Promise<void>;
+
+/** Which engine runs after `init()`, and why not the threaded one when it does not. */
+export function engineInfo(): { engine: "default" | "threads"; threads: number; reason: string };
+/** Which edges, and how the nodes are numbered. */
+export interface EdgeOptions {
+  /** Budgets, as in {@link QueryOptions}: edges buffered, edges returned, bytes fetched, time. */
+  limits?: QueryLimits;
+  /** One predicate IRI or several; default all. */
+  predicate?: string | string[];
+  /** One named graph IRI or several (merged); default the default graph. */
+  graph?: string | string[];
+  /** The default graph merged with every named graph. */
+  unionDefault?: boolean;
+  /** `"dense"` (default): nodes `0..n` with a `nodes` map; `"dictionary"`: the file's ids. */
+  ids?: "dense" | "dictionary";
+}
+export interface FetchCount {
+  bytes: number;
+  requests: number;
+}
+export interface EdgeSet {
+  src: Uint32Array;
+  dst: Uint32Array;
+  pred?: Uint32Array;
+  /** Dense: `nodes[i]` is the file's node id of dense id `i`. */
+  nodes?: Uint32Array;
+  length: number;
+  nodeCount: number;
+  ids: "dense" | "dictionary";
+  missingPredicates: string[];
+  sortedBySource: boolean;
+  fetched: FetchCount;
+}
+export interface EdgeChunks extends Iterable<{ src: Uint32Array; dst: Uint32Array; pred?: Uint32Array }> {
+  nodes?: Uint32Array;
+  nodeCount: number;
+  ids: "dense" | "dictionary";
+  missingPredicates: string[];
+  free(): void;
+}
+export interface Csr {
+  indptr: Uint32Array;
+  indices: Uint32Array;
+  nodes?: Uint32Array;
+  nodeCount: number;
+  rowsInIndexOrder: boolean;
+  direction: "out" | "in";
+  ids: "dense" | "dictionary";
+  missingPredicates: string[];
+  fetched: FetchCount;
+  transpose(): Csr;
+}
+export interface QueryEdges {
+  vars: string[];
+  columns: Uint32Array[];
+  nodes?: Uint32Array;
+  nodeCount: number;
+  queryRows: number;
+  nulls: number;
+  ids: "dense" | "dictionary";
+  fetched: FetchCount;
+}
+/** The id a null cell holds under `nulls: "keep"`. */
+export const NO_NODE: number;
 
 /** Initialize the wasm engine explicitly (open()/build() do it lazily). */
 export function init(source?: BufferSource | WebAssembly.Module | URL | string | null): Promise<void>;

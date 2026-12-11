@@ -343,8 +343,9 @@ function drawDetail(id) {
   host.innerHTML = `<div class="mt" data-view="detail" data-mat="${esc(id)}">
     <button class="btn sm ghost mt-back" type="button" data-back>${icon('chevronLeft')}${esc(t('All materials'))}</button>
     <div class="mt-top"><span id="mtBig"></span><div style="min-width:0"><h3>${esc(mname(m))}</h3><div class="mt-card tg" style="border:0;background:none;padding:0;flex-wrap:wrap;display:flex;gap:4px"><span class="mt-tag">${esc(catName(m.category))}</span><span class="mt-tag ${m.fromIfc ? 'ifc' : ''}">${esc(m.fromIfc ? t('from the IFC') : t('designed'))}</span></div>
-      <p class="note" style="margin:6px 0 0">${m.fromIfc ? esc(t('The IFC names it:') + ' ' + (m.ifcNames || []).join(', ') + (m.ifcNote && lang === 'en' ? ' — ' + m.ifcNote : '')) : esc(t('Not in the IFC: part of the designed build-up.') + (m.ifcNote && lang === 'en' ? ' ' + m.ifcNote : ''))}</p></div></div>
+      <p class="note" style="margin:6px 0 0">${m.fromIfc ? esc(t('The IFC names it:')) + ' <span data-model-name>' + esc((m.ifcNames || []).join(', ')) + '</span>' + (m.ifcNote && lang === 'en' ? '<span data-model-name>' + esc(' — ' + m.ifcNote) + '</span>' : '') : esc(t('Not in the IFC: part of the designed build-up.') + (m.ifcNote && lang === 'en' ? ' ' + m.ifcNote : ''))}</p></div></div>
     <div class="mt-sec"><h4>${esc(t('Properties'))}</h4><dl class="mt-props">${props}</dl><div class="mt-key">${['standardTypical', 'assumption', 'fromIfc'].map(k => `<span>${srcChip(k)} ${esc(t(SRC[k][1]))}</span>`).join('')}</div></div>
+    <div class="mt-sec" data-fea-slot hidden></div>
     <div class="mt-sec"><h4>${esc(t('Used in build-ups'))} <span class="badge">${used.length}</span></h4>${used.length ? `<ul class="mt-list">${used.map(b => { const ls = b.layers.filter(l => l.material === id); return `<li><button class="mt-lnk grow" type="button" data-bu="${esc(b.id)}">${esc(buName(b.id))}</button><span class="muted">${ls.map(l => t('layer {n}', { n: l.order }) + ', ' + N(l.thicknessM * 1000, 1) + ' mm').join(' · ')}</span></li>`; }).join('')}</ul>` : `<p class="note">${esc(t('Not in a build-up: it is used as a whole element.'))}</p>`}</div>
     <div class="mt-sec"><h4>${esc(t('Elements made of it'))} <span class="badge">${els.length}</span></h4>
       <div class="mt-acts"><button class="btn sm" type="button" data-show3d ${els.length ? '' : 'disabled'}>${icon('eye')}${esc(t('Show in 3D'))}</button></div>
@@ -357,6 +358,7 @@ function drawDetail(id) {
       <details><summary class="muted">${esc(t('and the elements and quantities'))}</summary>${codeBlock(sparql2)}<div class="mt-acts"><button class="btn sm" type="button" data-sparql="2">${icon('query')}${esc(t('Open in SPARQL'))}</button></div></details></div></div>`;
   $('mtBig').replaceWith(sw); sw.id = 'mtBig'; sw.dataset.big = '1';
   host._sparql = { 1: sparql, 2: sparql2 };
+  import('./fea-materials-ui.js').then(m => m.fillMaterialSlot(host.querySelector('[data-fea-slot]'), id)).catch(e => { const s = host.querySelector('[data-fea-slot]'); if (s) s.remove(); console.warn('[building] analysis properties', e && e.message); });   // the analysis properties of the material (fea-materials-ui.js), when it has an analysis class
 }
 // where the catalogue was when a material was opened, so Back puts it there and focus on that card
 const paneScroller = () => { const h = $('mtBody'); return h && (h.closest('.pane-body') || h.parentElement); };

@@ -254,7 +254,7 @@ export function initScenarioView(svc) {
   const solo = on => $('scenGrid').classList.toggle('solo', on);
   async function showResult(r) {
     const mineDoc = r.source === 'mine' ? A.get(r.id) : null, sc0 = data.scenarios.find(x => x.id === r.id) || {}, structural = r.kind === 'structure';
-    const groups = svc.byRoom(r.affected), rLabel = mineDoc ? S.docName(mineDoc) : lang === 'en' ? r.label : nameOf(sc0, r.label), rDesc = mineDoc ? S.docDesc(mineDoc) : lang === 'en' ? r.description : S.docDesc(A.get(r.id) || { description: r.description });
+    const groups = svc.byRoom(r.affected), rLabel = mineDoc ? S.docName(mineDoc) : nameOf(sc0, r.label), rDesc = mineDoc ? S.docDesc(mineDoc) : S.docDesc(A.get(r.id) || { description: r.description });
     const offNames = r.off.map(id => { const x = svc.thingFor(id), n = app.nodeByGuid.get(id); return x ? nameOf(x.d) : n ? houseName(n) : (S.thingMeta(id) || {}).label || id; });
     const verdict = (ok, yes, no) => `<span class="${ok ? 'scen-ok' : 'scen-no'}">${esc(ok ? yes : no)}</span>`;
     const o = out(), d = A.get(r.id); solo(false);

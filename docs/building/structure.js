@@ -81,6 +81,9 @@ export function structureNodeGroup(node) {
     // the data (2026-11-30) carries the boxes to draw: cut at the exterior doors, only the part below the floor across a door (node.segments). Older data: the cut is made here.
     if (Array.isArray(node.segments) && node.segments.length) geo = mergeGeometries(node.segments.map(g => new THREE.BoxGeometry(g.size[0], g.size[1], g.size[2]).translate(g.p[0], g.p[1], g.p[2])), false);
     else geo = node.type === 'perimeter-insulation' ? plinthGeometry(node, s) : null;
+    if (!geo && node.type === 'ground' && app.terrainHole && node.box) {   // the terrain pad has the stairwell of the outside cellar stair cut out (terrain-hole.js)
+      const parts = app.terrainHole.around(node.box); if (parts.length > 1 || parts[0][0] !== node.box[0] || parts[0][3] !== node.box[3]) geo = mergeGeometries(parts.map(b => new THREE.BoxGeometry(b[3] - b[0], b[4] - b[1], b[5] - b[2]).translate((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2)), false);
+    }
     if (!geo) { geo = new THREE.BoxGeometry(s[0], s[1], s[2]); geo.translate(node.p[0], node.p[1], node.p[2]); }
   }
   const mesh = new THREE.Mesh(geo, pair.live); mesh.userData.mats = pair; mesh.userData.zi = ({ 'strip-foundation': 1, 'pad-foundation': 4, 'slab-layer': 3, 'perimeter-insulation': 2 })[node.type] ?? (node.embedded ? 5 : 2);   // parts that touch get different polygon offsets (batch.js)
@@ -183,7 +186,7 @@ const cutThrough = n => {
 };
 function syncEmbedded() {
   const on = !!(svc.isXray() || svc.isolated || forceEmbedded);
-  for (const e of els.values()) { const t = thingOf(e.id); if (t) t.obj.visible = e.state !== 'removed' && (!e.embedded || on || cutThrough(t.d)); }
+  for (const e of els.values()) { const t = thingOf(e.id); if (t) t.obj.visible = e.state !== 'removed' && !(t.d.props && t.d.props.supersededBy) && (!e.embedded || on || cutThrough(t.d)); }   // supersededBy: a foundation or layer that the designed cellar replaces (data 2026-12-07) is not drawn where the cellar is
   svc.batch.changed = true; app.requestRender();
 }
 // markers over what has lost its support
@@ -274,7 +277,7 @@ export function initStructure(service, d) {
   for (const ev of ['xray', 'isolate', 'section']) app.on(ev, () => syncEmbedded());
   // names for the screen, in the current language (the API above always answers with the English of the data)
   const names = {
-    element: id => { const e = els.get(String(id)) || byGuid.get(String(id)); return e ? (lang === 'en' ? e.label : (e.guid && dl('houseElements', e.guid, '')) || L(e.labels || e.label, e.label)) : String(id); },
+    element: id => { const e = els.get(String(id)) || byGuid.get(String(id)); return e ? (e.guid && dl('houseElements', e.guid, '')) || L(e.labels || e.label, e.label) : String(id); },
     role: r => dl('roles', r, String(r)),
     legend: label => (ROLE_COL[label] ? dl('roles', label, label) : t(label)),
   };

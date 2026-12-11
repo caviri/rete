@@ -58,12 +58,14 @@ test_that("RDF 1.2 TriG is read, named graph and all", {
   expect_equal(rete_info(g)$namedGraphs, 1)
 })
 
-test_that("rdf-star stays the default, and the flag is validated", {
-  expect_error(rete_build(TTL12, "ttl"), "rdf12")
+test_that("rdf12 is the default, rdf-star the opt-out, and the flag is validated", {
+  expect_equal(rete_info(rete_open(rete_build(TTL12, "ttl")))$quads, 7)
+  expect_error(rete_build(TTL12, "ttl", quoted_triple_syntax = "rdf-star"), "rdf12")
   expect_error(rete_build(PLAIN, quoted_triple_syntax = "rdf13"))
   expect_identical(rete_build(PLAIN), rete_build(PLAIN, quoted_triple_syntax = "rdf12"))
   # The same Turtle bytes are two graphs under the two readers.
-  expect_equal(rete_info(rete_open(rete_build(TTL_STAR, "ttl")))$quads, 1)
+  expect_equal(rete_info(rete_open(rete_build(TTL_STAR, "ttl", quoted_triple_syntax = "rdf-star")))$quads, 1)
+  expect_equal(rete_info(rete_open(rete_build(TTL_STAR, "ttl")))$quads, 2)
   expect_equal(
     rete_info(rete_open(rete_build(TTL_STAR, "ttl", quoted_triple_syntax = "rdf12")))$quads,
     2

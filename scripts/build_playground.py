@@ -246,6 +246,19 @@ ASYNC_ENV_JS = """
           new DataView(wasm.memory.buffer).setBigUint64(__reteP(outPtr), BigInt(total > 0 ? total : 0), true);
           return total > 0 ? 1 : 0;
         }
+        // A fetch that fails must RESUME the wasm (with 0), not reject the driver:
+        // the suspended Rust frames hold the block cache's in-flight marks and, for
+        // a SERVICE file, the lock on the opened-files table. Abandoned, they stay
+        // held for the life of the instance, and the next read of those blocks
+        // waits for a thread that does not exist (a panic in std's no_threads
+        // Condvar/Mutex). Resumed with 0, the read returns an error (`got != total`),
+        // the frames unwind and release, and the instance is fine for the next
+        // query. The JS error is kept and thrown in place of the engine's generic
+        // one (see __reteSerial), so the message the page classifies is the real one.
+        let __reteFailure = null;
+        function __reteAwait() {
+          return __retePending.then(function (v) { return v; }, function (e) { __reteFailure = e; return 0; });
+        }
         function __reteSuspend(makePromise) {
           if (!__reteSleeping) { __retePending = makePromise(); wasm.asyncify_start_unwind(__reteAD); __reteSleeping = true; return 0; }
           wasm.asyncify_stop_rewind(); __reteSleeping = false; return __reteRes;
@@ -257,7 +270,7 @@ ASYNC_ENV_JS = """
           let r = thunk();
           while (wasm.asyncify_get_state() === 1) {
             wasm.asyncify_stop_unwind();
-            __reteRes = await __retePending;
+            __reteRes = await __reteAwait();
             wasm.asyncify_start_rewind(__reteAD);
             r = thunk();
           }
@@ -271,7 +284,10 @@ ASYNC_ENV_JS = """
         // chain: cheap, and correct by construction.
         let __reteTurn = Promise.resolve();
         function __reteSerial(fn) {
-          const run = __reteTurn.then(fn);
+          const run = __reteTurn.then(function () { __reteFailure = null; return fn(); }).then(function (v) { __reteFailure = null; return v; }, function (e) {
+            const f = __reteFailure; __reteFailure = null;
+            throw f || e;
+          });
           __reteTurn = run.then(function () {}, function () {});
           return run;
         }
@@ -290,7 +306,7 @@ ASYNC_ENV_JS = """
           let ret = call();
           while (wasm.asyncify_get_state() === 1) {
             wasm.asyncify_stop_unwind();
-            __reteRes = await __retePending;
+            __reteRes = await __reteAwait();
             wasm.asyncify_start_rewind(__reteAD);
             ret = call();
           }
@@ -299,17 +315,26 @@ ASYNC_ENV_JS = """
           try { return getStringFromWasm0(ret[0], ret[1]); }
           finally { wasm.__wbindgen_free(ret[0], ret[1], 1); }
         }
-        exports.reteQueryRemote = function (g, query, format, reasoned, unionDefault) {
+        // The query limits go in as one optional JSON string, the last argument of
+        // the three query exports (an Option<String>: pointer 0 is none). Marshalled
+        // once, like the query, and consumed by the callee.
+        function __reteLimits(limits) {
+          if (!limits) return [0, 0];
+          const ptr = passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+          return [ptr, WASM_VECTOR_LEN];
+        }
+        exports.reteQueryRemote = function (g, query, format, reasoned, unionDefault, limits) {
           return __reteSerial(function () {
             const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
             const ptr1 = passStringToWasm0(format, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len1 = WASM_VECTOR_LEN;
-            // The union-default-graph toggle routes through query_opts (reason +
-            // union as i32 flags). The plain/reasoned exports stay the proven
-            // path when the toggle is off — same marshal-once, raw-driven shape.
-            if (unionDefault) {
-              return __reteCallRaw(function () { return wasm.remotegraph_query_opts(g.__wbg_ptr, ptr0, len0, ptr1, len1, reasoned ? 1 : 0, 1); }, true);
+            const lim = __reteLimits(limits);
+            // The union-default-graph toggle, or any limit, routes through query_opts
+            // (reason + union as i32 flags). The plain/reasoned exports stay the proven
+            // path when neither is set — same marshal-once, raw-driven shape.
+            if (unionDefault || lim[0]) {
+              return __reteCallRaw(function () { return wasm.remotegraph_query_opts(g.__wbg_ptr, ptr0, len0, ptr1, len1, reasoned ? 1 : 0, unionDefault ? 1 : 0, lim[0], lim[1]); }, true);
             }
             const raw = reasoned ? wasm.remotegraph_query_reasoned : wasm.remotegraph_query;
             return __reteCallRaw(function () { return raw(g.__wbg_ptr, ptr0, len0, ptr1, len1); }, true);
@@ -320,16 +345,17 @@ ASYNC_ENV_JS = """
         // reteOpenRemote does; every page is one more raw-driven call (its
         // dictionary chunks are range reads). QueryRows.vars()/len() read no
         // file, so the generated wrappers serve them.
-        exports.reteQueryRowsRemote = function (g, query, reasoned, unionDefault) {
+        exports.reteQueryRowsRemote = function (g, query, reasoned, unionDefault, limits) {
           return __reteSerial(async function () {
             __reteStack();
             const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
-            const call = function () { return wasm.remotegraph_query_rows(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0); };
+            const lim = __reteLimits(limits);
+            const call = function () { return wasm.remotegraph_query_rows(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0, lim[0], lim[1]); };
             let ret = call();
             while (wasm.asyncify_get_state() === 1) {
               wasm.asyncify_stop_unwind();
-              __reteRes = await __retePending;
+              __reteRes = await __reteAwait();
               wasm.asyncify_start_rewind(__reteAD);
               ret = call();
             }
@@ -346,18 +372,19 @@ ASYNC_ENV_JS = """
         // query as an ordinary import call, so it runs once per batch however
         // many times the query suspends; it must not call back into the engine
         // (the worker's only posts a message).
-        exports.reteQueryRowsStreamRemote = function (g, query, reasoned, unionDefault, onRows, wanted, everyMs) {
+        exports.reteQueryRowsStreamRemote = function (g, query, reasoned, unionDefault, onRows, wanted, everyMs, limits) {
           return __reteSerial(async function () {
             __reteStack();
             const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
+            const lim = __reteLimits(limits);
             const fn = addHeapObject(onRows);
             try {
-              const call = function () { return wasm.remotegraph_query_rows_stream(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0, fn, wanted >>> 0, +everyMs || 0); };
+              const call = function () { return wasm.remotegraph_query_rows_stream(g.__wbg_ptr, ptr0, len0, reasoned ? 1 : 0, unionDefault ? 1 : 0, fn, wanted >>> 0, +everyMs || 0, lim[0], lim[1]); };
               let ret = call();
               while (wasm.asyncify_get_state() === 1) {
                 wasm.asyncify_stop_unwind();
-                __reteRes = await __retePending;
+                __reteRes = await __reteAwait();
                 wasm.asyncify_start_rewind(__reteAD);
                 ret = call();
               }
@@ -428,7 +455,7 @@ ASYNC_ENV_JS = """
           let ret = wasm.remotegraph_new(ptr0, len0);
           while (wasm.asyncify_get_state() === 1) {
             wasm.asyncify_stop_unwind();
-            __reteRes = await __retePending;
+            __reteRes = await __reteAwait();
             wasm.asyncify_start_rewind(__reteAD);
             ret = wasm.remotegraph_new(ptr0, len0);
           }

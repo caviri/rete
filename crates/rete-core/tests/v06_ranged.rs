@@ -406,7 +406,7 @@ fn text_and_quads() -> Vec<u8> {
     assemble_dataset_with_layout(
         q,
         false,
-        Some(TextIndexScope::default()),
+        Some(TextIndexScope::default().words()),
         None,
         PyramidAlgo::Louvain,
         PermSet::ALL,

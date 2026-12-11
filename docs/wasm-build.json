@@ -1,11 +1,12 @@
 {
   "schemaVersion": 1,
-  "gitCommit": "162989010e4acf561c1558f05934929c1cbb0d61",
-  "engineSource": "dc3e3c0a70f89c146c7e996466e6264ff57e6fcfe61e413dbcd57d9db58ffad5",
-  "buildStamp": "0.7.11",
+  "gitCommit": "de3d476d840a43a4df66862312950ebe481c201c",
+  "engineSource": "0bd629593549250291a1b7835c867cd21261b61eae070984d6ed7044f3e70694",
+  "buildStamp": "0.8.0",
   "toolchain": {
     "rust": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
     "nightly": "rustc 1.98.0-nightly (f46ec5218 2026-06-30)",
+    "threadsMaxMemory": 2147483648,
     "wasmPack": "wasm-pack 0.15.0",
     "wasmBindgen": "wasm-bindgen 0.2.122",
     "binaryen": "wasm-opt version 108",
@@ -14,23 +15,33 @@
   "artifacts": [
     {
       "path": "web/pkg/rete_wasm_bg.wasm",
-      "bytes": 6000048,
-      "sha256": "741b569d04b57962dbb3eab08f16aa2094ce6900afbd2d032934685df318b4a9"
+      "bytes": 7294033,
+      "sha256": "174e5eb06d6c6568982406d7c50ec9e7c3c8253d533c903e9d72b41b0b3e9b07"
     },
     {
       "path": "web/pkg-nomodules/rete_wasm_bg.wasm",
-      "bytes": 6000048,
-      "sha256": "741b569d04b57962dbb3eab08f16aa2094ce6900afbd2d032934685df318b4a9"
+      "bytes": 7294033,
+      "sha256": "174e5eb06d6c6568982406d7c50ec9e7c3c8253d533c903e9d72b41b0b3e9b07"
     },
     {
       "path": "web/pkg-nomodules-async/rete_wasm_bg.wasm",
-      "bytes": 8398055,
-      "sha256": "9d627bf9b4ed873bfe19af92fffb762ed80ed6f4935772a5ef8edb322abb72a6"
+      "bytes": 10234131,
+      "sha256": "9a0367ee9ed89f76ec85cc2479b259fef11dcaa21057c3594cd8d58e872304b2"
     },
     {
       "path": "docs/rete_wasm_async.wasm",
-      "bytes": 8398055,
-      "sha256": "9d627bf9b4ed873bfe19af92fffb762ed80ed6f4935772a5ef8edb322abb72a6"
+      "bytes": 10234131,
+      "sha256": "9a0367ee9ed89f76ec85cc2479b259fef11dcaa21057c3594cd8d58e872304b2"
+    },
+    {
+      "path": "web/pkg-threads/rete_wasm_bg.wasm",
+      "bytes": 8474341,
+      "sha256": "0c8e1ea98c598a097282f03e7eff179618a7be180b522477d268eec1b4db38c3"
+    },
+    {
+      "path": "docs/rete_wasm_threads_bg.wasm",
+      "bytes": 8474341,
+      "sha256": "0c8e1ea98c598a097282f03e7eff179618a7be180b522477d268eec1b4db38c3"
     }
   ]
 }

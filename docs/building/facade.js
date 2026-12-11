@@ -14,8 +14,9 @@
 //   shutters         louvred shutters on every rectangular window (all on the ground floor), as high as the opening: two stacks, each closing over half of it, of n
 //                    leaves of one width that fold flat onto each other beside the window (1 leaf, a bi-fold, a 3- or 4-leaf accordion): the smallest n that opens
 //                    against the wall on both sides, one n for all windows of a size (the 2 m windows: 4 leaves of 0.285 m, for the room beside EG-Fenster-6);
-//                    a side with no room even then gets none (info.shutterFit says which and why: EG-Fenster-8, the A/C socket on the wall); a fixture standing off
-//                    the wall (the heat pump) lets a stack pass behind it; none on the doors or the round gable windows; open by default; a click opens or closes the pair
+//                    a side with no room even then gets none (info.shutterFit says which and why; with the data of 2026-12-08 every window has both: the A/C service switch
+//                    beside EG-Fenster-8 moved below the shutters); a fixture standing off the wall (the heat pump) lets a stack pass behind it; none on the doors or the
+//                    round gable windows; open by default; a click opens or closes the pair
 //   flower boxes     under the windows that face south or west by true bearing, with geraniums and trailing plants
 //   east             the largest window-free rectangle of all the faces (computed) gets a timber trellis with a Virginia-creeper-like vine, and a bench in front of it
 //   south            a vertical declining sundial for the wall's true azimuth (hour lines from the site latitude and the wall's declination, a polar style), a timber deck in front of
@@ -463,7 +464,7 @@ export function build() {
   // Every rectangular window gets two stacks, one on each side, and each stack closes over exactly HALF the opening (with the hinge offsets): the two meet in the
   // middle and cover it. A stack is n leaves of one width (half / n) hinged in a row that fold flat onto each other beside the window when open: one leaf is a
   // plain shutter, two a bi-fold, three or four an accordion. n is the smallest that opens flat against the wall on BOTH sides of the window, and one n serves
-  // every window of the same size, so their leaves look alike. A side with no room even for n = 4 gets none: info.shutterFit lists it with what is in the way.
+  // every window of the same size, so their leaves look alike. A side with no room even for n = 4 gets none: info.shutterFit lists it with what is in the way (none with the data of 2026-12-08).
   // What stands off the wall further than the stack's depth (a heat pump on its feet) lets the stack pass behind it. Never on the doors or the round windows.
   const sh = DIM.shutter, shutters = [], NMAX = 4, TH = sh.d1 - sh.d0;
   const wins = ops.filter(o => o.kind === 'window' && !o.round).sort((a, b) => a.label.localeCompare(b.label));
@@ -797,10 +798,19 @@ function planPath(D, info, obst) {
   const xs = deck.length ? (Math.min(...deck.map(q => q.x0)) + Math.max(...deck.map(q => q.x1))) / 2 : (HB.x0 + HB.x1) / 2, hp = Math.PI / 2;
   const loop = d => {
     const S = [], line = (x0, y0, x1, y1) => S.push({ len: Math.hypot(x1 - x0, y1 - y0), at: u => [x0 + (x1 - x0) * u, y0 + (y1 - y0) * u] }), arc = (cx, cy, a0) => S.push({ len: d * hp, at: u => [cx + d * Math.cos(a0 + hp * u), cy + d * Math.sin(a0 + hp * u)] });
-    line(xs, HB.y0 - d, HB.x1, HB.y0 - d); arc(HB.x1, HB.y0, -hp); line(HB.x1 + d, HB.y0, HB.x1 + d, HB.y1); arc(HB.x1, HB.y1, 0); line(HB.x1, HB.y1 + d, HB.x0, HB.y1 + d); arc(HB.x0, HB.y1, hp);
+    line(xs, HB.y0 - d, HB.x1, HB.y0 - d);
+    if (app.terrainHole && app.land && app.land.data && app.land.data.garden && app.land.data.garden.reroute) {   // the land data 2026-12-07 routes the ring round the stairwell of the outside cellar stair: the bed follows (same line as the generator's east_line)
+      const arcA = (cx, cy, r, a0, a1) => S.push({ len: Math.abs(a1 - a0) * r, at: u => [cx + r * Math.cos(a0 + (a1 - a0) * u), cy + r * Math.sin(a0 + (a1 - a0) * u)] });
+      const R = app.terrainHole.rect, rf = 1.2 - (d - 0.9), ds = d + 0.2, yc = R[1] - ds - rf, xc = HB.x1 + Math.sqrt((d + rf) ** 2 - (yc - HB.y0) ** 2);
+      const th1 = Math.atan2(yc - HB.y0, xc - HB.x1), ph1 = Math.atan2(HB.y0 - yc, HB.x1 - xc), c2 = [HB.x1 + d + rf, R[3] + ds + rf];
+      arcA(HB.x1, HB.y0, d, -hp, th1); arcA(xc, yc, rf, ph1, hp); line(xc, R[1] - ds, R[2], R[1] - ds);
+      arcA(R[2], R[1], ds, -hp, 0); line(R[2] + ds, R[1], R[2] + ds, R[3]); arcA(R[2], R[3], ds, 0, hp);
+      line(R[2], R[3] + ds, c2[0], R[3] + ds); arcA(c2[0], c2[1], rf, -hp, -Math.PI); line(HB.x1 + d, c2[1], HB.x1 + d, HB.y1);
+    } else { arc(HB.x1, HB.y0, -hp); line(HB.x1 + d, HB.y0, HB.x1 + d, HB.y1); }
+    arc(HB.x1, HB.y1, 0); line(HB.x1, HB.y1 + d, HB.x0, HB.y1 + d); arc(HB.x0, HB.y1, hp);
     line(HB.x0 - d, HB.y1, HB.x0 - d, HB.y0); arc(HB.x0, HB.y0, Math.PI); line(HB.x0, HB.y0 - d, xs, HB.y0 - d);
     const L = S.reduce((a, q) => a + q.len, 0);
-    return { L, at: t => { t = Math.min(Math.max(t, 0), L - 1e-9); for (const q of S) { if (t <= q.len) return q.at(t / q.len); t -= q.len; } return S[S.length - 1].at(1); } };
+    return { L, segs: S, at: t => { t = Math.min(Math.max(t, 0), L - 1e-9); for (const q of S) { if (t <= q.len) return q.at(t / q.len); t -= q.len; } return S[S.length - 1].at(1); } };
   };
   const stones = [], disc = (x, y, R) => stones.every(s => Math.hypot(s.x - x, s.y - y) >= s.R + R + 0.02);
   const mk = (x, y, r, ky = 1) => {   // an irregular polygon of 5-7 sides, circumradius <= r * 1.1 (ky squeezes it along y)
@@ -860,11 +870,16 @@ function pathGeometry(plan) {
   }
   // the gravel bed in the joints: quads along the band, skipped where something stands
   const mid = plan.bed.loop(1.18), inner = plan.bed.loop(plan.bed.d0), outer = plan.bed.loop(plan.bed.d1), step = 0.4;
-  for (let t = 0; t < mid.L; t += step) {
-    const u0 = t / mid.L, u1 = Math.min(1, (t + step) / mid.L), i0 = inner.at(inner.L * u0), o0 = outer.at(outer.L * u0), i1 = inner.at(inner.L * u1), o1 = outer.at(outer.L * u1), cx = (i0[0] + o1[0]) / 2, cy = (i0[1] + o1[1]) / 2;
-    if (plan.blocked(cx, cy, 0.05)) continue;
-    const g = cG.clone().multiplyScalar(0.9 + 0.2 * ((Math.sin(t * 12.9) + 1) / 2)), Z = p => [p[0], p[1], groundAt(p[0], p[1]) + 0.004];
-    tri(Z(i0), Z(o0), Z(o1), g); tri(Z(i0), Z(o1), Z(i1), g);
+  // by segment of the loop (a line or an arc, the same list for the three offsets): a segment is cut into steps of about 0.4 m of its own, so the part of the ring that the land data
+  // 2026-12-07 reroutes round the stairwell changes the bed there and nowhere else (cut over the whole ring it moved every quad of it)
+  for (let j = 0; j < mid.segs.length; j++) {
+    const sm = mid.segs[j], si = inner.segs[j], so = outer.segs[j], nq = Math.max(1, Math.round(sm.len / step)), s0 = sm.at(0), key = s0[0] * 3.1 + s0[1] * 1.7;
+    for (let k = 0; k < nq; k++) {
+      const u0 = k / nq, u1 = (k + 1) / nq, i0 = si.at(u0), o0 = so.at(u0), i1 = si.at(u1), o1 = so.at(u1), cx = (i0[0] + o1[0]) / 2, cy = (i0[1] + o1[1]) / 2;
+      if (plan.blocked(cx, cy, 0.05)) continue;
+      const g = cG.clone().multiplyScalar(0.9 + 0.2 * ((Math.sin((key + u0 * sm.len) * 12.9) + 1) / 2)), Z = p => [p[0], p[1], groundAt(p[0], p[1]) + 0.004];
+      tri(Z(i0), Z(o0), Z(o1), g); tri(Z(i0), Z(o1), Z(i1), g);
+    }
   }
   const geo = new THREE.BufferGeometry(), n = P_.length / 3;
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P_), 3)); geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(C_), 3));

@@ -429,6 +429,7 @@ pub(crate) fn open_url_lazy(
 /// when the query's scans and probes actually touch them. A selective query
 /// reads O(touched tiles), not the whole index. (Pre-tiling v0.1 files fall
 /// back to fetching the index whole.)
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sparql_url(
     url: &str,
     query: &str,
@@ -436,15 +437,25 @@ pub(crate) fn sparql_url(
     entail: bool,
     union_default_graph: bool,
     memory_budget_mb: Option<u64>,
+    limits: rete_core::QueryLimits,
+    surface: rete_core::ingest::QuotedTripleSurface,
+    services: &super::service_http::ServiceArgs,
 ) -> anyhow::Result<()> {
     let budget = super::range_source::query_budget(memory_budget_mb);
     let (mut rete, reader) = open_url_lazy(url, budget)?;
     let total = reader.len();
-    // SERVICE blocks federate to remote SPARQL endpoints over HTTP.
-    rete.set_service_client(Box::new(super::service_http::HttpServiceClient));
+    // What the open pulled counts against `--max-fetch-mb` too: it is the command's
+    // total. A small file is fetched whole by the open (up to 8 MiB), so the query
+    // itself would read nothing from the network and no limit could ever stop it.
+    let limits = charge_open(limits, reader.bytes_read())?;
+    // SERVICE blocks federate to remote SPARQL endpoints over HTTP, or to
+    // `.rete` files (see `ServiceArgs`).
+    rete.set_service_client(services.client()?);
     let opts = rete_core::QueryOpts {
         reason: entail,
         union_default_graph,
+        limits,
+        quoted_triple_syntax: surface,
     };
     let (result, warnings) = rete_core::eval_query_with_warnings(&rete, query, opts)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -519,6 +530,29 @@ pub(crate) fn why_url(
         total
     );
     Ok(())
+}
+
+/// `limits` for a query that runs after an open that already fetched `opened`
+/// bytes: the fetch limit is what is left, and an open that went past it is the
+/// budget error, as a query that passed it would be.
+pub(crate) fn charge_open(
+    mut limits: rete_core::QueryLimits,
+    opened: u64,
+) -> anyhow::Result<rete_core::QueryLimits> {
+    if let Some(limit) = limits.max_fetch_bytes {
+        if opened > limit {
+            anyhow::bail!(
+                "{}",
+                rete_core::BudgetExceeded {
+                    budget: rete_core::Budget::FetchedBytes,
+                    limit,
+                    reached: opened,
+                }
+            );
+        }
+        limits.max_fetch_bytes = Some(limit - opened);
+    }
+    Ok(limits)
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@
 import { app } from './app.js';
 import { $, esc, shortTerm } from './shared.js';
 import { icon } from './icons.js';
-import { getEngine, resolveNode, pickOf } from './queries.js';
+import { getEngine, resolveNode, pickOf, isPick } from './queries.js';
 import { makeEditor } from './console.js';
 import { t, L, has as hasT } from './i18n.js';
 import { nf } from './queries.js';
@@ -13,11 +13,15 @@ import { nf } from './queries.js';
 let ed = null, cur = null, last = null, busy = false;
 // thrown messages stay English (agents read them); what the page shows of them is translated when there is a translation
 const tr = m => (hasT(m) ? t(m) : m);
-const exs = () => ((app.systems && app.systems.shaclExamples) || []).map(e => ({ id: e.id, label: L(e.labels), description: L(e.descriptions), shapes: e.shapes, expect: e.expect, expectedCount: e.expectedCount, expectedFocus: e.expectedFocus || [], focus: e.focus }));
+// the shapes of the analysis vocabulary (fea/shapes.ttl) are one more example, checked on the analysis store (the house, the services, the tracked analysis file and the parts of this session)
+const ANA_URL = new URL('./fea/shapes.ttl', import.meta.url).href; let anaShapes = null, anaLoading = null;
+const loadAna = () => (anaShapes != null ? Promise.resolve(anaShapes) : (anaLoading || (anaLoading = fetch(ANA_URL).then(r => { if (!r.ok) throw new Error('fea/shapes.ttl: HTTP ' + r.status); return r.text(); }).then(x => { anaShapes = x; return x; }).finally(() => { anaLoading = null; }))));
+const anaEx = () => ({ id: 'analysis-equations', label: t('Equations and analyses'), description: t('The shapes of the analysis vocabulary: every equation has a formula and every symbol a quantity kind and a unit, every result a run and a unit. Checked on the analysis store.'), shapes: anaShapes || '', shapesUrl: ANA_URL, store: 'analysis', expect: 'conforms', expectedCount: 0, expectedFocus: [], focus: null });
+const exs = () => ((app.systems && app.systems.shaclExamples) || []).map(e => ({ id: e.id, label: L(e.labels), description: L(e.descriptions), shapes: e.shapes, expect: e.expect, expectedCount: e.expectedCount, expectedFocus: e.expectedFocus || [], focus: e.focus })).concat([anaEx()]);
 const term = t => { t = String(t == null ? '' : t); return t[0] === '<' || t[0] === '"' || t.startsWith('_:') ? t : '<' + t + '>'; };
 function thingOf(t) {
   const x = term(t); const n = resolveNode(x); if (n) return { i: n.i, id: n.n };
-  const p = pickOf(x); if (p && app.svc && app.svc.has(p)) return { p, id: p };
+  const p = pickOf(x); if (p && isPick(p)) return { p, id: p };
   return null;
 }
 export const supported = async () => { try { const g = await getEngine(); return typeof g.shacl === 'function'; } catch { return false; } };
@@ -29,7 +33,9 @@ function drawList() {
 }
 export function select(id) {
   const e = exs().find(x => x.id === id); if (!e) throw new Error('No SHACL example "' + id + '". Examples: ' + exs().map(x => x.id).join(', ') + '.');
-  cur = e; ed.set(e.shapes || ''); drawList(); return e;
+  cur = e; ed.set(e.shapes || ''); drawList();
+  if (e.shapesUrl && !e.shapes) loadAna().then(x => { if (cur && cur.id === e.id && !ed.get().trim()) ed.set(x); }).catch(() => {});
+  return e;
 }
 function show(rep, ex, ms) {
   const box = $('valReport'); const rs = rep.results || [];
@@ -51,11 +57,12 @@ function show(rep, ex, ms) {
 export async function run({ id, shapes } = {}) {
   if (busy) throw new Error('A validation is running.');
   let ex = null; if (id) ex = select(id); else if (shapes != null) ed.set(shapes); else ex = cur;
+  if (ex && ex.shapesUrl && !ed.get().trim()) ed.set(await loadAna());
   const text = ed.get(); if (!text.trim()) throw new Error('Enter SHACL shapes (Turtle).');
   busy = true; $('valRun').disabled = true; $('valReport').innerHTML = '<p class="note" style="padding:8px 12px">' + esc(t('Validating…')) + '</p>';
   const t0 = performance.now(); const name = ex ? ex.id : t('custom shapes');
   try {
-    const g = await getEngine(); if (typeof g.shacl !== 'function') throw new Error('This engine build has no SHACL validation.');
+    const g = await getEngine(null, (ex && ex.store) || 'main'); if (typeof g.shacl !== 'function') throw new Error('This engine build has no SHACL validation.');
     const rep = JSON.parse(g.shacl(text, null, 'json')); const ms = Math.round(performance.now() - t0);
     last = { example: ex ? ex.id : null, conforms: !!rep.conforms, count: (rep.results || []).length, results: rep.results || [], ms, expectedCount: ex ? ex.expectedCount : null };
     show(rep, ex && ex.shapes === text ? ex : (ex ? { ...ex, shapes: text } : null), ms);

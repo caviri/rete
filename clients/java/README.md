@@ -73,8 +73,7 @@ The `query` result is the same JSON envelope the browser client returns:
 
 `build(rdf, format, quotedTripleSyntax)` reads Turtle/TriG `<< … >>` in the
 surface you name, the values of `rete build --quoted-triple-syntax`:
-`"rdf-star"` (the default, same bytes as `build(rdf, format)`) or `"rdf12"`
-(`<<( s p o )>>` triple terms, `<< s p o >>` reifiers, `{| … |}` annotations,
+`"rdf12"` (the default, same bytes as `build(rdf, format)`: `<<( s p o )>>` triple terms, `<< s p o >>` reifiers, `{| … |}` annotations,
 `"…"@lang--dir` literals). The same file is a different graph under each, so
 you choose. `format` also takes `"trig"`.
 
@@ -133,6 +132,11 @@ it, and the file descriptor with it.
 query against the **union default graph**: a pattern outside `GRAPH` matches the
 default graph and every named graph, a triple stored in several graphs counting
 once. It is not standard SPARQL, so it is off by default.
+
+`gql(gql)` (and `gql(file, gql)`) runs a GQL read query (`MATCH … RETURN …`)
+and returns the same JSON envelope as `query`. `gqlToSparql(…)` returns the
+SPARQL it becomes. Labels, edge labels and properties are looked up in the file
+by local name; see [GQL](../../docs/gql.md).
 
 Measured in this repo's Java image (`--memory=12g`, `-Xmx8g`, one fresh JVM per
 figure, peak RSS from the kernel's `VmHWM`, compiled engine):

@@ -4,32 +4,32 @@ import { app } from './app.js';
 import { pretty } from './classes.js';
 import { PREFIXES } from './shared.js';
 import { t, L, dl, has as hasT, lang, fmtNum } from './i18n.js';
+import { modelText } from './names.js';
 import { catalogue, withPrefixes, sampleSelection, IRI_BASE as CAT_IRI } from './examples.js';
 import './session-graph.js';   // app.session: the graph of what the page computes (built only when asked)
 
 // ---------- names that come from the data, in the current language ----------
-// English keeps the source text exactly as it is (the checks read it); other languages take the data's own translations
-// (`labels` on a thing, the tables of app.systems.i18n) and fall back to the English text when one is missing.
-export const nameOf = (x, fb) => (x == null ? (fb ?? '') : lang === 'en' ? (x.label ?? fb ?? '') : L(x, x.label ?? fb ?? ''));
-export const dn = (table, id, fb) => (lang === 'en' && fb != null ? fb : dl(table, id, fb));
+// Every language, English included, takes the data's own names (`labels` on a thing, the tables of app.systems.i18n) and names.js translates the model's own
+// words inside them; the model's spelling stays reachable (inspector line "Name in the model", search, terminal, WebMCP `name`).
+export const nameOf = (x, fb) => (x == null ? (fb ?? '') : L(x, x.label ?? fb ?? ''));
+export const dn = (table, id, fb) => dl(table, id, fb);
 export const houseName = n => dn(n.k === 'Space' ? 'rooms' : 'houseElements', n.n, n.l);
 export const ifcName = c => dn('ifcClasses', c, pretty(c));
 export const stateName = v => dn('stateValues', v, v);
 // state variables, their levels and values, units: the data's own `labels`, else the tables by id
-export const varName = d => (lang === 'en' ? d.label : d.labels ? L(d) : dl('stateVariables', d.id, d.label));
-export const levelName = l => (lang === 'en' ? l.label : l.labels ? L(l) : dl('levels', l.id, l.label));
-export const valueName = o => (lang === 'en' ? o.label : o.labels ? L(o) : dl('stateValues', o.value, o.label));
-export const unitName = d => (lang === 'en' ? (d.unitLabel || '') : dl('units', d.unit, d.unitLabel || ''));
+export const varName = d => (d.labels ? L(d) : dl('stateVariables', d.id, d.label));
+export const levelName = l => (l.labels ? L(l) : dl('levels', l.id, l.label));
+export const valueName = o => (o.labels ? L(o) : dl('stateValues', o.value, o.label));
+export const unitName = d => dl('units', d.unit, d.unitLabel || '');
 // the name on screen of anything that has an id: a house element or room (guid), a thing of the services layer (a device, a run, a
-// structural element). English keeps the text the code has (`fb`, else the model's own label); other languages take the data's names.
+// structural element), in the page language; `fb` is only the fallback.
 export const thingName = (id, fb) => {
   const n = app.nodeByGuid && app.nodeByGuid.get(id), th = n ? null : app.svc && app.svc.thingFor && app.svc.thingFor(id);
-  if (lang === 'en') return fb ?? (n ? n.l : th ? th.d.label : String(id ?? ''));
   return n ? houseName(n) : th ? nameOf(th.d, fb) : (fb ?? String(id ?? ''));
 };
 export const scenarioName = (id, fb) => { const s = app.systems && app.systems.scenarios && app.systems.scenarios.find(x => x.id === id); return s ? nameOf(s, fb) : (fb ?? String(id ?? '')); };
 // a free-text value of the data (a material, a note) the page has a translation for; anything else as it is
-export const textName = s => (lang !== 'en' && typeof s === 'string' && hasT(s) ? t(s) : s);
+export const textName = s => (typeof s !== 'string' ? s : lang !== 'en' && hasT(s) ? t(s) : modelText(s, lang));
 export const roomLabel = lbl => { const r = app.systems && app.systems.rooms && app.systems.rooms.find(x => x.label === lbl); return r ? nameOf(r, lbl) : lbl; };
 export const cap = s => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 // a number with the language's separators; English keeps the plain digits
@@ -108,9 +108,10 @@ export async function runEntry(e, onMsg, opts = {}) {
 let wasmMod = null, mainEngine = null, mainLoading = null, mainBytes = null, weatherEngine = null, landEngine = null, allEngine = null, allLoading = null, storeMode = 'main';
 const storeInfos = {};
 export const getStore = () => storeMode;
-export function setStore(mode) { if (!['main', 'weather', 'land', 'all', 'session', 'allsession'].includes(mode)) throw new Error('store must be main, weather, land, all, session or allsession'); if (mode === storeMode) return; storeMode = mode; app.queryStore = mode; app.emit('store', { store: mode }); }
+export function setStore(mode) { if (!['main', 'weather', 'land', 'all', 'session', 'allsession', 'analysis'].includes(mode)) throw new Error('store must be main, weather, land, all, session, allsession or analysis'); if (mode === storeMode) return; storeMode = mode; app.queryStore = mode; app.emit('store', { store: mode }); }
 export const storeInfo = mode => storeInfos[mode] || null;
-async function wasm() { if (!wasmMod) { wasmMod = await import('../engine/rete_wasm.js'); await wasmMod.default(); } return wasmMod; }
+let wasmLoading = null;   // one flight: a second caller must not get the module before its wasm is initialised
+async function wasm() { if (!wasmMod) { if (!wasmLoading) wasmLoading = (async () => { const m = await import('../engine/rete_wasm.js'); await m.default(); wasmMod = m; })(); await wasmLoading; } return wasmMod; }
 async function fetchBytes(urls) {
   for (const url of urls) { try { const r = await fetch(url); if (!r.ok) continue; return { url, bytes: new Uint8Array(await r.arrayBuffer()) }; } catch { /* try the next */ } }
   return null;
@@ -121,6 +122,7 @@ export function getEngine(onMsg, store = 'main') {
   if (store === 'all') return allGraph(onMsg);
   if (store === 'session') return sessionGraph();
   if (store === 'allsession') return allSessionGraph(onMsg);
+  if (store === 'analysis') return analysisGraph(onMsg);
   if (mainEngine) return Promise.resolve(mainEngine);
   if (mainLoading) return mainLoading;
   mainLoading = (async () => {
@@ -221,12 +223,43 @@ function allSessionGraph(onMsg, force) {
   allSessLoading.then(() => { allSessLoading = null; }, () => { allSessLoading = null; });
   return allSessLoading;
 }
+// ---- the analysis store (analysis-graph.js): the house and services graph, the tracked fea/analysis.rete (vocabulary, material table, equations) and what the
+// analyses of this session wrote (models, runs, results), in one store. Built when asked and built again when a part changed since (a second or less).
+let anaEngine = null, anaLoading = null, anaBaseText = null, anaKey = '';
+export const engineModule = () => wasm();
+export const analysisStale = () => !!anaEngine && !!app.analysis && anaKey !== app.analysis.key();
+async function analysisGraph(onMsg) {
+  if (!app.analysis) await import('./analysis-graph.js');
+  if (anaEngine && anaKey === app.analysis.key()) return anaEngine;
+  if (anaLoading) return anaLoading;
+  anaLoading = (async () => {
+    const m = await wasm(), t0 = performance.now();
+    if (!anaBaseText) {
+      const main = await getEngine(onMsg, 'main'), table = await app.analysis.table(); let text = '';
+      if (onMsg) onMsg(t('building one store from the house, the services and the analyses…'));
+      for (const g of [main, table]) { const c = g.quads(null, null, null, null); try { for (;;) { const part = c.next_nquads(50000); if (!part) break; text += part; } } finally { c.free(); } }
+      anaBaseText = text;
+    }
+    const key = app.analysis.key(), bytes = m.build_bytes(new TextEncoder().encode(anaBaseText + app.analysis.nt()), 'nq', '', ''), g = new m.Graph(bytes), old = anaEngine; anaEngine = g; anaKey = key;
+    if (old) { try { old.free(); } catch { /* gone */ } }
+    let triples = null; try { triples = JSON.parse(g.info()).quads; } catch { /* older engine */ }
+    const ms = Math.round(performance.now() - t0); storeInfos.analysis = { triples, bytes: bytes.length, ms };
+    if (app.log) app.log('info', 'data', `${t('One store built from the house, the services and the analyses')} · ${t('{n} triples', { n: triples })} · ${t('{n} bytes', { n: bytes.length })} · ${ms} ms`);
+    if (onMsg) onMsg(''); app.emit('graph', app.graphInfo);
+    return g;
+  })();
+  anaLoading.then(() => { anaLoading = null; }, () => { anaLoading = null; });
+  return anaLoading;
+}
 export const cleanTerm = t => {
   if (t == null) return ''; if (String(t)[0] === '<') return String(t).slice(1, -1);
   const m = String(t).match(/^"([\s\S]*)"(?:@[\w-]+|\^\^.*)?$/); return m ? m[1] : String(t);
 };
 // a thing of the services layer: <base + id>
 export const pickOf = t => { if (!t || String(t)[0] !== '<') return null; const b = app.systems && app.systems.base; const iri = String(t).slice(1, -1); return b && iri.startsWith(b) ? iri.slice(b.length) : null; };
+// a thing a result can name and light up: a thing of the services layer, or a room or the door of the designed cellar (basement.js)
+export const isPick = id => !!((app.svc && app.svc.has(id)) || (app.basement && app.basement.has(id)));
+export const pickKind = id => { if (app.basement && app.basement.isRoom(id)) return 'rooms'; const th = app.svc && app.svc.thingFor(id); return th && th.kind === 'run' ? 'runs' : th && th.system === 'structure' ? 'structure' : 'devices'; };
 export const resolveNode = t => {
   if (!t || String(t)[0] !== '<') return null; const iri = String(t).slice(1, -1);
   return iri.startsWith(IRI_BASE) ? app.nodeByGuid.get(iri.slice(IRI_BASE.length)) : null;
@@ -270,14 +303,14 @@ export function toResult(label, j, opts = {}) {
     const r = {}, refs = {};
     for (const v of j.vars) {
       r[v] = cleanTerm(row[v]); const nn = resolveNode(row[v]); if (nn) refs[v] = { i: nn.i };
-      const pid = pickOf(row[v]); if (pid && app.svc && app.svc.has(pid)) { r[v] = 's:' + pid; refs[v] = { p: pid }; }
+      const pid = pickOf(row[v]); if (pid && isPick(pid)) { r[v] = 's:' + pid; refs[v] = { p: pid }; }
     }
     for (const [vis, src] of Object.entries(link)) if (refs[src] && !refs[vis]) refs[vis] = refs[src];
     let first = null;
     for (const v of j.vars) {
       if (only && !only.has(v)) continue; const ref = refs[v]; if (!ref) continue; if (!first) first = ref;
       if (ref.i != null) { if (!seen.has(ref.i)) { seen.add(ref.i); idxs.push(ref.i); if (app.graph.nodes[ref.i].k === 'Space') kinds.rooms++; else kinds.elements++; } }
-      else if (!seenP.has(ref.p)) { seenP.add(ref.p); picks.push(ref.p); const th = app.svc && app.svc.thingFor(ref.p); if (th && th.kind === 'run') kinds.runs++; else if (th && th.system === 'structure') kinds.structure++; else kinds.devices++; }
+      else if (!seenP.has(ref.p)) { seenP.add(ref.p); picks.push(ref.p); kinds[pickKind(ref.p)]++; }
     }
     if (Object.keys(refs).length) r.__ref = refs;
     if (first) { if (first.i != null) r.__i = first.i; else r.__p = first.p; }
@@ -290,7 +323,7 @@ export function kindsText(r) {
   let k = r.kinds;
   if (!k) { k = { rooms: 0, elements: 0, devices: 0, runs: 0, structure: 0 };   // a result that did not come from toResult (a scenario, a validation): count what it holds
     for (const i of r.idxs || []) { const n = app.graph.nodes[i]; if (n && n.k === 'Space') k.rooms++; else k.elements++; }
-    for (const id of r.picks || []) { const th = app.svc && app.svc.thingFor(id); if (th && th.kind === 'run') k.runs++; else if (th && th.system === 'structure') k.structure++; else k.devices++; } }
+    for (const id of r.picks || []) k[pickKind(id)]++; }
   const parts = [[k.rooms, t('rooms')], [k.elements, t('house elements')], [k.devices, t('devices')], [k.runs, t('cables and pipes')], [k.structure, t('structure parts')]];
   return parts.filter(p => p[0]).map(p => p[1] + ' ' + p[0]).join(' · ');
 }

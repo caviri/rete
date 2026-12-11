@@ -18,13 +18,13 @@ members = [
 exclude = ["fuzz", "clients/python", "clients/r/src/rust", "clients/java/ffi", "clients/tauri/src-tauri", "clients/duckdb"]
 
 [workspace.package]
-version = "0.7.11"
+version = "0.8.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/caviri/rete"
 homepage = "https://caviri.github.io/rete/"
 readme = "README.md"
-rust-version = "1.87"
+rust-version = "1.89"
 
 [workspace.dependencies]
 # RDF model + SPARQL, reused rather than reinvented (see docs/SPEC.md §2).
@@ -49,6 +49,9 @@ oxttl12 = { package = "oxttl", version = "0.2", features = ["rdf-12"] }
 # code that `oxttl12` was not already pulling in.
 oxrdf12 = { package = "oxrdf", version = "0.3", features = ["rdf-12"] }
 oxrdfxml = "0.1"
+# The RDF/XML 1.2 reader (`rdf:parseType="Triple"`, `its:dir`, `rdf:version`),
+# beside the 0.1 line, the way `oxttl12` sits beside `oxttl`.
+oxrdfxml12 = { package = "oxrdfxml", version = "0.2", features = ["rdf-12"] }
 # JSON-LD 1.1 reader (`rete build` of `.jsonld`, and of YAML-LD through
 # `yaml_serde`). It builds on `oxrdf` 0.3 -- the same line `oxrdf12` names above --
 # so the quads it hands back are rendered the way the RDF 1.2 Turtle reader's are.
@@ -58,6 +61,10 @@ oxjsonld = { version = "0.2", features = ["rdf-12"] }
 # serde_yaml, which is archived.
 yaml_serde = "0.10"
 spargebra = { version = "0.3", features = ["rdf-star"] }
+# The SPARQL 1.2 grammar (reifiers `<< s p o ~ r >>`, annotations `{| |}`,
+# `LANGDIR`...), used as a front end: it reads the query and the pipeline above
+# gets the expanded text. See `sparql/sparql12.rs`.
+spargebra12 = { package = "spargebra", version = "=0.4.8", features = ["sparql-12"] }
 serde_json = "1"
 # Range reads from S3/GCS/HTTP and content hashing / compression.
 object_store = "0.11"

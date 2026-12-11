@@ -53,9 +53,17 @@ export function parameters(P, data) {
     openBelowCm: -5, closeAtCm: 0, dirtyBar: 0.9, cleanBar: 0.5, riseBarPerH: 0.02, splashCmPerH: 1 / 168,
     phRisePerDay: 0.05, redoxFallPerDay: 20, phTarget: [7.0, 7.6], redoxTarget: [650, 800], phDose: 7.3, redoxDose: 700, acidLPerPh: 60 / 7.65, chlorLPerMv: 110 / 3060,
     filtHours: E.filtrationHoursPerDay || { 5: 7, 6: 9, 7: 10, 8: 10, 9: 7 }, centreHour: (E.profile && E.profile.centreHour) || 13.5, seasonMonths: E.seasonMonths || [5, 6, 7, 8, 9],
+    airBelowCm: (data && data.poolDrain && data.poolDrain.pool && data.poolDrain.pool.skimmerAirBelowCm) ?? -12, depthS: B.depthShallowM || 1.2, depthD: B.depthDeepM || 1.6, drainedBelowCm: -30, emptyM3: 0.05,   // the basin's two depths (the floor falls from the shallow to the deep end): level <-> volume when the pool is drained (pool-drain.js)
     dosingKw: 0.06, controlKw: 0.02, lightsKw: 0.07, coverMotorKw: 0.15, coverMoveS: 60, lightsMonths: [6, 7, 8], lightsFrom: 21, lightsTo: 23, annualKwh: E.annualKwh || 1870, monthlyKwh: E.monthlyKwh || null, breakdown: E.annualBreakdownKwh || null,
   };
 }
+
+// ---------------------------------------------------------------- level and volume (pure)
+// The water left when the surface is `levelCm` against the skimmer line: the full surface down to the shallow floor, then a wedge towards the deep end (data 2026-12-05,
+// poolDrain.pool.levelVolume). Above the skimmer line the surface is the whole basin.
+export function poolVolumeAt(levelCm, p) { const h = -levelCm / 100, A = p.areaM2; if (h <= p.depthS) return p.volumeM3 - A * h; if (h >= p.depthD) return 0; return A / (p.depthD - p.depthS) * (p.depthD - h) ** 2 / 2; }
+export function poolSurfaceAt(levelCm, p) { const h = -levelCm / 100; return h <= p.depthS ? p.areaM2 : h >= p.depthD ? 0 : p.areaM2 * (p.depthD - h) / (p.depthD - p.depthS); }
+export function poolLevelFor(volM3, p) { const v = Math.max(0, volM3), vS = p.volumeM3 - p.areaM2 * p.depthS; if (v >= vS) return (v - p.volumeM3) / p.areaM2 * 100; return -(p.depthD - Math.sqrt(2 * v * (p.depthD - p.depthS) / p.areaM2)) * 100; }
 
 // ---------------------------------------------------------------- the physics (pure)
 // one step: S the state (changed in place), w the weather of the step {h (centre), T, RH, wind (10 m), cloud, ghi, precip (mm/h), elev}, dtH hours, cfg {set, av, p, season}
@@ -91,7 +99,8 @@ export function step(S, w, dtH, cfg) {
   out.rainMm = closed ? 0 : (w.precip || 0) * dtH;
   out.qRain = out.rainMm * A * RHO_C * (Ta - Tw) / dtS;   // kg per mm per m2 = 1
   let fillM3 = 0;
-  if (set.autoFill !== false || S.fillForce) {
+  if (cfg.fillLock) { S.fillOn = false; S.fillForce = false; }   // the pool is being drained on purpose (pool-drain.js): the auto-fill is locked out
+  else if (set.autoFill !== false || S.fillForce) {
     if (!S.fillOn && ((S.level < p.openBelowCm && set.autoFill !== false) || S.fillForce) && av.fill) S.fillOn = true;
     if (S.fillOn && (!av.fill || (S.level >= p.closeAtCm && !S.fillForce) || (S.fillForce && S.level >= p.closeAtCm + 1))) { S.fillOn = false; S.fillForce = false; }
   } else S.fillOn = false;
@@ -101,11 +110,15 @@ export function step(S, w, dtH, cfg) {
   const hpOk = circulating && av.heatPump && set.heatPump !== 'off' && !ice && season;
   const capKw = p.hpKw * cl(1 + 0.025 * (Ta - 15), 0.4, 1.3), cop = cl(3.2 + 0.14 * Ta, 2.5, 8), sp = set.setPoint;
   if (hpOk) { if (Tw <= sp - p.hpHyst) S.hp = true; if (Tw >= sp) S.hp = false; if (set.heatPump === 'on') S.hp = Tw < 32; } else S.hp = false;
+  // a drained pool (pool-drain.js): the surface flows follow the water surface that is left, the ground flow and the heat capacity the volume; an empty pool has no water temperature (it follows the air)
+  const drained = S.level < p.drainedBelowCm, vol = drained ? poolVolumeAt(S.level, p) : p.volumeM3, sf = drained ? poolSurfaceAt(S.level, p) / A : 1, vf = drained ? vol / p.volumeM3 : 1, empty = drained && vol <= p.emptyM3;
+  if (drained) { out.qSolar *= sf; out.qEvap *= sf; out.qConv *= sf; out.qRad *= sf; out.qRain *= sf; out.qGround *= Math.max(vf, sf * 0.3); }
+  if (empty) { out.qSolar = out.qEvap = out.qConv = out.qRad = out.qGround = out.qRain = out.qFill = 0; }
   const rest = out.qSolar + out.qFill + out.qRain - out.qEvap - out.qConv - out.qRad - out.qGround;
   if (S.hp) { const need = Math.max(0, p.capacityJK * (sp - Tw) / dtS - rest); out.qHp = Math.min(capKw * 1000, set.heatPump === 'on' ? capKw * 1000 : need); out.hpRun = out.qHp > 1; out.elHp = out.qHp / cop / 1000 * dtH; }
   out.cop = cop; out.capKw = capKw;
   const net = rest + out.qHp;
-  S.Tw = cl(Tw + net * dtS / p.capacityJK, 0, 45); out.net = net; out.dTw = S.Tw - Tw;
+  S.Tw = empty ? cl(Ta, 0, 45) : cl(Tw + net * dtS / (p.capacityJK * Math.max(vf, 0.02)), 0, 45); out.net = net; out.dTw = S.Tw - Tw; out.volumeM3 = vol;
   // the level (cm)
   const evapKg = out.qEvap / 1000 / p.latentKJ * dtS, evapMm = evapKg / A;   // kg over the surface; 1 kg per m2 = 1 mm
   out.evapMm = evapMm; out.evapKg = evapKg;
@@ -113,7 +126,8 @@ export function step(S, w, dtH, cfg) {
   if (S.bw) wasteM3 = (S.bw.phase === 'backwash' ? p.backwashM3h : p.flowM3h * 0.5) * dtH; else if (v === 'waste' && pumpRun) wasteM3 = p.flowM3h * dtH;
   out.wasteM3 = wasteM3;
   const splash = season && !closed ? p.splashCmPerH * dtH : 0;
-  S.level += (-evapMm + out.rainMm - splash * 10) / 10 + (fillM3 - wasteM3) / A * 100;
+  if (drained) S.level = poolLevelFor(vol + (-evapMm * sf + out.rainMm) / 1000 * A * sf + fillM3 - wasteM3, p);   // by volume: the surface shrinks in the wedge (evapMm is over the full surface)
+  else S.level += (-evapMm + out.rainMm - splash * 10) / 10 + (fillM3 - wasteM3) / A * 100;
   if (S.level > 6) S.level = 6;   // the skimmers overflow
   if (fillM3 > 0) S.fillTotalM3 += fillM3;
   // the filter
@@ -184,10 +198,11 @@ export function initPool(svc, data) {
     if (wcache.size > 60) wcache.clear(); wcache.set(key, d); return d;
   }
   const wxAt = (date, h) => { const d = wxDay(date); if (!d) return null; const i = cl(Math.floor(h * 2), 0, d.length - 1); return d[i]; };
-  const avail = () => ({ pump: live(ids.pump) && st(ids.pump) !== 'off', flowPath: live(ids.flow) && live('pool-mp-return'), heatPump: live(ids.hp) && st(ids.hp) !== 'off', fill: live('pool-fill-spout'), control: live('pool-control'),
+  const avail = () => ({ pump: live(ids.pump) && st(ids.pump) !== 'off' && !(S && S.level < p.airBelowCm),   /* below the skimmers (poolDrain rule-drain-pool-level) the circulation pump draws air: no filtering */ flowPath: live(ids.flow) && live('pool-mp-return'), heatPump: live(ids.hp) && st(ids.hp) !== 'off', fill: live('pool-fill-spout'), control: live('pool-control'),
     dosePh: live('pool-dosing-ph') && st('pool-dosing-ph') !== 'off', doseCl: live('pool-dosing-chlorine') && st('pool-dosing-chlorine') !== 'off', lights: live('pool-light-1') || live('pool-light-2') });
   const occupied = () => !!(app.walk && app.walk.swimming && app.walk.swimming());   // the walker is in the water (swim.js): the cover must not close over them
-  const cfgOf = () => ({ set, av: avail(), p, hold: occupied() });
+  const cfgOf = () => ({ set, av: avail(), p, hold: occupied(), fillLock: !!(app.poolDrain && app.poolDrain.fillLock && app.poolDrain.fillLock()) });
+  let keepLevel = null;   // the level a draining left (pool-drain.js shiftVolume): a new date starts from it, not from a full pool
   const wxFn = (date, h) => wxAt(date, h);
 
   // the equilibrium estimate a new date starts from: the mean air temperature of the previous days, then a few days of the model with the same settings
@@ -200,7 +215,7 @@ export function initPool(svc, data) {
     s.date = date; s.h = 0; s.today = blankToday(); s.level = 0; s.fp = p.cleanBar; s.fillTotalM3 = 0; s.ph = 7.3; s.redox = 720; s.bw = null; s.fillOn = false;
     return s;
   }
-  function reinit(date, h) { S = spinUp(date, h); S.valve = set.valve === 'backwash' ? 'filter' : set.valve; day0 = clone(S); set0 = clone(set); events = []; runTo(date, h); }
+  function reinit(date, h) { S = spinUp(date, h); if (keepLevel != null) S.level = keepLevel; S.valve = set.valve === 'backwash' ? 'filter' : set.valve; day0 = clone(S); set0 = clone(set); events = []; runTo(date, h); }
   function applyEvent(e) { if (e.kind === 'set') Object.assign(set, e.patch); else if (e.kind === 'backwash') startBackwash(); }
   function runTo(date, h) {
     if (!wxOn()) return;
@@ -319,7 +334,13 @@ export function initPool(svc, data) {
   }
 
   // ---------------------------------------------------------------- the API
-  const brief = () => S && ({ date: S.date, hour: S.h, waterC: +S.Tw.toFixed(2), levelCm: +S.level.toFixed(2), filterBar: +S.fp.toFixed(3), ph: +S.ph.toFixed(2), redoxMv: Math.round(S.redox), valve: S.valve, cover: S.cover, hpRunning: !!S.hp, filling: S.fillOn, backwash: S.bw ? { ...S.bw } : null });
+  // pool-drain.js moves water out of the basin and back: by volume, at once (the model's own steps go on from the new level; a replay of the day starts from it too)
+  function shiftVolume(dM3) {
+    if (!S) { const c = clockNow(); if (c) advanceTo(c.date, c.h); } if (!S) return null;
+    const v0 = poolVolumeAt(S.level, p), v1 = cl(v0 + dM3, 0, p.volumeM3 + 0.06 * p.areaM2), l1 = poolLevelFor(v1, p), d = l1 - S.level;
+    S.level = l1; if (day0) day0.level += d; keepLevel = l1 < -6 ? l1 : null; changed('drain'); return { volumeM3: v1, levelCm: l1, movedM3: v1 - v0 };
+  }
+  const brief = () => S && ({ date: S.date, hour: S.h, waterC: +S.Tw.toFixed(2), levelCm: +S.level.toFixed(2), volumeM3: +poolVolumeAt(S.level, p).toFixed(3), empty: poolVolumeAt(S.level, p) <= p.emptyM3, filterBar: +S.fp.toFixed(3), ph: +S.ph.toFixed(2), redoxMv: Math.round(S.redox), valve: S.valve, cover: S.cover, hpRunning: !!S.hp, filling: S.fillOn, backwash: S.bw ? { ...S.bw } : null });
   function setSettings(patch = {}) {
     if (patch.cover === 'closed' && occupied()) throw new Error(t('The cover stays open while someone is in the pool'));
     const keys = Object.keys(patch), bad = keys.filter(k => !['pump', 'heatPump', 'setPoint', 'cover', 'valve', 'autoFill', 'lights', 'season', 'fill'].includes(k));
@@ -421,10 +442,10 @@ export function initPool(svc, data) {
     P, p, svc, data, ids,
     state: () => (S ? { ...brief(), settings: { ...set }, today: { ...S.today }, fillTotalM3: S.fillTotalM3, turnovers: S.today.circH * p.flowM3h / p.volumeM3, simulated: true } : null),
     raw: () => S, settings: () => ({ ...set }), set: setSettings, backwash, day: (date, o) => simulateDay(date, o), dayCurve, year, params, energy: (date, o) => energyDay(date, o), energyDay, coverComparison, spinUp: date => { const s = spinUp(date); return { ...brief.call(null), ...s }; },
-    available: () => wxOn(), sync, step, newState, advance, filtrationHours: m => filtrationHours(p, m), compound: () => poolCompound(P), avail, wxDay,
+    available: () => wxOn(), sync, step, newState, advance, shiftVolume, volume: () => (S ? poolVolumeAt(S.level, p) : p.volumeM3), volumeAt: l => poolVolumeAt(l, p), surfaceAt: l => poolSurfaceAt(l, p), levelFor: v => poolLevelFor(v, p), filtrationHours: m => filtrationHours(p, m), compound: () => poolCompound(P), avail, wxDay,
     energyParams: () => ({ pool: ['season', 'all', 'off'] }),
     openSection: () => { if (app.shell && app.shell.openSide) app.shell.openSide('services'); app.emit('pool', { what: 'open' }); },
-    reset: () => { set = defaultSettings(p); S = null; day0 = null; events = []; sync(); changed('reset'); },
+    reset: () => { set = defaultSettings(p); S = null; day0 = null; events = []; keepLevel = null; sync(); changed('reset'); },
   };
   app.pool = model;
   // the states the pool's own rules set while a setting is on auto (the cover by the clock and the weather, the pump and the heat pump, the auto-fill valve by the level)
@@ -459,7 +480,7 @@ export function initPool(svc, data) {
   }
   if (!registerTerminal()) { app.on('ready', registerTerminal); setTimeout(registerTerminal, 500); }
   app.on('year', registerYear); app.on('ready', registerYear); setTimeout(registerYear, 0);
-  const boot = () => { provideVars(); sync(); import('./pool-view.js').then(m => m.initPoolView(model)).catch(e => console.error('[building] the pool view failed to start', e)); import('./pool-ui.js').then(m => m.initPoolUi(model)).catch(e => console.error('[building] the pool section failed to start', e)); };
+  const boot = () => { provideVars(); sync(); if (data.poolDrain) import('./pool-drain.js').then(m => m.initPoolDrain(svc, data)).catch(e => console.error('[building] the pool draining failed to start', e)); import('./pool-view.js').then(m => m.initPoolView(model)).catch(e => console.error('[building] the pool view failed to start', e)); import('./pool-ui.js').then(m => m.initPoolUi(model)).catch(e => console.error('[building] the pool section failed to start', e)); };
   if (app.statevars) boot(); else app.on('ready', boot);
   return model;
 }

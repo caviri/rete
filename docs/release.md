@@ -62,7 +62,7 @@ that happened to match.
 | `release.yml` / `checksums, SBOM, attestations, and GitHub release` | uploads the archives, WASM bundle, extensions, `SHA256SUMS` and SBOM with `--clobber`, then publishes the draft |
 | `release.yml` / `protected crates.io publishing` | runs in the `crates-io` environment (`v*` tags only, no reviewer), re-runs the `cargo audit`/`cargo deny` gate, publishes through trusted publishing, and attaches the receipt |
 | `python-client-publish.yml` | tests the binding, builds the four native wheels (`python-wheels.yml`), the two Pyodide wheels and the sdist, then publishes them to PyPI in the `pypi` environment (`v*` tags only); its `Pyodide wheels into the GitHub release` job waits (up to 20 min) for the draft, like the File Explorer builders, and uploads the two Pyodide wheels plus the legacy-tagged copy for Pyodide 0.29 |
-| `js-client-publish.yml` | builds the wasm engine, tests and packs `rete-graph`, runs `npm publish --dry-run`, then publishes that tarball with provenance in the `npm` environment (`v*` tags only) |
+| `js-client-publish.yml` | builds the wasm engine, tests and packs `rete-graph`, builds and tests `rete-graph-comunica` on that tarball and packs it, runs `npm publish --dry-run` on both, then publishes them with provenance in the `npm` environment (`v*` tags only), `rete-graph` first; `rete-graph-comunica` only once the repository variable `NPM_PUBLISH_COMUNICA` is `true` (see below) |
 | `docker-publish.yml` | builds `rete-server` (on the two Linux wheels it builds from the tagged commit; the build fails unless the image carries rete-graph X.Y.Z), `rete-cli` and `rete-dev` for amd64 and arm64, and pushes them to ghcr.io as `X.Y.Z`, `X.Y` and `latest` |
 
 None of them waits for another, except the File Explorer builders and the
@@ -262,7 +262,7 @@ hold no secrets, and every registry trusts a workflow identity instead
 |---|---|---|---|
 | crates.io | `release.yml` / `protected crates.io publishing` | `crates-io` (`v*` tags only) | `rust-lang/crates-io-auth-action` trades OIDC for a short-lived token, revoked after the job |
 | PyPI | `python-client-publish.yml` / `publish to PyPI` | `pypi` (`v*` tags only) | `uv publish --trusted-publishing always` (no attestations uploaded) |
-| npm | `js-client-publish.yml` / `publish to npm` | `npm` (`v*` tags only) | the npm CLI (≥ 11.5.1) trades OIDC for a short-lived token; `--provenance` signs the build |
+| npm | `js-client-publish.yml` / `publish to npm` (`rete-graph`, `rete-graph-comunica`) | `npm` (`v*` tags only) | the npm CLI (≥ 11.5.1) trades OIDC for a short-lived token; `--provenance` signs the build |
 
 None of the three environments has a required reviewer: the tag is the
 approval. What guards them is the tag-only deployment policy, the short-lived
@@ -277,6 +277,16 @@ the *calling* workflow's filename, which would be `release.yml`. The npm job
 publishes only the tarball the `build` job tested, and only for a pushed `v*`
 tag; a `workflow_dispatch` run is a dry run
 ([details](clients-dev.md#releasing-to-npm)).
+
+Each npm package has its own trusted-publisher entry, and npm saves one only
+for a package that exists. `rete-graph-comunica` therefore needs one setup
+before a tag can publish it: publish its first version by hand from a
+2FA-enabled login (`npm publish` of the tarball the `build` job uploads as
+`npm-tarball-comunica`), add its trusted publisher (GitHub Actions, `caviri` /
+`rete`, workflow `js-client-publish.yml`, environment `npm`), then set the
+repository variable `NPM_PUBLISH_COMUNICA` to `true`. Until then the
+workflow builds, tests and dry-runs it on every tag and skips its publish.
+This is how `rete-graph` started: 0.1.0 was published by hand.
 
 npm is phasing out granular tokens that bypass 2FA: they lost account and
 package-management actions in July 2026, and from January 2027 they can only
@@ -344,7 +354,7 @@ change in ways that require rebuilding files produced by the 0.3 line. Keep the
 RDF source you built from. The durable compatibility promise starts at 1.0.0.
 See [compatibility](compatibility.md#stable-rete-file-compatibility).
 
-The Rust crates declare Rust 1.87 as their minimum supported version. The
+The Rust crates declare Rust 1.89 as their minimum supported version. The
 public Rust, CLI, and WASM surfaces carry no semantic-versioning promise while
 the crates are 0.x; semver applies from 1.0.0 onward.
 

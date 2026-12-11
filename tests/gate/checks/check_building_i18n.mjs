@@ -63,12 +63,12 @@ const open = async (lang, saved) => {
 // queries (the buttons: they say which literal the query asks for, e.g. "Wohnen"), the graph's flow select (predicate IRIs).
 const tour = (page) => page.evaluate(async () => {
   const A = window.reteBuilding, S = A.shell, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const SKIP = ".dat, .src, code, pre, kbd, #tp-console, #tp-results, #tp-validate, #tp-scenarios, .gv-card, #tp-graph select, .scen-btn";
+  const SKIP = ".dat, .src, code, select.eq-code, pre, kbd, #tp-console, #tp-results, #tp-validate, #tp-scenarios, .gv-card, #tp-graph select, .scen-btn, [data-model-name]";   // [data-model-name]: the "Name in the model" line shows the original on purpose (check_building_names)
   const seen = new Set();
   const col = () => {
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
     while ((n = w.nextNode())) { const p = n.parentElement; if (!p || /^(SCRIPT|STYLE)$/.test(p.tagName) || p.closest(SKIP)) continue; const v = n.nodeValue.replace(/\s+/g, " ").trim(); if (v) seen.add(v); }
-    for (const el of document.querySelectorAll("[title],[aria-label],[placeholder]")) { if (el.closest(SKIP)) continue; for (const a of ["title", "aria-label", "placeholder"]) { const v = el.getAttribute(a); if (v) seen.add(v); } }
+    for (const el of document.querySelectorAll("[title],[aria-label],[placeholder]")) { if (el.closest(SKIP)) continue; for (const a of ["title", "aria-label", "placeholder"]) { const v = el.getAttribute(a); if (v && !/^(Name in the model|Nombre en el modelo|Name im Modell):/.test(v)) seen.add(v); } }
   };
   for (const [id] of S.RAIL) { S.openSide(id); await sleep(150); col(); }
   for (const [id] of S.TABS) { S.openTab(id); await sleep(id === "graph" ? 1500 : 250); col(); }

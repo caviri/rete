@@ -308,9 +308,13 @@ fn every_kind(scope: Option<&TextIndexScope>) -> Vec<u8> {
         "\"in a named graph\"".into(),
         Some("<http://ex/graph1>".into()),
     ));
+    // These tests pin the word index (kinds 6 and 11).
+    let words: Option<&'static TextIndexScope> = Some(Box::leak(Box::new(
+        scope.cloned().unwrap_or_default().words(),
+    )));
     let opts = AssembleOptions {
         with_text_index: true,
-        text_index_scope: scope,
+        text_index_scope: words,
         ..sectioned(true)
     };
     let bytes = build(q, &opts);

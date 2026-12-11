@@ -19,10 +19,13 @@ The optional Compose services add broader, slower coverage:
 docker compose run --rm gate-catalog       # Chromium: 73 queries, 11 embedded datasets
 docker compose run --rm gate-catalog-live  # Chromium: all 466 queries, 65 datasets + live R2
 docker compose run --rm gate-firefox       # the regular browser matrix in Firefox
+docker compose run --rm gate-webmcp        # every example of the embedded datasets, through WebMCP
+docker compose run --rm gate-webmcp-live   # every example of every dataset, through WebMCP + live R2 (hours)
 
 # The exhaustive live sweep can use Firefox too, or target one dataset while iterating.
 docker compose run --rm -e RETE_BROWSER=firefox gate-catalog-live
 docker compose run --rm gate node run.mjs --catalog=all --catalog-dataset=worldcup
+docker compose run --rm gate node run.mjs --webmcp-sweep=all --webmcp-dataset=geoadmin
 ```
 
 Those services run `node run.mjs` directly, so they do **not** produce the
@@ -38,6 +41,18 @@ normal G2 matrix independently covers the concurrent Asyncify reader.
 Progress streams case by case. The final machine-readable report is written to
 `tests/gate/.cache/catalog-report-<browser>-<scope>.json`; final failures also
 leave screenshots under `tests/gate/.cache/catalog-failures/`.
+
+The WebMCP sweeps run every example the way an agent does: `open_dataset`,
+`list_examples`, then `select_example` for each index, which runs it with its
+own view, reasoning flag and federation partners. That covers the starter
+queries from each file's own Dataset Card too, which only the page knows. A
+run fails on an error, a timeout, a tool error, a dataset that does not open,
+a missing result line, or a curated example that finds nothing (0 rows, 0
+features highlighted…) unless the catalog marks it `allowEmpty`. Empty card
+starter queries and answers slower than 30 s are listed, not failed.
+`skipCapture` examples are skipped unless `RETE_WEBMCP_RUN_SKIPPED=1`.
+`RETE_WEBMCP_BASE` sweeps another page, such as the deployed one. The report is
+`tests/gate/.cache/webmcp-sweep-<browser>-<scope>.{md,json}`.
 
 Requires Docker (uses the `mcr.microsoft.com/playwright:v1.49.0-jammy` image)
 and network (the lazy checks read the live R2 datasets).
@@ -173,6 +188,7 @@ which number went stale and what it is now.
 | `check_boe_reason` | remote-lazy (live R2) | reliable sync | OWL 2 QL: 0 rows off → rows on |
 | `check_map_geo` | embedded + local PMTiles | local renderer boundary | GeoSPARQL → Tiles canvas, layer, bounds |
 | `check_service_success` | embedded + local endpoint | sync | successful `SERVICE` local/remote join |
+| `check_service_rete` | remote-lazy + in-memory (local fixtures) | **both** | `SERVICE <file.rete>` joins; the federated example and its `SERVICE` sibling agree; sources added + `SERVICE`; the chip's SERVICE button |
 | `check_builder` | in-browser build | sync | N-Quads → `.rete` → named-graph Alice query |
 | `check_cache_mode` | remote-cache (local host) | sync | one full download, then reload with zero reads |
 | `check_optional_tabs` | embedded + local stubs | no WebGPU/model downloads | Ask AI + Semantic/RAG controls and copy |
@@ -232,8 +248,11 @@ you on failure and uploads its own byte-exact artifacts either way.
 
 The FZK-Haus browser checks (`checks/check_building_*.mjs`) do not run in CI: they need
 a GPU to be quick, and the runners have none. CI runs only `check_building_static`
-(no browser: modules parse, imports exist, es/de keys and placeholders match, every
+and `check_building_fea_solvers` (no browser; the first: modules parse, imports exist, es/de keys and placeholders match, every
 check parses, `building.html` names existing files, one data version per set).
+`check_building_fea_static` (no browser either) reads the Turtle sources of `docs/building/fea/` and fails on an equation without valid content MathML, a symbol per identifier, QUDT kind and unit, three languages or an existing implementation, and when the tracked `analysis.rete` does not hold the triples of its sources.
+`check_building_fea_solvers` checks the finite element kernel of the structure analysis (`docs/building/fea/`): frames, shells, springs, the sparse solver, 2D heat and the worker protocol against closed forms and independent solutions; it prints a table of computed and exact values.
+`check_building_fea_kernel` (no browser) is the shorter kernel check with the numbers of the README table "Structure (FEA)": beams and portal frame against closed forms and a stiffness-method solver, patch tests, Navier plates with convergence, equilibrium and self weight, 1D wall U, conservation and the worker protocol. The browser checks `check_building_fea` (structure), `check_building_fea_bridges`, `check_building_fea_equations` and `check_building_fea_materials` run from the UI with real input and compare the pane with SPARQL on the analysis store; each is one `--only=` name of `run-building.sh`.
 Before sending a PR that touches the building page, run all of them here and paste the
 table they print into the PR:
 

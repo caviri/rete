@@ -872,7 +872,7 @@ container by a development binary of 0.4.0, which still called itself 0.3.7:
       built at    : 2026-10-30T08:00:06Z (started 2026-10-30T07:59:14Z)
       engine      : rete-cli 0.3.7, commit 2d381e45f80170db, x86_64-unknown-linux-gnu (release); features: compression, parallel, rdf12-turtle, unicode-regex
       host        : linux x86_64
-      command     : rete build --permutations 6 --named-graphs quad --pyramid-algo louvain --label-index --quoted-triple-syntax rdf-star --tile-kib 64 --dict-chunk-kib 64 --zstd-level 9 --card-file pilot.card.json
+      command     : rete build --permutations 6 --named-graphs quad --pyramid-algo louvain --label-index --quoted-triple-syntax rdf12 --tile-kib 64 --dict-chunk-kib 64 --zstd-level 9 --card-file pilot.card.json
       card file   : pilot.card.json (15,384 B, blake3 ed6f8b49457ec535…)
       writer      : zstd, 64 KiB tiles, 64 KiB dictionary chunks, zstd level 9 (sized frames)
       card top-N  : 100
@@ -928,6 +928,14 @@ nothing about it. It is the kernel's high-water mark when the phase raised it,
 and otherwise the highest `VmRSS` a sampler read every 10 ms during the phase.
 The high-water mark itself is never reset, so `/usr/bin/time` and the run's
 `peak_rss_bytes` still see the process's true peak.
+
+Every phase of a `rete build` also records its **own peak RSS** (`peak_rss_bytes`
+on the phase, shown as `(peak …)`), beside the run's, so a reader can tell which
+phase went past `--memory-budget-mb`. A thread polls `VmRSS` every 20 ms; the
+phase's peak is the highest sample between its previous lap and its own, or the
+kernel's mark when that rose in between. (Before 0.8 only the card's phases had
+one; a phase measured on its own keeps its figure.) A phase that ends more than
+once keeps its highest. A resumed build's record covers the resumed run only.
 
 ### Inputs: names, never paths; digests in the same pass
 

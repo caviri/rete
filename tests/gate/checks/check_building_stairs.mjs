@@ -189,6 +189,7 @@ const main = async () => {
   // ---- walking into the stair's foot starts the climb, S turns back: from where you began to where you began
   const T = await ev(async () => {
     const { a, sleep, key, W, until, rec } = window.__st, out = {};
+    a.walk.setStairsAuto(true);   // the scripted climb on walking into the foot is the "Stairs: climb automatically" setting (off by default: the stair is walked by hand, check_building_stairwalk.mjs)
     a.walk.teleport(5.9, 2.0, { storey: 0, yaw: -0.9 }); W().cr = 0; await sleep(100);
     let p0 = { x: W().x, y: W().y, yaw: W().yaw };
     key("w"); out.started = await until(() => { if (!W().climbing) p0 = { x: W().x, y: W().y, yaw: W().yaw }; return W().climbing; }, 8000); key("w", false);
@@ -200,6 +201,7 @@ const main = async () => {
     out.p0 = p0; out.zTop = SB.reduce((m, s) => Math.max(m, s[3]), 0); out.zEnd = a.walk.info().z;
     return out;
   });
+  await ev(() => window.reteBuilding.walk.setStairsAuto(false));
   check(T.started, "walking into the foot of the stair (W held) starts the climb: " + JSON.stringify(T));
   check(T.end.cancelled && T.end.reversed >= 1 && T.end.storey === 0 && !T.end.climbing && Math.hypot(T.end.x - T.from.x, T.end.y - T.from.y) < 0.02, "S during the climb returns to where it began, on the ground floor: " + JSON.stringify(T));
   check(T.zTop > T.zEnd + 0.3 && Math.abs(T.zEnd - 1.65 - 0.001) < 0.03, "the eye went up the stair and came back down standing: " + JSON.stringify([T.zTop, T.zEnd]));
@@ -253,7 +255,7 @@ const main = async () => {
   // ---- an idle page renders nothing after the climb
   const idle = await ev(async () => { const { a, sleep } = window.__st; a.walk.leave(); let last = a.frameCount, quiet = 0; for (let i = 0; i < 40 && quiet < 1000; i++) { await sleep(250); if (a.frameCount === last) quiet += 250; else { quiet = 0; last = a.frameCount; } } const c0 = a.frameCount; await sleep(1500); return a.frameCount - c0; });
   // when it fails, the render debug of the page (scene.js app.renderDebug) says what asked for the frames
-  const causes = idle === 0 ? null : await ev(async () => { const { a, sleep } = window.__st; a.renderDebug.clear(); a.renderDebug.enable(); await sleep(1500); const f = a.renderDebug.frames(); a.renderDebug.disable(); return f.slice(-4).map((x) => JSON.stringify(x).slice(0, 400)); });
+  const causes = idle === 0 ? null : await ev(async () => { const { a, sleep } = window.__st; const P = () => ({ cam: a.camera.position.toArray().map((v) => +v.toFixed(5)), tgt: a.controls.target.toArray().map((v) => +v.toFixed(5)), mode: a.mode, enabled: a.controls.enabled, walk: a.walk.info().active }); const p0 = P(); a.renderDebug.clear(); a.renderDebug.enable(); await sleep(1500); const f = a.renderDebug.frames(); a.renderDebug.disable(); return [JSON.stringify({ before: p0, after: P() })].concat(f.slice(-4).map((x) => JSON.stringify(x).slice(0, 400))); });   // the camera and the orbit target before and after: does something keep moving them?
   check(idle === 0, "an idle page renders nothing after the climb: " + idle + " frames" + (causes ? "; asked for by: " + causes.join(" || ") : ""));
   check(errs.length === 0, "no page errors: " + JSON.stringify(errs.slice(0, 4)));
 

@@ -122,7 +122,7 @@ impl<'a> Terms<'a> {
                 self.plan(inner);
             }
             Plan::Subquery(sub) => self.select(sub),
-            Plan::Service { .. } => {}
+            Plan::Service { .. } | Plan::TextQuery(_) => {}
         }
     }
 

@@ -10,7 +10,7 @@ requests, so a selective query over a multi-GB file fetches kilobytes, never
 the file.
 
 ```r
-# Straight from GitHub — needs Rust ≥ 1.87 on PATH (https://rustup.rs):
+# Straight from GitHub — needs Rust ≥ 1.89 on PATH (https://rustup.rs):
 install.packages("remotes")
 remotes::install_github("caviri/rete", subdir = "clients/r", build = FALSE)
 
@@ -85,6 +85,17 @@ rete_stats(g)
 `rete_stats()` reports the physical traffic since open — the number that
 makes the lazy story visible: a selective query over a multi-hundred-MB
 remote file typically fetches well under 1% of it.
+
+## GQL
+
+`rete_gql(g, q)` runs a GQL read query (`MATCH … RETURN …`) and returns the
+same `data.frame` as `rete_query()`. `rete_gql_to_sparql()` returns the SPARQL
+it becomes. Labels, edge labels and properties are looked up in the file by
+local name. See [GQL](gql.md).
+
+```r
+rete_gql(g, "MATCH (p:Person)-[:knows]->(f) RETURN p.name AS who, count(f) AS friends")
+```
 
 ## Reasoning
 
@@ -170,12 +181,12 @@ In Turtle and TriG, `<< s p o >>` is a quoted triple under RDF-star and a
 ```r
 ttl <- '@prefix ex: <http://example.org/> .
 ex:alice ex:says <<( ex:bob ex:knows ex:carol )>> .'
-g <- rete_open(rete_build(ttl, "ttl", quoted_triple_syntax = "rdf12"))
+g <- rete_open(rete_build(ttl, "ttl"))
 ```
 
-`"rdf-star"` (the default) reads what every earlier release read; `"rdf12"`
-reads `<<( s p o )>>` triple terms, `<< … >>` reifiers and `{| … |}`
-annotations. N-Triples, N-Quads and RDF/XML ignore it. `rete_card(g)$signals$quoted_triples`
+`"rdf12"` (the default since 0.8.0) reads `<<( s p o )>>` triple terms,
+`<< … >>` reifiers and `{| … |}` annotations; `"rdf-star"` reads what every
+earlier release read by default. N-Triples, N-Quads and RDF/XML ignore it. `rete_card(g)$signals$quoted_triples`
 says whether a file holds quoted triples and which surfaces `rete export` can
 write them in, measured from the header on read, so every existing file
 answers it. (The R client has no RDF text export; use `rete export`.)

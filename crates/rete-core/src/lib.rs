@@ -39,18 +39,23 @@ pub mod derived;
 pub mod dict;
 #[doc(hidden)]
 pub mod dictionary;
+pub mod edges;
 #[doc(hidden)]
 pub mod extbuild;
 mod extbuild_remap;
+pub mod extbuild_resume;
 mod extbuild_sections;
 mod extbuild_spill;
 mod extbuild_v06;
 mod extsort;
+pub mod federate;
 #[doc(hidden)]
 pub mod file;
 #[doc(hidden)]
 pub mod geo;
 pub mod geo3;
+/// GQL (ISO/IEC 39075) read queries, translated to SPARQL.
+pub mod gql;
 #[doc(hidden)]
 pub mod guard;
 #[doc(hidden)]
@@ -66,6 +71,8 @@ pub mod label_index;
 pub mod manifest;
 #[doc(hidden)]
 pub mod meta;
+mod names;
+pub mod overlay;
 #[cfg(feature = "parallel")]
 #[doc(hidden)]
 pub mod parallel;
@@ -101,6 +108,10 @@ pub mod term_order;
 pub mod terms;
 #[doc(hidden)]
 pub mod text_index;
+#[doc(hidden)]
+pub mod text_index2;
+#[cfg(not(target_arch = "wasm32"))]
+mod text_index2_spill;
 mod text_index_spill;
 #[doc(hidden)]
 pub mod tiling;
@@ -184,19 +195,27 @@ pub mod card {
 /// Stable SPARQL, graph-pattern, federation, and result API.
 pub mod query {
     pub use crate::bgp::{Binding, PatternTerm, TriplePattern};
+    pub use crate::federate::{
+        federate, FederateError, FederateOptions, FederatedOutput, FederationMerge,
+        FederationSource, ReteSource, SourceError, SourceReport,
+    };
     pub use crate::file::TripleProvenance;
+    pub use crate::gql::{
+        eval_gql, eval_gql_with, gql_to_sparql, gql_to_sparql_with, GqlError, Vocabulary,
+    };
     pub use crate::results::{push_json_string, results_envelope_json};
     pub use crate::service::{
-        parse_sparql_json_results, sparql_json_ask, sparql_json_results, ServiceClient,
+        parse_sparql_json_results, sparql_json_ask, sparql_json_results, FileServices, ReteOpener,
+        ServiceClient,
     };
     pub use crate::sparql::{
         eval_query, eval_query_partitioned, eval_query_reasoned, eval_query_with,
         eval_query_with_warnings, eval_select_communities, eval_select_rows,
         eval_select_rows_streaming, eval_sparql, eval_sparql_reasoned, partition_plan,
         query_predicates, query_threads, routed_triple_pattern, set_query_threads, sharded_queries,
-        summary_query_shape, warnings_json, CommunityPartial, CommunitySelect, PartitionPlan,
-        QueryOpts, QueryOutput, QueryWarning, RoutedTriplePattern, RowSink, SelectRows,
-        SparqlError, SummaryQueryShape, WarningSeverity,
+        summary_query_shape, warnings_json, Budget, BudgetExceeded, CommunityPartial,
+        CommunitySelect, PartitionPlan, QueryLimits, QueryOpts, QueryOutput, QueryWarning,
+        RoutedTriplePattern, RowSink, SelectRows, SparqlError, SummaryQueryShape, WarningSeverity,
     };
 }
 
@@ -241,6 +260,10 @@ pub use block_cache::{auto_block, BlockCacheReader, DEFAULT_BLOCK, DEFAULT_CACHE
 pub use dict::{terms_decoded, DictSection, DictSectionBuilder};
 #[doc(hidden)]
 pub use dictionary::{Dictionary, DictionaryBuilder};
+pub use federate::{
+    federate, FederateError, FederateOptions, FederatedOutput, FederationMerge, FederationSource,
+    ReteSource, SourceError, SourceReport,
+};
 #[doc(hidden)]
 pub use file::{
     append_sections, attach_build_info, build_pyramid_meta, build_pyramid_meta_algo,
@@ -255,6 +278,8 @@ pub use file::{
     PyramidLayout, Rete, SearchView, SummaryView, TermTriple, TripleProvenance, CODEC_NONE,
     CODEC_ZSTD, DEFAULT_EXPORT_BUDGET_MB, DEFAULT_QUERY_BUDGET_MB, DEFAULT_TILE_BUDGET, RDF_TYPE,
 };
+#[doc(hidden)]
+pub use gql::{eval_gql, eval_gql_with, gql_to_sparql, gql_to_sparql_with, GqlError};
 #[doc(hidden)]
 pub use header::{
     Header, HeaderError, Section, SectionKind, CURRENT_FORMAT_VERSION, HEADER_LEN,
@@ -294,21 +319,30 @@ pub use schema_pyramid::build_schema_pyramid;
 #[doc(hidden)]
 pub use schema_section::SchemaMeta;
 #[doc(hidden)]
-pub use service::{parse_sparql_json_results, sparql_json_ask, sparql_json_results, ServiceClient};
+pub use service::{
+    parse_sparql_json_results, sparql_json_ask, sparql_json_results, FileServices, ReteOpener,
+    ServiceClient,
+};
 #[doc(hidden)]
 pub use shacl::{
     validate_shacl, DataGraph, GraphView, ReteGraph, Severity, ShaclError, ShaclShapes,
     ValidationReport, ValidationResult,
 };
+pub use sparql::{
+    dir_token, eval_query, eval_query_partitioned, eval_query_reasoned, eval_query_with,
+    eval_query_with_warnings, eval_select_communities, eval_select_rows,
+    eval_select_rows_streaming, eval_sparql, eval_sparql_reasoned, parse_select, parse_update,
+    partition_plan, query_predicates, routed_triple_pattern, spell_triple_terms,
+    summary_query_shape, warnings_json, Agg, Budget, BudgetExceeded, CommunityPartial,
+    CommunitySelect, FExpr, FederationPlan, GraphTarget, GroupSpec, Op, PartitionPlan, PathAst,
+    Plan, QueryLimits, QueryOpts, QueryOutput, QueryWarning, Rep, RoutedTriplePattern, RowMerge,
+    RowSink, Select, SelectRows, SparqlError, SummaryQueryShape, WarningSeverity,
+};
+#[doc(hidden)]
 #[doc(hidden)]
 pub use sparql::{
-    eval_query, eval_query_partitioned, eval_query_reasoned, eval_query_with,
-    eval_query_with_warnings, eval_select_communities, eval_select_rows,
-    eval_select_rows_streaming, eval_sparql, eval_sparql_reasoned, parse_select, partition_plan,
-    query_predicates, routed_triple_pattern, summary_query_shape, warnings_json, Agg,
-    CommunityPartial, CommunitySelect, FExpr, FederationPlan, GraphTarget, GroupSpec, Op,
-    PartitionPlan, PathAst, Plan, QueryOpts, QueryOutput, QueryWarning, Rep, RoutedTriplePattern,
-    RowSink, Select, SelectRows, SparqlError, SummaryQueryShape, WarningSeverity,
+    force_join as force_service_join, take_join_stats as take_service_join_stats,
+    ForcedJoin as ForcedServiceJoin, JoinStats as ServiceJoinStats,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use sysmem::{
@@ -318,8 +352,8 @@ pub use sysmem::{
 pub use terms::{NodeId, ObjectId, PredicateId, SubjectId, TermToken};
 #[doc(hidden)]
 pub use text_index::{
-    tokenize, IntoTextIndex, TextIndex, TextIndexBuilder, TextIndexGraphs, TextIndexPredicates,
-    TextIndexScope,
+    tokenize, IntoTextIndex, TextIndex, TextIndexBuilder, TextIndexFormat, TextIndexGraphs,
+    TextIndexPredicates, TextIndexScope,
 };
 #[doc(hidden)]
 pub use tiling::{choose_round_for_budget, summarize, tile_by_community, SuperEdge, Tile};
@@ -331,3 +365,7 @@ pub use triples::{GroupDirectory, Triple, TripleBlock, TripleBlockBuilder, ZoneM
 // outer doc here would move their intra-doc links to this scope).
 #[cfg(feature = "http")]
 pub mod http;
+
+// Exact distinct counts in bounded memory (`rete validate`). Native only; last in the
+// file so it moves no line above it.
+pub mod distinct;

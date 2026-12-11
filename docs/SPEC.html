@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.8.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -570,6 +570,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="query-and-analyze.md"><summary>Query and analyze</summary><ul class="nav-sub"><li><a href="query-and-analyze.html">Overview</a></li>
         <li><a href="graph-algorithms.html">Graph algorithms</a></li>
+        <li><a href="edges.html">The graph as integers</a></li>
         <li><a href="star-joins.html">Star joins</a></li>
         <li><a href="federation.html">Federation</a></li>
         <li><a href="reasoning.html">Reasoning</a></li>
@@ -593,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md" open><summary class="nav-context">API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html" class="nav-current" aria-current="page">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -733,7 +735,7 @@ and the small unit roots.</p>
 <tr><td>75</td><td>1</td><td>internal codec id (root units, leaves, card, stats + schema)</td></tr>
 <tr><td>76</td><td>1</td><td>community pyramid levels (at most 255)</td></tr>
 <tr><td>77</td><td>1</td><td><strong>term-id widths</strong>, four 2-bit fields from the low bits: subjects, objects, predicates, graphs. <code>0</code> = <code>u32</code>, <code>1</code> = <code>u64</code>, <code>2</code>–<code>3</code> reserved (a corrupt header). Every writer stamps <code>0</code> today and errors rather than truncate an id; this reader refuses any non-zero field at open</td></tr>
-<tr><td>78</td><td>2</td><td>presence: bit0 text index; bit1 the text index leaves some predicates out (§6.3); bit2 label index; bit3 stats + schema; bit4 community pyramid; bit5 quad index</td></tr>
+<tr><td>78</td><td>2</td><td>presence: bit0 text index; bit1 the text index leaves some predicates out (§6.3); bit2 label index; bit3 stats + schema; bit4 community pyramid; bit5 quad index; bit6 postings text index (§6.3.1; a file has bit0 or bit6, not both)</td></tr>
 <tr><td>80</td><td>4</td><td>card offset, within the card region</td></tr>
 <tr><td>84</td><td>4</td><td>card length (stored, compressed)</td></tr>
 <tr><td>88</td><td>16</td><td>card digest: BLAKE3 of the stored card, first 16 bytes</td></tr>
@@ -781,12 +783,14 @@ order:</p>
 <tr><td>4</td><td><code>quad-leaves</code></td><td>front</td><td>the quad index's graph directory (§6.5), then its tile directories, in leaves</td></tr>
 <tr><td>5</td><td><code>label-leaves</code></td><td>front</td><td>the label index's directory nodes (§6.4)</td></tr>
 <tr><td>6</td><td><code>text-leaves</code></td><td>front</td><td>the text index's token table, in leaves</td></tr>
+<tr><td>8</td><td><code>text2-leaves</code></td><td>front</td><td><code>0x08</code>: the token table of the postings text index (§6.3.1), in leaves</td></tr>
 <tr><td>7</td><td><code>label-root</code></td><td>front</td><td><code>0x07</code>: the label index's root node (§6.4), stored as the label index encodes it (already compressed), after every other front section; read only when a label search runs</td></tr>
 <tr><td>16</td><td><code>dict</code></td><td>data</td><td>dictionary chunks: predicates, shared, subject-only, object-only</td></tr>
 <tr><td>17</td><td><code>index</code></td><td>data</td><td>permutation tiles: SPO, POS, OSP, SOP, PSO, OPS (those the mask stores)</td></tr>
 <tr><td>18</td><td><code>quad</code></td><td>data</td><td>quad tiles (§4.5)</td></tr>
 <tr><td>19</td><td><code>labels</code></td><td>data</td><td>label data blocks, in key order</td></tr>
 <tr><td>20</td><td><code>text</code></td><td>data</td><td>postings, in token order</td></tr>
+<tr><td>23</td><td><code>text2</code></td><td>data</td><td><code>0x08</code>: the postings blob of the postings text index (§6.3.1)</td></tr>
 <tr><td>21</td><td><code>pyramid</code></td><td>data</td><td>the community pyramid-meta (§7.3); optional and cold, only the overview reads it</td></tr>
 <tr><td>22</td><td><code>card-annex</code></td><td>data</td><td><code>0x07</code>: the card fields too big for the hot card (§4.4), the internal codec over a JSON object; optional, cold, always the <strong>last</strong> section</td></tr>
 </tbody></table>
@@ -795,7 +799,7 @@ except that a <code>0x06</code> file has no kind 7 and no kind 22: a reader refu
 that does.</p>
 <p>The <strong>unit roots</strong> are the first level of every two-level directory, plus the
 small fixed facts that would otherwise cost a read. Tags: <code>1</code> dictionary, <code>2</code>
-index, <code>3</code> quad index, <code>4</code> label index, <code>5</code> text index, <code>6</code> class clusters (<code>0x07</code>, only when header flag bit4 is set), <code>7</code> derived IRI families (<code>0x08</code>, only when header flag bit5 is set). All integers are
+index, <code>3</code> quad index, <code>4</code> label index, <code>5</code> text index, <code>6</code> class clusters (<code>0x07</code>, only when header flag bit4 is set), <code>7</code> derived IRI families (<code>0x08</code>, only when header flag bit5 is set), <code>8</code> postings text index (<code>0x08</code>, presence bit6). All integers are
 unsigned LEB128 varints, byte strings are length-prefixed.</p>
 <ul>
 <li><strong>Dictionary</strong> (always four sections, in the order shared, subject-only,
@@ -839,7 +843,9 @@ with the root node; in <code>0x07</code> the root node is the <code>label-root</
 offset, length and digest are its entry in the section table (the root's pointer
 to it), and whose length is the preamble's <code>root_len</code>.</li>
 <li><strong>Text index</strong>: the scope block (§6.3; empty for the default scope), token
-count, then per leaf: entry count, offset, stored length and its first token.</li>
+count, then per leaf: entry count, offset, stored length and its first token.
+The postings text index (tag <code>8</code>) has the same shape; its scope block is the
+version-2 block of §6.3.1, which carries the options and the statistics.</li>
 </ul>
 <h3 id="43-leaf-directories">4.3 Leaf directories</h3>
 <p>A <strong>leaf</strong> is one block of consecutive directory entries, compressed with the
@@ -1086,7 +1092,7 @@ and WASM APIs are the surfaces waiting on 1.0.0, not the file format. See
 </tbody></table>
 <p><strong>Section directory (bytes 64…, <code>section_count</code> entries of 24 bytes):</strong></p>
 <table><thead><tr><th>Offset</th><th>Size</th><th>Field</th></tr></thead><tbody>
-<tr><td>+0</td><td>2</td><td>section kind (<code>1</code> metadata, <code>2</code> dictionary, <code>3</code> index, <code>4</code> pyramid-meta, <code>5</code> named-graphs, <code>6</code> text-index, <code>7</code> build-info, <code>8</code> label-index, <code>9</code> schema, <code>10</code> quad-index (§6.5), <code>11</code> text-index restricted to some predicates (§6.3); other ids reserved for future sections)</td></tr>
+<tr><td>+0</td><td>2</td><td>section kind (<code>1</code> metadata, <code>2</code> dictionary, <code>3</code> index, <code>4</code> pyramid-meta, <code>5</code> named-graphs, <code>6</code> text-index, <code>7</code> build-info, <code>8</code> label-index, <code>9</code> schema, <code>10</code> quad-index (§6.5), <code>11</code> text-index restricted to some predicates (§6.3), <code>12</code> postings text index (§6.3.1); other ids reserved for future sections)</td></tr>
 <tr><td>+2</td><td>2</td><td>section flags (reserved)</td></tr>
 <tr><td>+4</td><td>4</td><td>reserved (zero)</td></tr>
 <tr><td>+8</td><td>8</td><td>section offset</td></tr>
@@ -1656,6 +1662,10 @@ is <em>not</em> a separator (a truncation, a fixed-size hash) mis-routes <strong
 <code>id → term</code>, <code>dump</code> and <code>export</code> route by <code>Δfirst_run</code> and stay byte-perfect
 while <code>term → id</code> returns wrong answers.</p>
 <h3 id="63-full-text-index-text_index-section-optional">6.3 Full-text index (TEXT_INDEX section, optional)</h3>
+<p>Rete 0.8 writes the <strong>postings index</strong> (§6.3.1, section kind <code>12</code>) for
+<code>--text-index</code>. The word index described first (kinds <code>6</code> and <code>11</code>) is what
+0.4.0 to 0.7 wrote, and every reader still reads it with the behaviour it always
+had.</p>
 <p>An <strong>opt-in</strong> section (kind <code>6</code>, or <code>11</code> when it covers only some predicates —
 see <em>Where it is stored</em> below; built with <code>rete build --text-index</code>) that maps
 each <strong>word</strong> appearing in a literal to the <strong>subjects</strong> that carry it, so
@@ -1753,7 +1763,66 @@ table it measures, i.e. the prefix a first search fetches — costs one ≤10-by
 range read at <code>text_index offset</code> and is the honest cost figure; the section
 length alone overstates it several-fold, since the postings blob is never read
 whole.</p>
-<p><strong>Compatibility:</strong> the scope block and kind <code>11</code> are optional additions inside
+<h4 id="631-the-postings-index-kind-12">6.3.1 The postings index (kind 12)</h4>
+<p>The word index maps a word to subjects. It does not know which property a word
+was in, how often, or where, so <code>text:query</code> read each candidate subject's
+literals to check a property, a phrase and a score. The postings index points at
+the <strong>literal</strong> instead. A <em>literal</em> here is a <code>(predicate, object)</code> pair of the
+index's scope: the same text under two subjects is one literal, under two
+predicates two. Ids are the file's own: the predicate id and the <strong>object id</strong>,
+the id the literal has in the object-leading permutations (POS, OPS). The
+subject is not stored; the engine reads it from the <code>(p, o)</code> prefix of POS.
+That also settles named graphs: the section records which literals occur in any
+graph its scope covers (<code>graphs</code> in the block), and the engine looks the
+subjects up in the index of the graph it is evaluating, so a literal that is in
+another graph yields no row. The section stores no graph.</p>
+<p>The section is <code>digest(16) | payload</code> in <code>0x05</code> (kind <code>12</code>, outside the content
+hash, verified by <code>digest = blake3(payload)[..16]</code>, like kind <code>11</code>), and in
+<code>0x08</code> it is the unit root, leaves and data section of §4.2 and §4.3 (tag <code>8</code>,
+kinds <code>8</code> and <code>23</code>, presence bit6), covered by the root digest and so by the
+content hash. A reader that does not know it does not open it: it sees no text
+index, answers <code>CONTAINS</code> by scanning and <code>rete search --contains</code> with "no text
+index". The payload has the layout of kind <code>6</code> (<code>varint token_table_len</code>, the
+compressed token table, the postings blob); a posting is</p>
+<pre><code>varint dir_len
+directory (dir_len bytes):
+  varint n_groups
+  per group, ascending predicate id:
+    varint predicate id delta, varint n, varint body_len, varint pos_len
+bodies, one per group:    n × (varint object id delta &lt;&lt; 1 | (tf &gt; 1), u8 quantised length, [varint tf - 1])
+positions, one per group: per hit, tf × varint position delta      (pos_len &gt; 0 only with positions)
+</code></pre>
+<p><code>tf</code> is the number of occurrences of the word in the literal (the low bit of the delta says it is above 1, and <code>tf - 1</code> then follows the length byte) and the length byte
+the literal's word count: exact up to 160, then eight steps an octave
+(<code>160 · 2^((q − 160) / 8)</code>). Object ids ascend within a group, positions are word
+indexes within the literal. A reader fetches the first 4 KiB of a posting; for
+a rare word that is all of it, for a long one it is the directory, which says
+where one property's body is: a query on one property reads that run and no
+other. Positions are read only by a phrase query.</p>
+<p>The token table's tail is the <strong>version-2 block</strong> (a reader that finds a block
+version it does not know treats the index as covering nothing, as for
+version 1):</p>
+<pre><code>u8      2            # block version
+u8      graphs       # 0 = default graph only, 1 = default + every named graph
+u8      predicates   # 0 = every predicate, 1 = only those listed, 2 = all but those listed
+varint  n, then n × (varint len, bytes)   # predicate IRIs as N-Triples tokens `&lt;…&gt;`, ascending
+u8      options      # bit0 positions are stored, bit1 accents are folded
+varint  literals, varint tokens            # indexed literals and their words, in all
+varint  n, then n × (varint predicate id delta, varint literals, varint tokens)
+</code></pre>
+<p>A literal with no word is not indexed and not counted. The statistics are what
+BM25 needs: <code>N</code>, the mean length and, from the posting, <code>df</code>. <strong>Analysers:</strong> the
+tokenizer of the word index (Unicode alphanumeric runs, lowercased, two
+characters or more); with the fold option, Latin letters with marks lose them
+first (<code>Andalucía</code> → <code>andalucia</code>, <code>ß</code> → <code>ss</code>, <code>Æ</code> → <code>AE</code>) and combining marks
+are dropped, and the query side folds the same way. There is no stemming.</p>
+<p>The scope, the pushdown rules and the over-approximation of §6.3 hold for it
+unchanged: a pushed <code>FILTER(CONTAINS(…))</code> takes the literals whose words contain
+each piece of the needle, then their subjects in the active graph, and the
+original filter re-checks every row. Over a single graph only: a walk over every
+named graph (<code>GRAPH ?g</code> on a quad file) scans. The memory-bounded build writes
+the same bytes as the in-RAM build, for every scope and option.</p>
+<p><strong>Compatibility of the word index (kinds <code>6</code> and <code>11</code>):</strong> the scope block and kind <code>11</code> are optional additions inside
 <code>0x05</code> (Rete 0.4.0): a default-scope index is the same bytes as before, a
 <code>graphs = 1</code> kind-<code>6</code> index is read by older readers as a plain index (they find
 more subjects than they expect, which their re-verifying filter discards), and a

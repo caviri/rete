@@ -10,8 +10,9 @@
 //  1. RDF 1.2 Turtle and TriG build under `build_with_card_syntax(…, "rdf12")`
 //     into the graph RDF 1.2 says they mean: triple terms, reifiers,
 //     annotations, directional literals, named graphs.
-//  2. The RDF-star default is untouched: it refuses `<<(` by name, and the new
-//     export under "rdf-star" is byte-identical to `build_with_card`.
+//  2. RDF 1.2 is the default (`build_with_card` reads it), and the RDF-star
+//     opt-out refuses `<<(` by name; the new export under "rdf12" or "" is
+//     byte-identical to `build_with_card`.
 //  3. Blank nodes from separately parsed documents never collide: two builds in
 //     one engine instance and one in a SECOND instance (a fresh module, as a
 //     second worker or page load would be), merged into one store, keep every
@@ -101,15 +102,20 @@ try {
   t.equal("rdf12 trig statements", trigInfo.quads, 3);
   t.equal("rdf12 trig named graphs", trigInfo.namedGraphs, 1);
 
-  // 2. The default is untouched.
+  // 2. RDF 1.2 is the default; rdf-star is the opt-out.
+  t.equal("default reads RDF 1.2 turtle", JSON.parse(a.info(a.build_with_card(TTL, "ttl", ""))).quads, 7);
   let refusal = "";
-  try { a.build_with_card(TTL, "ttl", ""); } catch (e) { refusal = String(e && e.message || e); }
-  t.match("rdf-star refuses <<( by name", refusal, /rdf12/, "the RDF-star parse must fail and name the flag");
+  try { a.build_with_card_syntax(TTL, "ttl", "", "rdf-star"); } catch (e) { refusal = String(e && e.message || e); }
+  t.match("rdf-star refuses <<( by name", refusal, /rdf12/, "the RDF-star parse must fail and name the way back");
+  if (typeof a.reifier_notice === "function") {
+    t.ok("reifier_notice: << >> with no VERSION", a.reifier_notice("<< <http://e/a> <http://e/b> <http://e/c> >> <http://e/p> <http://e/o> ."));
+    t.ok("reifier_notice: VERSION silences it", !a.reifier_notice('VERSION "1.2"\n<< <http://e/a> <http://e/b> <http://e/c> >> <http://e/p> <http://e/o> .'));
+  }
   let unknown = "";
   try { a.build_with_card_syntax(TTL, "ttl", "", "rdf13"); } catch (e) { unknown = String(e && e.message || e); }
   t.match("unknown syntax refused", unknown, /unknown quoted-triple syntax/);
   const star = `<http://example.test/a> <http://example.test/p> "x" .\n`;
-  for (const [fmt, syntax] of [["nt", "rdf-star"], ["nt", ""], ["ttl", "rdf-star"]]) {
+  for (const [fmt, syntax] of [["nt", "rdf-star"], ["nt", ""], ["ttl", "rdf-star"], ["ttl", "rdf12"], ["ttl", ""]]) {
     const same = Buffer.compare(
       Buffer.from(a.build_with_card_syntax(star, fmt, "", syntax)),
       Buffer.from(a.build_with_card(star, fmt, "")),
@@ -124,7 +130,7 @@ try {
     ...column(a, a.build_with_card_syntax(ANON, "ttl", "", "rdf12"), SUBJECTS, "s"),
     ...column(b, b.build_with_card_syntax(ANON, "ttl", "", "rdf12"), SUBJECTS, "s"),
     // The RDF-star reader (oxttl 0.1, getrandom 0.2) labels `[]` the same way.
-    ...column(b, b.build_with_card(ANON, "ttl", ""), SUBJECTS, "s"),
+    ...column(b, b.build_with_card_syntax(ANON, "ttl", "", "rdf-star"), SUBJECTS, "s"),
   ];
   t.equal("one blank node per document", labels.length, 4);
   t.equal("blank nodes of four parses are distinct", new Set(labels).size, 4,

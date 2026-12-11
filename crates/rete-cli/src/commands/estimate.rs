@@ -213,7 +213,7 @@ fn measure_sample(
             "dict" => s.dict += len,
             "index" | "quad" => s.index += len,
             "labels" => s.labels += len,
-            "text" => s.text += len,
+            "text" | "text2" => s.text += len,
             _ if seg.kind == "metadata" || seg.kind == "build-info" => fixed += len,
             _ => s.other += len,
         }

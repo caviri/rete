@@ -26,6 +26,14 @@ name: JS client publish
 # runs on tags and on workflow_dispatch (a dry run from any branch); `publish`
 # uploads THAT tarball and runs only for a pushed `v*` tag. Before this
 # split, a manual dispatch from any branch ran `npm publish`.
+#
+# Two packages: `rete-graph` (clients/js) and `rete-graph-comunica`
+# (clients/comunica), built and tested on the rete-graph tarball of the same
+# run. Each has its own trusted-publisher entry on npmjs.com naming this file
+# and the `npm` environment. npm sets that entry up only on a package that
+# exists, so rete-graph-comunica's publish waits for the repository variable
+# NPM_PUBLISH_COMUNICA=true, set once its first version is on npm and its
+# entry is saved (docs/release.md).
 on:
   push:
     tags: ["v*"]
@@ -67,6 +75,18 @@ jobs:
           npm test
           npm pack
           ls -l rete-graph-*.tgz
+      # The Comunica engine on the tarball just packed (its peer, unpacked into
+      # node_modules: it stays out of the lockfile so a tag can name a
+      # rete-graph version npm does not have yet).
+      - name: Build, test, pack rete-graph-comunica
+        working-directory: clients/comunica
+        run: |
+          npm ci --no-audit --no-fund
+          npm run install:rete-graph
+          npm run build
+          npm test
+          npm pack
+          ls -l rete-graph-comunica-*.tgz
       # The tarball as the registry would take it, without uploading (this job
       # holds no credentials and no id-token permission). npm >= 11 also
       # refuses a version the registry already has, so on a tag this fails
@@ -76,10 +96,20 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         working-directory: clients/js
         run: npm publish --dry-run ./rete-graph-*.tgz
+      - name: Validate rete-graph-comunica against the registry
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: clients/comunica
+        run: npm publish --dry-run ./rete-graph-comunica-*.tgz
       - uses: actions/upload-artifact@v7
         with:
           name: npm-tarball
           path: clients/js/rete-graph-*.tgz
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm-tarball-comunica
+          path: clients/comunica/rete-graph-comunica-*.tgz
           if-no-files-found: error
           retention-days: 14
 
@@ -125,3 +155,12 @@ jobs:
       # publish that cannot attest fail instead of shipping unattested.
       - name: Publish the tested tarball
         run: npm publish ./dist/rete-graph-*.tgz --provenance --access public
+      # After rete-graph: its peer must be on npm when it lands.
+      - uses: actions/download-artifact@v7
+        if: vars.NPM_PUBLISH_COMUNICA == 'true'
+        with:
+          name: npm-tarball-comunica
+          path: dist-comunica
+      - name: Publish rete-graph-comunica
+        if: vars.NPM_PUBLISH_COMUNICA == 'true'
+        run: npm publish ./dist-comunica/rete-graph-comunica-*.tgz --provenance --access public

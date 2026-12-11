@@ -10,7 +10,9 @@ nothing.
 Use the [Playground](playground-guide.md) to query without installing anything,
 or choose a [language client](clients.md). The [SPARQL reference](sparql.md)
 describes supported syntax and limitations; the [CLI reference](cli.md)
-covers query commands and output formats.
+covers query commands and output formats. If you think in property graphs,
+[GQL](gql.md) (`MATCH (p:Person)-[:knows]->(f) RETURN …`) runs too, translated
+to SPARQL.
 
 For a specific kind of question:
 

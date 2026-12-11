@@ -40,6 +40,10 @@ const P = {
   home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>',
   cloud: '<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17.2 8.6 4.7 4.7 0 0 1 17 18H7z"/><path d="M9 21l1-2M13 21l1-2M17 21l1-2"/>',
   bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"/>',
+  structure: '<path d="M4 20V9l8-5 8 5v11"/><path d="M4 13h16"/><path d="M2 20h20"/><path d="M4 13l8-9 8 9"/>',
+  bridge: '<path d="M4 3v18"/><path d="M9 3v9h12"/><path d="M4 17h17"/><path d="M13 5c2 1 3 3 3 5"/><path d="M14.5 9.2L16 10l.9-1.6"/>',
+  wind: '<path d="M3 8h10a3 3 0 1 0-3-3"/><path d="M3 12h15a3 3 0 1 1-3 3"/><path d="M3 16h7a2.5 2.5 0 1 1-2.5 2.5"/>',
+  sigma: '<path d="M18 6V4H6l7 8-7 8h12v-2"/>',
 };
 export function icon(name, cls = '') {
   const p = P[name]; if (!p) return '';

@@ -1,9 +1,9 @@
 //! Published installation recipes, deliberately independent of the workspace version.
 //!
-//! Verified 2026-11-28 against GitHub v0.7.9, PyPI, npm and crates.io. Update the
+//! Verified 2026-12-10 against GitHub v0.8.0, PyPI, npm and crates.io. Update the
 //! pins together only after those distributions exist; source main can be newer.
 
-const RELEASE: &str = "0.7.9";
+const RELEASE: &str = "0.8.0";
 const SYSTEMS: &[(&str, &str)] = &[
     ("linux", "Linux"),
     ("macos", "macOS"),
@@ -51,7 +51,7 @@ fn recipe(system: &str, product: &str, package: &str) -> Option<Recipe> {
                 "macos" => "Install the Xcode Command Line Tools for the native compiler.",
                 _ => "Install a native C/C++ compiler and the usual build tools for your distribution.",
             };
-            (format!("cargo install rete-cli --version {RELEASE} --locked\nrete --version"), format!("Requires Rust 1.87 or newer and Cargo on PATH. Cargo compiles the native CLI. {native} Ensure Cargo's bin directory is on PATH."), "getting-started.html", "Build your first graph")
+            (format!("cargo install rete-cli --version {RELEASE} --locked\nrete --version"), format!("Requires Rust 1.89 or newer and Cargo on PATH. Cargo compiles the native CLI. {native} Ensure Cargo's bin directory is on PATH."), "getting-started.html", "Build your first graph")
         }
         ("python", "pip" | "uv") => {
             let python = if windows { ".\\.venv\\Scripts\\python.exe" } else { ".venv/bin/python" };
@@ -76,7 +76,7 @@ fn recipe(system: &str, product: &str, package: &str) -> Option<Recipe> {
         ),
         ("rust", "cargo") => (
             format!("cargo add rete-graph@={RELEASE}\ncargo check"),
-            "Requires Rust 1.87 or newer and a native build toolchain. Run inside an existing Cargo project. This adds the Rust library with an exact version; it does not install the rete command.".to_owned(),
+            "Requires Rust 1.89 or newer and a native build toolchain. Run inside an existing Cargo project. This adds the Rust library with an exact version; it does not install the rete command.".to_owned(),
             "rust-api.html", "Use the Rust API",
         ),
         _ => return None,

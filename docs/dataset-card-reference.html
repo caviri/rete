@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.7.11</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.8.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -570,6 +570,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         </ul></details></li>
         <li class="nav-group"><details data-nav-page="query-and-analyze.md"><summary>Query and analyze</summary><ul class="nav-sub"><li><a href="query-and-analyze.html">Overview</a></li>
         <li><a href="graph-algorithms.html">Graph algorithms</a></li>
+        <li><a href="edges.html">The graph as integers</a></li>
         <li><a href="star-joins.html">Star joins</a></li>
         <li><a href="federation.html">Federation</a></li>
         <li><a href="reasoning.html">Reasoning</a></li>
@@ -593,6 +594,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
         <li><details class="nav-section" open><summary class="nav-h">Reference</summary><ul>
         <li><a href="cli.html">CLI</a></li>
         <li><a href="sparql.html">SPARQL support</a></li>
+        <li><a href="gql.html">GQL</a></li>
         <li class="nav-group"><details data-nav-page="reference.md"><summary>API and technical reference</summary><ul class="nav-sub"><li><a href="reference.html">Overview</a></li>
         <li><a href="SPEC.html">File format</a></li>
         <li><a href="rust-api.html">Rust API</a></li>
@@ -1394,7 +1396,7 @@ container by a development binary of 0.4.0, which still called itself 0.3.7:</p>
       built at    : 2026-10-30T08:00:06Z (started 2026-10-30T07:59:14Z)
       engine      : rete-cli 0.3.7, commit 2d381e45f80170db, x86_64-unknown-linux-gnu (release); features: compression, parallel, rdf12-turtle, unicode-regex
       host        : linux x86_64
-      command     : rete build --permutations 6 --named-graphs quad --pyramid-algo louvain --label-index --quoted-triple-syntax rdf-star --tile-kib 64 --dict-chunk-kib 64 --zstd-level 9 --card-file pilot.card.json
+      command     : rete build --permutations 6 --named-graphs quad --pyramid-algo louvain --label-index --quoted-triple-syntax rdf12 --tile-kib 64 --dict-chunk-kib 64 --zstd-level 9 --card-file pilot.card.json
       card file   : pilot.card.json (15,384 B, blake3 ed6f8b49457ec535…)
       writer      : zstd, 64 KiB tiles, 64 KiB dictionary chunks, zstd level 9 (sized frames)
       card top-N  : 100
@@ -1443,6 +1445,13 @@ nothing about it. It is the kernel's high-water mark when the phase raised it,
 and otherwise the highest <code>VmRSS</code> a sampler read every 10 ms during the phase.
 The high-water mark itself is never reset, so <code>/usr/bin/time</code> and the run's
 <code>peak_rss_bytes</code> still see the process's true peak.</p>
+<p>Every phase of a <code>rete build</code> also records its <strong>own peak RSS</strong> (<code>peak_rss_bytes</code>
+on the phase, shown as <code>(peak …)</code>), beside the run's, so a reader can tell which
+phase went past <code>--memory-budget-mb</code>. A thread polls <code>VmRSS</code> every 20 ms; the
+phase's peak is the highest sample between its previous lap and its own, or the
+kernel's mark when that rose in between. (Before 0.8 only the card's phases had
+one; a phase measured on its own keeps its figure.) A phase that ends more than
+once keeps its highest. A resumed build's record covers the resumed run only.</p>
 <h3 id="inputs-names-never-paths-digests-in-the-same-pass">Inputs: names, never paths; digests in the same pass</h3>
 <p>An input is recorded by its last path component. A directory can name a user,
 a machine or a project layout, and a published file carries its record to
