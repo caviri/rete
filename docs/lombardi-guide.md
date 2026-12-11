@@ -44,6 +44,12 @@ arc whose line could not be found keeps a plain rule (it turns about the middle
 of the sheet). Institutions are circled and arrowheads are solid, as he inked
 them, and the paper takes the colour of the sheet it stands for.
 
+Each name is broken into lines where he broke it, read off the photograph
+(970 of the 1,018 traced names; the rest are blank numbered circles). The
+other sheets follow what those breaks show: a person's last name on a line of
+its own (209 of 224 two-word names), a company a word to a line in its circle,
+with a link word such as *of* kept on the line before.
+
 Zoom with the wheel or a pinch, double-click, the `+` `−` `0` keys or the
 buttons; drag to pan.
 
