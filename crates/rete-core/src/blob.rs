@@ -299,14 +299,14 @@ impl BlobSpill {
             let have = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             let text = std::fs::read_to_string(&idx_path).unwrap_or_default();
             for line in text.split_inclusive('\n') {
-                let Some(r) = line.strip_suffix('\n').and_then(parse_idx) else {
+                let Some((r, key)) = line.strip_suffix('\n').and_then(parse_idx) else {
                     break;
                 };
                 if r.rel != len || r.rel + r.len > have {
                     break;
                 }
                 len += r.len;
-                seen.insert(hash_key(&r.hash), r);
+                seen.insert(key, r);
                 kept.push_str(line);
             }
         }
@@ -433,7 +433,10 @@ impl BlobSpill {
     }
 }
 
-fn parse_idx(line: &str) -> Option<BlobRef> {
+/// One index line and the content key its hash spells; `None` for a line that
+/// is not one the spill wrote, so a resume keeps the lines before it and cuts
+/// the rest.
+fn parse_idx(line: &str) -> Option<(BlobRef, [u8; 16])> {
     let mut it = line.splitn(4, ' ');
     let r = BlobRef {
         rel: it.next()?.parse().ok()?,
@@ -441,15 +444,22 @@ fn parse_idx(line: &str) -> Option<BlobRef> {
         hash: it.next()?.to_string(),
         mime: it.next()?.to_string(),
     };
-    (r.hash.len() == 32 && !r.mime.is_empty()).then_some(r)
+    let key = hash_key(&r.hash)?;
+    (!r.mime.is_empty()).then_some((r, key))
 }
 
-fn hash_key(hex: &str) -> [u8; 16] {
-    let mut k = [0u8; 16];
-    for (i, b) in k.iter_mut().enumerate() {
-        *b = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap_or(0);
+/// The 16 bytes a 32-digit hex digest spells, or `None` for anything else.
+fn hash_key(hex: &str) -> Option<[u8; 16]> {
+    let b = hex.as_bytes();
+    if b.len() != 32 {
+        return None;
     }
-    k
+    let nibble = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    let mut k = [0u8; 16];
+    for (i, out) in k.iter_mut().enumerate() {
+        *out = (nibble(b[2 * i])? << 4) | nibble(b[2 * i + 1])?;
+    }
+    Some(k)
 }
 
 /// The MIME type of a file, from its first bytes; `application/octet-stream`
@@ -711,6 +721,65 @@ mod tests {
         assert_eq!(got, want[3..]);
         let (p, _) = sp.finish().unwrap().unwrap();
         assert_eq!(std::fs::read(p).unwrap(), want_bytes);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_damaged_index_line_ends_what_a_resume_keeps() {
+        let lits: Vec<String> = (0..3u8)
+            .map(|i| {
+                let b: Vec<u8> = [&[0xFF, 0xD8, 0xFF][..], &vec![i; 30 + i as usize][..]].concat();
+                let mut lex = String::new();
+                b64_encode_into(&b, &mut lex);
+                format!("\"{lex}{B64_TAIL}")
+            })
+            .collect();
+        let base = std::env::temp_dir().join(format!("rete-blob-badidx-{}", std::process::id()));
+        // what an uninterrupted spill writes
+        let whole = base.join("whole");
+        std::fs::create_dir_all(&whole).unwrap();
+        let mut sp = BlobSpill::create(&whole, 16, false).unwrap();
+        let want: Vec<String> = lits
+            .iter()
+            .map(|l| sp.rewrite(l).unwrap().unwrap())
+            .collect();
+        let (p, _) = sp.finish().unwrap().unwrap();
+        let want_bin = std::fs::read(p).unwrap();
+        let want_idx = std::fs::read(whole.join("blobs.idx")).unwrap();
+        // 32 bytes that are not ASCII, then 32 ASCII characters that are not hex
+        for (n, bad) in ["\u{e9}".repeat(16), "zz".repeat(16)].iter().enumerate() {
+            let dir = base.join(n.to_string());
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut sp = BlobSpill::create(&dir, 16, false).unwrap();
+            let first = sp.rewrite(&lits[0]).unwrap().unwrap();
+            for l in &lits[1..] {
+                sp.rewrite(l).unwrap();
+            }
+            sp.flush().unwrap();
+            drop(sp);
+            let idx = dir.join("blobs.idx");
+            let text = std::fs::read_to_string(&idx).unwrap();
+            let mut lines: Vec<String> = text.lines().map(String::from).collect();
+            let f: Vec<String> = lines[1].splitn(4, ' ').map(String::from).collect();
+            lines[1] = format!("{} {} {bad} {}", f[0], f[1], f[3]);
+            std::fs::write(&idx, lines.join("\n") + "\n").unwrap();
+            // resumed: the first blob is kept and found by content, the rest is cut
+            let mut sp = BlobSpill::create(&dir, 16, true).unwrap();
+            let kept = BlobRef::parse_token(&first).unwrap().len;
+            assert_eq!(sp.len(), kept);
+            assert_eq!(sp.rewrite(&lits[0]).unwrap().unwrap(), first);
+            assert_eq!(sp.dedup, 1);
+            // after the cut, the same tokens and the same two files as the
+            // uninterrupted spill
+            let got: Vec<String> = lits[1..]
+                .iter()
+                .map(|l| sp.rewrite(l).unwrap().unwrap())
+                .collect();
+            assert_eq!(got, want[1..]);
+            let (p, _) = sp.finish().unwrap().unwrap();
+            assert_eq!(std::fs::read(p).unwrap(), want_bin);
+            assert_eq!(std::fs::read(&idx).unwrap(), want_idx);
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 
