@@ -143,7 +143,7 @@ struct SegState {
     prev: [u32; 2],
     /// the segment file's length and the BLAKE3 of its bytes, for a checkpoint
     len: u64,
-    hasher: blake3::Hasher,
+    hasher: Option<Box<blake3::Hasher>>,
 }
 
 /// Class-aware delta of one id: `(delta << 1) | class`, where class 1 is a
@@ -265,7 +265,9 @@ impl RemapWriter {
             .open(seg_path(dir, ci, seg))?;
         f.write_all(&block)?;
         st.len += block.len() as u64;
-        st.hasher.update(&block);
+        st.hasher
+            .get_or_insert_with(|| Box::new(blake3::Hasher::new()))
+            .update(&block);
         st.buf.clear();
         st.role.clear();
         Ok(())
@@ -277,12 +279,16 @@ impl RemapWriter {
         &mut self,
         grow: &mut crate::extbuild_resume::GrowingFiles,
     ) -> Result<Vec<Vec<crate::extbuild_resume::SegSnap>>, ExtBuildError> {
+        let empty_digest = || blake3::hash(&[]).to_hex().to_string();
         let mut out = Vec::with_capacity(self.chunks.len());
         for (ci, c) in self.chunks.iter_mut().enumerate() {
             let mut row = Vec::with_capacity(SEGS);
             for (seg, st) in c.iter_mut().enumerate() {
                 Self::append(&self.dir, ci, seg, st)?;
-                let digest = st.hasher.clone().finalize().to_hex().to_string();
+                let digest = match st.hasher.as_ref() {
+                    Some(h) => (**h).clone().finalize().to_hex().to_string(),
+                    None => empty_digest(),
+                };
                 if st.len > 0 {
                     grow.insert(format!("c{ci}.{}", SEG_FILE[seg]), (st.len, digest.clone()));
                 }
@@ -321,9 +327,12 @@ impl RemapWriter {
                 st.prev = s.prev;
                 st.len = s.len;
                 if s.len > 0 {
-                    st.hasher = seeds(&format!("c{ci}.{}", SEG_FILE[seg])).ok_or(
+                    let h = seeds(&format!("c{ci}.{}", SEG_FILE[seg])).ok_or(
                         ExtBuildError::Internal("a merge checkpoint's file has no hash state"),
                     )?;
+                    st.hasher = Some(Box::new(h));
+                } else {
+                    st.hasher = None;
                 }
             }
         }
@@ -337,6 +346,7 @@ impl RemapWriter {
             Self::append(&self.dir, ci, seg as usize, st)?;
             st.buf = Vec::new();
             st.role = Vec::new();
+            st.hasher = None;
         }
         Ok(())
     }
@@ -642,5 +652,36 @@ mod tests {
         assert_eq!(remap_buf_bytes(64 << 20, 1_000), 4 << 10);
         let b = remap_buf_bytes(1_000 << 20, 80);
         assert!(b * 3 * 80 <= (1_000 << 20) / 16 && b.is_multiple_of(4));
+    }
+
+    #[test]
+    fn seg_state_stays_compact_and_hashes_lazily() {
+        // SegState must not embed an inline ~1.9 KiB blake3::Hasher per role segment.
+        assert!(
+            std::mem::size_of::<SegState>() <= 128,
+            "SegState grew to {} B",
+            std::mem::size_of::<SegState>()
+        );
+        let dir = tmpdir("lazy-hash");
+        let counts = [[2, 0, 0, 1, 0]];
+        let mut w = RemapWriter::new(&dir, &counts, 64);
+        w.push(0, Seg::Shared, 1, shared_id(0).unwrap()).unwrap();
+        let mut grow = crate::extbuild_resume::GrowingFiles::new();
+        let snaps = w.checkpoint(&mut grow).unwrap();
+        assert_eq!(snaps[0].len(), SEGS);
+        assert!(snaps[0][Seg::Shared as usize].len > 0);
+        assert_eq!(
+            snaps[0][Seg::SubjOnly as usize].digest,
+            blake3::hash(&[]).to_hex().as_str()
+        );
+        let on_disk = std::fs::read(seg_path(&dir, 0, Seg::Shared as usize)).unwrap();
+        assert_eq!(
+            snaps[0][Seg::Shared as usize].digest,
+            blake3::hash(&on_disk).to_hex().as_str()
+        );
+        w.push(0, Seg::Shared, 2, shared_id(3).unwrap()).unwrap();
+        w.push(0, Seg::Pred, 1, 1).unwrap();
+        let _ = w.finish(4).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

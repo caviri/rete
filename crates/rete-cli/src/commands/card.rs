@@ -1313,6 +1313,7 @@ pub(crate) fn derive_full_card_from(
         CardSource::Path(p) => p.to_string(),
         CardSource::Image(_) => "the finished sections".to_string(),
     };
+    let mut image_directories = 0u64;
     let rete = match memory {
         DeriveMemory::Caches(b) => open(b.max(64 << 20))?,
         DeriveMemory::Total(total) => {
@@ -1323,16 +1324,43 @@ pub(crate) fn derive_full_card_from(
             // Namespace tally: bounded at NS_TALLY_CAP entries.
             let ns_tally =
                 rete_core::card::NS_TALLY_CAP as u64 * rete_core::card::NS_TALLY_ENTRY_BYTES;
-            let caches = total.saturating_sub(class_map + ns_tally).max(64 << 20);
+            // `CardSource::Image` is the `0x05`-shaped `SpillImage` held in RAM by
+            // `extbuild` while `card_from_image` runs: its flat `0x05` permutation
+            // headers and trailers remain resident outside `Rete`'s own budget
+            // until the final `0x06`/`0x08` write finishes. Subtract that
+            // estimated resident directory footprint before sizing `caches` so
+            // `caches + directories + class_map` stays within `total`.
+            let directories = if matches!(src, CardSource::Image(_)) {
+                rete.fixed_overhead().total()
+            } else {
+                0
+            };
+            image_directories = directories;
+            let caches = total
+                .saturating_sub(class_map + ns_tally + directories)
+                .max(64 << 20);
             rete.set_memory_budget(Some(caches));
-            eprintln!(
-                "{who}: deriving the full card: {} MiB of reader caches + about {} MiB of class \
-                 map + up to {} MiB of namespace tally, within the {} MiB budget",
-                caches >> 20,
-                class_map >> 20,
-                ns_tally >> 20,
-                total >> 20
-            );
+            if directories > 0 {
+                eprintln!(
+                    "{who}: deriving the full card: {} MiB of reader caches + about {} MiB of \
+                     resident 0x05 directories + about {} MiB of class map + up to {} MiB of \
+                     namespace tally, within the {} MiB budget",
+                    caches >> 20,
+                    directories >> 20,
+                    class_map >> 20,
+                    ns_tally >> 20,
+                    total >> 20
+                );
+            } else {
+                eprintln!(
+                    "{who}: deriving the full card: {} MiB of reader caches + about {} MiB of class \
+                     map + up to {} MiB of namespace tally, within the {} MiB budget",
+                    caches >> 20,
+                    class_map >> 20,
+                    ns_tally >> 20,
+                    total >> 20
+                );
+            }
             rete
         }
     };
@@ -1366,10 +1394,16 @@ pub(crate) fn derive_full_card_from(
     let mut dropped = Vec::new();
     if measure_costs && !card.queries.is_empty() {
         // Each query runs under the command's memory budget, the profile's
-        // reader already gone: see [`MeasureMem`].
-        let mem = crate::commands::buildinfo::MeasureMem::for_budget_bytes(match memory {
+        // reader already gone: see [`MeasureMem`]. When `src` is a
+        // `CardSource::Image`, `extbuild`'s `0x05` `SpillImage` directories are
+        // still resident in RAM until the final write completes, so deduct them
+        // from each starter query's cache budget too.
+        let total_budget = match memory {
             DeriveMemory::Caches(b) | DeriveMemory::Total(b) => b,
-        });
+        };
+        let query_cache_bytes = total_budget.saturating_sub(image_directories).max(64 << 20);
+        let mem = crate::commands::buildinfo::MeasureMem::for_budget_bytes(total_budget)
+            .with_cache_bytes(query_cache_bytes);
         let source: std::sync::Arc<dyn rete_core::RangeReader + Send + Sync> = match &src {
             CardSource::Path(p) => std::sync::Arc::new(LocalRangeReader::open(p)?),
             CardSource::Image(r) => r.clone(),

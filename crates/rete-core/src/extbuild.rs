@@ -181,7 +181,6 @@ use crate::ingest::{BuildStats, GraphLayout, IngestError, RawQuad};
 use crate::term_order::TermOrder;
 use crate::triples::TripleBlockBuilder;
 use crate::varint::write_uvarint;
-use crate::DictionaryBuilder;
 
 /// The order of the dictionary this build writes: the SPARQL order of format
 /// `0x08`. Every chunk's terms are sorted in it, the merge compares in it, and
@@ -452,33 +451,108 @@ pub(crate) fn check_position_estimate(subjects: u64, objects: u64) -> Result<(),
     Ok(())
 }
 
-/// Fraction of the budget a chunk's buffered raw quads may occupy before the
-/// chunk is sealed. The rest covers the chunk's dictionary and its id-encode
-/// working set, which [`CHUNK_WORKING_FRACTION`] bounds.
+/// Fraction of the budget a chunk's buffered arena bytes + id statements may
+/// occupy before the chunk is sealed. The rest covers the chunk's symbol table,
+/// open-addressed hash slots, and `seal()` sort/remap scratch, which
+/// [`CHUNK_WORKING_FRACTION`] bounds.
 const CHUNK_BUDGET_FRACTION: f64 = 0.5;
 /// Fraction of the budget a chunk's whole working set may reach before the
-/// chunk is sealed (G24): its buffered quads plus its dictionary at the size
-/// [`DictionaryBuilder::build`] briefly takes it to. On most graphs the quads
-/// reach [`CHUNK_BUDGET_FRACTION`] first and nothing changes; on a term-dense
-/// stretch — two new terms per statement, the OpenCitations Meta
-/// `oc:doiLink` tail — the dictionary is the larger half, and up to 0.4.1 a
-/// chunk sealed by bytes alone took the build 25% past its budget (14.99 GB
-/// under a 16 GB cap at budget 12000; 1,348 MiB at 1,000 on a synthetic).
-/// The rest of the budget is the program and the input's buffers.
+/// chunk is sealed (G24): its byte arena, symbol table, hash slots, id
+/// statements, and `seal()` sort/remap scratch together.
 const CHUNK_WORKING_FRACTION: f64 = 0.85;
-/// Bytes charged per distinct dictionary entry (a term once for every role
-/// set it is in), on top of twice its length, for a chunk's dictionary: the
-/// hash-set slot it is observed into (24 B at most 7/8 full, in a
-/// power-of-two table), the allocator's rounding, and what `build` adds while
-/// it sorts and front-codes the terms — a `Vec` slot, the section builder's
-/// copy of the string and its slot. Measured: 165 B per entry of 37-byte
-/// terms, which `2 × 37 + 96` covers.
-const DICT_ENTRY_OVERHEAD: u64 = 96;
-/// Overhead charged per buffered quad on top of its term byte lengths (String
-/// headers, Vec slot, allocator slack) when estimating chunk residency.
-const PER_QUAD_OVERHEAD: u64 = 96;
-/// Per-tile-batch size for parallel tile compression.
+/// Maximum per-tile-batch size for parallel tile compression.
 const TILE_COMPRESS_BATCH: usize = 512;
+/// Floor on `RunSpiller` `run_len` when computed from `memory_budget`.
+const MIN_SORT_RUN_LEN: u64 = 1 << 16;
+
+/// Dynamic tile-compression batching and concurrency cap, scaled from
+/// `memory_budget` so tight budgets (`--memory-budget-mb 64`) on high-core-count
+/// hosts neither buffer 512 uncompressed tiles nor fan zstd level-9 contexts
+/// across 32–128 global Rayon threads.
+struct TileCompressCfg {
+    batch_cap: usize,
+    tile_budget: usize,
+    #[cfg(feature = "parallel")]
+    threads: usize,
+    #[cfg(feature = "parallel")]
+    pool: Option<rayon::ThreadPool>,
+}
+
+impl TileCompressCfg {
+    fn for_budget(memory_budget: u64) -> Self {
+        let tile_budget = crate::write_opts::tile_budget();
+        let batch_cap = ((memory_budget / 16) / tile_budget.max(4096) as u64)
+            .clamp(16, TILE_COMPRESS_BATCH as u64) as usize;
+        #[cfg(feature = "parallel")]
+        let (threads, pool) = {
+            let global = rayon::current_num_threads().max(1);
+            let threads = ((memory_budget >> 20) / 32).clamp(1, global as u64) as usize;
+            let pool = if threads > 1 && threads < global {
+                rayon::ThreadPoolBuilder::new()
+                    .num_threads(threads)
+                    .thread_name(|i| format!("rete-tile-{i}"))
+                    .build()
+                    .ok()
+            } else {
+                None
+            };
+            (threads, pool)
+        };
+        TileCompressCfg {
+            batch_cap,
+            tile_budget,
+            #[cfg(feature = "parallel")]
+            threads,
+            #[cfg(feature = "parallel")]
+            pool,
+        }
+    }
+
+    /// Estimated peak resident bytes of `batch_cap` buffered uncompressed tiles
+    /// (`Vec<(u32, u32, u32)>` is ~2–3× the varint-encoded `tile_budget`).
+    fn pending_budget_bytes(&self) -> u64 {
+        (self.batch_cap as u64).saturating_mul(self.tile_budget.max(4096) as u64 * 2)
+    }
+
+    fn map_batch<T, U, F>(&self, batch: &[T], f: F) -> Vec<U>
+    where
+        T: Sync,
+        U: Send,
+        F: Fn(&T) -> U + Sync + Send,
+    {
+        #[cfg(feature = "parallel")]
+        {
+            use rayon::prelude::*;
+            if self.threads <= 1 {
+                batch.iter().map(f).collect()
+            } else if let Some(pool) = &self.pool {
+                pool.install(|| batch.par_iter().map(f).collect())
+            } else {
+                batch.par_iter().map(f).collect()
+            }
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            batch.iter().map(f).collect()
+        }
+    }
+}
+
+/// How [`remap_chunks`] and [`index_chain_ck`] size their [`RunSpiller`] buffers.
+#[derive(Clone, Copy)]
+enum SortBudget {
+    /// Compute `run_len` from `memory_budget / 2` after subtracting active
+    /// `ExtSorter` tee budgets and tiler pending-batch buffers (`>= 65_536`).
+    Bounded {
+        memory_budget: u64,
+        extra_active_bytes: u64,
+    },
+    /// Explicit record count (from `TEST_RUNS`, `RETE_TEST_RUN_ROWS`, or unit tests).
+    Fixed {
+        tri_run_len: usize,
+        quad_run_len: usize,
+    },
+}
 
 /// Build a `.rete` at `output` from a **single-pass** quad stream within
 /// `opts.memory_budget`. Returns the same [`BuildStats`] as the in-RAM paths.
@@ -601,8 +675,8 @@ where
         j.state.partial = partial.path.to_string_lossy().into_owned();
     }
     let quad_layout = true;
-    let mut text = opts
-        .text_index
+    let text_scope = opts.text_index.clone();
+    let mut text = text_scope
         .clone()
         .map(crate::text_index_spill::TextSpill::new);
     // `--frequent-objects N` (G3): the chunks count their objects, and the
@@ -612,7 +686,8 @@ where
     let promote = crate::write_opts::frequent_objects();
     let mut chunker = Chunker::new(&tmp, chunk_budget, opts.graphs)
         .with_working_cap(working_cap)
-        .with_object_counts(promote > 0);
+        .with_object_counts(promote > 0)
+        .with_text_scope(text_scope);
     chunker.text = text.as_mut();
     // The blob section ([`crate::blob`]), when `opts.blobs` asks for it. Its
     // spill file lives in the spill directory, so a resumable build keeps it
@@ -822,19 +897,15 @@ where
     );
 
     // ---- Phase 3: remap chunk statements into the first sort runs -----------
-    // A sort run holds R triples (12 B) or quads (16 B); with the vector's
-    // growth slack that is up to twice over, so R·12·2 = budget/2 — and the
-    // same for quads. Reusing `run_len` for quads would have quietly spent
-    // 4/3 of the intended half-budget on the quad sort.
-    let run_len = ((budget / 2) / 24).clamp(1 << 16, u32::MAX as u64) as usize;
-    let quad_run_len = ((budget / 2) / 32).clamp(1 << 16, u32::MAX as u64) as usize;
+    let tile_cfg = TileCompressCfg::for_budget(budget);
+    let tee_each = (budget / 8).max(1 << 20);
     #[cfg(test)]
-    let (run_len, quad_run_len) = TEST_RUNS
-        .with(|c| c.get())
-        .unwrap_or((run_len, quad_run_len));
-    let (run_len, quad_run_len) = match test_knob("RETE_TEST_RUN_ROWS") {
-        Some(n) => (n as usize, n as usize),
-        None => (run_len, quad_run_len),
+    let fixed_runs: Option<(usize, usize)> = TEST_RUNS.with(|c| c.get());
+    #[cfg(not(test))]
+    let fixed_runs: Option<(usize, usize)> = None;
+    let fixed_runs = match test_knob("RETE_TEST_RUN_ROWS") {
+        Some(n) => Some((n as usize, n as usize)),
+        None => fixed_runs,
     };
     let first = opts
         .perms
@@ -864,20 +935,31 @@ where
             text.begin_remap(tmp.path("global.tok"))?;
         }
         progress::begin(Phase::Encode, Some(statements), Unit::Statements);
-        // The remap fills the triple and the quad runs at once: half each.
-        let (remap_run_len, remap_quad_run_len) = if has_named {
-            (run_len / 2, quad_run_len / 2)
-        } else {
-            (run_len, quad_run_len)
+        let remap_budget = match fixed_runs {
+            Some((tri_r, quad_r)) => {
+                let (tri_r, quad_r) = if has_named {
+                    ((tri_r / 2).max(1), (quad_r / 2).max(1))
+                } else {
+                    (tri_r, quad_r)
+                };
+                SortBudget::Fixed {
+                    tri_run_len: tri_r,
+                    quad_run_len: quad_r,
+                }
+            }
+            None => SortBudget::Bounded {
+                memory_budget: budget,
+                extra_active_bytes: 0,
+            },
         };
         let (tri_runs, quad_runs) = remap_chunks(
             &tmp,
             &chunks,
             &remaps,
             quad_layout,
+            has_named,
             first,
-            remap_run_len,
-            remap_quad_run_len,
+            remap_budget,
             text.as_mut(),
             ext_schema.as_mut(),
             ext_labels.as_mut(),
@@ -972,13 +1054,33 @@ where
     let mut perms_done = start as u64;
     progress::set_done(perms_done * spilled);
     let schema_cell = std::cell::RefCell::new(ext_schema.take());
+    let perm_active_tees = if schema_cell.borrow().is_some() {
+        tee_each
+    } else {
+        0
+    } + if ext_labels.is_some() && journal.is_none() {
+        tee_each
+    } else {
+        0
+    };
+    let perm_budget = match fixed_runs {
+        Some((tri_r, quad_r)) => SortBudget::Fixed {
+            tri_run_len: tri_r,
+            quad_run_len: quad_r,
+        },
+        None => SortBudget::Bounded {
+            memory_budget: budget,
+            extra_active_bytes: perm_active_tees,
+        },
+    };
     let (rest, count) = if start < order.len() {
         let hold = std::cell::RefCell::new((&mut journal, &mut resume_cfg));
         index_chain_ck(
             &tmp,
             first_runs,
             &order[start..],
-            run_len,
+            perm_budget,
+            &tile_cfg,
             codec,
             "",
             // The schema pass reads the deduplicated SPO and POS merge streams.
@@ -1053,7 +1155,22 @@ where
             progress::begin(Phase::NamedGraphs, Some(perm_count * quads), Unit::Records);
         }
         let q = if has_named {
-            let q = build_quad_section(&tmp, quad_runs, quad_run_len, opts.perms, codec)?;
+            let quad_active_tees = if ext_labels.is_some() && journal.is_none() {
+                tee_each
+            } else {
+                0
+            };
+            let quad_run_len = match fixed_runs {
+                Some((_, quad_r)) => quad_r,
+                None => {
+                    let avail = (budget / 2).saturating_sub(
+                        quad_active_tees.saturating_add(tile_cfg.pending_budget_bytes()),
+                    );
+                    (avail / 32).clamp(MIN_SORT_RUN_LEN, u32::MAX as u64) as usize
+                }
+            };
+            let q =
+                build_quad_section(&tmp, quad_runs, quad_run_len, opts.perms, codec, &tile_cfg)?;
             eprintln!(
                 "extbuild: quad index — {} named graph(s), {} unique quad(s), {} byte(s)",
                 q.graph_count, q.quad_count, q.len
@@ -1275,6 +1392,7 @@ where
             &partial,
             &tmp.dir,
             opts.derive,
+            budget,
         )?;
         stats.pyramid_levels = pyramid.as_ref().map_or(0, |(_, l)| *l);
         note_scratch(&tmp);
@@ -1721,35 +1839,176 @@ impl ChunkInfo {
     }
 }
 
+const ROLE_SUBJ: u8 = 1 << 0;
+const ROLE_PRED: u8 = 1 << 1;
+const ROLE_OBJ: u8 = 1 << 2;
+const ROLE_GRAPH: u8 = 1 << 3;
+const EMPTY_SLOT: u32 = u32::MAX;
+/// Upper bound on distinct symbols in one chunk so `slots` (power-of-2, load
+/// factor <= 0.7) never exceeds `2^31` entries and `u32` symbol indices never
+/// collide with [`EMPTY_SLOT`].
+const MAX_CHUNK_SYMS: usize = 1 << 30;
+
+/// Metadata for one unique RDF term interned in a chunk's contiguous byte arena.
+///
+/// Exactly 32 bytes on 64-bit platforms. During ingest it holds the term's
+/// 64-bit hash and object occurrence count; during `seal()`, once `slots` is
+/// dropped and `c<i>.ocnt` is written, those two `u64` words store the term's
+/// 1-based chunk-local IDs (`local_subj`, `local_obj`, `local_pred`, `local_graph`)
+/// in place with zero extra allocation.
+#[derive(Clone, Copy)]
+struct ChunkSym {
+    off: usize,
+    hash_or_node_ids: u64,
+    obj_count_or_aux_ids: u64,
+    len: u32,
+    roles: u8,
+}
+
+impl ChunkSym {
+    #[inline]
+    fn hash(&self) -> u64 {
+        self.hash_or_node_ids
+    }
+
+    #[inline]
+    fn obj_count(&self) -> u64 {
+        self.obj_count_or_aux_ids
+    }
+
+    #[inline]
+    fn inc_obj_count(&mut self) {
+        self.obj_count_or_aux_ids += 1;
+    }
+
+    #[inline]
+    fn clear_local_ids(&mut self) {
+        self.hash_or_node_ids = 0;
+        self.obj_count_or_aux_ids = 0;
+    }
+
+    #[inline]
+    fn set_local_subj(&mut self, id: u32) {
+        self.hash_or_node_ids = (self.hash_or_node_ids & !0xFFFF_FFFF) | (id as u64);
+    }
+
+    #[inline]
+    fn set_local_obj(&mut self, id: u32) {
+        self.hash_or_node_ids = (self.hash_or_node_ids & 0xFFFF_FFFF) | ((id as u64) << 32);
+    }
+
+    #[inline]
+    fn set_local_pred(&mut self, id: u32) {
+        self.obj_count_or_aux_ids = (self.obj_count_or_aux_ids & !0xFFFF_FFFF) | (id as u64);
+    }
+
+    #[inline]
+    fn set_local_graph(&mut self, id: u32) {
+        self.obj_count_or_aux_ids = (self.obj_count_or_aux_ids & 0xFFFF_FFFF) | ((id as u64) << 32);
+    }
+
+    #[inline]
+    fn local_subj(&self) -> u32 {
+        self.hash_or_node_ids as u32
+    }
+
+    #[inline]
+    fn local_obj(&self) -> u32 {
+        (self.hash_or_node_ids >> 32) as u32
+    }
+
+    #[inline]
+    fn local_pred(&self) -> u32 {
+        self.obj_count_or_aux_ids as u32
+    }
+
+    #[inline]
+    fn local_graph(&self) -> u32 {
+        (self.obj_count_or_aux_ids >> 32) as u32
+    }
+}
+
+/// Grow `v` with `reserve_exact` using 2× steps while small (< 4 MiB) and
+/// 1.25× steps above 4 MiB so multi-GiB chunk buffers avoid 2× power-of-2
+/// overshoot while keeping `O(1)` amortized pushes.
+#[inline]
+fn reserve_smooth<T>(v: &mut Vec<T>, need: usize) {
+    if v.len() + need <= v.capacity() {
+        return;
+    }
+    let elem = std::mem::size_of::<T>().max(1);
+    let cur = v.capacity();
+    let min_needed = v.len() + need;
+    let target = if cur.saturating_mul(elem) < (4 << 20) {
+        cur.saturating_mul(2).max(64).max(min_needed)
+    } else {
+        cur.saturating_add(cur / 4).max(min_needed)
+    };
+    v.reserve_exact(target - v.len());
+}
+
+#[cfg(feature = "parallel")]
+fn sort_sym_indices(v: &mut [u32], syms: &[ChunkSym], arena: &[u8]) {
+    use rayon::slice::ParallelSliceMut;
+    v.par_sort_unstable_by(|&a, &b| {
+        let sa = &syms[a as usize];
+        let sb = &syms[b as usize];
+        ORDER.cmp(
+            &arena[sa.off..sa.off + sa.len as usize],
+            &arena[sb.off..sb.off + sb.len as usize],
+        )
+    });
+}
+
+#[cfg(not(feature = "parallel"))]
+fn sort_sym_indices(v: &mut [u32], syms: &[ChunkSym], arena: &[u8]) {
+    v.sort_unstable_by(|&a, &b| {
+        let sa = &syms[a as usize];
+        let sb = &syms[b as usize];
+        ORDER.cmp(
+            &arena[sa.off..sa.off + sa.len as usize],
+            &arena[sb.off..sb.off + sb.len as usize],
+        )
+    });
+}
+
 struct Chunker<'a> {
     tmp: &'a TmpDir,
     chunk_budget: u64,
-    acc_bytes: u64,
-    /// The chunk is also sealed once its quads plus its dictionary's charge
-    /// ([`Chunker::dict_charge`]) reach this (G24).
+    /// The chunk is also sealed once its full working set ([`Chunker::working_bytes`])
+    /// reaches this (G24), so peak memory during `seal()` stays within budget.
     working_cap: u64,
-    /// The chunk's dictionary, observed quad by quad as it is pushed, so its
-    /// size is known before it is built.
-    db: DictionaryBuilder,
-    /// Chunks sealed by [`Chunker::working_cap`] before their quads reached
-    /// `chunk_budget`.
+    /// Chunks sealed by [`Chunker::working_cap`] before their payload bytes
+    /// reached `chunk_budget`.
     term_sealed: u64,
     /// `--frequent-objects` (G3): count every object's statements and spill
     /// the counts of the chunk's object-only terms (`c<i>.ocnt`), for
     /// [`select_frequent_objects`].
     count_objects: bool,
-    quads: Vec<(String, String, String)>,
-    /// named-graph statements: `(chunk-local graph id, s, p, o)`. The graph is
-    /// interned rather than cloned per quad — fedlex averages ~113 quads per
-    /// graph, so storing the name once instead of 113 times is the difference
-    /// between the buffer being bounded by distinct graphs and by statements.
-    named: Vec<(u32, String, String, String)>,
-    /// graph name → chunk-local *insertion* id (ranked at seal)
-    graph_ids: std::collections::BTreeMap<String, u32>,
+    /// Contiguous UTF-8 bytes of all unique terms observed in the active chunk.
+    arena: Vec<u8>,
+    /// Per-unique-term descriptors indexed by 0-based `u32` symbol ID.
+    syms: Vec<ChunkSym>,
+    /// Open-addressed hash table (power-of-2 size, load factor <= 0.7) mapping
+    /// term hashes to `syms` indices (`EMPTY_SLOT` = vacant).
+    slots: Vec<u32>,
+    hasher_state: std::collections::hash_map::RandomState,
+    /// Incremental role counts in the active chunk for exact `Vec::with_capacity`
+    /// partitioning during `seal()`.
+    n_subjs: usize,
+    n_objs: usize,
+    n_shared_syms: usize,
+    n_preds: usize,
+    n_graphs: usize,
+    /// Default-graph statements as `(s_sym, p_sym, o_sym)` (`12 B/triple`).
+    triples: Vec<IdTriple>,
+    /// Named-graph statements as `(g_sym, s_sym, p_sym, o_sym)` (`16 B/quad`).
+    named: Vec<IdQuad>,
     chunks: Vec<ChunkInfo>,
     has_quoted: bool,
     /// `--text-index`: each sealed chunk spills its literal words here.
     text: Option<&'a mut crate::text_index_spill::TextSpill>,
+    text_scope: Option<crate::text_index::TextIndexScope>,
     /// Distinct terms of the subject and the object space over the sealed
     /// chunks, for the early size refusal ([`check_position_estimate`]).
     subj_hll: crate::hll::Hll,
@@ -1768,25 +2027,32 @@ impl<'a> Chunker<'a> {
             blobs: None,
             tmp,
             chunk_budget,
-            acc_bytes: 0,
             working_cap: u64::MAX,
-            db: Self::new_builder(false),
             term_sealed: 0,
             count_objects: false,
-            quads: Vec::new(),
+            arena: Vec::new(),
+            syms: Vec::new(),
+            slots: Vec::new(),
+            hasher_state: std::collections::hash_map::RandomState::new(),
+            n_subjs: 0,
+            n_objs: 0,
+            n_shared_syms: 0,
+            n_preds: 0,
+            n_graphs: 0,
+            triples: Vec::new(),
             named: Vec::new(),
-            graph_ids: std::collections::BTreeMap::new(),
             chunks: Vec::new(),
             has_quoted: false,
             text: None,
+            text_scope: None,
             subj_hll: crate::hll::Hll::new(),
             obj_hll: crate::hll::Hll::new(),
             quad: graphs == GraphLayout::Quad,
         }
     }
 
-    /// Seal a chunk once its quads and its dictionary together reach `cap`
-    /// bytes, whichever of the two limits comes first.
+    /// Seal a chunk once its full working set reaches `cap` bytes, whichever
+    /// of `chunk_budget` or `cap` comes first.
     fn with_working_cap(mut self, cap: u64) -> Self {
         self.working_cap = cap;
         self
@@ -1795,31 +2061,149 @@ impl<'a> Chunker<'a> {
     /// Count the objects' statements for `--frequent-objects` (G3).
     fn with_object_counts(mut self, on: bool) -> Self {
         self.count_objects = on;
-        self.db = Self::new_builder(on);
         self
     }
 
-    /// A chunk's dictionary is built from role-classified terms only:
-    /// frequent-object promotion is decided over the whole input, once every
-    /// chunk's counts are in ([`select_frequent_objects`]); a chunk only
-    /// counts.
-    fn new_builder(count_objects: bool) -> DictionaryBuilder {
-        let b = DictionaryBuilder::default().with_order(ORDER);
-        if count_objects {
-            b.with_object_counts()
-        } else {
-            b
+    /// Provide the text-index scope so `seal()` can stream `c<i>.tok` directly
+    /// from the byte arena without building an in-RAM `Dictionary`.
+    fn with_text_scope(mut self, scope: Option<crate::text_index::TextIndexScope>) -> Self {
+        self.text_scope = scope;
+        self
+    }
+
+    /// Payload bytes of the active chunk: unique term UTF-8 bytes plus compact
+    /// `12 B` triple / `16 B` quad records (compared against `chunk_budget`).
+    #[inline]
+    fn data_bytes(&self) -> u64 {
+        self.arena.len() as u64
+            + (self.triples.len() * std::mem::size_of::<IdTriple>()) as u64
+            + (self.named.len() * std::mem::size_of::<IdQuad>()) as u64
+    }
+
+    /// Full resident working set of the active chunk plus `seal()` sort/partition
+    /// scratch, compared against `working_cap` (`0.85 * chunk_phase`).
+    #[inline]
+    fn working_bytes(&self) -> u64 {
+        let arena_bytes = self.arena.capacity() as u64;
+        let syms_bytes = (self.syms.capacity() * std::mem::size_of::<ChunkSym>()) as u64;
+        let slots_bytes = (self.slots.capacity() * std::mem::size_of::<u32>()) as u64;
+        let triples_bytes = (self.triples.capacity() * std::mem::size_of::<IdTriple>()) as u64;
+        let named_bytes = (self.named.capacity() * std::mem::size_of::<IdQuad>()) as u64;
+        // In `seal()`, `slots` is freed up front before allocating the sorted
+        // role-partition `Vec<u32>` slices (`<= 8 B` per symbol), so the peak
+        // auxiliary index footprint is `max(slots_bytes, 8 * syms.len())`.
+        let dict_index_or_seal = slots_bytes.max((self.syms.len() as u64) * 8);
+        arena_bytes + syms_bytes + triples_bytes + named_bytes + dict_index_or_seal
+    }
+
+    #[inline]
+    fn hash_bytes(&self, bytes: &[u8]) -> u64 {
+        use std::hash::{BuildHasher, Hasher};
+        let mut h = self.hasher_state.build_hasher();
+        h.write(bytes);
+        h.finish()
+    }
+
+    fn grow_slots(&mut self) {
+        let new_cap = self.slots.len().saturating_mul(2).max(64);
+        self.slots.clear();
+        self.slots.resize(new_cap, EMPTY_SLOT);
+        let mask = new_cap - 1;
+        for (sym_idx, sym) in self.syms.iter().enumerate() {
+            let mut slot_idx = (sym.hash() as usize) & mask;
+            while self.slots[slot_idx] != EMPTY_SLOT {
+                slot_idx = (slot_idx + 1) & mask;
+            }
+            self.slots[slot_idx] = sym_idx as u32;
         }
     }
 
-    /// What the chunk's dictionary costs at its largest, while `build` turns
-    /// the observed sets into sections: about twice the term bytes plus
-    /// [`DICT_ENTRY_OVERHEAD`] per entry (16 B more for a counted entry's
-    /// count, in the map and in the sorted pairs).
-    fn dict_charge(&self) -> u64 {
-        let (entries, bytes) = self.db.footprint();
-        let per_entry = DICT_ENTRY_OVERHEAD + if self.count_objects { 16 } else { 0 };
-        2 * bytes + per_entry * entries
+    /// Intern `term` into the chunk's byte arena, updating its `role` bitmask
+    /// and object occurrence counter, and returning its 0-based `u32` symbol ID.
+    fn intern(&mut self, term: &str, role: u8) -> Result<u32, ExtBuildError> {
+        let bytes = term.as_bytes();
+        let term_len = u32::try_from(bytes.len())
+            .map_err(|_| ExtBuildError::Limit("an RDF term exceeds 4 GiB in length".into()))?;
+        let hash = self.hash_bytes(bytes);
+
+        let sym_id = if !self.slots.is_empty() {
+            let mask = self.slots.len() - 1;
+            let mut idx = (hash as usize) & mask;
+            loop {
+                let entry = self.slots[idx];
+                if entry == EMPTY_SLOT {
+                    if (self.syms.len() + 1) * 10 > self.slots.len() * 7 {
+                        self.grow_slots();
+                        let new_mask = self.slots.len() - 1;
+                        let mut nidx = (hash as usize) & new_mask;
+                        while self.slots[nidx] != EMPTY_SLOT {
+                            nidx = (nidx + 1) & new_mask;
+                        }
+                        break self.insert_sym(bytes, term_len, hash, nidx);
+                    }
+                    break self.insert_sym(bytes, term_len, hash, idx);
+                }
+                let sym = &self.syms[entry as usize];
+                if sym.hash() == hash
+                    && sym.len == term_len
+                    && &self.arena[sym.off..sym.off + sym.len as usize] == bytes
+                {
+                    break entry;
+                }
+                idx = (idx + 1) & mask;
+            }
+        } else {
+            self.grow_slots();
+            let mask = self.slots.len() - 1;
+            let idx = (hash as usize) & mask;
+            self.insert_sym(bytes, term_len, hash, idx)
+        };
+
+        let sym = &mut self.syms[sym_id as usize];
+        let old_roles = sym.roles;
+        let new_roles = old_roles | role;
+        if new_roles != old_roles {
+            let was_shared = (old_roles & (ROLE_SUBJ | ROLE_OBJ)) == (ROLE_SUBJ | ROLE_OBJ);
+            let now_shared = (new_roles & (ROLE_SUBJ | ROLE_OBJ)) == (ROLE_SUBJ | ROLE_OBJ);
+            if (old_roles & ROLE_SUBJ) == 0 && (new_roles & ROLE_SUBJ) != 0 {
+                self.n_subjs += 1;
+            }
+            if (old_roles & ROLE_OBJ) == 0 && (new_roles & ROLE_OBJ) != 0 {
+                self.n_objs += 1;
+            }
+            if !was_shared && now_shared {
+                self.n_shared_syms += 1;
+            }
+            if (old_roles & ROLE_PRED) == 0 && (new_roles & ROLE_PRED) != 0 {
+                self.n_preds += 1;
+            }
+            if (old_roles & ROLE_GRAPH) == 0 && (new_roles & ROLE_GRAPH) != 0 {
+                self.n_graphs += 1;
+            }
+            sym.roles = new_roles;
+        }
+        if (role & ROLE_OBJ) != 0 && self.count_objects {
+            sym.inc_obj_count();
+        }
+        Ok(sym_id)
+    }
+
+    #[inline]
+    fn insert_sym(&mut self, bytes: &[u8], term_len: u32, hash: u64, slot_idx: usize) -> u32 {
+        let off = self.arena.len();
+        reserve_smooth(&mut self.arena, bytes.len());
+        self.arena.extend_from_slice(bytes);
+        let sym_id = self.syms.len() as u32;
+        reserve_smooth(&mut self.syms, 1);
+        self.syms.push(ChunkSym {
+            off,
+            hash_or_node_ids: hash,
+            obj_count_or_aux_ids: 0,
+            len: term_len,
+            roles: 0,
+        });
+        self.slots[slot_idx] = sym_id;
+        sym_id
     }
 
     fn push(&mut self, q: RawQuad) -> Result<(), ExtBuildError> {
@@ -1828,193 +2212,399 @@ impl<'a> Chunker<'a> {
             Some(b) if o.len() > 64 => b.rewrite(&o)?.unwrap_or(o),
             _ => o,
         };
-        self.acc_bytes += (s.len() + p.len() + o.len()) as u64 + PER_QUAD_OVERHEAD;
-        // Graph NAMES are not dictionary terms — the format stores them
-        // verbatim in the named-graphs section — but the s/p/o of a named
-        // quad are, and the in-RAM builder observes them from the same single
-        // pass.
-        self.db.observe(&s, &p, &o);
+        let s_sym = self.intern(&s, ROLE_SUBJ)?;
+        let p_sym = self.intern(&p, ROLE_PRED)?;
+        let o_sym = self.intern(&o, ROLE_OBJ)?;
         match g {
-            None => self.quads.push((s, p, o)),
+            None => {
+                reserve_smooth(&mut self.triples, 1);
+                self.triples.push((s_sym, p_sym, o_sym));
+            }
             Some(graph) => {
-                let next = self.graph_ids.len() as u32 + 1;
-                let gid = match self.graph_ids.get(&graph) {
-                    Some(&id) => id,
-                    None => {
-                        // first sight in this chunk: the name itself is charged
-                        // once, the per-quad cost is the 4-byte id above
-                        self.acc_bytes += graph.len() as u64 + PER_QUAD_OVERHEAD;
-                        // ...except in the quad index, where it is a subject
-                        // term
-                        if self.quad {
-                            self.db.observe_graph(&graph);
-                        }
-                        self.graph_ids.insert(graph, next);
-                        next
-                    }
+                // In the quad index, graph names are subject-role terms of the
+                // dictionary; in per-graph layout they live in `c<i>.graph`.
+                let g_role = if self.quad {
+                    ROLE_GRAPH | ROLE_SUBJ
+                } else {
+                    ROLE_GRAPH
                 };
-                self.named.push((gid, s, p, o));
+                let g_sym = self.intern(&graph, g_role)?;
+                reserve_smooth(&mut self.named, 1);
+                self.named.push((g_sym, s_sym, p_sym, o_sym));
             }
         }
-        if self.acc_bytes >= self.chunk_budget {
+        if self.data_bytes() >= self.chunk_budget || self.syms.len() >= MAX_CHUNK_SYMS {
             self.seal()?;
-        } else if self.acc_bytes + self.dict_charge() >= self.working_cap {
+        } else if self.working_bytes() >= self.working_cap {
             self.term_sealed += 1;
             self.seal()?;
         }
         Ok(())
     }
 
-    /// Build this chunk's private dictionary, spill its four sorted section term
-    /// files + local-id triples (+ the graph name file and named quads when the
-    /// chunk saw any), then drop everything.
+    /// Stream `c<i>.tok` directly from `&self.arena` and the assigned chunk-local
+    /// IDs in `self.syms`, mirroring `TextSpill::spill_chunk` / `text_index2_spill`
+    /// byte-for-byte without materializing `String` triples or a `Dictionary`.
+    fn spill_text_tokens(&mut self, ci: usize) -> Result<(), ExtBuildError> {
+        let (Some(text), Some(scope)) = (self.text.as_mut(), self.text_scope.as_ref()) else {
+            return Ok(());
+        };
+        let path = self.tmp.path(&format!("c{ci}.tok"));
+        let (mut records, mut seen_preds) = text.progress();
+        let listed = scope.listed_predicates();
+        let mut covered = |p_str: &str| -> bool {
+            let hit = listed.binary_search_by(|x| x.as_str().cmp(p_str)).ok();
+            if let Some(i) = hit {
+                if let Some(slot) = seen_preds.get_mut(i) {
+                    *slot = true;
+                }
+            }
+            match scope.predicates {
+                crate::text_index::TextIndexPredicates::All => true,
+                crate::text_index::TextIndexPredicates::Only(_) => hit.is_some(),
+                crate::text_index::TextIndexPredicates::Except(_) => hit.is_none(),
+            }
+        };
+
+        let arena = &self.arena;
+        let syms = &self.syms;
+        let sym_str = |id: u32| -> Result<&str, ExtBuildError> {
+            let sym = &syms[id as usize];
+            std::str::from_utf8(&arena[sym.off..sym.off + sym.len as usize])
+                .map_err(|_| ExtBuildError::Internal("arena term is not valid UTF-8"))
+        };
+
+        let named_slice = if scope.covers_named_graphs() {
+            self.named.as_slice()
+        } else {
+            &[]
+        };
+        let iter = self
+            .triples
+            .iter()
+            .copied()
+            .chain(named_slice.iter().map(|&(_, s, p, o)| (s, p, o)));
+
+        let mut w = ZWriter::create(&path)?;
+        let mut buf = Vec::with_capacity(64);
+        if scope.is_postings() {
+            let mut seen_po: std::collections::HashSet<(u32, u32)> =
+                std::collections::HashSet::new();
+            for (_s_sym, p_sym, o_sym) in iter {
+                let o_meta = &syms[o_sym as usize];
+                if arena.get(o_meta.off) != Some(&b'"') {
+                    continue;
+                }
+                let o_str = sym_str(o_sym)?;
+                let p_str = sym_str(p_sym)?;
+                if !crate::terms::is_literal(o_str)
+                    || !covered(p_str)
+                    || crate::blob::is_blob_token(o_str)
+                {
+                    continue;
+                }
+                let pid = syms[p_sym as usize].local_pred();
+                let oid = o_meta.local_obj();
+                if pid == 0 || oid == 0 {
+                    return Err(ExtBuildError::Internal("chunk term missing from own dict"));
+                }
+                if !seen_po.insert((pid, oid)) {
+                    continue;
+                }
+                let Some(lex) = crate::terms::literal_lexical(o_str) else {
+                    continue;
+                };
+                let words = crate::text_index2::analyze(&lex, scope.fold_accents);
+                if words.is_empty() {
+                    continue;
+                }
+                let doc_len = words.len() as u64;
+                // Empty-token literal marker for BM25 statistics.
+                buf.clear();
+                write_uvarint(&mut buf, 0);
+                buf.extend_from_slice(&pid.to_le_bytes());
+                buf.extend_from_slice(&oid.to_le_bytes());
+                write_uvarint(&mut buf, doc_len);
+                write_uvarint(&mut buf, 0);
+                if scope.positions {
+                    write_uvarint(&mut buf, 0);
+                }
+                w.write_all(&buf)?;
+                records += 1;
+
+                let mut by: std::collections::BTreeMap<&str, Vec<u32>> =
+                    std::collections::BTreeMap::new();
+                for (i, word) in words.iter().enumerate() {
+                    by.entry(word.as_str()).or_default().push(i as u32);
+                }
+                for (word, pos) in by {
+                    buf.clear();
+                    write_uvarint(&mut buf, word.len() as u64);
+                    buf.extend_from_slice(word.as_bytes());
+                    buf.extend_from_slice(&pid.to_le_bytes());
+                    buf.extend_from_slice(&oid.to_le_bytes());
+                    write_uvarint(&mut buf, doc_len);
+                    write_uvarint(&mut buf, pos.len() as u64);
+                    if scope.positions {
+                        write_uvarint(&mut buf, pos.len() as u64);
+                        for &x in &pos {
+                            write_uvarint(&mut buf, u64::from(x));
+                        }
+                    }
+                    w.write_all(&buf)?;
+                    records += 1;
+                }
+            }
+        } else {
+            let mut words: Vec<String> = Vec::new();
+            for (s_sym, p_sym, o_sym) in iter {
+                let o_meta = &syms[o_sym as usize];
+                if arena.get(o_meta.off) != Some(&b'"') {
+                    continue;
+                }
+                let o_str = sym_str(o_sym)?;
+                let p_str = sym_str(p_sym)?;
+                if !crate::terms::is_literal(o_str)
+                    || !covered(p_str)
+                    || crate::blob::is_blob_token(o_str)
+                {
+                    continue;
+                }
+                let Some(lex) = crate::terms::literal_lexical(o_str) else {
+                    continue;
+                };
+                words.clear();
+                words.extend(crate::text_index::tokenize(&lex));
+                if words.is_empty() {
+                    continue;
+                }
+                words.sort_unstable();
+                words.dedup();
+                let subject = syms[s_sym as usize].local_subj();
+                if subject == 0 {
+                    return Err(ExtBuildError::Internal(
+                        "chunk subject missing from own dict",
+                    ));
+                }
+                for word in &words {
+                    buf.clear();
+                    write_uvarint(&mut buf, word.len() as u64);
+                    buf.extend_from_slice(word.as_bytes());
+                    buf.extend_from_slice(&subject.to_le_bytes());
+                    w.write_all(&buf)?;
+                    records += 1;
+                }
+            }
+        }
+        w.finish()?;
+        text.set_progress(records, &seen_preds);
+        Ok(())
+    }
+
+    /// Partition, sort, and spill this chunk's terms + local-id statements
+    /// directly from the byte arena, then free all chunk buffers.
     fn seal(&mut self) -> Result<(), ExtBuildError> {
-        if self.quads.is_empty() && self.named.is_empty() {
+        if self.triples.is_empty() && self.named.is_empty() {
             return Ok(());
         }
         let ci = self.chunks.len();
-        let quads = std::mem::take(&mut self.quads);
-        let named = std::mem::take(&mut self.named);
-        let graph_ids = std::mem::take(&mut self.graph_ids);
-        self.acc_bytes = 0;
 
-        // The terms were observed as the quads were pushed (see `push`).
-        let db = std::mem::replace(&mut self.db, Self::new_builder(self.count_objects));
-        let (dict, object_counts) = db.build_counted();
-        // `--frequent-objects`: the statements carrying each object-only term,
-        // in the order of `c<i>.obj`.
-        if self.count_objects {
-            if object_counts.len() != dict.object_only_count() as usize {
-                return Err(ExtBuildError::Internal(
-                    "object counts do not match the object-only section",
-                ));
+        // 1. The hash table is no longer needed; drop it immediately so its
+        //    memory offsets the partition index slices below.
+        self.slots = Vec::new();
+
+        let n_shared_cap = self.n_shared_syms;
+        let n_subj_only_cap = self.n_subjs.saturating_sub(n_shared_cap);
+        let n_obj_only_cap = self.n_objs.saturating_sub(n_shared_cap);
+        let mut shared_ids: Vec<u32> = Vec::with_capacity(n_shared_cap);
+        let mut subj_only_ids: Vec<u32> = Vec::with_capacity(n_subj_only_cap);
+        let mut obj_only_ids: Vec<u32> = Vec::with_capacity(n_obj_only_cap);
+        let mut pred_ids: Vec<u32> = Vec::with_capacity(self.n_preds);
+        let need_graph_file = !self.quad && !self.named.is_empty();
+        let mut graph_ids: Vec<u32> = if need_graph_file {
+            Vec::with_capacity(self.n_graphs)
+        } else {
+            Vec::new()
+        };
+
+        let mut chunk_has_quoted = false;
+        for (idx, sym) in self.syms.iter().enumerate() {
+            let sid = idx as u32;
+            let r = sym.roles;
+            let node_r = r & (ROLE_SUBJ | ROLE_OBJ);
+            if node_r != 0 && sym.len >= 2 && self.arena.get(sym.off..sym.off + 2) == Some(b"<<") {
+                chunk_has_quoted = true;
             }
+            match node_r {
+                x if x == (ROLE_SUBJ | ROLE_OBJ) => shared_ids.push(sid),
+                ROLE_SUBJ => subj_only_ids.push(sid),
+                ROLE_OBJ => obj_only_ids.push(sid),
+                _ => {}
+            }
+            if (r & ROLE_PRED) != 0 {
+                pred_ids.push(sid);
+            }
+            if need_graph_file && (r & ROLE_GRAPH) != 0 {
+                graph_ids.push(sid);
+            }
+        }
+        if chunk_has_quoted {
+            self.has_quoted = true;
+        }
+
+        // 2. Sort each role's symbol indices by TermOrder::Sparql over `&arena`.
+        sort_sym_indices(&mut shared_ids, &self.syms, &self.arena);
+        sort_sym_indices(&mut subj_only_ids, &self.syms, &self.arena);
+        sort_sym_indices(&mut obj_only_ids, &self.syms, &self.arena);
+        sort_sym_indices(&mut pred_ids, &self.syms, &self.arena);
+        if need_graph_file {
+            let (syms_ref, arena_ref) = (&self.syms, &self.arena);
+            graph_ids.sort_unstable_by(|&a, &b| {
+                let sa = &syms_ref[a as usize];
+                let sb = &syms_ref[b as usize];
+                arena_ref[sa.off..sa.off + sa.len as usize]
+                    .cmp(&arena_ref[sb.off..sb.off + sb.len as usize])
+            });
+        }
+
+        // 3. `--frequent-objects`: spill object-only occurrence counts in the
+        //    exact order of `c<i>.obj`, before repurposing `ChunkSym`'s u64s.
+        if self.count_objects {
             let mut w = ZWriter::create(&self.tmp.path(&format!("c{ci}.ocnt")))?;
             let mut rec = Vec::with_capacity(10);
-            for n in object_counts {
+            for &sid in &obj_only_ids {
                 rec.clear();
-                write_uvarint(&mut rec, n);
+                write_uvarint(&mut rec, self.syms[sid as usize].obj_count());
                 w.write_all(&rec)?;
             }
             w.finish()?;
         }
-        if dict.has_quoted_triples() {
-            self.has_quoted = true;
-        }
-        // `--text-index`: the chunk's literal words, keyed by chunk-local subject
-        // ids, while the raw strings and their dictionary are both in hand.
-        if let Some(text) = self.text.as_mut() {
-            text.spill_chunk(&self.tmp.path(&format!("c{ci}.tok")), &dict, &quads, &named)?;
-        }
 
-        // Local id-triples (subject-space id, predicate id, object-space id),
-        // spilled as one sorted run: sorted ids delta-encode to a fraction of
-        // their 12 bytes, and nothing downstream depends on the input order.
-        // Consuming `quads` frees each statement's strings as its ids are
-        // taken, so the id vector never stacks on top of them.
-        let triple_count = quads.len() as u64;
-        let mut ids: Vec<IdTriple> = Vec::with_capacity(quads.len());
-        for (s, p, o) in quads {
-            ids.push(
-                dict.encode(&s, &p, &o)
-                    .ok_or(ExtBuildError::Internal("chunk term missing from own dict"))?,
-            );
-        }
-        let tri = spill::spill_sorted_run(&self.tmp.path(&format!("c{ci}.tri")), &mut ids)?;
-        crate::extbuild_resume::failpoint("in:chunk")?;
-        drop(ids);
+        // 4. Stream the four sorted front-coded term files + update HLLs.
+        let shared = shared_ids.len() as u32;
+        let subj_only = subj_only_ids.len() as u32;
+        let obj_only = obj_only_ids.len() as u32;
+        let preds = pred_ids.len() as u32;
+        let graphs_seen = self.n_graphs;
+        let graph_terms = if self.quad { 0 } else { graphs_seen as u32 };
 
-        // Named quads: the chunk-local graph id is the name's RANK in this
-        // chunk's sorted name file, so `c<i>.graph` and the ids in `c<i>.qtri`
-        // agree and the same k-way machinery that merges terms merges graphs.
-        // (Graph names are NT tokens — an IRI or a blank node — so they never
-        // contain a raw \n, the same property the term files rely on.)
-        let quad_count = named.len() as u64;
-        let graphs_seen = graph_ids.len();
-        let graph_terms = if self.quad { 0 } else { graph_ids.len() as u32 };
-        // The graph column of a named quad: in the quad index the name's
-        // local subject id, remapped later exactly like a subject; otherwise
-        // the name's RANK in this chunk's sorted name file, so `c<i>.graph`
-        // and the ids in `c<i>.qtri` agree and the same k-way machinery that
-        // merges terms merges graphs.
-        let mut gcol = vec![0u32; graph_ids.len() + 1];
-        if !named.is_empty() && self.quad {
-            for (name, insertion_id) in &graph_ids {
-                gcol[*insertion_id as usize] = dict
-                    .subject_id(name)
-                    .ok_or(ExtBuildError::Internal("graph name missing from own dict"))?;
-            }
-        } else if !named.is_empty() {
-            let mut gw = TermWriter::create(&self.tmp.path(&format!("c{ci}.graph")))?;
-            for (rank, (name, insertion_id)) in graph_ids.iter().enumerate() {
-                gcol[*insertion_id as usize] = rank as u32 + 1;
-                gw.push(name)?;
-            }
-            gw.finish()?;
-        }
-        let mut qids: Vec<IdQuad> = Vec::with_capacity(named.len());
-        for (gid, s, p, o) in named {
-            let (si, pi, oi) = dict
-                .encode(&s, &p, &o)
-                .ok_or(ExtBuildError::Internal("chunk term missing from own dict"))?;
-            qids.push((gcol[gid as usize], si, pi, oi));
-        }
-        let qtri = spill::spill_sorted_run(&self.tmp.path(&format!("c{ci}.qtri")), &mut qids)?;
-        drop(qids);
-
-        // four sorted section term files, front-coded
-        let shared = dict.shared_count();
-        let subj_only = dict.subject_only_count();
-        let obj_only = dict.object_only_count();
-        let preds = {
-            let mut n = 1u32;
-            while dict.predicate_term(n).is_some() {
-                n += 1;
-            }
-            n - 1
-        };
-        let write_terms = |name: &str,
-                           count: u32,
-                           term_of: &dyn Fn(u32) -> Option<String>,
-                           seen: &mut dyn FnMut(&str)|
-         -> Result<(), ExtBuildError> {
-            let mut w = TermWriter::create(&self.tmp.path(name))?;
-            for i in 1..=count {
-                let t = term_of(i).ok_or(ExtBuildError::Internal("dict id out of range"))?;
-                seen(&t);
-                w.push(&t)?;
-            }
-            w.finish()?;
-            Ok(())
-        };
-        let (subj_hll, obj_hll) = (&mut self.subj_hll, &mut self.obj_hll);
-        write_terms(
-            &format!("c{ci}.shared"),
-            shared,
-            &|i| dict.subject_term(i),
-            &mut |t| {
+        {
+            let arena = &self.arena;
+            let syms = &self.syms;
+            let write_section = |name: &str,
+                                 ids: &[u32],
+                                 seen: &mut dyn FnMut(&str)|
+             -> Result<(), ExtBuildError> {
+                let mut w = TermWriter::create(&self.tmp.path(name))?;
+                for &sid in ids {
+                    let sym = &syms[sid as usize];
+                    let bytes = &arena[sym.off..sym.off + sym.len as usize];
+                    let s = std::str::from_utf8(bytes)
+                        .map_err(|_| ExtBuildError::Internal("arena term is not valid UTF-8"))?;
+                    seen(s);
+                    w.push(s)?;
+                }
+                w.finish()?;
+                Ok(())
+            };
+            let (subj_hll, obj_hll) = (&mut self.subj_hll, &mut self.obj_hll);
+            write_section(&format!("c{ci}.shared"), &shared_ids, &mut |t| {
                 subj_hll.add(t);
                 obj_hll.add(t);
-            },
-        )?;
-        write_terms(
-            &format!("c{ci}.subj"),
-            subj_only,
-            &|i| dict.subject_term(shared + i),
-            &mut |t| subj_hll.add(t),
-        )?;
-        write_terms(
-            &format!("c{ci}.obj"),
-            obj_only,
-            &|i| dict.object_term(shared + i),
-            &mut |t| obj_hll.add(t),
-        )?;
-        write_terms(
-            &format!("c{ci}.pred"),
-            preds,
-            &|i| dict.predicate_term(i),
-            &mut |_| {},
-        )?;
+            })?;
+            write_section(&format!("c{ci}.subj"), &subj_only_ids, &mut |t| {
+                subj_hll.add(t);
+            })?;
+            write_section(&format!("c{ci}.obj"), &obj_only_ids, &mut |t| {
+                obj_hll.add(t);
+            })?;
+            write_section(&format!("c{ci}.pred"), &pred_ids, &mut |_| {})?;
+            if need_graph_file {
+                write_section(&format!("c{ci}.graph"), &graph_ids, &mut |_| {})?;
+            }
+        }
+
+        // 5. Populate O(1) local-id lookups in `self.syms` and drop the sorted
+        //    partition slices.
+        for sym in &mut self.syms {
+            sym.clear_local_ids();
+        }
+        for (i, &sid) in shared_ids.iter().enumerate() {
+            let id = i as u32 + 1;
+            let sym = &mut self.syms[sid as usize];
+            sym.set_local_subj(id);
+            sym.set_local_obj(id);
+        }
+        for (i, &sid) in subj_only_ids.iter().enumerate() {
+            self.syms[sid as usize].set_local_subj(shared + i as u32 + 1);
+        }
+        for (i, &sid) in obj_only_ids.iter().enumerate() {
+            self.syms[sid as usize].set_local_obj(shared + i as u32 + 1);
+        }
+        for (i, &sid) in pred_ids.iter().enumerate() {
+            self.syms[sid as usize].set_local_pred(i as u32 + 1);
+        }
+        if need_graph_file {
+            for (i, &sid) in graph_ids.iter().enumerate() {
+                self.syms[sid as usize].set_local_graph(i as u32 + 1);
+            }
+        }
+        drop((shared_ids, subj_only_ids, obj_only_ids, pred_ids, graph_ids));
+
+        // 6. `--text-index`: spill `c<i>.tok` while `&self.arena` is still alive,
+        //    then free `self.arena` immediately before sorting statements.
+        if self.text.is_some() {
+            self.spill_text_tokens(ci)?;
+        }
+        self.arena = Vec::new();
+
+        // 7. Remap `triples` and `named` in place in O(1) array lookups, free
+        //    `self.syms`, then sort/dedup and spill `c<i>.tri` and `c<i>.qtri`.
+        let mut triples = std::mem::take(&mut self.triples);
+        let mut named = std::mem::take(&mut self.named);
+        let triple_count = triples.len() as u64;
+        let quad_count = named.len() as u64;
+        for (s, p, o) in &mut triples {
+            let ls = self.syms[*s as usize].local_subj();
+            let lp = self.syms[*p as usize].local_pred();
+            let lo = self.syms[*o as usize].local_obj();
+            if ls == 0 || lp == 0 || lo == 0 {
+                return Err(ExtBuildError::Internal("chunk term missing from own dict"));
+            }
+            *s = ls;
+            *p = lp;
+            *o = lo;
+        }
+        for (g, s, p, o) in &mut named {
+            let lg = if self.quad {
+                self.syms[*g as usize].local_subj()
+            } else {
+                self.syms[*g as usize].local_graph()
+            };
+            let ls = self.syms[*s as usize].local_subj();
+            let lp = self.syms[*p as usize].local_pred();
+            let lo = self.syms[*o as usize].local_obj();
+            if lg == 0 || ls == 0 || lp == 0 || lo == 0 {
+                return Err(ExtBuildError::Internal("chunk term missing from own dict"));
+            }
+            *g = lg;
+            *s = ls;
+            *p = lp;
+            *o = lo;
+        }
+        self.syms = Vec::new();
+        self.n_subjs = 0;
+        self.n_objs = 0;
+        self.n_shared_syms = 0;
+        self.n_preds = 0;
+        self.n_graphs = 0;
+
+        let tri = spill::spill_sorted_run(&self.tmp.path(&format!("c{ci}.tri")), &mut triples)?;
+        drop(triples);
+        crate::extbuild_resume::failpoint("in:chunk")?;
+        let qtri = spill::spill_sorted_run(&self.tmp.path(&format!("c{ci}.qtri")), &mut named)?;
+        drop(named);
+
         // Refuse a dataset that cannot fit as soon as it is clear, not after the merge.
         check_position_estimate(self.subj_hll.count(), self.obj_hll.count())?;
 
@@ -2058,7 +2648,7 @@ impl<'a> Chunker<'a> {
                 qtri: spill::write_run::<IdQuad>(&self.tmp.path("c0.qtri"), &[])?,
             });
             for name in ["c0.shared", "c0.subj", "c0.obj", "c0.pred"] {
-                File::create(self.tmp.path(name))?;
+                TermWriter::create(&self.tmp.path(name))?.finish()?;
             }
         }
         Ok(self.chunks)
@@ -3105,6 +3695,11 @@ impl RawSectionWriter {
 
         // assemble: [header_len][header][num_chunks][dir…][compressed chunks…]
         let out_path = tmp.path(out_name);
+        let watched = crate::extbuild_resume::watching_path(&out_path);
+        if watched {
+            crate::extbuild_resume::clear_recorded_digest(&out_path);
+        }
+        let mut hasher = watched.then(blake3::Hasher::new);
         let mut out = BufWriter::with_capacity(1 << 20, File::create(&out_path)?);
         let mut head = Vec::new();
         write_uvarint(&mut head, header_len);
@@ -3112,12 +3707,18 @@ impl RawSectionWriter {
         write_uvarint(&mut head, interval);
         write_uvarint(&mut head, self.n_restarts);
         out.write_all(&head)?;
+        if let Some(h) = hasher.as_mut() {
+            h.update(&head);
+        }
         let mut written = head.len() as u64;
         let mut offs = OffsetReader::open(&self.restarts_path)?;
         while let Some(off) = offs.next()? {
             head.clear();
             write_uvarint(&mut head, off);
             out.write_all(&head)?;
+            if let Some(h) = hasher.as_mut() {
+                h.update(&head);
+            }
             written += head.len() as u64;
         }
         drop(offs);
@@ -3130,17 +3731,24 @@ impl RawSectionWriter {
         head.clear();
         write_uvarint(&mut head, num_chunks);
         out.write_all(&head)?;
+        if let Some(h) = hasher.as_mut() {
+            h.update(&head);
+        }
         written += head.len() as u64;
-        let mut dir_in = File::open(&dir_path)?;
-        written += std::io::copy(&mut dir_in, &mut out)?;
-        drop(dir_in);
+        written += copy_hashed(&dir_path, &mut out, hasher.as_mut())?;
         let _ = std::fs::remove_file(&dir_path);
-        let mut comp_in = File::open(&comp_path)?;
-        let copied = std::io::copy(&mut comp_in, &mut out)?;
-        drop(comp_in);
+        let copied = copy_hashed(&comp_path, &mut out, hasher.as_mut())?;
         out.flush()?;
+        drop(out);
         let _ = std::fs::remove_file(&comp_path);
         let len = written + copied;
+        if let Some(h) = hasher {
+            crate::extbuild_resume::note_written_digest(
+                &out_path,
+                len,
+                h.finalize().to_hex().to_string(),
+            );
+        }
         debug_assert_eq!(
             len,
             uvarint_len(header_len) + header_len + uvarint_len(num_chunks) + dir_len + copied
@@ -3195,13 +3803,36 @@ fn remap_chunks(
     chunks: &[ChunkInfo],
     remaps: &RemapStore,
     quad_layout: bool,
+    has_named: bool,
     first: crate::index::IndexPermutation,
-    run_len: usize,
-    quad_run_len: usize,
+    sort_budget: SortBudget,
     mut text: Option<&mut crate::text_index_spill::TextSpill>,
     mut schema: Option<&mut ExtSchema>,
     mut labels: Option<&mut ExtLabels>,
 ) -> Result<(Vec<RunFile>, Vec<RunFile>), ExtBuildError> {
+    // Subtract active ExtSorter tee budgets (`ext_schema.types` and `ext_labels.ids`)
+    // before computing RunSpiller `run_len` (keeping `run_len >= 65_536`).
+    let (run_len, quad_run_len) = match sort_budget {
+        SortBudget::Fixed {
+            tri_run_len,
+            quad_run_len,
+        } => (tri_run_len, quad_run_len),
+        SortBudget::Bounded {
+            memory_budget,
+            extra_active_bytes,
+        } => {
+            let tee_each = (memory_budget / 8).max(1 << 20);
+            let active_tees = extra_active_bytes
+                + if schema.is_some() { tee_each } else { 0 }
+                + if labels.is_some() { tee_each } else { 0 };
+            let avail = (memory_budget / 2).saturating_sub(active_tees);
+            let per_spiller = if has_named { avail / 2 } else { avail };
+            (
+                (per_spiller / 24).clamp(MIN_SORT_RUN_LEN, u32::MAX as u64) as usize,
+                (per_spiller / 32).clamp(MIN_SORT_RUN_LEN, u32::MAX as u64) as usize,
+            )
+        }
+    };
     let mut tri = RunSpiller::<IdTriple>::new(&tmp.dir, first.name(), run_len);
     let mut quads: Option<RunSpiller<IdQuad>> = None;
     let mut ticker = Ticker::new();
@@ -3322,11 +3953,16 @@ fn index_chain(
     observe: &mut dyn FnMut(crate::index::IndexPermutation, IdTriple) -> std::io::Result<()>,
     done: &mut dyn FnMut(crate::index::IndexPermutation, u64),
 ) -> Result<(Vec<TiledSection>, u64), ExtBuildError> {
+    let tile_cfg = TileCompressCfg::for_budget(64 << 20);
     index_chain_ck(
         tmp,
         runs,
         order,
-        run_len,
+        SortBudget::Fixed {
+            tri_run_len: run_len,
+            quad_run_len: run_len,
+        },
+        &tile_cfg,
         codec,
         prefix,
         observe,
@@ -3347,13 +3983,29 @@ fn index_chain_ck(
     tmp: &TmpDir,
     runs: Vec<RunFile>,
     order: &[crate::index::IndexPermutation],
-    run_len: usize,
+    sort_budget: SortBudget,
+    tile_cfg: &TileCompressCfg,
     codec: u8,
     prefix: &str,
     observe: &mut dyn FnMut(crate::index::IndexPermutation, IdTriple) -> std::io::Result<()>,
     done: &mut dyn FnMut(crate::index::IndexPermutation, u64),
     after: &mut AfterPerm,
 ) -> Result<(Vec<TiledSection>, u64), ExtBuildError> {
+    // Subtract active ExtSorter tee budgets (`ext_schema.deferred`, unspilled
+    // `ext_labels.ids`) and `StreamingTiler` pending batch budget before
+    // computing RunSpiller `run_len` (keeping `run_len >= 65_536`).
+    let run_len = match sort_budget {
+        SortBudget::Fixed { tri_run_len, .. } => tri_run_len,
+        SortBudget::Bounded {
+            memory_budget,
+            extra_active_bytes,
+        } => {
+            let tiler_bytes = tile_cfg.pending_budget_bytes();
+            let avail =
+                (memory_budget / 2).saturating_sub(extra_active_bytes.saturating_add(tiler_bytes));
+            (avail / 24).clamp(MIN_SORT_RUN_LEN, u32::MAX as u64) as usize
+        }
+    };
     let mut runs = runs;
     let mut sections = Vec::with_capacity(order.len());
     let mut count: Option<u64> = None;
@@ -3362,7 +4014,8 @@ fn index_chain_ck(
         let mut spill = next.map(|np| {
             RunSpiller::<IdTriple>::new(&tmp.dir, &format!("{prefix}{}", np.name()), run_len)
         });
-        let mut tiler = StreamingTiler::new(tmp, &format!("{prefix}{}", perm.name()), codec)?;
+        let mut tiler =
+            StreamingTiler::new(tmp, &format!("{prefix}{}", perm.name()), codec, tile_cfg)?;
         note_scratch(tmp);
         let mut seen = 0u64;
         // `--progress` counts the default graph's chain (a spilled named
@@ -3443,10 +4096,15 @@ fn drain_quad_tiles(
     pending: &mut Vec<Vec<crate::quad::QuadRow>>,
     codec: u8,
     perm: crate::index::IndexPermutation,
+    tile_cfg: &TileCompressCfg,
     dir: &mut crate::quad::PermDirWriter,
     payload: &mut BufWriter<File>,
 ) -> Result<(), ExtBuildError> {
-    for t in crate::quad::encode_tiles(pending, codec, perm) {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let encoded = tile_cfg.map_batch(pending, |t| crate::quad::encode_tile(t, codec, perm));
+    for t in encoded {
         dir.add(&t);
         payload.write_all(&t.bytes)?;
     }
@@ -3465,6 +4123,7 @@ fn build_quad_section(
     run_len: usize,
     perms: crate::index::PermSet,
     codec: u8,
+    tile_cfg: &TileCompressCfg,
 ) -> Result<QuadSectionFile, ExtBuildError> {
     // `0x07` derives every other order from GSPO (`v06::neworders`), so the
     // spill holds that order alone: `--permutations` is the default graph's.
@@ -3499,8 +4158,8 @@ fn build_quad_section(
                 crate::extbuild_resume::failpoint("in:quad")?;
             }
             tiler.push(q, &mut |t| pending.push(t));
-            if pending.len() >= TILE_COMPRESS_BATCH {
-                drain_quad_tiles(&mut pending, codec, perm, &mut dir, &mut payload)?;
+            if pending.len() >= tile_cfg.batch_cap {
+                drain_quad_tiles(&mut pending, codec, perm, tile_cfg, &mut dir, &mut payload)?;
             }
             if spo {
                 cur = match cur {
@@ -3520,7 +4179,7 @@ fn build_quad_section(
         })?;
         note_scratch(tmp);
         let n = tiler.finish(&mut |t| pending.push(t));
-        drain_quad_tiles(&mut pending, codec, perm, &mut dir, &mut payload)?;
+        drain_quad_tiles(&mut pending, codec, perm, tile_cfg, &mut dir, &mut payload)?;
         if let (true, Some((g, k))) = (spo, cur) {
             gdir.push(g, k, &mut gblocks)?;
         }
@@ -3558,6 +4217,10 @@ fn build_quad_section(
     );
 
     let path = tmp.path("quad.sec");
+    let watched = crate::extbuild_resume::watching_path(&path);
+    if watched {
+        crate::extbuild_resume::clear_recorded_digest(&path);
+    }
     let mut out = BufWriter::with_capacity(1 << 20, File::create(&path)?);
     let mut hasher = blake3::Hasher::new();
     let mut len = 0u64;
@@ -3574,8 +4237,13 @@ fn build_quad_section(
         let _ = std::fs::remove_file(p);
     }
     out.flush()?;
+    drop(out);
+    let full = hasher.finalize();
+    if watched {
+        crate::extbuild_resume::note_written_digest(&path, len, full.to_hex().to_string());
+    }
     let mut digest = [0u8; 16];
-    digest.copy_from_slice(&hasher.finalize().as_bytes()[..16]);
+    digest.copy_from_slice(&full.as_bytes()[..16]);
     Ok(QuadSectionFile {
         path,
         len,
@@ -3591,9 +4259,10 @@ fn build_quad_section(
 /// parallel batches and spilled; the section payload (directory + tiles +
 /// synopsis trailer) is assembled at `finish`, byte-identical to
 /// `encode_tiled_section`.
-struct StreamingTiler {
+struct StreamingTiler<'a> {
     tile_budget: usize,
     codec: u8,
+    tile_cfg: &'a TileCompressCfg,
     /// triples of the tile being accumulated
     tile: Vec<(u32, u32, u32)>,
     tile_size: usize,
@@ -3612,17 +4281,29 @@ struct StreamingTiler {
     /// spilled compressed tiles
     comp_out: BufWriter<File>,
     comp_path: PathBuf,
+    comp_len: u64,
+    hasher: Option<blake3::Hasher>,
     /// per-tile directory: (min_a, max_a, comp_len, synopsis)
     dir: Vec<TileDirEntry>,
     count: u64,
 }
 
-impl StreamingTiler {
-    fn new(tmp: &TmpDir, name: &str, codec: u8) -> Result<Self, ExtBuildError> {
+impl<'a> StreamingTiler<'a> {
+    fn new(
+        tmp: &TmpDir,
+        name: &str,
+        codec: u8,
+        tile_cfg: &'a TileCompressCfg,
+    ) -> Result<Self, ExtBuildError> {
         let comp_path = tmp.path(&format!("{name}.tiles"));
+        let watched = crate::extbuild_resume::watching_path(&comp_path);
+        if watched {
+            crate::extbuild_resume::clear_recorded_digest(&comp_path);
+        }
         Ok(StreamingTiler {
-            tile_budget: crate::write_opts::tile_budget(),
+            tile_budget: tile_cfg.tile_budget,
             codec,
+            tile_cfg,
             tile: Vec::new(),
             tile_size: 0,
             group: Vec::new(),
@@ -3632,6 +4313,8 @@ impl StreamingTiler {
             pending: Vec::new(),
             comp_out: BufWriter::with_capacity(1 << 20, File::create(&comp_path)?),
             comp_path,
+            comp_len: 0,
+            hasher: watched.then(blake3::Hasher::new),
             dir: Vec::new(),
             count: 0,
         })
@@ -3691,7 +4374,7 @@ impl StreamingTiler {
         }
         self.pending.push(std::mem::take(&mut self.tile));
         self.tile_size = 0;
-        if self.pending.len() >= TILE_COMPRESS_BATCH {
+        if self.pending.len() >= self.tile_cfg.batch_cap {
             self.compress_pending()?;
         }
         Ok(())
@@ -3703,8 +4386,8 @@ impl StreamingTiler {
         }
         let batch = std::mem::take(&mut self.pending);
         let codec = self.codec;
-        // encode + synopsis + compress each tile; par_iter preserves order
-        let encode_one = |run: &Vec<(u32, u32, u32)>| -> (u32, u32, Vec<u8>, (u32, u32, u32, u32)) {
+        // encode + synopsis + compress each tile; map_batch preserves order
+        let encode_one = |run: &Vec<(u32, u32, u32)>| -> EncodedTile {
             let mut b = TripleBlockBuilder::new();
             for &t in run {
                 b.push(t);
@@ -3720,15 +4403,13 @@ impl StreamingTiler {
             let comp = crate::file::compress(codec, &bytes);
             (run[0].0, run[run.len() - 1].0, comp, syn)
         };
-        #[cfg(feature = "parallel")]
-        let encoded: Vec<EncodedTile> = {
-            use rayon::prelude::*;
-            batch.par_iter().map(encode_one).collect()
-        };
-        #[cfg(not(feature = "parallel"))]
-        let encoded: Vec<EncodedTile> = batch.iter().map(encode_one).collect();
+        let encoded: Vec<EncodedTile> = self.tile_cfg.map_batch(&batch, encode_one);
         for (min_a, max_a, comp, syn) in encoded {
             self.comp_out.write_all(&comp)?;
+            self.comp_len += comp.len() as u64;
+            if let Some(h) = self.hasher.as_mut() {
+                h.update(&comp);
+            }
             self.dir.push((min_a, max_a, comp.len() as u64, syn));
         }
         Ok(())
@@ -3744,6 +4425,13 @@ impl StreamingTiler {
         self.compress_pending()?;
         self.comp_out.flush()?;
         drop(self.comp_out);
+        if let Some(h) = self.hasher.take() {
+            crate::extbuild_resume::note_written_digest(
+                &self.comp_path,
+                self.comp_len,
+                h.finalize().to_hex().to_string(),
+            );
+        }
         Ok(TiledSection::from_dir(&self.dir, self.comp_path))
     }
 }
@@ -4113,6 +4801,7 @@ fn write_v06(
     partial: &PartialFile,
     spill_dir: &Path,
     derive: Option<crate::derived::DeriveOpts>,
+    memory_budget: u64,
 ) -> Result<(), ExtBuildError> {
     let src = crate::extbuild_v06::SharedImage(image.clone());
     let mut parts = crate::v06::parts::from_v05(&src).map_err(file_err)?;
@@ -4142,7 +4831,8 @@ fn write_v06(
             &mut out,
             crate::v06::write::WriteOpts::default()
                 .with_spill_dir(Some(spill_dir.to_path_buf()))
-                .with_derive(derive),
+                .with_derive(derive)
+                .with_memory_budget(Some(memory_budget)),
             &mut crate::v06::write::Hooks {
                 copied: &mut |kind| {
                     if consume {
@@ -4211,6 +4901,48 @@ fn write_v06(
         }
     }
     Ok(())
+}
+
+/// Return value of [`reference_chunk_oracle`]: `(dictionary, object_counts, (entries, bytes))`.
+#[doc(hidden)]
+pub type ReferenceChunkOracle = (crate::Dictionary, Vec<u64>, (u64, u64));
+
+/// Reference single-chunk oracle using [`crate::DictionaryBuilder::build_counted`]
+/// and [`crate::text_index_spill::TextSpill::spill_chunk`], used by integration
+/// tests to assert byte-level parity against the compact byte-arena `Chunker`.
+#[doc(hidden)]
+pub fn reference_chunk_oracle(
+    quads: &[RawQuad],
+    count_objects: bool,
+    text_scope: Option<crate::text_index::TextIndexScope>,
+    tok_out: Option<&Path>,
+) -> Result<ReferenceChunkOracle, ExtBuildError> {
+    let mut db = crate::DictionaryBuilder::default().with_order(ORDER);
+    if count_objects {
+        db = db.with_object_counts();
+    }
+    let mut default = Vec::new();
+    let mut named = Vec::new();
+    let mut gmap: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    for (s, p, o, g) in quads {
+        db.observe(s, p, o);
+        match g {
+            None => default.push((s.clone(), p.clone(), o.clone())),
+            Some(graph) => {
+                db.observe_graph(graph);
+                let next = gmap.len() as u32 + 1;
+                let gid = *gmap.entry(graph.clone()).or_insert(next);
+                named.push((gid, s.clone(), p.clone(), o.clone()));
+            }
+        }
+    }
+    let footprint = db.footprint();
+    let (dict, counts) = db.build_counted();
+    if let (Some(scope), Some(path)) = (text_scope, tok_out) {
+        let mut ts = crate::text_index_spill::TextSpill::new(scope);
+        ts.spill_chunk(path, &dict, &default, &named)?;
+    }
+    Ok((dict, counts, footprint))
 }
 
 /// Append the file at `path` to `out` (and to `hasher`); returns its length.
@@ -4299,6 +5031,7 @@ mod tests {
             &partial,
             &std::env::temp_dir(),
             Some(crate::derived::DeriveOpts::default()),
+            64 << 20,
         )
     }
 
@@ -4756,9 +5489,12 @@ mod tests {
             &chunks,
             &remaps,
             false,
+            false,
             crate::index::IndexPermutation::Spo,
-            256,
-            256,
+            SortBudget::Fixed {
+                tri_run_len: 256,
+                quad_run_len: 256,
+            },
             None,
             None,
             None,
@@ -4835,8 +5571,11 @@ mod tests {
                 t.counter("remap_peak_bytes").unwrap(),
             )
         };
-        let (k1, total1, peak1) = run(1_000);
-        let (k4, total4, peak4) = run(4_000);
+        // Compact byte-arena chunks hold ~2.5x more statements per 4 KiB than
+        // the prior String-tuple chunker, so 2,000 -> 8,000 statements produce
+        // >= 20 -> >= 80 chunks while resident remap memory stays O(1).
+        let (k1, total1, peak1) = run(2_000);
+        let (k4, total4, peak4) = run(8_000);
         assert!(k1 >= 20 && k4 >= 3 * k1, "chunks: {k1}, then {k4}");
         // What the old merge held resident grows with the chunks…
         assert!(total4 >= 3 * total1, "tables: {total1} B, then {total4} B");
@@ -4865,7 +5604,18 @@ mod tests {
     #[test]
     fn term_dense_tail_seals_by_dictionary_and_stays_identical() {
         let mut quads = test_quads(2_000);
-        for i in 0..3_000usize {
+        // Statement-dense head over a bounded term pool (~2.5x denser per
+        // byte-arena chunk, so 12,000 head statements span >= 4 byte-sealed
+        // 64 KiB chunks before the term-dense tail begins).
+        for i in 0..10_000usize {
+            quads.push((
+                format!("<http://ex/s{}>", i % 280),
+                format!("<http://ex/p{}>", i % 13),
+                format!("<http://ex/s{}>", (i * 7 + 3) % 280),
+                None,
+            ));
+        }
+        for i in 0..6_000usize {
             quads.push((
                 format!("<http://ex/s{}>", i % 300),
                 "<https://w3id.org/oc/ontology/doiLink>".to_string(),
@@ -4873,7 +5623,7 @@ mod tests {
                 None,
             ));
         }
-        for i in 0..3_000usize {
+        for i in 0..6_000usize {
             quads.push((
                 format!("<http://ex/id/{i}>"),
                 "<http://ex/hasLiteralValue>".to_string(),
@@ -5385,7 +6135,19 @@ mod tests {
         let order: Vec<_> = crate::index::PermSet::ALL.iter().collect();
         let codec = crate::file::writer_codec();
         let (runs, _) = remap_chunks(
-            &tmp, &chunks, &remaps, false, order[0], 700, 700, None, None, None,
+            &tmp,
+            &chunks,
+            &remaps,
+            false,
+            false,
+            order[0],
+            SortBudget::Fixed {
+                tri_run_len: 700,
+                quad_run_len: 700,
+            },
+            None,
+            None,
+            None,
         )
         .unwrap();
         // The first three permutations finish; the chain stops there, so the
@@ -5923,9 +6685,12 @@ mod tests {
             &chunks,
             &remaps,
             true,
+            true,
             crate::index::IndexPermutation::Spo,
-            256,
-            64,
+            SortBudget::Fixed {
+                tri_run_len: 256,
+                quad_run_len: 64,
+            },
             None,
             None,
             None,
@@ -5945,7 +6710,8 @@ mod tests {
             &mut |_, _| {},
         )
         .unwrap();
-        let quad = build_quad_section(&tmp, quad_runs, 64, perms, codec).unwrap();
+        let tile_cfg = TileCompressCfg::for_budget(64 << 20);
+        let quad = build_quad_section(&tmp, quad_runs, 64, perms, codec, &tile_cfg).unwrap();
         write_final_file(
             &out,
             &[],
