@@ -405,10 +405,19 @@ export class ResultRows {
   }
 }
 
+// Internal: how `federate()` reaches a graph's engine handle without making it
+// public. Not exported, so only this module can call it.
+const ADD_TO_FEDERATION = Symbol("addToFederation");
+
 export class Graph {
   #g;
   #remote;
   #warnings = [];
+
+  [ADD_TO_FEDERATION](set, name) {
+    if (this.#remote) set.add_remote(this.#g, name);
+    else set.add_graph(this.#g, name);
+  }
 
   constructor(inner, source, remote) {
     this.#g = inner;
@@ -1026,6 +1035,71 @@ export async function open(source, { headers } = {}) {
     return new Graph(new engine.Graph(bytes), "<bytes>", false);
   }
   throw new TypeError("open() takes a Uint8Array/ArrayBuffer or an http(s):// URL");
+}
+
+/**
+ * Run one SPARQL query over several graphs and merge the answers.
+ *
+ * `sources` are open {@link Graph}s or anything {@link open} takes (bytes, an
+ * `http(s)://` URL, in Node a `file://` URL); the ones given as such are opened
+ * here, lazily like `open()`. Every source stays resident for the call. It
+ * returns `{result, sources, warnings}`: `result` has the shape `query()`
+ * returns (rows, a boolean, or triples), `sources` is one
+ * `{name, pruned, contributed, routingError}` per source in order, and
+ * `warnings` are the FILTER type errors any source raised.
+ *
+ * It is a union: no joins across sources. A SELECT is a bag, so a row two
+ * sources hold is two rows (counted once under `DISTINCT`); ASK is true when any
+ * source says so; CONSTRUCT triples are a set. `route` (default on) skips a
+ * source whose predicates, read from its summary, cannot match the query.
+ * Over two or more sources ORDER BY, OFFSET and LIMIT apply to the merged rows
+ * and COUNT, SUM, MIN and MAX merge; COUNT and SUM only with `disjoint: true`
+ * (no triple is stored in two sources). What cannot merge (AVG, GROUP_CONCAT,
+ * HAVING, ORDER BY on an expression) throws, naming why. A failing source
+ * throws; nothing partial is returned.
+ *
+ * `limits` bounds the federation as a whole: the time is one deadline, bytes
+ * fetched one budget spent source by source. A spent budget throws a
+ * {@link BudgetExceededError}.
+ *
+ * A lazy source needs a web worker in the browser, like `open()`.
+ */
+export async function federate(
+  sources,
+  query,
+  { route = true, disjoint = false, unionDefault = false, quotedTripleSyntax = "", limits } = {},
+) {
+  if (!Array.isArray(sources)) throw new TypeError("federate() takes an array of sources");
+  if (sources.length === 0) throw new TypeError("federate() needs at least one source");
+  await init();
+  if (typeof engine.FederationSet !== "function") {
+    throw new Error("this engine build has no federation (FederationSet); update the wasm");
+  }
+  const lim = limitsJson(limits);
+  const graphs = [];
+  for (const s of sources) graphs.push(s instanceof Graph ? s : await open(s));
+  const set = new engine.FederationSet();
+  try {
+    graphs.forEach((g, i) => g[ADD_TO_FEDERATION](set, g.source === "<bytes>" ? `<bytes ${i}>` : g.source));
+    const env = JSON.parse(guarded(() => set.run(query, route, disjoint, unionDefault, quotedTripleSyntax, lim)));
+    let result;
+    switch (env.kind) {
+      case "select":
+        result = env.rows.map(termRow);
+        break;
+      case "ask":
+        result = env.boolean;
+        break;
+      case "construct":
+        result = env.triples.map((t) => t.map((tok) => Term.parse(tok)));
+        break;
+      default:
+        throw new Error(`unexpected result kind: ${env.kind}`);
+    }
+    return { result, sources: env.federation.sources, warnings: env.warnings ?? [] };
+  } finally {
+    set.free();
+  }
 }
 
 /**

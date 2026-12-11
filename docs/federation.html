@@ -692,10 +692,12 @@ see below. <code>CONSTRUCT</code> is a set of triples whatever the flags.</p>
 </code></pre>
 <p>From a program, the same routing, merge and modifier rules are
 <code>rete_core::federate</code> (Rust), <code>rete.federate</code> (Python, see
-<a href="python.html#federation">Python</a>), <code>rete_federate()</code> (R, see <a href="r.html#federation">R</a>)
-and <code>Rete.federate</code> (Java, see the <a href="https://github.com/caviri/rete/tree/main/clients/java#federation-one-query-over-several-files">Java client</a>);
+<a href="python.html#federation">Python</a>), <code>rete_federate()</code> (R, see <a href="r.html#federation">R</a>),
+<code>Rete.federate</code> (Java, see the <a href="https://github.com/caviri/rete/tree/main/clients/java#federation-one-query-over-several-files">Java client</a>)
+and <code>federate()</code> in the JavaScript client (see <a href="javascript.html#federation">JavaScript</a>);
 the caller opens each source. Python and R take <code>disjoint</code> for the <code>--disjoint</code>
-flag, Java <code>FederateOptions.withDisjoint</code>. Java has no time limit.</p>
+flag, JavaScript <code>{ disjoint }</code> and Java <code>FederateOptions.withDisjoint</code>. Java has
+no time limit.</p>
 <h2 id="limits">Limits</h2>
 <p><code>--max-rows-held</code>, <code>--max-fetch-mb</code>, <code>--timeout-s</code> and <code>--max-result-rows</code> (see
 <a href="sparql.html#limits">Query limits</a>) bound the <strong>federation as a whole</strong>, so one
@@ -716,7 +718,7 @@ on the finished result. With one source queried, the source itself enforces it.<
 </ul>
 <p>A budget run past stops the command with the same error text as <code>rete sparql</code>
 (<code>query budget exceeded: result rows 4 &gt; limit 3</code>) and exit code 1, and no partial
-result. In Rust it is <code>FederateError::Budget</code>; in Python <code>rete.federate(..., limits={...})</code> raises <code>QueryBudgetError</code>. On <code>wasm32</code> they work by marking the
+result. In Rust it is <code>FederateError::Budget</code>; in Python <code>rete.federate(..., limits={...})</code> raises <code>QueryBudgetError</code>, and in JavaScript <code>federate(..., { limits })</code> throws <code>BudgetExceededError</code>. On <code>wasm32</code> they work by marking the
 query stopped, as for a single file (see <a href="sparql.html#limits">Query limits</a>).</p>
 <h2 id="routing--pruning-default-on">Routing / pruning (default on)</h2>
 <p>Before evaluating, <code>federate</code> reads each source's <strong>predicate set</strong> cheaply from

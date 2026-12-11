@@ -332,6 +332,62 @@ export class Graph {
   contentHash(): string | null;
 }
 
+/** What happened to one source of a {@link federate} call. */
+export interface SourceReport {
+  /** The graph's `source` (a URL), or `<bytes N>` for the Nth source given as bytes. */
+  name: string;
+  /** Skipped because its predicates are disjoint from the query's. */
+  pruned: boolean;
+  /** New rows (or triples; 1 for an ASK it answered true) this source added to the merge. */
+  contributed: number;
+  /** Set when routing could not read the source's predicates; it was queried unpruned. */
+  routingError: string | null;
+}
+
+export interface FederateOptions {
+  /** Skip sources whose predicates cannot match the query's. Default true. */
+  route?: boolean;
+  /**
+   * No triple is stored in two sources, so COUNT and SUM may be added across
+   * them and a SELECT's rows are a plain bag union. Default false.
+   */
+  disjoint?: boolean;
+  /** Union default graph in every source, as in {@link QueryOptions}. */
+  unionDefault?: boolean;
+  /** `"rdf12"` (default) or `"rdf-star"`, as for `rete export`. */
+  quotedTripleSyntax?: QuotedTripleSyntax;
+  /**
+   * Budgets for the federation as a whole: one deadline, one fetch budget spent
+   * source by source, rows held per source and in the merge, result rows of the
+   * merge. A spent budget throws a {@link BudgetExceededError}.
+   */
+  limits?: QueryLimits;
+}
+
+/** The outcome of {@link federate}. */
+export interface Federation {
+  /** The merged result, shaped like {@link Graph.query}'s. */
+  result: Row[] | boolean | Triple[];
+  /** One report per source, in order. */
+  sources: SourceReport[];
+  /** FILTER type errors any source raised, as in {@link Graph.lastWarnings}. */
+  warnings: Record<string, unknown>[];
+}
+
+/**
+ * Run one SPARQL query over several graphs and merge the answers (a union; no
+ * joins across sources). Each source is an open {@link Graph} or anything
+ * {@link open} takes. ORDER BY, OFFSET, LIMIT, COUNT, SUM, MIN and MAX merge
+ * across two or more sources (COUNT and SUM need `disjoint: true`); AVG,
+ * GROUP_CONCAT, HAVING and ORDER BY on an expression throw, naming why. A
+ * failing source throws; nothing partial is returned.
+ */
+export function federate(
+  sources: (Graph | Uint8Array | ArrayBuffer | string)[],
+  query: string,
+  opts?: FederateOptions,
+): Promise<Federation>;
+
 /**
  * Open a `.rete` graph: bytes, an http(s) URL read lazily over HTTP Range, or
  * (Node only) a `file://` URL read lazily off disk — same byte-range path, so

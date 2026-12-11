@@ -769,6 +769,36 @@ nothing and <code>maxFetchBytes</code> cannot stop it. On the opt-in threaded en
 (<code>init({ threads })</code>) limits and threads work together: the pool's workers share
 the query's limits, see <a href="parallel-browser.html#limits-and-threads">Parallelism in the browser</a>.
 See <a href="browser.html#limits">Limits in the browser</a>.</p>
+<h3 id="federation">Several graphs, one query: <code>federate()</code></h3>
+<pre><code class="language-js">import { open, federate } from "rete-graph";
+const a = await open(bytes);                         // in memory
+const got = await federate(
+  [a, "https://example.org/b.rete", "file:///data/c.rete"],
+  "SELECT ?n WHERE { ?s &lt;http://xmlns.com/foaf/0.1/name&gt; ?n } ORDER BY ?n LIMIT 10",
+  { route: true, disjoint: false },
+);
+got.result;    // the merged rows, as query() returns them
+got.sources;   // [{ name, pruned, contributed, routingError }, …], in order
+got.warnings;  // FILTER type errors any source raised
+</code></pre>
+<p>It is the same union federation as <code>rete federate</code> and Python's <code>rete.federate</code>
+(<a href="federation.html">Federated queries</a>): no joins across sources; a SELECT is a bag;
+ASK is true if any source says so; CONSTRUCT triples are a set. A source is an
+open graph or anything <code>open()</code> takes (bytes, an <code>http(s)://</code> URL, in Node a
+<code>file://</code> URL). <code>route</code> (default on) skips a source whose predicates, read from
+its summary, cannot match the query. Over two or more sources <code>ORDER BY</code>,
+<code>OFFSET</code>, <code>LIMIT</code>, <code>COUNT</code>, <code>SUM</code>, <code>MIN</code> and <code>MAX</code> apply to the merged rows;
+<code>COUNT</code> and <code>SUM</code> only with <code>disjoint: true</code>. What cannot merge (<code>AVG</code>,
+<code>GROUP_CONCAT</code>, <code>HAVING</code>, an <code>ORDER BY</code> on an expression) throws, naming why. A
+failing source throws too, with nothing partial. <code>unionDefault</code> and
+<code>quotedTripleSyntax</code> are passed to every source.</p>
+<p><code>limits</code> bounds the federation as a whole, with the keys of
+<a href="#limits"><code>limits</code></a> and a <code>BudgetExceededError</code> when one is spent. A source given
+as a URL is opened before the query starts, so the bytes of that open are not
+charged to <code>maxFetchBytes</code>; open it yourself, or accept that share. Every source
+is resident for the call. A lazy source (URL or <code>file://</code>) needs Node or a web
+worker, as <code>open()</code> does; on a browser main thread federate graphs opened from
+bytes.</p>
 <h3 id="why-did-a-filter-return-nothing-lastwarnings">Why did a FILTER return nothing? <code>lastWarnings()</code></h3>
 <p><code>CONTAINS(?s, "x")</code> on an IRI, <code>STRSTARTS(?year, "15")</code> on an <code>xsd:integer</code>,
 and <code>CONTAINS(?label, "x"@fr)</code> against an <code>@en</code> label are SPARQL <strong>type
@@ -864,6 +894,7 @@ measurements and the which-level-when table live on the dedicated page:
 <tr><td>TypeScript types</td><td>✅</td><td>bundled <code>index.d.ts</code></td></tr>
 <tr><td>RDF/JS Source (Comunica, LDflex, GraphQL-LD)</td><td>✅ 0.2.0</td><td><code>ReteSource</code> — see <a href="#comunica-and-the-rdfjs-ecosystem">Comunica</a></td></tr>
 <tr><td>Comunica engine with whole subqueries in rete</td><td>✅</td><td>npm <code>rete-graph-comunica</code> — see <a href="comunica.html#level-3">Comunica</a></td></tr>
+<tr><td>Union federation over several graphs</td><td>✅</td><td><code>federate()</code> — see <a href="#federation">federation</a></td></tr>
 <tr><td><code>SERVICE</code> federation</td><td>✅*</td><td>via the engine; same worker/Node constraint</td></tr>
 <tr><td>Dataset Card / embedded examples</td><td>✅</td><td><code>card()</code> (with <code>signals.quoted_triples</code>), <code>examples()</code></td></tr>
 <tr><td>RDF 1.2 Turtle/TriG in, triple terms out</td><td>✅</td><td><code>quotedTripleSyntax</code> on <code>build()</code> and the N-Quads writers</td></tr>

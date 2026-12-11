@@ -14,8 +14,10 @@ use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 mod edges;
+mod federate;
 mod limits;
 pub use edges::{CsrArrays, EdgeArrays, EdgeStream, QueryColumns};
+pub use federate::FederationSet;
 
 /// Version of Rete-owned JSON object envelopes exposed by the browser API.
 pub const JSON_SCHEMA_VERSION: u8 = 1;

@@ -88,10 +88,12 @@ rete federate a.rete b.rete --disjoint --query '
 
 From a program, the same routing, merge and modifier rules are
 `rete_core::federate` (Rust), `rete.federate` (Python, see
-[Python](python.md#federation)), `rete_federate()` (R, see [R](r.md#federation))
-and `Rete.federate` (Java, see the [Java client](https://github.com/caviri/rete/tree/main/clients/java#federation-one-query-over-several-files));
+[Python](python.md#federation)), `rete_federate()` (R, see [R](r.md#federation)),
+`Rete.federate` (Java, see the [Java client](https://github.com/caviri/rete/tree/main/clients/java#federation-one-query-over-several-files))
+and `federate()` in the JavaScript client (see [JavaScript](javascript.md#federation));
 the caller opens each source. Python and R take `disjoint` for the `--disjoint`
-flag, Java `FederateOptions.withDisjoint`. Java has no time limit.
+flag, JavaScript `{ disjoint }` and Java `FederateOptions.withDisjoint`. Java has
+no time limit.
 
 ## Limits {#limits}
 
@@ -115,7 +117,8 @@ runaway source or a long list of sources cannot slip past them:
 A budget run past stops the command with the same error text as `rete sparql`
 (`query budget exceeded: result rows 4 > limit 3`) and exit code 1, and no partial
 result. In Rust it is `FederateError::Budget`; in Python `rete.federate(...,
-limits={...})` raises `QueryBudgetError`. On `wasm32` they work by marking the
+limits={...})` raises `QueryBudgetError`, and in JavaScript `federate(...,
+{ limits })` throws `BudgetExceededError`. On `wasm32` they work by marking the
 query stopped, as for a single file (see [Query limits](sparql.md#limits)).
 
 ## Routing / pruning (default on)
