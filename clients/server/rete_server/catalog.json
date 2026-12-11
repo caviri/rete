@@ -2298,10 +2298,10 @@
   {
    "key": "bioexplora",
    "label": "bioexplora.rete - 207k natural-history specimens (Museu de Ciencies Naturals de Barcelona, Darwin Core, remote, lazy)",
-   "description": "The OPEN natural-history collections of the Museu de Ciencies Naturals de Barcelona (bioexplora.cat) as one queryable graph - 207,163 SPECIMENS in Darwin Core across the museum's six collections: arthropods (MCNB-Art, 82,900), molluscs (MCNB-Malac, 50,083), paleontology (MGB, 32,581), vertebrates (MCNB-Cord, 31,954), the tissue bank and general zoology. Every specimen carries its full taxonomy (kingdom -> species), catalogue number, collector, date, locality, georeference and type status, expressed with the REAL Darwin Core term IRIs (dwc:scientificName, dwc:family, dwc:decimalLatitude...) - i.e. the museum's own properties. 13,543 specimens are PHOTOGRAPHED: the IIIF images (museum server, CORS-open) render inline; 43,826 are GEOREFERENCED as GeoSPARQL points (switch Output -> Map); 672 are name-bearing TYPE specimens. Plus two media layers: 667 skull and bone 3D SCANS (the Atles osteologic) linking out to their Sketchfab viewers, and 173 nature SOUND recordings that play inline (CC BY-NC-ND, by Eloisa Matheu via Xeno-canto - NOT the MCNB). 7.89M triples, remote-lazy over HTTP range from the bucket. Harvested KEYLESS from GBIF (the museum publishes Darwin Core archives on ipt.gbif.es), the Sketchfab account laboratorinatura, and Xeno-canto, by scripts/bioexplora_to_nt.py. CC BY 4.0 - credit the Museu de Ciencies Naturals de Barcelona (the audio layer excepted). TEXT_INDEX on for full-text search over its literals.",
+   "description": "The OPEN natural-history collections of the Museu de Ciencies Naturals de Barcelona (bioexplora.cat) as one queryable graph - 207,163 SPECIMENS in Darwin Core across the museum's six collections: arthropods (MCNB-Art, 82,900), molluscs (MCNB-Malac, 50,083), paleontology (MGB, 32,581), vertebrates (MCNB-Cord, 31,954), the tissue bank and general zoology. Every specimen carries its full taxonomy (kingdom -> species), catalogue number, collector, date, locality, georeference and type status, expressed with the REAL Darwin Core term IRIs (dwc:scientificName, dwc:family, dwc:decimalLatitude...) - i.e. the museum's own properties. 9,451 specimens are PHOTOGRAPHED, and the 10,548 photos are INSIDE the file: each is the museum's full-size original (Coeli and Specify Cloud) stored as base64 on its Image node (p:imageData), so a query returns the picture itself and no image link can break; 43,826 are GEOREFERENCED as GeoSPARQL points (switch Output -> Map); 672 are name-bearing TYPE specimens. Plus two media layers: 824 skull and bone 3D SCANS (the Atles osteologic) linking to their Sketchfab viewers, 92 of them with the Draco mesh inside the file (p:meshData, rendered inline), and 173 nature SOUND recordings that play inline (CC BY-NC-ND, by Eloisa Matheu via Xeno-canto - NOT the MCNB). 7.94M triples in 8.2 GB, remote-lazy over HTTP range from the bucket: a query fetches only the photos of the rows it returns, so keep LIMIT small on a photo column. Harvested KEYLESS from GBIF (the museum publishes Darwin Core archives on ipt.gbif.es), the Sketchfab account laboratorinatura, and Xeno-canto, by scripts/bioexplora_to_nt.py. CC BY 4.0 - credit the Museu de Ciencies Naturals de Barcelona (the audio layer excepted). TEXT_INDEX on for full-text search over its literals.",
    "kind": "remote-lazy",
-   "triples": "7.89 M",
-   "size": "46.4 MB",
+   "triples": "7.94 M",
+   "size": "8.2 GB",
    "license": "CC BY 4.0 (specimens/images; audio CC BY-NC-ND)",
    "source": "https://www.bioexplora.cat",
    "tags": [
@@ -2323,15 +2323,15 @@
     },
     {
      "title": "Specimens you can SEE (photos)",
-     "tip": "~9,000 specimens are photographed. The ?photo column renders INLINE — molluscs, crustaceans, insects, fossils. Photos are mirrored to the bucket as fast WebP (p:preview, ~10-40 KB; the museum's source link is p:image), and ?collector comes from the shared Agent node. CC BY 4.0, credit the Museu de Ciencies Naturals de Barcelona.",
+     "tip": "9,451 specimens are photographed, and the photo is IN THE FILE: the Image node's p:imageData holds the museum's full-size original as base64, and CONCAT turns it into a data: URI the table paints. No image server is involved, so no link can break. A photo is 1 to 5 MB of base64, and over HTTP the reader fetches a few times that, so this asks for 12 and can take a minute or two; click one for full size. ?collector comes from the shared Agent node. CC BY 4.0, credit the Museu de Ciencies Naturals de Barcelona.",
      "reason": null,
-     "sparql": "PREFIX dwc: <http://rs.tdwg.org/dwc/terms/>\nPREFIX p: <https://bioexplora.cat/prop/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?species ?collector ?photo WHERE {\n  ?s dwc:scientificName ?species ; p:preview ?photo .\n  OPTIONAL { ?s p:collectedBy ?c . ?c rdfs:label ?collector }\n} LIMIT 40"
+     "sparql": "PREFIX dwc: <http://rs.tdwg.org/dwc/terms/>\nPREFIX p: <https://bioexplora.cat/prop/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?species ?collector ?photo WHERE {\n  ?s dwc:scientificName ?species ; p:image ?img .\n  ?img p:imageData ?d ; p:imageFormat ?f .\n  BIND(CONCAT(\"data:\", ?f, \";base64,\", STR(?d)) AS ?photo)\n  OPTIONAL { ?s p:collectedBy ?c . ?c rdfs:label ?collector }\n} LIMIT 12"
     },
     {
      "title": "See it, hear it, place it — photo + sound + map",
-     "tip": "One row, four media, joined THROUGH THE GRAPH: a photographed+georeferenced specimen and a Xeno-canto recording that hang off the SAME species Taxon node (?spec p:taxon ?t, ?rec p:taxon ?t) — no string matching. A bird like the Great Crested Grebe shows its specimen photo (WebP), its call (inline player) and where it was collected (click the map cell for a full zoomable map). Stay in Table view to see all four.",
+     "tip": "One row, four media, joined THROUGH THE GRAPH: a photographed+georeferenced specimen and a Xeno-canto recording that hang off the SAME species Taxon node (?spec p:taxon ?t, ?rec p:taxon ?t) — no string matching. A bird like the Great Crested Grebe shows its specimen photo (from the file), its call (inline player) and where it was collected (click the map cell for a full zoomable map). Stay in Table view to see all four.",
      "reason": null,
-     "sparql": "PREFIX p: <https://bioexplora.cat/prop/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX geo: <http://www.opengis.net/ont/geosparql#>\nSELECT ?species ?photo ?sound ?location WHERE {\n  ?t p:rank \"species\" ; rdfs:label ?species .\n  ?spec p:taxon ?t ; p:preview ?photo ; geo:asWKT ?location .\n  ?rec p:taxon ?t ; p:audio ?sound .\n} LIMIT 24"
+     "sparql": "PREFIX p: <https://bioexplora.cat/prop/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX geo: <http://www.opengis.net/ont/geosparql#>\nSELECT ?species ?photo ?sound ?location WHERE {\n  ?t p:rank \"species\" ; rdfs:label ?species .\n  ?spec p:taxon ?t ; p:image ?img ; geo:asWKT ?location .\n  ?rec p:taxon ?t ; p:audio ?sound .\n  ?img p:imageData ?d ; p:imageFormat ?f .\n  BIND(CONCAT(\"data:\", ?f, \";base64,\", STR(?d)) AS ?photo)\n} LIMIT 12"
     },
     {
      "title": "The taxonomic tree (family › genus › species)",
@@ -2355,7 +2355,7 @@
      "title": "A naturalist's collection (species + family + place + photo)",
      "tip": "Everything one collector brought in, connected through the graph: the Agent node → each specimen → up the taxonomy to its family → out to the country it was found → its photo. Change the name to anyone from 'Who collected the most'.",
      "reason": null,
-     "sparql": "PREFIX p: <https://bioexplora.cat/prop/>\nPREFIX dwc: <http://rs.tdwg.org/dwc/terms/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?species ?family ?place ?photo WHERE {\n  ?c rdfs:label \"Gasull i Martínez, Lluís\" .\n  ?s p:collectedBy ?c ; dwc:scientificName ?species .\n  OPTIONAL { ?s p:taxon ?sp . ?sp p:parentTaxon+ ?f . ?f p:rank \"family\" ; rdfs:label ?family }\n  OPTIONAL { ?s p:foundIn ?pl . ?pl rdfs:label ?place }\n  OPTIONAL { ?s p:preview ?photo }\n} LIMIT 30"
+     "sparql": "PREFIX p: <https://bioexplora.cat/prop/>\nPREFIX dwc: <http://rs.tdwg.org/dwc/terms/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?species ?family ?place ?photo WHERE {\n  {\n    SELECT ?s ?species ?img WHERE {\n      ?c rdfs:label \"Gasull i Martínez, Lluís\" .\n      ?s p:collectedBy ?c ; dwc:scientificName ?species ; p:image ?img .\n    } LIMIT 20\n  }\n  OPTIONAL { ?s p:taxon ?sp . ?sp p:parentTaxon+ ?f0 . ?f0 p:rank \"family\" ; rdfs:label ?family }\n  OPTIONAL { ?s p:foundIn ?pl . ?pl rdfs:label ?place }\n  ?img p:imageData ?d ; p:imageFormat ?f .\n  BIND(CONCAT(\"data:\", ?f, \";base64,\", STR(?d)) AS ?photo)\n}"
     },
     {
      "title": "Map of the collection",
@@ -2377,9 +2377,9 @@
     },
     {
      "title": "3D skull scans you can rotate (Atles osteologic)",
-     "tip": "Skull and bone 3D scans from the museum's Atles osteologic. The ?mesh column is a Draco-compressed .glb streamed from the bucket and rendered INLINE — click 🧊 3D, then drag to turn the actual cranium of a hyena, fox or bird. 92 models stream inline so far (mirrored + compressed from Sketchfab account laboratorinatura); the rest link out via p:sketchfab. CC BY.",
+     "tip": "Skull and bone 3D scans from the museum's Atles osteologic. The ?mesh column is the scan itself: a Draco-compressed GLB stored in the file (p:meshData), turned into a data: URI and rendered INLINE — drag to turn the actual cranium of a hyena, fox or bird. 92 scans are inside the file (from the Sketchfab account laboratorinatura); the other 732 link out via p:sketchfab. CC BY.",
      "reason": null,
-     "sparql": "PREFIX class: <https://bioexplora.cat/class/>\nPREFIX p: <https://bioexplora.cat/prop/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?model ?mesh WHERE {\n  ?m a class:Model3D ; rdfs:label ?model ; p:mesh ?mesh .\n} LIMIT 40"
+     "sparql": "PREFIX class: <https://bioexplora.cat/class/>\nPREFIX p: <https://bioexplora.cat/prop/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?model ?mesh WHERE {\n  ?m a class:Model3D ; rdfs:label ?model ; p:meshData ?d ; p:meshFormat ?f .\n  BIND(CONCAT(\"data:\", ?f, \";base64,\", STR(?d)) AS ?mesh)\n} LIMIT 12"
     },
     {
      "title": "Nature sounds (the fonoteca)",
