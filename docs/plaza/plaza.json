@@ -1664,7 +1664,7 @@
     {
       "key": "bioexplora",
       "title": "bioexplora",
-      "rete": "https://data.graphplaza.com/bioexplora/bioexplora-2026-06-30.rete",
+      "rete": "https://data.graphplaza.com/bioexplora/bioexplora-2026-12-04.rete",
       "kind": "remote-lazy",
       "icon": "🦴",
       "tags": [

@@ -5622,7 +5622,7 @@
    "index": 0,
    "view": "table",
    "ok": true,
-   "qmeta": "6 row(s) | 6 range req · 1.8 MB of 45.4 MB fetched · 4.3 MB cached this session · 3730 ms",
+   "qmeta": "6 row(s) | 3 range req · 1.5 MB of 7.68 GB fetched · 3.6 MB cached this session · 2741 ms",
    "count": 6,
    "unit": "row",
    "columns": [
@@ -5699,7 +5699,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 3763
+   "elapsedMs": 2786
   },
   "bioexplora:1": {
    "id": "bioexplora:1",
@@ -5707,8 +5707,8 @@
    "index": 1,
    "view": "table",
    "ok": true,
-   "qmeta": "40 row(s) | 15 range req · 5.0 MB of 45.4 MB fetched · 9.3 MB cached this session · 2113 ms",
-   "count": 40,
+   "qmeta": "12 row(s) | 14 range req · 242.5 MB of 7.68 GB fetched · 275.6 MB cached this session · first row 38.0 s · 38851 ms",
+   "count": 12,
    "unit": "row",
    "columns": [
     {
@@ -5727,25 +5727,11 @@
    "rows": [
     [
      {
-      "text": "Abax pyrenaeus (Dejean, 1828)",
+      "text": "Erithacus rubecula",
       "media": false
      },
      {
-      "text": "Mas de Xaxars i Palet, Josep Maria",
-      "media": false
-     },
-     {
-      "text": "Open image ↗",
-      "media": true
-     }
-    ],
-    [
-     {
-      "text": "Abax pyrenaeus (Dejean, 1828)",
-      "media": false
-     },
-     {
-      "text": "desconegut",
+      "text": "Manuela Quero",
       "media": false
      },
      {
@@ -5755,25 +5741,11 @@
     ],
     [
      {
-      "text": "Abax pyrenaeus (Dejean, 1828)",
+      "text": "Vitrea subrimata",
       "media": false
      },
      {
-      "text": "Zariquiey i Álvarez, Ricard",
-      "media": false
-     },
-     {
-      "text": "Open image ↗",
-      "media": true
-     }
-    ],
-    [
-     {
-      "text": "Abax pyrenaeus (Dejean, 1828)",
-      "media": false
-     },
-     {
-      "text": "desconegut",
+      "text": "Fernández, Guillem",
       "media": false
      },
      {
@@ -5783,21 +5755,7 @@
     ],
     [
      {
-      "text": "Abax pyrenaeus (Dejean, 1828)",
-      "media": false
-     },
-     {
-      "text": "Mas de Xaxars i Palet, Josep Maria",
-      "media": false
-     },
-     {
-      "text": "Open image ↗",
-      "media": true
-     }
-    ],
-    [
-     {
-      "text": "Abax sexualis Fairmaire, 1881",
+      "text": "Euconulus (Euconulus) fulvus",
       "media": false
      },
      {
@@ -5811,11 +5769,11 @@
     ],
     [
      {
-      "text": "Abida attenuata",
+      "text": "Pagellus bogaraveo",
       "media": false
      },
      {
-      "text": "Ramírez, F.",
+      "text": "",
       "media": false
      },
      {
@@ -5825,7 +5783,49 @@
     ],
     [
      {
-      "text": "Abida cylindrica (Michaud, 1829)",
+      "text": "Brama brama",
+      "media": false
+     },
+     {
+      "text": "",
+      "media": false
+     },
+     {
+      "text": "Open image ↗",
+      "media": true
+     }
+    ],
+    [
+     {
+      "text": "Scomber scombrus",
+      "media": false
+     },
+     {
+      "text": "",
+      "media": false
+     },
+     {
+      "text": "Open image ↗",
+      "media": true
+     }
+    ],
+    [
+     {
+      "text": "Liza ramada",
+      "media": false
+     },
+     {
+      "text": "",
+      "media": false
+     },
+     {
+      "text": "Open image ↗",
+      "media": true
+     }
+    ],
+    [
+     {
+      "text": "Seriola dumerili",
       "media": false
      },
      {
@@ -5840,7 +5840,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 2153
+   "elapsedMs": 38872
   },
   "bioexplora:10": {
    "id": "bioexplora:10",
@@ -5848,8 +5848,8 @@
    "index": 10,
    "view": "table",
    "ok": true,
-   "qmeta": "40 row(s) | 0 range req · 0 B of 45.4 MB fetched — served from cache, 0 new bytes · 98 ms",
-   "count": 40,
+   "qmeta": "12 row(s) | 2 range req · 51.5 MB of 7.68 GB fetched · 765.1 MB cached this session · first row 893 ms · 7623 ms",
+   "count": 12,
    "unit": "row",
    "columns": [
     {
@@ -5864,71 +5864,41 @@
    "rows": [
     [
      {
-      "text": "Alca torda, pelvis",
+      "text": "Serinus serinus, skull",
       "media": false
      },
      {
-      "text": "⛶Open 3D ↗",
+      "text": "⛶GLB · 1.1 MBOpen 3D ↗",
       "media": true
      }
     ],
     [
      {
-      "text": "Anas platyrhynchos, mandible",
+      "text": "Morus bassanus, skull",
       "media": false
      },
      {
-      "text": "⛶Open 3D ↗",
+      "text": "⛶GLB · 1.5 MBOpen 3D ↗",
       "media": true
      }
     ],
     [
      {
-      "text": "Anser anser, mandible",
+      "text": "Dolichotis patagonum, mandible",
       "media": false
      },
      {
-      "text": "⛶Open 3D ↗",
+      "text": "⛶GLB · 702 KBOpen 3D ↗",
       "media": true
      }
     ],
     [
      {
-      "text": "Anser anser, skull",
+      "text": "Equus_burchellii_chapmani_2011-1365_crani",
       "media": false
      },
      {
-      "text": "⛶Open 3D ↗",
-      "media": true
-     }
-    ],
-    [
-     {
-      "text": "Ardea cinerea, skull",
-      "media": false
-     },
-     {
-      "text": "⛶Open 3D ↗",
-      "media": true
-     }
-    ],
-    [
-     {
-      "text": "Ardea purpurea, mandible",
-      "media": false
-     },
-     {
-      "text": "⛶Open 3D ↗",
-      "media": true
-     }
-    ],
-    [
-     {
-      "text": "Atelerix algirus, right hemimandible",
-      "media": false
-     },
-     {
-      "text": "⛶Open 3D ↗",
+      "text": "⛶GLB · 2.1 MBOpen 3D ↗",
       "media": true
      }
     ],
@@ -5938,14 +5908,44 @@
       "media": false
      },
      {
-      "text": "⛶Open 3D ↗",
+      "text": "⛶GLB · 977 KBOpen 3D ↗",
+      "media": true
+     }
+    ],
+    [
+     {
+      "text": "Morus bassanus, pelvis",
+      "media": false
+     },
+     {
+      "text": "⛶GLB · 1.0 MBOpen 3D ↗",
+      "media": true
+     }
+    ],
+    [
+     {
+      "text": "Myocastor coypus, skull",
+      "media": false
+     },
+     {
+      "text": "⛶GLB · 718 KBOpen 3D ↗",
+      "media": true
+     }
+    ],
+    [
+     {
+      "text": "Crocuta crocuta, mandible",
+      "media": false
+     },
+     {
+      "text": "⛶GLB · 2.2 MBOpen 3D ↗",
       "media": true
      }
     ]
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 130
+   "elapsedMs": 7651
   },
   "bioexplora:11": {
    "id": "bioexplora:11",
@@ -5953,7 +5953,7 @@
    "index": 11,
    "view": "table",
    "ok": true,
-   "qmeta": "40 row(s) | 0 range req · 0 B of 45.4 MB fetched — served from cache, 0 new bytes · 89 ms",
+   "qmeta": "40 row(s) | 0 range req · 0 B of 7.68 GB fetched — 0 new bytes, all served from this session's cache (765.1 MB) · first row 2 ms · 6 ms",
    "count": 40,
    "unit": "row",
    "columns": [
@@ -5981,37 +5981,15 @@
    "rows": [
     [
      {
-      "text": "Acrocephalus arundinaceus (Linnaeus, 1758)",
+      "text": "Sula nebouxii Milne-Edwards, 1882",
       "media": false
      },
      {
-      "text": "Great Reed Warbler",
+      "text": "Blue-footed Booby",
       "media": false
      },
      {
-      "text": "Spain",
-      "media": false
-     },
-     {
-      "text": "eloisa matheu",
-      "media": false
-     },
-     {
-      "text": "Open audio ↗",
-      "media": true
-     }
-    ],
-    [
-     {
-      "text": "Acrocephalus schoenobaenus (Linnaeus, 1758)",
-      "media": false
-     },
-     {
-      "text": "Sedge Warbler",
-      "media": false
-     },
-     {
-      "text": "United Kingdom of Great Britain and Northern Ireland",
+      "text": "Ecuador",
       "media": false
      },
      {
@@ -6025,37 +6003,15 @@
     ],
     [
      {
-      "text": "Acrocephalus scirpaceus (Hermann, 1804)",
+      "text": "Phaethon aethereus Linnaeus, 1758",
       "media": false
      },
      {
-      "text": "Eurasian Reed Warbler",
+      "text": "Red-billed Tropicbird",
       "media": false
      },
      {
-      "text": "Spain",
-      "media": false
-     },
-     {
-      "text": "eloisa matheu",
-      "media": false
-     },
-     {
-      "text": "Open audio ↗",
-      "media": true
-     }
-    ],
-    [
-     {
-      "text": "Acrocephalus stentoreus (Hemprich & Ehrenberg, 1833)",
-      "media": false
-     },
-     {
-      "text": "Clamorous Reed Warbler",
-      "media": false
-     },
-     {
-      "text": "India",
+      "text": "Ecuador",
       "media": false
      },
      {
@@ -6069,37 +6025,15 @@
     ],
     [
      {
-      "text": "Aegithalos caudatus (Linnaeus, 1758)",
+      "text": "Psarocolius angustifrons (Spix, 1824)",
       "media": false
      },
      {
-      "text": "Long-tailed Tit",
+      "text": "Russet-backed Oropendola",
       "media": false
      },
      {
-      "text": "Spain",
-      "media": false
-     },
-     {
-      "text": "eloisa matheu",
-      "media": false
-     },
-     {
-      "text": "Open audio ↗",
-      "media": true
-     }
-    ],
-    [
-     {
-      "text": "Aegithalos concinnus (Gould, 1855)",
-      "media": false
-     },
-     {
-      "text": "Black-throated Bushtit",
-      "media": false
-     },
-     {
-      "text": "India",
+      "text": "Ecuador",
       "media": false
      },
      {
@@ -6113,15 +6047,15 @@
     ],
     [
      {
-      "text": "Aegithina tiphia (Linnaeus, 1758)",
+      "text": "Opisthocomus hoazin (Statius Muller, 1776)",
       "media": false
      },
      {
-      "text": "Common Iora",
+      "text": "Hoatzin",
       "media": false
      },
      {
-      "text": "India",
+      "text": "Ecuador",
       "media": false
      },
      {
@@ -6135,15 +6069,81 @@
     ],
     [
      {
-      "text": "Aegolius funereus (Linnaeus, 1758)",
+      "text": "Herpetotheres cachinnans (Linnaeus, 1758)",
       "media": false
      },
      {
-      "text": "Boreal Owl",
+      "text": "Laughing Falcon",
       "media": false
      },
      {
-      "text": "Spain",
+      "text": "Ecuador",
+      "media": false
+     },
+     {
+      "text": "eloisa matheu",
+      "media": false
+     },
+     {
+      "text": "Open audio ↗",
+      "media": true
+     }
+    ],
+    [
+     {
+      "text": "Crypturellus undulatus (Temminck, 1815)",
+      "media": false
+     },
+     {
+      "text": "Undulated Tinamou",
+      "media": false
+     },
+     {
+      "text": "Ecuador",
+      "media": false
+     },
+     {
+      "text": "eloisa matheu",
+      "media": false
+     },
+     {
+      "text": "Open audio ↗",
+      "media": true
+     }
+    ],
+    [
+     {
+      "text": "Nyctidromus albicollis (J.F.Gmelin, 1789)",
+      "media": false
+     },
+     {
+      "text": "Pauraque",
+      "media": false
+     },
+     {
+      "text": "Ecuador",
+      "media": false
+     },
+     {
+      "text": "eloisa matheu",
+      "media": false
+     },
+     {
+      "text": "Open audio ↗",
+      "media": true
+     }
+    ],
+    [
+     {
+      "text": "Lipaugus vociferans (Wied-Neuwied, 1820)",
+      "media": false
+     },
+     {
+      "text": "Screaming Piha",
+      "media": false
+     },
+     {
+      "text": "Ecuador",
       "media": false
      },
      {
@@ -6158,7 +6158,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 172
+   "elapsedMs": 259
   },
   "bioexplora:12": {
    "id": "bioexplora:12",
@@ -6166,7 +6166,7 @@
    "index": 12,
    "view": "table",
    "ok": true,
-   "qmeta": "40 row(s) | 1 range req · 512.0 KB of 45.4 MB fetched · 13.8 MB cached this session · 174 ms",
+   "qmeta": "40 row(s) | 1 range req · 1.0 MB of 7.68 GB fetched · 766.1 MB cached this session · first row 238 ms · 241 ms",
    "count": 40,
    "unit": "row",
    "columns": [
@@ -6299,7 +6299,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 232
+   "elapsedMs": 274
   },
   "bioexplora:13": {
    "id": "bioexplora:13",
@@ -6323,8 +6323,8 @@
    "index": 2,
    "view": "table",
    "ok": true,
-   "qmeta": "18 row(s) | 7 range req · 1.8 MB of 45.4 MB fetched · 11.0 MB cached this session · 32115 ms",
-   "count": 18,
+   "qmeta": "12 row(s) | 22 range req · 90.5 MB of 7.68 GB fetched · 366.1 MB cached this session · first row 4.2 s · 16586 ms",
+   "count": 12,
    "unit": "row",
    "columns": [
     {
@@ -6347,11 +6347,101 @@
    "rows": [
     [
      {
-      "text": "Acrocephalus scirpaceus (Hermann, 1804)",
+      "text": "Caprimulgus ruficollis Temminck, 1820",
       "media": false
      },
      {
-      "text": "Open image ↗",
+      "text": "JPEG · 1417×945 · 232 KBOpen image ↗",
+      "media": true
+     },
+     {
+      "text": "Open audio ↗",
+      "media": true
+     },
+     {
+      "text": "",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Podiceps cristatus (Linnaeus, 1758)",
+      "media": false
+     },
+     {
+      "text": "JPEG · 945×1417 · 240 KBOpen image ↗",
+      "media": true
+     },
+     {
+      "text": "Open audio ↗",
+      "media": true
+     },
+     {
+      "text": "",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Podiceps cristatus (Linnaeus, 1758)",
+      "media": false
+     },
+     {
+      "text": "JPEG · 945×1417 · 240 KBOpen image ↗",
+      "media": true
+     },
+     {
+      "text": "Open audio ↗",
+      "media": true
+     },
+     {
+      "text": "",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Ciconia ciconia (Linnaeus, 1758)",
+      "media": false
+     },
+     {
+      "text": "JPEG · 945×1417 · 202 KBOpen image ↗",
+      "media": true
+     },
+     {
+      "text": "Open audio ↗",
+      "media": true
+     },
+     {
+      "text": "",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Ciconia ciconia (Linnaeus, 1758)",
+      "media": false
+     },
+     {
+      "text": "JPEG · 483×646 · 244 KBOpen image ↗",
+      "media": true
+     },
+     {
+      "text": "Open audio ↗",
+      "media": true
+     },
+     {
+      "text": "",
+      "media": false
+     }
+    ],
+    [
+     {
+      "text": "Caprimulgus ruficollis Temminck, 1820",
+      "media": false
+     },
+     {
+      "text": "JPEG · 2048×3072 · 2.7 MBOpen image ↗",
       "media": true
      },
      {
@@ -6369,7 +6459,7 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
+      "text": "JPEG · 945×1417 · 304 KBOpen image ↗",
       "media": true
      },
      {
@@ -6383,101 +6473,11 @@
     ],
     [
      {
-      "text": "Caprimulgus ruficollis Temminck, 1820",
+      "text": "Strix aluco Linnaeus, 1758",
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
-     },
-     {
-      "text": "Open audio ↗",
-      "media": true
-     },
-     {
-      "text": "",
-      "media": false
-     }
-    ],
-    [
-     {
-      "text": "Caprimulgus ruficollis Temminck, 1820",
-      "media": false
-     },
-     {
-      "text": "Open image ↗",
-      "media": true
-     },
-     {
-      "text": "Open audio ↗",
-      "media": true
-     },
-     {
-      "text": "",
-      "media": false
-     }
-    ],
-    [
-     {
-      "text": "Ciconia ciconia (Linnaeus, 1758)",
-      "media": false
-     },
-     {
-      "text": "Open image ↗",
-      "media": true
-     },
-     {
-      "text": "Open audio ↗",
-      "media": true
-     },
-     {
-      "text": "",
-      "media": false
-     }
-    ],
-    [
-     {
-      "text": "Ciconia ciconia (Linnaeus, 1758)",
-      "media": false
-     },
-     {
-      "text": "Open image ↗",
-      "media": true
-     },
-     {
-      "text": "Open audio ↗",
-      "media": true
-     },
-     {
-      "text": "",
-      "media": false
-     }
-    ],
-    [
-     {
-      "text": "Ciconia ciconia (Linnaeus, 1758)",
-      "media": false
-     },
-     {
-      "text": "Open image ↗",
-      "media": true
-     },
-     {
-      "text": "Open audio ↗",
-      "media": true
-     },
-     {
-      "text": "",
-      "media": false
-     }
-    ],
-    [
-     {
-      "text": "Ciconia ciconia (Linnaeus, 1758)",
-      "media": false
-     },
-     {
-      "text": "Open image ↗",
+      "text": "JPEG · 945×1417 · 271 KBOpen image ↗",
       "media": true
      },
      {
@@ -6492,7 +6492,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 32160
+   "elapsedMs": 16627
   },
   "bioexplora:3": {
    "id": "bioexplora:3",
@@ -6500,7 +6500,7 @@
    "index": 3,
    "view": "table",
    "ok": true,
-   "qmeta": "40 row(s) | 4 range req · 2.3 MB of 45.4 MB fetched · 13.3 MB cached this session · 1003 ms",
+   "qmeta": "40 row(s) | 5 range req · 3.0 MB of 7.68 GB fetched · 369.1 MB cached this session · 1263 ms",
    "count": 40,
    "unit": "row",
    "columns": [
@@ -6633,7 +6633,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 1060
+   "elapsedMs": 1305
   },
   "bioexplora:4": {
    "id": "bioexplora:4",
@@ -6641,7 +6641,7 @@
    "index": 4,
    "view": "table",
    "ok": true,
-   "qmeta": "40 row(s) | 0 range req · 0 B of 45.4 MB fetched — served from cache, 0 new bytes · 243 ms",
+   "qmeta": "40 row(s) | 0 range req · 0 B of 7.68 GB fetched — 0 new bytes, all served from this session's cache (369.1 MB) · 11 ms",
    "count": 40,
    "unit": "row",
    "columns": [
@@ -6711,7 +6711,7 @@
       "media": false
      },
      {
-      "text": "Acanthocinus aedilis (Linnaeus, 1758)",
+      "text": "Acanthocinus",
       "media": false
      }
     ],
@@ -6721,7 +6721,7 @@
       "media": false
      },
      {
-      "text": "Acanthocinus",
+      "text": "Acanthocinus aedilis (Linnaeus, 1758)",
       "media": false
      }
     ],
@@ -6731,14 +6731,14 @@
       "media": false
      },
      {
-      "text": "Acanthoderes (Pardalisia) funeraria",
+      "text": "Acanthoderes",
       "media": false
      }
     ]
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 267
+   "elapsedMs": 31
   },
   "bioexplora:5": {
    "id": "bioexplora:5",
@@ -6746,7 +6746,7 @@
    "index": 5,
    "view": "table",
    "ok": true,
-   "qmeta": "20 row(s) | 0 range req · 0 B of 45.4 MB fetched — served from cache, 0 new bytes · 121 ms",
+   "qmeta": "20 row(s) | 1 range req · 8.0 MB of 7.68 GB fetched · 377.1 MB cached this session · 1535 ms",
    "count": 20,
    "unit": "row",
    "columns": [
@@ -6843,7 +6843,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 147
+   "elapsedMs": 1550
   },
   "bioexplora:6": {
    "id": "bioexplora:6",
@@ -6851,8 +6851,8 @@
    "index": 6,
    "view": "table",
    "ok": true,
-   "qmeta": "30 row(s) | 0 range req · 0 B of 45.4 MB fetched — served from cache, 0 new bytes · 3530 ms",
-   "count": 30,
+   "qmeta": "20 row(s) | 17 range req · 331.0 MB of 7.68 GB fetched · 708.1 MB cached this session · first row 7.9 s · 50247 ms",
+   "count": 20,
    "unit": "row",
    "columns": [
     {
@@ -6875,47 +6875,11 @@
    "rows": [
     [
      {
-      "text": "Phyllognathus excavatus (Forster, 1771)",
+      "text": "Xerocrassa caroli formenterensis",
       "media": false
      },
      {
-      "text": "Scarabaeidae",
-      "media": false
-     },
-     {
-      "text": "Tunísia",
-      "media": false
-     },
-     {
-      "text": "",
-      "media": false
-     }
-    ],
-    [
-     {
-      "text": "Oxythyrea pantherina (Gory & Percheron, 1833)",
-      "media": false
-     },
-     {
-      "text": "Scarabaeidae",
-      "media": false
-     },
-     {
-      "text": "Tunísia",
-      "media": false
-     },
-     {
-      "text": "",
-      "media": false
-     }
-    ],
-    [
-     {
-      "text": "Asida (Planasida) mater gasulli Español, 1951",
-      "media": false
-     },
-     {
-      "text": "Tenebrionidae",
+      "text": "Hygromiidae",
       "media": false
      },
      {
@@ -6923,17 +6887,17 @@
       "media": false
      },
      {
-      "text": "",
-      "media": false
+      "text": "Open image ↗",
+      "media": true
      }
     ],
     [
      {
-      "text": "Asida (Planasida) mater gasulli Español, 1951",
+      "text": "Xerocrassa caroli caroli",
       "media": false
      },
      {
-      "text": "Tenebrionidae",
+      "text": "Hygromiidae",
       "media": false
      },
      {
@@ -6941,17 +6905,17 @@
       "media": false
      },
      {
-      "text": "",
-      "media": false
+      "text": "Open image ↗",
+      "media": true
      }
     ],
     [
      {
-      "text": "Asida (Planasida) mater gasulli Español, 1951",
+      "text": "Xerocrassa caroli espartariensis",
       "media": false
      },
      {
-      "text": "Tenebrionidae",
+      "text": "Hygromiidae",
       "media": false
      },
      {
@@ -6959,17 +6923,17 @@
       "media": false
      },
      {
-      "text": "",
-      "media": false
+      "text": "Open image ↗",
+      "media": true
      }
     ],
     [
      {
-      "text": "Timarcha (Timarcha) balearica (Gory, 1829)",
+      "text": "Tudorella ferruginea",
       "media": false
      },
      {
-      "text": "Chrysomelidae",
+      "text": "Pomatiidae",
       "media": false
      },
      {
@@ -6977,17 +6941,17 @@
       "media": false
      },
      {
-      "text": "",
-      "media": false
+      "text": "Open image ↗",
+      "media": true
      }
     ],
     [
      {
-      "text": "Timarcha (Timarcha) balearica (Gory, 1829)",
+      "text": "Xenophora crispa",
       "media": false
      },
      {
-      "text": "Chrysomelidae",
+      "text": "Xenophoridae",
       "media": false
      },
      {
@@ -6995,17 +6959,17 @@
       "media": false
      },
      {
-      "text": "",
-      "media": false
+      "text": "Open image ↗",
+      "media": true
      }
     ],
     [
      {
-      "text": "Necrobia violacea (Linnaeus, 1758)",
+      "text": "Xerocrassa derogata",
       "media": false
      },
      {
-      "text": "Cleridae",
+      "text": "Hygromiidae",
       "media": false
      },
      {
@@ -7013,14 +6977,50 @@
       "media": false
      },
      {
-      "text": "",
+      "text": "Open image ↗",
+      "media": true
+     }
+    ],
+    [
+     {
+      "text": "Helicella (Xerotricha) huidobroi",
       "media": false
+     },
+     {
+      "text": "Hygromiidae",
+      "media": false
+     },
+     {
+      "text": "Espanya",
+      "media": false
+     },
+     {
+      "text": "Open image ↗",
+      "media": true
+     }
+    ],
+    [
+     {
+      "text": "Sphincterochila (Cariosula) baetica",
+      "media": false
+     },
+     {
+      "text": "Sphincterochilidae",
+      "media": false
+     },
+     {
+      "text": "Espanya",
+      "media": false
+     },
+     {
+      "text": "Open image ↗",
+      "media": true
      }
     ]
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 3550
+   "elapsedMs": 50267
   },
   "bioexplora:7": {
    "id": "bioexplora:7",
@@ -7028,14 +7028,14 @@
    "index": 7,
    "view": "map",
    "ok": true,
-   "qmeta": "3000 mapped feature(s) | 0 range req · 0 B of 45.4 MB fetched — served from cache, 0 new bytes · 62 ms",
+   "qmeta": "3000 mapped feature(s) | 5 range req · 2.5 MB of 7.68 GB fetched · 710.6 MB cached this session · first row 179 ms · 1060 ms",
    "count": null,
    "unit": "",
    "columns": [],
    "rows": [],
    "banner": "",
    "error": "",
-   "elapsedMs": 115,
+   "elapsedMs": 1089,
    "shot": "web/preview/shots/bioexplora-7.png"
   },
   "bioexplora:8": {
@@ -7044,7 +7044,7 @@
    "index": 8,
    "view": "map",
    "ok": true,
-   "qmeta": "13 mapped feature(s) · cross-source join · 2149 ms",
+   "qmeta": "20 mapped feature(s) · cross-source join · 4 sub-queries · 4.3 MB ranged · 11 req · 3088 ms",
    "count": 5,
    "unit": "row",
    "columns": [],
@@ -7057,6 +7057,10 @@
      {
       "text": "?s dwc:scientificName ?species",
       "media": false
+     },
+     {
+      "text": "step 1 · 100 row(s) · 2.5 MB · 5 req",
+      "media": false
      }
     ],
     [
@@ -7066,6 +7070,10 @@
      },
      {
       "text": "?s dwc:countryCode ?code",
+      "media": false
+     },
+     {
+      "text": "step 1 · 100 row(s) · 2.5 MB · 5 req",
       "media": false
      }
     ],
@@ -7077,6 +7085,10 @@
      {
       "text": "?a g:iso ?code",
       "media": false
+     },
+     {
+      "text": "step 2 · 1 row(s) · 1.0 MB · 3 req",
+      "media": false
      }
     ],
     [
@@ -7087,22 +7099,30 @@
      {
       "text": "?a schema:name ?country",
       "media": false
+     },
+     {
+      "text": "step 2 · 1 row(s) · 1.0 MB · 3 req",
+      "media": false
      }
     ],
     [
      {
-      "text": "geoadmin.rete",
+      "text": "bioexplora.rete · this dataset + geoadmin.rete",
       "media": false
      },
      {
       "text": "?a geo:asWKT ?boundary",
+      "media": false
+     },
+     {
+      "text": "step 3 · 1 row(s) · 768.0 KB · 3 req",
       "media": false
      }
     ]
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 2204,
+   "elapsedMs": 3159,
    "shot": "web/preview/shots/bioexplora-8.png"
   },
   "bioexplora:9": {
@@ -7111,7 +7131,7 @@
    "index": 9,
    "view": "table",
    "ok": true,
-   "qmeta": "40 row(s) | 0 range req · 0 B of 45.4 MB fetched — served from cache, 0 new bytes · 9 ms",
+   "qmeta": "40 row(s) | 0 range req · 0 B of 7.68 GB fetched — 0 new bytes, all served from this session's cache (713.6 MB) · first row 5 ms · 8 ms",
    "count": 40,
    "unit": "row",
    "columns": [
@@ -7244,7 +7264,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 37
+   "elapsedMs": 33
   },
   "biosyslit:0": {
    "id": "biosyslit:0",

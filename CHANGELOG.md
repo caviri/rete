@@ -34,6 +34,15 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   bytes, `0` for none. Off by default, and the build record keeps MIN as the CLI's
   does.
 
+- **Photos and 3D models stored inside a `.rete` show in the playground.** A
+  query that builds a `data:` URI from an `xsd:base64Binary` literal and its MIME
+  type (`CONCAT("data:", ?format, ";base64,", STR(?bytes))`) gets a photo for
+  `data:image/{png,jpeg,gif,webp,avif}` and a 3D model for
+  `data:model/gltf-binary`. Each value is decoded once into a `blob:` URL, so a
+  full-size photo costs one copy in memory. The bioexplora catalog entry now
+  reads `bioexplora-2026-12-04.rete`, with its photos and 3D scans inside the
+  file. See [Media companions](docs/media-companions.md).
+
 ### Changed
 
 - **Lombardi: names on the lines he wrote them on.** On the 14 traced sheets each name is lettered with the line breaks read off the photograph (970 of 1,018 names; the others are blank numbered circles), stored as `lines` in `web/lombardi-src/positions/`. The other 37 sheets follow the rule those breaks show: a person's last name on a line of its own, a company a word to a line in its circle. Circle sizes and the points where arcs stop follow the lines. `scripts/lombardi_trace.py lines` reads the breaks; the page build refuses lines that do not spell their name.

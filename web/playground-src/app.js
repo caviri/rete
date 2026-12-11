@@ -7196,6 +7196,38 @@ self.onmessage = function (e) {
   function looksDataImage(v) {
     return /^data:image\/(?:png|jpe?g|gif|webp|avif);base64,/i.test(v);
   }
+  // A 3D mesh carried in the value itself: a base64 GLB (bioexplora's skull scans).
+  function looksDataMesh(v) {
+    return /^data:model\/gltf-binary;base64,/i.test(v);
+  }
+  // A file carried in the value (a data: URI) is decoded ONCE into a Blob, and its
+  // cell uses the blob: URL, a short handle, for src, href and the 3D viewer. As is,
+  // a full-size photo's multi-megabyte data: URI would be copied into the DOM once
+  // per attribute. The cache keeps the most recently used blobs up to a byte budget
+  // and revokes the rest; a table re-rendered later decodes its values again.
+  const DATA_BLOBS = new Map();   // data: URI -> { url, type, size }
+  const BLOB_INFO = new Map();    // blob: URL -> { type, size }, for the caption
+  const DATA_BLOB_BUDGET = 768 * 1048576;
+  let dataBlobBytes = 0;
+  function dataBlob(v) {
+    let b = DATA_BLOBS.get(v);
+    if (b) { DATA_BLOBS.delete(v); DATA_BLOBS.set(v, b); return b; }   // most recent last
+    const comma = v.indexOf(",");
+    const type = v.slice(5, comma).replace(/;base64$/i, "");
+    const bin = atob(v.slice(comma + 1));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const blob = new Blob([bytes], { type });
+    b = { url: URL.createObjectURL(blob), type, size: blob.size };
+    DATA_BLOBS.set(v, b); BLOB_INFO.set(b.url, b); dataBlobBytes += b.size;
+    while (dataBlobBytes > DATA_BLOB_BUDGET && DATA_BLOBS.size > 1) {
+      const [oldV, old] = DATA_BLOBS.entries().next().value;
+      URL.revokeObjectURL(old.url); BLOB_INFO.delete(old.url);
+      DATA_BLOBS.delete(oldV); dataBlobBytes -= old.size;
+    }
+    return b;
+  }
+  function dataTitle(b) { return `Embedded ${mimeToType(b.type) || b.type} file, ${fmtBytes(b.size)}`; }
   // An image cell: a Wikimedia Commons file (wdt:P18 → Special:FilePath/…) or any
   // URL ending in an image extension. Rendered as a clickable thumbnail.
   function looksImageUrl(v) {
@@ -7238,10 +7270,11 @@ self.onmessage = function (e) {
       `${esc(MEDIA_SOURCE_LABEL[kind] || "Open source ↗")}</a></div>`;
   }
   function imageCell(t) {
-    const url = httpsUpgrade(t.value);
+    const data = looksDataImage(t.value) ? dataBlob(t.value) : null;
+    const url = data ? data.url : httpsUpgrade(t.value);
     const loading = mediaEager ? "eager" : "lazy";
     return `<td class="iri thumb-cell"><a class="img-wrap" href="${esc(url)}" target="_blank" rel="noopener noreferrer" ` +
-      `title="${esc(t.value)}"><img class="cell-thumb" src="${esc(thumbUrl(t.value))}" loading="${loading}" decoding="async" alt="" ` +
+      `title="${esc(data ? dataTitle(data) : t.value)}"><img class="cell-thumb" src="${esc(data ? data.url : thumbUrl(t.value))}" loading="${loading}" decoding="async" alt="" ` +
       `onload="this.closest('a').classList.add('img-done')" ` +
       `onerror="this.classList.add('cell-thumb-broken');this.alt='image unavailable';this.closest('a').classList.add('img-done')" /></a>` +
       `<div class="media-meta" data-murl="${esc(url)}" data-mkind="image"></div>` +
@@ -8133,7 +8166,8 @@ self.onmessage = function (e) {
       ? ' camera-target="0m 0.9m 0m" camera-orbit="20deg 80deg 3.4m"' : '';
   }
   function mesh3dCell(t) {
-    const raw = httpsUpgrade(t.value);
+    const data = looksDataMesh(t.value) ? dataBlob(t.value) : null;
+    const raw = data ? data.url : httpsUpgrade(t.value);
     // A glb URL may carry a TIME fragment (…glb#t=8.3) — freeze the animation at that
     // exact moment. The value is built in SPARQL from a move's dance:startTime, so a query
     // can seek each row to the moment its move happens. Without a fragment, it autoplays.
@@ -8149,7 +8183,7 @@ self.onmessage = function (e) {
       `loading="lazy" reveal="auto" touch-action="pan-y" environment-image="neutral" ` +
       `shadow-intensity="0.6" alt="3D model"></model-viewer>` +
       `<button type="button" class="model3d-expand" data-mesh="${esc(url)}" ` +
-      `title="Enlarge — ${esc(t.value)}" aria-label="Enlarge 3D model">⛶</button>` +
+      `title="Enlarge — ${esc(data ? dataTitle(data) : t.value)}" aria-label="Enlarge 3D model">⛶</button>` +
       `<div class="media-meta" data-murl="${esc(url)}" data-mkind="mesh"></div>` +
       `${mediaSourceLink(url, "model3d")}</td>`;
   }
@@ -8159,7 +8193,7 @@ self.onmessage = function (e) {
       `title="Open the 3D viewer — ${esc(t.value)}">🧊 3D ↗</a>` +
       `${mediaSourceLink(url, "viewer3d")}</td>`;
   }
-  function model3dCell(t) { return looksMeshUrl(t.value) ? mesh3dCell(t) : viewer3dCell(t); }
+  function model3dCell(t) { return looksMeshUrl(t.value) || looksDataMesh(t.value) ? mesh3dCell(t) : viewer3dCell(t); }
 
   // ---- inline molecular-structure cells (.cif/.pdb via 3Dmol.js) -------------
   // Protein / complex structures are NOT meshes — <model-viewer> can't parse mmCIF
@@ -8491,7 +8525,11 @@ self.onmessage = function (e) {
       const parts = []; const f = fmtExt(url); if (f) parts.push(f);
       const render = () => { box.textContent = parts.filter(Boolean).join(" · "); box.title = box.textContent; };
       render();
-      fetch(url, { method: "HEAD" }).then((r) => {
+      // A file decoded from the value (dataBlob) knows its type and size; a blob:
+      // URL answers no HEAD.
+      const local = BLOB_INFO.get(url);
+      if (local) { parts.unshift(mimeToType(local.type)); parts.push(fmtBytes(local.size)); render(); }
+      else fetch(url, { method: "HEAD" }).then((r) => {
         // file type: from the URL extension, else the Content-Type header — so a
         // no-extension media URL (e.g. xeno-canto /download) still shows "MP3".
         if (!f) { const ct = mimeToType(r.headers.get("content-type")); if (ct && parts[0] !== ct) parts.unshift(ct); }
@@ -8549,6 +8587,7 @@ self.onmessage = function (e) {
       return `<td class="iri"${disp !== t.value ? ` title="${esc(t.value)}"` : ""}>${esc(disp)}</td>`;
     }
     if (looksDataImage(t.value)) return imageCell(t);     // the picture is the value → paint it
+    if (looksDataMesh(t.value)) return mesh3dCell(t);     // the mesh is the value → inline 3D viewer
     if (looksWktGeo(t.value)) return geoCell(t);          // a WKT geometry → mini-map locator
     const num = t.datatype && NUM_DT.test(t.datatype);
     const lang = t.lang ? ` <span class="t-lang">@${esc(t.lang)}</span>` : "";

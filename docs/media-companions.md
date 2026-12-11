@@ -108,9 +108,21 @@ by the existing datasets.
 | streamable 3D | `prop:mesh` | a hosted `.glb` URL |
 | turntable spin | `prop:spinVideo` / `prop:spinGif` | a hosted `…-spin/<id>.{webm,gif}` URL |
 
+A file can also live **inside** the `.rete`, so no host has to stay up: store
+its bytes as an `xsd:base64Binary` literal next to its MIME type, and let the
+query build a `data:` URI with `CONCAT("data:", ?format, ";base64,", STR(?bytes))`.
+The playground renders `data:image/{png,jpeg,gif,webp,avif};base64,…` as a photo
+and `data:model/gltf-binary;base64,…` as a 3D model. It decodes each value once
+into a `blob:` URL, so a full-size photo costs one copy in memory, not one per
+attribute. A query reads only the files of the rows it returns, so keep
+`LIMIT` small on a column of large files. Leave these predicates out of the
+full-text index (`--text-index-exclude`): the tokenizer would cut every file
+into thousands of junk words. WikiArt (`wa:imageData`) and bioexplora
+(`prop:imageData`, `prop:meshData`) are built this way.
+
 `data/scripts/standalone/bioexplora_to_nt.py` and `data/scripts/standalone/smithsonian3d_to_nt.py` are the worked
-examples (specimens → `prop:image` + `geo:asWKT`; 3D models → `prop:mesh` +
-`prop:spinVideo`/`prop:spinGif`). Those dataset pipelines, and the `Dockerfile.gltf` /
+examples (specimens → `prop:image` + `geo:asWKT`, the photo inside the file;
+3D models → `prop:mesh` + `prop:spinVideo`/`prop:spinGif`). Those dataset pipelines, and the `Dockerfile.gltf` /
 `Dockerfile.blender` images below, live (in the private `caviri/rete-datasets` repository, which a rete checkout clones at `data/scripts/`).
 
 ## SQL companions (the Explore tab)
