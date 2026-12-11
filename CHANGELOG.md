@@ -7,6 +7,8 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Added
 
+- **Federation in the R and Java clients.** `rete_federate()` (R) and `Rete.federate` (Java) run one query over several `.rete` files and merge the results, with the routing, merge rules, refusals and limits of `rete federate` and `rete.federate` in Python. R returns the merged answer as `rete_query()` does plus a per-source report; Java returns the result envelope and the report, with `FederateOptions` for `route`, `disjoint` and the limits (no time limit in the JVM). See [R](docs/r.md#federation), the [Java client](clients/java/README.md) and [Federated queries](docs/federation.md).
+
 - **`rete-graph-comunica`: a Comunica engine for `.rete` files** (npm, `clients/comunica`). Comunica 5 with a query-source-identify actor that sends every subquery on one file to rete as SPARQL, the way Comunica treats a SPARQL endpoint, so rete's own joins run over the file's byte ranges in the same process. Bind joins arrive as VALUES, and the planner reads the dataset card as VoID. It takes URLs and paths ending in `.rete`, `{ type: "rete", value }` for other URLs, and graphs opened with `rete-graph`. It also ships a `comunica-sparql-rete` command and the actor's Components.js files for other Comunica configs. On dblp, an author's papers take 8.9 s and read 51 MB, as with rete alone; with Comunica doing the joins it took 128 s and 427 MB. It is released from the same tag as `rete-graph`, which it takes as a peer dependency, and needs Node 22.19 or later. See [Comunica](docs/comunica.md#level-3).
 
 ### Changed

@@ -87,9 +87,11 @@ rete federate a.rete b.rete --disjoint --query '
 ```
 
 From a program, the same routing, merge and modifier rules are
-`rete_core::federate` (Rust) and `rete.federate` (Python, see
-[Python](python.md#federation)); the caller opens each source. Python takes
-`disjoint=` for the `--disjoint` flag.
+`rete_core::federate` (Rust), `rete.federate` (Python, see
+[Python](python.md#federation)), `rete_federate()` (R, see [R](r.md#federation))
+and `Rete.federate` (Java, see the [Java client](https://github.com/caviri/rete/tree/main/clients/java#federation-one-query-over-several-files));
+the caller opens each source. Python and R take `disjoint` for the `--disjoint`
+flag, Java `FederateOptions.withDisjoint`. Java has no time limit.
 
 ## Limits {#limits}
 

@@ -531,7 +531,7 @@ any CORS-enabled host.
 | SHACL validation | ✅ 0.2.2 | `shacl()` — lazy over shape targets |
 | Reachability / communities / provenance (`why`) | ⏳ | planned bindings |
 | Writes / SPARQL UPDATE | ✅ local files | `open_local()` edits through a SQLite sidecar; a `.rete` itself is immutable. Not on Pyodide |
-| Federation over several files | ✅ | `rete.federate()`; Java, R and wasm still use the CLI |
+| Federation over several files | ✅ | `rete.federate()`; R and Java have `rete_federate()` and `Rete.federate`, wasm still uses the CLI |
 
 ## For contributors
 
