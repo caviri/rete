@@ -11,692 +11,1058 @@
    "name": "Fahad Somait",
    "x": 285,
    "y": 108,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Fahad",
+    "Somait"
+   ]
   },
   {
    "id": "2132",
    "name": "Al Bilad",
    "x": 470,
    "y": 150,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Al",
+    "Bilad"
+   ]
   },
   {
    "id": "2131",
    "name": "Jonathan Aitken",
    "x": 660,
    "y": 172,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jonathan",
+    "Aitken"
+   ]
   },
   {
    "id": "1802",
    "name": "Bmarc",
    "x": 617,
    "y": 445,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Bmarc"
+   ]
   },
   {
    "id": "2130",
    "name": "Al Athel",
    "x": 548,
    "y": 278,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Al",
+    "Athel"
+   ]
   },
   {
    "id": "2129",
    "name": "Westland Heli",
    "x": 238,
    "y": 240,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Westland",
+    "Heli"
+   ]
   },
   {
    "id": "2128",
    "name": "Saudifal",
    "x": 398,
    "y": 252,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Saudi",
+    "fal"
+   ]
   },
   {
    "id": "2127",
    "name": "Saudi Govt",
    "x": 143,
    "y": 440,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Saudi",
+    "Govt"
+   ]
   },
   {
    "id": "1801",
    "name": "Maj Gen Donald Isles",
    "x": 300,
    "y": 370,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Maj Gen",
+    "Donald",
+    "Isles"
+   ]
   },
   {
    "id": "2126",
    "name": "SLURC",
    "x": 402,
    "y": 440,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "SLURC"
+   ]
   },
   {
    "id": "2125",
    "name": "Ordtec",
    "x": 242,
    "y": 610,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Ordtec"
+   ]
   },
   {
    "id": "2124",
    "name": "Lt Col Avery",
    "x": 437,
    "y": 510,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Lt Col",
+    "Avery"
+   ]
   },
   {
    "id": "2123",
    "name": "Bae",
    "x": 462,
    "y": 568,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Bae"
+   ]
   },
   {
    "id": "2122",
    "name": "GEL Mariasi",
    "x": 547,
    "y": 570,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "GEL",
+    "Mariasi"
+   ]
   },
   {
    "id": "2121",
    "name": "Bob Jolly",
    "x": 655,
    "y": 250,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Bob",
+    "Jolly"
+   ]
   },
   {
    "id": "2120",
    "name": "Casalee",
    "x": 783,
    "y": 247,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Casalee"
+   ]
   },
   {
    "id": "1794",
    "name": "John Bredenkamp",
    "x": 1010,
    "y": 185,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "John",
+    "Bredenkamp"
+   ]
   },
   {
    "id": "2119",
    "name": "Oerlikon",
    "x": 838,
    "y": 343,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Oerlikon"
+   ]
   },
   {
    "id": "2118",
    "name": "David Trigger",
    "x": 765,
    "y": 437,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "David",
+    "Trigger"
+   ]
   },
   {
    "id": "2117",
    "name": "Astra Hold PLC",
    "x": 878,
    "y": 635,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Astra",
+    "Hold",
+    "PLC"
+   ]
   },
   {
    "id": "2116",
    "name": "Thorn EMI",
    "x": 632,
    "y": 570,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Thorn",
+    "EMI"
+   ]
   },
   {
    "id": "2115",
    "name": "John Sallens",
    "x": 745,
    "y": 625,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "John",
+    "Sallens"
+   ]
   },
   {
    "id": "2114",
    "name": "Edw Alburn",
    "x": 825,
    "y": 498,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Edw",
+    "Alburn"
+   ]
   },
   {
    "id": "2113",
    "name": "Jizad",
    "x": 895,
    "y": 422,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Jizad"
+   ]
   },
   {
    "id": "2112",
    "name": "Stacy Hayward",
    "x": 962,
    "y": 412,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Stacy",
+    "Hayward"
+   ]
   },
   {
    "id": "2111",
    "name": "Paul Smith",
    "x": 990,
    "y": 275,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Paul",
+    "Smith"
+   ]
   },
   {
    "id": "2110",
    "name": "Phillip Rusted",
    "x": 1120,
    "y": 325,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Phillip",
+    "Rusted"
+   ]
   },
   {
    "id": "2109",
    "name": "Chemical Trust",
    "x": 965,
    "y": 478,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Chemical",
+    "Trust"
+   ]
   },
   {
    "id": "2108",
    "name": "Gerald James",
    "x": 1070,
    "y": 450,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Gerald",
+    "James"
+   ]
   },
   {
    "id": "2107",
    "name": "Chris Gumbley",
    "x": 1040,
    "y": 530,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Chris",
+    "Gumbley"
+   ]
   },
   {
    "id": "2106",
    "name": "Graham Willett",
    "x": 1018,
    "y": 655,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Graham",
+    "Willett"
+   ]
   },
   {
    "id": "2105",
    "name": "Stephan Koch",
    "x": 1058,
    "y": 612,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Stephan",
+    "Koch"
+   ]
   },
   {
    "id": "2104",
    "name": "3i",
    "x": 1087,
    "y": 738,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "3i"
+   ]
   },
   {
    "id": "2103",
    "name": "Sandy Walker",
    "x": 1140,
-   "y": 820
+   "y": 820,
+   "lines": [
+    "Sandy",
+    "Walker"
+   ]
   },
   {
    "id": "2102",
    "name": "John Cuckney",
    "x": 1165,
    "y": 692,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "John",
+    "Cuckney"
+   ]
   },
   {
    "id": "1769",
    "name": "PW",
    "x": 1015,
    "y": 785,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "PW"
+   ]
   },
   {
    "id": "2101",
    "name": "Brian Havill",
    "x": 1022,
    "y": 915,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Brian",
+    "Havill"
+   ]
   },
   {
    "id": "1770",
    "name": "John Lehman",
    "x": 1120,
    "y": 907,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "John",
+    "Lehman"
+   ]
   },
   {
    "id": "2100",
    "name": "Bk Bost",
    "x": 945,
    "y": 752,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Bk",
+    "Bost"
+   ]
   },
   {
    "id": "2099",
    "name": "Manu Hanover",
    "x": 1030,
    "y": 1010,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Manu",
+    "Hanover"
+   ]
   },
   {
    "id": "2098",
    "name": "Geo Lord Younger",
    "x": 950,
    "y": 925,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Geo Lord",
+    "Younger"
+   ]
   },
   {
    "id": "2097",
    "name": "RBS",
    "x": 905,
    "y": 808,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "RBS"
+   ]
   },
   {
    "id": "2096",
    "name": "Jim Miller",
    "x": 790,
    "y": 735,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jim",
+    "Miller"
+   ]
   },
   {
    "id": "2095",
    "name": "Gechem",
    "x": 583,
    "y": 735,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Gechem"
+   ]
   },
   {
    "id": "197",
    "name": "PRB",
    "x": 730,
    "y": 765,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "PRB"
+   ]
   },
   {
    "id": "2094",
    "name": "Astra Corp",
    "x": 815,
    "y": 805,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Astra",
+    "Corp"
+   ]
   },
   {
    "id": "2093",
    "name": "Astra UK",
    "x": 1180,
    "y": 553,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Astra",
+    "UK"
+   ]
   },
   {
    "id": "2092",
    "name": "Astra Canada",
    "x": 690,
    "y": 955,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Astra",
+    "Canada"
+   ]
   },
   {
    "id": "2091",
    "name": "Kilgore",
    "x": 765,
    "y": 995,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Kilgore"
+   ]
   },
   {
    "id": "2090",
    "name": "Dick White",
    "x": 828,
    "y": 955,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Dick",
+    "White"
+   ]
   },
   {
    "id": "2089",
    "name": "Walters Group",
    "x": 898,
    "y": 1058,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Walters",
+    "Group"
+   ]
   },
   {
    "id": "2088",
    "name": "Walters Enq",
    "x": 938,
    "y": 1265,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Walters",
+    "Enq"
+   ]
   },
   {
    "id": "2087",
    "name": "Accudyne",
    "x": 1060,
    "y": 1213,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Accudyne"
+   ]
   },
   {
    "id": "2086",
    "name": "US govt",
    "x": 705,
    "y": 1213,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "US",
+    "govt"
+   ]
   },
   {
    "id": "2085",
    "name": "Philipp Glitzert",
    "x": 728,
    "y": 880,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Philipp",
+    "Glitzert"
+   ]
   },
   {
    "id": "2084",
    "name": "IOSS",
    "x": 632,
    "y": 1047,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "IOSS"
+   ]
   },
   {
    "id": "2083",
    "name": "EDP",
    "x": 530,
    "y": 1078,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "EDP"
+   ]
   },
   {
    "id": "2082",
    "name": "Metadien",
    "x": 492,
    "y": 972,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Metadien"
+   ]
   },
   {
    "id": "2081",
    "name": "Gut Cardinel",
    "x": 497,
    "y": 890,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Gut",
+    "Cardinel"
+   ]
   },
   {
    "id": "2080",
    "name": "Belcan",
    "x": 382,
    "y": 943,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Belcan"
+   ]
   },
   {
    "id": "185",
    "name": "SRC",
    "x": 160,
    "y": 957,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "SRC"
+   ]
   },
   {
    "id": "2079",
    "name": "Rene Greyvire",
    "x": 415,
    "y": 838,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Rene",
+    "Greyvire"
+   ]
   },
   {
    "id": "2078",
    "name": "SGB",
    "x": 410,
    "y": 730,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "SGB"
+   ]
   },
   {
    "id": "2077",
    "name": "al Carmoy",
    "x": 258,
    "y": 755,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "al",
+    "Carmoy"
+   ]
   },
   {
    "id": "2076",
    "name": "Jean Doronsoy",
    "x": 478,
    "y": 662,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jean",
+    "Doronsoy"
+   ]
   },
   {
    "id": "2075",
    "name": "Warburg",
    "x": 572,
    "y": 640,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Warburg"
+   ]
   },
   {
    "id": "2074",
    "name": "Adrian Hayby",
    "x": 668,
    "y": 650,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Adrian",
+    "Hayby"
+   ]
   },
   {
    "id": "2073",
    "name": "Phiippe Jorg",
    "x": 745,
    "y": 690,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Phiippe",
+    "Jorg"
+   ]
   },
   {
    "id": "2072",
    "name": "Ti",
    "x": 1225,
    "y": 812,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Ti"
+   ]
   },
   {
    "id": "2071",
    "name": "Matrix Churchill",
    "x": 1307,
    "y": 952,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Matrix",
+    "Churchill"
+   ]
   },
   {
    "id": "2070",
    "name": "TDG",
    "x": 1490,
    "y": 930,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "TDG"
+   ]
   },
   {
    "id": "2069",
    "name": "Mansoor Wadi",
    "x": 1335,
    "y": 1050,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Mansoor",
+    "Wadi"
+   ]
   },
   {
    "id": "1781",
    "name": "Iraq",
    "x": 1395,
    "y": 1188,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Iraq"
+   ]
   },
   {
    "id": "2068",
    "name": "Roy Ricks",
    "x": 1525,
    "y": 790,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Roy",
+    "Ricks"
+   ]
   },
   {
    "id": "2067",
    "name": "IES",
    "x": 1640,
    "y": 918,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "IES"
+   ]
   },
   {
    "id": "2066",
    "name": "GCHQ",
    "x": 1640,
    "y": 1050,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "GCHQ"
+   ]
   },
   {
    "id": "2065",
    "name": "Brian Tovey",
    "x": 1765,
    "y": 1060,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Brian",
+    "Tovey"
+   ]
   },
   {
    "id": "2064",
    "name": "UK govt",
    "x": 1612,
    "y": 1270,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "UK",
+    "govt"
+   ]
   },
   {
    "id": "2063",
    "name": "MFA",
    "x": 1395,
    "y": 630,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "MFA"
+   ]
   },
   {
    "id": "2062",
    "name": "John White",
    "x": 1640,
    "y": 655,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "John",
+    "White"
+   ]
   },
   {
    "id": "2061",
    "name": "PM",
    "x": 1415,
    "y": 575,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "PM"
+   ]
   },
   {
    "id": "2060",
    "name": "IMS",
    "x": 1312,
    "y": 665,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "IMS"
+   ]
   },
   {
    "id": "2059",
    "name": "Midland Bk",
    "x": 1380,
    "y": 760,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Midland",
+    "Bk"
+   ]
   },
   {
    "id": "2058",
    "name": "Lord Armstrong",
    "x": 1430,
    "y": 848,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Lord",
+    "Armstrong"
+   ]
   },
   {
    "id": "2057",
    "name": "Dunford Campbell",
    "x": 1392,
    "y": 680,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Dunford",
+    "Campbell"
+   ]
   },
   {
    "id": "2056",
    "name": "Antony Thowers",
    "x": 1600,
    "y": 538,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Antony",
+    "Thowers"
+   ]
   },
   {
    "id": "2055",
    "name": "T&H",
    "x": 1398,
    "y": 525,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "T&H"
+   ]
   },
   {
    "id": "2054",
    "name": "Unwin Group",
    "x": 1395,
    "y": 470,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Unwin",
+    "Group"
+   ]
   },
   {
    "id": "2053",
    "name": "Gerald Howarth",
    "x": 1620,
    "y": 465,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Gerald",
+    "Howarth"
+   ]
   },
   {
    "id": "2052",
    "name": "Nigeria",
    "x": 1700,
    "y": 372,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Nigeria"
+   ]
   },
   {
    "id": "2051",
    "name": "Adam Derek Empson",
    "x": 1590,
    "y": 340,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Adam Derek",
+    "Empson"
+   ]
   },
   {
    "id": "2050",
    "name": "Richard Unwin",
    "x": 1487,
    "y": 312,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Richard",
+    "Unwin"
+   ]
   },
   {
    "id": "2049",
    "name": "Sir Anthony Kershaw",
    "x": 1385,
    "y": 268,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sir",
+    "Anthony",
+    "Kershaw"
+   ]
   },
   {
    "id": "2048",
    "name": "Adam Ian Huqq",
    "x": 1265,
    "y": 440,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Adam",
+    "Ian",
+    "Huqq"
+   ]
   },
   {
    "id": "2047",
    "name": "H&W",
    "x": 1263,
    "y": 350,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "H&W"
+   ]
   },
   {
    "id": "2046",
    "name": "Shandwick",
    "x": 1238,
    "y": 253,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Shandwick"
+   ]
   },
   {
    "id": "2045",
    "name": "Peter Gummer",
    "x": 1385,
    "y": 165,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Peter",
+    "Gummer"
+   ]
   },
   {
    "id": "2044",
    "name": "OFS",
    "x": 1143,
    "y": 385,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "OFS"
+   ]
   },
   {
    "id": "2043",
    "name": "LA Kingwood",
    "x": 733,
    "y": 560,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "LA",
+    "Kingwood"
+   ]
   }
  ],
  "arcs": [

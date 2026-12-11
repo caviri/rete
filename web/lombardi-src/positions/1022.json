@@ -11,987 +11,1665 @@
    "name": "William Isaacs chmn FDIC",
    "x": 1261,
    "y": 88,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "William",
+    "Isaacs",
+    "chmn FDIC"
+   ]
   },
   {
    "id": "8698",
    "name": "Immob. de lavara - El Salvad -",
    "x": 1624,
    "y": 521,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Immob.",
+    "de lavara",
+    "- El Salvad -"
+   ]
   },
   {
    "id": "8696",
    "name": "Tech Immobiliaria - Guatemala -",
    "x": 1611,
    "y": 484,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Tech",
+    "Immobiliaria",
+    "- Guatemala -"
+   ]
   },
   {
    "id": "8694",
    "name": "Neo-Florida Mortgage - Miami -",
    "x": 1523,
    "y": 417,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Neo-",
+    "Florida",
+    "Mortgage",
+    "- Miami -"
+   ]
   },
   {
    "id": "8692",
    "name": "Neo-Florida Real Est - Miami -",
    "x": 1535,
    "y": 445,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Neo-",
+    "Florida",
+    "Real Est",
+    "- Miami -"
+   ]
   },
   {
    "id": "8690",
    "name": "El Basques Condos - Coral Gables -",
    "x": 1498,
    "y": 436,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "El Basques",
+    "Condos",
+    "- Coral",
+    "Gables -"
+   ]
   },
   {
    "id": "8688",
    "name": "US Dept of HUD",
    "x": 1669,
    "y": 736,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "US",
+    "Dept of",
+    "HUD"
+   ]
   },
   {
    "id": "8686",
    "name": "Rinaldo Cartaya",
    "x": 1496,
    "y": 760,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Rinaldo",
+    "Cartaya"
+   ]
   },
   {
    "id": "8682",
    "name": "Neo-Florida de C.A. - Panama -",
    "x": 1507,
    "y": 493,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Neo-",
+    "Florida",
+    "de C.A.",
+    "- Panama -"
+   ]
   },
   {
    "id": "8680",
    "name": "WFC Insurance - Miami -",
    "x": 1468,
    "y": 460,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "WFC",
+    "Insurance",
+    "- Miami -"
+   ]
   },
   {
    "id": "8678",
    "name": "Neo-Gulf Assoc - Ajman -",
    "x": 1404,
    "y": 454,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Neo-",
+    "Gulf Assoc",
+    "- Ajman -"
+   ]
   },
   {
    "id": "8675",
    "name": "Intercontinental Dev Co - Miami -",
    "x": 1445,
    "y": 477,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Inter",
+    "continental",
+    "Dev Co",
+    "- Miami -"
+   ]
   },
   {
    "id": "8672",
    "name": "Aratex NV - Cayman Is -",
    "x": 1391,
    "y": 603,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Aratex",
+    "NV",
+    "- Cayman Is -"
+   ]
   },
   {
    "id": "8669",
    "name": "Sheik Humaid al-Naomi of Ajman",
    "x": 1316,
    "y": 581,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sheik Humaid",
+    "al-Naomi",
+    "of Ajman"
+   ]
   },
   {
    "id": "8667",
    "name": "Sheik Zayed al-Nahayan chmn UAE 1971-",
    "x": 1397,
    "y": 656,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sheik Zayed",
+    "al-Nahayan",
+    "chmn UAE 1971-"
+   ]
   },
   {
    "id": "2477",
    "name": "BCCI - Lux -",
    "x": 1457,
    "y": 572,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "BCCI",
+    "- Lux -"
+   ]
   },
   {
    "id": "8663",
    "name": "Alberto Argomaniz",
    "x": 1792,
    "y": 653,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Alberto",
+    "Argomaniz"
+   ]
   },
   {
    "id": "8661",
    "name": "King Spray Service - Miami -",
    "x": 1790,
    "y": 571,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "King",
+    "Spray",
+    "Service",
+    "- Miami -"
+   ]
   },
   {
    "id": "8659",
    "name": "Richard Fincher Fl st legis c. 1962-72",
    "x": 1758,
    "y": 513,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Richard",
+    "Fincher",
+    "Fl st legis",
+    "c. 1962-72"
+   ]
   },
   {
    "id": "8657",
    "name": "car rental agency - Miami -",
    "x": 1701,
    "y": 454,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "car",
+    "rental",
+    "agency",
+    "- Miami -"
+   ]
   },
   {
    "id": "8654",
    "name": "Ajman Arab Bank - Ajman -",
    "x": 1381,
    "y": 504,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Ajman",
+    "Arab Bank",
+    "- Ajman -"
+   ]
   },
   {
    "id": "8652",
    "name": "Sarfinanz Zug S.A. - Switz -",
    "x": 1639,
    "y": 669,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Sarfinanz",
+    "Zug S.A.",
+    "- Switz -"
+   ]
   },
   {
    "id": "8650",
    "name": "Farever A.G. - Switz -",
    "x": 1683,
    "y": 626,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Farever",
+    "A.G.",
+    "- Switz -"
+   ]
   },
   {
    "id": "8648",
    "name": "Overseas Dev Co - Panama -",
    "x": 1696,
    "y": 548,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Overseas",
+    "Dev Co",
+    "- Panama -"
+   ]
   },
   {
    "id": "8646",
    "name": "Invers S.A. - Panama -",
    "x": 1667,
    "y": 488,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Invers",
+    "S.A.",
+    "- Panama -"
+   ]
   },
   {
    "id": "8644",
    "name": "Invs. Urbanistica - Panama -",
    "x": 1623,
    "y": 437,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Invs.",
+    "Urbanistica",
+    "- Panama -"
+   ]
   },
   {
    "id": "8642",
    "name": "Mayarl S.A. - Panama -",
    "x": 1569,
    "y": 403,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Mayarl",
+    "S.A.",
+    "- Panama -"
+   ]
   },
   {
    "id": "8638",
    "name": "(o)",
    "x": 1661,
    "y": 365,
-   "type": "YearFinal"
+   "type": "YearFinal",
+   "lines": [
+    "(o)"
+   ]
   },
   {
    "id": "8636",
    "name": "Valley Trading Corp - Pamama -",
    "x": 1758,
    "y": 430,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Valley",
+    "Trading",
+    "Corp",
+    "- Pamama -"
+   ]
   },
   {
    "id": "8634",
    "name": "Valley Trading Corp - Miami -",
    "x": 1662,
    "y": 332,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Valley",
+    "Trading",
+    "Corp",
+    "- Miami -"
+   ]
   },
   {
    "id": "8632",
    "name": "Master Systems S.A. - Costa Rica -",
    "x": 1559,
    "y": 311,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Master",
+    "Systems",
+    "S.A.",
+    "- Costa Rica -"
+   ]
   },
   {
    "id": "8630",
    "name": "79",
    "x": 1519,
    "y": 365,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "79"
+   ]
   },
   {
    "id": "8627",
    "name": "78",
    "x": 1402,
    "y": 365,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "78"
+   ]
   },
   {
    "id": "8625",
    "name": "Neo-Florida Dev Co - Miami -",
    "x": 1410,
    "y": 401,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Neo-",
+    "Florida",
+    "Dev Co",
+    "- Miami -"
+   ]
   },
   {
    "id": "8623",
    "name": "Enrique \"Kaki\" Argomaniz",
    "x": 1633,
    "y": 398,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Enrique",
+    "\"Kaki\"",
+    "Argomaniz"
+   ]
   },
   {
    "id": "1919",
    "name": "Southern Air Transport - Miami -",
    "x": 1915,
    "y": 458,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Southern",
+    "Air",
+    "Transport",
+    "- Miami -"
+   ]
   },
   {
    "id": "8620",
    "name": "ACE - Panama -",
    "x": 1824,
    "y": 373,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "ACE",
+    "- Panama -"
+   ]
   },
   {
    "id": "8618",
    "name": "Jose Alvera-Cruz Brigada 2506",
    "x": 1893,
    "y": 266,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jose",
+    "Alvera-Cruz",
+    "Brigada 2506"
+   ]
   },
   {
    "id": "577",
    "name": "Steve Samos",
    "x": 1736,
    "y": 318,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Steve",
+    "Samos"
+   ]
   },
   {
    "id": "8613",
    "name": "Alma Chiari",
    "x": 1623,
    "y": 283,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Alma",
+    "Chiari"
+   ]
   },
   {
    "id": "8611",
    "name": "Tony Fernandez",
    "x": 1769,
    "y": 269,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Tony",
+    "Fernandez"
+   ]
   },
   {
    "id": "8609",
    "name": "Ray Corona",
    "x": 1658,
    "y": 208,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Ray",
+    "Corona"
+   ]
   },
   {
    "id": "8607",
    "name": "Gov't of USSR",
    "x": 1807,
    "y": 158,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Gov't",
+    "of",
+    "USSR"
+   ]
   },
   {
    "id": "8605",
    "name": "Moscow Narodny Bank - Zurich -",
    "x": 1674,
    "y": 164,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Moscow",
+    "Narodny",
+    "Bank",
+    "- Zurich -"
+   ]
   },
   {
    "id": "8602",
    "name": "South-east Dist. - Miami -",
    "x": 1584,
    "y": 94,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "South-",
+    "east Dist.",
+    "- Miami -"
+   ]
   },
   {
    "id": "8599",
    "name": "Gustavo Villoldo",
    "x": 1513,
    "y": 155,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Gustavo",
+    "Villoldo"
+   ]
   },
   {
    "id": "8596",
    "name": "Sheila Arango",
    "x": 1404,
    "y": 92,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sheila",
+    "Arango"
+   ]
   },
   {
    "id": "8594",
    "name": "J.C. Nasser David",
    "x": 1313,
    "y": 167,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "J.C. Nasser",
+    "David"
+   ]
   },
   {
    "id": "8591",
    "name": "Juan E. Pou Brigada 2506",
    "x": 1448,
    "y": 177,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Juan E.",
+    "Pou",
+    "Brigada 2506"
+   ]
   },
   {
    "id": "8589",
    "name": "Gustavo Cachaldora",
    "x": 1403,
    "y": 208,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Gustavo",
+    "Cachaldora"
+   ]
   },
   {
    "id": "8587",
    "name": "Fernando Capablanca",
    "x": 1466,
    "y": 306,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Fernando",
+    "Capablanca"
+   ]
   },
   {
    "id": "8585",
    "name": "Union City Bancorp - Costa Rica -",
    "x": 1383,
    "y": 321,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Union",
+    "City",
+    "Bancorp",
+    "- Costa Rica -"
+   ]
   },
   {
    "id": "8582",
    "name": "Nat Bk of South Florida - Hialeah -",
    "x": 1497,
    "y": 237,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Nat Bk",
+    "of South",
+    "Florida",
+    "- Hialeah -"
+   ]
   },
   {
    "id": "8579",
    "name": "77",
    "x": 1285,
    "y": 365,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "77"
+   ]
   },
   {
    "id": "8576",
    "name": "Arab Unibank Sharas - Ajman -",
    "x": 1337,
    "y": 416,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Arab",
+    "Unibank",
+    "Sharas",
+    "- Ajman -"
+   ]
   },
   {
    "id": "8574",
    "name": "Lloyd M. Bentsen US Sen 1971-92",
    "x": 1305,
    "y": 643,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Lloyd M.",
+    "Bentsen",
+    "US Sen 1971-92"
+   ]
   },
   {
    "id": "905",
    "name": "ESM Securities - Tampa -",
    "x": 1284,
    "y": 451,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "ESM",
+    "Securities",
+    "- Tampa -"
+   ]
   },
   {
    "id": "8568",
    "name": "Ronnie Ewton",
    "x": 1193,
    "y": 505,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Ronnie",
+    "Ewton"
+   ]
   },
   {
    "id": "8566",
    "name": "Lincoln Consolid. - Tx -",
    "x": 1212,
    "y": 596,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Lincoln",
+    "Consolid.",
+    "- Tx -"
+   ]
   },
   {
    "id": "8564",
    "name": "\"BCCl\" Brownsville Country Cl. - TX -",
    "x": 1549,
    "y": 641,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "\"BCCl\"",
+    "Brownsville",
+    "Country Cl.",
+    "- TX -"
+   ]
   },
   {
    "id": "3689",
    "name": "St. Louis bank",
    "x": 1149,
    "y": 690,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "St. Louis",
+    "bank"
+   ]
   },
   {
    "id": "8559",
    "name": "Jefferson Savings & Loan - TX -",
    "x": 1118,
    "y": 574,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Jefferson",
+    "Savings &",
+    "Loan",
+    "- TX -"
+   ]
   },
   {
    "id": "8561",
    "name": "Marcelo Hernandez",
    "x": 1063,
    "y": 652,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Marcelo",
+    "Hernandez"
+   ]
   },
   {
    "id": "8557",
    "name": "75",
    "x": 1053,
    "y": 365,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "75"
+   ]
   },
   {
    "id": "8555",
    "name": "Amaco Mgmt NV - Neth Ant -",
    "x": 1080,
    "y": 422,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Amaco",
+    "Mgmt NV",
+    "- Neth Ant -"
+   ]
   },
   {
    "id": "8553",
    "name": "74",
    "x": 934,
    "y": 365,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "74"
+   ]
   },
   {
    "id": "8551",
    "name": "76",
    "x": 1169,
    "y": 365,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "76"
+   ]
   },
   {
    "id": "8547",
    "name": "Jaime Mosquerra",
    "x": 1032,
    "y": 317,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jaime",
+    "Mosquerra"
+   ]
   },
   {
    "id": "8545",
    "name": "Banco del Estado - Bogota -",
    "x": 1112,
    "y": 312,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Banco",
+    "del Estado",
+    "- Bogota -"
+   ]
   },
   {
    "id": "8543",
    "name": "Stephen Arky",
    "x": 1360,
    "y": 287,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Stephen",
+    "Arky"
+   ]
   },
   {
    "id": "3419",
    "name": "Perez Sandoval",
    "x": 1222,
    "y": 320,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Perez",
+    "Sandoval"
+   ]
   },
   {
    "id": "8536",
    "name": "Soc Fin Credival - Caracas -",
    "x": 1349,
    "y": 249,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Soc Fin",
+    "Credival",
+    "- Caracas -"
+   ]
   },
   {
    "id": "8533",
    "name": "Oswaldo Cisneros",
    "x": 1212,
    "y": 268,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Oswaldo",
+    "Cisneros"
+   ]
   },
   {
    "id": "8531",
    "name": "UFASA - Caracas -",
    "x": 1212,
    "y": 235,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "UFASA",
+    "- Caracas -"
+   ]
   },
   {
    "id": "8527",
    "name": "1st Nat Bank of Louisville - Ky -",
    "x": 1181,
    "y": 194,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "1st Nat",
+    "Bank of",
+    "Louisville",
+    "- Ky -"
+   ]
   },
   {
    "id": "897",
    "name": "Randall Attkisson",
    "x": 1161,
    "y": 123,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Randall",
+    "Attkisson"
+   ]
   },
   {
    "id": "8524",
    "name": "Union City Bancorp - Caymans -",
    "x": 1162,
    "y": 91,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Union",
+    "City",
+    "Bancorp",
+    "- Caymans -"
+   ]
   },
   {
    "id": "8522",
    "name": "Robert van Buren",
    "x": 892,
    "y": 100,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Robert",
+    "van Buren"
+   ]
   },
   {
    "id": "8520",
    "name": "Midatlantic Banks - Newark -",
    "x": 1010,
    "y": 159,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Midatlantic",
+    "Banks",
+    "- Newark -"
+   ]
   },
   {
    "id": "8518",
    "name": "Lynn Miller",
    "x": 826,
    "y": 145,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Lynn",
+    "Miller"
+   ]
   },
   {
    "id": "8516",
    "name": "Mercantile Trust - St. Louis -",
    "x": 956,
    "y": 172,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Mercantile",
+    "Trust",
+    "- St. Louis -"
+   ]
   },
   {
    "id": "8513",
    "name": "Union Financiera Hipotecaria - Panama -",
    "x": 931,
    "y": 268,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Union",
+    "Financiera",
+    "Hipotecaria",
+    "- Panama -"
+   ]
   },
   {
    "id": "8511",
    "name": "Union de Bancos - Panama -",
    "x": 1047,
    "y": 252,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Union",
+    "de",
+    "Bancos",
+    "- Panama -"
+   ]
   },
   {
    "id": "8509",
    "name": "Banco Panamericano - Colombo -",
    "x": 997,
    "y": 299,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Banco",
+    "Panamericano",
+    "- Colombo -"
+   ]
   },
   {
    "id": "8507",
    "name": "Banco Soc. Gen. De Credito - Ecuador -",
    "x": 1009,
    "y": 342,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Banco",
+    "Soc. Gen.",
+    "De Credito",
+    "- Ecuador -"
+   ]
   },
   {
    "id": "8505",
    "name": "WFC Financeiro y Regua - Rio -",
    "x": 978,
    "y": 546,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "WFC",
+    "Financeiro",
+    "y Regua",
+    "- Rio -"
+   ]
   },
   {
    "id": "8503",
    "name": "WFC de Venezuela - Caracas -",
    "x": 1020,
    "y": 590,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "WFC",
+    "de Venezuela",
+    "- Caracas -"
+   ]
   },
   {
    "id": "8501",
    "name": "Mandarin Investm't N.V. - NethAnt -",
    "x": 1069,
    "y": 525,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Mandarin",
+    "Investm't",
+    "N.V.",
+    "- NethAnt -"
+   ]
   },
   {
    "id": "8499",
    "name": "WFC Nassau - Bahamas -",
    "x": 1052,
    "y": 456,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "WFC",
+    "Nassau",
+    "- Bahamas -"
+   ]
   },
   {
    "id": "8497",
    "name": "WFC Ltd. - London -",
    "x": 1021,
    "y": 418,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "WFC",
+    "Ltd.",
+    "- London -"
+   ]
   },
   {
    "id": "8495",
    "name": "WFC Corp - Coral Gables -",
    "x": 968,
    "y": 432,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "WFC",
+    "Corp",
+    "- Coral",
+    "Gables -"
+   ]
   },
   {
    "id": "8493",
    "name": "Seguras Caribe - Panama -",
    "x": 828,
    "y": 314,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Seguras",
+    "Caribe",
+    "- Panama -"
+   ]
   },
   {
    "id": "8491",
    "name": "WFC de Panama S.A.",
    "x": 930,
    "y": 325,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "WFC",
+    "de Panama",
+    "S.A."
+   ]
   },
   {
    "id": "8489",
    "name": "Uni-Process",
    "x": 883,
    "y": 415,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Uni-",
+    "Process"
+   ]
   },
   {
    "id": "8487",
    "name": "73",
    "x": 816,
    "y": 365,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "73"
+   ]
   },
   {
    "id": "8485",
    "name": "Camilo Padreda",
    "x": 1424,
    "y": 730,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Camilo",
+    "Padreda"
+   ]
   },
   {
    "id": "8483",
    "name": "Bush Realty - Miami -",
    "x": 1232,
    "y": 733,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Bush",
+    "Realty",
+    "- Miami -"
+   ]
   },
   {
    "id": "8481",
    "name": "Jeb Bush",
    "x": 1079,
    "y": 730,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jeb",
+    "Bush"
+   ]
   },
   {
    "id": "382",
    "name": "?",
    "x": 908,
    "y": 692,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "?"
+   ]
   },
   {
    "id": "8478",
    "name": "Int'l Medical Ctrs. - Miami -",
    "x": 587,
    "y": 753,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Int'l",
+    "Medical",
+    "Ctrs.",
+    "- Miami -"
+   ]
   },
   {
    "id": "8475",
    "name": "Unibank - Bogota -",
    "x": 945,
    "y": 222,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Unibank",
+    "- Bogota -"
+   ]
   },
   {
    "id": "8473",
    "name": "Mancrusor C.V., S.A. - Colombia -",
    "x": 851,
    "y": 223,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Mancrusor",
+    "C.V., S.A.",
+    "- Colombia -"
+   ]
   },
   {
    "id": "8471",
    "name": "Idema - Colombia -",
    "x": 890,
    "y": 282,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Idema",
+    "- Colombia -"
+   ]
   },
   {
    "id": "8469",
    "name": "Christian Mosquerra Colombian bank supt",
    "x": 708,
    "y": 262,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Christian",
+    "Mosquerra",
+    "Colombian",
+    "bank supt"
+   ]
   },
   {
    "id": "8467",
    "name": "Gov't of Colombia",
    "x": 772,
    "y": 293,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Gov't",
+    "of",
+    "Colombia"
+   ]
   },
   {
    "id": "8465",
    "name": "Ricardo de la Espriella vp Panama",
    "x": 793,
    "y": 336,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Ricardo de la",
+    "Espriella",
+    "vp Panama"
+   ]
   },
   {
    "id": "8463",
    "name": "Nat Bank of Georgia - Atlanta -",
    "x": 848,
    "y": 642,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Nat",
+    "Bank of",
+    "Georgia",
+    "- Atlanta -"
+   ]
   },
   {
    "id": "8461",
    "name": "Bert Lance dir OMB 1977",
    "x": 927,
    "y": 606,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Bert",
+    "Lance",
+    "dir OMB 1977"
+   ]
   },
   {
    "id": "8459",
    "name": "Reginald Denton",
    "x": 927,
    "y": 509,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Reginald",
+    "Denton"
+   ]
   },
   {
    "id": "8457",
    "name": "US Dept of Commerce",
    "x": 848,
    "y": 559,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "US",
+    "Dept of",
+    "Commerce"
+   ]
   },
   {
    "id": "8455",
    "name": "Foreign Credit Ins. Assoc - Wash DC -",
    "x": 833,
    "y": 443,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Foreign",
+    "Credit Ins.",
+    "Assoc",
+    "- Wash DC -"
+   ]
   },
   {
    "id": "8453",
    "name": "Nugan Hand Ltd - Sydney -",
    "x": 761,
    "y": 526,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Nugan",
+    "Hand Ltd",
+    "- Sydney -"
+   ]
   },
   {
    "id": "903",
    "name": "Donald Beazley",
    "x": 750,
    "y": 437,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Donald",
+    "Beazley"
+   ]
   },
   {
    "id": "8450",
    "name": "Ro-Her Corp",
    "x": 674,
    "y": 463,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Ro-Her",
+    "Corp"
+   ]
   },
   {
    "id": "8448",
    "name": "Florida real estate",
    "x": 714,
    "y": 499,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Florida",
+    "real",
+    "estate"
+   ]
   },
   {
    "id": "8446",
    "name": "Las Vegas real estate",
    "x": 685,
    "y": 538,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Las",
+    "Vegas",
+    "real",
+    "estate"
+   ]
   },
   {
    "id": "8444",
    "name": "Jay Sarno",
    "x": 773,
    "y": 627,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jay",
+    "Sarno"
+   ]
   },
   {
    "id": "8442",
    "name": "Rogers bros.",
    "x": 784,
    "y": 563,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Rogers",
+    "bros."
+   ]
   },
   {
    "id": "8440",
    "name": "Caesar's Palace - Vegas -",
    "x": 690,
    "y": 591,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Caesar's",
+    "Palace",
+    "- Vegas -"
+   ]
   },
   {
    "id": "8437",
    "name": "Dominien Mortgage - Miami -",
    "x": 602,
    "y": 506,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Dominien",
+    "Mortgage",
+    "- Miami -"
+   ]
   },
   {
    "id": "8435",
    "name": "WFC Banking Corp - NY -",
    "x": 613,
    "y": 393,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "WFC",
+    "Banking",
+    "Corp",
+    "- NY -"
+   ]
   },
   {
    "id": "8433",
    "name": "Francisco Fernandez",
    "x": 552,
    "y": 448,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Francisco",
+    "Fernandez"
+   ]
   },
   {
    "id": "8431",
    "name": "Miguel Recarey",
    "x": 729,
    "y": 671,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Miguel",
+    "Recarey"
+   ]
   },
   {
    "id": "8429",
    "name": "Santo Trafficante Jr",
    "x": 570,
    "y": 612,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Santo",
+    "Trafficante Jr"
+   ]
   },
   {
    "id": "8427",
    "name": "Juan Romanach",
    "x": 481,
    "y": 497,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Juan",
+    "Romanach"
+   ]
   },
   {
    "id": "8425",
    "name": "Salvador \"Gallego\" Aldreguia",
    "x": 385,
    "y": 482,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Salvador",
+    "\"Gallego\"",
+    "Aldreguia"
+   ]
   },
   {
    "id": "8423",
    "name": "Nelson Rockefeller vp US 1974-7",
    "x": 187,
    "y": 680,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Nelson",
+    "Rockefeller",
+    "vp US 1974-7"
+   ]
   },
   {
    "id": "8421",
    "name": "Guillermo Hernandez-Cartaya pres., CEO",
    "x": 288,
    "y": 532,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Guillermo",
+    "Hernandez-",
+    "Cartaya",
+    "pres., CEO"
+   ]
   },
   {
    "id": "8418",
    "name": "72",
    "x": 700,
    "y": 366,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "72"
+   ]
   },
   {
    "id": "8416",
    "name": "Aerocondor - Bogota -",
    "x": 679,
    "y": 332,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Aerocondor",
+    "- Bogota -"
+   ]
   },
   {
    "id": "8414",
    "name": "Texas Am Underwriters - Panama -",
    "x": 715,
    "y": 223,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Texas Am",
+    "Underwriters",
+    "- Panama -"
+   ]
   },
   {
    "id": "8412",
    "name": "Texas Am Underwriters - Miami -",
    "x": 642,
    "y": 281,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Texas Am",
+    "Underwriters",
+    "- Miami -"
+   ]
   },
   {
    "id": "8410",
    "name": "71",
    "x": 582,
    "y": 366,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "71"
+   ]
   },
   {
    "id": "8408",
    "name": "Vicente Carrodeguas",
    "x": 569,
    "y": 312,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Vicente",
+    "Carrodeguas"
+   ]
   },
   {
    "id": "8406",
    "name": "Orlando Bosch",
    "x": 666,
    "y": 155,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Orlando",
+    "Bosch"
+   ]
   },
   {
    "id": "8404",
    "name": "CORU - Miami -",
    "x": 575,
    "y": 223,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "CORU",
+    "- Miami -"
+   ]
   },
   {
    "id": "8402",
    "name": "Duney Perez Alamo",
    "x": 490,
    "y": 273,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Duney",
+    "Perez",
+    "Alamo"
+   ]
   },
   {
    "id": "8400",
    "name": "World Finance Corp - Miami -",
    "x": 463,
    "y": 368,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "World",
+    "Finance",
+    "Corp",
+    "- Miami -"
+   ]
   },
   {
    "id": "8398",
    "name": "Walter S. Surrey OSS WW2 US state Dept",
    "x": 393,
    "y": 290,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Walter S.",
+    "Surrey",
+    "OSS WW2",
+    "US state Dept"
+   ]
   },
   {
    "id": "8396",
    "name": "Surrey & Morse - Wash DC -",
    "x": 395,
    "y": 175,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Surrey",
+    "& Morse",
+    "- Wash DC -"
+   ]
   },
   {
    "id": "8395",
    "name": "Mobutu Ses Seko Pres. Zaire 1966-99",
    "x": 525,
    "y": 132,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Mobutu",
+    "Ses Seko",
+    "Pres. Zaire",
+    "1966-99"
+   ]
   }
  ],
  "arcs": [

@@ -774,6 +774,24 @@ write them in, measured from the header on read, so every existing file
 answers it. (The R client has no RDF text export; use <code>rete export</code>.)</p>
 <p>In-memory assembly suits tests and small graphs; for large datasets use the
 <a href="cli.html"><code>rete build</code> CLI</a>, which streams and compresses.</p>
+<h2 id="federation">Federation</h2>
+<p><code>rete_federate()</code> runs one query over several <code>.rete</code> files and merges the
+results. Sources are open graphs or anything <code>rete_open()</code> takes:</p>
+<pre><code class="language-r">fed &lt;- rete_federate(list(rete_open("a.rete"), "https://example.org/b.rete"), query)
+fed$result    # the merged answer, as rete_query() returns it
+fed$sources   # per source: name, pruned, contributed, routing_error
+</code></pre>
+<p>It is the same union federation as <code>rete federate</code>: no joins across sources;
+a <code>SELECT</code> is a bag (see <a href="federation.html#duplicate-rows">Duplicate rows</a>);
+<code>ORDER BY</code>, <code>LIMIT</code> and <code>OFFSET</code> apply to the merged rows; <code>COUNT</code> and <code>SUM</code>
+merge only with <code>disjoint = TRUE</code>; what cannot merge (<code>AVG</code>, <code>GROUP_CONCAT</code>,
+<code>HAVING</code>) is an error that says why. A source whose predicates cannot match
+the query is skipped (<code>route = FALSE</code> turns that off).
+<code>limits = list(max_result_rows = 1000)</code> bounds the whole federation (<code>max_rows_held</code>,
+<code>max_fetch_bytes</code>, <code>timeout</code> and <code>max_result_rows</code>; see
+<a href="federation.html#limits">Federated queries</a>). Every source is open for the whole
+call, so for many or large sources use <code>rete federate</code> or federate a few at a
+time. See <a href="federation.html">Federated queries</a>.</p>
 <h2 id="the-same-file-everywhere">The same file everywhere</h2>
 <p>A <code>.rete</code> built anywhere is readable everywhere: this client, the
 <a href="python.html">Python client</a>, the <a href="javascript.html">JavaScript client</a>, the

@@ -320,19 +320,89 @@ function wrapName(label, width, maxLines) {
   return lines;
 }
 
+/* Where he breaks a name, read off the 934 names traced on 14 sheets
+ * (scripts/lombardi_trace.py lines; web/lombardi-src/positions/*.json "lines"):
+ *  - a company in its circle: a word to a line (271 of 389 with two or more
+ *    words); a link word (of, de, y, &) stays at the end of the line before it
+ *    ("Bank of / America"); a trailing "- place -" stays whole on the last
+ *    line (129 of 136);
+ *  - a person of two words: two lines, the last word below (209 of 224);
+ *    three words or more: the last word still alone, the rest above; a particle
+ *    (de, van, bin, al-) and Jr./Sr. go with the surname;
+ *  - what follows the name (dir IAEC, chmn FDIC, US amb, ex-CIA) is a line of
+ *    its own;
+ *  - a note is wrapped at about 24 characters. */
+const LINK_WORDS = new Set(["of", "de", "del", "der", "di", "da", "do", "dos", "la", "le", "el", "du", "des",
+  "von", "van", "bin", "ibn", "al", "y", "&", "and", "the", "e", "for"]);
+const ROYAL_WORDS = new Set(["Sir", "Lord", "Prince", "King", "Sheik", "Sheikh"]);
+const isLinkWord = (w) => LINK_WORDS.has(w.toLowerCase().replace(/\.$/, "")) || /^al-/i.test(w);
+// the first word of what follows a person's name: lower-case or a bare acronym
+const startsAside = (w) => (/^[a-z]/.test(w) && !isLinkWord(w)) || /^[A-Z]{2,}\/?\d*$/.test(w);
+
+function ringLines(words) {
+  const out = [];
+  for (const w of words) {
+    if (out.length && (isLinkWord(w) && !/^(al|the|la|le|el)$/i.test(w) || /^(Co|Est|Ins)\.?$/.test(w))) out[out.length - 1] += " " + w;
+    else out.push(w);
+  }
+  return out;
+}
+
+function personLines(words) {
+  let k = words.length;
+  for (let i = 2; i < words.length; i++) if (startsAside(words[i])) { k = i; break; }
+  const name = words.slice(0, k), aside = words.slice(k);
+  const out = [];
+  if (name.length < 2) out.push(...name);
+  else {
+    let last = name.length - 1;
+    if (/^(Jr|Sr)\.?$/.test(name[last]) && last > 1) last--;
+    while (last > 1 && isLinkWord(name[last - 1])) last--;
+    const head = name.slice(0, last);
+    if (head.length === 2 && ROYAL_WORDS.has(head[0])) out.push(head[0], head[1]);
+    else out.push(head.join(" "));
+    out.push(name.slice(last).join(" "));
+  }
+  if (aside.length) out.push(...wrapName(aside.join(" "), 17, 2));
+  return out;
+}
+
+/* The lines of a name, by the rule above; at most `maxLines` (the closest two
+ * neighbours are joined until it fits). */
+function breakName(label, kind, maxLines) {
+  let words = String(label).trim().split(/\s+/), tail = [];
+  const j = words.length > 3 && words[words.length - 1] === "-" ? words.lastIndexOf("-", words.length - 2) : -1;
+  if (j > 0) { tail = [words.slice(j).join(" ")]; words = words.slice(0, j); }
+  let lines;
+  if (kind === "note") lines = wrapName(words.join(" "), 24, 99);
+  else if (kind === "ring") lines = ringLines(words);
+  else lines = personLines(words);
+  lines = lines.concat(tail);
+  while (lines.length > maxLines) {
+    let at = 0, best = 1e9;
+    for (let i = 0; i + 1 < lines.length; i++) {
+      const len = lines[i].length + lines[i + 1].length;
+      if (len < best) { best = len; at = i; }
+    }
+    lines.splice(at, 2, lines[at] + " " + lines[at + 1]);
+  }
+  return lines;
+}
+
+const flatText = (s) => String(s).replace(/\s+/g, "");
+
 /* How a node is lettered, and so how much room it takes: the lines of its name,
  * the size of the hand, and either the radius of the circle drawn round it or
  * the half-width and half-height of the bare lettering. The layout, the rings
- * and the points where arcs stop all read this one description. */
+ * and the points where arcs stop all read this one description. On a traced
+ * sheet a name is lettered with the lines he wrote it on (d.lines). */
 function boxOf(d) {
   if (d.year) return { hw: 13, hh: 13, r: 12.5, lines: [], fs: 10.5 };
   const note = isNote(d), ring = isRinged(d);
   const fs = (note ? 9 : (d.wc > 1 ? 11.6 : 10.8)) * LS;
-  const n = d.label.length;
   let lines;
-  if (ring) lines = wrapName(d.label, Math.max(7, Math.ceil(Math.sqrt(n) * 2.1)), 4);
-  else if (note) lines = wrapName(d.label, 26, 3);
-  else lines = wrapName(d.label, n > 16 ? 14 : 16, 3);
+  if (d.lines && d.lines.length && flatText(d.lines.join("")) === flatText(d.label)) lines = d.lines;
+  else lines = breakName(d.label, note ? "note" : ring ? "ring" : "person", ring ? 5 : 4);
   const longest = Math.max(...lines.map((l) => l.length), 1);
   const hw = longest * fs * 0.27 + 2, hh = lines.length * fs * 0.56 + 1;
   if (ring) {
@@ -481,9 +551,9 @@ function layout(nodes, edges, seed, ratio) {
  * were added to it. */
 const TRACED = (typeof LOMBARDI_TRACED === "object" && LOMBARDI_TRACED) || {};
 
-function tracedFromRows(rows) {
+function tracedFromRows(rows, iri) {
   if (!rows || !rows.length) return null;
-  const tr = { w: +rows[0].pw, h: +rows[0].ph, p: {} };
+  const tr = { w: +rows[0].pw, h: +rows[0].ph, p: {}, l: (TRACED[localName(iri)] || {}).l };
   if (!(tr.w > 0 && tr.h > 0)) return null;
   for (const r of rows) tr.p[localName(r.n)] = [+r.x, +r.y];
   return tr;
@@ -495,6 +565,7 @@ function placeTraced(nodes, edges, tr) {
   const loose = [];
   for (const d of nodes) {
     const p = tr.p[localName(d.id)];
+    d.lines = tr.l && tr.l[localName(d.id)];      // the lines he wrote the name on
     d.pin = false; d.box = boxOf(d);
     d.loose = !p;
     if (p) { d.x = p[0]; d.y = p[1]; } else loose.push(d);
@@ -1309,7 +1380,7 @@ async function openWork(iri, focusNode) {
     engine.ask(`arcs · ${w.title.slice(0, 34)}`, Q.arcs(iri)),
     engine.ask(`places on the sheet · ${w.title.slice(0, 24)}`, Q.places(iri)).catch(() => []),
   ]);
-  state.places = tracedFromRows(places);
+  state.places = tracedFromRows(places, iri);
   state.placesFrom = state.places ? "graph" : (TRACED[localName(iri)] ? "page" : null);
   $("bar").firstElementChild.style.width = "68%";
 
@@ -1476,7 +1547,7 @@ async function buildThumbs() {
     const nodes = [...(nodesOf.get(w.w) || new Map()).values()].sort(byNodeId);
     if (!nodes.length) continue;
     sheetKinds(w.w, nodes);
-    const tr = tracedFromRows(placesOf.get(w.w)) || TRACED[localName(w.w)] || null;
+    const tr = tracedFromRows(placesOf.get(w.w), w.w) || TRACED[localName(w.w)] || null;
     try { thumbs.set(w.w, thumbOf(w, nodes, arcsOf.get(w.w) || [], tr)); } catch (_) { continue; }
     const t = thumbs.get(w.w);
     document.querySelectorAll("[data-thumb]").forEach((el) => {

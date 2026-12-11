@@ -11,7 +11,11 @@
    "name": "Lockheed AC Int'l",
    "x": 137,
    "y": 662,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Lockheed",
+    "AC Int'l"
+   ]
   },
   {
    "id": "2468",
@@ -25,196 +29,284 @@
    "name": "49",
    "x": 245,
    "y": 497,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "49"
+   ]
   },
   {
    "id": "5738",
    "name": "Prince Bernhard",
    "x": 208,
    "y": 405,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Prince",
+    "Bernhard"
+   ]
   },
   {
    "id": "5707",
    "name": "56",
    "x": 370,
    "y": 1193,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "56"
+   ]
   },
   {
    "id": "5754",
    "name": "68",
    "x": 1121,
    "y": 451,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "68"
+   ]
   },
   {
    "id": "14058",
    "name": "64",
    "x": 795,
    "y": 654,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "64"
+   ]
   },
   {
    "id": "5750",
    "name": "67",
    "x": 1063,
    "y": 637,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "67"
+   ]
   },
   {
    "id": "5777",
    "name": "70",
    "x": 1391,
    "y": 955,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "70"
+   ]
   },
   {
    "id": "14064",
    "name": "58",
    "x": 547,
    "y": 1040,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "58"
+   ]
   },
   {
    "id": "5708",
    "name": "60",
    "x": 727,
    "y": 1053,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "60"
+   ]
   },
   {
    "id": "14066",
    "name": "Marabini",
    "x": 500,
    "y": 1058,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Marabini"
+   ]
   },
   {
    "id": "14068",
    "name": "Kodema",
    "x": 565,
    "y": 1109,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Kodema"
+   ]
   },
   {
    "id": "14071",
    "name": "Kodema/2",
    "x": 752,
    "y": 1117,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Kodema/2"
+   ]
   },
   {
    "id": "14073",
    "name": "Deak & Co",
    "x": 468,
    "y": 1096,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Deak & Co"
+   ]
   },
   {
    "id": "14076",
    "name": "BofA LA",
    "x": 366,
    "y": 1030,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "BofA LA"
+   ]
   },
   {
    "id": "14078",
    "name": "Bank of America HK",
    "x": 608,
    "y": 1147,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Bank of America",
+    "HK"
+   ]
   },
   {
    "id": "14081",
    "name": "Singapore bank",
    "x": 785,
    "y": 1190,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Singapore",
+    "bank"
+   ]
   },
   {
    "id": "14083",
    "name": "Wells Fargo Bank",
    "x": 615,
    "y": 1220,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Wells Fargo Bank"
+   ]
   },
   {
    "id": "14086",
    "name": "Dasaad",
    "x": 327,
    "y": 1282,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Dasaad"
+   ]
   },
   {
    "id": "14088",
    "name": "Sukarno",
    "x": 341,
    "y": 1385,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sukarno"
+   ]
   },
   {
    "id": "14062",
    "name": "64/2",
    "x": 806,
    "y": 1299,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "64/2"
+   ]
   },
   {
    "id": "14100",
    "name": "66",
    "x": 975,
    "y": 1304,
-   "type": "Year"
+   "type": "Year",
+   "lines": [
+    "66"
+   ]
   },
   {
    "id": "14109",
    "name": "Indesco Raya",
    "x": 985,
    "y": 1382,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Indesco",
+    "Raya"
+   ]
   },
   {
    "id": "14091",
    "name": "Dasaad/2",
    "x": 815,
    "y": 1388,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Dasaad/2"
+   ]
   },
   {
    "id": "14094",
    "name": "Sukarno/2",
    "x": 727,
    "y": 1478,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Sukarno/2"
+   ]
   },
   {
    "id": "14097",
    "name": "Generals",
    "x": 868,
    "y": 1478,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Generals"
+   ]
   },
   {
    "id": "14103",
    "name": "Dasaad/3",
    "x": 990,
    "y": 1428,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Dasaad/3"
+   ]
   },
   {
    "id": "14102",
    "name": "Suharto",
    "x": 993,
    "y": 1472,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Suharto"
+   ]
   },
   {
    "id": "14106",
    "name": "Generals/2",
    "x": 1095,
    "y": 1466,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Generals/2"
+   ]
   }
  ],
  "arcs": [

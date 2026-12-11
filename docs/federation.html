@@ -691,9 +691,11 @@ see below. <code>CONSTRUCT</code> is a set of triples whatever the flags.</p>
   GROUP BY ?kind ORDER BY DESC(?n) LIMIT 3'
 </code></pre>
 <p>From a program, the same routing, merge and modifier rules are
-<code>rete_core::federate</code> (Rust) and <code>rete.federate</code> (Python, see
-<a href="python.html#federation">Python</a>); the caller opens each source. Python takes
-<code>disjoint=</code> for the <code>--disjoint</code> flag.</p>
+<code>rete_core::federate</code> (Rust), <code>rete.federate</code> (Python, see
+<a href="python.html#federation">Python</a>), <code>rete_federate()</code> (R, see <a href="r.html#federation">R</a>)
+and <code>Rete.federate</code> (Java, see the <a href="https://github.com/caviri/rete/tree/main/clients/java#federation-one-query-over-several-files">Java client</a>);
+the caller opens each source. Python and R take <code>disjoint</code> for the <code>--disjoint</code>
+flag, Java <code>FederateOptions.withDisjoint</code>. Java has no time limit.</p>
 <h2 id="limits">Limits</h2>
 <p><code>--max-rows-held</code>, <code>--max-fetch-mb</code>, <code>--timeout-s</code> and <code>--max-result-rows</code> (see
 <a href="sparql.html#limits">Query limits</a>) bound the <strong>federation as a whole</strong>, so one

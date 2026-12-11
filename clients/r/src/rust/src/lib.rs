@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use extendr_api::prelude::*;
 use rete_core::{
-    eval_query_with, results_envelope_json, schema_profile, BlockCacheReader,
-    CountingReader, QueryOpts, RangeReader, Rete, DEFAULT_BLOCK,
+    eval_query_with, results_envelope_json, schema_profile, BlockCacheReader, CountingReader,
+    FederateOptions, QueryLimits, QueryOpts, RangeReader, Rete, ReteSource, DEFAULT_BLOCK,
 };
 
 use readers::{AnyReader, HttpRangeReader, LocalRangeReader};
@@ -432,6 +432,85 @@ fn build_dataset(
     finish(bytes, &stats)
 }
 
+/// Run one SPARQL query over several open graphs and merge the results (union
+/// federation, `rete_core::federate`). `graphs` is a list of `RGraph` pointers,
+/// `names` labels them in the report and in errors. The four limits are numbers
+/// bounding the whole federation; a negative or `NA` one is not set. Returns the
+/// usual JSON envelope plus a `federation` member with the per-source account.
+/// Internal — users call the documented `rete_federate()`.
+/// @noRd
+#[extendr]
+#[allow(clippy::too_many_arguments)]
+fn federate_graphs(
+    graphs: List,
+    names: Vec<String>,
+    query: &str,
+    route: bool,
+    disjoint: bool,
+    union_default: bool,
+    max_rows_held: f64,
+    max_fetch_bytes: f64,
+    timeout: f64,
+    max_result_rows: f64,
+) -> String {
+    if graphs.len() != names.len() {
+        fail("graphs and names differ in length");
+    }
+    let mut pointers: Vec<ExternalPtr<RGraph>> = Vec::with_capacity(graphs.len());
+    for (_, robj) in graphs.iter() {
+        match ExternalPtr::<RGraph>::try_from(robj) {
+            Ok(p) => pointers.push(p),
+            Err(_) => fail("every source must be a graph from rete_open()"),
+        }
+    }
+    let count = |v: f64| (v.is_finite() && v >= 0.0).then_some(v as u64);
+    let limits = QueryLimits {
+        max_rows_held: count(max_rows_held),
+        max_fetch_bytes: count(max_fetch_bytes),
+        timeout: (timeout.is_finite() && timeout >= 0.0)
+            .then(|| std::time::Duration::from_secs_f64(timeout)),
+        max_result_rows: count(max_result_rows),
+    };
+    let sources: Vec<ReteSource> = names
+        .iter()
+        .zip(&pointers)
+        .map(|(n, p)| ReteSource::new(n, &p.rete))
+        .collect();
+    let opts = FederateOptions {
+        route,
+        disjoint,
+        query: QueryOpts {
+            union_default_graph: union_default,
+            limits,
+            ..QueryOpts::default()
+        },
+    };
+    let got = match rete_core::federate(&sources, query, opts, |_| {}) {
+        Ok(got) => got,
+        Err(e) => fail(e),
+    };
+    if pointers.iter().any(|p| p.rete.index_incomplete()) {
+        fail("a range fetch failed mid-query; refusing to return incomplete results — retry");
+    }
+    let report: Vec<serde_json::Value> = got
+        .sources
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "name": s.name,
+                "pruned": s.pruned,
+                "contributed": s.contributed,
+                "routingError": s.routing_error,
+            })
+        })
+        .collect();
+    let extra = format!(
+        r#","schemaVersion":{JSON_SCHEMA_VERSION},"federation":{}"#,
+        serde_json::json!({ "sources": report })
+    );
+    results_envelope_json(&got.output, &extra)
+}
+
 /// Version of the Rust engine compiled into this package. The package's own
 /// version tracks the binding and shares only the engine's major.minor, so this
 /// is what answers "which engine am I actually running?".
@@ -446,5 +525,6 @@ extendr_module! {
     mod rete;
     fn build_dataset;
     fn engine_version;
+    fn federate_graphs;
     impl RGraph;
 }

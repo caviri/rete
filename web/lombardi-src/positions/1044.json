@@ -11,35 +11,60 @@
    "name": "Bobby Ginn",
    "x": 1672,
    "y": 1160,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Bobby",
+    "Ginn"
+   ]
   },
   {
    "id": "1640",
    "name": "Reeder Equities",
    "x": 1732,
    "y": 1030,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Reeder",
+    "Equities"
+   ]
   },
   {
    "id": "1649",
    "name": "Wayne Reeder",
    "x": 1830,
    "y": 1140,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Wayne",
+    "Reeder"
+   ]
   },
   {
    "id": "3706",
    "name": "1st Nat Bk Louisville",
    "x": 1342,
    "y": 990,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "1st",
+    "Nat Bk",
+    "Louisville"
+   ]
   },
   {
    "id": "14266",
    "name": "Jack Strong & 21 Tx CIPs bought Ky banks",
    "x": 1120,
    "y": 1050,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jack",
+    "Strong",
+    "&",
+    "21 Tx CIPs",
+    "bought",
+    "Ky banks"
+   ]
   },
   {
    "id": "2305",
@@ -53,84 +78,133 @@
    "name": "CH Jrs Kentucky banks",
    "x": 655,
    "y": 1085,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "CH Jrs",
+    "Kentucky",
+    "banks"
+   ]
   },
   {
    "id": "14262",
    "name": "Wm Isaac",
    "x": 1865,
    "y": 184,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Wm Isaac"
+   ]
   },
   {
    "id": "14260",
    "name": "Jess Hoy",
    "x": 1768,
    "y": 84,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jess Hoy"
+   ]
   },
   {
    "id": "14258",
    "name": "1st Nat Bk Louisville $ 26 mil",
    "x": 1812,
    "y": 297,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "1st Nat",
+    "Bk Louisville",
+    "$ 26 mil"
+   ]
   },
   {
    "id": "14256",
    "name": "Mbank Dallas $ 8 mil",
    "x": 1705,
    "y": 185,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Mbank",
+    "Dallas",
+    "$ 8 mil"
+   ]
   },
   {
    "id": "14253",
    "name": "Rappaport",
    "x": 1660,
    "y": 45,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Rappaport"
+   ]
   },
   {
    "id": "14251",
    "name": "Swiss Am Holdings Antigua",
    "x": 1590,
    "y": 130,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Swiss Am",
+    "Holdings",
+    "Antigua"
+   ]
   },
   {
    "id": "14250",
    "name": "Warner",
    "x": 1492,
    "y": 72,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Warner"
+   ]
   },
   {
    "id": "14248",
    "name": "1st Tenn acq 1983",
    "x": 1855,
    "y": 578,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "1st",
+    "Tenn",
+    "acq",
+    "1983"
+   ]
   },
   {
    "id": "14246",
    "name": "C & C bids",
    "x": 1802,
    "y": 432,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "C & C",
+    "bids"
+   ]
   },
   {
    "id": "14244",
    "name": "Caymans Br",
    "x": 1288,
    "y": 560,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Caymans",
+    "Br"
+   ]
   },
   {
    "id": "14241",
    "name": "Publixoil",
    "x": 1310,
    "y": 495,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Publixoil"
+   ]
   },
   {
    "id": "2486",
@@ -144,119 +218,189 @@
    "name": "Lexington Bank",
    "x": 1488,
    "y": 368,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Lexington Bank"
+   ]
   },
   {
    "id": "14236",
    "name": "Chattanooga bank",
    "x": 1478,
    "y": 322,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Chattanooga bank"
+   ]
   },
   {
    "id": "14234",
    "name": "bro-in-law Lionel's Bank",
    "x": 1160,
    "y": 297,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "bro-in-law",
+    "Lionel's",
+    "Bank"
+   ]
   },
   {
    "id": "14232",
    "name": "UAB by 1978 Knoxville",
    "x": 1058,
    "y": 445,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "UAB",
+    "by 1978",
+    "Knoxville"
+   ]
   },
   {
    "id": "14231",
    "name": "1976 Carter FinComm",
    "x": 962,
    "y": 265,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "1976",
+    "Carter",
+    "FinComm"
+   ]
   },
   {
    "id": "14224",
    "name": "C & C Anderson co",
    "x": 945,
    "y": 718,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "C & C",
+    "Anderson co"
+   ]
   },
   {
    "id": "14222",
    "name": "Tennesee CH Jr.",
    "x": 940,
    "y": 860,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Tennesee",
+    "CH Jr."
+   ]
   },
   {
    "id": "14220",
    "name": "C & C Knox",
    "x": 698,
    "y": 812,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "C & C",
+    "Knox"
+   ]
   },
   {
    "id": "14218",
    "name": "Small E Tenn banks",
    "x": 476,
    "y": 820,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Small",
+    "E Tenn",
+    "banks"
+   ]
   },
   {
    "id": "14215",
    "name": "Hamilton NatBank 1974",
    "x": 883,
    "y": 555,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Hamilton",
+    "NatBank",
+    "1974"
+   ]
   },
   {
    "id": "14212",
    "name": "buys 1st bank 1968",
    "x": 436,
    "y": 560,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "buys",
+    "1st bank",
+    "1968"
+   ]
   },
   {
    "id": "14209",
    "name": "Jake",
    "x": 301,
    "y": 572,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "Jake"
+   ]
   },
   {
    "id": "14207",
    "name": "Southern Industrial Banking",
    "x": 130,
    "y": 795,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Southern",
+    "Industrial",
+    "Banking"
+   ]
   },
   {
    "id": "14205",
    "name": "Union County Bank",
    "x": 145,
    "y": 655,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "Union",
+    "County Bank"
+   ]
   },
   {
    "id": "14226",
    "name": "UAB Succtr",
    "x": 1062,
    "y": 655,
-   "type": "Institution"
+   "type": "Institution",
+   "lines": [
+    "UAB",
+    "Succtr"
+   ]
   },
   {
    "id": "14203",
    "name": "C.H. Jr.",
    "x": 360,
    "y": 732,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "C.H. Jr."
+   ]
   },
   {
    "id": "14202",
    "name": "C.H. Sr.",
    "x": 150,
    "y": 445,
-   "type": "Person"
+   "type": "Person",
+   "lines": [
+    "C.H. Sr."
+   ]
   }
  ],
  "arcs": [
