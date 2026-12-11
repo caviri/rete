@@ -1349,9 +1349,9 @@ time per phase, below), <code>peak_rss_bytes</code> (<code>VmHWM</code>; <code>n
 <li>
 <p><code>spill</code> — the memory-bounded build and <code>rete merge</code> only: <code>chunks</code>,
 <code>merge_passes</code> (k-way merges over spilled files), <code>sort_runs</code> (the files
-those merges read) and <code>scratch_peak_bytes</code> (the spill directory at its
+those merges read) and <code>scratch_peak_bytes</code> (the spill files at their
 fullest, sampled at phase boundaries and after each sort writes its runs — a
-lower bound).</p>
+lower bound; the resume journal's own files are not counted).</p>
 </li>
 <li>
 <p><code>query_costs</code> — measured cost figures for every starter query (below).</p>
