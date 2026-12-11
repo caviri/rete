@@ -5,6 +5,10 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`RETE_BUILD_RECORD=reproducible` with `--memory-budget-mb`: two builds could differ in the build record.** The record's `spill.scratch_peak_bytes` counted the resume journal's `state.json`, which records each phase's peak RSS and elapsed seconds, so its length changed by a byte whenever one of those figures gained a digit, and the "byte-identical" promise failed now and then. The scratch peak now counts spill files only. The file's content hash was never affected (the record is outside it). See [Reproducible records](docs/dataset-card-reference.md#reproducible-records).
+
 ## [0.8.0] - 2026-12-10
 
 0.8.0 changes how queries and RDF are read, so check these first. SPARQL 1.2 and RDF 1.2 are now the
