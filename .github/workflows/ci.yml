@@ -122,6 +122,8 @@ jobs:
               - 'web/**'
               - 'tests/gate/**'
               - 'scripts/build_wasm.sh'
+              - 'scripts/build_jxl_rgba.sh'
+              - 'docs/vendor/**'
               - 'scripts/build_playground.py'
               - 'scripts/build_yasgui.py'
               - 'scripts/wasm_parity_triage.py'
@@ -498,6 +500,18 @@ jobs:
             -e CARGO_TARGET_DIR=/work/target -e GITHUB_SHA="$GITHUB_SHA" \
             -v "$PWD:/work" -w /work "${{ needs.image.outputs.tag }}" \
             sh -lc 'git config --global --add safe.directory /work && bash scripts/build_wasm.sh'
+      - name: The playground's JPEG XL decoder matches its source
+        # docs/vendor/rete-jxl-rgba-*: built from web/jxl-rgba by
+        # build_jxl_rgba.sh, which is reproducible (no dates, no host paths),
+        # so the vendored files are checked byte for byte like the engine's.
+        run: |
+          docker run --rm --user root \
+            -e CARGO_HOME=/usr/local/cargo -e RUSTUP_HOME=/usr/local/rustup \
+            -e CARGO_TARGET_DIR=/work/target \
+            -v "$PWD:/work" -w /work "${{ needs.image.outputs.tag }}" \
+            bash scripts/build_jxl_rgba.sh
+          git diff --stat --exit-code -- docs/vendor/
+          test -z "$(git status --porcelain -- docs/vendor/)"
       - name: Verify provenance and generated browser files
         run: |
           test "$(python3 -c 'import json; print(json.load(open("docs/wasm-build.json"))["gitCommit"])')" = "$GITHUB_SHA"
@@ -755,7 +769,7 @@ jobs:
             -e GITHUB_SHA="$HEAD_SHA" -e RETE_SOURCE_REVISION="$HEAD_SHA" \
             -e RETE_BUILD_STAMP="$BUILD_STAMP" \
             -v "$PWD:/work" -w /work "${{ needs.image.outputs.tag }}" \
-            sh -lc 'set -eu; git config --global --add safe.directory /work; bash scripts/build_wasm.sh; rm -rf target/playground-preview; install -d target/playground-preview; install -m 0644 docs/playground.html docs/rete_wasm_async.js docs/rete_wasm_async.wasm docs/rete_wasm_threads.js docs/rete_wasm_threads_bg.wasm docs/rete_wasm_threads_worker.js docs/coi-serviceworker.js docs/wasm-build.json target/playground-preview/; install -d target/playground-preview/vendor/jxl-oxide-wasm-0.12.6; install -m 0644 docs/vendor/jxl-oxide-wasm-0.12.6/* target/playground-preview/vendor/jxl-oxide-wasm-0.12.6/'
+            sh -lc 'set -eu; git config --global --add safe.directory /work; bash scripts/build_wasm.sh; rm -rf target/playground-preview; install -d target/playground-preview; install -m 0644 docs/playground.html docs/rete_wasm_async.js docs/rete_wasm_async.wasm docs/rete_wasm_threads.js docs/rete_wasm_threads_bg.wasm docs/rete_wasm_threads_worker.js docs/coi-serviceworker.js docs/wasm-build.json target/playground-preview/; install -d target/playground-preview/vendor/rete-jxl-rgba-0.1.0; install -m 0644 docs/vendor/rete-jxl-rgba-0.1.0/* target/playground-preview/vendor/rete-jxl-rgba-0.1.0/'
       - name: Upload only the static preview allowlist
         uses: actions/upload-artifact@v7
         with:

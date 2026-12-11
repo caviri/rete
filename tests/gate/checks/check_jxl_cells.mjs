@@ -10,7 +10,7 @@ import { launchBrowser } from "./_browser.mjs";
 
 const PORT = process.env.PGPORT || "8090";
 const FIX = "https://fixture.test";
-const VENDOR = "/vendor/jxl-oxide-wasm-0.12.6/";
+const VENDOR = "/vendor/rete-jxl-rgba-0.1.0/";
 // 96×64, left half red (220,40,40), right half blue (40,70,220); cjxl -d 1, 277 bytes.
 const JXL_B64 = "/woPBwAUiAIAKAS1nyAAABUqo4wbvJzr+fJDh8W0jesMbbVtYQljs70wSJhgBBIdY7C0YwxWxMW125aM1zwWhQWAAovBQJTZA+bawNFrLotTWIhUASa/vKhwQFyg1oBBcRc9xyT+qOgT8oOAOZXHA6pmV0B/JM4r/9EnBJBTOsIZUa+XgY3jsOwcuJ+bGVFAm5jnoJFZcm0INNIYADqZTWsG0ACCAfAUAEjHaEBJXUUNVVUDMKxCCiRmjP//M///cX4yzv/H/0+uGgBAHTPaxOqK5e9/ukMZExZUWavB3vIlPbEgHHrRL2SqR7pnwwa03A7Am98lIqnFluqBA0x7i1BfZTFbrRZbKmwCogVhfzhw70PtCQ==";
 const JXL = Buffer.from(JXL_B64, "base64");
@@ -38,9 +38,9 @@ async function routeFixtures(page, fetched, { tamper = false } = {}) {
   // refusal case one byte of the wasm flipped on the way.
   await page.route(`http://localhost:${PORT}${VENDOR}*`, async (route) => {
     const file = route.request().url().split(VENDOR)[1];
-    if (file === "jxl_oxide_wasm.js") fetched.js++;
-    if (file === "jxl_oxide_wasm_bg.wasm") fetched.wasm++;
-    if (!(tamper && file === "jxl_oxide_wasm_bg.wasm")) return route.continue();
+    if (file === "rete_jxl_rgba.js") fetched.js++;
+    if (file === "rete_jxl_rgba_bg.wasm") fetched.wasm++;
+    if (!(tamper && file === "rete_jxl_rgba_bg.wasm")) return route.continue();
     const res = await route.fetch();
     const body = await res.body();
     body[body.length - 1] ^= 0xff;

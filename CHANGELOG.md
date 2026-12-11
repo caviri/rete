@@ -5,6 +5,19 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ## [Unreleased]
 
+### Changed
+
+- **The playground decodes JPEG XL 2.4–5× faster in Chrome and Firefox.** Its
+  fallback decoder is now our own build of jxl-oxide 0.12.6
+  (`docs/vendor/rete-jxl-rgba-0.1.0/`, built from `web/jxl-rgba` by
+  `scripts/build_jxl_rgba.sh`), which returns the pixels instead of a PNG for the
+  browser to decode again. A 15-megapixel photo takes 0.7 s in Chromium (was
+  3.6 s) and 3.6 s in Firefox (was 11.6 s). A picture with an ICC profile is
+  converted to sRGB in the decoder. The build is reproducible, and CI rebuilds
+  the decoder and compares it byte for byte. Licences of the 28 crates inside
+  it are in the folder's `THIRD-PARTY-LICENSES.txt`. See
+  [Media companions](docs/media-companions.md).
+
 ## [0.8.1] - 2026-12-11
 
 0.8.1 puts files inside a `.rete` and federation in every client. `rete build

@@ -22802,22 +22802,25 @@ self.onmessage = function (e) {
   // ---- JPEG XL: the browser's decoder when it has one, else jxl-oxide ----------
   // Safari decodes JPEG XL; Chrome and Firefox do not. A JPEG XL picture goes to
   // the browser like any other; only when the browser fails on it does the page
-  // load jxl-oxide (Rust compiled to wasm, 1.7 MB, MIT OR Apache-2.0), once. It
-  // ships with the playground, beside the page (docs/vendor/, see SOURCE.txt
-  // there), so nothing comes from a third party. The page checks both files'
-  // SHA-256 before running them, then decodes in one worker and swaps in the
-  // decoded picture. scripts/build_playground.py checks the same two hashes.
+  // load jxl-oxide (Rust compiled to wasm, 1.8 MB, MIT OR Apache-2.0), once. The
+  // build is our own (web/jxl-rgba, scripts/build_jxl_rgba.sh): jxl-oxide's npm
+  // release hands back only a PNG, and making that PNG, then reading it back, was
+  // most of the time. Ours gives the pixels as sRGB RGBA. It ships beside the
+  // page (docs/vendor/, see SOURCE.txt there), so nothing comes from a third
+  // party. The page checks both files' SHA-256 before running them, then decodes
+  // in one worker and swaps in the decoded picture. scripts/build_playground.py
+  // checks the same two hashes.
   const JXL_OXIDE = {
     version: "0.12.6",
-    dir: "vendor/jxl-oxide-wasm-0.12.6/",
-    // SHA-256 of the files in the npm release tarball, kept unmodified.
-    js: "d9a314abc55d167e94e2d995ce6ab5276f86ef9de41f06df11fef3acf55ff6b7",
-    wasm: "3336f3abd4a04fccc437e7a84f12d4b63c12f302044110867f99be14c4c75a69",
+    dir: "vendor/rete-jxl-rgba-0.1.0/",
+    // SHA-256 of the files scripts/build_jxl_rgba.sh wrote (SOURCE.txt).
+    js: "7a2f8e402bf10e6bbf3fcca87ded06f005b5c411dbf3f695f97d82983fe674a4",
+    wasm: "faf932c197635f50177ec2981ea8c816617a49f3cfa08bd14e477ba1d388ce45",
   };
-  // Runs after the wasm-bindgen glue, in the same module: renders a whole file,
-  // then re-encodes it as WebP (at most 2048 px on the long side) so a table of
-  // photos does not hold a full-size PNG for each. A Rust panic traps the wasm
-  // instance, so after one the worker says broken and the page starts a new one.
+  // Runs after the wasm-bindgen glue, in the same module: decodes a whole file to
+  // RGBA, then draws it as a WebP of at most 2048 px on the long side, so a table
+  // of photos does not hold a full-size bitmap for each. A Rust panic traps the
+  // wasm instance, so after one the worker says broken and the page starts a new one.
   const JXL_WORKER_TAIL = `
 let ready = null, broken = false;
 self.onmessage = async (ev) => {
@@ -22825,35 +22828,31 @@ self.onmessage = async (ev) => {
   if (m.module) { ready = __wbg_init({ module_or_path: m.module }); return; }
   try { await ready; } catch (e) { self.postMessage({ id: m.id, error: "jxl-oxide did not start: " + e, fatal: true }); return; }
   if (broken) { self.postMessage({ id: m.id, error: "decoder trapped", broken: true }); return; }
-  const img = new JxlImage();
-  let png = null, w = 0, h = 0;
+  let px = null, w = 0, h = 0;
   const t0 = performance.now();
   try {
-    img.feedBytes(new Uint8Array(m.bytes));
-    if (!img.tryInit()) { self.postMessage({ id: m.id, error: "not a complete JPEG XL file" }); return; }
-    w = img.width; h = img.height;
-    png = img.render().encodeToPng(); // consumes the render result: freeing it again would throw
+    const r = decode(new Uint8Array(m.bytes));
+    w = r.width; h = r.height; px = r.takePixels();
+    r.free();
   } catch (e) {
     const msg = String((e && e.message) || e);
     if (/unreachable|RuntimeError|panicked/i.test(msg)) broken = true;
     self.postMessage({ id: m.id, error: msg, broken });
     return;
-  } finally {
-    try { img.free(); } catch (_e) { broken = true; }
   }
-  let out = new Blob([png], { type: "image/png" });
   try {
-    if (typeof OffscreenCanvas === "function") {
-      const k = Math.min(1, 2048 / Math.max(w, h));
-      const bmp = await createImageBitmap(out);
-      const c = new OffscreenCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
-      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-      bmp.close();
-      const webp = await c.convertToBlob({ type: "image/webp", quality: 0.9 });
-      if (webp.type === "image/webp" && webp.size < out.size) out = webp;
-    }
-  } catch (_e) { /* keep the PNG */ }
-  self.postMessage({ id: m.id, blob: out, w, h, ms: performance.now() - t0 });
+    const k = Math.min(1, 2048 / Math.max(w, h));
+    const size = k < 1 ? { resizeWidth: Math.max(1, Math.round(w * k)), resizeHeight: Math.max(1, Math.round(h * k)), resizeQuality: "high" } : {};
+    const bmp = await createImageBitmap(new ImageData(px, w, h), size);
+    px = null;
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    c.getContext("2d").drawImage(bmp, 0, 0);
+    bmp.close();
+    const out = await c.convertToBlob({ type: "image/webp", quality: 0.9 }); // a PNG where WebP is not offered
+    self.postMessage({ id: m.id, blob: out, w, h, ms: performance.now() - t0 });
+  } catch (e) {
+    self.postMessage({ id: m.id, error: "decoded, but this browser could not draw it: " + ((e && e.message) || e) });
+  }
 };
 `;
   let jxlEngine = null;          // Promise<{ post }> once jxl-oxide is needed
@@ -22873,8 +22872,8 @@ self.onmessage = async (ev) => {
     if (jxlEngine) return jxlEngine;
     jxlEngine = (async () => {
       const [js, wasm] = await Promise.all([
-        fetchPinned(JXL_OXIDE.dir + "jxl_oxide_wasm.js", JXL_OXIDE.js),
-        fetchPinned(JXL_OXIDE.dir + "jxl_oxide_wasm_bg.wasm", JXL_OXIDE.wasm),
+        fetchPinned(JXL_OXIDE.dir + "rete_jxl_rgba.js", JXL_OXIDE.js),
+        fetchPinned(JXL_OXIDE.dir + "rete_jxl_rgba_bg.wasm", JXL_OXIDE.wasm),
       ]);
       const module = await WebAssembly.compile(wasm);
       const src = URL.createObjectURL(new Blob([new TextDecoder().decode(js), JXL_WORKER_TAIL], { type: "text/javascript" }));
