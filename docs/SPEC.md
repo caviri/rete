@@ -994,7 +994,9 @@ holds a short **reference term** in its place:
 `rel` is the file's byte offset in the blob section, `len` its length,
 `blake3` the first 16 bytes of its BLAKE3 hash in lowercase hex, and `mime` the
 type sniffed from its first bytes (`application/octet-stream` when nothing
-matches). Only canonical base64 is stored (no line breaks, padded), so that the
+matches; an MP3 needs an ID3 tag or two consecutive frame headers with the same
+version, layer and sample rate, since one header is matched by about one random
+buffer in 5,500). Only canonical base64 is stored (no line breaks, padded), so that the
 literal reads back byte for byte; anything else stays inline. The bytes are not
 compressed again: a file worth storing is compressed already.
 

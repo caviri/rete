@@ -44,7 +44,7 @@ about the file:
 | Function | Returns |
 | --- | --- |
 | `fn:blobSize(?d)` | its size in bytes (inline base64 too) |
-| `fn:blobType(?d)` | its type, sniffed from the first bytes: `image/jpeg`, `audio/ogg`, `video/webm`, `model/gltf-binary`, … (inline base64 too) |
+| `fn:blobType(?d)` | its type, sniffed from the first bytes: `image/jpeg`, `audio/ogg`, `video/webm`, `model/gltf-binary`, … (inline base64 too). An MP3 needs an ID3 tag or two frames in a row: one frame header turns up in about one random buffer in 5,500 |
 | `fn:blobRef(?d)` | `off=…&len=…&type=…`: where the file sits in the `.rete`. Unbound for an inline literal |
 
 ```sparql

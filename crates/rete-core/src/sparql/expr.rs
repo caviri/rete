@@ -919,7 +919,9 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
                 return s(r.mime);
             }
             let l = crate::blob::base64_lexical(&a)?;
-            let head = crate::blob::b64_decode(&l[..l.len().min(64)])?;
+            // as much as sniff reads, so an inline file and a stored copy agree
+            let n = crate::blob::SNIFF_HEAD.div_ceil(3) * 4;
+            let head = crate::blob::b64_decode(&l[..l.len().min(n)])?;
             s(crate::blob::sniff(&head).to_string())
         }
         Builtin::BlobRef => {

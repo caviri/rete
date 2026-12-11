@@ -243,6 +243,52 @@ fn the_threshold_is_the_options() {
     );
 }
 
+/// Two MPEG audio frames with the header `h`, `len` bytes each, then zeros up
+/// to `n` bytes.
+fn mpeg(h: [u8; 4], len: usize, n: usize) -> Vec<u8> {
+    let mut b = vec![0u8; n];
+    b[..4].copy_from_slice(&h);
+    b[len..len + 4].copy_from_slice(&h);
+    b
+}
+
+/// blobType names an MP3 by two frames in a row, inline or stored, and random
+/// bytes that start like one frame header are no MP3.
+#[test]
+fn an_mp3_is_audio_inline_and_stored() {
+    // MPEG-2.5 layer II, 160 kbit/s at 8 kHz, padded: the longest frame, 2,881 bytes
+    let inline = mpeg([0xFF, 0xE5, 0xEA, 0], 2_881, 6_000);
+    // MPEG-1 layer III, 128 kbit/s at 44.1 kHz: 417 bytes
+    let stored = mpeg([0xFF, 0xFB, 0x90, 0], 417, 20_000);
+    let mut one = payload(&[0xFF, 0xFB, 0x90, 0x00], 20_000, 7);
+    one[417] = 0;
+    let data = "<http://ex/data>".to_string();
+    let quads: Vec<RawQuad> = [("i", &inline), ("s", &stored), ("x", &one)]
+        .into_iter()
+        .map(|(s, b)| (format!("<http://ex/{s}>"), data.clone(), literal(b), None))
+        .collect();
+    let bytes = in_ram(&quads, Some(10_000));
+    let rete = Rete::open(&bytes).unwrap();
+    let q = format!(
+        "SELECT ?s (<{FN}blobType>(?d) AS ?t) (<{FN}blobRef>(?d) AS ?r) \
+         WHERE {{ ?s <http://ex/data> ?d }} ORDER BY ?s"
+    );
+    let rows = select(&rete, &q);
+    let got: Vec<(&str, &str, bool)> = rows
+        .iter()
+        .map(|r| (r["s"].as_str(), unquote(&r["t"]), r.contains_key("r")))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("<http://ex/i>", "audio/mpeg", false),
+            ("<http://ex/s>", "audio/mpeg", true),
+            ("<http://ex/x>", "application/octet-stream", true),
+        ]
+    );
+    assert!(unquote(&rows[1]["r"]).ends_with("type=audio/mpeg"));
+}
+
 fn check_stored(f: &Fixture, bytes: &[u8]) {
     let (jpeg, glb, small) = (&f.jpeg, &f.glb, &f.small);
     let (jl, gl, sl) = (&f.jl, &f.gl, &f.sl);
