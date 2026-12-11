@@ -296,9 +296,12 @@ fn curated_for_derivation(
 /// (no card); `pyramid_algo` is "louvain", "types", or "none";
 /// `derive_card` opts into the auto-derived card profile;
 /// `quoted_triple_syntax` ("rdf-star" or "rdf12") is how Turtle/TriG
-/// `<< … >>` is read. Internal — users call the documented `rete_build()`.
+/// `<< … >>` is read. `blobs` is the blob section's threshold in bytes
+/// (`rete build --blobs=MIN`), 0 for none. Internal — users call the
+/// documented `rete_build()`.
 /// @noRd
 #[extendr]
+#[allow(clippy::too_many_arguments)]
 fn build_dataset(
     text: Robj,
     format: &str,
@@ -307,7 +310,15 @@ fn build_dataset(
     text_index: bool,
     derive_card: bool,
     quoted_triple_syntax: &str,
+    blobs: f64,
 ) -> Vec<u8> {
+    let blobs: Option<usize> = if blobs == 0.0 {
+        None
+    } else if blobs.is_finite() && blobs >= 1.0 && blobs.fract() == 0.0 && blobs < 9.0e15 {
+        Some(blobs as usize)
+    } else {
+        fail("blobs must be TRUE, FALSE or a whole number of bytes, at least 1")
+    };
     let surface = match rete_core::ingest::QuotedTripleSurface::parse(quoted_triple_syntax) {
         Some(surface) => surface,
         None => fail(format!(
@@ -380,6 +391,7 @@ fn build_dataset(
                     no_pyramid: !with_pyramid,
                     text_index,
                     pyramid_algo: with_pyramid.then(|| pyramid_algo.to_string()),
+                    blobs: blobs.map(|n| n as u64),
                     ..Default::default()
                 },
                 inputs: vec![br::Input::from_bytes(
@@ -396,14 +408,16 @@ fn build_dataset(
             Err(e) => fail(e),
         }
     };
+    let opts = rete_core::ingest::AssembleOptions {
+        with_pyramid,
+        with_text_index: text_index,
+        algo,
+        blobs,
+        ..rete_core::ingest::AssembleOptions::bindings()
+    };
     if let Some((input, examples)) = derived_input {
-        let (bytes, stats) = rete_core::ingest::assemble_dataset_with_opts_algo_quad(
-            quads,
-            with_pyramid,
-            text_index,
-            None,
-            algo,
-            move |stats, quads| {
+        let (bytes, stats) =
+            rete_core::ingest::assemble_dataset_opts(quads, &opts, move |stats, quads| {
                 let mut card = rete_core::card::derive_card(
                     quads,
                     stats.terms as u64,
@@ -417,18 +431,13 @@ fn build_dataset(
                 rete_core::ingest::DeferredMetadata::new(move |counts| {
                     card.with_final_counts(counts).to_json_bytes()
                 })
-            },
-        );
+            });
         return finish(bytes, &stats);
     }
-    let (bytes, stats) = rete_core::ingest::assemble_dataset_with_opts_algo_quad(
-        quads,
-        with_pyramid,
-        text_index,
-        None,
-        algo,
-        move |stats, _quads| card_bytes(curated, stats),
-    );
+    let (bytes, stats) =
+        rete_core::ingest::assemble_dataset_opts(quads, &opts, move |stats, _quads| {
+            card_bytes(curated, stats)
+        });
     finish(bytes, &stats)
 }
 

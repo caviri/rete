@@ -19,9 +19,11 @@ NULL
 #' (no card); `pyramid_algo` is "louvain", "types", or "none";
 #' `derive_card` opts into the auto-derived card profile;
 #' `quoted_triple_syntax` ("rdf-star" or "rdf12") is how Turtle/TriG
-#' `<< … >>` is read. Internal — users call the documented `rete_build()`.
+#' `<< … >>` is read. `blobs` is the blob section's threshold in bytes
+#' (`rete build --blobs=MIN`), 0 for none. Internal — users call the
+#' documented `rete_build()`.
 #' @noRd
-build_dataset <- function(text, format, card_json, pyramid_algo, text_index, derive_card, quoted_triple_syntax) .Call(wrap__build_dataset, text, format, card_json, pyramid_algo, text_index, derive_card, quoted_triple_syntax)
+build_dataset <- function(text, format, card_json, pyramid_algo, text_index, derive_card, quoted_triple_syntax, blobs) .Call(wrap__build_dataset, text, format, card_json, pyramid_algo, text_index, derive_card, quoted_triple_syntax, blobs)
 
 #' Version of the Rust engine compiled into this package. The package's own
 #' version tracks the binding and shares only the engine's major.minor, so this

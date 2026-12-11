@@ -23,13 +23,16 @@ Identical files are stored once. Both builds write the section, including
 `--memory-budget-mb`, which is the one to use when the files add up to more
 than a few hundred MB. The build record keeps the threshold.
 
-The libraries take the same option as `blobs`: `true` for 16 KiB, or a number.
+The libraries take the same option as `blobs`: `true` for 16 KiB, or a number
+(Java takes the number of bytes, `0` for none).
 
 | Where | How |
 | --- | --- |
 | Python | `rete.build(text, blobs=True)`, `Builder().blobs(1024)` ([Python](python.md#stored-files)) |
 | JavaScript | `build(text, "nt", { blobs: true })` ([JavaScript](javascript.md)) |
 | Browser engine | fifth argument of `build_with_card_syntax` / `build_bytes` ([WASM bindings](browser.md)) |
+| R | `rete_build(nt, blobs = TRUE)` ([R](r.md#stored-files)) |
+| Java | `rete.build(nt, "nt", "", Rete.DEFAULT_BLOBS_MIN)` ([Java client](https://github.com/caviri/rete/tree/main/clients/java)) |
 | Claude Desktop (MCPB) | `blobs` on `build_rete` and `load_rdf` |
 
 ## Query

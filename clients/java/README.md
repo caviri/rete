@@ -83,6 +83,19 @@ byte[] file = rete.build(
         + "<< ex:bob ex:knows ex:dave >> ex:source ex:wiki .", "ttl", "rdf12");
 ```
 
+### Stored files
+
+`build(rdf, format, quotedTripleSyntax, blobsMin)` is `rete build --blobs=MIN`:
+every `xsd:base64Binary` literal of at least `blobsMin` decoded bytes goes into
+the file's blob section instead of the dictionary. `Rete.DEFAULT_BLOBS_MIN` is
+the CLI's 16 KiB, and `0` writes no section (what the shorter overloads do).
+Queries return the same literals; `fn:blobSize`, `fn:blobType` and `fn:blobRef`
+describe the stored file (see [Stored files](https://github.com/caviri/rete/blob/main/docs/stored-files.md)).
+
+```java
+byte[] file = rete.build(nt, "nt", "", Rete.DEFAULT_BLOBS_MIN);
+```
+
 Anonymous blank nodes (`[]`, reifiers, annotations) get random labels. The
 engine has no OS entropy, so it draws them from a non-cryptographic generator
 that `Rete` seeds from `SecureRandom` each time it creates an engine instance.
@@ -461,7 +474,7 @@ the wasm module (`ffi/src/lib.rs`):
   the module's linear memory.
 - `rete_seed_entropy(lo, hi)` — mixes 128 host bits into the engine's entropy
   source; `Rete` calls it once per instance, before anything else.
-- `rete_version()`, `rete_build(text,fmt)`, `rete_build_syntax(text,fmt,syntax)`,
+- `rete_version()`, `rete_build(text,fmt)`, `rete_build_syntax(text,fmt,syntax)`, `rete_build_blobs(text,fmt,syntax,blobsMin)`,
   `rete_info(bytes)`,
   `rete_query(bytes,query)`, `rete_query_opts(bytes,query,flags)` (flag bit 0: the
   union default graph) — each returns a pointer to a result buffer laid out
