@@ -283,6 +283,108 @@ export class EdgeStream {
 if (Symbol.dispose) EdgeStream.prototype[Symbol.dispose] = EdgeStream.prototype.free;
 
 /**
+ * A set of open graphs to run one query over. Add each handle (the set keeps
+ * its own reference, so the handle stays usable), then call
+ * [`FederationSet::run`].
+ */
+export class FederationSet {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        FederationSetFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_federationset_free(ptr, 0);
+    }
+    /**
+     * Add a graph held in memory; `name` labels it in the report and in errors.
+     * @param {Graph} graph
+     * @param {string} name
+     */
+    add_graph(graph, name) {
+        _assertClass(graph, Graph);
+        const ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.federationset_add_graph(this.__wbg_ptr, graph.__wbg_ptr, ptr0, len0);
+    }
+    /**
+     * Add a lazily range-read graph (worker or Node only, like the handle).
+     * @param {RemoteGraph} graph
+     * @param {string} name
+     */
+    add_remote(graph, name) {
+        _assertClass(graph, RemoteGraph);
+        const ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.federationset_add_remote(this.__wbg_ptr, graph.__wbg_ptr, ptr0, len0);
+    }
+    /**
+     * @returns {boolean}
+     */
+    is_empty() {
+        const ret = wasm.federationset_is_empty(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * How many sources are in the set.
+     * @returns {number}
+     */
+    len() {
+        const ret = wasm.federationset_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    constructor() {
+        const ret = wasm.federationset_new();
+        this.__wbg_ptr = ret;
+        FederationSetFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * Run `query` over every source and merge (see `rete_core::federate`). The
+     * answer is the usual JSON envelope plus a `federation` member
+     * (`{"sources":[{name,pruned,contributed,routingError}]}`) and, when a
+     * FILTER absorbed type errors in any source, `warnings`. `limits` is the
+     * optional JSON of `Graph::query_opts`, bounding the federation as a whole;
+     * a spent budget throws a `BudgetExceededError` with nothing in part.
+     * `quoted_triple_syntax` is `""` (RDF 1.2), `"rdf12"` or `"rdf-star"`.
+     * @param {string} query
+     * @param {boolean} route
+     * @param {boolean} disjoint
+     * @param {boolean} union_default
+     * @param {string} quoted_triple_syntax
+     * @param {string | null} [limits]
+     * @returns {string}
+     */
+    run(query, route, disjoint, union_default, quoted_triple_syntax, limits) {
+        let deferred5_0;
+        let deferred5_1;
+        try {
+            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(quoted_triple_syntax, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            var ptr2 = isLikeNone(limits) ? 0 : passStringToWasm0(limits, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            var len2 = WASM_VECTOR_LEN;
+            const ret = wasm.federationset_run(this.__wbg_ptr, ptr0, len0, route, disjoint, union_default, ptr1, len1, ptr2, len2);
+            var ptr4 = ret[0];
+            var len4 = ret[1];
+            if (ret[3]) {
+                ptr4 = 0; len4 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred5_0 = ptr4;
+            deferred5_1 = len4;
+            return getStringFromWasm0(ptr4, len4);
+        } finally {
+            wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+        }
+    }
+}
+if (Symbol.dispose) FederationSet.prototype[Symbol.dispose] = FederationSet.prototype.free;
+
+/**
  * A `.rete` opened **once** and kept resident, so a client (the playground's
  * cached/in-memory mode) can run many queries on a big file without re-copying
  * the whole buffer into wasm and re-decoding its dictionary on every call. The
@@ -4070,6 +4172,9 @@ const EdgeArraysFinalization = (typeof FinalizationRegistry === 'undefined')
 const EdgeStreamFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_edgestream_free(ptr, 1));
+const FederationSetFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_federationset_free(ptr, 1));
 const GraphFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_graph_free(ptr, 1));
@@ -4090,6 +4195,12 @@ function addToExternrefTable0(obj) {
     const idx = wasm.__externref_table_alloc();
     wasm.__wbindgen_externrefs.set(idx, obj);
     return idx;
+}
+
+function _assertClass(instance, klass) {
+    if (!(instance instanceof klass)) {
+        throw new Error(`expected instance of ${klass.name}`);
+    }
 }
 
 function debugString(val) {
