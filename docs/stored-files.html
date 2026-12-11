@@ -639,11 +639,14 @@ rete build clips.nt -o clips.rete --blobs=1024     # or set the threshold in byt
 Identical files are stored once. Both builds write the section, including
 <code>--memory-budget-mb</code>, which is the one to use when the files add up to more
 than a few hundred MB. The build record keeps the threshold.</p>
-<p>The libraries take the same option as <code>blobs</code>: <code>true</code> for 16 KiB, or a number.</p>
+<p>The libraries take the same option as <code>blobs</code>: <code>true</code> for 16 KiB, or a number
+(Java takes the number of bytes, <code>0</code> for none).</p>
 <table><thead><tr><th>Where</th><th>How</th></tr></thead><tbody>
 <tr><td>Python</td><td><code>rete.build(text, blobs=True)</code>, <code>Builder().blobs(1024)</code> (<a href="python.html#stored-files">Python</a>)</td></tr>
 <tr><td>JavaScript</td><td><code>build(text, "nt", { blobs: true })</code> (<a href="javascript.html">JavaScript</a>)</td></tr>
 <tr><td>Browser engine</td><td>fifth argument of <code>build_with_card_syntax</code> / <code>build_bytes</code> (<a href="browser.html">WASM bindings</a>)</td></tr>
+<tr><td>R</td><td><code>rete_build(nt, blobs = TRUE)</code> (<a href="r.html#stored-files">R</a>)</td></tr>
+<tr><td>Java</td><td><code>rete.build(nt, "nt", "", Rete.DEFAULT_BLOBS_MIN)</code> (<a href="https://github.com/caviri/rete/tree/main/clients/java">Java client</a>)</td></tr>
 <tr><td>Claude Desktop (MCPB)</td><td><code>blobs</code> on <code>build_rete</code> and <code>load_rdf</code></td></tr>
 </tbody></table>
 <h2 id="query">Query</h2>
