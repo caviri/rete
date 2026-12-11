@@ -1057,7 +1057,7 @@ budget.</li>
 <tr><td>SHACL validation</td><td>✅ 0.2.2</td><td><code>shacl()</code> — lazy over shape targets</td></tr>
 <tr><td>Reachability / communities / provenance (<code>why</code>)</td><td>⏳</td><td>planned bindings</td></tr>
 <tr><td>Writes / SPARQL UPDATE</td><td>✅ local files</td><td><code>open_local()</code> edits through a SQLite sidecar; a <code>.rete</code> itself is immutable. Not on Pyodide</td></tr>
-<tr><td>Federation over several files</td><td>✅</td><td><code>rete.federate()</code>; Java, R and wasm still use the CLI</td></tr>
+<tr><td>Federation over several files</td><td>✅</td><td><code>rete.federate()</code>; R and Java have <code>rete_federate()</code> and <code>Rete.federate</code>, wasm still uses the CLI</td></tr>
 </tbody></table>
 <h2 id="for-contributors">For contributors</h2>
 <p>This page is for <em>using</em> the package. Building from source, the CI layout,
