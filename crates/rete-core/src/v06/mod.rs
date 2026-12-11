@@ -168,6 +168,11 @@ pub const P_QUAD: u16 = 32;
 /// Presence bit: a postings text index ([`crate::text_index2`], kind 12 in `0x05`).
 /// An older reader does not look at it and sees no text index.
 pub const P_TEXT2: u16 = 64;
+/// Presence bit (`0x08`, `--typed-values`): typed physical literal pages and
+/// per-predicate value zone maps ([`crate::typed_values`]). An older `0x08`
+/// reader safely ignores `VALUES_LEAVES` and `VALUES_DATA` while `rete verify`
+/// checks their BLAKE3 digests.
+pub const P_VALUES: u16 = 1 << 7;
 /// Presence bit (`0x09`): the shape-order subject section ([`tag::SHAPES`]).
 pub const P_SHAPES: u16 = 1 << 12;
 
@@ -190,6 +195,8 @@ pub mod kind {
     pub const LABEL_ROOT: u8 = 7;
     /// `0x08`: the token-table leaves of the postings text index (front).
     pub const TEXT2_LEAVES: u8 = 8;
+    /// `0x08` (`P_VALUES`): value-page and value-zone-map leaves (front).
+    pub const VALUES_LEAVES: u8 = 9;
     /// `0x08`: the postings blob of the postings text index.
     pub const TEXT2_DATA: u8 = 23;
     /// `0x07`: card fields too big for the hot card (the last data section).
@@ -197,6 +204,8 @@ pub mod kind {
     /// `0x08` (header flag `F_BLOBS`): the bytes of stored files
     /// ([`crate::blob`]), raw.
     pub const BLOB_DATA: u8 = 24;
+    /// `0x08` (`P_VALUES`): typed physical literal pages and value-sorted tiles.
+    pub const VALUES_DATA: u8 = 25;
     /// `0x09`: the shape order's table and directories (front).
     pub const SHAPE_LEAVES: u8 = 13;
     /// `0x09`: the shape order's map blocks, column frames and escape tiles
@@ -204,7 +213,7 @@ pub mod kind {
     pub const SHAPE_DATA: u8 = 30;
 
     /// Every kind, in file order (front kinds, then data kinds).
-    pub const ORDER: [u8; 19] = [
+    pub const ORDER: [u8; 21] = [
         SCHEMA,
         DICT_LEAVES,
         INDEX_LEAVES,
@@ -212,6 +221,7 @@ pub mod kind {
         LABEL_LEAVES,
         TEXT_LEAVES,
         TEXT2_LEAVES,
+        VALUES_LEAVES,
         SHAPE_LEAVES,
         LABEL_ROOT,
         DICT_DATA,
@@ -222,6 +232,7 @@ pub mod kind {
         TEXT2_DATA,
         PYRAMID,
         BLOB_DATA,
+        VALUES_DATA,
         SHAPE_DATA,
         CARD_ANNEX,
     ];
@@ -256,6 +267,8 @@ pub mod kind {
             LABEL_ROOT => "label-root",
             CARD_ANNEX => "card-annex",
             BLOB_DATA => "blob",
+            VALUES_LEAVES => "values-leaves",
+            VALUES_DATA => "values",
             SHAPE_LEAVES => "shape-leaves",
             SHAPE_DATA => "shape",
             _ => "unknown",
@@ -282,6 +295,8 @@ pub mod tag {
     pub const CLUSTER: u8 = 6;
     /// `0x08`: the derived IRI families of the subject-only dictionary section.
     pub const DERIVED: u8 = 7;
+    /// `0x08` (`P_VALUES`): datatype table and typed literal / value zone-map root.
+    pub const VALUES: u8 = 9;
     /// `0x09`: the shape-order subject section (`super::shape`).
     pub const SHAPES: u8 = 14;
 }

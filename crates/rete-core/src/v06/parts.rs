@@ -149,6 +149,8 @@ pub struct Parts {
     /// Derived IRI families of the subject-only dictionary section (`0x08`):
     /// their chunks have no stored body (`clen` 0 in `dict[1]`).
     pub derived: Vec<crate::derived::Family>,
+    /// Typed physical literal pages and value zone maps (`0x08`, `P_VALUES`).
+    pub values: Option<crate::typed_values::ValuesPart>,
     /// The `0x09` shape-columnar subject order, when present.
     pub shape: Option<ShapePart>,
     /// Transient `0x05` staging flag: derive `ShapeOrder` from `SPO`, then
@@ -698,6 +700,15 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
     }
     p.pyramid = range(kind::PYRAMID)?;
     p.blob = range(kind::BLOB_DATA)?;
+    if let Some(unit) = root.unit(tag::VALUES) {
+        p.values = Some(crate::typed_values::ValuesPart {
+            unit_root: unit.to_vec(),
+            leaves_bytes: whole(kind::VALUES_LEAVES)?,
+            leaves_max_raw: max_block(kind::VALUES_LEAVES),
+            data_range: range(kind::VALUES_DATA)?.unwrap_or_default(),
+            data_max_raw: max_block(kind::VALUES_DATA),
+        });
+    }
     if let Some(unit) = root.unit(tag::SHAPES) {
         p.shape = Some(ShapePart {
             unit: unit.to_vec(),

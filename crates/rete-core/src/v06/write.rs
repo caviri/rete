@@ -95,6 +95,10 @@ pub struct WriteOpts {
     /// class clustering; `None` = the system temporary directory. Per writer,
     /// never shared: another writer in the process may delete its own.
     pub spill_dir: Option<std::path::PathBuf>,
+    /// Emit `0x08` typed physical literal pages and value zone maps
+    /// (`--typed-values`, [`crate::typed_values`]; off by default so default
+    /// `0x08` builds stay byte-identical).
+    pub typed_values: bool,
 }
 
 impl WriteOpts {
@@ -134,6 +138,12 @@ impl WriteOpts {
         self.shapes = s;
         self
     }
+
+    /// These options with `--typed-values` section derivation on or off.
+    pub fn with_typed_values(mut self, on: bool) -> Self {
+        self.typed_values = on;
+        self
+    }
 }
 
 impl Default for WriteOpts {
@@ -147,6 +157,7 @@ impl Default for WriteOpts {
             derive: Some(crate::derived::DeriveOpts::default()),
             shapes: crate::write_opts::shapes(),
             spill_dir: None,
+            typed_values: crate::write_opts::typed_values(),
         }
     }
 }
@@ -419,6 +430,21 @@ fn layout_data(
             });
         }
     }
+    if let Some(vp) = &parts.values {
+        if vp.data_range.len > 0 {
+            secs.push(DataSec {
+                kind: kind::VALUES_DATA,
+                segs: vec![Seg {
+                    input: vp.data_range.offset,
+                    len: vp.data_range.len,
+                    raw: true,
+                }],
+                measure: None,
+                known_max: vp.data_max_raw,
+                inline: None,
+            });
+        }
+    }
     if let Some(sh) = &parts.shape {
         if sh.data.len > 0 {
             secs.push(DataSec {
@@ -553,6 +579,9 @@ fn build_front(
             tag::DERIVED,
             crate::derived::encode_families(&parts.derived),
         ));
+    }
+    if let Some(vp) = &parts.values {
+        f.units.push((tag::VALUES, vp.unit_root.clone()));
     }
     // Index.
     let mut proots = Vec::new();
@@ -935,6 +964,22 @@ pub fn assemble_with<W: Write + Seek>(
                 return assemble_with(&derived, input, out, opts.with_derive(None), hooks);
             }
         }
+        if opts.typed_values && parts.values.is_none() {
+            let (derived, extras) = crate::typed_values::derive_for_v06(
+                parts,
+                input,
+                &opts.spill(),
+                opts.internal_codec,
+            )?;
+            let layered = super::neworders::Layered::new(input, &extras);
+            return assemble_with(
+                &derived,
+                &layered,
+                out,
+                opts.with_typed_values(false),
+                hooks,
+            );
+        }
     }
     let shape_opts = opts.shapes.or_else(|| {
         parts
@@ -1026,7 +1071,11 @@ pub fn assemble_with<W: Write + Seek>(
     let pol = opts.leaves;
     let max_sections = kind::ORDER
         .iter()
-        .filter(|&&k| parts.shape.is_some() || !kind::is_v09_only(k))
+        .filter(|&&k| {
+            (parts.shape.is_some() || !kind::is_v09_only(k))
+                && (parts.values.is_some()
+                    || !matches!(k, kind::VALUES_LEAVES | kind::VALUES_DATA))
+        })
         .count();
     let root_len_of = |front: &Front| {
         Root06 {
@@ -1159,6 +1208,15 @@ pub fn assemble_with<W: Write + Seek>(
             std::mem::take(&mut front.text_leaves),
             front.leaf_max[3],
         ));
+    }
+    if let Some(vp) = &parts.values {
+        if !vp.leaves_bytes.is_empty() {
+            fronts.push((
+                kind::VALUES_LEAVES,
+                vp.leaves_bytes.clone(),
+                vp.leaves_max_raw,
+            ));
+        }
     }
     if let Some(sh) = &parts.shape {
         if !sh.leaves.is_empty() {
@@ -1400,6 +1458,9 @@ fn presence_of(p: &Parts) -> u16 {
     }
     if p.quad.as_ref().is_some_and(|q| q.graph_count > 0) {
         x |= P_QUAD;
+    }
+    if p.values.is_some() {
+        x |= P_VALUES;
     }
     if p.shape.is_some() {
         x |= P_SHAPES;

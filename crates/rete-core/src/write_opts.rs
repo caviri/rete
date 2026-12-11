@@ -115,6 +115,9 @@ pub fn tile_budget() -> usize {
 
 /// The dictionary chunk budget in force (bytes).
 pub fn dict_chunk_budget() -> usize {
+    if let Some(b) = test_overrides::get_dict_chunk_bytes() {
+        return b.clamp(MIN_BUDGET_KIB * 1024, MAX_BUDGET_KIB * 1024);
+    }
     match DICT_CHUNK_BUDGET.load(Ordering::Relaxed) {
         0 => {
             let v = kib_env("RETE_DICT_CHUNK_KIB", DEFAULT_DICT_CHUNK_BYTES);
@@ -402,4 +405,143 @@ pub fn set_shapes(s: Option<ShapeOpts>) {
     if let Ok(mut g) = SHAPES.lock() {
         *g = s;
     }
+}
+
+/// Dictionary chunk codec choice (`--dict-codec`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DictCodec {
+    /// Standard dictionary codec (`CODEC_ZSTD` when `compression` is enabled,
+    /// else `CODEC_NONE`): 100% byte-identical to default `0x08` files.
+    #[default]
+    Default,
+    /// Fast Static Symbol Table dictionary compression (`CODEC_FSST_ZSTD = 2`,
+    /// `--dict-codec fsst`), preserving compression ratio on 4–8 KiB micro-chunks.
+    Fsst,
+}
+
+static DICT_CODEC: AtomicU8 = AtomicU8::new(u8::MAX);
+static TYPED_VALUES: AtomicU8 = AtomicU8::new(u8::MAX);
+
+/// Thread-local overrides for integration/unit tests running in parallel so
+/// one test enabling FSST or `--typed-values` does not alter sibling tests.
+#[doc(hidden)]
+pub mod test_overrides {
+    use super::DictCodec;
+    use std::cell::Cell;
+
+    thread_local! {
+        static TL_DICT_CODEC: Cell<Option<DictCodec>> = const { Cell::new(None) };
+        static TL_TYPED_VALUES: Cell<Option<bool>> = const { Cell::new(None) };
+        static TL_DICT_CHUNK_BYTES: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    /// Read thread-local [`DictCodec`] override, if set.
+    pub fn get_dict_codec() -> Option<DictCodec> {
+        TL_DICT_CODEC.with(Cell::get)
+    }
+
+    /// Read thread-local `typed_values` override, if set.
+    pub fn get_typed_values() -> Option<bool> {
+        TL_TYPED_VALUES.with(Cell::get)
+    }
+
+    /// Read thread-local `dict_chunk_budget` override, if set.
+    pub fn get_dict_chunk_bytes() -> Option<usize> {
+        TL_DICT_CHUNK_BYTES.with(Cell::get)
+    }
+
+    /// Run `f` with thread-local writer overrides, restoring previous state on exit.
+    pub fn with_local_opts<R>(
+        dict_codec: Option<DictCodec>,
+        dict_chunk_bytes: Option<usize>,
+        typed_values: Option<bool>,
+        f: impl FnOnce() -> R,
+    ) -> R {
+        struct Guard {
+            prev_codec: Option<DictCodec>,
+            prev_chunk: Option<usize>,
+            prev_typed: Option<bool>,
+        }
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                TL_DICT_CODEC.with(|c| c.set(self.prev_codec));
+                TL_DICT_CHUNK_BYTES.with(|c| c.set(self.prev_chunk));
+                TL_TYPED_VALUES.with(|c| c.set(self.prev_typed));
+            }
+        }
+        let guard = Guard {
+            prev_codec: TL_DICT_CODEC.with(|c| c.replace(dict_codec)),
+            prev_chunk: TL_DICT_CHUNK_BYTES.with(|c| c.replace(dict_chunk_bytes)),
+            prev_typed: TL_TYPED_VALUES.with(|c| c.replace(typed_values)),
+        };
+        let out = f();
+        drop(guard);
+        out
+    }
+}
+
+/// The dictionary chunk codec selection in force (`RETE_DICT_CODEC`, default
+/// [`DictCodec::Default`]).
+pub fn dict_codec() -> DictCodec {
+    if let Some(c) = test_overrides::get_dict_codec() {
+        return c;
+    }
+    let code = match DICT_CODEC.load(Ordering::Relaxed) {
+        u8::MAX => {
+            let v = match std::env::var("RETE_DICT_CODEC").ok().as_deref() {
+                Some(s) if s.trim().eq_ignore_ascii_case("fsst") => 1,
+                _ => 0,
+            };
+            DICT_CODEC.store(v, Ordering::Relaxed);
+            v
+        }
+        v => v,
+    };
+    if code == 1 {
+        DictCodec::Fsst
+    } else {
+        DictCodec::Default
+    }
+}
+
+/// Set the process-wide [`DictCodec`].
+pub fn set_dict_codec(c: DictCodec) {
+    let code = match c {
+        DictCodec::Default => 0,
+        DictCodec::Fsst => 1,
+    };
+    DICT_CODEC.store(code, Ordering::Relaxed);
+}
+
+/// Whether the writer emits the optional `0x08` typed physical literal & value
+/// zone-map sections (`P_VALUES`, `--typed-values`, `RETE_TYPED_VALUES`;
+/// default `false`).
+pub fn typed_values() -> bool {
+    if let Some(v) = test_overrides::get_typed_values() {
+        return v;
+    }
+    let code = match TYPED_VALUES.load(Ordering::Relaxed) {
+        u8::MAX => {
+            let v = match std::env::var("RETE_TYPED_VALUES").ok().as_deref() {
+                Some(s)
+                    if matches!(
+                        s.trim().to_ascii_lowercase().as_str(),
+                        "1" | "true" | "yes" | "on"
+                    ) =>
+                {
+                    1
+                }
+                _ => 0,
+            };
+            TYPED_VALUES.store(v, Ordering::Relaxed);
+            v
+        }
+        v => v,
+    };
+    code == 1
+}
+
+/// Turn `--typed-values` generation on or off for this process.
+pub fn set_typed_values(on: bool) {
+    TYPED_VALUES.store(u8::from(on), Ordering::Relaxed);
 }

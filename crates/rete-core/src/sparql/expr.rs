@@ -195,6 +195,9 @@ impl FExpr {
             // no operator for the pair (a string and a number under `<`, two
             // different literals of an unknown datatype under `=`, …).
             FExpr::Compare(op, l, r) => {
+                if let Some(res) = try_compare_typed(*op, l, r, ctx, b) {
+                    return res;
+                }
                 let Some(a) = l.value(ctx, b) else {
                     missing_operand(diag::Site::compare(*op), 1, l);
                     return None;
@@ -423,6 +426,170 @@ fn compare_terms(site: diag::Site, op: Op, a: &str, b: &str) -> Option<bool> {
         _ => {}
     }
     r
+}
+
+struct FastOperand {
+    tagged_id: Option<i64>,
+    class: value::Class,
+}
+
+fn number_to_class(n: Number) -> value::Class {
+    value::Class::Num(match n {
+        Number::Int(m) => value::Num::from_int(m),
+        Number::Dec(m, s) => {
+            if s <= 38 {
+                value::Num::from_decimal(m, s as u8)
+            } else {
+                value::Num::from_float64(n.to_f64())
+            }
+        }
+        Number::Float(v) => value::Num::from_float32(v),
+        Number::Double(v) => value::Num::from_float64(v),
+    })
+}
+
+fn fast_operand(expr: &FExpr, ctx: &Ctx, b: &Row) -> Option<FastOperand> {
+    let tv = ctx.rete.typed_values()?;
+    match expr {
+        FExpr::Var(v) => {
+            let slot = ctx.slots.slot(v)?;
+            let val = b[slot].as_ref()?;
+            match val {
+                crate::row::Val::Id(id) => {
+                    if *id < 0 {
+                        return Some(FastOperand {
+                            tagged_id: Some(*id),
+                            class: value::Class::Iri,
+                        });
+                    }
+                    let (grp, si, local) = tv.node_group(*id as u32)?;
+                    let class = match grp {
+                        crate::term_order::G_BLANK => value::Class::Blank,
+                        crate::term_order::G_IRI => value::Class::Iri,
+                        crate::term_order::G_TRIPLE => value::Class::Triple,
+                        crate::term_order::G_TYPED => {
+                            let entry = tv.lookup_section_local(si as usize, local).ok()??;
+                            entry.to_class(tv.datatypes())?
+                        }
+                        // G_TEXT needs lexical string bytes or `diag::string_vs_number`.
+                        _ => return None,
+                    };
+                    Some(FastOperand {
+                        tagged_id: Some(*id),
+                        class,
+                    })
+                }
+                crate::row::Val::Str(s) => {
+                    let c = value::classify(s);
+                    matches!(
+                        c,
+                        value::Class::Num(_) | value::Class::Bool(_) | value::Class::Time(_)
+                    )
+                    .then_some(FastOperand {
+                        tagged_id: None,
+                        class: c,
+                    })
+                }
+            }
+        }
+        FExpr::Const(c) => {
+            let cl = value::classify(c);
+            matches!(
+                cl,
+                value::Class::Num(_) | value::Class::Bool(_) | value::Class::Time(_)
+            )
+            .then_some(FastOperand {
+                tagged_id: None,
+                class: cl,
+            })
+        }
+        FExpr::Arith(..) => expr.number(ctx, b).map(|n| FastOperand {
+            tagged_id: None,
+            class: number_to_class(n),
+        }),
+        _ => None,
+    }
+}
+
+#[inline]
+fn cmp_ord_op(op: Op, ord: std::cmp::Ordering) -> bool {
+    use std::cmp::Ordering;
+    match op {
+        Op::Eq => ord == Ordering::Equal,
+        Op::Ne => ord != Ordering::Equal,
+        Op::Lt => ord == Ordering::Less,
+        Op::Le => ord != Ordering::Greater,
+        Op::Gt => ord == Ordering::Greater,
+        Op::Ge => ord != Ordering::Less,
+    }
+}
+
+/// Fast binary comparison using `P_VALUES` 8 KiB physical value pages without
+/// touching `DICT_DATA`. Returns `None` whenever string decoding is needed
+/// (`Opaque`, `G_TEXT`, unbound operand, or a type-error pair that `diag`
+/// records a string sample for).
+fn try_compare_typed(op: Op, l: &FExpr, r: &FExpr, ctx: &Ctx, b: &Row) -> Option<Option<bool>> {
+    let fa = fast_operand(l, ctx, b)?;
+    let fb = fast_operand(r, ctx, b)?;
+    if fa.tagged_id.is_some() && fa.tagged_id == fb.tagged_id && matches!(op, Op::Eq | Op::Ne) {
+        let is_nan = matches!(fa.class, value::Class::Num(n) if n.to_f64().is_nan());
+        let eq = !is_nan;
+        return Some(Some(if op == Op::Eq { eq } else { !eq }));
+    }
+    match (&fa.class, &fb.class) {
+        (value::Class::Num(na), value::Class::Num(nb)) => match op {
+            Op::Eq => Some(Some(na.cmp(nb) == Some(std::cmp::Ordering::Equal))),
+            Op::Ne => Some(Some(na.cmp(nb) != Some(std::cmp::Ordering::Equal))),
+            Op::Lt | Op::Le | Op::Gt | Op::Ge => {
+                Some(Some(na.cmp(nb).is_some_and(|ord| cmp_ord_op(op, ord))))
+            }
+        },
+        (value::Class::Bool(ba), value::Class::Bool(bb)) => Some(Some(cmp_ord_op(op, ba.cmp(bb)))),
+        (value::Class::Time(ta), value::Class::Time(tb)) => match op {
+            Op::Eq => ta.equals(tb).map(Some),
+            Op::Ne => ta.equals(tb).map(|e| Some(!e)),
+            Op::Lt | Op::Le | Op::Gt | Op::Ge => {
+                ta.partial_cmp(tb).map(|ord| Some(cmp_ord_op(op, ord)))
+            }
+        },
+        // Cross-family RDFterm-equal (`=` / `!=`) where at least one side is a
+        // known value type (Num / Bool / Time) and neither is `Other`/`Str`:
+        // always unequal in SPARQL §17.4.1.7, never a type error or warning.
+        (a, c)
+            if matches!(op, Op::Eq | Op::Ne)
+                && (matches!(
+                    a,
+                    value::Class::Num(_) | value::Class::Bool(_) | value::Class::Time(_)
+                ) || matches!(
+                    c,
+                    value::Class::Num(_) | value::Class::Bool(_) | value::Class::Time(_)
+                )) =>
+        {
+            Some(Some(op == Op::Ne))
+        }
+        _ => None,
+    }
+}
+
+/// Compare two `Num`/`Bool`/`Time` classes in SPARQL `ORDER BY` total order
+/// (matching [`value::order_cmp`] without string tokens).
+pub(super) fn cmp_typed_classes(ca: &value::Class, cb: &value::Class) -> std::cmp::Ordering {
+    let rank = |c: &value::Class| match c {
+        value::Class::Blank => 0u8,
+        value::Class::Iri => 1,
+        value::Class::Str | value::Class::Lang | value::Class::Other => 2,
+        value::Class::Num(_) => 3,
+        value::Class::Bool(_) => 4,
+        value::Class::Time(_) => 5,
+        value::Class::Dur(_) => 6,
+        value::Class::Triple => 7,
+    };
+    rank(ca).cmp(&rank(cb)).then_with(|| match (ca, cb) {
+        (value::Class::Num(x), value::Class::Num(y)) => x.order(y),
+        (value::Class::Bool(x), value::Class::Bool(y)) => x.cmp(y),
+        (value::Class::Time(x), value::Class::Time(y)) => x.order(y),
+        _ => std::cmp::Ordering::Equal,
+    })
 }
 
 /// The builtins [`func_bool`] evaluates — the ones whose result *is* a
@@ -1769,6 +1936,15 @@ pub(super) enum SortKey {
         /// section sort before it (see [`SortKey::rank_in`]).
         ranks: [std::cell::OnceCell<Option<u32>>; 4],
     },
+    /// Group 3 (`G_TYPED`) literal decoded from an 8 KiB `VALUES_DATA` page
+    /// without touching `DICT_DATA`.
+    Typed {
+        section: u8,
+        local_id: u32,
+        class: value::Class,
+        val: crate::row::Val,
+        decoded: std::cell::OnceCell<Option<value::OrderKey>>,
+    },
 }
 
 impl SortKey {
@@ -1780,18 +1956,35 @@ impl SortKey {
     }
 
     /// The key of a bound value: by id when the dictionary can say where it
-    /// sorts, else decoded.
+    /// sorts, else via `P_VALUES` binary pages for Group 3 literals, else decoded.
     pub(super) fn of_val(ctx: &Ctx, val: &crate::row::Val) -> Self {
-        match ctx.resolver.order_slot(val) {
-            Some((section, id)) => SortKey::Slot {
+        if let Some((section, id)) = ctx.resolver.order_slot(val) {
+            return SortKey::Slot {
                 section,
                 id,
                 val: val.clone(),
                 decoded: std::cell::OnceCell::new(),
                 ranks: Default::default(),
-            },
-            None => SortKey::of(ctx.resolver.str_of(val)),
+            };
         }
+        if let (Some(tv), crate::row::Val::Id(id)) = (ctx.rete.typed_values(), val) {
+            if *id >= 0 {
+                if let Some((crate::term_order::G_TYPED, si, local)) = tv.node_group(*id as u32) {
+                    if let Ok(Some(entry)) = tv.lookup_section_local(si as usize, local) {
+                        if let Some(class) = entry.to_class(tv.datatypes()) {
+                            return SortKey::Typed {
+                                section: si,
+                                local_id: local,
+                                class,
+                                val: val.clone(),
+                                decoded: std::cell::OnceCell::new(),
+                            };
+                        }
+                    }
+                }
+            }
+        }
+        SortKey::of(ctx.resolver.str_of(val))
     }
 
     /// The key as a decoded value; `None` for an unbound one.
@@ -1799,7 +1992,7 @@ impl SortKey {
         match self {
             SortKey::Unbound => None,
             SortKey::Bound(k) => Some(k),
-            SortKey::Slot { val, decoded, .. } => decoded
+            SortKey::Slot { val, decoded, .. } | SortKey::Typed { val, decoded, .. } => decoded
                 .get_or_init(|| ctx.resolver.str_of(val).map(value::OrderKey::new))
                 .as_ref(),
         }
@@ -1808,7 +2001,9 @@ impl SortKey {
     /// Has this key been decoded already (a bound that stays, not a row passing)?
     fn is_decoded(&self) -> bool {
         match self {
-            SortKey::Slot { decoded, .. } => decoded.get().is_some(),
+            SortKey::Slot { decoded, .. } | SortKey::Typed { decoded, .. } => {
+                decoded.get().is_some()
+            }
             _ => true,
         }
     }
@@ -1862,6 +2057,55 @@ impl SortKey {
                 }
                 Self::cmp_decoded(self, other, ctx)
             }
+            (
+                SortKey::Typed {
+                    section: sa,
+                    local_id: la,
+                    class: ca,
+                    ..
+                },
+                SortKey::Typed {
+                    section: sb,
+                    local_id: lb,
+                    class: cb,
+                    ..
+                },
+            ) => {
+                let ord = cmp_typed_classes(ca, cb);
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+                if sa == sb {
+                    // Group 3 terms within one `0x08` dictionary section are
+                    // sorted bytewise by token (`a.cmp(b)`), matching `order_cmp`'s
+                    // tie-breaker without reading `DICT_DATA`.
+                    return la.cmp(lb);
+                }
+                Self::cmp_decoded(self, other, ctx)
+            }
+            (
+                SortKey::Typed { .. },
+                SortKey::Slot {
+                    section: sb,
+                    id: lb,
+                    ..
+                },
+            ) => {
+                if *sb == 3 {
+                    return Ordering::Greater; // predicates are IRIs (rank 1 < 3..=5)
+                }
+                if let Some(tv) = ctx.rete.typed_values() {
+                    if let Some(grp) = tv.section_local_group(*sb as usize, *lb) {
+                        return if grp == crate::term_order::G_TRIPLE {
+                            Ordering::Less
+                        } else {
+                            Ordering::Greater
+                        };
+                    }
+                }
+                Self::cmp_decoded(self, other, ctx)
+            }
+            (SortKey::Slot { .. }, SortKey::Typed { .. }) => other.cmp(self, ctx).reverse(),
             (a, b) => Self::cmp_decoded(a, b, ctx),
         }
     }

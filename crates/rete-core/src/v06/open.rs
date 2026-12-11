@@ -192,6 +192,15 @@ impl V06File {
         Some(out)
     }
 
+    /// Open the typed physical literal and value zone-map accelerator
+    /// (`P_VALUES`, `tag::VALUES`), if present in this `0x08` file.
+    pub fn typed_values(&self) -> Result<Option<Arc<crate::typed_values::TypedValues>>, FileError> {
+        if !self.h.has(P_VALUES) {
+            return Ok(None);
+        }
+        crate::typed_values::TypedValues::open(self)
+    }
+
     /// The decoded stats + schema section.
     pub fn schema(&self) -> Option<crate::schema_section::SchemaMeta> {
         crate::schema_section::SchemaMeta::decode(&self.schema_section_bytes()?).ok()
@@ -240,6 +249,17 @@ impl V06File {
         let cache = crate::chunk_cache::ChunkCache::unlimited_arc();
         let codec = self.h.dict_codec;
         let max = self.bound(kind::DICT_DATA);
+        // Scale dictionary coalescing gap down for micro-chunked dictionaries
+        // (`--dict-codec fsst` or `--dict-chunk-kib <= 16`) so cold multi-section
+        // lookups do not bridge 64 KiB of skipped micro-chunks; keep `DICT_GAP`
+        // (64 KiB) unchanged on standard 64 KiB zstd files.
+        let dict_gap = if codec == crate::file::CODEC_FSST_ZSTD || max <= 16 * 1024 {
+            let total_chunks: u64 = roots.iter().map(|s| s.n_chunks as u64).sum();
+            let total_data: u64 = roots.iter().map(|s| s.data_len).sum();
+            (total_data / total_chunks.max(1)).clamp(1024, DICT_GAP)
+        } else {
+            DICT_GAP
+        };
         let mut dirs: Vec<Option<Arc<LeafedChunks>>> = Vec::with_capacity(4);
         let mut sections = Vec::with_capacity(4);
         for (si, s) in roots.iter().enumerate() {
@@ -282,7 +302,7 @@ impl V06File {
             let bulk: crate::dict::ChunkBulkLoader = Box::new(move |cis| {
                 d.ensure_leaves(&d.leaves_of(cis));
                 let ranges: Option<Vec<(u64, u64)>> = cis.iter().map(|&ci| d.range(ci)).collect();
-                let blobs = read_coalesced(&*r, &ranges?, DICT_GAP)?;
+                let blobs = read_coalesced(&*r, &ranges?, dict_gap)?;
                 blobs
                     .iter()
                     .map(|b| decompress_bounded(codec, b, max).ok())

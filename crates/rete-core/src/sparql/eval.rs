@@ -1627,6 +1627,12 @@ pub(crate) fn eval_plan_iter<'q>(
             if let Some(rows) = quoted_prefix_pushdown(ctx, index, named_filter, expr, inner) {
                 return rows;
             }
+            // `(?s, <bound_p>, ?v)` + `FILTER(?v > C)` / `>=` / `<` / `<=` / `=`:
+            // prune `VALUES_LEAVES` value zone maps and stream only matching
+            // `VALUES_DATA` blocks (`--typed-values`, `P_VALUES`).
+            if let Some(rows) = typed_values_pushdown(ctx, index, named_filter, expr, inner) {
+                return rows;
+            }
             scan_filter(ctx, index, named_filter, expr, inner)
         }
         // A nested SELECT: evaluate it independently, then surface each of its
@@ -2074,6 +2080,273 @@ fn scan_filter<'q>(
         eval_plan_iter(ctx, index, named_filter, inner)
             .filter(move |b| expr.boolean(ctx, index, b, &mut cache)),
     )
+}
+
+const VALUES_JOIN_SEED_CAP: usize = 16_384;
+
+fn expr_is_const_only(e: &FExpr) -> bool {
+    match e {
+        FExpr::Const(_) => true,
+        FExpr::Var(_) | FExpr::Bound(_) | FExpr::Exists(_) => false,
+        FExpr::Not(a) => expr_is_const_only(a),
+        FExpr::Arith(_, l, r)
+        | FExpr::Compare(_, l, r)
+        | FExpr::SameTerm(l, r)
+        | FExpr::And(l, r)
+        | FExpr::Or(l, r) => expr_is_const_only(l) && expr_is_const_only(r),
+        FExpr::If(c, t, el) => {
+            expr_is_const_only(c) && expr_is_const_only(t) && expr_is_const_only(el)
+        }
+        FExpr::In(x, list) => expr_is_const_only(x) && list.iter().all(expr_is_const_only),
+        FExpr::Func(f, args) => {
+            // Exclude non-deterministic / row-sensitive 0-arg functions (`RAND`, `UUID`, `STRUUID`, `BNODE`).
+            !args.is_empty()
+                && !matches!(f, super::Builtin::BNode)
+                && args.iter().all(expr_is_const_only)
+        }
+        FExpr::Coalesce(args) => args.iter().all(expr_is_const_only),
+    }
+}
+
+fn flip_compare_op(op: super::Op) -> super::Op {
+    use super::Op;
+    match op {
+        Op::Eq => Op::Eq,
+        Op::Ne => Op::Ne,
+        Op::Lt => Op::Gt,
+        Op::Le => Op::Ge,
+        Op::Gt => Op::Lt,
+        Op::Ge => Op::Le,
+    }
+}
+
+fn collect_required_value_bounds(
+    ctx: &Ctx,
+    expr: &FExpr,
+    empty_row: &Row,
+    out: &mut std::collections::HashMap<String, Vec<crate::typed_values::ValueBound>>,
+) {
+    match expr {
+        FExpr::And(l, r) => {
+            collect_required_value_bounds(ctx, l, empty_row, out);
+            collect_required_value_bounds(ctx, r, empty_row, out);
+        }
+        FExpr::Compare(op, l, r) => {
+            if let FExpr::Var(v) = l.as_ref() {
+                if expr_is_const_only(r) {
+                    if let Some(c_str) = r.value(ctx, empty_row) {
+                        let cl = super::value::classify(&c_str);
+                        if let Some(vb) = crate::typed_values::ValueBound::from_class(*op, &cl) {
+                            out.entry(v.clone()).or_default().push(vb);
+                        }
+                    }
+                }
+            } else if let FExpr::Var(v) = r.as_ref() {
+                if expr_is_const_only(l) {
+                    if let Some(c_str) = l.value(ctx, empty_row) {
+                        let cl = super::value::classify(&c_str);
+                        if let Some(vb) =
+                            crate::typed_values::ValueBound::from_class(flip_compare_op(*op), &cl)
+                        {
+                            out.entry(v.clone()).or_default().push(vb);
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Push required numeric, temporal, or boolean range comparisons (`=`, `<`,
+/// `<=`, `>`, `>=`) on `(?s, <bound_p>, ?v)` into `P_VALUES` zone maps
+/// (`VALUES_LEAVES` -> `VALUES_DATA`), pruning non-matching 16 KiB value tiles
+/// and avoiding full `POS` + `DICT_DATA` string scans.
+fn typed_values_pushdown<'q>(
+    ctx: &'q Ctx<'q>,
+    index: &'q GraphIndex,
+    nf: Option<&'q [String]>,
+    expr: &'q FExpr,
+    inner: &'q Plan,
+) -> Option<RowIter<'q>> {
+    let tv = ctx.rete.typed_values()?;
+    if ctx.rete.delta_adds() || !std::ptr::eq(index, ctx.rete.default_index()) {
+        return None;
+    }
+
+    if let Plan::Union(l, r) = inner {
+        let left = typed_values_pushdown(ctx, index, nf, expr, l);
+        let right = typed_values_pushdown(ctx, index, nf, expr, r);
+        if left.is_none() && right.is_none() {
+            return None;
+        }
+        let left = left.unwrap_or_else(|| scan_filter(ctx, index, nf, expr, l));
+        let right = right.unwrap_or_else(|| scan_filter(ctx, index, nf, expr, r));
+        return Some(Box::new(left.chain(right)));
+    }
+
+    // Unwrap stacked `Plan::Filter` nodes onto a single `Plan::Bgp`.
+    let mut filters: Vec<&'q FExpr> = vec![expr];
+    let mut cur = inner;
+    while let Plan::Filter(sub_e, sub_inner) = cur {
+        filters.push(sub_e);
+        cur = sub_inner;
+    }
+    let Plan::Bgp(patterns) = cur else {
+        return None;
+    };
+    if patterns.is_empty() {
+        return None;
+    }
+    let bgp_node = cur as *const Plan as usize;
+    if ctx.shard.skips(bgp_node) {
+        return Some(Box::new(std::iter::empty()));
+    }
+
+    let empty_row = ctx.slots.empty_row();
+    let mut var_bounds: std::collections::HashMap<String, Vec<crate::typed_values::ValueBound>> =
+        std::collections::HashMap::new();
+    for f in &filters {
+        collect_required_value_bounds(ctx, f, &empty_row, &mut var_bounds);
+    }
+    if var_bounds.is_empty() {
+        return None;
+    }
+
+    // Pick a triple pattern `(?s, <bound_p>, ?v)` where `?v` has range bounds
+    // and `<bound_p>` is covered cleanly by `P_VALUES` (no Opaque literals and
+    // at least one tile of the queried ValueFamily).
+    let dict = ctx.rete.dictionary();
+    let mut chosen: Option<(usize, &str, u32, &str, &[crate::typed_values::ValueBound])> = None;
+    for (pi, pat) in patterns.iter().enumerate() {
+        let (PatternTerm::Var(s_var), PatternTerm::Const(p_iri), PatternTerm::Var(o_var)) =
+            (&pat.s, &pat.p, &pat.o)
+        else {
+            continue;
+        };
+        let Some(bounds) = var_bounds.get(o_var).filter(|b| !b.is_empty()) else {
+            continue;
+        };
+        let Some(pred_id) = dict.predicate_id(p_iri) else {
+            // Unknown predicate IRI -> whole BGP is empty!
+            if let Some(part) = ctx.shard.part_for(bgp_node) {
+                let _ = ctx.shard.applied_rows(part, 0);
+            }
+            return Some(Box::new(std::iter::empty()));
+        };
+        if tv.predicate_has_opaque(pred_id) {
+            continue;
+        }
+        let fam = bounds[0].family();
+        if bounds.iter().any(|b| b.family() != fam) {
+            // Contradictory value families in conjunction (e.g. `?v > 5 && ?v = true`).
+            if let Some(part) = ctx.shard.part_for(bgp_node) {
+                let _ = ctx.shard.applied_rows(part, 0);
+            }
+            return Some(Box::new(std::iter::empty()));
+        }
+        let zms = tv.predicate_zone_maps(pred_id).ok()?;
+        if !zms.iter().any(|z| z.family == fam) {
+            // Predicate has no values of this family (e.g. `FILTER(?label > 50)` on
+            // a string predicate): decline pushdown so `scan_filter` records type-error
+            // diagnostic warnings when appropriate.
+            continue;
+        }
+        chosen = Some((
+            pi,
+            s_var.as_str(),
+            pred_id,
+            o_var.as_str(),
+            bounds.as_slice(),
+        ));
+        break;
+    }
+
+    let (pat_idx, s_var, pred_id, o_var, bounds) = chosen?;
+
+    // Under `par_agg`'s measuring pass, report 1 small unit so `par_agg` avoids
+    // spawning worker threads for an already-pruned range scan.
+    if let Some(part) = ctx.shard.part_for(bgp_node) {
+        if ctx.shard.measuring() {
+            let _ = ctx.shard.applied(part, 0, 1);
+            return Some(Box::new(std::iter::empty()));
+        }
+    }
+
+    let mut pairs = tv.scan_predicate_bounds(pred_id, bounds).ok()?;
+    if patterns.len() >= 2 && pairs.len() > VALUES_JOIN_SEED_CAP {
+        // Unselective range on a multi-pattern join: let standard BGP join order run.
+        return None;
+    }
+
+    if let Some(part) = ctx.shard.part_for(bgp_node) {
+        let (r0, r1) = ctx.shard.applied_rows(part, pairs.len());
+        pairs = pairs[r0..r1].to_vec();
+    }
+
+    let s_slot = ctx.slots.slot(s_var);
+    let o_slot = ctx.slots.slot(o_var);
+    let same_var = s_var == o_var;
+
+    let seed_rows: Vec<Row> = pairs
+        .into_iter()
+        .filter_map(|(sid, oid)| {
+            let s_node = tv.subject_to_node(sid);
+            let o_node = tv.object_to_node(oid);
+            if same_var && s_node != o_node {
+                return None;
+            }
+            let mut r = ctx.slots.empty_row();
+            if let Some(ss) = s_slot {
+                r[ss] = Some(crate::row::Val::Id(s_node as i64));
+            }
+            if let Some(os) = o_slot {
+                r[os] = Some(crate::row::Val::Id(o_node as i64));
+            }
+            Some(r)
+        })
+        .collect();
+
+    if patterns.len() == 1 {
+        let mut cache = ExistsCache::new();
+        return Some(Box::new(seed_rows.into_iter().filter(move |row| {
+            filters
+                .iter()
+                .all(|f| f.boolean(ctx, index, row, &mut cache))
+        })));
+    }
+
+    // Multi-pattern BGP: probe the remaining patterns from the range-filtered
+    // `(s, o)` seed rows directly in integer ID space via `ProbePlan`.
+    let rest: Vec<TriplePattern> = patterns
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i != pat_idx)
+        .map(|(_, p)| p.clone())
+        .collect();
+    let mut seed_mask = vec![false; ctx.slots.len()];
+    if let Some(ss) = s_slot {
+        seed_mask[ss] = true;
+    }
+    if let Some(os) = o_slot {
+        seed_mask[os] = true;
+    }
+    let Some(probe_plan) = ProbePlan::new(ctx, index, &rest, &seed_mask) else {
+        return Some(Box::new(std::iter::empty()));
+    };
+    let probe_plan = std::sync::Arc::new(probe_plan);
+    let windowed =
+        crate::bgp::plan_windowed(ctx, index, &probe_plan, Box::new(seed_rows.into_iter()));
+    let mut cache = ExistsCache::new();
+    Some(Box::new(
+        windowed
+            .flat_map(move |seed| ProbeJoin::from_plan(ctx, index, &probe_plan, seed))
+            .filter(move |row| {
+                filters
+                    .iter()
+                    .all(|f| f.boolean(ctx, index, row, &mut cache))
+            }),
+    ))
 }
 
 /// `GRAPH ?var { inner }` over the named graphs at `ordinals` (ascending): the

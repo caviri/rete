@@ -1972,8 +1972,9 @@ fn finish_assembly<M: IntoMetadata>(
     // (the dictionary) right when the index sort needs the headroom. The output is
     // byte-for-byte identical to serializing the dictionary inline.
     let codec = crate::file::writer_codec();
+    let dict_codec = crate::file::writer_dict_codec();
     progress::begin(Phase::DictionarySection, None, Unit::None);
-    let dict_container = crate::file::encode_dict_container(&dict, codec);
+    let dict_container = crate::file::encode_dict_container(&dict, dict_codec);
     let term_count = dict.term_count() as u64;
     let has_quoted_triples = dict.has_quoted_triples();
     let term_order = dict.order();
@@ -2083,6 +2084,7 @@ fn finish_assembly<M: IntoMetadata>(
         text_index_partial,
         text_index_v2,
         text_index_named,
+        dict_codec,
         codec,
         term_order,
     );

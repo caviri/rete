@@ -317,6 +317,15 @@ enum Command {
         /// Needs one byte of RAM per subject.
         #[arg(long = "cluster-subjects-by-class")]
         cluster_subjects_by_class: bool,
+        /// Emit the `0x08` typed physical literal pages and per-predicate value
+        /// zone maps (`P_VALUES`, sections `values-leaves` + `values`): stores
+        /// native binary numbers, 38-digit decimals, timestamps, dates and
+        /// booleans alongside value-ordered range blocks so numeric/temporal
+        /// `FILTER` ranges, aggregates, `ORDER BY`, and DuckDB table scans skip
+        /// 64 KiB string dictionary chunks. Older `0x08` readers safely ignore
+        /// the optional sections. Off by default.
+        #[arg(long = "typed-values")]
+        typed_values: bool,
         /// Keep every IRI as text. By default the builder looks for IRIs the
         /// file itself spells out (a subject IRI that is its own objects'
         /// texts put together, byte for byte) and, when that removes at least
@@ -631,6 +640,10 @@ enum Command {
         /// `2` requires `--subject-layout shape`).
         #[arg(long = "permutations", value_parser = ["2", "3", "6"])]
         permutations: Option<String>,
+        /// Emit the `0x08` typed physical literal pages and value zone maps
+        /// (`rete build --typed-values`).
+        #[arg(long = "typed-values")]
+        typed_values: bool,
         /// Keep every IRI as text (`rete build --no-derive-iris`), also in a
         /// file the builder would find derivable IRIs in. A derived input
         /// stays derived.
@@ -1981,6 +1994,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             discard_spill,
             no_checkpoint,
             cluster_subjects_by_class,
+            typed_values,
             no_derive_iris,
             blobs,
             subject_layout,
@@ -1995,6 +2009,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             rete_core::write_opts::set_cluster(
                 cluster_subjects_by_class.then(rete_core::write_opts::ClusterOpts::default),
             );
+            rete_core::write_opts::set_typed_values(typed_values);
             let shape_mode = subject_layout == "shape";
             let perm_str = permutations
                 .as_deref()
@@ -2206,6 +2221,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             cluster_subjects_by_class,
             subject_layout,
             permutations,
+            typed_values,
             no_derive_iris,
             no_label_index,
             no_card_costs,
@@ -2214,6 +2230,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             rete_core::write_opts::set_cluster(
                 cluster_subjects_by_class.then(rete_core::write_opts::ClusterOpts::default),
             );
+            rete_core::write_opts::set_typed_values(typed_values);
             let perms_override = match (subject_layout.as_deref(), permutations.as_deref()) {
                 (Some("shape"), p) => {
                     let target = match p.unwrap_or("3") {

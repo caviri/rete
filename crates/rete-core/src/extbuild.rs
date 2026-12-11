@@ -1372,6 +1372,12 @@ fn core_fingerprint(opts: &ExternalBuildOptions) -> std::collections::BTreeMap<S
     put("shapes", format!("{:?}", crate::write_opts::shapes()));
     put("dict-restart-interval", env_restart_interval().to_string());
     put("codec", crate::file::writer_codec().to_string());
+    if crate::write_opts::dict_codec() != crate::write_opts::DictCodec::Default {
+        put("dict-codec", crate::file::writer_dict_codec().to_string());
+    }
+    if crate::write_opts::typed_values() {
+        put("typed-values", "true".to_string());
+    }
     for var in ["RETE_QUAD_CLUSTERING", "RETE_WRITE_FORMAT"] {
         put(var, std::env::var(var).unwrap_or_default());
     }
@@ -2774,12 +2780,12 @@ fn merge_dictionaries_with(
     let remaps = remaps.finish(n_shared)?;
 
     // chunk-encode each raw section (identical to encode_chunked_dict_section)
-    let codec = crate::file::writer_codec();
+    let dict_codec = crate::file::writer_dict_codec();
     let section_files = [
-        shared_sec.finish_chunked(tmp, "g.shared.sec", codec)?,
-        subj_sec.finish_chunked(tmp, "g.subj.sec", codec)?,
-        obj_sec.finish_chunked(tmp, "g.obj.sec", codec)?,
-        pred_sec.finish_chunked(tmp, "g.pred.sec", codec)?,
+        shared_sec.finish_chunked(tmp, "g.shared.sec", dict_codec)?,
+        subj_sec.finish_chunked(tmp, "g.subj.sec", dict_codec)?,
+        obj_sec.finish_chunked(tmp, "g.obj.sec", dict_codec)?,
+        pred_sec.finish_chunked(tmp, "g.pred.sec", dict_codec)?,
     ];
     // chunk term files are no longer needed
     for ci in 0..k {
@@ -3035,6 +3041,19 @@ impl RawSectionWriter {
         // starts at a run and takes the following runs while they start less
         // than the budget past its own start.
         let budget = crate::write_opts::dict_chunk_budget() as u64;
+        // When FSST dictionary compression is active, train one shared symbol
+        // table from evenly spaced windows of the spilled raw section body so
+        // external and in-memory builds emit identical chunks.
+        let fsst_table = if codec == crate::file::CODEC_FSST_ZSTD {
+            let mut sample_rd = ZReader::open(&self.path)?;
+            Some(crate::fsst::SymbolTable::train_from_reader(
+                self.body_len,
+                &mut sample_rd,
+            )?)
+        } else {
+            None
+        };
+
         let mut offs = OffsetReader::open(&self.restarts_path)?;
         // The chunks tile the body from offset 0, so it is read straight
         // through: `at` is where the reader stands.
@@ -3098,7 +3117,10 @@ impl RawSectionWriter {
                 let last_run_rel = (last_run_start - start) as usize;
                 prev_last = crate::dict::run_last_term(&raw, last_run_rel, raw.len());
             }
-            let comp = crate::file::compress(codec, &raw);
+            let comp = match &fsst_table {
+                Some(tbl) => tbl.encode_chunk(&raw),
+                None => crate::file::compress(codec, &raw),
+            };
             comp_out.write_all(&comp)?;
             entry.clear();
             write_uvarint(&mut entry, first_run - prev_run);
@@ -3984,7 +4006,7 @@ fn spill_image(
         root_dir_len: index_len,
         pyramid_meta_offset: if pyramid_len > 0 { pyramid_offset } else { 0 },
         pyramid_meta_len: pyramid_len,
-        dict_codec: codec,
+        dict_codec: crate::file::writer_dict_codec(),
         block_codec: codec,
         pyramid_levels,
         id_widths: 0,

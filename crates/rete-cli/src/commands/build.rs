@@ -1779,7 +1779,7 @@ pub(crate) fn full_card_hook(
     Box::new(move |image, stats| {
         let mut info = info.borrow_mut();
         info.params.codec =
-            Some(buildinfo::codec_name(rete_core::file::writer_codec()).to_string());
+            Some(buildinfo::codec_name(rete_core::file::writer_dict_codec()).to_string());
         info.counts = Some(buildinfo::counts(
             stats,
             rec.statements_read.get(),

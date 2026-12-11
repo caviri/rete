@@ -83,9 +83,77 @@ enum Accum {
     MinMax {
         slot: Option<usize>,
         want_min: bool,
-        best: Option<OrderKey>,
+        best: Option<MinMaxCand>,
         err: bool,
     },
+}
+
+struct MinMaxCand {
+    val: Val,
+    typed: Option<(u8, u32, super::value::Class)>,
+    decoded: Option<OrderKey>,
+}
+
+impl MinMaxCand {
+    fn of_val(ctx: &Ctx, val: &Val) -> Option<Self> {
+        if let (Some(tv), Val::Id(id)) = (ctx.rete.typed_values(), val) {
+            if *id >= 0 {
+                if let Some((crate::term_order::G_TYPED, si, local)) = tv.node_group(*id as u32) {
+                    if let Ok(Some(entry)) = tv.lookup_section_local(si as usize, local) {
+                        if let Some(class) = entry.to_class(tv.datatypes()) {
+                            return Some(MinMaxCand {
+                                val: val.clone(),
+                                typed: Some((si, local, class)),
+                                decoded: None,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        let s = ctx.resolver.str_of(val)?;
+        Some(MinMaxCand {
+            val: val.clone(),
+            typed: None,
+            decoded: Some(OrderKey::new(s)),
+        })
+    }
+
+    fn ensure_decoded(&mut self, ctx: &Ctx) -> Option<&OrderKey> {
+        if self.decoded.is_none() {
+            let s = ctx.resolver.str_of(&self.val)?;
+            self.decoded = Some(OrderKey::new(s));
+        }
+        self.decoded.as_ref()
+    }
+
+    fn cmp(&mut self, other: &mut Self, ctx: &Ctx) -> std::cmp::Ordering {
+        if self.val == other.val {
+            return std::cmp::Ordering::Equal;
+        }
+        if let (Some((sa, la, ca)), Some((sb, lb, cb))) = (&self.typed, &other.typed) {
+            let ord = super::expr::cmp_typed_classes(ca, cb);
+            if ord != std::cmp::Ordering::Equal {
+                return ord;
+            }
+            if sa == sb {
+                return la.cmp(lb);
+            }
+        }
+        match (self.ensure_decoded(ctx), other.ensure_decoded(ctx)) {
+            (Some(a), Some(b)) => a.cmp(b),
+            (None, None) => std::cmp::Ordering::Equal,
+            (None, _) => std::cmp::Ordering::Less,
+            (_, None) => std::cmp::Ordering::Greater,
+        }
+    }
+
+    fn into_string(self, ctx: &Ctx) -> Option<String> {
+        match self.decoded {
+            Some(k) => Some(k.token.to_string()),
+            None => ctx.resolver.str_once(&self.val),
+        }
+    }
 }
 
 impl Accum {
@@ -270,19 +338,21 @@ impl Accum {
                     return;
                 }
                 // A row without a value is neither the minimum nor the maximum.
-                let Some(t) = slot
-                    .and_then(|s| row[s].as_ref())
-                    .and_then(|v| ctx.resolver.str_of(v))
-                else {
+                let Some(v) = slot.and_then(|s| row[s].as_ref()) else {
                     return;
                 };
+                if best.as_ref().is_some_and(|cur| &cur.val == v) {
+                    return;
+                }
                 // The ORDER BY order (§18.5.1.5-6): numbers by value, strings by
                 // code point — "10" < "9" — never a string read as a number.
-                let t = OrderKey::new(t);
-                let take = match best.as_ref() {
+                let Some(mut cand) = MinMaxCand::of_val(ctx, v) else {
+                    return;
+                };
+                let take = match best.as_mut() {
                     None => true,
                     Some(cur) => {
-                        let o = t.cmp(cur);
+                        let o = cand.cmp(cur, ctx);
                         if *want_min {
                             o == std::cmp::Ordering::Less
                         } else {
@@ -291,7 +361,7 @@ impl Accum {
                     }
                 };
                 if take {
-                    *best = Some(t);
+                    *best = Some(cand);
                 }
             }
         }
@@ -299,7 +369,7 @@ impl Accum {
 
     /// The group's final value in the aggregate's result slot (`None` = unbound,
     /// e.g. a type error or an out-of-scope variable).
-    fn finalize(self) -> Option<String> {
+    fn finalize(self, ctx: &Ctx) -> Option<String> {
         match self {
             Accum::CountStar(n) => Some(num::int_term(i128::from(n))),
             Accum::Count {
@@ -337,7 +407,7 @@ impl Accum {
                 // A simple literal (no datatype or language tag); empty group → "".
                 (!err).then(|| crate::terms::make_literal(&parts.join(&sep), None, None))
             }
-            Accum::MinMax { best, .. } => best.map(|k| k.token.to_string()),
+            Accum::MinMax { best, .. } => best.and_then(|c| c.into_string(ctx)),
         }
     }
 }
@@ -355,7 +425,7 @@ where
         fold_groups(ctx, with_pre(ctx, index, rows, g), g, usize::MAX, None).expect("no group cap");
     let groups = groups
         .into_iter()
-        .map(|(key, accs)| (key, accs.into_iter().map(Accum::finalize).collect()));
+        .map(|(key, accs)| (key, accs.into_iter().map(|a| a.finalize(ctx)).collect()));
     emit_groups(ctx, g, groups)
 }
 
@@ -439,7 +509,7 @@ where
     let groups = fold_groups(ctx, rows, g, usize::MAX, Some(keep)).expect("no group cap");
     let groups = groups
         .into_iter()
-        .map(|(key, accs)| (key, accs.into_iter().map(Accum::finalize).collect()));
+        .map(|(key, accs)| (key, accs.into_iter().map(|a| a.finalize(ctx)).collect()));
     emit_groups(ctx, g, groups)
 }
 
@@ -602,7 +672,7 @@ pub(super) fn mergeable(g: &GroupSpec) -> bool {
 impl Accum {
     /// Only for the aggregates [`mergeable`] accepts.
     #[cfg_attr(not(feature = "parallel"), allow(dead_code))]
-    fn into_partial(self) -> Partial {
+    fn into_partial(self, ctx: &Ctx) -> Partial {
         match self {
             Accum::CountStar(n) => Partial::Count(n),
             Accum::Count { n, .. } => Partial::Count(n),
@@ -621,7 +691,7 @@ impl Accum {
                 ..
             } => Partial::MinMax {
                 want_min,
-                best: best.map(|k| Box::from(&*k.token)),
+                best: best.and_then(|c| c.into_string(ctx)).map(Box::from),
                 err,
             },
         }
@@ -755,7 +825,7 @@ where
                         })
                     })
                     .collect();
-                (key, accs.into_iter().map(Accum::into_partial).collect())
+                (key, accs.into_iter().map(|a| a.into_partial(ctx)).collect())
             })
             .collect(),
     )
@@ -804,7 +874,7 @@ impl Merger {
             let zero = g
                 .aggs
                 .iter()
-                .map(|(_, a)| Accum::new(a, ctx).into_partial())
+                .map(|(_, a)| Accum::new(a, ctx).into_partial(ctx))
                 .collect();
             self.groups.insert(Vec::new(), zero);
         }
@@ -842,7 +912,7 @@ fn compute_agg(ctx: &Ctx, agg: &Agg, members: &[Row]) -> Option<String> {
     for m in members {
         acc.update(ctx, m);
     }
-    acc.finalize()
+    acc.finalize(ctx)
 }
 
 #[cfg(test)]

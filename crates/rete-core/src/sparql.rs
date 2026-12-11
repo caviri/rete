@@ -24,7 +24,7 @@ mod expr;
 mod fedmerge;
 mod lower;
 mod mathfn;
-mod num;
+pub(crate) mod num;
 pub(crate) use num::Number;
 mod par_agg;
 mod partition;
@@ -40,7 +40,7 @@ pub use service_file::{force_join, take_join_stats, ForcedJoin, JoinStats};
 pub use text_query::{TextExpr, TextQuerySpec, TEXT_QUERY_IRI};
 mod ql;
 mod sparql12;
-mod value;
+pub(crate) mod value;
 
 pub use crate::guard::{Budget, BudgetExceeded, QueryLimits};
 use crate::ingest::QuotedTripleSurface;
@@ -1189,7 +1189,8 @@ impl SelectRows {
         let start = offset.min(self.rows.len());
         let end = start.saturating_add(limit).min(self.rows.len());
         let window = &self.rows[start..end];
-        let resolver = crate::row::Resolver::new(rete.dictionary());
+        let resolver =
+            crate::row::Resolver::new(rete.dictionary()).with_typed_values(rete.typed_values());
         resolver.prefetch(window.iter().flat_map(|r| r.iter().flatten()));
         window
             .iter()

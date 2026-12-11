@@ -419,6 +419,8 @@ fn compute_predicate_stats(triples: &[(u32, u32, u32)]) -> Vec<crate::meta::Pred
 pub const CODEC_NONE: u8 = 0;
 /// zstd compression (per section).
 pub const CODEC_ZSTD: u8 = 1;
+/// Fast Static Symbol Table (FSST) dictionary chunk compression (`--dict-codec fsst`).
+pub const CODEC_FSST_ZSTD: u8 = 2;
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -442,6 +444,15 @@ pub fn writer_codec() -> u8 {
         CODEC_ZSTD
     } else {
         CODEC_NONE
+    }
+}
+
+/// The dictionary chunk codec the writer uses: [`CODEC_FSST_ZSTD`] (`2`) when
+/// [`crate::write_opts::DictCodec::Fsst`] is active, else [`writer_codec`].
+pub fn writer_dict_codec() -> u8 {
+    match crate::write_opts::dict_codec() {
+        crate::write_opts::DictCodec::Fsst => CODEC_FSST_ZSTD,
+        crate::write_opts::DictCodec::Default => writer_codec(),
     }
 }
 
@@ -477,6 +488,7 @@ pub(crate) fn compress(codec: u8, bytes: &[u8]) -> Vec<u8> {
             }
             .expect("zstd encode is infallible in-memory")
         }
+        CODEC_FSST_ZSTD => crate::fsst::compress_one(bytes),
         _ => bytes.to_vec(),
     }
 }
@@ -581,6 +593,7 @@ pub(crate) fn decompress(codec: u8, bytes: &[u8]) -> Result<Vec<u8>, FileError> 
             dec.read_to_end(&mut out).map_err(FileError::Decompress)?;
             Ok(out)
         }
+        CODEC_FSST_ZSTD => crate::fsst::decompress(bytes),
         other => Err(FileError::UnknownCodec(other)),
     }
 }
@@ -673,6 +686,7 @@ pub(crate) fn decompress_bounded(codec: u8, bytes: &[u8], max: u64) -> Result<Ve
                 Ok(out)
             }
         }
+        CODEC_FSST_ZSTD => crate::fsst::decompress_bounded(bytes, max),
         other => Err(FileError::UnknownCodec(other)),
     }
 }
@@ -687,6 +701,15 @@ pub(crate) fn block_raw_len(codec: u8, bytes: &[u8], ceiling: u64) -> Result<u64
             Some(n) => Ok(n),
             None => Ok(decompress_bounded(codec, bytes, ceiling)?.len() as u64),
         },
+        CODEC_FSST_ZSTD => {
+            let n = crate::fsst::frame_raw_len(bytes)?;
+            if n > ceiling {
+                return Err(FileError::Decompress(std::io::Error::other(format!(
+                    "a block of {n} bytes exceeds its section's {ceiling}-byte maximum"
+                ))));
+            }
+            Ok(n)
+        }
         other => Err(FileError::UnknownCodec(other)),
     }
 }
@@ -1116,6 +1139,20 @@ fn encode_chunked_dict_section_ordered(
         r = r2;
     }
 
+    // When FSST dictionary compression is active, train one shared 255-symbol
+    // table across the section body so 4–8 KiB micro-chunks share section-level
+    // symbol learning (identical to `extbuild::RawSectionWriter::finish_chunked`).
+    let fsst_table = (codec == CODEC_FSST_ZSTD).then(|| {
+        let start = (body_start.min(raw.len() as u64)) as usize;
+        crate::fsst::SymbolTable::train_from_slice(&raw[start..])
+    });
+    let compress_chunk = |slice: &[u8]| -> Vec<u8> {
+        match &fsst_table {
+            Some(tbl) => tbl.encode_chunk(slice),
+            None => compress(codec, slice),
+        }
+    };
+
     // Chunks are independent: compress them across all cores, as the index
     // tiles are (`par_iter` keeps the order, so the bytes are unchanged). At a
     // high `--zstd-level` this serial loop was most of a build's wall time.
@@ -1124,13 +1161,13 @@ fn encode_chunked_dict_section_ordered(
         use rayon::prelude::*;
         bounds
             .par_iter()
-            .map(|&(_, s, e)| compress(codec, &raw[s as usize..e as usize]))
+            .map(|&(_, s, e)| compress_chunk(&raw[s as usize..e as usize]))
             .collect()
     };
     #[cfg(not(feature = "parallel"))]
     let compressed: Vec<Vec<u8>> = bounds
         .iter()
-        .map(|&(_, s, e)| compress(codec, &raw[s as usize..e as usize]))
+        .map(|&(_, s, e)| compress_chunk(&raw[s as usize..e as usize]))
         .collect();
     let mut out = Vec::new();
     write_uvarint(&mut out, header.len() as u64);
@@ -2353,7 +2390,8 @@ pub fn write_dataset_with_metadata_v05(
     text_index: &[u8],
 ) -> Vec<u8> {
     let codec = writer_codec();
-    let dict_container = encode_dict_container(dict, codec);
+    let dict_codec = writer_dict_codec();
+    let dict_container = encode_dict_container(dict, dict_codec);
     // This entry point takes a finished section, so it reads the section's own
     // scope block to pick the directory kind (6, or 11 for a partial index) and
     // the header's named-graphs bit.
@@ -2385,6 +2423,7 @@ pub fn write_dataset_with_metadata_v05(
         text_index_partial,
         text_index_v2,
         text_index_named,
+        dict_codec,
         codec,
         dict.order(),
     )
@@ -2416,6 +2455,7 @@ pub(crate) fn write_dataset_from_parts(
     text_index_partial: bool,
     text_index_v2: bool,
     text_index_named: bool,
+    dict_codec: u8,
     codec: u8,
     term_order: crate::term_order::TermOrder,
 ) -> Vec<u8> {
@@ -2531,7 +2571,7 @@ pub(crate) fn write_dataset_from_parts(
         root_dir_len: index_len,
         pyramid_meta_offset: if pyr_len > 0 { pyr_offset } else { 0 },
         pyramid_meta_len: pyr_len,
-        dict_codec: codec,
+        dict_codec,
         block_codec: codec,
         pyramid_levels,
         id_widths: 0,
@@ -4351,6 +4391,8 @@ pub struct Rete {
     thread_bound_reads: std::sync::atomic::AtomicBool,
     /// The open `0x06` file (header, root, reader), for a `0x06` open.
     v06: Option<std::sync::Arc<crate::v06::open::V06File>>,
+    /// The `0x08` typed physical literal & value zone-map accelerator (`P_VALUES`).
+    typed_values: Option<std::sync::Arc<crate::typed_values::TypedValues>>,
 }
 
 impl Rete {
@@ -4461,6 +4503,7 @@ impl Rete {
             remote_reads: std::sync::atomic::AtomicBool::new(false),
             thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: None,
+            typed_values: None,
         })
     }
 
@@ -5699,6 +5742,7 @@ impl Rete {
             remote_reads: std::sync::atomic::AtomicBool::new(false),
             thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: None,
+            typed_values: None,
         })
     }
 
@@ -5729,6 +5773,7 @@ impl Rete {
             Some(q) => NamedGraphsSlot::Quad(q?),
             None => NamedGraphsSlot::Resident(Vec::new()),
         };
+        let typed_values = f.typed_values()?;
         let rete = Self {
             header,
             dict,
@@ -5747,6 +5792,7 @@ impl Rete {
             remote_reads: std::sync::atomic::AtomicBool::new(false),
             thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: Some(f),
+            typed_values,
         };
         #[cfg(not(target_arch = "wasm32"))]
         if budget {
@@ -5773,6 +5819,12 @@ impl Rete {
             Ok(None) => None,
             Err(e) => Some(Err(e)),
         }
+    }
+
+    /// The `0x08` typed physical literal & value zone-map accelerator
+    /// (`--typed-values`, `P_VALUES`), if present on this file.
+    pub fn typed_values(&self) -> Option<&crate::typed_values::TypedValues> {
+        self.typed_values.as_deref()
     }
 
     /// Open via an **owned** [`RangeReader`] with lazy tile faulting (tiled
@@ -5970,6 +6022,7 @@ impl Rete {
             remote_reads: std::sync::atomic::AtomicBool::new(false),
             thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: None,
+            typed_values: None,
         };
         // A lazy open is the path for files too big to read whole, and the
         // one a long-lived session (relay, Python/R/Java clients, `rete serve`)
@@ -6147,7 +6200,7 @@ impl Rete {
         self.named_graphs.release(&self.dict, iri);
     }
 
-    fn resolve_query_pattern(
+    pub(crate) fn resolve_query_pattern(
         &self,
         s: Option<&str>,
         p: Option<&str>,
@@ -6857,6 +6910,7 @@ fn v06_layout(f: &crate::v06::open::V06File) -> Vec<LayoutSegment> {
             crate::v06::kind::TEXT_DATA | crate::v06::kind::TEXT2_DATA => "text-index",
             crate::v06::kind::PYRAMID => "pyramid",
             crate::v06::kind::BLOB_DATA => "blob",
+            crate::v06::kind::VALUES_DATA => "values",
             _ => "directory",
         };
         out.push(seg(
@@ -11754,9 +11808,24 @@ mod tests {
                 self.0.metadata().map(|m| m.len()).unwrap_or(0)
             }
             fn read_at(&self, offset: u64, len: u64) -> std::io::Result<Vec<u8>> {
-                use std::os::unix::fs::FileExt;
                 let mut buf = vec![0u8; len as usize];
-                self.0.read_exact_at(&mut buf, offset)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::FileExt;
+                    self.0.read_exact_at(&mut buf, offset)?;
+                }
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::FileExt;
+                    let mut done = 0usize;
+                    while done < buf.len() {
+                        let n = self.0.seek_read(&mut buf[done..], offset + done as u64)?;
+                        if n == 0 {
+                            return Err(std::io::ErrorKind::UnexpectedEof.into());
+                        }
+                        done += n;
+                    }
+                }
                 Ok(buf)
             }
         }

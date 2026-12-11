@@ -98,6 +98,7 @@ const MEMO_ENTRY_OVERHEAD: usize = 64;
 /// Per-query memoized term resolution over the file's dictionary.
 pub(crate) struct Resolver<'a> {
     dict: &'a Dictionary,
+    typed_values: Option<&'a crate::typed_values::TypedValues>,
     /// tagged id → term string (None = id unknown / corrupt file). Bounded:
     /// see [`MEMO_CAP_BYTES`].
     terms: RefCell<HashMap<i64, Option<Arc<str>>>>,
@@ -447,6 +448,7 @@ impl<'a> Resolver<'a> {
     pub(crate) fn new(dict: &'a Dictionary) -> Self {
         Resolver {
             dict,
+            typed_values: None,
             terms: RefCell::new(HashMap::new()),
             terms_bytes: std::cell::Cell::new(0),
             canon_pred: RefCell::new(HashMap::new()),
@@ -459,6 +461,14 @@ impl<'a> Resolver<'a> {
             canon_bytes: std::cell::Cell::new(0),
             hold: RefCell::new(Default::default()),
         }
+    }
+
+    pub(crate) fn with_typed_values(
+        mut self,
+        tv: Option<&'a crate::typed_values::TypedValues>,
+    ) -> Self {
+        self.typed_values = tv;
+        self
     }
 
     /// Lower the byte cap of each memo: a worker of a sharded query gets its
@@ -749,6 +759,24 @@ impl<'a> Resolver<'a> {
         if let Val::Str(s) = v {
             return crate::sparql::term_number(s);
         }
+        // Fast binary path via cached 8 KiB `VALUES_DATA` pages (`P_VALUES`):
+        // non-Group-3 node IDs return `None` with zero I/O, and non-Opaque
+        // Group 3 numbers decode directly without touching `DICT_DATA`.
+        if let (Some(tv), Val::Id(id)) = (self.typed_values, v) {
+            if *id < 0 {
+                return None;
+            }
+            if let Some((grp, si, local)) = tv.node_group(*id as u32) {
+                if grp != crate::term_order::G_TYPED {
+                    return None;
+                }
+                if let Ok(Some(entry)) = tv.lookup_section_local(si as usize, local) {
+                    if let Some(opt_num) = entry.to_number(tv.datatypes()) {
+                        return opt_num;
+                    }
+                }
+            }
+        }
         if let Some(&n) = self.nums.borrow().get(v) {
             return n;
         }
@@ -846,7 +874,7 @@ impl<'a> Ctx<'a> {
         Ctx {
             rete,
             slots,
-            resolver: Resolver::new(rete.dictionary()),
+            resolver: Resolver::new(rete.dictionary()).with_typed_values(rete.typed_values()),
             limit_hint: std::cell::Cell::new(None),
             exhaustive: std::cell::Cell::new(false),
             miss_mask: std::cell::Cell::new(0),

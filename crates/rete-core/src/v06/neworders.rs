@@ -59,7 +59,7 @@ pub(crate) struct Extras {
 
 impl Extras {
     /// Extra address space starting at `base` (the input's end).
-    pub(super) fn new(base: u64) -> Self {
+    pub(crate) fn new(base: u64) -> Self {
         Extras {
             pieces: Vec::new(),
             base,
@@ -67,7 +67,7 @@ impl Extras {
     }
 
     /// Append a finished sink of `len` bytes at the current end.
-    pub(super) fn push(&mut self, len: u64, sink: Sink) -> u64 {
+    pub(crate) fn push(&mut self, len: u64, sink: Sink) -> u64 {
         let start = self.pieces.last().map_or(self.base, |p| p.start + p.len);
         let src = match sink {
             Sink::Mem(v) => Src::Bytes(v),
@@ -181,7 +181,7 @@ impl RangeReader for Layered<'_> {
 }
 
 /// Where an order's payload goes while it is written.
-pub(super) enum Sink {
+pub(crate) enum Sink {
     Mem(Vec<u8>),
     #[cfg(not(target_arch = "wasm32"))]
     File(std::io::BufWriter<std::fs::File>, PathBuf),
@@ -189,7 +189,7 @@ pub(super) enum Sink {
 
 impl Sink {
     /// A sink in memory, or (not in a browser) a file `name` in the scratch directory.
-    pub(super) fn new(
+    pub(crate) fn new(
         in_memory: bool,
         dir: &std::path::Path,
         name: &str,
@@ -208,7 +208,7 @@ impl Sink {
         Ok(Sink::Mem(Vec::new()))
     }
 
-    pub(super) fn flush(&mut self) -> Result<(), FileError> {
+    pub(crate) fn flush(&mut self) -> Result<(), FileError> {
         #[cfg(not(target_arch = "wasm32"))]
         if let Sink::File(w, _) = self {
             std::io::Write::flush(w)?;
@@ -216,7 +216,7 @@ impl Sink {
         Ok(())
     }
 
-    pub(super) fn write(&mut self, b: &[u8]) -> Result<(), FileError> {
+    pub(crate) fn write(&mut self, b: &[u8]) -> Result<(), FileError> {
         match self {
             Sink::Mem(v) => v.extend_from_slice(b),
             #[cfg(not(target_arch = "wasm32"))]

@@ -682,6 +682,7 @@ pub(crate) fn builder_version() -> String {
 pub(crate) fn codec_name(codec: u8) -> &'static str {
     match codec {
         rete_core::CODEC_ZSTD => "zstd",
+        rete_core::CODEC_FSST_ZSTD => "fsst",
         rete_core::CODEC_NONE => "none",
         _ => "unknown",
     }

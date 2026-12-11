@@ -10,6 +10,15 @@
 
 use rete_core::write_opts;
 
+/// CLI argument values for `--dict-codec`.
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DictCodecArg {
+    /// Standard dictionary chunk compression (`CODEC_ZSTD` = 1).
+    Zstd,
+    /// Pure-Rust FSST symbol compression (`CODEC_FSST_ZSTD` = 2).
+    Fsst,
+}
+
 #[derive(clap::Args, Debug, Clone, Default)]
 pub(crate) struct WriteArgs {
     /// Index tile budget, in KiB of uncompressed tile (default 64). A tile is
@@ -39,6 +48,10 @@ pub(crate) struct WriteArgs {
     /// `--memory-budget-mb` the file is the same bytes as without.
     #[arg(long = "frequent-objects", value_name = "N")]
     pub frequent_objects: Option<usize>,
+    /// Dictionary chunk compression codec (`zstd` default, or `fsst` for pure-Rust
+    /// FSST symbol compression across 4–64 KiB dictionary micro-chunks).
+    #[arg(long = "dict-codec", value_name = "CODEC", value_enum)]
+    pub dict_codec: Option<DictCodecArg>,
 }
 
 impl WriteArgs {
@@ -58,5 +71,11 @@ impl WriteArgs {
             o.frequent_objects = n;
         }
         write_opts::set_write_options(o);
+        if let Some(c) = self.dict_codec {
+            write_opts::set_dict_codec(match c {
+                DictCodecArg::Zstd => write_opts::DictCodec::Default,
+                DictCodecArg::Fsst => write_opts::DictCodec::Fsst,
+            });
+        }
     }
 }

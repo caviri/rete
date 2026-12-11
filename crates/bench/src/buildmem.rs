@@ -253,7 +253,7 @@ pub fn run(path: &str, phases: Phases) -> Result<()> {
             worst,
             elapsed(t),
         );
-        per.sort_by(|a, b| b.0.cmp(&a.0));
+        per.sort_by_key(|b| std::cmp::Reverse(b.0));
         for (peak, ms, id, outcome) in per.iter().take(5) {
             let note = if outcome == "ok" {
                 String::new()

@@ -185,7 +185,7 @@ pub(crate) fn stats(file: &str) -> anyhow::Result<()> {
     if !pstats.is_empty() {
         let dict = rete.dictionary();
         let mut sorted: Vec<_> = pstats.iter().collect();
-        sorted.sort_by(|a, b| b.count.cmp(&a.count));
+        sorted.sort_by_key(|b| std::cmp::Reverse(b.count));
         println!(
             "  planner stats (query_stats, {} predicates):",
             pstats.len()
@@ -784,6 +784,8 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
             (tag::QUAD, "quad"),
             (tag::LABELS, "labels"),
             (tag::TEXT, "text"),
+            (tag::TEXT2, "text2"),
+            (tag::VALUES, "values"),
             (tag::SHAPES, "shapes"),
         ]
         .into_iter()
@@ -1055,6 +1057,7 @@ fn codec_name(id: u8) -> String {
     match id {
         0 => "none".to_string(),
         CODEC_ZSTD => "zstd".to_string(),
+        rete_core::CODEC_FSST_ZSTD => "fsst".to_string(),
         n => format!("codec {n}"),
     }
 }
