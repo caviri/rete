@@ -875,9 +875,9 @@ and the Solid ecosystem:</p>
 const source = new ReteSource(await open(bytesOrUrl));
 // → sources: [source] in any Comunica QueryEngine
 </code></pre>
-<p>For multi-join queries, the npm package <code>rete-graph-comunica</code> is a Comunica
-engine that sends every subquery on one <code>.rete</code> file to rete, so rete's own
-joins run, with no server. Comunica also talks to rete <strong>with zero code</strong>
+<p>For multi-join queries, <code>rete-graph-comunica</code> (built from <code>clients/comunica</code>;
+not on npm yet) is a Comunica engine that sends every subquery on one <code>.rete</code>
+file to rete, so rete's own joins run, with no server. Comunica also talks to rete <strong>with zero code</strong>
 through the gateway's SPARQL endpoints. The three levels, the exact semantics,
 measurements and the which-level-when table live on the dedicated page:
 <strong><a href="comunica.html">Comunica — rete in the RDF/JS ecosystem</a></strong>.</p>
