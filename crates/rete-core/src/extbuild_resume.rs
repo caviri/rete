@@ -609,6 +609,110 @@ pub fn discard_spill(parent: &Path, output: &Path) -> std::io::Result<Option<Pat
 }
 
 // ---------------------------------------------------------------------------
+// Incremental write-time spill digest registry
+// ---------------------------------------------------------------------------
+
+static ACTIVE_JOURNALS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+type DirDigests = HashMap<String, (u64, String)>;
+
+fn spill_digest_map() -> &'static std::sync::Mutex<HashMap<PathBuf, DirDigests>> {
+    static MAP: std::sync::OnceLock<std::sync::Mutex<HashMap<PathBuf, DirDigests>>> =
+        std::sync::OnceLock::new();
+    MAP.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+struct WatchGuard {
+    key: PathBuf,
+}
+
+impl WatchGuard {
+    fn register(dir: &Path) -> Self {
+        let key = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+        ACTIVE_JOURNALS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if let Ok(mut map) = spill_digest_map().lock() {
+            map.insert(key.clone(), HashMap::new());
+        }
+        WatchGuard { key }
+    }
+}
+
+impl Drop for WatchGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = spill_digest_map().lock() {
+            map.remove(&self.key);
+        }
+        ACTIVE_JOURNALS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Fast check: is `dir` currently owned by an active resumable [`Journal`]?
+/// One relaxed load when no resumable build is active.
+pub(crate) fn watching_dir(dir: &Path) -> bool {
+    if ACTIVE_JOURNALS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return false;
+    }
+    let key = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    spill_digest_map()
+        .lock()
+        .map(|m| m.contains_key(&key))
+        .unwrap_or(false)
+}
+
+/// Fast check: is `file`'s parent directory owned by an active [`Journal`]?
+pub(crate) fn watching_path(file: &Path) -> bool {
+    if ACTIVE_JOURNALS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return false;
+    }
+    file.parent().is_some_and(watching_dir)
+}
+
+/// Drop any pre-recorded digest for `file` before overwriting or truncating it.
+pub(crate) fn clear_recorded_digest(file: &Path) {
+    if ACTIVE_JOURNALS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return;
+    }
+    let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
+        return;
+    };
+    let key = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    if let Ok(mut map) = spill_digest_map().lock() {
+        if let Some(entries) = map.get_mut(&key) {
+            entries.remove(&*name.to_string_lossy());
+        }
+    }
+}
+
+/// Record the write-time `(size, blake3_hex)` digest of a finished sequential
+/// spill file so [`Journal::commit`] does not re-read it from disk.
+pub(crate) fn note_written_digest(file: &Path, size: u64, blake3: String) {
+    if ACTIVE_JOURNALS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return;
+    }
+    let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
+        return;
+    };
+    let key = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    if let Ok(mut map) = spill_digest_map().lock() {
+        if let Some(entries) = map.get_mut(&key) {
+            entries.insert(name.to_string_lossy().into_owned(), (size, blake3));
+        }
+    }
+}
+
+fn take_recorded_digests(dir: &Path) -> DirDigests {
+    if ACTIVE_JOURNALS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return HashMap::new();
+    }
+    let key = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    spill_digest_map()
+        .lock()
+        .ok()
+        .and_then(|mut map| map.get_mut(&key).map(std::mem::take))
+        .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------
 // The journal
 // ---------------------------------------------------------------------------
 
@@ -617,15 +721,22 @@ pub(crate) struct Journal {
     keep: PathBuf,
     pub state: State,
     _lock: File,
+    _watch: WatchGuard,
     /// Working files as they were when hard-linked into `keep/`.
     linked: HashMap<String, (u64, Option<SystemTime>)>,
     /// Files already hashed and synced, by their stat at the time.
     hashed: HashMap<String, ((u64, Option<SystemTime>), String)>,
+    /// Write-time `(size, blake3)` digests supplied before `commit`.
+    known_digests: DirDigests,
     /// A growing file's BLAKE3 state at the checkpoint resumed from.
     seeds: HashMap<String, blake3::Hasher>,
     began: std::time::Instant,
     /// Whether `commit` has completed once: from then on the spill is kept.
     pub committed: bool,
+    /// Count of files whose write-time BLAKE3 skipped `hash_file` in `commit`.
+    pub prehashed_hits: u64,
+    /// Count of files hashed via on-disk `hash_file` fallback in `commit`.
+    pub hash_file_fallbacks: u64,
 }
 
 /// What [`Journal::open`] found.
@@ -715,16 +826,21 @@ impl Journal {
                     rss: Vec::new(),
                     checkpoints: 0,
                 };
+                let watch = WatchGuard::register(&dir);
                 let j = Journal {
                     dir,
                     keep,
                     state,
                     _lock: lock,
+                    _watch: watch,
                     linked: HashMap::new(),
                     hashed: HashMap::new(),
+                    known_digests: HashMap::new(),
                     seeds: HashMap::new(),
                     began,
                     committed: false,
+                    prehashed_hits: 0,
+                    hash_file_fallbacks: 0,
                 };
                 std::fs::create_dir_all(&j.keep)?;
                 Ok(Opened {
@@ -739,18 +855,24 @@ impl Journal {
             ))),
             (true, Some(old)) => {
                 check_state(&old, &abs_out, &options, &opts.inputs)?;
+                let watch = WatchGuard::register(&dir);
                 let mut j = Journal {
                     dir,
                     keep,
                     state: old,
                     _lock: lock,
+                    _watch: watch,
                     linked: HashMap::new(),
                     hashed: HashMap::new(),
+                    known_digests: HashMap::new(),
                     seeds: HashMap::new(),
                     began,
                     committed: true,
+                    prehashed_hits: 0,
+                    hash_file_fallbacks: 0,
                 };
                 j.restore()?;
+                let _ = take_recorded_digests(&j.dir);
                 CHECKPOINTED.store(true, std::sync::atomic::Ordering::SeqCst);
                 Ok(Opened {
                     journal: j,
@@ -930,6 +1052,21 @@ impl Journal {
         self.commit_with(stage, None, f, Some(grow), true)
     }
 
+    /// Supply known `(path, blake3_hex)` digests for closed spill files in
+    /// `self.dir` so the next [`commit`](Self::commit) skips re-reading them
+    /// via `hash_file`.
+    #[allow(dead_code)]
+    pub(crate) fn record_digests(&mut self, digests: impl IntoIterator<Item = (PathBuf, String)>) {
+        for (path, digest) in digests {
+            if let (Some(name), Ok(m)) = (path.file_name(), std::fs::metadata(&path)) {
+                if m.is_file() {
+                    self.known_digests
+                        .insert(name.to_string_lossy().into_owned(), (m.len(), digest));
+                }
+            }
+        }
+    }
+
     /// The hash state of a growing file at the checkpoint resumed from.
     pub(crate) fn take_seed(&mut self, name: &str) -> Option<blake3::Hasher> {
         self.seeds.remove(name)
@@ -943,6 +1080,9 @@ impl Journal {
         grow: Option<&GrowingFiles>,
         carry: bool,
     ) -> Result<(), ExtBuildError> {
+        for (k, v) in take_recorded_digests(&self.dir) {
+            self.known_digests.insert(k, v);
+        }
         // 1. the files now in the directory, hashed (the new ones) and synced
         let mut now: BTreeMap<String, FileSig> = BTreeMap::new();
         let mut cur_stat: HashMap<String, (u64, Option<SystemTime>)> = HashMap::new();
@@ -955,19 +1095,23 @@ impl Journal {
             if !m.is_file() {
                 continue;
             }
-            let sig = (m.len(), m.modified().ok());
+            let mut sig = (m.len(), m.modified().ok());
             cur_stat.insert(name.clone(), sig);
             if let Some((len, digest)) = grow.and_then(|g| g.get(&name)) {
                 // A file being appended to: the writer knows its digest.
+                // Sync and query metadata via an open handle first: on Windows
+                // NTFS, `DirEntry::metadata` reads the cached directory entry,
+                // which lags behind writes on a handle still open in the writer.
+                let f = std::fs::OpenOptions::new().write(true).open(e.path())?;
+                f.sync_all()?;
+                let fm = f.metadata()?;
+                sig = (fm.len(), fm.modified().ok());
+                cur_stat.insert(name.clone(), sig);
                 if *len != sig.0 {
                     return Err(ExtBuildError::Internal(
                         "a growing spill file is not the length its writer reported",
                     ));
                 }
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .open(e.path())?
-                    .sync_all()?;
                 now.insert(
                     name,
                     FileSig {
@@ -987,7 +1131,20 @@ impl Journal {
                         .write(true)
                         .open(&p)?
                         .sync_all()?;
-                    let d = hash_file(&p)?;
+                    if let Some(after_sync) = stat_sig(&p) {
+                        sig = after_sync;
+                        cur_stat.insert(name.clone(), sig);
+                    }
+                    let d = match self.known_digests.remove(&name) {
+                        Some((known_len, d)) if known_len == sig.0 => {
+                            self.prehashed_hits += 1;
+                            d
+                        }
+                        _ => {
+                            self.hash_file_fallbacks += 1;
+                            hash_file(&p)?
+                        }
+                    };
                     self.hashed.insert(name.clone(), (sig, d.clone()));
                     d
                 }
@@ -1001,6 +1158,7 @@ impl Journal {
                 },
             );
         }
+        self.known_digests.clear();
         // Inputs the stage has consumed since the checkpoint before: still
         // named, still in keep/.
         let mut carried: Vec<String> = Vec::new();
@@ -1013,6 +1171,12 @@ impl Journal {
             }
         }
         // 2. a second name for each, in keep/
+        //    Files that replace an entry already referenced by the previous
+        //    on-disk `state.json` (e.g. `sch-acc.bin` across permutation
+        //    checkpoints) are staged as `keep/<name>.next` until `in:commit`
+        //    passes, so a crash before `write_state` never overwrites the
+        //    previous checkpoint's copy in `keep/`.
+        let mut staged_keep: Vec<(String, (u64, Option<SystemTime>))> = Vec::new();
         for name in now.keys() {
             if carried.contains(name) {
                 continue;
@@ -1039,13 +1203,20 @@ impl Journal {
                 continue;
             }
             let cur = cur_stat[name];
-            if self.linked.get(name) == Some(&cur) && self.keep.join(name).exists() {
+            let dst = self.keep.join(name);
+            if self.linked.get(name) == Some(&cur) && dst.exists() {
                 continue;
             }
-            let dst = self.keep.join(name);
-            let _ = std::fs::remove_file(&dst);
-            link_or_copy(&self.dir.join(name), &dst)?;
-            self.linked.insert(name.clone(), cur);
+            if self.state.files.contains_key(name) && dst.exists() {
+                let next_dst = self.keep.join(format!("{name}.next"));
+                let _ = std::fs::remove_file(&next_dst);
+                link_or_copy(&self.dir.join(name), &next_dst)?;
+                staged_keep.push((name.clone(), cur));
+            } else {
+                let _ = std::fs::remove_file(&dst);
+                link_or_copy(&self.dir.join(name), &dst)?;
+                self.linked.insert(name.clone(), cur);
+            }
         }
         sync_dir(&self.keep);
         // 3. the state
@@ -1055,6 +1226,15 @@ impl Journal {
         f(&mut self.state.snap);
         // a stop here is a crash between the snapshot's files and the state
         failpoint("in:commit")?;
+        if !staged_keep.is_empty() {
+            for (name, cur) in staged_keep {
+                let next_dst = self.keep.join(format!("{name}.next"));
+                let dst = self.keep.join(&name);
+                std::fs::rename(&next_dst, &dst)?;
+                self.linked.insert(name, cur);
+            }
+            sync_dir(&self.keep);
+        }
         if let Some(c) = caller {
             self.state.caller.insert(stage.name().to_string(), c);
         }
@@ -1245,6 +1425,7 @@ fn link_or_copy(src: &Path, dst: &Path) -> std::io::Result<()> {
 /// file it named, so rewriting it in place would change the checkpoint's copy.
 pub(crate) fn write_replacing(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     let p = dir.join(name);
+    clear_recorded_digest(&p);
     let tmp = dir.join(format!("{name}.new"));
     {
         let mut f = File::create(&tmp)?;
@@ -1252,6 +1433,13 @@ pub(crate) fn write_replacing(dir: &Path, name: &str, bytes: &[u8]) -> std::io::
         f.sync_all()?;
     }
     std::fs::rename(&tmp, &p)?;
+    if watching_dir(dir) {
+        note_written_digest(
+            &p,
+            bytes.len() as u64,
+            blake3::hash(bytes).to_hex().to_string(),
+        );
+    }
     Ok(p)
 }
 /// The bytes of a spill file `name` in `dir`.
@@ -1268,6 +1456,62 @@ mod tests {
         let b = [0u8, 1, 0xab, 0xff];
         assert_eq!(unhex(&hex(&b)).unwrap(), b);
         assert!(unhex("abc").is_none());
+    }
+
+    #[test]
+    fn journal_skips_hash_file_for_prerecorded_digests_and_matches_byte_for_byte() {
+        let dir = std::env::temp_dir().join(format!("rete-journal-prehash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("out.rete");
+        let opts = ResumeOptions::new(false);
+        let mut opened = Journal::open(&dir, &out, &opts, BTreeMap::new(), 64 << 20).unwrap();
+        let j = &mut opened.journal;
+
+        // 1. Written through ZWriter: automatically hashed on write.
+        let zpath = j.dir.join("c0.shared");
+        let mut zw = crate::extbuild_spill::ZWriter::create(&zpath).unwrap();
+        zw.write_all(b"front-coded terms payload").unwrap();
+        zw.finish().unwrap();
+
+        // 2. Written through write_run: each segment automatically hashed on write.
+        let rbase = j.dir.join("c0.tri");
+        let _run =
+            crate::extbuild_spill::write_run(&rbase, &[(1u32, 2u32, 3u32), (1, 2, 9)]).unwrap();
+
+        // 3. Explicitly supplied via `Journal::record_digests`.
+        let tpath = j.dir.join("SPO.tiles");
+        let tile_bytes = b"simulated compressed tiles";
+        std::fs::write(&tpath, tile_bytes).unwrap();
+        j.record_digests([(tpath.clone(), blake3::hash(tile_bytes).to_hex().to_string())]);
+
+        // 4. Unrecorded file: exercises the `hash_file` fallback.
+        let raw_path = j.dir.join("unrecorded.raw");
+        std::fs::write(&raw_path, b"fallback file bytes").unwrap();
+
+        j.commit(Stage::Chunked, None, |_| {}).unwrap();
+        assert_eq!(
+            j.prehashed_hits, 3,
+            "ZWriter, write_run, and record_digests hit"
+        );
+        assert_eq!(
+            j.hash_file_fallbacks, 1,
+            "unrecorded file used hash_file fallback"
+        );
+
+        // Verify state.json on disk matches `hash_file` byte-for-byte for every file.
+        let state_text = std::fs::read_to_string(j.dir.join(STATE_FILE)).unwrap();
+        let state: State = serde_json::from_str(&state_text).unwrap();
+        assert_eq!(state.files.len(), 4);
+        for (name, sig) in &state.files {
+            let p = j.dir.join(name);
+            assert_eq!(sig.size, std::fs::metadata(&p).unwrap().len(), "{name}");
+            assert_eq!(sig.blake3, hash_file(&p).unwrap(), "{name}");
+        }
+
+        j.finish();
+        drop(opened);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
