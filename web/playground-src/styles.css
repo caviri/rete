@@ -3805,6 +3805,11 @@ td.lit { color: var(--ink); }
 .img-wrap.img-done { min-height: 0; background: none; }
 @keyframes imgspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .img-wrap:not(.img-done)::after { animation-duration: 2s; } }
+/* A JPEG XL the browser cannot draw: the page decodes it with jxl-oxide, which takes a moment. */
+.img-wrap.jxl-decoding::before {
+  content: "decoding JPEG XL…"; position: absolute; left: 0; right: 0; top: calc(50% + 18px);
+  text-align: center; font-size: 11px; color: var(--muted);
+}
 /* In-page image lightbox (click a photo). Click the image again = 2x magnify. */
 .img-lb { position: fixed; inset: 0; z-index: 80; background: rgba(20,28,25,.82); display: flex; flex-direction: column; }
 .img-lb.hidden { display: none; }

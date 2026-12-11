@@ -28,7 +28,8 @@ URL pattern → renderer (the detector functions, in `autoCell`'s order):
 
 | value looks like | detector | renders as |
 | --- | --- | --- |
-| Wikimedia Commons `Special:FilePath/…`, a `coeli` portraitMedia/IIIF-Image path, or `.jpg .jpeg .png .gif .svg .webp` | `looksImageUrl` → `imageCell` | clickable thumbnail (Commons gets `?width=200`) |
+| Wikimedia Commons `Special:FilePath/…`, a `coeli` portraitMedia/IIIF-Image path, or `.jpg .jpeg .png .gif .svg .webp .avif .jxl` | `looksImageUrl` → `imageCell` | clickable thumbnail (Commons gets `?width=200`) |
+| a literal `data:image/…;base64,…` (PNG, JPEG, GIF, WebP, AVIF or JPEG XL), e.g. `CONCAT("data:image/webp;base64,", STR(?d))` over an `xsd:base64Binary` value | `looksDataImage` → `imageCell` | the picture itself, with no second request |
 | `…/manifest(.json)` or `…/iiif/…` | `looksIiifUrl` → `iiifCell` | placeholder, then async-fetch the manifest and swap in a paged thumbnail; click → lightbox (enlarged page + paging + manifest metadata). Supports IIIF Presentation v2 and v3 |
 | `.glb .gltf .ply .splat .ksplat` | `looksMeshUrl` → `mesh3dCell` | inline `<model-viewer>` (drag-rotate, auto-spin, ⛶ lightbox with lighting/exposure/shadow controls and a real-world scale bar). The web component lazy-loads from the jsDelivr CDN on first appearance; each viewer lazy-loads its own mesh (`loading="lazy"`) so a 60-row table doesn't fetch 60 meshes at once |
 | INSCRIBE (`inscribercproject.com`), PAITO (`paitoproject.it`), `sketchfab.com/(3d-models|models)/…`, `.nxz` (Nexus), or `/3dhop` | `looks3dViewerUrl` → `viewer3dCell` | a `🧊 3D ↗` launch link (these are HTML viewer pages / usually all-rights-reserved, not embeddable meshes) |
@@ -40,6 +41,17 @@ URL pattern → renderer (the detector functions, in `autoCell`'s order):
 
 Notes:
 
+- **JPEG XL** goes to the browser like any picture. Safari decodes it; Chrome and
+  Firefox do not. When the browser fails on one, the page loads
+  [jxl-oxide](https://github.com/tirr-c/jxl-oxide) 0.12.6 (Rust compiled to
+  wasm, 1.7 MB, MIT OR Apache-2.0), once per page. It ships with the
+  playground, unmodified, in `docs/vendor/jxl-oxide-wasm-0.12.6/`, and the page
+  refuses it unless both files' SHA-256 match the npm release. It decodes in a worker,
+  then shows a WebP copy of at most 2048 px on the long side. A 15-megapixel
+  museum photo (2.7 MB) takes about 6 s in Chromium and 18 s in Firefox; most
+  of it is the PNG that jxl-oxide hands back, a 1-megapixel picture well under
+  a second. The cell says "decoding JPEG XL…" meanwhile. The caption keeps the real size and adds
+  `jxl-oxide`. Pages with no JPEG XL never load the decoder.
 - Each media cell gets a **caption** (`hydrateMediaMeta`): `format ·
   dimensions/duration/real-size · file size`. The file size comes from a
   best-effort `HEAD` request; dimensions/duration/3D real-size come from the

@@ -21,6 +21,7 @@ Run (deterministic):
 
 import base64
 import datetime
+import hashlib
 import json
 import os
 import pathlib
@@ -641,6 +642,24 @@ def main() -> None:
     print(f"  wasm: {WASM.stat().st_size} bytes -> {len(wasm_b64)} base64 chars")
     print(f"  datasets: {sizes}")
     print(f"  output: {OUT.stat().st_size} bytes")
+
+    # The JPEG XL fallback (jxl-oxide, vendored unmodified in docs/vendor/) must
+    # sit beside the page, and be exactly the files the page will accept: the
+    # page refuses them at run time unless their SHA-256 matches JXL_OXIDE in
+    # app.js, so a mismatch here would only show up as broken pictures.
+    jxl = re.search(r'const JXL_OXIDE = \{\s*version: "([^"]+)",\s*dir: "([^"]+)",.*?js: "([0-9a-f]{64})",\s*wasm: "([0-9a-f]{64})"',
+                    (WEB / "playground-src" / "app.js").read_text(encoding="utf-8"), re.S)
+    if not jxl:
+        die("app.js: JXL_OXIDE block not found")
+    jdir = OUT.parent / jxl.group(2)
+    for name, want in (("jxl_oxide_wasm.js", jxl.group(3)), ("jxl_oxide_wasm_bg.wasm", jxl.group(4))):
+        f = jdir / name
+        if not f.exists():
+            die(f"{f} missing: the playground's JPEG XL fallback ships it (see SOURCE.txt there)")
+        got = hashlib.sha256(f.read_bytes()).hexdigest()
+        if got != want:
+            die(f"{f}: sha256 {got} is not the {want} JXL_OXIDE in app.js expects")
+    print(f"  jxl-oxide {jxl.group(1)}: {jdir} matches app.js")
 
     # The COI service worker must sit beside the page (same origin) so
     # `playground.html?parallel=1` can register it to gain cross-origin isolation
