@@ -1,0 +1,1679 @@
+{
+ "networkId": "1028",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "12433",
+   "name": "Toyota",
+   "x": 1551,
+   "y": 961,
+   "type": "Institution",
+   "lines": [
+    "Toyota"
+   ]
+  },
+  {
+   "id": "12431",
+   "name": "Pan",
+   "x": 1490,
+   "y": 1057,
+   "type": "Institution",
+   "lines": [
+    "Pan"
+   ]
+  },
+  {
+   "id": "12429",
+   "name": "BP",
+   "x": 1445,
+   "y": 1036,
+   "type": "Institution",
+   "lines": [
+    "BP"
+   ]
+  },
+  {
+   "id": "12427",
+   "name": "Royal Jordan Air",
+   "x": 1556,
+   "y": 1035,
+   "type": "Institution",
+   "lines": [
+    "Royal",
+    "Jordan",
+    "Air"
+   ]
+  },
+  {
+   "id": "12425",
+   "name": "Ismail Bilbeisi",
+   "x": 1451,
+   "y": 917,
+   "type": "Person",
+   "lines": [
+    "Ismail",
+    "Bilbeisi"
+   ]
+  },
+  {
+   "id": "12423",
+   "name": "Kuweit Cement",
+   "x": 1384,
+   "y": 815,
+   "type": "Institution",
+   "lines": [
+    "Kuweit",
+    "Cement"
+   ]
+  },
+  {
+   "id": "12421",
+   "name": "Nicodemo \"Little Nicky\" Scarfo",
+   "x": 1850,
+   "y": 923,
+   "type": "Person",
+   "lines": [
+    "Nicodemo \"Little Nicky\"",
+    "Scarfo"
+   ]
+  },
+  {
+   "id": "12419",
+   "name": "Kenneth Shapiro",
+   "x": 1779,
+   "y": 873,
+   "type": "Person",
+   "lines": [
+    "Kenneth",
+    "Shapiro"
+   ]
+  },
+  {
+   "id": "12417",
+   "name": "MMRT Assocs",
+   "x": 1698,
+   "y": 829,
+   "type": "Institution",
+   "lines": [
+    "MMRT",
+    "Assocs"
+   ]
+  },
+  {
+   "id": "12415",
+   "name": "Thomas \"the lork\" Vastola",
+   "x": 1657,
+   "y": 729,
+   "type": "Person",
+   "lines": [
+    "Thomas",
+    "\"the",
+    "lork\" Vastola"
+   ]
+  },
+  {
+   "id": "12413",
+   "name": "Arab Bk",
+   "x": 1600,
+   "y": 897,
+   "type": "Institution",
+   "lines": [
+    "Arab",
+    "Bk"
+   ]
+  },
+  {
+   "id": "12410",
+   "name": "B Paribas",
+   "x": 1616,
+   "y": 824,
+   "type": "Institution",
+   "lines": [
+    "B",
+    "Paribas"
+   ]
+  },
+  {
+   "id": "12408",
+   "name": "r e firm",
+   "x": 1541,
+   "y": 780,
+   "type": "Institution",
+   "lines": [
+    "r e",
+    "firm"
+   ]
+  },
+  {
+   "id": "12405",
+   "name": "Fakri Bilbeisi",
+   "x": 1473,
+   "y": 720,
+   "type": "Person",
+   "lines": [
+    "Fakri",
+    "Bilbeisi"
+   ]
+  },
+  {
+   "id": "12403",
+   "name": "BCCI Amman",
+   "x": 1588,
+   "y": 660,
+   "type": "Institution",
+   "lines": [
+    "BCCI",
+    "Amman"
+   ]
+  },
+  {
+   "id": "929",
+   "name": "Agha Hasan Abedi",
+   "x": 1728,
+   "y": 478,
+   "type": "Person",
+   "lines": [
+    "Agha Hasan",
+    "Abedi"
+   ]
+  },
+  {
+   "id": "1066",
+   "name": "BCCI",
+   "x": 1639,
+   "y": 533,
+   "type": "Institution",
+   "lines": [
+    "BCCI"
+   ]
+  },
+  {
+   "id": "12398",
+   "name": "Coffee Inc",
+   "x": 1396,
+   "y": 619,
+   "type": "Institution",
+   "lines": [
+    "Coffee",
+    "Inc"
+   ]
+  },
+  {
+   "id": "12395",
+   "name": "Manuel Noriega",
+   "x": 1561,
+   "y": 600,
+   "type": "Person",
+   "lines": [
+    "Manuel",
+    "Noriega"
+   ]
+  },
+  {
+   "id": "12393",
+   "name": "Gerardo Harris",
+   "x": 1477,
+   "y": 628,
+   "type": "Person",
+   "lines": [
+    "Gerardo",
+    "Harris"
+   ]
+  },
+  {
+   "id": "12391",
+   "name": "Nadim Hasan",
+   "x": 1603,
+   "y": 389,
+   "type": "Person",
+   "lines": [
+    "Nadim",
+    "Hasan"
+   ]
+  },
+  {
+   "id": "12389",
+   "name": "Hasan Pervuez",
+   "x": 1554,
+   "y": 339,
+   "type": "Person",
+   "lines": [
+    "Hasan",
+    "Pervuez"
+   ]
+  },
+  {
+   "id": "3215",
+   "name": "BCCI Miami",
+   "x": 1518,
+   "y": 490,
+   "type": "Institution",
+   "lines": [
+    "BCCI",
+    "Miami"
+   ]
+  },
+  {
+   "id": "12385",
+   "name": "Gen James Vaught",
+   "x": 1432,
+   "y": 403,
+   "type": "Person",
+   "lines": [
+    "Gen James",
+    "Vaught"
+   ]
+  },
+  {
+   "id": "12383",
+   "name": "Mauricio Coronado",
+   "x": 1435,
+   "y": 455,
+   "type": "Person",
+   "lines": [
+    "Mauricio",
+    "Coronado"
+   ]
+  },
+  {
+   "id": "12381",
+   "name": "William Totten",
+   "x": 1339,
+   "y": 427,
+   "type": "Person",
+   "lines": [
+    "William",
+    "Totten"
+   ]
+  },
+  {
+   "id": "12378",
+   "name": "Mura Intl",
+   "x": 1367,
+   "y": 531,
+   "type": "Institution",
+   "lines": [
+    "Mura",
+    "Intl"
+   ]
+  },
+  {
+   "id": "12376",
+   "name": "Bank Leumi",
+   "x": 1369,
+   "y": 344,
+   "type": "Institution",
+   "lines": [
+    "Bank",
+    "Leumi"
+   ]
+  },
+  {
+   "id": "12374",
+   "name": "Milton Cerezo",
+   "x": 1346,
+   "y": 242,
+   "type": "Person",
+   "lines": [
+    "Milton",
+    "Cerezo"
+   ]
+  },
+  {
+   "id": "12372",
+   "name": "Vinicio Cerezo",
+   "x": 1258,
+   "y": 260,
+   "type": "Person",
+   "lines": [
+    "Vinicio",
+    "Cerezo"
+   ]
+  },
+  {
+   "id": "12370",
+   "name": "Gen. Hector Gramajo def min",
+   "x": 1156,
+   "y": 277,
+   "type": "Person",
+   "lines": [
+    "Gen. Hector",
+    "Gramajo",
+    "def min"
+   ]
+  },
+  {
+   "id": "12368",
+   "name": "Govt Guatemala",
+   "x": 1205,
+   "y": 385,
+   "type": "Institution",
+   "lines": [
+    "Govt",
+    "Guatemala"
+   ]
+  },
+  {
+   "id": "12366",
+   "name": "Guat heli deal",
+   "x": 1231,
+   "y": 538,
+   "type": "Institution",
+   "lines": [
+    "Guat",
+    "heli",
+    "deal"
+   ]
+  },
+  {
+   "id": "2998",
+   "name": "King Hussein",
+   "x": 1117,
+   "y": 558,
+   "type": "Person",
+   "lines": [
+    "King",
+    "Hussein"
+   ]
+  },
+  {
+   "id": "12363",
+   "name": "Govt Jordan",
+   "x": 1148,
+   "y": 647,
+   "type": "Institution",
+   "lines": [
+    "Govt",
+    "Jordan"
+   ]
+  },
+  {
+   "id": "12361",
+   "name": "Munther Bilbeisi",
+   "x": 1378,
+   "y": 736,
+   "type": "Person",
+   "lines": [
+    "Munther",
+    "Bilbeisi"
+   ]
+  },
+  {
+   "id": "12358",
+   "name": "Gavilon",
+   "x": 1228,
+   "y": 800,
+   "type": "Institution",
+   "lines": [
+    "Gavilon"
+   ]
+  },
+  {
+   "id": "12356",
+   "name": "Alan Garcia",
+   "x": 1136,
+   "y": 730,
+   "type": "Person",
+   "lines": [
+    "Alan",
+    "Garcia"
+   ]
+  },
+  {
+   "id": "12354",
+   "name": "Govt Peru",
+   "x": 1066,
+   "y": 741,
+   "type": "Institution",
+   "lines": [
+    "Govt",
+    "Peru"
+   ]
+  },
+  {
+   "id": "12352",
+   "name": "Roger Smith",
+   "x": 1233,
+   "y": 1387,
+   "type": "Person",
+   "lines": [
+    "Roger",
+    "Smith"
+   ]
+  },
+  {
+   "id": "12350",
+   "name": "GM",
+   "x": 1210,
+   "y": 1281,
+   "type": "Institution",
+   "lines": [
+    "GM"
+   ]
+  },
+  {
+   "id": "12345",
+   "name": "EDS",
+   "x": 1187,
+   "y": 1013,
+   "type": "Institution",
+   "lines": [
+    "EDS"
+   ]
+  },
+  {
+   "id": "12343",
+   "name": "Ross Perot",
+   "x": 1176,
+   "y": 1146,
+   "type": "Person",
+   "lines": [
+    "Ross",
+    "Perot"
+   ]
+  },
+  {
+   "id": "12341",
+   "name": "Joe Refsnes",
+   "x": 1269,
+   "y": 1201,
+   "type": "Person",
+   "lines": [
+    "Joe",
+    "Refsnes"
+   ]
+  },
+  {
+   "id": "12339",
+   "name": "Emergency Network",
+   "x": 1223,
+   "y": 1080,
+   "type": "Institution",
+   "lines": [
+    "Emergency",
+    "Network"
+   ]
+  },
+  {
+   "id": "12337",
+   "name": "Richard \"Racehorse\" Haynes",
+   "x": 977,
+   "y": 579,
+   "type": "Person",
+   "lines": [
+    "Richard \"Racehorse\"",
+    "Haynes"
+   ]
+  },
+  {
+   "id": "12335",
+   "name": "Natasha Boldero",
+   "x": 999,
+   "y": 529,
+   "type": "Person",
+   "lines": [
+    "Natasha",
+    "Boldero"
+   ]
+  },
+  {
+   "id": "12331",
+   "name": "Ian \"Dr. Doom\" Smalley",
+   "x": 979,
+   "y": 662,
+   "type": "Person",
+   "lines": [
+    "Ian \"Dr. Doom\"",
+    "Smalley"
+   ]
+  },
+  {
+   "id": "12329",
+   "name": "Roger Wallace",
+   "x": 980,
+   "y": 1238,
+   "type": "Person",
+   "lines": [
+    "Roger",
+    "Wallace"
+   ]
+  },
+  {
+   "id": "74",
+   "name": "Mark Thatcher",
+   "x": 1118,
+   "y": 991,
+   "type": "Person",
+   "lines": [
+    "Mark",
+    "Thatcher"
+   ]
+  },
+  {
+   "id": "12326",
+   "name": "Bruce Letbetler",
+   "x": 1073,
+   "y": 1234,
+   "type": "Person",
+   "lines": [
+    "Bruce",
+    "Letbetler"
+   ]
+  },
+  {
+   "id": "12324",
+   "name": "Grantley Co",
+   "x": 1056,
+   "y": 1104,
+   "type": "Institution",
+   "lines": [
+    "Grantley Co"
+   ]
+  },
+  {
+   "id": "12322",
+   "name": "William Patton",
+   "x": 972,
+   "y": 1091,
+   "type": "Person",
+   "lines": [
+    "William",
+    "Patton"
+   ]
+  },
+  {
+   "id": "12320",
+   "name": "Ronnie Tucker",
+   "x": 923,
+   "y": 1030,
+   "type": "Person",
+   "lines": [
+    "Ronnie",
+    "Tucker"
+   ]
+  },
+  {
+   "id": "12318",
+   "name": "Charles Odorizzi ex-Delta Force",
+   "x": 855,
+   "y": 1090,
+   "type": "Person",
+   "lines": [
+    "Charles",
+    "Odorizzi",
+    "ex-Delta Force"
+   ]
+  },
+  {
+   "id": "12315",
+   "name": "Peru arms deal",
+   "x": 1086,
+   "y": 811,
+   "type": "Institution",
+   "lines": [
+    "Peru",
+    "arms",
+    "deal"
+   ]
+  },
+  {
+   "id": "12313",
+   "name": "Dick Meadows ex US Spec Forces",
+   "x": 1125,
+   "y": 886,
+   "type": "Person",
+   "lines": [
+    "Dick",
+    "Meadows",
+    "ex US Spec Forces"
+   ]
+  },
+  {
+   "id": "12311",
+   "name": "NY bank",
+   "x": 911,
+   "y": 1302,
+   "type": "Institution",
+   "lines": [
+    "NY",
+    "bank"
+   ]
+  },
+  {
+   "id": "12309",
+   "name": "Massoud Yahya",
+   "x": 836,
+   "y": 1274,
+   "type": "Person",
+   "lines": [
+    "Massoud",
+    "Yahya"
+   ]
+  },
+  {
+   "id": "12307",
+   "name": "Gary Howard",
+   "x": 998,
+   "y": 1000,
+   "type": "Person",
+   "lines": [
+    "Gary",
+    "Howard"
+   ]
+  },
+  {
+   "id": "12305",
+   "name": "anti-Khomeini plot",
+   "x": 895,
+   "y": 1180,
+   "type": "Institution",
+   "lines": [
+    "anti-Khomeini",
+    "plot"
+   ]
+  },
+  {
+   "id": "12302",
+   "name": "Sheriff Gary Painter",
+   "x": 861,
+   "y": 837,
+   "type": "Person",
+   "lines": [
+    "Sheriff Gary",
+    "Painter"
+   ]
+  },
+  {
+   "id": "12296",
+   "name": "Peregrine Int'l Assocs",
+   "x": 971,
+   "y": 933,
+   "type": "Institution",
+   "lines": [
+    "Peregrine",
+    "Int'l",
+    "Assocs"
+   ]
+  },
+  {
+   "id": "12294",
+   "name": "Gen Sam Wilson",
+   "x": 824,
+   "y": 1024,
+   "type": "Person",
+   "lines": [
+    "Gen Sam",
+    "Wilson"
+   ]
+  },
+  {
+   "id": "12292",
+   "name": "Lt. Col Wayne Long",
+   "x": 858,
+   "y": 913,
+   "type": "Person",
+   "lines": [
+    "Lt. Col Wayne",
+    "Long"
+   ]
+  },
+  {
+   "id": "12290",
+   "name": "DIA",
+   "x": 773,
+   "y": 962,
+   "type": "Institution",
+   "lines": [
+    "DIA"
+   ]
+  },
+  {
+   "id": "12288",
+   "name": "DEA",
+   "x": 773,
+   "y": 846,
+   "type": "Institution",
+   "lines": [
+    "DEA"
+   ]
+  },
+  {
+   "id": "12286",
+   "name": "Customs",
+   "x": 751,
+   "y": 904,
+   "type": "Institution",
+   "lines": [
+    "Customs"
+   ]
+  },
+  {
+   "id": "12284",
+   "name": "Ronald Reagan",
+   "x": 599,
+   "y": 1016,
+   "type": "Person",
+   "lines": [
+    "Ronald",
+    "Reagan"
+   ]
+  },
+  {
+   "id": "12282",
+   "name": "George Bush",
+   "x": 614,
+   "y": 1068,
+   "type": "Person",
+   "lines": [
+    "George",
+    "Bush"
+   ]
+  },
+  {
+   "id": "12280",
+   "name": "US Govt",
+   "x": 658,
+   "y": 910,
+   "type": "Institution",
+   "lines": [
+    "US",
+    "Govt"
+   ]
+  },
+  {
+   "id": "12278",
+   "name": "Edward \"Fast Eddie\" McBirney",
+   "x": 184,
+   "y": 873,
+   "type": "Person",
+   "lines": [
+    "Edward \"Fast Eddie\"",
+    "McBirney"
+   ]
+  },
+  {
+   "id": "12275",
+   "name": "Sunbelt S&L",
+   "x": 325,
+   "y": 832,
+   "type": "Institution",
+   "lines": [
+    "Sunbelt",
+    "S&L"
+   ]
+  },
+  {
+   "id": "12273",
+   "name": "John Campbell",
+   "x": 367,
+   "y": 1025,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Campbell"
+   ]
+  },
+  {
+   "id": "12271",
+   "name": "Vernon Craig",
+   "x": 323,
+   "y": 975,
+   "type": "Person",
+   "lines": [
+    "Vernon",
+    "Craig"
+   ]
+  },
+  {
+   "id": "12268",
+   "name": "Response Air",
+   "x": 410,
+   "y": 888,
+   "type": "Institution",
+   "lines": [
+    "Response",
+    "Air"
+   ]
+  },
+  {
+   "id": "12266",
+   "name": "Ransom Air",
+   "x": 358,
+   "y": 743,
+   "type": "Institution",
+   "lines": [
+    "Ransom",
+    "Air"
+   ]
+  },
+  {
+   "id": "12264",
+   "name": "William Casey",
+   "x": 495,
+   "y": 929,
+   "type": "Person",
+   "lines": [
+    "William",
+    "Casey"
+   ]
+  },
+  {
+   "id": "2698",
+   "name": "CIA",
+   "x": 530,
+   "y": 820,
+   "type": "Institution",
+   "lines": [
+    "CIA"
+   ]
+  },
+  {
+   "id": "12259",
+   "name": "Buffalo Av.",
+   "x": 525,
+   "y": 673,
+   "type": "Institution",
+   "lines": [
+    "Buffalo",
+    "Av."
+   ]
+  },
+  {
+   "id": "12256",
+   "name": "Global Int Air",
+   "x": 440,
+   "y": 724,
+   "type": "Institution",
+   "lines": [
+    "Global",
+    "Int",
+    "Air"
+   ]
+  },
+  {
+   "id": "540",
+   "name": "Farhad Azima",
+   "x": 404,
+   "y": 602,
+   "type": "Person",
+   "lines": [
+    "Farhad",
+    "Azima"
+   ]
+  },
+  {
+   "id": "576",
+   "name": "Mario Renda",
+   "x": 150,
+   "y": 541,
+   "type": "Person",
+   "lines": [
+    "Mario",
+    "Renda"
+   ]
+  },
+  {
+   "id": "12251",
+   "name": "India Sp St BK",
+   "x": 324,
+   "y": 637,
+   "type": "Institution",
+   "lines": [
+    "India",
+    "Sp",
+    "St",
+    "BK"
+   ]
+  },
+  {
+   "id": "5235",
+   "name": "1st United",
+   "x": 247,
+   "y": 533,
+   "type": "Institution",
+   "lines": [
+    "1st",
+    "United"
+   ]
+  },
+  {
+   "id": "12248",
+   "name": "Spencer Blain",
+   "x": 225,
+   "y": 307,
+   "type": "Person",
+   "lines": [
+    "Spencer",
+    "Blain"
+   ]
+  },
+  {
+   "id": "5271",
+   "name": "Empire S&L",
+   "x": 281,
+   "y": 399,
+   "type": "Institution",
+   "lines": [
+    "Empire",
+    "S&L"
+   ]
+  },
+  {
+   "id": "12245",
+   "name": "Condo proj",
+   "x": 387,
+   "y": 416,
+   "type": "Institution",
+   "lines": [
+    "Condo",
+    "proj"
+   ]
+  },
+  {
+   "id": "12243",
+   "name": "Wordy Jack Thompson",
+   "x": 467,
+   "y": 513,
+   "type": "Person",
+   "lines": [
+    "Wordy Jack",
+    "Thompson"
+   ]
+  },
+  {
+   "id": "12241",
+   "name": "Bill Ransom",
+   "x": 478,
+   "y": 606,
+   "type": "Person",
+   "lines": [
+    "Bill",
+    "Ransom"
+   ]
+  },
+  {
+   "id": "12239",
+   "name": "Global Jet Sales",
+   "x": 566,
+   "y": 505,
+   "type": "Institution",
+   "lines": [
+    "Global",
+    "Jet",
+    "Sales"
+   ]
+  },
+  {
+   "id": "12237",
+   "name": "Max Park",
+   "x": 851,
+   "y": 565,
+   "type": "Person",
+   "lines": [
+    "Max",
+    "Park"
+   ]
+  },
+  {
+   "id": "12235",
+   "name": "Moammar Qaddafi",
+   "x": 643,
+   "y": 184,
+   "type": "Person",
+   "lines": [
+    "Moammar",
+    "Qaddafi"
+   ]
+  },
+  {
+   "id": "12233",
+   "name": "Libya",
+   "x": 650,
+   "y": 277,
+   "type": "Institution",
+   "lines": [
+    "Libya"
+   ]
+  },
+  {
+   "id": "12231",
+   "name": "Australian AF",
+   "x": 690,
+   "y": 347,
+   "type": "Institution",
+   "lines": [
+    "Australian",
+    "AF"
+   ]
+  },
+  {
+   "id": "12229",
+   "name": "Parmax",
+   "x": 789,
+   "y": 491,
+   "type": "Institution",
+   "lines": [
+    "Parmax"
+   ]
+  },
+  {
+   "id": "12228",
+   "name": "C-1305 to Libya",
+   "x": 675,
+   "y": 439,
+   "type": "Institution",
+   "lines": [
+    "C-1305",
+    "to",
+    "Libya"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "12425",
+   "o": "12433",
+   "b": -0.02
+  },
+  {
+   "s": "12425",
+   "o": "12431",
+   "b": -0.04
+  },
+  {
+   "s": "12425",
+   "o": "12429",
+   "b": 0.038
+  },
+  {
+   "s": "12425",
+   "o": "12427",
+   "b": -0.048
+  },
+  {
+   "s": "12421",
+   "o": "12419",
+   "b": -0.1
+  },
+  {
+   "s": "12419",
+   "o": "12417",
+   "b": -0.1
+  },
+  {
+   "s": "12417",
+   "o": "12408",
+   "b": -0.02
+  },
+  {
+   "s": "12415",
+   "o": "12408",
+   "b": -0.04
+  },
+  {
+   "s": "12413",
+   "o": "12408",
+   "b": -0.02
+  },
+  {
+   "s": "12410",
+   "o": "12408",
+   "b": -0.08
+  },
+  {
+   "s": "12405",
+   "o": "12361",
+   "b": 0.12
+  },
+  {
+   "s": "12405",
+   "o": "12403",
+   "b": 0.245
+  },
+  {
+   "s": "12403",
+   "o": "12408",
+   "b": -0.061
+  },
+  {
+   "s": "929",
+   "o": "1066",
+   "b": -0.0
+  },
+  {
+   "s": "1066",
+   "o": "12403",
+   "b": -0.023
+  },
+  {
+   "s": "1066",
+   "o": "3215",
+   "b": 0.0
+  },
+  {
+   "s": "12395",
+   "o": "12393",
+   "b": -0.04
+  },
+  {
+   "s": "12391",
+   "o": "3215",
+   "b": 0.06
+  },
+  {
+   "s": "12389",
+   "o": "3215",
+   "b": -0.018
+  },
+  {
+   "s": "3215",
+   "o": "12398",
+   "b": 0.06
+  },
+  {
+   "s": "3215",
+   "o": "12393",
+   "b": 0.08
+  },
+  {
+   "s": "3215",
+   "o": "12378",
+   "b": 0.04
+  },
+  {
+   "s": "12385",
+   "o": "12378",
+   "b": 0.12
+  },
+  {
+   "s": "12383",
+   "o": "12378",
+   "b": -0.0
+  },
+  {
+   "s": "12381",
+   "o": "12378",
+   "b": 0.12
+  },
+  {
+   "s": "12378",
+   "o": "12376",
+   "b": 0.265
+  },
+  {
+   "s": "12376",
+   "o": "12374",
+   "b": -0.002
+  },
+  {
+   "s": "12372",
+   "o": "12374",
+   "b": -0.1
+  },
+  {
+   "s": "12372",
+   "o": "12368",
+   "b": 0.02
+  },
+  {
+   "s": "12370",
+   "o": "12368",
+   "b": -0.1
+  },
+  {
+   "s": "12368",
+   "o": "12366",
+   "b": -0.168
+  },
+  {
+   "s": "12366",
+   "o": "12378",
+   "b": 0.08
+  },
+  {
+   "s": "12366",
+   "o": "12363",
+   "b": 0.06
+  },
+  {
+   "s": "2998",
+   "o": "12363",
+   "b": 0.075
+  },
+  {
+   "s": "12361",
+   "o": "12425",
+   "b": 0.0
+  },
+  {
+   "s": "12361",
+   "o": "12423",
+   "b": -0.02
+  },
+  {
+   "s": "12361",
+   "o": "12408",
+   "b": 0.16
+  },
+  {
+   "s": "12361",
+   "o": "12398",
+   "b": 0.08
+  },
+  {
+   "s": "12361",
+   "o": "12393",
+   "b": -0.04
+  },
+  {
+   "s": "12361",
+   "o": "12378",
+   "b": -0.182
+  },
+  {
+   "s": "12361",
+   "o": "12358",
+   "b": 0.1
+  },
+  {
+   "s": "12356",
+   "o": "12354",
+   "b": -0.649
+  },
+  {
+   "s": "12354",
+   "o": "12315",
+   "b": 0.0
+  },
+  {
+   "s": "12352",
+   "o": "12350",
+   "b": 0.06
+  },
+  {
+   "s": "12350",
+   "o": "12343",
+   "b": 0.02
+  },
+  {
+   "s": "12345",
+   "o": "12339",
+   "b": 0.14
+  },
+  {
+   "s": "12343",
+   "o": "12345",
+   "b": -0.22
+  },
+  {
+   "s": "12341",
+   "o": "12339",
+   "b": 0.06
+  },
+  {
+   "s": "12337",
+   "o": "12331",
+   "b": -0.1
+  },
+  {
+   "s": "12335",
+   "o": "12331",
+   "b": 0.08
+  },
+  {
+   "s": "12329",
+   "o": "12324",
+   "b": 0.0
+  },
+  {
+   "s": "74",
+   "o": "12345",
+   "b": 0.04
+  },
+  {
+   "s": "74",
+   "o": "12343",
+   "b": -0.0
+  },
+  {
+   "s": "74",
+   "o": "12339",
+   "b": 0.04
+  },
+  {
+   "s": "74",
+   "o": "12315",
+   "b": -0.092
+  },
+  {
+   "s": "74",
+   "o": "12324",
+   "b": 0.0
+  },
+  {
+   "s": "12326",
+   "o": "12324",
+   "b": -0.08
+  },
+  {
+   "s": "12322",
+   "o": "12296",
+   "b": 0.12
+  },
+  {
+   "s": "12320",
+   "o": "12296",
+   "b": -0.12
+  },
+  {
+   "s": "12318",
+   "o": "12296",
+   "b": -0.06
+  },
+  {
+   "s": "12315",
+   "o": "12363",
+   "b": 0.04
+  },
+  {
+   "s": "12315",
+   "o": "12358",
+   "b": 0.04
+  },
+  {
+   "s": "12315",
+   "o": "12331",
+   "b": 0.0
+  },
+  {
+   "s": "12313",
+   "o": "12358",
+   "b": 0.14
+  },
+  {
+   "s": "12313",
+   "o": "12345",
+   "b": 0.081
+  },
+  {
+   "s": "12313",
+   "o": "12315",
+   "b": -0.14
+  },
+  {
+   "s": "12313",
+   "o": "12296",
+   "b": 0.0
+  },
+  {
+   "s": "12311",
+   "o": "12305",
+   "b": -0.198
+  },
+  {
+   "s": "12309",
+   "o": "12305",
+   "b": -0.0
+  },
+  {
+   "s": "12307",
+   "o": "12296",
+   "b": -0.02
+  },
+  {
+   "s": "12302",
+   "o": "12286",
+   "b": 0.04
+  },
+  {
+   "s": "12296",
+   "o": "12324",
+   "b": 0.04
+  },
+  {
+   "s": "12296",
+   "o": "12315",
+   "b": -0.08
+  },
+  {
+   "s": "12296",
+   "o": "12305",
+   "b": 0.02
+  },
+  {
+   "s": "12296",
+   "o": "12302",
+   "b": 0.06
+  },
+  {
+   "s": "12296",
+   "o": "12286",
+   "b": -0.12
+  },
+  {
+   "s": "12296",
+   "o": "12288",
+   "b": -0.06
+  },
+  {
+   "s": "12296",
+   "o": "12290",
+   "b": -0.02
+  },
+  {
+   "s": "12296",
+   "o": "12294",
+   "b": -0.02
+  },
+  {
+   "s": "12296",
+   "o": "12292",
+   "b": 0.0
+  },
+  {
+   "s": "12294",
+   "o": "12290",
+   "b": -0.06
+  },
+  {
+   "s": "12292",
+   "o": "12290",
+   "b": 0.308
+  },
+  {
+   "s": "12284",
+   "o": "12280",
+   "b": -0.02
+  },
+  {
+   "s": "12282",
+   "o": "12280",
+   "b": 0.16
+  },
+  {
+   "s": "12280",
+   "o": "12290",
+   "b": -0.407
+  },
+  {
+   "s": "12280",
+   "o": "12288",
+   "b": -0.06
+  },
+  {
+   "s": "12280",
+   "o": "12286",
+   "b": 0.08
+  },
+  {
+   "s": "12280",
+   "o": "2698",
+   "b": -0.123
+  },
+  {
+   "s": "12278",
+   "o": "12275",
+   "b": 0.06
+  },
+  {
+   "s": "12275",
+   "o": "12266",
+   "b": 0.119
+  },
+  {
+   "s": "12275",
+   "o": "12268",
+   "b": 0.1
+  },
+  {
+   "s": "12273",
+   "o": "12268",
+   "b": -0.06
+  },
+  {
+   "s": "12271",
+   "o": "12268",
+   "b": -0.04
+  },
+  {
+   "s": "12268",
+   "o": "2698",
+   "b": -0.1
+  },
+  {
+   "s": "12268",
+   "o": "12266",
+   "b": -0.08
+  },
+  {
+   "s": "12264",
+   "o": "2698",
+   "b": -0.06
+  },
+  {
+   "s": "2698",
+   "o": "12256",
+   "b": 0.0
+  },
+  {
+   "s": "2698",
+   "o": "12259",
+   "b": 0.06
+  },
+  {
+   "s": "540",
+   "o": "12259",
+   "b": 0.1
+  },
+  {
+   "s": "540",
+   "o": "12256",
+   "b": 0.02
+  },
+  {
+   "s": "540",
+   "o": "12243",
+   "b": 0.12
+  },
+  {
+   "s": "540",
+   "o": "12251",
+   "b": 0.02
+  },
+  {
+   "s": "576",
+   "o": "5235",
+   "b": -0.228
+  },
+  {
+   "s": "12251",
+   "o": "12256",
+   "b": 0.145
+  },
+  {
+   "s": "5235",
+   "o": "12251",
+   "b": 0.04
+  },
+  {
+   "s": "5235",
+   "o": "5271",
+   "b": -0.02
+  },
+  {
+   "s": "12248",
+   "o": "5271",
+   "b": -0.04
+  },
+  {
+   "s": "5271",
+   "o": "12245",
+   "b": 0.1
+  },
+  {
+   "s": "12243",
+   "o": "12259",
+   "b": -0.111
+  },
+  {
+   "s": "12243",
+   "o": "12245",
+   "b": -0.0
+  },
+  {
+   "s": "12243",
+   "o": "12239",
+   "b": -0.1
+  },
+  {
+   "s": "12241",
+   "o": "12266",
+   "b": -0.16
+  },
+  {
+   "s": "12241",
+   "o": "12239",
+   "b": 0.18
+  },
+  {
+   "s": "12239",
+   "o": "12228",
+   "b": -0.02
+  },
+  {
+   "s": "12237",
+   "o": "12331",
+   "b": -0.02
+  },
+  {
+   "s": "12237",
+   "o": "12229",
+   "b": -0.215
+  },
+  {
+   "s": "12235",
+   "o": "12233",
+   "b": -0.138
+  },
+  {
+   "s": "12233",
+   "o": "12228",
+   "b": -0.08
+  },
+  {
+   "s": "12228",
+   "o": "12231",
+   "b": 0.16
+  },
+  {
+   "s": "12228",
+   "o": "12229",
+   "b": -0.08
+  }
+ ]
+}

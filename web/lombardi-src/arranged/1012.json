@@ -1,0 +1,1316 @@
+{
+ "networkId": "1012",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "245",
+   "name": "Nevio Nessi",
+   "x": 473,
+   "y": 325,
+   "type": "Person",
+   "lines": [
+    "Nevio",
+    "Nessi"
+   ]
+  },
+  {
+   "id": "244",
+   "name": "BNL",
+   "x": 500,
+   "y": 506,
+   "type": "Institution",
+   "lines": [
+    "BNL"
+   ]
+  },
+  {
+   "id": "243",
+   "name": "Giacomo Pedde",
+   "x": 313,
+   "y": 451,
+   "type": "Person",
+   "lines": [
+    "Giacomo",
+    "Pedde"
+   ]
+  },
+  {
+   "id": "242",
+   "name": "Franceso Bignardi",
+   "x": 381,
+   "y": 373,
+   "type": "Person",
+   "lines": [
+    "Franceso",
+    "Bignardi"
+   ]
+  },
+  {
+   "id": "241",
+   "name": "BNL Atlanta",
+   "x": 386,
+   "y": 655,
+   "type": "Institution",
+   "lines": [
+    "BNL",
+    "Atlanta"
+   ]
+  },
+  {
+   "id": "240",
+   "name": "BNL Paris",
+   "x": 750,
+   "y": 577,
+   "type": "Institution",
+   "lines": [
+    "BNL",
+    "Paris"
+   ]
+  },
+  {
+   "id": "239",
+   "name": "Maurizio Peranca",
+   "x": 747,
+   "y": 421,
+   "type": "Person",
+   "lines": [
+    "Maurizio",
+    "Peranca"
+   ]
+  },
+  {
+   "id": "238",
+   "name": "procure office",
+   "x": 980,
+   "y": 770,
+   "type": "Institution",
+   "lines": [
+    "procure",
+    "office"
+   ]
+  },
+  {
+   "id": "237",
+   "name": "Ayatollah Khomeini",
+   "x": 1331,
+   "y": 480,
+   "type": "Person",
+   "lines": [
+    "Ayatollah",
+    "Khomeini"
+   ]
+  },
+  {
+   "id": "236",
+   "name": "Govt Iran",
+   "x": 1197,
+   "y": 590,
+   "type": "Institution",
+   "lines": [
+    "Govt",
+    "Iran"
+   ]
+  },
+  {
+   "id": "235",
+   "name": "BK Markazi",
+   "x": 1132,
+   "y": 674,
+   "type": "Institution",
+   "lines": [
+    "BK",
+    "Markazi"
+   ]
+  },
+  {
+   "id": "234",
+   "name": "BK Melli",
+   "x": 1105,
+   "y": 813,
+   "type": "Institution",
+   "lines": [
+    "BK",
+    "Melli"
+   ]
+  },
+  {
+   "id": "233",
+   "name": "IRISL",
+   "x": 1170,
+   "y": 794,
+   "type": "Institution",
+   "lines": [
+    "IRISL"
+   ]
+  },
+  {
+   "id": "232",
+   "name": "Defex",
+   "x": 1292,
+   "y": 761,
+   "type": "Institution",
+   "lines": [
+    "Defex"
+   ]
+  },
+  {
+   "id": "231",
+   "name": "Luchaire",
+   "x": 1139,
+   "y": 949,
+   "type": "Institution",
+   "lines": [
+    "Luchaire"
+   ]
+  },
+  {
+   "id": "230",
+   "name": "BCI",
+   "x": 1353,
+   "y": 906,
+   "type": "Institution",
+   "lines": [
+    "BCI"
+   ]
+  },
+  {
+   "id": "229",
+   "name": "Daniel Dewaruin",
+   "x": 1153,
+   "y": 1084,
+   "type": "Person",
+   "lines": [
+    "Daniel",
+    "Dewaruin"
+   ]
+  },
+  {
+   "id": "228",
+   "name": "SEA",
+   "x": 1483,
+   "y": 822,
+   "type": "Institution",
+   "lines": [
+    "SEA"
+   ]
+  },
+  {
+   "id": "227",
+   "name": "Junghans",
+   "x": 1566,
+   "y": 676,
+   "type": "Institution",
+   "lines": [
+    "Junghans"
+   ]
+  },
+  {
+   "id": "226",
+   "name": "Defarin",
+   "x": 1661,
+   "y": 775,
+   "type": "Institution",
+   "lines": [
+    "Defarin"
+   ]
+  },
+  {
+   "id": "225",
+   "name": "secr conser",
+   "x": 1633,
+   "y": 913,
+   "type": "Institution",
+   "lines": [
+    "secr",
+    "conser"
+   ]
+  },
+  {
+   "id": "224",
+   "name": "Nicola Dubbini",
+   "x": 1797,
+   "y": 739,
+   "type": "Person",
+   "lines": [
+    "Nicola",
+    "Dubbini"
+   ]
+  },
+  {
+   "id": "223",
+   "name": "Joseph Abello",
+   "x": 1114,
+   "y": 1159,
+   "type": "Person",
+   "lines": [
+    "Joseph",
+    "Abello"
+   ]
+  },
+  {
+   "id": "222",
+   "name": "NCS",
+   "x": 1351,
+   "y": 826,
+   "type": "Institution",
+   "lines": [
+    "NCS"
+   ]
+  },
+  {
+   "id": "221",
+   "name": "Consat",
+   "x": 1354,
+   "y": 1217,
+   "type": "Institution",
+   "lines": [
+    "Consat"
+   ]
+  },
+  {
+   "id": "220",
+   "name": "Mario Appiano",
+   "x": 1554,
+   "y": 1191,
+   "type": "Person",
+   "lines": [
+    "Mario",
+    "Appiano"
+   ]
+  },
+  {
+   "id": "219",
+   "name": "Apremont",
+   "x": 1300,
+   "y": 1392,
+   "type": "Institution",
+   "lines": [
+    "Apremont"
+   ]
+  },
+  {
+   "id": "218",
+   "name": "Erber",
+   "x": 1518,
+   "y": 1308,
+   "type": "Institution",
+   "lines": [
+    "Erber"
+   ]
+  },
+  {
+   "id": "217",
+   "name": "Gea-Remie",
+   "x": 1427,
+   "y": 1380,
+   "type": "Institution",
+   "lines": [
+    "Gea-Remie"
+   ]
+  },
+  {
+   "id": "216",
+   "name": "Bertuido Guaup",
+   "x": 1568,
+   "y": 1443,
+   "type": "Person",
+   "lines": [
+    "Bertuido",
+    "Guaup"
+   ]
+  },
+  {
+   "id": "215",
+   "name": "SPEL",
+   "x": 1343,
+   "y": 1066,
+   "type": "Institution",
+   "lines": [
+    "SPEL"
+   ]
+  },
+  {
+   "id": "214",
+   "name": "Indep",
+   "x": 1401,
+   "y": 983,
+   "type": "Institution",
+   "lines": [
+    "Indep"
+   ]
+  },
+  {
+   "id": "213",
+   "name": "CC",
+   "x": 1251,
+   "y": 1109,
+   "type": "Institution",
+   "lines": [
+    "CC"
+   ]
+  },
+  {
+   "id": "212",
+   "name": "Banque Worms",
+   "x": 1292,
+   "y": 987,
+   "type": "Institution",
+   "lines": [
+    "Banque",
+    "Worms"
+   ]
+  },
+  {
+   "id": "211",
+   "name": "IB",
+   "x": 1181,
+   "y": 1187,
+   "type": "Institution",
+   "lines": [
+    "IB"
+   ]
+  },
+  {
+   "id": "210",
+   "name": "Schmitz",
+   "x": 1022,
+   "y": 532,
+   "type": "Institution",
+   "lines": [
+    "Schmitz"
+   ]
+  },
+  {
+   "id": "209",
+   "name": "Tirreno",
+   "x": 1180,
+   "y": 416,
+   "type": "Institution",
+   "lines": [
+    "Tirreno"
+   ]
+  },
+  {
+   "id": "208",
+   "name": "FDSP",
+   "x": 1103,
+   "y": 367,
+   "type": "Institution",
+   "lines": [
+    "FDSP"
+   ]
+  },
+  {
+   "id": "207",
+   "name": "Karl Schmitz",
+   "x": 1007,
+   "y": 354,
+   "type": "Person",
+   "lines": [
+    "Karl",
+    "Schmitz"
+   ]
+  },
+  {
+   "id": "206",
+   "name": "Eurocartel",
+   "x": 850,
+   "y": 764,
+   "type": "Institution",
+   "lines": [
+    "Eurocartel"
+   ]
+  },
+  {
+   "id": "205",
+   "name": "SNPE",
+   "x": 760,
+   "y": 640,
+   "type": "Institution",
+   "lines": [
+    "SNPE"
+   ]
+  },
+  {
+   "id": "204",
+   "name": "Bofurs Nobel",
+   "x": 854,
+   "y": 589,
+   "type": "Institution",
+   "lines": [
+    "Bofurs",
+    "Nobel"
+   ]
+  },
+  {
+   "id": "203",
+   "name": "NEL",
+   "x": 687,
+   "y": 781,
+   "type": "Institution",
+   "lines": [
+    "NEL"
+   ]
+  },
+  {
+   "id": "202",
+   "name": "ICI Nobel",
+   "x": 657,
+   "y": 623,
+   "type": "Institution",
+   "lines": [
+    "ICI",
+    "Nobel"
+   ]
+  },
+  {
+   "id": "201",
+   "name": "Rio Tinto",
+   "x": 977,
+   "y": 691,
+   "type": "Institution",
+   "lines": [
+    "Rio",
+    "Tinto"
+   ]
+  },
+  {
+   "id": "200",
+   "name": "Brit Steel",
+   "x": 663,
+   "y": 703,
+   "type": "Institution",
+   "lines": [
+    "Brit",
+    "Steel"
+   ]
+  },
+  {
+   "id": "199",
+   "name": "BAR",
+   "x": 949,
+   "y": 613,
+   "type": "Institution",
+   "lines": [
+    "BAR"
+   ]
+  },
+  {
+   "id": "198",
+   "name": "Govt Iraq",
+   "x": 517,
+   "y": 817,
+   "type": "Institution",
+   "lines": [
+    "Govt",
+    "Iraq"
+   ]
+  },
+  {
+   "id": "197",
+   "name": "PRB",
+   "x": 816,
+   "y": 456,
+   "type": "Institution",
+   "lines": [
+    "PRB"
+   ]
+  },
+  {
+   "id": "196",
+   "name": "Muiden Chemie",
+   "x": 773,
+   "y": 864,
+   "type": "Institution",
+   "lines": [
+    "Muiden",
+    "Chemie"
+   ]
+  },
+  {
+   "id": "195",
+   "name": "Allivane",
+   "x": 838,
+   "y": 1014,
+   "type": "Institution",
+   "lines": [
+    "Allivane"
+   ]
+  },
+  {
+   "id": "194",
+   "name": "Klibanski",
+   "x": 845,
+   "y": 118,
+   "type": "Person",
+   "lines": [
+    "Klibanski"
+   ]
+  },
+  {
+   "id": "193",
+   "name": "Gen Banque",
+   "x": 843,
+   "y": 267,
+   "type": "Institution",
+   "lines": [
+    "Gen",
+    "Banque"
+   ]
+  },
+  {
+   "id": "192",
+   "name": "SGZ",
+   "x": 726,
+   "y": 314,
+   "type": "Institution",
+   "lines": [
+    "SGZ"
+   ]
+  },
+  {
+   "id": "191",
+   "name": "Joost de Glaat",
+   "x": 737,
+   "y": 970,
+   "type": "Person",
+   "lines": [
+    "Joost",
+    "de Glaat"
+   ]
+  },
+  {
+   "id": "190",
+   "name": "Rexon",
+   "x": 594,
+   "y": 1094,
+   "type": "Institution",
+   "lines": [
+    "Rexon"
+   ]
+  },
+  {
+   "id": "189",
+   "name": "Lloyds BK",
+   "x": 388,
+   "y": 1005,
+   "type": "Institution",
+   "lines": [
+    "Lloyds",
+    "BK"
+   ]
+  },
+  {
+   "id": "188",
+   "name": "Iraq Govt BK",
+   "x": 354,
+   "y": 877,
+   "type": "Institution",
+   "lines": [
+    "Iraq",
+    "Govt",
+    "BK"
+   ]
+  },
+  {
+   "id": "187",
+   "name": "Gray Kauf",
+   "x": 548,
+   "y": 1317,
+   "type": "Person",
+   "lines": [
+    "Gray",
+    "Kauf"
+   ]
+  },
+  {
+   "id": "186",
+   "name": "Ind Cardoen",
+   "x": 518,
+   "y": 1222,
+   "type": "Institution",
+   "lines": [
+    "Ind",
+    "Cardoen"
+   ]
+  },
+  {
+   "id": "185",
+   "name": "SRC",
+   "x": 520,
+   "y": 1032,
+   "type": "Institution",
+   "lines": [
+    "SRC"
+   ]
+  },
+  {
+   "id": "184",
+   "name": "Carlos Cardoen",
+   "x": 671,
+   "y": 1339,
+   "type": "Person",
+   "lines": [
+    "Carlos",
+    "Cardoen"
+   ]
+  },
+  {
+   "id": "183",
+   "name": "Laqoun Inv",
+   "x": 799,
+   "y": 1236,
+   "type": "Institution",
+   "lines": [
+    "Laqoun",
+    "Inv"
+   ]
+  },
+  {
+   "id": "182",
+   "name": "Ordtec",
+   "x": 425,
+   "y": 1253,
+   "type": "Institution",
+   "lines": [
+    "Ordtec"
+   ]
+  },
+  {
+   "id": "181",
+   "name": "Stuart Blackledge",
+   "x": 343,
+   "y": 1137,
+   "type": "Person",
+   "lines": [
+    "Stuart",
+    "Blackledge"
+   ]
+  },
+  {
+   "id": "180",
+   "name": "Colin Phillips",
+   "x": 203,
+   "y": 1279,
+   "type": "Person",
+   "lines": [
+    "Colin",
+    "Phillips"
+   ]
+  },
+  {
+   "id": "179",
+   "name": "Bryan Mason",
+   "x": 283,
+   "y": 1384,
+   "type": "Person",
+   "lines": [
+    "Bryan",
+    "Mason"
+   ]
+  },
+  {
+   "id": "178",
+   "name": "Max Waterman",
+   "x": 397,
+   "y": 1454,
+   "type": "Person",
+   "lines": [
+    "Max",
+    "Waterman"
+   ]
+  },
+  {
+   "id": "177",
+   "name": "John Grecian",
+   "x": 675,
+   "y": 1202,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Grecian"
+   ]
+  },
+  {
+   "id": "176",
+   "name": "Paul Grecian",
+   "x": 650,
+   "y": 1148,
+   "type": "Person",
+   "lines": [
+    "Paul",
+    "Grecian"
+   ]
+  },
+  {
+   "id": "175",
+   "name": "Gerard Heneghean",
+   "x": 872,
+   "y": 1121,
+   "type": "Person",
+   "lines": [
+    "Gerard",
+    "Heneghean"
+   ]
+  },
+  {
+   "id": "174",
+   "name": "Royal BK Scot",
+   "x": 907,
+   "y": 1273,
+   "type": "Institution",
+   "lines": [
+    "Royal",
+    "BK",
+    "Scot"
+   ]
+  },
+  {
+   "id": "173",
+   "name": "Terry Byrne",
+   "x": 931,
+   "y": 1171,
+   "type": "Person",
+   "lines": [
+    "Terry",
+    "Byrne"
+   ]
+  },
+  {
+   "id": "172",
+   "name": "George Lord Younger",
+   "x": 910,
+   "y": 1419,
+   "type": "Person",
+   "lines": [
+    "George Lord",
+    "Younger"
+   ]
+  },
+  {
+   "id": "171",
+   "name": "Christopher Drogoul",
+   "x": 212,
+   "y": 631,
+   "type": "Person",
+   "lines": [
+    "Christopher",
+    "Drogoul"
+   ]
+  },
+  {
+   "id": "170",
+   "name": "Saddam Hussein",
+   "x": 336,
+   "y": 777,
+   "type": "Person",
+   "lines": [
+    "Saddam",
+    "Hussein"
+   ]
+  },
+  {
+   "id": "169",
+   "name": "Gerry Bull",
+   "x": 296,
+   "y": 1031,
+   "type": "Person",
+   "lines": [
+    "Gerry",
+    "Bull"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "245",
+   "o": "244",
+   "b": -0.206
+  },
+  {
+   "s": "244",
+   "o": "241",
+   "b": 0.0
+  },
+  {
+   "s": "244",
+   "o": "240",
+   "b": 0.06
+  },
+  {
+   "s": "243",
+   "o": "244",
+   "b": 0.02
+  },
+  {
+   "s": "242",
+   "o": "244",
+   "b": 0.04
+  },
+  {
+   "s": "241",
+   "o": "198",
+   "b": -0.018
+  },
+  {
+   "s": "240",
+   "o": "238",
+   "b": 0.02
+  },
+  {
+   "s": "239",
+   "o": "240",
+   "b": 0.08
+  },
+  {
+   "s": "238",
+   "o": "235",
+   "b": 0.04
+  },
+  {
+   "s": "238",
+   "o": "234",
+   "b": 0.02
+  },
+  {
+   "s": "238",
+   "o": "233",
+   "b": -0.0
+  },
+  {
+   "s": "238",
+   "o": "231",
+   "b": -0.1
+  },
+  {
+   "s": "238",
+   "o": "210",
+   "b": -0.06
+  },
+  {
+   "s": "238",
+   "o": "195",
+   "b": 0.08
+  },
+  {
+   "s": "237",
+   "o": "236",
+   "b": 0.1
+  },
+  {
+   "s": "236",
+   "o": "238",
+   "b": 0.613
+  },
+  {
+   "s": "236",
+   "o": "235",
+   "b": 0.0
+  },
+  {
+   "s": "235",
+   "o": "234",
+   "b": -0.02
+  },
+  {
+   "s": "234",
+   "o": "231",
+   "b": 0.063
+  },
+  {
+   "s": "233",
+   "o": "232",
+   "b": -0.142
+  },
+  {
+   "s": "231",
+   "o": "232",
+   "b": 0.02
+  },
+  {
+   "s": "231",
+   "o": "233",
+   "b": -0.283
+  },
+  {
+   "s": "231",
+   "o": "228",
+   "b": -0.02
+  },
+  {
+   "s": "231",
+   "o": "221",
+   "b": -0.08
+  },
+  {
+   "s": "231",
+   "o": "215",
+   "b": 0.04
+  },
+  {
+   "s": "231",
+   "o": "214",
+   "b": 0.0
+  },
+  {
+   "s": "231",
+   "o": "206",
+   "b": 0.08
+  },
+  {
+   "s": "231",
+   "o": "195",
+   "b": -0.22
+  },
+  {
+   "s": "230",
+   "o": "231",
+   "b": 0.027
+  },
+  {
+   "s": "229",
+   "o": "231",
+   "b": -0.1
+  },
+  {
+   "s": "228",
+   "o": "227",
+   "b": -0.12
+  },
+  {
+   "s": "228",
+   "o": "226",
+   "b": -0.04
+  },
+  {
+   "s": "228",
+   "o": "225",
+   "b": 0.1
+  },
+  {
+   "s": "224",
+   "o": "226",
+   "b": 0.12
+  },
+  {
+   "s": "223",
+   "o": "231",
+   "b": 0.06
+  },
+  {
+   "s": "222",
+   "o": "231",
+   "b": -0.08
+  },
+  {
+   "s": "221",
+   "o": "219",
+   "b": 0.02
+  },
+  {
+   "s": "221",
+   "o": "218",
+   "b": -0.0
+  },
+  {
+   "s": "221",
+   "o": "217",
+   "b": 0.04
+  },
+  {
+   "s": "220",
+   "o": "221",
+   "b": 0.08
+  },
+  {
+   "s": "216",
+   "o": "218",
+   "b": -0.06
+  },
+  {
+   "s": "216",
+   "o": "217",
+   "b": 0.114
+  },
+  {
+   "s": "215",
+   "o": "214",
+   "b": -0.04
+  },
+  {
+   "s": "213",
+   "o": "231",
+   "b": -0.06
+  },
+  {
+   "s": "212",
+   "o": "231",
+   "b": 0.04
+  },
+  {
+   "s": "211",
+   "o": "231",
+   "b": -0.14
+  },
+  {
+   "s": "210",
+   "o": "209",
+   "b": -0.121
+  },
+  {
+   "s": "210",
+   "o": "208",
+   "b": -0.08
+  },
+  {
+   "s": "210",
+   "o": "206",
+   "b": -0.16
+  },
+  {
+   "s": "207",
+   "o": "210",
+   "b": 0.06
+  },
+  {
+   "s": "205",
+   "o": "206",
+   "b": -0.1
+  },
+  {
+   "s": "204",
+   "o": "206",
+   "b": -0.1
+  },
+  {
+   "s": "203",
+   "o": "206",
+   "b": 0.02
+  },
+  {
+   "s": "202",
+   "o": "206",
+   "b": -0.0
+  },
+  {
+   "s": "201",
+   "o": "206",
+   "b": -0.089
+  },
+  {
+   "s": "200",
+   "o": "206",
+   "b": 0.0
+  },
+  {
+   "s": "199",
+   "o": "206",
+   "b": 0.12
+  },
+  {
+   "s": "198",
+   "o": "206",
+   "b": 0.02
+  },
+  {
+   "s": "198",
+   "o": "188",
+   "b": 0.14
+  },
+  {
+   "s": "197",
+   "o": "206",
+   "b": -0.02
+  },
+  {
+   "s": "196",
+   "o": "206",
+   "b": -0.08
+  },
+  {
+   "s": "195",
+   "o": "206",
+   "b": 0.06
+  },
+  {
+   "s": "194",
+   "o": "193",
+   "b": -0.18
+  },
+  {
+   "s": "193",
+   "o": "197",
+   "b": -0.14
+  },
+  {
+   "s": "192",
+   "o": "193",
+   "b": -0.1
+  },
+  {
+   "s": "192",
+   "o": "197",
+   "b": -0.369
+  },
+  {
+   "s": "191",
+   "o": "196",
+   "b": -0.164
+  },
+  {
+   "s": "191",
+   "o": "195",
+   "b": 0.185
+  },
+  {
+   "s": "190",
+   "o": "195",
+   "b": -0.04
+  },
+  {
+   "s": "189",
+   "o": "190",
+   "b": 0.06
+  },
+  {
+   "s": "188",
+   "o": "189",
+   "b": 0.06
+  },
+  {
+   "s": "187",
+   "o": "190",
+   "b": 0.02
+  },
+  {
+   "s": "186",
+   "o": "190",
+   "b": 0.227
+  },
+  {
+   "s": "185",
+   "o": "190",
+   "b": 0.04
+  },
+  {
+   "s": "185",
+   "o": "186",
+   "b": 0.02
+  },
+  {
+   "s": "185",
+   "o": "198",
+   "b": -0.08
+  },
+  {
+   "s": "185",
+   "o": "195",
+   "b": 0.12
+  },
+  {
+   "s": "185",
+   "o": "182",
+   "b": 0.04
+  },
+  {
+   "s": "184",
+   "o": "186",
+   "b": -0.054
+  },
+  {
+   "s": "184",
+   "o": "183",
+   "b": -0.0
+  },
+  {
+   "s": "183",
+   "o": "195",
+   "b": -0.0
+  },
+  {
+   "s": "181",
+   "o": "185",
+   "b": 0.001
+  },
+  {
+   "s": "181",
+   "o": "182",
+   "b": 0.1
+  },
+  {
+   "s": "180",
+   "o": "182",
+   "b": 0.04
+  },
+  {
+   "s": "179",
+   "o": "182",
+   "b": -0.06
+  },
+  {
+   "s": "178",
+   "o": "182",
+   "b": -0.06
+  },
+  {
+   "s": "177",
+   "o": "182",
+   "b": 0.1
+  },
+  {
+   "s": "177",
+   "o": "195",
+   "b": 0.0
+  },
+  {
+   "s": "176",
+   "o": "182",
+   "b": 0.248
+  },
+  {
+   "s": "176",
+   "o": "195",
+   "b": 0.16
+  },
+  {
+   "s": "175",
+   "o": "195",
+   "b": 0.08
+  },
+  {
+   "s": "174",
+   "o": "195",
+   "b": 0.12
+  },
+  {
+   "s": "173",
+   "o": "195",
+   "b": -0.0
+  },
+  {
+   "s": "172",
+   "o": "174",
+   "b": 0.12
+  },
+  {
+   "s": "171",
+   "o": "241",
+   "b": 0.04
+  },
+  {
+   "s": "170",
+   "o": "198",
+   "b": 0.16
+  },
+  {
+   "s": "169",
+   "o": "185",
+   "b": 0.02
+  }
+ ]
+}

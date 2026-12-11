@@ -1,0 +1,319 @@
+{
+ "networkId": "1042",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "14427",
+   "name": "Botlers Bank",
+   "x": 338,
+   "y": 136,
+   "type": "Institution",
+   "lines": [
+    "Botlers",
+    "Bank"
+   ]
+  },
+  {
+   "id": "14425",
+   "name": "Bahamas Common",
+   "x": 420,
+   "y": 344,
+   "type": "Institution",
+   "lines": [
+    "Bahamas",
+    "Common"
+   ]
+  },
+  {
+   "id": "14423",
+   "name": "Resorts Bahamas properties",
+   "x": 348,
+   "y": 942,
+   "type": "Institution",
+   "lines": [
+    "Resorts",
+    "Bahamas",
+    "properties"
+   ]
+  },
+  {
+   "id": "5772",
+   "name": "Nixon",
+   "x": 1651,
+   "y": 954,
+   "type": "Person",
+   "lines": [
+    "Nixon"
+   ]
+  },
+  {
+   "id": "14420",
+   "name": "Ehrlichman",
+   "x": 1850,
+   "y": 976,
+   "type": "Person",
+   "lines": [
+    "Ehrlichman"
+   ]
+  },
+  {
+   "id": "14418",
+   "name": "DD Nixon",
+   "x": 1433,
+   "y": 919,
+   "type": "Person",
+   "lines": [
+    "DD",
+    "Nixon"
+   ]
+  },
+  {
+   "id": "14416",
+   "name": "IOS Switz",
+   "x": 1212,
+   "y": 859,
+   "type": "Institution",
+   "lines": [
+    "IOS",
+    "Switz"
+   ]
+  },
+  {
+   "id": "6628",
+   "name": "ODB",
+   "x": 1099,
+   "y": 501,
+   "type": "Institution",
+   "lines": [
+    "ODB"
+   ]
+  },
+  {
+   "id": "6627",
+   "name": "IOS",
+   "x": 980,
+   "y": 730,
+   "type": "Institution",
+   "lines": [
+    "IOS"
+   ]
+  },
+  {
+   "id": "14412",
+   "name": "Electronic Speeding",
+   "x": 190,
+   "y": 636,
+   "type": "Institution",
+   "lines": [
+    "Electronic",
+    "Speeding"
+   ]
+  },
+  {
+   "id": "14410",
+   "name": "Casey",
+   "x": 736,
+   "y": 570,
+   "type": "Person",
+   "lines": [
+    "Casey"
+   ]
+  },
+  {
+   "id": "14408",
+   "name": "Multiponics 68",
+   "x": 645,
+   "y": 1086,
+   "type": "Institution",
+   "lines": [
+    "Multiponics",
+    "68"
+   ]
+  },
+  {
+   "id": "14406",
+   "name": "special prods",
+   "x": 644,
+   "y": 419,
+   "type": "Institution",
+   "lines": [
+    "special",
+    "prods"
+   ]
+  },
+  {
+   "id": "14404",
+   "name": "Lowden",
+   "x": 759,
+   "y": 965,
+   "type": "Person",
+   "lines": [
+    "Lowden"
+   ]
+  },
+  {
+   "id": "14402",
+   "name": "Silber",
+   "x": 344,
+   "y": 545,
+   "type": "Person",
+   "lines": [
+    "Silber"
+   ]
+  },
+  {
+   "id": "14400",
+   "name": "Moeller",
+   "x": 189,
+   "y": 823,
+   "type": "Person",
+   "lines": [
+    "Moeller"
+   ]
+  },
+  {
+   "id": "14398",
+   "name": "Connecting line",
+   "x": 543,
+   "y": 761,
+   "type": "Institution",
+   "lines": [
+    "Connecting",
+    "line"
+   ]
+  },
+  {
+   "id": "14396",
+   "name": "Cryoq",
+   "x": 426,
+   "y": 1435,
+   "type": "Institution",
+   "lines": [
+    "Cryoq"
+   ]
+  },
+  {
+   "id": "14394",
+   "name": "ICC (2)",
+   "x": 374,
+   "y": 1188,
+   "type": "Institution",
+   "lines": [
+    "ICC",
+    "(2)"
+   ]
+  },
+  {
+   "id": "5760",
+   "name": "ICC",
+   "x": 150,
+   "y": 1296,
+   "type": "Institution",
+   "lines": [
+    "ICC"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "14425",
+   "o": "14427",
+   "b": -0.28
+  },
+  {
+   "s": "14425",
+   "o": "14398",
+   "b": 0.06
+  },
+  {
+   "s": "14423",
+   "o": "14398",
+   "b": -0.1
+  },
+  {
+   "s": "14420",
+   "o": "5772",
+   "b": -0.121
+  },
+  {
+   "s": "14418",
+   "o": "5772",
+   "b": 0.06
+  },
+  {
+   "s": "14418",
+   "o": "14416",
+   "b": -0.02
+  },
+  {
+   "s": "6627",
+   "o": "14416",
+   "b": -0.12
+  },
+  {
+   "s": "6627",
+   "o": "6628",
+   "b": 0.02
+  },
+  {
+   "s": "6627",
+   "o": "14398",
+   "b": -0.1
+  },
+  {
+   "s": "14412",
+   "o": "14398",
+   "b": 0.157
+  },
+  {
+   "s": "14410",
+   "o": "14398",
+   "b": -0.02
+  },
+  {
+   "s": "14408",
+   "o": "14398",
+   "b": 0.182
+  },
+  {
+   "s": "14406",
+   "o": "14398",
+   "b": -0.08
+  },
+  {
+   "s": "14404",
+   "o": "14398",
+   "b": 0.0
+  },
+  {
+   "s": "14402",
+   "o": "14398",
+   "b": 0.04
+  },
+  {
+   "s": "14400",
+   "o": "14398",
+   "b": 0.0
+  },
+  {
+   "s": "14396",
+   "o": "14394",
+   "b": -0.04
+  },
+  {
+   "s": "14394",
+   "o": "14398",
+   "b": 0.08
+  },
+  {
+   "s": "5760",
+   "o": "14394",
+   "b": -0.04
+  }
+ ]
+}

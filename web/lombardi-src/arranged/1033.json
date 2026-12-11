@@ -1,0 +1,692 @@
+{
+ "networkId": "1033",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "540",
+   "name": "Farhad Azima",
+   "x": 1557,
+   "y": 1130,
+   "type": "Person",
+   "lines": [
+    "Farhad",
+    "Azima"
+   ]
+  },
+  {
+   "id": "542",
+   "name": "Global Int'l Air",
+   "x": 1463,
+   "y": 973,
+   "type": "Institution",
+   "lines": [
+    "Global",
+    "Int'l",
+    "Air"
+   ]
+  },
+  {
+   "id": "13753",
+   "name": "Ralf Grange",
+   "x": 1693,
+   "y": 918,
+   "type": "Person",
+   "lines": [
+    "Ralf",
+    "Grange"
+   ]
+  },
+  {
+   "id": "13750",
+   "name": "Air Freight Int'l",
+   "x": 1555,
+   "y": 800,
+   "type": "Institution",
+   "lines": [
+    "Air",
+    "Freight",
+    "Int'l"
+   ]
+  },
+  {
+   "id": "13748",
+   "name": "Hobelman",
+   "x": 1522,
+   "y": 883,
+   "type": "Person",
+   "lines": [
+    "Hobelman"
+   ]
+  },
+  {
+   "id": "13745",
+   "name": "Bro-in-law",
+   "x": 1364,
+   "y": 237,
+   "type": "Person",
+   "lines": [
+    "Bro-in-law"
+   ]
+  },
+  {
+   "id": "13741",
+   "name": "Tersam",
+   "x": 1319,
+   "y": 414,
+   "type": "Institution",
+   "lines": [
+    "Tersam"
+   ]
+  },
+  {
+   "id": "13739",
+   "name": "Hussein Salem",
+   "x": 1241,
+   "y": 486,
+   "type": "Person",
+   "lines": [
+    "Hussein",
+    "Salem"
+   ]
+  },
+  {
+   "id": "13734",
+   "name": "Arcadia Ltd",
+   "x": 1045,
+   "y": 1246,
+   "type": "Institution",
+   "lines": [
+    "Arcadia",
+    "Ltd"
+   ]
+  },
+  {
+   "id": "13733",
+   "name": "Saudi investors",
+   "x": 1028,
+   "y": 1406,
+   "type": "Institution",
+   "lines": [
+    "Saudi",
+    "investors"
+   ]
+  },
+  {
+   "id": "13730",
+   "name": "Gen J.J. Cappucci",
+   "x": 1850,
+   "y": 443,
+   "type": "Person",
+   "lines": [
+    "Gen J.J.",
+    "Cappucci"
+   ]
+  },
+  {
+   "id": "13728",
+   "name": "Capp Assocs",
+   "x": 1694,
+   "y": 417,
+   "type": "Institution",
+   "lines": [
+    "Capp",
+    "Assocs"
+   ]
+  },
+  {
+   "id": "13727",
+   "name": "Edwin Wilson",
+   "x": 1757,
+   "y": 251,
+   "type": "Person",
+   "lines": [
+    "Edwin",
+    "Wilson"
+   ]
+  },
+  {
+   "id": "13725",
+   "name": "Hosni Mubarak",
+   "x": 1490,
+   "y": 295,
+   "type": "Person",
+   "lines": [
+    "Hosni",
+    "Mubarak"
+   ]
+  },
+  {
+   "id": "13723",
+   "name": "Egypt def min",
+   "x": 1506,
+   "y": 499,
+   "type": "Institution",
+   "lines": [
+    "Egypt",
+    "def",
+    "min"
+   ]
+  },
+  {
+   "id": "13722",
+   "name": "Gen Abu Ghazala",
+   "x": 1494,
+   "y": 666,
+   "type": "Person",
+   "lines": [
+    "Gen Abu",
+    "Ghazala"
+   ]
+  },
+  {
+   "id": "13720",
+   "name": "Def sec Ass't Admin",
+   "x": 1348,
+   "y": 831,
+   "type": "Institution",
+   "lines": [
+    "Def",
+    "sec",
+    "Ass't",
+    "Admin"
+   ]
+  },
+  {
+   "id": "13718",
+   "name": "Erich von Marbod",
+   "x": 1219,
+   "y": 992,
+   "type": "Person",
+   "lines": [
+    "Erich",
+    "von Marbod"
+   ]
+  },
+  {
+   "id": "553",
+   "name": "Gen Richard Secord",
+   "x": 939,
+   "y": 1162,
+   "type": "Person",
+   "lines": [
+    "Gen Richard",
+    "Secord"
+   ]
+  },
+  {
+   "id": "13713",
+   "name": "Bobby Ross",
+   "x": 500,
+   "y": 713,
+   "type": "Person",
+   "lines": [
+    "Bobby",
+    "Ross"
+   ]
+  },
+  {
+   "id": "13711",
+   "name": "Charles Haynes",
+   "x": 596,
+   "y": 479,
+   "type": "Person",
+   "lines": [
+    "Charles",
+    "Haynes"
+   ]
+  },
+  {
+   "id": "13709",
+   "name": "Comm Heli",
+   "x": 453,
+   "y": 552,
+   "type": "Institution",
+   "lines": [
+    "Comm",
+    "Heli"
+   ]
+  },
+  {
+   "id": "13707",
+   "name": "Ricardo Moratoya",
+   "x": 359,
+   "y": 165,
+   "type": "Person",
+   "lines": [
+    "Ricardo",
+    "Moratoya"
+   ]
+  },
+  {
+   "id": "13705",
+   "name": "Bossier City B&T",
+   "x": 277,
+   "y": 662,
+   "type": "Institution",
+   "lines": [
+    "Bossier",
+    "City",
+    "B&T"
+   ]
+  },
+  {
+   "id": "1675",
+   "name": "Herman Beebe",
+   "x": 150,
+   "y": 727,
+   "type": "Person",
+   "lines": [
+    "Herman",
+    "Beebe"
+   ]
+  },
+  {
+   "id": "13703",
+   "name": "Heli Guat",
+   "x": 365,
+   "y": 342,
+   "type": "Institution",
+   "lines": [
+    "Heli",
+    "Guat"
+   ]
+  },
+  {
+   "id": "13702",
+   "name": "Carl Jenkins",
+   "x": 214,
+   "y": 302,
+   "type": "Person",
+   "lines": [
+    "Carl",
+    "Jenkins"
+   ]
+  },
+  {
+   "id": "550",
+   "name": "EATSCO",
+   "x": 1318,
+   "y": 692,
+   "type": "Institution",
+   "lines": [
+    "EATSCO"
+   ]
+  },
+  {
+   "id": "552",
+   "name": "SSI",
+   "x": 1162,
+   "y": 833,
+   "type": "Institution",
+   "lines": [
+    "SSI"
+   ]
+  },
+  {
+   "id": "13690",
+   "name": "Int'l Research & Trade",
+   "x": 1023,
+   "y": 998,
+   "type": "Institution",
+   "lines": [
+    "Int'l",
+    "Research &",
+    "Trade"
+   ]
+  },
+  {
+   "id": "554",
+   "name": "Ted Shackley",
+   "x": 1058,
+   "y": 799,
+   "type": "Person",
+   "lines": [
+    "Ted",
+    "Shackley"
+   ]
+  },
+  {
+   "id": "13687",
+   "name": "API Oil",
+   "x": 651,
+   "y": 652,
+   "type": "Institution",
+   "lines": [
+    "API",
+    "Oil"
+   ]
+  },
+  {
+   "id": "13685",
+   "name": "Thomas Clines",
+   "x": 1068,
+   "y": 676,
+   "type": "Person",
+   "lines": [
+    "Thomas",
+    "Clines"
+   ]
+  },
+  {
+   "id": "13683",
+   "name": "Ricard Chavez",
+   "x": 837,
+   "y": 610,
+   "type": "Person",
+   "lines": [
+    "Ricard",
+    "Chavez"
+   ]
+  },
+  {
+   "id": "13681",
+   "name": "Rafael \"Chi Chi\" Quintero",
+   "x": 737,
+   "y": 887,
+   "type": "Person",
+   "lines": [
+    "Rafael \"Chi Chi\"",
+    "Quintero"
+   ]
+  },
+  {
+   "id": "13679",
+   "name": "API Dist",
+   "x": 861,
+   "y": 802,
+   "type": "Institution",
+   "lines": [
+    "API",
+    "Dist"
+   ]
+  },
+  {
+   "id": "13677",
+   "name": "Pemex",
+   "x": 733,
+   "y": 1026,
+   "type": "Institution",
+   "lines": [
+    "Pemex"
+   ]
+  },
+  {
+   "id": "13676",
+   "name": "Jorge Diaz Serrano",
+   "x": 646,
+   "y": 1159,
+   "type": "Person",
+   "lines": [
+    "Jorge Diaz",
+    "Serrano"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "540",
+   "o": "542",
+   "b": -0.16
+  },
+  {
+   "s": "13753",
+   "o": "13748",
+   "b": -0.121
+  },
+  {
+   "s": "13753",
+   "o": "13750",
+   "b": 0.02
+  },
+  {
+   "s": "13750",
+   "o": "542",
+   "b": 0.12
+  },
+  {
+   "s": "13748",
+   "o": "13750",
+   "b": -0.06
+  },
+  {
+   "s": "13745",
+   "o": "13741",
+   "b": -0.06
+  },
+  {
+   "s": "13741",
+   "o": "550",
+   "b": 0.101
+  },
+  {
+   "s": "13739",
+   "o": "13741",
+   "b": -0.08
+  },
+  {
+   "s": "13739",
+   "o": "550",
+   "b": 0.18
+  },
+  {
+   "s": "13734",
+   "o": "13690",
+   "b": 0.0
+  },
+  {
+   "s": "13733",
+   "o": "13734",
+   "b": 0.205
+  },
+  {
+   "s": "13730",
+   "o": "13728",
+   "b": -0.12
+  },
+  {
+   "s": "13727",
+   "o": "13728",
+   "b": 0.02
+  },
+  {
+   "s": "13725",
+   "o": "13745",
+   "b": -0.06
+  },
+  {
+   "s": "13725",
+   "o": "13723",
+   "b": 0.04
+  },
+  {
+   "s": "13723",
+   "o": "550",
+   "b": -0.08
+  },
+  {
+   "s": "13723",
+   "o": "13728",
+   "b": 0.224
+  },
+  {
+   "s": "13722",
+   "o": "13723",
+   "b": 0.04
+  },
+  {
+   "s": "13720",
+   "o": "550",
+   "b": -0.06
+  },
+  {
+   "s": "13720",
+   "o": "13722",
+   "b": -0.0
+  },
+  {
+   "s": "13718",
+   "o": "13720",
+   "b": -0.12
+  },
+  {
+   "s": "13718",
+   "o": "13690",
+   "b": 0.1
+  },
+  {
+   "s": "553",
+   "o": "13690",
+   "b": -0.1
+  },
+  {
+   "s": "13713",
+   "o": "13687",
+   "b": -0.0
+  },
+  {
+   "s": "13713",
+   "o": "13709",
+   "b": -0.02
+  },
+  {
+   "s": "13711",
+   "o": "13709",
+   "b": 0.06
+  },
+  {
+   "s": "13709",
+   "o": "13687",
+   "b": -0.04
+  },
+  {
+   "s": "13707",
+   "o": "13703",
+   "b": 0.1
+  },
+  {
+   "s": "13705",
+   "o": "13709",
+   "b": -0.04
+  },
+  {
+   "s": "1675",
+   "o": "13705",
+   "b": 0.04
+  },
+  {
+   "s": "13703",
+   "o": "13709",
+   "b": -0.14
+  },
+  {
+   "s": "13702",
+   "o": "13703",
+   "b": -0.0
+  },
+  {
+   "s": "13711",
+   "o": "13687",
+   "b": 0.1
+  },
+  {
+   "s": "550",
+   "o": "542",
+   "b": 0.08
+  },
+  {
+   "s": "550",
+   "o": "13750",
+   "b": -0.06
+  },
+  {
+   "s": "550",
+   "o": "13748",
+   "b": 0.061
+  },
+  {
+   "s": "552",
+   "o": "554",
+   "b": -0.02
+  },
+  {
+   "s": "552",
+   "o": "550",
+   "b": -0.02
+  },
+  {
+   "s": "13690",
+   "o": "552",
+   "b": 0.08
+  },
+  {
+   "s": "13690",
+   "o": "13679",
+   "b": -0.089
+  },
+  {
+   "s": "554",
+   "o": "550",
+   "b": -0.14
+  },
+  {
+   "s": "554",
+   "o": "13690",
+   "b": 0.0
+  },
+  {
+   "s": "554",
+   "o": "13679",
+   "b": 0.0
+  },
+  {
+   "s": "13685",
+   "o": "550",
+   "b": 0.02
+  },
+  {
+   "s": "13685",
+   "o": "552",
+   "b": 0.267
+  },
+  {
+   "s": "13685",
+   "o": "13679",
+   "b": -0.16
+  },
+  {
+   "s": "13685",
+   "o": "13679",
+   "b": 0.04
+  },
+  {
+   "s": "13683",
+   "o": "13679",
+   "b": -0.452
+  },
+  {
+   "s": "13681",
+   "o": "13679",
+   "b": -0.01
+  },
+  {
+   "s": "13679",
+   "o": "13687",
+   "b": -0.02
+  },
+  {
+   "s": "13677",
+   "o": "13679",
+   "b": 0.038
+  },
+  {
+   "s": "13676",
+   "o": "13677",
+   "b": 0.08
+  }
+ ]
+}

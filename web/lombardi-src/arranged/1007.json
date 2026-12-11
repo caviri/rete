@@ -1,0 +1,895 @@
+{
+ "networkId": "1007",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "578",
+   "name": "IMTC",
+   "x": 1796,
+   "y": 1454,
+   "type": "Institution",
+   "lines": [
+    "IMTC"
+   ]
+  },
+  {
+   "id": "577",
+   "name": "Steve Samos",
+   "x": 1697,
+   "y": 1351,
+   "type": "Person",
+   "lines": [
+    "Steve",
+    "Samos"
+   ]
+  },
+  {
+   "id": "576",
+   "name": "Mario Renda",
+   "x": 1229,
+   "y": 1018,
+   "type": "Person",
+   "lines": [
+    "Mario",
+    "Renda"
+   ]
+  },
+  {
+   "id": "575",
+   "name": "Cent Nat Bk",
+   "x": 1463,
+   "y": 1082,
+   "type": "Institution",
+   "lines": [
+    "Cent",
+    "Nat",
+    "Bk"
+   ]
+  },
+  {
+   "id": "574",
+   "name": "Arab Int'l Bk",
+   "x": 1039,
+   "y": 981,
+   "type": "Institution",
+   "lines": [
+    "Arab",
+    "Int'l",
+    "Bk"
+   ]
+  },
+  {
+   "id": "573",
+   "name": "Comm Credit Corp",
+   "x": 872,
+   "y": 976,
+   "type": "Institution",
+   "lines": [
+    "Comm",
+    "Credit",
+    "Corp"
+   ]
+  },
+  {
+   "id": "572",
+   "name": "Peter Wright",
+   "x": 1449,
+   "y": 573,
+   "type": "Person",
+   "lines": [
+    "Peter",
+    "Wright"
+   ]
+  },
+  {
+   "id": "571",
+   "name": "1st United Fund",
+   "x": 1330,
+   "y": 875,
+   "type": "Institution",
+   "lines": [
+    "1st",
+    "United",
+    "Fund"
+   ]
+  },
+  {
+   "id": "570",
+   "name": "Ruben Marquez",
+   "x": 1150,
+   "y": 1121,
+   "type": "Person",
+   "lines": [
+    "Ruben",
+    "Marquez"
+   ]
+  },
+  {
+   "id": "569",
+   "name": "Coronado S&L",
+   "x": 1188,
+   "y": 912,
+   "type": "Institution",
+   "lines": [
+    "Coronado",
+    "S&L"
+   ]
+  },
+  {
+   "id": "568",
+   "name": "Sherbrook",
+   "x": 1403,
+   "y": 1000,
+   "type": "Institution",
+   "lines": [
+    "Sherbrook"
+   ]
+  },
+  {
+   "id": "567",
+   "name": "Houston Holding",
+   "x": 1611,
+   "y": 1202,
+   "type": "Institution",
+   "lines": [
+    "Houston",
+    "Holding"
+   ]
+  },
+  {
+   "id": "566",
+   "name": "Lawrence Iorizzo",
+   "x": 1754,
+   "y": 1098,
+   "type": "Person",
+   "lines": [
+    "Lawrence",
+    "Iorizzo"
+   ]
+  },
+  {
+   "id": "565",
+   "name": "Leslie Winkler",
+   "x": 1650,
+   "y": 976,
+   "type": "Person",
+   "lines": [
+    "Leslie",
+    "Winkler"
+   ]
+  },
+  {
+   "id": "564",
+   "name": "Franklin Winkler",
+   "x": 1670,
+   "y": 700,
+   "type": "Person",
+   "lines": [
+    "Franklin",
+    "Winkler"
+   ]
+  },
+  {
+   "id": "563",
+   "name": "Sam Daily",
+   "x": 1716,
+   "y": 775,
+   "type": "Person",
+   "lines": [
+    "Sam",
+    "Daily"
+   ]
+  },
+  {
+   "id": "562",
+   "name": "Fred Figge",
+   "x": 1659,
+   "y": 854,
+   "type": "Person",
+   "lines": [
+    "Fred",
+    "Figge"
+   ]
+  },
+  {
+   "id": "561",
+   "name": "Haiku Holding",
+   "x": 1469,
+   "y": 813,
+   "type": "Institution",
+   "lines": [
+    "Haiku",
+    "Holding"
+   ]
+  },
+  {
+   "id": "560",
+   "name": "Owen Cudney",
+   "x": 1372,
+   "y": 634,
+   "type": "Person",
+   "lines": [
+    "Owen",
+    "Cudney"
+   ]
+  },
+  {
+   "id": "559",
+   "name": "Samuel Doe",
+   "x": 884,
+   "y": 637,
+   "type": "Person",
+   "lines": [
+    "Samuel",
+    "Doe"
+   ]
+  },
+  {
+   "id": "558",
+   "name": "Tony Russo",
+   "x": 1050,
+   "y": 621,
+   "type": "Person",
+   "lines": [
+    "Tony",
+    "Russo"
+   ]
+  },
+  {
+   "id": "557",
+   "name": "William Lemaster",
+   "x": 1107,
+   "y": 699,
+   "type": "Person",
+   "lines": [
+    "William",
+    "Lemaster"
+   ]
+  },
+  {
+   "id": "556",
+   "name": "Ed Wilson",
+   "x": 204,
+   "y": 1241,
+   "type": "Person",
+   "lines": [
+    "Ed",
+    "Wilson"
+   ]
+  },
+  {
+   "id": "555",
+   "name": "Arcadia",
+   "x": 326,
+   "y": 1162,
+   "type": "Institution",
+   "lines": [
+    "Arcadia"
+   ]
+  },
+  {
+   "id": "554",
+   "name": "Ted Shackley",
+   "x": 282,
+   "y": 972,
+   "type": "Person",
+   "lines": [
+    "Ted",
+    "Shackley"
+   ]
+  },
+  {
+   "id": "553",
+   "name": "Gen Richard Secord",
+   "x": 509,
+   "y": 1243,
+   "type": "Person",
+   "lines": [
+    "Gen Richard",
+    "Secord"
+   ]
+  },
+  {
+   "id": "552",
+   "name": "SSI",
+   "x": 487,
+   "y": 1055,
+   "type": "Institution",
+   "lines": [
+    "SSI"
+   ]
+  },
+  {
+   "id": "551",
+   "name": "Tom Clines",
+   "x": 500,
+   "y": 912,
+   "type": "Person",
+   "lines": [
+    "Tom",
+    "Clines"
+   ]
+  },
+  {
+   "id": "550",
+   "name": "EATSCO",
+   "x": 667,
+   "y": 925,
+   "type": "Institution",
+   "lines": [
+    "EATSCO"
+   ]
+  },
+  {
+   "id": "549",
+   "name": "Evergreen Air",
+   "x": 716,
+   "y": 757,
+   "type": "Institution",
+   "lines": [
+    "Evergreen",
+    "Air"
+   ]
+  },
+  {
+   "id": "548",
+   "name": "So Air Trans",
+   "x": 812,
+   "y": 886,
+   "type": "Institution",
+   "lines": [
+    "So",
+    "Air",
+    "Trans"
+   ]
+  },
+  {
+   "id": "547",
+   "name": "Iran Contra ops",
+   "x": 455,
+   "y": 303,
+   "type": "Institution",
+   "lines": [
+    "Iran",
+    "Contra",
+    "ops"
+   ]
+  },
+  {
+   "id": "546",
+   "name": "Race Aviation",
+   "x": 582,
+   "y": 406,
+   "type": "Institution",
+   "lines": [
+    "Race",
+    "Aviation"
+   ]
+  },
+  {
+   "id": "545",
+   "name": "Global HK",
+   "x": 705,
+   "y": 604,
+   "type": "Institution",
+   "lines": [
+    "Global",
+    "HK"
+   ]
+  },
+  {
+   "id": "544",
+   "name": "Fariborz Azima",
+   "x": 756,
+   "y": 532,
+   "type": "Person",
+   "lines": [
+    "Fariborz",
+    "Azima"
+   ]
+  },
+  {
+   "id": "543",
+   "name": "Farzin Azima",
+   "x": 749,
+   "y": 420,
+   "type": "Person",
+   "lines": [
+    "Farzin",
+    "Azima"
+   ]
+  },
+  {
+   "id": "542",
+   "name": "Global Int'l Air",
+   "x": 938,
+   "y": 760,
+   "type": "Institution",
+   "lines": [
+    "Global",
+    "Int'l",
+    "Air"
+   ]
+  },
+  {
+   "id": "541",
+   "name": "Capitol Air",
+   "x": 902,
+   "y": 320,
+   "type": "Institution",
+   "lines": [
+    "Capitol",
+    "Air"
+   ]
+  },
+  {
+   "id": "540",
+   "name": "Farhad Azima",
+   "x": 957,
+   "y": 505,
+   "type": "Person",
+   "lines": [
+    "Farhad",
+    "Azima"
+   ]
+  },
+  {
+   "id": "539",
+   "name": "Carl Caruso",
+   "x": 1390,
+   "y": 472,
+   "type": "Person",
+   "lines": [
+    "Carl",
+    "Caruso"
+   ]
+  },
+  {
+   "id": "538",
+   "name": "Trop. Vegas",
+   "x": 1691,
+   "y": 393,
+   "type": "Institution",
+   "lines": [
+    "Trop.",
+    "Vegas"
+   ]
+  },
+  {
+   "id": "537",
+   "name": "Carmen Civella",
+   "x": 1532,
+   "y": 476,
+   "type": "Person",
+   "lines": [
+    "Carmen",
+    "Civella"
+   ]
+  },
+  {
+   "id": "536",
+   "name": "Gas Co.",
+   "x": 1403,
+   "y": 371,
+   "type": "Institution",
+   "lines": [
+    "Gas Co."
+   ]
+  },
+  {
+   "id": "535",
+   "name": "Jay Finn",
+   "x": 1519,
+   "y": 233,
+   "type": "Person",
+   "lines": [
+    "Jay",
+    "Finn"
+   ]
+  },
+  {
+   "id": "534",
+   "name": "Indian Springs St Bk",
+   "x": 1243,
+   "y": 587,
+   "type": "Institution",
+   "lines": [
+    "Indian",
+    "Springs",
+    "St",
+    "Bk"
+   ]
+  },
+  {
+   "id": "533",
+   "name": "Joey \"Doves\" Aiuppa",
+   "x": 1161,
+   "y": 349,
+   "type": "Person",
+   "lines": [
+    "Joey \"Doves\"",
+    "Aiuppa"
+   ]
+  },
+  {
+   "id": "532",
+   "name": "Allen Dorfman",
+   "x": 1133,
+   "y": 171,
+   "type": "Person",
+   "lines": [
+    "Allen",
+    "Dorfman"
+   ]
+  },
+  {
+   "id": "531",
+   "name": "Morris Shenker",
+   "x": 1408,
+   "y": 144,
+   "type": "Person",
+   "lines": [
+    "Morris",
+    "Shenker"
+   ]
+  },
+  {
+   "id": "530",
+   "name": "Dunes Vegas",
+   "x": 1287,
+   "y": 307,
+   "type": "Institution",
+   "lines": [
+    "Dunes",
+    "Vegas"
+   ]
+  },
+  {
+   "id": "529",
+   "name": "TCSPF",
+   "x": 1266,
+   "y": 118,
+   "type": "Institution",
+   "lines": [
+    "TCSPF"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "577",
+   "o": "578",
+   "b": 0.16
+  },
+  {
+   "s": "576",
+   "o": "574",
+   "b": -0.18
+  },
+  {
+   "s": "576",
+   "o": "568",
+   "b": 0.02
+  },
+  {
+   "s": "576",
+   "o": "571",
+   "b": -0.06
+  },
+  {
+   "s": "575",
+   "o": "567",
+   "b": -0.04
+  },
+  {
+   "s": "574",
+   "o": "542",
+   "b": -0.203
+  },
+  {
+   "s": "573",
+   "o": "542",
+   "b": 0.06
+  },
+  {
+   "s": "572",
+   "o": "534",
+   "b": -0.526
+  },
+  {
+   "s": "571",
+   "o": "575",
+   "b": -0.0
+  },
+  {
+   "s": "571",
+   "o": "534",
+   "b": -0.1
+  },
+  {
+   "s": "571",
+   "o": "569",
+   "b": -0.02
+  },
+  {
+   "s": "570",
+   "o": "569",
+   "b": 0.08
+  },
+  {
+   "s": "569",
+   "o": "542",
+   "b": 0.0
+  },
+  {
+   "s": "569",
+   "o": "561",
+   "b": -0.04
+  },
+  {
+   "s": "568",
+   "o": "561",
+   "b": -0.119
+  },
+  {
+   "s": "567",
+   "o": "577",
+   "b": 0.16
+  },
+  {
+   "s": "566",
+   "o": "567",
+   "b": -0.06
+  },
+  {
+   "s": "565",
+   "o": "566",
+   "b": -0.06
+  },
+  {
+   "s": "565",
+   "o": "561",
+   "b": -0.076
+  },
+  {
+   "s": "564",
+   "o": "561",
+   "b": -0.0
+  },
+  {
+   "s": "563",
+   "o": "561",
+   "b": 0.04
+  },
+  {
+   "s": "562",
+   "o": "561",
+   "b": -0.163
+  },
+  {
+   "s": "560",
+   "o": "534",
+   "b": 0.088
+  },
+  {
+   "s": "559",
+   "o": "542",
+   "b": -0.14
+  },
+  {
+   "s": "558",
+   "o": "559",
+   "b": -0.08
+  },
+  {
+   "s": "558",
+   "o": "542",
+   "b": 0.0
+  },
+  {
+   "s": "558",
+   "o": "534",
+   "b": 0.02
+  },
+  {
+   "s": "557",
+   "o": "542",
+   "b": -0.06
+  },
+  {
+   "s": "557",
+   "o": "534",
+   "b": 0.12
+  },
+  {
+   "s": "556",
+   "o": "555",
+   "b": -0.1
+  },
+  {
+   "s": "555",
+   "o": "552",
+   "b": 0.06
+  },
+  {
+   "s": "554",
+   "o": "552",
+   "b": 0.021
+  },
+  {
+   "s": "553",
+   "o": "552",
+   "b": 0.08
+  },
+  {
+   "s": "552",
+   "o": "550",
+   "b": 0.04
+  },
+  {
+   "s": "551",
+   "o": "552",
+   "b": 0.04
+  },
+  {
+   "s": "551",
+   "o": "550",
+   "b": -0.132
+  },
+  {
+   "s": "546",
+   "o": "547",
+   "b": 0.02
+  },
+  {
+   "s": "544",
+   "o": "546",
+   "b": 0.1
+  },
+  {
+   "s": "544",
+   "o": "542",
+   "b": -0.017
+  },
+  {
+   "s": "543",
+   "o": "546",
+   "b": 0.0
+  },
+  {
+   "s": "543",
+   "o": "545",
+   "b": 0.12
+  },
+  {
+   "s": "542",
+   "o": "550",
+   "b": -0.02
+  },
+  {
+   "s": "542",
+   "o": "549",
+   "b": -0.1
+  },
+  {
+   "s": "542",
+   "o": "548",
+   "b": -0.0
+  },
+  {
+   "s": "542",
+   "o": "545",
+   "b": -0.299
+  },
+  {
+   "s": "540",
+   "o": "544",
+   "b": 0.1
+  },
+  {
+   "s": "540",
+   "o": "543",
+   "b": 0.08
+  },
+  {
+   "s": "540",
+   "o": "542",
+   "b": 0.244
+  },
+  {
+   "s": "540",
+   "o": "541",
+   "b": 0.08
+  },
+  {
+   "s": "540",
+   "o": "534",
+   "b": 0.02
+  },
+  {
+   "s": "539",
+   "o": "534",
+   "b": 0.02
+  },
+  {
+   "s": "537",
+   "o": "539",
+   "b": 0.04
+  },
+  {
+   "s": "537",
+   "o": "538",
+   "b": -0.06
+  },
+  {
+   "s": "535",
+   "o": "536",
+   "b": -0.1
+  },
+  {
+   "s": "534",
+   "o": "561",
+   "b": 0.22
+  },
+  {
+   "s": "534",
+   "o": "542",
+   "b": 0.02
+  },
+  {
+   "s": "534",
+   "o": "537",
+   "b": 0.04
+  },
+  {
+   "s": "534",
+   "o": "530",
+   "b": 0.0
+  },
+  {
+   "s": "534",
+   "o": "536",
+   "b": -0.08
+  },
+  {
+   "s": "534",
+   "o": "533",
+   "b": -0.06
+  },
+  {
+   "s": "533",
+   "o": "532",
+   "b": 0.0
+  },
+  {
+   "s": "532",
+   "o": "529",
+   "b": -0.04
+  },
+  {
+   "s": "531",
+   "o": "535",
+   "b": -0.12
+  },
+  {
+   "s": "531",
+   "o": "530",
+   "b": 0.12
+  },
+  {
+   "s": "529",
+   "o": "531",
+   "b": -0.043
+  },
+  {
+   "s": "529",
+   "o": "530",
+   "b": 0.14
+  }
+ ]
+}

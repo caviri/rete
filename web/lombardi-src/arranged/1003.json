@@ -1,0 +1,692 @@
+{
+ "networkId": "1003",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "1803",
+   "name": "Oelikon",
+   "x": 1022,
+   "y": 368,
+   "type": "Institution",
+   "lines": [
+    "Oelikon"
+   ]
+  },
+  {
+   "id": "1802",
+   "name": "Bmarc",
+   "x": 1230,
+   "y": 447,
+   "type": "Institution",
+   "lines": [
+    "Bmarc"
+   ]
+  },
+  {
+   "id": "1801",
+   "name": "Maj Gen Donald Isles",
+   "x": 1339,
+   "y": 265,
+   "type": "Person",
+   "lines": [
+    "Maj Gen Donald",
+    "Isles"
+   ]
+  },
+  {
+   "id": "1800",
+   "name": "Gordon Foxley",
+   "x": 1526,
+   "y": 340,
+   "type": "Person",
+   "lines": [
+    "Gordon",
+    "Foxley"
+   ]
+  },
+  {
+   "id": "1799",
+   "name": "Tech Assocs",
+   "x": 1552,
+   "y": 488,
+   "type": "Institution",
+   "lines": [
+    "Tech",
+    "Assocs"
+   ]
+  },
+  {
+   "id": "1798",
+   "name": "Raifoss",
+   "x": 1710,
+   "y": 458,
+   "type": "Institution",
+   "lines": [
+    "Raifoss"
+   ]
+  },
+  {
+   "id": "1797",
+   "name": "Junghans",
+   "x": 1721,
+   "y": 587,
+   "type": "Institution",
+   "lines": [
+    "Junghans"
+   ]
+  },
+  {
+   "id": "1796",
+   "name": "UK",
+   "x": 1494,
+   "y": 593,
+   "type": "Institution",
+   "lines": [
+    "UK"
+   ]
+  },
+  {
+   "id": "1795",
+   "name": "Defco",
+   "x": 601,
+   "y": 118,
+   "type": "Institution",
+   "lines": [
+    "Defco"
+   ]
+  },
+  {
+   "id": "1794",
+   "name": "John Bredenkamp",
+   "x": 664,
+   "y": 264,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Bredenkamp"
+   ]
+  },
+  {
+   "id": "1793",
+   "name": "Casalee AG",
+   "x": 423,
+   "y": 649,
+   "type": "Institution",
+   "lines": [
+    "Casalee",
+    "AG"
+   ]
+  },
+  {
+   "id": "1792",
+   "name": "Robert Jolly",
+   "x": 223,
+   "y": 473,
+   "type": "Person",
+   "lines": [
+    "Robert",
+    "Jolly"
+   ]
+  },
+  {
+   "id": "1791",
+   "name": "Casalee Bel",
+   "x": 399,
+   "y": 505,
+   "type": "Institution",
+   "lines": [
+    "Casalee",
+    "Bel"
+   ]
+  },
+  {
+   "id": "1790",
+   "name": "Brent Scowcroft",
+   "x": 776,
+   "y": 1288,
+   "type": "Person",
+   "lines": [
+    "Brent",
+    "Scowcroft"
+   ]
+  },
+  {
+   "id": "1789",
+   "name": "Lawrence Eagleburger",
+   "x": 632,
+   "y": 1214,
+   "type": "Person",
+   "lines": [
+    "Lawrence",
+    "Eagleburger"
+   ]
+  },
+  {
+   "id": "1788",
+   "name": "Mario Fallani",
+   "x": 581,
+   "y": 771,
+   "type": "Person",
+   "lines": [
+    "Mario",
+    "Fallani"
+   ]
+  },
+  {
+   "id": "1787",
+   "name": "Rissing",
+   "x": 832,
+   "y": 1087,
+   "type": "Institution",
+   "lines": [
+    "Rissing"
+   ]
+  },
+  {
+   "id": "1786",
+   "name": "FB",
+   "x": 1334,
+   "y": 646,
+   "type": "Institution",
+   "lines": [
+    "FB"
+   ]
+  },
+  {
+   "id": "1785",
+   "name": "Count Ferdinando Borletti",
+   "x": 1096,
+   "y": 741,
+   "type": "Person",
+   "lines": [
+    "Count Ferdinando",
+    "Borletti"
+   ]
+  },
+  {
+   "id": "1784",
+   "name": "Gianni Agnelli",
+   "x": 556,
+   "y": 979,
+   "type": "Person",
+   "lines": [
+    "Gianni",
+    "Agnelli"
+   ]
+  },
+  {
+   "id": "1783",
+   "name": "Fiat",
+   "x": 787,
+   "y": 876,
+   "type": "Institution",
+   "lines": [
+    "Fiat"
+   ]
+  },
+  {
+   "id": "1782",
+   "name": "Valsella Sp A",
+   "x": 874,
+   "y": 651,
+   "type": "Institution",
+   "lines": [
+    "Valsella",
+    "Sp",
+    "A"
+   ]
+  },
+  {
+   "id": "1781",
+   "name": "Iraq",
+   "x": 780,
+   "y": 426,
+   "type": "Institution",
+   "lines": [
+    "Iraq"
+   ]
+  },
+  {
+   "id": "1780",
+   "name": "Mike Pelham",
+   "x": 534,
+   "y": 391,
+   "type": "Person",
+   "lines": [
+    "Mike",
+    "Pelham"
+   ]
+  },
+  {
+   "id": "1779",
+   "name": "Iran",
+   "x": 1023,
+   "y": 593,
+   "type": "Institution",
+   "lines": [
+    "Iran"
+   ]
+  },
+  {
+   "id": "1778",
+   "name": "Charter Inds",
+   "x": 857,
+   "y": 541,
+   "type": "Institution",
+   "lines": [
+    "Charter",
+    "Inds"
+   ]
+  },
+  {
+   "id": "1777",
+   "name": "Casalee Group SA",
+   "x": 708,
+   "y": 569,
+   "type": "Institution",
+   "lines": [
+    "Casalee",
+    "Group",
+    "SA"
+   ]
+  },
+  {
+   "id": "244",
+   "name": "BNL",
+   "x": 970,
+   "y": 856,
+   "type": "Institution",
+   "lines": [
+    "BNL"
+   ]
+  },
+  {
+   "id": "1776",
+   "name": "Casalee Amer",
+   "x": 781,
+   "y": 773,
+   "type": "Institution",
+   "lines": [
+    "Casalee",
+    "Amer"
+   ]
+  },
+  {
+   "id": "1775",
+   "name": "Henry Kissinger",
+   "x": 1016,
+   "y": 1182,
+   "type": "Person",
+   "lines": [
+    "Henry",
+    "Kissinger"
+   ]
+  },
+  {
+   "id": "1774",
+   "name": "JLA",
+   "x": 924,
+   "y": 901,
+   "type": "Institution",
+   "lines": [
+    "JLA"
+   ]
+  },
+  {
+   "id": "1773",
+   "name": "Intruder Inc",
+   "x": 1340,
+   "y": 1186,
+   "type": "Institution",
+   "lines": [
+    "Intruder",
+    "Inc"
+   ]
+  },
+  {
+   "id": "1772",
+   "name": "Richard Perle",
+   "x": 1261,
+   "y": 1454,
+   "type": "Person",
+   "lines": [
+    "Richard",
+    "Perle"
+   ]
+  },
+  {
+   "id": "1771",
+   "name": "Aring",
+   "x": 1215,
+   "y": 1301,
+   "type": "Institution",
+   "lines": [
+    "Aring"
+   ]
+  },
+  {
+   "id": "1770",
+   "name": "John Lehman",
+   "x": 1180,
+   "y": 1062,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Lehman"
+   ]
+  },
+  {
+   "id": "1769",
+   "name": "PW",
+   "x": 1430,
+   "y": 981,
+   "type": "Institution",
+   "lines": [
+    "PW"
+   ]
+  },
+  {
+   "id": "1768",
+   "name": "Astra",
+   "x": 1586,
+   "y": 843,
+   "type": "Institution",
+   "lines": [
+    "Astra"
+   ]
+  },
+  {
+   "id": "1767",
+   "name": "Gerard James",
+   "x": 1777,
+   "y": 909,
+   "type": "Person",
+   "lines": [
+    "Gerard",
+    "James"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "1803",
+   "o": "1802",
+   "b": -0.06
+  },
+  {
+   "s": "1803",
+   "o": "1777",
+   "b": 0.02
+  },
+  {
+   "s": "1801",
+   "o": "1802",
+   "b": -0.1
+  },
+  {
+   "s": "1800",
+   "o": "1796",
+   "b": 0.1
+  },
+  {
+   "s": "1800",
+   "o": "1801",
+   "b": 0.04
+  },
+  {
+   "s": "1800",
+   "o": "1799",
+   "b": -0.02
+  },
+  {
+   "s": "1798",
+   "o": "1799",
+   "b": -0.091
+  },
+  {
+   "s": "1798",
+   "o": "1796",
+   "b": -0.06
+  },
+  {
+   "s": "1797",
+   "o": "1799",
+   "b": 0.119
+  },
+  {
+   "s": "1797",
+   "o": "1796",
+   "b": -0.275
+  },
+  {
+   "s": "1796",
+   "o": "1768",
+   "b": -0.06
+  },
+  {
+   "s": "1796",
+   "o": "1802",
+   "b": -0.1
+  },
+  {
+   "s": "1794",
+   "o": "1795",
+   "b": 0.08
+  },
+  {
+   "s": "1794",
+   "o": "1777",
+   "b": 0.0
+  },
+  {
+   "s": "1793",
+   "o": "1777",
+   "b": -0.135
+  },
+  {
+   "s": "1792",
+   "o": "1791",
+   "b": 0.02
+  },
+  {
+   "s": "1790",
+   "o": "1787",
+   "b": 0.0
+  },
+  {
+   "s": "1789",
+   "o": "1787",
+   "b": -0.0
+  },
+  {
+   "s": "1786",
+   "o": "1799",
+   "b": -0.04
+  },
+  {
+   "s": "1786",
+   "o": "1796",
+   "b": 0.04
+  },
+  {
+   "s": "1785",
+   "o": "1786",
+   "b": 0.04
+  },
+  {
+   "s": "1785",
+   "o": "1782",
+   "b": -0.14
+  },
+  {
+   "s": "1785",
+   "o": "1783",
+   "b": 0.04
+  },
+  {
+   "s": "1784",
+   "o": "1783",
+   "b": -0.02
+  },
+  {
+   "s": "1783",
+   "o": "1788",
+   "b": 0.06
+  },
+  {
+   "s": "1783",
+   "o": "1787",
+   "b": -0.058
+  },
+  {
+   "s": "1783",
+   "o": "1782",
+   "b": -0.0
+  },
+  {
+   "s": "1781",
+   "o": "1782",
+   "b": -0.04
+  },
+  {
+   "s": "1780",
+   "o": "1777",
+   "b": -0.02
+  },
+  {
+   "s": "1779",
+   "o": "1782",
+   "b": -0.213
+  },
+  {
+   "s": "1779",
+   "o": "1802",
+   "b": 0.08
+  },
+  {
+   "s": "1778",
+   "o": "1782",
+   "b": 0.06
+  },
+  {
+   "s": "1778",
+   "o": "1779",
+   "b": -0.16
+  },
+  {
+   "s": "1778",
+   "o": "1777",
+   "b": 0.08
+  },
+  {
+   "s": "1778",
+   "o": "1776",
+   "b": 0.02
+  },
+  {
+   "s": "1777",
+   "o": "1791",
+   "b": 0.18
+  },
+  {
+   "s": "1777",
+   "o": "1788",
+   "b": 0.08
+  },
+  {
+   "s": "1777",
+   "o": "1782",
+   "b": 0.08
+  },
+  {
+   "s": "1777",
+   "o": "1781",
+   "b": -0.02
+  },
+  {
+   "s": "1777",
+   "o": "1779",
+   "b": -0.12
+  },
+  {
+   "s": "1777",
+   "o": "1776",
+   "b": 0.12
+  },
+  {
+   "s": "244",
+   "o": "1779",
+   "b": -0.16
+  },
+  {
+   "s": "244",
+   "o": "1787",
+   "b": 0.1
+  },
+  {
+   "s": "244",
+   "o": "1776",
+   "b": 0.0
+  },
+  {
+   "s": "1775",
+   "o": "1787",
+   "b": 0.229
+  },
+  {
+   "s": "1774",
+   "o": "1777",
+   "b": 0.0
+  },
+  {
+   "s": "1774",
+   "o": "1776",
+   "b": -0.02
+  },
+  {
+   "s": "1772",
+   "o": "1771",
+   "b": -0.073
+  },
+  {
+   "s": "1770",
+   "o": "1775",
+   "b": 0.471
+  },
+  {
+   "s": "1770",
+   "o": "1774",
+   "b": 0.147
+  },
+  {
+   "s": "1770",
+   "o": "1773",
+   "b": -0.12
+  },
+  {
+   "s": "1770",
+   "o": "1771",
+   "b": 0.1
+  },
+  {
+   "s": "1770",
+   "o": "1769",
+   "b": -0.04
+  },
+  {
+   "s": "1769",
+   "o": "1768",
+   "b": 0.06
+  },
+  {
+   "s": "1767",
+   "o": "1768",
+   "b": -0.0
+  }
+ ]
+}

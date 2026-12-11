@@ -15,6 +15,8 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 - **Lombardi: names on the lines he wrote them on.** On the 14 traced sheets each name is lettered with the line breaks read off the photograph (970 of 1,018 names; the others are blank numbered circles), stored as `lines` in `web/lombardi-src/positions/`. The other 37 sheets follow the rule those breaks show: a person's last name on a line of its own, a company a word to a line in its circle. Circle sizes and the points where arcs stop follow the lines. `scripts/lombardi_trace.py lines` reads the breaks; the page build refuses lines that do not spell their name.
 
+- **Lombardi: the 37 untraced sheets are arranged in his style.** Their names sit at generated positions (`web/lombardi-src/arranged/`, loaded as data; no layout code in the repo) instead of the force layout: arcs with a gentle sag, year markers on one row, similar filled area on every sheet. They are not his placement, so no photograph lies behind them and the status line says so. The page build refuses a sheet that is both traced and arranged.
+
 ### Fixed
 
 - **`RETE_BUILD_RECORD=reproducible` with `--memory-budget-mb`: two builds could differ in the build record.** The record's `spill.scratch_peak_bytes` counted the resume journal's `state.json`, which records each phase's peak RSS and elapsed seconds, so its length changed by a byte whenever one of those figures gained a digit, and the "byte-identical" promise failed now and then. The scratch peak now counts spill files only. The file's content hash was never affected (the record is outside it). See [Reproducible records](docs/dataset-card-reference.md#reproducible-records).
