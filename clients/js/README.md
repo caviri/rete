@@ -77,6 +77,29 @@ example queries), `shacl(shapes)` (SHACL Core validation), `dump()` /
 on lazily opened graphs `stats()` / `contentHash()`. `wasm` re-exports the raw
 engine for anything this wrapper doesn't wrap.
 
+## Several graphs, one query
+
+`federate(sources, query, { route, disjoint, unionDefault, quotedTripleSyntax, limits })`
+runs one query over several graphs and merges the answers. A source is an open
+graph or anything `open()` takes. It resolves to `{ result, sources, warnings }`:
+`result` is shaped like `query()`'s, `sources` has one
+`{ name, pruned, contributed, routingError }` per source.
+
+```js
+import { open, federate } from "rete-graph";
+
+const { result, sources } = await federate(
+  [await open(bytes), "https://example.org/b.rete"],
+  "SELECT ?n WHERE { ?s <http://xmlns.com/foaf/0.1/name> ?n } ORDER BY ?n LIMIT 10",
+);
+```
+
+It is a union, with no joins across sources. `ORDER BY`, `LIMIT`, `COUNT`, `SUM`,
+`MIN` and `MAX` merge (`COUNT` and `SUM` need `disjoint: true`); `AVG` and the
+other aggregates that cannot merge throw. `limits` bounds the whole federation
+and throws `BudgetExceededError`. Lazy sources need Node or a web worker.
+See the [docs](https://caviri.github.io/rete/docs/javascript.html#federation).
+
 ## Streaming the whole graph out
 
 `dump()` walks every quad lazily — the engine decodes one triple at a time and

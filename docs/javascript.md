@@ -186,6 +186,41 @@ nothing and `maxFetchBytes` cannot stop it. On the opt-in threaded engine
 the query's limits, see [Parallelism in the browser](parallel-browser.md#limits-and-threads).
 See [Limits in the browser](browser.md#limits).
 
+### Several graphs, one query: `federate()` {#federation}
+
+```js
+import { open, federate } from "rete-graph";
+const a = await open(bytes);                         // in memory
+const got = await federate(
+  [a, "https://example.org/b.rete", "file:///data/c.rete"],
+  "SELECT ?n WHERE { ?s <http://xmlns.com/foaf/0.1/name> ?n } ORDER BY ?n LIMIT 10",
+  { route: true, disjoint: false },
+);
+got.result;    // the merged rows, as query() returns them
+got.sources;   // [{ name, pruned, contributed, routingError }, …], in order
+got.warnings;  // FILTER type errors any source raised
+```
+
+It is the same union federation as `rete federate` and Python's `rete.federate`
+([Federated queries](federation.md)): no joins across sources; a SELECT is a bag;
+ASK is true if any source says so; CONSTRUCT triples are a set. A source is an
+open graph or anything `open()` takes (bytes, an `http(s)://` URL, in Node a
+`file://` URL). `route` (default on) skips a source whose predicates, read from
+its summary, cannot match the query. Over two or more sources `ORDER BY`,
+`OFFSET`, `LIMIT`, `COUNT`, `SUM`, `MIN` and `MAX` apply to the merged rows;
+`COUNT` and `SUM` only with `disjoint: true`. What cannot merge (`AVG`,
+`GROUP_CONCAT`, `HAVING`, an `ORDER BY` on an expression) throws, naming why. A
+failing source throws too, with nothing partial. `unionDefault` and
+`quotedTripleSyntax` are passed to every source.
+
+`limits` bounds the federation as a whole, with the keys of
+[`limits`](#limits) and a `BudgetExceededError` when one is spent. A source given
+as a URL is opened before the query starts, so the bytes of that open are not
+charged to `maxFetchBytes`; open it yourself, or accept that share. Every source
+is resident for the call. A lazy source (URL or `file://`) needs Node or a web
+worker, as `open()` does; on a browser main thread federate graphs opened from
+bytes.
+
 ### Why did a FILTER return nothing? `lastWarnings()`
 
 `CONTAINS(?s, "x")` on an IRI, `STRSTARTS(?year, "15")` on an `xsd:integer`,
@@ -309,6 +344,7 @@ measurements and the which-level-when table live on the dedicated page:
 | TypeScript types | ✅ | bundled `index.d.ts` |
 | RDF/JS Source (Comunica, LDflex, GraphQL-LD) | ✅ 0.2.0 | `ReteSource` — see [Comunica](#comunica-and-the-rdfjs-ecosystem) |
 | Comunica engine with whole subqueries in rete | ✅ | npm `rete-graph-comunica` — see [Comunica](comunica.md#level-3) |
+| Union federation over several graphs | ✅ | `federate()` — see [federation](#federation) |
 | `SERVICE` federation | ✅* | via the engine; same worker/Node constraint |
 | Dataset Card / embedded examples | ✅ | `card()` (with `signals.quoted_triples`), `examples()` |
 | RDF 1.2 Turtle/TriG in, triple terms out | ✅ | `quotedTripleSyntax` on `build()` and the N-Quads writers |
