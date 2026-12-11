@@ -1,0 +1,714 @@
+{
+ "networkId": "1015",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 1571
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "1080",
+   "name": "NW",
+   "x": 334,
+   "y": 414,
+   "type": "Institution",
+   "lines": [
+    "NW"
+   ]
+  },
+  {
+   "id": "1079",
+   "name": "Irvani",
+   "x": 369,
+   "y": 505,
+   "type": "Person",
+   "lines": [
+    "Irvani"
+   ]
+  },
+  {
+   "id": "1078",
+   "name": "Richard Helms",
+   "x": 150,
+   "y": 715,
+   "type": "Person",
+   "lines": [
+    "Richard",
+    "Helms"
+   ]
+  },
+  {
+   "id": "1077",
+   "name": "Safeer",
+   "x": 331,
+   "y": 680,
+   "type": "Institution",
+   "lines": [
+    "Safeer"
+   ]
+  },
+  {
+   "id": "1076",
+   "name": "BFA",
+   "x": 667,
+   "y": 699,
+   "type": "Institution",
+   "lines": [
+    "BFA"
+   ]
+  },
+  {
+   "id": "941",
+   "name": "Roy Carlson",
+   "x": 516,
+   "y": 815,
+   "type": "Person",
+   "lines": [
+    "Roy",
+    "Carlson"
+   ]
+  },
+  {
+   "id": "1075",
+   "name": "Gheiki Hunaar",
+   "x": 439,
+   "y": 1113,
+   "type": "Person",
+   "lines": [
+    "Gheiki",
+    "Hunaar"
+   ]
+  },
+  {
+   "id": "925",
+   "name": "Burt Lance",
+   "x": 514,
+   "y": 1223,
+   "type": "Person",
+   "lines": [
+    "Burt",
+    "Lance"
+   ]
+  },
+  {
+   "id": "1074",
+   "name": "NBG",
+   "x": 606,
+   "y": 1029,
+   "type": "Institution",
+   "lines": [
+    "NBG"
+   ]
+  },
+  {
+   "id": "922",
+   "name": "Robert Altman",
+   "x": 758,
+   "y": 1196,
+   "type": "Person",
+   "lines": [
+    "Robert",
+    "Altman"
+   ]
+  },
+  {
+   "id": "1073",
+   "name": "Clark Clifford",
+   "x": 828,
+   "y": 1273,
+   "type": "Person",
+   "lines": [
+    "Clark",
+    "Clifford"
+   ]
+  },
+  {
+   "id": "1072",
+   "name": "Gen Olmsted",
+   "x": 1027,
+   "y": 1419,
+   "type": "Person",
+   "lines": [
+    "Gen",
+    "Olmsted"
+   ]
+  },
+  {
+   "id": "1071",
+   "name": "Int'l Bk",
+   "x": 1036,
+   "y": 1219,
+   "type": "Institution",
+   "lines": [
+    "Int'l",
+    "Bk"
+   ]
+  },
+  {
+   "id": "1070",
+   "name": "Fin gen 1st Amer",
+   "x": 860,
+   "y": 1051,
+   "type": "Institution",
+   "lines": [
+    "Fin",
+    "gen",
+    "1st",
+    "Amer"
+   ]
+  },
+  {
+   "id": "1069",
+   "name": "ICIC",
+   "x": 995,
+   "y": 812,
+   "type": "Institution",
+   "lines": [
+    "ICIC"
+   ]
+  },
+  {
+   "id": "1068",
+   "name": "Melli Group",
+   "x": 523,
+   "y": 374,
+   "type": "Institution",
+   "lines": [
+    "Melli",
+    "Group"
+   ]
+  },
+  {
+   "id": "1067",
+   "name": "Iran Arab Bk",
+   "x": 705,
+   "y": 441,
+   "type": "Institution",
+   "lines": [
+    "Iran",
+    "Arab",
+    "Bk"
+   ]
+  },
+  {
+   "id": "1066",
+   "name": "BCCI",
+   "x": 838,
+   "y": 622,
+   "type": "Institution",
+   "lines": [
+    "BCCI"
+   ]
+  },
+  {
+   "id": "1065",
+   "name": "Ajman Arab",
+   "x": 1005,
+   "y": 568,
+   "type": "Person",
+   "lines": [
+    "Ajman",
+    "Arab"
+   ]
+  },
+  {
+   "id": "1064",
+   "name": "Guillermo Hc",
+   "x": 1224,
+   "y": 153,
+   "type": "Person",
+   "lines": [
+    "Guillermo",
+    "Hc"
+   ]
+  },
+  {
+   "id": "1063",
+   "name": "Walter S Surrey",
+   "x": 1104,
+   "y": 188,
+   "type": "Person",
+   "lines": [
+    "Walter S",
+    "Surrey"
+   ]
+  },
+  {
+   "id": "1062",
+   "name": "ESM Securities",
+   "x": 1442,
+   "y": 344,
+   "type": "Institution",
+   "lines": [
+    "ESM",
+    "Securities"
+   ]
+  },
+  {
+   "id": "1061",
+   "name": "World Finan.",
+   "x": 1189,
+   "y": 391,
+   "type": "Institution",
+   "lines": [
+    "World",
+    "Finan."
+   ]
+  },
+  {
+   "id": "1060",
+   "name": "1st Ky",
+   "x": 1347,
+   "y": 362,
+   "type": "Institution",
+   "lines": [
+    "1st",
+    "Ky"
+   ]
+  },
+  {
+   "id": "897",
+   "name": "Randall Attkisson",
+   "x": 1455,
+   "y": 524,
+   "type": "Person",
+   "lines": [
+    "Randall",
+    "Attkisson"
+   ]
+  },
+  {
+   "id": "1059",
+   "name": "William Colby",
+   "x": 1686,
+   "y": 788,
+   "type": "Person",
+   "lines": [
+    "William",
+    "Colby"
+   ]
+  },
+  {
+   "id": "903",
+   "name": "Donald Beazley",
+   "x": 1565,
+   "y": 513,
+   "type": "Person",
+   "lines": [
+    "Donald",
+    "Beazley"
+   ]
+  },
+  {
+   "id": "1058",
+   "name": "Moscow Narodny Bk",
+   "x": 1317,
+   "y": 567,
+   "type": "Institution",
+   "lines": [
+    "Moscow",
+    "Narodny",
+    "Bk"
+   ]
+  },
+  {
+   "id": "914",
+   "name": "Price Waterhouse",
+   "x": 1208,
+   "y": 916,
+   "type": "Institution",
+   "lines": [
+    "Price",
+    "Waterhouse"
+   ]
+  },
+  {
+   "id": "911",
+   "name": "Bruce Campbell",
+   "x": 1213,
+   "y": 849,
+   "type": "Person",
+   "lines": [
+    "Bruce",
+    "Campbell"
+   ]
+  },
+  {
+   "id": "893",
+   "name": "London Cap Securities",
+   "x": 1687,
+   "y": 614,
+   "type": "Institution",
+   "lines": [
+    "London",
+    "Cap",
+    "Securities"
+   ]
+  },
+  {
+   "id": "892",
+   "name": "John Stonehouse",
+   "x": 1850,
+   "y": 553,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Stonehouse"
+   ]
+  },
+  {
+   "id": "1057",
+   "name": "Homestead (Fl) Bank",
+   "x": 1507,
+   "y": 985,
+   "type": "Institution",
+   "lines": [
+    "Homestead",
+    "(Fl)",
+    "Bank"
+   ]
+  },
+  {
+   "id": "1056",
+   "name": "Paul Helliwell",
+   "x": 1518,
+   "y": 1363,
+   "type": "Person",
+   "lines": [
+    "Paul",
+    "Helliwell"
+   ]
+  },
+  {
+   "id": "1055",
+   "name": "Castle",
+   "x": 1428,
+   "y": 1171,
+   "type": "Institution",
+   "lines": [
+    "Castle"
+   ]
+  },
+  {
+   "id": "1054",
+   "name": "Nugan Hand",
+   "x": 1455,
+   "y": 760,
+   "type": "Person",
+   "lines": [
+    "Nugan",
+    "Hand"
+   ]
+  },
+  {
+   "id": "1053",
+   "name": "Mike Hand",
+   "x": 1630,
+   "y": 973,
+   "type": "Person",
+   "lines": [
+    "Mike",
+    "Hand"
+   ]
+  },
+  {
+   "id": "1052",
+   "name": "[1]",
+   "x": 1585,
+   "y": 1170,
+   "type": "Institution",
+   "lines": [
+    "[1]"
+   ]
+  },
+  {
+   "id": "1051",
+   "name": "Merc",
+   "x": 1232,
+   "y": 1120,
+   "type": "Institution",
+   "lines": [
+    "Merc"
+   ]
+  },
+  {
+   "id": "884",
+   "name": "Daniel K. Ludwig",
+   "x": 1391,
+   "y": 1270,
+   "type": "Person",
+   "lines": [
+    "Daniel K.",
+    "Ludwig"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "1080",
+   "o": "1068",
+   "b": -0.1
+  },
+  {
+   "s": "1080",
+   "o": "1077",
+   "b": 0.06
+  },
+  {
+   "s": "1079",
+   "o": "1068",
+   "b": 0.06
+  },
+  {
+   "s": "1079",
+   "o": "1080",
+   "b": 0.02
+  },
+  {
+   "s": "1079",
+   "o": "1077",
+   "b": 0.0
+  },
+  {
+   "s": "1078",
+   "o": "1077",
+   "b": 0.0
+  },
+  {
+   "s": "1076",
+   "o": "1066",
+   "b": -0.0
+  },
+  {
+   "s": "941",
+   "o": "1077",
+   "b": 0.0
+  },
+  {
+   "s": "941",
+   "o": "1076",
+   "b": 0.04
+  },
+  {
+   "s": "941",
+   "o": "1074",
+   "b": 0.0
+  },
+  {
+   "s": "1075",
+   "o": "1074",
+   "b": 0.16
+  },
+  {
+   "s": "925",
+   "o": "1074",
+   "b": 0.11
+  },
+  {
+   "s": "922",
+   "o": "1070",
+   "b": 0.08
+  },
+  {
+   "s": "1073",
+   "o": "1070",
+   "b": -0.226
+  },
+  {
+   "s": "1072",
+   "o": "1071",
+   "b": 0.08
+  },
+  {
+   "s": "1071",
+   "o": "1070",
+   "b": -0.208
+  },
+  {
+   "s": "1071",
+   "o": "1051",
+   "b": 0.14
+  },
+  {
+   "s": "1070",
+   "o": "1074",
+   "b": -0.02
+  },
+  {
+   "s": "1069",
+   "o": "1070",
+   "b": -0.1
+  },
+  {
+   "s": "1069",
+   "o": "914",
+   "b": 0.099
+  },
+  {
+   "s": "1067",
+   "o": "1068",
+   "b": -0.122
+  },
+  {
+   "s": "1066",
+   "o": "1069",
+   "b": 0.075
+  },
+  {
+   "s": "1066",
+   "o": "1065",
+   "b": -0.12
+  },
+  {
+   "s": "1066",
+   "o": "1067",
+   "b": 0.12
+  },
+  {
+   "s": "1065",
+   "o": "1069",
+   "b": -0.06
+  },
+  {
+   "s": "1065",
+   "o": "1061",
+   "b": -0.028
+  },
+  {
+   "s": "1064",
+   "o": "1061",
+   "b": 0.04
+  },
+  {
+   "s": "1063",
+   "o": "1061",
+   "b": 0.14
+  },
+  {
+   "s": "1062",
+   "o": "1061",
+   "b": -0.06
+  },
+  {
+   "s": "1062",
+   "o": "903",
+   "b": 0.04
+  },
+  {
+   "s": "1060",
+   "o": "1061",
+   "b": 0.27
+  },
+  {
+   "s": "897",
+   "o": "1060",
+   "b": -0.08
+  },
+  {
+   "s": "897",
+   "o": "1054",
+   "b": 0.1
+  },
+  {
+   "s": "1059",
+   "o": "1054",
+   "b": -0.02
+  },
+  {
+   "s": "903",
+   "o": "893",
+   "b": 0.458
+  },
+  {
+   "s": "903",
+   "o": "1054",
+   "b": 0.18
+  },
+  {
+   "s": "1058",
+   "o": "1061",
+   "b": -0.06
+  },
+  {
+   "s": "911",
+   "o": "1069",
+   "b": -0.08
+  },
+  {
+   "s": "911",
+   "o": "1054",
+   "b": -0.051
+  },
+  {
+   "s": "892",
+   "o": "893",
+   "b": -0.08
+  },
+  {
+   "s": "1056",
+   "o": "1055",
+   "b": -0.06
+  },
+  {
+   "s": "1055",
+   "o": "1057",
+   "b": 0.1
+  },
+  {
+   "s": "1054",
+   "o": "1057",
+   "b": 0.02
+  },
+  {
+   "s": "1054",
+   "o": "893",
+   "b": 0.04
+  },
+  {
+   "s": "1054",
+   "o": "1058",
+   "b": 0.16
+  },
+  {
+   "s": "1054",
+   "o": "914",
+   "b": -0.006
+  },
+  {
+   "s": "1053",
+   "o": "1054",
+   "b": -0.12
+  },
+  {
+   "s": "1053",
+   "o": "1052",
+   "b": -0.02
+  },
+  {
+   "s": "1051",
+   "o": "914",
+   "b": -0.0
+  },
+  {
+   "s": "1051",
+   "o": "911",
+   "b": -0.04
+  },
+  {
+   "s": "1051",
+   "o": "1055",
+   "b": -0.02
+  },
+  {
+   "s": "884",
+   "o": "1052",
+   "b": 0.02
+  },
+  {
+   "s": "884",
+   "o": "1051",
+   "b": 0.04
+  }
+ ]
+}

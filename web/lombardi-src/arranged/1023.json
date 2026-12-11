@@ -1,0 +1,5961 @@
+{
+ "networkId": "1023",
+ "source": "lombardi-style v1",
+ "image": {
+  "width": 2000,
+  "height": 833
+ },
+ "paper": "#f4f0dd",
+ "nodes": [
+  {
+   "id": "9772",
+   "name": "[2]",
+   "x": 1346,
+   "y": 373,
+   "type": "Institution",
+   "lines": [
+    "[2]"
+   ]
+  },
+  {
+   "id": "9770",
+   "name": "91/1",
+   "x": 1242,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9767",
+   "name": "89/1",
+   "x": 1129,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9764",
+   "name": "87/1",
+   "x": 1017,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "889",
+   "name": "Agha Hasan Abedi",
+   "x": 808,
+   "y": 224,
+   "type": "Person",
+   "lines": [
+    "Agha Hasan",
+    "Abedi"
+   ]
+  },
+  {
+   "id": "9759",
+   "name": "Jean-Luc Lagadere",
+   "x": 1024,
+   "y": 153,
+   "type": "Person",
+   "lines": [
+    "Jean-Luc",
+    "Lagadere"
+   ]
+  },
+  {
+   "id": "9756",
+   "name": "Car and Driver",
+   "x": 928,
+   "y": 107,
+   "type": "Institution",
+   "lines": [
+    "Car and",
+    "Driver"
+   ]
+  },
+  {
+   "id": "9754",
+   "name": "Woman's Day",
+   "x": 977,
+   "y": 98,
+   "type": "Institution",
+   "lines": [
+    "Woman's",
+    "Day"
+   ]
+  },
+  {
+   "id": "9751",
+   "name": "Hachette Livres - Paris -",
+   "x": 982,
+   "y": 144,
+   "type": "Institution",
+   "lines": [
+    "Hachette",
+    "Livres",
+    "- Paris -"
+   ]
+  },
+  {
+   "id": "9749",
+   "name": "Ohanes Awanes Artin",
+   "x": 902,
+   "y": 143,
+   "type": "Person",
+   "lines": [
+    "Ohanes Awanes",
+    "Artin"
+   ]
+  },
+  {
+   "id": "9747",
+   "name": "Bruno Buhler",
+   "x": 950,
+   "y": 152,
+   "type": "Person",
+   "lines": [
+    "Bruno",
+    "Buhler"
+   ]
+  },
+  {
+   "id": "9745",
+   "name": "AHA Turnkey Projects - Vienna -",
+   "x": 880,
+   "y": 106,
+   "type": "Institution",
+   "lines": [
+    "AHA",
+    "Turnkey",
+    "Projects",
+    "- Vienna -"
+   ]
+  },
+  {
+   "id": "9743",
+   "name": "Mowafak Abdul Karim",
+   "x": 834,
+   "y": 143,
+   "type": "Person",
+   "lines": [
+    "Mowafak Abdul",
+    "Karim"
+   ]
+  },
+  {
+   "id": "9737",
+   "name": "Midis Fin - Geneva -",
+   "x": 939,
+   "y": 191,
+   "type": "Institution",
+   "lines": [
+    "Midis",
+    "Fin",
+    "- Geneva -"
+   ]
+  },
+  {
+   "id": "9734",
+   "name": "Mohammed Habib",
+   "x": 887,
+   "y": 189,
+   "type": "Person",
+   "lines": [
+    "Mohammed",
+    "Habib"
+   ]
+  },
+  {
+   "id": "9731",
+   "name": "Khalaf al-Doulimi",
+   "x": 882,
+   "y": 209,
+   "type": "Person",
+   "lines": [
+    "Khalaf",
+    "al-Doulimi"
+   ]
+  },
+  {
+   "id": "9729",
+   "name": "Montana Mgmt - Panama -",
+   "x": 802,
+   "y": 187,
+   "type": "Institution",
+   "lines": [
+    "Montana",
+    "Mgmt",
+    "- Panama -"
+   ]
+  },
+  {
+   "id": "9727",
+   "name": "Aladine Hussein Khamas",
+   "x": 870,
+   "y": 168,
+   "type": "Person",
+   "lines": [
+    "Aladine Hussein",
+    "Khamas"
+   ]
+  },
+  {
+   "id": "9725",
+   "name": "Barzan al-Tikriti dir Iraqi Intelligence gov Kuwait 1990-1",
+   "x": 899,
+   "y": 238,
+   "type": "Person"
+  },
+  {
+   "id": "356",
+   "name": "?",
+   "x": 749,
+   "y": 310,
+   "type": "Person",
+   "lines": [
+    "?"
+   ]
+  },
+  {
+   "id": "9721",
+   "name": "Khairallah al-Tulfah",
+   "x": 749,
+   "y": 349,
+   "type": "Person",
+   "lines": [
+    "Khairallah",
+    "al-Tulfah"
+   ]
+  },
+  {
+   "id": "9718",
+   "name": "BAII",
+   "x": 762,
+   "y": 204,
+   "type": "Institution",
+   "lines": [
+    "BAII"
+   ]
+  },
+  {
+   "id": "9715",
+   "name": "1st City Bk - Houston -",
+   "x": 742,
+   "y": 141,
+   "type": "Institution",
+   "lines": [
+    "1st",
+    "City",
+    "Bk",
+    "- Houston -"
+   ]
+  },
+  {
+   "id": "9713",
+   "name": "Marshall Wiley US amb to Oman 1979-81",
+   "x": 589,
+   "y": 119,
+   "type": "Person",
+   "lines": [
+    "Marshall",
+    "Wiley",
+    "US amb to Oman",
+    "1979-81"
+   ]
+  },
+  {
+   "id": "9710",
+   "name": "Richard Murphy dep asst sec US State dept",
+   "x": 675,
+   "y": 118,
+   "type": "Person",
+   "lines": [
+    "Richard",
+    "Murphy",
+    "dep asst sec US",
+    "State dept"
+   ]
+  },
+  {
+   "id": "9707",
+   "name": "Richard Fairbanks US amb",
+   "x": 601,
+   "y": 169,
+   "type": "Person",
+   "lines": [
+    "Richard",
+    "Fairbanks",
+    "US amb"
+   ]
+  },
+  {
+   "id": "9705",
+   "name": "US-Iraq Business Forum - Houston -",
+   "x": 608,
+   "y": 211,
+   "type": "Institution",
+   "lines": [
+    "US-Iraq",
+    "Business",
+    "Forum",
+    "- Houston -"
+   ]
+  },
+  {
+   "id": "9702",
+   "name": "Paul Hastings Janofsky - DC -",
+   "x": 562,
+   "y": 212,
+   "type": "Institution",
+   "lines": [
+    "Paul",
+    "Hastings",
+    "Janofsky",
+    "- DC -"
+   ]
+  },
+  {
+   "id": "9701",
+   "name": "James Plache dep US embassy Riyadh",
+   "x": 497,
+   "y": 211,
+   "type": "Person",
+   "lines": [
+    "James",
+    "Plache",
+    "dep US embassy",
+    "Riyadh"
+   ]
+  },
+  {
+   "id": "9699",
+   "name": "Nizar Hamdoon Iraq amb to UN",
+   "x": 502,
+   "y": 292,
+   "type": "Person",
+   "lines": [
+    "Nizar Hamdoon",
+    "Iraq",
+    "amb to UN"
+   ]
+  },
+  {
+   "id": "9697",
+   "name": "Tarik Aziz foreign min",
+   "x": 506,
+   "y": 255,
+   "type": "Person",
+   "lines": [
+    "Tarik",
+    "Aziz",
+    "foreign min"
+   ]
+  },
+  {
+   "id": "9695",
+   "name": "Foreign Min/2",
+   "x": 597,
+   "y": 319,
+   "type": "Institution"
+  },
+  {
+   "id": "9693",
+   "name": "86/1",
+   "x": 932,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9691",
+   "name": "85/1",
+   "x": 876,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9688",
+   "name": "83/1",
+   "x": 735,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "2283",
+   "name": "84/1",
+   "x": 819,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9685",
+   "name": "Abdul M. Rasheed",
+   "x": 743,
+   "y": 457,
+   "type": "Person",
+   "lines": [
+    "Abdul M.",
+    "Rasheed"
+   ]
+  },
+  {
+   "id": "9682",
+   "name": "Jasim Khalaf",
+   "x": 782,
+   "y": 646,
+   "type": "Person",
+   "lines": [
+    "Jasim",
+    "Khalaf"
+   ]
+  },
+  {
+   "id": "9680",
+   "name": "Addulwalad Toma",
+   "x": 744,
+   "y": 597,
+   "type": "Person",
+   "lines": [
+    "Addulwalad",
+    "Toma"
+   ]
+  },
+  {
+   "id": "9678",
+   "name": "Rafidain Bank - Baghdad -",
+   "x": 719,
+   "y": 524,
+   "type": "Institution",
+   "lines": [
+    "Rafidain",
+    "Bank",
+    "- Baghdad -"
+   ]
+  },
+  {
+   "id": "9676",
+   "name": "Iraq Central Bank",
+   "x": 787,
+   "y": 451,
+   "type": "Institution",
+   "lines": [
+    "Iraq",
+    "Central",
+    "Bank"
+   ]
+  },
+  {
+   "id": "9673",
+   "name": "Sadik Taha",
+   "x": 843,
+   "y": 350,
+   "type": "Person",
+   "lines": [
+    "Sadik",
+    "Taha"
+   ]
+  },
+  {
+   "id": "2265",
+   "name": "81/1",
+   "x": 622,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9668",
+   "name": "Gov't of Iraq",
+   "x": 651,
+   "y": 385,
+   "type": "Institution",
+   "lines": [
+    "Gov't of",
+    "Iraq"
+   ]
+  },
+  {
+   "id": "9666",
+   "name": "Micro Tech & Comp - Austin -",
+   "x": 1491,
+   "y": 403,
+   "type": "Institution",
+   "lines": [
+    "Micro",
+    "Tech &",
+    "Comp",
+    "- Austin -"
+   ]
+  },
+  {
+   "id": "9664",
+   "name": "1998: Atlanta Ga branch raided by FBI; 1991: US atty files charges against bank officials & clients; US House Banking Comm open hearings on bank; US taxpayers forfeit $ 370 mil",
+   "x": 1354,
+   "y": 650,
+   "type": "FinalInfo",
+   "lines": [
+    "1998: Atlanta Ga branch",
+    "raided by FBI; 1991: US atty files charges",
+    "against bank officials & clients; US House Banking Comm open",
+    "hearings on bank; US taxpayers forfeit $ 370 mil"
+   ]
+  },
+  {
+   "id": "9662",
+   "name": "1991: Italian Senate opens probe of bank; recommends indictments; Italian taxpayers forfeit $ 400 mil",
+   "x": 1384,
+   "y": 606,
+   "type": "FinalInfo",
+   "lines": [
+    "1991: Italian Senate",
+    "opens probe of bank;",
+    "recommends indictments;",
+    "Italian taxpayers forfeit $ 400 mil"
+   ]
+  },
+  {
+   "id": "3803",
+   "name": "(o)",
+   "x": 1241,
+   "y": 587,
+   "type": "YearFinal",
+   "lines": [
+    "(o)"
+   ]
+  },
+  {
+   "id": "9658",
+   "name": "Nash Rehmann",
+   "x": 1327,
+   "y": 550,
+   "type": "Person",
+   "lines": [
+    "Nash",
+    "Rehmann"
+   ]
+  },
+  {
+   "id": "2317",
+   "name": "90/3",
+   "x": 1214,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9655",
+   "name": "Richard Thornburgh atty gen US 1988-91",
+   "x": 1381,
+   "y": 561,
+   "type": "Person",
+   "lines": [
+    "Richard",
+    "Thornburgh",
+    "atty gen US",
+    "1988-91"
+   ]
+  },
+  {
+   "id": "9653",
+   "name": "Assoc Inst Dists - Ga -",
+   "x": 1241,
+   "y": 513,
+   "type": "Institution",
+   "lines": [
+    "Assoc",
+    "Inst",
+    "Dists",
+    "- Ga -"
+   ]
+  },
+  {
+   "id": "9651",
+   "name": "William Newlin",
+   "x": 1283,
+   "y": 519,
+   "type": "Person",
+   "lines": [
+    "William",
+    "Newlin"
+   ]
+  },
+  {
+   "id": "9649",
+   "name": "John Mitchell atty gen US 1969-72",
+   "x": 1208,
+   "y": 102,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Mitchell",
+    "atty gen US",
+    "1969-72"
+   ]
+  },
+  {
+   "id": "9647",
+   "name": "Col. Jack Brennan",
+   "x": 1122,
+   "y": 69,
+   "type": "Person",
+   "lines": [
+    "Col. Jack",
+    "Brennan"
+   ]
+  },
+  {
+   "id": "9645",
+   "name": "Global Research Assocs - DC -",
+   "x": 1154,
+   "y": 104,
+   "type": "Institution",
+   "lines": [
+    "Global",
+    "Research",
+    "Assocs",
+    "- DC -"
+   ]
+  },
+  {
+   "id": "9643",
+   "name": "Pathlite - Tenn -",
+   "x": 1105,
+   "y": 33,
+   "type": "Institution",
+   "lines": [
+    "Pathlite",
+    "- Tenn -"
+   ]
+  },
+  {
+   "id": "9641",
+   "name": "Spiro Agnew vp US 1969-73",
+   "x": 1041,
+   "y": 45,
+   "type": "Person",
+   "lines": [
+    "Spiro",
+    "Agnew",
+    "vp US 1969-73"
+   ]
+  },
+  {
+   "id": "9639",
+   "name": "Pan East - Tenn -",
+   "x": 1112,
+   "y": 141,
+   "type": "Institution",
+   "lines": [
+    "Pan",
+    "East",
+    "- Tenn -"
+   ]
+  },
+  {
+   "id": "9637",
+   "name": "Nicolae Ceaucescu pres Romania 1965-89",
+   "x": 1173,
+   "y": 147,
+   "type": "Person",
+   "lines": [
+    "Nicolae",
+    "Ceaucescu",
+    "pres Romania",
+    "1965-89"
+   ]
+  },
+  {
+   "id": "9634",
+   "name": "Pan Aviation - Miami -",
+   "x": 1027,
+   "y": 118,
+   "type": "Institution",
+   "lines": [
+    "Pan",
+    "Aviation",
+    "- Miami -"
+   ]
+  },
+  {
+   "id": "9632",
+   "name": "Sir Derek Alun-Jones",
+   "x": 1569,
+   "y": 335,
+   "type": "Person",
+   "lines": [
+    "Sir",
+    "Derek",
+    "Alun-Jones"
+   ]
+  },
+  {
+   "id": "9630",
+   "name": "Ferranti - London -",
+   "x": 1382,
+   "y": 377,
+   "type": "Institution",
+   "lines": [
+    "Ferranti",
+    "- London -"
+   ]
+  },
+  {
+   "id": "9628",
+   "name": "Citicorp - NY -",
+   "x": 1581,
+   "y": 497,
+   "type": "Institution",
+   "lines": [
+    "Citicorp",
+    "- NY -"
+   ]
+  },
+  {
+   "id": "9626",
+   "name": "Saudi joint venture",
+   "x": 1536,
+   "y": 474,
+   "type": "Institution",
+   "lines": [
+    "Saudi",
+    "joint",
+    "venture"
+   ]
+  },
+  {
+   "id": "9624",
+   "name": "Roger Darman dir OMB 1989-93 dep sec US Treasury 1985-7",
+   "x": 1480,
+   "y": 540,
+   "type": "Person"
+  },
+  {
+   "id": "9622",
+   "name": "James A. Baker III US sec State 1989-92 US sec Treas 1985-8",
+   "x": 1580,
+   "y": 425,
+   "type": "Person"
+  },
+  {
+   "id": "9620",
+   "name": "Carlyle Group - DC -",
+   "x": 1493,
+   "y": 475,
+   "type": "Institution",
+   "lines": [
+    "Carlyle",
+    "Group",
+    "- DC -"
+   ]
+  },
+  {
+   "id": "9618",
+   "name": "Frank Carlucci US sec Defense 1987-9 NSC 1986-7 dep dir CIA 1978-81",
+   "x": 1444,
+   "y": 483,
+   "type": "Institution",
+   "lines": [
+    "Frank Carlucci",
+    "US sec Defense",
+    "1987-9 NSC 1986-7",
+    "dep dir CIA",
+    "1978-81"
+   ]
+  },
+  {
+   "id": "9616",
+   "name": "Wackenhut Corp - Fl -",
+   "x": 1396,
+   "y": 475,
+   "type": "Institution",
+   "lines": [
+    "Wackenhut",
+    "Corp",
+    "- Fl -"
+   ]
+  },
+  {
+   "id": "9614",
+   "name": "Westmark Systems - Austin -",
+   "x": 1358,
+   "y": 480,
+   "type": "Institution",
+   "lines": [
+    "Westmark",
+    "Systems",
+    "- Austin -"
+   ]
+  },
+  {
+   "id": "9611",
+   "name": "Bobby Ray Inman dep dir CIA 1981-2 dir NSA 1977-81",
+   "x": 1406,
+   "y": 426,
+   "type": "Person",
+   "lines": [
+    "Bobby Ray",
+    "Inman",
+    "dep dir CIA",
+    "1981-2 dir NSA 1977-81"
+   ]
+  },
+  {
+   "id": "9609",
+   "name": "Worldwide Assocs",
+   "x": 1430,
+   "y": 378,
+   "type": "Institution",
+   "lines": [
+    "Worldwide",
+    "Assocs"
+   ]
+  },
+  {
+   "id": "9607",
+   "name": "Gen. Alexander Haig cmdr NATO 1979-81 US sec State 1981-2",
+   "x": 1484,
+   "y": 329,
+   "type": "Person",
+   "lines": [
+    "Gen. Alexander",
+    "Haig",
+    "cmdr NATO 1979-81",
+    "US sec State 1981-2"
+   ]
+  },
+  {
+   "id": "9605",
+   "name": "Gen. Barry Shillito",
+   "x": 1221,
+   "y": 409,
+   "type": "Person",
+   "lines": [
+    "Gen. Barry",
+    "Shillito"
+   ]
+  },
+  {
+   "id": "9603",
+   "name": "1992: raided by US Costums; forfeited $ 8.6 mil",
+   "x": 1358,
+   "y": 520,
+   "type": "FinalInfo",
+   "lines": [
+    "1992: raided by US",
+    "Costums; forfeited $ 8.6",
+    "mil"
+   ]
+  },
+  {
+   "id": "9601",
+   "name": "Swissco Dev. - Miami -",
+   "x": 1323,
+   "y": 480,
+   "type": "Institution",
+   "lines": [
+    "Swissco",
+    "Dev.",
+    "- Miami -"
+   ]
+  },
+  {
+   "id": "9599",
+   "name": "1992-3: indicted in US for arms smuggling & money laundering",
+   "x": 1298,
+   "y": 439,
+   "type": "FinalInfo",
+   "lines": [
+    "1992-3: indicted in US",
+    "for arms smuggling &",
+    "money laundering"
+   ]
+  },
+  {
+   "id": "3278",
+   "name": "Carlos Cardoen",
+   "x": 1227,
+   "y": 443,
+   "type": "Person",
+   "lines": [
+    "Carlos",
+    "Cardoen"
+   ]
+  },
+  {
+   "id": "3237",
+   "name": "Augusto Giangrandini",
+   "x": 1165,
+   "y": 369,
+   "type": "Person",
+   "lines": [
+    "Augusto",
+    "Giangrandini"
+   ]
+  },
+  {
+   "id": "9595",
+   "name": "James Theberge US amb to Chile 1982-5 CIA Panel 1986-7",
+   "x": 1268,
+   "y": 383,
+   "type": "Person",
+   "lines": [
+    "James",
+    "Theberge",
+    "US amb to Chile",
+    "1982-5 CIA Panel 1986-7"
+   ]
+  },
+  {
+   "id": "9593",
+   "name": "Juan Valdevieso",
+   "x": 1159,
+   "y": 351,
+   "type": "Person",
+   "lines": [
+    "Juan",
+    "Valdevieso"
+   ]
+  },
+  {
+   "id": "3236",
+   "name": "Carlos Schurmann",
+   "x": 1141,
+   "y": 387,
+   "type": "Person",
+   "lines": [
+    "Carlos",
+    "Schurmann"
+   ]
+  },
+  {
+   "id": "3235",
+   "name": "Nasser Beydoun",
+   "x": 1180,
+   "y": 395,
+   "type": "Person",
+   "lines": [
+    "Nasser",
+    "Beydoun"
+   ]
+  },
+  {
+   "id": "9585",
+   "name": "Int'l Signal & Control - Pa -",
+   "x": 1310,
+   "y": 348,
+   "type": "Institution",
+   "lines": [
+    "Int'l",
+    "Signal &",
+    "Control",
+    "- Pa -"
+   ]
+  },
+  {
+   "id": "9583",
+   "name": "P.W. Botha pres So Africa 1984-9 PM 1978-84",
+   "x": 1385,
+   "y": 237,
+   "type": "Person",
+   "lines": [
+    "P.W.",
+    "Botha",
+    "pres So Africa",
+    "1984-9 PM 1978-84"
+   ]
+  },
+  {
+   "id": "9581",
+   "name": "Gamma Systems - Jamaica NY -",
+   "x": 1407,
+   "y": 329,
+   "type": "Institution",
+   "lines": [
+    "Gamma",
+    "Systems",
+    "- Jamaica NY -"
+   ]
+  },
+  {
+   "id": "9579",
+   "name": "Gov't of South Africa",
+   "x": 1312,
+   "y": 254,
+   "type": "Institution",
+   "lines": [
+    "Gov't of",
+    "South",
+    "Africa"
+   ]
+  },
+  {
+   "id": "9577",
+   "name": "1991: indicted in US for arms smuggling",
+   "x": 1334,
+   "y": 326,
+   "type": "FinalInfo",
+   "lines": [
+    "1991: indicted in US for",
+    "arms smuggling"
+   ]
+  },
+  {
+   "id": "740",
+   "name": "Claude Ivy",
+   "x": 1355,
+   "y": 276,
+   "type": "Person",
+   "lines": [
+    "Claude",
+    "Ivy"
+   ]
+  },
+  {
+   "id": "9573",
+   "name": "1991: indicted in US for fraud & arms smuggling; plead guilty; sentenced to 15 yrs",
+   "x": 1431,
+   "y": 283,
+   "type": "FinalInfo",
+   "lines": [
+    "1991: indicted in US for",
+    "fraud & arms smuggling;",
+    "plead guilty; sentenced",
+    "to 15 yrs"
+   ]
+  },
+  {
+   "id": "9571",
+   "name": "Ayatollah Ruhallah Khomeini r. Iran 1979-89",
+   "x": 1374,
+   "y": 143,
+   "type": "Person",
+   "lines": [
+    "Ayatollah Ruhallah",
+    "Khomeini",
+    "r. Iran 1979-89"
+   ]
+  },
+  {
+   "id": "2698",
+   "name": "Gov't of Iran",
+   "x": 1388,
+   "y": 189,
+   "type": "Institution",
+   "lines": [
+    "Gov't of",
+    "Iran"
+   ]
+  },
+  {
+   "id": "9568",
+   "name": "John Major PM UK 1990-",
+   "x": 1164,
+   "y": 33,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Major",
+    "PM UK 1990-"
+   ]
+  },
+  {
+   "id": "9566",
+   "name": "Margaret Thatcher PM UK 1979-90",
+   "x": 1245,
+   "y": 52,
+   "type": "Person",
+   "lines": [
+    "Margaret",
+    "Thatcher",
+    "PM UK 1979-90"
+   ]
+  },
+  {
+   "id": "9564",
+   "name": "Alan Clark",
+   "x": 1303,
+   "y": 140,
+   "type": "Person",
+   "lines": [
+    "Alan",
+    "Clark"
+   ]
+  },
+  {
+   "id": "9562",
+   "name": "UK Gov't",
+   "x": 1262,
+   "y": 91,
+   "type": "Institution",
+   "lines": [
+    "UK",
+    "Gov't"
+   ]
+  },
+  {
+   "id": "9560",
+   "name": "Norman Lamont",
+   "x": 1184,
+   "y": 66,
+   "type": "Person",
+   "lines": [
+    "Norman",
+    "Lamont"
+   ]
+  },
+  {
+   "id": "9558",
+   "name": "Defense Min/2",
+   "x": 1263,
+   "y": 134,
+   "type": "Institution"
+  },
+  {
+   "id": "9554",
+   "name": "Gerard Heneghean",
+   "x": 1313,
+   "y": 308,
+   "type": "Person",
+   "lines": [
+    "Gerard",
+    "Heneghean"
+   ]
+  },
+  {
+   "id": "728",
+   "name": "James Guerin",
+   "x": 1358,
+   "y": 303,
+   "type": "Person",
+   "lines": [
+    "James",
+    "Guerin"
+   ]
+  },
+  {
+   "id": "241",
+   "name": "Terry Byrne",
+   "x": 1308,
+   "y": 286,
+   "type": "Person",
+   "lines": [
+    "Terry",
+    "Byrne"
+   ]
+  },
+  {
+   "id": "9550",
+   "name": "Luchaire - Paris -",
+   "x": 1311,
+   "y": 211,
+   "type": "Institution",
+   "lines": [
+    "Luchaire",
+    "- Paris -"
+   ]
+  },
+  {
+   "id": "9548",
+   "name": "Int'l Military Services",
+   "x": 1263,
+   "y": 181,
+   "type": "Institution",
+   "lines": [
+    "Int'l",
+    "Military",
+    "Services"
+   ]
+  },
+  {
+   "id": "9546",
+   "name": "George (Lord) Younger",
+   "x": 1325,
+   "y": 176,
+   "type": "Person",
+   "lines": [
+    "George (Lord)",
+    "Younger"
+   ]
+  },
+  {
+   "id": "9544",
+   "name": "Royal Bank of Scotland",
+   "x": 1265,
+   "y": 247,
+   "type": "Institution",
+   "lines": [
+    "Royal",
+    "Bank of",
+    "Scotland"
+   ]
+  },
+  {
+   "id": "9541",
+   "name": "Gary Kauf",
+   "x": 1195,
+   "y": 328,
+   "type": "Person",
+   "lines": [
+    "Gary",
+    "Kauf"
+   ]
+  },
+  {
+   "id": "9537",
+   "name": "Iraqi uniform deal",
+   "x": 1208,
+   "y": 221,
+   "type": "Institution",
+   "lines": [
+    "Iraqi",
+    "uniform",
+    "deal"
+   ]
+  },
+  {
+   "id": "9535",
+   "name": "Armscor - Pretoria -",
+   "x": 1267,
+   "y": 294,
+   "type": "Institution",
+   "lines": [
+    "Armscor",
+    "- Pretoria -"
+   ]
+  },
+  {
+   "id": "9533",
+   "name": "Allivane - Glasgow -",
+   "x": 1235,
+   "y": 296,
+   "type": "Institution",
+   "lines": [
+    "Allivane",
+    "- Glasgow -"
+   ]
+  },
+  {
+   "id": "9531",
+   "name": "Saudi Int'l Bank",
+   "x": 1205,
+   "y": 292,
+   "type": "Institution",
+   "lines": [
+    "Saudi",
+    "Int'l",
+    "Bank"
+   ]
+  },
+  {
+   "id": "9529",
+   "name": "Ameer Saadi",
+   "x": 1229,
+   "y": 257,
+   "type": "Person",
+   "lines": [
+    "Ameer",
+    "Saadi"
+   ]
+  },
+  {
+   "id": "9527",
+   "name": "Matra",
+   "x": 1070,
+   "y": 181,
+   "type": "Institution",
+   "lines": [
+    "Matra"
+   ]
+  },
+  {
+   "id": "9525",
+   "name": "MBB",
+   "x": 1044,
+   "y": 250,
+   "type": "Institution",
+   "lines": [
+    "MBB"
+   ]
+  },
+  {
+   "id": "9523",
+   "name": "90/1",
+   "x": 1186,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9520",
+   "name": "covert weapons projects",
+   "x": 1176,
+   "y": 292,
+   "type": "Institution",
+   "lines": [
+    "covert",
+    "weapons",
+    "projects"
+   ]
+  },
+  {
+   "id": "9518",
+   "name": "Christopher Cowley",
+   "x": 1151,
+   "y": 255,
+   "type": "Person",
+   "lines": [
+    "Christopher",
+    "Cowley"
+   ]
+  },
+  {
+   "id": "9516",
+   "name": "Alex Pappas",
+   "x": 1197,
+   "y": 256,
+   "type": "Person",
+   "lines": [
+    "Alex",
+    "Pappas"
+   ]
+  },
+  {
+   "id": "9514",
+   "name": "Tom McCann",
+   "x": 1112,
+   "y": 178,
+   "type": "Person",
+   "lines": [
+    "Tom",
+    "McCann"
+   ]
+  },
+  {
+   "id": "9512",
+   "name": "Stephan Kock",
+   "x": 1068,
+   "y": 155,
+   "type": "Person",
+   "lines": [
+    "Stephan",
+    "Kock"
+   ]
+  },
+  {
+   "id": "2069",
+   "name": "Chris Gumbley",
+   "x": 1026,
+   "y": 81,
+   "type": "Person",
+   "lines": [
+    "Chris",
+    "Gumbley"
+   ]
+  },
+  {
+   "id": "9508",
+   "name": "Astra Holding - London -",
+   "x": 1071,
+   "y": 122,
+   "type": "Institution",
+   "lines": [
+    "Astra",
+    "Holding",
+    "- London -"
+   ]
+  },
+  {
+   "id": "9507",
+   "name": "Sir Gerald James",
+   "x": 1072,
+   "y": 83,
+   "type": "Person",
+   "lines": [
+    "Sir",
+    "Gerald",
+    "James"
+   ]
+  },
+  {
+   "id": "9505",
+   "name": "Astra Defense Systems",
+   "x": 1151,
+   "y": 230,
+   "type": "Institution",
+   "lines": [
+    "Astra",
+    "Defense",
+    "Systems"
+   ]
+  },
+  {
+   "id": "9503",
+   "name": "Jean Duronsoy",
+   "x": 1168,
+   "y": 328,
+   "type": "Person",
+   "lines": [
+    "Jean",
+    "Duronsoy"
+   ]
+  },
+  {
+   "id": "9501",
+   "name": "88/1",
+   "x": 1073,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9499",
+   "name": "1991: indicted in US for fraud & conspiracy",
+   "x": 913,
+   "y": 306,
+   "type": "FinalInfo",
+   "lines": [
+    "1991: indicted in US for",
+    "fraud & conspiracy"
+   ]
+  },
+  {
+   "id": "9497",
+   "name": "Daimler Benz - Stuttgart -",
+   "x": 1029,
+   "y": 212,
+   "type": "Institution",
+   "lines": [
+    "Daimler",
+    "Benz",
+    "- Stuttgart -"
+   ]
+  },
+  {
+   "id": "9495",
+   "name": "Adel al-Alami",
+   "x": 1023,
+   "y": 278,
+   "type": "Person",
+   "lines": [
+    "Adel",
+    "al-Alami"
+   ]
+  },
+  {
+   "id": "9493",
+   "name": "Raja Hasan Ali",
+   "x": 1070,
+   "y": 275,
+   "type": "Person",
+   "lines": [
+    "Raja Hasan",
+    "Ali"
+   ]
+  },
+  {
+   "id": "9491",
+   "name": "1995: defected to Jordan 1996 murdered upon return to Baghdad",
+   "x": 788,
+   "y": 290,
+   "type": "FinalInfo",
+   "lines": [
+    "1995: defected to Jordan",
+    "1996 murdered upon",
+    "return to Baghdad"
+   ]
+  },
+  {
+   "id": "9489",
+   "name": "Saddam Hussein pres Iraq 1979-",
+   "x": 823,
+   "y": 320,
+   "type": "Person",
+   "lines": [
+    "Saddam",
+    "Hussein",
+    "pres Iraq 1979-"
+   ]
+  },
+  {
+   "id": "9486",
+   "name": "Hussein Kamel dir Min of Industry and Military Industrialization",
+   "x": 899,
+   "y": 278,
+   "type": "Person"
+  },
+  {
+   "id": "9484",
+   "name": "Fadel Kadhum",
+   "x": 987,
+   "y": 311,
+   "type": "Person",
+   "lines": [
+    "Fadel",
+    "Kadhum"
+   ]
+  },
+  {
+   "id": "9482",
+   "name": "Namir al-Naimi",
+   "x": 1080,
+   "y": 206,
+   "type": "Person",
+   "lines": [
+    "Namir",
+    "al-Naimi"
+   ]
+  },
+  {
+   "id": "9480",
+   "name": "Learfan - Belfast -",
+   "x": 1071,
+   "y": 241,
+   "type": "Institution",
+   "lines": [
+    "Learfan",
+    "- Belfast -"
+   ]
+  },
+  {
+   "id": "9477",
+   "name": "Anees M. Wadi",
+   "x": 989,
+   "y": 179,
+   "type": "Person",
+   "lines": [
+    "Anees M.",
+    "Wadi"
+   ]
+  },
+  {
+   "id": "2108",
+   "name": "Roy Ricks",
+   "x": 1034,
+   "y": 180,
+   "type": "Person",
+   "lines": [
+    "Roy",
+    "Ricks"
+   ]
+  },
+  {
+   "id": "9473",
+   "name": "Safa al-Habobi",
+   "x": 1034,
+   "y": 297,
+   "type": "Person",
+   "lines": [
+    "Safa",
+    "al-Habobi"
+   ]
+  },
+  {
+   "id": "9469",
+   "name": "TDG - London -",
+   "x": 1013,
+   "y": 343,
+   "type": "Institution",
+   "lines": [
+    "TDG",
+    "- London -"
+   ]
+  },
+  {
+   "id": "9467",
+   "name": "Al Araby Trading - Baghdad -",
+   "x": 1046,
+   "y": 317,
+   "type": "Institution",
+   "lines": [
+    "Al",
+    "Araby",
+    "Trading",
+    "- Baghdad -"
+   ]
+  },
+  {
+   "id": "9465",
+   "name": "Robert Koshaba",
+   "x": 1079,
+   "y": 309,
+   "type": "Person",
+   "lines": [
+    "Robert",
+    "Koshaba"
+   ]
+  },
+  {
+   "id": "9463",
+   "name": "1990: raided by UK customs police; charges later dismissed",
+   "x": 1223,
+   "y": 477,
+   "type": "FinalInfo",
+   "lines": [
+    "1990: raided by UK",
+    "customs police; charges",
+    "later dismissed"
+   ]
+  },
+  {
+   "id": "9460",
+   "name": "Paul Henderson",
+   "x": 1176,
+   "y": 456,
+   "type": "Person",
+   "lines": [
+    "Paul",
+    "Henderson"
+   ]
+  },
+  {
+   "id": "9458",
+   "name": "Mark Gutteridge",
+   "x": 1174,
+   "y": 438,
+   "type": "Person",
+   "lines": [
+    "Mark",
+    "Gutteridge"
+   ]
+  },
+  {
+   "id": "9456",
+   "name": "Abdul Qaddumi",
+   "x": 1138,
+   "y": 405,
+   "type": "Person",
+   "lines": [
+    "Abdul",
+    "Qaddumi"
+   ]
+  },
+  {
+   "id": "9454",
+   "name": "1990: seized in US; assets forteited",
+   "x": 1265,
+   "y": 568,
+   "type": "FinalInfo",
+   "lines": [
+    "1990: seized in US;",
+    "assets forteited"
+   ]
+  },
+  {
+   "id": "9452",
+   "name": "Dan Quayle vp US 1989-93",
+   "x": 1108,
+   "y": 745,
+   "type": "Person",
+   "lines": [
+    "Dan",
+    "Quayle",
+    "vp US 1989-93"
+   ]
+  },
+  {
+   "id": "1274",
+   "name": "Beurt Servaas",
+   "x": 1104,
+   "y": 676,
+   "type": "Person",
+   "lines": [
+    "Beurt",
+    "Servaas"
+   ]
+  },
+  {
+   "id": "9448",
+   "name": "Kennametal - Latrobe Fla -",
+   "x": 1288,
+   "y": 480,
+   "type": "Institution",
+   "lines": [
+    "Kennametal",
+    "- Latrobe Fla -"
+   ]
+  },
+  {
+   "id": "9446",
+   "name": "Gordon Cooper",
+   "x": 1208,
+   "y": 569,
+   "type": "Person",
+   "lines": [
+    "Gordon",
+    "Cooper"
+   ]
+  },
+  {
+   "id": "9443",
+   "name": "Roland Davis",
+   "x": 1163,
+   "y": 527,
+   "type": "Person",
+   "lines": [
+    "Roland",
+    "Davis"
+   ]
+  },
+  {
+   "id": "9441",
+   "name": "Richard Kendrick",
+   "x": 1180,
+   "y": 701,
+   "type": "Person",
+   "lines": [
+    "Richard",
+    "Kendrick"
+   ]
+  },
+  {
+   "id": "9439",
+   "name": "Bill Muscarella",
+   "x": 1194,
+   "y": 674,
+   "type": "Person",
+   "lines": [
+    "Bill",
+    "Muscarella"
+   ]
+  },
+  {
+   "id": "9437",
+   "name": "XYZ Options - Alabama -",
+   "x": 1184,
+   "y": 639,
+   "type": "Institution",
+   "lines": [
+    "XYZ",
+    "Options",
+    "- Alabama -"
+   ]
+  },
+  {
+   "id": "9435",
+   "name": "Salim Naman",
+   "x": 1171,
+   "y": 605,
+   "type": "Person",
+   "lines": [
+    "Salim",
+    "Naman"
+   ]
+  },
+  {
+   "id": "9433",
+   "name": "1991: indicted in US for arms smuggling; convicted; sentenced to 4 yrs",
+   "x": 1188,
+   "y": 180,
+   "type": "FinalInfo",
+   "lines": [
+    "1991: indicted in US for",
+    "arms smuggling;",
+    "convicted; sentenced to",
+    "4 yrs"
+   ]
+  },
+  {
+   "id": "9431",
+   "name": "Sarkis Saghanalian",
+   "x": 1140,
+   "y": 205,
+   "type": "Person",
+   "lines": [
+    "Sarkis",
+    "Saghanalian"
+   ]
+  },
+  {
+   "id": "9429",
+   "name": "Umberto D'Addosio",
+   "x": 1119,
+   "y": 539,
+   "type": "Person",
+   "lines": [
+    "Umberto",
+    "D'Addosio"
+   ]
+  },
+  {
+   "id": "1268",
+   "name": "Servaas Inc. - Indiana -",
+   "x": 1171,
+   "y": 557,
+   "type": "Institution",
+   "lines": [
+    "Servaas",
+    "Inc.",
+    "- Indiana -"
+   ]
+  },
+  {
+   "id": "9426",
+   "name": "Matrix Churchill US - Ohio -",
+   "x": 1203,
+   "y": 512,
+   "type": "Institution",
+   "lines": [
+    "Matrix",
+    "Churchill",
+    "US",
+    "- Ohio -"
+   ]
+  },
+  {
+   "id": "9424",
+   "name": "CE Kintex - Sofia -",
+   "x": 1134,
+   "y": 493,
+   "type": "Institution",
+   "lines": [
+    "CE",
+    "Kintex",
+    "- Sofia -"
+   ]
+  },
+  {
+   "id": "9422",
+   "name": "Stroock Stroock Lavan - NY -",
+   "x": 1026,
+   "y": 547,
+   "type": "Institution",
+   "lines": [
+    "Stroock",
+    "Stroock",
+    "Lavan",
+    "- NY -"
+   ]
+  },
+  {
+   "id": "9420",
+   "name": "Mela Maggi",
+   "x": 1060,
+   "y": 488,
+   "type": "Person",
+   "lines": [
+    "Mela",
+    "Maggi"
+   ]
+  },
+  {
+   "id": "9417",
+   "name": "Dale Toler",
+   "x": 1170,
+   "y": 585,
+   "type": "Person",
+   "lines": [
+    "Dale",
+    "Toler"
+   ]
+  },
+  {
+   "id": "9415",
+   "name": "RD&D - Va -",
+   "x": 1103,
+   "y": 506,
+   "type": "Institution",
+   "lines": [
+    "RD&D",
+    "- Va -"
+   ]
+  },
+  {
+   "id": "9413",
+   "name": "1991: murdered in Brussels by unknown assailants",
+   "x": 1243,
+   "y": 339,
+   "type": "FinalInfo",
+   "lines": [
+    "1991: murdered in",
+    "Brussels by unknown",
+    "assailants"
+   ]
+  },
+  {
+   "id": "9411",
+   "name": "Gerald Bull",
+   "x": 1147,
+   "y": 277,
+   "type": "Person",
+   "lines": [
+    "Gerald",
+    "Bull"
+   ]
+  },
+  {
+   "id": "9409",
+   "name": "Matrix Churchill UK - Coventry -",
+   "x": 1094,
+   "y": 469,
+   "type": "Institution",
+   "lines": [
+    "Matrix",
+    "Churchill",
+    "UK",
+    "- Coventry -"
+   ]
+  },
+  {
+   "id": "9407",
+   "name": "Ind. Cardoen - Chile -",
+   "x": 1099,
+   "y": 432,
+   "type": "Institution",
+   "lines": [
+    "Ind.",
+    "Cardoen",
+    "- Chile -"
+   ]
+  },
+  {
+   "id": "9405",
+   "name": "Rexon Tech - NJ -",
+   "x": 1104,
+   "y": 349,
+   "type": "Institution",
+   "lines": [
+    "Rexon",
+    "Tech",
+    "- NJ -"
+   ]
+  },
+  {
+   "id": "9403",
+   "name": "ATI Belgique - Brussels -",
+   "x": 1106,
+   "y": 312,
+   "type": "Institution",
+   "lines": [
+    "ATI",
+    "Belgique",
+    "- Brussels -"
+   ]
+  },
+  {
+   "id": "9401",
+   "name": "PRB - Brussels -",
+   "x": 1133,
+   "y": 311,
+   "type": "Institution",
+   "lines": [
+    "PRB",
+    "- Brussels -"
+   ]
+  },
+  {
+   "id": "9399",
+   "name": "SRC Composite - London -",
+   "x": 1104,
+   "y": 241,
+   "type": "Institution",
+   "lines": [
+    "SRC",
+    "Composite",
+    "- London -"
+   ]
+  },
+  {
+   "id": "9396",
+   "name": "Paragon Holding - Panama -",
+   "x": 1101,
+   "y": 388,
+   "type": "Institution",
+   "lines": [
+    "Paragon",
+    "Holding",
+    "- Panama -"
+   ]
+  },
+  {
+   "id": "9391",
+   "name": "SRC Eng - London -",
+   "x": 1056,
+   "y": 347,
+   "type": "Institution",
+   "lines": [
+    "SRC",
+    "Eng",
+    "- London -"
+   ]
+  },
+  {
+   "id": "9389",
+   "name": "Lloyd's Bank Int'l - London -",
+   "x": 1030,
+   "y": 450,
+   "type": "Institution",
+   "lines": [
+    "Lloyd's",
+    "Bank",
+    "Int'l",
+    "- London -"
+   ]
+  },
+  {
+   "id": "9387",
+   "name": "1991: convicted in UK; sentenced to 5 yrs",
+   "x": 1257,
+   "y": 619,
+   "type": "FinalInfo",
+   "lines": [
+    "1991: convicted in UK;",
+    "sentenced to 5 yrs"
+   ]
+  },
+  {
+   "id": "9385",
+   "name": "Ali Daghir",
+   "x": 1209,
+   "y": 595,
+   "type": "Person",
+   "lines": [
+    "Ali",
+    "Daghir"
+   ]
+  },
+  {
+   "id": "9383",
+   "name": "Euromac UK - London -",
+   "x": 1161,
+   "y": 493,
+   "type": "Institution",
+   "lines": [
+    "Euromac",
+    "UK",
+    "- London -"
+   ]
+  },
+  {
+   "id": "9381",
+   "name": "1989: raided by Italian police",
+   "x": 1043,
+   "y": 518,
+   "type": "FinalInfo",
+   "lines": [
+    "1989: raided by Italian",
+    "police"
+   ]
+  },
+  {
+   "id": "9379",
+   "name": "SRC Corp - Brussels -",
+   "x": 1075,
+   "y": 389,
+   "type": "Institution",
+   "lines": [
+    "SRC",
+    "Corp",
+    "- Brussels -"
+   ]
+  },
+  {
+   "id": "9377",
+   "name": "1989: indicted in Italy; charges later dismissed",
+   "x": 1248,
+   "y": 546,
+   "type": "FinalInfo",
+   "lines": [
+    "1989: indicted in Italy;",
+    "charges later dismissed"
+   ]
+  },
+  {
+   "id": "9375",
+   "name": "Kassim Abbas",
+   "x": 1128,
+   "y": 460,
+   "type": "Person",
+   "lines": [
+    "Kassim",
+    "Abbas"
+   ]
+  },
+  {
+   "id": "9373",
+   "name": "TMG Eng - Baghdad -",
+   "x": 1050,
+   "y": 388,
+   "type": "Institution",
+   "lines": [
+    "TMG",
+    "Eng",
+    "- Baghdad -"
+   ]
+  },
+  {
+   "id": "9371",
+   "name": "Euromac - Monza -",
+   "x": 1058,
+   "y": 450,
+   "type": "Institution",
+   "lines": [
+    "Euromac",
+    "- Monza -"
+   ]
+  },
+  {
+   "id": "9368",
+   "name": "Dow Chemical",
+   "x": 1027,
+   "y": 494,
+   "type": "Institution",
+   "lines": [
+    "Dow",
+    "Chemical"
+   ]
+  },
+  {
+   "id": "9365",
+   "name": "Arbed Steel - Lux -",
+   "x": 1001,
+   "y": 387,
+   "type": "Institution",
+   "lines": [
+    "Arbed",
+    "Steel",
+    "- Lux -"
+   ]
+  },
+  {
+   "id": "9362",
+   "name": "Foodline Corp",
+   "x": 1017,
+   "y": 246,
+   "type": "Institution",
+   "lines": [
+    "Foodline",
+    "Corp"
+   ]
+  },
+  {
+   "id": "9361",
+   "name": "Cecil Phillips",
+   "x": 1113,
+   "y": 278,
+   "type": "Person",
+   "lines": [
+    "Cecil",
+    "Phillips"
+   ]
+  },
+  {
+   "id": "9359",
+   "name": "Pacific Export",
+   "x": 1026,
+   "y": 388,
+   "type": "Institution",
+   "lines": [
+    "Pacific",
+    "Export"
+   ]
+  },
+  {
+   "id": "9355",
+   "name": "Delft Insts - Neth -",
+   "x": 984,
+   "y": 343,
+   "type": "Institution",
+   "lines": [
+    "Delft",
+    "Insts",
+    "- Neth -"
+   ]
+  },
+  {
+   "id": "9351",
+   "name": "Hussein Zeineddine",
+   "x": 1048,
+   "y": 661,
+   "type": "Person",
+   "lines": [
+    "Hussein",
+    "Zeineddine"
+   ]
+  },
+  {
+   "id": "9349",
+   "name": "Int'l Trading Group - Paris -",
+   "x": 1132,
+   "y": 576,
+   "type": "Institution",
+   "lines": [
+    "Int'l",
+    "Trading",
+    "Group",
+    "- Paris -"
+   ]
+  },
+  {
+   "id": "9347",
+   "name": "Hughes Aircraft - Calif -",
+   "x": 953,
+   "y": 387,
+   "type": "Institution",
+   "lines": [
+    "Hughes",
+    "Aircraft",
+    "- Calif -"
+   ]
+  },
+  {
+   "id": "9345",
+   "name": "General Motors - Detroit -",
+   "x": 977,
+   "y": 387,
+   "type": "Institution",
+   "lines": [
+    "General",
+    "Motors",
+    "- Detroit -"
+   ]
+  },
+  {
+   "id": "9343",
+   "name": "Thomsen CSF - Paris -",
+   "x": 987,
+   "y": 500,
+   "type": "Institution",
+   "lines": [
+    "Thomsen",
+    "CSF",
+    "- Paris -"
+   ]
+  },
+  {
+   "id": "9340",
+   "name": "Rinaldo Petrignani Italian amb to US",
+   "x": 1043,
+   "y": 628,
+   "type": "Person",
+   "lines": [
+    "Rinaldo Petrignani",
+    "Italian",
+    "amb to US"
+   ]
+  },
+  {
+   "id": "9338",
+   "name": "William P. Rogers US sec State 1969-73",
+   "x": 1127,
+   "y": 640,
+   "type": "Person",
+   "lines": [
+    "William P.",
+    "Rogers",
+    "US sec State",
+    "1969-73"
+   ]
+  },
+  {
+   "id": "9335",
+   "name": "Casper Weinberger US sec Defense 1981-7",
+   "x": 964,
+   "y": 554,
+   "type": "Person",
+   "lines": [
+    "Casper",
+    "Weinberger",
+    "US sec Defense",
+    "1981-7"
+   ]
+  },
+  {
+   "id": "9332",
+   "name": "ASEA Brown Boveri",
+   "x": 983,
+   "y": 241,
+   "type": "Institution",
+   "lines": [
+    "ASEA",
+    "Brown",
+    "Boveri"
+   ]
+  },
+  {
+   "id": "9328",
+   "name": "George Shultz US sec State 1982-9 US sec Treas 1972-4",
+   "x": 1059,
+   "y": 591,
+   "type": "Person"
+  },
+  {
+   "id": "9326",
+   "name": "proposed PC 2 plant",
+   "x": 929,
+   "y": 386,
+   "type": "Institution",
+   "lines": [
+    "proposed",
+    "PC",
+    "2",
+    "plant"
+   ]
+  },
+  {
+   "id": "9323",
+   "name": "Bechtel Corp - SF -",
+   "x": 1005,
+   "y": 450,
+   "type": "Institution",
+   "lines": [
+    "Bechtel",
+    "Corp",
+    "- SF -"
+   ]
+  },
+  {
+   "id": "9321",
+   "name": "Lummus Crest - NJ -",
+   "x": 939,
+   "y": 340,
+   "type": "Institution",
+   "lines": [
+    "Lummus",
+    "Crest",
+    "- NJ -"
+   ]
+  },
+  {
+   "id": "9319",
+   "name": "MIMI",
+   "x": 962,
+   "y": 348,
+   "type": "Institution",
+   "lines": [
+    "MIMI"
+   ]
+  },
+  {
+   "id": "9317",
+   "name": "proposed pipeline project",
+   "x": 905,
+   "y": 385,
+   "type": "Institution",
+   "lines": [
+    "proposed",
+    "pipeline",
+    "project"
+   ]
+  },
+  {
+   "id": "9315",
+   "name": "Ahmed Bennani",
+   "x": 986,
+   "y": 206,
+   "type": "Person",
+   "lines": [
+    "Ahmed",
+    "Bennani"
+   ]
+  },
+  {
+   "id": "9312",
+   "name": "Patain - Paris -",
+   "x": 880,
+   "y": 386,
+   "type": "Institution",
+   "lines": [
+    "Patain",
+    "- Paris -"
+   ]
+  },
+  {
+   "id": "9310",
+   "name": "Therese Barden",
+   "x": 943,
+   "y": 504,
+   "type": "Person",
+   "lines": [
+    "Therese",
+    "Barden"
+   ]
+  },
+  {
+   "id": "9308",
+   "name": "Jean Ivey",
+   "x": 907,
+   "y": 522,
+   "type": "Person",
+   "lines": [
+    "Jean",
+    "Ivey"
+   ]
+  },
+  {
+   "id": "9306",
+   "name": "Raytheon",
+   "x": 919,
+   "y": 468,
+   "type": "Institution",
+   "lines": [
+    "Raytheon"
+   ]
+  },
+  {
+   "id": "9304",
+   "name": "R.J. Reynolds",
+   "x": 892,
+   "y": 595,
+   "type": "Institution",
+   "lines": [
+    "R.J.",
+    "Reynolds"
+   ]
+  },
+  {
+   "id": "9302",
+   "name": "Nestle S.A. - Switz -",
+   "x": 956,
+   "y": 452,
+   "type": "Institution",
+   "lines": [
+    "Nestle",
+    "S.A.",
+    "- Switz -"
+   ]
+  },
+  {
+   "id": "9300",
+   "name": "Hussein Juma",
+   "x": 812,
+   "y": 250,
+   "type": "Person",
+   "lines": [
+    "Hussein",
+    "Juma"
+   ]
+  },
+  {
+   "id": "9298",
+   "name": "UBAF - Paris -",
+   "x": 984,
+   "y": 286,
+   "type": "Institution",
+   "lines": [
+    "UBAF",
+    "- Paris -"
+   ]
+  },
+  {
+   "id": "9295",
+   "name": "Intermaritime Bank - Geneva -",
+   "x": 910,
+   "y": 340,
+   "type": "Institution",
+   "lines": [
+    "Intermaritime",
+    "Bank",
+    "- Geneva -"
+   ]
+  },
+  {
+   "id": "2337",
+   "name": "Union Bank of Switz",
+   "x": 698,
+   "y": 167,
+   "type": "Institution",
+   "lines": [
+    "Union",
+    "Bank of",
+    "Switz"
+   ]
+  },
+  {
+   "id": "9291",
+   "name": "Azizullah Chaudhury",
+   "x": 764,
+   "y": 252,
+   "type": "Person",
+   "lines": [
+    "Azizullah",
+    "Chaudhury"
+   ]
+  },
+  {
+   "id": "9289",
+   "name": "Alfred Hartmann",
+   "x": 803,
+   "y": 349,
+   "type": "Person",
+   "lines": [
+    "Alfred",
+    "Hartmann"
+   ]
+  },
+  {
+   "id": "9285",
+   "name": "Franz Maissen",
+   "x": 755,
+   "y": 178,
+   "type": "Person",
+   "lines": [
+    "Franz",
+    "Maissen"
+   ]
+  },
+  {
+   "id": "9283",
+   "name": "Banque de Comm & Place - Geneva -",
+   "x": 714,
+   "y": 243,
+   "type": "Institution",
+   "lines": [
+    "Banque de",
+    "Comm &",
+    "Place",
+    "- Geneva -"
+   ]
+  },
+  {
+   "id": "9281",
+   "name": "Thes. Cont'l - Geneva -",
+   "x": 692,
+   "y": 290,
+   "type": "Institution",
+   "lines": [
+    "Thes.",
+    "Cont'l",
+    "- Geneva -"
+   ]
+  },
+  {
+   "id": "9278",
+   "name": "Mehmet Karamehmet",
+   "x": 740,
+   "y": 327,
+   "type": "Person",
+   "lines": [
+    "Mehmet",
+    "Karamehmet"
+   ]
+  },
+  {
+   "id": "9276",
+   "name": "Engin Bora",
+   "x": 678,
+   "y": 504,
+   "type": "Person",
+   "lines": [
+    "Engin",
+    "Bora"
+   ]
+  },
+  {
+   "id": "9273",
+   "name": "Cukarona Group - Istanbul -",
+   "x": 699,
+   "y": 338,
+   "type": "Institution",
+   "lines": [
+    "Cukarona",
+    "Group",
+    "- Istanbul -"
+   ]
+  },
+  {
+   "id": "9271",
+   "name": "Enza Parzalama",
+   "x": 717,
+   "y": 475,
+   "type": "Person",
+   "lines": [
+    "Enza",
+    "Parzalama"
+   ]
+  },
+  {
+   "id": "9269",
+   "name": "1991: indicted in US for bank fraud",
+   "x": 822,
+   "y": 687,
+   "type": "FinalInfo",
+   "lines": [
+    "1991: indicted in US for",
+    "bank fraud"
+   ]
+  },
+  {
+   "id": "9267",
+   "name": "Yavuz Tezeller",
+   "x": 823,
+   "y": 635,
+   "type": "Person",
+   "lines": [
+    "Yavuz",
+    "Tezeller"
+   ]
+  },
+  {
+   "id": "9265",
+   "name": "Enka Holdings",
+   "x": 827,
+   "y": 386,
+   "type": "Institution",
+   "lines": [
+    "Enka",
+    "Holdings"
+   ]
+  },
+  {
+   "id": "9263",
+   "name": "Cargill Comas - Miami -",
+   "x": 799,
+   "y": 600,
+   "type": "Institution",
+   "lines": [
+    "Cargill",
+    "Comas",
+    "- Miami -"
+   ]
+  },
+  {
+   "id": "9261",
+   "name": "plead guilty to export-related charges; paid $ 1 mil fine",
+   "x": 770,
+   "y": 550,
+   "type": "Institution",
+   "lines": [
+    "plead guilty to",
+    "export-related",
+    "charges;",
+    "paid $ 1 mil",
+    "fine"
+   ]
+  },
+  {
+   "id": "9258",
+   "name": "Robert Abboud",
+   "x": 711,
+   "y": 204,
+   "type": "Person",
+   "lines": [
+    "Robert",
+    "Abboud"
+   ]
+  },
+  {
+   "id": "9256",
+   "name": "Nat. Bank of Georgia - Atlanta -",
+   "x": 781,
+   "y": 141,
+   "type": "Institution",
+   "lines": [
+    "Nat.",
+    "Bank of",
+    "Georgia",
+    "- Atlanta -"
+   ]
+  },
+  {
+   "id": "886",
+   "name": "Ghaith Pharaon",
+   "x": 758,
+   "y": 229,
+   "type": "Person",
+   "lines": [
+    "Ghaith",
+    "Pharaon"
+   ]
+  },
+  {
+   "id": "9253",
+   "name": "1991: US indictments blocked by State dept",
+   "x": 787,
+   "y": 272,
+   "type": "FinalInfo",
+   "lines": [
+    "1991: US indictments",
+    "blocked by State dept"
+   ]
+  },
+  {
+   "id": "9251",
+   "name": "Wafaj Dajani",
+   "x": 776,
+   "y": 321,
+   "type": "Person",
+   "lines": [
+    "Wafaj",
+    "Dajani"
+   ]
+  },
+  {
+   "id": "2285",
+   "name": "86/2",
+   "x": 960,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9247",
+   "name": "Fadhil al-Marsoumi",
+   "x": 878,
+   "y": 632,
+   "type": "Person",
+   "lines": [
+    "Fadhil",
+    "al-Marsoumi"
+   ]
+  },
+  {
+   "id": "9243",
+   "name": "Comet Rice - Houston -",
+   "x": 809,
+   "y": 532,
+   "type": "Institution",
+   "lines": [
+    "Comet",
+    "Rice",
+    "- Houston -"
+   ]
+  },
+  {
+   "id": "9241",
+   "name": "Iraq grain trade",
+   "x": 877,
+   "y": 481,
+   "type": "Institution",
+   "lines": [
+    "Iraq",
+    "grain",
+    "trade"
+   ]
+  },
+  {
+   "id": "9239",
+   "name": "Amman Resources - Jordan -",
+   "x": 880,
+   "y": 340,
+   "type": "Institution",
+   "lines": [
+    "Amman",
+    "Resources",
+    "- Jordan -"
+   ]
+  },
+  {
+   "id": "9237",
+   "name": "Gearbulk - Norway -",
+   "x": 930,
+   "y": 635,
+   "type": "Institution",
+   "lines": [
+    "Gearbulk",
+    "- Norway -"
+   ]
+  },
+  {
+   "id": "9235",
+   "name": "Louis Dreyfus - NY -",
+   "x": 841,
+   "y": 558,
+   "type": "Person",
+   "lines": [
+    "Louis",
+    "Dreyfus",
+    "- NY -"
+   ]
+  },
+  {
+   "id": "9232",
+   "name": "joint venture - Aqaba -",
+   "x": 854,
+   "y": 386,
+   "type": "Institution",
+   "lines": [
+    "joint",
+    "venture",
+    "- Aqaba -"
+   ]
+  },
+  {
+   "id": "9229",
+   "name": "Cont'l Grain - NY -",
+   "x": 872,
+   "y": 517,
+   "type": "Institution",
+   "lines": [
+    "Cont'l",
+    "Grain",
+    "- NY -"
+   ]
+  },
+  {
+   "id": "9227",
+   "name": "Leigh Ann New",
+   "x": 846,
+   "y": 595,
+   "type": "Person",
+   "lines": [
+    "Leigh Ann",
+    "New"
+   ]
+  },
+  {
+   "id": "2312",
+   "name": "89/3",
+   "x": 1157,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "2304",
+   "name": "88/3",
+   "x": 1101,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9220",
+   "name": "87/3",
+   "x": 1045,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "2287",
+   "name": "86/3",
+   "x": 988,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9216",
+   "name": "Araba Holdings - Aqaba -",
+   "x": 876,
+   "y": 446,
+   "type": "Institution",
+   "lines": [
+    "Araba",
+    "Holdings",
+    "- Aqaba -"
+   ]
+  },
+  {
+   "id": "9214",
+   "name": "Lewis Preston",
+   "x": 932,
+   "y": 595,
+   "type": "Person",
+   "lines": [
+    "Lewis",
+    "Preston"
+   ]
+  },
+  {
+   "id": "9212",
+   "name": "Morgan Guaranty - NY -",
+   "x": 966,
+   "y": 504,
+   "type": "Institution",
+   "lines": [
+    "Morgan",
+    "Guaranty",
+    "- NY -"
+   ]
+  },
+  {
+   "id": "9208",
+   "name": "Paul von Wedel",
+   "x": 914,
+   "y": 499,
+   "type": "Person",
+   "lines": [
+    "Paul",
+    "von Wedel"
+   ]
+  },
+  {
+   "id": "2307",
+   "name": "84/3",
+   "x": 847,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9204",
+   "name": "1991: indicted in US on 347 counts of bank fraud; plead guilty to 60 counts; later reneged on deal; plead guilty to 7 counts; sentenced to 3 years",
+   "x": 852,
+   "y": 754,
+   "type": "FinalInfo",
+   "lines": [
+    "1991: indicted in US on",
+    "347 counts of bank fraud; plead guilty to",
+    "60 counts; later reneged on deal; plead guilty to",
+    "7 counts; sentenced to 3 years"
+   ]
+  },
+  {
+   "id": "9202",
+   "name": "Lux bank account",
+   "x": 677,
+   "y": 537,
+   "type": "Institution",
+   "lines": [
+    "Lux",
+    "bank",
+    "account"
+   ]
+  },
+  {
+   "id": "243",
+   "name": "Christopher Drogoul",
+   "x": 745,
+   "y": 619,
+   "type": "Person",
+   "lines": [
+    "Christopher",
+    "Drogoul"
+   ]
+  },
+  {
+   "id": "9199",
+   "name": "83/3",
+   "x": 791,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9197",
+   "name": "Rogers and Wells - NY -",
+   "x": 1070,
+   "y": 549,
+   "type": "Institution",
+   "lines": [
+    "Rogers and",
+    "Wells",
+    "- NY -"
+   ]
+  },
+  {
+   "id": "9195",
+   "name": "Bruce Rappaport",
+   "x": 916,
+   "y": 439,
+   "type": "Person",
+   "lines": [
+    "Bruce",
+    "Rappaport"
+   ]
+  },
+  {
+   "id": "9193",
+   "name": "Commodity Credit Corp",
+   "x": 980,
+   "y": 452,
+   "type": "Institution",
+   "lines": [
+    "Commodity",
+    "Credit",
+    "Corp"
+   ]
+  },
+  {
+   "id": "9191",
+   "name": "John Block sec 1981-6",
+   "x": 985,
+   "y": 662,
+   "type": "Person",
+   "lines": [
+    "John",
+    "Block",
+    "sec 1981-6"
+   ]
+  },
+  {
+   "id": "9189",
+   "name": "Robert Mosbacher sec 1989-92",
+   "x": 963,
+   "y": 793,
+   "type": "Person",
+   "lines": [
+    "Robert",
+    "Mosbacher",
+    "sec 1989-92"
+   ]
+  },
+  {
+   "id": "9187",
+   "name": "Commerce dept",
+   "x": 1000,
+   "y": 750,
+   "type": "Institution",
+   "lines": [
+    "Commerce",
+    "dept"
+   ]
+  },
+  {
+   "id": "9185",
+   "name": "Agriculture dept",
+   "x": 973,
+   "y": 602,
+   "type": "Institution",
+   "lines": [
+    "Agriculture",
+    "dept"
+   ]
+  },
+  {
+   "id": "9183",
+   "name": "William Casey dir CIA 1981-7 chmn SEC 1973-4",
+   "x": 893,
+   "y": 557,
+   "type": "Person",
+   "lines": [
+    "William",
+    "Casey",
+    "dir CIA 1981-7",
+    "chmn SEC 1973-4"
+   ]
+  },
+  {
+   "id": "9181",
+   "name": "Ronald Reagan pres US 1981-9",
+   "x": 1111,
+   "y": 707,
+   "type": "Person",
+   "lines": [
+    "Ronald",
+    "Reagan",
+    "pres US 1981-9"
+   ]
+  },
+  {
+   "id": "9179",
+   "name": "George Bush vp US 1981-9 pres US 1989-93",
+   "x": 1018,
+   "y": 703,
+   "type": "Person",
+   "lines": [
+    "George",
+    "Bush",
+    "vp US 1981-9 pres",
+    "US 1989-93"
+   ]
+  },
+  {
+   "id": "9177",
+   "name": "US Gov't",
+   "x": 929,
+   "y": 672,
+   "type": "Institution",
+   "lines": [
+    "US",
+    "Gov't"
+   ]
+  },
+  {
+   "id": "9175",
+   "name": "Maxwell Rabb US amb to Italy 1981-9",
+   "x": 922,
+   "y": 712,
+   "type": "Person",
+   "lines": [
+    "Maxwell",
+    "Rabb",
+    "US amb to Italy",
+    "1981-9"
+   ]
+  },
+  {
+   "id": "9173",
+   "name": "Guiseppe Vincenzino",
+   "x": 845,
+   "y": 662,
+   "type": "Person",
+   "lines": [
+    "Guiseppe",
+    "Vincenzino"
+   ]
+  },
+  {
+   "id": "9171",
+   "name": "Lavoro Bank - Switz -",
+   "x": 698,
+   "y": 386,
+   "type": "Institution",
+   "lines": [
+    "Lavoro",
+    "Bank",
+    "- Switz -"
+   ]
+  },
+  {
+   "id": "9169",
+   "name": "Ademaro Lanzara",
+   "x": 698,
+   "y": 443,
+   "type": "Person",
+   "lines": [
+    "Ademaro",
+    "Lanzara"
+   ]
+  },
+  {
+   "id": "9167",
+   "name": "Gianipiero Cantoni",
+   "x": 668,
+   "y": 481,
+   "type": "Person",
+   "lines": [
+    "Gianipiero",
+    "Cantoni"
+   ]
+  },
+  {
+   "id": "1079",
+   "name": "[1]",
+   "x": 675,
+   "y": 396,
+   "type": "Institution",
+   "lines": [
+    "[1]"
+   ]
+  },
+  {
+   "id": "9164",
+   "name": "1988: convicted in US for fraud & money laundering; paid fine",
+   "x": 814,
+   "y": 492,
+   "type": "FinalInfo",
+   "lines": [
+    "1988: convicted in US",
+    "for fraud & money",
+    "laundering; paid fine"
+   ]
+  },
+  {
+   "id": "9162",
+   "name": "Entrade Int'l - NY -",
+   "x": 814,
+   "y": 452,
+   "type": "Institution",
+   "lines": [
+    "Entrade",
+    "Int'l",
+    "- NY -"
+   ]
+  },
+  {
+   "id": "2310",
+   "name": "85/3",
+   "x": 904,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9159",
+   "name": "Cafa Baga",
+   "x": 755,
+   "y": 510,
+   "type": "Person",
+   "lines": [
+    "Cafa",
+    "Baga"
+   ]
+  },
+  {
+   "id": "9157",
+   "name": "Goran Gazivoda",
+   "x": 758,
+   "y": 485,
+   "type": "Person",
+   "lines": [
+    "Goran",
+    "Gazivoda"
+   ]
+  },
+  {
+   "id": "9154",
+   "name": "Rinato Gundagnini",
+   "x": 745,
+   "y": 438,
+   "type": "Person",
+   "lines": [
+    "Rinato",
+    "Gundagnini"
+   ]
+  },
+  {
+   "id": "9152",
+   "name": "Vinko Mir",
+   "x": 717,
+   "y": 495,
+   "type": "Person",
+   "lines": [
+    "Vinko",
+    "Mir"
+   ]
+  },
+  {
+   "id": "9150",
+   "name": "BCCI S.A.",
+   "x": 723,
+   "y": 295,
+   "type": "Institution",
+   "lines": [
+    "BCCI",
+    "S.A."
+   ]
+  },
+  {
+   "id": "9147",
+   "name": "Ljubljanska Banka - Yugo -",
+   "x": 728,
+   "y": 386,
+   "type": "Institution",
+   "lines": [
+    "Ljubljanska",
+    "Banka",
+    "- Yugo -"
+   ]
+  },
+  {
+   "id": "9145",
+   "name": "LBS Bank - NY -",
+   "x": 840,
+   "y": 452,
+   "type": "Institution",
+   "lines": [
+    "LBS",
+    "Bank",
+    "- NY -"
+   ]
+  },
+  {
+   "id": "9143",
+   "name": "Lawrence Eagleburger US sec of State 1992-3",
+   "x": 778,
+   "y": 385,
+   "type": "Person",
+   "lines": [
+    "Lawrence",
+    "Eagleburger",
+    "US sec of State",
+    "1992-3"
+   ]
+  },
+  {
+   "id": "2262",
+   "name": "83/2",
+   "x": 763,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9140",
+   "name": "Carlo Salvatore",
+   "x": 594,
+   "y": 361,
+   "type": "Person",
+   "lines": [
+    "Carlo",
+    "Salvatore"
+   ]
+  },
+  {
+   "id": "9138",
+   "name": "Paolo Savona",
+   "x": 607,
+   "y": 376,
+   "type": "Person",
+   "lines": [
+    "Paolo",
+    "Savona"
+   ]
+  },
+  {
+   "id": "9136",
+   "name": "Roberto di Nisio",
+   "x": 550,
+   "y": 322,
+   "type": "Person",
+   "lines": [
+    "Roberto",
+    "di Nisio"
+   ]
+  },
+  {
+   "id": "2259",
+   "name": "82/2",
+   "x": 706,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9132",
+   "name": "Int'l Six - DC -",
+   "x": 653,
+   "y": 167,
+   "type": "Institution",
+   "lines": [
+    "Int'l",
+    "Six",
+    "- DC -"
+   ]
+  },
+  {
+   "id": "9130",
+   "name": "Brent Scowcroft NSC 1989-93",
+   "x": 663,
+   "y": 236,
+   "type": "Person",
+   "lines": [
+    "Brent",
+    "Scowcroft",
+    "NSC 1989-93"
+   ]
+  },
+  {
+   "id": "9128",
+   "name": "Henry Kissinger US sec of State 1973-7; NSC 1969-73",
+   "x": 594,
+   "y": 279,
+   "type": "Person",
+   "lines": [
+    "Henry",
+    "Kissinger",
+    "US sec of State",
+    "1973-7; NSC 1969-73"
+   ]
+  },
+  {
+   "id": "9126",
+   "name": "Alan Stoga",
+   "x": 660,
+   "y": 300,
+   "type": "Person",
+   "lines": [
+    "Alan",
+    "Stoga"
+   ]
+  },
+  {
+   "id": "9124",
+   "name": "Kissinger Assocs - NY -",
+   "x": 670,
+   "y": 338,
+   "type": "Institution",
+   "lines": [
+    "Kissinger",
+    "Assocs",
+    "- NY -"
+   ]
+  },
+  {
+   "id": "9122",
+   "name": "Gianni Agnelli",
+   "x": 608,
+   "y": 244,
+   "type": "Person",
+   "lines": [
+    "Gianni",
+    "Agnelli"
+   ]
+  },
+  {
+   "id": "1875",
+   "name": "1989: forced to resign post",
+   "x": 419,
+   "y": 324,
+   "type": "FinalInfo",
+   "lines": [
+    "1989: forced to resign",
+    "post"
+   ]
+  },
+  {
+   "id": "3247",
+   "name": "Nerio Nesi",
+   "x": 506,
+   "y": 348,
+   "type": "Person",
+   "lines": [
+    "Nerio",
+    "Nesi"
+   ]
+  },
+  {
+   "id": "1782",
+   "name": "Mario Fallani",
+   "x": 499,
+   "y": 382,
+   "type": "Person",
+   "lines": [
+    "Mario",
+    "Fallani"
+   ]
+  },
+  {
+   "id": "9117",
+   "name": "81/2",
+   "x": 650,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9115",
+   "name": "Casalee - Lux -",
+   "x": 545,
+   "y": 387,
+   "type": "Institution",
+   "lines": [
+    "Casalee",
+    "- Lux -"
+   ]
+  },
+  {
+   "id": "1785",
+   "name": "Count Ferdinando Borletti",
+   "x": 571,
+   "y": 347,
+   "type": "Person",
+   "lines": [
+    "Count Ferdinando",
+    "Borletti"
+   ]
+  },
+  {
+   "id": "9110",
+   "name": "Fiat - Turin -",
+   "x": 640,
+   "y": 338,
+   "type": "Institution",
+   "lines": [
+    "Fiat",
+    "- Turin -"
+   ]
+  },
+  {
+   "id": "2282",
+   "name": "82/1",
+   "x": 678,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9107",
+   "name": "Banca Nazionale del Lavoro - Atlanta -",
+   "x": 725,
+   "y": 564,
+   "type": "Institution",
+   "lines": [
+    "Banca",
+    "Nazionale del",
+    "Lavoro",
+    "- Atlanta -"
+   ]
+  },
+  {
+   "id": "9105",
+   "name": "Pietro Lombardi",
+   "x": 686,
+   "y": 615,
+   "type": "Person",
+   "lines": [
+    "Pietro",
+    "Lombardi"
+   ]
+  },
+  {
+   "id": "9103",
+   "name": "Louis Messere",
+   "x": 704,
+   "y": 669,
+   "type": "Person",
+   "lines": [
+    "Louis",
+    "Messere"
+   ]
+  },
+  {
+   "id": "9101",
+   "name": "Quirino di Mano",
+   "x": 688,
+   "y": 641,
+   "type": "Person",
+   "lines": [
+    "Quirino",
+    "di Mano"
+   ]
+  },
+  {
+   "id": "9099",
+   "name": "Carlo Vecchi",
+   "x": 745,
+   "y": 670,
+   "type": "Person",
+   "lines": [
+    "Carlo",
+    "Vecchi"
+   ]
+  },
+  {
+   "id": "9097",
+   "name": "Vito Cannito",
+   "x": 737,
+   "y": 643,
+   "type": "Person",
+   "lines": [
+    "Vito",
+    "Cannito"
+   ]
+  },
+  {
+   "id": "9095",
+   "name": "Teodoro Monaco",
+   "x": 516,
+   "y": 465,
+   "type": "Person",
+   "lines": [
+    "Teodoro",
+    "Monaco"
+   ]
+  },
+  {
+   "id": "9093",
+   "name": "1989: forced to resign post; 1991: indicted in Italy for fraud",
+   "x": 503,
+   "y": 563,
+   "type": "FinalInfo",
+   "lines": [
+    "1989: forced to resign",
+    "post; 1991: indicted in",
+    "Italy for fraud"
+   ]
+  },
+  {
+   "id": "171",
+   "name": "Giacomo Pedde",
+   "x": 532,
+   "y": 533,
+   "type": "Person",
+   "lines": [
+    "Giacomo",
+    "Pedde"
+   ]
+  },
+  {
+   "id": "9090",
+   "name": "Mario Girotti",
+   "x": 568,
+   "y": 505,
+   "type": "Person",
+   "lines": [
+    "Mario",
+    "Girotti"
+   ]
+  },
+  {
+   "id": "9088",
+   "name": "David Croffe",
+   "x": 519,
+   "y": 493,
+   "type": "Person",
+   "lines": [
+    "David",
+    "Croffe"
+   ]
+  },
+  {
+   "id": "9086",
+   "name": "Valsella Mech - Brescia -",
+   "x": 616,
+   "y": 399,
+   "type": "Institution",
+   "lines": [
+    "Valsella",
+    "Mech",
+    "- Brescia -"
+   ]
+  },
+  {
+   "id": "9084",
+   "name": "Amer Rashid al-Ubeidi",
+   "x": 607,
+   "y": 436,
+   "type": "Person",
+   "lines": [
+    "Amer Rashid",
+    "al-Ubeidi"
+   ]
+  },
+  {
+   "id": "9081",
+   "name": "1988: raided by Italian police",
+   "x": 522,
+   "y": 438,
+   "type": "FinalInfo",
+   "lines": [
+    "1988: raided by Italian",
+    "police"
+   ]
+  },
+  {
+   "id": "9079",
+   "name": "Paimpex",
+   "x": 559,
+   "y": 470,
+   "type": "Institution",
+   "lines": [
+    "Paimpex"
+   ]
+  },
+  {
+   "id": "9077",
+   "name": "Adnan Khairallah defense min",
+   "x": 608,
+   "y": 454,
+   "type": "Person",
+   "lines": [
+    "Adnan",
+    "Khairallah",
+    "defense min"
+   ]
+  },
+  {
+   "id": "9075",
+   "name": "1993: indicted in Italy for criminal conspiracy 1995: indicted for murder",
+   "x": 685,
+   "y": 800,
+   "type": "FinalInfo",
+   "lines": [
+    "1993: indicted in Italy",
+    "for criminal conspiracy",
+    "1995: indicted for",
+    "murder"
+   ]
+  },
+  {
+   "id": "9073",
+   "name": "Giulio Andreotti PM Italy 1972-3, 1976-9, 1989-91; foreign min 1983-9",
+   "x": 679,
+   "y": 756,
+   "type": "Person"
+  },
+  {
+   "id": "9071",
+   "name": "1993: indicted in Italy for fraud & corruption 1994: convicted; sentenced to 8 yrs fled to Tunisia",
+   "x": 602,
+   "y": 713,
+   "type": "FinalInfo",
+   "lines": [
+    "1993: indicted in Italy",
+    "for fraud & corruption",
+    "1994: convicted;",
+    "sentenced to 8 yrs fled to Tunisia"
+   ]
+  },
+  {
+   "id": "9069",
+   "name": "Foreign Min",
+   "x": 701,
+   "y": 706,
+   "type": "Institution",
+   "lines": [
+    "Foreign",
+    "Min"
+   ]
+  },
+  {
+   "id": "9067",
+   "name": "Benito Craxi PM Italy 1983-7",
+   "x": 555,
+   "y": 646,
+   "type": "Person",
+   "lines": [
+    "Benito",
+    "Craxi",
+    "PM Italy 1983-7"
+   ]
+  },
+  {
+   "id": "2679",
+   "name": "80/2",
+   "x": 594,
+   "y": 419,
+   "type": "Year"
+  },
+  {
+   "id": "9064",
+   "name": "BNL No. Amer - NY -",
+   "x": 682,
+   "y": 580,
+   "type": "Institution",
+   "lines": [
+    "BNL",
+    "No.",
+    "Amer",
+    "- NY -"
+   ]
+  },
+  {
+   "id": "9062",
+   "name": "Francesco Bignardi",
+   "x": 584,
+   "y": 549,
+   "type": "Person",
+   "lines": [
+    "Francesco",
+    "Bignardi"
+   ]
+  },
+  {
+   "id": "9059",
+   "name": "Gov't of Italy",
+   "x": 623,
+   "y": 673,
+   "type": "Institution",
+   "lines": [
+    "Gov't of",
+    "Italy"
+   ]
+  },
+  {
+   "id": "9057",
+   "name": "Lamberto Dini PM Italy 1995-6",
+   "x": 568,
+   "y": 607,
+   "type": "Person",
+   "lines": [
+    "Lamberto",
+    "Dini",
+    "PM Italy 1995-6"
+   ]
+  },
+  {
+   "id": "9055",
+   "name": "Guido Carli",
+   "x": 664,
+   "y": 669,
+   "type": "Person",
+   "lines": [
+    "Guido",
+    "Carli"
+   ]
+  },
+  {
+   "id": "9053",
+   "name": "Treasury Min",
+   "x": 637,
+   "y": 632,
+   "type": "Institution",
+   "lines": [
+    "Treasury",
+    "Min"
+   ]
+  },
+  {
+   "id": "9051",
+   "name": "SACE",
+   "x": 644,
+   "y": 601,
+   "type": "Institution",
+   "lines": [
+    "SACE"
+   ]
+  },
+  {
+   "id": "9049",
+   "name": "Defense Min",
+   "x": 662,
+   "y": 449,
+   "type": "Institution",
+   "lines": [
+    "Defense",
+    "Min"
+   ]
+  },
+  {
+   "id": "9046",
+   "name": "Fincant Riuniti Navali - Genoa -",
+   "x": 615,
+   "y": 482,
+   "type": "Institution",
+   "lines": [
+    "Fincant",
+    "Riuniti",
+    "Navali",
+    "- Genoa -"
+   ]
+  },
+  {
+   "id": "9044",
+   "name": "Oto Melara - La Spezia -",
+   "x": 615,
+   "y": 514,
+   "type": "Institution",
+   "lines": [
+    "Oto",
+    "Melara",
+    "- La Spezia -"
+   ]
+  },
+  {
+   "id": "9042",
+   "name": "Paolo de Vito",
+   "x": 636,
+   "y": 582,
+   "type": "Person",
+   "lines": [
+    "Paolo",
+    "de Vito"
+   ]
+  },
+  {
+   "id": "9040",
+   "name": "Banca Nazionale del Lavoro - Rome -",
+   "x": 633,
+   "y": 552,
+   "type": "Institution",
+   "lines": [
+    "Banca",
+    "Nazionale del",
+    "Lavoro",
+    "- Rome -"
+   ]
+  },
+  {
+   "id": "9039",
+   "name": "Alberto Ferrari",
+   "x": 585,
+   "y": 575,
+   "type": "Person",
+   "lines": [
+    "Alberto",
+    "Ferrari"
+   ]
+  }
+ ],
+ "arcs": [
+  {
+   "s": "9770",
+   "o": "9772",
+   "b": 0.002
+  },
+  {
+   "s": "9767",
+   "o": "9523",
+   "b": 0.1
+  },
+  {
+   "s": "9764",
+   "o": "9501",
+   "b": -0.06
+  },
+  {
+   "s": "889",
+   "o": "9150",
+   "b": -0.081
+  },
+  {
+   "s": "9759",
+   "o": "9527",
+   "b": -0.1
+  },
+  {
+   "s": "9759",
+   "o": "9751",
+   "b": -0.06
+  },
+  {
+   "s": "9751",
+   "o": "9527",
+   "b": 0.0
+  },
+  {
+   "s": "9751",
+   "o": "9756",
+   "b": -0.066
+  },
+  {
+   "s": "9751",
+   "o": "9754",
+   "b": -0.06
+  },
+  {
+   "s": "9749",
+   "o": "9737",
+   "b": 0.06
+  },
+  {
+   "s": "9747",
+   "o": "9737",
+   "b": -0.04
+  },
+  {
+   "s": "9743",
+   "o": "9745",
+   "b": 0.08
+  },
+  {
+   "s": "9743",
+   "o": "9729",
+   "b": -0.16
+  },
+  {
+   "s": "9737",
+   "o": "9497",
+   "b": 0.0
+  },
+  {
+   "s": "9737",
+   "o": "9751",
+   "b": 0.0
+  },
+  {
+   "s": "9734",
+   "o": "9737",
+   "b": -0.08
+  },
+  {
+   "s": "9734",
+   "o": "9729",
+   "b": 0.12
+  },
+  {
+   "s": "9731",
+   "o": "9737",
+   "b": 0.04
+  },
+  {
+   "s": "9731",
+   "o": "9729",
+   "b": -0.12
+  },
+  {
+   "s": "9729",
+   "o": "9737",
+   "b": -0.0
+  },
+  {
+   "s": "9727",
+   "o": "9737",
+   "b": -0.107
+  },
+  {
+   "s": "9727",
+   "o": "9729",
+   "b": -0.06
+  },
+  {
+   "s": "9725",
+   "o": "9734",
+   "b": 0.04
+  },
+  {
+   "s": "9725",
+   "o": "9731",
+   "b": -0.1
+  },
+  {
+   "s": "9725",
+   "o": "9727",
+   "b": -0.04
+  },
+  {
+   "s": "9721",
+   "o": "356",
+   "b": 0.1
+  },
+  {
+   "s": "9718",
+   "o": "9150",
+   "b": -0.02
+  },
+  {
+   "s": "9718",
+   "o": "9715",
+   "b": 0.12
+  },
+  {
+   "s": "9713",
+   "o": "9705",
+   "b": -0.0
+  },
+  {
+   "s": "9710",
+   "o": "9715",
+   "b": -0.216
+  },
+  {
+   "s": "9710",
+   "o": "9705",
+   "b": -0.02
+  },
+  {
+   "s": "9707",
+   "o": "9705",
+   "b": -0.14
+  },
+  {
+   "s": "9707",
+   "o": "9702",
+   "b": -0.373
+  },
+  {
+   "s": "9701",
+   "o": "9702",
+   "b": 0.02
+  },
+  {
+   "s": "9699",
+   "o": "9695",
+   "b": -0.06
+  },
+  {
+   "s": "9697",
+   "o": "9695",
+   "b": -0.14
+  },
+  {
+   "s": "9695",
+   "o": "9705",
+   "b": 0.06
+  },
+  {
+   "s": "9695",
+   "o": "9702",
+   "b": -0.0
+  },
+  {
+   "s": "9693",
+   "o": "9764",
+   "b": -0.1
+  },
+  {
+   "s": "9691",
+   "o": "9693",
+   "b": 0.08
+  },
+  {
+   "s": "9688",
+   "o": "2283",
+   "b": -0.06
+  },
+  {
+   "s": "2283",
+   "o": "9691",
+   "b": -0.1
+  },
+  {
+   "s": "2283",
+   "o": "9676",
+   "b": 0.121
+  },
+  {
+   "s": "9685",
+   "o": "9676",
+   "b": 0.02
+  },
+  {
+   "s": "9682",
+   "o": "9678",
+   "b": -0.1
+  },
+  {
+   "s": "9680",
+   "o": "9678",
+   "b": 0.062
+  },
+  {
+   "s": "9676",
+   "o": "9678",
+   "b": -0.06
+  },
+  {
+   "s": "9673",
+   "o": "9676",
+   "b": -0.0
+  },
+  {
+   "s": "2265",
+   "o": "2282",
+   "b": 0.082
+  },
+  {
+   "s": "9668",
+   "o": "2265",
+   "b": 0.04
+  },
+  {
+   "s": "9668",
+   "o": "1079",
+   "b": 0.175
+  },
+  {
+   "s": "9664",
+   "o": "3803",
+   "b": 0.18
+  },
+  {
+   "s": "9662",
+   "o": "3803",
+   "b": 0.201
+  },
+  {
+   "s": "9658",
+   "o": "9653",
+   "b": -0.04
+  },
+  {
+   "s": "2317",
+   "o": "3803",
+   "b": 0.16
+  },
+  {
+   "s": "2317",
+   "o": "9653",
+   "b": -0.02
+  },
+  {
+   "s": "9653",
+   "o": "9448",
+   "b": -0.1
+  },
+  {
+   "s": "9651",
+   "o": "9655",
+   "b": -0.1
+  },
+  {
+   "s": "9651",
+   "o": "9448",
+   "b": 0.04
+  },
+  {
+   "s": "9649",
+   "o": "9645",
+   "b": 0.04
+  },
+  {
+   "s": "9647",
+   "o": "9645",
+   "b": -0.02
+  },
+  {
+   "s": "9645",
+   "o": "9537",
+   "b": -0.02
+  },
+  {
+   "s": "9641",
+   "o": "9643",
+   "b": 0.06
+  },
+  {
+   "s": "9639",
+   "o": "9641",
+   "b": -0.04
+  },
+  {
+   "s": "9639",
+   "o": "9537",
+   "b": 0.04
+  },
+  {
+   "s": "9637",
+   "o": "9537",
+   "b": 0.0
+  },
+  {
+   "s": "9632",
+   "o": "9630",
+   "b": 0.0
+  },
+  {
+   "s": "9630",
+   "o": "9585",
+   "b": -0.081
+  },
+  {
+   "s": "9628",
+   "o": "9626",
+   "b": 0.06
+  },
+  {
+   "s": "9624",
+   "o": "9620",
+   "b": -0.102
+  },
+  {
+   "s": "9622",
+   "o": "9620",
+   "b": -0.08
+  },
+  {
+   "s": "9620",
+   "o": "9626",
+   "b": 0.04
+  },
+  {
+   "s": "9618",
+   "o": "9620",
+   "b": -0.0
+  },
+  {
+   "s": "9618",
+   "o": "9616",
+   "b": -0.16
+  },
+  {
+   "s": "9611",
+   "o": "9666",
+   "b": 0.02
+  },
+  {
+   "s": "9611",
+   "o": "9616",
+   "b": -0.0
+  },
+  {
+   "s": "9611",
+   "o": "9614",
+   "b": -0.04
+  },
+  {
+   "s": "9611",
+   "o": "9585",
+   "b": 0.04
+  },
+  {
+   "s": "9607",
+   "o": "9609",
+   "b": -0.14
+  },
+  {
+   "s": "9607",
+   "o": "9585",
+   "b": -0.166
+  },
+  {
+   "s": "9605",
+   "o": "9585",
+   "b": 0.02
+  },
+  {
+   "s": "9603",
+   "o": "9601",
+   "b": -0.06
+  },
+  {
+   "s": "9599",
+   "o": "3278",
+   "b": -0.02
+  },
+  {
+   "s": "3278",
+   "o": "9601",
+   "b": 0.123
+  },
+  {
+   "s": "3278",
+   "o": "9407",
+   "b": -0.08
+  },
+  {
+   "s": "3237",
+   "o": "9407",
+   "b": 0.02
+  },
+  {
+   "s": "9595",
+   "o": "9407",
+   "b": 0.08
+  },
+  {
+   "s": "9593",
+   "o": "9407",
+   "b": -0.503
+  },
+  {
+   "s": "3236",
+   "o": "9407",
+   "b": 0.02
+  },
+  {
+   "s": "3235",
+   "o": "9407",
+   "b": 0.06
+  },
+  {
+   "s": "9585",
+   "o": "9581",
+   "b": 0.043
+  },
+  {
+   "s": "9585",
+   "o": "9407",
+   "b": 0.08
+  },
+  {
+   "s": "9583",
+   "o": "9579",
+   "b": -0.08
+  },
+  {
+   "s": "9579",
+   "o": "9581",
+   "b": 0.04
+  },
+  {
+   "s": "9579",
+   "o": "9535",
+   "b": 0.1
+  },
+  {
+   "s": "9577",
+   "o": "9585",
+   "b": -0.08
+  },
+  {
+   "s": "9577",
+   "o": "740",
+   "b": 0.04
+  },
+  {
+   "s": "740",
+   "o": "9535",
+   "b": -0.06
+  },
+  {
+   "s": "9573",
+   "o": "728",
+   "b": 0.0
+  },
+  {
+   "s": "9571",
+   "o": "2698",
+   "b": -0.14
+  },
+  {
+   "s": "9568",
+   "o": "9562",
+   "b": -0.12
+  },
+  {
+   "s": "9566",
+   "o": "9562",
+   "b": 0.06
+  },
+  {
+   "s": "9564",
+   "o": "9562",
+   "b": 0.0
+  },
+  {
+   "s": "9562",
+   "o": "9558",
+   "b": -0.08
+  },
+  {
+   "s": "9560",
+   "o": "9558",
+   "b": 0.06
+  },
+  {
+   "s": "9558",
+   "o": "9548",
+   "b": -0.099
+  },
+  {
+   "s": "9554",
+   "o": "9533",
+   "b": 0.1
+  },
+  {
+   "s": "728",
+   "o": "9585",
+   "b": -0.04
+  },
+  {
+   "s": "728",
+   "o": "740",
+   "b": -0.08
+  },
+  {
+   "s": "728",
+   "o": "9554",
+   "b": 0.14
+  },
+  {
+   "s": "728",
+   "o": "241",
+   "b": 0.12
+  },
+  {
+   "s": "241",
+   "o": "9533",
+   "b": 0.18
+  },
+  {
+   "s": "9550",
+   "o": "2698",
+   "b": 0.02
+  },
+  {
+   "s": "9546",
+   "o": "9544",
+   "b": 0.06
+  },
+  {
+   "s": "9544",
+   "o": "9533",
+   "b": -0.343
+  },
+  {
+   "s": "9541",
+   "o": "9405",
+   "b": -0.16
+  },
+  {
+   "s": "9533",
+   "o": "9550",
+   "b": -0.0
+  },
+  {
+   "s": "9533",
+   "o": "9548",
+   "b": -0.1
+  },
+  {
+   "s": "9533",
+   "o": "9405",
+   "b": 0.08
+  },
+  {
+   "s": "9531",
+   "o": "9533",
+   "b": 0.0
+  },
+  {
+   "s": "9531",
+   "o": "9520",
+   "b": 0.127
+  },
+  {
+   "s": "9529",
+   "o": "9520",
+   "b": -0.1
+  },
+  {
+   "s": "9527",
+   "o": "9520",
+   "b": 0.248
+  },
+  {
+   "s": "9525",
+   "o": "9520",
+   "b": -0.08
+  },
+  {
+   "s": "9523",
+   "o": "9770",
+   "b": -0.07
+  },
+  {
+   "s": "9523",
+   "o": "9520",
+   "b": 0.211
+  },
+  {
+   "s": "9520",
+   "o": "9533",
+   "b": 0.0
+  },
+  {
+   "s": "9520",
+   "o": "9407",
+   "b": 0.04
+  },
+  {
+   "s": "9520",
+   "o": "9537",
+   "b": -0.02
+  },
+  {
+   "s": "9520",
+   "o": "9535",
+   "b": -0.035
+  },
+  {
+   "s": "9518",
+   "o": "9403",
+   "b": 0.14
+  },
+  {
+   "s": "9516",
+   "o": "9403",
+   "b": 0.02
+  },
+  {
+   "s": "9514",
+   "o": "9505",
+   "b": -0.026
+  },
+  {
+   "s": "9512",
+   "o": "9505",
+   "b": 0.0
+  },
+  {
+   "s": "2069",
+   "o": "9508",
+   "b": -0.02
+  },
+  {
+   "s": "9508",
+   "o": "9505",
+   "b": 0.02
+  },
+  {
+   "s": "9507",
+   "o": "9508",
+   "b": 0.006
+  },
+  {
+   "s": "9505",
+   "o": "9520",
+   "b": 0.052
+  },
+  {
+   "s": "9505",
+   "o": "9401",
+   "b": 0.02
+  },
+  {
+   "s": "9503",
+   "o": "9401",
+   "b": -0.06
+  },
+  {
+   "s": "9501",
+   "o": "9767",
+   "b": -0.04
+  },
+  {
+   "s": "9501",
+   "o": "9319",
+   "b": 0.12
+  },
+  {
+   "s": "9499",
+   "o": "9673",
+   "b": -0.04
+  },
+  {
+   "s": "9499",
+   "o": "9473",
+   "b": -0.08
+  },
+  {
+   "s": "9497",
+   "o": "9525",
+   "b": -0.12
+  },
+  {
+   "s": "9495",
+   "o": "9319",
+   "b": 0.146
+  },
+  {
+   "s": "9493",
+   "o": "9319",
+   "b": 0.1
+  },
+  {
+   "s": "9491",
+   "o": "9486",
+   "b": -0.12
+  },
+  {
+   "s": "9489",
+   "o": "9725",
+   "b": 0.04
+  },
+  {
+   "s": "9489",
+   "o": "9721",
+   "b": 0.0
+  },
+  {
+   "s": "9489",
+   "o": "9673",
+   "b": 0.1
+  },
+  {
+   "s": "9489",
+   "o": "2265",
+   "b": -0.0
+  },
+  {
+   "s": "9489",
+   "o": "9486",
+   "b": 0.04
+  },
+  {
+   "s": "9486",
+   "o": "9319",
+   "b": 0.04
+  },
+  {
+   "s": "9486",
+   "o": "9484",
+   "b": -0.115
+  },
+  {
+   "s": "9484",
+   "o": "9467",
+   "b": 0.08
+  },
+  {
+   "s": "9482",
+   "o": "9399",
+   "b": 0.16
+  },
+  {
+   "s": "9477",
+   "o": "9469",
+   "b": 0.16
+  },
+  {
+   "s": "2108",
+   "o": "9469",
+   "b": 0.06
+  },
+  {
+   "s": "9473",
+   "o": "9469",
+   "b": 0.02
+  },
+  {
+   "s": "9473",
+   "o": "9467",
+   "b": -0.06
+  },
+  {
+   "s": "9469",
+   "o": "9399",
+   "b": 0.1
+  },
+  {
+   "s": "9469",
+   "o": "9373",
+   "b": 0.08
+  },
+  {
+   "s": "9467",
+   "o": "9469",
+   "b": 0.06
+  },
+  {
+   "s": "9467",
+   "o": "9373",
+   "b": 0.22
+  },
+  {
+   "s": "9465",
+   "o": "9373",
+   "b": 0.0
+  },
+  {
+   "s": "9463",
+   "o": "9409",
+   "b": -0.0
+  },
+  {
+   "s": "9460",
+   "o": "9409",
+   "b": 0.0
+  },
+  {
+   "s": "9458",
+   "o": "9409",
+   "b": 0.061
+  },
+  {
+   "s": "9456",
+   "o": "9409",
+   "b": 0.1
+  },
+  {
+   "s": "9454",
+   "o": "9426",
+   "b": -0.02
+  },
+  {
+   "s": "9452",
+   "o": "1274",
+   "b": 0.08
+  },
+  {
+   "s": "1274",
+   "o": "1268",
+   "b": -0.12
+  },
+  {
+   "s": "9448",
+   "o": "9407",
+   "b": 0.12
+  },
+  {
+   "s": "9448",
+   "o": "9426",
+   "b": -0.06
+  },
+  {
+   "s": "9446",
+   "o": "9426",
+   "b": -0.119
+  },
+  {
+   "s": "9443",
+   "o": "9426",
+   "b": 0.06
+  },
+  {
+   "s": "9441",
+   "o": "9437",
+   "b": -0.08
+  },
+  {
+   "s": "9439",
+   "o": "9437",
+   "b": -0.1
+  },
+  {
+   "s": "9437",
+   "o": "9426",
+   "b": 0.12
+  },
+  {
+   "s": "9435",
+   "o": "9426",
+   "b": 0.224
+  },
+  {
+   "s": "9433",
+   "o": "9431",
+   "b": 0.0
+  },
+  {
+   "s": "9431",
+   "o": "9537",
+   "b": 0.1
+  },
+  {
+   "s": "9431",
+   "o": "9634",
+   "b": 0.06
+  },
+  {
+   "s": "9429",
+   "o": "2312",
+   "b": -0.06
+  },
+  {
+   "s": "9426",
+   "o": "1268",
+   "b": -0.1
+  },
+  {
+   "s": "9420",
+   "o": "2304",
+   "b": 0.04
+  },
+  {
+   "s": "9417",
+   "o": "9415",
+   "b": 0.22
+  },
+  {
+   "s": "9413",
+   "o": "9411",
+   "b": 0.021
+  },
+  {
+   "s": "9411",
+   "o": "9431",
+   "b": 0.155
+  },
+  {
+   "s": "9411",
+   "o": "9379",
+   "b": 0.04
+  },
+  {
+   "s": "9409",
+   "o": "9407",
+   "b": 0.02
+  },
+  {
+   "s": "9409",
+   "o": "9426",
+   "b": 0.08
+  },
+  {
+   "s": "9403",
+   "o": "9520",
+   "b": 0.06
+  },
+  {
+   "s": "9399",
+   "o": "9480",
+   "b": 0.16
+  },
+  {
+   "s": "9396",
+   "o": "9379",
+   "b": -0.06
+  },
+  {
+   "s": "9389",
+   "o": "9391",
+   "b": 0.04
+  },
+  {
+   "s": "9387",
+   "o": "9385",
+   "b": -0.02
+  },
+  {
+   "s": "9385",
+   "o": "9383",
+   "b": 0.08
+  },
+  {
+   "s": "9381",
+   "o": "9371",
+   "b": 0.16
+  },
+  {
+   "s": "9379",
+   "o": "9409",
+   "b": 0.14
+  },
+  {
+   "s": "9379",
+   "o": "9407",
+   "b": -0.17
+  },
+  {
+   "s": "9379",
+   "o": "9405",
+   "b": -0.243
+  },
+  {
+   "s": "9379",
+   "o": "9403",
+   "b": -0.1
+  },
+  {
+   "s": "9379",
+   "o": "9401",
+   "b": 0.06
+  },
+  {
+   "s": "9379",
+   "o": "9399",
+   "b": 0.16
+  },
+  {
+   "s": "9379",
+   "o": "9391",
+   "b": 0.16
+  },
+  {
+   "s": "9377",
+   "o": "9375",
+   "b": -0.0
+  },
+  {
+   "s": "9375",
+   "o": "9371",
+   "b": -0.314
+  },
+  {
+   "s": "9373",
+   "o": "9409",
+   "b": 0.1
+  },
+  {
+   "s": "9373",
+   "o": "9379",
+   "b": 0.09
+  },
+  {
+   "s": "9373",
+   "o": "9391",
+   "b": 0.12
+  },
+  {
+   "s": "9371",
+   "o": "9383",
+   "b": 0.04
+  },
+  {
+   "s": "9371",
+   "o": "9379",
+   "b": -0.08
+  },
+  {
+   "s": "9371",
+   "o": "9373",
+   "b": -0.16
+  },
+  {
+   "s": "9365",
+   "o": "9359",
+   "b": 0.0
+  },
+  {
+   "s": "9361",
+   "o": "9359",
+   "b": -0.02
+  },
+  {
+   "s": "9361",
+   "o": "9362",
+   "b": -0.1
+  },
+  {
+   "s": "9351",
+   "o": "9349",
+   "b": 0.02
+  },
+  {
+   "s": "9347",
+   "o": "9355",
+   "b": 0.18
+  },
+  {
+   "s": "9345",
+   "o": "9347",
+   "b": -0.1
+  },
+  {
+   "s": "9340",
+   "o": "9197",
+   "b": 0.22
+  },
+  {
+   "s": "9338",
+   "o": "9197",
+   "b": 0.12
+  },
+  {
+   "s": "9335",
+   "o": "9197",
+   "b": 0.12
+  },
+  {
+   "s": "9335",
+   "o": "9323",
+   "b": -0.1
+  },
+  {
+   "s": "9332",
+   "o": "9321",
+   "b": 0.02
+  },
+  {
+   "s": "9328",
+   "o": "9323",
+   "b": 0.02
+  },
+  {
+   "s": "9323",
+   "o": "9326",
+   "b": 0.136
+  },
+  {
+   "s": "9323",
+   "o": "9321",
+   "b": 0.08
+  },
+  {
+   "s": "9323",
+   "o": "9317",
+   "b": 0.061
+  },
+  {
+   "s": "9321",
+   "o": "9326",
+   "b": 0.1
+  },
+  {
+   "s": "9321",
+   "o": "9317",
+   "b": 0.111
+  },
+  {
+   "s": "9319",
+   "o": "9497",
+   "b": 0.08
+  },
+  {
+   "s": "9319",
+   "o": "9467",
+   "b": -0.192
+  },
+  {
+   "s": "9319",
+   "o": "9368",
+   "b": -0.141
+  },
+  {
+   "s": "9319",
+   "o": "9359",
+   "b": -0.04
+  },
+  {
+   "s": "9319",
+   "o": "9355",
+   "b": -0.04
+  },
+  {
+   "s": "9319",
+   "o": "9345",
+   "b": -0.04
+  },
+  {
+   "s": "9319",
+   "o": "9326",
+   "b": -0.02
+  },
+  {
+   "s": "9319",
+   "o": "9317",
+   "b": -0.02
+  },
+  {
+   "s": "9315",
+   "o": "9298",
+   "b": 0.14
+  },
+  {
+   "s": "9312",
+   "o": "9298",
+   "b": 0.0
+  },
+  {
+   "s": "9310",
+   "o": "2287",
+   "b": 0.02
+  },
+  {
+   "s": "9308",
+   "o": "2287",
+   "b": 0.301
+  },
+  {
+   "s": "9300",
+   "o": "9298",
+   "b": -0.0
+  },
+  {
+   "s": "9298",
+   "o": "9150",
+   "b": 0.22
+  },
+  {
+   "s": "2337",
+   "o": "9281",
+   "b": -0.0
+  },
+  {
+   "s": "9291",
+   "o": "9283",
+   "b": 0.02
+  },
+  {
+   "s": "9289",
+   "o": "9295",
+   "b": 0.161
+  },
+  {
+   "s": "9289",
+   "o": "9171",
+   "b": -0.02
+  },
+  {
+   "s": "9289",
+   "o": "9283",
+   "b": -0.0
+  },
+  {
+   "s": "9285",
+   "o": "9283",
+   "b": 0.04
+  },
+  {
+   "s": "9281",
+   "o": "9283",
+   "b": 0.057
+  },
+  {
+   "s": "9278",
+   "o": "9273",
+   "b": -0.0
+  },
+  {
+   "s": "9276",
+   "o": "9271",
+   "b": -0.04
+  },
+  {
+   "s": "9273",
+   "o": "9283",
+   "b": 0.06
+  },
+  {
+   "s": "9273",
+   "o": "9281",
+   "b": -0.04
+  },
+  {
+   "s": "9273",
+   "o": "9150",
+   "b": 0.08
+  },
+  {
+   "s": "9273",
+   "o": "9265",
+   "b": -0.588
+  },
+  {
+   "s": "9271",
+   "o": "9202",
+   "b": -0.16
+  },
+  {
+   "s": "9269",
+   "o": "9267",
+   "b": -0.06
+  },
+  {
+   "s": "9267",
+   "o": "9162",
+   "b": -0.1
+  },
+  {
+   "s": "9265",
+   "o": "9271",
+   "b": -0.14
+  },
+  {
+   "s": "9265",
+   "o": "9162",
+   "b": -0.02
+  },
+  {
+   "s": "9263",
+   "o": "9162",
+   "b": -0.04
+  },
+  {
+   "s": "9261",
+   "o": "9162",
+   "b": -0.197
+  },
+  {
+   "s": "9258",
+   "o": "9715",
+   "b": -0.04
+  },
+  {
+   "s": "9258",
+   "o": "9705",
+   "b": -0.0
+  },
+  {
+   "s": "886",
+   "o": "9150",
+   "b": -0.02
+  },
+  {
+   "s": "886",
+   "o": "9258",
+   "b": 0.04
+  },
+  {
+   "s": "886",
+   "o": "9256",
+   "b": 0.0
+  },
+  {
+   "s": "886",
+   "o": "9251",
+   "b": 0.206
+  },
+  {
+   "s": "9253",
+   "o": "9251",
+   "b": -0.048
+  },
+  {
+   "s": "9251",
+   "o": "9239",
+   "b": -0.04
+  },
+  {
+   "s": "2285",
+   "o": "9241",
+   "b": 0.02
+  },
+  {
+   "s": "9247",
+   "o": "9241",
+   "b": -0.02
+  },
+  {
+   "s": "9243",
+   "o": "9232",
+   "b": -0.119
+  },
+  {
+   "s": "9241",
+   "o": "9162",
+   "b": -0.02
+  },
+  {
+   "s": "9241",
+   "o": "9232",
+   "b": 0.06
+  },
+  {
+   "s": "9241",
+   "o": "9216",
+   "b": -0.277
+  },
+  {
+   "s": "9239",
+   "o": "9232",
+   "b": 0.08
+  },
+  {
+   "s": "9239",
+   "o": "9216",
+   "b": 0.06
+  },
+  {
+   "s": "9237",
+   "o": "9216",
+   "b": 0.08
+  },
+  {
+   "s": "9227",
+   "o": "2310",
+   "b": 0.673
+  },
+  {
+   "s": "2312",
+   "o": "2317",
+   "b": -0.12
+  },
+  {
+   "s": "2312",
+   "o": "1268",
+   "b": 0.011
+  },
+  {
+   "s": "2312",
+   "o": "9426",
+   "b": -0.04
+  },
+  {
+   "s": "2312",
+   "o": "9424",
+   "b": 0.02
+  },
+  {
+   "s": "2304",
+   "o": "9422",
+   "b": -0.04
+  },
+  {
+   "s": "2304",
+   "o": "2312",
+   "b": -0.04
+  },
+  {
+   "s": "2304",
+   "o": "9415",
+   "b": -0.04
+  },
+  {
+   "s": "2304",
+   "o": "9379",
+   "b": 0.0
+  },
+  {
+   "s": "2304",
+   "o": "9389",
+   "b": -0.08
+  },
+  {
+   "s": "2304",
+   "o": "9371",
+   "b": 0.1
+  },
+  {
+   "s": "2304",
+   "o": "9368",
+   "b": 0.08
+  },
+  {
+   "s": "2304",
+   "o": "9359",
+   "b": 0.22
+  },
+  {
+   "s": "2304",
+   "o": "9197",
+   "b": 0.02
+  },
+  {
+   "s": "2304",
+   "o": "2312",
+   "b": 0.02
+  },
+  {
+   "s": "9220",
+   "o": "9349",
+   "b": 0.0
+  },
+  {
+   "s": "9220",
+   "o": "9347",
+   "b": -0.059
+  },
+  {
+   "s": "9220",
+   "o": "9345",
+   "b": -0.12
+  },
+  {
+   "s": "9220",
+   "o": "9343",
+   "b": -0.099
+  },
+  {
+   "s": "9220",
+   "o": "9323",
+   "b": -0.14
+  },
+  {
+   "s": "9220",
+   "o": "2304",
+   "b": -0.06
+  },
+  {
+   "s": "2287",
+   "o": "9312",
+   "b": -0.02
+  },
+  {
+   "s": "2287",
+   "o": "9306",
+   "b": 0.06
+  },
+  {
+   "s": "2287",
+   "o": "9304",
+   "b": 0.02
+  },
+  {
+   "s": "2287",
+   "o": "9302",
+   "b": 0.04
+  },
+  {
+   "s": "2287",
+   "o": "9220",
+   "b": -0.0
+  },
+  {
+   "s": "9214",
+   "o": "9212",
+   "b": -0.12
+  },
+  {
+   "s": "9212",
+   "o": "9216",
+   "b": -0.18
+  },
+  {
+   "s": "9208",
+   "o": "2307",
+   "b": -0.08
+  },
+  {
+   "s": "2307",
+   "o": "2310",
+   "b": 0.183
+  },
+  {
+   "s": "9204",
+   "o": "243",
+   "b": -0.095
+  },
+  {
+   "s": "9202",
+   "o": "243",
+   "b": 0.0
+  },
+  {
+   "s": "243",
+   "o": "9107",
+   "b": -0.06
+  },
+  {
+   "s": "9199",
+   "o": "2307",
+   "b": 0.08
+  },
+  {
+   "s": "9195",
+   "o": "9317",
+   "b": -0.233
+  },
+  {
+   "s": "9195",
+   "o": "9295",
+   "b": -0.08
+  },
+  {
+   "s": "9193",
+   "o": "2312",
+   "b": 0.02
+  },
+  {
+   "s": "9193",
+   "o": "2304",
+   "b": 0.14
+  },
+  {
+   "s": "9193",
+   "o": "9220",
+   "b": -0.0
+  },
+  {
+   "s": "9193",
+   "o": "2287",
+   "b": -0.12
+  },
+  {
+   "s": "9193",
+   "o": "9212",
+   "b": 0.0
+  },
+  {
+   "s": "9193",
+   "o": "2310",
+   "b": -0.1
+  },
+  {
+   "s": "9193",
+   "o": "2307",
+   "b": -0.08
+  },
+  {
+   "s": "9191",
+   "o": "9185",
+   "b": -0.06
+  },
+  {
+   "s": "9189",
+   "o": "9187",
+   "b": -0.12
+  },
+  {
+   "s": "9185",
+   "o": "9193",
+   "b": -0.08
+  },
+  {
+   "s": "9183",
+   "o": "9197",
+   "b": -0.02
+  },
+  {
+   "s": "9183",
+   "o": "9195",
+   "b": -0.0
+  },
+  {
+   "s": "9183",
+   "o": "9177",
+   "b": 0.402
+  },
+  {
+   "s": "9181",
+   "o": "9177",
+   "b": 0.02
+  },
+  {
+   "s": "9179",
+   "o": "9177",
+   "b": 0.12
+  },
+  {
+   "s": "9177",
+   "o": "9187",
+   "b": 0.06
+  },
+  {
+   "s": "9177",
+   "o": "9185",
+   "b": 0.06
+  },
+  {
+   "s": "9175",
+   "o": "9177",
+   "b": 0.1
+  },
+  {
+   "s": "9173",
+   "o": "9175",
+   "b": 0.238
+  },
+  {
+   "s": "9173",
+   "o": "9107",
+   "b": 0.08
+  },
+  {
+   "s": "9169",
+   "o": "2262",
+   "b": 0.0
+  },
+  {
+   "s": "9167",
+   "o": "2262",
+   "b": 0.06
+  },
+  {
+   "s": "9164",
+   "o": "9145",
+   "b": 0.06
+  },
+  {
+   "s": "2310",
+   "o": "9235",
+   "b": 0.08
+  },
+  {
+   "s": "2310",
+   "o": "9162",
+   "b": -0.0
+  },
+  {
+   "s": "2310",
+   "o": "9232",
+   "b": 0.12
+  },
+  {
+   "s": "2310",
+   "o": "9216",
+   "b": 0.12
+  },
+  {
+   "s": "2310",
+   "o": "9229",
+   "b": 0.258
+  },
+  {
+   "s": "2310",
+   "o": "2287",
+   "b": -0.04
+  },
+  {
+   "s": "2310",
+   "o": "9145",
+   "b": 0.0
+  },
+  {
+   "s": "9159",
+   "o": "9145",
+   "b": -0.02
+  },
+  {
+   "s": "9157",
+   "o": "9145",
+   "b": -0.1
+  },
+  {
+   "s": "9154",
+   "o": "2262",
+   "b": 0.0
+  },
+  {
+   "s": "9154",
+   "o": "9145",
+   "b": -0.04
+  },
+  {
+   "s": "9152",
+   "o": "9145",
+   "b": -0.02
+  },
+  {
+   "s": "9150",
+   "o": "9729",
+   "b": -0.02
+  },
+  {
+   "s": "9150",
+   "o": "356",
+   "b": 0.14
+  },
+  {
+   "s": "9150",
+   "o": "9283",
+   "b": 0.0
+  },
+  {
+   "s": "9150",
+   "o": "9124",
+   "b": 0.02
+  },
+  {
+   "s": "9147",
+   "o": "9145",
+   "b": -0.188
+  },
+  {
+   "s": "9147",
+   "o": "9124",
+   "b": 0.031
+  },
+  {
+   "s": "9145",
+   "o": "9162",
+   "b": 0.119
+  },
+  {
+   "s": "9143",
+   "o": "9145",
+   "b": 0.06
+  },
+  {
+   "s": "9143",
+   "o": "9124",
+   "b": -0.04
+  },
+  {
+   "s": "2262",
+   "o": "9171",
+   "b": 0.04
+  },
+  {
+   "s": "2262",
+   "o": "1079",
+   "b": -0.02
+  },
+  {
+   "s": "9140",
+   "o": "2259",
+   "b": -0.0
+  },
+  {
+   "s": "9138",
+   "o": "2259",
+   "b": -0.02
+  },
+  {
+   "s": "9136",
+   "o": "2259",
+   "b": 0.021
+  },
+  {
+   "s": "2259",
+   "o": "2262",
+   "b": 0.1
+  },
+  {
+   "s": "2259",
+   "o": "9124",
+   "b": -0.08
+  },
+  {
+   "s": "9130",
+   "o": "9132",
+   "b": -0.04
+  },
+  {
+   "s": "9130",
+   "o": "9124",
+   "b": -0.0
+  },
+  {
+   "s": "9128",
+   "o": "9124",
+   "b": -0.0
+  },
+  {
+   "s": "9126",
+   "o": "9124",
+   "b": 0.0
+  },
+  {
+   "s": "9122",
+   "o": "9110",
+   "b": 0.08
+  },
+  {
+   "s": "1875",
+   "o": "3247",
+   "b": 0.02
+  },
+  {
+   "s": "3247",
+   "o": "9117",
+   "b": 0.02
+  },
+  {
+   "s": "1782",
+   "o": "9115",
+   "b": 0.04
+  },
+  {
+   "s": "9117",
+   "o": "2259",
+   "b": 0.06
+  },
+  {
+   "s": "9117",
+   "o": "9115",
+   "b": -0.229
+  },
+  {
+   "s": "9115",
+   "o": "9086",
+   "b": -0.06
+  },
+  {
+   "s": "1785",
+   "o": "9110",
+   "b": 0.16
+  },
+  {
+   "s": "1785",
+   "o": "9086",
+   "b": 0.02
+  },
+  {
+   "s": "9110",
+   "o": "9124",
+   "b": -0.0
+  },
+  {
+   "s": "9110",
+   "o": "9086",
+   "b": 0.015
+  },
+  {
+   "s": "2282",
+   "o": "9695",
+   "b": 0.04
+  },
+  {
+   "s": "2282",
+   "o": "9688",
+   "b": -0.06
+  },
+  {
+   "s": "2282",
+   "o": "9049",
+   "b": -0.1
+  },
+  {
+   "s": "9107",
+   "o": "9678",
+   "b": 0.04
+  },
+  {
+   "s": "9107",
+   "o": "9199",
+   "b": 0.02
+  },
+  {
+   "s": "9105",
+   "o": "9064",
+   "b": 0.12
+  },
+  {
+   "s": "9103",
+   "o": "9064",
+   "b": -0.06
+  },
+  {
+   "s": "9101",
+   "o": "9064",
+   "b": 0.0
+  },
+  {
+   "s": "9099",
+   "o": "9064",
+   "b": -0.151
+  },
+  {
+   "s": "9097",
+   "o": "9064",
+   "b": -0.06
+  },
+  {
+   "s": "9095",
+   "o": "2679",
+   "b": 0.289
+  },
+  {
+   "s": "9093",
+   "o": "171",
+   "b": -0.253
+  },
+  {
+   "s": "171",
+   "o": "2679",
+   "b": 0.02
+  },
+  {
+   "s": "9090",
+   "o": "2679",
+   "b": 0.086
+  },
+  {
+   "s": "9088",
+   "o": "2679",
+   "b": 0.1
+  },
+  {
+   "s": "9084",
+   "o": "9049",
+   "b": -0.02
+  },
+  {
+   "s": "9081",
+   "o": "9079",
+   "b": 0.04
+  },
+  {
+   "s": "9077",
+   "o": "9049",
+   "b": 0.1
+  },
+  {
+   "s": "9075",
+   "o": "9073",
+   "b": -0.12
+  },
+  {
+   "s": "9073",
+   "o": "9069",
+   "b": 0.431
+  },
+  {
+   "s": "9071",
+   "o": "9067",
+   "b": -0.02
+  },
+  {
+   "s": "9067",
+   "o": "9059",
+   "b": -0.06
+  },
+  {
+   "s": "2679",
+   "o": "9079",
+   "b": 0.0
+  },
+  {
+   "s": "9064",
+   "o": "9107",
+   "b": -0.1
+  },
+  {
+   "s": "9062",
+   "o": "9040",
+   "b": -0.075
+  },
+  {
+   "s": "9059",
+   "o": "9069",
+   "b": 0.08
+  },
+  {
+   "s": "9059",
+   "o": "9053",
+   "b": -0.14
+  },
+  {
+   "s": "9057",
+   "o": "9053",
+   "b": 0.08
+  },
+  {
+   "s": "9055",
+   "o": "9053",
+   "b": 0.12
+  },
+  {
+   "s": "9053",
+   "o": "9040",
+   "b": 0.04
+  },
+  {
+   "s": "9053",
+   "o": "9051",
+   "b": -0.079
+  },
+  {
+   "s": "9051",
+   "o": "9040",
+   "b": 0.132
+  },
+  {
+   "s": "9049",
+   "o": "9086",
+   "b": -0.08
+  },
+  {
+   "s": "9049",
+   "o": "9079",
+   "b": -0.06
+  },
+  {
+   "s": "9049",
+   "o": "9046",
+   "b": -0.18
+  },
+  {
+   "s": "9044",
+   "o": "9046",
+   "b": -0.04
+  },
+  {
+   "s": "9042",
+   "o": "9040",
+   "b": -0.1
+  },
+  {
+   "s": "9040",
+   "o": "2679",
+   "b": 0.758
+  },
+  {
+   "s": "9040",
+   "o": "9064",
+   "b": -0.02
+  },
+  {
+   "s": "9040",
+   "o": "9046",
+   "b": 0.265
+  },
+  {
+   "s": "9040",
+   "o": "9044",
+   "b": 0.121
+  },
+  {
+   "s": "9039",
+   "o": "9040",
+   "b": 0.022
+  }
+ ]
+}
