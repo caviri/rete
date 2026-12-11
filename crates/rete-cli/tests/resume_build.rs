@@ -85,6 +85,7 @@ fn write_inputs(dir: &Path) -> Vec<PathBuf> {
 struct Case {
     dir: tempfile::TempDir,
     inputs: Vec<PathBuf>,
+    chunk_bytes: u64,
 }
 
 impl Case {
@@ -96,7 +97,11 @@ impl Case {
         let dir = tempfile::tempdir().unwrap();
         let inputs = write(dir.path());
         std::fs::create_dir(dir.path().join("tmp")).unwrap();
-        Case { dir, inputs }
+        Case {
+            dir,
+            inputs,
+            chunk_bytes: 6000,
+        }
     }
 
     fn out(&self, name: &str) -> PathBuf {
@@ -127,7 +132,7 @@ impl Case {
     fn run(&self, out: &Path, extra: &[&str], failpoint: Option<&str>) -> Output {
         let mut c = rete();
         c.args(self.args(out, extra))
-            .env("RETE_TEST_CHUNK_BYTES", "6000")
+            .env("RETE_TEST_CHUNK_BYTES", self.chunk_bytes.to_string())
             .env("RETE_TEST_RUN_ROWS", "500")
             .env("RETE_TEST_MERGE_EVERY", "150");
         match failpoint {
@@ -291,7 +296,10 @@ fn write_blob_inputs(dir: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn a_build_with_stored_files_resumes_to_the_same_file() {
-    let case = Case::with(write_blob_inputs);
+    let mut case = Case::with(write_blob_inputs);
+    // The compact byte-arena chunker holds all 120 blob-rewritten triples in
+    // ~5.3 KiB, so cut at 1,000 B to exercise multi-chunk checkpoints.
+    case.chunk_bytes = 1000;
     let reference = case.out("reference.rete");
     let o = case.run(&reference, &["--no-checkpoint", "--blobs"], None);
     assert!(o.status.success(), "{}", stderr(&o));
