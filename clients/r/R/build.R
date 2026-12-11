@@ -35,6 +35,13 @@
 #'   default. The same bytes are two different graphs under the two, so it is
 #'   chosen, not detected. N-Triples, N-Quads and RDF/XML ignore it. RDF 1.2
 #'   Turtle read as `"rdf-star"` is an error that names `"rdf12"`.
+#' @param blobs Store files inside the `.rete`, as `rete build --blobs[=MIN]`
+#'   does. `TRUE` moves every `xsd:base64Binary` literal of at least 16 KiB
+#'   (decoded) out of the dictionary into a blob section; a whole number sets
+#'   that minimum in bytes (at least 1). Queries return the same literals, and
+#'   `fn:blobSize`, `fn:blobType` and `fn:blobRef` describe the stored file.
+#'   `FALSE` or `NULL` (the default) writes no blob section. Readers before
+#'   0.8.1 refuse a file that has one.
 #' @return A raw vector holding the file image — pass it to [rete_open()] or
 #'   write it with `writeBin()`.
 #' @examples
@@ -45,7 +52,8 @@
 rete_build <- function(text, format = "nt", card = NULL,
                        pyramid = c("louvain", "types", "none"),
                        text_index = FALSE, derive_card = FALSE,
-                       quoted_triple_syntax = c("rdf12", "rdf-star")) {
+                       quoted_triple_syntax = c("rdf12", "rdf-star"),
+                       blobs = FALSE) {
   pyramid <- match.arg(pyramid)
   quoted_triple_syntax <- match.arg(quoted_triple_syntax)
   card_json <- if (is.null(card)) {
@@ -54,6 +62,16 @@ rete_build <- function(text, format = "nt", card = NULL,
     if (!is.list(card)) stop("`card` must be a named list")
     as.character(jsonlite::toJSON(card, auto_unbox = TRUE))
   }
+  blobs_min <- if (is.null(blobs) || identical(blobs, FALSE)) {
+    0
+  } else if (identical(blobs, TRUE)) {
+    16384
+  } else if (is.numeric(blobs) && length(blobs) == 1L && is.finite(blobs) &&
+             blobs >= 1 && blobs == trunc(blobs)) {
+    as.numeric(blobs)
+  } else {
+    stop("`blobs` must be TRUE, FALSE or a whole number of bytes, at least 1")
+  }
   build_dataset(text, format, card_json, pyramid, isTRUE(text_index),
-                isTRUE(derive_card), quoted_triple_syntax)
+                isTRUE(derive_card), quoted_triple_syntax, blobs_min)
 }

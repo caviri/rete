@@ -316,6 +316,7 @@ pub unsafe extern "C" fn rete_build(
         borrow(text_ptr, text_len),
         format,
         rete_core::ingest::QuotedTripleSurface::default(),
+        0,
     )
 }
 
@@ -335,6 +336,26 @@ pub unsafe extern "C" fn rete_build_syntax(
     fmt_len: u32,
     syntax_ptr: *const u8,
     syntax_len: u32,
+) -> *mut u8 {
+    rete_build_blobs(
+        text_ptr, text_len, fmt_ptr, fmt_len, syntax_ptr, syntax_len, 0,
+    )
+}
+
+/// [`rete_build_syntax`] with the blob section: `blobs_min` is
+/// `rete build --blobs=MIN` in decoded bytes, and 0 writes no section.
+///
+/// # Safety
+/// The six pointer/length pairs must describe readable module memory.
+#[no_mangle]
+pub unsafe extern "C" fn rete_build_blobs(
+    text_ptr: *const u8,
+    text_len: u32,
+    fmt_ptr: *const u8,
+    fmt_len: u32,
+    syntax_ptr: *const u8,
+    syntax_len: u32,
+    blobs_min: u32,
 ) -> *mut u8 {
     let (format, syntax) = match (
         std::str::from_utf8(borrow(fmt_ptr, fmt_len)),
@@ -359,13 +380,14 @@ pub unsafe extern "C" fn rete_build_syntax(
             }
         }
     };
-    build_surface(borrow(text_ptr, text_len), format, surface)
+    build_surface(borrow(text_ptr, text_len), format, surface, blobs_min)
 }
 
 fn build_surface(
     data: &[u8],
     format: &str,
     surface: rete_core::ingest::QuotedTripleSurface,
+    blobs_min: u32,
 ) -> *mut u8 {
     let parsed = if format == "jelly" {
         rete_core::ingest::parse_jelly_bytes(data)
@@ -393,7 +415,12 @@ fn build_surface(
         );
     }
     let read = quads.len() as u64;
-    let (bytes, stats) = rete_core::ingest::assemble_dataset_quad(quads, &[]);
+    let blobs = (blobs_min > 0).then_some(blobs_min as usize);
+    let opts = rete_core::ingest::AssembleOptions {
+        blobs,
+        ..rete_core::ingest::AssembleOptions::bindings()
+    };
+    let (bytes, stats) = rete_core::ingest::assemble_dataset_opts(quads, &opts, |_, _| Vec::new());
     // The in-RAM image as `0x06`, with the build record (`front_end: "java"`),
     // through the one step every front end shares.
     use rete_core::build_record as br;
@@ -406,6 +433,7 @@ fn build_surface(
                 command: "build".into(),
                 format: Some(format.to_string()),
                 pyramid_algo: Some("louvain".into()),
+                blobs: blobs.map(|n| n as u64),
                 ..Default::default()
             },
             inputs: vec![br::Input::from_bytes(

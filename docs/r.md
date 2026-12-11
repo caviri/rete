@@ -191,6 +191,16 @@ says whether a file holds quoted triples and which surfaces `rete export` can
 write them in, measured from the header on read, so every existing file
 answers it. (The R client has no RDF text export; use `rete export`.)
 
+### Stored files
+
+`rete_build(text, blobs = TRUE)` is `rete build --blobs`: every
+`xsd:base64Binary` literal of at least 16 KiB (decoded) goes into the file's
+blob section, raw and once per content, instead of the dictionary. A number
+sets the minimum in bytes: `blobs = 1024`. Queries return the same literals;
+`fn:blobSize`, `fn:blobType` and `fn:blobRef` describe the stored file (see
+[Stored files](stored-files.md)). It is off by default, and the build record
+keeps the minimum.
+
 In-memory assembly suits tests and small graphs; for large datasets use the
 [`rete build` CLI](cli.md), which streams and compresses.
 

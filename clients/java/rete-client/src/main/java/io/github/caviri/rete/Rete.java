@@ -180,7 +180,7 @@ public final class Rete implements AutoCloseable {
     private final ExportFunction free;
     private final ExportFunction versionFn;
     private final ExportFunction buildFn;
-    private final ExportFunction buildSyntaxFn;
+    private final ExportFunction buildBlobsFn;
     private final ExportFunction infoFn;
     /** The {@code flags} bit of the {@code *_opts} query exports that asks for the union default graph. */
     private static final long QUERY_UNION_DEFAULT = 1L;
@@ -244,7 +244,7 @@ public final class Rete implements AutoCloseable {
         this.free = instance.export("rete_free");
         this.versionFn = instance.export("rete_version");
         this.buildFn = instance.export("rete_build");
-        this.buildSyntaxFn = instance.export("rete_build_syntax");
+        this.buildBlobsFn = instance.export("rete_build_blobs");
         this.infoFn = instance.export("rete_info");
         this.queryFn = instance.export("rete_query");
         this.queryOptsFn = instance.export("rete_query_opts");
@@ -552,6 +552,36 @@ public final class Rete implements AutoCloseable {
 
     /** {@link #build(String, String, String)} for input held as bytes; see {@link #build(byte[], String)}. */
     public byte[] build(byte[] rdf, String format, String quotedTripleSyntax) {
+        return build(rdf, format, quotedTripleSyntax, 0L);
+    }
+
+    /** The default threshold of {@link #build(String, String, String, long)}: 16 KiB, as {@code rete build --blobs}. */
+    public static final long DEFAULT_BLOBS_MIN = 16384L;
+
+    /**
+     * {@link #build(String, String, String)} that stores files inside the
+     * {@code .rete}, as {@code rete build --blobs[=MIN]} does: every
+     * {@code xsd:base64Binary} literal of at least {@code blobsMin} decoded
+     * bytes goes into a blob section, raw and once per content, instead of the
+     * dictionary. Query answers are the same literals; {@code fn:blobSize},
+     * {@code fn:blobType} and {@code fn:blobRef} describe the stored file.
+     * Readers before 0.8.1 refuse such a file.
+     *
+     * @param blobsMin the threshold in bytes, from 1 to 4294967295, or
+     *     {@code 0} for no blob section; {@link #DEFAULT_BLOBS_MIN} is the CLI default
+     * @throws IllegalArgumentException if {@code blobsMin} is negative or above 4294967295
+     * @throws ReteException as {@link #build(String, String, String)}
+     */
+    public byte[] build(String rdf, String format, String quotedTripleSyntax, long blobsMin) {
+        return build(rdf.getBytes(StandardCharsets.UTF_8), format, quotedTripleSyntax, blobsMin);
+    }
+
+    /** {@link #build(String, String, String, long)} for input held as bytes. */
+    public byte[] build(byte[] rdf, String format, String quotedTripleSyntax, long blobsMin) {
+        if (blobsMin < 0 || blobsMin > 0xFFFF_FFFFL) {
+            throw new IllegalArgumentException(
+                    "blobsMin=" + blobsMin + ": a number of bytes from 1 to 4294967295, or 0 for none");
+        }
         byte[] textBytes = rdf;
         byte[] fmtBytes = format.getBytes(StandardCharsets.UTF_8);
         byte[] synBytes = quotedTripleSyntax.getBytes(StandardCharsets.UTF_8);
@@ -560,10 +590,11 @@ public final class Rete implements AutoCloseable {
         int synPtr = writeInput(synBytes);
         try {
             long resultPtr =
-                    buildSyntaxFn.apply(
+                    buildBlobsFn.apply(
                             textPtr, textBytes.length,
                             fmtPtr, fmtBytes.length,
-                            synPtr, synBytes.length)[0];
+                            synPtr, synBytes.length,
+                            blobsMin)[0];
             return readResult(resultPtr);
         } finally {
             free.apply(textPtr, textBytes.length);
