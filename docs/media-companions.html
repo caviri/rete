@@ -720,9 +720,20 @@ by the existing datasets.</p>
 <tr><td>streamable 3D</td><td><code>prop:mesh</code></td><td>a hosted <code>.glb</code> URL</td></tr>
 <tr><td>turntable spin</td><td><code>prop:spinVideo</code> / <code>prop:spinGif</code></td><td>a hosted <code>…-spin/&lt;id&gt;.{webm,gif}</code> URL</td></tr>
 </tbody></table>
+<p>A file can also live <strong>inside</strong> the <code>.rete</code>, so no host has to stay up: store
+its bytes as an <code>xsd:base64Binary</code> literal next to its MIME type, and let the
+query build a <code>data:</code> URI with <code>CONCAT("data:", ?format, ";base64,", STR(?bytes))</code>.
+The playground renders <code>data:image/{png,jpeg,gif,webp,avif};base64,…</code> as a photo
+and <code>data:model/gltf-binary;base64,…</code> as a 3D model. It decodes each value once
+into a <code>blob:</code> URL, so a full-size photo costs one copy in memory, not one per
+attribute. A query reads only the files of the rows it returns, so keep
+<code>LIMIT</code> small on a column of large files. Leave these predicates out of the
+full-text index (<code>--text-index-exclude</code>): the tokenizer would cut every file
+into thousands of junk words. WikiArt (<code>wa:imageData</code>) and bioexplora
+(<code>prop:imageData</code>, <code>prop:meshData</code>) are built this way.</p>
 <p><code>data/scripts/standalone/bioexplora_to_nt.py</code> and <code>data/scripts/standalone/smithsonian3d_to_nt.py</code> are the worked
-examples (specimens → <code>prop:image</code> + <code>geo:asWKT</code>; 3D models → <code>prop:mesh</code> +
-<code>prop:spinVideo</code>/<code>prop:spinGif</code>). Those dataset pipelines, and the <code>Dockerfile.gltf</code> /
+examples (specimens → <code>prop:image</code> + <code>geo:asWKT</code>, the photo inside the file;
+3D models → <code>prop:mesh</code> + <code>prop:spinVideo</code>/<code>prop:spinGif</code>). Those dataset pipelines, and the <code>Dockerfile.gltf</code> /
 <code>Dockerfile.blender</code> images below, live (in the private <code>caviri/rete-datasets</code> repository, which a rete checkout clones at <code>data/scripts/</code>).</p>
 <h2 id="sql-companions-the-explore-tab">SQL companions (the Explore tab)</h2>
 <p>The playground's <strong>Explore</strong> tab queries the <em>same data</em> through DuckDB-WASM and
