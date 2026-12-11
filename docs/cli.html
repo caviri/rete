@@ -992,6 +992,20 @@ says so in its header: a Rete that does not know the flag refuses it by name.
 (<code>derive_iris</code>) say what was found and why a family was taken or left; <code>rete verify</code>
 rebuilds the dropped chunks. <code>Rete::query_ranged</code> (the one-request single-pattern query)
 refuses such a file; <code>sparql-url</code> and the rest read it.</p>
+<p><code>--blobs[=MIN]</code> (format <code>0x08</code>, off by default) stores files kept as
+<code>xsd:base64Binary</code> literals in a blob section, raw and once per content
+(<a href="SPEC.html#54-stored-files-0x08-optional">SPEC.md §5.4</a>): every one of at least MIN
+decoded bytes, 16384 with <code>--blobs</code> alone (a value needs <code>=</code>: <code>--blobs=65536</code>).
+Answers are the same literals. <code>fn:blobRef</code> gives a stored file's byte range in the
+<code>.rete</code>, so a page can show a photo or stream a video with HTTP range requests,
+and <code>fn:blobSize</code> and <code>fn:blobType</code> its size and type. Both builds write it,
+<code>--memory-budget-mb</code> too, and the build record keeps MIN. A Rete older than 0.8.1
+refuses a file with the section by name. <code>rete merge</code> writes stored files inline
+again; <code>rete repyramid</code> keeps them.</p>
+<pre><code class="language-sh">rete build photos.nt -o photos.rete --blobs
+rete sparql photos.rete 'SELECT ?s (&lt;https://w3id.org/rete/fn#blobRef&gt;(?img) AS ?r)
+  WHERE { ?s &lt;http://schema.org/image&gt; ?img }'
+</code></pre>
 <p><code>--named-graphs quad</code> (the default, and since format <code>0x06</code> the only layout)
 stores the named graphs of an N-Quads/TriG input in the <strong>quad index</strong>. The
 <code>0x05</code> alternative, <code>per-graph</code> (one permutation index per graph, the
