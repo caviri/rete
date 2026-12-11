@@ -194,6 +194,29 @@ answers it. (The R client has no RDF text export; use `rete export`.)
 In-memory assembly suits tests and small graphs; for large datasets use the
 [`rete build` CLI](cli.md), which streams and compresses.
 
+## Federation
+
+`rete_federate()` runs one query over several `.rete` files and merges the
+results. Sources are open graphs or anything `rete_open()` takes:
+
+```r
+fed <- rete_federate(list(rete_open("a.rete"), "https://example.org/b.rete"), query)
+fed$result    # the merged answer, as rete_query() returns it
+fed$sources   # per source: name, pruned, contributed, routing_error
+```
+
+It is the same union federation as `rete federate`: no joins across sources;
+a `SELECT` is a bag (see [Duplicate rows](federation.md#duplicate-rows));
+`ORDER BY`, `LIMIT` and `OFFSET` apply to the merged rows; `COUNT` and `SUM`
+merge only with `disjoint = TRUE`; what cannot merge (`AVG`, `GROUP_CONCAT`,
+`HAVING`) is an error that says why. A source whose predicates cannot match
+the query is skipped (`route = FALSE` turns that off).
+`limits = list(max_result_rows = 1000)` bounds the whole federation (`max_rows_held`,
+`max_fetch_bytes`, `timeout` and `max_result_rows`; see
+[Federated queries](federation.md#limits)). Every source is open for the whole
+call, so for many or large sources use `rete federate` or federate a few at a
+time. See [Federated queries](federation.md).
+
 ## The same file everywhere
 
 A `.rete` built anywhere is readable everywhere: this client, the

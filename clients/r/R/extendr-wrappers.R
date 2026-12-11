@@ -29,6 +29,15 @@ build_dataset <- function(text, format, card_json, pyramid_algo, text_index, der
 #' @export
 engine_version <- function() .Call(wrap__engine_version)
 
+#' Run one SPARQL query over several open graphs and merge the results (union
+#' federation, `rete_core::federate`). `graphs` is a list of `RGraph` pointers,
+#' `names` labels them in the report and in errors. The four limits are numbers
+#' bounding the whole federation; a negative or `NA` one is not set. Returns the
+#' usual JSON envelope plus a `federation` member with the per-source account.
+#' Internal — users call the documented `rete_federate()`.
+#' @noRd
+federate_graphs <- function(graphs, names, query, route, disjoint, union_default, max_rows_held, max_fetch_bytes, timeout, max_result_rows) .Call(wrap__federate_graphs, graphs, names, query, route, disjoint, union_default, max_rows_held, max_fetch_bytes, timeout, max_result_rows)
+
 RGraph <- new.env(parent = emptyenv())
 
 RGraph$from_path <- function(path) .Call(wrap__RGraph__from_path, path)

@@ -43,6 +43,15 @@ rete_examples(g)       # starter queries the file carries — run any as-is
 rete_schema(g)         # class + predicate profile
 ```
 
+Run one query over several files and merge the answers (no joins across
+sources; see the [federation docs](https://caviri.github.io/rete/docs/federation.html)):
+
+```r
+fed <- rete_federate(list("cites-2021.rete", "cites-2024.rete"), query)
+fed$result    # merged data.frame
+fed$sources   # per source: name, pruned, contributed
+```
+
 Build a `.rete` from RDF text, query it in place, or write it out:
 
 ```r
