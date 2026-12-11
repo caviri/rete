@@ -901,7 +901,20 @@ impl Journal {
         caller: Option<String>,
         f: impl FnOnce(&mut Snap),
     ) -> Result<(), ExtBuildError> {
-        self.commit_with(stage, caller, f, None)
+        self.commit_with(stage, caller, f, None, false)
+    }
+
+    /// [`commit`](Self::commit) of a stage some of whose files the build goes
+    /// on appending to after it (`grow`: their lengths and digests, from the
+    /// writers): a resume cuts them back to the recorded lengths.
+    pub(crate) fn commit_growing(
+        &mut self,
+        stage: Stage,
+        caller: Option<String>,
+        f: impl FnOnce(&mut Snap),
+        grow: &GrowingFiles,
+    ) -> Result<(), ExtBuildError> {
+        self.commit_with(stage, caller, f, Some(grow), false)
     }
 
     /// [`commit`](Self::commit), part-way through a stage that appends to
@@ -914,7 +927,7 @@ impl Journal {
         f: impl FnOnce(&mut Snap),
         grow: &GrowingFiles,
     ) -> Result<(), ExtBuildError> {
-        self.commit_with(stage, None, f, Some(grow))
+        self.commit_with(stage, None, f, Some(grow), true)
     }
 
     /// The hash state of a growing file at the checkpoint resumed from.
@@ -928,6 +941,7 @@ impl Journal {
         caller: Option<String>,
         f: impl FnOnce(&mut Snap),
         grow: Option<&GrowingFiles>,
+        carry: bool,
     ) -> Result<(), ExtBuildError> {
         // 1. the files now in the directory, hashed (the new ones) and synced
         let mut now: BTreeMap<String, FileSig> = BTreeMap::new();
@@ -990,7 +1004,7 @@ impl Journal {
         // Inputs the stage has consumed since the checkpoint before: still
         // named, still in keep/.
         let mut carried: Vec<String> = Vec::new();
-        if grow.is_some() {
+        if carry {
             for (name, sig) in &self.state.files {
                 if !now.contains_key(name) && !sig.growing && self.keep.join(name).exists() {
                     now.insert(name.clone(), sig.clone());

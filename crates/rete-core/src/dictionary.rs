@@ -392,6 +392,9 @@ pub struct Dictionary {
     /// range of the file's own (see [`crate::overlay`]); `None` without edits,
     /// and then no lookup or decode looks at it.
     pub(crate) overlay: Option<Box<crate::overlay::TermOverlay>>,
+    /// The file's blob section ([`crate::blob`]), when it has one: reference
+    /// terms expand through it at the output boundary.
+    blobs: Option<crate::blob::BlobStore>,
 }
 
 /// Which object ids are literals. The literals of a section are one run of
@@ -465,6 +468,7 @@ impl Dictionary {
             literal_objects: std::sync::OnceLock::new(),
             derived: None,
             overlay: None,
+            blobs: None,
         }
     }
 
@@ -521,6 +525,26 @@ impl Dictionary {
 
     /// Hand a dictionary with derived families the index it reads their inputs
     /// from. Until it has one, a derived term does not resolve.
+    /// Attach the file's blob section ([`crate::blob`]).
+    pub fn with_blobs(mut self, store: crate::blob::BlobStore) -> Self {
+        self.blobs = Some(store);
+        self
+    }
+
+    /// The file's blob section, if it has one.
+    pub fn blobs(&self) -> Option<&crate::blob::BlobStore> {
+        self.blobs.as_ref()
+    }
+
+    /// A term token as the output shows it: a reference term expanded to the
+    /// `xsd:base64Binary` literal it stands for; any other token unchanged.
+    pub fn expand_blob(&self, t: String) -> String {
+        match &self.blobs {
+            Some(b) if crate::blob::is_blob_token(&t) => b.expand(&t).unwrap_or(t),
+            _ => t,
+        }
+    }
+
     pub fn wire_derived(&self, index: Arc<crate::index::GraphIndex>) {
         if let Some(d) = &self.derived {
             d.wire(index);
@@ -1534,11 +1558,16 @@ impl Dictionary {
                 return self.node_term(node);
             }
         }
-        if id <= self.shared_len {
+        let t = if id <= self.shared_len {
             self.sections[0].term(id)
         } else {
             self.sections[2].term(id - self.shared_len)
+        };
+        // A stored file reads back as the base64 literal it was built from.
+        if self.blobs.is_some() {
+            return t.map(|t| self.expand_blob(t));
         }
+        t
     }
 
     pub fn predicate_term(&self, id: PredicateId) -> Option<String> {

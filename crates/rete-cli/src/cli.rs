@@ -326,6 +326,23 @@ enum Command {
         /// info` and the build record say what was found and why.
         #[arg(long = "no-derive-iris")]
         no_derive_iris: bool,
+        /// Store files in a **blob section** (format `0x08`, data kind 24):
+        /// every `xsd:base64Binary` object of at least MIN_BYTES decoded bytes
+        /// (16384 with `--blobs` alone) is kept raw, once per content, instead
+        /// of as a dictionary literal. Query answers are unchanged.
+        /// `fn:blobRef` gives a stored file's byte range, so a client can read
+        /// or stream it with one HTTP range request. Readers older than 0.8.1
+        /// refuse a file with the section. Off by default. The value needs
+        /// `=`: `--blobs=65536`.
+        #[arg(
+            long = "blobs",
+            value_name = "MIN_BYTES",
+            num_args = 0..=1,
+            require_equals = true,
+            default_missing_value = "16384",
+            value_parser = clap::value_parser!(u64).range(1..)
+        )]
+        blobs: Option<u64>,
         /// How many index permutations to store: `6` (default) or `3`.
         ///
         /// `6` stores SPO, POS, OSP, SOP, PSO and OPS. `3` stores only SPO,
@@ -1956,6 +1973,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             no_checkpoint,
             cluster_subjects_by_class,
             no_derive_iris,
+            blobs,
             permutations,
             named_graphs,
             strict,
@@ -1972,6 +1990,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 label_index,
                 schema: !no_schema,
                 derive_iris: !no_derive_iris,
+                blobs: blobs.map(|n| n as usize),
             };
             let perms = match permutations.as_str() {
                 "3" => rete_core::PermSet::CORE,

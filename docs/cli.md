@@ -418,6 +418,23 @@ says so in its header: a Rete that does not know the flag refuses it by name.
 rebuilds the dropped chunks. `Rete::query_ranged` (the one-request single-pattern query)
 refuses such a file; `sparql-url` and the rest read it.
 
+`--blobs[=MIN]` (format `0x08`, off by default) stores files kept as
+`xsd:base64Binary` literals in a blob section, raw and once per content
+([SPEC.md §5.4](SPEC.md#54-stored-files-0x08-optional)): every one of at least MIN
+decoded bytes, 16384 with `--blobs` alone (a value needs `=`: `--blobs=65536`).
+Answers are the same literals. `fn:blobRef` gives a stored file's byte range in the
+`.rete`, so a page can show a photo or stream a video with HTTP range requests,
+and `fn:blobSize` and `fn:blobType` its size and type. Both builds write it,
+`--memory-budget-mb` too, and the build record keeps MIN. A Rete older than 0.8.1
+refuses a file with the section by name. `rete merge` writes stored files inline
+again; `rete repyramid` keeps them.
+
+```sh
+rete build photos.nt -o photos.rete --blobs
+rete sparql photos.rete 'SELECT ?s (<https://w3id.org/rete/fn#blobRef>(?img) AS ?r)
+  WHERE { ?s <http://schema.org/image> ?img }'
+```
+
 `--named-graphs quad` (the default, and since format `0x06` the only layout)
 stores the named graphs of an N-Quads/TriG input in the **quad index**. The
 `0x05` alternative, `per-graph` (one permutation index per graph, the

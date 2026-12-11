@@ -703,7 +703,7 @@ pub(crate) fn predicates(file: &str) -> anyhow::Result<()> {
 fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> {
     use rete_core::v06::{kind, open};
     use rete_core::v06::{
-        F_CLUSTERED, F_DERIVED, F_NAMED, F_QUAD_GRAPH_MAJOR, F_QUOTED, F_TEXT_NAMED,
+        F_BLOBS, F_CLUSTERED, F_DERIVED, F_NAMED, F_QUAD_GRAPH_MAJOR, F_QUOTED, F_TEXT_NAMED,
     };
     let (h, root) = open::read_front(reader)?;
     let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
@@ -718,6 +718,7 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
         (F_QUAD_GRAPH_MAJOR, "quad tiles graph-major"),
         (F_CLUSTERED, "subjects clustered by class"),
         (F_DERIVED, "IRIs derived from the index"),
+        (F_BLOBS, "files in a blob section"),
     ]
     .into_iter()
     .filter(|&(b, _)| h.flags & b != 0)

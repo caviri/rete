@@ -308,6 +308,14 @@ pub fn finish_in_ram_with(
 ) -> Result<Vec<u8>, FileError> {
     let record = record.filter(|r| !r.is_empty());
     if writes_legacy() {
+        let head = image.get(..crate::header::HEADER_LEN).unwrap_or(&image);
+        if crate::header::Header::from_bytes(head)
+            .is_ok_and(|h| h.section(crate::header::BLOB_DATA_05).is_some())
+        {
+            return Err(FileError::Container(
+                "the blob section (--blobs) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it",
+            ));
+        }
         return match record {
             Some(r) => crate::file::attach_build_info(&image, r),
             None => Ok(image),

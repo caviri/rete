@@ -441,6 +441,10 @@ pub enum Builtin {
     Geo3Contains,
     Geo3Within,
     Geo3Adjacent,
+    // Stored files (crate::blob): size, sniffed MIME type, file range.
+    BlobSize,
+    BlobType,
+    BlobRef,
     // RDF-star / SPARQL-star: construct + inspect quoted triples (`<<s p o>>`).
     /// `TRIPLE(s, p, o)` → the quoted triple term.
     TripleTerm,
@@ -600,6 +604,23 @@ pub(crate) fn term_number(s: &str) -> Option<num::Number> {
 }
 
 use crate::terms::as_number;
+
+/// CONSTRUCT and DESCRIBE answers show a stored file ([`crate::blob`]) as the
+/// base64 literal it was built from.
+fn expand_blobs(
+    rete: &Rete,
+    mut ts: Vec<(String, String, String)>,
+) -> Vec<(String, String, String)> {
+    let dict = rete.dictionary();
+    if dict.blobs().is_some() {
+        for t in &mut ts {
+            if crate::blob::is_blob_token(&t.2) {
+                t.2 = dict.expand_blob(std::mem::take(&mut t.2));
+            }
+        }
+    }
+    ts
+}
 
 /// The result of evaluating any SPARQL query form.
 #[derive(Debug, Clone)]
@@ -1089,7 +1110,10 @@ fn eval_partition_inner(
         } => {
             let sel = chunk(lower_pattern(&pattern)?);
             let (ctx, sols) = raw_solutions(rete, &sel);
-            Ok(QueryOutput::Construct(instantiate(&ctx, &template, &sols)))
+            Ok(QueryOutput::Construct(expand_blobs(
+                rete,
+                instantiate(&ctx, &template, &sols),
+            )))
         }
         // `check` refused every other form.
         _ => Err(SparqlError::Unsupported(
@@ -1320,7 +1344,10 @@ fn eval_query_inner(rete: &Rete, query: &str, opts: QueryOpts) -> Result<QueryOu
         } => {
             let sel = maybe_reason(rete, apply_opts(lower_pattern(&pattern)?, opts), reason);
             let (ctx, sols) = raw_solutions(rete, &sel);
-            Ok(QueryOutput::Construct(instantiate(&ctx, &template, &sols)))
+            Ok(QueryOutput::Construct(expand_blobs(
+                rete,
+                instantiate(&ctx, &template, &sols),
+            )))
         }
         Query::Describe {
             pattern, dataset, ..
@@ -1383,7 +1410,10 @@ fn eval_query_inner(rete: &Rete, query: &str, opts: QueryOpts) -> Result<QueryOu
                     }
                 }
             }
-            Ok(QueryOutput::Construct(triples.into_iter().collect()))
+            Ok(QueryOutput::Construct(expand_blobs(
+                rete,
+                triples.into_iter().collect(),
+            )))
         }
     }
 }

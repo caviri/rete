@@ -1515,6 +1515,11 @@ pub struct AssembleOptions<'a> {
     /// Write the SCHEMA section (kind 9; `rete build` writes it unless
     /// `--no-schema`).
     pub schema: bool,
+    /// Write the blob section ([`crate::blob`], `rete build --blobs[=MIN]`):
+    /// `xsd:base64Binary` objects of at least this many decoded bytes are
+    /// stored raw, once per content, the same file the external build writes
+    /// with [`crate::extbuild::ExternalBuildOptions::blobs`]. `None`: no section.
+    pub blobs: Option<usize>,
 }
 
 impl AssembleOptions<'_> {
@@ -1534,6 +1539,7 @@ impl AssembleOptions<'_> {
             pyramid_layout: crate::file::PyramidLayout::Combined,
             label_index: false,
             schema: false,
+            blobs: None,
         }
     }
 
@@ -1565,6 +1571,18 @@ pub fn assemble_dataset_opts<M: IntoMetadata>(
     use crate::build_trace::Phase;
     let graphs = opts.graph_layout;
     let n = Some(quads.len() as u64);
+    // Stored files first: every later step (dictionary, card, file) sees the
+    // reference terms, as in the external build.
+    let mut quads = quads;
+    let blobs = opts.blobs.map(|min| {
+        let mut b = crate::blob::BlobBuf::new(min);
+        for q in quads.iter_mut() {
+            if let Some(t) = b.rewrite(&q.2) {
+                q.2 = t;
+            }
+        }
+        b
+    });
     progress::begin(Phase::Dictionary, n, Unit::Statements);
     let mut ticker = Ticker::new();
     let mut db = DictionaryBuilder::new();
@@ -1614,7 +1632,7 @@ pub fn assemble_dataset_opts<M: IntoMetadata>(
     crate::build_trace::lap(crate::build_trace::Phase::CardDerive);
     drop(quads);
 
-    finish_assembly(dict, default_triples, named, opts, pending, stats)
+    finish_assembly(dict, default_triples, named, opts, pending, stats, blobs)
 }
 
 /// **Two-pass, low-RAM** assembly: build a `.rete` by **streaming** the input(s)
@@ -1762,7 +1780,14 @@ where
     use crate::build_trace::Phase;
     progress::begin(Phase::ParseDictionary, None, Unit::None);
     let mut db = DictionaryBuilder::new();
+    // Stored files: pass 1 stores each one at its first read, in input order
+    // (the external build's order), pass 2 finds the same reference terms.
+    let mut blobs = opts.blobs.map(crate::blob::BlobBuf::new);
     stream(&mut |(s, p, o, g)| {
+        let o = match blobs.as_mut() {
+            Some(b) => b.rewrite(&o).unwrap_or(o),
+            None => o,
+        };
         db.observe(&s, &p, &o);
         if let (GraphLayout::Quad, Some(g)) = (graphs, g) {
             db.observe_graph(&g);
@@ -1777,6 +1802,10 @@ where
     let mut default_triples: Vec<(u32, u32, u32)> = Vec::new();
     let mut named = NamedQuads::new(graphs, &dict);
     stream(&mut |(s, p, o, g)| {
+        let o = match blobs.as_ref() {
+            Some(b) => b.token_of(&o).unwrap_or(o),
+            None => o,
+        };
         let t = dict.encode(&s, &p, &o).expect("observed term");
         match g {
             None => default_triples.push(t),
@@ -1803,6 +1832,7 @@ where
         opts,
         pending,
         stats,
+        blobs,
     ))
 }
 
@@ -1817,6 +1847,7 @@ fn finish_assembly<M: IntoMetadata>(
     opts: &AssembleOptions<'_>,
     pending: M,
     mut stats: BuildStats,
+    blobs: Option<crate::blob::BlobBuf>,
 ) -> (Vec<u8>, BuildStats) {
     use crate::build_progress::{self as progress, Unit};
     use crate::build_trace::Phase;
@@ -2035,18 +2066,25 @@ fn finish_assembly<M: IntoMetadata>(
         term_order,
     );
     // Kinds 8 and 9 go after everything else: they are outside the content
-    // hash, so appending them moves nothing and changes no hash.
-    let bytes = if label_section.is_empty() && schema_section.is_empty() {
+    // hash, so appending them moves nothing and changes no hash. The blob
+    // section rides along the same way, for `finish_in_ram` to carry to `0x08`.
+    let blob_section = blobs
+        .map(crate::blob::BlobBuf::into_bytes)
+        .unwrap_or_default();
+    let appended: Vec<(crate::header::SectionKind, &[u8])> = [
+        (crate::header::SectionKind::LabelIndex, &label_section[..]),
+        (crate::header::SectionKind::Schema, &schema_section[..]),
+        (crate::header::BLOB_DATA_05, &blob_section[..]),
+    ]
+    .into_iter()
+    .filter(|(k, b)| !b.is_empty() || *k != crate::header::BLOB_DATA_05)
+    .collect();
+    let bytes = if label_section.is_empty() && schema_section.is_empty() && blob_section.is_empty()
+    {
         bytes
     } else {
-        crate::file::append_sections(
-            &bytes,
-            &[
-                (crate::header::SectionKind::LabelIndex, &label_section),
-                (crate::header::SectionKind::Schema, &schema_section),
-            ],
-        )
-        .expect("appending to an image this function just wrote")
+        crate::file::append_sections(&bytes, &appended)
+            .expect("appending to an image this function just wrote")
     };
     crate::build_trace::lap(crate::build_trace::Phase::Serialize);
     (bytes, stats)

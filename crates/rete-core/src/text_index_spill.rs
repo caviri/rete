@@ -170,7 +170,7 @@ impl TextSpill {
         let mut words: Vec<String> = Vec::new();
         let mut rec = Vec::with_capacity(64);
         for (s, p, o) in triples {
-            if !is_literal(o) || !self.covered(p) {
+            if !is_literal(o) || !self.covered(p) || crate::blob::is_blob_token(o) {
                 continue;
             }
             let Some(text) = literal_lexical(o) else {

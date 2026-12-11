@@ -152,7 +152,7 @@ pub(crate) fn spill_chunk(
     let mut buf = Vec::with_capacity(64);
     let mut rec = Rec::default();
     for (p, o) in triples {
-        if !is_literal(o) || !covered(p) {
+        if !is_literal(o) || !covered(p) || crate::blob::is_blob_token(o) {
             continue;
         }
         let (Some(pid), Some(oid)) = (dict.predicate_id(p), dict.object_id(o)) else {

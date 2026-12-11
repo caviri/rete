@@ -89,8 +89,12 @@ struct Case {
 
 impl Case {
     fn new() -> Case {
+        Case::with(write_inputs)
+    }
+
+    fn with(write: fn(&Path) -> Vec<PathBuf>) -> Case {
         let dir = tempfile::tempdir().unwrap();
-        let inputs = write_inputs(dir.path());
+        let inputs = write(dir.path());
         std::fs::create_dir(dir.path().join("tmp")).unwrap();
         Case { dir, inputs }
     }
@@ -254,6 +258,82 @@ fn a_build_stopped_anywhere_resumes_to_the_same_file() {
                 "{point}: spill outlived the build: {:?}",
                 case.spills()
             ));
+            let _ = std::fs::remove_dir_all(case.dir.path().join("tmp"));
+            std::fs::create_dir(case.dir.path().join("tmp")).unwrap();
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Files as `xsd:base64Binary` literals of 17 KiB and more: nine contents,
+/// each several times, between ordinary triples. With `--blobs` they go into
+/// the blob section (`rete_core::blob`).
+fn write_blob_inputs(dir: &Path) -> Vec<PathBuf> {
+    let mut s = String::new();
+    for i in 0..40usize {
+        let k = i % 9;
+        let bytes: Vec<u8> = [0xFF, 0xD8, 0xFF]
+            .into_iter()
+            .chain((0..17_000 + k * 1500).map(|j| ((j * 31 + k * 7) % 251) as u8))
+            .collect();
+        let mut lex = String::new();
+        rete_core::blob::b64_encode_into(&bytes, &mut lex);
+        s.push_str(&format!(
+            "<http://ex/f{i}> <http://ex/data> \"{lex}\"^^<http://www.w3.org/2001/XMLSchema#base64Binary> .\n\
+             <http://ex/f{i}> {LABEL} \"file {i}\" .\n\
+             <http://ex/f{i}> <http://ex/n> \"{i}\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+        ));
+    }
+    let path = dir.join("files.nt");
+    std::fs::write(&path, s).unwrap();
+    vec![path]
+}
+
+#[test]
+fn a_build_with_stored_files_resumes_to_the_same_file() {
+    let case = Case::with(write_blob_inputs);
+    let reference = case.out("reference.rete");
+    let o = case.run(&reference, &["--no-checkpoint", "--blobs"], None);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let want = stripped(&reference);
+    let rete = rete_core::Rete::open(&want).unwrap();
+    let blob = rete
+        .v06()
+        .and_then(|v| v.section(rete_core::v06::kind::BLOB_DATA))
+        .expect("a blob section");
+    // nine contents, each stored once
+    let one: u64 = (0..9).map(|k| 17_003 + k * 1500).sum();
+    assert_eq!(blob.len, one, "{}", stderr(&o));
+    let mut failures = Vec::new();
+    for point in [
+        "in:chunk@2",
+        "after:chunking@1",
+        "after:chunking@3",
+        "after:chunked",
+        "after:merged",
+        "in:write",
+    ] {
+        let out = case.out("out.rete");
+        let _ = std::fs::remove_file(&out);
+        let stopped = case.run(&out, &["--blobs"], Some(point));
+        if stopped.status.code() != Some(75) {
+            failures.push(format!(
+                "{point}: exit {:?}\n{}",
+                stopped.status.code(),
+                stderr(&stopped)
+            ));
+            let _ = std::fs::remove_dir_all(case.dir.path().join("tmp"));
+            std::fs::create_dir(case.dir.path().join("tmp")).unwrap();
+            continue;
+        }
+        let resumed = case.run(&out, &["--resume", "--blobs"], None);
+        if !resumed.status.success() {
+            failures.push(format!("{point}: resume failed\n{}", stderr(&resumed)));
+        } else if stripped(&out) != want {
+            failures.push(format!("{point}: the resumed file differs"));
+        }
+        if !case.spills().is_empty() {
+            failures.push(format!("{point}: spill outlived the build"));
             let _ = std::fs::remove_dir_all(case.dir.path().join("tmp"));
             std::fs::create_dir(case.dir.path().join("tmp")).unwrap();
         }
