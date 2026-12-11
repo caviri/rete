@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.8.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.8.1</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -685,11 +685,12 @@ and stream (nothing else enters your bundle).</li>
 asks one pattern at a time and is slow: on dblp (2.2 GB) an author's papers
 did not finish in 180 s this way (see the measurements below).</p>
 <h2 id="level-3">Level 3 — the Comunica engine: <code>rete-graph-comunica</code></h2>
-<p>npm <code>rete-graph-comunica</code> is Comunica 5 with a query-source-identify actor for
+<p><code>rete-graph-comunica</code> is Comunica 5 with a query-source-identify actor for
 <code>.rete</code> files. Comunica plans the query. Every part of it that touches only
 one file goes to rete as SPARQL, the way Comunica treats a SPARQL endpoint,
 and rete runs it in the same process, reading only the byte ranges it needs.
-No server is involved.</p>
+No server is involved. It is not on npm yet: until its first publish, build it
+from <a href="https://github.com/caviri/rete/tree/main/clients/comunica#build-and-test-from-the-repository"><code>clients/comunica</code></a>.</p>
 <pre><code class="language-js">import { QueryEngine } from "rete-graph-comunica";
 
 const bindings = await (await new QueryEngine().queryBindings(

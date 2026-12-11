@@ -721,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "rete-core"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "blake3",
  "getrandom 0.2.17",

@@ -8,7 +8,7 @@
 extension:
   name: rete
   description: SQL over rete graph files (RDF), local or over HTTP range requests
-  version: 0.8.0
+  version: 0.8.1
   language: Rust
   build: cargo
   license: Apache-2.0

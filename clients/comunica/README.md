@@ -13,6 +13,9 @@ endpoints or anything else it speaks send back.
 npm install rete-graph-comunica
 ```
 
+It is not on npm yet. Until its first publish, build it from this folder
+([below](#build-and-test-from-the-repository)).
+
 `rete-graph` comes with it, as a peer dependency. It needs Node 22.19 or later,
 as Comunica 5's HTTP client does.
 

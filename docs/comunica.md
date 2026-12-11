@@ -77,11 +77,12 @@ did not finish in 180 s this way (see the measurements below).
 
 ## Level 3 — the Comunica engine: `rete-graph-comunica` {#level-3}
 
-npm `rete-graph-comunica` is Comunica 5 with a query-source-identify actor for
+`rete-graph-comunica` is Comunica 5 with a query-source-identify actor for
 `.rete` files. Comunica plans the query. Every part of it that touches only
 one file goes to rete as SPARQL, the way Comunica treats a SPARQL endpoint,
 and rete runs it in the same process, reading only the byte ranges it needs.
-No server is involved.
+No server is involved. It is not on npm yet: until its first publish, build it
+from [`clients/comunica`](https://github.com/caviri/rete/tree/main/clients/comunica#build-and-test-from-the-repository).
 
 ```js
 import { QueryEngine } from "rete-graph-comunica";

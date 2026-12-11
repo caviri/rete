@@ -322,9 +322,9 @@ const source = new ReteSource(await open(bytesOrUrl));
 // → sources: [source] in any Comunica QueryEngine
 ```
 
-For multi-join queries, the npm package `rete-graph-comunica` is a Comunica
-engine that sends every subquery on one `.rete` file to rete, so rete's own
-joins run, with no server. Comunica also talks to rete **with zero code**
+For multi-join queries, `rete-graph-comunica` (built from `clients/comunica`;
+not on npm yet) is a Comunica engine that sends every subquery on one `.rete`
+file to rete, so rete's own joins run, with no server. Comunica also talks to rete **with zero code**
 through the gateway's SPARQL endpoints. The three levels, the exact semantics,
 measurements and the which-level-when table live on the dedicated page:
 **[Comunica — rete in the RDF/JS ecosystem](comunica.md)**.
