@@ -2339,8 +2339,8 @@ export function build_with_card(text, format, card_json) {
  * ignore the choice (their reader takes both spellings). Anything else is
  * refused by name.
  *
- * `blobs`, optional, is `rete build --blobs[=MIN]` (see [`blobs_arg`]):
- * left out, `null` or `false` writes no blob section, as before 0.8.1.
+ * `blobs`, optional, is `rete build --blobs[=MIN]`: `true` (16 KiB) or a whole
+ * number of bytes; left out, `null` or `false` writes no blob section.
  * @param {string} text
  * @param {string} format
  * @param {string} card_json
