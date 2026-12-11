@@ -2028,7 +2028,7 @@ fn open_index_container_lazy(
     (
         GraphIndex,
         [ByteRange; NUM_PERMS],
-        [Vec<(u32, u32, ByteRange)>; NUM_PERMS],
+        std::sync::Arc<[Vec<(u32, u32, ByteRange)>; NUM_PERMS]>,
     ),
     FileError,
 > {
@@ -2083,8 +2083,9 @@ fn open_index_container_lazy(
     // incomplete and a reset retries) unless the tile arrived whole and its
     // zone map parses. Without the length check, a short read of a raw
     // (uncompressed) tile decoded as a shorter tile and silently lost rows.
+    let tile_ranges = std::sync::Arc::new(tile_ranges);
     let codec = block_codec;
-    let loader_ranges = tile_ranges.clone();
+    let loader_ranges = std::sync::Arc::clone(&tile_ranges);
     let loader_reader = reader.clone();
     let loader: crate::index::TileLoader = Box::new(move |si, ti| {
         let (_, _, range) = loader_ranges.get(si)?.get(ti)?;
@@ -2094,7 +2095,7 @@ fn open_index_container_lazy(
         }
         checked_tile(codec, &bytes)
     });
-    let bulk_ranges = tile_ranges.clone();
+    let bulk_ranges = std::sync::Arc::clone(&tile_ranges);
     let bulk_reader = reader.clone();
     let bulk: crate::index::TileBulkLoader = Box::new(move |si, tis| {
         let section = bulk_ranges.get(si)?;
@@ -4339,7 +4340,7 @@ pub struct Rete {
     /// Per-permutation tile directories as absolute file ranges
     /// (`(min_a, max_a, compressed-tile range)`), for provenance. Empty for
     /// pre-tiling (v0.1) files.
-    tile_ranges: [Vec<(u32, u32, ByteRange)>; NUM_PERMS],
+    tile_ranges: std::sync::Arc<[Vec<(u32, u32, ByteRange)>; NUM_PERMS]>,
     pyramid: PyramidSlot,
     text_index: TextIndexSlot,
     /// The LABEL_INDEX section (kind 8), if any.
@@ -4364,6 +4365,9 @@ pub struct Rete {
     /// Bytes a query's `COUNT(DISTINCT …)` set may hold before it spills to
     /// disk — see [`Rete::spill_threshold`].
     spill_threshold: std::sync::atomic::AtomicU64,
+    /// Active byte budget configured via [`Rete::set_memory_budget`]
+    /// (`u64::MAX` when unlimited).
+    memory_budget: std::sync::atomic::AtomicU64,
     /// The file is read lazily through a reader whose reads are round trips
     /// (not [`RangeReader::is_local`]): see [`Rete::reads_are_remote`].
     remote_reads: std::sync::atomic::AtomicBool,
@@ -4471,8 +4475,11 @@ impl Rete {
             Vec::new()
         };
 
-        let tile_ranges =
-            tile_file_ranges(index_bytes, header.root_dir_offset, &index_section_ranges);
+        let tile_ranges = std::sync::Arc::new(tile_file_ranges(
+            index_bytes,
+            header.root_dir_offset,
+            &index_section_ranges,
+        ));
         Ok(Self {
             header,
             dict,
@@ -4488,6 +4495,7 @@ impl Rete {
             service_client: None,
             service_error: std::sync::Mutex::new(None),
             spill_threshold: std::sync::atomic::AtomicU64::new(u64::MAX),
+            memory_budget: std::sync::atomic::AtomicU64::new(u64::MAX),
             remote_reads: std::sync::atomic::AtomicBool::new(false),
             thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: None,
@@ -5765,8 +5773,11 @@ impl Rete {
         // The metadata section (Dataset Card) is deliberately NOT fetched here:
         // a ranged query open keeps to its small range budget. Use `Rete::open`
         // (or a dedicated card fetch) when the card is actually needed.
-        let tile_ranges =
-            tile_file_ranges(&index_bytes, header.root_dir_offset, &index_section_ranges);
+        let tile_ranges = std::sync::Arc::new(tile_file_ranges(
+            &index_bytes,
+            header.root_dir_offset,
+            &index_section_ranges,
+        ));
         Ok(Self {
             header,
             dict,
@@ -5782,6 +5793,7 @@ impl Rete {
             service_client: None,
             service_error: std::sync::Mutex::new(None),
             spill_threshold: std::sync::atomic::AtomicU64::new(u64::MAX),
+            memory_budget: std::sync::atomic::AtomicU64::new(u64::MAX),
             remote_reads: std::sync::atomic::AtomicBool::new(false),
             thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: None,
@@ -5843,6 +5855,7 @@ impl Rete {
             service_client: None,
             service_error: std::sync::Mutex::new(None),
             spill_threshold: std::sync::atomic::AtomicU64::new(u64::MAX),
+            memory_budget: std::sync::atomic::AtomicU64::new(u64::MAX),
             remote_reads: std::sync::atomic::AtomicBool::new(false),
             thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: Some(f),
@@ -6069,6 +6082,7 @@ impl Rete {
             service_client: None,
             service_error: std::sync::Mutex::new(None),
             spill_threshold: std::sync::atomic::AtomicU64::new(u64::MAX),
+            memory_budget: std::sync::atomic::AtomicU64::new(u64::MAX),
             remote_reads: std::sync::atomic::AtomicBool::new(false),
             thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: None,
@@ -6147,6 +6161,8 @@ impl Rete {
     /// heap), for `RETE_OPEN_DEBUG` logging.
     pub fn set_memory_budget(&self, budget: Option<u64>) -> MemoryBudget {
         let total = budget.unwrap_or(u64::MAX);
+        self.memory_budget
+            .store(total, std::sync::atomic::Ordering::Relaxed);
         self.set_spill_threshold(budget.map(spill_threshold_for));
         let mut split = split_memory_budget(total);
         let fixed = if total == u64::MAX {
@@ -6182,6 +6198,18 @@ impl Rete {
             );
         }
         split
+    }
+
+    /// The active byte budget last configured via
+    /// [`set_memory_budget`](Self::set_memory_budget), or `None` when unlimited.
+    pub fn memory_budget(&self) -> Option<u64> {
+        match self
+            .memory_budget
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            u64::MAX => None,
+            b => Some(b),
+        }
     }
 
     /// How many bytes a query's `COUNT(DISTINCT …)` keeps in memory before it
