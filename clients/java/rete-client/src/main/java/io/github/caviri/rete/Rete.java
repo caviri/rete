@@ -185,8 +185,15 @@ public final class Rete implements AutoCloseable {
     /** The {@code flags} bit of the {@code *_opts} query exports that asks for the union default graph. */
     private static final long QUERY_UNION_DEFAULT = 1L;
 
+    /** The {@code flags} bits of {@code rete_federate}. */
+    private static final long FED_UNION_DEFAULT = 1L;
+
+    private static final long FED_ROUTE = 2L;
+    private static final long FED_DISJOINT = 4L;
+
     private final ExportFunction queryFn;
     private final ExportFunction queryOptsFn;
+    private final ExportFunction federateFn;
     private final ExportFunction gqlFn;
     private final ExportFunction scanFn;
     private final ExportFunction graphsFn;
@@ -226,6 +233,9 @@ public final class Rete implements AutoCloseable {
      */
     private int handle = -1;
 
+    /** The path or URL this engine was opened on; {@code null} for {@link #load()}. */
+    private String sourceName;
+
     private Rete(Instance instance, RangeFetcher fetcher) {
         this.instance = instance;
         this.fetcher = fetcher;
@@ -238,6 +248,7 @@ public final class Rete implements AutoCloseable {
         this.infoFn = instance.export("rete_info");
         this.queryFn = instance.export("rete_query");
         this.queryOptsFn = instance.export("rete_query_opts");
+        this.federateFn = instance.export("rete_federate");
         this.gqlFn = instance.export("rete_gql_to_sparql");
         this.scanFn = instance.export("rete_scan");
         this.graphsFn = instance.export("rete_graphs");
@@ -301,7 +312,9 @@ public final class Rete implements AutoCloseable {
     public static Rete openFile(Path path) {
         FileRangeFetcher file = new FileRangeFetcher(path);
         try {
-            return openRanged(file);
+            Rete rete = openRanged(file);
+            rete.sourceName = path.toString();
+            return rete;
         } catch (RuntimeException e) {
             file.close();
             throw e;
@@ -317,7 +330,9 @@ public final class Rete implements AutoCloseable {
      * @throws ReteException if the resource cannot be opened
      */
     public static Rete openRemote(URI url) {
-        return openRanged(new HttpRangeFetcher(url));
+        Rete rete = openRanged(new HttpRangeFetcher(url));
+        rete.sourceName = url.toString();
+        return rete;
     }
 
     /**
@@ -332,6 +347,15 @@ public final class Rete implements AutoCloseable {
 
     /** Instantiate the bundled wasm, supplying the host range-read import. */
     private static Rete instantiate(RangeFetcher fetcher) {
+        return instantiate(fetcher, List.of());
+    }
+
+    /**
+     * {@link #instantiate(RangeFetcher)} for a federation: {@code sources} are
+     * the fetchers the engine reads through {@code rete_host_read_range_source},
+     * by position.
+     */
+    private static Rete instantiate(RangeFetcher fetcher, List<RangeFetcher> sources) {
         WasmModule module = module();
         // The host side of env.rete_host_read_range(offset:i64, len:i32, dest:i32) -> i32:
         // fetch the range and copy it into the module's linear memory at `dest`.
@@ -352,9 +376,33 @@ public final class Rete implements AutoCloseable {
                                 List.of(ValType.I64, ValType.I32, ValType.I32),
                                 List.of(ValType.I32)),
                         readRange);
+        // env.rete_host_read_range_source(source:i32, offset:i64, len:i32, dest:i32) -> i32:
+        // the same, for one of the sources of a federation.
+        WasmFunctionHandle readSource =
+                (Instance inst, long... args) -> {
+                    int source = (int) args[0];
+                    if (source < 0 || source >= sources.size()) {
+                        return new long[] {0};
+                    }
+                    byte[] bytes = sources.get(source).read(args[1], (int) args[2]);
+                    inst.memory().write((int) args[3], bytes);
+                    return new long[] {bytes.length};
+                };
+        HostFunction hostReadSource =
+                new HostFunction(
+                        "env",
+                        "rete_host_read_range_source",
+                        FunctionType.of(
+                                List.of(ValType.I32, ValType.I64, ValType.I32, ValType.I32),
+                                List.of(ValType.I32)),
+                        readSource);
         Instance.Builder builder =
                 Instance.builder(module)
-                        .withImportValues(ImportValues.builder().addFunction(hostRead).build());
+                        .withImportValues(
+                                ImportValues.builder()
+                                        .addFunction(hostRead)
+                                        .addFunction(hostReadSource)
+                                        .build());
         Function<Instance, Machine> machineFactory = machineFactory(module);
         if (machineFactory != null) {
             builder = builder.withMachineFactory(machineFactory);
@@ -583,6 +631,129 @@ public final class Rete implements AutoCloseable {
             free.apply(bytesPtr, reteFile.length);
             free.apply(queryPtr, queryBytes.length);
         }
+    }
+
+    /**
+     * Run one SPARQL query over several open {@code .rete} files and merge the
+     * answers, with {@linkplain FederateOptions#defaults() the default options}.
+     * See {@link #federate(List, String, FederateOptions)}.
+     */
+    public static Federation federate(List<Rete> sources, String sparql) {
+        return federate(sources, sparql, FederateOptions.defaults());
+    }
+
+    /**
+     * Run one SPARQL query over several open {@code .rete} files
+     * ({@link #openFile(Path)} or {@link #openRemote(URI)}) and merge the
+     * answers. It is union federation, with no joins across sources: a SELECT
+     * is the bag of the sources' rows, ASK is true if any source says so,
+     * CONSTRUCT triples are unioned.
+     *
+     * <p>With {@code route} on, a source whose predicates cannot match the
+     * query's is skipped. Over two or more sources the query's {@code ORDER BY},
+     * {@code OFFSET} and {@code LIMIT} apply to the merged rows, and
+     * {@code COUNT}, {@code SUM}, {@code MIN} and {@code MAX} merge ({@code COUNT}
+     * and {@code SUM} only with {@code disjoint}). What cannot merge
+     * ({@code AVG}, {@code GROUP_CONCAT}, {@code HAVING}, an {@code ORDER BY} on an
+     * expression) is refused with the reason. See {@code docs/federation.md}.
+     *
+     * <p>The sources stay open and yours to close; the merge runs in a fresh
+     * engine instance that reads through their files or connections.
+     *
+     * @throws IllegalArgumentException if a source is not an open file or remote
+     * @throws ReteException if the query cannot be federated, a source fails, or a
+     *     limit in {@code options} is run past; nothing is returned in part
+     */
+    public static Federation federate(
+            List<Rete> sources, String sparql, FederateOptions options) {
+        List<RangeFetcher> fetchers = new ArrayList<>();
+        java.io.ByteArrayOutputStream req = new java.io.ByteArrayOutputStream();
+        writeLe32(req, sources.size());
+        for (Rete source : sources) {
+            if (source.handle < 0 || source.sourceName == null) {
+                throw new IllegalArgumentException(
+                        "a federation source must be an open file or remote"
+                                + " (Rete.openFile or Rete.openRemote)");
+            }
+            fetchers.add(source.fetcher);
+            byte[] name = source.sourceName.getBytes(StandardCharsets.UTF_8);
+            writeLe64(req, source.fetcher.length());
+            writeLe32(req, name.length);
+            req.writeBytes(name);
+        }
+        Rete engine = instantiate(RangeFetcher.NO_SOURCE, fetchers);
+        byte[] reqBytes = req.toByteArray();
+        byte[] queryBytes = sparql.getBytes(StandardCharsets.UTF_8);
+        int reqPtr = engine.writeInput(reqBytes);
+        int queryPtr = engine.writeInput(queryBytes);
+        try {
+            long flags =
+                    (options.unionDefaultGraph() ? FED_UNION_DEFAULT : 0)
+                            | (options.route() ? FED_ROUTE : 0)
+                            | (options.disjoint() ? FED_DISJOINT : 0);
+            byte[] payload =
+                    engine.readResult(
+                            engine.federateFn.apply(
+                                    reqPtr,
+                                    reqBytes.length,
+                                    queryPtr,
+                                    queryBytes.length,
+                                    flags,
+                                    limitArg(options.maxRowsHeld()),
+                                    limitArg(options.maxFetchBytes()),
+                                    limitArg(options.maxResultRows()))[0]);
+            return parseFederation(payload);
+        } finally {
+            engine.free.apply(reqPtr, reqBytes.length);
+            engine.free.apply(queryPtr, queryBytes.length);
+        }
+    }
+
+    /** {@code u64::MAX} (no limit) for a negative option. */
+    private static long limitArg(long limit) {
+        return limit < 0 ? -1L : limit;
+    }
+
+    private static void writeLe32(java.io.ByteArrayOutputStream out, int v) {
+        for (int i = 0; i < 4; i++) {
+            out.write((v >>> (8 * i)) & 0xFF);
+        }
+    }
+
+    private static void writeLe64(java.io.ByteArrayOutputStream out, long v) {
+        for (int i = 0; i < 8; i++) {
+            out.write((int) ((v >>> (8 * i)) & 0xFF));
+        }
+    }
+
+    private static Federation parseFederation(byte[] b) {
+        int at = 0;
+        int envLen = readLe32(b, at);
+        at += 4;
+        String result = new String(b, at, envLen, StandardCharsets.UTF_8);
+        at += envLen;
+        int count = readLe32(b, at);
+        at += 4;
+        List<Federation.SourceReport> reports = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            boolean pruned = b[at] != 0;
+            at += 1;
+            int contributed = readLe32(b, at);
+            at += 4;
+            int nameLen = readLe32(b, at);
+            at += 4;
+            String name = new String(b, at, nameLen, StandardCharsets.UTF_8);
+            at += nameLen;
+            int errLen = readLe32(b, at);
+            at += 4;
+            String error = null;
+            if (errLen != -1) {
+                error = new String(b, at, errLen, StandardCharsets.UTF_8);
+                at += errLen;
+            }
+            reports.add(new Federation.SourceReport(name, pruned, contributed, error));
+        }
+        return new Federation(result, List.copyOf(reports));
     }
 
     /**

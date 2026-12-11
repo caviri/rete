@@ -153,6 +153,33 @@ figure, peak RSS from the kernel's `VmHWM`, compiled engine):
 "fails" is `ReteException: decompression failed: out of memory`, raised inside
 wasm with 8 GiB of JVM heap untouched.
 
+### Federation: one query over several files
+
+`Rete.federate` runs one SPARQL query over several open files
+(`openFile` / `openRemote`) and merges the answers. It is the union federation of
+`rete federate`: no joins across sources.
+
+```java
+try (Rete a = Rete.openFile(Path.of("cites-2021.rete"));
+     Rete b = Rete.openRemote(URI.create("https://example.org/cites-2024.rete"))) {
+    Federation fed = Rete.federate(List.of(a, b), query,
+            FederateOptions.defaults().withDisjoint(true).withMaxResultRows(10_000));
+    fed.result();    // merged result, the JSON envelope query() returns
+    fed.sources();   // per source: name, pruned, contributed, routingError
+}
+```
+
+A SELECT is a bag, ASK is an OR, CONSTRUCT triples are unioned. A source whose
+predicates cannot match the query is skipped (`withRoute(false)` turns that
+off). `ORDER BY`, `OFFSET` and `LIMIT` apply to the merged rows; `COUNT` and `SUM`
+merge only with `withDisjoint(true)`; what cannot merge (`AVG`, `GROUP_CONCAT`,
+`HAVING`) throws a `ReteException` that says why. The limits (`maxRowsHeld`,
+`maxFetchBytes`, `maxResultRows`) bound the federation as a whole and throw when
+run past; there is no time limit, since the engine has no clock in the JVM. The
+bytes a source's open fetched are not counted. The merge runs in a fresh engine
+instance that reads through the sources' files or connections, which stay open
+and yours to close. See [Federated queries](../../docs/federation.md).
+
 ### Streaming a scan — `scanCursor`
 
 `scanQuads(s,p,o)` returns a `List`, which means the **engine builds the whole
@@ -470,6 +497,15 @@ Ranged querying uses a resident handle: `rete_ranged_open(file_len) -> id`, then
 `rete_handle_info(id)`, and `rete_handle_close(id)`. Opening once keeps the
 block cache warm across a query's many scans. (`rete_remote_open` remains as an
 alias of `rete_ranged_open`, for a host built against the older ABI.)
+
+### Federation
+
+`rete_federate(req, query, flags, max_rows_held, max_fetch_bytes, max_result_rows)`
+opens each source of the request (`[count: u32]`, then `[file_len: u64][name_len: u32][name]`
+per source) and answers `[env_len: u32][envelope]` followed by the per-source
+report. Its sources are read through a second import,
+`env.rete_host_read_range_source(source: i32, offset: i64, len: i32, dest: i32) -> i32`,
+which is `rete_host_read_range` for the source at that position.
 
 ### Streaming cursors (the second piece of state)
 

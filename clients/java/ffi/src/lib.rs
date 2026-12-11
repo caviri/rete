@@ -199,13 +199,20 @@ extern "C" {
     /// them to `dest`, returning the number of bytes written (`len` on success;
     /// anything else is treated as a failed read).
     fn rete_host_read_range(offset: u64, len: u32, dest: *mut u8) -> u32;
+
+    /// [`rete_host_read_range`] for one of several sources, picked by `source`
+    /// (its position in the list the host handed to [`rete_federate`]). Only
+    /// a federation reads through it.
+    fn rete_host_read_range_source(source: u32, offset: u64, len: u32, dest: *mut u8) -> u32;
 }
 
 /// A [`RangeReader`] whose reads are delegated to the host via
-/// [`rete_host_read_range`]. Holds only the total resource length (learned by
-/// the host before the engine opens).
+/// [`rete_host_read_range`] (or, for a federation source,
+/// [`rete_host_read_range_source`]). Holds only the total resource length
+/// (learned by the host before the engine opens).
 struct HostRangeReader {
     total: u64,
+    source: Option<u32>,
 }
 
 impl RangeReader for HostRangeReader {
@@ -221,7 +228,14 @@ impl RangeReader for HostRangeReader {
             ));
         }
         let mut buf = vec![0u8; len as usize];
-        let got = unsafe { rete_host_read_range(offset, len as u32, buf.as_mut_ptr()) };
+        let got = unsafe {
+            match self.source {
+                Some(source) => {
+                    rete_host_read_range_source(source, offset, len as u32, buf.as_mut_ptr())
+                }
+                None => rete_host_read_range(offset, len as u32, buf.as_mut_ptr()),
+            }
+        };
         if got as u64 != len {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::UnexpectedEof,
@@ -250,8 +264,17 @@ fn auto_block(len: u64) -> u64 {
 /// a block-caching reader that faults in only the ranges a query touches. The
 /// backend may be HTTP or a local file — this code cannot tell.
 fn open_ranged(file_len: u64) -> Result<Rete, String> {
+    open_ranged_source(None, file_len)
+}
+
+/// [`open_ranged`] over the host's source number `source`, or over its single
+/// backing resource for `None`.
+fn open_ranged_source(source: Option<u32>, file_len: u64) -> Result<Rete, String> {
     let cached = std::sync::Arc::new(BlockCacheReader::new(
-        HostRangeReader { total: file_len },
+        HostRangeReader {
+            total: file_len,
+            source,
+        },
         auto_block(file_len),
     ));
     Rete::open_ranged_lazy(cached).map_err(|e| e.to_string())
@@ -677,6 +700,149 @@ pub unsafe extern "C" fn rete_gql_to_sparql(
         Ok(s) => pack(STATUS_OK, s.as_bytes()),
         Err(e) => pack(STATUS_ERR, e.to_string().as_bytes()),
     }
+}
+
+// --- federation ---------------------------------------------------------------
+
+/// `flags` bits of [`rete_federate`].
+const FED_UNION_DEFAULT: u32 = 1;
+const FED_ROUTE: u32 = 2;
+const FED_DISJOINT: u32 = 4;
+
+/// "No limit" for the `u64` budgets of [`rete_federate`].
+const NO_LIMIT: u64 = u64::MAX;
+
+/// A little-endian cursor over the request frame of [`rete_federate`].
+struct Frame<'a>(&'a [u8]);
+
+impl<'a> Frame<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+        if self.0.len() < n {
+            return Err("federation request is truncated".to_string());
+        }
+        let (head, rest) = self.0.split_at(n);
+        self.0 = rest;
+        Ok(head)
+    }
+
+    fn u32(&mut self) -> Result<u32, String> {
+        let b = self.take(4)?;
+        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn u64(&mut self) -> Result<u64, String> {
+        let b = self.take(8)?;
+        let mut a = [0u8; 8];
+        a.copy_from_slice(b);
+        Ok(u64::from_le_bytes(a))
+    }
+}
+
+fn limit(v: u64) -> Option<u64> {
+    (v != NO_LIMIT).then_some(v)
+}
+
+/// Run one SPARQL query over several `.rete` sources and merge the answers
+/// (`rete_core::federate`: union, routing by predicate, ORDER BY / LIMIT /
+/// COUNT / SUM / MIN / MAX over the merged rows, the rest refused).
+///
+/// The sources are read through the host's [`rete_host_read_range_source`],
+/// numbered as they appear in the request. The request is `[count:u32]`
+/// followed, per source, by `[file_len:u64][name_len:u32][name]`. `flags` is
+/// [`FED_UNION_DEFAULT`] | [`FED_ROUTE`] | [`FED_DISJOINT`]; each budget is
+/// `u64::MAX` for none. The success payload is
+/// `[env_len:u32][envelope json]`, the same envelope as [`rete_query`], then
+/// `[count:u32]` and per source `[pruned:u8][contributed:u32][name_len:u32][name]
+/// [err_len:u32][err]` (`err_len` is `u32::MAX` when routing had no error).
+///
+/// # Safety
+/// Both pointer/length pairs must describe readable module memory.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn rete_federate(
+    req_ptr: *const u8,
+    req_len: u32,
+    query_ptr: *const u8,
+    query_len: u32,
+    flags: u32,
+    max_rows_held: u64,
+    max_fetch_bytes: u64,
+    max_result_rows: u64,
+) -> *mut u8 {
+    match federate_frame(
+        borrow(req_ptr, req_len),
+        borrow(query_ptr, query_len),
+        flags,
+        rete_core::QueryLimits {
+            max_rows_held: limit(max_rows_held),
+            max_fetch_bytes: limit(max_fetch_bytes),
+            timeout: None,
+            max_result_rows: limit(max_result_rows),
+        },
+    ) {
+        Ok(payload) => pack(STATUS_OK, &payload),
+        Err(e) => pack(STATUS_ERR, e.as_bytes()),
+    }
+}
+
+fn federate_frame(
+    req: &[u8],
+    query: &[u8],
+    flags: u32,
+    limits: rete_core::QueryLimits,
+) -> Result<Vec<u8>, String> {
+    let query = std::str::from_utf8(query).map_err(|e| format!("query is not utf-8: {e}"))?;
+    let mut frame = Frame(req);
+    let count = frame.u32()?;
+    let mut names = Vec::new();
+    let mut retes = Vec::new();
+    for i in 0..count {
+        let len = frame.u64()?;
+        let name_len = frame.u32()? as usize;
+        let name = std::str::from_utf8(frame.take(name_len)?)
+            .map_err(|e| format!("source name is not utf-8: {e}"))?
+            .to_string();
+        let rete = open_ranged_source(Some(i), len).map_err(|e| format!("{name}: {e}"))?;
+        names.push(name);
+        retes.push(rete);
+    }
+    let sources: Vec<rete_core::ReteSource> = names
+        .iter()
+        .zip(&retes)
+        .map(|(n, r)| rete_core::ReteSource::new(n, r))
+        .collect();
+    let opts = rete_core::FederateOptions {
+        route: flags & FED_ROUTE != 0,
+        disjoint: flags & FED_DISJOINT != 0,
+        query: QueryOpts {
+            union_default_graph: flags & FED_UNION_DEFAULT != 0,
+            limits,
+            ..QueryOpts::default()
+        },
+    };
+    let got = rete_core::federate(&sources, query, opts, |_| {}).map_err(|e| e.to_string())?;
+    for (name, rete) in names.iter().zip(&retes) {
+        guard_complete(rete).map_err(|e| format!("{name}: {e}"))?;
+    }
+    let envelope = results_envelope_json(&got.output, "");
+    let mut out = Vec::new();
+    out.extend_from_slice(&(envelope.len() as u32).to_le_bytes());
+    out.extend_from_slice(envelope.as_bytes());
+    out.extend_from_slice(&(got.sources.len() as u32).to_le_bytes());
+    for s in &got.sources {
+        out.push(u8::from(s.pruned));
+        out.extend_from_slice(&(s.contributed as u32).to_le_bytes());
+        out.extend_from_slice(&(s.name.len() as u32).to_le_bytes());
+        out.extend_from_slice(s.name.as_bytes());
+        match &s.routing_error {
+            Some(e) => {
+                out.extend_from_slice(&(e.len() as u32).to_le_bytes());
+                out.extend_from_slice(e.as_bytes());
+            }
+            None => out.extend_from_slice(&u32::MAX.to_le_bytes()),
+        }
+    }
+    Ok(out)
 }
 
 // --- resident ranged handles -------------------------------------------------
