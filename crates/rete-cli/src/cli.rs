@@ -352,6 +352,51 @@ enum Command {
             value_parser = clap::value_parser!(u64).range(1..)
         )]
         blobs: Option<u64>,
+        /// Build a **spatial index** (format `0x08`, `P_SPATIAL`): compact
+        /// little-endian ISO WKB geometries clustered along a 64-bit Hilbert
+        /// curve behind a 2-level packed static R-tree (`spatial-leaves` +
+        /// `spatial`). Accelerates GeoSPARQL `FILTER`s (`geof:sfIntersects`,
+        /// `geof:sfWithin`, `geof:sfContains`, `geof:distance`) and
+        /// `fn:spatialIntersects` / `fn:spatialWithin` / `fn:spatialNear`.
+        #[arg(long = "spatial-index")]
+        spatial_index: bool,
+        /// Build a **quantized IVF vector ANN index** (format `0x08`,
+        /// `P_VECTORS`) over `<https://w3id.org/rete/ns#vector>` literals (and
+        /// any predicates named by `--vector-predicate`), enabling SPARQL
+        /// `(?s ?score) <https://w3id.org/rete/fn#nearest> ("[...]" k)` over
+        /// native and browser HTTP Range readers.
+        #[arg(long = "vector-index")]
+        vector_index: bool,
+        /// Index JSON float-array literals `"[...]"` on this predicate IRI
+        /// (bare or `<...>`) in the vector ANN section. Repeatable; requires
+        /// `--vector-index`.
+        #[arg(
+            long = "vector-predicate",
+            value_name = "IRI",
+            requires = "vector_index"
+        )]
+        vector_predicate: Vec<String>,
+        /// Storage quantization for `--vector-index`: `sq8` (8-bit scalar
+        /// quantization, 4× smaller, default) or `f32` (full 32-bit floats).
+        #[arg(
+            long = "vector-quant",
+            value_name = "QUANT",
+            value_parser = ["sq8", "f32"],
+            default_value = "sq8",
+            requires = "vector_index"
+        )]
+        vector_quant: String,
+        /// Distance / similarity metric for `--vector-index`: `cosine`
+        /// (L2-normalized cosine similarity, default), `l2` (squared Euclidean
+        /// distance), or `dot` (inner product).
+        #[arg(
+            long = "vector-metric",
+            value_name = "METRIC",
+            value_parser = ["cosine", "l2", "dot"],
+            default_value = "cosine",
+            requires = "vector_index"
+        )]
+        vector_metric: String,
         /// How default-graph subject lookups are stored: `spo` (default — format
         /// `0x08` tiled triple permutations) or `shape` (format `0x09`
         /// shape-columnar subject section, `F_SHAPES = 0x80`). With `shape`,
@@ -1997,6 +2042,11 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             typed_values,
             no_derive_iris,
             blobs,
+            spatial_index,
+            vector_index,
+            vector_predicate,
+            vector_quant,
+            vector_metric,
             subject_layout,
             permutations,
             named_graphs,
@@ -2027,11 +2077,21 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                     .with_omit_spo(perms == rete_core::PermSet::POS_OSP)
             }));
             let _progress = progress.start("build")?;
+            let vector_opts = vector_index.then(|| {
+                use rete_core::vector_index::{VectorIndexOptions, VectorMetric, VectorQuant};
+                VectorIndexOptions {
+                    metric: VectorMetric::parse(&vector_metric).unwrap_or_default(),
+                    quant: VectorQuant::parse(&vector_quant).unwrap_or_default(),
+                    predicates: vector_predicate,
+                }
+            });
             let sections = commands::build::BuildSections {
                 label_index,
                 schema: !no_schema,
                 derive_iris: !no_derive_iris,
                 blobs: blobs.map(|n| n as usize),
+                spatial_index,
+                vector_index: vector_opts,
             };
             let graphs = match named_graphs.as_str() {
                 "per-graph" if !commands::v06::writes_legacy() => anyhow::bail!(

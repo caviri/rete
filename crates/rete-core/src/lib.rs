@@ -106,6 +106,8 @@ pub mod service;
 pub mod shacl;
 #[doc(hidden)]
 pub mod sparql;
+#[doc(hidden)]
+pub mod spatial_index;
 /// The memory available to this process and the default query budget sized
 /// from it (native targets only).
 #[cfg(not(target_arch = "wasm32"))]
@@ -132,6 +134,8 @@ mod union_scan;
 pub mod v06;
 #[doc(hidden)]
 pub mod varint;
+#[doc(hidden)]
+pub mod vector_index;
 pub mod write_opts;
 
 /// Stable file-format, reader, and in-memory build API.

@@ -285,6 +285,10 @@ pub struct ExternalBuildOptions {
     /// literals stay in the dictionary. A file with the section is refused by
     /// readers that predate it.
     pub blobs: Option<usize>,
+    /// Write the spatial WKB + Hilbert R-tree index (`0x08`, `--spatial-index`).
+    pub spatial_index: bool,
+    /// Write the quantized IVF vector ANN index (`0x08`, `--vector-index`).
+    pub vector_index: Option<crate::vector_index::VectorIndexOptions>,
 }
 
 /// The community pyramid of another file of the same statements, to be
@@ -370,6 +374,8 @@ impl Default for ExternalBuildOptions {
             resume: None,
             types_pyramid: false,
             blobs: None,
+            spatial_index: false,
+            vector_index: None,
         }
     }
 }
@@ -528,6 +534,12 @@ where
     } else {
         opts.perms
     };
+    if (opts.spatial_index || opts.vector_index.is_some()) && crate::build_record::writes_legacy() {
+        return Err(ExtBuildError::Unsupported(
+            "the spatial/vector multimodal sections need the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry them"
+                .into(),
+        ));
+    }
     let mut resume_cfg = opts.resume.take();
     if resume_cfg.is_some() && opts.pyramid.is_some() {
         return Err(ExtBuildError::Unsupported(
@@ -1116,6 +1128,8 @@ where
             &[],
             None,
             None,
+            None,
+            None,
         )?);
         // A carried pyramid's predicates get this dictionary's ids.
         let pyramid = match opts.pyramid {
@@ -1180,6 +1194,48 @@ where
         } else {
             (None, Vec::new())
         };
+        let (spatial_section, vector_section) = if opts.spatial_index || opts.vector_index.is_some()
+        {
+            let rete =
+                crate::Rete::open_ranged_lazy(crate::extbuild_v06::SharedImage(base.clone()))
+                    .map_err(file_err)?;
+            let _ = rete.set_memory_budget(Some(budget / 4));
+            rete.dictionary().set_cache_cap(budget / 8);
+            let run_b = (budget / 4) as usize;
+            let sp = if opts.spatial_index {
+                let s = crate::spatial_index::build_external(
+                    rete.dictionary(),
+                    rete.default_index(),
+                    &tmp.dir,
+                    run_b,
+                    codec,
+                )
+                .map_err(file_err)?;
+                note_scratch(&tmp);
+                Some(s)
+            } else {
+                None
+            };
+            let vp = match &opts.vector_index {
+                Some(vopts) => {
+                    let v = crate::vector_index::build_external(
+                        rete.dictionary(),
+                        rete.default_index(),
+                        vopts,
+                        &tmp.dir,
+                        run_b,
+                        codec,
+                    )
+                    .map_err(file_err)?;
+                    note_scratch(&tmp);
+                    Some(v)
+                }
+                None => None,
+            };
+            (sp, vp)
+        } else {
+            (None, None)
+        };
         drop(base);
         if !done(Stage::Sections) {
             let schema_file = if schema_section.is_empty() || journal.is_none() {
@@ -1205,6 +1261,8 @@ where
             &schema_section,
             pyramid.as_ref().map(|(b, l)| (b.as_slice(), *l)),
             blob_file.as_ref(),
+            spatial_section.as_ref(),
+            vector_section.as_ref(),
         )?);
         *image_slot.borrow_mut() = Some(image.clone());
 
@@ -1350,6 +1408,8 @@ fn core_fingerprint(opts: &ExternalBuildOptions) -> std::collections::BTreeMap<S
     put("named-graphs", format!("{:?}", opts.graphs));
     put("types-pyramid", opts.types_pyramid.to_string());
     put("blobs", format!("{:?}", opts.blobs));
+    put("spatial-index", opts.spatial_index.to_string());
+    put("vector-index", format!("{:?}", opts.vector_index));
     put("derive-iris", format!("{:?}", opts.derive));
     put(
         "frequent-objects",
@@ -3853,6 +3913,8 @@ fn spill_image(
     schema: &[u8],
     pyramid: Option<(&[u8], u16)>,
     blob: Option<&(PathBuf, u64)>,
+    spatial: Option<&crate::spatial_index::ExtSpatialSection>,
+    vectors: Option<&crate::vector_index::ExtVectorSection>,
 ) -> Result<crate::extbuild_v06::SpillImage, ExtBuildError> {
     use crate::extbuild_v06::ImageBuilder;
     use crate::header::{
@@ -3963,6 +4025,28 @@ fn spill_image(
             len: *len,
         }
     });
+    let spatial_part = spatial.map(|sp| {
+        let mut p = sp.part.clone();
+        if p.data.len > 0 {
+            let at = b.at();
+            b.file(&sp.data_path, p.data.len, Some(kind::SPATIAL_DATA));
+            p.data.offset = at;
+        } else {
+            let _ = std::fs::remove_file(&sp.data_path);
+        }
+        p
+    });
+    let vector_part = vectors.map(|vp| {
+        let mut p = vp.part.clone();
+        if p.data.len > 0 {
+            let at = b.at();
+            b.file(&vp.data_path, p.data.len, Some(kind::VECTOR_DATA));
+            p.data.offset = at;
+        } else {
+            let _ = std::fs::remove_file(&vp.data_path);
+        }
+        p
+    });
     b.bytes(&crate::header::MAGIC);
 
     let (image_perms, omit_spo_09) = if perms == crate::index::PermSet::POS_OSP {
@@ -4028,6 +4112,8 @@ fn spill_image(
     b.patch_head(header.to_bytes().to_vec());
     let mut image = b.finish();
     image.blob = blob_range;
+    image.spatial = spatial_part;
+    image.vectors = vector_part;
     Ok(image)
 }
 
@@ -4163,6 +4249,8 @@ fn write_v06(
     let src = crate::extbuild_v06::SharedImage(image.clone());
     let mut parts = crate::v06::parts::from_v05(&src).map_err(file_err)?;
     parts.blob = image.blob;
+    parts.spatial = image.spatial.clone();
+    parts.vectors = image.vectors.clone();
     parts.card = (!card.is_empty()).then(|| card.to_vec());
     parts.build = (!record.is_empty()).then(|| record.to_vec());
     {
@@ -4332,6 +4420,8 @@ mod tests {
             perms,
             None,
             &[],
+            None,
+            None,
             None,
             None,
         )?);

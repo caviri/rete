@@ -441,6 +441,21 @@ pub(crate) struct BuildParams {
     /// wrote no blob section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blobs: Option<u64>,
+    /// `--spatial-index`: a spatial WKB + Hilbert R-tree section was written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spatial_index: bool,
+    /// `--vector-index`: a quantized IVF vector ANN section was written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vector_index: bool,
+    /// `--vector-quant`: `sq8` or `f32`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vector_quant: Option<String>,
+    /// `--vector-metric`: `cosine`, `l2`, or `dot`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vector_metric: Option<String>,
+    /// `--vector-predicate`: explicit vector predicate IRIs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vector_predicates: Vec<String>,
     /// `--text-index-graphs`: `all` when the named graphs' literals are indexed
     /// too; absent for the default graph only (the pre-0.4.0 scope).
     #[serde(default, skip_serializing_if = "Option::is_none")]

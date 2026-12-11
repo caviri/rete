@@ -175,6 +175,10 @@ pub const P_TEXT2: u16 = 64;
 /// reader safely ignores `VALUES_LEAVES` and `VALUES_DATA` while `rete verify`
 /// checks their BLAKE3 digests.
 pub const P_VALUES: u16 = 1 << 7;
+/// Presence bit: a spatial WKB + Hilbert R-tree index (`0x08`).
+pub const P_SPATIAL: u16 = 1 << 8;
+/// Presence bit: a quantized IVF vector ANN index (`0x08`).
+pub const P_VECTORS: u16 = 1 << 9;
 /// Presence bit: structured `(s_node, p_id, o_node)` triple-terms section
 /// ([`kind::TRIPLE_TERMS_DATA`], [`tag::TRIPLE_TERMS`]).
 pub const P_TRIPLE_TERMS: u16 = 1 << 11;
@@ -202,6 +206,10 @@ pub mod kind {
     pub const TEXT2_LEAVES: u8 = 8;
     /// `0x08` (`P_VALUES`): value-page and value-zone-map leaves (front).
     pub const VALUES_LEAVES: u8 = 9;
+    /// `0x08`: the tile-envelope leaves of the spatial R-tree index (front).
+    pub const SPATIAL_LEAVES: u8 = 10;
+    /// `0x08`: the coarse-centroid + partition directory of the vector ANN index (front).
+    pub const VECTOR_LEAVES: u8 = 11;
     /// `0x08`: the postings blob of the postings text index.
     pub const TEXT2_DATA: u8 = 23;
     /// `0x07`: card fields too big for the hot card (the last data section).
@@ -211,6 +219,10 @@ pub mod kind {
     pub const BLOB_DATA: u8 = 24;
     /// `0x08` (`P_VALUES`): typed physical literal pages and value-sorted tiles.
     pub const VALUES_DATA: u8 = 25;
+    /// `0x08`: the Hilbert-clustered WKB geometry tiles of the spatial index.
+    pub const SPATIAL_DATA: u8 = 26;
+    /// `0x08`: the quantized IVF partition blobs of the vector ANN index.
+    pub const VECTOR_DATA: u8 = 27;
     /// Structured `(SubjectId, PredicateId, ObjectId)` triple-term section.
     pub const TRIPLE_TERMS_DATA: u8 = 29;
     /// `0x09`: the shape order's table and directories (front).
@@ -220,7 +232,7 @@ pub mod kind {
     pub const SHAPE_DATA: u8 = 30;
 
     /// Every kind, in file order (front kinds, then data kinds).
-    pub const ORDER: [u8; 22] = [
+    pub const ORDER: [u8; 26] = [
         SCHEMA,
         DICT_LEAVES,
         INDEX_LEAVES,
@@ -229,6 +241,8 @@ pub mod kind {
         TEXT_LEAVES,
         TEXT2_LEAVES,
         VALUES_LEAVES,
+        SPATIAL_LEAVES,
+        VECTOR_LEAVES,
         SHAPE_LEAVES,
         LABEL_ROOT,
         DICT_DATA,
@@ -240,6 +254,8 @@ pub mod kind {
         PYRAMID,
         BLOB_DATA,
         VALUES_DATA,
+        SPATIAL_DATA,
+        VECTOR_DATA,
         TRIPLE_TERMS_DATA,
         SHAPE_DATA,
         CARD_ANNEX,
@@ -277,6 +293,10 @@ pub mod kind {
             BLOB_DATA => "blob",
             VALUES_LEAVES => "values-leaves",
             VALUES_DATA => "values",
+            SPATIAL_LEAVES => "spatial-leaves",
+            SPATIAL_DATA => "spatial",
+            VECTOR_LEAVES => "vector-leaves",
+            VECTOR_DATA => "vector",
             TRIPLE_TERMS_DATA => "triple-terms",
             SHAPE_LEAVES => "shape-leaves",
             SHAPE_DATA => "shape",
@@ -306,6 +326,10 @@ pub mod tag {
     pub const DERIVED: u8 = 7;
     /// `0x08` (`P_VALUES`): datatype table and typed literal / value zone-map root.
     pub const VALUES: u8 = 9;
+    /// `0x08`: the spatial WKB + Hilbert R-tree unit root.
+    pub const SPATIAL: u8 = 10;
+    /// `0x08`: the quantized IVF vector ANN unit root.
+    pub const VECTORS: u8 = 11;
     /// Structured `(SubjectId, PredicateId, ObjectId)` triple-terms directory root.
     pub const TRIPLE_TERMS: u8 = 13;
     /// `0x09`: the shape-order subject section (`super::shape`).
@@ -717,6 +741,10 @@ impl<'a> Cur<'a> {
     /// At the end?
     pub fn done(&self) -> bool {
         self.pos >= self.b.len()
+    }
+    /// Unread bytes left in the cursor.
+    pub fn remaining(&self) -> usize {
+        self.b.len().saturating_sub(self.pos)
     }
     /// One varint.
     pub fn uv(&mut self) -> Result<u64, FileError> {
@@ -1610,6 +1638,22 @@ pub fn logical_header(h: &Header06) -> crate::header::Header {
     if h.has(P_QUAD) {
         extra.push(Section {
             kind: SectionKind::QuadIndex,
+            flags: 0,
+            offset: end,
+            length: 1,
+        });
+    }
+    if h.has(P_SPATIAL) {
+        extra.push(Section {
+            kind: crate::header::SPATIAL_INDEX_05,
+            flags: 0,
+            offset: end,
+            length: 1,
+        });
+    }
+    if h.has(P_VECTORS) {
+        extra.push(Section {
+            kind: crate::header::VECTOR_INDEX_05,
             flags: 0,
             offset: end,
             length: 1,

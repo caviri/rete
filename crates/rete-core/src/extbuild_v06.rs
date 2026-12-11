@@ -93,6 +93,8 @@ impl ImageBuilder {
         SpillImage {
             len: self.at,
             blob: None,
+            spatial: None,
+            vectors: None,
             pieces: self.pieces,
             open: Mutex::new(HashMap::new()),
             track: Mutex::new(Track {
@@ -111,6 +113,10 @@ pub(crate) struct SpillImage {
     len: u64,
     /// Where the blob section's spill file sits in the image ([`crate::blob`]).
     pub(crate) blob: Option<crate::file::ByteRange>,
+    /// Where the spatial index's root/leaves/data sit in the image.
+    pub(crate) spatial: Option<crate::v06::parts::SpatialPart>,
+    /// Where the vector ANN index's root/leaves/data sit in the image.
+    pub(crate) vectors: Option<crate::v06::parts::VectorPart>,
     pieces: Vec<Piece>,
     open: Mutex<HashMap<usize, Arc<File>>>,
     track: Mutex<Track>,

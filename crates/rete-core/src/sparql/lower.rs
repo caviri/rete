@@ -134,7 +134,10 @@ fn collect_pattern_predicates(p: &GraphPattern, out: &mut std::collections::BTre
         GraphPattern::Bgp { patterns } => {
             for tp in patterns {
                 if let NamedNodePattern::NamedNode(n) = &tp.predicate {
-                    if super::text_query::is_text_query_predicate(n.as_str()) {
+                    if super::text_query::is_text_query_predicate(n.as_str())
+                        || super::vector_query::is_vector_query_predicate(n.as_str())
+                        || super::spatial_query::is_spatial_query_predicate(n.as_str())
+                    {
                         continue;
                     }
                     out.insert(n.to_string());
@@ -331,6 +334,24 @@ fn certain_var_names(plan: &Plan) -> std::collections::BTreeSet<String> {
             out.extend(certain_var_names(r));
         }
         Plan::LeftJoin(l, _, _) => out = certain_var_names(l),
+        Plan::TextQuery(spec) => {
+            add(&spec.subject, &mut out);
+            for v in spec.score.iter().chain(&spec.literal) {
+                out.insert(v.clone());
+            }
+        }
+        Plan::VectorQuery(spec) => {
+            add(&spec.subject, &mut out);
+            for v in spec.score.iter().chain(&spec.literal) {
+                out.insert(v.clone());
+            }
+        }
+        Plan::SpatialQuery(spec) => {
+            add(&spec.subject, &mut out);
+            for v in spec.geom_var.iter().chain(&spec.dist_var) {
+                out.insert(v.clone());
+            }
+        }
         _ => {}
     }
     out
@@ -1257,16 +1278,40 @@ fn lower_bgp_built(patterns: &[SpTriplePattern], counter: &mut usize) -> Option<
     Some(Plan::Join(Box::new(left), Box::new(Plan::Bgp(right))))
 }
 
-/// Lower a BGP, first taking out its `text:query` patterns (and the argument
-/// lists the parser made of them): each becomes a [`Plan::TextQuery`] joined on
-/// the left of what remains, so its hits seed the rest of the BGP.
+/// Lower a BGP, first taking out its magic-property patterns (`text:query`,
+/// `rete:nearest` / `vec:nearest`, `fn#spatialIntersects` / `spatialWithin` /
+/// `spatialNear`, and their RDF argument lists): each becomes a dedicated plan
+/// node joined on the left of what remains, so its hits seed the rest of the BGP.
 fn lower_bgp_text(patterns: &[SpTriplePattern], counter: &mut usize) -> Result<Plan, SparqlError> {
-    let Some((specs, rest)) = super::text_query::extract(patterns)? else {
+    let mut rest_vec: Option<Vec<SpTriplePattern>> = None;
+    let mut magic_plans: Vec<Plan> = Vec::new();
+
+    if let Some((specs, rem)) = super::text_query::extract(patterns)? {
+        for spec in specs {
+            magic_plans.push(Plan::TextQuery(Box::new(spec)));
+        }
+        rest_vec = Some(rem);
+    }
+    let cur = rest_vec.as_deref().unwrap_or(patterns);
+    if let Some((specs, rem)) = super::vector_query::extract(cur)? {
+        for spec in specs {
+            magic_plans.push(Plan::VectorQuery(Box::new(spec)));
+        }
+        rest_vec = Some(rem);
+    }
+    let cur = rest_vec.as_deref().unwrap_or(patterns);
+    if let Some((specs, rem)) = super::spatial_query::extract(cur)? {
+        for spec in specs {
+            magic_plans.push(Plan::SpatialQuery(Box::new(spec)));
+        }
+        rest_vec = Some(rem);
+    }
+
+    let Some(rest) = rest_vec else {
         return Ok(lower_bgp(patterns, counter));
     };
     let mut plan: Option<Plan> = None;
-    for spec in specs {
-        let next = Plan::TextQuery(Box::new(spec));
+    for next in magic_plans {
         plan = Some(match plan {
             None => next,
             Some(left) => Plan::Join(Box::new(left), Box::new(next)),

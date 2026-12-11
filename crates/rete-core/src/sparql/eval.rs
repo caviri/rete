@@ -175,6 +175,22 @@ fn collect_plan_slots(plan: &Plan, slots: &mut Slots) {
                 slots.add(v);
             }
         }
+        Plan::VectorQuery(spec) => {
+            if let PatternTerm::Var(v) = &spec.subject {
+                slots.add(v);
+            }
+            for v in spec.score.iter().chain(&spec.literal) {
+                slots.add(v);
+            }
+        }
+        Plan::SpatialQuery(spec) => {
+            if let PatternTerm::Var(v) = &spec.subject {
+                slots.add(v);
+            }
+            for v in spec.geom_var.iter().chain(&spec.dist_var) {
+                slots.add(v);
+            }
+        }
         Plan::Graph(target, inner) => {
             if let GraphTarget::Var(v) = target {
                 slots.add(v);
@@ -336,6 +352,22 @@ fn mark_certain(ctx: &Ctx, plan: &Plan, m: &mut [bool]) {
                 mark_var(v, m);
             }
         }
+        Plan::VectorQuery(spec) => {
+            if let PatternTerm::Var(v) = &spec.subject {
+                mark_var(v, m);
+            }
+            for v in spec.score.iter().chain(&spec.literal) {
+                mark_var(v, m);
+            }
+        }
+        Plan::SpatialQuery(spec) => {
+            if let PatternTerm::Var(v) = &spec.subject {
+                mark_var(v, m);
+            }
+            for v in spec.geom_var.iter().chain(&spec.dist_var) {
+                mark_var(v, m);
+            }
+        }
         Plan::Service { .. } => {}
         Plan::Graph(target, inner) => {
             if let GraphTarget::Var(v) = target {
@@ -436,6 +468,22 @@ fn mark_possible(ctx: &Ctx, plan: &Plan, m: &mut [bool]) {
                 mark_var(v, m);
             }
             for v in spec.score.iter().chain(&spec.literal) {
+                mark_var(v, m);
+            }
+        }
+        Plan::VectorQuery(spec) => {
+            if let PatternTerm::Var(v) = &spec.subject {
+                mark_var(v, m);
+            }
+            for v in spec.score.iter().chain(&spec.literal) {
+                mark_var(v, m);
+            }
+        }
+        Plan::SpatialQuery(spec) => {
+            if let PatternTerm::Var(v) = &spec.subject {
+                mark_var(v, m);
+            }
+            for v in spec.geom_var.iter().chain(&spec.dist_var) {
                 mark_var(v, m);
             }
         }
@@ -1615,6 +1663,11 @@ pub(crate) fn eval_plan_iter<'q>(
         Plan::Path(subj, spec, obj) => Box::new(eval_path(ctx, index, subj, spec, obj).into_iter()),
         Plan::Values(vars, rows) => Box::new(values_rows(ctx, vars, rows).into_iter()),
         Plan::Filter(expr, inner) => {
+            if let Some(rows) =
+                super::spatial_query::filter_pushdown(ctx, index, named_filter, expr, inner)
+            {
+                return rows;
+            }
             // A required CONTAINS over a text-indexed graph: bound the scan
             // through the TEXT_INDEX instead of streaming every literal (the
             // difference between seconds and never on a remote label scan).
@@ -1757,6 +1810,8 @@ pub(crate) fn eval_plan_iter<'q>(
             super::distinct_union::iter(ctx, index, vars, sources)
         }
         Plan::TextQuery(spec) => super::text_query::iter(ctx, index, spec, None),
+        Plan::VectorQuery(spec) => super::vector_query::iter(ctx, index, spec, None),
+        Plan::SpatialQuery(spec) => super::spatial_query::iter(ctx, index, spec, None),
         Plan::Join(l, r) => {
             if ctx.shard.builds(node) {
                 return shared_hash_join(ctx, index, named_filter, node, l, r, false, None);
@@ -1765,6 +1820,20 @@ pub(crate) fn eval_plan_iter<'q>(
             // against the index, not the whole hit list.
             if let Plan::TextQuery(spec) = &**r {
                 if let Some(rows) = super::text_query::join_bound(ctx, index, named_filter, l, spec)
+                {
+                    return rows;
+                }
+            }
+            if let Plan::VectorQuery(spec) = &**r {
+                if let Some(rows) =
+                    super::vector_query::join_bound(ctx, index, named_filter, l, spec)
+                {
+                    return rows;
+                }
+            }
+            if let Plan::SpatialQuery(spec) = &**r {
+                if let Some(rows) =
+                    super::spatial_query::join_bound(ctx, index, named_filter, l, spec)
                 {
                     return rows;
                 }
@@ -3857,8 +3926,9 @@ fn join_iter<'q>(
             let shares = shares_certain_var(ctx, patterns, &lcert);
             let mut probe = inlj_hint(ctx).is_some()
                 || (shares
-                    && crate::bgp::bgp_min_estimate(ctx, index, patterns)
-                        .is_none_or(|n| n >= crate::bgp::FAT_SCAN_ROWS));
+                    && (matches!(l, Plan::VectorQuery(_) | Plan::SpatialQuery(_))
+                        || crate::bgp::bgp_min_estimate(ctx, index, patterns)
+                            .is_none_or(|n| n >= crate::bgp::FAT_SCAN_ROWS)));
             let mut small_left: Option<Vec<Row>> = None;
             if !probe && shares {
                 // The budget is set by what evaluating the BGP whole would read:

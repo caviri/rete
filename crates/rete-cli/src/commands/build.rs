@@ -17,7 +17,7 @@ use rete_core::{IntoTextIndex, TextIndexScope};
 /// on unless `--no-schema`). Whatever is chosen, `rete build` keeps the labels
 /// and the schema out of the pyramid-meta, which carries only the community
 /// summary and descriptors.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct BuildSections {
     /// `--label-index`.
     pub label_index: bool,
@@ -28,11 +28,15 @@ pub(crate) struct BuildSections {
     /// `--blobs[=MIN]`: the blob section's threshold in decoded bytes, `None`
     /// without the flag (no section).
     pub blobs: Option<usize>,
+    /// `--spatial-index`: build the spatial WKB + Hilbert R-tree section.
+    pub spatial_index: bool,
+    /// `--vector-index`: build the quantized IVF vector ANN section.
+    pub vector_index: Option<rete_core::vector_index::VectorIndexOptions>,
 }
 
 impl BuildSections {
     /// The writer's derived-IRI detection for these sections.
-    pub(crate) fn derive(self) -> Option<rete_core::derived::DeriveOpts> {
+    pub(crate) fn derive(&self) -> Option<rete_core::derived::DeriveOpts> {
         self.derive_iris
             .then(rete_core::derived::DeriveOpts::default)
     }
@@ -47,6 +51,8 @@ impl Default for BuildSections {
             schema: true,
             derive_iris: true,
             blobs: None,
+            spatial_index: false,
+            vector_index: None,
         }
     }
 }
@@ -55,7 +61,7 @@ impl BuildSections {
     /// The in-memory assembly options for these sections.
     #[allow(clippy::too_many_arguments)]
     fn assemble_options<'a>(
-        self,
+        &'a self,
         with_pyramid: bool,
         text_index: Option<&'a TextIndexScope>,
         type_override: Option<&'a str>,
@@ -75,6 +81,8 @@ impl BuildSections {
             label_index: self.label_index,
             schema: self.schema,
             blobs: self.blobs,
+            spatial_index: self.spatial_index,
+            vector_index: self.vector_index.as_ref(),
         }
     }
 }
@@ -166,6 +174,24 @@ impl RecordFlags<'_> {
             label_index: self.sections.label_index,
             no_schema: !self.sections.schema,
             blobs: self.sections.blobs.map(|n| n as u64),
+            spatial_index: self.sections.spatial_index,
+            vector_index: self.sections.vector_index.is_some(),
+            vector_quant: self
+                .sections
+                .vector_index
+                .as_ref()
+                .map(|v| v.quant.as_str().to_string()),
+            vector_metric: self
+                .sections
+                .vector_index
+                .as_ref()
+                .map(|v| v.metric.as_str().to_string()),
+            vector_predicates: self
+                .sections
+                .vector_index
+                .as_ref()
+                .map(|v| v.predicates.clone())
+                .unwrap_or_default(),
             materialize: self.materialize,
             reason: self.reason,
             pyramid_algo: (!self.no_pyramid).then(|| {
@@ -881,7 +907,7 @@ pub(crate) fn build(
         text_index: text_index.as_ref(),
         materialize,
         reason,
-        sections,
+        sections: sections.clone(),
         perms,
         graphs,
         collapse_graphs,
@@ -927,7 +953,7 @@ pub(crate) fn build(
         !no_card_costs,
         !no_pyramid,
         text_index.is_some(),
-        sections,
+        sections.clone(),
         perms,
     ));
     if streamable {
@@ -1398,7 +1424,7 @@ pub(crate) fn build_external_cmd(
         text_index: text_index.as_ref(),
         materialize: false,
         reason: false,
-        sections,
+        sections: sections.clone(),
         perms,
         graphs,
         collapse_graphs,
@@ -1425,7 +1451,7 @@ pub(crate) fn build_external_cmd(
         false,
         named,
         text_index.is_some(),
-        sections,
+        sections.clone(),
         curated.is_some(),
         measure_costs,
         perms,
@@ -1569,6 +1595,8 @@ pub(crate) fn build_external_cmd(
             resume: resume_opts,
             types_pyramid,
             blobs: sections.blobs,
+            spatial_index: sections.spatial_index,
+            vector_index: sections.vector_index,
         },
     )
     .map_err(|e| {
@@ -1970,6 +1998,8 @@ pub(crate) fn repyramid(
         schema: true,
         derive_iris: true,
         blobs,
+        spatial_index: false,
+        vector_index: None,
     };
     // The decoded graph owns its sections, so the raw file image is done — free
     // it before building so the (large) assembly has the headroom.

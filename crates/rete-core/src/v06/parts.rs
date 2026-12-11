@@ -94,6 +94,36 @@ pub struct ShapePart {
     pub data_max: u64,
 }
 
+/// The spatial WKB + Hilbert R-tree index (`0x08`).
+#[derive(Debug, Clone, Default)]
+pub struct SpatialPart {
+    /// Uncompressed `tag::SPATIAL` unit-root payload.
+    pub root: Vec<u8>,
+    /// Stored bytes of `kind::SPATIAL_LEAVES` (compressed leaf blocks).
+    pub leaves: Vec<u8>,
+    /// Largest uncompressed leaf block in `leaves`.
+    pub leaf_max_raw: u64,
+    /// Input range of `kind::SPATIAL_DATA` (compressed WKB tile blocks).
+    pub data: ByteRange,
+    /// Largest uncompressed tile block in `data`.
+    pub data_max_raw: u64,
+}
+
+/// The quantized IVF vector ANN index (`0x08`).
+#[derive(Debug, Clone, Default)]
+pub struct VectorPart {
+    /// Uncompressed `tag::VECTORS` unit-root payload.
+    pub root: Vec<u8>,
+    /// Stored bytes of `kind::VECTOR_LEAVES` (compressed centroid/partition directory).
+    pub leaves: Vec<u8>,
+    /// Largest uncompressed block in `leaves`.
+    pub leaf_max_raw: u64,
+    /// Input range of `kind::VECTOR_DATA` (partition blobs).
+    pub data: ByteRange,
+    /// Largest uncompressed partition block in `data`.
+    pub data_max_raw: u64,
+}
+
 /// Everything a `0x06` file is assembled from.
 #[derive(Debug, Clone, Default)]
 pub struct Parts {
@@ -151,6 +181,10 @@ pub struct Parts {
     pub derived: Vec<crate::derived::Family>,
     /// Typed physical literal pages and value zone maps (`0x08`, `P_VALUES`).
     pub values: Option<crate::typed_values::ValuesPart>,
+    /// The spatial WKB + Hilbert R-tree index (`0x08`).
+    pub spatial: Option<SpatialPart>,
+    /// The quantized IVF vector ANN index (`0x08`).
+    pub vectors: Option<VectorPart>,
     /// Structured `(SubjectId, PredicateId, ObjectId)` triple-terms unit root
     /// (`tag::TRIPLE_TERMS = 13`), when present.
     pub triple_terms_root: Option<Vec<u8>>,
@@ -327,6 +361,12 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
             offset: s.offset,
             len: s.length,
         });
+    }
+    if let Some(s) = h.spatial_index_section() {
+        p.spatial = Some(decode_v05_spatial_carrier(r, s.offset, s.length)?);
+    }
+    if let Some(s) = h.vector_index_section() {
+        p.vectors = Some(decode_v05_vector_carrier(r, s.offset, s.length)?);
     }
     if h.build_info_len > 0 {
         p.build = Some(read(
@@ -716,6 +756,24 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
             data_max_raw: max_block(kind::VALUES_DATA),
         });
     }
+    if let Some(unit) = root.unit(tag::SPATIAL) {
+        p.spatial = Some(SpatialPart {
+            root: unit.to_vec(),
+            leaves: whole(kind::SPATIAL_LEAVES)?,
+            leaf_max_raw: max_block(kind::SPATIAL_LEAVES),
+            data: range(kind::SPATIAL_DATA)?.unwrap_or_default(),
+            data_max_raw: max_block(kind::SPATIAL_DATA),
+        });
+    }
+    if let Some(unit) = root.unit(tag::VECTORS) {
+        p.vectors = Some(VectorPart {
+            root: unit.to_vec(),
+            leaves: whole(kind::VECTOR_LEAVES)?,
+            leaf_max_raw: max_block(kind::VECTOR_LEAVES),
+            data: range(kind::VECTOR_DATA)?.unwrap_or_default(),
+            data_max_raw: max_block(kind::VECTOR_DATA),
+        });
+    }
     p.triple_terms_root = root.unit(tag::TRIPLE_TERMS).map(<[u8]>::to_vec);
     p.triple_terms_data = range(kind::TRIPLE_TERMS_DATA)?;
     p.triple_terms_max_block = max_block(kind::TRIPLE_TERMS_DATA);
@@ -729,4 +787,101 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
         });
     }
     Ok(p)
+}
+
+/// Encode `[u32 root_len][root][u32 leaves_len][leaves][u64 leaf_max_raw][u64 data_max_raw][data]`
+/// for carrying a `0x08` multimodal section across a transient `0x05` image.
+pub(crate) fn encode_v05_carrier(
+    root: &[u8],
+    leaves: &[u8],
+    leaf_max_raw: u64,
+    data_max_raw: u64,
+    data: &[u8],
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(24 + root.len() + leaves.len() + data.len());
+    out.extend_from_slice(&(root.len() as u32).to_le_bytes());
+    out.extend_from_slice(root);
+    out.extend_from_slice(&(leaves.len() as u32).to_le_bytes());
+    out.extend_from_slice(leaves);
+    out.extend_from_slice(&leaf_max_raw.to_le_bytes());
+    out.extend_from_slice(&data_max_raw.to_le_bytes());
+    out.extend_from_slice(data);
+    out
+}
+
+type DecodedCarrier = (Vec<u8>, Vec<u8>, u64, ByteRange, u64);
+
+fn decode_v05_carrier(
+    r: &dyn RangeReader,
+    offset: u64,
+    length: u64,
+) -> Result<DecodedCarrier, FileError> {
+    if length < 24 {
+        return Err(FileError::Container("truncated multimodal 0x05 carrier"));
+    }
+    let rl_bytes = r.read_at(offset, 4)?;
+    let root_len = u32::from_le_bytes(rl_bytes.try_into().unwrap()) as u64;
+    let after_root = 4u64
+        .checked_add(root_len)
+        .filter(|&x| x + 20 <= length)
+        .ok_or(FileError::Container("multimodal carrier root overruns"))?;
+    let root = read(
+        r,
+        ByteRange {
+            offset: offset + 4,
+            len: root_len,
+        },
+    )?;
+    let ll_bytes = r.read_at(offset + after_root, 4)?;
+    let leaves_len = u32::from_le_bytes(ll_bytes.try_into().unwrap()) as u64;
+    let after_leaves = (after_root + 4)
+        .checked_add(leaves_len)
+        .filter(|&x| x + 16 <= length)
+        .ok_or(FileError::Container("multimodal carrier leaves overrun"))?;
+    let leaves = read(
+        r,
+        ByteRange {
+            offset: offset + after_root + 4,
+            len: leaves_len,
+        },
+    )?;
+    let max_bytes = r.read_at(offset + after_leaves, 16)?;
+    let leaf_max_raw = u64::from_le_bytes(max_bytes[0..8].try_into().unwrap());
+    let data_max_raw = u64::from_le_bytes(max_bytes[8..16].try_into().unwrap());
+    let data_off = after_leaves + 16;
+    let data = ByteRange {
+        offset: offset + data_off,
+        len: length - data_off,
+    };
+    Ok((root, leaves, leaf_max_raw, data, data_max_raw))
+}
+
+fn decode_v05_spatial_carrier(
+    r: &dyn RangeReader,
+    offset: u64,
+    length: u64,
+) -> Result<SpatialPart, FileError> {
+    let (root, leaves, leaf_max_raw, data, data_max_raw) = decode_v05_carrier(r, offset, length)?;
+    Ok(SpatialPart {
+        root,
+        leaves,
+        leaf_max_raw,
+        data,
+        data_max_raw,
+    })
+}
+
+fn decode_v05_vector_carrier(
+    r: &dyn RangeReader,
+    offset: u64,
+    length: u64,
+) -> Result<VectorPart, FileError> {
+    let (root, leaves, leaf_max_raw, data, data_max_raw) = decode_v05_carrier(r, offset, length)?;
+    Ok(VectorPart {
+        root,
+        leaves,
+        leaf_max_raw,
+        data,
+        data_max_raw,
+    })
 }

@@ -680,6 +680,38 @@ impl V06File {
             .map(|p| p.entry_count)
     }
 
+    /// The spatial WKB + Hilbert R-tree index, lazy over this file's reader.
+    pub fn spatial_index(&self) -> Option<Result<crate::spatial_index::SpatialIndex, FileError>> {
+        let unit = self.root.unit(tag::SPATIAL)?;
+        let leaves = self.section(kind::SPATIAL_LEAVES).unwrap_or_default();
+        let data = self.section(kind::SPATIAL_DATA).unwrap_or_default();
+        Some(crate::spatial_index::SpatialIndex::new(
+            unit,
+            self.reader.clone(),
+            leaves,
+            data,
+            self.bound(kind::SPATIAL_LEAVES),
+            self.bound(kind::SPATIAL_DATA),
+            self.h.block_codec,
+        ))
+    }
+
+    /// The quantized IVF vector ANN index, lazy over this file's reader.
+    pub fn vector_index(&self) -> Option<Result<crate::vector_index::VectorIndex, FileError>> {
+        let unit = self.root.unit(tag::VECTORS)?;
+        let leaves = self.section(kind::VECTOR_LEAVES).unwrap_or_default();
+        let data = self.section(kind::VECTOR_DATA).unwrap_or_default();
+        Some(crate::vector_index::VectorIndex::new(
+            unit,
+            self.reader.clone(),
+            leaves,
+            data,
+            self.bound(kind::VECTOR_LEAVES),
+            self.bound(kind::VECTOR_DATA),
+            self.h.block_codec,
+        ))
+    }
+
     /// The quad index's root, if the file has named graphs.
     pub fn quad_root(&self) -> Option<Result<QuadRoot, FileError>> {
         self.root.unit(tag::QUAD).map(decode_quad_root)

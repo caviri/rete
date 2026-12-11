@@ -34,10 +34,16 @@ mod path;
 mod prefetch;
 mod seeded;
 mod service_file;
+mod spatial_query;
 mod text_query;
+mod vector_query;
 #[doc(hidden)]
 pub use service_file::{force_join, take_join_stats, ForcedJoin, JoinStats};
+pub use spatial_query::{
+    SpatialOp, SpatialQuerySpec, SPATIAL_INTERSECTS_IRI, SPATIAL_NEAR_IRI, SPATIAL_WITHIN_IRI,
+};
 pub use text_query::{TextExpr, TextQuerySpec, TEXT_QUERY_IRI};
+pub use vector_query::{VectorQuerySpec, RETE_NEAREST_IRI, VEC_NEAREST_IRI};
 mod ql;
 mod sparql12;
 pub(crate) mod value;
@@ -245,6 +251,12 @@ pub enum Plan {
     /// verified against the candidates' literals where the index alone is not
     /// exact (see the `text_query` module).
     TextQuery(Box<TextQuerySpec>),
+    /// `(?s ?score) rete:nearest …` — quantized IVF vector similarity search
+    /// through `P_VECTORS`.
+    VectorQuery(Box<VectorQuerySpec>),
+    /// `(?s ?geom) fn:spatialIntersects / fn:spatialWithin / fn:spatialNear …`
+    /// — 2D R-tree spatial index search through `P_SPATIAL`.
+    SpatialQuery(Box<SpatialQuerySpec>),
     /// `SERVICE [SILENT] <endpoint> { … }` — SPARQL 1.1 federated query. The
     /// inner pattern is shipped (as `query`, its re-serialized SPARQL text) to
     /// the remote endpoint through the file's attached
@@ -1294,10 +1306,16 @@ fn select_rows_with(
 /// The error an evaluation recorded out-of-band (the row pipeline is
 /// infallible): a `text:query` that cannot run, or a failed `SERVICE` call.
 fn pending_error(recorded: String) -> SparqlError {
-    match recorded.strip_prefix(text_query::ERROR_MARK) {
-        Some(msg) => SparqlError::TextQuery(msg.to_string()),
-        None => SparqlError::Service(recorded),
+    if let Some(msg) = recorded.strip_prefix(text_query::ERROR_MARK) {
+        return SparqlError::TextQuery(msg.to_string());
     }
+    if let Some(msg) = recorded.strip_prefix(vector_query::ERROR_MARK) {
+        return SparqlError::TextQuery(msg.to_string());
+    }
+    if let Some(msg) = recorded.strip_prefix(spatial_query::ERROR_MARK) {
+        return SparqlError::TextQuery(msg.to_string());
+    }
+    SparqlError::Service(recorded)
 }
 
 /// Apply OWL 2 QL plan rewriting when reasoning is on (no-op otherwise). Reads a

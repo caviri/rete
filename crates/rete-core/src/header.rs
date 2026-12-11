@@ -197,6 +197,14 @@ pub enum SectionKind {
 /// could not expand the reference terms, so a legacy write refuses it.
 pub const BLOB_DATA_05: SectionKind = SectionKind::Unknown(24);
 
+/// The spatial index ([`crate::spatial_index`]) inside a transient `0x05` image
+/// on its way to `0x08` (`tag::SPATIAL`, `SPATIAL_LEAVES`, `SPATIAL_DATA`).
+pub const SPATIAL_INDEX_05: SectionKind = SectionKind::Unknown(26);
+
+/// The vector ANN index ([`crate::vector_index`]) inside a transient `0x05`
+/// image on its way to `0x08` (`tag::VECTORS`, `VECTOR_LEAVES`, `VECTOR_DATA`).
+pub const VECTOR_INDEX_05: SectionKind = SectionKind::Unknown(27);
+
 impl SectionKind {
     fn to_u16(self) -> u16 {
         match self {
@@ -571,6 +579,16 @@ impl Header {
     /// The SCHEMA section (kind 9), if the file carries a non-empty one.
     pub fn schema_section(&self) -> Option<Section> {
         self.section(SectionKind::Schema).filter(|s| s.length > 0)
+    }
+
+    /// The spatial index carrier section, if present.
+    pub fn spatial_index_section(&self) -> Option<Section> {
+        self.section(SPATIAL_INDEX_05).filter(|s| s.length > 0)
+    }
+
+    /// The vector ANN index carrier section, if present.
+    pub fn vector_index_section(&self) -> Option<Section> {
+        self.section(VECTOR_INDEX_05).filter(|s| s.length > 0)
     }
 
     pub fn has_quads(&self) -> bool {

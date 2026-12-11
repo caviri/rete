@@ -3265,9 +3265,11 @@ fn plan_append(
     for &(kind, len) in sections {
         if !matches!(kind, SectionKind::LabelIndex | SectionKind::Schema)
             && kind != crate::header::BLOB_DATA_05
+            && kind != crate::header::SPATIAL_INDEX_05
+            && kind != crate::header::VECTOR_INDEX_05
         {
             return Err(FileError::Container(
-                "only LABEL_INDEX, SCHEMA and the in-RAM build's blob section can be appended",
+                "only LABEL_INDEX, SCHEMA and the in-RAM build's blob/multimodal sections can be appended",
             ));
         }
         if len == 0 {
@@ -4365,6 +4367,10 @@ pub struct Rete {
     labels: SectionSlot<crate::label_index::LabelIndex>,
     /// The SCHEMA section (kind 9), if any.
     schema: SectionSlot<crate::schema_section::SchemaMeta>,
+    /// The spatial WKB + Hilbert R-tree index (`0x08`), if any.
+    spatial: SectionSlot<crate::spatial_index::SpatialIndex>,
+    /// The quantized IVF vector ANN index (`0x08`), if any.
+    vectors: SectionSlot<crate::vector_index::VectorIndex>,
     pub(crate) named_graphs: NamedGraphsSlot,
     /// Raw bytes of the metadata section (empty if the file has none). The
     /// application layer decodes this (the CLI stores a JSON Dataset Card here).
@@ -4497,6 +4503,8 @@ impl Rete {
             text_index,
             labels,
             schema,
+            spatial: SectionSlot::Resident(None),
+            vectors: SectionSlot::Resident(None),
             named_graphs,
             metadata,
             service_client: None,
@@ -4769,6 +4777,26 @@ impl Rete {
     /// The LABEL_INDEX section, faulting its head in on the lazy path.
     pub fn label_index_section(&self) -> Option<&crate::label_index::LabelIndex> {
         self.labels.get()
+    }
+
+    /// Whether the file carries a spatial WKB + Hilbert R-tree section (`P_SPATIAL`).
+    pub fn has_spatial_index(&self) -> bool {
+        self.header.spatial_index_section().is_some()
+    }
+
+    /// The spatial WKB + Hilbert R-tree index, faulting its root metadata on first access.
+    pub fn spatial_index(&self) -> Option<&crate::spatial_index::SpatialIndex> {
+        self.spatial.get()
+    }
+
+    /// Whether the file carries a quantized IVF vector ANN section (`P_VECTORS`).
+    pub fn has_vector_index(&self) -> bool {
+        self.header.vector_index_section().is_some()
+    }
+
+    /// The quantized IVF vector ANN index, faulting its root metadata on first access.
+    pub fn vector_index(&self) -> Option<&crate::vector_index::VectorIndex> {
+        self.vectors.get()
     }
 
     /// Prefix-search the labels: the subjects whose label starts with `prefix`
@@ -5737,6 +5765,8 @@ impl Rete {
             text_index,
             labels,
             schema,
+            spatial: SectionSlot::Resident(None),
+            vectors: SectionSlot::Resident(None),
             named_graphs,
             metadata: Vec::new(),
             service_client: None,
@@ -5778,6 +5808,24 @@ impl Rete {
         };
         dict.wire_derived(index.clone());
         let (pyramid, text_index, labels, schema) = v06_slots(&f);
+        let spatial = if f.h.has(crate::v06::P_SPATIAL) {
+            let a = f.clone();
+            SectionSlot::Lazy {
+                loader: Box::new(move || a.spatial_index()?.ok()),
+                cell: std::sync::OnceLock::new(),
+            }
+        } else {
+            SectionSlot::Resident(None)
+        };
+        let vectors = if f.h.has(crate::v06::P_VECTORS) {
+            let a = f.clone();
+            SectionSlot::Lazy {
+                loader: Box::new(move || a.vector_index()?.ok()),
+                cell: std::sync::OnceLock::new(),
+            }
+        } else {
+            SectionSlot::Resident(None)
+        };
         let named_graphs = match f.quad(rc) {
             Some(q) => NamedGraphsSlot::Quad(q?),
             None => NamedGraphsSlot::Resident(Vec::new()),
@@ -5793,6 +5841,8 @@ impl Rete {
             text_index,
             labels,
             schema,
+            spatial,
+            vectors,
             named_graphs,
             metadata: Vec::new(),
             service_client: None,
@@ -6029,6 +6079,8 @@ impl Rete {
             text_index,
             labels,
             schema,
+            spatial: SectionSlot::Resident(None),
+            vectors: SectionSlot::Resident(None),
             named_graphs,
             metadata: Vec::new(),
             service_client: None,
@@ -6939,6 +6991,8 @@ fn v06_layout(f: &crate::v06::open::V06File) -> Vec<LayoutSegment> {
             crate::v06::kind::PYRAMID => "pyramid",
             crate::v06::kind::BLOB_DATA => "blob",
             crate::v06::kind::VALUES_DATA => "values",
+            crate::v06::kind::SPATIAL_DATA => "spatial-index",
+            crate::v06::kind::VECTOR_DATA => "vector-index",
             crate::v06::kind::TRIPLE_TERMS_DATA => "triple-terms",
             _ => "directory",
         };

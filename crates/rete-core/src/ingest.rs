@@ -1518,6 +1518,10 @@ pub struct AssembleOptions<'a> {
     /// stored raw, once per content, the same file the external build writes
     /// with [`crate::extbuild::ExternalBuildOptions::blobs`]. `None`: no section.
     pub blobs: Option<usize>,
+    /// Write the spatial WKB + Hilbert R-tree index (`0x08`, `--spatial-index`).
+    pub spatial_index: bool,
+    /// Write the quantized IVF vector ANN index (`0x08`, `--vector-index`).
+    pub vector_index: Option<&'a crate::vector_index::VectorIndexOptions>,
 }
 
 impl AssembleOptions<'_> {
@@ -1538,6 +1542,8 @@ impl AssembleOptions<'_> {
             label_index: false,
             schema: false,
             blobs: None,
+            spatial_index: false,
+            vector_index: None,
         }
     }
 
@@ -1644,6 +1650,7 @@ pub fn assemble_dataset_opts<M: IntoMetadata>(
     drop(quads);
 
     finish_assembly(dict, default_triples, named, opts, pending, stats, blobs)
+        .unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// **Two-pass, low-RAM** assembly: build a `.rete` by **streaming** the input(s)
@@ -1836,15 +1843,7 @@ where
     };
     let pending = metadata(&stats, &dict, &default_triples);
     crate::build_trace::lap(crate::build_trace::Phase::CardDerive);
-    Ok(finish_assembly(
-        dict,
-        default_triples,
-        named,
-        opts,
-        pending,
-        stats,
-        blobs,
-    ))
+    finish_assembly(dict, default_triples, named, opts, pending, stats, blobs)
 }
 
 /// The shared tail of every build path: from a finished dictionary + encoded
@@ -1859,7 +1858,7 @@ fn finish_assembly<M: IntoMetadata>(
     pending: M,
     mut stats: BuildStats,
     blobs: Option<crate::blob::BlobBuf>,
-) -> (Vec<u8>, BuildStats) {
+) -> Result<(Vec<u8>, BuildStats), IngestError> {
     use crate::build_progress::{self as progress, Unit};
     use crate::build_trace::Phase;
     let has_named = named.graph_count() > 0;
@@ -1946,8 +1945,12 @@ fn finish_assembly<M: IntoMetadata>(
     // dropped. Without either section the triples stay in input order.
     let mut label_section = Vec::new();
     let mut schema_section = Vec::new();
-    if opts.label_index || opts.schema {
-        progress::begin(Phase::LabelsSchema, None, Unit::None);
+    let mut spatial_section = Vec::new();
+    let mut vector_section = Vec::new();
+    if opts.label_index || opts.schema || opts.spatial_index || opts.vector_index.is_some() {
+        if opts.label_index || opts.schema {
+            progress::begin(Phase::LabelsSchema, None, Unit::None);
+        }
         crate::schema_section::sort_dedup_spo(&mut default_triples);
         if opts.label_index {
             let entries = crate::label_index::entries_from_sorted_triples(&dict, &default_triples);
@@ -1962,7 +1965,25 @@ fn finish_assembly<M: IntoMetadata>(
             )
             .encode();
         }
-        crate::build_trace::lap(crate::build_trace::Phase::LabelsSchema);
+        if opts.label_index || opts.schema {
+            crate::build_trace::lap(crate::build_trace::Phase::LabelsSchema);
+        }
+        if opts.spatial_index {
+            spatial_section = crate::spatial_index::build_in_ram_carrier(
+                &dict,
+                &default_triples,
+                crate::file::writer_codec(),
+            );
+        }
+        if let Some(vopts) = opts.vector_index {
+            vector_section = crate::vector_index::build_in_ram_carrier(
+                &dict,
+                &default_triples,
+                vopts,
+                crate::file::writer_codec(),
+            )
+            .map_err(|e| IngestError::Io(e.to_string()))?;
+        }
     }
 
     // From here the dictionary is only needed for its own serialized bytes. Encode
@@ -2098,22 +2119,36 @@ fn finish_assembly<M: IntoMetadata>(
         (crate::header::SectionKind::LabelIndex, &label_section[..]),
         (crate::header::SectionKind::Schema, &schema_section[..]),
         (crate::header::BLOB_DATA_05, &blob_section[..]),
+        (crate::header::SPATIAL_INDEX_05, &spatial_section[..]),
+        (crate::header::VECTOR_INDEX_05, &vector_section[..]),
     ]
     .into_iter()
-    .filter(|(k, b)| !b.is_empty() || *k != crate::header::BLOB_DATA_05)
+    .filter(|(k, b)| {
+        !b.is_empty()
+            || !matches!(
+                *k,
+                crate::header::BLOB_DATA_05
+                    | crate::header::SPATIAL_INDEX_05
+                    | crate::header::VECTOR_INDEX_05
+            )
+    })
     .collect();
-    let mut bytes =
-        if label_section.is_empty() && schema_section.is_empty() && blob_section.is_empty() {
-            bytes
-        } else {
-            crate::file::append_sections(&bytes, &appended)
-                .expect("appending to an image this function just wrote")
-        };
+    let mut bytes = if label_section.is_empty()
+        && schema_section.is_empty()
+        && blob_section.is_empty()
+        && spatial_section.is_empty()
+        && vector_section.is_empty()
+    {
+        bytes
+    } else {
+        crate::file::append_sections(&bytes, &appended)
+            .expect("appending to an image this function just wrote")
+    };
     if omit_spo_09 {
         bytes[5] |= crate::header::FLAG_OMIT_SPO_09;
     }
     crate::build_trace::lap(crate::build_trace::Phase::Serialize);
-    (bytes, stats)
+    Ok((bytes, stats))
 }
 
 /// Above this default-graph triple count, the index is built one permutation at a

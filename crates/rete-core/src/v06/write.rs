@@ -472,6 +472,36 @@ fn layout_data(
             });
         }
     }
+    if let Some(sp) = &parts.spatial {
+        if sp.data.len > 0 {
+            secs.push(DataSec {
+                kind: kind::SPATIAL_DATA,
+                segs: vec![Seg {
+                    input: sp.data.offset,
+                    len: sp.data.len,
+                    raw: true,
+                }],
+                measure: None,
+                known_max: sp.data_max_raw,
+                inline: None,
+            });
+        }
+    }
+    if let Some(vp) = &parts.vectors {
+        if vp.data.len > 0 {
+            secs.push(DataSec {
+                kind: kind::VECTOR_DATA,
+                segs: vec![Seg {
+                    input: vp.data.offset,
+                    len: vp.data.len,
+                    raw: true,
+                }],
+                measure: None,
+                known_max: vp.data_max_raw,
+                inline: None,
+            });
+        }
+    }
     // Structured `(SubjectId, PredicateId, ObjectId)` triple-terms section (`0x08`+).
     if let Some(tt) = parts.triple_terms_data {
         if tt.len > 0 {
@@ -805,6 +835,12 @@ fn build_front(
                     .collect(),
             }),
         ));
+    }
+    if let Some(sp) = &parts.spatial {
+        f.units.push((tag::SPATIAL, sp.root.clone()));
+    }
+    if let Some(vp) = &parts.vectors {
+        f.units.push((tag::VECTORS, vp.root.clone()));
     }
     if let Some(sh) = &parts.shape {
         f.units.push((tag::SHAPES, sh.unit.clone()));
@@ -1167,6 +1203,10 @@ pub fn assemble_with<W: Write + Seek>(
             (parts.shape.is_some() || !kind::is_v09_only(k))
                 && (parts.values.is_some()
                     || !matches!(k, kind::VALUES_LEAVES | kind::VALUES_DATA))
+                && (parts.spatial.is_some()
+                    || !matches!(k, kind::SPATIAL_LEAVES | kind::SPATIAL_DATA))
+                && (parts.vectors.is_some()
+                    || !matches!(k, kind::VECTOR_LEAVES | kind::VECTOR_DATA))
                 && (parts.triple_terms_data.is_some() || k != kind::TRIPLE_TERMS_DATA)
         })
         .count();
@@ -1309,6 +1349,16 @@ pub fn assemble_with<W: Write + Seek>(
                 vp.leaves_bytes.clone(),
                 vp.leaves_max_raw,
             ));
+        }
+    }
+    if let Some(sp) = &parts.spatial {
+        if !sp.leaves.is_empty() {
+            fronts.push((kind::SPATIAL_LEAVES, sp.leaves.clone(), sp.leaf_max_raw));
+        }
+    }
+    if let Some(vp) = &parts.vectors {
+        if !vp.leaves.is_empty() {
+            fronts.push((kind::VECTOR_LEAVES, vp.leaves.clone(), vp.leaf_max_raw));
         }
     }
     if let Some(sh) = &parts.shape {
@@ -1554,6 +1604,12 @@ fn presence_of(p: &Parts) -> u16 {
     }
     if p.values.is_some() {
         x |= P_VALUES;
+    }
+    if p.spatial.is_some() {
+        x |= P_SPATIAL;
+    }
+    if p.vectors.is_some() {
+        x |= P_VECTORS;
     }
     if p.triple_terms_root.is_some() && p.triple_terms_data.is_some_and(|r| r.len > 0) {
         x |= P_TRIPLE_TERMS;
