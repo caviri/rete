@@ -35,6 +35,11 @@ name (`unsupported .rete format 0x08; this Rete build reads 0x05..=0x07`).
   Most files are not derived (nothing in them reaches 5%), and the dictionary a derived one
   holds is not complete text: tools that read dictionary chunks themselves must go through
   the reader.
+- **Stored files are opt-in and refused by name before 0.8.1.** `rete build --blobs`
+  (0.8.1) moves large `xsd:base64Binary` literals into a blob section
+  ([SPEC §5.4](SPEC.md#54-stored-files-0x08-optional)) and sets header flag bit6. Readers
+  before 0.8.1 refuse such a file rather than return wrong answers; a file built without
+  `--blobs` is read by 0.8.0 as before. See [Files in a .rete](stored-files.md#compatibility).
 - **No backward compatibility** is promised before 1.0.0; the catalog is converted in
   step with the readers, and the `0x06` and `0x07` readers go once it is.
 - **Publish after the readers**, as for `0x06` and `0x07`: a catalog file is converted

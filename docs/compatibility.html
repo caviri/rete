@@ -654,6 +654,11 @@ it holds no index. Every other reader (the CLI, <code>sparql-url</code>, the bro
 Most files are not derived (nothing in them reaches 5%), and the dictionary a derived one
 holds is not complete text: tools that read dictionary chunks themselves must go through
 the reader.</li>
+<li><strong>Stored files are opt-in and refused by name before 0.8.1.</strong> <code>rete build --blobs</code>
+(0.8.1) moves large <code>xsd:base64Binary</code> literals into a blob section
+(<a href="SPEC.html#54-stored-files-0x08-optional">SPEC §5.4</a>) and sets header flag bit6. Readers
+before 0.8.1 refuse such a file rather than return wrong answers; a file built without
+<code>--blobs</code> is read by 0.8.0 as before. See <a href="stored-files.html#compatibility">Files in a .rete</a>.</li>
 <li><strong>No backward compatibility</strong> is promised before 1.0.0; the catalog is converted in
 step with the readers, and the <code>0x06</code> and <code>0x07</code> readers go once it is.</li>
 <li><strong>Publish after the readers</strong>, as for <code>0x06</code> and <code>0x07</code>: a catalog file is converted
