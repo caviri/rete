@@ -203,6 +203,10 @@ it is byte-identical to `build_with_card`. `reifier_notice(text)` says whether a
 text uses `<< s p o >>` with no `VERSION` directive, which is the case worth
 warning about. N-Triples and N-Quads read both spellings either way.
 
+`build_with_card_syntax` and `build_bytes` take an optional fifth argument,
+`blobs`, which is `rete build --blobs[=MIN]`: `true` for the 16 KiB default, a
+number for MIN, left out for no blob section.
+
 `sparql_url` runs full SPARQL against a **remote `.rete` URL without
 downloading it**: it reads the header, the dictionary chunk directories and
 index tile directories, then faults in only the dictionary chunks and index

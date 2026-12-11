@@ -53,6 +53,9 @@ pub struct Options {
     pub pyramid_algo: Option<String>,
     /// 6 or 3 stored permutations.
     pub permutations: Option<u8>,
+    /// The blob section's threshold in decoded bytes (`blobs=MIN`), when the
+    /// build wrote one; the CLI records `--blobs[=MIN]` under the same key.
+    pub blobs: Option<u64>,
 }
 
 /// One thing the build read.
@@ -223,6 +226,9 @@ pub fn to_json(r: &Record, stats: Option<&BuildStats>) -> Vec<u8> {
     }
     if let Some(a) = &r.options.pyramid_algo {
         p.insert("pyramid_algo".into(), json!(a));
+    }
+    if let Some(min) = r.options.blobs {
+        p.insert("blobs".into(), json!(min));
     }
     p.insert(
         "codec".into(),

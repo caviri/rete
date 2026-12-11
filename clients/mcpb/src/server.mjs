@@ -1371,10 +1371,18 @@ server.registerTool(
             "`<<( s p o )>>` is a triple term, `<< … >>` a reifier and `{| … |}` an annotation; " +
             "rdf-star = a quoted triple. Ignored for nt/nq",
         ),
+      blobs: z
+        .union([z.boolean(), z.number().int().min(1)])
+        .optional()
+        .describe(
+          "store files given as base64 literals (xsd:base64Binary) once, raw, in the file's blob " +
+            "section: true for those of at least 16 KiB decoded, or that threshold in bytes. " +
+            "Smaller file, same query results. Default: off (as `rete build --blobs[=MIN]`)",
+        ),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
-  guard(async ({ rdf, path, output_path, format, quoted_triple_syntax }) => {
+  guard(async ({ rdf, path, output_path, format, quoted_triple_syntax, blobs }) => {
     format ??= (path === undefined ? undefined : formatOf(path)) ?? "ttl";
     const input = await rdfInput(rdf, path, format);
     if (dirs.length === 0) {
@@ -1383,7 +1391,7 @@ server.registerTool(
       );
     }
     const target = grantedPath(output_path.toLowerCase().endsWith(".rete") ? output_path : `${output_path}.rete`);
-    const bytes = await build(input, format, { quotedTripleSyntax: quoted_triple_syntax });
+    const bytes = await build(input, format, { quotedTripleSyntax: quoted_triple_syntax, blobs });
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, bytes);
     store.changed(target);
@@ -1430,6 +1438,13 @@ server.registerTool(
         .enum(["rdf-star", "rdf12"])
         .optional()
         .describe("as for build_rete: rdf12 (default) reads RDF 1.2 Turtle/TriG, rdf-star a quoted triple"),
+      blobs: z
+        .union([z.boolean(), z.number().int().min(1)])
+        .optional()
+        .describe(
+          "as for build_rete: true or a threshold in bytes stores base64 files raw in a blob section " +
+            "(kept for the parts appended after it). Default: off",
+        ),
       save_as: z
         .string()
         .optional()
@@ -1437,13 +1452,14 @@ server.registerTool(
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
-  guard(async ({ name, rdf, path, format, append = false, quoted_triple_syntax, save_as }) => {
+  guard(async ({ name, rdf, path, format, append = false, quoted_triple_syntax, blobs, save_as }) => {
     format ??= path === undefined ? undefined : (formatOf(name) ?? formatOf(path));
     const text = await rdfInput(rdf, path, format);
     const loaded = await store.loadChat(name, text, {
       format,
       append,
       quotedTripleSyntax: quoted_triple_syntax,
+      blobs,
     });
     const { graph, source } = await store.graph(loaded.source.key);
     const info = graph.info();

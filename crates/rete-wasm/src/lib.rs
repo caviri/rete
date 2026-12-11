@@ -95,6 +95,7 @@ pub fn build(text: &str, format: &str) -> Result<Vec<u8>, JsValue> {
         ("string", text.as_bytes()),
         &stats,
         read,
+        None,
     )
 }
 
@@ -103,7 +104,8 @@ pub fn build(text: &str, format: &str) -> Result<Vec<u8>, JsValue> {
 /// [`rete_core::build_record::finish_in_ram`]), with the build record beside
 /// the card: engine, options, the input (name, length, BLAKE3), counts, and
 /// `front_end: "wasm"`. The browser's clock is the only one there is, so the
-/// timestamp comes from it.
+/// timestamp comes from it. `blobs` is the blob section's threshold, when the
+/// build wrote one.
 fn finish_build(
     bytes: Vec<u8>,
     command: &str,
@@ -111,6 +113,7 @@ fn finish_build(
     input: (&str, &[u8]),
     stats: &rete_core::ingest::BuildStats,
     read: u64,
+    blobs: Option<usize>,
 ) -> Result<Vec<u8>, JsValue> {
     use rete_core::build_record as br;
     let built_at = js_sys::Date::new_0()
@@ -127,6 +130,7 @@ fn finish_build(
                 command: command.into(),
                 format: Some(format.into()),
                 pyramid_algo: Some("louvain".into()),
+                blobs: blobs.map(|n| n as u64),
                 ..Default::default()
             },
             inputs: vec![br::Input::from_bytes(input.0, format, input.1)],
@@ -171,6 +175,7 @@ pub fn build_with_card(text: &str, format: &str, card_json: &str) -> Result<Vec<
         format,
         card_json,
         rete_core::ingest::QuotedTripleSurface::default(),
+        None,
     )
 }
 
@@ -189,13 +194,18 @@ pub fn build_with_card(text: &str, format: &str, card_json: &str) -> Result<Vec<
 /// [`reifier_notice`] for telling a caller who did not). N-Triples and N-Quads
 /// ignore the choice (their reader takes both spellings). Anything else is
 /// refused by name.
+///
+/// `blobs`, optional, is `rete build --blobs[=MIN]`: `true` (16 KiB) or a whole
+/// number of bytes; left out, `null` or `false` writes no blob section.
 #[wasm_bindgen]
 pub fn build_with_card_syntax(
     text: &str,
     format: &str,
     card_json: &str,
     quoted_triple_syntax: &str,
+    blobs: JsValue,
 ) -> Result<Vec<u8>, JsValue> {
+    let blobs = blobs_arg(&blobs)?;
     let surface = if quoted_triple_syntax.is_empty() {
         rete_core::ingest::QuotedTripleSurface::default()
     } else {
@@ -205,7 +215,30 @@ pub fn build_with_card_syntax(
             ))
         })?
     };
-    build_card_surface(text, format, card_json, surface)
+    build_card_surface(text, format, card_json, surface, blobs)
+}
+
+/// The `blobs` argument of [`build_with_card_syntax`] and [`build_bytes`]:
+/// `rete build --blobs[=MIN]` in the browser. `true` stores every
+/// `xsd:base64Binary` object of at least [`rete_core::blob::DEFAULT_MIN`]
+/// decoded bytes (16 KiB) in the blob section, a number sets that threshold
+/// (a whole number of bytes, at least 1), and `undefined`, `null` or `false`
+/// writes no section. Anything else is refused by name.
+fn blobs_arg(v: &JsValue) -> Result<Option<usize>, JsValue> {
+    if v.is_undefined() || v.is_null() {
+        return Ok(None);
+    }
+    if let Some(on) = v.as_bool() {
+        return Ok(on.then_some(rete_core::blob::DEFAULT_MIN));
+    }
+    match v.as_f64() {
+        Some(n) if n.is_finite() && n >= 1.0 && n.fract() == 0.0 && n <= u32::MAX as f64 => {
+            Ok(Some(n as usize))
+        }
+        _ => Err(js_error(
+            "blobs must be true, false or a whole number of bytes, at least 1",
+        )),
+    }
 }
 
 /// Does this Turtle/TriG text use `<< s p o >>` with no `VERSION` directive? Under
@@ -229,10 +262,11 @@ fn build_card_surface(
     format: &str,
     card_json: &str,
     surface: rete_core::ingest::QuotedTripleSurface,
+    blobs: Option<usize>,
 ) -> Result<Vec<u8>, JsValue> {
     let quads = rete_core::ingest::parse_statements_audited_surface(text, format, None, surface)
         .map_err(err)?;
-    build_card_quads(quads, ("string", text.as_bytes()), format, card_json)
+    build_card_quads(quads, ("string", text.as_bytes()), format, card_json, blobs)
 }
 
 /// The tail of [`build_card_surface`], after the input is parsed: shared with
@@ -242,22 +276,28 @@ fn build_card_quads(
     input: (&str, &[u8]),
     format: &str,
     card_json: &str,
+    blobs: Option<usize>,
 ) -> Result<Vec<u8>, JsValue> {
     if quads.is_empty() {
         return Err(js_error(
             "no statements parsed (empty input or only comments)",
         ));
     }
+    let opts = rete_core::ingest::AssembleOptions {
+        blobs,
+        ..rete_core::ingest::AssembleOptions::bindings()
+    };
     if card_json.trim().is_empty() {
         let read = quads.len() as u64;
-        let (bytes, stats) = rete_core::ingest::assemble_dataset_quad(quads, &[]);
-        return finish_build(bytes, "build_with_card", format, input, &stats, read);
+        let (bytes, stats) =
+            rete_core::ingest::assemble_dataset_opts(quads, &opts, |_, _| Vec::new());
+        return finish_build(bytes, "build_with_card", format, input, &stats, read, blobs);
     }
     let curated = validated_card(card_json)?;
     let read = quads.len() as u64;
     // The counts are only known once the dictionary and indexes exist, so the
     // card is serialized from inside the writer rather than handed in whole.
-    let (bytes, stats) = rete_core::ingest::assemble_dataset_with_quad(quads, move |stats, _| {
+    let (bytes, stats) = rete_core::ingest::assemble_dataset_opts(quads, &opts, move |stats, _| {
         let card = rete_core::card::compose_curated_card(
             curated,
             stats.default_triples as u64,
@@ -268,7 +308,7 @@ fn build_card_quads(
         );
         serde_json::to_vec(&card).expect("card serializes")
     });
-    finish_build(bytes, "build_with_card", format, input, &stats, read)
+    finish_build(bytes, "build_with_card", format, input, &stats, read, blobs)
 }
 
 /// [`build_with_card_syntax`] for input held as **bytes**: any text format
@@ -276,21 +316,24 @@ fn build_card_quads(
 /// format, which has no text form and so cannot go through the `&str`
 /// builders. Same card and quoted-triple rules, same file out. The Jelly
 /// reader is the one `rete build` uses ([`rete_core::ingest::parse_jelly_bytes`]);
-/// the whole file must be in memory, as every browser build is.
+/// the whole file must be in memory, as every browser build is. `blobs` is
+/// [`build_with_card_syntax`]'s.
 #[wasm_bindgen]
 pub fn build_bytes(
     bytes: &[u8],
     format: &str,
     card_json: &str,
     quoted_triple_syntax: &str,
+    blobs: JsValue,
 ) -> Result<Vec<u8>, JsValue> {
     if format != "jelly" {
         let text = std::str::from_utf8(bytes)
             .map_err(|e| js_error(format!("input is not valid UTF-8 text: {e}")))?;
-        return build_with_card_syntax(text, format, card_json, quoted_triple_syntax);
+        return build_with_card_syntax(text, format, card_json, quoted_triple_syntax, blobs);
     }
+    let blobs = blobs_arg(&blobs)?;
     let quads = rete_core::ingest::parse_jelly_bytes(bytes).map_err(err)?;
-    build_card_quads(quads, ("bytes", bytes), format, card_json)
+    build_card_quads(quads, ("bytes", bytes), format, card_json, blobs)
 }
 
 /// [`build_with_card`], but the card also carries the **auto-derived profile**
@@ -364,6 +407,7 @@ pub fn build_with_derived_card(
         ("string", text.as_bytes()),
         &stats,
         read,
+        None,
     )
 }
 

@@ -158,8 +158,10 @@ export class GraphStore {
    * tool call — in parts when it is too long for one: `append` adds a part to
    * the text already held and rebuilds the whole graph, so prefixes declared
    * in the first part carry over. A part that does not parse is not added.
+   * `blobs` (as `rete build --blobs[=MIN]`) is kept for the parts appended
+   * after it unless one gives it again.
    */
-  async loadChat(name, text, { format, append = false, quotedTripleSyntax } = {}) {
+  async loadChat(name, text, { format, append = false, quotedTripleSyntax, blobs } = {}) {
     const key = chatKey(name);
     const previous = this.#chat.get(key);
     const base = append ? previous : undefined;
@@ -173,6 +175,7 @@ export class GraphStore {
     if (format === "jelly" && append) {
       throw new UsageError("a Jelly file cannot be appended to: its lookup tables and options belong to one stream. Load it whole, from a file in a granted folder");
     }
+    blobs ??= base?.blobs;
     const all = base ? `${base.text}\n${text}` : text;
     const size = typeof all === "string" ? Buffer.byteLength(all) : all.length;
     if (size > CHAT_MAX_BYTES) {
@@ -183,7 +186,7 @@ export class GraphStore {
     }
     let built;
     try {
-      built = await build(all, format, { quotedTripleSyntax });
+      built = await build(all, format, { quotedTripleSyntax, blobs });
     } catch (error) {
       if (!base) throw error;
       const [first, ...rest] = String(error?.message ?? error).split("\n");
@@ -198,7 +201,7 @@ export class GraphStore {
     bytes.set(built);
     if (previous) this.#cache.delete(previous.source.cacheKey);
     const source = new Source({ kind: "chat", key, bytes, generation: (previous?.source.generation ?? 0) + 1 });
-    const entry = { source, text: typeof all === "string" ? all : "", size, format, parts: (base?.parts ?? 0) + 1, loadedAt: new Date().toISOString() };
+    const entry = { source, text: typeof all === "string" ? all : "", size, format, blobs, parts: (base?.parts ?? 0) + 1, loadedAt: new Date().toISOString() };
     this.#chat.set(key, entry);
     return entry;
   }

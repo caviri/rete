@@ -22,6 +22,12 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   default: readers before 0.8.1 refuse a file with the section by name. See
   [SPEC §5.4](docs/SPEC.md#54-stored-files-0x08-optional) and
   [rete build](docs/cli.md).
+- **The same option in the libraries.** Python `build(..., blobs=)` and
+  `Builder.blobs()`, JavaScript `build(text, format, { blobs })`, the browser
+  engine's `build_with_card_syntax` and `build_bytes`, and the MCPB tools
+  `build_rete` and `load_rdf` take `blobs`: `true` for the 16 KiB default, a
+  number for MIN. Off by default, and the build record keeps MIN as the CLI's
+  does.
 
 ### Changed
 

@@ -30,6 +30,8 @@ that downloads successfully is not necessarily suitable for browser queries.
 [Media and SQL companions](media-companions.md) describes how images, geometry,
 audio and table exports can accompany a graph. These are optional: start with
 the graph and add the representations your readers need.
+[Files in a .rete](stored-files.md) covers files kept inside the graph itself,
+which a page reads with one range request.
 
 ## Maintain a published graph
 

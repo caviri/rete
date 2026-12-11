@@ -172,6 +172,61 @@ fn no_blob_section_unless_asked() {
     }
 }
 
+/// The layout the bindings and the browser write (`AssembleOptions::bindings`)
+/// carries the section too, and their build record keeps the threshold under
+/// the key the CLI uses. Without the option the preset is byte-identical to
+/// the positional entry point every binding used before.
+#[test]
+fn the_bindings_layout_stores_files_and_records_the_threshold() {
+    use rete_core::build_record as br;
+    let f = fixture();
+    let bindings = |blobs: Option<usize>| {
+        let opts = rete_core::ingest::AssembleOptions {
+            blobs,
+            ..rete_core::ingest::AssembleOptions::bindings()
+        };
+        let (image, stats) =
+            rete_core::ingest::assemble_dataset_opts(f.quads.clone(), &opts, |_, _| Vec::new());
+        let record = br::to_json(
+            &br::Record {
+                front_end: br::front_end::PYTHON.into(),
+                front_end_version: "test".into(),
+                options: br::Options {
+                    command: "build".into(),
+                    blobs: blobs.map(|n| n as u64),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            Some(&stats),
+        );
+        br::finish_in_ram(image, Some(&record)).unwrap()
+    };
+    let on = bindings(Some(rete_core::blob::DEFAULT_MIN));
+    check_stored(&f, &on);
+    let record: serde_json::Value =
+        serde_json::from_slice(&rete_core::read_build_info(&on).unwrap().unwrap()).unwrap();
+    assert_eq!(
+        record["params"]["blobs"],
+        serde_json::json!(rete_core::blob::DEFAULT_MIN)
+    );
+
+    let off = bindings(None);
+    let record: serde_json::Value =
+        serde_json::from_slice(&rete_core::read_build_info(&off).unwrap().unwrap()).unwrap();
+    assert!(record["params"].get("blobs").is_none());
+    let (image, _) = rete_core::ingest::assemble_dataset_quad(f.quads.clone(), &[]);
+    let (preset, _) = rete_core::ingest::assemble_dataset_opts(
+        f.quads.clone(),
+        &rete_core::ingest::AssembleOptions::bindings(),
+        |_, _| Vec::new(),
+    );
+    assert_eq!(
+        image, preset,
+        "bindings() is the positional entry point's layout"
+    );
+}
+
 /// A lower threshold takes the small file too.
 #[test]
 fn the_threshold_is_the_options() {

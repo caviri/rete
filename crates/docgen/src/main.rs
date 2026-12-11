@@ -92,6 +92,7 @@ const PAGES: &[(&str, &str)] = &[
     ("hosting.md", "Hosting your .rete"),
     ("interop.md", "Triple-store interop"),
     ("media-companions.md", "Media & SQL companions"),
+    ("stored-files.md", "Files in a .rete"),
     ("release.md", "Release guide"),
     ("topic-modeling.md", "Topic modeling (LDA)"),
     ("multi-criteria.md", "Multi-criteria communities"),
@@ -446,6 +447,7 @@ fn parent_for(md: &str) -> Option<&'static str> {
         | "hosting.md"
         | "interop.md"
         | "media-companions.md"
+        | "stored-files.md"
         | "data-engineering.md" => "build-and-publish.md",
         "scenario.md" => "recipes.md",
         "geosparql.md"

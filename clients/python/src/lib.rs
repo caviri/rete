@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
+use pyo3::types::{PyBool, PyBytes};
 #[cfg(not(target_os = "emscripten"))]
 use rete_core::parse_sparql_json_results;
 use rete_core::{
@@ -897,6 +897,7 @@ fn finish_build(
     pyramid_algo: Option<&str>,
     read: u64,
     run: Option<serde_json::Value>,
+    blobs: Option<usize>,
 ) -> PyResult<Vec<u8>> {
     use rete_core::build_record as br;
     let record = br::to_json(
@@ -913,6 +914,7 @@ fn finish_build(
                 no_pyramid: no_pyramid.unwrap_or(false),
                 text_index,
                 pyramid_algo: pyramid_algo.map(str::to_string),
+                blobs: blobs.map(|n| n as u64),
                 ..Default::default()
             },
             inputs: sources
@@ -1008,16 +1010,19 @@ fn run_block(
 /// Build a complete `.rete` file image from RDF text (or bytes). `format` is
 /// `"nt"`, `"nq"` (named graphs become a dataset), `"ttl"`, `"trig"`,
 /// `"rdfxml"` or `"jelly"` (binary, so `text` must then be `bytes`);
-/// `quoted_triple_syntax` is how Turtle/TriG `<< … >>` is read (`""`: RDF 1.2).
+/// `quoted_triple_syntax` is how Turtle/TriG `<< … >>` is read (`""`: RDF 1.2);
+/// `blobs` is `rete build --blobs[=MIN]` (see [`blobs_arg`]).
 #[pyfunction]
-#[pyo3(signature = (text, format="nt", quoted_triple_syntax=""))]
+#[pyo3(signature = (text, format="nt", quoted_triple_syntax="", blobs=None))]
 fn build(
     py: Python<'_>,
     text: &Bound<'_, PyAny>,
     format: &str,
     quoted_triple_syntax: &str,
+    blobs: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyBytes>> {
     let text = Source::extract(text)?;
+    let blobs = blobs_arg(blobs)?;
     let bytes = py.detach(|| -> PyResult<Vec<u8>> {
         let collector = rete_core::build_trace::Collector::start();
         let started = std::time::Instant::now();
@@ -1029,7 +1034,12 @@ fn build(
         }
         rete_core::build_trace::lap(rete_core::build_trace::Phase::Parse);
         let read = quads.len() as u64;
-        let (bytes, stats) = rete_core::ingest::assemble_dataset_quad(quads, &[]);
+        let opts = rete_core::ingest::AssembleOptions {
+            blobs,
+            ..rete_core::ingest::AssembleOptions::bindings()
+        };
+        let (bytes, stats) =
+            rete_core::ingest::assemble_dataset_opts(quads, &opts, |_, _| Vec::new());
         finish_build(
             bytes,
             &stats,
@@ -1040,9 +1050,35 @@ fn build(
             Some("louvain"),
             read,
             run_block(started, &collector),
+            blobs,
         )
     })?;
     Ok(PyBytes::new(py, &bytes).unbind())
+}
+
+/// The `blobs` argument of [`build`] and [`build_dataset`]:
+/// `rete build --blobs[=MIN]`. `None` or `False` writes no blob section;
+/// `True` stores every `xsd:base64Binary` object of at least
+/// [`rete_core::blob::DEFAULT_MIN`] decoded bytes (16 KiB) once, raw, in the
+/// blob section; an `int` sets that threshold in bytes (at least 1).
+fn blobs_arg(v: Option<&Bound<'_, PyAny>>) -> PyResult<Option<usize>> {
+    let Some(v) = v.filter(|v| !v.is_none()) else {
+        return Ok(None);
+    };
+    if v.is_instance_of::<PyBool>() {
+        return Ok(v.extract::<bool>()?.then_some(rete_core::blob::DEFAULT_MIN));
+    }
+    match v.extract::<i64>() {
+        Ok(n) if n >= 1 => usize::try_from(n)
+            .map(Some)
+            .map_err(|_| PyValueError::new_err(format!("blobs={n} is too large"))),
+        Ok(n) => Err(PyValueError::new_err(format!(
+            "blobs={n}: the threshold is a number of bytes, at least 1"
+        ))),
+        Err(_) => Err(PyTypeError::new_err(
+            "blobs must be True, False or a number of bytes",
+        )),
+    }
 }
 
 /// The build record (JSON text) of a `.rete` image, or `None` when it carries
@@ -1140,7 +1176,7 @@ fn curated_for_derivation(
 // options struct here would only move the same list one level down.
 #[allow(clippy::too_many_arguments)]
 #[pyfunction]
-#[pyo3(signature = (sources, card=None, pyramid=true, pyramid_algo="louvain", text_index=false, type_predicate=None, derive_card=false))]
+#[pyo3(signature = (sources, card=None, pyramid=true, pyramid_algo="louvain", text_index=false, type_predicate=None, derive_card=false, blobs=None))]
 fn build_dataset(
     py: Python<'_>,
     sources: Vec<(Bound<'_, PyAny>, String, String, Option<String>)>,
@@ -1150,7 +1186,9 @@ fn build_dataset(
     text_index: bool,
     type_predicate: Option<String>,
     derive_card: bool,
+    blobs: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<(Py<PyBytes>, String)> {
+    let blobs = blobs_arg(blobs)?;
     let algo = rete_core::PyramidAlgo::from_cli(pyramid_algo).ok_or_else(|| {
         PyValueError::new_err(format!(
             "unknown pyramid_algo {pyramid_algo:?} (expected \"louvain\" or \"types\")"
@@ -1213,14 +1251,19 @@ fn build_dataset(
             })
             .collect();
         let read = quads.len() as u64;
+        let scope = text_index.then(rete_core::text_index::TextIndexScope::default);
+        let opts = rete_core::ingest::AssembleOptions {
+            with_pyramid: pyramid,
+            with_text_index: text_index,
+            text_index_scope: scope.as_ref(),
+            type_override: type_predicate.as_deref(),
+            algo,
+            blobs,
+            ..rete_core::ingest::AssembleOptions::bindings()
+        };
         if let Some((input, examples)) = derived_input {
-            let (bytes, stats) = rete_core::ingest::assemble_dataset_with_opts_algo_quad(
-                quads,
-                pyramid,
-                text_index,
-                type_predicate.as_deref(),
-                algo,
-                move |stats, quads| {
+            let (bytes, stats) =
+                rete_core::ingest::assemble_dataset_opts(quads, &opts, move |stats, quads| {
                     let mut card = rete_core::card::derive_card(
                         quads,
                         stats.terms as u64,
@@ -1234,8 +1277,7 @@ fn build_dataset(
                     rete_core::ingest::DeferredMetadata::new(move |counts| {
                         card.with_final_counts(counts).to_json_bytes()
                     })
-                },
-            );
+                });
             let bytes = finish_build(
                 bytes,
                 &stats,
@@ -1246,17 +1288,14 @@ fn build_dataset(
                 pyramid.then_some(pyramid_algo),
                 read,
                 run_block(started, &collector),
+                blobs,
             )?;
             return Ok((bytes, stats));
         }
-        let (bytes, stats) = rete_core::ingest::assemble_dataset_with_opts_algo_quad(
-            quads,
-            pyramid,
-            text_index,
-            type_predicate.as_deref(),
-            algo,
-            move |stats, _quads| card_bytes(curated, stats),
-        );
+        let (bytes, stats) =
+            rete_core::ingest::assemble_dataset_opts(quads, &opts, move |stats, _quads| {
+                card_bytes(curated, stats)
+            });
         let bytes = finish_build(
             bytes,
             &stats,
@@ -1267,6 +1306,7 @@ fn build_dataset(
             pyramid.then_some(pyramid_algo),
             read,
             run_block(started, &collector),
+            blobs,
         )?;
         Ok((bytes, stats))
     })?;

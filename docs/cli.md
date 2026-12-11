@@ -427,7 +427,9 @@ Answers are the same literals. `fn:blobRef` gives a stored file's byte range in 
 and `fn:blobSize` and `fn:blobType` its size and type. Both builds write it,
 `--memory-budget-mb` too, and the build record keeps MIN. A Rete older than 0.8.1
 refuses a file with the section by name. `rete merge` writes stored files inline
-again; `rete repyramid` keeps them.
+again; `rete repyramid` keeps them. The Python and JavaScript builds, the browser
+engine and the MCPB tools take the same option as `blobs`. See
+[Files in a .rete](stored-files.md) for reading a stored file from a page.
 
 ```sh
 rete build photos.nt -o photos.rete --blobs

@@ -1351,9 +1351,7 @@ pub fn assemble_dataset_with_opts_algo_quad<M: IntoMetadata>(
         text_index_scope: text_index.as_ref(),
         type_override,
         algo,
-        graph_layout: GraphLayout::Quad,
-        label_index: true,
-        ..AssembleOptions::sectioned()
+        ..AssembleOptions::bindings()
     };
     assemble_dataset_opts(quads, &opts, metadata)
 }
@@ -1551,6 +1549,19 @@ impl AssembleOptions<'_> {
             pyramid_layout: crate::file::PyramidLayout::CommunityOnly,
             schema: true,
             ..Self::legacy()
+        }
+    }
+
+    /// What the bindings and the browser write
+    /// ([`assemble_dataset_with_opts_algo_quad`] with its defaults): the
+    /// sectioned layout with the named graphs in the quad index and the label
+    /// index on. A binding that takes an option the positional entry points do
+    /// not (`blobs`) starts from this and calls [`assemble_dataset_opts`].
+    pub fn bindings() -> Self {
+        AssembleOptions {
+            graph_layout: GraphLayout::Quad,
+            label_index: true,
+            ..Self::sectioned()
         }
     }
 }

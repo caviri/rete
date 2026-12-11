@@ -1626,7 +1626,13 @@ def _surface(source: Any, fmt: str, quoted_triple_syntax: Optional[str]) -> str:
     return ""
 
 
-def build(source: Any, format: str = "nt", *, quoted_triple_syntax: Optional[str] = None) -> bytes:
+def build(
+    source: Any,
+    format: str = "nt",
+    *,
+    quoted_triple_syntax: Optional[str] = None,
+    blobs: Union[bool, int] = False,
+) -> bytes:
     """Build a complete ``.rete`` file image, ready for :func:`open`.
 
     ``source`` is either RDF **text** (``format`` = ``"nt"``, ``"nq"`` —
@@ -1647,13 +1653,19 @@ def build(source: Any, format: str = "nt", *, quoted_triple_syntax: Optional[str
     spellings). (The Pyodide wheel has no RDF 1.2 Turtle reader: it reads plain
     Turtle/TriG and refuses ``<<``, ``{|`` and the rest by name.)
 
+    ``blobs`` is ``rete build --blobs[=MIN]``: ``True`` stores every
+    ``xsd:base64Binary`` object of at least 16 KiB (decoded) once, raw, in the
+    file's blob section; an ``int`` sets that threshold in bytes (at least 1).
+    ``False`` (default): no blob section. Queries return the same base64
+    literal either way.
+
     This is the one-shot path with defaults. For step-by-step configuration —
     a Dataset Card, pyramid options, the full-text index — use :class:`Builder`.
     For large datasets prefer the ``rete build`` CLI, which streams,
     compresses harder, and never holds the whole graph in memory.
     """
     text, fmt = _as_text_source(source, format)
-    return _rete.build(text, fmt, _surface(text, fmt, quoted_triple_syntax))
+    return _rete.build(text, fmt, _surface(text, fmt, quoted_triple_syntax), blobs=blobs)
 
 
 _FORMAT_BY_SUFFIX = {
@@ -1706,6 +1718,7 @@ class Builder:
         self._text_index: bool = False
         self._type_predicate: Optional[str] = None
         self._derive_card: bool = False
+        self._blobs: Union[bool, int] = False
         self._bytes: Optional[bytes] = None
         #: Build statistics from the last :meth:`run` (``statements``,
         #: ``defaultTriples``, ``namedGraphs``, ``terms``, ``pyramidLevels``).
@@ -1931,6 +1944,16 @@ class Builder:
         self._invalidate()
         return self
 
+    def blobs(self, min_bytes: Union[bool, int] = True) -> "Builder":
+        """Store files in the blob section, as ``rete build --blobs[=MIN]``:
+        every ``xsd:base64Binary`` object of at least ``min_bytes`` decoded
+        bytes (``True``: 16 KiB) is kept once, raw, and range-readable, instead
+        of as base64 in the dictionary. Queries return the same literal.
+        ``blobs(False)`` turns it off again (the default)."""
+        self._blobs = min_bytes
+        self._invalidate()
+        return self
+
     def type_predicate(self, predicate_iri: str) -> "Builder":
         """Force the typing predicate (default: auto-detected ``rdf:type``) —
         used by the ``types`` pyramid and the schema profile."""
@@ -1991,6 +2014,7 @@ class Builder:
                 self._text_index,
                 self._type_predicate,
                 self._derive_card,
+                blobs=self._blobs,
             )
             self._bytes = bytes(data)
             self.stats = json.loads(stats_json)
