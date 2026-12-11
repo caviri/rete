@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "gitCommit": "de3d476d840a43a4df66862312950ebe481c201c",
-  "engineSource": "0bd629593549250291a1b7835c867cd21261b61eae070984d6ed7044f3e70694",
+  "gitCommit": "6a39ce1cdf1aba65ec8097b8d91c255f45ee9025",
+  "engineSource": "40fc81dc7f4ef2d951431e8403104f5ce5022f9168ce8e44b3d5ac04b32e9f2e",
   "buildStamp": "0.8.0",
   "toolchain": {
     "rust": "rustc 1.92.0 (ded5c06cf 2025-12-08)",

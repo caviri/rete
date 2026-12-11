@@ -1488,6 +1488,17 @@ fn note_scratch(tmp: &TmpDir) {
     if !trace::active() {
         return;
     }
+    trace::max("scratch_peak_bytes", spill_bytes(&tmp.dir));
+}
+
+/// The bytes the spill files in `dir` hold. The resume journal's own files
+/// are not spill and are not counted: `state.json` records each phase's peak
+/// RSS and elapsed seconds, so its length changes from one run to the next
+/// (by a byte whenever one of those figures gains a digit), and with it the
+/// build record of a reproducible build. A resumable build's `keep/` holds a
+/// second name for each spill file; the disk holds the union, each file once
+/// (a file the phase deleted lives on there).
+fn spill_bytes(dir: &Path) -> u64 {
     fn walk(dir: &Path) -> u64 {
         let Ok(rd) = std::fs::read_dir(dir) else {
             return 0;
@@ -1500,19 +1511,32 @@ fn note_scratch(tmp: &TmpDir) {
             })
             .sum()
     }
-    // A resumable build's `keep/` holds a second name for each file; the disk
-    // holds the union, each file once (a file the phase deleted lives on there).
-    let mut total = walk(&tmp.dir);
-    let keep = tmp.dir.join("keep");
-    if let Ok(rd) = std::fs::read_dir(&keep) {
-        total -= walk(&keep).min(total);
+    let own = |name: &std::ffi::OsStr| {
+        name.to_str()
+            .is_some_and(|n| crate::extbuild_resume::OWN.contains(&n))
+    };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut total = 0;
+    for e in rd.flatten() {
+        if own(&e.file_name()) {
+            continue;
+        }
+        total += match e.metadata() {
+            Ok(m) if m.is_dir() => walk(&e.path()),
+            Ok(m) => m.len(),
+            Err(_) => 0,
+        };
+    }
+    if let Ok(rd) = std::fs::read_dir(dir.join("keep")) {
         for e in rd.flatten() {
-            if !tmp.dir.join(e.file_name()).exists() {
+            if !dir.join(e.file_name()).exists() {
                 total += e.metadata().map(|m| m.len()).unwrap_or(0);
             }
         }
     }
-    trace::max("scratch_peak_bytes", total);
+    total
 }
 
 // ---------------------------------------------------------------------------
@@ -4347,6 +4371,35 @@ mod tests {
     /// A build-info payload is written as a kind-7 section, readable back, and
     /// leaves the content hash identical to a build without one — the external
     /// builder's version of the outside-the-hash property.
+    /// The scratch peak counts spill files only: the journal's `state.json`
+    /// grows by a byte when a recorded RSS or a phase's seconds gains a digit,
+    /// which made two reproducible builds differ in their build record.
+    #[test]
+    fn spill_bytes_count_spill_files_not_the_journal() {
+        let dir = std::env::temp_dir().join(format!("rete-extbuild-spill-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("keep")).unwrap();
+        std::fs::create_dir_all(dir.join("runs")).unwrap();
+        let put = |rel: &str, n: usize| std::fs::write(dir.join(rel), vec![0u8; n]).unwrap();
+        put("terms.bin", 1000);
+        put("runs/r0", 200);
+        // In `keep/` too (a second name), and only in `keep/` (the phase
+        // deleted it; the disk still holds it).
+        put("keep/terms.bin", 1000);
+        put("keep/old.bin", 30);
+        let spill = 1000 + 200 + 30;
+        assert_eq!(spill_bytes(&dir), spill);
+
+        // The journal's files change nothing, whatever their length.
+        put("state.json", 4321);
+        put("state.json.tmp", 99);
+        put("lock", 7);
+        assert_eq!(spill_bytes(&dir), spill);
+        put("state.json", 4322);
+        assert_eq!(spill_bytes(&dir), spill);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn external_build_info_is_outside_the_hash() {
         let quads = test_quads(500);

@@ -68,7 +68,7 @@ const STATE_TMP: &str = "state.json.tmp";
 const LOCK_FILE: &str = "lock";
 const KEEP_DIR: &str = "keep";
 /// Names in the spill directory that are the journal's own, not spill files.
-const OWN: [&str; 4] = [STATE_FILE, STATE_TMP, LOCK_FILE, KEEP_DIR];
+pub(crate) const OWN: [&str; 4] = [STATE_FILE, STATE_TMP, LOCK_FILE, KEEP_DIR];
 
 /// How far a build got. Ordered: a later stage includes every earlier one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

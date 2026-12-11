@@ -832,9 +832,9 @@ card) carrying:
   `cpus` (logical CPUs available to the process).
 - `spill` — the memory-bounded build and `rete merge` only: `chunks`,
   `merge_passes` (k-way merges over spilled files), `sort_runs` (the files
-  those merges read) and `scratch_peak_bytes` (the spill directory at its
+  those merges read) and `scratch_peak_bytes` (the spill files at their
   fullest, sampled at phase boundaries and after each sort writes its runs — a
-  lower bound).
+  lower bound; the resume journal's own files are not counted).
 - `query_costs` — measured cost figures for every starter query (below).
 - `dropped_queries` — starter queries this build generated, **ran**, and then
   refused to ship (below). Absent on a healthy build.
