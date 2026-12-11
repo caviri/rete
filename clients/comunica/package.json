@@ -1,6 +1,6 @@
 {
   "name": "rete-graph-comunica",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Query .rete files with Comunica: a query-source-identify actor and a ready engine that run every subquery on a file inside the rete engine, reading only the byte ranges it needs.",
   "license": "Apache-2.0",
   "lsd:module": true,
@@ -53,7 +53,7 @@
     "test": "node --test --test-timeout=120000 test/*.test.mjs"
   },
   "peerDependencies": {
-    "rete-graph": "0.8.0"
+    "rete-graph": "0.8.1"
   },
   "dependencies": {
     "@comunica/actor-bindings-aggregator-factory-average": "^5.5.1",

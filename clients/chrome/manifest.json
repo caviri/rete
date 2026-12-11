@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Retelens",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "View .rete graph files and PMTiles maps where they are hosted, and read a page's schema.org data as a graph, on demand.",
   "icons": {
     "16": "icons/icon16.png",

@@ -28,7 +28,7 @@ class ReteTest {
     @Test
     void reportsEngineVersion() {
         try (Rete rete = Rete.load()) {
-            assertEquals("0.8.0", rete.version());
+            assertEquals("0.8.1", rete.version());
         }
     }
 

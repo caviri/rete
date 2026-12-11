@@ -4,7 +4,7 @@
 # crates.io. Its version moves with the engine through scripts/sync_versions.py.
 [package]
 name = "rete-duckdb"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/caviri/rete"
