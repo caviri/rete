@@ -560,8 +560,8 @@ fn apply_extends_row(
 ) {
     for (var, expr) in extends.iter().rev() {
         if let Some(slot) = ctx.slots.slot(var) {
-            if let Some(v) = expr.value_in(ctx, active, row, cache) {
-                row[slot] = Some(ctx.resolver.canon_term(&v));
+            if let Some(v) = expr.val_in(ctx, active, row, cache) {
+                row[slot] = Some(v);
             }
         }
     }
@@ -891,10 +891,13 @@ fn select_rows_on_sink(
         .set(sel.limit.is_none() || sel.group.is_some() || !sel.order.is_empty());
     // A grouped query whose driving scan can be cut into slices is folded on
     // several threads (`par_agg`); what comes back is the group rows.
-    let grouped = sel
-        .group
-        .as_ref()
-        .and_then(|g| super::par_agg::aggregate_shards(ctx, sel, active, nf, g));
+    let grouped = (ctx.rete.index64().is_none())
+        .then(|| {
+            sel.group
+                .as_ref()
+                .and_then(|g| super::par_agg::aggregate_shards(ctx, sel, active, nf, g))
+        })
+        .flatten();
     match grouped {
         Some(rows) => finish_select_rows(ctx, active, sel, Box::new(rows.into_iter()), true, sink),
         None => {
@@ -1481,13 +1484,10 @@ fn sort_key(
     row: &Row,
     cache: &mut ExistsCache,
 ) -> SortKey {
-    if let FExpr::Var(v) = e {
-        return match ctx.slots.slot(v).and_then(|slot| row[slot].as_ref()) {
-            Some(val) => SortKey::of_val(ctx, val),
-            None => SortKey::Unbound,
-        };
+    match e.val_in(ctx, active, row, cache) {
+        Some(val) => SortKey::of_val(ctx, &val),
+        None => SortKey::Unbound,
     }
-    SortKey::of(e.value_in(ctx, active, row, cache))
 }
 
 fn sort_all(ctx: &Ctx, active: &GraphIndex, rows: RowIter, order: &[(FExpr, bool)]) -> Vec<Row> {
@@ -1604,7 +1604,7 @@ pub(crate) fn eval_plan_iter<'q>(
             }
             // Under a small demand bound, probe the join pattern-by-pattern
             // through the index instead of scanning every pattern once.
-            if inlj_hint(ctx).is_some() && patterns.len() >= 2 {
+            if ctx.rete.index64().is_none() && inlj_hint(ctx).is_some() && patterns.len() >= 2 {
                 return match ProbeJoin::new(ctx, index, patterns) {
                     Some(pj) => Box::new(pj),
                     None => Box::new(std::iter::empty()),
@@ -1733,9 +1733,7 @@ pub(crate) fn eval_plan_iter<'q>(
             Box::new(
                 eval_plan_iter(ctx, index, named_filter, inner).map(move |mut row| {
                     if let Some(slot) = slot {
-                        row[slot] = expr
-                            .value_in(ctx, index, &row, &mut cache)
-                            .map(|v| ctx.resolver.canon_term(&v));
+                        row[slot] = expr.val_in(ctx, index, &row, &mut cache);
                     }
                     row
                 }),
@@ -3445,6 +3443,9 @@ fn union_pushdown<'q>(
     if !fat {
         return None;
     }
+    if ctx.rete.index64().is_some() {
+        return None;
+    }
     let budget = budget.min(UNION_PUSH_MAX_ROWS);
     let rows: Vec<Row> = eval_plan_iter(ctx, index, nf, other)
         .take(budget + 1)
@@ -3851,7 +3852,7 @@ fn join_iter<'q>(
         }
     }
     if let Plan::Bgp(patterns) = r {
-        if !patterns.is_empty() {
+        if !patterns.is_empty() && ctx.rete.index64().is_none() {
             let lcert = certain_bound(ctx, l, ctx.slots.len());
             let shares = shares_certain_var(ctx, patterns, &lcert);
             let mut probe = inlj_hint(ctx).is_some()

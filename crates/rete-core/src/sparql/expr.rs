@@ -24,7 +24,7 @@ use super::num::{self, NumErr, Number};
 use super::value;
 use super::*;
 use crate::index::GraphIndex;
-use crate::row::{Ctx, Row};
+use crate::row::{Ctx, Row, Val};
 
 impl FExpr {
     /// Evaluate to a value string against a row (variables resolve, errors
@@ -64,6 +64,16 @@ impl FExpr {
             // through to `func_value`, which has no value for it: unbound.
             FExpr::Func(f, args) if is_boolean_builtin(*f) => {
                 func_bool(*f, args, ctx, b).map(|v| Arc::from(bool_literal(v)))
+            }
+            FExpr::Func(
+                Builtin::Subject
+                | Builtin::Predicate
+                | Builtin::Object
+                | Builtin::TripleTerm
+                | Builtin::QuotedToken,
+                _,
+            ) if ctx.rete.dictionary().triple_terms().is_some() => {
+                self.val(ctx, b).and_then(|v| ctx.resolver.str_of(&v))
             }
             FExpr::Func(f, args) => func_value(*f, args, ctx, b),
             // COALESCE: the first argument that evaluates without error.
@@ -106,22 +116,107 @@ impl FExpr {
         }
     }
 
-    /// Evaluate in value position — a BIND, a projected expression, an
-    /// aggregate's argument, a GROUP BY or ORDER BY key — with the active graph
-    /// at hand. Each EXISTS in the expression is decided for this row first
-    /// ([`Self::decide_exists`]); then it evaluates as [`Self::value`] does.
-    /// `value` alone has no graph, and used to answer every EXISTS `false`, so
-    /// `BIND(IF(NOT EXISTS { … }, …))` took the same branch on every row.
-    pub(super) fn value_in(
+    /// Evaluate directly in canonical [`Val`] space (`Val::Id` whenever the
+    /// resulting term lives in the dictionary, `Val::Str` otherwise), avoiding
+    /// string decoding and `<<s p o>>` formatting when `P_TRIPLE_TERMS` is
+    /// present on `ctx.rete`.
+    pub(super) fn val(&self, ctx: &Ctx, b: &Row) -> Option<Val> {
+        match self {
+            FExpr::Var(v) => {
+                let slot = ctx.slots.slot(v)?;
+                b[slot].clone()
+            }
+            FExpr::Const(c) => Some(ctx.resolver.canon_term(c)),
+            FExpr::Coalesce(args) => args.iter().find_map(|e| e.val(ctx, b)),
+            FExpr::If(c, t, e) => match c.ebv3(ctx, b)? {
+                true => t.val(ctx, b),
+                false => e.val(ctx, b),
+            },
+            FExpr::Func(f @ (Builtin::Subject | Builtin::Predicate | Builtin::Object), args) => {
+                if let Some(tt) = ctx.rete.dictionary().triple_terms() {
+                    let arg = args.first()?.val(ctx, b)?;
+                    let dict = ctx.rete.dictionary();
+                    let fast = match *f {
+                        Builtin::Subject => tt.eval_subject(&ctx.resolver, dict, &arg),
+                        Builtin::Predicate => tt.eval_predicate(&ctx.resolver, dict, &arg),
+                        _ => tt.eval_object(&ctx.resolver, dict, &arg),
+                    };
+                    if let Some(res) = fast {
+                        return res;
+                    }
+                    let s = ctx.resolver.str_of(&arg)?;
+                    let (sub, pred, obj) = crate::ingest::quoted_triple_parts(&s)?;
+                    let part = match *f {
+                        Builtin::Subject => sub,
+                        Builtin::Predicate => pred,
+                        _ => obj,
+                    };
+                    return Some(ctx.resolver.canon_term(&part));
+                }
+                self.value(ctx, b).map(|s| ctx.resolver.canon_term(&s))
+            }
+            FExpr::Func(f @ (Builtin::TripleTerm | Builtin::QuotedToken), args) => {
+                if let Some(tt) = ctx.rete.dictionary().triple_terms() {
+                    let sub = args.first()?.val(ctx, b)?;
+                    let pred = args.get(1)?.val(ctx, b)?;
+                    let obj = args.get(2)?.val(ctx, b)?;
+                    let checked = *f == Builtin::TripleTerm;
+                    match tt.eval_construct(
+                        &ctx.resolver,
+                        ctx.rete.dictionary(),
+                        &sub,
+                        &pred,
+                        &obj,
+                        checked,
+                    ) {
+                        Some(Ok(v)) => return Some(v),
+                        Some(Err(())) => {
+                            let sub_s = ctx.resolver.str_of(&sub)?;
+                            let pred_s = ctx.resolver.str_of(&pred)?;
+                            if sub_s.starts_with('"') || crate::terms::is_quoted_triple(&sub_s) {
+                                diag::bad_arg(*f, 1, &sub_s);
+                            } else if !is_iri(&pred_s) || crate::terms::is_quoted_triple(&pred_s) {
+                                diag::bad_arg(*f, 2, &pred_s);
+                            }
+                            return None;
+                        }
+                        None => {
+                            let sub_s = ctx.resolver.str_of(&sub)?;
+                            let pred_s = ctx.resolver.str_of(&pred)?;
+                            let obj_s = ctx.resolver.str_of(&obj)?;
+                            if checked {
+                                if sub_s.starts_with('"') || crate::terms::is_quoted_triple(&sub_s)
+                                {
+                                    diag::bad_arg(*f, 1, &sub_s);
+                                    return None;
+                                }
+                                if !is_iri(&pred_s) || crate::terms::is_quoted_triple(&pred_s) {
+                                    diag::bad_arg(*f, 2, &pred_s);
+                                    return None;
+                                }
+                            }
+                            let tok = format!("<<{sub_s} {pred_s} {obj_s}>>");
+                            return Some(ctx.resolver.canon_term(&tok));
+                        }
+                    }
+                }
+                self.value(ctx, b).map(|s| ctx.resolver.canon_term(&s))
+            }
+            _ => self.value(ctx, b).map(|s| ctx.resolver.canon_term(&s)),
+        }
+    }
+
+    /// Graph-aware [`Self::val`] (decides `EXISTS` first, like [`Self::value_in`]).
+    pub(super) fn val_in(
         &self,
         ctx: &Ctx,
         index: &GraphIndex,
         b: &Row,
         cache: &mut ExistsCache,
-    ) -> Option<Arc<str>> {
+    ) -> Option<Val> {
         match self.decide_exists(ctx, index, b, cache) {
-            Some(decided) => decided.value(ctx, b),
-            None => self.value(ctx, b),
+            Some(decided) => decided.val(ctx, b),
+            None => self.val(ctx, b),
         }
     }
 
@@ -198,6 +293,22 @@ impl FExpr {
                 if let Some(res) = try_compare_typed(*op, l, r, ctx, b) {
                     return res;
                 }
+                if matches!(op, Op::Eq | Op::Ne) {
+                    let Some(va) = l.val(ctx, b) else {
+                        missing_operand(diag::Site::compare(*op), 1, l);
+                        return None;
+                    };
+                    let Some(vc) = r.val(ctx, b) else {
+                        missing_operand(diag::Site::compare(*op), 2, r);
+                        return None;
+                    };
+                    if is_exact_non_literal_id(ctx, &va) || is_exact_non_literal_id(ctx, &vc) {
+                        return Some(if *op == Op::Eq { va == vc } else { va != vc });
+                    }
+                    let a = ctx.resolver.str_of(&va)?;
+                    let c = ctx.resolver.str_of(&vc)?;
+                    return compare_terms(diag::Site::compare(*op), *op, &a, &c);
+                }
                 let Some(a) = l.value(ctx, b) else {
                     missing_operand(diag::Site::compare(*op), 1, l);
                     return None;
@@ -209,16 +320,36 @@ impl FExpr {
                 compare_terms(diag::Site::compare(*op), *op, &a, &c)
             }
             FExpr::In(e, list) => {
-                let Some(lhs) = e.value(ctx, b) else {
+                let Some(lhs_val) = e.val(ctx, b) else {
                     missing_operand(diag::Site::Op("IN"), 1, e);
                     return None;
                 };
+                if is_exact_non_literal_id(ctx, &lhs_val) {
+                    let mut errored = false;
+                    for x in list {
+                        match x.val(ctx, b) {
+                            Some(mv) if mv == lhs_val => return Some(true),
+                            Some(_) => {}
+                            None => errored = true,
+                        }
+                    }
+                    return (!errored).then_some(false);
+                }
+                let lhs = ctx.resolver.str_of(&lhs_val)?;
                 in_list(&lhs, list, ctx, b)
             }
             // sameTerm is strict term identity — no numeric/lexical coercion.
             FExpr::SameTerm(l, r) => {
-                let a = l.value(ctx, b)?;
-                let c = r.value(ctx, b)?;
+                let va = l.val(ctx, b)?;
+                let vc = r.val(ctx, b)?;
+                if va == vc {
+                    return Some(true);
+                }
+                if is_exact_non_literal_id(ctx, &va) || is_exact_non_literal_id(ctx, &vc) {
+                    return Some(false);
+                }
+                let a = ctx.resolver.str_of(&va)?;
+                let c = ctx.resolver.str_of(&vc)?;
                 Some(a == c)
             }
             FExpr::If(c, t, e) => match c.ebv3(ctx, b)? {
@@ -462,7 +593,8 @@ fn fast_operand(expr: &FExpr, ctx: &Ctx, b: &Row) -> Option<FastOperand> {
                             class: value::Class::Iri,
                         });
                     }
-                    let (grp, si, local) = tv.node_group(*id as u32)?;
+                    let nid = u32::try_from(*id).ok()?;
+                    let (grp, si, local) = tv.node_group(nid)?;
                     let class = match grp {
                         crate::term_order::G_BLANK => value::Class::Blank,
                         crate::term_order::G_IRI => value::Class::Iri,
@@ -590,6 +722,54 @@ pub(super) fn cmp_typed_classes(ca: &value::Class, cb: &value::Class) -> std::cm
         (value::Class::Time(x), value::Class::Time(y)) => x.order(y),
         _ => std::cmp::Ordering::Equal,
     })
+}
+
+/// O(1) RDF term-kind classification (`0 = Blank, 1 = Iri, 2 = Literal, 3 = Triple`)
+/// for a base dictionary [`Val::Id`] on a SPARQL-ordered (`0x08`+) dictionary,
+/// without decoding its string! Returns `None` for byte-ordered files, overlay
+/// edit IDs, or `Val::Str`.
+#[inline]
+fn fast_id_term_kind(ctx: &Ctx, v: &Val) -> Option<u8> {
+    let dict = ctx.rete.dictionary();
+    if dict.order() != crate::term_order::TermOrder::Sparql {
+        return None;
+    }
+    match *v {
+        Val::Id(id) if id < 0 => {
+            let pid = (-id - 1) as u64;
+            if pid == 0 || pid > dict.predicate_count_u64() {
+                return None;
+            }
+            Some(1) // predicate-only IRI
+        }
+        Val::Id(id) => {
+            let node = id as u64;
+            let (si, local) = dict.node_section_id_u64(node)?;
+            let g = dict.section_groups(si)?;
+            let blank_end = g.0[crate::term_order::G_BLANK as usize];
+            if local <= blank_end {
+                return Some(0);
+            }
+            let iri_end = blank_end + g.0[crate::term_order::G_IRI as usize];
+            if local <= iri_end {
+                return Some(1);
+            }
+            if local <= g.lit_end_u64() {
+                return Some(2);
+            }
+            Some(3)
+        }
+        Val::Str(_) => None,
+    }
+}
+
+/// Whether `v` is a canonical base dictionary `Val::Id` proven in O(1) via
+/// `GroupCounts` to be a non-literal (`Blank`, `Iri`, or `Triple`). Such a term
+/// has one unique canonical `Val::Id` across the entire query and compares purely
+/// by term identity under `=`, `!=`, `IN`, and `sameTerm`.
+#[inline]
+fn is_exact_non_literal_id(ctx: &Ctx, v: &Val) -> bool {
+    matches!(fast_id_term_kind(ctx, v), Some(0 | 1 | 3))
 }
 
 /// The builtins [`func_bool`] evaluates — the ones whose result *is* a
@@ -1655,15 +1835,31 @@ fn func_bool(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<bool> {
     match f {
         // The type tests never fail on a bound term; an unbound or erroring
         // argument is an error like any other function's (§17.2).
-        Builtin::IsIri => val(0).map(|t| t.starts_with('<') && !t.starts_with("<<")),
-        Builtin::IsBlank => val(0).map(|t| t.starts_with("_:")),
-        Builtin::IsLiteral => val(0).map(|t| t.starts_with('"')),
+        // On a SPARQL-ordered (`0x08`+) dictionary, `GroupCounts` answers all
+        // four RDF term-kind predicates directly from `Val::Id` in O(1) without
+        // decoding any string!
+        Builtin::IsIri | Builtin::IsBlank | Builtin::IsLiteral | Builtin::IsTriple => {
+            let v = args.first()?.val(ctx, b)?;
+            if let Some(kind) = fast_id_term_kind(ctx, &v) {
+                return Some(match f {
+                    Builtin::IsBlank => kind == 0,
+                    Builtin::IsIri => kind == 1,
+                    Builtin::IsLiteral => kind == 2,
+                    _ => kind == 3,
+                });
+            }
+            let t = ctx.resolver.str_of(&v)?;
+            Some(match f {
+                Builtin::IsIri => t.starts_with('<') && !t.starts_with("<<"),
+                Builtin::IsBlank => t.starts_with("_:"),
+                Builtin::IsLiteral => t.starts_with('"'),
+                _ => crate::terms::is_quoted_triple(&t),
+            })
+        }
         // isNumeric: a literal of a numeric datatype WITH a valid lexical form
         // (§17.4.2.4), not any literal whose text parses as a number, which
         // made isNumeric("10") true for an xsd:string.
         Builtin::IsNumeric => val(0).map(|t| is_numeric_term(&t)),
-        // RDF-star: is the argument a quoted triple (`<<s p o>>`)?
-        Builtin::IsTriple => val(0).map(|t| crate::terms::is_quoted_triple(&t)),
         // SPARQL 1.2 hasLANG / hasLANGDIR: whether a term is a literal with a
         // language tag / a base direction; false for any other bound term.
         Builtin::HasLang | Builtin::HasLangDir => {
@@ -1928,13 +2124,13 @@ pub(super) enum SortKey {
     Bound(value::OrderKey),
     Slot {
         section: u8,
-        id: u32,
+        id: u64,
         /// The tagged value, for the decode a cross-section comparison needs.
         val: crate::row::Val,
         decoded: std::cell::OnceCell<Option<value::OrderKey>>,
         /// This key's rank in each dictionary section: how many terms of the
         /// section sort before it (see [`SortKey::rank_in`]).
-        ranks: [std::cell::OnceCell<Option<u32>>; 4],
+        ranks: [std::cell::OnceCell<Option<u64>>; 4],
     },
     /// Group 3 (`G_TYPED`) literal decoded from an 8 KiB `VALUES_DATA` page
     /// without touching `DICT_DATA`.
@@ -1968,8 +2164,8 @@ impl SortKey {
             };
         }
         if let (Some(tv), crate::row::Val::Id(id)) = (ctx.rete.typed_values(), val) {
-            if *id >= 0 {
-                if let Some((crate::term_order::G_TYPED, si, local)) = tv.node_group(*id as u32) {
+            if let Ok(nid) = u32::try_from(*id) {
+                if let Some((crate::term_order::G_TYPED, si, local)) = tv.node_group(nid) {
                     if let Ok(Some(entry)) = tv.lookup_section_local(si as usize, local) {
                         if let Some(class) = entry.to_class(tv.datatypes()) {
                             return SortKey::Typed {
@@ -2010,7 +2206,7 @@ impl SortKey {
 
     /// How many terms of dictionary section `section` sort before this key,
     /// decoding it once and reading the one chunk it routes to; cached.
-    fn rank_in(&self, section: u8, ctx: &Ctx) -> Option<u32> {
+    fn rank_in(&self, section: u8, ctx: &Ctx) -> Option<u64> {
         let SortKey::Slot { ranks, .. } = self else {
             return None;
         };
@@ -2094,8 +2290,8 @@ impl SortKey {
                 if *sb == 3 {
                     return Ordering::Greater; // predicates are IRIs (rank 1 < 3..=5)
                 }
-                if let Some(tv) = ctx.rete.typed_values() {
-                    if let Some(grp) = tv.section_local_group(*sb as usize, *lb) {
+                if let (Some(tv), Ok(lb32)) = (ctx.rete.typed_values(), u32::try_from(*lb)) {
+                    if let Some(grp) = tv.section_local_group(*sb as usize, lb32) {
                         return if grp == crate::term_order::G_TRIPLE {
                             Ordering::Less
                         } else {

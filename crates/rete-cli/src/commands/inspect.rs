@@ -786,6 +786,7 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
             (tag::TEXT, "text"),
             (tag::TEXT2, "text2"),
             (tag::VALUES, "values"),
+            (tag::TRIPLE_TERMS, "triple-terms"),
             (tag::SHAPES, "shapes"),
         ]
         .into_iter()
@@ -1088,7 +1089,7 @@ fn print_term_order(root: &rete_core::v06::Root06, version: u8) {
                 s.groups
                     .0
                     .iter()
-                    .map(u32::to_string)
+                    .map(u64::to_string)
                     .collect::<Vec<_>>()
                     .join(" ")
             );

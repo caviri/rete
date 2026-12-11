@@ -1607,7 +1607,7 @@ pub fn assemble_dataset_opts<M: IntoMetadata>(
     ticker.flush();
     let dict = db.build();
     crate::build_trace::lap(Phase::Dictionary);
-    progress::set_stat(Stat::Terms, dict.term_count().into());
+    progress::set_stat(Stat::Terms, dict.term_count());
 
     progress::begin(Phase::Encode, n, Unit::Statements);
     let mut default_triples = Vec::new();
@@ -1806,7 +1806,7 @@ where
     })?;
     let dict = db.build();
     crate::build_trace::lap(Phase::ParseDictionary);
-    progress::set_stat(Stat::Terms, dict.term_count().into());
+    progress::set_stat(Stat::Terms, dict.term_count());
 
     // Pass 2: encode each quad to an id-triple, bucketing named graphs.
     progress::begin(Phase::ParseEncode, None, Unit::None);
@@ -1975,7 +1975,7 @@ fn finish_assembly<M: IntoMetadata>(
     let dict_codec = crate::file::writer_dict_codec();
     progress::begin(Phase::DictionarySection, None, Unit::None);
     let dict_container = crate::file::encode_dict_container(&dict, dict_codec);
-    let term_count = dict.term_count() as u64;
+    let term_count = dict.term_count();
     let has_quoted_triples = dict.has_quoted_triples();
     let term_order = dict.order();
     drop(dict);

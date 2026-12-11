@@ -2411,7 +2411,7 @@ pub fn write_dataset_with_metadata_v05(
         .is_some_and(crate::text_index::TextIndexScope::covers_named_graphs);
     write_dataset_from_parts(
         &dict_container,
-        dict.term_count() as u64,
+        dict.term_count(),
         default_index,
         NamedPart::PerGraph(named),
         has_quads,
@@ -4393,6 +4393,8 @@ pub struct Rete {
     v06: Option<std::sync::Arc<crate::v06::open::V06File>>,
     /// The `0x08` typed physical literal & value zone-map accelerator (`P_VALUES`).
     typed_values: Option<std::sync::Arc<crate::typed_values::TypedValues>>,
+    /// 64-bit hybrid default-graph index reader when `Header06::id_widths != 0`.
+    pub(crate) index64: Option<std::sync::Arc<crate::id64::Index64>>,
 }
 
 impl Rete {
@@ -4504,6 +4506,7 @@ impl Rete {
             thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: None,
             typed_values: None,
+            index64: None,
         })
     }
 
@@ -5743,6 +5746,7 @@ impl Rete {
             thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: None,
             typed_values: None,
+            index64: None,
         })
     }
 
@@ -5767,6 +5771,11 @@ impl Rete {
             }
         }
         let index = std::sync::Arc::new(f.index(rc)?);
+        let index64 = if f.h.id_widths != 0 {
+            Some(std::sync::Arc::new(f.index64()?))
+        } else {
+            None
+        };
         dict.wire_derived(index.clone());
         let (pyramid, text_index, labels, schema) = v06_slots(&f);
         let named_graphs = match f.quad(rc) {
@@ -5793,6 +5802,7 @@ impl Rete {
             thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: Some(f),
             typed_values,
+            index64,
         };
         #[cfg(not(target_arch = "wasm32"))]
         if budget {
@@ -5825,6 +5835,11 @@ impl Rete {
     /// (`--typed-values`, `P_VALUES`), if present on this file.
     pub fn typed_values(&self) -> Option<&crate::typed_values::TypedValues> {
         self.typed_values.as_deref()
+    }
+
+    /// 64-bit hybrid default-graph index reader (`Some` iff `Header06::id_widths != 0`).
+    pub fn index64(&self) -> Option<&crate::id64::Index64> {
+        self.index64.as_deref()
     }
 
     /// Open via an **owned** [`RangeReader`] with lazy tile faulting (tiled
@@ -6023,6 +6038,7 @@ impl Rete {
             thread_bound_reads: std::sync::atomic::AtomicBool::new(false),
             v06: None,
             typed_values: None,
+            index64: None,
         };
         // A lazy open is the path for files too big to read whole, and the
         // one a long-lived session (relay, Python/R/Java clients, `rete serve`)
@@ -6049,6 +6065,7 @@ impl Rete {
     /// evaluating and turn it into an error.
     pub fn index_incomplete(&self) -> bool {
         self.index.load_incomplete()
+            || self.index64.as_ref().is_some_and(|i| i.load_incomplete())
             || self.dict.load_incomplete()
             || self.named_graphs.load_incomplete()
     }
@@ -6062,6 +6079,9 @@ impl Rete {
     /// evaluation simply retries the fetch.
     pub fn reset_load_failures(&self) {
         self.index.reset_load_failure();
+        if let Some(i64_idx) = &self.index64 {
+            i64_idx.reset_load_failure();
+        }
         self.dict.reset_load_failure();
         self.named_graphs.reset_load_failures();
     }
@@ -6329,6 +6349,9 @@ impl Rete {
     /// matching triples resolved back to terms. A bound term that is unknown to
     /// the dictionary yields no matches.
     pub fn query(&self, s: Option<&str>, p: Option<&str>, o: Option<&str>) -> Vec<TermTriple> {
+        if let Some(i64_idx) = &self.index64 {
+            return i64_idx.query_terms(&self.dict, s, p, o);
+        }
         self.query_with_provenance(s, p, o)
             .into_iter()
             .map(|m| m.terms)
@@ -6349,6 +6372,11 @@ impl Rete {
         p: Option<&str>,
         o: Option<&str>,
     ) -> Vec<TermTriple> {
+        if graph.is_none() {
+            if let Some(i64_idx) = &self.index64 {
+                return i64_idx.query_terms(&self.dict, s, p, o);
+            }
+        }
         let pattern = match self.resolve_query_pattern(s, p, o) {
             Some(pattern) => pattern,
             None => return Vec::new(),
@@ -6911,6 +6939,7 @@ fn v06_layout(f: &crate::v06::open::V06File) -> Vec<LayoutSegment> {
             crate::v06::kind::PYRAMID => "pyramid",
             crate::v06::kind::BLOB_DATA => "blob",
             crate::v06::kind::VALUES_DATA => "values",
+            crate::v06::kind::TRIPLE_TERMS_DATA => "triple-terms",
             _ => "directory",
         };
         out.push(seg(
@@ -11800,6 +11829,7 @@ mod tests {
     ///   RETE_DEBUG_FILE=<path.rete> RETE_DEBUG_P=<iri> RETE_DEBUG_O=<iri>
     #[cfg(unix)]
     #[test]
+    #[cfg(unix)]
     #[ignore = "operational tool, driven by RETE_DEBUG_* env vars"]
     fn debug_bound_po_routing() {
         struct FR(std::fs::File);

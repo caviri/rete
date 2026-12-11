@@ -922,7 +922,7 @@ fn encode_values_root(root: &ValuesRoot) -> Vec<u8> {
     for sec in &root.sections {
         write_uvarint(&mut out, u64::from(sec.term_count));
         for &g in &sec.groups.0 {
-            write_uvarint(&mut out, u64::from(g));
+            write_uvarint(&mut out, g);
         }
         write_uvarint(&mut out, u64::from(sec.n_pages));
         write_uvarint(&mut out, sec.leaves.len() as u64);
@@ -1010,7 +1010,7 @@ fn decode_values_root(bytes: &[u8]) -> Result<ValuesRoot, FileError> {
     for sec in &mut sections {
         sec.term_count = next_u32(&mut pos)?;
         for g in &mut sec.groups.0 {
-            *g = next_u32(&mut pos)?;
+            *g = next_uv(&mut pos)?;
         }
         sec.n_pages = next_u32(&mut pos)?;
         let n_leaves = usize::try_from(next_uv(&mut pos)?)
@@ -1096,9 +1096,9 @@ fn read_section_typed_terms(
         return Ok(Vec::new());
     }
     let n_typed = (g_end - g_start + 1) as usize;
-    let ri = (sec.restart_interval as usize).max(1);
+    let ri = u64::from(sec.restart_interval).max(1);
     let chunk_of = |local_1based: u32| -> usize {
-        let idx0 = (local_1based - 1) as usize;
+        let idx0 = u64::from(local_1based - 1);
         sec.chunks
             .partition_point(|(c, _)| c.first_run * ri <= idx0)
             .saturating_sub(1)
@@ -1340,7 +1340,8 @@ pub(crate) fn derive_for_v06(
     }
 
     // 3. Build Per-Predicate Value-Sorted Tiles & ValueZoneMaps from default graph.
-    let n_shared = parts.dict[0].term_count;
+    let n_shared = u32::try_from(parts.dict[0].term_count)
+        .map_err(|_| FileError::Container("typed values require u32 shared term count"))?;
     let g_shared_start = parts.dict[0].groups.text_end() + 1;
     let g_shared_end = parts.dict[0].groups.lit_end();
     let g_obj_start = parts.dict[2].groups.text_end() + 1;
@@ -1492,12 +1493,29 @@ pub(crate) fn derive_for_v06(
     let mut leaves_bytes = Vec::new();
     let mut leaves_max_raw = 0u64;
 
-    let mut sec_roots: [SectionPageRoot; 3] = std::array::from_fn(|si| SectionPageRoot {
-        term_count: parts.dict[si].term_count,
-        groups: parts.dict[si].groups,
-        n_pages: sec_page_clens[si].len() as u32,
-        leaves: Vec::new(),
-    });
+    let mut sec_roots: [SectionPageRoot; 3] = [
+        SectionPageRoot {
+            term_count: u32::try_from(parts.dict[0].term_count)
+                .map_err(|_| FileError::Container("typed values require u32 section term count"))?,
+            groups: parts.dict[0].groups,
+            n_pages: sec_page_clens[0].len() as u32,
+            leaves: Vec::new(),
+        },
+        SectionPageRoot {
+            term_count: u32::try_from(parts.dict[1].term_count)
+                .map_err(|_| FileError::Container("typed values require u32 section term count"))?,
+            groups: parts.dict[1].groups,
+            n_pages: sec_page_clens[1].len() as u32,
+            leaves: Vec::new(),
+        },
+        SectionPageRoot {
+            term_count: u32::try_from(parts.dict[2].term_count)
+                .map_err(|_| FileError::Container("typed values require u32 section term count"))?,
+            groups: parts.dict[2].groups,
+            n_pages: sec_page_clens[2].len() as u32,
+            leaves: Vec::new(),
+        },
+    ];
 
     // ~1024 page clens per leaf (~2–3 KiB raw).
     const CLENS_PER_LEAF: usize = 1024;
@@ -2247,13 +2265,14 @@ impl TypedValues {
 
 #[inline]
 fn group_of_local(g: &GroupCounts, local_1based: u32) -> u8 {
-    if local_1based <= g.0[G_BLANK as usize] {
+    let loc64 = u64::from(local_1based);
+    if loc64 <= g.0[G_BLANK as usize] {
         G_BLANK
-    } else if local_1based <= g.lit_start() {
+    } else if loc64 <= g.lit_start_u64() {
         G_IRI
-    } else if local_1based <= g.text_end() {
+    } else if loc64 <= g.text_end_u64() {
         G_TEXT
-    } else if local_1based <= g.lit_end() {
+    } else if loc64 <= g.lit_end_u64() {
         G_TYPED
     } else {
         G_TRIPLE

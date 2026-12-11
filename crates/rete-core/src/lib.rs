@@ -67,6 +67,8 @@ pub mod guard;
 pub mod header;
 pub mod hll;
 #[doc(hidden)]
+pub mod id64;
+#[doc(hidden)]
 pub mod index;
 
 mod fastre;
@@ -120,6 +122,8 @@ mod text_index2_spill;
 mod text_index_spill;
 #[doc(hidden)]
 pub mod tiling;
+#[doc(hidden)]
+pub mod triple_terms;
 #[doc(hidden)]
 pub mod triples;
 /// Typed physical literal storage (`TypedVal`, `DatatypeTable`) and per-predicate `ValueZoneMap`s.

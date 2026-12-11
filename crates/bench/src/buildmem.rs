@@ -126,12 +126,7 @@ pub fn run(path: &str, phases: Phases) -> Result<()> {
     let dataset_card = if phases.card {
         mem::reset_peak();
         let t = Instant::now();
-        let c = card::derive_card(
-            &quads,
-            dict.term_count() as u64,
-            0,
-            card::CardInput::default(),
-        );
+        let c = card::derive_card(&quads, dict.term_count(), 0, card::CardInput::default());
         row(
             &format!("derive card ({} starters)", c.queries.len()),
             mem::live(),

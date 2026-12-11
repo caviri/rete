@@ -235,8 +235,8 @@ pub(crate) struct MergePart {
     pub next_o: Option<String>,
     pub ranks: [u32; 3],
     pub has_quoted: bool,
-    pub shared_groups: Vec<u32>,
-    pub objonly_groups: Vec<u32>,
+    pub shared_groups: Vec<u64>,
+    pub objonly_groups: Vec<u64>,
     /// shared, subject-only, object-only
     pub sections: Vec<RawSnap>,
     /// per chunk, per segment
@@ -283,8 +283,8 @@ pub(crate) struct MergedSnap {
     pub n_shared: u32,
     pub pred_ids: Vec<Option<u32>>,
     pub label_preds: Vec<(u32, u8)>,
-    pub shared_groups: Vec<u32>,
-    pub objonly_groups: Vec<u32>,
+    pub shared_groups: Vec<u64>,
+    pub objonly_groups: Vec<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

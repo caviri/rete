@@ -52,6 +52,11 @@ pub(crate) struct WriteArgs {
     /// FSST symbol compression across 4–64 KiB dictionary micro-chunks).
     #[arg(long = "dict-codec", value_name = "CODEC", value_enum)]
     pub dict_codec: Option<DictCodecArg>,
+    /// Omit redundant Group 4 (`<<s p o>>`) dictionary chunk strings (`clen = 0`,
+    /// bumping the file format version to `0x09`) and reconstruct triple-term
+    /// strings recursively from the structured `triple-terms` section on demand.
+    #[arg(long = "elide-triple-term-strings")]
+    pub elide_triple_term_strings: bool,
 }
 
 impl WriteArgs {
@@ -77,5 +82,6 @@ impl WriteArgs {
                 DictCodecArg::Fsst => write_opts::DictCodec::Fsst,
             });
         }
+        write_opts::set_elide_triple_term_strings(self.elide_triple_term_strings);
     }
 }

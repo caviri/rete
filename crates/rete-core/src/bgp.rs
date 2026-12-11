@@ -63,7 +63,7 @@ pub type Binding = BTreeMap<String, String>;
 #[derive(Clone, Copy)]
 enum SlotTerm {
     Var(usize),
-    Node(u32),
+    Node(u64),
     Pred(u32),
 }
 
@@ -89,7 +89,7 @@ fn lower(patterns: &[TriplePattern], ctx: &Ctx) -> Option<Vec<(SlotTerm, SlotTer
     let node = |t: &PatternTerm| -> Option<SlotTerm> {
         match t {
             PatternTerm::Var(v) => ctx.slots.slot(v).map(SlotTerm::Var),
-            PatternTerm::Const(c) => dict.node_of_term(c).map(SlotTerm::Node),
+            PatternTerm::Const(c) => dict.term_to_node_u64(c).map(SlotTerm::Node),
         }
     };
     let pred = |t: &PatternTerm| -> Option<SlotTerm> {
@@ -180,6 +180,11 @@ fn prefix_too_big(prefix_rows: f64) -> bool {
 /// Evaluate a BGP to slot rows against a specific graph `index` (joins run on
 /// integer ids; the shared dictionary comes from `ctx`).
 pub(crate) fn eval_bgp_rows(ctx: &Ctx, index: &GraphIndex, patterns: &[TriplePattern]) -> Vec<Row> {
+    if let Some(idx64) = ctx.rete.index64() {
+        if std::ptr::eq(index, ctx.rete.default_index()) {
+            return crate::id64::eval_bgp64_rows(ctx, idx64, patterns);
+        }
+    }
     eval_bgp_rows_holding(ctx, index, patterns, None).0
 }
 
@@ -740,7 +745,7 @@ impl CorrelatedProbe {
         patterns: &[TriplePattern],
         seed: &[bool],
     ) -> Option<Self> {
-        if patterns.is_empty() {
+        if patterns.is_empty() || ctx.rete.index64().is_some() {
             return None;
         }
         let mut slots: Vec<usize> = Vec::new();
@@ -1199,7 +1204,7 @@ pub(crate) fn prefetch_subject_probes(
     let mut pats: Vec<Pattern> = Vec::new();
     for &sid in subject_ids {
         let mut base = ctx.slots.empty_row();
-        base[slot] = Some(Val::Id(dict.subject_node(sid) as i64));
+        base[slot] = Some(Val::Id(dict.subject_id_to_node_u64(sid as u64) as i64));
         for t in &lowered {
             if !matches!(t.0, SlotTerm::Var(i) if i == slot) {
                 continue;
@@ -1342,9 +1347,9 @@ fn triple_row(
         return None;
     }
     let dict = ctx.rete.dictionary();
-    let s_val = dict.subject_node(s_id) as i64;
+    let s_val = dict.subject_id_to_node_u64(s_id as u64) as i64;
     let p_val = pred_val(ctx, &t.1, p_id);
-    let o_val = dict.object_node(o_id) as i64;
+    let o_val = dict.object_id_to_node_u64(o_id as u64) as i64;
     let mut row = ctx.slots.empty_row();
     for (term, val) in [(&t.0, s_val), (&t.1, p_val), (&t.2, o_val)] {
         if let SlotTerm::Var(i) = term {
@@ -1689,7 +1694,7 @@ pub(crate) fn quad_scan_rows<'q>(
     }
     Some(Box::new(scan.filter_map(move |(g, triple)| {
         let mut row = triple_row(ctx, &t, triple)?;
-        row[gslot] = Some(Val::Id(dict.subject_node(g) as i64));
+        row[gslot] = Some(Val::Id(dict.subject_id_to_node_u64(g as u64) as i64));
         Some(row)
     })))
 }
@@ -2162,6 +2167,13 @@ fn selectivity_plan_seeded(
 /// tests non-emptiness (still benefiting from the lazy per-pattern scan). Used
 /// by `ASK`.
 pub(crate) fn bgp_exists(ctx: &Ctx, index: &GraphIndex, patterns: &[TriplePattern]) -> bool {
+    if let Some(idx64) = ctx.rete.index64() {
+        if std::ptr::eq(index, ctx.rete.default_index()) {
+            return crate::id64::eval_bgp64_iter(ctx, idx64, patterns)
+                .next()
+                .is_some();
+        }
+    }
     let dict = ctx.rete.dictionary();
     let Some(lowered) = lower(patterns, ctx) else {
         return false;
@@ -2347,6 +2359,11 @@ impl<'q> BgpSolutions<'q> {
     }
 
     pub(crate) fn new(ctx: &'q Ctx<'q>, index: &'q GraphIndex, patterns: &[TriplePattern]) -> Self {
+        if let Some(idx64) = ctx.rete.index64() {
+            if std::ptr::eq(index, ctx.rete.default_index()) {
+                return Self::passthrough(crate::id64::eval_bgp64_iter(ctx, idx64, patterns));
+            }
+        }
         // An empty BGP has exactly one (empty) solution.
         if patterns.is_empty() {
             return BgpSolutions {
@@ -3274,11 +3291,17 @@ impl Iterator for ShapeStar<'_> {
 fn probe_subject(ctx: &Ctx, t: &SlotTerm, base: &Row) -> Option<Option<u32>> {
     let dict = ctx.rete.dictionary();
     match t {
-        SlotTerm::Node(n) => dict.node_as_subject_id(*n).map(Some),
+        SlotTerm::Node(n) => dict
+            .node_as_subject_id_u64(*n)
+            .and_then(|s| u32::try_from(s).ok())
+            .map(Some),
         SlotTerm::Pred(_) => None,
         SlotTerm::Var(i) => match &base[*i] {
             None => Some(None),
-            Some(Val::Id(v)) if *v >= 0 => dict.node_as_subject_id(*v as u32).map(Some),
+            Some(Val::Id(v)) if *v >= 0 => dict
+                .node_as_subject_id_u64(*v as u64)
+                .and_then(|s| u32::try_from(s).ok())
+                .map(Some),
             // A predicate-tagged or computed value can never be a subject.
             Some(_) => None,
         },
@@ -3289,11 +3312,17 @@ fn probe_subject(ctx: &Ctx, t: &SlotTerm, base: &Row) -> Option<Option<u32>> {
 fn probe_object(ctx: &Ctx, t: &SlotTerm, base: &Row) -> Option<Option<u32>> {
     let dict = ctx.rete.dictionary();
     match t {
-        SlotTerm::Node(n) => dict.node_as_object_id(*n).map(Some),
+        SlotTerm::Node(n) => dict
+            .node_as_object_id_u64(*n)
+            .and_then(|o| u32::try_from(o).ok())
+            .map(Some),
         SlotTerm::Pred(_) => None,
         SlotTerm::Var(i) => match &base[*i] {
             None => Some(None),
-            Some(Val::Id(v)) if *v >= 0 => dict.node_as_object_id(*v as u32).map(Some),
+            Some(Val::Id(v)) if *v >= 0 => dict
+                .node_as_object_id_u64(*v as u64)
+                .and_then(|o| u32::try_from(o).ok())
+                .map(Some),
             Some(_) => None,
         },
     }
@@ -3301,18 +3330,15 @@ fn probe_object(ctx: &Ctx, t: &SlotTerm, base: &Row) -> Option<Option<u32>> {
 
 /// Index-scan constant for a predicate position (see [`probe_subject`]).
 fn probe_predicate(ctx: &Ctx, t: &SlotTerm, base: &Row) -> Option<Option<u32>> {
-    let dict = ctx.rete.dictionary();
     match t {
         SlotTerm::Pred(p) => Some(Some(*p)),
         SlotTerm::Node(_) => None,
         SlotTerm::Var(i) => match &base[*i] {
             None => Some(None),
-            Some(Val::Id(v)) if *v < 0 => Some(Some((-v - 1) as u32)),
-            // Canonicalized to a node id — the term may still be a predicate.
             Some(Val::Id(v)) => ctx
                 .resolver
-                .term(*v)
-                .and_then(|t| dict.predicate_id(&t))
+                .predicate_id_of_tag(*v)
+                .and_then(|p| u32::try_from(p).ok())
                 .map(Some),
             Some(Val::Str(_)) => None,
         },
@@ -3341,9 +3367,9 @@ fn probe_rows<'q>(
     Box::new(
         canon_ahead(ctx, &t, index.scan_iter((sid, pid, oid))).filter_map(
             move |(s_id, p_id, o_id)| {
-                let s_val = dict.subject_node(s_id) as i64;
+                let s_val = dict.subject_id_to_node_u64(s_id as u64) as i64;
                 let p_val = pred_val(ctx, &t.1, p_id);
-                let o_val = dict.object_node(o_id) as i64;
+                let o_val = dict.object_id_to_node_u64(o_id as u64) as i64;
                 let mut row = base.clone();
                 for (term, val) in [(&t.0, s_val), (&t.1, p_val), (&t.2, o_val)] {
                     if let SlotTerm::Var(i) = term {
@@ -3551,7 +3577,10 @@ fn hash_join(
 // the dictionary), which empties the whole BGP. Inner `None` = "wildcard".
 fn const_subject(t: &SlotTerm, d: &crate::Dictionary) -> Option<Option<u32>> {
     match t {
-        SlotTerm::Node(n) => d.node_as_subject_id(*n).map(Some),
+        SlotTerm::Node(n) => d
+            .node_as_subject_id_u64(*n)
+            .and_then(|s| u32::try_from(s).ok())
+            .map(Some),
         SlotTerm::Pred(_) => None, // a predicate term can't be a subject
         SlotTerm::Var(_) => Some(None),
     }
@@ -3559,7 +3588,10 @@ fn const_subject(t: &SlotTerm, d: &crate::Dictionary) -> Option<Option<u32>> {
 
 fn const_object(t: &SlotTerm, d: &crate::Dictionary) -> Option<Option<u32>> {
     match t {
-        SlotTerm::Node(n) => d.node_as_object_id(*n).map(Some),
+        SlotTerm::Node(n) => d
+            .node_as_object_id_u64(*n)
+            .and_then(|o| u32::try_from(o).ok())
+            .map(Some),
         SlotTerm::Pred(_) => None,
         SlotTerm::Var(_) => Some(None),
     }
@@ -3936,7 +3968,7 @@ mod tests {
         let mut checked = 0;
         for perm in fi.perms().iter() {
             let si = perm.section_index();
-            for a in (0..dict.term_count() + 2).step_by(97) {
+            for a in (0..dict.term_count() as u32 + 2).step_by(97) {
                 assert_eq!(
                     fi.tile_span(si, Some(a)),
                     li.tile_span(si, Some(a)),

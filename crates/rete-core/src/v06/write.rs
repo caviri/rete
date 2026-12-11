@@ -99,6 +99,15 @@ pub struct WriteOpts {
     /// (`--typed-values`, [`crate::typed_values`]; off by default so default
     /// `0x08` builds stay byte-identical).
     pub typed_values: bool,
+    /// Automatically emit structured `(s_node, p_id, o_node)` triple-term data
+    /// (`kind::TRIPLE_TERMS_DATA = 29`, `tag::TRIPLE_TERMS = 13`,
+    /// `P_TRIPLE_TERMS = 1 << 11`) on `0x08`+ files that contain Group 4
+    /// (`G_TRIPLE`) terms. On by default.
+    pub structured_triple_terms: bool,
+    /// Omit redundant Group 4 (`G_TRIPLE`) dictionary chunk bodies (`clen = 0`),
+    /// bumping the file format generation to `0x09` (`VERSION_09`) and
+    /// reconstructing `<<s p o>>` recursively on demand. Off by default.
+    pub elide_triple_term_strings: bool,
 }
 
 impl WriteOpts {
@@ -144,10 +153,26 @@ impl WriteOpts {
         self.typed_values = on;
         self
     }
+
+    /// Enable or disable writing the structured `triple-terms` section (`0x08`+).
+    pub fn with_structured_triple_terms(mut self, enabled: bool) -> Self {
+        self.structured_triple_terms = enabled;
+        self
+    }
+
+    /// Enable or disable Group 4 dictionary string elision (`0x09` mode).
+    pub fn with_elide_triple_term_strings(mut self, elide: bool) -> Self {
+        self.elide_triple_term_strings = elide;
+        if elide {
+            self.structured_triple_terms = true;
+        }
+        self
+    }
 }
 
 impl Default for WriteOpts {
     fn default() -> Self {
+        let elide_tt = crate::write_opts::elide_triple_term_strings();
         WriteOpts {
             internal_codec: crate::file::writer_codec(),
             quad: QuadClustering::from_env(),
@@ -158,6 +183,8 @@ impl Default for WriteOpts {
             shapes: crate::write_opts::shapes(),
             spill_dir: None,
             typed_values: crate::write_opts::typed_values(),
+            structured_triple_terms: true,
+            elide_triple_term_strings: elide_tt,
         }
     }
 }
@@ -445,6 +472,22 @@ fn layout_data(
             });
         }
     }
+    // Structured `(SubjectId, PredicateId, ObjectId)` triple-terms section (`0x08`+).
+    if let Some(tt) = parts.triple_terms_data {
+        if tt.len > 0 {
+            secs.push(DataSec {
+                kind: kind::TRIPLE_TERMS_DATA,
+                segs: vec![Seg {
+                    input: tt.offset,
+                    len: tt.len,
+                    raw: true,
+                }],
+                measure: None,
+                known_max: parts.triple_terms_max_block,
+                inline: None,
+            });
+        }
+    }
     if let Some(sh) = &parts.shape {
         if sh.data.len > 0 {
             secs.push(DataSec {
@@ -582,6 +625,9 @@ fn build_front(
     }
     if let Some(vp) = &parts.values {
         f.units.push((tag::VALUES, vp.unit_root.clone()));
+    }
+    if let Some(tt_root) = &parts.triple_terms_root {
+        f.units.push((tag::TRIPLE_TERMS, tt_root.clone()));
     }
     // Index.
     let mut proots = Vec::new();
@@ -928,10 +974,7 @@ pub fn assemble_with<W: Write + Seek>(
         ));
     }
     if parts.order == crate::term_order::TermOrder::Sparql
-        && parts
-            .dict
-            .iter()
-            .any(|d| d.groups.total() != d.term_count as u64)
+        && parts.dict.iter().any(|d| d.groups.total() != d.term_count)
     {
         return Err(FileError::Container(
             "0x08 dictionary term groups do not add up to the term count",
@@ -952,6 +995,47 @@ pub fn assemble_with<W: Write + Seek>(
         {
             let layered = super::neworders::Layered::new(input, &extras);
             return assemble_with(&derived, &layered, out, opts.clone(), hooks);
+        }
+    }
+    // Structured `(s_node, p_id, o_node)` triple-terms section (`0x08`+) and
+    // optional `0x09` Group 4 dictionary chunk string elision. Runs before
+    // `derived::detect_and_derive` so all `G_IRI` subject-only chunks are still
+    // stored verbatim when resolving inner triple-term components.
+    if opts.version >= VERSION
+        && crate::triple_terms::needed(
+            parts,
+            opts.structured_triple_terms,
+            opts.elide_triple_term_strings,
+        )
+    {
+        if let Some((tt_parts, extras, did_elide, _)) = crate::triple_terms::build_for_parts(
+            parts,
+            input,
+            opts.internal_codec,
+            opts.elide_triple_term_strings,
+            &opts.spill(),
+        )? {
+            let mut next_opts = opts
+                .with_structured_triple_terms(false)
+                .with_elide_triple_term_strings(false);
+            if did_elide && next_opts.version < super::VERSION_09 {
+                next_opts.version = super::VERSION_09;
+            }
+            let layered = super::neworders::Layered::new(input, &extras);
+            return assemble_with(&tt_parts, &layered, out, next_opts, hooks);
+        }
+    }
+    if let Some(unit) = &parts.triple_terms_root {
+        let root = crate::triple_terms::TripleTermsRoot::decode(unit)?;
+        if root.has_any_elided() {
+            if opts.version < VERSION {
+                return Err(FileError::Container(
+                    "elided triple-term dictionary chunks require format 0x09",
+                ));
+            }
+            if opts.version < super::VERSION_09 {
+                opts.version = super::VERSION_09;
+            }
         }
     }
     // Derived IRI families: find the subject-only chunks whose terms the index
@@ -1017,12 +1101,20 @@ pub fn assemble_with<W: Write + Seek>(
             "0x06 stores at most 255 pyramid levels",
         ));
     }
-    // Ids are dense and 1-based, so no position holds an id above the term
-    // count (graphs: the graph count). Checked, never truncated.
+    // Per-role 1-based maximum IDs (`[subjects, objects, predicates, graphs]`):
+    // subjects run `1..=S+Su`, objects run `1..=S+Oo`, predicates run `1..=P`,
+    // and graphs run `1..=graph_count`. Using exact per-role ceilings avoids
+    // falsely rejecting graphs whose total term count `S + Su + Oo + P > 2^32`
+    // while every individual role fits in `u32`, and stamps hybrid `u64` width
+    // bits in header byte 77 whenever any role genuinely exceeds `u32::MAX`.
     let id_widths = super::id_widths_for([
-        parts.term_count,
-        parts.term_count,
-        parts.term_count,
+        parts.dict[0]
+            .term_count
+            .saturating_add(parts.dict[1].term_count),
+        parts.dict[0]
+            .term_count
+            .saturating_add(parts.dict[2].term_count),
+        parts.dict[3].term_count,
         parts.quad.as_ref().map_or(0, |q| q.graph_count),
     ])?;
     // `0x07` is order-major, always: its graph-leading order is one, and the
@@ -1075,6 +1167,7 @@ pub fn assemble_with<W: Write + Seek>(
             (parts.shape.is_some() || !kind::is_v09_only(k))
                 && (parts.values.is_some()
                     || !matches!(k, kind::VALUES_LEAVES | kind::VALUES_DATA))
+                && (parts.triple_terms_data.is_some() || k != kind::TRIPLE_TERMS_DATA)
         })
         .count();
     let root_len_of = |front: &Front| {
@@ -1461,6 +1554,9 @@ fn presence_of(p: &Parts) -> u16 {
     }
     if p.values.is_some() {
         x |= P_VALUES;
+    }
+    if p.triple_terms_root.is_some() && p.triple_terms_data.is_some_and(|r| r.len > 0) {
+        x |= P_TRIPLE_TERMS;
     }
     if p.shape.is_some() {
         x |= P_SHAPES;

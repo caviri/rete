@@ -82,13 +82,14 @@ fn walk(body: &[u8], f: &mut dyn FnMut(usize, &[u8])) -> Option<()> {
 }
 
 /// How many terms chunk `ci` of a section holds.
-pub(crate) fn chunk_terms(chunks: &[(ChunkEnt, u64)], ci: usize, ri: usize, tc: u32) -> usize {
+pub(crate) fn chunk_terms(chunks: &[(ChunkEnt, u64)], ci: usize, ri: usize, tc: u64) -> usize {
+    let ri = ri as u64;
     let first = chunks[ci].0.first_run.saturating_mul(ri);
     let end = match chunks.get(ci + 1) {
-        Some(n) => n.0.first_run.saturating_mul(ri).min(tc as usize),
-        None => tc as usize,
+        Some(n) => n.0.first_run.saturating_mul(ri).min(tc),
+        None => tc,
     };
-    end.saturating_sub(first)
+    end.saturating_sub(first) as usize
 }
 
 /// Where the rows of one input predicate are read from.
@@ -113,11 +114,12 @@ struct Column {
 
 impl Column {
     fn new(order: Order, pred: u32, tiles: &[(TileEnt, u64)]) -> Self {
+        let pred64 = pred as u64;
         let tiles = tiles
             .iter()
             .enumerate()
             .filter(|(_, (t, _))| match order {
-                Order::Pso => t.min_a <= pred && pred <= t.max_a,
+                Order::Pso => t.min_a <= pred64 && pred64 <= t.max_a,
                 Order::Spo => true,
             })
             .map(|(i, _)| i)
@@ -133,6 +135,7 @@ impl Column {
 
     /// Can the tile be skipped because every subject in it is below `lo`?
     fn below(&self, t: &TileEnt, lo: u32) -> bool {
+        let lo = lo as u64;
         match self.order {
             Order::Pso => t.syn.1 != 0 && t.syn.1 < lo,
             Order::Spo => t.max_a < lo,
@@ -221,24 +224,25 @@ fn object_texts(
     // (section, chunk) -> the wanted `(position in ids, index in chunk)`.
     let mut groups: Vec<Group> = Vec::new();
     for (pos, &id) in ids.iter().enumerate() {
-        let (si, local) = if id <= d.dict[0].term_count {
-            (0usize, id)
+        let id64 = id as u64;
+        let (si, local) = if id64 <= d.dict[0].term_count {
+            (0usize, id64)
         } else {
-            (2usize, id - d.dict[0].term_count)
+            (2usize, id64 - d.dict[0].term_count)
         };
         let sec = &d.dict[si];
         if local == 0 || local > sec.term_count || sec.restart_interval == 0 {
             continue;
         }
-        let ri = sec.restart_interval as usize;
+        let ri = sec.restart_interval as u64;
         let ci = sec
             .chunks
-            .partition_point(|c| c.0.first_run * ri < local as usize)
+            .partition_point(|c| c.0.first_run.saturating_mul(ri) < local)
             .saturating_sub(1);
-        let Some(c) = sec.chunks.get(ci) else {
+        let Some(c) = sec.chunks.get(ci).filter(|c| c.0.clen > 0) else {
             continue;
         };
-        let idx = (local as usize - 1).saturating_sub(c.0.first_run * ri);
+        let idx = (local - 1).saturating_sub(c.0.first_run.saturating_mul(ri)) as usize;
         match groups.last_mut() {
             Some(g) if g.0 == si && g.1 == ci => g.2.push((pos, idx)),
             _ => groups.push((si, ci, vec![(pos, idx)])),
@@ -361,7 +365,7 @@ impl<'a> Deriver<'a> {
             input,
             fam,
             source,
-            shared: parts.dict[0].term_count,
+            shared: u32::try_from(parts.dict[0].term_count).unwrap_or(u32::MAX),
         }))
     }
 
@@ -381,7 +385,7 @@ impl<'a> Deriver<'a> {
         let spans: Vec<(u32, usize)> = cis
             .iter()
             .map(|&ci| {
-                let first = sec.chunks[ci].0.first_run.saturating_mul(ri);
+                let first = sec.chunks[ci].0.first_run.saturating_mul(ri as u64);
                 (
                     self.shared.saturating_add(first as u32 + 1),
                     chunk_terms(&sec.chunks, ci, ri, sec.term_count),
@@ -474,7 +478,18 @@ impl<'a> Deriver<'a> {
 /// Does the assembler have derivation work for `parts`? Only a file whose
 /// subject-only dictionary is stored, and not derived yet.
 pub(crate) fn needed(parts: &Parts) -> bool {
-    parts.derived.is_empty() && parts.dict[SECTION].chunks.iter().any(|(c, _)| c.clen > 0)
+    let fits_u32 = parts.dict[0]
+        .term_count
+        .saturating_add(parts.dict[1].term_count)
+        <= u32::MAX as u64
+        && parts.dict[0]
+            .term_count
+            .saturating_add(parts.dict[2].term_count)
+            <= u32::MAX as u64
+        && parts.dict[3].term_count <= u32::MAX as u64;
+    fits_u32
+        && parts.derived.is_empty()
+        && parts.dict[SECTION].chunks.iter().any(|(c, _)| c.clen > 0)
 }
 
 // ---------------------------------------------------------------------------
@@ -608,7 +623,7 @@ fn section_terms(
     }
     let chunk_of = |local: usize| {
         sec.chunks
-            .partition_point(|c| c.0.first_run * ri < local)
+            .partition_point(|c| c.0.first_run.saturating_mul(ri as u64) < local as u64)
             .saturating_sub(1)
     };
     let (c0, c1) = (chunk_of(first), chunk_of(first + n - 1));
@@ -628,7 +643,7 @@ fn section_terms(
             None => return Ok(None),
         }
     }
-    let base = sec.chunks[c0].0.first_run * ri;
+    let base = (sec.chunks[c0].0.first_run * ri as u64) as usize;
     let at = first - 1 - base;
     Ok(all.get(at..at + n).map(<[Vec<u8>]>::to_vec))
 }
@@ -652,8 +667,8 @@ fn sample_rows(
             .iter()
             .enumerate()
             .filter(|(_, (t, _))| match order {
-                Order::Spo => t.min_a <= hi && t.max_a >= lo,
-                Order::Pso => t.syn.0 <= hi && t.syn.1 >= lo,
+                Order::Spo => t.min_a <= hi as u64 && t.max_a >= lo as u64,
+                Order::Pso => t.syn.0 <= hi as u64 && t.syn.1 >= lo as u64,
             })
             .map(|(i, _)| i)
             .collect();
@@ -828,7 +843,7 @@ fn discover(
         }
     };
     let n = sec.term_count as usize;
-    let shared = parts.dict[0].term_count;
+    let shared = parts.dict[0].term_count as u32;
     // The windows: a golden-ratio sequence over the section's ids.
     let k = WINDOW_TERMS.min(n);
     let mut starts: Vec<usize> = Vec::new();
@@ -996,7 +1011,9 @@ pub(crate) fn detect_and_derive(
         };
         let sec = &parts.dict[SECTION];
         let ri = sec.restart_interval as usize;
-        let todo: Vec<usize> = (0..sec.chunks.len()).filter(|&ci| !claimed[ci]).collect();
+        let todo: Vec<usize> = (0..sec.chunks.len())
+            .filter(|&ci| !claimed[ci] && sec.chunks[ci].0.clen > 0)
+            .collect();
         let mut won: Vec<usize> = Vec::new();
         for batch in todo.chunks(BATCH_CHUNKS) {
             let derived = d.terms(batch)?;

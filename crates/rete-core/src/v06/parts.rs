@@ -13,7 +13,7 @@ use crate::term_order::{GroupCounts, TermOrder};
 #[derive(Debug, Clone, Default)]
 pub struct DictPart {
     /// Terms in the section.
-    pub term_count: u32,
+    pub term_count: u64,
     /// Restart interval.
     pub restart_interval: u32,
     /// Chunks, each with the absolute input offset of its stored bytes.
@@ -151,6 +151,13 @@ pub struct Parts {
     pub derived: Vec<crate::derived::Family>,
     /// Typed physical literal pages and value zone maps (`0x08`, `P_VALUES`).
     pub values: Option<crate::typed_values::ValuesPart>,
+    /// Structured `(SubjectId, PredicateId, ObjectId)` triple-terms unit root
+    /// (`tag::TRIPLE_TERMS = 13`), when present.
+    pub triple_terms_root: Option<Vec<u8>>,
+    /// Input range of `kind::TRIPLE_TERMS_DATA` (`29`), when present.
+    pub triple_terms_data: Option<ByteRange>,
+    /// Largest uncompressed block of `TRIPLE_TERMS_DATA`.
+    pub triple_terms_max_block: u64,
     /// The `0x09` shape-columnar subject order, when present.
     pub shape: Option<ShapePart>,
     /// Transient `0x05` staging flag: derive `ShapeOrder` from `SPO`, then
@@ -357,7 +364,7 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
             .map(|e| {
                 (
                     ChunkEnt {
-                        first_run: e.first_run,
+                        first_run: e.first_run as u64,
                         key: e.key,
                         clen: e.end - e.start,
                     },
@@ -367,7 +374,7 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
             .collect();
         let (max_raw, groups) = rekey(r, h.dict_codec, &mut chunks, p.order)?;
         p.dict[si] = DictPart {
-            term_count: meta.term_count,
+            term_count: meta.term_count as u64,
             restart_interval: meta.restart_interval,
             chunks,
             max_raw,
@@ -416,10 +423,10 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
             };
             tiles.push((
                 TileEnt {
-                    min_a: e.min_a,
-                    max_a: e.max_a,
+                    min_a: e.min_a as u64,
+                    max_a: e.max_a as u64,
                     clen: range.len,
-                    syn,
+                    syn: (syn.0 as u64, syn.1 as u64, syn.2 as u64, syn.3 as u64),
                 },
                 range.offset,
             ));
@@ -709,6 +716,9 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
             data_max_raw: max_block(kind::VALUES_DATA),
         });
     }
+    p.triple_terms_root = root.unit(tag::TRIPLE_TERMS).map(<[u8]>::to_vec);
+    p.triple_terms_data = range(kind::TRIPLE_TERMS_DATA)?;
+    p.triple_terms_max_block = max_block(kind::TRIPLE_TERMS_DATA);
     if let Some(unit) = root.unit(tag::SHAPES) {
         p.shape = Some(ShapePart {
             unit: unit.to_vec(),

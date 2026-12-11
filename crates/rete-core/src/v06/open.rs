@@ -233,6 +233,35 @@ impl V06File {
             .map_err(|_| FileError::Container("0x08 derived-IRI root is malformed"))
     }
 
+    /// The structured `(SubjectId, PredicateId, ObjectId)` triple-terms reader
+    /// (`tag::TRIPLE_TERMS = 13`, `kind::TRIPLE_TERMS_DATA = 29`), checked
+    /// against `P_TRIPLE_TERMS` (`1 << 11`) and the container format version.
+    pub fn triple_terms(&self) -> Result<Option<Arc<crate::triple_terms::TripleTerms>>, FileError> {
+        let flagged = self.h.has(P_TRIPLE_TERMS);
+        let unit = self.root.unit(tag::TRIPLE_TERMS);
+        let data = self.section(kind::TRIPLE_TERMS_DATA);
+        match (flagged, unit, data) {
+            (false, None, None) => Ok(None),
+            (true, Some(u), Some(r)) if self.h.version >= VERSION => {
+                let tt = crate::triple_terms::TripleTerms::open(
+                    u,
+                    r,
+                    self.reader.clone(),
+                    self.h.internal_codec,
+                )?;
+                if tt.root().has_any_elided() && self.h.version < VERSION_09 {
+                    return Err(FileError::Container(
+                        "elided triple-term dictionary chunks require format 0x09",
+                    ));
+                }
+                Ok(Some(Arc::new(tt)))
+            }
+            _ => Err(FileError::Container(
+                "inconsistent triple-terms presence, root unit, or data section",
+            )),
+        }
+    }
+
     /// The four dictionary sections, two-level, chunks faulted on demand.
     /// `want[si] == false` leaves that section empty (a search-only open).
     pub fn dictionary(&self, want: [bool; 4]) -> Result<Dictionary, FileError> {
@@ -244,6 +273,7 @@ impl V06File {
         let order = term_order(self.h.version);
         let fams = self.derived_families(roots[derived::SECTION].n_chunks)?;
         let elided = derived::elided_runs(&fams);
+        let tt = self.triple_terms()?;
         let leaves_base = self.section(kind::DICT_LEAVES).map_or(0, |r| r.offset);
         let data_base = self.section(kind::DICT_DATA).map_or(0, |r| r.offset);
         let cache = crate::chunk_cache::ChunkCache::unlimited_arc();
@@ -263,14 +293,16 @@ impl V06File {
         let mut dirs: Vec<Option<Arc<LeafedChunks>>> = Vec::with_capacity(4);
         let mut sections = Vec::with_capacity(4);
         for (si, s) in roots.iter().enumerate() {
+            let count = if want[si] { s.term_count } else { 0 };
             let meta = SectionMeta {
-                term_count: if want[si] { s.term_count } else { 0 },
+                term_count: u32::try_from(count).unwrap_or(u32::MAX),
                 restart_interval: s.restart_interval.max(1),
                 restart_offsets: Vec::new(),
             };
             if !want[si] {
                 sections.push(
                     ChunkedSection::from_parts(meta, Vec::new(), None, cache.clone(), si as u8)
+                        .with_term_count_u64(0)
                         .with_order(order),
                 );
                 dirs.push(None);
@@ -310,13 +342,26 @@ impl V06File {
             });
             let mut section =
                 ChunkedSection::leafed(meta, dir.clone(), loader, cache.clone(), si as u8)
+                    .with_term_count_u64(count)
                     .with_bulk_loader(bulk)
                     .with_order(order);
             if order == crate::term_order::TermOrder::Sparql {
                 section = section.with_groups(s.groups);
             }
-            if si == derived::SECTION {
-                section = section.with_elided(elided.clone());
+            let mut sec_elided: Vec<(usize, usize)> = if si == derived::SECTION {
+                elided.clone()
+            } else {
+                Vec::new()
+            };
+            if let Some(t) = &tt {
+                let tt_runs = t.elided_runs(si);
+                if !tt_runs.is_empty() {
+                    sec_elided.extend_from_slice(tt_runs);
+                    sec_elided.sort_unstable_by_key(|r| r.0);
+                }
+            }
+            if !sec_elided.is_empty() {
+                section = section.with_elided(sec_elided);
             }
             sections.push(section);
             dirs.push(Some(dir));
@@ -362,6 +407,9 @@ impl V06File {
         dict.set_has_quoted_triples(self.h.flags & F_QUOTED != 0);
         if want[derived::SECTION] {
             dict = dict.with_derived(fams);
+        }
+        if let Some(tt) = tt {
+            dict = dict.with_triple_terms(tt);
         }
         Ok(dict)
     }
@@ -449,8 +497,8 @@ impl V06File {
                 .map(|(l, mn, mx, toff)| TileLeaf {
                     first: l.first,
                     n: l.n,
-                    min_a: *mn,
-                    max_a: *mx,
+                    min_a: u32::try_from(*mn).unwrap_or(u32::MAX),
+                    max_a: u32::try_from(*mx).unwrap_or(u32::MAX),
                     leaf: (leaves_base + l.off, l.len),
                     tile_base: data_base + p.data_off + toff,
                 })
@@ -522,6 +570,11 @@ impl V06File {
         }
         index.set_read_concurrency(read_concurrency);
         Ok(index)
+    }
+
+    /// 64-bit hybrid default-graph index reader used when `self.h.id_widths != 0`.
+    pub fn index64(&self) -> Result<crate::id64::Index64, FileError> {
+        crate::id64::Index64::from_v06(self)
     }
 
     /// The text index (leafed token table), if the file has one.

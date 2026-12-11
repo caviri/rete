@@ -97,8 +97,8 @@ struct MinMaxCand {
 impl MinMaxCand {
     fn of_val(ctx: &Ctx, val: &Val) -> Option<Self> {
         if let (Some(tv), Val::Id(id)) = (ctx.rete.typed_values(), val) {
-            if *id >= 0 {
-                if let Some((crate::term_order::G_TYPED, si, local)) = tv.node_group(*id as u32) {
+            if let Ok(nid) = u32::try_from(*id) {
+                if let Some((crate::term_order::G_TYPED, si, local)) = tv.node_group(nid) {
                     if let Ok(Some(entry)) = tv.lookup_section_local(si as usize, local) {
                         if let Some(class) = entry.to_class(tv.datatypes()) {
                             return Some(MinMaxCand {
@@ -442,7 +442,7 @@ pub(super) fn apply_pre(
 ) {
     for (var, expr) in &g.pre {
         if let Some(slot) = ctx.slots.slot(var) {
-            row[slot] = expr.value_in(ctx, index, row, cache).map(Val::Str);
+            row[slot] = expr.val_in(ctx, index, row, cache);
         }
     }
 }

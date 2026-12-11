@@ -545,3 +545,18 @@ pub fn typed_values() -> bool {
 pub fn set_typed_values(on: bool) {
     TYPED_VALUES.store(u8::from(on), Ordering::Relaxed);
 }
+
+static ELIDE_TRIPLE_TERM_STRINGS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Whether writers omit Group 4 (`G_TRIPLE`) dictionary chunk bodies (`clen = 0`)
+/// and bump the container generation to `0x09` (`--elide-triple-term-strings`).
+/// Off (`false`) by default so `0x08` compatibility is preserved unless requested.
+pub fn elide_triple_term_strings() -> bool {
+    ELIDE_TRIPLE_TERM_STRINGS.load(Ordering::Relaxed)
+}
+
+/// Enable or disable Group 4 dictionary string elision (`0x09` mode).
+pub fn set_elide_triple_term_strings(elide: bool) {
+    ELIDE_TRIPLE_TERM_STRINGS.store(elide, Ordering::Relaxed);
+}

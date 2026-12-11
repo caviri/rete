@@ -77,8 +77,9 @@ pub(super) fn merged_snap(m: &MergedDict, n_shared: u32) -> MergedSnap {
     }
 }
 
-pub(super) fn groups(v: &[u32]) -> Option<GroupCounts> {
-    <[u32; GROUPS]>::try_from(v).ok().map(GroupCounts)
+pub(super) fn groups(v: &[u64]) -> Option<GroupCounts> {
+    let arr = <[u64; GROUPS]>::try_from(v).ok()?;
+    Some(GroupCounts(arr))
 }
 
 pub(super) fn merged_from(s: &MergedSnap, dir: &Path) -> Option<MergedDict> {

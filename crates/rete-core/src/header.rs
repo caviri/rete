@@ -32,6 +32,10 @@ pub const MAGIC: [u8; 4] = *b"RETE";
 /// `0x05` file can need a reader newer than the one that froze `0x05`.
 pub const CURRENT_FORMAT_VERSION: u8 = 0x08;
 
+/// Highest format generation accepted by this reader (`0x09` adds optional
+/// Group 4 triple-term dictionary chunk elision).
+pub const MAX_READ_FORMAT_VERSION: u8 = 0x09;
+
 /// Format generation `0x05` (stable generation 1, the 1 KiB section-directory
 /// layout this module parses). Every reader still reads it while the catalog is
 /// converted; the memory-bounded build, `merge` and `recard` still write it

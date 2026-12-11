@@ -349,8 +349,12 @@ pub(crate) fn build(
     spill_dir: Option<&Path>,
 ) -> Result<Built, FileError> {
     let codec = parts.block_codec;
-    let n_ids = u32::try_from(parts.dict[0].term_count as u64 + parts.dict[1].term_count as u64)
-        .map_err(|_| bad("0x09 shape order: more subject ids than u32"))?;
+    let n_ids = u32::try_from(
+        parts.dict[0]
+            .term_count
+            .saturating_add(parts.dict[1].term_count),
+    )
+    .map_err(|_| bad("0x09 shape order: more subject ids than u32"))?;
     let spo_si = IndexPermutation::Spo.section_index();
     let mut rows: Vec<Row> = Vec::new();
     let mut spo_bytes = 0u64;

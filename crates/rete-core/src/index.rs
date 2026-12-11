@@ -502,7 +502,17 @@ impl LeafedTiles {
         let mut at = l.tile_base;
         let mut out = Vec::with_capacity(ents.len());
         for e in ents {
-            let mut t = Tile::remote(e.min_a, e.max_a, Some(e.syn));
+            let syn = Some((
+                u32::try_from(e.syn.0).ok()?,
+                u32::try_from(e.syn.1).ok()?,
+                u32::try_from(e.syn.2).ok()?,
+                u32::try_from(e.syn.3).ok()?,
+            ));
+            let mut t = Tile::remote(
+                u32::try_from(e.min_a).ok()?,
+                u32::try_from(e.max_a).ok()?,
+                syn,
+            );
             t.len = e.clen.min(u32::MAX as u64) as u32;
             out.push((t, at));
             at = at.checked_add(e.clen)?;
