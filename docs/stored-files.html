@@ -655,7 +655,7 @@ queries keep working. Three functions in <code>https://w3id.org/rete/fn#</code> 
 about the file:</p>
 <table><thead><tr><th>Function</th><th>Returns</th></tr></thead><tbody>
 <tr><td><code>fn:blobSize(?d)</code></td><td>its size in bytes (inline base64 too)</td></tr>
-<tr><td><code>fn:blobType(?d)</code></td><td>its type, sniffed from the first bytes: <code>image/jpeg</code>, <code>audio/ogg</code>, <code>video/webm</code>, <code>model/gltf-binary</code>, … (inline base64 too)</td></tr>
+<tr><td><code>fn:blobType(?d)</code></td><td>its type, sniffed from the first bytes: <code>image/jpeg</code>, <code>audio/ogg</code>, <code>video/webm</code>, <code>model/gltf-binary</code>, … (inline base64 too). An MP3 needs an ID3 tag or two frames in a row: one frame header turns up in about one random buffer in 5,500</td></tr>
 <tr><td><code>fn:blobRef(?d)</code></td><td><code>off=…&amp;len=…&amp;type=…</code>: where the file sits in the <code>.rete</code>. Unbound for an inline literal</td></tr>
 </tbody></table>
 <pre><code class="language-sparql">PREFIX fn: &lt;https://w3id.org/rete/fn#&gt;
