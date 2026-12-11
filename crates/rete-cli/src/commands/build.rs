@@ -595,59 +595,30 @@ fn parse_inputs(
     for (i, input) in inputs.iter().enumerate() {
         let tap = taps.get(i);
         let fmt = input_format(input, format);
-        // Stream N-Triples / N-Quads files line by line so the whole file text is
-        // never resident — the big-build memory win. Pre-size from the file length
-        // (~64 B/line) to avoid Vec doublings; for a compressed input that hint is
-        // the *compressed* length, which under-shoots harmlessly. stdin and the
-        // structured syntaxes take the text path below.
-        let parsed = if matches!(fmt, "jsonld" | "yamlld") {
-            // Read whole, with remote contexts only from `--context` / `--fetch-contexts`.
-            let text = read_input(input, tap)?;
-            ingest::parse_jsonld_audited(
-                &text,
-                fmt == "yamlld",
-                &super::jsonld_ctx::options(),
-                Some(audit),
-            )
-            .map_err(|e| ingest_error(Some(input), e))?
-        } else if fmt == "jelly" || (input != "-" && (fmt == "nt" || fmt == "nq")) {
+        // Stream every reader-supported syntax directly from disk/gzip/stdin so
+        // the uncompressed source text is never held as a whole-file `String`
+        // beside `Vec<RawQuad>`. Pre-size from the file length (~64 B/statement)
+        // to avoid Vec doublings; for a compressed input that hint is the
+        // *compressed* length, which under-shoots harmlessly.
+        if input != "-" && !matches!(fmt, "jsonld" | "yamlld") {
             let cap = std::fs::metadata(input)
                 .map(|m| (m.len() / 64) as usize)
                 .unwrap_or(0);
-            ingest::parse_reader_audited(open_reader_tapped(input, tap)?, fmt, cap, Some(audit))
-                .map_err(|e| ingest_error(Some(input), e))?
-        } else {
-            let text = read_input(input, tap)?;
-            let quads =
-                ingest::parse_statements_audited_surface(&text, fmt, Some(&mut *audit), surface)
-                    .map_err(|e| {
-                        // OWL/XML and Functional Syntax look like ".owl" but are NOT RDF, so
-                        // the RDF/XML reader rejects them. Point the user at the fix instead
-                        // of leaving a cryptic XML error.
-                        if fmt == "rdfxml" && looks_like_non_rdf_owl(&text) {
-                            anyhow::anyhow!("{input}: {e}\n{OWL_HINT}")
-                        } else {
-                            ingest_error(Some(input), e)
-                        }
-                    })?;
-            note_reifier(audit, input);
-            quads
-        };
+            quads.reserve(cap);
+        }
         // This file's plan: its graph, if files are graphs, and its blank
         // nodes kept apart from the other files'.
-        let parsed = match file_plans.and_then(|p| p.get(i)) {
-            Some(plan) => parsed
-                .into_iter()
-                .map(|q| super::build_folder::place(q, plan))
-                .collect(),
-            None => parsed,
-        };
-        // Move the first input's vec in; only pay an extend-copy when merging more.
-        if quads.is_empty() {
-            quads = parsed;
-        } else {
-            quads.extend(parsed);
-        }
+        let plan = file_plans.and_then(|p| p.get(i));
+        stream_input(input, fmt, tap, audit, surface, &mut |q| {
+            let q = match plan {
+                Some(plan) => super::build_folder::place(q, plan),
+                None => q,
+            };
+            quads.push(q);
+            if quads.len() & 0xFFF == 0 {
+                live::set_stat(Stat::Statements, quads.len() as u64);
+            }
+        })?;
     }
     Ok(quads)
 }
@@ -704,19 +675,21 @@ impl<R: std::io::Read> std::io::Read for Probe<R> {
 /// bounds.
 pub(crate) const VALIDATE_DEFAULT_BUDGET_MB: u64 = 512;
 
-/// Stream one input into `visit`, as `build` would read it, and explain a
-/// failure the way the whole-text path used to (the RDF 1.2 hint, the OWL/XML
-/// hint). Nothing but the parser's own state is held.
+/// Stream one input into `visit`, as `build` and `validate` read it, and
+/// explain a failure the way the whole-text path used to (the RDF 1.2 hint, the
+/// OWL/XML hint). Nothing but the parser's own state is held (JSON-LD and
+/// YAML-LD excepted: `rete_core::ingest` expands those whole).
 fn stream_input(
     input: &str,
     fmt: &str,
+    tap: Option<&buildinfo::InputTap>,
     audit: &mut ingest::IriAudit,
     surface: ingest::QuotedTripleSurface,
     visit: &mut dyn FnMut(ingest::RawQuad),
 ) -> anyhow::Result<()> {
     if matches!(fmt, "jsonld" | "yamlld") {
         // A JSON-LD document is expanded whole: this one cannot stream.
-        let text = read_input(input, None)?;
+        let text = read_input(input, tap)?;
         let quads = ingest::parse_jsonld_audited(
             &text,
             fmt == "yamlld",
@@ -727,27 +700,39 @@ fn stream_input(
         quads.into_iter().for_each(visit);
         return Ok(());
     }
-    let rd = open_reader_tapped(input, None)?;
+    let rd = open_reader_tapped(input, tap)?;
     let state = std::rc::Rc::new(std::cell::RefCell::new(ProbeState::default()));
+    let scan_triple_term =
+        surface == ingest::QuotedTripleSurface::RdfStar && matches!(fmt, "ttl" | "trig");
     let probe = Probe {
         inner: rd,
         state: state.clone(),
-        scan_triple_term: surface == ingest::QuotedTripleSurface::RdfStar
-            && matches!(fmt, "ttl" | "trig"),
+        scan_triple_term,
     };
     let mut br = std::io::BufReader::with_capacity(1 << 20, probe);
     let r = ingest::stream_reader_audited_surface(&mut br, fmt, Some(&mut *audit), surface, visit);
     match r {
         Ok(()) => {
+            if tap.is_some() {
+                // Ensure any trailing bytes after a root element (e.g. RDF/XML)
+                // still pass through `CountedRead` so the build record's input
+                // size and BLAKE3 digest cover the entire stored file.
+                let _ = std::io::copy(&mut br, &mut std::io::sink());
+            }
             if matches!(fmt, "ttl" | "trig" | "rdfxml") {
                 note_reifier(audit, input);
             }
             Ok(())
         }
         Err(e) => {
-            // Read the rest, so the explanation looks at the whole input as it
-            // did when the input was read whole; nothing is kept.
-            let _ = std::io::copy(&mut br, &mut std::io::sink());
+            // Read the rest when an error hint depends on bytes not yet seen
+            // (`<<(` under `rdf-star`, or the opening 4 KiB of RDF/XML), so the
+            // explanation matches the whole-text path without holding the file.
+            if (scan_triple_term && !state.borrow().triple_term)
+                || (fmt == "rdfxml" && state.borrow().head.len() < 4096)
+            {
+                let _ = std::io::copy(&mut br, &mut std::io::sink());
+            }
             let st = state.borrow();
             let e = match e {
                 ingest::IngestError::Turtle(m) if st.triple_term => {
@@ -801,7 +786,12 @@ pub(crate) fn validate(
     let mut io_error: Option<std::io::Error> = None;
     for input in inputs {
         let fmt = input_format(input, format);
-        stream_input(input, fmt, &mut audit, surface, &mut |(_, _, _, g)| {
+        stream_input(input, fmt, None, &mut audit, surface, &mut |(
+            _,
+            _,
+            _,
+            g,
+        )| {
             total += 1;
             match g {
                 None => in_default += 1,
@@ -1030,14 +1020,14 @@ pub(crate) fn build(
     }
 
     // 1. Parse every input into quads (triples → default graph, `None`).
-    // Progress is in input bytes; they bound the parse only when every input
-    // is a line-based file, parsed as it is read.
-    let line_files = inputs
+    // Progress is in input bytes; they bound the parse whenever every input is
+    // a streamed file (everything except stdin and whole-document JSON-LD/YAML-LD).
+    let streamed_files = inputs
         .iter()
-        .all(|i| i != "-" && matches!(input_format(i, format), "nt" | "nq" | "jelly"));
+        .all(|i| i != "-" && !matches!(input_format(i, format), "jsonld" | "yamlld"));
     live::begin(
         Phase::Parse,
-        if line_files {
+        if streamed_files {
             progress::input_bytes(inputs)
         } else {
             None
@@ -1253,6 +1243,92 @@ pub(crate) fn external_plan(
         perms: perms.len(),
         label_index: sections.label_index,
     }
+}
+
+/// Available memory in bytes for `rete build`'s automatic memory-bounded
+/// fallback: `RETE_AVAILABLE_MEMORY_MB` (in MiB, `> 0`) overrides the host
+/// probe for deterministic cross-platform tests, falling back to
+/// [`rete_core::available_memory`].
+pub(crate) fn available_build_memory_bytes() -> Option<u64> {
+    if let Some(mb) = std::env::var("RETE_AVAILABLE_MEMORY_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|&mb| mb > 0)
+    {
+        return Some(mb.saturating_mul(1 << 20));
+    }
+    rete_core::available_memory()
+}
+
+/// Estimate the peak in-RAM working set of `inputs` (`est_uncompressed * 6`,
+/// counting `.gz`/`.gzip` files at 5× their compressed size), and when it
+/// exceeds half of `avail` return `Some((est_ram, avail_bytes, auto_mb))` so
+/// `rete build` can switch to the memory-bounded builder instead of OOMing.
+pub(crate) fn auto_memory_budget_mb_with_avail(
+    inputs: &[String],
+    format: Option<&str>,
+    pyramid_algo: &str,
+    pyramid_algo_set: bool,
+    avail: Option<u64>,
+) -> Option<(u64, u64, u64)> {
+    if inputs.is_empty() {
+        return None;
+    }
+    if !inputs.iter().all(|p| {
+        p != "-"
+            && matches!(
+                input_format(p, format),
+                "nt" | "nq" | "ttl" | "trig" | "jelly"
+            )
+    }) {
+        return None;
+    }
+    let mut est_uncompressed: u64 = 0;
+    for p in inputs {
+        let len = std::fs::metadata(p).ok()?.len();
+        let lower = p.to_ascii_lowercase();
+        let factor = if lower.ends_with(".gz") || lower.ends_with(".gzip") {
+            5
+        } else {
+            1
+        };
+        est_uncompressed = est_uncompressed.saturating_add(len.saturating_mul(factor));
+    }
+    let est_ram = est_uncompressed.saturating_mul(6);
+    let avail_bytes = avail?;
+    if est_ram <= avail_bytes / 2 {
+        return None;
+    }
+    if pyramid_algo_set && pyramid_algo == "louvain" {
+        return None;
+    }
+    let auto_mb = ((avail_bytes >> 20) / 2).max(64);
+    Some((est_ram, avail_bytes, auto_mb))
+}
+
+/// Probe available memory and return `Some(auto_mb)` (logging the fallback to
+/// stderr) when `inputs`' estimated in-RAM working set exceeds half of
+/// available memory.
+pub(crate) fn auto_memory_budget_mb(
+    inputs: &[String],
+    format: Option<&str>,
+    pyramid_algo: &str,
+    pyramid_algo_set: bool,
+) -> Option<u64> {
+    let (est_ram, avail_bytes, auto_mb) = auto_memory_budget_mb_with_avail(
+        inputs,
+        format,
+        pyramid_algo,
+        pyramid_algo_set,
+        available_build_memory_bytes(),
+    )?;
+    eprintln!(
+        "rete build: estimated in-RAM working set (~{} MiB) exceeds half of available memory ({} MiB); switching to --memory-budget-mb {} (pass --in-memory to force in-RAM)",
+        (est_ram >> 20).max(1),
+        avail_bytes >> 20,
+        auto_mb,
+    );
+    Some(auto_mb)
 }
 
 /// `rete build --memory-budget-mb <N>`: the **memory-bounded external build** —
@@ -1499,7 +1575,7 @@ pub(crate) fn build_external_cmd(
         o
     });
     if resume_opts.is_some() {
-        install_stop_handler(resume_command());
+        install_stop_handler(resume_command(memory_budget_mb));
     }
     let stats = rete_core::extbuild::build_external(
         |visit| {
@@ -1595,7 +1671,7 @@ pub(crate) fn build_external_cmd(
             anyhow::Error::new(Resumable(format!(
                 "{base:#}\nthe build stopped{at}; its spill is kept in {}\nresume with: {}",
                 dir.display(),
-                resume_command()
+                resume_command(memory_budget_mb)
             )))
         } else {
             anyhow::anyhow!(
@@ -1632,8 +1708,10 @@ pub(crate) struct ResumeArgs {
 pub(crate) struct Resumable(pub String);
 
 /// The command line that resumes this build: the one that is running, with
-/// `--resume` added (and `--discard-spill` taken off).
-fn resume_command() -> String {
+/// `--resume` added (and `--discard-spill` taken off). If the build entered the
+/// bounded builder automatically without `--memory-budget-mb`, include the
+/// chosen budget so `--resume` (which requires `--memory-budget-mb`) runs.
+fn resume_command(memory_budget_mb: u64) -> String {
     let quote = |a: String| {
         if !a.is_empty()
             && a.chars()
@@ -1648,6 +1726,13 @@ fn resume_command() -> String {
         .map(|a| a.to_string_lossy().into_owned())
         .filter(|a| a != "--discard-spill")
         .collect();
+    if !args
+        .iter()
+        .any(|a| a == "--memory-budget-mb" || a.starts_with("--memory-budget-mb="))
+    {
+        args.push("--memory-budget-mb".into());
+        args.push(memory_budget_mb.to_string());
+    }
     if !args.iter().any(|a| a == "--resume") {
         args.push("--resume".into());
     }

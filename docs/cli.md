@@ -165,7 +165,9 @@ rete build data.nt -o data.rete --no-pyramid --label-index   # labels + schema, 
 rete build huge.nq.gz -o huge.rete --memory-budget-mb 3000 --label-index
 ```
 
-**The memory-bounded build (`--memory-budget-mb N`).** It writes format `0x06` directly: the sections stay in the spill, and the one write copies each of them to its final place in the output and deletes it, so the disk holds the spill (its peak is in the sort phases, and all of it when the write starts) plus an output that grows file by file as the spill shrinks: at any moment at most the data of the file being copied is in both (no intermediate file, no convert pass). A failure before the first spill file is deleted keeps the whole spill and prints its path; the output is written under a working name beside the final one and renamed once synced. It reads the input
+**The memory-bounded build (`--memory-budget-mb N`, `--in-memory`).** When neither `--memory-budget-mb` nor `--in-memory` is given (and the inputs are local `.nt`/`.nq`/`.ttl`/`.trig`/`.jelly` files without `--materialize`, `--reason`, or an explicit `--pyramid-algo louvain`), `rete build` estimates the peak in-RAM working set as 6× the uncompressed input bytes (counting `.gz`/`.gzip` inputs at 5× their on-disk size) and compares it against available memory (`MemAvailable` / cgroup v1 & v2 headroom, or `RETE_AVAILABLE_MEMORY_MB` when set). If the estimate exceeds half of available memory, `rete build` logs a notice to stderr and automatically switches to `--memory-budget-mb` set to half of available memory (at least 64 MiB); pass `--in-memory` (conflicts with `--memory-budget-mb`) to force the unbounded in-RAM build.
+
+The memory-bounded build writes format `0x06` directly: the sections stay in the spill, and the one write copies each of them to its final place in the output and deletes it, so the disk holds the spill (its peak is in the sort phases, and all of it when the write starts) plus an output that grows file by file as the spill shrinks: at any moment at most the data of the file being copied is in both (no intermediate file, no convert pass). A failure before the first spill file is deleted keeps the whole spill and prints its path; the output is written under a working name beside the final one and renamed once synced. It reads the input
 once and cuts it into chunks of about half the budget, or smaller where the
 chunk's dictionary would take its working set past 85% of the budget (0.4.2):
 a term-dense stretch, two new terms per statement like the OpenCitations Meta
@@ -281,9 +283,12 @@ with the bytes it had read and no rows. Only the content, and the byte budget
 (which counts reads and gives the same answer every time), decide which
 queries the card keeps.
 `rete recard` and `rete merge` do the same under their own
-`--memory-budget-mb`. Without a budget (the in-RAM build) nothing changes: the
-reader's caches are sized from the free RAM and no query is stopped. The ceiling
-reads `/proc`, so it is a Linux feature; elsewhere no query is stopped.
+`--memory-budget-mb`, and every starter query's lazy open also caps its
+dictionary and tile caches to the command's budget (accounting for resident
+`0x05` spill directories before the output file exists) on all platforms.
+Without a budget (the in-RAM build) nothing changes: the
+reader's caches are sized from the free RAM and no query is stopped. The RSS ceiling
+reads `/proc`, so it is a Linux feature; elsewhere the cache caps still apply, while no query is stopped mid-run.
 `RETE_COST_MEMORY_HEADROOM_MB` replaces the 32 MiB (the tests set it to 0).
 
 The costs are measured twice, and only the second set is recorded. The first
