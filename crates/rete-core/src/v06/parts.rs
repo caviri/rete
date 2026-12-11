@@ -64,12 +64,24 @@ pub struct LabelPart {
     pub nodes: Option<ByteRange>,
 }
 
+/// An unmaterialized `0x05` compressed token table, streamed straight into
+/// `0x06` directory leaves by [`super::write`] without holding every token in RAM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RawTokenTable {
+    /// Byte range of the compressed token-table frame in the input reader.
+    pub range: ByteRange,
+    /// Block codec of the frame (`CODEC_NONE` or `CODEC_ZSTD`).
+    pub codec: u8,
+}
+
 /// The text index.
 #[derive(Debug, Clone, Default)]
 pub struct TextPart {
-    /// The scope block (empty: default scope).
+    /// The scope block (empty: default scope). Empty while `raw_table` is
+    /// `Some` (the tail of the compressed table carries it).
     pub scope: Vec<u8>,
-    /// Tokens, posting offsets relative to the postings blob.
+    /// Tokens, posting offsets relative to the postings blob (`empty` while
+    /// `raw_table` is `Some`).
     pub tokens: Vec<TokenEnt>,
     /// Input range of the postings blob.
     pub postings: ByteRange,
@@ -77,6 +89,37 @@ pub struct TextPart {
     pub partial: bool,
     /// The index covers the named graphs.
     pub named: bool,
+    /// Unmaterialized `0x05` token table to stream into leaf blocks during
+    /// assembly.
+    pub raw_table: Option<RawTokenTable>,
+}
+
+impl TextPart {
+    /// Materialize `tokens` and `scope` in memory if this part still points at
+    /// an unmaterialized `0x05` [`RawTokenTable`]. Assembly streams `raw_table`
+    /// directly and does not call this.
+    pub fn materialize_tokens(&mut self, r: &dyn RangeReader) -> Result<(), FileError> {
+        let Some(raw) = self.raw_table.take() else {
+            return Ok(());
+        };
+        let mut prefix = Vec::with_capacity(10 + raw.range.len as usize);
+        crate::varint::write_uvarint(&mut prefix, raw.range.len);
+        prefix.extend_from_slice(&read(r, raw.range)?);
+        let (tokens, scope, scope_raw, _) =
+            crate::text_index::parse_token_table_raw(&prefix, raw.codec)?;
+        self.scope = scope_raw;
+        self.tokens = tokens
+            .into_iter()
+            .map(|(t, off, len)| TokenEnt {
+                token: t.into_bytes(),
+                off,
+                len,
+            })
+            .collect();
+        self.partial = scope.restricts_predicates();
+        self.named = scope.covers_named_graphs();
+        Ok(())
+    }
 }
 
 /// Everything a `0x06` file is assembled from.
@@ -420,32 +463,33 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
     if let Some(s) = h.label_index_section() {
         p.labels = Some(label_part(r, s.offset, s.length, h.block_codec)?);
     }
-    // Text index.
+    // Text index: locate the compressed token-table frame and postings blob
+    // from the leading varint without reading or decompressing the token table.
     let (toff, tlen) = h.text_index_payload();
     if tlen > 0 {
         let probe = r.read_at(toff, 10.min(tlen))?;
         let (ttl, n) = crate::varint::read_uvarint(&probe)
             .ok_or(FileError::Container("truncated text-index len"))?;
-        let prefix_len = (n as u64 + ttl).min(tlen);
-        let prefix = r.read_at(toff, prefix_len)?;
-        let (tokens, scope, scope_raw, pstart) =
-            crate::text_index::parse_token_table_raw(&prefix, h.block_codec)?;
+        let pstart = (n as u64)
+            .checked_add(ttl)
+            .filter(|&end| end <= tlen)
+            .ok_or(FileError::Container("text-index token table overruns"))?;
         let part = TextPart {
-            scope: scope_raw,
-            tokens: tokens
-                .into_iter()
-                .map(|(t, off, len)| TokenEnt {
-                    token: t.into_bytes(),
-                    off,
-                    len,
-                })
-                .collect(),
+            scope: Vec::new(),
+            tokens: Vec::new(),
             postings: ByteRange {
-                offset: toff + pstart as u64,
-                len: tlen - pstart as u64,
+                offset: toff + pstart,
+                len: tlen - pstart,
             },
-            partial: scope.restricts_predicates(),
-            named: scope.covers_named_graphs(),
+            partial: h.text_index_partial,
+            named: h.text_index_covers_named_graphs(),
+            raw_table: Some(RawTokenTable {
+                range: ByteRange {
+                    offset: toff + n as u64,
+                    len: ttl,
+                },
+                codec: h.block_codec,
+            }),
         };
         if h.text_index_v2 {
             p.text2 = Some(part);
@@ -652,6 +696,7 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
             postings: range(kind::TEXT_DATA)?.unwrap_or(ByteRange { offset: 0, len: 0 }),
             partial: h.has(P_TEXT_PARTIAL),
             named: h.flags & F_TEXT_NAMED != 0,
+            raw_table: None,
         });
     }
     // Postings text index.
@@ -672,6 +717,7 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
             scope: t.scope,
             tokens,
             postings: range(kind::TEXT2_DATA)?.unwrap_or(ByteRange { offset: 0, len: 0 }),
+            raw_table: None,
         });
     }
     p.pyramid = range(kind::PYRAMID)?;

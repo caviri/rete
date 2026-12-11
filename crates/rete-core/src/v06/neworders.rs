@@ -382,10 +382,20 @@ fn build_order(
     gspo: &[QTileEnt],
     total: u64,
     spill_dir: &std::path::Path,
+    memory_budget: Option<u64>,
 ) -> Result<(Vec<QTileEnt>, Sink), FileError> {
     #[cfg(target_arch = "wasm32")]
     let _ = spill_dir;
-    let run_rows = crate::write_opts::quad_run_rows();
+    let default_rows = crate::write_opts::quad_run_rows();
+    let run_rows = match memory_budget {
+        Some(b) => {
+            let capped = ((b / 4) / 16).max(65_536);
+            usize::try_from(capped)
+                .unwrap_or(usize::MAX)
+                .min(default_rows)
+        }
+        None => default_rows,
+    };
     let mismatch = || FileError::Container("the G+SPO tiles hold another quad count than the root");
     // A browser build has no disk to spill to and sorts in RAM whatever the size.
     if total <= run_rows as u64 || cfg!(target_arch = "wasm32") {
@@ -395,12 +405,40 @@ fn build_order(
             Ok(())
         })?;
         sort_rows(&mut rows);
-        let mut w = OrderWriter::new(perm, codec, Sink::Mem(Vec::new()));
+        #[cfg(not(target_arch = "wasm32"))]
+        let in_memory = memory_budget.is_none_or(|b| total.saturating_mul(16) <= b / 8)
+            || spill_dir.as_os_str().is_empty();
+        #[cfg(not(target_arch = "wasm32"))]
+        let tag = if in_memory {
+            String::new()
+        } else {
+            format!(
+                "q7-{}-{:x}-{}-{}",
+                quad7::slot_name(quad7::last_slot(perm)).replace('+', ""),
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos()),
+                spill_seq()
+            )
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let sink = Sink::new(in_memory, spill_dir, &format!("{tag}.tiles"))?;
+        #[cfg(target_arch = "wasm32")]
+        let sink = {
+            let _ = memory_budget;
+            Sink::Mem(Vec::new())
+        };
+        let mut w = OrderWriter::new(perm, codec, sink);
         for &r in &rows {
             w.push(r)?;
         }
         drop(rows);
         let (n, ents, sink) = w.finish()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if !in_memory {
+            note_scratch(spill_dir, &tag);
+        }
         if n != total {
             return Err(mismatch());
         }
@@ -520,6 +558,7 @@ pub(crate) fn derive(
     parts: &Parts,
     input: &dyn RangeReader,
     spill_dir: &std::path::Path,
+    memory_budget: Option<u64>,
 ) -> Result<(Parts, Extras), FileError> {
     let q = parts
         .quad
@@ -549,6 +588,7 @@ pub(crate) fn derive(
             gspo,
             q.quad_count,
             spill_dir,
+            memory_budget,
         )?;
         let len = ents.last().map_or(0, |e| e.off + e.clen);
         for e in &mut ents {
