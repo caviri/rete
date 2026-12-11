@@ -3011,8 +3011,11 @@ fn shape_star_stream<'q>(
         };
         let want_obj = match t.2 {
             SlotTerm::Var(_) => None,
-            SlotTerm::Node(n) => match dict.node_as_object_id(n) {
-                Some(oid) => Some(oid),
+            SlotTerm::Node(n) => match dict.node_as_object_id_u64(n) {
+                Some(oid64) => match u32::try_from(oid64) {
+                    Ok(oid) => Some(oid),
+                    Err(_) => return None,
+                },
                 // Constant node never appears in object role -> star is empty.
                 None => return Some((Box::new(std::iter::empty()), slots)),
             },

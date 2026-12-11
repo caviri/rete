@@ -225,11 +225,11 @@ fn dict_section_chunks(bytes: &[u8], si: usize) -> (ByteRange, u32, Vec<DictChun
         let end_id = if i + 1 < raw_chunks.len() {
             raw_chunks[i + 1].2
         } else {
-            sr.term_count
+            u32::try_from(sr.term_count).unwrap()
         };
         chunks.push((abs_off, clen, start_id, end_id));
     }
-    (sec_range, shared_n, chunks)
+    (sec_range, u32::try_from(shared_n).unwrap(), chunks)
 }
 
 fn build_in_ram_v06(quads: Vec<RawQuad>, opts: &AssembleOptions<'_>) -> Vec<u8> {

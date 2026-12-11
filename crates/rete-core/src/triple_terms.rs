@@ -730,7 +730,7 @@ impl TripleTerms {
                 }
                 if let Some(allow_triple) = check_subject {
                     if let Some((iri_or_blank, is_tt, _)) = self.classify_base_node(dict, node) {
-                        if !iri_or_blank && !(allow_triple && is_tt) {
+                        if !(iri_or_blank || (allow_triple && is_tt)) {
                             return Err(true); // definitive type error!
                         }
                     } else {

@@ -234,6 +234,7 @@ fn build_in_ram(
         label_index: false,
         schema: true,
         blobs: None,
+        ..AssembleOptions::sectioned()
     };
     let (v05, _) = assemble_dataset_opts(quads, &opts, |_, _| {
         rete_core::ingest::DeferredMetadata::none()
@@ -283,6 +284,7 @@ fn build_ext_64mb(
             pyramid: None,
             types_pyramid: false,
             blobs: None,
+            ..Default::default()
         },
     )
     .expect("external 64 MiB build");

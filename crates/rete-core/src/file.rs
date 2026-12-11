@@ -11903,7 +11903,6 @@ mod tests {
     ///   RETE_DEBUG_FILE=<path.rete> RETE_DEBUG_P=<iri> RETE_DEBUG_O=<iri>
     #[cfg(unix)]
     #[test]
-    #[cfg(unix)]
     #[ignore = "operational tool, driven by RETE_DEBUG_* env vars"]
     fn debug_bound_po_routing() {
         struct FR(std::fs::File);

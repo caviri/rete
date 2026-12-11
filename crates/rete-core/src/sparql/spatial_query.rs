@@ -664,11 +664,11 @@ fn is_ground(e: &FExpr) -> bool {
     }
 }
 
-fn eval_ground(ctx: &Ctx, index: &GraphIndex, e: &FExpr) -> Option<Arc<str>> {
+fn eval_ground(ctx: &Ctx, _index: &GraphIndex, e: &FExpr) -> Option<Arc<str>> {
     if !is_ground(e) {
         return None;
     }
-    e.value_in(ctx, index, &ctx.slots.empty_row(), &mut ExistsCache::new())
+    e.value(ctx, &ctx.slots.empty_row())
 }
 
 fn parse_wkt_token_nonempty(token: &str) -> Option<Geometry> {
