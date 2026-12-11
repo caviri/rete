@@ -1,6 +1,6 @@
 //! Native command-line interface.
 use crate::commands;
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use rete_core::cypher;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -257,7 +257,10 @@ enum Command {
         /// **Memory-bounded external build**: assemble the file within roughly
         /// this many MiB of RAM by cutting the input into disk-spilled chunks
         /// and merging them (the budget decides the number of chunks and the
-        /// external-sort run sizes). For graphs too large for the in-RAM build.
+        /// external-sort run sizes). For graphs too large for the in-RAM build
+        /// (`rete build` also switches to it automatically when the estimated
+        /// in-RAM working set exceeds half of available memory, unless
+        /// `--in-memory` is given).
         /// Its sections are byte-identical to a standard `--no-pyramid`
         /// build's, the SCHEMA section and `--label-index` included. A card is
         /// the full one: derived from the finished sections by streaming them
@@ -271,11 +274,16 @@ enum Command {
         /// pyramid, read back from the finished index when the default graph's
         /// id-triples fit half the budget (it says when they do not); with
         /// Louvain, the default, it writes no pyramid. Limits:
-        /// N-Triples/N-Quads/Turtle/TriG only (gzipped or not — RDF/XML is the
-        /// one syntax that must be converted first), and excludes
+        /// N-Triples/N-Quads/Turtle/TriG/Jelly only (gzipped or not — RDF/XML,
+        /// JSON-LD and YAML-LD must be converted first), and excludes
         /// `--materialize`/`--reason`.
         #[arg(long = "memory-budget-mb")]
         memory_budget_mb: Option<u64>,
+        /// Force the unbounded in-RAM build even when the estimated working set
+        /// exceeds half of available memory (disables the automatic fallback to
+        /// `--memory-budget-mb`).
+        #[arg(long = "in-memory", conflicts_with = "memory_budget_mb")]
+        in_memory: bool,
         /// Directory for the external build's spill files (default: alongside
         /// the output file). Needs free space on the order of the input size.
         #[arg(long = "tmp-dir")]
@@ -1967,11 +1975,16 @@ pub fn run_cli() -> ExitCode {
 }
 
 fn run() -> Result<ExitCode, CliError> {
-    let cli = Cli::try_parse().map_err(CliError::Usage)?;
+    let mut matches = Cli::command().try_get_matches().map_err(CliError::Usage)?;
+    let pyramid_algo_set = matches
+        .subcommand_matches("build")
+        .and_then(|m| m.value_source("pyramid_algo"))
+        == Some(clap::parser::ValueSource::CommandLine);
+    let cli = Cli::from_arg_matches_mut(&mut matches).map_err(CliError::Usage)?;
     install_keys(&cli.command).map_err(CliError::Runtime)?;
     cli.age.install().map_err(CliError::Runtime)?;
     let age_args = cli.age.clone();
-    match dispatch(cli.command, age_args) {
+    match dispatch(cli.command, age_args, pyramid_algo_set) {
         // A sealed value that did not open has no error channel in an answer:
         // it was left as its `rete:sealed` term, and the run fails here, by name.
         Ok(()) => match rete_core::seal::take_open_error() {
@@ -2048,7 +2061,11 @@ fn install_keys(command: &Command) -> anyhow::Result<()> {
     }
 }
 
-fn dispatch(command: Command, age_args: commands::age::AgeArgs) -> anyhow::Result<()> {
+fn dispatch(
+    command: Command,
+    age_args: commands::age::AgeArgs,
+    pyramid_algo_set: bool,
+) -> anyhow::Result<()> {
     match command {
         Command::Generate { output } => generate_release_artifacts(&output),
         Command::Keygen { seal, age } => match (seal, age) {
@@ -2095,6 +2112,7 @@ fn dispatch(command: Command, age_args: commands::age::AgeArgs) -> anyhow::Resul
             created,
             no_card_costs,
             memory_budget_mb,
+            in_memory,
             tmp_dir,
             resume,
             discard_spill,
@@ -2171,10 +2189,24 @@ fn dispatch(command: Command, age_args: commands::age::AgeArgs) -> anyhow::Resul
             )?;
             let inputs = resolved.files;
             let file_plans = resolved.plans.as_deref();
+            let effective_budget_mb = memory_budget_mb.or_else(|| {
+                if in_memory || materialize || reason || graphs == rete_core::GraphLayout::PerGraph
+                {
+                    None
+                } else {
+                    commands::build::auto_memory_budget_mb(
+                        &inputs,
+                        format.as_deref(),
+                        &pyramid_algo,
+                        pyramid_algo_set,
+                    )
+                }
+            });
             // The build, into the path it is given: `-o`, or the plain file
             // beside it when the result is to be encrypted.
             let run = |output: &str| -> anyhow::Result<()> {
-                if let Some(mb) = memory_budget_mb {
+                if let Some(mb) = effective_budget_mb {
+                    let effective_no_pyramid = no_pyramid || !pyramid_algo_set;
                     commands::build::build_external_cmd(
                         &inputs,
                         output,
@@ -2201,7 +2233,7 @@ fn dispatch(command: Command, age_args: commands::age::AgeArgs) -> anyhow::Resul
                         },
                         // Louvain needs the whole graph; the `rdf:type`
                         // partition is one pass over the finished index.
-                        !no_pyramid
+                        !effective_no_pyramid
                             && rete_core::PyramidAlgo::from_cli(&pyramid_algo)
                                 == Some(rete_core::PyramidAlgo::Types),
                     )
