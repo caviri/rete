@@ -814,6 +814,11 @@ up in the file by local name. See <a href="gql.html">GQL</a>.</p>
 <code>build(await readFile("data.jelly"), "jelly")</code>. <code>build</code> takes a <code>Uint8Array</code>
 or <code>ArrayBuffer</code> for any format (text formats are read as UTF-8).</p>
 <h3 id="json-ld-and-yaml-ld">JSON-LD and YAML-LD</h3>
+<p><code>build(text, format, { blobs })</code> is <code>rete build --blobs[=MIN]</code>: every
+<code>xsd:base64Binary</code> object of at least MIN decoded bytes goes into the file's blob
+section, raw and once per content, and <code>fn:blobRef</code> gives its byte range for one
+HTTP range request (see <a href="cli.html">rete build</a>). <code>true</code> means 16 KiB, a number sets
+MIN, and it is off by default. Queries return the same literals.</p>
 <p><code>build(text, "jsonld")</code> and <code>build(text, "yamlld")</code> read documents whose contexts are
 inline. A document that names a remote <code>@context</code> fails with an error naming the IRI;
 the browser engine fetches nothing. Use the CLI's <code>--context</code> for that.</p>
@@ -862,6 +867,7 @@ measurements and the which-level-when table live on the dedicated page:
 <tr><td><code>SERVICE</code> federation</td><td>✅*</td><td>via the engine; same worker/Node constraint</td></tr>
 <tr><td>Dataset Card / embedded examples</td><td>✅</td><td><code>card()</code> (with <code>signals.quoted_triples</code>), <code>examples()</code></td></tr>
 <tr><td>RDF 1.2 Turtle/TriG in, triple terms out</td><td>✅</td><td><code>quotedTripleSyntax</code> on <code>build()</code> and the N-Quads writers</td></tr>
+<tr><td>Stored files (blob section)</td><td>✅ 0.8.1</td><td><code>blobs</code> on <code>build()</code></td></tr>
 <tr><td>Custom headers / custom readers</td><td>⏳</td><td>planned</td></tr>
 <tr><td>Builder (card, pyramid options)</td><td>⏳</td><td>use <code>build()</code> or the Python/CLI builders</td></tr>
 <tr><td>Editing a local file (SPARQL Update)</td><td>—</td><td>the SQLite sidecar of <code>rete local</code> / Python <code>open_local()</code> needs file locking, which wasm32 does not have. Send updates to a <a href="https://github.com/caviri/rete/tree/main/clients/server#updates"><code>rete-server</code></a> or <code>rete serve</code> over HTTP instead</td></tr>

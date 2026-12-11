@@ -891,6 +891,16 @@ predicates, classes, vocabularies, datatypes, languages, hubs, signals and the
 tiered starter-query library — from the same code <code>rete build --card</code> runs, so
 the same graph yields a byte-identical card. It is opt-in: derivation walks the
 graph twice more, and the default keeps writing exactly the bytes it always did.</p>
+<h3 id="stored-files">Stored files</h3>
+<p><code>blobs</code> is <code>rete build --blobs[=MIN]</code>: every <code>xsd:base64Binary</code> object of at
+least MIN decoded bytes goes into the file's blob section, raw and once per
+content, so a page can read it with one HTTP range request
+(<code>fn:blobRef</code>, see <a href="cli.html">rete build</a>). Queries return the same literals.
+<code>True</code> means 16 KiB, a number sets MIN, and it is off by default. The build
+record keeps MIN.</p>
+<pre><code class="language-python">rete.build(nt_text, blobs=True)
+rete.Builder().add_file("photos.nt").blobs(1024).export("photos.rete")
+</code></pre>
 <h3 id="jelly">Jelly</h3>
 <p>Jelly (<code>.jelly</code>) is a binary RDF format, so it goes in as <code>bytes</code>, not text:
 <code>rete.build(open("data.jelly", "rb").read(), "jelly")</code>. <code>Builder.add_file</code> does
@@ -1051,6 +1061,7 @@ budget.</li>
 <tr><td>Dataset Card: derive the profile</td><td>✅</td><td><code>Builder.derive_card()</code> — opt-in; identical to <code>rete build --card</code></td></tr>
 <tr><td>Example queries in the file</td><td>✅</td><td><code>Builder.example()</code>, <code>Graph.examples()</code></td></tr>
 <tr><td>Build options: pyramid algo, text index</td><td>✅</td><td><code>Builder.pyramid()/text_index()/type_predicate()</code></td></tr>
+<tr><td>Stored files (blob section)</td><td>✅ 0.8.1</td><td><code>build(..., blobs=)</code>, <code>Builder.blobs()</code></td></tr>
 <tr><td>Schema profile, prefix &amp; text search</td><td>✅</td><td><code>schema()</code>, <code>prefix_search()</code>, <code>text_search()</code></td></tr>
 <tr><td>pandas DataFrames</td><td>✅</td><td><code>query_df()</code>, <code>[pandas]</code> extra</td></tr>
 <tr><td>Browser Python (Pyodide)</td><td>✅ 0.2.0</td><td>JupyterLite / marimo WASM; no SERVICE, sequential fetches</td></tr>

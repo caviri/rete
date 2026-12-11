@@ -1001,7 +1001,9 @@ Answers are the same literals. <code>fn:blobRef</code> gives a stored file's byt
 and <code>fn:blobSize</code> and <code>fn:blobType</code> its size and type. Both builds write it,
 <code>--memory-budget-mb</code> too, and the build record keeps MIN. A Rete older than 0.8.1
 refuses a file with the section by name. <code>rete merge</code> writes stored files inline
-again; <code>rete repyramid</code> keeps them.</p>
+again; <code>rete repyramid</code> keeps them. The Python and JavaScript builds, the browser
+engine and the MCPB tools take the same option as <code>blobs</code>. See
+<a href="stored-files.html">Files in a .rete</a> for reading a stored file from a page.</p>
 <pre><code class="language-sh">rete build photos.nt -o photos.rete --blobs
 rete sparql photos.rete 'SELECT ?s (&lt;https://w3id.org/rete/fn#blobRef&gt;(?img) AS ?r)
   WHERE { ?s &lt;http://schema.org/image&gt; ?img }'
