@@ -43,6 +43,13 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   reads `bioexplora-2026-12-04.rete`, with its photos and 3D scans inside the
   file. See [Media companions](docs/media-companions.md).
 
+- **The playground shows JPEG XL in every browser.** A JPEG XL picture, linked
+  or as `data:image/jxl;base64,…`, goes to the browser first. Where the browser
+  cannot decode it (Chrome, Firefox), the playground loads jxl-oxide 0.12.6 (MIT
+  OR Apache-2.0), shipped beside the page in `docs/vendor/`, checks its SHA-256
+  and decodes the picture in a worker. Pages with no JPEG XL never load it. See
+  [Media companions](docs/media-companions.md).
+
 ### Changed
 
 - **Lombardi: names on the lines he wrote them on.** On the 14 traced sheets each name is lettered with the line breaks read off the photograph (970 of 1,018 names; the others are blank numbered circles), stored as `lines` in `web/lombardi-src/positions/`. The other 37 sheets follow the rule those breaks show: a person's last name on a line of its own, a company a word to a line in its circle. Circle sizes and the points where arcs stop follow the lines. `scripts/lombardi_trace.py lines` reads the breaks; the page build refuses lines that do not spell their name.

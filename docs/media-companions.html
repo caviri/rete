@@ -644,7 +644,8 @@ a known extension (a CDN/API URL or a bare entity IRI), or to stop a long IRI
 column from rendering.</p>
 <p>URL pattern → renderer (the detector functions, in <code>autoCell</code>'s order):</p>
 <table><thead><tr><th>value looks like</th><th>detector</th><th>renders as</th></tr></thead><tbody>
-<tr><td>Wikimedia Commons <code>Special:FilePath/…</code>, a <code>coeli</code> portraitMedia/IIIF-Image path, or <code>.jpg .jpeg .png .gif .svg .webp</code></td><td><code>looksImageUrl</code> → <code>imageCell</code></td><td>clickable thumbnail (Commons gets <code>?width=200</code>)</td></tr>
+<tr><td>Wikimedia Commons <code>Special:FilePath/…</code>, a <code>coeli</code> portraitMedia/IIIF-Image path, or <code>.jpg .jpeg .png .gif .svg .webp .avif .jxl</code></td><td><code>looksImageUrl</code> → <code>imageCell</code></td><td>clickable thumbnail (Commons gets <code>?width=200</code>)</td></tr>
+<tr><td>a literal <code>data:image/…;base64,…</code> (PNG, JPEG, GIF, WebP, AVIF or JPEG XL), e.g. <code>CONCAT("data:image/webp;base64,", STR(?d))</code> over an <code>xsd:base64Binary</code> value</td><td><code>looksDataImage</code> → <code>imageCell</code></td><td>the picture itself, with no second request</td></tr>
 <tr><td><code>…/manifest(.json)</code> or <code>…/iiif/…</code></td><td><code>looksIiifUrl</code> → <code>iiifCell</code></td><td>placeholder, then async-fetch the manifest and swap in a paged thumbnail; click → lightbox (enlarged page + paging + manifest metadata). Supports IIIF Presentation v2 and v3</td></tr>
 <tr><td><code>.glb .gltf .ply .splat .ksplat</code></td><td><code>looksMeshUrl</code> → <code>mesh3dCell</code></td><td>inline <code>&lt;model-viewer&gt;</code> (drag-rotate, auto-spin, ⛶ lightbox with lighting/exposure/shadow controls and a real-world scale bar). The web component lazy-loads from the jsDelivr CDN on first appearance; each viewer lazy-loads its own mesh (<code>loading="lazy"</code>) so a 60-row table doesn't fetch 60 meshes at once</td></tr>
 <tr><td>INSCRIBE (<code>inscribercproject.com</code>), PAITO (<code>paitoproject.it</code>), `sketchfab.com/(3d-models</td><td>models)/…<code>, </code>.nxz<code>(Nexus), or</code>/3dhop`</td><td><code>looks3dViewerUrl</code> → <code>viewer3dCell</code></td></tr>
@@ -656,6 +657,17 @@ column from rendering.</p>
 </tbody></table>
 <p>Notes:</p>
 <ul>
+<li><strong>JPEG XL</strong> goes to the browser like any picture. Safari decodes it; Chrome and
+Firefox do not. When the browser fails on one, the page loads
+<a href="https://github.com/tirr-c/jxl-oxide">jxl-oxide</a> 0.12.6 (Rust compiled to
+wasm, 1.7 MB, MIT OR Apache-2.0), once per page. It ships with the
+playground, unmodified, in <code>docs/vendor/jxl-oxide-wasm-0.12.6/</code>, and the page
+refuses it unless both files' SHA-256 match the npm release. It decodes in a worker,
+then shows a WebP copy of at most 2048 px on the long side. A 15-megapixel
+museum photo (2.7 MB) takes about 6 s in Chromium and 18 s in Firefox; most
+of it is the PNG that jxl-oxide hands back, a 1-megapixel picture well under
+a second. The cell says "decoding JPEG XL…" meanwhile. The caption keeps the real size and adds
+<code>jxl-oxide</code>. Pages with no JPEG XL never load the decoder.</li>
 <li>Each media cell gets a <strong>caption</strong> (<code>hydrateMediaMeta</code>): <code>format · dimensions/duration/real-size · file size</code>. The file size comes from a
 best-effort <code>HEAD</code> request; dimensions/duration/3D real-size come from the
 loaded element (<code>updateScaleBar</code> drives the lightbox scale bar from the live

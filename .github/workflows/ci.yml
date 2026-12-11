@@ -755,7 +755,7 @@ jobs:
             -e GITHUB_SHA="$HEAD_SHA" -e RETE_SOURCE_REVISION="$HEAD_SHA" \
             -e RETE_BUILD_STAMP="$BUILD_STAMP" \
             -v "$PWD:/work" -w /work "${{ needs.image.outputs.tag }}" \
-            sh -lc 'set -eu; git config --global --add safe.directory /work; bash scripts/build_wasm.sh; rm -rf target/playground-preview; install -d target/playground-preview; install -m 0644 docs/playground.html docs/rete_wasm_async.js docs/rete_wasm_async.wasm docs/rete_wasm_threads.js docs/rete_wasm_threads_bg.wasm docs/rete_wasm_threads_worker.js docs/coi-serviceworker.js docs/wasm-build.json target/playground-preview/'
+            sh -lc 'set -eu; git config --global --add safe.directory /work; bash scripts/build_wasm.sh; rm -rf target/playground-preview; install -d target/playground-preview; install -m 0644 docs/playground.html docs/rete_wasm_async.js docs/rete_wasm_async.wasm docs/rete_wasm_threads.js docs/rete_wasm_threads_bg.wasm docs/rete_wasm_threads_worker.js docs/coi-serviceworker.js docs/wasm-build.json target/playground-preview/; install -d target/playground-preview/vendor/jxl-oxide-wasm-0.12.6; install -m 0644 docs/vendor/jxl-oxide-wasm-0.12.6/* target/playground-preview/vendor/jxl-oxide-wasm-0.12.6/'
       - name: Upload only the static preview allowlist
         uses: actions/upload-artifact@v7
         with:

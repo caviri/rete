@@ -7194,7 +7194,7 @@ self.onmessage = function (e) {
   // A picture carried in the value itself: a base64 data: URI of a raster image
   // (WikiArt builds one with CONCAT from the bytes stored in the file).
   function looksDataImage(v) {
-    return /^data:image\/(?:png|jpe?g|gif|webp|avif);base64,/i.test(v);
+    return /^data:image\/(?:png|jpe?g|gif|webp|avif|jxl);base64,/i.test(v);
   }
   // A 3D mesh carried in the value itself: a base64 GLB (bioexplora's skull scans).
   function looksDataMesh(v) {
@@ -7241,8 +7241,181 @@ self.onmessage = function (e) {
       /patrinum\.ch\/nanna\/(thumbnail|record-thumb)\//i.test(v) ||
       // ECAL (BiblioMaker) book covers, also extension-less: …/BM_DOCUMENT_COVER_PAGE[_THUMBNAIL]/<id>
       /bibliomaker\.ch[:/][^"]*BM_DOCUMENT_COVER_PAGE/i.test(v) ||
-      /\.(jpe?g|png|gif|svg|webp|avifs?)$/i.test(String(v).split("?")[0]);
+      /\.(jpe?g|png|gif|svg|webp|avifs?|jxl)$/i.test(String(v).split("?")[0]);
   }
+  // ---- JPEG XL: the browser's decoder when it has one, else jxl-oxide ----------
+  // Safari decodes JPEG XL; Chrome and Firefox do not. A JPEG XL picture goes to
+  // the browser like any other; only when the browser fails on it does the page
+  // load jxl-oxide (Rust compiled to wasm, 1.7 MB, MIT OR Apache-2.0), once. It
+  // ships with the playground, beside the page (docs/vendor/, see SOURCE.txt
+  // there), so nothing comes from a third party. The page checks both files'
+  // SHA-256 before running them, then decodes in one worker and swaps in the
+  // decoded picture. scripts/build_playground.py checks the same two hashes.
+  const JXL_OXIDE = {
+    version: "0.12.6",
+    dir: "vendor/jxl-oxide-wasm-0.12.6/",
+    // SHA-256 of the files in the npm release tarball, kept unmodified.
+    js: "d9a314abc55d167e94e2d995ce6ab5276f86ef9de41f06df11fef3acf55ff6b7",
+    wasm: "3336f3abd4a04fccc437e7a84f12d4b63c12f302044110867f99be14c4c75a69",
+  };
+  // Runs after the wasm-bindgen glue, in the same module: renders a whole file,
+  // then re-encodes it as WebP (at most 2048 px on the long side) so a table of
+  // photos does not hold a full-size PNG for each. A Rust panic traps the wasm
+  // instance, so after one the worker says broken and the page starts a new one.
+  const JXL_WORKER_TAIL = `
+let ready = null, broken = false;
+self.onmessage = async (ev) => {
+  const m = ev.data;
+  if (m.module) { ready = __wbg_init({ module_or_path: m.module }); return; }
+  try { await ready; } catch (e) { self.postMessage({ id: m.id, error: "jxl-oxide did not start: " + e, fatal: true }); return; }
+  if (broken) { self.postMessage({ id: m.id, error: "decoder trapped", broken: true }); return; }
+  const img = new JxlImage();
+  let png = null, w = 0, h = 0;
+  const t0 = performance.now();
+  try {
+    img.feedBytes(new Uint8Array(m.bytes));
+    if (!img.tryInit()) { self.postMessage({ id: m.id, error: "not a complete JPEG XL file" }); return; }
+    w = img.width; h = img.height;
+    png = img.render().encodeToPng(); // consumes the render result: freeing it again would throw
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (/unreachable|RuntimeError|panicked/i.test(msg)) broken = true;
+    self.postMessage({ id: m.id, error: msg, broken });
+    return;
+  } finally {
+    try { img.free(); } catch (_e) { broken = true; }
+  }
+  let out = new Blob([png], { type: "image/png" });
+  try {
+    if (typeof OffscreenCanvas === "function") {
+      const k = Math.min(1, 2048 / Math.max(w, h));
+      const bmp = await createImageBitmap(out);
+      const c = new OffscreenCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      bmp.close();
+      const webp = await c.convertToBlob({ type: "image/webp", quality: 0.9 });
+      if (webp.type === "image/webp" && webp.size < out.size) out = webp;
+    }
+  } catch (_e) { /* keep the PNG */ }
+  self.postMessage({ id: m.id, blob: out, w, h, ms: performance.now() - t0 });
+};
+`;
+  let jxlEngine = null;          // Promise<{ post }> once jxl-oxide is needed
+  const jxlJobs = new Map();     // id -> { bytes, resolve, reject }
+  const jxlDone = new Map();     // picture source -> Promise<{ url, w, h, ms }>
+  let jxlSeq = 0;
+  async function fetchPinned(url, sha256) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
+    const buf = await r.arrayBuffer();
+    const d = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+    const hex = Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+    if (hex !== sha256) throw new Error(`${url} is not the pinned file (SHA-256 ${hex.slice(0, 12)}…)`);
+    return buf;
+  }
+  function jxlStart() {
+    if (jxlEngine) return jxlEngine;
+    jxlEngine = (async () => {
+      const [js, wasm] = await Promise.all([
+        fetchPinned(JXL_OXIDE.dir + "jxl_oxide_wasm.js", JXL_OXIDE.js),
+        fetchPinned(JXL_OXIDE.dir + "jxl_oxide_wasm_bg.wasm", JXL_OXIDE.wasm),
+      ]);
+      const module = await WebAssembly.compile(wasm);
+      const src = URL.createObjectURL(new Blob([new TextDecoder().decode(js), JXL_WORKER_TAIL], { type: "text/javascript" }));
+      let worker = null, dead = null;
+      const spawn = () => {
+        worker = new Worker(src, { type: "module", name: "jxl-oxide" });
+        worker.onmessage = (ev) => {
+          const m = ev.data, job = jxlJobs.get(m.id);
+          if (m.fatal && !dead) { // the decoder cannot start here: every waiting picture says why
+            dead = new Error(m.error);
+            for (const j of jxlJobs.values()) j.reject(dead);
+            jxlJobs.clear();
+            return;
+          }
+          if (m.broken) {           // start over in a fresh instance; the other jobs go again
+            worker.terminate(); spawn();
+            for (const [id, j] of jxlJobs) if (id !== m.id) worker.postMessage({ id, bytes: j.bytes });
+          }
+          if (!job) return;
+          jxlJobs.delete(m.id);
+          if (m.error) job.reject(new Error(m.error)); else job.resolve(m);
+        };
+        worker.onerror = (ev) => {
+          const err = dead = new Error("jxl-oxide worker failed: " + (ev.message || "error"));
+          for (const j of jxlJobs.values()) j.reject(err);
+          jxlJobs.clear();
+        };
+        worker.postMessage({ module });
+      };
+      spawn();
+      return {
+        post: (id, bytes) => {
+          if (!dead) { worker.postMessage({ id, bytes }); return; }
+          const j = jxlJobs.get(id); jxlJobs.delete(id); if (j) j.reject(dead);
+        },
+      };
+    })();
+    return jxlEngine;  // a failure sticks: every JPEG XL cell then says why, without refetching
+  }
+  async function jxlBytes(src) {
+    const m = /^data:image\/jxl;base64,(.*)$/is.exec(src);
+    if (m) {
+      const bin = atob(m[1].replace(/\s+/g, ""));
+      const b = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+      return b.buffer;
+    }
+    const r = await fetch(src, { mode: "cors", credentials: "omit" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.arrayBuffer();
+  }
+  function jxlDecode(src) {
+    if (jxlDone.has(src)) return jxlDone.get(src);
+    const p = Promise.all([jxlStart(), jxlBytes(src)]).then(([engine, bytes]) => new Promise((resolve, reject) => {
+      const id = ++jxlSeq;
+      jxlJobs.set(id, { bytes, resolve, reject });
+      engine.post(id, bytes);
+    })).then((m) => ({ url: URL.createObjectURL(m.blob), w: m.w, h: m.h, ms: m.ms }));
+    p.catch(() => jxlDone.delete(src)); // a failed picture may be tried again on the next render
+    jxlDone.set(src, p);
+    if (jxlDone.size > 300) { // keep the newest pictures; free the oldest decoded copy
+      const [old, op] = jxlDone.entries().next().value;
+      jxlDone.delete(old);
+      op.then((d) => URL.revokeObjectURL(d.url), () => {});
+    }
+    return p;
+  }
+  function looksJxl(v) {
+    // An inline picture reaches its <img> as the blob: URL dataBlob made of it.
+    const inline = BLOB_INFO.get(v);
+    if (inline) return /^image\/jxl$/i.test(inline.type);
+    return /^data:image\/jxl[;,]/i.test(v) || /\.jxl$/i.test(String(v).split(/[?#]/)[0]);
+  }
+  // Called by a JPEG XL <img> when the browser cannot draw it. Returns false when
+  // jxl-oxide has already had its turn, so the caller marks the picture broken.
+  function jxlFallback(img) {
+    if (img.dataset.jxl) return false;
+    const src = img.getAttribute("src");
+    if (!src || !looksJxl(src)) return false;
+    img.dataset.jxl = "decoding";
+    const wrap = img.closest("a");
+    if (wrap) wrap.classList.add("jxl-decoding");
+    jxlDecode(src).then((d) => {
+      img.dataset.jxl = "jxl-oxide";
+      img.dataset.natW = d.w; img.dataset.natH = d.h;
+      img.title = `JPEG XL, ${d.w}×${d.h}: this browser has no JPEG XL decoder, so the page decoded it with jxl-oxide ${JXL_OXIDE.version} in ${Math.round(d.ms)} ms`;
+      img.src = d.url;
+    }).catch((e) => {
+      img.dataset.jxl = "failed";
+      img.classList.add("cell-thumb-broken");
+      img.alt = "JPEG XL: " + e.message;
+      img.title = img.alt;
+      if (wrap) wrap.classList.add("img-done");
+    }).finally(() => { if (wrap) wrap.classList.remove("jxl-decoding"); });
+    return true;
+  }
+  window.__reteJxl = jxlFallback;
   function thumbUrl(v) {
     const https = httpsUpgrade(v);
     // Commons FilePath takes ?width=N for a server-scaled thumbnail.
@@ -7276,7 +7449,7 @@ self.onmessage = function (e) {
     return `<td class="iri thumb-cell"><a class="img-wrap" href="${esc(url)}" target="_blank" rel="noopener noreferrer" ` +
       `title="${esc(data ? dataTitle(data) : t.value)}"><img class="cell-thumb" src="${esc(data ? data.url : thumbUrl(t.value))}" loading="${loading}" decoding="async" alt="" ` +
       `onload="this.closest('a').classList.add('img-done')" ` +
-      `onerror="this.classList.add('cell-thumb-broken');this.alt='image unavailable';this.closest('a').classList.add('img-done')" /></a>` +
+      `onerror="if(!window.__reteJxl||!window.__reteJxl(this)){this.classList.add('cell-thumb-broken');this.alt='image unavailable';this.closest('a').classList.add('img-done')}" /></a>` +
       `<div class="media-meta" data-murl="${esc(url)}" data-mkind="image"></div>` +
       `${mediaSourceLink(url, "image")}</td>`;
   }
@@ -8511,7 +8684,7 @@ self.onmessage = function (e) {
   function fmtExt(url) { const m = /\.([a-z0-9]{2,5})(\?|#|$)/i.exec(String(url).split("?")[0]); return m ? m[1].toUpperCase() : ""; }
   // A friendly file-type label from a MIME type — used when the URL has no
   // extension (e.g. an xeno-canto `/download` that serves `audio/mpeg`).
-  const MIME_TYPE = { "audio/mpeg": "MP3", "audio/mp3": "MP3", "audio/wav": "WAV", "audio/x-wav": "WAV", "audio/ogg": "OGG", "audio/flac": "FLAC", "audio/aac": "AAC", "audio/mp4": "M4A", "audio/webm": "WEBM", "video/mp4": "MP4", "video/webm": "WEBM", "video/ogg": "OGV", "video/quicktime": "MOV", "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP", "image/avif": "AVIF", "image/gif": "GIF", "image/svg+xml": "SVG", "model/gltf-binary": "GLB", "model/gltf+json": "GLTF" };
+  const MIME_TYPE = { "audio/mpeg": "MP3", "audio/mp3": "MP3", "audio/wav": "WAV", "audio/x-wav": "WAV", "audio/ogg": "OGG", "audio/flac": "FLAC", "audio/aac": "AAC", "audio/mp4": "M4A", "audio/webm": "WEBM", "video/mp4": "MP4", "video/webm": "WEBM", "video/ogg": "OGV", "video/quicktime": "MOV", "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP", "image/avif": "AVIF", "image/jxl": "JXL", "image/gif": "GIF", "image/svg+xml": "SVG", "model/gltf-binary": "GLB", "model/gltf+json": "GLTF" };
   function mimeToType(ct) { if (!ct) return ""; ct = String(ct).split(";")[0].trim().toLowerCase(); if (MIME_TYPE[ct]) return MIME_TYPE[ct]; const sub = ct.split("/")[1] || ""; return sub ? sub.replace(/^x-/, "").toUpperCase().slice(0, 5) : ""; }
   function fmtDims(d) { const mx = Math.max(d.x, d.y, d.z); const u = mx < 0.01 ? 1000 : mx < 1 ? 100 : 1, s = mx < 0.01 ? "mm" : mx < 1 ? "cm" : "m"; const r = (v) => (v * u).toFixed(mx * u < 10 ? 1 : 0); return r(d.x) + "×" + r(d.y) + "×" + r(d.z) + " " + s; }
   function niceSI(x) { if (!isFinite(x) || x <= 0) return 0; const p = Math.pow(10, Math.floor(Math.log10(x))); const f = x / p; return (f >= 5 ? 5 : f >= 2 ? 2 : 1) * p; }
@@ -8539,7 +8712,8 @@ self.onmessage = function (e) {
       const cell = box.closest("td"); if (!cell) return;
       if (kind === "image") {
         const img = cell.querySelector("img");
-        if (img) { const g = () => { if (img.naturalWidth) { parts.splice(1, 0, img.naturalWidth + "×" + img.naturalHeight); render(); } }; (img.complete && img.naturalWidth) ? g() : img.addEventListener("load", g, { once: true }); }
+        // A JPEG XL that jxl-oxide decoded carries its real size (the copy shown may be smaller).
+        if (img) { const g = () => { if (img.naturalWidth) { parts.splice(1, 0, (img.dataset.natW || img.naturalWidth) + "×" + (img.dataset.natH || img.naturalHeight)); if (img.dataset.jxl === "jxl-oxide") parts.push("jxl-oxide"); render(); } }; (img.complete && img.naturalWidth) ? g() : img.addEventListener("load", g, { once: true }); }
       } else if (kind === "video") {
         const v = cell.querySelector("video");
         if (v) v.addEventListener("loadedmetadata", () => { const ins = [v.videoWidth ? v.videoWidth + "×" + v.videoHeight : "", fmtDur(v.duration)].filter(Boolean); parts.splice(1, 0, ...ins); render(); }, { once: true });
