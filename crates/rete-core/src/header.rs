@@ -205,6 +205,11 @@ pub const SPATIAL_INDEX_05: SectionKind = SectionKind::Unknown(26);
 /// image on its way to `0x08` (`tag::VECTORS`, `VECTOR_LEAVES`, `VECTOR_DATA`).
 pub const VECTOR_INDEX_05: SectionKind = SectionKind::Unknown(27);
 
+/// Transient build-option marker for `--csr` ([`crate::csr_section`]) inside an
+/// in-RAM `0x05` image on its way to `0x08` ([`crate::build_record::finish_in_ram`]).
+/// Never in a written `0x05` file: a legacy `0x05` write refuses it.
+pub const CSR_OPT_05: SectionKind = SectionKind::Unknown(28);
+
 impl SectionKind {
     fn to_u16(self) -> u16 {
         match self {

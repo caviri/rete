@@ -3,6 +3,7 @@
 //! here owns one command's logic, and `render` holds the result-formatting
 //! helpers shared across the query/export/communities commands.
 
+pub(crate) mod blob;
 pub(crate) mod build;
 pub(crate) mod build_folder;
 pub(crate) mod buildinfo;

@@ -13,8 +13,8 @@ use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 use rete_core::edges::{
-    self, Csr, CsrOpts, Direction, EdgeCursor, EdgeError, EdgeSpec, GraphScope, IdSpace, NodeSet,
-    Nulls,
+    self, Csr, Csr64, CsrOpts, Direction, EdgeCursor, EdgeError, EdgeSpec, GraphScope, IdSpace,
+    NodeSet, Nulls,
 };
 use rete_core::{QueryLimits, QueryOpts, Rete};
 
@@ -145,44 +145,77 @@ pub(crate) fn edges_out<'py>(
     )
 }
 
+pub(crate) enum CsrInner {
+    U32(Csr),
+    U64(Csr64),
+}
+
 /// A CSR kept in Rust: the arrays are copied out once, when asked for.
 #[pyclass(module = "rete_graph._rete")]
 pub(crate) struct CsrHandle {
-    pub(crate) csr: Csr,
+    pub(crate) csr: CsrInner,
 }
 
 #[pymethods]
 impl CsrHandle {
     /// `node_count + 1` row offsets, little-endian `u64`.
     fn indptr<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
-        u64_bytes(py, &self.csr.indptr)
+        match &self.csr {
+            CsrInner::U32(c) => u64_bytes(py, &c.indptr),
+            CsrInner::U64(c) => u64_bytes(py, &c.indptr),
+        }
     }
 
-    /// The other end of each edge, little-endian `u32`.
+    /// The other end of each edge, little-endian `u32` (32-bit) or `u64` (64-bit).
     fn indices<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
-        u32_bytes(py, &self.csr.indices)
+        match &self.csr {
+            CsrInner::U32(c) => u32_bytes(py, &c.indices),
+            CsrInner::U64(c) => u64_bytes(py, &c.indices),
+        }
     }
 
     /// Dense numbering: the file's node id of each dense id (`u32`); `None` in
     /// the dictionary space.
     fn nodes<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyBytes>> {
-        (self.csr.ids == IdSpace::Dense).then(|| u32_bytes(py, &self.csr.nodes))
+        match &self.csr {
+            CsrInner::U32(c) => (c.ids == IdSpace::Dense).then(|| u32_bytes(py, &c.nodes)),
+            CsrInner::U64(c) => c.nodes.as_deref().map(|n| u32_bytes(py, n)),
+        }
+    }
+
+    /// Bit-width of each entry in `indices` (`32` or `64`).
+    #[getter]
+    fn index_width(&self) -> u8 {
+        match &self.csr {
+            CsrInner::U32(_) => 32,
+            CsrInner::U64(_) => 64,
+        }
     }
 
     #[getter]
     fn node_count(&self) -> u32 {
-        self.csr.node_count
+        match &self.csr {
+            CsrInner::U32(c) => c.node_count,
+            CsrInner::U64(c) => c.node_count,
+        }
     }
 
     #[getter]
     fn n_edges(&self) -> usize {
-        self.csr.indices.len()
+        match &self.csr {
+            CsrInner::U32(c) => c.indices.len(),
+            CsrInner::U64(c) => c.indices.len(),
+        }
     }
 
     /// `"out"` (a row per source) or `"in"` (a row per target).
     #[getter]
     fn direction(&self) -> &'static str {
-        match self.csr.direction {
+        let dir = match &self.csr {
+            CsrInner::U32(c) => c.direction,
+            CsrInner::U64(c) => c.direction,
+        };
+        match dir {
             Direction::Out => "out",
             Direction::In => "in",
         }
@@ -191,18 +224,27 @@ impl CsrHandle {
     /// Did the index give the rows in order, with no scatter?
     #[getter]
     fn rows_in_index_order(&self) -> bool {
-        self.csr.rows_in_index_order
+        match &self.csr {
+            CsrInner::U32(c) => c.rows_in_index_order,
+            CsrInner::U64(c) => c.rows_in_index_order,
+        }
     }
 
     #[getter]
     fn missing_predicates(&self) -> Vec<String> {
-        self.csr.missing_predicates.clone()
+        match &self.csr {
+            CsrInner::U32(c) => c.missing_predicates.clone(),
+            CsrInner::U64(c) => c.missing_predicates.clone(),
+        }
     }
 
     /// The same graph with the rows the other way round, from memory.
     fn transpose(&self, py: Python<'_>) -> CsrHandle {
         CsrHandle {
-            csr: py.detach(|| self.csr.transpose()),
+            csr: py.detach(|| match &self.csr {
+                CsrInner::U32(c) => CsrInner::U32(c.transpose()),
+                CsrInner::U64(c) => CsrInner::U64(c.transpose()),
+            }),
         }
     }
 }

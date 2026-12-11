@@ -3267,9 +3267,10 @@ fn plan_append(
             && kind != crate::header::BLOB_DATA_05
             && kind != crate::header::SPATIAL_INDEX_05
             && kind != crate::header::VECTOR_INDEX_05
+            && kind != crate::header::CSR_OPT_05
         {
             return Err(FileError::Container(
-                "only LABEL_INDEX, SCHEMA and the in-RAM build's blob/multimodal sections can be appended",
+                "only LABEL_INDEX, SCHEMA and the in-RAM build's transient 0x08 sections can be appended",
             ));
         }
         if len == 0 {
@@ -5892,6 +5893,24 @@ impl Rete {
         self.index64.as_deref()
     }
 
+    /// Whether this file carries an on-disk paged CSR adjacency section (`P_CSR`)
+    /// with no local SQLite overlay edits on top.
+    pub fn has_csr(&self) -> bool {
+        self.dict.overlay.is_none()
+            && self.index.delta.is_none()
+            && self.v06.as_ref().is_some_and(|f| f.paged_csr().is_some())
+    }
+
+    /// Lazy out-of-core [`crate::csr_section::PagedCsr`] reader for this file's
+    /// paged CSR adjacency section (`P_CSR`), or `None` when the file was not
+    /// built with `--csr` (or has local overlay edits).
+    pub fn paged_csr(&self) -> Option<crate::csr_section::PagedCsr> {
+        if self.dict.overlay.is_some() || self.index.delta.is_some() {
+            return None;
+        }
+        self.v06.as_ref()?.paged_csr().cloned()
+    }
+
     /// Open via an **owned** [`RangeReader`] with lazy tile faulting (tiled
     /// v0.2 files): fetches the header, dictionary, pyramid meta, named graphs,
     /// and each permutation's tile **directory** â€” but no default-graph tile
@@ -6993,6 +7012,7 @@ fn v06_layout(f: &crate::v06::open::V06File) -> Vec<LayoutSegment> {
             crate::v06::kind::VALUES_DATA => "values",
             crate::v06::kind::SPATIAL_DATA => "spatial-index",
             crate::v06::kind::VECTOR_DATA => "vector-index",
+            crate::v06::kind::CSR_DATA => "csr",
             crate::v06::kind::TRIPLE_TERMS_DATA => "triple-terms",
             _ => "directory",
         };
@@ -11892,25 +11912,38 @@ mod tests {
                 self.0.metadata().map(|m| m.len()).unwrap_or(0)
             }
             fn read_at(&self, offset: u64, len: u64) -> std::io::Result<Vec<u8>> {
-                let mut buf = vec![0u8; len as usize];
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::FileExt;
+                    let mut buf = vec![0u8; len as usize];
                     self.0.read_exact_at(&mut buf, offset)?;
+                    Ok(buf)
                 }
                 #[cfg(windows)]
                 {
                     use std::os::windows::fs::FileExt;
+                    let mut buf = vec![0u8; len as usize];
                     let mut done = 0usize;
                     while done < buf.len() {
                         let n = self.0.seek_read(&mut buf[done..], offset + done as u64)?;
                         if n == 0 {
-                            return Err(std::io::ErrorKind::UnexpectedEof.into());
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::UnexpectedEof,
+                                "eof",
+                            ));
                         }
                         done += n;
                     }
+                    Ok(buf)
                 }
-                Ok(buf)
+                #[cfg(not(any(unix, windows)))]
+                {
+                    let _ = (offset, len);
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::Unsupported,
+                        "unsupported platform",
+                    ))
+                }
             }
         }
         let path = std::env::var("RETE_DEBUG_FILE").expect("RETE_DEBUG_FILE");

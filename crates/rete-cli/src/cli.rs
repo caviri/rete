@@ -397,6 +397,30 @@ enum Command {
             requires = "vector_index"
         )]
         vector_metric: String,
+        /// Attach external binary files referenced by
+        /// `"relative/path.bin"^^<https://w3id.org/rete/ns#file>` inside `<DIR>`
+        /// directly into the `0x08` blob section (`BLOB_DATA`, deduplicated by
+        /// BLAKE3-128), rewriting each object to the standard `ns#blob`
+        /// reference without base64-encoding assets in `.nt`/`.ttl`. Paths
+        /// leaving `<DIR>` (`..`, absolute paths, symlink escapes) are refused.
+        #[arg(long = "blobs-dir", value_name = "DIR")]
+        blobs_dir: Option<PathBuf>,
+        /// Build an on-disk **paged CSR adjacency section** (`0x08` presence
+        /// bit `P_CSR`, front kind 12 `csr-leaves`, data kind 28 `csr`):
+        /// pre-partitioned ~64 KiB vertex pages over the default graph's
+        /// node-to-node edges, streamed directly from sorted `SPO` (and `OSP`
+        /// for reverse) tiles with zero intermediate edge vector. Optional
+        /// mode via `=`: `--csr=both` (default when `--csr` is passed: forward
+        /// `out` + reverse `in`) or `--csr=out` (forward only).
+        #[arg(
+            long = "csr",
+            value_name = "DIRS",
+            num_args = 0..=1,
+            require_equals = true,
+            default_missing_value = "both",
+            value_parser = ["out", "both"]
+        )]
+        csr: Option<String>,
         /// How default-graph subject lookups are stored: `spo` (default — format
         /// `0x08` tiled triple permutations) or `shape` (format `0x09`
         /// shape-columnar subject section, `F_SHAPES = 0x80`). With `shape`,
@@ -1302,6 +1326,9 @@ enum Command {
     /// `--query` takes the columns of a SELECT instead. Works on a URL (range
     /// requests). See docs/graph-algorithms.md.
     Edges(commands::edges::EdgesArgs),
+    /// List stored blobs or stream raw binary slices out of a local or remote
+    /// `http(s)://` `.rete` file (`BLOB_DATA`, format `0x08` data kind 24).
+    Blob(commands::blob::BlobArgs),
     /// Multi-source transitive reachability over one relation — for each seed,
     /// every node it (transitively) reaches. `--reverse` answers "who reaches the
     /// seed?" (impact analysis). `--parallel` uses the rayon evaluator (one task
@@ -2047,6 +2074,8 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             vector_predicate,
             vector_quant,
             vector_metric,
+            blobs_dir,
+            csr,
             subject_layout,
             permutations,
             named_graphs,
@@ -2092,6 +2121,13 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 blobs: blobs.map(|n| n as usize),
                 spatial_index,
                 vector_index: vector_opts,
+                blobs_dir: blobs_dir.as_deref(),
+                csr: csr
+                    .as_deref()
+                    .map(|mode| rete_core::csr_section::CsrBuildOpts {
+                        reverse: mode == "both",
+                        ..Default::default()
+                    }),
             };
             let graphs = match named_graphs.as_str() {
                 "per-graph" if !commands::v06::writes_legacy() => anyhow::bail!(
@@ -2561,6 +2597,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             &file, &predicate, seeds, seeds_file, reverse, parallel, count,
         ),
         Command::Edges(args) => commands::edges::edges(args),
+        Command::Blob(args) => commands::blob::blob(args),
         Command::Bgp { file, query } => commands::query::bgp(&file, &query),
         Command::Reason {
             file,

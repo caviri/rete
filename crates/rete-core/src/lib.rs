@@ -35,6 +35,8 @@ pub mod card_queries;
 pub mod chunk_cache;
 /// Batched columnar table scanner (`CHUNK = 2048`) and deterministic predicate type inference.
 pub mod columnar;
+/// On-disk paged CSR adjacency section (`0x08` presence bit `P_CSR`, `rete build --csr`).
+pub mod csr_section;
 pub mod cypher;
 #[doc(hidden)]
 pub mod derived;

@@ -289,6 +289,14 @@ pub struct ExternalBuildOptions {
     pub spatial_index: bool,
     /// Write the quantized IVF vector ANN index (`0x08`, `--vector-index`).
     pub vector_index: Option<crate::vector_index::VectorIndexOptions>,
+    /// Directory for external binary file attachment (`rete build --blobs-dir <DIR>`):
+    /// `"relative/path"^^<https://w3id.org/rete/ns#file>` objects are validated
+    /// inside canonicalized `<DIR>`, hashed & copied into the blob section, and
+    /// rewritten to `rete:blob` references.
+    pub blobs_dir: Option<PathBuf>,
+    /// Build and store the paged CSR adjacency section ([`crate::csr_section`],
+    /// `rete build --csr`). `None` (the default): no CSR section.
+    pub csr: Option<crate::csr_section::CsrBuildOpts>,
 }
 
 /// The community pyramid of another file of the same statements, to be
@@ -376,6 +384,8 @@ impl Default for ExternalBuildOptions {
             blobs: None,
             spatial_index: false,
             vector_index: None,
+            blobs_dir: None,
+            csr: None,
         }
     }
 }
@@ -514,9 +524,15 @@ where
                 .into(),
         ));
     }
-    if opts.blobs.is_some() && crate::build_record::writes_legacy() {
+    if (opts.blobs.is_some() || opts.blobs_dir.is_some()) && crate::build_record::writes_legacy() {
         return Err(ExtBuildError::Unsupported(
-            "the blob section (--blobs) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it"
+            "the blob section (--blobs / --blobs-dir) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it"
+                .into(),
+        ));
+    }
+    if opts.csr.is_some() && crate::build_record::writes_legacy() {
+        return Err(ExtBuildError::Unsupported(
+            "the paged CSR section (--csr) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it"
                 .into(),
         ));
     }
@@ -640,16 +656,18 @@ where
         .with_working_cap(working_cap)
         .with_object_counts(promote > 0);
     chunker.text = text.as_mut();
-    // The blob section ([`crate::blob`]), when `opts.blobs` asks for it. Its
-    // spill file lives in the spill directory, so a resumable build keeps it
-    // with the journal; a resumed one appends to it.
-    let mut blob_spill = match opts.blobs {
-        Some(min) => Some(crate::blob::BlobSpill::create(
+    // The blob section ([`crate::blob`]), when `opts.blobs` or `opts.blobs_dir`
+    // asks for it. Its spill file lives in the spill directory, so a resumable
+    // build keeps it with the journal; a resumed one appends to it.
+    let mut blob_spill = if opts.blobs.is_some() || opts.blobs_dir.is_some() {
+        Some(crate::blob::BlobSpill::create_with(
             &tmp.dir,
-            min,
+            opts.blobs,
+            opts.blobs_dir.as_deref(),
             resumed_stage.is_some(),
-        )?),
-        None => None,
+        )?)
+    } else {
+        None
     };
     chunker.blobs = blob_spill.as_mut();
     // LABEL_INDEX / SCHEMA (kinds 8, 9): the passes live in extbuild_sections;
@@ -1346,6 +1364,7 @@ where
             &partial,
             &tmp.dir,
             opts.derive,
+            opts.csr,
         )?;
         stats.pyramid_levels = pyramid.as_ref().map_or(0, |(_, l)| *l);
         note_scratch(&tmp);
@@ -1410,6 +1429,12 @@ fn core_fingerprint(opts: &ExternalBuildOptions) -> std::collections::BTreeMap<S
     put("blobs", format!("{:?}", opts.blobs));
     put("spatial-index", opts.spatial_index.to_string());
     put("vector-index", format!("{:?}", opts.vector_index));
+    if let Some(d) = &opts.blobs_dir {
+        put("blobs-dir", d.to_string_lossy().into_owned());
+    }
+    if let Some(c) = opts.csr {
+        put("csr", format!("{c:?}"));
+    }
     put("derive-iris", format!("{:?}", opts.derive));
     put(
         "frequent-objects",
@@ -1905,7 +1930,7 @@ impl<'a> Chunker<'a> {
     fn push(&mut self, q: RawQuad) -> Result<(), ExtBuildError> {
         let (s, p, o, g) = q;
         let o = match self.blobs.as_mut() {
-            Some(b) if o.len() > 64 => b.rewrite(&o)?.unwrap_or(o),
+            Some(b) if o.len() > 34 => b.rewrite(&o)?.unwrap_or(o),
             _ => o,
         };
         self.acc_bytes += (s.len() + p.len() + o.len()) as u64 + PER_QUAD_OVERHEAD;
@@ -4245,6 +4270,7 @@ fn write_v06(
     partial: &PartialFile,
     spill_dir: &Path,
     derive: Option<crate::derived::DeriveOpts>,
+    csr: Option<crate::csr_section::CsrBuildOpts>,
 ) -> Result<(), ExtBuildError> {
     let src = crate::extbuild_v06::SharedImage(image.clone());
     let mut parts = crate::v06::parts::from_v05(&src).map_err(file_err)?;
@@ -4276,7 +4302,8 @@ fn write_v06(
             &mut out,
             crate::v06::write::WriteOpts::default()
                 .with_spill_dir(Some(spill_dir.to_path_buf()))
-                .with_derive(derive),
+                .with_derive(derive)
+                .with_csr(csr),
             &mut crate::v06::write::Hooks {
                 copied: &mut |kind| {
                     if consume {
@@ -4435,6 +4462,7 @@ mod tests {
             &partial,
             &std::env::temp_dir(),
             Some(crate::derived::DeriveOpts::default()),
+            None,
         )
     }
 

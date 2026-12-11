@@ -618,10 +618,11 @@ impl Graph {
     }
 
     /// The graph as a CSR (a `CsrHandle`): row offsets and the other end of
-    /// each edge, built from the index without a comparison sort.
+    /// each edge, built from `CSR_DATA` or the index without a comparison sort.
     #[pyo3(signature = (*, predicates=Vec::new(), graph=None, union_default_graph=false,
-                        dense=true, direction="out", simple=false, max_rows_held=None,
-                        max_fetch_bytes=None, timeout=None, max_result_rows=None))]
+                        dense=true, direction="out", simple=false, index_width=32,
+                        max_rows_held=None, max_fetch_bytes=None, timeout=None,
+                        max_result_rows=None))]
     #[allow(clippy::too_many_arguments)]
     fn csr_raw(
         &self,
@@ -632,11 +633,17 @@ impl Graph {
         dense: bool,
         direction: &str,
         simple: bool,
+        index_width: u8,
         max_rows_held: Option<u64>,
         max_fetch_bytes: Option<u64>,
         timeout: Option<f64>,
         max_result_rows: Option<u64>,
     ) -> PyResult<edges::CsrHandle> {
+        if index_width != 32 && index_width != 64 {
+            return Err(PyValueError::new_err(format!(
+                "index_width must be 32 or 64, not {index_width}"
+            )));
+        }
         let spec = edges::spec(
             predicates,
             edges::scope(graph, union_default_graph)?,
@@ -646,7 +653,13 @@ impl Graph {
         let opts = edges::csr_opts(dense, direction, simple)?;
         self.fresh_verdict();
         let csr = py
-            .detach(|| rete_core::edges::csr(&self.rete, &spec, opts))
+            .detach(|| {
+                if index_width == 64 {
+                    rete_core::edges::csr_u64(&self.rete, &spec, opts).map(edges::CsrInner::U64)
+                } else {
+                    rete_core::edges::csr(&self.rete, &spec, opts).map(edges::CsrInner::U32)
+                }
+            })
             .map_err(edges::err)?;
         self.incomplete_guard()?;
         Ok(edges::CsrHandle { csr })

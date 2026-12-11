@@ -1522,6 +1522,13 @@ pub struct AssembleOptions<'a> {
     pub spatial_index: bool,
     /// Write the quantized IVF vector ANN index (`0x08`, `--vector-index`).
     pub vector_index: Option<&'a crate::vector_index::VectorIndexOptions>,
+    /// Directory for external binary file attachment (`rete build --blobs-dir <DIR>`):
+    /// `"relative/path"^^<https://w3id.org/rete/ns#file>` objects are validated,
+    /// hashed, stored in the blob section, and rewritten to `rete:blob` references.
+    pub blobs_dir: Option<&'a std::path::Path>,
+    /// Build and store the paged CSR adjacency section ([`crate::csr_section`],
+    /// `rete build --csr`). `None`: no section.
+    pub csr: Option<crate::csr_section::CsrBuildOpts>,
 }
 
 impl AssembleOptions<'_> {
@@ -1544,6 +1551,8 @@ impl AssembleOptions<'_> {
             blobs: None,
             spatial_index: false,
             vector_index: None,
+            blobs_dir: None,
+            csr: None,
         }
     }
 
@@ -1578,12 +1587,25 @@ impl AssembleOptions<'_> {
 ///
 /// With [`GraphLayout::Quad`] and a permutation set other than
 /// [`PermSet::CORE`](crate::index::PermSet::CORE) or
-/// [`PermSet::ALL`](crate::index::PermSet::ALL), when the input has named graphs.
+/// [`PermSet::ALL`](crate::index::PermSet::ALL), when the input has named graphs,
+/// or if [`AssembleOptions::blobs_dir`] rejects an external `ns#file` attachment
+/// (use [`try_assemble_dataset_opts`] to receive an [`IngestError`] instead).
 pub fn assemble_dataset_opts<M: IntoMetadata>(
     quads: Vec<RawQuad>,
     opts: &AssembleOptions<'_>,
     metadata: impl FnOnce(&BuildStats, &[RawQuad]) -> M,
 ) -> (Vec<u8>, BuildStats) {
+    try_assemble_dataset_opts(quads, opts, metadata).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Fallible twin of [`assemble_dataset_opts`], returning [`IngestError`] when an
+/// external `ns#file` attachment under [`AssembleOptions::blobs_dir`] fails path
+/// validation or I/O.
+pub fn try_assemble_dataset_opts<M: IntoMetadata>(
+    quads: Vec<RawQuad>,
+    opts: &AssembleOptions<'_>,
+    metadata: impl FnOnce(&BuildStats, &[RawQuad]) -> M,
+) -> Result<(Vec<u8>, BuildStats), IngestError> {
     use crate::build_progress::{self as progress, Stat, Ticker, Unit};
     use crate::build_trace::Phase;
     let graphs = opts.graph_layout;
@@ -1591,15 +1613,18 @@ pub fn assemble_dataset_opts<M: IntoMetadata>(
     // Stored files first: every later step (dictionary, card, file) sees the
     // reference terms, as in the external build.
     let mut quads = quads;
-    let blobs = opts.blobs.map(|min| {
-        let mut b = crate::blob::BlobBuf::new(min);
+    let mut blobs = crate::blob::BlobBuf::from_options(opts.blobs, opts.blobs_dir)
+        .map_err(|e| IngestError::Io(e.to_string()))?;
+    if let Some(b) = blobs.as_mut() {
         for q in quads.iter_mut() {
-            if let Some(t) = b.rewrite(&q.2) {
+            if let Some(t) = b
+                .try_rewrite(&q.2)
+                .map_err(|e| IngestError::Io(e.to_string()))?
+            {
                 q.2 = t;
             }
         }
-        b
-    });
+    }
     progress::begin(Phase::Dictionary, n, Unit::Statements);
     let mut ticker = Ticker::new();
     let mut db = DictionaryBuilder::new();
@@ -1650,7 +1675,6 @@ pub fn assemble_dataset_opts<M: IntoMetadata>(
     drop(quads);
 
     finish_assembly(dict, default_triples, named, opts, pending, stats, blobs)
-        .unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// **Two-pass, low-RAM** assembly: build a `.rete` by **streaming** the input(s)
@@ -1800,17 +1824,33 @@ where
     let mut db = DictionaryBuilder::new();
     // Stored files: pass 1 stores each one at its first read, in input order
     // (the external build's order), pass 2 finds the same reference terms.
-    let mut blobs = opts.blobs.map(crate::blob::BlobBuf::new);
-    stream(&mut |(s, p, o, g)| {
+    let mut blobs = crate::blob::BlobBuf::from_options(opts.blobs, opts.blobs_dir)
+        .map_err(|e| IngestError::Io(e.to_string()))?;
+    let mut blob_err: Option<IngestError> = None;
+    let r1 = stream(&mut |(s, p, o, g)| {
+        if blob_err.is_some() {
+            return;
+        }
         let o = match blobs.as_mut() {
-            Some(b) => b.rewrite(&o).unwrap_or(o),
+            Some(b) => match b.try_rewrite(&o) {
+                Ok(Some(t)) => t,
+                Ok(None) => o,
+                Err(e) => {
+                    blob_err = Some(IngestError::Io(e.to_string()));
+                    return;
+                }
+            },
             None => o,
         };
         db.observe(&s, &p, &o);
         if let (GraphLayout::Quad, Some(g)) = (graphs, g) {
             db.observe_graph(&g);
         }
-    })?;
+    });
+    if let Some(e) = blob_err {
+        return Err(e);
+    }
+    r1?;
     let dict = db.build();
     crate::build_trace::lap(Phase::ParseDictionary);
     progress::set_stat(Stat::Terms, dict.term_count());
@@ -2115,12 +2155,17 @@ fn finish_assembly<M: IntoMetadata>(
     let blob_section = blobs
         .map(crate::blob::BlobBuf::into_bytes)
         .unwrap_or_default();
+    let csr_marker = opts
+        .csr
+        .map(|c| c.to_marker_bytes().to_vec())
+        .unwrap_or_default();
     let appended: Vec<(crate::header::SectionKind, &[u8])> = [
         (crate::header::SectionKind::LabelIndex, &label_section[..]),
         (crate::header::SectionKind::Schema, &schema_section[..]),
         (crate::header::BLOB_DATA_05, &blob_section[..]),
         (crate::header::SPATIAL_INDEX_05, &spatial_section[..]),
         (crate::header::VECTOR_INDEX_05, &vector_section[..]),
+        (crate::header::CSR_OPT_05, &csr_marker[..]),
     ]
     .into_iter()
     .filter(|(k, b)| {
@@ -2130,6 +2175,7 @@ fn finish_assembly<M: IntoMetadata>(
                 crate::header::BLOB_DATA_05
                     | crate::header::SPATIAL_INDEX_05
                     | crate::header::VECTOR_INDEX_05
+                    | crate::header::CSR_OPT_05
             )
     })
     .collect();
@@ -2138,6 +2184,7 @@ fn finish_assembly<M: IntoMetadata>(
         && blob_section.is_empty()
         && spatial_section.is_empty()
         && vector_section.is_empty()
+        && csr_marker.is_empty()
     {
         bytes
     } else {

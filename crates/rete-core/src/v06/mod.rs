@@ -179,6 +179,8 @@ pub const P_VALUES: u16 = 1 << 7;
 pub const P_SPATIAL: u16 = 1 << 8;
 /// Presence bit: a quantized IVF vector ANN index (`0x08`).
 pub const P_VECTORS: u16 = 1 << 9;
+/// Presence bit: the paged CSR adjacency section ([`crate::csr_section`], `0x08`).
+pub const P_CSR: u16 = 1 << 10;
 /// Presence bit: structured `(s_node, p_id, o_node)` triple-terms section
 /// ([`kind::TRIPLE_TERMS_DATA`], [`tag::TRIPLE_TERMS`]).
 pub const P_TRIPLE_TERMS: u16 = 1 << 11;
@@ -223,6 +225,10 @@ pub mod kind {
     pub const SPATIAL_DATA: u8 = 26;
     /// `0x08`: the quantized IVF partition blobs of the vector ANN index.
     pub const VECTOR_DATA: u8 = 27;
+    /// `0x08` (presence `P_CSR`): leaf directory of the paged CSR adjacency section (front).
+    pub const CSR_LEAVES: u8 = 12;
+    /// `0x08` (presence `P_CSR`): node-map blocks and compressed vertex pages of the paged CSR section.
+    pub const CSR_DATA: u8 = 28;
     /// Structured `(SubjectId, PredicateId, ObjectId)` triple-term section.
     pub const TRIPLE_TERMS_DATA: u8 = 29;
     /// `0x09`: the shape order's table and directories (front).
@@ -232,7 +238,7 @@ pub mod kind {
     pub const SHAPE_DATA: u8 = 30;
 
     /// Every kind, in file order (front kinds, then data kinds).
-    pub const ORDER: [u8; 26] = [
+    pub const ORDER: [u8; 28] = [
         SCHEMA,
         DICT_LEAVES,
         INDEX_LEAVES,
@@ -243,6 +249,7 @@ pub mod kind {
         VALUES_LEAVES,
         SPATIAL_LEAVES,
         VECTOR_LEAVES,
+        CSR_LEAVES,
         SHAPE_LEAVES,
         LABEL_ROOT,
         DICT_DATA,
@@ -256,6 +263,7 @@ pub mod kind {
         VALUES_DATA,
         SPATIAL_DATA,
         VECTOR_DATA,
+        CSR_DATA,
         TRIPLE_TERMS_DATA,
         SHAPE_DATA,
         CARD_ANNEX,
@@ -297,6 +305,8 @@ pub mod kind {
             SPATIAL_DATA => "spatial",
             VECTOR_LEAVES => "vector-leaves",
             VECTOR_DATA => "vector",
+            CSR_LEAVES => "csr-leaves",
+            CSR_DATA => "csr",
             TRIPLE_TERMS_DATA => "triple-terms",
             SHAPE_LEAVES => "shape-leaves",
             SHAPE_DATA => "shape",
@@ -330,6 +340,8 @@ pub mod tag {
     pub const SPATIAL: u8 = 10;
     /// `0x08`: the quantized IVF vector ANN unit root.
     pub const VECTORS: u8 = 11;
+    /// `0x08`: the paged CSR adjacency section ([`crate::csr_section`]).
+    pub const CSR: u8 = 12;
     /// Structured `(SubjectId, PredicateId, ObjectId)` triple-terms directory root.
     pub const TRIPLE_TERMS: u8 = 13;
     /// `0x09`: the shape-order subject section (`super::shape`).

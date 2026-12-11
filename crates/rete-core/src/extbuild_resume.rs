@@ -951,7 +951,12 @@ impl Journal {
             if OWN.contains(&name.as_str()) {
                 continue;
             }
-            let Ok(m) = e.metadata() else { continue };
+            // Query `fs::metadata(e.path())` rather than `e.metadata()`: on Windows
+            // NTFS, `DirEntry::metadata()` reads the cached directory entry, whose
+            // size is stale while an open handle is appending to a hard-linked file.
+            let Ok(m) = std::fs::metadata(e.path()) else {
+                continue;
+            };
             if !m.is_file() {
                 continue;
             }

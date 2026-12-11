@@ -60,6 +60,8 @@ pub struct Options {
     pub spatial_index: bool,
     /// A quantized IVF vector ANN section was written.
     pub vector_index: bool,
+    /// The paged CSR section mode (`"both"` or `"out"`), when the build wrote one.
+    pub csr: Option<String>,
 }
 
 /// One thing the build read.
@@ -236,6 +238,9 @@ pub fn to_json(r: &Record, stats: Option<&BuildStats>) -> Vec<u8> {
     if let Some(min) = r.options.blobs {
         p.insert("blobs".into(), json!(min));
     }
+    if let Some(c) = &r.options.csr {
+        p.insert("csr".into(), json!(c));
+    }
     p.insert(
         "codec".into(),
         json!(if crate::file::writer_codec() == crate::CODEC_ZSTD {
@@ -333,6 +338,13 @@ pub fn finish_in_ram_with(
                 ));
             }
         }
+        if crate::header::Header::from_bytes(head)
+            .is_ok_and(|h| h.section(crate::header::CSR_OPT_05).is_some())
+        {
+            return Err(FileError::Container(
+                "the paged CSR section (--csr) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it",
+            ));
+        }
         return match record {
             Some(r) => crate::file::attach_build_info(&image, r),
             None => Ok(image),
@@ -390,6 +402,13 @@ pub fn reencode_per_graph(image: &[u8]) -> Result<Vec<u8>, FileError> {
     opts.text_index_scope = scope.as_ref();
     opts.label_index = rete.has_label_index();
     opts.perms = rete.header().perms;
+    if let Some(sec) = rete.header().section(crate::header::CSR_OPT_05) {
+        let s = sec.offset as usize;
+        let e = s.saturating_add(sec.length as usize);
+        if let Some(raw) = image.get(s..e) {
+            opts.csr = crate::csr_section::CsrBuildOpts::from_marker_bytes(raw);
+        }
+    }
     let (out, _) =
         crate::ingest::assemble_dataset_opts(quads, &opts, |_, _| card.clone().unwrap_or_default());
     Ok(out)

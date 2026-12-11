@@ -26,6 +26,8 @@ pub struct V06File {
     pub root: Root06,
     /// Where everything else is read from.
     pub reader: Arc<dyn RangeReader + Send + Sync>,
+    /// Lazy handle to the paged CSR adjacency section (`0x08`, `P_CSR`), if present.
+    paged_csr: Option<crate::csr_section::PagedCsr>,
 }
 
 /// Read `(offset, len)` ranges as one coalesced batch.
@@ -104,7 +106,56 @@ impl V06File {
                 return Err(FileError::Container("0x06 section out of its region"));
             }
         }
-        Ok(V06File { h, root, reader })
+        let has_p_csr = h.has(P_CSR);
+        let paged_csr = match root.unit(tag::CSR) {
+            Some(unit) => {
+                if !has_p_csr || h.version < VERSION {
+                    return Err(FileError::Container(
+                        "0x08 CSR root without the P_CSR presence bit",
+                    ));
+                }
+                let croot = crate::csr_section::decode_csr_root(unit)?;
+                let leaves_range = root
+                    .section(kind::CSR_LEAVES)
+                    .map(|s| s.abs(&h))
+                    .transpose()?
+                    .unwrap_or_default();
+                let data_range = root
+                    .section(kind::CSR_DATA)
+                    .map(|s| s.abs(&h))
+                    .transpose()?
+                    .unwrap_or_default();
+                Some(crate::csr_section::PagedCsr::new(
+                    reader.clone(),
+                    croot,
+                    leaves_range,
+                    data_range,
+                    h.internal_codec,
+                    h.block_codec,
+                    section_bound(&root, kind::CSR_LEAVES),
+                    section_bound(&root, kind::CSR_DATA),
+                )?)
+            }
+            None => {
+                if has_p_csr {
+                    return Err(FileError::Container(
+                        "0x08 P_CSR presence bit without a CSR unit root",
+                    ));
+                }
+                None
+            }
+        };
+        Ok(V06File {
+            h,
+            root,
+            reader,
+            paged_csr,
+        })
+    }
+
+    /// The lazy paged CSR adjacency reader (`P_CSR`), if this file carries one.
+    pub fn paged_csr(&self) -> Option<&crate::csr_section::PagedCsr> {
+        self.paged_csr.as_ref()
     }
 
     /// The decompression bound of section `k`'s blocks: its recorded largest

@@ -185,6 +185,10 @@ pub struct Parts {
     pub spatial: Option<SpatialPart>,
     /// The quantized IVF vector ANN index (`0x08`).
     pub vectors: Option<VectorPart>,
+    /// The paged CSR adjacency section ([`crate::csr_section`], `0x08`), when present.
+    pub csr: Option<crate::csr_section::CsrPart>,
+    /// Transient `--csr` build request carried from an in-RAM `0x05` assembly image.
+    pub csr_build: Option<crate::csr_section::CsrBuildOpts>,
     /// Structured `(SubjectId, PredicateId, ObjectId)` triple-terms unit root
     /// (`tag::TRIPLE_TERMS = 13`), when present.
     pub triple_terms_root: Option<Vec<u8>>,
@@ -367,6 +371,16 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
     }
     if let Some(s) = h.vector_index_section() {
         p.vectors = Some(decode_v05_vector_carrier(r, s.offset, s.length)?);
+    }
+    if let Some(s) = h.section(crate::header::CSR_OPT_05) {
+        let marker = read(
+            r,
+            ByteRange {
+                offset: s.offset,
+                len: s.length,
+            },
+        )?;
+        p.csr_build = crate::csr_section::CsrBuildOpts::from_marker_bytes(&marker);
     }
     if h.build_info_len > 0 {
         p.build = Some(read(
@@ -772,6 +786,48 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
             leaf_max_raw: max_block(kind::VECTOR_LEAVES),
             data: range(kind::VECTOR_DATA)?.unwrap_or_default(),
             data_max_raw: max_block(kind::VECTOR_DATA),
+        });
+    }
+    if let Some(unit) = root.unit(tag::CSR) {
+        let c = crate::csr_section::decode_csr_root(unit)?;
+        let cleaves = whole(kind::CSR_LEAVES)?;
+        let cbase = range(kind::CSR_DATA)?.map_or(0, |a| a.offset);
+        let decode_pages =
+            |d: &crate::csr_section::CsrDirRoot| -> Result<Vec<crate::csr_section::CsrPageEnt>, FileError> {
+                let mut pages = Vec::with_capacity(d.n_pages);
+                for lm in &d.leaves {
+                    pages.extend(crate::csr_section::decode_csr_leaf(
+                        &leaf(&cleaves, kind::CSR_LEAVES, &lm.leaf)?,
+                        lm.leaf.n,
+                    )?);
+                }
+                Ok(pages)
+            };
+        let forward_pages = decode_pages(&c.forward)?;
+        let reverse = match &c.reverse {
+            Some(rev) => Some((
+                decode_pages(rev)?,
+                ByteRange {
+                    offset: cbase + rev.data_off,
+                    len: rev.data_len,
+                },
+            )),
+            None => None,
+        };
+        p.csr = Some(crate::csr_section::CsrPart {
+            n_nodes: c.n_nodes,
+            n_edges: c.n_edges,
+            node_map: ByteRange {
+                offset: cbase + c.node_map_off,
+                len: c.node_map_len,
+            },
+            forward_pages,
+            forward_data: ByteRange {
+                offset: cbase + c.forward.data_off,
+                len: c.forward.data_len,
+            },
+            reverse,
+            max_raw: max_block(kind::CSR_DATA),
         });
     }
     p.triple_terms_root = root.unit(tag::TRIPLE_TERMS).map(<[u8]>::to_vec);

@@ -788,6 +788,7 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
             (tag::VALUES, "values"),
             (tag::SPATIAL, "spatial"),
             (tag::VECTORS, "vectors"),
+            (tag::CSR, "csr"),
             (tag::TRIPLE_TERMS, "triple-terms"),
             (tag::SHAPES, "shapes"),
         ]

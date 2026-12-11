@@ -108,6 +108,9 @@ pub struct WriteOpts {
     /// bumping the file format generation to `0x09` (`VERSION_09`) and
     /// reconstructing `<<s p o>>` recursively on demand. Off by default.
     pub elide_triple_term_strings: bool,
+    /// Build and store the paged CSR adjacency section ([`crate::csr_section`],
+    /// `0x08` presence `P_CSR`). `None` (the default): no CSR section.
+    pub csr: Option<crate::csr_section::CsrBuildOpts>,
 }
 
 impl WriteOpts {
@@ -168,6 +171,12 @@ impl WriteOpts {
         }
         self
     }
+
+    /// These options with the paged CSR section on (`Some`) or off.
+    pub fn with_csr(mut self, csr: Option<crate::csr_section::CsrBuildOpts>) -> Self {
+        self.csr = csr;
+        self
+    }
 }
 
 impl Default for WriteOpts {
@@ -185,6 +194,7 @@ impl Default for WriteOpts {
             typed_values: crate::write_opts::typed_values(),
             structured_triple_terms: true,
             elide_triple_term_strings: elide_tt,
+            csr: None,
         }
     }
 }
@@ -238,6 +248,7 @@ struct Targets {
     index: [usize; 6],
     quad: [usize; crate::quad7::NUM_SLOTS],
     text: usize,
+    csr: [usize; 2],
 }
 
 /// The front built for a set of leaf targets.
@@ -247,15 +258,18 @@ struct Front {
     index_leaves: Vec<u8>,
     quad_leaves: Vec<u8>,
     text_leaves: Vec<u8>,
+    csr_leaves: Vec<u8>,
     /// The largest leaf of each leaves section, decompressed: dict, index,
     /// quad, text.
     leaf_max: [u64; 4],
+    csr_leaf_max: u64,
     /// Leaves per group, to pick which group to grow: `(group id, count)`.
     counts: Vec<(usize, usize)>,
 }
 
-/// Leaf-group id of the text index (dictionary 0..4, index 4..10, quad 10..19).
+/// Leaf-group id of the text index (dictionary 0..4, index 4..10, quad 10..19, csr 20..22).
 const TEXT_GROUP: usize = 19;
+const CSR_GROUP: usize = 20;
 
 /// The text index a file carries, and whether it is the postings kind.
 fn text_of(p: &Parts) -> Option<(&super::parts::TextPart, bool)> {
@@ -502,6 +516,33 @@ fn layout_data(
             });
         }
     }
+    if let Some(csr) = &parts.csr {
+        let mut segs = Vec::new();
+        for r in [
+            csr.node_map,
+            csr.forward_data,
+            csr.reverse
+                .as_ref()
+                .map_or(crate::ByteRange::default(), |(_, r)| *r),
+        ] {
+            if r.len > 0 {
+                segs.push(Seg {
+                    input: r.offset,
+                    len: r.len,
+                    raw: true,
+                });
+            }
+        }
+        if !segs.is_empty() {
+            secs.push(DataSec {
+                kind: kind::CSR_DATA,
+                segs,
+                measure: None,
+                known_max: csr.max_raw,
+                inline: None,
+            });
+        }
+    }
     // Structured `(SubjectId, PredicateId, ObjectId)` triple-terms section (`0x08`+).
     if let Some(tt) = parts.triple_terms_data {
         if tt.len > 0 {
@@ -602,7 +643,9 @@ fn build_front(
         index_leaves: Vec::new(),
         quad_leaves: Vec::new(),
         text_leaves: Vec::new(),
+        csr_leaves: Vec::new(),
         leaf_max: [0; 4],
+        csr_leaf_max: 0,
         counts: Vec::new(),
     };
     // Dictionary.
@@ -842,6 +885,87 @@ fn build_front(
     if let Some(vp) = &parts.vectors {
         f.units.push((tag::VECTORS, vp.root.clone()));
     }
+    // Paged CSR adjacency section (`0x08`, presence `P_CSR`).
+    if let Some(csr) = &parts.csr {
+        let dir_of = |pages: &[crate::csr_section::CsrPageEnt],
+                      data_off: u64,
+                      data_len: u64,
+                      target: usize,
+                      group: usize,
+                      f: &mut Front|
+         -> crate::csr_section::CsrDirRoot {
+            let leaves = leaves_of(
+                pages,
+                target,
+                codec,
+                &mut f.csr_leaves,
+                &mut f.csr_leaf_max,
+                |e, _| crate::csr_section::encode_csr_leaf(e),
+            );
+            let mut poff = Vec::with_capacity(pages.len());
+            let mut at = 0u64;
+            for p in pages {
+                poff.push(at);
+                at += p.stored_len;
+            }
+            f.counts.push((group, leaves.len()));
+            crate::csr_section::CsrDirRoot {
+                n_pages: pages.len(),
+                data_off,
+                data_len,
+                leaves: leaves
+                    .into_iter()
+                    .map(|l| {
+                        let first_ent = &pages[l.first];
+                        let last_ent = &pages[l.first + l.n - 1];
+                        let first_data_off = poff[l.first];
+                        crate::csr_section::CsrLeafMeta {
+                            first_vertex: first_ent.first_vertex,
+                            end_vertex: last_ent.first_vertex + last_ent.vertex_count,
+                            first_data_off,
+                            leaf: l,
+                        }
+                    })
+                    .collect(),
+            }
+        };
+        let fwd_off = csr.node_map.len;
+        let forward = dir_of(
+            &csr.forward_pages,
+            fwd_off,
+            csr.forward_data.len,
+            t.csr[0],
+            CSR_GROUP,
+            &mut f,
+        );
+        let reverse = csr.reverse.as_ref().map(|(rev_pages, rev_range)| {
+            dir_of(
+                rev_pages,
+                fwd_off + csr.forward_data.len,
+                rev_range.len,
+                t.csr[1],
+                CSR_GROUP + 1,
+                &mut f,
+            )
+        });
+        f.units.push((
+            tag::CSR,
+            crate::csr_section::encode_csr_root(&crate::csr_section::CsrRoot {
+                version: crate::csr_section::CSR_VERSION,
+                flags: if reverse.is_some() {
+                    crate::csr_section::FLAG_HAS_REVERSE
+                } else {
+                    0
+                },
+                n_nodes: csr.n_nodes,
+                n_edges: csr.n_edges,
+                node_map_off: 0,
+                node_map_len: csr.node_map.len,
+                forward,
+                reverse,
+            }),
+        ));
+    }
     if let Some(sh) = &parts.shape {
         f.units.push((tag::SHAPES, sh.unit.clone()));
     }
@@ -1022,6 +1146,16 @@ pub fn assemble_with<W: Write + Seek>(
         let (derived, extras) = super::neworders::derive(parts, input, &opts.spill())?;
         let layered = super::neworders::Layered::new(input, &extras);
         return assemble_with(&derived, &layered, out, opts.clone(), hooks);
+    }
+    // `--csr`: build the paged CSR adjacency section by streaming sorted SPO
+    // (and OSP for reverse) before class clustering reorders SPO tiles.
+    if opts.version >= VERSION && parts.csr.is_none() {
+        if let Some(csr_opts) = opts.csr.or(parts.csr_build) {
+            let (derived, extras) =
+                crate::csr_section::derive(parts, input, csr_opts, &opts.spill())?;
+            let layered = super::neworders::Layered::new(input, &extras);
+            return assemble_with(&derived, &layered, out, opts.with_csr(None), hooks);
+        }
     }
     // `--cluster-subjects-by-class`: the subject-leading permutations by class
     // (or back to subject order). Another pass over the input, same shape.
@@ -1207,6 +1341,7 @@ pub fn assemble_with<W: Write + Seek>(
                     || !matches!(k, kind::SPATIAL_LEAVES | kind::SPATIAL_DATA))
                 && (parts.vectors.is_some()
                     || !matches!(k, kind::VECTOR_LEAVES | kind::VECTOR_DATA))
+                && (parts.csr.is_some() || !matches!(k, kind::CSR_LEAVES | kind::CSR_DATA))
                 && (parts.triple_terms_data.is_some() || k != kind::TRIPLE_TERMS_DATA)
         })
         .count();
@@ -1231,13 +1366,15 @@ pub fn assemble_with<W: Write + Seek>(
         0..=3 => t.dict[g],
         4..=9 => t.index[g - 4],
         10..=18 => t.quad[g - 10],
-        _ => t.text,
+        TEXT_GROUP => t.text,
+        _ => t.csr[g - CSR_GROUP],
     };
     let grow = |t: &mut Targets, g: usize| match g {
         0..=3 => t.dict[g] = t.dict[g].saturating_mul(2),
         4..=9 => t.index[g - 4] = t.index[g - 4].saturating_mul(2),
         10..=18 => t.quad[g - 10] = t.quad[g - 10].saturating_mul(2),
-        _ => t.text = t.text.saturating_mul(2),
+        TEXT_GROUP => t.text = t.text.saturating_mul(2),
+        _ => t.csr[g - CSR_GROUP] = t.csr[g - CSR_GROUP].saturating_mul(2),
     };
     let build = |t: &Targets| {
         build_front(
@@ -1256,6 +1393,7 @@ pub fn assemble_with<W: Write + Seek>(
         index: [pol.start; 6],
         quad: [pol.start; crate::quad7::NUM_SLOTS],
         text: pol.start,
+        csr: [pol.start; 2],
     };
     let mut front = build(&t);
     let mut root_len = root_len_of(&front);
@@ -1267,6 +1405,7 @@ pub fn assemble_with<W: Write + Seek>(
             index: [one; 6],
             quad: [one; crate::quad7::NUM_SLOTS],
             text: one,
+            csr: [one; 2],
         }));
         if floor <= pol.root_budget {
             while root_len > pol.root_budget {
@@ -1360,6 +1499,13 @@ pub fn assemble_with<W: Write + Seek>(
         if !vp.leaves.is_empty() {
             fronts.push((kind::VECTOR_LEAVES, vp.leaves.clone(), vp.leaf_max_raw));
         }
+    }
+    if !front.csr_leaves.is_empty() {
+        fronts.push((
+            kind::CSR_LEAVES,
+            std::mem::take(&mut front.csr_leaves),
+            front.csr_leaf_max,
+        ));
     }
     if let Some(sh) = &parts.shape {
         if !sh.leaves.is_empty() {
@@ -1610,6 +1756,9 @@ fn presence_of(p: &Parts) -> u16 {
     }
     if p.vectors.is_some() {
         x |= P_VECTORS;
+    }
+    if p.csr.is_some() {
+        x |= P_CSR;
     }
     if p.triple_terms_root.is_some() && p.triple_terms_data.is_some_and(|r| r.len > 0) {
         x |= P_TRIPLE_TERMS;

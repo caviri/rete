@@ -554,6 +554,55 @@ impl Dictionary {
         self.triple_terms.as_deref()
     }
 
+    /// Every stored [`crate::blob::BlobRef`] in this dictionary, ordered by
+    /// section offset (`rel`), without reading or expanding `BLOB_DATA`.
+    pub fn stored_blob_refs(&self) -> Vec<crate::blob::BlobRef> {
+        if self.blobs.is_none() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for si in [0usize, 2usize] {
+            let sec = &self.sections[si];
+            if sec.term_count() == 0 {
+                continue;
+            }
+            let (lo, hi) = if sec.order() == TermOrder::Sparql {
+                let start = sec
+                    .rank("\"0\"^^<http://a>")
+                    .map(|r| r + 1)
+                    .or_else(|| sec.groups().map(|g| g.text_end() + 1))
+                    .unwrap_or(1);
+                let end = sec
+                    .rank("\":\"^^<http://a>")
+                    .or_else(|| sec.groups().map(|g| g.lit_end()))
+                    .unwrap_or_else(|| sec.term_count());
+                (start, end)
+            } else {
+                (1, sec.term_count())
+            };
+            if lo > hi {
+                continue;
+            }
+            for batch_start in (lo..=hi).step_by(4096) {
+                let batch_end = (batch_start + 4095).min(hi);
+                let mut jobs: Vec<(u32, usize)> = (batch_start..=batch_end)
+                    .enumerate()
+                    .map(|(slot, id)| (id, slot))
+                    .collect();
+                sec.for_each_resolved(&mut jobs, &mut |_, bytes| {
+                    if let Ok(s) = std::str::from_utf8(bytes) {
+                        if let Some(r) = crate::blob::BlobRef::parse_token(s) {
+                            out.push(r);
+                        }
+                    }
+                });
+            }
+        }
+        out.sort_unstable_by_key(|r| r.rel);
+        out.dedup_by_key(|r| r.rel);
+        out
+    }
+
     /// A term token as the output shows it: a reference term expanded to the
     /// `xsd:base64Binary` literal it stands for; any other token unchanged.
     pub fn expand_blob(&self, t: String) -> String {

@@ -184,27 +184,44 @@ impl<'a> TripleBlock<'a> {
         // `zone.count` is untrusted; each pushed triple consumes ≥1 byte, so the
         // buffer length is a safe capacity ceiling (avoids an OOM on a bogus count).
         let mut out = Vec::with_capacity((self.zone.count as usize).min(self.bytes.len()));
+        self.try_for_each(|a, b, c| {
+            out.push((a, b, c));
+            Ok::<(), ()>(())
+        })
+        .ok()?;
+        Some(out)
+    }
+
+    /// Stream every `(a, b, c)` triple in ascending order without allocating a
+    /// `Vec<Triple>`. Returns the number of triples visited, or `Err(None)` on
+    /// malformed bytes, or `Err(Some(e))` when `f` stops with an error.
+    pub(crate) fn try_for_each<E>(
+        &self,
+        mut f: impl FnMut(u32, u32, u32) -> Result<(), E>,
+    ) -> Result<u64, Option<E>> {
         let mut pos = self.body_start;
-        let g = |pos: &mut usize| rd(self.bytes, pos);
+        let g = |pos: &mut usize| rd(self.bytes, pos).ok_or(None);
         let num_a = g(&mut pos)?;
+        let mut count = 0u64;
         let mut a = 0u32;
         for _ in 0..num_a {
             // checked_add: a delta chain that leaves the u32 id space is
             // corrupt; stop rather than wrap around to some other id.
-            a = a.checked_add(g(&mut pos)?)?;
+            a = a.checked_add(g(&mut pos)?).ok_or(None)?;
             let num_b = g(&mut pos)?;
             let mut b = 0u32;
             for _ in 0..num_b {
-                b = b.checked_add(g(&mut pos)?)?;
+                b = b.checked_add(g(&mut pos)?).ok_or(None)?;
                 let num_c = g(&mut pos)?;
                 let mut c = 0u32;
                 for _ in 0..num_c {
-                    c = c.checked_add(g(&mut pos)?)?;
-                    out.push((a, b, c));
+                    c = c.checked_add(g(&mut pos)?).ok_or(None)?;
+                    f(a, b, c).map_err(Some)?;
+                    count += 1;
                 }
             }
         }
-        Some(out)
+        Ok(count)
     }
 
     /// Build the byte-offset directory of this block's a-groups (one header

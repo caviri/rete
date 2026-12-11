@@ -358,6 +358,8 @@ fn convert_bounded(
             blobs: None,
             spatial_index: false,
             vector_index: None,
+            blobs_dir: None,
+            csr: None,
         },
     )
     .map_err(|e| anyhow::anyhow!("converting {input}: {e}"))
