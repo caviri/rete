@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
   <title>Format specification · rete docs</title>
-  <meta name="description" content="Status: Format generation 2 (header byte 0x07), written by every writer; 0x06, the same generation one step earlier, and generation 1 (0x05, frozen 2026-07-14) is read, never written (§4.9)." />
+  <meta name="description" content="Status: Format generation 2 (header byte 0x08 written by default, 0x09 when shape-columnar subjects or Group 4 triple-term string elision is requested; 0x06–0x09 read by the v06 reader), and…" />
   <link rel="canonical" href="https://caviri.github.io/rete/docs/SPEC.html" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="rete" />
   <meta property="og:title" content="Format specification · rete docs" />
-  <meta property="og:description" content="Status: Format generation 2 (header byte 0x07), written by every writer; 0x06, the same generation one step earlier, and generation 1 (0x05, frozen 2026-07-14) is read, never written (§4.9)." />
+  <meta property="og:description" content="Status: Format generation 2 (header byte 0x08 written by default, 0x09 when shape-columnar subjects or Group 4 triple-term string elision is requested; 0x06–0x09 read by the v06 reader), and…" />
   <meta property="og:url" content="https://caviri.github.io/rete/docs/SPEC.html" />
   <meta property="og:image" content="https://caviri.github.io/rete/og/doc/SPEC.png" />
   <meta property="og:image:width" content="1200" />
@@ -18,7 +18,7 @@
   <meta property="og:image:alt" content="Format specification · rete docs" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Format specification · rete docs" />
-  <meta name="twitter:description" content="Status: Format generation 2 (header byte 0x07), written by every writer; 0x06, the same generation one step earlier, and generation 1 (0x05, frozen 2026-07-14) is read, never written (§4.9)." />
+  <meta name="twitter:description" content="Status: Format generation 2 (header byte 0x08 written by default, 0x09 when shape-columnar subjects or Group 4 triple-term string elision is requested; 0x06–0x09 read by the v06 reader), and…" />
   <meta name="twitter:image" content="https://caviri.github.io/rete/og/doc/SPEC.png" />
   <meta name="rete:section" content="Reference" />
   <script>
@@ -622,7 +622,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
       <article class="content">
 <p class="parent-link"><a href="reference.html">Back to API and technical reference</a></p>
 <h1 id="rete--a-cloud-native-range-queryable-rdf-graph-file">Rete — a cloud-native, range-queryable RDF graph file</h1>
-<p><strong>Status:</strong> Format generation <strong>2</strong> (header byte <code>0x07</code>), written by every writer; <code>0x06</code>, the same generation one step earlier, and generation <strong>1</strong> (<code>0x05</code>, frozen 2026-07-14) is read, never written (§4.9). No compatibility promise before 1.0.0 · <strong>File extension:</strong> <code>.rete</code> · <strong>Header magic:</strong> <code>RETE</code></p>
+<p><strong>Status:</strong> Format generation <strong>2</strong> (header byte <code>0x08</code> written by default, <code>0x09</code> when shape-columnar subjects or Group 4 triple-term string elision is requested; <code>0x06</code>–<code>0x09</code> read by the <code>v06</code> reader), and generation <strong>1</strong> (<code>0x05</code>, frozen 2026-07-14) is read, never written (§4.9–§4.12). No compatibility promise before 1.0.0 · <strong>File extension:</strong> <code>.rete</code> · <strong>Header magic:</strong> <code>RETE</code></p>
 <blockquote>
 <p>One file. Put it on S3, GitHub, or any HTTP server that honors <code>Range</code>.
 Give a client the URL. Run SPARQL. No database server.</p>
@@ -718,8 +718,8 @@ and the small unit roots.</p>
 <h3 id="41-header-128-bytes-little-endian">4.1 Header (128 bytes, little-endian)</h3>
 <table><thead><tr><th>Offset</th><th>Size</th><th>Field</th></tr></thead><tbody>
 <tr><td>0</td><td>4</td><td>magic <code>RETE</code></td></tr>
-<tr><td>4</td><td>1</td><td>format version: <code>0x07</code> (written), or <code>0x06</code> (read, §4.10)</td></tr>
-<tr><td>5</td><td>1</td><td>flags: bit0 named graphs (in the quad index, §6.5); bit1 RDF-star quoted triples; bit2 the text index also covers the named graphs' literals (§6.3); bit3 quad tiles are clustered graph-major (§4.5); bit4 <code>0x07</code>: the subject-leading permutations and the quad index's SPOG are clustered by class (§6.6); bit5 <code>0x08</code>: the subject-only dictionary section has chunks with no stored body, derived from the index (§5.3); bit6 <code>0x08</code>: a blob section (kind 24) holds stored files, and reference terms point into it (§5.4)</td></tr>
+<tr><td>4</td><td>1</td><td>format version: <code>0x08</code> (written by default), <code>0x09</code> (written when <code>--subject-layout shape</code> or <code>--elide-triple-term-strings</code> is used, §4.12), or <code>0x06</code>–<code>0x07</code> (read, §4.10–§4.11)</td></tr>
+<tr><td>5</td><td>1</td><td>flags: bit0 named graphs (in the quad index, §6.5); bit1 RDF-star quoted triples; bit2 the text index also covers the named graphs' literals (§6.3); bit3 quad tiles are clustered graph-major (§4.5); bit4 <code>0x07</code>: the subject-leading permutations and the quad index's SPOG are clustered by class (§6.6); bit5 <code>0x08</code>: the subject-only dictionary section has chunks with no stored body, derived from the index (§5.3); bit6 <code>0x08</code>: a blob section (kind 24) holds stored files, and reference terms point into it (§5.4); bit7 <code>0x09</code> (<code>F_SHAPES = 0x80</code>): default-graph subjects are stored in the shape-columnar section (<code>shape-leaves</code> + <code>shape</code>, §4.12)</td></tr>
 <tr><td>6</td><td>2</td><td>header length (128)</td></tr>
 <tr><td>8</td><td>16</td><td>content hash (§4.7) — also an ETag-like id</td></tr>
 <tr><td>24</td><td>8</td><td>file length (a client needs no <code>Content-Range</code> and no <code>HEAD</code>)</td></tr>
@@ -729,13 +729,13 @@ and the small unit roots.</p>
 <tr><td>48</td><td>8</td><td>statement count (quads, default graph included)</td></tr>
 <tr><td>56</td><td>8</td><td>term count</td></tr>
 <tr><td>64</td><td>8</td><td>named-graph count</td></tr>
-<tr><td>72</td><td>1</td><td><strong>permutation mask</strong>: bit <em>i</em> = permutation <em>i</em> of <code>SPO, POS, OSP, SOP, PSO, OPS</code> is stored. Explicit, never <code>0</code>; it must contain SPO+POS+OSP (<code>0b000111</code>)</td></tr>
-<tr><td>73</td><td>1</td><td>dictionary codec id</td></tr>
+<tr><td>72</td><td>1</td><td><strong>permutation mask</strong>: bit <em>i</em> = permutation <em>i</em> of <code>SPO, POS, OSP, SOP, PSO, OPS</code> is stored. Explicit, never <code>0</code>; it must contain SPO+POS+OSP (<code>0b000111</code>), except on <code>0x09</code> with <code>F_SHAPES</code> (bit7) set, where <code>0b000110</code> (<code>POS + OSP</code>, omitting <code>SPO</code>) is also valid (§4.12)</td></tr>
+<tr><td>73</td><td>1</td><td>dictionary codec id: <code>0</code> raw (<code>CODEC_NONE</code>), <code>1</code> zstd (<code>CODEC_ZSTD</code>), <code>2</code> pure-Rust FSST micro-chunk codec (<code>CODEC_FSST_ZSTD</code>, §5.1)</td></tr>
 <tr><td>74</td><td>1</td><td>block codec id (tiles, quad tiles, label blocks, postings)</td></tr>
 <tr><td>75</td><td>1</td><td>internal codec id (root units, leaves, card, stats + schema)</td></tr>
 <tr><td>76</td><td>1</td><td>community pyramid levels (at most 255)</td></tr>
-<tr><td>77</td><td>1</td><td><strong>term-id widths</strong>, four 2-bit fields from the low bits: subjects, objects, predicates, graphs. <code>0</code> = <code>u32</code>, <code>1</code> = <code>u64</code>, <code>2</code>–<code>3</code> reserved (a corrupt header). Every writer stamps <code>0</code> today and errors rather than truncate an id; this reader refuses any non-zero field at open</td></tr>
-<tr><td>78</td><td>2</td><td>presence: bit0 text index; bit1 the text index leaves some predicates out (§6.3); bit2 label index; bit3 stats + schema; bit4 community pyramid; bit5 quad index; bit6 postings text index (§6.3.1; a file has bit0 or bit6, not both)</td></tr>
+<tr><td>77</td><td>1</td><td><strong>term-id widths</strong>, four 2-bit fields from the low bits: subjects (<code>1..=S+Su</code>), objects (<code>1..=S+Oo</code>), predicates (<code>1..=P</code>), graphs (<code>1..=graph_count</code>). <code>0</code> = <code>u32</code>, <code>1</code> = <code>u64</code>, <code>2</code>–<code>3</code> invalid (refused at open as a corrupt header). Stamped per role from exact role ceilings and read natively by the hybrid 64-bit reader (§5.5)</td></tr>
+<tr><td>78</td><td>2</td><td>presence (<code>u16</code>): bit0 text index; bit1 the text index leaves some predicates out (§6.3); bit2 label index; bit3 stats + schema; bit4 community pyramid; bit5 quad index; bit6 postings text index (§6.3.1; bit0 or bit6, not both); bit7 (<code>P_VALUES = 1 &lt;&lt; 7</code>) typed physical values and value zone maps (§6.7); bit8 (<code>P_SPATIAL = 1 &lt;&lt; 8</code>) spatial WKB + Hilbert R-tree (§6.8); bit9 (<code>P_VECTORS = 1 &lt;&lt; 9</code>) quantized IVF vector ANN (§6.9); bit10 (<code>P_CSR = 1 &lt;&lt; 10</code>) on-disk paged CSR adjacency (§6.10); bit11 (<code>P_TRIPLE_TERMS = 1 &lt;&lt; 11</code>) structured triple-terms (§6.11); bit12 (<code>P_SHAPES = 1 &lt;&lt; 12</code>) <code>0x09</code> shape-order subject section (§4.12)</td></tr>
 <tr><td>80</td><td>4</td><td>card offset, within the card region</td></tr>
 <tr><td>84</td><td>4</td><td>card length (stored, compressed)</td></tr>
 <tr><td>88</td><td>16</td><td>card digest: BLAKE3 of the stored card, first 16 bytes</td></tr>
@@ -743,9 +743,10 @@ and the small unit roots.</p>
 <tr><td>108</td><td>4</td><td>build record length</td></tr>
 <tr><td>112</td><td>16</td><td>root digest: BLAKE3 of the root block, first 16 bytes</td></tr>
 </tbody></table>
-<p>The format allows a width per position (a hybrid file, say <code>u64</code> objects over
-<code>u32</code> everything else) so readers can specialise later without another format
-change; today's reader supports <code>u32</code> only. The width byte is part of the
+<p>The format allows an independent width per role (a hybrid file, say <code>u64</code>
+objects over <code>u32</code> subjects, predicates and graphs) so 32-bit files keep zero
+overhead (<code>id_widths == 0</code>) while roles exceeding <code>2^32 - 1</code> widen to <code>u64</code>
+without forcing smaller roles to widen (§5.5). The width byte is part of the
 hashed header fields (§4.7).</p>
 <p>Every field is untrusted. A reader checks the magic, the version, the header
 length, <code>128 + root length + card region length ≤ data offset ≤ file length</code>,
@@ -784,6 +785,11 @@ order:</p>
 <tr><td>5</td><td><code>label-leaves</code></td><td>front</td><td>the label index's directory nodes (§6.4)</td></tr>
 <tr><td>6</td><td><code>text-leaves</code></td><td>front</td><td>the text index's token table, in leaves</td></tr>
 <tr><td>8</td><td><code>text2-leaves</code></td><td>front</td><td><code>0x08</code>: the token table of the postings text index (§6.3.1), in leaves</td></tr>
+<tr><td>9</td><td><code>values-leaves</code></td><td>front</td><td><code>0x08</code> (<code>P_VALUES</code>): value-page and per-predicate value-zone-map directory leaves (§6.7)</td></tr>
+<tr><td>10</td><td><code>spatial-leaves</code></td><td>front</td><td><code>0x08</code> (<code>P_SPATIAL</code>): packed static R-tree upper/leaf envelope directory (§6.8)</td></tr>
+<tr><td>11</td><td><code>vector-leaves</code></td><td>front</td><td><code>0x08</code> (<code>P_VECTORS</code>): coarse IVF centroid and partition directory (§6.9)</td></tr>
+<tr><td>12</td><td><code>csr-leaves</code></td><td>front</td><td><code>0x08</code> (<code>P_CSR</code>): forward and reverse CSR vertex-page directory leaves (§6.10)</td></tr>
+<tr><td>13</td><td><code>shape-leaves</code></td><td>front</td><td><code>0x09</code> (<code>F_SHAPES</code>, <code>P_SHAPES</code>): shape table and subject-map / column-frame directories (§4.12)</td></tr>
 <tr><td>7</td><td><code>label-root</code></td><td>front</td><td><code>0x07</code>: the label index's root node (§6.4), stored as the label index encodes it (already compressed), after every other front section; read only when a label search runs</td></tr>
 <tr><td>16</td><td><code>dict</code></td><td>data</td><td>dictionary chunks: predicates, shared, subject-only, object-only</td></tr>
 <tr><td>17</td><td><code>index</code></td><td>data</td><td>permutation tiles: SPO, POS, OSP, SOP, PSO, OPS (those the mask stores)</td></tr>
@@ -793,6 +799,12 @@ order:</p>
 <tr><td>23</td><td><code>text2</code></td><td>data</td><td><code>0x08</code>: the postings blob of the postings text index (§6.3.1)</td></tr>
 <tr><td>21</td><td><code>pyramid</code></td><td>data</td><td>the community pyramid-meta (§7.3); optional and cold, only the overview reads it</td></tr>
 <tr><td>24</td><td><code>blob</code></td><td>data</td><td><code>0x08</code>: stored files (§5.4), raw, each content once, back to back; optional and cold, read by range</td></tr>
+<tr><td>25</td><td><code>values</code></td><td>data</td><td><code>0x08</code> (<code>P_VALUES</code>): 8 KiB Group 3 typed literal pages and 16 KiB per-predicate value-sorted tiles (§6.7)</td></tr>
+<tr><td>26</td><td><code>spatial</code></td><td>data</td><td><code>0x08</code> (<code>P_SPATIAL</code>): 64-bit Hilbert-clustered little-endian ISO WKB geometry tiles (§6.8)</td></tr>
+<tr><td>27</td><td><code>vector</code></td><td>data</td><td><code>0x08</code> (<code>P_VECTORS</code>): quantized (<code>SQ8</code> or <code>F32</code>) IVF vector partition payloads (§6.9)</td></tr>
+<tr><td>28</td><td><code>csr</code></td><td>data</td><td><code>0x08</code> (<code>P_CSR</code>): node-map blocks and ~64 KiB compressed forward/reverse CSR vertex pages (§6.10)</td></tr>
+<tr><td>29</td><td><code>triple-terms</code></td><td>data</td><td><code>0x08</code>+ (<code>P_TRIPLE_TERMS</code>): structured <code>(s_node, p_id, o_node)</code> Group 4 forward and reverse blocks (§6.11)</td></tr>
+<tr><td>30</td><td><code>shape</code></td><td>data</td><td><code>0x09</code> (<code>F_SHAPES</code>, <code>P_SHAPES</code>): subject-shape map blocks, column frames and escape tiles (§4.12)</td></tr>
 <tr><td>22</td><td><code>card-annex</code></td><td>data</td><td><code>0x07</code>: the card fields too big for the hot card (§4.4), the internal codec over a JSON object; optional, cold, always the <strong>last</strong> section</td></tr>
 </tbody></table>
 <p>A reader ignores a kind it does not know (<code>verify</code> still checks its digest),
@@ -800,8 +812,8 @@ except that a <code>0x06</code> file has no kind 7 and no kind 22: a reader refu
 that does.</p>
 <p>The <strong>unit roots</strong> are the first level of every two-level directory, plus the
 small fixed facts that would otherwise cost a read. Tags: <code>1</code> dictionary, <code>2</code>
-index, <code>3</code> quad index, <code>4</code> label index, <code>5</code> text index, <code>6</code> class clusters (<code>0x07</code>, only when header flag bit4 is set), <code>7</code> derived IRI families (<code>0x08</code>, only when header flag bit5 is set), <code>8</code> postings text index (<code>0x08</code>, presence bit6). All integers are
-unsigned LEB128 varints, byte strings are length-prefixed.</p>
+index, <code>3</code> quad index, <code>4</code> label index, <code>5</code> text index, <code>6</code> class clusters (<code>0x07</code>, only when header flag bit4 is set), <code>7</code> derived IRI families (<code>0x08</code>, only when header flag bit5 is set), <code>8</code> postings text index (<code>0x08</code>, presence bit6), <code>9</code> typed physical values (<code>0x08</code>, presence bit7, §6.7), <code>10</code> spatial R-tree index (<code>0x08</code>, presence bit8, §6.8), <code>11</code> quantized IVF vector ANN (<code>0x08</code>, presence bit9, §6.9), <code>12</code> paged CSR adjacency (<code>0x08</code>, presence bit10, §6.10), <code>13</code> structured triple-terms (<code>0x08</code>+, presence bit11, §6.11), <code>14</code> shape-columnar subjects (<code>0x09</code>, flag bit7 and presence bit12, §4.12). All integers are
+unsigned LEB128 varints (widened to <code>u64</code> for counts, runs and leading IDs so hybrid <code>u64</code> files need no root layout change), byte strings are length-prefixed.</p>
 <ul>
 <li><strong>Dictionary</strong> (always four sections, in the order shared, subject-only,
 object-only, predicates): term count, then in <code>0x08</code> the five <strong>group counts</strong>
@@ -1280,6 +1292,53 @@ themselves (§5.3; <code>--no-derive-iris</code> turns that off).</p>
 <p><strong>Stored files</strong> (§5.4) are optional too, and work the same way: header flag
 bit6 and section kind 24. A <code>0x08</code> reader that does not know the flag (0.8.0)
 refuses the header by name rather than answer with reference terms.</p>
+<p><strong>Optional <code>0x08</code> accelerator sections</strong> (<code>P_VALUES</code> §6.7, <code>P_SPATIAL</code> §6.8,
+<code>P_VECTORS</code> §6.9, <code>P_CSR</code> §6.10, and non-elided <code>P_TRIPLE_TERMS</code> §6.11) keep the
+format byte at <code>0x08</code> and set no header flag bit: they announce themselves via
+<code>presence</code> bits <code>7..=11</code>, unit roots <code>9..=13</code>, front kinds <code>9..=12</code> and data
+kinds <code>25..=29</code>. An older <code>0x08</code> reader ignores unknown presence bits, root tags
+and section kinds while <code>rete verify</code> still checks every section's BLAKE3
+digest. When none of the optional sections is requested, the <code>0x08</code> output is
+byte-for-byte identical.</p>
+<h3 id="412-format-0x09-shape-columnar-subjects-and-triple-term-string-elision">4.12 Format <code>0x09</code>: shape-columnar subjects and triple-term string elision</h3>
+<p>Format byte <code>0x09</code> (footer <code>09 00 00 00 "RETE"</code>, hash domain <code>"rete/0x09"</code>, card
+<code>format_version: 9</code>) is stamped only when the file omits redundant bytes that an
+older <code>0x08</code> reader would need to answer a query:</p>
+<ol>
+<li><strong>Shape-columnar default-graph subject section</strong> (<code>--subject-layout shape</code>:
+header flag <code>F_SHAPES = 0x80</code>, presence <code>P_SHAPES = 1 &lt;&lt; 12</code>, front kind <code>13</code>
+<code>shape-leaves</code>, data kind <code>30</code> <code>shape</code>, unit root <code>14</code>). Subjects of the
+default graph are partitioned by their characteristic predicate set (their
+<em>shape</em>). Frequent shapes are stored as subject-ordered <strong>column groups</strong>
+(one column frame per predicate in the shape); rare shapes fall into standard
+<code>TripleBlock</code> escape tiles, and a compressed subject-to-<code>(shape, row)</code> map
+gives <code>O(1)</code> block lookup for any bound subject <code>s</code>.
+<ul>
+<li><strong>Column frame modes</strong>: <code>CONST</code> (single repeated object ID), <code>RLE</code>
+(run-length encoded IDs), <code>DELTA</code> (signed/unsigned varint deltas), <code>DICT</code>
+(frame-local dictionary indices), <code>MULTI</code> (offset + flattened object-ID
+lists for multi-valued predicates in a shape), and <strong><code>BITPACK</code> (<code>mode = 6</code>,
+Frame-of-Reference bitpacking)</strong>: <code>[min_val: uvarint][bit_width: u8 (1..=32)][packed little-endian bit words]</code>,
+selected automatically when <code>ceil(n * width / 8)</code> beats varint delta/dict
+encodings and decoded with bounds-checked unrolled 8-way/4-way loops.</li>
+<li><strong>2- and 3-permutation index deduplication</strong>: because <code>ShapeOrder</code> serves
+every subject-leading lookup and multi-predicate subject star
+(<code>ShapeOrder::star</code>), <code>--subject-layout shape</code> defaults <code>--permutations</code> to
+<code>3</code> (<code>SPO + POS + OSP</code>, dropping <code>SOP/PSO/OPS</code>) and permits
+<code>--permutations 2</code> (<code>POS + OSP</code>, <code>perm_mask = 0b000110</code>), omitting <code>SPO</code>
+from <code>INDEX_DATA</code> altogether. Header validation rejects <code>0b000110</code> unless
+<code>version &gt;= 0x09</code> and <code>F_SHAPES</code> is set. When <code>SPO</code> is omitted, all
+subject-leading scans, <code>rete export</code>, card derivation, derived-IRI rebuilds,
+local delta overlays, and <code>rete verify</code> (cross-checking <code>ShapeOrder</code>
+against <code>POS</code>) route seamlessly through <code>ShapeOrder</code>.</li>
+</ul>
+</li>
+<li><strong>Group 4 triple-term dictionary string elision</strong>
+(<code>--elide-triple-term-strings</code>, §6.11): drops Group 4 (<code>G_TRIPLE</code>) dictionary
+chunk bodies (<code>clen = 0</code>) and reconstructs <code>&lt;&lt; s p o &gt;&gt;</code> strings recursively
+from <code>TRIPLE_TERMS_DATA</code> (kind <code>29</code>). Because an older <code>0x08</code> reader does not
+know <code>TRIPLE_TERMS_DATA</code>, eliding Group 4 chunk strings stamps format <code>0x09</code>.</li>
+</ol>
 <hr />
 <h2 id="5-dictionary">5. Dictionary</h2>
 <img class="img-sq" src="img/dictionary-roles.svg" alt="The dictionary is four front-coded sections. Terms used as both subject and object are shared and take IDs 1 to S, and the same ID means the same term in either position; subject-only and object-only terms continue at S+1 inside their own space; predicates get an independent ID space that starts again at 1. So a term's ID range alone tells you its role, with no second lookup. Every section is sorted, deduped and front-coded against the previous term, with a restart point every 16 terms giving O(log n) term-to-ID lookup, and is chunked at about 64 KiB so resolving one term faults in one chunk instead of the whole section.">
@@ -1367,6 +1426,20 @@ that run comparing each materialized term; return its ID or <code>None</code>.</
 </ul>
 <p>Restart points are also the natural <strong>chunk/compression boundaries</strong>: a client
 fetches just the run(s) covering the IDs/terms a query touches.</p>
+<p><strong>FSST micro-chunk dictionary codec (<code>CODEC_FSST_ZSTD = 2</code>, <code>--dict-codec fsst</code>).</strong>
+Standard zstd (<code>CODEC_ZSTD = 1</code>) loses dictionary effectiveness below ~32–64 KiB
+chunks, whereas a cold HTTP Range lookup that needs one IRI pays for an entire
+chunk. Codec <code>2</code> trains a pure-Rust <strong>Fast Static Symbol Table</strong> (up to 255
+1–8 byte symbols; byte <code>0xFF</code> escapes a literal byte) over each front-coded
+dictionary section (pruning unused symbols per chunk) and frames each chunk as:</p>
+<pre><code>magic "FSST" (4 B) · version 1 (u8) · flags (u8) · raw_len (u32 LE)
+· n_syms (u8) · sym_lens[n_syms] · sym_bytes · encoded_stream
+</code></pre>
+<p><code>raw_len</code> is checked in <code>O(1)</code> against the section's <code>max_block</code> ceiling before
+allocation. Paired with <code>--dict-chunk-kib 4..16</code>, cold lookups fault 4–16 KiB
+micro-chunks (and <code>V06File::dictionary</code> scales its coalescing gap down from
+64 KiB to the mean chunk size so non-adjacent micro-chunks are not bridged).
+Runs identically on native targets and <code>wasm32-unknown-unknown</code>.</p>
 <h3 id="52-term-order-0x05-0x07-bytes-0x08-sparql">5.2 Term order (<code>0x05</code>-<code>0x07</code> bytes, <code>0x08</code> SPARQL)</h3>
 <p>IDs are lexical ranks, so the order a section uses decides what comparing two
 IDs means. Formats <code>0x05</code> to <code>0x07</code> sort the <strong>bytes of the stored token</strong>
@@ -1553,6 +1626,39 @@ section, at the threshold in the build record. <code>rete merge</code> reads sto
 back as their literals and writes them inline. The build record and the resume
 fingerprint keep the threshold, and the legacy <code>0x05</code> writer
 (<code>RETE_WRITE_FORMAT=5</code>) refuses <code>--blobs</code>.</p>
+<p><strong>External file ingestion (<code>--blobs-dir &lt;DIR&gt;</code>) and chunked streaming (<code>rete blob</code>).</strong>
+At build time, literals with datatype <code>&lt;https://w3id.org/rete/ns#file&gt;</code> name a
+relative file path inside <code>&lt;DIR&gt;</code>. The builder canonicalizes <code>&lt;DIR&gt;</code> and each
+resolved target, refuses any path outside <code>&lt;DIR&gt;</code> (<code>..</code>, absolute paths,
+symlink escapes, non-regular files), streams the file through BLAKE3 in 256 KiB
+chunks (sniffing up to <code>2,885</code> leading bytes so two-frame MP3 headers are
+verified without false positives), deduplicates identical content by BLAKE3-128,
+copies the raw bytes into <code>BLOB_DATA</code>, and rewrites the object term to the
+standard <code>ns#blob</code> reference token — avoiding <code>4/3×</code> base64 inflation in <code>.nt</code>
+and <code>.ttl</code> sources. At read time, <code>BlobStore::read_slice</code> and
+<code>BlobStore::copy_to</code> (and <code>rete blob</code>) stream arbitrary byte slices out of
+local or <code>http(s)://</code> <code>.rete</code> files in 256 KiB range chunks without decoding
+base64.</p>
+<h3 id="55-hybrid-64-bit-term-id-widths-byte-77">5.5 Hybrid 64-bit term-id widths (byte 77)</h3>
+<p>Header byte <code>77</code> (<code>id_widths</code>) packs four 2-bit width codes from the low bits:</p>
+<ul>
+<li>bits <code>0..=1</code>: subject IDs (<code>1..=S + Su</code>)</li>
+<li>bits <code>2..=3</code>: object IDs (<code>1..=S + Oo</code>)</li>
+<li>bits <code>4..=5</code>: predicate IDs (<code>1..=P</code>)</li>
+<li>bits <code>6..=7</code>: named-graph ordinals (<code>1..=graph_count</code>)</li>
+</ul>
+<p>Each 2-bit slot is <code>0</code> for <code>u32</code> (role max ID <code>&lt;= 2^32 - 1</code>) or <code>1</code> for <code>u64</code>
+(role max ID <code>&gt;= 2^32</code>); values <code>2</code> and <code>3</code> are rejected at open as a corrupt
+header. Computing widths from <strong>per-role</strong> ceilings means a graph with 3 billion
+subjects and 3 billion distinct literal objects (6 billion total terms, unified
+node space <code>&gt; 2^32</code>) still stamps <code>id_widths = 0</code> (<code>u32</code> in every triple column)
+while <code>Dictionary::term_count() -&gt; u64</code> and unified <code>u64</code> node-space helpers
+(<code>base_node_count_u64</code>, <code>term_to_node_u64</code>, <code>node_to_term_u64</code>) cross <code>2^32</code>
+without overflow. When any role exceeds <code>u32::MAX</code>, the writer stamps <code>1</code> in
+that role's slot and encodes 64-bit grouped delta-varint tiles
+(<code>id64::{TripleBlock64, Tile64, Index64}</code>) and widened <code>u64</code> root/leaf varints;
+when <code>id_widths == 0</code>, the <code>[u32; 3]</code> <code>GraphIndex</code> fast path runs with zero
+memory or CPU overhead.</p>
 <hr />
 <h2 id="6-triples--quads">6. Triples / quads</h2>
 <img class="img-sq" src="img/index-permutations.svg" alt="Three of the six permutation indexes answer every SPARQL triple pattern: SPO serves the four patterns with a bound subject or nothing bound, POS the two with a bound predicate and unbound subject, OSP the two with a bound object and unbound subject and predicate. The other three — SOP, PSO, OPS — route nothing; their only job is to hand a merge join a stream already sorted on the join column. Measured on tree-city-inventory.rete built without a pyramid, the three routing indexes are 7.52 MB and the three optional ones 9.82 MB, so building with rete build --permutations 3 drops 50.5 percent of that file — and 36.8 percent of a literal-heavy one such as davidrumsey.">
@@ -2234,6 +2340,126 @@ subject 0.67 to 0.75 s, 5 to 7 requests unclustered, 0.90 to 0.98 s, 12 to 14
 requests clustered; the OpenCitations sample's default graph: Book (12,957
 records) 2.6 s, 5.3 MB to 1.67 s, 2.0 MB; foaf:Agent (375,709, a common class) 2.9 s
 to 4.5 s.</p>
+<h3 id="67-typed-physical-values-and-value-zone-maps-0x08-optional">6.7 Typed physical values and value zone maps (<code>0x08</code>, optional)</h3>
+<p><code>rete build --typed-values</code> sets presence bit <code>P_VALUES</code> (<code>1 &lt;&lt; 7</code>) and adds
+unit root <code>9</code> (<code>VALUES</code>), front section <code>9</code> (<code>values-leaves</code>) and data section
+<code>25</code> (<code>values</code>), eliminating string reparsing and full-predicate dictionary scans
+for numeric, boolean and temporal literals:</p>
+<ol>
+<li><strong><code>DatatypeTable</code> (<code>u16</code> datatype IDs, in unit root <code>9</code>)</strong>: factors datatype
+IRIs out of Group 3 literals into compact 16-bit IDs covering XSD integers,
+decimals, floats, doubles, booleans, dates, <code>dateTime</code>s and custom types.</li>
+<li><strong>Direct Group 3 value pages (<code>8 KiB</code> uncompressed, in <code>VALUES_DATA</code>)</strong>:
+indexed by <code>(dict_section in {shared=0, object_only=2}, group3_local_rank)</code>.
+Each entry stores <code>[dt_id: u16][tag: u8][payload]</code> (<code>Int64</code>, scaled <code>Dec64</code>
+or big-decimal fallback, IEEE-754 <code>F32</code>/<code>F64</code>, <code>Bool</code>, epoch milliseconds +
+timezone offset for <code>dateTime</code>/<code>date</code>, or <code>Opaque</code> fallback to <code>DICT_DATA</code>).
+SPARQL arithmetic, comparisons, <code>ORDER BY</code>, <code>MIN</code>/<code>MAX</code> aggregates and the
+2,048-row batched columnar scanner (<code>rete_core::columnar</code>) decode numbers and
+dates straight from cached value pages without touching <code>DICT_DATA</code>.</li>
+<li><strong>Per-predicate value-sorted tiles (<code>16 KiB</code> uncompressed) and
+<code>ValueZoneMap</code>s (in <code>VALUES_LEAVES</code>)</strong>: for each predicate carrying typed
+values, <code>(TypedVal, subject_id, object_id)</code> rows are sorted by SPARQL value
+order and tiled, with <code>[family, min_val, max_val, row_count, data_off, clen]</code>
+zone maps in <code>VALUES_LEAVES</code>. Selective SPARQL <code>FILTER(?v &gt; C)</code> / <code>BETWEEN</code> /
+<code>=</code> queries binary-search the zone maps and fault only overlapping value
+tiles.</li>
+</ol>
+<h3 id="68-spatial-wkb-and-64-bit-hilbert-r-tree-0x08-optional">6.8 Spatial WKB and 64-bit Hilbert R-tree (<code>0x08</code>, optional)</h3>
+<p><code>rete build --spatial-index</code> sets presence bit <code>P_SPATIAL</code> (<code>1 &lt;&lt; 8</code>) and adds
+unit root <code>10</code> (<code>SPATIAL</code>), front section <code>10</code> (<code>spatial-leaves</code>) and data
+section <code>26</code> (<code>spatial</code>):</p>
+<ul>
+<li>Every valid WKT literal (<code>geosparql#wktLiteral</code>, Points, LineStrings,
+Polygons, Multi* and GeometryCollections) in the default graph is parsed at
+build time into compact little-endian <strong>ISO WKB</strong>, assigned an exact <code>[min_x, min_y, max_x, max_y]</code> <code>f64</code> bounding box, mapped by its centroid onto a
+<strong>64-bit Hilbert curve</strong> (<code>hilbert_xy_to_index</code>, <code>2^32 × 2^32</code> grid), sorted
+by <code>(predicate_id, hilbert_code, subject_id, object_id)</code>, and packed into
+compressed ~64 KiB geometry tiles in <code>SPATIAL_DATA</code>.</li>
+<li><code>SPATIAL_LEAVES</code> holds the flat 2-level <strong>packed static R-tree</strong> of tile
+bounding envelopes (<code>[min_x, min_y, max_x, max_y, data_off, clen, count]</code>),
+while unit root <code>10</code> holds per-predicate R-tree upper bounds and tile counts.</li>
+<li>GeoSPARQL <code>FILTER</code>s (<code>geof:sfIntersects</code>, <code>geof:sfWithin</code>, <code>geof:sfContains</code>,
+<code>geof:distance</code>, including spherical Haversine antimeridian splitting across
+<code>±180°</code>) and magic properties (<code>fn:spatialIntersects</code>, <code>fn:spatialWithin</code>,
+<code>fn:spatialNear</code>) prune the R-tree in memory and evaluate exact geometry
+predicates directly on the WKB payloads of overlapping tiles, fetching zero
+unmatching WKT dictionary chunks.</li>
+</ul>
+<h3 id="69-quantized-ivf-vector-ann-index-0x08-optional">6.9 Quantized IVF vector ANN index (<code>0x08</code>, optional)</h3>
+<p><code>rete build --vector-index</code> (<code>--vector-predicate</code>, <code>--vector-quant sq8|f32</code>,
+<code>--vector-metric cosine|l2|dot</code>) sets presence bit <code>P_VECTORS</code> (<code>1 &lt;&lt; 9</code>) and
+adds unit root <code>11</code> (<code>VECTORS</code>), front section <code>11</code> (<code>vector-leaves</code>) and data
+section <code>27</code> (<code>vector</code>):</p>
+<ul>
+<li>Embedding literals (<code>&lt;https://w3id.org/rete/ns#vector&gt;</code> and JSON float arrays
+on <code>--vector-predicate</code> IRIs) of dimension <code>D</code> are partitioned per predicate
+into <code>K ≈ ceil(sqrt(N))</code> coarse <strong>IVF</strong> clusters via deterministic seeded
+k-means++ / Lloyd iterations.</li>
+<li>Unit root <code>11</code> records per-predicate metadata <code>(pred_id, dim, metric, quant, total_vectors, n_partitions, leaf_off, leaf_len)</code>. <code>VECTOR_LEAVES</code> stores the
+<code>K × D</code> <code>f32</code> coarse centroids and each partition's <code>(data_off, stored_len, count)</code> entry. <code>VECTOR_DATA</code> stores one independently compressed block per IVF
+partition: <code>(subject_id, object_id)</code> arrays plus either <strong>SQ8</strong> (<code>f32</code> min/scale
+header + <code>u8</code> codes, <code>4×</code> smaller) or raw little-endian <strong><code>f32</code></strong> coordinates.</li>
+<li>SPARQL <code>(?s ?score) &lt;https://w3id.org/rete/fn#nearest&gt; ("[...]" k)</code> (and
+<code>&lt;http://jena.apache.org/vec#nearest&gt;</code>, optional third list element <code>nprobe</code>)
+scores the <code>K</code> centroids in <code>VECTOR_LEAVES</code> and faults only the top <code>nprobe</code>
+partitions from <code>VECTOR_DATA</code> via one coalesced range read.</li>
+</ul>
+<h3 id="610-on-disk-paged-csr-adjacency-section-0x08-optional">6.10 On-disk paged CSR adjacency section (<code>0x08</code>, optional)</h3>
+<p><code>rete build --csr[=both|out]</code> sets presence bit <code>P_CSR</code> (<code>1 &lt;&lt; 10</code>) and adds
+unit root <code>12</code> (<code>CSR</code>), front section <code>12</code> (<code>csr-leaves</code>) and data section <code>28</code>
+(<code>csr</code>), providing a zero-parse, page-streamable binary adjacency representation
+of the default graph's node-to-node edges:</p>
+<ul>
+<li><strong>Zero-intermediate-Vec build</strong>: derived directly from sorted <code>SPO</code> tiles (and
+<code>OSP</code> tiles when <code>reverse</code> is enabled, the default <code>both</code>), populating a dense
+<code>NodeSet</code> bitset of active endpoint nodes and streaming compressed ~64 KiB
+vertex pages straight to disk/memory sink in both in-RAM and
+<code>--memory-budget-mb</code> external builds.</li>
+<li><strong>Layout</strong>:
+<ul>
+<li><em>Unit root <code>12</code></em>: <code>[version = 1][flags (bit0 = has_reverse)][n_nodes: u32][n_edges: u64][node_map_off][node_map_len]</code>
+followed by <code>CsrDirRoot</code> leaf summaries <code>(first_vertex, end_vertex, first_data_off, LeafRef)</code> for <code>forward</code> (<code>Out</code>) and optional <code>reverse</code>
+(<code>In</code>).</li>
+<li><em><code>CSR_LEAVES</code> (<code>12</code>)</em>: two-level leaf directory of <code>CsrPageEnt</code> records
+<code>(first_vertex, vertex_count, first_edge_offset: u64, stored_len, is_raw)</code>.</li>
+<li><em><code>CSR_DATA</code> (<code>28</code>)</em>: delta-varint compressed <strong>node-map blocks</strong> (<code>dense 0..n_nodes -&gt; unified file NodeId</code>), followed by compressed <strong>forward vertex
+pages</strong> and optional <strong>reverse vertex pages</strong>. Each vertex page stores
+<code>vertex_count</code> degree varints followed by per-vertex sorted delta-coded
+dense neighbor IDs.</li>
+</ul>
+</li>
+<li><strong>Out-of-core &amp; 64-bit Arrow/<code>icebug</code> streaming</strong>: <code>PagedCsr</code> and
+<code>for_each_csr_page</code> fault only the requested vertex-range pages (charged
+against <code>QueryLimits::max_fetch_bytes</code>); <code>edges::csr_u64</code> (<code>Csr64</code>),
+<code>rete edges --csr --index-width 64</code>, and Python <code>Graph.csr(..., index_width=64)</code>
+/ <code>Csr.to_arrow()</code> stream single-chunk <code>uint64</code> <code>(indptr, indices)</code> buffers
+directly without an intermediate <code>Vec&lt;u32&gt;</code>.</li>
+</ul>
+<h3 id="611-structured-triple-terms-and-0x09-group-4-string-elision">6.11 Structured triple-terms and <code>0x09</code> Group 4 string elision</h3>
+<p>On <code>0x08</code>+ files containing Group 4 quoted triples (<code>&lt;&lt; s p o &gt;&gt;</code> /
+<code>&lt;&lt;( s p o )&gt;&gt;</code>), the writer sets presence bit <code>P_TRIPLE_TERMS</code> (<code>1 &lt;&lt; 11</code>) and
+writes unit root <code>13</code> (<code>TRIPLE_TERMS</code>) and data section <code>29</code> (<code>triple-terms</code>):</p>
+<ul>
+<li><strong>Forward component table</strong>: indexed <code>0..N_triple_terms</code> across Group 4 terms
+in the shared, subject-only and object-only dictionary sections, partitioned
+into independently compressed 4,096-row blocks of <code>(s_node: u64, p_id: u32, o_node: u64)</code> varints (plus an auxiliary string table for unasserted inner
+terms that never appear as standalone statements in the graph, supporting
+arbitrarily nested triple terms).</li>
+<li><strong>Sorted reverse lookup index</strong>: sorted <code>(s_node, p_id, o_node, tt_idx)</code> blocks
+with per-block first-key routing in unit root <code>13</code>, answering
+<code>TRIPLE(?s, ?p, ?o)</code> in <code>O(log B)</code> without formatting or hashing N-Triples
+strings.</li>
+<li><strong>Integer <code>Val::Id</code>-space SPARQL evaluation</strong>: <code>SUBJECT(?t)</code>, <code>PREDICATE(?t)</code>,
+<code>OBJECT(?t)</code>, <code>TRIPLE(?s, ?p, ?o)</code> and <code>isTRIPLE(?t)</code> evaluate directly on
+<code>Val::Id</code> integers without string round-trips.</li>
+<li><strong><code>0x09</code> Group 4 dictionary chunk string elision (<code>--elide-triple-term-strings</code>)</strong>:
+drops Group 4 dictionary chunk bodies (<code>clen = 0</code> in <code>DICT_LEAVES</code>, recorded
+in unit root <code>13</code>, bumping the header version to <code>0x09</code>) and reconstructs
+<code>&lt;&lt; s p o &gt;&gt;</code> strings recursively from <code>(s_node, p_id, o_node)</code> whenever a
+caller exports text or projects a triple-term string (<code>rete verify</code>
+reconstructs and checks every elided chunk).</li>
+</ul>
 <hr />
 <h2 id="7-the-pyramid--community-summarization">7. The pyramid — community summarization</h2>
 <p>The headline feature. "Zoom" = level of graph detail.</p>
