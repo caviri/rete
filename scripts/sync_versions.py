@@ -70,6 +70,26 @@ TARGETS = [
     ),
     ("clients/js/package-lock.json", LOCK_TOP, "javascript lockfile"),
     ("clients/js/package-lock.json", LOCK_ROOT, "javascript lockfile root"),
+    # The Comunica engine names the rete-graph it was built with as its peer,
+    # in its manifest and its lockfile's root entry. A peer, so the lockfile
+    # never resolves a rete-graph the same tag has not published yet.
+    (
+        "clients/comunica/package.json",
+        JSON_VERSION,
+        "comunica engine (npm rete-graph-comunica)",
+    ),
+    (
+        "clients/comunica/package.json",
+        re.compile(r'(?m)^    "rete-graph": "([^"]+)"$'),
+        "comunica engine: its rete-graph peer",
+    ),
+    ("clients/comunica/package-lock.json", LOCK_TOP, "comunica lockfile"),
+    ("clients/comunica/package-lock.json", LOCK_ROOT, "comunica lockfile root"),
+    (
+        "clients/comunica/package-lock.json",
+        re.compile(r'(?m)^      "peerDependencies": \{\n        "rete-graph": "([^"]+)"$'),
+        "comunica lockfile: its rete-graph peer",
+    ),
     # Retelens (Chrome and Firefox) and the Claude Desktop extension. Their
     # builds stamp the workspace version into what they ship (clients/chrome/
     # build.mjs, clients/mcpb/build.mjs), so these only keep the sources

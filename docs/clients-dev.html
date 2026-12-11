@@ -841,8 +841,18 @@ would bypass — and <code>globalThis.reteReadMany = null</code> before the firs
 needed reads are far apart: the engine merges reads within 64 KiB
 (dictionary) / 4 KiB (tiles), and a batch of one range never reaches the
 hook.</li>
-<li>CI: <code>js-test.yml</code> (paths-filtered: clients/js + rete-wasm + rete-core) and
-<code>js-client-publish.yml</code> (the <code>v*</code> release tag only; see below).</li>
+<li>CI: <code>js-test.yml</code> (paths-filtered: clients/js + clients/comunica +
+rete-wasm + rete-core) and <code>js-client-publish.yml</code> (the <code>v*</code> release tag
+only; see below).</li>
+<li><strong><code>clients/comunica/</code></strong> (npm <code>rete-graph-comunica</code>) is a Comunica 5 engine
+built on this package: a query-source-identify actor in TypeScript, its
+Components.js files (<code>componentsjs-generator</code>) and <code>engine-default.js</code>
+(<code>comunica-compile-config</code>), the way Comunica's own engines are built. Its
+dependencies are every package that engine requires, which a test checks.
+<code>rete-graph</code> is its peer, kept out of its lockfile so a release can name a
+version npm does not have yet; <code>npm run install:rete-graph</code> unpacks the
+tarball <code>npm pack</code> made in <code>clients/js</code>, and CI tests it on that tarball.
+Its README has the build steps.</li>
 <li>Parity backlog vs Python: Dataset Card + embedded examples (needs a
 <code>card()</code> export in rete-wasm — an engine change, so the playground gate
 applies), custom headers, a Builder.</li>

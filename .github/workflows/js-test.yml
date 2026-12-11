@@ -1,18 +1,21 @@
 name: JS client tests
 
-# Runs ONLY when the JS client or the wasm engine it vendors changes: build
-# the engine fresh from the crates, build the package, run the Node suite.
+# Runs ONLY when the JS client, the Comunica engine built on it, or the wasm
+# engine it vendors changes: build the engine fresh from the crates, build the
+# packages, run their Node suites.
 on:
   push:
     branches: [main, "release-*"]
     paths:
       - "clients/js/**"
+      - "clients/comunica/**"
       - "crates/rete-wasm/**"
       - "crates/rete-core/**"
       - ".github/workflows/js-test.yml"
   pull_request:
     paths:
       - "clients/js/**"
+      - "clients/comunica/**"
       - "crates/rete-wasm/**"
       - "crates/rete-core/**"
       - ".github/workflows/js-test.yml"
@@ -41,13 +44,26 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: clients/js/package-lock.json
+          cache-dependency-path: |
+            clients/js/package-lock.json
+            clients/comunica/package-lock.json
       - name: Build the wasm engine from the checked-out crates
         run: bash clients/js/build-wasm.sh
       - name: Build the package and run the test suite
         working-directory: clients/js
         run: |
           npm ci --no-audit --no-fund
+          npm test
+      # rete-graph-comunica runs on the rete-graph just built. rete-graph is its
+      # peer and stays out of its lockfile (the same tag publishes both), so the
+      # packed tarball is unpacked into its node_modules.
+      - name: Comunica engine — build and test on this rete-graph
+        working-directory: clients/comunica
+        run: |
+          (cd ../js && npm pack)
+          npm ci --no-audit --no-fund
+          npm run install:rete-graph
+          npm run build
           npm test
       # `engines` says Node >= 18, where `globalThis.crypto` (the engine's
       # blank-node entropy) is still behind a flag; init() polyfills it. Run the
@@ -60,4 +76,7 @@ jobs:
         run: node --test test/basic.test.mjs test/rdf12.test.mjs test/warnings.test.mjs
       - name: Stage-publish (dry run) — validate the tarball without publishing
         working-directory: clients/js
+        run: npm publish --dry-run
+      - name: Stage-publish rete-graph-comunica (dry run)
+        working-directory: clients/comunica
         run: npm publish --dry-run
