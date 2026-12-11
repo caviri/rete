@@ -25,6 +25,9 @@ pub(crate) struct BuildSections {
     pub schema: bool,
     /// Not `--no-derive-iris`: look for IRIs the file spells out itself.
     pub derive_iris: bool,
+    /// `--blobs[=MIN]`: the blob section's threshold in decoded bytes, `None`
+    /// without the flag (no section).
+    pub blobs: Option<usize>,
 }
 
 impl BuildSections {
@@ -43,6 +46,7 @@ impl Default for BuildSections {
             label_index: false,
             schema: true,
             derive_iris: true,
+            blobs: None,
         }
     }
 }
@@ -70,6 +74,7 @@ impl BuildSections {
             pyramid_layout: rete_core::PyramidLayout::CommunityOnly,
             label_index: self.label_index,
             schema: self.schema,
+            blobs: self.blobs,
         }
     }
 }
@@ -160,6 +165,7 @@ impl RecordFlags<'_> {
             no_pyramid: self.no_pyramid,
             label_index: self.sections.label_index,
             no_schema: !self.sections.schema,
+            blobs: self.sections.blobs.map(|n| n as u64),
             materialize: self.materialize,
             reason: self.reason,
             pyramid_algo: (!self.no_pyramid).then(|| {
@@ -1562,6 +1568,7 @@ pub(crate) fn build_external_cmd(
             pyramid: None,
             resume: resume_opts,
             types_pyramid,
+            blobs: sections.blobs,
         },
     )
     .map_err(|e| {
@@ -1944,10 +1951,21 @@ pub(crate) fn repyramid(
     }
     // The same rule for the label index: kept when the input has one, added
     // with `--label-index`. The SCHEMA section is always written, as by `build`.
+    // And stored files stay stored: an input with a blob section keeps one, at
+    // the threshold its build record names (the default when it names none).
+    let blobs = rete.dictionary().blobs().map(|_| {
+        rete_core::file::read_build_info(&bytes)
+            .ok()
+            .flatten()
+            .and_then(|b| buildinfo::BuildInfo::from_json_bytes(&b).ok())
+            .and_then(|i| i.params.blobs)
+            .map_or(rete_core::blob::DEFAULT_MIN, |n| n as usize)
+    });
     let sections = BuildSections {
         label_index: label_index || rete.has_label_index(),
         schema: true,
         derive_iris: true,
+        blobs,
     };
     // The decoded graph owns its sections, so the raw file image is done — free
     // it before building so the (large) assembly has the headroom.

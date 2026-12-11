@@ -1449,9 +1449,16 @@ impl Profile {
     /// 1 per statement on the in-memory path; the streaming path sees each
     /// distinct `(object, predicate)` pair once, with its multiplicity.
     fn literal(&mut self, p: &str, lit: &Literal, weight: u64) {
+        // A stored file's reference term (`crate::blob`) reads back as the
+        // `xsd:base64Binary` literal it stands for: the card says so too.
+        let datatype = if lit.datatype == crate::blob::BLOB_DT {
+            crate::blob::XSD_BASE64
+        } else {
+            lit.datatype.as_str()
+        };
         *self
             .datatype_counts
-            .entry(format!("<{}>", lit.datatype))
+            .entry(format!("<{datatype}>"))
             .or_default() += weight;
         *self.lang_counts.entry(lit.lang.clone()).or_default() += weight;
         if lit.datatype == GEO_WKTLITERAL {

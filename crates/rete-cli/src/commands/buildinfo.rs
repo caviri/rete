@@ -436,6 +436,11 @@ pub(crate) struct BuildParams {
     /// `--no-schema`: the SCHEMA section (kind 9) was left out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_schema: bool,
+    /// `--blobs[=MIN]`: the threshold, in decoded bytes, from which an
+    /// `xsd:base64Binary` object went into the blob section. Absent: the build
+    /// wrote no blob section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blobs: Option<u64>,
     /// `--text-index-graphs`: `all` when the named graphs' literals are indexed
     /// too; absent for the default graph only (the pre-0.4.0 scope).
     #[serde(default, skip_serializing_if = "Option::is_none")]

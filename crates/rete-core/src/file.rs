@@ -3223,9 +3223,11 @@ fn plan_append(
     let body_end = file_len - MAGIC.len() as u64;
     let mut at = body_end;
     for &(kind, len) in sections {
-        if !matches!(kind, SectionKind::LabelIndex | SectionKind::Schema) {
+        if !matches!(kind, SectionKind::LabelIndex | SectionKind::Schema)
+            && kind != crate::header::BLOB_DATA_05
+        {
             return Err(FileError::Container(
-                "only LABEL_INDEX and SCHEMA sections can be appended",
+                "only LABEL_INDEX, SCHEMA and the in-RAM build's blob section can be appended",
             ));
         }
         if len == 0 {
@@ -5032,7 +5034,13 @@ impl Rete {
                 }
                 dict.prefetch_terms_batched(&nodes, &preds, prefetch_batch);
             }
-            dict.resolve_window(ids, resolver, |s, p, o| f(s, p, o));
+            dict.resolve_window(ids, resolver, |s, p, o| {
+                if crate::blob::is_blob_token(o) {
+                    f(s, p, &dict.expand_blob(o.to_string()))
+                } else {
+                    f(s, p, o)
+                }
+            });
             ids.clear();
         };
         for t in index.scan_iter(pattern) {
@@ -5716,7 +5724,13 @@ impl Rete {
         let f = std::sync::Arc::new(crate::v06::open::V06File::open(reader.clone(), first)?);
         let header = crate::v06::logical_header(&f.h);
         let rc = reader.concurrency();
-        let dict = f.dictionary([true; 4])?;
+        let mut dict = f.dictionary([true; 4])?;
+        if f.h.flags & crate::v06::F_BLOBS != 0 {
+            if let Some(r) = f.section(crate::v06::kind::BLOB_DATA) {
+                dict =
+                    dict.with_blobs(crate::blob::BlobStore::new(reader.clone(), r.offset, r.len));
+            }
+        }
         let index = std::sync::Arc::new(f.index(rc)?);
         dict.wire_derived(index.clone());
         let (pyramid, text_index, labels, schema) = v06_slots(&f);
@@ -6841,6 +6855,7 @@ fn v06_layout(f: &crate::v06::open::V06File) -> Vec<LayoutSegment> {
             crate::v06::kind::LABEL_DATA => "label-index",
             crate::v06::kind::TEXT_DATA | crate::v06::kind::TEXT2_DATA => "text-index",
             crate::v06::kind::PYRAMID => "pyramid",
+            crate::v06::kind::BLOB_DATA => "blob",
             _ => "directory",
         };
         out.push(seg(

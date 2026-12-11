@@ -53,6 +53,9 @@ pub struct Options {
     pub pyramid_algo: Option<String>,
     /// 6 or 3 stored permutations.
     pub permutations: Option<u8>,
+    /// The blob section's threshold in decoded bytes (`blobs=MIN`), when the
+    /// build wrote one; the CLI records `--blobs[=MIN]` under the same key.
+    pub blobs: Option<u64>,
 }
 
 /// One thing the build read.
@@ -224,6 +227,9 @@ pub fn to_json(r: &Record, stats: Option<&BuildStats>) -> Vec<u8> {
     if let Some(a) = &r.options.pyramid_algo {
         p.insert("pyramid_algo".into(), json!(a));
     }
+    if let Some(min) = r.options.blobs {
+        p.insert("blobs".into(), json!(min));
+    }
     p.insert(
         "codec".into(),
         json!(if crate::file::writer_codec() == crate::CODEC_ZSTD {
@@ -308,6 +314,14 @@ pub fn finish_in_ram_with(
 ) -> Result<Vec<u8>, FileError> {
     let record = record.filter(|r| !r.is_empty());
     if writes_legacy() {
+        let head = image.get(..crate::header::HEADER_LEN).unwrap_or(&image);
+        if crate::header::Header::from_bytes(head)
+            .is_ok_and(|h| h.section(crate::header::BLOB_DATA_05).is_some())
+        {
+            return Err(FileError::Container(
+                "the blob section (--blobs) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it",
+            ));
+        }
         return match record {
             Some(r) => crate::file::attach_build_info(&image, r),
             None => Ok(image),

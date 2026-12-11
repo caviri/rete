@@ -125,6 +125,21 @@ check "scope: stats kind 11"  "some predicates only" -- bash -c "$B build '$T/te
 check "scope: repyramid"      "<http://ex/w1/prov>"  -- bash -c "$B repyramid '$T/text.rete' -o '$T/text-rp.rete' --text-index --text-index-graphs all >/dev/null 2>&1 && $B search '$T/text-rp.rete' --contains created"
 check_code "scope: needs --text-index" 2 "required" -- "$B" build "$T/text.nq" -o "$T/x.rete" --text-index-exclude http://ex/desc
 
+echo "== blob section =="
+# A 20 KB "JPEG" (random bytes behind the magic) as a base64 literal, twice.
+PIC="$( (printf '\377\330\377\340'; head -c 20000 /dev/urandom) | base64 -w0)"
+printf '<http://ex/a> <http://ex/img> "%s"^^<http://www.w3.org/2001/XMLSchema#base64Binary> .\n<http://ex/b> <http://ex/img> "%s"^^<http://www.w3.org/2001/XMLSchema#base64Binary> .\n' "$PIC" "$PIC" > "$T/pics.nt"
+check "blobs build"           "triples"              -- "$B" build "$T/pics.nt" -o "$T/pics.rete" --blobs --no-pyramid
+check "blobs info"            "files in a blob section" -- "$B" info "$T/pics.rete"
+check "blobs verify"          "OK|matches"           -- "$B" verify "$T/pics.rete"
+check "blobs blobType"        "image/jpeg"           -- "$B" sparql "$T/pics.rete" "SELECT (<https://w3id.org/rete/fn#blobType>(?d) AS ?t) WHERE { <http://ex/a> <http://ex/img> ?d }"
+check "blobs blobRef"         "off=[0-9]+&len=20004" -- "$B" sparql "$T/pics.rete" "SELECT (<https://w3id.org/rete/fn#blobRef>(?d) AS ?r) WHERE { <http://ex/b> <http://ex/img> ?d }"
+PIC_RE="${PIC:0:40}"; PIC_RE="${PIC_RE//+/\\+}"   # base64 has `+`, a regex metacharacter
+check "blobs answer"          "$PIC_RE"              -- "$B" sparql "$T/pics.rete" "SELECT ?d WHERE { <http://ex/a> <http://ex/img> ?d }"
+check "blobs ext = ram"       "^same$"               -- bash -c "$B build '$T/pics.nt' -o '$T/pics-ext.rete' --blobs --memory-budget-mb 64 >/dev/null 2>&1; same_content '$T/pics.rete' '$T/pics-ext.rete'"
+check "blobs off by default"  "^none$"               -- bash -c "$B build '$T/pics.nt' -o '$T/pics-inline.rete' >/dev/null 2>&1; $B info '$T/pics-inline.rete' | grep -q 'blob section' && echo found || echo none"
+check_code "blobs need 0x08" 1 "needs the 0x08 format" -- env RETE_WRITE_FORMAT=5 "$B" build "$T/pics.nt" -o "$T/x.rete" --blobs
+
 echo "== validate =="
 check "validate ok"    "valid: 5"       -- "$B" validate "$T/g.nt"
 check "validate bad"   "rror|parse"     -- bash -c "printf 'garbage <<<\n' > '$T/bad.nt'; $B validate '$T/bad.nt'; true"

@@ -354,11 +354,17 @@ export const wasm: Record<string, (...args: never[]) => unknown>;
  * directive is read as RDF 1.2 and a warning goes to `console.warn`.
  * N-Triples and N-Quads ignore it. Jelly (`"jelly"`) is binary: pass
  * the file's bytes. Bytes are also accepted for the text formats (UTF-8).
+ *
+ * `blobs` is `rete build --blobs[=MIN]`: `true` stores every
+ * `xsd:base64Binary` object of at least 16 KiB (decoded) once, raw, in the
+ * file's blob section; a number sets that threshold in bytes (a whole number,
+ * at least 1). Left out or `false`: no blob section. Queries return the same
+ * base64 literal either way.
  */
 export function build(
   text: string | Uint8Array | ArrayBuffer,
   format?: "nt" | "nq" | "ttl" | "trig" | "jelly" | "jsonld" | "yamlld",
-  opts?: { quotedTripleSyntax?: QuotedTripleSyntax },
+  opts?: { quotedTripleSyntax?: QuotedTripleSyntax; blobs?: boolean | number },
 ): Promise<Uint8Array>;
 
 /** Options for the opt-in multi-threaded engine (browser Web Worker, cross-origin isolated). */

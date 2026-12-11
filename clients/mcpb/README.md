@@ -55,8 +55,8 @@ No `node_modules` in the archive, no native modules, nothing to install.
 | `find_entities` | Label-prefix + full-text search → entity IRIs; a graph with neither index answers at once, saying so and how to find the entity by SPARQL |
 | `describe_entity` | Every statement about one IRI, both directions |
 | `validate_shacl` | SHACL Core report; only the shapes' targets are read |
-| `build_rete` | RDF text (Turtle, TriG, N-Triples, N-Quads) → a new `.rete` in a granted folder, offline; Turtle/TriG is read as RDF 1.2 by default, as `rete build` does; `quoted_triple_syntax: "rdf-star"` reads `<< s p o >>` as a quoted triple |
-| `load_rdf` | RDF shared in the chat → a graph held in memory, `chat:<name>`, no folder needed; `append` adds a part, `path` reads a file in a granted folder (also a binary `.jelly` file), `save_as` keeps it as a `.rete` |
+| `build_rete` | RDF text (Turtle, TriG, N-Triples, N-Quads) → a new `.rete` in a granted folder, offline; Turtle/TriG is read as RDF 1.2 by default, as `rete build` does; `quoted_triple_syntax: "rdf-star"` reads `<< s p o >>` as a quoted triple; `blobs` (`true` or a size in bytes) stores base64 files raw in a blob section, as `rete build --blobs` |
+| `load_rdf` | RDF shared in the chat → a graph held in memory, `chat:<name>`, no folder needed; `append` adds a part, `path` reads a file in a granted folder (also a binary `.jelly` file), `save_as` keeps it as a `.rete`; `blobs` as for `build_rete`, kept for the parts appended after it |
 
 Every `dataset` argument accepts a local file name or path, a catalogue key,
 an `https://` URL to any published `.rete`, `chat:<name>`, or the sandbox

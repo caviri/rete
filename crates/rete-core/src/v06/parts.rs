@@ -122,6 +122,8 @@ pub struct Parts {
     pub text2: Option<TextPart>,
     /// Input range of the community pyramid.
     pub pyramid: Option<ByteRange>,
+    /// Input range of the blob section ([`crate::blob`]): stored files, raw.
+    pub blob: Option<ByteRange>,
     /// Class clusters of the subject-leading permutations (`0x07`); empty when
     /// none is clustered. Each order's tiles are in run order.
     pub cluster: Vec<super::ClusterOrder>,
@@ -287,6 +289,13 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
                 len: h.metadata_len,
             },
         )?);
+    }
+    // The in-RAM build's blob section, carried in its transient 0x05 image.
+    if let Some(s) = h.section(crate::header::BLOB_DATA_05) {
+        p.blob = Some(ByteRange {
+            offset: s.offset,
+            len: s.length,
+        });
     }
     if h.build_info_len > 0 {
         p.build = Some(read(
@@ -666,5 +675,6 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
         });
     }
     p.pyramid = range(kind::PYRAMID)?;
+    p.blob = range(kind::BLOB_DATA)?;
     Ok(p)
 }

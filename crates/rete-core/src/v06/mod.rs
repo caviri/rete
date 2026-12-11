@@ -122,9 +122,14 @@ pub const F_CLUSTERED: u8 = 0b1_0000;
 /// stored body, derived from the index ([`crate::derived`], [`tag::DERIVED`]).
 /// A reader that does not know the flag refuses the file by name.
 pub const F_DERIVED: u8 = 0b10_0000;
+/// Header flag (`0x08`): the file has a blob section
+/// ([`kind::BLOB_DATA`]) and reference terms point into it ([`crate::blob`]).
+/// A reader that does not know the flag refuses the file by name, rather than
+/// answer with the reference terms.
+pub const F_BLOBS: u8 = 0b100_0000;
 /// Every header flag this build knows.
 pub const F_KNOWN: u8 =
-    F_NAMED | F_QUOTED | F_TEXT_NAMED | F_QUAD_GRAPH_MAJOR | F_CLUSTERED | F_DERIVED;
+    F_NAMED | F_QUOTED | F_TEXT_NAMED | F_QUAD_GRAPH_MAJOR | F_CLUSTERED | F_DERIVED | F_BLOBS;
 /// `ClusterOrder::si` of the quad index's SPOG (its quad slot).
 pub const QUAD_SPOG: usize = crate::quad7::FIRST_LAST_SLOT;
 /// The most classes a clustered permutation has a run for (the rest are run 0).
@@ -169,9 +174,12 @@ pub mod kind {
     pub const TEXT2_DATA: u8 = 23;
     /// `0x07`: card fields too big for the hot card (the last data section).
     pub const CARD_ANNEX: u8 = 22;
+    /// `0x08` (header flag `F_BLOBS`): the bytes of stored files
+    /// ([`crate::blob`]), raw.
+    pub const BLOB_DATA: u8 = 24;
 
     /// Every kind, in file order (front kinds, then data kinds).
-    pub const ORDER: [u8; 16] = [
+    pub const ORDER: [u8; 17] = [
         SCHEMA,
         DICT_LEAVES,
         INDEX_LEAVES,
@@ -187,6 +195,7 @@ pub mod kind {
         TEXT_DATA,
         TEXT2_DATA,
         PYRAMID,
+        BLOB_DATA,
         CARD_ANNEX,
     ];
 
@@ -214,6 +223,7 @@ pub mod kind {
             PYRAMID => "pyramid",
             LABEL_ROOT => "label-root",
             CARD_ANNEX => "card-annex",
+            BLOB_DATA => "blob",
             _ => "unknown",
         }
     }

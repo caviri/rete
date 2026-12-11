@@ -152,6 +152,18 @@ function g0() {
       String(e.stderr || e.stdout || e).slice(-160));
   }
 
+  // The blob section from the browser engine's builds (`blobs` argument).
+  try {
+    const out = execSync(`node ${ROOT}/tests/gate/checks/check_wasm_blobs.mjs`, { encoding: "utf8" });
+    const verdict = lastJson(out);
+    const ok = verdict && verdict.verdict === "PASS";
+    record("G0", "browser engine builds store files in the blob section when asked", ok,
+      ok ? "" : (verdict ? JSON.stringify(verdict.failures || verdict).slice(0, 160) : out.slice(-160)));
+  } catch (e) {
+    record("G0", "browser engine builds store files in the blob section when asked", false,
+      String(e.stderr || e.stdout || e).slice(-160));
+  }
+
   // The asyncify glue must normalize every wasm pointer it dereferences: above
   // 2 GiB an `i32` import arrives sign-extended and `mem.set` throws. The browser
   // matrix cannot see this — its async check runs a small dataset, and the bug

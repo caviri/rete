@@ -534,6 +534,10 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
                 diag::bad_arg(f, 1, &a);
                 return None;
             }
+            // A stored file's lexical form is its base64, as in the input.
+            if crate::blob::is_blob_token(&a) {
+                return s(lex(&ctx.rete.dictionary().expand_blob(a.to_string())));
+            }
             s(lex(&a))
         }
         // RDF-star accessors return the component TERM (an IRI/literal/quoted
@@ -839,6 +843,9 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
         // error → `None` (FILTER sees it as false).
         Builtin::Datatype => {
             let a = arg(0)?;
+            if crate::blob::is_blob_token(&a) {
+                return Some(Arc::from(format!("<{}>", crate::blob::XSD_BASE64)));
+            }
             let Some(iri) = datatype_iri(&a) else {
                 diag::not_a_literal(f, &a);
                 return None;
@@ -895,6 +902,34 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
             Some(Arc::from(bool_literal(r)))
         }
         // geo3:distance3D(g1, g2) → xsd:double (min AABB gap, literal's own unit).
+        // Stored files (crate::blob). blobSize / blobType answer an inline
+        // base64Binary literal too; blobRef only a stored one.
+        Builtin::BlobSize => {
+            let a = a0()?;
+            if let Some(r) = crate::blob::BlobRef::parse_token(&a) {
+                return int(r.len as i128);
+            }
+            let l = crate::blob::base64_lexical(&a)?;
+            let pad = l.bytes().rev().take_while(|&c| c == b'=').count();
+            int((l.len() / 4 * 3).saturating_sub(pad) as i128)
+        }
+        Builtin::BlobType => {
+            let a = a0()?;
+            if let Some(r) = crate::blob::BlobRef::parse_token(&a) {
+                return s(r.mime);
+            }
+            let l = crate::blob::base64_lexical(&a)?;
+            let head = crate::blob::b64_decode(&l[..l.len().min(64)])?;
+            s(crate::blob::sniff(&head).to_string())
+        }
+        Builtin::BlobRef => {
+            let r = crate::blob::BlobRef::parse_token(&a0()?)?;
+            let (at, len) = ctx.rete.dictionary().blobs()?.range(&r)?;
+            s(format!(
+                "off={at}&len={len}&type={}",
+                r.mime.replace('+', "%2B")
+            ))
+        }
         Builtin::Geo3Distance => {
             let d =
                 crate::geo3::distance(&geo3_arg(&a0()?)?, &geo3_arg(&args.get(1)?.value(ctx, b)?)?);

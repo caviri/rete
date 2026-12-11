@@ -92,6 +92,7 @@ impl ImageBuilder {
         let n = self.pieces.len();
         SpillImage {
             len: self.at,
+            blob: None,
             pieces: self.pieces,
             open: Mutex::new(HashMap::new()),
             track: Mutex::new(Track {
@@ -108,6 +109,8 @@ impl ImageBuilder {
 /// The spill files as one read-only address space.
 pub(crate) struct SpillImage {
     len: u64,
+    /// Where the blob section's spill file sits in the image ([`crate::blob`]).
+    pub(crate) blob: Option<crate::file::ByteRange>,
     pieces: Vec<Piece>,
     open: Mutex<HashMap<usize, Arc<File>>>,
     track: Mutex<Track>,

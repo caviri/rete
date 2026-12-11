@@ -248,6 +248,12 @@ or `ArrayBuffer` for any format (text formats are read as UTF-8).
 
 ### JSON-LD and YAML-LD
 
+`build(text, format, { blobs })` is `rete build --blobs[=MIN]`: every
+`xsd:base64Binary` object of at least MIN decoded bytes goes into the file's blob
+section, raw and once per content, and `fn:blobRef` gives its byte range for one
+HTTP range request (see [rete build](cli.md)). `true` means 16 KiB, a number sets
+MIN, and it is off by default. Queries return the same literals.
+
 `build(text, "jsonld")` and `build(text, "yamlld")` read documents whose contexts are
 inline. A document that names a remote `@context` fails with an error naming the IRI;
 the browser engine fetches nothing. Use the CLI's `--context` for that.
@@ -306,6 +312,7 @@ measurements and the which-level-when table live on the dedicated page:
 | `SERVICE` federation | ✅* | via the engine; same worker/Node constraint |
 | Dataset Card / embedded examples | ✅ | `card()` (with `signals.quoted_triples`), `examples()` |
 | RDF 1.2 Turtle/TriG in, triple terms out | ✅ | `quotedTripleSyntax` on `build()` and the N-Quads writers |
+| Stored files (blob section) | ✅ 0.8.1 | `blobs` on `build()` |
 | Custom headers / custom readers | ⏳ | planned |
 | Builder (card, pyramid options) | ⏳ | use `build()` or the Python/CLI builders |
 | Editing a local file (SPARQL Update) | — | the SQLite sidecar of `rete local` / Python `open_local()` needs file locking, which wasm32 does not have. Send updates to a [`rete-server`](https://github.com/caviri/rete/tree/main/clients/server#updates) or `rete serve` over HTTP instead |

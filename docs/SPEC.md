@@ -113,7 +113,7 @@ and the small unit roots.
 |---|---|---|
 | 0 | 4 | magic `RETE` |
 | 4 | 1 | format version: `0x07` (written), or `0x06` (read, §4.10) |
-| 5 | 1 | flags: bit0 named graphs (in the quad index, §6.5); bit1 RDF-star quoted triples; bit2 the text index also covers the named graphs' literals (§6.3); bit3 quad tiles are clustered graph-major (§4.5); bit4 `0x07`: the subject-leading permutations and the quad index's SPOG are clustered by class (§6.6); bit5 `0x08`: the subject-only dictionary section has chunks with no stored body, derived from the index (§5.3) |
+| 5 | 1 | flags: bit0 named graphs (in the quad index, §6.5); bit1 RDF-star quoted triples; bit2 the text index also covers the named graphs' literals (§6.3); bit3 quad tiles are clustered graph-major (§4.5); bit4 `0x07`: the subject-leading permutations and the quad index's SPOG are clustered by class (§6.6); bit5 `0x08`: the subject-only dictionary section has chunks with no stored body, derived from the index (§5.3); bit6 `0x08`: a blob section (kind 24) holds stored files, and reference terms point into it (§5.4) |
 | 6 | 2 | header length (128) |
 | 8 | 16 | content hash (§4.7) — also an ETag-like id |
 | 24 | 8 | file length (a client needs no `Content-Range` and no `HEAD`) |
@@ -194,6 +194,7 @@ order:
 | 20 | `text` | data | postings, in token order |
 | 23 | `text2` | data | `0x08`: the postings blob of the postings text index (§6.3.1) |
 | 21 | `pyramid` | data | the community pyramid-meta (§7.3); optional and cold, only the overview reads it |
+| 24 | `blob` | data | `0x08`: stored files (§5.4), raw, each content once, back to back; optional and cold, read by range |
 | 22 | `card-annex` | data | `0x07`: the card fields too big for the hot card (§4.4), the internal codec over a JSON object; optional, cold, always the **last** section |
 
 A reader ignores a kind it does not know (`verify` still checks its digest),
@@ -724,6 +725,10 @@ the index it would read empty terms. `rete convert` carries derived chunks over
 as they are, and `rete convert` and `rete build` find derived IRIs by
 themselves (§5.3; `--no-derive-iris` turns that off).
 
+**Stored files** (§5.4) are optional too, and work the same way: header flag
+bit6 and section kind 24. A `0x08` reader that does not know the flag (0.8.0)
+refuses the header by name rather than answer with reference terms.
+
 ---
 
 ## 5. Dictionary
@@ -971,6 +976,51 @@ longer one dictionary chunk per citation; a lookup of one citation by name reads
 the two OMIDs' chunks and the tiles that hold its rows instead of its own chunk
 (measured on a sample in the pull request that added this, and in
 `dev/session-notes/DICT-DERIVED-IRIS.md`).
+
+### 5.4 Stored files (`0x08`, optional)
+
+A graph can carry files as `xsd:base64Binary` literals: photos, meshes, audio.
+In the dictionary such a literal is its base64 text, compressed with its chunk,
+and an answer that returns it carries all of it. With `rete build --blobs[=MIN]`
+(MIN in decoded bytes, 16,384 when the flag has no value) the build stores the
+decoded bytes of every such literal of at least MIN bytes in the **blob
+section** (kind 24), once per distinct content (by BLAKE3), and the dictionary
+holds a short **reference term** in its place:
+
+```
+"<rel>:<len>:<blake3>:<mime>"^^<https://w3id.org/rete/ns#blob>
+```
+
+`rel` is the file's byte offset in the blob section, `len` its length,
+`blake3` the first 16 bytes of its BLAKE3 hash in lowercase hex, and `mime` the
+type sniffed from its first bytes (`application/octet-stream` when nothing
+matches). Only canonical base64 is stored (no line breaks, padded), so that the
+literal reads back byte for byte; anything else stays inline. The bytes are not
+compressed again: a file worth storing is compressed already.
+
+A reference term is never an answer. A reader expands it to the
+`xsd:base64Binary` literal it stands for at the output boundary, so answers,
+`export`, `STR` and `DATATYPE` are those of the input, and a filter never sees
+the reference spelling. Three functions read the stored file without copying it
+into the answer:
+
+| Function | Result |
+|---|---|
+| `<https://w3id.org/rete/fn#blobSize>(?d)` | the decoded size, `xsd:integer` |
+| `<https://w3id.org/rete/fn#blobType>(?d)` | the sniffed MIME type |
+| `<https://w3id.org/rete/fn#blobRef>(?d)` | `"off=<absolute offset>&len=<n>&type=<mime>"`: the bytes of the file in the `.rete`, for one HTTP range request |
+
+On an inline literal (under the threshold, or a file without the section)
+`blobSize` and `blobType` answer from the decoded bytes and `blobRef` is
+unbound. With `blobRef` a client reads a picture, or streams and seeks a video,
+straight from the file, with no engine on that path.
+
+The section is covered by the content hash like every other (§4.7). The in-RAM
+and the memory-bounded build write the same file. `rete repyramid` keeps the
+section, at the threshold in the build record. `rete merge` reads stored files
+back as their literals and writes them inline. The build record and the resume
+fingerprint keep the threshold, and the legacy `0x05` writer
+(`RETE_WRITE_FORMAT=5`) refuses `--blobs`.
 
 
 ---

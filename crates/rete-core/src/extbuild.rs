@@ -279,6 +279,12 @@ pub struct ExternalBuildOptions {
     /// it reads, so there the two pyramids can differ). `false` (the default):
     /// no pyramid.
     pub types_pyramid: bool,
+    /// Write the blob section ([`crate::blob`], `rete build --blobs[=MIN]`):
+    /// `xsd:base64Binary` literals of at least this many decoded bytes are
+    /// stored raw, once per content. `None` (the default): no section, the
+    /// literals stay in the dictionary. A file with the section is refused by
+    /// readers that predate it.
+    pub blobs: Option<usize>,
 }
 
 /// The community pyramid of another file of the same statements, to be
@@ -363,6 +369,7 @@ impl Default for ExternalBuildOptions {
             pyramid: None,
             resume: None,
             types_pyramid: false,
+            blobs: None,
         }
     }
 }
@@ -501,6 +508,12 @@ where
                 .into(),
         ));
     }
+    if opts.blobs.is_some() && crate::build_record::writes_legacy() {
+        return Err(ExtBuildError::Unsupported(
+            "the blob section (--blobs) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it"
+                .into(),
+        ));
+    }
     let mut resume_cfg = opts.resume.take();
     if resume_cfg.is_some() && opts.pyramid.is_some() {
         return Err(ExtBuildError::Unsupported(
@@ -601,6 +614,18 @@ where
         .with_working_cap(working_cap)
         .with_object_counts(promote > 0);
     chunker.text = text.as_mut();
+    // The blob section ([`crate::blob`]), when `opts.blobs` asks for it. Its
+    // spill file lives in the spill directory, so a resumable build keeps it
+    // with the journal; a resumed one appends to it.
+    let mut blob_spill = match opts.blobs {
+        Some(min) => Some(crate::blob::BlobSpill::create(
+            &tmp.dir,
+            min,
+            resumed_stage.is_some(),
+        )?),
+        None => None,
+    };
+    chunker.blobs = blob_spill.as_mut();
     // LABEL_INDEX / SCHEMA (kinds 8, 9): the passes live in extbuild_sections;
     // each phase below calls one hook. Both work on global ids from the remap
     // on, so nothing of them is spilled beside the chunk files. A sort run
@@ -666,6 +691,14 @@ where
             let before = chunker.chunks.len();
             chunker.push(q)?;
             if chunker.chunks.len() > before {
+                // The sealed chunk's references must be on disk before the
+                // checkpoint that records it; the blob files grow on after it.
+                let mut grow = crate::extbuild_resume::GrowingFiles::new();
+                if journal.is_some() {
+                    if let Some(b) = chunker.blobs.as_mut() {
+                        b.checkpoint(&mut grow)?;
+                    }
+                }
                 ckpt_chunking(
                     &mut journal,
                     &tmp,
@@ -673,6 +706,7 @@ where
                     &chunker,
                     consumed,
                     &hasher,
+                    &grow,
                 )?;
             }
             Ok(())
@@ -685,6 +719,9 @@ where
         }
         let term_sealed = chunker.term_sealed;
         let chunks = chunker.finish()?;
+        if let Some(b) = blob_spill.as_mut() {
+            b.flush()?;
+        }
         let progress_of = text.as_ref().map(|t| t.progress());
         ckpt_stage(&mut journal, &tmp, &mut resume_cfg, Stage::Chunked, |s| {
             s.consumed = consumed;
@@ -697,6 +734,11 @@ where
             s.chunks = ckpt::chunk_snaps(&chunks);
         })?;
         chunks
+    };
+    // Every literal is read: the blob section is complete.
+    let blob_file = match blob_spill {
+        Some(b) => b.finish()?,
+        None => None,
     };
     let statements: u64 = chunks
         .iter()
@@ -1060,6 +1102,7 @@ where
             None,
             &[],
             None,
+            None,
         )?);
         // A carried pyramid's predicates get this dictionary's ids.
         let pyramid = match opts.pyramid {
@@ -1148,6 +1191,7 @@ where
             label_section.as_ref(),
             &schema_section,
             pyramid.as_ref().map(|(b, l)| (b.as_slice(), *l)),
+            blob_file.as_ref(),
         )?);
         *image_slot.borrow_mut() = Some(image.clone());
 
@@ -1292,6 +1336,7 @@ fn core_fingerprint(opts: &ExternalBuildOptions) -> std::collections::BTreeMap<S
     put("text-index", format!("{:?}", opts.text_index));
     put("named-graphs", format!("{:?}", opts.graphs));
     put("types-pyramid", opts.types_pyramid.to_string());
+    put("blobs", format!("{:?}", opts.blobs));
     put("derive-iris", format!("{:?}", opts.derive));
     put(
         "frequent-objects",
@@ -1357,6 +1402,18 @@ fn ckpt_stage(
     stage: crate::extbuild_resume::Stage,
     fill: impl FnOnce(&mut crate::extbuild_resume::Snap),
 ) -> Result<(), ExtBuildError> {
+    ckpt_stage_growing(journal, tmp, cfg, stage, fill, None)
+}
+
+/// [`ckpt_stage`] with files the build goes on appending to (`grow`).
+fn ckpt_stage_growing(
+    journal: &mut Option<crate::extbuild_resume::Journal>,
+    tmp: &TmpDir,
+    cfg: &mut Option<crate::extbuild_resume::ResumeOptions>,
+    stage: crate::extbuild_resume::Stage,
+    fill: impl FnOnce(&mut crate::extbuild_resume::Snap),
+    grow: Option<&crate::extbuild_resume::GrowingFiles>,
+) -> Result<(), ExtBuildError> {
     let Some(j) = journal.as_mut() else {
         return Ok(());
     };
@@ -1364,7 +1421,10 @@ fn ckpt_stage(
         .as_mut()
         .and_then(|c| c.caller.as_mut())
         .and_then(|f| f(crate::extbuild_resume::CallerEvent::Snapshot(stage)));
-    j.commit(stage, blob, fill)?;
+    match grow.filter(|g| !g.is_empty()) {
+        Some(g) => j.commit_growing(stage, blob, fill, g)?,
+        None => j.commit(stage, blob, fill)?,
+    }
     tmp.keep.set(true);
     crate::extbuild_resume::failpoint(&format!("after:{}", stage.name()))
 }
@@ -1378,13 +1438,14 @@ fn ckpt_chunking(
     chunker: &Chunker<'_>,
     consumed: u64,
     hasher: &blake3::Hasher,
+    grow: &crate::extbuild_resume::GrowingFiles,
 ) -> Result<(), ExtBuildError> {
     if journal.is_none() {
         return Ok(());
     }
     let digest = crate::extbuild_resume::hex(hasher.finalize().as_bytes());
     let progress_of = chunker.text.as_ref().map(|t| t.progress());
-    ckpt_stage(
+    ckpt_stage_growing(
         journal,
         tmp,
         cfg,
@@ -1399,6 +1460,7 @@ fn ckpt_chunking(
             }
             s.chunks = ckpt::chunk_snaps(&chunker.chunks);
         },
+        Some(grow),
     )
 }
 
@@ -1695,11 +1757,15 @@ struct Chunker<'a> {
     /// Quad index: graph names are subject terms of the chunk dictionary and
     /// a named quad's graph id is the name's local subject id.
     quad: bool,
+    /// The blob section ([`crate::blob`]): a big base64 object becomes a
+    /// reference term here, before anything sees it.
+    blobs: Option<&'a mut crate::blob::BlobSpill>,
 }
 
 impl<'a> Chunker<'a> {
     fn new(tmp: &'a TmpDir, chunk_budget: u64, graphs: GraphLayout) -> Self {
         Chunker {
+            blobs: None,
             tmp,
             chunk_budget,
             acc_bytes: 0,
@@ -1758,6 +1824,10 @@ impl<'a> Chunker<'a> {
 
     fn push(&mut self, q: RawQuad) -> Result<(), ExtBuildError> {
         let (s, p, o, g) = q;
+        let o = match self.blobs.as_mut() {
+            Some(b) if o.len() > 64 => b.rewrite(&o)?.unwrap_or(o),
+            _ => o,
+        };
         self.acc_bytes += (s.len() + p.len() + o.len()) as u64 + PER_QUAD_OVERHEAD;
         // Graph NAMES are not dictionary terms — the format stores them
         // verbatim in the named-graphs section — but the s/p/o of a named
@@ -3746,6 +3816,7 @@ fn spill_image(
     labels: Option<&crate::extbuild_sections::ExtLabelSection>,
     schema: &[u8],
     pyramid: Option<(&[u8], u16)>,
+    blob: Option<&(PathBuf, u64)>,
 ) -> Result<crate::extbuild_v06::SpillImage, ExtBuildError> {
     use crate::extbuild_v06::ImageBuilder;
     use crate::header::{
@@ -3846,6 +3917,16 @@ fn spill_image(
         }
         None => (0, 0),
     };
+    // The blob section: outside the 0x05 container (no 0x05 kind), its range
+    // handed to the 0x08 writer with the image.
+    let blob_range = blob.map(|(path, len)| {
+        let at = b.at();
+        b.file(path, *len, Some(kind::BLOB_DATA));
+        crate::file::ByteRange {
+            offset: at,
+            len: *len,
+        }
+    });
     b.bytes(&crate::header::MAGIC);
 
     let header = Header {
@@ -3899,7 +3980,9 @@ fn spill_image(
         extra_sections: extra,
     };
     b.patch_head(header.to_bytes().to_vec());
-    Ok(b.finish())
+    let mut image = b.finish();
+    image.blob = blob_range;
+    Ok(image)
 }
 
 /// The finished file's working name: beside `output`, unique to this build
@@ -4033,6 +4116,7 @@ fn write_v06(
 ) -> Result<(), ExtBuildError> {
     let src = crate::extbuild_v06::SharedImage(image.clone());
     let mut parts = crate::v06::parts::from_v05(&src).map_err(file_err)?;
+    parts.blob = image.blob;
     parts.card = (!card.is_empty()).then(|| card.to_vec());
     parts.build = (!record.is_empty()).then(|| record.to_vec());
     {
@@ -4202,6 +4286,7 @@ mod tests {
             perms,
             None,
             &[],
+            None,
             None,
         )?);
         let partial = PartialFile::create(output)?;

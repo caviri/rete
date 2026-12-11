@@ -11,6 +11,26 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 - **`rete-graph-comunica`: a Comunica engine for `.rete` files** (npm, `clients/comunica`). Comunica 5 with a query-source-identify actor that sends every subquery on one file to rete as SPARQL, the way Comunica treats a SPARQL endpoint, so rete's own joins run over the file's byte ranges in the same process. Bind joins arrive as VALUES, and the planner reads the dataset card as VoID. It takes URLs and paths ending in `.rete`, `{ type: "rete", value }` for other URLs, and graphs opened with `rete-graph`. It also ships a `comunica-sparql-rete` command and the actor's Components.js files for other Comunica configs. On dblp, an author's papers take 8.9 s and read 51 MB, as with rete alone; with Comunica doing the joins it took 128 s and 427 MB. It is released from the same tag as `rete-graph`, which it takes as a peer dependency, and needs Node 22.19 or later. See [Comunica](docs/comunica.md#level-3).
 
+- **Files inside a `.rete`, range-readable: `rete build --blobs[=MIN]`.** Every
+  `xsd:base64Binary` literal of at least MIN decoded bytes (16384 by default)
+  goes into a new blob section (`0x08` section kind 24, header flag bit6), raw and
+  once per content, instead of into the dictionary as base64. Answers are the
+  same literals. `fn:blobRef` gives a stored file's byte range, so a page reads a
+  photo or streams and seeks a video with HTTP range requests, without the
+  engine; `fn:blobSize` and `fn:blobType` give its size and sniffed type (they
+  work on inline literals too). Both builds write the same file, a stopped
+  `--memory-budget-mb` build resumes, and the build record keeps MIN. Off by
+  default: readers before 0.8.1 refuse a file with the section by name. See
+  [SPEC §5.4](docs/SPEC.md#54-stored-files-0x08-optional) and
+  [rete build](docs/cli.md).
+
+- **The same option in the libraries.** Python `build(..., blobs=)` and
+  `Builder.blobs()`, JavaScript `build(text, format, { blobs })`, the browser
+  engine's `build_with_card_syntax` and `build_bytes`, and the MCPB tools
+  `build_rete` and `load_rdf` take `blobs`: `true` for the 16 KiB default, a
+  number for MIN. Off by default, and the build record keeps MIN as the CLI's
+  does.
+
 ### Changed
 
 - **Lombardi: names on the lines he wrote them on.** On the 14 traced sheets each name is lettered with the line breaks read off the photograph (970 of 1,018 names; the others are blank numbered circles), stored as `lines` in `web/lombardi-src/positions/`. The other 37 sheets follow the rule those breaks show: a person's last name on a line of its own, a company a word to a line in its circle. Circle sizes and the points where arcs stop follow the lines. `scripts/lombardi_trace.py lines` reads the breaks; the page build refuses lines that do not spell their name.

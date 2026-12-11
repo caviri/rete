@@ -794,6 +794,9 @@ the browser half of <code>rete build --quoted-triple-syntax</code>; under <code>
 it is byte-identical to <code>build_with_card</code>. <code>reifier_notice(text)</code> says whether a
 text uses <code>&lt;&lt; s p o &gt;&gt;</code> with no <code>VERSION</code> directive, which is the case worth
 warning about. N-Triples and N-Quads read both spellings either way.</p>
+<p><code>build_with_card_syntax</code> and <code>build_bytes</code> take an optional fifth argument,
+<code>blobs</code>, which is <code>rete build --blobs[=MIN]</code>: <code>true</code> for the 16 KiB default, a
+number for MIN, left out for no blob section.</p>
 <p><code>sparql_url</code> runs full SPARQL against a <strong>remote <code>.rete</code> URL without
 downloading it</strong>: it reads the header, the dictionary chunk directories and
 index tile directories, then faults in only the dictionary chunks and index

@@ -1045,8 +1045,14 @@ export async function open(source, { headers } = {}) {
  * `<< s p o >>` with no `VERSION` directive, a warning goes to `console.warn`,
  * because the same bytes are a different graph under RDF-star.
  * N-Triples and N-Quads ignore it.
+ *
+ * `blobs` is `rete build --blobs[=MIN]`: `true` stores every
+ * `xsd:base64Binary` object of at least 16 KiB (decoded) once, raw, in the
+ * file's blob section; a number sets that threshold in bytes (a whole number,
+ * at least 1). Left out or `false`: no blob section. Queries return the same
+ * base64 literal either way.
  */
-export async function build(text, format = "nt", { quotedTripleSyntax } = {}) {
+export async function build(text, format = "nt", { quotedTripleSyntax, blobs } = {}) {
   await init();
   if (quotedTripleSyntax === undefined) {
     // The two scan exports arrived with 0.8; an older engine simply stays quiet.
@@ -1061,10 +1067,10 @@ export async function build(text, format = "nt", { quotedTripleSyntax } = {}) {
       throw new TypeError("build() takes a string, or bytes (a Uint8Array/ArrayBuffer) for Jelly");
     }
     const bytes = text instanceof Uint8Array ? text : new Uint8Array(text instanceof ArrayBuffer ? text : text.buffer);
-    return engine.build_bytes(bytes, format, "", quotedTripleSyntax);
+    return engine.build_bytes(bytes, format, "", quotedTripleSyntax, blobs);
   }
   // An empty card is byte-identical to the plain build.
-  return engine.build_with_card_syntax(text, format, "", quotedTripleSyntax);
+  return engine.build_with_card_syntax(text, format, "", quotedTripleSyntax, blobs);
 }
 
 /**

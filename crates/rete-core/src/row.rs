@@ -689,7 +689,8 @@ impl<'a> Resolver<'a> {
             Val::Id(id) if *id >= 0 => self
                 .dict
                 .node_term(*id as u32)
-                .map(crate::terms::into_canonical_literal),
+                .map(crate::terms::into_canonical_literal)
+                .map(|t| self.dict.expand_blob(t)),
             Val::Id(id) => self.dict.predicate_term((-id - 1) as u32),
             Val::Str(s) => Some(s.to_string()),
         }

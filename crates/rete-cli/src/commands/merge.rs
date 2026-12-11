@@ -231,12 +231,25 @@ pub(crate) fn merge_cmd(
     // What the walk will read, for `--progress`: every input's statements.
     let mut statements = 0u64;
     let mut named = false;
+    // Inputs with a blob section: their stored files are read back as the
+    // base64 literals they stand for, so the merge keeps every one, inline.
+    let mut blob_inputs = Vec::new();
     for path in inputs {
         let rete = open_input(path, share)?;
         statements += rete.header().quad_count;
         named |= rete.header().has_quads();
         perms_bits |= rete.header().perms.bits();
         label_index |= rete.has_label_index();
+        if rete.dictionary().blobs().is_some() {
+            blob_inputs.push(path.as_str());
+        }
+    }
+    if !blob_inputs.is_empty() {
+        eprintln!(
+            "merge: {} store files in a blob section; the merged file keeps them as \
+             xsd:base64Binary literals in its dictionary, without a blob section",
+            blob_inputs.join(", ")
+        );
     }
 
     // The inputs' own cards are not carried (see the module docs): say so when
@@ -273,6 +286,7 @@ pub(crate) fn merge_cmd(
             label_index,
             schema: true,
             derive_iris: true,
+            blobs: None,
         },
         perms,
         graphs,
@@ -397,6 +411,8 @@ pub(crate) fn merge_cmd(
             derive: Some(rete_core::derived::DeriveOpts::default()),
             pyramid: None,
             types_pyramid: false,
+            // The inputs' stored files come back inline (see above).
+            blobs: None,
         },
     )
     .map_err(|e| anyhow::anyhow!("{e}"))?;

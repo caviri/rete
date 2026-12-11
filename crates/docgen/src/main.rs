@@ -92,6 +92,7 @@ const PAGES: &[(&str, &str)] = &[
     ("hosting.md", "Hosting your .rete"),
     ("interop.md", "Triple-store interop"),
     ("media-companions.md", "Media & SQL companions"),
+    ("stored-files.md", "Files in a .rete"),
     ("release.md", "Release guide"),
     ("topic-modeling.md", "Topic modeling (LDA)"),
     ("multi-criteria.md", "Multi-criteria communities"),
@@ -446,6 +447,7 @@ fn parent_for(md: &str) -> Option<&'static str> {
         | "hosting.md"
         | "interop.md"
         | "media-companions.md"
+        | "stored-files.md"
         | "data-engineering.md" => "build-and-publish.md",
         "scenario.md" => "recipes.md",
         "geosparql.md"
@@ -2238,7 +2240,7 @@ mod tests {
     #[test]
     fn registry_and_sidebar_are_complete_unique_and_classified() {
         use std::collections::HashSet;
-        assert_eq!(super::PAGES.len(), 75);
+        assert_eq!(super::PAGES.len(), 76);
         let published: HashSet<_> = super::PAGES.iter().map(|p| p.0).collect();
         assert_eq!(published.len(), super::PAGES.len());
         assert_eq!(super::SECTIONS.len(), 4);

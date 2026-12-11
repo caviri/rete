@@ -299,6 +299,7 @@ step has a flag twin:
 | `.pyramid(algo="types")` | `--pyramid-algo types` |
 | `.pyramid(False)` | `--no-pyramid` |
 | `.text_index()` | `--text-index` |
+| `.blobs()` / `.blobs(1024)` | `--blobs` / `--blobs=1024` |
 | `.type_predicate(iri)` | `--type-predicate <iri>` |
 | `.export("out.rete")` | `-o out.rete` |
 

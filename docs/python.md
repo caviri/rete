@@ -333,6 +333,20 @@ tiered starter-query library — from the same code `rete build --card` runs, so
 the same graph yields a byte-identical card. It is opt-in: derivation walks the
 graph twice more, and the default keeps writing exactly the bytes it always did.
 
+### Stored files
+
+`blobs` is `rete build --blobs[=MIN]`: every `xsd:base64Binary` object of at
+least MIN decoded bytes goes into the file's blob section, raw and once per
+content, so a page can read it with one HTTP range request
+(`fn:blobRef`, see [rete build](cli.md)). Queries return the same literals.
+`True` means 16 KiB, a number sets MIN, and it is off by default. The build
+record keeps MIN.
+
+```python
+rete.build(nt_text, blobs=True)
+rete.Builder().add_file("photos.nt").blobs(1024).export("photos.rete")
+```
+
 ### Jelly
 
 Jelly (`.jelly`) is a binary RDF format, so it goes in as `bytes`, not text:
@@ -525,6 +539,7 @@ any CORS-enabled host.
 | Dataset Card: derive the profile | ✅ | `Builder.derive_card()` — opt-in; identical to `rete build --card` |
 | Example queries in the file | ✅ | `Builder.example()`, `Graph.examples()` |
 | Build options: pyramid algo, text index | ✅ | `Builder.pyramid()/text_index()/type_predicate()` |
+| Stored files (blob section) | ✅ 0.8.1 | `build(..., blobs=)`, `Builder.blobs()` |
 | Schema profile, prefix & text search | ✅ | `schema()`, `prefix_search()`, `text_search()` |
 | pandas DataFrames | ✅ | `query_df()`, `[pandas]` extra |
 | Browser Python (Pyodide) | ✅ 0.2.0 | JupyterLite / marimo WASM; no SERVICE, sequential fetches |

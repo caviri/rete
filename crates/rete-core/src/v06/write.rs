@@ -392,6 +392,22 @@ fn layout_data(
             });
         }
     }
+    // The stored files: copied byte for byte, never measured as blocks.
+    if let Some(bl) = parts.blob {
+        if bl.len > 0 {
+            secs.push(DataSec {
+                kind: kind::BLOB_DATA,
+                segs: vec![Seg {
+                    input: bl.offset,
+                    len: bl.len,
+                    raw: true,
+                }],
+                measure: None,
+                known_max: 0,
+                inline: None,
+            });
+        }
+    }
     (secs, dict_off, perm_off, quad_off)
 }
 
@@ -1216,6 +1232,11 @@ pub fn assemble_with<W: Write + Seek>(
                 0
             } else {
                 F_DERIVED
+            })
+            | (if parts.blob.is_some_and(|b| b.len > 0) {
+                F_BLOBS
+            } else {
+                0
             }),
         content_hash: [0; 16],
         file_len: data_offset + data_len + FOOTER.len() as u64,

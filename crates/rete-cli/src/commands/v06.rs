@@ -303,6 +303,9 @@ fn convert_bounded(
             derive,
             pyramid,
             types_pyramid: false,
+            // Only a 0x08 source has a blob section, and that one is rewritten
+            // by `rewrite_v06`, which keeps it.
+            blobs: None,
         },
     )
     .map_err(|e| anyhow::anyhow!("converting {input}: {e}"))

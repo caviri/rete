@@ -176,6 +176,12 @@ pub enum SectionKind {
     Unknown(u16),
 }
 
+/// The blob section ([`crate::blob`]) inside a `0x05` image the in-RAM build
+/// makes on its way to `0x08` ([`crate::build_record::finish_in_ram`] carries
+/// it to `0x08` data kind 24). Never in a written `0x05` file: a `0x05` reader
+/// could not expand the reference terms, so a legacy write refuses it.
+pub const BLOB_DATA_05: SectionKind = SectionKind::Unknown(24);
+
 impl SectionKind {
     fn to_u16(self) -> u16 {
         match self {
