@@ -39,13 +39,10 @@ use rete_core::v06::open::read_front;
 use rete_core::v06::write::WriteOpts;
 use rete_core::v06::{
     self, id_widths_for, id_widths_valid, kind, role_is_u64, tag, F_BLOBS, F_KNOWN, F_QUOTED,
-    F_SHAPES, P_CSR, P_SHAPES, P_SPATIAL, P_TRIPLE_TERMS, P_VALUES, P_VECTORS, VERSION,
-    VERSION_09,
+    F_SHAPES, P_CSR, P_SHAPES, P_SPATIAL, P_TRIPLE_TERMS, P_VALUES, P_VECTORS, VERSION, VERSION_09,
 };
 use rete_core::vector_index::{VectorIndexOptions, VectorMetric, VectorQuant};
-use rete_core::write_opts::{
-    self, DictCodec, ShapeOpts, WriteOptions,
-};
+use rete_core::write_opts::{self, DictCodec, ShapeOpts, WriteOptions};
 use rete_core::{
     eval_query, verify, verify_ranged, BytesReader, CountingReader, PermSet, QueryOutput, Rete,
     SliceReader, CODEC_FSST_ZSTD,
@@ -215,7 +212,12 @@ fn build_multimodal_dataset(assets_dir: &Path) -> (Vec<RawQuad>, Vec<u8>, Vec<f3
             1 => "<http://ex/CatB>",
             _ => "<http://ex/CatC>",
         };
-        quads.push((s.clone(), RDF_TYPE.into(), "<http://ex/Station>".into(), None));
+        quads.push((
+            s.clone(),
+            RDF_TYPE.into(),
+            "<http://ex/Station>".into(),
+            None,
+        ));
         quads.push((s.clone(), "<http://ex/category>".into(), cat.into(), None));
         quads.push((
             s.clone(),
@@ -250,10 +252,7 @@ fn build_multimodal_dataset(assets_dir: &Path) -> (Vec<RawQuad>, Vec<u8>, Vec<f3
         quads.push((
             s.clone(),
             "<http://ex/recordedAt>".into(),
-            format!(
-                "\"2026-06-{:02}T12:00:00Z\"^^<{XSD}dateTime>",
-                (i % 28) + 1
-            ),
+            format!("\"2026-06-{:02}T12:00:00Z\"^^<{XSD}dateTime>", (i % 28) + 1),
             None,
         ));
 
@@ -309,9 +308,7 @@ fn build_multimodal_dataset(assets_dir: &Path) -> (Vec<RawQuad>, Vec<u8>, Vec<f3
                 None,
             ));
             if i % 30 == 0 {
-                let nested = format!(
-                    "<<{qt} <http://ex/verifiedBy> <http://ex/auditor/{i:04}>>>"
-                );
+                let nested = format!("<<{qt} <http://ex/verifiedBy> <http://ex/auditor/{i:04}>>>");
                 quads.push((
                     nested,
                     "<http://ex/auditStamp>".into(),
@@ -514,13 +511,7 @@ fn combined_all_five_slices_in_one_rete_file_ram_and_ext64() {
     let shape_opts = ShapeOpts::default().with_omit_spo(true);
 
     let (ram_bytes, ext_bytes) = {
-        let _g = ProcessWriteGuard::new(
-            DictCodec::Fsst,
-            4 * 1024,
-            true,
-            Some(shape_opts),
-            true,
-        );
+        let _g = ProcessWriteGuard::new(DictCodec::Fsst, 4 * 1024, true, Some(shape_opts), true);
 
         let aopts = AssembleOptions {
             with_pyramid: false,
@@ -683,7 +674,9 @@ fn combined_all_five_slices_in_one_rete_file_ram_and_ext64() {
         );
 
         // Open lazily over a CountingReader (exercising cold HTTP-Range-style faulting).
-        let reader = Arc::new(CountingReader::new(BytesReader(Arc::from(bytes.as_slice()))));
+        let reader = Arc::new(CountingReader::new(BytesReader(Arc::from(
+            bytes.as_slice(),
+        ))));
         let rete = Rete::open_ranged_lazy_with(reader, 4096).unwrap();
         assert!(rete.typed_values().is_some());
         assert!(rete.has_spatial_index());
@@ -710,7 +703,11 @@ fn combined_all_five_slices_in_one_rete_file_ram_and_ext64() {
             ORDER BY DESC(?reading) ?s";
         let num_rows = select_ordered(&rete, q_numeric);
         assert!(!num_rows.is_empty());
-        assert_eq!(num_rows, select_ordered(&baseline, q_numeric), "{mode_name}: numeric filter parity");
+        assert_eq!(
+            num_rows,
+            select_ordered(&baseline, q_numeric),
+            "{mode_name}: numeric filter parity"
+        );
 
         let q_agg = "SELECT (MIN(?reading) AS ?minR) (MAX(?reading) AS ?maxR) (MIN(?rank) AS ?minK) (MAX(?rank) AS ?maxK)
             WHERE {
@@ -734,7 +731,11 @@ fn combined_all_five_slices_in_one_rete_file_ram_and_ext64() {
                 ))
             }";
         let geo_rows = select_sorted(&rete, q_geo_box);
-        assert_eq!(geo_rows.len(), 15, "{mode_name}: expected 15 Paris stations");
+        assert_eq!(
+            geo_rows.len(),
+            15,
+            "{mode_name}: expected 15 Paris stations"
+        );
         assert_eq!(
             geo_rows,
             select_sorted(&baseline, q_geo_box),
@@ -770,9 +771,9 @@ fn combined_all_five_slices_in_one_rete_file_ram_and_ext64() {
         let vec_rows = select_ordered(&rete, &q_vec);
         assert_eq!(vec_rows.len(), 5, "{mode_name}: expected top-5 ANN hits");
         assert!(
-            vec_rows
+            vec_rows.iter().any(|r| r
                 .iter()
-                .any(|r| r.iter().any(|(k, v)| k == "s" && v == "<http://ex/station/0042>")),
+                .any(|(k, v)| k == "s" && v == "<http://ex/station/0042>")),
             "{mode_name}: station/0042 must appear in top-5 nearest results, got {vec_rows:?}"
         );
 

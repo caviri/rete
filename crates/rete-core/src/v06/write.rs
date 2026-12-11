@@ -1335,8 +1335,7 @@ pub fn assemble_with<W: Write + Seek>(
         .iter()
         .filter(|&&k| {
             (parts.shape.is_some() || !kind::is_v09_only(k))
-                && (parts.values.is_some()
-                    || !matches!(k, kind::VALUES_LEAVES | kind::VALUES_DATA))
+                && (parts.values.is_some() || !matches!(k, kind::VALUES_LEAVES | kind::VALUES_DATA))
                 && (parts.spatial.is_some()
                     || !matches!(k, kind::SPATIAL_LEAVES | kind::SPATIAL_DATA))
                 && (parts.vectors.is_some()
