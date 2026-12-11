@@ -62,6 +62,18 @@ fn subject_leading(si: usize) -> bool {
 /// un-clustered when `want` is `None` and one is. A clustered input kept under
 /// `want` keeps its clusters as they are.
 pub(crate) fn needed(parts: &Parts, want: Option<ClusterOpts>) -> bool {
+    let fits_u32 = parts.dict[0]
+        .term_count
+        .saturating_add(parts.dict[1].term_count)
+        <= u32::MAX as u64
+        && parts.dict[0]
+            .term_count
+            .saturating_add(parts.dict[2].term_count)
+            <= u32::MAX as u64
+        && parts.dict[3].term_count <= u32::MAX as u64;
+    if !fits_u32 {
+        return false;
+    }
     match want {
         Some(_) => {
             parts.cluster.is_empty()
@@ -89,7 +101,7 @@ fn par_map<T: Sync, R: Send>(v: &[T], f: impl Fn(&T) -> R + Sync + Send) -> Vec<
     v.iter().map(f).collect()
 }
 
-fn decode(codec: u8, stored: &[u8]) -> Result<Vec<Row>, FileError> {
+pub(super) fn decode(codec: u8, stored: &[u8]) -> Result<Vec<Row>, FileError> {
     let body = crate::file::decompress(codec, stored)?;
     let block = TripleBlock::parse(&body).map_err(|_| bad("a permutation tile does not decode"))?;
     let rows = block.triples();
@@ -101,7 +113,7 @@ fn decode(codec: u8, stored: &[u8]) -> Result<Vec<Row>, FileError> {
 
 /// Read and decode `tiles` (in order) in batches, calling `f` with each tile's
 /// rows.
-fn for_each_tile(
+pub(super) fn for_each_tile(
     codec: u8,
     input: &dyn RangeReader,
     tiles: &[(TileEnt, u64)],
@@ -168,7 +180,7 @@ fn type_rows(
     let tiles: Vec<(TileEnt, u64)> = pos
         .tiles
         .iter()
-        .filter(|(t, _)| t.min_a <= pid && pid <= t.max_a)
+        .filter(|(t, _)| t.min_a <= pid as u64 && pid as u64 <= t.max_a)
         .copied()
         .collect();
     for_each_tile(parts.block_codec, input, &tiles, &mut |rows| {
@@ -288,7 +300,7 @@ impl<'a> RunCursor<'a> {
 
 /// A tiler cutting like the ordinary writers (`StreamingTiler`, `build_tiles`):
 /// whole leading-id groups to the budget, an oversize group cut mid-group.
-struct RunTiler {
+pub(super) struct RunTiler {
     budget: usize,
     tile: Vec<Row>,
     tile_size: usize,
@@ -298,7 +310,7 @@ struct RunTiler {
 }
 
 impl RunTiler {
-    fn new(budget: usize) -> Self {
+    pub(super) fn new(budget: usize) -> Self {
         RunTiler {
             budget,
             tile: Vec::new(),
@@ -309,7 +321,7 @@ impl RunTiler {
         }
     }
 
-    fn push(&mut self, t: Row, emit: &mut dyn FnMut(Vec<Row>)) {
+    pub(super) fn push(&mut self, t: Row, emit: &mut dyn FnMut(Vec<Row>)) {
         if let Some(&(ga, _, _)) = self.group.first() {
             if t.0 != ga {
                 self.close_group(emit);
@@ -343,7 +355,7 @@ impl RunTiler {
         self.tile.append(&mut self.group);
     }
 
-    fn finish(mut self, emit: &mut dyn FnMut(Vec<Row>)) {
+    pub(super) fn finish(mut self, emit: &mut dyn FnMut(Vec<Row>)) {
         self.close_group(emit);
         if !self.tile.is_empty() {
             emit(std::mem::take(&mut self.tile));
@@ -367,15 +379,20 @@ fn encode_tile(codec: u8, rows: &Vec<Row>) -> (TileEnt, Vec<u8>) {
     let syn = match TripleBlock::parse(&bytes) {
         Ok(blk) => {
             let z = blk.zone();
-            (z.min_b, z.max_b, z.min_c, z.max_c)
+            (
+                z.min_b as u64,
+                z.max_b as u64,
+                z.min_c as u64,
+                z.max_c as u64,
+            )
         }
-        Err(_) => (0, u32::MAX, 0, u32::MAX),
+        Err(_) => (0, u32::MAX as u64, 0, u32::MAX as u64),
     };
     let comp = crate::file::compress(codec, &bytes);
     (
         TileEnt {
-            min_a: rows[0].0,
-            max_a: rows[rows.len() - 1].0,
+            min_a: rows[0].0 as u64,
+            max_a: rows[rows.len() - 1].0 as u64,
             clen: comp.len() as u64,
             syn,
         },
@@ -692,8 +709,8 @@ pub fn check_clusters(input: &dyn RangeReader) -> Result<(usize, Vec<String>), F
                         continue;
                     };
                     if rows.is_empty()
-                        || rows[0].0 != ent.min_a
-                        || rows[rows.len() - 1].0 != ent.max_a
+                        || rows[0].0 as u64 != ent.min_a
+                        || rows[rows.len() - 1].0 as u64 != ent.max_a
                     {
                         bad_.push(format!(
                             "{name} tile {here}: key range differs from the directory"

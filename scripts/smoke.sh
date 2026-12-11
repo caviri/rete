@@ -541,6 +541,35 @@ check "verify tamper"  "FAILED|mismatch"       -- bash -c "$B verify '$T/bad.ret
 check "verify trunc"   "FAILED|mismatch|Error|malformed" -- bash -c "head -c 80 '$T/g.rete' > '$T/trunc.rete'; $B verify '$T/trunc.rete'; true"
 check "missing file"   "rror|not found|No such"  -- bash -c "$B info '$T/nope.rete'; true"
 
+echo "== format 0.9 architecture =="
+mkdir -p "$T/assets09"
+printf '\211PNG\r\n\032\n0123456789abcdef' > "$T/assets09/icon.png"
+cat > "$T/arch09.nt" <<EOF
+<http://ex/s1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://ex/Site> .
+<http://ex/s1> <http://ex/score> "42.5"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+<http://ex/s1> <http://ex/link> <http://ex/s2> .
+<http://ex/s1> <http://www.opengis.net/ont/geosparql#asWKT> "POINT(2.35 48.85)"^^<http://www.opengis.net/ont/geosparql#wktLiteral> .
+<http://ex/s1> <http://ex/vec> "[1.0,0.0,0.0,0.0]"^^<https://w3id.org/rete/ns#vector> .
+<http://ex/s1> <http://ex/icon> "icon.png"^^<https://w3id.org/rete/ns#file> .
+<http://ex/s2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://ex/Site> .
+<http://ex/s2> <http://ex/score> "10.0"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+<http://ex/s2> <http://ex/link> <http://ex/s1> .
+<http://ex/s2> <http://www.opengis.net/ont/geosparql#asWKT> "POINT(-74.00 40.71)"^^<http://www.opengis.net/ont/geosparql#wktLiteral> .
+<http://ex/s2> <http://ex/vec> "[0.0,1.0,0.0,0.0]"^^<https://w3id.org/rete/ns#vector> .
+EOF
+check "0.9 combined build"  "triples"      -- "$B" build "$T/arch09.nt" -o "$T/arch09.rete" --no-pyramid \
+  --typed-values --dict-codec fsst --dict-chunk-kib 4 --spatial-index --vector-index \
+  --csr --blobs-dir "$T/assets09" --subject-layout shape --permutations 2
+check "0.9 verify"          "OK .*format 0x09" -- "$B" verify "$T/arch09.rete"
+check "0.9 typed filter"    "ex/s1"        -- "$B" sparql "$T/arch09.rete" \
+  "SELECT ?s WHERE { ?s <http://ex/score> ?v FILTER(?v > 20.0) }"
+check "0.9 spatial filter"  "ex/s1"        -- "$B" sparql "$T/arch09.rete" \
+  'PREFIX geof: <http://www.opengis.net/def/function/geosparql/> SELECT ?s WHERE { ?s <http://www.opengis.net/ont/geosparql#asWKT> ?g FILTER(geof:sfIntersects(?g, "POLYGON((2.0 48.0, 3.0 48.0, 3.0 49.0, 2.0 49.0, 2.0 48.0))"^^<http://www.opengis.net/ont/geosparql#wktLiteral>)) }'
+check "0.9 vector nearest"  "ex/s1"        -- "$B" sparql "$T/arch09.rete" \
+  'SELECT ?s WHERE { (?s ?sc) <https://w3id.org/rete/fn#nearest> ("[1.0,0.0,0.0,0.0]" 1) }'
+check "0.9 edges csr 64"    "^[0-9]"       -- "$B" edges "$T/arch09.rete" --csr --index-width 64
+check "0.9 blob --list"     "image/png"    -- "$B" blob "$T/arch09.rete" --list
+
 echo "== examples/*.rete =="
 # Each example source has its .rete next to it: it opens with this rete and is what its source builds (content hash).
 check "examples current" "^examples current" -- env RETE="$B" bash "$ROOT/scripts/build_examples.sh" --check

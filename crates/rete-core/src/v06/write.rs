@@ -87,10 +87,30 @@ pub struct WriteOpts {
     /// chunks whose terms all derive, when that is worth it. `None` = never.
     /// On by default.
     pub derive: Option<crate::derived::DeriveOpts>,
+    /// Build the `0x09` shape-columnar subject order (`Some`), stamping the
+    /// output `0x09`; `None` leaves the default `0x08` format untouched unless
+    /// the input already carries a shape order.
+    pub shapes: Option<crate::write_opts::ShapeOpts>,
     /// Where this writer spills the sort runs of the `0x07` quad orders and of
     /// class clustering; `None` = the system temporary directory. Per writer,
     /// never shared: another writer in the process may delete its own.
     pub spill_dir: Option<std::path::PathBuf>,
+    /// Emit `0x08` typed physical literal pages and value zone maps
+    /// (`--typed-values`, [`crate::typed_values`]; off by default so default
+    /// `0x08` builds stay byte-identical).
+    pub typed_values: bool,
+    /// Automatically emit structured `(s_node, p_id, o_node)` triple-term data
+    /// (`kind::TRIPLE_TERMS_DATA = 29`, `tag::TRIPLE_TERMS = 13`,
+    /// `P_TRIPLE_TERMS = 1 << 11`) on `0x08`+ files that contain Group 4
+    /// (`G_TRIPLE`) terms. On by default.
+    pub structured_triple_terms: bool,
+    /// Omit redundant Group 4 (`G_TRIPLE`) dictionary chunk bodies (`clen = 0`),
+    /// bumping the file format generation to `0x09` (`VERSION_09`) and
+    /// reconstructing `<<s p o>>` recursively on demand. Off by default.
+    pub elide_triple_term_strings: bool,
+    /// Build and store the paged CSR adjacency section ([`crate::csr_section`],
+    /// `0x08` presence `P_CSR`). `None` (the default): no CSR section.
+    pub csr: Option<crate::csr_section::CsrBuildOpts>,
 }
 
 impl WriteOpts {
@@ -124,10 +144,44 @@ impl WriteOpts {
         self.cluster = c;
         self
     }
+
+    /// These options with the `0x09` shape order on (`Some`) or off.
+    pub fn with_shapes(mut self, s: Option<crate::write_opts::ShapeOpts>) -> Self {
+        self.shapes = s;
+        self
+    }
+
+    /// These options with `--typed-values` section derivation on or off.
+    pub fn with_typed_values(mut self, on: bool) -> Self {
+        self.typed_values = on;
+        self
+    }
+
+    /// Enable or disable writing the structured `triple-terms` section (`0x08`+).
+    pub fn with_structured_triple_terms(mut self, enabled: bool) -> Self {
+        self.structured_triple_terms = enabled;
+        self
+    }
+
+    /// Enable or disable Group 4 dictionary string elision (`0x09` mode).
+    pub fn with_elide_triple_term_strings(mut self, elide: bool) -> Self {
+        self.elide_triple_term_strings = elide;
+        if elide {
+            self.structured_triple_terms = true;
+        }
+        self
+    }
+
+    /// These options with the paged CSR section on (`Some`) or off.
+    pub fn with_csr(mut self, csr: Option<crate::csr_section::CsrBuildOpts>) -> Self {
+        self.csr = csr;
+        self
+    }
 }
 
 impl Default for WriteOpts {
     fn default() -> Self {
+        let elide_tt = crate::write_opts::elide_triple_term_strings();
         WriteOpts {
             internal_codec: crate::file::writer_codec(),
             quad: QuadClustering::from_env(),
@@ -135,7 +189,12 @@ impl Default for WriteOpts {
             version: VERSION,
             cluster: crate::write_opts::cluster(),
             derive: Some(crate::derived::DeriveOpts::default()),
+            shapes: crate::write_opts::shapes(),
             spill_dir: None,
+            typed_values: crate::write_opts::typed_values(),
+            structured_triple_terms: true,
+            elide_triple_term_strings: elide_tt,
+            csr: None,
         }
     }
 }
@@ -189,6 +248,7 @@ struct Targets {
     index: [usize; 6],
     quad: [usize; crate::quad7::NUM_SLOTS],
     text: usize,
+    csr: [usize; 2],
 }
 
 /// The front built for a set of leaf targets.
@@ -198,15 +258,18 @@ struct Front {
     index_leaves: Vec<u8>,
     quad_leaves: Vec<u8>,
     text_leaves: Vec<u8>,
+    csr_leaves: Vec<u8>,
     /// The largest leaf of each leaves section, decompressed: dict, index,
     /// quad, text.
     leaf_max: [u64; 4],
+    csr_leaf_max: u64,
     /// Leaves per group, to pick which group to grow: `(group id, count)`.
     counts: Vec<(usize, usize)>,
 }
 
-/// Leaf-group id of the text index (dictionary 0..4, index 4..10, quad 10..19).
+/// Leaf-group id of the text index (dictionary 0..4, index 4..10, quad 10..19, csr 20..22).
 const TEXT_GROUP: usize = 19;
+const CSR_GROUP: usize = 20;
 
 /// The text index a file carries, and whether it is the postings kind.
 fn text_of(p: &Parts) -> Option<(&super::parts::TextPart, bool)> {
@@ -408,6 +471,109 @@ fn layout_data(
             });
         }
     }
+    if let Some(vp) = &parts.values {
+        if vp.data_range.len > 0 {
+            secs.push(DataSec {
+                kind: kind::VALUES_DATA,
+                segs: vec![Seg {
+                    input: vp.data_range.offset,
+                    len: vp.data_range.len,
+                    raw: true,
+                }],
+                measure: None,
+                known_max: vp.data_max_raw,
+                inline: None,
+            });
+        }
+    }
+    if let Some(sp) = &parts.spatial {
+        if sp.data.len > 0 {
+            secs.push(DataSec {
+                kind: kind::SPATIAL_DATA,
+                segs: vec![Seg {
+                    input: sp.data.offset,
+                    len: sp.data.len,
+                    raw: true,
+                }],
+                measure: None,
+                known_max: sp.data_max_raw,
+                inline: None,
+            });
+        }
+    }
+    if let Some(vp) = &parts.vectors {
+        if vp.data.len > 0 {
+            secs.push(DataSec {
+                kind: kind::VECTOR_DATA,
+                segs: vec![Seg {
+                    input: vp.data.offset,
+                    len: vp.data.len,
+                    raw: true,
+                }],
+                measure: None,
+                known_max: vp.data_max_raw,
+                inline: None,
+            });
+        }
+    }
+    if let Some(csr) = &parts.csr {
+        let mut segs = Vec::new();
+        for r in [
+            csr.node_map,
+            csr.forward_data,
+            csr.reverse
+                .as_ref()
+                .map_or(crate::ByteRange::default(), |(_, r)| *r),
+        ] {
+            if r.len > 0 {
+                segs.push(Seg {
+                    input: r.offset,
+                    len: r.len,
+                    raw: true,
+                });
+            }
+        }
+        if !segs.is_empty() {
+            secs.push(DataSec {
+                kind: kind::CSR_DATA,
+                segs,
+                measure: None,
+                known_max: csr.max_raw,
+                inline: None,
+            });
+        }
+    }
+    // Structured `(SubjectId, PredicateId, ObjectId)` triple-terms section (`0x08`+).
+    if let Some(tt) = parts.triple_terms_data {
+        if tt.len > 0 {
+            secs.push(DataSec {
+                kind: kind::TRIPLE_TERMS_DATA,
+                segs: vec![Seg {
+                    input: tt.offset,
+                    len: tt.len,
+                    raw: true,
+                }],
+                measure: None,
+                known_max: parts.triple_terms_max_block,
+                inline: None,
+            });
+        }
+    }
+    if let Some(sh) = &parts.shape {
+        if sh.data.len > 0 {
+            secs.push(DataSec {
+                kind: kind::SHAPE_DATA,
+                segs: vec![Seg {
+                    input: sh.data.offset,
+                    len: sh.data.len,
+                    raw: true,
+                }],
+                measure: None,
+                known_max: sh.data_max,
+                inline: None,
+            });
+        }
+    }
     (secs, dict_off, perm_off, quad_off)
 }
 
@@ -477,7 +643,9 @@ fn build_front(
         index_leaves: Vec::new(),
         quad_leaves: Vec::new(),
         text_leaves: Vec::new(),
+        csr_leaves: Vec::new(),
         leaf_max: [0; 4],
+        csr_leaf_max: 0,
         counts: Vec::new(),
     };
     // Dictionary.
@@ -527,6 +695,12 @@ fn build_front(
             tag::DERIVED,
             crate::derived::encode_families(&parts.derived),
         ));
+    }
+    if let Some(vp) = &parts.values {
+        f.units.push((tag::VALUES, vp.unit_root.clone()));
+    }
+    if let Some(tt_root) = &parts.triple_terms_root {
+        f.units.push((tag::TRIPLE_TERMS, tt_root.clone()));
     }
     // Index.
     let mut proots = Vec::new();
@@ -705,6 +879,96 @@ fn build_front(
             }),
         ));
     }
+    if let Some(sp) = &parts.spatial {
+        f.units.push((tag::SPATIAL, sp.root.clone()));
+    }
+    if let Some(vp) = &parts.vectors {
+        f.units.push((tag::VECTORS, vp.root.clone()));
+    }
+    // Paged CSR adjacency section (`0x08`, presence `P_CSR`).
+    if let Some(csr) = &parts.csr {
+        let dir_of = |pages: &[crate::csr_section::CsrPageEnt],
+                      data_off: u64,
+                      data_len: u64,
+                      target: usize,
+                      group: usize,
+                      f: &mut Front|
+         -> crate::csr_section::CsrDirRoot {
+            let leaves = leaves_of(
+                pages,
+                target,
+                codec,
+                &mut f.csr_leaves,
+                &mut f.csr_leaf_max,
+                |e, _| crate::csr_section::encode_csr_leaf(e),
+            );
+            let mut poff = Vec::with_capacity(pages.len());
+            let mut at = 0u64;
+            for p in pages {
+                poff.push(at);
+                at += p.stored_len;
+            }
+            f.counts.push((group, leaves.len()));
+            crate::csr_section::CsrDirRoot {
+                n_pages: pages.len(),
+                data_off,
+                data_len,
+                leaves: leaves
+                    .into_iter()
+                    .map(|l| {
+                        let first_ent = &pages[l.first];
+                        let last_ent = &pages[l.first + l.n - 1];
+                        let first_data_off = poff[l.first];
+                        crate::csr_section::CsrLeafMeta {
+                            first_vertex: first_ent.first_vertex,
+                            end_vertex: last_ent.first_vertex + last_ent.vertex_count,
+                            first_data_off,
+                            leaf: l,
+                        }
+                    })
+                    .collect(),
+            }
+        };
+        let fwd_off = csr.node_map.len;
+        let forward = dir_of(
+            &csr.forward_pages,
+            fwd_off,
+            csr.forward_data.len,
+            t.csr[0],
+            CSR_GROUP,
+            &mut f,
+        );
+        let reverse = csr.reverse.as_ref().map(|(rev_pages, rev_range)| {
+            dir_of(
+                rev_pages,
+                fwd_off + csr.forward_data.len,
+                rev_range.len,
+                t.csr[1],
+                CSR_GROUP + 1,
+                &mut f,
+            )
+        });
+        f.units.push((
+            tag::CSR,
+            crate::csr_section::encode_csr_root(&crate::csr_section::CsrRoot {
+                version: crate::csr_section::CSR_VERSION,
+                flags: if reverse.is_some() {
+                    crate::csr_section::FLAG_HAS_REVERSE
+                } else {
+                    0
+                },
+                n_nodes: csr.n_nodes,
+                n_edges: csr.n_edges,
+                node_map_off: 0,
+                node_map_len: csr.node_map.len,
+                forward,
+                reverse,
+            }),
+        ));
+    }
+    if let Some(sh) = &parts.shape {
+        f.units.push((tag::SHAPES, sh.unit.clone()));
+    }
     f
 }
 
@@ -850,9 +1114,17 @@ pub fn assemble_with<W: Write + Seek>(
     parts: &Parts,
     input: &dyn RangeReader,
     out: &mut W,
-    opts: WriteOpts,
+    mut opts: WriteOpts,
     hooks: &mut Hooks<'_>,
 ) -> Result<Written, FileError> {
+    if parts.shape.is_some() {
+        if opts.version < VERSION {
+            return Err(FileError::Container(
+                "the 0x09 shape order requires a SPARQL-ordered generation",
+            ));
+        }
+        opts.version = VERSION_09;
+    }
     // The terms' order is part of the generation: a `0x08` file holds its
     // dictionary in the SPARQL order, an older one in byte order, and a reader
     // searches with the one its version names.
@@ -862,10 +1134,7 @@ pub fn assemble_with<W: Write + Seek>(
         ));
     }
     if parts.order == crate::term_order::TermOrder::Sparql
-        && parts
-            .dict
-            .iter()
-            .any(|d| d.groups.total() != d.term_count as u64)
+        && parts.dict.iter().any(|d| d.groups.total() != d.term_count)
     {
         return Err(FileError::Container(
             "0x08 dictionary term groups do not add up to the term count",
@@ -878,6 +1147,16 @@ pub fn assemble_with<W: Write + Seek>(
         let layered = super::neworders::Layered::new(input, &extras);
         return assemble_with(&derived, &layered, out, opts.clone(), hooks);
     }
+    // `--csr`: build the paged CSR adjacency section by streaming sorted SPO
+    // (and OSP for reverse) before class clustering reorders SPO tiles.
+    if opts.version >= VERSION && parts.csr.is_none() {
+        if let Some(csr_opts) = opts.csr.or(parts.csr_build) {
+            let (derived, extras) =
+                crate::csr_section::derive(parts, input, csr_opts, &opts.spill())?;
+            let layered = super::neworders::Layered::new(input, &extras);
+            return assemble_with(&derived, &layered, out, opts.with_csr(None), hooks);
+        }
+    }
     // `--cluster-subjects-by-class`: the subject-leading permutations by class
     // (or back to subject order). Another pass over the input, same shape.
     if has_v07(opts.version) && super::cluster::needed(parts, opts.cluster) {
@@ -886,6 +1165,47 @@ pub fn assemble_with<W: Write + Seek>(
         {
             let layered = super::neworders::Layered::new(input, &extras);
             return assemble_with(&derived, &layered, out, opts.clone(), hooks);
+        }
+    }
+    // Structured `(s_node, p_id, o_node)` triple-terms section (`0x08`+) and
+    // optional `0x09` Group 4 dictionary chunk string elision. Runs before
+    // `derived::detect_and_derive` so all `G_IRI` subject-only chunks are still
+    // stored verbatim when resolving inner triple-term components.
+    if opts.version >= VERSION
+        && crate::triple_terms::needed(
+            parts,
+            opts.structured_triple_terms,
+            opts.elide_triple_term_strings,
+        )
+    {
+        if let Some((tt_parts, extras, did_elide, _)) = crate::triple_terms::build_for_parts(
+            parts,
+            input,
+            opts.internal_codec,
+            opts.elide_triple_term_strings,
+            &opts.spill(),
+        )? {
+            let mut next_opts = opts
+                .with_structured_triple_terms(false)
+                .with_elide_triple_term_strings(false);
+            if did_elide && next_opts.version < super::VERSION_09 {
+                next_opts.version = super::VERSION_09;
+            }
+            let layered = super::neworders::Layered::new(input, &extras);
+            return assemble_with(&tt_parts, &layered, out, next_opts, hooks);
+        }
+    }
+    if let Some(unit) = &parts.triple_terms_root {
+        let root = crate::triple_terms::TripleTermsRoot::decode(unit)?;
+        if root.has_any_elided() {
+            if opts.version < VERSION {
+                return Err(FileError::Container(
+                    "elided triple-term dictionary chunks require format 0x09",
+                ));
+            }
+            if opts.version < super::VERSION_09 {
+                opts.version = super::VERSION_09;
+            }
         }
     }
     // Derived IRI families: find the subject-only chunks whose terms the index
@@ -898,6 +1218,52 @@ pub fn assemble_with<W: Write + Seek>(
                 return assemble_with(&derived, input, out, opts.with_derive(None), hooks);
             }
         }
+        if opts.typed_values && parts.values.is_none() {
+            let (derived, extras) = crate::typed_values::derive_for_v06(
+                parts,
+                input,
+                &opts.spill(),
+                opts.internal_codec,
+            )?;
+            let layered = super::neworders::Layered::new(input, &extras);
+            return assemble_with(
+                &derived,
+                &layered,
+                out,
+                opts.with_typed_values(false),
+                hooks,
+            );
+        }
+    }
+    let shape_opts = opts.shapes.or_else(|| {
+        parts
+            .omit_spo
+            .then(|| crate::write_opts::ShapeOpts::default().with_omit_spo(true))
+    });
+    if opts.version >= VERSION && super::shape::needed(parts, shape_opts) {
+        if let Some(mut so) = shape_opts {
+            if parts.omit_spo {
+                so.omit_spo = true;
+            }
+            let (derived, extras) = super::shape::derive(
+                parts,
+                input,
+                so,
+                opts.internal_codec,
+                opts.spill_dir.as_deref(),
+            )?;
+            let layered = super::neworders::Layered::new(input, &extras);
+            let mut next = opts.clone();
+            next.version = VERSION_09;
+            next.derive = None;
+            next.shapes = None;
+            return assemble_with(&derived, &layered, out, next, hooks);
+        }
+    }
+    if parts.omit_spo && parts.shape.is_none() {
+        return Err(FileError::Container(
+            "POS+OSP without SPO requires the 0x09 shape order",
+        ));
     }
     let codec = opts.internal_codec;
     if parts.pyramid_levels > u8::MAX as u16 {
@@ -905,12 +1271,20 @@ pub fn assemble_with<W: Write + Seek>(
             "0x06 stores at most 255 pyramid levels",
         ));
     }
-    // Ids are dense and 1-based, so no position holds an id above the term
-    // count (graphs: the graph count). Checked, never truncated.
+    // Per-role 1-based maximum IDs (`[subjects, objects, predicates, graphs]`):
+    // subjects run `1..=S+Su`, objects run `1..=S+Oo`, predicates run `1..=P`,
+    // and graphs run `1..=graph_count`. Using exact per-role ceilings avoids
+    // falsely rejecting graphs whose total term count `S + Su + Oo + P > 2^32`
+    // while every individual role fits in `u32`, and stamps hybrid `u64` width
+    // bits in header byte 77 whenever any role genuinely exceeds `u32::MAX`.
     let id_widths = super::id_widths_for([
-        parts.term_count,
-        parts.term_count,
-        parts.term_count,
+        parts.dict[0]
+            .term_count
+            .saturating_add(parts.dict[1].term_count),
+        parts.dict[0]
+            .term_count
+            .saturating_add(parts.dict[2].term_count),
+        parts.dict[3].term_count,
         parts.quad.as_ref().map_or(0, |q| q.graph_count),
     ])?;
     // `0x07` is order-major, always: its graph-leading order is one, and the
@@ -957,6 +1331,19 @@ pub fn assemble_with<W: Write + Seek>(
     //  2. The leaf lists add at most `list_cap` to the root of one leaf per
     //     directory; past that every directory's leaves double, beyond `max`.
     let pol = opts.leaves;
+    let max_sections = kind::ORDER
+        .iter()
+        .filter(|&&k| {
+            (parts.shape.is_some() || !kind::is_v09_only(k))
+                && (parts.values.is_some() || !matches!(k, kind::VALUES_LEAVES | kind::VALUES_DATA))
+                && (parts.spatial.is_some()
+                    || !matches!(k, kind::SPATIAL_LEAVES | kind::SPATIAL_DATA))
+                && (parts.vectors.is_some()
+                    || !matches!(k, kind::VECTOR_LEAVES | kind::VECTOR_DATA))
+                && (parts.csr.is_some() || !matches!(k, kind::CSR_LEAVES | kind::CSR_DATA))
+                && (parts.triple_terms_data.is_some() || k != kind::TRIPLE_TERMS_DATA)
+        })
+        .count();
     let root_len_of = |front: &Front| {
         Root06 {
             sections: vec![
@@ -967,7 +1354,7 @@ pub fn assemble_with<W: Write + Seek>(
                     len: 0,
                     digest: [0; 16]
                 };
-                kind::ORDER.len()
+                max_sections
             ],
             units: front.units.clone(),
         }
@@ -978,13 +1365,15 @@ pub fn assemble_with<W: Write + Seek>(
         0..=3 => t.dict[g],
         4..=9 => t.index[g - 4],
         10..=18 => t.quad[g - 10],
-        _ => t.text,
+        TEXT_GROUP => t.text,
+        _ => t.csr[g - CSR_GROUP],
     };
     let grow = |t: &mut Targets, g: usize| match g {
         0..=3 => t.dict[g] = t.dict[g].saturating_mul(2),
         4..=9 => t.index[g - 4] = t.index[g - 4].saturating_mul(2),
         10..=18 => t.quad[g - 10] = t.quad[g - 10].saturating_mul(2),
-        _ => t.text = t.text.saturating_mul(2),
+        TEXT_GROUP => t.text = t.text.saturating_mul(2),
+        _ => t.csr[g - CSR_GROUP] = t.csr[g - CSR_GROUP].saturating_mul(2),
     };
     let build = |t: &Targets| {
         build_front(
@@ -1003,6 +1392,7 @@ pub fn assemble_with<W: Write + Seek>(
         index: [pol.start; 6],
         quad: [pol.start; crate::quad7::NUM_SLOTS],
         text: pol.start,
+        csr: [pol.start; 2],
     };
     let mut front = build(&t);
     let mut root_len = root_len_of(&front);
@@ -1014,6 +1404,7 @@ pub fn assemble_with<W: Write + Seek>(
             index: [one; 6],
             quad: [one; crate::quad7::NUM_SLOTS],
             text: one,
+            csr: [one; 2],
         }));
         if floor <= pol.root_budget {
             while root_len > pol.root_budget {
@@ -1088,6 +1479,37 @@ pub fn assemble_with<W: Write + Seek>(
             std::mem::take(&mut front.text_leaves),
             front.leaf_max[3],
         ));
+    }
+    if let Some(vp) = &parts.values {
+        if !vp.leaves_bytes.is_empty() {
+            fronts.push((
+                kind::VALUES_LEAVES,
+                vp.leaves_bytes.clone(),
+                vp.leaves_max_raw,
+            ));
+        }
+    }
+    if let Some(sp) = &parts.spatial {
+        if !sp.leaves.is_empty() {
+            fronts.push((kind::SPATIAL_LEAVES, sp.leaves.clone(), sp.leaf_max_raw));
+        }
+    }
+    if let Some(vp) = &parts.vectors {
+        if !vp.leaves.is_empty() {
+            fronts.push((kind::VECTOR_LEAVES, vp.leaves.clone(), vp.leaf_max_raw));
+        }
+    }
+    if !front.csr_leaves.is_empty() {
+        fronts.push((
+            kind::CSR_LEAVES,
+            std::mem::take(&mut front.csr_leaves),
+            front.csr_leaf_max,
+        ));
+    }
+    if let Some(sh) = &parts.shape {
+        if !sh.leaves.is_empty() {
+            fronts.push((kind::SHAPE_LEAVES, sh.leaves.clone(), sh.leaves_max));
+        }
     }
     // The label index's root node: cold, read only by a label search.
     if let (Some(l), true) = (&parts.labels, has_v07(opts.version)) {
@@ -1237,7 +1659,8 @@ pub fn assemble_with<W: Write + Seek>(
                 F_BLOBS
             } else {
                 0
-            }),
+            })
+            | (if parts.shape.is_some() { F_SHAPES } else { 0 }),
         content_hash: [0; 16],
         file_len: data_offset + data_len + FOOTER.len() as u64,
         root_len,
@@ -1323,6 +1746,24 @@ fn presence_of(p: &Parts) -> u16 {
     }
     if p.quad.as_ref().is_some_and(|q| q.graph_count > 0) {
         x |= P_QUAD;
+    }
+    if p.values.is_some() {
+        x |= P_VALUES;
+    }
+    if p.spatial.is_some() {
+        x |= P_SPATIAL;
+    }
+    if p.vectors.is_some() {
+        x |= P_VECTORS;
+    }
+    if p.csr.is_some() {
+        x |= P_CSR;
+    }
+    if p.triple_terms_root.is_some() && p.triple_terms_data.is_some_and(|r| r.len > 0) {
+        x |= P_TRIPLE_TERMS;
+    }
+    if p.shape.is_some() {
+        x |= P_SHAPES;
     }
     x
 }

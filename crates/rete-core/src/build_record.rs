@@ -56,6 +56,12 @@ pub struct Options {
     /// The blob section's threshold in decoded bytes (`blobs=MIN`), when the
     /// build wrote one; the CLI records `--blobs[=MIN]` under the same key.
     pub blobs: Option<u64>,
+    /// A spatial WKB + Hilbert R-tree section was written.
+    pub spatial_index: bool,
+    /// A quantized IVF vector ANN section was written.
+    pub vector_index: bool,
+    /// The paged CSR section mode (`"both"` or `"out"`), when the build wrote one.
+    pub csr: Option<String>,
 }
 
 /// One thing the build read.
@@ -219,6 +225,8 @@ pub fn to_json(r: &Record, stats: Option<&BuildStats>) -> Vec<u8> {
             "label_index",
             r.options.label_index || stats.is_some_and(|s| s.label_index),
         ),
+        ("spatial_index", r.options.spatial_index),
+        ("vector_index", r.options.vector_index),
     ] {
         if v {
             p.insert(k.into(), json!(true));
@@ -229,6 +237,9 @@ pub fn to_json(r: &Record, stats: Option<&BuildStats>) -> Vec<u8> {
     }
     if let Some(min) = r.options.blobs {
         p.insert("blobs".into(), json!(min));
+    }
+    if let Some(c) = &r.options.csr {
+        p.insert("csr".into(), json!(c));
     }
     p.insert(
         "codec".into(),
@@ -315,11 +326,23 @@ pub fn finish_in_ram_with(
     let record = record.filter(|r| !r.is_empty());
     if writes_legacy() {
         let head = image.get(..crate::header::HEADER_LEN).unwrap_or(&image);
+        if let Ok(h) = crate::header::Header::from_bytes(head) {
+            if h.section(crate::header::BLOB_DATA_05).is_some() {
+                return Err(FileError::Container(
+                    "the blob section (--blobs) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it",
+                ));
+            }
+            if h.spatial_index_section().is_some() || h.vector_index_section().is_some() {
+                return Err(FileError::Container(
+                    "the spatial/vector multimodal sections need the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry them",
+                ));
+            }
+        }
         if crate::header::Header::from_bytes(head)
-            .is_ok_and(|h| h.section(crate::header::BLOB_DATA_05).is_some())
+            .is_ok_and(|h| h.section(crate::header::CSR_OPT_05).is_some())
         {
             return Err(FileError::Container(
-                "the blob section (--blobs) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it",
+                "the paged CSR section (--csr) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it",
             ));
         }
         return match record {
@@ -379,6 +402,13 @@ pub fn reencode_per_graph(image: &[u8]) -> Result<Vec<u8>, FileError> {
     opts.text_index_scope = scope.as_ref();
     opts.label_index = rete.has_label_index();
     opts.perms = rete.header().perms;
+    if let Some(sec) = rete.header().section(crate::header::CSR_OPT_05) {
+        let s = sec.offset as usize;
+        let e = s.saturating_add(sec.length as usize);
+        if let Some(raw) = image.get(s..e) {
+            opts.csr = crate::csr_section::CsrBuildOpts::from_marker_bytes(raw);
+        }
+    }
     let (out, _) =
         crate::ingest::assemble_dataset_opts(quads, &opts, |_, _| card.clone().unwrap_or_default());
     Ok(out)

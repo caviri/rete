@@ -340,7 +340,7 @@ pub type MultiChunkBulkLoader = Box<dyn Fn(&[(u8, usize)]) -> Option<Vec<Vec<u8>
 /// offset (in the section's coordinate space — the same space
 /// [`SectionMeta::restart_offsets`] uses) where `data[0]` sits.
 pub struct SectionChunk {
-    first_run: usize,
+    first_run: u64,
     /// The chunk's **routing key** — the only thing the chunk-level binary
     /// search in [`ChunkedSection::id`] compares against. It is a *separator*,
     /// **not a term**:
@@ -374,6 +374,11 @@ impl SectionChunk {
     /// evictable — not held here. `key` is the routing separator, **not a
     /// term** (see the `key` field).
     pub fn new(first_run: usize, key: Vec<u8>, body_start: u64) -> Self {
+        Self::new_u64(first_run as u64, key, body_start)
+    }
+
+    /// [`Self::new`] with a 64-bit `first_run` (for `> 2^32` term sections even on `wasm32`).
+    pub fn new_u64(first_run: u64, key: Vec<u8>, body_start: u64) -> Self {
         SectionChunk {
             first_run,
             key,
@@ -465,7 +470,7 @@ pub struct ChunkLeaf {
     /// Chunks in the leaf.
     pub n: usize,
     /// First run of the leaf's first chunk.
-    pub first_run: usize,
+    pub first_run: u64,
     /// Routing key of the leaf's first chunk (a separator; empty for chunk 0).
     pub key: Vec<u8>,
     /// Absolute range of the stored leaf block.
@@ -554,7 +559,7 @@ impl LeafedChunks {
         let mut at = l.chunk_base;
         let mut out = Vec::with_capacity(ents.len());
         for e in ents {
-            out.push((SectionChunk::new(e.first_run, e.key, 0), at, e.clen));
+            out.push((SectionChunk::new_u64(e.first_run, e.key, 0), at, e.clen));
             at = at.checked_add(e.clen)?;
         }
         Some(out.into_boxed_slice())
@@ -594,7 +599,7 @@ impl LeafedChunks {
     }
 
     /// The leaf whose runs hold `run`, by first run.
-    pub fn leaf_of_run(&self, run: usize) -> Option<usize> {
+    pub fn leaf_of_run(&self, run: u64) -> Option<usize> {
         self.leaves
             .partition_point(|l| l.first_run <= run)
             .checked_sub(1)
@@ -660,7 +665,7 @@ impl ChunkDir {
 
     /// First run of chunk `ci + 1`, from the next leaf's root entry when `ci`
     /// is a leaf's last chunk (no fault).
-    fn next_first_run(&self, ci: usize) -> Option<usize> {
+    fn next_first_run(&self, ci: usize) -> Option<u64> {
         match self {
             ChunkDir::Full(v) => v.get(ci + 1).map(|c| c.first_run),
             ChunkDir::Leafed(l) => {
@@ -678,7 +683,7 @@ impl ChunkDir {
     }
 
     /// The chunk holding `run`.
-    fn chunk_of_run(&self, run: usize) -> Option<usize> {
+    fn chunk_of_run(&self, run: u64) -> Option<usize> {
         match self {
             ChunkDir::Full(v) => v.partition_point(|c| c.first_run <= run).checked_sub(1),
             ChunkDir::Leafed(l) => {
@@ -736,6 +741,9 @@ impl ChunkDir {
 /// directory always present, chunk bytes local or faulted in on first touch.
 pub struct ChunkedSection {
     meta: SectionMeta,
+    /// Exact 64-bit term count (equals `meta.term_count as u64` when `<= u32::MAX`,
+    /// or the full 64-bit count from `DictSecRoot` when `> u32::MAX`).
+    term_count_u64: u64,
     chunks: ChunkDir,
     loader: Option<ChunkLoader>,
     bulk: Option<ChunkBulkLoader>,
@@ -755,8 +763,8 @@ pub struct ChunkedSection {
     /// root when it has them, else found on first use.
     groups: std::sync::OnceLock<Option<GroupCounts>>,
     /// Chunk ranges `(first chunk, chunks)` whose bodies the file does not
-    /// store (a derived IRI family, `crate::derived`): the term of an id in
-    /// them is rebuilt by the dictionary from the index, never read here.
+    /// store (a derived IRI family, `crate::derived`, or elided Group 4 triple
+    /// terms): the term of an id in them is rebuilt by the dictionary, never read here.
     elided: Vec<(usize, usize)>,
 }
 
@@ -774,6 +782,22 @@ pub enum Lookup {
         first: u32,
         /// Last section-local id of the chunk.
         last: u32,
+    },
+}
+
+/// 64-bit twin of [`Lookup`] for sections that can exceed `u32::MAX` terms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lookup64 {
+    /// The term's 64-bit section-local id (`1..=term_count_u64`).
+    Found(u64),
+    /// The term is not in the section.
+    Absent,
+    /// The term routes to an elided chunk covering `first..=last` (1-based local ids).
+    Elided {
+        /// First section-local id of the chunk.
+        first: u64,
+        /// Last section-local id of the chunk.
+        last: u64,
     },
 }
 
@@ -822,9 +846,11 @@ impl ChunkedSection {
             restart_interval: 1,
             restart_offsets: Vec::new(),
         });
+        let term_count_u64 = meta.term_count as u64;
         cache.insert((section_index, 0), Arc::from(section_bytes));
         ChunkedSection {
             meta,
+            term_count_u64,
             chunks: ChunkDir::Full(vec![SectionChunk::new(0, Vec::new(), 0)]),
             loader: None,
             bulk: None,
@@ -848,8 +874,10 @@ impl ChunkedSection {
         cache: Arc<ChunkCache>,
         section_index: u8,
     ) -> Self {
+        let term_count_u64 = meta.term_count as u64;
         ChunkedSection {
             meta,
+            term_count_u64,
             chunks: ChunkDir::Full(chunks),
             loader,
             bulk: None,
@@ -871,6 +899,7 @@ impl ChunkedSection {
         cache: Arc<ChunkCache>,
         section_index: u8,
     ) -> Self {
+        let term_count_u64 = meta.term_count as u64;
         let descriptors = chunks
             .into_iter()
             .enumerate()
@@ -881,6 +910,7 @@ impl ChunkedSection {
             .collect();
         ChunkedSection {
             meta,
+            term_count_u64,
             chunks: ChunkDir::Full(descriptors),
             loader: None,
             bulk: None,
@@ -902,8 +932,10 @@ impl ChunkedSection {
         cache: Arc<ChunkCache>,
         section_index: u8,
     ) -> Self {
+        let term_count_u64 = meta.term_count as u64;
         ChunkedSection {
             meta,
+            term_count_u64,
             chunks: ChunkDir::Leafed(dir),
             loader: Some(loader),
             bulk: None,
@@ -914,6 +946,13 @@ impl ChunkedSection {
             groups: std::sync::OnceLock::new(),
             elided: Vec::new(),
         }
+    }
+
+    /// Set the exact 64-bit term count for `v06` sections that can exceed `u32::MAX`.
+    pub fn with_term_count_u64(mut self, count: u64) -> Self {
+        self.term_count_u64 = count;
+        self.meta.term_count = u32::try_from(count).unwrap_or(u32::MAX);
+        self
     }
 
     /// The chunk directory.
@@ -955,19 +994,33 @@ impl ChunkedSection {
 
     /// Is the section-local id `id` in a chunk with no stored body?
     pub fn id_is_elided(&self, id: u32) -> bool {
-        !self.elided.is_empty() && self.chunk_of_id(id).is_some_and(|ci| self.is_elided(ci))
+        self.id_is_elided_u64(id as u64)
+    }
+
+    /// 64-bit twin of [`Self::id_is_elided`].
+    pub fn id_is_elided_u64(&self, id: u64) -> bool {
+        !self.elided.is_empty()
+            && self
+                .chunk_of_id_u64(id)
+                .is_some_and(|ci| self.is_elided(ci))
     }
 
     /// First and last section-local id of chunk `ci`.
     pub fn chunk_ids(&self, ci: usize) -> Option<(u32, u32)> {
-        let ri = self.meta.restart_interval as usize;
-        let tc = self.meta.term_count as u64;
-        let first = (self.chunks.get(ci)?.first_run.checked_mul(ri)? as u64 + 1).min(tc + 1);
+        let (first, last) = self.chunk_ids_u64(ci)?;
+        Some((u32::try_from(first).ok()?, u32::try_from(last).ok()?))
+    }
+
+    /// 64-bit twin of [`Self::chunk_ids`].
+    pub fn chunk_ids_u64(&self, ci: usize) -> Option<(u64, u64)> {
+        let ri = self.meta.restart_interval as u64;
+        let tc = self.term_count_u64;
+        let first = (self.chunks.get(ci)?.first_run.checked_mul(ri)? + 1).min(tc + 1);
         let last = match self.chunks.next_first_run(ci) {
-            Some(next) => (next.checked_mul(ri)? as u64).min(tc),
+            Some(next) => next.checked_mul(ri)?.min(tc),
             None => tc,
         };
-        (first <= last).then_some((u32::try_from(first).ok()?, u32::try_from(last).ok()?))
+        (first <= last).then_some((first, last))
     }
 
     /// The order of this section's terms.
@@ -994,12 +1047,12 @@ impl ChunkedSection {
     }
 
     /// The first id (1-based, `term_count + 1` if none) whose group is at least `g`.
-    fn first_in_group_from(&self, g: u8) -> Option<u32> {
-        let n = self.meta.term_count;
-        let (mut lo, mut hi) = (1u32, n.checked_add(1)?);
+    fn first_in_group_from(&self, g: u8) -> Option<u64> {
+        let n = self.term_count_u64;
+        let (mut lo, mut hi) = (1u64, n.checked_add(1)?);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let t = self.term(mid)?;
+            let t = self.term_u64(mid)?;
             if crate::term_order::group(t.as_bytes()) >= g {
                 hi = mid;
             } else {
@@ -1011,8 +1064,8 @@ impl ChunkedSection {
 
     fn find_groups(&self) -> Option<GroupCounts> {
         use crate::term_order::GROUPS;
-        let n = self.meta.term_count;
-        let mut starts = [0u32; GROUPS + 1];
+        let n = self.term_count_u64;
+        let mut starts = [0u64; GROUPS + 1];
         for g in 1..GROUPS as u8 {
             starts[g as usize] = self.first_in_group_from(g)? - 1;
         }
@@ -1100,6 +1153,11 @@ impl ChunkedSection {
 
     pub fn term_count(&self) -> u32 {
         self.meta.term_count
+    }
+
+    /// Exact 64-bit term count of this section.
+    pub fn term_count_u64(&self) -> u64 {
+        self.term_count_u64
     }
 
     /// The shared chunk cache backing this section (all four sections of a
@@ -1210,7 +1268,7 @@ impl ChunkedSection {
 
     /// The chunk holding `run` (chunks ascend by `first_run`; the first chunk
     /// always starts at run 0).
-    fn chunk_of_run(&self, run: usize) -> Option<usize> {
+    fn chunk_of_run(&self, run: u64) -> Option<usize> {
         self.chunks.chunk_of_run(run)
     }
 
@@ -1218,10 +1276,15 @@ impl ChunkedSection {
     /// out of range. Mirrors the run→chunk math in [`term`](Self::term) so a
     /// caller can group a set of output ids by chunk and batch-prefetch them.
     pub fn chunk_of_id(&self, id: u32) -> Option<usize> {
-        if id == ABSENT || id > self.meta.term_count {
+        self.chunk_of_id_u64(id as u64)
+    }
+
+    /// 64-bit twin of [`Self::chunk_of_id`].
+    pub fn chunk_of_id_u64(&self, id: u64) -> Option<usize> {
+        if id == 0 || id > self.term_count_u64 {
             return None;
         }
-        let run = (id - 1) as usize / self.meta.restart_interval as usize;
+        let run = (id - 1) / self.meta.restart_interval as u64;
         self.chunk_of_run(run)
     }
 
@@ -1233,20 +1296,22 @@ impl ChunkedSection {
     fn run_off_in_chunk(
         &self,
         ci: usize,
-        run: usize,
+        run: u64,
         entry: &CacheEntry,
         ri: usize,
     ) -> Option<usize> {
         let chunk = self.chunks.get(ci)?;
         if self.meta.restart_offsets.is_empty() {
+            let local_run = usize::try_from(run.checked_sub(chunk.first_run)?).ok()?;
             entry
                 .runs(|b| chunk_run_offsets(b, ri))
-                .get(run.checked_sub(chunk.first_run)?)
+                .get(local_run)
                 .copied()
         } else {
+            let run_idx = usize::try_from(run).ok()?;
             self.meta
                 .restart_offsets
-                .get(run)?
+                .get(run_idx)?
                 .checked_sub(chunk.body_start)
                 .map(|o| o as usize)
         }
@@ -1254,15 +1319,18 @@ impl ChunkedSection {
 
     /// One past the last run index held by chunk `ci` (its run range is
     /// `[first_run, run_end)`).
-    fn run_end_of_chunk(&self, ci: usize, entry: &CacheEntry, ri: usize) -> usize {
-        if let Some(next) = self.chunks.next_first_run(ci) {
-            return next;
-        }
+    fn run_end_of_chunk(&self, ci: usize, entry: &CacheEntry, ri: usize) -> u64 {
         let first_run = self.chunks.get(ci).map_or(0, |c| c.first_run);
         if self.meta.restart_offsets.is_empty() {
-            first_run + entry.runs(|b| chunk_run_offsets(b, ri)).len()
+            let actual = first_run + entry.runs(|b| chunk_run_offsets(b, ri)).len() as u64;
+            match self.chunks.next_first_run(ci) {
+                Some(next) => actual.min(next),
+                None => actual,
+            }
+        } else if let Some(next) = self.chunks.next_first_run(ci) {
+            next
         } else {
-            self.meta.restart_offsets.len()
+            self.meta.restart_offsets.len() as u64
         }
     }
 
@@ -1270,14 +1338,23 @@ impl ChunkedSection {
     /// Chunk index holding term `id` — [`term`](Self::term)'s routing without
     /// faulting the chunk. `None` for an absent/out-of-range id.
     pub(crate) fn chunk_of_term(&self, id: u32) -> Option<usize> {
-        if id == ABSENT || id > self.meta.term_count {
+        self.chunk_of_term_u64(id as u64)
+    }
+
+    pub(crate) fn chunk_of_term_u64(&self, id: u64) -> Option<usize> {
+        if id == 0 || id > self.term_count_u64 {
             return None;
         }
-        self.chunk_of_run((id - 1) as usize / self.meta.restart_interval as usize)
+        self.chunk_of_run((id - 1) / self.meta.restart_interval as u64)
     }
 
     pub fn term(&self, id: u32) -> Option<String> {
         self.term_held(id, &mut ChunkHold::default())
+    }
+
+    /// 64-bit twin of [`Self::term`].
+    pub fn term_u64(&self, id: u64) -> Option<String> {
+        self.term_held_u64(id, &mut ChunkHold::default())
     }
 
     /// [`term`](Self::term) for a caller that decodes many ids: `hold` keeps
@@ -1288,14 +1365,23 @@ impl ChunkedSection {
     /// thread. `hold` must only ever be used with this section. The held chunk
     /// stays alive (one chunk) even if the cache evicts it meanwhile.
     pub fn term_held(&self, id: u32, hold: &mut ChunkHold) -> Option<String> {
-        if id == ABSENT || id > self.meta.term_count {
+        self.term_held_u64(id as u64, hold)
+    }
+
+    /// 64-bit twin of [`Self::term_held`].
+    pub fn term_held_u64(&self, id: u64, hold: &mut ChunkHold) -> Option<String> {
+        if id == 0 || id > self.term_count_u64 {
             return None;
         }
         TERMS_DECODED.fetch_add(1, Ordering::Relaxed);
-        let idx = (id - 1) as usize;
+        let idx = id - 1;
+        let ri_u64 = self.meta.restart_interval as u64;
+        if ri_u64 == 0 {
+            return None;
+        }
         let ri = self.meta.restart_interval as usize;
-        let run = idx / ri;
-        let steps = idx % ri;
+        let run = idx / ri_u64;
+        let steps = (idx % ri_u64) as usize;
         let ci = self.chunk_of_run(run)?;
         let entry = match &hold.0 {
             Some((held, entry)) if *held == ci => Arc::clone(entry),
@@ -1375,7 +1461,7 @@ impl ChunkedSection {
                 i += 1;
                 continue;
             }
-            let Some(ci) = self.chunk_of_run((id0 - 1) as usize / ri) else {
+            let Some(ci) = self.chunk_of_run((id0 - 1) as u64 / ri as u64) else {
                 i += 1;
                 continue;
             };
@@ -1387,7 +1473,7 @@ impl ChunkedSection {
                     i += 1;
                     continue;
                 }
-                if self.chunk_of_run((id - 1) as usize / ri) != Some(ci) {
+                if self.chunk_of_run((id - 1) as u64 / ri as u64) != Some(ci) {
                     break; // first id of the next chunk
                 }
                 i += 1;
@@ -1511,7 +1597,7 @@ impl ChunkedSection {
                 k += 1;
                 continue;
             }
-            let run = (id - 1) as usize / ri;
+            let run = (id - 1) as u64 / ri as u64;
             // Decode this run's restart entry. Any failure here means
             // `term(id)` is None for the whole run — skip every job in it.
             let run_start = self.run_off_in_chunk(ci, run, entry, ri).and_then(|off| {
@@ -1525,7 +1611,7 @@ impl ChunkedSection {
                         k += 1;
                         continue;
                     }
-                    if (id - 1) as usize / ri != run {
+                    if (id - 1) as u64 / ri as u64 != run {
                         break;
                     }
                     k += 1;
@@ -1541,7 +1627,7 @@ impl ChunkedSection {
                     k += 1;
                     continue;
                 }
-                if (id - 1) as usize / ri != run {
+                if (id - 1) as u64 / ri as u64 != run {
                     break; // next run
                 }
                 let steps = (id - 1) as usize % ri;
@@ -1593,13 +1679,15 @@ impl ChunkedSection {
     /// to a chunk, without reading it. `None` on a resident directory or an
     /// id out of range.
     pub(crate) fn leaf_of_id(&self, id: u32) -> Option<usize> {
-        if id == ABSENT || id > self.meta.term_count {
+        self.leaf_of_id_u64(id as u64)
+    }
+
+    pub(crate) fn leaf_of_id_u64(&self, id: u64) -> Option<usize> {
+        if id == 0 || id > self.term_count_u64 {
             return None;
         }
         match &self.chunks {
-            ChunkDir::Leafed(l) => {
-                l.leaf_of_run((id - 1) as usize / self.meta.restart_interval as usize)
-            }
+            ChunkDir::Leafed(l) => l.leaf_of_run((id - 1) / self.meta.restart_interval as u64),
             ChunkDir::Full(_) => None,
         }
     }
@@ -1639,9 +1727,18 @@ impl ChunkedSection {
         bound: &str,
         term_of: &dyn Fn(u32) -> Option<String>,
     ) -> Option<u32> {
+        let r = self.rank_via_u64(bound, &|id| term_of(u32::try_from(id).ok()?))?;
+        u32::try_from(r).ok()
+    }
+
+    pub(crate) fn rank_via_u64(
+        &self,
+        bound: &str,
+        term_of: &dyn Fn(u64) -> Option<String>,
+    ) -> Option<u64> {
         let probe = self.order.probe(bound.as_bytes());
-        let tc = self.meta.term_count;
-        let ri = self.meta.restart_interval as usize;
+        let tc = self.term_count_u64;
+        let ri = self.meta.restart_interval as u64;
         if tc == 0 || ri == 0 {
             return Some(0);
         }
@@ -1650,23 +1747,23 @@ impl ChunkedSection {
         };
         // Ids of chunk `ci`: its first run's first id up to the id before the
         // next chunk's first run (or the last id).
-        let first = (self.chunks.get(ci)?.first_run.checked_mul(ri)? as u64 + 1).min(tc as u64 + 1);
+        let first = (self.chunks.get(ci)?.first_run.checked_mul(ri)? + 1).min(tc + 1);
         let last = match self.chunks.next_first_run(ci) {
-            Some(next) => (next.checked_mul(ri)? as u64).min(tc as u64),
-            None => tc as u64,
+            Some(next) => next.checked_mul(ri)?.min(tc),
+            None => tc,
         };
         // The first id in [first, last] whose term is >= bound (last + 1 if none).
         let (mut lo, mut hi) = (first, last + 1);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let term = term_of(u32::try_from(mid).ok()?)?;
+            let term = term_of(mid)?;
             if probe.cmp_stored(term.as_bytes()) == std::cmp::Ordering::Less {
                 lo = mid + 1;
             } else {
                 hi = mid;
             }
         }
-        u32::try_from(lo - 1).ok()
+        Some(lo - 1)
     }
 
     /// Does this section fault chunk bodies in on demand (a lazy or ranged
@@ -1684,11 +1781,30 @@ impl ChunkedSection {
         }
     }
 
+    /// 64-bit twin of [`Self::id`].
+    pub fn id_u64(&self, term: &str) -> Option<u64> {
+        match self.lookup_u64(term) {
+            Lookup64::Found(id) => Some(id),
+            Lookup64::Absent | Lookup64::Elided { .. } => None,
+        }
+    }
+
     /// [`id`](Self::id), telling a term that routes to a chunk the file does
     /// not store from one that is absent.
     pub fn lookup(&self, term: &str) -> Lookup {
-        let found = self.lookup_inner(term);
-        found.unwrap_or(Lookup::Absent)
+        match self.lookup_u64(term) {
+            Lookup64::Found(id) => u32::try_from(id).map_or(Lookup::Absent, Lookup::Found),
+            Lookup64::Absent => Lookup::Absent,
+            Lookup64::Elided { first, last } => match (u32::try_from(first), u32::try_from(last)) {
+                (Ok(first), Ok(last)) => Lookup::Elided { first, last },
+                _ => Lookup::Absent,
+            },
+        }
+    }
+
+    /// 64-bit twin of [`Self::lookup`].
+    pub fn lookup_u64(&self, term: &str) -> Lookup64 {
+        self.lookup_inner_u64(term).unwrap_or(Lookup64::Absent)
     }
 
     /// Look up a string literal under both of its spellings in one search:
@@ -1749,14 +1865,14 @@ impl ChunkedSection {
         let run = a - 1;
         let off = self.run_off_in_chunk(ci, run, &entry, ri)?;
         let mut pos = run_entry_into(bytes, off, &mut buf)?;
-        let base_id = (run * ri) as u32 + 1;
-        let run_len = self.meta.restart_interval.min(
-            self.meta
-                .term_count
-                .saturating_sub(run as u32 * self.meta.restart_interval),
-        );
+        let ri_u64 = self.meta.restart_interval as u64;
+        let base_id = u32::try_from(run.checked_mul(ri_u64)?.checked_add(1)?).ok()?;
+        let rem = self
+            .term_count_u64
+            .saturating_sub(run.saturating_mul(ri_u64));
+        let run_len = ri_u64.min(rem) as u32;
         for step in 0..run_len {
-            let id = base_id + step;
+            let id = base_id.checked_add(step)?;
             match probe.cmp_stored(&buf) {
                 std::cmp::Ordering::Equal => {
                     // `hi` is the next term of the section, or not in it.
@@ -1782,34 +1898,23 @@ impl ChunkedSection {
         Some((None, None))
     }
 
-    fn lookup_inner(&self, term: &str) -> Option<Lookup> {
+    fn lookup_inner_u64(&self, term: &str) -> Option<Lookup64> {
         if self.chunks.is_empty() {
+            return None;
+        }
+        let ri_u64 = self.meta.restart_interval as u64;
+        if ri_u64 == 0 {
             return None;
         }
         let ri = self.meta.restart_interval as usize;
         // Pick the chunk: the last one whose ROUTING KEY is <= `term` (the
         // single local chunk skips the search — its key is unset).
-        //
-        // [`chunk_for_term`](Self::chunk_for_term) is the ONLY read of
-        // [`SectionChunk::key`] in the codebase (the batched lookup prefetch
-        // routes through it too, so it faults exactly the chunk this reads), and
-        // all it needs is the separator invariant `last(i-1) < key(i) <=
-        // first(i)`: `term` lands in chunk `i` exactly when `key(i) <= term <
-        // key(i+1)`, which covers every term of chunk `i` and nothing in any
-        // other chunk. A verbatim first term satisfies it too, which is why
-        // files written either way route identically.
-        //
-        // With separators the search can land on chunk `i` for a `term` in the
-        // gap `key(i) <= term < first(i)`; the run search below then hits its
-        // `lo == first_run` branch and answers `None`, which is correct — such
-        // a term is strictly between two chunks, i.e. absent.
-        // The term is read once for the whole lookup ([`crate::term_order::Probe`]).
         let probe = self.order.probe(term.as_bytes());
         let ci = self.chunks.chunk_for_term(&probe)?;
         let first_run = self.chunks.get(ci)?.first_run;
         if self.is_elided(ci) {
-            let (first, last) = self.chunk_ids(ci)?;
-            return Some(Lookup::Elided { first, last });
+            let (first, last) = self.chunk_ids_u64(ci)?;
+            return Some(Lookup64::Elided { first, last });
         }
         let entry = self.chunk_entry(ci)?;
         let bytes: &[u8] = entry.body();
@@ -1820,7 +1925,7 @@ impl ChunkedSection {
         let mut lo = first_run;
         let mut hi = run_end;
         while lo < hi {
-            let mid = (lo + hi) / 2;
+            let mid = lo + (hi - lo) / 2;
             let off = self.run_off_in_chunk(ci, mid, &entry, ri)?;
             run_entry_into(bytes, off, &mut buf)?;
             if probe.cmp_stored(&buf) != std::cmp::Ordering::Greater {
@@ -1830,25 +1935,20 @@ impl ChunkedSection {
             }
         }
         if lo == first_run {
-            // Smaller than every term in (and before) this chunk. Unreachable
-            // when the key is a verbatim first term; reachable, and correct,
-            // when it is a separator: `key(ci) <= term < first(ci)` puts the
-            // term strictly between two chunks.
             return None;
         }
         let run = lo - 1;
         let off = self.run_off_in_chunk(ci, run, &entry, ri)?;
         let mut pos = run_entry_into(bytes, off, &mut buf)?;
-        let base_id = (run * ri) as u32 + 1;
+        let base_id = run.checked_mul(ri_u64)?.checked_add(1)?;
         // saturating_sub: corrupt metadata must not underflow-panic.
-        let run_len = self.meta.restart_interval.min(
-            self.meta
-                .term_count
-                .saturating_sub(run as u32 * self.meta.restart_interval),
+        let run_len = ri_u64.min(
+            self.term_count_u64
+                .saturating_sub(run.saturating_mul(ri_u64)),
         );
         for step in 0..run_len {
             match probe.cmp_stored(&buf) {
-                std::cmp::Ordering::Equal => return Some(Lookup::Found(base_id + step)),
+                std::cmp::Ordering::Equal => return Some(Lookup64::Found(base_id + step)),
                 std::cmp::Ordering::Greater => return None,
                 std::cmp::Ordering::Less => {}
             }

@@ -63,7 +63,7 @@ pub type Binding = BTreeMap<String, String>;
 #[derive(Clone, Copy)]
 enum SlotTerm {
     Var(usize),
-    Node(u32),
+    Node(u64),
     Pred(u32),
 }
 
@@ -89,7 +89,7 @@ fn lower(patterns: &[TriplePattern], ctx: &Ctx) -> Option<Vec<(SlotTerm, SlotTer
     let node = |t: &PatternTerm| -> Option<SlotTerm> {
         match t {
             PatternTerm::Var(v) => ctx.slots.slot(v).map(SlotTerm::Var),
-            PatternTerm::Const(c) => dict.node_of_term(c).map(SlotTerm::Node),
+            PatternTerm::Const(c) => dict.term_to_node_u64(c).map(SlotTerm::Node),
         }
     };
     let pred = |t: &PatternTerm| -> Option<SlotTerm> {
@@ -180,6 +180,11 @@ fn prefix_too_big(prefix_rows: f64) -> bool {
 /// Evaluate a BGP to slot rows against a specific graph `index` (joins run on
 /// integer ids; the shared dictionary comes from `ctx`).
 pub(crate) fn eval_bgp_rows(ctx: &Ctx, index: &GraphIndex, patterns: &[TriplePattern]) -> Vec<Row> {
+    if let Some(idx64) = ctx.rete.index64() {
+        if std::ptr::eq(index, ctx.rete.default_index()) {
+            return crate::id64::eval_bgp64_rows(ctx, idx64, patterns);
+        }
+    }
     eval_bgp_rows_holding(ctx, index, patterns, None).0
 }
 
@@ -225,7 +230,7 @@ fn eval_bgp_rows_holding(
     // 6-permutation index can co-sort them on, join them with a linear two-pointer
     // **merge** (no hash table) and skip both below. Falls back silently to the
     // hash/probe path when the shape doesn't qualify.
-    if order.len() >= 2 {
+    if order.len() >= 2 && shape_star_of(index, &lowered[..planned], &order).len() < 2 {
         if let Some((rel, slots)) =
             try_merge_join(ctx, index, &lowered[order[0]], &lowered[order[1]])
         {
@@ -343,10 +348,17 @@ fn eval_bgp_rows_holding(
             // joined to the rows so far once. Pattern by pattern, each of them
             // was scanned whole into a relation and hash-joined on its own.
             let rest: Vec<usize> = order[k..].iter().copied().filter(|&i| !done[i]).collect();
-            let star = star_of(ctx, index, &lowered[..planned], &rest, &scan_est, true);
-            let joined = (star.len() >= 2 && star_sides(ctx, index, &lowered, &star))
-                .then(|| star_stream(ctx, index, &lowered, &star, None))
-                .flatten();
+            let sstar = shape_star_of(index, &lowered[..planned], &rest);
+            let (star, joined) = if sstar.len() >= 2 {
+                let j = shape_star_stream(ctx, index, &lowered, &sstar);
+                (sstar, j)
+            } else {
+                let star = star_of(ctx, index, &lowered[..planned], &rest, &scan_est, true);
+                let j = (star.len() >= 2 && star_sides(ctx, index, &lowered, &star))
+                    .then(|| star_stream(ctx, index, &lowered, &star, None))
+                    .flatten();
+                (star, j)
+            };
             if let Some((stream, star_slots)) = joined {
                 let rel: Vec<Row> = crate::guard::collect_held(stream);
                 rows = hash_join(rows, &bound, rel, &star_slots);
@@ -733,7 +745,7 @@ impl CorrelatedProbe {
         patterns: &[TriplePattern],
         seed: &[bool],
     ) -> Option<Self> {
-        if patterns.is_empty() {
+        if patterns.is_empty() || ctx.rete.index64().is_some() {
             return None;
         }
         let mut slots: Vec<usize> = Vec::new();
@@ -1192,7 +1204,7 @@ pub(crate) fn prefetch_subject_probes(
     let mut pats: Vec<Pattern> = Vec::new();
     for &sid in subject_ids {
         let mut base = ctx.slots.empty_row();
-        base[slot] = Some(Val::Id(dict.subject_node(sid) as i64));
+        base[slot] = Some(Val::Id(dict.subject_id_to_node_u64(sid as u64) as i64));
         for t in &lowered {
             if !matches!(t.0, SlotTerm::Var(i) if i == slot) {
                 continue;
@@ -1335,9 +1347,9 @@ fn triple_row(
         return None;
     }
     let dict = ctx.rete.dictionary();
-    let s_val = dict.subject_node(s_id) as i64;
+    let s_val = dict.subject_id_to_node_u64(s_id as u64) as i64;
     let p_val = pred_val(ctx, &t.1, p_id);
-    let o_val = dict.object_node(o_id) as i64;
+    let o_val = dict.object_id_to_node_u64(o_id as u64) as i64;
     let mut row = ctx.slots.empty_row();
     for (term, val) in [(&t.0, s_val), (&t.1, p_val), (&t.2, o_val)] {
         if let SlotTerm::Var(i) = term {
@@ -1682,7 +1694,7 @@ pub(crate) fn quad_scan_rows<'q>(
     }
     Some(Box::new(scan.filter_map(move |(g, triple)| {
         let mut row = triple_row(ctx, &t, triple)?;
-        row[gslot] = Some(Val::Id(dict.subject_node(g) as i64));
+        row[gslot] = Some(Val::Id(dict.subject_id_to_node_u64(g as u64) as i64));
         Some(row)
     })))
 }
@@ -1899,6 +1911,12 @@ pub(crate) fn routed_scan_bytes(index: &GraphIndex, pattern: Pattern) -> u64 {
             Some(id) => tiles.routed_bytes(id),
             None => tiles.total_bytes(),
         });
+    }
+    if pattern.0.is_some() {
+        if let Some(so) = index.shape_order() {
+            let tiles = so.root().n_tiles + so.root().n_escape;
+            best = best.min(so.data_len() / tiles.max(1));
+        }
     }
     best
 }
@@ -2149,6 +2167,13 @@ fn selectivity_plan_seeded(
 /// tests non-emptiness (still benefiting from the lazy per-pattern scan). Used
 /// by `ASK`.
 pub(crate) fn bgp_exists(ctx: &Ctx, index: &GraphIndex, patterns: &[TriplePattern]) -> bool {
+    if let Some(idx64) = ctx.rete.index64() {
+        if std::ptr::eq(index, ctx.rete.default_index()) {
+            return crate::id64::eval_bgp64_iter(ctx, idx64, patterns)
+                .next()
+                .is_some();
+        }
+    }
     let dict = ctx.rete.dictionary();
     let Some(lowered) = lower(patterns, ctx) else {
         return false;
@@ -2239,10 +2264,19 @@ impl<'q> BgpSolutions<'q> {
         order: &[usize],
         est: &[f64],
     ) -> Self {
-        // The seed and every other large pattern on its subject: one merge.
-        let mut star = star_members(ctx, index, lowered, order, est);
+        // The seed and every other large pattern on its subject: one merge
+        // (or one shape-columnar star scan on a `0x09` shape file).
+        let sstar = shape_star_of(index, lowered, order);
+        let (mut star, star_joined) = if sstar.len() >= 2 {
+            let j = shape_star_stream(ctx, index, lowered, &sstar);
+            (sstar, j)
+        } else {
+            let s = star_members(ctx, index, lowered, order, est);
+            let j = star_stream(ctx, index, lowered, &s, None);
+            (s, j)
+        };
         let (mut stream, mut bound): (Box<dyn Iterator<Item = Row> + 'q>, Vec<usize>) =
-            match star_stream(ctx, index, lowered, &star, None) {
+            match star_joined {
                 Some((m, slots)) => (m, slots),
                 None => {
                     let t = lowered[order[0]];
@@ -2325,6 +2359,11 @@ impl<'q> BgpSolutions<'q> {
     }
 
     pub(crate) fn new(ctx: &'q Ctx<'q>, index: &'q GraphIndex, patterns: &[TriplePattern]) -> Self {
+        if let Some(idx64) = ctx.rete.index64() {
+            if std::ptr::eq(index, ctx.rete.default_index()) {
+                return Self::passthrough(crate::id64::eval_bgp64_iter(ctx, idx64, patterns));
+            }
+        }
         // An empty BGP has exactly one (empty) solution.
         if patterns.is_empty() {
             return BgpSolutions {
@@ -2346,6 +2385,17 @@ impl<'q> BgpSolutions<'q> {
         // Join all but the *last* (least selective) pattern eagerly into the
         // prefix; a single pattern leaves the seed row as the prefix.
         let (order, scan_est, prefix_rows) = plan_order_rows(ctx, index, &lowered);
+        // On a `0x09` shape file, a multi-predicate subject star that covers
+        // the whole BGP streams directly from `ShapeOrder::star` with zero
+        // hash-table build and early-stop under `LIMIT`.
+        if order.len() >= 2 {
+            let sstar = shape_star_of(index, &lowered, &order);
+            if sstar.len() == order.len() {
+                if let Some((stream, _)) = shape_star_stream(ctx, index, &lowered, &sstar) {
+                    return Self::passthrough(stream);
+                }
+            }
+        }
         // Even the most selective pattern is big: materializing it as the
         // prefix would hold every one of its rows. Stream the whole join.
         if order.len() >= 2
@@ -2877,6 +2927,357 @@ impl Iterator for StarMerge<'_> {
     }
 }
 
+// --- 0x09 shape-columnar subject star join ------------------------------------
+//
+// When the active graph carries a `0x09` `ShapeOrder` (`F_SHAPES`), subjects are
+// grouped by exact predicate set (`Shape`) and their object columns are stored
+// side by side. A multi-predicate star `?s <p1> ?o1 ; <p2> ?o2 ...` led by an
+// unbound-object pattern therefore needs neither `PSO` sort-merge nor per-row
+// index probes: `ShapeOrder::star` visits ONLY the shapes containing every
+// queried predicate (plus any escaped oversize subjects) and reads only their
+// `S` and requested predicate columns, already co-aligned row-for-row.
+
+/// Candidate indices in `cands` forming a `0x09` shape-columnar subject star led
+/// by `cands[0]`. Requires `index.shape_order().is_some()` and `cands[0]` to be
+/// `(Var(v), Pred(_), Var(_))` (so we never replace a selective constant-object
+/// `POS` seed with a broad shape scan); includes every later `(Var(v), Pred(_),
+/// Var(_) | Node(_))` candidate on the same subject variable `v`. Returns empty
+/// when fewer than two patterns qualify.
+fn shape_star_of(
+    index: &GraphIndex,
+    lowered: &[(SlotTerm, SlotTerm, SlotTerm)],
+    cands: &[usize],
+) -> Vec<usize> {
+    if index.shape_order().is_none() {
+        return Vec::new();
+    }
+    let Some(&first) = cands.first() else {
+        return Vec::new();
+    };
+    let (SlotTerm::Var(v), SlotTerm::Pred(_), SlotTerm::Var(_)) = lowered[first] else {
+        return Vec::new();
+    };
+    let mut members = vec![first];
+    for &i in &cands[1..] {
+        if matches!(
+            lowered[i],
+            (SlotTerm::Var(x), SlotTerm::Pred(_), SlotTerm::Var(_) | SlotTerm::Node(_)) if x == v
+        ) {
+            members.push(i);
+        }
+    }
+    if members.len() < 2 {
+        return Vec::new();
+    }
+    members
+}
+
+struct ShapeStarArm {
+    pat: (SlotTerm, SlotTerm, SlotTerm),
+    pred: u32,
+    col: usize,
+    want_obj: Option<u32>,
+}
+
+/// Stream the joined rows of a `0x09` shape-columnar subject star (`members`
+/// from [`shape_star_of`]), lazily batching column reads up to 4 MiB.
+#[allow(clippy::type_complexity)]
+fn shape_star_stream<'q>(
+    ctx: &'q Ctx<'q>,
+    index: &'q GraphIndex,
+    lowered: &[(SlotTerm, SlotTerm, SlotTerm)],
+    members: &[usize],
+) -> Option<(Box<dyn Iterator<Item = Row> + 'q>, Vec<usize>)> {
+    if members.len() < 2 {
+        return None;
+    }
+    let so = index.shape_order()?;
+    let dict = ctx.rete.dictionary();
+    let mut slots: Vec<usize> = Vec::new();
+    for &m in members {
+        for s in pattern_slots(&lowered[m]) {
+            if !slots.contains(&s) {
+                slots.push(s);
+            }
+        }
+    }
+    let mut preds: Vec<u32> = Vec::with_capacity(members.len());
+    let mut raw_arms: Vec<((SlotTerm, SlotTerm, SlotTerm), u32, Option<u32>)> =
+        Vec::with_capacity(members.len());
+    for &m in members {
+        let t = lowered[m];
+        let SlotTerm::Pred(p) = t.1 else {
+            return None;
+        };
+        let want_obj = match t.2 {
+            SlotTerm::Var(_) => None,
+            SlotTerm::Node(n) => match dict.node_as_object_id_u64(n) {
+                Some(oid64) => match u32::try_from(oid64) {
+                    Ok(oid) => Some(oid),
+                    Err(_) => return None,
+                },
+                // Constant node never appears in object role -> star is empty.
+                None => return Some((Box::new(std::iter::empty()), slots)),
+            },
+            SlotTerm::Pred(_) => return None,
+        };
+        preds.push(p);
+        raw_arms.push((t, p, want_obj));
+    }
+    preds.sort_unstable();
+    preds.dedup();
+    let arms: Vec<ShapeStarArm> = raw_arms
+        .into_iter()
+        .map(|(pat, pred, want_obj)| ShapeStarArm {
+            pat,
+            pred,
+            col: preds.binary_search(&pred).expect("deduped pred present"),
+            want_obj,
+        })
+        .collect();
+    let scan = match so.star(&preds, 4 << 20) {
+        Ok(s) => s,
+        Err(_) => {
+            index.mark_load_failed();
+            return Some((Box::new(std::iter::empty()), slots));
+        }
+    };
+    let n = arms.len();
+    Some((
+        Box::new(ShapeStar {
+            ctx,
+            index,
+            arms,
+            scan,
+            part: None,
+            part_i: 0,
+            esc_cur: None,
+            esc_queue: std::collections::VecDeque::new(),
+            runs: vec![Vec::new(); n],
+            at: vec![0; n],
+            live: false,
+            done: false,
+        }),
+        slots,
+    ))
+}
+
+struct ShapeStar<'q> {
+    ctx: &'q Ctx<'q>,
+    index: &'q GraphIndex,
+    arms: Vec<ShapeStarArm>,
+    scan: crate::v06::shape::StarScan<'q, 'static, dyn crate::reader::RangeReader + Send + Sync>,
+    part: Option<crate::v06::shape::Part>,
+    part_i: usize,
+    esc_cur: Option<(u32, Vec<(u32, u32)>)>,
+    esc_queue: std::collections::VecDeque<(u32, Vec<(u32, u32)>)>,
+    runs: Vec<Vec<Row>>,
+    at: Vec<usize>,
+    live: bool,
+    done: bool,
+}
+
+impl ShapeStar<'_> {
+    fn load_part_subject(
+        ctx: &Ctx<'_>,
+        index: &GraphIndex,
+        arms: &[ShapeStarArm],
+        runs: &mut [Vec<Row>],
+        at: &mut [usize],
+        part: &crate::v06::shape::Part,
+        si: usize,
+    ) -> Result<bool, ()> {
+        let s_id = part.subjects()[si];
+        for (arm, run) in arms.iter().zip(runs.iter_mut()) {
+            let objs = match part.objects(arm.col, si) {
+                Ok(o) => o,
+                Err(_) => {
+                    index.mark_load_failed();
+                    return Err(());
+                }
+            };
+            run.clear();
+            if let Some(want_o) = arm.want_obj {
+                if objs.binary_search(&want_o).is_ok() {
+                    if let Some(r) = triple_row(ctx, &arm.pat, (s_id, arm.pred, want_o)) {
+                        run.push(r);
+                    }
+                }
+            } else {
+                for &o_id in objs {
+                    if let Some(r) = triple_row(ctx, &arm.pat, (s_id, arm.pred, o_id)) {
+                        run.push(r);
+                    }
+                }
+            }
+            if run.is_empty() {
+                return Ok(false);
+            }
+        }
+        at.fill(0);
+        Ok(true)
+    }
+
+    fn load_escape_subject(
+        ctx: &Ctx<'_>,
+        arms: &[ShapeStarArm],
+        runs: &mut [Vec<Row>],
+        at: &mut [usize],
+        s_id: u32,
+        po: &[(u32, u32)],
+    ) -> bool {
+        for (arm, run) in arms.iter().zip(runs.iter_mut()) {
+            run.clear();
+            let lo = po.partition_point(|&(p, _)| p < arm.pred);
+            let hi = po.partition_point(|&(p, _)| p <= arm.pred);
+            for &(p_id, o_id) in &po[lo..hi] {
+                if arm.want_obj.is_some_and(|w| w != o_id) {
+                    continue;
+                }
+                if let Some(r) = triple_row(ctx, &arm.pat, (s_id, p_id, o_id)) {
+                    run.push(r);
+                }
+            }
+            if run.is_empty() {
+                return false;
+            }
+        }
+        at.fill(0);
+        true
+    }
+
+    fn advance(&mut self) -> Option<()> {
+        loop {
+            if crate::guard::check() {
+                self.done = true;
+                return None;
+            }
+            if let Some(ref part) = self.part {
+                while self.part_i < part.subjects().len() {
+                    let si = self.part_i;
+                    self.part_i += 1;
+                    match Self::load_part_subject(
+                        self.ctx,
+                        self.index,
+                        &self.arms,
+                        &mut self.runs,
+                        &mut self.at,
+                        part,
+                        si,
+                    ) {
+                        Ok(true) => {
+                            self.live = true;
+                            return Some(());
+                        }
+                        Ok(false) => {}
+                        Err(()) => {
+                            self.part = None;
+                            self.done = true;
+                            return None;
+                        }
+                    }
+                }
+                self.part = None;
+            }
+            if let Some((s_id, po)) = self.esc_queue.pop_front() {
+                if Self::load_escape_subject(
+                    self.ctx,
+                    &self.arms,
+                    &mut self.runs,
+                    &mut self.at,
+                    s_id,
+                    &po,
+                ) {
+                    self.live = true;
+                    return Some(());
+                }
+                continue;
+            }
+            if self.done {
+                return None;
+            }
+            match self.scan.next() {
+                Some(Ok(crate::v06::shape::StarItem::Part(p))) => {
+                    if let Some(prev) = self.esc_cur.take() {
+                        self.esc_queue.push_back(prev);
+                    }
+                    self.part = Some(p);
+                    self.part_i = 0;
+                }
+                Some(Ok(crate::v06::shape::StarItem::Escape(rows))) => {
+                    for (s, p, o) in rows {
+                        match &mut self.esc_cur {
+                            Some((cur_s, vec)) if *cur_s == s => vec.push((p, o)),
+                            Some(_) => {
+                                let prev = self.esc_cur.replace((s, vec![(p, o)])).unwrap();
+                                self.esc_queue.push_back(prev);
+                            }
+                            None => self.esc_cur = Some((s, vec![(p, o)])),
+                        }
+                    }
+                }
+                Some(Err(_)) => {
+                    self.index.mark_load_failed();
+                    self.done = true;
+                    self.esc_cur = None;
+                    self.esc_queue.clear();
+                    return None;
+                }
+                None => {
+                    self.done = true;
+                    if let Some(last) = self.esc_cur.take() {
+                        self.esc_queue.push_back(last);
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Iterator for ShapeStar<'_> {
+    type Item = Row;
+
+    fn next(&mut self) -> Option<Row> {
+        loop {
+            if !self.live {
+                self.advance()?;
+            }
+            let mut row = self.runs[0][self.at[0]].clone();
+            let mut ok = true;
+            'sides: for (run, &i) in self.runs.iter().zip(&self.at).skip(1) {
+                for (slot, val) in run[i].iter().enumerate() {
+                    if let Some(val) = val {
+                        match &row[slot] {
+                            Some(existing) if existing != val => {
+                                ok = false;
+                                break 'sides;
+                            }
+                            Some(_) => {}
+                            None => row[slot] = Some(val.clone()),
+                        }
+                    }
+                }
+            }
+            let mut k = self.at.len();
+            loop {
+                if k == 0 {
+                    self.live = false;
+                    break;
+                }
+                k -= 1;
+                self.at[k] += 1;
+                if self.at[k] < self.runs[k].len() {
+                    break;
+                }
+                self.at[k] = 0;
+            }
+            if ok {
+                return Some(row);
+            }
+        }
+    }
+}
+
 // --- index-nested-loop probing ------------------------------------------------
 //
 // Under a small, known demand (LIMIT/ASK — see `Ctx::limit_hint`), scanning
@@ -2893,11 +3294,17 @@ impl Iterator for StarMerge<'_> {
 fn probe_subject(ctx: &Ctx, t: &SlotTerm, base: &Row) -> Option<Option<u32>> {
     let dict = ctx.rete.dictionary();
     match t {
-        SlotTerm::Node(n) => dict.node_as_subject_id(*n).map(Some),
+        SlotTerm::Node(n) => dict
+            .node_as_subject_id_u64(*n)
+            .and_then(|s| u32::try_from(s).ok())
+            .map(Some),
         SlotTerm::Pred(_) => None,
         SlotTerm::Var(i) => match &base[*i] {
             None => Some(None),
-            Some(Val::Id(v)) if *v >= 0 => dict.node_as_subject_id(*v as u32).map(Some),
+            Some(Val::Id(v)) if *v >= 0 => dict
+                .node_as_subject_id_u64(*v as u64)
+                .and_then(|s| u32::try_from(s).ok())
+                .map(Some),
             // A predicate-tagged or computed value can never be a subject.
             Some(_) => None,
         },
@@ -2908,11 +3315,17 @@ fn probe_subject(ctx: &Ctx, t: &SlotTerm, base: &Row) -> Option<Option<u32>> {
 fn probe_object(ctx: &Ctx, t: &SlotTerm, base: &Row) -> Option<Option<u32>> {
     let dict = ctx.rete.dictionary();
     match t {
-        SlotTerm::Node(n) => dict.node_as_object_id(*n).map(Some),
+        SlotTerm::Node(n) => dict
+            .node_as_object_id_u64(*n)
+            .and_then(|o| u32::try_from(o).ok())
+            .map(Some),
         SlotTerm::Pred(_) => None,
         SlotTerm::Var(i) => match &base[*i] {
             None => Some(None),
-            Some(Val::Id(v)) if *v >= 0 => dict.node_as_object_id(*v as u32).map(Some),
+            Some(Val::Id(v)) if *v >= 0 => dict
+                .node_as_object_id_u64(*v as u64)
+                .and_then(|o| u32::try_from(o).ok())
+                .map(Some),
             Some(_) => None,
         },
     }
@@ -2920,18 +3333,15 @@ fn probe_object(ctx: &Ctx, t: &SlotTerm, base: &Row) -> Option<Option<u32>> {
 
 /// Index-scan constant for a predicate position (see [`probe_subject`]).
 fn probe_predicate(ctx: &Ctx, t: &SlotTerm, base: &Row) -> Option<Option<u32>> {
-    let dict = ctx.rete.dictionary();
     match t {
         SlotTerm::Pred(p) => Some(Some(*p)),
         SlotTerm::Node(_) => None,
         SlotTerm::Var(i) => match &base[*i] {
             None => Some(None),
-            Some(Val::Id(v)) if *v < 0 => Some(Some((-v - 1) as u32)),
-            // Canonicalized to a node id — the term may still be a predicate.
             Some(Val::Id(v)) => ctx
                 .resolver
-                .term(*v)
-                .and_then(|t| dict.predicate_id(&t))
+                .predicate_id_of_tag(*v)
+                .and_then(|p| u32::try_from(p).ok())
                 .map(Some),
             Some(Val::Str(_)) => None,
         },
@@ -2960,9 +3370,9 @@ fn probe_rows<'q>(
     Box::new(
         canon_ahead(ctx, &t, index.scan_iter((sid, pid, oid))).filter_map(
             move |(s_id, p_id, o_id)| {
-                let s_val = dict.subject_node(s_id) as i64;
+                let s_val = dict.subject_id_to_node_u64(s_id as u64) as i64;
                 let p_val = pred_val(ctx, &t.1, p_id);
-                let o_val = dict.object_node(o_id) as i64;
+                let o_val = dict.object_id_to_node_u64(o_id as u64) as i64;
                 let mut row = base.clone();
                 for (term, val) in [(&t.0, s_val), (&t.1, p_val), (&t.2, o_val)] {
                     if let SlotTerm::Var(i) = term {
@@ -3170,7 +3580,10 @@ fn hash_join(
 // the dictionary), which empties the whole BGP. Inner `None` = "wildcard".
 fn const_subject(t: &SlotTerm, d: &crate::Dictionary) -> Option<Option<u32>> {
     match t {
-        SlotTerm::Node(n) => d.node_as_subject_id(*n).map(Some),
+        SlotTerm::Node(n) => d
+            .node_as_subject_id_u64(*n)
+            .and_then(|s| u32::try_from(s).ok())
+            .map(Some),
         SlotTerm::Pred(_) => None, // a predicate term can't be a subject
         SlotTerm::Var(_) => Some(None),
     }
@@ -3178,7 +3591,10 @@ fn const_subject(t: &SlotTerm, d: &crate::Dictionary) -> Option<Option<u32>> {
 
 fn const_object(t: &SlotTerm, d: &crate::Dictionary) -> Option<Option<u32>> {
     match t {
-        SlotTerm::Node(n) => d.node_as_object_id(*n).map(Some),
+        SlotTerm::Node(n) => d
+            .node_as_object_id_u64(*n)
+            .and_then(|o| u32::try_from(o).ok())
+            .map(Some),
         SlotTerm::Pred(_) => None,
         SlotTerm::Var(_) => Some(None),
     }
@@ -3555,7 +3971,7 @@ mod tests {
         let mut checked = 0;
         for perm in fi.perms().iter() {
             let si = perm.section_index();
-            for a in (0..dict.term_count() + 2).step_by(97) {
+            for a in (0..dict.term_count() as u32 + 2).step_by(97) {
                 assert_eq!(
                     fi.tile_span(si, Some(a)),
                     li.tile_span(si, Some(a)),

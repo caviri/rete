@@ -513,6 +513,81 @@ impl Num {
         }
     }
 
+    pub(crate) fn from_int(m: i128) -> Num {
+        let f = m as f64;
+        Num {
+            kind: NumKind::Integer,
+            f,
+            f32v: f as f32,
+            exact: Some((m, 0)),
+            rounded: None,
+        }
+    }
+
+    pub(crate) fn from_decimal(m: i128, scale: u8) -> Num {
+        let s = u32::from(scale);
+        let f = decimal_to_f64(m, scale);
+        Num {
+            kind: NumKind::Decimal,
+            f,
+            f32v: f as f32,
+            exact: Some((m, s)),
+            rounded: None,
+        }
+    }
+
+    pub(crate) fn from_float32(v: f32) -> Num {
+        let f = f64::from(v);
+        Num {
+            kind: NumKind::Float,
+            f,
+            f32v: v,
+            exact: None,
+            rounded: None,
+        }
+    }
+
+    pub(crate) fn from_float64(v: f64) -> Num {
+        Self::double(v)
+    }
+
+    /// Extract lossless physical representation components for [`crate::typed_values`]:
+    /// `0` = int (`exact`), `1` = decimal (`exact`), `2` = float32, `3` = float64.
+    pub(crate) fn physical_parts(&self) -> Option<(u8, i128, u8, f64, f32)> {
+        match self.kind {
+            NumKind::Integer => {
+                let (m, _) = self.exact?;
+                Some((0, m, 0, self.f, self.f32v))
+            }
+            NumKind::Decimal => {
+                let (m, s) = self.exact?;
+                if s > 38 {
+                    return None;
+                }
+                Some((1, m, s as u8, self.f, self.f32v))
+            }
+            NumKind::Float => {
+                if self.f.is_infinite() != self.f32v.is_infinite() {
+                    return None;
+                }
+                Some((2, 0, 0, f64::from(self.f32v), self.f32v))
+            }
+            NumKind::Double => Some((3, 0, 0, self.f, self.f32v)),
+        }
+    }
+
+    pub(crate) fn is_float32(&self) -> bool {
+        self.kind == NumKind::Float
+    }
+
+    pub(crate) fn double_val(&self) -> f64 {
+        self.as_double()
+    }
+
+    pub(crate) fn float_val(&self) -> f32 {
+        self.as_float()
+    }
+
     /// The value as an arithmetic [`Number`] of its own type, or `None` for an
     /// integer beyond an `i128`.
     pub(crate) fn number(&self) -> Option<Number> {
@@ -607,7 +682,7 @@ impl Num {
 
     /// XPath numeric comparison with type promotion (integer ⊂ decimal ⊂
     /// float ⊂ double); `None` when a NaN makes the pair unordered.
-    fn cmp(&self, other: &Num) -> Option<Ordering> {
+    pub(crate) fn cmp(&self, other: &Num) -> Option<Ordering> {
         use NumKind::*;
         match (self.kind, other.kind) {
             (Double, _) | (_, Double) => self.as_double().partial_cmp(&other.as_double()),
@@ -621,7 +696,7 @@ impl Num {
 
     /// The ORDER BY order: by value as a double (`-0` = `0`), a NaN after
     /// every number. Total, unlike [`Num::cmp`].
-    fn order(&self, other: &Num) -> Ordering {
+    pub(crate) fn order(&self, other: &Num) -> Ordering {
         // Two integers / decimals order by their exact values (two integers
         // above 2^53 one apart are not a tie).
         if let (Some(x), Some(y)) = (self.exact, other.exact) {
@@ -662,6 +737,25 @@ fn exact_vs_double(e: (i128, u32), d: f64) -> Ordering {
     } else {
         Ordering::Less
     }
+}
+
+/// Exact IEEE-754 `f64` value of `m / 10^scale` (`scale <= 38`), matching
+/// `str::parse::<f64>()` bit-for-bit.
+fn decimal_to_f64(m: i128, scale: u8) -> f64 {
+    use super::num::P10;
+    if m == 0 {
+        return 0.0;
+    }
+    if scale == 0 && m.unsigned_abs() < (1u128 << 53) {
+        return m as f64;
+    }
+    // Clinger (1990): when |m| < 2^53 and 10^scale <= 10^22, both operands are
+    // exact in IEEE-754 f64 so hardware `fdiv` rounds once to nearest-even.
+    if scale <= 22 && m.unsigned_abs() < (1u128 << 53) {
+        return (m as f64) / (P10[scale as usize] as f64);
+    }
+    let s = super::num::Number::Dec(m, u32::from(scale)).lexical();
+    s.parse::<f64>().unwrap_or(m as f64)
 }
 
 /// Compare `m1 / 10^s1` with `m2 / 10^s2` exactly, for scales up to 38; `None`
@@ -747,6 +841,33 @@ pub(crate) struct Temporal {
 }
 
 impl Temporal {
+    pub(crate) fn from_epoch_micros(is_date: bool, micros: i64, zoned: bool) -> Temporal {
+        Temporal {
+            kind: if is_date {
+                TKind::Date
+            } else {
+                TKind::DateTime
+            },
+            value: i128::from(micros) * 1_000_000_000_000,
+            zoned,
+        }
+    }
+
+    /// If this temporal value is an `xsd:date` or `xsd:dateTime`/`xsd:dateTimeStamp`
+    /// with microsecond-exact resolution fitting in `i64`, return `(is_date, micros, zoned)`.
+    pub(crate) fn epoch_micros_parts(&self) -> Option<(bool, i64, bool)> {
+        let is_date = match self.kind {
+            TKind::Date => true,
+            TKind::DateTime => false,
+            _ => return None,
+        };
+        if self.value % 1_000_000_000_000 != 0 {
+            return None;
+        }
+        let micros = i64::try_from(self.value / 1_000_000_000_000).ok()?;
+        Some((is_date, micros, self.zoned))
+    }
+
     fn parse(lex: &str, kind: TKind) -> Option<Temporal> {
         let (rest, tz) = split_timezone(lex)?;
         // XSD's reference values for the partial types: a leap year (1972) so
@@ -798,7 +919,7 @@ impl Temporal {
     /// `open-world/date-2` requires of `"2006-08-23Z"^^xsd:date !=
     /// "2006-08-23"^^xsd:date` (Oxigraph answers false). Further apart they
     /// are certainly unequal.
-    fn equals(&self, other: &Temporal) -> Option<bool> {
+    pub(crate) fn equals(&self, other: &Temporal) -> Option<bool> {
         if self.kind != other.kind {
             return Some(false);
         }
@@ -811,7 +932,7 @@ impl Temporal {
 
     /// The XSD partial order: a zoned and an unzoned value are ordered only
     /// when they are more than 14 hours apart.
-    fn partial_cmp(&self, other: &Temporal) -> Option<Ordering> {
+    pub(crate) fn partial_cmp(&self, other: &Temporal) -> Option<Ordering> {
         if self.kind != other.kind {
             return None;
         }
@@ -828,13 +949,13 @@ impl Temporal {
     /// The ORDER BY order: by kind, then on the time line (an unzoned value
     /// read as UTC), then unzoned first. Total, and it agrees with
     /// [`Temporal::partial_cmp`] wherever that is determinate.
-    fn order(&self, other: &Temporal) -> Ordering {
+    pub(crate) fn order(&self, other: &Temporal) -> Ordering {
         (self.kind as u8, self.value, self.zoned).cmp(&(other.kind as u8, other.value, other.zoned))
     }
 }
 
 /// Split a trailing `Z` / `±hh:mm` timezone off (minutes east of UTC).
-fn split_timezone(lex: &str) -> Option<(&str, Option<i32>)> {
+pub(crate) fn split_timezone(lex: &str) -> Option<(&str, Option<i32>)> {
     if let Some(rest) = lex.strip_suffix('Z') {
         return Some((rest, Some(0)));
     }

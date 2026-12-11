@@ -433,3 +433,147 @@ fn the_card_counts_stored_files_as_base64() {
         );
     }
 }
+
+#[test]
+fn blobs_dir_ingests_files_rejects_traversal_and_streams_via_rete_blob() {
+    let dir = tempfile::tempdir().unwrap();
+    let assets = dir.path().join("assets");
+    std::fs::create_dir_all(assets.join("sub")).unwrap();
+
+    // Multi-chunk (> 256 KiB) JPEG + duplicate copy + small PNG.
+    let big_jpg = payload(&[0xFF, 0xD8, 0xFF, 0xE0], 310_000, 7);
+    let tiny_png = payload(b"\x89PNG\r\n\x1a\n", 128, 3);
+    std::fs::write(assets.join("photo.jpg"), &big_jpg).unwrap();
+    std::fs::write(assets.join("sub").join("dup.jpg"), &big_jpg).unwrap();
+    std::fs::write(assets.join("icon.png"), &tiny_png).unwrap();
+    std::fs::write(dir.path().join("secret.bin"), b"top-secret").unwrap();
+
+    let file_dt = rete_core::blob::FILE_DT;
+    let nt = format!(
+        "<http://ex/p1> <http://ex/asset> \"photo.jpg\"^^<{file_dt}> .\n\
+         <http://ex/p2> <http://ex/asset> \"sub/dup.jpg\"^^<{file_dt}> .\n\
+         <http://ex/p3> <http://ex/asset> \"icon.png\"^^<{file_dt}> .\n"
+    );
+    let nt_path = dir.path().join("assets.nt");
+    std::fs::write(&nt_path, &nt).unwrap();
+
+    // Build both in-RAM and with `--memory-budget-mb 64`: byte-identical!
+    let ram_out = dir.path().join("ram.rete");
+    let ext_out = dir.path().join("ext.rete");
+    let tmp = dir.path().join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+
+    let o_ram = rete()
+        .arg("build")
+        .arg(&nt_path)
+        .arg("-o")
+        .arg(&ram_out)
+        .arg("--no-pyramid")
+        .arg("--blobs-dir")
+        .arg(&assets)
+        .output()
+        .unwrap();
+    assert!(o_ram.status.success(), "{}", stderr(&o_ram));
+
+    let o_ext = rete()
+        .arg("build")
+        .arg(&nt_path)
+        .arg("-o")
+        .arg(&ext_out)
+        .args(["--memory-budget-mb", "64", "--tmp-dir"])
+        .arg(&tmp)
+        .arg("--blobs-dir")
+        .arg(&assets)
+        .output()
+        .unwrap();
+    assert!(o_ext.status.success(), "{}", stderr(&o_ext));
+    assert!(
+        plain(&std::fs::read(&ram_out).unwrap()) == plain(&std::fs::read(&ext_out).unwrap()),
+        "in-RAM and external --blobs-dir must write identical sections"
+    );
+
+    // Path traversal (`../secret.bin`) MUST be refused cleanly!
+    let bad_nt = dir.path().join("bad.nt");
+    std::fs::write(
+        &bad_nt,
+        format!("<http://ex/evil> <http://ex/asset> \"../secret.bin\"^^<{file_dt}> .\n"),
+    )
+    .unwrap();
+    let bad_out = dir.path().join("bad.rete");
+    let o_bad = rete()
+        .arg("build")
+        .arg(&bad_nt)
+        .arg("-o")
+        .arg(&bad_out)
+        .arg("--no-pyramid")
+        .arg("--blobs-dir")
+        .arg(&assets)
+        .output()
+        .unwrap();
+    assert!(!o_bad.status.success(), "path traversal must fail");
+    assert!(
+        stderr(&o_bad).contains("path traversal") || stderr(&o_bad).contains("blobs-dir"),
+        "{}",
+        stderr(&o_bad)
+    );
+    assert!(!bad_out.exists());
+
+    // `rete blob <file> --list` lists the 2 deduplicated stored blobs.
+    let list_out = rete()
+        .arg("blob")
+        .arg(&ram_out)
+        .arg("--list")
+        .output()
+        .unwrap();
+    assert!(list_out.status.success(), "{}", stderr(&list_out));
+    let list_text = String::from_utf8(list_out.stdout).unwrap();
+    let lines: Vec<&str> = list_text.lines().collect();
+    assert_eq!(lines.len(), 2, "expected 2 deduplicated blobs: {list_text}");
+    let first_cols: Vec<&str> = lines[0].split('\t').collect();
+    let jpg_hash_prefix = &first_cols[0][..10];
+    let jpg_blob_ref = first_cols[3];
+    assert_eq!(first_cols[1], big_jpg.len().to_string());
+    assert_eq!(first_cols[2], "image/jpeg");
+
+    // Extract full blob by hash prefix via `rete blob <file> <hash-prefix> -o ...`.
+    let extracted_full = dir.path().join("full.jpg");
+    let o_full = rete()
+        .arg("blob")
+        .arg(&ram_out)
+        .arg(jpg_hash_prefix)
+        .arg("-o")
+        .arg(&extracted_full)
+        .output()
+        .unwrap();
+    assert!(o_full.status.success(), "{}", stderr(&o_full));
+    assert_eq!(std::fs::read(&extracted_full).unwrap(), big_jpg);
+
+    // Stream a sub-slice across the 256 KiB chunk boundary over an HTTP `Range` URL!
+    let url = common::serve(std::fs::read(&ram_out).unwrap(), common::RangeMode::Honor);
+    let slice_path = dir.path().join("slice.bin");
+    let (off, len) = (260_000usize, 8_192usize);
+    let o_slice = rete()
+        .args([
+            "blob",
+            &url,
+            jpg_blob_ref,
+            "--offset",
+            &off.to_string(),
+            "--length",
+            &len.to_string(),
+            "-o",
+        ])
+        .arg(&slice_path)
+        .output()
+        .unwrap();
+    assert!(o_slice.status.success(), "{}", stderr(&o_slice));
+    assert_eq!(
+        std::fs::read(&slice_path).unwrap(),
+        &big_jpg[off..off + len]
+    );
+    assert!(
+        stderr(&o_slice).contains("range request(s)"),
+        "{}",
+        stderr(&o_slice)
+    );
+}

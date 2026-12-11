@@ -33,7 +33,7 @@
 //! required; wasm is single-threaded, where the lock is simply uncontended.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
 /// One flat key space over both consumers: the high byte is the section /
@@ -91,6 +91,9 @@ pub struct CacheEntry {
     /// A quad tile's segment index (see [`segments`](CacheEntry::segments));
     /// `None` inside when the tile is malformed.
     segs: OnceLock<Option<Arc<[TileSeg]>>>,
+    /// Set on the first bound-leading probe of this tile; a second probe builds
+    /// and caches `dir` instead of walking `a`-group headers again.
+    probed: AtomicBool,
 }
 
 /// One segment of a graph-leading quad tile: `(graph id, first a, offset of
@@ -122,6 +125,20 @@ impl CacheEntry {
             return &[];
         }
         &self.runs.get_or_init(|| Arc::from(compute(&self.body)))[..]
+    }
+
+    /// This tile's cached a-group directory, if already built.
+    #[inline]
+    pub fn group_dir_if_built(&self) -> Option<&crate::triples::GroupDirectory> {
+        self.dir.get()
+    }
+
+    /// Claim the one-shot fast probe slot for this tile (`true` on the first
+    /// bound-leading probe, `false` thereafter so repeated probes build and
+    /// cache [`group_dir`](Self::group_dir)).
+    #[inline]
+    pub fn take_first_probe(&self) -> bool {
+        !self.probed.swap(true, Ordering::Relaxed)
     }
 
     /// This tile's a-group directory, building it with `compute` on first call.
@@ -393,6 +410,7 @@ impl ChunkCache {
                 runs: OnceLock::new(),
                 dir: OnceLock::new(),
                 segs: OnceLock::new(),
+                probed: AtomicBool::new(false),
             });
             let charge = entry.charge();
             map.insert(

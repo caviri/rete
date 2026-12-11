@@ -277,7 +277,7 @@ pub(super) fn join<'q>(
     cond: Option<&'q FExpr>,
 ) -> Result<RowIter<'q>, Option<RowIter<'q>>> {
     let mut pats = Vec::new();
-    if !leaves(r, &mut pats) {
+    if ctx.rete.index64().is_some() || !leaves(r, &mut pats) {
         return Err(None);
     }
     // What evaluating `r` whole reads, and how many seeds may probe instead.

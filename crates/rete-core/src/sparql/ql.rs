@@ -273,6 +273,18 @@ fn plan_var_occurrences(plan: &Plan, c: &mut HashMap<String, usize>) {
                 *c.entry(v.clone()).or_insert(0) += 1;
             }
         }
+        Plan::VectorQuery(spec) => {
+            term(&spec.subject, c);
+            for v in spec.score.iter().chain(&spec.literal) {
+                *c.entry(v.clone()).or_insert(0) += 1;
+            }
+        }
+        Plan::SpatialQuery(spec) => {
+            term(&spec.subject, c);
+            for v in spec.geom_var.iter().chain(&spec.dist_var) {
+                *c.entry(v.clone()).or_insert(0) += 1;
+            }
+        }
     }
 }
 

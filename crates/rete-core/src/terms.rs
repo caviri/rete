@@ -45,6 +45,18 @@ pub type PredicateId = u32;
 /// [`Dictionary::object_node`]: crate::dictionary::Dictionary::object_node
 pub type ObjectId = u32;
 
+/// 64-bit unified node identifier covering `0 .. (S + Su + Oo)` without `u32` truncation.
+pub type NodeId64 = u64;
+
+/// 64-bit subject-role dictionary identifier (`1 ..= S + Su`).
+pub type SubjectId64 = u64;
+
+/// 64-bit predicate-role dictionary identifier (`1 ..= P`).
+pub type PredicateId64 = u64;
+
+/// 64-bit object-role dictionary identifier (`1 ..= S + Oo`).
+pub type ObjectId64 = u64;
+
 /// The textual form of an RDF term as stored in the dictionary and emitted in
 /// N-Triples: an IRI (`<…>`), a blank node (`_:…`), or a literal (`"…"`,
 /// optionally with an `@lang` or `^^<datatype>` suffix). An alias for `str`;

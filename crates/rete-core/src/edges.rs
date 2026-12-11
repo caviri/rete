@@ -46,6 +46,8 @@
 //! stops the read by marking it ([`crate::guard`]) rather than by unwinding, and
 //! a `timeout` needs [`crate::guard::set_clock`].
 
+use crate::csr_section::CsrScalar;
+pub use crate::csr_section::{for_each_csr_page, PagedCsr};
 use crate::dictionary::{Dictionary, LiteralObjects};
 use crate::file::Rete;
 use crate::guard::{self, BudgetExceeded, QueryLimits};
@@ -892,24 +894,311 @@ pub struct Csr {
     pub rows_in_index_order: bool,
 }
 
-/// The graph of `spec` as a CSR, built from the index without a comparison sort.
-///
-/// The scan comes in source order (`Out`) or target order (`In`) from the
-/// permutation that stores it (SPO / PSO, OSP / POS): when it does, the row
-/// pointers are counted in one pass and the targets are copied in order. When
-/// it does not (several predicates, a union of graphs, a file without that
-/// permutation, a clustered section), the edges are placed by a counting sort,
-/// still linear. Predicates are not kept.
-pub fn csr(rete: &Rete, spec: &EdgeSpec, opts: CsrOpts) -> Result<Csr, EdgeError> {
+/// A graph in 64-bit compressed sparse row form: both `indptr` and `indices`
+/// are 64-bit unsigned integers, matching zero-copy `arrow::UInt64Array`
+/// construction in `icebug` (`GraphR`) and 64-bit GraphBLAS descriptors without
+/// allocating an intermediate `Vec<u32>`.
+#[derive(Debug, Clone, Default)]
+pub struct Csr64 {
+    /// The id space of the rows and `indices`.
+    pub ids: IdSpace,
+    /// Which way the rows point.
+    pub direction: Direction,
+    /// Row `i` is `indices[indptr[i]..indptr[i + 1]]`; `node_count + 1` entries.
+    pub indptr: Vec<u64>,
+    /// The other end of each edge as 64-bit unsigned integers, grouped by row.
+    pub indices: Vec<u64>,
+    /// `Dense` only (`Some(nodes)` where `nodes[dense id] = file node id`);
+    /// `None` for `IdSpace::Dictionary`.
+    pub nodes: Option<Vec<u32>>,
+    /// How many nodes (rows).
+    pub node_count: u32,
+    /// The requested predicates the file does not have.
+    pub missing_predicates: Vec<String>,
+    /// Did the index (or `CSR_DATA`) give the rows in order without scatter?
+    pub rows_in_index_order: bool,
+}
+
+struct RawCsr<I> {
+    indptr: Vec<u64>,
+    indices: Vec<I>,
+    nodes: Option<Vec<u32>>,
+    node_count: u32,
+    missing_predicates: Vec<String>,
+    rows_in_index_order: bool,
+}
+
+fn make_simple_in_place<I: CsrScalar>(indptr: &mut [u64], indices: &mut Vec<I>) {
+    let n = indptr.len().saturating_sub(1);
+    let mut w = 0usize;
+    let mut start = 0usize;
+    for i in 0..n {
+        let end = indptr[i + 1] as usize;
+        indices[start..end].sort_unstable();
+        let row_start = w;
+        let mut prev: Option<I> = None;
+        for r in start..end {
+            let v = indices[r];
+            if prev != Some(v) {
+                indices[w] = v;
+                w += 1;
+                prev = Some(v);
+            }
+        }
+        start = end;
+        indptr[i] = row_start as u64;
+    }
+    if !indptr.is_empty() {
+        indptr[n] = w as u64;
+    }
+    indices.truncate(w);
+}
+
+fn transpose_raw<I: CsrScalar>(
+    node_count: u32,
+    indptr: &[u64],
+    indices: &[I],
+) -> (Vec<u64>, Vec<I>) {
+    let n = node_count as usize;
+    let mut out_ptr = vec![0u64; n + 1];
+    for &c in indices {
+        out_ptr[c.to_usize() + 1] += 1;
+    }
+    for i in 0..n {
+        out_ptr[i + 1] += out_ptr[i];
+    }
+    let mut next: Vec<u64> = out_ptr[..n].to_vec();
+    let mut out_idx = vec![I::default(); indices.len()];
+    for r in 0..n {
+        let r_val = I::from_u32(r as u32);
+        for &c in &indices[indptr[r] as usize..indptr[r + 1] as usize] {
+            let ci = c.to_usize();
+            out_idx[next[ci] as usize] = r_val;
+            next[ci] += 1;
+        }
+    }
+    (out_ptr, out_idx)
+}
+
+fn is_row_ordered_scan(
+    index: &GraphIndex,
+    pattern: Pattern,
+    order: Order,
+) -> Option<IndexPermutation> {
+    let perm = permutation_for(index, pattern, order);
+    if !index.scan_is_ordered(perm, pattern) {
+        return None;
+    }
+    let matches_lead = match (order, pattern.1.is_some()) {
+        (Order::BySource, false) => perm == IndexPermutation::Spo,
+        (Order::BySource, true) => perm == IndexPermutation::Pso,
+        (Order::ByTarget, false) => perm == IndexPermutation::Osp,
+        (Order::ByTarget, true) => perm == IndexPermutation::Pos,
+        (Order::Any, _) => false,
+    };
+    matches_lead.then_some(perm)
+}
+
+fn build_csr_generic<I: CsrScalar>(
+    rete: &Rete,
+    spec: &EdgeSpec,
+    opts: CsrOpts,
+) -> Result<RawCsr<I>, EdgeError> {
     if spec.with_predicate {
         return Err(EdgeError::Unsupported("a CSR has no predicate column"));
     }
     limited(spec.limits, || {
+        // Fast path 1: when `P_CSR` is present and covers this default-graph all-predicate
+        // request, stream-fill `(indptr, indices)` directly from `CSR_DATA` pages with zero
+        // intermediate `(src, dst)` vectors and zero varint tile scans.
+        if spec.graph == GraphScope::Default && spec.predicates.is_empty() {
+            if let Some(pcsr) = rete.paged_csr() {
+                if opts.direction == Direction::Out || pcsr.has_reverse() {
+                    let mut raw = match opts.ids {
+                        IdSpace::Dense => {
+                            let (indptr, indices, nodes) =
+                                pcsr.fill_dense_in_scope::<I>(opts.direction)?;
+                            let node_count = nodes.len() as u32;
+                            RawCsr {
+                                indptr,
+                                indices,
+                                nodes: Some(nodes),
+                                node_count,
+                                missing_predicates: Vec::new(),
+                                rows_in_index_order: true,
+                            }
+                        }
+                        IdSpace::Dictionary => {
+                            let dict_nodes = rete.dictionary().node_count();
+                            let (indptr, indices) =
+                                pcsr.fill_dictionary_in_scope::<I>(opts.direction, dict_nodes)?;
+                            RawCsr {
+                                indptr,
+                                indices,
+                                nodes: None,
+                                node_count: dict_nodes,
+                                missing_predicates: Vec::new(),
+                                rows_in_index_order: true,
+                            }
+                        }
+                    };
+                    if opts.simple {
+                        make_simple_in_place(&mut raw.indptr, &mut raw.indices);
+                    }
+                    return Ok(raw);
+                }
+            }
+        }
+
         let order = match opts.direction {
             Direction::Out => Order::BySource,
             Direction::In => Order::ByTarget,
         };
-        // Dictionary ids first: the dense renumbering comes with the rows.
+        let plan = plan(rete, spec)?;
+        if plan.patterns.is_empty() {
+            let n = match opts.ids {
+                IdSpace::Dense => 0,
+                IdSpace::Dictionary => plan.nodes,
+            };
+            return Ok(RawCsr {
+                indptr: vec![0u64; n as usize + 1],
+                indices: Vec::new(),
+                nodes: (opts.ids == IdSpace::Dense).then(Vec::new),
+                node_count: n,
+                missing_predicates: plan.missing,
+                rows_in_index_order: true,
+            });
+        }
+
+        let scope = Scope::new(rete, &spec.graph);
+        let index = scope.index(rete);
+
+        // Fast path 2: even WITHOUT `P_CSR`, a single-pattern sorted `SPO`/`PSO` (Out) or
+        // `OSP`/`POS` (In) scan streams in row order, so we build `(indptr, indices)` in a
+        // single streaming pass without keeping `(e.src, e.dst)` alive alongside `(indptr, indices)`.
+        if plan.patterns.len() == 1 && rete.dictionary().overlay.is_none() {
+            let pattern = plan.patterns[0];
+            if let Some(perm) = is_row_ordered_scan(index, pattern, order) {
+                let dict = rete.dictionary();
+                let mut seen = 0usize;
+                guard::poll_r()?;
+                let mut raw = match opts.ids {
+                    IdSpace::Dictionary => {
+                        let mut indptr = vec![0u64; plan.nodes as usize + 1];
+                        let mut indices: Vec<I> = Vec::new();
+                        let mut last_r = 0u32;
+                        for (s, _p, o) in index.scan_iter_in(pattern, perm, None) {
+                            seen += 1;
+                            if seen & 0xFFF == 0 {
+                                guard::poll_r()?;
+                            }
+                            if plan.lit.contains(o) {
+                                continue;
+                            }
+                            let (sn, on) = (dict.subject_node(s), dict.object_node(o));
+                            if sn >= plan.nodes || on >= plan.nodes {
+                                return Err(EdgeError::Corrupt);
+                            }
+                            let (r, c) = match opts.direction {
+                                Direction::Out => (sn, on),
+                                Direction::In => (on, sn),
+                            };
+                            if r < last_r {
+                                return Err(EdgeError::Corrupt);
+                            }
+                            last_r = r;
+                            indptr[r as usize + 1] += 1;
+                            indices.push(I::from_u32(c));
+                            held(indices.len())?;
+                        }
+                        guard::poll_r()?;
+                        if rete.index_incomplete() {
+                            return Err(EdgeError::Incomplete);
+                        }
+                        guard::rows_held_r(indices.len())?;
+                        guard::result_rows(indices.len())?;
+                        for i in 0..plan.nodes as usize {
+                            indptr[i + 1] += indptr[i];
+                        }
+                        RawCsr {
+                            indptr,
+                            indices,
+                            nodes: None,
+                            node_count: plan.nodes,
+                            missing_predicates: plan.missing,
+                            rows_in_index_order: true,
+                        }
+                    }
+                    IdSpace::Dense => {
+                        let mut set_b = NodeSetBuilder::new(plan.nodes);
+                        let mut sparse_rows: Vec<(u32, u64)> = Vec::new();
+                        let mut indices: Vec<I> = Vec::new();
+                        for (s, _p, o) in index.scan_iter_in(pattern, perm, None) {
+                            seen += 1;
+                            if seen & 0xFFF == 0 {
+                                guard::poll_r()?;
+                            }
+                            if plan.lit.contains(o) {
+                                continue;
+                            }
+                            let (sn, on) = (dict.subject_node(s), dict.object_node(o));
+                            if sn >= plan.nodes || on >= plan.nodes {
+                                return Err(EdgeError::Corrupt);
+                            }
+                            set_b.insert(sn);
+                            set_b.insert(on);
+                            let (r, c) = match opts.direction {
+                                Direction::Out => (sn, on),
+                                Direction::In => (on, sn),
+                            };
+                            match sparse_rows.last_mut() {
+                                Some((prev_r, deg)) if *prev_r == r => *deg += 1,
+                                Some((prev_r, _)) if r < *prev_r => return Err(EdgeError::Corrupt),
+                                _ => sparse_rows.push((r, 1)),
+                            }
+                            indices.push(I::from_u32(c));
+                            held(indices.len())?;
+                        }
+                        guard::poll_r()?;
+                        if rete.index_incomplete() {
+                            return Err(EdgeError::Incomplete);
+                        }
+                        guard::rows_held_r(indices.len())?;
+                        guard::result_rows(indices.len())?;
+                        let set = set_b.build();
+                        let n = set.len();
+                        let mut indptr = vec![0u64; n as usize + 1];
+                        for (file_r, deg) in sparse_rows {
+                            let dense_r = set.rank(file_r).ok_or(EdgeError::Corrupt)? as usize;
+                            indptr[dense_r + 1] = deg;
+                        }
+                        for i in 0..n as usize {
+                            indptr[i + 1] += indptr[i];
+                        }
+                        for v in &mut indices {
+                            let dense_c =
+                                set.rank(v.to_usize() as u32).ok_or(EdgeError::Corrupt)?;
+                            *v = I::from_u32(dense_c);
+                        }
+                        RawCsr {
+                            indptr,
+                            indices,
+                            nodes: Some(set.nodes()),
+                            node_count: n,
+                            missing_predicates: plan.missing,
+                            rows_in_index_order: true,
+                        }
+                    }
+                };
+                if opts.simple {
+                    make_simple_in_place(&mut raw.indptr, &mut raw.indices);
+                }
+                return Ok(raw);
+            }
+        }
+
+        // Fallback: scattered scan (multiple predicates, unordered union, or clustered SPO
+        // without `P_CSR`), placed by linear counting sort.
         let e = collect(rete, spec, IdSpace::Dictionary, order)?;
         let mut sorted = true;
         let (rows, cols) = match opts.direction {
@@ -924,8 +1213,8 @@ pub fn csr(rete: &Rete, spec: &EdgeSpec, opts: CsrOpts) -> Result<Csr, EdgeError
             }
             last = r;
         }
-        let (n, map, set): (u32, Vec<u32>, Option<NodeSet>) = match opts.ids {
-            IdSpace::Dictionary => (e.node_count, Vec::new(), None),
+        let (n, map, set): (u32, Option<Vec<u32>>, Option<NodeSet>) = match opts.ids {
+            IdSpace::Dictionary => (e.node_count, None, None),
             IdSpace::Dense => {
                 let mut b = NodeSetBuilder::new(e.node_count);
                 for (&s, &o) in e.src.iter().zip(&e.dst) {
@@ -933,7 +1222,7 @@ pub fn csr(rete: &Rete, spec: &EdgeSpec, opts: CsrOpts) -> Result<Csr, EdgeError
                     b.insert(o);
                 }
                 let set = b.build();
-                (set.len(), set.nodes(), Some(set))
+                (set.len(), Some(set.nodes()), Some(set))
             }
         };
         let id = |v: u32| -> Result<u32, EdgeError> {
@@ -949,82 +1238,113 @@ pub fn csr(rete: &Rete, spec: &EdgeSpec, opts: CsrOpts) -> Result<Csr, EdgeError
         for i in 0..n as usize {
             indptr[i + 1] += indptr[i];
         }
-        let mut indices = vec![0u32; cols.len()];
+        let mut indices = vec![I::default(); cols.len()];
         if sorted {
             for (slot, &c) in indices.iter_mut().zip(cols) {
-                *slot = id(c)?;
+                *slot = I::from_u32(id(c)?);
             }
         } else {
             let mut next: Vec<u64> = indptr[..n as usize].to_vec();
             for (&r, &c) in rows.iter().zip(cols) {
                 let r = id(r)? as usize;
-                indices[next[r] as usize] = id(c)?;
+                indices[next[r] as usize] = I::from_u32(id(c)?);
                 next[r] += 1;
             }
         }
-        let mut out = Csr {
-            ids: opts.ids,
-            direction: opts.direction,
+        drop(e);
+        let mut raw = RawCsr {
             indptr,
             indices,
             nodes: map,
             node_count: n,
-            missing_predicates: e.missing_predicates,
+            missing_predicates: plan.missing,
             rows_in_index_order: sorted,
         };
         if opts.simple {
-            out.make_simple();
+            make_simple_in_place(&mut raw.indptr, &mut raw.indices);
         }
-        Ok(out)
+        Ok(raw)
+    })
+}
+
+/// The graph of `spec` as a CSR, built from `CSR_DATA` (when `P_CSR` is present)
+/// or streamed from the sorted index without a comparison sort.
+///
+/// The scan comes in source order (`Out`) or target order (`In`) from the
+/// permutation that stores it (SPO / PSO, OSP / POS): when it does, `(indptr, indices)`
+/// are built in a streaming pass without holding intermediate `(src, dst)` arrays.
+/// When it does not (several predicates, a union of graphs, a file without that
+/// permutation, a clustered section), the edges are placed by a counting sort,
+/// still linear. Predicates are not kept.
+pub fn csr(rete: &Rete, spec: &EdgeSpec, opts: CsrOpts) -> Result<Csr, EdgeError> {
+    let raw = build_csr_generic::<u32>(rete, spec, opts)?;
+    Ok(Csr {
+        ids: opts.ids,
+        direction: opts.direction,
+        indptr: raw.indptr,
+        indices: raw.indices,
+        nodes: raw.nodes.unwrap_or_default(),
+        node_count: raw.node_count,
+        missing_predicates: raw.missing_predicates,
+        rows_in_index_order: raw.rows_in_index_order,
+    })
+}
+
+/// The graph of `spec` as a 64-bit [`Csr64`] (`indptr: Vec<u64>`, `indices: Vec<u64>`),
+/// streaming 64-bit neighbor indices directly from `CSR_DATA` or index tiles
+/// without allocating a `Vec<u32>` first — ready for zero-copy `arrow::UInt64Array`
+/// / `icebug` `GraphR` and 64-bit GraphBLAS ingestion.
+pub fn csr_u64(rete: &Rete, spec: &EdgeSpec, opts: CsrOpts) -> Result<Csr64, EdgeError> {
+    let raw = build_csr_generic::<u64>(rete, spec, opts)?;
+    Ok(Csr64 {
+        ids: opts.ids,
+        direction: opts.direction,
+        indptr: raw.indptr,
+        indices: raw.indices,
+        nodes: raw.nodes,
+        node_count: raw.node_count,
+        missing_predicates: raw.missing_predicates,
+        rows_in_index_order: raw.rows_in_index_order,
     })
 }
 
 impl Csr {
     /// Sort every row and drop repeated entries, in place.
     pub fn make_simple(&mut self) {
-        let n = self.indptr.len().saturating_sub(1);
-        let mut w = 0usize;
-        let mut start = 0usize;
-        for i in 0..n {
-            let end = self.indptr[i + 1] as usize;
-            self.indices[start..end].sort_unstable();
-            let row_start = w;
-            let mut prev: Option<u32> = None;
-            for r in start..end {
-                let v = self.indices[r];
-                if prev != Some(v) {
-                    self.indices[w] = v;
-                    w += 1;
-                    prev = Some(v);
-                }
-            }
-            start = end;
-            self.indptr[i] = row_start as u64;
-        }
-        self.indptr[n] = w as u64;
-        self.indices.truncate(w);
+        make_simple_in_place(&mut self.indptr, &mut self.indices);
     }
 
     /// The same graph with its rows the other way round, by a counting sort over
     /// the edges already in memory: no second scan of the file.
     pub fn transpose(&self) -> Csr {
-        let n = self.node_count as usize;
-        let mut indptr = vec![0u64; n + 1];
-        for &c in &self.indices {
-            indptr[c as usize + 1] += 1;
-        }
-        for i in 0..n {
-            indptr[i + 1] += indptr[i];
-        }
-        let mut next: Vec<u64> = indptr[..n].to_vec();
-        let mut indices = vec![0u32; self.indices.len()];
-        for r in 0..n {
-            for &c in &self.indices[self.indptr[r] as usize..self.indptr[r + 1] as usize] {
-                indices[next[c as usize] as usize] = r as u32;
-                next[c as usize] += 1;
-            }
-        }
+        let (indptr, indices) = transpose_raw(self.node_count, &self.indptr, &self.indices);
         Csr {
+            ids: self.ids,
+            direction: match self.direction {
+                Direction::Out => Direction::In,
+                Direction::In => Direction::Out,
+            },
+            indptr,
+            indices,
+            nodes: self.nodes.clone(),
+            node_count: self.node_count,
+            missing_predicates: self.missing_predicates.clone(),
+            rows_in_index_order: false,
+        }
+    }
+}
+
+impl Csr64 {
+    /// Sort every row and drop repeated entries, in place.
+    pub fn make_simple(&mut self) {
+        make_simple_in_place(&mut self.indptr, &mut self.indices);
+    }
+
+    /// The same graph with its rows the other way round, by a counting sort over
+    /// the edges already in memory: no second scan of the file.
+    pub fn transpose(&self) -> Csr64 {
+        let (indptr, indices) = transpose_raw(self.node_count, &self.indptr, &self.indices);
+        Csr64 {
             ids: self.ids,
             direction: match self.direction {
                 Direction::Out => Direction::In,

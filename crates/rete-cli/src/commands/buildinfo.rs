@@ -438,9 +438,31 @@ pub(crate) struct BuildParams {
     pub no_schema: bool,
     /// `--blobs[=MIN]`: the threshold, in decoded bytes, from which an
     /// `xsd:base64Binary` object went into the blob section. Absent: the build
-    /// wrote no blob section.
+    /// wrote no blob section via `--blobs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blobs: Option<u64>,
+    /// `--spatial-index`: a spatial WKB + Hilbert R-tree section was written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spatial_index: bool,
+    /// `--vector-index`: a quantized IVF vector ANN section was written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vector_index: bool,
+    /// `--vector-quant`: `sq8` or `f32`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vector_quant: Option<String>,
+    /// `--vector-metric`: `cosine`, `l2`, or `dot`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vector_metric: Option<String>,
+    /// `--vector-predicate`: explicit vector predicate IRIs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vector_predicates: Vec<String>,
+    /// `--blobs-dir <DIR>`: external `ns#file` binary attachments were enabled
+    /// (the directory path itself is omitted so records do not name host paths).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blobs_dir: bool,
+    /// `--csr[=out|both]`: on-disk paged CSR adjacency section mode (`"out"` or `"both"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub csr: Option<String>,
     /// `--text-index-graphs`: `all` when the named graphs' literals are indexed
     /// too; absent for the default graph only (the pre-0.4.0 scope).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -682,6 +704,7 @@ pub(crate) fn builder_version() -> String {
 pub(crate) fn codec_name(codec: u8) -> &'static str {
     match codec {
         rete_core::CODEC_ZSTD => "zstd",
+        rete_core::CODEC_FSST_ZSTD => "fsst",
         rete_core::CODEC_NONE => "none",
         _ => "unknown",
     }

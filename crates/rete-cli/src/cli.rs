@@ -317,6 +317,15 @@ enum Command {
         /// Needs one byte of RAM per subject.
         #[arg(long = "cluster-subjects-by-class")]
         cluster_subjects_by_class: bool,
+        /// Emit the `0x08` typed physical literal pages and per-predicate value
+        /// zone maps (`P_VALUES`, sections `values-leaves` + `values`): stores
+        /// native binary numbers, 38-digit decimals, timestamps, dates and
+        /// booleans alongside value-ordered range blocks so numeric/temporal
+        /// `FILTER` ranges, aggregates, `ORDER BY`, and DuckDB table scans skip
+        /// 64 KiB string dictionary chunks. Older `0x08` readers safely ignore
+        /// the optional sections. Off by default.
+        #[arg(long = "typed-values")]
+        typed_values: bool,
         /// Keep every IRI as text. By default the builder looks for IRIs the
         /// file itself spells out (a subject IRI that is its own objects'
         /// texts put together, byte for byte) and, when that removes at least
@@ -343,28 +352,93 @@ enum Command {
             value_parser = clap::value_parser!(u64).range(1..)
         )]
         blobs: Option<u64>,
-        /// How many index permutations to store: `6` (default) or `3`.
-        ///
-        /// `6` stores SPO, POS, OSP, SOP, PSO and OPS. `3` stores only SPO,
-        /// POS and OSP — the orders that decide *routing*. Those three tie the
-        /// longest bound prefix on all eight triple-pattern shapes, so a
-        /// 3-permutation file answers every query with the same rows, from the
-        /// same tiles. What it gives up is the sort-merge join: SOP/PSO/OPS
-        /// exist only to hand a join two streams already sorted on the join
-        /// key, and without them the planner falls back to its hash/probe path
-        /// for the three (bound-set, join-column) shapes they covered — most
-        /// visibly `?s :p ?o . ?s :q ?o2`, the subject star.
-        ///
-        /// The three orders are typically ~40% of a built file. Measure your
-        /// own workload before choosing: `rete cost` reports bytes and requests
-        /// for a query against either build.
-        ///
-        /// **A 3-permutation file is not readable by a Rete older than this
-        /// one** — it errors on the index container's section count rather
-        /// than answering wrongly, but it does error. Keep the default for
-        /// anything published.
-        #[arg(long = "permutations", value_parser = ["3", "6"], default_value = "6")]
-        permutations: String,
+        /// Build a **spatial index** (format `0x08`, `P_SPATIAL`): compact
+        /// little-endian ISO WKB geometries clustered along a 64-bit Hilbert
+        /// curve behind a 2-level packed static R-tree (`spatial-leaves` +
+        /// `spatial`). Accelerates GeoSPARQL `FILTER`s (`geof:sfIntersects`,
+        /// `geof:sfWithin`, `geof:sfContains`, `geof:distance`) and
+        /// `fn:spatialIntersects` / `fn:spatialWithin` / `fn:spatialNear`.
+        #[arg(long = "spatial-index")]
+        spatial_index: bool,
+        /// Build a **quantized IVF vector ANN index** (format `0x08`,
+        /// `P_VECTORS`) over `<https://w3id.org/rete/ns#vector>` literals (and
+        /// any predicates named by `--vector-predicate`), enabling SPARQL
+        /// `(?s ?score) <https://w3id.org/rete/fn#nearest> ("[...]" k)` over
+        /// native and browser HTTP Range readers.
+        #[arg(long = "vector-index")]
+        vector_index: bool,
+        /// Index JSON float-array literals `"[...]"` on this predicate IRI
+        /// (bare or `<...>`) in the vector ANN section. Repeatable; requires
+        /// `--vector-index`.
+        #[arg(
+            long = "vector-predicate",
+            value_name = "IRI",
+            requires = "vector_index"
+        )]
+        vector_predicate: Vec<String>,
+        /// Storage quantization for `--vector-index`: `sq8` (8-bit scalar
+        /// quantization, 4× smaller, default) or `f32` (full 32-bit floats).
+        #[arg(
+            long = "vector-quant",
+            value_name = "QUANT",
+            value_parser = ["sq8", "f32"],
+            default_value = "sq8",
+            requires = "vector_index"
+        )]
+        vector_quant: String,
+        /// Distance / similarity metric for `--vector-index`: `cosine`
+        /// (L2-normalized cosine similarity, default), `l2` (squared Euclidean
+        /// distance), or `dot` (inner product).
+        #[arg(
+            long = "vector-metric",
+            value_name = "METRIC",
+            value_parser = ["cosine", "l2", "dot"],
+            default_value = "cosine",
+            requires = "vector_index"
+        )]
+        vector_metric: String,
+        /// Attach external binary files referenced by
+        /// `"relative/path.bin"^^<https://w3id.org/rete/ns#file>` inside `<DIR>`
+        /// directly into the `0x08` blob section (`BLOB_DATA`, deduplicated by
+        /// BLAKE3-128), rewriting each object to the standard `ns#blob`
+        /// reference without base64-encoding assets in `.nt`/`.ttl`. Paths
+        /// leaving `<DIR>` (`..`, absolute paths, symlink escapes) are refused.
+        #[arg(long = "blobs-dir", value_name = "DIR")]
+        blobs_dir: Option<PathBuf>,
+        /// Build an on-disk **paged CSR adjacency section** (`0x08` presence
+        /// bit `P_CSR`, front kind 12 `csr-leaves`, data kind 28 `csr`):
+        /// pre-partitioned ~64 KiB vertex pages over the default graph's
+        /// node-to-node edges, streamed directly from sorted `SPO` (and `OSP`
+        /// for reverse) tiles with zero intermediate edge vector. Optional
+        /// mode via `=`: `--csr=both` (default when `--csr` is passed: forward
+        /// `out` + reverse `in`) or `--csr=out` (forward only).
+        #[arg(
+            long = "csr",
+            value_name = "DIRS",
+            num_args = 0..=1,
+            require_equals = true,
+            default_missing_value = "both",
+            value_parser = ["out", "both"]
+        )]
+        csr: Option<String>,
+        /// How default-graph subject lookups are stored: `spo` (default — format
+        /// `0x08` tiled triple permutations) or `shape` (format `0x09`
+        /// shape-columnar subject section, `F_SHAPES = 0x80`). With `shape`,
+        /// `--permutations` defaults to `3` (`SPO/POS/OSP`, dropping the three
+        /// merge-join orders `SOP/PSO/OPS`) and also accepts `2` (`POS/OSP`,
+        /// omitting `SPO` altogether).
+        #[arg(
+            long = "subject-layout",
+            value_parser = ["spo", "shape"],
+            default_value = "spo",
+            conflicts_with = "cluster_subjects_by_class"
+        )]
+        subject_layout: String,
+        /// How many index permutations to store: `6` (default for `--subject-layout spo`),
+        /// `3` (default for `--subject-layout shape`), or `2` (`POS + OSP`, valid only
+        /// with `--subject-layout shape`).
+        #[arg(long = "permutations", value_parser = ["2", "3", "6"])]
+        permutations: Option<String>,
         /// How to store the **named graphs**. Format `0x07` has one layout,
         /// `quad` (the default): the **quad index** (SPEC.md §6.5), every
         /// named-graph quad stored four times, as GSPO (graph first, behind a
@@ -589,8 +663,8 @@ enum Command {
     Verify {
         /// Path to the `.rete` file.
         file: String,
-        /// Check only this section of a 0x06 file (`dict`, `index`, `quad`,
-        /// `labels`, `text`, `pyramid`, `schema`, or a `*-leaves` directory).
+        /// Check only this section of a 0x06..=0x09 file (`dict`, `index`, `quad`,
+        /// `labels`, `text`, `pyramid`, `schema`, `shape`, or a `*-leaves` directory).
         #[arg(long)]
         section: Option<String>,
     },
@@ -622,6 +696,23 @@ enum Command {
         /// written in subject order again.
         #[arg(long = "cluster-subjects-by-class")]
         cluster_subjects_by_class: bool,
+        /// Default-graph subject layout of the converted file (`spo` or `shape`).
+        /// `--subject-layout shape` writes format `0x09` (`F_SHAPES`) and defaults
+        /// `--permutations` to `3` (`SPO/POS/OSP`).
+        #[arg(
+            long = "subject-layout",
+            value_parser = ["spo", "shape"],
+            conflicts_with = "cluster_subjects_by_class"
+        )]
+        subject_layout: Option<String>,
+        /// Index permutations to store in the converted file (`2`, `3`, or `6`;
+        /// `2` requires `--subject-layout shape`).
+        #[arg(long = "permutations", value_parser = ["2", "3", "6"])]
+        permutations: Option<String>,
+        /// Emit the `0x08` typed physical literal pages and value zone maps
+        /// (`rete build --typed-values`).
+        #[arg(long = "typed-values")]
+        typed_values: bool,
         /// Keep every IRI as text (`rete build --no-derive-iris`), also in a
         /// file the builder would find derivable IRIs in. A derived input
         /// stays derived.
@@ -1235,6 +1326,9 @@ enum Command {
     /// `--query` takes the columns of a SELECT instead. Works on a URL (range
     /// requests). See docs/graph-algorithms.md.
     Edges(commands::edges::EdgesArgs),
+    /// List stored blobs or stream raw binary slices out of a local or remote
+    /// `http(s)://` `.rete` file (`BLOB_DATA`, format `0x08` data kind 24).
+    Blob(commands::blob::BlobArgs),
     /// Multi-source transitive reachability over one relation — for each seed,
     /// every node it (transitively) reaches. `--reverse` answers "who reaches the
     /// seed?" (impact analysis). `--parallel` uses the rayon evaluator (one task
@@ -1972,8 +2066,17 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             discard_spill,
             no_checkpoint,
             cluster_subjects_by_class,
+            typed_values,
             no_derive_iris,
             blobs,
+            spatial_index,
+            vector_index,
+            vector_predicate,
+            vector_quant,
+            vector_metric,
+            blobs_dir,
+            csr,
+            subject_layout,
             permutations,
             named_graphs,
             strict,
@@ -1985,16 +2088,46 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             rete_core::write_opts::set_cluster(
                 cluster_subjects_by_class.then(rete_core::write_opts::ClusterOpts::default),
             );
+            rete_core::write_opts::set_typed_values(typed_values);
+            let shape_mode = subject_layout == "shape";
+            let perm_str = permutations
+                .as_deref()
+                .unwrap_or(if shape_mode { "3" } else { "6" });
+            let perms = match perm_str {
+                "2" if shape_mode => rete_core::PermSet::POS_OSP,
+                "2" => anyhow::bail!(
+                    "--permutations 2 (POS+OSP without SPO) requires --subject-layout shape"
+                ),
+                "3" => rete_core::PermSet::CORE,
+                _ => rete_core::PermSet::ALL,
+            };
+            rete_core::write_opts::set_shapes(shape_mode.then(|| {
+                rete_core::write_opts::ShapeOpts::default()
+                    .with_omit_spo(perms == rete_core::PermSet::POS_OSP)
+            }));
             let _progress = progress.start("build")?;
+            let vector_opts = vector_index.then(|| {
+                use rete_core::vector_index::{VectorIndexOptions, VectorMetric, VectorQuant};
+                VectorIndexOptions {
+                    metric: VectorMetric::parse(&vector_metric).unwrap_or_default(),
+                    quant: VectorQuant::parse(&vector_quant).unwrap_or_default(),
+                    predicates: vector_predicate,
+                }
+            });
             let sections = commands::build::BuildSections {
                 label_index,
                 schema: !no_schema,
                 derive_iris: !no_derive_iris,
                 blobs: blobs.map(|n| n as usize),
-            };
-            let perms = match permutations.as_str() {
-                "3" => rete_core::PermSet::CORE,
-                _ => rete_core::PermSet::ALL,
+                spatial_index,
+                vector_index: vector_opts,
+                blobs_dir: blobs_dir.as_deref(),
+                csr: csr
+                    .as_deref()
+                    .map(|mode| rete_core::csr_section::CsrBuildOpts {
+                        reverse: mode == "both",
+                        ..Default::default()
+                    }),
             };
             let graphs = match named_graphs.as_str() {
                 "per-graph" if !commands::v06::writes_legacy() => anyhow::bail!(
@@ -2182,6 +2315,9 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             quad_clustering,
             tmp_dir,
             cluster_subjects_by_class,
+            subject_layout,
+            permutations,
+            typed_values,
             no_derive_iris,
             no_label_index,
             no_card_costs,
@@ -2190,6 +2326,32 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             rete_core::write_opts::set_cluster(
                 cluster_subjects_by_class.then(rete_core::write_opts::ClusterOpts::default),
             );
+            rete_core::write_opts::set_typed_values(typed_values);
+            let perms_override = match (subject_layout.as_deref(), permutations.as_deref()) {
+                (Some("shape"), p) => {
+                    let target = match p.unwrap_or("3") {
+                        "2" => rete_core::PermSet::POS_OSP,
+                        "3" => rete_core::PermSet::CORE,
+                        _ => rete_core::PermSet::ALL,
+                    };
+                    rete_core::write_opts::set_shapes(Some(
+                        rete_core::write_opts::ShapeOpts::default()
+                            .with_omit_spo(target == rete_core::PermSet::POS_OSP)
+                            .with_drop_merge_perms(target == rete_core::PermSet::CORE),
+                    ));
+                    Some(target)
+                }
+                (_, Some("2")) => anyhow::bail!(
+                    "--permutations 2 (POS+OSP without SPO) requires --subject-layout shape"
+                ),
+                (_, p) => {
+                    rete_core::write_opts::set_shapes(None);
+                    p.map(|s| match s {
+                        "3" => rete_core::PermSet::CORE,
+                        _ => rete_core::PermSet::ALL,
+                    })
+                }
+            };
             commands::v06::convert(
                 &input,
                 &output,
@@ -2201,6 +2363,8 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                     memory_budget_mb,
                 },
                 (!no_derive_iris).then(rete_core::derived::DeriveOpts::default),
+                subject_layout.as_deref(),
+                perms_override,
             )
         }
         Command::Search {
@@ -2433,6 +2597,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             &file, &predicate, seeds, seeds_file, reverse, parallel, count,
         ),
         Command::Edges(args) => commands::edges::edges(args),
+        Command::Blob(args) => commands::blob::blob(args),
         Command::Bgp { file, query } => commands::query::bgp(&file, &query),
         Command::Reason {
             file,

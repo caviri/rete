@@ -98,6 +98,7 @@ const MEMO_ENTRY_OVERHEAD: usize = 64;
 /// Per-query memoized term resolution over the file's dictionary.
 pub(crate) struct Resolver<'a> {
     dict: &'a Dictionary,
+    typed_values: Option<&'a crate::typed_values::TypedValues>,
     /// tagged id → term string (None = id unknown / corrupt file). Bounded:
     /// see [`MEMO_CAP_BYTES`].
     terms: RefCell<HashMap<i64, Option<Arc<str>>>>,
@@ -106,6 +107,9 @@ pub(crate) struct Resolver<'a> {
     /// predicate-tagged id → canonical tagged id (node id when the term is
     /// also a node, else itself).
     canon_pred: RefCell<HashMap<i64, i64>>,
+    /// unified node id → 1-based predicate id (populated alongside `canon_pred`
+    /// and on demand for `TRIPLE(?s, ?p, ?o)` / predicate probes).
+    node_pred: RefCell<HashMap<u64, Option<u64>>>,
     /// value → parsed number (memoized `as_number`).
     nums: RefCell<HashMap<Val, Option<crate::sparql::Number>>>,
     /// Approximate heap held by `nums`.
@@ -447,9 +451,11 @@ impl<'a> Resolver<'a> {
     pub(crate) fn new(dict: &'a Dictionary) -> Self {
         Resolver {
             dict,
+            typed_values: None,
             terms: RefCell::new(HashMap::new()),
             terms_bytes: std::cell::Cell::new(0),
             canon_pred: RefCell::new(HashMap::new()),
+            node_pred: RefCell::new(HashMap::new()),
             nums: RefCell::new(HashMap::new()),
             nums_bytes: std::cell::Cell::new(0),
             memo_cap: MEMO_CAP_BYTES,
@@ -459,6 +465,14 @@ impl<'a> Resolver<'a> {
             canon_bytes: std::cell::Cell::new(0),
             hold: RefCell::new(Default::default()),
         }
+    }
+
+    pub(crate) fn with_typed_values(
+        mut self,
+        tv: Option<&'a crate::typed_values::TypedValues>,
+    ) -> Self {
+        self.typed_values = tv;
+        self
     }
 
     /// Lower the byte cap of each memo: a worker of a sharded query gets its
@@ -569,13 +583,13 @@ impl<'a> Resolver<'a> {
         for v in vals {
             if let Val::Id(id) = v {
                 if *id >= 0 {
-                    nodes.push(*id as u32);
+                    nodes.push(*id as u64);
                 } else {
-                    preds.push((-id - 1) as u32);
+                    preds.push((-id - 1) as u64);
                 }
             }
         }
-        self.dict.prefetch_terms(&nodes, &preds);
+        self.dict.prefetch_terms_u64(&nodes, &preds);
     }
 
     /// Canonicalize the predicates `pred_ids` ([`canon_id`](Self::canon_id)) in
@@ -628,11 +642,11 @@ impl<'a> Resolver<'a> {
             let mut hold = self.hold.borrow_mut();
             if id >= 0 {
                 self.dict
-                    .node_term_held(id as u32, &mut hold)
+                    .node_term_held_u64(id as u64, &mut hold)
                     .map(|t| Arc::from(crate::terms::canonical_literal(&t).as_ref()))
             } else {
                 self.dict
-                    .predicate_term_held((-id - 1) as u32, &mut hold)
+                    .predicate_term_held_u64((-id - 1) as u64, &mut hold)
                     .map(Arc::from)
             }
         };
@@ -656,18 +670,18 @@ impl<'a> Resolver<'a> {
     /// the id is in an order-exact group (`Dictionary::order_slot`). Two values
     /// of one section compare as their local ids do. `None` for a computed
     /// string, a typed literal, and any value of a byte-ordered file.
-    pub(crate) fn order_slot(&self, v: &Val) -> Option<(u8, u32)> {
+    pub(crate) fn order_slot(&self, v: &Val) -> Option<(u8, u64)> {
         match v {
-            Val::Id(id) if *id >= 0 => self.dict.order_slot(*id as u32),
-            Val::Id(id) => self.dict.predicate_order_slot((-id - 1) as u32),
+            Val::Id(id) if *id >= 0 => self.dict.order_slot_u64(*id as u64),
+            Val::Id(id) => self.dict.predicate_order_slot_u64((-id - 1) as u64),
             Val::Str(_) => None,
         }
     }
 
     /// How many terms of dictionary section `section` sort before `term`
-    /// ([`Dictionary::rank_in_section`]).
-    pub(crate) fn rank_in(&self, section: u8, term: &str) -> Option<u32> {
-        self.dict.rank_in_section(section as usize, term)
+    /// ([`Dictionary::rank_in_section_u64`]).
+    pub(crate) fn rank_in(&self, section: u8, term: &str) -> Option<u64> {
+        self.dict.rank_in_section_u64(section as usize, term)
     }
 
     /// The term string of a value (memoized for ids, shared for strings).
@@ -688,10 +702,10 @@ impl<'a> Resolver<'a> {
             // hold the typed spelling; results always show the plain one.
             Val::Id(id) if *id >= 0 => self
                 .dict
-                .node_term(*id as u32)
+                .node_to_term_u64(*id as u64)
                 .map(crate::terms::into_canonical_literal)
                 .map(|t| self.dict.expand_blob(t)),
-            Val::Id(id) => self.dict.predicate_term((-id - 1) as u32),
+            Val::Id(id) => self.dict.predicate_term_u64((-id - 1) as u64),
             Val::Str(s) => Some(s.to_string()),
         }
     }
@@ -706,13 +720,33 @@ impl<'a> Resolver<'a> {
         if let Some(&c) = self.canon_pred.borrow().get(&id) {
             return c;
         }
+        let pid = (-id - 1) as u64;
         let c = self
             .term(id)
-            .and_then(|t| self.dict.node_of_term(&t))
-            .map(|n| n as i64)
+            .and_then(|t| self.dict.term_to_node_u64(&t))
+            .map(|n| {
+                self.node_pred.borrow_mut().insert(n, Some(pid));
+                n as i64
+            })
             .unwrap_or(id);
         self.canon_pred.borrow_mut().insert(id, c);
         c
+    }
+
+    /// Resolve a tagged value ID (`Val::Id(id)`) to its 1-based `PredicateId`
+    /// (`u64`) if the term exists in the predicate dictionary section, using
+    /// the memoized `node_pred` map when a predicate was canonicalized to a node.
+    pub(crate) fn predicate_id_of_tag(&self, id: i64) -> Option<u64> {
+        if id < 0 {
+            return Some((-id - 1) as u64);
+        }
+        let node = id as u64;
+        if let Some(&p) = self.node_pred.borrow().get(&node) {
+            return p;
+        }
+        let p = self.term(id).and_then(|t| self.dict.predicate_id_u64(&t));
+        self.node_pred.borrow_mut().insert(node, p);
+        p
     }
 
     /// Canonicalize a term string into a value: a dictionary node id when the
@@ -723,9 +757,9 @@ impl<'a> Resolver<'a> {
             return v.clone();
         }
         let key: Arc<str> = Arc::from(term);
-        let v = if let Some(n) = self.dict.node_of_term(term) {
+        let v = if let Some(n) = self.dict.term_to_node_u64(term) {
             Val::Id(n as i64)
-        } else if let Some(p) = self.dict.predicate_id(term) {
+        } else if let Some(p) = self.dict.predicate_id_u64(term) {
             Val::Id(-(p as i64) - 1)
         } else {
             Val::Str(key.clone())
@@ -749,6 +783,26 @@ impl<'a> Resolver<'a> {
         if let Val::Str(s) = v {
             return crate::sparql::term_number(s);
         }
+        // Fast binary path via cached 8 KiB `VALUES_DATA` pages (`P_VALUES`):
+        // non-Group-3 node IDs return `None` with zero I/O, and non-Opaque
+        // Group 3 numbers decode directly without touching `DICT_DATA`.
+        if let (Some(tv), Val::Id(id)) = (self.typed_values, v) {
+            if *id < 0 {
+                return None;
+            }
+            if let Ok(nid) = u32::try_from(*id) {
+                if let Some((grp, si, local)) = tv.node_group(nid) {
+                    if grp != crate::term_order::G_TYPED {
+                        return None;
+                    }
+                    if let Ok(Some(entry)) = tv.lookup_section_local(si as usize, local) {
+                        if let Some(opt_num) = entry.to_number(tv.datatypes()) {
+                            return opt_num;
+                        }
+                    }
+                }
+            }
+        }
         if let Some(&n) = self.nums.borrow().get(v) {
             return n;
         }
@@ -763,7 +817,7 @@ impl<'a> Resolver<'a> {
             (Some(t), _) => t.as_deref().and_then(crate::sparql::term_number),
             (None, Val::Id(id)) if *id >= 0 => self
                 .dict
-                .node_term_held(*id as u32, &mut self.hold.borrow_mut())
+                .node_term_held_u64(*id as u64, &mut self.hold.borrow_mut())
                 .as_deref()
                 .and_then(crate::sparql::term_number),
             _ => self
@@ -846,7 +900,7 @@ impl<'a> Ctx<'a> {
         Ctx {
             rete,
             slots,
-            resolver: Resolver::new(rete.dictionary()),
+            resolver: Resolver::new(rete.dictionary()).with_typed_values(rete.typed_values()),
             limit_hint: std::cell::Cell::new(None),
             exhaustive: std::cell::Cell::new(false),
             miss_mask: std::cell::Cell::new(0),

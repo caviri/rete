@@ -334,7 +334,7 @@ impl ClassProbe<'_> {
         };
         let typed = scan.graphs_of(s);
         let mut base = self.ctx.slots.empty_row();
-        base[self.sslot] = Some(Val::Id(dict.subject_node(s) as i64));
+        base[self.sslot] = Some(Val::Id(dict.subject_id_to_node_u64(s as u64) as i64));
         for &(_, g) in typed {
             let lo = rs.partition_point(|r| r.3 < g);
             let hi = lo + rs[lo..].partition_point(|r| r.3 == g);
@@ -342,7 +342,7 @@ impl ClassProbe<'_> {
                 continue;
             }
             let mut row = base.clone();
-            row[self.gslot] = Some(Val::Id(dict.subject_node(g) as i64));
+            row[self.gslot] = Some(Val::Id(dict.subject_id_to_node_u64(g as u64) as i64));
             let mut out = std::mem::take(&mut self.out);
             self.star(&rs[lo..hi], 0, &row, &mut out);
             self.out = out;
@@ -377,7 +377,7 @@ impl ClassProbe<'_> {
             let mut ok = true;
             for (term, val) in [
                 (&t.1, pred_val(self.ctx, &t.1, p)),
-                (&t.2, dict.object_node(o) as i64),
+                (&t.2, dict.object_id_to_node_u64(o as u64) as i64),
             ] {
                 if let SlotTerm::Var(k) = term {
                     match next[*k] {

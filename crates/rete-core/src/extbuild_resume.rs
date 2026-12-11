@@ -235,8 +235,8 @@ pub(crate) struct MergePart {
     pub next_o: Option<String>,
     pub ranks: [u32; 3],
     pub has_quoted: bool,
-    pub shared_groups: Vec<u32>,
-    pub objonly_groups: Vec<u32>,
+    pub shared_groups: Vec<u64>,
+    pub objonly_groups: Vec<u64>,
     /// shared, subject-only, object-only
     pub sections: Vec<RawSnap>,
     /// per chunk, per segment
@@ -283,8 +283,8 @@ pub(crate) struct MergedSnap {
     pub n_shared: u32,
     pub pred_ids: Vec<Option<u32>>,
     pub label_preds: Vec<(u32, u8)>,
-    pub shared_groups: Vec<u32>,
-    pub objonly_groups: Vec<u32>,
+    pub shared_groups: Vec<u64>,
+    pub objonly_groups: Vec<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -951,23 +951,30 @@ impl Journal {
             if OWN.contains(&name.as_str()) {
                 continue;
             }
-            let Ok(m) = e.metadata() else { continue };
+            // Query `fs::metadata(e.path())` rather than `e.metadata()`: on Windows
+            // NTFS, `DirEntry::metadata()` reads the cached directory entry, whose
+            // size is stale while an open handle is appending to a hard-linked file.
+            let Ok(m) = std::fs::metadata(e.path()) else {
+                continue;
+            };
             if !m.is_file() {
                 continue;
             }
             let sig = (m.len(), m.modified().ok());
             cur_stat.insert(name.clone(), sig);
             if let Some((len, digest)) = grow.and_then(|g| g.get(&name)) {
-                // A file being appended to: the writer knows its digest.
-                if *len != sig.0 {
+                // A file being appended to: the writer knows its digest. Query
+                // the opened handle (not `DirEntry::metadata()`, whose NTFS
+                // directory-entry size lags while an append handle is open).
+                let fh = std::fs::OpenOptions::new().write(true).open(e.path())?;
+                fh.sync_all()?;
+                let actual = fh.metadata()?.len();
+                cur_stat.insert(name.clone(), (actual, m.modified().ok()));
+                if *len != actual {
                     return Err(ExtBuildError::Internal(
                         "a growing spill file is not the length its writer reported",
                     ));
                 }
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .open(e.path())?
-                    .sync_all()?;
                 now.insert(
                     name,
                     FileSig {

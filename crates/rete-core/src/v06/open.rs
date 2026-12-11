@@ -26,6 +26,8 @@ pub struct V06File {
     pub root: Root06,
     /// Where everything else is read from.
     pub reader: Arc<dyn RangeReader + Send + Sync>,
+    /// Lazy handle to the paged CSR adjacency section (`0x08`, `P_CSR`), if present.
+    paged_csr: Option<crate::csr_section::PagedCsr>,
 }
 
 /// Read `(offset, len)` ranges as one coalesced batch.
@@ -77,10 +79,20 @@ impl V06File {
             return Err(FileError::Container("0x06 root digest mismatch"));
         }
         let root = Root06::decode(&root_bytes, h.internal_codec)?;
+        if (h.flags & F_SHAPES != 0) != root.unit(tag::SHAPES).is_some() {
+            return Err(FileError::Container(
+                "0x09 shape flag and shape root disagree",
+            ));
+        }
         for s in &root.sections {
             if h.version == VERSION_06 && kind::is_v07_only(s.kind) {
                 return Err(FileError::Container(
                     "0x06 file has a section only 0x07 defines",
+                ));
+            }
+            if h.version < VERSION_09 && kind::is_v09_only(s.kind) {
+                return Err(FileError::Container(
+                    "file before 0x09 has a section only 0x09 defines",
                 ));
             }
             let a = s.abs(&h)?;
@@ -94,7 +106,56 @@ impl V06File {
                 return Err(FileError::Container("0x06 section out of its region"));
             }
         }
-        Ok(V06File { h, root, reader })
+        let has_p_csr = h.has(P_CSR);
+        let paged_csr = match root.unit(tag::CSR) {
+            Some(unit) => {
+                if !has_p_csr || h.version < VERSION {
+                    return Err(FileError::Container(
+                        "0x08 CSR root without the P_CSR presence bit",
+                    ));
+                }
+                let croot = crate::csr_section::decode_csr_root(unit)?;
+                let leaves_range = root
+                    .section(kind::CSR_LEAVES)
+                    .map(|s| s.abs(&h))
+                    .transpose()?
+                    .unwrap_or_default();
+                let data_range = root
+                    .section(kind::CSR_DATA)
+                    .map(|s| s.abs(&h))
+                    .transpose()?
+                    .unwrap_or_default();
+                Some(crate::csr_section::PagedCsr::new(
+                    reader.clone(),
+                    croot,
+                    leaves_range,
+                    data_range,
+                    h.internal_codec,
+                    h.block_codec,
+                    section_bound(&root, kind::CSR_LEAVES),
+                    section_bound(&root, kind::CSR_DATA),
+                )?)
+            }
+            None => {
+                if has_p_csr {
+                    return Err(FileError::Container(
+                        "0x08 P_CSR presence bit without a CSR unit root",
+                    ));
+                }
+                None
+            }
+        };
+        Ok(V06File {
+            h,
+            root,
+            reader,
+            paged_csr,
+        })
+    }
+
+    /// The lazy paged CSR adjacency reader (`P_CSR`), if this file carries one.
+    pub fn paged_csr(&self) -> Option<&crate::csr_section::PagedCsr> {
+        self.paged_csr.as_ref()
     }
 
     /// The decompression bound of section `k`'s blocks: its recorded largest
@@ -182,6 +243,15 @@ impl V06File {
         Some(out)
     }
 
+    /// Open the typed physical literal and value zone-map accelerator
+    /// (`P_VALUES`, `tag::VALUES`), if present in this `0x08` file.
+    pub fn typed_values(&self) -> Result<Option<Arc<crate::typed_values::TypedValues>>, FileError> {
+        if !self.h.has(P_VALUES) {
+            return Ok(None);
+        }
+        crate::typed_values::TypedValues::open(self)
+    }
+
     /// The decoded stats + schema section.
     pub fn schema(&self) -> Option<crate::schema_section::SchemaMeta> {
         crate::schema_section::SchemaMeta::decode(&self.schema_section_bytes()?).ok()
@@ -214,6 +284,35 @@ impl V06File {
             .map_err(|_| FileError::Container("0x08 derived-IRI root is malformed"))
     }
 
+    /// The structured `(SubjectId, PredicateId, ObjectId)` triple-terms reader
+    /// (`tag::TRIPLE_TERMS = 13`, `kind::TRIPLE_TERMS_DATA = 29`), checked
+    /// against `P_TRIPLE_TERMS` (`1 << 11`) and the container format version.
+    pub fn triple_terms(&self) -> Result<Option<Arc<crate::triple_terms::TripleTerms>>, FileError> {
+        let flagged = self.h.has(P_TRIPLE_TERMS);
+        let unit = self.root.unit(tag::TRIPLE_TERMS);
+        let data = self.section(kind::TRIPLE_TERMS_DATA);
+        match (flagged, unit, data) {
+            (false, None, None) => Ok(None),
+            (true, Some(u), Some(r)) if self.h.version >= VERSION => {
+                let tt = crate::triple_terms::TripleTerms::open(
+                    u,
+                    r,
+                    self.reader.clone(),
+                    self.h.internal_codec,
+                )?;
+                if tt.root().has_any_elided() && self.h.version < VERSION_09 {
+                    return Err(FileError::Container(
+                        "elided triple-term dictionary chunks require format 0x09",
+                    ));
+                }
+                Ok(Some(Arc::new(tt)))
+            }
+            _ => Err(FileError::Container(
+                "inconsistent triple-terms presence, root unit, or data section",
+            )),
+        }
+    }
+
     /// The four dictionary sections, two-level, chunks faulted on demand.
     /// `want[si] == false` leaves that section empty (a search-only open).
     pub fn dictionary(&self, want: [bool; 4]) -> Result<Dictionary, FileError> {
@@ -225,22 +324,36 @@ impl V06File {
         let order = term_order(self.h.version);
         let fams = self.derived_families(roots[derived::SECTION].n_chunks)?;
         let elided = derived::elided_runs(&fams);
+        let tt = self.triple_terms()?;
         let leaves_base = self.section(kind::DICT_LEAVES).map_or(0, |r| r.offset);
         let data_base = self.section(kind::DICT_DATA).map_or(0, |r| r.offset);
         let cache = crate::chunk_cache::ChunkCache::unlimited_arc();
         let codec = self.h.dict_codec;
         let max = self.bound(kind::DICT_DATA);
+        // Scale dictionary coalescing gap down for micro-chunked dictionaries
+        // (`--dict-codec fsst` or `--dict-chunk-kib <= 16`) so cold multi-section
+        // lookups do not bridge 64 KiB of skipped micro-chunks; keep `DICT_GAP`
+        // (64 KiB) unchanged on standard 64 KiB zstd files.
+        let dict_gap = if codec == crate::file::CODEC_FSST_ZSTD || max <= 16 * 1024 {
+            let total_chunks: u64 = roots.iter().map(|s| s.n_chunks as u64).sum();
+            let total_data: u64 = roots.iter().map(|s| s.data_len).sum();
+            (total_data / total_chunks.max(1)).clamp(1024, DICT_GAP)
+        } else {
+            DICT_GAP
+        };
         let mut dirs: Vec<Option<Arc<LeafedChunks>>> = Vec::with_capacity(4);
         let mut sections = Vec::with_capacity(4);
         for (si, s) in roots.iter().enumerate() {
+            let count = if want[si] { s.term_count } else { 0 };
             let meta = SectionMeta {
-                term_count: if want[si] { s.term_count } else { 0 },
+                term_count: u32::try_from(count).unwrap_or(u32::MAX),
                 restart_interval: s.restart_interval.max(1),
                 restart_offsets: Vec::new(),
             };
             if !want[si] {
                 sections.push(
                     ChunkedSection::from_parts(meta, Vec::new(), None, cache.clone(), si as u8)
+                        .with_term_count_u64(0)
                         .with_order(order),
                 );
                 dirs.push(None);
@@ -272,7 +385,7 @@ impl V06File {
             let bulk: crate::dict::ChunkBulkLoader = Box::new(move |cis| {
                 d.ensure_leaves(&d.leaves_of(cis));
                 let ranges: Option<Vec<(u64, u64)>> = cis.iter().map(|&ci| d.range(ci)).collect();
-                let blobs = read_coalesced(&*r, &ranges?, DICT_GAP)?;
+                let blobs = read_coalesced(&*r, &ranges?, dict_gap)?;
                 blobs
                     .iter()
                     .map(|b| decompress_bounded(codec, b, max).ok())
@@ -280,13 +393,26 @@ impl V06File {
             });
             let mut section =
                 ChunkedSection::leafed(meta, dir.clone(), loader, cache.clone(), si as u8)
+                    .with_term_count_u64(count)
                     .with_bulk_loader(bulk)
                     .with_order(order);
             if order == crate::term_order::TermOrder::Sparql {
                 section = section.with_groups(s.groups);
             }
-            if si == derived::SECTION {
-                section = section.with_elided(elided.clone());
+            let mut sec_elided: Vec<(usize, usize)> = if si == derived::SECTION {
+                elided.clone()
+            } else {
+                Vec::new()
+            };
+            if let Some(t) = &tt {
+                let tt_runs = t.elided_runs(si);
+                if !tt_runs.is_empty() {
+                    sec_elided.extend_from_slice(tt_runs);
+                    sec_elided.sort_unstable_by_key(|r| r.0);
+                }
+            }
+            if !sec_elided.is_empty() {
+                section = section.with_elided(sec_elided);
             }
             sections.push(section);
             dirs.push(Some(dir));
@@ -332,6 +458,9 @@ impl V06File {
         dict.set_has_quoted_triples(self.h.flags & F_QUOTED != 0);
         if want[derived::SECTION] {
             dict = dict.with_derived(fams);
+        }
+        if let Some(tt) = tt {
+            dict = dict.with_triple_terms(tt);
         }
         Ok(dict)
     }
@@ -419,8 +548,8 @@ impl V06File {
                 .map(|(l, mn, mx, toff)| TileLeaf {
                     first: l.first,
                     n: l.n,
-                    min_a: *mn,
-                    max_a: *mx,
+                    min_a: u32::try_from(*mn).unwrap_or(u32::MAX),
+                    max_a: u32::try_from(*mx).unwrap_or(u32::MAX),
                     leaf: (leaves_base + l.off, l.len),
                     tile_base: data_base + p.data_off + toff,
                 })
@@ -487,8 +616,16 @@ impl V06File {
                 crate::index::ClusterRuns::new(c.classes, &c.run_tiles),
             );
         }
+        if let Some(so) = super::shape::SharedShapeOrder::from_file_shared(self)? {
+            index = index.with_shapes(so);
+        }
         index.set_read_concurrency(read_concurrency);
         Ok(index)
+    }
+
+    /// 64-bit hybrid default-graph index reader used when `self.h.id_widths != 0`.
+    pub fn index64(&self) -> Result<crate::id64::Index64, FileError> {
+        crate::id64::Index64::from_v06(self)
     }
 
     /// The text index (leafed token table), if the file has one.
@@ -594,6 +731,38 @@ impl V06File {
             .map(|p| p.entry_count)
     }
 
+    /// The spatial WKB + Hilbert R-tree index, lazy over this file's reader.
+    pub fn spatial_index(&self) -> Option<Result<crate::spatial_index::SpatialIndex, FileError>> {
+        let unit = self.root.unit(tag::SPATIAL)?;
+        let leaves = self.section(kind::SPATIAL_LEAVES).unwrap_or_default();
+        let data = self.section(kind::SPATIAL_DATA).unwrap_or_default();
+        Some(crate::spatial_index::SpatialIndex::new(
+            unit,
+            self.reader.clone(),
+            leaves,
+            data,
+            self.bound(kind::SPATIAL_LEAVES),
+            self.bound(kind::SPATIAL_DATA),
+            self.h.block_codec,
+        ))
+    }
+
+    /// The quantized IVF vector ANN index, lazy over this file's reader.
+    pub fn vector_index(&self) -> Option<Result<crate::vector_index::VectorIndex, FileError>> {
+        let unit = self.root.unit(tag::VECTORS)?;
+        let leaves = self.section(kind::VECTOR_LEAVES).unwrap_or_default();
+        let data = self.section(kind::VECTOR_DATA).unwrap_or_default();
+        Some(crate::vector_index::VectorIndex::new(
+            unit,
+            self.reader.clone(),
+            leaves,
+            data,
+            self.bound(kind::VECTOR_LEAVES),
+            self.bound(kind::VECTOR_DATA),
+            self.h.block_codec,
+        ))
+    }
+
     /// The quad index's root, if the file has named graphs.
     pub fn quad_root(&self) -> Option<Result<QuadRoot, FileError>> {
         self.root.unit(tag::QUAD).map(decode_quad_root)
@@ -628,11 +797,16 @@ impl V06File {
             .map(|mut v| {
                 v.tile_max = self.bound(kind::QUAD_DATA);
                 v.leaf_max = self.bound(kind::QUAD_LEAVES);
+                let quad_perms = if self.h.perms() == crate::index::PermSet::POS_OSP {
+                    crate::index::PermSet::CORE
+                } else {
+                    self.h.perms()
+                };
                 crate::quad::QuadNamed::new_v06(
                     self.reader.clone(),
                     v,
                     self.h.block_codec,
-                    self.h.perms(),
+                    quad_perms,
                     read_concurrency,
                 )
             }),

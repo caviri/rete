@@ -940,13 +940,13 @@ impl Run<'_> {
         let dict = self.ctx.rete.dictionary();
         let mut r = self.ctx.slots.empty_row();
         if let Some(i) = self.slots.0 {
-            r[i] = Some(Val::Id(i64::from(dict.subject_node(h.sid))));
+            r[i] = Some(Val::Id(dict.subject_id_to_node_u64(h.sid as u64) as i64));
         }
         if let Some(i) = self.slots.1 {
             r[i] = Some(Val::Str(Arc::from(format_score(h.score).as_str())));
         }
         if let Some(i) = self.slots.2 {
-            r[i] = Some(Val::Id(i64::from(dict.object_node(h.oid))));
+            r[i] = Some(Val::Id(dict.object_id_to_node_u64(h.oid as u64) as i64));
         }
         r
     }
@@ -1036,7 +1036,9 @@ pub(super) fn iter<'q>(
         let rows = cands.into_iter().take(limit).map(move |sid| {
             let mut r = ctx.slots.empty_row();
             if let Some(i) = slots.0 {
-                r[i] = Some(Val::Id(i64::from(ctx.rete.dictionary().subject_node(sid))));
+                r[i] = Some(Val::Id(
+                    ctx.rete.dictionary().subject_id_to_node_u64(sid as u64) as i64,
+                ));
             }
             r
         });
@@ -1144,7 +1146,9 @@ pub(super) fn join_bound<'q>(
         let mut ids: Vec<u32> = head
             .iter()
             .filter_map(|r| match r[slot] {
-                Some(Val::Id(n)) if n >= 0 => dict.node_as_subject_id(n as u32),
+                Some(Val::Id(n)) if n >= 0 => dict
+                    .node_as_subject_id_u64(n as u64)
+                    .and_then(|s| u32::try_from(s).ok()),
                 _ => None,
             })
             .collect();
@@ -1616,13 +1620,13 @@ fn iter_postings<'q>(
         let dict = ctx.rete.dictionary();
         let mut r = ctx.slots.empty_row();
         if let Some(i) = slots.0 {
-            r[i] = Some(Val::Id(i64::from(dict.subject_node(h.sid))));
+            r[i] = Some(Val::Id(dict.subject_id_to_node_u64(h.sid as u64) as i64));
         }
         if let Some(i) = slots.1 {
             r[i] = Some(Val::Str(Arc::from(format_score(h.score).as_str())));
         }
         if let Some(i) = slots.2 {
-            r[i] = Some(Val::Id(i64::from(dict.object_node(h.oid))));
+            r[i] = Some(Val::Id(dict.object_id_to_node_u64(h.oid as u64) as i64));
         }
         r
     };

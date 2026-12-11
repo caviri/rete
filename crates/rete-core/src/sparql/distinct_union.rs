@@ -96,9 +96,9 @@ fn lower(ctx: &Ctx, vars: &[String], src: &TriplePattern) -> Option<Lowered> {
 fn column_value(ctx: &Ctx, t: Triple, col: usize) -> i64 {
     let dict = ctx.rete.dictionary();
     match col {
-        0 => dict.subject_node(t.0) as i64,
+        0 => dict.subject_id_to_node_u64(t.0 as u64) as i64,
         1 => ctx.resolver.canon_id(-(t.1 as i64) - 1),
-        _ => dict.object_node(t.2) as i64,
+        _ => dict.object_id_to_node_u64(t.2 as u64) as i64,
     }
 }
 
@@ -307,6 +307,11 @@ pub(super) fn iter<'q>(
     vars: &'q [String],
     sources: &'q [TriplePattern],
 ) -> RowIter<'q> {
+    if let Some(idx64) = ctx.rete.index64() {
+        if std::ptr::eq(index, ctx.rete.default_index()) {
+            return crate::id64::eval_distinct_union64(ctx, idx64, vars, sources);
+        }
+    }
     let lowered: Vec<Lowered> = sources.iter().filter_map(|s| lower(ctx, vars, s)).collect();
     let Some(slots) = vars
         .iter()
@@ -351,14 +356,18 @@ pub(super) fn iter<'q>(
 fn role_id(ctx: &Ctx, col: usize, node: i64) -> Option<u32> {
     let dict = ctx.rete.dictionary();
     match col {
-        0 if node >= 0 => dict.node_as_subject_id(node as u32),
-        2 if node >= 0 => dict.node_as_object_id(node as u32),
+        0 if node >= 0 => dict
+            .node_as_subject_id_u64(node as u64)
+            .and_then(|s| u32::try_from(s).ok()),
+        2 if node >= 0 => dict
+            .node_as_object_id_u64(node as u64)
+            .and_then(|o| u32::try_from(o).ok()),
         // A predicate position: the value is a predicate tag, or a node whose
         // term is also a predicate.
-        1 if node < 0 => Some((-node - 1) as u32),
-        1 => dict
-            .node_term(node as u32)
-            .and_then(|t| dict.predicate_id(&t)),
+        1 => ctx
+            .resolver
+            .predicate_id_of_tag(node)
+            .and_then(|p| u32::try_from(p).ok()),
         _ => None,
     }
 }

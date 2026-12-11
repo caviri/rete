@@ -347,17 +347,31 @@ quoted triples builds byte-for-byte identically under either value. See
 which also covers using the two flags together to **translate** between the two
 worlds.
 
-`--permutations 3|6` (default **6**) chooses how many index permutations to
-store. `6` writes SPO, POS, OSP, SOP, PSO and OPS; `3` writes only SPO, POS and
+`--subject-layout spo|shape` (default **`spo`**) chooses how default-graph
+subject lookups are stored. `spo` writes format `0x08` tiled triple
+permutations; `shape` writes the format `0x09` shape-columnar subject section
+([SPEC.md §4.12](SPEC.md#412-format-0x09-shape-columnar-subjects-and-triple-term-string-elision),
+header flag `F_SHAPES = 0x80`, presence `P_SHAPES`), grouping subjects by their
+characteristic predicate set into column frames (`BITPACK`, `RLE`, `CONST`,
+`DELTA`, `DICT`, or `MULTI` lists) so multi-predicate subject stars (`?s a <C> ;
+<p1> ?o1 ; <p2> ?o2`) stream directly from column frames without per-predicate
+index joins. Incompatible with `--cluster-subjects-by-class`.
+
+`--permutations 2|3|6` chooses how many index permutations to store (`6` by
+default for `--subject-layout spo`; `3` by default for `--subject-layout shape`).
+`6` writes SPO, POS, OSP, SOP, PSO and OPS; `3` writes only SPO, POS and
 OSP — the orders that decide *routing*. Those three tie the longest bound prefix
 on all eight triple-pattern shapes, so a 3-permutation file answers **every query
 with the same rows, from the same tiles**; what it gives up is the sort-merge
 join, on the three (bound-set, join-column) shapes SOP/PSO/OPS existed for —
 most visibly `?s <p1> ?o1 . ?s <p2> ?o2`, two bound predicates sharing a subject.
-The three orders are 36.8%–50.5% of a built file
-([BENCHMARK.md](BENCHMARK.md#the-merge-join-permutations-cost-vs-benefit)), and
-the file records its own set in the header, so `rete info` / `rete stats` and the
-card's `signals.permutations` all report it.
+With `--subject-layout shape`, `--permutations 2` stores only `POS` and `OSP`
+(header `perm_mask = 0b000110`), omitting `SPO` altogether because the `0x09`
+shape section answers every subject-leading scan, export, card profile and
+derived-IRI check itself. The three merge-join orders are 36.8%–50.5% of a built
+file ([BENCHMARK.md](BENCHMARK.md#the-merge-join-permutations-cost-vs-benefit)),
+and the file records its own set in the header, so `rete info` / `rete stats`
+and the card's `signals.permutations` all report it.
 
 **A 3-permutation file is not readable by a Rete older than this one** — it
 refuses loudly (`malformed container: expected 6 permutation sections`, exit 1)
@@ -433,9 +447,61 @@ engine and the MCPB tools take the same option as `blobs`. See
 
 ```sh
 rete build photos.nt -o photos.rete --blobs
+rete build manifest.ttl -o media.rete --blobs-dir ./assets
 rete sparql photos.rete 'SELECT ?s (<https://w3id.org/rete/fn#blobRef>(?img) AS ?r)
   WHERE { ?s <http://schema.org/image> ?img }'
 ```
+
+`--blobs-dir <DIR>` attaches external binary files referenced as
+`"relative/path.bin"^^<https://w3id.org/rete/ns#file>` inside `<DIR>` directly
+into the `0x08` blob section (`BLOB_DATA`, deduplicated by BLAKE3-128),
+rewriting each object to the standard `ns#blob` reference without
+base64-encoding assets in `.nt` or `.ttl`. Every path is canonicalized and
+checked for containment inside `<DIR>` (`..`, absolute paths and symlink escapes
+are refused). Works in both in-RAM and `--memory-budget-mb` builds; extract or
+list stored blobs with [`rete blob`](#rete-blob-file-or-url-ref-or-hash----list---json---offset-n---length-m--o-path---memory-budget-mb-n).
+
+`--typed-values` (format `0x08`, presence `P_VALUES`, off by default) writes
+typed physical literal pages and per-predicate value zone maps
+([SPEC.md §6.7](SPEC.md#67-typed-physical-values-and-value-zone-maps-0x08-optional)):
+8 KiB binary `TypedVal` pages for Group 3 numbers, booleans and timestamps plus
+16 KiB value-sorted `(value, subject, object)` tiles per predicate. SPARQL
+numeric and date range `FILTER`s prune non-overlapping tiles without touching
+`DICT_DATA`, and numeric arithmetic, `ORDER BY`, `MIN`/`MAX` aggregates and
+columnar table scans decode values directly in binary. An older `0x08` reader
+safely ignores the section while `rete verify` checks its BLAKE3 digests.
+
+`--spatial-index` (format `0x08`, presence `P_SPATIAL`, off by default) writes
+compact little-endian ISO WKB geometries clustered along a 64-bit Hilbert curve
+behind a two-level packed static R-tree (`spatial-leaves` + `spatial`,
+[SPEC.md §6.8](SPEC.md#68-spatial-wkb-and-64-bit-hilbert-r-tree-0x08-optional)).
+Accelerates GeoSPARQL `FILTER`s (`geof:sfIntersects`, `geof:sfWithin`,
+`geof:sfContains`, `geof:distance`) and magic properties
+(`fn:spatialIntersects`, `fn:spatialWithin`, `fn:spatialNear`) so selective
+bounding-box and radius queries fetch only overlapping Hilbert tiles and zero
+unmatching WKT dictionary chunks.
+
+`--vector-index` (format `0x08`, presence `P_VECTORS`, off by default) builds a
+quantized IVF vector ANN index (`vector-leaves` + `vector`,
+[SPEC.md §6.9](SPEC.md#69-quantized-ivf-vector-ann-index-0x08-optional)) over
+`<https://w3id.org/rete/ns#vector>` literals and any predicates named by
+`--vector-predicate <IRI>` (repeatable; indexes JSON float arrays `"[...]"`).
+`--vector-quant sq8|f32` selects 8-bit scalar quantization (`sq8`, default, 4×
+smaller) or full 32-bit floats (`f32`); `--vector-metric cosine|l2|dot` selects
+L2-normalized cosine similarity (`cosine`, default), squared Euclidean distance
+(`l2`) or inner product (`dot`). Queries run via
+`(?s ?score) <https://w3id.org/rete/fn#nearest> ("[...]" k)` (or
+`<http://jena.apache.org/vec#nearest>`) over local and HTTP Range readers.
+
+`--csr[=both|out]` (format `0x08`, presence `P_CSR`, off by default; value takes
+`=`) builds an on-disk paged CSR adjacency section (`csr-leaves` + `csr`,
+[SPEC.md §6.10](SPEC.md#610-on-disk-paged-csr-adjacency-section-0x08-optional)):
+pre-partitioned ~64 KiB vertex pages over the default graph's node-to-node
+edges, streamed directly from sorted `SPO` (and `OSP` for reverse) tiles in both
+in-RAM and `--memory-budget-mb` builds with zero intermediate edge vector.
+`--csr` (or `--csr=both`) writes forward (`out`) and reverse (`in`) pages;
+`--csr=out` writes forward pages only. `rete edges --csr` and Python
+`Graph.csr()` stream pages directly out of `CSR_DATA`.
 
 `--named-graphs quad` (the default, and since format `0x06` the only layout)
 stores the named graphs of an N-Quads/TriG input in the **quad index**. The
@@ -636,10 +702,13 @@ default scope (3.3 M records) the text phase takes under a second of a build
 whose time goes to the 1.49 M named graphs.
 
 <a id="compression-knobs"></a>
-**Compression knobs (`--tile-kib`, `--dict-chunk-kib`, `--zstd-level`,
-`--frequent-objects`).** How the index and dictionary are cut and compressed.
-None of them changes the file format: every combination opens in every reader of
-format `0x05`, released ones included (see
+**Compression and dictionary knobs (`--tile-kib`, `--dict-chunk-kib`,
+`--dict-codec`, `--zstd-level`, `--frequent-objects`,
+`--elide-triple-term-strings`).** How the index and dictionary are cut and
+compressed. Except for `--dict-codec fsst` (codec `2`, `0x08`+) and
+`--elide-triple-term-strings` (format `0x09`), none of them changes the file
+format: every combination opens in every reader of format `0x05`, released ones
+included (see
 [compatibility.md](compatibility.md#04-writer-changes-that-every-0x05-reader-reads)),
 and every one changes the bytes but never an answer. The measurements behind the
 defaults are in [BENCHMARK.md](BENCHMARK.md#compression-04).
@@ -647,9 +716,11 @@ defaults are in [BENCHMARK.md](BENCHMARK.md#compression-04).
 | flag | default | what it trades |
 | --- | --- | --- |
 | `--tile-kib N` (4–4096) | 64 | Uncompressed size of an index tile, the unit a reader fetches and decompresses. 128 makes the file about 1% smaller and each touched tile larger; above 128 the file grows again (zstd's small-input parameters stop applying) and remote queries fetch more bytes (+9% at 256, +24% at 512). |
-| `--dict-chunk-kib N` (4–4096) | 64 | The same for dictionary chunks. |
-| `--zstd-level N` (1–22) | 9 | Level of every tile and chunk. `19` makes a file 4–9% smaller than `9` for about 2.7× the build CPU, and decodes 8–18% slower: a choice for a file built once and read for a long time. Levels between 9 and 19 gain little or nothing. |
+| `--dict-chunk-kib N` (4–4096) | 64 | Uncompressed size of a dictionary chunk (`4`–`16` pairs naturally with `--dict-codec fsst` for low-amplification cold HTTP Range lookups). |
+| `--dict-codec zstd\|fsst` | `zstd` | Dictionary chunk codec: `zstd` (`CODEC_ZSTD = 1`) or `fsst` (`CODEC_FSST_ZSTD = 2`, pure-Rust Fast Static Symbol Table compression, preserving compression ratio down to 4–8 KiB micro-chunks across native and `wasm32`). |
+| `--zstd-level N` (1–22) | 9 | Level of every zstd tile and chunk. `19` makes a file 4–9% smaller than `9` for about 2.7× the build CPU, and decodes 8–18% slower: a choice for a file built once and read for a long time. Levels between 9 and 19 gain little or nothing. |
 | `--frequent-objects N` | 0 (off) | Moves the `N` most frequent object-only terms (classes, controlled vocabularies, status literals) into the shared dictionary section, which gives them small ids where they sort ahead of the shared entities — the size effect of declaring the vocabulary in a TBox, without one. `64` made the OpenCitations samples 4.8–6.5% smaller, against 2.7–5.5% for their 499-statement TBox, and two other datasets 2.3–3.2% smaller, at no measurable build cost. With `--memory-budget-mb` too (refused up to 0.4.1): its chunks count their objects, one more pass over the chunks' terms picks the same `N` (most statements, ties by term order), and the file is the in-RAM build's, byte for byte — on the OpenCitations sample 5.75% smaller (data only, 10 chunks) and 3.80% (18.9 M statements with provenance, quad index), for about 1% more build time. |
+| `--elide-triple-term-strings` | off | Omits redundant Group 4 (`<< s p o >>`) dictionary chunk bodies (`clen = 0`), stamping format `0x09` and reconstructing triple-term strings recursively on demand from the structured `triple-terms` section ([SPEC.md §6.11](SPEC.md#611-structured-triple-terms-and-0x09-group-4-string-elision)). |
 
 Each flag falls back to an environment variable when left out
 (`RETE_TILE_KIB`, `RETE_DICT_CHUNK_KIB`, `RETE_ZSTD_LEVEL`,
@@ -792,8 +863,8 @@ writes. The named-graph layout is kept the same way: a quad-index input
 (`--named-graphs quad`) comes out as a quad-index file, and `merge` writes one
 when any of its inputs is one.
 
-### `rete convert <in.rete> -o <out.rete> [--tmp-dir dir] [--cluster-subjects-by-class] [--no-derive-iris] [--no-label-index] [--no-card-costs] [--memory-budget-mb N]`
-Turn a format `0x05`, `0x06` or `0x07` file into format `0x08`
+### `rete convert <in.rete> -o <out.rete> [--tmp-dir dir] [--cluster-subjects-by-class | --subject-layout spo|shape] [--permutations 2|3|6] [--typed-values] [--no-derive-iris] [--no-label-index] [--no-card-costs] [--memory-budget-mb N]`
+Turn a format `0x05`, `0x06`, `0x07` or `0x08` file into format `0x08` (or format `0x09` when `--subject-layout shape` is passed; `--typed-values` adds the `P_VALUES` accelerator section, and `--permutations 2|3|6` selects the target permutation set)
 ([SPEC §4.11](SPEC.md#411-format-0x08-and-compatibility)) without going back to the
 RDF source. Format `0x08` keeps its dictionary in the SPARQL order
 ([SPEC §5.2](SPEC.md#52-term-order-0x05-0x07-bytes-0x08-sparql)), so every term gets a
@@ -1256,8 +1327,11 @@ root and card digests, every section against its digest in the root, and the
 content hash recomputed from them; a failure names the section
 (`FAILED — content hash mismatch: the digest of index does not match`).
 `--section <name>` checks one section: `dict`, `index`, `quad`, `labels`,
-`text`, `pyramid`, `schema`, or a directory (`dict-leaves`, `index-leaves`,
-`quad-leaves`, `label-leaves`, `text-leaves`). On a `0x05` file: recompute the
+`text`, `text2`, `pyramid`, `blob`, `values`, `spatial`, `vector`, `csr`,
+`triple-terms`, `shape`, `card-annex`, `schema`, or a front directory
+(`dict-leaves`, `index-leaves`, `quad-leaves`, `label-leaves`, `text-leaves`,
+`text2-leaves`, `values-leaves`, `spatial-leaves`, `vector-leaves`,
+`csr-leaves`, `shape-leaves`, `label-root`). On a `0x05` file: recompute the
 blake3 content hash and compare to the header, and check the LABEL_INDEX /
 SCHEMA sections against their own digests (they are outside its content hash).
 Exits non-zero on corruption/truncation. Sections are streamed in 8 MiB reads,
@@ -1331,6 +1405,21 @@ section directory rather than read out of the card — see
 
 ### `rete graphs <file>`
 List the named-graph IRIs in a dataset (the default graph is unnamed).
+
+### `rete blob <file-or-url> (<ref-or-hash> | --list [--json]) [--offset N] [--length M] [-o PATH] [--memory-budget-mb N]`
+List stored binary blobs or stream raw byte slices out of a local or remote
+`http(s)://` `.rete` file (`BLOB_DATA`, format `0x08` data kind 24) in 256 KiB
+range chunks with zero base64 expansion. `--list` prints every stored blob's
+BLAKE3-128 hex hash, decoded byte length, MIME type and `fn:blobRef` query
+string (`--json` emits JSON). Passing a `fn:blobRef` string
+(`off=<abs>&len=<n>[&type=<mime>]`), a `ns#blob` lexical token, or a BLAKE3-128
+hex hash (or unique prefix) streams the raw bytes to stdout or `-o <PATH>`,
+optionally sliced to `[--offset N, --offset N + --length M)`.
+
+```sh
+rete blob media.rete --list --json
+rete blob https://host/media.rete a1b2c3d4 --offset 0 --length 4096 -o head.bin
+```
 
 ### `rete export <file> [--format nq|ttl|trig|jsonld|hdt] [--graph G] [--subject S] [--predicate P] [--object O] [--sanitize-iris] [--no-prefixes] [--quoted-triple-syntax rdf12|rdf-star] [--compress none|zstd|gzip] [--compress-level N] [--in-memory]`
 Serialize the dataset, or a slice of it.
@@ -2179,16 +2268,24 @@ rete reach deps.rete --predicate '<http://ex/dependsOn>' --seed '<http://ex/log4
 rete reach g.rete --predicate '<http://ex/knows>' --seeds-file seeds.txt --parallel --count
 ```
 
-### `rete edges <file-or-url> [--predicate IRI…] [--graph IRI… | --union-default-graph] [--with-predicate] [--ids dense|dictionary] [--format csv|bin|npy] [-o PATH] [--nodes PATH] [--query SPARQL] [--nulls error|keep|drop] [--chunk N] [--max-result-rows N] [--max-fetch-mb N] [--timeout-s S] [--max-rows-held N]`
+### `rete edges <file-or-url> [--predicate IRI…] [--graph IRI… | --union-default-graph] [--with-predicate] [--ids dense|dictionary] [--format csv|bin|npy] [-o PATH] [--nodes PATH] [--csr [--direction out|in] [--simple] [--index-width 32|64] [--indptr PATH]] [--query SPARQL | --query-file PATH] [--nulls error|keep|drop] [--chunk N] [--memory-budget-mb N] [--max-result-rows N] [--max-fetch-mb N] [--timeout-s S] [--max-rows-held N]`
 The graph as integers for numeric code: every triple whose object is a node, as
 `src,dst[,pred]` ids read from the index with no term decoded (CSV, raw `uint32`
 or a NumPy `.npy` of shape `(edges, columns)`). `--ids dense` numbers the nodes
-`0..n` and `--nodes` writes the map back; `--query` takes the columns of a SELECT
-instead. Works on a URL and prints the bytes and requests. See
+`0..n` and `--nodes` writes the map back; `--query` (or `--query-file`) takes
+the columns of a SELECT instead. `--csr` projects compressed sparse row arrays
+(`indptr` + `indices`), streaming directly from the file's `CSR_DATA` section
+when built with `rete build --csr` (or from sorted index tiles otherwise), with
+`--direction out|in`, `--simple` (deduplicated sorted rows), `--indptr <PATH>`
+(writes 64-bit `indptr` offsets to a separate file, required for `--csr --format
+npy`), and `--index-width 32|64` (`64` emits `uint64` neighbor `indices`
+matching `uint64` `indptr` for zero-copy Arrow / `icebug` / GraphBLAS
+ingestion). Works on a URL and prints the bytes and requests. See
 [The graph as integers](edges.md).
 
 ```sh
 rete edges graph.rete --predicate http://xmlns.com/foaf/0.1/knows --format npy -o edges.npy --nodes nodes.npy
+rete edges graph.rete --csr --index-width 64 --format npy --indptr indptr.npy -o indices.npy
 ```
 
 ## Over HTTP

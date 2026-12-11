@@ -1518,6 +1518,17 @@ pub struct AssembleOptions<'a> {
     /// stored raw, once per content, the same file the external build writes
     /// with [`crate::extbuild::ExternalBuildOptions::blobs`]. `None`: no section.
     pub blobs: Option<usize>,
+    /// Write the spatial WKB + Hilbert R-tree index (`0x08`, `--spatial-index`).
+    pub spatial_index: bool,
+    /// Write the quantized IVF vector ANN index (`0x08`, `--vector-index`).
+    pub vector_index: Option<&'a crate::vector_index::VectorIndexOptions>,
+    /// Directory for external binary file attachment (`rete build --blobs-dir <DIR>`):
+    /// `"relative/path"^^<https://w3id.org/rete/ns#file>` objects are validated,
+    /// hashed, stored in the blob section, and rewritten to `rete:blob` references.
+    pub blobs_dir: Option<&'a std::path::Path>,
+    /// Build and store the paged CSR adjacency section ([`crate::csr_section`],
+    /// `rete build --csr`). `None`: no section.
+    pub csr: Option<crate::csr_section::CsrBuildOpts>,
 }
 
 impl AssembleOptions<'_> {
@@ -1538,6 +1549,10 @@ impl AssembleOptions<'_> {
             label_index: false,
             schema: false,
             blobs: None,
+            spatial_index: false,
+            vector_index: None,
+            blobs_dir: None,
+            csr: None,
         }
     }
 
@@ -1572,12 +1587,25 @@ impl AssembleOptions<'_> {
 ///
 /// With [`GraphLayout::Quad`] and a permutation set other than
 /// [`PermSet::CORE`](crate::index::PermSet::CORE) or
-/// [`PermSet::ALL`](crate::index::PermSet::ALL), when the input has named graphs.
+/// [`PermSet::ALL`](crate::index::PermSet::ALL), when the input has named graphs,
+/// or if [`AssembleOptions::blobs_dir`] rejects an external `ns#file` attachment
+/// (use [`try_assemble_dataset_opts`] to receive an [`IngestError`] instead).
 pub fn assemble_dataset_opts<M: IntoMetadata>(
     quads: Vec<RawQuad>,
     opts: &AssembleOptions<'_>,
     metadata: impl FnOnce(&BuildStats, &[RawQuad]) -> M,
 ) -> (Vec<u8>, BuildStats) {
+    try_assemble_dataset_opts(quads, opts, metadata).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Fallible twin of [`assemble_dataset_opts`], returning [`IngestError`] when an
+/// external `ns#file` attachment under [`AssembleOptions::blobs_dir`] fails path
+/// validation or I/O.
+pub fn try_assemble_dataset_opts<M: IntoMetadata>(
+    quads: Vec<RawQuad>,
+    opts: &AssembleOptions<'_>,
+    metadata: impl FnOnce(&BuildStats, &[RawQuad]) -> M,
+) -> Result<(Vec<u8>, BuildStats), IngestError> {
     use crate::build_progress::{self as progress, Stat, Ticker, Unit};
     use crate::build_trace::Phase;
     let graphs = opts.graph_layout;
@@ -1585,15 +1613,18 @@ pub fn assemble_dataset_opts<M: IntoMetadata>(
     // Stored files first: every later step (dictionary, card, file) sees the
     // reference terms, as in the external build.
     let mut quads = quads;
-    let blobs = opts.blobs.map(|min| {
-        let mut b = crate::blob::BlobBuf::new(min);
+    let mut blobs = crate::blob::BlobBuf::from_options(opts.blobs, opts.blobs_dir)
+        .map_err(|e| IngestError::Io(e.to_string()))?;
+    if let Some(b) = blobs.as_mut() {
         for q in quads.iter_mut() {
-            if let Some(t) = b.rewrite(&q.2) {
+            if let Some(t) = b
+                .try_rewrite(&q.2)
+                .map_err(|e| IngestError::Io(e.to_string()))?
+            {
                 q.2 = t;
             }
         }
-        b
-    });
+    }
     progress::begin(Phase::Dictionary, n, Unit::Statements);
     let mut ticker = Ticker::new();
     let mut db = DictionaryBuilder::new();
@@ -1607,7 +1638,7 @@ pub fn assemble_dataset_opts<M: IntoMetadata>(
     ticker.flush();
     let dict = db.build();
     crate::build_trace::lap(Phase::Dictionary);
-    progress::set_stat(Stat::Terms, dict.term_count().into());
+    progress::set_stat(Stat::Terms, dict.term_count());
 
     progress::begin(Phase::Encode, n, Unit::Statements);
     let mut default_triples = Vec::new();
@@ -1793,20 +1824,36 @@ where
     let mut db = DictionaryBuilder::new();
     // Stored files: pass 1 stores each one at its first read, in input order
     // (the external build's order), pass 2 finds the same reference terms.
-    let mut blobs = opts.blobs.map(crate::blob::BlobBuf::new);
-    stream(&mut |(s, p, o, g)| {
+    let mut blobs = crate::blob::BlobBuf::from_options(opts.blobs, opts.blobs_dir)
+        .map_err(|e| IngestError::Io(e.to_string()))?;
+    let mut blob_err: Option<IngestError> = None;
+    let r1 = stream(&mut |(s, p, o, g)| {
+        if blob_err.is_some() {
+            return;
+        }
         let o = match blobs.as_mut() {
-            Some(b) => b.rewrite(&o).unwrap_or(o),
+            Some(b) => match b.try_rewrite(&o) {
+                Ok(Some(t)) => t,
+                Ok(None) => o,
+                Err(e) => {
+                    blob_err = Some(IngestError::Io(e.to_string()));
+                    return;
+                }
+            },
             None => o,
         };
         db.observe(&s, &p, &o);
         if let (GraphLayout::Quad, Some(g)) = (graphs, g) {
             db.observe_graph(&g);
         }
-    })?;
+    });
+    if let Some(e) = blob_err {
+        return Err(e);
+    }
+    r1?;
     let dict = db.build();
     crate::build_trace::lap(Phase::ParseDictionary);
-    progress::set_stat(Stat::Terms, dict.term_count().into());
+    progress::set_stat(Stat::Terms, dict.term_count());
 
     // Pass 2: encode each quad to an id-triple, bucketing named graphs.
     progress::begin(Phase::ParseEncode, None, Unit::None);
@@ -1836,15 +1883,7 @@ where
     };
     let pending = metadata(&stats, &dict, &default_triples);
     crate::build_trace::lap(crate::build_trace::Phase::CardDerive);
-    Ok(finish_assembly(
-        dict,
-        default_triples,
-        named,
-        opts,
-        pending,
-        stats,
-        blobs,
-    ))
+    finish_assembly(dict, default_triples, named, opts, pending, stats, blobs)
 }
 
 /// The shared tail of every build path: from a finished dictionary + encoded
@@ -1859,7 +1898,7 @@ fn finish_assembly<M: IntoMetadata>(
     pending: M,
     mut stats: BuildStats,
     blobs: Option<crate::blob::BlobBuf>,
-) -> (Vec<u8>, BuildStats) {
+) -> Result<(Vec<u8>, BuildStats), IngestError> {
     use crate::build_progress::{self as progress, Unit};
     use crate::build_trace::Phase;
     let has_named = named.graph_count() > 0;
@@ -1946,8 +1985,12 @@ fn finish_assembly<M: IntoMetadata>(
     // dropped. Without either section the triples stay in input order.
     let mut label_section = Vec::new();
     let mut schema_section = Vec::new();
-    if opts.label_index || opts.schema {
-        progress::begin(Phase::LabelsSchema, None, Unit::None);
+    let mut spatial_section = Vec::new();
+    let mut vector_section = Vec::new();
+    if opts.label_index || opts.schema || opts.spatial_index || opts.vector_index.is_some() {
+        if opts.label_index || opts.schema {
+            progress::begin(Phase::LabelsSchema, None, Unit::None);
+        }
         crate::schema_section::sort_dedup_spo(&mut default_triples);
         if opts.label_index {
             let entries = crate::label_index::entries_from_sorted_triples(&dict, &default_triples);
@@ -1962,7 +2005,25 @@ fn finish_assembly<M: IntoMetadata>(
             )
             .encode();
         }
-        crate::build_trace::lap(crate::build_trace::Phase::LabelsSchema);
+        if opts.label_index || opts.schema {
+            crate::build_trace::lap(crate::build_trace::Phase::LabelsSchema);
+        }
+        if opts.spatial_index {
+            spatial_section = crate::spatial_index::build_in_ram_carrier(
+                &dict,
+                &default_triples,
+                crate::file::writer_codec(),
+            );
+        }
+        if let Some(vopts) = opts.vector_index {
+            vector_section = crate::vector_index::build_in_ram_carrier(
+                &dict,
+                &default_triples,
+                vopts,
+                crate::file::writer_codec(),
+            )
+            .map_err(|e| IngestError::Io(e.to_string()))?;
+        }
     }
 
     // From here the dictionary is only needed for its own serialized bytes. Encode
@@ -1972,9 +2033,10 @@ fn finish_assembly<M: IntoMetadata>(
     // (the dictionary) right when the index sort needs the headroom. The output is
     // byte-for-byte identical to serializing the dictionary inline.
     let codec = crate::file::writer_codec();
+    let dict_codec = crate::file::writer_dict_codec();
     progress::begin(Phase::DictionarySection, None, Unit::None);
-    let dict_container = crate::file::encode_dict_container(&dict, codec);
-    let term_count = dict.term_count() as u64;
+    let dict_container = crate::file::encode_dict_container(&dict, dict_codec);
+    let term_count = dict.term_count();
     let has_quoted_triples = dict.has_quoted_triples();
     let term_order = dict.order();
     drop(dict);
@@ -1991,12 +2053,22 @@ fn finish_assembly<M: IntoMetadata>(
         NamedQuads::PerGraph(m) => (m.values().map(|t| t.len() as u64).sum(), 0),
         NamedQuads::Quad { quads, .. } => (0, quads.len() as u64),
     };
-    let rows = (default_triples.len() as u64 + per_graph) * perms.len() as u64 + quad_rows;
+    let omit_spo_09 = perms == crate::index::PermSet::POS_OSP;
+    assert!(
+        !(omit_spo_09 && crate::build_record::writes_legacy()),
+        "POS+OSP without SPO requires format 0x09 (--subject-layout shape)"
+    );
+    let build_perms = if omit_spo_09 {
+        crate::index::PermSet::CORE
+    } else {
+        perms
+    };
+    let rows = (default_triples.len() as u64 + per_graph) * build_perms.len() as u64 + quad_rows;
     progress::begin(Phase::IndexPermutations, Some(rows), Unit::Records);
     let build_index = |triples: Vec<(u32, u32, u32)>| -> crate::GraphIndex {
         let n = triples.len();
         let b = GraphIndexBuilder::from_triples(triples)
-            .with_perms(perms)
+            .with_perms(build_perms)
             .with_progress();
         if n > LOWMEM_TRIPLE_THRESHOLD {
             b.build_seq()
@@ -2021,7 +2093,7 @@ fn finish_assembly<M: IntoMetadata>(
             // carries that one; the legacy `0x05` output (a test hook) keeps
             // the file's whole permutation set.
             let q = if crate::build_record::writes_legacy() {
-                crate::quad::encode_quad_index(quads, perms, codec)
+                crate::quad::encode_quad_index(quads, build_perms, codec)
             } else {
                 crate::quad::encode_quad_gspo(quads, codec)
             }
@@ -2073,6 +2145,7 @@ fn finish_assembly<M: IntoMetadata>(
         text_index_partial,
         text_index_v2,
         text_index_named,
+        dict_codec,
         codec,
         term_order,
     );
@@ -2082,23 +2155,47 @@ fn finish_assembly<M: IntoMetadata>(
     let blob_section = blobs
         .map(crate::blob::BlobBuf::into_bytes)
         .unwrap_or_default();
+    let csr_marker = opts
+        .csr
+        .map(|c| c.to_marker_bytes().to_vec())
+        .unwrap_or_default();
     let appended: Vec<(crate::header::SectionKind, &[u8])> = [
         (crate::header::SectionKind::LabelIndex, &label_section[..]),
         (crate::header::SectionKind::Schema, &schema_section[..]),
         (crate::header::BLOB_DATA_05, &blob_section[..]),
+        (crate::header::SPATIAL_INDEX_05, &spatial_section[..]),
+        (crate::header::VECTOR_INDEX_05, &vector_section[..]),
+        (crate::header::CSR_OPT_05, &csr_marker[..]),
     ]
     .into_iter()
-    .filter(|(k, b)| !b.is_empty() || *k != crate::header::BLOB_DATA_05)
+    .filter(|(k, b)| {
+        !b.is_empty()
+            || !matches!(
+                *k,
+                crate::header::BLOB_DATA_05
+                    | crate::header::SPATIAL_INDEX_05
+                    | crate::header::VECTOR_INDEX_05
+                    | crate::header::CSR_OPT_05
+            )
+    })
     .collect();
-    let bytes = if label_section.is_empty() && schema_section.is_empty() && blob_section.is_empty()
+    let mut bytes = if label_section.is_empty()
+        && schema_section.is_empty()
+        && blob_section.is_empty()
+        && spatial_section.is_empty()
+        && vector_section.is_empty()
+        && csr_marker.is_empty()
     {
         bytes
     } else {
         crate::file::append_sections(&bytes, &appended)
             .expect("appending to an image this function just wrote")
     };
+    if omit_spo_09 {
+        bytes[5] |= crate::header::FLAG_OMIT_SPO_09;
+    }
     crate::build_trace::lap(crate::build_trace::Phase::Serialize);
-    (bytes, stats)
+    Ok((bytes, stats))
 }
 
 /// Above this default-graph triple count, the index is built one permutation at a

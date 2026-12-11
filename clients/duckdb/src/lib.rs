@@ -29,6 +29,10 @@ use std::time::Instant;
 use duckdb::core::{DataChunkHandle, FlatVector, Inserter, LogicalTypeHandle, LogicalTypeId};
 use duckdb::vtab::{BindInfo, InitInfo, TableFunctionInfo, VTab};
 use duckdb::{ffi, Connection};
+use rete_core::columnar::{
+    query_triples_projected, ColData, ColType, ColVec, ColumnCursor, ProjectedCol,
+    ProjectedTripleBatch, TextMode,
+};
 use rete_core::{
     eval_query, eval_select_rows, terms, Binding, BlockCacheReader, CountingReader, QueryOpts,
     QueryOutput, RangeReader, Rete, SelectRows, SparqlError,
@@ -41,8 +45,6 @@ const CHUNK: usize = 2048;
 /// Rows `rete_sparql` decodes at bind to choose its column types. They are kept
 /// and emitted first, so the sample is never decoded twice.
 const SAMPLE: usize = 5 * CHUNK;
-/// Values per predicate `rete_table` reads at bind to type a column.
-const COLUMN_SAMPLE: usize = 64;
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 
@@ -770,13 +772,15 @@ struct TriplesBind {
     s: Option<String>,
     p: Option<String>,
     o: Option<String>,
+    limit: Option<usize>,
 }
 
 struct TriplesState {
     cursor: u64,
     done: bool,
-    buf: Vec<(String, String, String)>,
+    buf: ProjectedTripleBatch,
     pos: usize,
+    emitted: usize,
 }
 
 struct TriplesInit {
@@ -797,16 +801,24 @@ impl VTab for TriplesVTab {
                 .filter(|v| !v.is_null())
                 .map(|v| as_term(&v.to_string()))
         };
+        let limit = bind
+            .get_named_parameter("max_rows")
+            .filter(|v| !v.is_null())
+            .map(|v| v.to_int64().max(0) as usize);
         let g = open_graph(&src)?;
         for c in TRIPLE_COLS {
             bind.add_result_column(c, varchar());
         }
-        bind.set_cardinality(g.rete.header().quad_count, false);
+        let est = limit.map_or(g.rete.header().quad_count, |n| {
+            g.rete.header().quad_count.min(n as u64)
+        });
+        bind.set_cardinality(est, false);
         Ok(TriplesBind {
             graph: named("graph"),
             s: named("s"),
             p: named("p"),
             o: named("o"),
+            limit,
             g,
         })
     }
@@ -821,8 +833,9 @@ impl VTab for TriplesVTab {
             state: Mutex::new(TriplesState {
                 cursor: 0,
                 done: false,
-                buf: Vec::new(),
+                buf: ProjectedTripleBatch::default(),
                 pos: 0,
+                emitted: 0,
             }),
         })
     }
@@ -831,44 +844,78 @@ impl VTab for TriplesVTab {
         let b = func.get_bind_data();
         let init = func.get_init_data();
         let mut st = lock(&init.state);
-        while st.pos == st.buf.len() && !st.done {
+        if let Some(lim) = b.limit {
+            if st.emitted >= lim {
+                out.set_len(0);
+                return Ok(());
+            }
+        }
+        while st.pos == st.buf.num_rows && !st.done {
             b.g.begin();
-            let (batch, cursor, done) = b.g.rete.query_batch(
+            let (batch, cursor, done) = query_triples_projected(
+                &b.g.rete,
                 b.graph.as_deref(),
                 b.s.as_deref(),
                 b.p.as_deref(),
                 b.o.as_deref(),
+                &init.cols,
                 st.cursor,
                 CHUNK,
             );
             b.g.check()?;
-            *st = TriplesState {
-                cursor,
-                done,
-                buf: batch,
-                pos: 0,
-            };
+            st.cursor = cursor;
+            st.done = done;
+            st.buf = batch;
+            st.pos = 0;
         }
-        let n = (st.buf.len() - st.pos).min(CHUNK);
-        let rows = &st.buf[st.pos..st.pos + n];
+        let rem_limit = b
+            .limit
+            .map_or(usize::MAX, |lim| lim.saturating_sub(st.emitted));
+        let n = (st.buf.num_rows - st.pos).min(CHUNK).min(rem_limit);
+        let base = st.pos;
         for (out_i, &col) in init.cols.iter().enumerate() {
             let mut v = out.flat_vector(out_i);
-            for (r, (s, p, o)) in rows.iter().enumerate() {
-                let val: Option<std::borrow::Cow<'_, str>> = match col {
-                    0 => Some(terms::lexical(s)),
-                    1 => Some(terms::lexical(p)),
-                    2 => Some(terms::lexical(o)),
-                    3 => terms::literal_datatype(o).map(Into::into),
-                    4 => terms::lang_tag(o).filter(|l| !l.is_empty()).map(Into::into),
-                    _ => None,
-                };
-                match val {
-                    Some(x) => v.insert(r, x.as_ref()),
-                    None => v.set_null(r),
+            match col {
+                0 => {
+                    for r in 0..n {
+                        v.insert(r, st.buf.s[base + r].as_str());
+                    }
+                }
+                1 => {
+                    for r in 0..n {
+                        v.insert(r, st.buf.p[base + r].as_str());
+                    }
+                }
+                2 => {
+                    for r in 0..n {
+                        v.insert(r, st.buf.o[base + r].as_str());
+                    }
+                }
+                3 => {
+                    for r in 0..n {
+                        match &st.buf.o_datatype[base + r] {
+                            Some(dt) => v.insert(r, dt.as_str()),
+                            None => v.set_null(r),
+                        }
+                    }
+                }
+                4 => {
+                    for r in 0..n {
+                        match &st.buf.o_lang[base + r] {
+                            Some(lang) => v.insert(r, lang.as_str()),
+                            None => v.set_null(r),
+                        }
+                    }
+                }
+                _ => {
+                    for r in 0..n {
+                        v.set_null(r);
+                    }
                 }
             }
         }
         st.pos += n;
+        st.emitted += n;
         out.set_len(n);
         Ok(())
     }
@@ -882,12 +929,12 @@ impl VTab for TriplesVTab {
     }
 
     fn named_parameters() -> Option<Vec<(String, LogicalTypeHandle)>> {
-        Some(
-            ["s", "p", "o", "graph"]
-                .into_iter()
-                .map(|n| (n.to_string(), varchar()))
-                .collect(),
-        )
+        let mut p: Vec<(String, LogicalTypeHandle)> = ["s", "p", "o", "graph"]
+            .into_iter()
+            .map(|n| (n.to_string(), varchar()))
+            .collect();
+        p.push(("max_rows".into(), bigint()));
+        Some(p)
     }
 }
 
@@ -921,8 +968,6 @@ struct Catalog {
     /// "card", "schema" or "graph"
     source: &'static str,
     tables: Vec<Table>,
-    /// predicate → how many tables carry it
-    pred_tables: HashMap<String, usize>,
 }
 
 impl Catalog {
@@ -1046,7 +1091,6 @@ fn catalog(g: &Graph) -> Res<Arc<Catalog>> {
             columns: Vec::new(),
         });
     }
-    let mut pred_tables: HashMap<String, usize> = HashMap::new();
     for (class, pred, range, n) in relations {
         if pred == RDF_TYPE {
             continue;
@@ -1059,7 +1103,6 @@ fn catalog(g: &Graph) -> Res<Arc<Catalog>> {
             c.ranges.push(range);
             continue;
         }
-        *pred_tables.entry(pred.clone()).or_default() += 1;
         let mut name = local_name(&pred);
         while name == "_id" || t.columns.iter().any(|c| c.name == name) {
             name.push('_');
@@ -1071,31 +1114,34 @@ fn catalog(g: &Graph) -> Res<Arc<Catalog>> {
             ranges: vec![range],
         });
     }
-    let c = Arc::new(Catalog {
-        source,
-        tables,
-        pred_tables,
-    });
+    let c = Arc::new(Catalog { source, tables });
     let _ = g.catalog.set(c.clone());
     Ok(c)
 }
 
-/// A column's type, from the first values of its predicate.
+/// A column's deterministic SQL type across all values of `pred` in the graph
+/// (using `P_VALUES` zone maps + `SCHEMA`, or full `POS` distinct-object scan —
+/// promoting incompatible mixed datatypes losslessly to `VARCHAR`).
 fn column_kind(g: &Graph, pred: &str) -> Res<Kind> {
     if let Some(k) = lock(&g.kinds).get(pred) {
         return Ok(*k);
     }
-    let q = format!("SELECT ?o WHERE {{ ?s <{pred}> ?o }} LIMIT {COLUMN_SAMPLE}");
+    let pred_token = format!("<{pred}>");
+    let Some(pred_id) = g.rete.dictionary().predicate_id(&pred_token) else {
+        lock(&g.kinds).insert(pred.to_string(), Kind::Varchar);
+        return Ok(Kind::Varchar);
+    };
     g.begin();
-    let out = eval_query(&g.rete, &q).map_err(|e| format!("rete: {e}"))?;
+    let col_ty = rete_core::columnar::infer_predicate_type(&g.rete, pred_id);
     g.check()?;
-    let mut k = None;
-    if let QueryOutput::Select(_, rows) = out {
-        for t in rows.iter().filter_map(|b| b.get("o")) {
-            k = Some(join(k, classify(t).0));
-        }
-    }
-    let k = k.unwrap_or(Kind::Varchar);
+    let k = match col_ty {
+        ColType::Int64 => Kind::Bigint,
+        ColType::Int128 | ColType::Decimal { .. } | ColType::Float64 => Kind::Double,
+        ColType::Bool => Kind::Boolean,
+        ColType::DateDays => Kind::Date,
+        ColType::TimestampMicros => Kind::Timestamp,
+        ColType::Utf8 | ColType::List(_) => Kind::Varchar,
+    };
     lock(&g.kinds).insert(pred.to_string(), k);
     Ok(k)
 }
@@ -1256,42 +1302,33 @@ impl VTab for ColumnsVTab {
 
 // ------------------------------------------------------------------ rete_table
 
-/// When the main result has at most this many subjects, a multi-valued column
-/// is fetched for those subjects only (`VALUES`), not for the whole predicate.
-const BIND_JOIN: usize = 2000;
-
 /// One column of `rete_table`. Column 0 is `_id`.
 struct TCol {
     name: String,
-    pred: String,
+    pred_id: Option<u32>,
     kind: Kind,
-    /// Every instance has a value: a plain pattern, not an OPTIONAL.
-    required: bool,
-    /// Other tables carry the predicate too, so it alone does not pin the class.
-    shared: bool,
-    /// Some subject has several values: a LIST column, fetched on its own.
+    /// Some subject has several values: a LIST column.
     multi: bool,
 }
 
 struct TableBind {
     g: Arc<Graph>,
     class: String,
+    class_id: Option<u32>,
     cols: Vec<TCol>,
     text: Text,
-    /// `max_rows := n`: DuckDB does not push a LIMIT into a table function, so
-    /// this one goes into the SPARQL (handy on a large remote file).
+    /// `max_rows := n`: early limit pushed straight into [`ColumnCursor`].
     limit: Option<i64>,
 }
 
 struct TableInit {
-    /// The SPARQL the projection turned into (printed by `RETE_DUCKDB_TRACE`).
-    sparql: String,
-    /// output position → (declared column index, SPARQL variable)
-    out: Vec<(usize, String)>,
-    paged: Paged,
-    /// multi-valued column index → subject token → value tokens
-    lists: HashMap<usize, HashMap<String, Vec<String>>>,
-    next: Mutex<usize>,
+    /// For each DuckDB output vector slot: `Some(idx_in_batch_columns)` or
+    /// `None` for a virtual/absent column (`COLUMN_IDENTIFIER_ROW_ID`).
+    out_map: Vec<Option<usize>>,
+    cursor: Mutex<ColumnCursor>,
+    scan_ns: AtomicU64,
+    write_ns: AtomicU64,
+    rows_out: AtomicU64,
 }
 
 /// predicate IRI → the most values one subject has for it, from the file's
@@ -1320,91 +1357,112 @@ fn is_multi(g: &Graph, c: &Column, rows: u64) -> bool {
     }
 }
 
-struct TableVTab;
-
-impl TableVTab {
-    /// One star over the projected single-valued columns: required predicates
-    /// as plain patterns, sparse ones as OPTIONAL, `?_id a <class>` when
-    /// nothing else pins the subject to the class.
-    fn sparql(b: &TableBind, used: &[usize]) -> String {
-        let real: Vec<usize> = used
-            .iter()
-            .copied()
-            .filter(|&i| i > 0 && i < b.cols.len())
-            .collect();
-        let single: Vec<usize> = real.iter().copied().filter(|&i| !b.cols[i].multi).collect();
-        let mut pats = Vec::new();
-        if !single
-            .iter()
-            .any(|&i| b.cols[i].required && !b.cols[i].shared)
-        {
-            pats.push(format!("?_id a <{}> .", b.class));
-        }
-        let (req, opt): (Vec<usize>, Vec<usize>) =
-            single.iter().partition(|&&i| b.cols[i].required);
-        for i in req {
-            pats.push(format!("?_id <{}> ?c{i} .", b.cols[i].pred));
-        }
-        for i in opt {
-            pats.push(format!("OPTIONAL {{ ?_id <{}> ?c{i} }}", b.cols[i].pred));
-        }
-        // `?_id` is decoded only when it is needed: read by SQL, the key of a
-        // LIST column, or the only thing left (`count(*)` wants one row per match).
-        let mut sel: Vec<String> = single.iter().map(|i| format!("?c{i}")).collect();
-        if used.contains(&0) || real.len() > single.len() || sel.is_empty() {
-            sel.insert(0, "?_id".into());
-        }
-        let limit = b.limit.map(|n| format!(" LIMIT {n}")).unwrap_or_default();
-        format!(
-            "SELECT {} WHERE {{\n  {}\n}}{limit}",
-            sel.join(" "),
-            pats.join("\n  ")
-        )
+fn kind_to_col_type(k: Kind) -> ColType {
+    match k {
+        Kind::Bigint => ColType::Int64,
+        Kind::Double => ColType::Float64,
+        Kind::Boolean => ColType::Bool,
+        Kind::Date => ColType::DateDays,
+        Kind::Timestamp => ColType::TimestampMicros,
+        Kind::Varchar => ColType::Utf8,
     }
+}
 
-    /// Every value of a multi-valued column, by subject: for the subjects of a
-    /// small result only, else for the whole predicate.
-    fn values(b: &TableBind, col: &TCol, paged: &Paged) -> Res<HashMap<String, Vec<String>>> {
-        let ids: Vec<&str> = paged
-            .head
-            .iter()
-            .filter_map(|r| r.get("_id"))
-            .map(String::as_str)
-            .collect();
-        let small = paged.rows.len() <= BIND_JOIN
-            && ids.len() == paged.rows.len()
-            && ids.iter().all(|t| terms::is_iri(t));
-        let q = if small {
-            if ids.is_empty() {
-                return Ok(HashMap::new());
+fn write_scalar_col_vec(dst: &mut FlatVector, col: &ColVec, n: usize) {
+    // SAFETY: `dst` was declared with the logical type corresponding to `col.data`,
+    // and `n <= CHUNK` (or `n == total` on a resized ListVector child).
+    unsafe {
+        match &col.data {
+            ColData::Int64(vals) => {
+                dst.as_mut_slice::<i64>()[..n].copy_from_slice(&vals[..n]);
+                for (r, &ok) in col.valid[..n].iter().enumerate() {
+                    if !ok {
+                        dst.set_null(r);
+                    }
+                }
             }
-            format!(
-                "SELECT ?_id ?v WHERE {{ VALUES ?_id {{ {} }} ?_id <{}> ?v }}",
-                ids.join(" "),
-                col.pred
-            )
-        } else if col.shared {
-            format!(
-                "SELECT ?_id ?v WHERE {{ ?_id a <{}> . ?_id <{}> ?v }}",
-                b.class, col.pred
-            )
-        } else {
-            format!("SELECT ?_id ?v WHERE {{ ?_id <{}> ?v }}", col.pred)
-        };
-        b.g.begin();
-        let out = eval_query(&b.g.rete, &q).map_err(|e| format!("rete: {e}"))?;
-        b.g.check()?;
-        let mut by: HashMap<String, Vec<String>> = HashMap::new();
-        if let QueryOutput::Select(_, rows) = out {
-            for mut r in rows {
-                if let (Some(id), Some(v)) = (r.remove("_id"), r.remove("v")) {
-                    by.entry(id).or_default().push(v);
+            ColData::Float64(vals) => {
+                dst.as_mut_slice::<f64>()[..n].copy_from_slice(&vals[..n]);
+                for (r, &ok) in col.valid[..n].iter().enumerate() {
+                    if !ok {
+                        dst.set_null(r);
+                    }
+                }
+            }
+            ColData::Bool(vals) => {
+                dst.as_mut_slice::<bool>()[..n].copy_from_slice(&vals[..n]);
+                for (r, &ok) in col.valid[..n].iter().enumerate() {
+                    if !ok {
+                        dst.set_null(r);
+                    }
+                }
+            }
+            ColData::DateDays(vals) => {
+                dst.as_mut_slice::<i32>()[..n].copy_from_slice(&vals[..n]);
+                for (r, &ok) in col.valid[..n].iter().enumerate() {
+                    if !ok {
+                        dst.set_null(r);
+                    }
+                }
+            }
+            ColData::TimestampMicros(vals) => {
+                dst.as_mut_slice::<i64>()[..n].copy_from_slice(&vals[..n]);
+                for (r, &ok) in col.valid[..n].iter().enumerate() {
+                    if !ok {
+                        dst.set_null(r);
+                    }
+                }
+            }
+            ColData::Int128(vals) => {
+                {
+                    let slice = dst.as_mut_slice::<f64>();
+                    for r in 0..n {
+                        if col.valid[r] {
+                            slice[r] = vals[r] as f64;
+                        }
+                    }
+                }
+                for (r, &ok) in col.valid[..n].iter().enumerate() {
+                    if !ok {
+                        dst.set_null(r);
+                    }
+                }
+            }
+            ColData::Decimal { values, scale } => {
+                let denom = 10f64.powi(i32::from(*scale));
+                {
+                    let slice = dst.as_mut_slice::<f64>();
+                    for r in 0..n {
+                        if col.valid[r] {
+                            slice[r] = (values[r] as f64) / denom;
+                        }
+                    }
+                }
+                for (r, &ok) in col.valid[..n].iter().enumerate() {
+                    if !ok {
+                        dst.set_null(r);
+                    }
+                }
+            }
+            ColData::Utf8(vals) => {
+                for (r, v) in vals.iter().take(n).enumerate() {
+                    if col.valid[r] {
+                        dst.insert(r, v.as_str());
+                    } else {
+                        dst.set_null(r);
+                    }
+                }
+            }
+            ColData::List { .. } => {
+                for r in 0..n {
+                    dst.set_null(r);
                 }
             }
         }
-        Ok(by)
     }
 }
+
+struct TableVTab;
 
 impl VTab for TableVTab {
     type BindData = TableBind;
@@ -1423,25 +1481,24 @@ impl VTab for TableVTab {
                 names.join(", ")
             )
         })?;
+        let dict = g.rete.dictionary();
+        let class_id = dict.object_id(&format!("<{}>", t.class));
         let mut cols = vec![TCol {
             name: "_id".into(),
-            pred: String::new(),
+            pred_id: None,
             kind: Kind::Varchar,
-            required: true,
-            shared: false,
             multi: false,
         }];
         for c in &t.columns {
+            let pred_id = dict.predicate_id(&format!("<{}>", c.pred));
             cols.push(TCol {
                 name: c.name.clone(),
-                pred: c.pred.clone(),
+                pred_id,
                 kind: if typed {
                     column_kind(&g, &c.pred)?
                 } else {
                     Kind::Varchar
                 },
-                required: c.count == t.rows,
-                shared: cat.pred_tables.get(&c.pred).copied().unwrap_or(0) > 1,
                 multi: is_multi(&g, c, t.rows),
             });
         }
@@ -1464,6 +1521,7 @@ impl VTab for TableVTab {
         Ok(TableBind {
             g,
             class: t.class.clone(),
+            class_id,
             cols,
             text,
             limit,
@@ -1478,110 +1536,116 @@ impl VTab for TableVTab {
             .into_iter()
             .map(|i| i as usize)
             .collect();
-        let sparql = Self::sparql(b, &used);
-        let (_, paged) = run_query(&b.g, &sparql, QueryOpts::default())?;
-        let mut lists = HashMap::new();
-        for &i in &used {
-            if b.cols.get(i).is_some_and(|c| c.multi) {
-                let t = Instant::now();
-                lists.insert(i, Self::values(b, &b.cols[i], &paged)?);
-                if trace_on() {
-                    eprintln!(
-                        "rete: rete_table LIST {}: {:.3} s",
-                        b.cols[i].name,
-                        t.elapsed().as_secs_f64()
-                    );
+        let mut projected = Vec::with_capacity(used.len());
+        let mut out_map = Vec::with_capacity(used.len());
+        for &ci in &used {
+            match b.cols.get(ci) {
+                None => out_map.push(None), // DuckDB virtual row-id (`SELECT count(*)`)
+                Some(_) if ci == 0 => {
+                    let slot = projected.len();
+                    projected.push(ProjectedCol::Subject);
+                    out_map.push(Some(slot));
                 }
+                Some(c) => match c.pred_id {
+                    Some(pid) => {
+                        let base_ty = kind_to_col_type(c.kind);
+                        let col_type = if c.multi {
+                            ColType::List(Box::new(base_ty))
+                        } else {
+                            base_ty
+                        };
+                        let slot = projected.len();
+                        projected.push(ProjectedCol::Predicate {
+                            pred_id: pid,
+                            col_type,
+                            required: false,
+                        });
+                        out_map.push(Some(slot));
+                    }
+                    None => out_map.push(None),
+                },
             }
         }
-        let out = used
-            .iter()
-            .map(|&i| {
-                (
-                    i,
-                    if i == 0 {
-                        "_id".to_string()
-                    } else {
-                        format!("c{i}")
-                    },
-                )
-            })
-            .collect();
+        let text_mode = match b.text {
+            Text::Lexical => TextMode::Lexical,
+            Text::Token => TextMode::Token,
+        };
+        let limit = if b.class_id.is_none() {
+            Some(0)
+        } else {
+            b.limit.map(|n| n.max(0) as usize)
+        };
+        b.g.begin();
+        let cursor = ColumnCursor::new(&b.g.rete, b.class_id, &projected, &[], limit, text_mode);
+        b.g.check()?;
         Ok(TableInit {
-            sparql,
-            out,
-            paged,
-            lists,
-            next: Mutex::new(0),
+            out_map,
+            cursor: Mutex::new(cursor),
+            scan_ns: AtomicU64::new(0),
+            write_ns: AtomicU64::new(0),
+            rows_out: AtomicU64::new(0),
         })
     }
 
     fn func(func: &TableFunctionInfo<Self>, out: &mut DataChunkHandle) -> Res<()> {
         let b = func.get_bind_data();
         let init = func.get_init_data();
-        let mut next = lock(&init.next);
-        let rows = init.paged.chunk(*next, CHUNK)?;
-        let t = Instant::now();
-        for (pos, (ci, var)) in init.out.iter().enumerate() {
-            match b.cols.get(*ci) {
-                // A virtual column (row id): nothing to give.
-                None => {
-                    let mut v = out.flat_vector(pos);
-                    (0..rows.len()).for_each(|r| v.set_null(r));
+        let mut cursor = lock(&init.cursor);
+
+        let t_scan = Instant::now();
+        b.g.begin();
+        let batch_opt = cursor.next_batch(&b.g.rete);
+        b.g.check()?;
+        init.scan_ns
+            .fetch_add(t_scan.elapsed().as_nanos() as u64, Ordering::Relaxed);
+
+        let Some(batch) = batch_opt else {
+            if trace_on() {
+                eprintln!(
+                    "rete: rete_table {}: {} rows, scan {:.3} s, write {:.3} s",
+                    b.class,
+                    init.rows_out.load(Ordering::Relaxed),
+                    init.scan_ns.load(Ordering::Relaxed) as f64 / 1e9,
+                    init.write_ns.load(Ordering::Relaxed) as f64 / 1e9
+                );
+            }
+            out.set_len(0);
+            return Ok(());
+        };
+
+        let n = batch.num_rows;
+        let t_write = Instant::now();
+        for (pos, slot_opt) in init.out_map.iter().enumerate() {
+            let Some(slot) = *slot_opt else {
+                let mut v = out.flat_vector(pos);
+                for r in 0..n {
+                    v.set_null(r);
                 }
-                Some(c) if c.multi => {
-                    let by = &init.lists[ci];
-                    let of = |row: &Binding| row.get("_id").and_then(|id| by.get(id));
-                    let total: usize = rows.iter().map(|row| of(row).map_or(0, Vec::len)).sum();
-                    let mut lv = out.list_vector(pos);
-                    let mut child = lv.child(total);
-                    let mut off = 0;
-                    for (r, row) in rows.iter().enumerate() {
-                        match of(row) {
-                            Some(vals) => {
-                                for (j, tok) in vals.iter().enumerate() {
-                                    write_cell(
-                                        &mut child,
-                                        off + j,
-                                        c.kind,
-                                        b.text,
-                                        Some(tok),
-                                        &c.name,
-                                    )?;
-                                }
-                                lv.set_entry(r, off, vals.len());
-                                off += vals.len();
-                            }
-                            None => {
-                                lv.set_entry(r, off, 0);
-                                lv.set_null(r);
-                            }
-                        }
-                    }
-                    lv.set_len(total);
-                }
-                Some(c) => {
-                    let mut v = out.flat_vector(pos);
-                    for (r, row) in rows.iter().enumerate() {
-                        write_cell(
-                            &mut v,
-                            r,
-                            c.kind,
-                            b.text,
-                            row.get(var).map(String::as_str),
-                            &c.name,
-                        )?;
+                continue;
+            };
+            let col_vec = &batch.columns[slot];
+            if let ColData::List { offsets, child } = &col_vec.data {
+                let total = *offsets.last().unwrap_or(&0);
+                let mut lv = out.list_vector(pos);
+                let mut child_vec = lv.child(total);
+                write_scalar_col_vec(&mut child_vec, child, total);
+                for r in 0..n {
+                    let (start, end) = (offsets[r], offsets[r + 1]);
+                    lv.set_entry(r, start, end - start);
+                    if !col_vec.valid[r] {
+                        lv.set_null(r);
                     }
                 }
+                lv.set_len(total);
+            } else {
+                let mut v = out.flat_vector(pos);
+                write_scalar_col_vec(&mut v, col_vec, n);
             }
         }
-        init.paged.wrote(t);
-        if rows.is_empty() {
-            init.paged
-                .done(&format!("rete_table {}", init.sparql.replace('\n', " ")));
-        }
-        *next += rows.len();
-        out.set_len(rows.len());
+        init.write_ns
+            .fetch_add(t_write.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        init.rows_out.fetch_add(n as u64, Ordering::Relaxed);
+        out.set_len(n);
         Ok(())
     }
 

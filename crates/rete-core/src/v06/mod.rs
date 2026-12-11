@@ -31,20 +31,31 @@ pub mod dictcheck;
 pub(crate) mod neworders;
 pub mod open;
 pub mod parts;
+pub mod shape;
 pub use cluster::check_clusters;
 pub use dictcheck::check_dictionary;
 pub use neworders::check_orders;
+pub use shape::check_shapes;
 pub mod write;
 
 #[cfg(test)]
 mod cluster_tests;
 #[cfg(test)]
 mod roundtrip;
+#[cfg(test)]
+mod shape_tests;
 
 use crate::file::FileError;
 use crate::varint::{read_uvarint, write_uvarint};
 
-/// The format byte writers stamp (the current generation).
+/// Format `0x09`: `0x08` plus the columnar shape-order subject section
+/// ([`kind::SHAPE_LEAVES`], [`kind::SHAPE_DATA`], [`tag::SHAPES`],
+/// [`F_SHAPES`], [`P_SHAPES`]) and optional Group 4 triple-term dictionary
+/// chunk elision (`clen = 0` reconstructed from [`kind::TRIPLE_TERMS_DATA`]).
+/// Written only when `--subject-layout shape` or `--elide-triple-term-strings`
+/// is requested.
+pub const VERSION_09: u8 = 0x09;
+/// The format byte writers stamp by default (the current generation).
 pub const VERSION: u8 = 0x08;
 /// The generation with the card annex, the label root section, the four quad
 /// orders and class clustering: dictionary terms in byte order.
@@ -55,7 +66,7 @@ pub const VERSION_06: u8 = 0x06;
 
 /// Does this module read format byte `v`?
 pub fn reads(v: u8) -> bool {
-    (VERSION_06..=VERSION).contains(&v)
+    (VERSION_06..=VERSION_09).contains(&v)
 }
 
 /// Does generation `v` have what `0x07` added (label root, card annex, the
@@ -127,9 +138,18 @@ pub const F_DERIVED: u8 = 0b10_0000;
 /// A reader that does not know the flag refuses the file by name, rather than
 /// answer with the reference terms.
 pub const F_BLOBS: u8 = 0b100_0000;
+/// Header flag (`0x09`): the file has the shape-order subject section
+/// ([`tag::SHAPES`]).
+pub const F_SHAPES: u8 = 0b1000_0000;
 /// Every header flag this build knows.
-pub const F_KNOWN: u8 =
-    F_NAMED | F_QUOTED | F_TEXT_NAMED | F_QUAD_GRAPH_MAJOR | F_CLUSTERED | F_DERIVED | F_BLOBS;
+pub const F_KNOWN: u8 = F_NAMED
+    | F_QUOTED
+    | F_TEXT_NAMED
+    | F_QUAD_GRAPH_MAJOR
+    | F_CLUSTERED
+    | F_DERIVED
+    | F_BLOBS
+    | F_SHAPES;
 /// `ClusterOrder::si` of the quad index's SPOG (its quad slot).
 pub const QUAD_SPOG: usize = crate::quad7::FIRST_LAST_SLOT;
 /// The most classes a clustered permutation has a run for (the rest are run 0).
@@ -150,6 +170,22 @@ pub const P_QUAD: u16 = 32;
 /// Presence bit: a postings text index ([`crate::text_index2`], kind 12 in `0x05`).
 /// An older reader does not look at it and sees no text index.
 pub const P_TEXT2: u16 = 64;
+/// Presence bit (`0x08`, `--typed-values`): typed physical literal pages and
+/// per-predicate value zone maps ([`crate::typed_values`]). An older `0x08`
+/// reader safely ignores `VALUES_LEAVES` and `VALUES_DATA` while `rete verify`
+/// checks their BLAKE3 digests.
+pub const P_VALUES: u16 = 1 << 7;
+/// Presence bit: a spatial WKB + Hilbert R-tree index (`0x08`).
+pub const P_SPATIAL: u16 = 1 << 8;
+/// Presence bit: a quantized IVF vector ANN index (`0x08`).
+pub const P_VECTORS: u16 = 1 << 9;
+/// Presence bit: the paged CSR adjacency section ([`crate::csr_section`], `0x08`).
+pub const P_CSR: u16 = 1 << 10;
+/// Presence bit: structured `(s_node, p_id, o_node)` triple-terms section
+/// ([`kind::TRIPLE_TERMS_DATA`], [`tag::TRIPLE_TERMS`]).
+pub const P_TRIPLE_TERMS: u16 = 1 << 11;
+/// Presence bit (`0x09`): the shape-order subject section ([`tag::SHAPES`]).
+pub const P_SHAPES: u16 = 1 << 12;
 
 /// Section kinds of the root's section table.
 #[allow(missing_docs)]
@@ -170,6 +206,12 @@ pub mod kind {
     pub const LABEL_ROOT: u8 = 7;
     /// `0x08`: the token-table leaves of the postings text index (front).
     pub const TEXT2_LEAVES: u8 = 8;
+    /// `0x08` (`P_VALUES`): value-page and value-zone-map leaves (front).
+    pub const VALUES_LEAVES: u8 = 9;
+    /// `0x08`: the tile-envelope leaves of the spatial R-tree index (front).
+    pub const SPATIAL_LEAVES: u8 = 10;
+    /// `0x08`: the coarse-centroid + partition directory of the vector ANN index (front).
+    pub const VECTOR_LEAVES: u8 = 11;
     /// `0x08`: the postings blob of the postings text index.
     pub const TEXT2_DATA: u8 = 23;
     /// `0x07`: card fields too big for the hot card (the last data section).
@@ -177,9 +219,26 @@ pub mod kind {
     /// `0x08` (header flag `F_BLOBS`): the bytes of stored files
     /// ([`crate::blob`]), raw.
     pub const BLOB_DATA: u8 = 24;
+    /// `0x08` (`P_VALUES`): typed physical literal pages and value-sorted tiles.
+    pub const VALUES_DATA: u8 = 25;
+    /// `0x08`: the Hilbert-clustered WKB geometry tiles of the spatial index.
+    pub const SPATIAL_DATA: u8 = 26;
+    /// `0x08`: the quantized IVF partition blobs of the vector ANN index.
+    pub const VECTOR_DATA: u8 = 27;
+    /// `0x08` (presence `P_CSR`): leaf directory of the paged CSR adjacency section (front).
+    pub const CSR_LEAVES: u8 = 12;
+    /// `0x08` (presence `P_CSR`): node-map blocks and compressed vertex pages of the paged CSR section.
+    pub const CSR_DATA: u8 = 28;
+    /// Structured `(SubjectId, PredicateId, ObjectId)` triple-term section.
+    pub const TRIPLE_TERMS_DATA: u8 = 29;
+    /// `0x09`: the shape order's table and directories (front).
+    pub const SHAPE_LEAVES: u8 = 13;
+    /// `0x09`: the shape order's map blocks, column frames and escape tiles
+    /// (before the card annex).
+    pub const SHAPE_DATA: u8 = 30;
 
     /// Every kind, in file order (front kinds, then data kinds).
-    pub const ORDER: [u8; 17] = [
+    pub const ORDER: [u8; 28] = [
         SCHEMA,
         DICT_LEAVES,
         INDEX_LEAVES,
@@ -187,6 +246,11 @@ pub mod kind {
         LABEL_LEAVES,
         TEXT_LEAVES,
         TEXT2_LEAVES,
+        VALUES_LEAVES,
+        SPATIAL_LEAVES,
+        VECTOR_LEAVES,
+        CSR_LEAVES,
+        SHAPE_LEAVES,
         LABEL_ROOT,
         DICT_DATA,
         INDEX_DATA,
@@ -196,12 +260,23 @@ pub mod kind {
         TEXT2_DATA,
         PYRAMID,
         BLOB_DATA,
+        VALUES_DATA,
+        SPATIAL_DATA,
+        VECTOR_DATA,
+        CSR_DATA,
+        TRIPLE_TERMS_DATA,
+        SHAPE_DATA,
         CARD_ANNEX,
     ];
 
     /// Kinds only a `0x07` file has.
     pub fn is_v07_only(k: u8) -> bool {
         k == LABEL_ROOT || k == CARD_ANNEX
+    }
+
+    /// Kinds only a `0x09` file has.
+    pub fn is_v09_only(k: u8) -> bool {
+        k == SHAPE_LEAVES || k == SHAPE_DATA
     }
 
     /// A short name, for `verify --section` and `info`.
@@ -224,6 +299,17 @@ pub mod kind {
             LABEL_ROOT => "label-root",
             CARD_ANNEX => "card-annex",
             BLOB_DATA => "blob",
+            VALUES_LEAVES => "values-leaves",
+            VALUES_DATA => "values",
+            SPATIAL_LEAVES => "spatial-leaves",
+            SPATIAL_DATA => "spatial",
+            VECTOR_LEAVES => "vector-leaves",
+            VECTOR_DATA => "vector",
+            CSR_LEAVES => "csr-leaves",
+            CSR_DATA => "csr",
+            TRIPLE_TERMS_DATA => "triple-terms",
+            SHAPE_LEAVES => "shape-leaves",
+            SHAPE_DATA => "shape",
             _ => "unknown",
         }
     }
@@ -248,6 +334,18 @@ pub mod tag {
     pub const CLUSTER: u8 = 6;
     /// `0x08`: the derived IRI families of the subject-only dictionary section.
     pub const DERIVED: u8 = 7;
+    /// `0x08` (`P_VALUES`): datatype table and typed literal / value zone-map root.
+    pub const VALUES: u8 = 9;
+    /// `0x08`: the spatial WKB + Hilbert R-tree unit root.
+    pub const SPATIAL: u8 = 10;
+    /// `0x08`: the quantized IVF vector ANN unit root.
+    pub const VECTORS: u8 = 11;
+    /// `0x08`: the paged CSR adjacency section ([`crate::csr_section`]).
+    pub const CSR: u8 = 12;
+    /// Structured `(SubjectId, PredicateId, ObjectId)` triple-terms directory root.
+    pub const TRIPLE_TERMS: u8 = 13;
+    /// `0x09`: the shape-order subject section (`super::shape`).
+    pub const SHAPES: u8 = 14;
 }
 
 /// The parsed 128-byte header.
@@ -325,7 +423,7 @@ impl Header06 {
         if u16::from_le_bytes([b[6], b[7]]) as usize != HEADER_LEN {
             return Err(FileError::Container("0x06 header length is not 128"));
         }
-        if b[5] & !F_KNOWN != 0 {
+        if u16::from(b[5]) & !u16::from(F_KNOWN) != 0 {
             return Err(FileError::Container(
                 "unsupported .rete feature: this Rete build does not know that header flag",
             ));
@@ -333,6 +431,11 @@ impl Header06 {
         if b[5] & F_DERIVED != 0 && b[4] < VERSION {
             return Err(FileError::Container(
                 "derived IRIs are a format 0x08 feature, this header says an older format",
+            ));
+        }
+        if b[5] & F_SHAPES != 0 && b[4] < VERSION_09 {
+            return Err(FileError::Container(
+                "the shape order is a format 0x09 feature, this header says an older format",
             ));
         }
         let u32_at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
@@ -381,7 +484,8 @@ impl Header06 {
         if card_end > h.card_region_len as u64 || build_end > h.card_region_len as u64 {
             return Err(FileError::Container("0x06 card region overrun"));
         }
-        crate::index::PermSet::from_bits(h.perm_mask)
+        let shapes_09 = h.version >= VERSION_09 && (h.flags & F_SHAPES) != 0;
+        crate::index::PermSet::from_bits_with_shapes(h.perm_mask, shapes_09)
             .map_err(|_| FileError::Container("0x06 permutation mask invalid"))?;
         check_id_widths_byte(h.id_widths)?;
         Ok(h)
@@ -415,7 +519,9 @@ impl Header06 {
     }
     /// The permutations the file carries.
     pub fn perms(&self) -> crate::index::PermSet {
-        crate::index::PermSet::from_bits(self.perm_mask).unwrap_or(crate::index::PermSet::ALL)
+        let shapes_09 = self.version >= VERSION_09 && (self.flags & F_SHAPES) != 0;
+        crate::index::PermSet::from_bits_with_shapes(self.perm_mask, shapes_09)
+            .unwrap_or(crate::index::PermSet::ALL)
     }
     /// Does the file carry this presence bit?
     pub fn has(&self, bit: u16) -> bool {
@@ -433,42 +539,37 @@ pub fn digest16(bytes: &[u8]) -> [u8; 16] {
 /// Term-id position names, in the order of the 2-bit fields of header byte 77.
 const ID_POSITIONS: [&str; 4] = ["subjects", "objects", "predicates", "graphs"];
 
-/// Refuse a width byte this reader cannot honour: a reserved value (2, 3) is a
-/// corrupt header, a `u64` field is a file from a later writer.
+/// Are all four 2-bit slots in header byte `77` (`id_widths`) valid (`0` = `u32`, `1` = `u64`)?
+/// Values `2` and `3` in any slot have the high bit of that 2-bit pair set and are corrupt.
+pub const fn id_widths_valid(w: u8) -> bool {
+    (w & 0b1010_1010) == 0
+}
+
+/// Does role `role` (`0 = subjects, 1 = objects, 2 = predicates, 3 = graphs`) use `u64` IDs?
+pub const fn role_is_u64(w: u8, role: usize) -> bool {
+    ((w >> (2 * role)) & 3) == 1
+}
+
+/// Validate header byte 77 (`id_widths`): slots `0` (`u32`) and `1` (`u64`) are
+/// valid; reserved values `2` and `3` in any slot are rejected as corrupt.
 fn check_id_widths_byte(w: u8) -> Result<(), FileError> {
-    for i in 0..4 {
-        match (w >> (2 * i)) & 3 {
-            0 => {}
-            1 => {
-                return Err(FileError::Container(match i {
-                    0 => "u64 term ids (subjects): not supported by this reader",
-                    1 => "u64 term ids (objects): not supported by this reader",
-                    2 => "u64 term ids (predicates): not supported by this reader",
-                    _ => "u64 term ids (graphs): not supported by this reader",
-                }))
-            }
-            _ => return Err(FileError::Container("0x06 header: reserved term id width")),
-        }
+    if !id_widths_valid(w) {
+        return Err(FileError::Container("corrupt term-id widths"));
     }
     Ok(())
 }
 
-/// The width byte a writer stamps: every position `u32` (0), after checking
-/// that the largest id of each position (`[subjects, objects, predicates,
-/// graphs]`, SPEC §4.1) fits. It
-/// never truncates: an id that does not fit is an error.
+/// Compute header byte 77 (`id_widths`) from the maximum 1-based ID of each role
+/// (`[subjects, objects, predicates, graphs]`, SPEC §4.1): `0` (`u32`) when
+/// `max_id <= u32::MAX`, `1` (`u64`) when `max_id > u32::MAX`.
 pub fn id_widths_for(max_ids: [u64; 4]) -> Result<u8, FileError> {
-    for (i, m) in max_ids.iter().enumerate() {
-        if *m > u32::MAX as u64 {
-            return Err(FileError::Container(match i {
-                0 => "this dataset needs u64 term ids in subjects, not supported yet",
-                1 => "this dataset needs u64 term ids in objects, not supported yet",
-                2 => "this dataset needs u64 term ids in predicates, not supported yet",
-                _ => "this dataset needs u64 term ids in graphs, not supported yet",
-            }));
+    let mut w = 0u8;
+    for (i, &m) in max_ids.iter().enumerate() {
+        if m > u32::MAX as u64 {
+            w |= 1u8 << (2 * i);
         }
     }
-    Ok(0)
+    Ok(w)
 }
 
 /// Names of the four id positions, in field order, for display.
@@ -485,6 +586,7 @@ pub fn content_hash(h: &Header06) -> [u8; 16] {
     x.update(match h.version {
         VERSION_06 => b"rete/0x06",
         VERSION_07 => b"rete/0x07",
+        VERSION_09 => b"rete/0x09",
         _ => b"rete/0x08",
     });
     x.update(&b[4..8]);
@@ -652,6 +754,10 @@ impl<'a> Cur<'a> {
     pub fn done(&self) -> bool {
         self.pos >= self.b.len()
     }
+    /// Unread bytes left in the cursor.
+    pub fn remaining(&self) -> usize {
+        self.b.len().saturating_sub(self.pos)
+    }
     /// One varint.
     pub fn uv(&mut self) -> Result<u64, FileError> {
         let (v, n) = read_uvarint(self.b.get(self.pos..).unwrap_or(&[]))
@@ -737,8 +843,8 @@ pub struct LeafRef {
 /// The root of one dictionary section.
 #[derive(Debug, Clone, Default)]
 pub struct DictSecRoot {
-    /// Terms in the section.
-    pub term_count: u32,
+    /// Terms in the section (`u64` LEB128 varint on disk).
+    pub term_count: u64,
     /// Restart interval of its front-coded runs.
     pub restart_interval: u32,
     /// Chunks in the section.
@@ -748,20 +854,27 @@ pub struct DictSecRoot {
     /// Bytes of chunk data.
     pub data_len: u64,
     /// Leaves: `(leaf, first run, chunk offset within the section's data, first key)`.
-    pub leaves: Vec<(LeafRef, usize, u64, Vec<u8>)>,
+    pub leaves: Vec<(LeafRef, u64, u64, Vec<u8>)>,
     /// `0x08`: terms per group (blank, IRI, text, typed, triple), which say
     /// where the order-exact id ranges are. All zero before `0x08`.
     pub groups: crate::term_order::GroupCounts,
+}
+
+impl DictSecRoot {
+    /// Convenience `u32` accessor when `id_widths == 0`.
+    pub fn term_count_u32(&self) -> Option<u32> {
+        u32::try_from(self.term_count).ok()
+    }
 }
 
 /// Encode the dictionary unit root of generation `version`.
 pub fn encode_dict_root(secs: &[DictSecRoot; 4], version: u8) -> Vec<u8> {
     let mut o = Vec::new();
     for s in secs {
-        write_uvarint(&mut o, s.term_count as u64);
+        write_uvarint(&mut o, s.term_count);
         if version >= VERSION {
             for n in s.groups.0 {
-                write_uvarint(&mut o, n as u64);
+                write_uvarint(&mut o, n);
             }
         }
         write_uvarint(&mut o, s.restart_interval as u64);
@@ -773,7 +886,7 @@ pub fn encode_dict_root(secs: &[DictSecRoot; 4], version: u8) -> Vec<u8> {
             write_uvarint(&mut o, l.n as u64);
             write_uvarint(&mut o, l.off);
             write_uvarint(&mut o, l.len);
-            write_uvarint(&mut o, *run as u64);
+            write_uvarint(&mut o, *run);
             write_uvarint(&mut o, *coff);
             put_lp(&mut o, key);
         }
@@ -786,12 +899,12 @@ pub fn decode_dict_root(p: &[u8], version: u8) -> Result<[DictSecRoot; 4], FileE
     let mut c = Cur::new(p);
     let mut out: [DictSecRoot; 4] = Default::default();
     for s in out.iter_mut() {
-        s.term_count = c.u32v()?;
+        s.term_count = c.uv()?;
         if version >= VERSION {
             for n in s.groups.0.iter_mut() {
-                *n = c.u32v()?;
+                *n = c.uv()?;
             }
-            if s.groups.total() != s.term_count as u64 {
+            if s.groups.total() != s.term_count {
                 return Err(FileError::Container(
                     "0x08 dict term groups do not add up to the term count",
                 ));
@@ -807,7 +920,7 @@ pub fn decode_dict_root(p: &[u8], version: u8) -> Result<[DictSecRoot; 4], FileE
             let n = c.count(u32::MAX as u64)?;
             let off = c.uv()?;
             let len = c.uv()?;
-            let run = c.count(u64::MAX)?;
+            let run = c.uv()?;
             let coff = c.uv()?;
             let key = c.lp()?.to_vec();
             s.leaves
@@ -840,7 +953,7 @@ pub struct PermRoot {
     /// Bytes of tiles.
     pub data_len: u64,
     /// Leaves: `(leaf, first min_a, last max_a, tile offset within the permutation's data)`.
-    pub leaves: Vec<(LeafRef, u32, u32, u64)>,
+    pub leaves: Vec<(LeafRef, u64, u64, u64)>,
 }
 
 /// Encode the index unit root (permutations in section-index order).
@@ -857,8 +970,8 @@ pub fn encode_index_root(perms: &[PermRoot]) -> Vec<u8> {
             write_uvarint(&mut o, l.n as u64);
             write_uvarint(&mut o, l.off);
             write_uvarint(&mut o, l.len);
-            write_uvarint(&mut o, *mn as u64);
-            write_uvarint(&mut o, *mx as u64);
+            write_uvarint(&mut o, *mn);
+            write_uvarint(&mut o, *mx);
             write_uvarint(&mut o, *toff);
         }
     }
@@ -882,8 +995,8 @@ pub fn decode_index_root(p: &[u8]) -> Result<Vec<PermRoot>, FileError> {
             let ln = c.count(u32::MAX as u64)?;
             let off = c.uv()?;
             let len = c.uv()?;
-            let mn = c.u32v()?;
-            let mx = c.u32v()?;
+            let mn = c.uv()?;
+            let mx = c.uv()?;
             let toff = c.uv()?;
             leaves.push((
                 LeafRef {
@@ -1195,7 +1308,7 @@ pub fn decode_quad_root(p: &[u8]) -> Result<QuadRoot, FileError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChunkEnt {
     /// Index of the chunk's first front-coded run.
-    pub first_run: usize,
+    pub first_run: u64,
     /// Routing separator (SPEC.md §6.2).
     pub key: Vec<u8>,
     /// Compressed chunk length.
@@ -1205,15 +1318,15 @@ pub struct ChunkEnt {
 /// Encode chunk entries (the first `first_run` absolute, then deltas).
 pub fn encode_chunk_leaf(ents: &[ChunkEnt]) -> Vec<u8> {
     let mut o = Vec::new();
-    let mut prev = 0usize;
+    let mut prev = 0u64;
     for (i, e) in ents.iter().enumerate() {
         write_uvarint(
             &mut o,
-            (if i == 0 {
+            if i == 0 {
                 e.first_run
             } else {
                 e.first_run - prev
-            }) as u64,
+            },
         );
         put_lp(&mut o, &e.key);
         write_uvarint(&mut o, e.clen);
@@ -1226,9 +1339,9 @@ pub fn encode_chunk_leaf(ents: &[ChunkEnt]) -> Vec<u8> {
 pub fn decode_chunk_leaf(b: &[u8], n: usize) -> Result<Vec<ChunkEnt>, FileError> {
     let mut c = Cur::new(b);
     let mut out = Vec::with_capacity(n.min(b.len()));
-    let mut prev = 0usize;
+    let mut prev = 0u64;
     for i in 0..n {
-        let d = c.count(u64::MAX)?;
+        let d = c.uv()?;
         let first_run = if i == 0 {
             d
         } else {
@@ -1251,37 +1364,37 @@ pub fn decode_chunk_leaf(b: &[u8], n: usize) -> Result<Vec<ChunkEnt>, FileError>
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TileEnt {
     /// Leading-id range.
-    pub min_a: u32,
+    pub min_a: u64,
     /// Leading-id range, inclusive.
-    pub max_a: u32,
+    pub max_a: u64,
     /// Compressed length.
     pub clen: u64,
     /// `(min_b, max_b, min_c, max_c)`.
-    pub syn: (u32, u32, u32, u32),
+    pub syn: (u64, u64, u64, u64),
 }
 
 /// Encode tile entries: the 0x05 directory rows, then the synopsis rows.
 pub fn encode_tile_leaf(ents: &[TileEnt]) -> Vec<u8> {
     let mut o = Vec::new();
-    let mut prev = 0u32;
+    let mut prev = 0u64;
     for (i, e) in ents.iter().enumerate() {
         write_uvarint(
             &mut o,
-            (if i == 0 {
+            if i == 0 {
                 e.min_a
             } else {
                 e.min_a.wrapping_sub(prev)
-            }) as u64,
+            },
         );
-        write_uvarint(&mut o, e.max_a.wrapping_sub(e.min_a) as u64);
+        write_uvarint(&mut o, e.max_a.wrapping_sub(e.min_a));
         write_uvarint(&mut o, e.clen);
         prev = e.min_a;
     }
     for e in ents {
-        write_uvarint(&mut o, e.syn.0 as u64);
-        write_uvarint(&mut o, e.syn.1.wrapping_sub(e.syn.0) as u64);
-        write_uvarint(&mut o, e.syn.2 as u64);
-        write_uvarint(&mut o, e.syn.3.wrapping_sub(e.syn.2) as u64);
+        write_uvarint(&mut o, e.syn.0);
+        write_uvarint(&mut o, e.syn.1.wrapping_sub(e.syn.0));
+        write_uvarint(&mut o, e.syn.2);
+        write_uvarint(&mut o, e.syn.3.wrapping_sub(e.syn.2));
     }
     o
 }
@@ -1290,11 +1403,11 @@ pub fn encode_tile_leaf(ents: &[TileEnt]) -> Vec<u8> {
 pub fn decode_tile_leaf(b: &[u8], n: usize) -> Result<Vec<TileEnt>, FileError> {
     let mut c = Cur::new(b);
     let mut out = Vec::with_capacity(n.min(b.len()));
-    let mut prev = 0u32;
+    let mut prev = 0u64;
     for i in 0..n {
-        let d = c.u32v()?;
+        let d = c.uv()?;
         let min_a = if i == 0 { d } else { prev.wrapping_add(d) };
-        let span = c.u32v()?;
+        let span = c.uv()?;
         let clen = c.uv()?;
         out.push(TileEnt {
             min_a,
@@ -1305,10 +1418,10 @@ pub fn decode_tile_leaf(b: &[u8], n: usize) -> Result<Vec<TileEnt>, FileError> {
         prev = min_a;
     }
     for e in out.iter_mut() {
-        let mb = c.u32v()?;
-        let db = c.u32v()?;
-        let mc = c.u32v()?;
-        let dc = c.u32v()?;
+        let mb = c.uv()?;
+        let db = c.uv()?;
+        let mc = c.uv()?;
+        let dc = c.uv()?;
         e.syn = (mb, mb.wrapping_add(db), mc, mc.wrapping_add(dc));
     }
     Ok(out)
@@ -1542,6 +1655,22 @@ pub fn logical_header(h: &Header06) -> crate::header::Header {
             length: 1,
         });
     }
+    if h.has(P_SPATIAL) {
+        extra.push(Section {
+            kind: crate::header::SPATIAL_INDEX_05,
+            flags: 0,
+            offset: end,
+            length: 1,
+        });
+    }
+    if h.has(P_VECTORS) {
+        extra.push(Section {
+            kind: crate::header::VECTOR_INDEX_05,
+            flags: 0,
+            offset: end,
+            length: 1,
+        });
+    }
     crate::header::Header {
         version: h.version,
         flags,
@@ -1722,37 +1851,38 @@ mod id_width_tests {
     }
 
     #[test]
-    fn a_reader_refuses_every_nonzero_width() {
-        for (i, name) in id_position_names().iter().enumerate() {
+    fn reader_accepts_valid_u64_widths_and_refuses_corrupt_bits() {
+        for i in 0..4 {
             let mut b = sample().to_bytes();
             b[77] = 1 << (2 * i);
-            let e = Header06::from_bytes(&b).unwrap_err().to_string();
-            assert!(
-                e.contains(&format!(
-                    "u64 term ids ({name}): not supported by this reader"
-                )),
-                "{e}"
-            );
+            assert!(id_widths_valid(b[77]));
+            let parsed = Header06::from_bytes(&b).unwrap();
+            assert_eq!(parsed.id_widths, 1 << (2 * i));
             for reserved in [2u8, 3] {
                 let mut b = sample().to_bytes();
                 b[77] = reserved << (2 * i);
+                assert!(!id_widths_valid(b[77]));
                 let e = Header06::from_bytes(&b).unwrap_err().to_string();
-                assert!(e.contains("reserved term id width"), "{e}");
+                assert!(e.contains("corrupt term-id widths"), "{e}");
             }
         }
     }
 
     #[test]
-    fn a_writer_refuses_an_id_that_does_not_fit_u32() {
+    fn writer_computes_hybrid_u64_width_bits_per_role() {
         assert_eq!(id_widths_for([u32::MAX as u64; 4]).unwrap(), 0);
-        for (i, name) in id_position_names().iter().enumerate() {
+        assert_eq!(
+            id_widths_for([3_000_000_000, 3_000_000_000, 500, 0]).unwrap(),
+            0
+        );
+        assert_eq!(
+            id_widths_for([3_000_000_000, 5_000_000_000, 500, 0]).unwrap(),
+            0b0000_0100
+        );
+        for i in 0..4 {
             let mut m = [1u64; 4];
             m[i] = u32::MAX as u64 + 1;
-            let e = id_widths_for(m).unwrap_err().to_string();
-            assert!(
-                e.contains(&format!("needs u64 term ids in {name}, not supported yet")),
-                "{e}"
-            );
+            assert_eq!(id_widths_for(m).unwrap(), 1u8 << (2 * i));
         }
     }
 }

@@ -287,6 +287,10 @@ pub(crate) fn merge_cmd(
             schema: true,
             derive_iris: true,
             blobs: None,
+            spatial_index: false,
+            vector_index: None,
+            blobs_dir: None,
+            csr: None,
         },
         perms,
         graphs,
@@ -413,6 +417,10 @@ pub(crate) fn merge_cmd(
             types_pyramid: false,
             // The inputs' stored files come back inline (see above).
             blobs: None,
+            spatial_index: false,
+            vector_index: None,
+            blobs_dir: None,
+            csr: None,
         },
     )
     .map_err(|e| anyhow::anyhow!("{e}"))?;

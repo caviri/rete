@@ -17,8 +17,8 @@ use rete_core::{IntoTextIndex, TextIndexScope};
 /// on unless `--no-schema`). Whatever is chosen, `rete build` keeps the labels
 /// and the schema out of the pyramid-meta, which carries only the community
 /// summary and descriptors.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct BuildSections {
+#[derive(Debug, Clone)]
+pub(crate) struct BuildSections<'a> {
     /// `--label-index`.
     pub label_index: bool,
     /// Not `--no-schema`.
@@ -28,17 +28,25 @@ pub(crate) struct BuildSections {
     /// `--blobs[=MIN]`: the blob section's threshold in decoded bytes, `None`
     /// without the flag (no section).
     pub blobs: Option<usize>,
+    /// `--spatial-index`: build the spatial WKB + Hilbert R-tree section.
+    pub spatial_index: bool,
+    /// `--vector-index`: build the quantized IVF vector ANN section.
+    pub vector_index: Option<rete_core::vector_index::VectorIndexOptions>,
+    /// `--blobs-dir <DIR>`: directory for external `ns#file` binary attachments.
+    pub blobs_dir: Option<&'a std::path::Path>,
+    /// `--csr[=out|both]`: build the on-disk paged CSR adjacency section.
+    pub csr: Option<rete_core::csr_section::CsrBuildOpts>,
 }
 
-impl BuildSections {
+impl BuildSections<'_> {
     /// The writer's derived-IRI detection for these sections.
-    pub(crate) fn derive(self) -> Option<rete_core::derived::DeriveOpts> {
+    pub(crate) fn derive(&self) -> Option<rete_core::derived::DeriveOpts> {
         self.derive_iris
             .then(rete_core::derived::DeriveOpts::default)
     }
 }
 
-impl Default for BuildSections {
+impl Default for BuildSections<'_> {
     /// What `rete build` writes with neither flag: the SCHEMA section, no
     /// label index.
     fn default() -> Self {
@@ -47,22 +55,29 @@ impl Default for BuildSections {
             schema: true,
             derive_iris: true,
             blobs: None,
+            spatial_index: false,
+            vector_index: None,
+            blobs_dir: None,
+            csr: None,
         }
     }
 }
 
-impl BuildSections {
+impl<'a> BuildSections<'a> {
     /// The in-memory assembly options for these sections.
     #[allow(clippy::too_many_arguments)]
-    fn assemble_options<'a>(
-        self,
+    fn assemble_options<'b>(
+        &'b self,
         with_pyramid: bool,
-        text_index: Option<&'a TextIndexScope>,
-        type_override: Option<&'a str>,
+        text_index: Option<&'b TextIndexScope>,
+        type_override: Option<&'b str>,
         algo: rete_core::PyramidAlgo,
         perms: rete_core::PermSet,
         graphs: rete_core::GraphLayout,
-    ) -> ingest::AssembleOptions<'a> {
+    ) -> ingest::AssembleOptions<'b>
+    where
+        'a: 'b,
+    {
         ingest::AssembleOptions {
             with_pyramid,
             with_text_index: text_index.is_some(),
@@ -75,6 +90,10 @@ impl BuildSections {
             label_index: self.label_index,
             schema: self.schema,
             blobs: self.blobs,
+            spatial_index: self.spatial_index,
+            vector_index: self.vector_index.as_ref(),
+            blobs_dir: self.blobs_dir,
+            csr: self.csr,
         }
     }
 }
@@ -144,7 +163,7 @@ pub(crate) struct RecordFlags<'a> {
     pub text_index: Option<&'a TextIndexScope>,
     pub materialize: bool,
     pub reason: bool,
-    pub sections: BuildSections,
+    pub sections: BuildSections<'a>,
     pub perms: rete_core::PermSet,
     pub graphs: rete_core::GraphLayout,
     pub collapse_graphs: bool,
@@ -166,6 +185,32 @@ impl RecordFlags<'_> {
             label_index: self.sections.label_index,
             no_schema: !self.sections.schema,
             blobs: self.sections.blobs.map(|n| n as u64),
+            spatial_index: self.sections.spatial_index,
+            vector_index: self.sections.vector_index.is_some(),
+            vector_quant: self
+                .sections
+                .vector_index
+                .as_ref()
+                .map(|v| v.quant.as_str().to_string()),
+            vector_metric: self
+                .sections
+                .vector_index
+                .as_ref()
+                .map(|v| v.metric.as_str().to_string()),
+            vector_predicates: self
+                .sections
+                .vector_index
+                .as_ref()
+                .map(|v| v.predicates.clone())
+                .unwrap_or_default(),
+            blobs_dir: self.sections.blobs_dir.is_some(),
+            csr: self.sections.csr.map(|c| {
+                if c.reverse {
+                    "both".to_string()
+                } else {
+                    "out".to_string()
+                }
+            }),
             materialize: self.materialize,
             reason: self.reason,
             pyramid_algo: (!self.no_pyramid).then(|| {
@@ -855,7 +900,7 @@ pub(crate) fn build(
     graphs: rete_core::GraphLayout,
     strict: bool,
     surface: ingest::QuotedTripleSurface,
-    sections: BuildSections,
+    sections: BuildSections<'_>,
     file_plans: Option<&[super::build_folder::FilePlan]>,
 ) -> anyhow::Result<()> {
     let text_index = text_index.into_text_index();
@@ -881,7 +926,7 @@ pub(crate) fn build(
         text_index: text_index.as_ref(),
         materialize,
         reason,
-        sections,
+        sections: sections.clone(),
         perms,
         graphs,
         collapse_graphs,
@@ -927,7 +972,7 @@ pub(crate) fn build(
         !no_card_costs,
         !no_pyramid,
         text_index.is_some(),
-        sections,
+        sections.clone(),
         perms,
     ));
     if streamable {
@@ -1110,7 +1155,7 @@ pub(crate) fn build(
         None
     };
     let (bytes, stats) =
-        ingest::assemble_dataset_opts(quads, &opts, |stats, quads| match curated {
+        ingest::try_assemble_dataset_opts(quads, &opts, |stats, quads| match curated {
             Some(curated) => {
                 live::begin(Phase::CardDerive, None, Unit::None);
                 let mut dataset_card = card::derive_card(
@@ -1131,7 +1176,8 @@ pub(crate) fn build(
                 })
             }
             None => rete_core::ingest::DeferredMetadata::none(),
-        });
+        })
+        .map_err(|e| ingest_error(None, e))?;
     let bytes = super::v06::finish_with(bytes, sections.derive())?;
     let len = write_carded(
         output,
@@ -1158,7 +1204,7 @@ fn in_ram_plan(
     measure_costs: bool,
     pyramid: bool,
     text_index: bool,
-    sections: BuildSections,
+    sections: BuildSections<'_>,
     perms: rete_core::PermSet,
 ) -> progress::Plan {
     let mut phases = if streamable {
@@ -1199,7 +1245,7 @@ fn in_ram_plan(
             progress::Kind::InRamText
         },
         phases,
-        perms: perms.len(),
+        perms: perms.len().max(3),
         label_index: sections.label_index,
     }
 }
@@ -1213,7 +1259,7 @@ pub(crate) fn external_plan(
     read: bool,
     named_graphs: bool,
     text_index: bool,
-    sections: BuildSections,
+    sections: BuildSections<'_>,
     card: bool,
     measure_costs: bool,
     perms: rete_core::PermSet,
@@ -1250,7 +1296,7 @@ pub(crate) fn external_plan(
     progress::Plan {
         kind,
         phases,
-        perms: perms.len(),
+        perms: perms.len().max(3),
         label_index: sections.label_index,
     }
 }
@@ -1302,7 +1348,7 @@ pub(crate) fn build_external_cmd(
     strict: bool,
     surface: ingest::QuotedTripleSurface,
     type_predicate: Option<&str>,
-    sections: BuildSections,
+    sections: BuildSections<'_>,
     file_plans: Option<&[super::build_folder::FilePlan]>,
     resume_args: ResumeArgs,
     types_pyramid: bool,
@@ -1398,7 +1444,7 @@ pub(crate) fn build_external_cmd(
         text_index: text_index.as_ref(),
         materialize: false,
         reason: false,
-        sections,
+        sections: sections.clone(),
         perms,
         graphs,
         collapse_graphs,
@@ -1425,7 +1471,7 @@ pub(crate) fn build_external_cmd(
         false,
         named,
         text_index.is_some(),
-        sections,
+        sections.clone(),
         curated.is_some(),
         measure_costs,
         perms,
@@ -1569,6 +1615,10 @@ pub(crate) fn build_external_cmd(
             resume: resume_opts,
             types_pyramid,
             blobs: sections.blobs,
+            spatial_index: sections.spatial_index,
+            vector_index: sections.vector_index,
+            blobs_dir: sections.blobs_dir.map(std::path::Path::to_path_buf),
+            csr: sections.csr,
         },
     )
     .map_err(|e| {
@@ -1779,7 +1829,7 @@ pub(crate) fn full_card_hook(
     Box::new(move |image, stats| {
         let mut info = info.borrow_mut();
         info.params.codec =
-            Some(buildinfo::codec_name(rete_core::file::writer_codec()).to_string());
+            Some(buildinfo::codec_name(rete_core::file::writer_dict_codec()).to_string());
         info.counts = Some(buildinfo::counts(
             stats,
             rec.statements_read.get(),
@@ -1935,6 +1985,10 @@ pub(crate) fn repyramid(
     // `--no-pyramid` — it re-assembles an existing file, it does not re-decide
     // how it was built. Rebuild from source to change the set.
     let perms = rete.header().perms;
+    rete_core::write_opts::set_shapes(rete.shape_order().map(|_| {
+        rete_core::write_opts::ShapeOpts::default()
+            .with_omit_spo(perms == rete_core::PermSet::POS_OSP)
+    }));
     // The named-graph layout is the same kind of fact: a quad-index input
     // stays a quad-index file.
     let graphs = if rete.header().has_quad_index() || !super::v06::writes_legacy() {
@@ -1966,6 +2020,15 @@ pub(crate) fn repyramid(
         schema: true,
         derive_iris: true,
         blobs,
+        spatial_index: false,
+        vector_index: None,
+        blobs_dir: None,
+        csr: rete
+            .paged_csr()
+            .map(|p| rete_core::csr_section::CsrBuildOpts {
+                reverse: p.has_reverse(),
+                ..Default::default()
+            }),
     };
     // The decoded graph owns its sections, so the raw file image is done — free
     // it before building so the (large) assembly has the headroom.
