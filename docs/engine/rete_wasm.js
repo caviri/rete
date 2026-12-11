@@ -2244,14 +2244,16 @@ export function build(text, format) {
  * format, which has no text form and so cannot go through the `&str`
  * builders. Same card and quoted-triple rules, same file out. The Jelly
  * reader is the one `rete build` uses ([`rete_core::ingest::parse_jelly_bytes`]);
- * the whole file must be in memory, as every browser build is.
+ * the whole file must be in memory, as every browser build is. `blobs` is
+ * [`build_with_card_syntax`]'s.
  * @param {Uint8Array} bytes
  * @param {string} format
  * @param {string} card_json
  * @param {string} quoted_triple_syntax
+ * @param {any} blobs
  * @returns {Uint8Array}
  */
-export function build_bytes(bytes, format, card_json, quoted_triple_syntax) {
+export function build_bytes(bytes, format, card_json, quoted_triple_syntax, blobs) {
     const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
     const len0 = WASM_VECTOR_LEN;
     const ptr1 = passStringToWasm0(format, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
@@ -2260,7 +2262,7 @@ export function build_bytes(bytes, format, card_json, quoted_triple_syntax) {
     const len2 = WASM_VECTOR_LEN;
     const ptr3 = passStringToWasm0(quoted_triple_syntax, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len3 = WASM_VECTOR_LEN;
-    const ret = wasm.build_bytes(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+    const ret = wasm.build_bytes(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, blobs);
     if (ret[3]) {
         throw takeFromExternrefTable0(ret[2]);
     }
@@ -2334,13 +2336,17 @@ export function build_with_card(text, format, card_json) {
  * [`reifier_notice`] for telling a caller who did not). N-Triples and N-Quads
  * ignore the choice (their reader takes both spellings). Anything else is
  * refused by name.
+ *
+ * `blobs`, optional, is `rete build --blobs[=MIN]` (see [`blobs_arg`]):
+ * left out, `null` or `false` writes no blob section, as before 0.8.1.
  * @param {string} text
  * @param {string} format
  * @param {string} card_json
  * @param {string} quoted_triple_syntax
+ * @param {any} blobs
  * @returns {Uint8Array}
  */
-export function build_with_card_syntax(text, format, card_json, quoted_triple_syntax) {
+export function build_with_card_syntax(text, format, card_json, quoted_triple_syntax, blobs) {
     const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ptr1 = passStringToWasm0(format, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
@@ -2349,7 +2355,7 @@ export function build_with_card_syntax(text, format, card_json, quoted_triple_sy
     const len2 = WASM_VECTOR_LEN;
     const ptr3 = passStringToWasm0(quoted_triple_syntax, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len3 = WASM_VECTOR_LEN;
-    const ret = wasm.build_with_card_syntax(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+    const ret = wasm.build_with_card_syntax(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, blobs);
     if (ret[3]) {
         throw takeFromExternrefTable0(ret[2]);
     }
@@ -3791,6 +3797,11 @@ export function why_url(url, subject, predicate, object) {
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
+        __wbg___wbindgen_boolean_get_1a45e2c38d4d41b9: function(arg0) {
+            const v = arg0;
+            const ret = typeof(v) === 'boolean' ? v : undefined;
+            return isLikeNone(ret) ? 0xFFFFFF : ret ? 1 : 0;
+        },
         __wbg___wbindgen_debug_string_0accd80f45e5faa2: function(arg0, arg1) {
             const ret = debugString(arg1);
             const ptr1 = passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
@@ -3818,6 +3829,12 @@ function __wbg_get_imports() {
         __wbg___wbindgen_is_undefined_67b456be8673d3d7: function(arg0) {
             const ret = arg0 === undefined;
             return ret;
+        },
+        __wbg___wbindgen_number_get_9bb1761122181af2: function(arg0, arg1) {
+            const obj = arg1;
+            const ret = typeof(obj) === 'number' ? obj : undefined;
+            getDataViewMemory0().setFloat64(arg0 + 8 * 1, isLikeNone(ret) ? 0 : ret, true);
+            getDataViewMemory0().setInt32(arg0 + 4 * 0, !isLikeNone(ret), true);
         },
         __wbg___wbindgen_string_get_72bdf95d3ae505b1: function(arg0, arg1) {
             const obj = arg1;
