@@ -299,14 +299,14 @@ impl BlobSpill {
             let have = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             let text = std::fs::read_to_string(&idx_path).unwrap_or_default();
             for line in text.split_inclusive('\n') {
-                let Some(r) = line.strip_suffix('\n').and_then(parse_idx) else {
+                let Some((r, key)) = line.strip_suffix('\n').and_then(parse_idx) else {
                     break;
                 };
                 if r.rel != len || r.rel + r.len > have {
                     break;
                 }
                 len += r.len;
-                seen.insert(hash_key(&r.hash), r);
+                seen.insert(key, r);
                 kept.push_str(line);
             }
         }
@@ -433,7 +433,10 @@ impl BlobSpill {
     }
 }
 
-fn parse_idx(line: &str) -> Option<BlobRef> {
+/// One index line and the content key its hash spells; `None` for a line that
+/// is not one the spill wrote, so a resume keeps the lines before it and cuts
+/// the rest.
+fn parse_idx(line: &str) -> Option<(BlobRef, [u8; 16])> {
     let mut it = line.splitn(4, ' ');
     let r = BlobRef {
         rel: it.next()?.parse().ok()?,
@@ -441,19 +444,94 @@ fn parse_idx(line: &str) -> Option<BlobRef> {
         hash: it.next()?.to_string(),
         mime: it.next()?.to_string(),
     };
-    (r.hash.len() == 32 && !r.mime.is_empty()).then_some(r)
+    let key = hash_key(&r.hash)?;
+    (!r.mime.is_empty()).then_some((r, key))
 }
 
-fn hash_key(hex: &str) -> [u8; 16] {
-    let mut k = [0u8; 16];
-    for (i, b) in k.iter_mut().enumerate() {
-        *b = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap_or(0);
+/// The 16 bytes a 32-digit hex digest spells, or `None` for anything else.
+fn hash_key(hex: &str) -> Option<[u8; 16]> {
+    let b = hex.as_bytes();
+    if b.len() != 32 {
+        return None;
     }
-    k
+    let nibble = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    let mut k = [0u8; 16];
+    for (i, out) in k.iter_mut().enumerate() {
+        *out = (nibble(b[2 * i])? << 4) | nibble(b[2 * i + 1])?;
+    }
+    Some(k)
+}
+
+/// The most bytes `sniff` reads: the longest MPEG audio frame (MPEG-2.5 layer
+/// II at 160 kbit/s and 8 kHz, padded: 2,881 bytes) and the next frame's 4-byte
+/// header. `fn:blobType` decodes this much of an inline literal.
+pub const SNIFF_HEAD: usize = 2_885;
+
+/// An MPEG audio frame header at `o`: the frame's length in bytes, and the
+/// header bits that stay the same from frame to frame (version, layer, sample
+/// rate). `None` unless every field holds a legal value.
+fn mpeg_frame(b: &[u8], o: usize) -> Option<(usize, [u8; 2])> {
+    let h = b.get(o..o.checked_add(4)?)?;
+    if h[0] != 0xFF || h[1] & 0xE0 != 0xE0 {
+        return None;
+    }
+    let version = (h[1] >> 3) & 3; // 3: MPEG-1, 2: MPEG-2, 0: MPEG-2.5, 1: reserved
+    let layer = (h[1] >> 1) & 3; // 3: I, 2: II, 1: III, 0: reserved
+    let bi = (h[2] >> 4) as usize;
+    let si = ((h[2] >> 2) & 3) as usize;
+    let pad = ((h[2] >> 1) & 1) as usize;
+    if version == 1 || layer == 0 || bi == 0 || bi == 15 || si == 3 {
+        return None;
+    }
+    const KBPS_V1: [[u16; 15]; 3] = [
+        [
+            0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448,
+        ],
+        [
+            0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384,
+        ],
+        [
+            0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+        ],
+    ];
+    const KBPS_V2: [[u16; 15]; 2] = [
+        [
+            0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256,
+        ],
+        [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+    ];
+    const HZ: [usize; 3] = [44100, 48000, 32000];
+    let mpeg1 = version == 3;
+    let l = 3 - layer as usize; // 0: layer I, 1: II, 2: III
+    let bps = 1000
+        * if mpeg1 {
+            KBPS_V1[l][bi]
+        } else {
+            KBPS_V2[l.min(1)][bi]
+        } as usize;
+    let hz = HZ[si] >> [2, 0, 1, 0][version as usize];
+    let len = match l {
+        0 => (12 * bps / hz + pad) * 4,
+        2 if !mpeg1 => 72 * bps / hz + pad,
+        _ => 144 * bps / hz + pad,
+    };
+    Some((len, [h[1] & 0xFE, h[2] & 0x0C]))
+}
+
+/// An MP3 (or MP2) with no ID3 tag: two frame headers in a row, the second where
+/// the first frame ends and with the same version, layer and sample rate. One
+/// header alone is 11 sync bits and a few legal fields, which about one random
+/// buffer in 5,500 has, so encrypted or compressed bytes would pass for audio.
+fn mpeg_frames(b: &[u8]) -> bool {
+    let Some((n, fixed)) = mpeg_frame(b, 0) else {
+        return false;
+    };
+    matches!(mpeg_frame(b, n), Some((_, f)) if f == fixed)
 }
 
 /// The MIME type of a file, from its first bytes; `application/octet-stream`
-/// when nothing matches.
+/// when nothing matches. An MP3 needs an ID3 tag or two frames in a row: one
+/// frame header turns up in random bytes.
 pub fn sniff(b: &[u8]) -> &'static str {
     let at = |o: usize, s: &[u8]| b.len() >= o + s.len() && &b[o..o + s.len()] == s;
     if at(0, &[0xFF, 0xD8, 0xFF]) {
@@ -501,7 +579,7 @@ pub fn sniff(b: &[u8]) -> &'static str {
     if at(0, b"fLaC") {
         return "audio/flac";
     }
-    if at(0, b"ID3") || (b.len() > 1 && b[0] == 0xFF && b[1] & 0xE0 == 0xE0 && b[1] & 0x06 != 0) {
+    if at(0, b"ID3") || mpeg_frames(b) {
         return "audio/mpeg";
     }
     if at(0, b"glTF") {
@@ -513,7 +591,7 @@ pub fn sniff(b: &[u8]) -> &'static str {
     if at(0, b"PK\x03\x04") {
         return "application/zip";
     }
-    if at(0, &[0x1F, 0x8B]) {
+    if at(0, &[0x1F, 0x8B, 0x08]) {
         return "application/gzip";
     }
     if at(0, &[0x28, 0xB5, 0x2F, 0xFD]) {
@@ -715,12 +793,145 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_index_line_ends_what_a_resume_keeps() {
+        let lits: Vec<String> = (0..3u8)
+            .map(|i| {
+                let b: Vec<u8> = [&[0xFF, 0xD8, 0xFF][..], &vec![i; 30 + i as usize][..]].concat();
+                let mut lex = String::new();
+                b64_encode_into(&b, &mut lex);
+                format!("\"{lex}{B64_TAIL}")
+            })
+            .collect();
+        let base = std::env::temp_dir().join(format!("rete-blob-badidx-{}", std::process::id()));
+        // what an uninterrupted spill writes
+        let whole = base.join("whole");
+        std::fs::create_dir_all(&whole).unwrap();
+        let mut sp = BlobSpill::create(&whole, 16, false).unwrap();
+        let want: Vec<String> = lits
+            .iter()
+            .map(|l| sp.rewrite(l).unwrap().unwrap())
+            .collect();
+        let (p, _) = sp.finish().unwrap().unwrap();
+        let want_bin = std::fs::read(p).unwrap();
+        let want_idx = std::fs::read(whole.join("blobs.idx")).unwrap();
+        // 32 bytes that are not ASCII, then 32 ASCII characters that are not hex
+        for (n, bad) in ["\u{e9}".repeat(16), "zz".repeat(16)].iter().enumerate() {
+            let dir = base.join(n.to_string());
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut sp = BlobSpill::create(&dir, 16, false).unwrap();
+            let first = sp.rewrite(&lits[0]).unwrap().unwrap();
+            for l in &lits[1..] {
+                sp.rewrite(l).unwrap();
+            }
+            sp.flush().unwrap();
+            drop(sp);
+            let idx = dir.join("blobs.idx");
+            let text = std::fs::read_to_string(&idx).unwrap();
+            let mut lines: Vec<String> = text.lines().map(String::from).collect();
+            let f: Vec<String> = lines[1].splitn(4, ' ').map(String::from).collect();
+            lines[1] = format!("{} {} {bad} {}", f[0], f[1], f[3]);
+            std::fs::write(&idx, lines.join("\n") + "\n").unwrap();
+            // resumed: the first blob is kept and found by content, the rest is cut
+            let mut sp = BlobSpill::create(&dir, 16, true).unwrap();
+            let kept = BlobRef::parse_token(&first).unwrap().len;
+            assert_eq!(sp.len(), kept);
+            assert_eq!(sp.rewrite(&lits[0]).unwrap().unwrap(), first);
+            assert_eq!(sp.dedup, 1);
+            // after the cut, the same tokens and the same two files as the
+            // uninterrupted spill
+            let got: Vec<String> = lits[1..]
+                .iter()
+                .map(|l| sp.rewrite(l).unwrap().unwrap())
+                .collect();
+            assert_eq!(got, want[1..]);
+            let (p, _) = sp.finish().unwrap().unwrap();
+            assert_eq!(std::fs::read(p).unwrap(), want_bin);
+            assert_eq!(std::fs::read(&idx).unwrap(), want_idx);
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Two MPEG-1 layer III frames, 128 kbit/s at 44.1 kHz: 417 bytes each.
+    fn two_mp3_frames() -> Vec<u8> {
+        let mut b = vec![0u8; 834];
+        for o in [0, 417] {
+            b[o..o + 4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+        }
+        b
+    }
+
+    #[test]
+    fn mp3_needs_an_id3_tag_or_two_frames() {
+        let two = two_mp3_frames();
+        assert_eq!(sniff(&two), "audio/mpeg");
+        assert_eq!(sniff(b"ID3\x04\0\0\0\0\0\0"), "audio/mpeg");
+        // one header, and nothing where the next frame would start
+        assert_eq!(sniff(&two[..417]), "application/octet-stream");
+        let mut moved = two.clone();
+        moved[417] = 0;
+        assert_eq!(sniff(&moved), "application/octet-stream");
+        // a second header at another sample rate is not the same stream
+        let mut other = two.clone();
+        other[419] = 0x94;
+        assert_eq!(sniff(&other), "application/octet-stream");
+        // a reserved version, layer, bitrate or sample rate is no header
+        for h in [
+            [0xFF, 0xEB, 0x90, 0],
+            [0xFF, 0xF9, 0x90, 0],
+            [0xFF, 0xFB, 0xF0, 0],
+            [0xFF, 0xFB, 0x9C, 0],
+        ] {
+            let mut b = two.clone();
+            b[..4].copy_from_slice(&h);
+            assert_eq!(sniff(&b), "application/octet-stream", "{h:02x?}");
+        }
+    }
+
+    #[test]
+    fn sniff_head_covers_the_longest_mpeg_frame() {
+        let mut longest = 0;
+        for b1 in 0xE0..=0xFFu8 {
+            for b2 in 0..=0xFFu8 {
+                if let Some((n, _)) = mpeg_frame(&[0xFF, b1, b2, 0], 0) {
+                    longest = longest.max(n);
+                }
+            }
+        }
+        assert_eq!(longest + 4, SNIFF_HEAD);
+    }
+
+    #[test]
+    fn random_bytes_are_not_named_audio_or_gzip() {
+        // xorshift64*: 20,000 buffers of 1,500 bytes; the one-header check named
+        // about seven of them audio/mpeg.
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut buf = vec![0u8; 1500];
+        for _ in 0..20_000 {
+            for c in buf.chunks_mut(8) {
+                x ^= x >> 12;
+                x ^= x << 25;
+                x ^= x >> 27;
+                let v = x.wrapping_mul(0x2545_F491_4F6C_DD1D).to_le_bytes();
+                c.copy_from_slice(&v[..c.len()]);
+            }
+            let t = sniff(&buf);
+            assert!(
+                t != "audio/mpeg" && t != "application/gzip",
+                "{t}: {:02x?}",
+                &buf[..4]
+            );
+        }
+    }
+
+    #[test]
     fn sniffs_common_types() {
         assert_eq!(sniff(b"\x89PNG\r\n\x1a\nxxxx"), "image/png");
         assert_eq!(sniff(b"\0\0\0\x20ftypavif\0\0"), "image/avif");
         assert_eq!(sniff(b"\0\0\0\x20ftypisom\0\0"), "video/mp4");
         assert_eq!(sniff(b"OggS\0\x02"), "audio/ogg");
         assert_eq!(sniff(b"glTF\x02\0\0\0"), "model/gltf-binary");
+        assert_eq!(sniff(b"\x1f\x8b\x08\0\0\0"), "application/gzip");
+        assert_eq!(sniff(b"\x1f\x8b\x00\0\0\0"), "application/octet-stream");
         assert_eq!(sniff(b"hello"), "application/octet-stream");
     }
 }
