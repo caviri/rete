@@ -277,7 +277,7 @@ pub mod tag {
     pub const CLUSTER: u8 = 6;
     /// `0x08`: the derived IRI families of the subject-only dictionary section.
     pub const DERIVED: u8 = 7;
-    /// `0x08` ([`F_FEATURES`]): the features a reader must know.
+    /// `0x08` ([`super::F_FEATURES`]): the features a reader must know.
     pub const FEATURES: u8 = 9;
 }
 
