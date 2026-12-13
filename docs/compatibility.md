@@ -47,6 +47,11 @@ name (`unsupported .rete format 0x08; this Rete build reads 0x05..=0x07`).
   feature name refuses the file and names the feature, so later features need no new
   bit. A file built without `--seal-key` is read as before. See
   [Sealed values](sealed.md#compatibility).
+- **Encrypted files are not a format change.** A `.rete.age` is an age v1 file around an
+  unchanged `.rete` ([SPEC §4.12](SPEC.md#412-whole-file-encryption-age)). A reader that
+  knows nothing of age sees a file that does not start with `RETE` and refuses it; a reader of
+  0.8.2 recognizes it by its first bytes. `age -d` gives the `.rete` back for any reader. See
+  [Encrypted files](encrypted-files.md).
 - **No backward compatibility** is promised before 1.0.0; the catalog is converted in
   step with the readers, and the `0x06` and `0x07` readers go once it is.
 - **Publish after the readers**, as for `0x06` and `0x07`: a catalog file is converted

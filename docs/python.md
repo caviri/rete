@@ -362,6 +362,20 @@ data = rete.build(nt_text, seal_key=key_hex)           # or Builder().seal_key(k
 g = rete.open(data, keys=[key_hex])
 ```
 
+### Encrypted files
+
+`open(source, identity=..., passphrase=...)` opens an **age-encrypted** `.rete.age` ([Encrypted
+files](encrypted-files.md)), from bytes, a path or a URL. `identity` is an `AGE-SECRET-KEY-1...`
+string (the text of an identity file works) or a list of them; `passphrase` is for a file
+encrypted to one. They belong to the graph the call returns. A path or URL is read by range: only
+the 64 KiB chunks a query touches are fetched and decrypted. Without a key `open` raises
+`RuntimeError`, naming the reason (no identity, a failed MAC, a damaged chunk, a truncation, an
+armored file). A sealed file inside an age file needs `identity` and `keys`.
+
+```python
+g = rete.open("https://host/data.rete.age", identity="AGE-SECRET-KEY-1...")
+```
+
 ### Jelly
 
 Jelly (`.jelly`) is a binary RDF format, so it goes in as `bytes`, not text:
@@ -556,6 +570,7 @@ any CORS-enabled host.
 | Build options: pyramid algo, text index | ✅ | `Builder.pyramid()/text_index()/type_predicate()` |
 | Stored files (blob section) | ✅ 0.8.1 | `build(..., blobs=)`, `Builder.blobs()` |
 | Sealed values | ✅ 0.8.2 | `build(..., seal_key=)`, `Builder.seal_key()`, `open(..., keys=)` |
+| Encrypted files (age) | ✅ 0.8.2 | `open(..., identity=, passphrase=)` |
 | Schema profile, prefix & text search | ✅ | `schema()`, `prefix_search()`, `text_search()` |
 | pandas DataFrames | ✅ | `query_df()`, `[pandas]` extra |
 | Browser Python (Pyodide) | ✅ 0.2.0 | JupyterLite / marimo WASM; no SERVICE, sequential fetches |

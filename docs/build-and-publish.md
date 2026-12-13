@@ -33,6 +33,7 @@ the graph and add the representations your readers need.
 [Files in a .rete](stored-files.md) covers files kept inside the graph itself,
 which a page reads with one range request.
 [Sealed values](sealed.md) encrypts them, so only a key opens them.
+[Encrypted files](encrypted-files.md) hides the whole file in an age file, still read by range.
 
 ## Maintain a published graph
 
