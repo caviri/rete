@@ -81,10 +81,22 @@ function lookup(url, start, end) {
   return null;
 }
 
+// An age-encrypted file (`.rete.age`): what the network returns is ciphertext, and
+// the cache is keyed by the hash of the file inside it, which two encryptions of
+// one file share. So nothing of such a file is kept.
+const AGE_MAGIC = "age-encryption.org/v1\n";
+const isAge = (buf) =>
+  buf.byteLength >= AGE_MAGIC.length &&
+  new TextDecoder("latin1").decode(new Uint8Array(buf, 0, AGE_MAGIC.length)) === AGE_MAGIC;
+
 function keep(url, start, end, response) {
   const entry = files.get(url);
   const len = end + 1 - start;
   if (!entry || !(response instanceof ArrayBuffer) || response.byteLength < len) return;
+  if (start === 0 && isAge(response)) {
+    files.delete(url);
+    return;
+  }
   entry.parts.push({ off: start, len, buf: response.slice(0, len), used: Date.now(), fresh: true });
 }
 
