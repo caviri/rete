@@ -146,7 +146,7 @@ single JSON envelope with a `kind` field:
   `{ "schemaVersion":1, "kind":"construct", "triples":[[s,p,o],…] }`.
 
 A **quoted triple** in a CONSTRUCT result is written the way
-[`rete export`](cli.md#rete-export-file---format-nqttltrigjsonldhdt---graph-g---subject-s---predicate-p---object-o---sanitize-iris---no-prefixes---quoted-triple-syntax-rdf12rdf-star---compress-nonezstdgzip---compress-level-n---in-memory)
+[`rete export`](cli.md#rete-export-file---format-nqttltrigjsonldhdt---graph-g---subject-s---predicate-p---object-o---sanitize-iris---no-prefixes---quoted-triple-syntax-rdf12rdf-star---compress-nonezstdgzip---compress-level-n---in-memory---key-file---allow-sealed)
 writes it. `"ttl"` uses the RDF 1.2 triple term `<<( s p o )>>`, which current
 Turtle 1.2 parsers read. They would read the stored `<< s p o >>` as a reifier,
 a different graph. `"ttl;quotedTripleSyntax=rdf-star"` keeps the stored
