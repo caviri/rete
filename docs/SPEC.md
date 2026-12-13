@@ -113,7 +113,7 @@ and the small unit roots.
 |---|---|---|
 | 0 | 4 | magic `RETE` |
 | 4 | 1 | format version: `0x07` (written), or `0x06` (read, §4.10) |
-| 5 | 1 | flags: bit0 named graphs (in the quad index, §6.5); bit1 RDF-star quoted triples; bit2 the text index also covers the named graphs' literals (§6.3); bit3 quad tiles are clustered graph-major (§4.5); bit4 `0x07`: the subject-leading permutations and the quad index's SPOG are clustered by class (§6.6); bit5 `0x08`: the subject-only dictionary section has chunks with no stored body, derived from the index (§5.3); bit6 `0x08`: a blob section (kind 24) holds stored files, and reference terms point into it (§5.4) |
+| 5 | 1 | flags: bit0 named graphs (in the quad index, §6.5); bit1 RDF-star quoted triples; bit2 the text index also covers the named graphs' literals (§6.3); bit3 quad tiles are clustered graph-major (§4.5); bit4 `0x07`: the subject-leading permutations and the quad index's SPOG are clustered by class (§6.6); bit5 `0x08`: the subject-only dictionary section has chunks with no stored body, derived from the index (§5.3); bit6 `0x08`: a blob section (kind 24) holds stored files, and reference terms point into it (§5.4); bit7 `0x08`: the root lists the features a reader must know, by name (tag 9, §5.5) |
 | 6 | 2 | header length (128) |
 | 8 | 16 | content hash (§4.7) — also an ETag-like id |
 | 24 | 8 | file length (a client needs no `Content-Range` and no `HEAD`) |
@@ -187,6 +187,7 @@ order:
 | 6 | `text-leaves` | front | the text index's token table, in leaves |
 | 8 | `text2-leaves` | front | `0x08`: the token table of the postings text index (§6.3.1), in leaves |
 | 7 | `label-root` | front | `0x07`: the label index's root node (§6.4), stored as the label index encodes it (already compressed), after every other front section; read only when a label search runs |
+| 9 | `seal` | front | `0x08`: the key slots of a sealed file (§5.5), the internal codec over one JSON object |
 | 16 | `dict` | data | dictionary chunks: predicates, shared, subject-only, object-only |
 | 17 | `index` | data | permutation tiles: SPO, POS, OSP, SOP, PSO, OPS (those the mask stores) |
 | 18 | `quad` | data | quad tiles (§4.5) |
@@ -203,7 +204,7 @@ that does.
 
 The **unit roots** are the first level of every two-level directory, plus the
 small fixed facts that would otherwise cost a read. Tags: `1` dictionary, `2`
-index, `3` quad index, `4` label index, `5` text index, `6` class clusters (`0x07`, only when header flag bit4 is set), `7` derived IRI families (`0x08`, only when header flag bit5 is set), `8` postings text index (`0x08`, presence bit6). All integers are
+index, `3` quad index, `4` label index, `5` text index, `6` class clusters (`0x07`, only when header flag bit4 is set), `7` derived IRI families (`0x08`, only when header flag bit5 is set), `8` postings text index (`0x08`, presence bit6), `9` required features (`0x08`, only when header flag bit7 is set). All integers are
 unsigned LEB128 varints, byte strings are length-prefixed.
 
 - **Dictionary** (always four sections, in the order shared, subject-only,
@@ -224,6 +225,7 @@ unsigned LEB128 varints, byte strings are length-prefixed.
   of each of the *k* + 1 runs, run 0 first (§6.6). The runs partition the
   order's tiles, in order; no leaf of the index unit root (or, for SPOG, of the
   quad unit root) spans two runs.
+- **Required features** (`0x08`, flag bit7): a sequence of length-prefixed UTF-8 names, at most 64. A reader that does not know a name refuses the file and says which (`unsupported .rete feature "name"`). The one name today is `seal-v1` (§5.5); the flag and the unit stand or fall together, and `seal-v1` goes with a `seal` section. Later features (whole-file keys, sealed literals) add names, not header bits: bit7 is the last free flag bit, spent once as a gateway.
 - **Derived IRI families** (`0x08`, flag bit5): the number of families, and per family:
 the number of holes *n*, the first literal piece, then per hole its predicate
 IRI, its object-IRI prefix and the literal piece after it, then the number of
@@ -729,6 +731,12 @@ themselves (§5.3; `--no-derive-iris` turns that off).
 bit6 and section kind 24. A `0x08` reader that does not know the flag (0.8.0)
 refuses the header by name rather than answer with reference terms.
 
+**Sealed values** (§5.5) add header flag bit7, the features unit (root tag 9) and
+section kind 9. A reader before them (0.8.1 and earlier) refuses the header by
+name, because it does not know bit7; one that knows the flag refuses a feature
+name it does not know, by name. Every bit of the flags byte is now defined, so
+no flag can be unknown to a reader of this generation.
+
 ---
 
 ## 5. Dictionary
@@ -1002,8 +1010,8 @@ compressed again: a file worth storing is compressed already.
 
 A reference term is never an answer. A reader expands it to the
 `xsd:base64Binary` literal it stands for at the output boundary, so answers,
-`export`, `STR` and `DATATYPE` are those of the input, and a filter never sees
-the reference spelling. Three functions read the stored file without copying it
+`export`, `STR` and `DATATYPE` are those of the input; other filter functions
+see the reference spelling. Three functions read the stored file without copying it
 into the answer:
 
 | Function | Result |
@@ -1023,6 +1031,117 @@ section, at the threshold in the build record. `rete merge` reads stored files
 back as their literals and writes them inline. The build record and the resume
 fingerprint keep the threshold, and the legacy `0x05` writer
 (`RETE_WRITE_FORMAT=5`) refuses `--blobs`.
+
+### 5.5 Sealed values (`0x08`, optional)
+
+`rete build --seal-key FILE` encrypts every canonical `xsd:base64Binary` literal,
+whatever its size, with AES-256-GCM under a 32-byte key, and keeps the result in
+the blob section (§5.4). It implies that section: `--blobs=MIN` then applies
+only to the values sealing leaves alone. The rest of the graph (IRIs, other
+literals, the structure, the card, the indexes) stays in clear; the build says so
+and never hides it. A value that is not canonical base64 (line breaks, missing
+padding, stray bits) or that sits inside a quoted triple cannot be sealed, and
+the build fails with the count and the first subject rather than leave it in
+clear.
+
+A sealed file sets header flag bit7 and lists the feature `seal-v1` in the root's
+features unit (tag 9, §4.2). A reader that does not know the flag refuses the
+header by name; one that knows the flag and not the name refuses the file and
+says which name. The seal section (kind 9, internal codec over one JSON object)
+lists the key slots:
+
+```json
+{"scheme": "rete-seal-v1", "aead": "AES-256-GCM", "kdf": "HKDF-SHA256",
+ "segment": 65536, "slots": [{"slot": 0, "kid": "<16 hex>"}]}
+```
+
+A slot is one key; a build writes slot 0. The **key id** is
+`HKDF-SHA256(ikm K, salt "rete/seal/v1", info "kid")[0..8]` in hex: it tells a
+wrong key from a damaged file and reveals nothing of `K`.
+
+**An item** is one sealed value in the blob section:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | magic `RSL1` |
+| 4 | 1 | version `1` |
+| 5 | 1 | flags `0` |
+| 6 | 1 | log2 of the segment size: `16` |
+| 7 | 1 | slot |
+| 8 | 8 | plaintext length, `u64` LE |
+| 16 | 16 | item salt |
+| 32 | … | segments, `n = max(1, ceil(length / 65,536))`: each up to 65,536 bytes of ciphertext, then a 16-byte tag |
+
+Its stored length is `32 + length + 16·n`. With `K` the key and `rel` the item's
+offset in the blob section:
+
+- **Item salt**: `BLAKE3-keyed(K_salt, plaintext)[0..16]`, with
+  `K_salt = HKDF-SHA256(K, salt "rete/seal/v1", info "item-salt")` (32 bytes).
+  The same plaintext under the same key gives the same item, so a build is
+  reproducible, the two builds write the same bytes, and equal files are stored once.
+- **Item key**: `HKDF-SHA256(ikm K, salt item salt, info "rete/seal/v1 item" || slot u8 || rel u64 LE)`,
+  32 bytes. It is unique per content and per position; moving an item, or swapping
+  two, makes it fail to open. A key server can hand out one item's key without `K`.
+- **Segment `i`**: AES-256-GCM under the item key. Nonce: `i` as 11 bytes
+  big-endian, then one byte that is `1` for the last segment and `0` for the
+  others, so a truncated item fails. Associated data: the 32 header bytes then
+  `rel` as `u64` LE. Plaintext byte `p` is in segment `p >> 16`, stored at
+  `rel + 32 + (p >> 16)·65,552`.
+
+The reference term in the dictionary is
+
+```
+"<slot>:<rel>:<len>:<mime>"^^<https://w3id.org/rete/ns#sealed>
+```
+
+It has no hash of the content: a BLAKE3 of the plaintext would let anyone holding
+a candidate file confirm it. What it shows is the length and the type sniffed
+from the plaintext (the length shows in the ciphertext anyway). Header flags
+`F_BLOBS` and `F_FEATURES` are both set.
+
+**What stays visible** to someone without the key: the graph, the number of
+sealed values and their sizes and types, which subjects and predicates carry them,
+and whether two values are equal (they are one item). Nothing of a value's bytes
+reaches the output file, the spill of a bounded build, the resume index, the
+card, the statistics, the pyramid or the text and label indexes, which see only
+reference terms. The build record names the key slots (`params.seal`), never a
+key, and keys each input's digest: `inputs[].blake3_keyed` is
+`BLAKE3-keyed(HKDF-SHA256(K, salt "rete/seal/v1", info "input-digest"), input)`,
+and a sealed build never writes the plain `blake3` of an input, which would let
+anyone with a guessed input confirm it. The resume journal's statement digest is
+keyed the same way.
+
+**Reading.**
+
+- Keys are given per graph (`--key FILE`, repeatable; the `keys` option of the
+  libraries), each matched to a slot by key id. A key that matches no slot is an
+  error naming its id.
+- Without a key a sealed value is the literal above, datatype
+  `https://w3id.org/rete/ns#sealed`, in answers, `STR` and `DATATYPE`.
+  `<https://w3id.org/rete/fn#blobSize>` gives the length, `blobType` the type and
+  `blobRef` `off=<absolute offset>&len=<stored length>&type=<mime>&seal=rsl1&slot=<n>&rel=<rel>`,
+  the range a page reads and opens with WebCrypto without the engine.
+  `<https://w3id.org/rete/fn#isSealed>(?x)` is a boolean.
+- With the key the output boundary decrypts: answers, `export`, `STR` and
+  `DATATYPE` give the original `xsd:base64Binary` literal, as for a stored file.
+  Filter functions other than `STR` and `DATATYPE` see the reference term, as they
+  do for a stored file; `isSealed` is still true. Sealing the literals of chosen
+  predicates, with filters and ordering that decrypt as they go, needs a
+  decrypting evaluator and is future work.
+- A sealed item that fails to open (a wrong key, a damaged byte) is an error that
+  names the item, never garbage: the CLI exits non-zero after the answer, and the
+  libraries throw or raise from the call that read it.
+- `rete export` of a sealed file fails by name unless a key opens it or
+  `--allow-sealed` writes the sealed literals. `rete verify --key` opens every
+  item of the keyed slot; without a key it checks the digests, which cover the
+  ciphertext. `rete merge` and `rete repyramid` rebuild from the values, so they
+  need the key (one per file) and seal the result under it. `rete recard` and
+  `rete convert` copy the sections, the seal section with them. The legacy `0x05`
+  writer refuses `--seal-key`.
+
+The key is 32 random bytes (`rete keygen --seal`), kept in a file as 64 hex
+characters or raw. A lost key cannot be recovered. The whole-file encryption and
+per-predicate sealing later reuse this construction without a format change.
 
 
 ---

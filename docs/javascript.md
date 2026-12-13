@@ -289,6 +289,17 @@ section, raw and once per content, and `fn:blobRef` gives its byte range for one
 HTTP range request (see [rete build](cli.md)). `true` means 16 KiB, a number sets
 MIN, and it is off by default. Queries return the same literals.
 
+`build(text, format, { sealKey })` is `rete build --seal-key`: 64 hex characters (or
+32 bytes). Every canonical `xsd:base64Binary` object is encrypted into the blob
+section. Open the file with `open(source, { keys: [hex] })`, for bytes and for
+`http(s)://` URLs alike: the keys belong to that graph, so two graphs with different
+keys work in one process. A key that fits no slot throws at open, and a sealed item
+that does not open makes the query that reads it throw, naming the item. `isSealed`
+and `blobRef` are SPARQL functions (see [Sealed values](sealed.md)). To read an item
+from a page without the engine there are `openSealed(bytes, { key } or { itemKey }, rel)`,
+`sealedSegmentRange(ref, p0, p1)`, `openSealedSegments`, `sealedItemKey` and
+`parseSealedRef`, which use WebCrypto only.
+
 `build(text, "jsonld")` and `build(text, "yamlld")` read documents whose contexts are
 inline. A document that names a remote `@context` fails with an error naming the IRI;
 the browser engine fetches nothing. Use the CLI's `--context` for that.
@@ -349,6 +360,7 @@ measurements and the which-level-when table live on the dedicated page:
 | Dataset Card / embedded examples | ✅ | `card()` (with `signals.quoted_triples`), `examples()` |
 | RDF 1.2 Turtle/TriG in, triple terms out | ✅ | `quotedTripleSyntax` on `build()` and the N-Quads writers |
 | Stored files (blob section) | ✅ 0.8.1 | `blobs` on `build()` |
+| Sealed values | ✅ 0.8.2 | `sealKey` on `build()`, `keys` on `open()`, `openSealed()` |
 | Custom headers / custom readers | ⏳ | planned |
 | Builder (card, pyramid options) | ⏳ | use `build()` or the Python/CLI builders |
 | Editing a local file (SPARQL Update) | — | the SQLite sidecar of `rete local` / Python `open_local()` needs file locking, which wasm32 does not have. Send updates to a [`rete-server`](https://github.com/caviri/rete/tree/main/clients/server#updates) or `rete serve` over HTTP instead |

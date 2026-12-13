@@ -14,6 +14,16 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   - It comes from the claims run over 14,201 NeurIPS 2026 papers, whose model and throughput findings ship with it.
   - Python stdlib (+ lxml for arXiv); tests run without network or model.
 
+- **Sealed values: `rete build --seal-key FILE`.** Every canonical `xsd:base64Binary` literal is encrypted with AES-256-GCM into the blob section, and the graph keeps a `rete:sealed` reference; the rest of the graph stays in clear. Read it with `--key FILE` (repeatable) on `sparql`, `query`, `gql`, `cypher`, `export`, `verify`, `merge`, `repyramid` and the `*-url` commands, and make a key with `rete keygen --seal`. Without the key a sealed value is a `rete:sealed` term; `fn:isSealed`, `blobSize`, `blobType` and `blobRef` (which now carries `seal=rsl1&slot=&rel=`) answer either way. `export` of a sealed file fails unless a key opens it or `--allow-sealed` is given; `verify --key` opens every item; `merge` and `repyramid` need the key and seal again. A value that is not canonical base64, or sits in a quoted triple, fails the build with the count and the first subject. The build record names the key id and keys each input's digest (`inputs[].blake3_keyed`), never the key or a plain input hash; nothing of a value reaches the output, the spill or the resume index. Filter functions other than `STR` and `DATATYPE` see the sealed term, as they do for a stored file. See [Sealed values](docs/sealed.md) and [SPEC §5.5](docs/SPEC.md#55-sealed-values-0x08-optional).
+
+- **The same in the libraries.** JavaScript `build(text, format, { sealKey })` and `open(source, { keys })`, the browser engine's `Graph` and `RemoteGraph` constructors and the `seal_key` argument of its builders, Python `build(..., seal_key=)`, `Builder.seal_key()` and `open(..., keys=)`. Keys belong to the graph, and a sealed item that does not open throws or raises, naming the item. The npm package adds `openSealed`, `openSealedSegments`, `sealedSegmentRange`, `sealedItemKey` and `parseSealedRef` to open an item from a page with WebCrypto. R, Java and the MCPB tools come later.
+
+- **A header flag for required features.** Header flag bit7 and a features list in the root (tag 9) name what a reader must know; a reader refuses a name it does not know, by name. Sealed values list `seal-v1`. Readers before this refuse a sealed file by the unknown flag ([compatibility](docs/compatibility.md)).
+
+### Changed
+
+- **`--blobs` and sealing store a base64 literal only when it reads back byte for byte.** The check now compares the re-encoded text, so a literal with stray bits in its last character (`QR==`, which decodes to the same byte as `QQ==`) stays inline instead of coming back as `QQ==`.
+
 ## [0.8.1] - 2026-12-11
 
 0.8.1 puts files inside a `.rete` and federation in every client. `rete build

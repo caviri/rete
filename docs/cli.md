@@ -437,6 +437,22 @@ rete sparql photos.rete 'SELECT ?s (<https://w3id.org/rete/fn#blobRef>(?img) AS 
   WHERE { ?s <http://schema.org/image> ?img }'
 ```
 
+`--seal-key FILE` (format `0x08`, off by default) encrypts every canonical
+`xsd:base64Binary` literal, whatever its size, into the blob section
+([SPEC.md §5.5](SPEC.md#55-sealed-values-0x08-optional)). FILE holds 32 raw bytes or
+64 hex characters; `rete keygen --seal` makes one. It implies the blob section
+(`--blobs=MIN` then applies to the values left unsealed), and both builds write the
+same bytes. A base64 value that is not canonical, or that sits inside a quoted triple,
+fails the build with the count and the first subject. The build record keeps the
+key id (`params.seal`) and a keyed digest of each input, never the key or a plain
+input hash. A Rete before 0.8.2 refuses such a file by name. Read it with `--key`
+(below); see [Sealed values](sealed.md).
+
+```sh
+rete keygen --seal > photos.key
+rete build photos.nt -o photos.rete --seal-key photos.key
+```
+
 `--named-graphs quad` (the default, and since format `0x06` the only layout)
 stores the named graphs of an N-Quads/TriG input in the **quad index**. The
 `0x05` alternative, `per-graph` (one permutation index per graph, the
@@ -753,9 +769,9 @@ bash scripts/recard/recard.sh --source /work/old.rete --out /work/new.rete   # w
 Measured on an OpenCitations Meta part (26.5 GB, 2,904,375,666 statements,
 978,932,751 terms): see [Maintaining a published card](dataset-cards.md#which-re-card-path).
 
-### `rete repyramid <file> -o <out.rete> [--type-predicate <IRI>] [--pyramid-algo louvain|types] [--text-index] [--label-index] [--card …]`
+### `rete repyramid <file> -o <out.rete> [--type-predicate <IRI>] [--pyramid-algo louvain|types] [--text-index] [--label-index] [--card …] [--key FILE]`
 Rebuild a file's pyramid **in place**, reading the triples straight from the
-existing `.rete` — no `export | build` N-Quads round-trip. Use it to add a schema
+existing `.rete` — no `export | build` N-Quads round-trip. A sealed file needs `--key`: the values are read and sealed again under the same key. Use it to add a schema
 (or a `--text-index`, a `--label-index` / a Dataset Card) to a file built before
 those existed, or to re-derive the schema pyramid under a different `--type-predicate`
 or `--pyramid-algo` (same semantics as `rete build`). The card flags match
@@ -791,6 +807,12 @@ one), and writes the SCHEMA section and the community-only pyramid-meta `rete bu
 writes. The named-graph layout is kept the same way: a quad-index input
 (`--named-graphs quad`) comes out as a quad-index file, and `merge` writes one
 when any of its inputs is one.
+
+### `rete keygen --seal`
+Print a new seal key: 32 random bytes from the operating system as 64 hex characters.
+Save it to a file and give that file to `rete build --seal-key` and, to read the
+values back, to `--key` on `sparql`, `query`, `export`, `verify`, `merge`,
+`repyramid`, `gql`, `cypher` and the `*-url` commands. A lost key cannot be recovered.
 
 ### `rete convert <in.rete> -o <out.rete> [--tmp-dir dir] [--cluster-subjects-by-class] [--no-derive-iris] [--no-label-index] [--no-card-costs] [--memory-budget-mb N]`
 Turn a format `0x05`, `0x06` or `0x07` file into format `0x08`
@@ -878,11 +900,13 @@ rete convert nanopubs.rete -o nanopubs-08.rete --memory-budget-mb 2800 --tmp-dir
 rete verify davidrumsey-08.rete
 ```
 
-### `rete merge <inputs…> -o <out.rete> [--memory-budget-mb N] [--tmp-dir dir] [--card …] [--no-card-costs]`
+### `rete merge <inputs…> -o <out.rete> [--memory-budget-mb N] [--tmp-dir dir] [--card …] [--no-card-costs] [--key FILE]`
 Fold several `.rete` files into one without going back through text — the way to
 consolidate a sharded dataset when the original RDF is gone or expensive to
 re-emit. It reads the **shards** (dictionary-encoded and compressed, roughly a
 quarter of the RDF bytes), so it skips the conversion and the parse.
+
+Sealed inputs need their key (`--key`, one key for all of them): merge reads the values and seals the merged file again under it, with every `xsd:base64Binary` literal of every input.
 
 `merge` writes format `0x06` directly, the way the memory-bounded build does: the
 spill plus one output on disk, no intermediate file. Its output is the direct
@@ -1250,7 +1274,7 @@ on this file is the whole dataset, 1.5 M provenance graphs included.
 
 <span id="rete-verify-file"></span>
 
-### `rete verify <file> [--section <name>]`
+### `rete verify <file> [--section <name>] [--key FILE]`
 Check the file's integrity. On a format `0x06` file: the header's bounds, the
 root and card digests, every section against its digest in the root, and the
 content hash recomputed from them; a failure names the section
@@ -1260,6 +1284,10 @@ content hash recomputed from them; a failure names the section
 `quad-leaves`, `label-leaves`, `text-leaves`). On a `0x05` file: recompute the
 blake3 content hash and compare to the header, and check the LABEL_INDEX /
 SCHEMA sections against their own digests (they are outside its content hash).
+
+On a sealed file the digests cover the ciphertext. With `--key FILE` (repeatable)
+it also opens every sealed item of that key's slot, and fails naming the first
+that does not open.
 Exits non-zero on corruption/truncation. Sections are streamed in 8 MiB reads,
 so verifying a 49 GB file needs megabytes, not 49 GB.
 
@@ -1332,8 +1360,12 @@ section directory rather than read out of the card — see
 ### `rete graphs <file>`
 List the named-graph IRIs in a dataset (the default graph is unnamed).
 
-### `rete export <file> [--format nq|ttl|trig|jsonld|hdt] [--graph G] [--subject S] [--predicate P] [--object O] [--sanitize-iris] [--no-prefixes] [--quoted-triple-syntax rdf12|rdf-star] [--compress none|zstd|gzip] [--compress-level N] [--in-memory]`
+### `rete export <file> [--format nq|ttl|trig|jsonld|hdt] [--graph G] [--subject S] [--predicate P] [--object O] [--sanitize-iris] [--no-prefixes] [--quoted-triple-syntax rdf12|rdf-star] [--compress none|zstd|gzip] [--compress-level N] [--in-memory] [--key FILE] [--allow-sealed]`
 Serialize the dataset, or a slice of it.
+
+A sealed file (`rete build --seal-key`) needs `--key FILE` (repeatable) to write its
+values as the original literals. Without a key the export fails, naming the key
+id; `--allow-sealed` writes the `rete:sealed` literals instead.
 
 Two formats keep every graph and are lossless round-trips:
 
