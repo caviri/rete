@@ -21,8 +21,7 @@ The key file holds 64 hex characters (a trailing newline is fine) or 32 raw
 bytes. Keep it: a lost key cannot be recovered, and the file does not hold it.
 
 Every canonical `xsd:base64Binary` literal is sealed, whatever its size, in both
-builds (`--memory-budget-mb` too). `--blobs=MIN` still decides what happens to
-the values sealing leaves alone. A base64 value that is not canonical (line
+builds (`--memory-budget-mb` too). A base64 value that is not canonical (line
 breaks, missing padding) or that sits inside a quoted triple cannot be sealed, so
 the build stops with the count and the first subject instead of leaving it in
 clear.

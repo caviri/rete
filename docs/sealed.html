@@ -637,8 +637,7 @@ rete build photos.nt -o photos.rete --seal-key photos.key
 <p>The key file holds 64 hex characters (a trailing newline is fine) or 32 raw
 bytes. Keep it: a lost key cannot be recovered, and the file does not hold it.</p>
 <p>Every canonical <code>xsd:base64Binary</code> literal is sealed, whatever its size, in both
-builds (<code>--memory-budget-mb</code> too). <code>--blobs=MIN</code> still decides what happens to
-the values sealing leaves alone. A base64 value that is not canonical (line
+builds (<code>--memory-budget-mb</code> too). A base64 value that is not canonical (line
 breaks, missing padding) or that sits inside a quoted triple cannot be sealed, so
 the build stops with the count and the first subject instead of leaving it in
 clear.</p>
