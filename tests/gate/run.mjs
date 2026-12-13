@@ -176,6 +176,20 @@ function g0() {
       String(e.stderr || e.stdout || e).slice(-160));
   }
 
+  // Whole-file encryption: an age-encrypted `.rete.age` opens with its identity,
+  // in memory and over ranges, and answers like the plain file; without the
+  // identity the open throws, naming the reason.
+  try {
+    const out = execSync(`node ${ROOT}/tests/gate/checks/check_wasm_age.mjs`, { encoding: "utf8" });
+    const verdict = lastJson(out);
+    const ok = verdict && verdict.verdict === "PASS";
+    record("G0", "browser engine opens an age-encrypted file with its identity, and names the reason without it", ok,
+      ok ? "" : (verdict ? JSON.stringify(verdict.failures || verdict).slice(0, 160) : out.slice(-160)));
+  } catch (e) {
+    record("G0", "browser engine opens an age-encrypted file with its identity, and names the reason without it", false,
+      String(e.stderr || e.stdout || e).slice(-160));
+  }
+
   // The asyncify glue must normalize every wasm pointer it dereferences: above
   // 2 GiB an `i32` import arrives sign-extended and `mem.set` throws. The browser
   // matrix cannot see this — its async check runs a small dataset, and the bug

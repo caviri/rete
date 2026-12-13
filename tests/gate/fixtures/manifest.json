@@ -88,7 +88,9 @@
       "out": "card-full.rete",
       "source": "worldcup2026.nt",
       "cardFile": "card-full.card.json",
-      "usedBy": ["check_card_modal.mjs — every curated field rendered, plus the build record"],
+      "usedBy": [
+        "check_card_modal.mjs — every curated field rendered, plus the build record"
+      ],
       "assert": {
         "quads": 7,
         "namedGraphs": 0,
@@ -159,6 +161,29 @@
       "whyTheseProperties": [
         "Paired with named-graphs-only.rete: same quads, no card. If this one ever",
         "acquires a card the check stops exercising the fallback it exists for."
+      ]
+    },
+    {
+      "out": "worldcup2026.rete.age",
+      "source": "worldcup2026.nt",
+      "cardFile": null,
+      "encryptTo": "age-test-identity.txt",
+      "usedBy": [
+        "check_wasm_age.mjs - the browser engine opens an age file with its TEST identity, in memory and over ranges"
+      ],
+      "assert": {
+        "quads": 7,
+        "namedGraphs": 0,
+        "card": false,
+        "buildRecord": true,
+        "curatedFields": [],
+        "ageEncrypted": true
+      },
+      "whyTheseProperties": [
+        "It is worldcup2026.rete inside an age v1 file, made by `rete encrypt` to the",
+        "recipient of age-test-identity.txt (a TEST key, committed; it protects nothing).",
+        "ageEncrypted:true is load-bearing: a plain file here would let the check pass",
+        "without ever decrypting."
       ]
     }
   ]
