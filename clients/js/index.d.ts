@@ -401,6 +401,13 @@ export function open(
     headers?: Record<string, string>;
     /** Seal keys of this graph (64 hex characters or 32 bytes each). */
     keys?: (string | Uint8Array)[];
+    /**
+     * Age identity (an `AGE-SECRET-KEY-1...` string, or the text of an identity
+     * file) or several, to open an age-encrypted `.rete.age`. Used for this graph alone.
+     */
+    identity?: string | string[];
+    /** The passphrase of a `.rete.age` encrypted to one. Used for this graph alone. */
+    passphrase?: string;
   },
 ): Promise<Graph>;
 

@@ -895,9 +895,20 @@ impl Graph {
     /// `xsd:base64Binary` literals. They belong to this handle alone. A key that
     /// fits no slot of the file is refused by its id; a sealed item that does not
     /// open makes the query that reads it throw, naming the item.
+    ///
+    /// `identity` (`AGE-SECRET-KEY-1...` strings) and `passphrase` open an
+    /// **age-encrypted** image (`.rete.age`): it is decrypted into memory, and
+    /// the identities are used for this open alone. Without them the open throws,
+    /// naming the reason.
     #[wasm_bindgen(constructor)]
-    pub fn new(bytes: &[u8], keys: Option<Vec<String>>) -> Result<Graph, JsValue> {
-        let rete = open(bytes)?;
+    pub fn new(
+        bytes: &[u8],
+        keys: Option<Vec<String>>,
+        identity: Option<Vec<String>>,
+        passphrase: Option<String>,
+    ) -> Result<Graph, JsValue> {
+        let ids = age_identities(identity, passphrase)?;
+        let rete = rete_core::age::with_identities(ids, || open(bytes))?;
         attach_keys(&rete, keys)?;
         Ok(Graph {
             rete: Rc::new(rete),
@@ -1824,8 +1835,19 @@ impl RemoteGraph {
     /// querying. The first query faults in the dictionary chunks + index tiles it
     /// needs; later queries on this handle reuse them and the block cache.
     #[wasm_bindgen(constructor)]
-    pub fn new(url: &str, keys: Option<Vec<String>>) -> Result<RemoteGraph, JsValue> {
-        let (reader, rete) = open_url(url)?;
+    ///
+    /// `identity` and `passphrase` open an **age-encrypted** `.rete.age`: the
+    /// reader decrypts the 64 KiB chunks the query touches, so a ranged read
+    /// costs the same requests as a plain file. The identities are used for this
+    /// open alone. Without them the open throws, naming the reason.
+    pub fn new(
+        url: &str,
+        keys: Option<Vec<String>>,
+        identity: Option<Vec<String>>,
+        passphrase: Option<String>,
+    ) -> Result<RemoteGraph, JsValue> {
+        let ids = age_identities(identity, passphrase)?;
+        let (reader, rete) = open_url_with(url, ids.as_ref())?;
         attach_keys(&rete, keys)?;
         Ok(RemoteGraph {
             reader,
@@ -3805,7 +3827,7 @@ impl rete_core::ReteOpener for XhrOpener {
         if head != rete_core::MAGIC {
             return Err(format!("{iri}: not a .rete file (no RETE magic)"));
         }
-        let rete = open_reader(&reader, false).map_err(|e| format!("{iri}: {}", msg(e)))?;
+        let rete = open_reader(&reader, false, None).map_err(|e| format!("{iri}: {}", msg(e)))?;
         SERVICE_READERS.with(|r| r.borrow_mut().push(reader.counting.clone()));
         Ok(Some(rete))
     }
@@ -3968,7 +3990,30 @@ fn memory_budget() -> Option<u64> {
     }
 }
 
+/// The identities of an open, from the strings JS passes: `AGE-SECRET-KEY-1...`
+/// lines (an identity file's text is fine) and a passphrase.
+fn age_identities(
+    identity: Option<Vec<String>>,
+    passphrase: Option<String>,
+) -> Result<Option<rete_core::age::Identities>, JsValue> {
+    let mut ids = rete_core::age::Identities::new();
+    for text in identity.unwrap_or_default() {
+        ids.add_identity_file(&text).map_err(js_error)?;
+    }
+    if let Some(p) = passphrase.filter(|p| !p.is_empty()) {
+        ids.add_passphrase(p);
+    }
+    Ok((!ids.is_empty()).then_some(ids))
+}
+
 fn open_url(url: &str) -> Result<(RemoteReader, Rete), JsValue> {
+    open_url_with(url, None)
+}
+
+fn open_url_with(
+    url: &str,
+    ids: Option<&rete_core::age::Identities>,
+) -> Result<(RemoteReader, Rete), JsValue> {
     // `reader` counts the PHYSICAL fetches; a read-through block cache above it
     // turns the query's scattered range reads into a few aligned block fetches
     // (and reuses them) — working over any single-range backend (S3, a CDN),
@@ -3976,23 +4021,46 @@ fn open_url(url: &str) -> Result<(RemoteReader, Rete), JsValue> {
     // `read_many`, so a multi-range host coalesces them further. The block size
     // is auto-tuned from the file size (known at open, no download).
     let reader = RemoteReader::open(url)?;
-    let rete = open_reader(&reader, true)?;
+    let rete = open_reader(&reader, true, ids)?;
     Ok((reader, rete))
 }
 
 /// Open the file behind `reader` lazily. `services`: attach the `SERVICE`
 /// client (a file opened to answer a `SERVICE` block has none: a block inside
 /// a block is refused).
-fn open_reader(reader: &RemoteReader, services: bool) -> Result<Rete, JsValue> {
+fn open_reader(
+    reader: &RemoteReader,
+    services: bool,
+    ids: Option<&rete_core::age::Identities>,
+) -> Result<Rete, JsValue> {
     let budget = memory_budget();
     let split = rete_core::split_memory_budget(budget.unwrap_or(u64::MAX));
-    let cached = std::sync::Arc::new(
-        BlockCacheReader::new(reader.counting.clone(), auto_block(reader.len()))
-            .with_cache_cap(split.block_cache.min(rete_core::DEFAULT_CACHE_CAP)),
-    );
-    // The offset shim sits ABOVE the cache so blocks stay aligned to the
-    // resource's absolute offsets (a plain file's base is 0 — a no-op).
-    let mut rete = Rete::open_ranged_lazy(OffsetReader::new(cached, reader.base)).map_err(err)?;
+    let cap = split.block_cache.min(rete_core::DEFAULT_CACHE_CAP);
+    // An age file is decrypted BELOW the block cache, so a block is a chunk
+    // span of plaintext and the cache holds plaintext in memory only. What the
+    // network returned (ciphertext) is all that ever leaves this reader.
+    let head_len = reader.len().min(rete_core::age::MAGIC.len() as u64);
+    let head = reader.view().read_at(0, head_len).map_err(err)?;
+    let mut rete = match rete_core::age::detect(&head) {
+        rete_core::age::Detect::Armored => return Err(err(rete_core::age::AgeError::Armored)),
+        rete_core::age::Detect::Age => {
+            let ids = ids.cloned().unwrap_or_default();
+            let plain = rete_core::age::AgeReader::open(reader.view(), &ids).map_err(err)?;
+            let block = auto_block(plain.len());
+            let cached =
+                std::sync::Arc::new(BlockCacheReader::new(plain, block).with_cache_cap(cap));
+            Rete::open_ranged_lazy(cached).map_err(err)?
+        }
+        rete_core::age::Detect::Plain => {
+            let cached = std::sync::Arc::new(
+                BlockCacheReader::new(reader.counting.clone(), auto_block(reader.len()))
+                    .with_cache_cap(cap),
+            );
+            // The offset shim sits ABOVE the cache so blocks stay aligned to the
+            // resource's absolute offsets (a plain file's base is 0 — a no-op).
+            Rete::open_ranged_lazy(OffsetReader::new(cached, reader.base)).map_err(err)?
+        }
+    };
     // The caches of decoded chunks and tiles get their share of the budget.
     // There is no disk to spill a `COUNT(DISTINCT)` to here: that stays in
     // memory whatever the budget.

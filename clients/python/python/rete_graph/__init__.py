@@ -1301,12 +1301,25 @@ def _key_list(keys: Optional[Sequence[Union[str, bytes]]]) -> Optional[List[str]
     return None if keys is None else [_key_hex(k) for k in keys]
 
 
+def _identity_list(identity: Union[str, Sequence[str], None]) -> Optional[List[str]]:
+    """Age identities as the engine takes them: a list of strings, or nothing."""
+    if identity is None:
+        return None
+    items = [identity] if isinstance(identity, str) else list(identity)
+    for i in items:
+        if not isinstance(i, str):
+            raise TypeError("identity is an AGE-SECRET-KEY-1... string (or a list of them)")
+    return items
+
+
 def open(
     source: Union[str, bytes, bytearray, memoryview, "os.PathLike[str]", None] = None,
     *,
     headers: Optional[Mapping[str, str]] = None,
     reader: Any = None,
     keys: Optional[Sequence[Union[str, bytes]]] = None,
+    identity: Union[str, Sequence[str], None] = None,
+    passphrase: Optional[str] = None,
 ) -> Graph:
     """Open a ``.rete`` graph.
 
@@ -1325,26 +1338,37 @@ def open(
     a ``rete:sealed`` term. A key that fits no slot of the file raises at open,
     naming its id, and a sealed item that does not open makes the call that reads
     it raise :class:`RuntimeError`, naming the item.
+
+    ``identity`` and ``passphrase`` open an **age-encrypted** file (``.rete.age``,
+    an age v1 file around a ``.rete``). ``identity`` is an ``AGE-SECRET-KEY-1...``
+    string (the text of an identity file works too), or a list of them;
+    ``passphrase`` is for a file encrypted to a passphrase. They belong to the
+    graph this call returns. A remote or local age file is read by range, as a
+    plain one: only the 64 KiB chunks a query touches are fetched and decrypted.
+    Without them an age file raises :class:`RuntimeError`, naming the reason (no
+    identity, a wrong one, a failed MAC, a damaged or truncated chunk, an armored
+    file). A sealed file inside an age file needs both ``identity`` and ``keys``.
     """
     hex_keys = _key_list(keys)
+    age = (_identity_list(identity), passphrase)
     if reader is not None:
         if source is not None:
             raise TypeError("pass either source or reader=, not both")
-        return Graph(_rete.open_reader(reader, hex_keys), f"<reader {type(reader).__name__}>")
+        return Graph(_rete.open_reader(reader, hex_keys, *age), f"<reader {type(reader).__name__}>")
     if source is None:
         raise TypeError("open() needs a path, URL, bytes, or reader=")
     if isinstance(source, (bytes, bytearray, memoryview)):
-        return Graph(_rete.open_bytes(bytes(source), hex_keys), "<bytes>")
+        return Graph(_rete.open_bytes(bytes(source), hex_keys, *age), "<bytes>")
     path = os.fspath(source)
     if isinstance(path, str) and path.startswith(("http://", "https://")):
         if sys.platform == "emscripten":
             # Pyodide: no sockets, so the native HTTP reader is compiled out;
             # remote reads go through the sync-XHR reader instead.
-            return Graph(_rete.open_reader(_XhrRangeReader(path, headers), hex_keys), path)
-        return Graph(_rete.open_url(path, dict(headers) if headers else None, hex_keys), path)
+            return Graph(_rete.open_reader(_XhrRangeReader(path, headers), hex_keys, *age), path)
+        return Graph(_rete.open_url(path, dict(headers) if headers else None, hex_keys, *age), path)
     if headers:
         raise TypeError("headers= only applies to http(s) sources")
-    return Graph(_rete.open_path(path, hex_keys), path)
+    return Graph(_rete.open_path(path, hex_keys, *age), path)
 
 
 class UpdateReceipt(NamedTuple):

@@ -97,14 +97,15 @@ pub enum AgeError {
     Armored,
     /// Age file, no identity or passphrase given.
     #[error(
-        "this file is age-encrypted: give an identity (--identity FILE) or a \
-         passphrase (--passphrase-env VAR)"
+        "this file is age-encrypted: give an identity or a passphrase \
+         (CLI: --identity FILE or --passphrase-env VAR; JavaScript and Python: \
+         identity or passphrase when opening)"
     )]
     NeedsKey,
     /// Passphrase file, none given.
     #[error(
         "this file is age-encrypted to a passphrase: give one \
-         (--passphrase-env VAR)"
+         (CLI: --passphrase-env VAR; JavaScript and Python: passphrase when opening)"
     )]
     NeedsPassphrase,
     /// A malformed header.
@@ -309,8 +310,33 @@ pub fn install_identities(i: Option<Identities>) {
     *installed_cell().lock().unwrap_or_else(|e| e.into_inner()) = i;
 }
 
-/// The installed identities, if any.
+thread_local! {
+    /// Identities for the opens that this thread makes inside [`with_identities`].
+    static SCOPED: std::cell::RefCell<Option<Identities>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` (an open) with `ids` as the identities this thread's age opens use,
+/// then forget them. The identities belong to that open alone: another thread,
+/// or another graph, never sees them, and the reader keeps only the payload key.
+pub fn with_identities<T>(ids: Option<Identities>, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Identities>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let prev = self.0.take();
+            SCOPED.with(|c| *c.borrow_mut() = prev);
+        }
+    }
+    let prev = SCOPED.with(|c| std::mem::replace(&mut *c.borrow_mut(), ids));
+    let _restore = Restore(prev);
+    f()
+}
+
+/// The identities an open uses: the ones of the enclosing
+/// [`with_identities`], else the installed ones (the CLI's), if any.
 pub fn installed_identities() -> Option<Identities> {
+    if let Some(ids) = SCOPED.with(|c| c.borrow().clone()) {
+        return Some(ids);
+    }
     installed_cell()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
