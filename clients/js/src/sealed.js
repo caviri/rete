@@ -9,11 +9,22 @@ const TAG = 16;
 const ENC = new TextEncoder();
 const ITEM_INFO = ENC.encode("rete/seal/v1 item");
 
-const subtle = () => {
-  const s = globalThis.crypto?.subtle;
-  if (!s) throw new Error("sealed values need WebCrypto (crypto.subtle)");
+let SUBTLE = null;
+
+// WebCrypto. Node 18, still in `engines`, has it only as node:crypto's
+// `webcrypto` (globalThis.crypto came in Node 19), so take it from there. A
+// browser has it in a secure context only (https or localhost).
+async function subtle() {
+  if (SUBTLE) return SUBTLE;
+  let s = globalThis.crypto?.subtle;
+  if (!s && typeof process !== "undefined" && process.versions?.node) {
+    const { webcrypto } = await import("node:crypto");
+    s = webcrypto.subtle;
+  }
+  if (!s) throw new Error("sealed values need WebCrypto (crypto.subtle): in a browser, an https or localhost page");
+  SUBTLE = s;
   return s;
-};
+}
 
 const hexToBytes = (h) => {
   const t = h.trim();
@@ -57,7 +68,7 @@ const segmentCount = (size) => Math.max(1, Math.ceil(size / SEGMENT));
 
 /** The item key of `K` for the item at `rel` (HKDF-SHA256), as 32 bytes. */
 export async function sealedItemKey(key, header, rel) {
-  const s = subtle();
+  const s = await subtle();
   const ikm = await s.importKey("raw", keyBytes(key), "HKDF", false, ["deriveBits"]);
   const info = new Uint8Array(ITEM_INFO.length + 9);
   info.set(ITEM_INFO);
@@ -73,7 +84,7 @@ async function itemCryptoKey({ key, itemKey }, head, rel) {
     throw new Error("give exactly one of key and itemKey");
   }
   const raw = itemKey !== undefined ? keyBytes(itemKey) : await sealedItemKey(key, head, rel);
-  return subtle().importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+  return (await subtle()).importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
 }
 
 async function decryptSegments(ck, headerBytes, rel, first, count, last, bytes) {
@@ -92,7 +103,7 @@ async function decryptSegments(ck, headerBytes, rel, first, count, last, bytes) 
     iv[11] = isLast ? 1 : 0;
     let pt;
     try {
-      pt = await subtle().decrypt(
+      pt = await (await subtle()).decrypt(
         { name: "AES-GCM", iv, additionalData: aad, tagLength: 128 },
         ck,
         bytes.subarray(at, at + n),
