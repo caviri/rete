@@ -1,0 +1,56 @@
+name: document2claims plugin tests
+
+# plugins/document2claims: the claim-extraction scripts are plain Python (stdlib, plus
+# lxml for the arXiv reader). The tests convert the example paper and an arXiv-like
+# page, cut units, validate and repair claims, export RDF, score against the gold
+# extraction and run the bulk extractor against a local mock of an OpenAI-compatible
+# server. No network, no model.
+on:
+  push:
+    branches: [main, "release-*"]
+    paths:
+      - "plugins/document2claims/**"
+      - ".claude-plugin/marketplace.json"
+      - ".github/workflows/document2claims-test.yml"
+  pull_request:
+    paths:
+      - "plugins/document2claims/**"
+      - ".claude-plugin/marketplace.json"
+      - ".github/workflows/document2claims-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: document2claims-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install lxml (arXiv reader only)
+        run: python -m pip install lxml
+      - name: Tests
+        working-directory: plugins/document2claims
+        run: python -I -W error::ResourceWarning -m unittest discover -s test -v
+      - name: The README walkthrough
+        working-directory: plugins/document2claims
+        run: |
+          S=skills/document2claims/scripts
+          python -I $S/from_markdown.py example/routelite.md --out "$RUNNER_TEMP/papers"
+          python -I $S/prep.py "$RUNNER_TEMP/papers/routelite-demo"
+          cp example/gold/routelite-demo/*.json "$RUNNER_TEMP/papers/routelite-demo/"
+          python -I $S/validate.py "$RUNNER_TEMP/papers/routelite-demo" --strict
+          python -I $S/to_rdf.py "$RUNNER_TEMP/papers/routelite-demo"

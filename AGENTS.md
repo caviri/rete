@@ -40,6 +40,11 @@ static documentation site.
   static JSON API and WebMCP tools. Node only (no dependencies); tested with
   `node --test plugins/semantic-site/test/semantic-site.test.mjs`. Every page it
   generates must register WebMCP tools; `site-check` fails one that does not.
+- `plugins/document2claims/`: a third plugin, also independent of rete — claim graphs of
+  scientific papers (spec, arXiv/Markdown readers, validator, RDF export, a bulk runner
+  for OpenAI-compatible APIs and the Codex CLI, gold scoring). Python stdlib (+ lxml for
+  arXiv); tested with `python -I -m unittest discover -s test` in `plugins/document2claims`.
+  The Codex route never uses `--yolo`: read-only sandbox, empty folder, user config off.
 
 ## Build And Test
 

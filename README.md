@@ -160,6 +160,10 @@ The marketplace has a second plugin, [semantic-site](plugins/semantic-site/),
 which does not need rete: it builds a static website from CSV, JSON, JSON-LD
 or N-Triples where every page is also JSON-LD, a static JSON API and a set of
 WebMCP tools for agents in the browser (`/plugin install semantic-site@rete`).
+A third, [document2claims](plugins/document2claims/), turns scientific papers into
+graphs of their claims (methods, datasets, every reported result as a row,
+hedges, citations), checked against a strict spec and exported as RDF or a
+`.rete` file (`/plugin install document2claims@rete`).
 
 ## How a file is laid out
 

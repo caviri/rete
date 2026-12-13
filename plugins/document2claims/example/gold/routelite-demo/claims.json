@@ -1,0 +1,141 @@
+{"entities": [
+  {"ref": "local:routelite", "label": "RouteLite", "kind": "Method"},
+  {"ref": "local:mixture-of-experts", "label": "mixture-of-experts (MoE) language models", "kind": "Concept", "sameAsName": "Mixture of Experts"},
+  {"ref": "local:router", "label": "router top-k expert selection", "kind": "Method"},
+  {"ref": "local:token-routing-latency", "label": "router latency of MoE inference on small batches", "kind": "Task"},
+  {"ref": "local:expert-reuse", "label": "reuse of the previous layer's expert choice", "kind": "Method"},
+  {"ref": "local:mmlu", "label": "MMLU", "kind": "Benchmark", "sameAsName": "MMLU"},
+  {"ref": "local:gsm8k", "label": "GSM8K", "kind": "Benchmark", "sameAsName": "GSM8K"},
+  {"ref": "local:mixtral-8x7b", "label": "Mixtral-8x7B", "kind": "Model", "sameAsName": "Mixtral 8x7B"},
+  {"ref": "local:accuracy", "label": "accuracy", "kind": "Metric"},
+  {"ref": "local:router-time", "label": "router time", "kind": "Metric"},
+  {"ref": "local:res-abstract-mmlu-acc", "label": "MMLU accuracy of RouteLite on Mixtral-8x7B (abstract)", "kind": "Result"},
+  {"ref": "local:res-abstract-router-cut", "label": "router time reduction of RouteLite (abstract)", "kind": "Result"},
+  {"ref": "local:sparse-moe-layer", "label": "sparse MoE layer", "kind": "Method", "sameAsName": "Sparsely-Gated Mixture-of-Experts"},
+  {"ref": "local:auxiliary-load-balancing-loss", "label": "auxiliary load-balancing losses", "kind": "Method"},
+  {"ref": "local:same-expert-fraction", "label": "share of tokens for which consecutive layers pick the same experts", "kind": "Concept"},
+  {"ref": "local:hidden-state-test", "label": "hidden-state change test (Equation 1)", "kind": "Concept"},
+  {"ref": "local:tau", "label": "threshold tau", "kind": "Hyperparameter"},
+  {"ref": "local:prop-1", "label": "Proposition 1 (reused experts equal the full router's choice)", "kind": "Theorem"},
+  {"ref": "local:lipschitz-router", "label": "L-Lipschitz router", "kind": "Concept"},
+  {"ref": "local:nvidia-h100", "label": "NVIDIA H100", "kind": "Hardware", "sameAsName": "NVIDIA H100"},
+  {"ref": "local:full-router", "label": "Full router", "kind": "Method"},
+  {"ref": "local:res-t1-mmlu-full", "label": "MMLU accuracy of the full router", "kind": "Result"},
+  {"ref": "local:res-t1-mmlu-routelite", "label": "MMLU accuracy of RouteLite", "kind": "Result"},
+  {"ref": "local:res-t1-gsm8k-full", "label": "GSM8K accuracy of the full router", "kind": "Result"},
+  {"ref": "local:res-t1-gsm8k-routelite", "label": "GSM8K accuracy of RouteLite", "kind": "Result"},
+  {"ref": "local:res-t1-time-full", "label": "router time of the full router", "kind": "Result"},
+  {"ref": "local:res-t1-time-routelite", "label": "router time of RouteLite", "kind": "Result"},
+  {"ref": "local:expert-reuse-fraction", "label": "fraction of tokens that reuse experts per layer", "kind": "Metric"},
+  {"ref": "local:large-batch-inference", "label": "large-batch inference", "kind": "Task"},
+  {"ref": "local:per-layer-tau", "label": "learning tau per layer", "kind": "Method"}
+ ],
+ "units": [
+  {"id": "A", "claims": [
+    {"s": "local:router", "p": "partOf", "o": "local:mixture-of-experts"},
+    {"s": "local:router", "p": "hasProperty", "o": {"value": "top-k selection costs up to 9% of decode time on small batches"}},
+    {"s": "paper:routelite-demo", "p": "proposes", "o": "local:routelite"},
+    {"s": "local:routelite", "p": "addresses", "o": "local:token-routing-latency"},
+    {"s": "local:routelite", "p": "uses", "o": "local:expert-reuse"},
+    {"s": "local:expert-reuse", "p": "definedAs", "o": {"value": "reuse the previous layer's expert choice when the token's hidden state barely changed"}},
+    {"s": "local:res-abstract-mmlu-acc", "p": "hasMethod", "o": "local:routelite"},
+    {"s": "local:res-abstract-mmlu-acc", "p": "onDataset", "o": "local:mmlu"},
+    {"s": "local:res-abstract-mmlu-acc", "p": "onModel", "o": "local:mixtral-8x7b"},
+    {"s": "local:res-abstract-mmlu-acc", "p": "byMetric", "o": "local:accuracy"},
+    {"s": "local:res-abstract-mmlu-acc", "p": "hasValue", "o": {"value": "70.4", "datatype": "xsd:decimal", "unit": "percent"}},
+    {"s": "local:res-abstract-router-cut", "p": "hasMethod", "o": "local:routelite"},
+    {"s": "local:res-abstract-router-cut", "p": "onDataset", "o": "local:mmlu"},
+    {"s": "local:res-abstract-router-cut", "p": "onModel", "o": "local:mixtral-8x7b"},
+    {"s": "local:res-abstract-router-cut", "p": "byMetric", "o": "local:router-time"},
+    {"s": "local:res-abstract-router-cut", "p": "hasValue", "o": {"value": "41", "datatype": "xsd:integer", "unit": "percent reduction"}}
+  ]},
+  {"id": "S1.p1", "claims": [
+    {"s": "local:sparse-moe-layer", "p": "describedIn", "o": "cites:shazeer2017"},
+    {"s": "local:sparse-moe-layer", "p": "rel:scalesCapacityWithoutCompute", "pLabel": "scales model capacity without scaling compute per token", "o": {"value": "model capacity grows without more compute per token"}},
+    {"s": "local:router", "p": "hasProperty", "o": {"value": "runs a softmax over all experts for every token at every layer"}},
+    {"s": "local:router", "p": "causes", "o": "local:token-routing-latency"}
+  ]},
+  {"id": "S1.p2", "claims": [
+    {"s": "local:auxiliary-load-balancing-loss", "p": "describedIn", "o": "cites:fedus2022"},
+    {"s": "cites:fedus2022", "p": "uses", "o": "local:auxiliary-load-balancing-loss"},
+    {"s": "local:auxiliary-load-balancing-loss", "p": "rel:leavesUnchanged", "pLabel": "leaves unchanged", "o": "local:router"},
+    {"s": "paper:routelite-demo", "p": "findsThat", "o": {"value": "consecutive layers pick the same experts for 63% of tokens"}},
+    {"s": "local:same-expert-fraction", "p": "hasProperty", "o": {"value": "63", "datatype": "xsd:integer", "unit": "percent"}},
+    {"s": "local:routelite", "p": "motivatedBy", "o": "local:same-expert-fraction"}
+  ]},
+  {"id": "S2.p1", "claims": [
+    {"s": "local:routelite", "p": "uses", "o": "local:router"},
+    {"s": "local:routelite", "p": "hasProperty", "o": {"value": "keeps the router of the first MoE layer"}},
+    {"s": "local:hidden-state-test", "p": "partOf", "o": "local:routelite"},
+    {"s": "local:hidden-state-test", "p": "definedAs", "o": {"value": "compare the token's hidden state $h_l$ with the routed $h_{l-1}$ at each later layer", "datatype": "latex"}}
+  ]},
+  {"id": "S2.E1", "claims": [
+    {"s": "local:hidden-state-test", "p": "hasStatement", "o": {"value": "\\lVert h_l - h_{l-1} \\rVert_2 \\le \\tau \\lVert h_{l-1} \\rVert_2", "datatype": "latex"}},
+    {"s": "local:hidden-state-test", "p": "hasHyperparameter", "o": "local:tau"}
+  ]},
+  {"id": "S2.p2", "claims": [
+    {"s": "local:hidden-state-test", "p": "enables", "o": "local:expert-reuse"},
+    {"s": "local:routelite", "p": "hasProperty", "o": {"value": "when Equation 1 fails, the full router runs"}}
+  ]},
+  {"id": "S2.Th1", "claims": [
+    {"s": "paper:routelite-demo", "p": "proves", "o": "local:prop-1"},
+    {"s": "local:prop-1", "p": "assumes", "o": "local:lipschitz-router"},
+    {"s": "local:prop-1", "p": "assumes", "o": "local:hidden-state-test"},
+    {"s": "local:prop-1", "p": "hasStatement", "o": {"value": "\\tau < \\delta / L \\Rightarrow \\text{reused experts} = \\text{full router's top-}k", "datatype": "latex"}},
+    {"s": "local:prop-1", "p": "appliedTo", "o": "local:expert-reuse"}
+  ]},
+  {"id": "S3.p1", "claims": [
+    {"s": "local:routelite", "p": "evaluatedOn", "o": "local:mmlu"},
+    {"s": "local:routelite", "p": "evaluatedOn", "o": "local:gsm8k"},
+    {"s": "local:routelite", "p": "appliedTo", "o": "local:mixtral-8x7b"},
+    {"s": "local:routelite", "p": "runsOn", "o": "local:nvidia-h100"},
+    {"s": "local:tau", "p": "hasValue", "o": {"value": "0.05", "datatype": "xsd:decimal"}},
+    {"s": "local:routelite", "p": "inSetting", "o": {"value": "batch size 1"}}
+  ]},
+  {"id": "T1", "claims": [
+    {"s": "paper:routelite-demo", "p": "findsThat", "o": {"value": "Table 1: accuracy and router time on Mixtral-8x7B for the full router and RouteLite"}},
+    {"s": "local:res-t1-mmlu-full", "p": "hasMethod", "o": "local:full-router"},
+    {"s": "local:res-t1-mmlu-full", "p": "onDataset", "o": "local:mmlu"},
+    {"s": "local:res-t1-mmlu-full", "p": "byMetric", "o": "local:accuracy"},
+    {"s": "local:res-t1-mmlu-full", "p": "hasValue", "o": {"value": "70.6", "datatype": "xsd:decimal", "unit": "percent"}},
+    {"s": "local:res-t1-mmlu-routelite", "p": "hasMethod", "o": "local:routelite"},
+    {"s": "local:res-t1-mmlu-routelite", "p": "onDataset", "o": "local:mmlu"},
+    {"s": "local:res-t1-mmlu-routelite", "p": "byMetric", "o": "local:accuracy"},
+    {"s": "local:res-t1-mmlu-routelite", "p": "hasValue", "o": {"value": "70.4", "datatype": "xsd:decimal", "unit": "percent"}},
+    {"s": "local:res-t1-mmlu-routelite", "p": "comparedTo", "o": "local:full-router"},
+    {"s": "local:res-t1-gsm8k-full", "p": "hasMethod", "o": "local:full-router"},
+    {"s": "local:res-t1-gsm8k-full", "p": "onDataset", "o": "local:gsm8k"},
+    {"s": "local:res-t1-gsm8k-full", "p": "byMetric", "o": "local:accuracy"},
+    {"s": "local:res-t1-gsm8k-full", "p": "hasValue", "o": {"value": "58.2", "datatype": "xsd:decimal", "unit": "percent"}},
+    {"s": "local:res-t1-gsm8k-routelite", "p": "hasMethod", "o": "local:routelite"},
+    {"s": "local:res-t1-gsm8k-routelite", "p": "onDataset", "o": "local:gsm8k"},
+    {"s": "local:res-t1-gsm8k-routelite", "p": "byMetric", "o": "local:accuracy"},
+    {"s": "local:res-t1-gsm8k-routelite", "p": "hasValue", "o": {"value": "57.9", "datatype": "xsd:decimal", "unit": "percent"}},
+    {"s": "local:res-t1-gsm8k-routelite", "p": "comparedTo", "o": "local:full-router"},
+    {"s": "local:res-t1-time-full", "p": "hasMethod", "o": "local:full-router"},
+    {"s": "local:res-t1-time-full", "p": "onDataset", "o": "local:mmlu"},
+    {"s": "local:res-t1-time-full", "p": "byMetric", "o": "local:router-time"},
+    {"s": "local:res-t1-time-full", "p": "hasValue", "o": {"value": "0.29", "datatype": "xsd:decimal", "unit": "ms/token"}},
+    {"s": "local:res-t1-time-full", "p": "onModel", "o": "local:mixtral-8x7b"},
+    {"s": "local:res-t1-time-routelite", "p": "hasMethod", "o": "local:routelite"},
+    {"s": "local:res-t1-time-routelite", "p": "onDataset", "o": "local:mmlu"},
+    {"s": "local:res-t1-time-routelite", "p": "byMetric", "o": "local:router-time"},
+    {"s": "local:res-t1-time-routelite", "p": "hasValue", "o": {"value": "0.17", "datatype": "xsd:decimal", "unit": "ms/token"}},
+    {"s": "local:res-t1-time-routelite", "p": "onModel", "o": "local:mixtral-8x7b"},
+    {"s": "local:res-t1-time-routelite", "p": "comparedTo", "o": "local:full-router"}
+  ]},
+  {"id": "F1", "claims": [
+    {"s": "local:expert-reuse", "p": "measuredBy", "o": "local:expert-reuse-fraction"},
+    {"s": "paper:routelite-demo", "p": "findsThat", "o": {"value": "reuse stays above 55% after layer 4"}}
+  ]},
+  {"id": "S3.p2", "claims": [
+    {"s": "local:routelite", "p": "underperforms", "o": "local:full-router"},
+    {"s": "paper:routelite-demo", "p": "findsThat", "o": {"value": "RouteLite loses 0.2 points of MMLU accuracy and cuts router time from 0.29 to 0.17 ms per token"}},
+    {"s": "local:routelite", "p": "reduces", "o": "local:router-time"}
+  ]},
+  {"id": "S4.p1", "claims": [
+    {"s": "local:routelite", "p": "limitedBy", "o": "local:large-batch-inference", "modality": "possibility"},
+    {"s": "local:large-batch-inference", "p": "hasProperty", "o": {"value": "the router is a small share of decode time"}},
+    {"s": "paper:routelite-demo", "p": "futureWork", "o": "local:per-layer-tau"}
+  ]}
+ ]}

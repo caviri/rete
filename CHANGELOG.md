@@ -5,6 +5,15 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ## [Unreleased]
 
+### Added
+
+- **document2claims, a third Claude Code plugin in the repo's marketplace** (`plugins/document2claims`, `/plugin install document2claims@rete`). It turns scientific papers into graphs of their claims, unit by unit: methods, datasets, metrics, theorems, every reported number as a result row, hedges and citations. Papers come in from arXiv HTML or from Markdown, which Claude can write from a PDF.
+  - A strict validator rejects numbers the text does not print, and `--fix` repairs a model's mechanical slips.
+  - The output is N-Triples (schema.org, PROV, claims as statements with modality), or a `.rete` file.
+  - Two skills: `document2claims` (Claude extracts) and `claims-at-scale` (any OpenAI-compatible model or the Codex CLI, resumable runs, throughput benchmarks, scoring against gold papers).
+  - It comes from the claims run over 14,201 NeurIPS 2026 papers, whose model and throughput findings ship with it.
+  - Python stdlib (+ lxml for arXiv); tests run without network or model.
+
 ## [0.8.1] - 2026-12-11
 
 0.8.1 puts files inside a `.rete` and federation in every client. `rete build
