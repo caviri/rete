@@ -397,7 +397,11 @@ export function federate(
  */
 export function open(
   source: Uint8Array | ArrayBuffer | string,
-  opts?: { headers?: Record<string, string> },
+  opts?: {
+    headers?: Record<string, string>;
+    /** Seal keys of this graph (64 hex characters or 32 bytes each). */
+    keys?: (string | Uint8Array)[];
+  },
 ): Promise<Graph>;
 
 /** The raw wasm engine — escape hatch for exports this wrapper doesn't wrap. */
@@ -420,7 +424,12 @@ export const wasm: Record<string, (...args: never[]) => unknown>;
 export function build(
   text: string | Uint8Array | ArrayBuffer,
   format?: "nt" | "nq" | "ttl" | "trig" | "jelly" | "jsonld" | "yamlld",
-  opts?: { quotedTripleSyntax?: QuotedTripleSyntax; blobs?: boolean | number },
+  opts?: {
+    quotedTripleSyntax?: QuotedTripleSyntax;
+    blobs?: boolean | number;
+    /** 64 hex characters or 32 bytes: seal every base64Binary object under this key. */
+    sealKey?: string | Uint8Array;
+  },
 ): Promise<Uint8Array>;
 
 /** Options for the opt-in multi-threaded engine (browser Web Worker, cross-origin isolated). */
@@ -533,3 +542,52 @@ export class ReteSource {
   /** Number of matching quads (helps query planners order joins). */
   countQuads(subject?: unknown, predicate?: unknown, object?: unknown, graph?: unknown): number;
 }
+
+/** The 32-byte header of a sealed item, parsed. */
+export function sealedHeader(bytes: Uint8Array): { slot: number; size: number; salt: Uint8Array };
+
+/** The key of one item: HKDF-SHA256 of the seal key, for the item at `rel`. */
+export function sealedItemKey(
+  key: string | Uint8Array,
+  header: { slot: number; salt: Uint8Array },
+  rel: number | bigint,
+): Promise<Uint8Array>;
+
+/**
+ * Open a whole sealed item with WebCrypto, no engine. `bytes` is the stored item
+ * (the `off` and `len` of `fn:blobRef`), `rel` its `rel`. Give `key` (the seal key)
+ * or `itemKey` (the key of this one item). Throws, naming the segment, on a wrong
+ * key, a moved item or a changed byte.
+ */
+export function openSealed(
+  bytes: Uint8Array | ArrayBuffer,
+  keys: { key: string | Uint8Array; itemKey?: undefined } | { itemKey: string | Uint8Array; key?: undefined },
+  rel: number | bigint,
+): Promise<Uint8Array>;
+
+/** The numbers in an `fn:blobRef` answer of a sealed value. */
+export function parseSealedRef(ref: string): { off: number; len: number; type: string; slot: number; rel: number };
+
+/** What to fetch for the plaintext range `[p0, p1)` of a sealed value. */
+export function sealedSegmentRange(
+  ref: string | { off: number; len: number },
+  p0: number,
+  p1: number,
+): {
+  header: [number, number];
+  start: number;
+  end: number;
+  first: number;
+  skip: number;
+  take: number;
+  size: number;
+};
+
+/** Decrypt the whole segments fetched for `sealedSegmentRange`; `first` is its `first`. */
+export function openSealedSegments(
+  header: Uint8Array,
+  keys: { key: string | Uint8Array; itemKey?: undefined } | { itemKey: string | Uint8Array; key?: undefined },
+  rel: number | bigint,
+  first: number,
+  segments: Uint8Array,
+): Promise<Uint8Array>;

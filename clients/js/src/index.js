@@ -995,6 +995,24 @@ function sinkWriter(sink) {
 const isBytes = (s) =>
   s instanceof Uint8Array || s instanceof ArrayBuffer || ArrayBuffer.isView(s);
 
+export {
+  openSealed,
+  openSealedSegments,
+  parseSealedRef,
+  sealedHeader,
+  sealedItemKey,
+  sealedSegmentRange,
+} from "./sealed.js";
+
+/** A seal key as the engine takes it: 64 hex characters. Accepts 32 bytes too. */
+function keyHex(k) {
+  if (typeof k === "string") return k.trim();
+  const b = k instanceof Uint8Array ? k : new Uint8Array(k);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+const keyList = (keys) => (keys === undefined || keys === null ? undefined : keys.map(keyHex));
+
 /**
  * Open a `.rete` graph: a `Uint8Array`/`ArrayBuffer` file image, an
  * `http(s)://` URL queried lazily over HTTP Range requests, or — in Node — a
@@ -1002,8 +1020,16 @@ const isBytes = (s) =>
  * query touches, so a multi-gigabyte local file needs no memory). Lazy opens
  * use synchronous XHR: they work in Node (built-in polyfill) and in browser
  * **web workers** — not on a browser main thread (open bytes there instead).
+ *
+ * `keys` are the seal keys of a sealed file: an array of 64-character hex strings
+ * (or 32-byte arrays). They belong to the returned graph alone, so two graphs
+ * with different keys work side by side. With the key a sealed value reads back
+ * as the original `xsd:base64Binary` literal; without it, as a `rete:sealed`
+ * term. A key that fits no slot of the file throws at open, naming its id; a
+ * sealed item that does not open makes the query that reads it throw, naming
+ * the item.
  */
-export async function open(source, { headers } = {}) {
+export async function open(source, { headers, keys } = {}) {
   await init();
   if (headers) {
     throw new Error("custom headers are not supported by the JS client yet");
@@ -1025,14 +1051,14 @@ export async function open(source, { headers } = {}) {
         );
       }
     }
-    return new Graph(new engine.RemoteGraph(source), source, true);
+    return new Graph(new engine.RemoteGraph(source, keyList(keys)), source, true);
   }
   if (isBytes(source)) {
     const bytes =
       source instanceof Uint8Array
         ? source
         : new Uint8Array(source instanceof ArrayBuffer ? source : source.buffer);
-    return new Graph(new engine.Graph(bytes), "<bytes>", false);
+    return new Graph(new engine.Graph(bytes, keyList(keys)), "<bytes>", false);
   }
   throw new TypeError("open() takes a Uint8Array/ArrayBuffer or an http(s):// URL");
 }
@@ -1125,8 +1151,15 @@ export async function federate(
  * file's blob section; a number sets that threshold in bytes (a whole number,
  * at least 1). Left out or `false`: no blob section. Queries return the same
  * base64 literal either way.
+ *
+ * `sealKey` is `rete build --seal-key`: 64 hex characters (or 32 bytes). Every
+ * canonical `xsd:base64Binary` object, whatever its size, is then encrypted into
+ * the blob section and the graph keeps a `rete:sealed` reference; open the file
+ * with `{ keys: [sealKey] }` to read the values. Implies the blob section. A value
+ * that cannot be sealed (not canonical base64, or inside a quoted triple) throws.
  */
-export async function build(text, format = "nt", { quotedTripleSyntax, blobs } = {}) {
+export async function build(text, format = "nt", { quotedTripleSyntax, blobs, sealKey } = {}) {
+  const seal = sealKey === undefined || sealKey === null ? undefined : keyHex(sealKey);
   await init();
   if (quotedTripleSyntax === undefined) {
     // The two scan exports arrived with 0.8; an older engine simply stays quiet.
@@ -1141,10 +1174,10 @@ export async function build(text, format = "nt", { quotedTripleSyntax, blobs } =
       throw new TypeError("build() takes a string, or bytes (a Uint8Array/ArrayBuffer) for Jelly");
     }
     const bytes = text instanceof Uint8Array ? text : new Uint8Array(text instanceof ArrayBuffer ? text : text.buffer);
-    return engine.build_bytes(bytes, format, "", quotedTripleSyntax, blobs);
+    return engine.build_bytes(bytes, format, "", quotedTripleSyntax, blobs, seal);
   }
   // An empty card is byte-identical to the plain build.
-  return engine.build_with_card_syntax(text, format, "", quotedTripleSyntax, blobs);
+  return engine.build_with_card_syntax(text, format, "", quotedTripleSyntax, blobs, seal);
 }
 
 /**
