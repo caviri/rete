@@ -680,7 +680,11 @@ where
                 skip
             );
         }
-        let mut hasher = blake3::Hasher::new();
+        // A sealed build hashes the statements keyed: the journal keeps this digest.
+        let mut hasher = match &opts.seal {
+            Some(k) => blake3::Hasher::new_keyed(&k.input_digest_key()),
+            None => blake3::Hasher::new(),
+        };
         let mut consumed = 0u64;
         stream(&mut |q: RawQuad| {
             if journal.is_some() {

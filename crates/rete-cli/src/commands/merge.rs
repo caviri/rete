@@ -253,6 +253,7 @@ pub(crate) fn merge_cmd(
                 );
             }
             seal_key = Some(k);
+            rec.key_inputs(&k);
         }
     }
     if !blob_inputs.is_empty() {

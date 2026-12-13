@@ -887,6 +887,9 @@ pub(crate) fn build(
     // opened. Every build carries a record, so every input is hashed as it is
     // read.
     let rec = buildinfo::Recorder::start(&inputs_fmt[..]);
+    if let Some(k) = sections.seal.as_ref() {
+        rec.key_inputs(k);
+    }
     let flags = RecordFlags {
         command: "build",
         format,
@@ -1392,6 +1395,9 @@ pub(crate) fn build_external_cmd(
     let checkpointing = !resume_args.no_checkpoint && !uses_stdin;
 
     let rec = std::rc::Rc::new(buildinfo::Recorder::start(&inputs_fmt[..]));
+    if let Some(k) = sections.seal.as_ref() {
+        rec.key_inputs(k);
+    }
     let curated = if card_args.requested() {
         Some(card::load_curated(&card_args)?)
     } else {
@@ -1971,7 +1977,6 @@ pub(crate) fn repyramid(
     let bytes = std::fs::read(input)?;
     if let Some(tap) = rec.taps.first() {
         tap.bytes.set(bytes.len() as u64);
-        tap.hasher.borrow_mut().update(&bytes);
     }
     let rete = rete_core::Rete::open(&bytes)?;
     // Rebuilding must not silently CHANGE what the file carries: a three-
@@ -2009,6 +2014,13 @@ pub(crate) fn repyramid(
     // A sealed input is rebuilt from its values, so it needs its key: the values
     // are read back, and sealed again under the same key into the same slot.
     let seal = sealed_input_key(&rete, input, "repyramid")?;
+    // The input is hashed once the build knows whether it seals: keyed if so.
+    if let Some(k) = seal.as_ref() {
+        rec.key_inputs(k);
+    }
+    if let Some(tap) = rec.taps.first() {
+        tap.hasher.borrow_mut().update(&bytes);
+    }
     let sections = BuildSections {
         label_index: label_index || rete.has_label_index(),
         schema: true,

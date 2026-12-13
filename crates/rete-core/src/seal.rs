@@ -172,6 +172,14 @@ impl SealKey {
         k
     }
 
+    /// The key of the keyed BLAKE3 that digests a sealed build's inputs
+    /// (`HKDF(K, salt "rete/seal/v1", info "input-digest")`, 32 bytes).
+    pub fn input_digest_key(&self) -> [u8; 32] {
+        let mut k = [0u8; 32];
+        self.hkdf(HKDF_SALT, b"input-digest", &mut k);
+        k
+    }
+
     /// The item salt of `plaintext`: keyed BLAKE3, first 16 bytes. It is also
     /// the content key the builds dedup on; no unkeyed hash of a sealed
     /// plaintext exists anywhere.

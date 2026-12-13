@@ -265,6 +265,12 @@ fn the_record_names_the_key_id_and_never_the_key() {
         .collect();
     assert!(!bytes.windows(32).any(|w| w == raw.as_slice()));
     assert!(!String::from_utf8_lossy(&bytes).contains(KEY_HEX));
+    // inputs carry the keyed digest only
+    let raw_rec = rete_core::file::read_build_info(&bytes).unwrap().unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&raw_rec).unwrap();
+    let inp = &v["inputs"][0];
+    assert!(inp.get("blake3").is_none(), "{inp}");
+    assert_eq!(inp["blake3_keyed"].as_str().map(str::len), Some(64), "{inp}");
     // an unsealed build says nothing
     case.ok("in.nq", "b.rete", &["--no-pyramid"]);
     assert!(params(&case.p("b.rete")).get("seal").is_none());
@@ -476,6 +482,17 @@ impl Marker {
         Marker { plain, needles }
     }
 
+    /// The unkeyed BLAKE3 of a whole input file, hex and raw, joins the needles:
+    /// the build record must not hold it.
+    fn add_input(&mut self, bytes: &[u8]) {
+        let h = blake3::hash(bytes);
+        let hex = h.to_hex().to_string();
+        self.needles.push(("input blake3 hex".into(), hex.clone().into_bytes()));
+        self.needles
+            .push(("input blake3 hex (16 B)".into(), hex.as_bytes()[..32].to_vec()));
+        self.needles.push(("input blake3 raw".into(), h.as_bytes().to_vec()));
+    }
+
     fn nquads(&self) -> String {
         let mut s = String::new();
         for i in 0..40 {
@@ -531,9 +548,16 @@ impl Marker {
 
 #[test]
 fn no_plaintext_reaches_the_output_or_the_spill() {
-    let m = Marker::new();
+    let mut m = Marker::new();
     let case = Case::new();
     std::fs::write(case.p("m.nq"), m.nquads()).unwrap();
+    m.add_input(&std::fs::read(case.p("m.nq")).unwrap());
+    // The record of an unsealed build does hold the digest: the search can see it.
+    let open_build = case.ok("m.nq", "unsealed.rete", &["--no-pyramid"]);
+    assert!(
+        m.found_in(&open_build).contains(&"input blake3 hex".to_string()),
+        "the control record holds the input digest"
+    );
     let key = case.key();
     let tmp = case.tmp();
 
