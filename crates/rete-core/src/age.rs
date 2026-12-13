@@ -40,8 +40,18 @@ const TAG: usize = 16;
 pub const CHUNK_CT: usize = CHUNK + TAG;
 /// The header (version line to the MAC line) is at most this many bytes.
 pub const MAX_HEADER: usize = 64 * 1024;
-/// The largest scrypt work factor read (age writes 18). 2^22 needs 4 GiB.
+/// The largest scrypt work factor read (age writes 18). 2^22 needs 4 GiB, which
+/// a 32-bit wasm engine cannot allocate, so there the cap is 2^20 (1 GiB).
+#[cfg(not(target_arch = "wasm32"))]
 pub const MAX_LOG_N: u64 = 22;
+/// See the native constant: 2^20 needs 1 GiB.
+#[cfg(target_arch = "wasm32")]
+pub const MAX_LOG_N: u64 = 20;
+/// What the work-factor error adds after its limit.
+#[cfg(not(target_arch = "wasm32"))]
+const WORK_FACTOR_NOTE: &str = "";
+#[cfg(target_arch = "wasm32")]
+const WORK_FACTOR_NOTE: &str = " (the browser engine opens up to 2^20; the CLI opens up to 2^22)";
 /// The work factor written for a passphrase (the age default).
 pub const WRITE_LOG_N: u8 = 18;
 /// The first read of an open: the header (4 KiB allowed here, longer costs one
@@ -110,7 +120,11 @@ pub enum AgeError {
     #[error("age header MAC does not verify: the header was altered, or the file key is wrong")]
     Mac,
     /// scrypt asks for too much work.
-    #[error("age scrypt work factor 2^{0} is above the limit 2^{MAX_LOG_N}")]
+    #[error(
+        "age scrypt work factor 2^{0} is above this build's limit 2^{limit}{note}",
+        limit = MAX_LOG_N,
+        note = WORK_FACTOR_NOTE
+    )]
     WorkFactor(u64),
     /// The payload is malformed or truncated.
     #[error("age payload: {0}")]
@@ -653,16 +667,15 @@ pub struct AgeReader<R> {
     nchunks: u64,
     /// Ciphertext from offset 0, as read at open.
     prefix: Vec<u8>,
-    /// Chunks `0..k` and the last one, decrypted at open and kept.
+    /// Chunks `0..k` that the first read held whole, decrypted at open and kept.
     pinned: Vec<Arc<Vec<u8>>>,
-    last: Arc<Vec<u8>>,
     lru: Mutex<Lru>,
 }
 
 impl<R: RangeReader> AgeReader<R> {
     /// Open the age file `inner` with `ids`. The first read covers the header
     /// and about 128 KiB of plaintext (less when the reader already holds a
-    /// prefix of the file).
+    /// prefix of the file). Nothing past that is read: see [`verify_last`](Self::verify_last).
     pub fn open(inner: R, ids: &Identities) -> Result<Self, AgeError> {
         let total = inner.len();
         let want = match inner.resident_prefix() {
@@ -739,7 +752,6 @@ impl<R: RangeReader> AgeReader<R> {
             nchunks,
             prefix,
             pinned: Vec::new(),
-            last: Arc::new(Vec::new()),
             lru: Mutex::new(Lru {
                 map: HashMap::new(),
                 tick: 0,
@@ -755,17 +767,26 @@ impl<R: RangeReader> AgeReader<R> {
             let ct = &r.prefix[off as usize..(off + len) as usize];
             pinned.push(Arc::new(open_chunk(&r.key, i, i == nchunks - 1, ct)?));
         }
-        // The last chunk, authenticated now: a truncated file fails here.
-        let last = if (pinned.len() as u64) == nchunks {
-            pinned[nchunks as usize - 1].clone()
-        } else {
-            let (off, len) = r.ct_range(nchunks - 1);
-            let ct = r.inner.read_at(off, len)?;
-            Arc::new(open_chunk(&r.key, nchunks - 1, true, &ct)?)
-        };
         r.pinned = pinned;
-        r.last = last;
         Ok(r)
+    }
+
+    /// Authenticate the last chunk, with the final flag. Open does not: the
+    /// last chunk is checked whenever it is read, and a file cut short is caught
+    /// at open by the `.rete`'s own length check (the inner header names the
+    /// file length). A caller that wants the check without reading (a
+    /// decrypt, which reads everything anyway) calls this first.
+    pub fn verify_last(&self) -> Result<(), AgeError> {
+        let last = self.nchunks - 1;
+        let mut want = BTreeSet::new();
+        want.insert(last);
+        self.chunks(&want, false).map(|_| ()).map_err(|e| {
+            // A chunk failure travels as an io error; give it back as itself.
+            match e.get_ref().and_then(|i| i.downcast_ref::<AgeError>()) {
+                Some(AgeError::Chunk { index, why }) => AgeError::Chunk { index: *index, why },
+                _ => AgeError::Io(e),
+            }
+        })
     }
 
     /// Ciphertext offset and length of chunk `i`.
@@ -782,9 +803,6 @@ impl<R: RangeReader> AgeReader<R> {
     fn held(&self, i: u64) -> Option<Arc<Vec<u8>>> {
         if let Some(c) = self.pinned.get(i as usize) {
             return Some(c.clone());
-        }
-        if i + 1 == self.nchunks {
-            return Some(self.last.clone());
         }
         self.lru.lock().unwrap_or_else(|e| e.into_inner()).get(i)
     }
@@ -947,6 +965,7 @@ impl<R: RangeReader> RangeReader for AgeReader<R> {
 /// Decrypt a whole age file held in memory.
 pub fn decrypt_all(bytes: &[u8], ids: &Identities) -> Result<Vec<u8>, AgeError> {
     let r = AgeReader::open(crate::reader::SliceReader::new(bytes), ids)?;
+    r.verify_last()?;
     Ok(r.read_at(0, r.len())?)
 }
 

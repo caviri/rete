@@ -293,7 +293,7 @@ fn encrypt_decrypt_and_queries_equal_plain_local() {
             .arg("--identity")
             .arg(&keys.identity),
     );
-    assert!(e.contains("age payload chunk"), "{e}");
+    assert!(e.contains("truncated"), "{e}");
     // Armored is refused with the reason.
     let arm = d.join("arm.age");
     std::fs::write(
@@ -543,10 +543,10 @@ fn queries_over_http_equal_plain_and_the_requests_are_counted() {
             a.bytes,
             &q[..q.len().min(60)]
         );
-        // The age file asks for the chunks the plain file's blocks cover, and the open's
-        // last-chunk check: a handful more requests at most.
-        assert!(a.requests <= p.requests + 3, "{q}");
-        assert!(a.bytes <= p.bytes + p.bytes / 4 + 3 * 65_552 + 8192, "{q}");
+        // The age file asks for the chunks the plain file's blocks cover: the same
+        // number of requests, and a few KiB more.
+        assert!(a.requests <= p.requests + 1, "{q}");
+        assert!(a.bytes <= p.bytes + p.bytes / 20 + 2 * 65_552 + 8192, "{q}");
     }
     // Without the identity: by name.
     let e = stderr_of_failure(rete().arg("sparql-url").arg(&aurl).arg(QUERIES[0]));

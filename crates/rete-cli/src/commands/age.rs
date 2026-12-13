@@ -75,7 +75,9 @@ impl AgeArgs {
 pub(crate) struct EncryptArgs {
     /// Encrypt the finished file to this age recipient (`age1...`; repeat for
     /// several). The build runs as usual, then `-o` is written as a
-    /// `.rete.age` and the plain file is removed. Read it with `--identity`.
+    /// `.rete.age` and the plain file (`<out>.plain.rete`, beside it) is
+    /// removed; a build that is killed can leave that file behind: delete it.
+    /// Read the result with `--identity`.
     #[arg(long = "encrypt-to", value_name = "RECIPIENT")]
     pub to: Vec<String>,
     /// Encrypt the finished file to the passphrase in this environment variable.

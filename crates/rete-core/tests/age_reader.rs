@@ -148,9 +148,9 @@ fn one_ciphertext_request_per_chunk_span() {
     let ct = seal(&plain, 1);
     let counting = Arc::new(CountingReader::new(SliceReader::new(&ct)));
     let r = AgeReader::open(counting.clone(), &sk_ids()).unwrap();
-    // The open read the head (header + 128 KiB of plaintext) and the last chunk.
+    // The open is the one first read: the header and 128 KiB of plaintext.
     let at_open = counting.requests();
-    assert!(at_open <= 2, "open took {at_open} requests");
+    assert_eq!(at_open, 1, "open took {at_open} requests");
     assert!(r.resident_prefix() >= 2 * CHUNK as u64);
     // Inside the first read: free.
     assert_eq!(r.read_at(0, 2 * CHUNK as u64).unwrap(), plain[..2 * CHUNK]);
@@ -333,16 +333,26 @@ impl IntoAge for io::Error {
     }
 }
 
+/// Open, then authenticate the last chunk: what a reader that touches the
+/// whole file does. `Rete` does not need the second step: it checks the length.
+fn fails(bytes: &[u8], ids: &Identities) -> Option<AgeError> {
+    match open(bytes, ids) {
+        Err(e) => Some(e),
+        Ok(r) => r.verify_last().err(),
+    }
+}
+
 #[test]
-fn truncation_at_and_between_chunk_edges_fails_at_open() {
+fn truncation_at_and_between_chunk_edges_is_an_error() {
     let plain = data(CHUNK * 5 + 777, 61);
     let ct = seal(&plain, 71);
     let ids = sk_ids();
     let (_, header_end, payload) = layout(&ct);
-    // At a chunk edge: the cut file ends on a chunk that was not the last.
+    // At a chunk edge: the cut file ends on a chunk that was not the last, so
+    // it does not authenticate as the last one.
     for k in 1..=5usize {
         let cut = payload + k * CHUNK_CT;
-        let e = open(&ct[..cut], &ids).err().expect("cut at an edge");
+        let e = fails(&ct[..cut], &ids).expect("cut at an edge");
         assert!(matches!(e, AgeError::Chunk { .. }), "edge {k}: {e}");
     }
     // Between edges, and just inside the last chunk.
@@ -353,7 +363,7 @@ fn truncation_at_and_between_chunk_edges_fails_at_open() {
         ct.len() - 16,
         ct.len() - 17,
     ] {
-        assert!(open(&ct[..cut], &ids).is_err(), "cut at {cut}");
+        assert!(fails(&ct[..cut], &ids).is_some(), "cut at {cut}");
     }
     // Inside the nonce, before it, in the header, empty.
     for cut in [
@@ -366,13 +376,13 @@ fn truncation_at_and_between_chunk_edges_fails_at_open() {
         5,
         0,
     ] {
-        assert!(open(&ct[..cut], &ids).is_err(), "cut at {cut}");
+        assert!(fails(&ct[..cut], &ids).is_some(), "cut at {cut}");
     }
     // Garbage after the last chunk.
     let mut more = ct.clone();
     more.extend_from_slice(&[0u8; 40]);
-    assert!(open(&more, &ids).is_err());
-    // A last chunk with nothing in it, after a full one.
+    assert!(fails(&more, &ids).is_some());
+    // A last chunk with nothing in it, after a full one: refused at open.
     let mut cut = ct[..payload + 5 * CHUNK_CT].to_vec();
     cut.extend_from_slice(&[0u8; 16]);
     let e = open(&cut, &ids).err().unwrap();
@@ -485,5 +495,21 @@ fn the_engine_opens_an_age_file_like_the_plain_one() {
     let got = eval_query(&lazy, q).unwrap();
     assert!(matches!(got, QueryOutput::Select(..)));
     assert_eq!(format!("{got:?}"), want);
+    // A file cut short: at a chunk edge, and inside a chunk. The engine opens
+    // it by the .rete's own length check, and says the file is truncated.
+    let payload_at = layout(&ct).2;
+    for cut in [
+        payload_at + CHUNK_CT,
+        payload_at + 2 * CHUNK_CT,
+        payload_at + CHUNK_CT + 1000,
+        ct.len() - 100,
+    ] {
+        let part = ct[..cut].to_vec();
+        let e = Rete::open_ranged_lazy(BytesReader(Arc::from(&part[..])))
+            .err()
+            .unwrap_or_else(|| panic!("cut at {cut} opened"));
+        assert!(e.to_string().contains("truncated"), "cut at {cut}: {e}");
+        assert!(Rete::open(&part).is_err(), "eager, cut at {cut}");
+    }
     age::install_identities(None);
 }
