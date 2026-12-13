@@ -72,6 +72,9 @@ pub struct Input {
     pub bytes: Option<u64>,
     /// BLAKE3 (hex) of exactly those bytes.
     pub blake3: Option<String>,
+    /// A sealed build's digest: keyed BLAKE3 under a key derived from the seal
+    /// key ([`crate::seal::SealKey::input_digest_key`]), in place of `blake3`.
+    pub blake3_keyed: Option<String>,
 }
 
 impl Input {
@@ -82,6 +85,28 @@ impl Input {
             format: format.to_string(),
             bytes: Some(data.len() as u64),
             blake3: Some(blake3::hash(data).to_hex().to_string()),
+            blake3_keyed: None,
+        }
+    }
+
+    /// [`from_bytes`](Self::from_bytes) for a sealed build: only the keyed digest
+    /// is kept, so a guessed input cannot be confirmed against the record.
+    pub fn from_bytes_sealed(
+        name: &str,
+        format: &str,
+        data: &[u8],
+        key: &crate::seal::SealKey,
+    ) -> Self {
+        Input {
+            name: name.to_string(),
+            format: format.to_string(),
+            bytes: Some(data.len() as u64),
+            blake3: None,
+            blake3_keyed: Some(
+                blake3::keyed_hash(&key.input_digest_key(), data)
+                    .to_hex()
+                    .to_string(),
+            ),
         }
     }
 }
@@ -283,6 +308,9 @@ pub fn to_json(r: &Record, stats: Option<&BuildStats>) -> Vec<u8> {
                 }
                 if let Some(h) = &i.blake3 {
                     m.insert("blake3".into(), json!(h));
+                }
+                if let Some(h) = &i.blake3_keyed {
+                    m.insert("blake3_keyed".into(), json!(h));
                 }
                 Value::Object(m)
             })
