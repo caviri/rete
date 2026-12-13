@@ -528,6 +528,10 @@ fn build_front(
             crate::derived::encode_families(&parts.derived),
         ));
     }
+    let names = features_of(parts);
+    if !names.is_empty() {
+        f.units.push((tag::FEATURES, encode_features(&names)));
+    }
     // Index.
     let mut proots = Vec::new();
     for (pi, p) in parts.index.iter().enumerate() {
@@ -1096,6 +1100,13 @@ pub fn assemble_with<W: Write + Seek>(
             fronts.push((kind::LABEL_ROOT, l.head[pre..].to_vec(), 0));
         }
     }
+    // The key slots of a sealed file ([`crate::seal`]).
+    if let Some(s) = parts.seal.as_ref().filter(|s| !s.is_empty()) {
+        if opts.version < VERSION {
+            return Err(FileError::Container("sealed values need the 0x08 format"));
+        }
+        fronts.push((kind::SEAL, compress(codec, s), s.len() as u64));
+    }
     let clamp = |n: u64| n.min(u32::MAX as u64) as u32;
 
     // Card region: card | record | slack.
@@ -1237,6 +1248,11 @@ pub fn assemble_with<W: Write + Seek>(
                 F_BLOBS
             } else {
                 0
+            })
+            | (if features_of(parts).is_empty() {
+                0
+            } else {
+                F_FEATURES
             }),
         content_hash: [0; 16],
         file_len: data_offset + data_len + FOOTER.len() as u64,
@@ -1299,6 +1315,15 @@ pub fn card_region_len(card_len: u32, build_len: u32) -> u32 {
         (0, b) => b,
         (c, b) => 2 * (c + b) + CARD_SLACK_MIN,
     }
+}
+
+/// The features a reader must know to read what `parts` holds.
+fn features_of(p: &Parts) -> Vec<&'static str> {
+    let mut n = Vec::new();
+    if p.seal.as_ref().is_some_and(|s| !s.is_empty()) {
+        n.push(crate::seal::FEATURE);
+    }
+    n
 }
 
 fn presence_of(p: &Parts) -> u16 {

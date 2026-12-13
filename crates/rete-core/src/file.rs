@@ -433,6 +433,12 @@ pub enum FileError {
     Decompress(std::io::Error),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
+    /// A file that needs a feature this build does not have.
+    #[error("unsupported .rete feature {0:?}: this Rete build does not know it")]
+    Feature(String),
+    /// A sealed file and the keys it was opened with.
+    #[error("{0}")]
+    Seal(String),
 }
 
 /// The codec the writer uses: zstd when the `compression` feature is on, else
@@ -3225,9 +3231,10 @@ fn plan_append(
     for &(kind, len) in sections {
         if !matches!(kind, SectionKind::LabelIndex | SectionKind::Schema)
             && kind != crate::header::BLOB_DATA_05
+            && kind != crate::header::SEAL_05
         {
             return Err(FileError::Container(
-                "only LABEL_INDEX, SCHEMA and the in-RAM build's blob section can be appended",
+                "only LABEL_INDEX, SCHEMA and the in-RAM build's blob and seal sections can be appended",
             ));
         }
         if len == 0 {
@@ -4309,6 +4316,17 @@ impl NamedGraphsSlot {
     }
 }
 
+/// What [`Rete::verify_sealed`] found.
+#[derive(Debug, Default, Clone)]
+pub struct SealCheck {
+    /// Items that opened.
+    pub opened: u64,
+    /// Items of a slot no key was given for.
+    pub skipped: u64,
+    /// Items that did not open, each described.
+    pub failed: Vec<String>,
+}
+
 /// A read-only, in-memory view over a `.rete` file image.
 pub struct Rete {
     pub(crate) header: Header,
@@ -4618,6 +4636,49 @@ impl Rete {
 
     pub fn dictionary(&self) -> &Dictionary {
         &self.dict
+    }
+
+    /// Give a sealed file its keys ([`crate::seal`]); each is matched by key id
+    /// to a slot, and one that matches none is an error naming its id. Values
+    /// of those slots then read back as the original `xsd:base64Binary`
+    /// literals. Replaces keys given before (or installed with
+    /// [`crate::seal::install_keys`]).
+    pub fn set_seal_keys(&self, keys: &[crate::seal::SealKey]) -> Result<(), FileError> {
+        match self.dict.blobs() {
+            Some(b) if !b.slots().is_empty() => b.set_keys(keys, true).map_err(FileError::Seal),
+            _ => crate::seal::match_keys(&[], keys, true)
+                .map(|_| ())
+                .map_err(FileError::Seal),
+        }
+    }
+
+    /// Open every sealed item the keys given cover ([`crate::seal`]): the check
+    /// `rete verify --key` runs. Items of a slot with no key are counted as
+    /// skipped; each that fails to open is described.
+    pub fn verify_sealed(&self) -> SealCheck {
+        let mut c = SealCheck::default();
+        let Some(store) = self.dict.blobs() else {
+            return c;
+        };
+        self.dict.for_each_object_raw(|t| {
+            let Some(r) = crate::seal::SealedRef::parse_token(t) else {
+                return;
+            };
+            match store.open_sealed(&r) {
+                None => c.skipped += 1,
+                Some(Ok(_)) => c.opened += 1,
+                Some(Err(e)) => c.failed.push(e),
+            }
+        });
+        c
+    }
+
+    /// The key slots of a sealed file (empty when it is not sealed).
+    pub fn seal_slots(&self) -> Vec<crate::seal::Slot> {
+        self.dict
+            .blobs()
+            .map(|b| b.slots().to_vec())
+            .unwrap_or_default()
     }
 
     /// The pyramid metadata (summary graph + tiles), if the file has a pyramid.
@@ -5035,7 +5096,7 @@ impl Rete {
                 dict.prefetch_terms_batched(&nodes, &preds, prefetch_batch);
             }
             dict.resolve_window(ids, resolver, |s, p, o| {
-                if crate::blob::is_blob_token(o) {
+                if crate::blob::is_ref_token(o) {
                     f(s, p, &dict.expand_blob(o.to_string()))
                 } else {
                     f(s, p, o)
@@ -5725,10 +5786,23 @@ impl Rete {
         let header = crate::v06::logical_header(&f.h);
         let rc = reader.concurrency();
         let mut dict = f.dictionary([true; 4])?;
+        let installed = crate::seal::installed_keys();
         if f.h.flags & crate::v06::F_BLOBS != 0 {
             if let Some(r) = f.section(crate::v06::kind::BLOB_DATA) {
-                dict =
-                    dict.with_blobs(crate::blob::BlobStore::new(reader.clone(), r.offset, r.len));
+                let mut store = crate::blob::BlobStore::new(reader.clone(), r.offset, r.len);
+                if f.section(crate::v06::kind::SEAL).is_some() {
+                    store = store.with_slots(f.seal_slots()?);
+                    if let Some(i) = &installed {
+                        store.set_keys(&i.keys, i.strict).map_err(FileError::Seal)?;
+                    }
+                }
+                dict = dict.with_blobs(store);
+            }
+        }
+        if f.section(crate::v06::kind::SEAL).is_none() {
+            // A key was given and there is nothing for it to open.
+            if let Some(i) = installed.filter(|i| i.strict) {
+                crate::seal::match_keys(&[], &i.keys, true).map_err(FileError::Seal)?;
             }
         }
         let index = std::sync::Arc::new(f.index(rc)?);
@@ -6476,6 +6550,7 @@ fn v06_query_ranged<R: RangeReader>(
         reader.read_at(HEADER_LEN as u64, root_end - HEADER_LEN as u64)?
     };
     let root = Root06::decode(&root_bytes, h.internal_codec)?;
+    root.check_features(h.flags)?;
     let dict = root.section(kind::DICT_DATA).and_then(|d| d.abs(&h).ok());
     // The open below reads only the 1 KiB it must (not the 64 KiB first
     // read): what it needs past that is the front and the dictionary, here.

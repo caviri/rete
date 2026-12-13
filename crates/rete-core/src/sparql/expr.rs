@@ -535,7 +535,7 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
                 return None;
             }
             // A stored file's lexical form is its base64, as in the input.
-            if crate::blob::is_blob_token(&a) {
+            if crate::blob::is_ref_token(&a) {
                 return s(lex(&ctx.rete.dictionary().expand_blob(a.to_string())));
             }
             s(lex(&a))
@@ -843,7 +843,15 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
         // error → `None` (FILTER sees it as false).
         Builtin::Datatype => {
             let a = arg(0)?;
-            if crate::blob::is_blob_token(&a) {
+            // A stored file, or a sealed one the keys open, is the base64 literal it
+            // was built from; a sealed one without its key is `rete:sealed`.
+            let opens = crate::seal::is_sealed_token(&a)
+                && ctx
+                    .rete
+                    .dictionary()
+                    .blobs()
+                    .is_some_and(|b| b.has_key_for(&a));
+            if crate::blob::is_blob_token(&a) || opens {
                 return Some(Arc::from(format!("<{}>", crate::blob::XSD_BASE64)));
             }
             let Some(iri) = datatype_iri(&a) else {
@@ -906,8 +914,8 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
         // base64Binary literal too; blobRef only a stored one.
         Builtin::BlobSize => {
             let a = a0()?;
-            if let Some(r) = crate::blob::BlobRef::parse_token(&a) {
-                return int(r.len as i128);
+            if let Some((len, _)) = crate::blob::ref_len_mime(&a) {
+                return int(len as i128);
             }
             let l = crate::blob::base64_lexical(&a)?;
             let pad = l.bytes().rev().take_while(|&c| c == b'=').count();
@@ -915,8 +923,8 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
         }
         Builtin::BlobType => {
             let a = a0()?;
-            if let Some(r) = crate::blob::BlobRef::parse_token(&a) {
-                return s(r.mime);
+            if let Some((_, mime)) = crate::blob::ref_len_mime(&a) {
+                return s(mime);
             }
             let l = crate::blob::base64_lexical(&a)?;
             // as much as sniff reads, so an inline file and a stored copy agree
@@ -924,8 +932,23 @@ fn func_value(f: Builtin, args: &[FExpr], ctx: &Ctx, b: &Row) -> Option<Arc<str>
             let head = crate::blob::b64_decode(&l[..l.len().min(n)])?;
             s(crate::blob::sniff(&head).to_string())
         }
+        // isSealed(?x): is the term a sealed value (with or without its key).
+        Builtin::IsSealed => {
+            let a = a0()?;
+            Some(Arc::from(bool_literal(crate::seal::is_sealed_token(&a))))
+        }
         Builtin::BlobRef => {
-            let r = crate::blob::BlobRef::parse_token(&a0()?)?;
+            let t = a0()?;
+            if let Some(r) = crate::seal::SealedRef::parse_token(&t) {
+                let (at, len) = ctx.rete.dictionary().blobs()?.sealed_range(&r)?;
+                return s(format!(
+                    "off={at}&len={len}&type={}&seal=rsl1&slot={}&rel={}",
+                    r.mime.replace('+', "%2B"),
+                    r.slot,
+                    r.rel
+                ));
+            }
+            let r = crate::blob::BlobRef::parse_token(&t)?;
             let (at, len) = ctx.rete.dictionary().blobs()?.range(&r)?;
             s(format!(
                 "off={at}&len={len}&type={}",

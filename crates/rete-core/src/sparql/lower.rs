@@ -1101,6 +1101,7 @@ fn convert_expr(e: &Expression) -> Result<FExpr, SparqlError> {
                     crate::blob::FN_SIZE => Builtin::BlobSize,
                     crate::blob::FN_TYPE => Builtin::BlobType,
                     crate::blob::FN_REF => Builtin::BlobRef,
+                    crate::seal::FN_IS_SEALED => Builtin::IsSealed,
                     _ => return Err(SparqlError::UnsupportedFunction(nn.as_str().to_string())),
                 },
                 _ => return Err(SparqlError::Unsupported("built-in function")),
