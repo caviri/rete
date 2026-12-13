@@ -11,7 +11,7 @@ use rete_core::{
 use crate::commands::range_source::{open_local_budget, query_budget};
 use crate::commands::render::print_query_output;
 use crate::commands::url::open_url_lazy;
-use crate::http::HttpRangeReader;
+use crate::http::UrlReader;
 
 /// Is this source an `http(s)://` URL (vs. a local file path)?
 fn is_url(source: &str) -> bool {
@@ -25,7 +25,7 @@ pub(crate) fn source_predicates(
     source: &str,
 ) -> anyhow::Result<Option<std::collections::BTreeSet<String>>> {
     let view = if is_url(source) {
-        let reader = HttpRangeReader::open(source)?;
+        let reader = UrlReader::open(source)?;
         SummaryView::open_ranged(&reader)?
     } else {
         // Positional reads of the summary's sections, not the whole file.

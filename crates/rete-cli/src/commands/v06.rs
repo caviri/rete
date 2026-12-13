@@ -46,6 +46,7 @@ pub(crate) fn file_is_v06(path: &std::path::Path) -> anyhow::Result<bool> {
 /// content hash); `false` when the record does not fit its reservation.
 pub(crate) fn patch_record_in_place(path: &std::path::Path, info: &[u8]) -> anyhow::Result<bool> {
     use std::io::{Read, Seek, SeekFrom, Write};
+    super::range_source::refuse_encrypted_in_place(path)?;
     let mut f = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -474,6 +475,7 @@ pub(crate) fn recard_file(
 ) -> anyhow::Result<(rete_core::v06::Header06, bool)> {
     use rete_core::v06::write::{commit_header, recard_in_place};
     use std::io::Write;
+    super::range_source::refuse_encrypted_in_place(path)?;
     let mut f = std::fs::OpenOptions::new()
         .read(true)
         .write(true)

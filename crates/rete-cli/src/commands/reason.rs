@@ -9,7 +9,7 @@ use rete_core::{CountingReader, RangeReader, Rete};
 use crate::commands::card::{self, Coherence};
 use crate::commands::export::export_turtle;
 use crate::commands::range_source::open_local;
-use crate::http::HttpRangeReader;
+use crate::http::UrlReader;
 
 type Triples = Vec<(String, String, String)>;
 
@@ -89,7 +89,7 @@ fn load_base(file: Option<&str>, url: Option<&str>) -> anyhow::Result<Triples> {
     match (file, url) {
         (Some(path), None) => Ok(open_local(path)?.dump(None)),
         (None, Some(u)) => {
-            let reader = std::sync::Arc::new(CountingReader::new(HttpRangeReader::open(u)?));
+            let reader = std::sync::Arc::new(CountingReader::new(UrlReader::open(u)?));
             let total = reader.len();
             let rete = Rete::open_ranged_lazy(reader.clone())?;
             let base = rete.dump(None);
@@ -124,7 +124,7 @@ fn verify_card_cmd(file: Option<&str>, url: Option<&str>) -> anyhow::Result<()> 
             (loaded, base)
         }
         (None, Some(u)) => {
-            let reader = std::sync::Arc::new(CountingReader::new(HttpRangeReader::open(u)?));
+            let reader = std::sync::Arc::new(CountingReader::new(UrlReader::open(u)?));
             let loaded = card::load_card_ranged(reader.as_ref())?;
             let rete = Rete::open_ranged_lazy(reader.clone())?;
             let base = rete.dump(None);

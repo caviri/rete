@@ -22,6 +22,8 @@ See docs/compatibility.md.";
 #[derive(Parser)]
 #[command(name = "rete", version, about = "Cloud-native RDF graph files")]
 struct Cli {
+    #[command(flatten)]
+    age: commands::age::AgeArgs,
     #[command(subcommand)]
     command: Command,
 }
@@ -354,6 +356,8 @@ enum Command {
         /// file by name. Read it back with `--key FILE`.
         #[arg(long = "seal-key", value_name = "FILE")]
         seal_key: Option<String>,
+        #[command(flatten)]
+        encrypt: commands::age::EncryptArgs,
         /// How many index permutations to store: `6` (default) or `3`.
         ///
         /// `6` stores SPO, POS, OSP, SOP, PSO and OPS. `3` stores only SPO,
@@ -424,11 +428,43 @@ enum Command {
     /// Make a key. `rete keygen --seal` prints 32 random bytes from the OS as 64 hex
     /// characters: save them to a file, keep that file, and give it to
     /// `rete build --seal-key` and, to read the values back, to `--key`. A lost key
-    /// cannot be recovered.
+    /// cannot be recovered. `rete keygen --age` prints an age identity
+    /// (`AGE-SECRET-KEY-1...`) and its recipient (`age1...`) in the format of
+    /// `age-keygen`: keep the identity file, give the recipient to
+    /// `rete build --encrypt-to` or `rete encrypt -r`, and the identity to `--identity`.
     Keygen {
         /// The key seals base64 values (`rete build --seal-key`).
-        #[arg(long)]
+        #[arg(long, conflicts_with = "age")]
         seal: bool,
+        /// An age identity and recipient, for whole-file encryption.
+        #[arg(long)]
+        age: bool,
+    },
+    /// Encrypt a file (a `.rete`, or any file) to age recipients or a
+    /// passphrase, as a standard age v1 file that `age -d` also reads. A
+    /// `.rete.age` opens in every command with `--identity FILE` (or
+    /// `--passphrase-env VAR`), local or by URL, with ranged reads: a query
+    /// fetches only the 64 KiB chunks it needs. For a passphrase, name the
+    /// variable with `--passphrase-env VAR` (the work factor is age's, 2^18).
+    Encrypt {
+        /// The file to encrypt.
+        input: String,
+        /// Recipient (`age1...`, from `rete keygen --age`); repeat for several.
+        #[arg(short = 'r', long = "recipient", value_name = "RECIPIENT")]
+        recipient: Vec<String>,
+        /// Output `.rete.age` file.
+        #[arg(short, long)]
+        output: String,
+    },
+    /// Decrypt an age file (a path or a URL) to a plain file, with `--identity
+    /// FILE` or `--passphrase-env VAR`. The result is byte for byte what
+    /// `age -d` gives.
+    Decrypt {
+        /// The `.rete.age` file or URL.
+        input: String,
+        /// Output file.
+        #[arg(short, long)]
+        output: String,
     },
     /// Validate that RDF input(s) parse as well-formed N-Triples/N-Quads/Turtle/
     /// RDF-XML, without building. Reports counts, or fails with a parse error.
@@ -1933,7 +1969,9 @@ pub fn run_cli() -> ExitCode {
 fn run() -> Result<ExitCode, CliError> {
     let cli = Cli::try_parse().map_err(CliError::Usage)?;
     install_keys(&cli.command).map_err(CliError::Runtime)?;
-    match dispatch(cli.command) {
+    cli.age.install().map_err(CliError::Runtime)?;
+    let age_args = cli.age.clone();
+    match dispatch(cli.command, age_args) {
         // A sealed value that did not open has no error channel in an answer:
         // it was left as its `rete:sealed` term, and the run fails here, by name.
         Ok(()) => match rete_core::seal::take_open_error() {
@@ -2010,10 +2048,19 @@ fn install_keys(command: &Command) -> anyhow::Result<()> {
     }
 }
 
-fn dispatch(command: Command) -> anyhow::Result<()> {
+fn dispatch(command: Command, age_args: commands::age::AgeArgs) -> anyhow::Result<()> {
     match command {
         Command::Generate { output } => generate_release_artifacts(&output),
-        Command::Keygen { seal } => commands::seal::keygen(seal),
+        Command::Keygen { seal, age } => match (seal, age) {
+            (_, true) => commands::age::keygen(),
+            (seal, false) => commands::seal::keygen(seal),
+        },
+        Command::Encrypt {
+            input,
+            recipient,
+            output,
+        } => commands::age::encrypt_cmd(&input, &output, &recipient, &age_args),
+        Command::Decrypt { input, output } => commands::age::decrypt_cmd(&input, &output),
         Command::Build {
             inputs,
             output,
@@ -2056,6 +2103,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             no_derive_iris,
             blobs,
             seal_key,
+            encrypt,
             permutations,
             named_graphs,
             strict,
@@ -2123,58 +2171,66 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             )?;
             let inputs = resolved.files;
             let file_plans = resolved.plans.as_deref();
-            if let Some(mb) = memory_budget_mb {
-                commands::build::build_external_cmd(
-                    &inputs,
-                    &output,
-                    format.as_deref(),
-                    mb,
-                    tmp_dir.as_deref(),
-                    materialize,
-                    reason,
-                    text_index,
-                    collapse_graphs,
-                    card_args,
-                    !no_card_costs,
-                    perms,
-                    graphs,
-                    strict,
-                    surface,
-                    type_predicate.as_deref(),
-                    sections,
-                    file_plans,
-                    commands::build::ResumeArgs {
-                        resume,
-                        discard: discard_spill,
-                        no_checkpoint,
-                    },
-                    // Louvain needs the whole graph; the `rdf:type`
-                    // partition is one pass over the finished index.
-                    !no_pyramid
-                        && rete_core::PyramidAlgo::from_cli(&pyramid_algo)
-                            == Some(rete_core::PyramidAlgo::Types),
-                )
-            } else {
-                commands::build::build(
-                    &inputs,
-                    &output,
-                    format.as_deref(),
-                    materialize,
-                    no_pyramid,
-                    reason,
-                    rete_core::PyramidAlgo::from_cli(&pyramid_algo).unwrap_or_default(),
-                    text_index,
-                    type_predicate.as_deref(),
-                    collapse_graphs,
-                    card_args,
-                    no_card_costs,
-                    perms,
-                    graphs,
-                    strict,
-                    surface,
-                    sections,
-                    file_plans,
-                )
+            // The build, into the path it is given: `-o`, or the plain file
+            // beside it when the result is to be encrypted.
+            let run = |output: &str| -> anyhow::Result<()> {
+                if let Some(mb) = memory_budget_mb {
+                    commands::build::build_external_cmd(
+                        &inputs,
+                        output,
+                        format.as_deref(),
+                        mb,
+                        tmp_dir.as_deref(),
+                        materialize,
+                        reason,
+                        text_index,
+                        collapse_graphs,
+                        card_args,
+                        !no_card_costs,
+                        perms,
+                        graphs,
+                        strict,
+                        surface,
+                        type_predicate.as_deref(),
+                        sections,
+                        file_plans,
+                        commands::build::ResumeArgs {
+                            resume,
+                            discard: discard_spill,
+                            no_checkpoint,
+                        },
+                        // Louvain needs the whole graph; the `rdf:type`
+                        // partition is one pass over the finished index.
+                        !no_pyramid
+                            && rete_core::PyramidAlgo::from_cli(&pyramid_algo)
+                                == Some(rete_core::PyramidAlgo::Types),
+                    )
+                } else {
+                    commands::build::build(
+                        &inputs,
+                        output,
+                        format.as_deref(),
+                        materialize,
+                        no_pyramid,
+                        reason,
+                        rete_core::PyramidAlgo::from_cli(&pyramid_algo).unwrap_or_default(),
+                        text_index,
+                        type_predicate.as_deref(),
+                        collapse_graphs,
+                        card_args,
+                        no_card_costs,
+                        perms,
+                        graphs,
+                        strict,
+                        surface,
+                        sections,
+                        file_plans,
+                    )
+                }
+            };
+            match encrypt.recipients()? {
+                Some(to) => commands::age::build_encrypted(&output, &to, run),
+                None => run(&output),
             }
         }
         Command::Validate {

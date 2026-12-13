@@ -6,7 +6,7 @@ use rete_core::{
 };
 
 use crate::commands::range_source::open_local_query;
-use crate::http::HttpRangeReader;
+use crate::http::UrlReader;
 
 pub(crate) fn shacl_cmd(
     file: &str,
@@ -33,7 +33,7 @@ pub(crate) fn shacl_url(url: &str, shapes_file: &str, format: &str) -> anyhow::R
     // it coalesces SHACL's many small, overlapping range reads (shared dictionary
     // chunks, the type tiles) into a few aligned block fetches. `RETE_BLOCK_KB=0`
     // disables it (one fetch per logical read).
-    let reader = std::sync::Arc::new(CountingReader::new(HttpRangeReader::open(url)?));
+    let reader = std::sync::Arc::new(CountingReader::new(UrlReader::open(url)?));
     let total = reader.len();
     let block_kb: u64 = std::env::var("RETE_BLOCK_KB")
         .ok()

@@ -8,6 +8,93 @@
 
 pub use rete_core::http::HttpRangeReader;
 
+use rete_core::age::{self, AgeReader};
+use rete_core::http::FetchPolicy;
+use rete_core::RangeReader;
+
+/// A URL's reader: the plain HTTP reader, or the same under an
+/// [`AgeReader`] when the resource is an age file (found by its first bytes,
+/// never by its name). Every URL command opens its source through this, so a
+/// `.rete.age` URL answers like a `.rete` one once an identity is given.
+pub enum UrlReader {
+    Plain(HttpRangeReader),
+    Age(Box<AgeReader<HttpRangeReader>>),
+}
+
+impl UrlReader {
+    pub fn open(url: &str) -> std::io::Result<Self> {
+        Self::open_with(url, FetchPolicy::from_env())
+    }
+
+    pub fn open_with(url: &str, mut policy: FetchPolicy) -> std::io::Result<Self> {
+        // A `.age` name is only a hint: it sizes the first read to hold the
+        // header and the first 128 KiB of plaintext, saving a request. The
+        // file is age or not by its first bytes.
+        let path = url.split(['?', '#']).next().unwrap_or(url);
+        if path.ends_with(".age") && policy.open_read > 0 {
+            policy.open_read = policy.open_read.max(age::OPEN_READ);
+        }
+        let http = HttpRangeReader::open_with(url, policy)?;
+        let head = http.read_at(0, http.len().min(age::MAGIC.len() as u64))?;
+        match age::detect(&head) {
+            age::Detect::Plain => Ok(Self::Plain(http)),
+            age::Detect::Armored => Err(age::AgeError::Armored.into()),
+            age::Detect::Age => {
+                let ids = age::installed_identities().unwrap_or_default();
+                Ok(Self::Age(Box::new(AgeReader::open(http, &ids)?)))
+            }
+        }
+    }
+
+    /// Is the resource age-encrypted?
+    pub fn encrypted(&self) -> bool {
+        matches!(self, Self::Age(_))
+    }
+}
+
+macro_rules! forward {
+    ($self:ident, $r:ident => $e:expr) => {
+        match $self {
+            UrlReader::Plain($r) => $e,
+            UrlReader::Age($r) => $e,
+        }
+    };
+}
+
+impl RangeReader for UrlReader {
+    fn len(&self) -> u64 {
+        forward!(self, r => r.len())
+    }
+
+    fn read_at(&self, offset: u64, len: u64) -> std::io::Result<Vec<u8>> {
+        forward!(self, r => r.read_at(offset, len))
+    }
+
+    fn read_many(&self, ranges: &[(u64, u64)]) -> std::io::Result<Vec<Vec<u8>>> {
+        forward!(self, r => r.read_many(ranges))
+    }
+
+    fn read_many_scattered(&self, ranges: &[(u64, u64)]) -> std::io::Result<Vec<Vec<u8>>> {
+        forward!(self, r => r.read_many_scattered(ranges))
+    }
+
+    fn concurrency(&self) -> usize {
+        forward!(self, r => r.concurrency())
+    }
+
+    fn resident_prefix(&self) -> u64 {
+        forward!(self, r => r.resident_prefix())
+    }
+
+    fn is_local(&self) -> bool {
+        forward!(self, r => r.is_local())
+    }
+
+    fn counts_fetches(&self) -> bool {
+        forward!(self, r => r.counts_fetches())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
