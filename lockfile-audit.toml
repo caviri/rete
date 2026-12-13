@@ -50,6 +50,9 @@ path = "clients/tauri/src-tauri"
 ships = "the Rete File Explorer installers (macOS and Windows only, desktop-release.yml)"
 
 [[cargo]]
+path = "web/jxl-rgba"
+ships = "the playground's JPEG XL decoder (docs/vendor/rete-jxl-rgba-*/), which docs/playground.html loads on first need in browsers without JPEG XL"
+[[cargo]]
 path = "fuzz"
 ships = "nothing (the cargo-fuzz harness), audited so its lockfile stays honest"
 
