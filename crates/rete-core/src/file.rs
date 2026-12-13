@@ -439,6 +439,9 @@ pub enum FileError {
     /// A sealed file and the keys it was opened with.
     #[error("{0}")]
     Seal(String),
+    /// An age-encrypted file that did not open (see [`crate::age`]).
+    #[error("{0}")]
+    Age(#[from] crate::age::AgeError),
 }
 
 /// The codec the writer uses: zstd when the `compression` feature is on, else
@@ -4375,6 +4378,15 @@ impl Rete {
     /// Parse a full file image (v0 loads everything; a range-reading client
     /// will fetch only the sections it needs â€” same container format).
     pub fn open(bytes: &[u8]) -> Result<Self, FileError> {
+        match crate::age::detect(bytes) {
+            crate::age::Detect::Plain => {}
+            crate::age::Detect::Armored => return Err(crate::age::AgeError::Armored.into()),
+            // An age file: decrypt it whole with the installed identities.
+            crate::age::Detect::Age => {
+                let ids = crate::age::installed_identities().unwrap_or_default();
+                return Self::open(&crate::age::decrypt_all(bytes, &ids)?);
+            }
+        }
         #[cfg(feature = "v06-parity")]
         if let Some(v6) = parity_image(bytes) {
             return Self::open(&v6);
@@ -5684,6 +5696,10 @@ impl Rete {
     /// open touches at most 4 ranges (header, dictionary, index, pyramid-meta).
     pub fn open_ranged<R: RangeReader>(reader: &R) -> Result<Self, FileError> {
         let head = reader.read_at(0, (HEADER_LEN as u64).min(reader.len()))?;
+        if crate::age::detect(&head) != crate::age::Detect::Plain {
+            // An age file is decrypted whole, then opened from memory.
+            return Self::open(&reader.read_at(0, reader.len())?);
+        }
         if crate::v06::open::is_v06(&head) {
             // The eager path reads the whole image — the rest of it, in one
             // more request — and a 0x06 one then opens from memory.
@@ -5923,6 +5939,19 @@ impl Rete {
                     std::sync::Arc::new(crate::reader::BytesReader(std::sync::Arc::from(v6)));
                 let head = r.read_at(0, crate::v06::FIRST_READ.min(r.len()))?;
                 return Self::open_v06(r, &head, true);
+            }
+        }
+        match crate::age::detect(&first) {
+            crate::age::Detect::Plain => {}
+            crate::age::Detect::Armored => return Err(crate::age::AgeError::Armored.into()),
+            // An age file: the engine reads its plaintext through an
+            // `AgeReader`, which keeps the ciphertext first read.
+            crate::age::Detect::Age => {
+                let ids = crate::age::installed_identities().unwrap_or_default();
+                let plain = crate::age::AgeReader::open_with_prefix(reader, first.to_vec(), &ids)?;
+                let plain: std::sync::Arc<dyn RangeReader + Send + Sync> =
+                    std::sync::Arc::new(plain);
+                return Self::open_ranged_lazy_inner(plain, first_read);
             }
         }
         let reader = crate::reader::PrefixReader::new(reader, first.clone());
@@ -7348,6 +7377,19 @@ impl SearchView {
     ) -> Result<Self, FileError> {
         let first_len = first_read.max(HEADER_LEN as u64).min(reader.len());
         let first: std::sync::Arc<[u8]> = std::sync::Arc::from(reader.read_at(0, first_len)?);
+        match crate::age::detect(&first) {
+            crate::age::Detect::Plain => {}
+            crate::age::Detect::Armored => return Err(crate::age::AgeError::Armored.into()),
+            // An age file: the engine reads its plaintext through an
+            // `AgeReader`, which keeps the ciphertext first read.
+            crate::age::Detect::Age => {
+                let ids = crate::age::installed_identities().unwrap_or_default();
+                let plain = crate::age::AgeReader::open_with_prefix(reader, first.to_vec(), &ids)?;
+                let plain: std::sync::Arc<dyn RangeReader + Send + Sync> =
+                    std::sync::Arc::new(plain);
+                return Self::open_ranged_with(plain, first_read);
+            }
+        }
         let reader = crate::reader::PrefixReader::new(reader, first.clone());
         if crate::v06::open::is_v06(&first) {
             let rc = reader.concurrency();

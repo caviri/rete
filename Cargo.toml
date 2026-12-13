@@ -74,3 +74,12 @@ zstd = "0.14"
 anyhow = "1"
 thiserror = "2"
 clap = { version = "4", features = ["derive"] }
+
+# scrypt at the age work factor (2^18) takes tens of seconds unoptimized; the
+# tests that open a passphrase file would dominate the suite.
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
