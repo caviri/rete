@@ -1,0 +1,22 @@
+{
+  "name": "document2claims",
+  "displayName": "document2claims — claim graphs of scientific papers",
+  "description": "Turn scientific papers (arXiv, PDF, Markdown) into graphs of their claims: methods, datasets, metrics, theorems, every reported result as a structured row, hedges and citations, checked against a strict spec and exported as RDF or a .rete file. One paper with Claude, or thousands with any OpenAI-compatible model or the Codex CLI, scored against hand-checked gold papers.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Carlos Vivar Rios",
+    "url": "https://github.com/caviri"
+  },
+  "homepage": "https://github.com/caviri/rete/tree/main/plugins/document2claims",
+  "repository": "https://github.com/caviri/rete",
+  "license": "Apache-2.0",
+  "keywords": [
+    "scientific-papers",
+    "claims",
+    "information-extraction",
+    "knowledge-graph",
+    "rdf",
+    "arxiv",
+    "llm-evaluation"
+  ]
+}

@@ -13,6 +13,7 @@ documentation.
 | **Claude Code plugin** | this repo, installable as a plugin + marketplace | Claude Code users: MCP + skills in two commands |
 | **Skills** | four repo-aware playbooks under `skills/` | Claude Code; also readable as human docs |
 | **semantic-site plugin** | `plugins/semantic-site`, in the same marketplace | Building static sites whose every page carries JSON-LD, a static API and WebMCP tools |
+| **document2claims plugin** | `plugins/document2claims`, in the same marketplace | Claim graphs of scientific papers: one with Claude, thousands with an API model or the Codex CLI |
 
 ## The MCP server
 
@@ -287,6 +288,30 @@ search, read and filter what the user sees. Its three skills: `semantic-site`
 (add WebMCP tools to any page) and `site-check` (verify a site before
 publishing, including a run of every read-only tool). Details in
 [`plugins/semantic-site`](https://github.com/caviri/rete/tree/main/plugins/semantic-site).
+
+### document2claims
+
+A third plugin, also independent of rete:
+
+```
+/plugin install document2claims@rete
+```
+
+It turns a scientific paper into a graph of its claims. Every paragraph, numbered
+equation, list, table, figure caption and theorem gets claims with typed entities.
+Every reported number becomes a result row (method, dataset, metric, value, unit,
+baseline), and hedges and attributions keep their modality. A strict validator
+rejects a number the paragraph does not print. The output is N-Triples, or a `.rete`
+file. Papers come in from arXiv HTML or from Markdown, which Claude can write from a
+PDF. Its two skills:
+
+- `document2claims`: Claude extracts one paper, validates it and exports it.
+- `claims-at-scale`: many papers with any OpenAI-compatible model or the Codex CLI,
+  in a read-only sandbox and never with `--yolo`. It covers throughput benchmarks and
+  scoring against hand-checked gold papers, with the findings of a 14,201-paper run.
+
+Details in
+[`plugins/document2claims`](https://github.com/caviri/rete/tree/main/plugins/document2claims).
 
 ## The skills
 

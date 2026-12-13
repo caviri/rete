@@ -633,6 +633,7 @@ documentation.</p>
 <tr><td><strong>Claude Code plugin</strong></td><td>this repo, installable as a plugin + marketplace</td><td>Claude Code users: MCP + skills in two commands</td></tr>
 <tr><td><strong>Skills</strong></td><td>four repo-aware playbooks under <code>skills/</code></td><td>Claude Code; also readable as human docs</td></tr>
 <tr><td><strong>semantic-site plugin</strong></td><td><code>plugins/semantic-site</code>, in the same marketplace</td><td>Building static sites whose every page carries JSON-LD, a static API and WebMCP tools</td></tr>
+<tr><td><strong>document2claims plugin</strong></td><td><code>plugins/document2claims</code>, in the same marketplace</td><td>Claim graphs of scientific papers: one with Claude, thousands with an API model or the Codex CLI</td></tr>
 </tbody></table>
 <h2 id="the-mcp-server">The MCP server</h2>
 <p>One streamable-HTTP endpoint, stateless, <strong>no authentication, no API key</strong>
@@ -864,6 +865,25 @@ search, read and filter what the user sees. Its three skills: <code>semantic-sit
 (add WebMCP tools to any page) and <code>site-check</code> (verify a site before
 publishing, including a run of every read-only tool). Details in
 <a href="https://github.com/caviri/rete/tree/main/plugins/semantic-site"><code>plugins/semantic-site</code></a>.</p>
+<h3 id="document2claims">document2claims</h3>
+<p>A third plugin, also independent of rete:</p>
+<pre><code>/plugin install document2claims@rete
+</code></pre>
+<p>It turns a scientific paper into a graph of its claims. Every paragraph, numbered
+equation, list, table, figure caption and theorem gets claims with typed entities.
+Every reported number becomes a result row (method, dataset, metric, value, unit,
+baseline), and hedges and attributions keep their modality. A strict validator
+rejects a number the paragraph does not print. The output is N-Triples, or a <code>.rete</code>
+file. Papers come in from arXiv HTML or from Markdown, which Claude can write from a
+PDF. Its two skills:</p>
+<ul>
+<li><code>document2claims</code>: Claude extracts one paper, validates it and exports it.</li>
+<li><code>claims-at-scale</code>: many papers with any OpenAI-compatible model or the Codex CLI,
+in a read-only sandbox and never with <code>--yolo</code>. It covers throughput benchmarks and
+scoring against hand-checked gold papers, with the findings of a 14,201-paper run.</li>
+</ul>
+<p>Details in
+<a href="https://github.com/caviri/rete/tree/main/plugins/document2claims"><code>plugins/document2claims</code></a>.</p>
 <h2 id="the-skills">The skills</h2>
 <p>Four repo-aware playbooks (in <a href="https://github.com/caviri/rete/tree/main/skills"><code>skills/</code></a>,
 loaded automatically by the plugin):</p>

@@ -18,6 +18,11 @@
       "name": "semantic-site",
       "source": "./plugins/semantic-site",
       "description": "Static websites from data (CSV, JSON, JSON-LD, N-Triples) where every page is HTML content, JSON-LD, a static JSON API entry and WebMCP tools for in-browser agents. Independent of rete; no framework, no build step, any static host."
+    },
+    {
+      "name": "document2claims",
+      "source": "./plugins/document2claims",
+      "description": "Claim graphs of scientific papers: methods, datasets, metrics, theorems, every reported result as a structured row, hedges and citations, checked against a strict spec and exported as RDF or a .rete file. One paper with Claude, or thousands with any OpenAI-compatible model or the Codex CLI, scored against hand-checked gold papers."
     }
   ]
 }
