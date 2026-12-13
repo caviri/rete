@@ -912,6 +912,16 @@ key, values come back as <code>rete:sealed</code> terms. See <a href="sealed.htm
 <pre><code class="language-python">data = rete.build(nt_text, seal_key=key_hex)           # or Builder().seal_key(key_hex)
 g = rete.open(data, keys=[key_hex])
 </code></pre>
+<h3 id="encrypted-files">Encrypted files</h3>
+<p><code>open(source, identity=..., passphrase=...)</code> opens an <strong>age-encrypted</strong> <code>.rete.age</code> (<a href="encrypted-files.html">Encrypted
+files</a>), from bytes, a path or a URL. <code>identity</code> is an <code>AGE-SECRET-KEY-1...</code>
+string (the text of an identity file works) or a list of them; <code>passphrase</code> is for a file
+encrypted to one. They belong to the graph the call returns. A path or URL is read by range: only
+the 64 KiB chunks a query touches are fetched and decrypted. Without a key <code>open</code> raises
+<code>RuntimeError</code>, naming the reason (no identity, a failed MAC, a damaged chunk, a truncation, an
+armored file). A sealed file inside an age file needs <code>identity</code> and <code>keys</code>.</p>
+<pre><code class="language-python">g = rete.open("https://host/data.rete.age", identity="AGE-SECRET-KEY-1...")
+</code></pre>
 <h3 id="jelly">Jelly</h3>
 <p>Jelly (<code>.jelly</code>) is a binary RDF format, so it goes in as <code>bytes</code>, not text:
 <code>rete.build(open("data.jelly", "rb").read(), "jelly")</code>. <code>Builder.add_file</code> does
@@ -1074,6 +1084,7 @@ budget.</li>
 <tr><td>Build options: pyramid algo, text index</td><td>✅</td><td><code>Builder.pyramid()/text_index()/type_predicate()</code></td></tr>
 <tr><td>Stored files (blob section)</td><td>✅ 0.8.1</td><td><code>build(..., blobs=)</code>, <code>Builder.blobs()</code></td></tr>
 <tr><td>Sealed values</td><td>✅ 0.8.2</td><td><code>build(..., seal_key=)</code>, <code>Builder.seal_key()</code>, <code>open(..., keys=)</code></td></tr>
+<tr><td>Encrypted files (age)</td><td>✅ 0.8.2</td><td><code>open(..., identity=, passphrase=)</code></td></tr>
 <tr><td>Schema profile, prefix &amp; text search</td><td>✅</td><td><code>schema()</code>, <code>prefix_search()</code>, <code>text_search()</code></td></tr>
 <tr><td>pandas DataFrames</td><td>✅</td><td><code>query_df()</code>, <code>[pandas]</code> extra</td></tr>
 <tr><td>Browser Python (Pyodide)</td><td>✅ 0.2.0</td><td>JupyterLite / marimo WASM; no SERVICE, sequential fetches</td></tr>
