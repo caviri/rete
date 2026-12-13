@@ -28,6 +28,9 @@ pub(crate) struct BuildSections {
     /// `--blobs[=MIN]`: the blob section's threshold in decoded bytes, `None`
     /// without the flag (no section).
     pub blobs: Option<usize>,
+    /// `--seal-key FILE`: seal every canonical base64Binary literal under this
+    /// key (slot 0). Implies the blob section.
+    pub seal: Option<rete_core::seal::SealKey>,
 }
 
 impl BuildSections {
@@ -47,6 +50,7 @@ impl Default for BuildSections {
             schema: true,
             derive_iris: true,
             blobs: None,
+            seal: None,
         }
     }
 }
@@ -55,7 +59,7 @@ impl BuildSections {
     /// The in-memory assembly options for these sections.
     #[allow(clippy::too_many_arguments)]
     fn assemble_options<'a>(
-        self,
+        &'a self,
         with_pyramid: bool,
         text_index: Option<&'a TextIndexScope>,
         type_override: Option<&'a str>,
@@ -75,6 +79,7 @@ impl BuildSections {
             label_index: self.label_index,
             schema: self.schema,
             blobs: self.blobs,
+            seal: self.seal.as_ref(),
         }
     }
 }
@@ -166,6 +171,15 @@ impl RecordFlags<'_> {
             label_index: self.sections.label_index,
             no_schema: !self.sections.schema,
             blobs: self.sections.blobs.map(|n| n as u64),
+            seal: self
+                .sections
+                .seal
+                .iter()
+                .map(|k| buildinfo::SealSlotInfo {
+                    slot: 0,
+                    kid: k.kid_hex(),
+                })
+                .collect(),
             materialize: self.materialize,
             reason: self.reason,
             pyramid_algo: (!self.no_pyramid).then(|| {
@@ -1110,7 +1124,7 @@ pub(crate) fn build(
         None
     };
     let (bytes, stats) =
-        ingest::assemble_dataset_opts(quads, &opts, |stats, quads| match curated {
+        ingest::assemble_dataset_checked(quads, &opts, |stats, quads| match curated {
             Some(curated) => {
                 live::begin(Phase::CardDerive, None, Unit::None);
                 let mut dataset_card = card::derive_card(
@@ -1131,7 +1145,8 @@ pub(crate) fn build(
                 })
             }
             None => rete_core::ingest::DeferredMetadata::none(),
-        });
+        })
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
     let bytes = super::v06::finish_with(bytes, sections.derive())?;
     let len = write_carded(
         output,
@@ -1569,6 +1584,7 @@ pub(crate) fn build_external_cmd(
             resume: resume_opts,
             types_pyramid,
             blobs: sections.blobs,
+            seal: sections.seal,
         },
     )
     .map_err(|e| {
@@ -1907,6 +1923,35 @@ fn print_build_summary(output: &str, stats: &ingest::BuildStats, byte_len: usize
     }
 }
 
+/// The key a sealed `input` is sealed again under when a command rebuilds it from
+/// its values (`repyramid`, `merge`); `None` for a file that is not sealed. Every
+/// slot of the file needs a key (`--key`): without one the rebuilt file would
+/// hold the sealed terms as ordinary literals and lose the values.
+pub(crate) fn sealed_input_key(
+    rete: &rete_core::Rete,
+    input: &str,
+    what: &str,
+) -> anyhow::Result<Option<rete_core::seal::SealKey>> {
+    let Some(store) = rete.dictionary().blobs() else {
+        return Ok(None);
+    };
+    let mut first = None;
+    for s in store.slots() {
+        let Some(k) = store.key_for_slot(s.slot) else {
+            anyhow::bail!(
+                "{what}: {input} is sealed (slot {}, key id {}); {what} rebuilds it from its values, so give the key with --key FILE",
+                s.slot,
+                s.kid
+            );
+        };
+        if first.is_some_and(|f: rete_core::seal::SealKey| f != k) {
+            anyhow::bail!("{what}: {input} has several slots under different keys; one key per file is supported");
+        }
+        first = Some(k);
+    }
+    Ok(first)
+}
+
 /// Rebuild a `.rete`'s pyramid **in place**: read every triple straight from the
 /// file and re-assemble it — with a schema pyramid, optionally keyed on a custom
 /// type predicate — without the N-Quads text round-trip that `export | build`
@@ -1961,11 +2006,15 @@ pub(crate) fn repyramid(
             .and_then(|i| i.params.blobs)
             .map_or(rete_core::blob::DEFAULT_MIN, |n| n as usize)
     });
+    // A sealed input is rebuilt from its values, so it needs its key: the values
+    // are read back, and sealed again under the same key into the same slot.
+    let seal = sealed_input_key(&rete, input, "repyramid")?;
     let sections = BuildSections {
         label_index: label_index || rete.has_label_index(),
         schema: true,
         derive_iris: true,
         blobs,
+        seal,
     };
     // The decoded graph owns its sections, so the raw file image is done — free
     // it before building so the (large) assembly has the headroom.
@@ -2002,7 +2051,7 @@ pub(crate) fn repyramid(
         graphs,
     );
     let (out_bytes, stats) =
-        ingest::assemble_dataset_opts(quads, &opts, |stats, quads| match curated {
+        ingest::assemble_dataset_checked(quads, &opts, |stats, quads| match curated {
             Some(curated) => {
                 let card = card::derive_card(
                     quads,
@@ -2017,7 +2066,8 @@ pub(crate) fn repyramid(
                 })
             }
             None => rete_core::ingest::DeferredMetadata::none(),
-        });
+        })
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
     let out_bytes = super::v06::finish(out_bytes)?;
     let len = {
         let flags = RecordFlags {

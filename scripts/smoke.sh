@@ -140,6 +140,19 @@ check "blobs ext = ram"       "^same$"               -- bash -c "$B build '$T/pi
 check "blobs off by default"  "^none$"               -- bash -c "$B build '$T/pics.nt' -o '$T/pics-inline.rete' >/dev/null 2>&1; $B info '$T/pics-inline.rete' | grep -q 'blob section' && echo found || echo none"
 check_code "blobs need 0x08" 1 "needs the 0x08 format" -- env RETE_WRITE_FORMAT=5 "$B" build "$T/pics.nt" -o "$T/x.rete" --blobs
 
+echo "== sealed values =="
+"$B" keygen --seal > "$T/seal.key"
+check "seal key"              "^[0-9a-f]{64}$"       -- cat "$T/seal.key"
+check "seal build"            "triples"              -- "$B" build "$T/pics.nt" -o "$T/sealed.rete" --seal-key "$T/seal.key" --no-pyramid
+check "seal info"             "required features: seal-v1" -- "$B" info "$T/sealed.rete"
+check "seal verify"           "sealed item"          -- "$B" verify "$T/sealed.rete" --key "$T/seal.key"
+check "seal without the key"  "rete/ns#sealed"       -- "$B" sparql "$T/sealed.rete" "SELECT ?d WHERE { <http://ex/a> <http://ex/img> ?d }"
+check "seal blobRef"          "seal=rsl1&slot=0&rel=" -- "$B" sparql "$T/sealed.rete" "SELECT (<https://w3id.org/rete/fn#blobRef>(?d) AS ?r) WHERE { <http://ex/a> <http://ex/img> ?d }"
+check "seal with the key"     "$PIC_RE"              -- "$B" sparql "$T/sealed.rete" --key "$T/seal.key" "SELECT ?d WHERE { <http://ex/a> <http://ex/img> ?d }"
+check "seal ext = ram"        "^same$"               -- bash -c "$B build '$T/pics.nt' -o '$T/sealed-ext.rete' --seal-key '$T/seal.key' --memory-budget-mb 64 >/dev/null 2>&1; same_content '$T/sealed.rete' '$T/sealed-ext.rete'"
+check_code "seal export needs the key" 1 "sealed values" -- "$B" export "$T/sealed.rete" --format nq
+check_code "seal needs 0x08"  1 "needs the 0x08 format" -- env RETE_WRITE_FORMAT=5 "$B" build "$T/pics.nt" -o "$T/x.rete" --seal-key "$T/seal.key"
+
 echo "== validate =="
 check "validate ok"    "valid: 5"       -- "$B" validate "$T/g.nt"
 check "validate bad"   "rror|parse"     -- bash -c "printf 'garbage <<<\n' > '$T/bad.nt'; $B validate '$T/bad.nt'; true"

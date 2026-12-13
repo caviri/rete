@@ -418,6 +418,14 @@ pub(crate) struct SpillRecord {
     pub scratch_peak_bytes: u64,
 }
 
+/// One key slot of a sealed build, as the record names it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SealSlotInfo {
+    pub slot: u8,
+    /// Key id: 16 hex characters.
+    pub kid: String,
+}
+
 /// The flags in force for this build. `command` names the CLI path taken.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct BuildParams {
@@ -441,6 +449,10 @@ pub(crate) struct BuildParams {
     /// wrote no blob section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blobs: Option<u64>,
+    /// `--seal-key`: the key slots the build sealed under, slot and key id, never a
+    /// key. Absent: nothing was sealed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seal: Vec<SealSlotInfo>,
     /// `--text-index-graphs`: `all` when the named graphs' literals are indexed
     /// too; absent for the default graph only (the pre-0.4.0 scope).
     #[serde(default, skip_serializing_if = "Option::is_none")]

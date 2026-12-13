@@ -466,11 +466,38 @@ pub(crate) fn verify_cmd(file: &str, section: Option<&str>) -> anyhow::Result<()
                 bad.push(format!("cluster ({p})"));
             }
         }
+        // Sealed items: the digests above cover their ciphertext. With a key, open
+        // every item of its slot: the tags say the bytes are the sealer's.
+        let mut sealed_open = 0u64;
+        let keyed = rete_core::seal::installed_keys().is_some_and(|i| !i.keys.is_empty());
+        if bad.is_empty()
+            && keyed
+            && only.is_none_or(|k| {
+                k == rete_core::v06::kind::BLOB_DATA || k == rete_core::v06::kind::SEAL
+            })
+        {
+            let rete = super::range_source::open_local_ranged(file, None)?;
+            let check = rete.verify_sealed();
+            if !check.failed.is_empty() {
+                anyhow::bail!(
+                    "FAILED — {} sealed item(s) did not open: {}{}",
+                    check.failed.len(),
+                    check.failed[..check.failed.len().min(3)].join("; "),
+                    if check.failed.len() > 3 { "; ..." } else { "" }
+                );
+            }
+            sealed_open = check.opened;
+        }
         if bad.is_empty() {
             let checked = if orders > 0 {
                 format!(", and the {orders} quad orders agree")
             } else {
                 String::new()
+            };
+            let checked = if sealed_open > 0 {
+                format!("{checked}, and the {sealed_open} sealed item(s) open with the key")
+            } else {
+                checked
             };
             let checked = if dict_terms > 0 {
                 format!(
@@ -703,7 +730,8 @@ pub(crate) fn predicates(file: &str) -> anyhow::Result<()> {
 fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> {
     use rete_core::v06::{kind, open};
     use rete_core::v06::{
-        F_BLOBS, F_CLUSTERED, F_DERIVED, F_NAMED, F_QUAD_GRAPH_MAJOR, F_QUOTED, F_TEXT_NAMED,
+        F_BLOBS, F_CLUSTERED, F_DERIVED, F_FEATURES, F_NAMED, F_QUAD_GRAPH_MAJOR, F_QUOTED,
+        F_TEXT_NAMED,
     };
     let (h, root) = open::read_front(reader)?;
     let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
@@ -711,6 +739,8 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
     if raw {
         println!("{h:#?}");
     }
+    let features = root.features().unwrap_or_default();
+    let features_text = format!("required features: {}", features.join(", "));
     let flags: Vec<&str> = [
         (F_NAMED, "named graphs"),
         (F_QUOTED, "quoted triples"),
@@ -719,6 +749,7 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
         (F_CLUSTERED, "subjects clustered by class"),
         (F_DERIVED, "IRIs derived from the index"),
         (F_BLOBS, "files in a blob section"),
+        (F_FEATURES, features_text.as_str()),
     ]
     .into_iter()
     .filter(|&(b, _)| h.flags & b != 0)

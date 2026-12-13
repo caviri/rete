@@ -30,6 +30,7 @@ pub(crate) mod range_source;
 pub(crate) mod reach;
 pub(crate) mod reason;
 pub(crate) mod render;
+pub(crate) mod seal;
 pub(crate) mod serve;
 pub(crate) mod service_http;
 pub(crate) mod shacl;

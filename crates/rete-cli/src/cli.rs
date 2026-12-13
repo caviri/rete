@@ -343,6 +343,17 @@ enum Command {
             value_parser = clap::value_parser!(u64).range(1..)
         )]
         blobs: Option<u64>,
+        /// **Seal** every `xsd:base64Binary` literal under the key in FILE (32 raw
+        /// bytes, or 64 hex characters: `rete keygen --seal`), whatever its size:
+        /// each is encrypted with AES-256-GCM into the blob section, and the
+        /// graph keeps a `rete:sealed` reference. Everything else stays in clear.
+        /// Implies the blob section (`--blobs=MIN` then applies only to the values
+        /// sealing leaves alone). A base64 value that is not canonical (line breaks,
+        /// missing padding), or sits inside a quoted triple, fails the build with the
+        /// count and the first subject. Readers older than 0.8.2 refuse a sealed
+        /// file by name. Read it back with `--key FILE`.
+        #[arg(long = "seal-key", value_name = "FILE")]
+        seal_key: Option<String>,
         /// How many index permutations to store: `6` (default) or `3`.
         ///
         /// `6` stores SPO, POS, OSP, SOP, PSO and OPS. `3` stores only SPO,
@@ -409,6 +420,15 @@ enum Command {
         write: commands::write_args::WriteArgs,
         #[command(flatten)]
         progress: commands::progress::ProgressArgs,
+    },
+    /// Make a key. `rete keygen --seal` prints 32 random bytes from the OS as 64 hex
+    /// characters: save them to a file, keep that file, and give it to
+    /// `rete build --seal-key` and, to read the values back, to `--key`. A lost key
+    /// cannot be recovered.
+    Keygen {
+        /// The key seals base64 values (`rete build --seal-key`).
+        #[arg(long)]
+        seal: bool,
     },
     /// Validate that RDF input(s) parse as well-formed N-Triples/N-Quads/Turtle/
     /// RDF-XML, without building. Reports counts, or fails with a parse error.
@@ -528,6 +548,9 @@ enum Command {
     /// BLAKE3. The inputs' own cards are not carried: the curated fields come
     /// from `--card-file` and the curated flags only.
     Merge {
+        /// Keys that open sealed values (see `--key` on `rete sparql`).
+        #[command(flatten)]
+        keys: commands::seal::KeyArgs,
         /// Input `.rete` files.
         #[arg(required = true, num_args = 1..)]
         inputs: Vec<String>,
@@ -587,6 +610,9 @@ enum Command {
     /// format 0x06 file every section digest is checked too, and a failure
     /// names the section.
     Verify {
+        /// Keys that open sealed values (see `--key` on `rete sparql`).
+        #[command(flatten)]
+        keys: commands::seal::KeyArgs,
         /// Path to the `.rete` file.
         file: String,
         /// Check only this section of a 0x06 file (`dict`, `index`, `quad`,
@@ -896,6 +922,14 @@ enum Command {
     /// `nq`, `ttl` and `trig` stream: peak memory follows `--memory-budget-mb`,
     /// not the size of the graph. `jsonld` builds the whole document in memory.
     Export {
+        /// Keys that open sealed values (see `--key` on `rete sparql`).
+        #[command(flatten)]
+        keys: commands::seal::KeyArgs,
+        /// Write sealed values as `rete:sealed` literals when no `--key` opens
+        /// them. Without it, an export of a sealed file that is not opened by a key
+        /// fails by name: the dump would look complete and hold no values.
+        #[arg(long = "allow-sealed")]
+        allow_sealed: bool,
         /// Path to the `.rete` file.
         file: String,
         /// Output format: nq | ttl | trig | jsonld | hdt.
@@ -1047,6 +1081,9 @@ enum Command {
     /// file (no `export | build` N-Quads round-trip). Use to add a schema
     /// pyramid to a file built before it existed.
     Repyramid {
+        /// Keys that open sealed values (see `--key` on `rete sparql`).
+        #[command(flatten)]
+        keys: commands::seal::KeyArgs,
         /// Path to the input `.rete` file.
         file: String,
         /// Output path for the rebuilt `.rete`.
@@ -1153,6 +1190,9 @@ enum Command {
     /// Terms are matched as canonical N-Triples tokens, e.g.
     /// `--subject '<http://ex/Alice>'` or `--object '"30"'`.
     Query {
+        /// Keys that open sealed values (see `--key` on `rete sparql`).
+        #[command(flatten)]
+        keys: commands::seal::KeyArgs,
         /// Path to the `.rete` file.
         file: String,
         #[arg(short, long)]
@@ -1401,6 +1441,9 @@ enum Command {
                           rete sparql [OPTIONS] --query-file <PATH> <FILE>"
     )]
     Sparql {
+        /// Keys that open sealed values (see `--key` on `rete sparql`).
+        #[command(flatten)]
+        keys: commands::seal::KeyArgs,
         /// Path to the `.rete` file.
         file: String,
         /// The SPARQL query (or `--query-file`).
@@ -1486,6 +1529,9 @@ enum Command {
                           rete gql [OPTIONS] --query-file <PATH> <SOURCE>"
     )]
     Gql {
+        /// Keys that open sealed values (see `--key` on `rete sparql`).
+        #[command(flatten)]
+        keys: commands::seal::KeyArgs,
         /// Local `.rete` file path or http(s) URL.
         source: String,
         /// The GQL query (or `--query-file`).
@@ -1530,6 +1576,9 @@ enum Command {
                           rete cypher [OPTIONS] --query-file <PATH> <FILE>"
     )]
     Cypher {
+        /// Keys that open sealed values (see `--key` on `rete sparql`).
+        #[command(flatten)]
+        keys: commands::seal::KeyArgs,
         /// Path to the `.rete` file.
         file: String,
         /// The Cypher query (or `--query-file`).
@@ -1555,6 +1604,9 @@ enum Command {
     /// Query a triple pattern over HTTP, fetching only the selected permutation
     /// payload after dictionary resolution.
     QueryUrl {
+        /// Keys that open sealed values (see `--key` on `rete sparql`).
+        #[command(flatten)]
+        keys: commands::seal::KeyArgs,
         /// http(s):// URL of a `.rete` file (host must honor Range requests).
         url: String,
         #[arg(short, long)]
@@ -1638,6 +1690,9 @@ enum Command {
                           rete sparql-url [OPTIONS] --query-file <PATH> <URL>"
     )]
     SparqlUrl {
+        /// Keys that open sealed values (see `--key` on `rete sparql`).
+        #[command(flatten)]
+        keys: commands::seal::KeyArgs,
         /// http(s):// URL of a `.rete` file (host must honor Range requests).
         url: String,
         /// The SPARQL query (or `--query-file`).
@@ -1877,8 +1932,14 @@ pub fn run_cli() -> ExitCode {
 
 fn run() -> Result<ExitCode, CliError> {
     let cli = Cli::try_parse().map_err(CliError::Usage)?;
+    install_keys(&cli.command).map_err(CliError::Runtime)?;
     match dispatch(cli.command) {
-        Ok(()) => Ok(ExitCode::SUCCESS),
+        // A sealed value that did not open has no error channel in an answer:
+        // it was left as its `rete:sealed` term, and the run fails here, by name.
+        Ok(()) => match rete_core::seal::take_open_error() {
+            Some(e) => Err(CliError::Runtime(anyhow::anyhow!(e))),
+            None => Ok(ExitCode::SUCCESS),
+        },
         Err(error)
             if error
                 .downcast_ref::<commands::manifest::ExitWith>()
@@ -1930,9 +1991,29 @@ fn text_index_scope(
         .map_err(anyhow::Error::msg)
 }
 
+/// Give the files this command opens the keys of its `--key` flags. One file per
+/// command: a key must match a slot of it. `merge` opens many, and takes the keys
+/// as they match.
+fn install_keys(command: &Command) -> anyhow::Result<()> {
+    match command {
+        Command::Verify { keys, .. }
+        | Command::Query { keys, .. }
+        | Command::Sparql { keys, .. }
+        | Command::Gql { keys, .. }
+        | Command::Cypher { keys, .. }
+        | Command::QueryUrl { keys, .. }
+        | Command::SparqlUrl { keys, .. }
+        | Command::Export { keys, .. }
+        | Command::Repyramid { keys, .. } => keys.install(true),
+        Command::Merge { keys, .. } => keys.install(false),
+        _ => Ok(()),
+    }
+}
+
 fn dispatch(command: Command) -> anyhow::Result<()> {
     match command {
         Command::Generate { output } => generate_release_artifacts(&output),
+        Command::Keygen { seal } => commands::seal::keygen(seal),
         Command::Build {
             inputs,
             output,
@@ -1974,6 +2055,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             cluster_subjects_by_class,
             no_derive_iris,
             blobs,
+            seal_key,
             permutations,
             named_graphs,
             strict,
@@ -1991,6 +2073,10 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 schema: !no_schema,
                 derive_iris: !no_derive_iris,
                 blobs: blobs.map(|n| n as usize),
+                seal: seal_key
+                    .as_deref()
+                    .map(commands::seal::read_key_file)
+                    .transpose()?,
             };
             let perms = match permutations.as_str() {
                 "3" => rete_core::PermSet::CORE,
@@ -2139,6 +2225,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             json,
         }),
         Command::Merge {
+            keys: _,
             inputs,
             output,
             memory_budget_mb,
@@ -2173,9 +2260,11 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
         }
         Command::Info { file, raw } => commands::inspect::info(&file, raw),
         Command::Stats { file } => commands::inspect::stats(&file),
-        Command::Verify { file, section } => {
-            commands::inspect::verify_cmd(&file, section.as_deref())
-        }
+        Command::Verify {
+            file,
+            section,
+            keys: _,
+        } => commands::inspect::verify_cmd(&file, section.as_deref()),
         Command::Convert {
             input,
             output,
@@ -2311,6 +2400,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
         }
         Command::Graphs { file } => commands::inspect::graphs(&file),
         Command::Export {
+            keys: _,
             file,
             format,
             graph,
@@ -2324,6 +2414,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             in_memory,
             memory_budget_mb,
             quoted_triple_syntax,
+            allow_sealed,
         } => commands::export::export(
             &file,
             &format,
@@ -2343,9 +2434,11 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 in_memory,
                 memory_budget_mb,
                 quoted_triple_syntax: &quoted_triple_syntax,
+                allow_sealed,
             },
         ),
         Command::Repyramid {
+            keys: _,
             file,
             output,
             type_predicate,
@@ -2391,6 +2484,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             label_index,
         ),
         Command::Query {
+            keys: _,
             file,
             subject,
             predicate,
@@ -2504,6 +2598,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             commands::progressive::progressive(&source, &query, json)
         }
         Command::Sparql {
+            keys: _,
             file,
             query,
             query_file,
@@ -2544,6 +2639,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             syntax.surface()?,
         ),
         Command::Gql {
+            keys: _,
             source,
             query,
             query_file,
@@ -2573,6 +2669,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             )
         }
         Command::Cypher {
+            keys: _,
             file,
             query,
             query_file,
@@ -2584,12 +2681,14 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
         }
         Command::SummaryUrl { url } => commands::url::summary_url(&url),
         Command::QueryUrl {
+            keys: _,
             url,
             subject,
             predicate,
             object,
         } => commands::url::query_url(&url, subject, predicate, object),
         Command::SparqlUrl {
+            keys: _,
             url,
             query,
             query_file,
