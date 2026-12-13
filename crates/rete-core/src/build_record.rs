@@ -56,6 +56,9 @@ pub struct Options {
     /// The blob section's threshold in decoded bytes (`blobs=MIN`), when the
     /// build wrote one; the CLI records `--blobs[=MIN]` under the same key.
     pub blobs: Option<u64>,
+    /// The key slots a sealing build used (`params.seal`): slot numbers and key
+    /// ids, never a key. Empty: nothing was sealed.
+    pub seal: Vec<crate::seal::Slot>,
 }
 
 /// One thing the build read.
@@ -230,6 +233,15 @@ pub fn to_json(r: &Record, stats: Option<&BuildStats>) -> Vec<u8> {
     if let Some(min) = r.options.blobs {
         p.insert("blobs".into(), json!(min));
     }
+    if !r.options.seal.is_empty() {
+        let slots: Vec<_> = r
+            .options
+            .seal
+            .iter()
+            .map(|s| json!({"slot": s.slot, "kid": s.kid}))
+            .collect();
+        p.insert("seal".into(), json!(slots));
+    }
     p.insert(
         "codec".into(),
         json!(if crate::file::writer_codec() == crate::CODEC_ZSTD {
@@ -319,7 +331,7 @@ pub fn finish_in_ram_with(
             .is_ok_and(|h| h.section(crate::header::BLOB_DATA_05).is_some())
         {
             return Err(FileError::Container(
-                "the blob section (--blobs) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it",
+                "the blob section (--blobs, --seal-key) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it",
             ));
         }
         return match record {

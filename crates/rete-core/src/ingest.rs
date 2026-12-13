@@ -1518,6 +1518,12 @@ pub struct AssembleOptions<'a> {
     /// stored raw, once per content, the same file the external build writes
     /// with [`crate::extbuild::ExternalBuildOptions::blobs`]. `None`: no section.
     pub blobs: Option<usize>,
+    /// Seal every canonical `xsd:base64Binary` object, whatever its size, under
+    /// this key ([`crate::seal`], `rete build --seal-key`). It implies the blob
+    /// section; `blobs` then applies only to the values sealing leaves alone.
+    /// Use [`assemble_dataset_checked`]: a value that cannot be sealed is an
+    /// error there, and a panic in [`assemble_dataset_opts`].
+    pub seal: Option<&'a crate::seal::SealKey>,
 }
 
 impl AssembleOptions<'_> {
@@ -1538,6 +1544,7 @@ impl AssembleOptions<'_> {
             label_index: false,
             schema: false,
             blobs: None,
+            seal: None,
         }
     }
 
@@ -1570,6 +1577,9 @@ impl AssembleOptions<'_> {
 ///
 /// # Panics
 ///
+/// With `opts.seal` and a value that cannot be sealed (see
+/// [`assemble_dataset_checked`], which returns it as an error).
+///
 /// With [`GraphLayout::Quad`] and a permutation set other than
 /// [`PermSet::CORE`](crate::index::PermSet::CORE) or
 /// [`PermSet::ALL`](crate::index::PermSet::ALL), when the input has named graphs.
@@ -1578,6 +1588,19 @@ pub fn assemble_dataset_opts<M: IntoMetadata>(
     opts: &AssembleOptions<'_>,
     metadata: impl FnOnce(&BuildStats, &[RawQuad]) -> M,
 ) -> (Vec<u8>, BuildStats) {
+    match assemble_dataset_checked(quads, opts, metadata) {
+        Ok(r) => r,
+        Err(e) => panic!("{e}"),
+    }
+}
+
+/// [`assemble_dataset_opts`], returning the values a sealing build refuses as an
+/// error (the count and the first subject) instead of panicking.
+pub fn assemble_dataset_checked<M: IntoMetadata>(
+    quads: Vec<RawQuad>,
+    opts: &AssembleOptions<'_>,
+    metadata: impl FnOnce(&BuildStats, &[RawQuad]) -> M,
+) -> Result<(Vec<u8>, BuildStats), IngestError> {
     use crate::build_progress::{self as progress, Stat, Ticker, Unit};
     use crate::build_trace::Phase;
     let graphs = opts.graph_layout;
@@ -1585,15 +1608,21 @@ pub fn assemble_dataset_opts<M: IntoMetadata>(
     // Stored files first: every later step (dictionary, card, file) sees the
     // reference terms, as in the external build.
     let mut quads = quads;
-    let blobs = opts.blobs.map(|min| {
-        let mut b = crate::blob::BlobBuf::new(min);
-        for q in quads.iter_mut() {
-            if let Some(t) = b.rewrite(&q.2) {
-                q.2 = t;
+    let blobs = new_blob_buf(opts);
+    let blobs = match blobs {
+        Some(mut b) => {
+            for q in quads.iter_mut() {
+                if let Some(t) = b.rewrite_in(&q.0, &q.2) {
+                    q.2 = t;
+                }
             }
+            if let Some(m) = b.refused.message(true) {
+                return Err(IngestError::Io(m));
+            }
+            Some(b)
         }
-        b
-    });
+        None => None,
+    };
     progress::begin(Phase::Dictionary, n, Unit::Statements);
     let mut ticker = Ticker::new();
     let mut db = DictionaryBuilder::new();
@@ -1643,7 +1672,27 @@ pub fn assemble_dataset_opts<M: IntoMetadata>(
     crate::build_trace::lap(crate::build_trace::Phase::CardDerive);
     drop(quads);
 
-    finish_assembly(dict, default_triples, named, opts, pending, stats, blobs)
+    Ok(finish_assembly(
+        dict,
+        default_triples,
+        named,
+        opts,
+        pending,
+        stats,
+        blobs,
+    ))
+}
+
+/// The blob buffer a build with `opts` writes into: sealing, thresholded, or both.
+fn new_blob_buf(opts: &AssembleOptions<'_>) -> Option<crate::blob::BlobBuf> {
+    if opts.blobs.is_none() && opts.seal.is_none() {
+        return None;
+    }
+    let b = crate::blob::BlobBuf::new(opts.blobs.unwrap_or(usize::MAX));
+    Some(match opts.seal {
+        Some(k) => b.with_seal(*k),
+        None => b,
+    })
 }
 
 /// **Two-pass, low-RAM** assembly: build a `.rete` by **streaming** the input(s)
@@ -1793,10 +1842,10 @@ where
     let mut db = DictionaryBuilder::new();
     // Stored files: pass 1 stores each one at its first read, in input order
     // (the external build's order), pass 2 finds the same reference terms.
-    let mut blobs = opts.blobs.map(crate::blob::BlobBuf::new);
+    let mut blobs = new_blob_buf(opts);
     stream(&mut |(s, p, o, g)| {
         let o = match blobs.as_mut() {
-            Some(b) => b.rewrite(&o).unwrap_or(o),
+            Some(b) => b.rewrite_in(&s, &o).unwrap_or(o),
             None => o,
         };
         db.observe(&s, &p, &o);
@@ -1804,6 +1853,9 @@ where
             db.observe_graph(&g);
         }
     })?;
+    if let Some(m) = blobs.as_ref().and_then(|b| b.refused.message(true)) {
+        return Err(IngestError::Io(m));
+    }
     let dict = db.build();
     crate::build_trace::lap(Phase::ParseDictionary);
     progress::set_stat(Stat::Terms, dict.term_count().into());
@@ -2082,13 +2134,24 @@ fn finish_assembly<M: IntoMetadata>(
     let blob_section = blobs
         .map(crate::blob::BlobBuf::into_bytes)
         .unwrap_or_default();
+    // A sealing build with sealed values names the key slots, for the seal section.
+    let seal_section = match (opts.seal, blob_section.is_empty()) {
+        (Some(k), false) => crate::seal::section_json(&[crate::seal::Slot {
+            slot: 0,
+            kid: k.kid_hex(),
+        }]),
+        _ => Vec::new(),
+    };
     let appended: Vec<(crate::header::SectionKind, &[u8])> = [
         (crate::header::SectionKind::LabelIndex, &label_section[..]),
         (crate::header::SectionKind::Schema, &schema_section[..]),
         (crate::header::BLOB_DATA_05, &blob_section[..]),
+        (crate::header::SEAL_05, &seal_section[..]),
     ]
     .into_iter()
-    .filter(|(k, b)| !b.is_empty() || *k != crate::header::BLOB_DATA_05)
+    .filter(|(k, b)| {
+        !b.is_empty() || (*k != crate::header::BLOB_DATA_05 && *k != crate::header::SEAL_05)
+    })
     .collect();
     let bytes = if label_section.is_empty() && schema_section.is_empty() && blob_section.is_empty()
     {

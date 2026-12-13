@@ -285,6 +285,12 @@ pub struct ExternalBuildOptions {
     /// literals stay in the dictionary. A file with the section is refused by
     /// readers that predate it.
     pub blobs: Option<usize>,
+    /// Seal every canonical `xsd:base64Binary` literal, whatever its size, under
+    /// this key ([`crate::seal`], `rete build --seal-key`). Implies the blob
+    /// section; `blobs` then applies only to values sealing leaves alone. A
+    /// literal that cannot be sealed fails the build, naming the count and the
+    /// first subject. Its slot is 0.
+    pub seal: Option<crate::seal::SealKey>,
 }
 
 /// The community pyramid of another file of the same statements, to be
@@ -370,6 +376,7 @@ impl Default for ExternalBuildOptions {
             resume: None,
             types_pyramid: false,
             blobs: None,
+            seal: None,
         }
     }
 }
@@ -508,9 +515,9 @@ where
                 .into(),
         ));
     }
-    if opts.blobs.is_some() && crate::build_record::writes_legacy() {
+    if (opts.blobs.is_some() || opts.seal.is_some()) && crate::build_record::writes_legacy() {
         return Err(ExtBuildError::Unsupported(
-            "the blob section (--blobs) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it"
+            "the blob section (--blobs, --seal-key) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it"
                 .into(),
         ));
     }
@@ -617,13 +624,14 @@ where
     // The blob section ([`crate::blob`]), when `opts.blobs` asks for it. Its
     // spill file lives in the spill directory, so a resumable build keeps it
     // with the journal; a resumed one appends to it.
-    let mut blob_spill = match opts.blobs {
-        Some(min) => Some(crate::blob::BlobSpill::create(
+    let mut blob_spill = match (opts.blobs, &opts.seal) {
+        (None, None) => None,
+        (min, seal) => Some(crate::blob::BlobSpill::create_with(
             &tmp.dir,
-            min,
+            min.unwrap_or(usize::MAX),
             resumed_stage.is_some(),
+            *seal,
         )?),
-        None => None,
     };
     chunker.blobs = blob_spill.as_mut();
     // LABEL_INDEX / SCHEMA (kinds 8, 9): the passes live in extbuild_sections;
@@ -721,6 +729,11 @@ where
         let chunks = chunker.finish()?;
         if let Some(b) = blob_spill.as_mut() {
             b.flush()?;
+            // A sealing build that met a value it cannot seal stops here: it has
+            // read everything, so the count is final.
+            if let Some(m) = b.refused.message(true) {
+                return Err(ExtBuildError::Unsupported(m));
+            }
         }
         let progress_of = text.as_ref().map(|t| t.progress());
         ckpt_stage(&mut journal, &tmp, &mut resume_cfg, Stage::Chunked, |s| {
@@ -1180,7 +1193,7 @@ where
                 s.schema_section_file = schema_file;
             })?;
         }
-        let image = Arc::new(spill_image(
+        let mut spilled = spill_image(
             &merged,
             &perm_sections,
             text_section.as_ref(),
@@ -1192,7 +1205,15 @@ where
             &schema_section,
             pyramid.as_ref().map(|(b, l)| (b.as_slice(), *l)),
             blob_file.as_ref(),
-        )?);
+        )?;
+        // The key slots of a sealed file ride with the image to the 0x08 writer.
+        if let (Some(k), true) = (opts.seal.as_ref(), blob_file.is_some()) {
+            spilled.seal = Some(crate::seal::section_json(&[crate::seal::Slot {
+                slot: 0,
+                kid: k.kid_hex(),
+            }]));
+        }
+        let image = Arc::new(spilled);
         *image_slot.borrow_mut() = Some(image.clone());
 
         // ---- Phase 6: the card, then the 0x06 file ------------------------------
@@ -1337,6 +1358,13 @@ fn core_fingerprint(opts: &ExternalBuildOptions) -> std::collections::BTreeMap<S
     put("named-graphs", format!("{:?}", opts.graphs));
     put("types-pyramid", opts.types_pyramid.to_string());
     put("blobs", format!("{:?}", opts.blobs));
+    // The key id, never the key: a resume under another key is refused.
+    put(
+        "seal",
+        opts.seal
+            .as_ref()
+            .map_or_else(|| "none".to_string(), crate::seal::SealKey::kid_hex),
+    );
     put("derive-iris", format!("{:?}", opts.derive));
     put(
         "frequent-objects",
@@ -1825,7 +1853,7 @@ impl<'a> Chunker<'a> {
     fn push(&mut self, q: RawQuad) -> Result<(), ExtBuildError> {
         let (s, p, o, g) = q;
         let o = match self.blobs.as_mut() {
-            Some(b) if o.len() > 64 => b.rewrite(&o)?.unwrap_or(o),
+            Some(b) if b.seals() || o.len() > 64 => b.rewrite_in(&s, &o)?.unwrap_or(o),
             _ => o,
         };
         self.acc_bytes += (s.len() + p.len() + o.len()) as u64 + PER_QUAD_OVERHEAD;
@@ -4117,6 +4145,7 @@ fn write_v06(
     let src = crate::extbuild_v06::SharedImage(image.clone());
     let mut parts = crate::v06::parts::from_v05(&src).map_err(file_err)?;
     parts.blob = image.blob;
+    parts.seal = image.seal.clone();
     parts.card = (!card.is_empty()).then(|| card.to_vec());
     parts.build = (!record.is_empty()).then(|| record.to_vec());
     {
