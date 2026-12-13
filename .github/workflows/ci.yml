@@ -355,6 +355,17 @@ jobs:
             -e CARGO_TARGET_DIR=/work/target
             -v ${{ github.workspace }}:/work -w /work ${{ needs.image.outputs.tag }}
         run: bash tests/interop/range_ignoring_host.sh
+      # The third: the real `age`, both ways. A `.rete.age` must be an ordinary
+      # age v1 file: `age -d` gives the .rete back byte for byte, and rete reads
+      # what `age -r` and `age -p` wrote, by range, with the same answers.
+      - name: A real age, both ways
+        env:
+          RETE_DEV_RUN: >-
+            docker run --rm --user root
+            -e CARGO_HOME=/usr/local/cargo -e RUSTUP_HOME=/usr/local/rustup
+            -e CARGO_TARGET_DIR=/work/target
+            -v ${{ github.workspace }}:/work -w /work ${{ needs.image.outputs.tag }}
+        run: bash tests/interop/age.sh
 
   shellcheck:
     name: shellcheck
