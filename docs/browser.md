@@ -146,7 +146,7 @@ single JSON envelope with a `kind` field:
   `{ "schemaVersion":1, "kind":"construct", "triples":[[s,p,o],…] }`.
 
 A **quoted triple** in a CONSTRUCT result is written the way
-[`rete export`](cli.md#rete-export-file---format-nqttltrigjsonldhdt---graph-g---subject-s---predicate-p---object-o---sanitize-iris---no-prefixes---quoted-triple-syntax-rdf12rdf-star---compress-nonezstdgzip---compress-level-n---in-memory)
+[`rete export`](cli.md#rete-export-file---format-nqttltrigjsonldhdt---graph-g---subject-s---predicate-p---object-o---sanitize-iris---no-prefixes---quoted-triple-syntax-rdf12rdf-star---compress-nonezstdgzip---compress-level-n---in-memory---key-file---allow-sealed)
 writes it. `"ttl"` uses the RDF 1.2 triple term `<<( s p o )>>`, which current
 Turtle 1.2 parsers read. They would read the stored `<< s p o >>` as a reifier,
 a different graph. `"ttl;quotedTripleSyntax=rdf-star"` keeps the stored
@@ -206,6 +206,11 @@ warning about. N-Triples and N-Quads read both spellings either way.
 `build_with_card_syntax` and `build_bytes` take an optional fifth argument,
 `blobs`, which is `rete build --blobs[=MIN]`: `true` for the 16 KiB default, a
 number for MIN, left out for no blob section.
+
+They take a sixth, `seal_key` (64 hex characters), which is `rete build --seal-key`. The `Graph` and
+`RemoteGraph` constructors take an optional `keys` array of seal keys as their last argument: the
+keys belong to that handle, and a sealed item that does not open makes the query, page or dump
+that reads it throw, naming the item. See [Sealed values](sealed.md).
 
 `sparql_url` runs full SPARQL against a **remote `.rete` URL without
 downloading it**: it reads the header, the dictionary chunk directories and

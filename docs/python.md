@@ -347,6 +347,21 @@ rete.build(nt_text, blobs=True)
 rete.Builder().add_file("photos.nt").blobs(1024).export("photos.rete")
 ```
 
+### Sealed values
+
+`seal_key` is `rete build --seal-key`: 64 hex characters (or 32 bytes). Every canonical
+`xsd:base64Binary` object is encrypted into the blob section. `open(..., keys=[...])`
+reads it back: the keys belong to the graph that call returns, so two graphs with
+different keys work in one process. A key that fits no slot raises at open, a sealed
+item that does not open makes the call that reads it raise `RuntimeError` naming the
+item, and a value that cannot be sealed raises `ValueError` from the build. Without the
+key, values come back as `rete:sealed` terms. See [Sealed values](sealed.md).
+
+```python
+data = rete.build(nt_text, seal_key=key_hex)           # or Builder().seal_key(key_hex)
+g = rete.open(data, keys=[key_hex])
+```
+
 ### Jelly
 
 Jelly (`.jelly`) is a binary RDF format, so it goes in as `bytes`, not text:
@@ -540,6 +555,7 @@ any CORS-enabled host.
 | Example queries in the file | ✅ | `Builder.example()`, `Graph.examples()` |
 | Build options: pyramid algo, text index | ✅ | `Builder.pyramid()/text_index()/type_predicate()` |
 | Stored files (blob section) | ✅ 0.8.1 | `build(..., blobs=)`, `Builder.blobs()` |
+| Sealed values | ✅ 0.8.2 | `build(..., seal_key=)`, `Builder.seal_key()`, `open(..., keys=)` |
 | Schema profile, prefix & text search | ✅ | `schema()`, `prefix_search()`, `text_search()` |
 | pandas DataFrames | ✅ | `query_df()`, `[pandas]` extra |
 | Browser Python (Pyodide) | ✅ 0.2.0 | JupyterLite / marimo WASM; no SERVICE, sequential fetches |

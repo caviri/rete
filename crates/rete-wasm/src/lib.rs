@@ -98,6 +98,7 @@ pub fn build(text: &str, format: &str) -> Result<Vec<u8>, JsValue> {
         &stats,
         read,
         None,
+        None,
     )
 }
 
@@ -108,6 +109,7 @@ pub fn build(text: &str, format: &str) -> Result<Vec<u8>, JsValue> {
 /// `front_end: "wasm"`. The browser's clock is the only one there is, so the
 /// timestamp comes from it. `blobs` is the blob section's threshold, when the
 /// build wrote one.
+#[allow(clippy::too_many_arguments)]
 fn finish_build(
     bytes: Vec<u8>,
     command: &str,
@@ -116,6 +118,7 @@ fn finish_build(
     stats: &rete_core::ingest::BuildStats,
     read: u64,
     blobs: Option<usize>,
+    seal: Option<&rete_core::seal::SealKey>,
 ) -> Result<Vec<u8>, JsValue> {
     use rete_core::build_record as br;
     let built_at = js_sys::Date::new_0()
@@ -133,9 +136,20 @@ fn finish_build(
                 format: Some(format.into()),
                 pyramid_algo: Some("louvain".into()),
                 blobs: blobs.map(|n| n as u64),
+                seal: seal
+                    .map(|k| {
+                        vec![rete_core::seal::Slot {
+                            slot: 0,
+                            kid: k.kid_hex(),
+                        }]
+                    })
+                    .unwrap_or_default(),
                 ..Default::default()
             },
-            inputs: vec![br::Input::from_bytes(input.0, format, input.1)],
+            inputs: vec![match seal {
+                Some(k) => br::Input::from_bytes_sealed(input.0, format, input.1, k),
+                None => br::Input::from_bytes(input.0, format, input.1),
+            }],
             statements_read: Some(read),
         },
         Some(stats),
@@ -178,6 +192,7 @@ pub fn build_with_card(text: &str, format: &str, card_json: &str) -> Result<Vec<
         card_json,
         rete_core::ingest::QuotedTripleSurface::default(),
         None,
+        None,
     )
 }
 
@@ -199,6 +214,10 @@ pub fn build_with_card(text: &str, format: &str, card_json: &str) -> Result<Vec<
 ///
 /// `blobs`, optional, is `rete build --blobs[=MIN]`: `true` (16 KiB) or a whole
 /// number of bytes; left out, `null` or `false` writes no blob section.
+///
+/// `seal_key`, optional, is `rete build --seal-key`: the key as 64 hex characters.
+/// Every canonical `xsd:base64Binary` literal is then sealed (see `rete_core::seal`);
+/// one that cannot be sealed fails the build by name.
 #[wasm_bindgen]
 pub fn build_with_card_syntax(
     text: &str,
@@ -206,8 +225,10 @@ pub fn build_with_card_syntax(
     card_json: &str,
     quoted_triple_syntax: &str,
     blobs: JsValue,
+    seal_key: Option<String>,
 ) -> Result<Vec<u8>, JsValue> {
     let blobs = blobs_arg(&blobs)?;
+    let seal = seal_key_arg(seal_key)?;
     let surface = if quoted_triple_syntax.is_empty() {
         rete_core::ingest::QuotedTripleSurface::default()
     } else {
@@ -217,7 +238,7 @@ pub fn build_with_card_syntax(
             ))
         })?
     };
-    build_card_surface(text, format, card_json, surface, blobs)
+    build_card_surface(text, format, card_json, surface, blobs, seal.as_ref())
 }
 
 /// The `blobs` argument of [`build_with_card_syntax`] and [`build_bytes`]:
@@ -226,6 +247,17 @@ pub fn build_with_card_syntax(
 /// decoded bytes (16 KiB) in the blob section, a number sets that threshold
 /// (a whole number of bytes, at least 1), and `undefined`, `null` or `false`
 /// writes no section. Anything else is refused by name.
+/// The `seal_key` argument of the builders: 64 hex characters, or nothing.
+fn seal_key_arg(k: Option<String>) -> Result<Option<rete_core::seal::SealKey>, JsValue> {
+    k.map(|h| parse_seal_key(&h)).transpose()
+}
+
+/// A key as the libraries take it: 64 hex characters (a trailing newline is fine).
+fn parse_seal_key(h: &str) -> Result<rete_core::seal::SealKey, JsValue> {
+    rete_core::seal::SealKey::from_file_bytes(h.as_bytes())
+        .map_err(|_| js_error("a seal key is 64 hex characters"))
+}
+
 fn blobs_arg(v: &JsValue) -> Result<Option<usize>, JsValue> {
     if v.is_undefined() || v.is_null() {
         return Ok(None);
@@ -265,10 +297,18 @@ fn build_card_surface(
     card_json: &str,
     surface: rete_core::ingest::QuotedTripleSurface,
     blobs: Option<usize>,
+    seal: Option<&rete_core::seal::SealKey>,
 ) -> Result<Vec<u8>, JsValue> {
     let quads = rete_core::ingest::parse_statements_audited_surface(text, format, None, surface)
         .map_err(err)?;
-    build_card_quads(quads, ("string", text.as_bytes()), format, card_json, blobs)
+    build_card_quads(
+        quads,
+        ("string", text.as_bytes()),
+        format,
+        card_json,
+        blobs,
+        seal,
+    )
 }
 
 /// The tail of [`build_card_surface`], after the input is parsed: shared with
@@ -279,6 +319,7 @@ fn build_card_quads(
     format: &str,
     card_json: &str,
     blobs: Option<usize>,
+    seal: Option<&rete_core::seal::SealKey>,
 ) -> Result<Vec<u8>, JsValue> {
     if quads.is_empty() {
         return Err(js_error(
@@ -287,30 +328,52 @@ fn build_card_quads(
     }
     let opts = rete_core::ingest::AssembleOptions {
         blobs,
+        seal,
         ..rete_core::ingest::AssembleOptions::bindings()
     };
     if card_json.trim().is_empty() {
         let read = quads.len() as u64;
         let (bytes, stats) =
-            rete_core::ingest::assemble_dataset_opts(quads, &opts, |_, _| Vec::new());
-        return finish_build(bytes, "build_with_card", format, input, &stats, read, blobs);
+            rete_core::ingest::assemble_dataset_checked(quads, &opts, |_, _| Vec::new())
+                .map_err(err)?;
+        return finish_build(
+            bytes,
+            "build_with_card",
+            format,
+            input,
+            &stats,
+            read,
+            blobs,
+            seal,
+        );
     }
     let curated = validated_card(card_json)?;
     let read = quads.len() as u64;
     // The counts are only known once the dictionary and indexes exist, so the
     // card is serialized from inside the writer rather than handed in whole.
-    let (bytes, stats) = rete_core::ingest::assemble_dataset_opts(quads, &opts, move |stats, _| {
-        let card = rete_core::card::compose_curated_card(
-            curated,
-            stats.default_triples as u64,
-            stats.statements as u64,
-            stats.named_graphs as u64,
-            stats.terms as u64,
-            rete_core::LEGACY_FORMAT_VERSION,
-        );
-        serde_json::to_vec(&card).expect("card serializes")
-    });
-    finish_build(bytes, "build_with_card", format, input, &stats, read, blobs)
+    let (bytes, stats) =
+        rete_core::ingest::assemble_dataset_checked(quads, &opts, move |stats, _| {
+            let card = rete_core::card::compose_curated_card(
+                curated,
+                stats.default_triples as u64,
+                stats.statements as u64,
+                stats.named_graphs as u64,
+                stats.terms as u64,
+                rete_core::LEGACY_FORMAT_VERSION,
+            );
+            serde_json::to_vec(&card).expect("card serializes")
+        })
+        .map_err(err)?;
+    finish_build(
+        bytes,
+        "build_with_card",
+        format,
+        input,
+        &stats,
+        read,
+        blobs,
+        seal,
+    )
 }
 
 /// [`build_with_card_syntax`] for input held as **bytes**: any text format
@@ -327,15 +390,31 @@ pub fn build_bytes(
     card_json: &str,
     quoted_triple_syntax: &str,
     blobs: JsValue,
+    seal_key: Option<String>,
 ) -> Result<Vec<u8>, JsValue> {
     if format != "jelly" {
         let text = std::str::from_utf8(bytes)
             .map_err(|e| js_error(format!("input is not valid UTF-8 text: {e}")))?;
-        return build_with_card_syntax(text, format, card_json, quoted_triple_syntax, blobs);
+        return build_with_card_syntax(
+            text,
+            format,
+            card_json,
+            quoted_triple_syntax,
+            blobs,
+            seal_key,
+        );
     }
     let blobs = blobs_arg(&blobs)?;
+    let seal = seal_key_arg(seal_key)?;
     let quads = rete_core::ingest::parse_jelly_bytes(bytes).map_err(err)?;
-    build_card_quads(quads, ("bytes", bytes), format, card_json, blobs)
+    build_card_quads(
+        quads,
+        ("bytes", bytes),
+        format,
+        card_json,
+        blobs,
+        seal.as_ref(),
+    )
 }
 
 /// [`build_with_card`], but the card also carries the **auto-derived profile**
@@ -409,6 +488,7 @@ pub fn build_with_derived_card(
         ("string", text.as_bytes()),
         &stats,
         read,
+        None,
         None,
     )
 }
@@ -809,10 +889,18 @@ pub struct Graph {
 #[wasm_bindgen]
 impl Graph {
     /// Open a `.rete` image and keep it resident for repeated querying.
+    ///
+    /// `keys`, optional, are the seal keys of this graph (64 hex characters
+    /// each): its sealed values then read back as the original
+    /// `xsd:base64Binary` literals. They belong to this handle alone. A key that
+    /// fits no slot of the file is refused by its id; a sealed item that does not
+    /// open makes the query that reads it throw, naming the item.
     #[wasm_bindgen(constructor)]
-    pub fn new(bytes: &[u8]) -> Result<Graph, JsValue> {
+    pub fn new(bytes: &[u8], keys: Option<Vec<String>>) -> Result<Graph, JsValue> {
+        let rete = open(bytes)?;
+        attach_keys(&rete, keys)?;
         Ok(Graph {
-            rete: Rc::new(open(bytes)?),
+            rete: Rc::new(rete),
             file_len: bytes.len(),
             build_info: rete_core::read_build_info(bytes)
                 .ok()
@@ -863,13 +951,17 @@ impl Graph {
 
     /// See [`query`].
     pub fn query(&self, query: &str, format: &str) -> Result<String, JsValue> {
-        query_json(&self.rete, query, format, "")
+        let s = query_json(&self.rete, query, format, "")?;
+        seal_guard(&self.rete)?;
+        Ok(s)
     }
 
     /// As [`query`], with OWL 2 QL entailment on (`rdfs:subClassOf` /
     /// `subPropertyOf` / `domain` / `range` reasoning by query rewriting).
     pub fn query_reasoned(&self, query: &str, format: &str) -> Result<String, JsValue> {
-        query_json_reasoned(&self.rete, query, format, "")
+        let s = query_json_reasoned(&self.rete, query, format, "")?;
+        seal_guard(&self.rete)?;
+        Ok(s)
     }
 
     /// As [`query`], with explicit opt-in toggles: `reason` (OWL 2 QL
@@ -892,7 +984,9 @@ impl Graph {
         limits: Option<String>,
     ) -> Result<String, JsValue> {
         let limits = limits::parse(limits.as_deref())?;
-        query_json_with(&self.rete, query, format, "", reason, union_default, limits)
+        let s = query_json_with(&self.rete, query, format, "", reason, union_default, limits)?;
+        seal_guard(&self.rete)?;
+        Ok(s)
     }
 
     /// Run a SELECT to a **result handle**: the rows stay dictionary ids and
@@ -905,7 +999,9 @@ impl Graph {
         limits: Option<String>,
     ) -> Result<QueryRows, JsValue> {
         let limits = limits::parse(limits.as_deref())?;
-        QueryRows::run(&self.rete, query, reason, union_default, false, limits)
+        let rows = QueryRows::run(&self.rete, query, reason, union_default, false, limits)?;
+        seal_guard(&self.rete)?;
+        Ok(rows)
     }
 
     /// As [`query_rows`](Self::query_rows), handing the rows to `on_rows` while
@@ -929,7 +1025,7 @@ impl Graph {
         limits: Option<String>,
     ) -> Result<QueryRows, JsValue> {
         let limits = limits::parse(limits.as_deref())?;
-        query_rows_streamed(
+        let rows = query_rows_streamed(
             &self.rete,
             query,
             reason,
@@ -939,7 +1035,9 @@ impl Graph {
             wanted,
             every_ms,
             limits,
-        )
+        )?;
+        seal_guard(&self.rete)?;
+        Ok(rows)
     }
 
     /// How many nodes the file numbers: its own node ids are `0..node_count`.
@@ -974,7 +1072,9 @@ impl Graph {
 
     /// The terms of these file node ids, a JSON array (`null` for an unknown id).
     pub fn node_terms(&self, ids: &[u32], limits: Option<String>) -> Result<String, JsValue> {
-        edges::node_terms(&self.rete, ids, limits)
+        let t = edges::node_terms(&self.rete, ids, limits)?;
+        seal_guard(&self.rete)?;
+        Ok(t)
     }
 
     /// The terms of these predicate ids (1-based), a JSON array.
@@ -1003,7 +1103,9 @@ impl Graph {
         limits: Option<String>,
     ) -> Result<String, JsValue> {
         let limits = limits::parse(limits.as_deref())?;
-        query_partition_json(&self.rete, query, format, reason, var, &keys, limits)
+        let s = query_partition_json(&self.rete, query, format, reason, var, &keys, limits)?;
+        seal_guard(&self.rete)?;
+        Ok(s)
     }
 
     /// See [`query_triples`].
@@ -1016,6 +1118,7 @@ impl Graph {
         let rows = self
             .rete
             .query(subject.as_deref(), predicate.as_deref(), object.as_deref());
+        seal_guard(&self.rete)?;
         serde_json::to_string(&rows).map_err(err)
     }
 
@@ -1365,6 +1468,7 @@ impl QueryRows {
         if self.remote {
             incomplete_guard(&self.rete, "query")?;
         }
+        seal_guard(&self.rete)?;
         let start = offset.min(self.rows.len());
         let out = QueryOutput::Select(self.rows.vars().to_vec(), page);
         let mut extra = format!(
@@ -1521,6 +1625,7 @@ impl QuadCursor {
     /// Refuse to end a dump that silently lost bytes to a failed range fetch —
     /// a truncated export is worse than a failed one.
     fn guard(&self) -> Result<(), JsValue> {
+        seal_guard(&self.rete)?;
         if self.finished() {
             incomplete_guard(&self.rete, "dump")?;
         }
@@ -1719,8 +1824,9 @@ impl RemoteGraph {
     /// querying. The first query faults in the dictionary chunks + index tiles it
     /// needs; later queries on this handle reuse them and the block cache.
     #[wasm_bindgen(constructor)]
-    pub fn new(url: &str) -> Result<RemoteGraph, JsValue> {
+    pub fn new(url: &str, keys: Option<Vec<String>>) -> Result<RemoteGraph, JsValue> {
         let (reader, rete) = open_url(url)?;
+        attach_keys(&rete, keys)?;
         Ok(RemoteGraph {
             reader,
             rete: Rc::new(rete),
@@ -3907,7 +4013,30 @@ fn open_reader(reader: &RemoteReader, services: bool) -> Result<Rete, JsValue> {
 
 /// Turn a partial lazy fetch into a hard error: a `*_url` task must never
 /// return a result computed over silently-incomplete data.
+/// A sealed item that did not open is an error that names it, never a silent
+/// `rete:sealed` term in an answer.
+fn seal_guard(rete: &Rete) -> Result<(), JsValue> {
+    match rete.dictionary().blobs().and_then(|b| b.take_error()) {
+        Some(e) => Err(js_error(e)),
+        None => Ok(()),
+    }
+}
+
+/// Give a graph its seal keys (hex), each matched by key id to a slot.
+fn attach_keys(rete: &Rete, keys: Option<Vec<String>>) -> Result<(), JsValue> {
+    let keys = keys
+        .unwrap_or_default()
+        .iter()
+        .map(|k| parse_seal_key(k))
+        .collect::<Result<Vec<_>, _>>()?;
+    if keys.is_empty() {
+        return Ok(());
+    }
+    rete.set_seal_keys(&keys).map_err(err)
+}
+
 fn incomplete_guard(rete: &Rete, what: &str) -> Result<(), JsValue> {
+    seal_guard(rete)?;
     if rete.index_incomplete() {
         return Err(js_error(format!(
             "a range fetch failed mid-{what}; refusing to return incomplete results"

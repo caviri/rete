@@ -462,6 +462,9 @@ fn build_activity(b: &BuildInfo, doc: &mut Map<String, Value>) -> Value {
             if let Some(h) = &i.blake3 {
                 e.insert("rete:blake3".into(), json!(h));
             }
+            if let Some(h) = &i.blake3_keyed {
+                e.insert("rete:blake3Keyed".into(), json!(h));
+            }
             Value::Object(e)
         })
         .collect();

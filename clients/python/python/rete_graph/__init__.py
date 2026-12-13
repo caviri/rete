@@ -1287,11 +1287,26 @@ class _XhrRangeReader:
         return data
 
 
+def _key_hex(k: Union[str, bytes, bytearray, memoryview]) -> str:
+    """A seal key as the engine takes it: 64 hex characters."""
+    if isinstance(k, str):
+        return k.strip()
+    b = bytes(k)
+    if len(b) != 32:
+        raise ValueError("a seal key is 64 hex characters or 32 bytes")
+    return b.hex()
+
+
+def _key_list(keys: Optional[Sequence[Union[str, bytes]]]) -> Optional[List[str]]:
+    return None if keys is None else [_key_hex(k) for k in keys]
+
+
 def open(
     source: Union[str, bytes, bytearray, memoryview, "os.PathLike[str]", None] = None,
     *,
     headers: Optional[Mapping[str, str]] = None,
     reader: Any = None,
+    keys: Optional[Sequence[Union[str, bytes]]] = None,
 ) -> Graph:
     """Open a ``.rete`` graph.
 
@@ -1302,25 +1317,34 @@ def open(
     an fsspec file wrapper for authenticated S3/GCS.
 
     ``headers`` (URL sources only) ride on every HTTP request.
+
+    ``keys`` are the seal keys of a sealed file (``rete build --seal-key``): 64 hex
+    characters, or 32 bytes, each. They belong to the graph this call returns, so
+    two graphs with different keys work in one process. With the key a sealed
+    value reads back as the original ``xsd:base64Binary`` literal; without it, as
+    a ``rete:sealed`` term. A key that fits no slot of the file raises at open,
+    naming its id, and a sealed item that does not open makes the call that reads
+    it raise :class:`RuntimeError`, naming the item.
     """
+    hex_keys = _key_list(keys)
     if reader is not None:
         if source is not None:
             raise TypeError("pass either source or reader=, not both")
-        return Graph(_rete.open_reader(reader), f"<reader {type(reader).__name__}>")
+        return Graph(_rete.open_reader(reader, hex_keys), f"<reader {type(reader).__name__}>")
     if source is None:
         raise TypeError("open() needs a path, URL, bytes, or reader=")
     if isinstance(source, (bytes, bytearray, memoryview)):
-        return Graph(_rete.open_bytes(bytes(source)), "<bytes>")
+        return Graph(_rete.open_bytes(bytes(source), hex_keys), "<bytes>")
     path = os.fspath(source)
     if isinstance(path, str) and path.startswith(("http://", "https://")):
         if sys.platform == "emscripten":
             # Pyodide: no sockets, so the native HTTP reader is compiled out;
             # remote reads go through the sync-XHR reader instead.
-            return Graph(_rete.open_reader(_XhrRangeReader(path, headers)), path)
-        return Graph(_rete.open_url(path, dict(headers) if headers else None), path)
+            return Graph(_rete.open_reader(_XhrRangeReader(path, headers), hex_keys), path)
+        return Graph(_rete.open_url(path, dict(headers) if headers else None, hex_keys), path)
     if headers:
         raise TypeError("headers= only applies to http(s) sources")
-    return Graph(_rete.open_path(path), path)
+    return Graph(_rete.open_path(path, hex_keys), path)
 
 
 class UpdateReceipt(NamedTuple):
@@ -1632,6 +1656,7 @@ def build(
     *,
     quoted_triple_syntax: Optional[str] = None,
     blobs: Union[bool, int] = False,
+    seal_key: Union[str, bytes, None] = None,
 ) -> bytes:
     """Build a complete ``.rete`` file image, ready for :func:`open`.
 
@@ -1659,13 +1684,26 @@ def build(
     ``False`` (default): no blob section. Queries return the same base64
     literal either way.
 
+    ``seal_key`` is ``rete build --seal-key``: 64 hex characters (or 32 bytes).
+    Every canonical ``xsd:base64Binary`` object, whatever its size, is then
+    encrypted into the blob section and the graph keeps a ``rete:sealed``
+    reference; read it back with ``open(..., keys=[seal_key])``. A value that
+    cannot be sealed (not canonical base64, or inside a quoted triple) raises
+    :class:`ValueError`.
+
     This is the one-shot path with defaults. For step-by-step configuration —
     a Dataset Card, pyramid options, the full-text index — use :class:`Builder`.
     For large datasets prefer the ``rete build`` CLI, which streams,
     compresses harder, and never holds the whole graph in memory.
     """
     text, fmt = _as_text_source(source, format)
-    return _rete.build(text, fmt, _surface(text, fmt, quoted_triple_syntax), blobs=blobs)
+    return _rete.build(
+        text,
+        fmt,
+        _surface(text, fmt, quoted_triple_syntax),
+        blobs=blobs,
+        seal_key=None if seal_key is None else _key_hex(seal_key),
+    )
 
 
 _FORMAT_BY_SUFFIX = {
@@ -1719,6 +1757,7 @@ class Builder:
         self._type_predicate: Optional[str] = None
         self._derive_card: bool = False
         self._blobs: Union[bool, int] = False
+        self._seal_key: Optional[str] = None
         self._bytes: Optional[bytes] = None
         #: Build statistics from the last :meth:`run` (``statements``,
         #: ``defaultTriples``, ``namedGraphs``, ``terms``, ``pyramidLevels``).
@@ -1954,6 +1993,14 @@ class Builder:
         self._invalidate()
         return self
 
+    def seal_key(self, key: Union[str, bytes, None]) -> "Builder":
+        """Seal every canonical ``xsd:base64Binary`` object under ``key`` (64 hex
+        characters or 32 bytes), as ``rete build --seal-key``; see :func:`build`.
+        ``seal_key(None)`` turns it off again (the default)."""
+        self._seal_key = None if key is None else _key_hex(key)
+        self._invalidate()
+        return self
+
     def type_predicate(self, predicate_iri: str) -> "Builder":
         """Force the typing predicate (default: auto-detected ``rdf:type``) —
         used by the ``types`` pyramid and the schema profile."""
@@ -2015,6 +2062,7 @@ class Builder:
                 self._type_predicate,
                 self._derive_card,
                 blobs=self._blobs,
+                seal_key=self._seal_key,
             )
             self._bytes = bytes(data)
             self.stats = json.loads(stats_json)

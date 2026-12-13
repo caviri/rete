@@ -68,6 +68,8 @@ spargebra.workspace = true
 # BLAKE3 of each build input, hashed while it streams (the build record). Already
 # in the tree: rete-core's content hash is BLAKE3.
 blake3.workspace = true
+# `rete keygen --seal`: 32 bytes from the OS. Already in the tree through rete-core.
+getrandom = "0.2"
 # SHA-256 and HMAC for Signature Version 4 requests to an S3-compatible store
 # (`rete manifest` on `s3://`). Already in the tree: rete-core uses it too.
 sha2 = "0.10"

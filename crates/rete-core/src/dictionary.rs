@@ -536,11 +536,26 @@ impl Dictionary {
         self.blobs.as_ref()
     }
 
+    /// Every object term as the file holds it: a reference term is not expanded.
+    /// For checks that open each stored item.
+    pub fn for_each_object_raw(&self, mut f: impl FnMut(&str)) {
+        for id in 1..=self.shared_len {
+            if let Some(t) = self.sections[0].term(id) {
+                f(&t);
+            }
+        }
+        for id in 1..=self.object_only_count() {
+            if let Some(t) = self.sections[2].term(id) {
+                f(&t);
+            }
+        }
+    }
+
     /// A term token as the output shows it: a reference term expanded to the
     /// `xsd:base64Binary` literal it stands for; any other token unchanged.
     pub fn expand_blob(&self, t: String) -> String {
         match &self.blobs {
-            Some(b) if crate::blob::is_blob_token(&t) => b.expand(&t).unwrap_or(t),
+            Some(b) if crate::blob::is_ref_token(&t) => b.expand(&t).unwrap_or(t),
             _ => t,
         }
     }

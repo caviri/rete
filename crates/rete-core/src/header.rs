@@ -182,6 +182,10 @@ pub enum SectionKind {
 /// could not expand the reference terms, so a legacy write refuses it.
 pub const BLOB_DATA_05: SectionKind = SectionKind::Unknown(24);
 
+/// The seal section ([`crate::seal`]) in the same transient `0x05` image: the
+/// JSON the `0x08` writer stores as front kind 9. Never in a written `0x05` file.
+pub const SEAL_05: SectionKind = SectionKind::Unknown(25);
+
 impl SectionKind {
     fn to_u16(self) -> u16 {
         match self {

@@ -94,6 +94,7 @@ mod row;
 #[doc(hidden)]
 pub mod schema_pyramid;
 pub mod schema_section;
+pub mod seal;
 #[doc(hidden)]
 pub mod service;
 #[doc(hidden)]

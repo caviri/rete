@@ -127,9 +127,33 @@ pub const F_DERIVED: u8 = 0b10_0000;
 /// A reader that does not know the flag refuses the file by name, rather than
 /// answer with the reference terms.
 pub const F_BLOBS: u8 = 0b100_0000;
+/// Header flag (`0x08`): the root has a features unit ([`tag::FEATURES`]) naming
+/// what a reader must know to read the file ([`KNOWN_FEATURES`]). A reader
+/// refuses a file that lists a name it does not know, and says which. A reader
+/// that does not know the flag refuses the file by name too.
+pub const F_FEATURES: u8 = 0b1000_0000;
 /// Every header flag this build knows.
-pub const F_KNOWN: u8 =
-    F_NAMED | F_QUOTED | F_TEXT_NAMED | F_QUAD_GRAPH_MAJOR | F_CLUSTERED | F_DERIVED | F_BLOBS;
+pub const F_KNOWN: u8 = F_NAMED
+    | F_QUOTED
+    | F_TEXT_NAMED
+    | F_QUAD_GRAPH_MAJOR
+    | F_CLUSTERED
+    | F_DERIVED
+    | F_BLOBS
+    | F_FEATURES;
+/// The feature names this build can read ([`F_FEATURES`]).
+pub const KNOWN_FEATURES: [&str; 1] = [crate::seal::FEATURE];
+/// The most names a features root may list.
+pub const MAX_FEATURES: usize = 64;
+
+/// The features root payload: each name length-prefixed.
+pub fn encode_features(names: &[&str]) -> Vec<u8> {
+    let mut o = Vec::new();
+    for n in names {
+        put_lp(&mut o, n.as_bytes());
+    }
+    o
+}
 /// `ClusterOrder::si` of the quad index's SPOG (its quad slot).
 pub const QUAD_SPOG: usize = crate::quad7::FIRST_LAST_SLOT;
 /// The most classes a clustered permutation has a run for (the rest are run 0).
@@ -174,12 +198,15 @@ pub mod kind {
     pub const TEXT2_DATA: u8 = 23;
     /// `0x07`: card fields too big for the hot card (the last data section).
     pub const CARD_ANNEX: u8 = 22;
+    /// `0x08` (feature `seal-v1`): the seal section, one JSON object listing
+    /// the key slots ([`crate::seal`]).
+    pub const SEAL: u8 = 9;
     /// `0x08` (header flag `F_BLOBS`): the bytes of stored files
     /// ([`crate::blob`]), raw.
     pub const BLOB_DATA: u8 = 24;
 
     /// Every kind, in file order (front kinds, then data kinds).
-    pub const ORDER: [u8; 17] = [
+    pub const ORDER: [u8; 18] = [
         SCHEMA,
         DICT_LEAVES,
         INDEX_LEAVES,
@@ -188,6 +215,7 @@ pub mod kind {
         TEXT_LEAVES,
         TEXT2_LEAVES,
         LABEL_ROOT,
+        SEAL,
         DICT_DATA,
         INDEX_DATA,
         QUAD_DATA,
@@ -224,6 +252,7 @@ pub mod kind {
             LABEL_ROOT => "label-root",
             CARD_ANNEX => "card-annex",
             BLOB_DATA => "blob",
+            SEAL => "seal",
             _ => "unknown",
         }
     }
@@ -248,6 +277,8 @@ pub mod tag {
     pub const CLUSTER: u8 = 6;
     /// `0x08`: the derived IRI families of the subject-only dictionary section.
     pub const DERIVED: u8 = 7;
+    /// `0x08` ([`super::F_FEATURES`]): the features a reader must know.
+    pub const FEATURES: u8 = 9;
 }
 
 /// The parsed 128-byte header.
@@ -325,14 +356,20 @@ impl Header06 {
         if u16::from_le_bytes([b[6], b[7]]) as usize != HEADER_LEN {
             return Err(FileError::Container("0x06 header length is not 128"));
         }
-        if b[5] & !F_KNOWN != 0 {
-            return Err(FileError::Container(
-                "unsupported .rete feature: this Rete build does not know that header flag",
-            ));
-        }
+        // Every bit of the flags byte is known now, so no flag can be unknown here.
+        // What a later writer needs that no bit names goes in the features root
+        // ([`F_FEATURES`]), which a reader checks name by name
+        // ([`Root06::check_features`]). A reader before bit 7 existed (0.8.1) refused
+        // this byte by the check that stood here.
+        const _: () = assert!(F_KNOWN == 0xFF);
         if b[5] & F_DERIVED != 0 && b[4] < VERSION {
             return Err(FileError::Container(
                 "derived IRIs are a format 0x08 feature, this header says an older format",
+            ));
+        }
+        if b[5] & F_FEATURES != 0 && b[4] < VERSION {
+            return Err(FileError::Container(
+                "the features flag is a format 0x08 feature, this header says an older format",
             ));
         }
         let u32_at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
@@ -555,6 +592,55 @@ pub struct Root06 {
 }
 
 impl Root06 {
+    /// The feature names the root lists, in file order (empty without the unit).
+    pub fn features(&self) -> Result<Vec<String>, FileError> {
+        let Some(unit) = self.unit(tag::FEATURES) else {
+            return Ok(Vec::new());
+        };
+        let mut c = Cur::new(unit);
+        let mut out = Vec::new();
+        while !c.done() {
+            if out.len() >= MAX_FEATURES {
+                return Err(FileError::Container(
+                    "0x08 features root lists too many names",
+                ));
+            }
+            let name = std::str::from_utf8(c.lp()?)
+                .map_err(|_| FileError::Container("0x08 features root: a name is not UTF-8"))?;
+            out.push(name.to_string());
+        }
+        Ok(out)
+    }
+
+    /// Check the root against the header flag ([`F_FEATURES`]): the unit is
+    /// there when the flag is, and every name in it is one this build knows.
+    /// An unknown name is refused by name.
+    pub fn check_features(&self, flags: u8) -> Result<(), FileError> {
+        let names = self.features()?;
+        if flags & F_FEATURES == 0 {
+            if self.unit(tag::FEATURES).is_some() || self.section(kind::SEAL).is_some() {
+                return Err(FileError::Container(
+                    "0x08 features root without the features header flag",
+                ));
+            }
+            return Ok(());
+        }
+        if self.unit(tag::FEATURES).is_none() {
+            return Err(FileError::Container(
+                "0x08 features flag without a features root",
+            ));
+        }
+        if let Some(n) = names.iter().find(|n| !KNOWN_FEATURES.contains(&n.as_str())) {
+            return Err(FileError::Feature(n.clone()));
+        }
+        if names.iter().any(|n| n == crate::seal::FEATURE) != self.section(kind::SEAL).is_some() {
+            return Err(FileError::Container(
+                "0x08 seal-v1 feature and seal section disagree",
+            ));
+        }
+        Ok(())
+    }
+
     /// The section of `kind`, if present.
     pub fn section(&self, k: u8) -> Option<&Sec06> {
         self.sections.iter().find(|s| s.kind == k)

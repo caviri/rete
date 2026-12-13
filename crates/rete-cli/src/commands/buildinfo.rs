@@ -314,6 +314,11 @@ pub(crate) struct InputRecord {
     /// BLAKE3 (hex) of exactly those bytes, hashed as they streamed in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blake3: Option<String>,
+    /// Sealed builds write this instead of `blake3`: keyed BLAKE3 (hex) of the same
+    /// bytes, under a key derived from the seal key, so a guessed input cannot be
+    /// confirmed against the record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blake3_keyed: Option<String>,
 }
 
 /// A small file the build read whole (`--card-file`): its name and digest.
@@ -418,6 +423,14 @@ pub(crate) struct SpillRecord {
     pub scratch_peak_bytes: u64,
 }
 
+/// One key slot of a sealed build, as the record names it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SealSlotInfo {
+    pub slot: u8,
+    /// Key id: 16 hex characters.
+    pub kid: String,
+}
+
 /// The flags in force for this build. `command` names the CLI path taken.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct BuildParams {
@@ -441,6 +454,10 @@ pub(crate) struct BuildParams {
     /// wrote no blob section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blobs: Option<u64>,
+    /// `--seal-key`: the key slots the build sealed under, slot and key id, never a
+    /// key. Absent: nothing was sealed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seal: Vec<SealSlotInfo>,
     /// `--text-index-graphs`: `all` when the named graphs' literals are indexed
     /// too; absent for the default graph only (the pre-0.4.0 scope).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -781,6 +798,8 @@ pub(crate) struct InputTap {
     /// The digest of an input a resumed build did not read again (its first
     /// run's, from the checkpoint).
     pub fixed: std::rc::Rc<std::cell::RefCell<Option<String>>>,
+    /// The hasher is keyed (a sealed build): the digest goes in `blake3_keyed`.
+    pub keyed: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 impl InputTap {
@@ -792,21 +811,24 @@ impl InputTap {
             hasher: Default::default(),
             gzip: Default::default(),
             fixed: Default::default(),
+            keyed: Default::default(),
         }
     }
 
     fn record(&self) -> InputRecord {
+        let digest = self
+            .fixed
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| self.hasher.borrow().finalize().to_hex().to_string());
+        let keyed = self.keyed.get();
         InputRecord {
             name: self.name.clone(),
             format: self.format.into(),
             compression: self.gzip.get().then(|| "gzip".into()),
             bytes: Some(self.bytes.get()),
-            blake3: Some(
-                self.fixed
-                    .borrow()
-                    .clone()
-                    .unwrap_or_else(|| self.hasher.borrow().finalize().to_hex().to_string()),
-            ),
+            blake3: (!keyed).then(|| digest.clone()),
+            blake3_keyed: keyed.then_some(digest),
         }
     }
 }
@@ -904,6 +926,15 @@ fn current_rss_bytes() -> Option<u64> {
 
 impl Recorder {
     /// Start timing now. `inputs` pairs each input path with its format.
+    /// A sealed build: hash the inputs with the keyed BLAKE3 of the seal key, so
+    /// no unkeyed digest of an input is written. Call before any byte is read.
+    pub(crate) fn key_inputs(&self, key: &rete_core::seal::SealKey) {
+        for t in &self.taps {
+            *t.hasher.borrow_mut() = blake3::Hasher::new_keyed(&key.input_digest_key());
+            t.keyed.set(true);
+        }
+    }
+
     pub(crate) fn start(inputs: &[(&str, &'static str)]) -> Self {
         Recorder {
             collector: rete_core::build_trace::Collector::start_sampling_rss(),
@@ -2448,6 +2479,9 @@ pub(crate) fn format_build_info(info: &BuildInfo) -> String {
         }
         if let Some(h) = &i.blake3 {
             let _ = write!(line, ", blake3 {}…", short_hash(h));
+        }
+        if let Some(h) = &i.blake3_keyed {
+            let _ = write!(line, ", keyed blake3 {}…", short_hash(h));
         }
         let label = if n == 0 { "inputs" } else { "" };
         let sep = if n == 0 { ":" } else { " " };

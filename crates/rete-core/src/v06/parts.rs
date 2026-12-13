@@ -124,6 +124,9 @@ pub struct Parts {
     pub pyramid: Option<ByteRange>,
     /// Input range of the blob section ([`crate::blob`]): stored files, raw.
     pub blob: Option<ByteRange>,
+    /// The seal section (raw JSON, [`crate::seal`]): the key slots. Its
+    /// presence writes the `seal-v1` feature.
+    pub seal: Option<Vec<u8>>,
     /// Class clusters of the subject-leading permutations (`0x07`); empty when
     /// none is clustered. Each order's tiles are in run order.
     pub cluster: Vec<super::ClusterOrder>,
@@ -296,6 +299,15 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
             offset: s.offset,
             len: s.length,
         });
+    }
+    if let Some(s) = h.section(crate::header::SEAL_05) {
+        p.seal = Some(read(
+            r,
+            ByteRange {
+                offset: s.offset,
+                len: s.length,
+            },
+        )?);
     }
     if h.build_info_len > 0 {
         p.build = Some(read(
@@ -676,5 +688,13 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
     }
     p.pyramid = range(kind::PYRAMID)?;
     p.blob = range(kind::BLOB_DATA)?;
+    if range(kind::SEAL)?.is_some() {
+        let stored = whole(kind::SEAL)?;
+        p.seal = Some(decompress_bounded(
+            codec,
+            &stored,
+            section_bound(&root, kind::SEAL),
+        )?);
+    }
     Ok(p)
 }

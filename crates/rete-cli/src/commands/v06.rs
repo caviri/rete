@@ -306,6 +306,7 @@ fn convert_bounded(
             // Only a 0x08 source has a blob section, and that one is rewritten
             // by `rewrite_v06`, which keeps it.
             blobs: None,
+            seal: None,
         },
     )
     .map_err(|e| anyhow::anyhow!("converting {input}: {e}"))

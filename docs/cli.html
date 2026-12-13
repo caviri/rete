@@ -1008,6 +1008,19 @@ engine and the MCPB tools take the same option as <code>blobs</code>. See
 rete sparql photos.rete 'SELECT ?s (&lt;https://w3id.org/rete/fn#blobRef&gt;(?img) AS ?r)
   WHERE { ?s &lt;http://schema.org/image&gt; ?img }'
 </code></pre>
+<p><code>--seal-key FILE</code> (format <code>0x08</code>, off by default) encrypts every canonical
+<code>xsd:base64Binary</code> literal, whatever its size, into the blob section
+(<a href="SPEC.html#55-sealed-values-0x08-optional">SPEC.md §5.5</a>). FILE holds 32 raw bytes or
+64 hex characters; <code>rete keygen --seal</code> makes one. It implies the blob section
+(<code>--blobs=MIN</code> then applies to the values left unsealed), and both builds write the
+same bytes. A base64 value that is not canonical, or that sits inside a quoted triple,
+fails the build with the count and the first subject. The build record keeps the
+key id (<code>params.seal</code>) and a keyed digest of each input, never the key or a plain
+input hash. A Rete before 0.8.2 refuses such a file by name. Read it with <code>--key</code>
+(below); see <a href="sealed.html">Sealed values</a>.</p>
+<pre><code class="language-sh">rete keygen --seal &gt; photos.key
+rete build photos.nt -o photos.rete --seal-key photos.key
+</code></pre>
 <p><code>--named-graphs quad</code> (the default, and since format <code>0x06</code> the only layout)
 stores the named graphs of an N-Quads/TriG input in the <strong>quad index</strong>. The
 <code>0x05</code> alternative, <code>per-graph</code> (one permutation index per graph, the
@@ -1033,9 +1046,9 @@ container section-count error as above, on every query, export and remote open
 (<code>info</code>, <code>verify</code> and <code>card-url</code> still work). Keep <code>per-graph</code> for a file older
 engines must read.</p>
 <p>The flag exists on <code>build</code> only. The two commands that re-assemble an existing
-file do not re-decide how it was built: <a href="#rete-repyramid-file--o-outrete---type-predicate-iri---pyramid-algo-louvaintypes---text-index---label-index---card-"><code>repyramid</code></a>
+file do not re-decide how it was built: <a href="#rete-repyramid-file--o-outrete---type-predicate-iri---pyramid-algo-louvaintypes---text-index---label-index---card----key-file"><code>repyramid</code></a>
 <strong>preserves its input's set</strong> (and says so on stderr when that set is not the
-default six), and <a href="#rete-merge-inputs--o-outrete---memory-budget-mb-n---tmp-dir-dir---card----no-card-costs"><code>merge</code></a>
+default six), and <a href="#rete-merge-inputs--o-outrete---memory-budget-mb-n---tmp-dir-dir---card----no-card-costs---key-file"><code>merge</code></a>
 writes the <strong>union</strong> of its inputs' sets — one full shard is enough to keep the
 merge-join orders its queries relied on. To change a file's set, rebuild it from
 its RDF source.</p>
@@ -1285,9 +1298,9 @@ bash scripts/recard/recard.sh --source /work/old.rete --out /work/new.rete   # w
 </code></pre>
 <p>Measured on an OpenCitations Meta part (26.5 GB, 2,904,375,666 statements,
 978,932,751 terms): see <a href="dataset-cards.html#which-re-card-path">Maintaining a published card</a>.</p>
-<h3 id="rete-repyramid-file--o-outrete---type-predicate-iri---pyramid-algo-louvaintypes---text-index---label-index---card-"><code>rete repyramid &lt;file&gt; -o &lt;out.rete&gt; [--type-predicate &lt;IRI&gt;] [--pyramid-algo louvain|types] [--text-index] [--label-index] [--card …]</code></h3>
+<h3 id="rete-repyramid-file--o-outrete---type-predicate-iri---pyramid-algo-louvaintypes---text-index---label-index---card----key-file"><code>rete repyramid &lt;file&gt; -o &lt;out.rete&gt; [--type-predicate &lt;IRI&gt;] [--pyramid-algo louvain|types] [--text-index] [--label-index] [--card …] [--key FILE]</code></h3>
 <p>Rebuild a file's pyramid <strong>in place</strong>, reading the triples straight from the
-existing <code>.rete</code> — no <code>export | build</code> N-Quads round-trip. Use it to add a schema
+existing <code>.rete</code> — no <code>export | build</code> N-Quads round-trip. A sealed file needs <code>--key</code>: the values are read and sealed again under the same key. Use it to add a schema
 (or a <code>--text-index</code>, a <code>--label-index</code> / a Dataset Card) to a file built before
 those existed, or to re-derive the schema pyramid under a different <code>--type-predicate</code>
 or <code>--pyramid-algo</code> (same semantics as <code>rete build</code>). The card flags match
@@ -1319,6 +1332,11 @@ one), and writes the SCHEMA section and the community-only pyramid-meta <code>re
 writes. The named-graph layout is kept the same way: a quad-index input
 (<code>--named-graphs quad</code>) comes out as a quad-index file, and <code>merge</code> writes one
 when any of its inputs is one.</p>
+<h3 id="rete-keygen---seal"><code>rete keygen --seal</code></h3>
+<p>Print a new seal key: 32 random bytes from the operating system as 64 hex characters.
+Save it to a file and give that file to <code>rete build --seal-key</code> and, to read the
+values back, to <code>--key</code> on <code>sparql</code>, <code>query</code>, <code>export</code>, <code>verify</code>, <code>merge</code>,
+<code>repyramid</code>, <code>gql</code>, <code>cypher</code> and the <code>*-url</code> commands. A lost key cannot be recovered.</p>
 <h3 id="rete-convert-inrete--o-outrete---tmp-dir-dir---cluster-subjects-by-class---no-derive-iris---no-label-index---no-card-costs---memory-budget-mb-n"><code>rete convert &lt;in.rete&gt; -o &lt;out.rete&gt; [--tmp-dir dir] [--cluster-subjects-by-class] [--no-derive-iris] [--no-label-index] [--no-card-costs] [--memory-budget-mb N]</code></h3>
 <p>Turn a format <code>0x05</code>, <code>0x06</code> or <code>0x07</code> file into format <code>0x08</code>
 (<a href="SPEC.html#411-format-0x08-and-compatibility">SPEC §4.11</a>) without going back to the
@@ -1396,11 +1414,12 @@ again under the current directory-leaf policy, payload copied (about two seconds
 rete convert nanopubs.rete -o nanopubs-08.rete --memory-budget-mb 2800 --tmp-dir /scratch
 rete verify davidrumsey-08.rete
 </code></pre>
-<h3 id="rete-merge-inputs--o-outrete---memory-budget-mb-n---tmp-dir-dir---card----no-card-costs"><code>rete merge &lt;inputs…&gt; -o &lt;out.rete&gt; [--memory-budget-mb N] [--tmp-dir dir] [--card …] [--no-card-costs]</code></h3>
+<h3 id="rete-merge-inputs--o-outrete---memory-budget-mb-n---tmp-dir-dir---card----no-card-costs---key-file"><code>rete merge &lt;inputs…&gt; -o &lt;out.rete&gt; [--memory-budget-mb N] [--tmp-dir dir] [--card …] [--no-card-costs] [--key FILE]</code></h3>
 <p>Fold several <code>.rete</code> files into one without going back through text — the way to
 consolidate a sharded dataset when the original RDF is gone or expensive to
 re-emit. It reads the <strong>shards</strong> (dictionary-encoded and compressed, roughly a
 quarter of the RDF bytes), so it skips the conversion and the parse.</p>
+<p>Sealed inputs need their key (<code>--key</code>, one key for all of them): merge reads the values and seals the merged file again under it, with every <code>xsd:base64Binary</code> literal of every input.</p>
 <p><code>merge</code> writes format <code>0x06</code> directly, the way the memory-bounded build does: the
 spill plus one output on disk, no intermediate file. Its output is the direct
 build of the union of the inputs, byte for byte.</p>
@@ -1702,7 +1721,7 @@ says which.</p>
 <p>Before 0.4.0 the first line read <code>default-graph triples : 18869242</code>, which
 on this file is the whole dataset, 1.5 M provenance graphs included.</p>
 <p><span id="rete-verify-file"></span></p>
-<h3 id="rete-verify-file---section-name"><code>rete verify &lt;file&gt; [--section &lt;name&gt;]</code></h3>
+<h3 id="rete-verify-file---section-name---key-file"><code>rete verify &lt;file&gt; [--section &lt;name&gt;] [--key FILE]</code></h3>
 <p>Check the file's integrity. On a format <code>0x06</code> file: the header's bounds, the
 root and card digests, every section against its digest in the root, and the
 content hash recomputed from them; a failure names the section
@@ -1711,7 +1730,10 @@ content hash recomputed from them; a failure names the section
 <code>text</code>, <code>pyramid</code>, <code>schema</code>, or a directory (<code>dict-leaves</code>, <code>index-leaves</code>,
 <code>quad-leaves</code>, <code>label-leaves</code>, <code>text-leaves</code>). On a <code>0x05</code> file: recompute the
 blake3 content hash and compare to the header, and check the LABEL_INDEX /
-SCHEMA sections against their own digests (they are outside its content hash).
+SCHEMA sections against their own digests (they are outside its content hash).</p>
+<p>On a sealed file the digests cover the ciphertext. With <code>--key FILE</code> (repeatable)
+it also opens every sealed item of that key's slot, and fails naming the first
+that does not open.
 Exits non-zero on corruption/truncation. Sections are streamed in 8 MiB reads,
 so verifying a 49 GB file needs megabytes, not 49 GB.</p>
 <h3 id="rete-search-file-prefix---contains-word---contains-prefix-p---limit-n---json"><code>rete search &lt;file&gt; [&lt;prefix&gt;] [--contains &lt;word&gt;…] [--contains-prefix P] [--limit N] [--json]</code></h3>
@@ -1776,8 +1798,11 @@ section directory rather than read out of the card — see
 <code>rete info</code> shows the same catalog beneath the header when a card is present.</p>
 <h3 id="rete-graphs-file"><code>rete graphs &lt;file&gt;</code></h3>
 <p>List the named-graph IRIs in a dataset (the default graph is unnamed).</p>
-<h3 id="rete-export-file---format-nqttltrigjsonldhdt---graph-g---subject-s---predicate-p---object-o---sanitize-iris---no-prefixes---quoted-triple-syntax-rdf12rdf-star---compress-nonezstdgzip---compress-level-n---in-memory"><code>rete export &lt;file&gt; [--format nq|ttl|trig|jsonld|hdt] [--graph G] [--subject S] [--predicate P] [--object O] [--sanitize-iris] [--no-prefixes] [--quoted-triple-syntax rdf12|rdf-star] [--compress none|zstd|gzip] [--compress-level N] [--in-memory]</code></h3>
+<h3 id="rete-export-file---format-nqttltrigjsonldhdt---graph-g---subject-s---predicate-p---object-o---sanitize-iris---no-prefixes---quoted-triple-syntax-rdf12rdf-star---compress-nonezstdgzip---compress-level-n---in-memory---key-file---allow-sealed"><code>rete export &lt;file&gt; [--format nq|ttl|trig|jsonld|hdt] [--graph G] [--subject S] [--predicate P] [--object O] [--sanitize-iris] [--no-prefixes] [--quoted-triple-syntax rdf12|rdf-star] [--compress none|zstd|gzip] [--compress-level N] [--in-memory] [--key FILE] [--allow-sealed]</code></h3>
 <p>Serialize the dataset, or a slice of it.</p>
+<p>A sealed file (<code>rete build --seal-key</code>) needs <code>--key FILE</code> (repeatable) to write its
+values as the original literals. Without a key the export fails, naming the key
+id; <code>--allow-sealed</code> writes the <code>rete:sealed</code> literals instead.</p>
 <p>Two formats keep every graph and are lossless round-trips:</p>
 <ul>
 <li><code>nq</code> (the default) — N-Quads, one statement per line.</li>

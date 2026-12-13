@@ -445,6 +445,7 @@ pub enum Builtin {
     BlobSize,
     BlobType,
     BlobRef,
+    IsSealed,
     // RDF-star / SPARQL-star: construct + inspect quoted triples (`<<s p o>>`).
     /// `TRIPLE(s, p, o)` → the quoted triple term.
     TripleTerm,
@@ -614,7 +615,7 @@ fn expand_blobs(
     let dict = rete.dictionary();
     if dict.blobs().is_some() {
         for t in &mut ts {
-            if crate::blob::is_blob_token(&t.2) {
+            if crate::blob::is_ref_token(&t.2) {
                 t.2 = dict.expand_blob(std::mem::take(&mut t.2));
             }
         }

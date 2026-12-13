@@ -85,3 +85,6 @@ than return wrong answers. Build without `--blobs` for a file 0.8.0 must read.
 
 `rete merge` writes stored files back inline and says so; `rete repyramid`
 keeps the section.
+
+To keep the files from anyone without a key, [seal them](sealed.md): the same
+section, encrypted.

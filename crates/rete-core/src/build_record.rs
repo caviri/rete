@@ -56,6 +56,9 @@ pub struct Options {
     /// The blob section's threshold in decoded bytes (`blobs=MIN`), when the
     /// build wrote one; the CLI records `--blobs[=MIN]` under the same key.
     pub blobs: Option<u64>,
+    /// The key slots a sealing build used (`params.seal`): slot numbers and key
+    /// ids, never a key. Empty: nothing was sealed.
+    pub seal: Vec<crate::seal::Slot>,
 }
 
 /// One thing the build read.
@@ -69,6 +72,9 @@ pub struct Input {
     pub bytes: Option<u64>,
     /// BLAKE3 (hex) of exactly those bytes.
     pub blake3: Option<String>,
+    /// A sealed build's digest: keyed BLAKE3 under a key derived from the seal
+    /// key ([`crate::seal::SealKey::input_digest_key`]), in place of `blake3`.
+    pub blake3_keyed: Option<String>,
 }
 
 impl Input {
@@ -79,6 +85,28 @@ impl Input {
             format: format.to_string(),
             bytes: Some(data.len() as u64),
             blake3: Some(blake3::hash(data).to_hex().to_string()),
+            blake3_keyed: None,
+        }
+    }
+
+    /// [`from_bytes`](Self::from_bytes) for a sealed build: only the keyed digest
+    /// is kept, so a guessed input cannot be confirmed against the record.
+    pub fn from_bytes_sealed(
+        name: &str,
+        format: &str,
+        data: &[u8],
+        key: &crate::seal::SealKey,
+    ) -> Self {
+        Input {
+            name: name.to_string(),
+            format: format.to_string(),
+            bytes: Some(data.len() as u64),
+            blake3: None,
+            blake3_keyed: Some(
+                blake3::keyed_hash(&key.input_digest_key(), data)
+                    .to_hex()
+                    .to_string(),
+            ),
         }
     }
 }
@@ -230,6 +258,15 @@ pub fn to_json(r: &Record, stats: Option<&BuildStats>) -> Vec<u8> {
     if let Some(min) = r.options.blobs {
         p.insert("blobs".into(), json!(min));
     }
+    if !r.options.seal.is_empty() {
+        let slots: Vec<_> = r
+            .options
+            .seal
+            .iter()
+            .map(|s| json!({"slot": s.slot, "kid": s.kid}))
+            .collect();
+        p.insert("seal".into(), json!(slots));
+    }
     p.insert(
         "codec".into(),
         json!(if crate::file::writer_codec() == crate::CODEC_ZSTD {
@@ -271,6 +308,9 @@ pub fn to_json(r: &Record, stats: Option<&BuildStats>) -> Vec<u8> {
                 }
                 if let Some(h) = &i.blake3 {
                     m.insert("blake3".into(), json!(h));
+                }
+                if let Some(h) = &i.blake3_keyed {
+                    m.insert("blake3_keyed".into(), json!(h));
                 }
                 Value::Object(m)
             })
@@ -319,7 +359,7 @@ pub fn finish_in_ram_with(
             .is_ok_and(|h| h.section(crate::header::BLOB_DATA_05).is_some())
         {
             return Err(FileError::Container(
-                "the blob section (--blobs) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it",
+                "the blob section (--blobs, --seal-key) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it",
             ));
         }
         return match record {

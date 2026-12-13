@@ -275,6 +275,8 @@ pub(crate) struct ExportOptions<'a> {
     /// Which surface the text writers spell a quoted triple in:
     /// `rdf12` (default) or `rdf-star`. See [`QuotedTripleSyntax`].
     pub quoted_triple_syntax: &'a str,
+    /// Write sealed values as their `rete:sealed` literals when no key opens them.
+    pub allow_sealed: bool,
 }
 
 /// `rete export <file> --format <fmt>`: write the graph — or a filtered slice of
@@ -299,6 +301,7 @@ pub(crate) fn export(
         in_memory,
         memory_budget_mb,
         quoted_triple_syntax,
+        allow_sealed,
     } = opts;
     // Validate the codec and level BEFORE opening the file, so a typo costs a
     // moment rather than an hour of scanning followed by a usage error.
@@ -352,6 +355,19 @@ pub(crate) fn export(
     } else {
         open_local_ranged(file, budget)?
     };
+    // A dump that wrote the sealed terms would look complete and hold no values.
+    if !allow_sealed {
+        let store = rete.dictionary().blobs();
+        for sl in rete.seal_slots() {
+            if store.is_none_or(|b| b.key_for_slot(sl.slot).is_none()) {
+                anyhow::bail!(
+                    "export: {file} holds sealed values (slot {}, key id {}): give the key with --key FILE, or --allow-sealed to write them as rete:sealed literals",
+                    sl.slot,
+                    sl.kid
+                );
+            }
+        }
+    }
     let (s, p, o) = filter.terms();
     // One report for the whole dump, so the summary is a single total across
     // every graph slot. `None` when the flag is off: the terms then take the

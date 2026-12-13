@@ -40,6 +40,13 @@ name (`unsupported .rete format 0x08; this Rete build reads 0x05..=0x07`).
   ([SPEC §5.4](SPEC.md#54-stored-files-0x08-optional)) and sets header flag bit6. Readers
   before 0.8.1 refuse such a file rather than return wrong answers; a file built without
   `--blobs` is read by 0.8.0 as before. See [Files in a .rete](stored-files.md#compatibility).
+- **Sealed values are opt-in and refused by name before 0.8.2.** `rete build --seal-key`
+  ([SPEC §5.5](SPEC.md#55-sealed-values-0x08-optional)) sets header flag bit7, the last
+  free flag bit, and lists the required feature `seal-v1` in the root. Readers before
+  this one refuse such a file by the unknown flag. A reader that knows the flag and not a
+  feature name refuses the file and names the feature, so later features need no new
+  bit. A file built without `--seal-key` is read as before. See
+  [Sealed values](sealed.md#compatibility).
 - **No backward compatibility** is promised before 1.0.0; the catalog is converted in
   step with the readers, and the `0x06` and `0x07` readers go once it is.
 - **Publish after the readers**, as for `0x06` and `0x07`: a catalog file is converted

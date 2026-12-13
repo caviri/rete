@@ -719,7 +719,7 @@ and the small unit roots.</p>
 <table><thead><tr><th>Offset</th><th>Size</th><th>Field</th></tr></thead><tbody>
 <tr><td>0</td><td>4</td><td>magic <code>RETE</code></td></tr>
 <tr><td>4</td><td>1</td><td>format version: <code>0x07</code> (written), or <code>0x06</code> (read, §4.10)</td></tr>
-<tr><td>5</td><td>1</td><td>flags: bit0 named graphs (in the quad index, §6.5); bit1 RDF-star quoted triples; bit2 the text index also covers the named graphs' literals (§6.3); bit3 quad tiles are clustered graph-major (§4.5); bit4 <code>0x07</code>: the subject-leading permutations and the quad index's SPOG are clustered by class (§6.6); bit5 <code>0x08</code>: the subject-only dictionary section has chunks with no stored body, derived from the index (§5.3); bit6 <code>0x08</code>: a blob section (kind 24) holds stored files, and reference terms point into it (§5.4)</td></tr>
+<tr><td>5</td><td>1</td><td>flags: bit0 named graphs (in the quad index, §6.5); bit1 RDF-star quoted triples; bit2 the text index also covers the named graphs' literals (§6.3); bit3 quad tiles are clustered graph-major (§4.5); bit4 <code>0x07</code>: the subject-leading permutations and the quad index's SPOG are clustered by class (§6.6); bit5 <code>0x08</code>: the subject-only dictionary section has chunks with no stored body, derived from the index (§5.3); bit6 <code>0x08</code>: a blob section (kind 24) holds stored files, and reference terms point into it (§5.4); bit7 <code>0x08</code>: the root lists the features a reader must know, by name (tag 9, §5.5)</td></tr>
 <tr><td>6</td><td>2</td><td>header length (128)</td></tr>
 <tr><td>8</td><td>16</td><td>content hash (§4.7) — also an ETag-like id</td></tr>
 <tr><td>24</td><td>8</td><td>file length (a client needs no <code>Content-Range</code> and no <code>HEAD</code>)</td></tr>
@@ -785,6 +785,7 @@ order:</p>
 <tr><td>6</td><td><code>text-leaves</code></td><td>front</td><td>the text index's token table, in leaves</td></tr>
 <tr><td>8</td><td><code>text2-leaves</code></td><td>front</td><td><code>0x08</code>: the token table of the postings text index (§6.3.1), in leaves</td></tr>
 <tr><td>7</td><td><code>label-root</code></td><td>front</td><td><code>0x07</code>: the label index's root node (§6.4), stored as the label index encodes it (already compressed), after every other front section; read only when a label search runs</td></tr>
+<tr><td>9</td><td><code>seal</code></td><td>front</td><td><code>0x08</code>: the key slots of a sealed file (§5.5), the internal codec over one JSON object</td></tr>
 <tr><td>16</td><td><code>dict</code></td><td>data</td><td>dictionary chunks: predicates, shared, subject-only, object-only</td></tr>
 <tr><td>17</td><td><code>index</code></td><td>data</td><td>permutation tiles: SPO, POS, OSP, SOP, PSO, OPS (those the mask stores)</td></tr>
 <tr><td>18</td><td><code>quad</code></td><td>data</td><td>quad tiles (§4.5)</td></tr>
@@ -800,7 +801,7 @@ except that a <code>0x06</code> file has no kind 7 and no kind 22: a reader refu
 that does.</p>
 <p>The <strong>unit roots</strong> are the first level of every two-level directory, plus the
 small fixed facts that would otherwise cost a read. Tags: <code>1</code> dictionary, <code>2</code>
-index, <code>3</code> quad index, <code>4</code> label index, <code>5</code> text index, <code>6</code> class clusters (<code>0x07</code>, only when header flag bit4 is set), <code>7</code> derived IRI families (<code>0x08</code>, only when header flag bit5 is set), <code>8</code> postings text index (<code>0x08</code>, presence bit6). All integers are
+index, <code>3</code> quad index, <code>4</code> label index, <code>5</code> text index, <code>6</code> class clusters (<code>0x07</code>, only when header flag bit4 is set), <code>7</code> derived IRI families (<code>0x08</code>, only when header flag bit5 is set), <code>8</code> postings text index (<code>0x08</code>, presence bit6), <code>9</code> required features (<code>0x08</code>, only when header flag bit7 is set). All integers are
 unsigned LEB128 varints, byte strings are length-prefixed.</p>
 <ul>
 <li><strong>Dictionary</strong> (always four sections, in the order shared, subject-only,
@@ -821,6 +822,7 @@ permutation; <code>6</code>, the quad order number of SPOG), the number of class
 of each of the <em>k</em> + 1 runs, run 0 first (§6.6). The runs partition the
 order's tiles, in order; no leaf of the index unit root (or, for SPOG, of the
 quad unit root) spans two runs.</li>
+<li><strong>Required features</strong> (<code>0x08</code>, flag bit7): a sequence of length-prefixed UTF-8 names, at most 64. A reader that does not know a name refuses the file and says which (<code>unsupported .rete feature "name"</code>). The one name today is <code>seal-v1</code> (§5.5); the flag and the unit stand or fall together, and <code>seal-v1</code> goes with a <code>seal</code> section. Later features (whole-file keys, sealed literals) add names, not header bits: bit7 is the last free flag bit, spent once as a gateway.</li>
 <li><strong>Derived IRI families</strong> (<code>0x08</code>, flag bit5): the number of families, and per family:
 the number of holes <em>n</em>, the first literal piece, then per hole its predicate
 IRI, its object-IRI prefix and the literal piece after it, then the number of
@@ -1280,6 +1282,11 @@ themselves (§5.3; <code>--no-derive-iris</code> turns that off).</p>
 <p><strong>Stored files</strong> (§5.4) are optional too, and work the same way: header flag
 bit6 and section kind 24. A <code>0x08</code> reader that does not know the flag (0.8.0)
 refuses the header by name rather than answer with reference terms.</p>
+<p><strong>Sealed values</strong> (§5.5) add header flag bit7, the features unit (root tag 9) and
+section kind 9. A reader before them (0.8.1 and earlier) refuses the header by
+name, because it does not know bit7; one that knows the flag refuses a feature
+name it does not know, by name. Every bit of the flags byte is now defined, so
+no flag can be unknown to a reader of this generation.</p>
 <hr />
 <h2 id="5-dictionary">5. Dictionary</h2>
 <img class="img-sq" src="img/dictionary-roles.svg" alt="The dictionary is four front-coded sections. Terms used as both subject and object are shared and take IDs 1 to S, and the same ID means the same term in either position; subject-only and object-only terms continue at S+1 inside their own space; predicates get an independent ID space that starts again at 1. So a term's ID range alone tells you its role, with no second lookup. Every section is sorted, deduped and front-coded against the previous term, with a restart point every 16 terms giving O(log n) term-to-ID lookup, and is chunked at about 64 KiB so resolving one term faults in one chunk instead of the whole section.">
@@ -1535,8 +1542,8 @@ literal reads back byte for byte; anything else stays inline. The bytes are not
 compressed again: a file worth storing is compressed already.</p>
 <p>A reference term is never an answer. A reader expands it to the
 <code>xsd:base64Binary</code> literal it stands for at the output boundary, so answers,
-<code>export</code>, <code>STR</code> and <code>DATATYPE</code> are those of the input, and a filter never sees
-the reference spelling. Three functions read the stored file without copying it
+<code>export</code>, <code>STR</code> and <code>DATATYPE</code> are those of the input; other filter functions
+see the reference spelling. Three functions read the stored file without copying it
 into the answer:</p>
 <table><thead><tr><th>Function</th><th>Result</th></tr></thead><tbody>
 <tr><td><code>&lt;https://w3id.org/rete/fn#blobSize&gt;(?d)</code></td><td>the decoded size, <code>xsd:integer</code></td></tr>
@@ -1553,6 +1560,103 @@ section, at the threshold in the build record. <code>rete merge</code> reads sto
 back as their literals and writes them inline. The build record and the resume
 fingerprint keep the threshold, and the legacy <code>0x05</code> writer
 (<code>RETE_WRITE_FORMAT=5</code>) refuses <code>--blobs</code>.</p>
+<h3 id="55-sealed-values-0x08-optional">5.5 Sealed values (<code>0x08</code>, optional)</h3>
+<p><code>rete build --seal-key FILE</code> encrypts every canonical <code>xsd:base64Binary</code> literal,
+whatever its size, with AES-256-GCM under a 32-byte key, and keeps the result in
+the blob section (§5.4). It implies that section: <code>--blobs=MIN</code> then applies
+only to the values sealing leaves alone. The rest of the graph (IRIs, other
+literals, the structure, the card, the indexes) stays in clear; the build says so
+and never hides it. A value that is not canonical base64 (line breaks, missing
+padding, stray bits) or that sits inside a quoted triple cannot be sealed, and
+the build fails with the count and the first subject rather than leave it in
+clear.</p>
+<p>A sealed file sets header flag bit7 and lists the feature <code>seal-v1</code> in the root's
+features unit (tag 9, §4.2). A reader that does not know the flag refuses the
+header by name; one that knows the flag and not the name refuses the file and
+says which name. The seal section (kind 9, internal codec over one JSON object)
+lists the key slots:</p>
+<pre><code class="language-json">{"scheme": "rete-seal-v1", "aead": "AES-256-GCM", "kdf": "HKDF-SHA256",
+ "segment": 65536, "slots": [{"slot": 0, "kid": "&lt;16 hex&gt;"}]}
+</code></pre>
+<p>A slot is one key; a build writes slot 0. The <strong>key id</strong> is
+<code>HKDF-SHA256(ikm K, salt "rete/seal/v1", info "kid")[0..8]</code> in hex: it tells a
+wrong key from a damaged file and reveals nothing of <code>K</code>.</p>
+<p><strong>An item</strong> is one sealed value in the blob section:</p>
+<table><thead><tr><th>Offset</th><th>Size</th><th>Field</th></tr></thead><tbody>
+<tr><td>0</td><td>4</td><td>magic <code>RSL1</code></td></tr>
+<tr><td>4</td><td>1</td><td>version <code>1</code></td></tr>
+<tr><td>5</td><td>1</td><td>flags <code>0</code></td></tr>
+<tr><td>6</td><td>1</td><td>log2 of the segment size: <code>16</code></td></tr>
+<tr><td>7</td><td>1</td><td>slot</td></tr>
+<tr><td>8</td><td>8</td><td>plaintext length, <code>u64</code> LE</td></tr>
+<tr><td>16</td><td>16</td><td>item salt</td></tr>
+<tr><td>32</td><td>…</td><td>segments, <code>n = max(1, ceil(length / 65,536))</code>: each up to 65,536 bytes of ciphertext, then a 16-byte tag</td></tr>
+</tbody></table>
+<p>Its stored length is <code>32 + length + 16·n</code>. With <code>K</code> the key and <code>rel</code> the item's
+offset in the blob section:</p>
+<ul>
+<li><strong>Item salt</strong>: <code>BLAKE3-keyed(K_salt, plaintext)[0..16]</code>, with
+<code>K_salt = HKDF-SHA256(K, salt "rete/seal/v1", info "item-salt")</code> (32 bytes).
+The same plaintext under the same key gives the same item, so a build is
+reproducible, the two builds write the same bytes, and equal files are stored once.</li>
+<li><strong>Item key</strong>: <code>HKDF-SHA256(ikm K, salt item salt, info "rete/seal/v1 item" || slot u8 || rel u64 LE)</code>,
+32 bytes. It is unique per content and per position; moving an item, or swapping
+two, makes it fail to open. A key server can hand out one item's key without <code>K</code>.</li>
+<li><strong>Segment <code>i</code></strong>: AES-256-GCM under the item key. Nonce: <code>i</code> as 11 bytes
+big-endian, then one byte that is <code>1</code> for the last segment and <code>0</code> for the
+others, so a truncated item fails. Associated data: the 32 header bytes then
+<code>rel</code> as <code>u64</code> LE. Plaintext byte <code>p</code> is in segment <code>p &gt;&gt; 16</code>, stored at
+<code>rel + 32 + (p &gt;&gt; 16)·65,552</code>.</li>
+</ul>
+<p>The reference term in the dictionary is</p>
+<pre><code>"&lt;slot&gt;:&lt;rel&gt;:&lt;len&gt;:&lt;mime&gt;"^^&lt;https://w3id.org/rete/ns#sealed&gt;
+</code></pre>
+<p>It has no hash of the content: a BLAKE3 of the plaintext would let anyone holding
+a candidate file confirm it. What it shows is the length and the type sniffed
+from the plaintext (the length shows in the ciphertext anyway). Header flags
+<code>F_BLOBS</code> and <code>F_FEATURES</code> are both set.</p>
+<p><strong>What stays visible</strong> to someone without the key: the graph, the number of
+sealed values and their sizes and types, which subjects and predicates carry them,
+and whether two values are equal (they are one item). Nothing of a value's bytes
+reaches the output file, the spill of a bounded build, the resume index, the
+card, the statistics, the pyramid or the text and label indexes, which see only
+reference terms. The build record names the key slots (<code>params.seal</code>), never a
+key, and keys each input's digest: <code>inputs[].blake3_keyed</code> is
+<code>BLAKE3-keyed(HKDF-SHA256(K, salt "rete/seal/v1", info "input-digest"), input)</code>,
+and a sealed build never writes the plain <code>blake3</code> of an input, which would let
+anyone with a guessed input confirm it. The resume journal's statement digest is
+keyed the same way.</p>
+<p><strong>Reading.</strong></p>
+<ul>
+<li>Keys are given per graph (<code>--key FILE</code>, repeatable; the <code>keys</code> option of the
+libraries), each matched to a slot by key id. A key that matches no slot is an
+error naming its id.</li>
+<li>Without a key a sealed value is the literal above, datatype
+<code>https://w3id.org/rete/ns#sealed</code>, in answers, <code>STR</code> and <code>DATATYPE</code>.
+<code>&lt;https://w3id.org/rete/fn#blobSize&gt;</code> gives the length, <code>blobType</code> the type and
+<code>blobRef</code> <code>off=&lt;absolute offset&gt;&amp;len=&lt;stored length&gt;&amp;type=&lt;mime&gt;&amp;seal=rsl1&amp;slot=&lt;n&gt;&amp;rel=&lt;rel&gt;</code>,
+the range a page reads and opens with WebCrypto without the engine.
+<code>&lt;https://w3id.org/rete/fn#isSealed&gt;(?x)</code> is a boolean.</li>
+<li>With the key the output boundary decrypts: answers, <code>export</code>, <code>STR</code> and
+<code>DATATYPE</code> give the original <code>xsd:base64Binary</code> literal, as for a stored file.
+Filter functions other than <code>STR</code> and <code>DATATYPE</code> see the reference term, as they
+do for a stored file; <code>isSealed</code> is still true. Sealing the literals of chosen
+predicates, with filters and ordering that decrypt as they go, needs a
+decrypting evaluator and is future work.</li>
+<li>A sealed item that fails to open (a wrong key, a damaged byte) is an error that
+names the item, never garbage: the CLI exits non-zero after the answer, and the
+libraries throw or raise from the call that read it.</li>
+<li><code>rete export</code> of a sealed file fails by name unless a key opens it or
+<code>--allow-sealed</code> writes the sealed literals. <code>rete verify --key</code> opens every
+item of the keyed slot; without a key it checks the digests, which cover the
+ciphertext. <code>rete merge</code> and <code>rete repyramid</code> rebuild from the values, so they
+need the key (one per file) and seal the result under it. <code>rete recard</code> and
+<code>rete convert</code> copy the sections, the seal section with them. The legacy <code>0x05</code>
+writer refuses <code>--seal-key</code>.</li>
+</ul>
+<p>The key is 32 random bytes (<code>rete keygen --seal</code>), kept in a file as 64 hex
+characters or raw. A lost key cannot be recovered. The whole-file encryption and
+per-predicate sealing later reuse this construction without a format change.</p>
 <hr />
 <h2 id="6-triples--quads">6. Triples / quads</h2>
 <img class="img-sq" src="img/index-permutations.svg" alt="Three of the six permutation indexes answer every SPARQL triple pattern: SPO serves the four patterns with a bound subject or nothing bound, POS the two with a bound predicate and unbound subject, OSP the two with a bound object and unbound subject and predicate. The other three — SOP, PSO, OPS — route nothing; their only job is to hand a merge join a stream already sorted on the join column. Measured on tree-city-inventory.rete built without a pyramid, the three routing indexes are 7.52 MB and the three optional ones 9.82 MB, so building with rete build --permutations 3 drops 50.5 percent of that file — and 36.8 percent of a literal-heavy one such as davidrumsey.">

@@ -77,6 +77,7 @@ impl V06File {
             return Err(FileError::Container("0x06 root digest mismatch"));
         }
         let root = Root06::decode(&root_bytes, h.internal_codec)?;
+        root.check_features(h.flags)?;
         for s in &root.sections {
             if h.version == VERSION_06 && kind::is_v07_only(s.kind) {
                 return Err(FileError::Container(
@@ -191,6 +192,17 @@ impl V06File {
     pub fn pyramid_bytes(&self) -> Option<Vec<u8>> {
         let r = self.section(kind::PYRAMID)?;
         self.reader.read_at(r.offset, r.len).ok()
+    }
+
+    /// The key slots of a sealed file ([`crate::seal`]), from its seal section.
+    pub fn seal_slots(&self) -> Result<Vec<crate::seal::Slot>, FileError> {
+        let r = self
+            .section(kind::SEAL)
+            .ok_or(FileError::Container("0x08 file has no seal section"))?;
+        let stored = self.reader.read_at(r.offset, r.len)?;
+        check_digest(&self.root, kind::SEAL, &stored)?;
+        let raw = decompress_bounded(self.h.internal_codec, &stored, self.bound(kind::SEAL))?;
+        crate::seal::parse_section(&raw).map_err(FileError::Container)
     }
 
     /// The derived IRI families the root lists (SPEC.md section 5.3), checked
@@ -704,6 +716,7 @@ pub fn read_front<R: RangeReader + ?Sized>(r: &R) -> Result<(Header06, Root06), 
         return Err(FileError::Container("0x06 root digest mismatch"));
     }
     let root = Root06::decode(&root_bytes, h.internal_codec)?;
+    root.check_features(h.flags)?;
     Ok((h, root))
 }
 

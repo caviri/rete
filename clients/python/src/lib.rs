@@ -192,10 +192,24 @@ fn runtime_err<E: std::fmt::Display>(e: E) -> PyErr {
     PyRuntimeError::new_err(e.to_string())
 }
 
+/// Give a graph its seal keys (64 hex characters each), matched by key id to
+/// the slots of the file. They belong to this graph alone.
+fn attach_keys(rete: &Rete, keys: Option<Vec<String>>) -> PyResult<()> {
+    let keys = keys
+        .unwrap_or_default()
+        .iter()
+        .map(|k| parse_seal_key(k))
+        .collect::<PyResult<Vec<_>>>()?;
+    if keys.is_empty() {
+        return Ok(());
+    }
+    rete.set_seal_keys(&keys).map_err(runtime_err)
+}
+
 /// Open a reader lazily: header + dictionary/index directories now, tile
 /// payloads faulted in per query — the same path the playground's remote mode
 /// uses, so a selective query over a multi-GB file fetches only KBs.
-fn open_lazy(reader: AnyReader) -> PyResult<Graph> {
+fn open_lazy(reader: AnyReader, keys: Option<Vec<String>>) -> PyResult<Graph> {
     let file_len = reader.len();
     let counting = Arc::new(CountingReader::new(reader));
     let cached = Arc::new(BlockCacheReader::new(
@@ -204,6 +218,7 @@ fn open_lazy(reader: AnyReader) -> PyResult<Graph> {
     ));
     #[allow(unused_mut)]
     let mut rete = Rete::open_ranged_lazy(cached).map_err(runtime_err)?;
+    attach_keys(&rete, keys)?;
     let services = attach_services(&mut rete);
     Ok(Graph {
         rete: Arc::new(rete),
@@ -230,6 +245,10 @@ impl Graph {
     /// Turn a partial lazy fetch into a hard error: results computed over
     /// silently-incomplete data must never reach the caller.
     fn incomplete_guard(&self) -> PyResult<()> {
+        // A sealed item that did not open is an error that names it.
+        if let Some(e) = self.rete.dictionary().blobs().and_then(|b| b.take_error()) {
+            return Err(PyRuntimeError::new_err(e));
+        }
         if self.rete.index_incomplete() {
             return Err(PyRuntimeError::new_err(
                 "a range fetch failed mid-query; refusing to return incomplete results — retry",
@@ -724,10 +743,11 @@ impl Graph {
 
 /// Open a local `.rete` file lazily (positional reads; no whole-file load).
 #[pyfunction]
-fn open_path(py: Python<'_>, path: String) -> PyResult<Graph> {
+#[pyo3(signature = (path, keys=None))]
+fn open_path(py: Python<'_>, path: String, keys: Option<Vec<String>>) -> PyResult<Graph> {
     py.detach(|| {
         let reader = LocalRangeReader::open(&path).map_err(runtime_err)?;
-        open_lazy(AnyReader::Local(reader))
+        open_lazy(AnyReader::Local(reader), keys)
     })
 }
 
@@ -737,11 +757,12 @@ fn open_path(py: Python<'_>, path: String) -> PyResult<Graph> {
 /// build's `open()` routes URLs through the sync-XHR Python reader instead.
 #[cfg(not(target_os = "emscripten"))]
 #[pyfunction]
-#[pyo3(signature = (url, headers=None))]
+#[pyo3(signature = (url, headers=None, keys=None))]
 fn open_url(
     py: Python<'_>,
     url: String,
     headers: Option<std::collections::HashMap<String, String>>,
+    keys: Option<Vec<String>>,
 ) -> PyResult<Graph> {
     let headers: Vec<(String, String)> =
         headers.map(|h| h.into_iter().collect()).unwrap_or_default();
@@ -749,16 +770,18 @@ fn open_url(
         let policy = rete_core::http::FetchPolicy::from_env();
         let reader =
             HttpRangeReader::open_with_headers(&url, headers, policy).map_err(runtime_err)?;
-        open_lazy(AnyReader::Http(reader))
+        open_lazy(AnyReader::Http(reader), keys)
     })
 }
 
 /// Open a `.rete` image held in memory (eager: sections decode now).
 #[pyfunction]
-fn open_bytes(py: Python<'_>, data: Vec<u8>) -> PyResult<Graph> {
+#[pyo3(signature = (data, keys=None))]
+fn open_bytes(py: Python<'_>, data: Vec<u8>, keys: Option<Vec<String>>) -> PyResult<Graph> {
     py.detach(|| {
         #[allow(unused_mut)]
         let mut rete = Rete::open(&data).map_err(runtime_err)?;
+        attach_keys(&rete, keys)?;
         let services = attach_services(&mut rete);
         Ok(Graph {
             rete: Arc::new(rete),
@@ -773,9 +796,10 @@ fn open_bytes(py: Python<'_>, data: Vec<u8>) -> PyResult<Graph> {
 /// length (`len()` method or `__len__`). Backed by fsspec, this reaches any
 /// authenticated store (S3, GCS, Azure) with zero code here.
 #[pyfunction]
-fn open_reader(py: Python<'_>, obj: Py<PyAny>) -> PyResult<Graph> {
+#[pyo3(signature = (obj, keys=None))]
+fn open_reader(py: Python<'_>, obj: Py<PyAny>, keys: Option<Vec<String>>) -> PyResult<Graph> {
     let reader = PyRangeReader::new(py, obj)?;
-    py.detach(|| open_lazy(AnyReader::Py(reader)))
+    py.detach(|| open_lazy(AnyReader::Py(reader), keys))
 }
 
 /// The `quoted_triple_syntax` argument: `"rdf12"` (or `""`, the default) or
@@ -898,6 +922,7 @@ fn finish_build(
     read: u64,
     run: Option<serde_json::Value>,
     blobs: Option<usize>,
+    seal: Option<&rete_core::seal::SealKey>,
 ) -> PyResult<Vec<u8>> {
     use rete_core::build_record as br;
     let record = br::to_json(
@@ -915,11 +940,22 @@ fn finish_build(
                 text_index,
                 pyramid_algo: pyramid_algo.map(str::to_string),
                 blobs: blobs.map(|n| n as u64),
+                seal: seal
+                    .map(|k| {
+                        vec![rete_core::seal::Slot {
+                            slot: 0,
+                            kid: k.kid_hex(),
+                        }]
+                    })
+                    .unwrap_or_default(),
                 ..Default::default()
             },
             inputs: sources
                 .iter()
-                .map(|(name, format, data)| br::Input::from_bytes(name, format, data))
+                .map(|(name, format, data)| match seal {
+                    Some(k) => br::Input::from_bytes_sealed(name, format, data, k),
+                    None => br::Input::from_bytes(name, format, data),
+                })
                 .collect(),
             // What the parser handed over: the record's duplicates dropped are
             // this less the unique count.
@@ -1013,16 +1049,18 @@ fn run_block(
 /// `quoted_triple_syntax` is how Turtle/TriG `<< … >>` is read (`""`: RDF 1.2);
 /// `blobs` is `rete build --blobs[=MIN]` (see [`blobs_arg`]).
 #[pyfunction]
-#[pyo3(signature = (text, format="nt", quoted_triple_syntax="", blobs=None))]
+#[pyo3(signature = (text, format="nt", quoted_triple_syntax="", blobs=None, seal_key=None))]
 fn build(
     py: Python<'_>,
     text: &Bound<'_, PyAny>,
     format: &str,
     quoted_triple_syntax: &str,
     blobs: Option<&Bound<'_, PyAny>>,
+    seal_key: Option<String>,
 ) -> PyResult<Py<PyBytes>> {
     let text = Source::extract(text)?;
     let blobs = blobs_arg(blobs)?;
+    let seal = seal_key_arg(seal_key)?;
     let bytes = py.detach(|| -> PyResult<Vec<u8>> {
         let collector = rete_core::build_trace::Collector::start();
         let started = std::time::Instant::now();
@@ -1036,10 +1074,12 @@ fn build(
         let read = quads.len() as u64;
         let opts = rete_core::ingest::AssembleOptions {
             blobs,
+            seal: seal.as_ref(),
             ..rete_core::ingest::AssembleOptions::bindings()
         };
         let (bytes, stats) =
-            rete_core::ingest::assemble_dataset_opts(quads, &opts, |_, _| Vec::new());
+            rete_core::ingest::assemble_dataset_checked(quads, &opts, |_, _| Vec::new())
+                .map_err(|e| PyValueError::new_err(e.to_string()))?;
         finish_build(
             bytes,
             &stats,
@@ -1051,9 +1091,20 @@ fn build(
             read,
             run_block(started, &collector),
             blobs,
+            seal.as_ref(),
         )
     })?;
     Ok(PyBytes::new(py, &bytes).unbind())
+}
+
+/// The `seal_key` argument of the builders: 64 hex characters, or nothing.
+fn seal_key_arg(k: Option<String>) -> PyResult<Option<rete_core::seal::SealKey>> {
+    k.map(|h| parse_seal_key(&h)).transpose()
+}
+
+fn parse_seal_key(h: &str) -> PyResult<rete_core::seal::SealKey> {
+    rete_core::seal::SealKey::from_file_bytes(h.as_bytes())
+        .map_err(|_| PyValueError::new_err("a seal key is 64 hex characters"))
 }
 
 /// The `blobs` argument of [`build`] and [`build_dataset`]:
@@ -1176,7 +1227,7 @@ fn curated_for_derivation(
 // options struct here would only move the same list one level down.
 #[allow(clippy::too_many_arguments)]
 #[pyfunction]
-#[pyo3(signature = (sources, card=None, pyramid=true, pyramid_algo="louvain", text_index=false, type_predicate=None, derive_card=false, blobs=None))]
+#[pyo3(signature = (sources, card=None, pyramid=true, pyramid_algo="louvain", text_index=false, type_predicate=None, derive_card=false, blobs=None, seal_key=None))]
 fn build_dataset(
     py: Python<'_>,
     sources: Vec<(Bound<'_, PyAny>, String, String, Option<String>)>,
@@ -1187,8 +1238,10 @@ fn build_dataset(
     type_predicate: Option<String>,
     derive_card: bool,
     blobs: Option<&Bound<'_, PyAny>>,
+    seal_key: Option<String>,
 ) -> PyResult<(Py<PyBytes>, String)> {
     let blobs = blobs_arg(blobs)?;
+    let seal = seal_key_arg(seal_key)?;
     let algo = rete_core::PyramidAlgo::from_cli(pyramid_algo).ok_or_else(|| {
         PyValueError::new_err(format!(
             "unknown pyramid_algo {pyramid_algo:?} (expected \"louvain\" or \"types\")"
@@ -1259,11 +1312,12 @@ fn build_dataset(
             type_override: type_predicate.as_deref(),
             algo,
             blobs,
+            seal: seal.as_ref(),
             ..rete_core::ingest::AssembleOptions::bindings()
         };
         if let Some((input, examples)) = derived_input {
             let (bytes, stats) =
-                rete_core::ingest::assemble_dataset_opts(quads, &opts, move |stats, quads| {
+                rete_core::ingest::assemble_dataset_checked(quads, &opts, move |stats, quads| {
                     let mut card = rete_core::card::derive_card(
                         quads,
                         stats.terms as u64,
@@ -1277,7 +1331,8 @@ fn build_dataset(
                     rete_core::ingest::DeferredMetadata::new(move |counts| {
                         card.with_final_counts(counts).to_json_bytes()
                     })
-                });
+                })
+                .map_err(|e| PyValueError::new_err(e.to_string()))?;
             let bytes = finish_build(
                 bytes,
                 &stats,
@@ -1289,13 +1344,15 @@ fn build_dataset(
                 read,
                 run_block(started, &collector),
                 blobs,
+                seal.as_ref(),
             )?;
             return Ok((bytes, stats));
         }
         let (bytes, stats) =
-            rete_core::ingest::assemble_dataset_opts(quads, &opts, move |stats, _quads| {
+            rete_core::ingest::assemble_dataset_checked(quads, &opts, move |stats, _quads| {
                 card_bytes(curated, stats)
-            });
+            })
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let bytes = finish_build(
             bytes,
             &stats,
@@ -1307,6 +1364,7 @@ fn build_dataset(
             read,
             run_block(started, &collector),
             blobs,
+            seal.as_ref(),
         )?;
         Ok((bytes, stats))
     })?;

@@ -234,6 +234,9 @@ pub(crate) fn merge_cmd(
     // Inputs with a blob section: their stored files are read back as the
     // base64 literals they stand for, so the merge keeps every one, inline.
     let mut blob_inputs = Vec::new();
+    // Sealed inputs: merge reads their values with the keys given and seals the
+    // merged file again, under that one key.
+    let mut seal_key: Option<rete_core::seal::SealKey> = None;
     for path in inputs {
         let rete = open_input(path, share)?;
         statements += rete.header().quad_count;
@@ -243,12 +246,27 @@ pub(crate) fn merge_cmd(
         if rete.dictionary().blobs().is_some() {
             blob_inputs.push(path.as_str());
         }
+        if let Some(k) = crate::commands::build::sealed_input_key(&rete, path, "merge")? {
+            if seal_key.is_some_and(|first| first != k) {
+                anyhow::bail!(
+                    "merge: the inputs are sealed under different keys; one key per file is supported, so merge sealed inputs of one key"
+                );
+            }
+            seal_key = Some(k);
+            rec.key_inputs(&k);
+        }
     }
     if !blob_inputs.is_empty() {
         eprintln!(
             "merge: {} store files in a blob section; the merged file keeps them as \
              xsd:base64Binary literals in its dictionary, without a blob section",
             blob_inputs.join(", ")
+        );
+    }
+    if seal_key.is_some() {
+        eprintln!(
+            "merge: sealed inputs are read with their key and the merged file is sealed again under it: \
+every xsd:base64Binary literal of every input is sealed"
         );
     }
 
@@ -287,6 +305,7 @@ pub(crate) fn merge_cmd(
             schema: true,
             derive_iris: true,
             blobs: None,
+            seal: seal_key,
         },
         perms,
         graphs,
@@ -411,8 +430,10 @@ pub(crate) fn merge_cmd(
             derive: Some(rete_core::derived::DeriveOpts::default()),
             pyramid: None,
             types_pyramid: false,
-            // The inputs' stored files come back inline (see above).
+            // The inputs' stored files come back inline (see above); sealed ones
+            // are sealed again, with every other base64Binary literal.
             blobs: None,
+            seal: seal_key,
         },
     )
     .map_err(|e| anyhow::anyhow!("{e}"))?;

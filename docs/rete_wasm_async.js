@@ -578,12 +578,21 @@ let wasm_bindgen = (function(exports) {
         }
         /**
          * Open a `.rete` image and keep it resident for repeated querying.
+         *
+         * `keys`, optional, are the seal keys of this graph (64 hex characters
+         * each): its sealed values then read back as the original
+         * `xsd:base64Binary` literals. They belong to this handle alone. A key that
+         * fits no slot of the file is refused by its id; a sealed item that does not
+         * open makes the query that reads it throw, naming the item.
          * @param {Uint8Array} bytes
+         * @param {string[] | null} [keys]
          */
-        constructor(bytes) {
+        constructor(bytes, keys) {
             const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
             const len0 = WASM_VECTOR_LEN;
-            const ret = wasm.graph_new(ptr0, len0);
+            var ptr1 = isLikeNone(keys) ? 0 : passArrayJsValueToWasm0(keys, wasm.__wbindgen_malloc);
+            var len1 = WASM_VECTOR_LEN;
+            const ret = wasm.graph_new(ptr0, len0, ptr1, len1);
             if (ret[2]) {
                 throw takeObject(ret[1]);
             }
@@ -1772,11 +1781,14 @@ let wasm_bindgen = (function(exports) {
          * querying. The first query faults in the dictionary chunks + index tiles it
          * needs; later queries on this handle reuse them and the block cache.
          * @param {string} url
+         * @param {string[] | null} [keys]
          */
-        constructor(url) {
+        constructor(url, keys) {
             const ptr0 = passStringToWasm0(url, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
-            const ret = wasm.remotegraph_new(ptr0, len0);
+            var ptr1 = isLikeNone(keys) ? 0 : passArrayJsValueToWasm0(keys, wasm.__wbindgen_malloc);
+            var len1 = WASM_VECTOR_LEN;
+            const ret = wasm.remotegraph_new(ptr0, len0, ptr1, len1);
             if (ret[2]) {
                 throw takeObject(ret[1]);
             }
@@ -2376,9 +2388,10 @@ let wasm_bindgen = (function(exports) {
      * @param {string} card_json
      * @param {string} quoted_triple_syntax
      * @param {any} blobs
+     * @param {string | null} [seal_key]
      * @returns {Uint8Array}
      */
-    function build_bytes(bytes, format, card_json, quoted_triple_syntax, blobs) {
+    function build_bytes(bytes, format, card_json, quoted_triple_syntax, blobs, seal_key) {
         const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(format, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
@@ -2387,13 +2400,15 @@ let wasm_bindgen = (function(exports) {
         const len2 = WASM_VECTOR_LEN;
         const ptr3 = passStringToWasm0(quoted_triple_syntax, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len3 = WASM_VECTOR_LEN;
-        const ret = wasm.build_bytes(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, addHeapObject(blobs));
+        var ptr4 = isLikeNone(seal_key) ? 0 : passStringToWasm0(seal_key, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        var len4 = WASM_VECTOR_LEN;
+        const ret = wasm.build_bytes(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, addHeapObject(blobs), ptr4, len4);
         if (ret[3]) {
             throw takeObject(ret[2]);
         }
-        var v5 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        var v6 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        return v5;
+        return v6;
     }
     exports.build_bytes = build_bytes;
 
@@ -2466,14 +2481,19 @@ let wasm_bindgen = (function(exports) {
      *
      * `blobs`, optional, is `rete build --blobs[=MIN]`: `true` (16 KiB) or a whole
      * number of bytes; left out, `null` or `false` writes no blob section.
+     *
+     * `seal_key`, optional, is `rete build --seal-key`: the key as 64 hex characters.
+     * Every canonical `xsd:base64Binary` literal is then sealed (see `rete_core::seal`);
+     * one that cannot be sealed fails the build by name.
      * @param {string} text
      * @param {string} format
      * @param {string} card_json
      * @param {string} quoted_triple_syntax
      * @param {any} blobs
+     * @param {string | null} [seal_key]
      * @returns {Uint8Array}
      */
-    function build_with_card_syntax(text, format, card_json, quoted_triple_syntax, blobs) {
+    function build_with_card_syntax(text, format, card_json, quoted_triple_syntax, blobs, seal_key) {
         const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(format, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
@@ -2482,13 +2502,15 @@ let wasm_bindgen = (function(exports) {
         const len2 = WASM_VECTOR_LEN;
         const ptr3 = passStringToWasm0(quoted_triple_syntax, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len3 = WASM_VECTOR_LEN;
-        const ret = wasm.build_with_card_syntax(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, addHeapObject(blobs));
+        var ptr4 = isLikeNone(seal_key) ? 0 : passStringToWasm0(seal_key, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        var len4 = WASM_VECTOR_LEN;
+        const ret = wasm.build_with_card_syntax(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, addHeapObject(blobs), ptr4, len4);
         if (ret[3]) {
             throw takeObject(ret[2]);
         }
-        var v5 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        var v6 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        return v5;
+        return v6;
     }
     exports.build_with_card_syntax = build_with_card_syntax;
 
