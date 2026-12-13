@@ -659,6 +659,13 @@ the reader.</li>
 (<a href="SPEC.html#54-stored-files-0x08-optional">SPEC §5.4</a>) and sets header flag bit6. Readers
 before 0.8.1 refuse such a file rather than return wrong answers; a file built without
 <code>--blobs</code> is read by 0.8.0 as before. See <a href="stored-files.html#compatibility">Files in a .rete</a>.</li>
+<li><strong>Sealed values are opt-in and refused by name before 0.8.2.</strong> <code>rete build --seal-key</code>
+(<a href="SPEC.html#55-sealed-values-0x08-optional">SPEC §5.5</a>) sets header flag bit7, the last
+free flag bit, and lists the required feature <code>seal-v1</code> in the root. Readers before
+this one refuse such a file by the unknown flag. A reader that knows the flag and not a
+feature name refuses the file and names the feature, so later features need no new
+bit. A file built without <code>--seal-key</code> is read as before. See
+<a href="sealed.html#compatibility">Sealed values</a>.</li>
 <li><strong>No backward compatibility</strong> is promised before 1.0.0; the catalog is converted in
 step with the readers, and the <code>0x06</code> and <code>0x07</code> readers go once it is.</li>
 <li><strong>Publish after the readers</strong>, as for <code>0x06</code> and <code>0x07</code>: a catalog file is converted

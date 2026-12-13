@@ -745,7 +745,7 @@ when <code>format</code> is <code>"ttl"</code>/<code>"jsonld"</code>, else
 <code>{ "schemaVersion":1, "kind":"construct", "triples":[[s,p,o],…] }</code>.</li>
 </ul>
 <p>A <strong>quoted triple</strong> in a CONSTRUCT result is written the way
-<a href="cli.html#rete-export-file---format-nqttltrigjsonldhdt---graph-g---subject-s---predicate-p---object-o---sanitize-iris---no-prefixes---quoted-triple-syntax-rdf12rdf-star---compress-nonezstdgzip---compress-level-n---in-memory"><code>rete export</code></a>
+<a href="cli.html#rete-export-file---format-nqttltrigjsonldhdt---graph-g---subject-s---predicate-p---object-o---sanitize-iris---no-prefixes---quoted-triple-syntax-rdf12rdf-star---compress-nonezstdgzip---compress-level-n---in-memory---key-file---allow-sealed"><code>rete export</code></a>
 writes it. <code>"ttl"</code> uses the RDF 1.2 triple term <code>&lt;&lt;( s p o )&gt;&gt;</code>, which current
 Turtle 1.2 parsers read. They would read the stored <code>&lt;&lt; s p o &gt;&gt;</code> as a reifier,
 a different graph. <code>"ttl;quotedTripleSyntax=rdf-star"</code> keeps the stored
@@ -797,6 +797,10 @@ warning about. N-Triples and N-Quads read both spellings either way.</p>
 <p><code>build_with_card_syntax</code> and <code>build_bytes</code> take an optional fifth argument,
 <code>blobs</code>, which is <code>rete build --blobs[=MIN]</code>: <code>true</code> for the 16 KiB default, a
 number for MIN, left out for no blob section.</p>
+<p>They take a sixth, <code>seal_key</code> (64 hex characters), which is <code>rete build --seal-key</code>. The <code>Graph</code> and
+<code>RemoteGraph</code> constructors take an optional <code>keys</code> array of seal keys as their last argument: the
+keys belong to that handle, and a sealed item that does not open makes the query, page or dump
+that reads it throw, naming the item. See <a href="sealed.html">Sealed values</a>.</p>
 <p><code>sparql_url</code> runs full SPARQL against a <strong>remote <code>.rete</code> URL without
 downloading it</strong>: it reads the header, the dictionary chunk directories and
 index tile directories, then faults in only the dictionary chunks and index

@@ -849,6 +849,16 @@ or <code>ArrayBuffer</code> for any format (text formats are read as UTF-8).</p>
 section, raw and once per content, and <code>fn:blobRef</code> gives its byte range for one
 HTTP range request (see <a href="cli.html">rete build</a>). <code>true</code> means 16 KiB, a number sets
 MIN, and it is off by default. Queries return the same literals.</p>
+<p><code>build(text, format, { sealKey })</code> is <code>rete build --seal-key</code>: 64 hex characters (or
+32 bytes). Every canonical <code>xsd:base64Binary</code> object is encrypted into the blob
+section. Open the file with <code>open(source, { keys: [hex] })</code>, for bytes and for
+<code>http(s)://</code> URLs alike: the keys belong to that graph, so two graphs with different
+keys work in one process. A key that fits no slot throws at open, and a sealed item
+that does not open makes the query that reads it throw, naming the item. <code>isSealed</code>
+and <code>blobRef</code> are SPARQL functions (see <a href="sealed.html">Sealed values</a>). To read an item
+from a page without the engine there are <code>openSealed(bytes, { key } or { itemKey }, rel)</code>,
+<code>sealedSegmentRange(ref, p0, p1)</code>, <code>openSealedSegments</code>, <code>sealedItemKey</code> and
+<code>parseSealedRef</code>, which use WebCrypto only.</p>
 <p><code>build(text, "jsonld")</code> and <code>build(text, "yamlld")</code> read documents whose contexts are
 inline. A document that names a remote <code>@context</code> fails with an error naming the IRI;
 the browser engine fetches nothing. Use the CLI's <code>--context</code> for that.</p>
@@ -899,6 +909,7 @@ measurements and the which-level-when table live on the dedicated page:
 <tr><td>Dataset Card / embedded examples</td><td>✅</td><td><code>card()</code> (with <code>signals.quoted_triples</code>), <code>examples()</code></td></tr>
 <tr><td>RDF 1.2 Turtle/TriG in, triple terms out</td><td>✅</td><td><code>quotedTripleSyntax</code> on <code>build()</code> and the N-Quads writers</td></tr>
 <tr><td>Stored files (blob section)</td><td>✅ 0.8.1</td><td><code>blobs</code> on <code>build()</code></td></tr>
+<tr><td>Sealed values</td><td>✅ 0.8.2</td><td><code>sealKey</code> on <code>build()</code>, <code>keys</code> on <code>open()</code>, <code>openSealed()</code></td></tr>
 <tr><td>Custom headers / custom readers</td><td>⏳</td><td>planned</td></tr>
 <tr><td>Builder (card, pyramid options)</td><td>⏳</td><td>use <code>build()</code> or the Python/CLI builders</td></tr>
 <tr><td>Editing a local file (SPARQL Update)</td><td>—</td><td>the SQLite sidecar of <code>rete local</code> / Python <code>open_local()</code> needs file locking, which wasm32 does not have. Send updates to a <a href="https://github.com/caviri/rete/tree/main/clients/server#updates"><code>rete-server</code></a> or <code>rete serve</code> over HTTP instead</td></tr>
