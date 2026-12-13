@@ -153,6 +153,21 @@ check "seal ext = ram"        "^same$"               -- bash -c "$B build '$T/pi
 check_code "seal export needs the key" 1 "sealed values" -- "$B" export "$T/sealed.rete" --format nq
 check_code "seal needs 0x08"  1 "needs the 0x08 format" -- env RETE_WRITE_FORMAT=5 "$B" build "$T/pics.nt" -o "$T/x.rete" --seal-key "$T/seal.key"
 
+echo "== age (whole-file encryption) =="
+"$B" keygen --age > "$T/age.id"
+check "age keygen"            "^AGE-SECRET-KEY-1[0-9A-Z]+$" -- cat "$T/age.id"
+check "age keygen recipient"  "^# public key: age1" -- cat "$T/age.id"
+AGE_R="$(sed -n 's/^# public key: //p' "$T/age.id")"
+check "age encrypt"           "encrypted"            -- "$B" encrypt "$T/pics-inline.rete" -r "$AGE_R" -o "$T/pics.rete.age"
+check "age magic"             "^age-encryption.org/v1$" -- head -n 1 "$T/pics.rete.age"
+check "age sparql"            "$PIC_RE"              -- "$B" sparql "$T/pics.rete.age" --identity "$T/age.id" "SELECT ?d WHERE { <http://ex/a> <http://ex/img> ?d }"
+check_code "age needs an identity" 1 "[-][-]identity"    -- "$B" sparql "$T/pics.rete.age" "SELECT ?d WHERE { <http://ex/a> <http://ex/img> ?d }"
+check "age decrypt"           "decrypted"            -- "$B" decrypt "$T/pics.rete.age" --identity "$T/age.id" -o "$T/pics-back.rete"
+check "age decrypt = plain"   "^same$"               -- bash -c "cmp -s '$T/pics-inline.rete' '$T/pics-back.rete' && echo same || echo differ"
+check "age build --encrypt-to" "^kept$"              -- bash -c "$B build '$T/pics.nt' -o '$T/built.rete.age' --encrypt-to '$AGE_R' --no-pyramid >/dev/null 2>&1; ls '$T' | grep -q plain && echo left || echo kept"
+check "age passphrase"        "encrypted"            -- env RETE_SMOKE_PASS=smoke-test "$B" encrypt "$T/pics-inline.rete" --passphrase-env RETE_SMOKE_PASS -o "$T/pics-pw.rete.age"
+check "age passphrase read"   "$PIC_RE"              -- env RETE_SMOKE_PASS=smoke-test "$B" sparql "$T/pics-pw.rete.age" --passphrase-env RETE_SMOKE_PASS "SELECT ?d WHERE { <http://ex/a> <http://ex/img> ?d }"
+
 echo "== validate =="
 check "validate ok"    "valid: 5"       -- "$B" validate "$T/g.nt"
 check "validate bad"   "rror|parse"     -- bash -c "printf 'garbage <<<\n' > '$T/bad.nt'; $B validate '$T/bad.nt'; true"

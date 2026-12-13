@@ -303,6 +303,20 @@ fn encrypt_decrypt_and_queries_equal_plain_local() {
     .unwrap();
     let e = stderr_of_failure(rete().arg("sparql").arg(&arm).arg(QUERIES[0]));
     assert!(e.contains("armored"), "{e}");
+    // A command that edits in place refuses an age file, and leaves it as it was.
+    let e = stderr_of_failure(
+        rete()
+            .arg("recard")
+            .arg(&enc)
+            .arg("--in-place")
+            .arg("--identity")
+            .arg(&keys.identity),
+    );
+    assert!(
+        e.contains("age-encrypted") && e.contains("rete decrypt"),
+        "{e}"
+    );
+    assert_eq!(std::fs::read(&enc).unwrap(), enc_bytes);
     // A plain file is not "decrypted".
     let e = stderr_of_failure(rete().arg("decrypt").arg(&plain).arg("-o").arg(d.join("x")));
     assert!(e.contains("not age-encrypted"), "{e}");
