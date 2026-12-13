@@ -74,6 +74,12 @@ regex = { version = "1", optional = true, default-features = false, features = [
 md-5 = "0.10"
 sha1 = "0.10"
 sha2 = "0.10"
+# Sealed values (src/seal.rs): AES-256-GCM and HKDF-SHA256, RustCrypto, pure Rust.
+# default-features = false on both: the defaults pull getrandom, and the wasm
+# build has no backend for it (see scripts/check_getrandom03.sh). The key and
+# every nonce come from the caller and the construction, never from here.
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+hkdf = { version = "0.12", default-features = false }
 # Randomness for the SPARQL RAND/UUID/STRUUID/BNODE built-ins. On
 # wasm32-unknown-unknown getrandom has no default backend: a *browser* consumer
 # turns on the `wasm-js` feature below (crypto.getRandomValues); a non-browser

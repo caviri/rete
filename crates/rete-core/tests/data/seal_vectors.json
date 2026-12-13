@@ -1,0 +1,58 @@
+{
+  "about": "rete sealed values, known answers; checked by scripts/check_vectors.py from DESIGN-sealed.md alone",
+  "items": [
+    {
+      "item_key": "275a1705e3254ea513d8cc329f5601ec14869715fc18ca3a9bbee0e8a343e18f",
+      "item_salt": "afc65d0234d4e2e88d27e5abd3e1c52f",
+      "name": "small",
+      "plaintext": {
+        "hex": "7365616c65642076616c75653a2068656c6c6f"
+      },
+      "rel": 1234,
+      "slot": 0,
+      "stored": "52534c31010010001300000000000000afc65d0234d4e2e88d27e5abd3e1c52f4ea61e94346ce7e182cb4cc6452d42b3de03456a4045db6d120f11b2bb3e54bbcf8894",
+      "stored_len": 67,
+      "stored_sha256": "d8337c17fb7ca5ba6d0c13ecb70d49d1428e3dd034d624869e6605ac72da436c"
+    },
+    {
+      "item_key": "d3239986c441e4a7c000652834f1ded8fc37903bbd02a571a20ca5c1d5b33f4a",
+      "item_salt": "dab5a8b29da31ed1594a12b298f7b016",
+      "name": "two-segments",
+      "plaintext": {
+        "pattern_len": 65636
+      },
+      "rel": 987654,
+      "slot": 0,
+      "stored_len": 65700,
+      "stored_sha256": "a6cae8b81e81944e3bf43b7803b714bcc41af9afee6492379950f52cf9e6066a"
+    },
+    {
+      "item_key": "e5a57d460e99cba8db0ce235c778f8d48fdb3b3dddf157943c2e9a5f9e066ebc",
+      "item_salt": "77b02d7805eb0d3c7ff657c4b3bc0a9a",
+      "name": "one-full-segment",
+      "plaintext": {
+        "pattern_len": 65536
+      },
+      "rel": 0,
+      "slot": 0,
+      "stored_len": 65584,
+      "stored_sha256": "02ad0ece23581a57c322e7fd7c21018e6f4fc7e4af4681e32362daa2428142b1"
+    },
+    {
+      "item_key": "c8bb8bc22fb0b0ff8935b3d208ee3a4c8ecedaa79d4959ad725f6d10f8a3dbaf",
+      "item_salt": "5dda4bae8cda729999839721bf9487c6",
+      "name": "empty",
+      "plaintext": {
+        "hex": ""
+      },
+      "rel": 77,
+      "slot": 0,
+      "stored": "52534c310100100000000000000000005dda4bae8cda729999839721bf9487c6df0ef8bfbdb539802351965c6e3a4890",
+      "stored_len": 48,
+      "stored_sha256": "f0b13a2505b75f42dcb4a61daf0253716df287ae7015a53ada1b21352492be13"
+    }
+  ],
+  "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "kid": "ce18e670ff7d3cb4",
+  "salt_key": "775fe0ff17395a26fbb06ece1b4e989f9ccfaf5cfd890304eef54c2c0ce8efa9"
+}
