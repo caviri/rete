@@ -666,6 +666,11 @@ this one refuse such a file by the unknown flag. A reader that knows the flag an
 feature name refuses the file and names the feature, so later features need no new
 bit. A file built without <code>--seal-key</code> is read as before. See
 <a href="sealed.html#compatibility">Sealed values</a>.</li>
+<li><strong>Encrypted files are not a format change.</strong> A <code>.rete.age</code> is an age v1 file around an
+unchanged <code>.rete</code> (<a href="SPEC.html#412-whole-file-encryption-age">SPEC §4.12</a>). A reader that
+knows nothing of age sees a file that does not start with <code>RETE</code> and refuses it; a reader of
+0.8.2 recognizes it by its first bytes. <code>age -d</code> gives the <code>.rete</code> back for any reader. See
+<a href="encrypted-files.html">Encrypted files</a>.</li>
 <li><strong>No backward compatibility</strong> is promised before 1.0.0; the catalog is converted in
 step with the readers, and the <code>0x06</code> and <code>0x07</code> readers go once it is.</li>
 <li><strong>Publish after the readers</strong>, as for <code>0x06</code> and <code>0x07</code>: a catalog file is converted

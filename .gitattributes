@@ -30,6 +30,11 @@ Dockerfile   text eol=lf
 # Built graph files are binary artifacts (also gitignored): never normalize or
 # diff them as text.
 *.rete  binary
+*.age   binary
+
+# age test fixtures: byte-exact, whatever the platform.
+crates/rete-core/tests/fixtures/age/** -text
+crates/rete-core/tests/fixtures/age/cctv/SOURCE.md text eol=lf
 
 # Generated/runtime binary assets.
 *.wasm  binary

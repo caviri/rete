@@ -300,6 +300,15 @@ from a page without the engine there are `openSealed(bytes, { key } or { itemKey
 `sealedSegmentRange(ref, p0, p1)`, `openSealedSegments`, `sealedItemKey` and
 `parseSealedRef`, which use WebCrypto only.
 
+`open(source, { identity, passphrase })` opens an **age-encrypted** `.rete.age` ([Encrypted
+files](encrypted-files.md)): bytes, an `http(s)://` URL read by range, or a Node `file://` URL.
+`identity` is an `AGE-SECRET-KEY-1...` string (the text of an identity file works) or an array
+of them; `passphrase` is for a file encrypted to one. They belong to that graph alone, and a
+sealed file inside an age file needs `identity` and `keys`. A remote file fetches and decrypts
+only the 64 KiB chunks a query touches. Without a key the open throws, naming the reason (no
+identity, a failed MAC, a damaged chunk, a truncation, an armored file). The browser engine
+opens scrypt work factors up to 2^20 (the CLI opens up to 2^22).
+
 `build(text, "jsonld")` and `build(text, "yamlld")` read documents whose contexts are
 inline. A document that names a remote `@context` fails with an error naming the IRI;
 the browser engine fetches nothing. Use the CLI's `--context` for that.
@@ -361,6 +370,7 @@ measurements and the which-level-when table live on the dedicated page:
 | RDF 1.2 Turtle/TriG in, triple terms out | ✅ | `quotedTripleSyntax` on `build()` and the N-Quads writers |
 | Stored files (blob section) | ✅ 0.8.1 | `blobs` on `build()` |
 | Sealed values | ✅ 0.8.2 | `sealKey` on `build()`, `keys` on `open()`, `openSealed()` |
+| Encrypted files (age) | ✅ 0.8.2 | `identity`, `passphrase` on `open()` |
 | Custom headers / custom readers | ⏳ | planned |
 | Builder (card, pyramid options) | ⏳ | use `build()` or the Python/CLI builders |
 | Editing a local file (SPARQL Update) | — | the SQLite sidecar of `rete local` / Python `open_local()` needs file locking, which wasm32 does not have. Send updates to a [`rete-server`](https://github.com/caviri/rete/tree/main/clients/server#updates) or `rete serve` over HTTP instead |

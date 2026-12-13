@@ -1013,6 +1013,18 @@ function keyHex(k) {
 
 const keyList = (keys) => (keys === undefined || keys === null ? undefined : keys.map(keyHex));
 
+/** Age identities as the engine takes them: an array of strings, or nothing. */
+function identityList(identity) {
+  if (identity === undefined || identity === null) return undefined;
+  const list = Array.isArray(identity) ? identity : [identity];
+  for (const i of list) {
+    if (typeof i !== "string") {
+      throw new TypeError("identity is an AGE-SECRET-KEY-1... string (or an array of them)");
+    }
+  }
+  return list;
+}
+
 /**
  * Open a `.rete` graph: a `Uint8Array`/`ArrayBuffer` file image, an
  * `http(s)://` URL queried lazily over HTTP Range requests, or — in Node — a
@@ -1028,8 +1040,19 @@ const keyList = (keys) => (keys === undefined || keys === null ? undefined : key
  * term. A key that fits no slot of the file throws at open, naming its id; a
  * sealed item that does not open makes the query that reads it throw, naming
  * the item.
+ *
+ * `identity` and `passphrase` open an **age-encrypted** file (`.rete.age`, an
+ * age v1 file around a `.rete`). `identity` is an `AGE-SECRET-KEY-1...` string
+ * (the text of an identity file works too) or an array of them; `passphrase`
+ * is for a file encrypted to a passphrase. They belong to the returned graph
+ * alone, and a sealed file inside an age file needs both `identity` and `keys`.
+ * A remote age file is read by range like any other: only the 64 KiB chunks a
+ * query touches are fetched, and decrypted here. Without an identity the open
+ * throws, naming the reason (no identity, a wrong one, a failed MAC, a damaged
+ * or truncated chunk, an armored file, an scrypt work factor above this
+ * engine's limit of 2^20).
  */
-export async function open(source, { headers, keys } = {}) {
+export async function open(source, { headers, keys, identity, passphrase } = {}) {
   await init();
   if (headers) {
     throw new Error("custom headers are not supported by the JS client yet");
@@ -1051,14 +1074,22 @@ export async function open(source, { headers, keys } = {}) {
         );
       }
     }
-    return new Graph(new engine.RemoteGraph(source, keyList(keys)), source, true);
+    return new Graph(
+      new engine.RemoteGraph(source, keyList(keys), identityList(identity), passphrase),
+      source,
+      true,
+    );
   }
   if (isBytes(source)) {
     const bytes =
       source instanceof Uint8Array
         ? source
         : new Uint8Array(source instanceof ArrayBuffer ? source : source.buffer);
-    return new Graph(new engine.Graph(bytes, keyList(keys)), "<bytes>", false);
+    return new Graph(
+      new engine.Graph(bytes, keyList(keys), identityList(identity), passphrase),
+      "<bytes>",
+      false,
+    );
   }
   throw new TypeError("open() takes a Uint8Array/ArrayBuffer or an http(s):// URL");
 }

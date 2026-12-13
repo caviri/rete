@@ -17,6 +17,7 @@
 /// component moves independently for binding-only fixes.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+pub mod age;
 #[doc(hidden)]
 pub mod bgp;
 #[doc(hidden)]

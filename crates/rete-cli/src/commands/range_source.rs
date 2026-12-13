@@ -6,7 +6,7 @@ use std::io;
 
 use rete_core::{auto_block, BlockCacheReader, RangeReader, Rete};
 
-use crate::http::HttpRangeReader;
+use crate::http::UrlReader;
 
 pub(crate) fn is_url(source: &str) -> bool {
     source.starts_with("http://") || source.starts_with("https://")
@@ -332,15 +332,33 @@ pub(crate) fn open_reader_lazy(
     Ok(rete)
 }
 
+/// A command that rewrites a file in place must not touch an age file: the
+/// plain bytes it expects are not on disk. Decrypt it first (`rete decrypt`).
+pub(crate) fn refuse_encrypted_in_place(path: impl AsRef<std::path::Path>) -> anyhow::Result<()> {
+    let path = path.as_ref();
+    let mut head = [0u8; 40];
+    if let Ok(mut f) = File::open(path) {
+        let n = io::Read::read(&mut f, &mut head).unwrap_or(0);
+        if rete_core::age::detect(&head[..n]) != rete_core::age::Detect::Plain {
+            anyhow::bail!(
+                "{} is age-encrypted: this command edits the file in place, which needs the plain \
+                 bytes. Decrypt it (`rete decrypt`), edit, and encrypt again",
+                path.display()
+            );
+        }
+    }
+    Ok(())
+}
+
 pub(crate) enum RangedSourceReader {
     Local(LocalRangeReader),
-    Http(HttpRangeReader),
+    Http(UrlReader),
 }
 
 impl RangedSourceReader {
     pub(crate) fn open(source: &str) -> anyhow::Result<Self> {
         if is_url(source) {
-            Ok(Self::Http(HttpRangeReader::open(source)?))
+            Ok(Self::Http(UrlReader::open(source)?))
         } else {
             Ok(Self::Local(LocalRangeReader::open(source)?))
         }
@@ -356,9 +374,19 @@ impl RangedSourceReader {
                 whole_max: 0,
                 ..rete_core::http::FetchPolicy::from_env()
             };
-            Ok(Self::Http(HttpRangeReader::open_with(source, policy)?))
+            Ok(Self::Http(UrlReader::open_with(source, policy)?))
         } else {
             Ok(Self::Local(LocalRangeReader::open(source)?))
+        }
+    }
+}
+
+impl RangedSourceReader {
+    /// Is the source age-encrypted?
+    pub(crate) fn encrypted(&self) -> bool {
+        match self {
+            Self::Local(r) => r.encrypted(),
+            Self::Http(r) => r.encrypted(),
         }
     }
 }
@@ -412,26 +440,97 @@ impl RangeReader for RangedSourceReader {
     // cache above does not fetch it a second time.
     fn resident_prefix(&self) -> u64 {
         match self {
-            Self::Local(_) => 0,
+            Self::Local(r) => r.resident_prefix(),
             Self::Http(r) => r.resident_prefix(),
         }
     }
 }
 
+/// A local file: read by position, and, when it is an age file, decrypted on
+/// the way (the plaintext is what [`RangeReader::len`] and `read_at` see).
+/// The identities come from `--identity` / `--passphrase-env`.
 pub(crate) struct LocalRangeReader {
-    file: File,
-    len: u64,
+    inner: LocalInner,
+}
+
+enum LocalInner {
+    Plain(RawFile),
+    Age(Box<rete_core::age::AgeReader<RawFile>>),
 }
 
 impl LocalRangeReader {
     pub(crate) fn open(path: &str) -> anyhow::Result<Self> {
+        use rete_core::age;
+        let raw = RawFile::open(path)?;
+        let head = raw.read_at(0, raw.len.min(age::MAGIC.len() as u64))?;
+        let inner = match age::detect(&head) {
+            age::Detect::Plain => LocalInner::Plain(raw),
+            age::Detect::Armored => anyhow::bail!("{path}: {}", age::AgeError::Armored),
+            age::Detect::Age => {
+                let ids = age::installed_identities().unwrap_or_default();
+                let r =
+                    age::AgeReader::open(raw, &ids).map_err(|e| anyhow::anyhow!("{path}: {e}"))?;
+                LocalInner::Age(Box::new(r))
+            }
+        };
+        Ok(Self { inner })
+    }
+
+    /// Is the file age-encrypted (and opened with an identity)?
+    pub(crate) fn encrypted(&self) -> bool {
+        matches!(self.inner, LocalInner::Age(_))
+    }
+}
+
+impl RangeReader for LocalRangeReader {
+    fn is_local(&self) -> bool {
+        true
+    }
+
+    fn len(&self) -> u64 {
+        match &self.inner {
+            LocalInner::Plain(r) => r.len,
+            LocalInner::Age(r) => r.len(),
+        }
+    }
+
+    fn read_at(&self, offset: u64, len: u64) -> io::Result<Vec<u8>> {
+        match &self.inner {
+            LocalInner::Plain(r) => r.read_at(offset, len),
+            LocalInner::Age(r) => r.read_at(offset, len),
+        }
+    }
+
+    fn read_many(&self, ranges: &[(u64, u64)]) -> io::Result<Vec<Vec<u8>>> {
+        match &self.inner {
+            LocalInner::Plain(r) => r.read_many(ranges),
+            LocalInner::Age(r) => r.read_many(ranges),
+        }
+    }
+
+    fn resident_prefix(&self) -> u64 {
+        match &self.inner {
+            LocalInner::Plain(_) => 0,
+            LocalInner::Age(r) => r.resident_prefix(),
+        }
+    }
+}
+
+/// The bytes of a file as they are on disk.
+pub(crate) struct RawFile {
+    file: File,
+    len: u64,
+}
+
+impl RawFile {
+    fn open(path: &str) -> anyhow::Result<Self> {
         let file = File::open(path)?;
         let len = file.metadata()?.len();
         Ok(Self { file, len })
     }
 }
 
-impl RangeReader for LocalRangeReader {
+impl RangeReader for RawFile {
     fn is_local(&self) -> bool {
         true
     }

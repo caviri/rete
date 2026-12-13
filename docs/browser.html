@@ -801,6 +801,12 @@ number for MIN, left out for no blob section.</p>
 <code>RemoteGraph</code> constructors take an optional <code>keys</code> array of seal keys as their last argument: the
 keys belong to that handle, and a sealed item that does not open makes the query, page or dump
 that reads it throw, naming the item. See <a href="sealed.html">Sealed values</a>.</p>
+<p><code>Graph</code> and <code>RemoteGraph</code> also take <code>identity</code> (an array of <code>AGE-SECRET-KEY-1...</code> strings) and
+<code>passphrase</code> as their third and fourth arguments, to open an age-encrypted <code>.rete.age</code>
+(<a href="encrypted-files.html">Encrypted files</a>). A <code>RemoteGraph</code> decrypts the chunks it fetches, below
+the block cache, and an engine opens scrypt work factors up to 2^20. The identities are used for
+that open alone. The persistent range caches (the playground's and the landing page's) store what
+the network returned, which is ciphertext; the landing page's does not keep an age file at all.</p>
 <p><code>sparql_url</code> runs full SPARQL against a <strong>remote <code>.rete</code> URL without
 downloading it</strong>: it reads the header, the dictionary chunk directories and
 index tile directories, then faults in only the dictionary chunks and index

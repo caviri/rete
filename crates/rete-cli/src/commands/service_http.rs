@@ -11,7 +11,7 @@ use rete_core::{
 };
 
 use super::range_source::{open_local_budget, open_reader_lazy, query_budget};
-use crate::http::HttpRangeReader;
+use crate::http::UrlReader;
 
 /// How `SERVICE <x>` may reach a `.rete` file: the flags of `sparql` and
 /// `sparql-url`. http(s) files are always allowed (the query's author names the
@@ -123,7 +123,7 @@ fn open_http(iri: &str) -> Result<Option<Rete>, String> {
             Ok(None)
         }
     };
-    let reader = match HttpRangeReader::open(iri) {
+    let reader = match UrlReader::open(iri) {
         Ok(r) => r,
         Err(e) => return not_a_file(e.to_string()),
     };

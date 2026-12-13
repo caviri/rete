@@ -1018,6 +1018,12 @@ fails the build with the count and the first subject. The build record keeps the
 key id (<code>params.seal</code>) and a keyed digest of each input, never the key or a plain
 input hash. A Rete before 0.8.2 refuses such a file by name. Read it with <code>--key</code>
 (below); see <a href="sealed.html">Sealed values</a>.</p>
+<p><code>--encrypt-to RECIPIENT</code> (repeatable, an <code>age1...</code> key from <code>rete keygen --age</code>) and
+<code>--encrypt-passphrase-env VAR</code> write the finished file as an age-encrypted
+<code>.rete.age</code> (<a href="encrypted-files.html">Encrypted files</a>): the build runs as usual into
+<code>&lt;out&gt;.plain.rete</code> next to <code>-o</code>, which is then encrypted into <code>-o</code> and removed. A
+build that is killed can leave the plain file behind: delete it. They combine with
+<code>--seal-key</code>.</p>
 <pre><code class="language-sh">rete keygen --seal &gt; photos.key
 rete build photos.nt -o photos.rete --seal-key photos.key
 </code></pre>
@@ -1337,6 +1343,30 @@ when any of its inputs is one.</p>
 Save it to a file and give that file to <code>rete build --seal-key</code> and, to read the
 values back, to <code>--key</code> on <code>sparql</code>, <code>query</code>, <code>export</code>, <code>verify</code>, <code>merge</code>,
 <code>repyramid</code>, <code>gql</code>, <code>cypher</code> and the <code>*-url</code> commands. A lost key cannot be recovered.</p>
+<h3 id="rete-keygen---age"><code>rete keygen --age</code></h3>
+<p>Print a new age identity and its recipient, in the format of <code>age-keygen</code>: a
+<code># created:</code> line, a <code># public key: age1...</code> line and the <code>AGE-SECRET-KEY-1...</code>
+line. Keep the output as the identity file (<code>--identity</code>), and give the recipient
+to <code>rete build --encrypt-to</code> or <code>rete encrypt -r</code>. A lost identity cannot be
+recovered. See <a href="encrypted-files.html">Encrypted files</a>.</p>
+<h3 id="rete-encrypt-in--r-recipient-----passphrase-env-var--o-outreteage"><code>rete encrypt &lt;in&gt; (-r RECIPIENT ... | --passphrase-env VAR) -o &lt;out.rete.age&gt;</code></h3>
+<p>Encrypt a file to age recipients (<code>-r</code>, repeatable) or to a passphrase held in an
+environment variable, as a standard age v1 file that <code>age -d</code> also reads and every
+command below reads by range with <code>--identity</code>. The input must be plain. The file
+is written beside <code>-o</code> and renamed into place. The work factor of a passphrase is
+age's default, 2^18.</p>
+<h3 id="rete-decrypt-inreteageurl--o-out---identity-file----passphrase-env-var"><code>rete decrypt &lt;in.rete.age|URL&gt; -o &lt;out&gt; (--identity FILE | --passphrase-env VAR)</code></h3>
+<p>Write the plain file back, byte for byte what <code>age -d</code> gives. It reads everything,
+so a damaged or truncated chunk fails before the output exists.</p>
+<h3 id="--identity-file-and---passphrase-env-var-every-command"><code>--identity FILE</code> and <code>--passphrase-env VAR</code> (every command)</h3>
+<p>Open an age-encrypted file or URL: <code>--identity</code> is an identity file (<code>AGE-SECRET-KEY-1...</code>
+lines; <code>-</code> reads stdin), repeatable; <code>--passphrase-env</code> names a variable that holds the
+passphrase, repeatable. They work on every command that opens a <code>.rete</code>, a path or a
+URL, and a plain file ignores them. Without one an age file fails with a message that
+says so. A file whose recipients are SSH or plugin keys is refused by name; so is the
+ASCII-armored form. A command that edits a file in place (<code>recard</code>, <code>convert</code> in
+place and the like) refuses an age file: decrypt, edit, encrypt again. See
+<a href="encrypted-files.html">Encrypted files</a>.</p>
 <h3 id="rete-convert-inrete--o-outrete---tmp-dir-dir---cluster-subjects-by-class---no-derive-iris---no-label-index---no-card-costs---memory-budget-mb-n"><code>rete convert &lt;in.rete&gt; -o &lt;out.rete&gt; [--tmp-dir dir] [--cluster-subjects-by-class] [--no-derive-iris] [--no-label-index] [--no-card-costs] [--memory-budget-mb N]</code></h3>
 <p>Turn a format <code>0x05</code>, <code>0x06</code> or <code>0x07</code> file into format <code>0x08</code>
 (<a href="SPEC.html#411-format-0x08-and-compatibility">SPEC §4.11</a>) without going back to the

@@ -206,18 +206,66 @@ fn attach_keys(rete: &Rete, keys: Option<Vec<String>>) -> PyResult<()> {
     rete.set_seal_keys(&keys).map_err(runtime_err)
 }
 
+/// The age identities of an open, from the strings Python passes:
+/// `AGE-SECRET-KEY-1...` lines (the text of an identity file works too) and a
+/// passphrase. They are used for this open alone.
+fn age_identities(
+    identity: Option<Vec<String>>,
+    passphrase: Option<String>,
+) -> PyResult<Option<rete_core::age::Identities>> {
+    let mut ids = rete_core::age::Identities::new();
+    for text in identity.unwrap_or_default() {
+        ids.add_identity_file(&text)
+            .map_err(PyValueError::new_err)?;
+    }
+    if let Some(p) = passphrase.filter(|p| !p.is_empty()) {
+        ids.add_passphrase(p);
+    }
+    Ok((!ids.is_empty()).then_some(ids))
+}
+
 /// Open a reader lazily: header + dictionary/index directories now, tile
 /// payloads faulted in per query — the same path the playground's remote mode
 /// uses, so a selective query over a multi-GB file fetches only KBs.
-fn open_lazy(reader: AnyReader, keys: Option<Vec<String>>) -> PyResult<Graph> {
-    let file_len = reader.len();
+///
+/// An age-encrypted file is decrypted BELOW the block cache (a block is then a
+/// span of plaintext chunks), and what `counting` sees is the ciphertext the
+/// network or disk returned.
+fn open_lazy(
+    reader: AnyReader,
+    keys: Option<Vec<String>>,
+    ids: Option<rete_core::age::Identities>,
+) -> PyResult<Graph> {
+    use rete_core::age;
+    let head = reader
+        .read_at(0, reader.len().min(age::MAGIC.len() as u64))
+        .map_err(runtime_err)?;
+    let kind = age::detect(&head);
+    if kind == age::Detect::Armored {
+        return Err(runtime_err(age::AgeError::Armored));
+    }
     let counting = Arc::new(CountingReader::new(reader));
-    let cached = Arc::new(BlockCacheReader::new(
-        counting.clone(),
-        auto_block(file_len),
-    ));
     #[allow(unused_mut)]
-    let mut rete = Rete::open_ranged_lazy(cached).map_err(runtime_err)?;
+    let (mut rete, file_len) = if kind == age::Detect::Age {
+        let plain = age::AgeReader::open(counting.clone(), &ids.unwrap_or_default())
+            .map_err(runtime_err)?;
+        let file_len = plain.len();
+        let cached = Arc::new(BlockCacheReader::new(plain, auto_block(file_len)));
+        (
+            Rete::open_ranged_lazy(cached).map_err(runtime_err)?,
+            file_len,
+        )
+    } else {
+        let file_len = counting.len();
+        let cached = Arc::new(BlockCacheReader::new(
+            counting.clone(),
+            auto_block(file_len),
+        ));
+        (
+            Rete::open_ranged_lazy(cached).map_err(runtime_err)?,
+            file_len,
+        )
+    };
     attach_keys(&rete, keys)?;
     let services = attach_services(&mut rete);
     Ok(Graph {
@@ -743,11 +791,18 @@ impl Graph {
 
 /// Open a local `.rete` file lazily (positional reads; no whole-file load).
 #[pyfunction]
-#[pyo3(signature = (path, keys=None))]
-fn open_path(py: Python<'_>, path: String, keys: Option<Vec<String>>) -> PyResult<Graph> {
+#[pyo3(signature = (path, keys=None, identity=None, passphrase=None))]
+fn open_path(
+    py: Python<'_>,
+    path: String,
+    keys: Option<Vec<String>>,
+    identity: Option<Vec<String>>,
+    passphrase: Option<String>,
+) -> PyResult<Graph> {
+    let ids = age_identities(identity, passphrase)?;
     py.detach(|| {
         let reader = LocalRangeReader::open(&path).map_err(runtime_err)?;
-        open_lazy(AnyReader::Local(reader), keys)
+        open_lazy(AnyReader::Local(reader), keys, ids)
     })
 }
 
@@ -757,30 +812,42 @@ fn open_path(py: Python<'_>, path: String, keys: Option<Vec<String>>) -> PyResul
 /// build's `open()` routes URLs through the sync-XHR Python reader instead.
 #[cfg(not(target_os = "emscripten"))]
 #[pyfunction]
-#[pyo3(signature = (url, headers=None, keys=None))]
+#[pyo3(signature = (url, headers=None, keys=None, identity=None, passphrase=None))]
 fn open_url(
     py: Python<'_>,
     url: String,
     headers: Option<std::collections::HashMap<String, String>>,
     keys: Option<Vec<String>>,
+    identity: Option<Vec<String>>,
+    passphrase: Option<String>,
 ) -> PyResult<Graph> {
+    let ids = age_identities(identity, passphrase)?;
     let headers: Vec<(String, String)> =
         headers.map(|h| h.into_iter().collect()).unwrap_or_default();
     py.detach(|| {
         let policy = rete_core::http::FetchPolicy::from_env();
         let reader =
             HttpRangeReader::open_with_headers(&url, headers, policy).map_err(runtime_err)?;
-        open_lazy(AnyReader::Http(reader), keys)
+        open_lazy(AnyReader::Http(reader), keys, ids)
     })
 }
 
 /// Open a `.rete` image held in memory (eager: sections decode now).
 #[pyfunction]
-#[pyo3(signature = (data, keys=None))]
-fn open_bytes(py: Python<'_>, data: Vec<u8>, keys: Option<Vec<String>>) -> PyResult<Graph> {
+#[pyo3(signature = (data, keys=None, identity=None, passphrase=None))]
+fn open_bytes(
+    py: Python<'_>,
+    data: Vec<u8>,
+    keys: Option<Vec<String>>,
+    identity: Option<Vec<String>>,
+    passphrase: Option<String>,
+) -> PyResult<Graph> {
+    let ids = age_identities(identity, passphrase)?;
     py.detach(|| {
+        // An age image is decrypted into memory, with these identities alone.
         #[allow(unused_mut)]
-        let mut rete = Rete::open(&data).map_err(runtime_err)?;
+        let mut rete =
+            rete_core::age::with_identities(ids, || Rete::open(&data)).map_err(runtime_err)?;
         attach_keys(&rete, keys)?;
         let services = attach_services(&mut rete);
         Ok(Graph {
@@ -796,10 +863,17 @@ fn open_bytes(py: Python<'_>, data: Vec<u8>, keys: Option<Vec<String>>) -> PyRes
 /// length (`len()` method or `__len__`). Backed by fsspec, this reaches any
 /// authenticated store (S3, GCS, Azure) with zero code here.
 #[pyfunction]
-#[pyo3(signature = (obj, keys=None))]
-fn open_reader(py: Python<'_>, obj: Py<PyAny>, keys: Option<Vec<String>>) -> PyResult<Graph> {
+#[pyo3(signature = (obj, keys=None, identity=None, passphrase=None))]
+fn open_reader(
+    py: Python<'_>,
+    obj: Py<PyAny>,
+    keys: Option<Vec<String>>,
+    identity: Option<Vec<String>>,
+    passphrase: Option<String>,
+) -> PyResult<Graph> {
+    let ids = age_identities(identity, passphrase)?;
     let reader = PyRangeReader::new(py, obj)?;
-    py.detach(|| open_lazy(AnyReader::Py(reader), keys))
+    py.detach(|| open_lazy(AnyReader::Py(reader), keys, ids))
 }
 
 /// The `quoted_triple_syntax` argument: `"rdf12"` (or `""`, the default) or

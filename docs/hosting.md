@@ -32,6 +32,10 @@ hosts this project uses in production.
    `Content-Range`, then to `HEAD`'s `Content-Length`, which is
    CORS-safelisted and readable everywhere; the opt-in persistent range cache
    does the same when `Content-Range` is hidden.
+   An [encrypted file](encrypted-files.md) (`.rete.age`) is such a resource too:
+   it starts with age's header, not the `.rete`'s, so its length comes from
+   `Content-Range` or `HEAD`. A host stores and serves only ciphertext, and sees
+   which chunks are asked for.
 
 ### The ten-second check
 

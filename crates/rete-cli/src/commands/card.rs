@@ -1020,7 +1020,7 @@ fn measure_card(
     // string), so sharing it costs nothing and saves one HTTP HEAD per query.
     // The per-query CountingReader is what makes each run cold.
     let source: std::sync::Arc<dyn rete_core::RangeReader + Send + Sync> = if remote {
-        std::sync::Arc::new(crate::http::HttpRangeReader::open(path)?)
+        std::sync::Arc::new(crate::http::UrlReader::open(path)?)
     } else {
         std::sync::Arc::new(LocalRangeReader::open(path)?)
     };
@@ -1496,6 +1496,7 @@ pub(crate) fn append_card(
     );
     rec.lap(rete_core::build_trace::Phase::ContentHash);
     let build_info = seal();
+    super::range_source::refuse_encrypted_in_place(path)?;
     let mut file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)

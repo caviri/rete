@@ -576,15 +576,26 @@ export class Graph {
      * `xsd:base64Binary` literals. They belong to this handle alone. A key that
      * fits no slot of the file is refused by its id; a sealed item that does not
      * open makes the query that reads it throw, naming the item.
+     *
+     * `identity` (`AGE-SECRET-KEY-1...` strings) and `passphrase` open an
+     * **age-encrypted** image (`.rete.age`): it is decrypted into memory, and
+     * the identities are used for this open alone. Without them the open throws,
+     * naming the reason.
      * @param {Uint8Array} bytes
      * @param {string[] | null} [keys]
+     * @param {string[] | null} [identity]
+     * @param {string | null} [passphrase]
      */
-    constructor(bytes, keys) {
+    constructor(bytes, keys, identity, passphrase) {
         const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         var ptr1 = isLikeNone(keys) ? 0 : passArrayJsValueToWasm0(keys, wasm.__wbindgen_malloc);
         var len1 = WASM_VECTOR_LEN;
-        const ret = wasm.graph_new(ptr0, len0, ptr1, len1);
+        var ptr2 = isLikeNone(identity) ? 0 : passArrayJsValueToWasm0(identity, wasm.__wbindgen_malloc);
+        var len2 = WASM_VECTOR_LEN;
+        var ptr3 = isLikeNone(passphrase) ? 0 : passStringToWasm0(passphrase, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        var len3 = WASM_VECTOR_LEN;
+        const ret = wasm.graph_new(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }
@@ -1764,15 +1775,26 @@ export class RemoteGraph {
      * Open a remote `.rete` over HTTP range and keep it resident for repeated
      * querying. The first query faults in the dictionary chunks + index tiles it
      * needs; later queries on this handle reuse them and the block cache.
+     *
+     * `identity` and `passphrase` open an **age-encrypted** `.rete.age`: the
+     * reader decrypts the 64 KiB chunks the query touches, so a ranged read
+     * costs the same requests as a plain file. The identities are used for this
+     * open alone. Without them the open throws, naming the reason.
      * @param {string} url
      * @param {string[] | null} [keys]
+     * @param {string[] | null} [identity]
+     * @param {string | null} [passphrase]
      */
-    constructor(url, keys) {
+    constructor(url, keys, identity, passphrase) {
         const ptr0 = passStringToWasm0(url, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         var ptr1 = isLikeNone(keys) ? 0 : passArrayJsValueToWasm0(keys, wasm.__wbindgen_malloc);
         var len1 = WASM_VECTOR_LEN;
-        const ret = wasm.remotegraph_new(ptr0, len0, ptr1, len1);
+        var ptr2 = isLikeNone(identity) ? 0 : passArrayJsValueToWasm0(identity, wasm.__wbindgen_malloc);
+        var len2 = WASM_VECTOR_LEN;
+        var ptr3 = isLikeNone(passphrase) ? 0 : passStringToWasm0(passphrase, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        var len3 = WASM_VECTOR_LEN;
+        const ret = wasm.remotegraph_new(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }

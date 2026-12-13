@@ -652,7 +652,11 @@ and a closing <code>RETE</code> footer, and the reader confirms the length with 
 footer read.) A resource that is not a plain <code>.rete</code> (a polyglot page) falls back to
 <code>Content-Range</code>, then to <code>HEAD</code>'s <code>Content-Length</code>, which is
 CORS-safelisted and readable everywhere; the opt-in persistent range cache
-does the same when <code>Content-Range</code> is hidden.</li>
+does the same when <code>Content-Range</code> is hidden.
+An <a href="encrypted-files.html">encrypted file</a> (<code>.rete.age</code>) is such a resource too:
+it starts with age's header, not the <code>.rete</code>'s, so its length comes from
+<code>Content-Range</code> or <code>HEAD</code>. A host stores and serves only ciphertext, and sees
+which chunks are asked for.</li>
 </ol>
 <h3 id="the-ten-second-check">The ten-second check</h3>
 <pre><code class="language-sh"># 206 + a content-range header = ranges work. A ranged GET, not HEAD: many

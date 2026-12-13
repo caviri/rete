@@ -1287,6 +1287,31 @@ section kind 9. A reader before them (0.8.1 and earlier) refuses the header by
 name, because it does not know bit7; one that knows the flag refuses a feature
 name it does not know, by name. Every bit of the flags byte is now defined, so
 no flag can be unknown to a reader of this generation.</p>
+<h3 id="412-whole-file-encryption-age">4.12 Whole-file encryption (age)</h3>
+<p>Not a format change. A <code>.rete.age</code> is a standard <a href="https://c2sp.org/age">age v1</a>
+file whose payload is an unchanged <code>.rete</code> of any version: the inner file keeps
+its own header, content hash and file length, and <code>age -d</code> returns it byte for
+byte. A reader recognizes the resource by its first bytes
+(<code>age-encryption.org/v1\n</code>), never by name, and the ASCII-armored form is
+refused because it cannot be read by range.</p>
+<p><strong>Mapping a range.</strong> The payload follows the age header (at most 64 KiB) and a
+16-byte nonce, and is cut into chunks of 64 KiB of plaintext, each with a 16-byte
+authentication tag: chunk <em>i</em> sits at <code>header + 16 + i × 65,552</code>, and its nonce
+is <em>i</em> as 11 big-endian bytes followed by a byte that is 1 for the last chunk and
+0 for the others. With <em>L</em> the ciphertext bytes after the nonce, there are
+<em>n</em> = ⌈<em>L</em> / 65,552⌉ chunks and the plaintext is <em>L</em> − 16<em>n</em> bytes; the last
+chunk is empty only when the whole payload is. A range of the plaintext is
+therefore a run of chunks, fetched as one ciphertext range and decrypted
+whole. A reader sets the file length of §4.1 against the plaintext length, so a
+file cut short, at a chunk edge or inside a chunk, fails at open by the length
+check (§4.6), and the last chunk is authenticated with the last flag whenever it
+is read.</p>
+<p><strong>Recipients.</strong> X25519 and scrypt (alone in the header, work factor at most 2^22).
+Other stanza types are refused by name. The header MAC is checked before any
+other field is used.</p>
+<p><strong>What stays visible:</strong> the ciphertext length (so the plaintext length, to the
+chunk), the number and type of recipient stanzas, and which chunks a reader asks
+for. See <a href="encrypted-files.html">Encrypted files</a>.</p>
 <hr />
 <h2 id="5-dictionary">5. Dictionary</h2>
 <img class="img-sq" src="img/dictionary-roles.svg" alt="The dictionary is four front-coded sections. Terms used as both subject and object are shared and take IDs 1 to S, and the same ID means the same term in either position; subject-only and object-only terms continue at S+1 inside their own space; predicates get an independent ID space that starts again at 1. So a term's ID range alone tells you its role, with no second lookup. Every section is sorted, deduped and front-coded against the previous term, with a restart point every 16 terms giving O(log n) term-to-ID lookup, and is chunked at about 64 KiB so resolving one term faults in one chunk instead of the whole section.">

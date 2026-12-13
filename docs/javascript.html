@@ -859,6 +859,14 @@ and <code>blobRef</code> are SPARQL functions (see <a href="sealed.html">Sealed 
 from a page without the engine there are <code>openSealed(bytes, { key } or { itemKey }, rel)</code>,
 <code>sealedSegmentRange(ref, p0, p1)</code>, <code>openSealedSegments</code>, <code>sealedItemKey</code> and
 <code>parseSealedRef</code>, which use WebCrypto only.</p>
+<p><code>open(source, { identity, passphrase })</code> opens an <strong>age-encrypted</strong> <code>.rete.age</code> (<a href="encrypted-files.html">Encrypted
+files</a>): bytes, an <code>http(s)://</code> URL read by range, or a Node <code>file://</code> URL.
+<code>identity</code> is an <code>AGE-SECRET-KEY-1...</code> string (the text of an identity file works) or an array
+of them; <code>passphrase</code> is for a file encrypted to one. They belong to that graph alone, and a
+sealed file inside an age file needs <code>identity</code> and <code>keys</code>. A remote file fetches and decrypts
+only the 64 KiB chunks a query touches. Without a key the open throws, naming the reason (no
+identity, a failed MAC, a damaged chunk, a truncation, an armored file). The browser engine
+opens scrypt work factors up to 2^20 (the CLI opens up to 2^22).</p>
 <p><code>build(text, "jsonld")</code> and <code>build(text, "yamlld")</code> read documents whose contexts are
 inline. A document that names a remote <code>@context</code> fails with an error naming the IRI;
 the browser engine fetches nothing. Use the CLI's <code>--context</code> for that.</p>
@@ -910,6 +918,7 @@ measurements and the which-level-when table live on the dedicated page:
 <tr><td>RDF 1.2 Turtle/TriG in, triple terms out</td><td>✅</td><td><code>quotedTripleSyntax</code> on <code>build()</code> and the N-Quads writers</td></tr>
 <tr><td>Stored files (blob section)</td><td>✅ 0.8.1</td><td><code>blobs</code> on <code>build()</code></td></tr>
 <tr><td>Sealed values</td><td>✅ 0.8.2</td><td><code>sealKey</code> on <code>build()</code>, <code>keys</code> on <code>open()</code>, <code>openSealed()</code></td></tr>
+<tr><td>Encrypted files (age)</td><td>✅ 0.8.2</td><td><code>identity</code>, <code>passphrase</code> on <code>open()</code></td></tr>
 <tr><td>Custom headers / custom readers</td><td>⏳</td><td>planned</td></tr>
 <tr><td>Builder (card, pyramid options)</td><td>⏳</td><td>use <code>build()</code> or the Python/CLI builders</td></tr>
 <tr><td>Editing a local file (SPARQL Update)</td><td>—</td><td>the SQLite sidecar of <code>rete local</code> / Python <code>open_local()</code> needs file locking, which wasm32 does not have. Send updates to a <a href="https://github.com/caviri/rete/tree/main/clients/server#updates"><code>rete-server</code></a> or <code>rete serve</code> over HTTP instead</td></tr>

@@ -212,6 +212,13 @@ They take a sixth, `seal_key` (64 hex characters), which is `rete build --seal-k
 keys belong to that handle, and a sealed item that does not open makes the query, page or dump
 that reads it throw, naming the item. See [Sealed values](sealed.md).
 
+`Graph` and `RemoteGraph` also take `identity` (an array of `AGE-SECRET-KEY-1...` strings) and
+`passphrase` as their third and fourth arguments, to open an age-encrypted `.rete.age`
+([Encrypted files](encrypted-files.md)). A `RemoteGraph` decrypts the chunks it fetches, below
+the block cache, and an engine opens scrypt work factors up to 2^20. The identities are used for
+that open alone. The persistent range caches (the playground's and the landing page's) store what
+the network returned, which is ciphertext; the landing page's does not keep an age file at all.
+
 `sparql_url` runs full SPARQL against a **remote `.rete` URL without
 downloading it**: it reads the header, the dictionary chunk directories and
 index tile directories, then faults in only the dictionary chunks and index

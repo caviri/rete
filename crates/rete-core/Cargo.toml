@@ -80,6 +80,15 @@ sha2 = "0.10"
 # every nonce come from the caller and the construction, never from here.
 aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
 hkdf = { version = "0.12", default-features = false }
+# Whole-file encryption (src/age.rs): age v1 as RustCrypto/dalek, pure Rust.
+# default-features = false on all of them so none pulls getrandom: the read path
+# takes no randomness, and the writer gets its random bytes from the caller.
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+x25519-dalek = { version = "3", default-features = false }
+scrypt = { version = "0.11", default-features = false }
+hmac = { version = "0.12", default-features = false }
+bech32 = { version = "0.11", default-features = false, features = ["alloc"] }
+zeroize = "1"
 # Randomness for the SPARQL RAND/UUID/STRUUID/BNODE built-ins. On
 # wasm32-unknown-unknown getrandom has no default backend: a *browser* consumer
 # turns on the `wasm-js` feature below (crypto.getRandomValues); a non-browser
@@ -106,6 +115,8 @@ ureq = { version = "2", optional = true, default-features = false, features = ["
 # transitive `rand` are fine here). Generates random graphs/queries and shrinks
 # any counterexample to a minimal failing case — the SQLite-style invariant net.
 proptest = "1"
+# The zlib-compressed C2SP age vectors (tests/age_cctv.rs).
+flate2 = "1"
 
 [features]
 default = ["compression", "rdf12-turtle", "jsonld", "unicode-regex", "regex-perf"]

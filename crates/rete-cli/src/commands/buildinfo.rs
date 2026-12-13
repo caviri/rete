@@ -1318,6 +1318,7 @@ pub(crate) fn patch_build_info(path: &std::path::Path, info: &[u8]) -> anyhow::R
         }
         return Ok(());
     }
+    super::range_source::refuse_encrypted_in_place(path)?;
     let mut f = std::fs::OpenOptions::new()
         .read(true)
         .write(true)

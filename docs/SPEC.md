@@ -737,6 +737,36 @@ name, because it does not know bit7; one that knows the flag refuses a feature
 name it does not know, by name. Every bit of the flags byte is now defined, so
 no flag can be unknown to a reader of this generation.
 
+### 4.12 Whole-file encryption (age)
+
+Not a format change. A `.rete.age` is a standard [age v1](https://c2sp.org/age)
+file whose payload is an unchanged `.rete` of any version: the inner file keeps
+its own header, content hash and file length, and `age -d` returns it byte for
+byte. A reader recognizes the resource by its first bytes
+(`age-encryption.org/v1\n`), never by name, and the ASCII-armored form is
+refused because it cannot be read by range.
+
+**Mapping a range.** The payload follows the age header (at most 64 KiB) and a
+16-byte nonce, and is cut into chunks of 64 KiB of plaintext, each with a 16-byte
+authentication tag: chunk *i* sits at `header + 16 + i × 65,552`, and its nonce
+is *i* as 11 big-endian bytes followed by a byte that is 1 for the last chunk and
+0 for the others. With *L* the ciphertext bytes after the nonce, there are
+*n* = ⌈*L* / 65,552⌉ chunks and the plaintext is *L* − 16*n* bytes; the last
+chunk is empty only when the whole payload is. A range of the plaintext is
+therefore a run of chunks, fetched as one ciphertext range and decrypted
+whole. A reader sets the file length of §4.1 against the plaintext length, so a
+file cut short, at a chunk edge or inside a chunk, fails at open by the length
+check (§4.6), and the last chunk is authenticated with the last flag whenever it
+is read.
+
+**Recipients.** X25519 and scrypt (alone in the header, work factor at most 2^22).
+Other stanza types are refused by name. The header MAC is checked before any
+other field is used.
+
+**What stays visible:** the ciphertext length (so the plaintext length, to the
+chunk), the number and type of recipient stanzas, and which chunks a reader asks
+for. See [Encrypted files](encrypted-files.md).
+
 ---
 
 ## 5. Dictionary

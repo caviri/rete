@@ -91,6 +91,7 @@ python3 -P - <<'PY'
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -122,7 +123,9 @@ OUT.mkdir(parents=True, exist_ok=True)
 problems = []
 
 
-def run(*argv):
+def run(*argv, identity=None):
+    if identity is not None:
+        argv = (*argv, "--identity", str(identity))
     p = subprocess.run([RETE, *argv], capture_output=True, text=True)
     return p.returncode, p.stdout, p.stderr
 
@@ -136,19 +139,32 @@ def build(fx, out_path):
     if fx.get("cardFile"):
         argv += ["--card-file", str(SRC / fx["cardFile"])]
     argv += fx.get("extraArgs", [])
+    # An encrypted fixture is the plain build, then `rete encrypt` to the TEST
+    # identity's recipient (tests/gate/fixtures/age-test-identity.txt).
+    plain_path = out_path.with_name(out_path.name + ".plain.tmp") if fx.get("encryptTo") else None
+    if plain_path is not None:
+        argv[argv.index("-o") + 1] = str(plain_path)
     code, _, err = run(*argv)
     if code != 0:
         problems.append(
             f"{fx['out']}: `rete {' '.join(argv)}` exited {code}\n  {err.strip()[:400]}"
         )
         return False
+    if plain_path is not None:
+        ident = (SRC / fx["encryptTo"]).read_text(encoding="utf-8")
+        recipient = re.search(r"^# public key: (age1\S+)", ident, re.M).group(1)
+        code, _, err = run("encrypt", str(plain_path), "-r", recipient, "-o", str(out_path))
+        plain_path.unlink(missing_ok=True)
+        if code != 0:
+            problems.append(f"{fx['out']}: `rete encrypt` exited {code}\n  {err.strip()[:400]}")
+            return False
     return True
 
 
-def observe(path):
+def observe(path, identity=None):
     """Everything the manifest can assert, read back off the produced file."""
     obs = {}
-    code, out, _ = run("info", str(path))
+    code, out, _ = run("info", str(path), identity=identity)
     if code != 0:
         return None
     for line in out.splitlines():
@@ -158,11 +174,11 @@ def observe(path):
                 obs[key] = int(line.split(":", 1)[1].strip())
     # `rete graphs` lists one IRI per line, or prints the prose
     # "(default graph only — no named graphs)" — count only the IRIs.
-    code, out, _ = run("graphs", str(path))
+    code, out, _ = run("graphs", str(path), identity=identity)
     obs["namedGraphs"] = len([l for l in out.splitlines() if l.startswith("<")]) if code == 0 else -1
-    code, out, _ = run("sparql", str(path), "ASK { ?s ?p ?o }")
+    code, out, _ = run("sparql", str(path), "ASK { ?s ?p ?o }", identity=identity)
     obs["defaultGraphNonEmpty"] = out.strip() == "true" if code == 0 else None
-    code, out, _ = run("card", "--json", str(path))
+    code, out, _ = run("card", "--json", str(path), identity=identity)
     obs["card"] = json.loads(out) if code == 0 and out.lstrip().startswith("{") else None
     return obs
 
@@ -180,7 +196,11 @@ def verify(fx, path):
     if not path.exists():
         problems.append(f"{name}: missing from {OUT.relative_to(ROOT)} — {REBUILD}")
         return None
-    obs = observe(path)
+    identity = SRC / fx["encryptTo"] if fx.get("encryptTo") else None
+    if want.get("ageEncrypted") and path.read_bytes()[:22] != b"age-encryption.org/v1\n":
+        problems.append(f"{name}: is not an age file (no age header) — {REBUILD}")
+        return None
+    obs = observe(path, identity)
     if obs is None:
         problems.append(
             f"{name}: `rete info` cannot read it — truncated, or written by an "
@@ -286,7 +306,7 @@ if stamp_path.exists():
 
 sources = {}
 for fx in manifest["fixtures"]:
-    for key in ("source", "cardFile"):
+    for key in ("source", "cardFile", "encryptTo"):
         if fx.get(key):
             sources[fx[key]] = sha256(SRC / fx[key])
 

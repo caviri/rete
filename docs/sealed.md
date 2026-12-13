@@ -120,5 +120,8 @@ the feature name refuses the file and names the feature. See
 ## Not yet
 
 Sealing chosen predicates with several keys, and filters that decrypt as they go,
-come later; the format already has room for them. So does encrypting the whole
-file.
+come later; the format already has room for them.
+
+Hiding the whole file, not only its values, is [Encrypted files](encrypted-files.md):
+a `.rete` in an age file, read by range. It composes with sealing: a sealed file
+inside an age file needs an identity and a key.

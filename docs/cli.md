@@ -448,6 +448,13 @@ key id (`params.seal`) and a keyed digest of each input, never the key or a plai
 input hash. A Rete before 0.8.2 refuses such a file by name. Read it with `--key`
 (below); see [Sealed values](sealed.md).
 
+`--encrypt-to RECIPIENT` (repeatable, an `age1...` key from `rete keygen --age`) and
+`--encrypt-passphrase-env VAR` write the finished file as an age-encrypted
+`.rete.age` ([Encrypted files](encrypted-files.md)): the build runs as usual into
+`<out>.plain.rete` next to `-o`, which is then encrypted into `-o` and removed. A
+build that is killed can leave the plain file behind: delete it. They combine with
+`--seal-key`.
+
 ```sh
 rete keygen --seal > photos.key
 rete build photos.nt -o photos.rete --seal-key photos.key
@@ -813,6 +820,34 @@ Print a new seal key: 32 random bytes from the operating system as 64 hex charac
 Save it to a file and give that file to `rete build --seal-key` and, to read the
 values back, to `--key` on `sparql`, `query`, `export`, `verify`, `merge`,
 `repyramid`, `gql`, `cypher` and the `*-url` commands. A lost key cannot be recovered.
+
+### `rete keygen --age`
+Print a new age identity and its recipient, in the format of `age-keygen`: a
+`# created:` line, a `# public key: age1...` line and the `AGE-SECRET-KEY-1...`
+line. Keep the output as the identity file (`--identity`), and give the recipient
+to `rete build --encrypt-to` or `rete encrypt -r`. A lost identity cannot be
+recovered. See [Encrypted files](encrypted-files.md).
+
+### `rete encrypt <in> (-r RECIPIENT ... | --passphrase-env VAR) -o <out.rete.age>`
+Encrypt a file to age recipients (`-r`, repeatable) or to a passphrase held in an
+environment variable, as a standard age v1 file that `age -d` also reads and every
+command below reads by range with `--identity`. The input must be plain. The file
+is written beside `-o` and renamed into place. The work factor of a passphrase is
+age's default, 2^18.
+
+### `rete decrypt <in.rete.age|URL> -o <out> (--identity FILE | --passphrase-env VAR)`
+Write the plain file back, byte for byte what `age -d` gives. It reads everything,
+so a damaged or truncated chunk fails before the output exists.
+
+### `--identity FILE` and `--passphrase-env VAR` (every command)
+Open an age-encrypted file or URL: `--identity` is an identity file (`AGE-SECRET-KEY-1...`
+lines; `-` reads stdin), repeatable; `--passphrase-env` names a variable that holds the
+passphrase, repeatable. They work on every command that opens a `.rete`, a path or a
+URL, and a plain file ignores them. Without one an age file fails with a message that
+says so. A file whose recipients are SSH or plugin keys is refused by name; so is the
+ASCII-armored form. A command that edits a file in place (`recard`, `convert` in
+place and the like) refuses an age file: decrypt, edit, encrypt again. See
+[Encrypted files](encrypted-files.md).
 
 ### `rete convert <in.rete> -o <out.rete> [--tmp-dir dir] [--cluster-subjects-by-class] [--no-derive-iris] [--no-label-index] [--no-card-costs] [--memory-budget-mb N]`
 Turn a format `0x05`, `0x06` or `0x07` file into format `0x08`
