@@ -84,7 +84,7 @@ hkdf = { version = "0.12", default-features = false }
 # default-features = false on all of them so none pulls getrandom: the read path
 # takes no randomness, and the writer gets its random bytes from the caller.
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
-x25519-dalek = { version = "2", default-features = false }
+x25519-dalek = { version = "3", default-features = false }
 scrypt = { version = "0.11", default-features = false }
 hmac = { version = "0.12", default-features = false }
 bech32 = { version = "0.11", default-features = false, features = ["alloc"] }

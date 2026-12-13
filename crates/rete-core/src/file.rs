@@ -440,7 +440,7 @@ pub enum FileError {
     #[error("{0}")]
     Seal(String),
     /// An age-encrypted file that did not open (see [`crate::age`]).
-    #[error("{0}")]
+    #[error(transparent)]
     Age(#[from] crate::age::AgeError),
 }
 
