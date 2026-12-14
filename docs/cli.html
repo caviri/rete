@@ -767,7 +767,8 @@ still passed there (<a href="compatibility.html">compatibility.md</a>). The publ
 <pre><code class="language-sh">rete build data.nt -o data.rete --no-pyramid --label-index   # labels + schema, no pyramid
 rete build huge.nq.gz -o huge.rete --memory-budget-mb 3000 --label-index
 </code></pre>
-<p><strong>The memory-bounded build (<code>--memory-budget-mb N</code>).</strong> It writes format <code>0x06</code> directly: the sections stay in the spill, and the one write copies each of them to its final place in the output and deletes it, so the disk holds the spill (its peak is in the sort phases, and all of it when the write starts) plus an output that grows file by file as the spill shrinks: at any moment at most the data of the file being copied is in both (no intermediate file, no convert pass). A failure before the first spill file is deleted keeps the whole spill and prints its path; the output is written under a working name beside the final one and renamed once synced. It reads the input
+<p><strong>The memory-bounded build (<code>--memory-budget-mb N</code>, <code>--in-memory</code>).</strong> When neither <code>--memory-budget-mb</code> nor <code>--in-memory</code> is given (and the inputs are local <code>.nt</code>/<code>.nq</code>/<code>.ttl</code>/<code>.trig</code>/<code>.jelly</code> files without <code>--materialize</code>, <code>--reason</code>, or an explicit <code>--pyramid-algo louvain</code>), <code>rete build</code> estimates the peak in-RAM working set as 6× the uncompressed input bytes (counting <code>.gz</code>/<code>.gzip</code> inputs at 5× their on-disk size) and compares it against available memory (<code>MemAvailable</code> / cgroup v1 &amp; v2 headroom, or <code>RETE_AVAILABLE_MEMORY_MB</code> when set). If the estimate exceeds half of available memory, <code>rete build</code> logs a notice to stderr and automatically switches to <code>--memory-budget-mb</code> set to half of available memory (at least 64 MiB); pass <code>--in-memory</code> (conflicts with <code>--memory-budget-mb</code>) to force the unbounded in-RAM build.</p>
+<p>The memory-bounded build writes format <code>0x06</code> directly: the sections stay in the spill, and the one write copies each of them to its final place in the output and deletes it, so the disk holds the spill (its peak is in the sort phases, and all of it when the write starts) plus an output that grows file by file as the spill shrinks: at any moment at most the data of the file being copied is in both (no intermediate file, no convert pass). A failure before the first spill file is deleted keeps the whole spill and prints its path; the output is written under a working name beside the final one and renamed once synced. It reads the input
 once and cuts it into chunks of about half the budget, or smaller where the
 chunk's dictionary would take its working set past 85% of the budget (0.4.2):
 a term-dense stretch, two new terms per statement like the OpenCitations Meta
@@ -875,9 +876,12 @@ with the bytes it had read and no rows. Only the content, and the byte budget
 (which counts reads and gives the same answer every time), decide which
 queries the card keeps.
 <code>rete recard</code> and <code>rete merge</code> do the same under their own
-<code>--memory-budget-mb</code>. Without a budget (the in-RAM build) nothing changes: the
-reader's caches are sized from the free RAM and no query is stopped. The ceiling
-reads <code>/proc</code>, so it is a Linux feature; elsewhere no query is stopped.
+<code>--memory-budget-mb</code>, and every starter query's lazy open also caps its
+dictionary and tile caches to the command's budget (accounting for resident
+<code>0x05</code> spill directories before the output file exists) on all platforms.
+Without a budget (the in-RAM build) nothing changes: the
+reader's caches are sized from the free RAM and no query is stopped. The RSS ceiling
+reads <code>/proc</code>, so it is a Linux feature; elsewhere the cache caps still apply, while no query is stopped mid-run.
 <code>RETE_COST_MEMORY_HEADROOM_MB</code> replaces the 32 MiB (the tests set it to 0).</p>
 <p>The costs are measured twice, and only the second set is recorded. The first
 run is against the finished sections, before the output exists, and decides
