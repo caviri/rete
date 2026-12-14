@@ -797,7 +797,9 @@ warning about. N-Triples and N-Quads read both spellings either way.</p>
 <p><code>build_with_card_syntax</code> and <code>build_bytes</code> take an optional fifth argument,
 <code>blobs</code>, which is <code>rete build --blobs[=MIN]</code>: <code>true</code> for the 16 KiB default, a
 number for MIN, left out for no blob section.</p>
-<p>They take a sixth, <code>seal_key</code> (64 hex characters), which is <code>rete build --seal-key</code>. The <code>Graph</code> and
+<p>They take a sixth, <code>seal_key</code> (64 hex characters), which is <code>rete build --seal-key</code>, or the JSON of a
+plan <code>{"keys": {"0": hex, "1": hex}, "predicates": {iri: slot}, "base64": 0}</code> to seal chosen predicates
+under several keys. The <code>Graph</code> and
 <code>RemoteGraph</code> constructors take an optional <code>keys</code> array of seal keys as their last argument: the
 keys belong to that handle, and a sealed item that does not open makes the query, page or dump
 that reads it throw, naming the item. See <a href="sealed.html">Sealed values</a>.</p>

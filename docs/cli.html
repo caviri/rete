@@ -1052,8 +1052,8 @@ and comparisons on it are type errors. Equal values are one term, so the number 
 distinct values, how many subjects share each, an approximate length and the
 access pattern are visible; put what must not be in a separate file, encrypted
 whole (<a href="encrypted-files.html">Encrypted files</a>). A <code>FILTER</code> over a sealed column
-(<code>CONTAINS</code>, a range) opens every candidate: it is a scan. Readers older than
-0.8.3 refuse the file by name.</p>
+(<code>CONTAINS</code>, a range) opens every candidate: it is a scan. A reader that does
+not know <code>seal-literals-v1</code> refuses the file by name.</p>
 <p><code>--named-graphs quad</code> (the default, and since format <code>0x06</code> the only layout)
 stores the named graphs of an N-Quads/TriG input in the <strong>quad index</strong>. The
 <code>0x05</code> alternative, <code>per-graph</code> (one permutation index per graph, the

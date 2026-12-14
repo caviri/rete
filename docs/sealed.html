@@ -641,6 +641,63 @@ builds (<code>--memory-budget-mb</code> too). A base64 value that is not canonic
 breaks, missing padding) or that sits inside a quoted triple cannot be sealed, so
 the build stops with the count and the first subject instead of leaving it in
 clear.</p>
+<h2 id="seal-chosen-predicates-under-several-keys">Seal chosen predicates, under several keys</h2>
+<p><code>--seal-key FILE</code> seals every base64 value under one key. To seal the <strong>values of
+chosen predicates</strong>, each group under its own key, so that one file can serve
+several readers, give a key per slot and say which predicate goes where:</p>
+<pre><code class="language-sh">rete build people.ttl -o people.rete \
+  --seal-key 0=media.key   --seal-base64 0 \
+  --seal-key 1=staff.key   --seal-predicate http://schema.org/email=1 \
+                           --seal-predicate http://schema.org/telephone=1 \
+  --seal-key 2=health.key  --seal-predicate http://example.org/diagnosis=2
+rete sparql people.rete --key staff.key \
+  "SELECT ?p ?e WHERE { ?p &lt;http://schema.org/email&gt; ?e }"
+</code></pre>
+<ul>
+<li>A slot is a number from 0 to 255 with its own key file. <code>--seal-key FILE</code> alone
+is slot 0, as before.</li>
+<li><code>--seal-predicate IRI=SLOT</code> seals every literal object of that predicate under
+the slot's key, whatever its datatype or language. A base64 value stays a sealed
+file; any other literal becomes a sealed literal.</li>
+<li><code>--seal-base64 SLOT</code> says where the base64 values no predicate covers go;
+<code>none</code> leaves them in clear. A bare <code>--seal-key FILE</code> seals them in slot 0.</li>
+<li>A predicate with an IRI or a blank node as an object is refused, by name: only
+literals can be sealed. So is a quoted triple that names a sealed predicate.</li>
+<li>Both builds write the same bytes. Files with sealed literals need a reader that
+knows <code>seal-literals-v1</code>; older ones refuse them by name.</li>
+</ul>
+<p>What each reader sees:</p>
+<table><thead><tr><th>Reader</th><th>A sealed literal</th></tr></thead><tbody>
+<tr><td>no key</td><td>a <code>rete:sealed</code> term. Counts, subject joins, <code>OPTIONAL</code>, <code>EXISTS</code>, <code>GROUP BY</code> and <code>DISTINCT</code> work on terms; a function or comparison on it is a type error</td></tr>
+<tr><td>the slot's key</td><td>the original literal, in the answer and in <code>FILTER</code>, <code>ORDER BY</code>, <code>GROUP BY</code>, aggregates and <code>BIND</code></td></tr>
+<tr><td>another slot's key</td><td>a <code>rete:sealed</code> term: each key opens its own slot only</td></tr>
+</tbody></table>
+<p>With the key, a constant in a pattern (<code>?p schema:email "a.org"</code>) is found
+without decrypting the column. A <code>FILTER</code> over a sealed column (<code>CONTAINS</code>, a
+range) opens every candidate, so it is a scan. The text index, the label index and
+the card never see sealed values.</p>
+<h3 id="what-leaks">What leaks</h3>
+<p>Say it plainly:</p>
+<ol>
+<li><strong>Equality and frequency.</strong> Equal values are one term, so the number of
+distinct values and how many subjects share each one are visible. A field with
+few values (a country, a yes or no) can be guessed from the counts.</li>
+<li><strong>Length</strong>, in steps of 32 bytes.</li>
+<li><strong>Which subjects have the property</strong>, and how many values each has. The
+structure is not hidden.</li>
+<li><strong>The access pattern</strong> over HTTP: which items a reader fetches.</li>
+</ol>
+<p>Two limits to know:</p>
+<ul>
+<li>A sealed value does not join an equal value in clear, or in another slot: they
+are different terms.</li>
+<li>A constant with a variable predicate (<code>?s ?p "yes"</code>) matches the term in clear
+when the file holds the same text both in clear and sealed. With the predicate
+given, the sealed value is looked up first.</li>
+</ul>
+<p>When that is too much, do not look for more cryptography here: put those triples
+in a separate file, <a href="encrypted-files.html">encrypted whole</a>, and query it with the
+public file through <code>federate()</code> or <code>SERVICE</code>.</p>
 <h2 id="read">Read</h2>
 <pre><code class="language-sh">rete sparql photos.rete "SELECT ?s ?d WHERE { ?s &lt;http://schema.org/image&gt; ?d }"
 rete sparql photos.rete --key photos.key "SELECT ?s ?d WHERE { ?s &lt;http://schema.org/image&gt; ?d }"
@@ -655,9 +712,9 @@ it, the answer is the original <code>xsd:base64Binary</code> literal. The functi
 <tr><td><code>fn:blobType(?d)</code></td><td>the type sniffed from the plaintext</td></tr>
 <tr><td><code>fn:blobRef(?d)</code></td><td><code>off=…&amp;len=…&amp;type=…&amp;seal=rsl1&amp;slot=…&amp;rel=…</code>: where the encrypted item sits in the file</td></tr>
 </tbody></table>
-<p>A filter function other than <code>STR</code> and <code>DATATYPE</code> sees the sealed term, not the
-plaintext, as it sees a stored file's reference term. Filtering on what is inside
-a sealed value is not supported yet.</p>
+<p>A filter function other than <code>STR</code> and <code>DATATYPE</code> sees a sealed <em>file's</em> term, not
+the plaintext, as it sees a stored file's reference term. A sealed <em>literal</em> is
+read by the evaluator itself (above).</p>
 <p>A key that fits no slot of the file is refused, by its id. A sealed item that
 does not open (a changed byte, the wrong key) is an error that names the item,
 never garbage: the CLI exits non-zero after printing the answer, and a library
@@ -665,21 +722,19 @@ call throws or raises.</p>
 <table><thead><tr><th>Command</th><th>With a sealed file</th></tr></thead><tbody>
 <tr><td><code>export</code></td><td>fails unless a key opens it; <code>--allow-sealed</code> writes the sealed literals</td></tr>
 <tr><td><code>verify</code></td><td>checks the digests (they cover the ciphertext); with <code>--key</code> it also opens every item</td></tr>
-<tr><td><code>merge</code>, <code>repyramid</code></td><td>need the key, and seal the result under it</td></tr>
+<tr><td><code>merge</code>, <code>repyramid</code></td><td>need every slot's key, and seal the result the same way (same slots, same predicates)</td></tr>
+<tr><td><code>info</code></td><td>lists the slots (key ids), the predicates each seals and the base64 slot; <code>--json</code> too</td></tr>
 <tr><td><code>recard</code>, <code>convert</code></td><td>copy the sections, the seal with them</td></tr>
 </tbody></table>
 <h2 id="libraries">Libraries</h2>
 <p>Keys belong to the graph you open, so two graphs with different keys work in one
 process.</p>
 <table><thead><tr><th>Where</th><th>Build</th><th>Open</th></tr></thead><tbody>
-<tr><td>JavaScript</td><td><code>build(text, "nt", { sealKey })</code></td><td><code>open(bytes, { keys: [hex] })</code>, also for <code>http(s)://</code> URLs</td></tr>
-<tr><td>Browser engine</td><td>sixth argument of <code>build_with_card_syntax</code> / <code>build_bytes</code></td><td>second argument of <code>Graph</code> and <code>RemoteGraph</code></td></tr>
-<tr><td>Python</td><td><code>rete.build(text, seal_key=hex)</code>, <code>Builder().seal_key(hex)</code></td><td><code>rete.open(src, keys=[hex])</code></td></tr>
-<tr><td>R</td><td><code>rete_build(text, seal_key = hex)</code></td><td><code>rete_open(src, keys = hex)</code></td></tr>
-<tr><td>Java</td><td><code>rete.build(rdf, "nt", "", 0L, hex)</code></td><td><code>Rete.openFile(path, OpenOptions.none().sealKey(hex))</code>, also <code>load</code> and <code>openRemote</code></td></tr>
-<tr><td>Claude Desktop extension</td><td></td><td>a seal key file in the extension's settings</td></tr>
+<tr><td>JavaScript</td><td><code>build(text, "nt", { sealKey })</code>, or <code>{ sealKeys: {0: k0, 1: k1}, sealPredicates: {iri: slot}, sealBase64: 0 }</code></td><td><code>open(bytes, { keys: [k0, k1] })</code>, also for <code>http(s)://</code> URLs</td></tr>
+<tr><td>Browser engine</td><td>sixth argument of <code>build_with_card_syntax</code> / <code>build_bytes</code>: a key, or the JSON of a plan <code>{keys, predicates, base64}</code></td><td>second argument of <code>Graph</code> and <code>RemoteGraph</code></td></tr>
+<tr><td>Python</td><td><code>rete.build(text, seal_key=hex)</code>, or <code>seal_keys={0: k0, 1: k1}, seal_predicates={iri: slot}, seal_base64=0</code>; <code>Builder().seal_key(hex)</code>, <code>Builder().seal_plan(keys, predicates, base64)</code></td><td><code>rete.open(src, keys=[k0, k1])</code></td></tr>
 </tbody></table>
-<p>The Claude Desktop extension reads keys from a file, one per line, and uses them for every graph it opens. Its tools do not print them.</p>
+<p>R, Java and the Claude Desktop extension do not take keys yet.</p>
 <h2 id="open-an-item-from-a-page">Open an item from a page</h2>
 <p>A page can decrypt a value without the engine. Ask for <code>fn:blobRef</code>, fetch the
 range, and open it with WebCrypto. The npm package has the helper:</p>
@@ -714,8 +769,9 @@ name rather than answer with sealed terms. A reader that knows the flag and not
 the feature name refuses the file and names the feature. See
 <a href="compatibility.html">Compatibility</a>.</p>
 <h2 id="not-yet">Not yet</h2>
-<p>Sealing chosen predicates with several keys, and filters that decrypt as they go,
-come later; the format already has room for them.</p>
+<p>Sealing IRIs (they are the structure, and every index is built on their order),
+several complete graphs under several keys in one file, and searchable encryption
+for substrings and ranges are not part of this.</p>
 <p>Hiding the whole file, not only its values, is <a href="encrypted-files.html">Encrypted files</a>:
 a <code>.rete</code> in an age file, read by range. It composes with sealing: a sealed file
 inside an age file needs an identity and a key.</p>

@@ -849,6 +849,11 @@ or <code>ArrayBuffer</code> for any format (text formats are read as UTF-8).</p>
 section, raw and once per content, and <code>fn:blobRef</code> gives its byte range for one
 HTTP range request (see <a href="cli.html">rete build</a>). <code>true</code> means 16 KiB, a number sets
 MIN, and it is off by default. Queries return the same literals.</p>
+<p>To seal the values of chosen predicates, each under its own key, give
+<code>{ sealKeys: { 0: k0, 1: k1 }, sealPredicates: { "http://schema.org/email": 1 }, sealBase64: 0 }</code>
+(<code>sealBase64: null</code> leaves the other base64 values in clear), and open with
+<code>{ keys: [k0, k1] }</code>; a slot whose key is missing reads as <code>rete:sealed</code> terms
+(<a href="sealed.html#seal-chosen-predicates-under-several-keys">Sealed values</a>).</p>
 <p><code>build(text, format, { sealKey })</code> is <code>rete build --seal-key</code>: 64 hex characters (or
 32 bytes). Every canonical <code>xsd:base64Binary</code> object is encrypted into the blob
 section. Open the file with <code>open(source, { keys: [hex] })</code>, for bytes and for
