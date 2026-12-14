@@ -806,6 +806,7 @@ order:</p>
 <tr><td>28</td><td><code>csr</code></td><td>data</td><td><code>0x08</code> (<code>P_CSR</code>): node-map blocks and ~64 KiB compressed forward/reverse CSR vertex pages (§6.10)</td></tr>
 <tr><td>29</td><td><code>triple-terms</code></td><td>data</td><td><code>0x08</code>+ (<code>P_TRIPLE_TERMS</code>): structured <code>(s_node, p_id, o_node)</code> Group 4 forward and reverse blocks (§6.11)</td></tr>
 <tr><td>30</td><td><code>shape</code></td><td>data</td><td><code>0x09</code> (<code>P_SHAPES</code>): subject-shape map blocks, column frames and escape tiles (§4.13)</td></tr>
+<tr><td>31</td><td><code>seal-index</code></td><td>data</td><td><code>0x08</code> (feature <code>seal-literals-v1</code>): the blind index of sealed literals (§5.5), raw, right after the blob section</td></tr>
 <tr><td>22</td><td><code>card-annex</code></td><td>data</td><td><code>0x07</code>: the card fields too big for the hot card (§4.4), the internal codec over a JSON object; optional, cold, always the <strong>last</strong> section</td></tr>
 </tbody></table>
 <p>A reader ignores a kind it does not know (<code>verify</code> still checks its digest),
@@ -834,7 +835,7 @@ permutation; <code>6</code>, the quad order number of SPOG), the number of class
 of each of the <em>k</em> + 1 runs, run 0 first (§6.6). The runs partition the
 order's tiles, in order; no leaf of the index unit root (or, for SPOG, of the
 quad unit root) spans two runs.</li>
-<li><strong>Required features</strong> (<code>0x08</code>, flag bit7): a sequence of length-prefixed UTF-8 names, at most 64. A reader that does not know a name refuses the file and says which (<code>unsupported .rete feature "name"</code>). The one name today is <code>seal-v1</code> (§5.5); the flag and the unit stand or fall together, and <code>seal-v1</code> goes with a <code>seal</code> section. Later features (whole-file keys, sealed literals) add names, not header bits: bit7 is the last free flag bit, spent once as a gateway.</li>
+<li><strong>Required features</strong> (<code>0x08</code>, flag bit7): a sequence of length-prefixed UTF-8 names, at most 64. A reader that does not know a name refuses the file and says which (<code>unsupported .rete feature "name"</code>). The names today are <code>seal-v1</code> and <code>seal-literals-v1</code> (§5.5); the flag and the unit stand or fall together, <code>seal-v1</code> goes with a <code>seal</code> section and <code>seal-literals-v1</code> with a <code>seal-index</code> section (kind 31). Later features add names, not header bits: bit7 is the last free flag bit, spent once as a gateway.</li>
 <li><strong>Derived IRI families</strong> (<code>0x08</code>, flag bit5): the number of families, and per family:
 the number of holes <em>n</em>, the first literal piece, then per hole its predicate
 IRI, its object-IRI prefix and the literal piece after it, then the number of
@@ -1295,7 +1296,10 @@ themselves (§5.3; <code>--no-derive-iris</code> turns that off).</p>
 bit6 and section kind 24. A <code>0x08</code> reader that does not know the flag (0.8.0)
 refuses the header by name rather than answer with reference terms.</p>
 <p><strong>Sealed values</strong> (§5.5) add header flag bit7, the features unit (root tag 9) and
-section kind 9. A reader before them (0.8.1 and earlier) refuses the header by
+section kind 9; <strong>sealed literals</strong> add the feature <code>seal-literals-v1</code> and data
+section kind 31. Kind 31 is a data kind (16 and above, so it follows the data
+region's rules), written right after the blob section and before the card annex,
+which stays the last section; the section table's layout is unchanged. A reader before them (0.8.1 and earlier) refuses the header by
 name, because it does not know bit7; one that knows the flag refuses a feature
 name it does not know, by name. Every bit of the flags byte is now defined, so
 no flag can be unknown to a reader of this generation.</p>
@@ -1752,9 +1756,8 @@ the range a page reads and opens with WebCrypto without the engine.
 <li>With the key the output boundary decrypts: answers, <code>export</code>, <code>STR</code> and
 <code>DATATYPE</code> give the original <code>xsd:base64Binary</code> literal, as for a stored file.
 Filter functions other than <code>STR</code> and <code>DATATYPE</code> see the reference term, as they
-do for a stored file; <code>isSealed</code> is still true. Sealing the literals of chosen
-predicates, with filters and ordering that decrypt as they go, needs a
-decrypting evaluator and is future work.</li>
+do for a stored file; <code>isSealed</code> is still true. (A sealed <em>literal</em>, below, is
+read by the evaluator itself.)</li>
 <li>A sealed item that fails to open (a wrong key, a damaged byte) is an error that
 names the item, never garbage: the CLI exits non-zero after the answer, and the
 libraries throw or raise from the call that read it.</li>
@@ -1767,8 +1770,106 @@ need the key (one per file) and seal the result under it. <code>rete recard</cod
 writer refuses <code>--seal-key</code>.</li>
 </ul>
 <p>The key is 32 random bytes (<code>rete keygen --seal</code>), kept in a file as 64 hex
-characters or raw. A lost key cannot be recovered. The whole-file encryption and
-per-predicate sealing later reuse this construction without a format change.</p>
+characters or raw. A lost key cannot be recovered.</p>
+<h4 id="sealed-literals-feature-seal-literals-v1">Sealed literals (feature <code>seal-literals-v1</code>)</h4>
+<p><code>rete build --seal-key SLOT=FILE --seal-predicate IRI=SLOT</code> seals the <strong>literal
+objects of chosen predicates</strong>, each slot under its own key, so one file can serve
+several audiences. <code>--seal-key</code> repeats (a bare <code>FILE</code> is slot 0, as before);
+<code>--seal-base64 SLOT|none</code> says where the base64 values no <code>--seal-predicate</code>
+covers go (a bare <code>--seal-key FILE</code> keeps step 1's meaning: slot 0). The structure
+(IRIs, blank nodes, which node has which property) stays in clear.</p>
+<ul>
+<li>
+<p><strong>What is sealed.</strong> Every literal object of a sealed predicate, whatever its
+datatype or language. A base64Binary literal in canonical base64 stays a sealed
+<em>file</em> (item flags <code>0</code>, above), so pages can still range-read it. Any other
+literal, and a base64 literal that is not canonical, becomes a sealed <em>literal</em>.
+An IRI, blank node or quoted triple as the object of a sealed predicate is
+refused by the build, naming the predicate and the first subject; so is a
+quoted triple that names a sealed predicate, because the dictionary would hold
+its value in clear.</p>
+</li>
+<li>
+<p><strong>A literal item</strong> is an item with flags bit0 set (<code>flags = 1</code>; any other flag
+bit is unknown and refuses the item). Its plaintext is
+<code>u32 LE length n || the N-Triples token of the literal (n bytes, UTF-8) || zero padding</code>, so that the whole is a multiple of 32 bytes (<code>ceil((4 + n) / 32) · 32</code>,
+at least 32). The padding blurs the length to steps of 32 bytes. The item salt,
+key, nonce and associated data are those of any item, over this plaintext (the
+length in the header is the padded length). A reader refuses a plaintext whose
+length field does not fit, whose padding is not zeros or is longer than the
+shortest, or that is not UTF-8.</p>
+</li>
+<li>
+<p><strong>The term</strong> is
+<code>"&lt;slot&gt;:&lt;rel&gt;:&lt;padded length&gt;:literal"^^&lt;https://w3id.org/rete/ns#sealed&gt;</code>:
+the same shape as a file's reference, with <code>literal</code> where a file has its MIME
+type (no sniffed type is ever <code>literal</code>). Equal literals under one slot are one
+item and so one term; the same literal under two slots is two terms.</p>
+</li>
+<li>
+<p><strong>The seal section</strong> also records what the build sealed, when that differs from
+step 1's single key and base64 in slot 0:
+<code>"predicates": [["&lt;iri&gt;", slot], ...]</code> (sorted by IRI) and <code>"base64": slot | null</code>.
+The predicates are structure, visible in the file anyway; <code>merge</code> and
+<code>repyramid</code> read them to seal a rebuilt file the way the first build did.</p>
+</li>
+<li>
+<p><strong>The blind index</strong> (data kind 31, raw, right after the blob section) maps a value to
+its term without decrypting anything:</p>
+<table><thead><tr><th>Offset</th><th>Size</th><th>Field</th></tr></thead><tbody>
+<tr><td>0</td><td>4</td><td>magic <code>RSI1</code></td></tr>
+<tr><td>4</td><td>1</td><td>version <code>1</code></td></tr>
+<tr><td>5</td><td>1</td><td><em>n</em>, the number of slots listed (ascending slot numbers)</td></tr>
+<tr><td>6</td><td>2</td><td>zero</td></tr>
+<tr><td>8</td><td>16·<em>n</em></td><td>directory: <code>u8</code> slot, 3 zero bytes, <code>u32</code> LE count, <code>u64</code> LE offset from the start of the section to the slot's entries</td></tr>
+<tr><td>…</td><td>20·count per slot</td><td>entries sorted by salt: item salt (16 bytes) then the object id of the term, <code>u32</code> LE (shared ids 1..S, object-only ids above, as in §5.2)</td></tr>
+</tbody></table>
+<p>The slots' entries follow the directory one after the other. The item salt is a
+keyed hash of the plaintext under the slot's key, so the table says nothing
+without the key beyond which terms are equal, which the dictionary shows anyway.
+A reader with the key looks a constant up by computing the salt of
+<code>u32 LE length || token || padding</code> and searching its slot's entries by
+binary search. A reader refuses an index whose directory is not ascending,
+not packed, or reaches past the section.</p>
+</li>
+<li>
+<p><strong>Without the key</strong> a sealed literal is a <code>rete:sealed</code> term. <code>isSealed</code> is true,
+<code>STR</code> gives the reference lexical form, functions and comparisons see a literal
+of an unknown datatype (a type error where the function does not take it), and
+<code>blobSize</code>, <code>blobType</code> and <code>blobRef</code> are unbound (a literal is not a file).
+Counts, joins on the subject, <code>OPTIONAL</code>, <code>EXISTS</code>, <code>GROUP BY</code> and <code>DISTINCT</code>
+work on terms, so equal values group together.</p>
+</li>
+<li>
+<p><strong>With the key</strong> the evaluator reads the literal itself: <code>FILTER</code>, <code>ORDER BY</code>,
+aggregates, <code>BIND</code>, <code>STR</code>, <code>DATATYPE</code> and the output see the original token. A
+constant in a pattern on a sealed predicate is looked up through the blind
+index, and a joined value matches by term: two sealed values of one slot join
+when equal, but a sealed value does not join an equal value in clear or in
+another slot, whose term is another one. What cannot be fast: a <code>FILTER</code> over a
+sealed column (<code>CONTAINS</code>, a range) opens each candidate, so it is a scan. A
+slot whose key is not given reads as sealed terms; a key that does not open an
+item is an error naming it.</p>
+</li>
+<li>
+<p><strong>Indexes.</strong> The text, postings and label indexes skip sealed terms, the card
+derive skips them in its samples and labels, and the statistics keep their
+per-predicate counts (the structure is public).</p>
+</li>
+</ul>
+<p><strong>What a sealed literal leaks</strong>, besides what step 1's values do:</p>
+<ol>
+<li><em>Equality and frequency.</em> Equal values are one term, so the number of distinct
+values and how many subjects share each one are visible. A field with few
+values (a country, a yes/no) can be guessed from the counts.</li>
+<li><em>Approximate length</em>, in steps of 32 bytes.</li>
+<li><em>Which subjects have the property at all</em>, and how many values each has.</li>
+<li><em>The access pattern</em> over HTTP: which items a reader fetches.</li>
+</ol>
+<p>When that is too much, put those triples in a separate file, encrypted whole
+(§4.12), and query it with the public one through federation. Sealing IRIs, layers
+(several complete graphs under several keys in one file) and order-preserving or
+searchable encryption are not part of this construction.</p>
 <h3 id="56-hybrid-64-bit-term-id-widths-byte-77">5.6 Hybrid 64-bit term-id widths (byte 77)</h3>
 <p>Header byte <code>77</code> (<code>id_widths</code>) packs four 2-bit width codes from the low bits:</p>
 <ul>
