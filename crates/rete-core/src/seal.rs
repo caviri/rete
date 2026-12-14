@@ -795,6 +795,62 @@ impl SealPlan {
         section_json_with(&self.slots(), &ps, self.base64)
     }
 
+    /// The plan a library caller describes as one string, as the browser and
+    /// Python builders take it. Either one key (64 hex characters: step 1, slot 0,
+    /// every base64 value), or a JSON object
+    /// `{"keys": {"0": "<hex>", "1": "<hex>"}, "predicates": {"<iri>": 1},
+    /// "base64": 0}`. `base64` is a slot number or `null`; left out it is slot 0
+    /// when the keys are slot 0 alone and no predicate is sealed, else none. The
+    /// plan is validated.
+    pub fn from_spec(spec: &str) -> Result<Self, String> {
+        let t = spec.trim();
+        if !t.starts_with('{') {
+            let key = SealKey::from_file_bytes(t.as_bytes()).map_err(|e| e.to_string())?;
+            return Ok(SealPlan::single(key));
+        }
+        let v: serde_json::Value =
+            serde_json::from_str(t).map_err(|e| format!("seal plan: not JSON: {e}"))?;
+        let slot_of = |x: &serde_json::Value, what: &str| -> Result<u8, String> {
+            x.as_u64()
+                .and_then(|n| u8::try_from(n).ok())
+                .ok_or_else(|| format!("seal plan: {what} is not a slot number from 0 to 255"))
+        };
+        let mut plan = SealPlan::new();
+        let keys = v
+            .get("keys")
+            .and_then(|k| k.as_object())
+            .ok_or("seal plan: `keys` is an object of slot to key")?;
+        for (slot, key) in keys {
+            let slot: u8 = slot.parse().map_err(|_| {
+                format!("seal plan: key slot {slot:?} is not a number from 0 to 255")
+            })?;
+            let hex = key
+                .as_str()
+                .ok_or("seal plan: a key is 64 hex characters")?;
+            let key = SealKey::from_file_bytes(hex.as_bytes())
+                .map_err(|e| format!("seal plan: key of slot {slot}: {e}"))?;
+            plan = plan.with_key(slot, key)?;
+        }
+        let mut only_zero = keys.len() == 1 && keys.contains_key("0");
+        if let Some(ps) = v.get("predicates") {
+            let ps = ps
+                .as_object()
+                .ok_or("seal plan: `predicates` is an object of IRI to slot")?;
+            only_zero &= ps.is_empty();
+            for (iri, slot) in ps {
+                plan = plan.seal_predicate(iri, slot_of(slot, iri)?)?;
+            }
+        }
+        let base64 = match v.get("base64") {
+            None => only_zero.then_some(0),
+            Some(serde_json::Value::Null) => None,
+            Some(x) => Some(slot_of(x, "`base64`")?),
+        };
+        let plan = plan.base64_slot(base64);
+        plan.validate()?;
+        Ok(plan)
+    }
+
     /// The key of the lowest slot: it keys the digests of a sealed build's inputs
     /// ([`SealKey::input_digest_key`]).
     pub fn first_key(&self) -> Option<&SealKey> {
@@ -866,28 +922,39 @@ const INDEX_WINDOW: u64 = 192;
 /// ```
 pub fn encode_index(entries: &mut [(u8, [u8; 16], u32)]) -> Vec<u8> {
     entries.sort_unstable();
-    let mut slots: Vec<(u8, usize, usize)> = Vec::new();
-    for (i, e) in entries.iter().enumerate() {
-        match slots.last_mut() {
-            Some(last) if last.0 == e.0 => last.2 = i + 1,
-            _ => slots.push((e.0, i, i + 1)),
+    let mut counts: Vec<(u8, u32)> = Vec::new();
+    for e in entries.iter() {
+        match counts.last_mut() {
+            Some(last) if last.0 == e.0 => last.1 += 1,
+            _ => counts.push((e.0, 1)),
         }
     }
-    let head = 8 + INDEX_DIR_ENTRY * slots.len();
-    let mut out = Vec::with_capacity(head + entries.len() * INDEX_ENTRY);
-    out.extend_from_slice(&INDEX_MAGIC);
-    out.push(1);
-    out.push(slots.len() as u8);
-    out.extend_from_slice(&[0, 0]);
-    for (slot, lo, hi) in &slots {
-        out.push(*slot);
-        out.extend_from_slice(&[0, 0, 0]);
-        out.extend_from_slice(&((hi - lo) as u32).to_le_bytes());
-        out.extend_from_slice(&((head + lo * INDEX_ENTRY) as u64).to_le_bytes());
-    }
+    let mut out = index_head(&counts);
+    out.reserve(entries.len() * INDEX_ENTRY);
     for (_, salt, id) in entries.iter() {
         out.extend_from_slice(salt);
         out.extend_from_slice(&id.to_le_bytes());
+    }
+    out
+}
+
+/// The header and directory of an index whose slots hold these many entries
+/// (`(slot, count)`, ascending slots): what [`encode_index`] writes before the
+/// entries. A build that streams its sorted entries to a file writes this first.
+pub fn index_head(counts: &[(u8, u32)]) -> Vec<u8> {
+    let head = 8 + INDEX_DIR_ENTRY * counts.len();
+    let mut out = Vec::with_capacity(head);
+    out.extend_from_slice(&INDEX_MAGIC);
+    out.push(1);
+    out.push(counts.len() as u8);
+    out.extend_from_slice(&[0, 0]);
+    let mut at = head as u64;
+    for (slot, n) in counts {
+        out.push(*slot);
+        out.extend_from_slice(&[0, 0, 0]);
+        out.extend_from_slice(&n.to_le_bytes());
+        out.extend_from_slice(&at.to_le_bytes());
+        at += u64::from(*n) * INDEX_ENTRY as u64;
     }
     out
 }
@@ -900,9 +967,28 @@ pub fn encode_index(entries: &mut [(u8, [u8; 16], u32)]) -> Vec<u8> {
 pub fn build_index(
     dict: &crate::Dictionary,
     slots: &[u8],
-    mut salt_at: impl FnMut(u64) -> Result<[u8; 16], String>,
+    salt_at: impl FnMut(u64) -> Result<[u8; 16], String>,
 ) -> Result<Option<Vec<u8>>, String> {
     let mut entries: Vec<(u8, [u8; 16], u32)> = Vec::new();
+    scan_sealed_literals(dict, slots, salt_at, |slot, salt, oid| {
+        entries.push((slot, salt, oid));
+        Ok(())
+    })?;
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(encode_index(&mut entries)))
+}
+
+/// The scan behind [`build_index`]: `sink(slot, item salt, object id)` for every
+/// sealed literal of `slots`, in dictionary order. It holds nothing itself, so a
+/// build that must stay in its memory budget feeds an external sort with it.
+pub fn scan_sealed_literals(
+    dict: &crate::Dictionary,
+    slots: &[u8],
+    mut salt_at: impl FnMut(u64) -> Result<[u8; 16], String>,
+    mut sink: impl FnMut(u8, [u8; 16], u32) -> Result<(), String>,
+) -> Result<(), String> {
     let mut failed: Option<String> = None;
     for &slot in slots {
         // Two bounds that are themselves well-formed typed literals (an unclosed
@@ -918,20 +1004,13 @@ pub fn build_index(
             if r.slot != slot || !r.is_literal() {
                 return;
             }
-            match salt_at(r.rel) {
-                Ok(salt) => entries.push((slot, salt, oid)),
-                Err(e) => failed = Some(e),
+            if let Err(e) = salt_at(r.rel).and_then(|salt| sink(slot, salt, oid)) {
+                failed = Some(e);
             }
         })
         .ok_or("the dictionary could not be read for the seal index")?;
     }
-    if let Some(e) = failed {
-        return Err(e);
-    }
-    if entries.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(encode_index(&mut entries)))
+    failed.map_or(Ok(()), Err)
 }
 
 /// The item salt in the 32-byte header at the start of a stored item.

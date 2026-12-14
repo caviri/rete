@@ -1121,7 +1121,7 @@ where
             &[],
             None,
             None,
-            &[],
+            None,
         )?);
         // A carried pyramid's predicates get this dictionary's ids.
         let pyramid = match opts.pyramid {
@@ -1149,9 +1149,9 @@ where
         // image so far and the blob file the items are in.
         let seal_index = match (opts.seal.as_ref(), blob_file.as_ref()) {
             (Some(plan), Some((path, _))) if plan.has_predicates() => {
-                seal_index_of(plan, &base, path)?
+                seal_index_of(plan, &base, path, &tmp.dir, (budget / 8) as usize)?
             }
-            _ => Vec::new(),
+            _ => None,
         };
         let (label_section, schema_section) = if done(Stage::Sections) {
             let label_section = match snap0.label_section.as_ref() {
@@ -1219,7 +1219,7 @@ where
             &schema_section,
             pyramid.as_ref().map(|(b, l)| (b.as_slice(), *l)),
             blob_file.as_ref(),
-            &seal_index,
+            seal_index.as_ref(),
         )?;
         // The key slots of a sealed file ride with the image to the 0x08 writer.
         if let (Some(plan), true) = (opts.seal.as_ref(), blob_file.is_some()) {
@@ -3858,7 +3858,7 @@ fn spill_image(
     schema: &[u8],
     pyramid: Option<(&[u8], u16)>,
     blob: Option<&(PathBuf, u64)>,
-    seal_index: &[u8],
+    seal_index: Option<&(PathBuf, u64)>,
 ) -> Result<crate::extbuild_v06::SpillImage, ExtBuildError> {
     use crate::extbuild_v06::ImageBuilder;
     use crate::header::{
@@ -3970,12 +3970,12 @@ fn spill_image(
         }
     });
     // The blind index of sealed literals: bytes in the image, like the blob range.
-    let seal_index_range = (!seal_index.is_empty()).then(|| {
+    let seal_index_range = seal_index.map(|(path, len)| {
         let at = b.at();
-        b.bytes(seal_index);
+        b.file(path, *len, None);
         crate::file::ByteRange {
             offset: at,
-            len: seal_index.len() as u64,
+            len: *len,
         }
     });
     b.bytes(&crate::header::MAGIC);
@@ -4140,30 +4140,67 @@ thread_local! {
 
 /// The blind index of the sealed literals of `plan`: the dictionary of `base`
 /// says where each sealed-literal term sits, the item salts are read from the
-/// blob spill file (`blob_path`), 16 bytes at a time. Empty when none is sealed.
+/// blob spill file (`blob_path`), 16 bytes at a time. The entries go through an
+/// external sort whose runs are `run_bytes` (a share of the budget) and land in
+/// a file in `dir`, header first, so memory does not grow with the number of
+/// sealed literals. `None` when none is sealed.
 fn seal_index_of(
     plan: &crate::seal::SealPlan,
     base: &Arc<crate::extbuild_v06::SpillImage>,
     blob_path: &Path,
-) -> Result<Vec<u8>, ExtBuildError> {
-    use std::io::{Read, Seek, SeekFrom};
+    dir: &Path,
+    run_bytes: usize,
+) -> Result<Option<(PathBuf, u64)>, ExtBuildError> {
+    use std::io::{Read, Seek, SeekFrom, Write};
     let dict = crate::file::open_dictionary_lazy(crate::extbuild_v06::SharedImage(base.clone()))
         .map_err(file_err)?;
     let mut file = std::fs::File::open(blob_path)?;
     let slots: Vec<u8> = plan.keys().map(|(s, _)| s).collect();
-    let built = crate::seal::build_index(&dict, &slots, |rel| {
-        let mut head = [0u8; crate::seal::HEADER_LEN];
-        file.seek(SeekFrom::Start(rel))
-            .and_then(|_| file.read_exact(&mut head))
-            .map_err(|e| format!("a sealed item at offset {rel} cannot be read: {e}"))?;
-        crate::seal::salt_of_stored(&head)
-    })
-    .map_err(|e| ExtBuildError::Unsupported(format!("the seal index: {e}")))?;
-    let bytes = built.unwrap_or_default();
-    if !bytes.is_empty() {
-        eprintln!("extbuild: seal index — {} byte(s)", bytes.len());
+    let mut sorter: crate::extsort::ExtSorter<(u8, [u8; 16], u32)> =
+        crate::extsort::ExtSorter::new(dir, "seal-index", run_bytes);
+    let unsupported = |e: String| ExtBuildError::Unsupported(format!("the seal index: {e}"));
+    crate::seal::scan_sealed_literals(
+        &dict,
+        &slots,
+        |rel| {
+            let mut head = [0u8; crate::seal::HEADER_LEN];
+            file.seek(SeekFrom::Start(rel))
+                .and_then(|_| file.read_exact(&mut head))
+                .map_err(|e| format!("a sealed item at offset {rel} cannot be read: {e}"))?;
+            crate::seal::salt_of_stored(&head)
+        },
+        |slot, salt, oid| sorter.push((slot, salt, oid)).map_err(|e| e.to_string()),
+    )
+    .map_err(unsupported)?;
+    if sorter.pushed() == 0 {
+        return Ok(None);
     }
-    Ok(bytes)
+    // sorted entries to a body file, counting per slot; then header + body
+    let body_path = dir.join("seal-index.body");
+    let mut counts: Vec<(u8, u32)> = Vec::new();
+    {
+        let mut sorted = sorter.finish()?;
+        let mut w = std::io::BufWriter::new(std::fs::File::create(&body_path)?);
+        while let Some((slot, salt, oid)) = sorted.next_record()? {
+            match counts.last_mut() {
+                Some(l) if l.0 == slot => l.1 += 1,
+                _ => counts.push((slot, 1)),
+            }
+            w.write_all(&salt)?;
+            w.write_all(&oid.to_le_bytes())?;
+        }
+        w.flush()?;
+    }
+    let out_path = dir.join("seal-index.bin");
+    let mut out = std::io::BufWriter::new(std::fs::File::create(&out_path)?);
+    out.write_all(&crate::seal::index_head(&counts))?;
+    std::io::copy(&mut std::fs::File::open(&body_path)?, &mut out)?;
+    out.flush()?;
+    drop(out);
+    let _ = std::fs::remove_file(&body_path);
+    let len = std::fs::metadata(&out_path)?.len();
+    eprintln!("extbuild: seal index — {len} byte(s)");
+    Ok(Some((out_path, len)))
 }
 
 /// An `ExtBuildError` from a `FileError`, without a second `io:` prefix.
@@ -4370,7 +4407,7 @@ mod tests {
             &[],
             None,
             None,
-            &[],
+            None,
         )?);
         let partial = PartialFile::create(output)?;
         write_v06(

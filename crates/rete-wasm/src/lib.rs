@@ -210,7 +210,10 @@ pub fn build_with_card(text: &str, format: &str, card_json: &str) -> Result<Vec<
 ///
 /// `seal_key`, optional, is `rete build --seal-key`: the key as 64 hex characters.
 /// Every canonical `xsd:base64Binary` literal is then sealed (see `rete_core::seal`);
-/// one that cannot be sealed fails the build by name.
+/// one that cannot be sealed fails the build by name. It may instead be the JSON
+/// text of a plan, `{"keys": {"0": hex, "1": hex}, "predicates": {iri: slot},
+/// "base64": slot | null}` (`rete_core::seal::SealPlan::from_spec`): the literal
+/// objects of those predicates are sealed under their slot's key.
 #[wasm_bindgen]
 pub fn build_with_card_syntax(
     text: &str,
@@ -242,7 +245,7 @@ pub fn build_with_card_syntax(
 /// writes no section. Anything else is refused by name.
 /// The `seal_key` argument of the builders: 64 hex characters, or nothing.
 fn seal_key_arg(k: Option<String>) -> Result<Option<rete_core::seal::SealPlan>, JsValue> {
-    k.map(|h| parse_seal_key(&h).map(rete_core::seal::SealPlan::single))
+    k.map(|spec| rete_core::seal::SealPlan::from_spec(&spec).map_err(js_error))
         .transpose()
 }
 

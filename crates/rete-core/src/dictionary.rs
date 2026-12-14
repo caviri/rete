@@ -1369,12 +1369,47 @@ impl Dictionary {
             .is_some_and(|b| b.is_sealed_predicate(predicate))
     }
 
+    /// The object id of the sealed literal `term`, when a key that was given seals
+    /// it. The blind index only proposes: the term at that id must be a sealed
+    /// literal of that slot, and its item must decrypt to `term` itself. A hit
+    /// that fails either check is damage (noted), and no match.
     fn sealed_object_id(&self, term: &str) -> Option<ObjectId> {
         let b = self.blobs.as_ref()?;
-        b.lookup_literal(term).or_else(|| {
-            let alias = crate::terms::string_literal_alias(term)?;
-            b.lookup_literal(&alias)
-        })
+        let alias = crate::terms::string_literal_alias(term);
+        for token in std::iter::once(term).chain(alias.as_deref()) {
+            for (slot, id) in b.index_candidates(token) {
+                let at = format!("seal index: slot {slot}, object id {id}");
+                let Some(r) = self
+                    .object_term_stored(id)
+                    .and_then(|t| crate::seal::SealedRef::parse_token(&t))
+                    .filter(|r| r.slot == slot && r.is_literal())
+                else {
+                    b.note_damage(format!("{at} is not a sealed literal of that slot"));
+                    continue;
+                };
+                match b.open_literal(&r) {
+                    Some(Ok(t)) if *t == *token => return Some(id),
+                    Some(Ok(_)) => {
+                        b.note_damage(format!("{at} names another value than the one searched"))
+                    }
+                    Some(Err(e)) => b.note_damage(e),
+                    None => {}
+                }
+            }
+        }
+        None
+    }
+
+    /// The term of object id `id` as the file stores it (a reference term stays one).
+    pub(crate) fn object_term_stored(&self, id: ObjectId) -> Option<String> {
+        if id == 0 {
+            return None;
+        }
+        if id <= self.shared_len {
+            self.sections[0].term(id)
+        } else {
+            self.sections[2].term(id - self.shared_len)
+        }
     }
 
     /// [`node_of_term`](Self::node_of_term) for a string literal `term` whose

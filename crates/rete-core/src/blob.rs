@@ -446,7 +446,7 @@ pub fn base64_lexical(t: &str) -> Option<&str> {
 /// A small least-recently-used cache of opened sealed literals, by the item's
 /// offset (one per term).
 struct LiteralCache {
-    map: HashMap<u64, (u64, Arc<str>)>,
+    map: HashMap<(u8, u64), (u64, Arc<str>)>,
     tick: u64,
 }
 
@@ -454,16 +454,16 @@ struct LiteralCache {
 const LITERAL_CACHE: usize = 8192;
 
 impl LiteralCache {
-    fn get(&mut self, rel: u64) -> Option<Arc<str>> {
+    fn get(&mut self, slot: u8, rel: u64) -> Option<Arc<str>> {
         self.tick += 1;
         let t = self.tick;
-        self.map.get_mut(&rel).map(|e| {
+        self.map.get_mut(&(slot, rel)).map(|e| {
             e.0 = t;
             e.1.clone()
         })
     }
 
-    fn put(&mut self, rel: u64, v: Arc<str>) {
+    fn put(&mut self, slot: u8, rel: u64, v: Arc<str>) {
         if self.map.len() >= LITERAL_CACHE {
             // drop the least recently used quarter
             let mut ticks: Vec<u64> = self.map.values().map(|e| e.0).collect();
@@ -472,7 +472,7 @@ impl LiteralCache {
             self.map.retain(|_, e| e.0 > cut);
         }
         self.tick += 1;
-        self.map.insert(rel, (self.tick, v));
+        self.map.insert((slot, rel), (self.tick, v));
     }
 }
 
@@ -575,23 +575,43 @@ impl BlobStore {
         v
     }
 
-    /// The object id of the sealed literal `token` when a key that was given
-    /// seals it: found through the blind index by its item salt, without
-    /// decrypting anything. `None` without a key, an index, or such a value.
-    pub fn lookup_literal(&self, token: &str) -> Option<u32> {
-        let index = self.index.as_ref()?;
+    /// What the blind index says about the literal `token`: for each slot a key was
+    /// given for, the object id its entry for that value names, found by the item
+    /// salt without decrypting anything. **Not authenticated**: the index is plain
+    /// data, so the caller checks each hit against the term it names
+    /// ([`crate::Dictionary::node_of_sealed_literal`] does). A read error is
+    /// noted as damage.
+    pub fn index_candidates(&self, token: &str) -> Vec<(u8, u32)> {
+        let Some(index) = self.index.as_ref() else {
+            return Vec::new();
+        };
         if !token.starts_with('"') || seal::is_sealed_token(token) {
-            return None;
+            return Vec::new();
         }
+        let mut out = Vec::new();
         for (slot, key) in self.keys() {
             if !index.has_slot(slot) {
                 continue;
             }
-            if let Ok(Some(id)) = index.lookup(slot, &seal::literal_salt(&key, token)) {
-                return Some(id);
+            match index.lookup(slot, &seal::literal_salt(&key, token)) {
+                Ok(Some(id)) => out.push((slot, id)),
+                Ok(None) => {}
+                Err(e) => self.note_damage(format!("seal index: cannot be read: {e}")),
             }
         }
-        None
+        out
+    }
+
+    /// Record damage found in this file (the first one is kept), by the same
+    /// channel as an item that does not open: the CLI fails at the end, naming it.
+    pub fn note_damage(&self, msg: String) {
+        if let Some(s) = &self.seal {
+            let mut g = s.error.lock().unwrap_or_else(|x| x.into_inner());
+            if g.is_none() {
+                *g = Some(msg.clone());
+            }
+        }
+        seal::note_open_error(msg);
     }
 
     /// The key slots of a sealed file, empty otherwise.
@@ -690,7 +710,7 @@ impl BlobStore {
             .literals
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .get(r.rel)
+            .get(r.slot, r.rel)
         {
             return Some(Ok(hit));
         }
@@ -699,13 +719,18 @@ impl BlobStore {
             Err(e) => return Some(Err(e)),
         };
         Some(match seal::parse_literal_plaintext(&plain) {
+            // a sealed literal holds a literal token: anything else is a damaged item
+            Ok(tok) if !tok.starts_with('"') => Err(format!(
+                "sealed item at slot {} offset {}: the plaintext is not a literal token",
+                r.slot, r.rel
+            )),
             Ok(tok) => {
                 let tok: Arc<str> = Arc::from(tok);
                 state
                     .literals
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .put(r.rel, tok.clone());
+                    .put(r.slot, r.rel, tok.clone());
                 Ok(tok)
             }
             Err(e) => Err(format!(

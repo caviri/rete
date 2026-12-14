@@ -904,3 +904,62 @@ fn a_resumed_build_with_sealed_literals_is_the_uninterrupted_one() {
         );
     }
 }
+
+#[test]
+fn info_names_the_slots_the_sealed_predicates_and_never_a_key() {
+    let case = Case::new();
+    let mut f = vec!["--no-pyramid".to_string()];
+    f.extend(case.flags());
+    case.ok("in.nq", "sealed.rete", &f);
+    let o = rete()
+        .arg("info")
+        .arg(case.p("sealed.rete"))
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(out.contains("sealed values : 3 key slot(s)"), "{out}");
+    let kid1 = SealKey::from_file_bytes(HEX[1].as_bytes())
+        .unwrap()
+        .kid_hex();
+    assert!(
+        out.contains(&format!("key id {kid1}, seals the literals of <{EMAIL}>")),
+        "{out}"
+    );
+    assert!(out.contains("the other base64 values"), "{out}");
+    assert!(out.contains("seal-literals-v1"), "{out}");
+    for h in HEX {
+        assert!(!out.contains(h));
+    }
+    let o = rete()
+        .arg("info")
+        .arg(case.p("sealed.rete"))
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(
+        v["features"],
+        serde_json::json!(["seal-v1", "seal-literals-v1"])
+    );
+    let slots = v["seal"]["slots"].as_array().unwrap();
+    assert_eq!(slots.len(), 3);
+    assert_eq!(slots[1]["kid"], kid1.as_str());
+    assert_eq!(
+        slots[1]["predicates"],
+        serde_json::json!([format!("<{EMAIL}>")])
+    );
+    assert_eq!(slots[2]["predicates"].as_array().unwrap().len(), 2);
+    assert_eq!(v["seal"]["base64"], 0);
+    assert!(!String::from_utf8_lossy(&o.stdout).contains(HEX[0]));
+    // a file that is not sealed has no seal block
+    case.ok("in.nq", "open.rete", &s(&["--no-pyramid"]));
+    let o = rete()
+        .arg("info")
+        .arg(case.p("open.rete"))
+        .arg("--json")
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(v["seal"].is_null());
+}

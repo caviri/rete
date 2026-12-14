@@ -192,8 +192,9 @@ fn a_constant_is_found_through_the_blind_index_without_decrypting_the_column() {
     assert_eq!(term, "\"user3@example.org\"", "the output shows the value");
     let b = d.blobs().unwrap();
     assert!(b.index().is_some());
-    assert!(b.lookup_literal("\"user3@example.org\"").is_some());
-    assert!(b.lookup_literal("\"nobody@example.org\"").is_none());
+    assert!(d.node_of_sealed_literal("\"user3@example.org\"").is_some());
+    assert!(d.node_of_sealed_literal("\"nobody@example.org\"").is_none());
+    assert!(b.take_error().is_none());
     // the same text in clear under another predicate is a different term
     let yes_sealed = rows(
         &sealed,
@@ -525,4 +526,49 @@ fn a_non_canonical_base64_value_of_a_sealed_predicate_is_sealed_as_a_literal() {
         "SELECT ?o WHERE { <http://ex/s> <http://ex/blob> ?o }",
     );
     assert_eq!(r[0]["o"], lit, "the original spelling comes back");
+}
+
+#[test]
+fn a_swapped_index_entry_never_gives_a_wrong_row_and_is_damage() {
+    let plain = Rete::open(&build(None)).unwrap();
+    let bytes = build(Some(&plan()));
+    let (off, _) = range(&bytes, rete_core::v06::kind::SEAL_INDEX);
+    // the directory's first slot is slot 1 (emails): count at 4, offset at 8
+    assert_eq!(bytes[off + 8], 1);
+    let first = u64::from_le_bytes(bytes[off + 16..off + 24].try_into().unwrap()) as usize;
+    let mut bad = bytes.clone();
+    // swap the object ids of the first two entries
+    for i in 0..4 {
+        bad.swap(off + first + 16 + i, off + first + 20 + 16 + i);
+    }
+    let rete = Rete::open(&bad).unwrap();
+    rete.set_seal_keys(&[k(8)]).unwrap();
+    let mut empty = 0;
+    for i in 0..12 {
+        let q = format!(
+            "SELECT ?s WHERE {{ ?s <http://ex/email> \"user{i}@example.org\" }} ORDER BY ?s"
+        );
+        let got = rows(&rete, &q);
+        if got.is_empty() {
+            empty += 1;
+        } else {
+            assert_eq!(got, rows(&plain, &q), "{q}: a wrong row");
+        }
+    }
+    assert_eq!(empty, 2, "the two swapped values find nothing");
+    let e = rete
+        .dictionary()
+        .blobs()
+        .unwrap()
+        .take_error()
+        .expect("damage is noted");
+    assert!(e.contains("seal index"), "{e}");
+    // verify says so too
+    let c = rete.verify_sealed();
+    assert!(
+        c.failed.iter().any(|f| f.contains("seal index")),
+        "{:?}",
+        c.failed
+    );
+    let _ = seal::take_open_error();
 }

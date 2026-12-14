@@ -364,8 +364,8 @@ enum Command {
         /// or language: the value becomes a `rete:sealed` term, readable with that
         /// slot's key, and equal values stay one term. A base64Binary value stays a
         /// sealed file. A predicate with an IRI or blank node as an object is
-        /// refused by name. Repeatable. Files with sealed literals need readers of
-        /// 0.8.3 or later; older ones refuse them by name (`seal-literals-v1`).
+        /// refused by name. Repeatable. Files with sealed literals need a reader that
+        /// knows `seal-literals-v1`; older ones refuse them by name.
         #[arg(long = "seal-predicate", value_name = "IRI=SLOT")]
         seal_predicate: Vec<String>,
         /// The slot that seals the `xsd:base64Binary` values no `--seal-predicate`
@@ -653,6 +653,11 @@ enum Command {
         /// Also print the header's fields as Rust Debug output (for a bug report).
         #[arg(long)]
         raw: bool,
+        /// Print the layout facts as one JSON object instead: format, size,
+        /// content hash, required features and, for a sealed file, its key slots
+        /// (key ids, never keys), the predicates each slot seals and the base64 slot.
+        #[arg(long)]
+        json: bool,
     },
     /// Human-friendly overview: size, counts, graphs, pyramid, top predicates.
     Stats {
@@ -2336,7 +2341,7 @@ fn dispatch(command: Command, age_args: commands::age::AgeArgs) -> anyhow::Resul
                 !no_card_costs,
             )
         }
-        Command::Info { file, raw } => commands::inspect::info(&file, raw),
+        Command::Info { file, raw, json } => commands::inspect::info(&file, raw, json),
         Command::Stats { file } => commands::inspect::stats(&file),
         Command::Verify {
             file,
