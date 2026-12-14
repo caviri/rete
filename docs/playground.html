@@ -24565,16 +24565,163 @@ self.onmessage = async (ev) => {
     return `<div class="tbl" data-tid="${tid}">${tableInner(st)}</div>`;
   }
 
+  // The line above a table whose `count` rows are the first of `n`. Only a
+  // result the engine still holds can page past the rows read.
+  function tableNote(count, n) {
+    return n > count
+      ? `<p class="microcopy">${n.toLocaleString()} rows; the first ${count.toLocaleString()} were read` +
+        (tableHandleGen != null ? ", later pages are read when you open them.</p>" : ".</p>")
+      : "";
+  }
   function renderTable(vars, rows, total) {
     if (!(rows || []).length) return emptyState("rows");
     // `total`: the result's row count when `rows` is only its first page.
     const n = Math.max((rows || []).length, total || 0);
-    // Only a result the engine still holds can page past the rows read.
-    const note = n > (rows || []).length
-      ? `<p class="microcopy">${n.toLocaleString()} rows; the first ${(rows || []).length.toLocaleString()} were read` +
-        (tableHandleGen != null ? ", later pages are read when you open them.</p>" : ".</p>")
-      : "";
-    return statefulTable(vars || [], rows || [], note, tableHandleGen != null ? n : 0);
+    return statefulTable(vars || [], rows || [], tableNote((rows || []).length, n), tableHandleGen != null ? n : 0);
+  }
+
+  // ---- Rows that arrive while a query runs --------------------------------
+  // A remote SELECT's rows come in batches. The first batch draws the table
+  // (or the cards); each later one only adds its rows at the end, and the
+  // result, when the query ends, is taken into the same table if it starts
+  // with the rows already there (the engine streams a result's first rows, in
+  // order, so it does). Nothing on screen is drawn again: someone who scrolls,
+  // turns a page, opens a photo or a column menu, or selects text while the
+  // query runs keeps doing it, and photos already shown are not loaded again.
+  // A view to add rows to: the table or cards drawn in `box`, with the
+  // variables it was drawn with (a SELECT * that finds another one is drawn
+  // again, with the new column).
+  function streamViewOf(box, kind) {
+    if (kind !== "table" && kind !== "cards") return null;
+    const wrap = box && box.querySelector(kind === "cards" ? ".cards[data-tid]" : ".tbl[data-tid]");
+    const st = wrap && tableStates.get(wrap.dataset.tid);
+    return st ? { kind, wrap, st, vars: st.vars.slice(), note: st.note || "" } : null;
+  }
+  const sameVars = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+  const sameRow = (a, b, vars) => vars.every((v) => {
+    const x = a ? a[v] : null, y = b ? b[v] : null;
+    return x === y || (x == null && y == null) || (typeof x === "object" && JSON.stringify(x) === JSON.stringify(y));
+  });
+  function streamViewLive(view, vars) {
+    return !!view && view.wrap.isConnected && tableStates.get(view.wrap.dataset.tid) === view.st && sameVars(view.vars, vars);
+  }
+  // The rows a view has drawn (shown or folded away).
+  function streamDrawn(view) {
+    const box = view.kind === "cards"
+      ? view.wrap.querySelector(":scope > .cards-grid")
+      : view.wrap.querySelector(":scope > table > tbody:not(.tbl-far)");
+    return box ? (view.kind === "cards" ? box.children.length : box.rows.length) : -1;
+  }
+  // The line above the rows, drawn again only when its text changed.
+  function streamNote(view, before) {
+    const html = view.st.note || "";
+    if (html === view.note || !before) return;
+    for (let el = view.wrap.firstChild; el && el !== before;) { const next = el.nextSibling; el.remove(); el = next; }
+    if (html) before.insertAdjacentHTML("beforebegin", html);
+    view.note = html;
+  }
+  // A table's state as renderTable would set it for `rows` of a `total`-row result.
+  function tableRefill(st, rows, total) {
+    const n = Math.max(rows.length, total || 0);
+    st.rows = rows;
+    st.note = tableNote(rows.length, n);
+    st.total = Math.max(rows.length, tableHandleGen != null ? n : 0);
+    st.gen = tableHandleGen;
+  }
+  // Draw the rows past those drawn, at the end of the table (each shown or
+  // folded away by the page being looked at), then its note and pager.
+  function tableAppend(view) {
+    const { wrap, st } = view;
+    const table = wrap.querySelector(":scope > table");
+    const tbody = table && table.querySelector(":scope > tbody:not(.tbl-far)");
+    if (!tbody) return;
+    const pg = tablePaging(st);
+    const upto = Math.min(st.rows.length, st.cap);
+    let html = "";
+    for (let i = tbody.rows.length; i < upto; i++) {
+      const row = st.rows[i];
+      geoRowCtx = row; // so a geo cell in this row can resolve its feature IRI
+      const cells = st.vars.map((v) => prettyCell(row[v], st.types[v] || "auto")).join("");
+      geoRowCtx = null;
+      html += i >= pg.a && i < pg.b ? `<tr>${cells}</tr>` : `<tr class="tr-hidden">${cells}</tr>`;
+    }
+    if (html) tbody.insertAdjacentHTML("beforeend", html);
+    streamNote(view, table);
+    // The pager: its buttons and its line change, the element (and a focus
+    // in it) stays.
+    const pagerHtml = tablePager(st, pg);
+    const cur = wrap.querySelector(":scope > .tbl-pager");
+    if (!pagerHtml) { if (cur) cur.remove(); }
+    else if (!cur) table.insertAdjacentHTML("afterend", pagerHtml);
+    else {
+      const t = document.createElement("template");
+      t.innerHTML = pagerHtml;
+      const next = t.content.firstElementChild;
+      next.querySelectorAll("[data-pg]").forEach((b) => {
+        const old = cur.querySelector(`[data-pg="${b.dataset.pg}"]`);
+        if (old && old.disabled !== b.disabled) old.disabled = b.disabled;
+      });
+      const info = cur.querySelector(".tbl-pg-info"), text = (next.querySelector(".tbl-pg-info") || {}).textContent || "";
+      if (info && info.textContent !== text) info.textContent = text;
+    }
+    // Rows of the page being looked at that only the engine's result holds
+    // (never while rows arrive: they are all drawn): draw the page.
+    if (tablePaging(st).readKey) gotoTablePage(st, wrap, st.page);
+  }
+  function cardsNote(rows) {
+    return rows.length > 500 ? `<p class="microcopy">Showing first 500 of ${rows.length} rows.</p>` : "";
+  }
+  // Cards past those drawn: shown up to the fold the reader has opened, the
+  // others behind "Show more".
+  function cardsAppend(view) {
+    const { wrap, st } = view;
+    const grid = wrap.querySelector(":scope > .cards-grid");
+    if (!grid) return;
+    const head = st.shown || CARDS_HEAD;
+    const upto = Math.min(st.rows.length, st.cap);
+    let html = "";
+    for (let i = grid.children.length; i < upto; i++) {
+      html += `<article class="rcard${i < head ? "" : " rcard-hidden"}" data-ci="${i}">${cardFieldsHtml(st, st.rows[i], i < head)}</article>`;
+    }
+    if (html) grid.insertAdjacentHTML("beforeend", html);
+    const bar = wrap.querySelector(":scope > .cards-bar");
+    const count = bar && bar.querySelector(".microcopy");
+    if (count && count.textContent !== `${st.rows.length} card(s)`) count.textContent = `${st.rows.length} card(s)`;
+    streamNote(view, bar);
+    const hidden = grid.querySelectorAll(":scope > .rcard-hidden").length;
+    const more = wrap.querySelector(":scope > .cards-more");
+    const text = `Show ${Math.min(hidden, CARDS_MORE_STEP)} more (${hidden} hidden)`;
+    if (!hidden) { if (more) more.remove(); }
+    else if (!more) grid.insertAdjacentHTML("afterend", `<button type="button" class="cards-more secondary">${text}</button>`);
+    else if (more.textContent !== text) more.textContent = text;
+  }
+  // New rows of a running query into the view drawn for its first ones.
+  function streamAppend(view, rows, total) {
+    if (view.kind === "cards") {
+      view.st.rows = rows;
+      view.st.note = cardsNote(rows);
+      cardsAppend(view);
+    } else {
+      tableRefill(view.st, rows, total);
+      tableAppend(view);
+    }
+  }
+  // The result of a query whose first rows are on screen: into the same view
+  // when it starts with them. Returns the result line's summary, or null when
+  // it has to be drawn afresh.
+  function adoptStreamed(view, res) {
+    if (!view || !res || res.kind !== "select" || res.progressive) return null;
+    const vars = res.vars || [], rows = res.rows || [];
+    if (!rows.length || !streamViewLive(view, vars)) return null;
+    const drawn = streamDrawn(view);
+    if (drawn < 0 || rows.length < drawn) return null;
+    for (let i = 0; i < drawn; i++) if (!sameRow(rows[i], view.st.rows[i], vars)) return null;
+    renderProgressiveInfo(null);
+    if (view.kind === "table") view.st.far = new Map();
+    streamAppend(view, rows, res.total);
+    return view.kind === "cards"
+      ? `${rows.length} row(s)`
+      : `${Math.max(rows.length, res.total || 0)} row(s)`;
   }
 
   // ---- Cards view -------------------------------------------------------------
@@ -24613,12 +24760,14 @@ self.onmessage = async (ev) => {
     // Visible cards (before the "show more" fold) load their media eagerly so
     // every card on screen actually shows its photo; hidden ones stay lazy.
     // data-ci is the row index — tapping a card opens it in the focus modal.
+    // The fold: CARDS_HEAD, then as far as "Show more" has opened it.
+    const head = st.shown || CARDS_HEAD;
     const cardHtmls = shown.map((row, i) =>
-      `<article class="rcard" data-ci="${i}">${cardFieldsHtml(st, row, i < CARDS_HEAD)}</article>`
+      `<article class="rcard" data-ci="${i}">${cardFieldsHtml(st, row, i < head)}</article>`
     );
-    const hidden = Math.max(0, cardHtmls.length - CARDS_HEAD);
+    const hidden = Math.max(0, cardHtmls.length - head);
     const body = cardHtmls
-      .map((c, i) => (i < CARDS_HEAD ? c : c.replace("<article class=\"rcard", "<article class=\"rcard rcard-hidden")))
+      .map((c, i) => (i < head ? c : c.replace("<article class=\"rcard", "<article class=\"rcard rcard-hidden")))
       .join("");
     return (st.note || "") +
       `<div class="cards-bar"><button type="button" class="cards-fields secondary" data-tid="${st.tid}">⚙ Fields</button>` +
@@ -25026,12 +25175,24 @@ self.onmessage = async (ev) => {
     });
   }
   // Parse a SPARQL JSON term string into {iri, value, datatype, lang}.
+  // An N-Triples term: <iri>, or "lexical" with ^^<datatype> or @lang. A
+  // literal's end is found from the back (no IRI or language tag holds a
+  // quote), then its body is checked for an unescaped quote in one pass: the
+  // regex this replaces stepped through the literal one character at a time and
+  // overflowed the stack on a literal of megabytes, a photo stored as base64.
   function parseTerm(v) {
     const s = String(v == null ? "" : v);
     if (s.startsWith("<") && s.endsWith(">")) return { iri: true, value: s.slice(1, -1) };
-    const m = /^"((?:[^"\\]|\\.)*)"(?:\^\^<([^>]+)>|@([\w-]+))?$/s.exec(s);
-    if (m) return { iri: false, value: ntUnescape(m[1]), datatype: m[2] || null, lang: m[3] || null };
+    const q = s.charCodeAt(0) === 34 ? s.lastIndexOf('"') : -1;
+    const m = q > 0 ? /^(?:\^\^<([^>]+)>|@([\w-]+))?$/.exec(s.slice(q + 1)) : null;
+    if (m && literalBodyOk(s, q)) return { iri: false, value: ntUnescape(s.slice(1, q)), datatype: m[1] || null, lang: m[2] || null };
     return { iri: false, value: s, datatype: null };
+  }
+  // Between the quotes at 0 and `end`: every quote escaped, and `end` not.
+  function literalBodyOk(s, end) {
+    const escaped = (i) => { let n = 0; while (i - 1 - n > 0 && s.charCodeAt(i - 1 - n) === 92) n++; return n % 2 === 1; };
+    for (let i = s.indexOf('"', 1); i > 0 && i < end; i = s.indexOf('"', i + 1)) if (!escaped(i)) return false;
+    return !escaped(end);
   }
   const termLabel = (t) => t.iri ? shorten(localName(t.value) || t.value, 60) : shorten(t.value, 60);
 
@@ -25453,8 +25614,10 @@ self.onmessage = async (ev) => {
     return `<div class="note query-warnings" role="status">${head}<ul>${items}</ul></div>`;
   }
 
-  function renderResult(res, fmt) {
-    const summary = renderResultBody(res, fmt);
+  // `keep`: the table or cards drawn from this query's first rows (see
+  // streamViewOf), which the result goes into when it starts with them.
+  function renderResult(res, fmt, keep) {
+    const summary = (keep && keep.kind === fmt && adoptStreamed(keep, res)) || renderResultBody(res, fmt);
     const warnings = res && Array.isArray(res.warnings) ? res.warnings : [];
     if (!warnings.length) return summary;
     const el = $("out");
@@ -26187,18 +26350,28 @@ self.onmessage = async (ev) => {
       if (rowsOn && merged.dirty) {
         merged.dirty = false;
         const box = root.querySelector(".fed-rows");
-        box.innerHTML = renderTable(merged.vars, merged.rows.slice(0, TABLE_PAGE), merged.rows.length);
+        // The first rows draw the table, the others are added to it (a
+        // source bringing another variable draws it again, with the column).
+        const rows = merged.rows.slice(0, TABLE_PAGE);
+        if (streamViewLive(fedTable, merged.vars)) streamAppend(fedTable, rows, merged.rows.length);
+        else {
+          box.innerHTML = renderTable(merged.vars, rows, merged.rows.length);
+          fedTable = streamViewOf(box, "table");
+        }
         const table = box.querySelector("table");
         const spindle = () => `<span class="spindle" style="animation-delay:-${Math.round(performance.now() % 700)}ms"></span>`;
-        if (table) {
+        if (table && !table.querySelector("tfoot.stream-skel")) {
           const row = `<tr>${merged.vars.map(() => `<td>${spindle()}</td>`).join("")}</tr>`;
           table.insertAdjacentHTML("beforeend", `<tfoot class="stream-skel" aria-hidden="true">${row.repeat(3)}</tfoot>`);
         }
         const n = merged.rows.length;
-        box.insertAdjacentHTML("beforeend", `<div class="stream-working fm-lead" role="status"><span class="fm-dot" aria-hidden="true"></span><span class="sw-text">` +
-          `Still working · ${n.toLocaleString()} row${n === 1 ? "" : "s"} found so far · first row after ${secs(merged.firstAt)}…</span></div>`);
+        const working = `Still working · ${n.toLocaleString()} row${n === 1 ? "" : "s"} found so far · first row after ${secs(merged.firstAt)}…`;
+        const line = box.querySelector(":scope > .stream-working .sw-text");
+        if (line) { if (line.textContent !== working) line.textContent = working; }
+        else box.insertAdjacentHTML("beforeend", `<div class="stream-working fm-lead" role="status"><span class="fm-dot" aria-hidden="true"></span><span class="sw-text">${working}</span></div>`);
       }
     };
+    let fedTable = null; // the merged rows' table, drawn by the first ones
     const timer = setInterval(paint, 150);
     const view = {
       caption(text) { const cap = root.querySelector(".fed-lead .fm-step"); if (cap) cap.textContent = text; },
@@ -26694,7 +26867,9 @@ self.onmessage = async (ev) => {
       const renderFmt = (fmt === "graph" && kind !== "construct" && kind !== "describe") ? "table" : fmt;
       const summary = renderResult(merged, renderFmt);
       const banner = fedBanner(settled, merged, kind) + fin.logHtml;
-      $("out").innerHTML = banner + $("out").innerHTML;
+      // In front of the result, which stays as drawn: a map, a 3D model or a
+      // photo in it would not survive being written out and parsed again.
+      $("out").insertAdjacentHTML("afterbegin", banner);
       const totalBytes = oks.reduce((a, s) => a + (s.r.bytes || 0), 0);
       state.lastResult = { res: merged, rowShaped: true, q, strategy: "federated",
         remote: false, dataset: state.dataset, federated: true, fedBannerHtml: banner };
@@ -27227,17 +27402,22 @@ self.onmessage = async (ev) => {
       const ofSize = meta.size ? " of " + meta.size : "";
       let lastReq = 0, lastBytes = 0, sessionBytes = 0;
       // Streamed rows: a SELECT's rows (as many as the view will show) appear
-      // as they are found, in the chosen view (Tiles and the remote Graph as a table),
-      // and the result replaces them when it ends. After Cancel they stay. An
-      // aggregate or ORDER BY has no row before its end, so it shows none.
+      // as they are found, in the chosen view (Tiles and the remote Graph as a table).
+      // A Table or Cards draws the first ones and adds the others at the end,
+      // and the result goes into it when it ends (see streamViewOf); a Map or
+      // Timeline is drawn again with them, and the result replaces them.
+      // After Cancel they stay. An aggregate or ORDER BY has no row before its
+      // end, so it shows none.
       const streamOn = fmt !== "ttl" && fmt !== "jsonld";
+      const streamKind = fmt === "graph" || fmt === "tiles" ? "table" : fmt;
       let streamed = null; // { vars, rows, total, dirty }
+      let streamView = null; // the table or cards the rows go into
       // When the first row reached the page, ms after Run (0: none yet). The
       // running line and the result line say it.
       let firstAt = 0;
       const firstRowText = () => (firstAt < 1000 ? `${Math.round(firstAt)} ms` : `${(firstAt / 1000).toFixed(1)} s`);
-      // Rows are painted when they arrive, at most every 100 ms (a long
-      // view is drawn again each time), and never after the run ended.
+      // Rows are painted when they arrive, at most every 100 ms, and never
+      // after the run ended.
       let running = true, paintAt = 0, paintTimer = null;
       const paintSoon = () => {
         if (paintTimer) return;
@@ -27271,17 +27451,22 @@ self.onmessage = async (ev) => {
         return stopped
           ? `Stopped: the first ${rowsWord(n)} the query found` +
             (total > n ? ` (it had found ${total.toLocaleString()})` : "") + ". Run again for the whole result."
-          : `The first ${rowsWord(n)} while the query runs${found}. The result replaces them when it ends.`;
+          : `The first ${rowsWord(n)} while the query runs${found}.`;
       };
       // Draw the rows that arrived since the last tick; between batches only
-      // the count moves.
+      // the count moves. The first batch draws the view, the others are added
+      // to it (a Map or Timeline is drawn again).
       const paintStreamed = (stopped) => {
         if (!streamed || !streamed.rows.length) return;
         if (streamed.dirty || stopped) {
           streamed.dirty = false;
-          renderResult({ kind: "select", vars: streamed.vars, rows: streamed.rows },
-            fmt === "graph" || fmt === "tiles" ? "table" : fmt);
-          $("out").insertAdjacentHTML("afterbegin", `<div class="note stream-note" role="status"></div>`);
+          if (streamViewLive(streamView, streamed.vars)) {
+            streamAppend(streamView, streamed.rows, 0);
+          } else {
+            renderResult({ kind: "select", vars: streamed.vars, rows: streamed.rows }, streamKind);
+            $("out").insertAdjacentHTML("afterbegin", `<div class="note stream-note" role="status"></div>`);
+            streamView = streamViewOf($("out"), streamKind);
+          }
         }
         const note = $("out").querySelector(".stream-note");
         if (note) {
@@ -27391,6 +27576,7 @@ self.onmessage = async (ev) => {
       const invokeRemote = () => {
         if (streamed) { $("out").replaceChildren(meter.node); meter.step("Querying…"); }
         streamed = null;
+        streamView = null;
         return remoteSparql(readTarget, q, remoteFmt, reason, union, fmt === "table" ? TABLE_PAGE : 0, streamOn ? onRows : null);
       };
       invokeRemote().catch((e) => {
@@ -27422,7 +27608,12 @@ self.onmessage = async (ev) => {
           partial: typeof res.total === "number" && res.total > (res.rows || []).length };
         tableHandleGen = out.gen || null;
         let summary;
-        try { summary = renderResult(res, fmt === "graph" ? "table" : fmt); } finally { tableHandleGen = null; }
+        try {
+          summary = renderResult(res, fmt === "graph" ? "table" : fmt, streamed && streamed.rows.length ? streamView : null);
+        } finally { tableHandleGen = null; }
+        // The streamed rows' note and the "still working" rows, when the
+        // result went into the rows already drawn.
+        $("out").querySelectorAll(".stream-note, .stream-skel, .stream-working").forEach((e) => e.remove());
         const r = res.remote || {};
         const dt = performance.now() - t0;
         updateReqLogBtn();
@@ -31012,6 +31203,9 @@ function cardCostHtml(cost) {
       if (more) {
         const wrap = more.closest(".cards");
         const hidden = $$(".rcard-hidden", wrap);
+        // Cards that arrive later (a query still running) keep this fold.
+        const st = tableStates.get(wrap.dataset.tid);
+        if (st) st.shown = (st.shown || CARDS_HEAD) + CARDS_MORE_STEP;
         hidden.slice(0, CARDS_MORE_STEP).forEach((c) => {
           c.classList.remove("rcard-hidden");
           // Force the just-revealed cards' images to load (they were lazy while
