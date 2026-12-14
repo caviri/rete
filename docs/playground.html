@@ -16340,6 +16340,12 @@ self.onmessage = function (e) {
   }
 
   let remoteWorker = null, remoteReady = null, remoteResolveReady = null, remoteRejectReady = null, remoteSeq = 0;
+  // A Cancel or a reset while the engine is still starting: `remoteGen` moves
+  // on, so that start builds no worker, and `remoteAbortReady` ends whatever is
+  // waiting for it. Without them a run that asked while the engine started
+  // waited forever, still saying "querying": the worker it waited for was gone,
+  // and that worker's watchdog ignores a worker that is no longer current.
+  let remoteGen = 0, remoteAbortReady = null;
   let remoteOnProgress = null;
   // Each remote file's length (url -> bytes), from any progress message
   // that says it: a file meter opened later on that file draws at once.
@@ -16416,6 +16422,7 @@ self.onmessage = function (e) {
   function cancelRemote() {
     rowsHandleGen++;
     if (remoteWorker) { remoteWorker.terminate(); remoteWorker = null; remoteReady = null; remoteResolveReady = null; remoteRejectReady = null; }
+    abortRemoteStart(new Error("cancelled"));
     remotePending.forEach((p) => p.reject(new Error("cancelled")));
     remotePending.clear();
     remoteOnProgress = null;
@@ -16429,7 +16436,17 @@ self.onmessage = function (e) {
   function resetRemoteWorker() {
     rowsHandleGen++;
     if (remoteWorker) { remoteWorker.terminate(); remoteWorker = null; remoteReady = null; remoteResolveReady = null; remoteRejectReady = null; }
+    abortRemoteStart(new Error("the engine was reset while it started — run again"));
     remoteOnProgress = null;
+  }
+
+  // End an engine start in progress (see remoteGen): the next call builds anew.
+  function abortRemoteStart(err) {
+    remoteGen++;
+    const abort = remoteAbortReady;
+    remoteAbortReady = null;
+    remoteReady = null;
+    if (abort) abort(err);
   }
 
   // A wasm trap that a memory limit *could* explain: an `unreachable` (Rust
@@ -16507,16 +16524,19 @@ self.onmessage = function (e) {
 
   function ensureRemoteWorker() {
     if (remoteReady) return remoteReady; // built, or building (avoid a double-build race)
+    const gen = remoteGen;
     const dec = threadsDecision();
     const threaded = !!dec.use;
     const wantAsync = !!state.asyncReadsOn && !threaded;
     // If the async assets can't be fetched (a deploy without the ~8 MB variant, or a
     // network blip), DON'T hard-fail the query — degrade to the always-present sync
     // wasm. asyncOn reflects what actually loaded.
-    remoteReady = (wantAsync
+    const building = (wantAsync
       ? loadAsyncAssets().then(() => true).catch((e) => { console.warn("async reader assets failed; using the sync reader:", e); state.asyncReadsOn = false; return false; })
       : Promise.resolve(false)
     ).then((asyncOn) => {
+      // Cancelled while the async assets loaded: build nothing.
+      if (gen !== remoteGen) throw new Error("cancelled");
       const glue = asyncOn ? asyncGlueText : document.getElementById("reteGlue").textContent;
       const flag = asyncOn ? "self.__RETE_ASYNC=true;\n" : "";
       const blob = new Blob([flag + rcPrelude() + glue + REMOTE_HARNESS + COALESCE_JS], { type: "text/javascript" });
@@ -16591,11 +16611,18 @@ self.onmessage = function (e) {
         try { if (remoteWorker === w) remoteWorker.terminate(); } catch (e) { /* gone */ }
         if (remoteWorker === w) { remoteWorker = null; remoteReady = null; remoteResolveReady = null; remoteRejectReady = null; }
         try { renderThreads(); } catch (e) { /* settings not drawn yet */ }
+        if (gen !== remoteGen) throw err; // cancelled meanwhile: start nothing
         return ensureRemoteWorker();
       }) : rp;
     });
-    remoteReady.catch(() => { remoteWorker = null; remoteReady = null; }); // let a failed build retry
-    return remoteReady;
+    let abort = null;
+    const ready = new Promise((resolve, reject) => { abort = reject; building.then(resolve, reject); });
+    remoteReady = ready;
+    remoteAbortReady = abort;
+    ready.then(() => { if (remoteAbortReady === abort) remoteAbortReady = null; }, () => {});
+    // Let a failed build retry; a stale failure leaves a newer build alone.
+    ready.catch(() => { if (remoteReady === ready) { remoteWorker = null; remoteReady = null; } });
+    return ready;
   }
 
   // `onRows(json)`, when given, streams a SELECT: it gets the rows the view
@@ -16621,7 +16648,11 @@ self.onmessage = function (e) {
   }
   function remoteSparql(url, query, fmt, reason, union, page, onRows, opts) {
     const slot = (opts && opts.slot) || null;
+    const startGen = remoteGen;
     return (slot ? slot.ready : ensureRemoteWorker()).then(() => new Promise((resolve, reject) => {
+      // Cancelled after the engine was ready but before this query reached it:
+      // nothing is pending to reject, and the worker is gone.
+      if (!slot && startGen !== remoteGen) { reject(new Error("cancelled")); return; }
       const id = ++remoteSeq;
       const gen = slot ? 0 : ++rowsHandleGen;
       if (!slot) {
