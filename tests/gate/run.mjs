@@ -509,6 +509,7 @@ async function g1(port) {
 const G2 = [
   ["check_rich_media_cells", "rich media renderers + desktop card carousel", 120000, false],
   ["check_embedded_media", "a photo and a GLB stored in the file (base64 → data: URI) render from one blob: URL each, with no data: URI left in the DOM", 120000, false],
+  ["check_blob_cells", "a cell holding fn:blobRef reads its stored file by one exact range request when it comes into view (photo, GLB; table and cards), rows out of view read nothing, a file read once is not read again", 120000, false],
   ["check_jxl_cells", "JPEG XL cells: the browser's decoder, else jxl-oxide fetched on first need and SHA-256 checked; a tampered decoder is refused", 120000, false],
   ["check_version_picker", "production + automatic PR preview selector", 90000, false],
   ["check_diag", "embedded + error diagnostics block", 90000, false],
