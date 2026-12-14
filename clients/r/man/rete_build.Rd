@@ -12,7 +12,8 @@ rete_build(
   text_index = FALSE,
   derive_card = FALSE,
   quoted_triple_syntax = c("rdf12", "rdf-star"),
-  blobs = FALSE
+  blobs = FALSE,
+  seal_key = NULL
 )
 }
 \arguments{
@@ -60,6 +61,15 @@ that minimum in bytes (at least 1). Queries return the same literals, and
 \code{fn:blobSize}, \code{fn:blobType} and \code{fn:blobRef} describe the stored file.
 \code{FALSE} or \code{NULL} (the default) writes no blob section. Readers before
 0.8.1 refuse a file that has one.}
+
+\item{seal_key}{Seal every \code{xsd:base64Binary} object under this key, as
+\verb{rete build --seal-key}: 64 hex characters, or a raw vector of 32 bytes.
+Each such literal, whatever its size, is encrypted into the blob section and
+the graph keeps a \code{rete:sealed} reference. Read it back with
+\code{rete_open(file, keys = key)}. A value that cannot be sealed (not canonical
+base64, or inside a quoted triple) stops the build with an error that
+counts them and names the first subject. \code{NULL} (the default) seals
+nothing.}
 }
 \value{
 A raw vector holding the file image — pass it to \code{\link[=rete_open]{rete_open()}} or

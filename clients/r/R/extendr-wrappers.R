@@ -20,10 +20,11 @@ NULL
 #' `derive_card` opts into the auto-derived card profile;
 #' `quoted_triple_syntax` ("rdf-star" or "rdf12") is how Turtle/TriG
 #' `<< … >>` is read. `blobs` is the blob section's threshold in bytes
-#' (`rete build --blobs=MIN`), 0 for none. Internal — users call the
+#' (`rete build --blobs=MIN`), 0 for none. `seal_key` is `rete build
+#' --seal-key` as 64 hex characters, "" for none. Internal — users call the
 #' documented `rete_build()`.
 #' @noRd
-build_dataset <- function(text, format, card_json, pyramid_algo, text_index, derive_card, quoted_triple_syntax, blobs) .Call(wrap__build_dataset, text, format, card_json, pyramid_algo, text_index, derive_card, quoted_triple_syntax, blobs)
+build_dataset <- function(text, format, card_json, pyramid_algo, text_index, derive_card, quoted_triple_syntax, blobs, seal_key) .Call(wrap__build_dataset, text, format, card_json, pyramid_algo, text_index, derive_card, quoted_triple_syntax, blobs, seal_key)
 
 #' Version of the Rust engine compiled into this package. The package's own
 #' version tracks the binding and shares only the engine's major.minor, so this
@@ -42,11 +43,11 @@ federate_graphs <- function(graphs, names, query, route, disjoint, union_default
 
 RGraph <- new.env(parent = emptyenv())
 
-RGraph$from_path <- function(path) .Call(wrap__RGraph__from_path, path)
+RGraph$from_path <- function(path, keys, identity, passphrase) .Call(wrap__RGraph__from_path, path, keys, identity, passphrase)
 
-RGraph$from_url <- function(url) .Call(wrap__RGraph__from_url, url)
+RGraph$from_url <- function(url, keys, identity, passphrase) .Call(wrap__RGraph__from_url, url, keys, identity, passphrase)
 
-RGraph$from_bytes <- function(data) .Call(wrap__RGraph__from_bytes, data)
+RGraph$from_bytes <- function(data, keys, identity, passphrase) .Call(wrap__RGraph__from_bytes, data, keys, identity, passphrase)
 
 RGraph$query <- function(query, reason, union_default) .Call(wrap__RGraph__query, self, query, reason, union_default)
 

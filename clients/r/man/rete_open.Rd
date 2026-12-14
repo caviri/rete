@@ -4,10 +4,29 @@
 \alias{rete_open}
 \title{Open a .rete graph}
 \usage{
-rete_open(source)
+rete_open(source, keys = NULL, identity = NULL, passphrase = NULL)
 }
 \arguments{
 \item{source}{A file path, an \verb{http(s)://} URL, or a raw vector.}
+
+\item{keys}{Seal keys of a sealed file: a character vector of 64 hex
+characters each (a key file read with \code{readLines()} works), or a raw
+vector of 32 bytes for one key. With the key a sealed value reads back as
+the original \code{xsd:base64Binary} literal; without it, as a \code{rete:sealed}
+term. A key that fits no slot of the file is an error at open, naming its
+id, and a sealed item that does not open makes the query that reads it
+fail, naming the item.}
+
+\item{identity}{An age identity, \verb{AGE-SECRET-KEY-1...}, or a character
+vector of them. The text of an identity file works too:
+\code{paste(readLines("key.txt"), collapse = "\\\\n")}. A remote or local age file
+is read by range, as a plain one: only the 64 KiB chunks a query touches are
+fetched and decrypted.}
+
+\item{passphrase}{The passphrase of a file encrypted to a passphrase.
+Without \code{identity} or \code{passphrase} an age file is an error that says why (no
+identity, a wrong one, a damaged chunk). A sealed file inside an age file
+needs both \code{identity} or \code{passphrase}, and \code{keys}.}
 }
 \value{
 A \code{rete_graph} object.
@@ -18,9 +37,19 @@ URL, or a raw vector holding a complete file image. Local and remote opens
 are lazy — remote files are read over HTTP range requests, fetching only
 the byte ranges each query touches (the host must honor \code{Range}).
 }
+\details{
+A file with sealed values (\verb{rete build --seal-key}) needs its seal key to read
+them back; an age-encrypted file (\code{.rete.age}) needs an age identity or a
+passphrase to open at all. Both belong to the graph this call returns, so two
+graphs with different keys work in one session.
+}
 \examples{
 \dontrun{
 g <- rete_open("https://data.graphplaza.com/boe/boe-2026-07-07.rete")
 rete_query(g, "SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 5")
+
+# sealed values, and an encrypted file
+g <- rete_open("sealed.rete", keys = readLines("seal.key"))
+g <- rete_open("graph.rete.age", identity = paste(readLines("age.txt"), collapse = "\\\\n"))
 }
 }
