@@ -229,9 +229,11 @@ const main = async () => {
     // Cancel keeps the rows found so far, and says so.
     const p2 = await open(sync);
     await start(p2, SCAN_Q2);
-    await p2.waitForFunction(() => window.__stream.noteAt > 0, null, { timeout: 60000 }).catch(() => {});
+    const firstRows = await p2.waitForFunction(() => window.__stream.noteAt > 0, null, { timeout: 60000 }).then(() => true, () => false);
+    check(firstRows, `${reader}: the query to cancel shows its first rows within 60 s: ${JSON.stringify(await p2.evaluate(() => document.getElementById("qmeta").textContent || ""))}`);
     await p2.evaluate(() => document.getElementById("run").click()); // the Run button is Cancel while a query runs
-    await p2.waitForTimeout(500);
+    // Cancel ends the run at once; a busy runner may take a moment to paint it.
+    await p2.waitForFunction(() => !/^⏳/.test(document.getElementById("qmeta").textContent || ""), null, { timeout: 10000 }).catch(() => {});
     const k = await p2.evaluate(() => ({
       meta: document.getElementById("qmeta").textContent || "",
       rows: document.querySelectorAll("#out table tbody tr").length,
@@ -246,6 +248,28 @@ const main = async () => {
     await start(p2, ORDER_Q);
     const o = await finish(p2);
     check(o.noteAt === 0 && o.rows === 5, `${reader}: ORDER BY shows no early rows (${JSON.stringify({ noteAt: o.noteAt, rows: o.rows, meta: o.meta.slice(0, 60) })})`);
+
+    // Cancel before the query reaches the engine ends the run too, and the
+    // next query still runs. First in the same moment as Run (the worker is
+    // ready, the query not yet posted); then once the task has turned (a new
+    // worker exists and is still starting), which used to leave the run
+    // "querying" for good.
+    const cancelEarly = (yieldFirst) => p2.evaluate(async ([query, y]) => {
+      document.getElementById("qmeta").textContent = "";
+      window.PlaygroundEditor.setText("q", query);
+      document.getElementById("run").click();
+      if (y) await new Promise((r) => setTimeout(r, 0));
+      document.getElementById("run").click(); // Cancel
+    }, [ORDER_Q, yieldFirst]);
+    for (const [when, y] of [["with Run", false], ["while the engine starts", true]]) {
+      await cancelEarly(y);
+      await p2.waitForFunction(() => /^cancelled/.test(document.getElementById("qmeta").textContent || ""), null, { timeout: 10000 }).catch(() => {});
+      const e = await p2.evaluate(() => ({ meta: document.getElementById("qmeta").textContent || "", run: document.getElementById("run").textContent }));
+      check(/^cancelled/.test(e.meta) && !/Cancel/.test(e.run), `${reader}: Cancel ${when} ends the run: ${JSON.stringify(e)}`);
+    }
+    await start(p2, ORDER_Q);
+    const o2 = await finish(p2);
+    check(o2.rows === 5, `${reader}: a query after those Cancels runs (${JSON.stringify({ rows: o2.rows, meta: o2.meta.slice(0, 60) })})`);
     await p2.close();
   }
 
