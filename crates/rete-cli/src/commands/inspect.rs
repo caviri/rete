@@ -473,7 +473,9 @@ pub(crate) fn verify_cmd(file: &str, section: Option<&str>) -> anyhow::Result<()
         if bad.is_empty()
             && keyed
             && only.is_none_or(|k| {
-                k == rete_core::v06::kind::BLOB_DATA || k == rete_core::v06::kind::SEAL
+                k == rete_core::v06::kind::BLOB_DATA
+                    || k == rete_core::v06::kind::SEAL
+                    || k == rete_core::v06::kind::SEAL_INDEX
             })
         {
             let rete = super::range_source::open_local_ranged(file, None)?;
