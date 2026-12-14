@@ -181,6 +181,11 @@ columns (`# column ?v: Label — note`), as in
 The view fetches its data with tools only it can call, so the triples never
 pass through the model. Details in `clients/mcpb/README.md`.
 
+**Keys.** Three optional settings, a seal key file, an age identity file and a
+passphrase, open [sealed values](sealed.md) and [encrypted files](encrypted-files.md)
+for every graph the extension opens. They go to the server as environment
+variables, and appear in no tool answer or log.
+
 **Files shared in the chat.** Claude Desktop does not pass chat attachments
 to an extension: the path Claude sees for an upload is in its own sandbox.
 Given that path, the extension uses a file of that name in a granted folder;

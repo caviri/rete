@@ -18,7 +18,12 @@
     "entry_point": "server/index.mjs",
     "mcp_config": {
       "command": "node",
-      "args": ["${__dirname}/server/index.mjs", "${user_config.graph_folders}"]
+      "args": ["${__dirname}/server/index.mjs", "${user_config.graph_folders}"],
+      "env": {
+        "RETE_SEAL_KEY_FILE": "${user_config.seal_key_file}",
+        "RETE_AGE_IDENTITY_FILE": "${user_config.age_identity_file}",
+        "RETE_AGE_PASSPHRASE": "${user_config.age_passphrase}"
+      }
     }
   },
   "user_config": {
@@ -28,6 +33,27 @@
       "description": "Folders holding your .rete files. Everything in them can be queried, and new graphs are built here. Leave empty to use only the published catalogue.",
       "multiple": true,
       "required": false
+    },
+    "seal_key_file": {
+      "type": "file",
+      "title": "Seal key file",
+      "description": "A file of seal keys, one per line (64 hex characters; rete keygen --seal writes one). Opens the sealed values of graphs built with --seal-key. Without it those values read as sealed.",
+      "required": false,
+      "sensitive": true
+    },
+    "age_identity_file": {
+      "type": "file",
+      "title": "Age identity file",
+      "description": "An age identity file (AGE-SECRET-KEY-1...; rete keygen --age writes one). Opens encrypted .rete.age files in your graph folders or at a URL.",
+      "required": false,
+      "sensitive": true
+    },
+    "age_passphrase": {
+      "type": "string",
+      "title": "Passphrase",
+      "description": "The passphrase of a .rete.age file that was encrypted to a passphrase.",
+      "required": false,
+      "sensitive": true
     }
   },
   "tools": [
