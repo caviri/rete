@@ -996,7 +996,7 @@ fn finish_build(
     read: u64,
     run: Option<serde_json::Value>,
     blobs: Option<usize>,
-    seal: Option<&rete_core::seal::SealKey>,
+    seal: Option<&rete_core::seal::SealPlan>,
 ) -> PyResult<Vec<u8>> {
     use rete_core::build_record as br;
     let record = br::to_json(
@@ -1014,19 +1014,12 @@ fn finish_build(
                 text_index,
                 pyramid_algo: pyramid_algo.map(str::to_string),
                 blobs: blobs.map(|n| n as u64),
-                seal: seal
-                    .map(|k| {
-                        vec![rete_core::seal::Slot {
-                            slot: 0,
-                            kid: k.kid_hex(),
-                        }]
-                    })
-                    .unwrap_or_default(),
+                seal: seal.map(|p| p.slots()).unwrap_or_default(),
                 ..Default::default()
             },
             inputs: sources
                 .iter()
-                .map(|(name, format, data)| match seal {
+                .map(|(name, format, data)| match seal.and_then(|p| p.first_key()) {
                     Some(k) => br::Input::from_bytes_sealed(name, format, data, k),
                     None => br::Input::from_bytes(name, format, data),
                 })
@@ -1172,8 +1165,9 @@ fn build(
 }
 
 /// The `seal_key` argument of the builders: 64 hex characters, or nothing.
-fn seal_key_arg(k: Option<String>) -> PyResult<Option<rete_core::seal::SealKey>> {
-    k.map(|h| parse_seal_key(&h)).transpose()
+fn seal_key_arg(k: Option<String>) -> PyResult<Option<rete_core::seal::SealPlan>> {
+    k.map(|h| parse_seal_key(&h).map(rete_core::seal::SealPlan::single))
+        .transpose()
 }
 
 fn parse_seal_key(h: &str) -> PyResult<rete_core::seal::SealKey> {
