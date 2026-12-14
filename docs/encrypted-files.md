@@ -73,12 +73,24 @@ g = rete.open("https://host/data.rete.age", identity="AGE-SECRET-KEY-1...")
 # or passphrase=..., keys=[...]
 ```
 
+```r
+g <- rete_open("https://host/data.rete.age", identity = "AGE-SECRET-KEY-1...")
+# or passphrase = ..., keys = ...
+```
+
+```java
+try (Rete rete = Rete.openRemote(URI.create("https://host/data.rete.age"),
+        OpenOptions.none().identity("AGE-SECRET-KEY-1..."))) { ... }
+// or .passphrase(...), .sealKey(...)
+```
+
 `identity` is an `AGE-SECRET-KEY-1...` string (the text of an identity file
 works), or a list of them. The identities belong to the graph the call returns;
 no process-wide state keeps them, and the reader holds only the payload key once
 the file is open. In the browser engine they are the third and fourth arguments
-of `Graph` and `RemoteGraph`. R, Java and the Claude Desktop extension do not
-take identities yet.
+of `Graph` and `RemoteGraph`. The Claude Desktop extension takes an identity
+file or a passphrase in its settings and opens every `.rete.age` in the
+folders it was given.
 
 ## How a range is read
 

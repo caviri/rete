@@ -672,12 +672,20 @@ const g = await open("https://host/data.rete.age", { identity: "AGE-SECRET-KEY-1
 <pre><code class="language-python">g = rete.open("https://host/data.rete.age", identity="AGE-SECRET-KEY-1...")
 # or passphrase=..., keys=[...]
 </code></pre>
+<pre><code class="language-r">g &lt;- rete_open("https://host/data.rete.age", identity = "AGE-SECRET-KEY-1...")
+# or passphrase = ..., keys = ...
+</code></pre>
+<pre><code class="language-java">try (Rete rete = Rete.openRemote(URI.create("https://host/data.rete.age"),
+        OpenOptions.none().identity("AGE-SECRET-KEY-1..."))) { ... }
+// or .passphrase(...), .sealKey(...)
+</code></pre>
 <p><code>identity</code> is an <code>AGE-SECRET-KEY-1...</code> string (the text of an identity file
 works), or a list of them. The identities belong to the graph the call returns;
 no process-wide state keeps them, and the reader holds only the payload key once
 the file is open. In the browser engine they are the third and fourth arguments
-of <code>Graph</code> and <code>RemoteGraph</code>. R, Java and the Claude Desktop extension do not
-take identities yet.</p>
+of <code>Graph</code> and <code>RemoteGraph</code>. The Claude Desktop extension takes an identity
+file or a passphrase in its settings and opens every <code>.rete.age</code> in the
+folders it was given.</p>
 <h2 id="how-a-range-is-read">How a range is read</h2>
 <p>The payload is cut into 64 KiB chunks, each its own authenticated message, so any
 byte range of the <code>.rete</code> is a span of chunks: chunk <em>i</em> of the plaintext is the

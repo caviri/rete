@@ -675,8 +675,11 @@ process.</p>
 <tr><td>JavaScript</td><td><code>build(text, "nt", { sealKey })</code></td><td><code>open(bytes, { keys: [hex] })</code>, also for <code>http(s)://</code> URLs</td></tr>
 <tr><td>Browser engine</td><td>sixth argument of <code>build_with_card_syntax</code> / <code>build_bytes</code></td><td>second argument of <code>Graph</code> and <code>RemoteGraph</code></td></tr>
 <tr><td>Python</td><td><code>rete.build(text, seal_key=hex)</code>, <code>Builder().seal_key(hex)</code></td><td><code>rete.open(src, keys=[hex])</code></td></tr>
+<tr><td>R</td><td><code>rete_build(text, seal_key = hex)</code></td><td><code>rete_open(src, keys = hex)</code></td></tr>
+<tr><td>Java</td><td><code>rete.build(rdf, "nt", "", 0L, hex)</code></td><td><code>Rete.openFile(path, OpenOptions.none().sealKey(hex))</code>, also <code>load</code> and <code>openRemote</code></td></tr>
+<tr><td>Claude Desktop extension</td><td></td><td>a seal key file in the extension's settings</td></tr>
 </tbody></table>
-<p>R, Java and the Claude Desktop extension do not take keys yet.</p>
+<p>The Claude Desktop extension reads keys from a file, one per line, and uses them for every graph it opens. Its tools do not print them.</p>
 <h2 id="open-an-item-from-a-page">Open an item from a page</h2>
 <p>A page can decrypt a value without the engine. Ask for <code>fn:blobRef</code>, fetch the
 range, and open it with WebCrypto. The npm package has the helper:</p>

@@ -71,8 +71,11 @@ process.
 | JavaScript | `build(text, "nt", { sealKey })` | `open(bytes, { keys: [hex] })`, also for `http(s)://` URLs |
 | Browser engine | sixth argument of `build_with_card_syntax` / `build_bytes` | second argument of `Graph` and `RemoteGraph` |
 | Python | `rete.build(text, seal_key=hex)`, `Builder().seal_key(hex)` | `rete.open(src, keys=[hex])` |
+| R | `rete_build(text, seal_key = hex)` | `rete_open(src, keys = hex)` |
+| Java | `rete.build(rdf, "nt", "", 0L, hex)` | `Rete.openFile(path, OpenOptions.none().sealKey(hex))`, also `load` and `openRemote` |
+| Claude Desktop extension | | a seal key file in the extension's settings |
 
-R, Java and the Claude Desktop extension do not take keys yet.
+The Claude Desktop extension reads keys from a file, one per line, and uses them for every graph it opens. Its tools do not print them.
 
 ## Open an item from a page
 
