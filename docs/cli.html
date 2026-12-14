@@ -1027,6 +1027,33 @@ build that is killed can leave the plain file behind: delete it. They combine wi
 <pre><code class="language-sh">rete keygen --seal &gt; photos.key
 rete build photos.nt -o photos.rete --seal-key photos.key
 </code></pre>
+<p><code>--seal-key SLOT=FILE</code>, <code>--seal-predicate IRI=SLOT</code> and <code>--seal-base64 SLOT|none</code>
+seal <strong>the values of chosen predicates</strong>, each under its own key, so one file can
+serve several audiences (feature <code>seal-literals-v1</code>, <a href="SPEC.html#55-sealed-values-0x08-optional">SPEC.md §5.5</a>).
+<code>--seal-key</code> and <code>--seal-predicate</code> repeat. Every literal object of a sealed
+predicate is sealed under its slot's key, whatever its datatype or language: a
+base64Binary one stays a sealed file, any other becomes a sealed literal, padded to
+a multiple of 32 bytes. <code>--seal-base64</code> says where the base64 values no predicate
+covers go (<code>none</code> leaves them in clear); with only a bare <code>--seal-key FILE</code> it is
+slot 0, as before. A predicate with an IRI or blank node as an object, or one that
+a quoted triple names, is refused by name. Both builds write the same bytes.</p>
+<pre><code class="language-sh">rete build people.ttl -o people.rete \
+  --seal-key 0=media.key   --seal-base64 0 \
+  --seal-key 1=staff.key   --seal-predicate http://schema.org/email=1 \
+                           --seal-predicate http://schema.org/telephone=1 \
+  --seal-key 2=health.key  --seal-predicate http://example.org/diagnosis=2
+rete query people.rete --key staff.key "SELECT ?p ?e WHERE { ?p &lt;http://schema.org/email&gt; ?e }"
+</code></pre>
+<p>With a slot's key the output, <code>FILTER</code>, <code>ORDER BY</code>, <code>GROUP BY</code>, aggregates and
+<code>BIND</code> see the original literal, and a constant in a pattern is found through a
+blind index without decrypting the column. Without it the value is a <code>rete:sealed</code>
+term: counts, joins on the subject, <code>OPTIONAL</code> and <code>EXISTS</code> still work; functions
+and comparisons on it are type errors. Equal values are one term, so the number of
+distinct values, how many subjects share each, an approximate length and the
+access pattern are visible; put what must not be in a separate file, encrypted
+whole (<a href="encrypted-files.html">Encrypted files</a>). A <code>FILTER</code> over a sealed column
+(<code>CONTAINS</code>, a range) opens every candidate: it is a scan. Readers older than
+0.8.3 refuse the file by name.</p>
 <p><code>--named-graphs quad</code> (the default, and since format <code>0x06</code> the only layout)
 stores the named graphs of an N-Quads/TriG input in the <strong>quad index</strong>. The
 <code>0x05</code> alternative, <code>per-graph</code> (one permutation index per graph, the
@@ -1449,7 +1476,7 @@ rete verify davidrumsey-08.rete
 consolidate a sharded dataset when the original RDF is gone or expensive to
 re-emit. It reads the <strong>shards</strong> (dictionary-encoded and compressed, roughly a
 quarter of the RDF bytes), so it skips the conversion and the parse.</p>
-<p>Sealed inputs need their key (<code>--key</code>, one key for all of them): merge reads the values and seals the merged file again under it, with every <code>xsd:base64Binary</code> literal of every input.</p>
+<p>Sealed inputs need their keys (<code>--key</code>, one for every slot): merge reads the values and seals the merged file again the same way: the same slots, the same sealed predicates, and every <code>xsd:base64Binary</code> literal of every input in the base64 slot. Sealed inputs must share one plan (slots, keys, predicates, base64 slot).</p>
 <p><code>merge</code> writes format <code>0x06</code> directly, the way the memory-bounded build does: the
 spill plus one output on disk, no intermediate file. Its output is the direct
 build of the union of the inputs, byte for byte.</p>
@@ -1762,8 +1789,8 @@ content hash recomputed from them; a failure names the section
 blake3 content hash and compare to the header, and check the LABEL_INDEX /
 SCHEMA sections against their own digests (they are outside its content hash).</p>
 <p>On a sealed file the digests cover the ciphertext. With <code>--key FILE</code> (repeatable)
-it also opens every sealed item of that key's slot, and fails naming the first
-that does not open.
+it also opens every sealed item of that key's slot, checks that the blind index of
+sealed literals lists each one, and fails naming the first that does not open.
 Exits non-zero on corruption/truncation. Sections are streamed in 8 MiB reads,
 so verifying a 49 GB file needs megabytes, not 49 GB.</p>
 <h3 id="rete-search-file-prefix---contains-word---contains-prefix-p---limit-n---json"><code>rete search &lt;file&gt; [&lt;prefix&gt;] [--contains &lt;word&gt;…] [--contains-prefix P] [--limit N] [--json]</code></h3>

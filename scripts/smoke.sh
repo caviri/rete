@@ -153,6 +153,22 @@ check "seal ext = ram"        "^same$"               -- bash -c "$B build '$T/pi
 check_code "seal export needs the key" 1 "sealed values" -- "$B" export "$T/sealed.rete" --format nq
 check_code "seal needs 0x08"  1 "needs the 0x08 format" -- env RETE_WRITE_FORMAT=5 "$B" build "$T/pics.nt" -o "$T/x.rete" --seal-key "$T/seal.key"
 
+echo "== sealed predicates (several keys) =="
+"$B" keygen --seal > "$T/seal-staff.key"
+printf '<http://ex/p1> <http://ex/mail> "a@example.org" .\n<http://ex/p2> <http://ex/mail> "b@example.org" .\n<http://ex/p3> <http://ex/mail> "a@example.org" .\n<http://ex/p1> <http://ex/name> "Pat" .\n' > "$T/mail.nt"
+MAIL_FLAGS=(--seal-key "1=$T/seal-staff.key" --seal-predicate http://ex/mail=1)
+check "parts build"           "triples"              -- "$B" build "$T/mail.nt" -o "$T/mail.rete" "${MAIL_FLAGS[@]}" --no-pyramid
+check "parts info"            "seal-literals-v1"    -- "$B" info "$T/mail.rete"
+check "parts without the key" "rete/ns#sealed"      -- "$B" sparql "$T/mail.rete" "SELECT ?e WHERE { <http://ex/p1> <http://ex/mail> ?e }"
+check "parts name stays open" "Pat"                 -- "$B" sparql "$T/mail.rete" "SELECT ?n WHERE { <http://ex/p1> <http://ex/name> ?n }"
+check "parts with the key"    "a@example.org"       -- "$B" sparql "$T/mail.rete" --key "$T/seal-staff.key" "SELECT ?e WHERE { <http://ex/p1> <http://ex/mail> ?e }"
+check "parts constant lookup" "http://ex/p2"         -- "$B" sparql "$T/mail.rete" --key "$T/seal-staff.key" "SELECT ?s WHERE { ?s <http://ex/mail> \"b@example.org\" }"
+check "parts filter"          "http://ex/p3"         -- "$B" sparql "$T/mail.rete" --key "$T/seal-staff.key" "SELECT ?s WHERE { ?s <http://ex/mail> ?e FILTER(STRSTARTS(?e, \"a@\")) }"
+check "parts verify"          "sealed item"         -- "$B" verify "$T/mail.rete" --key "$T/seal-staff.key"
+check "parts ext = ram"       "^same$"              -- bash -c "$B build '$T/mail.nt' -o '$T/mail-ext.rete' --seal-key '1=$T/seal-staff.key' --seal-predicate http://ex/mail=1 --memory-budget-mb 64 >/dev/null 2>&1; same_content '$T/mail.rete' '$T/mail-ext.rete'"
+check_code "parts need a key"  1 "need a key"       -- "$B" build "$T/mail.nt" -o "$T/x.rete" --seal-predicate http://ex/mail=1
+check_code "parts refuse an IRI" 1 "only literals can be sealed" -- bash -c "printf '<http://ex/p9> <http://ex/mail> <mailto:x@example.org> .\n' | cat '$T/mail.nt' - > '$T/mail-bad.nt'; $B build '$T/mail-bad.nt' -o '$T/x.rete' --seal-key '1=$T/seal-staff.key' --seal-predicate http://ex/mail=1"
+
 echo "== age (whole-file encryption) =="
 "$B" keygen --age > "$T/age.id"
 check "age keygen"            "^AGE-SECRET-KEY-1[0-9A-Z]+$" -- cat "$T/age.id"

@@ -196,6 +196,7 @@ order:
 | 23 | `text2` | data | `0x08`: the postings blob of the postings text index (§6.3.1) |
 | 21 | `pyramid` | data | the community pyramid-meta (§7.3); optional and cold, only the overview reads it |
 | 24 | `blob` | data | `0x08`: stored files (§5.4), raw, each content once, back to back; optional and cold, read by range |
+| 25 | `seal-index` | data | `0x08` (feature `seal-literals-v1`): the blind index of sealed literals (§5.5), raw, after the blob section |
 | 22 | `card-annex` | data | `0x07`: the card fields too big for the hot card (§4.4), the internal codec over a JSON object; optional, cold, always the **last** section |
 
 A reader ignores a kind it does not know (`verify` still checks its digest),
@@ -225,7 +226,7 @@ unsigned LEB128 varints, byte strings are length-prefixed.
   of each of the *k* + 1 runs, run 0 first (§6.6). The runs partition the
   order's tiles, in order; no leaf of the index unit root (or, for SPOG, of the
   quad unit root) spans two runs.
-- **Required features** (`0x08`, flag bit7): a sequence of length-prefixed UTF-8 names, at most 64. A reader that does not know a name refuses the file and says which (`unsupported .rete feature "name"`). The one name today is `seal-v1` (§5.5); the flag and the unit stand or fall together, and `seal-v1` goes with a `seal` section. Later features (whole-file keys, sealed literals) add names, not header bits: bit7 is the last free flag bit, spent once as a gateway.
+- **Required features** (`0x08`, flag bit7): a sequence of length-prefixed UTF-8 names, at most 64. A reader that does not know a name refuses the file and says which (`unsupported .rete feature "name"`). The names today are `seal-v1` and `seal-literals-v1` (§5.5); the flag and the unit stand or fall together, `seal-v1` goes with a `seal` section and `seal-literals-v1` with a `seal-index` section (kind 25). Later features add names, not header bits: bit7 is the last free flag bit, spent once as a gateway.
 - **Derived IRI families** (`0x08`, flag bit5): the number of families, and per family:
 the number of holes *n*, the first literal piece, then per hole its predicate
 IRI, its object-IRI prefix and the literal piece after it, then the number of
@@ -732,7 +733,10 @@ bit6 and section kind 24. A `0x08` reader that does not know the flag (0.8.0)
 refuses the header by name rather than answer with reference terms.
 
 **Sealed values** (§5.5) add header flag bit7, the features unit (root tag 9) and
-section kind 9. A reader before them (0.8.1 and earlier) refuses the header by
+section kind 9; **sealed literals** add the feature `seal-literals-v1` and data
+section kind 25. Kind 25 is a data kind (16 and above, so it follows the data
+region's rules), written after the blob section and before the card annex, which
+stays the last section; the section table's layout is unchanged. A reader before them (0.8.1 and earlier) refuses the header by
 name, because it does not know bit7; one that knows the flag refuses a feature
 name it does not know, by name. Every bit of the flags byte is now defined, so
 no flag can be unknown to a reader of this generation.
@@ -1155,9 +1159,8 @@ keyed the same way.
 - With the key the output boundary decrypts: answers, `export`, `STR` and
   `DATATYPE` give the original `xsd:base64Binary` literal, as for a stored file.
   Filter functions other than `STR` and `DATATYPE` see the reference term, as they
-  do for a stored file; `isSealed` is still true. Sealing the literals of chosen
-  predicates, with filters and ordering that decrypt as they go, needs a
-  decrypting evaluator and is future work.
+  do for a stored file; `isSealed` is still true. (A sealed *literal*, below, is
+  read by the evaluator itself.)
 - A sealed item that fails to open (a wrong key, a damaged byte) is an error that
   names the item, never garbage: the CLI exits non-zero after the answer, and the
   libraries throw or raise from the call that read it.
@@ -1170,8 +1173,95 @@ keyed the same way.
   writer refuses `--seal-key`.
 
 The key is 32 random bytes (`rete keygen --seal`), kept in a file as 64 hex
-characters or raw. A lost key cannot be recovered. The whole-file encryption and
-per-predicate sealing later reuse this construction without a format change.
+characters or raw. A lost key cannot be recovered.
+
+#### Sealed literals (feature `seal-literals-v1`)
+
+`rete build --seal-key SLOT=FILE --seal-predicate IRI=SLOT` seals the **literal
+objects of chosen predicates**, each slot under its own key, so one file can serve
+several audiences. `--seal-key` repeats (a bare `FILE` is slot 0, as before);
+`--seal-base64 SLOT|none` says where the base64 values no `--seal-predicate`
+covers go (a bare `--seal-key FILE` keeps step 1's meaning: slot 0). The structure
+(IRIs, blank nodes, which node has which property) stays in clear.
+
+- **What is sealed.** Every literal object of a sealed predicate, whatever its
+  datatype or language. A base64Binary literal in canonical base64 stays a sealed
+  *file* (item flags `0`, above), so pages can still range-read it. Any other
+  literal, and a base64 literal that is not canonical, becomes a sealed *literal*.
+  An IRI, blank node or quoted triple as the object of a sealed predicate is
+  refused by the build, naming the predicate and the first subject; so is a
+  quoted triple that names a sealed predicate, because the dictionary would hold
+  its value in clear.
+- **A literal item** is an item with flags bit0 set (`flags = 1`; any other flag
+  bit is unknown and refuses the item). Its plaintext is
+  `u32 LE length n || the N-Triples token of the literal (n bytes, UTF-8) || zero
+  padding`, so that the whole is a multiple of 32 bytes (`ceil((4 + n) / 32) · 32`,
+  at least 32). The padding blurs the length to steps of 32 bytes. The item salt,
+  key, nonce and associated data are those of any item, over this plaintext (the
+  length in the header is the padded length). A reader refuses a plaintext whose
+  length field does not fit, whose padding is not zeros or is longer than the
+  shortest, or that is not UTF-8.
+- **The term** is
+  `"<slot>:<rel>:<padded length>:literal"^^<https://w3id.org/rete/ns#sealed>`:
+  the same shape as a file's reference, with `literal` where a file has its MIME
+  type (no sniffed type is ever `literal`). Equal literals under one slot are one
+  item and so one term; the same literal under two slots is two terms.
+- **The seal section** also records what the build sealed, when that differs from
+  step 1's single key and base64 in slot 0:
+  `"predicates": [["<iri>", slot], ...]` (sorted by IRI) and `"base64": slot | null`.
+  The predicates are structure, visible in the file anyway; `merge` and
+  `repyramid` read them to seal a rebuilt file the way the first build did.
+- **The blind index** (data kind 25, raw, after the blob section) maps a value to
+  its term without decrypting anything:
+
+  | Offset | Size | Field |
+  |---|---|---|
+  | 0 | 4 | magic `RSI1` |
+  | 4 | 1 | version `1` |
+  | 5 | 1 | *n*, the number of slots listed (ascending slot numbers) |
+  | 6 | 2 | zero |
+  | 8 | 16·*n* | directory: `u8` slot, 3 zero bytes, `u32` LE count, `u64` LE offset from the start of the section to the slot's entries |
+  | … | 20·count per slot | entries sorted by salt: item salt (16 bytes) then the object id of the term, `u32` LE (shared ids 1..S, object-only ids above, as in §5.2) |
+
+  The slots' entries follow the directory one after the other. The item salt is a
+  keyed hash of the plaintext under the slot's key, so the table says nothing
+  without the key beyond which terms are equal, which the dictionary shows anyway.
+  A reader with the key looks a constant up by computing the salt of
+  `u32 LE length || token || padding` and searching its slot's entries by
+  binary search. A reader refuses an index whose directory is not ascending,
+  not packed, or reaches past the section.
+- **Without the key** a sealed literal is a `rete:sealed` term. `isSealed` is true,
+  `STR` gives the reference lexical form, functions and comparisons see a literal
+  of an unknown datatype (a type error where the function does not take it), and
+  `blobSize`, `blobType` and `blobRef` are unbound (a literal is not a file).
+  Counts, joins on the subject, `OPTIONAL`, `EXISTS`, `GROUP BY` and `DISTINCT`
+  work on terms, so equal values group together.
+- **With the key** the evaluator reads the literal itself: `FILTER`, `ORDER BY`,
+  aggregates, `BIND`, `STR`, `DATATYPE` and the output see the original token. A
+  constant in a pattern on a sealed predicate is looked up through the blind
+  index, and a joined value matches by term: two sealed values of one slot join
+  when equal, but a sealed value does not join an equal value in clear or in
+  another slot, whose term is another one. What cannot be fast: a `FILTER` over a
+  sealed column (`CONTAINS`, a range) opens each candidate, so it is a scan. A
+  slot whose key is not given reads as sealed terms; a key that does not open an
+  item is an error naming it.
+- **Indexes.** The text, postings and label indexes skip sealed terms, the card
+  derive skips them in its samples and labels, and the statistics keep their
+  per-predicate counts (the structure is public).
+
+**What a sealed literal leaks**, besides what step 1's values do:
+
+1. *Equality and frequency.* Equal values are one term, so the number of distinct
+   values and how many subjects share each one are visible. A field with few
+   values (a country, a yes/no) can be guessed from the counts.
+2. *Approximate length*, in steps of 32 bytes.
+3. *Which subjects have the property at all*, and how many values each has.
+4. *The access pattern* over HTTP: which items a reader fetches.
+
+When that is too much, put those triples in a separate file, encrypted whole
+(§4.12), and query it with the public one through federation. Sealing IRIs, layers
+(several complete graphs under several keys in one file) and order-preserving or
+searchable encryption are not part of this construction.
 
 
 ---
