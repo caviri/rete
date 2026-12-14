@@ -300,7 +300,8 @@ fn compute_label_index(
         let Some(term) = dict.object_term(o) else {
             continue;
         };
-        if !is_literal(&term) {
+        // a sealed value is a reference, nobody's label
+        if !is_literal(&term) || crate::blob::is_ref_token(&term) {
             continue;
         }
         let Some(label) = literal_lexical(&term) else {
@@ -3235,6 +3236,7 @@ fn plan_append(
         if !matches!(kind, SectionKind::LabelIndex | SectionKind::Schema)
             && kind != crate::header::BLOB_DATA_05
             && kind != crate::header::SEAL_05
+            && kind != crate::header::SEAL_INDEX_05
         {
             return Err(FileError::Container(
                 "only LABEL_INDEX, SCHEMA and the in-RAM build's blob and seal sections can be appended",
@@ -4672,17 +4674,72 @@ impl Rete {
         let Some(store) = self.dict.blobs() else {
             return c;
         };
-        self.dict.for_each_object_raw(|t| {
+        // The blind index, as a file lists it: every entry once, by slot and salt.
+        let mut indexed: std::collections::HashMap<(u8, [u8; 16]), u32> =
+            std::collections::HashMap::new();
+        if let Some(ix) = store.index() {
+            match ix.entries() {
+                Ok(es) => {
+                    let mut last: Option<(u8, [u8; 16])> = None;
+                    for (slot, salt, id) in es {
+                        if last.is_some_and(|l| l >= (slot, salt)) {
+                            c.failed
+                                .push("the seal index is not sorted by salt".to_string());
+                            break;
+                        }
+                        last = Some((slot, salt));
+                        indexed.insert((slot, salt), id);
+                    }
+                }
+                Err(e) => c.failed.push(format!("the seal index cannot be read: {e}")),
+            }
+        }
+        let mut literals = 0usize;
+        self.dict.for_each_object_raw_id(|oid, t| {
             let Some(r) = crate::seal::SealedRef::parse_token(t) else {
                 return;
             };
+            if r.is_literal() {
+                literals += 1;
+                let listed = |salt: &[u8; 16]| indexed.get(&(r.slot, *salt)).copied();
+                match store.open_literal(&r) {
+                    None => c.skipped += 1,
+                    Some(Ok(tok)) => {
+                        c.opened += 1;
+                        // the key gives the salt: the index must list this term
+                        if let Some(key) = store.key_for_slot(r.slot) {
+                            if listed(&crate::seal::literal_salt(&key, &tok)) != Some(oid) {
+                                c.failed.push(format!(
+                                    "sealed literal at slot {} offset {}: the seal index does not list it",
+                                    r.slot, r.rel
+                                ));
+                            }
+                        }
+                    }
+                    Some(Err(e)) => c.failed.push(e),
+                }
+                return;
+            }
             match store.open_sealed(&r) {
                 None => c.skipped += 1,
                 Some(Ok(_)) => c.opened += 1,
                 Some(Err(e)) => c.failed.push(e),
             }
         });
+        if literals != indexed.len() {
+            c.failed.push(format!(
+                "the seal index lists {} literal(s), the dictionary holds {literals}",
+                indexed.len()
+            ));
+        }
         c
+    }
+
+    /// The seal section of a sealed file: its slots, the predicates it sealed and
+    /// the base64 slot. `None` when the file is not sealed or the section is
+    /// not readable.
+    pub fn seal_info(&self) -> Option<crate::seal::SectionInfo> {
+        self.v06.as_ref()?.seal_info().ok()
     }
 
     /// The key slots of a sealed file (empty when it is not sealed).
@@ -5807,7 +5864,15 @@ impl Rete {
             if let Some(r) = f.section(crate::v06::kind::BLOB_DATA) {
                 let mut store = crate::blob::BlobStore::new(reader.clone(), r.offset, r.len);
                 if f.section(crate::v06::kind::SEAL).is_some() {
-                    store = store.with_slots(f.seal_slots()?);
+                    let info = f.seal_info()?;
+                    store = store
+                        .with_sealed_predicates(&info.predicates)
+                        .with_slots(info.slots);
+                    if let Some(r) = f.section(crate::v06::kind::SEAL_INDEX) {
+                        let index = crate::seal::SealIndex::open(reader.clone(), r.offset, r.len)
+                            .map_err(FileError::Container)?;
+                        store = store.with_index(index);
+                    }
                     if let Some(i) = &installed {
                         store.set_keys(&i.keys, i.strict).map_err(FileError::Seal)?;
                     }

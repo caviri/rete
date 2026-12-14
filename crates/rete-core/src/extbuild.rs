@@ -285,12 +285,13 @@ pub struct ExternalBuildOptions {
     /// literals stay in the dictionary. A file with the section is refused by
     /// readers that predate it.
     pub blobs: Option<usize>,
-    /// Seal every canonical `xsd:base64Binary` literal, whatever its size, under
-    /// this key ([`crate::seal`], `rete build --seal-key`). Implies the blob
-    /// section; `blobs` then applies only to values sealing leaves alone. A
-    /// literal that cannot be sealed fails the build, naming the count and the
-    /// first subject. Its slot is 0.
-    pub seal: Option<crate::seal::SealKey>,
+    /// What to seal ([`crate::seal`], `rete build --seal-key`): canonical
+    /// `xsd:base64Binary` literals whatever their size, and the literal objects of
+    /// the predicates the plan names, each under its slot's key. Implies the blob
+    /// section; `blobs` then applies only to values sealing leaves alone. A value
+    /// that cannot be sealed fails the build, naming the count and the first
+    /// subject (and, for a sealed predicate, the predicate).
+    pub seal: Option<crate::seal::SealPlan>,
 }
 
 /// The community pyramid of another file of the same statements, to be
@@ -630,7 +631,7 @@ where
             &tmp.dir,
             min.unwrap_or(usize::MAX),
             resumed_stage.is_some(),
-            *seal,
+            seal.clone(),
         )?),
     };
     chunker.blobs = blob_spill.as_mut();
@@ -681,8 +682,8 @@ where
             );
         }
         // A sealed build hashes the statements keyed: the journal keeps this digest.
-        let mut hasher = match &opts.seal {
-            Some(k) => blake3::Hasher::new_keyed(&k.input_digest_key()),
+        let mut hasher = match opts.seal.as_ref().and_then(|p| p.input_digest_key()) {
+            Some(k) => blake3::Hasher::new_keyed(&k),
             None => blake3::Hasher::new(),
         };
         let mut consumed = 0u64;
@@ -1120,6 +1121,7 @@ where
             &[],
             None,
             None,
+            &[],
         )?);
         // A carried pyramid's predicates get this dictionary's ids.
         let pyramid = match opts.pyramid {
@@ -1142,6 +1144,14 @@ where
                 built
             }
             None => None,
+        };
+        // The blind index of the sealed literals, from the dictionary of the
+        // image so far and the blob file the items are in.
+        let seal_index = match (opts.seal.as_ref(), blob_file.as_ref()) {
+            (Some(plan), Some((path, _))) if plan.has_predicates() => {
+                seal_index_of(plan, &base, path)?
+            }
+            _ => Vec::new(),
         };
         let (label_section, schema_section) = if done(Stage::Sections) {
             let label_section = match snap0.label_section.as_ref() {
@@ -1209,13 +1219,11 @@ where
             &schema_section,
             pyramid.as_ref().map(|(b, l)| (b.as_slice(), *l)),
             blob_file.as_ref(),
+            &seal_index,
         )?;
         // The key slots of a sealed file ride with the image to the 0x08 writer.
-        if let (Some(k), true) = (opts.seal.as_ref(), blob_file.is_some()) {
-            spilled.seal = Some(crate::seal::section_json(&[crate::seal::Slot {
-                slot: 0,
-                kid: k.kid_hex(),
-            }]));
+        if let (Some(plan), true) = (opts.seal.as_ref(), blob_file.is_some()) {
+            spilled.seal = Some(plan.section());
         }
         let image = Arc::new(spilled);
         *image_slot.borrow_mut() = Some(image.clone());
@@ -1362,12 +1370,13 @@ fn core_fingerprint(opts: &ExternalBuildOptions) -> std::collections::BTreeMap<S
     put("named-graphs", format!("{:?}", opts.graphs));
     put("types-pyramid", opts.types_pyramid.to_string());
     put("blobs", format!("{:?}", opts.blobs));
-    // The key id, never the key: a resume under another key is refused.
+    // The key ids and the sealed predicates, never a key: a resume under another
+    // plan is refused.
     put(
         "seal",
         opts.seal
             .as_ref()
-            .map_or_else(|| "none".to_string(), crate::seal::SealKey::kid_hex),
+            .map_or_else(|| "none".to_string(), crate::seal::SealPlan::describe),
     );
     put("derive-iris", format!("{:?}", opts.derive));
     put(
@@ -1857,7 +1866,7 @@ impl<'a> Chunker<'a> {
     fn push(&mut self, q: RawQuad) -> Result<(), ExtBuildError> {
         let (s, p, o, g) = q;
         let o = match self.blobs.as_mut() {
-            Some(b) if b.seals() || o.len() > 64 => b.rewrite_in(&s, &o)?.unwrap_or(o),
+            Some(b) if b.seals() || o.len() > 64 => b.rewrite_stmt(&s, &p, &o)?.unwrap_or(o),
             _ => o,
         };
         self.acc_bytes += (s.len() + p.len() + o.len()) as u64 + PER_QUAD_OVERHEAD;
@@ -3849,6 +3858,7 @@ fn spill_image(
     schema: &[u8],
     pyramid: Option<(&[u8], u16)>,
     blob: Option<&(PathBuf, u64)>,
+    seal_index: &[u8],
 ) -> Result<crate::extbuild_v06::SpillImage, ExtBuildError> {
     use crate::extbuild_v06::ImageBuilder;
     use crate::header::{
@@ -3959,6 +3969,15 @@ fn spill_image(
             len: *len,
         }
     });
+    // The blind index of sealed literals: bytes in the image, like the blob range.
+    let seal_index_range = (!seal_index.is_empty()).then(|| {
+        let at = b.at();
+        b.bytes(seal_index);
+        crate::file::ByteRange {
+            offset: at,
+            len: seal_index.len() as u64,
+        }
+    });
     b.bytes(&crate::header::MAGIC);
 
     let header = Header {
@@ -4014,6 +4033,7 @@ fn spill_image(
     b.patch_head(header.to_bytes().to_vec());
     let mut image = b.finish();
     image.blob = blob_range;
+    image.seal_index = seal_index_range;
     Ok(image)
 }
 
@@ -4118,6 +4138,34 @@ thread_local! {
     static TEST_PANIC_AFTER: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 
+/// The blind index of the sealed literals of `plan`: the dictionary of `base`
+/// says where each sealed-literal term sits, the item salts are read from the
+/// blob spill file (`blob_path`), 16 bytes at a time. Empty when none is sealed.
+fn seal_index_of(
+    plan: &crate::seal::SealPlan,
+    base: &Arc<crate::extbuild_v06::SpillImage>,
+    blob_path: &Path,
+) -> Result<Vec<u8>, ExtBuildError> {
+    use std::io::{Read, Seek, SeekFrom};
+    let dict = crate::file::open_dictionary_lazy(crate::extbuild_v06::SharedImage(base.clone()))
+        .map_err(file_err)?;
+    let mut file = std::fs::File::open(blob_path)?;
+    let slots: Vec<u8> = plan.keys().map(|(s, _)| s).collect();
+    let built = crate::seal::build_index(&dict, &slots, |rel| {
+        let mut head = [0u8; crate::seal::HEADER_LEN];
+        file.seek(SeekFrom::Start(rel))
+            .and_then(|_| file.read_exact(&mut head))
+            .map_err(|e| format!("a sealed item at offset {rel} cannot be read: {e}"))?;
+        crate::seal::salt_of_stored(&head)
+    })
+    .map_err(|e| ExtBuildError::Unsupported(format!("the seal index: {e}")))?;
+    let bytes = built.unwrap_or_default();
+    if !bytes.is_empty() {
+        eprintln!("extbuild: seal index — {} byte(s)", bytes.len());
+    }
+    Ok(bytes)
+}
+
 /// An `ExtBuildError` from a `FileError`, without a second `io:` prefix.
 fn file_err(e: crate::file::FileError) -> ExtBuildError {
     match e {
@@ -4149,6 +4197,7 @@ fn write_v06(
     let src = crate::extbuild_v06::SharedImage(image.clone());
     let mut parts = crate::v06::parts::from_v05(&src).map_err(file_err)?;
     parts.blob = image.blob;
+    parts.seal_index = image.seal_index;
     parts.seal = image.seal.clone();
     parts.card = (!card.is_empty()).then(|| card.to_vec());
     parts.build = (!record.is_empty()).then(|| record.to_vec());
@@ -4321,6 +4370,7 @@ mod tests {
             &[],
             None,
             None,
+            &[],
         )?);
         let partial = PartialFile::create(output)?;
         write_v06(

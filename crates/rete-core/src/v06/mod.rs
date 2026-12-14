@@ -142,7 +142,7 @@ pub const F_KNOWN: u8 = F_NAMED
     | F_BLOBS
     | F_FEATURES;
 /// The feature names this build can read ([`F_FEATURES`]).
-pub const KNOWN_FEATURES: [&str; 1] = [crate::seal::FEATURE];
+pub const KNOWN_FEATURES: [&str; 2] = [crate::seal::FEATURE, crate::seal::FEATURE_LITERALS];
 /// The most names a features root may list.
 pub const MAX_FEATURES: usize = 64;
 
@@ -204,9 +204,12 @@ pub mod kind {
     /// `0x08` (header flag `F_BLOBS`): the bytes of stored files
     /// ([`crate::blob`]), raw.
     pub const BLOB_DATA: u8 = 24;
+    /// `0x08` (feature `seal-literals-v1`): the blind index of sealed literals,
+    /// raw ([`crate::seal::SealIndex`]).
+    pub const SEAL_INDEX: u8 = 25;
 
     /// Every kind, in file order (front kinds, then data kinds).
-    pub const ORDER: [u8; 18] = [
+    pub const ORDER: [u8; 19] = [
         SCHEMA,
         DICT_LEAVES,
         INDEX_LEAVES,
@@ -224,6 +227,7 @@ pub mod kind {
         TEXT2_DATA,
         PYRAMID,
         BLOB_DATA,
+        SEAL_INDEX,
         CARD_ANNEX,
     ];
 
@@ -252,6 +256,7 @@ pub mod kind {
             LABEL_ROOT => "label-root",
             CARD_ANNEX => "card-annex",
             BLOB_DATA => "blob",
+            SEAL_INDEX => "seal-index",
             SEAL => "seal",
             _ => "unknown",
         }
@@ -618,7 +623,10 @@ impl Root06 {
     pub fn check_features(&self, flags: u8) -> Result<(), FileError> {
         let names = self.features()?;
         if flags & F_FEATURES == 0 {
-            if self.unit(tag::FEATURES).is_some() || self.section(kind::SEAL).is_some() {
+            if self.unit(tag::FEATURES).is_some()
+                || self.section(kind::SEAL).is_some()
+                || self.section(kind::SEAL_INDEX).is_some()
+            {
                 return Err(FileError::Container(
                     "0x08 features root without the features header flag",
                 ));
@@ -636,6 +644,13 @@ impl Root06 {
         if names.iter().any(|n| n == crate::seal::FEATURE) != self.section(kind::SEAL).is_some() {
             return Err(FileError::Container(
                 "0x08 seal-v1 feature and seal section disagree",
+            ));
+        }
+        if names.iter().any(|n| n == crate::seal::FEATURE_LITERALS)
+            != self.section(kind::SEAL_INDEX).is_some()
+        {
+            return Err(FileError::Container(
+                "0x08 seal-literals-v1 feature and seal index disagree",
             ));
         }
         Ok(())

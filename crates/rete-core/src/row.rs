@@ -627,9 +627,16 @@ impl<'a> Resolver<'a> {
         let t: Option<Arc<str>> = {
             let mut hold = self.hold.borrow_mut();
             if id >= 0 {
-                self.dict
-                    .node_term_held(id as u32, &mut hold)
-                    .map(|t| Arc::from(crate::terms::canonical_literal(&t).as_ref()))
+                self.dict.node_term_held(id as u32, &mut hold).map(|t| {
+                    let t = crate::terms::canonical_literal(&t);
+                    // A sealed literal the key opens is seen as the literal it
+                    // stands for: FILTER, ORDER BY, aggregates and BIND read the
+                    // original. Without the key it stays a `rete:sealed` term.
+                    match self.dict.expand_sealed_literal(&t) {
+                        Some(original) => Arc::from(original),
+                        None => Arc::from(t.as_ref()),
+                    }
+                })
             } else {
                 self.dict
                     .predicate_term_held((-id - 1) as u32, &mut hold)
@@ -761,11 +768,19 @@ impl<'a> Resolver<'a> {
         };
         let n = match (known, v) {
             (Some(t), _) => t.as_deref().and_then(crate::sparql::term_number),
-            (None, Val::Id(id)) if *id >= 0 => self
-                .dict
-                .node_term_held(*id as u32, &mut self.hold.borrow_mut())
-                .as_deref()
-                .and_then(crate::sparql::term_number),
+            (None, Val::Id(id)) if *id >= 0 => {
+                let t = self
+                    .dict
+                    .node_term_held(*id as u32, &mut self.hold.borrow_mut());
+                // a sealed literal the key opens is read as the number it holds
+                match t.as_deref() {
+                    Some(t) => match self.dict.expand_sealed_literal(t) {
+                        Some(original) => crate::sparql::term_number(&original),
+                        None => crate::sparql::term_number(t),
+                    },
+                    None => None,
+                }
+            }
             _ => self
                 .str_of(v)
                 .as_deref()

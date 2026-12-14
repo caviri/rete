@@ -186,6 +186,12 @@ pub const BLOB_DATA_05: SectionKind = SectionKind::Unknown(24);
 /// JSON the `0x08` writer stores as front kind 9. Never in a written `0x05` file.
 pub const SEAL_05: SectionKind = SectionKind::Unknown(25);
 
+/// The blind index of sealed literals ([`crate::seal::SealIndex`]) in the same
+/// transient `0x05` image: what the `0x08` writer stores as data kind 25. (In a
+/// `0x08` file, kind 25 is this section; in the transient image 25 is the seal
+/// JSON, which `0x08` keeps in front kind 9, so the index takes 26 here.)
+pub const SEAL_INDEX_05: SectionKind = SectionKind::Unknown(26);
+
 impl SectionKind {
     fn to_u16(self) -> u16 {
         match self {

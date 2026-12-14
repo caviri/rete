@@ -1,6 +1,87 @@
 {
   "about": "rete sealed values, known answers; checked by scripts/check_vectors.py from DESIGN-sealed.md alone",
+  "index": {
+    "bytes": "52534931010200000000000001000000280000000000000001000000030000003c00000000000000edc58e43f0bc7d1e3b0f0d3b3c107f8d030000003e3a1144cc2d1159787813313b7c571609000000991a63d58c780b3face52997b6ce8a2101000000edc58e43f0bc7d1e3b0f0d3b3c107f8d00286bee",
+    "entries": [
+      {
+        "id": 9,
+        "salt": "3e3a1144cc2d1159787813313b7c5716",
+        "slot": 1,
+        "token": "\"b\""
+      },
+      {
+        "id": 3,
+        "salt": "edc58e43f0bc7d1e3b0f0d3b3c107f8d",
+        "slot": 0,
+        "token": "\"a\""
+      },
+      {
+        "id": 4000000000,
+        "salt": "edc58e43f0bc7d1e3b0f0d3b3c107f8d",
+        "slot": 1,
+        "token": "\"a\""
+      },
+      {
+        "id": 1,
+        "salt": "991a63d58c780b3face52997b6ce8a21",
+        "slot": 1,
+        "token": "\"c\""
+      }
+    ]
+  },
   "items": [
+    {
+      "flags": 1,
+      "item_key": "a86eff05f8bb889d0dc61e8af96c08d20346e20626a905397a93926a9fa005cc",
+      "item_salt": "337922c7f517fd8e3b6ac17880059805",
+      "literal": "\"user3@example.org\"",
+      "name": "literal-plain",
+      "padded_plaintext": "13000000227573657233406578616d706c652e6f726722000000000000000000",
+      "rel": 4096,
+      "slot": 1,
+      "stored": "52534c31010110012000000000000000337922c7f517fd8e3b6ac17880059805b63e912148b5bfb90cd79d260bb187f200962dd419cdb758a81cd518b1110b93d5ec5c62476ec6301f20316182f4949e",
+      "stored_len": 80,
+      "stored_sha256": "9a4ada7d0c9e9a547496429351e7e0ed605f443cbd7e01d9253db93eb678b0d8"
+    },
+    {
+      "flags": 1,
+      "item_key": "204240c19ae926e3ada9f4d2d03ced77e48b4697ab501f1582487304e032499f",
+      "item_salt": "9e4c1347b14c02b589ce01176b90c842",
+      "literal": "\"42\"^^<http://www.w3.org/2001/XMLSchema#integer>",
+      "name": "literal-typed",
+      "padded_plaintext": "30000000223432225e5e3c687474703a2f2f7777772e77332e6f72672f323030312f584d4c536368656d6123696e74656765723e000000000000000000000000",
+      "rel": 7,
+      "slot": 2,
+      "stored": "52534c310101100240000000000000009e4c1347b14c02b589ce01176b90c842bdb43ac333439a14c047fbf5a3d871a6a364807e57340e50c44284efb515fc75007c9ff08cff2bbbf9c3b8aeee0bb6f37e8a88b004eac542dcf044b767b96489c4a93c6a019eb0eae140ca167a1cab2e",
+      "stored_len": 112,
+      "stored_sha256": "51dfce7df9c0321ed240f5e5af101f28ab414eb1478a7d3f748e2f0204841b48"
+    },
+    {
+      "flags": 1,
+      "item_key": "7cdf3e69df0f3ef5f9a4972e71e5b98737db12ef95fb91502cc69ab6bb26c66c",
+      "item_salt": "d0cfb5b4d2fd37ca3283458a99a0cc83",
+      "literal": "\"café \\\"d\\\"\"@fr",
+      "name": "literal-lang-utf8",
+      "padded_plaintext": "1000000022636166c3a9205c22645c2222406672000000000000000000000000",
+      "rel": 100,
+      "slot": 1,
+      "stored": "52534c31010110012000000000000000d0cfb5b4d2fd37ca3283458a99a0cc832734def1ec669cb6f9af08e472d0b5ff349301568d2f34e7edd0fa3a086e4c568f7e15915fbbf1dbab5047f8e9c50db5",
+      "stored_len": 80,
+      "stored_sha256": "064c4e8a6d2136c057c6aee9888a4e747e146e6ecdae66f4197caa2fe5282d6b"
+    },
+    {
+      "flags": 1,
+      "item_key": "5c4ed176d3674121f9b30efd8b5f2d1ce6f697b6a2428999629fc9f428e6c9ae",
+      "item_salt": "3068f10bffba27015bfd6bf58bb81cda",
+      "literal": "\"abcdefghijklmnopqrstuvwxyz\"",
+      "name": "literal-pad-exact",
+      "padded_plaintext": "1c000000226162636465666768696a6b6c6d6e6f707172737475767778797a22",
+      "rel": 0,
+      "slot": 0,
+      "stored": "52534c310101100020000000000000003068f10bffba27015bfd6bf58bb81cda0b2a3d8561a8b76d97d8f0c878390323d2c31c9004d6b176c4c16e8645d391f596181974dc6a9945e75c8377034e00e0",
+      "stored_len": 80,
+      "stored_sha256": "24eaf986650db9185a6b1fa547f44d8f033926215bf1422a0222fff80263a009"
+    },
     {
       "item_key": "275a1705e3254ea513d8cc329f5601ec14869715fc18ca3a9bbee0e8a343e18f",
       "item_salt": "afc65d0234d4e2e88d27e5abd3e1c52f",

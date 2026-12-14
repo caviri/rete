@@ -93,6 +93,7 @@ impl ImageBuilder {
         SpillImage {
             len: self.at,
             blob: None,
+            seal_index: None,
             seal: None,
             pieces: self.pieces,
             open: Mutex::new(HashMap::new()),
@@ -112,6 +113,8 @@ pub(crate) struct SpillImage {
     len: u64,
     /// Where the blob section's spill file sits in the image ([`crate::blob`]).
     pub(crate) blob: Option<crate::file::ByteRange>,
+    /// Where the blind index of sealed literals sits in the image ([`crate::seal`]).
+    pub(crate) seal_index: Option<crate::file::ByteRange>,
     /// The seal section's JSON ([`crate::seal`]), when the build sealed values.
     pub(crate) seal: Option<Vec<u8>>,
     pieces: Vec<Piece>,

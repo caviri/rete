@@ -196,13 +196,18 @@ impl V06File {
 
     /// The key slots of a sealed file ([`crate::seal`]), from its seal section.
     pub fn seal_slots(&self) -> Result<Vec<crate::seal::Slot>, FileError> {
+        self.seal_info().map(|i| i.slots)
+    }
+
+    /// The seal section with the sealed predicates and the base64 slot.
+    pub fn seal_info(&self) -> Result<crate::seal::SectionInfo, FileError> {
         let r = self
             .section(kind::SEAL)
             .ok_or(FileError::Container("0x08 file has no seal section"))?;
         let stored = self.reader.read_at(r.offset, r.len)?;
         check_digest(&self.root, kind::SEAL, &stored)?;
         let raw = decompress_bounded(self.h.internal_codec, &stored, self.bound(kind::SEAL))?;
-        crate::seal::parse_section(&raw).map_err(FileError::Container)
+        crate::seal::parse_section_info(&raw).map_err(FileError::Container)
     }
 
     /// The derived IRI families the root lists (SPEC.md section 5.3), checked

@@ -92,6 +92,17 @@ fn lower(patterns: &[TriplePattern], ctx: &Ctx) -> Option<Vec<(SlotTerm, SlotTer
             PatternTerm::Const(c) => dict.node_of_term(c).map(SlotTerm::Node),
         }
     };
+    // The object of a sealed predicate is looked up as a sealed value first: the
+    // same text may also be a term in clear (another predicate's value).
+    let object = |p: &TriplePattern| -> Option<SlotTerm> {
+        match (&p.o, &p.p) {
+            (PatternTerm::Const(c), PatternTerm::Const(pc)) if dict.is_sealed_predicate(pc) => dict
+                .node_of_sealed_literal(c)
+                .map(SlotTerm::Node)
+                .or_else(|| node(&p.o)),
+            _ => node(&p.o),
+        }
+    };
     let pred = |t: &PatternTerm| -> Option<SlotTerm> {
         match t {
             PatternTerm::Var(v) => ctx.slots.slot(v).map(SlotTerm::Var),
@@ -100,7 +111,7 @@ fn lower(patterns: &[TriplePattern], ctx: &Ctx) -> Option<Vec<(SlotTerm, SlotTer
     };
     let mut lowered = Vec::with_capacity(patterns.len());
     for p in patterns {
-        lowered.push((node(&p.s)?, pred(&p.p)?, node(&p.o)?));
+        lowered.push((node(&p.s)?, pred(&p.p)?, object(p)?));
     }
     Some(lowered)
 }

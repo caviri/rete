@@ -408,6 +408,22 @@ fn layout_data(
             });
         }
     }
+    // The blind index of sealed literals: raw, after the files it points at.
+    if let Some(si) = parts.seal_index {
+        if si.len > 0 {
+            secs.push(DataSec {
+                kind: kind::SEAL_INDEX,
+                segs: vec![Seg {
+                    input: si.offset,
+                    len: si.len,
+                    raw: true,
+                }],
+                measure: None,
+                known_max: 0,
+                inline: None,
+            });
+        }
+    }
     (secs, dict_off, perm_off, quad_off)
 }
 
@@ -1322,6 +1338,9 @@ fn features_of(p: &Parts) -> Vec<&'static str> {
     let mut n = Vec::new();
     if p.seal.as_ref().is_some_and(|s| !s.is_empty()) {
         n.push(crate::seal::FEATURE);
+    }
+    if p.seal_index.is_some_and(|s| s.len > 0) {
+        n.push(crate::seal::FEATURE_LITERALS);
     }
     n
 }
