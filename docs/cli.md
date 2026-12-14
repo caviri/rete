@@ -488,8 +488,8 @@ and comparisons on it are type errors. Equal values are one term, so the number 
 distinct values, how many subjects share each, an approximate length and the
 access pattern are visible; put what must not be in a separate file, encrypted
 whole ([Encrypted files](encrypted-files.md)). A `FILTER` over a sealed column
-(`CONTAINS`, a range) opens every candidate: it is a scan. Readers older than
-0.8.3 refuse the file by name.
+(`CONTAINS`, a range) opens every candidate: it is a scan. A reader that does
+not know `seal-literals-v1` refuses the file by name.
 
 `--named-graphs quad` (the default, and since format `0x06` the only layout)
 stores the named graphs of an N-Quads/TriG input in the **quad index**. The

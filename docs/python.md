@@ -362,6 +362,18 @@ data = rete.build(nt_text, seal_key=key_hex)           # or Builder().seal_key(k
 g = rete.open(data, keys=[key_hex])
 ```
 
+To seal the values of chosen predicates, each under its own key, give the whole plan:
+
+```python
+data = rete.build(
+    nt_text,
+    seal_keys={0: k0, 1: k1},                          # slot number to key
+    seal_predicates={"http://schema.org/email": 1},    # predicate IRI to slot
+    seal_base64=0,                                     # None leaves other base64 in clear
+)                                                      # or Builder().seal_plan(keys, predicates, base64)
+g = rete.open(data, keys=[k0, k1])                     # a slot without its key reads as rete:sealed terms
+```
+
 ### Encrypted files
 
 `open(source, identity=..., passphrase=...)` opens an **age-encrypted** `.rete.age` ([Encrypted

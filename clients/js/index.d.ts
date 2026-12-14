@@ -436,6 +436,12 @@ export function build(
     blobs?: boolean | number;
     /** 64 hex characters or 32 bytes: seal every base64Binary object under this key. */
     sealKey?: string | Uint8Array;
+    /** Several keys, by slot number: `{ 0: k0, 1: k1 }`. Not with `sealKey`. */
+    sealKeys?: Record<number | string, string | Uint8Array>;
+    /** Seal the literal objects of these predicates (IRI to slot), each under that slot's key. */
+    sealPredicates?: Record<string, number>;
+    /** The slot of the base64 values no predicate covers; `null` leaves them in clear. */
+    sealBase64?: number | null;
   },
 ): Promise<Uint8Array>;
 

@@ -26,6 +26,71 @@ breaks, missing padding) or that sits inside a quoted triple cannot be sealed, s
 the build stops with the count and the first subject instead of leaving it in
 clear.
 
+## Seal chosen predicates, under several keys
+
+`--seal-key FILE` seals every base64 value under one key. To seal the **values of
+chosen predicates**, each group under its own key, so that one file can serve
+several readers, give a key per slot and say which predicate goes where:
+
+```sh
+rete build people.ttl -o people.rete \
+  --seal-key 0=media.key   --seal-base64 0 \
+  --seal-key 1=staff.key   --seal-predicate http://schema.org/email=1 \
+                           --seal-predicate http://schema.org/telephone=1 \
+  --seal-key 2=health.key  --seal-predicate http://example.org/diagnosis=2
+rete sparql people.rete --key staff.key \
+  "SELECT ?p ?e WHERE { ?p <http://schema.org/email> ?e }"
+```
+
+- A slot is a number from 0 to 255 with its own key file. `--seal-key FILE` alone
+  is slot 0, as before.
+- `--seal-predicate IRI=SLOT` seals every literal object of that predicate under
+  the slot's key, whatever its datatype or language. A base64 value stays a sealed
+  file; any other literal becomes a sealed literal.
+- `--seal-base64 SLOT` says where the base64 values no predicate covers go;
+  `none` leaves them in clear. A bare `--seal-key FILE` seals them in slot 0.
+- A predicate with an IRI or a blank node as an object is refused, by name: only
+  literals can be sealed. So is a quoted triple that names a sealed predicate.
+- Both builds write the same bytes. Files with sealed literals need a reader that
+  knows `seal-literals-v1`; older ones refuse them by name.
+
+What each reader sees:
+
+| Reader | A sealed literal |
+| --- | --- |
+| no key | a `rete:sealed` term. Counts, subject joins, `OPTIONAL`, `EXISTS`, `GROUP BY` and `DISTINCT` work on terms; a function or comparison on it is a type error |
+| the slot's key | the original literal, in the answer and in `FILTER`, `ORDER BY`, `GROUP BY`, aggregates and `BIND` |
+| another slot's key | a `rete:sealed` term: each key opens its own slot only |
+
+With the key, a constant in a pattern (`?p schema:email "a.org"`) is found
+without decrypting the column. A `FILTER` over a sealed column (`CONTAINS`, a
+range) opens every candidate, so it is a scan. The text index, the label index and
+the card never see sealed values.
+
+### What leaks
+
+Say it plainly:
+
+1. **Equality and frequency.** Equal values are one term, so the number of
+   distinct values and how many subjects share each one are visible. A field with
+   few values (a country, a yes or no) can be guessed from the counts.
+2. **Length**, in steps of 32 bytes.
+3. **Which subjects have the property**, and how many values each has. The
+   structure is not hidden.
+4. **The access pattern** over HTTP: which items a reader fetches.
+
+Two limits to know:
+
+- A sealed value does not join an equal value in clear, or in another slot: they
+  are different terms.
+- A constant with a variable predicate (`?s ?p "yes"`) matches the term in clear
+  when the file holds the same text both in clear and sealed. With the predicate
+  given, the sealed value is looked up first.
+
+When that is too much, do not look for more cryptography here: put those triples
+in a separate file, [encrypted whole](encrypted-files.md), and query it with the
+public file through `federate()` or `SERVICE`.
+
 ## Read
 
 ```sh
@@ -45,9 +110,9 @@ it, the answer is the original `xsd:base64Binary` literal. The functions of
 | `fn:blobType(?d)` | the type sniffed from the plaintext |
 | `fn:blobRef(?d)` | `off=…&len=…&type=…&seal=rsl1&slot=…&rel=…`: where the encrypted item sits in the file |
 
-A filter function other than `STR` and `DATATYPE` sees the sealed term, not the
-plaintext, as it sees a stored file's reference term. Filtering on what is inside
-a sealed value is not supported yet.
+A filter function other than `STR` and `DATATYPE` sees a sealed *file's* term, not
+the plaintext, as it sees a stored file's reference term. A sealed *literal* is
+read by the evaluator itself (above).
 
 A key that fits no slot of the file is refused, by its id. A sealed item that
 does not open (a changed byte, the wrong key) is an error that names the item,
@@ -58,7 +123,8 @@ call throws or raises.
 | --- | --- |
 | `export` | fails unless a key opens it; `--allow-sealed` writes the sealed literals |
 | `verify` | checks the digests (they cover the ciphertext); with `--key` it also opens every item |
-| `merge`, `repyramid` | need the key, and seal the result under it |
+| `merge`, `repyramid` | need every slot's key, and seal the result the same way (same slots, same predicates) |
+| `info` | lists the slots (key ids), the predicates each seals and the base64 slot; `--json` too |
 | `recard`, `convert` | copy the sections, the seal with them |
 
 ## Libraries
@@ -68,9 +134,9 @@ process.
 
 | Where | Build | Open |
 | --- | --- | --- |
-| JavaScript | `build(text, "nt", { sealKey })` | `open(bytes, { keys: [hex] })`, also for `http(s)://` URLs |
-| Browser engine | sixth argument of `build_with_card_syntax` / `build_bytes` | second argument of `Graph` and `RemoteGraph` |
-| Python | `rete.build(text, seal_key=hex)`, `Builder().seal_key(hex)` | `rete.open(src, keys=[hex])` |
+| JavaScript | `build(text, "nt", { sealKey })`, or `{ sealKeys: {0: k0, 1: k1}, sealPredicates: {iri: slot}, sealBase64: 0 }` | `open(bytes, { keys: [k0, k1] })`, also for `http(s)://` URLs |
+| Browser engine | sixth argument of `build_with_card_syntax` / `build_bytes`: a key, or the JSON of a plan `{keys, predicates, base64}` | second argument of `Graph` and `RemoteGraph` |
+| Python | `rete.build(text, seal_key=hex)`, or `seal_keys={0: k0, 1: k1}, seal_predicates={iri: slot}, seal_base64=0`; `Builder().seal_key(hex)`, `Builder().seal_plan(keys, predicates, base64)` | `rete.open(src, keys=[k0, k1])` |
 | R | `rete_build(text, seal_key = hex)` | `rete_open(src, keys = hex)` |
 | Java | `rete.build(rdf, "nt", "", 0L, hex)` | `Rete.openFile(path, OpenOptions.none().sealKey(hex))`, also `load` and `openRemote` |
 | Claude Desktop extension | | a seal key file in the extension's settings |
@@ -122,8 +188,9 @@ the feature name refuses the file and names the feature. See
 
 ## Not yet
 
-Sealing chosen predicates with several keys, and filters that decrypt as they go,
-come later; the format already has room for them.
+Sealing IRIs (they are the structure, and every index is built on their order),
+several complete graphs under several keys in one file, and searchable encryption
+for substrings and ranges are not part of this.
 
 Hiding the whole file, not only its values, is [Encrypted files](encrypted-files.md):
 a `.rete` in an age file, read by range. It composes with sealing: a sealed file

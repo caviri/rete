@@ -1166,8 +1166,10 @@ fn build(
 
 /// The `seal_key` argument of the builders: 64 hex characters, or nothing.
 fn seal_key_arg(k: Option<String>) -> PyResult<Option<rete_core::seal::SealPlan>> {
-    k.map(|h| parse_seal_key(&h).map(rete_core::seal::SealPlan::single))
-        .transpose()
+    k.map(|spec| {
+        rete_core::seal::SealPlan::from_spec(&spec).map_err(PyValueError::new_err)
+    })
+    .transpose()
 }
 
 fn parse_seal_key(h: &str) -> PyResult<rete_core::seal::SealKey> {

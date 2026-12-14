@@ -1297,6 +1297,35 @@ def _key_hex(k: Union[str, bytes, bytearray, memoryview]) -> str:
     return b.hex()
 
 
+_UNSET: Any = object()
+
+
+def _seal_spec(
+    seal_key: Union[str, bytes, None] = None,
+    seal_keys: Optional[Dict[int, Union[str, bytes]]] = None,
+    seal_predicates: Optional[Dict[str, int]] = None,
+    seal_base64: Any = _UNSET,
+) -> Optional[str]:
+    """The seal argument of the engine's builders: one key (64 hex characters), or
+    the JSON of a plan ``{keys, predicates, base64}``. ``None``: seal nothing."""
+    if seal_keys is None and seal_predicates is None and seal_base64 is _UNSET:
+        return None if seal_key is None else _key_hex(seal_key)
+    if seal_key is not None and seal_keys is not None:
+        raise ValueError("give seal_key or seal_keys, not both")
+    if seal_keys is not None:
+        keys = {str(int(s)): _key_hex(k) for s, k in seal_keys.items()}
+    elif seal_key is not None:
+        keys = {"0": _key_hex(seal_key)}
+    else:
+        raise ValueError("seal_predicates and seal_base64 need seal_keys (slot to key)")
+    plan: Dict[str, Any] = {"keys": keys, "predicates": dict(seal_predicates or {})}
+    if seal_base64 is not _UNSET:
+        plan["base64"] = seal_base64
+    elif seal_key is not None and seal_keys is None:
+        plan["base64"] = 0
+    return json.dumps(plan)
+
+
 def _key_list(keys: Optional[Sequence[Union[str, bytes]]]) -> Optional[List[str]]:
     return None if keys is None else [_key_hex(k) for k in keys]
 
@@ -1681,6 +1710,9 @@ def build(
     quoted_triple_syntax: Optional[str] = None,
     blobs: Union[bool, int] = False,
     seal_key: Union[str, bytes, None] = None,
+    seal_keys: Optional[Dict[int, Union[str, bytes]]] = None,
+    seal_predicates: Optional[Dict[str, int]] = None,
+    seal_base64: Any = _UNSET,
 ) -> bytes:
     """Build a complete ``.rete`` file image, ready for :func:`open`.
 
@@ -1715,6 +1747,15 @@ def build(
     cannot be sealed (not canonical base64, or inside a quoted triple) raises
     :class:`ValueError`.
 
+    To seal the literal values of chosen predicates, each under its own key, give
+    ``seal_keys`` (slot number to key), ``seal_predicates`` (predicate IRI to
+    slot) and ``seal_base64`` (the slot of the base64 values no predicate covers,
+    or ``None`` to leave them in clear): ``build(text, seal_keys={0: k0, 1: k1},
+    seal_predicates={"http://schema.org/email": 1}, seal_base64=0)``. Open it with
+    ``keys=[k0, k1]``; a slot whose key is missing reads as ``rete:sealed``
+    terms. A predicate with an IRI or blank node as an object raises
+    :class:`ValueError`.
+
     This is the one-shot path with defaults. For step-by-step configuration —
     a Dataset Card, pyramid options, the full-text index — use :class:`Builder`.
     For large datasets prefer the ``rete build`` CLI, which streams,
@@ -1726,7 +1767,7 @@ def build(
         fmt,
         _surface(text, fmt, quoted_triple_syntax),
         blobs=blobs,
-        seal_key=None if seal_key is None else _key_hex(seal_key),
+        seal_key=_seal_spec(seal_key, seal_keys, seal_predicates, seal_base64),
     )
 
 
@@ -1782,6 +1823,7 @@ class Builder:
         self._derive_card: bool = False
         self._blobs: Union[bool, int] = False
         self._seal_key: Optional[str] = None
+        self._seal_plan: Optional[str] = None
         self._bytes: Optional[bytes] = None
         #: Build statistics from the last :meth:`run` (``statements``,
         #: ``defaultTriples``, ``namedGraphs``, ``terms``, ``pyramidLevels``).
@@ -2022,6 +2064,22 @@ class Builder:
         characters or 32 bytes), as ``rete build --seal-key``; see :func:`build`.
         ``seal_key(None)`` turns it off again (the default)."""
         self._seal_key = None if key is None else _key_hex(key)
+        self._seal_plan = None
+        self._invalidate()
+        return self
+
+    def seal_plan(
+        self,
+        keys: Dict[int, Union[str, bytes]],
+        predicates: Optional[Dict[str, int]] = None,
+        base64: Any = None,
+    ) -> "Builder":
+        """Seal the literal objects of ``predicates`` (IRI to slot), each under the
+        key of its slot (``keys``: slot to key), and the base64 values no predicate
+        covers under slot ``base64`` (``None``: leave them in clear); see
+        :func:`build`. It replaces :meth:`seal_key`."""
+        self._seal_plan = _seal_spec(None, keys, predicates, base64)
+        self._seal_key = None
         self._invalidate()
         return self
 
@@ -2086,7 +2144,7 @@ class Builder:
                 self._type_predicate,
                 self._derive_card,
                 blobs=self._blobs,
-                seal_key=self._seal_key,
+                seal_key=self._seal_plan or self._seal_key,
             )
             self._bytes = bytes(data)
             self.stats = json.loads(stats_json)

@@ -207,7 +207,9 @@ warning about. N-Triples and N-Quads read both spellings either way.
 `blobs`, which is `rete build --blobs[=MIN]`: `true` for the 16 KiB default, a
 number for MIN, left out for no blob section.
 
-They take a sixth, `seal_key` (64 hex characters), which is `rete build --seal-key`. The `Graph` and
+They take a sixth, `seal_key` (64 hex characters), which is `rete build --seal-key`, or the JSON of a
+plan `{"keys": {"0": hex, "1": hex}, "predicates": {iri: slot}, "base64": 0}` to seal chosen predicates
+under several keys. The `Graph` and
 `RemoteGraph` constructors take an optional `keys` array of seal keys as their last argument: the
 keys belong to that handle, and a sealed item that does not open makes the query, page or dump
 that reads it throw, naming the item. See [Sealed values](sealed.md).
