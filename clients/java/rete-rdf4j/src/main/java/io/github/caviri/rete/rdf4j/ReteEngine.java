@@ -2,6 +2,7 @@ package io.github.caviri.rete.rdf4j;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.caviri.rete.OpenOptions;
 import io.github.caviri.rete.Rete;
 import java.net.URI;
 import java.nio.file.Path;
@@ -60,7 +61,12 @@ public final class ReteEngine implements AutoCloseable {
      * memory on every call — prefer {@link #openFile(Path)} for a large file.
      */
     public static ReteEngine open(byte[] reteImage) {
-        return new ReteEngine(Rete.load(), reteImage, false);
+        return open(reteImage, OpenOptions.none());
+    }
+
+    /** {@link #open(byte[])} for an image that needs keys (see {@link OpenOptions}). */
+    public static ReteEngine open(byte[] reteImage, OpenOptions options) {
+        return new ReteEngine(Rete.load(options), reteImage, false);
     }
 
     /**
@@ -69,12 +75,25 @@ public final class ReteEngine implements AutoCloseable {
      * limit.
      */
     public static ReteEngine openFile(Path path) {
-        return new ReteEngine(Rete.openFile(path), null, true);
+        return openFile(path, OpenOptions.none());
+    }
+
+    /**
+     * {@link #openFile(Path)} for a file that needs keys: seal keys, an age
+     * identity or a passphrase (see {@link OpenOptions}).
+     */
+    public static ReteEngine openFile(Path path, OpenOptions options) {
+        return new ReteEngine(Rete.openFile(path, options), null, true);
     }
 
     /** Open a remote {@code .rete} for lazy, range-read querying (see {@link Rete#openRemote}). */
     public static ReteEngine openRemote(URI url) {
-        return new ReteEngine(Rete.openRemote(url), null, true);
+        return openRemote(url, OpenOptions.none());
+    }
+
+    /** {@link #openRemote(URI)} for a file that needs keys (see {@link OpenOptions}). */
+    public static ReteEngine openRemote(URI url, OpenOptions options) {
+        return new ReteEngine(Rete.openRemote(url, options), null, true);
     }
 
     /** Run a SPARQL {@code SELECT}, returning one {@link BindingSet} per solution. */

@@ -1,5 +1,6 @@
 package io.github.caviri.rete.rdf4j;
 
+import io.github.caviri.rete.OpenOptions;
 import io.github.caviri.rete.Rete;
 import java.net.URI;
 import java.nio.file.Path;
@@ -50,6 +51,7 @@ public class ReteSail extends AbstractSail {
     private final byte[] image; // null unless constructed from bytes
     private final URI url; // null unless constructed from a URI
     private final Path path; // null unless constructed from a Path
+    private final OpenOptions options; // keys for sealed values and age files
     private final ValueFactory valueFactory = SimpleValueFactory.getInstance();
 
     /**
@@ -57,9 +59,18 @@ public class ReteSail extends AbstractSail {
      * Prefer {@link #ReteSail(Path)} for anything large — see the class notes.
      */
     public ReteSail(byte[] reteImage) {
+        this(reteImage, OpenOptions.none());
+    }
+
+    /**
+     * {@link #ReteSail(byte[])} for an image that needs keys: sealed values, or an
+     * age-encrypted image (see {@link OpenOptions}).
+     */
+    public ReteSail(byte[] reteImage, OpenOptions options) {
         this.image = reteImage.clone();
         this.url = null;
         this.path = null;
+        this.options = options;
     }
 
     /**
@@ -67,9 +78,15 @@ public class ReteSail extends AbstractSail {
      * into memory, only the byte ranges each query touches are.
      */
     public ReteSail(Path path) {
+        this(path, OpenOptions.none());
+    }
+
+    /** {@link #ReteSail(Path)} for a file that needs keys (see {@link OpenOptions}). */
+    public ReteSail(Path path, OpenOptions options) {
         this.image = null;
         this.url = null;
         this.path = path;
+        this.options = options;
     }
 
     /**
@@ -77,9 +94,15 @@ public class ReteSail extends AbstractSail {
      * must support HTTP {@code Range} requests (206 / {@code Content-Range}).
      */
     public ReteSail(URI url) {
+        this(url, OpenOptions.none());
+    }
+
+    /** {@link #ReteSail(URI)} for a remote file that needs keys (see {@link OpenOptions}). */
+    public ReteSail(URI url, OpenOptions options) {
         this.image = null;
         this.url = url;
         this.path = null;
+        this.options = options;
     }
 
     /** The wrapped image, or {@code null} for a range-read Sail. */
@@ -90,12 +113,12 @@ public class ReteSail extends AbstractSail {
     /** Open the engine this Sail's source calls for. */
     Rete openEngine() {
         if (url != null) {
-            return Rete.openRemote(url);
+            return Rete.openRemote(url, options);
         }
         if (path != null) {
-            return Rete.openFile(path);
+            return Rete.openFile(path, options);
         }
-        return Rete.load();
+        return Rete.load(options);
     }
 
     /** Whether this Sail reads its source by range (rather than from an image). */
