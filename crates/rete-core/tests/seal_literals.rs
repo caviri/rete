@@ -331,6 +331,75 @@ fn the_same_input_and_keys_give_the_same_bytes() {
     assert!(build(Some(&plan())) == build(Some(&plan())));
 }
 
+/// The memory-bounded build (`rete build --memory-budget-mb`) of the same
+/// statements under `seal`.
+fn build_external(seal: Option<SealPlan>, tag: &str) -> Vec<u8> {
+    let dir = std::env::temp_dir().join(format!("rete-seal-literals-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("out.rete");
+    rete_core::extbuild::build_external(
+        |visit| {
+            for q in quads() {
+                visit(q)?;
+            }
+            Ok(())
+        },
+        &out,
+        rete_core::extbuild::ExternalBuildOptions {
+            resume: None,
+            memory_budget: 0,
+            tmp_dir: Some(dir.clone()),
+            seal,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let bytes = std::fs::read(&out).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    bytes
+}
+
+#[test]
+fn the_memory_bounded_build_seals_like_the_in_ram_one() {
+    let plain = Rete::open(&build(None)).unwrap();
+    let bytes = build_external(Some(plan()), "ext");
+    // no sealed value is in the file in clear
+    for v in ["user3@example.org", "diag 1", "long long long"] {
+        assert!(
+            !bytes.windows(v.len()).any(|w| w == v.as_bytes()),
+            "{v} is in the file"
+        );
+    }
+    // without the keys: terms, and no value reaches an answer
+    let locked = Rete::open(&bytes).unwrap();
+    assert_eq!(
+        locked.seal_info().unwrap().predicates,
+        vec![
+            (format!("<{AGE}>"), 2),
+            (format!("<{DIAG}>"), 2),
+            (format!("<{EMAIL}>"), 1)
+        ]
+    );
+    let all = rows(&locked, "SELECT ?s ?p ?o WHERE { ?s ?p ?o }");
+    assert!(all.iter().all(|r| !r["o"].contains("example.org")));
+    // with them: the answers of the plain file, the constants through the index
+    let sealed = Rete::open(&bytes).unwrap();
+    sealed.set_seal_keys(&[k(7), k(8), k(9)]).unwrap();
+    for q in QUERIES {
+        let (mut want, mut got) = (rows(&plain, q), rows(&sealed, q));
+        if !q.contains("ORDER BY") {
+            want.sort();
+            got.sort();
+        }
+        assert_eq!(got, want, "{q}");
+    }
+    let b = sealed.dictionary().blobs().unwrap();
+    assert!(b.index().is_some());
+    assert!(b.take_error().is_none());
+    let c = sealed.verify_sealed();
+    assert!(c.failed.is_empty(), "{:?}", c.failed);
+}
+
 /// The section's absolute range.
 fn range(bytes: &[u8], kind: u8) -> (usize, usize) {
     let r = rete_core::SliceReader::new(bytes);

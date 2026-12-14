@@ -1528,6 +1528,7 @@ mod tests {
             Arc::new(crate::reader::BytesReader(Arc::from(bytes.clone())));
         let ix = SealIndex::open(r, 0, len).unwrap();
         assert!(ix.has_slot(1) && ix.has_slot(3) && !ix.has_slot(2));
+        assert_eq!(format!("{ix:?}"), "SealIndex { slots: 2 }");
         for i in [0u32, 1, 499, 998, 999] {
             assert_eq!(
                 ix.lookup(1, &literal_salt(&k, &format!("\"v{i}\"")))
@@ -1669,6 +1670,108 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_reads_from_one_string_and_describes_itself_without_keys() {
+        let (a, b) = (key(), SealKey::from_bytes([1; 32]));
+        let (ha, hb) = (a.to_hex(), b.to_hex());
+        // one key is step 1, and so is a lone slot-0 key in JSON without `base64`
+        assert_eq!(
+            SealPlan::from_spec(&format!(" {ha}\n")).unwrap(),
+            SealPlan::single(a)
+        );
+        let lone = format!(r#"{{"keys": {{"0": "{ha}"}}}}"#);
+        assert_eq!(SealPlan::from_spec(&lone).unwrap(), SealPlan::single(a));
+        // two slots, predicates with and without <>, base64 left out: none
+        let two = format!(
+            r#"{{"keys": {{"0": "{ha}", "1": "{hb}"}}, "predicates": {{"http://ex/p": 1, "<http://ex/q>": 0}}}}"#
+        );
+        let p = SealPlan::from_spec(&two).unwrap();
+        assert_eq!(p.base64(), None);
+        assert!(p.has_predicates());
+        assert_eq!(p.slot_of_predicate("<http://ex/p>"), Some(1));
+        assert_eq!(p.slot_of_predicate("<http://ex/q>"), Some(0));
+        assert_eq!(p.keys().map(|(s, _)| s).collect::<Vec<_>>(), vec![0, 1]);
+        assert_eq!((p.key(0), p.key(1), p.key(2)), (Some(&a), Some(&b), None));
+        assert_eq!(p.first_key(), Some(&a));
+        assert_eq!(p.input_digest_key(), Some(a.input_digest_key()));
+        assert_eq!(SealPlan::new().input_digest_key(), None);
+        assert!(p.quoted_names_sealed_predicate("<< <http://ex/s> <http://ex/p> \"x\" >>"));
+        assert!(!p.quoted_names_sealed_predicate("<< <http://ex/s> <http://ex/r> \"x\" >>"));
+        // an explicit base64 slot, and null
+        let with = format!(
+            r#"{{"keys": {{"0": "{ha}", "1": "{hb}"}}, "predicates": {{"http://ex/p": 1}}, "base64": 0}}"#
+        );
+        assert_eq!(SealPlan::from_spec(&with).unwrap().base64(), Some(0));
+        let null = format!(
+            r#"{{"keys": {{"0": "{ha}"}}, "predicates": {{"http://ex/p": 0}}, "base64": null}}"#
+        );
+        assert_eq!(SealPlan::from_spec(&null).unwrap().base64(), None);
+        // the description names slots by key id, never the key
+        let d = SealPlan::from_spec(&with).unwrap().describe();
+        assert_eq!(
+            d,
+            format!(
+                "0={} 1={} <http://ex/p>=1 base64=Some(0)",
+                a.kid_hex(),
+                b.kid_hex()
+            )
+        );
+        assert!(!d.contains(&ha) && !d.contains(&hb));
+        // and so does its Debug form
+        let dbg = format!("{p:?}");
+        assert!(dbg.contains(&a.kid_hex()) && !dbg.contains(&ha) && !dbg.contains(&hb));
+        // every malformed spec is refused by name
+        for (spec, says) in [
+            ("zz".to_string(), "key"),
+            ("{nope".to_string(), "not JSON"),
+            ("{}".to_string(), "`keys`"),
+            (r#"{"keys": [1]}"#.to_string(), "`keys`"),
+            (format!(r#"{{"keys": {{"x": "{ha}"}}}}"#), "\"x\""),
+            (format!(r#"{{"keys": {{"300": "{ha}"}}}}"#), "\"300\""),
+            (r#"{"keys": {"0": 5}}"#.to_string(), "64 hex"),
+            (r#"{"keys": {"0": "abc"}}"#.to_string(), "slot 0"),
+            (
+                format!(r#"{{"keys": {{"0": "{ha}", "1": "{ha}"}}}}"#),
+                "same key",
+            ),
+            (
+                format!(r#"{{"keys": {{"0": "{ha}"}}, "predicates": []}}"#),
+                "`predicates`",
+            ),
+            (
+                format!(r#"{{"keys": {{"0": "{ha}"}}, "predicates": {{"http://ex/p": 300}}}}"#),
+                "http://ex/p",
+            ),
+            (
+                format!(r#"{{"keys": {{"0": "{ha}"}}, "predicates": {{"http://ex/p": "0"}}}}"#),
+                "http://ex/p",
+            ),
+            (
+                format!(r#"{{"keys": {{"0": "{ha}"}}, "predicates": {{"not an iri": 0}}}}"#),
+                "not an IRI",
+            ),
+            (
+                format!(r#"{{"keys": {{"0": "{ha}"}}, "base64": "x"}}"#),
+                "`base64`",
+            ),
+            (
+                format!(r#"{{"keys": {{"0": "{ha}"}}, "base64": null}}"#),
+                "seals nothing",
+            ),
+            (
+                format!(r#"{{"keys": {{"0": "{ha}"}}, "base64": 2}}"#),
+                "slot 2 has no",
+            ),
+            (
+                format!(r#"{{"keys": {{"0": "{ha}", "1": "{hb}"}}}}"#),
+                "seals nothing",
+            ),
+        ] {
+            let e = SealPlan::from_spec(&spec).unwrap_err();
+            assert!(e.contains(says), "{spec}: {e}");
+        }
+    }
+
+    #[test]
     fn known_answers_match_the_vectors_file() {
         let v: serde_json::Value =
             serde_json::from_str(include_str!("../tests/data/seal_vectors.json")).unwrap();
@@ -1752,6 +1855,25 @@ mod tests {
         let Ok(path) = std::env::var("RETE_SEAL_VECTORS_OUT") else {
             return;
         };
+        std::fs::write(
+            path,
+            serde_json::to_string_pretty(&vectors()).unwrap() + "\n",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn the_vectors_file_is_what_this_code_writes() {
+        let file: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/data/seal_vectors.json")).unwrap();
+        assert!(
+            vectors() == file,
+            "tests/data/seal_vectors.json is stale: rewrite it with write_vectors"
+        );
+    }
+
+    /// The known answers: seal_vectors.json.
+    fn vectors() -> serde_json::Value {
         let k = SealKey::from_bytes(
             unhex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
                 .unwrap()
@@ -1850,14 +1972,13 @@ mod tests {
             }
             items.push(o);
         }
-        let v = serde_json::json!({
+        serde_json::json!({
             "about": "rete sealed values, known answers; checked by scripts/check_vectors.py from DESIGN-sealed.md alone",
             "key": k.to_hex(),
             "kid": hex(&k.kid()),
             "salt_key": hex(&k.salt_key()),
             "items": items,
             "index": {"entries": index_json, "bytes": hex(&index_bytes)},
-        });
-        std::fs::write(path, serde_json::to_string_pretty(&v).unwrap() + "\n").unwrap();
+        })
     }
 }
