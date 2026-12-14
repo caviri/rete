@@ -351,11 +351,16 @@ fn encode_id_blocks<R: IdRecord>(
     Ok(())
 }
 
+thread_local! {
+    /// Shared per-thread decode scratch (`payload`, `raw`) for [`IdReader`], so
+    /// a 256-way merge holds one pair of block buffers instead of 256 idle pairs.
+    static ID_DECODE_SCRATCH: std::cell::RefCell<(Vec<u8>, Vec<u8>)> =
+        const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+}
+
 /// Reads one run segment back, a block at a time.
 pub(crate) struct IdReader<R: IdRecord> {
     file: File,
-    payload: Vec<u8>,
-    raw: Vec<u8>,
     recs: Vec<R>,
     pos: usize,
 }
@@ -364,8 +369,6 @@ impl<R: IdRecord> IdReader<R> {
     pub(crate) fn open(path: &Path) -> io::Result<Self> {
         Ok(IdReader {
             file: File::open(path)?,
-            payload: Vec::new(),
-            raw: Vec::new(),
             recs: Vec::new(),
             pos: 0,
         })
@@ -384,15 +387,19 @@ impl<R: IdRecord> IdReader<R> {
     fn refill(&mut self) -> io::Result<bool> {
         self.recs.clear();
         self.pos = 0;
-        loop {
-            let Some(count) = take_block(&mut self.file, &mut self.payload, &mut self.raw)? else {
-                return Ok(false);
-            };
-            decode_ids(&self.raw, count, &mut self.recs)?;
-            if !self.recs.is_empty() {
-                return Ok(true);
+        ID_DECODE_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            let (payload, raw) = &mut *scratch;
+            loop {
+                let Some(count) = take_block(&mut self.file, payload, raw)? else {
+                    return Ok(false);
+                };
+                decode_ids(raw, count, &mut self.recs)?;
+                if !self.recs.is_empty() {
+                    return Ok(true);
+                }
             }
-        }
+        })
     }
 }
 
@@ -448,31 +455,164 @@ fn segment_path(base: &Path, j: u32) -> PathBuf {
     base.with_file_name(name)
 }
 
+struct ActiveSeg {
+    path: PathBuf,
+    file: File,
+    bytes: u64,
+    hasher: Option<blake3::Hasher>,
+}
+
+impl ActiveSeg {
+    fn close(mut self) -> io::Result<()> {
+        self.file.flush()?;
+        if let Some(h) = self.hasher {
+            crate::extbuild_resume::note_written_digest(
+                &self.path,
+                self.bytes,
+                h.finalize().to_hex().to_string(),
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Sequential segment file writer for [`RunFile`]s (`<base>.0`, `<base>.1`, …),
+/// cutting segments at [`SEGMENT_BYTES`] and recording write-time BLAKE3
+/// digests whenever `base` is in an active resumable spill directory.
+struct SegmentSink {
+    run: RunFile,
+    watched: bool,
+    seg: Option<ActiveSeg>,
+    finished: bool,
+}
+
+impl SegmentSink {
+    fn new(base: &Path) -> Self {
+        SegmentSink {
+            run: RunFile {
+                base: base.to_path_buf(),
+                segments: 0,
+            },
+            watched: crate::extbuild_resume::watching_path(base),
+            seg: None,
+            finished: false,
+        }
+    }
+
+    fn write_block(&mut self, block: &[u8]) -> io::Result<()> {
+        if self.seg.as_ref().is_none_or(|s| s.bytes >= SEGMENT_BYTES) {
+            if let Some(prev) = self.seg.take() {
+                prev.close()?;
+            }
+            let path = self.run.segment(self.run.segments);
+            if self.watched {
+                crate::extbuild_resume::clear_recorded_digest(&path);
+            }
+            let file = File::create(&path)?;
+            self.run.segments += 1;
+            self.seg = Some(ActiveSeg {
+                path,
+                file,
+                bytes: 0,
+                hasher: self.watched.then(blake3::Hasher::new),
+            });
+        }
+        let s = self.seg.as_mut().expect("just opened");
+        s.file.write_all(block)?;
+        s.bytes += block.len() as u64;
+        if let Some(h) = s.hasher.as_mut() {
+            h.update(block);
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> io::Result<RunFile> {
+        if let Some(s) = self.seg.take() {
+            s.close()?;
+        }
+        self.finished = true;
+        Ok(std::mem::replace(
+            &mut self.run,
+            RunFile {
+                base: PathBuf::new(),
+                segments: 0,
+            },
+        ))
+    }
+}
+
+impl Drop for SegmentSink {
+    fn drop(&mut self) {
+        self.seg = None;
+        if !self.finished {
+            self.run.remove();
+        }
+    }
+}
+
 /// Write `recs` as the run `base`. Any order round-trips; sorted records are
 /// what the codec is for.
 pub(crate) fn write_run<R: IdRecord>(base: &Path, recs: &[R]) -> io::Result<RunFile> {
-    let mut run = RunFile {
-        base: base.to_path_buf(),
-        segments: 0,
-    };
-    let mut seg: Option<(File, u64)> = None;
-    encode_id_blocks(recs, spill_level(), &mut |block| {
-        if seg.as_ref().is_none_or(|(_, n)| *n >= SEGMENT_BYTES) {
-            if let Some((mut f, _)) = seg.take() {
-                f.flush()?;
-            }
-            seg = Some((File::create(run.segment(run.segments))?, 0));
-            run.segments += 1;
+    let mut sink = SegmentSink::new(base);
+    encode_id_blocks(recs, spill_level(), &mut |block| sink.write_block(block))?;
+    sink.finish()
+}
+
+/// Streaming [`RunFile`] writer for intermediate multi-pass merge reduction:
+/// buffers only a small batch of blocks in memory instead of a full run.
+struct StreamingRunWriter<R: IdRecord> {
+    sink: SegmentSink,
+    buf: Vec<R>,
+    batch_cap: usize,
+}
+
+impl<R: IdRecord> StreamingRunWriter<R> {
+    /// 8 blocks (`256 Ki` records: `3 MiB` of triples or `4 MiB` of quads).
+    const STREAM_BLOCKS: usize = 8;
+
+    fn new(base: &Path) -> Self {
+        let batch_cap = ID_BLOCK_RECORDS * Self::STREAM_BLOCKS;
+        StreamingRunWriter {
+            sink: SegmentSink::new(base),
+            buf: Vec::with_capacity(ID_BLOCK_RECORDS),
+            batch_cap,
         }
-        let (f, n) = seg.as_mut().expect("just opened");
-        f.write_all(block)?;
-        *n += block.len() as u64;
-        Ok(())
-    })?;
-    if let Some((mut f, _)) = seg {
-        f.flush()?;
     }
-    Ok(run)
+
+    #[inline]
+    fn push(&mut self, r: R) -> io::Result<()> {
+        if self.buf.len() == self.buf.capacity() && self.buf.len() < self.batch_cap {
+            let target = self
+                .buf
+                .capacity()
+                .saturating_mul(2)
+                .max(1)
+                .min(self.batch_cap);
+            self.buf.reserve_exact(target - self.buf.len());
+        }
+        self.buf.push(r);
+        if self.buf.len() >= self.batch_cap {
+            self.flush_buf()?;
+        }
+        Ok(())
+    }
+
+    fn flush_buf(&mut self) -> io::Result<()> {
+        if self.buf.is_empty() {
+            return Ok(());
+        }
+        let sink = &mut self.sink;
+        encode_id_blocks(&self.buf, spill_level(), &mut |block| {
+            sink.write_block(block)
+        })?;
+        self.buf.clear();
+        Ok(())
+    }
+
+    fn finish(mut self) -> io::Result<RunFile> {
+        self.flush_buf()?;
+        self.sink.finish()
+    }
 }
 
 #[cfg(feature = "parallel")]
@@ -508,9 +648,14 @@ impl<R: IdRecord> RunSpiller<R> {
     /// sort whose runs are known to fill, so the buffer does not double its way
     /// there (and briefly hold 1.5 times its size).
     pub(crate) fn new_exact(dir: &Path, name: &str, run_len: usize) -> Self {
-        let mut s = Self::new(dir, name, run_len);
-        s.buf.reserve_exact(run_len);
-        s
+        let run_len = run_len.max(1);
+        RunSpiller {
+            dir: dir.to_path_buf(),
+            name: name.to_string(),
+            run_len,
+            buf: Vec::with_capacity(run_len),
+            runs: Vec::new(),
+        }
     }
 
     /// Runs live in `dir` as `<name>.run<i>.<segment>`.
@@ -525,8 +670,29 @@ impl<R: IdRecord> RunSpiller<R> {
         }
     }
 
+    /// Current allocated capacity (in records) of the in-memory run buffer.
+    #[allow(dead_code)]
+    pub(crate) fn buf_capacity(&self) -> usize {
+        self.buf.capacity()
+    }
+
     #[inline]
     pub(crate) fn push(&mut self, r: R) -> io::Result<()> {
+        if self.buf.len() == self.buf.capacity() && self.buf.len() < self.run_len {
+            let target = self
+                .buf
+                .capacity()
+                .saturating_mul(2)
+                .max(1)
+                .min(self.run_len);
+            self.buf.reserve_exact(target - self.buf.len());
+        }
+        debug_assert!(
+            self.buf.capacity() <= self.run_len,
+            "RunSpiller capacity {} exceeded run_len {}",
+            self.buf.capacity(),
+            self.run_len
+        );
         self.buf.push(r);
         if self.buf.len() >= self.run_len {
             self.spill()?;
@@ -608,9 +774,22 @@ impl<R: IdRecord> Drop for RunReader<R> {
     }
 }
 
-/// k-way merge of sorted runs, handing each distinct record to `f` in order
-/// and deleting the runs as they are read. Returns the distinct records.
-pub(crate) fn merge_runs<R, E>(
+/// Maximum number of sorted runs opened simultaneously in a single merge pass,
+/// bounding both open file descriptors (`EMFILE`) and resident reader blocks.
+pub(crate) const MAX_FANIN: usize = 256;
+
+struct GuardedRunQueue(std::collections::VecDeque<RunFile>);
+
+impl Drop for GuardedRunQueue {
+    fn drop(&mut self) {
+        for r in &self.0 {
+            r.remove();
+        }
+    }
+}
+
+/// Single-pass k-way merge of `<= MAX_FANIN` sorted runs.
+fn merge_runs_once<R, E>(
     runs: Vec<RunFile>,
     mut f: impl FnMut(R) -> Result<(), E>,
 ) -> Result<u64, E>
@@ -642,6 +821,58 @@ where
     Ok(n)
 }
 
+/// k-way merge of sorted runs with an explicit `fanin` cap (`>= 2`), reducing
+/// batches of `<= fanin` runs into intermediate spilled runs whenever
+/// `runs.len() > fanin`.
+pub(crate) fn merge_runs_with_fanin<R, E>(
+    runs: Vec<RunFile>,
+    fanin: usize,
+    f: impl FnMut(R) -> Result<(), E>,
+) -> Result<u64, E>
+where
+    R: IdRecord,
+    E: From<io::Error>,
+{
+    let fanin = fanin.max(2);
+    if runs.len() <= fanin {
+        return merge_runs_once(runs, f);
+    }
+    static MERGE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = MERGE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = runs
+        .first()
+        .and_then(|r| r.base.parent())
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    let mut queue = GuardedRunQueue(runs.into());
+    let mut step = 0u64;
+    while queue.0.len() > fanin {
+        let take = (queue.0.len() - fanin + 1).clamp(2, fanin);
+        let batch: Vec<RunFile> = queue.0.drain(..take).collect();
+        let base = dir.join(format!("mreduce.{seq}.{step}"));
+        step += 1;
+        let mut writer = StreamingRunWriter::<R>::new(&base);
+        merge_runs_once::<R, io::Error>(batch, |r| writer.push(r))?;
+        queue.0.push_back(writer.finish()?);
+    }
+    let final_runs: Vec<RunFile> = std::mem::take(&mut queue.0).into();
+    merge_runs_once(final_runs, f)
+}
+
+/// k-way merge of sorted runs (capped at [`MAX_FANIN`] open runs per pass),
+/// handing each distinct record to `f` in order and deleting the runs as they
+/// are read. Returns the distinct records.
+pub(crate) fn merge_runs<R, E>(
+    runs: Vec<RunFile>,
+    f: impl FnMut(R) -> Result<(), E>,
+) -> Result<u64, E>
+where
+    R: IdRecord,
+    E: From<io::Error>,
+{
+    merge_runs_with_fanin(runs, MAX_FANIN, f)
+}
+
 // ---------------------------------------------------------------------------
 // Bytes
 // ---------------------------------------------------------------------------
@@ -651,6 +882,8 @@ where
 /// errors, like a `BufWriter`.
 pub(crate) struct ZWriter {
     file: Option<File>,
+    /// set when `path` is inside an active resumable spill directory
+    watched_path: Option<PathBuf>,
     /// the block being filled
     raw: Vec<u8>,
     /// full blocks waiting to be compressed, [`Z_BATCH`] at a time
@@ -669,14 +902,19 @@ const Z_BATCH: usize = 16;
 
 impl ZWriter {
     pub(crate) fn create(path: &Path) -> io::Result<Self> {
+        let watched = crate::extbuild_resume::watching_path(path);
+        if watched {
+            crate::extbuild_resume::clear_recorded_digest(path);
+        }
         Ok(ZWriter {
             file: Some(File::create(path)?),
+            watched_path: watched.then(|| path.to_path_buf()),
             raw: Vec::with_capacity(BYTE_BLOCK),
             pending: Vec::new(),
             level: spill_level(),
             block: BYTE_BLOCK,
             bytes: 0,
-            hasher: None,
+            hasher: watched.then(blake3::Hasher::new),
         })
     }
 
@@ -689,6 +927,10 @@ impl ZWriter {
     /// Continue the file at `path`, whose first `len` bytes (hashed into
     /// `hasher`) are a checkpoint's: later blocks are appended after them.
     pub(crate) fn resume_hashed(path: &Path, len: u64, hasher: blake3::Hasher) -> io::Result<Self> {
+        let watched = crate::extbuild_resume::watching_path(path);
+        if watched {
+            crate::extbuild_resume::clear_recorded_digest(path);
+        }
         let file = std::fs::OpenOptions::new().append(true).open(path)?;
         if file.metadata()?.len() != len {
             return Err(io::Error::other(
@@ -697,6 +939,7 @@ impl ZWriter {
         }
         Ok(ZWriter {
             file: Some(file),
+            watched_path: watched.then(|| path.to_path_buf()),
             raw: Vec::with_capacity(BYTE_BLOCK),
             pending: Vec::new(),
             level: spill_level(),
@@ -760,6 +1003,13 @@ impl ZWriter {
         self.emit(true)?;
         if let Some(mut f) = self.file.take() {
             f.flush()?;
+        }
+        if let (Some(path), Some(h)) = (self.watched_path.take(), self.hasher.take()) {
+            crate::extbuild_resume::note_written_digest(
+                &path,
+                self.bytes,
+                h.finalize().to_hex().to_string(),
+            );
         }
         Ok(self.bytes)
     }
@@ -1150,6 +1400,126 @@ mod tests {
         let e = d.join("e");
         TermWriter::create(&e).unwrap().finish().unwrap();
         assert_eq!(TermReader::open(&e).unwrap().next().unwrap(), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn run_spiller_never_allocates_past_run_len() {
+        let d = tmpdir("cap-bound");
+        // Test small non-power-of-2 run_lens AND run_lens past the 4 Mi (2^22)
+        // initial capacity where standard Vec doubling previously overshot up
+        // to 1.5x (e.g. 8 Mi capacity for a 5.5 Mi run_len).
+        for run_len in [
+            1usize, 3, 17, 1_000, 70_000, 4_194_305, 5_500_000, 9_123_456,
+        ] {
+            let mut sp = RunSpiller::<(u32, u32, u32)>::new(&d, &format!("r{run_len}"), run_len);
+            assert!(
+                sp.buf_capacity() <= run_len,
+                "initial cap {} > run_len {run_len}",
+                sp.buf_capacity()
+            );
+            // Push enough records to exercise every growth step up to run_len
+            // without spending long sorting multi-million runs on disk for the
+            // largest case: stop 1 short on 9.1M after the final reserve_exact,
+            // and spill fully on 5.5M and smaller.
+            let pushes = if run_len > 6_000_000 {
+                run_len - 1
+            } else {
+                run_len + 13
+            };
+            for i in 0..pushes {
+                sp.push((i as u32, 1, 2)).unwrap();
+                assert!(
+                    sp.buf_capacity() <= run_len,
+                    "cap {} > run_len {run_len} at push {i}",
+                    sp.buf_capacity()
+                );
+            }
+            if run_len <= 6_000_000 {
+                let runs = sp.finish().unwrap();
+                for r in runs {
+                    r.remove();
+                }
+            }
+        }
+        let exact = RunSpiller::<(u32, u32, u32)>::new_exact(&d, "exact", 123_457);
+        assert_eq!(exact.buf_capacity(), 123_457);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn multi_pass_merge_caps_fanin_past_256_for_triples_and_quads() {
+        let d = tmpdir("fanin");
+        let mut seed = 42u64;
+
+        // 1. Over 256 runs (300 runs) through default MAX_FANIN = 256 for IdTriple.
+        let mut all_triples = Vec::new();
+        let mut tri_sp = RunSpiller::<(u32, u32, u32)>::new(&d, "tri300", 25);
+        for _ in 0..(300 * 25 + 11) {
+            let t = (
+                lcg(&mut seed) % 200,
+                lcg(&mut seed) % 10,
+                lcg(&mut seed) % 500,
+            );
+            all_triples.push(t);
+            tri_sp.push(t).unwrap();
+        }
+        let tri_runs = tri_sp.finish().unwrap();
+        assert!(tri_runs.len() > MAX_FANIN, "got {} runs", tri_runs.len());
+        all_triples.sort_unstable();
+        all_triples.dedup();
+        let mut got_tri = Vec::new();
+        let n_tri = merge_runs::<(u32, u32, u32), io::Error>(tri_runs, |t| {
+            got_tri.push(t);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(n_tri as usize, all_triples.len());
+        assert_eq!(got_tri, all_triples);
+        assert_eq!(
+            std::fs::read_dir(&d).unwrap().count(),
+            0,
+            "all original and intermediate triple runs deleted"
+        );
+
+        // 2. Over 256 runs (280 runs) through default MAX_FANIN = 256 for IdQuad,
+        // plus explicit deep multi-level reduction (`fanin = 4` over 45 runs).
+        for (num_runs, fanin) in [(280usize, MAX_FANIN), (45, 4)] {
+            let mut all_quads = Vec::new();
+            let mut q_sp = RunSpiller::<(u32, u32, u32, u32)>::new(
+                &d,
+                &format!("quad_{num_runs}_{fanin}"),
+                20,
+            );
+            for _ in 0..(num_runs * 20 + 7) {
+                let q = (
+                    lcg(&mut seed) % 15,
+                    lcg(&mut seed) % 100,
+                    lcg(&mut seed) % 8,
+                    lcg(&mut seed) % 300,
+                );
+                all_quads.push(q);
+                q_sp.push(q).unwrap();
+            }
+            let q_runs = q_sp.finish().unwrap();
+            assert!(q_runs.len() > fanin);
+            all_quads.sort_unstable();
+            all_quads.dedup();
+            let mut got_q = Vec::new();
+            let n_q =
+                merge_runs_with_fanin::<(u32, u32, u32, u32), io::Error>(q_runs, fanin, |q| {
+                    got_q.push(q);
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(n_q as usize, all_quads.len());
+            assert_eq!(got_q, all_quads);
+            assert_eq!(
+                std::fs::read_dir(&d).unwrap().count(),
+                0,
+                "all original and intermediate quad runs deleted"
+            );
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 }

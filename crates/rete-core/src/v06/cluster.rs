@@ -47,6 +47,24 @@ const ENCODE_BATCH: usize = 256;
 /// Up to this many stored bytes of tiles the new runs stay in memory.
 const MEM_LIMIT: u64 = 256 << 20;
 
+fn mem_limit_for(memory_budget: Option<u64>) -> u64 {
+    match memory_budget {
+        Some(b) => MEM_LIMIT.min(b / 4).max(1 << 20),
+        None => MEM_LIMIT,
+    }
+}
+
+fn next_spill_seq() -> u64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        super::neworders::spill_seq()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        0
+    }
+}
+
 type Row = (u32, u32, u32);
 /// The listed classes and the cluster of every subject id.
 type Classified = (Vec<u32>, Vec<u8>);
@@ -407,6 +425,7 @@ fn rewrite(
     input: &dyn RangeReader,
     extras: &mut Extras,
     spill_dir: &std::path::Path,
+    mem_limit: u64,
     ps: &PermPart,
     current: Option<&ClusterOrder>,
     arr: Option<&[u8]>,
@@ -438,14 +457,15 @@ fn rewrite(
         })
         .collect();
     let stored: u64 = ps.tiles.iter().map(|(t, _)| t.clen).sum();
-    let in_memory = stored <= MEM_LIMIT;
+    let in_memory = stored <= mem_limit;
     let tag = format!(
-        "cl{}-{:x}-{}",
+        "cl{}-{:x}-{}-{}",
         ps.si,
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
+            .map_or(0, |d| d.as_nanos()),
+        next_spill_seq()
     );
     let mut runs: Vec<RunOut> = Vec::with_capacity(k + 1);
     for r in 0..=k {
@@ -528,7 +548,9 @@ pub(crate) fn derive(
     input: &dyn RangeReader,
     want: Option<ClusterOpts>,
     spill_dir: &std::path::Path,
+    memory_budget: Option<u64>,
 ) -> Result<Option<(Parts, Extras)>, FileError> {
+    let mem_limit = mem_limit_for(memory_budget);
     let mut extras = Extras::new(input.len());
     let mut out = parts.clone();
     match want {
@@ -553,6 +575,7 @@ pub(crate) fn derive(
                         input,
                         &mut extras,
                         spill_dir,
+                        mem_limit,
                         ps,
                         None,
                         Some(&arr),
@@ -573,6 +596,7 @@ pub(crate) fn derive(
                         input,
                         &mut extras,
                         spill_dir,
+                        mem_limit,
                         tiles,
                         None,
                         Some(&arr),
@@ -602,6 +626,7 @@ pub(crate) fn derive(
                         input,
                         &mut extras,
                         spill_dir,
+                        mem_limit,
                         tiles,
                         Some(c),
                         None,
@@ -618,6 +643,7 @@ pub(crate) fn derive(
                     input,
                     &mut extras,
                     spill_dir,
+                    mem_limit,
                     &parts.index[i],
                     Some(c),
                     None,
@@ -973,6 +999,7 @@ fn rewrite_quad(
     input: &dyn RangeReader,
     extras: &mut Extras,
     spill_dir: &std::path::Path,
+    mem_limit: u64,
     tiles: &[QTileEnt],
     current: Option<&ClusterOrder>,
     arr: Option<&[u8]>,
@@ -1003,13 +1030,14 @@ fn rewrite_quad(
         })
         .collect();
     let stored: u64 = tiles.iter().map(|t| t.clen).sum();
-    let in_memory = stored <= MEM_LIMIT;
+    let in_memory = stored <= mem_limit;
     let tag = format!(
-        "clq-{:x}-{}",
+        "clq-{:x}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
+            .map_or(0, |d| d.as_nanos()),
+        next_spill_seq()
     );
     let mut runs: Vec<QRunOut> = Vec::with_capacity(k + 1);
     for r in 0..=k {

@@ -106,6 +106,13 @@ export -f same_content
 
 check "knobs ext = ram" "^same$"        -- bash -c "$B build '$T/g.nt' -o '$T/knobs-ram.rete' --no-pyramid --frequent-objects 4 >/dev/null 2>&1; $B build '$T/g.nt' -o '$T/knobs-ext.rete' --memory-budget-mb 64 --frequent-objects 4 >/dev/null 2>&1; same_content '$T/knobs-ram.rete' '$T/knobs-ext.rete'"
 check_code "tile-kib range" 2 "4..=4096|4096"  -- "$B" build "$T/g.nt" -o "$T/x.rete" --tile-kib 2
+# Automatic memory-bounded fallback when the estimated in-RAM working set
+# exceeds half of available memory; `--in-memory` keeps the build in RAM.
+python3 -c 'import sys; open(sys.argv[1], "w").writelines(f"<http://ex/s{i}> <http://ex/p> \"{i:040d}\" .\n" for i in range(1200))' "$T/auto.nt"
+check "auto bounded fallback" "switching to --memory-budget-mb 64" -- env RETE_AVAILABLE_MEMORY_MB=1 "$B" build "$T/auto.nt" -o "$T/auto.rete"
+check "auto bounded spill"    "spill +: 1 chunk"                   -- "$B" card "$T/auto.rete"
+check "in-memory override"    "^in-ram$" -- bash -c "err=\$(RETE_AVAILABLE_MEMORY_MB=1 '$B' build '$T/auto.nt' --in-memory --no-pyramid -o '$T/auto-ram.rete' 2>&1 >/dev/null) && case \$err in *'switching to --memory-budget-mb'*) echo switched ;; *) echo in-ram ;; esac"
+check_code "in-memory vs budget" 2 "cannot be used with"           -- "$B" build "$T/g.nt" -o "$T/x.rete" --in-memory --memory-budget-mb 64
 
 echo "== full-text index =="
 cat > "$T/text.nq" <<EOF

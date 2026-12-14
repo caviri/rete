@@ -2163,36 +2163,411 @@ pub struct StreamReport {
     pub namespaces_overflowed: bool,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+const CLASS_MAP_PAGE_BYTES: usize = 64 * 1024;
+#[cfg(not(target_arch = "wasm32"))]
+const CLASS_MAP_MIN_PAGES: usize = 4;
+
+#[cfg(not(target_arch = "wasm32"))]
+struct PageFrame {
+    page_idx: u64,
+    data: Vec<u8>,
+    dirty: bool,
+    referenced: bool,
+}
+
+/// Disk-backed 64 KiB page cache for [`ClassMap`] when `len * width` exceeds
+/// the configured RAM cap. `CLASS_MAP_PAGE_BYTES` (`65,536`) is an exact
+/// multiple of widths `1`, `2`, and `4`, so no entry ever straddles a page
+/// boundary and sequential subject scans get `65,536 / width` consecutive hits
+/// per faulted page.
+#[cfg(not(target_arch = "wasm32"))]
+struct PagedFile {
+    path: std::path::PathBuf,
+    file: Option<std::fs::File>,
+    /// Highest byte offset flushed to `file` (always a multiple of
+    /// `CLASS_MAP_PAGE_BYTES`). Pages at or past `file_len` fault in as zeroes
+    /// without touching disk.
+    file_len: u64,
+    max_pages: usize,
+    page_table: std::collections::HashMap<u64, usize, IdBuild>,
+    frames: Vec<PageFrame>,
+    clock_hand: usize,
+    last_page: Option<(u64, usize)>,
+    io_error: Option<String>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl PagedFile {
+    fn new(max_ram_bytes: usize) -> std::io::Result<Self> {
+        let (path, file) = Self::create_spill_file()?;
+        let max_pages = (max_ram_bytes / CLASS_MAP_PAGE_BYTES).max(CLASS_MAP_MIN_PAGES);
+        Ok(PagedFile {
+            path,
+            file: Some(file),
+            file_len: 0,
+            max_pages,
+            page_table: Default::default(),
+            frames: Vec::new(),
+            clock_hand: 0,
+            last_page: None,
+            io_error: None,
+        })
+    }
+
+    fn create_spill_file() -> std::io::Result<(std::path::PathBuf, std::fs::File)> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let pid = std::process::id();
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir();
+        for _ in 0..64 {
+            let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+            let path = dir.join(format!("rete-card-classmap-{pid}-{ts}-{seq}.spill"));
+            match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(file) => return Ok((path, file)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "could not allocate unique ClassMap spill file",
+        ))
+    }
+
+    fn write_raw_page(&mut self, page_idx: u64, buf: &[u8]) -> bool {
+        use std::io::{Seek, SeekFrom, Write};
+        debug_assert_eq!(buf.len(), CLASS_MAP_PAGE_BYTES);
+        let offset = page_idx * CLASS_MAP_PAGE_BYTES as u64;
+        let Some(file) = self.file.as_mut() else {
+            self.io_error = Some("spill file closed".to_string());
+            return false;
+        };
+        if let Err(e) = file
+            .seek(SeekFrom::Start(offset))
+            .and_then(|_| file.write_all(buf))
+        {
+            self.io_error = Some(e.to_string());
+            return false;
+        }
+        let end = offset + CLASS_MAP_PAGE_BYTES as u64;
+        if end > self.file_len {
+            self.file_len = end;
+        }
+        true
+    }
+
+    fn read_raw_page(&mut self, page_idx: u64, buf: &mut [u8]) -> bool {
+        use std::io::{Read, Seek, SeekFrom};
+        debug_assert_eq!(buf.len(), CLASS_MAP_PAGE_BYTES);
+        let offset = page_idx * CLASS_MAP_PAGE_BYTES as u64;
+        if offset >= self.file_len {
+            buf.fill(0);
+            return true;
+        }
+        let Some(file) = self.file.as_mut() else {
+            self.io_error = Some("spill file closed".to_string());
+            return false;
+        };
+        if let Err(e) = file.seek(SeekFrom::Start(offset)) {
+            self.io_error = Some(e.to_string());
+            return false;
+        }
+        let mut total = 0usize;
+        while total < CLASS_MAP_PAGE_BYTES {
+            match file.read(&mut buf[total..]) {
+                Ok(0) => break,
+                Ok(n) => total += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    self.io_error = Some(e.to_string());
+                    return false;
+                }
+            }
+        }
+        if total < CLASS_MAP_PAGE_BYTES {
+            buf[total..].fill(0);
+        }
+        true
+    }
+
+    fn flush_slot(&mut self, slot: usize) -> bool {
+        use std::io::{Seek, SeekFrom, Write};
+        let page_idx = self.frames[slot].page_idx;
+        let offset = page_idx * CLASS_MAP_PAGE_BYTES as u64;
+        let Some(file) = self.file.as_mut() else {
+            self.io_error = Some("spill file closed".to_string());
+            return false;
+        };
+        if let Err(e) = file
+            .seek(SeekFrom::Start(offset))
+            .and_then(|_| file.write_all(&self.frames[slot].data))
+        {
+            self.io_error = Some(e.to_string());
+            return false;
+        }
+        let end = offset + CLASS_MAP_PAGE_BYTES as u64;
+        if end > self.file_len {
+            self.file_len = end;
+        }
+        self.frames[slot].dirty = false;
+        true
+    }
+
+    fn ensure_page(&mut self, page_idx: u64) -> Option<usize> {
+        if self.io_error.is_some() {
+            return None;
+        }
+        if let Some((last_idx, slot)) = self.last_page {
+            if last_idx == page_idx {
+                self.frames[slot].referenced = true;
+                return Some(slot);
+            }
+        }
+        if let Some(&slot) = self.page_table.get(&page_idx) {
+            self.frames[slot].referenced = true;
+            self.last_page = Some((page_idx, slot));
+            return Some(slot);
+        }
+        let mut buf = if self.frames.len() < self.max_pages {
+            vec![0u8; CLASS_MAP_PAGE_BYTES]
+        } else {
+            Vec::new()
+        };
+        let slot = if self.frames.len() < self.max_pages {
+            if !self.read_raw_page(page_idx, &mut buf) {
+                self.last_page = None;
+                return None;
+            }
+            let slot = self.frames.len();
+            self.frames.push(PageFrame {
+                page_idx,
+                data: buf,
+                dirty: false,
+                referenced: true,
+            });
+            slot
+        } else {
+            let slot = loop {
+                let idx = self.clock_hand;
+                self.clock_hand = (self.clock_hand + 1) % self.frames.len();
+                if self.frames[idx].referenced {
+                    self.frames[idx].referenced = false;
+                } else {
+                    break idx;
+                }
+            };
+            let old_page_idx = self.frames[slot].page_idx;
+            if self.frames[slot].dirty && !self.flush_slot(slot) {
+                self.last_page = None;
+                return None;
+            }
+            self.page_table.remove(&old_page_idx);
+            let mut reused = std::mem::take(&mut self.frames[slot].data);
+            if !self.read_raw_page(page_idx, &mut reused) {
+                self.frames[slot].data = reused;
+                self.last_page = None;
+                return None;
+            }
+            self.frames[slot].data = reused;
+            self.frames[slot].page_idx = page_idx;
+            self.frames[slot].dirty = false;
+            self.frames[slot].referenced = true;
+            slot
+        };
+        self.page_table.insert(page_idx, slot);
+        self.last_page = Some((page_idx, slot));
+        Some(slot)
+    }
+
+    fn get(&mut self, index: usize, width: usize) -> u32 {
+        let slots_per_page = CLASS_MAP_PAGE_BYTES / width;
+        let page_idx = (index / slots_per_page) as u64;
+        let in_page = index % slots_per_page;
+        let Some(slot) = self.ensure_page(page_idx) else {
+            return 0;
+        };
+        ClassMap::read(&self.frames[slot].data, in_page, width)
+    }
+
+    fn set(&mut self, index: usize, width: usize, code: u32) {
+        let slots_per_page = CLASS_MAP_PAGE_BYTES / width;
+        let page_idx = (index / slots_per_page) as u64;
+        let in_page = index % slots_per_page;
+        let Some(slot) = self.ensure_page(page_idx) else {
+            return;
+        };
+        ClassMap::write(&mut self.frames[slot].data, in_page, width, code);
+        self.frames[slot].dirty = true;
+    }
+
+    /// Widen every page on disk from `old_width` to `new_width` backwards in
+    /// place so no second spill file or unbounded buffer is allocated.
+    fn widen(&mut self, old_width: usize, new_width: usize) {
+        if self.io_error.is_some() || new_width <= old_width {
+            return;
+        }
+        let mut dirty_slots: Vec<usize> = (0..self.frames.len())
+            .filter(|&s| self.frames[s].dirty)
+            .collect();
+        dirty_slots.sort_unstable_by_key(|&s| self.frames[s].page_idx);
+        for slot in dirty_slots {
+            if !self.flush_slot(slot) {
+                return;
+            }
+        }
+        self.frames.clear();
+        self.page_table.clear();
+        self.clock_hand = 0;
+        self.last_page = None;
+
+        let used_old_pages = self.file_len / CLASS_MAP_PAGE_BYTES as u64;
+        if used_old_pages == 0 {
+            return;
+        }
+        let ratio = new_width / old_width;
+        let new_slots_per_page = CLASS_MAP_PAGE_BYTES / new_width;
+        let mut old_buf = vec![0u8; CLASS_MAP_PAGE_BYTES];
+        let mut new_buf = vec![0u8; CLASS_MAP_PAGE_BYTES];
+        for p in (0..used_old_pages).rev() {
+            if !self.read_raw_page(p, &mut old_buf) {
+                return;
+            }
+            for r in 0..ratio {
+                let dest_page = p * ratio as u64 + r as u64;
+                let base = r * new_slots_per_page;
+                let slice = &old_buf[base * old_width..(base + new_slots_per_page) * old_width];
+                if slice.iter().all(|&b| b == 0) {
+                    if dest_page < used_old_pages {
+                        new_buf.fill(0);
+                        if !self.write_raw_page(dest_page, &new_buf) {
+                            return;
+                        }
+                    }
+                } else {
+                    for j in 0..new_slots_per_page {
+                        let v = ClassMap::read(&old_buf, base + j, old_width);
+                        ClassMap::write(&mut new_buf, j, new_width, v);
+                    }
+                    if !self.write_raw_page(dest_page, &new_buf) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    fn resident_bytes(&self) -> u64 {
+        (self.frames.len() * CLASS_MAP_PAGE_BYTES) as u64
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for PagedFile {
+    fn drop(&mut self) {
+        self.file = None;
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+enum ClassMapStorage {
+    InRam(Vec<u8>),
+    #[cfg(not(target_arch = "wasm32"))]
+    Paged(PagedFile),
+    #[cfg(not(target_arch = "wasm32"))]
+    Failed(String),
+}
+
+/// Active RAM cap for [`ClassMap`] during streaming card/schema derivation:
+/// `RETE_CARD_CLASSMAP_MAX_BYTES` when set (for deterministic spill testing),
+/// else `(budget / 3).max(16 MiB)` when `rete` carries an active memory budget,
+/// else `usize::MAX` (unbounded in-RAM).
+fn class_map_max_ram_bytes(rete: &crate::Rete) -> usize {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(b) = std::env::var("RETE_CARD_CLASSMAP_MAX_BYTES")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+        {
+            return b.min(usize::MAX as u64) as usize;
+        }
+        if let Some(b) = rete.memory_budget() {
+            return ((b / 3).max(16 << 20)).min(usize::MAX as u64) as usize;
+        }
+        usize::MAX
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = rete;
+        usize::MAX
+    }
+}
+
 /// One subject's class code, for every subject id: `0` = untyped, `1..` the
 /// classes in order of first appearance. Starts one byte wide and widens the
 /// first time a code does not fit, so the common case (tens of classes) costs
 /// one byte per subject.
 ///
-/// **Widening happens in place.** The codes live in one byte buffer with a
-/// width of 1, 2 or 4 bytes per subject. Widening grows that buffer (a
-/// `realloc`, which for a buffer this size moves pages instead of copying
-/// them) and spreads the codes out from the last subject backwards, so the old
-/// and the new map are never both alive. Allocating a second, wider vector
-/// beside the first would have cost 3 bytes per subject for the moment of the
-/// copy: 7.7 GB at 2.56 B subjects, which no budget split accounted for.
+/// **Widening happens in place** while `len * width` fits within
+/// `max_ram_bytes`; when initial allocation or widening exceeds `max_ram_bytes`
+/// on native targets, the map seamlessly spills to a 64 KiB-paged temporary
+/// file ([`PagedFile`]) whose in-RAM page cache is strictly capped.
 struct ClassMap {
-    data: Vec<u8>,
+    storage: ClassMapStorage,
+    len: usize,
     /// Bytes per subject: 1, 2 or 4.
     width: usize,
+    #[cfg(not(target_arch = "wasm32"))]
+    max_ram_bytes: usize,
 }
 
 impl ClassMap {
+    #[cfg(test)]
     fn new(subjects: u64) -> Self {
-        // `vec![0; n]` is a zeroed allocation: pages that never get a class
-        // are never touched, so an untyped region costs address space only.
-        ClassMap {
-            data: vec![0; subjects as usize + 1],
-            width: 1,
+        Self::with_max_ram_bytes(subjects, usize::MAX)
+    }
+
+    fn with_max_ram_bytes(subjects: u64, max_ram_bytes: usize) -> Self {
+        let len = (subjects as usize).saturating_add(1);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let storage = if len <= max_ram_bytes {
+                ClassMapStorage::InRam(vec![0; len])
+            } else {
+                match PagedFile::new(max_ram_bytes) {
+                    Ok(pf) => ClassMapStorage::Paged(pf),
+                    Err(e) => ClassMapStorage::Failed(e.to_string()),
+                }
+            };
+            ClassMap {
+                storage,
+                len,
+                width: 1,
+                max_ram_bytes,
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = max_ram_bytes;
+            ClassMap {
+                storage: ClassMapStorage::InRam(vec![0; len]),
+                len,
+                width: 1,
+            }
         }
     }
 
     fn len(&self) -> usize {
-        self.data.len() / self.width
+        self.len
     }
 
     fn read(data: &[u8], i: usize, width: usize) -> u32 {
@@ -2213,27 +2588,83 @@ impl ClassMap {
         }
     }
 
-    fn get(&self, id: u32) -> u32 {
+    fn get(&mut self, id: u32) -> u32 {
         let i = id as usize;
-        if i < self.len() {
-            Self::read(&self.data, i, self.width)
-        } else {
-            0
+        if i >= self.len() {
+            return 0;
+        }
+        let width = self.width;
+        match &mut self.storage {
+            ClassMapStorage::InRam(data) => Self::read(data, i, width),
+            #[cfg(not(target_arch = "wasm32"))]
+            ClassMapStorage::Paged(pf) => pf.get(i, width),
+            #[cfg(not(target_arch = "wasm32"))]
+            ClassMapStorage::Failed(_) => 0,
         }
     }
 
-    /// Widen to `width` bytes per subject, in place.
+    /// Widen to `width` bytes per subject, spilling from RAM to [`PagedFile`]
+    /// if `len * width` crosses `max_ram_bytes`.
     fn widen(&mut self, width: usize) {
         let (n, old) = (self.len(), self.width);
         if width <= old {
             return;
         }
-        self.data.resize(n * width, 0);
-        for i in (0..n).rev() {
-            let v = Self::read(&self.data, i, old);
-            Self::write(&mut self.data, i, width, v);
+        #[cfg(not(target_arch = "wasm32"))]
+        let spill = n.saturating_mul(width) > self.max_ram_bytes;
+
+        match &mut self.storage {
+            ClassMapStorage::InRam(data) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if spill {
+                    let old_data = std::mem::take(data);
+                    match PagedFile::new(self.max_ram_bytes) {
+                        Ok(mut pf) => {
+                            let slots_per_page = CLASS_MAP_PAGE_BYTES / width;
+                            let total_pages = n.div_ceil(slots_per_page);
+                            let mut page_buf = vec![0u8; CLASS_MAP_PAGE_BYTES];
+                            for p in 0..total_pages {
+                                let start_i = p * slots_per_page;
+                                let end_i = (start_i + slots_per_page).min(n);
+                                let raw_slice = &old_data[start_i * old..end_i * old];
+                                if raw_slice.iter().all(|&b| b == 0) {
+                                    continue;
+                                }
+                                page_buf.fill(0);
+                                for j in 0..(end_i - start_i) {
+                                    let v = Self::read(&old_data, start_i + j, old);
+                                    Self::write(&mut page_buf, j, width, v);
+                                }
+                                if !pf.write_raw_page(p as u64, &page_buf) {
+                                    break;
+                                }
+                            }
+                            drop(old_data);
+                            self.storage = ClassMapStorage::Paged(pf);
+                            self.width = width;
+                        }
+                        Err(e) => {
+                            drop(old_data);
+                            self.storage = ClassMapStorage::Failed(e.to_string());
+                        }
+                    }
+                    return;
+                }
+                data.resize(n * width, 0);
+                for i in (0..n).rev() {
+                    let v = Self::read(data, i, old);
+                    Self::write(data, i, width, v);
+                }
+                self.width = width;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            ClassMapStorage::Paged(pf) => {
+                pf.widen(old, width);
+                self.width = width;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            ClassMapStorage::Failed(_) => {}
         }
-        self.width = width;
     }
 
     fn set(&mut self, id: u32, code: u32) {
@@ -2243,13 +2674,37 @@ impl ClassMap {
             self.widen(2);
         }
         let i = id as usize;
-        if i < self.len() {
-            Self::write(&mut self.data, i, self.width, code);
+        if i >= self.len() {
+            return;
+        }
+        let width = self.width;
+        match &mut self.storage {
+            ClassMapStorage::InRam(data) => Self::write(data, i, width, code),
+            #[cfg(not(target_arch = "wasm32"))]
+            ClassMapStorage::Paged(pf) => pf.set(i, width, code),
+            #[cfg(not(target_arch = "wasm32"))]
+            ClassMapStorage::Failed(_) => {}
         }
     }
 
     fn bytes(&self) -> u64 {
-        self.data.len() as u64
+        match &self.storage {
+            ClassMapStorage::InRam(data) => data.len() as u64,
+            #[cfg(not(target_arch = "wasm32"))]
+            ClassMapStorage::Paged(pf) => pf.resident_bytes(),
+            #[cfg(not(target_arch = "wasm32"))]
+            ClassMapStorage::Failed(_) => 0,
+        }
+    }
+
+    fn io_error(&self) -> Option<&str> {
+        match &self.storage {
+            ClassMapStorage::InRam(_) => None,
+            #[cfg(not(target_arch = "wasm32"))]
+            ClassMapStorage::Paged(pf) => pf.io_error.as_deref(),
+            #[cfg(not(target_arch = "wasm32"))]
+            ClassMapStorage::Failed(e) => Some(e.as_str()),
+        }
     }
 }
 
@@ -2339,9 +2794,43 @@ impl std::hash::Hasher for IdHasher {
     fn write_u32(&mut self, n: u32) {
         self.0 = (self.0.rotate_left(5) ^ n as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
     }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
 }
 
 type IdBuild = std::hash::BuildHasherDefault<IdHasher>;
+
+/// Maximum distinct `(s_class, predicate, o_class)` combinations tracked in
+/// [`derive_card_streaming`] before singletons are pruned (matching
+/// `SchemaAccumulator`'s `MAX_TRACKED_SHAPES` bound so million-class inputs
+/// stay under ~48 MiB while datasets with `< 1M` class links remain exact).
+const MAX_TRACKED_CLASS_LINKS: usize = 1 << 20;
+
+fn record_class_link<N>(
+    links: &mut std::collections::HashMap<(u32, u32, u32), N, IdBuild>,
+    links_frozen: &mut bool,
+    links_overflowed: &mut bool,
+    key: (u32, u32, u32),
+) where
+    N: Copy + From<u8> + std::ops::AddAssign + PartialOrd,
+{
+    let one = N::from(1);
+    if let Some(c) = links.get_mut(&key) {
+        *c += one;
+    } else if !*links_frozen {
+        links.insert(key, one);
+        if links.len() > MAX_TRACKED_CLASS_LINKS {
+            *links_overflowed = true;
+            links.retain(|_, c| *c > one);
+            if links.len() > MAX_TRACKED_CLASS_LINKS / 2 {
+                *links_frozen = true;
+            }
+        }
+    } else {
+        *links_overflowed = true;
+    }
+}
 
 /// The smallest id in `lo..=hi` whose term is `>= key`, or `hi + 1` — a binary
 /// search over one dictionary section, which is sorted bytewise. `O(log n)`
@@ -2428,7 +2917,7 @@ pub(crate) fn schema_profile_streaming(rete: &crate::Rete) -> Option<crate::file
     let literal_ranges = literal_id_ranges(rete).ok()?;
     let is_literal = |o: u32| in_any(o, &literal_ranges);
 
-    let mut class_map = ClassMap::new(subjects_end);
+    let mut class_map = ClassMap::with_max_ram_bytes(subjects_end, class_map_max_ram_bytes(rete));
     let mut class_code: std::collections::HashMap<u32, u32, IdBuild> = Default::default();
     let mut class_ids: Vec<u32> = vec![0];
     let mut class_counts: Vec<u32> = vec![0];
@@ -2445,8 +2934,13 @@ pub(crate) fn schema_profile_streaming(rete: &crate::Rete) -> Option<crate::file
             class_map.set(s, code);
         }
     }
+    if class_map.io_error().is_some() {
+        return None;
+    }
 
     let mut links: std::collections::HashMap<(u32, u32, u32), u32, IdBuild> = Default::default();
+    let mut links_frozen = false;
+    let mut links_overflowed = false;
     let stored = index.for_each_in_order(IndexPermutation::Spo, &mut |s, p, o| {
         if Some(p) == type_id {
             return;
@@ -2459,9 +2953,14 @@ pub(crate) fn schema_profile_streaming(rete: &crate::Rete) -> Option<crate::file
         } else {
             0
         };
-        *links.entry((sc, p, oc)).or_default() += 1;
+        record_class_link(
+            &mut links,
+            &mut links_frozen,
+            &mut links_overflowed,
+            (sc, p, oc),
+        );
     });
-    if !stored || rete.index_incomplete() {
+    if !stored || rete.index_incomplete() || class_map.io_error().is_some() {
         return None;
     }
     drop(class_map);
@@ -2592,7 +3091,7 @@ pub fn derive_card_streaming(
 
     // --- Pass 1: the `rdf:type` range of POS → class counts and the class map.
     progress("pass 1/3: classes (the rdf:type range of POS)");
-    let mut class_map = ClassMap::new(subjects_end);
+    let mut class_map = ClassMap::with_max_ram_bytes(subjects_end, class_map_max_ram_bytes(rete));
     let mut class_code: std::collections::HashMap<u32, u32, IdBuild> = Default::default();
     let mut class_ids: Vec<u32> = vec![0];
     let mut class_counts: Vec<u64> = vec![0];
@@ -2608,6 +3107,9 @@ pub fn derive_card_streaming(
             class_map.set(s, code);
         }
     }
+    if let Some(err) = class_map.io_error() {
+        return Err(format!("class map spill failed: {err}"));
+    }
     report.classes = class_ids.len() as u64 - 1;
     report.class_map_bytes = class_map.bytes();
 
@@ -2620,6 +3122,8 @@ pub fn derive_card_streaming(
     let mut annotation_hits = vec![0u64; n_preds + 1];
     let mut quoting_hits = vec![0u64; n_preds + 1];
     let mut links: std::collections::HashMap<(u32, u32, u32), u64, IdBuild> = Default::default();
+    let mut links_frozen = false;
+    let mut links_overflowed = false;
     // One per dictionary section: shared ids, then the role's own ids.
     let mut out_top = [TopN::new(), TopN::new()];
     let mut sample: Vec<(u32, u32)> = Vec::new();
@@ -2700,10 +3204,18 @@ pub fn derive_card_streaming(
         } else {
             0
         };
-        *links.entry((sc, p, oc)).or_default() += 1;
+        record_class_link(
+            &mut links,
+            &mut links_frozen,
+            &mut links_overflowed,
+            (sc, p, oc),
+        );
     });
     if !stored {
         return Err("the file stores no SPO permutation".to_string());
+    }
+    if let Some(err) = class_map.io_error() {
+        return Err(format!("class map spill failed: {err}"));
     }
     if cur_n > 0 {
         out_top[usize::from(cur_s > shared)].offer(cur_s, cur_n);
@@ -2714,6 +3226,7 @@ pub fn derive_card_streaming(
     }
     report.statements = prof.triple_count;
     report.subjects = out_top[0].offered + out_top[1].offered;
+    report.class_map_bytes = report.class_map_bytes.max(class_map.bytes());
     drop(class_map);
 
     // --- Pass 3: OSP → in-degrees and every literal object, decoded once.
@@ -2879,7 +3392,7 @@ pub fn derive_card_streaming(
         Hubs {
             top_hubs,
             in_hubs,
-            truncated: cut_out || cut_in,
+            truncated: cut_out || cut_in || links_overflowed,
         },
         header.quad_count,
         header.term_count,
@@ -4541,5 +5054,104 @@ mod class_map_tests {
         assert_eq!(m.get(5000), 0);
         m.set(5000, 1);
         assert_eq!(m.bytes(), 4000);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn paged_spill_and_widening_preserve_every_entry_and_clean_up() {
+        use super::{ClassMapStorage, CLASS_MAP_MIN_PAGES, CLASS_MAP_PAGE_BYTES};
+
+        // 150,000 subjects: fits in RAM at width=1 under a 200,000-byte cap,
+        // spills InRam -> Paged on widen(2) (300,002 bytes > 200,000, ~5 pages),
+        // then widens Paged -> Paged on widen(4) (600,004 bytes, ~10 pages > 4 cached pages).
+        let max_subj = 150_000u32;
+        let cap = 200_000usize;
+        let mut m = ClassMap::with_max_ram_bytes(max_subj as u64, cap);
+        let mut expected = vec![0u32; max_subj as usize + 1];
+
+        for id in (1..=max_subj).step_by(3) {
+            let code = (id % 250) + 1;
+            m.set(id, code);
+            expected[id as usize] = code;
+        }
+        assert!(matches!(m.storage, ClassMapStorage::InRam(_)));
+        assert_eq!(m.bytes(), max_subj as u64 + 1);
+
+        // Trigger InRam -> Paged widening (1 -> 2), leaving middle pages sparse too.
+        m.set(42, 300);
+        expected[42] = 300;
+        m.set(149_999, 511);
+        expected[149_999] = 511;
+        let spill_path = match &m.storage {
+            ClassMapStorage::Paged(pf) => pf.path.clone(),
+            _ => panic!("expected InRam -> Paged transition on widen(2)"),
+        };
+        assert!(spill_path.exists());
+
+        // Exercise random + sequential writes across >4 pages to force evictions.
+        for k in 0..2_000u32 {
+            let id = ((k.wrapping_mul(7919)) % max_subj) + 1;
+            let code = 256 + (k % 1000);
+            m.set(id, code);
+            expected[id as usize] = code;
+        }
+
+        // Trigger Paged -> Paged widening (2 -> 4).
+        m.set(7, 70_000);
+        expected[7] = 70_000;
+        m.set(120_000, 123_456);
+        expected[120_000] = 123_456;
+
+        let max_resident =
+            ((cap / CLASS_MAP_PAGE_BYTES).max(CLASS_MAP_MIN_PAGES) * CLASS_MAP_PAGE_BYTES) as u64;
+        for id in 0..=max_subj {
+            assert_eq!(m.get(id), expected[id as usize], "mismatch at id={id}");
+        }
+        assert!(
+            m.bytes() <= max_resident,
+            "resident bytes {} exceeded page cache cap {}",
+            m.bytes(),
+            max_resident
+        );
+        assert!(m.io_error().is_none());
+
+        drop(m);
+        assert!(
+            !spill_path.exists(),
+            "spill file was not removed on Drop: {spill_path:?}"
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn immediate_paged_open_and_direct_four_byte_widen() {
+        use super::{ClassMapStorage, CLASS_MAP_MIN_PAGES, CLASS_MAP_PAGE_BYTES};
+
+        // 100,000 subjects under a 65,536-byte cap starts Paged immediately at width=1,
+        // then jumps straight from width=1 to width=4 when code > 65,535 arrives.
+        let max_subj = 100_000u32;
+        let mut m = ClassMap::with_max_ram_bytes(max_subj as u64, CLASS_MAP_PAGE_BYTES);
+        let spill_path = match &m.storage {
+            ClassMapStorage::Paged(pf) => pf.path.clone(),
+            _ => panic!("expected immediate Paged storage"),
+        };
+        assert!(spill_path.exists());
+
+        m.set(1, 42);
+        m.set(99_999, 200);
+        // Direct 1 -> 4 widening while page 0 and page 1 were dirty in cache.
+        m.set(50_000, 90_000);
+
+        assert_eq!(m.get(0), 0);
+        assert_eq!(m.get(1), 42);
+        assert_eq!(m.get(25_000), 0);
+        assert_eq!(m.get(50_000), 90_000);
+        assert_eq!(m.get(99_999), 200);
+        assert_eq!(m.get(500_000), 0);
+        assert!(m.bytes() <= (CLASS_MAP_MIN_PAGES * CLASS_MAP_PAGE_BYTES) as u64);
+        assert!(m.io_error().is_none());
+
+        drop(m);
+        assert!(!spill_path.exists());
     }
 }
