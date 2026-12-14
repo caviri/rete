@@ -1,0 +1,480 @@
+# Core SPARQL 1.1 Relational Algebra Torture Cases
+# Runs across all active StorageMatrix physical configurations + Oxigraph 0.5.
+
+dataset org trig
+@prefix : <http://ex/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+:alice a :Person ; :name "Alice" ; :dept :eng ; :salary 120 ; :bonus 15 ; :tag "rust" , "rdf" .
+:bob   a :Person ; :name "Bob"   ; :dept :eng ; :salary 100 ; :tag "rdf" .
+:carol a :Person ; :name "Carol" ; :dept :sales ; :salary 130 ; :bonus 25 ; :tag "sql" .
+:dave  a :Person ; :name "Dave"  ; :dept :sales ; :salary 90 .
+:eve   a :Contractor ; :name "Eve" ; :dept :ops ; :salary 110 .
+
+:eng   :deptName "Engineering" ; :budget 500 .
+:sales :deptName "Sales"       ; :budget 300 .
+:ops   :deptName "Operations" .
+
+:flagged :member :bob , :eve .
+:sentinel :note "active" .
+
+GRAPH <http://ex/g1> {
+    :alice :project :apollo ; :hours 40 .
+    :bob   :project :apollo ; :hours 35 .
+    :carol :project :zeus   ; :hours 45 .
+}
+
+GRAPH <http://ex/g2> {
+    :alice :project :hermes ; :hours 20 .
+    :dave  :project :zeus   ; :hours 30 .
+}
+----
+
+# 1. Star BGP join (tests ShapeOrder star scans even when SPO is omitted in 0x09 2-perm)
+query rowsort oxigraph star_bgp_eng
+PREFIX : <http://ex/>
+SELECT ?p ?name ?salary WHERE {
+  ?p a :Person ; :dept :eng ; :name ?name ; :salary ?salary .
+}
+----
+<http://ex/alice> | "Alice" | "120"^^<http://www.w3.org/2001/XMLSchema#integer>
+<http://ex/bob> | "Bob" | "100"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 2. Multi-hop inner join across subjects
+query rowsort oxigraph inner_join_dept
+PREFIX : <http://ex/>
+SELECT ?name ?dn WHERE {
+  ?p a :Person ; :name ?name ; :dept ?d .
+  ?d :deptName ?dn .
+}
+----
+"Alice" | "Engineering"
+"Bob" | "Engineering"
+"Carol" | "Sales"
+"Dave" | "Sales"
+
+# 3. OPTIONAL left join with bound and UNDEF rows
+query rowsort oxigraph optional_bonus
+PREFIX : <http://ex/>
+SELECT ?name ?bonus WHERE {
+  ?p a :Person ; :name ?name .
+  OPTIONAL { ?p :bonus ?bonus }
+}
+----
+"Alice" | "15"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Bob" | UNDEF
+"Carol" | "25"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Dave" | UNDEF
+
+# 4. Nested OPTIONAL (two-level left join, Eve's dept has no budget)
+query rowsort oxigraph nested_optional
+PREFIX : <http://ex/>
+SELECT ?name ?dn ?budget WHERE {
+  ?p :name ?name .
+  OPTIONAL {
+    ?p :dept ?d .
+    ?d :deptName ?dn .
+    OPTIONAL { ?d :budget ?budget }
+  }
+}
+----
+"Alice" | "Engineering" | "500"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Bob" | "Engineering" | "500"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Carol" | "Sales" | "300"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Dave" | "Sales" | "300"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Eve" | "Operations" | UNDEF
+
+# 5. OPTIONAL with inner FILTER (rejects Alice's bonus=15 in left-join condition, keeping Alice with UNDEF)
+query rowsort oxigraph optional_inner_filter
+PREFIX : <http://ex/>
+SELECT ?name ?bonus WHERE {
+  ?p a :Person ; :name ?name .
+  OPTIONAL {
+    ?p :bonus ?bonus .
+    FILTER(?bonus >= 20)
+  }
+}
+----
+"Alice" | UNDEF
+"Bob" | UNDEF
+"Carol" | "25"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Dave" | UNDEF
+
+# 6. OPTIONAL with outer FILTER (!BOUND anti-join idiom)
+query rowsort oxigraph optional_outer_not_bound
+PREFIX : <http://ex/>
+SELECT ?name WHERE {
+  ?p a :Person ; :name ?name .
+  OPTIONAL { ?p :bonus ?bonus }
+  FILTER(!BOUND(?bonus))
+}
+----
+"Bob"
+"Dave"
+
+# 7. MINUS with shared variable
+query rowsort oxigraph minus_shared_var
+PREFIX : <http://ex/>
+SELECT ?name WHERE {
+  ?p a :Person ; :name ?name .
+  MINUS { :flagged :member ?p }
+}
+----
+"Alice"
+"Carol"
+"Dave"
+
+# 8. MINUS with disjoint domain (SPARQL 1.1 §18.5: dom(mu1) ∩ dom(mu2) = empty => rows KEPT!)
+query rowsort oxigraph minus_disjoint_domain
+PREFIX : <http://ex/>
+SELECT ?name WHERE {
+  ?p a :Person ; :name ?name .
+  FILTER(?p = :alice)
+  MINUS { ?x :note "active" }
+}
+----
+"Alice"
+
+# 9. FILTER NOT EXISTS with disjoint domain (contrast with MINUS: eliminates row when pattern matches!)
+query rowsort oxigraph not_exists_disjoint_domain
+PREFIX : <http://ex/>
+SELECT ?name WHERE {
+  ?p a :Person ; :name ?name .
+  FILTER(?p = :alice)
+  FILTER NOT EXISTS { ?x :note "active" }
+}
+----
+(empty)
+
+# 10. Correlated FILTER EXISTS
+query rowsort oxigraph correlated_exists
+PREFIX : <http://ex/>
+SELECT ?name WHERE {
+  ?p :name ?name .
+  FILTER EXISTS { :flagged :member ?p }
+}
+----
+"Bob"
+"Eve"
+
+# 11. Correlated FILTER NOT EXISTS
+query rowsort oxigraph correlated_not_exists
+PREFIX : <http://ex/>
+SELECT ?name WHERE {
+  ?p a :Person ; :name ?name .
+  FILTER NOT EXISTS { ?p :tag ?t }
+}
+----
+"Dave"
+
+# 12. UNION bag semantics (without DISTINCT, Bob appears twice because he is in :eng AND in :flagged)
+query rowsort oxigraph union_bag_multiplicity
+PREFIX : <http://ex/>
+SELECT ?p WHERE {
+  { ?p a :Person ; :dept :eng }
+  UNION
+  { :flagged :member ?p }
+}
+----
+<http://ex/alice>
+<http://ex/bob>
+<http://ex/bob>
+<http://ex/eve>
+
+# 13. SELECT DISTINCT over UNION
+query rowsort oxigraph union_distinct
+PREFIX : <http://ex/>
+SELECT DISTINCT ?p WHERE {
+  { ?p a :Person ; :dept :eng }
+  UNION
+  { :flagged :member ?p }
+}
+----
+<http://ex/alice>
+<http://ex/bob>
+<http://ex/eve>
+
+# 14. Inline VALUES single column
+query rowsort oxigraph values_single_col
+PREFIX : <http://ex/>
+SELECT ?name WHERE {
+  VALUES ?d { :sales :ops }
+  ?p :dept ?d ; :name ?name .
+}
+----
+"Carol"
+"Dave"
+"Eve"
+
+# 15. Inline VALUES multi-column with UNDEF wildcard
+query rowsort oxigraph values_multi_col_undef
+PREFIX : <http://ex/>
+SELECT ?name ?salary WHERE {
+  VALUES (?d ?salary) {
+    (:eng 100)
+    (:sales UNDEF)
+  }
+  ?p a :Person ; :dept ?d ; :salary ?salary ; :name ?name .
+}
+----
+"Bob" | "100"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Carol" | "130"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Dave" | "90"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 16. Subquery computing per-department average salary joined with outer filter
+query rowsort oxigraph subquery_above_dept_avg
+PREFIX : <http://ex/>
+SELECT ?name ?salary ?avgSal WHERE {
+  ?p a :Person ; :dept ?d ; :name ?name ; :salary ?salary .
+  {
+    SELECT ?d (AVG(?s) AS ?avgSal) WHERE {
+      ?x a :Person ; :dept ?d ; :salary ?s .
+    }
+    GROUP BY ?d
+  }
+  FILTER(?salary > ?avgSal)
+}
+----
+"Alice" | "120"^^<http://www.w3.org/2001/XMLSchema#integer> | "110.0"^^<http://www.w3.org/2001/XMLSchema#decimal>
+"Carol" | "130"^^<http://www.w3.org/2001/XMLSchema#integer> | "110.0"^^<http://www.w3.org/2001/XMLSchema#decimal>
+
+# 17. Subquery top-2 ORDER BY + LIMIT joined with outer labels
+query rowsort oxigraph subquery_top2_limit
+PREFIX : <http://ex/>
+SELECT ?name WHERE {
+  ?p :name ?name .
+  {
+    SELECT ?p WHERE {
+      ?p a :Person ; :salary ?s .
+    }
+    ORDER BY DESC(?s)
+    LIMIT 2
+  }
+}
+----
+"Alice"
+"Carol"
+
+# 18. GROUP BY + COUNT + SUM + MIN + MAX + ORDER BY
+query nosort oxigraph group_by_aggregates
+PREFIX : <http://ex/>
+SELECT ?dn (COUNT(?p) AS ?n) (SUM(?s) AS ?tot) (MIN(?s) AS ?lo) (MAX(?s) AS ?hi) WHERE {
+  ?p a :Person ; :dept ?d ; :salary ?s .
+  ?d :deptName ?dn .
+}
+GROUP BY ?dn
+ORDER BY ?dn
+----
+"Engineering" | "2"^^<http://www.w3.org/2001/XMLSchema#integer> | "220"^^<http://www.w3.org/2001/XMLSchema#integer> | "100"^^<http://www.w3.org/2001/XMLSchema#integer> | "120"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Sales" | "2"^^<http://www.w3.org/2001/XMLSchema#integer> | "220"^^<http://www.w3.org/2001/XMLSchema#integer> | "90"^^<http://www.w3.org/2001/XMLSchema#integer> | "130"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 19. GROUP BY + HAVING
+query rowsort oxigraph group_by_having
+PREFIX : <http://ex/>
+SELECT ?d (MAX(?s) AS ?maxS) WHERE {
+  ?p :dept ?d ; :salary ?s .
+}
+GROUP BY ?d
+HAVING (COUNT(?p) >= 2 && MAX(?s) >= 125)
+----
+<http://ex/sales> | "130"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 20. COUNT(DISTINCT) across repeated tags
+query rowsort oxigraph count_distinct_tags
+PREFIX : <http://ex/>
+SELECT (COUNT(?t) AS ?allTags) (COUNT(DISTINCT ?t) AS ?uniqTags) WHERE {
+  ?p :tag ?t .
+}
+----
+"4"^^<http://www.w3.org/2001/XMLSchema#integer> | "3"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 21. SAMPLE + GROUP_CONCAT on single-value groups
+query rowsort oxigraph sample_and_group_concat
+PREFIX : <http://ex/>
+SELECT ?name (SAMPLE(?t) AS ?oneTag) (GROUP_CONCAT(?t; SEPARATOR="|") AS ?joined) WHERE {
+  ?p :name ?name ; :tag ?t .
+  FILTER(?name != "Alice")
+}
+GROUP BY ?name
+----
+"Bob" | "rdf" | "rdf"
+"Carol" | "sql" | "sql"
+
+# 22. Implicit single-group aggregate over empty input (SPARQL 1.1 §18.5.1: 1 row with COUNT=0, SUM=0)
+query rowsort oxigraph empty_group_count_sum
+PREFIX : <http://ex/>
+SELECT (COUNT(*) AS ?c) (COUNT(?x) AS ?cx) (SUM(?x) AS ?sx) WHERE {
+  ?s :nonExistentPredicate ?x .
+}
+----
+"0"^^<http://www.w3.org/2001/XMLSchema#integer> | "0"^^<http://www.w3.org/2001/XMLSchema#integer> | "0"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 23. Chained BIND + COALESCE + FILTER
+query rowsort oxigraph bind_coalesce_comp
+PREFIX : <http://ex/>
+SELECT ?name ?comp WHERE {
+  ?p a :Person ; :name ?name ; :salary ?s .
+  OPTIONAL { ?p :bonus ?b }
+  BIND(?s + COALESCE(?b, 0) AS ?comp)
+  FILTER(?comp >= 130)
+}
+----
+"Alice" | "135"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Carol" | "155"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 24. ORDER BY + LIMIT + OFFSET sequence
+query nosort oxigraph order_limit_offset
+PREFIX : <http://ex/>
+SELECT ?name ?s WHERE {
+  ?p :name ?name ; :salary ?s .
+}
+ORDER BY DESC(?s) ASC(?name)
+LIMIT 3 OFFSET 1
+----
+"Alice" | "120"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Eve" | "110"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Bob" | "100"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 25. Mixed-type ORDER BY across RDF term kinds (SPARQL 1.1 §15.1: UNDEF < IRI < Literal)
+query nosort oxigraph mixed_type_order_by
+PREFIX : <http://ex/>
+SELECT ?id ?v WHERE {
+  VALUES (?id ?v) {
+    (1 "alpha")
+    (2 <http://ex/z>)
+    (3 UNDEF)
+  }
+}
+ORDER BY ASC(?v)
+----
+"3"^^<http://www.w3.org/2001/XMLSchema#integer> | UNDEF
+"2"^^<http://www.w3.org/2001/XMLSchema#integer> | <http://ex/z>
+"1"^^<http://www.w3.org/2001/XMLSchema#integer> | "alpha"
+
+# 25b. Intra-literal total ORDER BY across StorageMatrix (string < number < boolean)
+query nosort mixed_literal_order_by_rete
+SELECT ?id ?v WHERE {
+  VALUES (?id ?v) {
+    (1 true)
+    (2 42)
+    (3 "alpha")
+  }
+}
+ORDER BY ASC(?v)
+----
+"3"^^<http://www.w3.org/2001/XMLSchema#integer> | "alpha"
+"2"^^<http://www.w3.org/2001/XMLSchema#integer> | "42"^^<http://www.w3.org/2001/XMLSchema#integer>
+"1"^^<http://www.w3.org/2001/XMLSchema#integer> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 26. Named graph constant GRAPH <iri>
+query rowsort oxigraph named_graph_const
+PREFIX : <http://ex/>
+SELECT ?p ?proj WHERE {
+  GRAPH <http://ex/g1> {
+    ?p :project ?proj .
+  }
+}
+----
+<http://ex/alice> | <http://ex/apollo>
+<http://ex/bob> | <http://ex/apollo>
+<http://ex/carol> | <http://ex/zeus>
+
+# 27. Variable GRAPH ?g
+query rowsort oxigraph named_graph_var
+PREFIX : <http://ex/>
+SELECT ?g ?proj ?h WHERE {
+  GRAPH ?g {
+    :alice :project ?proj ; :hours ?h .
+  }
+}
+----
+<http://ex/g1> | <http://ex/apollo> | "40"^^<http://www.w3.org/2001/XMLSchema#integer>
+<http://ex/g2> | <http://ex/hermes> | "20"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 28. Cross-graph join between default graph and named graphs
+query rowsort oxigraph cross_graph_join
+PREFIX : <http://ex/>
+SELECT ?name ?g ?h WHERE {
+  ?p a :Person ; :name ?name .
+  GRAPH ?g {
+    ?p :project :zeus ; :hours ?h .
+  }
+}
+----
+"Carol" | <http://ex/g1> | "45"^^<http://www.w3.org/2001/XMLSchema#integer>
+"Dave" | <http://ex/g2> | "30"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 29. Default graph has no :hours triples -> implicit single-group SUM over 0 rows yields 0
+query rowsort oxigraph from_dataset_merge
+PREFIX : <http://ex/>
+SELECT (SUM(?h) AS ?aliceHours) WHERE {
+  :alice :hours ?h .
+}
+----
+"0"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+query rowsort oxigraph from_explicit_graphs
+PREFIX : <http://ex/>
+SELECT (SUM(?h) AS ?aliceHours)
+FROM <http://ex/g1>
+FROM <http://ex/g2>
+WHERE {
+  :alice :hours ?h .
+}
+----
+"60"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 31. FROM NAMED restricts GRAPH ?g visibility
+query rowsort oxigraph from_named_restriction
+PREFIX : <http://ex/>
+SELECT ?g ?p
+FROM NAMED <http://ex/g2>
+WHERE {
+  GRAPH ?g { ?p :project ?proj }
+}
+----
+<http://ex/g2> | <http://ex/alice>
+<http://ex/g2> | <http://ex/dave>
+
+# 32. ASK true
+query ask oxigraph ask_positive
+PREFIX : <http://ex/>
+ASK {
+  ?p a :Person ; :salary ?s .
+  FILTER(?s > 125)
+}
+----
+true
+
+# 33. ASK false
+query ask oxigraph ask_negative
+PREFIX : <http://ex/>
+ASK {
+  ?p a :Person ; :salary ?s .
+  FILTER(?s > 999)
+}
+----
+false
+
+# 34. CONSTRUCT graph projection
+query rowsort oxigraph construct_works_in
+PREFIX : <http://ex/>
+CONSTRUCT {
+  ?p :worksIn ?dn .
+}
+WHERE {
+  ?p a :Person ; :dept ?d .
+  ?d :deptName ?dn .
+}
+----
+<http://ex/alice> | <http://ex/worksIn> | "Engineering"
+<http://ex/bob> | <http://ex/worksIn> | "Engineering"
+<http://ex/carol> | <http://ex/worksIn> | "Sales"
+<http://ex/dave> | <http://ex/worksIn> | "Sales"
+
+# 35. DESCRIBE subject (outgoing CBD parity across all 12 StorageMatrix formats)
+query rowsort describe_ops
+PREFIX : <http://ex/>
+DESCRIBE :ops
+----
+<http://ex/ops> | <http://ex/deptName> | "Operations"

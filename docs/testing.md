@@ -72,6 +72,31 @@ is the source of truth if these thresholds change.
 from a pinned standards suite pass? Keep that score separate from line
 coverage and from [performance measurements](benchmarks.md).
 
+## Run the on-demand torture suite
+
+For deep pre-release verification, `tests/torture` houses a standalone,
+SQLite/TH3/SQLLogicTest-inspired differential torture harness (`rete-torture`).
+It is **on-demand only** and deliberately excluded from the Cargo workspace and
+every GitHub Actions workflow so routine pushes and PRs stay fast.
+
+```sh
+bash scripts/torture.sh --list
+bash scripts/torture.sh --mode fast
+bash scripts/torture.sh --mode standard
+bash scripts/torture.sh --suite blobs,geosparql,crypto --mode standard
+bash scripts/torture.sh --suite playground --live
+```
+
+Each run compiles test datasets across up to 12 physical and runtime
+configurations (`0x08` 6-perm and 3-perm, `0x09` shape-clustered 3-perm and
+2-perm, `--typed-values`, `FSST` 4 KiB micro-chunks, derived IRIs, elided
+triple-term strings, in-RAM vs external disk-spill builds, and resident vs lazy
+`CountingReader` with a 16 KiB block cache) and cross-checks standard SPARQL
+answers against Oxigraph across ten suites: `playground`, `operations`,
+`blobs`, `geosparql`, `crypto`, `multimodal`, `reasoning`, `languages`,
+`ingest` and `anomaly`. Pass `--mode soak --seed <u64>` for extended randomized
+metamorphic and hostile-byte fuzzing, or `--json` for machine-readable output.
+
 ## Understand a CI run
 
 The [main workflow](https://github.com/caviri/rete/blob/main/.github/workflows/ci.yml)

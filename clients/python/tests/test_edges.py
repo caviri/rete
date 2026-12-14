@@ -248,6 +248,25 @@ def test_arrow_when_pyarrow_is_there(g):
     q = g.query_edges("SELECT ?s ?o WHERE { ?s <http://ex/knows> ?o }").to_arrow()
     assert q.column_names == ["s", "o"]
 
+    c64 = g.csr(index_width=64)
+    assert c64.index_width == 64
+    arr64 = c64.to_arrow()
+    indptr64, indices64 = arr64
+    assert isinstance(indptr64, pa.UInt64Array) and indptr64.type == pa.uint64()
+    assert isinstance(indices64, pa.UInt64Array) and indices64.type == pa.uint64()
+    assert indptr64.null_count == 0 and indices64.null_count == 0
+    assert indptr64.to_pylist() == list(map(int, c64.indptr))
+    assert indices64.to_pylist() == list(map(int, c64.indices))
+    t64 = c64.transpose()
+    assert t64.index_width == 64
+
+    c32 = g.csr(index_width=32)
+    assert c32.index_width == 32
+    assert c32.to_arrow().indices.type == pa.uint32()
+    assert list(map(int, c64.indices)) == list(map(int, c32.indices))
+    with pytest.raises(ValueError, match="index_width"):
+        g.csr(index_width=16)
+
 
 def test_without_numpy_the_arrays_are_memoryviews(g, monkeypatch):
     monkeypatch.setitem(sys.modules, "numpy", None)  # import numpy -> ImportError
@@ -255,5 +274,8 @@ def test_without_numpy_the_arrays_are_memoryviews(g, monkeypatch):
     assert isinstance(e.src, memoryview) and e.src.format == "I" and e.src.readonly
     assert _decoded(g, e.src, e.dst, e.nodes) == _string_pairs(g, ALL)
     c = g.csr()
-    assert c.indptr.format == "Q"
+    assert c.indptr.format == "Q" and c.indices.format == "I"
     assert c.indptr[-1] == len(c.indices)
+    c64 = g.csr(index_width=64)
+    assert c64.indptr.format == "Q" and c64.indices.format == "Q"
+    assert list(c64.indices) == list(c.indices)

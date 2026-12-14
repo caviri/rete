@@ -290,6 +290,18 @@ pub struct ExternalBuildOptions {
     /// literal that cannot be sealed fails the build, naming the count and the
     /// first subject. Its slot is 0.
     pub seal: Option<crate::seal::SealKey>,
+    /// Write the spatial WKB + Hilbert R-tree index (`0x08`, `--spatial-index`).
+    pub spatial_index: bool,
+    /// Write the quantized IVF vector ANN index (`0x08`, `--vector-index`).
+    pub vector_index: Option<crate::vector_index::VectorIndexOptions>,
+    /// Directory for external binary file attachment (`rete build --blobs-dir <DIR>`):
+    /// `"relative/path"^^<https://w3id.org/rete/ns#file>` objects are validated
+    /// inside canonicalized `<DIR>`, hashed & copied into the blob section, and
+    /// rewritten to `rete:blob` references.
+    pub blobs_dir: Option<PathBuf>,
+    /// Build and store the paged CSR adjacency section ([`crate::csr_section`],
+    /// `rete build --csr`). `None` (the default): no CSR section.
+    pub csr: Option<crate::csr_section::CsrBuildOpts>,
 }
 
 /// The community pyramid of another file of the same statements, to be
@@ -376,6 +388,10 @@ impl Default for ExternalBuildOptions {
             types_pyramid: false,
             blobs: None,
             seal: None,
+            spatial_index: false,
+            vector_index: None,
+            blobs_dir: None,
+            csr: None,
         }
     }
 }
@@ -589,9 +605,37 @@ where
                 .into(),
         ));
     }
-    if (opts.blobs.is_some() || opts.seal.is_some()) && crate::build_record::writes_legacy() {
+    if (opts.blobs.is_some() || opts.blobs_dir.is_some() || opts.seal.is_some())
+        && crate::build_record::writes_legacy()
+    {
         return Err(ExtBuildError::Unsupported(
-            "the blob section (--blobs, --seal-key) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it"
+            "the blob section (--blobs, --blobs-dir, --seal-key) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it"
+                .into(),
+        ));
+    }
+    if opts.csr.is_some() && crate::build_record::writes_legacy() {
+        return Err(ExtBuildError::Unsupported(
+            "the paged CSR section (--csr) needs the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry it"
+                .into(),
+        ));
+    }
+    let omit_spo_09 = opts.perms == crate::index::PermSet::POS_OSP;
+    if (omit_spo_09 || crate::write_opts::shapes().is_some())
+        && crate::build_record::writes_legacy()
+    {
+        return Err(ExtBuildError::Unsupported(
+            "the shape order (--subject-layout shape) needs format 0x09: RETE_WRITE_FORMAT=5 cannot carry it"
+                .into(),
+        ));
+    }
+    let build_perms = if omit_spo_09 {
+        crate::index::PermSet::CORE
+    } else {
+        opts.perms
+    };
+    if (opts.spatial_index || opts.vector_index.is_some()) && crate::build_record::writes_legacy() {
+        return Err(ExtBuildError::Unsupported(
+            "the spatial/vector multimodal sections need the 0x08 format: RETE_WRITE_FORMAT=5 cannot carry them"
                 .into(),
         ));
     }
@@ -696,17 +740,20 @@ where
         .with_object_counts(promote > 0)
         .with_text_scope(text_scope);
     chunker.text = text.as_mut();
-    // The blob section ([`crate::blob`]), when `opts.blobs` asks for it. Its
-    // spill file lives in the spill directory, so a resumable build keeps it
-    // with the journal; a resumed one appends to it.
-    let mut blob_spill = match (opts.blobs, &opts.seal) {
-        (None, None) => None,
-        (min, seal) => Some(crate::blob::BlobSpill::create_with(
+    // The blob section ([`crate::blob`]), when `opts.blobs`, `opts.blobs_dir` or
+    // `opts.seal` asks for it. Its spill file lives in the spill directory, so a
+    // resumable build keeps it with the journal; a resumed one appends to it.
+    let mut blob_spill = if opts.blobs.is_some() || opts.blobs_dir.is_some() || opts.seal.is_some()
+    {
+        Some(crate::blob::BlobSpill::create_with_seal(
             &tmp.dir,
-            min.unwrap_or(usize::MAX),
+            opts.blobs,
+            opts.blobs_dir.as_deref(),
             resumed_stage.is_some(),
-            *seal,
-        )?),
+            opts.seal,
+        )?)
+    } else {
+        None
     };
     chunker.blobs = blob_spill.as_mut();
     // LABEL_INDEX / SCHEMA (kinds 8, 9): the passes live in extbuild_sections;
@@ -924,8 +971,7 @@ where
         Some(n) => Some((n as usize, n as usize)),
         None => fixed_runs,
     };
-    let first = opts
-        .perms
+    let first = build_perms
         .iter()
         .next()
         .ok_or(ExtBuildError::Internal("no permutation to index"))?;
@@ -1041,7 +1087,7 @@ where
     // Each permutation merges the spilled default triples once (fewer after
     // the first, which drops duplicates): `done` steps to k·N as the k-th ends.
     let spilled: u64 = chunks.iter().map(|c| c.triple_count).sum();
-    let order: Vec<crate::index::IndexPermutation> = opts.perms.iter().collect();
+    let order: Vec<crate::index::IndexPermutation> = build_perms.iter().collect();
     let perm_count = order.len() as u64;
     progress::begin(
         Phase::IndexPermutations,
@@ -1187,7 +1233,7 @@ where
                 }
             };
             let q =
-                build_quad_section(&tmp, quad_runs, quad_run_len, opts.perms, codec, &tile_cfg)?;
+                build_quad_section(&tmp, quad_runs, quad_run_len, build_perms, codec, &tile_cfg)?;
             eprintln!(
                 "extbuild: quad index — {} named graph(s), {} unique quad(s), {} byte(s)",
                 q.graph_count, q.quad_count, q.len
@@ -1232,9 +1278,11 @@ where
             quad.as_ref(),
             quad_count,
             codec,
-            opts.perms,
+            build_perms,
             None,
             &[],
+            None,
+            None,
             None,
             None,
         )?);
@@ -1301,6 +1349,48 @@ where
         } else {
             (None, Vec::new())
         };
+        let (spatial_section, vector_section) = if opts.spatial_index || opts.vector_index.is_some()
+        {
+            let rete =
+                crate::Rete::open_ranged_lazy(crate::extbuild_v06::SharedImage(base.clone()))
+                    .map_err(file_err)?;
+            let _ = rete.set_memory_budget(Some(budget / 4));
+            rete.dictionary().set_cache_cap(budget / 8);
+            let run_b = (budget / 4) as usize;
+            let sp = if opts.spatial_index {
+                let s = crate::spatial_index::build_external(
+                    rete.dictionary(),
+                    rete.default_index(),
+                    &tmp.dir,
+                    run_b,
+                    codec,
+                )
+                .map_err(file_err)?;
+                note_scratch(&tmp);
+                Some(s)
+            } else {
+                None
+            };
+            let vp = match &opts.vector_index {
+                Some(vopts) => {
+                    let v = crate::vector_index::build_external(
+                        rete.dictionary(),
+                        rete.default_index(),
+                        vopts,
+                        &tmp.dir,
+                        run_b,
+                        codec,
+                    )
+                    .map_err(file_err)?;
+                    note_scratch(&tmp);
+                    Some(v)
+                }
+                None => None,
+            };
+            (sp, vp)
+        } else {
+            (None, None)
+        };
         drop(base);
         if !done(Stage::Sections) {
             let schema_file = if schema_section.is_empty() || journal.is_none() {
@@ -1326,6 +1416,8 @@ where
             &schema_section,
             pyramid.as_ref().map(|(b, l)| (b.as_slice(), *l)),
             blob_file.as_ref(),
+            spatial_section.as_ref(),
+            vector_section.as_ref(),
         )?;
         // The key slots of a sealed file ride with the image to the 0x08 writer.
         if let (Some(k), true) = (opts.seal.as_ref(), blob_file.is_some()) {
@@ -1417,6 +1509,7 @@ where
             &partial,
             &tmp.dir,
             opts.derive,
+            opts.csr,
             budget,
         )?;
         stats.pyramid_levels = pyramid.as_ref().map_or(0, |(_, l)| *l);
@@ -1487,6 +1580,14 @@ fn core_fingerprint(opts: &ExternalBuildOptions) -> std::collections::BTreeMap<S
             .as_ref()
             .map_or_else(|| "none".to_string(), crate::seal::SealKey::kid_hex),
     );
+    put("spatial-index", opts.spatial_index.to_string());
+    put("vector-index", format!("{:?}", opts.vector_index));
+    if let Some(d) = &opts.blobs_dir {
+        put("blobs-dir", d.to_string_lossy().into_owned());
+    }
+    if let Some(c) = opts.csr {
+        put("csr", format!("{c:?}"));
+    }
     put("derive-iris", format!("{:?}", opts.derive));
     put(
         "frequent-objects",
@@ -1506,8 +1607,15 @@ fn core_fingerprint(opts: &ExternalBuildOptions) -> std::collections::BTreeMap<S
         "cluster-subjects",
         format!("{:?}", crate::write_opts::cluster()),
     );
+    put("shapes", format!("{:?}", crate::write_opts::shapes()));
     put("dict-restart-interval", env_restart_interval().to_string());
     put("codec", crate::file::writer_codec().to_string());
+    if crate::write_opts::dict_codec() != crate::write_opts::DictCodec::Default {
+        put("dict-codec", crate::file::writer_dict_codec().to_string());
+    }
+    if crate::write_opts::typed_values() {
+        put("typed-values", "true".to_string());
+    }
     for var in ["RETE_QUAD_CLUSTERING", "RETE_WRITE_FORMAT"] {
         put(var, std::env::var(var).unwrap_or_default());
     }
@@ -2241,7 +2349,7 @@ impl<'a> Chunker<'a> {
     fn push(&mut self, q: RawQuad) -> Result<(), ExtBuildError> {
         let (s, p, o, g) = q;
         let o = match self.blobs.as_mut() {
-            Some(b) if b.seals() || o.len() > 64 => b.rewrite_in(&s, &o)?.unwrap_or(o),
+            Some(b) if b.seals() || o.len() > 34 => b.rewrite_in(&s, &o)?.unwrap_or(o),
             _ => o,
         };
         let s_sym = self.intern(&s, ROLE_SUBJ)?;
@@ -3382,12 +3490,12 @@ fn merge_dictionaries_with(
     let remaps = remaps.finish(n_shared)?;
 
     // chunk-encode each raw section (identical to encode_chunked_dict_section)
-    let codec = crate::file::writer_codec();
+    let dict_codec = crate::file::writer_dict_codec();
     let section_files = [
-        shared_sec.finish_chunked(tmp, "g.shared.sec", codec)?,
-        subj_sec.finish_chunked(tmp, "g.subj.sec", codec)?,
-        obj_sec.finish_chunked(tmp, "g.obj.sec", codec)?,
-        pred_sec.finish_chunked(tmp, "g.pred.sec", codec)?,
+        shared_sec.finish_chunked(tmp, "g.shared.sec", dict_codec)?,
+        subj_sec.finish_chunked(tmp, "g.subj.sec", dict_codec)?,
+        obj_sec.finish_chunked(tmp, "g.obj.sec", dict_codec)?,
+        pred_sec.finish_chunked(tmp, "g.pred.sec", dict_codec)?,
     ];
     // chunk term files are no longer needed
     for ci in 0..k {
@@ -3643,6 +3751,19 @@ impl RawSectionWriter {
         // starts at a run and takes the following runs while they start less
         // than the budget past its own start.
         let budget = crate::write_opts::dict_chunk_budget() as u64;
+        // When FSST dictionary compression is active, train one shared symbol
+        // table from evenly spaced windows of the spilled raw section body so
+        // external and in-memory builds emit identical chunks.
+        let fsst_table = if codec == crate::file::CODEC_FSST_ZSTD {
+            let mut sample_rd = ZReader::open(&self.path)?;
+            Some(crate::fsst::SymbolTable::train_from_reader(
+                self.body_len,
+                &mut sample_rd,
+            )?)
+        } else {
+            None
+        };
+
         let mut offs = OffsetReader::open(&self.restarts_path)?;
         // The chunks tile the body from offset 0, so it is read straight
         // through: `at` is where the reader stands.
@@ -3706,7 +3827,10 @@ impl RawSectionWriter {
                 let last_run_rel = (last_run_start - start) as usize;
                 prev_last = crate::dict::run_last_term(&raw, last_run_rel, raw.len());
             }
-            let comp = crate::file::compress(codec, &raw);
+            let comp = match &fsst_table {
+                Some(tbl) => tbl.encode_chunk(&raw),
+                None => crate::file::compress(codec, &raw),
+            };
             comp_out.write_all(&comp)?;
             entry.clear();
             write_uvarint(&mut entry, first_run - prev_run);
@@ -4537,6 +4661,8 @@ fn spill_image(
     schema: &[u8],
     pyramid: Option<(&[u8], u16)>,
     blob: Option<&(PathBuf, u64)>,
+    spatial: Option<&crate::spatial_index::ExtSpatialSection>,
+    vectors: Option<&crate::vector_index::ExtVectorSection>,
 ) -> Result<crate::extbuild_v06::SpillImage, ExtBuildError> {
     use crate::extbuild_v06::ImageBuilder;
     use crate::header::{
@@ -4647,8 +4773,35 @@ fn spill_image(
             len: *len,
         }
     });
+    let spatial_part = spatial.map(|sp| {
+        let mut p = sp.part.clone();
+        if p.data.len > 0 {
+            let at = b.at();
+            b.file(&sp.data_path, p.data.len, Some(kind::SPATIAL_DATA));
+            p.data.offset = at;
+        } else {
+            let _ = std::fs::remove_file(&sp.data_path);
+        }
+        p
+    });
+    let vector_part = vectors.map(|vp| {
+        let mut p = vp.part.clone();
+        if p.data.len > 0 {
+            let at = b.at();
+            b.file(&vp.data_path, p.data.len, Some(kind::VECTOR_DATA));
+            p.data.offset = at;
+        } else {
+            let _ = std::fs::remove_file(&vp.data_path);
+        }
+        p
+    });
     b.bytes(&crate::header::MAGIC);
 
+    let (image_perms, omit_spo_09) = if perms == crate::index::PermSet::POS_OSP {
+        (crate::index::PermSet::CORE, true)
+    } else {
+        (perms, false)
+    };
     let header = Header {
         version: crate::header::LEGACY_FORMAT_VERSION,
         flags: FLAG_TILE_SYNOPSIS
@@ -4671,6 +4824,11 @@ fn spill_image(
                 crate::header::FLAG_SPARQL_TERM_ORDER
             } else {
                 0
+            }
+            | if omit_spo_09 {
+                crate::header::FLAG_OMIT_SPO_09
+            } else {
+                0
             },
         metadata_offset: HEADER_LEN as u64,
         metadata_len: 0,
@@ -4680,11 +4838,11 @@ fn spill_image(
         root_dir_len: index_len,
         pyramid_meta_offset: if pyramid_len > 0 { pyramid_offset } else { 0 },
         pyramid_meta_len: pyramid_len,
-        dict_codec: codec,
+        dict_codec: crate::file::writer_dict_codec(),
         block_codec: codec,
         pyramid_levels,
         id_widths: 0,
-        perms,
+        perms: image_perms,
         quad_count,
         term_count: dict.term_count,
         content_hash: [0; 16],
@@ -4702,6 +4860,8 @@ fn spill_image(
     b.patch_head(header.to_bytes().to_vec());
     let mut image = b.finish();
     image.blob = blob_range;
+    image.spatial = spatial_part;
+    image.vectors = vector_part;
     Ok(image)
 }
 
@@ -4833,12 +4993,15 @@ fn write_v06(
     partial: &PartialFile,
     spill_dir: &Path,
     derive: Option<crate::derived::DeriveOpts>,
+    csr: Option<crate::csr_section::CsrBuildOpts>,
     memory_budget: u64,
 ) -> Result<(), ExtBuildError> {
     let src = crate::extbuild_v06::SharedImage(image.clone());
     let mut parts = crate::v06::parts::from_v05(&src).map_err(file_err)?;
     parts.blob = image.blob;
     parts.seal = image.seal.clone();
+    parts.spatial = image.spatial.clone();
+    parts.vectors = image.vectors.clone();
     parts.card = (!card.is_empty()).then(|| card.to_vec());
     parts.build = (!record.is_empty()).then(|| record.to_vec());
     {
@@ -4865,6 +5028,7 @@ fn write_v06(
             crate::v06::write::WriteOpts::default()
                 .with_spill_dir(Some(spill_dir.to_path_buf()))
                 .with_derive(derive)
+                .with_csr(csr)
                 .with_memory_budget(Some(memory_budget)),
             &mut crate::v06::write::Hooks {
                 copied: &mut |kind| {
@@ -5053,6 +5217,8 @@ mod tests {
             &[],
             None,
             None,
+            None,
+            None,
         )?);
         let partial = PartialFile::create(output)?;
         write_v06(
@@ -5064,6 +5230,7 @@ mod tests {
             &partial,
             &std::env::temp_dir(),
             Some(crate::derived::DeriveOpts::default()),
+            None,
             64 << 20,
         )
     }

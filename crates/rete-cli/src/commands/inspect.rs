@@ -185,7 +185,7 @@ pub(crate) fn stats(file: &str) -> anyhow::Result<()> {
     if !pstats.is_empty() {
         let dict = rete.dictionary();
         let mut sorted: Vec<_> = pstats.iter().collect();
-        sorted.sort_by(|a, b| b.count.cmp(&a.count));
+        sorted.sort_by_key(|b| std::cmp::Reverse(b.count));
         println!(
             "  planner stats (query_stats, {} predicates):",
             pstats.len()
@@ -488,6 +488,28 @@ pub(crate) fn verify_cmd(file: &str, section: Option<&str>) -> anyhow::Result<()
             }
             sealed_open = check.opened;
         }
+        // The `0x09` shape-columnar subject order: cross-checked against SPO
+        // when stored, or against POS when SPO is omitted (`--permutations 2`).
+        let mut shape_subjects: Option<(usize, &'static str)> = None;
+        if bad.is_empty()
+            && only.is_none_or(|k| {
+                k == rete_core::v06::kind::SHAPE_DATA || k == rete_core::v06::kind::SHAPE_LEAVES
+            })
+        {
+            let h06 = rete_core::v06::Header06::from_bytes(&head)?;
+            if h06.has(rete_core::v06::P_SHAPES) {
+                let (n, problems) = rete_core::v06::check_shapes(&reader)?;
+                let ref_order = if h06.perms().contains(rete_core::IndexPermutation::Spo) {
+                    "SPO"
+                } else {
+                    "POS"
+                };
+                shape_subjects = Some((n, ref_order));
+                for p in problems {
+                    bad.push(format!("shape ({p})"));
+                }
+            }
+        }
         if bad.is_empty() {
             let checked = if orders > 0 {
                 format!(", and the {orders} quad orders agree")
@@ -515,6 +537,12 @@ pub(crate) fn verify_cmd(file: &str, section: Option<&str>) -> anyhow::Result<()
                 format!("{checked}, and the {clusters} clustered orders hold their classes")
             } else {
                 checked
+            };
+            let checked = match shape_subjects {
+                Some((n, ref_order)) => {
+                    format!("{checked}, and the shape order ({n} subjects) agrees with {ref_order}")
+                }
+                None => checked,
             };
             // The dictionary check rebuilt every dropped chunk and compared it.
             let checked = match derived_chunks(&reader) {
@@ -785,6 +813,13 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
             (tag::QUAD, "quad"),
             (tag::LABELS, "labels"),
             (tag::TEXT, "text"),
+            (tag::TEXT2, "text2"),
+            (tag::VALUES, "values"),
+            (tag::SPATIAL, "spatial"),
+            (tag::VECTORS, "vectors"),
+            (tag::CSR, "csr"),
+            (tag::TRIPLE_TERMS, "triple-terms"),
+            (tag::SHAPES, "shapes"),
         ]
         .into_iter()
         .filter_map(|(t, n)| root.unit(t).map(|u| format!("{n} {}", u.len())))
@@ -827,8 +862,24 @@ fn print_v06_layout(reader: &LocalRangeReader, raw: bool) -> anyhow::Result<()> 
     print_clusters(&root);
     print_derived(&root, h.version);
     print_derive_report(reader, &h);
+    print_shapes(reader, &h, &root);
     print_quad_orders(&h, &root);
     Ok(())
+}
+
+/// Summary of the `0x09` shape-columnar subject order when present.
+fn print_shapes(
+    reader: &LocalRangeReader,
+    h: &rete_core::v06::Header06,
+    root: &rete_core::v06::Root06,
+) {
+    if let Ok(Some(so)) = rete_core::v06::shape::ShapeOrder::open(reader, h, root) {
+        let r = so.root();
+        println!(
+            "  shape order  : {} shape(s), {} subject(s) ({} escaped), {} triple(s), layout {}",
+            r.n_shapes, r.subjects, r.esc_subjects, r.triples, r.layout
+        );
+    }
 }
 
 /// The derived IRI families of a file (SPEC.md section 5.3), from the root alone:
@@ -1039,6 +1090,7 @@ fn codec_name(id: u8) -> String {
     match id {
         0 => "none".to_string(),
         CODEC_ZSTD => "zstd".to_string(),
+        rete_core::CODEC_FSST_ZSTD => "fsst".to_string(),
         n => format!("codec {n}"),
     }
 }
@@ -1069,7 +1121,7 @@ fn print_term_order(root: &rete_core::v06::Root06, version: u8) {
                 s.groups
                     .0
                     .iter()
-                    .map(u32::to_string)
+                    .map(u64::to_string)
                     .collect::<Vec<_>>()
                     .join(" ")
             );

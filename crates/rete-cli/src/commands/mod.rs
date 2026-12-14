@@ -4,6 +4,7 @@
 //! helpers shared across the query/export/communities commands.
 
 pub(crate) mod age;
+pub(crate) mod blob;
 pub(crate) mod build;
 pub(crate) mod build_folder;
 pub(crate) mod buildinfo;

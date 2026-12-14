@@ -306,6 +306,10 @@ every xsd:base64Binary literal of every input is sealed"
             derive_iris: true,
             blobs: None,
             seal: seal_key,
+            spatial_index: false,
+            vector_index: None,
+            blobs_dir: None,
+            csr: None,
         },
         perms,
         graphs,
@@ -434,6 +438,10 @@ every xsd:base64Binary literal of every input is sealed"
             // are sealed again, with every other base64Binary literal.
             blobs: None,
             seal: seal_key,
+            spatial_index: false,
+            vector_index: None,
+            blobs_dir: None,
+            csr: None,
         },
     )
     .map_err(|e| anyhow::anyhow!("{e}"))?;
