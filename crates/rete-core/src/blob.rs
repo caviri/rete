@@ -483,7 +483,28 @@ struct SealState {
     /// The first item of this file that failed to open.
     error: std::sync::Mutex<Option<String>>,
     literals: std::sync::Mutex<LiteralCache>,
+    ahead: std::sync::Mutex<ReadAhead>,
 }
+
+/// Read-ahead for sealed items. A scan over a sealed column reads the items of a
+/// column in the order of its subjects, which is not their order in the file, so
+/// the 64 KiB blocks of the reader below are fetched one request each. After a few
+/// reads that miss, a section small enough to hold whole (at most
+/// [`AHEAD_SECTION_MAX`]) is read in [`AHEAD_WINDOW`] pieces and kept, so a scan
+/// costs `section / window` requests and never reads a byte twice. A lookup that
+/// touches an item or two never starts it; a bigger section keeps the plain reads.
+#[derive(Default)]
+struct ReadAhead {
+    misses: u32,
+    windows: HashMap<u64, Arc<Vec<u8>>>,
+}
+
+/// Bytes of one read-ahead window.
+const AHEAD_WINDOW: u64 = 1 << 20;
+/// The largest blob section read-ahead holds (32 windows).
+const AHEAD_SECTION_MAX: u64 = 32 << 20;
+/// Direct reads before read-ahead starts.
+const AHEAD_AFTER: u32 = 8;
 
 /// The blob section of an open file.
 #[derive(Clone)]
@@ -532,6 +553,7 @@ impl BlobStore {
                 map: HashMap::new(),
                 tick: 0,
             }),
+            ahead: std::sync::Mutex::new(ReadAhead::default()),
         }));
         self
     }
@@ -662,6 +684,35 @@ impl BlobStore {
         (end <= self.len).then_some((self.offset + r.rel, r.stored_len()?))
     }
 
+    /// Read `len` bytes at absolute `off` of the blob section, through the
+    /// read-ahead windows once a scan has started.
+    fn read_item(&self, off: u64, len: u64) -> std::io::Result<Vec<u8>> {
+        let Some(state) = &self.seal else {
+            return self.reader.read_at(off, len);
+        };
+        let mut a = state.ahead.lock().unwrap_or_else(|e| e.into_inner());
+        let rel = off.saturating_sub(self.offset);
+        let w = rel / AHEAD_WINDOW;
+        let spans = (rel + len).saturating_sub(1) / AHEAD_WINDOW != w;
+        if self.len > AHEAD_SECTION_MAX || spans || len == 0 {
+            return self.reader.read_at(off, len);
+        }
+        if a.misses < AHEAD_AFTER && !a.windows.contains_key(&w) {
+            a.misses += 1;
+            return self.reader.read_at(off, len);
+        }
+        if let std::collections::hash_map::Entry::Vacant(slot) = a.windows.entry(w) {
+            let start = w * AHEAD_WINDOW;
+            let n = AHEAD_WINDOW.min(self.len.saturating_sub(start));
+            slot.insert(Arc::new(self.reader.read_at(self.offset + start, n)?));
+        }
+        let buf = &a.windows[&w];
+        let lo = (rel - w * AHEAD_WINDOW) as usize;
+        buf.get(lo..lo + len as usize)
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| std::io::Error::other("sealed item outside its read-ahead window"))
+    }
+
     /// Open a sealed item with the key of its slot: `None` without a key;
     /// `Some(Err)` when the item does not open. For a sealed literal the bytes
     /// are the padded plaintext ([`seal::literal_plaintext`]); [`Self::open_literal`]
@@ -672,7 +723,7 @@ impl BlobStore {
         let Some((off, len)) = self.sealed_range(r) else {
             return Some(Err(format!("{at}: outside the blob section")));
         };
-        let stored = match self.reader.read_at(off, len) {
+        let stored = match self.read_item(off, len) {
             Ok(b) => b,
             Err(e) => return Some(Err(format!("{at}: {e}"))),
         };
