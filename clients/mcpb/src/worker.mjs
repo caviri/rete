@@ -14,6 +14,8 @@ import { parentPort, workerData } from "node:worker_threads";
 
 import { open } from "rete-graph";
 
+import { openOptions, scrub } from "./secrets.mjs";
+
 const MAX_OPEN = 4; // graphs kept open here, each with its own block cache
 
 const counters = new BigInt64Array(workerData.counters); // [reads, bytes]
@@ -47,7 +49,7 @@ async function graphFor(key, target) {
   if (graph) {
     graphs.delete(key); // refresh LRU position
   } else {
-    graph = await open(target);
+    graph = await open(target, openOptions());
     countBatches();
   }
   graphs.set(key, graph);
@@ -96,6 +98,6 @@ parentPort.on("message", async ({ job, key, target, op = "query", query, reason,
       },
     });
   } catch (error) {
-    parentPort.postMessage({ job, ok: false, error: error?.message ?? String(error) });
+    parentPort.postMessage({ job, ok: false, error: scrub(error?.message ?? String(error)) });
   }
 });

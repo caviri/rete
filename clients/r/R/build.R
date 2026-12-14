@@ -42,6 +42,14 @@
 #'   `fn:blobSize`, `fn:blobType` and `fn:blobRef` describe the stored file.
 #'   `FALSE` or `NULL` (the default) writes no blob section. Readers before
 #'   0.8.1 refuse a file that has one.
+#' @param seal_key Seal every `xsd:base64Binary` object under this key, as
+#'   `rete build --seal-key`: 64 hex characters, or a raw vector of 32 bytes.
+#'   Each such literal, whatever its size, is encrypted into the blob section and
+#'   the graph keeps a `rete:sealed` reference. Read it back with
+#'   `rete_open(file, keys = key)`. A value that cannot be sealed (not canonical
+#'   base64, or inside a quoted triple) stops the build with an error that
+#'   counts them and names the first subject. `NULL` (the default) seals
+#'   nothing.
 #' @return A raw vector holding the file image — pass it to [rete_open()] or
 #'   write it with `writeBin()`.
 #' @examples
@@ -53,7 +61,9 @@ rete_build <- function(text, format = "nt", card = NULL,
                        pyramid = c("louvain", "types", "none"),
                        text_index = FALSE, derive_card = FALSE,
                        quoted_triple_syntax = c("rdf12", "rdf-star"),
-                       blobs = FALSE) {
+                       blobs = FALSE, seal_key = NULL) {
+  seal_key <- as_seal_keys(seal_key)
+  if (length(seal_key) > 1L) stop("`seal_key` is one key")
   pyramid <- match.arg(pyramid)
   quoted_triple_syntax <- match.arg(quoted_triple_syntax)
   card_json <- if (is.null(card)) {
@@ -73,5 +83,6 @@ rete_build <- function(text, format = "nt", card = NULL,
     stop("`blobs` must be TRUE, FALSE or a whole number of bytes, at least 1")
   }
   build_dataset(text, format, card_json, pyramid, isTRUE(text_index),
-                isTRUE(derive_card), quoted_triple_syntax, blobs_min)
+                isTRUE(derive_card), quoted_triple_syntax, blobs_min,
+                if (length(seal_key)) seal_key else "")
 }

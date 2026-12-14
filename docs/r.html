@@ -782,6 +782,28 @@ sets the minimum in bytes: <code>blobs = 1024</code>. Queries return the same li
 keeps the minimum.</p>
 <p>In-memory assembly suits tests and small graphs; for large datasets use the
 <a href="cli.html"><code>rete build</code> CLI</a>, which streams and compresses.</p>
+<h3 id="sealed-values">Sealed values</h3>
+<p><code>rete_build(text, seal_key = key)</code> is <code>rete build --seal-key</code>: <code>key</code> is 64 hex characters (or a raw vector
+of 32 bytes). Every canonical <code>xsd:base64Binary</code> object is encrypted into the blob section.
+<code>rete_open(src, keys = key)</code> reads it back; the keys belong to the graph that call returns, so two
+graphs with different keys work in one session. A key that fits no slot is an error at open, a
+sealed item that does not open makes the query that reads it fail, naming the item, and a value that
+cannot be sealed stops the build. Without the key, values come back as <code>rete:sealed</code> terms. See
+<a href="sealed.html">Sealed values</a>.</p>
+<pre><code class="language-r">img &lt;- rete_build(nt, seal_key = key)
+g &lt;- rete_open(img, keys = key)            # keys = readLines("seal.key") works too
+</code></pre>
+<h3 id="encrypted-files">Encrypted files</h3>
+<p><code>rete_open(src, identity = , passphrase = )</code> opens an <strong>age-encrypted</strong> <code>.rete.age</code> (<a href="encrypted-files.html">Encrypted
+files</a>), from a path, a URL or a raw vector. <code>identity</code> is an
+<code>AGE-SECRET-KEY-1...</code> string or a character vector of them; the text of an identity file works, as
+<code>paste(readLines("age.txt"), collapse = "\n")</code>. <code>passphrase</code> is for a file encrypted to one. They
+belong to the graph the call returns. A path or URL is read by range: only the 64 KiB chunks a query
+touches are fetched and decrypted. Without a key <code>rete_open()</code> fails and says why (no identity, a
+failed MAC, a damaged chunk, a truncation, an armored file). A sealed file inside an age file needs
+<code>identity</code> and <code>keys</code>.</p>
+<pre><code class="language-r">g &lt;- rete_open("https://host/data.rete.age", identity = "AGE-SECRET-KEY-1...")
+</code></pre>
 <h2 id="federation">Federation</h2>
 <p><code>rete_federate()</code> runs one query over several <code>.rete</code> files and merges the
 results. Sources are open graphs or anything <code>rete_open()</code> takes:</p>

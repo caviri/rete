@@ -96,6 +96,32 @@ describe the stored file (see [Stored files](https://github.com/caviri/rete/blob
 byte[] file = rete.build(nt, "nt", "", Rete.DEFAULT_BLOBS_MIN);
 ```
 
+### Sealed values and encrypted files
+
+`build(rdf, format, quotedTripleSyntax, blobsMin, sealKeyHex)` is `rete build --seal-key`: every
+canonical `xsd:base64Binary` literal is encrypted into the blob section (64 hex characters, or `null`
+for none). A value that cannot be sealed makes the build throw `ReteException`, with the count and
+the first subject. See [Sealed values](https://github.com/caviri/rete/blob/main/docs/sealed.md).
+
+`OpenOptions` carries what a graph is read with: `sealKey(hex or 32 bytes)` for sealed values,
+`identity(text)` for an age identity (an `AGE-SECRET-KEY-1...` line or the text of an identity
+file) and `passphrase(...)` for a file encrypted to one. Pass it to `Rete.load`, `openFile` or
+`openRemote`; it belongs to that `Rete`, so two graphs with different keys work in one JVM, and a
+federation reads each source with the source's own. A `.rete.age` is read by range, as a plain file:
+only the 64 KiB chunks a query touches are fetched and decrypted. Failures are `ReteException`s
+that name the problem: an age file without an identity, a wrong key (by its id), a failed MAC, a
+damaged chunk, a sealed item that does not open (by its offset). The options print without their
+secrets. `ReteSail` and `ReteEngine` take an `OpenOptions` too. See
+[Encrypted files](https://github.com/caviri/rete/blob/main/docs/encrypted-files.md).
+
+```java
+byte[] file = rete.build(nt, "nt", "", 0L, keyHex);
+OpenOptions keys = OpenOptions.none().sealKey(keyHex).identity(Files.readString(Path.of("age.txt")));
+try (Rete r = Rete.openFile(Path.of("graph.rete.age"), keys)) {
+    String json = r.query("SELECT * WHERE { ?s ?p ?o } LIMIT 5");
+}
+```
+
 Anonymous blank nodes (`[]`, reifiers, annotations) get random labels. The
 engine has no OS entropy, so it draws them from a non-cryptographic generator
 that `Rete` seeds from `SecureRandom` each time it creates an engine instance.
@@ -475,6 +501,7 @@ the wasm module (`ffi/src/lib.rs`):
 - `rete_seed_entropy(lo, hi)` — mixes 128 host bits into the engine's entropy
   source; `Rete` calls it once per instance, before anything else.
 - `rete_version()`, `rete_build(text,fmt)`, `rete_build_syntax(text,fmt,syntax)`, `rete_build_blobs(text,fmt,syntax,blobsMin)`,
+  `rete_build_sealed(…, blobsMin, key)` (a 64-character hex seal key, or none),
   `rete_info(bytes)`,
   `rete_query(bytes,query)`, `rete_query_opts(bytes,query,flags)` (flag bit 0: the
   union default graph) — each returns a pointer to a result buffer laid out
@@ -504,6 +531,11 @@ satisfies it with an HTTP `Range` GET (`openRemote`) or a positional
 difference. This is the same shape the browser client uses — one
 `XhrRangeReader` whose bottom transport is either `fetch` or `Blob.slice()`.
 
+`rete_set_crypto(frame)` gives the instance its seal keys, age identities and passphrase
+(`[n][len,key]…[n][len,identity]…[len,passphrase]`, counts and lengths `u32` LE). It is called
+once, before anything is opened; every open of the instance, whole image or ranged, uses it, and an
+age file is decrypted below the block cache.
+
 Ranged querying uses a resident handle: `rete_ranged_open(file_len) -> id`, then
 `rete_handle_query(id, query)` / `rete_handle_scan_quads(id, …)` /
 `rete_handle_scan_in_graph(id, …, g)` / `rete_handle_graphs(id)` /
@@ -515,7 +547,7 @@ alias of `rete_ranged_open`, for a host built against the older ABI.)
 
 `rete_federate(req, query, flags, max_rows_held, max_fetch_bytes, max_result_rows)`
 opens each source of the request (`[count: u32]`, then `[file_len: u64][name_len: u32][name]`
-per source) and answers `[env_len: u32][envelope]` followed by the per-source
+and that source's crypto frame per source) and answers `[env_len: u32][envelope]` followed by the per-source
 report. Its sources are read through a second import,
 `env.rete_host_read_range_source(source: i32, offset: i64, len: i32, dest: i32) -> i32`,
 which is `rete_host_read_range` for the source at that position.

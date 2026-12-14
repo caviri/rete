@@ -61,6 +61,12 @@ rete_query(rete_open(img), "SELECT ?o WHERE { <urn:a> <urn:knows> ?o }")
 writeBin(img, "demo.rete")
 ```
 
+Encryption: `rete_build(text, seal_key = key)` seals every `xsd:base64Binary` value and
+`rete_open(src, keys = key)` reads it back; `rete_open("data.rete.age", identity = ...)` or
+`passphrase = ...` opens an age-encrypted file, by range. See
+[Sealed values](https://caviri.github.io/rete/docs/sealed.html) and
+[Encrypted files](https://caviri.github.io/rete/docs/encrypted-files.html).
+
 Turtle/TriG is read as RDF 1.2 (`<<( s p o )>>` triple terms, `<< … >>`
 reifiers, `{| … |}` annotations). For a file written for RDF-star, where
 `<< s p o >>` is a quoted triple (what releases before 0.8 assumed), pass

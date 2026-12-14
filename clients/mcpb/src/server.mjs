@@ -27,6 +27,7 @@ import { CardTier, examplesOf, supportLine } from "./capabilities.mjs";
 import { GraphStore, UsageError, formatOf } from "./graphs.mjs";
 import { JobManager } from "./jobs.mjs";
 import { PartitionRuns } from "./partition.mjs";
+import { scrub, secretProblems, secretSummary } from "./secrets.mjs";
 import { registerGraphViews } from "./views.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -227,7 +228,7 @@ or where to get help.`;
 const json = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
 
 const fail = (error) => ({
-  content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+  content: [{ type: "text", text: scrub(error instanceof Error ? error.message : String(error)) }],
   isError: true,
 });
 
@@ -1549,5 +1550,7 @@ const transport = new StdioServerTransport();
 await server.connect(transport);
 console.error(
   `rete-graphs ${VERSION} ready — ${store.catalog.length} published datasets, ` +
-    `${dirs.length} granted folder(s)`,
+    `${dirs.length} granted folder(s), ${secretSummary()}`,
 );
+// Which setting is wrong, never what it holds.
+for (const problem of secretProblems()) console.error(`rete-graphs: ${problem}`);

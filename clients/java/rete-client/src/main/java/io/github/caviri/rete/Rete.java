@@ -181,6 +181,8 @@ public final class Rete implements AutoCloseable {
     private final ExportFunction versionFn;
     private final ExportFunction buildFn;
     private final ExportFunction buildBlobsFn;
+    private final ExportFunction buildSealedFn;
+    private final ExportFunction setCryptoFn;
     private final ExportFunction infoFn;
     /** The {@code flags} bit of the {@code *_opts} query exports that asks for the union default graph. */
     private static final long QUERY_UNION_DEFAULT = 1L;
@@ -236,6 +238,9 @@ public final class Rete implements AutoCloseable {
     /** The path or URL this engine was opened on; {@code null} for {@link #load()}. */
     private String sourceName;
 
+    /** What this engine reads its graph with; see {@link OpenOptions}. */
+    private OpenOptions options = OpenOptions.none();
+
     private Rete(Instance instance, RangeFetcher fetcher) {
         this.instance = instance;
         this.fetcher = fetcher;
@@ -245,6 +250,8 @@ public final class Rete implements AutoCloseable {
         this.versionFn = instance.export("rete_version");
         this.buildFn = instance.export("rete_build");
         this.buildBlobsFn = instance.export("rete_build_blobs");
+        this.buildSealedFn = instance.export("rete_build_sealed");
+        this.setCryptoFn = instance.export("rete_set_crypto");
         this.infoFn = instance.export("rete_info");
         this.queryFn = instance.export("rete_query");
         this.queryOptsFn = instance.export("rete_query_opts");
@@ -286,9 +293,22 @@ public final class Rete implements AutoCloseable {
      *     built without the engine — see the build instructions in the README)
      */
     public static Rete load() {
+        return load(OpenOptions.none());
+    }
+
+    /**
+     * {@link #load()} for images that need keys: the seal keys of sealed values,
+     * and the identity or passphrase of an age-encrypted image. They apply to
+     * every {@code byte[]} call of this instance.
+     *
+     * @throws IllegalArgumentException if a key or identity is malformed
+     */
+    public static Rete load(OpenOptions options) {
         // The module imports a host range-read function (used only when a file
         // is open); a byte[]-only engine supplies a stub that is never called.
-        return instantiate(RangeFetcher.NO_SOURCE);
+        Rete rete = instantiate(RangeFetcher.NO_SOURCE);
+        rete.applyOptions(options);
+        return rete;
     }
 
     /**
@@ -310,9 +330,22 @@ public final class Rete implements AutoCloseable {
      * @throws ReteException if the file cannot be opened or is not a {@code .rete}
      */
     public static Rete openFile(Path path) {
+        return openFile(path, OpenOptions.none());
+    }
+
+    /**
+     * {@link #openFile(Path)} with keys: seal keys for sealed values, an age
+     * identity or passphrase for a {@code .rete.age} file (read by range, so
+     * only the 64 KiB chunks a query touches are decrypted). See
+     * {@link OpenOptions}.
+     *
+     * @throws ReteException if the file cannot be opened: an age file without
+     *     the identity, a wrong key, a damaged chunk
+     */
+    public static Rete openFile(Path path, OpenOptions options) {
         FileRangeFetcher file = new FileRangeFetcher(path);
         try {
-            Rete rete = openRanged(file);
+            Rete rete = openRanged(file, options);
             rete.sourceName = path.toString();
             return rete;
         } catch (RuntimeException e) {
@@ -330,7 +363,12 @@ public final class Rete implements AutoCloseable {
      * @throws ReteException if the resource cannot be opened
      */
     public static Rete openRemote(URI url) {
-        Rete rete = openRanged(new HttpRangeFetcher(url));
+        return openRemote(url, OpenOptions.none());
+    }
+
+    /** {@link #openRemote(URI)} with keys; see {@link #openFile(Path, OpenOptions)}. */
+    public static Rete openRemote(URI url, OpenOptions options) {
+        Rete rete = openRanged(new HttpRangeFetcher(url), options);
         rete.sourceName = url.toString();
         return rete;
     }
@@ -339,10 +377,29 @@ public final class Rete implements AutoCloseable {
      * The one lazy-open path, shared by {@link #openFile} and {@link #openRemote}
      * — the transport is the only difference between them.
      */
-    private static Rete openRanged(RangeFetcher source) {
+    private static Rete openRanged(RangeFetcher source, OpenOptions options) {
         Rete rete = instantiate(source);
+        rete.applyOptions(options);
         rete.handle = readLe32(rete.readResult(rete.rangedOpenFn.apply(source.length())[0]), 0);
         return rete;
+    }
+
+    /** Hand the engine its keys, before it opens anything. */
+    private void applyOptions(OpenOptions options) {
+        if (options == null || options.isEmpty()) {
+            return;
+        }
+        byte[] frame = options.frame();
+        int ptr = writeInput(frame);
+        try {
+            readResult(setCryptoFn.apply(ptr, frame.length)[0]);
+        } catch (ReteException e) {
+            // a malformed key or identity; the message never holds the secret
+            throw new IllegalArgumentException(e.getMessage(), e);
+        } finally {
+            free.apply(ptr, frame.length);
+        }
+        this.options = options;
     }
 
     /** Instantiate the bundled wasm, supplying the host range-read import. */
@@ -578,6 +635,39 @@ public final class Rete implements AutoCloseable {
 
     /** {@link #build(String, String, String, long)} for input held as bytes. */
     public byte[] build(byte[] rdf, String format, String quotedTripleSyntax, long blobsMin) {
+        return build(rdf, format, quotedTripleSyntax, blobsMin, (String) null);
+    }
+
+    /**
+     * {@link #build(String, String, String, long)} that seals every canonical
+     * {@code xsd:base64Binary} object, whatever its size, under a seal key, as
+     * {@code rete build --seal-key} does: the bytes are encrypted into the blob
+     * section and the graph keeps a {@code rete:sealed} reference. Read the file
+     * back with {@link OpenOptions#sealKey(String)}. Readers before sealed
+     * values refuse such a file.
+     *
+     * @param sealKeyHex 64 hex characters, or {@code null} to seal nothing
+     * @throws ReteException as {@link #build(String, String, String)}, and if a
+     *     value cannot be sealed (not canonical base64, or inside a quoted
+     *     triple); the message counts them and names the first subject
+     * @throws IllegalArgumentException if the key is not 64 hex characters
+     */
+    public byte[] build(
+            String rdf, String format, String quotedTripleSyntax, long blobsMin, String sealKeyHex) {
+        return build(
+                rdf.getBytes(StandardCharsets.UTF_8),
+                format,
+                quotedTripleSyntax,
+                blobsMin,
+                sealKeyHex);
+    }
+
+    /** {@link #build(String, String, String, long, String)} for input held as bytes. */
+    public byte[] build(
+            byte[] rdf, String format, String quotedTripleSyntax, long blobsMin, String sealKeyHex) {
+        if (sealKeyHex != null && !sealKeyHex.strip().matches("[0-9a-fA-F]{64}")) {
+            throw new IllegalArgumentException("a seal key is 64 hex characters");
+        }
         if (blobsMin < 0 || blobsMin > 0xFFFF_FFFFL) {
             throw new IllegalArgumentException(
                     "blobsMin=" + blobsMin + ": a number of bytes from 1 to 4294967295, or 0 for none");
@@ -585,21 +675,26 @@ public final class Rete implements AutoCloseable {
         byte[] textBytes = rdf;
         byte[] fmtBytes = format.getBytes(StandardCharsets.UTF_8);
         byte[] synBytes = quotedTripleSyntax.getBytes(StandardCharsets.UTF_8);
+        byte[] keyBytes =
+                sealKeyHex == null ? new byte[0] : sealKeyHex.strip().getBytes(StandardCharsets.UTF_8);
         int textPtr = writeInput(textBytes);
         int fmtPtr = writeInput(fmtBytes);
         int synPtr = writeInput(synBytes);
+        int keyPtr = writeInput(keyBytes);
         try {
             long resultPtr =
-                    buildBlobsFn.apply(
+                    buildSealedFn.apply(
                             textPtr, textBytes.length,
                             fmtPtr, fmtBytes.length,
                             synPtr, synBytes.length,
-                            blobsMin)[0];
+                            blobsMin,
+                            keyPtr, keyBytes.length)[0];
             return readResult(resultPtr);
         } finally {
             free.apply(textPtr, textBytes.length);
             free.apply(fmtPtr, fmtBytes.length);
             free.apply(synPtr, synBytes.length);
+            free.apply(keyPtr, keyBytes.length);
         }
     }
 
@@ -711,6 +806,8 @@ public final class Rete implements AutoCloseable {
             writeLe64(req, source.fetcher.length());
             writeLe32(req, name.length);
             req.writeBytes(name);
+            // that source's keys: each graph of a federation is read with its own
+            req.writeBytes(source.options.frame());
         }
         Rete engine = instantiate(RangeFetcher.NO_SOURCE, fetchers);
         byte[] reqBytes = req.toByteArray();

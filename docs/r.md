@@ -204,6 +204,36 @@ keeps the minimum.
 In-memory assembly suits tests and small graphs; for large datasets use the
 [`rete build` CLI](cli.md), which streams and compresses.
 
+### Sealed values
+
+`rete_build(text, seal_key = key)` is `rete build --seal-key`: `key` is 64 hex characters (or a raw vector
+of 32 bytes). Every canonical `xsd:base64Binary` object is encrypted into the blob section.
+`rete_open(src, keys = key)` reads it back; the keys belong to the graph that call returns, so two
+graphs with different keys work in one session. A key that fits no slot is an error at open, a
+sealed item that does not open makes the query that reads it fail, naming the item, and a value that
+cannot be sealed stops the build. Without the key, values come back as `rete:sealed` terms. See
+[Sealed values](sealed.md).
+
+```r
+img <- rete_build(nt, seal_key = key)
+g <- rete_open(img, keys = key)            # keys = readLines("seal.key") works too
+```
+
+### Encrypted files
+
+`rete_open(src, identity = , passphrase = )` opens an **age-encrypted** `.rete.age` ([Encrypted
+files](encrypted-files.md)), from a path, a URL or a raw vector. `identity` is an
+`AGE-SECRET-KEY-1...` string or a character vector of them; the text of an identity file works, as
+`paste(readLines("age.txt"), collapse = "\n")`. `passphrase` is for a file encrypted to one. They
+belong to the graph the call returns. A path or URL is read by range: only the 64 KiB chunks a query
+touches are fetched and decrypted. Without a key `rete_open()` fails and says why (no identity, a
+failed MAC, a damaged chunk, a truncation, an armored file). A sealed file inside an age file needs
+`identity` and `keys`.
+
+```r
+g <- rete_open("https://host/data.rete.age", identity = "AGE-SECRET-KEY-1...")
+```
+
 ## Federation
 
 `rete_federate()` runs one query over several `.rete` files and merges the

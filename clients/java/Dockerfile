@@ -46,6 +46,13 @@ RUN mvn -B -q dependency:go-offline || true
 # Module sources.
 COPY clients/java/rete-client/src ./rete-client/src
 COPY clients/java/rete-rdf4j/src ./rete-rdf4j/src
+# The age fixtures of the Rust tests (made by the real `age`, a TEST identity),
+# which AgeTest finds by walking up from its working directory.
+COPY crates/rete-core/tests/fixtures/age/age-test.plain.bin \
+     crates/rete-core/tests/fixtures/age/age-test.x25519.rete.age \
+     crates/rete-core/tests/fixtures/age/age-test.scrypt.rete.age \
+     crates/rete-core/tests/fixtures/age/test-identity.txt \
+     ./crates/rete-core/tests/fixtures/age/
 # The freshly built engine into the resource path Rete.load() reads.
 COPY --from=wasm \
     /src/clients/java/ffi/target/wasm32-unknown-unknown/release/rete_ffi.wasm \

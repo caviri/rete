@@ -371,6 +371,27 @@ At install time you pick the **Graph folders** to expose. Leaving it empty is
 fine — the published catalogue still works, and the extension can read nothing
 on disk.
 
+### Sealed values and encrypted files
+
+Three optional settings, next to the graph folders, open what is locked:
+
+| Setting | What | Opens |
+| --- | --- | --- |
+| Seal key file | a file of seal keys, one per line (64 hex characters; `rete keygen --seal` writes one) | the sealed values of graphs built with `--seal-key` |
+| Age identity file | an age identity file (`rete keygen --age`) | `.rete.age` files |
+| Passphrase | the passphrase of a `.rete.age` made with one | the same |
+
+Every graph the extension opens, on the server and in each query worker, is opened with them. A
+`.rete.age` in a granted folder is listed and queried by its name like any other file, read by
+range; one at an https URL works too. Without a key a sealed value is a `rete:sealed` term and an
+encrypted file is refused with the reason (no identity, a wrong one, a failed MAC).
+
+Claude Desktop hands the settings to the server as environment variables (`RETE_SEAL_KEY_FILE`,
+`RETE_AGE_IDENTITY_FILE`, `RETE_AGE_PASSPHRASE`), not on its command line; by hand a variable may
+name several files, separated like `RETE_GRAPH_DIRS`. The keys appear in no tool answer and no log:
+the start-up line counts them and a bad setting is named by file and line, never by content, and
+any message is scrubbed of them before it leaves the extension.
+
 ## Build it yourself
 
 Needs Docker only (no host node):
@@ -381,7 +402,7 @@ Needs Docker only (no host node):
 ```
 
 CI runs the same suites (`test/smoke.test.mjs`, `test/jobs.test.mjs`,
-`test/chat.test.mjs`, `test/partition.test.mjs`) on every
+`test/chat.test.mjs`, `test/partition.test.mjs`, `test/encryption.test.mjs`) on every
 pull request that touches the extension, the JS client or the engine
 (`.github/workflows/mcpb-test.yml`), on Node 22 and on the Node 18 floor, and
 validates the manifest; the release job runs them again before packing.

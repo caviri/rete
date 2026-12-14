@@ -37,17 +37,90 @@ fn auto_block(len: u64) -> u64 {
     mult * DEFAULT_BLOCK
 }
 
-fn open_lazy(reader: AnyReader) -> RGraph {
-    let file_len = reader.len();
-    let counting = Arc::new(CountingReader::new(reader));
-    let cached = Arc::new(BlockCacheReader::new(
-        counting.clone(),
-        auto_block(file_len),
-    ));
-    let rete = match Rete::open_ranged_lazy(cached) {
-        Ok(rete) => rete,
+/// Seal keys (64 hex characters each) for a graph, matched by key id to the
+/// slots of the file. They belong to this graph alone.
+fn attach_keys(rete: &Rete, keys: &[String]) {
+    let parsed: Vec<rete_core::seal::SealKey> = keys
+        .iter()
+        .map(
+            |k| match rete_core::seal::SealKey::from_file_bytes(k.as_bytes()) {
+                Ok(key) => key,
+                Err(_) => fail("a seal key is 64 hex characters"),
+            },
+        )
+        .collect();
+    if parsed.is_empty() {
+        return;
+    }
+    if let Err(e) = rete.set_seal_keys(&parsed) {
+        fail(e);
+    }
+}
+
+/// The age identities of one open: `AGE-SECRET-KEY-1...` lines (the text of an
+/// identity file works too) and a passphrase (`""` for none). Used for this
+/// open alone.
+fn age_identities(identity: &[String], passphrase: &str) -> Option<rete_core::age::Identities> {
+    let mut ids = rete_core::age::Identities::new();
+    for text in identity {
+        if let Err(e) = ids.add_identity_file(text) {
+            fail(e);
+        }
+    }
+    if !passphrase.is_empty() {
+        ids.add_passphrase(passphrase.to_string());
+    }
+    (!ids.is_empty()).then_some(ids)
+}
+
+/// A sealed item that did not open is an error that names it.
+fn sealed_guard(rete: &Rete) {
+    if let Some(e) = rete.dictionary().blobs().and_then(|b| b.take_error()) {
+        fail(e);
+    }
+}
+
+/// Open lazily. An age-encrypted file is decrypted BELOW the block cache (a
+/// block is then a span of plaintext chunks); the counters see the ciphertext
+/// the disk or the network returned.
+fn open_lazy(
+    reader: AnyReader,
+    keys: &[String],
+    ids: Option<rete_core::age::Identities>,
+) -> RGraph {
+    use rete_core::age;
+    let head = match reader.read_at(0, reader.len().min(age::MAGIC.len() as u64)) {
+        Ok(head) => head,
         Err(e) => fail(e),
     };
+    let kind = age::detect(&head);
+    if kind == age::Detect::Armored {
+        fail(age::AgeError::Armored);
+    }
+    let counting = Arc::new(CountingReader::new(reader));
+    let (rete, file_len) = if kind == age::Detect::Age {
+        let plain = match age::AgeReader::open(counting.clone(), &ids.unwrap_or_default()) {
+            Ok(plain) => plain,
+            Err(e) => fail(e),
+        };
+        let file_len = plain.len();
+        let cached = Arc::new(BlockCacheReader::new(plain, auto_block(file_len)));
+        match Rete::open_ranged_lazy(cached) {
+            Ok(rete) => (rete, file_len),
+            Err(e) => fail(e),
+        }
+    } else {
+        let file_len = counting.len();
+        let cached = Arc::new(BlockCacheReader::new(
+            counting.clone(),
+            auto_block(file_len),
+        ));
+        match Rete::open_ranged_lazy(cached) {
+            Ok(rete) => (rete, file_len),
+            Err(e) => fail(e),
+        }
+    };
+    attach_keys(&rete, keys);
     RGraph {
         rete,
         reader: Some(counting),
@@ -68,31 +141,37 @@ struct RGraph {
 
 #[extendr]
 impl RGraph {
-    /// Open a local `.rete` file lazily (positional reads).
-    fn from_path(path: &str) -> Self {
+    /// Open a local `.rete` file lazily (positional reads). `keys` are seal
+    /// keys, `identity` and `passphrase` open an age-encrypted file.
+    fn from_path(path: &str, keys: Vec<String>, identity: Vec<String>, passphrase: &str) -> Self {
+        let ids = age_identities(&identity, passphrase);
         match LocalRangeReader::open(path) {
-            Ok(reader) => open_lazy(AnyReader::Local(reader)),
+            Ok(reader) => open_lazy(AnyReader::Local(reader), &keys, ids),
             Err(e) => fail(e),
         }
     }
 
     /// Open a remote `.rete` over HTTP range requests, lazily.
-    fn from_url(url: &str) -> Self {
+    fn from_url(url: &str, keys: Vec<String>, identity: Vec<String>, passphrase: &str) -> Self {
+        let ids = age_identities(&identity, passphrase);
         match HttpRangeReader::open(url) {
-            Ok(reader) => open_lazy(AnyReader::Http(reader)),
+            Ok(reader) => open_lazy(AnyReader::Http(reader), &keys, ids),
             Err(e) => fail(e),
         }
     }
 
     /// Open a `.rete` image held in memory (a raw vector from R).
-    fn from_bytes(data: Robj) -> Self {
+    fn from_bytes(data: Robj, keys: Vec<String>, identity: Vec<String>, passphrase: &str) -> Self {
         let Some(bytes) = data.as_raw_slice() else {
             fail("`source` must be a raw vector holding a complete .rete image");
         };
-        let rete = match Rete::open(bytes) {
+        // An age image is decrypted into memory, with these identities alone.
+        let ids = age_identities(&identity, passphrase);
+        let rete = match rete_core::age::with_identities(ids, || Rete::open(bytes)) {
             Ok(rete) => rete,
             Err(e) => fail(e),
         };
+        attach_keys(&rete, &keys);
         RGraph {
             rete,
             reader: None,
@@ -113,6 +192,7 @@ impl RGraph {
             Ok(out) => out,
             Err(e) => fail(e),
         };
+        sealed_guard(&self.rete);
         if self.rete.index_incomplete() {
             fail("a range fetch failed mid-query; refusing to return incomplete results — retry");
         }
@@ -126,6 +206,7 @@ impl RGraph {
             Ok(out) => out,
             Err(e) => fail(e),
         };
+        sealed_guard(&self.rete);
         if self.rete.index_incomplete() {
             fail("a range fetch failed mid-query; refusing to return incomplete results — retry");
         }
@@ -297,7 +378,8 @@ fn curated_for_derivation(
 /// `derive_card` opts into the auto-derived card profile;
 /// `quoted_triple_syntax` ("rdf-star" or "rdf12") is how Turtle/TriG
 /// `<< … >>` is read. `blobs` is the blob section's threshold in bytes
-/// (`rete build --blobs=MIN`), 0 for none. Internal — users call the
+/// (`rete build --blobs=MIN`), 0 for none. `seal_key` is `rete build
+/// --seal-key` as 64 hex characters, "" for none. Internal — users call the
 /// documented `rete_build()`.
 /// @noRd
 #[extendr]
@@ -311,7 +393,16 @@ fn build_dataset(
     derive_card: bool,
     quoted_triple_syntax: &str,
     blobs: f64,
+    seal_key: &str,
 ) -> Vec<u8> {
+    let seal = if seal_key.is_empty() {
+        None
+    } else {
+        match rete_core::seal::SealKey::from_file_bytes(seal_key.as_bytes()) {
+            Ok(k) => Some(k),
+            Err(_) => fail("a seal key is 64 hex characters"),
+        }
+    };
     let blobs: Option<usize> = if blobs == 0.0 {
         None
     } else if blobs.is_finite() && blobs >= 1.0 && blobs.fract() == 0.0 && blobs < 9.0e15 {
@@ -392,13 +483,24 @@ fn build_dataset(
                     text_index,
                     pyramid_algo: with_pyramid.then(|| pyramid_algo.to_string()),
                     blobs: blobs.map(|n| n as u64),
+                    seal: seal
+                        .as_ref()
+                        .map(|k| {
+                            vec![rete_core::seal::Slot {
+                                slot: 0,
+                                kid: k.kid_hex(),
+                            }]
+                        })
+                        .unwrap_or_default(),
                     ..Default::default()
                 },
-                inputs: vec![br::Input::from_bytes(
-                    if as_text.is_some() { "string" } else { "bytes" },
-                    format,
-                    data,
-                )],
+                inputs: vec![{
+                    let name = if as_text.is_some() { "string" } else { "bytes" };
+                    match seal.as_ref() {
+                        Some(k) => br::Input::from_bytes_sealed(name, format, data, k),
+                        None => br::Input::from_bytes(name, format, data),
+                    }
+                }],
                 statements_read: Some(read),
             },
             Some(stats),
@@ -413,11 +515,12 @@ fn build_dataset(
         with_text_index: text_index,
         algo,
         blobs,
+        seal: seal.as_ref(),
         ..rete_core::ingest::AssembleOptions::bindings()
     };
     if let Some((input, examples)) = derived_input {
         let (bytes, stats) =
-            rete_core::ingest::assemble_dataset_opts(quads, &opts, move |stats, quads| {
+            rete_core::ingest::assemble_dataset_checked(quads, &opts, move |stats, quads| {
                 let mut card = rete_core::card::derive_card(
                     quads,
                     stats.terms as u64,
@@ -431,13 +534,15 @@ fn build_dataset(
                 rete_core::ingest::DeferredMetadata::new(move |counts| {
                     card.with_final_counts(counts).to_json_bytes()
                 })
-            });
+            })
+            .unwrap_or_else(|e| fail(e));
         return finish(bytes, &stats);
     }
     let (bytes, stats) =
-        rete_core::ingest::assemble_dataset_opts(quads, &opts, move |stats, _quads| {
+        rete_core::ingest::assemble_dataset_checked(quads, &opts, move |stats, _quads| {
             card_bytes(curated, stats)
-        });
+        })
+        .unwrap_or_else(|e| fail(e));
     finish(bytes, &stats)
 }
 
@@ -498,6 +603,9 @@ fn federate_graphs(
         Ok(got) => got,
         Err(e) => fail(e),
     };
+    for p in &pointers {
+        sealed_guard(&p.rete);
+    }
     if pointers.iter().any(|p| p.rete.index_incomplete()) {
         fail("a range fetch failed mid-query; refusing to return incomplete results — retry");
     }
