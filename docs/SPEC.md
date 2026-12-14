@@ -1,6 +1,6 @@
 # Rete — a cloud-native, range-queryable RDF graph file
 
-**Status:** Format generation **2** (header byte `0x07`), written by every writer; `0x06`, the same generation one step earlier, and generation **1** (`0x05`, frozen 2026-07-14) is read, never written (§4.9). No compatibility promise before 1.0.0 · **File extension:** `.rete` · **Header magic:** `RETE`
+**Status:** Format generation **2** (header byte `0x08` written by default, `0x09` when shape-columnar subjects or Group 4 triple-term string elision is requested; `0x06`–`0x09` read by the `v06` reader), and generation **1** (`0x05`, frozen 2026-07-14) is read, never written (§4.9–§4.12). No compatibility promise before 1.0.0 · **File extension:** `.rete` · **Header magic:** `RETE`
 
 > One file. Put it on S3, GitHub, or any HTTP server that honors `Range`.
 > Give a client the URL. Run SPARQL. No database server.
@@ -112,8 +112,8 @@ and the small unit roots.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | magic `RETE` |
-| 4 | 1 | format version: `0x07` (written), or `0x06` (read, §4.10) |
-| 5 | 1 | flags: bit0 named graphs (in the quad index, §6.5); bit1 RDF-star quoted triples; bit2 the text index also covers the named graphs' literals (§6.3); bit3 quad tiles are clustered graph-major (§4.5); bit4 `0x07`: the subject-leading permutations and the quad index's SPOG are clustered by class (§6.6); bit5 `0x08`: the subject-only dictionary section has chunks with no stored body, derived from the index (§5.3); bit6 `0x08`: a blob section (kind 24) holds stored files, and reference terms point into it (§5.4); bit7 `0x08`: the root lists the features a reader must know, by name (tag 9, §5.5) |
+| 4 | 1 | format version: `0x08` (written by default), `0x09` (written when `--subject-layout shape` or `--elide-triple-term-strings` is used, §4.13), or `0x06`–`0x07` (read, §4.10–§4.11) |
+| 5 | 1 | flags: bit0 named graphs (in the quad index, §6.5); bit1 RDF-star quoted triples; bit2 the text index also covers the named graphs' literals (§6.3); bit3 quad tiles are clustered graph-major (§4.5); bit4 `0x07`: the subject-leading permutations and the quad index's SPOG are clustered by class (§6.6); bit5 `0x08`: the subject-only dictionary section has chunks with no stored body, derived from the index (§5.3); bit6 `0x08`: a blob section (kind 24) holds stored files, and reference terms point into it (§5.4); bit7 `0x08` (`F_FEATURES = 0x80`): the root lists the features a reader must know, by name (tag 9, §5.5) |
 | 6 | 2 | header length (128) |
 | 8 | 16 | content hash (§4.7) — also an ETag-like id |
 | 24 | 8 | file length (a client needs no `Content-Range` and no `HEAD`) |
@@ -123,13 +123,13 @@ and the small unit roots.
 | 48 | 8 | statement count (quads, default graph included) |
 | 56 | 8 | term count |
 | 64 | 8 | named-graph count |
-| 72 | 1 | **permutation mask**: bit *i* = permutation *i* of `SPO, POS, OSP, SOP, PSO, OPS` is stored. Explicit, never `0`; it must contain SPO+POS+OSP (`0b000111`) |
-| 73 | 1 | dictionary codec id |
+| 72 | 1 | **permutation mask**: bit *i* = permutation *i* of `SPO, POS, OSP, SOP, PSO, OPS` is stored. Explicit, never `0`; it must contain SPO+POS+OSP (`0b000111`), except on `0x09` with `P_SHAPES` (presence bit12) set, where `0b000110` (`POS + OSP`, omitting `SPO`) is also valid (§4.13) |
+| 73 | 1 | dictionary codec id: `0` raw (`CODEC_NONE`), `1` zstd (`CODEC_ZSTD`), `2` pure-Rust FSST micro-chunk codec (`CODEC_FSST_ZSTD`, §5.1) |
 | 74 | 1 | block codec id (tiles, quad tiles, label blocks, postings) |
 | 75 | 1 | internal codec id (root units, leaves, card, stats + schema) |
 | 76 | 1 | community pyramid levels (at most 255) |
-| 77 | 1 | **term-id widths**, four 2-bit fields from the low bits: subjects, objects, predicates, graphs. `0` = `u32`, `1` = `u64`, `2`–`3` reserved (a corrupt header). Every writer stamps `0` today and errors rather than truncate an id; this reader refuses any non-zero field at open |
-| 78 | 2 | presence: bit0 text index; bit1 the text index leaves some predicates out (§6.3); bit2 label index; bit3 stats + schema; bit4 community pyramid; bit5 quad index; bit6 postings text index (§6.3.1; a file has bit0 or bit6, not both) |
+| 77 | 1 | **term-id widths**, four 2-bit fields from the low bits: subjects (`1..=S+Su`), objects (`1..=S+Oo`), predicates (`1..=P`), graphs (`1..=graph_count`). `0` = `u32`, `1` = `u64`, `2`–`3` invalid (refused at open as a corrupt header). Stamped per role from exact role ceilings and read natively by the hybrid 64-bit reader (§5.6) |
+| 78 | 2 | presence (`u16`): bit0 text index; bit1 the text index leaves some predicates out (§6.3); bit2 label index; bit3 stats + schema; bit4 community pyramid; bit5 quad index; bit6 postings text index (§6.3.1; bit0 or bit6, not both); bit7 (`P_VALUES = 1 << 7`) typed physical values and value zone maps (§6.7); bit8 (`P_SPATIAL = 1 << 8`) spatial WKB + Hilbert R-tree (§6.8); bit9 (`P_VECTORS = 1 << 9`) quantized IVF vector ANN (§6.9); bit10 (`P_CSR = 1 << 10`) on-disk paged CSR adjacency (§6.10); bit11 (`P_TRIPLE_TERMS = 1 << 11`) structured triple-terms (§6.11); bit12 (`P_SHAPES = 1 << 12`) `0x09` shape-order subject section (§4.13) |
 | 80 | 4 | card offset, within the card region |
 | 84 | 4 | card length (stored, compressed) |
 | 88 | 16 | card digest: BLAKE3 of the stored card, first 16 bytes |
@@ -137,9 +137,10 @@ and the small unit roots.
 | 108 | 4 | build record length |
 | 112 | 16 | root digest: BLAKE3 of the root block, first 16 bytes |
 
-The format allows a width per position (a hybrid file, say `u64` objects over
-`u32` everything else) so readers can specialise later without another format
-change; today's reader supports `u32` only. The width byte is part of the
+The format allows an independent width per role (a hybrid file, say `u64`
+objects over `u32` subjects, predicates and graphs) so 32-bit files keep zero
+overhead (`id_widths == 0`) while roles exceeding `2^32 - 1` widen to `u64`
+without forcing smaller roles to widen (§5.6). The width byte is part of the
 hashed header fields (§4.7).
 
 Every field is untrusted. A reader checks the magic, the version, the header
@@ -186,7 +187,12 @@ order:
 | 5 | `label-leaves` | front | the label index's directory nodes (§6.4) |
 | 6 | `text-leaves` | front | the text index's token table, in leaves |
 | 8 | `text2-leaves` | front | `0x08`: the token table of the postings text index (§6.3.1), in leaves |
-| 7 | `label-root` | front | `0x07`: the label index's root node (§6.4), stored as the label index encodes it (already compressed), after every other front section; read only when a label search runs |
+| 10 | `values-leaves` | front | `0x08` (`P_VALUES`): value-page and per-predicate value-zone-map directory leaves (§6.7) |
+| 11 | `spatial-leaves` | front | `0x08` (`P_SPATIAL`): packed static R-tree upper/leaf envelope directory (§6.8) |
+| 12 | `vector-leaves` | front | `0x08` (`P_VECTORS`): coarse IVF centroid and partition directory (§6.9) |
+| 13 | `csr-leaves` | front | `0x08` (`P_CSR`): forward and reverse CSR vertex-page directory leaves (§6.10) |
+| 14 | `shape-leaves` | front | `0x09` (`P_SHAPES`): shape table and subject-map / column-frame directories (§4.13) |
+| 7 | `label-root` | front | `0x07`: the label index's root node (§6.4), stored as the label index encodes it (already compressed), after the leaf directories; read only when a label search runs |
 | 9 | `seal` | front | `0x08`: the key slots of a sealed file (§5.5), the internal codec over one JSON object |
 | 16 | `dict` | data | dictionary chunks: predicates, shared, subject-only, object-only |
 | 17 | `index` | data | permutation tiles: SPO, POS, OSP, SOP, PSO, OPS (those the mask stores) |
@@ -196,7 +202,13 @@ order:
 | 23 | `text2` | data | `0x08`: the postings blob of the postings text index (§6.3.1) |
 | 21 | `pyramid` | data | the community pyramid-meta (§7.3); optional and cold, only the overview reads it |
 | 24 | `blob` | data | `0x08`: stored files (§5.4), raw, each content once, back to back; optional and cold, read by range |
-| 25 | `seal-index` | data | `0x08` (feature `seal-literals-v1`): the blind index of sealed literals (§5.5), raw, after the blob section |
+| 25 | `values` | data | `0x08` (`P_VALUES`): 8 KiB Group 3 typed literal pages and 16 KiB per-predicate value-sorted tiles (§6.7) |
+| 26 | `spatial` | data | `0x08` (`P_SPATIAL`): 64-bit Hilbert-clustered little-endian ISO WKB geometry tiles (§6.8) |
+| 27 | `vector` | data | `0x08` (`P_VECTORS`): quantized (`SQ8` or `F32`) IVF vector partition payloads (§6.9) |
+| 28 | `csr` | data | `0x08` (`P_CSR`): node-map blocks and ~64 KiB compressed forward/reverse CSR vertex pages (§6.10) |
+| 29 | `triple-terms` | data | `0x08`+ (`P_TRIPLE_TERMS`): structured `(s_node, p_id, o_node)` Group 4 forward and reverse blocks (§6.11) |
+| 30 | `shape` | data | `0x09` (`P_SHAPES`): subject-shape map blocks, column frames and escape tiles (§4.13) |
+| 31 | `seal-index` | data | `0x08` (feature `seal-literals-v1`): the blind index of sealed literals (§5.5), raw, right after the blob section |
 | 22 | `card-annex` | data | `0x07`: the card fields too big for the hot card (§4.4), the internal codec over a JSON object; optional, cold, always the **last** section |
 
 A reader ignores a kind it does not know (`verify` still checks its digest),
@@ -205,8 +217,8 @@ that does.
 
 The **unit roots** are the first level of every two-level directory, plus the
 small fixed facts that would otherwise cost a read. Tags: `1` dictionary, `2`
-index, `3` quad index, `4` label index, `5` text index, `6` class clusters (`0x07`, only when header flag bit4 is set), `7` derived IRI families (`0x08`, only when header flag bit5 is set), `8` postings text index (`0x08`, presence bit6), `9` required features (`0x08`, only when header flag bit7 is set). All integers are
-unsigned LEB128 varints, byte strings are length-prefixed.
+index, `3` quad index, `4` label index, `5` text index, `6` class clusters (`0x07`, only when header flag bit4 is set), `7` derived IRI families (`0x08`, only when header flag bit5 is set), `8` postings text index (`0x08`, presence bit6), `9` required features (`0x08`, only when header flag bit7 is set, §5.5), `10` typed physical values (`0x08`, presence bit7, §6.7), `11` spatial R-tree index (`0x08`, presence bit8, §6.8), `12` quantized IVF vector ANN (`0x08`, presence bit9, §6.9), `13` paged CSR adjacency (`0x08`, presence bit10, §6.10), `14` structured triple-terms (`0x08`+, presence bit11, §6.11), `15` shape-columnar subjects (`0x09`, presence bit12, §4.13). All integers are
+unsigned LEB128 varints (widened to `u64` for counts, runs and leading IDs so hybrid `u64` files need no root layout change), byte strings are length-prefixed.
 
 - **Dictionary** (always four sections, in the order shared, subject-only,
   object-only, predicates): term count, then in `0x08` the five **group counts**
@@ -226,7 +238,7 @@ unsigned LEB128 varints, byte strings are length-prefixed.
   of each of the *k* + 1 runs, run 0 first (§6.6). The runs partition the
   order's tiles, in order; no leaf of the index unit root (or, for SPOG, of the
   quad unit root) spans two runs.
-- **Required features** (`0x08`, flag bit7): a sequence of length-prefixed UTF-8 names, at most 64. A reader that does not know a name refuses the file and says which (`unsupported .rete feature "name"`). The names today are `seal-v1` and `seal-literals-v1` (§5.5); the flag and the unit stand or fall together, `seal-v1` goes with a `seal` section and `seal-literals-v1` with a `seal-index` section (kind 25). Later features add names, not header bits: bit7 is the last free flag bit, spent once as a gateway.
+- **Required features** (`0x08`, flag bit7): a sequence of length-prefixed UTF-8 names, at most 64. A reader that does not know a name refuses the file and says which (`unsupported .rete feature "name"`). The names today are `seal-v1` and `seal-literals-v1` (§5.5); the flag and the unit stand or fall together, `seal-v1` goes with a `seal` section and `seal-literals-v1` with a `seal-index` section (kind 31). Later features add names, not header bits: bit7 is the last free flag bit, spent once as a gateway.
 - **Derived IRI families** (`0x08`, flag bit5): the number of families, and per family:
 the number of holes *n*, the first literal piece, then per hole its predicate
 IRI, its object-IRI prefix and the literal piece after it, then the number of
@@ -734,12 +746,21 @@ refuses the header by name rather than answer with reference terms.
 
 **Sealed values** (§5.5) add header flag bit7, the features unit (root tag 9) and
 section kind 9; **sealed literals** add the feature `seal-literals-v1` and data
-section kind 25. Kind 25 is a data kind (16 and above, so it follows the data
-region's rules), written after the blob section and before the card annex, which
-stays the last section; the section table's layout is unchanged. A reader before them (0.8.1 and earlier) refuses the header by
+section kind 31. Kind 31 is a data kind (16 and above, so it follows the data
+region's rules), written right after the blob section and before the card annex,
+which stays the last section; the section table's layout is unchanged. A reader before them (0.8.1 and earlier) refuses the header by
 name, because it does not know bit7; one that knows the flag refuses a feature
 name it does not know, by name. Every bit of the flags byte is now defined, so
 no flag can be unknown to a reader of this generation.
+
+**Optional `0x08` accelerator sections** (`P_VALUES` §6.7, `P_SPATIAL` §6.8,
+`P_VECTORS` §6.9, `P_CSR` §6.10, and non-elided `P_TRIPLE_TERMS` §6.11) keep the
+format byte at `0x08` and set no header flag bit: they announce themselves via
+`presence` bits `7..=11`, unit roots `10..=14`, front kinds `10..=13` and data
+kinds `25..=29`. An older `0x08` reader ignores unknown presence bits, root tags
+and section kinds while `rete verify` still checks every section's BLAKE3
+digest. When none of the optional sections is requested, the `0x08` output is
+byte-for-byte identical.
 
 ### 4.12 Whole-file encryption (age)
 
@@ -770,6 +791,43 @@ other field is used.
 **What stays visible:** the ciphertext length (so the plaintext length, to the
 chunk), the number and type of recipient stanzas, and which chunks a reader asks
 for. See [Encrypted files](encrypted-files.md).
+
+### 4.13 Format `0x09`: shape-columnar subjects and triple-term string elision
+
+Format byte `0x09` (footer `09 00 00 00 "RETE"`, hash domain `"rete/0x09"`, card
+`format_version: 9`) is stamped only when the file omits redundant bytes that an
+older `0x08` reader would need to answer a query:
+
+1. **Shape-columnar default-graph subject section** (`--subject-layout shape`:
+   presence `P_SHAPES = 1 << 12`, front kind `14` `shape-leaves`, data kind `30`
+   `shape`, unit root `15`). Subjects of the
+   default graph are partitioned by their characteristic predicate set (their
+   *shape*). Frequent shapes are stored as subject-ordered **column groups**
+   (one column frame per predicate in the shape); rare shapes fall into standard
+   `TripleBlock` escape tiles, and a compressed subject-to-`(shape, row)` map
+   gives `O(1)` block lookup for any bound subject `s`.
+   - **Column frame modes**: `CONST` (single repeated object ID), `RLE`
+     (run-length encoded IDs), `DELTA` (signed/unsigned varint deltas), `DICT`
+     (frame-local dictionary indices), `MULTI` (offset + flattened object-ID
+     lists for multi-valued predicates in a shape), and **`BITPACK` (`mode = 6`,
+     Frame-of-Reference bitpacking)**: `[min_val: uvarint][bit_width: u8 (1..=32)][packed little-endian bit words]`,
+     selected automatically when `ceil(n * width / 8)` beats varint delta/dict
+     encodings and decoded with bounds-checked unrolled 8-way/4-way loops.
+   - **2- and 3-permutation index deduplication**: because `ShapeOrder` serves
+     every subject-leading lookup and multi-predicate subject star
+     (`ShapeOrder::star`), `--subject-layout shape` defaults `--permutations` to
+     `3` (`SPO + POS + OSP`, dropping `SOP/PSO/OPS`) and permits
+     `--permutations 2` (`POS + OSP`, `perm_mask = 0b000110`), omitting `SPO`
+     from `INDEX_DATA` altogether. Header validation rejects `0b000110` unless
+     `version >= 0x09` and `P_SHAPES` is set. When `SPO` is omitted, all
+     subject-leading scans, `rete export`, card derivation, derived-IRI rebuilds,
+     local delta overlays, and `rete verify` (cross-checking `ShapeOrder`
+     against `POS`) route seamlessly through `ShapeOrder`.
+2. **Group 4 triple-term dictionary string elision**
+   (`--elide-triple-term-strings`, §6.11): drops Group 4 (`G_TRIPLE`) dictionary
+   chunk bodies (`clen = 0`) and reconstructs `<< s p o >>` strings recursively
+   from `TRIPLE_TERMS_DATA` (kind `29`). Because an older `0x08` reader does not
+   know `TRIPLE_TERMS_DATA`, eliding Group 4 chunk strings stamps format `0x09`.
 
 ---
 
@@ -853,6 +911,24 @@ lookups stay within one run after a binary search over restarts:
 
 Restart points are also the natural **chunk/compression boundaries**: a client
 fetches just the run(s) covering the IDs/terms a query touches.
+
+**FSST micro-chunk dictionary codec (`CODEC_FSST_ZSTD = 2`, `--dict-codec fsst`).**
+Standard zstd (`CODEC_ZSTD = 1`) loses dictionary effectiveness below ~32–64 KiB
+chunks, whereas a cold HTTP Range lookup that needs one IRI pays for an entire
+chunk. Codec `2` trains a pure-Rust **Fast Static Symbol Table** (up to 255
+1–8 byte symbols; byte `0xFF` escapes a literal byte) over each front-coded
+dictionary section (pruning unused symbols per chunk) and frames each chunk as:
+
+```
+magic "FSST" (4 B) · version 1 (u8) · flags (u8) · raw_len (u32 LE)
+· n_syms (u8) · sym_lens[n_syms] · sym_bytes · encoded_stream
+```
+
+`raw_len` is checked in `O(1)` against the section's `max_block` ceiling before
+allocation. Paired with `--dict-chunk-kib 4..16`, cold lookups fault 4–16 KiB
+micro-chunks (and `V06File::dictionary` scales its coalescing gap down from
+64 KiB to the mean chunk size so non-adjacent micro-chunks are not bridged).
+Runs identically on native targets and `wasm32-unknown-unknown`.
 
 ### 5.2 Term order (`0x05`-`0x07` bytes, `0x08` SPARQL)
 
@@ -1066,6 +1142,21 @@ back as their literals and writes them inline. The build record and the resume
 fingerprint keep the threshold, and the legacy `0x05` writer
 (`RETE_WRITE_FORMAT=5`) refuses `--blobs`.
 
+**External file ingestion (`--blobs-dir <DIR>`) and chunked streaming (`rete blob`).**
+At build time, literals with datatype `<https://w3id.org/rete/ns#file>` name a
+relative file path inside `<DIR>`. The builder canonicalizes `<DIR>` and each
+resolved target, refuses any path outside `<DIR>` (`..`, absolute paths,
+symlink escapes, non-regular files), streams the file through BLAKE3 in 256 KiB
+chunks (sniffing up to `2,885` leading bytes so two-frame MP3 headers are
+verified without false positives), deduplicates identical content by BLAKE3-128,
+copies the raw bytes into `BLOB_DATA`, and rewrites the object term to the
+standard `ns#blob` reference token — avoiding `4/3×` base64 inflation in `.nt`
+and `.ttl` sources (or seals the file into a `rete:sealed` item when
+`--seal-key` is also active). At read time, `BlobStore::read_slice` and
+`BlobStore::copy_to` (and `rete blob`) stream arbitrary byte slices out of
+local or `http(s)://` `.rete` files in 256 KiB range chunks without decoding
+base64.
+
 ### 5.5 Sealed values (`0x08`, optional)
 
 `rete build --seal-key FILE` encrypts every canonical `xsd:base64Binary` literal,
@@ -1211,7 +1302,7 @@ covers go (a bare `--seal-key FILE` keeps step 1's meaning: slot 0). The structu
   `"predicates": [["<iri>", slot], ...]` (sorted by IRI) and `"base64": slot | null`.
   The predicates are structure, visible in the file anyway; `merge` and
   `repyramid` read them to seal a rebuilt file the way the first build did.
-- **The blind index** (data kind 25, raw, after the blob section) maps a value to
+- **The blind index** (data kind 31, raw, right after the blob section) maps a value to
   its term without decrypting anything:
 
   | Offset | Size | Field |
@@ -1262,6 +1353,28 @@ When that is too much, put those triples in a separate file, encrypted whole
 (§4.12), and query it with the public one through federation. Sealing IRIs, layers
 (several complete graphs under several keys in one file) and order-preserving or
 searchable encryption are not part of this construction.
+
+### 5.6 Hybrid 64-bit term-id widths (byte 77)
+
+Header byte `77` (`id_widths`) packs four 2-bit width codes from the low bits:
+
+- bits `0..=1`: subject IDs (`1..=S + Su`)
+- bits `2..=3`: object IDs (`1..=S + Oo`)
+- bits `4..=5`: predicate IDs (`1..=P`)
+- bits `6..=7`: named-graph ordinals (`1..=graph_count`)
+
+Each 2-bit slot is `0` for `u32` (role max ID `<= 2^32 - 1`) or `1` for `u64`
+(role max ID `>= 2^32`); values `2` and `3` are rejected at open as a corrupt
+header. Computing widths from **per-role** ceilings means a graph with 3 billion
+subjects and 3 billion distinct literal objects (6 billion total terms, unified
+node space `> 2^32`) still stamps `id_widths = 0` (`u32` in every triple column)
+while `Dictionary::term_count() -> u64` and unified `u64` node-space helpers
+(`base_node_count_u64`, `term_to_node_u64`, `node_to_term_u64`) cross `2^32`
+without overflow. When any role exceeds `u32::MAX`, the writer stamps `1` in
+that role's slot and encodes 64-bit grouped delta-varint tiles
+(`id64::{TripleBlock64, Tile64, Index64}`) and widened `u64` root/leaf varints;
+when `id_widths == 0`, the `[u32; 3]` `GraphIndex` fast path runs with zero
+memory or CPU overhead.
 
 
 ---
@@ -2048,6 +2161,134 @@ subject 0.67 to 0.75 s, 5 to 7 requests unclustered, 0.90 to 0.98 s, 12 to 14
 requests clustered; the OpenCitations sample's default graph: Book (12,957
 records) 2.6 s, 5.3 MB to 1.67 s, 2.0 MB; foaf:Agent (375,709, a common class) 2.9 s
 to 4.5 s.
+
+### 6.7 Typed physical values and value zone maps (`0x08`, optional)
+
+`rete build --typed-values` sets presence bit `P_VALUES` (`1 << 7`) and adds
+unit root `10` (`VALUES`), front section `10` (`values-leaves`) and data section
+`25` (`values`), eliminating string reparsing and full-predicate dictionary scans
+for numeric, boolean and temporal literals:
+
+1. **`DatatypeTable` (`u16` datatype IDs, in unit root `10`)**: factors datatype
+   IRIs out of Group 3 literals into compact 16-bit IDs covering XSD integers,
+   decimals, floats, doubles, booleans, dates, `dateTime`s and custom types.
+2. **Direct Group 3 value pages (`8 KiB` uncompressed, in `VALUES_DATA`)**:
+   indexed by `(dict_section in {shared=0, object_only=2}, group3_local_rank)`.
+   Each entry stores `[dt_id: u16][tag: u8][payload]` (`Int64`, scaled `Dec64`
+   or big-decimal fallback, IEEE-754 `F32`/`F64`, `Bool`, epoch milliseconds +
+   timezone offset for `dateTime`/`date`, or `Opaque` fallback to `DICT_DATA`).
+   SPARQL arithmetic, comparisons, `ORDER BY`, `MIN`/`MAX` aggregates and the
+   2,048-row batched columnar scanner (`rete_core::columnar`) decode numbers and
+   dates straight from cached value pages without touching `DICT_DATA`.
+3. **Per-predicate value-sorted tiles (`16 KiB` uncompressed) and
+   `ValueZoneMap`s (in `VALUES_LEAVES`)**: for each predicate carrying typed
+   values, `(TypedVal, subject_id, object_id)` rows are sorted by SPARQL value
+   order and tiled, with `[family, min_val, max_val, row_count, data_off, clen]`
+   zone maps in `VALUES_LEAVES`. Selective SPARQL `FILTER(?v > C)` / `BETWEEN` /
+   `=` queries binary-search the zone maps and fault only overlapping value
+   tiles.
+
+### 6.8 Spatial WKB and 64-bit Hilbert R-tree (`0x08`, optional)
+
+`rete build --spatial-index` sets presence bit `P_SPATIAL` (`1 << 8`) and adds
+unit root `11` (`SPATIAL`), front section `11` (`spatial-leaves`) and data
+section `26` (`spatial`):
+
+- Every valid WKT literal (`geosparql#wktLiteral`, Points, LineStrings,
+  Polygons, Multi* and GeometryCollections) in the default graph is parsed at
+  build time into compact little-endian **ISO WKB**, assigned an exact `[min_x,
+  min_y, max_x, max_y]` `f64` bounding box, mapped by its centroid onto a
+  **64-bit Hilbert curve** (`hilbert_xy_to_index`, `2^32 × 2^32` grid), sorted
+  by `(predicate_id, hilbert_code, subject_id, object_id)`, and packed into
+  compressed ~64 KiB geometry tiles in `SPATIAL_DATA`.
+- `SPATIAL_LEAVES` holds the flat 2-level **packed static R-tree** of tile
+  bounding envelopes (`[min_x, min_y, max_x, max_y, data_off, clen, count]`),
+  while unit root `11` holds per-predicate R-tree upper bounds and tile counts.
+- GeoSPARQL `FILTER`s (`geof:sfIntersects`, `geof:sfWithin`, `geof:sfContains`,
+  `geof:distance`, including spherical Haversine antimeridian splitting across
+  `±180°`) and magic properties (`fn:spatialIntersects`, `fn:spatialWithin`,
+  `fn:spatialNear`) prune the R-tree in memory and evaluate exact geometry
+  predicates directly on the WKB payloads of overlapping tiles, fetching zero
+  unmatching WKT dictionary chunks.
+
+### 6.9 Quantized IVF vector ANN index (`0x08`, optional)
+
+`rete build --vector-index` (`--vector-predicate`, `--vector-quant sq8|f32`,
+`--vector-metric cosine|l2|dot`) sets presence bit `P_VECTORS` (`1 << 9`) and
+adds unit root `12` (`VECTORS`), front section `12` (`vector-leaves`) and data
+section `27` (`vector`):
+
+- Embedding literals (`<https://w3id.org/rete/ns#vector>` and JSON float arrays
+  on `--vector-predicate` IRIs) of dimension `D` are partitioned per predicate
+  into `K ≈ ceil(sqrt(N))` coarse **IVF** clusters via deterministic seeded
+  k-means++ / Lloyd iterations.
+- Unit root `12` records per-predicate metadata `(pred_id, dim, metric, quant,
+  total_vectors, n_partitions, leaf_off, leaf_len)`. `VECTOR_LEAVES` stores the
+  `K × D` `f32` coarse centroids and each partition's `(data_off, stored_len,
+  count)` entry. `VECTOR_DATA` stores one independently compressed block per IVF
+  partition: `(subject_id, object_id)` arrays plus either **SQ8** (`f32` min/scale
+  header + `u8` codes, `4×` smaller) or raw little-endian **`f32`** coordinates.
+- SPARQL `(?s ?score) <https://w3id.org/rete/fn#nearest> ("[...]" k)` (and
+  `<http://jena.apache.org/vec#nearest>`, optional third list element `nprobe`)
+  scores the `K` centroids in `VECTOR_LEAVES` and faults only the top `nprobe`
+  partitions from `VECTOR_DATA` via one coalesced range read.
+
+### 6.10 On-disk paged CSR adjacency section (`0x08`, optional)
+
+`rete build --csr[=both|out]` sets presence bit `P_CSR` (`1 << 10`) and adds
+unit root `13` (`CSR`), front section `13` (`csr-leaves`) and data section `28`
+(`csr`), providing a zero-parse, page-streamable binary adjacency representation
+of the default graph's node-to-node edges:
+
+- **Zero-intermediate-Vec build**: derived directly from sorted `SPO` tiles (and
+  `OSP` tiles when `reverse` is enabled, the default `both`), populating a dense
+  `NodeSet` bitset of active endpoint nodes and streaming compressed ~64 KiB
+  vertex pages straight to disk/memory sink in both in-RAM and
+  `--memory-budget-mb` external builds.
+- **Layout**:
+  - *Unit root `13`*: `[version = 1][flags (bit0 = has_reverse)][n_nodes: u32][n_edges: u64][node_map_off][node_map_len]`
+    followed by `CsrDirRoot` leaf summaries `(first_vertex, end_vertex,
+    first_data_off, LeafRef)` for `forward` (`Out`) and optional `reverse`
+    (`In`).
+  - *`CSR_LEAVES` (`13`)*: two-level leaf directory of `CsrPageEnt` records
+    `(first_vertex, vertex_count, first_edge_offset: u64, stored_len, is_raw)`.
+  - *`CSR_DATA` (`28`)*: delta-varint compressed **node-map blocks** (`dense
+    0..n_nodes -> unified file NodeId`), followed by compressed **forward vertex
+    pages** and optional **reverse vertex pages**. Each vertex page stores
+    `vertex_count` degree varints followed by per-vertex sorted delta-coded
+    dense neighbor IDs.
+- **Out-of-core & 64-bit Arrow/`icebug` streaming**: `PagedCsr` and
+  `for_each_csr_page` fault only the requested vertex-range pages (charged
+  against `QueryLimits::max_fetch_bytes`); `edges::csr_u64` (`Csr64`),
+  `rete edges --csr --index-width 64`, and Python `Graph.csr(..., index_width=64)`
+  / `Csr.to_arrow()` stream single-chunk `uint64` `(indptr, indices)` buffers
+  directly without an intermediate `Vec<u32>`.
+
+### 6.11 Structured triple-terms and `0x09` Group 4 string elision
+
+On `0x08`+ files containing Group 4 quoted triples (`<< s p o >>` /
+`<<( s p o )>>`), the writer sets presence bit `P_TRIPLE_TERMS` (`1 << 11`) and
+writes unit root `14` (`TRIPLE_TERMS`) and data section `29` (`triple-terms`):
+
+- **Forward component table**: indexed `0..N_triple_terms` across Group 4 terms
+  in the shared, subject-only and object-only dictionary sections, partitioned
+  into independently compressed 4,096-row blocks of `(s_node: u64, p_id: u32,
+  o_node: u64)` varints (plus an auxiliary string table for unasserted inner
+  terms that never appear as standalone statements in the graph, supporting
+  arbitrarily nested triple terms).
+- **Sorted reverse lookup index**: sorted `(s_node, p_id, o_node, tt_idx)` blocks
+  with per-block first-key routing in unit root `14`, answering
+  `TRIPLE(?s, ?p, ?o)` in `O(log B)` without formatting or hashing N-Triples
+  strings.
+- **Integer `Val::Id`-space SPARQL evaluation**: `SUBJECT(?t)`, `PREDICATE(?t)`,
+  `OBJECT(?t)`, `TRIPLE(?s, ?p, ?o)` and `isTRIPLE(?t)` evaluate directly on
+  `Val::Id` integers without string round-trips.
+- **`0x09` Group 4 dictionary chunk string elision (`--elide-triple-term-strings`)**:
+  drops Group 4 dictionary chunk bodies (`clen = 0` in `DICT_LEAVES`, recorded
+  in unit root `14`, bumping the header version to `0x09`) and reconstructs
+  `<< s p o >>` strings recursively from `(s_node, p_id, o_node)` whenever a
+  caller exports text or projects a triple-term string (`rete verify`
+  reconstructs and checks every elided chunk).
 
 ---
 

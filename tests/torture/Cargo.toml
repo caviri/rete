@@ -1,0 +1,25 @@
+[package]
+name = "rete-torture"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# Detached from the root Cargo workspace so `cargo test --workspace` and all
+# CI gates ignore this on-demand SQLite/TH3-style torture harness.
+[workspace]
+
+[dependencies]
+rete-core = { path = "../../crates/rete-core", features = ["parallel", "http"] }
+rete-graph = { path = "../../crates/rete-graph", features = ["parallel", "http"] }
+oxigraph = { version = "0.5", default-features = false, features = ["rdf-12"] }
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+blake3 = "1"
+sha2 = "0.10"
+md-5 = "0.10"
+sha1 = "0.10"
+rand = "0.8"
+flate2 = "1"

@@ -34,6 +34,8 @@ pub mod card_input;
 pub mod card_queries;
 #[doc(hidden)]
 pub mod chunk_cache;
+pub mod columnar;
+pub mod csr_section;
 pub mod cypher;
 #[doc(hidden)]
 pub mod derived;
@@ -53,16 +55,18 @@ mod extsort;
 pub mod federate;
 #[doc(hidden)]
 pub mod file;
+pub mod fsst;
 #[doc(hidden)]
 pub mod geo;
 pub mod geo3;
-/// GQL (ISO/IEC 39075) read queries, translated to SPARQL.
 pub mod gql;
 #[doc(hidden)]
 pub mod guard;
 #[doc(hidden)]
 pub mod header;
 pub mod hll;
+#[doc(hidden)]
+pub mod id64;
 #[doc(hidden)]
 pub mod index;
 
@@ -102,6 +106,8 @@ pub mod service;
 pub mod shacl;
 #[doc(hidden)]
 pub mod sparql;
+#[doc(hidden)]
+pub mod spatial_index;
 /// The memory available to this process and the default query budget sized
 /// from it (native targets only).
 #[cfg(not(target_arch = "wasm32"))]
@@ -119,11 +125,16 @@ mod text_index_spill;
 #[doc(hidden)]
 pub mod tiling;
 #[doc(hidden)]
+pub mod triple_terms;
+#[doc(hidden)]
 pub mod triples;
+pub mod typed_values;
 mod union_scan;
 pub mod v06;
 #[doc(hidden)]
 pub mod varint;
+#[doc(hidden)]
+pub mod vector_index;
 pub mod write_opts;
 
 /// Stable file-format, reader, and in-memory build API.
@@ -131,7 +142,8 @@ pub mod format {
     pub use crate::file::{
         append_sections, attach_build_info, content_hash_parts, plan_build_info, read_build_info,
         replace_metadata, verify, BuildInfoPlan, ByteRange, DumpPlan, FileError, LayoutSegment,
-        PyramidLayout, Rete, TermTriple, TripleProvenance, CODEC_NONE, CODEC_ZSTD, RDF_TYPE,
+        PyramidLayout, Rete, TermTriple, TripleProvenance, CODEC_FSST_ZSTD, CODEC_NONE, CODEC_ZSTD,
+        RDF_TYPE,
     };
     pub use crate::header::{
         Header, HeaderError, Section, SectionKind, CURRENT_FORMAT_VERSION, HEADER_LEN,
@@ -278,8 +290,9 @@ pub use file::{
     spill_threshold_for, split_memory_budget, verify, verify_ranged, write_dataset,
     write_dataset_v05, write_dataset_with_metadata, write_dataset_with_metadata_v05, write_file,
     write_file_v05, BuildInfoPlan, ByteRange, DumpPlan, FixedOverhead, LayoutSegment, MemoryBudget,
-    PyramidLayout, Rete, SearchView, SummaryView, TermTriple, TripleProvenance, CODEC_NONE,
-    CODEC_ZSTD, DEFAULT_EXPORT_BUDGET_MB, DEFAULT_QUERY_BUDGET_MB, DEFAULT_TILE_BUDGET, RDF_TYPE,
+    PyramidLayout, Rete, SearchView, SummaryView, TermTriple, TripleProvenance, CODEC_FSST_ZSTD,
+    CODEC_NONE, CODEC_ZSTD, DEFAULT_EXPORT_BUDGET_MB, DEFAULT_QUERY_BUDGET_MB, DEFAULT_TILE_BUDGET,
+    RDF_TYPE,
 };
 #[doc(hidden)]
 pub use gql::{eval_gql, eval_gql_with, gql_to_sparql, gql_to_sparql_with, GqlError};

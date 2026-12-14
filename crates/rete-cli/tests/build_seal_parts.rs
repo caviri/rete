@@ -628,7 +628,10 @@ fn no_plaintext_of_a_sealed_literal_reaches_the_output_or_the_spill() {
             ])
             .args(extra)
             .env("RETE_TEST_CHUNK_BYTES", "1500")
-            .env("RETE_TEST_RUN_ROWS", "20");
+            .env("RETE_TEST_RUN_ROWS", "20")
+            // spill blocks stored raw: a value written down would be found as
+            // it is, not hidden inside a zstd block
+            .env("RETE_SPILL_ZSTD_LEVEL", "0");
         match failpoint {
             Some(f) => c.env("RETE_TEST_FAILPOINT", f),
             None => c.env_remove("RETE_TEST_FAILPOINT"),

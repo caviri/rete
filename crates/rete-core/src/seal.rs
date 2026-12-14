@@ -30,7 +30,7 @@
 //! bit0 set. Their plaintext is `u32 LE token length || N-Triples token || zero
 //! padding to a multiple of 32`, the dictionary term is
 //! `"<slot>:<rel>:<padded len>:literal"^^rete:sealed`, and the **blind index**
-//! (data kind 25, [`SealIndex`]) maps the item salt of a value to its term id, so
+//! (data kind 31, [`SealIndex`]) maps the item salt of a value to its term id, so
 //! a constant in a query is found without decrypting a column.
 
 use std::collections::{BTreeMap, HashMap};
@@ -908,7 +908,7 @@ const INDEX_DIR_ENTRY: usize = 16;
 /// Entries read in one request once a binary search has narrowed to this many.
 const INDEX_WINDOW: u64 = 192;
 
-/// The blind index (`0x08` data kind 25), as a build writes it: per slot, the
+/// The blind index (`0x08` data kind 31), as a build writes it: per slot, the
 /// sorted `(item salt, object id)` of its sealed literals.
 ///
 /// ```text

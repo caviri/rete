@@ -46,6 +46,12 @@ fn walk(body: &[u8], f: &mut dyn FnMut(&[u8])) -> Option<()> {
 /// dictionary chunk once; memory is one chunk (a batch of them, for the chunks
 /// of a derived family).
 pub fn check_dictionary(input: &dyn RangeReader) -> Result<(u64, Vec<String>), FileError> {
+    let head = input.read_at(0, (super::HEADER_LEN as u64).min(input.len()))?;
+    let hdr06 = super::Header06::from_bytes(&head).ok();
+    let id_widths = hdr06.as_ref().map_or(0, |h| h.id_widths);
+    let internal_codec = hdr06
+        .as_ref()
+        .map_or(crate::file::writer_codec(), |h| h.internal_codec);
     let parts = super::parts::from_v06(input)?;
     let order = parts.order;
     let mut bad = Vec::new();
@@ -58,41 +64,80 @@ pub fn check_dictionary(input: &dyn RangeReader) -> Result<(u64, Vec<String>), F
             bad.extend(w.problems.iter().cloned());
             Some((w, VecDeque::new()))
         };
+    let mut tt_rebuilt =
+        match crate::triple_terms::VerifyReconstructor::new(&parts, input, internal_codec)? {
+            Some((vr, probs)) => {
+                bad.extend(probs);
+                Some(vr)
+            }
+            None => None,
+        };
     for (si, d) in parts.dict.iter().enumerate() {
         let name = NAMES[si];
         let mut prev: Option<Vec<u8>> = None;
         let mut counts = GroupCounts::default();
         let mut seen = 0u64;
         let mut unsorted = 0u64;
+        let ri = d.restart_interval as u64;
         for (ci, (c, off)) in d.chunks.iter().enumerate() {
+            let chunk_start = c.first_run.saturating_mul(ri);
+            let sparse_gap = if id_widths != 0 && chunk_start > seen {
+                chunk_start - seen
+            } else {
+                0
+            };
             // The terms of the chunk: its body decoded, or rebuilt.
             let mut from_index: Option<Vec<Vec<u8>>> = None;
             let mut body = Vec::new();
-            match rebuilt.as_mut() {
-                Some((w, queue)) if c.clen == 0 && si == crate::derived::SECTION => {
-                    if queue.front().is_none_or(|q| q.0 < ci) {
-                        queue.clear();
-                        queue.extend(w.batch()?);
-                    }
-                    match queue.pop_front() {
-                        Some((n, Some(t))) if n == ci => from_index = Some(t),
-                        _ => {
-                            bad.push(format!(
-                                "{name} chunk {ci}: its terms do not rebuild from the index"
-                            ));
-                            continue;
-                        }
+            if c.clen == 0
+                && tt_rebuilt
+                    .as_ref()
+                    .is_some_and(|vr| vr.is_chunk_elided(si, ci))
+            {
+                match tt_rebuilt
+                    .as_mut()
+                    .and_then(|vr| vr.reconstruct_chunk(si, ci))
+                {
+                    Some(t) => from_index = Some(t),
+                    None => {
+                        bad.push(format!(
+                            "{name} chunk {ci}: its triple terms do not rebuild from triple-terms"
+                        ));
+                        continue;
                     }
                 }
-                _ => {
-                    let stored = input.read_at(*off, c.clen)?;
-                    body = match crate::file::decompress(parts.dict_codec, &stored) {
-                        Ok(b) => b,
-                        Err(_) => {
-                            bad.push(format!("{name} chunk {ci}: does not decompress"));
-                            continue;
+            } else {
+                match rebuilt.as_mut() {
+                    Some((w, queue)) if c.clen == 0 && si == crate::derived::SECTION => {
+                        if queue.front().is_none_or(|q| q.0 < ci) {
+                            queue.clear();
+                            queue.extend(w.batch()?);
                         }
-                    };
+                        match queue.pop_front() {
+                            Some((n, Some(t))) if n == ci => {
+                                if let Some(vr) = tt_rebuilt.as_mut() {
+                                    vr.record_derived_chunk(ci, t.clone());
+                                }
+                                from_index = Some(t);
+                            }
+                            _ => {
+                                bad.push(format!(
+                                    "{name} chunk {ci}: its terms do not rebuild from the index"
+                                ));
+                                continue;
+                            }
+                        }
+                    }
+                    _ => {
+                        let stored = input.read_at(*off, c.clen)?;
+                        body = match crate::file::decompress(parts.dict_codec, &stored) {
+                            Ok(b) => b,
+                            Err(_) => {
+                                bad.push(format!("{name} chunk {ci}: does not decompress"));
+                                continue;
+                            }
+                        };
+                    }
                 }
             }
             let mut first: Option<Vec<u8>> = None;
@@ -101,6 +146,10 @@ pub fn check_dictionary(input: &dyn RangeReader) -> Result<(u64, Vec<String>), F
             let before = last.clone();
             let mut visit = |t: &[u8]| {
                 if first.is_none() {
+                    if sparse_gap > 0 {
+                        counts.0[crate::term_order::group(t) as usize] += sparse_gap;
+                        seen += sparse_gap;
+                    }
                     first = Some(t.to_vec());
                 }
                 if have_last && order.cmp(&last, t) != Ordering::Less {
@@ -151,7 +200,7 @@ pub fn check_dictionary(input: &dyn RangeReader) -> Result<(u64, Vec<String>), F
                 }
             ));
         }
-        if seen != d.term_count as u64 {
+        if seen != d.term_count {
             bad.push(format!(
                 "{name}: the root says {} term(s), the chunks hold {seen}",
                 d.term_count

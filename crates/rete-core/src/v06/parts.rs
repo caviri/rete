@@ -13,7 +13,7 @@ use crate::term_order::{GroupCounts, TermOrder};
 #[derive(Debug, Clone, Default)]
 pub struct DictPart {
     /// Terms in the section.
-    pub term_count: u32,
+    pub term_count: u64,
     /// Restart interval.
     pub restart_interval: u32,
     /// Chunks, each with the absolute input offset of its stored bytes.
@@ -64,12 +64,24 @@ pub struct LabelPart {
     pub nodes: Option<ByteRange>,
 }
 
+/// An unmaterialized `0x05` compressed token table, streamed straight into
+/// `0x06` directory leaves by [`super::write`] without holding every token in RAM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RawTokenTable {
+    /// Byte range of the compressed token-table frame in the input reader.
+    pub range: ByteRange,
+    /// Block codec of the frame (`CODEC_NONE` or `CODEC_ZSTD`).
+    pub codec: u8,
+}
+
 /// The text index.
 #[derive(Debug, Clone, Default)]
 pub struct TextPart {
-    /// The scope block (empty: default scope).
+    /// The scope block (empty: default scope). Empty while `raw_table` is
+    /// `Some` (the tail of the compressed table carries it).
     pub scope: Vec<u8>,
-    /// Tokens, posting offsets relative to the postings blob.
+    /// Tokens, posting offsets relative to the postings blob (`empty` while
+    /// `raw_table` is `Some`).
     pub tokens: Vec<TokenEnt>,
     /// Input range of the postings blob.
     pub postings: ByteRange,
@@ -77,6 +89,82 @@ pub struct TextPart {
     pub partial: bool,
     /// The index covers the named graphs.
     pub named: bool,
+    /// Unmaterialized `0x05` token table to stream into leaf blocks during
+    /// assembly.
+    pub raw_table: Option<RawTokenTable>,
+}
+
+impl TextPart {
+    /// Materialize `tokens` and `scope` in memory if this part still points at
+    /// an unmaterialized `0x05` [`RawTokenTable`]. Assembly streams `raw_table`
+    /// directly and does not call this.
+    pub fn materialize_tokens(&mut self, r: &dyn RangeReader) -> Result<(), FileError> {
+        let Some(raw) = self.raw_table.take() else {
+            return Ok(());
+        };
+        let mut prefix = Vec::with_capacity(10 + raw.range.len as usize);
+        crate::varint::write_uvarint(&mut prefix, raw.range.len);
+        prefix.extend_from_slice(&read(r, raw.range)?);
+        let (tokens, scope, scope_raw, _) =
+            crate::text_index::parse_token_table_raw(&prefix, raw.codec)?;
+        self.scope = scope_raw;
+        self.tokens = tokens
+            .into_iter()
+            .map(|(t, off, len)| TokenEnt {
+                token: t.into_bytes(),
+                off,
+                len,
+            })
+            .collect();
+        self.partial = scope.restricts_predicates();
+        self.named = scope.covers_named_graphs();
+        Ok(())
+    }
+}
+
+/// The `0x09` shape-columnar subject order.
+#[derive(Debug, Clone, Default)]
+pub struct ShapePart {
+    /// Encoded `ShapeRoot` unit (`tag::SHAPES`).
+    pub unit: Vec<u8>,
+    /// Compressed `SHAPE_LEAVES` section bytes.
+    pub leaves: Vec<u8>,
+    /// Largest uncompressed block in `leaves`.
+    pub leaves_max: u64,
+    /// Input range of `SHAPE_DATA`.
+    pub data: ByteRange,
+    /// Largest uncompressed block in `data`.
+    pub data_max: u64,
+}
+
+/// The spatial WKB + Hilbert R-tree index (`0x08`).
+#[derive(Debug, Clone, Default)]
+pub struct SpatialPart {
+    /// Uncompressed `tag::SPATIAL` unit-root payload.
+    pub root: Vec<u8>,
+    /// Stored bytes of `kind::SPATIAL_LEAVES` (compressed leaf blocks).
+    pub leaves: Vec<u8>,
+    /// Largest uncompressed leaf block in `leaves`.
+    pub leaf_max_raw: u64,
+    /// Input range of `kind::SPATIAL_DATA` (compressed WKB tile blocks).
+    pub data: ByteRange,
+    /// Largest uncompressed tile block in `data`.
+    pub data_max_raw: u64,
+}
+
+/// The quantized IVF vector ANN index (`0x08`).
+#[derive(Debug, Clone, Default)]
+pub struct VectorPart {
+    /// Uncompressed `tag::VECTORS` unit-root payload.
+    pub root: Vec<u8>,
+    /// Stored bytes of `kind::VECTOR_LEAVES` (compressed centroid/partition directory).
+    pub leaves: Vec<u8>,
+    /// Largest uncompressed block in `leaves`.
+    pub leaf_max_raw: u64,
+    /// Input range of `kind::VECTOR_DATA` (partition blobs).
+    pub data: ByteRange,
+    /// Largest uncompressed partition block in `data`.
+    pub data_max_raw: u64,
 }
 
 /// Everything a `0x06` file is assembled from.
@@ -140,6 +228,28 @@ pub struct Parts {
     /// Derived IRI families of the subject-only dictionary section (`0x08`):
     /// their chunks have no stored body (`clen` 0 in `dict[1]`).
     pub derived: Vec<crate::derived::Family>,
+    /// Typed physical literal pages and value zone maps (`0x08`, `P_VALUES`).
+    pub values: Option<crate::typed_values::ValuesPart>,
+    /// The spatial WKB + Hilbert R-tree index (`0x08`).
+    pub spatial: Option<SpatialPart>,
+    /// The quantized IVF vector ANN index (`0x08`).
+    pub vectors: Option<VectorPart>,
+    /// The paged CSR adjacency section ([`crate::csr_section`], `0x08`), when present.
+    pub csr: Option<crate::csr_section::CsrPart>,
+    /// Transient `--csr` build request carried from an in-RAM `0x05` assembly image.
+    pub csr_build: Option<crate::csr_section::CsrBuildOpts>,
+    /// Structured `(SubjectId, PredicateId, ObjectId)` triple-terms unit root
+    /// (`tag::TRIPLE_TERMS = 14`), when present.
+    pub triple_terms_root: Option<Vec<u8>>,
+    /// Input range of `kind::TRIPLE_TERMS_DATA` (`29`), when present.
+    pub triple_terms_data: Option<ByteRange>,
+    /// Largest uncompressed block of `TRIPLE_TERMS_DATA`.
+    pub triple_terms_max_block: u64,
+    /// The `0x09` shape-columnar subject order, when present.
+    pub shape: Option<ShapePart>,
+    /// Transient `0x05` staging flag: derive `ShapeOrder` from `SPO`, then
+    /// omit `SPO` from the stored `0x09` index (`perm_mask = POS + OSP`).
+    pub omit_spo: bool,
 }
 
 fn read(r: &dyn RangeReader, range: ByteRange) -> Result<Vec<u8>, FileError> {
@@ -285,6 +395,8 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
         named: h.has_quads(),
         quoted: h.flags & crate::header::FLAG_HAS_QUOTED_TRIPLES != 0,
         order: h.term_order(),
+        omit_spo: (h.flags & crate::header::FLAG_SPARQL_TERM_ORDER != 0)
+            && (h.flags & crate::header::FLAG_OMIT_SPO_09 != 0),
         ..Default::default()
     };
     if h.metadata_len > 0 {
@@ -317,6 +429,22 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
                 len: s.length,
             },
         )?);
+    }
+    if let Some(s) = h.spatial_index_section() {
+        p.spatial = Some(decode_v05_spatial_carrier(r, s.offset, s.length)?);
+    }
+    if let Some(s) = h.vector_index_section() {
+        p.vectors = Some(decode_v05_vector_carrier(r, s.offset, s.length)?);
+    }
+    if let Some(s) = h.section(crate::header::CSR_OPT_05) {
+        let marker = read(
+            r,
+            ByteRange {
+                offset: s.offset,
+                len: s.length,
+            },
+        )?;
+        p.csr_build = crate::csr_section::CsrBuildOpts::from_marker_bytes(&marker);
     }
     if h.build_info_len > 0 {
         p.build = Some(read(
@@ -354,7 +482,7 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
             .map(|e| {
                 (
                     ChunkEnt {
-                        first_run: e.first_run,
+                        first_run: e.first_run as u64,
                         key: e.key,
                         clen: e.end - e.start,
                     },
@@ -364,7 +492,7 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
             .collect();
         let (max_raw, groups) = rekey(r, h.dict_codec, &mut chunks, p.order)?;
         p.dict[si] = DictPart {
-            term_count: meta.term_count,
+            term_count: meta.term_count as u64,
             restart_interval: meta.restart_interval,
             chunks,
             max_raw,
@@ -413,10 +541,10 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
             };
             tiles.push((
                 TileEnt {
-                    min_a: e.min_a,
-                    max_a: e.max_a,
+                    min_a: e.min_a as u64,
+                    max_a: e.max_a as u64,
                     clen: range.len,
-                    syn,
+                    syn: (syn.0 as u64, syn.1 as u64, syn.2 as u64, syn.3 as u64),
                 },
                 range.offset,
             ));
@@ -441,32 +569,33 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
     if let Some(s) = h.label_index_section() {
         p.labels = Some(label_part(r, s.offset, s.length, h.block_codec)?);
     }
-    // Text index.
+    // Text index: locate the compressed token-table frame and postings blob
+    // from the leading varint without reading or decompressing the token table.
     let (toff, tlen) = h.text_index_payload();
     if tlen > 0 {
         let probe = r.read_at(toff, 10.min(tlen))?;
         let (ttl, n) = crate::varint::read_uvarint(&probe)
             .ok_or(FileError::Container("truncated text-index len"))?;
-        let prefix_len = (n as u64 + ttl).min(tlen);
-        let prefix = r.read_at(toff, prefix_len)?;
-        let (tokens, scope, scope_raw, pstart) =
-            crate::text_index::parse_token_table_raw(&prefix, h.block_codec)?;
+        let pstart = (n as u64)
+            .checked_add(ttl)
+            .filter(|&end| end <= tlen)
+            .ok_or(FileError::Container("text-index token table overruns"))?;
         let part = TextPart {
-            scope: scope_raw,
-            tokens: tokens
-                .into_iter()
-                .map(|(t, off, len)| TokenEnt {
-                    token: t.into_bytes(),
-                    off,
-                    len,
-                })
-                .collect(),
+            scope: Vec::new(),
+            tokens: Vec::new(),
             postings: ByteRange {
-                offset: toff + pstart as u64,
-                len: tlen - pstart as u64,
+                offset: toff + pstart,
+                len: tlen - pstart,
             },
-            partial: scope.restricts_predicates(),
-            named: scope.covers_named_graphs(),
+            partial: h.text_index_partial,
+            named: h.text_index_covers_named_graphs(),
+            raw_table: Some(RawTokenTable {
+                range: ByteRange {
+                    offset: toff + n as u64,
+                    len: ttl,
+                },
+                codec: h.block_codec,
+            }),
         };
         if h.text_index_v2 {
             p.text2 = Some(part);
@@ -673,6 +802,7 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
             postings: range(kind::TEXT_DATA)?.unwrap_or(ByteRange { offset: 0, len: 0 }),
             partial: h.has(P_TEXT_PARTIAL),
             named: h.flags & F_TEXT_NAMED != 0,
+            raw_table: None,
         });
     }
     // Postings text index.
@@ -693,6 +823,7 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
             scope: t.scope,
             tokens,
             postings: range(kind::TEXT2_DATA)?.unwrap_or(ByteRange { offset: 0, len: 0 }),
+            raw_table: None,
         });
     }
     p.pyramid = range(kind::PYRAMID)?;
@@ -706,5 +837,183 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
             section_bound(&root, kind::SEAL),
         )?);
     }
+    if let Some(unit) = root.unit(tag::VALUES) {
+        p.values = Some(crate::typed_values::ValuesPart {
+            unit_root: unit.to_vec(),
+            leaves_bytes: whole(kind::VALUES_LEAVES)?,
+            leaves_max_raw: max_block(kind::VALUES_LEAVES),
+            data_range: range(kind::VALUES_DATA)?.unwrap_or_default(),
+            data_max_raw: max_block(kind::VALUES_DATA),
+        });
+    }
+    if let Some(unit) = root.unit(tag::SPATIAL) {
+        p.spatial = Some(SpatialPart {
+            root: unit.to_vec(),
+            leaves: whole(kind::SPATIAL_LEAVES)?,
+            leaf_max_raw: max_block(kind::SPATIAL_LEAVES),
+            data: range(kind::SPATIAL_DATA)?.unwrap_or_default(),
+            data_max_raw: max_block(kind::SPATIAL_DATA),
+        });
+    }
+    if let Some(unit) = root.unit(tag::VECTORS) {
+        p.vectors = Some(VectorPart {
+            root: unit.to_vec(),
+            leaves: whole(kind::VECTOR_LEAVES)?,
+            leaf_max_raw: max_block(kind::VECTOR_LEAVES),
+            data: range(kind::VECTOR_DATA)?.unwrap_or_default(),
+            data_max_raw: max_block(kind::VECTOR_DATA),
+        });
+    }
+    if let Some(unit) = root.unit(tag::CSR) {
+        let c = crate::csr_section::decode_csr_root(unit)?;
+        let cleaves = whole(kind::CSR_LEAVES)?;
+        let cbase = range(kind::CSR_DATA)?.map_or(0, |a| a.offset);
+        let decode_pages =
+            |d: &crate::csr_section::CsrDirRoot| -> Result<Vec<crate::csr_section::CsrPageEnt>, FileError> {
+                let mut pages = Vec::with_capacity(d.n_pages);
+                for lm in &d.leaves {
+                    pages.extend(crate::csr_section::decode_csr_leaf(
+                        &leaf(&cleaves, kind::CSR_LEAVES, &lm.leaf)?,
+                        lm.leaf.n,
+                    )?);
+                }
+                Ok(pages)
+            };
+        let forward_pages = decode_pages(&c.forward)?;
+        let reverse = match &c.reverse {
+            Some(rev) => Some((
+                decode_pages(rev)?,
+                ByteRange {
+                    offset: cbase + rev.data_off,
+                    len: rev.data_len,
+                },
+            )),
+            None => None,
+        };
+        p.csr = Some(crate::csr_section::CsrPart {
+            n_nodes: c.n_nodes,
+            n_edges: c.n_edges,
+            node_map: ByteRange {
+                offset: cbase + c.node_map_off,
+                len: c.node_map_len,
+            },
+            forward_pages,
+            forward_data: ByteRange {
+                offset: cbase + c.forward.data_off,
+                len: c.forward.data_len,
+            },
+            reverse,
+            max_raw: max_block(kind::CSR_DATA),
+        });
+    }
+    p.triple_terms_root = root.unit(tag::TRIPLE_TERMS).map(<[u8]>::to_vec);
+    p.triple_terms_data = range(kind::TRIPLE_TERMS_DATA)?;
+    p.triple_terms_max_block = max_block(kind::TRIPLE_TERMS_DATA);
+    if let Some(unit) = root.unit(tag::SHAPES) {
+        p.shape = Some(ShapePart {
+            unit: unit.to_vec(),
+            leaves: whole(kind::SHAPE_LEAVES)?,
+            leaves_max: max_block(kind::SHAPE_LEAVES),
+            data: range(kind::SHAPE_DATA)?.unwrap_or(ByteRange { offset: 0, len: 0 }),
+            data_max: max_block(kind::SHAPE_DATA),
+        });
+    }
     Ok(p)
+}
+
+/// Encode `[u32 root_len][root][u32 leaves_len][leaves][u64 leaf_max_raw][u64 data_max_raw][data]`
+/// for carrying a `0x08` multimodal section across a transient `0x05` image.
+pub(crate) fn encode_v05_carrier(
+    root: &[u8],
+    leaves: &[u8],
+    leaf_max_raw: u64,
+    data_max_raw: u64,
+    data: &[u8],
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(24 + root.len() + leaves.len() + data.len());
+    out.extend_from_slice(&(root.len() as u32).to_le_bytes());
+    out.extend_from_slice(root);
+    out.extend_from_slice(&(leaves.len() as u32).to_le_bytes());
+    out.extend_from_slice(leaves);
+    out.extend_from_slice(&leaf_max_raw.to_le_bytes());
+    out.extend_from_slice(&data_max_raw.to_le_bytes());
+    out.extend_from_slice(data);
+    out
+}
+
+type DecodedCarrier = (Vec<u8>, Vec<u8>, u64, ByteRange, u64);
+
+fn decode_v05_carrier(
+    r: &dyn RangeReader,
+    offset: u64,
+    length: u64,
+) -> Result<DecodedCarrier, FileError> {
+    if length < 24 {
+        return Err(FileError::Container("truncated multimodal 0x05 carrier"));
+    }
+    let rl_bytes = r.read_at(offset, 4)?;
+    let root_len = u32::from_le_bytes(rl_bytes.try_into().unwrap()) as u64;
+    let after_root = 4u64
+        .checked_add(root_len)
+        .filter(|&x| x + 20 <= length)
+        .ok_or(FileError::Container("multimodal carrier root overruns"))?;
+    let root = read(
+        r,
+        ByteRange {
+            offset: offset + 4,
+            len: root_len,
+        },
+    )?;
+    let ll_bytes = r.read_at(offset + after_root, 4)?;
+    let leaves_len = u32::from_le_bytes(ll_bytes.try_into().unwrap()) as u64;
+    let after_leaves = (after_root + 4)
+        .checked_add(leaves_len)
+        .filter(|&x| x + 16 <= length)
+        .ok_or(FileError::Container("multimodal carrier leaves overrun"))?;
+    let leaves = read(
+        r,
+        ByteRange {
+            offset: offset + after_root + 4,
+            len: leaves_len,
+        },
+    )?;
+    let max_bytes = r.read_at(offset + after_leaves, 16)?;
+    let leaf_max_raw = u64::from_le_bytes(max_bytes[0..8].try_into().unwrap());
+    let data_max_raw = u64::from_le_bytes(max_bytes[8..16].try_into().unwrap());
+    let data_off = after_leaves + 16;
+    let data = ByteRange {
+        offset: offset + data_off,
+        len: length - data_off,
+    };
+    Ok((root, leaves, leaf_max_raw, data, data_max_raw))
+}
+
+fn decode_v05_spatial_carrier(
+    r: &dyn RangeReader,
+    offset: u64,
+    length: u64,
+) -> Result<SpatialPart, FileError> {
+    let (root, leaves, leaf_max_raw, data, data_max_raw) = decode_v05_carrier(r, offset, length)?;
+    Ok(SpatialPart {
+        root,
+        leaves,
+        leaf_max_raw,
+        data,
+        data_max_raw,
+    })
+}
+
+fn decode_v05_vector_carrier(
+    r: &dyn RangeReader,
+    offset: u64,
+    length: u64,
+) -> Result<VectorPart, FileError> {
+    let (root, leaves, leaf_max_raw, data, data_max_raw) = decode_v05_carrier(r, offset, length)?;
+    Ok(VectorPart {
+        root,
+        leaves,
+        leaf_max_raw,
+        data,
+        data_max_raw,
+    })
 }

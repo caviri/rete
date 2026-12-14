@@ -63,6 +63,7 @@ __all__ = [
     "EdgeSet",
     "EdgeChunks",
     "Csr",
+    "CsrArrow",
     "QueryEdges",
     "NO_NODE",
 ]
@@ -899,23 +900,36 @@ class Graph:
         direction: str = "out",
         simple: bool = False,
         ids: str = "dense",
+        index_width: int = 32,
         limits: Optional[Mapping[str, float]] = None,
     ) -> "Csr":
         """The graph as a CSR: ``indptr`` (``n + 1`` offsets, 64-bit) and
-        ``indices``, built from the file's sorted index without a comparison
-        sort when it gives the rows in order (all predicates, or one). Several
-        predicates, a union or a file without the permutation fall back to a
-        linear counting sort; ``csr.rows_in_index_order`` says which happened.
+        ``indices``, built from the file's ``CSR_DATA`` section (when present)
+        or sorted index without a comparison sort when it gives the rows in
+        order (all predicates, or one). Several predicates, a union or a file
+        without the permutation fall back to a linear counting sort;
+        ``csr.rows_in_index_order`` says which happened.
 
         ``direction="out"``: a row per source, its targets in ``indices``;
         ``"in"``: a row per target. ``csr.transpose()`` gives the other from
         memory. ``simple=True`` sorts each row and drops repeats (parallel edges
-        under different predicates, or one triple in several graphs). Arguments
-        otherwise as :meth:`edges`.
+        under different predicates, or one triple in several graphs).
+        ``index_width=32`` (default) emits 32-bit ``uint32`` ``indices``;
+        ``index_width=64`` emits 64-bit ``uint64`` ``indices`` directly from
+        the engine without a 32-bit intermediate copy, so :meth:`Csr.to_arrow`
+        yields single-chunk ``pyarrow.uint64()`` ``indptr`` & ``indices`` arrays
+        ready for zero-copy ``icebug`` ``GraphR`` / GraphBLAS ingestion.
+        Arguments otherwise as :meth:`edges`.
         """
         kw = _edge_kwargs(predicate, graph, union_default_graph, limits)
         before = self._fetch_mark()
-        handle = self._g.csr_raw(dense=_dense(ids), direction=direction, simple=simple, **kw)
+        handle = self._g.csr_raw(
+            dense=_dense(ids),
+            direction=direction,
+            simple=simple,
+            index_width=index_width,
+            **kw,
+        )
         return Csr(self, handle, ids, self._fetch_since(before))
 
     def query_edges(
@@ -1161,18 +1175,32 @@ class EdgeChunks(_Arrays):
                 yield _array(src), _array(dst)
 
 
+class CsrArrow(NamedTuple):
+    """Zero-copy single-chunk ``pyarrow`` arrays for a :class:`Csr`.
+
+    With ``index_width=64``, both ``indptr`` and ``indices`` are single-chunk
+    ``pyarrow.UInt64Array`` instances ready for direct zero-copy ``icebug``
+    ``GraphR`` / ``Graph.fromCSR(n, directed, indices, indptr)`` ingestion.
+    """
+
+    indptr: Any
+    indices: Any
+
+
 class Csr(_Arrays):
     """A graph in compressed sparse row form (see :meth:`Graph.csr`): the
     neighbours of node ``i`` are ``indices[indptr[i]:indptr[i + 1]]``.
-    ``indptr`` is 64-bit (more than 2**32 edges are possible), ``indices`` 32-bit."""
+    ``indptr`` is 64-bit (more than 2**32 edges are possible), ``indices`` is
+    32-bit by default or 64-bit when ``index_width=64``."""
 
     def __init__(self, g, handle, ids, fetched):
         self._g = g
         self._h = handle
         self.ids = ids
         self.fetched = fetched
+        self.index_width = handle.index_width
         self.indptr = _array(handle.indptr(), 8)
-        self.indices = _array(handle.indices())
+        self.indices = _array(handle.indices(), 8 if self.index_width == 64 else 4)
         self.nodes = _array(handle.nodes())
         self.node_count = handle.node_count
         self.direction = handle.direction
@@ -1183,6 +1211,31 @@ class Csr(_Arrays):
         """The same graph with its rows the other way round (``"out"`` <->
         ``"in"``), from memory: the file is not read again."""
         return Csr(self._g, self._h.transpose(), self.ids, {"bytes": 0, "requests": 0})
+
+    def to_arrow(self) -> CsrArrow:
+        """Zero-copy single-chunk ``pyarrow`` arrays ``(indptr, indices)`` as a
+        :class:`CsrArrow` named tuple (needs ``pyarrow``).
+
+        ``indptr`` is a single-chunk ``pyarrow.UInt64Array``; ``indices`` is a
+        single-chunk ``pyarrow.UInt64Array`` when ``index_width=64`` (ready for
+        zero-copy ``icebug`` ``GraphR`` construction) or ``pyarrow.UInt32Array``
+        when ``index_width=32``.
+        """
+        import pyarrow as pa
+
+        idx_type = pa.uint64() if self.index_width == 64 else pa.uint32()
+        if sys.byteorder != "little":  # pragma: no cover - big-endian hosts
+            return CsrArrow(
+                indptr=pa.array(self.indptr, type=pa.uint64()),
+                indices=pa.array(self.indices, type=idx_type),
+            )
+        indptr = pa.Array.from_buffers(
+            pa.uint64(), len(self.indptr), [None, pa.py_buffer(self.indptr)]
+        )
+        indices = pa.Array.from_buffers(
+            idx_type, len(self.indices), [None, pa.py_buffer(self.indices)]
+        )
+        return CsrArrow(indptr=indptr, indices=indices)
 
     def __len__(self) -> int:
         return len(self.indices)

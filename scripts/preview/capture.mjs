@@ -372,7 +372,7 @@ async function openDataset(page, group) {
   await page.waitForFunction(
     (count) => window.PlaygroundEditor
       && document.getElementById("run")
-      && document.querySelectorAll("#examples [data-example]").length === count,
+      && document.querySelectorAll('#examples article:not([data-family="Card"]) [data-example]').length === count,
     group.rendered,
     { timeout: OPEN_TIMEOUT },
   );

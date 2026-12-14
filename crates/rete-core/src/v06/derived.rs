@@ -35,6 +35,12 @@ type Group = (usize, usize, Vec<(usize, usize)>);
 const BATCH_CHUNKS: usize = 256;
 /// Tiles read per batch from one column.
 const READ_TILES: usize = 16;
+/// Tiles read per batch during a `POS` subject-window scan.
+const POS_READ_TILES: usize = 64;
+/// Maximum object dictionary chunks read and decompressed in one sub-batch.
+const MAX_OBJ_CHUNK_BATCH: usize = 512;
+/// Default subject-ID window size when scanning `POS` (`16M` subjects = 64 MiB).
+const DEFAULT_POS_WINDOW: u32 = 16_777_216;
 
 fn bad(w: &'static str) -> FileError {
     FileError::Container(w)
@@ -82,13 +88,14 @@ fn walk(body: &[u8], f: &mut dyn FnMut(usize, &[u8])) -> Option<()> {
 }
 
 /// How many terms chunk `ci` of a section holds.
-pub(crate) fn chunk_terms(chunks: &[(ChunkEnt, u64)], ci: usize, ri: usize, tc: u32) -> usize {
+pub(crate) fn chunk_terms(chunks: &[(ChunkEnt, u64)], ci: usize, ri: usize, tc: u64) -> usize {
+    let ri = ri as u64;
     let first = chunks[ci].0.first_run.saturating_mul(ri);
     let end = match chunks.get(ci + 1) {
-        Some(n) => n.0.first_run.saturating_mul(ri).min(tc as usize),
-        None => tc as usize,
+        Some(n) => n.0.first_run.saturating_mul(ri).min(tc),
+        None => tc,
     };
-    end.saturating_sub(first)
+    end.saturating_sub(first) as usize
 }
 
 /// Where the rows of one input predicate are read from.
@@ -96,8 +103,26 @@ pub(crate) fn chunk_terms(chunks: &[(ChunkEnt, u64)], ci: usize, ri: usize, tc: 
 enum Order {
     /// `(p, s, o)`.
     Pso,
+    /// `(p, o, s)`.
+    Pos,
     /// `(s, p, o)`, unclustered.
     Spo,
+}
+
+fn obj_chunk_batch(memory_budget: Option<u64>) -> usize {
+    match memory_budget {
+        Some(b) => ((b / 8) / 65_536).clamp(16, MAX_OBJ_CHUNK_BATCH as u64) as usize,
+        None => MAX_OBJ_CHUNK_BATCH,
+    }
+}
+
+fn pos_window_cap(memory_budget: Option<u64>, n_inputs: usize) -> u32 {
+    match memory_budget {
+        Some(b) => {
+            ((b / 8) / (4 * n_inputs.max(1) as u64)).clamp(65_536, DEFAULT_POS_WINDOW as u64) as u32
+        }
+        None => DEFAULT_POS_WINDOW,
+    }
 }
 
 /// A forward-only cursor over the `(subject, object)` rows of one predicate, in
@@ -109,15 +134,24 @@ struct Column {
     tiles: Vec<usize>,
     next: usize,
     queue: VecDeque<(u32, u32)>,
+    /// Windowed subject lookup state when reading from `POS` (which is sorted by
+    /// `(p, o, s)` rather than `(p, s, o)`).
+    max_s: u32,
+    pos_cap: u32,
+    win_lo: u32,
+    win_hi: u32,
+    pos_slots: Vec<u32>,
+    pos_dup: Vec<u64>,
 }
 
 impl Column {
-    fn new(order: Order, pred: u32, tiles: &[(TileEnt, u64)]) -> Self {
+    fn new(order: Order, pred: u32, tiles: &[(TileEnt, u64)], max_s: u32, pos_cap: u32) -> Self {
+        let pred64 = pred as u64;
         let tiles = tiles
             .iter()
             .enumerate()
             .filter(|(_, (t, _))| match order {
-                Order::Pso => t.min_a <= pred && pred <= t.max_a,
+                Order::Pso | Order::Pos => t.min_a <= pred64 && pred64 <= t.max_a,
                 Order::Spo => true,
             })
             .map(|(i, _)| i)
@@ -128,15 +162,76 @@ impl Column {
             tiles,
             next: 0,
             queue: VecDeque::new(),
+            max_s,
+            pos_cap,
+            win_lo: 1,
+            win_hi: 0,
+            pos_slots: Vec::new(),
+            pos_dup: Vec::new(),
         }
     }
 
     /// Can the tile be skipped because every subject in it is below `lo`?
     fn below(&self, t: &TileEnt, lo: u32) -> bool {
+        let lo = lo as u64;
         match self.order {
             Order::Pso => t.syn.1 != 0 && t.syn.1 < lo,
+            Order::Pos => t.syn.3 != 0 && t.syn.3 < lo,
             Order::Spo => t.max_a < lo,
         }
+    }
+
+    fn fill_pos_window(
+        &mut self,
+        input: &dyn RangeReader,
+        codec: u8,
+        tiles: &[(TileEnt, u64)],
+        from: u32,
+    ) -> Result<(), FileError> {
+        let win_lo = from;
+        let win_hi = from
+            .saturating_add(self.pos_cap.saturating_sub(1))
+            .min(self.max_s)
+            .max(from);
+        let wlen = (win_hi - win_lo + 1) as usize;
+        self.win_lo = win_lo;
+        self.win_hi = win_hi;
+        self.pos_slots.clear();
+        self.pos_slots.resize(wlen, 0);
+        self.pos_dup.clear();
+        self.pos_dup.resize(wlen.div_ceil(64), 0);
+
+        let matching: Vec<usize> = self
+            .tiles
+            .iter()
+            .copied()
+            .filter(|&ti| {
+                let t = &tiles[ti].0;
+                // In POS, syn = (min_o, max_o, min_s, max_s).
+                !(t.syn.2 > win_hi as u64 || (t.syn.3 != 0 && t.syn.3 < win_lo as u64))
+            })
+            .collect();
+        for batch in matching.chunks(POS_READ_TILES) {
+            let ranges: Vec<(u64, u64)> = batch
+                .iter()
+                .map(|&i| (tiles[i].1, tiles[i].0.clen))
+                .collect();
+            let blobs = input.read_many(&ranges)?;
+            let decoded = par_map(&blobs, |b| decode_tile(codec, b));
+            for rows in decoded {
+                for (p, o, s) in rows? {
+                    if p == self.pred && o != 0 && s >= win_lo && s <= win_hi {
+                        let idx = (s - win_lo) as usize;
+                        if self.pos_slots[idx] == 0 {
+                            self.pos_slots[idx] = o;
+                        } else if self.pos_slots[idx] != o {
+                            self.pos_dup[idx >> 6] |= 1u64 << (idx & 63);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The rows with a subject in `lo..=hi`, ascending; the cursor moves on to
@@ -149,6 +244,31 @@ impl Column {
         lo: u32,
         hi: u32,
     ) -> Result<Vec<(u32, u32)>, FileError> {
+        if self.order == Order::Pos {
+            let mut out = Vec::new();
+            let mut cur = lo;
+            while cur <= hi {
+                if cur < self.win_lo || cur > self.win_hi {
+                    self.fill_pos_window(input, codec, tiles, cur)?;
+                }
+                let seg_hi = hi.min(self.win_hi);
+                for s in cur..=seg_hi {
+                    let idx = (s - self.win_lo) as usize;
+                    let o = self.pos_slots[idx];
+                    if o != 0 {
+                        out.push((s, o));
+                        if (self.pos_dup[idx >> 6] >> (idx & 63)) & 1 != 0 {
+                            out.push((s, o));
+                        }
+                    }
+                }
+                let Some(next_cur) = seg_hi.checked_add(1) else {
+                    break;
+                };
+                cur = next_cur;
+            }
+            return Ok(out);
+        }
         while self.queue.front().is_some_and(|r| r.0 < lo) {
             self.queue.pop_front();
         }
@@ -174,6 +294,7 @@ impl Column {
                 for (a, b, c) in rows? {
                     let (p, s, o) = match self.order {
                         Order::Pso => (a, b, c),
+                        Order::Pos => (a, c, b),
                         Order::Spo => (b, a, c),
                     };
                     if p == self.pred && s >= lo {
@@ -211,72 +332,90 @@ fn predicate_terms(parts: &Parts, input: &dyn RangeReader) -> Result<Vec<Vec<u8>
     Ok(out)
 }
 
-/// The text of the objects `ids` (sorted, distinct), read in dictionary order;
-/// `None` where an id is out of range or a chunk is unreadable.
+/// The text of the objects `ids` (sorted, distinct), read in dictionary order
+/// in bounded chunk batches; `None` where an id is out of range or a chunk is
+/// unreadable.
 fn object_texts(
     d: &Parts,
     input: &dyn RangeReader,
     ids: &[u32],
+    memory_budget: Option<u64>,
 ) -> Result<Vec<Option<Vec<u8>>>, FileError> {
     // (section, chunk) -> the wanted `(position in ids, index in chunk)`.
     let mut groups: Vec<Group> = Vec::new();
     for (pos, &id) in ids.iter().enumerate() {
-        let (si, local) = if id <= d.dict[0].term_count {
-            (0usize, id)
+        let id64 = id as u64;
+        let (si, local) = if id64 <= d.dict[0].term_count {
+            (0usize, id64)
         } else {
-            (2usize, id - d.dict[0].term_count)
+            (2usize, id64 - d.dict[0].term_count)
         };
         let sec = &d.dict[si];
         if local == 0 || local > sec.term_count || sec.restart_interval == 0 {
             continue;
         }
-        let ri = sec.restart_interval as usize;
+        let ri = sec.restart_interval as u64;
         let ci = sec
             .chunks
-            .partition_point(|c| c.0.first_run * ri < local as usize)
+            .partition_point(|c| c.0.first_run.saturating_mul(ri) < local)
             .saturating_sub(1);
-        let Some(c) = sec.chunks.get(ci) else {
+        let Some(c) = sec.chunks.get(ci).filter(|c| c.0.clen > 0) else {
             continue;
         };
-        let idx = (local as usize - 1).saturating_sub(c.0.first_run * ri);
+        let idx = (local - 1).saturating_sub(c.0.first_run.saturating_mul(ri)) as usize;
         match groups.last_mut() {
             Some(g) if g.0 == si && g.1 == ci => g.2.push((pos, idx)),
             _ => groups.push((si, ci, vec![(pos, idx)])),
         }
     }
-    let ranges: Vec<(u64, u64)> = groups
-        .iter()
-        .map(|g| {
-            let (c, off) = &d.dict[g.0].chunks[g.1];
-            (*off, c.clen)
-        })
-        .collect();
-    let blobs = input.read_many(&ranges)?;
-    let picked = par_map(&blobs.iter().zip(&groups).collect::<Vec<_>>(), |(b, g)| {
-        let body = crate::file::decompress(d.dict_codec, b).ok()?;
-        let mut want = g.2.iter().peekable();
-        let mut got: Vec<(usize, Vec<u8>)> = Vec::with_capacity(g.2.len());
-        walk(&body, &mut |i, t| {
-            while let Some(&&(pos, idx)) = want.peek() {
-                if idx == i {
-                    got.push((pos, t.to_vec()));
-                    want.next();
-                } else if idx < i {
-                    want.next();
-                } else {
-                    break;
-                }
-            }
-        })?;
-        Some(got)
-    });
     let mut out: Vec<Option<Vec<u8>>> = vec![None; ids.len()];
-    for got in picked.into_iter().flatten() {
-        for (pos, t) in got {
-            out[pos] = Some(t);
+    let batch_cap = obj_chunk_batch(memory_budget);
+    for slice in groups.chunks(batch_cap) {
+        let ranges: Vec<(u64, u64)> = slice
+            .iter()
+            .map(|g| {
+                let (c, off) = &d.dict[g.0].chunks[g.1];
+                (*off, c.clen)
+            })
+            .collect();
+        let blobs = input.read_many(&ranges)?;
+        let picked = par_map(&blobs.iter().zip(slice).collect::<Vec<_>>(), |(b, g)| {
+            let body = crate::file::decompress(d.dict_codec, b).ok()?;
+            let mut want = g.2.iter().peekable();
+            let mut got: Vec<(usize, Vec<u8>)> = Vec::with_capacity(g.2.len());
+            walk(&body, &mut |i, t| {
+                while let Some(&&(pos, idx)) = want.peek() {
+                    if idx == i {
+                        got.push((pos, t.to_vec()));
+                        want.next();
+                    } else if idx < i {
+                        want.next();
+                    } else {
+                        break;
+                    }
+                }
+            })?;
+            Some(got)
+        });
+        for got in picked.into_iter().flatten() {
+            for (pos, t) in got {
+                out[pos] = Some(t);
+            }
         }
     }
     Ok(out)
+}
+
+/// Where `Deriver` reads `(subject, object)` rows from.
+enum DeriverSource<'a> {
+    Tiles {
+        cols: Vec<Column>,
+        tiles: &'a [(TileEnt, u64)],
+    },
+    Shapes {
+        so: Box<super::shape::ShapeOrder<'a>>,
+        preds: Vec<u32>,
+    },
 }
 
 /// Rebuilds the terms of the subject-only chunks of one family.
@@ -284,9 +423,9 @@ pub(crate) struct Deriver<'a> {
     parts: &'a Parts,
     input: &'a dyn RangeReader,
     fam: &'a Family,
-    cols: Vec<Column>,
-    tiles: &'a [(TileEnt, u64)],
+    source: DeriverSource<'a>,
     shared: u32,
+    memory_budget: Option<u64>,
 }
 
 impl<'a> Deriver<'a> {
@@ -296,6 +435,15 @@ impl<'a> Deriver<'a> {
         parts: &'a Parts,
         input: &'a dyn RangeReader,
         fam: &'a Family,
+    ) -> Result<Result<Self, String>, FileError> {
+        Self::with_budget(parts, input, fam, None)
+    }
+
+    pub(crate) fn with_budget(
+        parts: &'a Parts,
+        input: &'a dyn RangeReader,
+        fam: &'a Family,
+        memory_budget: Option<u64>,
     ) -> Result<Result<Self, String>, FileError> {
         let terms = predicate_terms(parts, input)?;
         let mut preds = Vec::new();
@@ -307,35 +455,70 @@ impl<'a> Deriver<'a> {
             }
         }
         let pso = IndexPermutation::Pso.section_index();
+        let pos = IndexPermutation::Pos.section_index();
         let spo = IndexPermutation::Spo.section_index();
         let find = |si: usize| parts.index.iter().find(|p| p.si == si);
-        let (order, perm) = match (find(pso), find(spo)) {
-            (Some(p), _) => (Order::Pso, p),
-            (None, Some(p)) if !parts.cluster.iter().any(|c| c.si == spo) => (Order::Spo, p),
-            _ => {
-                return Ok(Err(
-                    "the file has neither PSO nor an unclustered SPO to read the inputs from"
+        let shared = u32::try_from(parts.dict[0].term_count).unwrap_or(u32::MAX);
+        let max_s = shared
+            .saturating_add(u32::try_from(parts.dict[SECTION].term_count).unwrap_or(u32::MAX));
+        let pos_cap = pos_window_cap(memory_budget, preds.len());
+        let source =
+            match (find(pso), find(pos), find(spo)) {
+                (Some(p), _, _) => DeriverSource::Tiles {
+                    cols: preds
+                        .iter()
+                        .map(|&pr| Column::new(Order::Pso, pr, &p.tiles, max_s, pos_cap))
+                        .collect(),
+                    tiles: &p.tiles,
+                },
+                _ if parts.shape.is_some() => {
+                    let (h, root) = super::open::read_front(input)?;
+                    match super::shape::ShapeOrder::open(input, &h, &root)? {
+                        Some(so) => DeriverSource::Shapes {
+                            so: Box::new(so),
+                            preds,
+                        },
+                        None => {
+                            return Ok(Err(
+                                "the file claims a shape order, but none opened".to_string()
+                            ))
+                        }
+                    }
+                }
+                (None, Some(p), _) => DeriverSource::Tiles {
+                    cols: preds
+                        .iter()
+                        .map(|&pr| Column::new(Order::Pos, pr, &p.tiles, max_s, pos_cap))
+                        .collect(),
+                    tiles: &p.tiles,
+                },
+                (None, None, Some(p)) if !parts.cluster.iter().any(|c| c.si == spo) => {
+                    DeriverSource::Tiles {
+                        cols: preds
+                            .iter()
+                            .map(|&pr| Column::new(Order::Spo, pr, &p.tiles, max_s, pos_cap))
+                            .collect(),
+                        tiles: &p.tiles,
+                    }
+                }
+                _ => return Ok(Err(
+                    "the file has neither PSO, POS nor an unclustered SPO to read the inputs from"
                         .to_string(),
-                ))
-            }
-        };
-        let cols = preds
-            .iter()
-            .map(|&p| Column::new(order, p, &perm.tiles))
-            .collect();
+                )),
+            };
         Ok(Ok(Deriver {
             parts,
             input,
             fam,
-            cols,
-            tiles: &perm.tiles,
-            shared: parts.dict[0].term_count,
+            source,
+            shared,
+            memory_budget,
         }))
     }
 
     /// The text of the objects `ids` (sorted, distinct).
     fn objects(&self, ids: &[u32]) -> Result<Vec<Option<Vec<u8>>>, FileError> {
-        object_texts(self.parts, self.input, ids)
+        object_texts(self.parts, self.input, ids, self.memory_budget)
     }
 
     /// Rebuild the terms of subject-only chunks `cis` (ascending): per chunk the
@@ -349,7 +532,7 @@ impl<'a> Deriver<'a> {
         let spans: Vec<(u32, usize)> = cis
             .iter()
             .map(|&ci| {
-                let first = sec.chunks[ci].0.first_run.saturating_mul(ri);
+                let first = sec.chunks[ci].0.first_run.saturating_mul(ri as u64);
                 (
                     self.shared.saturating_add(first as u32 + 1),
                     chunk_terms(&sec.chunks, ci, ri, sec.term_count),
@@ -362,8 +545,23 @@ impl<'a> Deriver<'a> {
         let hi = last.saturating_add(cnt.saturating_sub(1) as u32);
         let codec = self.parts.block_codec;
         let mut rows = Vec::with_capacity(n);
-        for c in self.cols.iter_mut() {
-            rows.push(c.rows(self.input, codec, self.tiles, lo, hi)?);
+        match &mut self.source {
+            DeriverSource::Tiles { cols, tiles } => {
+                for c in cols.iter_mut() {
+                    rows.push(c.rows(self.input, codec, tiles, lo, hi)?);
+                }
+            }
+            DeriverSource::Shapes { so, preds } => {
+                for &pred in preds.iter() {
+                    let mut col = Vec::new();
+                    for s in lo..=hi {
+                        for o in so.objects(s, pred)? {
+                            col.push((s, o));
+                        }
+                    }
+                    rows.push(col);
+                }
+            }
         }
         // Per chunk, the object ids of each term (or the chunk fails).
         let mut ids: Vec<Option<Vec<u32>>> = Vec::with_capacity(cis.len());
@@ -427,7 +625,18 @@ impl<'a> Deriver<'a> {
 /// Does the assembler have derivation work for `parts`? Only a file whose
 /// subject-only dictionary is stored, and not derived yet.
 pub(crate) fn needed(parts: &Parts) -> bool {
-    parts.derived.is_empty() && parts.dict[SECTION].chunks.iter().any(|(c, _)| c.clen > 0)
+    let fits_u32 = parts.dict[0]
+        .term_count
+        .saturating_add(parts.dict[1].term_count)
+        <= u32::MAX as u64
+        && parts.dict[0]
+            .term_count
+            .saturating_add(parts.dict[2].term_count)
+            <= u32::MAX as u64
+        && parts.dict[3].term_count <= u32::MAX as u64;
+    fits_u32
+        && parts.derived.is_empty()
+        && parts.dict[SECTION].chunks.iter().any(|(c, _)| c.clen > 0)
 }
 
 // ---------------------------------------------------------------------------
@@ -561,7 +770,7 @@ fn section_terms(
     }
     let chunk_of = |local: usize| {
         sec.chunks
-            .partition_point(|c| c.0.first_run * ri < local)
+            .partition_point(|c| c.0.first_run.saturating_mul(ri as u64) < local as u64)
             .saturating_sub(1)
     };
     let (c0, c1) = (chunk_of(first), chunk_of(first + n - 1));
@@ -581,7 +790,7 @@ fn section_terms(
             None => return Ok(None),
         }
     }
-    let base = sec.chunks[c0].0.first_run * ri;
+    let base = (sec.chunks[c0].0.first_run * ri as u64) as usize;
     let at = first - 1 - base;
     Ok(all.get(at..at + n).map(<[Vec<u8>]>::to_vec))
 }
@@ -605,8 +814,9 @@ fn sample_rows(
             .iter()
             .enumerate()
             .filter(|(_, (t, _))| match order {
-                Order::Spo => t.min_a <= hi && t.max_a >= lo,
-                Order::Pso => t.syn.0 <= hi && t.syn.1 >= lo,
+                Order::Spo => t.min_a <= hi as u64 && t.max_a >= lo as u64,
+                Order::Pso => t.syn.0 <= hi as u64 && t.syn.1 >= lo as u64,
+                Order::Pos => t.syn.2 <= hi as u64 && t.syn.3 >= lo as u64,
             })
             .map(|(i, _)| i)
             .collect();
@@ -636,6 +846,7 @@ fn sample_rows(
                     let (s, p, o) = match order {
                         Order::Spo => (a, b, c),
                         Order::Pso => (b, a, c),
+                        Order::Pos => (c, a, b),
                     };
                     if (lo..=hi).contains(&s) {
                         out[w].push((s, p, o));
@@ -752,6 +963,7 @@ fn discover(
     parts: &Parts,
     input: &dyn RangeReader,
     opts: &DeriveOpts,
+    memory_budget: Option<u64>,
     file: u64,
     notes: &mut Notes,
 ) -> Result<Vec<Candidate>, FileError> {
@@ -766,22 +978,27 @@ fn discover(
         return Ok(Vec::new());
     }
     let pso = IndexPermutation::Pso.section_index();
+    let pos = IndexPermutation::Pos.section_index();
     let spo = IndexPermutation::Spo.section_index();
     let find = |si: usize| parts.index.iter().find(|p| p.si == si);
-    let (order, perm) = match (find(pso), find(spo)) {
-        (Some(p), _) => (Order::Pso, p),
-        (None, Some(p)) if !parts.cluster.iter().any(|c| c.si == spo) => (Order::Spo, p),
+    // Sampling looks up 64 small subject windows across all predicates: SPO
+    // (clustered or unclustered, since every tile carries its `[min_s, max_s]`
+    // in `[min_a, max_a]`) and POS both answer it when PSO is absent.
+    let (order, perm) = match (find(pso), find(spo), find(pos)) {
+        (Some(p), _, _) => (Order::Pso, p),
+        (None, Some(p), _) => (Order::Spo, p),
+        (None, None, Some(p)) => (Order::Pos, p),
         _ => {
             notes.sampled = true;
             notes.reject(
                 None,
-                "the file has neither PSO nor an unclustered SPO to read the rows from".into(),
+                "the file has no PSO, SPO or POS permutation to read the rows from".into(),
             );
             return Ok(Vec::new());
         }
     };
     let n = sec.term_count as usize;
-    let shared = parts.dict[0].term_count;
+    let shared = parts.dict[0].term_count as u32;
     // The windows: a golden-ratio sequence over the section's ids.
     let k = WINDOW_TERMS.min(n);
     let mut starts: Vec<usize> = Vec::new();
@@ -821,7 +1038,7 @@ fn discover(
     }
     objs.sort_unstable();
     objs.dedup();
-    let texts = object_texts(parts, input, &objs)?;
+    let texts = object_texts(parts, input, &objs, memory_budget)?;
     let text_of = |o: u32| -> Option<&str> {
         let i = objs.binary_search(&o).ok()?;
         std::str::from_utf8(texts[i].as_deref()?).ok()
@@ -914,12 +1131,13 @@ pub(crate) fn detect_and_derive(
     parts: &Parts,
     input: &dyn RangeReader,
     opts: &DeriveOpts,
+    memory_budget: Option<u64>,
 ) -> Result<Option<Parts>, FileError> {
     let file = input.len();
     let need = opts.threshold(file);
     let mut notes = Notes::default();
     let t0 = Clock::start();
-    let cands = discover(parts, input, opts, file, &mut notes)?;
+    let cands = discover(parts, input, opts, memory_budget, file, &mut notes)?;
     if notes.sampled {
         eprintln!(
             "derive-iris: sampled {} subjects in {} windows in {}, {} candidate(s)",
@@ -931,7 +1149,7 @@ pub(crate) fn detect_and_derive(
     }
     let t1 = Clock::start();
     let section: u64 = parts.dict[SECTION].chunks.iter().map(|c| c.0.clen).sum();
-    let mut out = parts.clone();
+    let mut out: Option<Parts> = None;
     let mut claimed = vec![false; parts.dict[SECTION].chunks.len()];
     let mut fams: Vec<Family> = Vec::new();
     for c in &cands {
@@ -940,7 +1158,7 @@ pub(crate) fn detect_and_derive(
             ..c.fam.clone()
         };
         let template = fam.spec();
-        let mut d = match Deriver::new(parts, input, &fam)? {
+        let mut d = match Deriver::with_budget(parts, input, &fam, memory_budget)? {
             Ok(d) => d,
             Err(why) => {
                 notes.reject(Some(&template), why);
@@ -949,7 +1167,9 @@ pub(crate) fn detect_and_derive(
         };
         let sec = &parts.dict[SECTION];
         let ri = sec.restart_interval as usize;
-        let todo: Vec<usize> = (0..sec.chunks.len()).filter(|&ci| !claimed[ci]).collect();
+        let todo: Vec<usize> = (0..sec.chunks.len())
+            .filter(|&ci| !claimed[ci] && sec.chunks[ci].0.clen > 0)
+            .collect();
         let mut won: Vec<usize> = Vec::new();
         for batch in todo.chunks(BATCH_CHUNKS) {
             let derived = d.terms(batch)?;
@@ -972,6 +1192,7 @@ pub(crate) fn detect_and_derive(
                 }
             }
         }
+        drop(d);
         let saved: u64 = won.iter().map(|&ci| sec.chunks[ci].0.clen).sum();
         if saved < need {
             notes.reject(
@@ -1001,9 +1222,10 @@ pub(crate) fn detect_and_derive(
             "percent_of_file": (pct * 10.0).round() / 10.0,
             "sampled_windows_fitting": format!("{} of {}", c.fit, c.windows),
         }));
+        let out_ref = out.get_or_insert_with(|| parts.clone());
         for &ci in &won {
             claimed[ci] = true;
-            out.dict[SECTION].chunks[ci].0.clen = 0;
+            out_ref.dict[SECTION].chunks[ci].0.clen = 0;
         }
         let mut runs: Vec<(usize, usize)> = Vec::new();
         for &ci in &won {
@@ -1015,19 +1237,20 @@ pub(crate) fn detect_and_derive(
         fam.runs = runs;
         fams.push(fam);
     }
-    let mut changed = !fams.is_empty();
-    out.derived = fams;
     // The report goes into the build record (a file that has none gets one with
     // just the report: the front end replaces it with its own, carrying the
     // report over).
     if let Some(report) = notes.report(opts, file, section) {
-        let base = out.build.clone().unwrap_or_else(|| b"{}".to_vec());
-        if let Some(r) = crate::build_record::with_derive_report(&base, &report) {
-            out.build = Some(r);
-            changed = true;
+        let base = parts.build.as_deref().unwrap_or(b"{}");
+        if let Some(r) = crate::build_record::with_derive_report(base, &report) {
+            let out_ref = out.get_or_insert_with(|| parts.clone());
+            out_ref.build = Some(r);
         }
     }
-    Ok(changed.then_some(out))
+    if let Some(out_ref) = out.as_mut() {
+        out_ref.derived = fams;
+    }
+    Ok(out)
 }
 
 /// `rete verify`'s side of a derived file: rebuilds the terms of every dropped

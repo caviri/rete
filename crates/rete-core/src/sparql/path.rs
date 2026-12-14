@@ -15,7 +15,7 @@ use super::{reverse, PathAst, Rep};
 /// it never materializes a predicate's **whole** adjacency — a full predicate
 /// scan over a planet-scale graph (e.g. every `geo:asWKT`) buries a 32-bit WASM
 /// heap and was the cause of an intermittent `RuntimeError: unreachable`.
-type AdjCache = std::collections::HashMap<(String, bool, u32), Vec<u32>>;
+type AdjCache = std::collections::HashMap<(String, bool, u64), Vec<u64>>;
 
 /// Successor nodes of `start` along a single predicate — a **targeted** routed
 /// read of just this node's edges (forward: `start` as subject; reverse: `start`
@@ -26,33 +26,65 @@ fn successors(
     cache: &mut AdjCache,
     pred: &str,
     rev: bool,
-    start: u32,
-) -> Vec<u32> {
+    start: u64,
+) -> Vec<u64> {
     let key = (pred.to_string(), rev, start);
     if let Some(v) = cache.get(&key) {
         return v.clone();
     }
     let dict = ctx.rete.dictionary();
-    let succ: Vec<u32> = match dict.predicate_id(pred) {
-        // forward: out-edges of `start` (one tile, not the predicate's whole index)
-        Some(pid) if !rev => match dict.node_as_subject_id(start) {
-            Some(sid) => index
-                .match_pattern((Some(sid), Some(pid), None))
-                .into_iter()
-                .map(|(_s, _p, o)| dict.object_node(o))
-                .collect(),
+    let succ: Vec<u64> = if let Some(idx64) = ctx
+        .rete
+        .index64()
+        .filter(|_| std::ptr::eq(index, ctx.rete.default_index()))
+    {
+        match dict.predicate_id_u64(pred) {
+            Some(pid) if !rev => match dict.node_as_subject_id_u64(start) {
+                Some(sid) => idx64
+                    .match_pattern((Some(sid), Some(pid), None))
+                    .into_iter()
+                    .map(|(_s, _p, o)| dict.object_id_to_node_u64(o))
+                    .collect(),
+                None => Vec::new(),
+            },
+            Some(pid) => match dict.node_as_object_id_u64(start) {
+                Some(oid) => idx64
+                    .match_pattern((None, Some(pid), Some(oid)))
+                    .into_iter()
+                    .map(|(s, _p, _o)| dict.subject_id_to_node_u64(s))
+                    .collect(),
+                None => Vec::new(),
+            },
             None => Vec::new(),
-        },
-        // reverse: in-edges of `start` (it appears as the object)
-        Some(pid) => match dict.node_as_object_id(start) {
-            Some(oid) => index
-                .match_pattern((None, Some(pid), Some(oid)))
-                .into_iter()
-                .map(|(s, _p, _o)| dict.subject_node(s))
-                .collect(),
+        }
+    } else {
+        match dict.predicate_id(pred) {
+            // forward: out-edges of `start` (one tile, not the predicate's whole index)
+            Some(pid) if !rev => match dict
+                .node_as_subject_id_u64(start)
+                .and_then(|s| u32::try_from(s).ok())
+            {
+                Some(sid) => index
+                    .match_pattern((Some(sid), Some(pid), None))
+                    .into_iter()
+                    .map(|(_s, _p, o)| dict.object_id_to_node_u64(o as u64))
+                    .collect(),
+                None => Vec::new(),
+            },
+            // reverse: in-edges of `start` (it appears as the object)
+            Some(pid) => match dict
+                .node_as_object_id_u64(start)
+                .and_then(|o| u32::try_from(o).ok())
+            {
+                Some(oid) => index
+                    .match_pattern((None, Some(pid), Some(oid)))
+                    .into_iter()
+                    .map(|(s, _p, _o)| dict.subject_id_to_node_u64(s as u64))
+                    .collect(),
+                None => Vec::new(),
+            },
             None => Vec::new(),
-        },
-        None => Vec::new(),
+        }
     };
     cache.insert(key, succ.clone());
     succ
@@ -67,36 +99,74 @@ fn negated_successors(
     cache: &mut AdjCache,
     set: &[String],
     rev: bool,
-    start: u32,
-) -> Vec<u32> {
+    start: u64,
+) -> Vec<u64> {
     let key = (format!("!\u{1}{}", set.join("\u{1}")), rev, start);
     if let Some(v) = cache.get(&key) {
         return v.clone();
     }
     let dict = ctx.rete.dictionary();
-    let excluded: std::collections::HashSet<u32> =
-        set.iter().filter_map(|p| dict.predicate_id(p)).collect();
-    // Read only `start`'s own edges (any predicate), then drop the excluded ones —
-    // never a scan of every triple in the graph.
-    let succ: Vec<u32> = if !rev {
-        match dict.node_as_subject_id(start) {
-            Some(sid) => index
-                .match_pattern((Some(sid), None, None))
-                .into_iter()
-                .filter(|(_s, p, _o)| !excluded.contains(p))
-                .map(|(_s, _p, o)| dict.object_node(o))
-                .collect(),
-            None => Vec::new(),
+    let succ: Vec<u64> = if let Some(idx64) = ctx
+        .rete
+        .index64()
+        .filter(|_| std::ptr::eq(index, ctx.rete.default_index()))
+    {
+        let excluded: std::collections::HashSet<u64> = set
+            .iter()
+            .filter_map(|p| dict.predicate_id_u64(p))
+            .collect();
+        if !rev {
+            match dict.node_as_subject_id_u64(start) {
+                Some(sid) => idx64
+                    .match_pattern((Some(sid), None, None))
+                    .into_iter()
+                    .filter(|(_s, p, _o)| !excluded.contains(p))
+                    .map(|(_s, _p, o)| dict.object_id_to_node_u64(o))
+                    .collect(),
+                None => Vec::new(),
+            }
+        } else {
+            match dict.node_as_object_id_u64(start) {
+                Some(oid) => idx64
+                    .match_pattern((None, None, Some(oid)))
+                    .into_iter()
+                    .filter(|(_s, p, _o)| !excluded.contains(p))
+                    .map(|(s, _p, _o)| dict.subject_id_to_node_u64(s))
+                    .collect(),
+                None => Vec::new(),
+            }
         }
     } else {
-        match dict.node_as_object_id(start) {
-            Some(oid) => index
-                .match_pattern((None, None, Some(oid)))
-                .into_iter()
-                .filter(|(_s, p, _o)| !excluded.contains(p))
-                .map(|(s, _p, _o)| dict.subject_node(s))
-                .collect(),
-            None => Vec::new(),
+        let excluded: std::collections::HashSet<u32> =
+            set.iter().filter_map(|p| dict.predicate_id(p)).collect();
+        // Read only `start`'s own edges (any predicate), then drop the excluded ones —
+        // never a scan of every triple in the graph.
+        if !rev {
+            match dict
+                .node_as_subject_id_u64(start)
+                .and_then(|s| u32::try_from(s).ok())
+            {
+                Some(sid) => index
+                    .match_pattern((Some(sid), None, None))
+                    .into_iter()
+                    .filter(|(_s, p, _o)| !excluded.contains(p))
+                    .map(|(_s, _p, o)| dict.object_id_to_node_u64(o as u64))
+                    .collect(),
+                None => Vec::new(),
+            }
+        } else {
+            match dict
+                .node_as_object_id_u64(start)
+                .and_then(|o| u32::try_from(o).ok())
+            {
+                Some(oid) => index
+                    .match_pattern((None, None, Some(oid)))
+                    .into_iter()
+                    .filter(|(_s, p, _o)| !excluded.contains(p))
+                    .map(|(s, _p, _o)| dict.subject_id_to_node_u64(s as u64))
+                    .collect(),
+                None => Vec::new(),
+            }
         }
     };
     cache.insert(key, succ.clone());
@@ -109,9 +179,9 @@ fn reach_from(
     ctx: &Ctx,
     index: &GraphIndex,
     ast: &PathAst,
-    start: u32,
+    start: u64,
     cache: &mut AdjCache,
-) -> std::collections::BTreeSet<u32> {
+) -> std::collections::BTreeSet<u64> {
     use std::collections::BTreeSet;
     match ast {
         PathAst::Pred(p, rev) => successors(ctx, index, cache, p, *rev, start)
@@ -142,7 +212,7 @@ fn reach_from(
             }
             Rep::OneOrMore | Rep::ZeroOrMore => {
                 let mut visited = BTreeSet::new();
-                let mut stack: Vec<u32> = reach_from(ctx, index, inner, start, cache)
+                let mut stack: Vec<u64> = reach_from(ctx, index, inner, start, cache)
                     .into_iter()
                     .collect();
                 while let Some(n) = stack.pop() {
@@ -165,23 +235,16 @@ fn reach_from(
 
 /// Nodes reachable from `start` along `ast`, each with the **number of
 /// solutions** SPARQL gives that pair — the bag semantics of SPARQL 1.1
-/// §18.4. A predicate step is a triple pattern (one solution per matching
-/// triple); an alternative `a|b` is a `Union` of its branches, so a pair both
-/// branches reach counts twice; a sequence `a/b` is a `Join` through a fresh
-/// variable projected away, so it counts every intermediate node (§9.3: "can
-/// lead to duplicates"). The arbitrary-length forms `*`, `+`, `?` and the
-/// negated property set are defined as sets — connectivity, not a count of the
-/// ways to connect — so they contribute 1 per reachable node, through
-/// [`reach_from`].
+/// §18.4.
 fn reach_counted(
     ctx: &Ctx,
     index: &GraphIndex,
     ast: &PathAst,
-    start: u32,
+    start: u64,
     cache: &mut AdjCache,
-) -> std::collections::BTreeMap<u32, u64> {
+) -> std::collections::BTreeMap<u64, u64> {
     use std::collections::BTreeMap;
-    let mut out: BTreeMap<u32, u64> = BTreeMap::new();
+    let mut out: BTreeMap<u64, u64> = BTreeMap::new();
     match ast {
         PathAst::Pred(p, rev) => {
             for n in successors(ctx, index, cache, p, *rev, start) {
@@ -213,7 +276,7 @@ fn reach_counted(
 
 /// Build a solution row binding the subject/object endpoints (consistently for
 /// a repeated variable like `?x <path> ?x`).
-fn bind_pair(ctx: &Ctx, subj: &PatternTerm, obj: &PatternTerm, a: u32, b: u32) -> Option<Row> {
+fn bind_pair(ctx: &Ctx, subj: &PatternTerm, obj: &PatternTerm, a: u64, b: u64) -> Option<Row> {
     let mut row = ctx.slots.empty_row();
     for (term, node) in [(subj, a), (obj, b)] {
         if let PatternTerm::Var(v) = term {
@@ -284,7 +347,7 @@ pub(super) fn eval_path(
     match (subj, obj) {
         // Bound subject: forward search from its node.
         (PatternTerm::Const(s), _) => {
-            let Some(sn) = dict.node_of_term(s) else {
+            let Some(sn) = dict.term_to_node_u64(s) else {
                 // Absent from the graph: only a zero-length self-match is possible.
                 if matches_zero_length(ast) {
                     if let Some(b) = bind_self_const(ctx, subj, obj, s) {
@@ -294,7 +357,7 @@ pub(super) fn eval_path(
                 return out;
             };
             let obj_node = match obj {
-                PatternTerm::Const(o) => Some(dict.node_of_term(o)),
+                PatternTerm::Const(o) => Some(dict.term_to_node_u64(o)),
                 _ => None,
             };
             for (e, n) in reach_counted(ctx, index, ast, sn, &mut cache) {
@@ -310,7 +373,7 @@ pub(super) fn eval_path(
         }
         // Bound object only: search backward along the reversed path.
         (PatternTerm::Var(_), PatternTerm::Const(o)) => {
-            let Some(on) = dict.node_of_term(o) else {
+            let Some(on) = dict.term_to_node_u64(o) else {
                 if matches_zero_length(ast) {
                     if let Some(b) = bind_self_const(ctx, subj, obj, o) {
                         out.push(b);
@@ -327,10 +390,12 @@ pub(super) fn eval_path(
         }
         // Both unbound: enumerate from every node (inherently expensive).
         (PatternTerm::Var(_), PatternTerm::Var(_)) => {
-            for start in 0..dict.node_count() {
+            for start in 0..dict.node_count_u64() {
                 // A term only deleted quads used (local edits) is no node.
-                if ctx.rete.node_is_dead(start) {
-                    continue;
+                if let Ok(s32) = u32::try_from(start) {
+                    if ctx.rete.node_is_dead(s32) {
+                        continue;
+                    }
                 }
                 for (e, n) in reach_counted(ctx, index, ast, start, &mut cache) {
                     if let Some(b) = bind_pair(ctx, subj, obj, start, e) {
@@ -400,10 +465,10 @@ mod tests {
         let rete = fixture();
         let ctx = context(&rete);
         let index = rete.default_index();
-        let a = rete.dictionary().node_of_term("<A>").unwrap();
-        let b = rete.dictionary().node_of_term("<B>").unwrap();
-        let c = rete.dictionary().node_of_term("<C>").unwrap();
-        let object_only = rete.dictionary().node_of_term("<object-only>").unwrap();
+        let a = rete.dictionary().term_to_node_u64("<A>").unwrap();
+        let b = rete.dictionary().term_to_node_u64("<B>").unwrap();
+        let c = rete.dictionary().term_to_node_u64("<C>").unwrap();
+        let object_only = rete.dictionary().term_to_node_u64("<object-only>").unwrap();
         let mut cache = AdjCache::new();
 
         let first = successors(&ctx, index, &mut cache, "<p>", false, a);
@@ -423,7 +488,7 @@ mod tests {
         assert!(
             negated_successors(&ctx, index, &mut cache, &["<p>".into()], true, a)
                 .iter()
-                .any(|n| *n == rete.dictionary().node_of_term("<D>").unwrap())
+                .any(|n| *n == rete.dictionary().term_to_node_u64("<D>").unwrap())
         );
         assert!(negated_successors(&ctx, index, &mut cache, &[], false, object_only).is_empty());
 
@@ -497,8 +562,8 @@ mod tests {
     fn binding_and_zero_length_rules_cover_repeated_and_absent_terms() {
         let rete = fixture();
         let ctx = context(&rete);
-        let a = rete.dictionary().node_of_term("<A>").unwrap();
-        let b = rete.dictionary().node_of_term("<B>").unwrap();
+        let a = rete.dictionary().term_to_node_u64("<A>").unwrap();
+        let b = rete.dictionary().term_to_node_u64("<B>").unwrap();
         let x = PatternTerm::Var("x".into());
         let y = PatternTerm::Var("y".into());
         assert!(bind_pair(&ctx, &x, &y, a, b).is_some());

@@ -36,8 +36,8 @@
 //! `blobRef` unbound.
 
 use std::collections::HashMap;
-use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use crate::reader::RangeReader;
@@ -45,6 +45,8 @@ use crate::seal::{self, SealKey, SealPlan, SealedRef};
 
 /// Datatype of a reference term.
 pub const BLOB_DT: &str = "https://w3id.org/rete/ns#blob";
+/// Datatype of an external binary file reference (`rete build --blobs-dir <DIR>`).
+pub const FILE_DT: &str = "https://w3id.org/rete/ns#file";
 /// `xsd:base64Binary`.
 pub const XSD_BASE64: &str = "http://www.w3.org/2001/XMLSchema#base64Binary";
 /// `blobSize(?d)`.
@@ -55,8 +57,11 @@ pub const FN_TYPE: &str = "https://w3id.org/rete/fn#blobType";
 pub const FN_REF: &str = "https://w3id.org/rete/fn#blobRef";
 /// The default threshold: decoded bytes from which a literal becomes a blob.
 pub const DEFAULT_MIN: usize = 16 * 1024;
+/// Range-chunk size (`256 KiB`) for streaming blob reads and external file ingestion.
+pub const STREAM_CHUNK_BYTES: u64 = 256 * 1024;
 
 const REF_TAIL: &str = "\"^^<https://w3id.org/rete/ns#blob>";
+const FILE_TAIL: &str = "\"^^<https://w3id.org/rete/ns#file>";
 const B64_TAIL: &str = "\"^^<http://www.w3.org/2001/XMLSchema#base64Binary>";
 
 /// The decoded bytes of `o` and their content key, when `o` becomes a blob at
@@ -105,7 +110,7 @@ enum Sealable {
     NotLiteral,
 }
 
-fn sealable(plan: &SealPlan, s: &str, p: &str, o: &str) -> Option<Sealable> {
+fn sealable(plan: &SealPlan, s: &str, p: &str, o: &str, has_dir: bool) -> Option<Sealable> {
     if let Some(slot) = plan.slot_of_predicate(p) {
         if let Some(lex) = base64_lexical(o) {
             return Some(match decode_canonical(lex) {
@@ -130,10 +135,18 @@ fn sealable(plan: &SealPlan, s: &str, p: &str, o: &str) -> Option<Sealable> {
     // be replaced by a reference, so it would stay in the dictionary in clear.
     let quoted = |t: &str| {
         t.starts_with("<<")
-            && ((plan.base64().is_some() && t.contains(B64_TAIL))
+            && ((plan.base64().is_some()
+                && (t.contains(B64_TAIL) || (has_dir && t.contains(FILE_TAIL))))
                 || plan.quoted_names_sealed_predicate(t))
     };
     (quoted(o) || quoted(s)).then_some(Sealable::InsideQuoted)
+}
+
+/// The slot that seals the `ns#file` attachment of a statement with predicate
+/// `p`: the predicate's slot, else the base64 slot. `None`: stored in clear.
+fn file_slot(plan: Option<&SealPlan>, p: &str) -> Option<u8> {
+    let plan = plan?;
+    plan.slot_of_predicate(p).or(plan.base64())
 }
 
 /// Values a sealing build refused, and the first subject: the build fails once
@@ -216,13 +229,151 @@ impl Refused {
     }
 }
 
-fn new_ref(rel: u64, bytes: &[u8], key: &[u8; 16]) -> BlobRef {
+fn new_ref_meta(rel: u64, len: u64, head: &[u8], key: &[u8; 16]) -> BlobRef {
     BlobRef {
         rel,
-        len: bytes.len() as u64,
+        len,
         hash: key.iter().map(|b| format!("{b:02x}")).collect(),
-        mime: sniff(bytes).to_string(),
+        mime: sniff(head).to_string(),
     }
+}
+
+fn new_ref(rel: u64, bytes: &[u8], key: &[u8; 16]) -> BlobRef {
+    new_ref_meta(rel, bytes.len() as u64, bytes, key)
+}
+
+/// The still-escaped lexical form of a `"relative/path"^^<https://w3id.org/rete/ns#file>`
+/// literal token.
+pub fn file_lexical(t: &str) -> Option<&str> {
+    t.strip_prefix('"')?.strip_suffix(FILE_TAIL)
+}
+
+/// Canonicalize `--blobs-dir <DIR>` and verify it is an existing directory.
+pub fn canonicalize_blobs_dir(dir: &Path) -> std::io::Result<PathBuf> {
+    let canon = std::fs::canonicalize(dir).map_err(|e| {
+        std::io::Error::new(e.kind(), format!("--blobs-dir {}: {e}", dir.display()))
+    })?;
+    let meta = std::fs::metadata(&canon).map_err(|e| {
+        std::io::Error::new(e.kind(), format!("--blobs-dir {}: {e}", dir.display()))
+    })?;
+    if !meta.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("--blobs-dir {} is not a directory", dir.display()),
+        ));
+    }
+    Ok(canon)
+}
+
+/// Validate and resolve a relative `ns#file` literal body against an already
+/// canonicalized `--blobs-dir`, strictly rejecting `..`, absolute/prefixed
+/// paths, NUL bytes, and symlink escapes outside `canonical_dir`.
+pub fn resolve_blob_file(canonical_dir: &Path, escaped_body: &str) -> std::io::Result<PathBuf> {
+    use std::io::{Error, ErrorKind};
+
+    let rel = crate::terms::unescape_literal(escaped_body);
+    if rel.is_empty() || rel.contains('\0') {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            format!("invalid ns#file path {rel:?}: path must be non-empty and contain no NUL"),
+        ));
+    }
+    if rel.starts_with('/')
+        || rel.starts_with('\\')
+        || rel.contains(':')
+        || Path::new(&rel).is_absolute()
+    {
+        return Err(Error::new(
+            ErrorKind::PermissionDenied,
+            format!("refusing ns#file path {rel:?}: absolute or prefixed path outside --blobs-dir"),
+        ));
+    }
+    for seg in rel.split(['/', '\\']) {
+        if seg == ".." {
+            return Err(Error::new(
+                ErrorKind::PermissionDenied,
+                format!("refusing ns#file path {rel:?}: path traversal ('..') outside --blobs-dir"),
+            ));
+        }
+    }
+    let mut clean_rel = PathBuf::new();
+    for comp in Path::new(&rel).components() {
+        match comp {
+            Component::Normal(part) => clean_rel.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(Error::new(
+                    ErrorKind::PermissionDenied,
+                    format!(
+                        "refusing ns#file path {rel:?}: path traversal or non-relative component outside --blobs-dir"
+                    ),
+                ));
+            }
+        }
+    }
+    if clean_rel.as_os_str().is_empty() {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            format!("invalid ns#file path {rel:?}: resolves to directory root, not a file"),
+        ));
+    }
+    let joined = canonical_dir.join(&clean_rel);
+    let target = std::fs::canonicalize(&joined)
+        .map_err(|e| Error::new(e.kind(), format!("ns#file {rel:?}: {e}")))?;
+    if !target.starts_with(canonical_dir) {
+        return Err(Error::new(
+            ErrorKind::PermissionDenied,
+            format!("refusing ns#file path {rel:?}: symlink or target escapes --blobs-dir"),
+        ));
+    }
+    let meta = std::fs::metadata(&target)
+        .map_err(|e| Error::new(e.kind(), format!("ns#file {rel:?}: {e}")))?;
+    if !meta.is_file() {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            format!("ns#file {rel:?}: not a regular file"),
+        ));
+    }
+    Ok(target)
+}
+
+struct HashedFile {
+    file: std::fs::File,
+    total: u64,
+    head: [u8; SNIFF_HEAD],
+    head_len: usize,
+    key: [u8; 16],
+}
+
+fn stream_hash_file(path: &Path) -> std::io::Result<HashedFile> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = blake3::Hasher::new();
+    let mut buf = vec![0u8; STREAM_CHUNK_BYTES as usize];
+    let mut head = [0u8; SNIFF_HEAD];
+    let mut head_len = 0usize;
+    let mut total = 0u64;
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        if head_len < head.len() {
+            let take = (head.len() - head_len).min(n);
+            head[head_len..head_len + take].copy_from_slice(&buf[..take]);
+            head_len += take;
+        }
+        hasher.update(&buf[..n]);
+        total += n as u64;
+    }
+    let mut key = [0u8; 16];
+    key.copy_from_slice(&hasher.finalize().as_bytes()[..16]);
+    Ok(HashedFile {
+        file,
+        total,
+        head,
+        head_len,
+        key,
+    })
 }
 
 /// The in-memory build's blob section: the decisions of [`BlobSpill`], with the
@@ -238,7 +389,11 @@ pub struct BlobBuf {
     seal: Option<SealPlan>,
     /// What a sealing build refused.
     pub refused: Refused,
-    min: usize,
+    min: Option<usize>,
+    dir: Option<PathBuf>,
+    /// `ns#file` tokens by (seal slot, escaped path): one path is another
+    /// value under a sealed predicate than under an open one.
+    file_tokens: HashMap<(Option<u8>, String), String>,
     /// Distinct blobs stored.
     pub blobs: u64,
     /// Literals that pointed at a blob already stored.
@@ -251,12 +406,14 @@ impl BlobBuf {
     /// Literals of at least `min` decoded bytes become blobs.
     pub fn new(min: usize) -> Self {
         BlobBuf {
-            min: min.max(1),
+            min: Some(min.max(1)),
             ..Default::default()
         }
     }
 
-    /// Seal what `plan` names, whatever its size ([`crate::seal`]).
+    /// Seal what `plan` names, whatever its size ([`crate::seal`]). With
+    /// `--blobs-dir`, an `ns#file` attachment is a file value like a base64
+    /// one: sealed under its predicate's slot, else under the base64 slot.
     pub fn with_seal(mut self, plan: SealPlan) -> Self {
         self.seal = Some(plan);
         self
@@ -270,6 +427,33 @@ impl BlobBuf {
     /// The bytes of the section so far.
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    /// Build a [`BlobBuf`] when either `--blobs[=MIN]` or `--blobs-dir <DIR>` is enabled.
+    pub fn from_options(min: Option<usize>, dir: Option<&Path>) -> std::io::Result<Option<Self>> {
+        Self::from_options_with_seal(min, dir, None)
+    }
+
+    /// Build a [`BlobBuf`] when any of `--blobs[=MIN]`, `--blobs-dir <DIR>`, or
+    /// a seal plan (`--seal-key`) is enabled.
+    pub fn from_options_with_seal(
+        min: Option<usize>,
+        dir: Option<&Path>,
+        seal: Option<SealPlan>,
+    ) -> std::io::Result<Option<Self>> {
+        if min.is_none() && dir.is_none() && seal.is_none() {
+            return Ok(None);
+        }
+        let canon_dir = match dir {
+            Some(d) => Some(canonicalize_blobs_dir(d)?),
+            None => None,
+        };
+        Ok(Some(BlobBuf {
+            min: min.map(|m| m.max(1)),
+            dir: canon_dir,
+            seal,
+            ..Default::default()
+        }))
     }
 
     fn put_sealed(&mut self, slot: u8, flags: u8, plain: &[u8], mime: String) -> String {
@@ -298,19 +482,86 @@ impl BlobBuf {
         t
     }
 
-    /// As [`BlobSpill::rewrite`]: the reference token that replaces `o`, its
-    /// bytes stored once per content, or `None` when `o` stays as it is.
-    pub fn rewrite(&mut self, o: &str) -> Option<String> {
-        self.rewrite_stmt("", "", o)
+    fn store_bytes(&mut self, bytes: &[u8], key: [u8; 16]) -> String {
+        if let Some(r) = self.seen.get(&key) {
+            self.dedup += 1;
+            return r.token();
+        }
+        let r = new_ref(self.bytes.len() as u64, bytes, &key);
+        self.bytes.extend_from_slice(bytes);
+        self.blobs += 1;
+        let t = r.token();
+        self.seen.insert(key, r);
+        t
     }
 
-    /// [`rewrite`](Self::rewrite) of the object of the statement `(s, p, _)`: a
-    /// sealing buffer needs the predicate to know the slot, and the subject to
+    /// Fallible rewrite supporting `xsd:base64Binary` (`min`), the seal plan, and
+    /// external `ns#file` attachments (`--blobs-dir`).
+    pub fn try_rewrite(&mut self, o: &str) -> std::io::Result<Option<String>> {
+        self.try_rewrite_stmt("", "", o)
+    }
+
+    /// [`try_rewrite`](Self::try_rewrite) of the object of the statement `(s, p, _)`:
+    /// a sealing buffer needs the predicate to know the slot, and the subject to
     /// name a value it refuses.
-    pub fn rewrite_stmt(&mut self, s: &str, p: &str, o: &str) -> Option<String> {
+    pub fn try_rewrite_stmt(
+        &mut self,
+        s: &str,
+        p: &str,
+        o: &str,
+    ) -> std::io::Result<Option<String>> {
+        if let Some(canon_dir) = self.dir.as_deref() {
+            if let Some(escaped_body) = file_lexical(o) {
+                let target = resolve_blob_file(canon_dir, escaped_body)?;
+                let slot = file_slot(self.seal.as_ref(), p);
+                let tok = if let Some(slot) = slot {
+                    let file_bytes = std::fs::read(&target)?;
+                    let mime = sniff(&file_bytes).to_string();
+                    self.put_sealed(slot, 0, &file_bytes, mime)
+                } else {
+                    let HashedFile {
+                        mut file,
+                        total,
+                        head,
+                        head_len,
+                        key,
+                    } = stream_hash_file(&target)?;
+                    if let Some(r) = self.seen.get(&key) {
+                        self.dedup += 1;
+                        r.token()
+                    } else {
+                        let cap = usize::try_from(total).map_err(|_| {
+                            std::io::Error::new(
+                                std::io::ErrorKind::InvalidInput,
+                                "ns#file exceeds addressable in-RAM size; use --memory-budget-mb",
+                            )
+                        })?;
+                        file.seek(SeekFrom::Start(0))?;
+                        let r =
+                            new_ref_meta(self.bytes.len() as u64, total, &head[..head_len], &key);
+                        self.bytes.reserve(cap);
+                        let copied = std::io::copy(&mut file, &mut self.bytes)?;
+                        if copied != total {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::UnexpectedEof,
+                                "ns#file changed size during build",
+                            ));
+                        }
+                        self.blobs += 1;
+                        let t = r.token();
+                        self.seen.insert(key, r);
+                        t
+                    }
+                };
+                self.file_tokens
+                    .entry((slot, escaped_body.to_string()))
+                    .or_insert_with(|| tok.clone());
+                return Ok(Some(tok));
+            }
+        }
         if let Some(plan) = &self.seal {
-            if let Some(k) = sealable(plan, s, p, o) {
-                return match k {
+            if let Some(k) = sealable(plan, s, p, o, self.dir.is_some()) {
+                return Ok(match k {
                     Sealable::Bytes(slot, b) => {
                         Some(self.put_sealed(slot, 0, &b, sniff(&b).to_string()))
                     }
@@ -324,28 +575,48 @@ impl BlobBuf {
                         self.refused.note(s, p, &other);
                         None
                     }
-                };
+                });
             }
         }
-        let (bytes, key) = candidate(o, self.min)?;
-        if let Some(r) = self.seen.get(&key) {
-            self.dedup += 1;
-            return Some(r.token());
-        }
-        let r = new_ref(self.bytes.len() as u64, &bytes, &key);
-        self.bytes.extend_from_slice(&bytes);
-        self.blobs += 1;
-        let t = r.token();
-        self.seen.insert(key, r);
-        Some(t)
+        let Some(min) = self.min else {
+            return Ok(None);
+        };
+        let Some((bytes, key)) = candidate(o, min) else {
+            return Ok(None);
+        };
+        Ok(Some(self.store_bytes(&bytes, key)))
+    }
+
+    /// As [`BlobSpill::rewrite`]: the reference token that replaces `o`, its
+    /// bytes stored once per content, or `None` when `o` stays as it is.
+    pub fn rewrite(&mut self, o: &str) -> Option<String> {
+        self.rewrite_stmt("", "", o)
+    }
+
+    /// [`rewrite`](Self::rewrite) of the object of the statement `(s, p, _)`: a
+    /// sealing buffer needs the predicate to know the slot, and the subject to
+    /// name a value it refuses. An `ns#file` that cannot be read panics; the
+    /// build calls [`try_rewrite_stmt`](Self::try_rewrite_stmt).
+    pub fn rewrite_stmt(&mut self, s: &str, p: &str, o: &str) -> Option<String> {
+        self.try_rewrite_stmt(s, p, o)
+            .unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// The token [`BlobBuf::rewrite_stmt`] gave `o` of a statement with
     /// predicate `p`, without storing anything: for a second read of the same
     /// input.
     pub fn token_of(&self, p: &str, o: &str) -> Option<String> {
+        if self.dir.is_some() {
+            if let Some(escaped_body) = file_lexical(o) {
+                let slot = file_slot(self.seal.as_ref(), p);
+                return self
+                    .file_tokens
+                    .get(&(slot, escaped_body.to_string()))
+                    .cloned();
+            }
+        }
         if let Some(plan) = &self.seal {
-            if let Some(k) = sealable(plan, "", p, o) {
+            if let Some(k) = sealable(plan, "", p, o, self.dir.is_some()) {
                 let (slot, flags, plain) = match k {
                     Sealable::Bytes(slot, b) => (slot, 0, b),
                     Sealable::Literal(slot) => {
@@ -360,7 +631,8 @@ impl BlobBuf {
                     .map(SealedRef::token);
             }
         }
-        let (_, key) = candidate(o, self.min)?;
+        let min = self.min?;
+        let (_, key) = candidate(o, min)?;
         self.seen.get(&key).map(BlobRef::token)
     }
 
@@ -513,7 +785,7 @@ pub struct BlobStore {
     offset: u64,
     len: u64,
     seal: Option<Arc<SealState>>,
-    /// The blind index of a file with sealed literals (data kind 25).
+    /// The blind index of a file with sealed literals (data kind 31).
     index: Option<seal::SealIndex>,
     /// The predicates whose literal objects the file seals.
     predicates: Arc<std::collections::HashSet<String>>,
@@ -839,6 +1111,97 @@ impl BlobStore {
         }
     }
 
+    /// Stream `sub_len` raw bytes starting at `sub_offset` inside the stored blob
+    /// `[rel, rel + blob_len)` in `256 KiB` ([`STREAM_CHUNK_BYTES`]) range chunks,
+    /// with zero base64 expansion.
+    pub fn read_slice(
+        &self,
+        rel: u64,
+        blob_len: u64,
+        sub_offset: u64,
+        sub_len: u64,
+    ) -> std::io::Result<Vec<u8>> {
+        let cap = usize::try_from(sub_len).map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "blob slice length exceeds usize",
+            )
+        })?;
+        let mut out = Vec::with_capacity(cap);
+        self.copy_slice_to(rel, blob_len, sub_offset, sub_len, &mut out)?;
+        Ok(out)
+    }
+
+    /// Stream `len` raw bytes starting at relative section offset `rel` into
+    /// `out` in `256 KiB` ([`STREAM_CHUNK_BYTES`]) range chunks, holding at most
+    /// one `256 KiB` chunk in RAM regardless of blob size.
+    pub fn copy_to<W: Write>(&self, rel: u64, len: u64, out: &mut W) -> std::io::Result<u64> {
+        self.copy_slice_to(rel, len, 0, len, out)
+    }
+
+    /// Stream `[sub_offset, sub_offset + sub_len)` of the stored blob
+    /// `[rel, rel + blob_len)` into `out` in `256 KiB` ([`STREAM_CHUNK_BYTES`])
+    /// range chunks.
+    pub fn copy_slice_to<W: Write>(
+        &self,
+        rel: u64,
+        blob_len: u64,
+        sub_offset: u64,
+        sub_len: u64,
+        out: &mut W,
+    ) -> std::io::Result<u64> {
+        use std::io::{Error, ErrorKind};
+
+        let blob_end = rel
+            .checked_add(blob_len)
+            .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "blob offset + length overflow"))?;
+        if blob_end > self.len {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                format!(
+                    "blob range {}..{} exceeds blob section length {}",
+                    rel, blob_end, self.len
+                ),
+            ));
+        }
+        let sub_end = sub_offset
+            .checked_add(sub_len)
+            .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "slice offset + length overflow"))?;
+        if sub_end > blob_len {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                format!(
+                    "slice {}..{} exceeds blob length {}",
+                    sub_offset, sub_end, blob_len
+                ),
+            ));
+        }
+        let base = self
+            .offset
+            .checked_add(rel)
+            .and_then(|o| o.checked_add(sub_offset))
+            .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "absolute file offset overflow"))?;
+
+        let mut done = 0u64;
+        while done < sub_len {
+            let take = (sub_len - done).min(STREAM_CHUNK_BYTES);
+            let chunk = self.reader.read_at(base + done, take)?;
+            if chunk.len() as u64 != take {
+                return Err(Error::new(
+                    ErrorKind::UnexpectedEof,
+                    format!(
+                        "short blob range read: got {} of {} bytes",
+                        chunk.len(),
+                        take
+                    ),
+                ));
+            }
+            out.write_all(&chunk)?;
+            done += take;
+        }
+        Ok(done)
+    }
+
     /// A reference token expanded to the `xsd:base64Binary` literal token it
     /// stands for; `None` when `t` is not a reference or cannot be read. A
     /// sealed item expands with its slot's key, and stays a sealed term
@@ -883,6 +1246,12 @@ fn b64_literal(bytes: &[u8]) -> String {
     out
 }
 
+/// Every stored [`BlobRef`] in `rete`, ordered ascending by section offset
+/// (`rel`) without reading or expanding `BLOB_DATA`.
+pub fn stored_blobs(rete: &crate::Rete) -> Vec<BlobRef> {
+    rete.dictionary().stored_blob_refs()
+}
+
 /// The blob section while a build writes it: a spill file, appended to as
 /// literals arrive, with one copy per distinct content.
 ///
@@ -906,7 +1275,8 @@ pub struct BlobSpill {
     seal: Option<SealPlan>,
     /// What a sealing build refused.
     pub refused: Refused,
-    min: usize,
+    min: Option<usize>,
+    blobs_dir: Option<PathBuf>,
     /// Distinct sealed literals written.
     pub sealed_literals: u64,
     /// Distinct blobs written.
@@ -929,18 +1299,35 @@ impl BlobSpill {
     /// lists whole is kept (and found again by content); a torn tail, bytes or
     /// index line, is cut. Otherwise both files start empty.
     pub fn create(dir: &Path, min: usize, resume: bool) -> std::io::Result<Self> {
-        Self::create_with(dir, min, resume, None)
+        Self::create_with_seal(dir, Some(min), None, resume, None)
     }
 
-    /// [`create`](Self::create), sealing every canonical base64Binary literal
-    /// under `seal` too ([`crate::seal`]). The index then holds the keyed
-    /// content hash of a sealed item, never a plain hash of its plaintext.
+    /// [`Self::create`] supporting optional `--blobs[=MIN]` and/or
+    /// `--blobs-dir <DIR>` external file attachment.
     pub fn create_with(
         dir: &Path,
-        min: usize,
+        min: Option<usize>,
+        blobs_dir: Option<&Path>,
+        resume: bool,
+    ) -> std::io::Result<Self> {
+        Self::create_with_seal(dir, min, blobs_dir, resume, None)
+    }
+
+    /// [`Self::create_with`], sealing what the plan `seal` names ([`crate::seal`]):
+    /// base64 values and `--blobs-dir` `ns#file` attachments as files, the
+    /// literals of sealed predicates as literals. The index then holds the keyed
+    /// content hash of a sealed item, never a plain hash of its plaintext.
+    pub fn create_with_seal(
+        dir: &Path,
+        min: Option<usize>,
+        blobs_dir: Option<&Path>,
         resume: bool,
         seal: Option<SealPlan>,
     ) -> std::io::Result<Self> {
+        let canon_blobs_dir = match blobs_dir {
+            Some(d) => Some(canonicalize_blobs_dir(d)?),
+            None => None,
+        };
         let path = dir.join("blobs.bin");
         let idx_path = dir.join("blobs.idx");
         let mut seen = HashMap::new();
@@ -998,11 +1385,13 @@ impl BlobSpill {
         std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(len))?;
         // The index is cut, not rewritten: the kept lines are its prefix, and
         // the file is the one a checkpoint links.
-        let idx = std::fs::OpenOptions::new()
+        let mut idx = std::fs::OpenOptions::new()
             .create(true)
-            .append(true)
+            .write(true)
+            .truncate(false)
             .open(&idx_path)?;
         idx.set_len(kept.len() as u64)?;
+        idx.seek(SeekFrom::Start(kept.len() as u64))?;
         let mut idx_hash = blake3::Hasher::new();
         idx_hash.update(kept.as_bytes());
         Ok(BlobSpill {
@@ -1017,7 +1406,8 @@ impl BlobSpill {
             seen_sealed,
             seal,
             refused: Refused::default(),
-            min: min.max(1),
+            min: min.map(|m| m.max(1)),
+            blobs_dir: canon_blobs_dir,
             sealed_literals: 0,
             blobs: 0,
             dedup: 0,
@@ -1033,8 +1423,49 @@ impl BlobSpill {
     /// sealing spill needs the predicate to know the slot, and the subject to
     /// name a value it refuses.
     pub fn rewrite_stmt(&mut self, s: &str, p: &str, o: &str) -> std::io::Result<Option<String>> {
+        if let Some(canon_dir) = self.blobs_dir.as_deref() {
+            if let Some(escaped_body) = file_lexical(o) {
+                let target = resolve_blob_file(canon_dir, escaped_body)?;
+                if let Some(slot) = file_slot(self.seal.as_ref(), p) {
+                    let file_bytes = std::fs::read(&target)?;
+                    let mime = sniff(&file_bytes).to_string();
+                    return self.write_sealed(slot, 0, &file_bytes, mime).map(Some);
+                }
+                let HashedFile {
+                    mut file,
+                    total,
+                    head,
+                    head_len,
+                    key,
+                } = stream_hash_file(&target)?;
+                if let Some(r) = self.seen.get(&key) {
+                    self.dedup += 1;
+                    return Ok(Some(r.token()));
+                }
+                file.seek(SeekFrom::Start(0))?;
+                let r = new_ref_meta(self.len, total, &head[..head_len], &key);
+                let mut buf = vec![0u8; STREAM_CHUNK_BYTES as usize];
+                let mut copied = 0u64;
+                loop {
+                    let n = file.read(&mut buf)?;
+                    if n == 0 {
+                        break;
+                    }
+                    self.out.write_all(&buf[..n])?;
+                    self.bin_hash.update(&buf[..n]);
+                    copied += n as u64;
+                }
+                if copied != total {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "ns#file changed size during build",
+                    ));
+                }
+                return self.record_ref(r, key).map(Some);
+            }
+        }
         if let Some(plan) = &self.seal {
-            if let Some(k) = sealable(plan, s, p, o) {
+            if let Some(k) = sealable(plan, s, p, o, self.blobs_dir.is_some()) {
                 return match k {
                     Sealable::Bytes(slot, b) => self
                         .write_sealed(slot, 0, &b, sniff(&b).to_string())
@@ -1054,7 +1485,20 @@ impl BlobSpill {
                 };
             }
         }
-        self.rewrite(o)
+        let Some(min) = self.min else {
+            return Ok(None);
+        };
+        let Some((bytes, key)) = candidate(o, min) else {
+            return Ok(None);
+        };
+        if let Some(r) = self.seen.get(&key) {
+            self.dedup += 1;
+            return Ok(Some(r.token()));
+        }
+        let r = new_ref(self.len, &bytes, &key);
+        self.out.write_all(&bytes)?;
+        self.bin_hash.update(&bytes);
+        self.record_ref(r, key).map(Some)
     }
 
     fn write_sealed(
@@ -1098,31 +1542,24 @@ impl BlobSpill {
         Ok(t)
     }
 
-    /// If `o` is an `xsd:base64Binary` literal in canonical base64 of at least
-    /// the threshold, write its bytes (once per content) and return the
-    /// reference token that replaces it. Anything else stays as it is: a
-    /// non-canonical spelling (line breaks, missing padding) would not come
-    /// back with the same lexical form, so it stays inline.
-    pub fn rewrite(&mut self, o: &str) -> std::io::Result<Option<String>> {
-        let Some((bytes, key)) = candidate(o, self.min) else {
-            return Ok(None);
-        };
-        if let Some(r) = self.seen.get(&key) {
-            self.dedup += 1;
-            return Ok(Some(r.token()));
-        }
-        let r = new_ref(self.len, &bytes, &key);
-        self.out.write_all(&bytes)?;
-        self.bin_hash.update(&bytes);
+    fn record_ref(&mut self, r: BlobRef, key: [u8; 16]) -> std::io::Result<String> {
         let line = format!("{} {} {} {}\n", r.rel, r.len, r.hash, r.mime);
         self.idx.write_all(line.as_bytes())?;
         self.idx_hash.update(line.as_bytes());
         self.idx_len += line.len() as u64;
-        self.len += bytes.len() as u64;
+        self.len += r.len;
         self.blobs += 1;
         let t = r.token();
         self.seen.insert(key, r);
-        Ok(Some(t))
+        Ok(t)
+    }
+
+    /// If `o` is an external `"relative/path"^^<https://w3id.org/rete/ns#file>`
+    /// (with `--blobs-dir`) or an `xsd:base64Binary` literal in canonical base64
+    /// of at least the threshold (with `--blobs`), write its bytes (once per
+    /// BLAKE3-128 content) and return the reference token that replaces it.
+    pub fn rewrite(&mut self, o: &str) -> std::io::Result<Option<String>> {
+        self.rewrite_stmt("", "", o)
     }
 
     /// Put every byte written so far on disk: called before a checkpoint

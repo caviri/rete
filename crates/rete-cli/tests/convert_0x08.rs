@@ -238,18 +238,18 @@ fn an_older_engine_refuses_the_new_generation_by_name() {
     let sources = inputs(dir.path());
     let out = dir.path().join("out.rete");
     convert(&sources[2].1, &out, &[]);
-    // 0x09 is refused by this engine the way 0x08 is by 0.6.0: by name, with
+    // 0x0a is refused by this engine the way 0x08 is by 0.6.0: by name, with
     // the range it reads
     let mut b = std::fs::read(&out).unwrap();
-    b[4] = 9;
+    b[4] = 0x0a;
     let future = dir.path().join("future.rete");
     std::fs::write(&future, b).unwrap();
     let o = rete().arg("info").arg(&future).output().unwrap();
     let err = String::from_utf8_lossy(&o.stderr).to_string();
     assert!(
         !o.status.success()
-            && err.contains("unsupported .rete format 0x09")
-            && err.contains("0x05..=0x08"),
+            && err.contains("unsupported .rete format 0x0a")
+            && err.contains("0x05..=0x09"),
         "{err}"
     );
 }

@@ -451,13 +451,35 @@ pub(crate) struct BuildParams {
     pub no_schema: bool,
     /// `--blobs[=MIN]`: the threshold, in decoded bytes, from which an
     /// `xsd:base64Binary` object went into the blob section. Absent: the build
-    /// wrote no blob section.
+    /// wrote no blob section via `--blobs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blobs: Option<u64>,
     /// `--seal-key`: the key slots the build sealed under, slot and key id, never a
     /// key. Absent: nothing was sealed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seal: Vec<SealSlotInfo>,
+    /// `--spatial-index`: a spatial WKB + Hilbert R-tree section was written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spatial_index: bool,
+    /// `--vector-index`: a quantized IVF vector ANN section was written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vector_index: bool,
+    /// `--vector-quant`: `sq8` or `f32`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vector_quant: Option<String>,
+    /// `--vector-metric`: `cosine`, `l2`, or `dot`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vector_metric: Option<String>,
+    /// `--vector-predicate`: explicit vector predicate IRIs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vector_predicates: Vec<String>,
+    /// `--blobs-dir <DIR>`: external `ns#file` binary attachments were enabled
+    /// (the directory path itself is omitted so records do not name host paths).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blobs_dir: bool,
+    /// `--csr[=out|both]`: on-disk paged CSR adjacency section mode (`"out"` or `"both"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub csr: Option<String>,
     /// `--text-index-graphs`: `all` when the named graphs' literals are indexed
     /// too; absent for the default graph only (the pre-0.4.0 scope).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -699,6 +721,7 @@ pub(crate) fn builder_version() -> String {
 pub(crate) fn codec_name(codec: u8) -> &'static str {
     match codec {
         rete_core::CODEC_ZSTD => "zstd",
+        rete_core::CODEC_FSST_ZSTD => "fsst",
         rete_core::CODEC_NONE => "none",
         _ => "unknown",
     }
@@ -1695,6 +1718,9 @@ fn measure_one<R: RangeReader + Send + Sync + 'static>(
         }
         match open {
             Ok(rete) => {
+                if let Some(cache_bytes) = mem.map(|m| m.cache_bytes).filter(|&b| b > 0) {
+                    rete.set_memory_budget(Some(cache_bytes));
+                }
                 match eval_query(&rete, &q.sparql) {
                     // A lazy open turns a failed range read into an empty tile
                     // and a flag, so the result of a run whose reads failed — a
@@ -1773,16 +1799,21 @@ fn measure_one<R: RangeReader + Send + Sync + 'static>(
 /// that passes it is stopped and recorded as over budget
 /// ([`rete_core::guard`]). A query is stopped at its next row, so the process
 /// can pass the ceiling by what one buffer's growth allocates: it stays within
-/// the budget plus 128 MiB (measured). The caches of each lazy open are
-/// left as they are (half the machine's free RAM, which the ceiling bounds
-/// first), so a run's `bytes` and `requests` are what an unbudgeted run's are.
-/// Without a budget the measurement is as it always was: no ceiling.
+/// the budget plus 128 MiB (measured). Each lazy open's dictionary and tile
+/// caches are also capped to `cache_bytes` (`Rete::set_memory_budget`), so on
+/// every platform — including macOS and Windows where `/proc` is absent — the
+/// reader caches stay within the command's budget instead of defaulting to half
+/// of machine RAM. Without a budget the measurement is as it always was: no
+/// ceiling and the default reader cache budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MeasureMem {
     /// The command's budget, in bytes.
     pub budget: u64,
     /// The resident-set-size ceiling a query runs under.
     pub ceiling: u64,
+    /// The cache budget (`Rete::set_memory_budget`) for each query's lazy open,
+    /// in bytes (`0` = leave the default query budget untouched).
+    pub cache_bytes: u64,
 }
 
 impl MeasureMem {
@@ -1800,6 +1831,14 @@ impl MeasureMem {
             rete_core::guard::current_rss_bytes().unwrap_or(0),
             memory_limit_bytes(),
         )
+    }
+
+    /// Override the reader cache budget (`Rete::set_memory_budget`) applied to
+    /// each lazy open (e.g. after subtracting resident `0x05` `SpillImage`
+    /// directories during `card_from_image`).
+    pub(crate) fn with_cache_bytes(mut self, cache_bytes: u64) -> Self {
+        self.cache_bytes = cache_bytes;
+        self
     }
 
     /// What a query may grow the process by when the process already holds the
@@ -1836,7 +1875,12 @@ impl MeasureMem {
                 .unwrap_or(0);
             own.max(cap)
         };
-        MeasureMem { budget, ceiling }
+        let cache_bytes = budget.max(64 << 20);
+        MeasureMem {
+            budget,
+            ceiling,
+            cache_bytes,
+        }
     }
 }
 
@@ -2787,6 +2831,7 @@ mod tests {
         let mem = MeasureMem {
             budget: 0,
             ceiling: rss + (2 << 20),
+            cache_bytes: 0,
         };
         let held = measure_starter(ImageReader(image.clone()), &q, Some(mem));
         assert!(held.over_budget, "{:?}", held.error);

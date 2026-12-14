@@ -106,6 +106,13 @@ export -f same_content
 
 check "knobs ext = ram" "^same$"        -- bash -c "$B build '$T/g.nt' -o '$T/knobs-ram.rete' --no-pyramid --frequent-objects 4 >/dev/null 2>&1; $B build '$T/g.nt' -o '$T/knobs-ext.rete' --memory-budget-mb 64 --frequent-objects 4 >/dev/null 2>&1; same_content '$T/knobs-ram.rete' '$T/knobs-ext.rete'"
 check_code "tile-kib range" 2 "4..=4096|4096"  -- "$B" build "$T/g.nt" -o "$T/x.rete" --tile-kib 2
+# Automatic memory-bounded fallback when the estimated in-RAM working set
+# exceeds half of available memory; `--in-memory` keeps the build in RAM.
+python3 -c 'import sys; open(sys.argv[1], "w").writelines(f"<http://ex/s{i}> <http://ex/p> \"{i:040d}\" .\n" for i in range(1200))' "$T/auto.nt"
+check "auto bounded fallback" "switching to --memory-budget-mb 64" -- env RETE_AVAILABLE_MEMORY_MB=1 "$B" build "$T/auto.nt" -o "$T/auto.rete"
+check "auto bounded spill"    "spill +: 1 chunk"                   -- "$B" card "$T/auto.rete"
+check "in-memory override"    "^in-ram$" -- bash -c "err=\$(RETE_AVAILABLE_MEMORY_MB=1 '$B' build '$T/auto.nt' --in-memory --no-pyramid -o '$T/auto-ram.rete' 2>&1 >/dev/null) && case \$err in *'switching to --memory-budget-mb'*) echo switched ;; *) echo in-ram ;; esac"
+check_code "in-memory vs budget" 2 "cannot be used with"           -- "$B" build "$T/g.nt" -o "$T/x.rete" --in-memory --memory-budget-mb 64
 
 echo "== full-text index =="
 cat > "$T/text.nq" <<EOF
@@ -584,6 +591,35 @@ check "verify tamper"  "FAILED|mismatch"       -- bash -c "$B verify '$T/bad.ret
 # A truncated file must also be rejected without panicking.
 check "verify trunc"   "FAILED|mismatch|Error|malformed" -- bash -c "head -c 80 '$T/g.rete' > '$T/trunc.rete'; $B verify '$T/trunc.rete'; true"
 check "missing file"   "rror|not found|No such"  -- bash -c "$B info '$T/nope.rete'; true"
+
+echo "== format 0.9 architecture =="
+mkdir -p "$T/assets09"
+printf '\211PNG\r\n\032\n0123456789abcdef' > "$T/assets09/icon.png"
+cat > "$T/arch09.nt" <<EOF
+<http://ex/s1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://ex/Site> .
+<http://ex/s1> <http://ex/score> "42.5"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+<http://ex/s1> <http://ex/link> <http://ex/s2> .
+<http://ex/s1> <http://www.opengis.net/ont/geosparql#asWKT> "POINT(2.35 48.85)"^^<http://www.opengis.net/ont/geosparql#wktLiteral> .
+<http://ex/s1> <http://ex/vec> "[1.0,0.0,0.0,0.0]"^^<https://w3id.org/rete/ns#vector> .
+<http://ex/s1> <http://ex/icon> "icon.png"^^<https://w3id.org/rete/ns#file> .
+<http://ex/s2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://ex/Site> .
+<http://ex/s2> <http://ex/score> "10.0"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+<http://ex/s2> <http://ex/link> <http://ex/s1> .
+<http://ex/s2> <http://www.opengis.net/ont/geosparql#asWKT> "POINT(-74.00 40.71)"^^<http://www.opengis.net/ont/geosparql#wktLiteral> .
+<http://ex/s2> <http://ex/vec> "[0.0,1.0,0.0,0.0]"^^<https://w3id.org/rete/ns#vector> .
+EOF
+check "0.9 combined build"  "triples"      -- "$B" build "$T/arch09.nt" -o "$T/arch09.rete" --no-pyramid \
+  --typed-values --dict-codec fsst --dict-chunk-kib 4 --spatial-index --vector-index \
+  --csr --blobs-dir "$T/assets09" --subject-layout shape --permutations 2
+check "0.9 verify"          "OK .*format 0x09" -- "$B" verify "$T/arch09.rete"
+check "0.9 typed filter"    "ex/s1"        -- "$B" sparql "$T/arch09.rete" \
+  "SELECT ?s WHERE { ?s <http://ex/score> ?v FILTER(?v > 20.0) }"
+check "0.9 spatial filter"  "ex/s1"        -- "$B" sparql "$T/arch09.rete" \
+  'PREFIX geof: <http://www.opengis.net/def/function/geosparql/> SELECT ?s WHERE { ?s <http://www.opengis.net/ont/geosparql#asWKT> ?g FILTER(geof:sfIntersects(?g, "POLYGON((2.0 48.0, 3.0 48.0, 3.0 49.0, 2.0 49.0, 2.0 48.0))"^^<http://www.opengis.net/ont/geosparql#wktLiteral>)) }'
+check "0.9 vector nearest"  "ex/s1"        -- "$B" sparql "$T/arch09.rete" \
+  'SELECT ?s WHERE { (?s ?sc) <https://w3id.org/rete/fn#nearest> ("[1.0,0.0,0.0,0.0]" 1) }'
+check "0.9 edges csr 64"    "^[0-9]"       -- "$B" edges "$T/arch09.rete" --csr --index-width 64
+check "0.9 blob --list"     "image/png"    -- "$B" blob "$T/arch09.rete" --list
 
 echo "== examples/*.rete =="
 # Each example source has its .rete next to it: it opens with this rete and is what its source builds (content hash).

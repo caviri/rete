@@ -311,6 +311,10 @@ the same predicates and base64 values of every input are sealed"
             derive_iris: true,
             blobs: None,
             seal: seal_static,
+            spatial_index: false,
+            vector_index: None,
+            blobs_dir: None,
+            csr: None,
         },
         perms,
         graphs,
@@ -439,6 +443,10 @@ the same predicates and base64 values of every input are sealed"
             // are sealed again, with every other base64Binary literal.
             blobs: None,
             seal: seal_plan,
+            spatial_index: false,
+            vector_index: None,
+            blobs_dir: None,
+            csr: None,
         },
     )
     .map_err(|e| anyhow::anyhow!("{e}"))?;
