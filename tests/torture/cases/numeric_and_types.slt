@@ -1,0 +1,334 @@
+# XSD Numeric Tower, IEEE-754 Edge Cases, XPath math:*, OpenMath, Kleene Logic, Casts, & Temporal Rules
+
+dataset nums trig
+@prefix : <http://ex/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+:row1 :int 42 ; :dec 12.5 ; :flt "1.5"^^xsd:float ; :dbl "2.25E0"^^xsd:double .
+:nanNode :v "NaN"^^xsd:double .
+:posZero :v "0.0E0"^^xsd:double .
+:negZero :v "-0.0E0"^^xsd:double .
+:posInf  :v "INF"^^xsd:double .
+:negInf  :v "-INF"^^xsd:double .
+
+:t1 :dt "2024-02-29T23:30:00Z"^^xsd:dateTime .
+:t2 :dt "2024-03-01T01:30:00+02:00"^^xsd:dateTime .
+:t3 :dt "2006-08-23T00:00:00Z"^^xsd:dateTime .
+:t4 :dt "2006-08-23T05:00:00"^^xsd:dateTime .
+:t5 :dt "2006-08-24T00:00:00"^^xsd:dateTime .
+
+:d1 :dur "P1D"^^xsd:dayTimeDuration .
+:d2 :dur "PT24H"^^xsd:dayTimeDuration .
+:d3 :dur "P1Y2M"^^xsd:yearMonthDuration .
+:d4 :dur "P13M"^^xsd:yearMonthDuration .
+
+_:b1 :kind "blank_sample" .
+----
+
+# 1a. Exact i64::MAX boundary cross-checked with Oxigraph
+query rowsort oxigraph i64_max_exact
+SELECT (9223372036854775806 + 1 AS ?v) WHERE {}
+----
+"9223372036854775807"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 1b. 64-bit boundary crossing into i128 (9223372036854775807 + 1; rete supports full i128)
+query rowsort i64_max_plus_one
+SELECT (9223372036854775807 + 1 AS ?v) WHERE {}
+----
+"9223372036854775808"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 2. Large i128 exact multiplication (10^18 * 10^18 = 10^36)
+query rowsort i128_large_mul
+SELECT (1000000000000000000 * 1000000000000000000 AS ?v) WHERE {}
+----
+"1000000000000000000000000000000000000"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 3. i128::MAX + 1 overflows cleanly to error (unbound), never wrapping!
+query rowsort oxigraph i128_overflow_is_unbound
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT (BOUND(?ov) AS ?hasVal) WHERE {
+  BIND("170141183460469231731687303715884105727"^^xsd:integer + 1 AS ?ov)
+}
+----
+"false"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 4. Exact xsd:decimal addition (0.1 + 0.2 == 0.3, no binary float drift)
+query rowsort oxigraph decimal_exact_tenths
+SELECT (0.1 + 0.2 = 0.3 AS ?eq) (0.1 + 0.2 AS ?sum) WHERE {}
+----
+"true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "0.3"^^<http://www.w3.org/2001/XMLSchema#decimal>
+
+# 5. Exact integer division producing xsd:decimal
+query rowsort oxigraph integer_exact_div
+SELECT (1 / 8 AS ?q) (-7 / 2 AS ?neg) WHERE {}
+----
+"0.125"^^<http://www.w3.org/2001/XMLSchema#decimal> | "-3.5"^^<http://www.w3.org/2001/XMLSchema#decimal>
+
+# 6. 34-digit inexact decimal division and 38-digit scale rounding (rete 256-bit decimal engine)
+query rowsort decimal_34_and_38_digit_precision
+SELECT (1 / 3 AS ?third) (1 / 3000000 AS ?scaled) WHERE {}
+----
+"0.3333333333333333333333333333333333"^^<http://www.w3.org/2001/XMLSchema#decimal> | "0.00000033333333333333333333333333333333"^^<http://www.w3.org/2001/XMLSchema#decimal>
+
+# 7. Integer/decimal division by zero produces error -> unbound
+query rowsort oxigraph div_by_zero_unbound
+SELECT (BOUND(?z1) AS ?b1) (COALESCE(1 / 0, 1.0 / 0.0, 77) AS ?fallback) WHERE {
+  BIND(1 / 0 AS ?z1)
+}
+----
+"false"^^<http://www.w3.org/2001/XMLSchema#boolean> | "77"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 8. XSD numeric type promotion ladder (integer -> decimal -> float -> double)
+query rowsort oxigraph numeric_type_promotion
+PREFIX : <http://ex/>
+SELECT (DATATYPE(?int + ?dec) AS ?dt1)
+       (DATATYPE(?dec + ?flt) AS ?dt2)
+       (DATATYPE(?flt + ?dbl) AS ?dt3)
+WHERE {
+  :row1 :int ?int ; :dec ?dec ; :flt ?flt ; :dbl ?dbl .
+}
+----
+<http://www.w3.org/2001/XMLSchema#decimal> | <http://www.w3.org/2001/XMLSchema#float> | <http://www.w3.org/2001/XMLSchema#double>
+
+# 9. IEEE-754 NaN semantics: NaN != NaN, NaN < 1 is false, sameTerm(NaN, NaN) is true
+query rowsort nan_ieee_semantics
+PREFIX : <http://ex/>
+SELECT (?v = ?v AS ?eq) (?v != ?v AS ?ne) (?v < 1.0e0 AS ?lt) (sameTerm(?v, ?v) AS ?same) WHERE {
+  :nanNode :v ?v .
+}
+----
+"false"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 10. IEEE-754 signed zeros and infinities
+query rowsort oxigraph signed_zero_and_infinity
+PREFIX : <http://ex/>
+SELECT (?pz = ?nz AS ?zeroEq)
+       (sameTerm(?pz, ?nz) AS ?zeroSame)
+       (1.0e0 / ?pz = ?pi AS ?posDiv)
+       (1.0e0 / ?nz = ?ni AS ?negDiv)
+       (?ni < ?pz && ?pz < ?pi AS ?infOrd)
+WHERE {
+  :posZero :v ?pz .
+  :negZero :v ?nz .
+  :posInf  :v ?pi .
+  :negInf  :v ?ni .
+}
+----
+"true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 11. ABS, CEIL, FLOOR, ROUND (XPath half-toward-+inf: ROUND(2.5)=3.0, ROUND(-2.5)=-2.0)
+query rowsort oxigraph abs_ceil_floor_round
+SELECT (ABS(-42) AS ?a)
+       (CEIL(-2.3) AS ?c)
+       (FLOOR(-2.3) AS ?f)
+       (ROUND(2.5) AS ?rp)
+       (ROUND(-2.5) AS ?rn)
+WHERE {}
+----
+"42"^^<http://www.w3.org/2001/XMLSchema#integer> | "-2.0"^^<http://www.w3.org/2001/XMLSchema#decimal> | "-3.0"^^<http://www.w3.org/2001/XMLSchema#decimal> | "3.0"^^<http://www.w3.org/2001/XMLSchema#decimal> | "-2.0"^^<http://www.w3.org/2001/XMLSchema#decimal>
+
+# 12. XPath math:* functions (pi, sqrt, pow, exp10, log10, sin, cos, atan2)
+query rowsort xpath_math_functions
+PREFIX math: <http://www.w3.org/2005/xpath-functions/math#>
+SELECT (math:sqrt(81) AS ?sq)
+       (math:pow(2, 10) AS ?pw)
+       (math:exp10(3) AS ?e10)
+       (math:log10(10000) AS ?l10)
+       (ABS(math:sin(math:pi() / 2) - 1.0e0) < 1.0e-12 AS ?sinOk)
+       (ABS(math:cos(0) - 1.0e0) < 1.0e-12 AS ?cosOk)
+       (ABS(math:atan2(1, 1) - (math:pi() / 4)) < 1.0e-12 AS ?atan2Ok)
+WHERE {}
+----
+"9.0E0"^^<http://www.w3.org/2001/XMLSchema#double> | "1.024E3"^^<http://www.w3.org/2001/XMLSchema#double> | "1.0E3"^^<http://www.w3.org/2001/XMLSchema#double> | "4.0E0"^^<http://www.w3.org/2001/XMLSchema#double> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 13. OpenMath CD extension functions (arith1#root, transc1#log, rounding1#trunc, minmax1#min/max, nums1#e)
+query rowsort openmath_cd_extensions
+SELECT (<http://www.openmath.org/cd/arith1#root>(-27, 3) AS ?cbrt)
+       (<http://www.openmath.org/cd/transc1#log>(2, 1024) AS ?lg2)
+       (<http://www.openmath.org/cd/rounding1#trunc>(-2.9) AS ?tr)
+       (<http://www.openmath.org/cd/minmax1#min>(10, 2.5, 7) AS ?mn)
+       (<http://www.openmath.org/cd/minmax1#max>(10, 2.5, 7) AS ?mx)
+       (ABS(<http://www.openmath.org/cd/transc1#ln>(<http://www.openmath.org/cd/nums1#e>()) - 1.0e0) < 1.0e-12 AS ?eOk)
+WHERE {}
+----
+"-3.0E0"^^<http://www.w3.org/2001/XMLSchema#double> | "1.0E1"^^<http://www.w3.org/2001/XMLSchema#double> | "-2.0"^^<http://www.w3.org/2001/XMLSchema#decimal> | "2.5"^^<http://www.w3.org/2001/XMLSchema#decimal> | "10.0"^^<http://www.w3.org/2001/XMLSchema#decimal> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 14. Kleene 3-valued logic truth table for && (F&&E = F, E&&F = F, T&&E = E)
+query rowsort oxigraph kleene_and_truth_table
+SELECT (false && (1 / 0 > 0) AS ?fe)
+       ((1 / 0 > 0) && false AS ?ef)
+       (BOUND(?te) AS ?teBound)
+WHERE {
+  BIND(true && (1 / 0 > 0) AS ?te)
+}
+----
+"false"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 15. Kleene 3-valued logic truth table for || and ! (T||E = T, E||T = T, F||E = E, !E = E)
+query rowsort oxigraph kleene_or_not_truth_table
+SELECT (true || (1 / 0 > 0) AS ?te)
+       ((1 / 0 > 0) || true AS ?et)
+       (BOUND(?fe) AS ?feBound)
+       (BOUND(?ne) AS ?neBound)
+WHERE {
+  BIND(false || (1 / 0 > 0) AS ?fe)
+  BIND(!(1 / 0 > 0) AS ?ne)
+}
+----
+"true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 16. IN / NOT IN with error propagation
+query rowsort oxigraph in_not_in_error_propagation
+SELECT (2 IN (1, 1 / 0, 2) AS ?hitWithErr)
+       (BOUND(?missWithErr) AS ?missBound)
+       (5 NOT IN (1, 2, 3) AS ?notInOk)
+WHERE {
+  BIND(9 IN (1, 1 / 0, 2) AS ?missWithErr)
+}
+----
+"true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 17. IF error condition propagates vs lazy branch skip
+query rowsort oxigraph if_condition_error_and_lazy_branch
+SELECT (IF(true, "yes", 1 / 0) AS ?taken)
+       (BOUND(?errCond) AS ?errBound)
+WHERE {
+  BIND(IF(1 / 0 > 0, "a", "b") AS ?errCond)
+}
+----
+"yes" | "false"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 18. XSD type constructor casts
+query rowsort oxigraph xsd_type_casts
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT (xsd:integer("-123") AS ?ci)
+       (xsd:decimal("45.60") AS ?cd)
+       (xsd:boolean("1") AS ?cb1)
+       (xsd:boolean(0) AS ?cb0)
+       (xsd:string(99) AS ?cs)
+       (BOUND(?badInt) AS ?badBound)
+WHERE {
+  BIND(xsd:integer("12.3") AS ?badInt)
+}
+----
+"-123"^^<http://www.w3.org/2001/XMLSchema#integer> | "45.6"^^<http://www.w3.org/2001/XMLSchema#decimal> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean> | "99" | "false"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 19. Term inspection predicates (isIRI, isBLANK, isLITERAL, isNUMERIC) & STR(blank) error
+query rowsort oxigraph term_kind_builtins
+PREFIX : <http://ex/>
+SELECT (isBLANK(?b) AS ?ib)
+       (isIRI(:row1) AS ?ii)
+       (isLITERAL("abc") AS ?il)
+       (isNUMERIC(42) AS ?in1)
+       (isNUMERIC("42") AS ?in2)
+       (BOUND(?strBlank) AS ?sb)
+WHERE {
+  ?b :kind "blank_sample" .
+  BIND(STR(?b) AS ?strBlank)
+}
+----
+"true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 20. Term constructors: IRI, STRDT, STRLANG
+query rowsort oxigraph term_constructors
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT (IRI("http://ex/minted") AS ?u)
+       (STRDT("2026-07-14", xsd:date) AS ?d)
+       (STRLANG("bonjour", "fr") AS ?l)
+WHERE {}
+----
+<http://ex/minted> | "2026-07-14"^^<http://www.w3.org/2001/XMLSchema#date> | "bonjour"@fr
+
+# 21. BNODE("key") same within row, distinct across rows
+query rowsort oxigraph bnode_scoping
+PREFIX : <http://ex/>
+SELECT (isBLANK(BNODE("k")) && BNODE("k") = BNODE("k") && BNODE("k1") != BNODE("k2") AS ?ok) WHERE {}
+----
+"true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 22. Cryptographic digest functions (MD5, SHA1, SHA256, SHA384, SHA512)
+query rowsort oxigraph crypto_hashes
+SELECT (MD5("abc") AS ?md5)
+       (SHA1("abc") AS ?sha1)
+       (SHA256("abc") AS ?sha256)
+       (STRLEN(SHA384("abc")) AS ?len384)
+       (STRLEN(SHA512("abc")) AS ?len512)
+WHERE {}
+----
+"900150983cd24fb0d6963f7d28e17f72" | "a9993e364706816aba3e25717850c26c9cd0d89d" | "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" | "96"^^<http://www.w3.org/2001/XMLSchema#integer> | "128"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 23. Leap-year instant equality across timezone offsets (2024-02-29T23:30Z == 2024-03-01T01:30+02:00)
+query rowsort oxigraph leap_year_timezone_equality
+PREFIX : <http://ex/>
+SELECT (?a = ?b AS ?sameInstant) (sameTerm(?a, ?b) AS ?sameLex) WHERE {
+  :t1 :dt ?a .
+  :t2 :dt ?b .
+}
+----
+"true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 24. W3C 14-hour zoned vs unzoned indeterminacy (5h apart => error/unbound; 24h apart => determinate true!)
+query rowsort w3c_14_hour_indeterminacy
+PREFIX : <http://ex/>
+SELECT (BOUND(?indetEq) AS ?eqBound)
+       (BOUND(?indetLt) AS ?ltBound)
+       (?zoned < ?farUnzoned AS ?detLt)
+WHERE {
+  :t3 :dt ?zoned .
+  :t4 :dt ?nearUnzoned .
+  :t5 :dt ?farUnzoned .
+  BIND(?zoned = ?nearUnzoned AS ?indetEq)
+  BIND(?zoned < ?nearUnzoned AS ?indetLt)
+}
+----
+"false"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 25. Date/time component extractors (YEAR, MONTH, DAY, HOURS, MINUTES, SECONDS, TIMEZONE, TZ)
+query rowsort oxigraph datetime_extractors
+PREFIX : <http://ex/>
+SELECT (YEAR(?d) AS ?y)
+       (MONTH(?d) AS ?m)
+       (DAY(?d) AS ?day)
+       (HOURS(?d) AS ?h)
+       (MINUTES(?d) AS ?min)
+       (SECONDS(?d) AS ?sec)
+       (TIMEZONE(?d) AS ?tzDur)
+       (TZ(?d) AS ?tzStr)
+WHERE {
+  :t2 :dt ?d .
+}
+----
+"2024"^^<http://www.w3.org/2001/XMLSchema#integer> | "3"^^<http://www.w3.org/2001/XMLSchema#integer> | "1"^^<http://www.w3.org/2001/XMLSchema#integer> | "1"^^<http://www.w3.org/2001/XMLSchema#integer> | "30"^^<http://www.w3.org/2001/XMLSchema#integer> | "0.0"^^<http://www.w3.org/2001/XMLSchema#decimal> | "PT2H"^^<http://www.w3.org/2001/XMLSchema#dayTimeDuration> | "+02:00"
+
+# 26. TIMEZONE() on unzoned dateTime errors (unbound), while TZ() returns ""
+query rowsort oxigraph unzoned_timezone_vs_tz
+PREFIX : <http://ex/>
+SELECT (BOUND(?tzd) AS ?hasTzDur) (TZ(?d) AS ?tzStr) WHERE {
+  :t4 :dt ?d .
+  BIND(TIMEZONE(?d) AS ?tzd)
+}
+----
+"false"^^<http://www.w3.org/2001/XMLSchema#boolean> | ""
+
+# 27. XSD duration comparisons (P1D == PT24H, P1Y2M > P13M, P1M vs P30D indeterminate)
+query rowsort duration_value_space
+PREFIX : <http://ex/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT (?a = ?b AS ?dayEq)
+       (?c > ?d AS ?ymGt)
+       (BOUND(?indetDur) AS ?indetBound)
+WHERE {
+  :d1 :dur ?a .
+  :d2 :dur ?b .
+  :d3 :dur ?c .
+  :d4 :dur ?d .
+  BIND("P1M"^^xsd:duration < "P30D"^^xsd:duration AS ?indetDur)
+}
+----
+"true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 28. Syntax error query rejected across all StorageMatrix configurations
+query error malformed_sparql_rejected
+SELECT ?s WHERE { ?s <http://ex/p>
+----
+parse error

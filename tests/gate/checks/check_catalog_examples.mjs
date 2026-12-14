@@ -82,7 +82,7 @@ async function openDataset(page, group) {
   await page.waitForFunction(
     (count) => window.PlaygroundEditor
       && document.getElementById("run")
-      && document.querySelectorAll("#examples [data-example]").length === count,
+      && document.querySelectorAll('#examples article:not([data-family="Card"]) [data-example]').length === count,
     // Every example the catalog defines, not the subset being run: the page
     // draws a button for a `skipCapture` example like any other. See
     // catalogDatasetGroups().

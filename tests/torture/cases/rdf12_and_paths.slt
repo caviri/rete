@@ -1,0 +1,280 @@
+# SPARQL 1.2 Triple Terms / Reifiers / Base Direction, Unicode Strings & Cyclic Property Paths
+
+dataset rdf12 trig
+VERSION "1.2"
+@prefix : <http://ex/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# Asserted triples with RDF 1.2 annotations + explicit reifiers + nested triple terms
+:alice :knows :bob ~ :r1 {| :since 2020 ; :confidence 0.95 |} .
+:r2 rdf:reifies <<( :bob :knows :carol )>> ;
+    :since 2022 ;
+    :confidence 0.60 .
+:audit1 :reviews <<( :r1 :confidence 0.95 )>> ;
+        :verdict "approved" .
+
+# Multi-byte Unicode + RDF 1.2 directional language strings
+:doc1 :title "🦀 Rust & RDF" ;
+      :greeting "مرحبا"@ar--rtl , "hello"@en--ltr , "bonjour"@fr .
+:doc2 :title "Cafe\u0301 & Naïve" ;
+      :code " item-42 / item-99 " .
+
+# Cyclic directed graph for property paths: n1 -> n2 -> n3 -> n1 (3-cycle), n3 -> n4, n2 -[:alt]-> n5
+:n1 :next :n2 ; :meta "root" .
+:n2 :next :n3 ; :alt :n5 .
+:n3 :next :n1 , :n4 .
+:n4 :meta "leaf" .
+----
+
+# 1. RDF 1.2 reifier query matching both annotation reifier (:r1) and unasserted reifier (:r2)
+query rowsort oxigraph rdf12_reifiers_match
+VERSION "1.2"
+PREFIX : <http://ex/>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+SELECT ?r ?s ?o ?since WHERE {
+  ?r rdf:reifies <<( ?s :knows ?o )>> ;
+     :since ?since .
+}
+----
+<http://ex/r1> | <http://ex/alice> | <http://ex/bob> | "2020"^^<http://www.w3.org/2001/XMLSchema#integer>
+<http://ex/r2> | <http://ex/bob> | <http://ex/carol> | "2022"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 2. RDF 1.2 annotation pattern syntax `?s :knows ?o {| :since ?y |}` (matches ONLY asserted + annotated triples!)
+query rowsort oxigraph rdf12_annotation_pattern
+VERSION "1.2"
+PREFIX : <http://ex/>
+SELECT ?s ?o ?y WHERE {
+  ?s :knows ?o {| :since ?y |} .
+}
+----
+<http://ex/alice> | <http://ex/bob> | "2020"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 3. Triple-term inspection & construction: isTRIPLE, SUBJECT, PREDICATE, OBJECT, TRIPLE
+query rowsort oxigraph triple_term_accessors
+VERSION "1.2"
+PREFIX : <http://ex/>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+SELECT ?r (SUBJECT(?tt) AS ?s) (PREDICATE(?tt) AS ?p) (OBJECT(?tt) AS ?o) (TRIPLE(SUBJECT(?tt), PREDICATE(?tt), OBJECT(?tt)) = ?tt AS ?roundtrip) WHERE {
+  ?r rdf:reifies ?tt .
+  FILTER(isTRIPLE(?tt))
+}
+----
+<http://ex/r1> | <http://ex/alice> | <http://ex/knows> | <http://ex/bob> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+<http://ex/r2> | <http://ex/bob> | <http://ex/knows> | <http://ex/carol> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 4. Nested triple-term reconstruction (exercises P_TRIPLE_TERMS Group 4 string elision in 0x09!)
+query rowsort oxigraph nested_triple_term
+VERSION "1.2"
+PREFIX : <http://ex/>
+SELECT ?audit (SUBJECT(?tt) AS ?sub) (OBJECT(?tt) AS ?val) ?verdict WHERE {
+  ?audit :reviews ?tt ; :verdict ?verdict .
+  FILTER(isTRIPLE(?tt))
+}
+----
+<http://ex/audit1> | <http://ex/r1> | "0.95"^^<http://www.w3.org/2001/XMLSchema#decimal> | "approved"
+
+# 5. TRIPLE() with literal in subject position is a type error (unbound)
+query rowsort oxigraph triple_bad_subject_error
+VERSION "1.2"
+PREFIX : <http://ex/>
+SELECT (BOUND(?bad) AS ?b) WHERE {
+  BIND(TRIPLE("not-a-subject", :p, :o) AS ?bad)
+}
+----
+"false"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 6. SPARQL 1.2 base direction: LANG, LANGDIR, hasLANG, hasLANGDIR
+query rowsort oxigraph sparql12_langdir_inspection
+VERSION "1.2"
+PREFIX : <http://ex/>
+SELECT (LANG(?g) AS ?l) (LANGDIR(?g) AS ?d) (hasLANG(?g) AS ?hl) (hasLANGDIR(?g) AS ?hd) WHERE {
+  :doc1 :greeting ?g .
+}
+----
+"ar" | "rtl" | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+"en" | "ltr" | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+"fr" | "" | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 7. SPARQL 1.2 STRLANGDIR constructor matching stored rdf:dirLangString
+query rowsort oxigraph sparql12_strlangdir_construct
+VERSION "1.2"
+PREFIX : <http://ex/>
+SELECT ?doc WHERE {
+  ?doc :greeting ?g .
+  FILTER(?g = STRLANGDIR("مرحبا", "ar", "rtl"))
+}
+----
+<http://ex/doc1>
+
+# 8. LANGMATCHES wildcard & prefix matching
+query rowsort oxigraph langmatches_filter
+PREFIX : <http://ex/>
+SELECT (COUNT(?g) AS ?tagged) WHERE {
+  :doc1 :greeting ?g .
+  FILTER(LANGMATCHES(LANG(?g), "*"))
+}
+----
+"3"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 9. Multi-byte Unicode code-point counting & slicing (emoji 🦀 is 4 UTF-8 bytes = 1 SPARQL char!)
+query rowsort oxigraph unicode_strlen_substr
+PREFIX : <http://ex/>
+SELECT (STRLEN(?t) AS ?len) (SUBSTR(?t, 1, 1) AS ?crab) (SUBSTR(?t, 3, 4) AS ?word) WHERE {
+  :doc1 :title ?t .
+}
+----
+"12"^^<http://www.w3.org/2001/XMLSchema#integer> | "🦀" | "Rust"
+
+# 10. Combining accent sequence (e + U+0301 = 2 Unicode scalar values in NFD)
+query rowsort oxigraph unicode_combining_accents
+PREFIX : <http://ex/>
+SELECT (STRLEN(?t) AS ?len) (STRSTARTS(UCASE(?t), "CAFE") AS ?upOk) (STRENDS(LCASE(?t), "naïve") AS ?loOk) WHERE {
+  :doc2 :title ?t .
+}
+----
+"13"^^<http://www.w3.org/2001/XMLSchema#integer> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 11. STRSTARTS, STRENDS, CONTAINS, STRBEFORE, STRAFTER
+query rowsort oxigraph string_slice_builtins
+PREFIX : <http://ex/>
+SELECT (STRSTARTS(?t, "🦀") AS ?st)
+       (STRENDS(?t, "RDF") AS ?en)
+       (CONTAINS(?t, "&") AS ?ct)
+       (STRBEFORE(?t, " & ") AS ?bef)
+       (STRAFTER(?t, " & ") AS ?aft)
+       (STRBEFORE(?t, "MISSING") AS ?miss)
+WHERE {
+  :doc1 :title ?t .
+}
+----
+"true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "🦀 Rust" | "RDF" | ""
+
+# 12. REPLACE & REGEX with i, m, s, x flags
+query rowsort oxigraph regex_flags_and_replace
+SELECT (REGEX("Hello\nWorld", "^world$", "im") AS ?im)
+       (REGEX("a\nb", "a.b", "s") AS ?dotall)
+       (REGEX("abc", "^a b c$", "x") AS ?freeSpace)
+       (REGEX("a+b*c?", "a\\+b\\*c\\?") AS ?escapedMeta)
+       (REPLACE("item-42 / item-99", "item-([0-9]+)", "#$1") AS ?rep)
+WHERE {}
+----
+"true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean> | "#42 / #99"
+
+# 13. ENCODE_FOR_URI & CONCAT
+query rowsort oxigraph encode_for_uri_concat
+SELECT (CONCAT("https://ex.org/", ENCODE_FOR_URI("a b/🦀")) AS ?url) WHERE {}
+----
+"https://ex.org/a%20b%2F%F0%9F%A6%80"
+
+# 14. Property path sequence (:next/:next)
+query rowsort oxigraph path_sequence_two_hops
+PREFIX : <http://ex/>
+SELECT ?dst WHERE {
+  :n1 :next/:next ?dst .
+}
+----
+<http://ex/n3>
+
+# 15. Property path inverse (^:next)
+query rowsort oxigraph path_inverse
+PREFIX : <http://ex/>
+SELECT ?src WHERE {
+  :n1 ^:next ?src .
+}
+----
+<http://ex/n3>
+
+# 16. Property path alternative (:next|:alt)
+query rowsort oxigraph path_alternative
+PREFIX : <http://ex/>
+SELECT ?dst WHERE {
+  :n2 (:next|:alt) ?dst .
+}
+----
+<http://ex/n3>
+<http://ex/n5>
+
+# 17. Cyclic transitive closure (:next+) from :n1 terminates cleanly with all 4 reachable nodes
+query rowsort oxigraph path_cyclic_plus_bound_src
+PREFIX : <http://ex/>
+SELECT DISTINCT ?dst WHERE {
+  :n1 :next+ ?dst .
+}
+----
+<http://ex/n1>
+<http://ex/n2>
+<http://ex/n3>
+<http://ex/n4>
+
+# 18. Self-cycle detection (`?x :next+ ?x`) finds exact 3-cycle members (:n1, :n2, :n3) and excludes :n4
+query rowsort oxigraph path_cycle_members
+PREFIX : <http://ex/>
+SELECT DISTINCT ?x WHERE {
+  ?x :next+ ?x .
+}
+----
+<http://ex/n1>
+<http://ex/n2>
+<http://ex/n3>
+
+# 19. Reflexive-transitive closure (:next*) from leaf :n4 yields only :n4 itself
+query rowsort oxigraph path_star_from_leaf
+PREFIX : <http://ex/>
+SELECT ?dst WHERE {
+  :n4 :next* ?dst .
+}
+----
+<http://ex/n4>
+
+# 20. Reverse transitive closure (:next+ with bound target :n4)
+query rowsort oxigraph path_plus_bound_dst
+PREFIX : <http://ex/>
+SELECT DISTINCT ?src WHERE {
+  ?src :next+ :n4 .
+}
+----
+<http://ex/n1>
+<http://ex/n2>
+<http://ex/n3>
+
+# 21. Zero-or-one path (:alt?) from :n2
+query rowsort oxigraph path_zero_or_one
+PREFIX : <http://ex/>
+SELECT DISTINCT ?dst WHERE {
+  :n2 :alt? ?dst .
+}
+----
+<http://ex/n2>
+<http://ex/n5>
+
+# 22. Negated property set `!(:next|:meta)` from :n2 finds only `:alt -> :n5`
+query rowsort oxigraph path_negated_property_set
+PREFIX : <http://ex/>
+SELECT ?o WHERE {
+  :n2 !(:next|:meta) ?o .
+}
+----
+<http://ex/n5>
+
+# 23. Inverse negated property set `!(^:next)` into :n5 finds :n2 (via :alt)
+query rowsort oxigraph path_inverse_negated_set
+PREFIX : <http://ex/>
+SELECT ?s WHERE {
+  :n5 !(^:next) ?s .
+}
+----
+<http://ex/n2>
+
+# 24. Composed path `(:next|:alt)+` from :n1 reaches all 5 nodes (:n1..:n5)
+query rowsort oxigraph path_composed_closure
+PREFIX : <http://ex/>
+SELECT DISTINCT ?dst WHERE {
+  :n1 (:next|:alt)+ ?dst .
+}
+----
+<http://ex/n1>
+<http://ex/n2>
+<http://ex/n3>
+<http://ex/n4>
+<http://ex/n5>

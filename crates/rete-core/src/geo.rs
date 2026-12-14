@@ -9,8 +9,10 @@
 
 /// A coordinate. `x` = longitude, `y` = latitude (CRS84 axis order).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Coord {
+pub struct Coord {
+    /// Longitude (`x`) in degrees.
     pub x: f64,
+    /// Latitude (`y`) in degrees.
     pub y: f64,
 }
 
@@ -21,13 +23,18 @@ type Ring = Vec<Coord>;
 // Variant names are the canonical OGC WKT geometry types — keep them verbatim.
 #[allow(clippy::enum_variant_names)]
 #[derive(Clone, Debug)]
-pub(crate) enum Geometry {
+pub enum Geometry {
     /// `POINT EMPTY` → `None`.
     Point(Option<Coord>),
+    /// `MULTIPOINT`.
     MultiPoint(Vec<Coord>),
+    /// `LINESTRING`.
     LineString(Vec<Coord>),
+    /// `MULTILINESTRING`.
+    MultiLineString(Vec<Vec<Coord>>),
     /// `rings[0]` = exterior, `rings[1..]` = holes.
     Polygon(Vec<Ring>),
+    /// `MULTIPOLYGON`.
     MultiPolygon(Vec<Vec<Ring>>),
     /// Parsed for completeness; relations over it are a type error (`None`) in v1.
     GeometryCollection(Vec<Geometry>),
@@ -69,9 +76,20 @@ const EARTH_R_M: f64 = 6_371_008.8;
 /// malformed input (unbalanced parens, non-numeric/non-finite coordinate,
 /// trailing garbage, unknown keyword).
 pub(crate) fn parse_wkt(input: &str) -> Option<Geometry> {
+    parse_wkt_with_crs(input).map(|(_, g)| g)
+}
+
+/// Like [`parse_wkt`], also returning the optional leading CRS IRI (without
+/// angle brackets) if one preceded the WKT geometry keyword.
+pub(crate) fn parse_wkt_with_crs(input: &str) -> Option<(Option<&str>, Geometry)> {
     let mut s = input.trim_start();
+    let mut crs = None;
     if let Some(rest) = s.strip_prefix('<') {
         let end = rest.find('>')?;
+        let uri = rest[..end].trim();
+        if !uri.is_empty() {
+            crs = Some(uri);
+        }
         s = rest[end + 1..].trim_start();
     }
     let mut p = Parser {
@@ -80,7 +98,7 @@ pub(crate) fn parse_wkt(input: &str) -> Option<Geometry> {
     };
     let g = p.geometry(0)?;
     p.ws();
-    p.b.get(p.i).is_none().then_some(g)
+    p.b.get(p.i).is_none().then_some((crs, g))
 }
 
 struct Parser<'a> {
@@ -232,6 +250,22 @@ impl Parser<'_> {
                 self.expect(b')')?;
                 pts
             }),
+            "MULTILINESTRING" => Geometry::MultiLineString(if empty {
+                Vec::new()
+            } else {
+                self.expect(b'(')?;
+                let mut lines = Vec::new();
+                loop {
+                    self.expect(b'(')?;
+                    lines.push(self.coord_list()?);
+                    self.expect(b')')?;
+                    if !self.eat(b',') {
+                        break;
+                    }
+                }
+                self.expect(b')')?;
+                lines
+            }),
             "POLYGON" => Geometry::Polygon(if empty {
                 Vec::new()
             } else {
@@ -316,6 +350,7 @@ fn collect_coords(g: &Geometry, out: &mut Vec<Coord>) {
         Geometry::Point(Some(c)) => out.push(*c),
         Geometry::Point(None) => {}
         Geometry::MultiPoint(cs) | Geometry::LineString(cs) => out.extend_from_slice(cs),
+        Geometry::MultiLineString(ls) => ls.iter().for_each(|l| out.extend_from_slice(l)),
         Geometry::Polygon(rings) => rings.iter().for_each(|r| out.extend_from_slice(r)),
         Geometry::MultiPolygon(ps) => ps.iter().flatten().for_each(|r| out.extend_from_slice(r)),
         Geometry::GeometryCollection(gs) => gs.iter().for_each(|g| collect_coords(g, out)),
@@ -332,6 +367,7 @@ fn edges(g: &Geometry) -> Vec<(Coord, Coord)> {
     };
     match g {
         Geometry::LineString(cs) => ring(cs),
+        Geometry::MultiLineString(ls) => ls.iter().for_each(|l| ring(l)),
         Geometry::Polygon(rings) => rings.iter().for_each(|r| ring(r)),
         Geometry::MultiPolygon(ps) => ps.iter().flatten().for_each(|r| ring(r)),
         Geometry::GeometryCollection(gs) => return gs.iter().flat_map(edges).collect(),
@@ -340,7 +376,7 @@ fn edges(g: &Geometry) -> Vec<(Coord, Coord)> {
     e
 }
 
-fn bbox(g: &Geometry) -> Option<(f64, f64, f64, f64)> {
+pub(crate) fn bbox(g: &Geometry) -> Option<(f64, f64, f64, f64)> {
     let cs = all_coords(g);
     let first = cs.first()?;
     let mut b = (first.x, first.y, first.x, first.y);

@@ -371,3 +371,104 @@ fn a_fetch_limit_stops_a_lazily_opened_local_file() {
         .failure()
         .stderr(predicate::str::contains("bytes fetched"));
 }
+
+#[test]
+fn build_with_csr_and_edges_csr_index_width_32_and_64() {
+    let dir = common::fixture();
+    let src = dir.write("edges.nq", NQ);
+    let plain_out = dir.path("plain.rete");
+    let csr_out = dir.path("csr.rete");
+    common::build(&src, &plain_out, &["--no-pyramid"]);
+    common::build(&src, &csr_out, &["--no-pyramid", "--csr"]);
+
+    // `rete verify` succeeds on the `--csr` file and checks every section digest.
+    common::rete()
+        .arg("verify")
+        .arg(&csr_out)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("OK"));
+
+    // `--csr` output matches between a file with `P_CSR` and a file without `P_CSR`,
+    // across `--index-width 32` and `--index-width 64`.
+    for width in ["32", "64"] {
+        for direction in ["out", "in"] {
+            let got_csr = common::rete()
+                .arg("edges")
+                .arg(&csr_out)
+                .args(["--csr", "--index-width", width, "--direction", direction])
+                .output()
+                .unwrap();
+            assert!(
+                got_csr.status.success(),
+                "{}",
+                String::from_utf8_lossy(&got_csr.stderr)
+            );
+            let got_plain = common::rete()
+                .arg("edges")
+                .arg(&plain_out)
+                .args(["--csr", "--index-width", width, "--direction", direction])
+                .output()
+                .unwrap();
+            assert!(got_plain.status.success());
+            assert_eq!(
+                got_csr.stdout, got_plain.stdout,
+                "width={width} dir={direction}"
+            );
+        }
+    }
+
+    // `--csr --format bin --index-width 64 --indptr ... -o ...` writes raw u64 arrays.
+    let ptr_bin = dir.path("indptr64.bin");
+    let idx_bin = dir.path("indices64.bin");
+    common::rete()
+        .arg("edges")
+        .arg(&csr_out)
+        .args([
+            "--csr",
+            "--format",
+            "bin",
+            "--index-width",
+            "64",
+            "--indptr",
+            ptr_bin.to_str().unwrap(),
+            "-o",
+            idx_bin.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+    let ptr_bytes = std::fs::read(&ptr_bin).unwrap();
+    let idx_bytes = std::fs::read(&idx_bin).unwrap();
+    assert_eq!(
+        ptr_bytes.len(),
+        (4 + 1) * 8,
+        "4 dense nodes + 1 u64 offsets"
+    );
+    assert_eq!(idx_bytes.len(), 4 * 8, "4 default-graph edges as u64");
+
+    // `--csr --format npy --index-width 64` emits `<u8` 1-D NumPy arrays for both!
+    let ptr_npy = dir.path("indptr.npy");
+    let idx_npy = dir.path("indices.npy");
+    common::rete()
+        .arg("edges")
+        .arg(&csr_out)
+        .args([
+            "--csr",
+            "--format",
+            "npy",
+            "--index-width",
+            "64",
+            "--indptr",
+            ptr_npy.to_str().unwrap(),
+            "-o",
+            idx_npy.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+    let idx_npy_bytes = std::fs::read(&idx_npy).unwrap();
+    let hdr = std::str::from_utf8(&idx_npy_bytes[10..128]).unwrap();
+    assert!(
+        hdr.contains("'<u8'") && hdr.contains("'shape': (4,)"),
+        "{hdr}"
+    );
+}

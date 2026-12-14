@@ -432,7 +432,7 @@ impl TermOrder {
 
 /// How many terms of a section are in each group.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct GroupCounts(pub [u32; GROUPS]);
+pub struct GroupCounts(pub [u64; GROUPS]);
 
 impl GroupCounts {
     /// Count one term.
@@ -440,31 +440,57 @@ impl GroupCounts {
         self.0[group(t) as usize] += 1;
     }
 
-    /// Ids `1..=lit_start()` are blank nodes and IRIs.
-    pub fn lit_start(&self) -> u32 {
+    /// 64-bit boundary: ids `1..=lit_start_u64()` are blank nodes and IRIs.
+    pub fn lit_start_u64(&self) -> u64 {
         self.0[G_BLANK as usize].saturating_add(self.0[G_IRI as usize])
     }
 
-    /// Ids `lit_start()+1..=text_end()` are text literals.
+    /// Ids `1..=lit_start()` are blank nodes and IRIs (saturated to `u32`).
+    pub fn lit_start(&self) -> u32 {
+        u32::try_from(self.lit_start_u64()).unwrap_or(u32::MAX)
+    }
+
+    /// 64-bit boundary: ids `lit_start_u64()+1..=text_end_u64()` are text literals.
+    pub fn text_end_u64(&self) -> u64 {
+        self.lit_start_u64().saturating_add(self.0[G_TEXT as usize])
+    }
+
+    /// Ids `lit_start()+1..=text_end()` are text literals (saturated to `u32`).
     pub fn text_end(&self) -> u32 {
-        self.lit_start().saturating_add(self.0[G_TEXT as usize])
+        u32::try_from(self.text_end_u64()).unwrap_or(u32::MAX)
+    }
+
+    /// 64-bit boundary: ids `text_end_u64()+1..=lit_end_u64()` are typed literals;
+    /// everything after is a quoted triple.
+    pub fn lit_end_u64(&self) -> u64 {
+        self.text_end_u64().saturating_add(self.0[G_TYPED as usize])
     }
 
     /// Ids `text_end()+1..=lit_end()` are typed literals; everything after
-    /// is a quoted triple.
+    /// is a quoted triple (saturated to `u32`).
     pub fn lit_end(&self) -> u32 {
-        self.text_end().saturating_add(self.0[G_TYPED as usize])
+        u32::try_from(self.lit_end_u64()).unwrap_or(u32::MAX)
+    }
+
+    /// Number of Group 4 (`G_TRIPLE`) terms in the section.
+    pub fn triple_count_u64(&self) -> u64 {
+        self.0[G_TRIPLE as usize]
     }
 
     /// Terms in all groups.
     pub fn total(&self) -> u64 {
-        self.0.iter().map(|&n| n as u64).sum()
+        self.0.iter().copied().fold(0u64, u64::saturating_add)
+    }
+
+    /// Is 64-bit section-local id `id` in an order-exact group?
+    pub fn is_exact_u64(&self, id: u64) -> bool {
+        !(id > self.text_end_u64() && id <= self.lit_end_u64())
     }
 
     /// Is section-local id `id` in an order-exact group, so that it compares
     /// with another exact id of the same section as the terms do?
     pub fn is_exact(&self, id: u32) -> bool {
-        !(id > self.text_end() && id <= self.lit_end())
+        self.is_exact_u64(id as u64)
     }
 }
 

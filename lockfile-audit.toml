@@ -53,6 +53,11 @@ ships = "the Rete File Explorer installers (macOS and Windows only, desktop-rele
 path = "fuzz"
 ships = "nothing (the cargo-fuzz harness), audited so its lockfile stays honest"
 
+[[cargo]]
+path = "tests/torture"
+lockfile = "generated"
+skip = "on-demand SQLite-style torture test harness; never runs in CI and ships nothing"
+
 # ---------------------------------------------------------------------------
 # npm packages, audited with `npm audit --omit=dev`: only what ships. Build and
 # test tooling (devDependencies) is out of scope here.

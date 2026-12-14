@@ -184,27 +184,44 @@ impl<'a> TripleBlock<'a> {
         // `zone.count` is untrusted; each pushed triple consumes ≥1 byte, so the
         // buffer length is a safe capacity ceiling (avoids an OOM on a bogus count).
         let mut out = Vec::with_capacity((self.zone.count as usize).min(self.bytes.len()));
+        self.try_for_each(|a, b, c| {
+            out.push((a, b, c));
+            Ok::<(), ()>(())
+        })
+        .ok()?;
+        Some(out)
+    }
+
+    /// Stream every `(a, b, c)` triple in ascending order without allocating a
+    /// `Vec<Triple>`. Returns the number of triples visited, or `Err(None)` on
+    /// malformed bytes, or `Err(Some(e))` when `f` stops with an error.
+    pub(crate) fn try_for_each<E>(
+        &self,
+        mut f: impl FnMut(u32, u32, u32) -> Result<(), E>,
+    ) -> Result<u64, Option<E>> {
         let mut pos = self.body_start;
-        let g = |pos: &mut usize| rd(self.bytes, pos);
+        let g = |pos: &mut usize| rd(self.bytes, pos).ok_or(None);
         let num_a = g(&mut pos)?;
+        let mut count = 0u64;
         let mut a = 0u32;
         for _ in 0..num_a {
             // checked_add: a delta chain that leaves the u32 id space is
             // corrupt; stop rather than wrap around to some other id.
-            a = a.checked_add(g(&mut pos)?)?;
+            a = a.checked_add(g(&mut pos)?).ok_or(None)?;
             let num_b = g(&mut pos)?;
             let mut b = 0u32;
             for _ in 0..num_b {
-                b = b.checked_add(g(&mut pos)?)?;
+                b = b.checked_add(g(&mut pos)?).ok_or(None)?;
                 let num_c = g(&mut pos)?;
                 let mut c = 0u32;
                 for _ in 0..num_c {
-                    c = c.checked_add(g(&mut pos)?)?;
-                    out.push((a, b, c));
+                    c = c.checked_add(g(&mut pos)?).ok_or(None)?;
+                    f(a, b, c).map_err(Some)?;
+                    count += 1;
                 }
             }
         }
-        Some(out)
+        Ok(count)
     }
 
     /// Build the byte-offset directory of this block's a-groups (one header
@@ -367,6 +384,80 @@ impl<'a> TripleBlock<'a> {
         cursor
     }
 
+    /// Probe the block for a **bound leading component** `target_a` without
+    /// building a [`GroupDirectory`]: walks `a`-groups from the start of the
+    /// block and **stops immediately** once `cur_a > target_a` (avoiding
+    /// decoding the remaining tail of a 64 KiB tile on one-shot point lookups).
+    /// Yields the exact same triples as `scan(Some(target_a), None, None)`.
+    pub fn find_a(&self, target_a: u32) -> BlockCursor<'a> {
+        self.probe_ab(target_a, None, None)
+    }
+
+    /// One-shot point/prefix probe for `(target_a, pb, pc)` without building a
+    /// [`GroupDirectory`]: skips `a < target_a` groups, stops immediately when
+    /// `cur_a > target_a`, and when `cur_a == target_a` positions a
+    /// [`BlockCursor`] at its first `b`-group (which in turn range-stops as
+    /// soon as `cur_b` passes a bound `pb`). Yields the exact same triples as
+    /// `scan(Some(target_a), pb, pc)`.
+    pub fn probe_ab(&self, target_a: u32, pb: Option<u32>, pc: Option<u32>) -> BlockCursor<'a> {
+        let mut cursor = BlockCursor {
+            bytes: self.bytes,
+            pos: self.body_start,
+            a: 0,
+            b: 0,
+            c: 0,
+            a_rem: 0,
+            b_rem: 0,
+            c_rem: 0,
+            started: true, // dead cursor unless `target_a` is found below
+            pa: Some(target_a),
+            pb,
+            pc,
+        };
+        let bytes = self.bytes;
+        let mut p = self.body_start;
+        let Some(num_a) = rd(bytes, &mut p) else {
+            return cursor;
+        };
+        let mut cur_a = 0u32;
+        for i in 0..num_a {
+            let Some(da) = rd(bytes, &mut p) else {
+                return cursor;
+            };
+            let Some(next_a) = cur_a.checked_add(da) else {
+                return cursor;
+            };
+            cur_a = next_a;
+            let Some(num_b) = rd(bytes, &mut p) else {
+                return cursor;
+            };
+            if cur_a > target_a {
+                return cursor;
+            }
+            if cur_a == target_a {
+                cursor.pos = p;
+                cursor.a = cur_a;
+                cursor.a_rem = num_a - 1 - i;
+                cursor.b_rem = num_b;
+                return cursor;
+            }
+            for _ in 0..num_b {
+                if rd(bytes, &mut p).is_none() {
+                    return cursor;
+                }
+                let Some(nc) = rd(bytes, &mut p) else {
+                    return cursor;
+                };
+                for _ in 0..nc {
+                    if rd(bytes, &mut p).is_none() {
+                        return cursor;
+                    }
+                }
+            }
+        }
+        cursor
+    }
+
     /// Stream the triples matching a (permuted) pattern, *without* decoding the
     /// whole block. `pa`/`pb`/`pc` are the bound components in this block's stored
     /// order (`None` = wildcard). The cursor walks the grouped body and:
@@ -409,6 +500,11 @@ impl<'a> TripleBlock<'a> {
 /// failing.
 #[inline]
 fn rd(bytes: &[u8], pos: &mut usize) -> Option<u32> {
+    let &b0 = bytes.get(*pos)?;
+    if b0 < 0x80 {
+        *pos += 1;
+        return Some(b0 as u32);
+    }
     let (v, n) = read_uvarint(bytes.get(*pos..)?)?;
     let v = u32::try_from(v).ok()?;
     *pos += n;
@@ -688,6 +784,51 @@ mod tests {
         // A bound `a` between stored groups yields nothing (and stops early).
         assert!(blk.scan(Some(2), None, None).next().is_none());
         assert!(blk.scan(Some(99), None, None).next().is_none());
+    }
+
+    /// `find_a` / `probe_ab` stop as soon as `cur_a > target_a` without reading
+    /// trailing bytes of the block, and agree with `scan` and `scan_from` on
+    /// every bound/unbound `(pb, pc)` combination.
+    #[test]
+    fn find_a_and_probe_ab_stop_early_without_decoding_tail() {
+        let mut b = TripleBlockBuilder::new();
+        for a in (2..=200u32).step_by(2) {
+            for p in 1..=4u32 {
+                b.push((a, p, a * 10 + p));
+                b.push((a, p, a * 10 + p + 1000));
+            }
+        }
+        let mut bytes = b.build();
+        let dir = TripleBlock::parse(&bytes).unwrap().group_directory();
+        for target_a in [1u32, 2, 3, 4, 50, 51, 200, 201] {
+            for pb in [None, Some(1), Some(3), Some(9)] {
+                for pc in [None, Some(target_a * 10 + 3)] {
+                    let blk = TripleBlock::parse(&bytes).unwrap();
+                    let want: Vec<Triple> = blk.scan(Some(target_a), pb, pc).collect();
+                    let via_dir: Vec<Triple> = blk.scan_from(&dir, target_a, pb, pc).collect();
+                    let via_probe: Vec<Triple> = blk.probe_ab(target_a, pb, pc).collect();
+                    assert_eq!(via_dir, want);
+                    assert_eq!(via_probe, want);
+                }
+            }
+        }
+        // Corrupt the entire second half of the block body with invalid 10-byte
+        // varint continuations (`0xFF`): early probes for `a <= 10` must still
+        // succeed and stop before reaching the corrupted tail.
+        let mid = bytes.len() / 2;
+        for byte in &mut bytes[mid..] {
+            *byte = 0xFF;
+        }
+        let blk = TripleBlock::parse(&bytes).unwrap();
+        let got_present: Vec<Triple> = blk.find_a(4).collect();
+        assert_eq!(got_present.len(), 8);
+        assert_eq!(
+            blk.probe_ab(4, Some(2), None).collect::<Vec<_>>(),
+            vec![(4, 2, 42), (4, 2, 1042)]
+        );
+        // `target_a = 5` lies between `a = 4` and `a = 6`, so `find_a(5)` stops
+        // at `cur_a = 6` well before `mid`.
+        assert!(blk.find_a(5).next().is_none());
     }
 
     /// Truncations and byte corruptions must never panic the cursor — it only

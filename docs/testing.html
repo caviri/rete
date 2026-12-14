@@ -675,6 +675,26 @@ is the source of truth if these thresholds change.</p>
 <p><a href="conformance.html">SPARQL conformance</a> asks a different question: how many cases
 from a pinned standards suite pass? Keep that score separate from line
 coverage and from <a href="benchmarks.html">performance measurements</a>.</p>
+<h2 id="run-the-on-demand-torture-suite">Run the on-demand torture suite</h2>
+<p>For deep pre-release verification, <code>tests/torture</code> houses a standalone,
+SQLite/TH3/SQLLogicTest-inspired differential torture harness (<code>rete-torture</code>).
+It is <strong>on-demand only</strong> and deliberately excluded from the Cargo workspace and
+every GitHub Actions workflow so routine pushes and PRs stay fast.</p>
+<pre><code class="language-sh">bash scripts/torture.sh --list
+bash scripts/torture.sh --mode fast
+bash scripts/torture.sh --mode standard
+bash scripts/torture.sh --suite blobs,geosparql,crypto --mode standard
+bash scripts/torture.sh --suite playground --live
+</code></pre>
+<p>Each run compiles test datasets across up to 12 physical and runtime
+configurations (<code>0x08</code> 6-perm and 3-perm, <code>0x09</code> shape-clustered 3-perm and
+2-perm, <code>--typed-values</code>, <code>FSST</code> 4 KiB micro-chunks, derived IRIs, elided
+triple-term strings, in-RAM vs external disk-spill builds, and resident vs lazy
+<code>CountingReader</code> with a 16 KiB block cache) and cross-checks standard SPARQL
+answers against Oxigraph across ten suites: <code>playground</code>, <code>operations</code>,
+<code>blobs</code>, <code>geosparql</code>, <code>crypto</code>, <code>multimodal</code>, <code>reasoning</code>, <code>languages</code>,
+<code>ingest</code> and <code>anomaly</code>. Pass <code>--mode soak --seed &lt;u64&gt;</code> for extended randomized
+metamorphic and hostile-byte fuzzing, or <code>--json</code> for machine-readable output.</p>
 <h2 id="understand-a-ci-run">Understand a CI run</h2>
 <p>The <a href="https://github.com/caviri/rete/blob/main/.github/workflows/ci.yml">main workflow</a>
 first detects which parts of the repository changed. It then runs the
