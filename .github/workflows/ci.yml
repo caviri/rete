@@ -559,7 +559,9 @@ jobs:
     needs: [changes, image]
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 0x09 brought the instrumented tests to ~38 min; with the two compiles a
+    # run takes 43-46 min, so 45 cancelled it on a slow runner (#643).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
