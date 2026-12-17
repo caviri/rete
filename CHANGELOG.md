@@ -40,6 +40,23 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 - **`--blobs` and sealing store a base64 literal only when it reads back byte for byte.** The check now compares the re-encoded text, so a literal with stray bits in its last character (`QR==`, which decodes to the same byte as `QQ==`) stays inline instead of coming back as `QQ==`.
 
+- **The playground adds streamed rows instead of drawing the table again.**
+  While a remote `SELECT` runs, its first rows draw a Table or Cards once and
+  the rows found after them are added at the end; when the query ends, the
+  result goes into the same rows. Before, every batch (up to ten a second)
+  drew a new table, so scrolling, the page you were on, an open column menu
+  and the photos already shown were lost each time. The live table of a
+  federated run does the same. A Map or Timeline is still drawn again.
+
+### Fixed
+
+- **A result cell holding a literal of megabytes no longer stops the table.**
+  The playground read each term with one regex that stepped through it a
+  character at a time, which overflowed the stack on a large `base64Binary`
+  value (`SELECT *` on bioexplora's photos and 3D scans): the page said it
+  had reached the browser's limit and showed no rows. It now finds the end of
+  the literal and checks its quotes in one pass.
+
 ## [0.8.1] - 2026-12-11
 
 0.8.1 puts files inside a `.rete` and federation in every client. `rete build

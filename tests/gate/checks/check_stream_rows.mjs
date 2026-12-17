@@ -2,8 +2,10 @@
 // with the engine (60,000 subjects, a few MB) and served by Range with a delay
 // on every read, so a scan takes seconds and its first rows have time to show.
 // On the async reader (the default) and the sync one: the first rows appear
-// under a note before the query ends, then the result replaces them; Cancel
-// keeps them and says so; an ORDER BY shows none (it has no row before its end).
+// under a note before the query ends; later rows are added to the same table
+// (or cards), and the result goes into it, so no row on screen is drawn again;
+// Cancel keeps them and says so; an ORDER BY shows none (it has no row before
+// its end).
 // While it runs, a strip of the file shows the parts read. The table's pages
 // past the 500 rows read come from the result the engine keeps. A second
 // served file, added as a source, is federated with the first: both run at
@@ -91,8 +93,11 @@ const main = async () => {
   // Start a query and watch #out: when the note first shows, how many rows it
   // had, and when the run ended (qmeta stops saying ⏳).
   const start = (page, q, fmt = "table") => page.evaluate(([query, f]) => {
-    const w = { noteAt: 0, noteRows: 0, noteText: "", doneAt: 0, working: "", skel: 0, strip: "", meterText: "", meterAt: 0 };
+    const w = { noteAt: 0, noteRows: 0, noteText: "", doneAt: 0, working: "", skel: 0, strip: "", meterText: "", meterAt: 0, tables: 0, grids: 0 };
     window.__stream = w;
+    // The first row (or card) drawn, and every table (or cards grid) drawn
+    // while the query ran: rows added to one view leave both in place.
+    const refs = window.__streamRefs = { row: null, card: null, table: null, grid: null };
     const t0 = performance.now();
     const look = () => {
       const note = document.querySelector("#out .stream-note");
@@ -100,6 +105,11 @@ const main = async () => {
         const rows = document.querySelectorAll("#out table tbody tr, #out .rcard").length;
         if (!w.noteAt && rows) w.noteAt = performance.now() - t0;
         w.noteRows = Math.max(w.noteRows, rows);
+        const table = document.querySelector("#out table"), grid = document.querySelector("#out .cards-grid");
+        if (table && table !== refs.table) { refs.table = table; w.tables++; }
+        if (grid && grid !== refs.grid) { refs.grid = grid; w.grids++; }
+        if (!refs.row) refs.row = document.querySelector("#out table tbody tr");
+        if (!refs.card) refs.card = document.querySelector("#out .rcard");
         const line = document.querySelector("#out .file-meter .fm-step");
         if (line && rows) w.working = line.textContent;
         w.skel = Math.max(w.skel, document.querySelectorAll("#out table tfoot.stream-skel tr .spindle").length ? document.querySelectorAll("#out table tfoot.stream-skel tr").length : 0);
@@ -135,6 +145,12 @@ const main = async () => {
       noteLeft: !!document.querySelector("#out .stream-note"),
       workingLeft: !!document.querySelector("#out .stream-working, #out .stream-skel, #out .file-meter"),
       pager: ((document.querySelector("#out .tbl-pager .tbl-pg-info") || {}).textContent || ""),
+      // Still the first row and table (or card and grid) drawn while it ran.
+      keptRow: !!window.__streamRefs.row && window.__streamRefs.row.isConnected &&
+        document.querySelector("#out table tbody tr") === window.__streamRefs.row &&
+        document.querySelector("#out table") === window.__streamRefs.table,
+      keptCard: !!window.__streamRefs.card && window.__streamRefs.card.isConnected &&
+        document.querySelector("#out .rcard") === window.__streamRefs.card,
       out: (document.getElementById("out").textContent || "").slice(0, 200),
     }));
   };
@@ -151,7 +167,9 @@ const main = async () => {
     check(/while the query runs/.test(r.noteText), `${reader}: the note says the rows are a part: ${r.noteText}`);
     check(/^Still working · [\d,]+ rows? found so far · first row after [\d.]+ m?s…$/.test(r.working) && r.skel === 3 && !r.workingLeft,
       `${reader}: while it runs, "Still working" and three empty rows with spindles under the table, gone at the end (${JSON.stringify({ working: r.working, skel: r.skel, left: r.workingLeft })})`);
-    check(!r.noteLeft && r.rows === 500 && r.meta.startsWith(`${SCAN_ROWS} row(s)`), `${reader}: the result replaced them (${r.rows} rows, ${r.meta.slice(0, 80)})`);
+    check(!r.noteLeft && r.rows === 500 && r.meta.startsWith(`${SCAN_ROWS} row(s)`), `${reader}: the result is shown (${r.rows} rows, ${r.meta.slice(0, 80)})`);
+    check(r.tables === 1 && r.keptRow,
+      `${reader}: rows were added to the table drawn first, and the result went into it: no row was drawn again (${JSON.stringify({ tables: r.tables, kept: r.keptRow, firstRows: r.noteRows })})`);
     check(/ · first row [\d.]+ m?s · \d+ ms/.test(r.meta), `${reader}: the result line says when the first row came: ${r.meta}`);
     check(/\d/.test(r.strip), `${reader}: while it ran, a strip of the file showed the parts read (its size: ${JSON.stringify(r.strip)})`);
     check(r.meterAt > 0 && r.meterAt < r.noteAt && /^Read [\d.]+ [KMG]?B of a [\d.]+ [KMG]?B file \([\d.]+%\) · [\d,]+ requests? · [\d.]+ s$/.test(r.meterText),
@@ -224,6 +242,7 @@ const main = async () => {
         `SHACL's meter shows the heat of the file in this tab: ${JSON.stringify({ heat: sh.heat, hist: sh.hist })}`);
     }
     check(c.noteAt > 0 && c.noteAt < c.doneAt && !c.noteLeft && c.cards > 0, `${reader}: Cards show the first rows while the query runs, then the result (${JSON.stringify({ noteAt: c.noteAt | 0, doneAt: c.doneAt | 0, cards: c.cards })})`);
+    check(c.grids === 1 && c.keptCard, `${reader}: cards were added to the grid drawn first, and the result went into it (${JSON.stringify({ grids: c.grids, kept: c.keptCard })})`);
     await page.close();
 
     // Cancel keeps the rows found so far, and says so.
@@ -284,7 +303,8 @@ const main = async () => {
     await page.waitForFunction(() => /Run federated/.test(document.getElementById("run").textContent), null, { timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(3000); // what the page reads after opening the file, done
     await page.evaluate((query) => {
-      const w = { srcs: 0, strips: 0, both: false, rowsLive: 0, log: 0, sized: 0, seen: [] };
+      const w = { srcs: 0, strips: 0, both: false, rowsLive: 0, log: 0, sized: 0, seen: [], tables: 0 };
+      let liveTable = null;
       window.__fed = w;
       const look = () => {
         const live = document.querySelector("#out .fed-live");
@@ -295,6 +315,8 @@ const main = async () => {
         const tl = Array.from(live.querySelectorAll(".fed-src")).map((e) => e.className.replace("fed-src ", "")).join(",") + " | " + ((live.querySelector(".fed-total") || {}).textContent || "").slice(0, 60);
         if (w.seen[w.seen.length - 1] !== tl && w.seen.length < 40) w.seen.push(tl);
         w.rowsLive = Math.max(w.rowsLive, live.querySelectorAll(".fed-rows tbody tr").length);
+        const t = live.querySelector(".fed-rows table");
+        if (t && t !== liveTable) { liveTable = t; w.tables++; }
         w.log = Math.max(w.log, live.querySelectorAll(".fed-log li").length);
         w.sized = Math.max(w.sized, Array.from(live.querySelectorAll(".fed-strip-end")).filter((e) => /\d/.test(e.textContent)).length);
       };
@@ -319,6 +341,7 @@ const main = async () => {
     check(f.srcs === 2 && f.strips === 2 && f.sized === 2, `federation: a line and a strip for each source (${JSON.stringify({ srcs: f.srcs, strips: f.strips, sized: f.sized })})`);
     check(f.both, `federation: both sources ran at once (${JSON.stringify(f.seen)})`);
     check(f.rowsLive > 0, `federation: the merged rows showed while the sources ran (${f.rowsLive})`);
+    check(f.tables === 1, `federation: merged rows were added to the table drawn first, not drawn again (${f.tables} tables drawn)`);
     check(f.log >= 2 && f.keptLines.length >= 4 && f.keptLines.filter((l) => /answered [\d,]+ rows?/.test(l)).length === 2 && /^What each source was asked: \d+ steps$/.test(f.kept),
       `federation: the log said what each source was asked and answered, and stayed under the result (${JSON.stringify({ live: f.log, kept: f.kept, lines: f.keptLines.slice(0, 6) })})`);
     check(!f.liveLeft && f.banner.includes(`${total} merged row(s)`) && f.meta.startsWith(`${total} row(s)`) && / · first row [\d.]+ m?s · /.test(f.meta),
