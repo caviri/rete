@@ -30,6 +30,7 @@ URL pattern → renderer (the detector functions, in `autoCell`'s order):
 | --- | --- | --- |
 | Wikimedia Commons `Special:FilePath/…`, a `coeli` portraitMedia/IIIF-Image path, or `.jpg .jpeg .png .gif .svg .webp .avif .jxl` | `looksImageUrl` → `imageCell` | clickable thumbnail (Commons gets `?width=200`) |
 | a literal `data:image/…;base64,…` (PNG, JPEG, GIF, WebP, AVIF or JPEG XL), e.g. `CONCAT("data:image/webp;base64,", STR(?d))` over an `xsd:base64Binary` value | `looksDataImage` → `imageCell` | the picture itself, with no second request |
+| a literal `off=…&len=…&type=…`, what `fn:blobRef(?d)` answers for a file stored in the `.rete` (`rete build --blobs`) | `looksBlobRef` → `blobRefCell` | a box with the file's type and size. When it comes into view, one range request reads exactly the file's bytes from the graph the query ran on, and the cell becomes the one for its type: photo, 3D model, audio, video or PDF |
 | `…/manifest(.json)` or `…/iiif/…` | `looksIiifUrl` → `iiifCell` | placeholder, then async-fetch the manifest and swap in a paged thumbnail; click → lightbox (enlarged page + paging + manifest metadata). Supports IIIF Presentation v2 and v3 |
 | `.glb .gltf .ply .splat .ksplat` | `looksMeshUrl` → `mesh3dCell` | inline `<model-viewer>` (drag-rotate, auto-spin, ⛶ lightbox with lighting/exposure/shadow controls and a real-world scale bar). The web component lazy-loads from the jsDelivr CDN on first appearance; each viewer lazy-loads its own mesh (`loading="lazy"`) so a 60-row table doesn't fetch 60 meshes at once |
 | INSCRIBE (`inscribercproject.com`), PAITO (`paitoproject.it`), `sketchfab.com/(3d-models|models)/…`, `.nxz` (Nexus), or `/3dhop` | `looks3dViewerUrl` → `viewer3dCell` | a `🧊 3D ↗` launch link (these are HTML viewer pages / usually all-rights-reserved, not embeddable meshes) |
@@ -134,6 +135,10 @@ attribute. A query reads only the files of the rows it returns, so keep
 full-text index (`--text-index-exclude`): the tokenizer would cut every file
 into thousands of junk words. WikiArt (`wa:imageData`) and bioexplora
 (`prop:imageData`, `prop:meshData`) are built this way.
+
+Built with `--blobs`, those files are stored raw ([Files in a .rete](stored-files.md)), and a query can
+ask for `fn:blobRef(?bytes)` instead of the bytes: the answer carries a few bytes per row, and the
+playground reads each file by range when its cell comes into view. bioexplora's examples do this.
 
 `data/scripts/standalone/bioexplora_to_nt.py` and `data/scripts/standalone/smithsonian3d_to_nt.py` are the worked
 examples (specimens → `prop:image` + `geo:asWKT`, the photo inside the file;

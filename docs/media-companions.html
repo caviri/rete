@@ -646,6 +646,7 @@ column from rendering.</p>
 <table><thead><tr><th>value looks like</th><th>detector</th><th>renders as</th></tr></thead><tbody>
 <tr><td>Wikimedia Commons <code>Special:FilePath/…</code>, a <code>coeli</code> portraitMedia/IIIF-Image path, or <code>.jpg .jpeg .png .gif .svg .webp .avif .jxl</code></td><td><code>looksImageUrl</code> → <code>imageCell</code></td><td>clickable thumbnail (Commons gets <code>?width=200</code>)</td></tr>
 <tr><td>a literal <code>data:image/…;base64,…</code> (PNG, JPEG, GIF, WebP, AVIF or JPEG XL), e.g. <code>CONCAT("data:image/webp;base64,", STR(?d))</code> over an <code>xsd:base64Binary</code> value</td><td><code>looksDataImage</code> → <code>imageCell</code></td><td>the picture itself, with no second request</td></tr>
+<tr><td>a literal <code>off=…&amp;len=…&amp;type=…</code>, what <code>fn:blobRef(?d)</code> answers for a file stored in the <code>.rete</code> (<code>rete build --blobs</code>)</td><td><code>looksBlobRef</code> → <code>blobRefCell</code></td><td>a box with the file's type and size. When it comes into view, one range request reads exactly the file's bytes from the graph the query ran on, and the cell becomes the one for its type: photo, 3D model, audio, video or PDF</td></tr>
 <tr><td><code>…/manifest(.json)</code> or <code>…/iiif/…</code></td><td><code>looksIiifUrl</code> → <code>iiifCell</code></td><td>placeholder, then async-fetch the manifest and swap in a paged thumbnail; click → lightbox (enlarged page + paging + manifest metadata). Supports IIIF Presentation v2 and v3</td></tr>
 <tr><td><code>.glb .gltf .ply .splat .ksplat</code></td><td><code>looksMeshUrl</code> → <code>mesh3dCell</code></td><td>inline <code>&lt;model-viewer&gt;</code> (drag-rotate, auto-spin, ⛶ lightbox with lighting/exposure/shadow controls and a real-world scale bar). The web component lazy-loads from the jsDelivr CDN on first appearance; each viewer lazy-loads its own mesh (<code>loading="lazy"</code>) so a 60-row table doesn't fetch 60 meshes at once</td></tr>
 <tr><td>INSCRIBE (<code>inscribercproject.com</code>), PAITO (<code>paitoproject.it</code>), `sketchfab.com/(3d-models</td><td>models)/…<code>, </code>.nxz<code>(Nexus), or</code>/3dhop`</td><td><code>looks3dViewerUrl</code> → <code>viewer3dCell</code></td></tr>
@@ -746,6 +747,9 @@ attribute. A query reads only the files of the rows it returns, so keep
 full-text index (<code>--text-index-exclude</code>): the tokenizer would cut every file
 into thousands of junk words. WikiArt (<code>wa:imageData</code>) and bioexplora
 (<code>prop:imageData</code>, <code>prop:meshData</code>) are built this way.</p>
+<p>Built with <code>--blobs</code>, those files are stored raw (<a href="stored-files.html">Files in a .rete</a>), and a query can
+ask for <code>fn:blobRef(?bytes)</code> instead of the bytes: the answer carries a few bytes per row, and the
+playground reads each file by range when its cell comes into view. bioexplora's examples do this.</p>
 <p><code>data/scripts/standalone/bioexplora_to_nt.py</code> and <code>data/scripts/standalone/smithsonian3d_to_nt.py</code> are the worked
 examples (specimens → <code>prop:image</code> + <code>geo:asWKT</code>, the photo inside the file;
 3D models → <code>prop:mesh</code> + <code>prop:spinVideo</code>/<code>prop:spinGif</code>). Those dataset pipelines, and the <code>Dockerfile.gltf</code> /

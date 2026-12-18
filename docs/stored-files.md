@@ -71,6 +71,9 @@ const blob = new Blob([await res.arrayBuffer()], { type });
 img.src = URL.createObjectURL(blob);            // or decodeAudioData, a 3D loader…
 ```
 
+The [playground](playground-guide.md) does this for a `blobRef` in a result: the cell reads
+its file from the graph the query ran on when it comes into view.
+
 The host must answer range requests, as it already does for remote queries
 ([Hosting](hosting.md)). To let `<video>` or `<audio>` stream and seek a stored
 file, give each range its own URL with a service worker that forwards the

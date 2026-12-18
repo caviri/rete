@@ -675,6 +675,8 @@ const res = await fetch(url, {
 const blob = new Blob([await res.arrayBuffer()], { type });
 img.src = URL.createObjectURL(blob);            // or decodeAudioData, a 3D loader…
 </code></pre>
+<p>The <a href="playground-guide.html">playground</a> does this for a <code>blobRef</code> in a result: the cell reads
+its file from the graph the query ran on when it comes into view.</p>
 <p>The host must answer range requests, as it already does for remote queries
 (<a href="hosting.html">Hosting</a>). To let <code>&lt;video&gt;</code> or <code>&lt;audio&gt;</code> stream and seek a stored
 file, give each range its own URL with a service worker that forwards the
