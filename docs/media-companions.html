@@ -660,14 +660,17 @@ column from rendering.</p>
 <li><strong>JPEG XL</strong> goes to the browser like any picture. Safari decodes it; Chrome and
 Firefox do not. When the browser fails on one, the page loads
 <a href="https://github.com/tirr-c/jxl-oxide">jxl-oxide</a> 0.12.6 (Rust compiled to
-wasm, 1.7 MB, MIT OR Apache-2.0), once per page. It ships with the
-playground, unmodified, in <code>docs/vendor/jxl-oxide-wasm-0.12.6/</code>, and the page
-refuses it unless both files' SHA-256 match the npm release. It decodes in a worker,
-then shows a WebP copy of at most 2048 px on the long side. A 15-megapixel
-museum photo (2.7 MB) takes about 6 s in Chromium and 18 s in Firefox; most
-of it is the PNG that jxl-oxide hands back, a 1-megapixel picture well under
-a second. The cell says "decoding JPEG XL…" meanwhile. The caption keeps the real size and adds
-<code>jxl-oxide</code>. Pages with no JPEG XL never load the decoder.</li>
+wasm, 1.8 MB, MIT OR Apache-2.0), once per page. The build is our own,
+<code>web/jxl-rgba</code> (<code>scripts/build_jxl_rgba.sh</code>): jxl-oxide's npm release hands
+back only a PNG, while ours gives the pixels, converted to sRGB (an ICC
+profile too, with jxl-oxide's moxcms). It ships with the playground in
+<code>docs/vendor/rete-jxl-rgba-0.1.0/</code>, with the licence of every crate in it,
+and the page refuses it unless both files' SHA-256 match <code>SOURCE.txt</code>. It
+decodes in a worker, then shows a WebP copy of at most 2048 px on the long
+side. A 15-megapixel museum photo (2.7 MB) takes about 0.7 s in Chromium and
+3.6 s in Firefox (the npm build, by way of its PNG: 3.6 s and 11.6 s). The
+cell says "decoding JPEG XL…" meanwhile. The caption keeps the real size and
+adds <code>jxl-oxide</code>. Pages with no JPEG XL never load the decoder.</li>
 <li>Each media cell gets a <strong>caption</strong> (<code>hydrateMediaMeta</code>): <code>format · dimensions/duration/real-size · file size</code>. The file size comes from a
 best-effort <code>HEAD</code> request; dimensions/duration/3D real-size come from the
 loaded element (<code>updateScaleBar</code> drives the lightbox scale bar from the live
