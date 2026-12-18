@@ -1518,12 +1518,13 @@ pub struct AssembleOptions<'a> {
     /// stored raw, once per content, the same file the external build writes
     /// with [`crate::extbuild::ExternalBuildOptions::blobs`]. `None`: no section.
     pub blobs: Option<usize>,
-    /// Seal every canonical `xsd:base64Binary` object, whatever its size, under
-    /// this key ([`crate::seal`], `rete build --seal-key`). It implies the blob
-    /// section; `blobs` then applies only to the values sealing leaves alone.
-    /// Use [`assemble_dataset_checked`]: a value that cannot be sealed is an
-    /// error there, and a panic in [`assemble_dataset_opts`].
-    pub seal: Option<&'a crate::seal::SealKey>,
+    /// What to seal ([`crate::seal`], `rete build --seal-key`): canonical
+    /// `xsd:base64Binary` objects whatever their size, and the literal objects of
+    /// the predicates the plan names. It implies the blob section; `blobs` then
+    /// applies only to the values sealing leaves alone. Use
+    /// [`assemble_dataset_checked`]: a value that cannot be sealed is an error
+    /// there, and a panic in [`assemble_dataset_opts`].
+    pub seal: Option<&'a crate::seal::SealPlan>,
     /// Write the spatial WKB + Hilbert R-tree index (`0x08`, `--spatial-index`).
     pub spatial_index: bool,
     /// Write the quantized IVF vector ANN index (`0x08`, `--vector-index`).
@@ -1636,13 +1637,13 @@ pub fn try_assemble_dataset_opts<M: IntoMetadata>(
     let mut blobs = crate::blob::BlobBuf::from_options_with_seal(
         opts.blobs,
         opts.blobs_dir,
-        opts.seal.copied(),
+        opts.seal.cloned(),
     )
     .map_err(|e| IngestError::Io(e.to_string()))?;
     if let Some(b) = blobs.as_mut() {
         for q in quads.iter_mut() {
             if let Some(t) = b
-                .try_rewrite_in(&q.0, &q.2)
+                .try_rewrite_stmt(&q.0, &q.1, &q.2)
                 .map_err(|e| IngestError::Io(e.to_string()))?
             {
                 q.2 = t;
@@ -1854,7 +1855,7 @@ where
     let mut blobs = crate::blob::BlobBuf::from_options_with_seal(
         opts.blobs,
         opts.blobs_dir,
-        opts.seal.copied(),
+        opts.seal.cloned(),
     )
     .map_err(|e| IngestError::Io(e.to_string()))?;
     let mut blob_err: Option<IngestError> = None;
@@ -1863,7 +1864,7 @@ where
             return;
         }
         let o = match blobs.as_mut() {
-            Some(b) => match b.try_rewrite_in(&s, &o) {
+            Some(b) => match b.try_rewrite_stmt(&s, &p, &o) {
                 Ok(Some(t)) => t,
                 Ok(None) => o,
                 Err(e) => {
@@ -1895,7 +1896,7 @@ where
     let mut named = NamedQuads::new(graphs, &dict);
     stream(&mut |(s, p, o, g)| {
         let o = match blobs.as_ref() {
-            Some(b) => b.token_of(&o).unwrap_or(o),
+            Some(b) => b.token_of(&p, &o).unwrap_or(o),
             None => o,
         };
         let t = dict.encode(&s, &p, &o).expect("observed term");
@@ -2071,6 +2072,24 @@ fn finish_assembly<M: IntoMetadata>(
     progress::begin(Phase::DictionarySection, None, Unit::None);
     let dict_container = crate::file::encode_dict_container(&dict, dict_codec);
     let term_count = dict.term_count();
+    // The blind index of sealed literals: the dictionary has their ids now.
+    let seal_index = match (&blobs, opts.seal) {
+        (Some(b), Some(plan)) if b.sealed_literals > 0 => {
+            let slots: Vec<u8> = plan.keys().map(|(s, _)| s).collect();
+            crate::seal::build_index(&dict, &slots, |rel| {
+                let at = usize::try_from(rel)
+                    .map_err(|_| "a sealed item offset is too large".to_string())?;
+                let head = b
+                    .bytes()
+                    .get(at..at.saturating_add(crate::seal::HEADER_LEN))
+                    .ok_or_else(|| "a sealed item lies outside the blob section".to_string())?;
+                crate::seal::salt_of_stored(head)
+            })
+            .expect("the in-memory dictionary and blob section are readable")
+            .unwrap_or_default()
+        }
+        _ => Vec::new(),
+    };
     let has_quoted_triples = dict.has_quoted_triples();
     let term_order = dict.order();
     drop(dict);
@@ -2191,10 +2210,7 @@ fn finish_assembly<M: IntoMetadata>(
         .unwrap_or_default();
     // A sealing build with sealed values names the key slots, for the seal section.
     let seal_section = match (opts.seal, blob_section.is_empty()) {
-        (Some(k), false) => crate::seal::section_json(&[crate::seal::Slot {
-            slot: 0,
-            kid: k.kid_hex(),
-        }]),
+        (Some(plan), false) => plan.section(),
         _ => Vec::new(),
     };
     let csr_marker = opts
@@ -2206,6 +2222,7 @@ fn finish_assembly<M: IntoMetadata>(
         (crate::header::SectionKind::Schema, &schema_section[..]),
         (crate::header::BLOB_DATA_05, &blob_section[..]),
         (crate::header::SEAL_05, &seal_section[..]),
+        (crate::header::SEAL_INDEX_05, &seal_index[..]),
         (crate::header::SPATIAL_INDEX_05, &spatial_section[..]),
         (crate::header::VECTOR_INDEX_05, &vector_section[..]),
         (crate::header::CSR_OPT_05, &csr_marker[..]),
@@ -2217,6 +2234,7 @@ fn finish_assembly<M: IntoMetadata>(
                 *k,
                 crate::header::BLOB_DATA_05
                     | crate::header::SEAL_05
+                    | crate::header::SEAL_INDEX_05
                     | crate::header::SPATIAL_INDEX_05
                     | crate::header::VECTOR_INDEX_05
                     | crate::header::CSR_OPT_05

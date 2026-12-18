@@ -362,17 +362,34 @@ enum Command {
             value_parser = clap::value_parser!(u64).range(1..)
         )]
         blobs: Option<u64>,
-        /// **Seal** every `xsd:base64Binary` literal under the key in FILE (32 raw
-        /// bytes, or 64 hex characters: `rete keygen --seal`), whatever its size:
-        /// each is encrypted with AES-256-GCM into the blob section, and the
-        /// graph keeps a `rete:sealed` reference. Everything else stays in clear.
-        /// Implies the blob section (`--blobs=MIN` then applies only to the values
-        /// sealing leaves alone). A base64 value that is not canonical (line breaks,
-        /// missing padding), or sits inside a quoted triple, fails the build with the
-        /// count and the first subject. Readers older than 0.8.2 refuse a sealed
-        /// file by name. Read it back with `--key FILE`.
-        #[arg(long = "seal-key", value_name = "FILE")]
-        seal_key: Option<String>,
+        /// **Seal** values under the key in FILE (32 raw bytes, or 64 hex
+        /// characters: `rete keygen --seal`). A bare `FILE` is slot 0 and seals
+        /// every `xsd:base64Binary` literal, whatever its size: each is encrypted
+        /// with AES-256-GCM into the blob section, and the graph keeps a
+        /// `rete:sealed` reference. Everything else stays in clear. Repeat as
+        /// `SLOT=FILE` (slot 0 to 255) for several keys, each opening its own
+        /// part of the file; pair them with `--seal-predicate` and
+        /// `--seal-base64`. Implies the blob section (`--blobs=MIN` then applies
+        /// only to the values sealing leaves alone). A base64 value that is not
+        /// canonical (line breaks, missing padding), or sits inside a quoted triple,
+        /// fails the build with the count and the first subject. Readers older
+        /// than 0.8.2 refuse a sealed file by name. Read it back with `--key FILE`.
+        #[arg(long = "seal-key", value_name = "[SLOT=]FILE")]
+        seal_key: Vec<String>,
+        /// Seal every literal object of the predicate IRI under the key of SLOT
+        /// (`--seal-predicate http://schema.org/email=1`), whatever its datatype
+        /// or language: the value becomes a `rete:sealed` term, readable with that
+        /// slot's key, and equal values stay one term. A base64Binary value stays a
+        /// sealed file. A predicate with an IRI or blank node as an object is
+        /// refused by name. Repeatable. Files with sealed literals need a reader that
+        /// knows `seal-literals-v1`; older ones refuse them by name.
+        #[arg(long = "seal-predicate", value_name = "IRI=SLOT")]
+        seal_predicate: Vec<String>,
+        /// The slot that seals the `xsd:base64Binary` values no `--seal-predicate`
+        /// covers, or `none` to leave them in clear. Without it, a bare
+        /// `--seal-key FILE` seals them in slot 0 and `SLOT=FILE` keys leave them in clear.
+        #[arg(long = "seal-base64", value_name = "SLOT|none")]
+        seal_base64: Option<String>,
         #[command(flatten)]
         encrypt: commands::age::EncryptArgs,
         /// Build a **spatial index** (format `0x08`, `P_SPATIAL`): compact
@@ -718,6 +735,11 @@ enum Command {
         /// Also print the header's fields as Rust Debug output (for a bug report).
         #[arg(long)]
         raw: bool,
+        /// Print the layout facts as one JSON object instead: format, size,
+        /// content hash, required features and, for a sealed file, its key slots
+        /// (key ids, never keys), the predicates each slot seals and the base64 slot.
+        #[arg(long)]
+        json: bool,
     },
     /// Human-friendly overview: size, counts, graphs, pyramid, top predicates.
     Stats {
@@ -2216,6 +2238,8 @@ fn dispatch(
             no_derive_iris,
             blobs,
             seal_key,
+            seal_predicate,
+            seal_base64,
             encrypt,
             spatial_index,
             vector_index,
@@ -2267,10 +2291,13 @@ fn dispatch(
                 schema: !no_schema,
                 derive_iris: !no_derive_iris,
                 blobs: blobs.map(|n| n as usize),
-                seal: seal_key
-                    .as_deref()
-                    .map(commands::seal::read_key_file)
-                    .transpose()?,
+                // The plan lives as long as the process: a build is one command.
+                seal: commands::seal::plan_from_args(
+                    &seal_key,
+                    &seal_predicate,
+                    seal_base64.as_deref(),
+                )?
+                .map(|p| &*Box::leak(Box::new(p))),
                 spatial_index,
                 vector_index: vector_opts,
                 blobs_dir: blobs_dir.as_deref(),
@@ -2479,7 +2506,7 @@ fn dispatch(
                 !no_card_costs,
             )
         }
-        Command::Info { file, raw } => commands::inspect::info(&file, raw),
+        Command::Info { file, raw, json } => commands::inspect::info(&file, raw, json),
         Command::Stats { file } => commands::inspect::stats(&file),
         Command::Verify {
             file,

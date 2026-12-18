@@ -212,6 +212,9 @@ pub struct Parts {
     pub pyramid: Option<ByteRange>,
     /// Input range of the blob section ([`crate::blob`]): stored files, raw.
     pub blob: Option<ByteRange>,
+    /// Input range of the blind index of sealed literals ([`crate::seal::SealIndex`]).
+    /// Its presence writes the `seal-literals-v1` feature.
+    pub seal_index: Option<ByteRange>,
     /// The seal section (raw JSON, [`crate::seal`]): the key slots. Its
     /// presence writes the `seal-v1` feature.
     pub seal: Option<Vec<u8>>,
@@ -408,6 +411,12 @@ pub fn from_v05(r: &dyn RangeReader) -> Result<Parts, FileError> {
     // The in-RAM build's blob section, carried in its transient 0x05 image.
     if let Some(s) = h.section(crate::header::BLOB_DATA_05) {
         p.blob = Some(ByteRange {
+            offset: s.offset,
+            len: s.length,
+        });
+    }
+    if let Some(s) = h.section(crate::header::SEAL_INDEX_05) {
+        p.seal_index = Some(ByteRange {
             offset: s.offset,
             len: s.length,
         });
@@ -819,6 +828,7 @@ pub fn from_v06(r: &dyn RangeReader) -> Result<Parts, FileError> {
     }
     p.pyramid = range(kind::PYRAMID)?;
     p.blob = range(kind::BLOB_DATA)?;
+    p.seal_index = range(kind::SEAL_INDEX)?;
     if range(kind::SEAL)?.is_some() {
         let stored = whole(kind::SEAL)?;
         p.seal = Some(decompress_bounded(

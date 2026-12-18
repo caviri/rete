@@ -235,8 +235,8 @@ pub(crate) fn merge_cmd(
     // base64 literals they stand for, so the merge keeps every one, inline.
     let mut blob_inputs = Vec::new();
     // Sealed inputs: merge reads their values with the keys given and seals the
-    // merged file again, under that one key.
-    let mut seal_key: Option<rete_core::seal::SealKey> = None;
+    // merged file again, under the same plan (slots, keys, sealed predicates).
+    let mut seal_plan: Option<rete_core::seal::SealPlan> = None;
     for path in inputs {
         let rete = open_input(path, share)?;
         statements += rete.header().quad_count;
@@ -246,14 +246,16 @@ pub(crate) fn merge_cmd(
         if rete.dictionary().blobs().is_some() {
             blob_inputs.push(path.as_str());
         }
-        if let Some(k) = crate::commands::build::sealed_input_key(&rete, path, "merge")? {
-            if seal_key.is_some_and(|first| first != k) {
+        if let Some(p) = crate::commands::seal::plan_of_file(&rete, path, "merge")? {
+            if seal_plan.as_ref().is_some_and(|first| *first != p) {
                 anyhow::bail!(
-                    "merge: the inputs are sealed under different keys; one key per file is supported, so merge sealed inputs of one key"
+                    "merge: the sealed inputs have different seal plans (their slots, keys, sealed predicates or base64 slot differ); merge sealed inputs of one plan"
                 );
             }
-            seal_key = Some(k);
-            rec.key_inputs(&k);
+            if let Some(k) = p.first_key() {
+                rec.key_inputs(k);
+            }
+            seal_plan = Some(p);
         }
     }
     if !blob_inputs.is_empty() {
@@ -263,12 +265,15 @@ pub(crate) fn merge_cmd(
             blob_inputs.join(", ")
         );
     }
-    if seal_key.is_some() {
+    if seal_plan.is_some() {
         eprintln!(
-            "merge: sealed inputs are read with their key and the merged file is sealed again under it: \
-every xsd:base64Binary literal of every input is sealed"
+            "merge: sealed inputs are read with their keys and the merged file is sealed again under the same plan: \
+the same predicates and base64 values of every input are sealed"
         );
     }
+    // One plan per command, kept for the life of the process (see `BuildSections`).
+    let seal_static: Option<&'static rete_core::seal::SealPlan> =
+        seal_plan.clone().map(|p| &*Box::leak(Box::new(p)));
 
     // The inputs' own cards are not carried (see the module docs): say so when
     // one of them has curated fields that the merged file will not.
@@ -305,7 +310,7 @@ every xsd:base64Binary literal of every input is sealed"
             schema: true,
             derive_iris: true,
             blobs: None,
-            seal: seal_key,
+            seal: seal_static,
             spatial_index: false,
             vector_index: None,
             blobs_dir: None,
@@ -437,7 +442,7 @@ every xsd:base64Binary literal of every input is sealed"
             // The inputs' stored files come back inline (see above); sealed ones
             // are sealed again, with every other base64Binary literal.
             blobs: None,
-            seal: seal_key,
+            seal: seal_plan,
             spatial_index: false,
             vector_index: None,
             blobs_dir: None,

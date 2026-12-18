@@ -2483,7 +2483,10 @@ export function build_with_card(text, format, card_json) {
  *
  * `seal_key`, optional, is `rete build --seal-key`: the key as 64 hex characters.
  * Every canonical `xsd:base64Binary` literal is then sealed (see `rete_core::seal`);
- * one that cannot be sealed fails the build by name.
+ * one that cannot be sealed fails the build by name. It may instead be the JSON
+ * text of a plan, `{"keys": {"0": hex, "1": hex}, "predicates": {iri: slot},
+ * "base64": slot | null}` (`rete_core::seal::SealPlan::from_spec`): the literal
+ * objects of those predicates are sealed under their slot's key.
  * @param {string} text
  * @param {string} format
  * @param {string} card_json

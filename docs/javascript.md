@@ -289,6 +289,12 @@ section, raw and once per content, and `fn:blobRef` gives its byte range for one
 HTTP range request (see [rete build](cli.md)). `true` means 16 KiB, a number sets
 MIN, and it is off by default. Queries return the same literals.
 
+To seal the values of chosen predicates, each under its own key, give
+`{ sealKeys: { 0: k0, 1: k1 }, sealPredicates: { "http://schema.org/email": 1 }, sealBase64: 0 }`
+(`sealBase64: null` leaves the other base64 values in clear), and open with
+`{ keys: [k0, k1] }`; a slot whose key is missing reads as `rete:sealed` terms
+([Sealed values](sealed.md#seal-chosen-predicates-under-several-keys)).
+
 `build(text, format, { sealKey })` is `rete build --seal-key`: 64 hex characters (or
 32 bytes). Every canonical `xsd:base64Binary` object is encrypted into the blob
 section. Open the file with `open(source, { keys: [hex] })`, for bytes and for

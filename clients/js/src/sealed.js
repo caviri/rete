@@ -57,7 +57,7 @@ export function sealedHeader(bytes) {
   const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
   if (magic !== "RSL1") throw new Error("sealed item: bad magic");
   if (bytes[4] !== 1) throw new Error("sealed item: unknown version");
-  if (bytes[5] !== 0) throw new Error("sealed item: unknown flags");
+  if (bytes[5] & ~1) throw new Error("sealed item: unknown flags"); // bit0: a sealed literal
   if (bytes[6] !== 16) throw new Error("sealed item: unknown segment size");
   const size = new DataView(bytes.buffer, bytes.byteOffset + 8, 8).getBigUint64(0, true);
   if (size > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("sealed item: length out of range");

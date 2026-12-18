@@ -665,7 +665,8 @@ pub(crate) fn build_section<'a>(
             let Some(term) = dict.object_term(o) else {
                 continue;
             };
-            if !is_literal(&term) || !covered(p) {
+            // A sealed value is a reference, not text: nothing of it is indexed.
+            if !is_literal(&term) || !covered(p) || crate::blob::is_ref_token(&term) {
                 continue;
             }
             if let Some(lit) = literal_lexical(&term) {

@@ -118,7 +118,7 @@ fn finish_build(
     stats: &rete_core::ingest::BuildStats,
     read: u64,
     blobs: Option<usize>,
-    seal: Option<&rete_core::seal::SealKey>,
+    seal: Option<&rete_core::seal::SealPlan>,
 ) -> Result<Vec<u8>, JsValue> {
     use rete_core::build_record as br;
     let built_at = js_sys::Date::new_0()
@@ -136,17 +136,10 @@ fn finish_build(
                 format: Some(format.into()),
                 pyramid_algo: Some("louvain".into()),
                 blobs: blobs.map(|n| n as u64),
-                seal: seal
-                    .map(|k| {
-                        vec![rete_core::seal::Slot {
-                            slot: 0,
-                            kid: k.kid_hex(),
-                        }]
-                    })
-                    .unwrap_or_default(),
+                seal: seal.map(|p| p.slots()).unwrap_or_default(),
                 ..Default::default()
             },
-            inputs: vec![match seal {
+            inputs: vec![match seal.and_then(|p| p.first_key()) {
                 Some(k) => br::Input::from_bytes_sealed(input.0, format, input.1, k),
                 None => br::Input::from_bytes(input.0, format, input.1),
             }],
@@ -217,7 +210,10 @@ pub fn build_with_card(text: &str, format: &str, card_json: &str) -> Result<Vec<
 ///
 /// `seal_key`, optional, is `rete build --seal-key`: the key as 64 hex characters.
 /// Every canonical `xsd:base64Binary` literal is then sealed (see `rete_core::seal`);
-/// one that cannot be sealed fails the build by name.
+/// one that cannot be sealed fails the build by name. It may instead be the JSON
+/// text of a plan, `{"keys": {"0": hex, "1": hex}, "predicates": {iri: slot},
+/// "base64": slot | null}` (`rete_core::seal::SealPlan::from_spec`): the literal
+/// objects of those predicates are sealed under their slot's key.
 #[wasm_bindgen]
 pub fn build_with_card_syntax(
     text: &str,
@@ -248,8 +244,9 @@ pub fn build_with_card_syntax(
 /// (a whole number of bytes, at least 1), and `undefined`, `null` or `false`
 /// writes no section. Anything else is refused by name.
 /// The `seal_key` argument of the builders: 64 hex characters, or nothing.
-fn seal_key_arg(k: Option<String>) -> Result<Option<rete_core::seal::SealKey>, JsValue> {
-    k.map(|h| parse_seal_key(&h)).transpose()
+fn seal_key_arg(k: Option<String>) -> Result<Option<rete_core::seal::SealPlan>, JsValue> {
+    k.map(|spec| rete_core::seal::SealPlan::from_spec(&spec).map_err(js_error))
+        .transpose()
 }
 
 /// A key as the libraries take it: 64 hex characters (a trailing newline is fine).
@@ -297,7 +294,7 @@ fn build_card_surface(
     card_json: &str,
     surface: rete_core::ingest::QuotedTripleSurface,
     blobs: Option<usize>,
-    seal: Option<&rete_core::seal::SealKey>,
+    seal: Option<&rete_core::seal::SealPlan>,
 ) -> Result<Vec<u8>, JsValue> {
     let quads = rete_core::ingest::parse_statements_audited_surface(text, format, None, surface)
         .map_err(err)?;
@@ -319,7 +316,7 @@ fn build_card_quads(
     format: &str,
     card_json: &str,
     blobs: Option<usize>,
-    seal: Option<&rete_core::seal::SealKey>,
+    seal: Option<&rete_core::seal::SealPlan>,
 ) -> Result<Vec<u8>, JsValue> {
     if quads.is_empty() {
         return Err(js_error(

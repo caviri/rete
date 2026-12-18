@@ -29,7 +29,7 @@ use rete_core::ingest::{
 use rete_core::overlay::Delta;
 use rete_core::query::{set_query_threads, QueryLimits, QueryOpts, QueryOutput};
 use rete_core::reader::{BytesReader, RangeReader, SliceReader};
-use rete_core::seal::{SealKey, SealedRef};
+use rete_core::seal::{SealKey, SealPlan, SealedRef};
 use rete_core::sparql::{eval_query, eval_query_reasoned, eval_query_with};
 use rete_core::text_index::TextIndexScope;
 use rete_core::v06::write::WriteOpts;
@@ -1620,11 +1620,13 @@ fn sealed_blobs_dir_spill_resume_and_age_09_compat() {
     std::fs::write(assets.join("doc.pdf"), pdf_payload).unwrap();
 
     let k = SealKey::from_bytes([0x42; 32]);
+    // step 1's single key: base64 values and ns#file attachments, slot 0
+    let plan = SealPlan::single(k);
 
     // 1. Direct `BlobBuf` & `Refused` coverage (sealing + `--blobs-dir` + dedup + token_of + refused messages)
     assert!(BlobBuf::from_options(None, None).unwrap().is_none());
     assert!(!BlobBuf::new(32).seals());
-    let mut bb = BlobBuf::from_options_with_seal(Some(16), Some(&assets), Some(k))
+    let mut bb = BlobBuf::from_options_with_seal(Some(16), Some(&assets), Some(plan.clone()))
         .unwrap()
         .unwrap();
     assert!(bb.seals());
@@ -1637,21 +1639,23 @@ fn sealed_blobs_dir_spill_resume_and_age_09_compat() {
     let tok_f1 = bb.try_rewrite(file_lit).unwrap().unwrap();
     let tok_f2 = bb.rewrite(file_lit).unwrap();
     assert_eq!(tok_f1, tok_f2);
-    assert_eq!(bb.token_of(file_lit).as_deref(), Some(tok_f1.as_str()));
-    let tok_b1 = bb.rewrite_in("<http://ex/s1>", &b64_lit).unwrap();
-    assert_eq!(bb.token_of(&b64_lit).as_deref(), Some(tok_b1.as_str()));
+    assert_eq!(bb.token_of("", file_lit).as_deref(), Some(tok_f1.as_str()));
+    let tok_b1 = bb.rewrite_stmt("<http://ex/s1>", "", &b64_lit).unwrap();
+    assert_eq!(bb.token_of("", &b64_lit).as_deref(), Some(tok_b1.as_str()));
     assert!(!bb.is_empty());
     assert!(bb.len() >= 32);
     // Refusal paths: non-canonical base64 and base64 inside a quoted triple
     assert!(bb
-        .rewrite_in(
+        .rewrite_stmt(
             "<http://ex/bad1>",
+            "",
             "\"not valid b64!\"^^<http://www.w3.org/2001/XMLSchema#base64Binary>"
         )
         .is_none());
     assert!(bb
-        .rewrite_in(
+        .rewrite_stmt(
             "<http://ex/bad2>",
+            "",
             "<< <http://ex/a> <http://ex/b> \"AQID\"^^<http://www.w3.org/2001/XMLSchema#base64Binary> >>"
         )
         .is_none());
@@ -1662,19 +1666,34 @@ fn sealed_blobs_dir_spill_resume_and_age_09_compat() {
     assert!(msg_complete.contains("inside a quoted triple"));
 
     // 2. Direct `BlobSpill::create_with_seal` + resume (`s rel len salt mime` index parsing & dedup)
-    let mut sp1 =
-        BlobSpill::create_with_seal(&spill_dir, Some(16), Some(&assets), false, Some(k)).unwrap();
+    let mut sp1 = BlobSpill::create_with_seal(
+        &spill_dir,
+        Some(16),
+        Some(&assets),
+        false,
+        Some(plan.clone()),
+    )
+    .unwrap();
     assert!(sp1.seals());
     assert!(sp1.is_empty());
-    let sp_tok1 = sp1.rewrite_in("<http://ex/s1>", file_lit).unwrap().unwrap();
+    let sp_tok1 = sp1
+        .rewrite_stmt("<http://ex/s1>", "", file_lit)
+        .unwrap()
+        .unwrap();
     let sp_tok2 = sp1.rewrite(&b64_lit).unwrap().unwrap();
     sp1.flush().unwrap();
     assert!(!sp1.is_empty());
     assert!(sp1.len() >= 32);
     drop(sp1);
 
-    let mut sp2 =
-        BlobSpill::create_with_seal(&spill_dir, Some(16), Some(&assets), true, Some(k)).unwrap();
+    let mut sp2 = BlobSpill::create_with_seal(
+        &spill_dir,
+        Some(16),
+        Some(&assets),
+        true,
+        Some(plan.clone()),
+    )
+    .unwrap();
     assert_eq!(sp2.rewrite(file_lit).unwrap().unwrap(), sp_tok1);
     assert_eq!(sp2.rewrite(&b64_lit).unwrap().unwrap(), sp_tok2);
     assert_eq!(sp2.dedup, 2);
@@ -1711,7 +1730,7 @@ fn sealed_blobs_dir_spill_resume_and_age_09_compat() {
             ao.with_pyramid = false;
             ao.perms = PermSet::CORE;
             ao.blobs_dir = Some(&assets);
-            ao.seal = Some(&k);
+            ao.seal = Some(&plan);
             let (v5, _) = assemble_dataset_checked(quads.clone(), &ao, |_, _| Vec::new()).unwrap();
             finish_in_ram_with(v5, None, wopts_09.clone()).unwrap()
         });
@@ -1726,7 +1745,7 @@ fn sealed_blobs_dir_spill_resume_and_age_09_compat() {
                 memory_budget: 64 << 20,
                 perms: PermSet::CORE,
                 blobs_dir: Some(assets.clone()),
-                seal: Some(k),
+                seal: Some(plan.clone()),
                 ..Default::default()
             };
             build_external(

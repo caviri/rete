@@ -176,6 +176,19 @@ function g0() {
       String(e.stderr || e.stdout || e).slice(-160));
   }
 
+  // Sealed literals from the browser engine (a plan: keys per slot, predicates,
+  // base64 slot): no key, one key, all keys; constants, FILTER and ORDER BY.
+  try {
+    const out = execSync(`node ${ROOT}/tests/gate/checks/check_wasm_sealed_literals.mjs`, { encoding: "utf8" });
+    const verdict = lastJson(out);
+    const ok = verdict && verdict.verdict === "PASS";
+    record("G0", "browser engine seals the values of chosen predicates under several keys and reads them back", ok,
+      ok ? "" : (verdict ? JSON.stringify(verdict.failures || verdict).slice(0, 160) : out.slice(-160)));
+  } catch (e) {
+    record("G0", "browser engine seals the values of chosen predicates under several keys and reads them back", false,
+      String(e.stderr || e.stdout || e).slice(-160));
+  }
+
   // Whole-file encryption: an age-encrypted `.rete.age` opens with its identity,
   // in memory and over ranges, and answers like the plain file; without the
   // identity the open throws, naming the reason.

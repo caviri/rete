@@ -1011,6 +1011,29 @@ function keyHex(k) {
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
+/** The seal argument of the engine's builders: a key, or the JSON of a plan. */
+function sealSpec({ sealKey, sealKeys, sealPredicates, sealBase64 }) {
+  const none = (x) => x === undefined || x === null;
+  if (none(sealKeys) && none(sealPredicates) && sealBase64 === undefined) {
+    return none(sealKey) ? undefined : keyHex(sealKey);
+  }
+  if (!none(sealKey) && !none(sealKeys)) {
+    throw new TypeError("give sealKey or sealKeys, not both");
+  }
+  const keys = {};
+  if (!none(sealKeys)) {
+    for (const [slot, k] of Object.entries(sealKeys)) keys[slot] = keyHex(k);
+  } else if (!none(sealKey)) {
+    keys["0"] = keyHex(sealKey);
+  } else {
+    throw new TypeError("sealPredicates and sealBase64 need sealKeys (slot to key)");
+  }
+  const plan = { keys, predicates: sealPredicates ?? {} };
+  if (sealBase64 !== undefined) plan.base64 = sealBase64;
+  else if (!none(sealKey) && none(sealKeys)) plan.base64 = 0;
+  return JSON.stringify(plan);
+}
+
 const keyList = (keys) => (keys === undefined || keys === null ? undefined : keys.map(keyHex));
 
 /** Age identities as the engine takes them: an array of strings, or nothing. */
@@ -1188,9 +1211,21 @@ export async function federate(
  * the blob section and the graph keeps a `rete:sealed` reference; open the file
  * with `{ keys: [sealKey] }` to read the values. Implies the blob section. A value
  * that cannot be sealed (not canonical base64, or inside a quoted triple) throws.
+ *
+ * To seal the literal values of chosen predicates, each under its own key, give
+ * `sealKeys` (slot number to key), `sealPredicates` (predicate IRI to slot) and
+ * `sealBase64` (the slot of the base64 values no predicate covers, or `null` to
+ * leave them in clear):
+ * `{ sealKeys: { 0: k0, 1: k1 }, sealPredicates: { "http://schema.org/email": 1 }, sealBase64: 0 }`.
+ * Open the file with `{ keys: [k0, k1] }`; a slot whose key is missing reads as
+ * `rete:sealed` terms. A predicate with an IRI or blank node as an object throws.
  */
-export async function build(text, format = "nt", { quotedTripleSyntax, blobs, sealKey } = {}) {
-  const seal = sealKey === undefined || sealKey === null ? undefined : keyHex(sealKey);
+export async function build(
+  text,
+  format = "nt",
+  { quotedTripleSyntax, blobs, sealKey, sealKeys, sealPredicates, sealBase64 } = {},
+) {
+  const seal = sealSpec({ sealKey, sealKeys, sealPredicates, sealBase64 });
   await init();
   if (quotedTripleSyntax === undefined) {
     // The two scan exports arrived with 0.8; an older engine simply stays quiet.

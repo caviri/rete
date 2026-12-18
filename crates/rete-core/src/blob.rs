@@ -41,7 +41,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use crate::reader::RangeReader;
-use crate::seal::{self, SealKey, SealedRef};
+use crate::seal::{self, SealKey, SealPlan, SealedRef};
 
 /// Datatype of a reference term.
 pub const BLOB_DT: &str = "https://w3id.org/rete/ns#blob";
@@ -96,27 +96,57 @@ fn decode_canonical(lex: &str) -> Option<Vec<u8>> {
     (again == lex).then_some(bytes)
 }
 
-/// What a build that seals finds in the statement `(s, _, o)`: the decoded
-/// bytes of a canonical base64Binary object, or a value it must refuse.
+/// What a build that seals finds in the statement `(s, p, o)`: a file to seal,
+/// a literal to seal, or a value it must refuse.
 enum Sealable {
-    Bytes(Vec<u8>),
+    /// The decoded bytes of a canonical base64Binary object, to seal as a file.
+    Bytes(u8, Vec<u8>),
+    /// A literal object of a sealed predicate (or a base64 value that is not
+    /// canonical), to seal as a literal under this slot.
+    Literal(u8),
     NotCanonical,
     InsideQuoted,
+    /// An IRI, blank node or quoted triple as the object of a sealed predicate.
+    NotLiteral,
 }
 
-fn sealable_with_dir(s: &str, o: &str, has_dir: bool) -> Option<Sealable> {
-    if let Some(lex) = base64_lexical(o) {
-        return Some(match decode_canonical(lex) {
-            Some(b) => Sealable::Bytes(b),
-            None => Sealable::NotCanonical,
-        });
+fn sealable(plan: &SealPlan, s: &str, p: &str, o: &str, has_dir: bool) -> Option<Sealable> {
+    if let Some(slot) = plan.slot_of_predicate(p) {
+        if let Some(lex) = base64_lexical(o) {
+            return Some(match decode_canonical(lex) {
+                Some(b) => Sealable::Bytes(slot, b),
+                None => Sealable::Literal(slot),
+            });
+        }
+        if o.starts_with('"') {
+            return Some(Sealable::Literal(slot));
+        }
+        return Some(Sealable::NotLiteral);
+    }
+    if let Some(slot) = plan.base64() {
+        if let Some(lex) = base64_lexical(o) {
+            return Some(match decode_canonical(lex) {
+                Some(b) => Sealable::Bytes(slot, b),
+                None => Sealable::NotCanonical,
+            });
+        }
     }
     // A literal inside a quoted triple is part of the term's text: it cannot
     // be replaced by a reference, so it would stay in the dictionary in clear.
     let quoted = |t: &str| {
-        t.starts_with("<<") && (t.contains(B64_TAIL) || (has_dir && t.contains(FILE_TAIL)))
+        t.starts_with("<<")
+            && ((plan.base64().is_some()
+                && (t.contains(B64_TAIL) || (has_dir && t.contains(FILE_TAIL))))
+                || plan.quoted_names_sealed_predicate(t))
     };
     (quoted(o) || quoted(s)).then_some(Sealable::InsideQuoted)
+}
+
+/// The slot that seals the `ns#file` attachment of a statement with predicate
+/// `p`: the predicate's slot, else the base64 slot. `None`: stored in clear.
+fn file_slot(plan: Option<&SealPlan>, p: &str) -> Option<u8> {
+    let plan = plan?;
+    plan.slot_of_predicate(p).or(plan.base64())
 }
 
 /// Values a sealing build refused, and the first subject: the build fails once
@@ -125,18 +155,28 @@ fn sealable_with_dir(s: &str, o: &str, has_dir: bool) -> Option<Sealable> {
 pub struct Refused {
     /// Canonical-base64 failures.
     pub not_canonical: u64,
-    /// base64Binary literals inside quoted triples.
+    /// base64Binary literals (or sealed predicates) inside quoted triples.
     pub inside_quoted: u64,
+    /// Objects of sealed predicates that are not literals.
+    pub not_literal: u64,
     /// Subject of the first one.
     pub first_subject: Option<String>,
+    /// Predicate of the first object that was not a literal.
+    pub first_predicate: Option<String>,
 }
 
 impl Refused {
-    fn note(&mut self, s: &str, kind: &Sealable) {
+    fn note(&mut self, s: &str, p: &str, kind: &Sealable) {
         match kind {
             Sealable::NotCanonical => self.not_canonical += 1,
             Sealable::InsideQuoted => self.inside_quoted += 1,
-            Sealable::Bytes(_) => return,
+            Sealable::NotLiteral => {
+                self.not_literal += 1;
+                if self.first_predicate.is_none() {
+                    self.first_predicate = Some(p.to_string());
+                }
+            }
+            Sealable::Bytes(..) | Sealable::Literal(_) => return,
         }
         if self.first_subject.is_none() {
             self.first_subject = Some(s.to_string());
@@ -147,7 +187,7 @@ impl Refused {
     /// `complete`: the whole input was read, so the count is final; a
     /// checkpoint that stops the build earlier gives a lower bound.
     pub fn message(&self, complete: bool) -> Option<String> {
-        let n = self.not_canonical + self.inside_quoted;
+        let n = self.not_canonical + self.inside_quoted + self.not_literal;
         if n == 0 {
             return None;
         }
@@ -167,6 +207,18 @@ impl Refused {
             why.push(format!(
                 "{} inside a quoted triple, where it cannot be replaced",
                 self.inside_quoted
+            ));
+        }
+        if self.not_literal > 0 {
+            return Some(format!(
+                "--seal-predicate: {n} value(s) cannot be sealed: the predicate {} has an IRI, blank node or quoted triple as an object, and only literals can be sealed; the first is on subject {}. Leaving them in clear would break the promise of --seal-predicate, so the build stops{}",
+                self.first_predicate.as_deref().unwrap_or("?"),
+                self.first_subject.as_deref().unwrap_or("?"),
+                if why.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (and {})", why.join("; "))
+                }
             ));
         }
         Some(format!(
@@ -332,17 +384,22 @@ fn stream_hash_file(path: &Path) -> std::io::Result<HashedFile> {
 pub struct BlobBuf {
     bytes: Vec<u8>,
     seen: HashMap<[u8; 16], BlobRef>,
-    seen_sealed: HashMap<[u8; 16], SealedRef>,
-    seal: Option<SealKey>,
+    /// Sealed items by (slot, item flags, item salt).
+    seen_sealed: HashMap<(u8, u8, [u8; 16]), SealedRef>,
+    seal: Option<SealPlan>,
     /// What a sealing build refused.
     pub refused: Refused,
     min: Option<usize>,
     dir: Option<PathBuf>,
-    file_tokens: HashMap<String, String>,
+    /// `ns#file` tokens by (seal slot, escaped path): one path is another
+    /// value under a sealed predicate than under an open one.
+    file_tokens: HashMap<(Option<u8>, String), String>,
     /// Distinct blobs stored.
     pub blobs: u64,
     /// Literals that pointed at a blob already stored.
     pub dedup: u64,
+    /// Distinct sealed literals stored (the blind index lists them).
+    pub sealed_literals: u64,
 }
 
 impl BlobBuf {
@@ -354,10 +411,11 @@ impl BlobBuf {
         }
     }
 
-    /// Seal every canonical `xsd:base64Binary` literal (and any `--blobs-dir`
-    /// `ns#file` attachment) under `key` (slot 0), whatever its size ([`crate::seal`]).
-    pub fn with_seal(mut self, key: SealKey) -> Self {
-        self.seal = Some(key);
+    /// Seal what `plan` names, whatever its size ([`crate::seal`]). With
+    /// `--blobs-dir`, an `ns#file` attachment is a file value like a base64
+    /// one: sealed under its predicate's slot, else under the base64 slot.
+    pub fn with_seal(mut self, plan: SealPlan) -> Self {
+        self.seal = Some(plan);
         self
     }
 
@@ -366,17 +424,22 @@ impl BlobBuf {
         self.seal.is_some()
     }
 
+    /// The bytes of the section so far.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     /// Build a [`BlobBuf`] when either `--blobs[=MIN]` or `--blobs-dir <DIR>` is enabled.
     pub fn from_options(min: Option<usize>, dir: Option<&Path>) -> std::io::Result<Option<Self>> {
         Self::from_options_with_seal(min, dir, None)
     }
 
     /// Build a [`BlobBuf`] when any of `--blobs[=MIN]`, `--blobs-dir <DIR>`, or
-    /// `--seal-key` is enabled.
+    /// a seal plan (`--seal-key`) is enabled.
     pub fn from_options_with_seal(
         min: Option<usize>,
         dir: Option<&Path>,
-        seal: Option<SealKey>,
+        seal: Option<SealPlan>,
     ) -> std::io::Result<Option<Self>> {
         if min.is_none() && dir.is_none() && seal.is_none() {
             return Ok(None);
@@ -393,25 +456,29 @@ impl BlobBuf {
         }))
     }
 
-    fn seal_bytes(&mut self, bytes: &[u8]) -> String {
-        let key = self.seal.as_ref().expect("sealing");
-        let salt = key.item_salt(bytes);
-        if let Some(r) = self.seen_sealed.get(&salt) {
+    fn put_sealed(&mut self, slot: u8, flags: u8, plain: &[u8], mime: String) -> String {
+        let plan = self.seal.as_ref().expect("sealing");
+        let key = plan.key(slot).expect("a validated plan has the key");
+        let salt = key.item_salt(plain);
+        if let Some(r) = self.seen_sealed.get(&(slot, flags, salt)) {
             self.dedup += 1;
             return r.token();
         }
         let rel = self.bytes.len() as u64;
         self.bytes
-            .extend_from_slice(&seal::seal_item(key, 0, rel, bytes));
+            .extend_from_slice(&seal::seal_item_flags(key, slot, flags, rel, plain));
         self.blobs += 1;
+        if flags & seal::FLAG_LITERAL != 0 {
+            self.sealed_literals += 1;
+        }
         let r = SealedRef {
-            slot: 0,
+            slot,
             rel,
-            len: bytes.len() as u64,
-            mime: sniff(bytes).to_string(),
+            len: plain.len() as u64,
+            mime,
         };
         let t = r.token();
-        self.seen_sealed.insert(salt, r);
+        self.seen_sealed.insert((slot, flags, salt), r);
         t
     }
 
@@ -428,21 +495,29 @@ impl BlobBuf {
         t
     }
 
-    /// Fallible rewrite supporting `xsd:base64Binary` (`min`), `--seal-key`, and
+    /// Fallible rewrite supporting `xsd:base64Binary` (`min`), the seal plan, and
     /// external `ns#file` attachments (`--blobs-dir`).
     pub fn try_rewrite(&mut self, o: &str) -> std::io::Result<Option<String>> {
-        self.try_rewrite_in("", o)
+        self.try_rewrite_stmt("", "", o)
     }
 
-    /// [`try_rewrite`](Self::try_rewrite) on subject `s` (needed to report the
-    /// first subject of a value refused by `--seal-key`).
-    pub fn try_rewrite_in(&mut self, s: &str, o: &str) -> std::io::Result<Option<String>> {
+    /// [`try_rewrite`](Self::try_rewrite) of the object of the statement `(s, p, _)`:
+    /// a sealing buffer needs the predicate to know the slot, and the subject to
+    /// name a value it refuses.
+    pub fn try_rewrite_stmt(
+        &mut self,
+        s: &str,
+        p: &str,
+        o: &str,
+    ) -> std::io::Result<Option<String>> {
         if let Some(canon_dir) = self.dir.as_deref() {
             if let Some(escaped_body) = file_lexical(o) {
                 let target = resolve_blob_file(canon_dir, escaped_body)?;
-                let tok = if self.seal.is_some() {
+                let slot = file_slot(self.seal.as_ref(), p);
+                let tok = if let Some(slot) = slot {
                     let file_bytes = std::fs::read(&target)?;
-                    self.seal_bytes(&file_bytes)
+                    let mime = sniff(&file_bytes).to_string();
+                    self.put_sealed(slot, 0, &file_bytes, mime)
                 } else {
                     let HashedFile {
                         mut file,
@@ -479,20 +554,28 @@ impl BlobBuf {
                     }
                 };
                 self.file_tokens
-                    .entry(escaped_body.to_string())
+                    .entry((slot, escaped_body.to_string()))
                     .or_insert_with(|| tok.clone());
                 return Ok(Some(tok));
             }
         }
-        if self.seal.is_some() {
-            if let Some(k) = sealable_with_dir(s, o, self.dir.is_some()) {
-                return match k {
-                    Sealable::Bytes(b) => Ok(Some(self.seal_bytes(&b))),
-                    other => {
-                        self.refused.note(s, &other);
-                        Ok(None)
+        if let Some(plan) = &self.seal {
+            if let Some(k) = sealable(plan, s, p, o, self.dir.is_some()) {
+                return Ok(match k {
+                    Sealable::Bytes(slot, b) => {
+                        Some(self.put_sealed(slot, 0, &b, sniff(&b).to_string()))
                     }
-                };
+                    Sealable::Literal(slot) => Some(self.put_sealed(
+                        slot,
+                        seal::FLAG_LITERAL,
+                        &seal::literal_plaintext(o),
+                        seal::LITERAL_MIME.to_string(),
+                    )),
+                    other => {
+                        self.refused.note(s, p, &other);
+                        None
+                    }
+                });
             }
         }
         let Some(min) = self.min else {
@@ -507,29 +590,44 @@ impl BlobBuf {
     /// As [`BlobSpill::rewrite`]: the reference token that replaces `o`, its
     /// bytes stored once per content, or `None` when `o` stays as it is.
     pub fn rewrite(&mut self, o: &str) -> Option<String> {
-        self.rewrite_in("", o)
+        self.rewrite_stmt("", "", o)
     }
 
-    /// [`rewrite`](Self::rewrite) of the object of a statement on subject `s`:
-    /// a sealing buffer needs the subject to name a value it refuses.
-    pub fn rewrite_in(&mut self, s: &str, o: &str) -> Option<String> {
-        self.try_rewrite_in(s, o).unwrap_or_else(|e| panic!("{e}"))
+    /// [`rewrite`](Self::rewrite) of the object of the statement `(s, p, _)`: a
+    /// sealing buffer needs the predicate to know the slot, and the subject to
+    /// name a value it refuses. An `ns#file` that cannot be read panics; the
+    /// build calls [`try_rewrite_stmt`](Self::try_rewrite_stmt).
+    pub fn rewrite_stmt(&mut self, s: &str, p: &str, o: &str) -> Option<String> {
+        self.try_rewrite_stmt(s, p, o)
+            .unwrap_or_else(|e| panic!("{e}"))
     }
 
-    /// The token [`BlobBuf::rewrite`] or [`BlobBuf::try_rewrite`] gave `o`,
-    /// without storing anything: for a second read of the same input.
-    pub fn token_of(&self, o: &str) -> Option<String> {
+    /// The token [`BlobBuf::rewrite_stmt`] gave `o` of a statement with
+    /// predicate `p`, without storing anything: for a second read of the same
+    /// input.
+    pub fn token_of(&self, p: &str, o: &str) -> Option<String> {
         if self.dir.is_some() {
             if let Some(escaped_body) = file_lexical(o) {
-                return self.file_tokens.get(escaped_body).cloned();
+                let slot = file_slot(self.seal.as_ref(), p);
+                return self
+                    .file_tokens
+                    .get(&(slot, escaped_body.to_string()))
+                    .cloned();
             }
         }
-        if let Some(key) = &self.seal {
-            if let Some(lex) = base64_lexical(o) {
-                let bytes = decode_canonical(lex)?;
+        if let Some(plan) = &self.seal {
+            if let Some(k) = sealable(plan, "", p, o, self.dir.is_some()) {
+                let (slot, flags, plain) = match k {
+                    Sealable::Bytes(slot, b) => (slot, 0, b),
+                    Sealable::Literal(slot) => {
+                        (slot, seal::FLAG_LITERAL, seal::literal_plaintext(o))
+                    }
+                    _ => return None,
+                };
+                let key = plan.key(slot)?;
                 return self
                     .seen_sealed
-                    .get(&key.item_salt(&bytes))
+                    .get(&(slot, flags, key.item_salt(&plain)))
                     .map(SealedRef::token);
             }
         }
@@ -602,16 +700,52 @@ pub fn is_ref_token(t: &str) -> bool {
 }
 
 /// The plaintext length and MIME type a reference term carries, open or sealed.
+/// A sealed literal is not a file: it has neither.
 pub fn ref_len_mime(t: &str) -> Option<(u64, String)> {
     if let Some(r) = BlobRef::parse_token(t) {
         return Some((r.len, r.mime));
     }
-    SealedRef::parse_token(t).map(|r| (r.len, r.mime))
+    SealedRef::parse_token(t)
+        .filter(|r| !r.is_literal())
+        .map(|r| (r.len, r.mime))
 }
 
 /// The lexical form of an inline `xsd:base64Binary` literal token.
 pub fn base64_lexical(t: &str) -> Option<&str> {
     t.strip_prefix('"')?.strip_suffix(B64_TAIL)
+}
+
+/// A small least-recently-used cache of opened sealed literals, by the item's
+/// offset (one per term).
+struct LiteralCache {
+    map: HashMap<(u8, u64), (u64, Arc<str>)>,
+    tick: u64,
+}
+
+/// Opened literals kept per file.
+const LITERAL_CACHE: usize = 8192;
+
+impl LiteralCache {
+    fn get(&mut self, slot: u8, rel: u64) -> Option<Arc<str>> {
+        self.tick += 1;
+        let t = self.tick;
+        self.map.get_mut(&(slot, rel)).map(|e| {
+            e.0 = t;
+            e.1.clone()
+        })
+    }
+
+    fn put(&mut self, slot: u8, rel: u64, v: Arc<str>) {
+        if self.map.len() >= LITERAL_CACHE {
+            // drop the least recently used quarter
+            let mut ticks: Vec<u64> = self.map.values().map(|e| e.0).collect();
+            ticks.sort_unstable();
+            let cut = ticks[ticks.len() / 4];
+            self.map.retain(|_, e| e.0 > cut);
+        }
+        self.tick += 1;
+        self.map.insert((slot, rel), (self.tick, v));
+    }
 }
 
 /// The keys of a sealed file's slots, as opened.
@@ -620,7 +754,29 @@ struct SealState {
     keys: std::sync::RwLock<HashMap<u8, SealKey>>,
     /// The first item of this file that failed to open.
     error: std::sync::Mutex<Option<String>>,
+    literals: std::sync::Mutex<LiteralCache>,
+    ahead: std::sync::Mutex<ReadAhead>,
 }
+
+/// Read-ahead for sealed items. A scan over a sealed column reads the items of a
+/// column in the order of its subjects, which is not their order in the file, so
+/// the 64 KiB blocks of the reader below are fetched one request each. After a few
+/// reads that miss, a section small enough to hold whole (at most
+/// [`AHEAD_SECTION_MAX`]) is read in [`AHEAD_WINDOW`] pieces and kept, so a scan
+/// costs `section / window` requests and never reads a byte twice. A lookup that
+/// touches an item or two never starts it; a bigger section keeps the plain reads.
+#[derive(Default)]
+struct ReadAhead {
+    misses: u32,
+    windows: HashMap<u64, Arc<Vec<u8>>>,
+}
+
+/// Bytes of one read-ahead window.
+const AHEAD_WINDOW: u64 = 1 << 20;
+/// The largest blob section read-ahead holds (32 windows).
+const AHEAD_SECTION_MAX: u64 = 32 << 20;
+/// Direct reads before read-ahead starts.
+const AHEAD_AFTER: u32 = 8;
 
 /// The blob section of an open file.
 #[derive(Clone)]
@@ -629,6 +785,10 @@ pub struct BlobStore {
     offset: u64,
     len: u64,
     seal: Option<Arc<SealState>>,
+    /// The blind index of a file with sealed literals (data kind 31).
+    index: Option<seal::SealIndex>,
+    /// The predicates whose literal objects the file seals.
+    predicates: Arc<std::collections::HashSet<String>>,
 }
 
 impl std::fmt::Debug for BlobStore {
@@ -649,6 +809,8 @@ impl BlobStore {
             offset,
             len,
             seal: None,
+            index: None,
+            predicates: Arc::default(),
         }
     }
 
@@ -659,8 +821,91 @@ impl BlobStore {
             slots,
             keys: std::sync::RwLock::new(HashMap::new()),
             error: std::sync::Mutex::new(None),
+            literals: std::sync::Mutex::new(LiteralCache {
+                map: HashMap::new(),
+                tick: 0,
+            }),
+            ahead: std::sync::Mutex::new(ReadAhead::default()),
         }));
         self
+    }
+
+    /// The predicates the file seals the literal objects of (`<iri>` tokens),
+    /// from its seal section.
+    pub fn with_sealed_predicates(mut self, predicates: &[(String, u8)]) -> Self {
+        self.predicates = Arc::new(predicates.iter().map(|(p, _)| p.clone()).collect());
+        self
+    }
+
+    /// Does the file seal the literal objects of this predicate (`<iri>`)?
+    pub fn is_sealed_predicate(&self, predicate: &str) -> bool {
+        self.predicates.contains(predicate)
+    }
+
+    /// The file has sealed literals: this is its blind index.
+    pub fn with_index(mut self, index: seal::SealIndex) -> Self {
+        self.index = Some(index);
+        self
+    }
+
+    /// The blind index, when the file has sealed literals.
+    pub fn index(&self) -> Option<&seal::SealIndex> {
+        self.index.as_ref()
+    }
+
+    /// The `(slot, key)` pairs that were given, by slot.
+    pub fn keys(&self) -> Vec<(u8, SealKey)> {
+        let Some(s) = &self.seal else {
+            return Vec::new();
+        };
+        let mut v: Vec<(u8, SealKey)> = s
+            .keys
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(k, v)| (*k, *v))
+            .collect();
+        v.sort_unstable_by_key(|(s, _)| *s);
+        v
+    }
+
+    /// What the blind index says about the literal `token`: for each slot a key was
+    /// given for, the object id its entry for that value names, found by the item
+    /// salt without decrypting anything. **Not authenticated**: the index is plain
+    /// data, so the caller checks each hit against the term it names
+    /// ([`crate::Dictionary::node_of_sealed_literal`] does). A read error is
+    /// noted as damage.
+    pub fn index_candidates(&self, token: &str) -> Vec<(u8, u32)> {
+        let Some(index) = self.index.as_ref() else {
+            return Vec::new();
+        };
+        if !token.starts_with('"') || seal::is_sealed_token(token) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for (slot, key) in self.keys() {
+            if !index.has_slot(slot) {
+                continue;
+            }
+            match index.lookup(slot, &seal::literal_salt(&key, token)) {
+                Ok(Some(id)) => out.push((slot, id)),
+                Ok(None) => {}
+                Err(e) => self.note_damage(format!("seal index: cannot be read: {e}")),
+            }
+        }
+        out
+    }
+
+    /// Record damage found in this file (the first one is kept), by the same
+    /// channel as an item that does not open: the CLI fails at the end, naming it.
+    pub fn note_damage(&self, msg: String) {
+        if let Some(s) = &self.seal {
+            let mut g = s.error.lock().unwrap_or_else(|x| x.into_inner());
+            if g.is_none() {
+                *g = Some(msg.clone());
+            }
+        }
+        seal::note_open_error(msg);
     }
 
     /// The key slots of a sealed file, empty otherwise.
@@ -711,22 +956,110 @@ impl BlobStore {
         (end <= self.len).then_some((self.offset + r.rel, r.stored_len()?))
     }
 
+    /// Read `len` bytes at absolute `off` of the blob section, through the
+    /// read-ahead windows once a scan has started.
+    fn read_item(&self, off: u64, len: u64) -> std::io::Result<Vec<u8>> {
+        let Some(state) = &self.seal else {
+            return self.reader.read_at(off, len);
+        };
+        let mut a = state.ahead.lock().unwrap_or_else(|e| e.into_inner());
+        let rel = off.saturating_sub(self.offset);
+        let w = rel / AHEAD_WINDOW;
+        let spans = (rel + len).saturating_sub(1) / AHEAD_WINDOW != w;
+        if self.len > AHEAD_SECTION_MAX || spans || len == 0 {
+            return self.reader.read_at(off, len);
+        }
+        if a.misses < AHEAD_AFTER && !a.windows.contains_key(&w) {
+            a.misses += 1;
+            return self.reader.read_at(off, len);
+        }
+        if let std::collections::hash_map::Entry::Vacant(slot) = a.windows.entry(w) {
+            let start = w * AHEAD_WINDOW;
+            let n = AHEAD_WINDOW.min(self.len.saturating_sub(start));
+            slot.insert(Arc::new(self.reader.read_at(self.offset + start, n)?));
+        }
+        let buf = &a.windows[&w];
+        let lo = (rel - w * AHEAD_WINDOW) as usize;
+        buf.get(lo..lo + len as usize)
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| std::io::Error::other("sealed item outside its read-ahead window"))
+    }
+
     /// Open a sealed item with the key of its slot: `None` without a key;
-    /// `Some(Err)` when the item does not open.
+    /// `Some(Err)` when the item does not open. For a sealed literal the bytes
+    /// are the padded plaintext ([`seal::literal_plaintext`]); [`Self::open_literal`]
+    /// gives the token.
     pub fn open_sealed(&self, r: &SealedRef) -> Option<Result<Vec<u8>, String>> {
         let key = self.key_of(r.slot)?;
         let at = format!("sealed item at slot {} offset {}", r.slot, r.rel);
         let Some((off, len)) = self.sealed_range(r) else {
             return Some(Err(format!("{at}: outside the blob section")));
         };
-        let stored = match self.reader.read_at(off, len) {
+        let stored = match self.read_item(off, len) {
             Ok(b) => b,
             Err(e) => return Some(Err(format!("{at}: {e}"))),
         };
+        match seal::ItemHeader::parse(&stored) {
+            Ok(h) if h.flags != r.flags() => {
+                return Some(Err(format!(
+                    "{at}: the item is a {} but its term says a {}",
+                    if h.flags & seal::FLAG_LITERAL != 0 {
+                        "literal"
+                    } else {
+                        "file"
+                    },
+                    if r.is_literal() { "literal" } else { "file" }
+                )))
+            }
+            Ok(_) => {}
+            Err(e) => return Some(Err(format!("{at}: {e}"))),
+        }
         Some(match seal::open_item(&key, r.slot, r.rel, &stored) {
             Ok(p) if p.len() as u64 == r.len => Ok(p),
             Ok(_) => Err(format!("{at}: the length differs from the term's")),
             Err(e) => Err(format!("{at}: {e}")),
+        })
+    }
+
+    /// The N-Triples token a sealed literal holds, opened with the key of its
+    /// slot and kept in a small cache: `None` without a key (or for a file item).
+    pub fn open_literal(&self, r: &SealedRef) -> Option<Result<Arc<str>, String>> {
+        if !r.is_literal() {
+            return None;
+        }
+        let state = self.seal.as_ref()?;
+        self.key_of(r.slot)?;
+        if let Some(hit) = state
+            .literals
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(r.slot, r.rel)
+        {
+            return Some(Ok(hit));
+        }
+        let plain = match self.open_sealed(r)? {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
+        Some(match seal::parse_literal_plaintext(&plain) {
+            // a sealed literal holds a literal token: anything else is a damaged item
+            Ok(tok) if !tok.starts_with('"') => Err(format!(
+                "sealed item at slot {} offset {}: the plaintext is not a literal token",
+                r.slot, r.rel
+            )),
+            Ok(tok) => {
+                let tok: Arc<str> = Arc::from(tok);
+                state
+                    .literals
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .put(r.slot, r.rel, tok.clone());
+                Ok(tok)
+            }
+            Err(e) => Err(format!(
+                "sealed item at slot {} offset {}: {e}",
+                r.slot, r.rel
+            )),
         })
     }
 
@@ -755,6 +1088,27 @@ impl BlobStore {
     pub fn read(&self, r: &BlobRef) -> Option<Vec<u8>> {
         let (at, len) = self.range(r)?;
         self.reader.read_at(at, len).ok()
+    }
+
+    /// A sealed-literal reference term expanded to the literal token it stands
+    /// for; `None` for any other term (a sealed file included), without the key
+    /// of its slot, or when the item does not open (noted, as for
+    /// [`expand`](Self::expand)). This is what the evaluator reads.
+    pub fn expand_literal(&self, t: &str) -> Option<String> {
+        let sr = SealedRef::parse_token(t).filter(SealedRef::is_literal)?;
+        match self.open_literal(&sr)? {
+            Ok(token) => Some(token.to_string()),
+            Err(e) => {
+                if let Some(s) = &self.seal {
+                    let mut g = s.error.lock().unwrap_or_else(|x| x.into_inner());
+                    if g.is_none() {
+                        *g = Some(e.clone());
+                    }
+                }
+                seal::note_open_error(e);
+                None
+            }
+        }
     }
 
     /// Stream `sub_len` raw bytes starting at `sub_offset` inside the stored blob
@@ -856,18 +1210,25 @@ impl BlobStore {
     /// the CLI reports it and fails at the end.
     pub fn expand(&self, t: &str) -> Option<String> {
         if let Some(sr) = SealedRef::parse_token(t) {
+            let failed = |e: String| {
+                if let Some(s) = &self.seal {
+                    let mut g = s.error.lock().unwrap_or_else(|x| x.into_inner());
+                    if g.is_none() {
+                        *g = Some(e.clone());
+                    }
+                }
+                seal::note_open_error(e);
+                None
+            };
+            if sr.is_literal() {
+                return match self.open_literal(&sr)? {
+                    Ok(token) => Some(token.to_string()),
+                    Err(e) => failed(e),
+                };
+            }
             return match self.open_sealed(&sr)? {
                 Ok(bytes) => Some(b64_literal(&bytes)),
-                Err(e) => {
-                    if let Some(s) = &self.seal {
-                        let mut g = s.error.lock().unwrap_or_else(|x| x.into_inner());
-                        if g.is_none() {
-                            *g = Some(e.clone());
-                        }
-                    }
-                    seal::note_open_error(e);
-                    None
-                }
+                Err(e) => failed(e),
             };
         }
         let r = BlobRef::parse_token(t)?;
@@ -910,12 +1271,14 @@ pub struct BlobSpill {
     bin_hash: blake3::Hasher,
     idx_hash: blake3::Hasher,
     seen: HashMap<[u8; 16], BlobRef>,
-    seen_sealed: HashMap<[u8; 16], SealedRef>,
-    seal: Option<SealKey>,
+    seen_sealed: HashMap<(u8, u8, [u8; 16]), SealedRef>,
+    seal: Option<SealPlan>,
     /// What a sealing build refused.
     pub refused: Refused,
     min: Option<usize>,
     blobs_dir: Option<PathBuf>,
+    /// Distinct sealed literals written.
+    pub sealed_literals: u64,
     /// Distinct blobs written.
     pub blobs: u64,
     /// Literals that pointed at a blob already written.
@@ -950,16 +1313,16 @@ impl BlobSpill {
         Self::create_with_seal(dir, min, blobs_dir, resume, None)
     }
 
-    /// [`Self::create_with`], optionally sealing every canonical base64Binary
-    /// literal and `--blobs-dir` `ns#file` attachment under `seal` ([`crate::seal`]).
-    /// The index then holds the keyed content hash of a sealed item, never a
-    /// plain hash of its plaintext.
+    /// [`Self::create_with`], sealing what the plan `seal` names ([`crate::seal`]):
+    /// base64 values and `--blobs-dir` `ns#file` attachments as files, the
+    /// literals of sealed predicates as literals. The index then holds the keyed
+    /// content hash of a sealed item, never a plain hash of its plaintext.
     pub fn create_with_seal(
         dir: &Path,
         min: Option<usize>,
         blobs_dir: Option<&Path>,
         resume: bool,
-        seal: Option<SealKey>,
+        seal: Option<SealPlan>,
     ) -> std::io::Result<Self> {
         let canon_blobs_dir = match blobs_dir {
             Some(d) => Some(canonicalize_blobs_dir(d)?),
@@ -987,8 +1350,10 @@ impl BlobSpill {
                     break;
                 }
                 // a sealed line is only valid in a sealing build
-                if matches!(entry, IdxLine::Sealed(..)) && seal.is_none() {
-                    break;
+                if let IdxLine::Sealed(r, _) = &entry {
+                    if seal.as_ref().is_none_or(|p| p.key(r.slot).is_none()) {
+                        break;
+                    }
                 }
                 len += span;
                 match entry {
@@ -996,7 +1361,7 @@ impl BlobSpill {
                         seen.insert(key, r);
                     }
                     IdxLine::Sealed(r, salt) => {
-                        seen_sealed.insert(salt, r);
+                        seen_sealed.insert((r.slot, r.flags(), salt), r);
                     }
                 }
                 kept.push_str(line);
@@ -1043,6 +1408,7 @@ impl BlobSpill {
             refused: Refused::default(),
             min: min.map(|m| m.max(1)),
             blobs_dir: canon_blobs_dir,
+            sealed_literals: 0,
             blobs: 0,
             dedup: 0,
         })
@@ -1053,15 +1419,17 @@ impl BlobSpill {
         self.seal.is_some()
     }
 
-    /// [`rewrite`](Self::rewrite) of the object of a statement on subject `s`:
-    /// a sealing spill needs the subject to name a value it refuses.
-    pub fn rewrite_in(&mut self, s: &str, o: &str) -> std::io::Result<Option<String>> {
+    /// [`rewrite`](Self::rewrite) of the object of the statement `(s, p, _)`: a
+    /// sealing spill needs the predicate to know the slot, and the subject to
+    /// name a value it refuses.
+    pub fn rewrite_stmt(&mut self, s: &str, p: &str, o: &str) -> std::io::Result<Option<String>> {
         if let Some(canon_dir) = self.blobs_dir.as_deref() {
             if let Some(escaped_body) = file_lexical(o) {
                 let target = resolve_blob_file(canon_dir, escaped_body)?;
-                if self.seal.is_some() {
+                if let Some(slot) = file_slot(self.seal.as_ref(), p) {
                     let file_bytes = std::fs::read(&target)?;
-                    return self.write_sealed(&file_bytes).map(Some);
+                    let mime = sniff(&file_bytes).to_string();
+                    return self.write_sealed(slot, 0, &file_bytes, mime).map(Some);
                 }
                 let HashedFile {
                     mut file,
@@ -1096,12 +1464,22 @@ impl BlobSpill {
                 return self.record_ref(r, key).map(Some);
             }
         }
-        if self.seal.is_some() {
-            if let Some(k) = sealable_with_dir(s, o, self.blobs_dir.is_some()) {
+        if let Some(plan) = &self.seal {
+            if let Some(k) = sealable(plan, s, p, o, self.blobs_dir.is_some()) {
                 return match k {
-                    Sealable::Bytes(b) => self.write_sealed(&b).map(Some),
+                    Sealable::Bytes(slot, b) => self
+                        .write_sealed(slot, 0, &b, sniff(&b).to_string())
+                        .map(Some),
+                    Sealable::Literal(slot) => self
+                        .write_sealed(
+                            slot,
+                            seal::FLAG_LITERAL,
+                            &seal::literal_plaintext(o),
+                            seal::LITERAL_MIME.to_string(),
+                        )
+                        .map(Some),
                     other => {
-                        self.refused.note(s, &other);
+                        self.refused.note(s, p, &other);
                         Ok(None)
                     }
                 };
@@ -1123,31 +1501,44 @@ impl BlobSpill {
         self.record_ref(r, key).map(Some)
     }
 
-    fn write_sealed(&mut self, bytes: &[u8]) -> std::io::Result<String> {
-        let key = self.seal.as_ref().expect("sealing");
-        let salt = key.item_salt(bytes);
-        if let Some(r) = self.seen_sealed.get(&salt) {
+    fn write_sealed(
+        &mut self,
+        slot: u8,
+        flags: u8,
+        plain: &[u8],
+        mime: String,
+    ) -> std::io::Result<String> {
+        let key = self
+            .seal
+            .as_ref()
+            .and_then(|p| p.key(slot))
+            .expect("a validated plan has the key");
+        let salt = key.item_salt(plain);
+        if let Some(r) = self.seen_sealed.get(&(slot, flags, salt)) {
             self.dedup += 1;
             return Ok(r.token());
         }
-        let item = seal::seal_item(key, 0, self.len, bytes);
+        let item = seal::seal_item_flags(key, slot, flags, self.len, plain);
         let r = SealedRef {
-            slot: 0,
+            slot,
             rel: self.len,
-            len: bytes.len() as u64,
-            mime: sniff(bytes).to_string(),
+            len: plain.len() as u64,
+            mime,
         };
         self.out.write_all(&item)?;
         self.bin_hash.update(&item);
         let hex: String = salt.iter().map(|b| format!("{b:02x}")).collect();
-        let line = format!("s {} {} {} {}\n", r.rel, r.len, hex, r.mime);
+        let line = format!("s {} {} {} {} {}\n", r.slot, r.rel, r.len, hex, r.mime);
         self.idx.write_all(line.as_bytes())?;
         self.idx_hash.update(line.as_bytes());
         self.idx_len += line.len() as u64;
         self.len += item.len() as u64;
         self.blobs += 1;
+        if flags & seal::FLAG_LITERAL != 0 {
+            self.sealed_literals += 1;
+        }
         let t = r.token();
-        self.seen_sealed.insert(salt, r);
+        self.seen_sealed.insert((slot, flags, salt), r);
         Ok(t)
     }
 
@@ -1168,7 +1559,7 @@ impl BlobSpill {
     /// of at least the threshold (with `--blobs`), write its bytes (once per
     /// BLAKE3-128 content) and return the reference token that replaces it.
     pub fn rewrite(&mut self, o: &str) -> std::io::Result<Option<String>> {
-        self.rewrite_in("", o)
+        self.rewrite_stmt("", "", o)
     }
 
     /// Put every byte written so far on disk: called before a checkpoint
@@ -1236,15 +1627,16 @@ impl BlobSpill {
 /// the rest.
 fn parse_idx(line: &str) -> Option<IdxLine> {
     if let Some(rest) = line.strip_prefix("s ") {
-        // `s rel len salt mime`: a sealed item, its length the plaintext's
-        let mut it = rest.splitn(4, ' ');
+        // `s slot rel len salt mime`: a sealed item, its length the plaintext's
+        let mut it = rest.splitn(5, ' ');
+        let slot = it.next()?.parse().ok()?;
         let rel = it.next()?.parse().ok()?;
         let len = it.next()?.parse().ok()?;
         let salt = hash_key(it.next()?)?;
         let mime = it.next()?.to_string();
         return (!mime.is_empty()).then_some(IdxLine::Sealed(
             SealedRef {
-                slot: 0,
+                slot,
                 rel,
                 len,
                 mime,

@@ -46,9 +46,10 @@ fn quads() -> Vec<RawQuad> {
 }
 
 fn sealed_image(k: &SealKey) -> Vec<u8> {
+    let plan = seal::SealPlan::single(*k);
     let opts = AssembleOptions {
         with_pyramid: false,
-        seal: Some(k),
+        seal: Some(&plan),
         ..AssembleOptions::sectioned()
     };
     let (image, _) =
@@ -299,6 +300,7 @@ fn truncated_and_garbage_items_do_not_panic() {
         assert!(seal::open_item(&k, 0, 0, &g).is_err());
         // a header that parses, then noise
         let mut h = seal::ItemHeader {
+            flags: 0,
             slot: 0,
             len: (n as u64).saturating_sub(48),
             salt: [3; 16],

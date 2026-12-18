@@ -28,9 +28,10 @@ pub(crate) struct BuildSections<'a> {
     /// `--blobs[=MIN]`: the blob section's threshold in decoded bytes, `None`
     /// without the flag (no section).
     pub blobs: Option<usize>,
-    /// `--seal-key FILE`: seal every canonical base64Binary literal under this
-    /// key (slot 0). Implies the blob section.
-    pub seal: Option<rete_core::seal::SealKey>,
+    /// `--seal-key`, `--seal-predicate`, `--seal-base64`: what to seal and under
+    /// which keys. Implies the blob section. A `&'static` so this struct stays
+    /// `Copy`: the plan is made once per command and lives as long as the process.
+    pub seal: Option<&'static rete_core::seal::SealPlan>,
     /// `--spatial-index`: build the spatial WKB + Hilbert R-tree section.
     pub spatial_index: bool,
     /// `--vector-index`: build the quantized IVF vector ANN section.
@@ -94,7 +95,7 @@ impl<'a> BuildSections<'a> {
             label_index: self.label_index,
             schema: self.schema,
             blobs: self.blobs,
-            seal: self.seal.as_ref(),
+            seal: self.seal,
             spatial_index: self.spatial_index,
             vector_index: self.vector_index.as_ref(),
             blobs_dir: self.blobs_dir,
@@ -194,9 +195,10 @@ impl RecordFlags<'_> {
                 .sections
                 .seal
                 .iter()
-                .map(|k| buildinfo::SealSlotInfo {
-                    slot: 0,
-                    kid: k.kid_hex(),
+                .flat_map(|p| p.slots())
+                .map(|s| buildinfo::SealSlotInfo {
+                    slot: s.slot,
+                    kid: s.kid,
                 })
                 .collect(),
             spatial_index: self.sections.spatial_index,
@@ -922,7 +924,7 @@ pub(crate) fn build(
     // opened. Every build carries a record, so every input is hashed as it is
     // read.
     let rec = buildinfo::Recorder::start(&inputs_fmt[..]);
-    if let Some(k) = sections.seal.as_ref() {
+    if let Some(k) = sections.seal.and_then(|p| p.first_key()) {
         rec.key_inputs(k);
     }
     let flags = RecordFlags {
@@ -1516,7 +1518,7 @@ pub(crate) fn build_external_cmd(
     let checkpointing = !resume_args.no_checkpoint && !uses_stdin;
 
     let rec = std::rc::Rc::new(buildinfo::Recorder::start(&inputs_fmt[..]));
-    if let Some(k) = sections.seal.as_ref() {
+    if let Some(k) = sections.seal.and_then(|p| p.first_key()) {
         rec.key_inputs(k);
     }
     let curated = if card_args.requested() {
@@ -1711,7 +1713,7 @@ pub(crate) fn build_external_cmd(
             resume: resume_opts,
             types_pyramid,
             blobs: sections.blobs,
-            seal: sections.seal,
+            seal: sections.seal.cloned(),
             spatial_index: sections.spatial_index,
             vector_index: sections.vector_index,
             blobs_dir: sections.blobs_dir.map(std::path::Path::to_path_buf),
@@ -2063,35 +2065,6 @@ fn print_build_summary(output: &str, stats: &ingest::BuildStats, byte_len: usize
     }
 }
 
-/// The key a sealed `input` is sealed again under when a command rebuilds it from
-/// its values (`repyramid`, `merge`); `None` for a file that is not sealed. Every
-/// slot of the file needs a key (`--key`): without one the rebuilt file would
-/// hold the sealed terms as ordinary literals and lose the values.
-pub(crate) fn sealed_input_key(
-    rete: &rete_core::Rete,
-    input: &str,
-    what: &str,
-) -> anyhow::Result<Option<rete_core::seal::SealKey>> {
-    let Some(store) = rete.dictionary().blobs() else {
-        return Ok(None);
-    };
-    let mut first = None;
-    for s in store.slots() {
-        let Some(k) = store.key_for_slot(s.slot) else {
-            anyhow::bail!(
-                "{what}: {input} is sealed (slot {}, key id {}); {what} rebuilds it from its values, so give the key with --key FILE",
-                s.slot,
-                s.kid
-            );
-        };
-        if first.is_some_and(|f: rete_core::seal::SealKey| f != k) {
-            anyhow::bail!("{what}: {input} has several slots under different keys; one key per file is supported");
-        }
-        first = Some(k);
-    }
-    Ok(first)
-}
-
 /// Rebuild a `.rete`'s pyramid **in place**: read every triple straight from the
 /// file and re-assemble it — with a schema pyramid, optionally keyed on a custom
 /// type predicate — without the N-Quads text round-trip that `export | build`
@@ -2151,9 +2124,9 @@ pub(crate) fn repyramid(
     });
     // A sealed input is rebuilt from its values, so it needs its key: the values
     // are read back, and sealed again under the same key into the same slot.
-    let seal = sealed_input_key(&rete, input, "repyramid")?;
+    let seal = super::seal::plan_of_file(&rete, input, "repyramid")?;
     // The input is hashed once the build knows whether it seals: keyed if so.
-    if let Some(k) = seal.as_ref() {
+    if let Some(k) = seal.as_ref().and_then(|p| p.first_key()) {
         rec.key_inputs(k);
     }
     if let Some(tap) = rec.taps.first() {
@@ -2164,7 +2137,8 @@ pub(crate) fn repyramid(
         schema: true,
         derive_iris: true,
         blobs,
-        seal,
+        // One plan per command, kept for the life of the process.
+        seal: seal.map(|p| &*Box::leak(Box::new(p))),
         spatial_index: false,
         vector_index: None,
         blobs_dir: None,

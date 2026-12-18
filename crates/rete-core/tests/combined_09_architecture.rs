@@ -399,6 +399,9 @@ fn master_binary_constant_table_is_intact() {
     assert_eq!(kind::name(kind::CSR_DATA), "csr");
     assert_eq!(kind::name(kind::TRIPLE_TERMS_DATA), "triple-terms");
     assert_eq!(kind::name(kind::SHAPE_DATA), "shape");
+    // the blind index of sealed literals (feature `seal-literals-v1`)
+    assert_eq!(kind::SEAL_INDEX, 31);
+    assert_eq!(kind::name(kind::SEAL_INDEX), "seal-index");
 
     // Verify exact ordering invariants in `kind::ORDER`.
     let pos_of = |k: u8| {
@@ -426,8 +429,11 @@ fn master_binary_constant_table_is_intact() {
     }
     let blob_pos = pos_of(kind::BLOB_DATA);
     let annex_pos = pos_of(kind::CARD_ANNEX);
-    assert_eq!(kind::ORDER.len(), 29);
+    assert_eq!(kind::ORDER.len(), 30);
     assert_eq!(annex_pos, kind::ORDER.len() - 1, "CARD_ANNEX must be last");
+    // the seal index sits right after the files its items live in
+    assert!(!kind::is_front(kind::SEAL_INDEX));
+    assert_eq!(pos_of(kind::SEAL_INDEX), blob_pos + 1);
     let data_chain = [
         kind::VALUES_DATA,
         kind::SPATIAL_DATA,

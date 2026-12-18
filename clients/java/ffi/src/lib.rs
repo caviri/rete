@@ -527,7 +527,7 @@ pub unsafe extern "C" fn rete_build_sealed(
     let seal = match borrow(key_ptr, key_len) {
         [] => None,
         k => match rete_core::seal::SealKey::from_file_bytes(k) {
-            Ok(k) => Some(k),
+            Ok(k) => Some(rete_core::seal::SealPlan::single(k)),
             Err(_) => return pack(STATUS_ERR, b"a seal key is 64 hex characters"),
         },
     };
@@ -568,7 +568,7 @@ fn build_surface(
     format: &str,
     surface: rete_core::ingest::QuotedTripleSurface,
     blobs_min: u32,
-    seal: Option<&rete_core::seal::SealKey>,
+    seal: Option<&rete_core::seal::SealPlan>,
 ) -> *mut u8 {
     let parsed = if format == "jelly" {
         rete_core::ingest::parse_jelly_bytes(data)
@@ -620,19 +620,12 @@ fn build_surface(
                 format: Some(format.to_string()),
                 pyramid_algo: Some("louvain".into()),
                 blobs: blobs.map(|n| n as u64),
-                seal: seal
-                    .map(|k| {
-                        vec![rete_core::seal::Slot {
-                            slot: 0,
-                            kid: k.kid_hex(),
-                        }]
-                    })
-                    .unwrap_or_default(),
+                seal: seal.map(|p| p.slots()).unwrap_or_default(),
                 ..Default::default()
             },
             inputs: vec![{
                 let name = if format == "jelly" { "bytes" } else { "string" };
-                match seal {
+                match seal.and_then(|p| p.first_key()) {
                     Some(k) => br::Input::from_bytes_sealed(name, format, data, k),
                     None => br::Input::from_bytes(name, format, data),
                 }

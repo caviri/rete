@@ -150,6 +150,31 @@ impl SortRecord for (u32, u32, u32) {
     }
 }
 
+/// The blind index's entries: `(slot, item salt, object id)`, 21 bytes.
+impl SortRecord for (u8, [u8; 16], u32) {
+    fn write_to(&self, out: &mut Vec<u8>) {
+        out.push(self.0);
+        out.extend_from_slice(&self.1);
+        out.extend_from_slice(&self.2.to_le_bytes());
+    }
+    fn read_from<R: Read>(r: &mut R) -> std::io::Result<Option<Self>> {
+        let mut b = [0u8; 21];
+        if !read_exact_or_eof(r, &mut b)? {
+            return Ok(None);
+        }
+        let mut salt = [0u8; 16];
+        salt.copy_from_slice(&b[1..17]);
+        Ok(Some((
+            b[0],
+            salt,
+            u32::from_le_bytes([b[17], b[18], b[19], b[20]]),
+        )))
+    }
+    fn mem_size(&self) -> usize {
+        21
+    }
+}
+
 /// Two ids and a string: the label pass's `(subject, slot, value)`.
 impl SortRecord for (u32, u32, String) {
     fn write_to(&self, out: &mut Vec<u8>) {
@@ -389,6 +414,41 @@ mod tests {
         let d = std::env::temp_dir().join(format!("rete-extsort-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// The blind index through the sort in tiny runs is the index in memory.
+    #[test]
+    fn index_entries_through_spilled_runs_make_the_same_index() {
+        let dir = tmpdir("index");
+        TEST_RUN_BYTES.with(|c| c.set(Some(200)));
+        let mut entries: Vec<(u8, [u8; 16], u32)> = (0..3000u32)
+            .map(|i| {
+                let mut salt = [0u8; 16];
+                salt[..4].copy_from_slice(&i.wrapping_mul(2_654_435_761).to_le_bytes());
+                ((1 + (i % 3)) as u8, salt, i)
+            })
+            .collect();
+        let mut s: ExtSorter<(u8, [u8; 16], u32)> = ExtSorter::new(&dir, "ix", 1);
+        for e in &entries {
+            s.push(*e).unwrap();
+        }
+        assert!(s.runs.len() >= 5, "spilled {} runs", s.runs.len());
+        let mut sorted = s.finish().unwrap();
+        let (mut counts, mut body): (Vec<(u8, u32)>, Vec<u8>) = (Vec::new(), Vec::new());
+        while let Some((slot, salt, id)) = sorted.next_record().unwrap() {
+            match counts.last_mut() {
+                Some(l) if l.0 == slot => l.1 += 1,
+                _ => counts.push((slot, 1)),
+            }
+            body.extend_from_slice(&salt);
+            body.extend_from_slice(&id.to_le_bytes());
+        }
+        drop(sorted);
+        let mut streamed = crate::seal::index_head(&counts);
+        streamed.extend_from_slice(&body);
+        assert!(streamed == crate::seal::encode_index(&mut entries));
+        TEST_RUN_BYTES.with(|c| c.set(None));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

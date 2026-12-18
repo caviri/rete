@@ -110,7 +110,7 @@ test("openSealed opens an item with the key or the item key, and refuses a chang
   assert.ok(known.length >= 2);
   for (const it of known) {
     const stored = hex(it.stored);
-    const want = it.plaintext.hex !== undefined ? hex(it.plaintext.hex) : null;
+    const want = it.literal !== undefined ? hex(it.padded_plaintext) : hex(it.plaintext.hex);
     const viaKey = await openSealed(stored, { key: v.key }, it.rel);
     assert.deepEqual(Buffer.from(viaKey), Buffer.from(want), it.name);
     const viaItemKey = await openSealed(stored, { itemKey: it.item_key }, it.rel);
@@ -177,4 +177,64 @@ test("a lazy remote open takes keys too, and its failures throw", async () => {
   } finally {
     await server.close();
   }
+});
+
+// --- the values of chosen predicates, each under its own key ----------------
+
+const K0 = KEY;
+const K1 = OTHER;
+const K2 = "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff";
+let PEOPLE = "";
+for (let i = 0; i < 8; i++) {
+  PEOPLE +=
+    `<http://ex/p${i}> <http://ex/email> "user${i % 4}@example.org" .\n` +
+    `<http://ex/p${i}> <http://ex/age> "${20 + i}"^^<http://www.w3.org/2001/XMLSchema#integer> .\n` +
+    `<http://ex/p${i}> <http://ex/name> "Name ${i}" .\n`;
+}
+PEOPLE += `<http://ex/p0> <http://ex/photo> "${b64(SMALL)}"^^<${B64}> .\n`;
+const PLAN = {
+  sealKeys: { 0: K0, 1: K1, 2: K2 },
+  sealPredicates: { "http://ex/email": 1, "http://ex/age": 2 },
+  sealBase64: 0,
+};
+const QE = "SELECT ?s ?e WHERE { ?s <http://ex/email> ?e } ORDER BY ?e ?s";
+const QA = "SELECT ?s ?a WHERE { ?s <http://ex/age> ?a FILTER(?a > 23) } ORDER BY DESC(?a)";
+const QC = 'SELECT ?s WHERE { ?s <http://ex/email> "user2@example.org" } ORDER BY ?s';
+const vals = (rows) => rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.value])));
+
+test("a plan seals chosen predicates, each under its own key", async () => {
+  const data = await build(PEOPLE, "nt", PLAN);
+  assert.equal(Buffer.from(data).includes(Buffer.from("example.org")), false);
+  const plain = await open(await build(PEOPLE, "nt"));
+  const all = await open(data, { keys: [K0, K1, K2] });
+  for (const q of [QE, QA, QC]) assert.deepEqual(vals(await all.query(q)), vals(await plain.query(q)), q);
+  assert.equal((await all.query(QC)).length, 2);
+  // one key opens its slot only
+  const one = await open(data, { keys: [K1] });
+  assert.deepEqual(vals(await one.query(QE)), vals(await plain.query(QE)));
+  assert.equal((await one.query(QA)).length, 0);
+  for (const r of await one.query("SELECT ?a WHERE { ?s <http://ex/age> ?a }")) assert.equal(r.a.datatype, SEALED);
+  // no key: sealed terms; counts and the open predicate answer
+  const none = await open(data);
+  for (const r of await none.query(QE)) assert.equal(r.e.datatype, SEALED);
+  assert.equal(lex((await none.query("SELECT (COUNT(*) AS ?n) WHERE { ?s <http://ex/email> ?e }"))[0].n), "8");
+  assert.equal((await none.query("SELECT ?n WHERE { ?s <http://ex/name> ?n }")).length, 8);
+  await assert.rejects(open(data, { keys: ["ff".repeat(32)] }), /matches no slot/);
+});
+
+test("the single-key form still works; bad plans throw", async () => {
+  const data = await build(PEOPLE, "nt", { sealKey: K0 });
+  const g = await open(data, { keys: [K0] });
+  assert.equal((await g.query("SELECT ?d WHERE { ?s <http://ex/photo> ?d }")).length, 1);
+  const both = await build(PEOPLE, "nt", { sealKey: K0, sealPredicates: { "http://ex/email": 0 } });
+  assert.equal(Buffer.from(both).includes(Buffer.from("example.org")), false);
+  const clear = await build(PEOPLE, "nt", { sealKeys: { 1: K1 }, sealPredicates: { "http://ex/email": 1 }, sealBase64: null });
+  assert.equal(Buffer.from(clear).includes(Buffer.from("example.org")), false);
+  await assert.rejects(build(PEOPLE, "nt", { sealPredicates: { "http://ex/email": 1 } }), /need sealKeys/);
+  await assert.rejects(build(PEOPLE, "nt", { sealKey: K0, sealKeys: { 0: K0 } }), /not both/);
+  await assert.rejects(build(PEOPLE, "nt", { sealKeys: { 1: K1 }, sealPredicates: { "http://ex/email": 2 } }), /slot 2 has no/);
+  await assert.rejects(
+    build(PEOPLE + "<http://ex/p0> <http://ex/email> <mailto:x@example.org> .\n", "nt", PLAN),
+    /only literals can be sealed/,
+  );
 });

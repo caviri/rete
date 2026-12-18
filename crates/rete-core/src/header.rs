@@ -214,6 +214,12 @@ pub const VECTOR_INDEX_05: SectionKind = SectionKind::Unknown(27);
 /// Never in a written `0x05` file: a legacy `0x05` write refuses it.
 pub const CSR_OPT_05: SectionKind = SectionKind::Unknown(28);
 
+/// The blind index of sealed literals ([`crate::seal::SealIndex`]) in the same
+/// transient `0x05` image: what the `0x08` writer stores as data kind 31
+/// ([`crate::v06::kind::SEAL_INDEX`]). The kind numbers of the transient image
+/// are its own: 25 there is the seal JSON, which `0x08` keeps in front kind 9.
+pub const SEAL_INDEX_05: SectionKind = SectionKind::Unknown(29);
+
 impl SectionKind {
     fn to_u16(self) -> u16 {
         match self {

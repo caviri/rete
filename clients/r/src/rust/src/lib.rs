@@ -399,7 +399,7 @@ fn build_dataset(
         None
     } else {
         match rete_core::seal::SealKey::from_file_bytes(seal_key.as_bytes()) {
-            Ok(k) => Some(k),
+            Ok(k) => Some(rete_core::seal::SealPlan::single(k)),
             Err(_) => fail("a seal key is 64 hex characters"),
         }
     };
@@ -483,20 +483,12 @@ fn build_dataset(
                     text_index,
                     pyramid_algo: with_pyramid.then(|| pyramid_algo.to_string()),
                     blobs: blobs.map(|n| n as u64),
-                    seal: seal
-                        .as_ref()
-                        .map(|k| {
-                            vec![rete_core::seal::Slot {
-                                slot: 0,
-                                kid: k.kid_hex(),
-                            }]
-                        })
-                        .unwrap_or_default(),
+                    seal: seal.as_ref().map(|p| p.slots()).unwrap_or_default(),
                     ..Default::default()
                 },
                 inputs: vec![{
                     let name = if as_text.is_some() { "string" } else { "bytes" };
-                    match seal.as_ref() {
+                    match seal.as_ref().and_then(|p| p.first_key()) {
                         Some(k) => br::Input::from_bytes_sealed(name, format, data, k),
                         None => br::Input::from_bytes(name, format, data),
                     }

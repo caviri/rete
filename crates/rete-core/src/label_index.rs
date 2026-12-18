@@ -179,6 +179,10 @@ pub(crate) fn slot_of_predicate(pred: &str) -> Option<Slot> {
 
 /// The normalized label value of an object term, when it is a literal.
 pub(crate) fn candidate_value(object_term: &str) -> Option<String> {
+    // A sealed value is a reference: it is nobody's label.
+    if crate::blob::is_ref_token(object_term) {
+        return None;
+    }
     let lex = crate::terms::literal_lexical(object_term)?;
     normalize_label(&lex)
 }

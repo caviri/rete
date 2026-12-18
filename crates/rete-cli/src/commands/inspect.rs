@@ -11,14 +11,101 @@ use rete_core::{SummaryView, CODEC_ZSTD};
 /// where each section is — plus the embedded Dataset Card catalog when the file
 /// carries one. `raw` adds the header's fields as Rust `Debug` output, for a bug
 /// report.
-pub(crate) fn info(file: &str, raw: bool) -> anyhow::Result<()> {
+/// The seal section of a sealed `0x08` file: key slots, sealed predicates and the
+/// base64 slot. Key ids only. `None` for a file that is not sealed.
+fn seal_summary(file: &str, reader: &LocalRangeReader) -> Option<rete_core::seal::SectionInfo> {
+    let (_, root) = rete_core::v06::open::read_front(reader).ok()?;
+    root.section(rete_core::v06::kind::SEAL)?;
+    super::range_source::open_local_ranged(file, None)
+        .ok()?
+        .seal_info()
+}
+
+/// `rete info --json`.
+fn info_json(
+    file: &str,
+    reader: &LocalRangeReader,
+    header: &rete_core::Header,
+) -> anyhow::Result<()> {
+    let mut o = serde_json::json!({
+        "format": format!("0x{:02x}", header.version),
+        "content_hash": crate::commands::card::hex16(&header.content_hash),
+        "features": Vec::<String>::new(),
+        "seal": serde_json::Value::Null,
+    });
+    if rete_core::v06::reads(header.version) {
+        let (h, root) = rete_core::v06::open::read_front(reader)?;
+        o["file_len"] = h.file_len.into();
+        o["features"] = root.features().unwrap_or_default().into();
+        if let Some(i) = seal_summary(file, reader) {
+            let slots: Vec<_> = i
+                .slots
+                .iter()
+                .map(|s| {
+                    let preds: Vec<&str> = i
+                        .predicates
+                        .iter()
+                        .filter(|(_, p)| *p == s.slot)
+                        .map(|(iri, _)| iri.as_str())
+                        .collect();
+                    serde_json::json!({
+                        "slot": s.slot,
+                        "kid": s.kid,
+                        "predicates": preds,
+                        "base64": i.base64 == Some(s.slot),
+                    })
+                })
+                .collect();
+            o["seal"] = serde_json::json!({ "slots": slots, "base64": i.base64 });
+        }
+    }
+    println!("{}", serde_json::to_string_pretty(&o)?);
+    Ok(())
+}
+
+/// The sealed file's slots as `rete info` prints them.
+fn print_seal(i: &rete_core::seal::SectionInfo) {
+    println!(
+        "sealed values : {} key slot(s); keys are never stored, only their ids",
+        i.slots.len()
+    );
+    for s in &i.slots {
+        let mut what: Vec<String> = i
+            .predicates
+            .iter()
+            .filter(|(_, p)| *p == s.slot)
+            .map(|(iri, _)| format!("the literals of {iri}"))
+            .collect();
+        if i.base64 == Some(s.slot) {
+            what.push("the other base64 values".to_string());
+        }
+        println!(
+            "  slot {:<3}    : key id {}, seals {}",
+            s.slot,
+            s.kid,
+            if what.is_empty() {
+                "nothing listed".to_string()
+            } else {
+                what.join("; ")
+            }
+        );
+    }
+}
+
+pub(crate) fn info(file: &str, raw: bool, json: bool) -> anyhow::Result<()> {
     // Header + card are small addressable ranges — read exactly those instead
     // of slurping the file (on a 50 GB graph this is two range reads, not 50 GB).
     let reader = LocalRangeReader::open(file)?;
     let head = rete_core::RangeReader::read_at(&reader, 0, rete_core::HEADER_LEN as u64)?;
     let header = rete_core::Header::from_bytes(&head)?;
+    if json {
+        return info_json(file, &reader, &header);
+    }
     if rete_core::v06::reads(header.version) {
         print_v06_layout(&reader, raw)?;
+        if let Some(i) = seal_summary(file, &reader) {
+            print_seal(&i);
+        }
     } else {
         print_v05_layout(&header, raw);
     }
@@ -473,7 +560,9 @@ pub(crate) fn verify_cmd(file: &str, section: Option<&str>) -> anyhow::Result<()
         if bad.is_empty()
             && keyed
             && only.is_none_or(|k| {
-                k == rete_core::v06::kind::BLOB_DATA || k == rete_core::v06::kind::SEAL
+                k == rete_core::v06::kind::BLOB_DATA
+                    || k == rete_core::v06::kind::SEAL
+                    || k == rete_core::v06::kind::SEAL_INDEX
             })
         {
             let rete = super::range_source::open_local_ranged(file, None)?;

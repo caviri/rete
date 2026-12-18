@@ -490,6 +490,37 @@ rete keygen --seal > photos.key
 rete build photos.nt -o photos.rete --seal-key photos.key
 ```
 
+`--seal-key SLOT=FILE`, `--seal-predicate IRI=SLOT` and `--seal-base64 SLOT|none`
+seal **the values of chosen predicates**, each under its own key, so one file can
+serve several audiences (feature `seal-literals-v1`, [SPEC.md §5.5](SPEC.md#55-sealed-values-0x08-optional)).
+`--seal-key` and `--seal-predicate` repeat. Every literal object of a sealed
+predicate is sealed under its slot's key, whatever its datatype or language: a
+base64Binary one stays a sealed file, any other becomes a sealed literal, padded to
+a multiple of 32 bytes. `--seal-base64` says where the base64 values no predicate
+covers go (`none` leaves them in clear); with only a bare `--seal-key FILE` it is
+slot 0, as before. A predicate with an IRI or blank node as an object, or one that
+a quoted triple names, is refused by name. Both builds write the same bytes.
+
+```sh
+rete build people.ttl -o people.rete \
+  --seal-key 0=media.key   --seal-base64 0 \
+  --seal-key 1=staff.key   --seal-predicate http://schema.org/email=1 \
+                           --seal-predicate http://schema.org/telephone=1 \
+  --seal-key 2=health.key  --seal-predicate http://example.org/diagnosis=2
+rete query people.rete --key staff.key "SELECT ?p ?e WHERE { ?p <http://schema.org/email> ?e }"
+```
+
+With a slot's key the output, `FILTER`, `ORDER BY`, `GROUP BY`, aggregates and
+`BIND` see the original literal, and a constant in a pattern is found through a
+blind index without decrypting the column. Without it the value is a `rete:sealed`
+term: counts, joins on the subject, `OPTIONAL` and `EXISTS` still work; functions
+and comparisons on it are type errors. Equal values are one term, so the number of
+distinct values, how many subjects share each, an approximate length and the
+access pattern are visible; put what must not be in a separate file, encrypted
+whole ([Encrypted files](encrypted-files.md)). A `FILTER` over a sealed column
+(`CONTAINS`, a range) opens every candidate: it is a scan. A reader that does
+not know `seal-literals-v1` refuses the file by name.
+
 `--typed-values` (format `0x08`, presence `P_VALUES`, off by default) writes
 typed physical literal pages and per-predicate value zone maps
 ([SPEC.md §6.7](SPEC.md#67-typed-physical-values-and-value-zone-maps-0x08-optional)):
@@ -1018,7 +1049,7 @@ consolidate a sharded dataset when the original RDF is gone or expensive to
 re-emit. It reads the **shards** (dictionary-encoded and compressed, roughly a
 quarter of the RDF bytes), so it skips the conversion and the parse.
 
-Sealed inputs need their key (`--key`, one key for all of them): merge reads the values and seals the merged file again under it, with every `xsd:base64Binary` literal of every input.
+Sealed inputs need their keys (`--key`, one for every slot): merge reads the values and seals the merged file again the same way: the same slots, the same sealed predicates, and every `xsd:base64Binary` literal of every input in the base64 slot. Sealed inputs must share one plan (slots, keys, predicates, base64 slot).
 
 `merge` writes format `0x06` directly, the way the memory-bounded build does: the
 spill plus one output on disk, no intermediate file. Its output is the direct
@@ -1401,8 +1432,8 @@ blake3 content hash and compare to the header, and check the LABEL_INDEX /
 SCHEMA sections against their own digests (they are outside its content hash).
 
 On a sealed file the digests cover the ciphertext. With `--key FILE` (repeatable)
-it also opens every sealed item of that key's slot, and fails naming the first
-that does not open.
+it also opens every sealed item of that key's slot, checks that the blind index of
+sealed literals lists each one, and fails naming the first that does not open.
 Exits non-zero on corruption/truncation. Sections are streamed in 8 MiB reads,
 so verifying a 49 GB file needs megabytes, not 49 GB.
 

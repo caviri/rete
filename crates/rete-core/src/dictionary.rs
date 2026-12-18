@@ -543,6 +543,40 @@ impl Dictionary {
         self.blobs.as_ref()
     }
 
+    /// [`for_each_object_raw`](Self::for_each_object_raw) with each term's object id.
+    pub fn for_each_object_raw_id(&self, mut f: impl FnMut(ObjectId, &str)) {
+        for id in 1..=self.shared_len {
+            if let Some(t) = self.sections[0].term(id) {
+                f(id, &t);
+            }
+        }
+        for id in 1..=self.object_only_count() {
+            if let Some(t) = self.sections[2].term(id) {
+                f(self.shared_len + id, &t);
+            }
+        }
+    }
+
+    /// Calls `f(object id, token)` for every object term in `[lo, hi)` of the
+    /// section order (shared section, then object-only): a range scan by prefix,
+    /// two binary searches per section. `None` when a chunk cannot be read.
+    pub fn for_each_object_between(
+        &self,
+        lo: &str,
+        hi: &str,
+        mut f: impl FnMut(ObjectId, &str),
+    ) -> Option<()> {
+        for (si, base) in [(0usize, 0u32), (2usize, self.shared_len)] {
+            let sec = &self.sections[si];
+            let (a, b) = (sec.rank(lo)?, sec.rank(hi)?);
+            for id in a.checked_add(1)?..=b {
+                let t = sec.term(id)?;
+                f(base.checked_add(id)?, &t);
+            }
+        }
+        Some(())
+    }
+
     /// Every object term as the file holds it: a reference term is not expanded.
     /// For checks that open each stored item.
     pub fn for_each_object_raw(&self, mut f: impl FnMut(&str)) {
@@ -1501,21 +1535,107 @@ impl Dictionary {
     pub(crate) fn base_node_of_term(&self, term: &str) -> Option<NodeId> {
         // A string literal in the SPARQL order: both spellings in one search
         // of each section.
-        if self.order() == TermOrder::Sparql && self.base_node_count_u64() <= u32::MAX as u64 {
-            if let Some(alias) = crate::terms::string_literal_alias(term) {
-                return self.node_of_string(term, &alias);
+        let found =
+            if self.order() == TermOrder::Sparql && self.base_node_count_u64() <= u32::MAX as u64 {
+                match crate::terms::string_literal_alias(term) {
+                    Some(alias) => self.node_of_string(term, &alias),
+                    None => self
+                        .node_of_term_each_u64(term)
+                        .and_then(|n| u32::try_from(n).ok()),
+                }
+            } else {
+                self.node_of_term_each_u64(term)
+                    .and_then(|n| u32::try_from(n).ok())
+            };
+        // A constant that is no term of the file may be a value the file seals.
+        found.or_else(|| self.sealed_object_id(term).map(|id| self.object_node(id)))
+    }
+
+    /// The node of the literal `term` as a sealed value, when a key that was
+    /// given seals it: through the blind index, with no decryption
+    /// ([`crate::seal`]). `None` without a key, without sealed literals, or when
+    /// the file has no such value under the keys given.
+    pub fn node_of_sealed_literal(&self, term: &str) -> Option<NodeId> {
+        self.sealed_object_id(term).map(|id| self.object_node(id))
+    }
+
+    /// The literal a sealed-literal reference term `t` stands for, when a key
+    /// that was given opens it; `None` for any other term, without the key, or
+    /// when the item does not open (the failure is noted, see
+    /// [`crate::seal::take_open_error`]). A file item (a sealed base64 value) is
+    /// not expanded here.
+    pub fn expand_sealed_literal(&self, t: &str) -> Option<String> {
+        let b = self.blobs.as_ref()?;
+        if !crate::seal::is_sealed_token(t) {
+            return None;
+        }
+        b.expand_literal(t)
+    }
+
+    /// Does the file seal the literal objects of this predicate (`<iri>`)?
+    pub fn is_sealed_predicate(&self, predicate: &str) -> bool {
+        self.blobs
+            .as_ref()
+            .is_some_and(|b| b.is_sealed_predicate(predicate))
+    }
+
+    /// The object id of the sealed literal `term`, when a key that was given seals
+    /// it. The blind index only proposes: the term at that id must be a sealed
+    /// literal of that slot, and its item must decrypt to `term` itself. A hit
+    /// that fails either check is damage (noted), and no match.
+    fn sealed_object_id(&self, term: &str) -> Option<ObjectId> {
+        let b = self.blobs.as_ref()?;
+        let alias = crate::terms::string_literal_alias(term);
+        for token in std::iter::once(term).chain(alias.as_deref()) {
+            for (slot, id) in b.index_candidates(token) {
+                let at = format!("seal index: slot {slot}, object id {id}");
+                let Some(r) = self
+                    .object_term_stored(id)
+                    .and_then(|t| crate::seal::SealedRef::parse_token(&t))
+                    .filter(|r| r.slot == slot && r.is_literal())
+                else {
+                    b.note_damage(format!("{at} is not a sealed literal of that slot"));
+                    continue;
+                };
+                match b.open_literal(&r) {
+                    Some(Ok(t)) if *t == *token => return Some(id),
+                    Some(Ok(_)) => {
+                        b.note_damage(format!("{at} names another value than the one searched"))
+                    }
+                    Some(Err(e)) => b.note_damage(e),
+                    None => {}
+                }
             }
         }
-        u32::try_from(self.node_of_term_each_u64(term)?).ok()
+        None
+    }
+
+    /// The term of object id `id` as the file stores it (a reference term stays one).
+    pub(crate) fn object_term_stored(&self, id: ObjectId) -> Option<String> {
+        if id == 0 {
+            return None;
+        }
+        if id <= self.shared_len {
+            self.sections[0].term(id)
+        } else {
+            self.sections[2].term(id - self.shared_len)
+        }
     }
 
     pub(crate) fn base_node_of_term_u64(&self, term: &str) -> Option<u64> {
-        if self.order() == TermOrder::Sparql && self.base_node_count_u64() <= u32::MAX as u64 {
-            if let Some(alias) = crate::terms::string_literal_alias(term) {
-                return self.node_of_string(term, &alias).map(|n| n as u64);
-            }
-        }
-        self.node_of_term_each_u64(term)
+        let found =
+            if self.order() == TermOrder::Sparql && self.base_node_count_u64() <= u32::MAX as u64 {
+                match crate::terms::string_literal_alias(term) {
+                    Some(alias) => self.node_of_string(term, &alias).map(u64::from),
+                    None => self.node_of_term_each_u64(term),
+                }
+            } else {
+                self.node_of_term_each_u64(term)
+            };
+        found.or_else(|| {
+            self.sealed_object_id(term)
+                .map(|id| u64::from(self.object_node(id)))
+        })
     }
 
     /// [`node_of_term`](Self::node_of_term) for a string literal `term` whose
@@ -1802,6 +1922,8 @@ impl Dictionary {
     pub(crate) fn base_object_id_u64(&self, term: &str) -> Option<u64> {
         self.object_id_exact_u64(term)
             .or_else(|| self.object_id_exact_u64(&crate::terms::string_literal_alias(term)?))
+            // a constant that is no term of the file may be a value the file seals
+            .or_else(|| self.sealed_object_id(term).map(u64::from))
     }
 
     fn lookup_node_section_u64(&self, si: usize, term: &str) -> Option<u64> {
