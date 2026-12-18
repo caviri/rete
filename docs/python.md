@@ -581,8 +581,8 @@ any CORS-enabled host.
 | Example queries in the file | ✅ | `Builder.example()`, `Graph.examples()` |
 | Build options: pyramid algo, text index | ✅ | `Builder.pyramid()/text_index()/type_predicate()` |
 | Stored files (blob section) | ✅ 0.8.1 | `build(..., blobs=)`, `Builder.blobs()` |
-| Sealed values | ✅ 0.8.2 | `build(..., seal_key=)`, `Builder.seal_key()`, `open(..., keys=)` |
-| Encrypted files (age) | ✅ 0.8.2 | `open(..., identity=, passphrase=)` |
+| Sealed values | ✅ 0.9.0 | `build(..., seal_key=)`, `Builder.seal_key()`, `open(..., keys=)` |
+| Encrypted files (age) | ✅ 0.9.0 | `open(..., identity=, passphrase=)` |
 | Schema profile, prefix & text search | ✅ | `schema()`, `prefix_search()`, `text_search()` |
 | pandas DataFrames | ✅ | `query_df()`, `[pandas]` extra |
 | Browser Python (Pyodide) | ✅ 0.2.0 | JupyterLite / marimo WASM; no SERVICE, sequential fetches |

@@ -165,12 +165,17 @@ GROUP BY 1 ORDER BY 1`);
     meta: document.getElementById("sqlModeMeta").textContent,
   }));
   let v = await view();
-  check(v.rows === 200 && v.last === "199" && /Show 200 more \(99,800 not drawn\)/.test(v.more) && /first 100,000 of 250,000 rows/.test(v.note) && /^250,000 rows/.test(v.meta),
-    "the first 200 rows are drawn: " + JSON.stringify(v));
+  // Rows are drawn 200 at a time, and the next 200 as the table's end comes into
+  // view, which in a short box can happen before this first look: a whole
+  // number of pages, counted down from the 100,000 kept.
+  const drawn = v.rows;
+  const notDrawn = (100000 - drawn).toLocaleString("en-US");
+  check(drawn >= 200 && drawn % 200 === 0 && v.last === String(drawn - 1) && v.more === `Show 200 more (${notDrawn} not drawn)` && /first 100,000 of 250,000 rows/.test(v.note) && /^250,000 rows/.test(v.meta),
+    "the first rows are drawn, 200 at a time: " + JSON.stringify(v));
   await page.evaluate(() => { const box = document.querySelector("#sqlModeOut .sql-result"); if (box) box.scrollTop = box.scrollHeight; });
-  await page.waitForFunction(() => document.querySelectorAll("#sqlModeOut tbody tr").length > 200, null, { timeout: 10000 }).catch(() => {});
+  await page.waitForFunction((n) => document.querySelectorAll("#sqlModeOut tbody tr").length > n, drawn, { timeout: 10000 }).catch(() => {});
   v = await view();
-  check(v.rows > 200 && v.rows % 200 === 0, "scrolling to the end draws more: " + JSON.stringify(v));
+  check(v.rows > drawn && v.rows % 200 === 0, "scrolling to the end draws more: " + JSON.stringify(v));
   const before = v.rows;
   if (v.more) await page.click("#sqlModeOut .sql-more");
   v = await view();

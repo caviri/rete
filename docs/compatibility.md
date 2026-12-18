@@ -2,6 +2,26 @@
 
 ## Stable `.rete` file compatibility
 
+### Format `0x09` (opt-in: subjects by shape)
+
+`rete build` and `rete convert` write `0x09` only when asked
+([SPEC §4.13](SPEC.md#413-format-0x09-shape-columnar-subjects-and-triple-term-string-elision)).
+`--subject-layout shape` stores the default graph's subjects by shape, in columns,
+with three index orders, or two with `--permutations 2`;
+`--elide-triple-term-strings` also writes `0x09`. A plain build still writes `0x08`.
+The 0.9.0 reader reads `0x05` to `0x09`; **readers up to 0.8.1 cannot read `0x09`**:
+they refuse it by name (`unsupported .rete format 0x09; this Rete build reads
+0x05..=0x08`).
+
+- **The new `0x08` sections are not a format change.** `--typed-values`,
+  `--spatial-index`, `--vector-index`, `--csr` and structured triple terms add sections
+  to a `0x08` file and set no flag bit. A reader before 0.9.0 skips them and answers
+  from the rest of the file, as before.
+- **`--dict-codec fsst` needs a 0.9.0 reader.** It keeps format `0x08` but writes
+  dictionary codec `2`, which a reader before 0.9.0 stops on (`unknown codec: 2`).
+- **Publish after the readers**, as below: convert a catalog file to `0x09` only once
+  every engine that reads it is on 0.9.0.
+
 ### Format `0x08` (generation 2, the dictionary order)
 
 Every writer now writes format byte `0x08` ([SPEC §4.11](SPEC.md#411-format-0x08-and-compatibility)):
@@ -40,7 +60,7 @@ name (`unsupported .rete format 0x08; this Rete build reads 0x05..=0x07`).
   ([SPEC §5.4](SPEC.md#54-stored-files-0x08-optional)) and sets header flag bit6. Readers
   before 0.8.1 refuse such a file rather than return wrong answers; a file built without
   `--blobs` is read by 0.8.0 as before. See [Files in a .rete](stored-files.md#compatibility).
-- **Sealed values are opt-in and refused by name before 0.8.2.** `rete build --seal-key`
+- **Sealed values are opt-in and refused by name before 0.9.0.** `rete build --seal-key`
   ([SPEC §5.5](SPEC.md#55-sealed-values-0x08-optional)) sets header flag bit7, the last
   free flag bit, and lists the required feature `seal-v1` in the root. Readers before
   this one refuse such a file by the unknown flag. A reader that knows the flag and not a
@@ -50,7 +70,7 @@ name (`unsupported .rete format 0x08; this Rete build reads 0x05..=0x07`).
 - **Encrypted files are not a format change.** A `.rete.age` is an age v1 file around an
   unchanged `.rete` ([SPEC §4.12](SPEC.md#412-whole-file-encryption-age)). A reader that
   knows nothing of age sees a file that does not start with `RETE` and refuses it; a reader of
-  0.8.2 recognizes it by its first bytes. `age -d` gives the `.rete` back for any reader. See
+  0.9.0 recognizes it by its first bytes. `age -d` gives the `.rete` back for any reader. See
   [Encrypted files](encrypted-files.md).
 - **No backward compatibility** is promised before 1.0.0; the catalog is converted in
   step with the readers, and the `0x06` and `0x07` readers go once it is.

@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.8.1</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.9.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -1042,7 +1042,7 @@ the blob section (<code>--blobs=MIN</code> then applies to the values left unsea
 builds write the same bytes. A base64 value that is not canonical, or that sits inside a
 quoted triple, fails the build with the count and the first subject. The build record
 keeps the key id (<code>params.seal</code>) and a keyed digest of each input, never the key or a
-plain input hash. A Rete before 0.8.2 refuses such a file by name. Read it with <code>--key</code>
+plain input hash. A Rete before 0.9.0 refuses such a file by name. Read it with <code>--key</code>
 (below); see <a href="sealed.html">Sealed values</a>.</p>
 <p><code>--encrypt-to RECIPIENT</code> (repeatable, an <code>age1...</code> key from <code>rete keygen --age</code>) and
 <code>--encrypt-passphrase-env VAR</code> write the finished file as an age-encrypted
@@ -2667,7 +2667,7 @@ the columns of a SELECT instead. <code>--csr</code> projects compressed sparse r
 when built with <code>rete build --csr</code> (or from sorted index tiles otherwise), with
 <code>--direction out|in</code>, <code>--simple</code> (deduplicated sorted rows), <code>--indptr &lt;PATH&gt;</code>
 (writes 64-bit <code>indptr</code> offsets to a separate file, required for <code>--csr --format npy</code>), and <code>--index-width 32|64</code> (<code>64</code> emits <code>uint64</code> neighbor <code>indices</code>
-matching <code>uint64</code> <code>indptr</code> for zero-copy Arrow / <code>icebug</code> / GraphBLAS
+matching <code>uint64</code> <code>indptr</code> for zero-copy Arrow / GraphBLAS
 ingestion). Works on a URL and prints the bytes and requests. See
 <a href="edges.html">The graph as integers</a>.</p>
 <pre><code class="language-sh">rete edges graph.rete --predicate http://xmlns.com/foaf/0.1/knows --format npy -o edges.npy --nodes nodes.npy

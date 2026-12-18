@@ -896,7 +896,7 @@ pub struct Csr {
 
 /// A graph in 64-bit compressed sparse row form: both `indptr` and `indices`
 /// are 64-bit unsigned integers, matching zero-copy `arrow::UInt64Array`
-/// construction in `icebug` (`GraphR`) and 64-bit GraphBLAS descriptors without
+/// construction and 64-bit GraphBLAS descriptors without
 /// allocating an intermediate `Vec<u32>`.
 #[derive(Debug, Clone, Default)]
 pub struct Csr64 {
@@ -1293,7 +1293,7 @@ pub fn csr(rete: &Rete, spec: &EdgeSpec, opts: CsrOpts) -> Result<Csr, EdgeError
 /// The graph of `spec` as a 64-bit [`Csr64`] (`indptr: Vec<u64>`, `indices: Vec<u64>`),
 /// streaming 64-bit neighbor indices directly from `CSR_DATA` or index tiles
 /// without allocating a `Vec<u32>` first — ready for zero-copy `arrow::UInt64Array`
-/// / `icebug` `GraphR` and 64-bit GraphBLAS ingestion.
+/// and 64-bit GraphBLAS ingestion.
 pub fn csr_u64(rete: &Rete, spec: &EdgeSpec, opts: CsrOpts) -> Result<Csr64, EdgeError> {
     let raw = build_csr_generic::<u64>(rete, spec, opts)?;
     Ok(Csr64 {

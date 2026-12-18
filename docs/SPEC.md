@@ -2257,7 +2257,7 @@ of the default graph's node-to-node edges:
     pages** and optional **reverse vertex pages**. Each vertex page stores
     `vertex_count` degree varints followed by per-vertex sorted delta-coded
     dense neighbor IDs.
-- **Out-of-core & 64-bit Arrow/`icebug` streaming**: `PagedCsr` and
+- **Out-of-core & 64-bit Arrow streaming**: `PagedCsr` and
   `for_each_csr_page` fault only the requested vertex-range pages (charged
   against `QueryLimits::max_fetch_bytes`); `edges::csr_u64` (`Csr64`),
   `rete edges --csr --index-width 64`, and Python `Graph.csr(..., index_width=64)`

@@ -918,7 +918,7 @@ class Graph:
         ``index_width=64`` emits 64-bit ``uint64`` ``indices`` directly from
         the engine without a 32-bit intermediate copy, so :meth:`Csr.to_arrow`
         yields single-chunk ``pyarrow.uint64()`` ``indptr`` & ``indices`` arrays
-        ready for zero-copy ``icebug`` ``GraphR`` / GraphBLAS ingestion.
+        ready for zero-copy Arrow / GraphBLAS ingestion.
         Arguments otherwise as :meth:`edges`.
         """
         kw = _edge_kwargs(predicate, graph, union_default_graph, limits)
@@ -1179,8 +1179,8 @@ class CsrArrow(NamedTuple):
     """Zero-copy single-chunk ``pyarrow`` arrays for a :class:`Csr`.
 
     With ``index_width=64``, both ``indptr`` and ``indices`` are single-chunk
-    ``pyarrow.UInt64Array`` instances ready for direct zero-copy ``icebug``
-    ``GraphR`` / ``Graph.fromCSR(n, directed, indices, indptr)`` ingestion.
+    ``pyarrow.UInt64Array`` instances ready for direct zero-copy ingestion
+    by a CSR graph constructor.
     """
 
     indptr: Any
@@ -1218,7 +1218,7 @@ class Csr(_Arrays):
 
         ``indptr`` is a single-chunk ``pyarrow.UInt64Array``; ``indices`` is a
         single-chunk ``pyarrow.UInt64Array`` when ``index_width=64`` (ready for
-        zero-copy ``icebug`` ``GraphR`` construction) or ``pyarrow.UInt32Array``
+        zero-copy CSR construction) or ``pyarrow.UInt32Array``
         when ``index_width=32``.
         """
         import pyarrow as pa
