@@ -7248,9 +7248,12 @@ self.onmessage = function (e) {
     const bin = atob(v.slice(comma + 1));
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const blob = new Blob([bytes], { type });
-    b = { url: URL.createObjectURL(blob), type, size: blob.size };
-    DATA_BLOBS.set(v, b); BLOB_INFO.set(b.url, b); dataBlobBytes += b.size;
+    return keepBlob(v, new Blob([bytes], { type }));
+  }
+  // Keep a file as a blob: URL under `key`, in the same budget.
+  function keepBlob(key, blob) {
+    const b = { url: URL.createObjectURL(blob), type: blob.type, size: blob.size };
+    DATA_BLOBS.set(key, b); BLOB_INFO.set(b.url, b); dataBlobBytes += b.size;
     while (dataBlobBytes > DATA_BLOB_BUDGET && DATA_BLOBS.size > 1) {
       const [oldV, old] = DATA_BLOBS.entries().next().value;
       URL.revokeObjectURL(old.url); BLOB_INFO.delete(old.url);
@@ -7259,6 +7262,142 @@ self.onmessage = function (e) {
     return b;
   }
   function dataTitle(b) { return `Embedded ${mimeToType(b.type) || b.type} file, ${fmtBytes(b.size)}`; }
+
+  // ---- Files stored in the graph, read by range (fn:blobRef) -----------------
+  // A file in a .rete's blob section (rete build --blobs) is named by
+  // fn:blobRef(?d): "off=<offset>&len=<n>&type=<MIME>", a few bytes in the answer
+  // instead of the file as base64. Its cell reads the file when it comes into
+  // view, with one range request for exactly its bytes, from the graph the query
+  // ran on, and then draws it like a linked file of its type. Without one graph
+  // to read from (a federated run, a SERVICE, a live endpoint) the reference
+  // stays text, and so does a sealed one (…&seal=…), which needs its key.
+  const BLOB_REF = /^off=(\d+)&len=(\d+)&type=([\w.+-]+\/[\w.+-]+)$/;
+  function looksBlobRef(v) { return BLOB_REF.test(v); }
+  let blobRunService = false;            // the last query run names a SERVICE
+  const MEM_GRAPHS = new Map();          // "mem:<n>" -> the bytes of a graph held in this tab
+  const MEM_GRAPH_IDS = new WeakMap();
+  let memGraphSeq = 0;
+  function blobSourceNow() {
+    if (state.liveEndpoint || blobRunService || fedActive()) return "";
+    if (state.remote) return state.remote.url;
+    if (!state.bytes) return "";
+    let id = MEM_GRAPH_IDS.get(state.bytes);
+    if (!id) {
+      id = "mem:" + ++memGraphSeq;
+      MEM_GRAPH_IDS.set(state.bytes, id);
+      MEM_GRAPHS.set(id, state.bytes);
+      while (MEM_GRAPHS.size > 2) MEM_GRAPHS.delete(MEM_GRAPHS.keys().next().value);
+    }
+    return id;
+  }
+  function blobRefCell(t, type) {
+    const m = BLOB_REF.exec(t.value);
+    const src = blobSourceNow();
+    if (!src) return `<td class="lit" title="${esc(t.value)}">${esc(t.value)}</td>`;
+    const what = `${mimeToType(m[3]) || m[3]} · ${fmtBytes(+m[2])}`;
+    return `<td class="iri blob-cell" data-bref="${esc(t.value)}" data-bsrc="${esc(src)}"` +
+      `${type && type !== "auto" ? ` data-btype="${esc(type)}"` : ""}>` +
+      `<div class="blob-wait" title="A file stored in the graph (${esc(m[3])}), read when it comes into view">${esc(what)}</div></td>`;
+  }
+  // One read per file at a time; a file read before comes from the blob cache.
+  const blobReads = new Map();
+  function readStoredFile(src, off, len, type) {
+    const key = `ref|${src}|${off}|${len}`;
+    const kept = DATA_BLOBS.get(key);
+    if (kept) { DATA_BLOBS.delete(key); DATA_BLOBS.set(key, kept); return Promise.resolve(kept); }
+    if (blobReads.has(key)) return blobReads.get(key);
+    const p = (async () => {
+      let blob;
+      if (src.startsWith(LOCAL_URL_SCHEME)) {
+        const file = localFiles.get(src);
+        if (!file) throw new Error("the file is closed");
+        blob = file.slice(off, off + len, type);
+      } else if (src.startsWith("mem:")) {
+        const bytes = MEM_GRAPHS.get(src);
+        if (!bytes) throw new Error("the graph is closed");
+        blob = new Blob([bytes.subarray(off, off + len)], { type });
+      } else {
+        const ctl = new AbortController();
+        const r = await fetch(src, { headers: { Range: `bytes=${off}-${off + len - 1}` }, credentials: "omit", signal: ctl.signal });
+        // A server that ignores Range sends the whole .rete: stop it.
+        if (r.status !== 206) { ctl.abort(); throw new Error(r.ok ? "the server sent the whole file, not its range" : `HTTP ${r.status}`); }
+        const buf = await r.arrayBuffer();
+        if (buf.byteLength !== len) throw new Error(`${buf.byteLength} bytes came back, not ${len}`);
+        blob = new Blob([buf], { type });
+      }
+      return keepBlob(key, blob);
+    })();
+    blobReads.set(key, p);
+    const done = () => blobReads.delete(key);
+    p.then(done, done);
+    return p;
+  }
+  // Cells are read as they come within 400 px of the view, four at a time.
+  let blobIo = null, blobActive = 0;
+  const blobQueue = [];
+  function hydrateBlobRefs(scope) {
+    const cells = (scope || document).querySelectorAll(".blob-cell[data-bref]:not([data-bwatch])");
+    if (!cells.length) return;
+    if (!blobIo) {
+      blobIo = new IntersectionObserver((ents) => ents.forEach((en) => {
+        if (!en.isIntersecting) return;
+        blobIo.unobserve(en.target);
+        blobQueue.push(en.target);
+        pumpBlobReads();
+      }), { rootMargin: "400px 0px" });
+    }
+    cells.forEach((c) => { c.setAttribute("data-bwatch", ""); blobIo.observe(c); });
+  }
+  function pumpBlobReads() {
+    while (blobActive < 4 && blobQueue.length) {
+      const cell = blobQueue.shift();
+      const m = cell.isConnected && BLOB_REF.exec(cell.getAttribute("data-bref") || "");
+      if (!m) continue;
+      blobActive++;
+      cell.classList.add("blob-reading");
+      readStoredFile(cell.getAttribute("data-bsrc"), +m[1], +m[2], m[3])
+        .then((b) => fillBlobCell(cell, b), (e) => blobFailed(cell, e))
+        .then(() => { blobActive--; pumpBlobReads(); });
+    }
+  }
+  function blobKind(type) {
+    if (/^image\//i.test(type)) return "image";
+    if (/^model\/gltf/i.test(type)) return "model3d";
+    if (/^audio\//i.test(type)) return "audio";
+    if (/^video\//i.test(type)) return "video";
+    if (/^application\/pdf$/i.test(type)) return "pdf";
+    return "";
+  }
+  // The cell becomes the one a linked file of that type gets; a column type
+  // picked in its header (Image, 3D, Audio, Video, Spin, PDF) wins.
+  function fillBlobCell(cell, b) {
+    if (!cell.isConnected) return;
+    const forced = cell.getAttribute("data-btype");
+    const kind = /^(image|model3d|audio|video|spin|pdf)$/.test(forced || "") ? forced : blobKind(b.type);
+    const t = { value: b.url, iri: true };
+    const html = kind === "image" ? imageCell(t)
+      : kind === "model3d" ? mesh3dCell(t)
+      : kind === "audio" ? audioCell(t)
+      : kind === "video" ? videoCell(t)
+      : kind === "spin" ? spinCell(t)
+      : kind === "pdf" ? (forced === "pdf" ? pdfViewerCell(t) : pdfCell(t))
+      : `<td class="iri"><a class="cell-btn" href="${esc(b.url)}" download target="_blank" rel="noopener noreferrer" ` +
+        `title="${esc(dataTitle(b))}">${esc(mimeToType(b.type) || "File")} · ${esc(fmtBytes(b.size))} ↓</a></td>`;
+    const tpl = document.createElement("template");
+    tpl.innerHTML = `<table><tbody><tr>${html}</tr></tbody></table>`;
+    const td = tpl.content.querySelector("td");
+    // In a card the cell is the field's value <div>, which keeps its class.
+    cell.className = (cell.classList.contains("cf-v") ? "cf-v " : "") + td.className;
+    ["data-bref", "data-bsrc", "data-btype", "data-bwatch"].forEach((a) => cell.removeAttribute(a));
+    cell.innerHTML = td.innerHTML;
+  }
+  function blobFailed(cell, e) {
+    if (!cell.isConnected) return;
+    cell.classList.remove("blob-reading");
+    cell.classList.add("blob-failed");
+    const w = cell.querySelector(".blob-wait");
+    if (w) { w.textContent = "file unavailable"; w.title = `${cell.getAttribute("data-bref")}: ${(e && e.message) || e}`; }
+  }
   // An image cell: a Wikimedia Commons file (wdt:P18 → Special:FilePath/…) or any
   // URL ending in an image extension. Rendered as a clickable thumbnail.
   function looksImageUrl(v) {
@@ -7277,22 +7416,25 @@ self.onmessage = function (e) {
   // ---- JPEG XL: the browser's decoder when it has one, else jxl-oxide ----------
   // Safari decodes JPEG XL; Chrome and Firefox do not. A JPEG XL picture goes to
   // the browser like any other; only when the browser fails on it does the page
-  // load jxl-oxide (Rust compiled to wasm, 1.7 MB, MIT OR Apache-2.0), once. It
-  // ships with the playground, beside the page (docs/vendor/, see SOURCE.txt
-  // there), so nothing comes from a third party. The page checks both files'
-  // SHA-256 before running them, then decodes in one worker and swaps in the
-  // decoded picture. scripts/build_playground.py checks the same two hashes.
+  // load jxl-oxide (Rust compiled to wasm, 1.8 MB, MIT OR Apache-2.0), once. The
+  // build is our own (web/jxl-rgba, scripts/build_jxl_rgba.sh): jxl-oxide's npm
+  // release hands back only a PNG, and making that PNG, then reading it back, was
+  // most of the time. Ours gives the pixels as sRGB RGBA. It ships beside the
+  // page (docs/vendor/, see SOURCE.txt there), so nothing comes from a third
+  // party. The page checks both files' SHA-256 before running them, then decodes
+  // in one worker and swaps in the decoded picture. scripts/build_playground.py
+  // checks the same two hashes.
   const JXL_OXIDE = {
     version: "0.12.6",
-    dir: "vendor/jxl-oxide-wasm-0.12.6/",
-    // SHA-256 of the files in the npm release tarball, kept unmodified.
-    js: "d9a314abc55d167e94e2d995ce6ab5276f86ef9de41f06df11fef3acf55ff6b7",
-    wasm: "3336f3abd4a04fccc437e7a84f12d4b63c12f302044110867f99be14c4c75a69",
+    dir: "vendor/rete-jxl-rgba-0.1.0/",
+    // SHA-256 of the files scripts/build_jxl_rgba.sh wrote (SOURCE.txt).
+    js: "7a2f8e402bf10e6bbf3fcca87ded06f005b5c411dbf3f695f97d82983fe674a4",
+    wasm: "faf932c197635f50177ec2981ea8c816617a49f3cfa08bd14e477ba1d388ce45",
   };
-  // Runs after the wasm-bindgen glue, in the same module: renders a whole file,
-  // then re-encodes it as WebP (at most 2048 px on the long side) so a table of
-  // photos does not hold a full-size PNG for each. A Rust panic traps the wasm
-  // instance, so after one the worker says broken and the page starts a new one.
+  // Runs after the wasm-bindgen glue, in the same module: decodes a whole file to
+  // RGBA, then draws it as a WebP of at most 2048 px on the long side, so a table
+  // of photos does not hold a full-size bitmap for each. A Rust panic traps the
+  // wasm instance, so after one the worker says broken and the page starts a new one.
   const JXL_WORKER_TAIL = `
 let ready = null, broken = false;
 self.onmessage = async (ev) => {
@@ -7300,35 +7442,31 @@ self.onmessage = async (ev) => {
   if (m.module) { ready = __wbg_init({ module_or_path: m.module }); return; }
   try { await ready; } catch (e) { self.postMessage({ id: m.id, error: "jxl-oxide did not start: " + e, fatal: true }); return; }
   if (broken) { self.postMessage({ id: m.id, error: "decoder trapped", broken: true }); return; }
-  const img = new JxlImage();
-  let png = null, w = 0, h = 0;
+  let px = null, w = 0, h = 0;
   const t0 = performance.now();
   try {
-    img.feedBytes(new Uint8Array(m.bytes));
-    if (!img.tryInit()) { self.postMessage({ id: m.id, error: "not a complete JPEG XL file" }); return; }
-    w = img.width; h = img.height;
-    png = img.render().encodeToPng(); // consumes the render result: freeing it again would throw
+    const r = decode(new Uint8Array(m.bytes));
+    w = r.width; h = r.height; px = r.takePixels();
+    r.free();
   } catch (e) {
     const msg = String((e && e.message) || e);
     if (/unreachable|RuntimeError|panicked/i.test(msg)) broken = true;
     self.postMessage({ id: m.id, error: msg, broken });
     return;
-  } finally {
-    try { img.free(); } catch (_e) { broken = true; }
   }
-  let out = new Blob([png], { type: "image/png" });
   try {
-    if (typeof OffscreenCanvas === "function") {
-      const k = Math.min(1, 2048 / Math.max(w, h));
-      const bmp = await createImageBitmap(out);
-      const c = new OffscreenCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
-      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-      bmp.close();
-      const webp = await c.convertToBlob({ type: "image/webp", quality: 0.9 });
-      if (webp.type === "image/webp" && webp.size < out.size) out = webp;
-    }
-  } catch (_e) { /* keep the PNG */ }
-  self.postMessage({ id: m.id, blob: out, w, h, ms: performance.now() - t0 });
+    const k = Math.min(1, 2048 / Math.max(w, h));
+    const size = k < 1 ? { resizeWidth: Math.max(1, Math.round(w * k)), resizeHeight: Math.max(1, Math.round(h * k)), resizeQuality: "high" } : {};
+    const bmp = await createImageBitmap(new ImageData(px, w, h), size);
+    px = null;
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    c.getContext("2d").drawImage(bmp, 0, 0);
+    bmp.close();
+    const out = await c.convertToBlob({ type: "image/webp", quality: 0.9 }); // a PNG where WebP is not offered
+    self.postMessage({ id: m.id, blob: out, w, h, ms: performance.now() - t0 });
+  } catch (e) {
+    self.postMessage({ id: m.id, error: "decoded, but this browser could not draw it: " + ((e && e.message) || e) });
+  }
 };
 `;
   let jxlEngine = null;          // Promise<{ post }> once jxl-oxide is needed
@@ -7348,8 +7486,8 @@ self.onmessage = async (ev) => {
     if (jxlEngine) return jxlEngine;
     jxlEngine = (async () => {
       const [js, wasm] = await Promise.all([
-        fetchPinned(JXL_OXIDE.dir + "jxl_oxide_wasm.js", JXL_OXIDE.js),
-        fetchPinned(JXL_OXIDE.dir + "jxl_oxide_wasm_bg.wasm", JXL_OXIDE.wasm),
+        fetchPinned(JXL_OXIDE.dir + "rete_jxl_rgba.js", JXL_OXIDE.js),
+        fetchPinned(JXL_OXIDE.dir + "rete_jxl_rgba_bg.wasm", JXL_OXIDE.wasm),
       ]);
       const module = await WebAssembly.compile(wasm);
       const src = URL.createObjectURL(new Blob([new TextDecoder().decode(js), JXL_WORKER_TAIL], { type: "text/javascript" }));
@@ -7474,7 +7612,7 @@ self.onmessage = async (ev) => {
       `${esc(MEDIA_SOURCE_LABEL[kind] || "Open source ↗")}</a></div>`;
   }
   function imageCell(t) {
-    const data = looksDataImage(t.value) ? dataBlob(t.value) : null;
+    const data = looksDataImage(t.value) ? dataBlob(t.value) : BLOB_INFO.get(t.value) || null;
     const url = data ? data.url : httpsUpgrade(t.value);
     const loading = mediaEager ? "eager" : "lazy";
     return `<td class="iri thumb-cell"><a class="img-wrap" href="${esc(url)}" target="_blank" rel="noopener noreferrer" ` +
@@ -8370,7 +8508,7 @@ self.onmessage = async (ev) => {
       ? ' camera-target="0m 0.9m 0m" camera-orbit="20deg 80deg 3.4m"' : '';
   }
   function mesh3dCell(t) {
-    const data = looksDataMesh(t.value) ? dataBlob(t.value) : null;
+    const data = looksDataMesh(t.value) ? dataBlob(t.value) : BLOB_INFO.get(t.value) || null;
     const raw = data ? data.url : httpsUpgrade(t.value);
     // A glb URL may carry a TIME fragment (…glb#t=8.3) — freeze the animation at that
     // exact moment. The value is built in SPARQL from a move's dance:startTime, so a query
@@ -8803,6 +8941,7 @@ self.onmessage = async (ev) => {
   function prettyCell(raw, type) {
     if (raw == null || raw === "") return `<td></td>`;
     const t = parseTerm(raw);
+    if (type !== "text" && !t.iri && looksBlobRef(t.value)) return blobRefCell(t, type);
     switch (type) {
       case "text": {
         const lang = t.lang ? ` <span class="t-lang">@${esc(t.lang)}</span>` : "";
@@ -8965,16 +9104,163 @@ self.onmessage = async (ev) => {
     return `<div class="tbl" data-tid="${tid}">${tableInner(st)}</div>`;
   }
 
+  // The line above a table whose `count` rows are the first of `n`. Only a
+  // result the engine still holds can page past the rows read.
+  function tableNote(count, n) {
+    return n > count
+      ? `<p class="microcopy">${n.toLocaleString()} rows; the first ${count.toLocaleString()} were read` +
+        (tableHandleGen != null ? ", later pages are read when you open them.</p>" : ".</p>")
+      : "";
+  }
   function renderTable(vars, rows, total) {
     if (!(rows || []).length) return emptyState("rows");
     // `total`: the result's row count when `rows` is only its first page.
     const n = Math.max((rows || []).length, total || 0);
-    // Only a result the engine still holds can page past the rows read.
-    const note = n > (rows || []).length
-      ? `<p class="microcopy">${n.toLocaleString()} rows; the first ${(rows || []).length.toLocaleString()} were read` +
-        (tableHandleGen != null ? ", later pages are read when you open them.</p>" : ".</p>")
-      : "";
-    return statefulTable(vars || [], rows || [], note, tableHandleGen != null ? n : 0);
+    return statefulTable(vars || [], rows || [], tableNote((rows || []).length, n), tableHandleGen != null ? n : 0);
+  }
+
+  // ---- Rows that arrive while a query runs --------------------------------
+  // A remote SELECT's rows come in batches. The first batch draws the table
+  // (or the cards); each later one only adds its rows at the end, and the
+  // result, when the query ends, is taken into the same table if it starts
+  // with the rows already there (the engine streams a result's first rows, in
+  // order, so it does). Nothing on screen is drawn again: someone who scrolls,
+  // turns a page, opens a photo or a column menu, or selects text while the
+  // query runs keeps doing it, and photos already shown are not loaded again.
+  // A view to add rows to: the table or cards drawn in `box`, with the
+  // variables it was drawn with (a SELECT * that finds another one is drawn
+  // again, with the new column).
+  function streamViewOf(box, kind) {
+    if (kind !== "table" && kind !== "cards") return null;
+    const wrap = box && box.querySelector(kind === "cards" ? ".cards[data-tid]" : ".tbl[data-tid]");
+    const st = wrap && tableStates.get(wrap.dataset.tid);
+    return st ? { kind, wrap, st, vars: st.vars.slice(), note: st.note || "" } : null;
+  }
+  const sameVars = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+  const sameRow = (a, b, vars) => vars.every((v) => {
+    const x = a ? a[v] : null, y = b ? b[v] : null;
+    return x === y || (x == null && y == null) || (typeof x === "object" && JSON.stringify(x) === JSON.stringify(y));
+  });
+  function streamViewLive(view, vars) {
+    return !!view && view.wrap.isConnected && tableStates.get(view.wrap.dataset.tid) === view.st && sameVars(view.vars, vars);
+  }
+  // The rows a view has drawn (shown or folded away).
+  function streamDrawn(view) {
+    const box = view.kind === "cards"
+      ? view.wrap.querySelector(":scope > .cards-grid")
+      : view.wrap.querySelector(":scope > table > tbody:not(.tbl-far)");
+    return box ? (view.kind === "cards" ? box.children.length : box.rows.length) : -1;
+  }
+  // The line above the rows, drawn again only when its text changed.
+  function streamNote(view, before) {
+    const html = view.st.note || "";
+    if (html === view.note || !before) return;
+    for (let el = view.wrap.firstChild; el && el !== before;) { const next = el.nextSibling; el.remove(); el = next; }
+    if (html) before.insertAdjacentHTML("beforebegin", html);
+    view.note = html;
+  }
+  // A table's state as renderTable would set it for `rows` of a `total`-row result.
+  function tableRefill(st, rows, total) {
+    const n = Math.max(rows.length, total || 0);
+    st.rows = rows;
+    st.note = tableNote(rows.length, n);
+    st.total = Math.max(rows.length, tableHandleGen != null ? n : 0);
+    st.gen = tableHandleGen;
+  }
+  // Draw the rows past those drawn, at the end of the table (each shown or
+  // folded away by the page being looked at), then its note and pager.
+  function tableAppend(view) {
+    const { wrap, st } = view;
+    const table = wrap.querySelector(":scope > table");
+    const tbody = table && table.querySelector(":scope > tbody:not(.tbl-far)");
+    if (!tbody) return;
+    const pg = tablePaging(st);
+    const upto = Math.min(st.rows.length, st.cap);
+    let html = "";
+    for (let i = tbody.rows.length; i < upto; i++) {
+      const row = st.rows[i];
+      geoRowCtx = row; // so a geo cell in this row can resolve its feature IRI
+      const cells = st.vars.map((v) => prettyCell(row[v], st.types[v] || "auto")).join("");
+      geoRowCtx = null;
+      html += i >= pg.a && i < pg.b ? `<tr>${cells}</tr>` : `<tr class="tr-hidden">${cells}</tr>`;
+    }
+    if (html) tbody.insertAdjacentHTML("beforeend", html);
+    streamNote(view, table);
+    // The pager: its buttons and its line change, the element (and a focus
+    // in it) stays.
+    const pagerHtml = tablePager(st, pg);
+    const cur = wrap.querySelector(":scope > .tbl-pager");
+    if (!pagerHtml) { if (cur) cur.remove(); }
+    else if (!cur) table.insertAdjacentHTML("afterend", pagerHtml);
+    else {
+      const t = document.createElement("template");
+      t.innerHTML = pagerHtml;
+      const next = t.content.firstElementChild;
+      next.querySelectorAll("[data-pg]").forEach((b) => {
+        const old = cur.querySelector(`[data-pg="${b.dataset.pg}"]`);
+        if (old && old.disabled !== b.disabled) old.disabled = b.disabled;
+      });
+      const info = cur.querySelector(".tbl-pg-info"), text = (next.querySelector(".tbl-pg-info") || {}).textContent || "";
+      if (info && info.textContent !== text) info.textContent = text;
+    }
+    // Rows of the page being looked at that only the engine's result holds
+    // (never while rows arrive: they are all drawn): draw the page.
+    if (tablePaging(st).readKey) gotoTablePage(st, wrap, st.page);
+  }
+  function cardsNote(rows) {
+    return rows.length > 500 ? `<p class="microcopy">Showing first 500 of ${rows.length} rows.</p>` : "";
+  }
+  // Cards past those drawn: shown up to the fold the reader has opened, the
+  // others behind "Show more".
+  function cardsAppend(view) {
+    const { wrap, st } = view;
+    const grid = wrap.querySelector(":scope > .cards-grid");
+    if (!grid) return;
+    const head = st.shown || CARDS_HEAD;
+    const upto = Math.min(st.rows.length, st.cap);
+    let html = "";
+    for (let i = grid.children.length; i < upto; i++) {
+      html += `<article class="rcard${i < head ? "" : " rcard-hidden"}" data-ci="${i}">${cardFieldsHtml(st, st.rows[i], i < head)}</article>`;
+    }
+    if (html) grid.insertAdjacentHTML("beforeend", html);
+    const bar = wrap.querySelector(":scope > .cards-bar");
+    const count = bar && bar.querySelector(".microcopy");
+    if (count && count.textContent !== `${st.rows.length} card(s)`) count.textContent = `${st.rows.length} card(s)`;
+    streamNote(view, bar);
+    const hidden = grid.querySelectorAll(":scope > .rcard-hidden").length;
+    const more = wrap.querySelector(":scope > .cards-more");
+    const text = `Show ${Math.min(hidden, CARDS_MORE_STEP)} more (${hidden} hidden)`;
+    if (!hidden) { if (more) more.remove(); }
+    else if (!more) grid.insertAdjacentHTML("afterend", `<button type="button" class="cards-more secondary">${text}</button>`);
+    else if (more.textContent !== text) more.textContent = text;
+  }
+  // New rows of a running query into the view drawn for its first ones.
+  function streamAppend(view, rows, total) {
+    if (view.kind === "cards") {
+      view.st.rows = rows;
+      view.st.note = cardsNote(rows);
+      cardsAppend(view);
+    } else {
+      tableRefill(view.st, rows, total);
+      tableAppend(view);
+    }
+  }
+  // The result of a query whose first rows are on screen: into the same view
+  // when it starts with them. Returns the result line's summary, or null when
+  // it has to be drawn afresh.
+  function adoptStreamed(view, res) {
+    if (!view || !res || res.kind !== "select" || res.progressive) return null;
+    const vars = res.vars || [], rows = res.rows || [];
+    if (!rows.length || !streamViewLive(view, vars)) return null;
+    const drawn = streamDrawn(view);
+    if (drawn < 0 || rows.length < drawn) return null;
+    for (let i = 0; i < drawn; i++) if (!sameRow(rows[i], view.st.rows[i], vars)) return null;
+    renderProgressiveInfo(null);
+    if (view.kind === "table") view.st.far = new Map();
+    streamAppend(view, rows, res.total);
+    return view.kind === "cards"
+      ? `${rows.length} row(s)`
+      : `${Math.max(rows.length, res.total || 0)} row(s)`;
   }
 
   // ---- Cards view -------------------------------------------------------------
@@ -9013,12 +9299,14 @@ self.onmessage = async (ev) => {
     // Visible cards (before the "show more" fold) load their media eagerly so
     // every card on screen actually shows its photo; hidden ones stay lazy.
     // data-ci is the row index — tapping a card opens it in the focus modal.
+    // The fold: CARDS_HEAD, then as far as "Show more" has opened it.
+    const head = st.shown || CARDS_HEAD;
     const cardHtmls = shown.map((row, i) =>
-      `<article class="rcard" data-ci="${i}">${cardFieldsHtml(st, row, i < CARDS_HEAD)}</article>`
+      `<article class="rcard" data-ci="${i}">${cardFieldsHtml(st, row, i < head)}</article>`
     );
-    const hidden = Math.max(0, cardHtmls.length - CARDS_HEAD);
+    const hidden = Math.max(0, cardHtmls.length - head);
     const body = cardHtmls
-      .map((c, i) => (i < CARDS_HEAD ? c : c.replace("<article class=\"rcard", "<article class=\"rcard rcard-hidden")))
+      .map((c, i) => (i < head ? c : c.replace("<article class=\"rcard", "<article class=\"rcard rcard-hidden")))
       .join("");
     return (st.note || "") +
       `<div class="cards-bar"><button type="button" class="cards-fields secondary" data-tid="${st.tid}">⚙ Fields</button>` +
@@ -9144,7 +9432,7 @@ self.onmessage = async (ev) => {
     cardFocus.io = new IntersectionObserver((ents) => {
       ents.forEach((en) => {
         if (!en.isIntersecting) return;
-        hydrateIiif(en.target); hydrateModel3d(en.target); hydrateMol3d(en.target); hydrateMediaMeta(en.target); hydratePdfViewers(en.target); hydratePagePreviews(en.target);
+        hydrateIiif(en.target); hydrateModel3d(en.target); hydrateMol3d(en.target); hydrateMediaMeta(en.target); hydratePdfViewers(en.target); hydratePagePreviews(en.target); hydrateBlobRefs(en.target);
         en.target.querySelectorAll("img.cell-thumb[loading='lazy']").forEach((im) => { im.loading = "eager"; });
         cardFocus.io.unobserve(en.target);
       });
@@ -9426,12 +9714,24 @@ self.onmessage = async (ev) => {
     });
   }
   // Parse a SPARQL JSON term string into {iri, value, datatype, lang}.
+  // An N-Triples term: <iri>, or "lexical" with ^^<datatype> or @lang. A
+  // literal's end is found from the back (no IRI or language tag holds a
+  // quote), then its body is checked for an unescaped quote in one pass: the
+  // regex this replaces stepped through the literal one character at a time and
+  // overflowed the stack on a literal of megabytes, a photo stored as base64.
   function parseTerm(v) {
     const s = String(v == null ? "" : v);
     if (s.startsWith("<") && s.endsWith(">")) return { iri: true, value: s.slice(1, -1) };
-    const m = /^"((?:[^"\\]|\\.)*)"(?:\^\^<([^>]+)>|@([\w-]+))?$/s.exec(s);
-    if (m) return { iri: false, value: ntUnescape(m[1]), datatype: m[2] || null, lang: m[3] || null };
+    const q = s.charCodeAt(0) === 34 ? s.lastIndexOf('"') : -1;
+    const m = q > 0 ? /^(?:\^\^<([^>]+)>|@([\w-]+))?$/.exec(s.slice(q + 1)) : null;
+    if (m && literalBodyOk(s, q)) return { iri: false, value: ntUnescape(s.slice(1, q)), datatype: m[1] || null, lang: m[2] || null };
     return { iri: false, value: s, datatype: null };
+  }
+  // Between the quotes at 0 and `end`: every quote escaped, and `end` not.
+  function literalBodyOk(s, end) {
+    const escaped = (i) => { let n = 0; while (i - 1 - n > 0 && s.charCodeAt(i - 1 - n) === 92) n++; return n % 2 === 1; };
+    for (let i = s.indexOf('"', 1); i > 0 && i < end; i = s.indexOf('"', i + 1)) if (!escaped(i)) return false;
+    return !escaped(end);
   }
   const termLabel = (t) => t.iri ? shorten(localName(t.value) || t.value, 60) : shorten(t.value, 60);
 
@@ -9853,8 +10153,10 @@ self.onmessage = async (ev) => {
     return `<div class="note query-warnings" role="status">${head}<ul>${items}</ul></div>`;
   }
 
-  function renderResult(res, fmt) {
-    const summary = renderResultBody(res, fmt);
+  // `keep`: the table or cards drawn from this query's first rows (see
+  // streamViewOf), which the result goes into when it starts with them.
+  function renderResult(res, fmt, keep) {
+    const summary = (keep && keep.kind === fmt && adoptStreamed(keep, res)) || renderResultBody(res, fmt);
     const warnings = res && Array.isArray(res.warnings) ? res.warnings : [];
     if (!warnings.length) return summary;
     const el = $("out");
@@ -10587,18 +10889,28 @@ self.onmessage = async (ev) => {
       if (rowsOn && merged.dirty) {
         merged.dirty = false;
         const box = root.querySelector(".fed-rows");
-        box.innerHTML = renderTable(merged.vars, merged.rows.slice(0, TABLE_PAGE), merged.rows.length);
+        // The first rows draw the table, the others are added to it (a
+        // source bringing another variable draws it again, with the column).
+        const rows = merged.rows.slice(0, TABLE_PAGE);
+        if (streamViewLive(fedTable, merged.vars)) streamAppend(fedTable, rows, merged.rows.length);
+        else {
+          box.innerHTML = renderTable(merged.vars, rows, merged.rows.length);
+          fedTable = streamViewOf(box, "table");
+        }
         const table = box.querySelector("table");
         const spindle = () => `<span class="spindle" style="animation-delay:-${Math.round(performance.now() % 700)}ms"></span>`;
-        if (table) {
+        if (table && !table.querySelector("tfoot.stream-skel")) {
           const row = `<tr>${merged.vars.map(() => `<td>${spindle()}</td>`).join("")}</tr>`;
           table.insertAdjacentHTML("beforeend", `<tfoot class="stream-skel" aria-hidden="true">${row.repeat(3)}</tfoot>`);
         }
         const n = merged.rows.length;
-        box.insertAdjacentHTML("beforeend", `<div class="stream-working fm-lead" role="status"><span class="fm-dot" aria-hidden="true"></span><span class="sw-text">` +
-          `Still working · ${n.toLocaleString()} row${n === 1 ? "" : "s"} found so far · first row after ${secs(merged.firstAt)}…</span></div>`);
+        const working = `Still working · ${n.toLocaleString()} row${n === 1 ? "" : "s"} found so far · first row after ${secs(merged.firstAt)}…`;
+        const line = box.querySelector(":scope > .stream-working .sw-text");
+        if (line) { if (line.textContent !== working) line.textContent = working; }
+        else box.insertAdjacentHTML("beforeend", `<div class="stream-working fm-lead" role="status"><span class="fm-dot" aria-hidden="true"></span><span class="sw-text">${working}</span></div>`);
       }
     };
+    let fedTable = null; // the merged rows' table, drawn by the first ones
     const timer = setInterval(paint, 150);
     const view = {
       caption(text) { const cap = root.querySelector(".fed-lead .fm-step"); if (cap) cap.textContent = text; },
@@ -11094,7 +11406,9 @@ self.onmessage = async (ev) => {
       const renderFmt = (fmt === "graph" && kind !== "construct" && kind !== "describe") ? "table" : fmt;
       const summary = renderResult(merged, renderFmt);
       const banner = fedBanner(settled, merged, kind) + fin.logHtml;
-      $("out").innerHTML = banner + $("out").innerHTML;
+      // In front of the result, which stays as drawn: a map, a 3D model or a
+      // photo in it would not survive being written out and parsed again.
+      $("out").insertAdjacentHTML("afterbegin", banner);
       const totalBytes = oks.reduce((a, s) => a + (s.r.bytes || 0), 0);
       state.lastResult = { res: merged, rowShaped: true, q, strategy: "federated",
         remote: false, dataset: state.dataset, federated: true, fedBannerHtml: banner };
@@ -11552,6 +11866,7 @@ self.onmessage = async (ev) => {
     if (state.mode !== "cypher") state.cypherRun = null;
     if (state.mode !== "gql") state.gqlRun = null;
     if (!q) return showError("out", "Enter a SPARQL query.");
+    blobRunService = hasServiceClause(q);
     const fmt = $("fmt").value;
     // OWL 2 QL reasoning: rewrite the query to include subClassOf/subPropertyOf/
     // domain/range entailments (opt-in toggle; applies to the default strategy).
@@ -11627,17 +11942,22 @@ self.onmessage = async (ev) => {
       const ofSize = meta.size ? " of " + meta.size : "";
       let lastReq = 0, lastBytes = 0, sessionBytes = 0;
       // Streamed rows: a SELECT's rows (as many as the view will show) appear
-      // as they are found, in the chosen view (Tiles and the remote Graph as a table),
-      // and the result replaces them when it ends. After Cancel they stay. An
-      // aggregate or ORDER BY has no row before its end, so it shows none.
+      // as they are found, in the chosen view (Tiles and the remote Graph as a table).
+      // A Table or Cards draws the first ones and adds the others at the end,
+      // and the result goes into it when it ends (see streamViewOf); a Map or
+      // Timeline is drawn again with them, and the result replaces them.
+      // After Cancel they stay. An aggregate or ORDER BY has no row before its
+      // end, so it shows none.
       const streamOn = fmt !== "ttl" && fmt !== "jsonld";
+      const streamKind = fmt === "graph" || fmt === "tiles" ? "table" : fmt;
       let streamed = null; // { vars, rows, total, dirty }
+      let streamView = null; // the table or cards the rows go into
       // When the first row reached the page, ms after Run (0: none yet). The
       // running line and the result line say it.
       let firstAt = 0;
       const firstRowText = () => (firstAt < 1000 ? `${Math.round(firstAt)} ms` : `${(firstAt / 1000).toFixed(1)} s`);
-      // Rows are painted when they arrive, at most every 100 ms (a long
-      // view is drawn again each time), and never after the run ended.
+      // Rows are painted when they arrive, at most every 100 ms, and never
+      // after the run ended.
       let running = true, paintAt = 0, paintTimer = null;
       const paintSoon = () => {
         if (paintTimer) return;
@@ -11671,17 +11991,22 @@ self.onmessage = async (ev) => {
         return stopped
           ? `Stopped: the first ${rowsWord(n)} the query found` +
             (total > n ? ` (it had found ${total.toLocaleString()})` : "") + ". Run again for the whole result."
-          : `The first ${rowsWord(n)} while the query runs${found}. The result replaces them when it ends.`;
+          : `The first ${rowsWord(n)} while the query runs${found}.`;
       };
       // Draw the rows that arrived since the last tick; between batches only
-      // the count moves.
+      // the count moves. The first batch draws the view, the others are added
+      // to it (a Map or Timeline is drawn again).
       const paintStreamed = (stopped) => {
         if (!streamed || !streamed.rows.length) return;
         if (streamed.dirty || stopped) {
           streamed.dirty = false;
-          renderResult({ kind: "select", vars: streamed.vars, rows: streamed.rows },
-            fmt === "graph" || fmt === "tiles" ? "table" : fmt);
-          $("out").insertAdjacentHTML("afterbegin", `<div class="note stream-note" role="status"></div>`);
+          if (streamViewLive(streamView, streamed.vars)) {
+            streamAppend(streamView, streamed.rows, 0);
+          } else {
+            renderResult({ kind: "select", vars: streamed.vars, rows: streamed.rows }, streamKind);
+            $("out").insertAdjacentHTML("afterbegin", `<div class="note stream-note" role="status"></div>`);
+            streamView = streamViewOf($("out"), streamKind);
+          }
         }
         const note = $("out").querySelector(".stream-note");
         if (note) {
@@ -11791,6 +12116,7 @@ self.onmessage = async (ev) => {
       const invokeRemote = () => {
         if (streamed) { $("out").replaceChildren(meter.node); meter.step("Querying…"); }
         streamed = null;
+        streamView = null;
         return remoteSparql(readTarget, q, remoteFmt, reason, union, fmt === "table" ? TABLE_PAGE : 0, streamOn ? onRows : null);
       };
       invokeRemote().catch((e) => {
@@ -11822,7 +12148,12 @@ self.onmessage = async (ev) => {
           partial: typeof res.total === "number" && res.total > (res.rows || []).length };
         tableHandleGen = out.gen || null;
         let summary;
-        try { summary = renderResult(res, fmt === "graph" ? "table" : fmt); } finally { tableHandleGen = null; }
+        try {
+          summary = renderResult(res, fmt === "graph" ? "table" : fmt, streamed && streamed.rows.length ? streamView : null);
+        } finally { tableHandleGen = null; }
+        // The streamed rows' note and the "still working" rows, when the
+        // result went into the rows already drawn.
+        $("out").querySelectorAll(".stream-note, .stream-skel, .stream-working").forEach((e) => e.remove());
         const r = res.remote || {};
         const dt = performance.now() - t0;
         updateReqLogBtn();
@@ -15412,6 +15743,9 @@ function cardCostHtml(cost) {
       if (more) {
         const wrap = more.closest(".cards");
         const hidden = $$(".rcard-hidden", wrap);
+        // Cards that arrive later (a query still running) keep this fold.
+        const st = tableStates.get(wrap.dataset.tid);
+        if (st) st.shown = (st.shown || CARDS_HEAD) + CARDS_MORE_STEP;
         hidden.slice(0, CARDS_MORE_STEP).forEach((c) => {
           c.classList.remove("rcard-hidden");
           // Force the just-revealed cards' images to load (they were lazy while
@@ -15546,7 +15880,7 @@ function cardCostHtml(cost) {
       const obs = new MutationObserver(() => {
         if (pending) return;
         pending = true;
-        setTimeout(() => { pending = false; hydrateIiif(host); hydrateModel3d(host); hydrateMol3d(host); hydrateMediaMeta(host); hydratePdfViewers(host); hydratePagePreviews(host); }, 60);
+        setTimeout(() => { pending = false; hydrateIiif(host); hydrateModel3d(host); hydrateMol3d(host); hydrateMediaMeta(host); hydratePdfViewers(host); hydratePagePreviews(host); hydrateBlobRefs(host); }, 60);
       });
       obs.observe(host, { childList: true, subtree: true });
       // Delegated: the ⛶ on an inline 3D cell (or a 🧊 3D button) opens the full viewer.

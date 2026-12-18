@@ -34,6 +34,8 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 - **A header flag for required features.** Header flag bit7 and a features list in the root (tag 9) name what a reader must know; a reader refuses a name it does not know, by name. Sealed values list `seal-v1`. Readers before this refuse a sealed file by the unknown flag ([compatibility](docs/compatibility.md)).
 
+- **The playground shows a file named by `fn:blobRef`.** A cell holding `off=…&len=…&type=…` reads the file with one range request when it comes into view, from the graph the query ran on, and shows it as a photo, 3D model, audio, video or PDF. bioexplora's photo and mesh examples ask for `fn:blobRef`: the first one, cold, has its rows in 2.4 s and 5.5 MB, and each photo loads as it scrolls into view.
+
 ### Changed
 
 - **`rete build`: automatic memory-bounded fallback and streaming RDF ingest.** When neither `--memory-budget-mb` nor `--in-memory` is given (on local `.nt`, `.nq`, `.ttl`, `.trig` or `.jelly` files, without `--materialize`, `--reason` or an explicit `--pyramid-algo louvain`), `rete build` estimates the peak in-RAM working set as 6× the uncompressed input bytes (counting `.gz`/`.gzip` files at 5× their on-disk size) against available memory (`MemAvailable` and cgroup v1/v2 limits, or `RETE_AVAILABLE_MEMORY_MB` in MiB). When the estimate exceeds half of available memory, it logs a notice on stderr and switches to `--memory-budget-mb` at half of available memory (at least 64 MiB); `--in-memory` forces the unbounded in-RAM build (and conflicts with `--memory-budget-mb`). Turtle, TriG and RDF/XML inputs (plain, `.gz` or stdin) now stream through the parser instead of reading the whole file into a `String` first, keeping full-file BLAKE3 input digests and RDF 1.2 / OWL diagnostics intact. See [the CLI](docs/cli.md).
@@ -41,6 +43,36 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 - **`rete build --memory-budget-mb`: tighter memory bounds across chunking, spills, `0x08` assembly and card derivation.** Output bytes are unchanged. In `extbuild`, `Chunker` interns terms in a contiguous UTF-8 byte arena with an open-addressed hash table (load factor ≤ 0.7) and 12 B/triple, 16 B/quad ID vectors instead of `String` tuples; `RunSpiller` reserves exact `run_len` capacity after subtracting active schema/label tee and tiler batch budgets; tile compression batches and their Rayon worker pool scale down with the budget; `merge_runs` caps k-way fan-in at 256 runs via multi-pass spilled reduction; and sequential spill files compute BLAKE3 digests incrementally on write for resume checkpoints. In `0x08` assembly (now wired to `extbuild`'s memory budget), `0x05` text-index token tables stream front-coded entries in 64 KiB slices straight into `TEXT_LEAVES` / `TEXT2_LEAVES` (`O(1)` token memory instead of materializing `Vec<TokenEnt>`), derived-IRI detection sub-batches object dictionary chunks (at most 512 chunks, scaled by budget) and routes `--permutations 3` (`PSO`-absent) hole checks through predicate-sliced `POS` windows, and graph-last quad orders and class clustering clamp sort runs and spill payloads to disk under the budget. In card derivation and starter-query cost measurement, `ClassMap` spills to a 64 KiB-paged temporary file with clock eviction once `len * width` exceeds `(budget / 3).max(16 MiB)` (or `RETE_CARD_CLASSMAP_MAX_BYTES`) and caps tracked class links at 1,048,576, lazy `0x05` index opens share `tile_ranges` behind an `Arc`, and every starter query caps its lazy dictionary and tile caches to the budget on all platforms (accounting for resident `0x05` spill directories).
 
 - **`--blobs` and sealing store a base64 literal only when it reads back byte for byte.** The check now compares the re-encoded text, so a literal with stray bits in its last character (`QR==`, which decodes to the same byte as `QQ==`) stays inline instead of coming back as `QQ==`.
+
+- **The playground adds streamed rows instead of drawing the table again.**
+  While a remote `SELECT` runs, its first rows draw a Table or Cards once and
+  the rows found after them are added at the end; when the query ends, the
+  result goes into the same rows. Before, every batch (up to ten a second)
+  drew a new table, so scrolling, the page you were on, an open column menu
+  and the photos already shown were lost each time. The live table of a
+  federated run does the same. A Map or Timeline is still drawn again.
+
+- **The playground decodes JPEG XL 2.4–5× faster in Chrome and Firefox.** Its
+  fallback decoder is now our own build of jxl-oxide 0.12.6
+  (`docs/vendor/rete-jxl-rgba-0.1.0/`, built from `web/jxl-rgba` by
+  `scripts/build_jxl_rgba.sh`), which returns the pixels instead of a PNG for the
+  browser to decode again. A 15-megapixel photo takes 0.7 s in Chromium (was
+  3.6 s) and 3.6 s in Firefox (was 11.6 s). A picture with an ICC profile is
+  converted to sRGB in the decoder. The build is reproducible, and CI rebuilds
+  the decoder and compares it byte for byte. Licences of the 28 crates inside
+  it are in the folder's `THIRD-PARTY-LICENSES.txt`. See
+  [Media companions](docs/media-companions.md).
+
+- **The playground's bioexplora reads `bioexplora-2026-12-04-blobs.rete`.** The same graph, built with `--blobs`, so its 10,546 photos and 92 meshes are stored raw and a query reads each one once. The first photo example, cold, takes 10 s and 43 MB instead of 42 s and 288 MB.
+
+### Fixed
+
+- **A result cell holding a literal of megabytes no longer stops the table.**
+  The playground read each term with one regex that stepped through it a
+  character at a time, which overflowed the stack on a large `base64Binary`
+  value (`SELECT *` on bioexplora's photos and 3D scans): the page said it
+  had reached the browser's limit and showed no rows. It now finds the end of
+  the literal and checks its quotes in one pass.
 
 ## [0.8.1] - 2026-12-11
 

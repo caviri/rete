@@ -1,0 +1,13 @@
+rete-jxl-rgba 0.1.0: the playground's JPEG XL decoder, built by
+scripts/build_jxl_rgba.sh from web/jxl-rgba (Apache-2.0, like rete) and the crates in
+web/jxl-rgba/Cargo.lock, chief among them jxl-oxide 0.12.6 by Wonwoo Choi
+(https://github.com/tirr-c/jxl-oxide, MIT OR Apache-2.0) with its moxcms colour
+management. THIRD-PARTY-LICENSES.txt lists every crate compiled in, with its
+licence texts.
+
+rustc        rustc 1.92.0 (ded5c06cf 2025-12-08)
+wasm-bindgen 0.2.122
+RUSTFLAGS    -C target-feature=+simd128
+
+sha256  rete_jxl_rgba.js       7a2f8e402bf10e6bbf3fcca87ded06f005b5c411dbf3f695f97d82983fe674a4
+sha256  rete_jxl_rgba_bg.wasm  faf932c197635f50177ec2981ea8c816617a49f3cfa08bd14e477ba1d388ce45

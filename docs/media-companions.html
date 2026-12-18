@@ -646,6 +646,7 @@ column from rendering.</p>
 <table><thead><tr><th>value looks like</th><th>detector</th><th>renders as</th></tr></thead><tbody>
 <tr><td>Wikimedia Commons <code>Special:FilePath/…</code>, a <code>coeli</code> portraitMedia/IIIF-Image path, or <code>.jpg .jpeg .png .gif .svg .webp .avif .jxl</code></td><td><code>looksImageUrl</code> → <code>imageCell</code></td><td>clickable thumbnail (Commons gets <code>?width=200</code>)</td></tr>
 <tr><td>a literal <code>data:image/…;base64,…</code> (PNG, JPEG, GIF, WebP, AVIF or JPEG XL), e.g. <code>CONCAT("data:image/webp;base64,", STR(?d))</code> over an <code>xsd:base64Binary</code> value</td><td><code>looksDataImage</code> → <code>imageCell</code></td><td>the picture itself, with no second request</td></tr>
+<tr><td>a literal <code>off=…&amp;len=…&amp;type=…</code>, what <code>fn:blobRef(?d)</code> answers for a file stored in the <code>.rete</code> (<code>rete build --blobs</code>)</td><td><code>looksBlobRef</code> → <code>blobRefCell</code></td><td>a box with the file's type and size. When it comes into view, one range request reads exactly the file's bytes from the graph the query ran on, and the cell becomes the one for its type: photo, 3D model, audio, video or PDF</td></tr>
 <tr><td><code>…/manifest(.json)</code> or <code>…/iiif/…</code></td><td><code>looksIiifUrl</code> → <code>iiifCell</code></td><td>placeholder, then async-fetch the manifest and swap in a paged thumbnail; click → lightbox (enlarged page + paging + manifest metadata). Supports IIIF Presentation v2 and v3</td></tr>
 <tr><td><code>.glb .gltf .ply .splat .ksplat</code></td><td><code>looksMeshUrl</code> → <code>mesh3dCell</code></td><td>inline <code>&lt;model-viewer&gt;</code> (drag-rotate, auto-spin, ⛶ lightbox with lighting/exposure/shadow controls and a real-world scale bar). The web component lazy-loads from the jsDelivr CDN on first appearance; each viewer lazy-loads its own mesh (<code>loading="lazy"</code>) so a 60-row table doesn't fetch 60 meshes at once</td></tr>
 <tr><td>INSCRIBE (<code>inscribercproject.com</code>), PAITO (<code>paitoproject.it</code>), `sketchfab.com/(3d-models</td><td>models)/…<code>, </code>.nxz<code>(Nexus), or</code>/3dhop`</td><td><code>looks3dViewerUrl</code> → <code>viewer3dCell</code></td></tr>
@@ -660,14 +661,17 @@ column from rendering.</p>
 <li><strong>JPEG XL</strong> goes to the browser like any picture. Safari decodes it; Chrome and
 Firefox do not. When the browser fails on one, the page loads
 <a href="https://github.com/tirr-c/jxl-oxide">jxl-oxide</a> 0.12.6 (Rust compiled to
-wasm, 1.7 MB, MIT OR Apache-2.0), once per page. It ships with the
-playground, unmodified, in <code>docs/vendor/jxl-oxide-wasm-0.12.6/</code>, and the page
-refuses it unless both files' SHA-256 match the npm release. It decodes in a worker,
-then shows a WebP copy of at most 2048 px on the long side. A 15-megapixel
-museum photo (2.7 MB) takes about 6 s in Chromium and 18 s in Firefox; most
-of it is the PNG that jxl-oxide hands back, a 1-megapixel picture well under
-a second. The cell says "decoding JPEG XL…" meanwhile. The caption keeps the real size and adds
-<code>jxl-oxide</code>. Pages with no JPEG XL never load the decoder.</li>
+wasm, 1.8 MB, MIT OR Apache-2.0), once per page. The build is our own,
+<code>web/jxl-rgba</code> (<code>scripts/build_jxl_rgba.sh</code>): jxl-oxide's npm release hands
+back only a PNG, while ours gives the pixels, converted to sRGB (an ICC
+profile too, with jxl-oxide's moxcms). It ships with the playground in
+<code>docs/vendor/rete-jxl-rgba-0.1.0/</code>, with the licence of every crate in it,
+and the page refuses it unless both files' SHA-256 match <code>SOURCE.txt</code>. It
+decodes in a worker, then shows a WebP copy of at most 2048 px on the long
+side. A 15-megapixel museum photo (2.7 MB) takes about 0.7 s in Chromium and
+3.6 s in Firefox (the npm build, by way of its PNG: 3.6 s and 11.6 s). The
+cell says "decoding JPEG XL…" meanwhile. The caption keeps the real size and
+adds <code>jxl-oxide</code>. Pages with no JPEG XL never load the decoder.</li>
 <li>Each media cell gets a <strong>caption</strong> (<code>hydrateMediaMeta</code>): <code>format · dimensions/duration/real-size · file size</code>. The file size comes from a
 best-effort <code>HEAD</code> request; dimensions/duration/3D real-size come from the
 loaded element (<code>updateScaleBar</code> drives the lightbox scale bar from the live
@@ -743,6 +747,9 @@ attribute. A query reads only the files of the rows it returns, so keep
 full-text index (<code>--text-index-exclude</code>): the tokenizer would cut every file
 into thousands of junk words. WikiArt (<code>wa:imageData</code>) and bioexplora
 (<code>prop:imageData</code>, <code>prop:meshData</code>) are built this way.</p>
+<p>Built with <code>--blobs</code>, those files are stored raw (<a href="stored-files.html">Files in a .rete</a>), and a query can
+ask for <code>fn:blobRef(?bytes)</code> instead of the bytes: the answer carries a few bytes per row, and the
+playground reads each file by range when its cell comes into view. bioexplora's examples do this.</p>
 <p><code>data/scripts/standalone/bioexplora_to_nt.py</code> and <code>data/scripts/standalone/smithsonian3d_to_nt.py</code> are the worked
 examples (specimens → <code>prop:image</code> + <code>geo:asWKT</code>, the photo inside the file;
 3D models → <code>prop:mesh</code> + <code>prop:spinVideo</code>/<code>prop:spinGif</code>). Those dataset pipelines, and the <code>Dockerfile.gltf</code> /

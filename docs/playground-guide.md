@@ -178,9 +178,11 @@ the output you chose (Graph and Tiles show them as a table): the first at
 once, then each new one within a tenth of a second, up to the 500 rows a
 table holds (2,000 in the other outputs), with how many rows it has found so
 far and how long the first row took. Under a table, a few empty rows with
-spinners say it is still working. The result replaces them when the query
-ends. **Cancel** stops the query and keeps those rows, marked as a part of the
-result. A query with `ORDER BY` or an aggregate has no row before its end, so
+spinners say it is still working. A Table or Cards only adds rows at the end,
+and the result goes into the same rows when the query ends, so you can scroll,
+turn a page or open a photo while it runs. A Map or Timeline is drawn again as
+rows arrive, and the result replaces them. **Cancel** stops the query and
+keeps those rows, marked as a part of the result. A query with `ORDER BY` or an aggregate has no row before its end, so
 it shows only the file meter. Cypher runs the same way.
 
 A table shows its rows in pages: **«** **‹** *Rows 1–100 of N* **›** **»** and

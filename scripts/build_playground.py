@@ -643,7 +643,7 @@ def main() -> None:
     print(f"  datasets: {sizes}")
     print(f"  output: {OUT.stat().st_size} bytes")
 
-    # The JPEG XL fallback (jxl-oxide, vendored unmodified in docs/vendor/) must
+    # The JPEG XL fallback (jxl-oxide, built by build_jxl_rgba.sh into docs/vendor/) must
     # sit beside the page, and be exactly the files the page will accept: the
     # page refuses them at run time unless their SHA-256 matches JXL_OXIDE in
     # app.js, so a mismatch here would only show up as broken pictures.
@@ -652,7 +652,7 @@ def main() -> None:
     if not jxl:
         die("app.js: JXL_OXIDE block not found")
     jdir = OUT.parent / jxl.group(2)
-    for name, want in (("jxl_oxide_wasm.js", jxl.group(3)), ("jxl_oxide_wasm_bg.wasm", jxl.group(4))):
+    for name, want in (("rete_jxl_rgba.js", jxl.group(3)), ("rete_jxl_rgba_bg.wasm", jxl.group(4))):
         f = jdir / name
         if not f.exists():
             die(f"{f} missing: the playground's JPEG XL fallback ships it (see SOURCE.txt there)")

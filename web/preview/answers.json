@@ -5622,7 +5622,7 @@
    "index": 0,
    "view": "table",
    "ok": true,
-   "qmeta": "6 row(s) | 3 range req · 1.5 MB of 7.68 GB fetched · 3.6 MB cached this session · 2741 ms",
+   "qmeta": "6 row(s) | 2 range req · 1.0 MB of 7.85 GB fetched · 3.1 MB cached this session · 1755 ms",
    "count": 6,
    "unit": "row",
    "columns": [
@@ -5699,7 +5699,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 2786
+   "elapsedMs": 1880
   },
   "bioexplora:1": {
    "id": "bioexplora:1",
@@ -5707,7 +5707,7 @@
    "index": 1,
    "view": "table",
    "ok": true,
-   "qmeta": "12 row(s) | 14 range req · 242.5 MB of 7.68 GB fetched · 275.6 MB cached this session · first row 38.0 s · 38851 ms",
+   "qmeta": "12 row(s) | 5 range req · 2.5 MB of 7.85 GB fetched · 5.6 MB cached this session · first row 962 ms · 995 ms",
    "count": 12,
    "unit": "row",
    "columns": [
@@ -5735,8 +5735,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 1.9 MB",
+      "media": false
      }
     ],
     [
@@ -5749,8 +5749,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 1.2 MB",
+      "media": false
      }
     ],
     [
@@ -5763,8 +5763,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 1.3 MB",
+      "media": false
      }
     ],
     [
@@ -5777,8 +5777,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 3.2 MB",
+      "media": false
      }
     ],
     [
@@ -5791,8 +5791,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 3.8 MB",
+      "media": false
      }
     ],
     [
@@ -5805,8 +5805,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 2.9 MB",
+      "media": false
      }
     ],
     [
@@ -5819,8 +5819,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 3.3 MB",
+      "media": false
      }
     ],
     [
@@ -5833,14 +5833,14 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 3.2 MB",
+      "media": false
      }
     ]
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 38872
+   "elapsedMs": 1057
   },
   "bioexplora:10": {
    "id": "bioexplora:10",
@@ -5848,7 +5848,7 @@
    "index": 10,
    "view": "table",
    "ok": true,
-   "qmeta": "12 row(s) | 2 range req · 51.5 MB of 7.68 GB fetched · 765.1 MB cached this session · first row 893 ms · 7623 ms",
+   "qmeta": "12 row(s) | 0 range req · 0 B of 7.85 GB fetched — 0 new bytes, all served from this session's cache (12.1 MB) · first row 5 ms · 6 ms",
    "count": 12,
    "unit": "row",
    "columns": [
@@ -5864,88 +5864,88 @@
    "rows": [
     [
      {
-      "text": "Serinus serinus, skull",
+      "text": "Genetta genetta, skull",
       "media": false
      },
      {
-      "text": "⛶GLB · 1.1 MBOpen 3D ↗",
-      "media": true
+      "text": "GLB · 512 KB",
+      "media": false
      }
     ],
     [
      {
-      "text": "Morus bassanus, skull",
+      "text": "Genetta genetta, mandible",
       "media": false
      },
      {
-      "text": "⛶GLB · 1.5 MBOpen 3D ↗",
-      "media": true
+      "text": "GLB · 312 KB",
+      "media": false
      }
     ],
     [
      {
-      "text": "Dolichotis patagonum, mandible",
+      "text": "Meles meles, skull",
       "media": false
      },
      {
-      "text": "⛶GLB · 702 KBOpen 3D ↗",
-      "media": true
+      "text": "GLB · 748 KB",
+      "media": false
      }
     ],
     [
      {
-      "text": "Equus_burchellii_chapmani_2011-1365_crani",
+      "text": "Meles meles, mandible",
       "media": false
      },
      {
-      "text": "⛶GLB · 2.1 MBOpen 3D ↗",
-      "media": true
+      "text": "GLB · 677 KB",
+      "media": false
      }
     ],
     [
      {
-      "text": "Atelerix algirus, skull",
+      "text": "Vulpes vulpes, skull",
       "media": false
      },
      {
-      "text": "⛶GLB · 977 KBOpen 3D ↗",
-      "media": true
+      "text": "GLB · 1016 KB",
+      "media": false
      }
     ],
     [
      {
-      "text": "Morus bassanus, pelvis",
+      "text": "Vulpes vulpes, mandible",
       "media": false
      },
      {
-      "text": "⛶GLB · 1.0 MBOpen 3D ↗",
-      "media": true
+      "text": "GLB · 523 KB",
+      "media": false
      }
     ],
     [
      {
-      "text": "Myocastor coypus, skull",
+      "text": "Zalophus californianus, mandible",
       "media": false
      },
      {
-      "text": "⛶GLB · 718 KBOpen 3D ↗",
-      "media": true
+      "text": "GLB · 862 KB",
+      "media": false
      }
     ],
     [
      {
-      "text": "Crocuta crocuta, mandible",
+      "text": "Zalophus californianus, skull",
       "media": false
      },
      {
-      "text": "⛶GLB · 2.2 MBOpen 3D ↗",
-      "media": true
+      "text": "GLB · 1.4 MB",
+      "media": false
      }
     ]
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 7651
+   "elapsedMs": 49
   },
   "bioexplora:11": {
    "id": "bioexplora:11",
@@ -5953,7 +5953,7 @@
    "index": 11,
    "view": "table",
    "ok": true,
-   "qmeta": "40 row(s) | 0 range req · 0 B of 7.68 GB fetched — 0 new bytes, all served from this session's cache (765.1 MB) · first row 2 ms · 6 ms",
+   "qmeta": "40 row(s) | 0 range req · 0 B of 7.85 GB fetched — 0 new bytes, all served from this session's cache (12.1 MB) · first row 16 ms · 24 ms",
    "count": 40,
    "unit": "row",
    "columns": [
@@ -6158,7 +6158,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 259
+   "elapsedMs": 146
   },
   "bioexplora:12": {
    "id": "bioexplora:12",
@@ -6166,7 +6166,7 @@
    "index": 12,
    "view": "table",
    "ok": true,
-   "qmeta": "40 row(s) | 1 range req · 1.0 MB of 7.68 GB fetched · 766.1 MB cached this session · first row 238 ms · 241 ms",
+   "qmeta": "40 row(s) | 1 range req · 512.0 KB of 7.85 GB fetched · 12.6 MB cached this session · first row 192 ms · 198 ms",
    "count": 40,
    "unit": "row",
    "columns": [
@@ -6299,7 +6299,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 274
+   "elapsedMs": 241
   },
   "bioexplora:13": {
    "id": "bioexplora:13",
@@ -6307,14 +6307,14 @@
    "index": 13,
    "view": "map",
    "ok": true,
-   "qmeta": "20 mapped feature(s) | 34 range req · 9.5 MB of 44.3 MB fetched (incl. opening the file) · 9.1 MB cached this session · 8679 ms · SERVICE files: 30 range req · 13.9 MB",
+   "qmeta": "20 mapped feature(s) | 0 range req · 0 B of 7.85 GB fetched — 0 new bytes, all served from this session's cache (12.6 MB) · SERVICE files: 31 range req · 13.9 MB · first row 3.2 s · 3179 ms",
    "count": null,
    "unit": "",
    "columns": [],
    "rows": [],
    "banner": "",
    "error": "",
-   "elapsedMs": 8712,
+   "elapsedMs": 3207,
    "shot": "web/preview/shots/bioexplora-13.png"
   },
   "bioexplora:2": {
@@ -6323,7 +6323,7 @@
    "index": 2,
    "view": "table",
    "ok": true,
-   "qmeta": "12 row(s) | 22 range req · 90.5 MB of 7.68 GB fetched · 366.1 MB cached this session · first row 4.2 s · 16586 ms",
+   "qmeta": "12 row(s) | 9 range req · 4.5 MB of 7.85 GB fetched · 10.1 MB cached this session · first row 2.5 s · 2685 ms",
    "count": 12,
    "unit": "row",
    "columns": [
@@ -6351,8 +6351,8 @@
       "media": false
      },
      {
-      "text": "JPEG · 1417×945 · 232 KBOpen image ↗",
-      "media": true
+      "text": "JPEG · 232 KB",
+      "media": false
      },
      {
       "text": "Open audio ↗",
@@ -6369,8 +6369,8 @@
       "media": false
      },
      {
-      "text": "JPEG · 945×1417 · 240 KBOpen image ↗",
-      "media": true
+      "text": "JPEG · 240 KB",
+      "media": false
      },
      {
       "text": "Open audio ↗",
@@ -6387,8 +6387,8 @@
       "media": false
      },
      {
-      "text": "JPEG · 945×1417 · 240 KBOpen image ↗",
-      "media": true
+      "text": "JPEG · 240 KB",
+      "media": false
      },
      {
       "text": "Open audio ↗",
@@ -6405,8 +6405,8 @@
       "media": false
      },
      {
-      "text": "JPEG · 945×1417 · 202 KBOpen image ↗",
-      "media": true
+      "text": "JPEG · 202 KB",
+      "media": false
      },
      {
       "text": "Open audio ↗",
@@ -6423,8 +6423,8 @@
       "media": false
      },
      {
-      "text": "JPEG · 483×646 · 244 KBOpen image ↗",
-      "media": true
+      "text": "JPEG · 244 KB",
+      "media": false
      },
      {
       "text": "Open audio ↗",
@@ -6441,8 +6441,8 @@
       "media": false
      },
      {
-      "text": "JPEG · 2048×3072 · 2.7 MBOpen image ↗",
-      "media": true
+      "text": "JPEG · 2.7 MB",
+      "media": false
      },
      {
       "text": "Open audio ↗",
@@ -6459,8 +6459,8 @@
       "media": false
      },
      {
-      "text": "JPEG · 945×1417 · 304 KBOpen image ↗",
-      "media": true
+      "text": "JPEG · 304 KB",
+      "media": false
      },
      {
       "text": "Open audio ↗",
@@ -6477,8 +6477,8 @@
       "media": false
      },
      {
-      "text": "JPEG · 945×1417 · 271 KBOpen image ↗",
-      "media": true
+      "text": "JPEG · 271 KB",
+      "media": false
      },
      {
       "text": "Open audio ↗",
@@ -6492,7 +6492,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 16627
+   "elapsedMs": 2760
   },
   "bioexplora:3": {
    "id": "bioexplora:3",
@@ -6500,7 +6500,7 @@
    "index": 3,
    "view": "table",
    "ok": true,
-   "qmeta": "40 row(s) | 5 range req · 3.0 MB of 7.68 GB fetched · 369.1 MB cached this session · 1263 ms",
+   "qmeta": "40 row(s) | 2 range req · 1.0 MB of 7.85 GB fetched · 11.1 MB cached this session · 773 ms",
    "count": 40,
    "unit": "row",
    "columns": [
@@ -6633,7 +6633,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 1305
+   "elapsedMs": 857
   },
   "bioexplora:4": {
    "id": "bioexplora:4",
@@ -6641,7 +6641,7 @@
    "index": 4,
    "view": "table",
    "ok": true,
-   "qmeta": "40 row(s) | 0 range req · 0 B of 7.68 GB fetched — 0 new bytes, all served from this session's cache (369.1 MB) · 11 ms",
+   "qmeta": "40 row(s) | 0 range req · 0 B of 7.85 GB fetched — 0 new bytes, all served from this session's cache (11.1 MB) · 24 ms",
    "count": 40,
    "unit": "row",
    "columns": [
@@ -6738,7 +6738,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 31
+   "elapsedMs": 64
   },
   "bioexplora:5": {
    "id": "bioexplora:5",
@@ -6746,7 +6746,7 @@
    "index": 5,
    "view": "table",
    "ok": true,
-   "qmeta": "20 row(s) | 1 range req · 8.0 MB of 7.68 GB fetched · 377.1 MB cached this session · 1535 ms",
+   "qmeta": "20 row(s) | 0 range req · 0 B of 7.85 GB fetched — 0 new bytes, all served from this session's cache (11.1 MB) · 147 ms",
    "count": 20,
    "unit": "row",
    "columns": [
@@ -6843,7 +6843,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 1550
+   "elapsedMs": 181
   },
   "bioexplora:6": {
    "id": "bioexplora:6",
@@ -6851,7 +6851,7 @@
    "index": 6,
    "view": "table",
    "ok": true,
-   "qmeta": "20 row(s) | 17 range req · 331.0 MB of 7.68 GB fetched · 708.1 MB cached this session · first row 7.9 s · 50247 ms",
+   "qmeta": "20 row(s) | 0 range req · 0 B of 7.85 GB fetched — 0 new bytes, all served from this session's cache (11.1 MB) · first row 5.1 s · 5109 ms",
    "count": 20,
    "unit": "row",
    "columns": [
@@ -6887,8 +6887,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 3.9 MB",
+      "media": false
      }
     ],
     [
@@ -6905,8 +6905,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 3.2 MB",
+      "media": false
      }
     ],
     [
@@ -6923,8 +6923,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 3.3 MB",
+      "media": false
      }
     ],
     [
@@ -6941,8 +6941,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 1.9 MB",
+      "media": false
      }
     ],
     [
@@ -6959,8 +6959,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 237 KB",
+      "media": false
      }
     ],
     [
@@ -6977,8 +6977,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 1.1 MB",
+      "media": false
      }
     ],
     [
@@ -6995,8 +6995,8 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 464 KB",
+      "media": false
      }
     ],
     [
@@ -7013,14 +7013,14 @@
       "media": false
      },
      {
-      "text": "Open image ↗",
-      "media": true
+      "text": "JPEG · 3.7 MB",
+      "media": false
      }
     ]
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 50267
+   "elapsedMs": 5159
   },
   "bioexplora:7": {
    "id": "bioexplora:7",
@@ -7028,14 +7028,14 @@
    "index": 7,
    "view": "map",
    "ok": true,
-   "qmeta": "3000 mapped feature(s) | 5 range req · 2.5 MB of 7.68 GB fetched · 710.6 MB cached this session · first row 179 ms · 1060 ms",
+   "qmeta": "3000 mapped feature(s) | 0 range req · 0 B of 7.85 GB fetched — 0 new bytes, all served from this session's cache (11.1 MB) · first row 8 ms · 58 ms",
    "count": null,
    "unit": "",
    "columns": [],
    "rows": [],
    "banner": "",
    "error": "",
-   "elapsedMs": 1089,
+   "elapsedMs": 107,
    "shot": "web/preview/shots/bioexplora-7.png"
   },
   "bioexplora:8": {
@@ -7044,7 +7044,7 @@
    "index": 8,
    "view": "map",
    "ok": true,
-   "qmeta": "20 mapped feature(s) · cross-source join · 4 sub-queries · 4.3 MB ranged · 11 req · 3088 ms",
+   "qmeta": "20 mapped feature(s) · cross-source join · 4 sub-queries · 1.8 MB ranged · 6 req · 1470 ms",
    "count": 5,
    "unit": "row",
    "columns": [],
@@ -7059,7 +7059,7 @@
       "media": false
      },
      {
-      "text": "step 1 · 100 row(s) · 2.5 MB · 5 req",
+      "text": "step 1 · 100 row(s) · 0 B · 0 req",
       "media": false
      }
     ],
@@ -7073,7 +7073,7 @@
       "media": false
      },
      {
-      "text": "step 1 · 100 row(s) · 2.5 MB · 5 req",
+      "text": "step 1 · 100 row(s) · 0 B · 0 req",
       "media": false
      }
     ],
@@ -7122,7 +7122,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 3159,
+   "elapsedMs": 1539,
    "shot": "web/preview/shots/bioexplora-8.png"
   },
   "bioexplora:9": {
@@ -7131,7 +7131,7 @@
    "index": 9,
    "view": "table",
    "ok": true,
-   "qmeta": "40 row(s) | 0 range req · 0 B of 7.68 GB fetched — 0 new bytes, all served from this session's cache (713.6 MB) · first row 5 ms · 8 ms",
+   "qmeta": "40 row(s) | 0 range req · 0 B of 7.85 GB fetched — 0 new bytes, all served from this session's cache (12.1 MB) · first row 3 ms · 13 ms",
    "count": 40,
    "unit": "row",
    "columns": [
@@ -7264,7 +7264,7 @@
    ],
    "banner": "",
    "error": "",
-   "elapsedMs": 33
+   "elapsedMs": 62
   },
   "biosyslit:0": {
    "id": "biosyslit:0",

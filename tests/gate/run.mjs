@@ -248,6 +248,19 @@ function g0() {
       String(e.stderr || e.stdout || e).slice(-200));
   }
   try {
+    const out = execSync(`node ${ROOT}/tests/gate/checks/test_parse_term.mjs`, { encoding: "utf8" });
+    const verdict = lastJson(out);
+    record(
+      "G0",
+      "result cells read N-Triples terms the same way, and a literal of megabytes without a stack overflow",
+      verdict && verdict.verdict === "PASS",
+      verdict && verdict.verdict === "PASS" ? `${verdict.cases} cases` : out.slice(-200),
+    );
+  } catch (e) {
+    record("G0", "result cells read N-Triples terms the same way, and a literal of megabytes without a stack overflow", false,
+      String(e.stderr || e.stdout || e).slice(-200));
+  }
+  try {
     const out = execSync(`node ${ROOT}/tests/gate/checks/test_url_normalize.mjs`, {
       encoding: "utf8",
     });
@@ -509,13 +522,14 @@ async function g1(port) {
 const G2 = [
   ["check_rich_media_cells", "rich media renderers + desktop card carousel", 120000, false],
   ["check_embedded_media", "a photo and a GLB stored in the file (base64 → data: URI) render from one blob: URL each, with no data: URI left in the DOM", 120000, false],
+  ["check_blob_cells", "a cell holding fn:blobRef reads its stored file by one exact range request when it comes into view (photo, GLB; table and cards), rows out of view read nothing, a file read once is not read again", 120000, false],
   ["check_jxl_cells", "JPEG XL cells: the browser's decoder, else jxl-oxide fetched on first need and SHA-256 checked; a tampered decoder is refused", 120000, false],
   ["check_version_picker", "production + automatic PR preview selector", 90000, false],
   ["check_diag", "embedded + error diagnostics block", 90000, false],
   ["check_worldcup", "desktop lazy DEFAULT (async) · worldcup ex=0 · live R2", 120000, true],
   ["check_lazy_async", "desktop lazy async-forced · mtg GROUP BY · live R2", 240000, true],
   ["check_sync_read", "desktop lazy SYNC-forced · worldcup squad · live R2", 120000, true],
-  ["check_stream_rows", "streamed rows: a slow remote SELECT shows its first rows while it runs (async + sync reader, Table + Cards), the result replaces them, Cancel keeps them, ORDER BY shows none", 300000, false],
+  ["check_stream_rows", "streamed rows: a slow remote SELECT shows its first rows while it runs (async + sync reader, Table + Cards), later rows are added to the same table or cards and the result goes into them, Cancel keeps them, ORDER BY shows none", 300000, false],
   ["check_ios_default", "iPhone UA → auto sync routing + query runs", 120000, true],
   ["check_settings_mobile", "phone-viewport Settings (no overflow, storage, session)", 120000, false],
   ["check_copy", "clipboard: parse-error Copy-log + share button", 90000, false],
