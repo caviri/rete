@@ -11,6 +11,9 @@ quality() {
   python3 scripts/sync_versions.py --check
   # The release-creation logic both release workflows share, against a fake gh.
   python3 -m unittest scripts/tests/test_github_release.py
+  # The R2 catalog contract's parsing and claim logic (no network: the probe
+  # itself runs weekly in catalog.yml and after every Pages deploy).
+  python3 -m unittest scripts/tests/test_check_dataset_catalog.py
   # getrandom 0.3 in the browser engine may serve only oxrdf's blank-node ids.
   sh scripts/check_getrandom03.sh wasm
   cargo fmt --all -- --check

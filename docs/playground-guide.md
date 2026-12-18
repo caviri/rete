@@ -8,6 +8,8 @@ online resources still need a connection.
 ## Choose a dataset {#pick-a-dataset}
 
 The picker groups datasets by theme and shows a description, licence and size.
+Each row also shows the file's format: `0x08`, `0x09` (needs a 0.9.0 reader), or
+an older `0x05`–`0x07` in amber. See [Compatibility](compatibility.md).
 Choose one whose example questions interest you. **Embedded** opens bytes
 already in the page. **Lazy** reads a remote file as queries need it. **Cache**
 downloads the whole file into IndexedDB for later local use; remove it under

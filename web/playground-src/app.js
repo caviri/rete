@@ -2848,6 +2848,22 @@ self.onmessage = function (e) {
     return "sz-xl";                 // ≥ 5 GB    — heavy
   }
 
+  // The file format: byte 4 of the .rete header (0x05 … 0x09). A catalog entry
+  // declares it as `format`, and scripts/check_dataset_catalog.py holds that to
+  // the header R2 serves; a dataset saved in this browser reads its own bytes.
+  function dsFormat(d) {
+    const v = d && d.format;
+    return Number.isInteger(v) && v > 0 && v < 256 ? v : null;
+  }
+  function formatHex(v) { return "0x" + v.toString(16).padStart(2, "0"); }
+  function formatTier(v) { return v >= 9 ? "fmt-new" : v >= 8 ? "fmt-cur" : "fmt-old"; }
+  function formatTitle(v) {
+    const hex = formatHex(v);
+    if (v >= 9) return `File format ${hex}: needs a Rete 0.9.0 reader or newer`;
+    if (v >= 8) return `File format ${hex}`;
+    return `File format ${hex}: an older generation, still read`;
+  }
+
   function renderDsSidebar() {
     const q = ($("dsSearch").value || "").trim().toLowerCase();
     const items = CATALOG.datasets.filter((d) => {
@@ -2869,9 +2885,15 @@ self.onmessage = function (e) {
       // (non-custom) dataset lives in the bucket, so lazy mode always applies there.
       const lazyBtn = isCustom(d.key) ? "" :
         `<span class="ds-side-load" role="button" tabindex="0" data-lazy="${esc(d.key)}" title="Load now in lazy mode — range-query the remote .rete (only the bytes each query touches are fetched)">📥</span>`;
+      // Always a span, empty when the format is unknown, so the size and the
+      // lazy shortcut stay in their own columns on every row.
+      const fmt = dsFormat(d);
+      const fmtChip = fmt == null ? `<span class="ds-side-fmt"></span>` :
+        `<span class="ds-side-fmt ${formatTier(fmt)}" title="${esc(formatTitle(fmt))}">${formatHex(fmt)}</span>`;
       return `<button type="button" class="ds-side-item${active ? " active" : ""}" data-ds="${esc(d.key)}">` +
         `<span class="ds-side-ico">${esc(ex.icon || "📊")}</span>` +
         `<span class="ds-side-name">${esc(dsShortLabel(d.key))}</span>` +
+        fmtChip +
         `<span class="ds-side-size ${sizeTier(size)}${remote ? " remote" : ""}" title="${remote ? "remote-only · " : ""}.rete size">${remote ? "🛰 " : ""}${esc(size)}</span>` +
         lazyBtn +
         `</button>`;
@@ -2913,7 +2935,9 @@ self.onmessage = function (e) {
     const capChips = ["SPARQL", "SHACL", "Reasoning", "Reach", "Provenance", "Geo"]
       .filter((c) => sup[c])
       .map((c) => `<span class="ds-cap on">${esc(c)}</span>`).join("");
+    const fmt = dsFormat(d);
     const tags = (custom ? `<span class="ds-tag custom">local build</span>` : "") +
+      (fmt == null ? "" : `<span class="ds-tag fmt ${formatTier(fmt)}" title="${esc(formatTitle(fmt))}">format ${formatHex(fmt)}</span>`) +
       (ex.tags || []).map((t) => `<span class="ds-tag">${esc(t)}</span>`).join("") +
       (m.license ? `<span class="ds-tag license">${esc(m.license)}</span>` : "") + capChips;
 
@@ -2964,6 +2988,7 @@ self.onmessage = function (e) {
     const metaTable = `<table class="ds-meta-table"><tbody>` +
       `<tr><td>Triples</td><td class="num">${fmtTri(m.triples)}</td></tr>` +
       `<tr><td>.rete size</td><td class="num">${esc(m.size || "—")}</td></tr>` +
+      `<tr><td>Format</td><td>${fmt == null ? "—" : esc(formatHex(fmt))}</td></tr>` +
       `<tr><td>Type</td><td>${custom ? "💾 Local · in this browser (IndexedDB)" : remoteOnly ? "🛰 Remote · lazy" : "Bundled"}${(!custom && embedded) ? " · also in bucket" : ""}</td></tr>` +
       `<tr><td>License</td><td>${esc(m.license || "—")}</td></tr>` +
       `<tr><td>Source</td><td>${m.source ? `<a href="${esc(m.source)}" target="_blank" rel="noopener">${esc(host(m.source))} ↗</a>` : "—"}</td></tr>` +
@@ -13604,6 +13629,12 @@ self.onmessage = async (ev) => {
   function mergeUserDataset(rec) {
     userBytes.set(rec.key, rec.bytes);
     const entry = { key: rec.key, label: rec.label, description: rec.description, custom: true };
+    // Its format is byte 4 of its own header, read from the stored bytes.
+    const head = rec.bytes instanceof Uint8Array ? rec.bytes
+      : rec.bytes instanceof ArrayBuffer ? new Uint8Array(rec.bytes, 0, Math.min(5, rec.bytes.byteLength)) : null;
+    if (head && head.length > 4 && head[0] === 0x52 && head[1] === 0x45 && head[2] === 0x54 && head[3] === 0x45) {
+      entry.format = head[4];
+    }
     const i = CATALOG.datasets.findIndex((d) => d.key === rec.key);
     if (i >= 0) CATALOG.datasets[i] = entry; else CATALOG.datasets.push(entry);
     CATALOG.datasetMeta = CATALOG.datasetMeta || {};

@@ -48,6 +48,9 @@ def render() -> str:
             "label": d.get("label"),
             "description": d.get("description"),
             "kind": d.get("kind") or "embedded",
+            # Header byte 4 of the published file (5..9), held to the bytes
+            # served by check_dataset_catalog.py.
+            "format": d.get("format"),
             "triples": m.get("triples"),
             "size": m.get("size"),
             "license": m.get("license"),

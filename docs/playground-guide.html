@@ -628,6 +628,8 @@ in your browser. Embedded datasets work offline; remote datasets and optional
 online resources still need a connection.</p>
 <h2 id="pick-a-dataset">Choose a dataset</h2>
 <p>The picker groups datasets by theme and shows a description, licence and size.
+Each row also shows the file's format: <code>0x08</code>, <code>0x09</code> (needs a 0.9.0 reader), or
+an older <code>0x05</code>–<code>0x07</code> in amber. See <a href="compatibility.html">Compatibility</a>.
 Choose one whose example questions interest you. <strong>Embedded</strong> opens bytes
 already in the page. <strong>Lazy</strong> reads a remote file as queries need it. <strong>Cache</strong>
 downloads the whole file into IndexedDB for later local use; remove it under

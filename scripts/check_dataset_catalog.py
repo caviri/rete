@@ -41,14 +41,20 @@ P_LABELS = 4
 P_SCHEMA = 8
 P_PYRAMID = 16
 P_QUAD = 32
+# The postings text index (SPEC.md 6.3.1): a full-text index too, written
+# instead of bit0, never beside it.
+P_POSTINGS = 64
 PRESENCE_NAMES = {
     P_TEXT: "TextIndex",
     P_LABELS: "LabelIndex",
     P_SCHEMA: "Schema",
     P_PYRAMID: "PyramidMeta",
     P_QUAD: "QuadIndex",
+    P_POSTINGS: "PostingsTextIndex",
 }
-SUPPORTED_FORMATS = (5, 6, 7, 8)
+SUPPORTED_FORMATS = (5, 6, 7, 8, 9)
+# Formats that share the 128-byte 0x06 header (SPEC.md 4.1).
+HEADER06_FORMATS = (6, 7, 8, 9)
 
 SECTION_NAMES = {
     1: "Metadata",
@@ -93,7 +99,7 @@ def parse_header06(body: bytes) -> dict | None:
     """Decode the 0x06 header from the first 128 bytes: presence bits and the
     card range (root_len at 32, card_off at 80, card_len at 84; the card
     region starts right after the root)."""
-    if len(body) < HEADER06_LEN or body[:4] != b"RETE" or body[4] not in (6, 7, 8):
+    if len(body) < HEADER06_LEN or body[:4] != b"RETE" or body[4] not in HEADER06_FORMATS:
         return None
     if struct.unpack_from("<H", body, 6)[0] != HEADER06_LEN:
         return None
@@ -161,11 +167,11 @@ def validate_probe(
         errors.append("header magic is not RETE")
     format_version = body[4] if len(body) > 4 else None
     if format_version not in SUPPORTED_FORMATS:
-        errors.append(f"expected stable format byte 5 to 8, got {format_version}")
+        errors.append(f"expected stable format byte 5 to 9, got {format_version}")
     content_hash = body[8:24].hex() if len(body) >= 24 else None
     has_text_index = False
     card = None
-    if format_version in (6, 7, 8):
+    if format_version in HEADER06_FORMATS:
         header = parse_header06(body)
         if header is None:
             errors.append("malformed 0x06 header")
@@ -179,7 +185,7 @@ def validate_probe(
             ]
             # Section lengths live in the root, past this range: presence only.
             text_index_bytes = 0
-            has_text_index = bool(header["presence"] & P_TEXT)
+            has_text_index = bool(header["presence"] & (P_TEXT | P_POSTINGS))
             card = {"offset": header["cardOffset"], "length": header["cardLength"]}
             if card["length"] and (
                 card["offset"] + card["length"] > header["cardRegionEnd"]
@@ -246,10 +252,19 @@ def catalog_targets(catalog: dict) -> list[dict]:
         # object carries a TEXT_INDEX section. Carried per target so the probe
         # can hold the declaration to the bytes actually served.
         declares = dataset.get("textIndex") is True
+        # `format` is the header byte the playground shows as a tag (0x08…);
+        # held to byte 4 of every object served, like `textIndex`.
+        fmt = dataset.get("format")
         shards = dataset.get("shards") or []
         if shards:
             targets.extend(
-                {"key": f"{key}#{index}", "dataset": key, "textIndex": declares, "url": url}
+                {
+                    "key": f"{key}#{index}",
+                    "dataset": key,
+                    "textIndex": declares,
+                    "format": fmt,
+                    "url": url,
+                }
                 for index, url in enumerate(shards, 1)
             )
             continue
@@ -258,10 +273,47 @@ def catalog_targets(catalog: dict) -> list[dict]:
                 "key": key,
                 "dataset": key,
                 "textIndex": declares,
+                "format": fmt,
                 "url": dataset.get("url") or f"{base}/{key}/{key}.rete",
             }
         )
     return targets
+
+
+def format_failures(targets: list[dict], results: list[dict]) -> list[str]:
+    """Hold every dataset's declared `format` to byte 4 of the header served.
+
+    The playground lists the format beside each dataset, from the catalog, so
+    it costs no request. A file converted (0x08 → 0x09) without its entry
+    following would show the wrong tag; this names it. Every shard of a
+    dataset must match the one declared value.
+    """
+    declared = {target["dataset"]: target.get("format") for target in targets}
+    by_key = {target["key"]: target["dataset"] for target in targets}
+    served: dict[str, set] = defaultdict(set)
+    for result in results:
+        if result["errors"]:
+            continue
+        served[by_key.get(result["key"], result["key"])].add(result["formatVersion"])
+    failures = []
+    for dataset, fmt in sorted(declared.items()):
+        seen = served.get(dataset)
+        if not seen:
+            continue
+        found = ", ".join(f"0x{v:02x}" for v in sorted(seen))
+        if not isinstance(fmt, int) or isinstance(fmt, bool):
+            failures.append(
+                f"{dataset}: the catalog declares no `format`; the published file is "
+                f"{found} — add `format: {min(seen)}`"
+            )
+        elif len(seen) > 1:
+            failures.append(f"{dataset}: its shards are in different formats ({found})")
+        elif fmt not in seen:
+            failures.append(
+                f"{dataset}: the catalog declares format 0x{fmt:02x} but the published "
+                f"file is {found} — update `format`"
+            )
+    return failures
 
 
 def text_index_failures(targets: list[dict], results: list[dict]) -> list[str]:
@@ -425,6 +477,10 @@ def main() -> int:
     claim_failures = text_index_failures(targets, results)
     for message in claim_failures:
         print(f"FAIL text-index claim — {message}")
+    # The catalog's `format` (the tag the playground shows) vs header byte 4.
+    fmt_failures = format_failures(targets, results)
+    for message in fmt_failures:
+        print(f"FAIL format claim — {message}")
 
     results.sort(key=lambda item: item["key"])
     if args.report:
@@ -441,7 +497,11 @@ def main() -> int:
         f"text-index claims: {len(claim_failures)} mismatch(es) between "
         "`textIndex:` in the catalog and the TEXT_INDEX section served"
     )
-    return 1 if (failures or claim_failures) else 0
+    print(
+        f"format claims: {len(fmt_failures)} mismatch(es) between "
+        "`format:` in the catalog and the header byte served"
+    )
+    return 1 if (failures or claim_failures or fmt_failures) else 0
 
 
 if __name__ == "__main__":
