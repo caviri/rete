@@ -121,7 +121,7 @@ pub(crate) struct EdgesArgs {
     pub(crate) simple: bool,
     /// With `--csr`: integer bit-width for neighbor `indices` (`32` or `64`;
     /// `64` emits `uint64` indices matching `uint64` `indptr` for zero-copy
-    /// Arrow / `icebug` / GraphBLAS ingestion).
+    /// Arrow / GraphBLAS ingestion).
     #[arg(
         long = "index-width",
         default_value_t = 32,

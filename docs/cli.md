@@ -475,7 +475,7 @@ the blob section (`--blobs=MIN` then applies to the values left unsealed), and b
 builds write the same bytes. A base64 value that is not canonical, or that sits inside a
 quoted triple, fails the build with the count and the first subject. The build record
 keeps the key id (`params.seal`) and a keyed digest of each input, never the key or a
-plain input hash. A Rete before 0.8.2 refuses such a file by name. Read it with `--key`
+plain input hash. A Rete before 0.9.0 refuses such a file by name. Read it with `--key`
 (below); see [Sealed values](sealed.md).
 
 `--encrypt-to RECIPIENT` (repeatable, an `age1...` key from `rete keygen --age`) and
@@ -2385,7 +2385,7 @@ when built with `rete build --csr` (or from sorted index tiles otherwise), with
 `--direction out|in`, `--simple` (deduplicated sorted rows), `--indptr <PATH>`
 (writes 64-bit `indptr` offsets to a separate file, required for `--csr --format
 npy`), and `--index-width 32|64` (`64` emits `uint64` neighbor `indices`
-matching `uint64` `indptr` for zero-copy Arrow / `icebug` / GraphBLAS
+matching `uint64` `indptr` for zero-copy Arrow / GraphBLAS
 ingestion). Works on a URL and prints the bytes and requests. See
 [The graph as integers](edges.md).
 

@@ -192,17 +192,18 @@ indexing, and aggregates stream: counting the 779,399 software records in the
 ## Status
 
 rete is pre-1.0, and both the API and the file format can still change. Files
-are written as format `0x08`; the readers still read `0x05` to `0x07`, and
-`rete convert` rewrites an older file. Until 1.0.0 a release may require you to
+are written as format `0x08`, or `0x09` with `--subject-layout shape`; the
+readers still read `0x05` to `0x07`, and `rete convert` rewrites an older file. Until 1.0.0 a release may require you to
 rebuild files you have published, so keep the RDF you built them from. See
 [compatibility](https://caviri.github.io/rete/docs/compatibility.html).
 
-New in 0.8.1: `rete build --blobs` keeps photos, audio and 3D models in a
-section of their own, so a page can read one by range without the engine
-([files in a .rete](https://caviri.github.io/rete/docs/stored-files.html); off
-by default, and older readers refuse such a file). `federate()` now runs in R,
-Java and JavaScript as well as the CLI and Python. The
-[CHANGELOG](CHANGELOG.md) has the rest.
+New in 0.9.0: format `0x09` stores subjects by shape, in columns, with fewer
+index orders, so files come out smaller (opt-in with `--subject-layout shape`;
+0.8 readers refuse such a file). Values can be sealed under one or more keys,
+and a whole file can be encrypted with age and still be read by range
+([sealed values](https://caviri.github.io/rete/docs/sealed.html),
+[encrypted files](https://caviri.github.io/rete/docs/encrypted-files.html)).
+The [CHANGELOG](CHANGELOG.md) has the rest.
 
 Known limits:
 

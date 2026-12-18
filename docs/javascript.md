@@ -375,8 +375,8 @@ measurements and the which-level-when table live on the dedicated page:
 | Dataset Card / embedded examples | ✅ | `card()` (with `signals.quoted_triples`), `examples()` |
 | RDF 1.2 Turtle/TriG in, triple terms out | ✅ | `quotedTripleSyntax` on `build()` and the N-Quads writers |
 | Stored files (blob section) | ✅ 0.8.1 | `blobs` on `build()` |
-| Sealed values | ✅ 0.8.2 | `sealKey` on `build()`, `keys` on `open()`, `openSealed()` |
-| Encrypted files (age) | ✅ 0.8.2 | `identity`, `passphrase` on `open()` |
+| Sealed values | ✅ 0.9.0 | `sealKey` on `build()`, `keys` on `open()`, `openSealed()` |
+| Encrypted files (age) | ✅ 0.9.0 | `identity`, `passphrase` on `open()` |
 | Custom headers / custom readers | ⏳ | planned |
 | Builder (card, pyramid options) | ⏳ | use `build()` or the Python/CLI builders |
 | Editing a local file (SPARQL Update) | — | the SQLite sidecar of `rete local` / Python `open_local()` needs file locking, which wasm32 does not have. Send updates to a [`rete-server`](https://github.com/caviri/rete/tree/main/clients/server#updates) or `rete serve` over HTTP instead |

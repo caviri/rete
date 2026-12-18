@@ -373,7 +373,7 @@ enum Command {
         /// only to the values sealing leaves alone). A base64 value that is not
         /// canonical (line breaks, missing padding), or sits inside a quoted triple,
         /// fails the build with the count and the first subject. Readers older
-        /// than 0.8.2 refuse a sealed file by name. Read it back with `--key FILE`.
+        /// than 0.9.0 refuse a sealed file by name. Read it back with `--key FILE`.
         #[arg(long = "seal-key", value_name = "[SLOT=]FILE")]
         seal_key: Vec<String>,
         /// Seal every literal object of the predicate IRI under the key of SLOT
