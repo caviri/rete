@@ -59,6 +59,8 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   it are in the folder's `THIRD-PARTY-LICENSES.txt`. See
   [Media companions](docs/media-companions.md).
 
+- **The playground's bioexplora reads `bioexplora-2026-12-04-blobs.rete`.** The same graph, built with `--blobs`, so its 10,546 photos and 92 meshes are stored raw and a query reads each one once. The first photo example, cold, takes 10 s and 43 MB instead of 42 s and 288 MB.
+
 ### Fixed
 
 - **A result cell holding a literal of megabytes no longer stops the table.**
