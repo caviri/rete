@@ -371,6 +371,18 @@ function g0() {
     });
     record("G0", `catalog examples declared prefixes (${checked})`, bad.length === 0, bad.slice(0, 3).join(" "));
   } catch (e) { record("G0", "catalog examples declared prefixes", false, String(e).slice(0, 120)); }
+  // Every catalog dataset declares its file format (header byte 4), which the
+  // dataset browser shows as a tag. Offline half: present and in range.
+  // Network half (the value vs the header served): check_dataset_catalog.py.
+  try {
+    const src = fs.readFileSync(`${ROOT}/web/playground-src/catalog.js`, "utf8");
+    const w = {}; new Function("window", src)(w);
+    const ds = (w.RETE_PLAYGROUND_CATALOG || {}).datasets || [];
+    const bad = ds.filter((d) => !(Number.isInteger(d.format) && d.format >= 5 && d.format <= 9))
+      .map((d) => `${d.key}: ${JSON.stringify(d.format)}`);
+    record("G0", `catalog datasets declare their format (${ds.length})`, ds.length > 0 && bad.length === 0,
+      bad.length ? `no format 5..9 on ${bad.slice(0, 3).join(", ")} — add the file's header byte` : "");
+  } catch (e) { record("G0", "catalog datasets declare their format", false, String(e).slice(0, 120)); }
   // A full-text index is OPT-IN at build time, so the catalog's prose and the
   // file's sections drift silently (CONTAINS still answers — by full scan).
   // `boe` and `memoria` advertised an index their published files never had.

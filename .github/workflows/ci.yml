@@ -101,6 +101,8 @@ jobs:
               - 'scripts/sync_versions.py'
               - 'scripts/github_release.py'
               - 'scripts/tests/test_github_release.py'
+              - 'scripts/check_dataset_catalog.py'
+              - 'scripts/tests/test_check_dataset_catalog.py'
               - 'clients/java/pom.xml'
               - 'clients/java/*/pom.xml'
               - 'clients/java/ffi/Cargo.toml'

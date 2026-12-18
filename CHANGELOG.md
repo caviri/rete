@@ -5,6 +5,18 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ## [Unreleased]
 
+### Added
+
+- Playground: each dataset in the picker shows its file format (`0x05`–`0x09`)
+  as a tag, also in its details. The catalog declares it, and the catalog
+  check fails when a published file's header says otherwise.
+
+### Fixed
+
+- The catalog check reads `0x09` headers, and counts the postings full-text
+  index (presence bit 6) as a text index. It had flagged bioexplora's index as
+  missing, which failed the step after every Pages deploy since #646.
+
 ## [0.9.0] - 2026-12-18
 
 0.9.0 brings format `0x09` and encryption. `rete build --subject-layout shape`
