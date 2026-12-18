@@ -1551,7 +1551,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rete-core"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "aes-gcm",
  "bech32",
@@ -1592,7 +1592,7 @@ dependencies = [
 
 [[package]]
 name = "rete-duckdb"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "duckdb",
  "libduckdb-sys",

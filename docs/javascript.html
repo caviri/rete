@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.8.1</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.9.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -922,8 +922,8 @@ measurements and the which-level-when table live on the dedicated page:
 <tr><td>Dataset Card / embedded examples</td><td>✅</td><td><code>card()</code> (with <code>signals.quoted_triples</code>), <code>examples()</code></td></tr>
 <tr><td>RDF 1.2 Turtle/TriG in, triple terms out</td><td>✅</td><td><code>quotedTripleSyntax</code> on <code>build()</code> and the N-Quads writers</td></tr>
 <tr><td>Stored files (blob section)</td><td>✅ 0.8.1</td><td><code>blobs</code> on <code>build()</code></td></tr>
-<tr><td>Sealed values</td><td>✅ 0.8.2</td><td><code>sealKey</code> on <code>build()</code>, <code>keys</code> on <code>open()</code>, <code>openSealed()</code></td></tr>
-<tr><td>Encrypted files (age)</td><td>✅ 0.8.2</td><td><code>identity</code>, <code>passphrase</code> on <code>open()</code></td></tr>
+<tr><td>Sealed values</td><td>✅ 0.9.0</td><td><code>sealKey</code> on <code>build()</code>, <code>keys</code> on <code>open()</code>, <code>openSealed()</code></td></tr>
+<tr><td>Encrypted files (age)</td><td>✅ 0.9.0</td><td><code>identity</code>, <code>passphrase</code> on <code>open()</code></td></tr>
 <tr><td>Custom headers / custom readers</td><td>⏳</td><td>planned</td></tr>
 <tr><td>Builder (card, pyramid options)</td><td>⏳</td><td>use <code>build()</code> or the Python/CLI builders</td></tr>
 <tr><td>Editing a local file (SPARQL Update)</td><td>—</td><td>the SQLite sidecar of <code>rete local</code> / Python <code>open_local()</code> needs file locking, which wasm32 does not have. Send updates to a <a href="https://github.com/caviri/rete/tree/main/clients/server#updates"><code>rete-server</code></a> or <code>rete serve</code> over HTTP instead</td></tr>

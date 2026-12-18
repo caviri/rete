@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.8.1</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.9.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -2660,7 +2660,7 @@ pages</strong> and optional <strong>reverse vertex pages</strong>. Each vertex p
 dense neighbor IDs.</li>
 </ul>
 </li>
-<li><strong>Out-of-core &amp; 64-bit Arrow/<code>icebug</code> streaming</strong>: <code>PagedCsr</code> and
+<li><strong>Out-of-core &amp; 64-bit Arrow streaming</strong>: <code>PagedCsr</code> and
 <code>for_each_csr_page</code> fault only the requested vertex-range pages (charged
 against <code>QueryLimits::max_fetch_bytes</code>); <code>edges::csr_u64</code> (<code>Csr64</code>),
 <code>rete edges --csr --index-width 64</code>, and Python <code>Graph.csr(..., index_width=64)</code>
