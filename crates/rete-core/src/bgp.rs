@@ -346,7 +346,14 @@ fn eval_bgp_rows_holding(
             // the whole batch: see [`Windowed`]. Passes the rows straight through
             // for a local index (every tile is already resident).
             let mut next: Vec<Row> = Vec::with_capacity(taken.len());
-            for base in windowed(index, taken.into_iter(), bgp_probe_pattern(ctx, t)) {
+            let also = star_preds(
+                &t,
+                order[k..]
+                    .iter()
+                    .filter(|&&i| i != idx && !done[i])
+                    .map(|&i| &lowered[i]),
+            );
+            for base in windowed(index, taken.into_iter(), bgp_probe_pattern(ctx, t)).also(also) {
                 next.extend(probe_rows(ctx, index, t, base));
                 if crate::guard::rows_held(next.len()) {
                     break;
@@ -1069,6 +1076,25 @@ pub(crate) struct Windowed<'a> {
     ready: std::collections::VecDeque<Row>,
     /// The next window's row cap.
     size: usize,
+    /// Predicates the same subjects are probed under after this pattern: the
+    /// shape order reads their columns along ([`star_preds`]).
+    also: Vec<u32>,
+}
+
+/// The constant predicates of those of `later` on the subject of `t`.
+fn star_preds<'t>(
+    t: &(SlotTerm, SlotTerm, SlotTerm),
+    later: impl Iterator<Item = &'t (SlotTerm, SlotTerm, SlotTerm)>,
+) -> Vec<u32> {
+    let SlotTerm::Var(v) = t.0 else {
+        return Vec::new();
+    };
+    later
+        .filter_map(|l| match (l.0, l.1) {
+            (SlotTerm::Var(x), SlotTerm::Pred(p)) if x == v => Some(p),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Fault `rows`' probe tiles a window at a time as they are consumed.
@@ -1087,13 +1113,20 @@ pub(crate) fn windowed<'a>(
         pending: std::collections::VecDeque::new(),
         ready: std::collections::VecDeque::new(),
         size: WINDOW_START_ROWS,
+        also: Vec::new(),
     }
 }
 
 impl Windowed<'_> {
+    fn also(mut self, preds: Vec<u32>) -> Self {
+        self.also = preds;
+        self
+    }
+
     /// Fill `ready` with the next window and fault its tiles.
     fn refill(&mut self, pat_of: &dyn Fn(&Row) -> Option<Pattern>) {
         let mut batch = ProbeBatch::default();
+        batch.also.clone_from(&self.also);
         'window: while self.ready.len() < self.size {
             let chunk = WINDOW_CHUNK_ROWS.min(self.size - self.ready.len());
             while self.pending.len() < chunk {
@@ -1179,7 +1212,8 @@ pub(crate) fn plan_windowed<'q>(
     let pat = bgp_probe_pattern(ctx, t);
     let mut win = windowed(index, rows, move |base| {
         pat(base).filter(|(s, _, o)| s.is_some() || o.is_some())
-    });
+    })
+    .also(star_preds(&t, plan.pats[1..].iter()));
     // A window is pulled whole before its first row comes out. Under a demand
     // bound the first one holds no more than the bound: a sparse left side
     // (a selective filter over a scan) otherwise has to yield 256 rows before
@@ -2310,8 +2344,18 @@ impl<'q> BgpSolutions<'q> {
                 // Each window of streamed rows has its probes' tiles faulted
                 // together ([`Windowed`]); one at a time, a probe join over a
                 // remote file was bound by round-trip latency.
+                let also = star_preds(
+                    &t,
+                    order
+                        .iter()
+                        .skip_while(|&&o| o != i)
+                        .skip(1)
+                        .filter(|o| !star.contains(o) && est[**o] > limits().hash_build)
+                        .map(|&o| &lowered[o]),
+                );
                 stream = Box::new(
                     windowed(index, stream, bgp_probe_pattern(ctx, t))
+                        .also(also)
                         .flat_map(move |base| probe_rows(ctx, index, t, base)),
                 );
             } else {

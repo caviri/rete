@@ -14398,6 +14398,10 @@ self.onmessage = async (ev) => {
       if (state.liveEndpoint || !hasSharePage(state.dataset)) return deep;
       const params = readHash();
       if (params.get("q")) return deep;         // an ad-hoc or edited query
+      // The same for a tab: the share page forwards to mode=sparql, so a
+      // Cypher or GQL query (cq / gq) and every other tab came back as the
+      // dataset's SPARQL view, the query gone (#637).
+      if ((params.get("mode") || "sparql") !== "sparql") return deep;
       // A generated share page forwards to a hash built from the CATALOG alone
       // (dataset + load + mode + ex — see scripts/preview/card.mjs), so it has
       // nowhere to put a view-state parameter. Handing one out here would drop

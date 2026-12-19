@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.9.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.9.1</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -640,6 +640,11 @@ from the rest of the file, as before.</li>
 dictionary codec <code>2</code>, which a reader before 0.9.0 stops on (<code>unknown codec: 2</code>).</li>
 <li><strong>Publish after the readers</strong>, as below: convert a catalog file to <code>0x09</code> only once
 every engine that reads it is on 0.9.0.</li>
+<li><strong>Check <code>0x09</code> files that 0.9.0 converted side by side.</strong> In 0.9.0, two <code>rete convert --subject-layout shape</code> runs at once into one folder shared a scratch file, and one
+could end with exit 0 and a corrupt file. <code>rete verify</code> tells; 0.9.1 gives each run
+its own. A file converted alone is fine.</li>
+<li><strong>Over HTTP, read <code>0x09</code> with 0.9.1.</strong> The 0.9.0 reader answers a join over a remote
+<code>0x09</code> file correctly but with up to twice the requests of the same graph in <code>0x08</code>.</li>
 </ul>
 <h3 id="format-0x08-generation-2-the-dictionary-order">Format <code>0x08</code> (generation 2, the dictionary order)</h3>
 <p>Every writer now writes format byte <code>0x08</code> (<a href="SPEC.html#411-format-0x08-and-compatibility">SPEC §4.11</a>):

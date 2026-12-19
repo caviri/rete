@@ -287,8 +287,9 @@ numbers.
 Press **Share**, or use an example chip's link button. Catalog examples and
 datasets have preview pages under `q/` and `d/` that open the corresponding
 playground view. Their cards show measured answers and costs; browse
-[Shareable queries](shared.html). Edited queries and views with extra settings
-use a playground deep link instead.
+[Shareable queries](shared.html). Edited queries, a Cypher or GQL query, any
+tab other than SPARQL and views with extra settings use a playground deep link
+instead.
 
 <a id="sharing-view-state"></a>
 The URL fragment records the dataset, query or example, and relevant controls.

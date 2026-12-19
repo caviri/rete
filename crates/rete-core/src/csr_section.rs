@@ -34,7 +34,6 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::ops::Range;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use crate::dictionary::LiteralObjects;
@@ -72,8 +71,6 @@ const MEM_SINK_LIMIT: u64 = 16 << 20;
 
 /// Coalescing byte budget when batch-reading `CSR_DATA` pages into a full in-RAM CSR.
 const FILL_BATCH_BYTES: u64 = 1 << 20;
-
-static NEXT_SINK_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Build-time configuration for the paged CSR section (`rete build --csr`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1019,12 +1016,8 @@ pub(crate) fn derive(
     let est_bytes = (n_nodes as u64 * 2)
         .saturating_add(n_edges.saturating_mul(if osp_perm.is_some() { 8 } else { 4 }));
     let in_memory = est_bytes <= MEM_SINK_LIMIT;
-    let sink_name = format!(
-        "csr-{}-{}.data",
-        std::process::id(),
-        NEXT_SINK_ID.fetch_add(1, Ordering::Relaxed)
-    );
-    let mut sink = Sink::new(in_memory, spill_dir, &sink_name)?;
+    let name = crate::v06::neworders::scratch_name("csr");
+    let mut sink = Sink::new(in_memory, spill_dir, &name)?;
 
     // 1. Node-map blocks at the start of CSR_DATA.
     let (node_map_len, mut max_raw) = write_node_map(&set, parts.block_codec, &mut sink)?;

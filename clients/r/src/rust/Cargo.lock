@@ -920,7 +920,7 @@ dependencies = [
 
 [[package]]
 name = "rete-core"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "aes-gcm",
  "bech32",

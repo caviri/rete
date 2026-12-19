@@ -27,6 +27,10 @@ all its assets, the container images, and the File Explorer installers.
    moved under `## [X.Y.Z] - date` (the 0.3.6 cut, #315, is a complete
    example). Run the publish gate before merging:
    `docker compose run --rm dev bash scripts/release_check.sh security`.
+   Run the [torture suite](testing.md#run-the-on-demand-torture-suite) too,
+   `bash scripts/torture.sh --mode standard`: no workflow builds it, so a
+   release is the one time something does (it had stopped compiling before
+   0.9.0 and nobody saw).
 2. **Merge it** (squash) once CI is green.
 3. **Push the tag** on the merge commit:
    `git tag vX.Y.Z <merge-sha> && git push origin vX.Y.Z`. Nothing after it

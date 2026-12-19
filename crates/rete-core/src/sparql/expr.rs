@@ -412,8 +412,14 @@ impl FExpr {
                         probe: None,
                         cell: None,
                         corr,
+                        by_row: super::correlated::Correlated::new(ctx, plan),
                     }
                 });
+                // An expression of the group reads this row: the solutions of
+                // the group evaluated alone are not the ones it has here.
+                if let Some(c) = entry.by_row.as_mut().filter(|c| c.reads(b)) {
+                    return Some(c.exists(ctx, index, plan, b));
+                }
                 if let Some(c) = entry.corr.as_ref().filter(|c| c.shares(b)) {
                     return Some(c.probe(ctx, index, b));
                 }

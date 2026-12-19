@@ -40,6 +40,10 @@ pub(crate) struct ProbeBatch {
     bytes: u64,
     /// Patterns accepted so far.
     patterns: usize,
+    /// Lookups the shape order answers (`0x09`): the subject and its predicate.
+    shapes: Vec<(u32, Option<u32>)>,
+    /// Predicates the batch's subjects are looked up under next.
+    pub(crate) also: Vec<u32>,
 }
 
 /// Default per-tile budget in (uncompressed) encoded bytes. Tiles are the
@@ -2381,6 +2385,9 @@ impl GraphIndex {
             return d.base.probe_batch_add(batch, pat);
         }
         if self.shape_handles_pattern(pat) {
+            if let Some(s) = pat.0 {
+                batch.shapes.push((s, pat.1));
+            }
             batch.patterns += 1;
             return true;
         }
@@ -2422,6 +2429,11 @@ impl GraphIndex {
     pub(crate) fn probe_batch_fault(&self, batch: ProbeBatch) {
         if let Some(d) = &self.delta {
             return d.base.probe_batch_fault(batch);
+        }
+        if let (false, Some(so)) = (batch.shapes.is_empty(), self.shapes.as_deref()) {
+            // Only warms the cache: a lookup whose data is not there reads it,
+            // and reports the error if that fails again.
+            let _ = so.prefetch(&batch.shapes, &batch.also, self.probe_window_bytes());
         }
         for (si, set) in batch.want.iter().enumerate() {
             let tiles: Vec<usize> = set.iter().copied().collect();

@@ -21,6 +21,12 @@ they refuse it by name (`unsupported .rete format 0x09; this Rete build reads
   dictionary codec `2`, which a reader before 0.9.0 stops on (`unknown codec: 2`).
 - **Publish after the readers**, as below: convert a catalog file to `0x09` only once
   every engine that reads it is on 0.9.0.
+- **Check `0x09` files that 0.9.0 converted side by side.** In 0.9.0, two `rete convert
+  --subject-layout shape` runs at once into one folder shared a scratch file, and one
+  could end with exit 0 and a corrupt file. `rete verify` tells; 0.9.1 gives each run
+  its own. A file converted alone is fine.
+- **Over HTTP, read `0x09` with 0.9.1.** The 0.9.0 reader answers a join over a remote
+  `0x09` file correctly but with up to twice the requests of the same graph in `0x08`.
 
 ### Format `0x08` (generation 2, the dictionary order)
 

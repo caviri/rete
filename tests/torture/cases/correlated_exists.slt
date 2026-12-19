@@ -1,0 +1,225 @@
+# EXISTS groups whose expressions read the outer row (#551)
+# Runs across all active StorageMatrix physical configurations + Oxigraph 0.5.
+#
+# An expression inside the group (a FILTER, a BIND, an OPTIONAL's condition, a
+# nested EXISTS) names a variable bound outside it. SPARQL puts the row's values
+# in before the group is evaluated (18.6). Up to 0.9.0 the group was evaluated
+# alone, the expression was an error in each of its rows, and NOT EXISTS kept
+# every row.
+
+dataset corr trig
+@prefix : <http://ex/> .
+
+:a :v 10 ; :g :g1 ; :item :i1 .
+:b :v 30 ; :g :g1 ; :item :i1 .
+:c :v 20 ; :g :g2 ; :item :i2 .
+:d :v 25 ; :g :g2 ; :item :i3 .
+:e :g :g2 .
+
+:r1 :contains :a , :c .
+:a :next :c .
+:c :next :b .
+
+GRAPH <http://ex/n1> {
+    :z :v 28 .
+}
+----
+
+# 1. The largest value, the usual way to ask for it
+query rowsort oxigraph max_not_exists_filter
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v .
+  FILTER NOT EXISTS { ?o :v ?w . FILTER(?w > ?v) }
+}
+----
+<http://ex/b>
+
+# 2. Every value but the largest
+query rowsort oxigraph not_max_exists_filter
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v .
+  FILTER EXISTS { ?o :v ?w . FILTER(?w > ?v) }
+}
+----
+<http://ex/a>
+<http://ex/c>
+<http://ex/d>
+
+# 3. The largest of each group: the patterns share ?g with the row
+query rowsort oxigraph max_per_group
+PREFIX : <http://ex/>
+SELECT ?x ?g WHERE {
+  ?x :v ?v ; :g ?g .
+  FILTER NOT EXISTS { ?o :g ?g ; :v ?w . FILTER(?w > ?v) }
+}
+----
+<http://ex/b> | <http://ex/g1>
+<http://ex/d> | <http://ex/g2>
+
+# 4. The largest of each item: many groups of one or two
+query rowsort oxigraph max_per_item
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v ; :item ?i .
+  FILTER NOT EXISTS { ?o :item ?i ; :v ?w . FILTER(?w > ?v) }
+}
+----
+<http://ex/b>
+<http://ex/c>
+<http://ex/d>
+
+# 5. An equality with the outer subject: what MINUS { ?r :contains ?x } answers
+query rowsort oxigraph equality_with_outer_subject
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v .
+  FILTER NOT EXISTS { ?r :contains ?e . FILTER(?e = ?x) }
+}
+----
+<http://ex/b>
+<http://ex/d>
+
+# 6. An inequality every row passes
+query rowsort oxigraph inequality_all_pass
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v .
+  FILTER EXISTS { ?o :v ?w . FILTER(?w != ?v) }
+}
+----
+<http://ex/a>
+<http://ex/b>
+<http://ex/c>
+<http://ex/d>
+
+# 7. A BIND that computes from the outer value
+query rowsort oxigraph bind_reads_outer
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v .
+  FILTER EXISTS { ?o :v ?w . BIND(?v + 10 AS ?t) FILTER(?w = ?t) }
+}
+----
+<http://ex/a>
+<http://ex/c>
+
+# 8. BOUND of an outer variable is true inside the group
+query rowsort oxigraph bound_outer_inside
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v .
+  FILTER NOT EXISTS { ?o :v ?w . FILTER(BOUND(?v) && ?w = 30) }
+}
+----
+(empty)
+
+# 9. The condition of an OPTIONAL inside the group
+query rowsort oxigraph optional_condition_reads_outer
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v .
+  FILTER EXISTS { ?o :v ?w . OPTIONAL { ?o :next ?n . FILTER(?w > ?v) } FILTER(BOUND(?n)) }
+}
+----
+<http://ex/a>
+
+# 10. An EXISTS nested in the group's FILTER, whose pattern names the outer variable
+query rowsort oxigraph nested_exists_pattern_reads_outer
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v .
+  FILTER EXISTS { ?p :next ?q . FILTER EXISTS { ?q :v ?v } }
+}
+----
+<http://ex/b>
+<http://ex/c>
+
+# 11. An outer variable left unbound by an OPTIONAL: the comparison is an error, the group has no solution
+query rowsort oxigraph outer_unbound_by_optional
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :g ?g .
+  OPTIONAL { ?x :v ?v }
+  FILTER NOT EXISTS { ?o :v ?w . FILTER(?w > ?v) }
+}
+----
+<http://ex/b>
+<http://ex/e>
+
+# 12. In value position
+query rowsort oxigraph correlated_exists_in_bind
+PREFIX : <http://ex/>
+SELECT ?x ?top WHERE {
+  ?x :v ?v .
+  BIND(NOT EXISTS { ?o :v ?w . FILTER(?w > ?v) } AS ?top)
+}
+----
+<http://ex/a> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean>
+<http://ex/b> | "true"^^<http://www.w3.org/2001/XMLSchema#boolean>
+<http://ex/c> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean>
+<http://ex/d> | "false"^^<http://www.w3.org/2001/XMLSchema#boolean>
+
+# 13. Under an aggregate
+query rowsort oxigraph correlated_exists_counted
+PREFIX : <http://ex/>
+SELECT (COUNT(?x) AS ?n) WHERE {
+  ?x :v ?v .
+  FILTER EXISTS { ?o :v ?w . FILTER(?w > ?v) }
+}
+----
+"3"^^<http://www.w3.org/2001/XMLSchema#integer>
+
+# 14. UNION inside the group
+query rowsort oxigraph union_inside_group
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v .
+  FILTER EXISTS { { ?o :v ?w . FILTER(?w > ?v) } UNION { ?x :next ?n . FILTER(?v > 25) } }
+}
+----
+<http://ex/a>
+<http://ex/c>
+<http://ex/d>
+
+# 15. A named graph inside the group: :z holds 28 there
+query rowsort oxigraph graph_inside_group
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v .
+  FILTER NOT EXISTS { GRAPH ?n { ?o :v ?w . FILTER(?w > ?v) } }
+}
+----
+<http://ex/b>
+
+# 16. A sub-select under the group's FILTER (a scope of its own)
+query rowsort oxigraph subselect_under_filter
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v .
+  FILTER EXISTS { { SELECT (MAX(?w) AS ?m) WHERE { ?o :v ?w } } FILTER(?m = ?v) }
+}
+----
+<http://ex/b>
+
+# 17. A property path under the group's FILTER, sharing the subject
+query rowsort oxigraph path_under_filter
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v .
+  FILTER EXISTS { ?x :next+ ?y . ?y :v ?w . FILTER(?w > ?v) }
+}
+----
+<http://ex/a>
+<http://ex/c>
+
+# 18. A group that reads nothing of the row in its FILTER: as before
+query rowsort oxigraph constant_filter_inside
+PREFIX : <http://ex/>
+SELECT ?x WHERE {
+  ?x :v ?v .
+  FILTER NOT EXISTS { ?x :v ?w . FILTER(?w > 15) }
+}
+----
+<http://ex/a>

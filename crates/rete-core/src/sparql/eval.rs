@@ -103,7 +103,7 @@ pub(super) fn query_ctx<'a>(rete: &'a Rete, sel: &Select) -> Ctx<'a> {
     Ctx::new(rete, slots)
 }
 
-fn collect_plan_slots(plan: &Plan, slots: &mut Slots) {
+pub(super) fn collect_plan_slots(plan: &Plan, slots: &mut Slots) {
     match plan {
         Plan::Bgp(patterns) => collect_pattern_slots(patterns, slots),
         Plan::Join(l, r) | Plan::Union(l, r) | Plan::Minus(l, r) => {
@@ -207,7 +207,7 @@ fn collect_plan_slots(plan: &Plan, slots: &mut Slots) {
     }
 }
 
-fn collect_expr_slots(e: &FExpr, slots: &mut Slots) {
+pub(super) fn collect_expr_slots(e: &FExpr, slots: &mut Slots) {
     match e {
         FExpr::Var(v) | FExpr::Bound(v) => {
             slots.add(v);

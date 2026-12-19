@@ -203,7 +203,9 @@ index orders, so files come out smaller (opt-in with `--subject-layout shape`;
 and a whole file can be encrypted with age and still be read by range
 ([sealed values](https://caviri.github.io/rete/docs/sealed.html),
 [encrypted files](https://caviri.github.io/rete/docs/encrypted-files.html)).
-The [CHANGELOG](CHANGELOG.md) has the rest.
+0.9.1 fixes a wrong answer from `FILTER NOT EXISTS`, a `0x09` conversion that
+could write a corrupt file, and slow joins over a remote `0x09` file. The
+[CHANGELOG](CHANGELOG.md) has the rest.
 
 Known limits:
 
