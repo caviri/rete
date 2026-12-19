@@ -57,6 +57,11 @@ same, and nothing in the format changes.
 - Playground: **Copy share URL** on a Cypher or GQL query, or on any tab other
   than SPARQL, copies the link to that view. It copied the dataset's preview
   page, which opens the SPARQL tab without the query (#637).
+- Playground: **Run** is disabled until the page has opened the dataset its
+  link names. The button was usable about a second earlier (longer on a slow
+  device), while the engine was still starting: a query run then ran on no
+  graph, and its output was replaced by the dataset's note. No rows, and no
+  error.
 - The plaza's bioexplora page answers queries again. Its file stores the photos
   as blobs since #646, which the plaza's 0.7.8 engine refused.
 - The catalog check reads `0x09` headers, and counts the postings full-text

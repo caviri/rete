@@ -4125,7 +4125,7 @@ body.lang-gql [data-lang="sparql"] { display: none !important; }
       <span class="brand-mark">rete</span>
       <span class="brand-sub">offline graph console</span>
     </a>
-    <span class="build-ver" id="buildVer" title="Exact playground build. If this looks old after a deploy, hard-refresh or clear site data.">build 0.9.1</span>
+    <span class="build-ver" id="buildVer" title="Exact playground build. If this looks old after a deploy, hard-refresh or clear site data.">build dev · 2026-12-19 22:08 UTC</span>
     <label class="version-picker" for="versionSelect">
       <span>Version</span>
       <select id="versionSelect" aria-label="Playground version">
@@ -4134,7 +4134,7 @@ body.lang-gql [data-lang="sparql"] { display: none !important; }
     </label>
     <span id="previewBadge" class="preview-badge hidden">PR preview</span>
     <script>
-      window.RETE_BUILD = "0.9.1";
+      window.RETE_BUILD = "dev · 2026-12-19 22:08 UTC";
       window.RETE_PREVIEW = null;
     </script>
 
@@ -4470,7 +4470,7 @@ ORDER BY friends DESC LIMIT 10</pre>
           <button id="reqLogBtn" type="button" class="req-log-btn hidden" title="Inspect the byte-range requests this query made">⊞ requests</button>
           <button id="askAiBtn" type="button" class="ask-ai-btn" data-lang="sparql" title="Let an in-browser AI draft a SPARQL query for this dataset (WebGPU, runs locally)">✨ SPARQL AI</button>
           <button id="qsBtn" type="button" class="qs-btn" title="Output, strategy, labels, sources & AI">⚙ Settings</button>
-          <button id="run" type="button">Run Query</button>
+          <button id="run" type="button" disabled>Run Query</button>
         </div>
         </div>
         <div id="querySettingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="qsTitle">
@@ -27527,7 +27527,15 @@ self.onmessage = async (ev) => {
       ? ` · SERVICE files: ${r.serviceRequests} range req · ${formatBytes(r.serviceBytes)}` : "";
   }
 
+  // False until boot() has opened what the link names. Run is disabled until
+  // then: the button and the editor are there a second before the engine is
+  // compiled and the dataset opened (longer on a slow machine), and a query run
+  // in between ran on no graph, then had its output replaced by the dataset's
+  // "Connected…" note. The gate's pages wait for Run to be enabled, so a slow
+  // runner lost the first query of a check now and then (#655).
+  let booted = false;
   function runQuery() {
+    if (!booted) return;
     // Cypher mode runs the SPARQL its query translates to (see the Cypher block).
     // GQL mode does the same with its own translator (see the GQL block).
     const q = state.mode === "cypher" ? cypherSparqlForRun() : state.mode === "gql" ? gqlSparqlForRun() : $("q").value.trim();
@@ -32648,9 +32656,14 @@ function cardCostHtml(cost) {
     announce({ supported: true, tools: names });
   }
 
+  // Run is usable from here on, also after a failed start: what did load may
+  // still answer, and a dead button would hide the error shown below.
+  const bootEnded = () => { booted = true; const run = $("run"); if (run) run.disabled = false; };
   boot().then(() => {
+    bootEnded();
     try { wireWebMcp(); } catch (e) { console.debug("[rete webmcp] off", e && e.message); }
   }).catch((e) => {
+    bootEnded();
     setStatus("boot failed");
     showError("out", String(e && e.stack ? e.stack : e));
   });

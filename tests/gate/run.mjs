@@ -546,6 +546,7 @@ const G2 = [
   ["check_settings_mobile", "phone-viewport Settings (no overflow, storage, session)", 120000, false],
   ["check_copy", "clipboard: parse-error Copy-log + share button", 90000, false],
   ["check_url_param", "#url= opens an off-catalog .rete; javascript: refused", 120000, false],
+  ["check_boot_ready", "Run is disabled until the page has opened what its link names; a query run the instant it is enabled answers", 120000, false],
   ["check_webmcp", "WebMCP: 25 agent tools registered; datasets, queries, tabs, settings, caches and an in-page build work through them; the page follows and logs the calls", 240000, false],
   ["check_sql_mode", "SQL tab: the graph as tables in DuckDB-Wasm, the DuckDB extension's functions and answers, the sql_query tool", 300000, true],
   ["check_cypher", "Cypher tab: schema names + examples per dataset, live SPARQL, runs through the console's outputs, errors say why, deep link + History round-trip", 240000, false],

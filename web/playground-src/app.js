@@ -11883,7 +11883,15 @@ self.onmessage = async (ev) => {
       ? ` · SERVICE files: ${r.serviceRequests} range req · ${formatBytes(r.serviceBytes)}` : "";
   }
 
+  // False until boot() has opened what the link names. Run is disabled until
+  // then: the button and the editor are there a second before the engine is
+  // compiled and the dataset opened (longer on a slow machine), and a query run
+  // in between ran on no graph, then had its output replaced by the dataset's
+  // "Connected…" note. The gate's pages wait for Run to be enabled, so a slow
+  // runner lost the first query of a check now and then (#655).
+  let booted = false;
   function runQuery() {
+    if (!booted) return;
     // Cypher mode runs the SPARQL its query translates to (see the Cypher block).
     // GQL mode does the same with its own translator (see the GQL block).
     const q = state.mode === "cypher" ? cypherSparqlForRun() : state.mode === "gql" ? gqlSparqlForRun() : $("q").value.trim();
@@ -17004,9 +17012,14 @@ function cardCostHtml(cost) {
     announce({ supported: true, tools: names });
   }
 
+  // Run is usable from here on, also after a failed start: what did load may
+  // still answer, and a dead button would hide the error shown below.
+  const bootEnded = () => { booted = true; const run = $("run"); if (run) run.disabled = false; };
   boot().then(() => {
+    bootEnded();
     try { wireWebMcp(); } catch (e) { console.debug("[rete webmcp] off", e && e.message); }
   }).catch((e) => {
+    bootEnded();
     setStatus("boot failed");
     showError("out", String(e && e.stack ? e.stack : e));
   });
