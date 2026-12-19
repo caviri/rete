@@ -644,7 +644,11 @@ in), the example <code>.rete</code> files (<code>scripts/build_examples.sh</code
 <code>Unreleased</code> entries of <code>CHANGELOG.md</code>
 moved under <code>## [X.Y.Z] - date</code> (the 0.3.6 cut, #315, is a complete
 example). Run the publish gate before merging:
-<code>docker compose run --rm dev bash scripts/release_check.sh security</code>.</li>
+<code>docker compose run --rm dev bash scripts/release_check.sh security</code>.
+Run the <a href="testing.html#run-the-on-demand-torture-suite">torture suite</a> too,
+<code>bash scripts/torture.sh --mode standard</code>: no workflow builds it, so a
+release is the one time something does (it had stopped compiling before
+0.9.0 and nobody saw).</li>
 <li><strong>Merge it</strong> (squash) once CI is green.</li>
 <li><strong>Push the tag</strong> on the merge commit:
 <code>git tag vX.Y.Z &lt;merge-sha&gt; &amp;&amp; git push origin vX.Y.Z</code>. Nothing after it
