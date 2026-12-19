@@ -21,9 +21,9 @@
 //                                                    query (remote files), or null (local)
 //     { type: <request type>, reqId, ok: false, error }
 //
-// Engine: 0.7.x. It reads formats 0x05 .. 0x08 (0x05 is the oldest it accepts;
+// Engine: 0.9.0. It reads formats 0x05 .. 0x09 (0x05 is the oldest it accepts;
 // 0x03/0x04 files are refused up front here with a readable message instead of
-// an engine error). Result handles (query_rows) and the other 0.7 exports are
+// an engine error). Result handles (query_rows) and the other newer exports are
 // not needed by this page: `query(sparql, "table")` is the same call as before.
 //
 // The remote handle uses synchronous XHR (the engine can't block on fetch),
@@ -32,7 +32,7 @@
 importScripts("../pkg-nomodules/rete_wasm.js");
 
 const MIN_FORMAT = 5; // oldest format the engine opens
-const MAX_FORMAT = 8; // newest this build knows
+const MAX_FORMAT = 9; // newest this build knows
 
 // The engine calls this after each physical range fetch when present; a no-op
 // keeps it happy without wiring up progress UI.

@@ -35,7 +35,7 @@
 <script type="module">
 // ---- 1. Change these ------------------------------------------------------
 const RETE_URL = new URL("papers.rete", location.href).href;   // any URL that serves Range + CORS
-const ENGINE = "https://cdn.jsdelivr.net/npm/rete-graph@0.7.8/dist/rete-graph.min.js";
+const ENGINE = "https://cdn.jsdelivr.net/npm/rete-graph@0.9.0/dist/rete-graph.min.js";
 const PREFIXES = "PREFIX ex: <https://example.org/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n";
 const LIST = (text) => `${PREFIXES}
   SELECT ?paper ?title ?year WHERE {
