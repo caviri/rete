@@ -552,7 +552,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
   <nav class="sidebar" aria-label="Documentation">
     <a class="brand" href="index.html">rete</a>
     <p class="tagline">Cloud-native, range-queryable RDF graph files</p>
-    <p class="meta"><span class="ver">v0.9.0</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
+    <p class="meta"><span class="ver">v0.9.1</span> <a href="https://github.com/caviri/rete">caviri/rete</a></p>
     <ul>
         <li><details class="nav-section" open><summary class="nav-h">Start here</summary><ul>
         <li><a href="index.html">Overview</a></li>
@@ -759,11 +759,14 @@ looked up per row instead). A group with an expression that names a variable
 bound outside it is different, because that expression has no value without the
 row: <code>?x :v ?v FILTER NOT EXISTS { ?o :v ?w FILTER(?w &gt; ?v) }</code>, and the same in
 a <code>BIND</code>, in the condition of an <code>OPTIONAL</code>, or in an <code>EXISTS</code> nested in one.
-Such a group is evaluated for each row, with the row's values put in first
-(SPARQL §18.6), once per distinct combination of them, and it stops at its
-first solution. That is one look into the group per row: fine for thousands of
-rows, slow for millions, where <code>MINUS</code> or a sub-select with <code>MAX</code> asks the same
-in one pass.</p>
+When such a group is one <code>FILTER</code> over patterns, the patterns are still
+evaluated once, their solutions grouped by the variables they share with the
+rows, and each row runs the <code>FILTER</code> over its group until a solution passes.
+On a million values the query above takes 1.5 s (a sub-select with <code>MAX</code>
+0.05 s), and the largest value of each item, <code>?x :item ?i ; :v ?v FILTER NOT EXISTS { ?o :item ?i ; :v ?w FILTER(?w &gt; ?v) }</code>, 2.2 s. Any other such group
+(the expression in a <code>BIND</code>, in an <code>OPTIONAL</code>'s condition, in a nested group)
+is evaluated for each distinct row, with the row's values put in first (SPARQL
+§18.6): fine for thousands of rows, slow for millions.</p>
 <p>A sub-select's rows enter the outer query as dictionary ids, never resolved to
 strings in between. It is still not a cost-based optimizer over the whole
 algebra (only within a basic graph pattern), and the benchmark page separates
