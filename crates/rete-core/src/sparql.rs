@@ -2994,6 +2994,26 @@ mod tests {
             xs("FILTER NOT EXISTS { ?o ex:next ?p { ?q ex:v ?w FILTER(?w > ?v) } }"),
             ["x2"]
         );
+        // Under UNION, MINUS and GRAPH inside the group (this file has no
+        // named graph, so the last group has no solution).
+        assert_eq!(
+            xs("FILTER EXISTS { { ?o ex:v ?w FILTER(?w > ?v) } UNION { ?o ex:next ?x FILTER(?v > 25) } }"),
+            ["x1", "x2", "x3"]
+        );
+        assert_eq!(
+            xs("FILTER EXISTS { ?o ex:v ?w MINUS { ?o ex:v ?u FILTER(?u <= ?v) } }"),
+            ["x1", "x3"]
+        );
+        assert_eq!(
+            xs("FILTER NOT EXISTS { GRAPH ?g { ?o ex:v ?w FILTER(?w > ?v) } }"),
+            ["x1", "x2", "x3"]
+        );
+        // Rows that ask the same thing ask once: `x1` and `x3` each come
+        // twice, one row per triple.
+        assert_eq!(
+            xs(". ?x ?p ?z FILTER NOT EXISTS { ?o ex:v ?w FILTER(?w > ?v) }"),
+            ["x2"]
+        );
         // Groups that read nothing of the row in an expression: as before.
         assert_eq!(
             xs("FILTER NOT EXISTS { ?x ex:v ?w FILTER(?w > 15) }"),
@@ -3037,6 +3057,11 @@ mod tests {
         };
         // The ages are strings here: "98" is the last of them.
         assert_eq!(n("FILTER NOT EXISTS { ?t ex:age ?b FILTER(?b > ?a) }"), 1);
+        // The last of each class: the patterns are looked up once per class.
+        assert_eq!(
+            n("; a ?c FILTER NOT EXISTS { ?t a ?c ; ex:age ?b FILTER(?b > ?a) }"),
+            3
+        );
         assert_eq!(
             n("FILTER NOT EXISTS { ?s ex:knows ?o . ?o ex:name ?m FILTER(?m != ?a) }"),
             0

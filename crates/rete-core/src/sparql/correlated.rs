@@ -23,9 +23,14 @@
 //! up with them (a `VALUES` joined to a basic graph pattern is a probe). The
 //! first solution compatible with the row decides.
 //!
-//! The usual case is cheaper. In the query above the patterns under the `FILTER`
-//! do not depend on the row at all: their solutions are evaluated once, and each
-//! row runs the expression over them until one passes.
+//! The usual case is cheaper: the group is one `FILTER` over patterns, and only
+//! the `FILTER` reads past them. The patterns are then evaluated once, as they
+//! always were, and their solutions grouped by the values the rows share with
+//! them (`?g` in "the largest `?v` of each `?g`"; nothing in the query above).
+//! A row runs the expression over its group until one solution passes, starting
+//! from the one that passed for the row before: with `?w > ?v` that is a large
+//! `?w`, which passes for nearly every row. A pattern too large to load is
+//! looked up with each row's values instead, by the rule of a plain `EXISTS`.
 //!
 //! Every other group, and every row that holds none of those variables, takes
 //! the path it always took.
@@ -44,6 +49,10 @@ use crate::row::{compatible_rows, Ctx, Row, Slots, Val};
 /// rows all differ there gains nothing from more.
 const SEEN_MAX: usize = 1 << 16;
 
+/// Solutions kept of a large pattern looked up per set of values: past this
+/// many rows the sets start over.
+const HELD_MAX: usize = 1 << 20;
+
 /// An `EXISTS` group with an expression that reads past its own patterns.
 pub(super) struct Correlated {
     /// The slots such expressions read.
@@ -52,17 +61,50 @@ pub(super) struct Correlated {
     named: Vec<usize>,
     seen: HashMap<Vec<Option<Val>>, bool>,
     /// The group is one `FILTER` over patterns that read nothing of the row.
-    whole: Option<Whole>,
+    under: Option<Under>,
 }
 
 /// The patterns under a group's `FILTER`, when no expression of theirs reads
-/// the row: evaluated once, for every row that binds none of their variables.
-struct Whole {
+/// the row: their solutions for a row depend on the row's values in their own
+/// variables alone.
+struct Under {
     /// The slots the patterns name.
     slots: Vec<usize>,
-    sols: Option<Arc<Vec<Row>>>,
+    /// Decided by the first row asked about.
+    how: Option<How>,
     /// For an `EXISTS` inside the `FILTER` itself.
     cache: ExistsCache,
+}
+
+enum How {
+    Loaded(Loaded),
+    Probed(Probed),
+}
+
+/// The patterns evaluated once, their solutions grouped by the values the rows
+/// have for them.
+struct Loaded {
+    rows: Vec<Row>,
+    /// The slots of the patterns the first row binds: what the groups are by.
+    on: Vec<usize>,
+    /// The solutions bound on all of `on`, by their values there, and the one
+    /// the `FILTER` last passed on.
+    groups: HashMap<Vec<Val>, (Vec<usize>, usize)>,
+    /// The solutions that leave one of `on` unbound: candidates for every row.
+    loose: Vec<usize>,
+}
+
+/// Solutions kept, and the one the `FILTER` last passed on.
+type Kept = (Arc<Vec<Row>>, usize);
+
+/// A large basic graph pattern, looked up with each set of values the rows
+/// have for it (the rule of [`crate::bgp::CorrelatedProbe`]).
+struct Probed {
+    /// By the row's values in the patterns' slots: the solutions compatible
+    /// with them.
+    sols: HashMap<Vec<Option<Val>>, Kept>,
+    /// Rows in `sols`, an entry counting as one.
+    held: usize,
 }
 
 impl Correlated {
@@ -76,16 +118,16 @@ impl Correlated {
         }
         let mut names = Slots::new();
         collect_plan_slots(plan, &mut names);
-        let whole = match plan {
+        let under = match plan {
             Plan::Filter(_, inner) => {
                 let mut below = vec![false; ctx.slots.len()];
                 mark_open(ctx, inner, &mut below);
                 (!below.contains(&true)).then(|| {
                     let mut names = Slots::new();
                     collect_plan_slots(inner, &mut names);
-                    Whole {
+                    Under {
                         slots: slots_of(ctx, &names),
-                        sols: None,
+                        how: None,
                         cache: ExistsCache::new(),
                     }
                 })
@@ -96,7 +138,7 @@ impl Correlated {
             open,
             named: slots_of(ctx, &names),
             seen: HashMap::new(),
-            whole,
+            under,
         })
     }
 
@@ -111,52 +153,19 @@ impl Correlated {
         if let Some(&found) = self.seen.get(&key) {
             return found;
         }
-        let found = match (plan, self.whole.as_mut()) {
-            // The row binds no variable of the patterns: each of their
-            // solutions is compatible with it, and the expression decides.
-            (Plan::Filter(e, inner), Some(w)) if !w.slots.iter().any(|&i| b[i].is_some()) => {
-                let sols = w
-                    .sols
-                    .get_or_insert_with(|| Arc::new(eval_plan_in(ctx, index, None, inner)))
-                    .clone();
-                let mut row = b.clone();
-                sols.iter().any(|s| {
-                    for &i in &w.slots {
-                        row[i].clone_from(&s[i]);
-                    }
-                    e.boolean(ctx, index, &row, &mut w.cache)
-                })
-            }
+        let found = match (plan, self.under.as_mut()) {
+            (Plan::Filter(e, inner), Some(u)) => u.passes(ctx, index, e, inner, b),
             _ => {
+                // A value joined in goes through its term and back to the same
+                // value (a sealed literal the key opens too: its text is
+                // looked up as the value the file seals).
                 let bound = bind(ctx, plan, b);
-                // A value joined in comes back as the term it reads as, which
-                // for a sealed literal the key opens is not the id it has in
-                // the row: a solution may hold either.
-                let other: Vec<(usize, Val)> = self
-                    .named
-                    .iter()
-                    .filter_map(|&i| {
-                        let have = b[i].as_ref()?;
-                        let read = ctx.resolver.canon_term(&ctx.resolver.str_of(have)?);
-                        (read != *have).then_some((i, read))
-                    })
-                    .collect();
-                let agrees = |s: &Row| {
-                    if other.is_empty() {
-                        return compatible_rows(b, s);
-                    }
-                    b.iter().zip(s).enumerate().all(|(i, pair)| match pair {
-                        (Some(x), Some(y)) => {
-                            x == y || other.iter().any(|(j, o)| *j == i && o == y)
-                        }
-                        _ => true,
-                    })
-                };
                 // Pulled until the first compatible row: no demand bound to
                 // plan by, and not the full read a bulk fetch would be right for.
                 let hint = ctx.limit_hint.replace(None);
                 let exhaustive = ctx.exhaustive.replace(false);
-                let found = eval_plan_iter(ctx, index, None, &bound).any(|s| agrees(&s));
+                let found =
+                    eval_plan_iter(ctx, index, None, &bound).any(|s| compatible_rows(b, &s));
                 ctx.limit_hint.set(hint);
                 ctx.exhaustive.set(exhaustive);
                 found
@@ -167,6 +176,140 @@ impl Correlated {
         }
         self.seen.insert(key, found);
         found
+    }
+}
+
+impl Under {
+    /// Does the `FILTER` `e` pass on a solution of `inner` compatible with `b`?
+    fn passes(&mut self, ctx: &Ctx, index: &GraphIndex, e: &FExpr, inner: &Plan, b: &Row) -> bool {
+        let slots = &self.slots;
+        let how = self.how.get_or_insert_with(|| {
+            // A basic graph pattern is looked up per row when that is what a
+            // plain EXISTS over it would do: large, and sharing a variable.
+            let seed: Vec<bool> = b.iter().map(Option::is_some).collect();
+            let probe = matches!(inner, Plan::Bgp(p)
+                if crate::bgp::CorrelatedProbe::new(ctx, index, p, &seed).is_some());
+            if probe {
+                How::Probed(Probed {
+                    sols: HashMap::new(),
+                    held: 0,
+                })
+            } else {
+                How::Loaded(Loaded::new(ctx, index, inner, slots, b))
+            }
+        });
+        // A solution laid over the row is the row the expression is asked
+        // about. It agrees with the row wherever both have a value: checked,
+        // not assumed.
+        let cache = &mut self.cache;
+        let mut row = b.clone();
+        let mut pass = |s: &Row| {
+            // A stopped query (a limit, a cancel) ends here: its answer is
+            // dropped whatever this returns.
+            if crate::guard::check() {
+                return true;
+            }
+            if !compatible_rows(b, s) {
+                return false;
+            }
+            for &i in slots {
+                row[i] = s[i].clone().or_else(|| b[i].clone());
+            }
+            e.boolean(ctx, index, &row, cache)
+        };
+        match how {
+            How::Loaded(l) => l.any(slots, b, &mut pass),
+            How::Probed(p) => p.any(ctx, index, inner, slots, b, &mut pass),
+        }
+    }
+}
+
+impl Loaded {
+    fn new(ctx: &Ctx, index: &GraphIndex, inner: &Plan, slots: &[usize], b: &Row) -> Self {
+        let rows = eval_plan_in(ctx, index, None, inner);
+        let on: Vec<usize> = slots.iter().copied().filter(|&i| b[i].is_some()).collect();
+        let mut groups: HashMap<Vec<Val>, (Vec<usize>, usize)> = HashMap::new();
+        let mut loose = Vec::new();
+        for (k, s) in rows.iter().enumerate() {
+            if crate::guard::check() {
+                break;
+            }
+            match on
+                .iter()
+                .map(|&i| s[i].clone())
+                .collect::<Option<Vec<Val>>>()
+            {
+                Some(key) => groups.entry(key).or_default().0.push(k),
+                None => loose.push(k),
+            }
+        }
+        Self {
+            rows,
+            on,
+            groups,
+            loose,
+        }
+    }
+
+    /// Does `pass` hold for a solution that can be compatible with `b`?
+    fn any(&mut self, slots: &[usize], b: &Row, pass: &mut dyn FnMut(&Row) -> bool) -> bool {
+        let rows = &self.rows;
+        // A row that binds other slots of the patterns than the first row did
+        // (an OPTIONAL outside the group): every solution is a candidate.
+        if slots
+            .iter()
+            .any(|&i| b[i].is_some() != self.on.contains(&i))
+        {
+            return rows.iter().any(&mut *pass);
+        }
+        let key: Vec<Val> = self.on.iter().filter_map(|&i| b[i].clone()).collect();
+        if let Some((group, at)) = self.groups.get_mut(&key) {
+            let (n, start) = (group.len(), *at);
+            let hit = (0..n)
+                .map(|k| (start + k) % n)
+                .find(|&k| pass(&rows[group[k]]));
+            if let Some(k) = hit {
+                *at = k;
+                return true;
+            }
+        }
+        self.loose.iter().any(|&k| pass(&rows[k]))
+    }
+}
+
+impl Probed {
+    /// Does `pass` hold for a solution of `inner` looked up with `b`'s values?
+    fn any(
+        &mut self,
+        ctx: &Ctx,
+        index: &GraphIndex,
+        inner: &Plan,
+        slots: &[usize],
+        b: &Row,
+        pass: &mut dyn FnMut(&Row) -> bool,
+    ) -> bool {
+        let key: Vec<Option<Val>> = slots.iter().map(|&i| b[i].clone()).collect();
+        let (sols, start) = match self.sols.get(&key) {
+            Some((sols, at)) => (sols.clone(), *at),
+            None => {
+                let bound = with_row(ctx, inner, None, inner.clone(), b);
+                let rows = eval_plan_in(ctx, index, None, &bound);
+                if self.held + rows.len() + 1 > HELD_MAX {
+                    self.sols.clear();
+                    self.held = 0;
+                }
+                self.held += rows.len() + 1;
+                let sols = Arc::new(rows);
+                self.sols.insert(key.clone(), (sols.clone(), 0));
+                (sols, 0)
+            }
+        };
+        let n = sols.len();
+        let hit = (0..n).map(|k| (start + k) % n).find(|&k| pass(&sols[k]));
+        if let (Some(k), Some(kept)) = (hit, self.sols.get_mut(&key)) {
+            kept.1 = k;
+        }
+        hit.is_some()
     }
 }
 
