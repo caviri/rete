@@ -19,7 +19,9 @@
 //     blank node distinct. A counter restarted per instance would fail here.
 //
 // Each engine instance is a bare `node:vm` context given Node's Web Crypto as
-// `crypto`, which is exactly the global a browser worker has.
+// `crypto`, which is exactly the global a browser worker has. Its clock stands
+// still: the build record stores the build time to the second, so two builds on
+// either side of a tick would differ in bytes for no reason this check is about.
 import fs from "node:fs";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
@@ -32,10 +34,16 @@ const wasmPath = process.env.RETE_WASM_BINARY || `${root}/web/pkg-nomodules/rete
 
 const t = expect("check_wasm_rdf12");
 
+const STOPPED_CLOCK = `globalThis.Date = class extends Date {
+  constructor(...args) { super(...(args.length ? args : [1.8e12])); }
+  static now() { return 1.8e12; }
+};`;
+
 function engine() {
   const context = vm.createContext({
     console, TextDecoder, TextEncoder, URL, WebAssembly, Uint8Array, crypto: webcrypto,
   });
+  vm.runInContext(STOPPED_CLOCK, context);
   vm.runInContext(fs.readFileSync(gluePath, "utf8"), context, { filename: gluePath });
   context.wasmBytes = fs.readFileSync(wasmPath);
   vm.runInContext("wasm_bindgen.initSync({ module: wasmBytes })", context);
