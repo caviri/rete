@@ -11,8 +11,16 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   as a tag, also in its details. The catalog declares it, and the catalog
   check fails when a published file's header says otherwise.
 
+### Changed
+
+- The last shipped readers run the 0.9.0 engine, so they open `0x09` files,
+  stored files and sealed files: the plaza, the ISWC demo's extension (now with
+  `gql_query`), and the pages and builds the `rete-server` skills describe.
+
 ### Fixed
 
+- The plaza's bioexplora page answers queries again. Its file stores the photos
+  as blobs since #646, which the plaza's 0.7.8 engine refused.
 - The catalog check reads `0x09` headers, and counts the postings full-text
   index (presence bit 6) as a text index. It had flagged bioexplora's index as
   missing, which failed the step after every Pages deploy since #646.

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Station (c) — query the graphs from an agent · .rete demo</title>
-<meta name="description" content="Install rete-demo.mcpb: an MCP extension that puts the .rete engine inside an MCP-capable assistant, with eighteen tools over the published catalogue, Crossref, Zenodo and Open Pulse among it.">
+<meta name="description" content="Install rete-demo.mcpb: an MCP extension that puts the .rete engine inside an MCP-capable assistant, with nineteen tools over the published catalogue, Crossref, Zenodo and Open Pulse among it.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='25' font-size='26'%3E%F0%9F%95%B8%EF%B8%8F%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="../assets/site.css?v=c163d00a">
 <script src="../assets/theme.js?v=66cef7b8"></script>
@@ -57,7 +57,7 @@ pre.code { background:var(--code-bg); border:1px solid var(--code-border); borde
     <code>rete-demo.mcpb</code> is a packaged
     <a href="https://modelcontextprotocol.io">Model Context Protocol</a>
     extension. Installing it puts the whole engine — the same WebAssembly build
-    the console runs — inside an MCP-capable assistant, with eighteen tools over the
+    the console runs — inside an MCP-capable assistant, with nineteen tools over the
     published catalogue, the three graphs of this demonstration among it. Enabling it is one toggle; after that a
     question in plain language is answered from the graph.
   </p>
@@ -70,7 +70,7 @@ pre.code { background:var(--code-bg); border:1px solid var(--code-border); borde
   <div class="dl">
     <a class="btn" href="rete-demo.mcpb" download>Download rete-demo.mcpb</a>
     <span class="meta">
-      3.3 MB · engine <code>0.7.8</code> · Apache-2.0 ·
+      4.4 MB · engine <code>0.9.0</code> · Apache-2.0 ·
       needs Node ≥ 18 and an MCP host that installs bundles
       (<a href="https://www.claude.com/download">Claude Desktop</a> ≥ 0.10)
     </span>
@@ -132,7 +132,7 @@ pre.code { background:var(--code-bg); border:1px solid var(--code-border); borde
 <section>
   <h2>What it can reach</h2>
   <p class="sub">
-    Its published catalogue holds 104 graphs, the three the paper names among
+    Its published catalogue holds 103 graphs, the three the paper names among
     them, and it opens any other published <code>.rete</code> URL it is given.
   </p>
   <div class="tablewrap">
@@ -153,7 +153,7 @@ pre.code { background:var(--code-bg); border:1px solid var(--code-border); borde
 </section>
 
 <section>
-  <h2>The eighteen tools</h2>
+  <h2>The nineteen tools</h2>
   <p class="sub">
     Every graph is read lazily, and every query result reports the bytes and
     requests it actually spent.
@@ -164,6 +164,7 @@ pre.code { background:var(--code-bg); border:1px solid var(--code-border); borde
     <li><code>dataset_schema</code><span>Classes and relations with counts, from the file's baked schema pyramid</span></li>
     <li><code>example_queries</code><span>Runnable SPARQL the dataset ships with</span></li>
     <li><code>sparql_query</code><span>SPARQL 1.1, optionally with OWL 2 QL reasoning; a slow query comes back as a job instead of timing out</span></li>
+    <li><code>gql_query</code><span>GQL read queries (<code>MATCH … RETURN …</code>), translated to SPARQL</span></li>
     <li><code>start_query</code><span>Start a slow SPARQL query in the background and get its job id</span></li>
     <li><code>query_status</code><span>Wait for a query job and see its progress; the first rows once done</span></li>
     <li><code>query_result</code><span>Page through a query's rows, or save them all to a CSV/TSV/JSON file</span></li>
@@ -193,7 +194,7 @@ node rete-demo/server/index.mjs        # speaks MCP over stdio
 #   "command": "node",
 #   "args": ["/abs/path/rete-demo/server/index.mjs"]</pre>
   <p class="note">
-    The server is a bundled ESM file and its query worker plus a 6.3 MB
+    The server is a bundled ESM file and its query worker plus a 9.3 MB
     <code>.wasm</code>; no
     <code>node_modules</code>, no network access at start-up.
   </p>

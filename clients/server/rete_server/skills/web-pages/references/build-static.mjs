@@ -1,6 +1,6 @@
 // Build a static page and a JSON API from a .rete file, at build time.
 //
-//   npm install rete-graph@0.7.8
+//   npm install rete-graph@0.9.0
 //   node build-static.mjs papers.rete dist https://example.org/papers/
 //
 // Writes dist/index.html (content + Open Graph tags + JSON-LD, readable with no

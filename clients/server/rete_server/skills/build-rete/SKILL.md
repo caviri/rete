@@ -175,7 +175,7 @@ reads `rdfs:label`, `skos:prefLabel`, `foaf:name`, `dcterms:title`,
 size and time first. With Docker:
 
 ```sh
-docker run --rm -v "$PWD:/w" -w /w ghcr.io/caviri/rete-cli:0.7.8 \
+docker run --rm -v "$PWD:/w" -w /w ghcr.io/caviri/rete-cli:0.9.0 \
   build data.ttl -o data.rete --pyramid-algo types --label-index --card-file card.json
 ```
 

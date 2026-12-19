@@ -736,7 +736,7 @@ function querySection() {
         <label class="pz-sr" for="sparql">SPARQL query</label>
         <textarea id="sparql" class="dz-editor" spellcheck="false" autocapitalize="off" autocomplete="off" rows="8" aria-describedby="runHint">${esc(S.starters[0].sparql)}</textarea>
       </div>
-      <p class="dz-banner dz-banner-warn" id="constructWarn" hidden>In this engine build LIMIT is not applied to CONSTRUCT, so on a large file it can read most of the graph. Sample with a SELECT and LIMIT instead, or use Cancel if it runs long.</p>
+      <p class="dz-banner dz-banner-warn" id="constructWarn" hidden>A CONSTRUCT with no LIMIT can read most of a large file. Add a LIMIT, or use Cancel if it runs long.</p>
       <div class="dz-run">
         <button type="button" class="pz-btn pz-btn-primary" id="run">Run query</button>
         <button type="button" class="pz-btn" id="cancel" hidden>Cancel</button>
@@ -1087,7 +1087,7 @@ function syncEditorHeight() {
   ed.rows = lines;
   const big = (S.size != null ? S.size : (S.entry && S.entry.size) || 0) > 100e6;
   const w = $("#constructWarn");
-  if (w) w.hidden = !(big && /^\s*(?:(?:PREFIX|BASE)\b[^\n]*\n|#[^\n]*\n|\s*\n)*\s*CONSTRUCT\b/i.test(ed.value));
+  if (w) w.hidden = !(big && /^\s*(?:(?:PREFIX|BASE)\b[^\n]*\n|#[^\n]*\n|\s*\n)*\s*CONSTRUCT\b/i.test(ed.value) && !/\bLIMIT\s+\d+/i.test(ed.value));
 }
 
 function writeHash(q) {

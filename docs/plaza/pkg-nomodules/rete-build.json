@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "gitCommit": "4b41010ee75618564b5251603e6c6b61c26a59b6",
-  "engineSource": "8e40517a663a65e733e8db04a8470df1c01e4d79fe22d28b6e1a16bd44e8cd39",
-  "engineSourceFiles": 96,
+  "gitCommit": "d3d797571e31dcad0758436bb3b6e905230b23a9",
+  "engineSource": "a64dc6c2ef0f887940fd895d63c56ede513eadae210aa2deaa9c6e612e9a9d73",
+  "engineSourceFiles": 145,
   "wasmBindgen": "0.2.122 (ddd322514)",
   "wasm": {
-    "bytes": 5877035,
-    "sha256": "0166c38893110dfb396382b12ac63a636851720447c96f5f163bd87bcc53b221"
+    "bytes": 8810334,
+    "sha256": "31d2e4188f8dd653f146341fbfcdafd0c9bb450a1adaf9f46c56b4634a080fc1"
   }
 }

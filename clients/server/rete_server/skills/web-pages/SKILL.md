@@ -46,7 +46,7 @@ file. Copy it, then change three things: `RETE_URL`, the `PREFIXES` and the
 
 How it works, because the constraints are the point:
 
-- **The engine must run in a Web Worker.** Browsers allow the synchronous range reads it uses only in workers. On the main thread `rete.open(url)` throws. The page makes a worker from a Blob, `importScripts` the engine from a CDN (`rete-graph@0.7.8/dist/rete-graph.min.js`, pin the version) and talks to it with `postMessage`.
+- **The engine must run in a Web Worker.** Browsers allow the synchronous range reads it uses only in workers. On the main thread `rete.open(url)` throws. The page makes a worker from a Blob, `importScripts` the engine from a CDN (`rete-graph@0.9.0/dist/rete-graph.min.js`, pin the version) and talks to it with `postMessage`.
 - **Send plain values out of the worker.** Rows hold term objects. Map them to strings (`t.value`) before `postMessage`.
 - **Open once.** The worker keeps the graph open, so the block cache and decoded dictionary make the second query cheaper than the first.
 - **Card first.** `graph.card()` reads two small ranges and gives you the title, description, license and counts for the page header, before any query.
@@ -84,7 +84,7 @@ is the reason to build statically even when the live page exists.
 [references/build-static.mjs](references/build-static.mjs) is a Node script:
 
 ```sh
-npm install rete-graph@0.7.8
+npm install rete-graph@0.9.0
 node build-static.mjs papers.rete dist https://example.org/papers/
 ```
 

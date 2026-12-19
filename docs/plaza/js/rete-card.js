@@ -7,12 +7,12 @@
 // the plaza.
 //
 // Mirrors crates/rete-core/src/header.rs (formats <= 0x05) and
-// crates/rete-core/src/v06/mod.rs (0x06, 0x07, 0x08), little-endian on disk.
+// crates/rete-core/src/v06/mod.rs (0x06 to 0x09), little-endian on disk.
 // Three header layouts are handled:
 //   v1/v2   128-byte header, card at [metadata_offset ..+metadata_len), raw JSON.
 //   v3..v5  1024-byte core + section directory (24-byte entries from offset 64);
 //           the card is the Metadata section (kind 1), raw JSON.
-//   v6..v8  128-byte header (docs/SPEC.md 4.1) + root block. The card lives in
+//   v6..v9  128-byte header (docs/SPEC.md 4.1) + root block. The card lives in
 //           the card region at 128 + root_len + card_off, `card_len` stored
 //           bytes, compressed with the header's internal codec (byte 75:
 //           0 = none, 1 = zstd). Since 0x07 a card too big for the hot card
@@ -25,7 +25,7 @@ export const HEADER_LEN = 1024;          // bytes every layout's header fits in
 export const FIRST_READ = 32768;         // first request: header + root + usually the card
 export const CARD_MAX_FETCH = 1.5e6;     // never fetch a card range larger than this
 export const MIN_FORMAT = 3;             // oldest format the plaza reads (0x03)
-export const MAX_FORMAT = 8;             // newest (0x08)
+export const MAX_FORMAT = 9;             // newest (0x09)
 const MAGIC = "RETE";
 
 const dec = new TextDecoder();
